@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeLineDiff, formatConfigForDisplay } from '../configSyntax';
+import { computeLineDiff, formatConfigForDisplay } from '../model/configSyntax';
 
 describe('formatConfigForDisplay', () => {
   it('pretty-prints compact single-line JSON when format is json', () => {

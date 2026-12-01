@@ -1,13 +1,14 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ApiError } from '../../../api/client';
-import { chainsApi, nodesApi, providersApi } from '../../../api/queries';
-import { NodesInventoryPage } from '../NodesInventoryPage';
-import { validateAgentAddr, validateProviderMetaEntry } from '../nodeValidation';
+import { ApiError } from '@/api/client';
+import { chainsApi } from '@/modules/chains';
+import { nodesApi, validateAgentAddr, validateProviderMetaEntry } from '@/modules/nodes';
+import { providersApi } from '@/modules/providers';
+import { NodesPage } from '@/pages/NodesPage';
 import { SAMPLE_CORES, makeChain, makeNode, renderWithProviders } from './testHelpers';
 
-describe('NodesInventoryPage (S04)', () => {
+describe('NodesPage (S04)', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.spyOn(nodesApi, 'listCores').mockResolvedValue({ items: SAMPLE_CORES });
@@ -31,10 +32,11 @@ describe('NodesInventoryPage (S04)', () => {
     ];
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: nodes });
 
-    const { wrapper } = renderWithProviders(<NodesInventoryPage />);
+    const { wrapper } = renderWithProviders(<NodesPage />);
     render(wrapper);
 
     expect(await screen.findByRole('link', { name: 'Nodes' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Cores' })).toHaveAttribute('href', '/cores');
     expect(screen.getByRole('link', { name: 'Gateways' })).toHaveAttribute('href', '/gateways');
     expect(screen.getByRole('link', { name: 'Providers' })).toHaveAttribute('href', '/providers');
 
@@ -54,6 +56,47 @@ describe('NodesInventoryPage (S04)', () => {
     expect(screen.queryByText('relay-ha-01')).not.toBeInTheDocument();
   });
 
+  it('renders compact mobile summary cards with last_error box, 44x44 drill link, and Secondary Filters toggle', async () => {
+    const user = userEvent.setup();
+    const nodes = [
+      makeNode({
+        id: 3,
+        name: 'exit-us-03',
+        core_type: 'xray',
+        public_ipv4: '203.0.113.77',
+        wg_ip: '10.250.0.13',
+        last_error: 'agent health check timed out (10s)',
+      }),
+      makeNode({
+        id: 4,
+        name: 'edge-ha-04',
+        core_type: 'haproxy',
+        public_ipv4: '192.0.2.10',
+        wg_ip: '10.250.0.10',
+        last_error: '',
+      }),
+    ];
+    vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: nodes });
+
+    const { wrapper } = renderWithProviders(<NodesPage />);
+    render(wrapper);
+
+    const mobileCard = await screen.findByTestId('mobile-node-card-3');
+    expect(within(mobileCard).getByText('exit-us-03')).toBeInTheDocument();
+    expect(within(mobileCard).getByText('agent health check timed out (10s)')).toBeInTheDocument();
+    const drillLink = within(mobileCard).getByRole('link', { name: 'Open exit-us-03' });
+    expect(drillLink).toHaveAttribute('href', '/nodes/3');
+    expect(drillLink.className).toContain('size-11');
+
+    // Demoted Secondary Filters button toggles core driver filter
+    const filtersBtn = screen.getByRole('button', { name: /^Filters/i });
+    expect(filtersBtn).toHaveAttribute('data-variant', 'secondary');
+    await user.click(filtersBtn);
+    await user.click(screen.getByRole('radio', { name: 'HAProxy' }));
+    expect(screen.getAllByText('edge-ha-04').length).toBeGreaterThan(0);
+    expect(screen.queryByText('exit-us-03')).not.toBeInTheDocument();
+  });
+
   it('shows 409 conflict ConfirmDialog when deleting a node referenced by chains', async () => {
     const user = userEvent.setup();
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [makeNode()] });
@@ -61,7 +104,7 @@ describe('NodesInventoryPage (S04)', () => {
       new ApiError({ status: 409, code: 'conflict', error: 'node is referenced by chain eu-transit-01' }),
     );
 
-    const { wrapper } = renderWithProviders(<NodesInventoryPage />);
+    const { wrapper } = renderWithProviders(<NodesPage />);
     render(wrapper);
 
     await screen.findAllByText('edge-eu-01');
@@ -112,29 +155,25 @@ describe('NodesInventoryPage (S04)', () => {
       rendered_hash: 'abcd1234',
     });
 
-    const { wrapper } = renderWithProviders(<NodesInventoryPage />);
+    const { wrapper } = renderWithProviders(<NodesPage />);
     render(wrapper);
 
     await user.click(await screen.findByRole('button', { name: /Add Node/i }));
 
     await user.type(screen.getByLabelText(/Node Name/i), 'exit-ws-01');
 
-    // Public RFC 5737 IP must be rejected for agent_addr
     const agentInput = screen.getByLabelText(/mTLS Agent Address/i);
     await user.type(agentInput, '198.51.100.10:9223');
     expect(screen.getByText(/must be loopback.*or RFC 1918/i)).toBeInTheDocument();
 
-    // https:// scheme must also be rejected
     await user.clear(agentInput);
     await user.type(agentInput, 'https://10.250.0.11:9223');
     expect(screen.getByText(/without an http:\/\/ or https:\/\/ scheme/i)).toBeInTheDocument();
 
-    // Valid RFC 1918 ip:port passes
     await user.clear(agentInput);
     await user.type(agentInput, '10.250.0.11:9223');
     expect(screen.queryByText(/must be loopback/i)).not.toBeInTheDocument();
 
-    // REALITY keygen populates fields
     await user.click(screen.getByRole('button', { name: /Generate REALITY Keypair/i }));
     await waitFor(() => expect(keygenSpy).toHaveBeenCalledTimes(1));
     expect(screen.getByLabelText(/REALITY Public Key/i)).toHaveValue(
@@ -142,17 +181,14 @@ describe('NodesInventoryPage (S04)', () => {
     );
     expect(screen.getByLabelText(/REALITY Short ID/i)).toHaveValue('0123456789abcdef');
 
-    // Select extended transport 'ws'
     await user.selectOptions(screen.getByLabelText(/Client Transport/i), 'ws');
 
-    // Select VM provider and test forbidden secret meta key
     await user.selectOptions(screen.getByLabelText(/VM \/ IP Provider/i), '5');
     await user.type(screen.getByLabelText('IP Provider Metadata key'), 'api_token');
     await user.type(screen.getByLabelText('IP Provider Metadata value'), 'example-val');
     await user.click(screen.getByRole('button', { name: 'Add' }));
     expect(screen.getByText(/appears secret-bearing/i)).toBeInTheDocument();
 
-    // Submit valid form
     await user.click(screen.getByRole('button', { name: 'Create Node' }));
 
     await waitFor(() => expect(createSpy).toHaveBeenCalledTimes(1));
@@ -160,7 +196,7 @@ describe('NodesInventoryPage (S04)', () => {
       expect.objectContaining({
         name: 'exit-ws-01',
         agent_addr: '10.250.0.11:9223',
-        client_transport: 'xhttp', // enforced create constraint
+        client_transport: 'xhttp',
       }),
     );
 
@@ -185,7 +221,7 @@ describe('NodesInventoryPage (S04)', () => {
       xray_version: '25.1.1',
     });
 
-    const { wrapper } = renderWithProviders(<NodesInventoryPage />);
+    const { wrapper } = renderWithProviders(<NodesPage />);
     render(wrapper);
 
     await screen.findAllByText('edge-confirm-01');
@@ -200,12 +236,10 @@ describe('NodesInventoryPage (S04)', () => {
   });
 
   it('enforces Go parity in validateAgentAddr and validateProviderMetaEntry', () => {
-    // Leading-zero port rejection
     expect(validateAgentAddr('10.250.0.11:08080')).not.toBeNull();
     expect(validateAgentAddr('[fd00:db8::1]:09223')).not.toBeNull();
     expect(validateAgentAddr('10.250.0.11:9223')).toBeNull();
 
-    // Dot/space/control char meta keys & credential/newline/userinfo/encoded meta values
     expect(validateProviderMetaEntry('api.key', 'value')).not.toBeNull();
     expect(validateProviderMetaEntry('my-secret', 'value')).not.toBeNull();
     expect(validateProviderMetaEntry('my key', 'value')).not.toBeNull();
@@ -224,7 +258,7 @@ describe('NodesInventoryPage (S04)', () => {
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
     const createSpy = vi.spyOn(nodesApi, 'create').mockResolvedValue(makeNode());
 
-    const { wrapper } = renderWithProviders(<NodesInventoryPage />);
+    const { wrapper } = renderWithProviders(<NodesPage />);
     render(wrapper);
 
     await user.click(await screen.findByRole('button', { name: /Add Node/i }));

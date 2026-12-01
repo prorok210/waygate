@@ -1,10 +1,11 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ApiError } from '../../../api/client';
-import { ipApi, nodesApi, providersApi } from '../../../api/queries';
-import type { NodeDetailDTO, ProviderDTO } from '../../../api/types';
-import { NodeIPAndProvidersTab } from '../NodeIPAndProvidersTab';
+import { ApiError } from '@/api/client';
+import type { NodeDetailDTO, ProviderDTO } from '@/api/types';
+import { ipApi } from '@/modules/ip';
+import { NodeIPAndProvidersTab, nodesApi } from '@/modules/nodes';
+import { providersApi } from '@/modules/providers';
 import { makeNode, makeNodeDetail, renderWithProviders } from './testHelpers';
 
 const PROVIDERS: ProviderDTO[] = [
@@ -142,7 +143,6 @@ describe('NodeIPAndProvidersTab', () => {
     expect(within(checksTable).getByText('198.51.100.11:443')).toBeInTheDocument();
     expect(within(checksTable).getByText('connection timed out')).toBeInTheDocument();
 
-    // Quick Rotate IP with IPv6 selection
     await user.click(screen.getByRole('button', { name: 'Quick Rotate IP' }));
     const rotateDialog = await screen.findByRole('alertdialog');
     await user.selectOptions(within(rotateDialog).getByLabelText('IP Family'), 'ipv6');
@@ -150,14 +150,12 @@ describe('NodeIPAndProvidersTab', () => {
     await waitFor(() => expect(rotateSpy).toHaveBeenCalledWith(1, { family: 'ipv6' }));
     expect(await screen.findByText(/IP rotated \(IPV6\)/i)).toBeInTheDocument();
 
-    // Reboot VM
     await user.click(screen.getByRole('button', { name: 'Reboot VM' }));
     const rebootDialog = await screen.findByRole('alertdialog');
     await user.click(within(rebootDialog).getByRole('button', { name: 'Reboot VM' }));
     await waitFor(() => expect(rebootSpy).toHaveBeenCalledTimes(1));
     expect(await screen.findByText(/VM reboot triggered/i)).toBeInTheDocument();
 
-    // Unbind both providers (tri-state null), hit 400 error then succeed
     await user.selectOptions(screen.getByLabelText('VM / IP Provider'), '');
     await user.selectOptions(screen.getByLabelText('DNS Provider'), '');
     await user.click(screen.getByRole('button', { name: 'Save Bindings' }));

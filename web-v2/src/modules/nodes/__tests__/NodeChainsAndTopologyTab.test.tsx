@@ -1,9 +1,8 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ApiError } from '../../../api/client';
-import { nodesApi } from '../../../api/queries';
-import { NodeChainsAndTopologyTab } from '../NodeChainsAndTopologyTab';
+import { ApiError } from '@/api/client';
+import { NodeChainsAndTopologyTab, nodesApi } from '@/modules/nodes';
 import { makeChain, makeNode, renderWithProviders } from './testHelpers';
 
 describe('NodeChainsAndTopologyTab', () => {
@@ -55,17 +54,14 @@ describe('NodeChainsAndTopologyTab', () => {
     const { wrapper } = renderWithProviders(<NodeChainsAndTopologyTab node={makeNode()} chains={[]} />);
     render(wrapper);
 
-    // Keygen error branch
     await user.click(screen.getByRole('button', { name: /Generate New Keypair/i }));
     expect(await screen.findByText('keygen unavailable')).toBeInTheDocument();
 
-    // Keygen success branch
     await user.click(screen.getByRole('button', { name: /Generate New Keypair/i }));
     await waitFor(() => expect(keygenSpy).toHaveBeenCalledTimes(2));
     expect(screen.getByLabelText(/REALITY Public Key/i)).toHaveValue('staged-public-key-test');
     expect(screen.getByLabelText(/REALITY Short ID/i)).toHaveValue('deadbeef');
 
-    // Client validation error: odd-length short_id
     const shortIdInput = screen.getByLabelText(/REALITY Short ID/i);
     await user.clear(shortIdInput);
     await user.type(shortIdInput, 'abc');
@@ -73,7 +69,6 @@ describe('NodeChainsAndTopologyTab', () => {
     expect(await screen.findByText(/even-length hex string/i)).toBeInTheDocument();
     expect(patchSpy).not.toHaveBeenCalled();
 
-    // Fix short_id, switch REALITY Mode to external, submit -> 409 error
     await user.clear(shortIdInput);
     await user.type(shortIdInput, 'deadbeef');
     await user.selectOptions(screen.getByLabelText(/REALITY Mode/i), 'external');
@@ -84,7 +79,6 @@ describe('NodeChainsAndTopologyTab', () => {
       await screen.findByText(/conflict \(409\): cannot clear public_ipv4 while referenced by ipv4 chain/i),
     ).toBeInTheDocument();
 
-    // Retry succeeds and sends reality_private_key + external reality_dest
     await user.click(screen.getByRole('button', { name: 'Save Topology' }));
     await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(2));
     expect(patchSpy).toHaveBeenLastCalledWith(
@@ -153,7 +147,6 @@ describe('NodeChainsAndTopologyTab', () => {
     expect(sentPatch).not.toHaveProperty('client_transport');
     unmount();
 
-    // Also verify case where node.client_transport is 'xhttp' while core_config.client_transport is 'grpc'
     patchSpy.mockClear();
     const { wrapper: coreCfgWrapper } = renderWithProviders(
       <NodeChainsAndTopologyTab
