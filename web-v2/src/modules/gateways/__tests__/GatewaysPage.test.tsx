@@ -1,0 +1,220 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { ApiError } from '@/api/client';
+import type { ChainDTO, GatewayDTO, NodeDTO, UpstreamProtocol } from '@/api/types';
+import { chainsApi } from '@/modules/chains';
+import { gatewaysApi } from '@/modules/gateways';
+import { nodesApi } from '@/modules/nodes';
+import { GatewaysPage } from '@/pages/GatewaysPage';
+import { renderWithProviders } from '@/test/testUtils';
+
+function makeNode(overrides: Partial<NodeDTO> = {}): NodeDTO {
+  return {
+    id: 1,
+    name: 'edge-eu-01',
+    agent_addr: '10.250.0.1:9223',
+    behind_sni_mux: false,
+    client_transport: 'xhttp',
+    config_mode: 'managed',
+    core_config: {},
+    core_type: 'xray',
+    cover_tls_port: 9443,
+    created_at: '2026-12-01T00:00:00Z',
+    direct_port: 8443,
+    dns_provider_id: null,
+    dns_provider_meta: {},
+    enabled: true,
+    exit_sni_mux: false,
+    host_label_base: 'edge-eu-01',
+    ip_provider_id: null,
+    ip_provider_meta: {},
+    last_config_hash: 'h1',
+    last_error: '',
+    last_seen_at: '2026-12-01T00:00:00Z',
+    last_xray_version: '25.1.1',
+    public_domain: 'edge.example.com',
+    public_ipv4: '192.0.2.10',
+    public_ipv6: '',
+    publish_ipv6: false,
+    reality_dest: 'example.com:443',
+    reality_mode: 'self_steal',
+    reality_public_key: 'pub',
+    reality_short_id: '0123456789abcdef',
+    reality_sni: 'edge.example.com',
+    transit_port: 8444,
+    transit_transport: 'xhttp',
+    updated_at: '2026-12-01T00:00:00Z',
+    wg_ip: '10.250.0.1',
+    ...overrides,
+  };
+}
+
+function makeChain(overrides: Partial<ChainDTO> = {}): ChainDTO {
+  return {
+    id: 7,
+    name: 'relay-gw-chain',
+    label: 'Relay GW',
+    entry_port: 443,
+    egress_mode: 'gateway',
+    gateway_id: 1,
+    enabled: true,
+    hops: [],
+    created_at: '2026-12-01T00:00:00Z',
+    updated_at: '2026-12-01T00:00:00Z',
+    ...overrides,
+  };
+}
+
+function makeGateway(
+  id: number,
+  protocol: UpstreamProtocol,
+  overrides: Partial<GatewayDTO> = {},
+): GatewayDTO {
+  return {
+    id,
+    name: `gw-${protocol}-${id}`,
+    protocol,
+    summary: {
+      host: `198.51.100.${10 + id}`,
+      port: 443,
+      protocol,
+      security: protocol === 'vless' ? 'reality' : 'tls',
+      transport: 'tcp',
+      sni: 'up.example.com',
+    },
+    last_probe_at: null,
+    last_probe_ok: null,
+    last_probe_rtt_ms: 0,
+    last_probe_egress_ip: '',
+    last_probe_error: '',
+    created_at: '2026-12-01T00:00:00Z',
+    updated_at: '2026-12-01T00:00:00Z',
+    ...overrides,
+  };
+}
+
+describe('GatewaysPage (S07)', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.spyOn(chainsApi, 'list').mockResolvedValue({
+      items: [makeChain({ id: 7, name: 'relay-gw-chain', gateway_id: 1 })],
+    });
+    vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [makeNode()] });
+  });
+
+  it('renders all 7 IngressProtocolBadge protocols, Not Probed state, and compact mobile summary cards', async () => {
+    const protocols: UpstreamProtocol[] = [
+      'vless',
+      'shadowsocks',
+      'vmess',
+      'trojan',
+      'wireguard',
+      'socks',
+      'http',
+    ];
+    vi.spyOn(gatewaysApi, 'list').mockResolvedValue({
+      items: protocols.map((p, idx) => makeGateway(idx + 1, p)),
+    });
+
+    renderWithProviders(<GatewaysPage />, { initialEntries: ['/gateways'] });
+
+    expect(await screen.findByRole('link', { name: 'Gateways' })).toHaveAttribute('aria-current', 'page');
+    expect((await screen.findAllByText('Not Probed')).length).toBeGreaterThanOrEqual(7);
+    expect(screen.getAllByText('VLESS').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Shadowsocks (SS)').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('VMess').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Trojan').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('WireGuard').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('SOCKS5').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('HTTP').length).toBeGreaterThan(0);
+    expect(screen.getByTestId('gateway-mobile-card-1')).toBeInTheDocument();
+  });
+
+  it('maps 400 SSRF / insecure TLS validation errors inline and handles 409 delete guard', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(gatewaysApi, 'list').mockResolvedValue({
+      items: [makeGateway(1, 'vless')],
+    });
+    vi.spyOn(gatewaysApi, 'create').mockRejectedValue(
+      new ApiError({
+        status: 400,
+        code: 'bad_request',
+        error: 'upstream target cannot point to a private or cluster node IP',
+      }),
+    );
+    vi.spyOn(gatewaysApi, 'remove').mockRejectedValue(
+      new ApiError({
+        status: 409,
+        code: 'conflict',
+        error: 'gateway is referenced by chain relay-gw-chain',
+      }),
+    );
+
+    renderWithProviders(<GatewaysPage />, { initialEntries: ['/gateways'] });
+
+    await user.click(await screen.findByRole('button', { name: /Add Gateway/i }));
+    await user.type(
+      screen.getByLabelText(/Raw Proxy URI or WireGuard INI/i),
+      'vless://11111111-2222-4333-8444-555555555555@127.0.0.1:443?allowInsecure=1',
+    );
+    await user.click(screen.getByRole('button', { name: 'Create Gateway' }));
+
+    expect(
+      await screen.findByText(/upstream target cannot point to a private or cluster node IP/i),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    const deleteBtns = screen.getAllByRole('button', { name: 'Delete' });
+    await user.click(deleteBtns[0]!);
+    const alertDialog = await screen.findByRole('alertdialog');
+    await user.click(within(alertDialog).getByRole('button', { name: 'Delete Gateway' }));
+
+    expect(await screen.findByText(/409 Conflict/i)).toBeInTheDocument();
+    const chainLink = screen.getByRole('link', { name: /relay-gw-chain/i });
+    expect(chainLink).toBeInTheDocument();
+    expect(chainLink).toHaveAttribute('href', '/chains?chain=7');
+  });
+
+  it('executes node-scoped probe via Dialog primitive for both ok:true and ok:false', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(gatewaysApi, 'list').mockResolvedValue({
+      items: [makeGateway(1, 'vless')],
+    });
+
+    const probeSpy = vi
+      .spyOn(gatewaysApi, 'probe')
+      .mockResolvedValueOnce({
+        ok: true,
+        rtt_ms: 48,
+        egress_ip: '203.0.113.77',
+        probed_at: '2026-12-01T00:05:00Z',
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        rtt_ms: 1502,
+        error: 'tls handshake timeout',
+      });
+
+    renderWithProviders(<GatewaysPage />, { initialEntries: ['/gateways'] });
+
+    await screen.findAllByText('gw-vless-1');
+    const probeBtns = screen.getAllByRole('button', { name: 'Probe' });
+    await user.click(probeBtns[0]!);
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+
+    await user.selectOptions(screen.getByLabelText(/Probe Through Node/i), '1');
+    await user.click(screen.getByRole('button', { name: 'Run Probe' }));
+
+    await waitFor(() => expect(probeSpy).toHaveBeenCalledWith(1, { node_id: 1, probe_url: undefined }));
+    expect(await screen.findByText('Probe Succeeded')).toBeInTheDocument();
+    expect(screen.getByText(/203\.0\.113\.77/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Run Probe' }));
+    expect(await screen.findByText('Probe Failed')).toBeInTheDocument();
+    expect(screen.getByText(/tls handshake timeout/i)).toBeInTheDocument();
+  });
+});

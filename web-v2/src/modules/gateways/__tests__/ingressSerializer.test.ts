@@ -1,0 +1,170 @@
+import { describe, expect, it } from 'vitest';
+import type { UpstreamProtocol } from '@/api/types';
+import {
+  createDefaultIngressState,
+  getDefaultPortPlaceholder,
+  serializeIngressConfig,
+} from '../model/ingressSerializer';
+
+const ALL_PROTOCOLS: UpstreamProtocol[] = [
+  'vless',
+  'shadowsocks',
+  'vmess',
+  'trojan',
+  'wireguard',
+  'socks',
+  'http',
+];
+
+function validBase(protocol: UpstreamProtocol, port = '443') {
+  return {
+    ...createDefaultIngressState(protocol),
+    host: '198.51.100.40',
+    port,
+    uuid: '11111111-2222-4333-8444-555555555555',
+    sni: 'up.example.com',
+    fp: 'firefox',
+    alpn: 'h2,http/1.1',
+    path: '/',
+    wgAddress: '10.250.0.2/32',
+    wgMtu: '1420',
+  };
+}
+
+describe('ingressSerializer', () => {
+  it('initializes strictly empty endpoint, port, UUID, SNI, and credential fields for every protocol (C3 fix)', () => {
+    for (const proto of ALL_PROTOCOLS) {
+      const def = createDefaultIngressState(proto);
+      expect(def.host).toBe('');
+      expect(def.port).toBe('');
+      expect(def.uuid).toBe('');
+      expect(def.sni).toBe('');
+      expect(def.password).toBe('');
+      expect(def.username).toBe('');
+      expect(def.pbk).toBe('');
+      expect(def.sid).toBe('');
+      expect(def.wgPrivateKey).toBe('');
+      expect(def.wgPublicKey).toBe('');
+      expect(def.wgAddress).toBe('');
+      expect(def.wgPresharedKey).toBe('');
+      expect(getDefaultPortPlaceholder(proto)).toMatch(/^\d+$/);
+    }
+  });
+
+  it('validates host and port bounds before serializing', () => {
+    const emptyHost = validBase('vless');
+    emptyHost.host = '   ';
+    expect(serializeIngressConfig(emptyHost)).toEqual({ raw: '', error: 'Target host is required.' });
+
+    const emptyPort = validBase('vless', '');
+    expect(serializeIngressConfig(emptyPort)).toEqual({
+      raw: '',
+      error: 'Port must be between 1 and 65535.',
+    });
+
+    const badPort = validBase('vless', '70000');
+    expect(serializeIngressConfig(badPort)).toEqual({ raw: '', error: 'Port must be between 1 and 65535.' });
+
+    const sciPort = validBase('vless', '1e3');
+    expect(serializeIngressConfig(sciPort)).toEqual({ raw: '', error: 'Port must be between 1 and 65535.' });
+
+    const decimalPort = validBase('vless', '1.5');
+    expect(serializeIngressConfig(decimalPort)).toEqual({
+      raw: '',
+      error: 'Port must be between 1 and 65535.',
+    });
+  });
+
+  it('serializes all 7 supported gateway protocols and formats IPv6 brackets', () => {
+    // 1. VLESS with REALITY + IPv6 + grpc
+    const vless = validBase('vless');
+    vless.host = '2001:db8::50';
+    vless.security = 'reality';
+    vless.transport = 'grpc';
+    vless.serviceName = 'tun';
+    vless.pbk = 'test-pbk';
+    vless.sid = 'a1b2';
+    vless.flow = 'xtls-rprx-vision';
+    const vlessRes = serializeIngressConfig(vless);
+    expect(vlessRes.error).toBeNull();
+    expect(vlessRes.raw).toContain('@[2001:db8::50]:443?');
+    expect(vlessRes.raw).toContain('security=reality');
+    expect(vlessRes.raw).toContain('serviceName=tun');
+
+    // 2. Shadowsocks
+    const ss = validBase('shadowsocks', '8388');
+    ss.password = 'ss-secret-key';
+    const ssRes = serializeIngressConfig(ss);
+    expect(ssRes.error).toBeNull();
+    expect(ssRes.raw).toMatch(/^ss:\/\/[A-Za-z0-9+/=]+@198\.51\.100\.40:8388$/);
+
+    // 3. VMess
+    const vmess = validBase('vmess');
+    vmess.transport = 'ws';
+    const vmessRes = serializeIngressConfig(vmess);
+    expect(vmessRes.error).toBeNull();
+    expect(vmessRes.raw.startsWith('vmess://')).toBe(true);
+
+    // 4. Trojan
+    const trojan = validBase('trojan');
+    trojan.password = 'trojan-pass';
+    trojan.transport = 'ws';
+    trojan.path = '/tr';
+    const trojanRes = serializeIngressConfig(trojan);
+    expect(trojanRes.error).toBeNull();
+    expect(trojanRes.raw).toContain('trojan://trojan-pass@198.51.100.40:443?');
+
+    // 5. WireGuard
+    const wg = validBase('wireguard', '51820');
+    wg.wgPrivateKey = 'wg-priv';
+    wg.wgPublicKey = 'wg-pub';
+    wg.wgPresharedKey = 'wg-psk';
+    const wgRes = serializeIngressConfig(wg);
+    expect(wgRes.error).toBeNull();
+    expect(wgRes.raw).toContain('[Interface]');
+    expect(wgRes.raw).toContain('PresharedKey = wg-psk');
+    expect(wgRes.raw).toContain('Endpoint = 198.51.100.40:51820');
+
+    // 6. SOCKS5 with & without auth
+    const socks = validBase('socks');
+    expect(serializeIngressConfig(socks).raw).toBe('socks5://198.51.100.40:443');
+    socks.username = 'op';
+    socks.password = 'pw';
+    expect(serializeIngressConfig(socks).raw).toBe('socks5://op:pw@198.51.100.40:443');
+
+    // 7. HTTP / HTTPS
+    const http = validBase('http');
+    http.httpScheme = 'https';
+    const httpRes = serializeIngressConfig(http);
+    expect(httpRes.error).toBeNull();
+    expect(httpRes.raw).toContain('https://198.51.100.40:443?');
+  });
+
+  it('rejects protocol-specific invalid inputs (httpupgrade on vless, missing reality pbk, mismatched auth)', () => {
+    const vlessHttpUpgrade = validBase('vless');
+    vlessHttpUpgrade.transport = 'httpupgrade';
+    expect(serializeIngressConfig(vlessHttpUpgrade).error).toMatch(/does not support httpupgrade/i);
+
+    const vlessMissingPbk = validBase('vless');
+    vlessMissingPbk.security = 'reality';
+    expect(serializeIngressConfig(vlessMissingPbk).error).toMatch(/pbk/i);
+
+    const vlessMissingUuid = validBase('vless');
+    vlessMissingUuid.uuid = '';
+    expect(serializeIngressConfig(vlessMissingUuid).error).toMatch(/UUID/i);
+
+    const ssMissingPw = validBase('shadowsocks', '8388');
+    expect(serializeIngressConfig(ssMissingPw).error).toMatch(/password/i);
+
+    const wgMissingKey = validBase('wireguard', '51820');
+    expect(serializeIngressConfig(wgMissingKey).error).toMatch(/PrivateKey/i);
+
+    const socksOnlyPass = validBase('socks');
+    socksOnlyPass.password = 'pw';
+    expect(serializeIngressConfig(socksOnlyPass).error).toMatch(/requires a non-empty username/i);
+
+    const httpOnlyUser = validBase('http');
+    httpOnlyUser.username = 'op';
+    expect(serializeIngressConfig(httpOnlyUser).error).toMatch(/requires a non-empty password/i);
+  });
+});

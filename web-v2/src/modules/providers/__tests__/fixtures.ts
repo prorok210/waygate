@@ -1,0 +1,107 @@
+import type { NodeDTO, ProviderDescriptorDTO, ProviderDTO } from '@/api/types';
+
+export function makeNode(overrides: Partial<NodeDTO> = {}): NodeDTO {
+  return {
+    id: 1,
+    name: 'edge-eu-01',
+    agent_addr: '10.250.0.1:9223',
+    behind_sni_mux: false,
+    client_transport: 'xhttp',
+    config_mode: 'managed',
+    core_config: {},
+    core_type: 'xray',
+    cover_tls_port: 9443,
+    created_at: '2026-12-01T00:00:00Z',
+    direct_port: 8443,
+    dns_provider_id: null,
+    dns_provider_meta: {},
+    enabled: true,
+    exit_sni_mux: false,
+    host_label_base: 'edge-eu-01',
+    ip_provider_id: null,
+    ip_provider_meta: {},
+    last_config_hash: 'h1',
+    last_error: '',
+    last_seen_at: '2026-12-01T00:00:00Z',
+    last_xray_version: '25.1.1',
+    public_domain: 'edge.example.com',
+    public_ipv4: '192.0.2.10',
+    public_ipv6: '',
+    publish_ipv6: false,
+    reality_dest: 'example.com:443',
+    reality_mode: 'self_steal',
+    reality_public_key: 'pub',
+    reality_short_id: '0123456789abcdef',
+    reality_sni: 'edge.example.com',
+    transit_port: 8444,
+    transit_transport: 'xhttp',
+    updated_at: '2026-12-01T00:00:00Z',
+    wg_ip: '10.250.0.1',
+    ...overrides,
+  };
+}
+
+export const SAMPLE_CATALOG: ProviderDescriptorDTO[] = [
+  {
+    kind: 'hetzner',
+    display_name: 'Hetzner Cloud',
+    category: 'vm',
+    source: 'builtin',
+    description: 'Hetzner Cloud REST API v1 Primary and Floating IP allocation.',
+    capabilities: {
+      can_allocate_ip: true,
+      can_manage_dns: false,
+      can_reboot_server: true,
+      can_rotate_ip: true,
+      requires_manual_ip: false,
+      rotation_flow: ['poweroff', 'create_primary_ip', 'poweron'],
+    },
+    fields: [
+      { key: 'api_token', label: 'API Token', type: 'password', required: true, secret: true },
+      {
+        key: 'ip_mode',
+        label: 'IP Mode',
+        type: 'select',
+        required: true,
+        secret: false,
+        options: ['primary', 'floating'],
+      },
+    ],
+  },
+  {
+    kind: 'cloudflare',
+    display_name: 'Cloudflare DNS',
+    category: 'dns',
+    source: 'builtin',
+    description: 'Cloudflare DNS A/AAAA record management.',
+    capabilities: {
+      can_allocate_ip: false,
+      can_manage_dns: true,
+      can_reboot_server: false,
+      can_rotate_ip: false,
+      requires_manual_ip: false,
+    },
+    fields: [{ key: 'api_token', label: 'API Token', type: 'password', required: true, secret: true }],
+  },
+];
+
+export const SAMPLE_PROVIDERS: ProviderDTO[] = [
+  {
+    id: 1,
+    name: 'hetzner-main',
+    kind: 'hetzner',
+    category: 'vm',
+    configured_keys: ['api_token', 'ip_mode'],
+    created_at: '2026-12-01T00:00:00Z',
+    updated_at: '2026-12-01T00:00:00Z',
+  },
+  {
+    id: 2,
+    name: 'cf-dns',
+    kind: 'cloudflare',
+    category: 'dns',
+    configured_keys: ['api_token'],
+    created_at: '2026-12-01T00:00:00Z',
+    updated_at: '2026-12-01T00:00:00Z',
+  },
+];

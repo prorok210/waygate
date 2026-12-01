@@ -1,0 +1,179 @@
+import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import type { ChainDTO, GatewayDTO, UpstreamProtocol } from '@/api/types';
+import { Button, ConfirmDialog, Plus, useToast } from '@/common/ui';
+import type { BlockingItemLink } from '@/common/ui';
+import { useI18n } from '@/i18n';
+import { chainsQueries } from '@/modules/chains';
+import {
+  GatewayFormDrawer,
+  GatewayProbeDialog,
+  GatewaysTable,
+  gatewaysQueries,
+  useDeleteGatewayMutation,
+} from '@/modules/gateways';
+import { nodesQueries } from '@/modules/nodes';
+import { InfraSubContext } from '@/modules/shell';
+
+function findBlockingChainsForGateway(
+  chains: ChainDTO[],
+  gatewayId: number,
+  enabledLabel: string,
+  disabledLabel: string,
+): BlockingItemLink[] {
+  const matches: BlockingItemLink[] = [];
+  for (const chain of chains) {
+    const usedAtChain = chain.gateway_id === gatewayId;
+    const usedAtHop = chain.hops.some((h) => h.kind === 'gateway' && h.gateway_id === gatewayId);
+    if (usedAtChain || usedAtHop) {
+      matches.push({
+        label: `${chain.name} (${chain.enabled ? enabledLabel : disabledLabel})`,
+        to: `/chains?chain=${chain.id}`,
+      });
+    }
+  }
+  return matches;
+}
+
+export function GatewaysPage() {
+  const { t } = useI18n();
+  const { toast } = useToast();
+
+  const [protocolFilter, setProtocolFilter] = useState<'all' | UpstreamProtocol>('all');
+  const [search, setSearch] = useState('');
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingGateway, setEditingGateway] = useState<GatewayDTO | null>(null);
+  const [probeTarget, setProbeTarget] = useState<GatewayDTO | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<GatewayDTO | null>(null);
+  const [conflictDialog, setConflictDialog] = useState<{
+    title: string;
+    description: string;
+    blockingItems: BlockingItemLink[];
+  } | null>(null);
+
+  const gatewaysQuery = useQuery(gatewaysQueries.list());
+  const chainsQuery = useQuery(chainsQueries.list());
+  const enabledNodesQuery = useQuery(nodesQueries.list(true));
+
+  const deleteMutation = useDeleteGatewayMutation({
+    onSuccess: (gw) => {
+      setDeleteTarget(null);
+      toast({ severity: 'success', title: t('gateways.toastDeleted', { name: gw.name }) });
+    },
+    onConflict: (gw, errorMessage) => {
+      setDeleteTarget(null);
+      const blockingItems = findBlockingChainsForGateway(
+        chainsQuery.data?.items ?? [],
+        gw.id,
+        t('common.enabled'),
+        t('common.disabled'),
+      );
+      setConflictDialog({
+        title: t('gateways.conflictTitle'),
+        description: errorMessage,
+        blockingItems,
+      });
+    },
+    onError: (msg) => {
+      setDeleteTarget(null);
+      toast({
+        severity: 'error',
+        title: t('gateways.toastDeleteFailed'),
+        description: msg || t('gateways.toastDeleteFailedDesc'),
+      });
+    },
+  });
+
+  const allGateways = useMemo(() => gatewaysQuery.data?.items ?? [], [gatewaysQuery.data]);
+  const filteredGateways = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return allGateways.filter((gw) => {
+      if (protocolFilter !== 'all' && gw.protocol !== protocolFilter) return false;
+      if (!q) return true;
+      return (
+        gw.name.toLowerCase().includes(q) ||
+        (gw.summary?.host ?? '').toLowerCase().includes(q) ||
+        (gw.summary?.sni ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [allGateways, protocolFilter, search]);
+
+  const handleOpenAdd = () => {
+    setEditingGateway(null);
+    setFormOpen(true);
+  };
+
+  return (
+    <div className="flex flex-col gap-5">
+      <InfraSubContext
+        active="gateways"
+        breadcrumbs={[{ label: t('nav.infrastructure') }, { label: t('nav.gateways') }]}
+        title={t('gateways.title')}
+        freshness={t('gateways.freshness', { count: allGateways.length })}
+        actions={
+          <Button variant="primary" size="md" leftIcon={<Plus size={16} />} onClick={handleOpenAdd}>
+            {t('gateways.add')}
+          </Button>
+        }
+      />
+
+      <GatewaysTable
+        gateways={filteredGateways}
+        totalCount={allGateways.length}
+        loading={gatewaysQuery.isLoading}
+        error={gatewaysQuery.error instanceof Error ? gatewaysQuery.error.message : null}
+        onRetry={() => void gatewaysQuery.refetch()}
+        protocolFilter={protocolFilter}
+        onProtocolFilterChange={setProtocolFilter}
+        search={search}
+        onSearchChange={setSearch}
+        onAdd={handleOpenAdd}
+        onProbe={setProbeTarget}
+        onEdit={(gw) => {
+          setEditingGateway(gw);
+          setFormOpen(true);
+        }}
+        onDelete={setDeleteTarget}
+      />
+
+      <GatewayFormDrawer open={formOpen} onOpenChange={setFormOpen} editingGateway={editingGateway} />
+
+      <GatewayProbeDialog
+        gateway={probeTarget}
+        nodes={enabledNodesQuery.data?.items ?? []}
+        onClose={() => setProbeTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(next) => {
+          if (!next) setDeleteTarget(null);
+        }}
+        variant="destructive"
+        title={
+          deleteTarget
+            ? t('gateways.deleteTitle', { name: deleteTarget.name })
+            : t('gateways.deleteTitleFallback')
+        }
+        description={t('gateways.deleteDescription')}
+        confirmLabel={t('gateways.deleteConfirm')}
+        loading={deleteMutation.isPending}
+        onConfirm={() => {
+          if (deleteTarget) deleteMutation.mutate(deleteTarget);
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(conflictDialog)}
+        onOpenChange={(next) => {
+          if (!next) setConflictDialog(null);
+        }}
+        variant="conflict-409"
+        title={conflictDialog?.title ?? t('gateways.conflictFallbackTitle')}
+        description={conflictDialog?.description ?? ''}
+        blockingItems={conflictDialog?.blockingItems}
+        confirmLabel={t('common.close')}
+      />
+    </div>
+  );
+}

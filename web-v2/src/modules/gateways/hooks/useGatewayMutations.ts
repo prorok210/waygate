@@ -1,0 +1,85 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { ApiError } from '@/api/client';
+import type {
+  CreateGatewayRequest,
+  GatewayDTO,
+  PatchGatewayRequest,
+  ProbeGatewayRequest,
+  ProbeResultDTO,
+} from '@/api/types';
+import { gatewaysApi, gatewaysKeys } from '../api/gateways.queries';
+
+export function formatGatewayApiError(err: unknown, fallback: string): string {
+  if (err instanceof ApiError) {
+    return `${err.code} (${err.status}): ${err.error}`;
+  }
+  return err instanceof Error ? err.message : fallback;
+}
+
+export function isGatewayConflictError(err: unknown): err is ApiError {
+  return err instanceof ApiError && err.status === 409;
+}
+
+export function useSaveGatewayMutation(options: {
+  onSuccess: (gateway: GatewayDTO) => void;
+  onError: (message: string) => void;
+}) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (vars: { id?: number; create?: CreateGatewayRequest; patch?: PatchGatewayRequest }) => {
+      if (vars.id !== undefined && vars.patch) {
+        return gatewaysApi.patch(vars.id, vars.patch);
+      }
+      return gatewaysApi.create(vars.create!);
+    },
+    onSuccess: (gw) => {
+      void queryClient.invalidateQueries({ queryKey: gatewaysKeys.all() });
+      options.onSuccess(gw);
+    },
+    onError: (err) => {
+      options.onError(formatGatewayApiError(err, 'Failed to save gateway.'));
+    },
+  });
+}
+
+export function useDeleteGatewayMutation(options: {
+  onSuccess: (gw: GatewayDTO) => void;
+  onConflict: (gw: GatewayDTO, errorMessage: string) => void;
+  onError: (message: string) => void;
+}) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (gw: GatewayDTO) => gatewaysApi.remove(gw.id),
+    onSuccess: (_, gw) => {
+      void queryClient.invalidateQueries({ queryKey: gatewaysKeys.all() });
+      options.onSuccess(gw);
+    },
+    onError: (err, gw) => {
+      if (isGatewayConflictError(err)) {
+        options.onConflict(gw, err.error);
+        return;
+      }
+      options.onError(err instanceof Error ? err.message : 'Unable to delete gateway.');
+    },
+  });
+}
+
+export function useProbeGatewayMutation(options: {
+  onSuccess: (res: ProbeResultDTO) => void;
+  onError: (message: string) => void;
+}) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, body }: { id: number; body?: ProbeGatewayRequest }) => gatewaysApi.probe(id, body),
+    onSuccess: (res) => {
+      void queryClient.invalidateQueries({ queryKey: gatewaysKeys.all() });
+      options.onSuccess(res);
+    },
+    onError: (err) => {
+      options.onError(formatGatewayApiError(err, 'Probe request failed.'));
+    },
+  });
+}

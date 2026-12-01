@@ -1,9 +1,19 @@
-export { ChainsPage } from './ChainsPage';
-export { CreateChainModal } from './CreateChainModal';
-export type { CreateChainModalProps } from './CreateChainModal';
-export { TransitPatchbay } from './TransitPatchbay';
-export type { TransitPatchbayProps } from './TransitPatchbay';
-export { WrappingPatchbay } from './WrappingPatchbay';
-export type { WrappingPatchbayProps } from './WrappingPatchbay';
-export { ChainProbeTable } from './ChainProbeTable';
-export type { ChainProbeTableProps } from './ChainProbeTable';
+export { ChainsPage } from '@/pages/ChainsPage';
+export {
+  ChainInlineProbeBar,
+  ChainProbeTable,
+  ChainPuzzleBuilder,
+  CreateChainDialog,
+  CreateChainDialog as CreateChainModal,
+  TransitPatchbay,
+  WrappingPatchbay,
+} from '@/modules/chains';
+export type {
+  ChainInlineProbeBarProps,
+  ChainProbeTableProps,
+  ChainPuzzleBuilderProps,
+  CreateChainDialogProps,
+  CreateChainDialogProps as CreateChainModalProps,
+  TransitPatchbayProps,
+  WrappingPatchbayProps,
+} from '@/modules/chains';
