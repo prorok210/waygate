@@ -1,5 +1,5 @@
-import type { UpstreamProtocol } from '../../api/types';
-import { parseStrictPort } from '../../lib/parsePort';
+import type { UpstreamProtocol } from '@/api/types';
+import { parseStrictPort } from '@/common/parsePort';
 
 export interface IngressBuilderState {
   protocol: UpstreamProtocol;
@@ -33,21 +33,41 @@ export interface IngressBuilderState {
   wgPresharedKey: string;
 }
 
+export function getDefaultPortPlaceholder(protocol: UpstreamProtocol): string {
+  switch (protocol) {
+    case 'wireguard':
+      return '51820';
+    case 'shadowsocks':
+      return '8388';
+    case 'socks':
+      return '1080';
+    case 'http':
+      return '8080';
+    default:
+      return '443';
+  }
+}
+
+/**
+ * Initializes protocol form state with strictly empty strings for user-supplied
+ * endpoint, credential, and key fields (C3 fix: never pre-fill sample IPs, UUIDs,
+ * or domains into form state; show RFC 5737 / example.com hints as placeholders only).
+ */
 export function createDefaultIngressState(protocol: UpstreamProtocol = 'vless'): IngressBuilderState {
   return {
     protocol,
-    host: '198.51.100.40',
-    port: protocol === 'wireguard' ? '51820' : protocol === 'shadowsocks' ? '8388' : '443',
-    uuid: '11111111-2222-4333-8444-555555555555',
+    host: '',
+    port: '',
+    uuid: '',
     password: '',
     username: '',
     cipher: '2022-blake3-aes-256-gcm',
     security: protocol === 'shadowsocks' || protocol === 'socks' || protocol === 'wireguard' ? 'none' : 'tls',
     transport: protocol === 'vless' ? 'xhttp' : 'tcp',
-    sni: 'up.example.com',
-    fp: 'firefox',
-    alpn: 'h2,http/1.1',
-    path: '/',
+    sni: '',
+    fp: '',
+    alpn: '',
+    path: '',
     hostHeader: '',
     serviceName: '',
     flow: '',
@@ -55,10 +75,10 @@ export function createDefaultIngressState(protocol: UpstreamProtocol = 'vless'):
     sid: '',
     httpScheme: 'https',
     wgPrivateKey: '',
-    wgAddress: '10.250.0.2/32',
+    wgAddress: '',
     wgPublicKey: '',
     wgAllowedIps: '0.0.0.0/0, ::/0',
-    wgMtu: '1420',
+    wgMtu: '',
     wgPresharedKey: '',
   };
 }
@@ -88,7 +108,6 @@ export function serializeIngressConfig(state: IngressBuilderState): { raw: strin
     return { raw: '', error: 'Port must be between 1 and 65535.' };
   }
   const portNum = portCheck.value;
-
   const uriHost = `${formatHostForUri(host)}:${portNum}`;
 
   switch (state.protocol) {

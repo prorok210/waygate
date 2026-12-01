@@ -1,19 +1,10 @@
 import { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ApiError } from '../../api/client';
-import { gatewaysApi, queryKeys } from '../../api/queries';
-import type { GatewayDTO, UpstreamProtocol } from '../../api/types';
-import {
-  Button,
-  FormField,
-  IngressProtocolBadge,
-  InlineAlertBanner,
-  SlideOverInspector,
-  TextInput,
-  Textarea,
-  useToast,
-} from '../../components/ui';
+import type { GatewayDTO, UpstreamProtocol } from '@/api/types';
+import { Button, Drawer, FormField, InlineAlertBanner, TextInput, Textarea, useToast } from '@/common/ui';
+import { useI18n } from '@/i18n';
+import { useSaveGatewayMutation } from '../hooks/useGatewayMutations';
 import { IngressConfigForm } from './IngressConfigForm';
+import { IngressProtocolBadge } from './IngressProtocolBadge';
 
 export interface GatewayFormDrawerProps {
   open: boolean;
@@ -27,7 +18,7 @@ interface GatewayFormDrawerBodyProps {
 }
 
 function GatewayFormDrawerBody({ onOpenChange, editingGateway }: GatewayFormDrawerBodyProps) {
-  const queryClient = useQueryClient();
+  const { t } = useI18n();
   const { toast } = useToast();
 
   const isEdit = editingGateway !== null;
@@ -40,48 +31,48 @@ function GatewayFormDrawerBody({ onOpenChange, editingGateway }: GatewayFormDraw
     ? name.trim() !== (editingGateway?.name ?? '') || rawConfig.trim().length > 0
     : name.trim().length > 0 || rawConfig.trim().length > 0;
 
-  const saveMutation = useMutation({
-    mutationFn: async () => {
-      if (isEdit && editingGateway) {
-        return gatewaysApi.patch(editingGateway.id, {
-          name: name.trim() || undefined,
-          raw_config: rawConfig.trim() || undefined,
-        });
-      }
-      return gatewaysApi.create({
-        name: name.trim() || undefined,
-        raw_config: rawConfig.trim(),
-      });
-    },
+  const saveMutation = useSaveGatewayMutation({
     onSuccess: (gw) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.gateways.all() });
       toast({
         severity: 'success',
-        title: isEdit ? `Gateway ${gw.name} updated` : `Gateway ${gw.name} created`,
+        title: isEdit
+          ? t('gateways.toastUpdated', { name: gw.name })
+          : t('gateways.toastCreated', { name: gw.name }),
         description: `${gw.protocol.toUpperCase()} · ${gw.summary?.host ?? ''}:${gw.summary?.port ?? ''}`,
       });
       onOpenChange(false);
     },
-    onError: (err) => {
-      if (err instanceof ApiError) {
-        setFormError(`${err.code} (${err.status}): ${err.error}`);
-      } else {
-        setFormError(err instanceof Error ? err.message : 'Failed to save gateway.');
-      }
+    onError: (msg) => {
+      setFormError(msg);
     },
   });
 
   const handleSubmit = () => {
     if (!isEdit && !rawConfig.trim()) {
-      setFormError('Proxy URI or WireGuard INI configuration is required.');
+      setFormError(t('gateways.errRawRequired'));
       return;
     }
     if (isEdit && !name.trim() && !rawConfig.trim()) {
-      setFormError('Provide a new name or replacement raw configuration.');
+      setFormError(t('gateways.errEditRequired'));
       return;
     }
     setFormError(null);
-    saveMutation.mutate();
+    if (isEdit && editingGateway) {
+      saveMutation.mutate({
+        id: editingGateway.id,
+        patch: {
+          name: name.trim() || undefined,
+          raw_config: rawConfig.trim() || undefined,
+        },
+      });
+      return;
+    }
+    saveMutation.mutate({
+      create: {
+        name: name.trim() || undefined,
+        raw_config: rawConfig.trim(),
+      },
+    });
   };
 
   const handleGeneratedRaw = (raw: string, protocol: UpstreamProtocol) => {
@@ -89,30 +80,32 @@ function GatewayFormDrawerBody({ onOpenChange, editingGateway }: GatewayFormDraw
     setFormError(null);
     toast({
       severity: 'info',
-      title: `Built ${protocol.toUpperCase()} config`,
-      description: 'Review the raw payload below before saving.',
+      title: t('gateways.toastBuiltConfig', { protocol: protocol.toUpperCase() }),
+      description: t('gateways.toastBuiltConfigDesc'),
     });
   };
 
   return (
-    <SlideOverInspector
+    <Drawer
       open
       onOpenChange={onOpenChange}
       width={520}
-      title={isEdit ? `Edit Gateway · ${editingGateway.name}` : 'Add External Gateway'}
-      subtitle={
-        isEdit
-          ? 'Encrypted credentials stay unchanged unless replacement raw_config is provided'
-          : 'Supports VLESS, Shadowsocks, VMess, Trojan, WireGuard, SOCKS5, and HTTP(S)'
+      title={
+        isEdit ? t('gateways.formEditTitle', { name: editingGateway.name }) : t('gateways.formCreateTitle')
       }
+      subtitle={isEdit ? t('gateways.formEditSubtitle') : t('gateways.formCreateSubtitle')}
       dirty={isDirty}
+      dirtyMessage={t('common.unsavedChanges')}
+      keepEditingLabel={t('common.keepEditing')}
+      discardLabel={t('common.discardChanges')}
+      closeLabel={t('common.close')}
       footer={
         <>
           <Button variant="secondary" size="md" onClick={() => onOpenChange(false)}>
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button variant="primary" size="md" loading={saveMutation.isPending} onClick={handleSubmit}>
-            {isEdit ? 'Save Gateway' : 'Create Gateway'}
+            {isEdit ? t('gateways.saveSubmit') : t('gateways.createSubmit')}
           </Button>
         </>
       }
@@ -121,14 +114,14 @@ function GatewayFormDrawerBody({ onOpenChange, editingGateway }: GatewayFormDraw
         {formError ? <InlineAlertBanner severity="error" message={formError} /> : null}
 
         {isEdit && editingGateway ? (
-          <div className="flex flex-wrap items-center gap-2 rounded-[12px] border border-white/8 bg-[#111118] px-3.5 py-2.5">
+          <div className="flex flex-wrap items-center gap-2 rounded-md border border-line-hairline bg-surface px-3.5 py-2.5">
             <IngressProtocolBadge protocol={editingGateway.protocol} />
-            <span translate="no" className="type-mono-sm text-[#F8FAFC]">
+            <span translate="no" className="type-mono-sm text-fg">
               {editingGateway.summary?.host ?? '—'}:{editingGateway.summary?.port ?? '—'}
             </span>
             {editingGateway.summary?.sni ? (
-              <span translate="no" className="type-mono-sm text-[#8B8FA3]">
-                SNI {editingGateway.summary.sni}
+              <span translate="no" className="type-mono-sm text-fg-muted">
+                {t('gateways.sniPrefix', { sni: editingGateway.summary.sni })}
               </span>
             ) : null}
           </div>
@@ -136,22 +129,23 @@ function GatewayFormDrawerBody({ onOpenChange, editingGateway }: GatewayFormDraw
 
         <FormField
           id="gw-name"
-          label="Display Name"
+          label={t('gateways.displayNameLabel')}
           optional
-          helperText="Derived from URI fragment or protocol/host if omitted."
+          optionalLabel={t('common.optional')}
+          helperText={t('gateways.displayNameHelper')}
         >
           <TextInput
             id="gw-name"
-            placeholder="eu-upstream-01"
+            placeholder={t('gateways.displayNamePlaceholder')}
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
         </FormField>
 
-        <div className="flex items-center justify-between">
-          <span className="type-header text-[#8B8FA3]">Ingress Configuration</span>
+        <div className="flex items-center justify-between gap-2">
+          <span className="type-header text-fg-muted">{t('gateways.ingressSectionTitle')}</span>
           <Button variant="ghost" size="sm" onClick={() => setShowBuilder((prev) => !prev)}>
-            {showBuilder ? 'Hide Guided Builder' : 'Open Guided Builder'}
+            {showBuilder ? t('gateways.hideBuilder') : t('gateways.openBuilder')}
           </Button>
         </div>
 
@@ -164,21 +158,18 @@ function GatewayFormDrawerBody({ onOpenChange, editingGateway }: GatewayFormDraw
 
         <FormField
           id="gw-raw-config"
-          label={isEdit ? 'Replacement Raw Proxy URI or WireGuard INI' : 'Raw Proxy URI or WireGuard INI'}
+          label={isEdit ? t('gateways.rawConfigEditLabel') : t('gateways.rawConfigLabel')}
           required={!isEdit}
           optional={isEdit}
-          helperText="Private/loopback/cluster IPs, nested proxy keys, and allowInsecure=1 are blocked fail-closed (400)."
+          optionalLabel={t('common.optional')}
+          helperText={t('gateways.rawConfigHelper')}
         >
           <Textarea
             id="gw-raw-config"
             monospace
             rows={5}
             spellCheck={false}
-            placeholder={
-              isEdit
-                ? 'Leave blank to keep existing encrypted upstream credentials...'
-                : 'vless://uuid@198.51.100.40:443?type=xhttp&security=tls&sni=up.example.com'
-            }
+            placeholder={isEdit ? t('gateways.rawConfigEditPlaceholder') : t('gateways.rawConfigPlaceholder')}
             value={rawConfig}
             onChange={(e) => {
               setRawConfig(e.target.value);
@@ -187,7 +178,7 @@ function GatewayFormDrawerBody({ onOpenChange, editingGateway }: GatewayFormDraw
           />
         </FormField>
       </div>
-    </SlideOverInspector>
+    </Drawer>
   );
 }
 
