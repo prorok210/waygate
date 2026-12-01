@@ -68,13 +68,13 @@ export default tseslint.config(
       '@typescript-eslint/consistent-type-imports': ['error', { prefer: 'type-imports' }],
     },
   },
-  // Unmigrated legacy paths: warn-level boundary reminders until WP2-WP6 delete shims
+  // Global strict confinement: radix-ui is allowed ONLY in src/common/ui/**; cross-module imports must use barrels
   {
-    files: ['src/features/**/*.{ts,tsx}', 'src/components/**/*.{ts,tsx}', 'src/app/**/*.{ts,tsx}'],
-    ignores: ['src/**/__tests__/**', '**/*.test.{ts,tsx}'],
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/common/ui/**/*.{ts,tsx}', 'src/**/__tests__/**', '**/*.test.{ts,tsx}'],
     rules: {
       'no-restricted-imports': [
-        'warn',
+        'error',
         {
           paths: [NO_RADIX_OUTSIDE_UI],
           patterns: [NO_DEEP_MODULE_IMPORTS],
@@ -82,11 +82,10 @@ export default tseslint.config(
       ],
     },
   },
-  // Pure api/ layer (no React, no UI, no common/i18n/modules/pages/app).
-  // Temporary WP1 shims (src/api/queries.ts, src/api/sse.ts) are ignored until WP6 removes them.
+  // Pure api/ layer (no React, no UI, no common/i18n/modules/pages/app)
   {
     files: ['src/api/**/*.{ts,tsx}'],
-    ignores: ['src/api/__tests__/**', 'src/api/queries.ts', 'src/api/sse.ts'],
+    ignores: ['src/api/__tests__/**', '**/*.test.{ts,tsx}'],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -97,12 +96,17 @@ export default tseslint.config(
               group: [
                 '@/common',
                 '@/common/*',
+                '@/common/**',
                 '@/i18n',
                 '@/i18n/*',
+                '@/i18n/**',
                 '@/modules/*',
+                '@/modules/**',
                 '@/pages/*',
+                '@/pages/**',
                 '@/app',
                 '@/app/*',
+                '@/app/**',
               ],
               message:
                 'Pure `src/api/` layer cannot import upward from app, pages, modules, i18n, or common.',
