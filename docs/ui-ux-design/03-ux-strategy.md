@@ -1,0 +1,107 @@
+# 03 — UX Strategy
+
+## 1. Workflow-First Design Philosophy (Rejecting 1:1 Endpoint CRUD)
+
+Mapping Waygate's 71 Admin API routes 1:1 into separate CRUD forms would fragment operational tasks across dozens of disconnected pages—forcing an operator to visit four screens just to onboard an edge node, verify its REALITY config, attach it to a chain, and bind a user subscription.
+
+Instead, the UI is structured around **four operator mental-model domains** and **outcome-oriented workbenches**:
+
+1. **Cluster & Topology** (*"What infrastructure do I run, and how does traffic flow through it?"*)
+   - **Cluster Overview (`S03`)**: Live situational command center synthesizing `/metrics/summary`, `/nodes`, `/alerts/events?state=firing`, and real-time SSE ticks.
+   - **Nodes (`S04`, `S05`)**: Combines node inventory, mTLS certificate health, host OS diagnostics (`hostinfo`), core driver selection (`xray`/`haproxy`), config workbench (`managed`/`template`/`raw` preview, dry-run validate, live deployed diff), and referencing chains into a single unified **Node Detail & Telemetry (`S05`)** workspace.
+   - **Chains & Gateways (`S06`, `S07`)**: Visualizes multi-hop traffic graphs (1–16 hops) with proactive guardrails for HAProxy L4 placement and external gateway egress, paired with live hop-by-hop probing.
+2. **Access & Subscriptions** (*"Who has access, how much capacity are they using, and how do they connect?"*)
+   - **Users (`S08`, `S09`)** and **Subscriptions (`S10`)**: Links human accounts to device profiles, surfaces live `connected_ip` and quota burn, handles chain assignments (making shared `client_uuid` behavior transparent), and provides an instant **Multi-Format Delivery & QR Preview** drawer.
+3. **Operations, Health & IP Lifecycle** (*"Is anything degraded, which IPs are blocked, and who changed what?"*)
+   - **Alerts & Incident Triage (`S11`)**: Unifies firing/resolved events, rule thresholds, active scoped mutes, and security webhook status in one incident console.
+   - **IP Health & Rotations (`S12`)**: Pairs continuous IPv4/IPv6 reachability probes with the staged 5-step IP rotation state machine (`plan → gate → cutover → verify` + `rollback`).
+   - **Providers (`S13`) & Audit Log (`S14`)**: Manages cloud/DNS integrations (including a guided credential-rotation workaround) and provides an immutable audit trail.
+4. **Security & Settings** (*"Who governs this control plane, and how are global defaults & subscriber pages configured?"*)
+   - **Account Security (`S15`)**, **Admin Accounts (`S16`)**, and **System Settings (`S17`)**: Separates personal security hygiene (TOTP, recovery codes, own sessions, password change) from fleet-wide admin governance, global core/client templates, Telegram notifications, live subscription-page preview, and atomic SQLite backups.
+
+---
+
+## 2. Fail-Closed & Rollback-Safe Interaction Patterns
+
+Waygate's backend is built around fail-closed validation and explicit rollback semantics. The UI must mirror and reinforce that safety model so operators never confuse a staged check with a live cutover, or a saved DB config with a live applied daemon state.
+
+### 2.1 Staged 5-Step IP Rotation Wizard vs. One-Click Rotate (`S12` & `S05`)
+Because swapping an IP address and updating DNS affects live client reachability:
+- **Primary Recommended Path — Staged 5-Step Stepper (`S12`)**:
+  - Visualizes the exact backend state machine (`planned → gated → cutting_over → verifying → completed`, plus `rolling_back → rolled_back` / `failed`).
+  - Each stage has an explicit single primary action button (`Plan Rotation`, `Run Pre-Cutover Gate`, `Execute Cutover`, `Verify New IP`), showing the exact `old_ipv4`/`new_ipv4`, `old_ipv6`/`new_ipv6`, `plan` JSON, and `rollback` snapshot before advancing.
+  - Once in `gated`, `cutting_over`, `verifying`, or `failed`, a high-contrast **Rollback Rotation** action remains prominently available to revert VM IP assignment, DNS records, node record, and cluster configs.
+- **Secondary Shortcut — One-Click Rotate (`POST /nodes/{id}/rotate-ip`)**:
+  - Positioned in Node Detail (`S05`) / IP Lifecycle (`S12`) behind an explicit confirmation modal that names the target node, IP family (`IPv4` or `IPv6`), bound IP/DNS providers, and warns that cutover + DNS update + cluster reconcile run synchronously in one step without an intermediate gate pause.
+  - Displays partial-completion outcomes (`steps_completed`, `dns_updated`, `dns_error`, `reconciled`, `reconcile_error`) verbatim if any sub-step warns or fails.
+
+### 2.2 Node Core Config Workbench: Preview, Dry-Run Validate, Diff & Apply (`S05`)
+Editing `xray` or `haproxy` configurations—especially in `template` or `raw` mode—carries high blast radius:
+- **Explicit 3-Stage Safeguard**:
+  1. **Preview (`POST /nodes/{id}/config/preview`)**: Renders candidate output with `rendered_hash` and `structural_hash` before touching SQLite.
+  2. **Validate (`POST /nodes/{id}/config/validate`)**: Runs local structural checks (e.g., Xray `api` inbound & `dialerProxy` integrity) and offers an explicit **"Dry-Run on Agent"** toggle (`dry_run_agent: true`) that verifies syntax directly via `waygate-agent`.
+  3. **Diff & Apply (`PUT /nodes/{id}/config`)**: Shows a side-by-side or unified diff comparing *Saved Rendered Config* (`rendered_hash`) vs. *Live Deployed Config on Node* (`deployed_hash`, `in_sync` badge). Allows *"Save Only"* (`apply: false`) or *"Save & Apply to Node"* (`apply: true`), clearly reporting detached `apply_error` in-context even when the HTTP status is `200`.
+- **Secret Protection**: Secrets stay masked (`[REDACTED]`) by default; viewing plaintext requires an explicit, session-local **"Reveal Secrets"** toggle (`reveal_secrets=true`) with a clear visual banner.
+- **Extended Transport Bridging**: Because `POST /api/v1/nodes` only accepts `xhttp`/`vision` while `PUT /api/v1/nodes/{id}/config` unlocks `ws`/`grpc`/`httpupgrade`, the Node Onboarding drawer keeps transport choices safe (`xhttp` / `vision`) and points operators to the Node Config Workbench for extended transports—or transparently sequences `POST /nodes` followed by `PUT /nodes/{id}/config` when an extended transport is chosen during creation.
+
+### 2.3 Chain Composition Guardrails & Fail-Closed Reconcile Feedback (`S06`)
+Backend `core.ResolveChainGraph` enforces strict topological invariants (`hop_order`, HAProxy placement, uniqueness, transit families). Rather than letting operators build invalid graphs and fail on submit:
+- **Preventative Visual Rules in the Hop Builder**:
+  - Hop `0` picker restricts choices to **enabled nodes** with a valid public IPv4/IPv6 (never gateways).
+  - If a hop uses `haproxy` (`SupportsL4Passthrough=true && !SupportsClientTermination`), the builder prevents placing it as the final egress hop, after an `xray` terminating hop, or immediately before a `gateway` hop, with inline helper tooltips explaining why.
+  - Already-selected `node_id`s and `gateway_id`s are disabled in subsequent hop pickers to enforce chain-level uniqueness.
+  - `transit_family` locks to `"auto"` for `gateway` hops and restricts `node` hops to `"ipv4" | "ipv6" | "wg0"`.
+- **Reconcile & Rollback Transparency**: Submitting `POST /chains` or `PATCH /chains/{id}` displays a blocking progress state ("Reconciling affected nodes in reverse topological order…") and, if `409`/`502` occurs, clearly confirms that the control plane **rolled back** both DB state and previously updated nodes.
+
+### 2.4 Provider Credential Rotation Workaround (`S13`)
+Because `PATCH /api/v1/providers/{id}` does not exist in the backend:
+- Rather than misleading users with an "Edit Token" form, each configured provider row offers a **"Rotate Credentials"** guided flow (`3-step inline drawer`):
+  1. Pre-fills name/kind/fields (without secrets, which are never returned) to create a new provider (`POST /providers`).
+  2. Lists all nodes currently bound to the old provider (`ip_provider_id` / `dns_provider_id`) and executes `PATCH /nodes/{id}` to rebind them.
+  3. Deletes the superseded provider (`DELETE /providers/{id}`), surfacing any failures before cleanup.
+
+### 2.5 Account & Admin Step-Up Guardrails (`S15`, `S16`)
+- **One-Time Recovery Codes**: Immediately after `POST /auth/totp/enable`, display the 8 recovery codes in a blocking confirmation modal with **Copy All**, **Download `.txt`**, and an explicit *"I have saved these recovery codes"* acknowledgment before closing.
+- **Step-Up Re-Authentication**: Resetting another admin's password (`POST /admins/{id}/reset-password`) uses a dedicated modal requiring the acting admin's `current_password` and `totp_code` (if TOTP enabled), plus explicit notice that all active sessions for the target admin will be revoked.
+- **Self/Last-Admin Guard**: Disable or clearly annotate the delete action for the signed-in admin's own row and when `admins.length === 1` (mirroring backend `409`).
+
+---
+
+## 3. Real-Time SSE Updates vs. Explicit Mutation UX
+
+The Admin API provides `GET /api/v1/events/stream` emitting `metric_tick` (15s), `node_status`, and `alert_transition` events (capped at 64 concurrent SSE clients).
+
+- **Non-Destructive Live Updating**:
+  - **Telemetry & Badges**: `metric_tick`, `node_status`, and `alert_transition` silently update read-only status indicators, sparklines, fleet KPIs, active alert counters, and node table status pills without triggering full-page spinners or scroll jumps.
+  - **Never Clobber Active Edits**: Open modals, drawers, or dirty form fields (e.g., editing a node's `core_config` or a chain's hops) are **strictly isolated** from live SSE state updates. If a `node_status` event arrives for a node currently open in an editor, show a non-intrusive inline notice (*"Node state updated remotely at HH:MM:SS — Refresh snapshot"*) instead of overwriting unsaved input.
+- **Connection Health & Graceful Degradation**:
+  - Global header displays a compact live stream badge (`Live · 15s` / `Reconnecting…` / `Polling Fallback`).
+  - If SSE returns `503` (64-client hub cap) or drops repeatedly, automatically fall back to periodic `GET /metrics/summary` + `GET /alerts/events?state=firing` polling with a manual **Reconnect Stream** button.
+- **In-Place Incident Awareness (`Notifications Center` Popover/Drawer)**:
+  - Clicking the `TopPillNavBar` **Notifications** Bell button (showing the unclipped unread `active_alerts_count` badge, e.g., `2`) opens a `380px–420px` floating popover on desktop/tablet (or bottom sheet/drawer on mobile) without forcing operators off their active workbench.
+  - Surfaces `Notifications · 2 Active · SSE Live` with `All | Firing | System` tabs, backend-grounded `alert_events` / `alert_transition` SSE cards (`node_unreachable`, `ip_probe_failed` with severity, node name, RFC 5737 IP, relative timestamp, and `Mute 1h` / `Inspect` actions) alongside `ip_rotations` / `node_status` sync cards, footer navigation (`View all in Alerts ↗` → `S11`, `Notification Settings` → `S17?tab=telegram`), and `"All clear · No active alerts"` empty state.
+- **CSRF Token Synchronization**:
+  - Store `csrf_token` in memory (bootstrapped via `GET /auth/me` or login response). Whenever `POST /auth/totp/enable`, `POST /auth/totp/disable`, or `POST /auth/change-password` succeeds, immediately replace the in-memory `csrf_token` with the rotated token from the response so subsequent mutations never fail with `403 csrf_failed`.
+
+---
+
+## 4. Pagination, Filtering & Data-Loading Strategy
+
+Because backend list endpoints return `{"items": [...]}` with **zero `total` or cursor metadata**, the UX uses two explicit strategies matched to backend capabilities:
+
+| Endpoint Category | Endpoints | UX Strategy |
+|---|---|---|
+| **Unbounded Full-List Entities** | `/nodes`, `/users`, `/subscriptions`, `/gateways`, `/chains`, `/providers`, `/admins`, `/auth/sessions`, `/alerts/rules`, `/alerts/mutes` | Fetch full list once; perform instant **client-side search, sorting, and page slicing** (`25`/`50`/`100` rows per page) while preserving server filters (`enabled`, `status`, `search`, `user_id`, `category`) where available to minimize payload or keep URL shareable. |
+| **Server-Capped Recent Logs (No Offset)** | `/alerts/events` (`limit` 1..500, def 100), `/ip/checks` (`limit` 1..500, def 100), `/ip/rotations` (`limit` 1..200, def 50) | Provide a **Window Size selector** (e.g., `50 / 100 / 250 / 500` or `50 / 100 / 200` for rotations) plus server query filters (`state`, `source`, `node_id`), and explicitly label the footer *"Showing up to N most recent entries"* so operators never mistake a server cap for the complete historical total. |
+| **Offset-Paginated Audit Trail** | `/audit` (`limit` 1..500, `offset` >= 0) | Use **`limit + 1` probing**: request `pageSize + 1` items (e.g., `51` for a `50`-row page, clamped to max `500`); render the first `pageSize` rows and enable **Next Page** only when `items.length > pageSize`. Display *"Page K (items X–Y)"* without fabricating a total count. |
+| **Bucketed Timeseries** | `/metrics/timeseries` (`1h`, `6h`, `24h`, `7d`) | Render segmented range switcher (`1h` default / `6h` / `24h` / `7d`) corresponding directly to the 60 / 72 / 96 / 168 backend points. |
+
+---
+
+## 5. Desktop-First Viewport Strategy & Responsive Adaptation
+
+- **Primary Target (Desktop `>= 1280px`)**: High-density operational console supporting persistent left navigation rail, multi-column KPI & fleet tables, split-pane config diff/preview (`S05`), visual hop-by-hop chain canvas (`S06`), and non-blocking right-hand inspection drawers (`S08`/`S10`/`S13`).
+- **Tablet (`768px–1279px`)**: Collapsible rail (icon-only or slide-over), 2-column summary grids, stacked config editor/diff tabs instead of split-screen, horizontally scrollable data tables with pinned primary identifier + action columns.
+- **Mobile (`< 768px`)**: Optimized for **on-call incident triage & quick subscription sharing**, not heavy raw JSON authoring:
+  - Bottom/drawer navigation, single-column node & alert cards, one-tap Copy Sub URL / QR code (`S10`), quick Sync/Restart/Mute actions (`S05`, `S11`), and explicit read-friendly notice when opening `raw` JSON/HAProxy editors on narrow screens.
+- **Public Subscription Page (`P01`)**: Mobile-first & desktop-clean (`sub_listen`), since end-users frequently open subscription links directly on iOS/Android phones to tap deep links (`Happ`, `v2rayNG`, `Hiddify`, `Streisand`, `Shadowrocket`, `Clash`).

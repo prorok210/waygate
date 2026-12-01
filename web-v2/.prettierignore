@@ -1,0 +1,8 @@
+node_modules/
+dist/
+coverage/
+test-results/
+playwright-report/
+blob-report/
+package-lock.json
+src/api/schema.generated.ts

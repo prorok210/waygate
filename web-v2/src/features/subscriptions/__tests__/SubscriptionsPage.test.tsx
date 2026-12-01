@@ -1,0 +1,190 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { chainsApi, nodesApi, subscriptionsApi, usersApi } from '../../../api/queries';
+import type { SubscriptionDTO, UserDTO } from '../../../api/types';
+import { ToastProvider } from '../../../components/ui';
+import { SubscriptionsPage } from '../SubscriptionsPage';
+
+const sampleUsers: UserDTO[] = [
+  {
+    id: 1,
+    username: 'alice.ops',
+    display_name: 'Alice Vance',
+    telegram_id: '@alice',
+    status: 'active',
+    note: '',
+    subscriptions_count: 1,
+    active_subscriptions_count: 1,
+    total_traffic_used_bytes: 20 * 1024 ** 3,
+    total_traffic_limit_bytes: 100 * 1024 ** 3,
+    created_at: '2026-10-01T00:00:00Z',
+    updated_at: '2026-10-01T00:00:00Z',
+  },
+];
+
+const sampleSubs: SubscriptionDTO[] = [
+  {
+    id: 10,
+    user_id: 1,
+    username: 'alice.ops',
+    user_display_name: 'Alice Vance',
+    user_status: 'active',
+    name: 'laptop-main',
+    status: 'active',
+    sub_token: 'tok_example_10',
+    sub_url: 'https://sub.example.com/sub/tok_example_10',
+    vless_uuid: '550e8400-e29b-41d4-a716-446655440000',
+    xray_email: 'alice.ops/laptop-main',
+    traffic_limit_bytes: 100 * 1024 ** 3,
+    traffic_used_bytes: 20 * 1024 ** 3,
+    traffic_reset_strategy: 'month',
+    last_reset_at: null,
+    expire_at: '2027-01-15T00:00:00Z',
+    chain_ids: [],
+    chains: [],
+    note: '',
+    created_at: '2026-10-01T00:00:00Z',
+    updated_at: '2026-10-01T00:00:00Z',
+  },
+];
+
+function renderPage(initialEntry = '/subscriptions') {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <ToastProvider>
+        <MemoryRouter initialEntries={[initialEntry]}>
+          <Routes>
+            <Route path="/subscriptions" element={<SubscriptionsPage />} />
+          </Routes>
+        </MemoryRouter>
+      </ToastProvider>
+    </QueryClientProvider>,
+  );
+}
+
+describe('SubscriptionsPage', () => {
+  beforeEach(() => {
+    vi.spyOn(usersApi, 'list').mockResolvedValue({ items: sampleUsers });
+    vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: [] });
+    vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('syncs URL filter params and opens Delivery Drawer from ?sub= param', async () => {
+    const listSpy = vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: sampleSubs });
+    vi.spyOn(subscriptionsApi, 'get').mockResolvedValue(sampleSubs[0]!);
+    vi.spyOn(subscriptionsApi, 'links').mockResolvedValue({
+      sub_url: 'https://sub.example.com/sub/tok_example_10',
+      qr_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><rect width="4" height="4"/></svg>',
+      formats: {
+        vless: 'vless://example',
+        singbox: 'https://sub.example.com/sub/tok_example_10?format=singbox',
+        clash: 'https://sub.example.com/sub/tok_example_10?format=clash',
+        html: 'https://sub.example.com/sub/tok_example_10?format=html',
+        json: 'https://sub.example.com/sub/tok_example_10?format=json',
+      },
+    });
+
+    renderPage('/subscriptions?user_id=1&status=active&sub=10');
+
+    await waitFor(() => {
+      expect(listSpy).toHaveBeenCalledWith({ user_id: 1, status: 'active' });
+    });
+
+    expect(await screen.findByText('Delivery & QR · laptop-main')).toBeInTheDocument();
+  });
+
+  it('resets traffic and confirms deletion via ConfirmDialog', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: sampleSubs });
+    const patchSpy = vi
+      .spyOn(subscriptionsApi, 'patch')
+      .mockResolvedValue({ ...sampleSubs[0]!, traffic_used_bytes: 0 });
+    const removeSpy = vi.spyOn(subscriptionsApi, 'remove').mockResolvedValue({ ok: true });
+
+    renderPage('/subscriptions');
+
+    const table = await screen.findByRole('table');
+    const row = within(table).getByText('laptop-main').closest('tr')!;
+
+    await user.click(within(row).getByRole('button', { name: 'Reset Traffic' }));
+    await waitFor(() => {
+      expect(patchSpy).toHaveBeenCalledWith(10, { reset_traffic: true });
+    });
+
+    await user.click(within(row).getByRole('button', { name: 'Delete' }));
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Delete Subscription' }));
+    await waitFor(() => {
+      expect(removeSpy).toHaveBeenCalledWith(10);
+    });
+  });
+
+  it('syncs search input when ?search= changes externally while preserving local typing with spaces', async () => {
+    const user = userEvent.setup();
+    const multiSubs: SubscriptionDTO[] = [
+      ...sampleSubs,
+      {
+        ...sampleSubs[0]!,
+        id: 11,
+        name: 'mobile-edge',
+        xray_email: 'alice.ops/mobile-edge',
+      },
+    ];
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: multiSubs });
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <MemoryRouter initialEntries={['/subscriptions']}>
+            <Link to="/subscriptions?search=mobile">External Search Mobile</Link>
+            <Link to="/subscriptions">External Clear Search</Link>
+            <Routes>
+              <Route path="/subscriptions" element={<SubscriptionsPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+
+    const searchInput = await screen.findByLabelText('Search subscriptions');
+    const table = await screen.findByRole('table');
+    expect(within(table).getByText('laptop-main')).toBeInTheDocument();
+    expect(within(table).getByText('mobile-edge')).toBeInTheDocument();
+
+    // Local typing including space keeps input responsive and filters rows
+    await user.type(searchInput, 'laptop ');
+    expect(searchInput).toHaveValue('laptop ');
+    expect(within(table).getByText('laptop-main')).toBeInTheDocument();
+    expect(within(table).queryByText('mobile-edge')).not.toBeInTheDocument();
+
+    // External navigation via <Link> updates search input and filtered rows
+    await user.click(screen.getByRole('link', { name: 'External Search Mobile' }));
+    await waitFor(() => {
+      expect(searchInput).toHaveValue('mobile');
+    });
+    expect(within(table).getByText('mobile-edge')).toBeInTheDocument();
+    expect(within(table).queryByText('laptop-main')).not.toBeInTheDocument();
+
+    // External clear resets search input
+    await user.click(screen.getByRole('link', { name: 'External Clear Search' }));
+    await waitFor(() => {
+      expect(searchInput).toHaveValue('');
+    });
+    expect(within(table).getByText('laptop-main')).toBeInTheDocument();
+    expect(within(table).getByText('mobile-edge')).toBeInTheDocument();
+  });
+});

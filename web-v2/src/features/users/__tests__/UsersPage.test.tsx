@@ -1,0 +1,372 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../../../api/client';
+import { chainsApi, nodesApi, subscriptionsApi, usersApi } from '../../../api/queries';
+import type { SubscriptionDTO, UserDTO } from '../../../api/types';
+import { ToastProvider } from '../../../components/ui';
+import { UsersPage } from '../UsersPage';
+
+const sampleUsers: UserDTO[] = [
+  {
+    id: 1,
+    username: 'alice.ops',
+    display_name: 'Alice Vance',
+    telegram_id: '@100020003',
+    status: 'active',
+    note: '',
+    subscriptions_count: 2,
+    active_subscriptions_count: 2,
+    total_traffic_used_bytes: 54.9 * 1024 ** 3,
+    total_traffic_limit_bytes: 150 * 1024 ** 3,
+    connected_ip: '192.0.2.84',
+    created_at: '2026-10-01T00:00:00Z',
+    updated_at: '2026-11-10T00:00:00Z',
+  },
+  {
+    id: 2,
+    username: 'dave.qa',
+    display_name: 'Dave Miller',
+    telegram_id: '',
+    status: 'disabled',
+    note: '',
+    subscriptions_count: 1,
+    active_subscriptions_count: 0,
+    total_traffic_used_bytes: 4.2 * 1024 ** 3,
+    total_traffic_limit_bytes: 20 * 1024 ** 3,
+    connected_ip: null,
+    created_at: '2026-10-02T00:00:00Z',
+    updated_at: '2026-11-01T00:00:00Z',
+  },
+];
+
+const aliceSubs: SubscriptionDTO[] = [
+  {
+    id: 101,
+    user_id: 1,
+    username: 'alice.ops',
+    user_display_name: 'Alice Vance',
+    user_status: 'active',
+    name: 'alice-laptop',
+    status: 'active',
+    sub_token: 'tok_example_101',
+    sub_url: 'https://sub.example.com/sub/tok_example_101',
+    vless_uuid: '550e8400-e29b-41d4-a716-446655440000',
+    xray_email: 'alice.ops/alice-laptop',
+    traffic_limit_bytes: 100 * 1024 ** 3,
+    traffic_used_bytes: 42.8 * 1024 ** 3,
+    traffic_reset_strategy: 'month',
+    last_reset_at: null,
+    expire_at: '2027-01-15T00:00:00Z',
+    chain_ids: [],
+    chains: [],
+    note: '',
+    created_at: '2026-10-01T00:00:00Z',
+    updated_at: '2026-11-10T00:00:00Z',
+  },
+];
+
+function UserDetailRouteProbe() {
+  const { id } = useParams<{ id: string }>();
+  const location = useLocation();
+  return (
+    <div data-testid="user-detail-route">
+      User Detail {id} ({location.pathname}
+      {location.search})
+    </div>
+  );
+}
+
+function renderUsersPage(initialEntry = '/users') {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <ToastProvider>
+        <MemoryRouter initialEntries={[initialEntry]}>
+          <Routes>
+            <Route path="/users" element={<UsersPage />} />
+            <Route path="/users/:id" element={<UserDetailRouteProbe />} />
+          </Routes>
+        </MemoryRouter>
+      </ToastProvider>
+    </QueryClientProvider>,
+  );
+}
+
+describe('UsersPage', () => {
+  beforeEach(() => {
+    vi.spyOn(usersApi, 'list').mockResolvedValue({ items: sampleUsers });
+    vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: [] });
+    vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('lazy-fetches user subscriptions only when expanded and handles error retry without collapsing', async () => {
+    const user = userEvent.setup();
+    const subsSpy = vi
+      .spyOn(subscriptionsApi, 'list')
+      .mockRejectedValueOnce(new ApiError({ status: 502, code: 'bad_gateway', error: 'Upstream timeout' }))
+      .mockResolvedValueOnce({ items: aliceSubs });
+
+    renderUsersPage('/users');
+
+    const table = await screen.findByRole('table');
+    expect(subsSpy).not.toHaveBeenCalled();
+
+    const expandBtns = within(table).getAllByRole('button', { name: 'Expand details' });
+    await user.click(expandBtns[0]!);
+
+    await waitFor(() => {
+      expect(subsSpy).toHaveBeenCalledWith({ user_id: 1 });
+    });
+
+    const retryBtns = await screen.findAllByRole('button', { name: 'Retry' });
+    expect(screen.getAllByText('Upstream timeout').length).toBeGreaterThanOrEqual(1);
+
+    await user.click(retryBtns[0]!);
+    expect((await screen.findAllByText('alice-laptop')).length).toBeGreaterThanOrEqual(1);
+    expect(
+      screen.getAllByRole('button', { name: 'Add Subscription for alice.ops' }).length,
+    ).toBeGreaterThanOrEqual(1);
+  });
+
+  it('filters users by status pills and search query', async () => {
+    const user = userEvent.setup();
+    renderUsersPage('/users');
+
+    const table = await screen.findByRole('table');
+    expect(within(table).getByText('alice.ops')).toBeInTheDocument();
+    expect(within(table).getByText('dave.qa')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Disabled (1)' }));
+    expect(within(table).queryByText('alice.ops')).not.toBeInTheDocument();
+    expect(within(table).getByText('dave.qa')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'All (2)' }));
+    await user.type(screen.getByRole('textbox', { name: 'Search users' }), 'alice');
+    expect(within(table).getByText('alice.ops')).toBeInTheDocument();
+    expect(within(table).queryByText('dave.qa')).not.toBeInTheDocument();
+  });
+
+  it('does not resurrect status=disabled when All pill click and search input change fire back-to-back (S08.2)', async () => {
+    function LocationSearchProbe() {
+      const location = useLocation();
+      return <div data-testid="users-location-search">{location.search}</div>;
+    }
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <MemoryRouter initialEntries={['/users?status=disabled']}>
+            <Routes>
+              <Route
+                path="/users"
+                element={
+                  <>
+                    <UsersPage />
+                    <LocationSearchProbe />
+                  </>
+                }
+              />
+            </Routes>
+          </MemoryRouter>
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+
+    const table = await screen.findByRole('table');
+    expect(within(table).queryByText('alice.ops')).not.toBeInTheDocument();
+    expect(within(table).getByText('dave.qa')).toBeInTheDocument();
+
+    const allBtn = screen.getByRole('button', { name: 'All (2)' });
+    const disabledBtn = screen.getByRole('button', { name: 'Disabled (1)' });
+    const searchInput = screen.getByRole('textbox', { name: 'Search users' });
+
+    expect(disabledBtn).toHaveAttribute('aria-pressed', 'true');
+
+    // Back-to-back events before React Router transition commits
+    fireEvent.click(allBtn);
+    fireEvent.change(searchInput, { target: { value: 'alice' } });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('users-location-search')).toHaveTextContent('?search=alice');
+    });
+    expect(allBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(disabledBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(within(table).getByText('alice.ops')).toBeInTheDocument();
+    expect(within(table).queryByText('dave.qa')).not.toBeInTheDocument();
+  });
+
+  it('supports mobile accordion card expand toggle and Add Subscription modal', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: aliceSubs });
+
+    renderUsersPage('/users');
+
+    const showDetailsBtns = await screen.findAllByRole('button', { name: 'Show Details' });
+    await user.click(showDetailsBtns[0]!);
+
+    const addSubBtns = await screen.findAllByRole('button', { name: 'Add Subscription for alice.ops' });
+    await user.click(addSubBtns[0]!);
+
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByText('New Subscription')).toBeInTheDocument();
+  });
+
+  it('validates reserved VPN username in UserFormModal', async () => {
+    const user = userEvent.setup();
+    renderUsersPage('/users');
+
+    await screen.findByRole('table');
+    await user.click(screen.getByRole('button', { name: 'New User' }));
+
+    const usernameInput = screen.getByLabelText(/Username/);
+    await user.type(usernameInput, 'transit-eu');
+    await user.click(screen.getByRole('button', { name: 'Create User' }));
+
+    expect(await screen.findByText('Username is reserved for transit accounts')).toBeInTheDocument();
+  });
+
+  it('submits create user with optional initial_subscription and handles 409 duplicate username inline', async () => {
+    const user = userEvent.setup();
+    const createSpy = vi
+      .spyOn(usersApi, 'create')
+      .mockRejectedValueOnce(
+        new ApiError({ status: 409, code: 'conflict', error: 'username already exists' }),
+      )
+      .mockResolvedValueOnce(sampleUsers[0]!);
+
+    renderUsersPage('/users');
+
+    await screen.findByRole('table');
+    await user.click(screen.getByRole('button', { name: 'New User' }));
+
+    await user.type(screen.getByLabelText(/Username/), 'alice.ops');
+    await user.click(screen.getByRole('button', { name: /Create initial subscription/i }));
+    await user.clear(screen.getByLabelText(/Subscription Name/));
+    await user.type(screen.getByLabelText(/Subscription Name/), 'phone');
+
+    await user.click(screen.getByRole('button', { name: 'Create User' }));
+    const conflictMsgs = await screen.findAllByText('username already exists');
+    expect(conflictMsgs.length).toBeGreaterThanOrEqual(1);
+
+    await user.clear(screen.getByLabelText(/Username/));
+    await user.type(screen.getByLabelText(/Username/), 'alice.new');
+    await user.click(screen.getByRole('button', { name: 'Create User' }));
+
+    await waitFor(() => {
+      expect(createSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          username: 'alice.new',
+          initial_subscription: expect.objectContaining({
+            name: 'phone',
+          }),
+        }),
+      );
+    });
+  });
+
+  it('navigates to /users/:id when clicking username Link without triggering row expand or subscriptions fetch', async () => {
+    const user = userEvent.setup();
+    const subsSpy = vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: aliceSubs });
+
+    renderUsersPage('/users');
+
+    const table = await screen.findByRole('table');
+    const desktopLink = within(table).getByRole('link', { name: 'alice.ops' });
+    await user.click(desktopLink);
+
+    expect(await screen.findByTestId('user-detail-route')).toHaveTextContent('User Detail 1 (/users/1)');
+    expect(subsSpy).not.toHaveBeenCalled();
+  });
+
+  it('navigates to /users/:id from mobile card Link and still expands when clicking non-link row cell', async () => {
+    const user = userEvent.setup();
+    const subsSpy = vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: aliceSubs });
+
+    const { unmount } = renderUsersPage('/users');
+    await screen.findByRole('table');
+
+    const allLinks = screen.getAllByRole('link', { name: 'alice.ops' });
+    expect(allLinks.length).toBe(2);
+    await user.click(allLinks[1]!);
+    expect(await screen.findByTestId('user-detail-route')).toHaveTextContent('User Detail 1 (/users/1)');
+    expect(subsSpy).not.toHaveBeenCalled();
+    unmount();
+
+    renderUsersPage('/users');
+    const table = await screen.findByRole('table');
+    await user.click(within(table).getByText('192.0.2.84'));
+    await waitFor(() => {
+      expect(subsSpy).toHaveBeenCalledWith({ user_id: 1 });
+    });
+  });
+
+  it('shows inline validation error and blocks submit when initial subscription Limit (GiB) is negative', async () => {
+    const user = userEvent.setup();
+    const createSpy = vi.spyOn(usersApi, 'create').mockResolvedValue(sampleUsers[0]!);
+
+    renderUsersPage('/users');
+
+    await screen.findByRole('table');
+    await user.click(screen.getByRole('button', { name: 'New User' }));
+
+    await user.type(screen.getByLabelText(/Username/), 'alice.negative');
+    await user.click(screen.getByRole('button', { name: /Create initial subscription/i }));
+
+    const limitInput = screen.getByLabelText(/Limit \(GiB\)/);
+    await user.clear(limitInput);
+    await user.type(limitInput, '-5');
+    await user.click(screen.getByRole('button', { name: 'Create User' }));
+
+    expect(
+      await screen.findByText('Traffic limit must be 0 (Unlimited) or a positive number.'),
+    ).toBeInTheDocument();
+    expect(createSpy).not.toHaveBeenCalled();
+  });
+
+  it('blocks submit when cleared initial subscription Limit (GiB) is empty and allows Unlimited quick-fill for 0 bytes', async () => {
+    const user = userEvent.setup();
+    const createSpy = vi.spyOn(usersApi, 'create').mockResolvedValue(sampleUsers[0]!);
+
+    renderUsersPage('/users');
+
+    await screen.findByRole('table');
+    await user.click(screen.getByRole('button', { name: 'New User' }));
+
+    await user.type(screen.getByLabelText(/Username/), 'alice.emptylimit');
+    await user.click(screen.getByRole('button', { name: /Create initial subscription/i }));
+
+    const limitInput = screen.getByLabelText(/Limit \(GiB\)/);
+    await user.clear(limitInput);
+    await user.click(screen.getByRole('button', { name: 'Create User' }));
+
+    expect(await screen.findByText('Enter 0 for unlimited or a positive GiB limit.')).toBeInTheDocument();
+    expect(createSpy).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Unlimited' }));
+    expect(limitInput).toHaveValue(0);
+    await user.click(screen.getByRole('button', { name: 'Create User' }));
+
+    await waitFor(() => {
+      expect(createSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          username: 'alice.emptylimit',
+          initial_subscription: expect.objectContaining({
+            traffic_limit_bytes: 0,
+          }),
+        }),
+      );
+    });
+  });
+});

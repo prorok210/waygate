@@ -1,0 +1,354 @@
+# 05 — Core End-to-End User Flows
+
+All examples use synthetic RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`), RFC 3849 (`2001:db8::/32`), ULA (`fd00:db8::/48`), RFC 1918 (`10.250.0.0/24`), and `example.com` identifiers. All UI copy, labels, and statuses are in English.
+
+---
+
+## Flow 1 — App Boot (`S00`), Admin Login (`S01`), 2FA/TOTP Challenge (`S02`) & Recovery Flow (`S03`)
+
+- **Entry Point**: Initial app load or unauthenticated visit to any Admin Console URL (`/`, `/nodes`, etc.) entering at `S00 · App Boot & Session Loading`, then routing to `/login` (`S01`) or `/`.
+- **Preconditions**: At least one admin exists in `waygated` (created via `waygated admin init`). Browser has no valid `waygate_session` cookie (confirmed by `GET /api/v1/auth/me` returning `401`).
+- **Permissions / Confirmations**: Public auth endpoints (`10/min/IP` rate limit); Argon2id semaphore (`4` slots, `2s` timeout).
+
+### Step-by-Step Actions & Transitions
+1. **App Boot & Session Gate (`S00`)**:
+   - On cold load, `S00 · App Boot & Session Loading` renders on the `#07070A` obsidian canvas with subtle violet/teal glow, centered `waygate` Brand Mark + `Stardom` wordmark, thin gradient progress bar, and status (`Connecting to control plane…` → `Verifying session…`).
+   - App calls `GET /api/v1/health` (displaying build version/embedded badge in `S00` once resolved) followed by `GET /api/v1/auth/me`:
+     - If `/health` fails (network error / `502` / `503`), `S00` displays the **Boot Connection Error** state (`Control plane unreachable · Retry`) without redirecting.
+     - If `/auth/me` returns `200`, client hydrates `admin` + in-memory `csrf_token`, opens SSE `GET /api/v1/events/stream`, and navigates directly to intended `returnUrl` or `S03 · Cluster Overview` (`/`).
+     - If `/auth/me` returns `401`, client stores intended `returnUrl` and routes cleanly to `S01 · Sign In` (`/login`).
+2. **Credential Submission (`S01`)**:
+   - `S01` renders a clean, focused `420px` obsidian bento auth card (no `HealthFooter` — health/version status stays on `S00` and `S17`).
+   - Operator enters `username` (e.g., `ops-admin`) and `password`, then clicks **Sign In**.
+   - UI calls `POST /api/v1/auth/login` with `Content-Type: application/json`.
+3. **Branch A — TOTP Disabled**:
+   - Server sets `waygate_session` HttpOnly cookie and returns `200` with `{authenticated: true, totp_required: false, admin: {...}, csrf_token: "..."}`.
+   - Client stores `csrf_token` in memory, opens SSE `GET /api/v1/events/stream`, and navigates to intended route (default `/` `S03`).
+4. **Branch B — TOTP Enabled (`S01` → `S02`)**:
+   - Server returns `200` with `{authenticated: false, totp_required: true, challenge_token: "<token>"}`.
+   - UI navigates to `/login/totp` (`S02`), keeping `challenge_token` in memory only (never `localStorage`), and renders a 6-digit TOTP input plus a **"Use a recovery code instead"** toggle.
+   - Operator enters either a 6-digit TOTP code (e.g., `482910`) or an 8-code recovery token and clicks **Verify & Sign In**.
+   - UI calls `POST /api/v1/auth/totp` `{challenge_token, code}`.
+5. **Challenge Verified**:
+   - Server sets `waygate_session` cookie and returns `{authenticated: true, totp_required: false, admin, csrf_token}`.
+   - If a recovery code was used, UI surfaces a post-login banner suggesting checking remaining codes / re-enrolling in `S15`.
+
+### Exact API Calls
+- `GET /api/v1/health`
+- `GET /api/v1/auth/me`
+- `POST /api/v1/auth/login`
+- `POST /api/v1/auth/totp`
+- `GET /api/v1/events/stream` (post-auth)
+
+### Success & Failure Handling
+- **`401 unauthorized`**: Inline banner `"Invalid username or password"` (on `S01`) or `"Invalid or expired verification code"` (on `S02`; tracks remaining attempts mentally or clears expired challenge after 5 failures and offers **"Back to Sign In"**).
+- **`429 rate_limited`**: Read `Retry-After` header; disable submit button with live countdown (`"Too many attempts. Try again in 42s."`).
+- **`503 auth_busy`**: Show `"Authentication service is busy — please retry in a few seconds"` with form values preserved; if `challenge_token` capacity (`1024`) is saturated, prompt retry without clearing credentials.
+
+---
+
+## Flow 2 — Cluster Overview, Notifications Center & Live Incident Triage (`S03` → `S05` / `S11`)
+
+- **Entry Point**: Authenticated landing on Cluster Overview `/` (`S03`), clicking the `TopPillNavBar` **Notifications** Bell (`2`) button to open the **`Notifications Center` Popover/Drawer**, or clicking `View all in Alerts ↗` (`S11`).
+- **Preconditions**: Valid admin session; `GET /api/v1/events/stream` open (or polling fallback active).
+- **Permissions / Confirmations**: Destructive node restart requires confirmation dialog; alert mute requires preset/reason modal.
+
+### Step-by-Step Actions & Transitions
+1. **Initial Hydration (`S03` & `Notifications Center`)**:
+   - UI loads `GET /api/v1/metrics/summary`, `GET /api/v1/nodes`, `GET /api/v1/alerts/events?state=firing&limit=50`, and recent `GET /api/v1/ip/rotations?limit=20`.
+   - `TopPillNavBar` displays `SSEHealthPill` (`Live · 15s`) and the **Notifications** Bell button with unclipped `active_alerts_count` badge (`2`).
+2. **Live Incident Arrival (SSE) & In-Place `Notifications Center` Triage**:
+   - `alert_transition` arrives (`state: "firing"`, e.g., `rule_name: "node_unreachable"` or `"ip_probe_failed"` on `exit-us-03` at `203.0.113.77`) and `metric_tick` updates `xray_up: false` / `last_error` in the node health matrix without resetting scroll position.
+   - Clicking the Bell (`2`) opens the **`Notifications Center`** (`380–420px` popover on desktop/tablet; bottom sheet/drawer on mobile) with `Notifications · 2 Active · SSE Live` header, `All | Firing | System` filter tabs, backend-grounded alert & `ip_rotations`/node sync cards, quick actions (`Mute 1h` / `Inspect`), and footer actions (`View all in Alerts ↗` → `S11`, `Notification Settings` → `S17?tab=telegram`). When `0` alerts or system items exist, displays `"All clear · No active alerts"`.
+   - Active alerts strip on `S03` also updates immediately with severity pill (`CRITICAL`), node link, and quick **Mute** / **Inspect Node** actions.
+3. **Node Drill-Down (`S03` → `S05`)**:
+   - Operator clicks `edge-ams-01` → navigates to `/nodes/2?tab=overview` (`S05`).
+   - UI calls `GET /api/v1/nodes/2/detail` and `GET /api/v1/metrics/timeseries?node_id=2&range=1h`.
+   - Operator inspects `xray_status.last_error`, `mtls_cert.days_left`, and recent `latest_ip_checks`.
+4. **Live Host Diagnostics (`S05?tab=host`)**:
+   - Operator switches to **Host Diagnostics** tab; UI calls `GET /api/v1/nodes/2/hostinfo` (live mTLS hop to agent) showing OS/kernel, CPU cores, RAM/swap, disk mount usage, network interfaces (`eth0`, `wg0`), `tcp_congestion` (`bbr`), and socket counts.
+5. **Remediation & Silencing**:
+   - **Option A (Mute while fixing)**: Click **Mute Node/Rule** → opens Mute modal (`preset: "1h"`, `reason: "Investigating core crash"`) → `POST /api/v1/alerts/mutes` (`rule_id`, `node_id`). Suppresses Telegram spam while preserving `alert_events`.
+   - **Option B (Restart Core)**: Click **Restart Core** → confirmation dialog warns of brief active-connection interruption → `POST /api/v1/nodes/2/restart` (up to `60s` sync wait).
+   - **Option C (Force Sync)**: Click **Sync Config & Users** → `POST /api/v1/nodes/2/sync`.
+6. **Resolution**:
+   - Next 15s collector tick triggers SSE `node_status` (`xray_up: true`) and `alert_transition` (`state: "resolved"`). Active alert badge decrements automatically.
+
+### Exact API Calls
+- `GET /api/v1/events/stream`
+- `GET /api/v1/metrics/summary`, `GET /api/v1/nodes`, `GET /api/v1/alerts/events?state=firing&limit=50`
+- `GET /api/v1/nodes/{id}/detail`, `GET /api/v1/metrics/timeseries?node_id={id}&range=1h`
+- `GET /api/v1/nodes/{id}/hostinfo`
+- `POST /api/v1/alerts/mutes`
+- `POST /api/v1/nodes/{id}/restart` / `POST /api/v1/nodes/{id}/sync`
+
+### Failure Handling
+- **`502 node_unreachable`** on `hostinfo`, `sync`, or `restart`: Display exact mTLS/agent failure message (`last_error`), distinguish agent connectivity failure from core process failure, and keep Mute action available.
+- **SSE `503`** (64-client cap) or network drop: Header transitions to `Polling Fallback` and polls `/metrics/summary` + `/alerts/events?state=firing` every 15s.
+
+---
+
+## Flow 3 — Node Onboarding, REALITY Keygen & Multi-Core Config Preview, Dry-Run, Diff & Apply (`S04` → `S05`)
+
+- **Entry Point**: **Add Node** button on Nodes Inventory `/nodes` (`S04`), followed by Core Config Workbench `/nodes/:id?tab=config` (`S05`).
+- **Preconditions**: `waygate-agent` installed on target host listening on private/WG address (e.g., `https://10.250.0.11:9223`) with valid mTLS cert.
+- **Permissions / Confirmations**: Saving raw/template config with `apply: true` warns about potential core reload/restart.
+
+### Step-by-Step Actions & Transitions
+1. **Load Driver Catalog & Providers (`S04`)**:
+   - On drawer open, UI ensures `GET /api/v1/cores` (returns `xray` and `haproxy` specs, capabilities, default configs, field metadata) and `GET /api/v1/providers` are loaded.
+2. **Basic Node Onboarding (`S04`)**:
+   - Operator picks `core_type` (`xray` or `haproxy`), enters `name` (`edge-fra-01`), `agent_addr` (`https://10.250.0.11:9223`), `public_ipv4` (`198.51.100.20`), optional `public_ipv6` (`2001:db8::20`), `public_domain` (`fra01.example.com`), `wg_ip` (`10.250.0.11`), ports (`direct_port: 8443`, `transit_port: 8444`), and optional `ip_provider_id`/`dns_provider_id` + non-secret metadata.
+   - If `core_type === "xray"`: Operator clicks **Generate REALITY Keypair** → `POST /api/v1/nodes/reality-keygen` `{}` populates `reality_private_key` (write-only), `reality_public_key`, and `reality_short_id` (16 hex chars). Operator selects `reality_mode` (`self_steal` or `external`) and transport (`xhttp` or `vision`; if extended transport `ws`/`grpc`/`httpupgrade` is desired, UI notes it applies in step 3 via Core Config).
+   - Operator submits **Create Node** → `POST /api/v1/nodes` (`201 Created`).
+3. **Config Workbench — Mode Selection & Editing (`S05?tab=config`)**:
+   - Operator opens `/nodes/{id}?tab=config`.
+   - UI fetches `GET /api/v1/nodes/{id}/config?reveal_secrets=false` showing current `config_mode` (`managed` | `template` | `raw`), `rendered_config`, `deployed_config`, `rendered_hash`, `deployed_hash`, and `in_sync` badge.
+   - To inspect secrets before copying or debugging, operator toggles **Reveal Secrets** → re-fetches `GET /api/v1/nodes/{id}/config?reveal_secrets=true`.
+   - Operator switches `config_mode` to `template` (JSON override <= 256 KiB for Xray or allowlisted `HAProxyTemplateOverrides` for HAProxy) or `raw` (full Xray JSON <= 1 MiB preserving `api` inbound + `dialerProxy` graph, or full HAProxy text), or updates extended `core_config` fields (e.g., `client_transport: "ws"`).
+4. **Preview (`POST .../config/preview`)**:
+   - Operator clicks **Preview Rendered Config** → `POST /api/v1/nodes/{id}/config/preview` `{core_type, core_config, config_mode, config_template, reveal_secrets}` (no DB write).
+   - UI renders a **Side-by-Side Diff**: *Live Deployed Config* vs. *Candidate Rendered Config*, displaying `rendered_hash` and `structural_hash`.
+5. **Validate & Agent Dry-Run (`POST .../config/validate`)**:
+   - Operator checks **Run live agent dry-run** (`dry_run_agent: true`) and clicks **Validate**.
+   - UI calls `POST /api/v1/nodes/{id}/config/validate` → displays `valid`, `errors[]`, `warnings[]`, `agent_checked`, `agent_valid`, and `agent_error`.
+6. **Save & Apply (`PUT .../config`) or Reset (`POST .../config/reset`)**:
+   - **Save & Apply**: Operator clicks **Save & Apply to Node** → `PUT /api/v1/nodes/{id}/config` with `apply: true`. Server returns `200` with `{applied, applied_hash, apply_error, node}`.
+   - **Reset**: Clicking **Reset to Managed Defaults** opens confirmation dialog → `POST /api/v1/nodes/{id}/config/reset` `{apply: true/false}`.
+
+### Exact API Calls
+- `GET /api/v1/cores`, `GET /api/v1/providers`
+- `POST /api/v1/nodes/reality-keygen`, `POST /api/v1/nodes`
+- `GET /api/v1/nodes/{id}/config?reveal_secrets=false|true`
+- `POST /api/v1/nodes/{id}/config/preview`
+- `POST /api/v1/nodes/{id}/config/validate`
+- `PUT /api/v1/nodes/{id}/config`
+- `POST /api/v1/nodes/{id}/config/reset`
+
+### Success & Failure / Rollback Handling
+- **Success**: `in_sync` badge turns green (`rendered_hash === deployed_hash`); SSE emits `node_status` (`action: "config_apply"`).
+- **Validation Error (`400` or `valid: false`)**: Highlight exact `errors[]` / `agent_error` lines in the workbench; prevent misleading "in sync" display.
+- **Detached Apply Failure (`200` with `applied: false`, `apply_error != ""`)**: Prominently warn `"Configuration saved to database, but live apply on node failed: <apply_error>. Rendered vs. Deployed remain out of sync."` and offer **Retry Sync** (`POST /nodes/{id}/sync`).
+
+---
+
+## Flow 4 — Multi-Hop Chain Inspection, Creation, Probe & Fail-Closed Reconcile (`S06` → `S06b` → `S06`)
+
+- **Entry Point**: Chains `/chains` (`S06`), launching `+ Create Chain` into **`S06b · Create Chain`** (`/chains/new` or dedicated modal/workspace overlay).
+- **Preconditions**: At least one enabled `xray` node with public IPv4/IPv6; optional `haproxy` relay nodes and external gateways (`S07`).
+- **Permissions / Confirmations**: Creating/editing an enabled chain reconciles affected nodes immediately; confirmation notes live reload across involved nodes.
+
+### Step-by-Step Actions & Transitions
+1. **Browse Chains Inventory & Selected Topology (`S06`)**:
+   - UI fetches `GET /api/v1/chains`, `GET /api/v1/nodes`, and `GET /api/v1/gateways`.
+   - `S06` displays the clean **Chains Inventory `DataTable`** (`Name`, `Status`, `Hops`, `xray`/`haproxy` core badges, `Last Probe / RTT`, `Linked Subscriptions`, `Actions`) alongside the selected chain's **`Deterministic Transit Patchbay`** (calm flat `#0D0D14`/`#13131D` surface with continuous directional arrows behind opaque ping pills) and Stepwise Hop Probe table — free of inline creation form clutter.
+2. **Launch Dedicated Hop Composer (`S06` → `S06b · Create Chain`)**:
+   - Operator clicks **`+ Create Chain`** → opens `S06b · Create Chain` (`/chains/new` or dedicated modal/workspace overlay).
+   - Operator enters `name` (`eu-relay-exit`), `label` (`EU Relay -> Exit`), `entry_port` (`0` for auto-allocate or explicit `1..65535`), `egress_mode` (`direct` | `gateway` | `blackhole`), and `enabled: true`. If `egress_mode === "gateway"`, selects `gateway_id`.
+   - **Hop 0 (Entry):** Picker filters strictly to `enabled === true` nodes with `public_ipv4 || public_ipv6`. Operator selects `haproxy-entry-01` (`haproxy`) with `transit_family: "ipv4"` (`Entry Relay` role tag).
+   - **Hop 1 (Client-Terminating Hop):** Operator adds hop `1`, selects `edge-fra-01` (`xray`, `SupportsClientTermination: true`) with `transit_family: "wg0"`. Live `TransitPatchbay` preview keeps uniform `1px` structural capsule borders (`#FFFFFF14`) across all hops and marks this hop with an explicit top-header **`Client Termination · Billing`** tag (with small `#4FD1C5` dot/top accent strip) and the 1-line header legend (`Entry Relay → Client Termination (Traffic Accounting) → Egress`).
+   - **Hop 2 (Optional Exit / Intermediate Gateway) & Animated Hop Reorder / Live Placement Preview:**
+     - Real-time validation preview enforces backend graph rules: `haproxy` is disabled after `TerminatingHopIdx`, as final hop, or immediately before a `gateway` hop. Already-used `node_id`/`gateway_id` values are disabled.
+     - Reordering hops (via `Move Up`/`Move Down` buttons or drag-reorder ghost card + destination drop-slot highlight) smoothly reflows curved cubic Bezier connectors (`WrappingPatchbay`) and recalculates `TerminatingHopIdx` live; during `POST /chains/{id}/probe` or active transit preview, animated pulse/packet keyframes travel along the Bezier paths (static under `prefers-reduced-motion`).
+     - If an intermediate `gateway` hop is added, UI locks its `transit_family` to `"auto"`.
+   - `transit_uuid` fields can be left blank for server generation.
+3. **Fail-Closed Create & Reverse-Topological Reconcile (`S06b` → `S06`)**:
+   - Operator clicks **`Create & Reconcile`**.
+   - UI shows blocking status `"Validating graph & reconciling nodes (egress-first)…"`, calling `POST /api/v1/chains` (or `PATCH /api/v1/chains/{id}` when editing an existing chain).
+   - Server returns `201`/`200` with assigned `entry_port` and generated `transit_uuid`s; UI closes `S06b` and selects the newly created chain on `S06`.
+4. **Hop-by-Hop Connectivity Probe (`S06` → `POST /api/v1/chains/{id}/probe`)**:
+   - Operator clicks **Probe Chain** (optionally specifying custom `probe_url`, default `https://probe.example.com/trace` or `https://1.1.1.1/cdn-cgi/trace`).
+   - UI calls `POST /api/v1/chains/{id}/probe` and updates both the `TransitPatchbay` inline ping pills (`wg0 · 4 ms ✓`, `auto · 19 ms ✓`) and the Stepwise Hop Probe table from `ChainProbeResult`: each hop displays `from → to`, `transit_family`, `target`, `rtt_ms`, `ok` / `skipped` badge (for HAProxy/gateway pass-through hops), and final `gateway_probe` egress IP (`203.0.113.77`).
+
+### Exact API Calls
+- `GET /api/v1/chains`, `GET /api/v1/nodes`, `GET /api/v1/gateways`
+- `POST /api/v1/chains` (`S06b`), `PATCH /api/v1/chains/{id}` / `DELETE /api/v1/chains/{id}` (`S06`)
+- `POST /api/v1/chains/{id}/probe` (`S06`)
+
+### Failure & Rollback Handling
+- **Graph Validation Failure (`400`)**: e.g., missing terminating `xray` hop, duplicate node, invalid `haproxy` placement, or `sni_routing_mode: "off"` collision on shared port → inline validation alert in `S06b` pointing to the offending hop before or after submission.
+- **Reconcile Failure (`502` / `409`)**: Backend automatically restores prior DB state and rolls back already-updated nodes. `S06b` remains open and displays an explicit **Rollback Confirmed** alert with the failing node error, preserving the operator's draft so edits are not lost.
+
+---
+
+## Flow 5 — User & Expandable Nested Subscription Provisioning, Chain Assignment & Delivery Drawer (`S08` / `S09` / `S10`)
+
+- **Entry Point**: Unified **Users & Subscriptions** view `/users` (`S08` / `S10`), User Detail `/users/:id` (`S09`), or direct/filtered `/subscriptions` (`S10`).
+- **Preconditions**: At least one enabled chain exists (for active delivery).
+- **Permissions / Confirmations**: Token rotation invalidates old subscription URLs immediately (requires confirmation); deleting user cascades to all subscriptions and syncs Xray.
+
+### Step-by-Step Actions & Transitions
+1. **Create User with Initial Subscription (`S08`)**:
+   - Operator clicks **New User**, enters `username` (`alice.ops`), `display_name` (`Alice`), `telegram_id` (`100020003`), and toggles **Create initial subscription** (`name: "laptop-main"`, `traffic_limit_bytes: 100 GiB`, `traffic_reset_strategy: "month"`, `expire_at`, `chain_ids: [1, 2]`).
+   - UI calls `POST /api/v1/users` (`201 Created`), automatically syncing Xray nodes.
+2. **Expand Nested Subscriptions Under User Row (`S08` / `S10`)**:
+   - On `/users`, clicking a User row (with `▸`/`▾` chevron) fetches `GET /api/v1/subscriptions?user_id={id}` and expands that user's **Nested Subscriptions** panel directly beneath the user row (on mobile `390×844`, expands the accordion user card).
+   - Each nested subscription row displays: subscription `name` (`laptop-main`), `StatusBadge` (`active` | `disabled` | `expired` | `limited`), quota readout + `SegmentedQuotaBar` (`31.4 GiB / 100.0 GiB`), `expire_at`, linked chain count/chips (`eu-relay-exit`, `us-direct`), and row actions: **`Delivery / QR`**, **`Rotate Token`**, **`Edit`**, plus **`+ Add Subscription`** in the nested header.
+   - Clicking **`Edit`** (or navigating to `/users/:id` `S09` / `/subscriptions` `S10`) opens the subscription editor calling `GET /api/v1/subscriptions/{id}` (live quota/expiry re-evaluation), showing `chains[]` with `chain_name`, `chain_label`, per-link `client_uuid` (noting shared `(entry_node, effective_entry_port)` UUIDs), and allowing limit/expiry/`reset_traffic: true` updates via `PATCH /api/v1/subscriptions/{id}`.
+3. **Open `480px` Subscription Delivery Drawer & QR (`S08` / `S10`)**:
+   - Clicking **`Delivery / QR`** on any nested subscription row (or on `/subscriptions`) calls `GET /api/v1/subscriptions/{id}/subscription` and opens the **`480px` right Subscription Delivery Drawer** (`100vw` delivery sheet on mobile `390×844`).
+   - Drawer displays:
+     - Inline white-backed `qr_svg` (`#FFFFFF` container) and copyable `sub_url` (e.g., `https://sub.example.com/sub/<token>`).
+     - Format tabs for the 5 preview payloads returned by API: `VLESS`, `sing-box`, `Clash`, `HTML`, `JSON` — plus quick copy links and note for `?format=xray` and `?format=xray-json` (for clients requesting raw Xray JSON from `sub_listen`).
+4. **Rotate Subscription Token (`S08` / `S10`)**:
+   - If a link leaks, operator clicks **Rotate Token** (in the nested subscription row or inside the Delivery Drawer) → confirms modal explaining that the old `sub_url` stops working immediately while existing `vless_uuid`/`client_uuid` tunnel credentials remain intact → `POST /api/v1/subscriptions/{id}/rotate-token` → refreshes `sub_url` and `qr_svg`.
+
+### Exact API Calls
+- `GET /api/v1/users`, `POST /api/v1/users`, `GET/PATCH/DELETE /api/v1/users/{id}`
+- `GET /api/v1/subscriptions?user_id={id}`, `POST /api/v1/subscriptions`, `GET/PATCH/DELETE /api/v1/subscriptions/{id}`
+- `POST /api/v1/subscriptions/{id}/rotate-token`
+- `GET /api/v1/subscriptions/{id}/subscription`
+
+### Failure Handling
+- **`409 subscription_inactive`** on `/subscription` preview: Replace preview payload area with clear status explanation (`disabled`, `expired`, `limited`, or owner `user_status === "disabled"`) and quick action to re-enable or reset traffic.
+- **`409` duplicate name / username**: Inline field error on `username` or `name`.
+
+---
+
+## Flow 6 — Staged 5-Step Fail-Closed IP Rotation vs. One-Click Rotate (`S12` & `S05`)
+
+- **Entry Point**: IP Health & Rotations `/ip-lifecycle?tab=rotations` (`S12`) or quick action in Node Detail `/nodes/:id?tab=ip` (`S05`).
+- **Preconditions**: Target node has an IPv4/IPv6 address and optionally bound `ip_provider_id` / `dns_provider_id`.
+- **Permissions / Confirmations**: Cutover & One-Click Rotate mutate live cloud IPs, DNS records, and cluster configs; require explicit operator confirmation.
+
+### Path A — Recommended Staged 5-Step Wizard (`S12`)
+1. **Inspect IP Health (`S12?tab=checks`)**:
+   - Operator reviews `GET /api/v1/ip/checks` or clicks **Run IP Checks** (`POST /api/v1/ip/checks/run` `{node_id}`) and sees `edge-fra-01` (`198.51.100.20:8443`) failing (`ok: false`).
+2. **Step 1 — Plan (`POST /api/v1/ip/rotations/plan`)**:
+   - Operator clicks **New Staged Rotation**, selects `node_id`, optional `provider_id`/`dns_provider_id`, `allocate_ipv4: true` (or manual `new_ipv4: "198.51.100.44"`), and `domain` (`fra01.example.com`).
+   - API returns `IPRotationDTO` in state `planned` (`201 Created`), populating `plan` and `rollback` snapshots.
+3. **Step 2 — Gate (`POST /api/v1/ip/rotations/{id}/gate`)**:
+   - Operator reviews planned changes and clicks **Run Gate Check**.
+   - Transitions `planned → gated`.
+4. **Step 3 — Cutover (`POST /api/v1/ip/rotations/{id}/cutover`)**:
+   - Operator confirms cutover modal → executes VM IP allocation/assignment, DNS A/AAAA update, node record update, and cluster reconciliation.
+   - Transitions `gated → cutting_over → verifying`, showing `new_ipv4` / `new_ipv6`.
+5. **Step 4 — Verify (`POST /api/v1/ip/rotations/{id}/verify`)**:
+   - Operator clicks **Verify New IP & Complete** → probes new IP(s) and resets IP failure counters.
+   - Transitions `verifying → completed`.
+6. **Step 5 (Escape Hatch) — Rollback (`POST /api/v1/ip/rotations/{id}/rollback`)**:
+   - Available anytime in `gated`, `cutting_over`, `verifying`, or `failed`.
+   - Confirmation modal explains that prior IP assignment, DNS records, and node configs will be restored → transitions to `rolling_back → rolled_back`.
+
+### Path B — One-Click Rotate Shortcut (`S05` / `S12`)
+- Operator opens Node Detail (`S05`) → **Quick Rotate IP** → chooses `family: "ipv4" | "ipv6"` → confirms warning modal (*"Skips manual gate/verify pause; allocates, updates DNS, and reconciles immediately"*).
+- Calls `POST /api/v1/nodes/{id}/rotate-ip` `{"family":"ipv4"}`.
+- Displays `NodeRotateIPResponse` summary checklist: `old_ip → new_ip`, `steps_completed[]`, `dns_updated` (`dns_domain` / `dns_error`), and `reconciled` (`reconcile_error`).
+
+### Failure Handling
+- **`409 conflict`** on gate or invalid state transition: Refresh `GET /api/v1/ip/rotations` and display exact transition/busy error.
+- **`502 ip_rotation_failed`** on `verify`: Keep rotation in `verifying`/`failed` state with **Rollback Rotation** highlighted as the primary recovery action.
+
+---
+
+## Flow 7 — Provider Binding & Credential Rotation Workaround (`S13` & `S05`)
+
+- **Entry Point**: Cloud & DNS Providers `/providers` (`S13`).
+- **Preconditions**: Cloud API credentials (e.g., Hetzner, Sprintbox, Cloudflare) or manual provider config.
+- **Permissions / Confirmations**: Deleting a provider sets bound nodes' `ip_provider_id`/`dns_provider_id` to `NULL` (`ON DELETE SET NULL`), so replacement must precede deletion.
+
+### Step-by-Step Actions & Transitions
+1. **Browse Catalog & Existing Providers (`S13`)**:
+   - UI fetches `GET /api/v1/providers/catalog` (schema-driven fields, `secret` flags, `capabilities`, `source: "builtin"|"plugin"`) and `GET /api/v1/providers` (shows `configured_keys` only — never secrets).
+2. **Create Provider (`POST /api/v1/providers`)**:
+   - Operator picks a descriptor (e.g., `cloudflare`, `category: "dns"`), fills dynamic fields (`api_token`, `zone_id`), and submits → `201 Created`.
+3. **Bind Provider to Node (`S05`)**:
+   - In Node Detail (`S05`), operator selects `ip_provider_id` / `dns_provider_id` and non-secret `ip_provider_meta` / `dns_provider_meta` (e.g., `server_id`, `record_name`) → `PATCH /api/v1/nodes/{id}`.
+4. **Rotate Provider Credentials (Workaround for missing `PATCH /providers/{id}`) (`S13`)**:
+   - Operator clicks **Rotate Credentials** on an existing provider row (e.g., `cf-main`, ID `1`).
+   - Guided 3-step drawer launches:
+     1. **Create Replacement**: Pre-fills `kind` and new `name` (`cf-main-2026-12`), prompts for fresh secret values (`POST /api/v1/providers` → new ID `4`).
+     2. **Rebind Nodes**: Queries `GET /api/v1/nodes`, lists all nodes referencing ID `1` (`ip_provider_id === 1` or `dns_provider_id === 1`), and runs `PATCH /api/v1/nodes/{nodeId}` with the new ID `4` (preserving `*_meta`).
+     3. **Retire Old Provider**: Prompts confirmation and calls `DELETE /api/v1/providers/1`.
+
+### Failure Handling
+- **`400 bad_request`** on `ip_provider_meta`/`dns_provider_meta`: Reject secret-like key names (`token`, `secret`, `password`, `private_key`) client-side with clear guidance to store secrets in Providers (`S13`).
+- If step 2 of credential rotation partially fails on one node, halt step 3 (`DELETE`) so no node loses its provider reference, and display retry button for remaining nodes.
+
+---
+
+## Flow 8 — Alert Rules, Mutes, Security Webhook & Telegram Test (`S11` & `S17`)
+
+- **Entry Point**: Alerts `/alerts` (`S11`) and System Settings `/settings?tab=telegram` (`S17`).
+- **Preconditions**: Authenticated admin session.
+- **Permissions / Confirmations**: Deleting custom alert rules or mutes prompts confirmation.
+
+### Step-by-Step Actions & Transitions
+1. **Manage Rules (`S11?tab=rules`)**:
+   - `GET /api/v1/alerts/rules` lists the 7 built-in rules + custom rules.
+   - Editing a built-in rule allows changing `name`, `threshold`, `duration_sec`, `severity`, `enabled`, `muted_until` (`metric` and `operator` shown read-only) via `PATCH /api/v1/alerts/rules/{id}`.
+   - Clicking **New Custom Rule** lets operator pick `metric` (from the 11 backend metrics), `operator` (`>`, `>=`, `<`, `<=`, `==`), `threshold`, `duration_sec`, `severity`, and submit `POST /api/v1/alerts/rules`.
+   - Custom rules show **Delete** (`DELETE /api/v1/alerts/rules/{id}`); built-in rules omit or disable Delete (`409` protected).
+2. **Manage Active Mutes (`S11?tab=mutes`)**:
+   - `GET /api/v1/alerts/mutes` shows currently active mutes (with explicit note that expired mutes are not retained in this list).
+   - **Create Mute** (`POST /api/v1/alerts/mutes`): Operator selects `rule_id` and/or `node_id` (at least one required), `preset` (`15m`, `1h`, `8h`, `24h`, `until_resolved`, `custom` <= 30d), and `reason`, then submits (`201 Created`).
+   - **Unmute Early**: `DELETE /api/v1/alerts/mutes/{id}`.
+3. **Inspect Security Webhook (`S11?tab=webhook`)**:
+   - `GET /api/v1/alerts/webhook/security/status` displays `enabled`, `endpoint_path` (`/api/v1/alerts/webhook/security`), `auth_header`, `rate_limit_per_min`, `max_body_bytes` (`16384`), and an example payload snippet (`POST` with bearer token; note that secret is server-config managed and never exposed).
+4. **Configure & Test Telegram (`S17?tab=telegram`)**:
+   - `GET /api/v1/settings/telegram` shows `enabled`, `bot_token_configured` boolean, `allowed_chat_ids`, and `api_base_url`.
+   - Operator enters new `bot_token` (or checks **Clear stored token** `clear_token: true`), edits `allowed_chat_ids`, saves via `PUT /api/v1/settings/telegram`, and clicks **Send Test Notification** → `POST /api/v1/notify/test` → displays `"Sent test message to N chat(s)"`.
+
+### Failure Handling
+- **`503 service_unavailable`** on `/notify/test`: Show `"Telegram notifications are disabled or missing bot token / allowed chat IDs"`.
+- **`409 conflict`** if attempting to delete a built-in rule.
+
+---
+
+## Flow 9 — Account Security, Sessions & Multi-Admin Step-Up Governance (`S15` & `S16`)
+
+- **Entry Point**: Account Security `/account` (`S15`) or Admin Accounts `/settings/admins` (`S16`) via sidebar or global admin menu.
+- **Preconditions**: Authenticated admin session.
+- **Permissions / Confirmations**: Password change, TOTP enable/disable, and admin password reset require current credentials / TOTP step-up.
+
+### Step-by-Step Actions & Transitions
+1. **Enable Two-Factor Auth (`S15?tab=security`)**:
+   - Operator clicks **Set Up 2FA** → `POST /api/v1/auth/totp/setup` → displays `qr_svg` + copyable `secret` + `otpauth_uri`.
+   - Operator enters 6-digit authenticator `code` and clicks **Enable 2FA** → `POST /api/v1/auth/totp/enable`.
+   - Backend returns `{totp_enabled: true, recovery_codes: [...8 codes...], csrf_token}`.
+   - Client **immediately updates in-memory `csrf_token`** and displays the 8 recovery codes in a mandatory **Save Recovery Codes** modal (Copy / Download `.txt` / Acknowledge checkbox).
+2. **Disable 2FA or Change Own Password (`S15?tab=security`)**:
+   - **Disable 2FA**: Modal requires `password` + `code` (TOTP or recovery) → `POST /api/v1/auth/totp/disable` → updates in-memory `csrf_token`.
+   - **Change Password**: Requires `current_password`, `new_password` (12..1024 bytes), and `totp_code` (if TOTP enabled) → `POST /api/v1/auth/change-password` → updates in-memory `csrf_token` and notes that other sessions were revoked.
+3. **Inspect & Revoke Own Sessions (`S15?tab=sessions`)**:
+   - `GET /api/v1/auth/sessions` lists active sessions for the current admin (`user_agent`, `created_at`, `last_seen_at`, `expires_at`, `current: true|false`).
+   - Operator can click **Revoke** on a non-current session (`DELETE /api/v1/auth/sessions/{id}`) or **Revoke All Other Sessions** (`POST /api/v1/auth/sessions/revoke-others`, reporting `{revoked: N}`).
+4. **Multi-Admin Governance (`S16`)**:
+   - `GET /api/v1/admins` lists all admins (`id`, `username`, `totp_enabled`, timestamps).
+   - **Create Admin**: `POST /api/v1/admins` `{username, password}` (`201 Created`).
+   - **Step-Up Password Reset**: Clicking **Reset Password** on target admin opens step-up modal collecting `new_password`, acting admin's `current_password`, and `totp_code` (if acting admin has TOTP enabled) → `POST /api/v1/admins/{id}/reset-password` (revokes target admin's sessions).
+   - **Delete Admin**: Disabled on own account row and when `admins.length <= 1`; otherwise requires confirmation → `DELETE /api/v1/admins/{id}`.
+
+### Failure Handling
+- **`401 unauthorized`** on step-up / password change / TOTP disable: Keep modal open with `"Current password or TOTP code is incorrect"`.
+- **`409 conflict`** on self-delete or last-admin delete: Explain invariant `"Cannot delete your own account or the last remaining administrator"`.
+
+---
+
+## Flow 10 — System Settings, Subscription Page Live Preview, Backup & Audit Log (`S17` & `S14`)
+
+- **Entry Point**: System Settings `/settings` (`S17`) and Audit Log `/audit` (`S14`).
+- **Preconditions**: Authenticated admin session.
+- **Permissions / Confirmations**: Resetting subscription page settings requires confirmation; downloading backup streams an unencrypted SQLite snapshot directly to the operator's browser.
+
+### Step-by-Step Actions & Transitions
+1. **General & Subscription Routing (`S17?tab=general`)**:
+   - `GET /api/v1/settings/general` loads `profile_title`, `profile_update_hours` (`1..168`), `sub_base_url`, `sub_base_url_placeholder`, and `sub_prefix`.
+   - If `sub_base_url_placeholder === true`, display a clear warning banner advising the operator to configure their public HTTPS origin (e.g., `https://sub.example.com`). Save via `PUT /api/v1/settings/general`.
+2. **Core Defaults & Client Templates (`S17?tab=core`)**:
+   - `GET /api/v1/settings` loads `default_fingerprint`, `xhttp_path`, `xhttp_mode`, `x_padding_bytes`, and `<= 256 KiB` templates (`clash_template`, `singbox_template`, `xray_json_template`). Save via `PUT /api/v1/settings`.
+3. **Subscription Landing Page & Live Preview (`S17?tab=sub-page`)**:
+   - `GET /api/v1/settings/subscription-page` loads `title`, `subtitle`, `support_url`, `announcement`, `default_lang` (`en`|`ru`), `default_theme` (`system`|`dark`|`light`), `enabled_apps[]`, `custom_template_enabled`, `custom_template_html`, and `using_template_file`.
+   - As the operator edits fields or custom HTML, clicking **Refresh Preview** calls `POST /api/v1/settings/subscription-page/preview` and renders the returned `html` inside a sandboxed `<iframe>` (`sandbox=""`) alongside the returned `csp` header string.
+   - **Save**: `PUT /api/v1/settings/subscription-page` (validates XSS/CSP/256 KiB limits).
+   - **Reset**: **Reset to Defaults** → confirmation modal → `POST /api/v1/settings/subscription-page/reset`.
+4. **SQLite Backup Download (`S17?tab=system`)**:
+   - Displays `GET /api/v1/health` (`version`, `commit`, `web_embedded`).
+   - Clicking **Download Database Snapshot** triggers `POST /api/v1/system/backup` (with CSRF header via `fetch` Blob download), saving `waygate-backup.db` (`application/octet-stream`) produced via atomic `VACUUM INTO`.
+5. **Audit Trail Inspection (`S14`)**:
+   - Navigating to `/audit` calls `GET /api/v1/audit?limit=101&offset=0` (`limit + 1` probing for a `100`-row page).
+   - Operator filters by `actor`, `action` (e.g., `node.rotate_ip`, `chain.update`), `target_kind`, and `target_id`, clicks any row to inspect formatted `meta` JSON, and navigates pages via **Previous** / **Next** (`offset += 100` when `101` items returned).
+
+### Failure Handling
+- **`400 bad_request`** on custom subscription HTML (`<script>`, `on*=`, `javascript:`, `> 256 KiB`): Highlight exact sanitizer rejection reason before saving.
+- **`413 payload_too_large`** on oversized templates (`> 1 MiB` total body): Surface exact byte budget error.

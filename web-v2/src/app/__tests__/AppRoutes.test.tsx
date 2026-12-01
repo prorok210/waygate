@@ -1,0 +1,958 @@
+import { QueryClient } from '@tanstack/react-query';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { apiClient, setCsrfToken } from '../../api/client';
+import { App, AppRoot } from '../App';
+import { isAuthPath, resolveOptionalReturnUrl, resolveSafeReturnUrl } from '../returnUrl';
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+const SAMPLE_NODE = {
+  id: 2,
+  name: 'edge-eu-02',
+  host_label_base: 'EU Edge',
+  core_type: 'xray',
+  agent_addr: '10.250.0.12:9223',
+  wg_ip: '10.250.0.12',
+  public_ipv4: '198.51.100.12',
+  public_ipv6: '',
+  publish_ipv6: false,
+  public_domain: 'edge-eu-02.example.com',
+  direct_port: 8443,
+  transit_port: 8444,
+  cover_tls_port: 9443,
+  behind_sni_mux: false,
+  enabled: true,
+  client_transport: 'xhttp',
+  transit_transport: 'xhttp',
+  reality_mode: 'self_steal',
+  reality_dest: '',
+  reality_sni: 'edge-eu-02.example.com',
+  reality_short_id: 'a1b2c3d4',
+  reality_public_key: 'test-public-key',
+  config_mode: 'managed',
+  core_config: {},
+  config_template: '',
+  sync_status: 'in_sync',
+  xray_up: true,
+  last_seen_at: new Date().toISOString(),
+  last_sync_error: '',
+  ip_provider_id: null,
+  dns_provider_id: null,
+  ip_provider_meta: {},
+  dns_provider_meta: {},
+  created_at: new Date().toISOString(),
+  updated_at: new Date().toISOString(),
+};
+
+const SAMPLE_USER = {
+  id: 1,
+  username: 'alice',
+  display_name: 'Alice Example',
+  status: 'active',
+  notes: '',
+  subscriptions_count: 1,
+  active_subscriptions_count: 1,
+  last_active_ip: '192.0.2.50',
+  created_at: new Date().toISOString(),
+  updated_at: new Date().toISOString(),
+};
+
+function createTestQueryClient() {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+        gcTime: 0,
+      },
+    },
+  });
+}
+
+function installApiMock(options: { authenticated?: boolean } = {}) {
+  let isAuthed = options.authenticated ?? true;
+
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+
+    if (url === '/api/v1/health') {
+      return jsonResponse({ status: 'ok', version: '2.0.0', web_embedded: true });
+    }
+    if (url === '/api/v1/auth/me') {
+      if (!isAuthed) {
+        return jsonResponse({ code: 'unauthorized', error: 'Authentication required' }, 401);
+      }
+      return jsonResponse({
+        admin: { id: 1, username: 'ops-admin', totp_enabled: true },
+        csrf_token: 'csrf-token-routes',
+      });
+    }
+    if (url === '/api/v1/auth/logout' && method === 'POST') {
+      isAuthed = false;
+      return jsonResponse({ ok: true });
+    }
+    if (url === '/api/v1/metrics/summary') {
+      return jsonResponse({
+        nodes: [],
+        active_alerts_count: 0,
+        active_subscriptions_count: 1,
+        collected_at: new Date().toISOString(),
+      });
+    }
+    if (url.startsWith('/api/v1/metrics/timeseries')) {
+      return jsonResponse({ node_id: 2, range: '24h', points: [] });
+    }
+    if (url === '/api/v1/cores') {
+      return jsonResponse({
+        items: [
+          {
+            type: 'xray',
+            display_name: 'Xray (VLESS)',
+            capabilities: {
+              supports_reality: true,
+              supports_transports: ['xhttp', 'vision'],
+              supports_transit: true,
+            },
+            fields: [],
+          },
+          {
+            type: 'haproxy',
+            display_name: 'HAProxy',
+            capabilities: {
+              supports_reality: false,
+              supports_transports: [],
+              supports_transit: true,
+            },
+            fields: [],
+          },
+        ],
+      });
+    }
+    if (url.startsWith('/api/v1/nodes/2/detail') || url.startsWith('/api/v1/nodes/5/detail')) {
+      const isNode5 = url.startsWith('/api/v1/nodes/5/detail');
+      const node = isNode5 ? { ...SAMPLE_NODE, id: 5, name: 'edge-de-05' } : SAMPLE_NODE;
+      return jsonResponse({
+        node,
+        xray_status: {
+          active_users: 0,
+          last_config_hash: 'sha256:test',
+          last_error: '',
+          last_seen_at: new Date().toISOString(),
+          last_xray_version: '26.1.0',
+          xray_up: true,
+        },
+        mtls_cert: {
+          status: 'valid',
+          subject_cn: node.name,
+          days_left: 90,
+          not_after: new Date(Date.now() + 90 * 86400_000).toISOString(),
+        },
+        latest_metrics: null,
+        latest_ip_checks: [],
+        ip_provider: null,
+        dns_provider: null,
+        chains: [],
+      });
+    }
+    if (url.startsWith('/api/v1/nodes/2/config') || url.startsWith('/api/v1/nodes/5/config')) {
+      const nodeId = url.startsWith('/api/v1/nodes/5/config') ? 5 : 2;
+      return jsonResponse({
+        node_id: nodeId,
+        core_type: 'xray',
+        config_mode: 'managed',
+        core_config: {},
+        config_template: '',
+        rendered_config: '{}',
+        effective_hash: 'sha256:test',
+        sync_status: 'in_sync',
+      });
+    }
+    if (url === '/api/v1/nodes') {
+      return jsonResponse({ items: [SAMPLE_NODE] });
+    }
+    if (url === '/api/v1/gateways') {
+      return jsonResponse({ items: [] });
+    }
+    if (url.startsWith('/api/v1/providers/catalog')) {
+      return jsonResponse({ items: [] });
+    }
+    if (url.startsWith('/api/v1/providers')) {
+      return jsonResponse({ items: [] });
+    }
+    if (url === '/api/v1/chains') {
+      return jsonResponse({ items: [] });
+    }
+    if (url === '/api/v1/users/1') {
+      return jsonResponse({ ...SAMPLE_USER, subscriptions: [] });
+    }
+    if (url.startsWith('/api/v1/users')) {
+      return jsonResponse({ items: [SAMPLE_USER] });
+    }
+    if (url.startsWith('/api/v1/subscriptions')) {
+      return jsonResponse({ items: [] });
+    }
+    if (url.startsWith('/api/v1/alerts/events')) {
+      return jsonResponse({ items: [] });
+    }
+    if (url === '/api/v1/alerts/rules') {
+      return jsonResponse({ items: [] });
+    }
+    if (url === '/api/v1/alerts/mutes') {
+      return jsonResponse({ items: [] });
+    }
+    if (url === '/api/v1/alerts/webhook/security/status') {
+      return jsonResponse({
+        enabled: false,
+        auth_header: 'X-Waygate-Webhook-Secret',
+        endpoint_path: '/api/v1/alerts/webhook/security',
+        max_body_bytes: 65536,
+        rate_limit_per_min: 60,
+      });
+    }
+    if (url.startsWith('/api/v1/ip/checks')) {
+      return jsonResponse({ items: [] });
+    }
+    if (url.startsWith('/api/v1/ip/rotations')) {
+      return jsonResponse({ items: [] });
+    }
+    if (url.startsWith('/api/v1/audit')) {
+      return jsonResponse({ items: [] });
+    }
+    if (url === '/api/v1/auth/sessions') {
+      return jsonResponse({ items: [] });
+    }
+    if (url === '/api/v1/admins') {
+      return jsonResponse({
+        items: [{ id: 1, username: 'ops-admin', totp_enabled: true, created_at: new Date().toISOString() }],
+      });
+    }
+    if (url === '/api/v1/settings/general') {
+      return jsonResponse({
+        public_sub_url: 'https://sub.example.com',
+        listen_addr: '127.0.0.1:8090',
+        sub_listen_addr: '0.0.0.0:8443',
+      });
+    }
+    if (url === '/api/v1/settings') {
+      return jsonResponse({
+        reality_dest_default: 'example.com:443',
+        reality_sni_default: 'example.com',
+        xray_json_template: '{}',
+        singbox_template: '{}',
+        clash_template: '{}',
+      });
+    }
+    if (url === '/api/v1/settings/subscription-page') {
+      return jsonResponse({
+        title: 'waygate',
+        subtitle: 'Client Setup',
+        custom_template_html: '',
+        apps: [],
+      });
+    }
+    if (url === '/api/v1/settings/telegram') {
+      return jsonResponse({
+        enabled: false,
+        bot_token_configured: false,
+        chat_id: '',
+      });
+    }
+    return jsonResponse({ items: [] });
+  });
+}
+
+class MockEventSource {
+  static CONNECTING = 0;
+  static OPEN = 1;
+  static CLOSED = 2;
+  readyState = MockEventSource.OPEN;
+  onopen: ((ev: Event) => void) | null = null;
+  onerror: ((ev: Event) => void) | null = null;
+  private listeners = new Map<string, Set<(ev: Event) => void>>();
+
+  constructor(_url: string) {
+    setTimeout(() => {
+      this.onopen?.(new Event('open'));
+    }, 0);
+  }
+
+  addEventListener(type: string, fn: (ev: Event) => void) {
+    let set = this.listeners.get(type);
+    if (!set) {
+      set = new Set();
+      this.listeners.set(type, set);
+    }
+    set.add(fn);
+  }
+
+  removeEventListener(type: string, fn: (ev: Event) => void) {
+    this.listeners.get(type)?.delete(fn);
+  }
+
+  close() {
+    this.readyState = MockEventSource.CLOSED;
+  }
+}
+
+describe('AppRoot & routes integration', () => {
+  const originalEventSource = globalThis.EventSource;
+
+  beforeEach(() => {
+    window.history.replaceState({}, '', '/');
+    globalThis.EventSource = MockEventSource as unknown as typeof EventSource;
+  });
+
+  afterEach(() => {
+    globalThis.EventSource = originalEventSource;
+    setCsrfToken(null);
+    window.history.replaceState({}, '', '/');
+    vi.restoreAllMocks();
+  });
+
+  it('handles S00 BootScreen unreachable -> Retry -> SignInPage -> TotpChallengePage -> ClusterOverviewPage and clears queryClient on Sign Out', async () => {
+    const user = userEvent.setup();
+    let healthFails = true;
+    let authed = false;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === '/api/v1/health') {
+        if (healthFails) {
+          throw new Error('ECONNREFUSED');
+        }
+        return jsonResponse({ status: 'ok', version: '2.0.0', web_embedded: true });
+      }
+      if (url === '/api/v1/auth/me') {
+        if (!authed) {
+          return jsonResponse({ code: 'unauthorized', error: 'Unauthorized' }, 401);
+        }
+        return jsonResponse({
+          admin: { id: 1, username: 'ops-admin', totp_enabled: true },
+          csrf_token: 'csrf-live',
+        });
+      }
+      if (url === '/api/v1/auth/login' && init?.method === 'POST') {
+        return jsonResponse({
+          authenticated: false,
+          totp_required: true,
+          challenge_token: 'challenge-abc',
+        });
+      }
+      if (url === '/api/v1/auth/totp' && init?.method === 'POST') {
+        authed = true;
+        return jsonResponse({
+          authenticated: true,
+          admin: { id: 1, username: 'ops-admin', totp_enabled: true },
+          csrf_token: 'csrf-post-totp',
+        });
+      }
+      if (url === '/api/v1/auth/logout' && init?.method === 'POST') {
+        authed = false;
+        return jsonResponse({ ok: true });
+      }
+      if (url === '/api/v1/metrics/summary') {
+        return jsonResponse({
+          nodes: [],
+          active_alerts_count: 0,
+          active_subscriptions_count: 0,
+          collected_at: new Date().toISOString(),
+        });
+      }
+      return jsonResponse({ items: [] });
+    });
+
+    const qc = createTestQueryClient();
+    const clearSpy = vi.spyOn(qc, 'clear');
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <AppRoot queryClient={qc} />
+      </MemoryRouter>,
+    );
+
+    // S00 Unreachable
+    expect(await screen.findByRole('heading', { name: 'Control plane unreachable' })).toBeInTheDocument();
+    await waitFor(
+      () => {
+        expect(document.title).toBe('waygate · Control Plane Unreachable');
+      },
+      { timeout: 5000 },
+    );
+
+    // Retry -> S01 SignInPage
+    healthFails = false;
+    await user.click(screen.getByRole('button', { name: 'Retry Connection' }));
+    expect(await screen.findByRole('button', { name: 'Sign In' })).toBeInTheDocument();
+    await waitFor(
+      () => {
+        expect(document.title).toBe('waygate · Sign In');
+      },
+      { timeout: 5000 },
+    );
+
+    // Login -> S02 TotpChallengePage
+    await user.type(screen.getByLabelText(/Username/i), 'ops-admin');
+    await user.type(screen.getByLabelText(/^Password/i), 'synthetic-pass-123');
+    await user.click(screen.getByRole('button', { name: 'Sign In' }));
+
+    expect(await screen.findByRole('heading', { name: 'Two-Factor Verification' })).toBeInTheDocument();
+    await waitFor(
+      () => {
+        expect(document.title).toBe('waygate · Two-Factor Verification');
+      },
+      { timeout: 5000 },
+    );
+
+    // Verify TOTP -> S03 ClusterOverviewPage inside AppShell
+    await user.type(screen.getByLabelText(/6-Digit Verification Code/i), '123456');
+    await user.click(screen.getByRole('button', { name: 'Verify & Sign In' }));
+
+    expect(await screen.findByRole('heading', { name: 'Cluster Overview' })).toBeInTheDocument();
+    await waitFor(
+      () => {
+        expect(document.title).toBe('waygate · Cluster Overview');
+      },
+      { timeout: 5000 },
+    );
+
+    // Sign Out -> clears QueryClient and returns to SignInPage
+    await user.click(screen.getByRole('button', { name: 'Admin menu for ops-admin' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Sign Out' }));
+    expect(await screen.findByRole('button', { name: 'Sign In' })).toBeInTheDocument();
+    expect(clearSpy).toHaveBeenCalled();
+  });
+
+  it('redirects unauthenticated deep-link /nodes/2?tab=config to /login preserving returnUrl', async () => {
+    window.history.replaceState({}, '', '/nodes/2?tab=config');
+    installApiMock({ authenticated: false });
+
+    function LocationProbe() {
+      const { pathname, search } = useLocation();
+      return <span data-testid="unauth-location">{`${pathname}${search}`}</span>;
+    }
+
+    render(
+      <MemoryRouter initialEntries={['/nodes/2?tab=config']}>
+        <AppRoot queryClient={createTestQueryClient()} />
+        <LocationProbe />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('button', { name: 'Sign In' })).toBeInTheDocument();
+    expect(screen.getByText(/Sign in to continue to \/nodes\/2\?tab=config/)).toBeInTheDocument();
+    expect(screen.getByTestId('unauth-location')).toHaveTextContent(
+      '/login?returnUrl=%2Fnodes%2F2%3Ftab%3Dconfig',
+    );
+  });
+
+  it('renders all 16 authenticated routes, /nodes?action=new drawer, /chains/new modal, 404 inside AppShell, and /login redirect', async () => {
+    installApiMock({ authenticated: true });
+
+    const routeChecks: Array<{ path: string; expectedTitle: string; expectedText: RegExp }> = [
+      { path: '/', expectedTitle: 'waygate · Cluster Overview', expectedText: /Cluster Overview/i },
+      { path: '/nodes', expectedTitle: 'waygate · Nodes', expectedText: /Cluster Nodes/i },
+      { path: '/nodes/2', expectedTitle: 'waygate · Node Detail', expectedText: /edge-eu-02/i },
+      { path: '/gateways', expectedTitle: 'waygate · Gateways', expectedText: /External Gateways/i },
+      { path: '/providers', expectedTitle: 'waygate · Providers', expectedText: /Cloud & DNS Providers/i },
+      { path: '/chains', expectedTitle: 'waygate · Chains', expectedText: /Chains/i },
+      {
+        path: '/users',
+        expectedTitle: 'waygate · Users & Subscriptions',
+        expectedText: /Users & Subscriptions/i,
+      },
+      { path: '/users/1', expectedTitle: 'waygate · User Detail', expectedText: /alice/i },
+      { path: '/subscriptions', expectedTitle: 'waygate · Subscriptions', expectedText: /Subscriptions/i },
+      { path: '/alerts', expectedTitle: 'waygate · Alerts', expectedText: /Alerts & Incident Triage/i },
+      {
+        path: '/ip-lifecycle',
+        expectedTitle: 'waygate · IP Lifecycle',
+        expectedText: /IP Health & Rotations/i,
+      },
+      { path: '/audit', expectedTitle: 'waygate · Audit Log', expectedText: /Audit Log/i },
+      { path: '/account', expectedTitle: 'waygate · Account Security', expectedText: /Account Security/i },
+      {
+        path: '/settings/admins',
+        expectedTitle: 'waygate · Admin Accounts',
+        expectedText: /Admin Accounts/i,
+      },
+      { path: '/settings', expectedTitle: 'waygate · System Settings', expectedText: /System Settings/i },
+      { path: '/unknown-path', expectedTitle: 'waygate · Page Not Found', expectedText: /Route not found/i },
+      { path: '/login', expectedTitle: 'waygate · Cluster Overview', expectedText: /Cluster Overview/i },
+    ];
+
+    for (const check of routeChecks) {
+      const { unmount } = render(
+        <MemoryRouter initialEntries={[check.path]}>
+          <AppRoot queryClient={createTestQueryClient()} />
+        </MemoryRouter>,
+      );
+
+      await waitFor(
+        () => {
+          expect(document.title).toBe(check.expectedTitle);
+        },
+        { timeout: 5000 },
+      );
+      expect(await screen.findAllByText(check.expectedText)).not.toHaveLength(0);
+      unmount();
+    }
+  });
+
+  it('opens AddNodeDrawer on /nodes?action=new and CreateChainModal with Hop 0 populated on /chains/new', async () => {
+    installApiMock({ authenticated: true });
+
+    const nodesView = render(
+      <MemoryRouter initialEntries={['/nodes?action=new']}>
+        <AppRoot queryClient={createTestQueryClient()} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('heading', { name: 'Add Cluster Node' })).toBeInTheDocument();
+    await waitFor(
+      () => {
+        expect(document.title).toBe('waygate · Nodes');
+      },
+      { timeout: 5000 },
+    );
+    nodesView.unmount();
+
+    const chainsView = render(
+      <MemoryRouter initialEntries={['/chains/new']}>
+        <AppRoot queryClient={createTestQueryClient()} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('heading', { name: 'Create Chain' })).toBeInTheDocument();
+    await waitFor(
+      () => {
+        expect(document.title).toBe('waygate · Create Chain');
+      },
+      { timeout: 5000 },
+    );
+    // Hop 0 should initialize with SAMPLE_NODE ('edge-eu-02', id 2) because modal opens only after nodes load
+    await waitFor(() => {
+      const selects = screen.getAllByRole('combobox');
+      expect(selects.some((el) => (el as HTMLSelectElement).value === '2')).toBe(true);
+    });
+    chainsView.unmount();
+  });
+
+  it('preserves deep-link returnUrl /nodes/5?tab=config#section across S01->S03 and S01->S02->S03, clears returnUrl after landing, and suppresses banner on bare /', async () => {
+    const user = userEvent.setup();
+    let totpMode = false;
+
+    function RouterTestProbe() {
+      const { pathname, search, hash } = useLocation();
+      const navigate = useNavigate();
+      return (
+        <div className="sr-only">
+          <span data-testid="location-spy">{`${pathname}${search}${hash}`}</span>
+          <button type="button" data-testid="go-login-btn" onClick={() => navigate('/login')}>
+            Go To Login
+          </button>
+        </div>
+      );
+    }
+
+    const baseFetch = installApiMock({ authenticated: false });
+    const prevImpl = baseFetch.getMockImplementation()!;
+    baseFetch.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === '/api/v1/auth/login' && init?.method === 'POST') {
+        if (totpMode) {
+          return jsonResponse({
+            authenticated: false,
+            totp_required: true,
+            challenge_token: 'challenge-deep-link',
+          });
+        }
+        return jsonResponse({
+          authenticated: true,
+          totp_required: false,
+          admin: { id: 1, username: 'ops-admin', totp_enabled: false },
+          csrf_token: 'csrf-s01-s03',
+        });
+      }
+      if (url === '/api/v1/auth/totp' && init?.method === 'POST') {
+        return jsonResponse({
+          authenticated: true,
+          admin: { id: 1, username: 'ops-admin', totp_enabled: true },
+          csrf_token: 'csrf-s01-s02-s03',
+        });
+      }
+      return prevImpl(input, init);
+    });
+
+    // 1. Bare "/" unauthenticated load -> no "Sign in to continue to /" banner
+    window.history.replaceState({}, '', '/');
+    const bareRoot = render(
+      <MemoryRouter initialEntries={['/']}>
+        <AppRoot queryClient={createTestQueryClient()} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('button', { name: 'Sign In' })).toBeInTheDocument();
+    expect(screen.queryByText(/Sign in to continue to/)).not.toBeInTheDocument();
+    bareRoot.unmount();
+
+    // 2. S01 -> S03 (no TOTP) preserves /nodes/5?tab=config#section and clears returnUrl afterwards
+    window.history.replaceState({}, '', '/nodes/5?tab=config#section');
+    const noTotpView = render(
+      <MemoryRouter initialEntries={['/nodes/5?tab=config#section']}>
+        <AppRoot queryClient={createTestQueryClient()} />
+        <RouterTestProbe />
+      </MemoryRouter>,
+    );
+    expect(
+      await screen.findByText(/Sign in to continue to \/nodes\/5\?tab=config#section/),
+    ).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/Username/i), 'ops-admin');
+    await user.type(screen.getByLabelText(/^Password/i), 'synthetic-pass-123');
+    await user.click(screen.getByRole('button', { name: 'Sign In' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('location-spy')).toHaveTextContent('/nodes/5?tab=config#section');
+    });
+    expect(await screen.findByRole('heading', { name: 'edge-de-05' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Core Config' })).toHaveAttribute('aria-selected', 'true');
+
+    // Visiting /login later in the same session redirects to / (returnUrl was cleared)
+    await user.click(screen.getByTestId('go-login-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('location-spy')).toHaveTextContent('/');
+    });
+    expect(await screen.findByRole('heading', { name: 'Cluster Overview' })).toBeInTheDocument();
+    noTotpView.unmount();
+
+    // 3. S01 -> S02 -> S03 (with TOTP) preserves /nodes/5?tab=config#section
+    totpMode = true;
+    setCsrfToken(null);
+    window.history.replaceState({}, '', '/nodes/5?tab=config#section');
+    render(
+      <MemoryRouter initialEntries={['/nodes/5?tab=config#section']}>
+        <AppRoot queryClient={createTestQueryClient()} />
+        <RouterTestProbe />
+      </MemoryRouter>,
+    );
+    expect(
+      await screen.findByText(/Sign in to continue to \/nodes\/5\?tab=config#section/),
+    ).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/Username/i), 'ops-admin');
+    await user.type(screen.getByLabelText(/^Password/i), 'synthetic-pass-123');
+    await user.click(screen.getByRole('button', { name: 'Sign In' }));
+
+    expect(await screen.findByRole('heading', { name: 'Two-Factor Verification' })).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/6-Digit Verification Code/i), '123456');
+    await user.click(screen.getByRole('button', { name: 'Verify & Sign In' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('location-spy')).toHaveTextContent('/nodes/5?tab=config#section');
+    });
+    expect(await screen.findByRole('heading', { name: 'edge-de-05' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Core Config' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('clears session and queryClient without unhandled rejection when POST /api/v1/auth/logout returns 500', async () => {
+    const user = userEvent.setup();
+    const baseFetch = installApiMock({ authenticated: true });
+    const prevImpl = baseFetch.getMockImplementation()!;
+    baseFetch.mockImplementation(async (input, init) => {
+      if (String(input) === '/api/v1/auth/logout' && init?.method === 'POST') {
+        return jsonResponse({ code: 'internal_error', error: 'Boom' }, 500);
+      }
+      return prevImpl(input, init);
+    });
+
+    const qc = createTestQueryClient();
+    const clearSpy = vi.spyOn(qc, 'clear');
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <AppRoot queryClient={qc} />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Cluster Overview' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Admin menu for ops-admin' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Sign Out' }));
+
+    expect(await screen.findByRole('button', { name: 'Sign In' })).toBeInTheDocument();
+    expect(clearSpy).toHaveBeenCalled();
+  });
+
+  it('redirects authenticated /login?returnUrl=%2Fchains to /chains and sanitizes unsafe returnUrl params', async () => {
+    installApiMock({ authenticated: true });
+
+    function LocationProbe() {
+      const { pathname, search } = useLocation();
+      return <span data-testid="auth-return-loc">{`${pathname}${search}`}</span>;
+    }
+
+    const chainsView = render(
+      <MemoryRouter initialEntries={['/login?returnUrl=%2Fchains']}>
+        <AppRoot queryClient={createTestQueryClient()} />
+        <LocationProbe />
+      </MemoryRouter>,
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId('auth-return-loc')).toHaveTextContent('/chains');
+    });
+    expect(await screen.findByRole('heading', { name: 'Chains' })).toBeInTheDocument();
+    chainsView.unmount();
+
+    for (const unsafeEntry of ['/login?returnUrl=//evil.example.com', '/login?returnUrl=/login']) {
+      const unsafeView = render(
+        <MemoryRouter initialEntries={[unsafeEntry]}>
+          <AppRoot queryClient={createTestQueryClient()} />
+          <LocationProbe />
+        </MemoryRouter>,
+      );
+      await waitFor(() => {
+        expect(screen.getByTestId('auth-return-loc')).toHaveTextContent(/^\/$/);
+      });
+      unsafeView.unmount();
+    }
+  });
+
+  it('supports direct /login?returnUrl=%2Fchains flow when unauthenticated (1FA and 2FA)', async () => {
+    const user = userEvent.setup();
+    let totpMode = false;
+
+    function LocationProbe() {
+      const { pathname, search } = useLocation();
+      return <span data-testid="direct-return-loc">{`${pathname}${search}`}</span>;
+    }
+
+    const baseFetch = installApiMock({ authenticated: false });
+    const prevImpl = baseFetch.getMockImplementation()!;
+    baseFetch.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === '/api/v1/auth/login' && init?.method === 'POST') {
+        if (totpMode) {
+          return jsonResponse({
+            authenticated: false,
+            totp_required: true,
+            challenge_token: 'challenge-direct-return',
+          });
+        }
+        return jsonResponse({
+          authenticated: true,
+          totp_required: false,
+          admin: { id: 1, username: 'ops-admin', totp_enabled: false },
+          csrf_token: 'csrf-direct-1fa',
+        });
+      }
+      if (url === '/api/v1/auth/totp' && init?.method === 'POST') {
+        return jsonResponse({
+          authenticated: true,
+          admin: { id: 1, username: 'ops-admin', totp_enabled: true },
+          csrf_token: 'csrf-direct-2fa',
+        });
+      }
+      return prevImpl(input, init);
+    });
+
+    // Direct 1FA with ?returnUrl=%2Fchains
+    window.history.replaceState({}, '', '/login?returnUrl=%2Fchains');
+    const oneFaView = render(
+      <MemoryRouter initialEntries={['/login?returnUrl=%2Fchains']}>
+        <AppRoot queryClient={createTestQueryClient()} />
+        <LocationProbe />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Sign in to continue to /chains')).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/Username/i), 'ops-admin');
+    await user.type(screen.getByLabelText(/^Password/i), 'synthetic-pass-123');
+    await user.click(screen.getByRole('button', { name: 'Sign In' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('direct-return-loc')).toHaveTextContent('/chains');
+    });
+    oneFaView.unmount();
+
+    // Direct 2FA with ?returnUrl=%2Fchains
+    totpMode = true;
+    setCsrfToken(null);
+    window.history.replaceState({}, '', '/login?returnUrl=%2Fchains');
+    render(
+      <MemoryRouter initialEntries={['/login?returnUrl=%2Fchains']}>
+        <AppRoot queryClient={createTestQueryClient()} />
+        <LocationProbe />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Sign in to continue to /chains')).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/Username/i), 'ops-admin');
+    await user.type(screen.getByLabelText(/^Password/i), 'synthetic-pass-123');
+    await user.click(screen.getByRole('button', { name: 'Sign In' }));
+
+    expect(await screen.findByRole('heading', { name: 'Two-Factor Verification' })).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/6-Digit Verification Code/i), '123456');
+    await user.click(screen.getByRole('button', { name: 'Verify & Sign In' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('direct-return-loc')).toHaveTextContent('/chains');
+    });
+  });
+
+  it('signs out from /nodes strictly to /login without ?returnUrl= in MemoryRouter and resets suppression for subsequent unauthenticated navigation', async () => {
+    const user = userEvent.setup();
+    const baseFetch = installApiMock({ authenticated: true });
+    let authed = true;
+    const prevImpl = baseFetch.getMockImplementation()!;
+    baseFetch.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === '/api/v1/auth/me') {
+        if (!authed) {
+          return jsonResponse({ code: 'unauthorized', error: 'Authentication required' }, 401);
+        }
+      }
+      if (url === '/api/v1/auth/logout' && init?.method === 'POST') {
+        authed = false;
+        return jsonResponse({ ok: true });
+      }
+      return prevImpl(input, init);
+    });
+
+    function SignOutProbe() {
+      const { pathname, search, hash } = useLocation();
+      const navigate = useNavigate();
+      return (
+        <div className="sr-only">
+          <span data-testid="signout-location">{`${pathname}${search}${hash}`}</span>
+          <button type="button" data-testid="go-chains-btn" onClick={() => navigate('/chains')}>
+            Go Chains
+          </button>
+        </div>
+      );
+    }
+
+    const qc = createTestQueryClient();
+    const clearSpy = vi.spyOn(qc, 'clear');
+
+    window.history.replaceState({}, '', '/nodes');
+    render(
+      <MemoryRouter initialEntries={['/nodes']}>
+        <AppRoot queryClient={qc} />
+        <SignOutProbe />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Cluster Nodes' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Admin menu for ops-admin' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Sign Out' }));
+
+    expect(await screen.findByRole('button', { name: 'Sign In' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByTestId('signout-location')).toHaveTextContent(/^\/login$/);
+    });
+    expect(screen.queryByText(/Sign in to continue to/)).not.toBeInTheDocument();
+    expect(clearSpy).toHaveBeenCalled();
+
+    // Navigating unauthenticated to a protected route later must re-enable ?returnUrl=
+    await user.click(screen.getByTestId('go-chains-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('signout-location')).toHaveTextContent('/login?returnUrl=%2Fchains');
+    });
+    expect(await screen.findByText('Sign in to continue to /chains')).toBeInTheDocument();
+  });
+
+  it('signs out from /nodes strictly to /login without ?returnUrl= in BrowserRouter (<App />)', async () => {
+    const user = userEvent.setup();
+    installApiMock({ authenticated: true });
+    window.history.replaceState({}, '', '/nodes');
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Cluster Nodes' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Admin menu for ops-admin' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Sign Out' }));
+
+    expect(await screen.findByRole('button', { name: 'Sign In' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(`${window.location.pathname}${window.location.search}`).toBe('/login');
+    });
+    expect(screen.queryByText(/Sign in to continue to/)).not.toBeInTheDocument();
+  });
+
+  it('preserves ?returnUrl=%2Fnodes when session expires with 401 on /nodes', async () => {
+    const user = userEvent.setup();
+    const baseFetch = installApiMock({ authenticated: true });
+    let return401OnNodes = false;
+    const prevImpl = baseFetch.getMockImplementation()!;
+    baseFetch.mockImplementation(async (input, init) => {
+      if (String(input) === '/api/v1/nodes' && return401OnNodes) {
+        return jsonResponse({ code: 'unauthorized', error: 'Session expired' }, 401);
+      }
+      return prevImpl(input, init);
+    });
+
+    function ExpiryProbe() {
+      const { pathname, search } = useLocation();
+      return (
+        <div className="sr-only">
+          <span data-testid="expiry-location">{`${pathname}${search}`}</span>
+          <button
+            type="button"
+            data-testid="trigger-401-btn"
+            onClick={() => {
+              void apiClient.get('/api/v1/nodes').catch(() => undefined);
+            }}
+          >
+            Trigger 401
+          </button>
+        </div>
+      );
+    }
+
+    window.history.replaceState({}, '', '/nodes');
+    render(
+      <MemoryRouter initialEntries={['/nodes']}>
+        <AppRoot queryClient={createTestQueryClient()} />
+        <ExpiryProbe />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Cluster Nodes' })).toBeInTheDocument();
+
+    return401OnNodes = true;
+    await user.click(screen.getByTestId('trigger-401-btn'));
+
+    expect(await screen.findByRole('button', { name: 'Sign In' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByTestId('expiry-location')).toHaveTextContent('/login?returnUrl=%2Fnodes');
+    });
+    expect(screen.getByText('Sign in to continue to /nodes')).toBeInTheDocument();
+  });
+
+  it('hardens returnUrl against ASCII control characters and case-insensitive auth paths', () => {
+    const controlCases = [
+      '/\t/evil.example.com',
+      '/\n/evil.example.com',
+      '/\r/evil.example.com',
+      '/nodes\u0000',
+      '/nodes\u007F',
+    ];
+    for (const candidate of controlCases) {
+      expect(resolveSafeReturnUrl(candidate)).toBe('/');
+      expect(resolveOptionalReturnUrl(candidate)).toBeNull();
+    }
+
+    const authCases = ['/LOGIN', '/Login/totp', '/TOTP', '/Totp/recovery', '/LOGIN?returnUrl=/nodes'];
+    for (const candidate of authCases) {
+      const pathOnly = candidate.split(/[?#]/, 1)[0] ?? '';
+      expect(isAuthPath(pathOnly)).toBe(true);
+      expect(resolveSafeReturnUrl(candidate)).toBe('/');
+      expect(resolveOptionalReturnUrl(candidate)).toBeNull();
+    }
+
+    expect(resolveSafeReturnUrl('/nodes/2?tab=config#top')).toBe('/nodes/2?tab=config#top');
+    expect(resolveOptionalReturnUrl('/nodes/2?tab=config#top')).toBe('/nodes/2?tab=config#top');
+  });
+});
