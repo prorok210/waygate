@@ -98,13 +98,22 @@ describe('SettingsPage (S17)', () => {
 
     generalTab.focus();
     await user.keyboard('{ArrowRight}');
-    expect(coreTab).toHaveAttribute('aria-selected', 'true');
+    await waitFor(() => {
+      expect(coreTab).toHaveAttribute('aria-selected', 'true');
+      expect(coreTab).toHaveFocus();
+    });
 
     await user.keyboard('{End}');
-    expect(systemTab).toHaveAttribute('aria-selected', 'true');
+    await waitFor(() => {
+      expect(systemTab).toHaveAttribute('aria-selected', 'true');
+      expect(systemTab).toHaveFocus();
+    });
 
     await user.keyboard('{Home}');
-    expect(generalTab).toHaveAttribute('aria-selected', 'true');
+    await waitFor(() => {
+      expect(generalTab).toHaveAttribute('aria-selected', 'true');
+      expect(generalTab).toHaveFocus();
+    });
   });
 
   it('displays placeholder warning on general tab, enforces dirty tab guard, and saves general settings', async () => {
