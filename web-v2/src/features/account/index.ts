@@ -1,6 +1,9 @@
-export { AccountPage } from './AccountPage';
-export { TotpSecurityCard } from './TotpSecurityCard';
-export { RecoveryCodesModal } from './RecoveryCodesModal';
-export { DisableTotpDialog } from './DisableTotpDialog';
-export { ChangePasswordCard } from './ChangePasswordCard';
-export { SessionsTab } from './SessionsTab';
+export { AccountPage } from '@/pages/AccountPage';
+export {
+  ChangePasswordCard,
+  DisableTotpDialog,
+  RecoveryCodesDialog,
+  RecoveryCodesDialog as RecoveryCodesModal,
+  SessionsTab,
+  TotpSecurityCard,
+} from '@/modules/account';

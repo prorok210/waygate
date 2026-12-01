@@ -1,0 +1,393 @@
+import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import type { SubscriptionDTO } from '@/api/types';
+import { cn } from '@/common/cn';
+import {
+  Button,
+  ConfirmDialog,
+  DataTable,
+  EmptyState,
+  NavSubs,
+  Plus,
+  Select,
+  StatusBadge,
+  SubHeaderStrip,
+  TextInput,
+  TwoLineEntityCell,
+} from '@/common/ui';
+import type { DataTableColumn } from '@/common/ui';
+import { useI18n } from '@/i18n';
+import { chainsQueries } from '@/modules/chains';
+import { nodesQueries } from '@/modules/nodes';
+import {
+  QuotaDisplay,
+  SubscriptionDeliveryDrawer,
+  SubscriptionFormDrawer,
+  formatDateShortUTC,
+  useSubscriptionsPage,
+} from '@/modules/subscriptions';
+import type { SubscriptionStatusFilter } from '@/modules/subscriptions';
+import { usersQueries } from '@/modules/users';
+
+export function SubscriptionsPage() {
+  const { t } = useI18n();
+  const page = useSubscriptionsPage();
+
+  const usersQuery = useQuery(usersQueries.list());
+  const chainsQuery = useQuery({
+    ...chainsQueries.list(),
+    enabled: page.formState.open || page.parsedSubId !== null,
+    retry: false,
+  });
+  const nodesQuery = useQuery({
+    ...nodesQueries.list(),
+    enabled: page.parsedSubId !== null,
+    retry: false,
+  });
+
+  const statusFilters: ReadonlyArray<{ value: SubscriptionStatusFilter; label: string }> = [
+    { value: '', label: t('subscriptions.statuses.all') },
+    { value: 'active', label: t('subscriptions.statuses.active') },
+    { value: 'disabled', label: t('subscriptions.statuses.disabled') },
+    { value: 'expired', label: t('subscriptions.statuses.expired') },
+    { value: 'limited', label: t('subscriptions.statuses.limited') },
+  ];
+
+  const formatChainCount = (count: number) =>
+    count === 0
+      ? t('subscriptions.chainCountNone')
+      : count === 1
+        ? t('subscriptions.chainCountOne')
+        : t('subscriptions.chainCountMany', { count });
+
+  const columns: DataTableColumn<SubscriptionDTO>[] = [
+    {
+      key: 'name',
+      header: t('subscriptions.columns.nameUser'),
+      renderCell: (sub) => (
+        <TwoLineEntityCell
+          title={sub.name}
+          subtitle={`${sub.username} · ${sub.xray_email}`}
+          to={`/users/${sub.user_id}`}
+          className="max-w-[165px] xl:max-w-none"
+        />
+      ),
+    },
+    {
+      key: 'status',
+      header: t('subscriptions.columns.status'),
+      renderCell: (sub) => <StatusBadge variant={sub.status} />,
+    },
+    {
+      key: 'usage',
+      header: t('subscriptions.columns.usage'),
+      renderCell: (sub) => (
+        <div className="min-w-[115px] xl:min-w-[170px]">
+          <QuotaDisplay
+            usedBytes={sub.traffic_used_bytes}
+            limitBytes={sub.traffic_limit_bytes}
+            status={sub.status}
+            resetPeriod={t(`subscriptions.resetStrategies.${sub.traffic_reset_strategy}`)}
+          />
+        </div>
+      ),
+    },
+    {
+      key: 'expiry',
+      header: t('subscriptions.columns.expiry'),
+      renderCell: (sub) => (
+        <span className="type-mono-sm whitespace-nowrap text-fg-secondary">
+          {formatDateShortUTC(sub.expire_at, t('common.never'))}
+        </span>
+      ),
+    },
+    {
+      key: 'chains',
+      header: t('subscriptions.columns.chains'),
+      renderCell: (sub) => (
+        <span className="waygate-pill inline-flex h-6 items-center rounded-full border border-line-hairline bg-surface px-2.5 text-[0.75rem] whitespace-nowrap text-fg-secondary">
+          {formatChainCount(sub.chains.length)}
+        </span>
+      ),
+    },
+    {
+      key: 'actions',
+      header: t('subscriptions.columns.actions'),
+      align: 'right',
+      renderCell: (sub) => (
+        <div className="flex flex-wrap items-center justify-end gap-1.5">
+          <Button
+            variant={page.parsedSubId === sub.id ? 'primary' : 'secondary'}
+            size="sm"
+            onClick={() => page.openDelivery(sub.id)}
+          >
+            {t('subscriptions.delivery')}
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={page.resettingId === sub.id && page.resettingTraffic}
+            onClick={() => page.resetTraffic(sub)}
+          >
+            {t('subscriptions.resetTraffic')}
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => page.setFormState({ open: true, mode: 'edit', subscription: sub })}
+          >
+            {t('common.edit')}
+          </Button>
+          <Button variant="danger-outline" size="sm" onClick={() => page.setDeleteTarget(sub)}>
+            {t('common.delete')}
+          </Button>
+        </div>
+      ),
+    },
+  ];
+
+  const toolbar = page.filtersExpanded ? (
+    <div className="flex w-full flex-wrap items-center justify-between gap-3">
+      <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+        <TextInput
+          aria-label={t('subscriptions.searchLabel')}
+          name="subscription-search"
+          spellCheck={false}
+          value={page.searchText}
+          placeholder={t('subscriptions.searchPlaceholder')}
+          className="w-full sm:w-56"
+          onChange={(e) => page.setSearch(e.target.value)}
+        />
+        <Select
+          aria-label={t('subscriptions.userFilterLabel')}
+          name="user_id"
+          value={page.parsedUserId ? String(page.parsedUserId) : ''}
+          className="w-full sm:w-48"
+          onChange={(e) => page.setUserFilter(e.target.value)}
+        >
+          <option value="">{t('subscriptions.allUsers')}</option>
+          {(usersQuery.data?.items ?? []).map((u) => (
+            <option key={u.id} value={String(u.id)}>
+              {u.username}
+            </option>
+          ))}
+        </Select>
+      </div>
+
+      <div
+        role="group"
+        aria-label={t('subscriptions.statusFilterLabel')}
+        className="flex flex-wrap items-center gap-1.5"
+      >
+        {statusFilters.map((f) => {
+          const active = page.validStatus === f.value;
+          return (
+            <button
+              key={f.value || 'all'}
+              type="button"
+              aria-pressed={active}
+              onClick={() => page.setStatusFilter(f.value)}
+              className={cn(
+                'waygate-touch-target inline-flex h-8 items-center rounded-full border px-3 text-[0.75rem] font-medium whitespace-nowrap transition-[background-color,border-color,color] duration-150 ease-out',
+                active
+                  ? 'waygate-pill-active border-accent-signal/40 text-fg'
+                  : 'border-line-hairline bg-input text-fg-secondary hover:text-fg',
+              )}
+            >
+              {f.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  ) : undefined;
+
+  const freshnessText =
+    page.filteredSubs.length === 1
+      ? t('subscriptions.shownCountOne')
+      : t('subscriptions.shownCountMany', { count: page.filteredSubs.length });
+
+  return (
+    <div className="flex flex-col gap-5">
+      <SubHeaderStrip
+        breadcrumbs={[{ label: t('nav.usersShort'), to: '/users' }, { label: t('nav.subscriptions') }]}
+        title={t('subscriptions.title')}
+        freshness={freshnessText}
+        subContext={{
+          label: t('subscriptions.viewsAria'),
+          items: [
+            { label: t('nav.usersShort'), to: '/users', active: false },
+            { label: t('nav.subscriptions'), to: '/subscriptions', active: true },
+          ],
+        }}
+        actions={
+          <>
+            <Button
+              variant="secondary"
+              size="md"
+              aria-expanded={page.filtersExpanded}
+              onClick={() => page.setFiltersExpanded((prev) => !prev)}
+            >
+              {page.activeFilterCount > 0
+                ? t('subscriptions.filtersWithCount', { count: page.activeFilterCount })
+                : t('subscriptions.filters')}
+            </Button>
+            <Button
+              variant="primary"
+              size="md"
+              leftIcon={<Plus size={16} />}
+              onClick={() => page.setFormState({ open: true, mode: 'create', subscription: null })}
+            >
+              {t('subscriptions.newSubscription')}
+            </Button>
+          </>
+        }
+      />
+
+      <DataTable
+        variant="pill-list"
+        rows={page.filteredSubs}
+        columns={columns}
+        getRowKey={(s) => s.id}
+        loading={page.isLoading}
+        error={page.errorMessage}
+        onRetry={page.retryList}
+        isFiltered={page.isFiltered}
+        toolbar={toolbar}
+        renderMobileCard={(sub) => (
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <Link
+                  to={`/users/${sub.user_id}`}
+                  translate="no"
+                  className="type-table truncate text-fg hover:text-accent-signal hover:underline"
+                >
+                  {sub.name}
+                </Link>
+                <span translate="no" className="type-mono-sm truncate text-fg-secondary">
+                  {sub.username} · {formatDateShortUTC(sub.expire_at, t('common.never'))}
+                </span>
+              </div>
+              <StatusBadge variant={sub.status} size="sm" />
+            </div>
+
+            <QuotaDisplay
+              usedBytes={sub.traffic_used_bytes}
+              limitBytes={sub.traffic_limit_bytes}
+              status={sub.status}
+              resetPeriod={formatChainCount(sub.chains.length)}
+            />
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <Button
+                variant={page.parsedSubId === sub.id ? 'primary' : 'secondary'}
+                size="sm"
+                className="min-h-11 flex-1"
+                onClick={() => page.openDelivery(sub.id)}
+              >
+                {t('subscriptions.delivery')}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="min-h-11"
+                loading={page.resettingId === sub.id && page.resettingTraffic}
+                onClick={() => page.resetTraffic(sub)}
+              >
+                {t('subscriptions.resetTraffic')}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="min-h-11"
+                onClick={() => page.setFormState({ open: true, mode: 'edit', subscription: sub })}
+              >
+                {t('common.edit')}
+              </Button>
+              <Button
+                variant="danger-outline"
+                size="sm"
+                className="min-h-11"
+                onClick={() => page.setDeleteTarget(sub)}
+              >
+                {t('common.delete')}
+              </Button>
+            </div>
+          </div>
+        )}
+        emptyState={
+          <EmptyState
+            icon={<NavSubs size={20} />}
+            title={t('subscriptions.emptyTitle')}
+            description={t('subscriptions.emptyDescription')}
+            primaryAction={{
+              label: t('subscriptions.newSubscription'),
+              leftIcon: <Plus size={16} />,
+              onClick: () => page.setFormState({ open: true, mode: 'create', subscription: null }),
+            }}
+          />
+        }
+        filteredEmptyState={
+          <EmptyState
+            icon={<NavSubs size={20} />}
+            title={t('subscriptions.filteredEmptyTitle')}
+            description={t('subscriptions.filteredEmptyDescription')}
+            primaryAction={{
+              label: t('subscriptions.resetFilters'),
+              onClick: page.resetAllFilters,
+            }}
+          />
+        }
+      />
+
+      <SubscriptionDeliveryDrawer
+        open={page.parsedSubId !== null}
+        onOpenChange={(next) => {
+          if (!next) page.closeDelivery();
+        }}
+        subscriptionId={page.parsedSubId}
+        initialSubscription={page.activeDeliverySub}
+        chains={chainsQuery.data?.items}
+        nodes={nodesQuery.data?.items}
+        onEditSubscription={(sub) => page.setFormState({ open: true, mode: 'edit', subscription: sub })}
+      />
+
+      <SubscriptionFormDrawer
+        open={page.formState.open}
+        onOpenChange={(next) => page.setFormState((prev) => ({ ...prev, open: next }))}
+        mode={page.formState.mode}
+        subscription={page.formState.subscription}
+        defaultUserId={page.formState.mode === 'create' ? page.parsedUserId : undefined}
+        users={usersQuery.data?.items}
+        chains={chainsQuery.data?.items}
+        chainsLoading={chainsQuery.isLoading}
+      />
+
+      <ConfirmDialog
+        open={page.deleteTarget !== null}
+        onOpenChange={(next) => {
+          if (!next) page.setDeleteTarget(null);
+        }}
+        variant="destructive"
+        title={
+          page.deleteTarget
+            ? t('subscriptions.deleteDialog.title', { name: page.deleteTarget.name })
+            : t('subscriptions.deleteDialog.titleFallback')
+        }
+        description={
+          page.deleteTarget
+            ? t('subscriptions.deleteDialog.description', {
+                username: page.deleteTarget.username,
+                name: page.deleteTarget.name,
+              })
+            : ''
+        }
+        confirmLabel={t('subscriptions.deleteDialog.confirm')}
+        cancelLabel={t('common.cancel')}
+        loading={page.deleting}
+        onConfirm={page.confirmDelete}
+      />
+    </div>
+  );
+}

@@ -1,0 +1,184 @@
+import { Link } from 'react-router-dom';
+import type { ChainDTO, NodeDTO, SubscriptionDTO } from '@/api/types';
+import { ArrowUpRight, Button, ConfirmDialog, Drawer, InlineAlertBanner, Skeleton } from '@/common/ui';
+import { useI18n } from '@/i18n';
+import { useSubscriptionDelivery } from '../hooks/useSubscriptionDelivery';
+import { SubscriptionDeliveryHero } from './SubscriptionDeliveryHero';
+import { SubscriptionFormatPreview } from './SubscriptionFormatPreview';
+
+export interface SubscriptionDeliveryDrawerProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  subscriptionId: number | null;
+  initialSubscription?: SubscriptionDTO | null;
+  chains?: readonly ChainDTO[];
+  nodes?: readonly NodeDTO[];
+  onEditSubscription?: (sub: SubscriptionDTO) => void;
+}
+
+export function SubscriptionDeliveryDrawer({
+  open,
+  onOpenChange,
+  subscriptionId,
+  initialSubscription,
+  chains,
+  nodes,
+  onEditSubscription,
+}: SubscriptionDeliveryDrawerProps) {
+  const { t } = useI18n();
+  const delivery = useSubscriptionDelivery({
+    open,
+    subscriptionId,
+    initialSubscription,
+    chains,
+    nodes,
+  });
+
+  const { sub } = delivery;
+
+  return (
+    <>
+      <Drawer
+        open={open}
+        onOpenChange={onOpenChange}
+        width={480}
+        title={
+          sub
+            ? t('subscriptions.deliveryDrawer.titleWithName', { name: sub.name })
+            : t('subscriptions.deliveryDrawer.titleFallback')
+        }
+        subtitle={sub ? `${sub.username} · ${sub.xray_email}` : undefined}
+        closeLabel={t('common.close')}
+        footer={
+          sub ? (
+            <>
+              {onEditSubscription ? (
+                <Button variant="secondary" size="sm" onClick={() => onEditSubscription(sub)}>
+                  {t('subscriptions.deliveryDrawer.editSubscription')}
+                </Button>
+              ) : null}
+              <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
+                {t('common.close')}
+              </Button>
+            </>
+          ) : undefined
+        }
+      >
+        {delivery.subLoading ? (
+          <div className="flex flex-col gap-4">
+            <Skeleton variant="card" height="220px" />
+            <Skeleton variant="card" height="160px" />
+          </div>
+        ) : delivery.subErrorMessage && !sub ? (
+          <InlineAlertBanner
+            severity="error"
+            message={delivery.subErrorMessage}
+            action={{ label: t('common.retry'), onClick: delivery.retrySub }}
+          />
+        ) : sub ? (
+          <div className="flex flex-col gap-5">
+            {delivery.isInactive ? (
+              <InlineAlertBanner
+                severity="warning"
+                message={t('subscriptions.deliveryDrawer.inactiveWarning')}
+                action={delivery.quickAction}
+              />
+            ) : null}
+
+            <SubscriptionDeliveryHero
+              sub={sub}
+              subUrl={delivery.subUrl}
+              xrayUrl={delivery.xrayUrl}
+              xrayJsonUrl={delivery.xrayJsonUrl}
+              safeQrUri={delivery.safeQrUri}
+              linksLoading={delivery.linksLoading}
+              copiedKey={delivery.copiedKey}
+              rotating={delivery.rotating}
+              onCopy={(key, text, label) => void delivery.handleCopy(key, text, label)}
+              onRotateClick={() => delivery.setRotateConfirmOpen(true)}
+              onNavigateUser={() => onOpenChange(false)}
+            />
+
+            <SubscriptionFormatPreview
+              activeTab={delivery.activeTab}
+              onTabChange={delivery.setActiveTab}
+              formats={delivery.preview?.formats}
+              loading={delivery.linksLoading}
+              errorMessage={delivery.linksErrorMessage}
+              onRetry={delivery.retryLinks}
+              showSingboxXhttpWarning={delivery.hasXhttpNode || delivery.singboxApiUnprocessable}
+              copiedKey={delivery.copiedKey}
+              onCopy={(key, text, label) => void delivery.handleCopy(key, text, label)}
+            />
+
+            <section
+              aria-label={t('subscriptions.deliveryDrawer.assignedChainsAria')}
+              className="rounded-lg border border-line-hairline bg-surface p-4"
+            >
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <h3 className="type-heading text-fg">
+                  {t('subscriptions.deliveryDrawer.assignedChainsHeading', { count: sub.chains.length })}
+                </h3>
+              </div>
+
+              {sub.chains.length === 0 ? (
+                <p className="type-meta text-fg-muted">
+                  {t('subscriptions.deliveryDrawer.noAssignedChains')}
+                </p>
+              ) : (
+                <ul className="flex flex-col gap-2">
+                  {sub.chains.map((chain) => (
+                    <li
+                      key={chain.chain_id}
+                      className="flex items-center justify-between gap-3 rounded-md border border-line-divider bg-input px-3 py-2.5"
+                    >
+                      <div className="flex min-w-0 flex-col gap-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span translate="no" className="type-table text-fg">
+                            {chain.chain_name}
+                          </span>
+                          {chain.chain_label ? (
+                            <span className="type-meta text-fg-muted">· {chain.chain_label}</span>
+                          ) : null}
+                        </div>
+                        <span translate="no" className="type-mono-sm truncate text-fg-secondary">
+                          client_uuid: {chain.client_uuid}
+                        </span>
+                      </div>
+                      <Link
+                        to={`/chains?chain=${chain.chain_id}`}
+                        aria-label={t('subscriptions.deliveryDrawer.inspectChainAria', {
+                          name: chain.chain_name,
+                        })}
+                        onClick={() => onOpenChange(false)}
+                        className="waygate-touch-target inline-grid size-8 shrink-0 place-items-center rounded-full border border-line-rim bg-elevated text-fg hover:border-focus-ring hover:bg-elevated-hover"
+                      >
+                        <ArrowUpRight size={14} />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <p className="type-meta mt-3 text-fg-muted">
+                {t('subscriptions.deliveryDrawer.sharedUuidHint')}
+              </p>
+            </section>
+          </div>
+        ) : null}
+      </Drawer>
+
+      <ConfirmDialog
+        open={delivery.rotateConfirmOpen}
+        onOpenChange={delivery.setRotateConfirmOpen}
+        variant="destructive"
+        title={t('subscriptions.deliveryDrawer.rotateDialogTitle')}
+        description={t('subscriptions.deliveryDrawer.rotateDialogDesc')}
+        confirmLabel={t('subscriptions.rotateToken')}
+        cancelLabel={t('common.cancel')}
+        loading={delivery.rotating}
+        onConfirm={delivery.confirmRotate}
+      />
+    </>
+  );
+}
