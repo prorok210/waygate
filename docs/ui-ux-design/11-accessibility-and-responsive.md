@@ -114,7 +114,7 @@ Icon-only buttons (`Copy`, `Reveal`, `Sync`, `Restart`, `Delete`, `Revoke`) MUST
 ### 1.6 Typography, Forms, Locale & Reduced Motion Compliance
 
 - **Typography Accessibility:**
-  - `Stardom` (wordmark, `H1`/`H2` headings, display numerals), `Quicksand` (all UI body/nav/buttons/tabs/tables/forms, strict `>= 11px` floor), and `JetBrains Mono` (`tabular-nums` + slashed zero `zero` for IPs/UUIDs/hashes/configs) bundle locally as `.woff2` with clean system fallback stacks (`font-display: swap`), avoiding invisible text (`FOIT`) and runtime CDN leaks.
+  - `Space Grotesk` (wordmark, `H1`/`H2` headings, display numerals), `Quicksand` (all UI body/nav/buttons/tabs/tables/forms, strict `>= 11px` floor), and `JetBrains Mono` (`tabular-nums` + slashed zero `zero` for IPs/UUIDs/hashes/configs) bundle locally as `.woff2` with clean system fallback stacks (`font-display: swap`), avoiding invisible text (`FOIT`) and runtime CDN leaks.
 - **Forms:**
   - Every input has an explicit `<label htmlFor>` (or `aria-label` in compact filter bars), meaningful `name`, appropriate `type` (`password`, `number`, `url`, `text`), `inputMode="numeric"` on 6-digit TOTP and port fields, `spellCheck={false}` on hostnames/IPs/tokens/UUIDs/usernames, and `autocomplete` (`username`, `current-password`, `new-password`, `one-time-code`, or `off` on technical infra inputs).
   - Never block paste (`onPaste` + `preventDefault` is strictly forbidden on passwords, TOTP codes, and raw configs).

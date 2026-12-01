@@ -12,7 +12,7 @@ All examples use synthetic RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.1
 
 ### Step-by-Step Actions & Transitions
 1. **App Boot & Session Gate (`S00`)**:
-   - On cold load, `S00 · App Boot & Session Loading` renders on the `#07070A` obsidian canvas with subtle violet/teal glow, centered `waygate` Brand Mark + `Stardom` wordmark, thin gradient progress bar, and status (`Connecting to control plane…` → `Verifying session…`).
+   - On cold load, `S00 · App Boot & Session Loading` renders on the `#07070A` obsidian canvas with subtle violet/teal glow, centered `waygate` Brand Mark + `Space Grotesk` wordmark, thin gradient progress bar, and status (`Connecting to control plane…` → `Verifying session…`).
    - App calls `GET /api/v1/health` (displaying build version/embedded badge in `S00` once resolved) followed by `GET /api/v1/auth/me`:
      - If `/health` fails (network error / `502` / `503`), `S00` displays the **Boot Connection Error** state (`Control plane unreachable · Retry`) without redirecting.
      - If `/auth/me` returns `200`, client hydrates `admin` + in-memory `csrf_token`, opens SSE `GET /api/v1/events/stream`, and navigates directly to intended `returnUrl` or `S03 · Cluster Overview` (`/`).

@@ -64,7 +64,10 @@ export function FloatingIconRail({
           >
             <BrandMark size={20} variant="gradient" />
             {flyoutExpanded ? (
-              <span translate="no" className="font-display text-[1.125rem] leading-none text-[#F8FAFC]">
+              <span
+                translate="no"
+                className="font-display text-[1.125rem] font-bold leading-none tracking-[-0.03em] text-[#F8FAFC]"
+              >
                 waygate
               </span>
             ) : null}

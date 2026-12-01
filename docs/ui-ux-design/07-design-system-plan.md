@@ -89,21 +89,21 @@ All admin console colors assume `color-scheme: dark` and `<meta name="theme-colo
 
 ### 2.2 Typography System
 
-- **Display & Brand Wordmark Font (`--font-display`):** `'Stardom', 'Quicksand', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif` (Fontshare `Stardom`, self-hosted local `.woff2` bundled inside `go:embed`). Used for the `waygate` logo wordmark, screen headings (`H1`/`H2`), expressive display/KPI numerals, and major section titles.
+- **Display & Brand Wordmark Font (`--font-display`):** `'Space Grotesk', 'Quicksand', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif` (OFL `Space Grotesk`, weights `600` & `700`, self-hosted local `.woff2` bundled inside `go:embed`). Used for the `waygate` logo wordmark, screen headings (`H1`/`H2`), expressive display/KPI numerals, and major section titles.
 - **Primary Base UI Font (`--font-sans`):** `'Quicksand', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif` (Fontshare / Google Fonts OFL, weights `400`, `500`, `600`, `700`, self-hosted local `.woff2` bundled inside `go:embed`). Used for all body copy, navigation labels, pill buttons, tabs, form labels, tables, and descriptions.
 - **Technical Monospace Font (`--font-mono`):** `'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace` (OFL, weights `400`, `500`, self-hosted local `.woff2`), applied to IPv4/IPv6/wg0 addresses, ports, UUIDs, SHA-256 config hashes, RTT latencies, byte quotas, timestamps, and Xray/HAProxy configs.
 - **OpenType & Numeric Rules:**
   - `.mono, .num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1, "zero" 1; }` (slashed zero distinguishes `0` from `O` in tokens/UUIDs/keys).
-  - **Expressive Split-Weight KPI Numerals:** Hero KPI cards render the primary integer in `KPI / 32` (`Stardom` `#F8FAFC`) paired inline with muted decimal/unit suffixes (`Quicksand` `18px` `500` `#8B8FA3`, e.g., `54``.8 GiB`, `24``.2 Mbps`) and an emerald pill delta badge (`+100%`).
+  - **Expressive Split-Weight KPI Numerals:** Hero KPI cards render the primary integer in `KPI / 32` (`Space Grotesk` `#F8FAFC`) paired inline with muted decimal/unit suffixes (`Quicksand` `18px` `500` `#8B8FA3`, e.g., `54``.8 GiB`, `24``.2 Mbps`) and an emerald pill delta badge (`+100%`).
   - Headings use `text-wrap: balance`; technical identifiers (`waygate`, `Xray`, `HAProxy`, IPs, UUIDs) carry `translate="no"`; ellipsis always uses `…` (`U+2026`).
 
 #### Fixed `Operate` Type Scale (`11px` Strict Minimum Floor)
 
 | Style Name | Size (`rem` / `px`) | Weight | Line Height | Tracking | Font Family | Typical Usage |
 |---|---|---|---|---|---|---|
-| `KPI / 32` | `2rem` (`32px`) | `400` / `700` | `1.15` (`37px`) | `-0.03em` | Stardom | Hero bento KPI integer numerals (`S03`, `S10`) |
-| `Display / 24` | `1.5rem` (`24px`) | `400` / `600` | `1.25` (`30px`) | `-0.02em` | Stardom | Screen `H1` titles (`Cluster Overview`, `Nodes`) & brand wordmark |
-| `Heading / 16` | `1.0rem` (`16px`) | `400` / `600` | `1.35` (`22px`) | `-0.01em` | Stardom / Quicksand | `Stardom` for major section/`H2` titles; `Quicksand` `600` for compact card & drawer headers |
+| `KPI / 32` | `2rem` (`32px`) | `700` | `1.12` (`36px`) | `-0.03em` | Space Grotesk | Hero bento KPI integer numerals (`S03`, `S10`) |
+| `Display / 24` | `1.5rem` (`24px`) | `700` | `1.20` (`29px`) | `-0.025em` | Space Grotesk | Screen `H1` titles (`Cluster Overview`, `Nodes`) & brand wordmark |
+| `Heading / 16` | `1.0rem` (`16px`) | `600` | `1.30` (`21px`) | `-0.015em` | Space Grotesk / Quicksand | `Space Grotesk` `600` for major section/`H2` titles; `Quicksand` `600` for compact card & drawer headers |
 | `Body / 14` | `0.875rem` (`14px`) | `400` / `500` | `1.5` (`21px`) | `0` | Quicksand | Form labels, top context pills, nav flyouts, prose (`65ch–72ch` max) |
 | `Table / 13` | `0.8125rem` (`13px`) | `400` / `500` | `1.4` (`18px`) | `0` | Quicksand | Compact `36–40px` table cells, pill button labels (`md`) |
 | `Mono / 13` | `0.8125rem` (`13px`) | `400` / `500` | `1.45` (`19px`) | `0` | JetBrains Mono | Table IPs, ports, UUIDs, config/diff code lines |
@@ -157,14 +157,14 @@ All spacing values strictly follow the `4px` base grid:
 
 ### 2.5 Brand Logo Spec & FigCraft Vector Iconography Inventory
 
-#### A. Minimalist `waygate` Brand Logo Spec (`way + gate`)
+#### A. Minimalist `waygate` Brand Logo Spec (`W-Ribbon`)
 - **Geometric Brand Mark:** Clean architectural portal/arch split (`gate`: two balanced geometric pillars with an open center aperture) traversed by an angled directional transit beam/chevron (`way`), communicating deterministic traffic routing through a secured gateway.
 - **Size Verification Matrix:** Verified pixel-crisp at **`20px`**, **`32px`**, **`64px`**, and **`128px`** in both:
   - **Monochrome (`#F4F4F8`):** Used for high-contrast compact chrome, light/forced-color exports, and single-ink contexts.
   - **Direction D Gradient (`#7B61FF → #4FD1C5`):** Primary brand expression for `S00 · App Boot & Session Loading`, `S01 · Sign In`, `S02`, `TopPillNavBar`, and favicon/app icons.
 - **Lockups & Clearspace Rules:**
-  - **Horizontal Lockup:** Brand Mark (`24px`–`32px`) + `8px`–`12px` gap + `waygate` wordmark set in **`Stardom`** (`#F8FAFC`) — used in `TopPillNavBar`, `S01`, and `S02`.
-  - **Stacked Lockup:** Centered Brand Mark (`48px`–`64px` gradient) + `12px`–`16px` vertical gap + `waygate` wordmark set in **`Stardom`** — used in `S00 · App Boot & Session Loading` and Brand Logo Spec sheet.
+  - **Horizontal Lockup:** Brand Mark (`24px`–`32px`) + `8px`–`12px` gap + `waygate` wordmark set in **`Space Grotesk`** (`#F8FAFC`) — used in `TopPillNavBar`, `S01`, and `S02`.
+  - **Stacked Lockup:** Centered Brand Mark (`48px`–`64px` gradient) + `12px`–`16px` vertical gap + `waygate` wordmark set in **`Space Grotesk`** — used in `S00 · App Boot & Session Loading` and Brand Logo Spec sheet.
   - **Favicon / Rail Compact Mark:** Standalone `20×20` / `32×32` Brand Mark inside `#0E0E15` squircle or frameless container (`FloatingIconRail` anchor & browser favicon).
   - **Clearspace:** Minimum `0.5×` mark width (`x/2`) around all sides of the mark and `0.5×` cap-height around lockups; minimum size `20×20px` (mark-only) / `24px` mark height (lockups).
 
@@ -240,7 +240,7 @@ In FigCraft (`figcraft_env.md §1.3D`), each component below is authored as a `c
        - **System (bottom-anchored):** `System Settings` (`/settings`), `Admin Accounts` (`/settings/admins`), `Account Security` (`/account`)
      - Active icon capsule: `--accent-cta-gradient` (`#5B40DF → #6D4FF2`) with `#FFFFFF` icon (`5.18:1–6.47:1`) and soft `--shadow-glow-cta`.
   2. **Streamlined `TopPillNavBar` (`60px` sticky height — Zero Duplicate `DomainTrack` Pills):**
-     - **Left:** Compact `waygate` horizontal lockup (minimalist `way + gate` Brand Mark + `Stardom` `waygate` wordmark) + **Active Section / Context Pill** (`#0E0E15` / `--bg-pill-active-gradient` + `1px solid rgba(157,134,255,0.35)` rim + `#F8FAFC` text, e.g., `Overview · Cluster Overview` or `Infrastructure · Nodes`).
+     - **Left:** Compact `waygate` horizontal lockup (minimalist `W-Ribbon` Brand Mark + `Space Grotesk` `waygate` wordmark) + **Active Section / Context Pill** (`#0E0E15` / `--bg-pill-active-gradient` + `1px solid rgba(157,134,255,0.35)` rim + `#F8FAFC` text, e.g., `Overview · Cluster Overview` or `Infrastructure · Nodes`).
      - **Right (`8px` gap):**
        - **`Search ⌘K` Pill Trigger:** Recessed `#0D0D14` pill trigger (`9999px`) with `⌘K` keycap shortcut for quick navigation/search across nodes, chains, users, and alerts.
        - **`ActiveRotationChip`** *(conditional)*: Pill indicator when any `ip_rotation` is non-terminal (`Rotation #14 · exit-us-03 · Verifying`), linking to `/ip-lifecycle?tab=rotations`.
@@ -461,7 +461,7 @@ Validated against `ui-ux-pro-max` `--domain chart` (`Trend Over Time`, `Part-to-
 - **`SubHeaderStrip` & `InfraSubContext` (*Monty* + *Modern CRM* Header Pattern — Strict Non-Overlapping Geometry):**
   - Sits `>= 16px` below `TopPillNavBar` (`60px` height) with strict vertical flex stacking (`flex-direction: column; gap: 12px`) so **no child layer ever overlaps or uses negative `y` offsets**:
     1. **Row 1 (Context & Sub-Navigation Row):** Left-aligned Breadcrumb trail (`Meta/12` `#A0A4B8`, e.g., `Infrastructure > Nodes / core-de-02 / Core Config`) separated by `>= 16px` minimum horizontal gap (`justify-content: space-between; align-items: center`) from optional **`InfraSubContext`** sub-navigation pills (`Nodes | Gateways | Providers`, `32px` height pill track, `#0E0E15`). On Tablet/Mobile, `InfraSubContext` wraps cleanly onto its own dedicated `8px`-gapped row above `H1`.
-    2. **Row 2 (Title & Action Row):** Left: `Display/24` **`Stardom`** `H1` page title (`#F8FAFC`) + live freshness caption (`Updated 17:54:15 UTC · SSE Live 15s` in `Mono/12` `#8B8FA3`). Right (`8px` pill cluster): **`Filters (N)`** button (`--accent-cta-gradient` `#5B40DF → #6D4FF2` when `N > 0`, `Secondary` when `0`), time-window pill chips (`1h | 6h | 24h | 7d`), and primary screen CTA (`+ Add Node`, `+ New Subscription`, etc.).
+    2. **Row 2 (Title & Action Row):** Left: `Display/24` **`Space Grotesk`** `H1` page title (`#F8FAFC`) + live freshness caption (`Updated 17:54:15 UTC · SSE Live 15s` in `Mono/12` `#8B8FA3`). Right (`8px` pill cluster): **`Filters (N)`** button (`--accent-cta-gradient` `#5B40DF → #6D4FF2` when `N > 0`, `Secondary` when `0`), time-window pill chips (`1h | 6h | 24h | 7d`), and primary screen CTA (`+ Add Node`, `+ New Subscription`, etc.).
 - **FigCraft Component Set Axes:** `Element=[BentoDrillButton, InsetMiniTile, SubHeaderStrip]`, `Viewport=[Desktop, Tablet, Mobile]`, `FilterCount=[Zero, Active]`.
 
 ---
@@ -507,7 +507,7 @@ Validated against `ui-ux-pro-max` `--domain chart` (`Trend Over Time`, `Part-to-
   - **Desktop (`1440×900`) & Tablet (`1024×768`):** Floating popover (`380px–420px` width, `max-height: 560px`, `16px` radius `radius/lg`, `--bg-elevated` `#171721`, `1px solid rgba(255,255,255,0.14)` rim, `--shadow-overlay`) anchored below the Bell button.
   - **Mobile (`390×844`):** Bottom sheet / drawer (`100vw`, `16px` top-left/top-right radius, drag handle, `overscroll-behavior: contain`, `>= 44×44px` touch targets).
 - **Anatomy:**
-  1. **Header (`16px` padding):** Title `Notifications` (`Stardom` / `Heading/16` `#F8FAFC`) + **`2 Active`** count pill (`#F87171` on `#311B22`) + **`SSE Live`** status pill (`#34D399` dot) + strictly centered `32×32px` `Btn/Close` (`16×16` `Icon/Close` at `(8, 8)`) + segmented filter tabs (`All` | `Firing` | `System`).
+  1. **Header (`16px` padding):** Title `Notifications` (`Space Grotesk` / `Heading/16` `#F8FAFC`) + **`2 Active`** count pill (`#F87171` on `#311B22`) + **`SSE Live`** status pill (`#34D399` dot) + strictly centered `32×32px` `Btn/Close` (`16×16` `Icon/Close` at `(8, 8)`) + segmented filter tabs (`All` | `Firing` | `System`).
   2. **Scrollable Feed (`#0D0D14` / `#111118` `12px`-radius cards, `8px` gap):**
      - *Firing Alert Card (`alert_events` / `alert_transition`):* Triple-encoded severity `StatusBadge` (`Critical` / `Warning`), rule name (`node_unreachable` / `ip_probe_failed`), node name + RFC 5737 IP (`exit-us-03 · 203.0.113.77` in `Mono/12`), relative timestamp (`2m ago`), and inline quick actions: **`Mute 1h`** (`POST /api/v1/alerts/mutes`) + **`Inspect`** (`/nodes/:id` or `/alerts`).
      - *System Activity Card (`ip_rotations` / `node_status`):* Active/completed rotation (`Rotation #14 · exit-us-03 · Verifying · 203.0.113.77 → 203.0.113.105`) or node config sync (`edge-fra-01 · Config applied · 4m ago`) with `Inspect` link (`/ip-lifecycle?tab=rotations` or `/nodes/:id?tab=config`).

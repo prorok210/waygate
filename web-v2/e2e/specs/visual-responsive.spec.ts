@@ -262,14 +262,16 @@ test.describe('Visual, Responsive, Asset & Accessibility Verification', () => {
       }
 
       const fontUrls = woff2Responses.map((r) => r.url);
-      expect(fontUrls.some((u) => /Stardom-Regular.*\.woff2/i.test(u))).toBe(true);
+      expect(fontUrls.some((u) => /SpaceGrotesk-SemiBold.*\.woff2/i.test(u))).toBe(true);
+      expect(fontUrls.some((u) => /SpaceGrotesk-Bold.*\.woff2/i.test(u))).toBe(true);
       expect(fontUrls.some((u) => /Quicksand-.*\.woff2/i.test(u))).toBe(true);
       expect(fontUrls.some((u) => /JetBrainsMono-.*\.woff2/i.test(u))).toBe(true);
 
       const loadedFonts = await page.evaluate(async () => {
         await document.fonts.ready;
         return {
-          stardom400: document.fonts.check('400 24px "Stardom"'),
+          spaceGrotesk600: document.fonts.check('600 24px "Space Grotesk"'),
+          spaceGrotesk700: document.fonts.check('700 24px "Space Grotesk"'),
           quicksand400: document.fonts.check('400 14px "Quicksand"'),
           quicksand500: document.fonts.check('500 14px "Quicksand"'),
           quicksand700: document.fonts.check('700 14px "Quicksand"'),
@@ -278,7 +280,8 @@ test.describe('Visual, Responsive, Asset & Accessibility Verification', () => {
         };
       });
 
-      expect(loadedFonts.stardom400).toBe(true);
+      expect(loadedFonts.spaceGrotesk600).toBe(true);
+      expect(loadedFonts.spaceGrotesk700).toBe(true);
       expect(loadedFonts.quicksand400).toBe(true);
       expect(loadedFonts.quicksand500).toBe(true);
       expect(loadedFonts.quicksand700).toBe(true);

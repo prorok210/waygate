@@ -1,6 +1,6 @@
 # 09 — Interaction & State Specifications (Phase F — v5 Visual Refinement)
 
-**Design Direction:** Direction D — *"Obsidian Gradient Bento"* (`64px` floating `FloatingIconRail` capsule as **sole primary section navigation** with `20px` radius & toggleable `220px` flyout; streamlined `60px` sticky `TopPillNavBar` with compact `waygate` mark, active section/context pill, `Search ⌘K`, `ActiveRotationChip`, `SSEHealthPill`, `Notifications` Bell (`2`) opening `Notifications Center`, and `Admin` chip — zero duplicate `DomainTrack`; `#07070A` canvas with `--bg-canvas-glow`; `#111118`–`#171721` bento panels with `16px`/`20px` radii; `#0D0D14` calm flat input/diff wells; `#5B40DF → #6D4FF2` CTA gradients; `#8B6EFF`/`#9D86FF` violet; `#4FD1C5` mint-teal; `#D67BE8` orchid; **`Stardom`** + **`Quicksand`** + **`JetBrains Mono`**)  
+**Design Direction:** Direction D — *"Obsidian Gradient Bento"* (`64px` floating `FloatingIconRail` capsule as **sole primary section navigation** with `20px` radius & toggleable `220px` flyout; streamlined `60px` sticky `TopPillNavBar` with compact `waygate` mark, active section/context pill, `Search ⌘K`, `ActiveRotationChip`, `SSEHealthPill`, `Notifications` Bell (`2`) opening `Notifications Center`, and `Admin` chip — zero duplicate `DomainTrack`; `#07070A` canvas with `--bg-canvas-glow`; `#111118`–`#171721` bento panels with `16px`/`20px` radii; `#0D0D14` calm flat input/diff wells; `#5B40DF → #6D4FF2` CTA gradients; `#8B6EFF`/`#9D86FF` violet; `#4FD1C5` mint-teal; `#D67BE8` orchid; **`Space Grotesk`** + **`Quicksand`** + **`JetBrains Mono`**)  
 **Language:** 100% English UI copy, error messages, tooltips, and banners  
 **Synthetic Data Policy:** Strictly RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`), RFC 3849 (`2001:db8::/32`), ULA (`fd00:db8::/48`), RFC 1918 (`10.250.0.0/24`), and `example.com`.
 
@@ -15,7 +15,7 @@ This specification defines deterministic UI behavior across all **13 required in
 - **Sequential Probe:** `GET /api/v1/health` → `GET /api/v1/auth/me`.
 - **Visual Presentation (`S00`):**
   - Before `/health` and `/auth/me` resolve, render **`S00 · App Boot & Session Loading`** on the `#07070A` obsidian canvas with `--bg-canvas-glow` (no `FloatingIconRail` or `TopPillNavBar` flashed to unauthenticated visitors):
-    - Centered stacked `waygate` lockup (`way + gate` Brand Mark + **`Stardom`** `waygate` wordmark), a thin Direction D gradient progress bar (`#7B61FF → #4FD1C5`), and two-phase boot status (`"Connecting to control plane…"` → `"Verifying session…"` in `Quicksand` `#A0A4B8`).
+    - Centered stacked `waygate` lockup (`W-Ribbon` Brand Mark + **`Space Grotesk`** `waygate` wordmark), a thin Direction D gradient progress bar (`#7B61FF → #4FD1C5`), and two-phase boot status (`"Connecting to control plane…"` → `"Verifying session…"` in `Quicksand` `#A0A4B8`).
     - Once `GET /api/v1/health` resolves, display a subtle bottom build badge (`Healthy · v1.4.2 · embedded`) on `S00`.
   - Once `/auth/me` returns `200`, hydrate `admin` + in-memory `csrf_token`, open `GET /api/v1/events/stream`, and mount the **Authenticated Bento Shell Skeleton**:
     - `64px` `FloatingIconRail` capsule (`#0E0E15`, `20px` radius, sole primary section nav, static `20×20` icons immediately interactive—no shimmer on static navigation icons).
@@ -29,7 +29,7 @@ This specification defines deterministic UI behavior across all **13 required in
 
 ### 1.2 `S00` Boot Connection Error State (`Control plane unreachable · Retry`)
 - **Trigger:** `GET /api/v1/health` fails with a network timeout, connection refused, or `502`/`503` response.
-- **Visual Presentation:** `S00` keeps the centered `#111118` obsidian bento boot card (`1px solid rgba(248,113,113,0.32)` rim), halts the gradient progress bar, displays `Icon/StatusCrit` (`#F87171`) + **`"Control plane unreachable"`** (`Stardom` `Heading/16`) + concise diagnostic message (`"Unable to reach waygated at admin_listen. Verify the service is running or check your WireGuard/SSH tunnel."` in `Quicksand` `#A0A4B8`), and presents a primary **`Retry`** pill CTA (`--accent-cta-gradient`, `min-height: 44px` on mobile) that re-triggers `GET /api/v1/health` → `GET /api/v1/auth/me`.
+- **Visual Presentation:** `S00` keeps the centered `#111118` obsidian bento boot card (`1px solid rgba(248,113,113,0.32)` rim), halts the gradient progress bar, displays `Icon/StatusCrit` (`#F87171`) + **`"Control plane unreachable"`** (`Space Grotesk` `Heading/16`) + concise diagnostic message (`"Unable to reach waygated at admin_listen. Verify the service is running or check your WireGuard/SSH tunnel."` in `Quicksand` `#A0A4B8`), and presents a primary **`Retry`** pill CTA (`--accent-cta-gradient`, `min-height: 44px` on mobile) that re-triggers `GET /api/v1/health` → `GET /api/v1/auth/me`.
 
 ---
 

@@ -169,7 +169,7 @@ export function SignInPage() {
               <h1
                 id="signin-title"
                 translate="no"
-                className="font-display text-[1.5rem] leading-none tracking-[-0.02em] text-[#F8FAFC]"
+                className="font-display text-[1.5rem] font-bold leading-none tracking-[-0.03em] text-[#F8FAFC]"
               >
                 waygate
               </h1>

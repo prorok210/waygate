@@ -129,7 +129,7 @@ Direction D ("Obsidian Gradient Bento") uses a clear single-source-of-truth navi
    - Active route icon renders in a violet-gradient pill (`#5B40DF → #6D4FF2`) with `#FFFFFF` icon.
 
 2. **Streamlined `TopPillNavBar` (`60px` sticky height — Context & Global Utilities Only):**
-   - **Left Slot:** Compact `waygate` logo (minimalist `way + gate` Brand Mark + `Stardom` wordmark) + **Active Section / Context Pill** (`#0E0E15` / `--bg-pill-active-gradient`, e.g., `Overview · Cluster Overview`, `Infrastructure · Nodes`, `Chains · Topology`) indicating the active section without duplicating the rail's 6-section switcher.
+   - **Left Slot:** Compact `waygate` logo (minimalist `W-Ribbon` Brand Mark + `Space Grotesk` wordmark) + **Active Section / Context Pill** (`#0E0E15` / `--bg-pill-active-gradient`, e.g., `Overview · Cluster Overview`, `Infrastructure · Nodes`, `Chains · Topology`) indicating the active section without duplicating the rail's 6-section switcher.
    - **Right Quick-Action Cluster (`8px` gap):**
      - **`Search ⌘K` Pill Trigger:** Recessed `#0D0D14` pill input/button (`9999px`) with `⌘K` keycap shortcut for quick navigation across nodes, chains, users, and commands.
      - **`ActiveRotationChip`** *(conditional)*: Pill indicator whenever an `ip_rotation` is non-terminal (`Rotation #14 · exit-us-03 · Verifying`), linking to `/ip-lifecycle?tab=rotations`.
