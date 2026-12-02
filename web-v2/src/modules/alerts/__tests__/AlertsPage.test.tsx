@@ -659,7 +659,7 @@ describe('AlertsPage (S11)', () => {
     expect(patchRuleSpy).not.toHaveBeenCalled();
   });
 
-  it('renders always-visible inline Severity/State/Node filters and Search with conditional ghost Reset and zero raw selects', async () => {
+  it('renders always-visible inline Severity/State/Node filters and Search without toolbar Reset or raw selects', async () => {
     const user = userEvent.setup();
     renderAlertsPage('/alerts?tab=events');
 
@@ -670,16 +670,15 @@ describe('AlertsPage (S11)', () => {
 
     await selectRadixOption(user, screen.getByLabelText('Event severity'), 'warning');
     expect(screen.getByText(/Showing 1 alert events/)).toBeInTheDocument();
-
-    const resetBtn = screen.getByRole('button', { name: 'Reset' });
-    expect(resetBtn).toHaveAttribute('data-variant', 'ghost');
-    await user.click(resetBtn);
-    expect(screen.getByText(/Showing 2 alert events/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
 
-    await user.type(screen.getByRole('textbox', { name: 'Search alert events' }), 'sshd');
+    await selectRadixOption(user, screen.getByLabelText('Event severity'), 'all');
+    expect(screen.getByText(/Showing 2 alert events/)).toBeInTheDocument();
+
+    const searchInput = screen.getByRole('textbox', { name: 'Search alert events' });
+    await user.type(searchInput, 'sshd');
     expect(screen.getByText(/Showing 1 alert events/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Reset' }));
+    await user.clear(searchInput);
     expect(screen.getByText(/Showing 2 alert events/)).toBeInTheDocument();
   });
 });

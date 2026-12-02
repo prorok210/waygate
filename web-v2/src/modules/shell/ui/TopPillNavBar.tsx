@@ -116,7 +116,7 @@ export function TopPillNavBar({
 
   return (
     <header className="sticky top-0 z-20 px-3 pt-3 md:px-6">
-      <div className="flex h-14 items-center justify-between gap-2 overflow-visible rounded-xl border border-line-hairline bg-rail px-2.5 md:h-[60px] md:gap-3 md:px-4">
+      <div className="mx-auto flex h-14 w-full max-w-[1440px] items-center justify-between gap-2 overflow-visible rounded-xl border border-line-hairline bg-rail px-2.5 md:h-[60px] md:gap-3 md:px-4">
         {/* Left slot: Mobile hamburger + Mobile Brand + Search Cmd+K Trigger */}
         <div className="flex min-w-0 items-center gap-2 md:gap-3">
           <button

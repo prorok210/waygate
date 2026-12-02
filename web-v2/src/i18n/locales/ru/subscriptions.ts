@@ -9,6 +9,7 @@ export const subscriptionsRu = {
   delivery: 'Доставка и QR',
   rotateToken: 'Обновить токен',
   resetTraffic: 'Сбросить трафик',
+  rowMoreActionsAria: 'Действия для {{name}}',
   unlimited: 'Безлимит',
   usedLabel: 'Использовано {{used}}',
   shownCountOne: 'Показана 1 подписка',

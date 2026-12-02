@@ -8,6 +8,7 @@ export const nodesWorkbenchRu = {
   agentDryRunChecked: 'Dry-Run агента: ОК',
   agentDryRunFailed: 'Dry-Run агента: ошибка',
   controlPlaneChecked: 'Проверено сервером',
+  controlPlaneFailed: 'Ошибка проверки',
   revealSecrets: 'Показать секреты',
   maskSecrets: 'Скрыть секреты',
   copy: 'Копировать',
@@ -38,10 +39,17 @@ export const nodesWorkbenchRu = {
   payloadLabel: 'Размер: {{budget}}',
   unsavedDraft: 'Несохранённый черновик',
   resetToManaged: 'Сбросить в Конструктор',
+  resetToManagedTooltip: 'Удалить ручной шаблон/сырой конфиг и вернуться к автогенерации из формы',
   preview: 'Предпросмотр',
+  previewTooltip:
+    'Отрендерить итоговый конфиг на сервере (с пользователями, цепями и ключами) без сохранения',
   validateDryRun: 'Проверить (Dry-Run)',
+  validateDryRunTooltip:
+    'Проверить конфиг на сервере и выполнить dry-run (xray -test / haproxy -c) на живом агенте без применения',
   saveOnly: 'Только сохранить',
+  saveOnlyTooltip: 'Сохранить черновик в базе сервера без отправки на узел',
   saveAndApply: 'Сохранить и применить',
+  saveAndApplyTooltip: 'Сохранить, отправить конфиг на агент узла и перезагрузить ядро прокси',
   resetDialogTitle: 'Сбросить конфигурацию в Конструктор?',
   resetDialogDescription:
     'Очищает пользовательский шаблон/raw, возвращает автогенерацию и применяет конфиг на агенте.',

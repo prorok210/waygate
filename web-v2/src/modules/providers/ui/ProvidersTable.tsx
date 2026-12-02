@@ -270,11 +270,6 @@ export function ProvidersTable({
               );
             })}
           </div>
-          {isFiltered ? (
-            <Button variant="ghost" size="sm" onClick={resetFilters}>
-              {t('common.reset')}
-            </Button>
-          ) : null}
         </div>
       }
       emptyState={

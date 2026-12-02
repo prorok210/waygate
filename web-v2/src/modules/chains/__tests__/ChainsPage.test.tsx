@@ -112,13 +112,13 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
     expect(screen.getByTestId('current-pathname')).toHaveTextContent('/chains/new');
   });
 
-  it('supports always-visible inline filter bar with conditional Reset button and empty state', async () => {
+  it('supports always-visible inline filter bar without toolbar Reset button and empty state', async () => {
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: SAMPLE_CHAINS });
 
     const firstView = renderChainsPage('/chains');
     await screen.findByText('Configured Chains (2)');
 
-    // Reset button hidden when no filter is active
+    // Reset button is absent from inline toolbar
     expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
 
     // Filter to Disabled
@@ -126,19 +126,22 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
     const table = screen.getByRole('table');
     expect(within(table).queryByText('eu-xhttp-relay')).not.toBeInTheDocument();
     expect(within(table).getByText('apac-backup')).toBeInTheDocument();
-
-    // Conditional Reset button appears and clears filters
-    const resetBtn = screen.getByRole('button', { name: 'Reset' });
-    fireEvent.click(resetBtn);
-    expect(within(table).getByText('eu-xhttp-relay')).toBeInTheDocument();
-    expect(within(table).getByText('apac-backup')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
 
-    // Search filter
+    // Switch back to All pill
+    fireEvent.click(screen.getByRole('button', { name: 'All (2)' }));
+    expect(within(table).getByText('eu-xhttp-relay')).toBeInTheDocument();
+    expect(within(table).getByText('apac-backup')).toBeInTheDocument();
+
+    // Search filter + filtered empty state Clear Filters
     fireEvent.change(screen.getByLabelText('Filter chains'), { target: { value: 'eu-xhttp' } });
     expect(within(table).getByText('eu-xhttp-relay')).toBeInTheDocument();
     expect(within(table).queryByText('apac-backup')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Reset' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Filter chains'), { target: { value: 'no-match-chain' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear Filters' }));
+    expect(within(screen.getByRole('table')).getByText('eu-xhttp-relay')).toBeInTheDocument();
     firstView.unmount();
 
     // Empty state when 0 chains configured
@@ -329,11 +332,12 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
     expect(screen.getByTestId('chain-mobile-card-2')).toHaveTextContent('Прямой');
     expect(screen.getByTestId('chain-mobile-card-3')).toHaveTextContent('Blackhole');
 
-    // Localized egress search works in RU
+    // Localized egress search works in RU without toolbar Reset button
     fireEvent.change(screen.getByLabelText('Поиск цепочек'), { target: { value: 'Прямой' } });
     expect(within(table).getByText('apac-backup')).toBeInTheDocument();
     expect(within(table).queryByText('eu-xhttp-relay')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Сбросить' }));
+    expect(screen.queryByRole('button', { name: 'Сбросить' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Поиск цепочек'), { target: { value: '' } });
 
     // Triggering a non-Error probe failure shows RU fallback message (not English)
     const moreBtn = within(table).getByRole('button', { name: 'Дополнительные действия для eu-xhttp-relay' });

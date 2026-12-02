@@ -215,8 +215,10 @@ export function DataTable<T>({
     >
       {title || toolbar ? (
         <div className="flex min-h-12 flex-wrap items-center justify-between gap-3 border-b border-line-divider px-4 py-3">
-          {title ? <h2 className="type-heading text-fg">{title}</h2> : <span />}
-          {toolbar ? <div className="flex flex-wrap items-center gap-2">{toolbar}</div> : null}
+          {title ? <h2 className="type-heading text-fg">{title}</h2> : null}
+          {toolbar ? (
+            <div className={cn('flex flex-wrap items-center gap-2', !title && 'w-full')}>{toolbar}</div>
+          ) : null}
         </div>
       ) : null}
 

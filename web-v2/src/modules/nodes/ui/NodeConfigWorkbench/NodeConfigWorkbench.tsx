@@ -232,19 +232,21 @@ export function NodeConfigWorkbench({
               {wb.deployedHash ? wb.deployedHash.slice(0, 8) : '—'}
             </span>
             <StatusBadge variant={syncVariant} label={statusLabel(syncVariant)} size="sm" />
-            {wb.validationResult ? (
-              <StatusBadge
-                tone={wb.validationResult.valid && wb.validationResult.agent_valid !== false ? 'ok' : 'crit'}
-                label={
-                  wb.validationResult.agent_checked
-                    ? wb.validationResult.agent_valid !== false
+            {wb.validationResult
+              ? (() => {
+                  const validationOk = wb.validationResult.valid && wb.validationResult.agent_valid !== false;
+                  const validationLabel = wb.validationResult.agent_checked
+                    ? validationOk
                       ? t('nodes.workbench.agentDryRunChecked')
                       : t('nodes.workbench.agentDryRunFailed')
-                    : t('nodes.workbench.controlPlaneChecked')
-                }
-                size="sm"
-              />
-            ) : null}
+                    : validationOk
+                      ? t('nodes.workbench.controlPlaneChecked')
+                      : t('nodes.workbench.controlPlaneFailed');
+                  return (
+                    <StatusBadge tone={validationOk ? 'ok' : 'crit'} label={validationLabel} size="sm" />
+                  );
+                })()
+              : null}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -359,6 +361,7 @@ export function NodeConfigWorkbench({
               variant="ghost"
               size="sm"
               leftIcon={<Rollback size={14} />}
+              title={t('nodes.workbench.resetToManagedTooltip')}
               disabled={wb.draftMode === 'managed' && !wb.snapshot?.config_template}
               onClick={() => wb.setResetConfirmOpen(true)}
             >
@@ -367,6 +370,7 @@ export function NodeConfigWorkbench({
             <Button
               variant="secondary"
               size="sm"
+              title={t('nodes.workbench.previewTooltip')}
               disabled={wb.actionsDisabled}
               loading={wb.previewPending}
               onClick={wb.runPreview}
@@ -376,6 +380,7 @@ export function NodeConfigWorkbench({
             <Button
               variant="secondary"
               size="sm"
+              title={t('nodes.workbench.validateDryRunTooltip')}
               disabled={wb.actionsDisabled}
               loading={wb.validatePending}
               onClick={wb.runValidate}
@@ -385,6 +390,7 @@ export function NodeConfigWorkbench({
             <Button
               variant="secondary"
               size="sm"
+              title={t('nodes.workbench.saveOnlyTooltip')}
               disabled={wb.actionsDisabled}
               loading={wb.savePending}
               onClick={() => wb.runSave(false)}
@@ -395,6 +401,7 @@ export function NodeConfigWorkbench({
               variant="primary"
               size="sm"
               leftIcon={<StatusOk size={14} />}
+              title={t('nodes.workbench.saveAndApplyTooltip')}
               disabled={wb.actionsDisabled}
               loading={wb.savePending}
               onClick={() => wb.runSave(true)}

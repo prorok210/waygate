@@ -619,12 +619,14 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
 
       await page.goto(`${harness.baseURL}/nodes`);
       const row = page.locator('tr', { hasText: seeded.node.name });
-      await row.getByRole('button', { name: 'Delete', exact: true }).click();
+      await row.getByRole('button', { name: `More actions for ${seeded.node.name}` }).click();
+      await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Delete Node' }).click();
       await expect(page.getByRole('heading', { name: 'Cannot Delete Node · 409 Conflict' })).toBeVisible();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Close', exact: true }).click();
 
-      await row.getByRole('button', { name: 'Disable', exact: true }).click();
+      await row.getByRole('button', { name: `More actions for ${seeded.node.name}` }).click();
+      await page.getByRole('menuitem', { name: 'Disable', exact: true }).click();
       await expect(page.getByRole('heading', { name: `Cannot Disable ${seeded.node.name}` })).toBeVisible();
     });
 
@@ -1729,8 +1731,9 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await page.goto(`${harness.baseURL}/subscriptions`);
       await page
         .locator('tr', { hasText: sub.name })
-        .getByRole('button', { name: 'Edit', exact: true })
+        .getByRole('button', { name: `More actions for ${sub.name}`, exact: true })
         .click();
+      await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
 
       const patchReqPromise = page.waitForRequest(
         (req) => req.url().includes(`/api/v1/subscriptions/${sub.id}`) && req.method() === 'PATCH',

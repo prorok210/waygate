@@ -82,7 +82,7 @@ describe('ProvidersPage (S13)', () => {
     );
   });
 
-  it('filters providers via always-visible inline search and conditional ghost Reset button', async () => {
+  it('filters providers via always-visible inline search without toolbar Reset button', async () => {
     const user = userEvent.setup();
     renderWithProviders(<ProvidersPage />, { initialEntries: ['/providers'] });
 
@@ -95,12 +95,9 @@ describe('ProvidersPage (S13)', () => {
     await user.type(searchInput, 'cloudflare');
     expect(screen.queryByText('hetzner-main')).not.toBeInTheDocument();
     expect(screen.getAllByText('cf-dns').length).toBeGreaterThan(0);
-
-    const resetBtn = screen.getByRole('button', { name: 'Reset' });
-    expect(resetBtn).toHaveAttribute('data-variant', 'ghost');
-    await user.click(resetBtn);
-    expect(searchInput).toHaveValue('');
-    expect(screen.getAllByText('hetzner-main').length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
+
+    await user.clear(searchInput);
+    expect(screen.getAllByText('hetzner-main').length).toBeGreaterThan(0);
   });
 });

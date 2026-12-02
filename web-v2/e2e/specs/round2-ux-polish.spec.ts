@@ -294,7 +294,8 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
     await expect(page.locator('table').getByText(xrayNode.name)).toBeVisible();
     await expect(page.locator('table').getByText(haproxyNode.name)).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'Reset', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Reset', exact: true })).toHaveCount(0);
+    await selectRadixOption(page, coreSelect, 'all');
     await expect(page.locator('table').getByText(xrayNode.name)).toBeVisible();
     await expect(page.locator('table').getByText(haproxyNode.name)).toBeVisible();
     assertNoErrors();

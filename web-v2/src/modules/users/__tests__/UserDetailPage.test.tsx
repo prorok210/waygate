@@ -139,12 +139,14 @@ describe('UserDetailPage', () => {
     const table = await screen.findByRole('table');
     const row = within(table).getByText('laptop-main').closest('tr')!;
 
-    await user.click(within(row).getByRole('button', { name: 'Reset Traffic' }));
+    await user.click(within(row).getByRole('button', { name: 'More actions for laptop-main' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Reset Traffic' }));
     await waitFor(() => {
       expect(resetSubSpy).toHaveBeenCalledWith(21, { reset_traffic: true });
     });
 
-    await user.click(within(row).getByRole('button', { name: 'Rotate Token' }));
+    await user.click(within(row).getByRole('button', { name: 'More actions for laptop-main' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Rotate Token' }));
     expect(screen.getByRole('alertdialog')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Rotate Token' }));
     await waitFor(() => {

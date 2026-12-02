@@ -1,5 +1,6 @@
 import type { FormEvent } from 'react';
 import { cn } from '@/common/cn';
+import { formatApiError } from '@/common/formatApiError';
 import {
   Button,
   ConfirmDialog,
@@ -21,7 +22,7 @@ export interface SubPageSettingsTabProps {
 }
 
 export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const state = useSubPagePreview(onDirtyChange);
 
   const handleSave = (event: FormEvent) => {
@@ -39,15 +40,26 @@ export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
   }
 
   if (state.loadError) {
+    const formatted = formatApiError({
+      code: state.loadError.code,
+      message: state.loadError.message,
+      lang,
+    });
     return (
       <InlineAlertBanner
         severity="error"
-        code={state.loadError.code}
-        message={state.loadError.message}
+        title={formatted.title}
+        code={formatted.displayCode}
+        message={formatted.message}
+        details={formatted.details}
         action={{ label: t('settings.retry'), onClick: state.retryLoad }}
       />
     );
   }
+
+  const formattedApiError = state.apiError
+    ? formatApiError({ code: state.apiError.code, message: state.apiError.message, lang })
+    : null;
 
   const counterColor =
     state.templateTone === 'over'
@@ -72,8 +84,14 @@ export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
           <InlineAlertBanner severity="info" message={t('settings.subPage.externalTemplateNotice')} />
         ) : null}
 
-        {state.apiError ? (
-          <InlineAlertBanner severity="error" code={state.apiError.code} message={state.apiError.message} />
+        {formattedApiError ? (
+          <InlineAlertBanner
+            severity="error"
+            title={formattedApiError.title}
+            code={formattedApiError.displayCode}
+            message={formattedApiError.message}
+            details={formattedApiError.details}
+          />
         ) : null}
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

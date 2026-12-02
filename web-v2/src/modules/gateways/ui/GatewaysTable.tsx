@@ -144,20 +144,26 @@ export function GatewaysTable({
       align: 'right',
       stickyLast: true,
       renderCell: (gw) => (
-        <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+        <div className="inline-flex flex-nowrap items-center justify-end gap-1.5">
           <Button
             variant="secondary"
             size="sm"
+            className="whitespace-nowrap"
             leftIcon={<Probe size={12} />}
             loading={Boolean(probingIds?.has(gw.id))}
             onClick={() => onProbe(gw)}
           >
             {t('gateways.probe')}
           </Button>
-          <Button variant="ghost" size="sm" onClick={() => onEdit(gw)}>
+          <Button variant="ghost" size="sm" className="whitespace-nowrap" onClick={() => onEdit(gw)}>
             {t('gateways.edit')}
           </Button>
-          <Button variant="danger-outline" size="sm" onClick={() => onDelete(gw)}>
+          <Button
+            variant="danger-outline"
+            size="sm"
+            className="whitespace-nowrap"
+            onClick={() => onDelete(gw)}
+          >
             {t('gateways.delete')}
           </Button>
         </div>
@@ -265,11 +271,6 @@ export function GatewaysTable({
               onValueChange={(next) => onProtocolFilterChange(next as 'all' | UpstreamProtocol)}
               className="w-full sm:w-44"
             />
-            {isFiltered ? (
-              <Button variant="ghost" size="sm" onClick={resetFilters}>
-                {t('common.reset')}
-              </Button>
-            ) : null}
           </div>
 
           <Link

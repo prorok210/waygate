@@ -194,7 +194,7 @@ describe('UsersPage', () => {
     expect(within(daveRow).getByText('Offline')).toBeInTheDocument();
   });
 
-  it('filters users by status pills, search query, and conditional ghost Reset button', async () => {
+  it('filters users by status pills and search query without toolbar Reset button', async () => {
     const user = userEvent.setup();
     renderUsersPage('/users');
 
@@ -206,11 +206,9 @@ describe('UsersPage', () => {
     await user.click(screen.getByRole('button', { name: 'Disabled (1)' }));
     expect(within(table).queryByText('alice.ops')).not.toBeInTheDocument();
     expect(within(table).getByText('dave.qa')).toBeInTheDocument();
-
-    const resetBtn = screen.getByRole('button', { name: 'Reset' });
-    expect(resetBtn).toHaveAttribute('data-variant', 'ghost');
-    await user.click(resetBtn);
     expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'All (2)' }));
     expect(within(table).getByText('alice.ops')).toBeInTheDocument();
 
     await user.type(screen.getByRole('textbox', { name: 'Search users' }), 'alice');

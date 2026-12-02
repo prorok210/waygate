@@ -256,7 +256,7 @@ describe('GatewaysPage (S07)', () => {
     expect(within(table).getByText(/tls handshake timeout/i)).toBeInTheDocument();
   });
 
-  it('renders always-visible inline search, custom protocol Select, and conditional ghost Reset with zero raw selects', async () => {
+  it('renders always-visible inline search and custom protocol Select without toolbar Reset or raw selects', async () => {
     const user = userEvent.setup();
     vi.spyOn(gatewaysApi, 'list').mockResolvedValue({
       items: [makeGateway(1, 'vless'), makeGateway(2, 'trojan')],
@@ -272,11 +272,9 @@ describe('GatewaysPage (S07)', () => {
     await selectRadixOption(user, screen.getByLabelText('Filter by protocol'), 'trojan');
     expect(within(table).queryByText('gw-vless-1')).not.toBeInTheDocument();
     expect(within(table).getByText('gw-trojan-2')).toBeInTheDocument();
-
-    const resetBtn = screen.getByRole('button', { name: 'Reset' });
-    expect(resetBtn).toHaveAttribute('data-variant', 'ghost');
-    await user.click(resetBtn);
-    expect(within(table).getByText('gw-vless-1')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
+
+    await selectRadixOption(user, screen.getByLabelText('Filter by protocol'), 'all');
+    expect(within(table).getByText('gw-vless-1')).toBeInTheDocument();
   });
 });

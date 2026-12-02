@@ -1,15 +1,6 @@
 import type { IPCheckDTO, NodeDTO } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
-import {
-  Button,
-  DataTable,
-  EmptyState,
-  Probe,
-  Select,
-  StatusBadge,
-  TextInput,
-  TwoLineEntityCell,
-} from '@/common/ui';
+import { DataTable, EmptyState, Probe, Select, StatusBadge, TextInput, TwoLineEntityCell } from '@/common/ui';
 import type { DataTableColumn, SelectOption } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
 import { CHECK_LIMIT_OPTIONS } from '../model/ipUtils';
@@ -195,12 +186,6 @@ export function IPChecksTab({
             onValueChange={(next) => onLimitChange(Number.parseInt(next, 10) as CheckLimit)}
             className="w-full sm:w-auto sm:min-w-[125px]"
           />
-
-          {isFiltered ? (
-            <Button variant="ghost" size="sm" onClick={onClearFilters}>
-              {t('common.reset')}
-            </Button>
-          ) : null}
         </div>
       }
       emptyState={

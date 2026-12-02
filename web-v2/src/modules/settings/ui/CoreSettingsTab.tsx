@@ -1,5 +1,6 @@
 import type { FormEvent } from 'react';
 import { cn } from '@/common/cn';
+import { formatApiError } from '@/common/formatApiError';
 import { Button, FormField, InlineAlertBanner, Select, Skeleton, TextInput, Textarea } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useCoreSettings } from '../hooks/useCoreSettings';
@@ -75,7 +76,7 @@ function TemplateEditorCard({
 }
 
 export function CoreSettingsTab({ onDirtyChange }: CoreSettingsTabProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const state = useCoreSettings(onDirtyChange);
 
   const handleSubmit = (event: FormEvent) => {
@@ -93,20 +94,37 @@ export function CoreSettingsTab({ onDirtyChange }: CoreSettingsTabProps) {
   }
 
   if (state.loadError) {
+    const formatted = formatApiError({
+      code: state.loadError.code,
+      message: state.loadError.message,
+      lang,
+    });
     return (
       <InlineAlertBanner
         severity="error"
-        code={state.loadError.code}
-        message={state.loadError.message}
+        title={formatted.title}
+        code={formatted.displayCode}
+        message={formatted.message}
+        details={formatted.details}
         action={{ label: t('settings.retry'), onClick: state.retryLoad }}
       />
     );
   }
 
+  const formattedApiError = state.apiError
+    ? formatApiError({ code: state.apiError.code, message: state.apiError.message, lang })
+    : null;
+
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
-      {state.apiError ? (
-        <InlineAlertBanner severity="error" code={state.apiError.code} message={state.apiError.message} />
+      {formattedApiError ? (
+        <InlineAlertBanner
+          severity="error"
+          title={formattedApiError.title}
+          code={formattedApiError.displayCode}
+          message={formattedApiError.message}
+          details={formattedApiError.details}
+        />
       ) : null}
 
       <section className="waygate-card flex flex-col gap-4 rounded-lg border border-line-hairline bg-surface p-5">

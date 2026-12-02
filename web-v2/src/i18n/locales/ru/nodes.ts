@@ -27,6 +27,7 @@ export const nodesRu = {
   colEndpoints: 'Адреса',
   colHealth: 'Состояние',
   colMode: 'Транспорт',
+  rowMoreActionsAria: 'Действия для {{name}}',
   colActions: 'Действия',
   sync: 'Синхронизировать',
   restart: 'Перезапустить',
@@ -218,6 +219,9 @@ export const nodesRu = {
     nodeErrorTitle: 'Ошибка агента узла',
   },
   host: {
+    sectionTitle: 'Диагностика хоста',
+    sectionSubtitle:
+      'Живой снимок ОС и ресурсов с агента узла (только чтение, без синхронизации и перезапуска ядра).',
     probeFailed: 'Ошибка запроса hostinfo с агента ({{status}}): {{error}}',
     unavailableFallback: 'Не удалось получить диагностику хоста с агента.',
     retryHostInfo: 'Повторить запрос',

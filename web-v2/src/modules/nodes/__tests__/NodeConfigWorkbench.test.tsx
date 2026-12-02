@@ -897,4 +897,38 @@ describe('NodeConfigWorkbench (S05?tab=config)', () => {
       }),
     );
   });
+
+  it('shows Validation Failed badge and humanizes Go validation errors without raw BAD_REQUEST pill', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(
+      makeSnapshot({
+        config_mode: 'raw',
+        config_template: '{}',
+        rendered_config: '{}',
+        secrets_masked: false,
+      }),
+    );
+    vi.spyOn(nodesApi, 'validateConfig').mockResolvedValue({
+      valid: false,
+      agent_checked: false,
+      config_mode: 'raw',
+      core_type: 'xray',
+      errors: ['sync: node config validation failed: core: invalid raw config: missing inbounds array'],
+    });
+
+    const { wrapper } = renderWithProviders(<NodeConfigWorkbench nodeId={1} agentAddr="10.250.0.11:9223" />);
+    render(wrapper);
+
+    await user.click(await screen.findByRole('button', { name: 'Validate (Dry-Run)' }));
+
+    await waitFor(() => {
+      expect(screen.getAllByText('Validation Failed')).toHaveLength(2);
+    });
+    expect(screen.queryByText('Control-Plane Checked')).not.toBeInTheDocument();
+    expect(screen.queryByText('VALIDATION_FAILED')).not.toBeInTheDocument();
+    expect(screen.queryByText('BAD_REQUEST')).not.toBeInTheDocument();
+    expect(
+      screen.getByText('Raw Xray JSON config is missing the required "inbounds" array.'),
+    ).toBeInTheDocument();
+  });
 });

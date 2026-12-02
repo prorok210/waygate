@@ -120,7 +120,7 @@ describe('NodesPage (S04)', () => {
     // Standalone arrow link removed; node name remains a semantic link while whole card navigates
     expect(within(mobileCard).queryByRole('link', { name: 'Open exit-us-03' })).not.toBeInTheDocument();
 
-    // No toggleable Filters button; status pills (All | Up | Attention | Disabled) and Core Select are always visible
+    // No toggleable Filters button and no toolbar Reset button; status pills and Core Select are always visible
     expect(screen.queryByRole('button', { name: /^Filters/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'All (3)' })).toBeInTheDocument();
@@ -128,24 +128,21 @@ describe('NodesPage (S04)', () => {
     expect(screen.getByRole('button', { name: 'Attention (1)' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Disabled (1)' })).toBeInTheDocument();
 
-    // Filter by Up status pill -> shows conditional ghost Reset button
+    // Filter by Up status pill -> Reset button stays absent; restore via All pill
     await user.click(screen.getByRole('button', { name: 'Up (1)' }));
     expect(screen.getAllByText('edge-ha-04').length).toBeGreaterThan(0);
     expect(screen.queryByText('exit-us-03')).not.toBeInTheDocument();
     expect(screen.queryByText('relay-off-05')).not.toBeInTheDocument();
-    const resetBtn = screen.getByRole('button', { name: 'Reset' });
-    expect(resetBtn).toHaveAttribute('data-variant', 'ghost');
-
-    // Reset clears filters and hides Reset button again
-    await user.click(resetBtn);
     expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'All (3)' }));
     expect(screen.getAllByText('exit-us-03').length).toBeGreaterThan(0);
 
     // Filter by Core driver directly via always-visible Radix Select
     await selectRadixOption(user, screen.getByLabelText('Filter nodes by core driver'), 'haproxy');
     expect(screen.getAllByText('edge-ha-04').length).toBeGreaterThan(0);
     expect(screen.queryByText('exit-us-03')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Reset' }));
+    await selectRadixOption(user, screen.getByLabelText('Filter nodes by core driver'), 'all');
 
     // Inline Sync button inside desktop row stops propagation (never navigates away)
     const table = await screen.findByRole('table');
@@ -174,8 +171,8 @@ describe('NodesPage (S04)', () => {
     render(wrapper);
 
     await screen.findAllByText('edge-eu-01');
-    const deleteButtons = screen.getAllByRole('button', { name: 'Delete' });
-    await user.click(deleteButtons[0]!);
+    await user.click(screen.getByRole('button', { name: 'More actions for edge-eu-01' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
 
     const dialog = await screen.findByRole('alertdialog');
     await user.click(within(dialog).getByRole('button', { name: 'Delete Node' }));
@@ -291,7 +288,8 @@ describe('NodesPage (S04)', () => {
     render(wrapper);
 
     await screen.findAllByText('edge-confirm-01');
-    await user.click(screen.getAllByRole('button', { name: 'Restart' })[0]!);
+    await user.click(screen.getByRole('button', { name: 'More actions for edge-confirm-01' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Restart' }));
 
     expect(restartSpy).not.toHaveBeenCalled();
     const dialog = await screen.findByRole('alertdialog');

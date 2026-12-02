@@ -1,4 +1,5 @@
 import type { FormEvent } from 'react';
+import { formatApiError } from '@/common/formatApiError';
 import { Button, FormField, InlineAlertBanner, Skeleton, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useCombinedDirty } from '../hooks/useCombinedDirty';
@@ -10,7 +11,7 @@ export interface GeneralSettingsTabProps {
 }
 
 export function GeneralSettingsTab({ onDirtyChange }: GeneralSettingsTabProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { onGeneralDirtyChange, onProbeDirtyChange } = useCombinedDirty(onDirtyChange);
   const state = useGeneralSettings(onGeneralDirtyChange);
 
@@ -30,29 +31,54 @@ export function GeneralSettingsTab({ onDirtyChange }: GeneralSettingsTabProps) {
   }
 
   if (state.loadError) {
+    const formatted = formatApiError({
+      code: state.loadError.code,
+      message: state.loadError.message,
+      lang,
+    });
     return (
       <InlineAlertBanner
         severity="error"
-        code={state.loadError.code}
-        message={state.loadError.message}
+        title={formatted.title}
+        code={formatted.displayCode}
+        message={formatted.message}
+        details={formatted.details}
         action={{ label: t('settings.retry'), onClick: state.retryLoad }}
       />
     );
   }
 
+  const formattedPlaceholderWarn = state.hasPlaceholderBaseUrl
+    ? formatApiError({
+        code: 'placeholder_url',
+        message: t('settings.general.placeholderWarning'),
+        lang,
+      })
+    : null;
+  const formattedApiError = state.apiError
+    ? formatApiError({ code: state.apiError.code, message: state.apiError.message, lang })
+    : null;
+
   return (
     <div className="flex flex-col gap-5">
       <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
-        {state.hasPlaceholderBaseUrl ? (
+        {formattedPlaceholderWarn ? (
           <InlineAlertBanner
             severity="warning"
-            code="placeholder_url"
-            message={t('settings.general.placeholderWarning')}
+            title={formattedPlaceholderWarn.title}
+            code={formattedPlaceholderWarn.displayCode}
+            message={formattedPlaceholderWarn.message}
           />
         ) : null}
 
-        {state.apiError ? (
-          <InlineAlertBanner severity="error" code={state.apiError.code} message={state.apiError.message} />
+        {formattedApiError ? (
+          <InlineAlertBanner
+            severity="error"
+            title={formattedApiError.title}
+            code={formattedApiError.displayCode}
+            message={formattedApiError.message}
+            details={formattedApiError.details}
+          />
         ) : null}
 
         <section className="waygate-card flex flex-col gap-4 rounded-lg border border-line-hairline bg-surface p-5">

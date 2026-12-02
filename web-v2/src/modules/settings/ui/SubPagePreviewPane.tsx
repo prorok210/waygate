@@ -1,5 +1,6 @@
 import type { SubscriptionPagePreviewResponse } from '@/api/types';
 import { cn } from '@/common/cn';
+import { formatApiError } from '@/common/formatApiError';
 import { InlineAlertBanner, SegmentedControl, Skeleton } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { PreviewViewport } from '../hooks/useSubPagePreview';
@@ -19,7 +20,8 @@ export function SubPagePreviewPane({
   viewport,
   onViewportChange,
 }: SubPagePreviewPaneProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const formattedError = error ? formatApiError({ code: error.code, message: error.message, lang }) : null;
 
   return (
     <section className="waygate-card flex flex-col gap-3 rounded-lg border border-line-hairline bg-surface p-5 xl:col-span-6">
@@ -41,11 +43,19 @@ export function SubPagePreviewPane({
         />
       </div>
 
-      {error ? <InlineAlertBanner severity="error" code={error.code} message={error.message} /> : null}
+      {formattedError ? (
+        <InlineAlertBanner
+          severity="error"
+          title={formattedError.title}
+          code={formattedError.displayCode}
+          message={formattedError.message}
+          details={formattedError.details}
+        />
+      ) : null}
 
-      <div className="flex min-h-[520px] flex-1 flex-col items-center justify-start overflow-x-auto rounded-md border border-line-hairline bg-input p-3">
+      <div className="flex min-h-[560px] flex-1 flex-col items-center overflow-x-auto rounded-md border border-line-hairline bg-input p-3">
         {loading ? (
-          <Skeleton variant="chart" className="h-[480px] w-full" />
+          <Skeleton variant="chart" className="min-h-[560px] w-full flex-1" />
         ) : (
           <iframe
             sandbox=""
@@ -53,7 +63,7 @@ export function SubPagePreviewPane({
             srcDoc={preview?.html ?? ''}
             data-viewport={viewport}
             className={cn(
-              'h-[520px] rounded-md border border-line-hairline bg-white transition-[width] duration-150 ease-out',
+              'min-h-[560px] flex-1 rounded-md border border-line-hairline bg-canvas transition-[width] duration-150 ease-out',
               viewport === 'mobile' ? 'mx-auto w-[390px] max-w-full' : 'w-full',
             )}
           />

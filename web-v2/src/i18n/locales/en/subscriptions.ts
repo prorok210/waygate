@@ -6,6 +6,7 @@ export const subscriptionsEn = {
   delivery: 'Delivery & QR',
   rotateToken: 'Rotate Token',
   resetTraffic: 'Reset Traffic',
+  rowMoreActionsAria: 'More actions for {{name}}',
   unlimited: 'Unlimited',
   usedLabel: '{{used}} used',
   shownCountOne: '1 subscription shown',

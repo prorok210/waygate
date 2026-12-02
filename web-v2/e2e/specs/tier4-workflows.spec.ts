@@ -428,7 +428,8 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     await expect(page.getByText('User enabled')).toBeVisible();
     expect((await page.request.get(`${harness.subUrl}${newPath}?format=vless`)).status()).toBe(200);
 
-    await page.getByRole('button', { name: 'Reset Traffic' }).click();
+    await page.locator('table').getByRole('button', { name: 'More actions for workstation' }).click();
+    await page.getByRole('menuitem', { name: 'Reset Traffic' }).click();
     await expect(page.getByText('Traffic counter reset')).toBeVisible();
   });
 

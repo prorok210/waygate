@@ -496,7 +496,7 @@ describe('IPLifecyclePage & RotationStepper (S12)', () => {
     expect(within(directStepper15).queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('renders always-visible inline Search and custom Selects with conditional ghost Reset on IP checks and rotations', async () => {
+  it('renders always-visible inline Search and custom Selects without toolbar Reset on IP checks and rotations', async () => {
     const user = userEvent.setup();
     renderIPLifecycle('/ip-lifecycle?tab=checks');
 
@@ -508,12 +508,10 @@ describe('IPLifecyclePage & RotationStepper (S12)', () => {
     const searchInput = screen.getByRole('textbox', { name: 'Search IP checks' });
     await user.type(searchInput, 'dial timeout');
     expect(screen.getByText(/Showing 1 IP checks/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
 
-    const resetBtn = screen.getByRole('button', { name: 'Reset' });
-    expect(resetBtn).toHaveAttribute('data-variant', 'ghost');
-    await user.click(resetBtn);
+    await user.clear(searchInput);
     expect(searchInput).toHaveValue('');
     expect(screen.getByText(/Showing 2 IP checks/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
   });
 });

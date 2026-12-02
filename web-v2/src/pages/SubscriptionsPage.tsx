@@ -6,7 +6,9 @@ import {
   Button,
   ConfirmDialog,
   DataTable,
+  DropdownMenu,
   EmptyState,
+  MoreVertical,
   NavSubs,
   Plus,
   Select,
@@ -126,32 +128,49 @@ export function SubscriptionsPage() {
       header: t('subscriptions.columns.actions'),
       align: 'right',
       renderCell: (sub) => (
-        <div className="flex flex-wrap items-center justify-end gap-1.5">
+        <div
+          className="flex flex-nowrap items-center justify-end gap-1.5"
+          onClick={(e) => e.stopPropagation()}
+        >
           <Button
             variant={page.parsedSubId === sub.id ? 'primary' : 'secondary'}
             size="sm"
+            className="whitespace-nowrap"
             onClick={() => page.openDelivery(sub.id)}
           >
             {t('subscriptions.delivery')}
           </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            loading={page.resettingId === sub.id && page.resettingTraffic}
-            onClick={() => page.resetTraffic(sub)}
-          >
-            {t('subscriptions.resetTraffic')}
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => page.setFormState({ open: true, mode: 'edit', subscription: sub })}
-          >
-            {t('common.edit')}
-          </Button>
-          <Button variant="danger-outline" size="sm" onClick={() => page.setDeleteTarget(sub)}>
-            {t('common.delete')}
-          </Button>
+          <DropdownMenu
+            trigger={
+              <Button
+                variant="icon-only"
+                size="sm"
+                aria-label={t('subscriptions.rowMoreActionsAria', { name: sub.name })}
+              >
+                <MoreVertical size={14} />
+              </Button>
+            }
+            items={[
+              {
+                id: `sub-edit-${sub.id}`,
+                label: t('common.edit'),
+                onSelect: () => page.setFormState({ open: true, mode: 'edit', subscription: sub }),
+              },
+              {
+                id: `sub-reset-${sub.id}`,
+                label: t('subscriptions.resetTraffic'),
+                disabled: page.resettingId === sub.id && page.resettingTraffic,
+                onSelect: () => page.resetTraffic(sub),
+              },
+              {
+                id: `sub-delete-${sub.id}`,
+                label: t('common.delete'),
+                tone: 'danger',
+                separatorBefore: true,
+                onSelect: () => page.setDeleteTarget(sub),
+              },
+            ]}
+          />
         </div>
       ),
     },
@@ -214,12 +233,6 @@ export function SubscriptionsPage() {
             );
           })}
         </div>
-
-        {page.isFiltered ? (
-          <Button variant="ghost" size="sm" onClick={page.resetAllFilters}>
-            {t('common.reset')}
-          </Button>
-        ) : null}
       </div>
     </div>
   );

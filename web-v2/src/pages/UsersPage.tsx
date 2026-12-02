@@ -118,10 +118,11 @@ export function UsersPage() {
       header: t('users.columns.actions'),
       align: 'right',
       renderCell: (user) => (
-        <div className="flex items-center justify-end gap-1.5">
+        <div className="flex flex-nowrap items-center justify-end gap-1.5">
           <Button
             variant="secondary"
             size="sm"
+            className="whitespace-nowrap"
             leftIcon={<Plus size={12} />}
             onClick={(e) => {
               e.stopPropagation();
@@ -138,6 +139,7 @@ export function UsersPage() {
           <Button
             variant="secondary"
             size="sm"
+            className="whitespace-nowrap"
             onClick={(e) => {
               e.stopPropagation();
               page.setUserFormState({ open: true, mode: 'edit', user });
@@ -194,12 +196,6 @@ export function UsersPage() {
             );
           })}
         </div>
-
-        {page.isFiltered ? (
-          <Button variant="ghost" size="sm" onClick={page.resetFilters}>
-            {t('common.reset')}
-          </Button>
-        ) : null}
       </div>
     </div>
   );

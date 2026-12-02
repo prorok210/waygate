@@ -1,5 +1,6 @@
 import type { HostDiskInfoDTO, HostInterfaceInfoDTO } from '@/api/types';
 import { formatBytes, formatUptime } from '@/common/format';
+import { formatApiError } from '@/common/formatApiError';
 import {
   Button,
   DataTable,
@@ -19,7 +20,7 @@ export interface NodeHostDiagnosticsTabProps {
 }
 
 export function NodeHostDiagnosticsTab({ nodeId }: NodeHostDiagnosticsTabProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const tableLabels = useDataTableLabels();
   const { info, isLoading, isFetching, errorInfo, refetch } = useNodeHostDiagnostics(nodeId);
 
@@ -34,12 +35,15 @@ export function NodeHostDiagnosticsTab({ nodeId }: NodeHostDiagnosticsTabProps) 
   }
 
   if (errorInfo) {
+    const formatted = formatApiError({ code: errorInfo.code, message: errorInfo.message, lang });
     return (
       <div className="flex flex-col gap-4">
         <InlineAlertBanner
           severity="error"
-          code={errorInfo.code}
-          message={errorInfo.message}
+          title={formatted.title}
+          code={formatted.displayCode}
+          message={formatted.message}
+          details={formatted.details}
           action={{
             label: t('nodes.host.retryHostInfo'),
             onClick: refetch,
@@ -133,13 +137,19 @@ export function NodeHostDiagnosticsTab({ nodeId }: NodeHostDiagnosticsTabProps) 
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex items-center justify-end">
+      <div className="waygate-card flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line-hairline bg-surface px-5 py-3.5">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h2 className="type-heading text-fg">{t('nodes.host.sectionTitle')}</h2>
+          <p className="type-meta text-fg-secondary">{t('nodes.host.sectionSubtitle')}</p>
+        </div>
+
         <Button
           variant="secondary"
           size="sm"
           leftIcon={<Refresh size={14} />}
           loading={isFetching}
           onClick={refetch}
+          className="shrink-0"
         >
           {t('nodes.host.refreshHostInfo')}
         </Button>

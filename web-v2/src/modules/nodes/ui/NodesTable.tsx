@@ -5,8 +5,10 @@ import { formatUtcTimestamp } from '@/common/format';
 import {
   Button,
   DataTable,
+  DropdownMenu,
   EmptyState,
   LiveDot,
+  MoreVertical,
   NavNodes,
   Plus,
   Refresh,
@@ -179,51 +181,52 @@ export function NodesTable({
       renderCell: (node) => {
         const isBusy = pendingActionNodeId === node.id;
         return (
-          <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+          <div
+            className="inline-flex flex-nowrap items-center justify-end gap-1.5"
+            onClick={(event) => event.stopPropagation()}
+          >
             <Button
               variant="secondary"
               size="sm"
+              className="whitespace-nowrap"
               leftIcon={<Refresh size={12} />}
               disabled={!node.enabled || isBusy}
-              onClick={(event) => {
-                event.stopPropagation();
-                onSync(node.id);
-              }}
+              onClick={() => onSync(node.id)}
             >
               {t('nodes.sync')}
             </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={!node.enabled || isBusy}
-              onClick={(event) => {
-                event.stopPropagation();
-                onRestart(node);
-              }}
-            >
-              {t('nodes.restart')}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={isBusy}
-              onClick={(event) => {
-                event.stopPropagation();
-                onToggleEnabled(node, !node.enabled);
-              }}
-            >
-              {node.enabled ? t('nodes.disable') : t('nodes.enable')}
-            </Button>
-            <Button
-              variant="danger-outline"
-              size="sm"
-              onClick={(event) => {
-                event.stopPropagation();
-                onDelete(node);
-              }}
-            >
-              {t('nodes.delete')}
-            </Button>
+            <DropdownMenu
+              trigger={
+                <Button
+                  variant="icon-only"
+                  size="sm"
+                  aria-label={t('nodes.rowMoreActionsAria', { name: node.name })}
+                >
+                  <MoreVertical size={14} />
+                </Button>
+              }
+              items={[
+                {
+                  id: `node-restart-${node.id}`,
+                  label: t('nodes.restart'),
+                  disabled: !node.enabled || isBusy,
+                  onSelect: () => onRestart(node),
+                },
+                {
+                  id: `node-toggle-${node.id}`,
+                  label: node.enabled ? t('nodes.disable') : t('nodes.enable'),
+                  disabled: isBusy,
+                  onSelect: () => onToggleEnabled(node, !node.enabled),
+                },
+                {
+                  id: `node-delete-${node.id}`,
+                  label: t('nodes.delete'),
+                  tone: 'danger',
+                  separatorBefore: true,
+                  onSelect: () => onDelete(node),
+                },
+              ]}
+            />
           </div>
         );
       },
@@ -339,12 +342,6 @@ export function NodesTable({
             ]}
             className="w-full sm:w-36"
           />
-
-          {isFiltered ? (
-            <Button variant="ghost" size="sm" onClick={onClearFilters}>
-              {t('nodes.resetFilters')}
-            </Button>
-          ) : null}
         </div>
       }
       emptyState={

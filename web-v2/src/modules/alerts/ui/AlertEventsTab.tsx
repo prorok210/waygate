@@ -189,7 +189,10 @@ export function AlertEventsTab({
       renderCell: (ev) => {
         const mutedLabel = getMutedLabel(ev);
         return (
-          <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+          <div
+            className="inline-flex flex-nowrap items-center justify-end gap-1.5"
+            onClick={(e) => e.stopPropagation()}
+          >
             {ev.state === 'firing' ? (
               mutedLabel ? (
                 <StatusBadge variant="muted" size="sm" label={mutedLabel} />
@@ -197,36 +200,32 @@ export function AlertEventsTab({
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onMuteEvent(ev);
-                  }}
+                  className="whitespace-nowrap"
+                  onClick={() => onMuteEvent(ev)}
                 >
                   {t('alerts.events.actionMute')}
                 </Button>
               )
             ) : null}
+            <Button
+              variant="secondary"
+              size="sm"
+              className="whitespace-nowrap"
+              onClick={() => onInspectEvent(ev)}
+            >
+              {t('alerts.events.actionDetails')}
+            </Button>
             {ev.node_id ? (
               <Link
                 to="/nodes/$id"
                 params={{ id: String(ev.node_id) }}
-                onClick={(e) => e.stopPropagation()}
-                className="waygate-touch-target inline-flex h-8 items-center gap-1 rounded-full border border-line-control bg-elevated px-3 text-[0.75rem] font-medium text-fg-secondary transition-[border-color,color] duration-150 ease-out hover:border-accent-signal hover:text-fg"
+                aria-label={t('alerts.events.actionInspectNode')}
+                title={t('alerts.events.actionInspectNode')}
+                className="waygate-touch-target grid size-8 shrink-0 place-items-center rounded-full border border-line-control bg-elevated text-fg-secondary transition-[border-color,color] duration-150 ease-out hover:border-accent-signal hover:text-fg"
               >
-                <span>{t('alerts.events.actionInspectNode')}</span>
-                <ArrowUpRight size={12} aria-hidden="true" />
+                <ArrowUpRight size={14} aria-hidden="true" />
               </Link>
             ) : null}
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={(e) => {
-                e.stopPropagation();
-                onInspectEvent(ev);
-              }}
-            >
-              {t('alerts.events.actionDetails')}
-            </Button>
           </div>
         );
       },
@@ -328,7 +327,6 @@ export function AlertEventsTab({
           ruleFilter={ruleFilter}
           search={search}
           eventLimit={eventLimit}
-          isFiltered={isFiltered}
           onStateFilterChange={onStateFilterChange}
           onSeverityFilterChange={onSeverityFilterChange}
           onSourceFilterChange={onSourceFilterChange}
@@ -336,7 +334,6 @@ export function AlertEventsTab({
           onRuleFilterChange={onRuleFilterChange}
           onSearchChange={onSearchChange}
           onLimitChange={onLimitChange}
-          onClearFilters={onClearFilters}
         />
       }
       emptyState={

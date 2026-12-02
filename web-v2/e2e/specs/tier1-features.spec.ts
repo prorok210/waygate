@@ -832,11 +832,15 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.goto(`${harness.baseURL}/nodes`);
       const row = page.locator('tr', { hasText: node.name });
-      await row.getByRole('button', { name: 'Disable', exact: true }).click();
-      await expect(row.getByRole('button', { name: 'Enable', exact: true })).toBeVisible();
+      await row.getByRole('button', { name: `More actions for ${node.name}` }).click();
+      await page.getByRole('menuitem', { name: 'Disable', exact: true }).click();
+      await expect(row.getByText('Disabled')).toBeVisible();
 
-      await row.getByRole('button', { name: 'Enable', exact: true }).click();
-      await expect(row.getByRole('button', { name: 'Disable', exact: true })).toBeVisible();
+      await row.getByRole('button', { name: `More actions for ${node.name}` }).click();
+      await page.getByRole('menuitem', { name: 'Enable', exact: true }).click();
+      await row.getByRole('button', { name: `More actions for ${node.name}` }).click();
+      await expect(page.getByRole('menuitem', { name: 'Disable', exact: true })).toBeVisible();
+      await page.keyboard.press('Escape');
       assertNoErrors();
     });
 
@@ -855,7 +859,8 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.goto(`${harness.baseURL}/nodes`);
       const row2 = page.locator('tr', { hasText: node2.name });
-      await row2.getByRole('button', { name: 'Delete', exact: true }).click();
+      await row2.getByRole('button', { name: `More actions for ${node2.name}` }).click();
+      await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Delete Node' }).click();
       await expect(page.getByRole('link', { name: node2.name })).toHaveCount(0);
 
@@ -1836,7 +1841,11 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.goto(`${harness.baseURL}/users`);
       await page.locator('tr', { hasText: seeded.user.username }).click();
       await expect(page).toHaveURL(new RegExp(`/users/${seeded.user.id}$`));
-      await page.locator('table').getByRole('button', { name: 'Rotate Token' }).click();
+      await page
+        .locator('table')
+        .getByRole('button', { name: `More actions for ${seeded.subscription.name}` })
+        .click();
+      await page.getByRole('menuitem', { name: 'Rotate Token' }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Rotate Token' }).click();
       await expect(page.getByText('Subscription token rotated')).toBeVisible();
 
@@ -1938,7 +1947,11 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/users/${seeded.user.id}`);
-      await page.getByRole('button', { name: 'Reset Traffic' }).click();
+      await page
+        .locator('table')
+        .getByRole('button', { name: `More actions for ${seeded.subscription.name}` })
+        .click();
+      await page.getByRole('menuitem', { name: 'Reset Traffic' }).click();
       await expect(page.getByText('Traffic counter reset')).toBeVisible();
       assertNoErrors();
     });
@@ -2114,7 +2127,8 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       const row = page.locator('tr', { hasText: 'desktop' });
       await expect(row).toBeVisible();
-      await row.getByRole('button', { name: 'Edit', exact: true }).click();
+      await row.getByRole('button', { name: 'More actions for desktop' }).click();
+      await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
       await page.locator('#sub-traffic-limit').fill('50');
       await page.getByRole('button', { name: 'Save Changes' }).click();
       await expect(page.getByText('Subscription updated')).toBeVisible();

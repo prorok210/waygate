@@ -76,8 +76,9 @@ export const settingsEn = {
     },
   },
   core: {
-    heading: 'Core Transport Defaults',
-    description: 'Global defaults applied when provisioning nodes and generating client subscriptions.',
+    heading: 'Default Client Transport & Subscription Export Templates',
+    description:
+      'Cluster-wide XHTTP/uTLS defaults for node provisioning and optional Go template overrides for client subscription formats (not per-node server configs).',
     loadError: 'Failed to load core settings.',
     saveError: 'Unable to save core settings.',
     toastTitle: 'Core & templates saved',

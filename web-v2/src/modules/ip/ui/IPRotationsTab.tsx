@@ -239,12 +239,6 @@ export function IPRotationsTab({
               onValueChange={(next) => onLimitChange(Number.parseInt(next, 10) as RotationLimit)}
               className="w-full sm:w-auto sm:min-w-[125px]"
             />
-
-            {isFiltered ? (
-              <Button variant="ghost" size="sm" onClick={onClearFilters}>
-                {t('common.reset')}
-              </Button>
-            ) : null}
           </div>
         }
         emptyState={

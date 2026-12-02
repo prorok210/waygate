@@ -61,7 +61,7 @@ export function UserOverviewCard({ user }: UserOverviewCardProps) {
 
       <section
         aria-label={t('users.detail.quotaAria')}
-        className="waygate-card flex flex-col justify-between gap-4 rounded-lg border border-line-hairline bg-surface p-5"
+        className="waygate-card flex flex-col gap-4 rounded-lg border border-line-hairline bg-surface p-5"
       >
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -76,7 +76,7 @@ export function UserOverviewCard({ user }: UserOverviewCardProps) {
           </div>
         </div>
 
-        <div className="flex flex-col gap-3 rounded-md border border-line-divider bg-input p-4">
+        <div className="flex flex-1 flex-col justify-center gap-3 rounded-md border border-line-divider bg-input p-4">
           <span className="type-meta text-fg-muted">{t('users.detail.totalTrafficUsed')}</span>
           {!isUnlimited ? (
             <div className="flex items-baseline gap-1.5">

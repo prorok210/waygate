@@ -16,6 +16,7 @@ export interface WorkbenchActionAlert {
   severity: 'warning' | 'error' | 'info' | 'success';
   code?: string;
   message: string;
+  details?: string[];
   canRetrySync?: boolean;
 }
 
@@ -99,14 +100,15 @@ export function useWorkbenchMutations({
     onSuccess: (res) => {
       onSetValidationResult(res);
       if (!res.valid || res.agent_valid === false) {
-        const details = [
+        const detailItems = [
           ...(res.errors ?? []),
           ...(res.agent_error ? [`Agent dry-run: ${res.agent_error}`] : []),
-        ].join(' · ');
+        ].filter(Boolean);
         setActionAlert({
           severity: 'error',
           code: 'VALIDATION_FAILED',
-          message: details || t('nodes.workbench.validationFailedFallback'),
+          message: detailItems.join(' · ') || t('nodes.workbench.validationFailedFallback'),
+          details: detailItems.length > 1 ? detailItems : undefined,
         });
       } else {
         setActionAlert({

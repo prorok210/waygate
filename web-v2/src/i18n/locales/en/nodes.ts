@@ -25,6 +25,7 @@ export const nodesEn = {
   colEndpoints: 'Endpoints',
   colHealth: 'Health',
   colMode: 'Transport',
+  rowMoreActionsAria: 'More actions for {{name}}',
   colActions: 'Actions',
   sync: 'Sync',
   restart: 'Restart',
@@ -218,6 +219,9 @@ export const nodesEn = {
     nodeErrorTitle: 'Node Agent Error',
   },
   host: {
+    sectionTitle: 'Host Diagnostics',
+    sectionSubtitle:
+      'Live read-only snapshot polled from the node agent — does not sync or reload the proxy core.',
     probeFailed: 'Agent hostinfo probe failed ({{status}}): {{error}}',
     unavailableFallback: 'Unable to fetch host diagnostics from node agent.',
     retryHostInfo: 'Retry Host Info',

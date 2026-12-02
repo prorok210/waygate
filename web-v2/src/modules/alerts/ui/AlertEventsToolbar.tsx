@@ -1,5 +1,5 @@
 import type { AlertEventSource, AlertEventState, AlertRuleDTO, AlertSeverity, NodeDTO } from '@/api/types';
-import { Button, Select, TextInput } from '@/common/ui';
+import { Select, TextInput } from '@/common/ui';
 import type { SelectOption } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { EVENT_LIMIT_OPTIONS } from '../model/alertMetadata';
@@ -15,7 +15,6 @@ export interface AlertEventsToolbarProps {
   ruleFilter: string;
   search: string;
   eventLimit: AlertEventLimit;
-  isFiltered: boolean;
   onStateFilterChange: (next: 'all' | AlertEventState) => void;
   onSeverityFilterChange: (next: 'all' | AlertSeverity) => void;
   onSourceFilterChange: (next: 'all' | AlertEventSource) => void;
@@ -23,7 +22,6 @@ export interface AlertEventsToolbarProps {
   onRuleFilterChange: (next: string) => void;
   onSearchChange: (next: string) => void;
   onLimitChange: (next: AlertEventLimit) => void;
-  onClearFilters: () => void;
 }
 
 export function AlertEventsToolbar({
@@ -36,7 +34,6 @@ export function AlertEventsToolbar({
   ruleFilter,
   search,
   eventLimit,
-  isFiltered,
   onStateFilterChange,
   onSeverityFilterChange,
   onSourceFilterChange,
@@ -44,7 +41,6 @@ export function AlertEventsToolbar({
   onRuleFilterChange,
   onSearchChange,
   onLimitChange,
-  onClearFilters,
 }: AlertEventsToolbarProps) {
   const { t } = useI18n();
 
@@ -151,12 +147,6 @@ export function AlertEventsToolbar({
         onValueChange={(next) => onLimitChange(Number.parseInt(next, 10) as AlertEventLimit)}
         className="w-full sm:w-auto sm:min-w-[120px]"
       />
-
-      {isFiltered ? (
-        <Button variant="ghost" size="sm" onClick={onClearFilters}>
-          {t('common.reset')}
-        </Button>
-      ) : null}
     </div>
   );
 }

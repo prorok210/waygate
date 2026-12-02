@@ -11,6 +11,7 @@ import {
   CoreHaproxy,
   CoreXray,
   DataTable,
+  InlineAlertBanner,
   KPICard,
   NavOverview,
   SegmentedQuotaBar,
@@ -585,5 +586,28 @@ describe('Icons & UI Primitives', () => {
     const crumbNav = screen.getByRole('navigation', { name: 'Breadcrumb' });
     expect(within(crumbNav).getByRole('link', { name: 'Nodes' })).toHaveAttribute('href', '/nodes');
     expect(within(crumbNav).getByText('edge-eu-01')).toBeInTheDocument();
+  });
+
+  it('renders InlineAlertBanner with localized title, optional muted code, left border accent, and bullet details', () => {
+    const { container } = render(
+      <InlineAlertBanner
+        severity="error"
+        title="Validation Failed"
+        code="SECRETS_REDACTED"
+        message="2 validation issues detected"
+        details={['Missing inbounds array', 'Agent dry-run failed']}
+      />,
+    );
+
+    const alert = screen.getByRole('alert');
+    expect(alert.className).toContain('border-l-[3px]');
+    expect(alert.className).toContain('border-l-crit');
+    expect(within(alert).getByText('Validation Failed')).toBeInTheDocument();
+    expect(within(alert).getByText('SECRETS_REDACTED')).toBeInTheDocument();
+    expect(within(alert).getByText('2 validation issues detected')).toBeInTheDocument();
+    const listItems = container.querySelectorAll('li');
+    expect(listItems).toHaveLength(2);
+    expect(listItems[0]).toHaveTextContent('Missing inbounds array');
+    expect(listItems[1]).toHaveTextContent('Agent dry-run failed');
   });
 });

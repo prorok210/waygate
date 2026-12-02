@@ -122,12 +122,10 @@ describe('SubscriptionsPage', () => {
     expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
 
     await user.type(screen.getByRole('textbox', { name: 'Search subscriptions' }), 'phone');
-    const resetBtn = screen.getByRole('button', { name: 'Reset' });
-    expect(resetBtn).toHaveAttribute('data-variant', 'ghost');
-
-    await user.click(resetBtn);
-    expect(screen.getByRole('textbox', { name: 'Search subscriptions' })).toHaveValue('');
     expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
+
+    await user.clear(screen.getByRole('textbox', { name: 'Search subscriptions' }));
+    expect(screen.getByRole('textbox', { name: 'Search subscriptions' })).toHaveValue('');
   });
 
   it('renders Online IPs multi-chip list for 0, 1, and multiple simultaneous IPs with +N overflow badge', async () => {
@@ -177,12 +175,14 @@ describe('SubscriptionsPage', () => {
     const table = await screen.findByRole('table');
     const row = within(table).getByText('laptop-main').closest('tr')!;
 
-    await user.click(within(row).getByRole('button', { name: 'Reset Traffic' }));
+    await user.click(within(row).getByRole('button', { name: 'More actions for laptop-main' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Reset Traffic' }));
     await waitFor(() => {
       expect(patchSpy).toHaveBeenCalledWith(10, { reset_traffic: true });
     });
 
-    await user.click(within(row).getByRole('button', { name: 'Delete' }));
+    await user.click(within(row).getByRole('button', { name: 'More actions for laptop-main' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
     expect(screen.getByRole('alertdialog')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Delete Subscription' }));
@@ -314,7 +314,8 @@ describe('SubscriptionsPage', () => {
     const table = await screen.findByRole('table');
     const row = within(table).getByText('laptop-main').closest('tr')!;
 
-    await user.click(within(row).getByRole('button', { name: 'Reset Traffic' }));
+    await user.click(within(row).getByRole('button', { name: 'More actions for laptop-main' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Reset Traffic' }));
     await waitFor(() => expect(patchSpy).toHaveBeenCalledWith(10, { reset_traffic: true }));
     expect(screen.queryByText('Delivery & QR · laptop-main')).not.toBeInTheDocument();
 

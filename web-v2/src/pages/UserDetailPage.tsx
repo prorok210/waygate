@@ -4,8 +4,10 @@ import type { SubscriptionDTO } from '@/api/types';
 import {
   Button,
   DataTable,
+  DropdownMenu,
   EmptyState,
   InlineAlertBanner,
+  MoreVertical,
   NavSubs,
   NavUsers,
   Plus,
@@ -185,31 +187,54 @@ export function UserDetailPage() {
       header: t('users.columns.actions'),
       align: 'right',
       renderCell: (sub) => (
-        <div className="flex flex-wrap items-center justify-end gap-1.5">
-          <Button variant="primary" size="sm" onClick={() => detail.setDeliverySub(sub)}>
+        <div
+          className="flex flex-nowrap items-center justify-end gap-1.5"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <Button
+            variant="primary"
+            size="sm"
+            className="whitespace-nowrap"
+            onClick={() => detail.setDeliverySub(sub)}
+          >
             {t('subscriptions.delivery')}
           </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => detail.setSubFormState({ open: true, mode: 'edit', subscription: sub })}
-          >
-            {t('common.edit')}
-          </Button>
-          <Button variant="secondary" size="sm" onClick={() => detail.setRotateSubTarget(sub)}>
-            {t('subscriptions.rotateToken')}
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            loading={detail.resettingSubId === sub.id && detail.resettingTraffic}
-            onClick={() => detail.resetSubTraffic(sub)}
-          >
-            {t('subscriptions.resetTraffic')}
-          </Button>
-          <Button variant="danger-outline" size="sm" onClick={() => detail.setDeleteSubTarget(sub)}>
-            {t('common.delete')}
-          </Button>
+          <DropdownMenu
+            trigger={
+              <Button
+                variant="icon-only"
+                size="sm"
+                aria-label={t('subscriptions.rowMoreActionsAria', { name: sub.name })}
+              >
+                <MoreVertical size={14} />
+              </Button>
+            }
+            items={[
+              {
+                id: `user-sub-edit-${sub.id}`,
+                label: t('common.edit'),
+                onSelect: () => detail.setSubFormState({ open: true, mode: 'edit', subscription: sub }),
+              },
+              {
+                id: `user-sub-rotate-${sub.id}`,
+                label: t('subscriptions.rotateToken'),
+                onSelect: () => detail.setRotateSubTarget(sub),
+              },
+              {
+                id: `user-sub-reset-${sub.id}`,
+                label: t('subscriptions.resetTraffic'),
+                disabled: detail.resettingSubId === sub.id && detail.resettingTraffic,
+                onSelect: () => detail.resetSubTraffic(sub),
+              },
+              {
+                id: `user-sub-delete-${sub.id}`,
+                label: t('common.delete'),
+                tone: 'danger',
+                separatorBefore: true,
+                onSelect: () => detail.setDeleteSubTarget(sub),
+              },
+            ]}
+          />
         </div>
       ),
     },
