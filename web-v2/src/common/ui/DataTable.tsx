@@ -226,11 +226,15 @@ export function DataTable<T>({
                   const isExpanded = expandable?.expandedKeys.has(key) ?? false;
                   const isSelected =
                     selectedRowKey !== undefined && selectedRowKey !== null && selectedRowKey === key;
-                  const rowBg = isSelected
-                    ? 'bg-accent-tint'
-                    : variant === 'pill-list'
-                      ? 'bg-elevated'
+                  const isPillList = variant === 'pill-list';
+                  const rowBg = isPillList
+                    ? 'bg-transparent'
+                    : isSelected
+                      ? 'bg-accent-tint'
                       : 'bg-transparent';
+                  const cellHoverClasses = onRowClick
+                    ? 'transition-[background-color] duration-150 ease-out group-hover:bg-elevated-hover'
+                    : undefined;
 
                   return (
                     <Fragment key={key}>
@@ -252,7 +256,10 @@ export function DataTable<T>({
                           rowBg,
                           variant === 'dense' ? 'h-10 border-t border-line-divider' : '',
                           onRowClick
-                            ? 'cursor-pointer hover:bg-elevated-hover focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-[-2px]'
+                            ? cn(
+                                'cursor-pointer focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-[-2px]',
+                                !isPillList ? 'hover:bg-elevated-hover' : undefined,
+                              )
                             : '',
                         )}
                       >
@@ -260,10 +267,10 @@ export function DataTable<T>({
                           <td
                             className={cn(
                               'px-2 py-2.5',
-                              variant === 'pill-list' ? 'rounded-l-md' : undefined,
-                              variant === 'dense' && onRowClick
-                                ? 'transition-[background-color] duration-150 ease-out group-hover:bg-elevated-hover'
+                              isPillList
+                                ? cn('rounded-l-md', isSelected ? 'bg-accent-tint' : 'bg-elevated')
                                 : undefined,
+                              cellHoverClasses,
                             )}
                           >
                             <button
@@ -286,27 +293,30 @@ export function DataTable<T>({
                         {columns.map((col, idx) => {
                           const stickyBg = variant === 'dense' ? 'bg-surface' : 'bg-elevated';
                           const isSticky = Boolean(col.stickyFirst || col.stickyLast);
+                          const cellBg = isPillList
+                            ? isSelected
+                              ? 'bg-accent-tint'
+                              : 'bg-elevated'
+                            : isSticky
+                              ? isSelected
+                                ? 'bg-accent-tint'
+                                : stickyBg
+                              : undefined;
                           return (
                             <td
                               key={col.key}
                               className={cn(
                                 'type-table px-2 py-2.5 text-fg xl:px-3',
                                 col.align === 'right' ? 'text-right' : 'text-left',
-                                variant === 'pill-list' && idx === 0 && !expandable
-                                  ? 'rounded-l-md'
-                                  : undefined,
-                                variant === 'pill-list' && idx === columns.length - 1
-                                  ? 'rounded-r-md'
-                                  : undefined,
+                                isPillList && idx === 0 && !expandable ? 'rounded-l-md' : undefined,
+                                isPillList && idx === columns.length - 1 ? 'rounded-r-md' : undefined,
                                 col.stickyFirst ? 'sticky left-0 z-10' : undefined,
                                 col.stickyLast ? 'sticky right-0 z-10' : undefined,
-                                isSticky ? (isSelected ? 'bg-accent-tint' : stickyBg) : undefined,
-                                isSticky || (variant === 'dense' && onRowClick)
+                                cellBg,
+                                isSticky && !onRowClick
                                   ? 'transition-[background-color] duration-150 ease-out'
                                   : undefined,
-                                (isSticky || variant === 'dense') && onRowClick
-                                  ? 'group-hover:bg-elevated-hover'
-                                  : undefined,
+                                cellHoverClasses,
                                 col.className,
                               )}
                             >

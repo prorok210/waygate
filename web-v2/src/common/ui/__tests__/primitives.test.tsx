@@ -364,18 +364,24 @@ describe('Icons & UI Primitives', () => {
     );
 
     const selectedFirstTd = screen.getByRole('cell', { name: 'edge-eu-01' });
+    const selectedMiddleTd = screen.getByRole('cell', { name: 'Entry' });
     const selectedLastTd = screen.getByRole('cell', { name: '192.0.2.10' });
     const selectedTr = selectedFirstTd.closest('tr')!;
     expect(selectedTr.className).toContain('group');
     expect(selectedFirstTd.className).toContain('bg-accent-tint');
     expect(selectedFirstTd.className).toContain('group-hover:bg-elevated-hover');
     expect(selectedFirstTd.className).toContain('transition-[background-color]');
+    expect(selectedMiddleTd.className).toContain('bg-accent-tint');
+    expect(selectedMiddleTd.className).toContain('group-hover:bg-elevated-hover');
     expect(selectedLastTd.className).toContain('bg-accent-tint');
     expect(selectedLastTd.className).toContain('group-hover:bg-elevated-hover');
 
     const idleFirstTd = screen.getByRole('cell', { name: 'exit-us-02' });
+    const idleMiddleTd = screen.getByRole('cell', { name: 'Exit' });
     expect(idleFirstTd.className).toContain('bg-elevated');
     expect(idleFirstTd.className).toContain('group-hover:bg-elevated-hover');
+    expect(idleMiddleTd.className).toContain('bg-elevated');
+    expect(idleMiddleTd.className).toContain('group-hover:bg-elevated-hover');
 
     rerender(
       <DataTable
