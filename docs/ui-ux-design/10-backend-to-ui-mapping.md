@@ -125,7 +125,7 @@ This document maps every `waygate` backend surface (all **71 `/api/v1/*` Admin r
 | Route Pattern | Method(s) | Auth / Rate Limit | Query / Payload / Formats | Screen ID / UI Surface | Status |
 |---|---|---|---|---|---|
 | `/healthz` | `GET`, `HEAD` | Public (`no-store`) | `{"ok": true}` | Public reverse-proxy / uptime check (no UI) | Confirmed |
-| `/<sub_prefix>/<sub_token>` | `GET`, `HEAD` | Token in URL; RL `60/min` (burst `40`); strict CSP + `no-referrer` | `?format=`: `html` (default for browser `Accept: text/html`), `vless` (default for CLI/clients), `singbox`, `clash`, `json` (`sub.JSONPayload`), `xray`, `xray-json`. Inactive: `200` status-only on `html`/`json`, `403 subscription_unavailable` on machine formats; `422` if `singbox` incompatible. | `P01` Public Subscription Portal — **server-rendered by `waygated` (`internal/sub/html.go`); excluded from `web-v2/` SPA routes** | Confirmed |
+| `/<sub_prefix>/<sub_token>` | `GET`, `HEAD` | Token in URL; RL `60/min` (burst `40`); strict CSP + `no-referrer` | `?format=`: `html` (default for browser `Accept: text/html`), `vless` (default for CLI/clients), `singbox`, `clash`, `json` (`sub.JSONPayload`), `xray`, `xray-json`. Inactive: `200` status-only on `html`/`json`, `403 subscription_unavailable` on machine formats; `422` if `singbox` incompatible. | `P01` Public Subscription Portal — **server-rendered by `waygated` (`internal/sub/html.go`); excluded from `web/` SPA routes** | Confirmed |
 
 ---
 

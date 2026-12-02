@@ -4,8 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const FIXTURES_DIR = path.dirname(fileURLToPath(import.meta.url));
-export const WEB_V2_ROOT = path.resolve(FIXTURES_DIR, '../..');
-export const REPO_ROOT = path.resolve(WEB_V2_ROOT, '..');
+export const WEB_ROOT = path.resolve(FIXTURES_DIR, '../..');
+export const REPO_ROOT = path.resolve(WEB_ROOT, '..');
 
 /**
  * Resolves the deepest existing ancestor of `targetPath` via `fs.realpathSync`

@@ -12,7 +12,6 @@ export const UI_PATHS = ['web/src', 'web/public', 'web/index.html'];
  * older checks must not authorize a commit made with newer ones.
  */
 export const VERIFY_PATHS = [
-  '.githooks',
   'web/scripts/verify',
   'web/.storybook',
   'web/vite.config.ts',

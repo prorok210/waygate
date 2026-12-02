@@ -10,7 +10,7 @@ Waygate spans two physically isolated HTTP listeners and four distinct UI execut
 | **1. Unauthenticated Admin** | `admin_listen` (`127.0.0.1:8090`) | None (`POST /api/v1/auth/login`) | `S01` Sign In | Deep links to `/nodes`, `/chains`, etc., store intended `returnUrl` during `S00` and redirect to `/login` (`S01`) after `GET /api/v1/auth/me` returns `401`. |
 | **2. TOTP Challenge** | `admin_listen` | Ephemeral in-memory `challenge_token` (5m TTL, max 5 attempts) | `S02` Two-Factor Challenge | Entered only from `S01` when `login` returns `totp_required: true`. Refreshing or token expiry returns cleanly to `S01`. |
 | **3. Authenticated Admin** | `admin_listen` | Valid `waygate_session` cookie + CSRF token for mutations | `S03`–`S17` (full flat admin access) | Unknown non-`/api/` paths resolve via SPA router (404 fallback view inside authenticated shell); unknown `/api/*` paths always return JSON `404` from `waygated`. Navigating to `/login` redirects to `/` (`S03`). |
-| **4. Isolated Subscription Consumer** | `sub_listen` (`127.0.0.1:8091`) | Public token (`/<sub_prefix>/<sub_token>`) | `P01` Public Subscription Landing Page *(server-rendered)* | Server-rendered HTML document & CSP served directly by `waygated` (`internal/sub/html.go`). **Excluded from `web-v2/` SPA routes** (previewed in `S17?tab=sub-page` via `<iframe sandbox="">`). Zero shared navigation, zero admin routes, zero `/api/*` access. |
+| **4. Isolated Subscription Consumer** | `sub_listen` (`127.0.0.1:8091`) | Public token (`/<sub_prefix>/<sub_token>`) | `P01` Public Subscription Landing Page *(server-rendered)* | Server-rendered HTML document & CSP served directly by `waygated` (`internal/sub/html.go`). **Excluded from `web/` SPA routes** (previewed in `S17?tab=sub-page` via `<iframe sandbox="">`). Zero shared navigation, zero admin routes, zero `/api/*` access. |
 
 > **Flat Admin Role Note**: Because `admins` has no `role` or `permissions` field, there is no role-based sidebar hiding among `S03`–`S17`. Guardrails apply strictly to personal scope (`S15` own sessions) and destructive actions (`S16` self-delete / last-admin guard and step-up password reset).
 
@@ -78,7 +78,7 @@ Waygate Admin Console (admin_listen)
         ├── ?tab=telegram                   ->     Telegram Bot & Notifications
         └── ?tab=system                     ->     SQLite Backup & Build Info
 
-Isolated Public Listener (sub_listen — Server-Rendered by waygated, NOT in web-v2/ SPA)
+Isolated Public Listener (sub_listen — Server-Rendered by waygated, NOT in web/ SPA)
 └── /<sub_prefix>/<sub_token>               -> P01 Public Subscription Landing Page (?format=html)
 ```
 
@@ -107,17 +107,28 @@ Isolated Public Listener (sub_listen — Server-Rendered by waygated, NOT in web
 | `S15` | **Account Security & Sessions** | `/account` | System | Personal password change, TOTP setup/enable/disable + 8 recovery codes, own active session management. |
 | `S16` | **Admin Accounts** | `/settings/admins` | System | Multi-admin list, create admin, delete admin (self/last guard), step-up password reset. |
 | `S17` | **System Settings** | `/settings` | System | General/sub routing, global **Core & Templates** (`?tab=core`), subscription landing page live preview/reset, Telegram bot/test, SQLite backup download. |
-| `P01` | **Subscription Portal** *(Server-Rendered)* | `/<sub_prefix>/<sub_token>` | Public Consumer (`sub_listen`) | Standalone HTML status & client deep-link page rendered by `waygated` (`internal/sub/html.go`). **Not part of `web-v2/` SPA routes.** |
+| `P01` | **Subscription Portal** *(Server-Rendered)* | `/<sub_prefix>/<sub_token>` | Public Consumer (`sub_listen`) | Standalone HTML status & client deep-link page rendered by `waygated` (`internal/sub/html.go`). **Not part of `web/` SPA routes.** |
 
 ---
 
 ## 4. Global Chrome, Header Status Strip & Deep Linking
 
-### 4.1 Expandable Floating Left Sidebar (`64px` ↔ `220px` — Sole Section Nav) & Clean `TopPillNavBar` (`60px`)
+### 4.1 Full-Width `TopPillNavBar` (`60px`) & Hover-Expand `FloatingIconRail` (`64px` ↔ `220px`)
 Direction D (Dark Obsidian Bento) uses a zero-duplication navigation architecture spanning all **6 top-level sections**:
 
-1. **Floating Left Sidebar (`FloatingIconRail` — `64px` collapsed icon rail ↔ `220px` expanded sidebar, `12px` inset, `20px` radius — Sole Section Navigation & Single Desktop Brand Home):**
-   - **Single Desktop Brand Mark (`<Link to="/">`):** Renders `W` when collapsed (`64px`) and `W waygate` when expanded (`220px`), navigating directly to Overview (`/`). Desktop `TopPillNavBar` contains **no** duplicate logo; the rail bottom contains **no** expand/collapse toggle.
+1. **Top Header Bar (`TopPillNavBar`, `60px` sticky full-width bar — Sole Brand Home & Static Utilities):**
+   - **Left Slot:**
+     - **Mobile (`md:hidden`):** Hamburger menu trigger opening the navigation drawer + `waygate` brand lockup (`<Link to="/">`).
+     - **Desktop/Tablet (`hidden md:inline-flex`):** Sole desktop `waygate` brand lockup (`<Link to="/">`), followed immediately by a fixed-position **`Search ⌘K` Pill Trigger** (`9999px`) for quick command/navigation jump across nodes, chains, and users. Neither active-section pills nor a sidebar toggle button appear in `TopPillNavBar`.
+   - **Right Quick-Action Cluster (`8px` gap):**
+     - **`ActiveRotationChip`** *(conditional)*: Pill indicator whenever an `ip_rotation` is non-terminal (`Rotation #14 · exit-us-03 · Verifying`), linking to `/ip-lifecycle?tab=rotations`.
+     - **`LiveStatusPill` (`SSE Live / Pause`):** Interactive pill toggle (`aria-pressed`) showing `Live` (animated emerald pulse + last `metric_tick` clock), `Paused` (operator paused SSE stream), `Reconnecting…` (`retry: 3000ms`), or `Polling Fallback` (when `503` 64-client cap is reached, with manual `Reconnect` action).
+     - **`LangSwitcher` (`EN | RU`):** Compact segmented toggle persisted in `localStorage` (`waygate.lang`), updating `I18nProvider` and `document.documentElement.lang`.
+     - **Notifications Pill (`[Bell | count]`):** Rounded obsidian pill with Bell icon and live `active_alerts_count` badge (rendered when `> 0`) toggling the **`Notifications Center` Popover/Drawer** (`380px–420px` floating popover on desktop/tablet; bottom sheet/drawer on mobile) with `All | Firing | System` tabs, live `alert_events` / `ip_rotations` cards, `Mute 1h` / `Inspect` actions, `View all in Alerts ↗` (`S11`), `Notification Settings` (`S17`), and `"All clear · No active alerts"` empty state.
+     - **Admin Profile Chip:** Displays `admin.username` + `2FA On/Off` status dot; dropdown links to `Account Security` (`S15`), `Admin Accounts` (`S16`), and `Sign Out` (`POST /api/v1/auth/logout`).
+
+2. **Floating Left Sidebar (`FloatingIconRail` — `64px` collapsed icon rail ↔ `220px` hover/focus overlay, `top-[84px]`, `12px` inset, `20px` radius — Sole Section Navigation):**
+   - Positioned cleanly below `TopPillNavBar` (`top-[84px]`) without a duplicate logo (`brand` omitted on desktop) and without a manual toggle button: hovering or focusing inside expands the rail over the left gutter as an overlay so `Search ⌘K` and `<main>` layout never shift.
    - Grouped `40×40px` pill targets (expanding to full-width label rows at `220px`) under the **6 sections**:
      - **Overview:** `Overview` (`S03`, `/`)
      - **Infrastructure:** `Nodes` (`S04`/`S05`, `/nodes`), `Gateways` (`S07`, `/gateways`), `Providers` (`S13`, `/providers`)
@@ -126,18 +137,6 @@ Direction D (Dark Obsidian Bento) uses a zero-duplication navigation architectur
      - **Operations:** `Alerts` (`S11` — live numeric dot when `active_alerts_count > 0`, `/alerts`), `IP Lifecycle` (`S12`, `/ip-lifecycle`), `Audit Log` (`S14`, `/audit`)
      - **System (bottom-anchored):** `System Settings` (`S17`, `/settings` — includes `Core & Templates`), `Admin Accounts` (`S16`, `/settings/admins`), `Account Security` (`S15`, `/account`)
    - Active route pill renders in a violet gradient (`#5B40DF → #6D4FF2`) with `#FFFFFF` icon/label.
-
-2. **Top Header Bar (`TopPillNavBar`, `60px` sticky height — Global Utilities Only, Zero Duplicate Logo/Section Nav):**
-   - **Left Slot:**
-     - **Desktop/Tablet (`hidden md:inline-flex`):** Prominent bordered **Expand / Collapse Sidebar Toggle** (`data-testid="sidebar-toggle"`, `aria-expanded`, `PanelLeft` icon + localized `Expand` / `Collapse` label on `lg+` + directional chevron), persisting state in `localStorage` under `waygate.sidebar.expanded`. **Zero duplicate brand logo on desktop (`md+`)** and **no active-section pill**.
-     - **Mobile (`md:hidden`):** Hamburger menu trigger + compact `waygate` brand lockup (`<Link to="/">`) since `FloatingIconRail` is hidden below `768px`.
-   - **Right Quick-Action Cluster (`8px` gap):**
-     - **`Search ⌘K` Pill Trigger:** Recessed `#0D0D14` pill input/button (`9999px`) with `⌘K` keycap shortcut for quick navigation across nodes, chains, users, and commands.
-     - **`ActiveRotationChip`** *(conditional)*: Pill indicator whenever an `ip_rotation` is non-terminal (`Rotation #14 · exit-us-03 · Verifying`), linking to `/ip-lifecycle?tab=rotations`.
-     - **`LiveStatusPill` (`SSE Live / Pause`):** Interactive pill toggle (`aria-pressed`) showing `Live` (emerald dot + last `metric_tick` clock), `Paused` (operator paused SSE stream), `Reconnecting…` (`retry: 3000ms`), or `Polling Fallback` (when `503` 64-client cap is reached, with manual `Reconnect` action).
-     - **`LangSwitcher` (`EN | RU`):** Compact segmented toggle persisted in `localStorage` (`waygate.lang`), updating `I18nProvider` and `document.documentElement.lang`.
-     - **Notifications Circular Icon Button (`40×40px`, `overflow: visible`):** Bell icon + dynamic `active_alerts_count` badge (rendered only when `> 0`) toggling the **`Notifications Center` Popover/Drawer** (`380px–420px` floating popover on desktop/tablet; bottom sheet/drawer on mobile) with `All | Firing | System` tabs, live `alert_events` / `ip_rotations` cards, `Mute 1h` / `Inspect` actions, `View all in Alerts ↗` (`S11`), `Notification Settings` (`S17`), and `"All clear · No active alerts"` empty state.
-     - **Admin Profile Chip:** Displays `admin.username` + `2FA On/Off` status dot; dropdown links to `Account Security` (`S15`), `Admin Accounts` (`S16`), and `Sign Out` (`POST /api/v1/auth/logout`).
 
 3. **`SubHeaderStrip` (Detail Breadcrumbs Only — Zero Top Sub-Nav Tabs):**
    - Top-level section pages (`/`, `/nodes`, `/gateways`, `/providers`, `/chains`, `/users`, `/subscriptions`, `/alerts`, `/ip-lifecycle`, `/audit`, `/account`, `/settings`) omit redundant sub-context bars (`InfraSubContext` and `Users | Subscriptions` removed) and omit redundant 1-level breadcrumbs.

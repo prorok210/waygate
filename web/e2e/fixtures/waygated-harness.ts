@@ -24,7 +24,7 @@ import {
   SCRATCH_TMP_DIR,
   SCREENSHOT_DIR,
   WAYGATED_BIN_PATH,
-  WEB_V2_ROOT,
+  WEB_ROOT,
 } from './paths';
 
 const execFileAsync = promisify(execFile);
@@ -38,7 +38,7 @@ export {
   SCRATCH_TMP_DIR,
   SCREENSHOT_DIR,
   WAYGATED_BIN_PATH,
-  WEB_V2_ROOT,
+  WEB_ROOT,
 };
 
 export const DEFAULT_ADMIN_USERNAME = 'e2eadmin';
@@ -520,15 +520,15 @@ export async function startHarness(options: StartHarnessOptions = {}): Promise<H
 
   const spawnVite = async (): Promise<void> => {
     if (!withVite) return;
-    const viteBin = path.join(WEB_V2_ROOT, 'node_modules', '.bin', 'vite');
-    const distIndex = path.join(WEB_V2_ROOT, 'dist', 'index.html');
+    const viteBin = path.join(WEB_ROOT, 'node_modules', '.bin', 'vite');
+    const distIndex = path.join(WEB_ROOT, 'dist', 'index.html');
     const args = fs.existsSync(distIndex)
       ? ['preview', '--host', '127.0.0.1', '--port', String(vitePort), '--strictPort', '--bypass-lock']
       : ['--host', '127.0.0.1', '--port', String(vitePort), '--strictPort', '--bypass-lock'];
 
     runtimeState.viteLog = '';
     const child = spawn(viteBin, args, {
-      cwd: WEB_V2_ROOT,
+      cwd: WEB_ROOT,
       env: {
         ...process.env,
         WAYGATE_API_URL: adminApiUrl,

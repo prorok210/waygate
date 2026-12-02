@@ -2,8 +2,8 @@
  * Commit gate: a commit touching web UI or verifier inputs must match the exact tree that
  * `npm --prefix web run verify:ui` audited.
  */
-import { accessSync, constants, existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { isAbsolute, join, resolve } from 'node:path';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   commitExists,
@@ -46,8 +46,6 @@ export interface GateResult {
   fingerprint?: string;
 }
 
-const HOOKS_DIR = '.githooks';
-const HOOKS = ['pre-commit', 'prepare-commit-msg', 'commit-msg'] as const;
 const STAMP_FILE = 'web/.verify/stamp.json';
 const MANAGED_TRAILER_LINE = /^Verified-(?:Fingerprint|Base|At|Change):/;
 
@@ -324,28 +322,6 @@ export function runCommitMsg(args: string[], mode: GateMode = readGateMode()): n
   return syncCommitTrailers(messagePath, 'commit-msg', mode);
 }
 
-export function installHooks(): { changed: boolean; hooksPath: string } {
-  const hooksPath = join(repoRoot(), HOOKS_DIR);
-  const current = gitOptional(['config', '--get', 'core.hooksPath']);
-  if (current !== undefined && current !== '' && resolve(repoRoot(), current) !== hooksPath) {
-    throw new Error(`core.hooksPath is already set ("${current}"); refusing to overwrite.`);
-  }
-  for (const hook of HOOKS) {
-    const file = join(hooksPath, hook);
-    if (!existsSync(file)) throw new Error(`missing hook file ${file}`);
-    try {
-      accessSync(file, constants.X_OK);
-    } catch {
-      throw new Error(`hook ${file} is not executable`);
-    }
-  }
-  if (current === undefined || current === '') {
-    git(['config', '--local', 'core.hooksPath', HOOKS_DIR]);
-    return { changed: true, hooksPath };
-  }
-  return { changed: false, hooksPath };
-}
-
 export function runFingerprint(args: string[]): number {
   const requested = args[0] ?? 'worktree';
   if (requested !== 'worktree' && requested !== 'index') {
@@ -362,7 +338,6 @@ Commands:
   prepare-commit-msg <message-file> <source> [sha]
   commit-msg <message-file>
   fingerprint [worktree|index]
-  install | --install-hooks
 `;
 
 function main(argv: string[]): number {
@@ -374,17 +349,6 @@ function main(argv: string[]): number {
   if (command === 'help' || command === '--help' || command === '-h') {
     process.stdout.write(USAGE);
     return 0;
-  }
-  if (command === 'install' || command === 'install-hooks' || command === '--install-hooks') {
-    try {
-      const result = installHooks();
-      const state = result.changed ? 'Installed' : 'Already installed';
-      process.stdout.write(`${state}: core.hooksPath=${HOOKS_DIR}\n`);
-      return 0;
-    } catch (error) {
-      process.stderr.write(`verify gate: ${errorText(error)}\n`);
-      return 1;
-    }
   }
   if (command === 'fingerprint') {
     try {

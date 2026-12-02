@@ -2,7 +2,7 @@
 
 **Selected Direction:** Direction D — Dark Obsidian Bento (`06-art-direction.md`)  
 **Ground Truth:** Go backend (`internal/server/`, `internal/metrics/`, `internal/sub/`), `docs/openapi.yaml`, `04-information-architecture.md`, `06-art-direction.md`, `10-backend-to-ui-mapping.md`  
-**Accessibility & Token Pipeline:** WCAG 2.1 Level AA (`>= 4.5:1` text, `>= 3.0:1` UI/graphics) across all surfaces, gradient stops, and focus states. Design tokens in `tokens.css` are bound into Tailwind v4 via `@theme` in `web-v2/src/styles/global.css` and enforced by `token-lint` (zero raw hex literals or off-scale radii in TSX).  
+**Accessibility & Token Pipeline:** WCAG 2.1 Level AA (`>= 4.5:1` text, `>= 3.0:1` UI/graphics) across all surfaces, gradient stops, and focus states. Design tokens in `tokens.css` are bound into Tailwind v4 via `@theme` in `web/src/styles/global.css` and enforced by `token-lint` (zero raw hex literals or off-scale radii in TSX).  
 **Synthetic Data & Localization:** All specimen IPs, domains, UUIDs, and identifiers use RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`), RFC 3849 (`2001:db8::/32`), ULA (`fd00:db8::/48`), RFC 1918 (`10.250.0.0/24`), and `example.com`. UI supports **EN and RU** via `I18nProvider` and `LangSwitcher` (examples below shown in English).
 
 ---
@@ -25,7 +25,7 @@ Direction D unifies all authenticated screens (`S03`–`S17`, including `S06c ·
 
 ### 2.1 Color & Gradient System (`Waygate / Tokens` — Dark Mode)
 
-All admin console colors use `color-scheme: dark` and `<meta name="theme-color" content="#07070A">`. All tokens are declared in `web-v2/src/styles/tokens.css`, exported into Tailwind v4 `@theme` in `web-v2/src/styles/global.css` (`--color-*`, `--radius-*`, `--font-*`, `--spacing-*`), and verified against WCAG 2.1 AA (`>= 4.5:1` normal text, `>= 3.0:1` UI boundaries and graphical indicators).
+All admin console colors use `color-scheme: dark` and `<meta name="theme-color" content="#07070A">`. All tokens are declared in `web/src/styles/tokens.css`, exported into Tailwind v4 `@theme` in `web/src/styles/global.css` (`--color-*`, `--radius-*`, `--font-*`, `--spacing-*`), and verified against WCAG 2.1 AA (`>= 4.5:1` normal text, `>= 3.0:1` UI boundaries and graphical indicators).
 
 #### Surface, Text & Border Tokens
 
@@ -228,8 +228,18 @@ In FigCraft (`figcraft_env.md §1.3D`), each component below is authored as a `c
 
 - **Backend Grounding:** `GET /api/v1/auth/me` (`admin.username`, `admin.totp_enabled`), `GET /api/v1/events/stream`, `GET /api/v1/metrics/summary` (`active_alerts_count`), `GET /api/v1/ip/rotations?limit=20`.
 - **Anatomy:**
-  1. **`FloatingIconRail` (`64px` collapsed ↔ `220px` expanded floating sidebar, `20px` radius, `12px` outer inset, `#0E0E15`, `1px solid rgba(255,255,255,0.08)` — Sole Section Navigation & Single Desktop Brand Home):**
-     - **Single Desktop Brand Mark (`<Link to="/">`):** Renders `W` when collapsed (`64px`) and `W waygate` when expanded (`220px`), always navigating directly to Overview (`/`). The rail bottom contains **no** expand/collapse toggle button (moved to `TopPillNavBar` top-left).
+  1. **`TopPillNavBar` (`60px` sticky full-width bar — Sole Brand Home & Static Utilities):**
+     - **Left:**
+       - **Mobile (`md:hidden`):** Hamburger menu trigger + compact `waygate` horizontal lockup (`<Link to="/">`).
+       - **Desktop/Tablet (`hidden md:inline-flex`):** Sole desktop `waygate` brand lockup (`<Link to="/">`), followed immediately by a static **`Search ⌘K` Pill Trigger** (`#0D0D14`, `9999px`). Zero section nav pills and zero sidebar toggle buttons appear in `TopPillNavBar`.
+     - **Right (`8px` gap):**
+       - **`ActiveRotationChip`** *(conditional)*: Pill indicator when any `ip_rotation` is non-terminal (`Rotation #14 · exit-us-03 · Verifying`), linking to `/ip-lifecycle?tab=rotations`.
+       - **`LiveStatusPill` (`Component 19`):** Interactive SSE toggle (`aria-pressed`) showing `Live`, `Paused`, `Reconnecting…`, or `Polling Fallback` (with `Reconnect` action).
+       - **`LangSwitcher` (`Component 20`):** Compact `EN | RU` segmented toggle connected to `I18nProvider` (`localStorage` key `waygate.lang`).
+       - **Notifications Pill (`[Bell | count]`, `9999px`):** Bell icon + dynamic `<active_alerts_count>` badge (rendered when `> 0`, `#F87171` on `#311B22`), toggling **`NotificationsCenter`** (`Component 17`).
+       - **Admin Profile Chip (`40px` height, `9999px`):** Avatar badge + `admin.username` + `2FA On/Off` status dot opening menu (`Account Security`, `Admin Accounts`, `Sign Out`), with visible `:focus-visible` ring on every menu item.
+  2. **`FloatingIconRail` (`top-[84px]`, `64px` collapsed ↔ `220px` hover/focus overlay, `20px` radius, `12px` outer inset, `#0E0E15`, `1px solid rgba(255,255,255,0.08)` — Sole Section Navigation Below Header):**
+     - Positioned strictly below `TopPillNavBar` with **no** duplicate desktop brand logo and **no** expand/collapse toggle button; hover/focus expansion overlays cleanly over the left gutter without shifting `<main>` or covering `Search ⌘K`.
      - Grouped `40×40px` pill targets (full-width icon+label rows when expanded) under the **6 sections**:
        - **Overview:** `Overview` (`/`)
        - **Infrastructure:** `Nodes` (`/nodes`), `Gateways` (`/gateways`), `Providers` (`/providers`) *(standalone `/cores` removed; per-node core lives in `S05` and global templates live in `Settings → Core & Templates`)*
@@ -238,17 +248,6 @@ In FigCraft (`figcraft_env.md §1.3D`), each component below is authored as a `c
        - **Operations:** `Alerts` (`/alerts` + numeric dot badge when `> 0`), `IP Lifecycle` (`/ip-lifecycle`), `Audit Log` (`/audit`)
        - **System (bottom-anchored):** `System Settings` (`/settings`), `Admin Accounts` (`/settings/admins`), `Account Security` (`/account`)
      - Active route pill: `--accent-cta-gradient` (`#5B40DF → #6D4FF2`) with `#FFFFFF` icon/label (`5.18:1–6.47:1`) and soft `--shadow-glow-cta`.
-  2. **`TopPillNavBar` (`60px` sticky height — Global Utilities & Top-Left Sidebar Toggle, Zero Duplicate Desktop Logo/Section Nav):**
-     - **Left:**
-       - **Desktop/Tablet (`hidden md:inline-flex`):** Prominent bordered **Expand / Collapse Sidebar Toggle** (`data-testid="sidebar-toggle"`, `aria-expanded`, `PanelLeft` + localized `Expand`/`Collapse` label on `lg+` + directional chevron), persisting expanded state in `localStorage` (`waygate.sidebar.expanded`). **Zero duplicate brand logo on desktop (`md+`)** and **no active-section pill**.
-       - **Mobile (`md:hidden`):** Menu drawer trigger + compact `waygate` horizontal lockup (`<Link to="/">`).
-     - **Right (`8px` gap):**
-       - **`Search ⌘K` Pill Trigger:** Recessed `#0D0D14` pill trigger (`9999px`) with `⌘K` keycap shortcut for quick navigation across nodes, chains, users, and alerts.
-       - **`ActiveRotationChip`** *(conditional)*: Pill indicator when any `ip_rotation` is non-terminal (`Rotation #14 · exit-us-03 · Verifying`), linking to `/ip-lifecycle?tab=rotations`.
-       - **`LiveStatusPill` (`Component 19`):** Interactive SSE toggle (`aria-pressed`) showing `Live`, `Paused`, `Reconnecting…`, or `Polling Fallback` (with `Reconnect` action).
-       - **`LangSwitcher` (`Component 20`):** Compact `EN | RU` segmented toggle connected to `I18nProvider` (`localStorage` key `waygate.lang`).
-       - **Notifications Circular Trigger (`40×40px`, `9999px`, `overflow: visible`):** Bell icon + dynamic `<active_alerts_count>` badge (rendered only when `> 0`, `#F87171` on `#311B22`), toggling **`NotificationsCenter`** (`Component 17`).
-       - **Admin Profile Chip (`40px` height, `9999px`):** Avatar badge + `admin.username` + `2FA On/Off` status dot opening menu (`Account Security`, `Admin Accounts`, `Sign Out`), with visible `:focus-visible` ring on every menu item.
 - **FigCraft Component Set Axes:** `Viewport=[Desktop, Tablet, Mobile]`, `SidebarState=[Collapsed64, Expanded220]`, `SSEState=[Live, Paused, Reconnecting, Polling]`, `HasAlerts=[False, True]`, `ActiveRotation=[None, InProgress]`.
 
 ---
@@ -333,12 +332,12 @@ In FigCraft (`figcraft_env.md §1.3D`), each component below is authored as a `c
   - `<label htmlFor={id}>` (`13px` `500` `#F8FAFC`) + required `*` (`#F87171`) or `Optional` tag (`12px` `#8B8FA3`).
   - Control slot (`40px` height desktop, `44px` on `<768px` / coarse pointer, `--bg-input` `#0D0D14`, `1px solid #626780` `>=3:1`, `12px` radius `radius/md`).
   - Helper text slot (`12px` `#A0A4B8`) + inline error slot (`12px` `#F87171` + `Icon/StatusCrit`, `aria-describedby` + `aria-invalid="true"`).
-- **Custom Tokenized Radix `Select` (`web-v2/src/common/ui/Select.tsx` — Zero Native `<select>`):**
+- **Custom Tokenized Radix `Select` (`web/src/common/ui/Select.tsx` — Zero Native `<select>`):**
   - Replaces **all** native HTML `<select>` controls across forms, filter bars, and selectors (`FormSelect` delegates to or shares the exact primitive).
   - **Trigger:** `#0D0D14` recessed input well, `1px solid #626780` border (`#8388A6` hover, `2px solid #9D86FF` `:focus-visible` ring), `#F8FAFC` text, trailing chevron indicator.
   - **Popover Menu:** Portal-mounted obsidian elevated surface (`--bg-elevated` `#171721`, `z-[60]` so Select popovers always stack cleanly above `z-50` centered `Dialog` modals without triggering dirty-discard guards, `12px` radius, `1px solid rgba(255,255,255,0.14)`, `--shadow-overlay`), keyboard arrow/typeahead navigation, active item highlight (`--accent-tint`), and emerald/violet checkmark indicator (`Icon/Check`) on the selected option.
   - **Empty-Value Sentinel Mapping:** Internally maps `""` option values (used for *"All"* / *"None"* filters) to an internal safe sentinel so Radix Select's non-empty value constraint works transparently for callers.
-- **Tokenized Radix `Popover` (`HoverPopover`, `web-v2/src/common/ui/HoverPopover.tsx`):** Portal-mounted elevated popover (`#171721`, `12px` radius, `1px solid rgba(255,255,255,0.14)`, `z-[60]`, hover open/close delays `120ms`/`150ms` on non-touch pointers plus click/tap toggle, `aria-expanded`, `waygate-touch-target`, and keyboard-tabbable links) used by `SubscriptionChainsBadge` (`N chains` violet pill) on `S10` Subscriptions to display clickable bound chain links (`/chains/:id`) and truncated 8-char `client_uuid`s without opening a drawer.
+- **Tokenized Radix `Popover` (`HoverPopover`, `web/src/common/ui/HoverPopover.tsx`):** Portal-mounted elevated popover (`#171721`, `12px` radius, `1px solid rgba(255,255,255,0.14)`, `z-[60]`, hover open/close delays `120ms`/`150ms` on non-touch pointers plus click/tap toggle, `aria-expanded`, `waygate-touch-target`, and keyboard-tabbable links) used by `SubscriptionChainsBadge` (`N chains` violet pill) on `S10` Subscriptions to display clickable bound chain links (`/chains/:id`) and truncated 8-char `client_uuid`s without opening a drawer.
 - **Control Variants:** `TextInput` (`spellCheck={false}`, never block `onPaste`), Custom Radix `Select`, `SecretInput` (`type="password"` + `Icon/EyeOpen`/`EyeOff` + `Icon/Copy`).
 - **FigCraft Component Set Axes:** `Control=[TextInput, RadixSelectClosed, RadixSelectOpen, SecretInput, Textarea]`, `State=[Default, Focus, Filled, Error, Disabled, ReadOnly]`.
 

@@ -10,8 +10,18 @@
 
 ### 0.1 Global Authenticated Shell (`S03`–`S17` Shared Frame & `Notifications Center`)
 - **Desktop (`1440×900`, `>= 1280px`):**
-  - **`FloatingIconRail` (`64px` collapsed ↔ `220px` expanded floating sidebar, `12px` outer inset, `20px` radius, `--bg-rail` `#0E0E15`, `1px solid rgba(255,255,255,0.08)` — Sole Section Navigation & Single Desktop Brand Home):**
-    - **Single Desktop Brand Mark (`<Link to="/">`):** Renders `W` when collapsed (`64px`) and `W waygate` when expanded (`220px`), navigating directly to Cluster Overview (`/`). Bottom expand/collapse toggle removed (moved to top-left of `TopPillNavBar`).
+  - **`TopPillNavBar` (`60px` sticky full-width height, `--bg-rail` `#0E0E15` — Sole Brand Home & Static Utilities):**
+    - **Left Slot:**
+      - *Desktop/Tablet:* Sole `waygate` horizontal lockup (`<Link to="/">`) paired with a static **`Search ⌘K` Pill Trigger** (`#0D0D14`, `9999px`) so `FloatingIconRail` expansion never shifts or hides `Search ⌘K`. Zero active-section pills or sidebar toggle buttons appear in the header.
+      - *Mobile (`md:hidden`):* Hamburger trigger + compact `waygate` horizontal lockup (`<Link to="/">`).
+    - **Right Quick-Action Cluster (`8px` gap):**
+      - **`ActiveRotationChip`** *(conditional)*: Pill indicator rendered whenever an `ip_rotation` is non-terminal (`gated`, `cutting_over`, `verifying`, `rolling_back`), linking directly to `/ip-lifecycle?tab=rotations`.
+      - **`LiveStatusPill` (`SSE Live / Pause`):** Interactive pill toggle (`aria-pressed`) showing `Live` (`#34D399` animated pulse + last `metric_tick` time), `Paused`, `Reconnecting…` (`#FBBF24`), or `Polling Fallback` (`#A0A4B8` + `Reconnect` trigger on `503` 64-client cap). Global `useSyncWarningToast` surfaces `X-Waygate-Sync-Warning` headers as a persistent warning toast (`id: "sync-warning"`).
+      - **`LangSwitcher` (`EN | RU`):** Segmented toggle persisted in `localStorage` (`waygate.lang`), updating `I18nProvider` and `document.documentElement.lang`.
+      - **Notifications Pill (`[Bell | count]`, `9999px`):** Bell icon + dynamic `<active_alerts_count>` badge (rendered only when `> 0`, `#F87171` on `#311B22`) toggling **`Notifications Center`**.
+      - **Admin Profile Chip (`40px` height, `9999px`):** Avatar badge + `admin.username` + `2FA On/Off` status dot opening menu (`Account Security`, `Admin Accounts`, `Sign Out`), with visible `2px solid #9D86FF` `:focus-visible` ring on every menu item.
+  - **`FloatingIconRail` (`top-[84px]`, `64px` collapsed ↔ `220px` hover/focus overlay, `12px` outer inset, `20px` radius, `--bg-rail` `#0E0E15`, `1px solid rgba(255,255,255,0.08)` — Sole Section Navigation Below Header):**
+    - Positioned strictly below `TopPillNavBar` with **no** duplicate desktop brand logo and **no** expand/collapse button; hovering or focusing expands the rail as a `220px` overlay over the left gutter without shifting `<main>` or covering `Search ⌘K`.
     - Grouped `40×40px` pill targets (full-width icon+label rows when expanded, `9999px` radius, `20×20` vector icons, hover/focus tooltips when collapsed, `aria-current="page"`) matching the **6 top-level sections** in `04-information-architecture.md`:
       1. *Overview:* `Overview` (`S03`, `/`)
       2. *Infrastructure:* `Nodes` (`S04`/`S05`, `/nodes`), `Gateways` (`S07`, `/gateways`), `Providers` (`S13`, `/providers`) *(standalone `/cores` removed in Round 2; per-node core lives in `S05`, global templates in `S17?tab=core`)*
@@ -20,17 +30,6 @@
       5. *Operations:* `Alerts` (`S11`, `/alerts`, live numeric dot when `active_alerts_count > 0`), `IP Lifecycle` (`S12`, `/ip-lifecycle`), `Audit Log` (`S14`, `/audit`)
       6. *System (bottom-anchored):* `System Settings` (`S17`, `/settings`), `Admin Accounts` (`S16`, `/settings/admins`), `Account Security` (`S15`, `/account`)
     - Active route pill uses `--btn-primary-bg` (`#5B40DF → #6D4FF2`) with `#FFFFFF` icon/label (`5.18:1–6.47:1` WCAG AA) and `--shadow-glow-cta`.
-  - **`TopPillNavBar` (`60px` sticky height, `--bg-rail` `#0E0E15` — Global Utilities & Top-Left Sidebar Toggle, Zero Duplicate Desktop Logo/Section Nav):**
-    - **Left Slot:**
-      - *Desktop/Tablet (`hidden md:inline-flex`):* Prominent bordered **Expand / Collapse Sidebar Toggle** (`data-testid="sidebar-toggle"`, `aria-expanded`, `PanelLeft` + localized `Expand` / `Collapse` on `lg+` + directional chevron), persisted in `localStorage` under `waygate.sidebar.expanded`. **No duplicate desktop brand logo** and **no active-section pill**.
-      - *Mobile (`md:hidden`):* Hamburger trigger + compact `waygate` horizontal lockup (`<Link to="/">`).
-    - **Right Quick-Action Cluster (`8px` gap):**
-      - **`Search ⌘K` Pill Trigger:** Recessed `#0D0D14` pill trigger (`9999px`) with `⌘K` keycap shortcut for quick navigation across nodes, chains, users, and alerts.
-      - **`ActiveRotationChip`** *(conditional)*: Pill indicator rendered whenever an `ip_rotation` is non-terminal (`gated`, `cutting_over`, `verifying`, `rolling_back`), linking directly to `/ip-lifecycle?tab=rotations`.
-      - **`LiveStatusPill` (`SSE Live / Pause`):** Interactive pill toggle (`aria-pressed`) showing `Live` (`#34D399` dot + last `metric_tick` time), `Paused`, `Reconnecting…` (`#FBBF24`), or `Polling Fallback` (`#A0A4B8` + `Reconnect` trigger on `503` 64-client cap). Global `useSyncWarningToast` surfaces `X-Waygate-Sync-Warning` headers as a persistent warning toast (`id: "sync-warning"`).
-      - **`LangSwitcher` (`EN | RU`):** Segmented toggle persisted in `localStorage` (`waygate.lang`), updating `I18nProvider` and `document.documentElement.lang`.
-      - **Notifications Circular Trigger (`40×40px`, `9999px`, `overflow: visible`):** Bell icon + dynamic `<active_alerts_count>` badge (rendered only when `> 0`, `#F87171` on `#311B22`) toggling **`Notifications Center`**.
-      - **Admin Profile Chip (`40px` height, `9999px`):** Avatar badge + `admin.username` + `2FA On/Off` status dot opening menu (`Account Security`, `Admin Accounts`, `Sign Out`), with visible `2px solid #9D86FF` `:focus-visible` ring on every menu item.
   - **`SubHeaderStrip` (Detail Breadcrumbs Only — Zero Top Sub-Nav Tabs):**
     - Top-level pages omit `InfraSubContext`, `Users | Subscriptions` sub-context bars, 1-level breadcrumbs, and toggleable `Filters (N)` header buttons.
     - Breadcrumbs appear **only** on detail/nested routes: `/nodes/:id`, `/chains/:id`, `/chains/new`, `/users/:id`, and `/settings/admins`.
@@ -40,12 +39,12 @@
     - **Content:** Header (`Notifications` + `<N> Active` pill when `N > 0` + `LiveStatusPill` + `Btn/Close` + shared `SegmentedControl` `All | Firing | System`), backend-grounded cards (`alert_events` / `alert_transition` SSE + `ip_rotations` / `node_status`), footer (`View all in Alerts ↗` → `S11` + `Notification Settings` → `S17?tab=telegram`), and empty state (`"All clear · No active alerts"`).
   - **Main Workspace Canvas (`flex: 1`, `max-width: 1600px`, `24px` outer padding, `16px`–`20px` bento card gap, asymmetric 12-column grid, `scroll-padding-top: 76px`).**
   - **Centered `Dialog` (All Create/Edit Resource Forms & Confirmations) vs. Contextual Right `Drawer` (Read-Only Inspection & Delivery):** Shared primitives in `src/common/ui/` enforcing `aria-modal="true"`, focus trap, and deterministic z-index (`Dialog` `z-50`, `Select`/`HoverPopover` portals `z-[60]`, `ConfirmDialog` `z-[70]`). All create/edit resource forms use centered `Dialog`; right `Drawer` (`480px`) is strictly for read-only inspection/alerts/delivery (`Notifications`, `Subscription Delivery`, `Alert Event`, `Audit Detail`).
-- **Tablet (`1024×768`, `768px–1279px`):** Same `64px ↔ 220px` expandable `FloatingIconRail` (single brand) + clean `60px` `TopPillNavBar` (top-left bordered toggle) + `20px` outer padding + `8-col` bento grid (`16px` gap); read-only `Drawer` opens at `480px` overlay (`max-width: calc(100vw - 80px)`).
+- **Tablet (`1024×768`, `768px–1279px`):** Full-width `60px` `TopPillNavBar` (sole `waygate` brand lockup + static `Search ⌘K` + utilities) paired with below-header `64px ↔ 220px` hover/focus `FloatingIconRail` (`top-[84px]`) + `20px` outer padding + `8-col` bento grid (`16px` gap); read-only `Drawer` opens at `480px` overlay (`max-width: calc(100vw - 80px)`).
 - **Mobile (`390×844`, `< 768px`):** `56px` compact top bar (`Menu` drawer button + compact `waygate` brand mark + SSE dot + `Notifications` Bell + Admin button) + `280px` slide-over nav drawer (6 sections + `LangSwitcher` + `LiveStatusPill`) + consistent 5-item quick-triage bottom bar (`Overview`, `Nodes`, `Chains`, `Alerts`, `More` for `Users`/`Settings`) with `>= 44×44px` tap targets; `1-col` bento stack (`12px` outer padding, `12px` gap); compact 2–3 line clickable summary cards for tables (`Name + Core + Status`), full-width search (`w-full sm:w-56`); `Drawer` expands to `100vw` sheet.
 
 ### 0.2 FigCraft Artboards vs. Shared-Kit Composed Screens
 - **FigCraft Doc 1 Artboards (see `README.md` for live frame IDs):**
-  - *Desktop (`1440×900`–`1140`, `1280×800` for `P01`):* `S00`, `S01`, `S02`, `S03` (clickable KPIs + Total Traffic), `S03b` (`Notifications Center`), `S05` (Xray Core Form + Core Driver switcher), `S05b` (Overview Telemetry), `S05c` (HAProxy Core Form), `S06` (pure Chains list + `Probe All`), **`S06c` (`Chain Detail & Live Canvas`)**, `S08/S10` (per-sub IP summary + multi-chip `Online IPs`), `S11`, `S12`, `S17` (`System Settings`), and `P01` *(server-rendered reference — excluded from `web-v2/` SPA routes)*. *(Standalone `S04b · Cores & Templates` removed in Round 2.)*
+  - *Desktop (`1440×900`–`1140`, `1280×800` for `P01`):* `S00`, `S01`, `S02`, `S03` (clickable KPIs + Total Traffic), `S03b` (`Notifications Center`), `S05` (Xray Core Form + Core Driver switcher), `S05b` (Overview Telemetry), `S05c` (HAProxy Core Form), `S06` (pure Chains list + `Probe All`), **`S06c` (`Chain Detail & Live Canvas`)**, `S08/S10` (per-sub IP summary + multi-chip `Online IPs`), `S11`, `S12`, `S17` (`System Settings`), and `P01` *(server-rendered reference — excluded from `web/` SPA routes)*. *(Standalone `S04b · Cores & Templates` removed in Round 2.)*
   - *Tablet (`1024×768`):* `S05`, `S06`.
   - *Mobile (`390×844`):* `S03`, `S04` (compact clickable summary cards), `S06`, `S08/S10`.
   - *States:* Loading/Empty, Errors/Guards, `S06` Live Transit & Hop Reorder Motion, `S00` Error/Mobile, `S03` Notifications Mobile & Empty.
@@ -824,7 +823,7 @@
 
 ## `P01` — Public Subscription Portal (`/<sub_prefix>/<sub_token>`) *(Server-Rendered — Outside SPA)*
 
-> **Implementation Scope Boundary:** `P01` is **server-rendered directly by `waygated`** (`internal/sub/handler.go` and `internal/sub/html.go` using Go `html/template` + embedded CSS/JS) on the isolated `sub_listen` server (`127.0.0.1:8091`). **It is NOT part of `web-v2/` SPA routes.** Admin Settings (`S17?tab=sub-page`) previews it via `POST /api/v1/settings/subscription-page/preview` inside `<iframe sandbox="">`.
+> **Implementation Scope Boundary:** `P01` is **server-rendered directly by `waygated`** (`internal/sub/handler.go` and `internal/sub/html.go` using Go `html/template` + embedded CSS/JS) on the isolated `sub_listen` server (`127.0.0.1:8091`). **It is NOT part of `web/` SPA routes.** Admin Settings (`S17?tab=sub-page`) previews it via `POST /api/v1/settings/subscription-page/preview` inside `<iframe sandbox="">`.
 
 1. **Purpose & Mental Model**
    Provide VPN end-users with a standalone, zero-admin-overlap public landing page on the isolated `sub_listen` listener (`127.0.0.1:8091`) where they can verify their quota/expiry status, copy their subscription link, scan a `#FFFFFF`-backed QR code, and launch one-tap import deep links for supported client apps.

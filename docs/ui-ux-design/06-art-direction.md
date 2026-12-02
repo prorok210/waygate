@@ -242,7 +242,7 @@ Scores run from **1 (Poor)** to **5 (Excellent)** against `waygate`'s concrete b
 ### 4.2 Visual Tokens & Typography Specification
 
 #### A. Palette & Gradient Tokens (WCAG 2.1 AA Contrast)
-All colors use `color-scheme: dark` and are exposed to Tailwind v4 via `@theme` in `web-v2/src/styles/global.css`. Every stop of every gradient over which text or interactive UI sits meets WCAG 2.1 AA (`>= 4.5:1` text, `>= 3.0:1` UI boundaries/chart strokes):
+All colors use `color-scheme: dark` and are exposed to Tailwind v4 via `@theme` in `web/src/styles/global.css`. Every stop of every gradient over which text or interactive UI sits meets WCAG 2.1 AA (`>= 4.5:1` text, `>= 3.0:1` UI boundaries/chart strokes):
 
 | Token Role | CSS / Token Value | Usage | Contrast Ratio |
 |---|---|---|---|
@@ -326,7 +326,7 @@ All colors use `color-scheme: dark` and are exposed to Tailwind v4 via `@theme` 
 
 #### E. Theme Policy & Live-SSE Posture
 - **Admin Console (`:8090`):** Dark-first Direction D (`color-scheme: dark`).
-- **Public Subscription Page (`:8091`, `P01`):** Server-rendered by `waygated` (`internal/sub/html.go`), configured via `SubscriptionPageSettingsDTO.default_theme` (`system` | `dark` | `light`) and `custom_template_html` (outside `web-v2/` SPA routes).
+- **Public Subscription Page (`:8091`, `P01`):** Server-rendered by `waygated` (`internal/sub/html.go`), configured via `SubscriptionPageSettingsDTO.default_theme` (`system` | `dark` | `light`) and `custom_template_html` (outside `web/` SPA routes).
 - **SSE Truthfulness (`GET /api/v1/events/stream`):** `15s` `metric_tick` updates `tabular-nums` cells and `TelemetryChart` in place; operators can pause/resume live updates via `LiveStatusPill`; `X-Waygate-Sync-Warning` triggers a persistent sync-divergence warning toast (`useSyncWarningToast`).
 
 #### F. Core Data Visualizations

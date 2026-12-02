@@ -13,7 +13,7 @@ This analysis synthesizes the `waygate` backend implementation (`cmd/waygated`, 
   - Server timeouts: `ReadHeaderTimeout=10s`, `ReadTimeout=30s`, `WriteTimeout=60s`, `IdleTimeout=120s`, `MaxHeaderBytes=64 KiB`. (`GET /api/v1/events/stream` clears the HTTP write deadline per request via `http.NewResponseController`.)
 - **Subscription Listener (`sub_listen`, default `127.0.0.1:8091`)**:
   - Strictly isolated `http.ServeMux` exposing **only** `GET/HEAD /healthz` and `GET/HEAD /<sub_prefix>/<sub_token>`.
-  - Server-renders the HTML subscriber portal (`P01`) directly via Go `html/template` (`internal/sub/handler.go`, `internal/sub/html.go`); `P01` is outside the admin SPA (`web-v2/`).
+  - Server-renders the HTML subscriber portal (`P01`) directly via Go `html/template` (`internal/sub/handler.go`, `internal/sub/html.go`); `P01` is outside the admin SPA (`web/`).
   - Contains zero `/api/*` or administrative handlers.
   - Rate-limited per IP (`60/min`, burst `40`, max `8192` buckets).
 - **Node Agent Plane (`waygate-agent`, default `:9223`)**:
