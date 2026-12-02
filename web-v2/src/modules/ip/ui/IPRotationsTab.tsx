@@ -1,7 +1,16 @@
 import type { IPRotationDTO, IPRotationState, NodeDTO } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
-import { Button, DataTable, EmptyState, Refresh, Select, StatusBadge, TwoLineEntityCell } from '@/common/ui';
-import type { DataTableColumn } from '@/common/ui';
+import {
+  Button,
+  DataTable,
+  EmptyState,
+  Refresh,
+  Select,
+  StatusBadge,
+  TextInput,
+  TwoLineEntityCell,
+} from '@/common/ui';
+import type { DataTableColumn, SelectOption } from '@/common/ui';
 import { useDataTableLabels, useI18n, useStatusLabel } from '@/i18n';
 import { IP_ROTATION_STATES, ROTATION_LIMIT_OPTIONS } from '../model/ipUtils';
 import type { RotationLimit } from '../model/ipUtils';
@@ -16,9 +25,11 @@ export interface IPRotationsTabProps {
   onRetry: () => void;
   nodeIdFilter: number | undefined;
   stateFilter: 'all' | IPRotationState;
+  search: string;
   rotationLimit: RotationLimit;
   onNodeFilterChange: (nextNodeId: string) => void;
   onStateFilterChange: (next: 'all' | IPRotationState) => void;
+  onSearchChange: (next: string) => void;
   onLimitChange: (next: RotationLimit) => void;
   onSelectRotation: (rotation: IPRotationDTO) => void;
   onPlanRotation: () => void;
@@ -34,9 +45,11 @@ export function IPRotationsTab({
   onRetry,
   nodeIdFilter,
   stateFilter,
+  search,
   rotationLimit,
   onNodeFilterChange,
   onStateFilterChange,
+  onSearchChange,
   onLimitChange,
   onSelectRotation,
   onPlanRotation,
@@ -45,6 +58,20 @@ export function IPRotationsTab({
   const { t } = useI18n();
   const statusLabel = useStatusLabel();
   const tableLabels = useDataTableLabels();
+  const isFiltered = Boolean(nodeIdFilter) || stateFilter !== 'all' || search.trim() !== '';
+
+  const nodeOptions: SelectOption[] = [
+    { value: '', label: t('ip.rotations.filterNodeAll') },
+    ...nodes.map((n) => ({ value: String(n.id), label: n.name })),
+  ];
+  const stateOptions: SelectOption[] = [
+    { value: 'all', label: t('ip.rotations.filterStateAll') },
+    ...IP_ROTATION_STATES.map((st) => ({ value: st, label: statusLabel(st) })),
+  ];
+  const limitOptions: SelectOption[] = ROTATION_LIMIT_OPTIONS.map((cap) => ({
+    value: String(cap),
+    label: t('ip.rotations.filterLimitOption', { cap }),
+  }));
 
   const columns: DataTableColumn<IPRotationDTO>[] = [
     {
@@ -139,7 +166,7 @@ export function IPRotationsTab({
         loading={loading}
         error={error}
         onRetry={onRetry}
-        isFiltered={Boolean(nodeIdFilter) || stateFilter !== 'all'}
+        isFiltered={isFiltered}
         onRowClick={onSelectRotation}
         selectedRowKey={selectedRotation?.id ?? null}
         renderMobileCard={(r) => (
@@ -174,49 +201,49 @@ export function IPRotationsTab({
         )}
         toolbar={
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <TextInput
+              aria-label={t('ip.rotations.searchLabel')}
+              placeholder={t('ip.rotations.searchPlaceholder')}
+              value={search}
+              onChange={(e) => onSearchChange(e.target.value)}
+              className="h-9 w-full text-[0.8125rem] md:h-9 md:text-[0.8125rem] sm:w-52"
+            />
+
             <Select
               id="rotations-node-filter"
+              size="sm"
               aria-label={t('ip.rotations.filterNodeLabel')}
               value={nodeIdFilter ? String(nodeIdFilter) : ''}
-              onChange={(e) => onNodeFilterChange(e.target.value)}
-              className="min-h-11 w-full sm:min-h-9 sm:w-auto sm:min-w-[140px]"
-            >
-              <option value="">{t('ip.rotations.filterNodeAll')}</option>
-              {nodes.map((n) => (
-                <option key={n.id} value={String(n.id)}>
-                  {n.name}
-                </option>
-              ))}
-            </Select>
+              options={nodeOptions}
+              onValueChange={onNodeFilterChange}
+              className="w-full sm:w-auto sm:min-w-[140px]"
+            />
 
             <Select
               id="rotations-state-filter"
+              size="sm"
               aria-label={t('ip.rotations.filterStateLabel')}
               value={stateFilter}
-              onChange={(e) => onStateFilterChange(e.target.value as 'all' | IPRotationState)}
-              className="min-h-11 w-full sm:min-h-9 sm:w-auto sm:min-w-[140px]"
-            >
-              <option value="all">{t('ip.rotations.filterStateAll')}</option>
-              {IP_ROTATION_STATES.map((st) => (
-                <option key={st} value={st}>
-                  {st}
-                </option>
-              ))}
-            </Select>
+              options={stateOptions}
+              onValueChange={(next) => onStateFilterChange(next as 'all' | IPRotationState)}
+              className="w-full sm:w-auto sm:min-w-[140px]"
+            />
 
             <Select
               id="rotations-limit-select"
+              size="sm"
               aria-label={t('ip.rotations.filterLimitLabel')}
               value={String(rotationLimit)}
-              onChange={(e) => onLimitChange(Number.parseInt(e.target.value, 10) as RotationLimit)}
-              className="min-h-11 w-full sm:min-h-9 sm:w-auto sm:min-w-[125px]"
-            >
-              {ROTATION_LIMIT_OPTIONS.map((cap) => (
-                <option key={cap} value={String(cap)}>
-                  {t('ip.rotations.filterLimitOption', { cap })}
-                </option>
-              ))}
-            </Select>
+              options={limitOptions}
+              onValueChange={(next) => onLimitChange(Number.parseInt(next, 10) as RotationLimit)}
+              className="w-full sm:w-auto sm:min-w-[125px]"
+            />
+
+            {isFiltered ? (
+              <Button variant="ghost" size="sm" onClick={onClearFilters}>
+                {t('common.reset')}
+              </Button>
+            ) : null}
           </div>
         }
         emptyState={

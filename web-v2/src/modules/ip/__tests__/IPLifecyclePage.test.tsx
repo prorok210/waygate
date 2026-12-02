@@ -494,4 +494,25 @@ describe('IPLifecyclePage & RotationStepper (S12)', () => {
     const directStepper15 = screen.getByRole('region', { name: 'IP Rotation #15 stepper' });
     expect(within(directStepper15).queryByRole('alert')).not.toBeInTheDocument();
   });
+
+  it('renders always-visible inline Search and custom Selects with conditional ghost Reset on IP checks and rotations', async () => {
+    const user = userEvent.setup();
+    renderIPLifecycle('/ip-lifecycle?tab=checks');
+
+    expect(await screen.findByText(/Showing 2 IP checks/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Filters/i })).not.toBeInTheDocument();
+    expect(document.querySelector('select')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
+
+    const searchInput = screen.getByRole('textbox', { name: 'Search IP checks' });
+    await user.type(searchInput, 'dial timeout');
+    expect(screen.getByText(/Showing 1 IP checks/)).toBeInTheDocument();
+
+    const resetBtn = screen.getByRole('button', { name: 'Reset' });
+    expect(resetBtn).toHaveAttribute('data-variant', 'ghost');
+    await user.click(resetBtn);
+    expect(searchInput).toHaveValue('');
+    expect(screen.getByText(/Showing 2 IP checks/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
+  });
 });

@@ -252,4 +252,25 @@ describe('AuditPage (S14)', () => {
     });
     expect(listSpy).toHaveBeenCalledTimes(callsBeforeResize + 1);
   });
+
+  it('renders compact always-visible AuditFiltersBar with custom Select, zero raw selects, and conditional ghost Clear', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(auditApi, 'list').mockResolvedValue({ items: makeAuditEntries(3, 1) });
+
+    renderAuditPage('/audit');
+    await screen.findByText(/Showing entries 1–3 \(Page 1\)/);
+
+    expect(screen.queryByRole('button', { name: /^Filters/i })).not.toBeInTheDocument();
+    expect(document.querySelector('select:not([aria-hidden="true"])')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Page Size' })).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Actor'), 'sec-admin');
+    const clearBtn = screen.getByRole('button', { name: 'Clear' });
+    expect(clearBtn).toHaveAttribute('data-variant', 'ghost');
+
+    await user.click(clearBtn);
+    expect(screen.getByLabelText('Actor')).toHaveValue('');
+    expect(screen.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument();
+  });
 });

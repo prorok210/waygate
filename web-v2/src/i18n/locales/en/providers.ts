@@ -12,6 +12,8 @@ export const providersEn = {
   filteredEmptyTitle: 'No providers in this category',
   filteredEmptyDescription: 'Switch category filters or add a new provider.',
   showAll: 'Show All',
+  searchAria: 'Search providers',
+  searchPlaceholder: 'Search name, kind, key…',
   filterCategoryAria: 'Filter providers by category',
   filterAll: 'All ({{count}})',
   filterVm: 'VM / IP ({{count}})',

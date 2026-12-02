@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { AlertEventDTO, AlertMuteDTO, AlertRuleDTO } from '@/api/types';
+import type { AlertEventDTO, AlertMuteDTO, AlertRuleDTO, AlertSeverity } from '@/api/types';
 import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import type { SearchParamUpdates } from '@/common/hooks/useSyncedSearchParams';
 import {
@@ -55,8 +55,10 @@ export function AlertsPage() {
   const focusedEventParam = searchParams.get('event');
   const focusedEventId = focusedEventParam ? Number.parseInt(focusedEventParam, 10) : null;
 
+  const [clientSeverityFilter, setClientSeverityFilter] = useState<'all' | AlertSeverity>('all');
   const [clientNodeFilter, setClientNodeFilter] = useState('');
   const [clientRuleFilter, setClientRuleFilter] = useState('');
+  const [clientSearch, setClientSearch] = useState('');
   const [muteDrawerState, setMuteDrawerState] = useState<{
     open: boolean;
     ruleId: number | null;
@@ -99,15 +101,21 @@ export function AlertsPage() {
   const activeMutes = useMemo(() => allMutes.filter((m) => isMuteActive(m)), [allMutes]);
   const allNodes = useMemo(() => nodesQuery.data?.items ?? [], [nodesQuery.data?.items]);
 
-  const filteredEvents = useMemo(
-    () =>
-      allEvents.filter((ev) => {
-        if (clientNodeFilter && String(ev.node_id ?? '') !== clientNodeFilter) return false;
-        if (clientRuleFilter && String(ev.rule_id ?? '') !== clientRuleFilter) return false;
-        return true;
-      }),
-    [allEvents, clientNodeFilter, clientRuleFilter],
-  );
+  const filteredEvents = useMemo(() => {
+    const q = clientSearch.trim().toLowerCase();
+    return allEvents.filter((ev) => {
+      if (clientSeverityFilter !== 'all' && ev.severity !== clientSeverityFilter) return false;
+      if (clientNodeFilter && String(ev.node_id ?? '') !== clientNodeFilter) return false;
+      if (clientRuleFilter && String(ev.rule_id ?? '') !== clientRuleFilter) return false;
+      if (!q) return true;
+      return (
+        ev.rule_name.toLowerCase().includes(q) ||
+        ev.node_name.toLowerCase().includes(q) ||
+        ev.message.toLowerCase().includes(q) ||
+        ev.source.toLowerCase().includes(q)
+      );
+    });
+  }, [allEvents, clientSeverityFilter, clientNodeFilter, clientRuleFilter, clientSearch]);
 
   const focusedEventFromUrl = useMemo(() => {
     if (!focusedEventId || !Number.isFinite(focusedEventId)) return null;
@@ -221,18 +229,24 @@ export function AlertsPage() {
             error={eventsQuery.isError ? extractAlertApiError(eventsQuery.error).message : null}
             onRetry={() => void eventsQuery.refetch()}
             stateFilter={eventStateFilter}
+            severityFilter={clientSeverityFilter}
             sourceFilter={eventSourceFilter}
             nodeFilter={clientNodeFilter}
             ruleFilter={clientRuleFilter}
+            search={clientSearch}
             eventLimit={eventLimit}
             onStateFilterChange={(next) => updateSearchParam({ state: next === 'all' ? null : next })}
+            onSeverityFilterChange={setClientSeverityFilter}
             onSourceFilterChange={(next) => updateSearchParam({ source: next === 'all' ? null : next })}
             onNodeFilterChange={setClientNodeFilter}
             onRuleFilterChange={setClientRuleFilter}
+            onSearchChange={setClientSearch}
             onLimitChange={(next) => updateSearchParam({ limit: String(next) })}
             onClearFilters={() => {
+              setClientSeverityFilter('all');
               setClientNodeFilter('');
               setClientRuleFilter('');
+              setClientSearch('');
               updateSearchParam({ state: null, source: null });
             }}
             onInspectEvent={(ev) => {

@@ -12,7 +12,7 @@ import {
   TextInput,
   TwoLineEntityCell,
 } from '@/common/ui';
-import type { DataTableColumn } from '@/common/ui';
+import type { DataTableColumn, SelectOption } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
 import { IngressProtocolBadge } from './IngressProtocolBadge';
 
@@ -191,6 +191,16 @@ export function GatewaysTable({
     </div>
   );
 
+  const protocolOptions: SelectOption[] = [
+    { value: 'all', label: t('gateways.allProtocols', { count: totalCount }) },
+    ...PROTOCOLS.map((proto) => ({ value: proto, label: proto.toUpperCase() })),
+  ];
+
+  const resetFilters = () => {
+    onProtocolFilterChange('all');
+    onSearchChange('');
+  };
+
   return (
     <DataTable
       title={t('gateways.tableTitle')}
@@ -205,26 +215,26 @@ export function GatewaysTable({
       renderMobileCard={renderMobileCard}
       toolbar={
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          <Select
-            aria-label={t('gateways.filterProtocolAria')}
-            value={protocolFilter}
-            onChange={(e) => onProtocolFilterChange(e.target.value as 'all' | UpstreamProtocol)}
-            className="w-full sm:w-44"
-          >
-            <option value="all">{t('gateways.allProtocols', { count: totalCount })}</option>
-            {PROTOCOLS.map((proto) => (
-              <option key={proto} value={proto}>
-                {proto.toUpperCase()}
-              </option>
-            ))}
-          </Select>
           <TextInput
             aria-label={t('gateways.searchAria')}
             placeholder={t('gateways.searchPlaceholder')}
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
-            className="w-full sm:w-56"
+            className="h-9 w-full text-[0.8125rem] md:h-9 md:text-[0.8125rem] sm:w-56"
           />
+          <Select
+            size="sm"
+            aria-label={t('gateways.filterProtocolAria')}
+            value={protocolFilter}
+            options={protocolOptions}
+            onValueChange={(next) => onProtocolFilterChange(next as 'all' | UpstreamProtocol)}
+            className="w-full sm:w-44"
+          />
+          {isFiltered ? (
+            <Button variant="ghost" size="sm" onClick={resetFilters}>
+              {t('common.reset')}
+            </Button>
+          ) : null}
         </div>
       }
       emptyState={
@@ -246,10 +256,7 @@ export function GatewaysTable({
           description={t('gateways.filteredEmptyDescription')}
           secondaryAction={{
             label: t('gateways.clearFilters'),
-            onClick: () => {
-              onProtocolFilterChange('all');
-              onSearchChange('');
-            },
+            onClick: resetFilters,
           }}
         />
       }
