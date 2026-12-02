@@ -169,23 +169,24 @@ To avoid picking the first plausible dark dashboard—and to respond directly to
   - **Primary Accent & Gradient Family:** Electric Violet / Lavender (`#7B61FF` / `#8B6EFF` / `#9D86FF`), with `#5B40DF → #6D4FF2` primary CTA pill gradients (`5.18:1–6.47:1` against `#FFFFFF`).
   - **Secondary Telemetry Accents:** Mint-Teal (`#4FD1C5`) and Soft Orchid (`#D67BE8`) for dual-series area charts, ring gauges, and multi-hop protocol differentiation, plus Emerald (`#34D399`), Amber (`#FBBF24`), Coral-Crimson (`#F87171`), and Info Blue (`#60A5FA`).
 - **Spatial Architecture & Layout Grammar:**
-  - **Floating `64px` Left Icon Rail Capsule (Sole Primary Section Navigation)** (`20px` radius, `rgba(255,255,255,0.08)` rim, 6-section icon groups + violet-gradient active icon pill, hover/focus tooltips + toggleable `220px` label flyout) + **Top Header Bar (`60px` `TopPillNavBar`)** (`waygate` Brand Mark + `Space Grotesk` wordmark + active section/context pill + `Search ⌘K` + `ActiveRotationChip` + `LiveStatusPill` (`Live / Pause`) + `LangSwitcher` (`EN | RU`) + `Notifications` Bell triggering `Notifications Center` + `Admin` chip) + **Asymmetric 12-Column Bento Grid** (`16px`–`20px` gutters, `max-width: 1600px`).
+  - **Expandable Floating Left Sidebar (`FloatingIconRail` — Sole Section Navigation):** `64px` collapsed icon rail ↔ `220px` expanded full-label sidebar (`20px` radius, `rgba(255,255,255,0.08)` rim, explicit Expand/Collapse toggle persisted in `localStorage` `waygate.sidebar.expanded`; brand `W` navigates to `/`) + **Clean Top Header Bar (`60px` `TopPillNavBar` — Zero Duplicate Section Nav):** compact `waygate` mark (`Link` to `/`), `Search ⌘K`, conditional `ActiveRotationChip`, `LiveStatusPill` (`Live / Pause`), `LangSwitcher` (`EN | RU`), `Notifications` Bell triggering `Notifications Center`, and `Admin` chip + **Asymmetric 12-Column Clickable Bento Grid** (`16px`–`20px` gutters, `max-width: 1600px`).
 
 ```text
 +------+-----------------------------------------------------------------------+
-|      | [WG] waygate  (Overview · Cluster Overview)                           |
-| (Ov) |            [Search ⌘K] [Live | Pause] [EN|RU] [Bell N] [ops-admin]   |
+| [W]  | [WG] waygate  [Search ⌘K]  [Live | Pause] [EN|RU] [Bell N] [ops-admin]|
 +------+-----------------------------------------------------------------------+
-| [Nd] | Cluster Overview                   [Run IP Checks]  [+ Add Node]      |
-| [Cr] | +-------------------------+-------------------------+-----------------+ |
-| [Gw] | | Active Nodes / Attentn  | Single-Node Telemetry   | Fleet Split     | |
-| [Pr] | |  Cluster Throughput     |  [Node v] [1h|6h|24h|7d]|  Nodes Only     | |
-| ---- | |  Active Users / Subs    |  Window Avg + Area Plot |  Xray / HAProxy | |
-| [Ch] | +-------------------------+-------------------------+-----------------+ |
-| ---- | | Live Fleet (with node last_error banners) | Recent Alerts & Audit   | |
-| [Us] | |  edge-eu-01  192.0.2.10   In Sync  12ms   |  Firing + Resolved      | |
-| ---- | |  exit-us-03  203.0.113.77 Error: timeout  |  Recent Audit Activity  | |
-| [Al] | +-------------------------------------------+-------------------------+ |
+| (Ov) | Cluster Overview                   [Run IP Checks]  [+ Add Node]      |
+| ---- | +------------------+------------------+--------------+--------------+ |
+| [Nd] | | Active Nodes     | Cluster Thruput  | Total Traffic| Active Subs  | |
+| [Gw] | |  Needs Attention |  RX / TX Mbps    |  1.42 TiB    |  Alerts (1)  | |
+| [Pr] | +------------------+------------------+--------------+--------------+ |
+| ---- | | Single-Node Telemetry [Node v] [1h|6h|24h|7d] | Fleet Core Split  | |
+| [Ch] | |  Window Avg + Area Plot                       |  Nodes Only Ring  | |
+| ---- | +-----------------------------------------------+-------------------+ |
+| [Us] | | Live Fleet (clickable rows + last_error) | Recent Alerts & Audit  | |
+| ---- | |  edge-eu-01  192.0.2.10   In Sync  12ms  |  Firing + Resolved     | |
+| [Al] | |  exit-us-03  203.0.113.77 Error: timeout |  Recent Audit Activity | |
+| [>>] | +------------------------------------------+------------------------+ |
 +------+-----------------------------------------------------------------------+
 ```
 
@@ -303,8 +304,8 @@ All colors use `color-scheme: dark` and are exposed to Tailwind v4 via `@theme` 
   - `20px` (`--radius-xl`): Hero bento cards (`SubscriptionDeliveryCard`, `TelemetryChart` hero) and the `64px` floating left icon rail capsule.
   - `9999px` (`--radius-pill`): Pill buttons, tab/segmented pills, `StatusBadge` pills, circular quick-action buttons, segmented progress bars, chart tooltip pills.
 - **Shell Geometry (`>= 1280px` Desktop):**
-  - **Floating Left Icon Rail (`64px` wide):** `12px` inset from left/top/bottom (`20px` radius, `#0E0E15`, `1px solid rgba(255,255,255,0.08)`), expandable to `220px` overlay flyout.
-  - **Top Header Bar (`TopPillNavBar`, `60px` height):** Compact `waygate` mark + active section/context pill + `Search ⌘K` + `ActiveRotationChip` + `LiveStatusPill` (`Live / Pause`) + `LangSwitcher` (`EN | RU`) + `Notifications` Bell (dynamic count badge when `> 0`) + `Admin` profile pill.
+  - **Expandable Floating Left Sidebar (`FloatingIconRail`, `64px` collapsed ↔ `220px` expanded):** `12px` inset from left/top/bottom (`20px` radius, `#0E0E15`, `1px solid rgba(255,255,255,0.08)`), explicit Expand/Collapse toggle persisted in `localStorage` (`waygate.sidebar.expanded`); brand `W` navigates to `/`.
+  - **Clean Top Header Bar (`TopPillNavBar`, `60px` height):** Compact `waygate` mark (`Link` to `/`) + `Search ⌘K` + conditional `ActiveRotationChip` + `LiveStatusPill` (`Live / Pause`) + `LangSwitcher` (`EN | RU`) + `Notifications` Bell (dynamic count badge when `> 0`) + `Admin` profile pill. Zero active-section pill or top sub-nav duplication.
   - **Asymmetric 12-Col Bento Grid:** `16px`–`20px` gutters, `24px` outer workspace padding (`max-width: 1600px`).
 - **Elevation & Focus:** Resting bento cards use surface contrast + `1px` hairline/gradient rims (`--shadow-none`); floating overlays (`Drawer`, `Dialog`, chart tooltip pill) use `0 16px 40px rgba(0, 0, 0, 0.68)` + `1px solid rgba(255,255,255,0.14)`. All interactive controls — including dropdown and radix menu items — display a visible `2px solid #9D86FF` (`2px` offset) `:focus-visible` ring.
 
@@ -330,15 +331,16 @@ All colors use `color-scheme: dark` and are exposed to Tailwind v4 via `@theme` 
 - **SSE Truthfulness (`GET /api/v1/events/stream`):** `15s` `metric_tick` updates `tabular-nums` cells and `TelemetryChart` in place; operators can pause/resume live updates via `LiveStatusPill`; `X-Waygate-Sync-Warning` triggers a persistent sync-divergence warning toast (`useSyncWarningToast`).
 
 #### F. Core Data Visualizations
-1. **Unified `TelemetryChart`, `KPICard`, `SegmentedQuotaBar`, `ProportionalBar`, `RingGauge`:**
-   - **`KPICard`:** Displays cluster-level totals on `S03` (`Active Nodes` with honest `Needs Attention`, `Cluster Throughput`, `Active Users`, `Active Subscriptions`) with split-weight numerals and top-right `↗` `BentoDrillButton`. Global cluster KPI cards are **decoupled** from the single-node telemetry chart (clicking a cluster KPI never secretly switches a single node's CPU/RAM series).
-   - **`TelemetryChart`:** Single shared chart component across `S03` and `S05` with an explicit node selector (on `S03`), metric tabs (`CPU % | Net Throughput | Active Users | RAM` on `S03`; dedicated single-metric or separate-axis cards on `S05`), **top-right range switcher (`1h | 6h | 24h | 7d`)** consistently positioned across every chart card, smooth SVG area paths (`#8B6EFF` / `#4FD1C5`), an honest **`Window Avg`** horizontal dashed reference line computed strictly over the returned window points (never a fabricated `"24h Baseline"`), non-colliding X-axis timestamps (`HH:mm` for `1h`/`6h`, `MM-DD HH:mm` for `24h`/`7d`), and a floating `#171721` tooltip comparing point value vs. `Window Avg`.
+1. **Unified `TelemetryChart`, Clickable `KPICard` (+ Total Traffic), `SegmentedQuotaBar`, `ProportionalBar`, `RingGauge`:**
+   - **Clickable `KPICard`:** Displays cluster-level totals on `S03` (`Active Nodes` with honest `Needs Attention`, `Cluster Throughput`, **`Total Traffic`** cumulative `traffic_used_bytes` across subscriptions, `Active Subscriptions`, and `Alerts & Attention`) with split-weight numerals. **Whole KPI cards and overview panels are clickable** with subtle border/surface hover lift and `:focus-visible` ring (removing tiny `↗` arrow buttons where the whole card navigates). Global cluster KPI cards remain **decoupled** from the single-node telemetry chart (clicking a cluster KPI navigates to its view and never secretly switches a single node's CPU/RAM series).
+   - **`TelemetryChart`:** Single shared chart component across `S03` and `S05` with an explicit tokenized Radix `Select` node selector (on `S03`), metric tabs (`CPU % | Net Throughput | Active Users | RAM` on `S03`; dedicated single-metric or separate-axis cards on `S05`), **top-right range switcher (`1h | 6h | 24h | 7d`)** consistently positioned across every chart card, smooth SVG area paths (`#8B6EFF` / `#4FD1C5`), an honest **`Window Avg`** horizontal dashed reference line computed strictly over the returned window points (never a fabricated `"24h Baseline"`), non-colliding X-axis timestamps (`HH:mm` for `1h`/`6h`, `MM-DD HH:mm` for `24h`/`7d`), and a floating `#171721` tooltip comparing point value vs. `Window Avg`.
    - **`SegmentedQuotaBar` & `ProportionalBar`:** `10`-cell horizontal pill meter for finite quotas (explicit `"Unlimited"` pill when `traffic_limit_bytes === 0` — never an empty bar), paired with `ProportionalBar` ratio strips and recessed `#0D0D14` `InsetMiniTile`s.
    - **`RingGauge`:** SVG donut (`<= 5` segments) with centered split-weight numeral + accessible legend. On `S03`, counts **managed nodes only** (`Xray + HAProxy`, excluding Gateways).
-2. **Deterministic Transit Patchbay (Multi-Hop Chain Topology):**
-   - Renders `1..16` ordered hops (`184px × 72px`, `12px` radius) inside a flat `#0D0D14` outer bay / `#13131D` hop capsules with uniform `1px` structural borders (`#FFFFFF14` / `#FFFFFF24`).
-   - Header shows a 1-line legend (`Entry Relay → Client Termination (Traffic Accounting) → Egress`). Each hop capsule carries an explicit top-header role tag: `Entry Relay`, `Client Termination · Billing` (paired with a small `#4FD1C5` dot/top accent strip on the first `xray` terminating hop), or `Egress`.
-   - Continuous `1.5px` SVG bus lines pass behind opaque ping pills (`wg0 · 4 ms ✓`, `auto · 19 ms ✓`, `Skipped`, `Timeout ✗`) with directional arrowheads (`▸` / `▾`), smooth cubic Bezier connectors across multi-row wraps (`WrappingPatchbay`), drag-and-drop hop assembly + keyboard `Move Up`/`Move Down` in `S06b`, and animated inline hop probe edge feedback (`ChainInlineProbe`, static under `prefers-reduced-motion`).
+2. **Deterministic Transit Patchbay & Interactive Chain Canvas (`S06c`):**
+   - Renders `1..16` ordered hops (`184px × 72px`, `12px` radius) inside a flat `#0D0D14` outer bay / `#13131D` hop capsules with uniform `1px` structural borders (`#FFFFFF14` / `#FFFFFF24`), hosted full-width on dedicated `S06c · Chain Detail` (`/chains/:id` & `/chains/new`).
+   - Header shows a 1-line legend (`Entry Relay → Client Termination (Traffic Accounting) → Egress`) paired with a **zoom toolbar (`− | 100% | + | Auto-Fit`)** that automatically scales down long chains (`5..16` hops) to keep the full graph visible.
+   - Each hop capsule carries an explicit top-header role tag: `Entry Relay`, `Client Termination · Billing` (paired with a small `#4FD1C5` dot/top accent strip on the first `xray` terminating hop), or `Egress`.
+   - **Full-card hop drag-and-drop** allows dragging anywhere on a hop capsule (not a tiny drag grip), paired with keyboard `Move Up`/`Move Down` controls. Continuous `1.5px` SVG bus lines pass behind opaque ping pills (`wg0 · 4 ms ✓`, `auto · 19 ms ✓`, `Skipped`, `Timeout ✗`) with directional arrowheads (`▸` / `▾`), smooth cubic Bezier connectors (`WrappingPatchbay`), and **inline probe failure visualization** highlighting the exact broken hop/edge directly on the diagram with a crimson break icon and error callout (static under `prefers-reduced-motion`).
 3. **Subscription Delivery Hero Card (`S10` / `P01`) & 5-Step IP Rotation Track (`S12`):**
    - `SubscriptionDeliveryCard` uses `--bg-hero-gradient` + `--border-hero-gradient`, split-weight quota readout, white-backed `160×160` QR frame inside the `480px` Subscription Delivery Drawer, and pill format switcher (`VLESS | sing-box | Clash | HTML | JSON` + `?format=xray`/`xray-json` direct links).
    - `RotationStepper` highlights the active stage in `#5B40DF → #6D4FF2` with `old → new` `JetBrains Mono` IP diff and persistent `Rollback Rotation` guard.
@@ -347,11 +349,11 @@ All colors use `color-scheme: dark` and are exposed to Tailwind v4 via `@theme` 
 
 ### 4.3 FigCraft Design File Structure (`01 · Art Direction` through `05 · Responsive & States`)
 
-The FigCraft Doc 1 (`waygate_m1`) tokens, Brand Logo Spec, typography, vector icons, components, and desktop/mobile screens are organized across five pages:
+The FigCraft Doc 1 (`waygate-redesign`) tokens, Brand Logo Spec, typography, vector icons, components, and desktop/mobile screens are organized across five pages:
 - **`Page 01 · 01 · Art Direction`:** 4-direction comparison (`A/B/C/D`) + Direction D Moodboard.
 - **`Page 02 · 02 · Foundations & Icons`:** `Waygate / Tokens` (`VariableCollectionId:1` including 4-tier button tokens and `--focus-ring`), text styles (`Space Grotesk` + `Quicksand` + `JetBrains Mono`), Brand Logo Spec, responsive shells (`1440 → 1024 → 390`), and `00 · Icons` vector library.
-- **`Page 03 · 03 · Components`:** Reusable component sets for `AppShell` (`FloatingIconRail` + `TopPillNavBar` with `LiveStatusPill`, `LangSwitcher`, dynamic Bell badge), `NotificationsCenter`, 4-tier `Button`, `Tabs`, `SegmentedControl`, `Dialog` vs `Drawer`, `StatusBadge`, placeholder-only `IngressConfigForm`, `DataTable`, `KPICard`, `BentoDrillButton`, `InsetMiniTile`, `ProportionalBar`, `SubHeaderStrip`, unified `TelemetryChart` (`Window Avg`), `SegmentedQuotaBar`, `RingGauge`, `RecentAuditCard`, `CodeDiffWorkbench`, `TransitPatchbay` / `WrappingPatchbay`, `RotationStepper`, and `SubscriptionDeliveryCard`.
-- **`Page 04 · 04 · Core Screens (Desktop)`:** Desktop artboards for `S00`, `S01`, `S02`, `S03`, `S03b`, `S04b · Cores & Templates`, `S05`, `S06`, `S06b`, `S08 / S10`, `S11`, `S12`, and `P01` (annotated as server-rendered reference).
+- **`Page 03 · 03 · Components`:** Reusable component sets for `AppShell` (expandable `FloatingIconRail` `64px ↔ 220px` + clean `TopPillNavBar` with `LiveStatusPill`, `LangSwitcher`, dynamic Bell badge), `NotificationsCenter`, 4-tier `Button`, custom tokenized Radix **`Select`**, `Tabs`, `SegmentedControl`, `Dialog` vs `Drawer`, `StatusBadge`, placeholder-only `IngressConfigForm`, `DataTable`, clickable `KPICard`, `InsetMiniTile`, `ProportionalBar`, clean `SubHeaderStrip` (detail breadcrumbs only), unified `TelemetryChart` (`Window Avg`), `SegmentedQuotaBar`, `RingGauge`, `RecentAuditCard`, `CodeDiffWorkbench`, `TransitPatchbay` / `WrappingPatchbay`, `RotationStepper`, and `SubscriptionDeliveryCard`.
+- **`Page 04 · 04 · Core Screens (Desktop)`:** Desktop artboards for `S00`, `S01`, `S02`, `S03` (with Total Traffic + clickable panels), `S03b`, `S05` (Xray Core Form + Core Driver switcher), `S05b` (Overview Telemetry), `S05c` (HAProxy Core Form), `S06` (pure Chains list + `Probe All`), **`S06c · Chain Detail & Live Canvas`**, `S08 / S10` (per-sub IP summary + multi-chip `Online IPs`), `S11`, `S12`, `S17`, and `P01` (annotated as server-rendered reference). *(Standalone `S04b · Cores & Templates` removed in Round 2.)*
 - **`Page 05 · 05 · Responsive & States`:** Tablet (`1024px`) frames (`S05`, `S06`), Mobile (`390×844`) compact summary-card frames (`S03`, `S04`, `S06`, `S08/S10`), and state frames (Loading/Empty, Errors/Guards, `S06` Motion, `S00` Error/Mobile, `S03` Notifications Mobile/Empty).
 
 ---
@@ -362,9 +364,10 @@ The FigCraft Doc 1 (`waygate_m1`) tokens, Brand Logo Spec, typography, vector ic
    - Range switcher (`1h | 6h | 24h | 7d`) sits consistently in the **top-right** of every chart header.
    - Reference line and tooltip deltas compare against **`Window Avg`** (mean of the points returned for the selected range) rather than a fabricated historical baseline.
    - `24h` and `7d` X-axis labels include dates (`MM-DD HH:mm`) so start and end ticks never collide.
-2. **Single Primary CTA & Uniform Top-Right `↗` Drill-Down (`SubHeaderStrip`, `BentoDrillButton`):**
-   - Each page header and active form allows **at most one `Primary` gradient CTA** (`+ Add Node`, `+ Create Chain`, `Save & Apply`). `Filters`, `Run IP Checks`, `Sync`, `Restart`, `Edit`, and `Probe` use `Secondary` or `Ghost` tiers.
-   - Navigable bento cards mount a uniform `32×32px` circular `BentoDrillButton` (`↗`, `44×44px` hit target on `<768px` mobile) with an explicit destination `aria-label`.
+2. **Single Primary CTA, Whole-Card Clickability & Always-Visible Inline Filters (`SubHeaderStrip`, `KPICard`, `Select`):**
+   - Each page header and active form allows **at most one `Primary` gradient CTA** (`+ Add Node`, `+ Create Chain`, `Save & Apply`). `Run IP Checks`, `Probe All`, `Sync`, `Restart`, `Edit`, and `Probe Chain` use `Secondary` or `Ghost` tiers.
+   - **Whole-card clickability:** Navigable KPI cards, overview panels, and node rows/cards are directly clickable (subtle border/surface hover lift + `:focus-visible` ring), removing tiny `↗` arrow buttons where the whole card navigates.
+   - **Clean inline filters & custom `Select`:** Toggleable `Filters (N)` header buttons are replaced with compact, always-visible inline filter strips (search input + status pills + tokenized Radix `Select` + conditional `Reset` ghost button only when active).
 3. **Structured Bento Density (`InsetMiniTile`, `ProportionalBar`, `TwoLineEntityCell`):**
    - Recessed `#0D0D14` `12px`-radius `InsetMiniTile` summaries and `ProportionalBar` ratio strips group related stats cleanly without decorative dot strips.
-   - Tables use `TwoLineEntityCell` (line 1: primary entity name in `Table/13 Medium` `#F8FAFC`; line 2: monospace RFC 5737 IPv4/wg0 or UUID in `Mono/12` `#A0A4B8`), collapsing on mobile `390×844` into compact 2–3 line summary cards (`Name + Core + Status` + IP/port) with `>= 44×44px` hit areas.
+   - Tables use `TwoLineEntityCell` (line 1: primary entity name in `Table/13 Medium` `#F8FAFC`; line 2: monospace RFC 5737 IPv4/wg0 or UUID in `Mono/12` `#A0A4B8`), collapsing on mobile `390×844` into compact 2–3 line clickable summary cards (`Name + Core + Status` + IP/port) with `>= 44×44px` hit areas.

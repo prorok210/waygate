@@ -1,6 +1,6 @@
 # 10 — Backend-to-UI Traceability Mapping
 
-This document maps every `waygate` backend surface (all **71 `/api/v1/*` Admin routes** / **95 HTTP method+path operations**, `/api/*` fallback, isolated **Subscription listener**, **12 `/agent/v1/*` mTLS operations**, DTOs, auth/guardrails, background workers, SSE events, sync warning headers, and HTTP error taxonomy) to the UI screens (`S00`–`S17`, including `S04b · Cores & Templates`, `Global Shell`, `Notifications Center`, and server-rendered `P01`).
+This document maps every `waygate` backend surface (all **71 `/api/v1/*` Admin routes** / **95 HTTP method+path operations**, `/api/*` fallback, isolated **Subscription listener**, **12 `/agent/v1/*` mTLS operations**, DTOs, auth/guardrails, background workers, SSE events, sync warning headers, and HTTP error taxonomy) to the UI screens (`S00`–`S17`, including `S06c · Chain Detail`, `Global Shell`, `Notifications Center`, and server-rendered `P01`). *(Standalone `S04b · Cores & Templates` `/cores` was removed in Round 2.)*
 
 **Status Legend**:
 - **Confirmed**: Directly backed by Go source, SQLite migrations, or `docs/openapi.yaml`.
@@ -36,8 +36,8 @@ This document maps every `waygate` backend surface (all **71 `/api/v1/*` Admin r
 
 | # | Route Pattern | Method(s) | Auth / CSRF / Guardrail | Request / Response DTOs | Screen ID / UI Surface | Status |
 |---|---|---|---|---|---|---|
-| 17 | `/api/v1/cores` | `GET` | Session | `ListEnvelope[CoreSpecDTO]` | `S04b` (`Cores & Templates` `/cores`), `S04` (Onboarding), `S05?tab=config` (Driver schema) | Confirmed |
-| 18 | `/api/v1/nodes` | `GET`, `POST` | Session (+ CSRF on `POST`) | Query `enabled`; `ListEnvelope[NodeDTO]` / `createNodeRequest` → `NodeDTO` (`201`) | `S03`, `S04` Nodes Inventory, `S06` (Chain context), `S06b` (Hop picker), `S12`, `S13` | Unresolved (see §6 #2: `POST/PATCH /nodes` rejects `ws`/`grpc`/`httpupgrade`; UI chains `PUT /nodes/{id}/config`) |
+| 17 | `/api/v1/cores` | `GET` | Session | `ListEnvelope[CoreSpecDTO]` | `S04` (Onboarding), `S05?tab=config` (Per-node `core_type` switcher & driver schema) | Confirmed |
+| 18 | `/api/v1/nodes` | `GET`, `POST` | Session (+ CSRF on `POST`) | Query `enabled`; `ListEnvelope[NodeDTO]` / `createNodeRequest` → `NodeDTO` (`201`) | `S03`, `S04` Nodes Inventory, `S06` (Chain context), `S06c` (Hop picker), `S12`, `S13` | Unresolved (see §6 #2: `POST/PATCH /nodes` rejects `ws`/`grpc`/`httpupgrade`; UI chains `PUT /nodes/{id}/config`) |
 | 19 | `/api/v1/nodes/reality-keygen` | `POST` | Session + CSRF (`no-store`) | `{}` → `RealityKeypairDTO` | `S04` (Onboarding), `S05` (Edit REALITY keys) | Confirmed |
 | 20 | `/api/v1/nodes/{id}` | `PATCH`, `DELETE` | Session + CSRF (`409` if breaks/used by chain) | `patchNodeRequest` → `NodeDTO` / `OKResponse` (Note: **no `GET`** on `/nodes/{id}`) | `S04` (Quick toggle/delete), `S05` (Settings/Providers), `S13` (Rebind) | Confirmed (no `GET /nodes/{id}`; use `/detail`) |
 | 21 | `/api/v1/nodes/{id}/hostinfo` | `GET` | Session (`502` on agent err) | `NodeHostInfoDTO` | `S05?tab=host` Host & OS Diagnostics | Confirmed |
@@ -57,7 +57,7 @@ This document maps every `waygate` backend surface (all **71 `/api/v1/*` Admin r
 |---|---|---|---|---|---|---|
 | 31 | `/api/v1/users` | `GET`, `POST` | Session (+ CSRF on `POST`) | Query `status`, `search`; `ListEnvelope[UserDTO]` / `createUserRequest` → `UserDetailDTO` (`201`) | `S08` Users & Subscriptions (unified `/users`) | Confirmed |
 | 32 | `/api/v1/users/{id}` | `GET`, `PATCH`, `DELETE` | Session (+ CSRF on `PATCH`/`DELETE`) | `UserDetailDTO` / `patchUserRequest` → `UserDTO` / `OKResponse` | `S09` User Detail & Subscriptions | Confirmed |
-| 33 | `/api/v1/subscriptions` | `GET`, `POST` | Session (+ CSRF on `POST`) | Query `user_id`, `status`; `ListEnvelope[SubscriptionDTO]` / `createSubscriptionRequest` → `SubscriptionDTO` (`201`) | `S08` (expandable nested Subscriptions under User row via `?user_id={id}` + `+ Add Subscription`), `S09`, `S10` (`/subscriptions`) | Confirmed |
+| 33 | `/api/v1/subscriptions` | `GET`, `POST` | Session (+ CSRF on `POST`) | Query `user_id`, `status`; `ListEnvelope[SubscriptionDTO]` / `createSubscriptionRequest` → `SubscriptionDTO` (`201`) | `S03` (**Total Traffic** cumulative `traffic_used_bytes`), `S08` (expandable nested Subscriptions under User row via `?user_id={id}` + `+ Add Subscription`), `S09`, `S10` (`/subscriptions`) | Confirmed |
 | 34 | `/api/v1/subscriptions/{id}` | `GET`, `PATCH`, `DELETE` | Session (+ CSRF on `PATCH`/`DELETE`) | `SubscriptionDTO` (live quota/expiry re-eval) / `patchSubscriptionRequest` | `S08` (nested row `Edit`), `S09`, `S10` | Confirmed |
 | 35 | `/api/v1/subscriptions/{id}/rotate-token` | `POST` | Session + CSRF | — → `SubscriptionDTO` | `S08` (nested row `Rotate Token`) & `S10` (`480px` Delivery Drawer) | Confirmed |
 | 36 | `/api/v1/subscriptions/{id}/subscription` | `GET` | Session (`409 subscription_inactive` if inactive) | `SubscriptionPreviewDTO` (`sub_url`, `formats{5}`, `qr_svg`) | `S08` / `S10` (`480px` Subscription Delivery Drawer via `Delivery / QR`) | Unresolved (see §6 #4: omits `xray`/`xray-json` key in `formats`) |
@@ -66,12 +66,12 @@ This document maps every `waygate` backend surface (all **71 `/api/v1/*` Admin r
 
 | # | Route Pattern | Method(s) | Auth / CSRF / Guardrail | Request / Response DTOs | Screen ID / UI Surface | Status |
 |---|---|---|---|---|---|---|
-| 37 | `/api/v1/gateways` | `GET`, `POST` | Session (+ CSRF on `POST`; SSRF checks) | `ListEnvelope[GatewayDTO]` / `createGatewayRequest` → `GatewayDTO` (`201`) | `S06` (Topology labels), `S06b` (Hop & egress picker), `S07` External Gateways | Confirmed |
+| 37 | `/api/v1/gateways` | `GET`, `POST` | Session (+ CSRF on `POST`; SSRF checks) | `ListEnvelope[GatewayDTO]` / `createGatewayRequest` → `GatewayDTO` (`201`) | `S06` (Inventory metadata), `S06c` (Hop & egress picker + Canvas labels), `S07` External Gateways | Confirmed |
 | 38 | `/api/v1/gateways/{id}` | `GET`, `PATCH`, `DELETE` | Session (+ CSRF; `409` if referenced by chain) | `GatewayDTO` / `patchGatewayRequest` / `OKResponse` | `S07` External Gateways | Confirmed |
 | 39 | `/api/v1/gateways/{id}/probe` | `POST` | Session + CSRF (`502` probe fail) | `probeGatewayRequest` (`node_id`, `probe_url`) → `upstream.ProbeResult` | `S07` (Probe Modal) | Confirmed |
-| 40 | `/api/v1/chains` | `GET`, `POST` | Session (+ CSRF; fail-closed reconcile + rollback) | `ListEnvelope[ChainDTO]` / `createChainRequest` → `ChainDTO` (`201`) | `GET` → `S06` Chains (Inventory & Topology Viewer), `S10` (Chain assignment); `POST` → `S06b` Create Chain (Hop Composer + `Create & Reconcile`) | Confirmed |
-| 41 | `/api/v1/chains/{id}` | `GET`, `PATCH`, `DELETE` | Session (+ CSRF; fail-closed reconcile + rollback) | `ChainDTO` / `patchChainRequest` / `OKResponse` | `S06` Chains (Selected Topology Viewer, Edit Composer & Delete) | Confirmed |
-| 42 | `/api/v1/chains/{id}/probe` | `POST` | Session + CSRF | `probeChainRequest` (`probe_url`) → `ChainProbeResult` | `S06` Chains (Stepwise Hop Probe Table & `TransitPatchbay` Ping Pills) | Confirmed |
+| 40 | `/api/v1/chains` | `GET`, `POST` | Session (+ CSRF; fail-closed reconcile + rollback) | `ListEnvelope[ChainDTO]` / `createChainRequest` → `ChainDTO` (`201`) | `GET` → `S06` Chains (Pure Inventory List), `S10` (Chain assignment); `POST` → `S06c` Chain Detail (`/chains/new` Interactive Canvas + `Create & Reconcile`) | Confirmed |
+| 41 | `/api/v1/chains/{id}` | `GET`, `PATCH`, `DELETE` | Session (+ CSRF; fail-closed reconcile + rollback) | `ChainDTO` / `patchChainRequest` / `OKResponse` | `S06c` Chain Detail (`/chains/:id` Interactive Canvas, Inline Edit & Delete) & `S06` (Row Overflow Delete) | Confirmed |
+| 42 | `/api/v1/chains/{id}/probe` | `POST` | Session + CSRF | `probeChainRequest` (`probe_url`) → `ChainProbeResult` | `S06` Chains (`Probe All` live table status) & `S06c` Chain Detail (Inline Broken-Edge Canvas Visualization & Stepwise Hop Probe Table) | Confirmed |
 
 ### 1.5 Metrics, Alerts, Mutes & Security Webhook (Routes 43–51)
 
@@ -107,7 +107,7 @@ This document maps every `waygate` backend surface (all **71 `/api/v1/*` Admin r
 
 | # | Route Pattern | Method(s) | Auth / CSRF / Guardrail | Request / Response DTOs | Screen ID / UI Surface | Status |
 |---|---|---|---|---|---|---|
-| 63 | `/api/v1/settings` | `GET`, `PUT` | Session (+ CSRF on `PUT`) | `CoreSettingsDTO` / `UpdateCoreSettingsRequest` | `S04b` (`Cores & Templates` summary), `S17?tab=core` | Confirmed |
+| 63 | `/api/v1/settings` | `GET`, `PUT` | Session (+ CSRF on `PUT`) | `CoreSettingsDTO` / `UpdateCoreSettingsRequest` | `S17?tab=core` (`Settings → Core & Templates`) | Confirmed |
 | 64 | `/api/v1/settings/general` | `GET`, `PUT` | Session (+ CSRF on `PUT`) | `GeneralSettingsDTO` | `S17?tab=general` | Confirmed |
 | 65 | `/api/v1/settings/telegram` | `GET`, `PUT` | Session (+ CSRF on `PUT`) | `TelegramSettingsDTO` / `UpdateTelegramSettingsRequest` | `S17?tab=telegram` | Confirmed |
 | 66 | `/api/v1/settings/subscription-page` | `GET`, `PUT` | Session (+ CSRF on `PUT`; XSS/CSP check) | `SubscriptionPageSettingsDTO` | `S17?tab=sub-page` | Confirmed |
@@ -139,14 +139,14 @@ Browser clients **never** connect directly to `/agent/v1/*`; every operation is 
 | 2 | `GET /agent/v1/metrics` | `MetricsResponse` | Background Metrics Collector (15s) | `S03`, `S05`, `S08`, `S10` (CPU/RAM/Net/Disk/Load, `traffic_used_bytes`, `connected_ip`) | Confirmed |
 | 3 | `GET /agent/v1/hostinfo` | `HostInfoResponse` | `GET /api/v1/nodes/{id}/hostinfo` | `S05?tab=host` | Confirmed |
 | 4 | `GET /agent/v1/core/config` | `GetCoreConfigResponse` | `GET /api/v1/nodes/{id}/config` | `S05?tab=config` (`deployed_config`, `deployed_hash`, `in_sync`) | Confirmed |
-| 5 | `PUT /agent/v1/core/config` | `ApplyCoreConfigRequest` → `ApplyCoreConfigResponse` | `PUT /api/v1/nodes/{id}/config` (`apply: true`), `POST .../sync`, Chain Reconcile (`POST /chains` / `PATCH /chains/{id}`), IP Cutover/Rollback | `S05?tab=config`, `S06`, `S06b`, `S12` (`applied`, `apply_error`, `rolled_back`) | Confirmed |
+| 5 | `PUT /agent/v1/core/config` | `ApplyCoreConfigRequest` → `ApplyCoreConfigResponse` | `PUT /api/v1/nodes/{id}/config` (`apply: true`), `POST .../sync`, Chain Reconcile (`POST /chains` / `PATCH /chains/{id}`), IP Cutover/Rollback | `S05?tab=config`, `S06c`, `S12` (`applied`, `apply_error`, `rolled_back`) | Confirmed |
 | 6 | `POST /agent/v1/core/validate` | `ValidateCoreConfigRequest` → `ValidateCoreConfigResponse` | `POST /api/v1/nodes/{id}/config/validate` (`dry_run_agent: true`) | `S05?tab=config` (`agent_checked`, `agent_valid`, `agent_error`) | Confirmed |
 | 7 | `POST /agent/v1/core/restart` | `RestartCoreRequest` → `RestartCoreResponse` | `POST /api/v1/nodes/{id}/restart` | `S04`, `S05` | Confirmed |
 | 8 | `PUT /agent/v1/xray/config` | `ApplyConfigRequest` → `ApplyConfigResponse` | Legacy agent fallback during config push | `S04`, `S05` (transparent fallback) | Confirmed |
 | 9 | `POST /agent/v1/xray/users/sync` | `SyncUsersRequest` → `SyncUsersResponse` | `POST /nodes/{id}/sync`, user/sub mutations, chain reconcile | `S05`, `S08`–`S10` (transparent cluster sync) | Confirmed |
 | 10 | `POST /agent/v1/xray/restart` | `RestartResponse` | Legacy agent fallback on `POST /nodes/{id}/restart` | `S04`, `S05` (transparent fallback) | Confirmed |
-| 11 | `POST /agent/v1/probe/upstream` | `ProbeUpstreamRequest` → `ProbeUpstreamResponse` | `POST /api/v1/gateways/{id}/probe`, `POST /api/v1/chains/{id}/probe` | `S06`, `S07` | Confirmed |
-| 12 | `POST /agent/v1/probe/transit` | `ProbeTransitRequest` → `ProbeTransitResponse` | `POST /api/v1/chains/{id}/probe` | `S06` | Confirmed |
+| 11 | `POST /agent/v1/probe/upstream` | `ProbeUpstreamRequest` → `ProbeUpstreamResponse` | `POST /api/v1/gateways/{id}/probe`, `POST /api/v1/chains/{id}/probe` | `S06`, `S06c`, `S07` | Confirmed |
+| 12 | `POST /agent/v1/probe/transit` | `ProbeTransitRequest` → `ProbeTransitResponse` | `POST /api/v1/chains/{id}/probe` | `S06`, `S06c` | Confirmed |
 
 ---
 

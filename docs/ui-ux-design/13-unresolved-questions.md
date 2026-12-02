@@ -94,9 +94,9 @@ Each item below documents an observed backend/spec mismatch, missing API capabil
 
 ## Part B — Open Product & UX Decisions (For Owner Sign-Off)
 
-### UQ-08 · `S03` Cluster Overview Telemetry & Decoupled KPI Design *(RESOLVED)*
+### UQ-08 · `S03` Cluster Overview Telemetry & Decoupled Clickable KPI Design *(RESOLVED)*
 - **Context:** `GET /api/v1/metrics/timeseries` requires a single `node_id` parameter (there is no cluster-wide aggregated timeseries endpoint and no historical `24h` baseline field).
-- **Decision (Resolved):** `S03` renders **4 decoupled cluster-level KPIs** (`Active Nodes` with honest `Needs Attention` count for `!xray_up || last_error !== "" || apply_error`, `Cluster Throughput` RX/TX, `Active Subscriptions`, `Alerts`), a **single-node `TelemetryChart`** with an explicit node selector + metric tabs + top-right range switcher (`1h | 6h | 24h | 7d`) + honest **`Window Avg`** reference line (never a fabricated `"24h Baseline"` and never secretly triggered by clicking cluster KPI cards), a nodes-only **`RingGauge`**, **`Live Fleet`** with verbatim `last_error` banners, **`Recent Alert Transitions`** (`GET /api/v1/alerts/events?limit=15`, firing + resolved), and **`Recent Audit Activity`** (`GET /api/v1/audit?limit=5`).
+- **Decision (Resolved):** `S03` renders **clickable decoupled cluster-level KPIs** (`Active Nodes` with honest `Needs Attention` count for `!xray_up || last_error !== "" || apply_error`, `Cluster Throughput` RX/TX, **`Total Traffic`** cumulative `traffic_used_bytes` across subscriptions, `Active Subscriptions`, `Alerts & Attention` — whole card clickable without tiny `↗` buttons), a **single-node `TelemetryChart`** with an explicit Radix `Select` node selector + metric tabs + top-right range switcher (`1h | 6h | 24h | 7d`) + honest **`Window Avg`** reference line (never a fabricated `"24h Baseline"` and never secretly triggered by clicking cluster KPI cards), a clickable nodes-only **`RingGauge`**, clickable **`Live Fleet`** rows with verbatim `last_error` banners, **`Recent Alert Transitions`** (`GET /api/v1/alerts/events?limit=15`, firing + resolved), and clickable **`Recent Audit Activity`** (`GET /api/v1/audit?limit=5`).
 
 ### UQ-09 · `S17?tab=sub-page` Sandboxed Preview Viewport Controls
 - **Context:** `POST /api/v1/settings/subscription-page/preview` returns rendered `html` + `csp` for `P01`, which end-users primarily view on mobile phones (`390px`) as well as desktop browsers.
@@ -115,8 +115,15 @@ Each item below documents an observed backend/spec mismatch, missing API capabil
 - **Question:** When an operator previews a subscription in `S10` (`SubscriptionDeliveryCard`) whose `singbox` format fails or warns, should `S10` also highlight the specific chain/node transport causing incompatibility on the subscription detail header?
 - **Recommended Answer:** Yes — render a `Warning` `InlineAlertBanner` inside the `Sing-Box` preview tab naming the affected transport and linking to `S05?tab=config`.
 
-### UQ-12 · Design System Redesign & Legacy Feature Parity Sync *(RESOLVED)*
-- **Decision (Resolved):** All specification documents (`01`–`13` + `README.md`) and FigCraft Doc 1 (`waygate_m1`) are aligned to Direction D (Dark Obsidian Bento) with: 4-tier `Button` hierarchy + `#9D86FF` focus ring + strict `0/8/12/16/20/9999px` radii; Tailwind v4 `@theme` + `token-lint`; shared `Tabs`, `SegmentedControl`, `Dialog`, `Drawer`, and unified `TelemetryChart` (`Window Avg`); EN/RU localization (`I18nProvider` + `LangSwitcher`); interactive `LiveStatusPill` (`Live / Pause`) + `useSyncWarningToast`; honest `S03` Overview (`Needs Attention` + `last_error`, firing+resolved alerts, `Recent Audit Activity`); `S04b · Cores & Templates` (`/cores`); specialized Xray/HAProxy `NodeCoreForm` + `NodeCoreJsonEditor` (`Format JSON`); drag-and-drop `ChainPuzzleBuilder` + `ChainInlineProbe`; placeholder-only Gateway `IngressConfigForm`; mobile `390px` compact summary cards + `>= 44×44px` hit areas; and explicit confirmation that `P01` is server-rendered (`internal/sub/html.go`) outside `web-v2/` SPA routes.
+### UQ-12 · Design System Redesign & Round-2 UX Polish Sync *(RESOLVED)*
+- **Decision (Resolved):** All specification documents (`01`–`13` + `README.md`) and FigCraft Doc 1 (`waygate-redesign`) are aligned to Direction D (Dark Obsidian Bento) including all Round-2 UX refinements:
+  - Explicitly expandable `FloatingIconRail` (`64px ↔ 220px`, persisted in `localStorage` `waygate.sidebar.expanded`, brand `W` → `/`) with **zero duplicate top navigation** (active-section pill removed from `TopPillNavBar`; `InfraSubContext` and `Users | Subscriptions` sub-context bars removed from `SubHeaderStrip`; breadcrumbs on detail/nested routes only).
+  - Removal of standalone `S04b · Cores & Templates` (`/cores` redirects to `/settings?tab=core`); global client templates stay in `Settings → Core & Templates`, and per-node `core_type` (`xray` ↔ `haproxy`) switching lives directly in `S05 · Node Detail`.
+  - Whole-card clickable KPIs, overview panels, and node rows (removing tiny `↗` arrow buttons where the whole card navigates) + **Total Traffic** card on `S03 · Overview`.
+  - `S06 · Chains` simplified to a pure inventory list + **`Probe All`** (live per-chain table status, bottom expanded preview removed) linking into dedicated full-width **`S06c · Chain Detail`** (`/chains/:id` & `/chains/new`) with inline editing, full-card hop drag-and-drop, zoom controls (`− / 100% / + / Auto-Fit`) with automatic scale-down on long chains, and inline broken-hop/edge probe failure visualization.
+  - Tokenized custom Radix **`Select`** (`common/ui/Select.tsx`) replacing all native HTML `<select>` controls, and always-visible inline filter strips (search + status pills + Radix `Select` + conditional `Reset`) replacing toggleable `Filters` header buttons.
+  - Per-subscription IP summary (`IP — subscription`) on Users and multi-chip **`Online IPs`** on Subscriptions.
+  - Explicit confirmation that `P01` is server-rendered (`internal/sub/html.go`) outside `web-v2/` SPA routes.
 
 ---
 
@@ -130,3 +137,46 @@ Each item below documents an observed backend/spec mismatch, missing API capabil
 - **Suggested Backend / Spec Resolution:**
   - Extend `CoreSpec` / `XrayCoreConfig` and `nodes` schema if structured managed node inbounds for `Shadowsocks`, `VMess`, or `Trojan` are promoted beyond `external_gateways` and `raw` JSON.
 - **Decision Prompt for Owner:** Keep `Shadowsocks`, `VMess`, and `Trojan` scoped to `external_gateways` + `raw` Xray JSON for v1, or schedule multi-protocol managed node inbound support in `CoreSpec`?
+
+---
+
+## Part C — Deferred Backend + UI Follow-Up Specifications (Next PR — Out of Scope for PR #164)
+
+The two capabilities below require coordinated Go control-plane (`waygated`), SQLite migration, `waygate-agent` mTLS endpoint, and `web-v2/` UI work. They are explicitly **deferred out of PR #164** (which keeps Go packages untouched) and specified here as the baseline for the dedicated next backend+UI PR.
+
+### UQ-14 · Nodeless Core Onboarding (`core_type: none`) & Remote Core Install / Reinstall Endpoints
+- **Product Motivation:**
+  - Operators often provision a fresh Linux host with `waygate-agent` over WireGuard (`wg0`) before deciding whether that host will run `xray` or `haproxy` (or before installing/upgrading the core binary). Today `POST /api/v1/nodes` requires a concrete `core_type` (`xray` | `haproxy`) and assumes the core service is already provisioned out-of-band (e.g., via Ansible).
+- **Target Backend & Agent Contract (Next PR):**
+  1. **Schema & Core State:**
+     - Extend `nodes.core_type` check constraint / domain enum to accept `"none"` (connected host with `waygate-agent` healthy, host telemetry/mTLS active, **zero proxy core installed**, excluded from chain hop pickers until a core is installed).
+     - Expose `installed_cores` / `core_install_state` (`not_installed` | `installing` | `installed` | `failed`) and `core_version` in `GET /agent/v1/health` and `NodeDetailDTO`.
+  2. **Agent mTLS Endpoints (`waygate-agent` `:9223`):**
+     - `POST /agent/v1/core/install` (`{core_type: "xray"|"haproxy", version?: string, force_reinstall?: bool}`) — fail-closed verified binary/package installation + systemd unit validation + rollback to previous binary on failure.
+     - `POST /agent/v1/core/uninstall` (optional, blocked if node belongs to an enabled chain).
+  3. **Control-Plane REST Endpoints (`waygated`):**
+     - `POST /api/v1/nodes/{id}/core/install` and `POST /api/v1/nodes/{id}/core/reinstall` (Session + CSRF, audited via `node.core_install` / `node.core_reinstall`, emitting SSE `node_status` progress/completion and failing closed with `409` if switching away from an in-use chain core).
+- **Target UI Integration (`S04` & `S05`):**
+  - `S04` Onboarding Drawer allows registering an agent-only host (`core_type: "none"`) with immediate mTLS health & `hostinfo` visibility.
+  - `S05 · Node Detail` (`?tab=config`) renders a clean **Install Core** empty state (`Install Xray (VLESS)` / `Install HAProxy (L4)`) when `core_type === "none"`, and adds a guarded **Reinstall / Switch Core** action with version display and in-flight progress feedback once installed.
+- **Current PR #164 Behavior:**
+  - `S05 · Node Detail` provides per-node `core_type` (`xray` ↔ `haproxy`) switching backed by existing `PUT /api/v1/nodes/{id}/config` and `GET /api/v1/cores`, without fabricating install/reinstall endpoints.
+
+---
+
+### UQ-15 · Multi-IP per Subscription (`online_ips: string[]`) & Persistent SQLite IP Activity History (`GET /api/v1/users/{id}/ip-logs`)
+- **Product Motivation:**
+  - A single subscription profile is frequently active on multiple devices or dual-stack/roaming IPs simultaneously, and operators need historical visibility into *which IP connected under which subscription and when* to investigate credential sharing or abuse. Today `ConnectedIPTracker` is in-memory only and exposes a single transient `connected_ip` string.
+- **Target Backend & Agent Contract (Next PR):**
+  1. **Agent Multi-IP Reporting (`waygate-agent`):**
+     - Extend `GET /agent/v1/metrics` to return per-subscription active client IP lists (`active_ips_by_email: map[string][]string`, retaining RFC 5737 / IPv4 & IPv6 normalization and bounded cardinality per subscription).
+  2. **Control-Plane DTOs (`waygated`):**
+     - Add `online_ips: string[]` to `SubscriptionDTO` (keeping `connected_ip` for backward compatibility if needed) and per-subscription summaries on `UserDTO` / `UserDetailDTO`.
+  3. **Persistent SQLite IP Activity History:**
+     - Add a new SQLite migration (e.g., `subscription_ip_logs` table with `id`, `user_id`, `subscription_id`, `node_id`, `ip`, `first_seen_at`, `last_seen_at`, pruned on a configurable retention window matching `metrics_retention_days`).
+     - Register `GET /api/v1/users/{id}/ip-logs` (Session auth, query filters: `subscription_id?`, `ip?`, `limit` `1..500`, `offset` `>= 0` using `limit+1` probing consistent with `/audit`), returning `ListEnvelope[UserIPLogDTO]` (`subscription_id`, `subscription_name`, `node_id`, `node_name`, `ip`, `first_seen_at`, `last_seen_at`).
+- **Target UI Integration (`S08`, `S09`, `S10`):**
+  - `S08` Users & `S09` User Detail already present per-subscription IP summaries (`IP — subscription`) and `S09` will add an expandable/tabbed **IP Activity Log** table wired directly to `GET /api/v1/users/{id}/ip-logs`.
+  - `S08` Nested Subscriptions & `S10` Subscriptions already render **`Online IPs`** as a multi-chip list so switching from the single transient `connected_ip` fallback to `online_ips: string[]` requires zero layout rework.
+- **Current PR #164 Behavior:**
+  - UI renders the Round-2 `IP — subscription` summary on Users and multi-chip `Online IPs` on Subscriptions derived cleanly from existing `SubscriptionDTO` / `UserDTO` fields without calling non-existent endpoints.

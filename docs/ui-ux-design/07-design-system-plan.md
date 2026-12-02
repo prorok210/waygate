@@ -9,12 +9,12 @@
 
 ## 1. Unified Shell Geometry & Layout Reconciliation
 
-Direction D unifies all authenticated screens (`S03`–`S17`, including `S04b · Cores & Templates`) under a compact floating-rail + top-pill-bar bento shell (`64px` / `60px` / asymmetric `12-col` grid).
+Direction D unifies all authenticated screens (`S03`–`S17`, including `S06c · Chain Detail`, with standalone `S04b` removed in Round 2) under an expandable floating sidebar + clean top utility bar bento shell (`64px ↔ 220px` / `60px` / asymmetric `12-col` grid) with **zero duplicate top navigation**.
 
 | Structural Region | Desktop (`>= 1280px`) | Tablet (`768px–1279px`) | Mobile (`< 768px`, tested at `390×844`) |
 |---|---|---|---|
-| **Floating Left Icon Rail** *(Sole Primary Nav)* | `64px` floating capsule (`12px` outer inset, `20px` radius, `1px` rim), expandable to `220px` label flyout on hover/toggle | `64px` floating capsule (`12px` inset, `20px` radius, tooltip + flyout drawer) | Hidden; opens as `280px` slide-over drawer (with `LangSwitcher` + `LiveStatusPill`) + 5-item bottom quick-triage bar (`Overview`, `Nodes`, `Chains`, `Alerts`, `More`) |
-| **`TopPillNavBar`** | `60px` sticky height (compact `waygate` mark + active context pill + `Search ⌘K` + `ActiveRotationChip` + `LiveStatusPill` + `LangSwitcher` + `Notifications` Bell + `Admin` chip) | `60px` sticky height (compact `waygate` mark + active context pill + `Search ⌘K` + `LiveStatusPill` + `LangSwitcher` + `Notifications` Bell + `Admin` chip) | `56px` compact top bar (Menu button + Screen title + SSE dot + `Notifications` Bell opening bottom sheet + Admin button) |
+| **Floating Left Sidebar (`FloatingIconRail`)** *(Sole Section Nav)* | `64px` collapsed icon rail ↔ `220px` expanded full-label sidebar (`12px` outer inset, `20px` radius, `1px` rim), explicit Expand/Collapse toggle persisted in `localStorage` (`waygate.sidebar.expanded`); brand `W` navigates to `/` | `64px` ↔ `220px` expandable floating capsule (`12px` inset, `20px` radius, tooltip + overlay expand) | Hidden; opens as `280px` slide-over drawer (with `LangSwitcher` + `LiveStatusPill`) + 5-item bottom quick-triage bar (`Overview`, `Nodes`, `Chains`, `Alerts`, `More`) |
+| **`TopPillNavBar`** *(Global Utilities Only)* | `60px` sticky height (compact `waygate` mark `<Link to="/">` + `Search ⌘K` + conditional `ActiveRotationChip` + `LiveStatusPill` + `LangSwitcher` + `Notifications` Bell + `Admin` chip — zero active-section pill) | `60px` sticky height (compact `waygate` mark + `Search ⌘K` + `LiveStatusPill` + `LangSwitcher` + `Notifications` Bell + `Admin` chip) | `56px` compact top bar (Menu button + Screen title + SSE dot + `Notifications` Bell opening bottom sheet + Admin button) |
 | **Main Workspace Canvas** | Fluid (`flex: 1`), `max-width: 1600px`, `24px` outer padding, asymmetric `12-col` bento grid, `16px`–`20px` card gap | Fluid, `20px` outer padding, `8-col` bento grid, `16px` card gap | Fluid, `12px` outer padding, single-column bento stack, `12px` gap (`env(safe-area-inset-*)`) |
 | **`Drawer` (`SlideOverInspector`)** | `480px` default (including Subscription Delivery Drawer) / `560px` wide (config diff), `16px` left radius rim | `480px` overlay sheet (`max-width: calc(100vw - 80px)`) | `100vw` full-viewport modal sheet (`overscroll-behavior: contain`) |
 | **Base Spacing Grid** | `4px` base unit (`4, 8, 12, 16, 20, 24, 32`) | `4px` base unit | `4px` base unit (`>= 44×44px` interactive touch hit targets) |
@@ -51,7 +51,7 @@ All admin console colors use `color-scheme: dark` and `<meta name="theme-color" 
 |---|---|---|---|---|
 | `--bg-canvas-glow` | `bg/canvasGlow` | `radial-gradient(ellipse 60% 45% at 15% 0%, rgba(123,97,255,0.10), transparent 70%), radial-gradient(ellipse 45% 40% at 88% 8%, rgba(79,209,197,0.05), transparent 65%)` | Ambient viewport wash over `#07070A` | Worst-case `#131022`: `#F8FAFC` `17.84:1`, `#A0A4B8` `7.55:1` |
 | `--bg-hero-gradient` | `bg/heroGradient` | `linear-gradient(135deg, rgba(123,97,255,0.18) 0%, rgba(17,17,24,0.96) 55%, rgba(79,209,197,0.10) 100%)` | Signature `SubscriptionDeliveryCard` (`S10`) | Stops `#241F42`/`#172429`: `#F8FAFC` `14.87–15.20:1`, `#8B8FA3` `4.86–4.96:1` |
-| `--bg-pill-active-gradient` | `bg/pillActiveGradient` | `linear-gradient(135deg, #1E1938 0%, #27204A 100%)` | Active context / sub-nav / tab / range pill (`Nodes`, `Events`, `1h`) | `#F8FAFC` `14.35–16.89:1`, `#9D86FF` `5.21–6.13:1` |
+| `--bg-pill-active-gradient` | `bg/pillActiveGradient` | `linear-gradient(135deg, #1E1938 0%, #27204A 100%)` | Active tab / segmented control / filter pill (`Events`, `1h`, `Enabled`) | `#F8FAFC` `14.35–16.89:1`, `#9D86FF` `5.21–6.13:1` |
 | `--border-hero-gradient` | `border/heroGradient` | `linear-gradient(135deg, rgba(255,255,255,0.12) 0%, rgba(139,110,255,0.34) 100%)` | `1px` hairline rim on hero bento cards (`S10`) | Highlights delivery anchor |
 | `--accent-primary` | `accent/primary` | `#7B61FF` | Brand electric violet base (glows, brand badge, non-text marks) | `4.47:1` on surface (`>=3:1` graphics) |
 | `--accent-series-violet` | `accent/seriesViolet` | `#8B6EFF` | Primary `TelemetryChart` stroke, active chart point, `RingGauge` slice, `ProportionalBar` fill | `5.17:1` on surface; `4.89:1` on elevated |
@@ -60,7 +60,7 @@ All admin console colors use `color-scheme: dark` and `<meta name="theme-color" 
 | `--focus-ring` / `--accent-signal` | `focus/ring` (`focus/ringGlow` `rgba(157,134,255,0.28)` 4px halo) / `accent/signal` | `#9D86FF` | `:focus-visible` `2px` ring + `4px` halo across all controls & menus, active chain bus, text links | `6.52:1` on surface; `6.17:1` on elevated; `6.98:1` on canvas |
 | `--btn-primary-bg` / `--accent-cta-gradient` | `btn/primaryStart` → `btn/primaryEnd` | `linear-gradient(135deg, #5B40DF 0%, #6D4FF2 100%)` | Primary pill CTA & active rail icon pill (`#FFFFFF` label) | `#FFFFFF`: `6.47:1` at `#5B40DF` → `5.18:1` at `#6D4FF2` |
 | `--btn-primary-hover` / `--accent-cta-gradient-hover` | `accent/ctaGradientHover` | `linear-gradient(135deg, #6448EC 0%, #7355F5 100%)` | Primary pill CTA hover (`#FFFFFF` label) | `#FFFFFF`: `5.71:1` at `#6448EC` → `4.83:1` at `#7355F5` |
-| `--btn-secondary-bg` / `--btn-secondary-border` | `btn/secondaryBg`, `btn/secondaryBorder`, `btn/secondaryText` | `#171721` / `#626780` / `#F8FAFC` | Secondary pill buttons (`Filters`, `Run IP Checks`, `Sync`, `Restart`, `Edit`, `Probe`) | `#F8FAFC` `17.00:1`; border `3.19:1` (`>=3:1`) |
+| `--btn-secondary-bg` / `--btn-secondary-border` | `btn/secondaryBg`, `btn/secondaryBorder`, `btn/secondaryText` | `#171721` / `#626780` / `#F8FAFC` | Secondary pill buttons (`Run IP Checks`, `Probe All`, `Sync`, `Restart`, `Edit`, `Probe Chain`) | `#F8FAFC` `17.00:1`; border `3.19:1` (`>=3:1`) |
 | `--btn-ghost-hover` | `btn/ghostHover`, `btn/ghostText` | `#171721` / `#A0A4B8` | Ghost buttons (`Cancel`, `Reset`, tertiary triggers) | Low-glare interactive fill |
 | `--btn-danger-bg` / `--danger-action` | `btn/dangerBg` / `btn/dangerHover` | `#B91C1C` (hover `#991B1B`; outline tint `#311B22`, border `#F87171`) | Solid Danger modal/rollback CTA (`#FFFFFF` label) & Danger outline (`#F87171` label) | `6.47:1` solid (`8.31:1` hover); `5.79:1` outline |
 | `--accent-tint` | `accent/tint` | `rgba(123, 97, 255, 0.14)` | Selected table row tint, drag-drop target, active hover pill | Low-glare selection fill |
@@ -127,10 +127,10 @@ All spacing values strictly follow the `4px` base grid:
 | `--space-8` | `32px` | Empty-state vertical breathing room, login card padding |
 
 - **Desktop Asymmetric 12-Column Bento Grid:** `grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; max-width: 1600px;`
-  - `S03` Overview Row 1 (KPI Strip): `4 × span 3` decoupled cluster `KPICard`s (`Active Nodes` with honest `Needs Attention`, `Cluster Throughput`, `Active Subscriptions`, `Alerts & Attention`), each with `↗` drill-down.
-  - `S03` Overview Row 2 (Telemetry & Fleet Split): `span 8` single-node `TelemetryChart` (explicit node selector + metric tabs + top-right range switcher + `Window Avg`) + `span 4` `RingGauge` & `ProportionalBar` Core Split (managed nodes only).
-  - `S03` Overview Row 3 (Fleet Health, Alerts & Audit): `span 5` `Live Fleet` list (with verbatim `last_error` / `apply_error` banners on degraded nodes) + `span 4` `Recent Alert Transitions` (firing + recently resolved) + `span 3` `Recent Audit Activity` (`GET /api/v1/audit?limit=5`).
-  - `S05?tab=config`: Specialized `NodeCoreForm` + single-level `Form | JSON | Diff` switcher (`2 × span 6` calm flat `#0D0D14` monospace diff panes).
+  - `S03` Overview Row 1 (KPI Strip): **Clickable** decoupled cluster `KPICard`s (`Active Nodes` with honest `Needs Attention`, `Cluster Throughput`, **`Total Traffic`** cumulative `traffic_used_bytes` across subscriptions, `Active Subscriptions`, and `Alerts & Attention`) — whole card navigates cleanly without tiny `↗` arrow buttons.
+  - `S03` Overview Row 2 (Telemetry & Fleet Split): `span 8` single-node `TelemetryChart` (explicit Radix `Select` node selector + metric tabs + top-right range switcher + `Window Avg`) + `span 4` clickable `RingGauge` & `ProportionalBar` Core Split (managed nodes only).
+  - `S03` Overview Row 3 (Fleet Health, Alerts & Audit): `span 5` `Live Fleet` list (whole node rows clickable to `/nodes/:id` + verbatim `last_error` / `apply_error` banners on degraded nodes) + `span 4` `Recent Alert Transitions` (firing + recently resolved) + `span 3` `Recent Audit Activity` (`GET /api/v1/audit?limit=5`).
+  - `S05?tab=config`: Per-node `core_type` (`xray` ↔ `haproxy`) switcher + specialized `NodeCoreForm` + single-level `Form | JSON | Diff` switcher (`2 × span 6` calm flat `#0D0D14` monospace diff panes).
 
 ---
 
@@ -174,10 +174,9 @@ Every UI icon is authored as a reusable `vector.create` component on a `16×16` 
 |---|---|---|---|
 | `Icon/NavOverview` | `20×20` | 4-cell bento grid icon | Floating Rail: Overview (`S03`) |
 | `Icon/NavNodes` | `20×20` | Stacked rack unit with port dot | Floating Rail: Infrastructure → Nodes (`S04`/`S05`) |
-| `Icon/NavCores` | `20×20` | Layered driver module / template blocks | Floating Rail: Infrastructure → Cores & Templates (`S04b`) |
 | `Icon/NavGateways` | `20×20` | Hexagon external plug with arrow | Floating Rail: Infrastructure → Gateways (`S07`) |
 | `Icon/NavProviders` | `20×20` | Cloud node with API bracket | Floating Rail: Infrastructure → Providers (`S13`) |
-| `Icon/NavChains` | `20×20` | Two connected orthogonal bus nodes | Floating Rail: Chains (`S06`/`S06b`) |
+| `Icon/NavChains` | `20×20` | Two connected orthogonal bus nodes | Floating Rail: Chains (`S06`/`S06c`) |
 | `Icon/NavUsers` | `20×20` | User silhouette + nested sub badge | Floating Rail: Users & Subscriptions (`S08`/`S10`) |
 | `Icon/NavAlerts` | `20×20` | Bell outline | Floating Rail & Top Bar: Operations → Alerts (`S11`) |
 | `Icon/NavIPLifecycle` | `20×20` | Dual-arrow swap around globe/IP frame | Floating Rail: Operations → IP Health & Rotations (`S12`) |
@@ -198,7 +197,7 @@ Every UI icon is authored as a reusable `vector.create` component on a `16×16` 
 | `Icon/EyeOpen` / `Icon/EyeOff` | `16×16` | Eye outline / slashed eye | `SecretInput`, `CodeDiffWorkbench` Reveal Secrets |
 | `Icon/Refresh` / `Icon/Probe` / `Icon/Rollback` | `16×16` | Sync arrow / Radar arc / Undo arc | `Sync`, `Probe`, `Rollback` |
 | `Icon/Menu` / `Icon/Close` / `Icon/Chevron` | `20×20` | 3-bar hamburger / `X` / `▸`/`▾` directional chevron | Mobile nav toggle, Drawer close, Flyout toggle, Expandable User rows (`S08`) |
-| `Icon/ArrowUpRight` | `16×16` | Diagonal `45°` arrow (`↗`) | `BentoDrillButton` top-right bento card navigation action |
+| `Icon/ArrowUpRight` | `16×16` | Diagonal `45°` arrow (`↗`) | Explicit external/footer links (e.g., `View all in Alerts ↗` in `NotificationsCenter`) |
 
 ---
 
@@ -225,42 +224,43 @@ In FigCraft (`figcraft_env.md §1.3D`), each component below is authored as a `c
 
 ---
 
-### Component 1: `AppShell` (`FloatingIconRail` `64px` + `TopPillNavBar` `60px`)
+### Component 1: `AppShell` (Expandable `FloatingIconRail` `64px ↔ 220px` + Clean `TopPillNavBar` `60px`)
 
 - **Backend Grounding:** `GET /api/v1/auth/me` (`admin.username`, `admin.totp_enabled`), `GET /api/v1/events/stream`, `GET /api/v1/metrics/summary` (`active_alerts_count`), `GET /api/v1/ip/rotations?limit=20`.
 - **Anatomy:**
-  1. **`FloatingIconRail` (`64px` desktop/tablet floating capsule, `20px` radius, `12px` outer inset, `#0E0E15`, `1px solid rgba(255,255,255,0.08)` — Sole Primary Section Navigation):**
-     - Top slot: Expand/Collapse flyout toggle (`220px` temporary label drawer showing grouped text labels on click/hover).
-     - Grouped `40×40px` icon buttons (`9999px` pill, `aria-label` + tooltip):
+  1. **`FloatingIconRail` (`64px` collapsed ↔ `220px` expanded floating sidebar, `20px` radius, `12px` outer inset, `#0E0E15`, `1px solid rgba(255,255,255,0.08)` — Sole Section Navigation):**
+     - **Top Brand Mark (`W-Ribbon` `<Link to="/">`):** Always navigates directly to Overview (`/`), never repurposed as a hidden expand trigger.
+     - **Explicit Expand / Collapse Sidebar Toggle:** Unmistakable visible toggle button (`aria-expanded`, localized `Expand sidebar` / `Collapse sidebar` / `Развернуть меню` / `Свернуть меню`, chevron/panel-left icon) transitioning smoothly between `64px` icon rail (with hover/focus tooltips) and `220px` full-label sidebar, persisted in `localStorage` under `waygate.sidebar.expanded`.
+     - Grouped `40×40px` pill targets (full-width icon+label rows when expanded) under the **6 sections**:
        - **Overview:** `Overview` (`/`)
-       - **Infrastructure:** `Nodes` (`/nodes`), `Cores & Templates` (`/cores`), `Gateways` (`/gateways`), `Providers` (`/providers`)
+       - **Infrastructure:** `Nodes` (`/nodes`), `Gateways` (`/gateways`), `Providers` (`/providers`) *(standalone `/cores` removed; per-node core lives in `S05` and global templates live in `Settings → Core & Templates`)*
        - **Chains:** `Chains` (`/chains`)
-       - **Users:** `Users & Subscriptions` (`/users`, with direct/filtered `/subscriptions` deep-link support)
+       - **Users:** `Users` (`/users`), `Subscriptions` (`/subscriptions`)
        - **Operations:** `Alerts` (`/alerts` + numeric dot badge when `> 0`), `IP Lifecycle` (`/ip-lifecycle`), `Audit Log` (`/audit`)
        - **System (bottom-anchored):** `System Settings` (`/settings`), `Admin Accounts` (`/settings/admins`), `Account Security` (`/account`)
-     - Active icon capsule: `--accent-cta-gradient` (`#5B40DF → #6D4FF2`) with `#FFFFFF` icon (`5.18:1–6.47:1`) and soft `--shadow-glow-cta`.
-  2. **`TopPillNavBar` (`60px` sticky height):**
-     - **Left:** Compact `waygate` horizontal lockup (`W-Ribbon` Brand Mark + `Space Grotesk` `waygate` wordmark) + **Active Section / Context Pill** (`#0E0E15` / `--bg-pill-active-gradient` + `1px solid rgba(157,134,255,0.35)` rim + `#F8FAFC` text).
+     - Active route pill: `--accent-cta-gradient` (`#5B40DF → #6D4FF2`) with `#FFFFFF` icon/label (`5.18:1–6.47:1`) and soft `--shadow-glow-cta`.
+  2. **`TopPillNavBar` (`60px` sticky height — Global Utilities Only, Zero Duplicate Section Nav):**
+     - **Left:** Compact `waygate` horizontal lockup (`W-Ribbon` Brand Mark + `Space Grotesk` `waygate` wordmark, `<Link to="/">`). **Active-section context pill removed** so the sidebar remains the sole section nav.
      - **Right (`8px` gap):**
        - **`Search ⌘K` Pill Trigger:** Recessed `#0D0D14` pill trigger (`9999px`) with `⌘K` keycap shortcut for quick navigation across nodes, chains, users, and alerts.
        - **`ActiveRotationChip`** *(conditional)*: Pill indicator when any `ip_rotation` is non-terminal (`Rotation #14 · exit-us-03 · Verifying`), linking to `/ip-lifecycle?tab=rotations`.
-       - **`LiveStatusPill` (`Component 20`):** Interactive SSE toggle (`aria-pressed`) showing `Live`, `Paused`, `Reconnecting…`, or `Polling Fallback` (with `Reconnect` action).
-       - **`LangSwitcher` (`Component 21`):** Compact `EN | RU` segmented toggle connected to `I18nProvider` (`localStorage` key `waygate.lang`).
+       - **`LiveStatusPill` (`Component 19`):** Interactive SSE toggle (`aria-pressed`) showing `Live`, `Paused`, `Reconnecting…`, or `Polling Fallback` (with `Reconnect` action).
+       - **`LangSwitcher` (`Component 20`):** Compact `EN | RU` segmented toggle connected to `I18nProvider` (`localStorage` key `waygate.lang`).
        - **Notifications Circular Trigger (`40×40px`, `9999px`, `overflow: visible`):** Bell icon + dynamic `<active_alerts_count>` badge (rendered only when `> 0`, `#F87171` on `#311B22`), toggling **`NotificationsCenter`** (`Component 17`).
        - **Admin Profile Chip (`40px` height, `9999px`):** Avatar badge + `admin.username` + `2FA On/Off` status dot opening menu (`Account Security`, `Admin Accounts`, `Sign Out`), with visible `:focus-visible` ring on every menu item.
-- **FigCraft Component Set Axes:** `Viewport=[Desktop, Tablet, Mobile]`, `SSEState=[Live, Paused, Reconnecting, Polling]`, `HasAlerts=[False, True]`, `ActiveRotation=[None, InProgress]`.
+- **FigCraft Component Set Axes:** `Viewport=[Desktop, Tablet, Mobile]`, `SidebarState=[Collapsed64, Expanded220]`, `SSEState=[Live, Paused, Reconnecting, Polling]`, `HasAlerts=[False, True]`, `ActiveRotation=[None, InProgress]`.
 
 ---
 
 ### Component 2: `Button` (Strict 4-Tier Hierarchy & Centering)
 
 - **Anatomy & Centering Contract:** `<button type="button|submit">` with `display: inline-flex; align-items: center; justify-content: center; text-align: center; gap: 8px; border-radius: 9999px; white-space: nowrap; touch-action: manipulation; cursor: pointer`.
-  - **Label Centering Invariant:** All pill button labels (e.g., `Probe Chain`) use symmetric horizontal padding and centered flexbox alignment (`justify-content: center`).
-  - **`Btn/Close` (`IconOnly sm`, `32×32px` circular close button):** Used on `S06b · Create Chain`, `Dialog`, `Drawer`, and `NotificationsCenter`. Centers `16×16px` `Icon/Close` at `(8, 8)`.
+  - **Label Centering Invariant:** All pill button labels (e.g., `Probe All`, `Probe Chain`) use symmetric horizontal padding and centered flexbox alignment (`justify-content: center`).
+  - **`Btn/Close` (`IconOnly sm`, `32×32px` circular close button):** Used on `Dialog`, `Drawer`, and `NotificationsCenter`. Centers `16×16px` `Icon/Close` at `(8, 8)`.
 - **Strict 4-Tier CTA Hierarchy (Variants):**
-  - `Primary`: Fill `--btn-primary-bg` (`#5B40DF → #6D4FF2`), hover `--btn-primary-hover`, text `#FFFFFF` (`>= 4.83:1`–`6.47:1`), `--shadow-glow-cta`. **Rule:** At most **one** `Primary` CTA per page header or active form (`+ Add Node`, `+ Create Chain`, `Save & Apply`, `+ New User`, `+ New Rule`, `+ New Staged Rotation`). Never apply `Primary` to `Filters`, `Sync`, `Run IP Checks`, or `Probe`.
-  - `Secondary`: Fill `--btn-secondary-bg` (`#171721`), hover `#1F1F2D`, border `1px solid var(--btn-secondary-border)` (`#626780`, `3.19:1`), text `#F8FAFC`. Used for `Filters`, `Run IP Checks`, `Sync`, `Restart`, `Validate`, `Preview`, `Edit`, `Probe Chain`.
-  - `Ghost`: Fill `transparent`, hover `--btn-ghost-hover` (`rgba(123, 97, 255, 0.14)`), text `--text-secondary` (hover `--text-primary`). Used for `Cancel`, `Reset`, overflow triggers (`…`). **Rule:** Never mix unbordered text buttons (`Restart`, `Disable`) beside bordered buttons in the same action row.
+  - `Primary`: Fill `--btn-primary-bg` (`#5B40DF → #6D4FF2`), hover `--btn-primary-hover`, text `#FFFFFF` (`>= 4.83:1`–`6.47:1`), `--shadow-glow-cta`. **Rule:** At most **one** `Primary` CTA per page header or active form (`+ Add Node`, `+ Create Chain`, `Save & Apply`, `+ New User`, `+ New Rule`, `+ New Staged Rotation`). Never apply `Primary` to `Sync`, `Run IP Checks`, `Probe All`, or `Probe Chain`.
+  - `Secondary`: Fill `--btn-secondary-bg` (`#171721`), hover `#1F1F2D`, border `1px solid var(--btn-secondary-border)` (`#626780`, `3.19:1`), text `#F8FAFC`. Used for `Run IP Checks`, `Probe All`, `Sync`, `Restart`, `Validate`, `Preview`, `Edit`, `Probe Chain`.
+  - `Ghost`: Fill `transparent`, hover `--btn-ghost-hover` (`rgba(123, 97, 255, 0.14)`), text `--text-secondary` (hover `--text-primary`). Used for `Cancel`, conditional inline filter `Reset` (shown only when a filter is active), and overflow triggers (`…`). **Rule:** Never mix unbordered text buttons (`Restart`, `Disable`) beside bordered buttons in the same action row.
   - `Danger`: Fill `--btn-danger-bg` (`#B91C1C`, hover `#991B1B`, `#FFFFFF` text `6.47:1`) for destructive confirmation modals & `Rollback Rotation`; outline-danger (`#311B22`, `1px solid #F87171`, `#F87171` text `5.79:1`) for inline destructive triggers. On dense tables (`S06` Chains), move row `Delete` into the row overflow menu (`…`).
   - `IconOnly`: Circular `40×40px` (`md`) or `32×32px` (`sm`) desktop (`9999px` radius), expanded `>= 44×44px` hit target on `<768px` / `pointer: coarse`. **Mandatory `aria-label`**.
 - **Sizes:** `sm` (`32px` height desktop / `44px` hit target mobile, `0 12px` padding, `12px` `500`), `md` (`40px` height desktop / `44px` mobile, `0 18px` padding, `13px` `500`).
@@ -311,25 +311,30 @@ In FigCraft (`figcraft_env.md §1.3D`), each component below is authored as a `c
 - **Backend Grounding:** Supports both **full-list client-sliced endpoints** (`/nodes`, `/users`, `/subscriptions`, `/gateways`, `/chains`, `/providers`, `/admins`, `/auth/sessions`, `/alerts/rules`, `/alerts/mutes`) and **server-capped / `limit+1` offset endpoints** (`/alerts/events`, `/ip/checks`, `/ip/rotations`, `/audit`).
 - **Anatomy (Calm Flat Readability Inside Bento Container):**
   - Container: `--bg-surface` (`#111118` flat — zero busy background gradient behind tabular data!), `1px solid rgba(255,255,255,0.08)`, `16px` radius (`radius/lg`).
-  - Filter / Toolbar Strip (`48px` min-height, `16px` padding): responsive search input (`w-full sm:w-56`, `9999px` or `12px`), status/category pill filters, **`Filters (N)`** trigger (`Button/Secondary` always — never `Primary` gradient), bulk/refresh actions.
+  - **Always-Visible Inline Filter Strip (`48px` min-height, `16px` padding):** Responsive search input (`w-full sm:w-56`, `9999px` or `12px`), compact inline status/category pill filters, tokenized custom Radix **`Select`** dropdowns where needed, and a conditional **`Reset`** ghost button (rendered only when at least one filter is active). **Toggleable `Filters (N)` header buttons are removed across all list screens.**
   - Header (`40px` height, `--bg-elevated` `#171721`, `11px` `Header/11` `#A0A4B8`): sortable `<th>` buttons with `aria-sort="ascending|descending|none"`.
-  - Rows (`40px` standard / `36px` dense, `1px solid rgba(255,255,255,0.06)` divider; hover `#171721` with rounded inner highlight; compact bento card lists such as *Live Fleet* and *Recent Alert Transitions* render as `12px`-rounded `#171721` pill rows with `8px` vertical spacing): numeric & monospace cells apply `.mono` (`JetBrains Mono`, `tabular-nums`, right-aligned for numbers).
+  - Rows (`40px` standard / `36px` dense, `1px solid rgba(255,255,255,0.06)` divider; hover `#171721` with rounded inner highlight; compact bento card lists such as *Live Fleet* and *Recent Alert Transitions* render as `12px`-rounded `#171721` pill rows with `8px` vertical spacing): navigable rows (Nodes `S04`, `Live Fleet` `S03`, Chains `S06`) are **whole-row clickable** with crisp hover surface/border highlight and `:focus-visible` ring; numeric & monospace cells apply `.mono` (`JetBrains Mono`, `tabular-nums`, right-aligned for numbers).
   - **`TwoLineEntityCell` & Inline Health/Load Meter:** Primary entity column renders a two-line stack (`Line 1`: entity name in `Table/13 Medium` `#F8FAFC`; `Line 2`: monospace RFC 5737 IP / `wg0` address / UUID / timestamp in `Mono/12` `#A0A4B8`), optionally paired with a compact inline `4px`-tall pill meter.
-  - **Mobile (`< 768px`, tested at `390×844`):** Tables render as **compact 2–3 line summary cards** (`Name + Core + Status`, secondary IP/port line, tap to open detail) with `>= 44×44px` hit areas on all controls — never multi-row `label:value` dumps.
+  - **Mobile (`< 768px`, tested at `390×844`):** Tables render as **compact 2–3 line clickable summary cards** (`Name + Core + Status`, secondary IP/port line, tap card anywhere to open detail) with `>= 44×44px` hit areas on all controls — never multi-row `label:value` dumps.
   - **Overlay States:** `loading` (6 shimmer rows), `empty` (`32px` padding + domain icon + clear explanation + primary CTA; distinct from `"No matching results"`), `error` (`InlineAlertBanner` + `Retry`).
   - **Pagination / Window Footer (`44px` height):** Client-side (`Showing 1–25 of 64`), Capped-window (`Showing up to 100 most recent records (server limit)`), and `limit+1` offset (`/audit` requesting `limit + 1`).
 - **FigCraft Component Set Axes:** `Style=[DenseTable, BentoPillList]`, `CellMode=[SingleLine, TwoLineEntity, InlineMeter]`, `State=[Populated, Loading, Empty, FilteredEmpty, Error]`, `PaginationMode=[Client, WindowCap, LimitPlusOne]`.
 
 ---
 
-### Component 5: `FormField` / `TextInput` / `Select` / `SecretInput`
+### Component 5: `FormField` / `TextInput` / Custom Radix `Select` / `SecretInput`
 
 - **Anatomy (`FormField` wrapper):**
   - `<label htmlFor={id}>` (`13px` `500` `#F8FAFC`) + required `*` (`#F87171`) or `Optional` tag (`12px` `#8B8FA3`).
   - Control slot (`40px` height desktop, `44px` on `<768px` / coarse pointer, `--bg-input` `#0D0D14`, `1px solid #626780` `>=3:1`, `12px` radius `radius/md`).
   - Helper text slot (`12px` `#A0A4B8`) + inline error slot (`12px` `#F87171` + `Icon/StatusCrit`, `aria-describedby` + `aria-invalid="true"`).
-- **Control Variants:** `TextInput` (`spellCheck={false}`, never block `onPaste`), `Select` (explicit `#0D0D14` bg + `#F8FAFC` text), `SecretInput` (`type="password"` + `Icon/EyeOpen`/`EyeOff` + `Icon/Copy`).
-- **FigCraft Component Set Axes:** `Control=[TextInput, Select, SecretInput, Textarea]`, `State=[Default, Focus, Filled, Error, Disabled, ReadOnly]`.
+- **Custom Tokenized Radix `Select` (`web-v2/src/common/ui/Select.tsx` — Zero Native `<select>`):**
+  - Replaces **all** native HTML `<select>` controls across forms, filter bars, and selectors (`FormSelect` delegates to or shares the exact primitive).
+  - **Trigger:** `#0D0D14` recessed input well, `1px solid #626780` border (`#8388A6` hover, `2px solid #9D86FF` `:focus-visible` ring), `#F8FAFC` text, trailing chevron indicator.
+  - **Popover Menu:** Portal-mounted obsidian elevated surface (`--bg-elevated` `#171721`, `12px` radius, `1px solid rgba(255,255,255,0.14)`, `--shadow-overlay`), keyboard arrow/typeahead navigation, active item highlight (`--accent-tint`), and emerald/violet checkmark indicator (`Icon/Check`) on the selected option.
+  - **Empty-Value Sentinel Mapping:** Internally maps `""` option values (used for *"All"* / *"None"* filters) to an internal safe sentinel so Radix Select's non-empty value constraint works transparently for callers.
+- **Control Variants:** `TextInput` (`spellCheck={false}`, never block `onPaste`), Custom Radix `Select`, `SecretInput` (`type="password"` + `Icon/EyeOpen`/`EyeOff` + `Icon/Copy`).
+- **FigCraft Component Set Axes:** `Control=[TextInput, RadixSelectClosed, RadixSelectOpen, SecretInput, Textarea]`, `State=[Default, Focus, Filled, Error, Disabled, ReadOnly]`.
 
 ---
 
@@ -348,11 +353,12 @@ In FigCraft (`figcraft_env.md §1.3D`), each component below is authored as a `c
 
 ---
 
-### Component 7: `TransitPatchbay` (`WrappingPatchbay`, `ChainPuzzleBuilder` & `ChainInlineProbe`)
+### Component 7: `TransitPatchbay` (Interactive Chain Canvas, Zoom Controls & Inline Probe Failure Visualization)
 
-- **Backend Grounding:** `ChainDTO` (`1..16` hops), backend chain graph validation (`02 §3.3`), and `ChainProbeResult` (`POST /api/v1/chains/{id}/probe`). Used in read-only topology inspection + animated inline probe (`ChainInlineProbe`) on `S06 · Chains`, and drag-and-drop hop assembly (`ChainPuzzleBuilder`) on `S06b · Create Chain`.
-- **Anatomy (Calm Flat Engineering Surface + Uniform Borders + Role Header Tags + Smooth Cubic Bezier Connectors):**
-  - **Container Bay (`16px` radius):** Flat `#0D0D14` calm engineering well (`1px solid rgba(255,255,255,0.08)`) with a concise **1-line legend in the Patchbay header**: `Entry Relay → Client Termination (Traffic Accounting) → Egress` — zero gradient background fills on container, cards, or hop capsules.
+- **Backend Grounding:** `ChainDTO` (`1..16` hops), backend chain graph validation (`02 §3.3`), and `ChainProbeResult` (`POST /api/v1/chains/{id}/probe`). Hosted full-width on dedicated **`S06c · Chain Detail` (`/chains/:id` & `/chains/new`)**, while `S06 · Chains` remains a pure inventory list with `Probe All`.
+- **Anatomy (Calm Flat Engineering Canvas + Uniform Borders + Role Header Tags + Zoom Toolbar + Full-Card Drag):**
+  - **Container Bay (`16px` radius):** Flat `#0D0D14` calm engineering well (`1px solid rgba(255,255,255,0.08)`) with a concise **1-line legend in the Patchbay header** (`Entry Relay → Client Termination (Traffic Accounting) → Egress`) paired with a **Canvas Zoom Toolbar (`− | 100% | + | Auto-Fit`)**:
+    - **Automatic Scale-Down (`Auto-Fit`):** Long chains (`5..16` hops) automatically scale down to fit the canvas width without horizontal clipping; operators can step zoom manually (`−` / `+`) or reset to `100%` / `Auto-Fit`.
   - **Entry Terminator:** `[Clients :8443]` flat `#13131D` pill (`1px solid rgba(255,255,255,0.08)`) entering Hop `0` via directional arrowhead (`▸`).
   - **Hop Capsule (`184px × 72px`, `12px` radius — Uniform Borders Across ALL Hops):**
     - All hop capsules share flat `#13131D` surfaces and uniform `1px` structural borders (`#FFFFFF14` resting; `#FFFFFF24` hover/selected) — no lone colored perimeter outline around a single hop capsule.
@@ -364,13 +370,13 @@ In FigCraft (`figcraft_env.md §1.3D`), each component below is authored as a `c
     - Continuous `1.5px` SVG bus line (`#9D86FF` active / `#626780` inactive) runs behind the centered opaque ping pill (`#0D0D14` / `#13131D` solid fill + `1px` border: `wg0 · 4 ms ✓`, `auto · 19 ms ✓`, `Skipped`, or `Timeout ✗`) and terminates in an explicit directional arrowhead (`▸` horizontal / `▾` vertical) entering every next hop and the egress terminator.
     - **`WrappingPatchbay` (`2-Lane Tablet Wrap` `768px–1279px` & multi-row Desktop wrap):** Smooth curved cubic Bezier connectors (`24px–32px` curvature) link row 1's last hop into row 2's first hop behind centered opaque ping pills.
     - **`Mobile` (`< 768px`):** Vertical top-to-bottom stepped pipeline with continuous vertical `1.5px` bus stems and downward arrowheads (`▾`).
-  - **Drag-and-Drop Hop Assembly (`ChainPuzzleBuilder`) & Inline Probe (`ChainInlineProbe`):**
-    - *Drag-Reorder Ghost Card & Drop Slot:* Elevated `#171721` hop capsule (`opacity: 0.92`, `scale(1.02)`, `1px solid #9D86FF`, `--shadow-overlay`) + `1.5px dashed #9D86FF` drop-slot highlight, paired with accessible `Move Up`/`Move Down` buttons and live Client Termination role recalculation.
-    - *Animated Inline Probe Edges:* During `POST /chains/{id}/probe`, edges transition stepwise (`probing`, `ok`, `degraded`, `fail`, `skipped-wg0`, `skipped-fail`) with RTT pills and egress probe edge (static under `prefers-reduced-motion: reduce`).
+  - **Full-Card Hop Drag-and-Drop (`ChainPuzzleBuilder`) & Inline Probe Failure Visualization (`ChainInlineProbe`):**
+    - *Full-Card Drag-Reorder:* The **entire hop capsule** is draggable (`cursor: grab` / `grabbing`, excluding inner interactive buttons/inputs — no tiny grip-only drag target). Dragging lifts an elevated `#171721` ghost capsule (`opacity: 0.92`, `scale(1.02)`, `1px solid #9D86FF`, `--shadow-overlay`) with `1.5px dashed #9D86FF` drop-slot highlight, paired with accessible keyboard `Move Up`/`Move Down` buttons and live Client Termination role recalculation.
+    - *Inline Probe Failure Localization:* During and after `POST /chains/{id}/probe`, edges transition stepwise (`probing`, `ok`, `degraded`, `fail`, `skipped-wg0`, `skipped-fail`) with RTT pills. When any hop or egress probe fails, the **exact broken edge and failing hop** render a crimson break icon (`#F87171` on `#311B22`) + inline diagnostic error callout directly on the diagram (static under `prefers-reduced-motion: reduce`), synchronized with the Stepwise `ProbeRow` table below.
   - **`ProbeRow` (Stepwise Hop Probe Result Row):**
     - Each `ProbeRow` renders `Step`, `From → To`, `Transit Family`, `Target`, right-aligned millisecond RTT (`Mono/12` `tabular-nums`), and triple-encoded `StatusBadge` (`OK` / `Skipped` / `Failed`).
   - **Egress Terminator:** Flat `#13131D` capsule with `Egress` header tag (`direct` · `gateway (<name>)` + `egress_ip` · `blackhole`).
-- **FigCraft Component Set Axes:** `Orientation=[HorizontalDesktop, TwoLaneTabletWrapBezier, VerticalMobile]`, `HopRole=[EntryRelay, ClientTerminationBilling, Egress]`, `ProbeState=[Unprobed, Probing, Pass, Skipped, Failed]`, `MotionState=[Static, DragReorderGhost, LiveTransitPulse]`.
+- **FigCraft Component Set Axes:** `Orientation=[HorizontalDesktop, TwoLaneTabletWrapBezier, VerticalMobile]`, `HopRole=[EntryRelay, ClientTerminationBilling, Egress]`, `ProbeState=[Unprobed, Probing, Pass, Skipped, FailedBrokenEdge]`, `MotionState=[Static, FullCardDragGhost, LiveTransitPulse]`, `ZoomMode=[AutoFit, ManualScale]`.
 
 ---
 
@@ -390,7 +396,7 @@ In FigCraft (`figcraft_env.md §1.3D`), each component below is authored as a `c
 
 All overlays use shared primitives in `src/common/ui/` (never ad-hoc `Dialog.Content` implementations inside feature modules), enforcing `aria-modal="true"`, focus trap, `Escape` dismissal, and focus restoration:
 
-- **`Dialog` (Centered Modal — `max-w-lg` / `max-w-3xl`, `20px` radius, `--bg-elevated`):** Reserved for discrete confirmations (`ConfirmDialog`, `role="alertdialog"`, max `460px`), step-up authentication (`StepUpResetPassword`), one-time `RecoveryCodes`, `GatewayProbe`, `CreateAdmin`, and the multi-column `S06b · Create Chain` composer.
+- **`Dialog` (Centered Modal — `max-w-lg` / `max-w-3xl`, `20px` radius, `--bg-elevated`):** Reserved for discrete confirmations (`ConfirmDialog`, `role="alertdialog"`, max `460px`), step-up authentication (`StepUpResetPassword`), one-time `RecoveryCodes`, `GatewayProbe`, and `CreateAdmin`. *(Chain creation & editing now live on dedicated full-width page `S06c · Chain Detail` `/chains/new` and `/chains/:id`.)*
 - **`Drawer` / `SlideOverInspector` (Right Side Sheet — `480px` standard / `560px` wide, `16px` left radius, `100vw` on mobile):** Reserved for entity creation/editing forms (`NodeOnboarding`, `UserForm`, `SubscriptionForm`, `MuteDrawer`, `RuleBuilder`, `PlanRotation`, `ProviderRotate`), `SubscriptionDeliveryDrawer` (`480px`), and detail inspection. Prompts before discarding unsaved edits.
 - **FigCraft Component Set Axes:** `Component=[DialogStandard, DialogConfirm, Dialog409Block, DialogStepUp, Drawer480, Drawer560]`.
 
@@ -408,8 +414,8 @@ All overlays use shared primitives in `src/common/ui/` (never ad-hoc `Dialog.Con
 
 - **Unified `TelemetryChart` (Single Shared Component for `S03` Overview & `S05?tab=overview`):**
   - Backend source: `GET /api/v1/metrics/timeseries?node_id={id}&range=1h|6h|24h|7d` (60 / 72 / 96 / 168 points for a **single `node_id`**). Replaces duplicate chart implementations (`MetricAreaChart` + `NodeTelemetryChart`).
-  - Pure inline SVG (`200px`–`240px` height) inside a `20px`-rounded bento card (`#111118`) with optional top-right `BentoDrillButton` (`↗`):
-    - **Consistent Header Layout Across All Cards:** Left: chart title + explicit node selector (on `S03`, decoupled from global cluster KPIs) + metric pill tabs (`CPU % | Net Throughput | Active Users | RAM` on `S03`). **Top-right (always):** `SegmentedControl` range switcher (`1h | 6h | 24h | 7d`) in identical placement on every chart card (`S03` and `S05`).
+  - Pure inline SVG (`200px`–`240px` height) inside a `20px`-rounded bento card (`#111118`):
+    - **Consistent Header Layout Across All Cards:** Left: chart title + explicit tokenized Radix `Select` node selector (on `S03`, decoupled from global cluster KPIs) + metric pill tabs (`CPU % | Net Throughput | Active Users | RAM` on `S03`). **Top-right (always):** `SegmentedControl` range switcher (`1h | 6h | 24h | 7d`) in identical placement on every chart card (`S03` and `S05`).
     - **Dual-Series Paths & Compatible Units:** Primary series (`CPU %` or `Net RX`) uses smooth cubic curve (`2px` solid `#8B6EFF`, `5.17:1` on `#111118`) with vertical area gradient (`rgba(139,110,255,0.32) → 0`). Secondary series (`Memory %` or `Net TX`) uses `2px` **dashed (`4 3`)** `#4FD1C5` (`10.08:1`) with vertical area gradient (`rgba(79,209,197,0.26) → 0`). **Incompatible units (`Active Users` vs `Load1`) MUST render on separate cards or independent Y-axes — never sharing one axis.**
     - **Honest `Window Avg` Reference Line (Zero Fabricated `24h Baseline`):** `1px` dashed horizontal line (`rgba(160,164,184,0.35)`) labeled **`Window Avg · <mean>`** computed strictly over the returned points for the selected window (never `"24h Baseline"` or fabricated `"15m/1h/24h avg"`).
     - **Non-Colliding X-Axis Timestamps & Tooltip:** Format X-axis ticks as `HH:mm` on `1h`/`6h` and `MM-DD HH:mm` on `24h`/`7d` (preventing `19:45 … 19:45` collisions). Floating `#171721` tooltip (`12px` radius, `1px` violet rim) displays point timestamp, value (`tabular-nums`), and delta vs. `Window Avg` on hover or keyboard scrub (`Left/Right Arrow`).
@@ -438,30 +444,30 @@ All overlays use shared primitives in `src/common/ui/` (never ad-hoc `Dialog.Con
 
 ---
 
-### Component 13: `KPICard` (Cluster Summary Bento Card)
+### Component 13: Clickable `KPICard` (Cluster Summary Bento Card)
 
-- **Backend Grounding:** `MetricsSummaryResponse` (`GET /api/v1/metrics/summary`), `NodeDTO[]` (`GET /api/v1/nodes`), `AlertEventDTO[]` (`GET /api/v1/alerts/events?limit=15`).
+- **Backend Grounding:** `MetricsSummaryResponse` (`GET /api/v1/metrics/summary`), `NodeDTO[]` (`GET /api/v1/nodes`), `SubscriptionDTO[]` (cumulative `traffic_used_bytes` for **Total Traffic**), `AlertEventDTO[]` (`GET /api/v1/alerts/events?limit=15`).
 - **Anatomy (`16px` radius `radius/lg`, `16px`–`20px` padding, flat `--bg-surface` `#111118`):**
-  1. **Header Row:** Metric title (`Table/13 Medium`, `#A0A4B8`) and top-right **`BentoDrillButton` (`↗`)** navigating to the metric's detail screen.
-  2. **Split-Weight Headline:** Primary integer in `KPI / 32` (`700`, `#F8FAFC`) paired inline with muted unit/denominator (`18px` `500`, `#8B8FA3`). Omit percentage deltas unless backed by a real, labeled reference point.
-  3. **2–3 Row Truthful Breakdown:** Subtle `1px` top divider (`rgba(255,255,255,0.10)`) followed by `2`–`3` compact rows (`Meta/12` label + `Mono/12` `tabular-nums` value — e.g., `Up / Needs Attention / Disabled`, `RX / TX`, `Firing / Resolved (recent)`).
-- **Decoupling Invariant:** On `S03`, global cluster KPI cards do **not** act as hidden metric tabs for the single-node `TelemetryChart`.
-- **FigCraft Component Set Axes:** `Tone=[Default, Attention]`, `Breakdown=[TwoRow, ThreeRow]`.
+  1. **Whole-Card Clickable Navigation (`to?: string` or `onClick?: () => void`):** Entire `KPICard` renders as an interactive React Router `<Link>` (or button wrapper) with crisp hover surface/border lift (`#151520` + `#FFFFFF24` / `#9D86FF55`) and `2px solid #9D86FF` `:focus-visible` ring. **Tiny top-right `↗` buttons are omitted whenever the whole card navigates.**
+  2. **Header Row:** Metric title (`Table/13 Medium`, `#A0A4B8`) + optional semantic status pill.
+  3. **Split-Weight Headline:** Primary integer in `KPI / 32` (`700`, `#F8FAFC`) paired inline with muted unit/denominator (`18px` `500`, `#8B8FA3`), e.g., `1.42 TiB` used across subscriptions on **Total Traffic**. Omit percentage deltas unless backed by a real, labeled reference point.
+  4. **2–3 Row Truthful Breakdown:** Subtle `1px` top divider (`rgba(255,255,255,0.10)`) followed by `2`–`3` compact rows (`Meta/12` label + `Mono/12` `tabular-nums` value — e.g., `Up / Needs Attention / Disabled`, `RX / TX`, `Used / Quota` on Total Traffic, `Firing / Resolved (recent)`).
+- **Decoupling Invariant:** On `S03`, global cluster KPI cards navigate to their target section — they do **not** act as hidden metric tabs for the single-node `TelemetryChart`.
+- **FigCraft Component Set Axes:** `Tone=[Default, Attention]`, `Interactive=[ClickableCard, Static]`, `Breakdown=[TwoRow, ThreeRow]`.
 
 ---
 
-### Component 14: `BentoDrillButton`, `InsetMiniTile` & `SubHeaderStrip`
+### Component 14: `InsetMiniTile` & Clean `SubHeaderStrip`
 
-- **`BentoDrillButton` (`↗` Top-Right Bento Action):**
-  - `32×32px` circular button (`9999px`, `--bg-elevated` `#171721`), `1px solid rgba(255,255,255,0.12)` rim, `Icon/ArrowUpRight` (`16×16`, `#F8FAFC`), hover `#222232` + `1px solid #9D86FF`.
-  - On `<768px` or `pointer: coarse`, expands via `44×44px` hit-area wrapper (`::after`). **Mandatory `aria-label`** naming destination.
+- **Whole-Card Clickability (Retiring Redundant `BentoDrillButton` `↗`):**
+  - Clickable KPI cards, overview panels (`RingGauge`, `RecentAuditCard`, `RecentAlertTransitions`), and node list rows/cards are navigable across their entire surface (`<Link>` / interactive card with hover surface lift + `:focus-visible` ring), removing tiny `32×32px` `↗` arrow buttons where the whole card navigates. Inline `Icon/ArrowUpRight` remains available only for explicit external/text links (e.g., `View all in Alerts ↗` in `NotificationsCenter` footer).
 - **`InsetMiniTile` (Nested Summary Tile):**
   - Recessed `#0D0D14` container (`12px` radius `radius/md`, `1px solid rgba(255,255,255,0.06)`, `10px 12px` padding) nested inside bento cards to present paired counts/KPIs cleanly.
-- **`SubHeaderStrip` & `InfraSubContext` (Strict Non-Overlapping Geometry):**
+- **`SubHeaderStrip` (Zero Sub-Context Bars — Detail Breadcrumbs Only):**
   - Sits `>= 16px` below `TopPillNavBar` (`60px` height) with vertical flex stacking (`flex-direction: column; gap: 12px`):
-    1. **Row 1 (Context & Sub-Navigation Row):** Left-aligned Breadcrumb trail (`Meta/12` `#A0A4B8`) separated by `>= 16px` from optional **`InfraSubContext`** sub-navigation pills (**`Nodes | Cores & Templates | Gateways | Providers`**, `32px` height pill track, `#0E0E15`). Wraps onto its own `8px`-gapped row on Tablet/Mobile.
-    2. **Row 2 (Title & Action Row):** Left: `Display/24` **`Space Grotesk`** `H1` page title (`#F8FAFC`) + descriptive subtitle in `Body/14` **`Quicksand`** (`#A0A4B8`, never `--font-mono`). Right (`8px` pill cluster): optional **`Filters (N)`** button (**`Button/Secondary`** always — omit non-functional filters on `S03`), secondary actions (`Run IP Checks`), and at most **one** `Button/Primary` screen CTA (`+ Add Node`, `+ Create Chain`, `+ New User`, etc.).
-- **FigCraft Component Set Axes:** `Element=[BentoDrillButton, InsetMiniTile, SubHeaderStrip]`, `Viewport=[Desktop, Tablet, Mobile]`, `FilterCount=[Zero, Active]`.
+    1. **Row 1 (Detail Breadcrumb — Nested/Detail Routes Only):** Rendered **exclusively** on detail/nested routes (`/nodes/:id`, `/chains/:id`, `/chains/new`, `/users/:id`, `/settings/admins`) in `Meta/12` `#A0A4B8`. Top-level pages (`/`, `/nodes`, `/gateways`, `/providers`, `/chains`, `/users`, `/subscriptions`, `/alerts`, `/ip-lifecycle`, `/audit`, `/account`, `/settings`) omit redundant 1-level breadcrumbs and omit all `subContext` / `InfraSubContext` bars (`Nodes | Cores | Gateways | Providers` and `Users | Subscriptions` removed in Round 2).
+    2. **Row 2 (Title & Action Row):** Left: `Display/24` **`Space Grotesk`** `H1` page title (`#F8FAFC`) + descriptive subtitle in `Body/14` **`Quicksand`** (`#A0A4B8`, never `--font-mono`). Right (`8px` pill cluster): secondary actions (`Run IP Checks`, `Probe All`) and at most **one** `Button/Primary` screen CTA (`+ Add Node`, `+ Create Chain`, `+ New User`, etc.). **No toggleable `Filters (N)` button in the header** — filters live in a compact always-visible inline strip above/inside the content container.
+- **FigCraft Component Set Axes:** `Element=[InsetMiniTile, SubHeaderStripTopLevel, SubHeaderStripDetail]`, `Viewport=[Desktop, Tablet, Mobile]`.
 
 ---
 
@@ -545,4 +551,4 @@ All overlays use shared primitives in `src/common/ui/` (never ad-hoc `Dialog.Con
 ### Component 21: `RecentAuditCard` (`S03` Overview Widget)
 
 - **Backend Grounding:** `GET /api/v1/audit?limit=5` (`AuditDTO`: `id`, `ts`, `actor`, `action`, `target_kind`, `target_id`, `meta`).
-- **Anatomy:** Flat `#111118` bento card (`16px` radius) with `Heading/16` (`Space Grotesk`) title `Recent Audit Activity` and top-right `BentoDrillButton` (`↗` → `/audit` `S14`). Lists the 5 latest entries as compact `#0D0D14`/`#171721` rows showing actor, color-coded action pill, `target_kind:target_id` (`Mono/12`), and relative timestamp, plus empty state (`No audit entries yet`).
+- **Anatomy:** Clickable flat `#111118` bento card (`16px` radius, hover border/surface lift navigating to `/audit` `S14` without a tiny `↗` icon button) with `Heading/16` (`Space Grotesk`) title `Recent Audit Activity`. Lists the 5 latest entries as compact `#0D0D14`/`#171721` rows showing actor, color-coded action pill, `target_kind:target_id` (`Mono/12`), and relative timestamp, plus empty state (`No audit entries yet`).

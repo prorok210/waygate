@@ -103,9 +103,9 @@ All examples use synthetic RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.1
    - Operator picks `core_type` (`xray` or `haproxy`), enters `name` (`edge-fra-01`), `agent_addr` (`https://10.250.0.11:9223`), `public_ipv4` (`198.51.100.20`), optional `public_ipv6` (`2001:db8::20`), `public_domain` (`fra01.example.com`), `wg_ip` (`10.250.0.11`), ports (`direct_port: 8443`, `transit_port: 8444`), and optional `ip_provider_id`/`dns_provider_id` + non-secret metadata.
    - If `core_type === "xray"`: Operator clicks **Generate REALITY Keypair** → `POST /api/v1/nodes/reality-keygen` `{}` populates `reality_private_key` (write-only), `reality_public_key`, and `reality_short_id` (16 hex chars). Operator selects `reality_mode` (`self_steal` or `external`) and transport (`xhttp` or `vision`; if extended transport `ws`/`grpc`/`httpupgrade` is desired, UI notes it applies in step 3 via Core Config).
    - Operator submits **Create Node** → `POST /api/v1/nodes` (`201 Created`).
-3. **Config Workbench — Specialized Core Form, JSON Editor & Mode Editing (`S05?tab=config`)**:
-   - Operator opens `/nodes/{id}?tab=config` (or jumps directly from **Cores & Templates** `/cores` `S04b`).
-   - UI fetches `GET /api/v1/nodes/{id}/config?reveal_secrets=false` showing current `config_mode` (`managed` | `template` | `raw`), `rendered_config`, `deployed_config`, `rendered_hash`, `deployed_hash`, and `in_sync` badge.
+3. **Config Workbench — Per-Node Core Switcher, Specialized Core Form, JSON Editor & Mode Editing (`S05?tab=config`)**:
+   - Operator opens `/nodes/{id}?tab=config` by clicking any node row/card in `S03` or `S04`.
+   - UI fetches `GET /api/v1/nodes/{id}/config?reveal_secrets=false` and `GET /api/v1/cores`, showing the per-node **Core Driver switcher** (`Xray (VLESS)` ↔ `HAProxy`, using tokenized custom `Select` or segmented switch), current `config_mode` (`managed` | `template` | `raw`), `rendered_config`, `deployed_config`, `rendered_hash`, `deployed_hash`, and `in_sync` badge. Global client templates remain accessible in `Settings → Core & Templates` (`S17?tab=core`).
    - Workbench exposes a single top-level **`Form | JSON | Diff`** switcher:
      - **`Form` (`NodeCoreForm`)**: Specialized driver sections (plus optional read-only rendered preview pane) — for **Xray**: `Transport` (`client_transport`, `transit_transport`, `client_fingerprint`, `spider_x`, `xhttp_*`, conditional WS/gRPC/HTTPUpgrade fields), `REALITY` (inline **Generate REALITY Keypair** calling `POST /api/v1/nodes/reality-keygen` + one-click **Apply keys to node**), `Keepalive` (`xmux.*`, `sockopt.*`), and `Routing & Sniffing` (`domain_strategy`, `sniffing.enabled`, `block_private_ips`, `dest_override`, `route_only`); for **HAProxy**: `Frontends` (`bind_ipv4`/`bind_ipv6`, `default_listen_port`), `Routing` (`sni_routing_mode`, `send_proxy_v2`, `tcpka`, `splice_auto`, `dontlognull`, `tcplog`, plus **`HAProxyActiveRoutesTable`** showing live referencing chain routes), and `Limits` (`maxconn`, `timeout_*`).
      - **`JSON` (`NodeCoreJsonEditor`)**: Full `core_config` / `template` / `raw` editor with **`Format JSON`**, live JSON syntax validity pill, `Load from Rendered`, `Copy`, and explicit **Reveal / Mask Secrets** toggle (`GET /api/v1/nodes/{id}/config?reveal_secrets=true`).
@@ -137,43 +137,43 @@ All examples use synthetic RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.1
 
 ---
 
-## Flow 4 — Multi-Hop Chain Inspection, Creation, Probe & Fail-Closed Reconcile (`S06` → `S06b` → `S06`)
+## Flow 4 — Multi-Hop Chains Inventory, `Probe All`, Dedicated Chain Detail Canvas & Fail-Closed Reconcile (`S06` → `S06c`)
 
-- **Entry Point**: Chains `/chains` (`S06`), launching `+ Create Chain` into **`S06b · Create Chain`** (`/chains/new` or dedicated modal/workspace overlay).
+- **Entry Point**: Chains `/chains` (`S06`), clicking any chain row to open **`S06c · Chain Detail`** (`/chains/:id`), or clicking `+ Create Chain` to open `/chains/new` (`S06c` in creation mode).
 - **Preconditions**: At least one enabled `xray` node with public IPv4/IPv6; optional `haproxy` relay nodes and external gateways (`S07`).
 - **Permissions / Confirmations**: Creating/editing an enabled chain reconciles affected nodes immediately; confirmation notes live reload across involved nodes.
 
 ### Step-by-Step Actions & Transitions
-1. **Browse Chains Inventory & Selected Topology (`S06`)**:
+1. **Browse Chains Inventory & Run `Probe All` (`S06`)**:
    - UI fetches `GET /api/v1/chains`, `GET /api/v1/nodes`, and `GET /api/v1/gateways`.
-   - `S06` displays the clean **Chains Inventory `DataTable`** (`Name`, `Status`, `Hops`, `xray`/`haproxy` core badges, `Last Probe / RTT`, `Linked Subscriptions`, `Actions`) alongside the selected chain's **`Deterministic Transit Patchbay`** (calm flat `#0D0D14`/`#13131D` surface with continuous directional arrows behind opaque ping pills) and Stepwise Hop Probe table — free of inline creation form clutter.
-2. **Launch Dedicated Hop Composer (`S06` → `S06b · Create Chain`)**:
-   - Operator clicks **`+ Create Chain`** → opens `S06b · Create Chain` (`/chains/new` or dedicated modal/workspace overlay).
-   - Operator enters `name` (`eu-relay-exit`), `label` (`EU Relay -> Exit`), `entry_port` (`0` for auto-allocate or explicit `1..65535`), `egress_mode` (`direct` | `gateway` | `blackhole`), and `enabled: true`. If `egress_mode === "gateway"`, selects `gateway_id`.
-   - **Hop 0 (Entry):** Picker filters strictly to `enabled === true` nodes with `public_ipv4 || public_ipv6`. Operator selects `haproxy-entry-01` (`haproxy`) with `transit_family: "ipv4"` (`Entry Relay` role tag).
-   - **Hop 1 (Client-Terminating Hop):** Operator adds hop `1`, selects `edge-fra-01` (`xray`, `SupportsClientTermination: true`) with `transit_family: "wg0"`. Live `TransitPatchbay` preview keeps uniform `1px` structural capsule borders (`#FFFFFF14`) across all hops and marks this hop with an explicit top-header **`Client Termination · Billing`** tag (with small `#4FD1C5` dot/top accent strip) and the 1-line header legend (`Entry Relay → Client Termination (Traffic Accounting) → Egress`).
-   - **Hop 2 (Optional Exit / Intermediate Gateway) & Drag-and-Drop Hop Assembly (`ChainPuzzleBuilder`):**
-     - Side-by-side Resource Catalog (Nodes/Gateways tabs, search, `All | Online | wg0` filters) supports dragging or clicking items into the vertical hop sequence alongside accessible `Move Up`/`Move Down` buttons.
-     - Real-time validation preview enforces backend graph rules: `haproxy` is disabled after the Client Termination hop, as final hop, or immediately before a `gateway` hop. Already-used `node_id`/`gateway_id` values are disabled.
-     - Reordering hops smoothly reflows curved cubic Bezier connectors (`WrappingPatchbay`) and recalculates the Client Termination hop role tag live.
-     - If an intermediate `gateway` hop is added, UI locks its `transit_family` to `"auto"`.
-   - `transit_uuid` fields can be left blank for server generation.
-3. **Create & Reconcile with Automatic Rollback (`S06b` → `S06`)**:
-   - Operator clicks **`Create & Reconcile`**.
-   - UI shows blocking status `"Validating routing graph and updating affected nodes…"` while calling `POST /api/v1/chains` (or `PATCH /api/v1/chains/{id}` when editing an existing chain).
-   - Server returns `201`/`200` with assigned `entry_port` and generated `transit_uuid`s; UI closes `S06b` and selects the newly created chain on `S06`.
-4. **Inline Hop-by-Hop Connectivity Probe (`S06` → `POST /api/v1/chains/{id}/probe`)**:
-   - Operator clicks the single **Probe Chain** button in the selected chain header (optionally specifying custom `probe_url`, default `https://probe.example.com/trace`). Selecting a chain row never triggers a probe automatically.
-   - UI calls `POST /api/v1/chains/{id}/probe` and renders animated inline edge states (`ChainInlineProbe`: `probing` / `ok` / `degraded` / `fail` / `skipped-wg0` / `skipped-fail` with RTT pills, static under `prefers-reduced-motion`) alongside the Stepwise Hop Probe table (`from → to`, `transit_family`, `target`, `rtt_ms`, `ok` / `skipped`, and optional `gateway_probe` egress IP `203.0.113.77`).
+   - `S06` displays a clean, pure **Chains Inventory `DataTable`** (`Name`, `Status`, `Hops`, `xray`/`haproxy` core badges, `Last Probe / RTT`, `Linked Subscriptions`, `Actions` — **zero expanded bottom preview**).
+   - Operator can click **`Probe All`** (`Button/Secondary` in header) to probe all enabled chains (`POST /api/v1/chains/{id}/probe` with bounded concurrency) and watch live per-chain RTT or failure badges update directly inside the table rows.
+   - Clicking any chain row navigates directly to `/chains/:id` (`S06c`).
+2. **Open Dedicated Interactive Chain Detail Canvas (`S06` → `S06c · Chain Detail` `/chains/:id` or `/chains/new`)**:
+   - Breadcrumbs show `Chains / eu-relay-exit` (or `Chains / New Chain`).
+   - Inline editable chain metadata bar (`Name`, `Label`, `Entry Port` `0` for auto-allocate or `1..65535`, `Egress Mode` `direct` | `gateway` | `blackhole` via custom Radix `Select`, optional `Gateway` picker, and `Enabled` switch).
+   - **Full-Width Interactive Chain Canvas (`TransitPatchbay` + `ChainPuzzleBuilder` + Zoom Controls):**
+     - **Zoom Toolbar (`− | 100% | + | Auto-Fit`):** Long chains (e.g., 5–16 hops) automatically scale down via `Auto-Fit` so the entire routing path stays visible without horizontal clipping; operators can zoom in/out or snap back to `Auto-Fit`.
+     - **Full-Card Hop Drag-and-Drop + Keyboard Reordering:** Operators drag **anywhere on a hop card** (not a tiny drag handle) to reorder hops, or drag/click items from the Resource Catalog (Nodes/Gateways) alongside accessible `Move Up` / `Move Down` buttons.
+     - **Hop 0 (Entry):** Picker filters strictly to `enabled === true` nodes with `public_ipv4 || public_ipv6` (e.g., `relay-nl-02` `haproxy`, `transit_family: "ipv4"`, `Entry Relay` role tag).
+     - **Client-Terminating Hop:** Selecting `edge-fra-01` (`xray`, `SupportsClientTermination: true`) with `transit_family: "wg0"` automatically marks it with the `Client Termination · Billing` header tag (`#4FD1C5` dot/top accent strip) inside uniform `1px` structural capsule borders and updates the 1-line header legend (`Entry Relay → Client Termination (Traffic Accounting) → Egress`).
+     - **Preventative Placement Guardrails:** Real-time validation disables `haproxy` after the Client Termination hop, as final hop, or immediately before a `gateway` hop; already-used `node_id`/`gateway_id` values are disabled; intermediate `gateway` hops lock `transit_family` to `"auto"`.
+3. **Save / Create & Reconcile with Automatic Rollback (`S06c`)**:
+   - Operator clicks **`Save & Reconcile`** (or **`Create & Reconcile`** on `/chains/new`).
+   - UI shows blocking status `"Validating routing graph and updating affected nodes…"` while calling `PATCH /api/v1/chains/{id}` or `POST /api/v1/chains`.
+   - Server returns `200`/`201` with assigned `entry_port` and generated `transit_uuid`s; UI updates the canvas in place (or routes from `/chains/new` to `/chains/:id`).
+4. **Inline Probe Failure Localization on the Canvas (`S06c` → `POST /api/v1/chains/{id}/probe`)**:
+   - Operator clicks **`Probe Chain`** in the `S06c` header (with optional custom `probe_url`, default `https://probe.example.com/trace`).
+   - UI calls `POST /api/v1/chains/{id}/probe` and visualizes edge states directly on the Chain Canvas (`probing` / `ok` / `degraded` / `fail` / `skipped-wg0` / `skipped-fail`). When any hop or egress check fails, the **exact broken hop/edge** renders a crimson break marker + inline error callout right on the diagram, paired with the Stepwise Hop Probe details table below (`from → to`, `transit_family`, `target`, `rtt_ms`, `ok` / `skipped`, and optional `gateway_probe` egress IP `203.0.113.77`).
 
 ### Exact API Calls
 - `GET /api/v1/chains`, `GET /api/v1/nodes`, `GET /api/v1/gateways`
-- `POST /api/v1/chains` (`S06b`), `PATCH /api/v1/chains/{id}` / `DELETE /api/v1/chains/{id}` (`S06`)
-- `POST /api/v1/chains/{id}/probe` (`S06`)
+- `POST /api/v1/chains`, `GET /api/v1/chains/{id}`, `PATCH /api/v1/chains/{id}`, `DELETE /api/v1/chains/{id}`
+- `POST /api/v1/chains/{id}/probe` (`S06` `Probe All` and `S06c` `Probe Chain`)
 
 ### Failure & Rollback Handling
-- **Graph Validation Failure (`400`)**: e.g., missing terminating `xray` hop, duplicate node, invalid `haproxy` placement, or `sni_routing_mode: "off"` collision on shared port → inline validation alert in `S06b` pointing to the offending hop before or after submission.
-- **Reconcile Failure (`502` / `409`)**: Backend automatically restores prior DB state and rolls back already-updated nodes. `S06b` remains open and displays an explicit **Rollback Confirmed** alert with the failing node error, preserving the operator's draft so edits are not lost.
+- **Graph Validation Failure (`400`)**: e.g., missing terminating `xray` hop, duplicate node, invalid `haproxy` placement, or `sni_routing_mode: "off"` collision on shared port → inline validation alert on `S06c` pointing to the offending hop before or after submission.
+- **Reconcile Failure (`502` / `409`)**: Backend automatically restores prior DB state and rolls back already-updated nodes. `S06c` displays an explicit **Rollback Confirmed** alert with the failing node error, preserving the operator's unsaved edits on the canvas.
 
 ---
 
@@ -188,8 +188,8 @@ All examples use synthetic RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.1
    - Operator clicks **New User**, enters `username` (`alice.ops`), `display_name` (`Alice`), `telegram_id` (`100020003`), and toggles **Create initial subscription** (`name: "laptop-main"`, `traffic_limit_bytes: 100 GiB`, `traffic_reset_strategy: "month"`, `expire_at`, `chain_ids: [1, 2]`).
    - UI calls `POST /api/v1/users` (`201 Created`), automatically syncing Xray nodes.
 2. **Expand Nested Subscriptions Under User Row (`S08` / `S10`)**:
-   - On `/users`, clicking a User row (`▸`/`▾` chevron) loads and expands that user's **Nested Subscriptions** panel directly beneath the user row (on mobile `390×844`, expands the accordion user card).
-   - Each nested subscription row displays: subscription `name` (`laptop-main`), `StatusBadge` (`active` | `disabled` | `expired` | `limited`), quota readout + `SegmentedQuotaBar` (or explicit `"Unlimited"` pill when `traffic_limit_bytes === 0`), `expire_at`, linked chain count/chips (`eu-relay-exit`, `us-direct`), and row actions: **`Delivery / QR`**, **`Rotate Token`**, **`Edit`**, plus **`+ Add Subscription`** in the nested header.
+   - On `/users`, each User row displays a **Per-Subscription IP Activity summary (`IP — subscription`)** rather than a single flat `Online IP`. Clicking a User row (`▸`/`▾` chevron) loads and expands that user's **Nested Subscriptions** panel directly beneath the user row (on mobile `390×844`, expands the accordion user card).
+   - Each nested subscription row displays: subscription `name` (`laptop-main`), `StatusBadge` (`active` | `disabled` | `expired` | `limited`), quota readout + `SegmentedQuotaBar` (or explicit `"Unlimited"` pill when `traffic_limit_bytes === 0`), `expire_at`, multi-chip **`Online IPs`** list (supporting one or multiple simultaneous IPs cleanly), linked chain count/chips (`eu-relay-exit`, `us-direct`), and row actions: **`Delivery / QR`**, **`Rotate Token`**, **`Edit`**, plus **`+ Add Subscription`** in the nested header.
    - Clicking **`Edit`** (or navigating to `/users/:id` `S09` / `/subscriptions` `S10`) opens the subscription editor calling `GET /api/v1/subscriptions/{id}` (live quota/expiry re-evaluation), showing `chains[]` with `chain_name`, `chain_label`, per-link `client_uuid` (noting shared `(entry_node, effective_entry_port)` UUIDs), and allowing limit/expiry/`reset_traffic: true` updates via `PATCH /api/v1/subscriptions/{id}`.
 3. **Open `480px` Subscription Delivery Drawer & QR (`S08` / `S10`)**:
    - Clicking **`Delivery / QR`** on any nested subscription row (or on `/subscriptions`) calls `GET /api/v1/subscriptions/{id}/subscription` and opens the **`480px` right Subscription Delivery Drawer** (`100vw` delivery sheet on mobile `390×844`).
