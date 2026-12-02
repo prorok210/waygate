@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
+import type { KeyboardEvent, PointerEvent } from 'react';
 import { cn } from '@/common/cn';
 import { useReducedMotion } from '@/common/hooks/useReducedMotion';
 import { BentoDrillButton } from '../BentoDrillButton';
@@ -8,47 +8,14 @@ import { InlineAlertBanner } from '../InlineAlertBanner';
 import { SegmentedControl } from '../SegmentedControl';
 import { Skeleton } from '../Skeleton';
 import { Tabs } from '../Tabs';
-import type { TabItem } from '../Tabs';
 import { PAD_BOTTOM, PAD_LEFT, PAD_RIGHT, PAD_TOP, SVG_WIDTH, TelemetrySvgPlot } from './TelemetrySvgPlot';
 import { TelemetryTable } from './TelemetryTable';
 import { buildSmoothSvgPath, computeSeriesStats, selectXAxisTickIndices } from './telemetryMath';
-import type { SvgPointCoord, TelemetryRange, TelemetrySeriesPoint } from './telemetryMath';
+import type { SvgPointCoord, TelemetryRange } from './telemetryMath';
+import { DEFAULT_TELEMETRY_CHART_LABELS } from './telemetryTypes';
+import type { TelemetryChartLabels, TelemetryChartProps } from './telemetryTypes';
 
-export interface TelemetryChartProps {
-  title: string;
-  headingLevel?: 'h2' | 'h3';
-  badge?: string;
-  headerExtra?: ReactNode;
-  points: readonly TelemetrySeriesPoint[];
-  primaryLabel: string;
-  secondaryLabel?: string | null;
-  unit?: string;
-  formatValue?: (val: number) => string;
-  formatAxisTick?: (val: number) => string;
-  yAxisMax?: number;
-  range?: TelemetryRange;
-  onRangeChange?: (next: TelemetryRange) => void;
-  rangeOptions?: readonly TelemetryRange[];
-  tabs?: readonly TabItem<string>[];
-  activeTab?: string;
-  onTabChange?: (next: string) => void;
-  headlineValue?: string;
-  headlineUnit?: string;
-  averageLabel?: string;
-  drillTo?: string;
-  drillLabel?: string;
-  height?: number;
-  loading?: boolean;
-  error?: string | null;
-  onRetry?: () => void;
-  emptyTitle?: string;
-  emptyDescription?: string;
-  tableToggleLabels?: {
-    showTable: string;
-    showChart: string;
-  };
-  className?: string;
-}
+export type { TelemetryChartLabels, TelemetryChartProps };
 
 const DEFAULT_RANGES: readonly TelemetryRange[] = ['1h', '6h', '24h', '7d'];
 
@@ -72,7 +39,8 @@ export function TelemetryChart({
   onTabChange,
   headlineValue,
   headlineUnit,
-  averageLabel = 'Window avg',
+  averageLabel,
+  labels,
   drillTo,
   drillLabel = 'Inspect telemetry detail',
   height = 220,
@@ -85,6 +53,8 @@ export function TelemetryChart({
   className,
 }: TelemetryChartProps) {
   const reducedMotion = useReducedMotion();
+  const resolvedLabels = useMemo(() => ({ ...DEFAULT_TELEMETRY_CHART_LABELS, ...labels }), [labels]);
+  const resolvedAverageLabel = averageLabel ?? resolvedLabels.windowAvg;
 
   const [showPrimary, setShowPrimary] = useState(true);
   const [showSecondary, setShowSecondary] = useState(true);
@@ -99,16 +69,6 @@ export function TelemetryChart({
         return unit ? `${formatted} ${unit}` : formatted;
       }),
     [formatValue, unit],
-  );
-
-  const axisFormatter = useMemo(
-    () =>
-      formatAxisTick ??
-      ((val: number) => {
-        if (!Number.isFinite(val)) return '0';
-        return val >= 100 ? String(Math.round(val)) : val.toFixed(0);
-      }),
-    [formatAxisTick],
   );
 
   const hasSecondaryData = useMemo(
@@ -153,6 +113,18 @@ export function TelemetryChart({
     if (maxVal <= 0) return 10;
     return maxVal * 1.18;
   }, [effectiveShowPrimary, effectiveShowSecondary, points, windowAvg, yAxisMax]);
+
+  const axisFormatter = useMemo(
+    () =>
+      formatAxisTick ??
+      ((val: number) => {
+        if (!Number.isFinite(val) || val === 0) return '0';
+        if (yMax < 1) return val.toFixed(2);
+        if (yMax < 10) return val.toFixed(1);
+        return String(Math.round(val));
+      }),
+    [formatAxisTick, yMax],
+  );
 
   const geometry = useMemo(() => {
     const n = points.length;
@@ -264,15 +236,15 @@ export function TelemetryChart({
     }
   };
 
-  const avgText = `${averageLabel} · ${valueFormatter(windowAvg)}`;
+  const avgText = `${resolvedAverageLabel} · ${valueFormatter(windowAvg)}`;
   const avgPillWidth = Math.min(plotWidth - 16, Math.max(168, Math.ceil(avgText.length * 6.8 + 20)));
   const xTickIndices = useMemo(() => selectXAxisTickIndices(points.length, 4), [points.length]);
   const yTicks = useMemo(() => [yMax, yMax / 2, 0], [yMax]);
 
   const summaryAriaLabel = useMemo(() => {
     if (!stats) return `${title}: ${emptyTitle}.`;
-    return `${title} (${primaryLabel}): latest ${valueFormatter(stats.latest)}, minimum ${valueFormatter(stats.min)}, maximum ${valueFormatter(stats.max)}, ${averageLabel} ${valueFormatter(windowAvg)}. Use Left and Right arrow keys to inspect samples.`;
-  }, [averageLabel, emptyTitle, primaryLabel, stats, title, valueFormatter, windowAvg]);
+    return `${title} (${primaryLabel}): latest ${valueFormatter(stats.latest)}, minimum ${valueFormatter(stats.min)}, maximum ${valueFormatter(stats.max)}, ${resolvedAverageLabel} ${valueFormatter(windowAvg)}. Use Left and Right arrow keys to inspect samples.`;
+  }, [emptyTitle, primaryLabel, resolvedAverageLabel, stats, title, valueFormatter, windowAvg]);
 
   const HeadingTag = headingLevel;
 
@@ -301,7 +273,7 @@ export function TelemetryChart({
         <div className="flex flex-wrap items-center gap-2">
           {onRangeChange ? (
             <SegmentedControl
-              aria-label={`${title} time range`}
+              aria-label={`${title} ${resolvedLabels.timeRange}`}
               value={range}
               onValueChange={onRangeChange}
               options={rangeOptions.map((opt) => ({ value: opt, label: opt }))}
@@ -337,13 +309,13 @@ export function TelemetryChart({
                 )}
               >
                 {stats.deltaVsAvgPct >= 0 ? '+' : ''}
-                {stats.deltaVsAvgPct.toFixed(1)}% vs {averageLabel.toLowerCase()}
+                {stats.deltaVsAvgPct.toFixed(1)}% {resolvedLabels.vsAvg}
               </span>
             ) : null}
           </div>
         ) : tabs && tabs.length > 1 && onTabChange ? (
           <Tabs
-            aria-label={`${title} metric`}
+            aria-label={`${title} ${resolvedLabels.metric}`}
             value={activeTab}
             onValueChange={(next) => {
               setScrubIndex(null);
@@ -397,9 +369,9 @@ export function TelemetryChart({
       ) : error ? (
         <InlineAlertBanner
           severity="error"
-          code="TELEMETRY ERROR"
+          code={resolvedLabels.telemetryError}
           message={error}
-          action={onRetry ? { label: 'Retry', onClick: onRetry } : undefined}
+          action={onRetry ? { label: resolvedLabels.retry, onClick: onRetry } : undefined}
         />
       ) : points.length === 0 || !geometry ? (
         <div className="flex min-h-[180px] flex-col items-center justify-center gap-1 rounded-md border border-line-divider bg-input p-6 text-center">
@@ -413,7 +385,9 @@ export function TelemetryChart({
           primaryLabel={primaryLabel}
           secondaryLabel={hasSecondaryData ? secondaryLabel : null}
           averageValue={windowAvg}
-          averageLabel={averageLabel}
+          averageLabel={resolvedAverageLabel}
+          timestampLabel={resolvedLabels.timestampUtc}
+          vsPrefix={resolvedLabels.vsPrefix}
           formatValue={valueFormatter}
         />
       ) : (
@@ -433,6 +407,8 @@ export function TelemetryChart({
           effectiveShowSecondary={effectiveShowSecondary}
           averageText={avgText}
           averagePillWidth={avgPillWidth}
+          peakLabel={resolvedLabels.peak}
+          vsAvgLabel={resolvedLabels.vsAvg}
           summaryAriaLabel={summaryAriaLabel}
           reducedMotion={reducedMotion}
           valueFormatter={valueFormatter}

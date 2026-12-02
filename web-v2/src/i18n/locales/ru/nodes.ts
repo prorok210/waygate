@@ -212,6 +212,7 @@ export const nodesRu = {
     diskChartLabel: 'Диск %',
     activeUsersChartTitle: 'Активные пользователи',
     activeUsersChartLabel: 'Пользователи',
+    usersUnit: 'польз.',
     load1ChartTitle: 'Нагрузка системы (Load1)',
     load1ChartLabel: 'Load1',
     windowAvg: 'Среднее за окно',

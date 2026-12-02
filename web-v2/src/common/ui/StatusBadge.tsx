@@ -88,6 +88,21 @@ const TONE_CLASSES: Record<StatusTone, string> = {
   muted: 'bg-muted-tint text-fg-secondary border-fg-secondary/30',
 };
 
+function defaultIconForTone(tone: StatusTone): ReactNode {
+  switch (tone) {
+    case 'ok':
+      return <StatusOk size={14} />;
+    case 'warn':
+      return <StatusWarn size={14} />;
+    case 'crit':
+      return <StatusCrit size={14} />;
+    case 'muted':
+      return <StatusMuted size={14} />;
+    default:
+      return <StatusInfo size={14} />;
+  }
+}
+
 export interface StatusBadgeProps {
   variant?: StatusVariant;
   tone?: StatusTone;
@@ -101,7 +116,7 @@ export function StatusBadge({ variant, tone, icon, label, size = 'md', className
   const spec = variant ? VARIANT_MAP[variant] : undefined;
   const resolvedTone = tone ?? spec?.tone ?? 'muted';
   const resolvedLabel = label ?? spec?.label ?? 'Unknown';
-  const resolvedIcon = icon ?? spec?.icon ?? <StatusInfo size={14} />;
+  const resolvedIcon = icon ?? spec?.icon ?? defaultIconForTone(resolvedTone);
 
   return (
     <span

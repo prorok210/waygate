@@ -13,7 +13,7 @@ import {
   TwoLineEntityCell,
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useDataTableLabels, useI18n } from '@/i18n';
 import { IngressProtocolBadge } from './IngressProtocolBadge';
 
 const PROTOCOLS: ReadonlyArray<UpstreamProtocol> = [
@@ -58,6 +58,7 @@ export function GatewaysTable({
   onDelete,
 }: GatewaysTableProps) {
   const { t } = useI18n();
+  const tableLabels = useDataTableLabels();
   const isFiltered = protocolFilter !== 'all' || search.trim().length > 0;
 
   const columns: DataTableColumn<GatewayDTO>[] = [
@@ -196,6 +197,7 @@ export function GatewaysTable({
       columns={columns}
       rows={gateways}
       getRowKey={(gw) => gw.id}
+      labels={tableLabels}
       loading={loading}
       error={error}
       onRetry={onRetry}

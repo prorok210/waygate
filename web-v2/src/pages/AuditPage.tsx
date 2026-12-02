@@ -8,7 +8,7 @@ import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import type { SearchParamUpdates } from '@/common/hooks/useSyncedSearchParams';
 import { Button, DataTable, EmptyState, NavAudit, StatusBadge, SubHeaderStrip } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useDataTableLabels, useI18n } from '@/i18n';
 import {
   AuditDetailDrawer,
   AuditFiltersBar,
@@ -23,6 +23,7 @@ import type { AuditPageSize } from '@/modules/audit';
 
 export function AuditPage() {
   const { t } = useI18n();
+  const tableLabels = useDataTableLabels();
   const [searchParams, updateParams] = useSyncedSearchParams();
 
   const appliedActor = searchParams.get('actor') ?? '';
@@ -248,6 +249,7 @@ export function AuditPage() {
         rows={visibleItems}
         columns={columns}
         getRowKey={(row) => row.id}
+        labels={tableLabels}
         loading={auditQuery.isLoading}
         error={errorMessage}
         onRetry={() => void auditQuery.refetch()}

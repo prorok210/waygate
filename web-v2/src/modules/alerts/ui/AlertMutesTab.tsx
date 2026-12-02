@@ -12,7 +12,7 @@ import {
   TwoLineEntityCell,
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useDataTableLabels, useI18n } from '@/i18n';
 
 export interface AlertMutesTabProps {
   mutes: AlertMuteDTO[];
@@ -32,6 +32,7 @@ export function AlertMutesTab({
   onRequestUnmute,
 }: AlertMutesTabProps) {
   const { t } = useI18n();
+  const tableLabels = useDataTableLabels();
 
   const columns: DataTableColumn<AlertMuteDTO>[] = [
     {
@@ -123,6 +124,7 @@ export function AlertMutesTab({
         rows={mutes}
         columns={columns}
         getRowKey={(mute) => mute.id}
+        labels={tableLabels}
         loading={loading}
         error={error}
         onRetry={onRetry}

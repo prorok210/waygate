@@ -17,7 +17,7 @@ import {
   TabsTrigger,
 } from '@/common/ui';
 import type { StatusVariant } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useI18n, useStatusLabel } from '@/i18n';
 import { countUnmutedFiringAlerts, findMatchingMute, formatMuteUntilShort } from '@/modules/alerts';
 import { useDrawerFocusRestore } from '../hooks/useDrawerFocusRestore';
 
@@ -71,6 +71,7 @@ export function NotificationsDrawer({
   onDismissMuteError,
 }: NotificationsDrawerProps) {
   const { t } = useI18n();
+  const statusLabel = useStatusLabel();
   const { pathname } = useLocation();
   const [tab, setTab] = useState<NotificationsTab>('all');
 
@@ -127,7 +128,7 @@ export function NotificationsDrawer({
     return (
       <div className="flex flex-col gap-2.5">
         {visibleAlerts.map((alert) => {
-          const severityVariant: StatusVariant =
+          const severityVariant =
             alert.severity === 'critical' ? 'critical' : alert.severity === 'warning' ? 'warning' : 'info';
           const canMute = alert.rule_id !== null || alert.node_id !== null;
           const isMuting = mutingAlertIds?.has(alert.id) ?? false;
@@ -151,7 +152,7 @@ export function NotificationsDrawer({
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
-                  <StatusBadge variant={severityVariant} size="sm" />
+                  <StatusBadge variant={severityVariant} label={statusLabel(severityVariant)} size="sm" />
                   <span translate="no" className="type-table truncate text-fg">
                     {alert.rule_name || `Alert #${alert.id}`}
                   </span>
@@ -214,7 +215,11 @@ export function NotificationsDrawer({
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
-                <StatusBadge variant={rotationStatusVariant(rot.state)} size="sm" />
+                <StatusBadge
+                  variant={rotationStatusVariant(rot.state)}
+                  label={statusLabel(rot.state)}
+                  size="sm"
+                />
                 <span translate="no" className="type-table truncate text-fg">
                   ip_rotations · #{rot.id}
                 </span>

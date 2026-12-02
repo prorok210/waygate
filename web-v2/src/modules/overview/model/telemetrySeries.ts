@@ -44,8 +44,8 @@ export function extractOverviewTelemetrySeries(
     if (!Number.isFinite(pt.ts)) continue;
 
     if (metric === 'throughput') {
-      const rxMbps = safeNonNegative(pt.net_rx_bps) / 1_000_000;
-      const txMbps = safeNonNegative(pt.net_tx_bps) / 1_000_000;
+      const rxMbps = (safeNonNegative(pt.net_rx_bps) * 8) / 1_000_000;
+      const txMbps = (safeNonNegative(pt.net_tx_bps) * 8) / 1_000_000;
       points.push({ ts: pt.ts, primary: rxMbps, secondary: txMbps });
       hasSecondary = true;
     } else if (metric === 'cpu') {
@@ -75,9 +75,13 @@ export function extractOverviewTelemetrySeries(
   return { metric, unit: 'users', points, hasSecondary: false };
 }
 
-export function formatOverviewMetricValue(value: number, metric: TelemetryMetricKey): string {
+export function formatOverviewMetricValue(
+  value: number,
+  metric: TelemetryMetricKey,
+  usersUnit = 'users',
+): string {
   const safe = Number.isFinite(value) ? value : 0;
   if (metric === 'throughput') return `${safe.toFixed(1)} Mbps`;
   if (metric === 'cpu' || metric === 'ram') return `${safe.toFixed(1)}%`;
-  return `${Math.round(safe)} users`;
+  return `${Math.round(safe)} ${usersUnit}`;
 }

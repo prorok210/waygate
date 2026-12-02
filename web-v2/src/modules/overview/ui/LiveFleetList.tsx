@@ -12,7 +12,7 @@ import {
   StatusCrit,
   TwoLineEntityCell,
 } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useI18n, useStatusLabel } from '@/i18n';
 import type { QuickFleetScope } from '../hooks/useClusterOverview';
 import type { FleetNodeStatus } from '../model/fleetStatus';
 
@@ -46,6 +46,7 @@ export function LiveFleetList({
   className,
 }: LiveFleetListProps) {
   const { t } = useI18n();
+  const statusLabel = useStatusLabel();
 
   return (
     <section
@@ -140,7 +141,7 @@ export function LiveFleetList({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
                     {effectiveError ? (
-                      <StatusBadge variant="apply_error" size="sm" />
+                      <StatusBadge variant="apply_error" label={statusLabel('apply_error')} size="sm" />
                     ) : (
                       <StatusBadge
                         tone={configMode === 'managed' ? 'violet' : 'muted'}
@@ -152,7 +153,7 @@ export function LiveFleetList({
                     {healthState === 'pending' ? (
                       <StatusBadge tone="info" label={t('overview.liveFleetPendingPoll')} size="sm" />
                     ) : (
-                      <StatusBadge variant={healthState} size="sm" />
+                      <StatusBadge variant={healthState} label={statusLabel(healthState)} size="sm" />
                     )}
                   </div>
 

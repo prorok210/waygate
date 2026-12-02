@@ -63,9 +63,9 @@ function RotateProviderCredentialsBody({
       keepEditingLabel={t('common.keepEditing')}
       discardLabel={t('common.discardChanges')}
       closeLabel={t('common.close')}
-      footer={
+      footer={({ requestClose }) => (
         <div className="flex w-full items-center justify-between gap-2">
-          <Button variant="secondary" size="md" onClick={onClose}>
+          <Button variant="secondary" size="md" onClick={requestClose}>
             {wizard.retired ? t('providers.done') : t('common.cancel')}
           </Button>
 
@@ -109,7 +109,7 @@ function RotateProviderCredentialsBody({
             </Button>
           ) : null}
         </div>
-      }
+      )}
     >
       <div className="flex flex-col gap-5">
         <div className="grid grid-cols-3 gap-2">

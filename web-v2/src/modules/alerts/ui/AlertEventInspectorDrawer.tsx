@@ -46,13 +46,15 @@ export function AlertEventInspectorDrawer({
       footer={
         event ? (
           <>
-            {mutedLabel ? (
-              <StatusBadge variant="muted" size="sm" label={mutedLabel} />
-            ) : (
-              <Button variant="secondary" onClick={() => onRequestMute(event)}>
-                {t('alerts.inspector.muteTarget')}
-              </Button>
-            )}
+            {event.state === 'firing' ? (
+              mutedLabel ? (
+                <StatusBadge variant="muted" size="sm" label={mutedLabel} />
+              ) : (
+                <Button variant="secondary" onClick={() => onRequestMute(event)}>
+                  {t('alerts.inspector.muteTarget')}
+                </Button>
+              )
+            ) : null}
             <Button variant="primary" onClick={onClose}>
               {t('alerts.inspector.done')}
             </Button>
@@ -63,14 +65,35 @@ export function AlertEventInspectorDrawer({
       {event ? (
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge variant={severityVariant(event.severity)} />
             <StatusBadge
-              variant={event.state === 'firing' ? severityVariant(event.severity) : 'resolved'}
+              variant={severityVariant(event.severity)}
               label={
-                event.state === 'firing' ? t('alerts.events.stateFiring') : t('alerts.events.stateResolved')
+                event.severity === 'critical'
+                  ? t('alerts.events.severityCritical')
+                  : event.severity === 'warning'
+                    ? t('alerts.events.severityWarning')
+                    : t('alerts.events.severityInfo')
               }
             />
-            {mutedLabel ? <StatusBadge variant="muted" label={mutedLabel} /> : null}
+            <StatusBadge
+              variant={
+                event.state === 'firing'
+                  ? mutedLabel
+                    ? 'muted'
+                    : severityVariant(event.severity)
+                  : 'resolved'
+              }
+              label={
+                event.state === 'firing'
+                  ? mutedLabel
+                    ? t('alerts.events.stateMuted')
+                    : t('alerts.events.stateFiring')
+                  : t('alerts.events.stateResolved')
+              }
+            />
+            {event.state === 'firing' && mutedLabel ? (
+              <StatusBadge variant="muted" label={mutedLabel} />
+            ) : null}
           </div>
 
           <div className="grid grid-cols-2 gap-3">

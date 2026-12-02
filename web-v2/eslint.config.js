@@ -252,9 +252,23 @@ export default tseslint.config(
       ],
     },
   },
-  // Module ui/ and pages/ (no radix-ui, no effects, no direct apiClient, no app/ imports)
+  // Module ui/ (no radix-ui, no effects, no direct apiClient, no pages/ or app/ imports)
   {
-    files: ['src/modules/*/ui/**/*.{ts,tsx}', 'src/pages/**/*.{ts,tsx}'],
+    files: ['src/modules/*/ui/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [NO_RADIX_OUTSIDE_UI, NO_EFFECTS_IN_VIEW, NO_API_CLIENT_IN_VIEW],
+          patterns: [NO_DEEP_MODULE_IMPORTS, NO_PAGES_OR_APP],
+        },
+      ],
+    },
+  },
+  // Pages (no radix-ui, no effects, no direct apiClient, no app/ imports)
+  {
+    files: ['src/pages/**/*.{ts,tsx}'],
     ignores: ['**/*.test.{ts,tsx}'],
     rules: {
       'no-restricted-imports': [

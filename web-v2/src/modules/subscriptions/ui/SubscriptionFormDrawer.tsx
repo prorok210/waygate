@@ -76,16 +76,16 @@ function SubscriptionFormBody({
           ? `${subscription.username} · ${subscription.xray_email}`
           : t('subscriptions.form.createSubtitle')
       }
-      footer={
+      footer={({ requestClose }) => (
         <>
-          <Button variant="ghost" size="md" disabled={form.isPending} onClick={onClose}>
+          <Button variant="ghost" size="md" disabled={form.isPending} onClick={requestClose}>
             {t('common.cancel')}
           </Button>
           <Button type="submit" form="subscription-form" variant="primary" size="md" loading={form.isPending}>
             {mode === 'create' ? t('subscriptions.form.createSubmit') : t('subscriptions.form.saveSubmit')}
           </Button>
         </>
-      }
+      )}
     >
       <form id="subscription-form" onSubmit={form.handleSubmit} className="flex flex-col gap-4" noValidate>
         {form.formError ? <InlineAlertBanner severity="error" message={form.formError} /> : null}

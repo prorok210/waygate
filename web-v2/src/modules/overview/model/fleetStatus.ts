@@ -33,7 +33,9 @@ export interface FleetAggregates {
   haproxyTotal: number;
   haproxyUp: number;
   reportingNodesCount: number;
+  /** Raw sum of agent `net_rx_bps` (bytes/sec). Multiply by 8 for bits/sec. */
   totalRxBps: number;
+  /** Raw sum of agent `net_tx_bps` (bytes/sec). Multiply by 8 for bits/sec. */
   totalTxBps: number;
   totalThroughput: FormattedBitsPerSec;
   attentionNodeNames: string[];
@@ -211,7 +213,7 @@ export function computeFleetAggregates(rows: readonly FleetNodeStatus[]): FleetA
     reportingNodesCount,
     totalRxBps,
     totalTxBps,
-    totalThroughput: formatBitsPerSec(totalRxBps + totalTxBps),
+    totalThroughput: formatBitsPerSec((totalRxBps + totalTxBps) * 8),
     attentionNodeNames,
   };
 }

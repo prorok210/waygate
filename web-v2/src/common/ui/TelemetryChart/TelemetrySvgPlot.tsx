@@ -46,6 +46,8 @@ export interface TelemetrySvgPlotProps {
   effectiveShowSecondary: boolean;
   averageText: string;
   averagePillWidth: number;
+  peakLabel?: string;
+  vsAvgLabel?: string;
   summaryAriaLabel: string;
   reducedMotion: boolean;
   valueFormatter: (val: number) => string;
@@ -71,6 +73,8 @@ export function TelemetrySvgPlot({
   effectiveShowSecondary,
   averageText,
   averagePillWidth,
+  peakLabel = 'Peak',
+  vsAvgLabel = 'vs avg',
   summaryAriaLabel,
   reducedMotion,
   valueFormatter,
@@ -96,7 +100,7 @@ export function TelemetrySvgPlot({
           <div className="flex items-center gap-2">
             <span className="type-mono-sm text-fg-secondary">
               {formatChartTooltipTimestamp(activePoint.ts, range)}
-              {activePoint.isPeak ? ' · Peak' : ''}
+              {activePoint.isPeak ? ` · ${peakLabel}` : ''}
             </span>
             <span className="type-mono-sm font-semibold text-fg">{valueFormatter(activePoint.val)}</span>
             {effectiveShowSecondary && activePoint.secVal !== null ? (
@@ -112,7 +116,7 @@ export function TelemetrySvgPlot({
             )}
           >
             {activePoint.deltaPct >= 0 ? '↑ +' : '↓ '}
-            {activePoint.deltaPct.toFixed(1)}% vs avg
+            {activePoint.deltaPct.toFixed(1)}% {vsAvgLabel}
           </span>
         </div>
       ) : null}
@@ -167,6 +171,7 @@ export function TelemetrySvgPlot({
                 strokeWidth="1"
               />
               <text
+                data-testid="telemetry-chart-ytick"
                 x={PAD_LEFT - 8}
                 y={yPos + 4}
                 textAnchor="end"

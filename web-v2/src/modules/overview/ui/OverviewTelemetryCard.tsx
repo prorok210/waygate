@@ -1,7 +1,7 @@
 import type { NodeDTO, TimeseriesRange } from '@/api/types';
 import { TelemetryChart } from '@/common/ui';
 import type { TabItem } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useI18n, useTelemetryChartLabels } from '@/i18n';
 import { getNodeCoreType } from '../model/fleetStatus';
 import { formatOverviewMetricValue } from '../model/telemetrySeries';
 import type { OverviewChartSeries, TelemetryMetricKey } from '../model/telemetrySeries';
@@ -40,6 +40,8 @@ export function OverviewTelemetryCard({
   className,
 }: OverviewTelemetryCardProps) {
   const { t } = useI18n();
+  const chartLabels = useTelemetryChartLabels();
+  const usersUnit = t('overview.telemetryUsersUnit');
 
   return (
     <TelemetryChart
@@ -64,15 +66,16 @@ export function OverviewTelemetryCard({
       points={series.points}
       primaryLabel={labels.primary}
       secondaryLabel={labels.secondary}
-      unit={series.unit}
+      unit={activeMetric === 'users' ? usersUnit : series.unit}
       yAxisMax={series.yAxisMax}
-      formatValue={(val) => formatOverviewMetricValue(val, activeMetric)}
+      formatValue={(val) => formatOverviewMetricValue(val, activeMetric, usersUnit)}
       tabs={tabs}
       activeTab={activeMetric}
       onTabChange={(next) => onMetricChange(next as TelemetryMetricKey)}
       range={range}
       onRangeChange={onRangeChange}
       averageLabel={t('overview.telemetryWindowAvg')}
+      labels={chartLabels}
       loading={loading}
       error={error}
       onRetry={onRetry}

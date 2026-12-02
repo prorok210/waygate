@@ -32,12 +32,50 @@ describe('token-lint.mjs', () => {
     ]);
   });
 
+  it('flags directional border hex, radial/conic gradients, arbitrary shadows, raw color functions, and composite inline styles', () => {
+    const directionalBorder = lintSource(
+      `export const C = () => <div className="border-t-[#ff0000] border-x-[#111] border-s-[rgba(0,0,0,0.4)]" />;`,
+      'src/common/ui/Border.tsx',
+    );
+    expect(directionalBorder.map((v) => v.rule)).toEqual(['no-raw-color', 'no-raw-color', 'no-raw-color']);
+
+    const gradients = lintSource(
+      `export const C = () => <div className="bg-[radial-gradient(#fff,#000)] bg-[conic-gradient(from_0deg,rgba(255,0,0,0.5),transparent)]" />;`,
+      'src/common/ui/Grad.tsx',
+    );
+    expect(gradients.map((v) => v.rule)).toEqual(['no-raw-color', 'no-raw-color']);
+
+    const shadows = lintSource(
+      `export const C = () => <div className="shadow-[0_4px_12px_var(--x)] drop-shadow-[0_2px_4px_var(--y)]" />;`,
+      'src/common/ui/Shadow.tsx',
+    );
+    expect(shadows.map((v) => v.rule)).toEqual(['no-arbitrary-shadow', 'no-arbitrary-shadow']);
+
+    const rawColorFns = lintSource(
+      `const c = "rgba(255,0,0,0.2)"; const d = "oklch(0.6 0.2 250)"; const e = 'hsla(120, 50%, 50%, 0.4)'; export const C = () => <div style={{ boxShadow: "0 4px 12px rgba(0,0,0,0.5)" }}>{c}{d}{e}</div>;`,
+      'src/common/ui/ColorFns.tsx',
+    );
+    expect(rawColorFns.map((v) => v.rule)).toEqual([
+      'no-raw-color',
+      'no-raw-color',
+      'no-raw-color',
+      'no-raw-color',
+    ]);
+
+    const compositeStyles = lintSource(
+      `export const C = () => <div style={{ border: "1px solid #ff0000", borderTop: '2px dashed #abc', boxShadow: '0 2px 6px #00000080' }} />;`,
+      'src/common/ui/Composite.tsx',
+    );
+    expect(compositeStyles.map((v) => v.rule)).toEqual(['no-raw-color', 'no-raw-color', 'no-raw-color']);
+  });
+
   it('ignores comments, URLs, anchor hashes, and semantic Tailwind tokens', () => {
     const clean = `
       // Reference color #111118 in comment is ignored
       /* Also rgba(255, 255, 255, 0.1) in block comment */
       const docsUrl = 'https://example.com/guide#111118';
       const anchor = '#main-content';
+      const hexLikeAnchor = '#add-node';
       export const Card = () => (
         <div className="rounded-lg border border-line-hairline bg-surface text-fg shadow-overlay">
           <svg><path stroke="var(--color-series-violet)" /></svg>

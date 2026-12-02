@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { MetricPointDTO, NodeDetailDTO, TimeseriesRange } from '@/api/types';
 import { InsetMiniTile, TelemetryChart } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useI18n, useTelemetryChartLabels } from '@/i18n';
 import { buildNodeTelemetrySeries, classifyDiskUsage } from '../model/nodeTelemetry';
 
 export interface NodeOverviewTabProps {
@@ -24,10 +24,16 @@ export function NodeOverviewTab({
   onRetry,
 }: NodeOverviewTabProps) {
   const { t } = useI18n();
+  const chartLabels = useTelemetryChartLabels();
+  const usersUnit = t('nodes.overview.usersUnit');
   const { node, latest_metrics, xray_status } = detail;
 
   const series = useMemo(() => buildNodeTelemetrySeries(points), [points]);
   const diskSummary = classifyDiskUsage(latest_metrics);
+  const networkTotalMbps =
+    latest_metrics && Number.isFinite(latest_metrics.net_rx_bps) && Number.isFinite(latest_metrics.net_tx_bps)
+      ? ((Math.max(0, latest_metrics.net_rx_bps) + Math.max(0, latest_metrics.net_tx_bps)) * 8) / 1_000_000
+      : null;
 
   const diskSecondary =
     diskSummary.level === 'critical'
@@ -87,6 +93,7 @@ export function NodeOverviewTab({
           onRangeChange={onRangeChange}
           primaryLabel={t('nodes.overview.cpuLabel')}
           averageLabel={avgLabel}
+          labels={chartLabels}
           tableToggleLabels={tableToggleLabels}
           headlineValue={latest_metrics ? latest_metrics.cpu_pct.toFixed(1) : undefined}
           headlineUnit={latest_metrics ? '%' : undefined}
@@ -105,6 +112,7 @@ export function NodeOverviewTab({
           onRangeChange={onRangeChange}
           primaryLabel={t('nodes.overview.memoryLabel')}
           averageLabel={avgLabel}
+          labels={chartLabels}
           tableToggleLabels={tableToggleLabels}
           headlineValue={
             latest_metrics && latest_metrics.mem_total_bytes > 0
@@ -127,7 +135,10 @@ export function NodeOverviewTab({
           primaryLabel={t('nodes.overview.networkRxLabel')}
           secondaryLabel={t('nodes.overview.networkTxLabel')}
           averageLabel={avgLabel}
+          labels={chartLabels}
           tableToggleLabels={tableToggleLabels}
+          headlineValue={networkTotalMbps !== null ? networkTotalMbps.toFixed(2) : undefined}
+          headlineUnit={networkTotalMbps !== null ? 'Mbps' : undefined}
           formatValue={(v) => `${v.toFixed(2)} Mbps`}
           loading={loading}
           error={error}
@@ -143,6 +154,7 @@ export function NodeOverviewTab({
           onRangeChange={onRangeChange}
           primaryLabel={t('nodes.overview.diskChartLabel')}
           averageLabel={avgLabel}
+          labels={chartLabels}
           tableToggleLabels={tableToggleLabels}
           headlineValue={latest_metrics ? latest_metrics.disk_used_pct.toFixed(1) : undefined}
           headlineUnit={latest_metrics ? '%' : undefined}
@@ -154,15 +166,16 @@ export function NodeOverviewTab({
         <TelemetryChart
           title={t('nodes.overview.activeUsersChartTitle')}
           headingLevel="h3"
-          unit="users"
+          unit={usersUnit}
           points={series.activeUsers}
           range={range}
           onRangeChange={onRangeChange}
           primaryLabel={t('nodes.overview.activeUsersChartLabel')}
           averageLabel={avgLabel}
+          labels={chartLabels}
           tableToggleLabels={tableToggleLabels}
           headlineValue={latest_metrics ? String(latest_metrics.active_users) : undefined}
-          headlineUnit={latest_metrics ? 'users' : undefined}
+          headlineUnit={latest_metrics ? usersUnit : undefined}
           formatValue={(v) => `${Math.round(v)}`}
           formatAxisTick={(v) => String(Math.round(v))}
           loading={loading}
@@ -178,6 +191,7 @@ export function NodeOverviewTab({
           onRangeChange={onRangeChange}
           primaryLabel={t('nodes.overview.load1ChartLabel')}
           averageLabel={avgLabel}
+          labels={chartLabels}
           tableToggleLabels={tableToggleLabels}
           headlineValue={latest_metrics ? latest_metrics.load1.toFixed(2) : undefined}
           headlineUnit={latest_metrics ? 'load1' : undefined}

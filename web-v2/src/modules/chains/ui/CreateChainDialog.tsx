@@ -3,6 +3,7 @@ import { cn } from '@/common/cn';
 import { Button, Dialog, FormField, InlineAlertBanner, Select, StatusBadge, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useChainBuilder } from '../hooks/useChainBuilder';
+import { formatLocalizedGraphSummary } from '../model/graphSummary';
 import { ChainPuzzleBuilder } from './ChainPuzzleBuilder';
 import { TransitPatchbay } from './TransitPatchbay';
 
@@ -307,7 +308,7 @@ export function CreateChainDialog({
       {/* Plain-Language Graph Validation Banner */}
       <InlineAlertBanner
         severity={analysis.hasErrors ? 'error' : draft.enabled ? 'success' : 'info'}
-        message={analysis.summary}
+        message={formatLocalizedGraphSummary(analysis, t)}
       />
 
       {/* Server / Reconcile Failure Banner (preserves draft) */}

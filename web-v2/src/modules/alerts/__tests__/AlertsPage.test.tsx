@@ -239,11 +239,75 @@ describe('AlertsPage (S11)', () => {
 
     const rows = within(table).getAllByRole('row');
     const mutedRow = rows.find((r) => within(r).queryByText('Custom high CPU'))!;
+    expect(within(mutedRow).getByText('Muted')).toBeInTheDocument();
+    expect(within(mutedRow).queryByText('Firing')).not.toBeInTheDocument();
     expect(within(mutedRow).getByText(/Muted until/)).toBeInTheDocument();
     expect(within(mutedRow).queryByRole('button', { name: 'Mute' })).not.toBeInTheDocument();
 
     const unmutedRow = rows.find((r) => within(r).queryByText('Node unreachable'))!;
+    expect(within(unmutedRow).getByText('Firing')).toBeInTheDocument();
     expect(within(unmutedRow).getByRole('button', { name: 'Mute' })).toBeInTheDocument();
+
+    // U4: Resolved row renders neither Mute button nor Muted badge
+    const resolvedRow = rows.find((r) => within(r).queryByText(/Banned 198\.51\.100\.42/))!;
+    expect(within(resolvedRow).getByText('Resolved')).toBeInTheDocument();
+    expect(within(resolvedRow).queryByRole('button', { name: 'Mute' })).not.toBeInTheDocument();
+    expect(within(resolvedRow).queryByText(/Muted/)).not.toBeInTheDocument();
+  });
+
+  it('U3 & U4: keeps firing KPIs non-zero when filtering state=resolved and hides Mute Target in inspector for resolved alerts', async () => {
+    const user = userEvent.setup();
+    vi.mocked(alertsApi.listEvents).mockImplementation(async (params) => {
+      if (params?.state === 'resolved') {
+        return { items: MOCK_EVENTS.filter((e) => e.state === 'resolved') };
+      }
+      if (params?.state === 'firing') {
+        return { items: MOCK_EVENTS.filter((e) => e.state === 'firing') };
+      }
+      return { items: MOCK_EVENTS };
+    });
+
+    renderAlertsPage('/alerts?tab=events');
+
+    await screen.findByText(/Showing 2 alert events/);
+    await user.selectOptions(screen.getByLabelText('Event state'), 'resolved');
+
+    await waitFor(() => {
+      expect(screen.getByText(/Showing 1 alert events/)).toBeInTheDocument();
+    });
+
+    // Page-level firing KPIs and Events tab badge remain 1 from unfiltered firing query
+    expect(screen.getByText(/1 firing in window/)).toBeInTheDocument();
+    const eventsTab = screen.getByRole('tab', { name: /Events/ });
+    expect(within(eventsTab).getByText('1')).toBeInTheDocument();
+
+    // Opening inspector for the resolved event must NOT show Mute Target
+    const table = screen.getByRole('table');
+    await user.click(within(table).getByRole('button', { name: 'Details' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Alert Event #102')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Mute Target' })).not.toBeInTheDocument();
+  });
+
+  it('U7: triggers dirty discard confirmation when clicking Cancel on a modified Drawer', async () => {
+    const user = userEvent.setup();
+    renderAlertsPage('/alerts?tab=mutes');
+    await screen.findByText(/Active Mutes only/);
+
+    await user.click(screen.getAllByRole('button', { name: '+ Create Mute' })[0]!);
+    const dialog = screen.getByRole('dialog', { name: 'Create Alert Mute' });
+
+    await user.type(within(dialog).getByLabelText(/Reason/), 'Planned kernel maintenance');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    // Dirty guard appears instead of silently closing
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('You have unsaved changes. Discard them?');
+    await user.click(within(dialog).getByRole('button', { name: 'Keep Editing' }));
+    expect(screen.getByRole('dialog', { name: 'Create Alert Mute' })).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Discard Changes' }));
+    expect(screen.queryByRole('dialog', { name: 'Create Alert Mute' })).not.toBeInTheDocument();
   });
 
   it('syncs ?tab=events&event=101 URL deep-link, renders fired_at, and shows capped-window footer', async () => {

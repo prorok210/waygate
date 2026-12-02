@@ -66,6 +66,7 @@ export const overviewRu = {
   telemetryPrimaryRam: 'RAM %',
   telemetrySecondaryDisk: 'Диск %',
   telemetryPrimaryUsers: 'Активные пользователи',
+  telemetryUsersUnit: 'польз.',
   telemetryWindowAvg: 'Среднее за окно',
   telemetryErrorFallback: 'Не удалось загрузить телеметрию узла.',
   telemetryEmptyTitle: 'Нет точек телеметрии за выбранное окно',

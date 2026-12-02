@@ -14,7 +14,7 @@ import {
   TabsRoot,
   TabsTrigger,
 } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useI18n, useSseStateLabel } from '@/i18n';
 import {
   AlertEventInspectorDrawer,
   AlertEventsTab,
@@ -42,6 +42,7 @@ import { nodesQueries } from '@/modules/nodes';
 
 export function AlertsPage() {
   const { t } = useI18n();
+  const sseStateLabel = useSseStateLabel();
   const [searchParams, updateParams] = useSyncedSearchParams();
   const sse = useSSE();
 
@@ -82,6 +83,7 @@ export function AlertsPage() {
   );
 
   const eventsQuery = useQuery(alertsQueries.events(eventsParams));
+  const firingEventsQuery = useQuery(alertsQueries.events({ state: 'firing', limit: 50 }));
   const rulesQuery = useQuery(alertsQueries.rules());
   const mutesQuery = useQuery(alertsQueries.mutes());
   const nodesQuery = useQuery(nodesQueries.list());
@@ -91,6 +93,7 @@ export function AlertsPage() {
   });
 
   const allEvents = useMemo(() => eventsQuery.data?.items ?? [], [eventsQuery.data?.items]);
+  const firingEvents = useMemo(() => firingEventsQuery.data?.items ?? [], [firingEventsQuery.data?.items]);
   const allRules = useMemo(() => rulesQuery.data?.items ?? [], [rulesQuery.data?.items]);
   const allMutes = useMemo(() => mutesQuery.data?.items ?? [], [mutesQuery.data?.items]);
   const activeMutes = useMemo(() => allMutes.filter((m) => isMuteActive(m)), [allMutes]);
@@ -113,17 +116,17 @@ export function AlertsPage() {
 
   const inspectedEvent = inspectedEventOverride ?? focusedEventFromUrl;
 
-  // Firing counts exclude muted firing alerts
+  // Firing counts derive from the unfiltered firing events query and exclude muted firing alerts
   const unmutedFiringCount = useMemo(
-    () => countUnmutedFiringAlerts(allEvents, activeMutes),
-    [activeMutes, allEvents],
+    () => countUnmutedFiringAlerts(firingEvents, activeMutes),
+    [activeMutes, firingEvents],
   );
   const criticalFiringCount = useMemo(
     () =>
-      allEvents.filter(
+      firingEvents.filter(
         (ev) => ev.state === 'firing' && ev.severity === 'critical' && !isAlertEventMuted(ev, activeMutes),
       ).length,
-    [activeMutes, allEvents],
+    [activeMutes, firingEvents],
   );
   const builtinRulesCount = useMemo(() => allRules.filter((r) => r.is_builtin).length, [allRules]);
   const customRulesCount = allRules.length - builtinRulesCount;
@@ -137,6 +140,7 @@ export function AlertsPage() {
 
   const { toggleRuleMutation, clearRuleMuteMutation, deleteRuleMutation, unmuteMutation } =
     useAlertsMutations({
+      rules: allRules,
       onDeleteRuleDone: () => setDeleteRuleTarget(null),
       onDeleteRuleConflict: (rule, message) => setConflict409Rule({ rule, message }),
       onUnmuteDone: () => setUnmuteTarget(null),
@@ -148,7 +152,7 @@ export function AlertsPage() {
         breadcrumbs={[{ label: t('alerts.breadcrumbSection') }, { label: t('alerts.title') }]}
         title={t('alerts.title')}
         freshness={t('alerts.freshness', {
-          sse: sse.state,
+          sse: sseStateLabel(sse.state),
           firing: unmutedFiringCount,
           mutes: activeMutes.length,
         })}
@@ -252,8 +256,12 @@ export function AlertsPage() {
             }
             onCreateRule={() => setRuleDrawerState({ open: true, rule: null })}
             onEditRule={(rule) => setRuleDrawerState({ open: true, rule })}
-            onToggleRule={(rule) => toggleRuleMutation.mutate(rule)}
-            onClearRuleMute={(rule) => clearRuleMuteMutation.mutate(rule)}
+            onToggleRule={(rule) =>
+              toggleRuleMutation.mutate({ id: rule.id, patch: { enabled: !rule.enabled } })
+            }
+            onClearRuleMute={(rule) =>
+              clearRuleMuteMutation.mutate({ id: rule.id, patch: { muted_until: null } })
+            }
             onDeleteRule={setDeleteRuleTarget}
           />
         </TabsContent>
@@ -317,7 +325,7 @@ export function AlertsPage() {
         confirmLabel={t('alerts.dialogs.deleteRuleConfirm')}
         loading={deleteRuleMutation.isPending}
         onConfirm={() => {
-          if (deleteRuleTarget) deleteRuleMutation.mutate(deleteRuleTarget);
+          if (deleteRuleTarget) deleteRuleMutation.mutate(deleteRuleTarget.id);
         }}
       />
 
@@ -339,7 +347,7 @@ export function AlertsPage() {
         confirmLabel={t('alerts.dialogs.unmuteConfirm')}
         loading={unmuteMutation.isPending}
         onConfirm={() => {
-          if (unmuteTarget) unmuteMutation.mutate(unmuteTarget);
+          if (unmuteTarget) unmuteMutation.mutate(unmuteTarget.id);
         }}
       />
     </div>

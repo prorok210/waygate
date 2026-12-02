@@ -2,7 +2,7 @@ import type { IPRotationDTO, IPRotationState, NodeDTO } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
 import { Button, DataTable, EmptyState, Refresh, Select, StatusBadge, TwoLineEntityCell } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useDataTableLabels, useI18n, useStatusLabel } from '@/i18n';
 import { IP_ROTATION_STATES, ROTATION_LIMIT_OPTIONS } from '../model/ipUtils';
 import type { RotationLimit } from '../model/ipUtils';
 import { RotationStepper } from './RotationStepper';
@@ -43,6 +43,8 @@ export function IPRotationsTab({
   onClearFilters,
 }: IPRotationsTabProps) {
   const { t } = useI18n();
+  const statusLabel = useStatusLabel();
+  const tableLabels = useDataTableLabels();
 
   const columns: DataTableColumn<IPRotationDTO>[] = [
     {
@@ -76,7 +78,7 @@ export function IPRotationsTab({
     {
       key: 'state',
       header: t('ip.rotations.colState'),
-      renderCell: (r) => <StatusBadge variant={r.state} size="sm" />,
+      renderCell: (r) => <StatusBadge variant={r.state} label={statusLabel(r.state)} size="sm" />,
     },
     {
       key: 'ipv4',
@@ -133,6 +135,7 @@ export function IPRotationsTab({
         rows={rotations}
         columns={columns}
         getRowKey={(r) => r.id}
+        labels={tableLabels}
         loading={loading}
         error={error}
         onRetry={onRetry}
@@ -150,7 +153,7 @@ export function IPRotationsTab({
                   {r.old_ipv4 || r.old_ipv6 || '—'} → {r.new_ipv4 || r.new_ipv6 || '—'}
                 </p>
               </div>
-              <StatusBadge variant={r.state} size="sm" />
+              <StatusBadge variant={r.state} label={statusLabel(r.state)} size="sm" />
             </div>
             <div className="flex items-center justify-between gap-2 pt-1">
               <span className="type-mono-sm text-fg-muted">{formatUtcTimestamp(r.updated_at)}</span>

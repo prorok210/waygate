@@ -15,7 +15,7 @@ import {
   StatusWarn,
   useToast,
 } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useI18n, useStatusLabel } from '@/i18n';
 import { ipApi, ipKeys } from '../api/ip.queries';
 import { ROLLBACK_ALLOWED_STATES, buildRotationStepStates, extractIpApiError } from '../model/ipUtils';
 import type { RotationStepStatus } from '../model/ipUtils';
@@ -60,6 +60,7 @@ export function RotationStepper({ rotation, onMutated }: RotationStepperProps) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const { t } = useI18n();
+  const statusLabel = useStatusLabel();
 
   const [prevRotationId, setPrevRotationId] = useState(rotation.id);
   const [cutoverConfirmOpen, setCutoverConfirmOpen] = useState(false);
@@ -203,7 +204,7 @@ export function RotationStepper({ rotation, onMutated }: RotationStepperProps) {
             <h2 translate="no" className="type-heading-display text-fg">
               {t('ip.stepper.heading', { id: rotation.id, node: nodeDisplay })}
             </h2>
-            <StatusBadge variant={rotation.state} />
+            <StatusBadge variant={rotation.state} label={statusLabel(rotation.state)} />
           </div>
           <span className="type-mono-sm text-fg-muted">
             {t('ip.stepper.updatedAt', { time: formatUtcTimestamp(rotation.updated_at) })}

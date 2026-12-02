@@ -13,3 +13,11 @@ export {
   type TranslateFn,
 } from './translate';
 export type { DeepStringify } from './types';
+export {
+  useDataTableLabels,
+  useSseStateLabel,
+  useStatusLabel,
+  useTelemetryChartLabels,
+  type LocalizableSseState,
+  type LocalizableStatusKey,
+} from './useUiLabels';

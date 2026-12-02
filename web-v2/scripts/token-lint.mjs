@@ -47,20 +47,26 @@ function getLineCol(source, index) {
 }
 
 const CSS_RAW_COLOR_RE =
-  /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})\b|(?:rgba?|hsla?|oklch)\(\s*[^)\n]+\)/gi;
+  /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})(?![0-9a-zA-Z_-])|(?:rgba?|hsla?|oklch)\(\s*[^)\n]+\)/gi;
 
 const TW_ARBITRARY_COLOR_RE =
-  /\b(?:bg|text|border|outline|ring|fill|stroke|accent|caret|from|via|to|divide|decoration|placeholder|shadow)-\[(?:#[0-9a-fA-F]{3,8}|(?:rgba?|hsla?|oklch)\([^\]\n]+\)|linear-gradient\([^\]\n]*(?:#[0-9a-fA-F]{3,8}|rgba?\()[^\]\n]*\))\]/gi;
+  /\b(?:bg|text|border(?:-[trblsexy])?|outline|ring|fill|stroke|accent|caret|from|via|to|divide|decoration|placeholder|shadow)-\[(?:#[0-9a-fA-F]{3,8}|(?:rgba?|hsla?|oklch)\([^\]\n]+\)|(?:linear|radial|conic)-gradient\([^\]\n]*(?:#[0-9a-fA-F]{3,8}|(?:rgba?|hsla?|oklch)\()[^\]\n]*\))\]/gi;
 
-const JSX_RAW_COLOR_ATTR_RE =
-  /\b(?:fill|stroke|stopColor|color|backgroundColor|borderColor|background|outlineColor|caretColor)\s*[:=]\s*['"`]\s*(?:#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})|(?:rgba?|hsla?|oklch)\([^'"`\n]+\))['"`]/gi;
+const JSX_STYLE_PROP_NAMES =
+  'fill|stroke|stopColor|floodColor|lightingColor|color|backgroundColor|backgroundImage|background|border(?:Top|Right|Bottom|Left|Inline|Block)?(?:Color)?|outline(?:Color)?|caretColor|accentColor|boxShadow|textShadow|textDecoration(?:Color)?|columnRule(?:Color)?|filter|backdropFilter';
+
+const JSX_RAW_COLOR_ATTR_RE = new RegExp(
+  `(?:\\b(?:${JSX_STYLE_PROP_NAMES})|['"]--[a-zA-Z0-9-]+['"])\\s*[:=]\\s*['"\`][^'"\`\\n]*(?:#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})(?![0-9a-zA-Z_-])|(?:rgba?|hsla?|oklch)\\([^'"\`\\n]+\\))[^'"\`\\n]*['"\`]`,
+  'gi',
+);
 
 const RAW_HEX_LITERAL_RE = /['"`]#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})['"`]/g;
 
+const RAW_COLOR_FN_RE = /\b(?:rgba?|hsla?|oklch)\(\s*[^)\n]+\)/gi;
+
 const TW_ARBITRARY_RADIUS_RE = /\brounded(?:-[trblsexy]{1,2})?-\[\d+(?:\.\d+)?(?:px|rem|em|%)\]/g;
 
-const TW_ARBITRARY_SHADOW_RE =
-  /\bshadow-\[[^\]\n]*(?:#[0-9a-fA-F]{3,8}|(?:rgba?|hsla?|oklch)\([^\]\n]+\))[^\]\n]*\]/gi;
+const TW_ARBITRARY_SHADOW_RE = /\b(?:drop-)?shadow-\[[^\]\n]+\]/gi;
 
 function collectMatches(masked, regex, rule, filePath, seen) {
   const results = [];
@@ -106,13 +112,17 @@ export function lintSource(content, filePath) {
   violations.push(
     ...collectMatches(maskedWithoutShadows, TW_ARBITRARY_COLOR_RE, 'no-raw-color', filePath, seen),
   );
+
+  // Avoid double-reporting arbitrary Tailwind colors as raw color functions/literals
+  const maskedWithoutTwColors = maskedWithoutShadows.replace(TW_ARBITRARY_COLOR_RE, replaceWithSpaces);
   violations.push(
-    ...collectMatches(maskedWithoutShadows, JSX_RAW_COLOR_ATTR_RE, 'no-raw-color', filePath, seen),
+    ...collectMatches(maskedWithoutTwColors, JSX_RAW_COLOR_ATTR_RE, 'no-raw-color', filePath, seen),
   );
 
-  // Also catch raw hex strings in style/color lookup maps, excluding already-reported attributes
-  const maskedWithoutAttrs = maskedWithoutShadows.replace(JSX_RAW_COLOR_ATTR_RE, replaceWithSpaces);
+  // Also catch raw hex strings and raw CSS color functions anywhere in TS/TSX strings/styles
+  const maskedWithoutAttrs = maskedWithoutTwColors.replace(JSX_RAW_COLOR_ATTR_RE, replaceWithSpaces);
   violations.push(...collectMatches(maskedWithoutAttrs, RAW_HEX_LITERAL_RE, 'no-raw-color', filePath, seen));
+  violations.push(...collectMatches(maskedWithoutAttrs, RAW_COLOR_FN_RE, 'no-raw-color', filePath, seen));
 
   return violations.sort((a, b) => a.line - b.line || a.col - b.col);
 }

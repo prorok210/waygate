@@ -2,7 +2,7 @@ import type { AlertRuleDTO } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
 import { Button, DataTable, EmptyState, Lock, Plus, StatusBadge, StatusWarn } from '@/common/ui';
 import type { DataTableColumn, StatusVariant } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useDataTableLabels, useI18n, useStatusLabel } from '@/i18n';
 
 export interface AlertRulesTabProps {
   rules: AlertRuleDTO[];
@@ -36,6 +36,8 @@ export function AlertRulesTab({
   onDeleteRule,
 }: AlertRulesTabProps) {
   const { t } = useI18n();
+  const statusLabel = useStatusLabel();
+  const tableLabels = useDataTableLabels();
 
   const columns: DataTableColumn<AlertRuleDTO>[] = [
     {
@@ -73,7 +75,9 @@ export function AlertRulesTab({
     {
       key: 'severity',
       header: t('alerts.rules.colSeverity'),
-      renderCell: (rule) => <StatusBadge variant={severityVariant(rule.severity)} size="sm" />,
+      renderCell: (rule) => (
+        <StatusBadge variant={severityVariant(rule.severity)} label={statusLabel(rule.severity)} size="sm" />
+      ),
     },
     {
       key: 'status',
@@ -144,6 +148,7 @@ export function AlertRulesTab({
       rows={rules}
       columns={columns}
       getRowKey={(rule) => rule.id}
+      labels={tableLabels}
       loading={loading}
       error={error}
       onRetry={onRetry}
@@ -158,7 +163,11 @@ export function AlertRulesTab({
                 {rule.metric} {rule.operator} {rule.threshold} · {rule.duration_sec}s
               </p>
             </div>
-            <StatusBadge variant={severityVariant(rule.severity)} size="sm" />
+            <StatusBadge
+              variant={severityVariant(rule.severity)}
+              label={statusLabel(rule.severity)}
+              size="sm"
+            />
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             <StatusBadge

@@ -2,7 +2,7 @@ import type { IPCheckDTO, NodeDTO } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
 import { DataTable, EmptyState, Probe, Select, StatusBadge, TwoLineEntityCell } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useDataTableLabels, useI18n } from '@/i18n';
 import { CHECK_LIMIT_OPTIONS } from '../model/ipUtils';
 import type { CheckLimit, CheckOkFilter } from '../model/ipUtils';
 
@@ -38,6 +38,7 @@ export function IPChecksTab({
   onClearFilters,
 }: IPChecksTabProps) {
   const { t } = useI18n();
+  const tableLabels = useDataTableLabels();
 
   const columns: DataTableColumn<IPCheckDTO>[] = [
     {
@@ -99,6 +100,7 @@ export function IPChecksTab({
       rows={checks}
       columns={columns}
       getRowKey={(c) => c.id}
+      labels={tableLabels}
       loading={loading}
       error={error}
       onRetry={onRetry}

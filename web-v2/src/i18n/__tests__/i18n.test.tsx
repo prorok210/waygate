@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DataTable, TelemetryChart } from '@/common/ui';
 import {
   I18nProvider,
   LANG_STORAGE_KEY,
@@ -10,7 +11,11 @@ import {
   en,
   ru,
   translate,
+  useDataTableLabels,
   useI18n,
+  useSseStateLabel,
+  useStatusLabel,
+  useTelemetryChartLabels,
   type I18nKey,
 } from '@/i18n';
 import { renderWithProviders } from '@/test/testUtils';
@@ -126,5 +131,46 @@ describe('i18n', () => {
     renderWithProviders(<SampleConsumer />, { lang: 'ru' });
     expect(screen.getByTestId('lang')).toHaveTextContent('ru');
     expect(screen.getByTestId('title')).toHaveTextContent('Обзор кластера');
+  });
+
+  it('localizes DataTable, TelemetryChart, status badges, and SSE states in RU via shared hooks', () => {
+    function LocalizedPrimitivesProbe() {
+      const tableLabels = useDataTableLabels();
+      const chartLabels = useTelemetryChartLabels();
+      const statusLabel = useStatusLabel();
+      const sseLabel = useSseStateLabel();
+      return (
+        <div>
+          <span data-testid="status-up">{statusLabel('up')}</span>
+          <span data-testid="sse-live">{sseLabel('live')}</span>
+          <DataTable
+            rows={[{ id: 1, name: 'edge-01' }]}
+            columns={[{ key: 'name', header: 'Узел', renderCell: (r) => r.name }]}
+            getRowKey={(r) => r.id}
+            labels={tableLabels}
+            pagination={{ mode: 'client', page: 0, pageSize: 10, totalItems: 1, onPageChange: vi.fn() }}
+          />
+          <TelemetryChart
+            title="Трафик"
+            points={[
+              { ts: 1733072400, primary: 10 },
+              { ts: 1733073300, primary: 25 },
+            ]}
+            range="1h"
+            primaryLabel="RX"
+            labels={chartLabels}
+          />
+        </div>
+      );
+    }
+
+    renderWithProviders(<LocalizedPrimitivesProbe />, { lang: 'ru' });
+    expect(screen.getByTestId('status-up')).toHaveTextContent('Работает');
+    expect(screen.getByTestId('sse-live')).toHaveTextContent('онлайн');
+    expect(screen.getByText('Показано 1–1 из 1')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Назад' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Далее' })).toBeInTheDocument();
+    expect(screen.getByTestId('telemetry-chart-tooltip')).toHaveTextContent(/Пик/);
+    expect(screen.getByTestId('telemetry-chart-tooltip')).toHaveTextContent(/к сред\./);
   });
 });

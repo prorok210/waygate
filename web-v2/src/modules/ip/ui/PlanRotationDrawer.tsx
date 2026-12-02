@@ -152,16 +152,19 @@ function PlanRotationForm({
       subtitle={t('ip.planDrawer.subtitle')}
       closeLabel={t('ip.planDrawer.closeLabel')}
       dirty={isDirty && !planMutation.isPending}
-      footer={
+      dirtyMessage={t('common.unsavedChanges')}
+      keepEditingLabel={t('common.keepEditing')}
+      discardLabel={t('common.discardChanges')}
+      footer={({ requestClose }) => (
         <>
-          <Button variant="secondary" onClick={onClose} disabled={planMutation.isPending}>
+          <Button variant="secondary" onClick={requestClose} disabled={planMutation.isPending}>
             {t('ip.planDrawer.cancel')}
           </Button>
           <Button type="submit" form="plan-rotation-form" variant="primary" loading={planMutation.isPending}>
             {t('ip.planDrawer.submit')}
           </Button>
         </>
-      }
+      )}
     >
       <form id="plan-rotation-form" onSubmit={handleSubmit} className="flex flex-col gap-4">
         {validationError ? <InlineAlertBanner severity="error" message={validationError} /> : null}

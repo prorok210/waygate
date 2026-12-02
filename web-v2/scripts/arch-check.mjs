@@ -165,14 +165,14 @@ export async function runArchCheck({ rootDir = webRoot, lineCeiling = LINE_CEILI
 async function main() {
   const result = await runArchCheck({ rootDir: webRoot });
 
+  let failed = false;
   if (result.oversizedFiles.length > 0) {
-    console.warn(`arch-check: ${result.oversizedFiles.length} file(s) exceed ${LINE_CEILING} lines:`);
+    failed = true;
+    console.error(`arch-check error: ${result.oversizedFiles.length} file(s) exceed ${LINE_CEILING} lines:`);
     for (const item of result.oversizedFiles) {
-      console.warn(`  [size] ${item.file} (${item.lines} lines)`);
+      console.error(`  [size] ${item.file} (${item.lines} lines)`);
     }
   }
-
-  let failed = false;
   if (result.missingBarrels.length > 0) {
     failed = true;
     for (const barrel of result.missingBarrels) {

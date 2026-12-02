@@ -1,76 +1,20 @@
 import { Fragment } from 'react';
-import type { KeyboardEvent, ReactNode } from 'react';
+import type { KeyboardEvent } from 'react';
 import { cn } from '@/common/cn';
 import { Button } from './Button';
+import { DEFAULT_DATA_TABLE_LABELS } from './DataTable.types';
+import type {
+  DataTableColumn,
+  DataTableLabels,
+  DataTablePagination,
+  DataTableProps,
+  DataTableSort,
+} from './DataTable.types';
 import { InlineAlertBanner } from './InlineAlertBanner';
 import { Skeleton } from './Skeleton';
 import { Chevron } from './icons';
 
-export interface DataTableColumn<T> {
-  key: string;
-  header: string;
-  sortable?: boolean;
-  align?: 'left' | 'right';
-  stickyFirst?: boolean;
-  stickyLast?: boolean;
-  renderCell: (row: T) => ReactNode;
-  className?: string;
-}
-
-export interface DataTableSort {
-  key: string;
-  direction: 'asc' | 'desc';
-}
-
-export type DataTablePagination =
-  | {
-      mode: 'client';
-      page: number;
-      pageSize: number;
-      totalItems: number;
-      onPageChange: (nextPage: number) => void;
-    }
-  | {
-      mode: 'window-cap';
-      showingCount: number;
-      cap: number;
-      label?: string;
-    }
-  | {
-      mode: 'limit-plus-one';
-      page: number;
-      hasPrev: boolean;
-      hasNext: boolean;
-      onPrev: () => void;
-      onNext: () => void;
-    };
-
-export interface DataTableProps<T> {
-  title?: string;
-  columns: DataTableColumn<T>[];
-  rows: T[];
-  getRowKey: (row: T) => string | number;
-  variant?: 'dense' | 'pill-list';
-  loading?: boolean;
-  toolbar?: ReactNode;
-  emptyState?: ReactNode;
-  filteredEmptyState?: ReactNode;
-  isFiltered?: boolean;
-  error?: string | null;
-  onRetry?: () => void;
-  sort?: DataTableSort;
-  onSort?: (next: DataTableSort) => void;
-  pagination?: DataTablePagination;
-  expandable?: {
-    expandedKeys: Set<string | number>;
-    onToggle: (key: string | number, row: T) => void;
-    renderExpanded: (row: T) => ReactNode;
-  };
-  onRowClick?: (row: T) => void;
-  selectedRowKey?: string | number | null;
-  renderMobileCard?: (row: T, context: { isSelected: boolean; isExpanded: boolean }) => ReactNode;
-  className?: string;
-}
+export type { DataTableColumn, DataTableLabels, DataTablePagination, DataTableProps, DataTableSort };
 
 const INTERACTIVE_SELECTOR = 'button, a, input, select, textarea, [role="button"], [role="menuitem"]';
 
@@ -100,8 +44,13 @@ export function DataTable<T>({
   onRowClick,
   selectedRowKey,
   renderMobileCard,
+  labels,
   className,
 }: DataTableProps<T>) {
+  const resolvedLabels: Required<DataTableLabels> = {
+    ...DEFAULT_DATA_TABLE_LABELS,
+    ...labels,
+  };
   const handleSortClick = (key: string) => {
     if (!onSort) return;
     if (sort?.key === key) {
@@ -126,8 +75,11 @@ export function DataTable<T>({
       return (
         <div className="flex min-h-11 items-center justify-between border-t border-line-divider px-4 py-2 text-[0.75rem] text-fg-muted">
           <span className="type-mono-sm">
-            Showing {pagination.showingCount} {pagination.label ?? 'records'} (window capped at{' '}
-            {pagination.cap})
+            {resolvedLabels.showingWindowCap(
+              pagination.showingCount,
+              pagination.label ?? resolvedLabels.records,
+              pagination.cap,
+            )}
           </span>
         </div>
       );
@@ -136,13 +88,13 @@ export function DataTable<T>({
     if (pagination.mode === 'limit-plus-one') {
       return (
         <div className="flex min-h-11 items-center justify-between border-t border-line-divider px-4 py-2">
-          <span className="type-mono-sm text-fg-muted">Page {pagination.page + 1}</span>
+          <span className="type-mono-sm text-fg-muted">{resolvedLabels.page(pagination.page + 1)}</span>
           <div className="flex items-center gap-2">
             <Button variant="secondary" size="sm" disabled={!pagination.hasPrev} onClick={pagination.onPrev}>
-              Previous
+              {resolvedLabels.previous}
             </Button>
             <Button variant="secondary" size="sm" disabled={!pagination.hasNext} onClick={pagination.onNext}>
-              Next
+              {resolvedLabels.next}
             </Button>
           </div>
         </div>
@@ -156,7 +108,7 @@ export function DataTable<T>({
     return (
       <div className="flex min-h-11 items-center justify-between border-t border-line-divider px-4 py-2">
         <span className="type-mono-sm text-fg-muted">
-          Showing {startIdx}–{endIdx} of {pagination.totalItems}
+          {resolvedLabels.showingRange(startIdx, endIdx, pagination.totalItems)}
         </span>
         <div className="flex items-center gap-2">
           <Button
@@ -165,7 +117,7 @@ export function DataTable<T>({
             disabled={pagination.page <= 0}
             onClick={() => pagination.onPageChange(pagination.page - 1)}
           >
-            Previous
+            {resolvedLabels.previous}
           </Button>
           <Button
             variant="secondary"
@@ -173,7 +125,7 @@ export function DataTable<T>({
             disabled={pagination.page + 1 >= totalPages}
             onClick={() => pagination.onPageChange(pagination.page + 1)}
           >
-            Next
+            {resolvedLabels.next}
           </Button>
         </div>
       </div>
@@ -199,7 +151,7 @@ export function DataTable<T>({
           <InlineAlertBanner
             severity="error"
             message={error}
-            action={onRetry ? { label: 'Retry', onClick: onRetry } : undefined}
+            action={onRetry ? { label: resolvedLabels.retry, onClick: onRetry } : undefined}
           />
         </div>
       ) : loading ? (
@@ -224,7 +176,7 @@ export function DataTable<T>({
             >
               <thead>
                 <tr className="h-10 bg-elevated">
-                  {expandable ? <th className="w-9 px-2" aria-label="Expand row" /> : null}
+                  {expandable ? <th className="w-9 px-2" aria-label={resolvedLabels.expandRow} /> : null}
                   {columns.map((col) => {
                     const isSorted = sort?.key === col.key;
                     const ariaSort = col.sortable
@@ -314,7 +266,9 @@ export function DataTable<T>({
                             <button
                               type="button"
                               aria-expanded={isExpanded}
-                              aria-label={isExpanded ? 'Collapse details' : 'Expand details'}
+                              aria-label={
+                                isExpanded ? resolvedLabels.collapseDetails : resolvedLabels.expandDetails
+                              }
                               onClick={(e) => {
                                 e.stopPropagation();
                                 expandable.onToggle(key, row);
@@ -413,7 +367,7 @@ export function DataTable<T>({
                         aria-expanded={isExpanded}
                         onClick={() => expandable.onToggle(key, row)}
                       >
-                        {isExpanded ? 'Hide Details' : 'Show Details'}
+                        {isExpanded ? resolvedLabels.hideDetails : resolvedLabels.showDetails}
                       </Button>
                       {isExpanded ? (
                         <div className="mt-2 rounded-md bg-input p-3">{expandable.renderExpanded(row)}</div>

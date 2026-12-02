@@ -165,4 +165,37 @@ describe('TelemetryChart & telemetryMath', () => {
     expect(formatChartAxisTimestamp(1733074800, '24h')).toBe('12-01 17:40');
     expect(formatChartAxisTimestamp(1733074800, '7d')).toBe('12-01 17:40');
   });
+
+  it('uses scale-aware default Y-axis ticks for sub-1 and sub-10 series instead of collapsing to 0 / 0 / 0', () => {
+    const subOnePoints: TelemetrySeriesPoint[] = [
+      { ts: 1733072400, primary: 0.1, secondary: 0.25 },
+      { ts: 1733073300, primary: 0.2, secondary: 0.3 },
+    ];
+    const { rerender } = render(
+      <MemoryRouter>
+        <TelemetryChart
+          title="Low Throughput"
+          points={subOnePoints}
+          range="1h"
+          primaryLabel="RX"
+          secondaryLabel="TX"
+        />
+      </MemoryRouter>,
+    );
+
+    const subOneTicks = screen.getAllByTestId('telemetry-chart-ytick').map((el) => el.textContent);
+    expect(subOneTicks).toEqual(['0.35', '0.18', '0']);
+
+    const subTenPoints: TelemetrySeriesPoint[] = [
+      { ts: 1733072400, primary: 1.5 },
+      { ts: 1733073300, primary: 4.0 },
+    ];
+    rerender(
+      <MemoryRouter>
+        <TelemetryChart title="Medium Throughput" points={subTenPoints} range="1h" primaryLabel="RX" />
+      </MemoryRouter>,
+    );
+    const subTenTicks = screen.getAllByTestId('telemetry-chart-ytick').map((el) => el.textContent);
+    expect(subTenTicks).toEqual(['4.7', '2.4', '0']);
+  });
 });

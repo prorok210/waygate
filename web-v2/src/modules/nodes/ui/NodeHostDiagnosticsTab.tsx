@@ -11,7 +11,7 @@ import {
   StatusBadge,
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useDataTableLabels, useI18n } from '@/i18n';
 import { useNodeHostDiagnostics } from '../hooks/useNodeHostDiagnostics';
 
 export interface NodeHostDiagnosticsTabProps {
@@ -20,6 +20,7 @@ export interface NodeHostDiagnosticsTabProps {
 
 export function NodeHostDiagnosticsTab({ nodeId }: NodeHostDiagnosticsTabProps) {
   const { t } = useI18n();
+  const tableLabels = useDataTableLabels();
   const { info, isLoading, isFetching, errorInfo, refetch } = useNodeHostDiagnostics(nodeId);
 
   if (isLoading) {
@@ -199,6 +200,29 @@ export function NodeHostDiagnosticsTab({ nodeId }: NodeHostDiagnosticsTabProps) 
           columns={diskColumns}
           rows={info.disks}
           getRowKey={(d) => `${d.device}-${d.mountpoint}`}
+          labels={tableLabels}
+          renderMobileCard={(d) => (
+            <div className="flex flex-col gap-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div translate="no" className="type-mono-sm truncate text-fg">
+                    {d.mountpoint}
+                  </div>
+                  <div translate="no" className="type-mono-sm truncate text-fg-muted">
+                    {d.device} ({d.fs_type})
+                  </div>
+                </div>
+                <span className="type-mono-sm shrink-0 text-fg-secondary">
+                  {t('nodes.host.colAvailable')}: {formatBytes(d.avail_bytes)}
+                </span>
+              </div>
+              <ProportionalBar
+                label={`${formatBytes(d.used_bytes)} / ${formatBytes(d.total_bytes)}`}
+                percent={d.used_pct}
+                color={d.used_pct > 75 ? 'warn' : 'teal'}
+              />
+            </div>
+          )}
         />
         <DataTable
           title={t('nodes.host.interfacesTitle')}
@@ -206,6 +230,32 @@ export function NodeHostDiagnosticsTab({ nodeId }: NodeHostDiagnosticsTabProps) 
           columns={ifaceColumns}
           rows={info.interfaces}
           getRowKey={(i) => i.name}
+          labels={tableLabels}
+          renderMobileCard={(iface) => {
+            const addrs = [...iface.ipv4, ...iface.ipv6];
+            return (
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span translate="no" className="type-mono-sm truncate text-fg">
+                      {iface.name}
+                    </span>
+                    <StatusBadge
+                      tone={iface.state.toLowerCase() === 'up' ? 'ok' : 'muted'}
+                      label={iface.state}
+                      size="sm"
+                    />
+                  </div>
+                  <span className="type-mono-sm shrink-0 text-fg-secondary">
+                    {t('nodes.host.colMtu')} {iface.mtu}
+                  </span>
+                </div>
+                <span translate="no" className="type-mono-sm break-all text-fg-secondary">
+                  {addrs.length > 0 ? addrs.join(', ') : '—'}
+                </span>
+              </div>
+            );
+          }}
         />
       </div>
     </div>

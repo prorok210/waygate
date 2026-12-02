@@ -12,7 +12,7 @@ import {
   TwoLineEntityCell,
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useDataTableLabels, useI18n } from '@/i18n';
 import { type ProbeRowItem, buildProbeRows, computeTotalProbeRtt } from '../model/probeStates';
 
 export interface ChainProbeTableProps {
@@ -37,6 +37,7 @@ export function ChainProbeTable({
   className,
 }: ChainProbeTableProps) {
   const { t } = useI18n();
+  const tableLabels = useDataTableLabels();
 
   const nodesById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   const gatewaysById = useMemo(() => new Map(gateways.map((g) => [g.id, g])), [gateways]);
@@ -220,6 +221,7 @@ export function ChainProbeTable({
         columns={columns}
         rows={rows}
         getRowKey={(row) => row.id}
+        labels={tableLabels}
         variant="pill-list"
         toolbar={toolbar}
         renderMobileCard={renderMobileCard}

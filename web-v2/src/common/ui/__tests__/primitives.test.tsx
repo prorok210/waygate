@@ -163,6 +163,27 @@ describe('Icons & UI Primitives', () => {
     expect(screen.getByText('VLESS')).toBeInTheDocument();
   });
 
+  it('maps tone-only StatusBadge to matching default tone icons instead of info', () => {
+    render(
+      <div>
+        <StatusBadge tone="ok" label="Healthy" />
+        <StatusBadge tone="warn" label="WarningState" />
+        <StatusBadge tone="crit" label="CriticalState" />
+        <StatusBadge tone="muted" label="MutedState" />
+        <StatusBadge tone="info" label="InfoState" />
+      </div>,
+    );
+
+    const pathOf = (label: string) =>
+      screen.getByText(label).closest('span')?.parentElement?.querySelector('svg path')?.getAttribute('d');
+
+    expect(pathOf('Healthy')).toBe('M5.5 8.2L7.2 10L10.8 6.2');
+    expect(pathOf('WarningState')).toBe('M8 2.2L14.2 13.2H1.8Z');
+    expect(pathOf('CriticalState')).toBe('M5.8 5.8L10.2 10.2M10.2 5.8L5.8 10.2');
+    expect(pathOf('MutedState')).toBe('M6.5 5.8V10.2M9.5 5.8V10.2');
+    expect(pathOf('InfoState')).toBe('M8 7.5V11.2');
+  });
+
   it('does not auto-focus the destructive CTA in ConfirmDialog', () => {
     render(
       <MemoryRouter>

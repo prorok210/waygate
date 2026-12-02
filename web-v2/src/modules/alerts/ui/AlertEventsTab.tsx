@@ -19,7 +19,7 @@ import {
   TwoLineEntityCell,
 } from '@/common/ui';
 import type { DataTableColumn, StatusVariant } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useDataTableLabels, useI18n } from '@/i18n';
 import { EVENT_LIMIT_OPTIONS } from '../model/alertMetadata';
 import type { AlertEventLimit } from '../model/alertMetadata';
 import { findMatchingMute, formatMuteUntilShort } from '../model/alertMutes';
@@ -74,6 +74,7 @@ export function AlertEventsTab({
   onMuteEvent,
 }: AlertEventsTabProps) {
   const { t } = useI18n();
+  const tableLabels = useDataTableLabels();
 
   const isFiltered =
     stateFilter !== 'all' || sourceFilter !== 'all' || nodeFilter !== '' || ruleFilter !== '';
@@ -86,6 +87,12 @@ export function AlertEventsTab({
     return untilShort
       ? t('alerts.events.mutedUntil', { time: untilShort })
       : t('alerts.events.mutedUntilResolved');
+  };
+
+  const getSeverityLabel = (severity: AlertEventDTO['severity']): string => {
+    if (severity === 'critical') return t('alerts.events.severityCritical');
+    if (severity === 'warning') return t('alerts.events.severityWarning');
+    return t('alerts.events.severityInfo');
   };
 
   const columns: DataTableColumn<AlertEventDTO>[] = [
@@ -130,18 +137,31 @@ export function AlertEventsTab({
     {
       key: 'severity',
       header: t('alerts.events.colSeverity'),
-      renderCell: (ev) => <StatusBadge variant={severityVariant(ev.severity)} size="sm" />,
+      renderCell: (ev) => (
+        <StatusBadge variant={severityVariant(ev.severity)} label={getSeverityLabel(ev.severity)} size="sm" />
+      ),
     },
     {
       key: 'state',
       header: t('alerts.events.colState'),
-      renderCell: (ev) => (
-        <StatusBadge
-          variant={ev.state === 'firing' ? severityVariant(ev.severity) : 'resolved'}
-          label={ev.state === 'firing' ? t('alerts.events.stateFiring') : t('alerts.events.stateResolved')}
-          size="sm"
-        />
-      ),
+      renderCell: (ev) => {
+        const mutedLabel = getMutedLabel(ev);
+        return (
+          <StatusBadge
+            variant={
+              ev.state === 'firing' ? (mutedLabel ? 'muted' : severityVariant(ev.severity)) : 'resolved'
+            }
+            label={
+              ev.state === 'firing'
+                ? mutedLabel
+                  ? t('alerts.events.stateMuted')
+                  : t('alerts.events.stateFiring')
+                : t('alerts.events.stateResolved')
+            }
+            size="sm"
+          />
+        );
+      },
     },
     {
       key: 'value',
@@ -157,20 +177,22 @@ export function AlertEventsTab({
         const mutedLabel = getMutedLabel(ev);
         return (
           <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
-            {mutedLabel ? (
-              <StatusBadge variant="muted" size="sm" label={mutedLabel} />
-            ) : (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onMuteEvent(ev);
-                }}
-              >
-                {t('alerts.events.actionMute')}
-              </Button>
-            )}
+            {ev.state === 'firing' ? (
+              mutedLabel ? (
+                <StatusBadge variant="muted" size="sm" label={mutedLabel} />
+              ) : (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onMuteEvent(ev);
+                  }}
+                >
+                  {t('alerts.events.actionMute')}
+                </Button>
+              )
+            ) : null}
             {ev.node_id ? (
               <Link
                 to={`/nodes/${ev.node_id}`}
@@ -203,6 +225,7 @@ export function AlertEventsTab({
       rows={events}
       columns={columns}
       getRowKey={(ev) => ev.id}
+      labels={tableLabels}
       loading={loading}
       error={error}
       onRetry={onRetry}
@@ -228,31 +251,43 @@ export function AlertEventsTab({
                 </p>
               </div>
               <StatusBadge
-                variant={ev.state === 'firing' ? severityVariant(ev.severity) : 'resolved'}
+                variant={
+                  ev.state === 'firing' ? (mutedLabel ? 'muted' : severityVariant(ev.severity)) : 'resolved'
+                }
                 label={
-                  ev.state === 'firing' ? t('alerts.events.stateFiring') : t('alerts.events.stateResolved')
+                  ev.state === 'firing'
+                    ? mutedLabel
+                      ? t('alerts.events.stateMuted')
+                      : t('alerts.events.stateFiring')
+                    : t('alerts.events.stateResolved')
                 }
                 size="sm"
               />
             </div>
             <p className="type-meta line-clamp-2 text-fg-secondary">{ev.message}</p>
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <StatusBadge variant={severityVariant(ev.severity)} size="sm" />
+              <StatusBadge
+                variant={severityVariant(ev.severity)}
+                label={getSeverityLabel(ev.severity)}
+                size="sm"
+              />
               <div className="flex flex-wrap items-center gap-1.5">
-                {mutedLabel ? (
-                  <StatusBadge variant="muted" size="sm" label={mutedLabel} />
-                ) : (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onMuteEvent(ev);
-                    }}
-                  >
-                    {t('alerts.events.actionMute')}
-                  </Button>
-                )}
+                {ev.state === 'firing' ? (
+                  mutedLabel ? (
+                    <StatusBadge variant="muted" size="sm" label={mutedLabel} />
+                  ) : (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onMuteEvent(ev);
+                      }}
+                    >
+                      {t('alerts.events.actionMute')}
+                    </Button>
+                  )
+                ) : null}
                 <Button
                   variant="secondary"
                   size="sm"

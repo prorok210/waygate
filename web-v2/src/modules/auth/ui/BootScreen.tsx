@@ -3,6 +3,7 @@ import type { HealthResponse } from '@/api/types';
 import { cn } from '@/common/cn';
 import { useReducedMotion } from '@/common/hooks/useReducedMotion';
 import { BrandLockupHorizontal, BrandMark, Button, Refresh, StatusBadge } from '@/common/ui';
+import { useI18n } from '@/i18n';
 import { useAuth } from '../hooks/AuthContext';
 
 export interface BootScreenProps {
@@ -24,6 +25,7 @@ function BootScreenContent({
   bootError,
   onRetry,
 }: Required<Pick<BootScreenProps, 'status'>> & Omit<BootScreenProps, 'status'>) {
+  const { t } = useI18n();
   const reducedMotion = useReducedMotion();
   const [retrying, setRetrying] = useState(false);
   const [showWgHint, setShowWgHint] = useState(false);
@@ -51,16 +53,19 @@ function BootScreenContent({
         >
           <div className="flex items-center justify-between gap-3">
             <BrandLockupHorizontal markSize={22} />
-            <StatusBadge variant="unreachable" label="Health Probe Failed" />
+            <StatusBadge variant="unreachable" label={t('auth.bootProbeFailedBadge')} />
           </div>
 
           <div className="flex flex-col gap-1.5">
             <h1 id="boot-error-title" className="type-display text-fg">
-              Control plane unreachable
+              {t('auth.bootUnreachableTitle')}
             </h1>
             <p className="type-body text-fg-secondary">
-              Unable to reach waygated on <code className="mono text-fg">admin_listen</code>. Verify the
-              service is running or check your WireGuard / SSH tunnel.
+              {t('auth.bootUnreachableDescPrefix')}{' '}
+              <code translate="no" className="mono text-fg">
+                admin_listen
+              </code>
+              . {t('auth.bootUnreachableDescSuffix')}
             </p>
           </div>
 
@@ -68,7 +73,7 @@ function BootScreenContent({
             role="alert"
             className="type-mono-sm rounded-md border border-line-hairline bg-input px-3.5 py-2.5 break-words text-crit"
           >
-            GET /api/v1/health → {bootError || 'Control plane unreachable'}
+            {t('auth.bootErrorPrefix')}: {bootError || t('auth.bootUnreachableTitle')}
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
@@ -80,7 +85,7 @@ function BootScreenContent({
               onClick={() => void handleRetry()}
               className="min-h-11"
             >
-              {retrying ? 'Retrying…' : 'Retry Connection'}
+              {retrying ? t('auth.bootRetrying') : t('auth.bootRetry')}
             </Button>
 
             <Button
@@ -91,7 +96,7 @@ function BootScreenContent({
               onClick={() => setShowWgHint((prev) => !prev)}
               className="min-h-11"
             >
-              Check wg0
+              {t('auth.bootCheckWg0')}
             </Button>
           </div>
 
@@ -100,25 +105,25 @@ function BootScreenContent({
               id="boot-wg-checklist"
               className="flex flex-col gap-2 rounded-md border border-line-hairline bg-input p-3.5"
             >
-              <p className="type-meta font-semibold text-fg">Host connectivity checklist</p>
+              <p className="type-meta font-semibold text-fg">{t('auth.bootChecklistTitle')}</p>
               <ul className="flex flex-col gap-1.5 text-[0.75rem] text-fg-secondary">
                 <li>
                   <code translate="no" className="mono text-series-teal">
                     wg show wg0
                   </code>{' '}
-                  — confirm WireGuard overlay handshake is active
+                  — {t('auth.bootChecklistWg')}
                 </li>
                 <li>
                   <code translate="no" className="mono text-series-teal">
                     systemctl status waygated
                   </code>{' '}
-                  — verify control-plane daemon is running
+                  — {t('auth.bootChecklistService')}
                 </li>
                 <li>
                   <code translate="no" className="mono text-series-teal">
                     ssh -N -L 8090:127.0.0.1:8090 host
                   </code>{' '}
-                  — check local SSH tunnel when using loopback bind
+                  — {t('auth.bootChecklistSsh')}
                 </li>
               </ul>
             </div>
@@ -128,7 +133,8 @@ function BootScreenContent({
     );
   }
 
-  const phaseText = health ? 'Verifying session…' : 'Connecting to control plane…';
+  const phaseText = health ? t('auth.bootVerifying') : t('auth.bootConnecting');
+  const stepDetail = health ? t('auth.bootStepSession') : t('auth.bootStepHealth');
   const progressPct = health ? 80 : 40;
 
   return (
@@ -154,7 +160,7 @@ function BootScreenContent({
 
         <div
           role="progressbar"
-          aria-label="Control plane boot progress"
+          aria-label={t('auth.bootProgressAriaLabel')}
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={progressPct}
@@ -173,11 +179,8 @@ function BootScreenContent({
           <p className="type-body text-fg-secondary" aria-live="polite">
             {phaseText}
           </p>
-          <span
-            translate="no"
-            className="type-mono-sm rounded-full border border-line-hairline bg-input px-4 py-1.5 text-fg-muted"
-          >
-            GET /api/v1/health → GET /api/v1/auth/me
+          <span className="type-meta rounded-full border border-line-hairline bg-input px-4 py-1.5 text-fg-muted">
+            {stepDetail}
           </span>
         </div>
       </div>
@@ -190,7 +193,10 @@ function BootScreenContent({
           >
             <span className="size-1.5 shrink-0 rounded-full bg-ok" aria-hidden="true" />
             <span>
-              Healthy · {formatVersion(health.version)} · {health.web_embedded ? 'embedded' : 'standalone'}
+              {t('auth.bootHealthStatus', {
+                version: formatVersion(health.version),
+                mode: health.web_embedded ? t('auth.bootModeEmbedded') : t('auth.bootModeStandalone'),
+              })}
             </span>
           </div>
         ) : null}

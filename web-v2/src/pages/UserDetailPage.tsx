@@ -16,7 +16,7 @@ import {
   TwoLineEntityCell,
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useDataTableLabels, useI18n, useStatusLabel } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
 import { nodesQueries } from '@/modules/nodes';
 import {
@@ -29,6 +29,8 @@ import { UserFormDrawer, UserOverviewCard, useUserDetail } from '@/modules/users
 
 export function UserDetailPage() {
   const { t } = useI18n();
+  const statusLabel = useStatusLabel();
+  const tableLabels = useDataTableLabels();
   const detail = useUserDetail();
 
   const needsChains = detail.subFormState.open || detail.deliverySub !== null;
@@ -109,7 +111,7 @@ export function UserDetailPage() {
     {
       key: 'status',
       header: t('users.columns.status'),
-      renderCell: (sub) => <StatusBadge variant={sub.status} />,
+      renderCell: (sub) => <StatusBadge variant={sub.status} label={statusLabel(sub.status)} />,
     },
     {
       key: 'chains',
@@ -214,7 +216,7 @@ export function UserDetailPage() {
         freshness={freshnessText}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge variant={user.status} />
+            <StatusBadge variant={user.status} label={statusLabel(user.status)} />
             <Button variant="secondary" size="sm" onClick={() => detail.setEditProfileOpen(true)}>
               {t('users.detail.editProfile')}
             </Button>
@@ -254,6 +256,7 @@ export function UserDetailPage() {
         rows={user.subscriptions}
         columns={columns}
         getRowKey={(s) => s.id}
+        labels={tableLabels}
         renderMobileCard={(sub) => (
           <div className="flex flex-col gap-2.5">
             <div className="flex items-start justify-between gap-2">
@@ -266,7 +269,7 @@ export function UserDetailPage() {
                   {sub.connected_ip ? ` · ${sub.connected_ip}` : ''}
                 </span>
               </div>
-              <StatusBadge variant={sub.status} size="sm" />
+              <StatusBadge variant={sub.status} label={statusLabel(sub.status)} size="sm" />
             </div>
 
             <QuotaDisplay

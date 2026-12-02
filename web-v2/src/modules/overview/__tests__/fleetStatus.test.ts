@@ -142,6 +142,10 @@ describe('fleetStatus (C1 truth invariants)', () => {
     expect(agg.needsAttentionCount).toBe(3);
     expect(agg.attentionNodeNames).toEqual(['omega-down', 'zeta-degraded', 'delta-pending']);
     expect(agg.xrayTotal + agg.haproxyTotal).toBe(agg.totalNodes);
+    // 3 metrics each with 40MB/s rx + 30MB/s tx = 210MB/s = 1.68 Gbps
+    expect(agg.totalRxBps).toBe(120_000_000);
+    expect(agg.totalTxBps).toBe(90_000_000);
+    expect(agg.totalThroughput.formatted).toBe('1.68 Gbps');
   });
 
   it('picks first healthy enabled xray node as default telemetry node', () => {
@@ -187,12 +191,12 @@ describe('telemetrySeries', () => {
     },
   ];
 
-  it('extracts throughput, cpu, ram (guarding zero mem_total_bytes), and users cleanly', () => {
+  it('extracts throughput (converting bytes/sec to Mbps via *8), cpu, ram (guarding zero mem_total_bytes), and users cleanly', () => {
     const tp = extractOverviewTelemetrySeries(SAMPLE_POINTS, 'throughput');
     expect(tp.unit).toBe('Mbps');
     expect(tp.points.map((p) => [p.primary, p.secondary])).toEqual([
-      [48, 32],
-      [148.2, 112.4],
+      [384, 256],
+      [1185.6, 899.2],
     ]);
 
     const ram = extractOverviewTelemetrySeries(SAMPLE_POINTS, 'ram');

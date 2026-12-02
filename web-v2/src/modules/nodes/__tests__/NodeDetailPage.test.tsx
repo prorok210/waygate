@@ -116,6 +116,11 @@ describe('NodeDetailPage (S05)', () => {
     expect(within(diskRegion).getByText('31.2')).toBeInTheDocument();
     expect(within(diskRegion).getByText('Disk %')).toBeInTheDocument();
 
+    // Network Throughput chart renders headline Mbps from latest_metrics ((1.25M + 2.5M) * 8 / 1e6 = 30.00 Mbps)
+    const netRegion = screen.getByRole('region', { name: 'Network Throughput' });
+    expect(within(netRegion).getByText('30.00')).toBeInTheDocument();
+    expect(within(netRegion).getByText('Mbps')).toBeInTheDocument();
+
     // Active Users and System Load (Load1) are TWO separate charts (never combined)
     expect(screen.queryByRole('region', { name: 'Active Users & Load1' })).not.toBeInTheDocument();
     const usersRegion = screen.getByRole('region', { name: 'Active Users' });

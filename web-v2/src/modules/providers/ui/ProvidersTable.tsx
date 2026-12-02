@@ -12,7 +12,7 @@ import {
   TwoLineEntityCell,
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useDataTableLabels, useI18n } from '@/i18n';
 
 export interface ProvidersTableProps {
   providers: ProviderDTO[];
@@ -44,6 +44,7 @@ export function ProvidersTable({
   onDelete,
 }: ProvidersTableProps) {
   const { t } = useI18n();
+  const tableLabels = useDataTableLabels();
 
   const vmCount = allProviders.filter((p) => p.category === 'vm').length;
   const dnsCount = allProviders.filter((p) => p.category === 'dns').length;
@@ -213,6 +214,7 @@ export function ProvidersTable({
       columns={columns}
       rows={providers}
       getRowKey={(p) => p.id}
+      labels={tableLabels}
       loading={loading}
       error={error}
       onRetry={onRetry}

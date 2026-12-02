@@ -6,13 +6,13 @@ import type {
   AlertOperator,
   AlertRuleDTO,
   AlertSeverity,
-  CreateAlertRuleRequest,
   PatchAlertRuleRequest,
 } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
 import { Button, Drawer, FormField, InlineAlertBanner, Lock, Select, TextInput, useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import { alertsApi, alertsKeys } from '../api/alerts.queries';
+import { alertsMutations } from '../api/alerts.mutations';
+import { alertsKeys } from '../api/alerts.queries';
 import {
   ALERT_METRIC_OPTIONS,
   ALERT_OPERATOR_OPTIONS,
@@ -64,7 +64,7 @@ function RuleBuilderForm({ rule, onClose }: RuleBuilderFormProps) {
     : name.trim() !== '' || thresholdInput !== '90' || durationSecInput !== '60';
 
   const createMutation = useMutation({
-    mutationFn: (payload: CreateAlertRuleRequest) => alertsApi.createRule(payload),
+    ...alertsMutations.createRule(),
     onSuccess: (created) => {
       void queryClient.invalidateQueries({ queryKey: alertsKeys.rules() });
       toast({
@@ -77,7 +77,7 @@ function RuleBuilderForm({ rule, onClose }: RuleBuilderFormProps) {
   });
 
   const patchMutation = useMutation({
-    mutationFn: (payload: PatchAlertRuleRequest) => alertsApi.patchRule(rule!.id, payload),
+    ...alertsMutations.patchRule(),
     onSuccess: (updated) => {
       void queryClient.invalidateQueries({ queryKey: alertsKeys.rules() });
       if (clearMute) {
@@ -151,7 +151,7 @@ function RuleBuilderForm({ rule, onClose }: RuleBuilderFormProps) {
       if (clearMute) {
         patch.muted_until = null;
       }
-      patchMutation.mutate(patch);
+      patchMutation.mutate({ id: rule.id, patch });
       return;
     }
 
@@ -184,16 +184,19 @@ function RuleBuilderForm({ rule, onClose }: RuleBuilderFormProps) {
       subtitle={isBuiltin ? t('alerts.ruleDrawer.subtitleBuiltin') : t('alerts.ruleDrawer.subtitleCustom')}
       closeLabel={t('alerts.ruleDrawer.closeLabel')}
       dirty={isDirty && !isPending}
-      footer={
+      dirtyMessage={t('common.unsavedChanges')}
+      keepEditingLabel={t('common.keepEditing')}
+      discardLabel={t('common.discardChanges')}
+      footer={({ requestClose }) => (
         <>
-          <Button variant="secondary" onClick={onClose} disabled={isPending}>
+          <Button variant="secondary" onClick={requestClose} disabled={isPending}>
             {t('alerts.ruleDrawer.cancel')}
           </Button>
           <Button type="submit" form="rule-builder-form" variant="primary" loading={isPending}>
             {isEdit ? t('alerts.ruleDrawer.save') : t('alerts.ruleDrawer.create')}
           </Button>
         </>
-      }
+      )}
     >
       <form id="rule-builder-form" noValidate onSubmit={handleSubmit} className="flex flex-col gap-4">
         {isBuiltin ? (

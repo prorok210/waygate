@@ -1,6 +1,6 @@
 import type { SubscriptionDTO } from '@/api/types';
 import { BentoDrillButton, Button, Copy, Refresh, Skeleton, StatusBadge } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useI18n, useStatusLabel } from '@/i18n';
 import { formatBytesGiBNumber, formatDateShortUTC, formatLimitDisplay } from '../model/formatters';
 import { QuotaDisplay } from './QuotaDisplay';
 
@@ -32,6 +32,7 @@ export function SubscriptionDeliveryHero({
   onNavigateUser,
 }: SubscriptionDeliveryHeroProps) {
   const { t } = useI18n();
+  const statusLabel = useStatusLabel();
   const isUnlimited = sub.traffic_limit_bytes <= 0;
   const resetText = t(`subscriptions.resetStrategies.${sub.traffic_reset_strategy}`);
   const expiryText = formatDateShortUTC(sub.expire_at, t('common.never'));
@@ -63,7 +64,7 @@ export function SubscriptionDeliveryHero({
             <span translate="no" className="type-heading truncate text-fg">
               {sub.username} / {sub.name}
             </span>
-            <StatusBadge variant={sub.status} size="sm" />
+            <StatusBadge variant={sub.status} label={statusLabel(sub.status)} size="sm" />
           </div>
           <BentoDrillButton
             to={`/users/${sub.user_id}`}

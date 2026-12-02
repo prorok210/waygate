@@ -14,7 +14,7 @@ import {
   StatusOk,
   Tabs,
 } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useI18n, useStatusLabel } from '@/i18n';
 import { useNodeConfigWorkbench, type WorkbenchViewTab } from '../../hooks/useNodeConfigWorkbench';
 import { formatByteBudget } from '../../model/configSyntax';
 import { GenericCoreFieldsSection } from './GenericCoreFieldsSection';
@@ -43,6 +43,7 @@ export function NodeConfigWorkbench({
   onDirtyChange,
 }: NodeConfigWorkbenchProps) {
   const { t } = useI18n();
+  const statusLabel = useStatusLabel();
   const wb = useNodeConfigWorkbench({ nodeId, node, onDirtyChange });
 
   if (wb.configQuery.isLoading) {
@@ -215,7 +216,7 @@ export function NodeConfigWorkbench({
               {wb.candidateHash && wb.deployedHash && wb.candidateHash === wb.deployedHash ? '=' : '≠'}{' '}
               {wb.deployedHash ? wb.deployedHash.slice(0, 8) : '—'}
             </span>
-            <StatusBadge variant={syncVariant} size="sm" />
+            <StatusBadge variant={syncVariant} label={statusLabel(syncVariant)} size="sm" />
             {wb.validationResult ? (
               <StatusBadge
                 tone={wb.validationResult.valid && wb.validationResult.agent_valid !== false ? 'ok' : 'crit'}

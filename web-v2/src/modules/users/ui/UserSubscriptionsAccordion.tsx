@@ -1,6 +1,6 @@
 import type { SubscriptionDTO, UserDTO } from '@/api/types';
 import { Button, ConfirmDialog, InlineAlertBanner, Plus, Skeleton, StatusBadge } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useI18n, useStatusLabel } from '@/i18n';
 import { QuotaDisplay, formatDateShortUTC } from '@/modules/subscriptions';
 import { useUserSubscriptions } from '../hooks/useUserSubscriptions';
 
@@ -22,6 +22,7 @@ export function UserSubscriptionsAccordion({
   onEditSubscription,
 }: UserSubscriptionsAccordionProps) {
   const { t } = useI18n();
+  const statusLabel = useStatusLabel();
   const subs = useUserSubscriptions(user.id, user.username, isExpanded);
 
   const countText =
@@ -94,7 +95,7 @@ export function UserSubscriptionsAccordion({
                     <span translate="no" className="type-table text-fg">
                       {sub.name}
                     </span>
-                    <StatusBadge variant={sub.status} size="sm" />
+                    <StatusBadge variant={sub.status} label={statusLabel(sub.status)} size="sm" />
                     <span className="type-mono-sm text-fg-secondary">
                       {t('subscriptions.deliveryDrawer.expLabel', {
                         date: formatDateShortUTC(sub.expire_at, t('common.never')),

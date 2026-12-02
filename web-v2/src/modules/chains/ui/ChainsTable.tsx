@@ -17,7 +17,7 @@ import {
   TwoLineEntityCell,
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useDataTableLabels, useI18n } from '@/i18n';
 import { formatEgressLabel, getChainCoreBadges } from '../model/chainDraft';
 import { computeTotalProbeRtt } from '../model/probeStates';
 
@@ -69,6 +69,7 @@ export function ChainsTable({
   onDeleteChain,
 }: ChainsTableProps) {
   const { t } = useI18n();
+  const tableLabels = useDataTableLabels();
   const enabledCount = chains.filter((c) => c.enabled).length;
   const disabledCount = chains.length - enabledCount;
   const isFiltered = statusFilter !== 'all' || searchQuery.trim() !== '';
@@ -379,6 +380,7 @@ export function ChainsTable({
       columns={columns}
       rows={filteredChains}
       getRowKey={(row) => row.id}
+      labels={tableLabels}
       variant="pill-list"
       loading={loading}
       error={error}

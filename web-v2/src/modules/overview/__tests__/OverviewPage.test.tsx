@@ -456,6 +456,13 @@ describe('OverviewPage (S03)', () => {
     expect(screen.queryByText('IN CHART')).not.toBeInTheDocument();
     expect(await screen.findByText(/Window avg/)).toBeInTheDocument();
 
+    // U1: Overview throughput KPI converts bytes/sec -> bits/sec (*8)
+    // RX: (48.1M + 64.2M) B/s * 8 = 898.4 Mbps; TX: (48.3M + 65.0M) B/s * 8 = 906.4 Mbps; Total: 1.80 Gbps
+    expect(screen.getByText('1.80')).toBeInTheDocument();
+    expect(screen.getByText('Gbps')).toBeInTheDocument();
+    expect(screen.getByText('898.4 Mbps')).toBeInTheDocument();
+    expect(screen.getByText('906.4 Mbps')).toBeInTheDocument();
+
     // Switching TelemetryChart metric tabs, range, and node works directly on TelemetryChart
     await user.click(screen.getByRole('tab', { name: 'Active Users' }));
     expect(screen.getByRole('tab', { name: 'Active Users' })).toHaveAttribute('aria-selected', 'true');
@@ -520,6 +527,57 @@ describe('OverviewPage (S03)', () => {
     expect(within(alertsRegion).getByText('Resolved')).toBeInTheDocument();
     expect(within(alertsRegion).getByText('0 firing · 1 recently resolved')).toBeInTheDocument();
     expect(within(alertsRegion).queryByText('All clear · No alerts firing')).not.toBeInTheDocument();
+  });
+
+  it('U3: excludes muted firing alerts from Overview KPI critical/warning breakdown and badge', async () => {
+    const activeMuteResponse: AlertMuteListResponse = {
+      items: [
+        {
+          id: 51,
+          rule_id: 1,
+          rule_name: 'xray_down',
+          node_id: 3,
+          node_name: 'exit-us-03',
+          mode: 'duration',
+          muted_until: new Date(Date.now() + 3600_000).toISOString(),
+          reason: 'Maintenance',
+          created_by: 'ops-admin',
+          created_at: '2026-12-01T17:50:00Z',
+        },
+      ],
+    };
+    const criticalOnlyFiring: AlertEventListResponse = {
+      items: [SAMPLE_ALERTS.items[0]!],
+    };
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/api/v1/metrics/summary') return jsonResponse(SAMPLE_SUMMARY);
+      if (url === '/api/v1/nodes')
+        return jsonResponse({ items: [SAMPLE_NODES.items[0]!, SAMPLE_NODES.items[1]!] });
+      if (url === '/api/v1/gateways') return jsonResponse({ items: [] } satisfies GatewayListResponse);
+      if (url.startsWith('/api/v1/alerts/events')) return jsonResponse(criticalOnlyFiring);
+      if (url === '/api/v1/alerts/mutes') return jsonResponse(activeMuteResponse);
+      if (url === '/api/v1/subscriptions')
+        return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
+      if (url.startsWith('/api/v1/audit')) return jsonResponse(SAMPLE_AUDIT);
+      if (url.startsWith('/api/v1/metrics/timeseries')) return jsonResponse(SAMPLE_TIMESERIES);
+      return jsonResponse({}, 404);
+    });
+
+    renderOverview();
+
+    const alertsCard = (await screen.findByText('Alerts & Attention')).closest(
+      '.waygate-card',
+    )! as HTMLElement;
+    await waitFor(() => {
+      expect(within(alertsCard).getByText('0 firing')).toBeInTheDocument();
+    });
+    expect(within(alertsCard).queryByText('1 critical')).not.toBeInTheDocument();
+    const critRow = within(alertsCard).getByText('Critical').parentElement!;
+    expect(within(critRow).getByText('0')).toBeInTheDocument();
+    const firingValue = within(alertsCard).getByText('firing').previousElementSibling!;
+    expect(firingValue).toHaveTextContent('0');
   });
 
   it('handles Sync (in-flight lock + 502 error), Restart ConfirmDialog, and Alert Mute 1h payload', async () => {
