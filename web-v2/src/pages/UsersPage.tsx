@@ -14,7 +14,7 @@ import {
   TwoLineEntityCell,
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useDataTableLabels, useI18n, useStatusLabel } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
 import { nodesQueries } from '@/modules/nodes';
 import { QuotaDisplay, SubscriptionDeliveryDrawer, SubscriptionFormDrawer } from '@/modules/subscriptions';
@@ -29,6 +29,8 @@ import type { UserStatusFilter } from '@/modules/users';
 
 export function UsersPage() {
   const { t } = useI18n();
+  const statusLabel = useStatusLabel();
+  const tableLabels = useDataTableLabels();
   const page = useUsersPage();
 
   const needsChains = page.userFormState.open || page.subFormState.open || page.activeSubId !== null;
@@ -76,7 +78,7 @@ export function UsersPage() {
     {
       key: 'status',
       header: t('users.columns.status'),
-      renderCell: (user) => <StatusBadge variant={user.status} />,
+      renderCell: (user) => <StatusBadge variant={user.status} label={statusLabel(user.status)} />,
     },
     {
       key: 'subs',
@@ -238,6 +240,7 @@ export function UsersPage() {
         rows={page.filteredUsers}
         columns={columns}
         getRowKey={(u) => u.id}
+        labels={tableLabels}
         loading={page.isLoading}
         error={page.errorMessage}
         onRetry={page.retryList}
@@ -264,7 +267,7 @@ export function UsersPage() {
                     </span>
                   ) : null}
                 </div>
-                <StatusBadge variant={user.status} size="sm" />
+                <StatusBadge variant={user.status} label={statusLabel(user.status)} size="sm" />
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2">

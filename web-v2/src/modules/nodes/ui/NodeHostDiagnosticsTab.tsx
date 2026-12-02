@@ -11,7 +11,7 @@ import {
   StatusBadge,
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useDataTableLabels, useI18n } from '@/i18n';
 import { useNodeHostDiagnostics } from '../hooks/useNodeHostDiagnostics';
 
 export interface NodeHostDiagnosticsTabProps {
@@ -20,6 +20,7 @@ export interface NodeHostDiagnosticsTabProps {
 
 export function NodeHostDiagnosticsTab({ nodeId }: NodeHostDiagnosticsTabProps) {
   const { t } = useI18n();
+  const tableLabels = useDataTableLabels();
   const { info, isLoading, isFetching, errorInfo, refetch } = useNodeHostDiagnostics(nodeId);
 
   if (isLoading) {
@@ -199,6 +200,7 @@ export function NodeHostDiagnosticsTab({ nodeId }: NodeHostDiagnosticsTabProps) 
           columns={diskColumns}
           rows={info.disks}
           getRowKey={(d) => `${d.device}-${d.mountpoint}`}
+          labels={tableLabels}
           renderMobileCard={(d) => (
             <div className="flex flex-col gap-2">
               <div className="flex items-start justify-between gap-2">
@@ -228,6 +230,7 @@ export function NodeHostDiagnosticsTab({ nodeId }: NodeHostDiagnosticsTabProps) 
           columns={ifaceColumns}
           rows={info.interfaces}
           getRowKey={(i) => i.name}
+          labels={tableLabels}
           renderMobileCard={(iface) => {
             const addrs = [...iface.ipv4, ...iface.ipv6];
             return (

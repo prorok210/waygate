@@ -14,7 +14,7 @@ import {
   TabsRoot,
   TabsTrigger,
 } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useI18n, useSseStateLabel } from '@/i18n';
 import {
   AlertEventInspectorDrawer,
   AlertEventsTab,
@@ -42,6 +42,7 @@ import { nodesQueries } from '@/modules/nodes';
 
 export function AlertsPage() {
   const { t } = useI18n();
+  const sseStateLabel = useSseStateLabel();
   const [searchParams, updateParams] = useSyncedSearchParams();
   const sse = useSSE();
 
@@ -151,7 +152,7 @@ export function AlertsPage() {
         breadcrumbs={[{ label: t('alerts.breadcrumbSection') }, { label: t('alerts.title') }]}
         title={t('alerts.title')}
         freshness={t('alerts.freshness', {
-          sse: sse.state,
+          sse: sseStateLabel(sse.state),
           firing: unmutedFiringCount,
           mutes: activeMutes.length,
         })}

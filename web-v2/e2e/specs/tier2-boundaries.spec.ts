@@ -158,13 +158,14 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await expect(page.getByText('Health Probe Failed')).toBeVisible();
     });
 
-    test('S00.B2 unreachable screen displays role="alert" diagnostic for GET /api/v1/health', async ({
+    test('S00.B2 unreachable screen displays role="alert" diagnostic without raw /api/v1/ paths', async ({
       page,
       startIsolated,
     }) => {
       const isolated = await startIsolated({ unreachableApi: true });
       await page.goto(`${isolated.baseURL}/`);
-      await expect(page.getByRole('alert')).toContainText('GET /api/v1/health');
+      await expect(page.getByRole('alert')).toContainText('Health check failed:');
+      await expect(page.getByRole('alert')).not.toContainText('/api/v1/');
     });
 
     test('S00.B3 repeated Retry Connection while still 503 stays cleanly on unreachable screen', async ({

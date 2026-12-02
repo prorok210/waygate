@@ -211,6 +211,7 @@ export const nodesEn = {
     diskChartLabel: 'Disk %',
     activeUsersChartTitle: 'Active Users',
     activeUsersChartLabel: 'Active Users',
+    usersUnit: 'users',
     load1ChartTitle: 'System Load (Load1)',
     load1ChartLabel: 'Load1',
     windowAvg: 'Window avg',

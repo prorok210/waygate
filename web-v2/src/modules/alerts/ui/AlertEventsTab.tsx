@@ -19,7 +19,7 @@ import {
   TwoLineEntityCell,
 } from '@/common/ui';
 import type { DataTableColumn, StatusVariant } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useDataTableLabels, useI18n } from '@/i18n';
 import { EVENT_LIMIT_OPTIONS } from '../model/alertMetadata';
 import type { AlertEventLimit } from '../model/alertMetadata';
 import { findMatchingMute, formatMuteUntilShort } from '../model/alertMutes';
@@ -74,6 +74,7 @@ export function AlertEventsTab({
   onMuteEvent,
 }: AlertEventsTabProps) {
   const { t } = useI18n();
+  const tableLabels = useDataTableLabels();
 
   const isFiltered =
     stateFilter !== 'all' || sourceFilter !== 'all' || nodeFilter !== '' || ruleFilter !== '';
@@ -224,6 +225,7 @@ export function AlertEventsTab({
       rows={events}
       columns={columns}
       getRowKey={(ev) => ev.id}
+      labels={tableLabels}
       loading={loading}
       error={error}
       onRetry={onRetry}

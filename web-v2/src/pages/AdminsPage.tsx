@@ -12,11 +12,12 @@ import {
   SubHeaderStrip,
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useDataTableLabels, useI18n } from '@/i18n';
 import { CreateAdminDialog, StepUpResetPasswordDialog, useAdminsPage } from '@/modules/admins';
 
 export function AdminsPage() {
   const { t } = useI18n();
+  const tableLabels = useDataTableLabels();
   const page = useAdminsPage();
 
   const columns: DataTableColumn<AdminDTO>[] = [
@@ -206,6 +207,7 @@ export function AdminsPage() {
         columns={columns}
         rows={page.admins}
         getRowKey={(row) => row.id}
+        labels={tableLabels}
         loading={page.isLoading}
         error={page.errorMessage}
         onRetry={page.retry}

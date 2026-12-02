@@ -567,7 +567,9 @@ describe('OverviewPage (S03)', () => {
 
     renderOverview();
 
-    const alertsCard = (await screen.findByText('Alerts & Attention')).closest('.waygate-card')! as HTMLElement;
+    const alertsCard = (await screen.findByText('Alerts & Attention')).closest(
+      '.waygate-card',
+    )! as HTMLElement;
     await waitFor(() => {
       expect(within(alertsCard).getByText('0 firing')).toBeInTheDocument();
     });

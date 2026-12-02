@@ -9,6 +9,8 @@ export interface TelemetryTableProps {
   secondaryLabel?: string | null;
   averageValue: number;
   averageLabel: string;
+  timestampLabel?: string;
+  vsPrefix?: string;
   formatValue: (value: number) => string;
 }
 
@@ -19,6 +21,8 @@ export function TelemetryTable({
   secondaryLabel,
   averageValue,
   averageLabel,
+  timestampLabel = 'Timestamp (UTC)',
+  vsPrefix = 'vs',
   formatValue,
 }: TelemetryTableProps) {
   return (
@@ -27,7 +31,7 @@ export function TelemetryTable({
         <thead className="sticky top-0 bg-elevated">
           <tr className="type-header border-b border-line-hairline text-fg-secondary">
             <th scope="col" className="px-3 py-2">
-              Timestamp (UTC)
+              {timestampLabel}
             </th>
             <th scope="col" className="px-3 py-2 text-right">
               {primaryLabel}
@@ -38,7 +42,7 @@ export function TelemetryTable({
               </th>
             ) : null}
             <th scope="col" className="px-3 py-2 text-right">
-              vs {averageLabel}
+              {vsPrefix} {averageLabel}
             </th>
           </tr>
         </thead>

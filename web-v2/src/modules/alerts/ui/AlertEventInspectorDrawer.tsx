@@ -77,7 +77,11 @@ export function AlertEventInspectorDrawer({
             />
             <StatusBadge
               variant={
-                event.state === 'firing' ? (mutedLabel ? 'muted' : severityVariant(event.severity)) : 'resolved'
+                event.state === 'firing'
+                  ? mutedLabel
+                    ? 'muted'
+                    : severityVariant(event.severity)
+                  : 'resolved'
               }
               label={
                 event.state === 'firing'
@@ -87,7 +91,9 @@ export function AlertEventInspectorDrawer({
                   : t('alerts.events.stateResolved')
               }
             />
-            {event.state === 'firing' && mutedLabel ? <StatusBadge variant="muted" label={mutedLabel} /> : null}
+            {event.state === 'firing' && mutedLabel ? (
+              <StatusBadge variant="muted" label={mutedLabel} />
+            ) : null}
           </div>
 
           <div className="grid grid-cols-2 gap-3">

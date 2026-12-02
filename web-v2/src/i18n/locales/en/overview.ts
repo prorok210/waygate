@@ -63,6 +63,7 @@ export const overviewEn = {
   telemetryPrimaryRam: 'RAM %',
   telemetrySecondaryDisk: 'Disk %',
   telemetryPrimaryUsers: 'Active Users',
+  telemetryUsersUnit: 'users',
   telemetryWindowAvg: 'Window avg',
   telemetryErrorFallback: 'Failed to load node telemetry.',
   telemetryEmptyTitle: 'No telemetry points recorded for this window',

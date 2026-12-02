@@ -44,6 +44,13 @@ export interface GraphValidationIssue {
   message: string;
 }
 
+export type GraphSummaryDescriptor =
+  | { kind: 'error'; message?: string }
+  | { kind: 'disabled' }
+  | { kind: 'blackhole' }
+  | { kind: 'valid_with_relay'; relayName?: string; relayIndex: number; termName?: string; termIndex: number }
+  | { kind: 'valid_direct'; termName?: string; termIndex: number };
+
 export interface GraphAnalysis {
   valid: boolean;
   hasErrors: boolean;
@@ -53,6 +60,7 @@ export interface GraphAnalysis {
   terminatingNode: NodeDTO | null;
   hopRoles: ChainHopRole[];
   summary: string;
+  summaryDescriptor: GraphSummaryDescriptor;
 }
 
 export interface HopTargetOption<T> {

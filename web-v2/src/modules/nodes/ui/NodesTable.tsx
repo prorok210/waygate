@@ -16,7 +16,7 @@ import {
   TwoLineEntityCell,
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useDataTableLabels, useI18n } from '@/i18n';
 import type { NodeCoreFilter, NodeEnabledFilter } from '../hooks/useNodesInventory';
 import { getNodeHealthDisplay, nodeNeedsAttention } from '../model/nodeValidation';
 
@@ -76,6 +76,7 @@ export function NodesTable({
   onDelete,
 }: NodesTableProps) {
   const { t } = useI18n();
+  const tableLabels = useDataTableLabels();
 
   const resolveHealthLabel = (node: NodeDTO) => {
     const health = getNodeHealthDisplay(node);
@@ -217,6 +218,7 @@ export function NodesTable({
       columns={columns}
       rows={nodes}
       getRowKey={(n) => n.id}
+      labels={tableLabels}
       loading={loading}
       error={error}
       onRetry={onRetry}

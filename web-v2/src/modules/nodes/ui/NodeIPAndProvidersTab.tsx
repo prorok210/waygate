@@ -13,7 +13,7 @@ import {
   StatusBadge,
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useDataTableLabels, useI18n } from '@/i18n';
 import { useNodeIPAndProviders } from '../hooks/useNodeIPAndProviders';
 import { KeyValueMetaEditor } from './KeyValueMetaEditor';
 
@@ -23,6 +23,7 @@ export interface NodeIPAndProvidersTabProps {
 
 export function NodeIPAndProvidersTab({ detail }: NodeIPAndProvidersTabProps) {
   const { t } = useI18n();
+  const tableLabels = useDataTableLabels();
   const { node, ip_provider, dns_provider, latest_ip_checks } = detail;
   const state = useNodeIPAndProviders(detail);
 
@@ -128,6 +129,7 @@ export function NodeIPAndProvidersTab({ detail }: NodeIPAndProvidersTabProps) {
         columns={checkColumns}
         rows={latest_ip_checks}
         getRowKey={(c) => c.id}
+        labels={tableLabels}
         renderMobileCard={(c) => (
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between gap-2">

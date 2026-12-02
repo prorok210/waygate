@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { cn } from '@/common/cn';
 import { DataTable, EmptyState, NavNodes, StatusBadge, TwoLineEntityCell } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useDataTableLabels, useI18n } from '@/i18n';
 import type { NodeCoreRowSummary } from '../model/coreSummary';
 
 export interface NodeCoreMatrixProps {
@@ -12,6 +12,7 @@ export interface NodeCoreMatrixProps {
 
 export function NodeCoreMatrix({ rows, loading }: NodeCoreMatrixProps) {
   const { t } = useI18n();
+  const tableLabels = useDataTableLabels();
 
   const renderSyncBadge = (row: NodeCoreRowSummary) => {
     switch (row.syncStatus) {
@@ -105,6 +106,7 @@ export function NodeCoreMatrix({ rows, loading }: NodeCoreMatrixProps) {
         columns={columns}
         rows={rows}
         getRowKey={(row) => row.node.id}
+        labels={tableLabels}
         loading={loading}
         renderMobileCard={(row) => (
           <div

@@ -16,7 +16,7 @@ import {
   TwoLineEntityCell,
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useDataTableLabels, useI18n, useStatusLabel } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
 import { nodesQueries } from '@/modules/nodes';
 import {
@@ -31,6 +31,8 @@ import { usersQueries } from '@/modules/users';
 
 export function SubscriptionsPage() {
   const { t } = useI18n();
+  const statusLabel = useStatusLabel();
+  const tableLabels = useDataTableLabels();
   const page = useSubscriptionsPage();
 
   const usersQuery = useQuery(usersQueries.list());
@@ -76,7 +78,7 @@ export function SubscriptionsPage() {
     {
       key: 'status',
       header: t('subscriptions.columns.status'),
-      renderCell: (sub) => <StatusBadge variant={sub.status} />,
+      renderCell: (sub) => <StatusBadge variant={sub.status} label={statusLabel(sub.status)} />,
     },
     {
       key: 'usage',
@@ -249,6 +251,7 @@ export function SubscriptionsPage() {
         rows={page.filteredSubs}
         columns={columns}
         getRowKey={(s) => s.id}
+        labels={tableLabels}
         loading={page.isLoading}
         error={page.errorMessage}
         onRetry={page.retryList}
@@ -269,7 +272,7 @@ export function SubscriptionsPage() {
                   {sub.username} · {formatDateShortUTC(sub.expire_at, t('common.never'))}
                 </span>
               </div>
-              <StatusBadge variant={sub.status} size="sm" />
+              <StatusBadge variant={sub.status} label={statusLabel(sub.status)} size="sm" />
             </div>
 
             <QuotaDisplay

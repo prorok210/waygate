@@ -4,6 +4,7 @@ import { Button, InlineAlertBanner, Probe } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { ChainProbeError } from '../hooks/useChainProbes';
 import type { GraphAnalysis } from '../model/chainDraft';
+import { formatLocalizedGraphSummary } from '../model/graphSummary';
 import { ChainInlineProbeBar } from './ChainInlineProbe';
 import { ChainProbeTable } from './ChainProbeTable';
 import { TransitPatchbay } from './TransitPatchbay';
@@ -70,7 +71,7 @@ export function ChainDetailPanel({
       {analysis ? (
         <InlineAlertBanner
           severity={analysis.hasErrors ? 'error' : chain.enabled ? 'success' : 'warning'}
-          message={analysis.summary}
+          message={formatLocalizedGraphSummary(analysis, t)}
         />
       ) : null}
 

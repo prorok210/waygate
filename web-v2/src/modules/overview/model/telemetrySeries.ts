@@ -75,9 +75,13 @@ export function extractOverviewTelemetrySeries(
   return { metric, unit: 'users', points, hasSecondary: false };
 }
 
-export function formatOverviewMetricValue(value: number, metric: TelemetryMetricKey): string {
+export function formatOverviewMetricValue(
+  value: number,
+  metric: TelemetryMetricKey,
+  usersUnit = 'users',
+): string {
   const safe = Number.isFinite(value) ? value : 0;
   if (metric === 'throughput') return `${safe.toFixed(1)} Mbps`;
   if (metric === 'cpu' || metric === 'ram') return `${safe.toFixed(1)}%`;
-  return `${Math.round(safe)} users`;
+  return `${Math.round(safe)} ${usersUnit}`;
 }

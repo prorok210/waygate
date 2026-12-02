@@ -2,11 +2,12 @@ import type { SessionInfoDTO } from '@/api/types';
 import { formatDateTime } from '@/common/format';
 import { Button, ConfirmDialog, DataTable, EmptyState, NavAccount, StatusBadge } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useDataTableLabels, useI18n } from '@/i18n';
 import { useSessionsTab } from '../hooks/useSessionsTab';
 
 export function SessionsTab() {
   const { t } = useI18n();
+  const tableLabels = useDataTableLabels();
   const state = useSessionsTab();
 
   const columns: DataTableColumn<SessionInfoDTO>[] = [
@@ -144,6 +145,7 @@ export function SessionsTab() {
         columns={columns}
         rows={state.sessions}
         getRowKey={(row) => row.id}
+        labels={tableLabels}
         loading={state.isLoading}
         error={state.errorMessage}
         onRetry={state.retry}

@@ -89,6 +89,18 @@ describe('Auth screens (S00, S01, S02)', () => {
     expect(screen.getByText('Verifying session…')).toBeInTheDocument();
     expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '80');
     expect(screen.getByRole('status')).toHaveTextContent('Healthy · v1.4.2 · embedded');
+    expect(screen.queryByText(/\/api\/v1\//)).not.toBeInTheDocument();
+
+    rerender(
+      <I18nProvider initialLang="ru">
+        <BootScreen
+          status="booting"
+          health={{ status: 'ok', version: '1.4.2', commit: 'abc1234', web_embedded: true }}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByText('Проверка сессии…')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Готов · v1.4.2 · встроенный');
   });
 
   it('BootScreen unreachable displays error, toggles Check wg0 checklist, and retries boot probe', async () => {
@@ -132,7 +144,8 @@ describe('Auth screens (S00, S01, S02)', () => {
     await waitFor(() => {
       expect(screen.getByText('Control plane unreachable')).toBeInTheDocument();
     });
-    expect(screen.getByRole('alert')).toHaveTextContent('GET /api/v1/health → 503 ECONNREFUSED');
+    expect(screen.getByRole('alert')).toHaveTextContent('Health check failed: 503 ECONNREFUSED');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('/api/v1/');
 
     const wgBtn = screen.getByRole('button', { name: 'Check wg0' });
     expect(wgBtn).toHaveAttribute('aria-expanded', 'false');

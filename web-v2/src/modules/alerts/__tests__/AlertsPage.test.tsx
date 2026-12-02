@@ -301,9 +301,7 @@ describe('AlertsPage (S11)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
     // Dirty guard appears instead of silently closing
-    expect(within(dialog).getByRole('alert')).toHaveTextContent(
-      'You have unsaved changes. Discard them?',
-    );
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('You have unsaved changes. Discard them?');
     await user.click(within(dialog).getByRole('button', { name: 'Keep Editing' }));
     expect(screen.getByRole('dialog', { name: 'Create Alert Mute' })).toBeInTheDocument();
 

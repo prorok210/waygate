@@ -197,6 +197,15 @@ export const chainsEn = {
   deleteDescription:
     'Deleting "{{name}}" updates affected cluster nodes and unlinks it from {{count}} bound subscriptions.',
   deleteConfirm: 'Delete Chain',
+  validation: {
+    failed: 'Routing graph validation failed.',
+    disabled: 'Chain is disabled; structural draft verified without updating live nodes.',
+    blackhole: 'Blackhole drop mode active · Client sessions sink at egress without forwarding.',
+    validWithRelay:
+      'Routing graph valid · Entry relay {{relay}} feeds client termination {{term}} · Automatic rollback ready',
+    validDirect: 'Routing graph valid · Client traffic terminates at {{term}} · Automatic rollback ready',
+    hopFallback: 'Hop {{index}}',
+  },
   rollbackConfirmed:
     'Rollback confirmed: database changes were reverted so live cluster state remains consistent. Adjust hops or node health and retry.',
   rollbackFailed:

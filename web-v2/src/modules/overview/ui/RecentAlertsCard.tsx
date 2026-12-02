@@ -3,7 +3,7 @@ import type { AlertEventDTO, AlertMuteDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { formatRelativeTime, formatUtcTime } from '@/common/format';
 import { BentoDrillButton, Button, StatusBadge, StatusCrit, StatusOk } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useI18n, useStatusLabel } from '@/i18n';
 import { findMatchingMute, formatMuteUntilShort } from '@/modules/alerts';
 
 export interface RecentAlertsCardProps {
@@ -38,6 +38,7 @@ export function RecentAlertsCard({
   className,
 }: RecentAlertsCardProps) {
   const { t } = useI18n();
+  const statusLabel = useStatusLabel();
 
   const orderedEvents = [...firingEvents, ...resolvedEvents].slice(0, MAX_DISPLAYED_EVENTS);
   const nodeUnit = totalNodesCount === 1 ? t('overview.fleetNodeSingular') : t('overview.fleetNodePlural');
@@ -129,10 +130,17 @@ export function RecentAlertsCard({
                               ? 'warning'
                               : 'info'
                         }
+                        label={statusLabel(
+                          ev.severity === 'critical'
+                            ? 'critical'
+                            : ev.severity === 'warning'
+                              ? 'warning'
+                              : 'info',
+                        )}
                         size="sm"
                       />
                     ) : (
-                      <StatusBadge variant="resolved" size="sm" />
+                      <StatusBadge variant="resolved" label={statusLabel('resolved')} size="sm" />
                     )}
                     <div className="flex min-w-0 flex-col gap-0.5">
                       <span translate="no" className="type-table truncate text-fg">

@@ -1,5 +1,11 @@
 import type { ChainDTO, ChainHopKind, GatewayDTO, NodeDTO } from '@/api/types';
-import type { ChainDraft, ChainHopRole, GraphAnalysis, GraphValidationIssue } from './chainDraft';
+import type {
+  ChainDraft,
+  ChainHopRole,
+  GraphAnalysis,
+  GraphSummaryDescriptor,
+  GraphValidationIssue,
+} from './chainDraft';
 import { MAX_CHAIN_HOPS, draftFromChain, getNodeCoreType } from './chainDraft';
 import { resolveTerminatingHopIdx, validateHAProxySharedPorts } from './haproxyValidation';
 
@@ -365,13 +371,17 @@ export function analyzeChainDraft(draft: ChainDraft, options: AnalyzeChainOption
   const hasWarnings = issues.some((issue) => issue.severity === 'warning');
 
   let summary = '';
+  let summaryDescriptor: GraphSummaryDescriptor;
   if (hasErrors) {
-    summary =
-      issues.find((issue) => issue.severity === 'error')?.message ?? 'Routing graph validation failed.';
+    const firstError = issues.find((issue) => issue.severity === 'error')?.message;
+    summary = firstError ?? 'Routing graph validation failed.';
+    summaryDescriptor = { kind: 'error', message: firstError };
   } else if (!draft.enabled) {
     summary = 'Chain is disabled; structural draft verified without updating live nodes.';
+    summaryDescriptor = { kind: 'disabled' };
   } else if (draft.egressMode === 'blackhole') {
     summary = 'Blackhole drop mode active · Client sessions sink at egress without forwarding.';
+    summaryDescriptor = { kind: 'blackhole' };
   } else {
     const relayIdx = hopRoles.findIndex((r, idx) => r === 'entry_relay' && idx < terminatingHopIdx);
     const relayHop = relayIdx >= 0 ? draft.hops[relayIdx] : undefined;
@@ -381,6 +391,20 @@ export function analyzeChainDraft(draft: ChainDraft, options: AnalyzeChainOption
       relayIdx >= 0
         ? `Routing graph valid · Entry relay ${relayNode?.name ?? `Hop ${relayIdx}`} feeds client termination ${termName} · Automatic rollback ready`
         : `Routing graph valid · Client traffic terminates at ${termName} · Automatic rollback ready`;
+    summaryDescriptor =
+      relayIdx >= 0
+        ? {
+            kind: 'valid_with_relay',
+            relayName: relayNode?.name,
+            relayIndex: relayIdx,
+            termName: terminatingNode?.name,
+            termIndex: terminatingHopIdx,
+          }
+        : {
+            kind: 'valid_direct',
+            termName: terminatingNode?.name,
+            termIndex: terminatingHopIdx,
+          };
   }
 
   return {
@@ -392,6 +416,7 @@ export function analyzeChainDraft(draft: ChainDraft, options: AnalyzeChainOption
     terminatingNode,
     hopRoles,
     summary,
+    summaryDescriptor,
   };
 }
 

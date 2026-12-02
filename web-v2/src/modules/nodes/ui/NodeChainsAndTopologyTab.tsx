@@ -12,7 +12,7 @@ import {
   TextInput,
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useDataTableLabels, useI18n } from '@/i18n';
 import { isExtendedTopologyTransport, useNodeTopologyForm } from '../hooks/useNodeTopologyForm';
 
 export interface NodeChainsAndTopologyTabProps {
@@ -22,6 +22,7 @@ export interface NodeChainsAndTopologyTabProps {
 
 export function NodeChainsAndTopologyTab({ node, chains }: NodeChainsAndTopologyTabProps) {
   const { t } = useI18n();
+  const tableLabels = useDataTableLabels();
   const form = useNodeTopologyForm(node);
   const { fields, errors, initialClientTransport } = form;
   const isExtended = isExtendedTopologyTransport(initialClientTransport);
@@ -76,6 +77,7 @@ export function NodeChainsAndTopologyTab({ node, chains }: NodeChainsAndTopology
         columns={chainColumns}
         rows={chains}
         getRowKey={(c) => c.id}
+        labels={tableLabels}
         renderMobileCard={(c) => (
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between gap-2">
