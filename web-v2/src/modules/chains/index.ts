@@ -1,10 +1,19 @@
 export { chainsMutations } from './api/chains.mutations';
 export { chainsApi, chainsKeys, chainsQueries } from './api/chains.queries';
 
+export { CanvasScaleContext, useCanvasScale } from './hooks/useCanvasScale';
 export { useCanvasZoom } from './hooks/useCanvasZoom';
 export type { UseCanvasZoomParams, UseCanvasZoomResult } from './hooks/useCanvasZoom';
 export { computeSlotReorderTarget, useChainBuilder } from './hooks/useChainBuilder';
 export type { SubmitErrorState, UseChainBuilderParams } from './hooks/useChainBuilder';
+export {
+  ChainPointerSensor,
+  INTERACTIVE_DESCENDANT_SELECTOR,
+  chainCollisionDetection,
+  isInteractiveDragDescendant,
+  useChainDnd,
+} from './hooks/useChainDnd';
+export type { UseChainDndParams } from './hooks/useChainDnd';
 export { useChainDelete } from './hooks/useChainDelete';
 export type { ChainDeleteError } from './hooks/useChainDelete';
 export { useChainDetail } from './hooks/useChainDetail';
@@ -70,6 +79,25 @@ export type {
 } from './model/chainDraft';
 
 export {
+  CANVAS_DROPZONE_ID,
+  makeCatalogGatewayDragId,
+  makeCatalogNodeDragId,
+  makeDropSlotId,
+  parseDropSlotId,
+  resolveDropAction,
+  resolveDropFeedback,
+  scaleSortableTransform,
+} from './model/dragHelpers';
+export type {
+  ChainDragItemData,
+  ChainDropTargetData,
+  DropHighlight,
+  ResolvedDropAction,
+  ResolvedDropFeedback,
+  SortableTransformLike,
+} from './model/dragHelpers';
+
+export {
   analyzeChainDTO,
   analyzeChainDraft,
   computeHopRoles,
@@ -105,6 +133,8 @@ export { CanvasHopNode } from './ui/CanvasHopNode';
 export type { CanvasHopNodeProps } from './ui/CanvasHopNode';
 export { ChainCanvas } from './ui/ChainCanvas';
 export type { ChainCanvasProps } from './ui/ChainCanvas';
+export { ChainDragOverlay } from './ui/ChainDragOverlay';
+export type { ChainDragOverlayProps } from './ui/ChainDragOverlay';
 export { ChainInlineEdge, ChainInlineProbeBar, ChainInlineProbeLegend } from './ui/ChainInlineProbe';
 export type { ChainInlineEdgeProps, ChainInlineProbeBarProps } from './ui/ChainInlineProbe';
 export { ChainMetadataForm } from './ui/ChainMetadataForm';

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { DndContext } from '@dnd-kit/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from '@tanstack/react-router';
 import { formatUtcTimestamp } from '@/common/format';
@@ -18,6 +19,7 @@ import { useI18n } from '@/i18n';
 import {
   ChainCanvas,
   type ChainDeleteError,
+  ChainDragOverlay,
   ChainMetadataForm,
   ChainProbeSection,
   ResourceCatalogPanel,
@@ -321,46 +323,52 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
         }}
       />
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[272px_minmax(0,1fr)]">
-        <div className="order-2 xl:order-1">
-          <ResourceCatalogPanel
-            draft={builder.draft}
-            nodes={nodes}
-            gateways={gateways}
-            onInsertResource={(kind, resourceId) => builder.handleInsertCatalogResource(kind, resourceId)}
-            onStartDrag={builder.startDrag}
-            onEndDrag={builder.clearDrag}
-          />
+      <DndContext {...builder.dnd.dndContextProps}>
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[272px_minmax(0,1fr)]">
+          <div className="order-2 xl:order-1">
+            <ResourceCatalogPanel
+              draft={builder.draft}
+              nodes={nodes}
+              gateways={gateways}
+              onInsertResource={(kind, resourceId) => builder.handleInsertCatalogResource(kind, resourceId)}
+            />
+          </div>
+
+          <div className="order-1 min-w-0 xl:order-2">
+            <ChainCanvas
+              chain={chain}
+              draft={builder.draft}
+              analysis={builder.analysis}
+              nodes={nodes}
+              gateways={gateways}
+              probeResult={visibleProbeResult}
+              probing={isProbing}
+              draggingHopIdx={builder.dnd.draggingHopIdx}
+              isDragging={builder.dnd.isDragging}
+              isPaletteDragging={builder.dnd.isPaletteDragging}
+              disableSlotDroppables={builder.dnd.disableSlotDroppables}
+              dropSlot={builder.dnd.dropSlot}
+              dropCardIdx={builder.dnd.dropCardIdx}
+              onAddHop={builder.handleAddHop}
+              onHopChange={builder.handleHopChange}
+              onMoveLeft={builder.handleMoveLeft}
+              onMoveRight={builder.handleMoveRight}
+              onRemoveHop={builder.handleRemoveHop}
+              onZoomScaleChange={builder.dnd.setCanvasScale}
+              onClearProbe={probes.clearProbe}
+            />
+          </div>
         </div>
 
-        <div className="order-1 min-w-0 xl:order-2">
-          <ChainCanvas
-            chain={chain}
-            draft={builder.draft}
-            analysis={builder.analysis}
-            nodes={nodes}
-            gateways={gateways}
-            probeResult={visibleProbeResult}
-            probing={isProbing}
-            draggingHopIdx={builder.draggingHopIdx}
-            isDragging={builder.isDragging}
-            dropSlot={builder.dropSlot}
-            dropCardIdx={builder.dropCardIdx}
-            onAddHop={builder.handleAddHop}
-            onHopChange={builder.handleHopChange}
-            onMoveLeft={builder.handleMoveLeft}
-            onMoveRight={builder.handleMoveRight}
-            onRemoveHop={builder.handleRemoveHop}
-            onStartDrag={builder.startDrag}
-            onDragOverSlot={builder.handleDragOverSlot}
-            onDropOnSlot={builder.handleDropOnSlot}
-            onDragOverCard={builder.handleDragOverCard}
-            onDropOnCard={builder.handleDropOnCard}
-            onDragEnd={builder.clearDrag}
-            onClearProbe={probes.clearProbe}
-          />
-        </div>
-      </div>
+        <ChainDragOverlay
+          activeDrag={builder.dnd.activeDrag}
+          draft={builder.draft}
+          analysis={builder.analysis}
+          nodes={nodes}
+          gateways={gateways}
+          canvasScale={builder.dnd.canvasScale}
+        />
+      </DndContext>
 
       {chain ? (
         <ChainProbeSection

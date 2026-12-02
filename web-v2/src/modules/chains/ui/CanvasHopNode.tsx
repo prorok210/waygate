@@ -1,23 +1,19 @@
-import { useMemo } from 'react';
-import type { DragEvent, KeyboardEvent, MouseEvent } from 'react';
+import { useCallback, useMemo } from 'react';
+import type { KeyboardEvent, MouseEvent } from 'react';
+import { useSortable } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 import type { ChainHopKind, ChainHopTransitFamily, GatewayDTO, NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { Chevron, CloseIcon, Select, StatusCrit } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { useCanvasScale } from '../hooks/useCanvasScale';
 import { CANVAS_HOP_WIDTH } from '../model/canvasLayout';
-import type {
-  ChainDraft,
-  ChainHopDraft,
-  ChainHopRole,
-  GraphValidationIssue,
-  PuzzleDragPayload,
-} from '../model/chainDraft';
+import type { ChainDraft, ChainHopDraft, ChainHopRole, GraphValidationIssue } from '../model/chainDraft';
 import { getNodeCoreType, isHAProxySourceHop, isWg0ForbiddenAt } from '../model/chainDraft';
+import { type ChainDragItemData, scaleSortableTransform } from '../model/dragHelpers';
 import { getHopGatewayOptions, getHopNodeOptions } from '../model/graphValidation';
 import { type InlineProbeState, stateToDataAttr } from '../model/probeStates';
 import { CanvasHopTargetSelect } from './CanvasHopTargetSelect';
-
-const INTERACTIVE_CHILD_SELECTOR = 'button, input, textarea, select, [role="combobox"], [role="option"]';
 
 export interface CanvasHopNodeProps {
   hop: ChainHopDraft;
@@ -35,10 +31,6 @@ export interface CanvasHopNodeProps {
   onMoveLeft: (index: number) => void;
   onMoveRight: (index: number) => void;
   onRemove: (index: number) => void;
-  onStartDrag: (event: DragEvent<HTMLElement>, payload: PuzzleDragPayload) => void;
-  onDragOverCard: (index: number, event: DragEvent<HTMLElement>) => void;
-  onDropOnCard: (index: number, event: DragEvent<HTMLElement>) => void;
-  onDragEnd: () => void;
 }
 
 export function CanvasHopNode({
@@ -57,12 +49,50 @@ export function CanvasHopNode({
   onMoveLeft,
   onMoveRight,
   onRemove,
-  onStartDrag,
-  onDragOverCard,
-  onDropOnCard,
-  onDragEnd,
 }: CanvasHopNodeProps) {
   const { t } = useI18n();
+  const canvasScale = useCanvasScale();
+
+  const {
+    active,
+    attributes,
+    listeners,
+    setNodeRef,
+    setActivatorNodeRef,
+    transform,
+    transition,
+    isDragging: isSortableDragging,
+  } = useSortable({
+    id: hop.clientKey,
+    data: {
+      source: 'track',
+      type: 'hop',
+      hopKey: hop.clientKey,
+      index,
+    } satisfies ChainDragItemData,
+    attributes: {
+      role: 'group',
+      roleDescription: 'sortable',
+    },
+  });
+
+  const setCardRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      setNodeRef(node);
+      setActivatorNodeRef(node);
+    },
+    [setActivatorNodeRef, setNodeRef],
+  );
+
+  const pointerListeners = useMemo(() => {
+    if (!listeners) return undefined;
+    const { onKeyDown: _ignored, ...rest } = listeners;
+    return rest;
+  }, [listeners]);
+
+  const dragging = isDragging || isSortableDragging;
+  const scaledTransform = scaleSortableTransform(transform, canvasScale);
+
   const isTerminating = role === 'client_termination';
   const isBlackhole = draft.egressMode === 'blackhole' && index === totalHops - 1;
   const nodesById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
@@ -115,17 +145,10 @@ export function CanvasHopNode({
     }
   };
 
-  const handleCardDragStart = (event: DragEvent<HTMLDivElement>) => {
-    const target = event.target as HTMLElement | null;
-    if (target && target !== event.currentTarget && target.closest(INTERACTIVE_CHILD_SELECTOR)) {
-      event.preventDefault();
-      return;
-    }
-    onStartDrag(event, { source: 'track', index });
-  };
-
   const handleCardKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) return;
+    listeners?.onKeyDown?.(event);
+    if (event.defaultPrevented || active !== null) return;
     if (event.key === 'ArrowLeft' && index > 0) {
       event.preventDefault();
       onMoveLeft(index);
@@ -155,8 +178,8 @@ export function CanvasHopNode({
         }`
       : '—';
 
-  const cardBorderClass = isDragging
-    ? 'scale-[1.02] border-accent-signal bg-elevated opacity-90 shadow-overlay'
+  const cardBorderClass = dragging
+    ? 'border-dashed border-accent-signal/60 bg-accent-tint/20 opacity-45'
     : dropState === 'invalid'
       ? 'border-dashed border-crit bg-crit-tint/70'
       : dropState === 'valid'
@@ -175,22 +198,24 @@ export function CanvasHopNode({
 
   return (
     <div
+      ref={setCardRef}
+      {...attributes}
+      {...pointerListeners}
       data-testid={`canvas-hop-node-${index}`}
       data-role={role}
       data-terminating={isTerminating ? 'true' : 'false'}
       data-probe-state={stateToDataAttr(probeState)}
       data-drop-state={dropState}
-      draggable
-      tabIndex={0}
+      data-dragging={dragging ? 'true' : 'false'}
       aria-label={t('chains.dragHopCardAria', { index })}
-      onDragStart={handleCardDragStart}
-      onDragOver={(e) => onDragOverCard(index, e)}
-      onDrop={(e) => onDropOnCard(index, e)}
-      onDragEnd={onDragEnd}
       onKeyDown={handleCardKeyDown}
-      style={{ width: CANVAS_HOP_WIDTH }}
+      style={{
+        width: CANVAS_HOP_WIDTH,
+        transform: CSS.Transform.toString(scaledTransform),
+        transition,
+      }}
       className={cn(
-        'waygate-capsule relative flex shrink-0 cursor-grab flex-col gap-2.5 overflow-hidden rounded-md border bg-capsule p-3 transition-[border-color,transform,background-color,opacity] duration-150 ease-out active:cursor-grabbing',
+        'waygate-capsule relative flex shrink-0 cursor-grab flex-col gap-2.5 overflow-hidden rounded-md border bg-capsule p-3 transition-[border-color,background-color,opacity] duration-150 ease-out active:cursor-grabbing',
         cardBorderClass,
       )}
     >
@@ -214,11 +239,7 @@ export function CanvasHopNode({
             Hop {index}
           </span>
 
-          <div
-            className="flex shrink-0 items-center gap-0.5"
-            onMouseDown={stopControlPropagation}
-            onClick={stopControlPropagation}
-          >
+          <div className="flex shrink-0 items-center gap-0.5" onClick={stopControlPropagation}>
             <button
               type="button"
               disabled={index === 0}
@@ -284,10 +305,7 @@ export function CanvasHopNode({
         {metadataLine}
       </span>
 
-      <div
-        className="flex items-center justify-between gap-2 border-t border-line-divider pt-2"
-        onMouseDown={stopControlPropagation}
-      >
+      <div className="flex items-center justify-between gap-2 border-t border-line-divider pt-2">
         <span className="type-meta shrink-0 text-[0.6875rem] text-fg-secondary">
           {t('chains.transitLabel')}
         </span>

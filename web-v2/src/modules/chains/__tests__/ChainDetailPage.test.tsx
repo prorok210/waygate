@@ -1,5 +1,5 @@
 import { useLocation } from '@tanstack/react-router';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/api/client';
@@ -14,6 +14,116 @@ import { SAMPLE_CHAINS, SAMPLE_GATEWAYS, SAMPLE_NODES, makeGateway, makeNode } f
 
 const FORBIDDEN_DEV_JARGON_RE =
   /POST \/api\/v1\/chains|PATCH \/api\/v1\/chains|TerminatingHopIdx|\[TERM\]|FAIL-CLOSED GRAPH VERIFIED|Reverse-topological|egress-first|\bL4\b/i;
+
+function makeRect(left: number, top: number, width: number, height: number): DOMRect {
+  return {
+    x: left,
+    y: top,
+    left,
+    top,
+    width,
+    height,
+    right: left + width,
+    bottom: top + height,
+    toJSON: () => ({}),
+  } as DOMRect;
+}
+
+function assignChainDndRects(scale = 1) {
+  const catalogItems = document.querySelectorAll<HTMLElement>(
+    '[data-testid^="catalog-node-"], [data-testid^="catalog-gateway-"]',
+  );
+  catalogItems.forEach((el, idx) => {
+    const rect = makeRect(20, 140 + idx * 56, 240, 48);
+    el.getBoundingClientRect = () => rect;
+  });
+
+  const viewport = document.querySelector<HTMLElement>('[data-testid="zoomable-canvas-viewport"]');
+  if (viewport) {
+    const viewportRect = makeRect(300, 100, 1100, 360);
+    viewport.getBoundingClientRect = () => viewportRect;
+  }
+
+  const slotWidth = Math.round(136 * scale);
+  const hopWidth = Math.round(248 * scale);
+  const rowHeight = Math.round(220 * scale);
+  let cursorX = 320;
+  for (let i = 0; i < 20; i += 1) {
+    const slot = document.querySelector<HTMLElement>(`[data-testid="canvas-drop-slot-${i}"]`);
+    if (slot) {
+      const slotRect = makeRect(cursorX, 160, slotWidth, rowHeight);
+      slot.getBoundingClientRect = () => slotRect;
+      cursorX += slotWidth;
+    }
+    const hop = document.querySelector<HTMLElement>(`[data-testid="canvas-hop-node-${i}"]`);
+    if (hop) {
+      const hopRect = makeRect(cursorX, 160, hopWidth, rowHeight);
+      hop.getBoundingClientRect = () => hopRect;
+      cursorX += hopWidth;
+    } else if (!slot) {
+      break;
+    }
+  }
+}
+
+function dispatchPointer(
+  target: EventTarget,
+  type: 'pointerdown' | 'pointermove' | 'pointerup',
+  clientX: number,
+  clientY: number,
+) {
+  const event = new PointerEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    clientX,
+    clientY,
+    button: 0,
+    isPrimary: true,
+    pointerId: 1,
+  });
+  target.dispatchEvent(event);
+}
+
+async function pointerDrag(
+  source: HTMLElement,
+  target: HTMLElement | { x: number; y: number },
+  options: { scale?: number; onOver?: () => void } = {},
+) {
+  const scale = options.scale ?? 1;
+  assignChainDndRects(scale);
+
+  const sourceRect = source.getBoundingClientRect();
+  const startX = sourceRect.left + sourceRect.width / 2;
+  const startY = sourceRect.top + sourceRect.height / 2;
+
+  act(() => {
+    dispatchPointer(source, 'pointerdown', startX, startY);
+  });
+  act(() => {
+    dispatchPointer(document, 'pointermove', startX + 12, startY);
+  });
+
+  assignChainDndRects(scale);
+  const point =
+    target instanceof HTMLElement
+      ? (() => {
+          const r = target.getBoundingClientRect();
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        })()
+      : target;
+
+  act(() => {
+    dispatchPointer(document, 'pointermove', point.x, point.y);
+  });
+
+  options.onOver?.();
+
+  await act(async () => {
+    dispatchPointer(document, 'pointerup', point.x, point.y);
+    // Allow @dnd-kit AnimationManager microtask + AbstractPointerSensor 50ms click-guard cleanup
+    await new Promise((resolve) => setTimeout(resolve, 60));
+  });
+}
 
 function LocationProbe() {
   const { pathname } = useLocation();
@@ -132,7 +242,7 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
     expect(await screen.findByTestId('chains-list-route')).toBeInTheDocument();
   });
 
-  it('supports full-card hop dragging onto drop slots, catalog insertion, keyboard ArrowLeft/ArrowRight reorder, and inline transit Select', async () => {
+  it('supports @dnd-kit full-card hop dragging, DragOverlay, catalog drop, move buttons, keyboard reorder, and inline transit Select', async () => {
     const user = userEvent.setup();
     const extraXray = makeNode({ id: 3, name: 'exit-nl-03', core_type: 'xray' });
     const extraGw = makeGateway({ id: 11, name: 'gw-transit-02', protocol: 'trojan' });
@@ -150,33 +260,98 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
     expect(document.querySelector('#hop-target-0')).toHaveAttribute('data-value', '2');
     expect(document.querySelector('#hop-target-1')).toHaveAttribute('data-value', '3');
 
-    // ENTIRE hop card is draggable with cursor-grab
+    // ENTIRE hop card is sortable via @dnd-kit (no legacy HTML5 draggable attribute) with cursor-grab
     const hop0Card = screen.getByTestId('canvas-hop-node-0');
-    expect(hop0Card).toHaveAttribute('draggable', 'true');
+    expect(hop0Card).not.toHaveAttribute('draggable');
+    expect(hop0Card).toHaveAttribute('aria-roledescription', 'sortable');
     expect(hop0Card.className).toContain('cursor-grab');
 
-    const dataStore: Record<string, string> = {};
-    const dataTransfer = {
-      effectAllowed: 'move',
-      setData: (k: string, v: string) => {
-        dataStore[k] = v;
-      },
-      getData: (k: string) => dataStore[k] ?? '',
-    };
-
-    // Drag whole Hop 0 card onto append Drop Slot 2 -> reorders [2, 3] into [3, 2]
-    fireEvent.dragStart(hop0Card, { dataTransfer });
+    // Drag whole Hop 0 card onto append Drop Slot 2 -> shows DragOverlay, marks slot valid, reorders [2, 3] into [3, 2]
     const slot2 = screen.getByTestId('canvas-drop-slot-2');
-    fireEvent.dragOver(slot2, { dataTransfer });
-    expect(slot2).toHaveAttribute('data-drop-state', 'valid');
-    fireEvent.drop(slot2, { dataTransfer });
-    fireEvent.dragEnd(hop0Card);
-
+    await pointerDrag(hop0Card, slot2, {
+      onOver: () => {
+        expect(screen.getByTestId('chain-drag-overlay-hop')).toBeInTheDocument();
+        expect(screen.getByTestId('canvas-hop-node-0')).toHaveAttribute('data-dragging', 'true');
+        expect(screen.getByTestId('canvas-drop-slot-2')).toHaveAttribute('data-drop-state', 'valid');
+      },
+    });
+    expect(screen.queryByTestId('chain-drag-overlay-hop')).not.toBeInTheDocument();
     expect(document.querySelector('#hop-target-0')).toHaveAttribute('data-value', '3');
     expect(document.querySelector('#hop-target-1')).toHaveAttribute('data-value', '2');
 
-    // Keyboard ArrowRight on Hop 0 card swaps back to [2, 3]
+    // Drag Hop 1 card directly onto Hop 0 card -> reorders [3, 2] back into [2, 3]
+    await pointerDrag(screen.getByTestId('canvas-hop-node-1'), screen.getByTestId('canvas-hop-node-0'), {
+      onOver: () => {
+        expect(screen.getByTestId('chain-drag-overlay-hop')).toBeInTheDocument();
+        expect(screen.getByTestId('canvas-hop-node-0')).toHaveAttribute('data-drop-state', 'valid');
+      },
+    });
+    expect(screen.queryByTestId('chain-drag-overlay-hop')).not.toBeInTheDocument();
+    expect(document.querySelector('#hop-target-0')).toHaveAttribute('data-value', '2');
+    expect(document.querySelector('#hop-target-1')).toHaveAttribute('data-value', '3');
+
+    // Interactive descendants (buttons/comboboxes) inside CanvasHopNode skip pointer drag activation
+    const moveLeftBtn = screen.getByRole('button', { name: 'Move Hop 1 left' });
+    assignChainDndRects(1);
+    const btnRect = moveLeftBtn.getBoundingClientRect();
+    act(() => {
+      dispatchPointer(moveLeftBtn, 'pointerdown', btnRect.left + 4, btnRect.top + 4);
+      dispatchPointer(document, 'pointermove', btnRect.left + 40, btnRect.top + 4);
+    });
+    expect(screen.queryByTestId('chain-drag-overlay-hop')).not.toBeInTheDocument();
+    act(() => {
+      dispatchPointer(document, 'pointerup', btnRect.left + 40, btnRect.top + 4);
+    });
+
+    // Explicit Move Left / Move Right buttons swap cleanly
+    fireEvent.click(moveLeftBtn);
+    expect(document.querySelector('#hop-target-0')).toHaveAttribute('data-value', '3');
+    expect(document.querySelector('#hop-target-1')).toHaveAttribute('data-value', '2');
+    fireEvent.click(screen.getByRole('button', { name: 'Move Hop 0 right' }));
+    expect(document.querySelector('#hop-target-0')).toHaveAttribute('data-value', '2');
+    expect(document.querySelector('#hop-target-1')).toHaveAttribute('data-value', '3');
+
+    // Direct keyboard ArrowRight on focused Hop 0 card swaps to [3, 2]
     fireEvent.keyDown(screen.getByTestId('canvas-hop-node-0'), { key: 'ArrowRight' });
+    expect(document.querySelector('#hop-target-0')).toHaveAttribute('data-value', '3');
+    expect(document.querySelector('#hop-target-1')).toHaveAttribute('data-value', '2');
+
+    // @dnd-kit KeyboardSensor (Space -> ArrowRight -> Space) swaps back to [2, 3]
+    assignChainDndRects(1);
+    const kbHop0 = screen.getByTestId('canvas-hop-node-0');
+    kbHop0.focus();
+    await act(async () => {
+      fireEvent.keyDown(kbHop0, { key: ' ', code: 'Space' });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.getByTestId('chain-drag-overlay-hop')).toBeInTheDocument();
+    act(() => {
+      fireEvent.keyDown(document, { key: 'ArrowRight', code: 'ArrowRight' });
+    });
+    await act(async () => {
+      fireEvent.keyDown(document, { key: ' ', code: 'Space' });
+      await Promise.resolve();
+    });
+    expect(screen.queryByTestId('chain-drag-overlay-hop')).not.toBeInTheDocument();
+    expect(document.querySelector('#hop-target-0')).toHaveAttribute('data-value', '2');
+    expect(document.querySelector('#hop-target-1')).toHaveAttribute('data-value', '3');
+
+    // @dnd-kit KeyboardSensor Escape cancels cleanly without reordering
+    const kbCancelHop0 = screen.getByTestId('canvas-hop-node-0');
+    kbCancelHop0.focus();
+    await act(async () => {
+      fireEvent.keyDown(kbCancelHop0, { key: ' ', code: 'Space' });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.getByTestId('chain-drag-overlay-hop')).toBeInTheDocument();
+    act(() => {
+      fireEvent.keyDown(document, { key: 'ArrowRight', code: 'ArrowRight' });
+    });
+    await act(async () => {
+      fireEvent.keyDown(document, { key: 'Escape', code: 'Escape' });
+      await Promise.resolve();
+    });
+    expect(screen.queryByTestId('chain-drag-overlay-hop')).not.toBeInTheDocument();
     expect(document.querySelector('#hop-target-0')).toHaveAttribute('data-value', '2');
     expect(document.querySelector('#hop-target-1')).toHaveAttribute('data-value', '3');
 
@@ -189,27 +364,52 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
     fireEvent.change(screen.getByLabelText('Search resource catalog'), { target: { value: '' } });
     await user.click(screen.getByRole('tab', { name: /Gateways/i }));
     const gwBtn = await screen.findByTestId('catalog-gateway-11');
-    fireEvent.dragStart(gwBtn, { dataTransfer });
-    const slot0 = screen.getByTestId('canvas-drop-slot-0');
-    fireEvent.dragOver(slot0, { dataTransfer });
-    expect(slot0).toHaveAttribute('data-drop-state', 'invalid');
-    fireEvent.drop(slot0, { dataTransfer });
-    fireEvent.dragEnd(gwBtn);
+    await pointerDrag(gwBtn, screen.getByTestId('canvas-drop-slot-0'), {
+      onOver: () => {
+        expect(screen.getByTestId('chain-drag-overlay-catalog')).toHaveAttribute(
+          'data-catalog-kind',
+          'gateway',
+        );
+        expect(screen.getByTestId('canvas-drop-slot-0')).toHaveAttribute('data-drop-state', 'invalid');
+      },
+    });
     expect(document.querySelector('#hop-target-0')).toHaveAttribute('data-value', '2');
 
     // Drag gateway from Resource Catalog onto Drop Slot 2 -> inserts cleanly
-    fireEvent.dragStart(gwBtn, { dataTransfer });
-    const appendSlot = screen.getByTestId('canvas-drop-slot-2');
-    fireEvent.dragOver(appendSlot, { dataTransfer });
-    expect(appendSlot).toHaveAttribute('data-drop-state', 'valid');
-    fireEvent.drop(appendSlot, { dataTransfer });
-    fireEvent.dragEnd(gwBtn);
-
+    await pointerDrag(gwBtn, screen.getByTestId('canvas-drop-slot-2'), {
+      onOver: () => {
+        expect(screen.getByTestId('canvas-drop-slot-2')).toHaveAttribute('data-drop-state', 'valid');
+      },
+    });
     expect(document.querySelector('#hop-target-2')).toHaveAttribute('data-value', '11');
 
     // Remove Hop 2 via × button
     fireEvent.click(screen.getByRole('button', { name: 'Remove Hop 2' }));
     expect(screen.queryByTestId('canvas-hop-node-2')).not.toBeInTheDocument();
+
+    // Drag unused node from Resource Catalog onto open canvas dropzone whitespace -> appends cleanly
+    await user.click(screen.getByRole('tab', { name: /Nodes/i }));
+    const edgeNodeBtn = await screen.findByTestId('catalog-node-1');
+    await pointerDrag(
+      edgeNodeBtn,
+      { x: 360, y: 420 },
+      {
+        onOver: () => {
+          expect(screen.getByTestId('chain-drag-overlay-catalog')).toHaveAttribute(
+            'data-catalog-kind',
+            'node',
+          );
+          expect(screen.getByTestId('canvas-drop-slot-2')).toHaveAttribute('data-drop-state', 'valid');
+        },
+      },
+    );
+    expect(document.querySelector('#hop-target-2')).toHaveAttribute('data-value', '1');
+
+    // Dragging a catalog item and releasing outside the canvas cancels cleanly without inserting
+    await user.click(screen.getByRole('tab', { name: /Gateways/i }));
+    const gwCancelBtn = await screen.findByTestId('catalog-gateway-10');
+    await pointerDrag(gwCancelBtn, { x: 100, y: 200 });
+    expect(screen.queryByTestId('canvas-hop-node-3')).not.toBeInTheDocument();
   });
 
   it('automatically scales down long chains on auto-fit, allows manual -/+ zoom, and restores auto-fit via Fit button', async () => {
@@ -264,6 +464,17 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
     fireEvent.click(screen.getByTestId('canvas-zoom-fit-btn'));
     expect(transformLayer).toHaveAttribute('data-auto-fit', 'true');
     expect(Number(transformLayer.getAttribute('data-zoom-scale'))).toBe(autoScale);
+
+    // Dragging on a zoomed-out canvas (< 100%) matches overlay scale and reorders accurately
+    await pointerDrag(screen.getByTestId('canvas-hop-node-0'), screen.getByTestId('canvas-hop-node-1'), {
+      scale: autoScale,
+      onOver: () => {
+        const overlay = screen.getByTestId('chain-drag-overlay-hop');
+        expect(Number(overlay.getAttribute('data-overlay-scale'))).toBeCloseTo(autoScale, 2);
+      },
+    });
+    expect(document.querySelector('#hop-target-0')).toHaveAttribute('data-value', '21');
+    expect(document.querySelector('#hop-target-1')).toHaveAttribute('data-value', '20');
 
     // ResizeObserver container resize updates auto-fit scale dynamically on a 2-hop chain
     const observers: Array<{ cb: ResizeObserverCallback; targets: Element[] }> = [];
@@ -661,33 +872,17 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
     // Drag gateway from Resource Catalog onto Slot 0 -> RU warning toast
     await user.click(screen.getByRole('tab', { name: /Шлюзы/i }));
     const gwBtn = await screen.findByTestId('catalog-gateway-10');
-    const dataStore: Record<string, string> = {};
-    const dataTransfer = {
-      effectAllowed: 'copy',
-      setData: (k: string, v: string) => {
-        dataStore[k] = v;
-      },
-      getData: (k: string) => dataStore[k] ?? '',
-    };
-    fireEvent.dragStart(gwBtn, { dataTransfer });
-    const slot0 = screen.getByTestId('canvas-drop-slot-0');
-    fireEvent.drop(slot0, { dataTransfer });
-    fireEvent.dragEnd(gwBtn);
+    await pointerDrag(gwBtn, screen.getByTestId('canvas-drop-slot-0'));
     expect(await screen.findByText('Хоп 0 должен быть управляемым узлом.')).toBeInTheDocument();
 
     // Drag gateway already selected as chain egress onto append Slot 2 -> RU warning toast
-    fireEvent.dragStart(gwBtn, { dataTransfer });
-    const slot2 = screen.getByTestId('canvas-drop-slot-2');
-    fireEvent.drop(slot2, { dataTransfer });
-    fireEvent.dragEnd(gwBtn);
+    await pointerDrag(gwBtn, screen.getByTestId('canvas-drop-slot-2'));
     expect(await screen.findByText('Этот шлюз уже выбран как выход цепочки.')).toBeInTheDocument();
 
     // Drag already-used node onto append Slot 2 -> RU warning toast
     await user.click(screen.getByRole('tab', { name: /Узлы/i }));
     const nodeBtn = await screen.findByTestId('catalog-node-2');
-    fireEvent.dragStart(nodeBtn, { dataTransfer });
-    fireEvent.drop(slot2, { dataTransfer });
-    fireEvent.dragEnd(nodeBtn);
+    await pointerDrag(nodeBtn, screen.getByTestId('canvas-drop-slot-2'));
     expect(await screen.findByText('Этот узел уже используется в цепочке.')).toBeInTheDocument();
 
     // Non-Error save rejection displays RU fallback error message

@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from 'react';
-import type { DragEvent } from 'react';
+import { SortableContext, horizontalListSortingStrategy } from '@dnd-kit/sortable';
 import type { ChainDTO, ChainProbeResultDTO, GatewayDTO, NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
@@ -25,13 +25,7 @@ import {
   resolveCanvasEgressNodeState,
   resolveCanvasHopProbeState,
 } from '../model/canvasProbeView';
-import {
-  type ChainDraft,
-  type ChainHopDraft,
-  type GraphAnalysis,
-  MAX_CHAIN_HOPS,
-  type PuzzleDragPayload,
-} from '../model/chainDraft';
+import { type ChainDraft, type ChainHopDraft, type GraphAnalysis, MAX_CHAIN_HOPS } from '../model/chainDraft';
 import { formatLocalizedGraphSummary } from '../model/graphSummary';
 import { stateToDataAttr } from '../model/probeStates';
 import { CanvasConnectorEdge } from './CanvasConnectorEdge';
@@ -50,6 +44,8 @@ export interface ChainCanvasProps {
   defaultContainerWidth?: number;
   draggingHopIdx: number | null;
   isDragging: boolean;
+  isPaletteDragging?: boolean;
+  disableSlotDroppables?: boolean;
   dropSlot: { index: number; state: 'valid' | 'invalid' } | null;
   dropCardIdx: { index: number; state: 'valid' | 'invalid' } | null;
   onAddHop: () => void;
@@ -57,12 +53,7 @@ export interface ChainCanvasProps {
   onMoveLeft: (index: number) => void;
   onMoveRight: (index: number) => void;
   onRemoveHop: (index: number) => void;
-  onStartDrag: (event: DragEvent<HTMLElement>, payload: PuzzleDragPayload) => void;
-  onDragOverSlot: (slotIndex: number, event: DragEvent<HTMLElement>) => void;
-  onDropOnSlot: (slotIndex: number, event: DragEvent<HTMLElement>) => void;
-  onDragOverCard: (cardIndex: number, event: DragEvent<HTMLElement>) => void;
-  onDropOnCard: (cardIndex: number, event: DragEvent<HTMLElement>) => void;
-  onDragEnd: () => void;
+  onZoomScaleChange?: (scale: number) => void;
   onClearProbe?: (chainId: number) => void;
 }
 
@@ -77,6 +68,8 @@ export function ChainCanvas({
   defaultContainerWidth,
   draggingHopIdx,
   isDragging,
+  isPaletteDragging = false,
+  disableSlotDroppables = false,
   dropSlot,
   dropCardIdx,
   onAddHop,
@@ -84,12 +77,7 @@ export function ChainCanvas({
   onMoveLeft,
   onMoveRight,
   onRemoveHop,
-  onStartDrag,
-  onDragOverSlot,
-  onDropOnSlot,
-  onDragOverCard,
-  onDropOnCard,
-  onDragEnd,
+  onZoomScaleChange,
   onClearProbe,
 }: ChainCanvasProps) {
   const { t } = useI18n();
@@ -97,6 +85,7 @@ export function ChainCanvas({
 
   const gatewaysById = useMemo(() => new Map(gateways.map((g) => [g.id, g])), [gateways]);
   const nodesById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
+  const hopKeys = useMemo(() => draft.hops.map((h) => h.clientKey), [draft.hops]);
 
   const naturalWidth = computeNaturalCanvasWidth(draft.hops.length);
   const entryDisplay = draft.entryPort > 0 ? `:${draft.entryPort}` : ':Auto';
@@ -178,7 +167,12 @@ export function ChainCanvas({
       </div>
 
       {/* Zoomable Auto-Fit Interactive Canvas */}
-      <ZoomableCanvasViewport naturalWidth={naturalWidth} defaultContainerWidth={defaultContainerWidth}>
+      <ZoomableCanvasViewport
+        naturalWidth={naturalWidth}
+        defaultContainerWidth={defaultContainerWidth}
+        enableCanvasDropzone={isPaletteDragging}
+        onScaleChange={onZoomScaleChange}
+      >
         <div
           className="flex items-center"
           style={{
@@ -198,53 +192,52 @@ export function ChainCanvas({
             </span>
           </div>
 
-          {/* Alternating Connector/Drop-Slot & Hop Cards */}
-          {draft.hops.map((hop, idx) => {
-            const edgeView = edgeViews[idx]!;
-            const hopProbeState = resolveCanvasHopProbeState({
-              hopIndex: idx,
-              probeResult,
-              probing,
-            });
-            const slotDropState = dropSlot && dropSlot.index === idx ? dropSlot.state : 'none';
-            const cardDropState =
-              dropCardIdx && dropCardIdx.index === idx && draggingHopIdx !== idx ? dropCardIdx.state : 'none';
+          {/* Alternating Connector/Drop-Slot & Sortable Hop Cards */}
+          <SortableContext items={hopKeys} strategy={horizontalListSortingStrategy}>
+            {draft.hops.map((hop, idx) => {
+              const edgeView = edgeViews[idx]!;
+              const hopProbeState = resolveCanvasHopProbeState({
+                hopIndex: idx,
+                probeResult,
+                probing,
+              });
+              const slotDropState = dropSlot && dropSlot.index === idx ? dropSlot.state : 'none';
+              const cardDropState =
+                dropCardIdx && dropCardIdx.index === idx && draggingHopIdx !== idx
+                  ? dropCardIdx.state
+                  : 'none';
 
-            return (
-              <Fragment key={hop.clientKey}>
-                <CanvasConnectorEdge
-                  edgeView={edgeView}
-                  slotIndex={idx}
-                  isDragging={isDragging}
-                  dropState={slotDropState}
-                  onDragOverSlot={onDragOverSlot}
-                  onDropOnSlot={onDropOnSlot}
-                />
+              return (
+                <Fragment key={hop.clientKey}>
+                  <CanvasConnectorEdge
+                    edgeView={edgeView}
+                    slotIndex={idx}
+                    isDragging={isDragging}
+                    disableDrop={disableSlotDroppables}
+                    dropState={slotDropState}
+                  />
 
-                <CanvasHopNode
-                  hop={hop}
-                  index={idx}
-                  totalHops={draft.hops.length}
-                  draft={draft}
-                  role={analysis.hopRoles[idx] ?? 'egress'}
-                  nodes={nodes}
-                  gateways={gateways}
-                  issues={analysis.issues}
-                  probeState={hopProbeState}
-                  isDragging={draggingHopIdx === idx}
-                  dropState={cardDropState}
-                  onChange={onHopChange}
-                  onMoveLeft={onMoveLeft}
-                  onMoveRight={onMoveRight}
-                  onRemove={onRemoveHop}
-                  onStartDrag={onStartDrag}
-                  onDragOverCard={onDragOverCard}
-                  onDropOnCard={onDropOnCard}
-                  onDragEnd={onDragEnd}
-                />
-              </Fragment>
-            );
-          })}
+                  <CanvasHopNode
+                    hop={hop}
+                    index={idx}
+                    totalHops={draft.hops.length}
+                    draft={draft}
+                    role={analysis.hopRoles[idx] ?? 'egress'}
+                    nodes={nodes}
+                    gateways={gateways}
+                    issues={analysis.issues}
+                    probeState={hopProbeState}
+                    isDragging={draggingHopIdx === idx}
+                    dropState={cardDropState}
+                    onChange={onHopChange}
+                    onMoveLeft={onMoveLeft}
+                    onMoveRight={onMoveRight}
+                    onRemove={onRemoveHop}
+                  />
+                </Fragment>
+              );
+            })}
+          </SortableContext>
 
           {/* Final Connector (Egress Link + Append Drop Slot) */}
           <CanvasConnectorEdge
@@ -252,9 +245,8 @@ export function ChainCanvas({
             slotIndex={draft.hops.length}
             isAppendSlot
             isDragging={isDragging}
+            disableDrop={disableSlotDroppables}
             dropState={dropSlot && dropSlot.index === draft.hops.length ? dropSlot.state : 'none'}
-            onDragOverSlot={onDragOverSlot}
-            onDropOnSlot={onDropOnSlot}
           />
 
           {/* Egress Node */}
