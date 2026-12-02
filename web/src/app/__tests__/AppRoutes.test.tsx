@@ -487,49 +487,49 @@ describe('AppRoot & routes integration', () => {
     );
   });
 
-  it('renders all authenticated routes (redirecting /cores -> /settings?tab=core and /chains?chain=:id -> /chains/:id), /nodes?action=new drawer, /chains/new & /chains/:id pages, 404 inside AppShell, and /login redirect', async () => {
+  const AUTHENTICATED_ROUTE_CHECKS: Array<{ path: string; expectedTitle: string; expectedText: RegExp }> = [
+    { path: '/', expectedTitle: 'waygate · Cluster Overview', expectedText: /Cluster Overview/i },
+    { path: '/nodes', expectedTitle: 'waygate · Nodes', expectedText: /Cluster Nodes/i },
+    { path: '/nodes/2', expectedTitle: 'waygate · Node Detail', expectedText: /edge-eu-02/i },
+    { path: '/cores', expectedTitle: 'waygate · System Settings', expectedText: /Core & Templates/i },
+    { path: '/gateways', expectedTitle: 'waygate · Gateways', expectedText: /External Gateways/i },
+    { path: '/providers', expectedTitle: 'waygate · Providers', expectedText: /Cloud & DNS Providers/i },
+    { path: '/chains', expectedTitle: 'waygate · Chains', expectedText: /Chains/i },
+    { path: '/chains/1', expectedTitle: 'waygate · Chain Detail', expectedText: /eu-primary/i },
+    { path: '/chains?chain=1', expectedTitle: 'waygate · Chain Detail', expectedText: /eu-primary/i },
+    {
+      path: '/users',
+      expectedTitle: 'waygate · Users & Subscriptions',
+      expectedText: /Users & Subscriptions/i,
+    },
+    { path: '/users/1', expectedTitle: 'waygate · User Detail', expectedText: /alice/i },
+    { path: '/subscriptions', expectedTitle: 'waygate · Subscriptions', expectedText: /Subscriptions/i },
+    { path: '/alerts', expectedTitle: 'waygate · Alerts', expectedText: /Alerts & Incident Triage/i },
+    {
+      path: '/ip-lifecycle',
+      expectedTitle: 'waygate · IP Lifecycle',
+      expectedText: /IP Health & Rotations/i,
+    },
+    { path: '/audit', expectedTitle: 'waygate · Audit Log', expectedText: /Audit Log/i },
+    { path: '/account', expectedTitle: 'waygate · Account Security', expectedText: /Account Security/i },
+    {
+      path: '/settings/admins',
+      expectedTitle: 'waygate · Admin Accounts',
+      expectedText: /Admin Accounts/i,
+    },
+    { path: '/settings', expectedTitle: 'waygate · System Settings', expectedText: /System Settings/i },
+    { path: '/unknown-path', expectedTitle: 'waygate · Page Not Found', expectedText: /Route not found/i },
+    { path: '/login', expectedTitle: 'waygate · Cluster Overview', expectedText: /Cluster Overview/i },
+  ];
+
+  it.each(AUTHENTICATED_ROUTE_CHECKS)('renders authenticated route $path ($expectedTitle)', async (check) => {
     installApiMock({ authenticated: true });
 
-    const routeChecks: Array<{ path: string; expectedTitle: string; expectedText: RegExp }> = [
-      { path: '/', expectedTitle: 'waygate · Cluster Overview', expectedText: /Cluster Overview/i },
-      { path: '/nodes', expectedTitle: 'waygate · Nodes', expectedText: /Cluster Nodes/i },
-      { path: '/nodes/2', expectedTitle: 'waygate · Node Detail', expectedText: /edge-eu-02/i },
-      { path: '/cores', expectedTitle: 'waygate · System Settings', expectedText: /Core & Templates/i },
-      { path: '/gateways', expectedTitle: 'waygate · Gateways', expectedText: /External Gateways/i },
-      { path: '/providers', expectedTitle: 'waygate · Providers', expectedText: /Cloud & DNS Providers/i },
-      { path: '/chains', expectedTitle: 'waygate · Chains', expectedText: /Chains/i },
-      { path: '/chains/1', expectedTitle: 'waygate · Chain Detail', expectedText: /eu-primary/i },
-      { path: '/chains?chain=1', expectedTitle: 'waygate · Chain Detail', expectedText: /eu-primary/i },
-      {
-        path: '/users',
-        expectedTitle: 'waygate · Users & Subscriptions',
-        expectedText: /Users & Subscriptions/i,
-      },
-      { path: '/users/1', expectedTitle: 'waygate · User Detail', expectedText: /alice/i },
-      { path: '/subscriptions', expectedTitle: 'waygate · Subscriptions', expectedText: /Subscriptions/i },
-      { path: '/alerts', expectedTitle: 'waygate · Alerts', expectedText: /Alerts & Incident Triage/i },
-      {
-        path: '/ip-lifecycle',
-        expectedTitle: 'waygate · IP Lifecycle',
-        expectedText: /IP Health & Rotations/i,
-      },
-      { path: '/audit', expectedTitle: 'waygate · Audit Log', expectedText: /Audit Log/i },
-      { path: '/account', expectedTitle: 'waygate · Account Security', expectedText: /Account Security/i },
-      {
-        path: '/settings/admins',
-        expectedTitle: 'waygate · Admin Accounts',
-        expectedText: /Admin Accounts/i,
-      },
-      { path: '/settings', expectedTitle: 'waygate · System Settings', expectedText: /System Settings/i },
-      { path: '/unknown-path', expectedTitle: 'waygate · Page Not Found', expectedText: /Route not found/i },
-      { path: '/login', expectedTitle: 'waygate · Cluster Overview', expectedText: /Cluster Overview/i },
-    ];
+    const { unmount } = render(
+      <AppRoot queryClient={createTestQueryClient()} initialEntries={[check.path]} />,
+    );
 
-    for (const check of routeChecks) {
-      const { unmount } = render(
-        <AppRoot queryClient={createTestQueryClient()} initialEntries={[check.path]} />,
-      );
-
+    try {
       await waitFor(
         () => {
           expect(document.title).toBe(check.expectedTitle);
@@ -537,6 +537,7 @@ describe('AppRoot & routes integration', () => {
         { timeout: 5000 },
       );
       expect(await screen.findAllByText(check.expectedText)).not.toHaveLength(0);
+    } finally {
       unmount();
     }
   });
