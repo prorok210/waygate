@@ -140,6 +140,7 @@ export function NodeDetailPage() {
           node={node}
           chains={allChainsQuery.data?.items ?? chains}
           nodes={allNodesQuery.data?.items ?? [node]}
+          hideCoreSwitcher
           onDirtyChange={state.setConfigDirty}
         />
       ),
