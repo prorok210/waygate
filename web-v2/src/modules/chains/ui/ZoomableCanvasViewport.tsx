@@ -1,12 +1,17 @@
 import { useRef } from 'react';
 import type { ReactNode } from 'react';
+import { useDroppable } from '@dnd-kit/core';
 import { cn } from '@/common/cn';
 import { useI18n } from '@/i18n';
+import { CanvasScaleContext } from '../hooks/useCanvasScale';
 import { useCanvasZoom } from '../hooks/useCanvasZoom';
+import { CANVAS_DROPZONE_ID, type ChainDropTargetData } from '../model/dragHelpers';
 
 export interface ZoomableCanvasViewportProps {
   naturalWidth: number;
   defaultContainerWidth?: number;
+  enableCanvasDropzone?: boolean;
+  onScaleChange?: (scale: number) => void;
   children: ReactNode;
   className?: string;
 }
@@ -19,6 +24,8 @@ const DOT_GRID_STYLE = {
 export function ZoomableCanvasViewport({
   naturalWidth,
   defaultContainerWidth,
+  enableCanvasDropzone = false,
+  onScaleChange,
   children,
   className,
 }: ZoomableCanvasViewportProps) {
@@ -31,6 +38,13 @@ export function ZoomableCanvasViewport({
     contentRef,
     naturalWidth,
     defaultContainerWidth,
+    onScaleChange,
+  });
+
+  const { setNodeRef: setDropzoneRef, isOver: isCanvasOver } = useDroppable({
+    id: CANVAS_DROPZONE_ID,
+    disabled: !enableCanvasDropzone,
+    data: { type: 'canvas' } satisfies ChainDropTargetData,
   });
 
   const scaledWidth = Math.ceil(naturalWidth * zoom.scale);
@@ -38,9 +52,15 @@ export function ZoomableCanvasViewport({
 
   return (
     <div
+      ref={setDropzoneRef}
       data-testid="zoomable-canvas-viewport"
+      data-canvas-drop-over={enableCanvasDropzone && isCanvasOver ? 'true' : 'false'}
       style={DOT_GRID_STYLE}
-      className={cn('relative flex flex-col rounded-lg border border-line-hairline bg-input', className)}
+      className={cn(
+        'relative flex flex-col rounded-lg border bg-input transition-colors duration-150',
+        enableCanvasDropzone && isCanvasOver ? 'border-accent-signal/60' : 'border-line-hairline',
+        className,
+      )}
     >
       {/* Top-right floating zoom toolbar */}
       <div
@@ -119,7 +139,7 @@ export function ZoomableCanvasViewport({
               transformOrigin: 'top left',
             }}
           >
-            {children}
+            <CanvasScaleContext.Provider value={zoom.scale}>{children}</CanvasScaleContext.Provider>
           </div>
         </div>
       </div>

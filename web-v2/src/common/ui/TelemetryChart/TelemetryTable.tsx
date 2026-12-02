@@ -26,7 +26,10 @@ export function TelemetryTable({
   formatValue,
 }: TelemetryTableProps) {
   return (
-    <div className="max-h-[260px] overflow-auto rounded-md border border-line-hairline bg-input">
+    <div
+      tabIndex={0}
+      className="max-h-[260px] overflow-auto rounded-md border border-line-hairline bg-input focus-visible:outline-2 focus-visible:outline-focus-ring"
+    >
       <table className="w-full border-collapse text-left">
         <thead className="sticky top-0 bg-elevated">
           <tr className="type-header border-b border-line-hairline text-fg-secondary">

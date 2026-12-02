@@ -1,20 +1,7 @@
-import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import type { ProviderCategory } from '@/api/types';
-import {
-  Button,
-  Dialog,
-  FormField,
-  InlineAlertBanner,
-  Select,
-  StatusBadge,
-  TextInput,
-  useToast,
-} from '@/common/ui';
+import { Button, Dialog, FormField, InlineAlertBanner, Select, StatusBadge, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import { providersQueries } from '../api/providers.queries';
-import { useCreateProviderMutation } from '../hooks/useProviderMutations';
-import { buildInitialFieldValues } from '../model/providerHelpers';
+import { useAddProviderForm } from '../hooks/useAddProviderForm';
 import { ProviderFieldInput } from './ProviderFieldInput';
 
 export interface AddProviderDrawerProps {
@@ -22,83 +9,28 @@ export interface AddProviderDrawerProps {
   onOpenChange: (open: boolean) => void;
 }
 
+function firstErrorString(errors: readonly unknown[]): string | undefined {
+  const first = errors[0];
+  return typeof first === 'string' && first.length > 0 ? first : undefined;
+}
+
 function AddProviderDrawerBody({ onOpenChange }: { onOpenChange: (open: boolean) => void }) {
   const { t } = useI18n();
-  const { toast } = useToast();
-
-  const [categoryFilter, setCategoryFilter] = useState<'all' | ProviderCategory>('all');
-  const [selectedKind, setSelectedKind] = useState<string>('');
-  const [name, setName] = useState('');
-  const [configValues, setConfigValues] = useState<Record<string, string>>({});
-  const [formError, setFormError] = useState<string | null>(null);
-
-  const catalogQuery = useQuery(providersQueries.catalog());
-
-  const descriptors = useMemo(() => {
-    const items = catalogQuery.data?.items ?? [];
-    if (categoryFilter === 'all') return items;
-    return items.filter((d) => d.category === categoryFilter);
-  }, [catalogQuery.data, categoryFilter]);
-
-  const activeDescriptor = useMemo(
-    () => descriptors.find((d) => d.kind === selectedKind) ?? descriptors[0],
-    [descriptors, selectedKind],
-  );
-
-  const effectiveConfigValues = useMemo(
-    () => ({
-      ...buildInitialFieldValues(activeDescriptor),
-      ...configValues,
-    }),
-    [activeDescriptor, configValues],
-  );
-
-  const createMutation = useCreateProviderMutation({
-    onSuccess: (created) => {
-      toast({
-        severity: 'success',
-        title: t('providers.toastCreated', { name: created.name }),
-        description: t('providers.toastCreatedDesc', {
-          kind: created.kind,
-          count: created.configured_keys.length,
-        }),
-      });
-      onOpenChange(false);
-    },
-    onError: (msg) => {
-      setFormError(msg);
-    },
-  });
-
-  const handleSubmit = () => {
-    if (!name.trim()) {
-      setFormError(t('providers.errNameRequired'));
-      return;
-    }
-    if (!activeDescriptor) {
-      setFormError(t('providers.errKindRequired'));
-      return;
-    }
-    for (const field of activeDescriptor.fields) {
-      if (field.required && !(effectiveConfigValues[field.key] ?? '').trim()) {
-        setFormError(t('providers.errFieldRequired', { label: field.label }));
-        return;
-      }
-    }
-    setFormError(null);
-    const trimmedConfig: Record<string, string> = {};
-    for (const field of activeDescriptor.fields) {
-      const val = (effectiveConfigValues[field.key] ?? '').trim();
-      if (val) trimmedConfig[field.key] = val;
-    }
-    createMutation.mutate({
-      name: name.trim(),
-      kind: activeDescriptor.kind,
-      config: trimmedConfig,
-    });
-  };
-
-  const isDirty = Boolean(name.trim() || Object.values(configValues).some((v) => v.trim().length > 0));
+  const {
+    form,
+    categoryFilter,
+    descriptors,
+    activeDescriptor,
+    effectiveConfigValues,
+    formError,
+    clearApiError,
+    isDirty,
+    isPending,
+    setCategoryFilter,
+    setSelectedKind,
+    setConfigFieldValue,
+    handleSubmit,
+  } = useAddProviderForm(onOpenChange);
 
   return (
     <Dialog
@@ -117,7 +49,7 @@ function AddProviderDrawerBody({ onOpenChange }: { onOpenChange: (open: boolean)
           <Button variant="secondary" size="md" onClick={requestClose}>
             {t('common.cancel')}
           </Button>
-          <Button variant="primary" size="md" loading={createMutation.isPending} onClick={handleSubmit}>
+          <Button variant="primary" size="md" loading={isPending} onClick={handleSubmit}>
             {t('providers.createSubmit')}
           </Button>
         </>
@@ -125,6 +57,7 @@ function AddProviderDrawerBody({ onOpenChange }: { onOpenChange: (open: boolean)
     >
       <form
         className="flex flex-col gap-4"
+        noValidate
         onSubmit={(e) => {
           e.preventDefault();
           handleSubmit();
@@ -137,11 +70,7 @@ function AddProviderDrawerBody({ onOpenChange }: { onOpenChange: (open: boolean)
             <Select
               id="add-prov-category"
               value={categoryFilter}
-              onChange={(e) => {
-                setCategoryFilter(e.target.value as 'all' | ProviderCategory);
-                setSelectedKind('');
-                setConfigValues({});
-              }}
+              onChange={(e) => setCategoryFilter(e.target.value as 'all' | ProviderCategory)}
             >
               <option value="all">{t('providers.categoryAllOption')}</option>
               <option value="vm">{t('providers.categoryVmOption')}</option>
@@ -153,10 +82,7 @@ function AddProviderDrawerBody({ onOpenChange }: { onOpenChange: (open: boolean)
             <Select
               id="add-prov-kind"
               value={activeDescriptor?.kind ?? ''}
-              onChange={(e) => {
-                setSelectedKind(e.target.value);
-                setConfigValues({});
-              }}
+              onChange={(e) => setSelectedKind(e.target.value)}
             >
               {descriptors.map((d) => (
                 <option key={d.kind} value={d.kind}>
@@ -167,15 +93,32 @@ function AddProviderDrawerBody({ onOpenChange }: { onOpenChange: (open: boolean)
           </FormField>
         </div>
 
-        <FormField id="add-prov-name" label={t('providers.fieldInstanceName')} required>
-          <TextInput
-            id="add-prov-name"
-            monospace
-            placeholder={activeDescriptor ? `${activeDescriptor.kind}-main` : 'hetzner-main'}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </FormField>
+        <form.Field name="name">
+          {(field) => {
+            const error = firstErrorString(field.state.meta.errors);
+            return (
+              <FormField id="add-prov-name" label={t('providers.fieldInstanceName')} required error={error}>
+                <TextInput
+                  id="add-prov-name"
+                  monospace
+                  hasError={Boolean(error)}
+                  placeholder={activeDescriptor ? `${activeDescriptor.kind}-main` : 'hetzner-main'}
+                  value={field.state.value}
+                  onChange={(e) => {
+                    field.handleChange(e.target.value);
+                    if (field.state.meta.errorMap.onSubmit) {
+                      field.setMeta((prev) => ({
+                        ...prev,
+                        errorMap: { ...prev.errorMap, onSubmit: undefined },
+                      }));
+                    }
+                    clearApiError();
+                  }}
+                />
+              </FormField>
+            );
+          }}
+        </form.Field>
 
         {activeDescriptor ? (
           <div className="flex flex-col gap-3 rounded-md border border-line-hairline bg-surface p-3.5">
@@ -221,7 +164,7 @@ function AddProviderDrawerBody({ onOpenChange }: { onOpenChange: (open: boolean)
                 field={field}
                 idPrefix="provider-field"
                 value={effectiveConfigValues[field.key] ?? ''}
-                onChange={(val) => setConfigValues((prev) => ({ ...prev, [field.key]: val }))}
+                onChange={(val) => setConfigFieldValue(field.key, val)}
               />
             ))}
           </div>

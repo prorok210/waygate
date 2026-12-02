@@ -11,6 +11,7 @@ import {
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useUserForm } from '../hooks/useUserForm';
+import { validateVPNUsername } from '../model/validateVPNUsername';
 
 export interface UserFormDrawerProps {
   open: boolean;
@@ -29,9 +30,25 @@ interface UserFormBodyProps {
   onSuccess?: (user: UserDTO) => void;
 }
 
+function firstErrorString(errors: readonly unknown[]): string | undefined {
+  const first = errors[0];
+  return typeof first === 'string' && first.length > 0 ? first : undefined;
+}
+
 function UserFormBody({ mode, user, chains, onClose, onSuccess }: UserFormBodyProps) {
   const { t } = useI18n();
-  const form = useUserForm({ mode, user, onClose, onSuccess });
+  const {
+    form,
+    includeInitialSub,
+    subChainIds,
+    toggleInitialSub,
+    toggleSubChain,
+    validateUsernameOnBlur,
+    formError,
+    isDirty,
+    isPending,
+    handleSubmit,
+  } = useUserForm({ mode, user, onClose, onSuccess });
 
   return (
     <Dialog
@@ -40,7 +57,7 @@ function UserFormBody({ mode, user, chains, onClose, onSuccess }: UserFormBodyPr
         if (!next) onClose();
       }}
       size="md"
-      dirty={form.isDirty}
+      dirty={isDirty}
       dirtyMessage={t('common.unsavedChanges')}
       keepEditingLabel={t('common.keepEditing')}
       discardLabel={t('common.discardChanges')}
@@ -53,184 +70,260 @@ function UserFormBody({ mode, user, chains, onClose, onSuccess }: UserFormBodyPr
       description={mode === 'create' ? t('users.form.createSubtitle') : t('users.form.editSubtitle')}
       footer={({ requestClose }) => (
         <>
-          <Button variant="ghost" size="md" disabled={form.isPending} onClick={requestClose}>
+          <Button variant="ghost" size="md" disabled={isPending} onClick={requestClose}>
             {t('common.cancel')}
           </Button>
-          <Button type="submit" form="user-form" variant="primary" size="md" loading={form.isPending}>
+          <Button type="submit" form="user-form" variant="primary" size="md" loading={isPending}>
             {mode === 'create' ? t('users.form.createSubmit') : t('users.form.saveSubmit')}
           </Button>
         </>
       )}
     >
-      <form id="user-form" onSubmit={form.handleSubmit} className="flex flex-col gap-4" noValidate>
-        {form.formError ? <InlineAlertBanner severity="error" message={form.formError} /> : null}
+      <form id="user-form" onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
+        {formError ? <InlineAlertBanner severity="error" message={formError} /> : null}
 
-        <FormField
-          id="user-username"
-          label={t('users.form.usernameLabel')}
-          required
-          helperText={t('users.form.usernameHelper')}
-          error={form.usernameError}
-        >
-          <TextInput
-            id="user-username"
-            name="username"
-            value={form.username}
-            spellCheck={false}
-            autoComplete="off"
-            placeholder={t('users.form.usernamePlaceholder')}
-            hasError={Boolean(form.usernameError)}
-            onChange={(e) => form.handleUsernameChange(e.target.value)}
-            onBlur={form.handleUsernameBlur}
-          />
-        </FormField>
+        <form.Field name="username" validators={{ onBlur: ({ value }) => validateUsernameOnBlur(value) }}>
+          {(field) => {
+            const error = firstErrorString(field.state.meta.errors);
+            return (
+              <FormField
+                id="user-username"
+                label={t('users.form.usernameLabel')}
+                required
+                helperText={t('users.form.usernameHelper')}
+                error={error}
+              >
+                <TextInput
+                  id="user-username"
+                  name="username"
+                  value={field.state.value}
+                  spellCheck={false}
+                  autoComplete="off"
+                  placeholder={t('users.form.usernamePlaceholder')}
+                  hasError={Boolean(error)}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    field.handleChange(next);
+                    if (error) {
+                      const check = validateVPNUsername(next);
+                      field.setMeta((prev) => ({
+                        ...prev,
+                        errorMap: {
+                          ...prev.errorMap,
+                          onSubmit: check.valid ? undefined : check.error,
+                          onBlur: undefined,
+                          onServer: undefined,
+                        },
+                      }));
+                    }
+                  }}
+                  onBlur={field.handleBlur}
+                />
+              </FormField>
+            );
+          }}
+        </form.Field>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <FormField id="user-display-name" label={t('users.form.displayNameLabel')} optional>
-            <TextInput
-              id="user-display-name"
-              name="display_name"
-              value={form.displayName}
-              maxLength={128}
-              autoComplete="off"
-              placeholder={t('users.form.displayNamePlaceholder')}
-              onChange={(e) => form.setDisplayName(e.target.value)}
-            />
-          </FormField>
+          <form.Field name="displayName">
+            {(field) => (
+              <FormField id="user-display-name" label={t('users.form.displayNameLabel')} optional>
+                <TextInput
+                  id="user-display-name"
+                  name="display_name"
+                  value={field.state.value}
+                  maxLength={128}
+                  autoComplete="off"
+                  placeholder={t('users.form.displayNamePlaceholder')}
+                  onChange={(e) => field.handleChange(e.target.value)}
+                />
+              </FormField>
+            )}
+          </form.Field>
 
-          <FormField id="user-telegram-id" label={t('users.form.telegramIdLabel')} optional>
-            <TextInput
-              id="user-telegram-id"
-              name="telegram_id"
-              value={form.telegramId}
-              spellCheck={false}
-              maxLength={64}
-              autoComplete="off"
-              placeholder={t('users.form.telegramIdPlaceholder')}
-              onChange={(e) => form.setTelegramId(e.target.value)}
-            />
-          </FormField>
+          <form.Field name="telegramId">
+            {(field) => (
+              <FormField id="user-telegram-id" label={t('users.form.telegramIdLabel')} optional>
+                <TextInput
+                  id="user-telegram-id"
+                  name="telegram_id"
+                  value={field.state.value}
+                  spellCheck={false}
+                  maxLength={64}
+                  autoComplete="off"
+                  placeholder={t('users.form.telegramIdPlaceholder')}
+                  onChange={(e) => field.handleChange(e.target.value)}
+                />
+              </FormField>
+            )}
+          </form.Field>
         </div>
 
-        <FormField id="user-status" label={t('users.form.accountStatusLabel')}>
-          <Select
-            id="user-status"
-            name="status"
-            value={form.status}
-            onChange={(e) => form.setStatus(e.target.value as UserStatus)}
-          >
-            <option value="active">{t('common.active')}</option>
-            <option value="disabled">{t('common.disabled')}</option>
-          </Select>
-        </FormField>
+        <form.Field name="status">
+          {(field) => (
+            <FormField id="user-status" label={t('users.form.accountStatusLabel')}>
+              <Select
+                id="user-status"
+                name="status"
+                value={field.state.value}
+                onChange={(e) => field.handleChange(e.target.value as UserStatus)}
+              >
+                <option value="active">{t('common.active')}</option>
+                <option value="disabled">{t('common.disabled')}</option>
+              </Select>
+            </FormField>
+          )}
+        </form.Field>
 
-        <FormField id="user-note" label={t('users.form.noteLabel')} optional>
-          <Textarea
-            id="user-note"
-            name="note"
-            rows={3}
-            value={form.note}
-            maxLength={512}
-            placeholder={t('users.form.notePlaceholder')}
-            onChange={(e) => form.setNote(e.target.value)}
-          />
-        </FormField>
+        <form.Field name="note">
+          {(field) => (
+            <FormField id="user-note" label={t('users.form.noteLabel')} optional>
+              <Textarea
+                id="user-note"
+                name="note"
+                rows={3}
+                value={field.state.value}
+                maxLength={512}
+                placeholder={t('users.form.notePlaceholder')}
+                onChange={(e) => field.handleChange(e.target.value)}
+              />
+            </FormField>
+          )}
+        </form.Field>
 
         {mode === 'create' ? (
           <div className="rounded-md border border-line-hairline bg-input">
             <button
               type="button"
-              aria-expanded={form.includeInitialSub}
-              onClick={form.toggleInitialSub}
+              aria-expanded={includeInitialSub}
+              onClick={toggleInitialSub}
               className="waygate-touch-target flex w-full items-center justify-between gap-2 px-3.5 py-3 text-left"
             >
               <span className="type-table text-fg">{t('users.form.initialSubToggle')}</span>
-              <Chevron size={14} direction={form.includeInitialSub ? 'down' : 'right'} />
+              <Chevron size={14} direction={includeInitialSub ? 'down' : 'right'} />
             </button>
 
-            {form.includeInitialSub ? (
+            {includeInitialSub ? (
               <div className="flex flex-col gap-3.5 border-t border-line-divider p-3.5">
-                <FormField id="init-sub-name" label={t('users.form.subNameLabel')} error={form.subNameError}>
-                  <TextInput
-                    id="init-sub-name"
-                    name="initial_subscription_name"
-                    value={form.subName}
-                    spellCheck={false}
-                    placeholder={t('users.form.subNamePlaceholder')}
-                    hasError={Boolean(form.subNameError)}
-                    onChange={(e) => form.setSubName(e.target.value)}
-                  />
-                </FormField>
+                <form.Field name="subName">
+                  {(field) => {
+                    const error = firstErrorString(field.state.meta.errors);
+                    return (
+                      <FormField id="init-sub-name" label={t('users.form.subNameLabel')} error={error}>
+                        <TextInput
+                          id="init-sub-name"
+                          name="initial_subscription_name"
+                          value={field.state.value}
+                          spellCheck={false}
+                          placeholder={t('users.form.subNamePlaceholder')}
+                          hasError={Boolean(error)}
+                          onChange={(e) => {
+                            field.handleChange(e.target.value);
+                            if (field.state.meta.errorMap.onSubmit) {
+                              field.setMeta((prev) => ({
+                                ...prev,
+                                errorMap: { ...prev.errorMap, onSubmit: undefined },
+                              }));
+                            }
+                          }}
+                        />
+                      </FormField>
+                    );
+                  }}
+                </form.Field>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <FormField id="init-sub-status" label={t('common.status')}>
-                    <Select
-                      id="init-sub-status"
-                      value={form.subStatus}
-                      onChange={(e) => form.setSubStatus(e.target.value as SubscriptionStatus)}
-                    >
-                      <option value="active">{t('common.active')}</option>
-                      <option value="disabled">{t('common.disabled')}</option>
-                    </Select>
-                  </FormField>
+                  <form.Field name="subStatus">
+                    {(field) => (
+                      <FormField id="init-sub-status" label={t('common.status')}>
+                        <Select
+                          id="init-sub-status"
+                          value={field.state.value}
+                          onChange={(e) => field.handleChange(e.target.value as SubscriptionStatus)}
+                        >
+                          <option value="active">{t('common.active')}</option>
+                          <option value="disabled">{t('common.disabled')}</option>
+                        </Select>
+                      </FormField>
+                    )}
+                  </form.Field>
 
-                  <FormField
-                    id="init-sub-limit"
-                    label={t('users.form.limitGibLabel')}
-                    helperText={
-                      form.subLimitGiB.trim() === ''
-                        ? t('users.form.limitHelperEmpty')
-                        : Number(form.subLimitGiB) === 0
-                          ? t('users.form.limitHelperZero')
-                          : t('users.form.limitHelperDefault')
-                    }
-                    error={form.subLimitError}
-                  >
-                    <div className="flex items-center gap-2">
-                      <TextInput
-                        id="init-sub-limit"
-                        type="number"
-                        min="0"
-                        step="0.5"
-                        inputMode="decimal"
-                        value={form.subLimitGiB}
-                        hasError={Boolean(form.subLimitError)}
-                        onChange={(e) => form.setSubLimitGiB(e.target.value)}
-                      />
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => form.setSubLimitGiB('0')}
-                      >
-                        {t('subscriptions.unlimited')}
-                      </Button>
-                    </div>
-                  </FormField>
+                  <form.Field name="subLimitGiB">
+                    {(field) => {
+                      const error = firstErrorString(field.state.meta.errors);
+                      const setLimit = (val: string) => {
+                        field.handleChange(val);
+                        if (field.state.meta.errorMap.onSubmit) {
+                          field.setMeta((prev) => ({
+                            ...prev,
+                            errorMap: { ...prev.errorMap, onSubmit: undefined },
+                          }));
+                        }
+                      };
+                      return (
+                        <FormField
+                          id="init-sub-limit"
+                          label={t('users.form.limitGibLabel')}
+                          helperText={
+                            field.state.value.trim() === ''
+                              ? t('users.form.limitHelperEmpty')
+                              : Number(field.state.value) === 0
+                                ? t('users.form.limitHelperZero')
+                                : t('users.form.limitHelperDefault')
+                          }
+                          error={error}
+                        >
+                          <div className="flex items-center gap-2">
+                            <TextInput
+                              id="init-sub-limit"
+                              type="number"
+                              min="0"
+                              step="0.5"
+                              inputMode="decimal"
+                              value={field.state.value}
+                              hasError={Boolean(error)}
+                              onChange={(e) => setLimit(e.target.value)}
+                            />
+                            <Button type="button" variant="secondary" size="sm" onClick={() => setLimit('0')}>
+                              {t('subscriptions.unlimited')}
+                            </Button>
+                          </div>
+                        </FormField>
+                      );
+                    }}
+                  </form.Field>
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <FormField id="init-sub-reset" label={t('users.form.resetScheduleLabel')}>
-                    <Select
-                      id="init-sub-reset"
-                      value={form.subResetStrategy}
-                      onChange={(e) => form.setSubResetStrategy(e.target.value as TrafficResetStrategy)}
-                    >
-                      <option value="none">{t('subscriptions.resetScheduleOptions.none')}</option>
-                      <option value="day">{t('subscriptions.resetScheduleOptions.day')}</option>
-                      <option value="week">{t('subscriptions.resetScheduleOptions.week')}</option>
-                      <option value="month">{t('subscriptions.resetScheduleOptions.month')}</option>
-                    </Select>
-                  </FormField>
+                  <form.Field name="subResetStrategy">
+                    {(field) => (
+                      <FormField id="init-sub-reset" label={t('users.form.resetScheduleLabel')}>
+                        <Select
+                          id="init-sub-reset"
+                          value={field.state.value}
+                          onChange={(e) => field.handleChange(e.target.value as TrafficResetStrategy)}
+                        >
+                          <option value="none">{t('subscriptions.resetScheduleOptions.none')}</option>
+                          <option value="day">{t('subscriptions.resetScheduleOptions.day')}</option>
+                          <option value="week">{t('subscriptions.resetScheduleOptions.week')}</option>
+                          <option value="month">{t('subscriptions.resetScheduleOptions.month')}</option>
+                        </Select>
+                      </FormField>
+                    )}
+                  </form.Field>
 
-                  <FormField id="init-sub-expire" label={t('users.form.expiryDateLabel')} optional>
-                    <TextInput
-                      id="init-sub-expire"
-                      type="date"
-                      value={form.subExpireDate}
-                      onChange={(e) => form.setSubExpireDate(e.target.value)}
-                    />
-                  </FormField>
+                  <form.Field name="subExpireDate">
+                    {(field) => (
+                      <FormField id="init-sub-expire" label={t('users.form.expiryDateLabel')} optional>
+                        <TextInput
+                          id="init-sub-expire"
+                          type="date"
+                          value={field.state.value}
+                          onChange={(e) => field.handleChange(e.target.value)}
+                        />
+                      </FormField>
+                    )}
+                  </form.Field>
                 </div>
 
                 {chains.length > 0 ? (
@@ -246,8 +339,8 @@ function UserFormBody({ mode, user, chains, onClose, onSuccess }: UserFormBodyPr
                         >
                           <input
                             type="checkbox"
-                            checked={form.subChainIds.includes(chain.id)}
-                            onChange={() => form.toggleSubChain(chain.id)}
+                            checked={subChainIds.includes(chain.id)}
+                            onChange={() => toggleSubChain(chain.id)}
                             className="size-4 accent-accent"
                           />
                           <span translate="no" className="type-table text-fg">
@@ -259,15 +352,19 @@ function UserFormBody({ mode, user, chains, onClose, onSuccess }: UserFormBodyPr
                   </fieldset>
                 ) : null}
 
-                <FormField id="init-sub-note" label={t('users.form.subNoteLabel')} optional>
-                  <TextInput
-                    id="init-sub-note"
-                    value={form.subNote}
-                    maxLength={512}
-                    placeholder={t('users.form.subNotePlaceholder')}
-                    onChange={(e) => form.setSubNote(e.target.value)}
-                  />
-                </FormField>
+                <form.Field name="subNote">
+                  {(field) => (
+                    <FormField id="init-sub-note" label={t('users.form.subNoteLabel')} optional>
+                      <TextInput
+                        id="init-sub-note"
+                        value={field.state.value}
+                        maxLength={512}
+                        placeholder={t('users.form.subNotePlaceholder')}
+                        onChange={(e) => field.handleChange(e.target.value)}
+                      />
+                    </FormField>
+                  )}
+                </form.Field>
               </div>
             ) : null}
           </div>

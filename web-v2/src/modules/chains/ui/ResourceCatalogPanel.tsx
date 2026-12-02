@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { DragEvent } from 'react';
+import { useDraggable } from '@dnd-kit/core';
 import type { ChainHopKind, GatewayDTO, NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
@@ -17,21 +17,170 @@ import { useI18n } from '@/i18n';
 import {
   type CatalogQuickFilter,
   type ChainDraft,
-  type PuzzleDragPayload,
   filterCatalogGateways,
   filterCatalogNodes,
   getNodeCoreType,
   getUsedGatewayIds,
   getUsedNodeIds,
 } from '../model/chainDraft';
+import {
+  type ChainDragItemData,
+  makeCatalogGatewayDragId,
+  makeCatalogNodeDragId,
+} from '../model/dragHelpers';
 
 export interface ResourceCatalogPanelProps {
   draft: ChainDraft;
   nodes: NodeDTO[];
   gateways: GatewayDTO[];
   onInsertResource: (kind: ChainHopKind, id: number) => void;
-  onStartDrag: (event: DragEvent<HTMLElement>, payload: PuzzleDragPayload) => void;
-  onEndDrag: () => void;
+}
+
+interface CatalogNodeItemProps {
+  node: NodeDTO;
+  inUse: boolean;
+  onInsert: (id: number) => void;
+}
+
+function CatalogNodeItem({ node, inUse, onInsert }: CatalogNodeItemProps) {
+  const { t } = useI18n();
+  const coreType = getNodeCoreType(node);
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id: makeCatalogNodeDragId(node.id),
+    data: { source: 'palette', kind: 'node', id: node.id } satisfies ChainDragItemData,
+  });
+
+  const dotClass = !node.enabled ? 'bg-fg-muted' : (node.last_error ?? '').trim() ? 'bg-warn' : 'bg-ok';
+  const addr = node.wg_ip ? `wg0 ${node.wg_ip}` : node.public_ipv4 || node.public_domain || node.agent_addr;
+
+  return (
+    <button
+      ref={setNodeRef}
+      type="button"
+      data-testid={`catalog-node-${node.id}`}
+      data-in-use={inUse ? 'true' : 'false'}
+      data-dragging={isDragging ? 'true' : 'false'}
+      aria-roledescription={attributes['aria-roledescription']}
+      aria-describedby={attributes['aria-describedby']}
+      onPointerDown={(e) => listeners?.onPointerDown?.(e)}
+      onClick={() => onInsert(node.id)}
+      className={cn(
+        'waygate-touch-target flex w-full items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-left transition-[border-color,background-color,opacity] duration-150',
+        isDragging
+          ? 'border-dashed border-accent-signal/55 bg-accent-tint/25 opacity-45'
+          : inUse
+            ? 'cursor-pointer border-accent-signal/30 bg-violet-tint/50 opacity-75'
+            : 'cursor-grab border-line-hairline bg-capsule hover:border-accent-signal/50 hover:bg-elevated-hover active:cursor-grabbing',
+      )}
+    >
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <div className="flex items-center gap-1.5">
+          <span aria-hidden="true" className={cn('size-2 shrink-0 rounded-full', dotClass)} />
+          <span translate="no" className="type-mono-sm truncate font-semibold text-fg">
+            {node.name}
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5 text-[0.6875rem] text-fg-muted">
+          <span className="inline-flex items-center gap-1">
+            {coreType === 'haproxy' ? (
+              <CoreHaproxy size={11} className="text-series-orchid" />
+            ) : (
+              <CoreXray size={11} className="text-series-teal" />
+            )}
+            <span translate="no">{coreType === 'haproxy' ? 'HAProxy' : 'Xray'}</span>
+          </span>
+          <span translate="no" className="mono truncate">
+            · {addr}
+          </span>
+        </div>
+      </div>
+
+      {inUse ? (
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-accent-signal/35 bg-violet-tint px-2 py-0.5 text-[0.6875rem] font-medium text-accent-signal">
+          <StatusOk size={11} />
+          {t('chains.catalogAdded')}
+        </span>
+      ) : (
+        <span
+          aria-hidden="true"
+          className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-line-rim bg-elevated text-fg-secondary"
+        >
+          <Plus size={12} />
+        </span>
+      )}
+    </button>
+  );
+}
+
+interface CatalogGatewayItemProps {
+  gw: GatewayDTO;
+  inHops: boolean;
+  isEgress: boolean;
+  onInsert: (id: number) => void;
+}
+
+function CatalogGatewayItem({ gw, inHops, isEgress, onInsert }: CatalogGatewayItemProps) {
+  const { t } = useI18n();
+  const inUse = inHops || isEgress;
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id: makeCatalogGatewayDragId(gw.id),
+    data: { source: 'palette', kind: 'gateway', id: gw.id } satisfies ChainDragItemData,
+  });
+
+  const dotClass =
+    gw.last_probe_ok === true ? 'bg-ok' : gw.last_probe_ok === false ? 'bg-crit' : 'bg-fg-muted';
+
+  return (
+    <button
+      ref={setNodeRef}
+      type="button"
+      data-testid={`catalog-gateway-${gw.id}`}
+      data-in-use={inUse ? 'true' : 'false'}
+      data-dragging={isDragging ? 'true' : 'false'}
+      aria-roledescription={attributes['aria-roledescription']}
+      aria-describedby={attributes['aria-describedby']}
+      onPointerDown={(e) => listeners?.onPointerDown?.(e)}
+      onClick={() => onInsert(gw.id)}
+      className={cn(
+        'waygate-touch-target flex w-full items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-left transition-[border-color,background-color,opacity] duration-150',
+        isDragging
+          ? 'border-dashed border-series-orchid/55 bg-orchid-tint/25 opacity-45'
+          : inUse
+            ? 'cursor-pointer border-series-orchid/35 bg-orchid-tint/50 opacity-75'
+            : 'cursor-grab border-line-hairline bg-capsule hover:border-series-orchid/50 hover:bg-elevated-hover active:cursor-grabbing',
+      )}
+    >
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <div className="flex items-center gap-1.5">
+          <span aria-hidden="true" className={cn('size-2 shrink-0 rounded-full', dotClass)} />
+          <span translate="no" className="type-mono-sm truncate font-semibold text-fg">
+            {gw.name}
+          </span>
+        </div>
+        <span translate="no" className="mono truncate text-[0.6875rem] text-fg-muted">
+          {gw.protocol} · {gw.summary?.host || gw.last_probe_egress_ip || '—'}
+        </span>
+      </div>
+
+      {inHops ? (
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-series-orchid/35 bg-orchid-tint px-2 py-0.5 text-[0.6875rem] font-medium text-series-orchid">
+          <StatusOk size={11} />
+          {t('chains.catalogAdded')}
+        </span>
+      ) : isEgress ? (
+        <span className="inline-flex shrink-0 items-center rounded-full border border-warn/40 bg-warn-tint px-2 py-0.5 text-[0.6875rem] font-medium text-warn">
+          {t('chains.catalogEgressBadge')}
+        </span>
+      ) : (
+        <span
+          aria-hidden="true"
+          className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-line-rim bg-elevated text-fg-secondary"
+        >
+          <Plus size={12} />
+        </span>
+      )}
+    </button>
+  );
 }
 
 export function ResourceCatalogPanel({
@@ -39,8 +188,6 @@ export function ResourceCatalogPanel({
   nodes,
   gateways,
   onInsertResource,
-  onStartDrag,
-  onEndDrag,
 }: ResourceCatalogPanelProps) {
   const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<'nodes' | 'gateways'>('nodes');
@@ -76,73 +223,14 @@ export function ResourceCatalogPanel({
       <p className="type-meta py-3 text-center text-fg-muted">{t('chains.catalogEmptyNodes')}</p>
     ) : (
       <div className="flex max-h-[300px] flex-col gap-1.5 overflow-y-auto pr-0.5">
-        {visibleNodes.map((node) => {
-          const coreType = getNodeCoreType(node);
-          const inUse = usedNodes.has(node.id);
-          const dotClass = !node.enabled
-            ? 'bg-fg-muted'
-            : (node.last_error ?? '').trim()
-              ? 'bg-warn'
-              : 'bg-ok';
-          const addr = node.wg_ip
-            ? `wg0 ${node.wg_ip}`
-            : node.public_ipv4 || node.public_domain || node.agent_addr;
-
-          return (
-            <button
-              key={node.id}
-              type="button"
-              draggable={!inUse}
-              data-testid={`catalog-node-${node.id}`}
-              data-in-use={inUse ? 'true' : 'false'}
-              onDragStart={(e) => onStartDrag(e, { source: 'palette', kind: 'node', id: node.id })}
-              onDragEnd={onEndDrag}
-              onClick={() => onInsertResource('node', node.id)}
-              className={cn(
-                'waygate-touch-target flex w-full items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-left transition-[border-color,background-color] duration-150',
-                inUse
-                  ? 'border-accent-signal/30 bg-violet-tint/50 opacity-75'
-                  : 'border-line-hairline bg-capsule hover:border-accent-signal/50 hover:bg-elevated-hover',
-              )}
-            >
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <div className="flex items-center gap-1.5">
-                  <span aria-hidden="true" className={cn('size-2 shrink-0 rounded-full', dotClass)} />
-                  <span translate="no" className="type-mono-sm truncate font-semibold text-fg">
-                    {node.name}
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5 text-[0.6875rem] text-fg-muted">
-                  <span className="inline-flex items-center gap-1">
-                    {coreType === 'haproxy' ? (
-                      <CoreHaproxy size={11} className="text-series-orchid" />
-                    ) : (
-                      <CoreXray size={11} className="text-series-teal" />
-                    )}
-                    <span translate="no">{coreType === 'haproxy' ? 'HAProxy' : 'Xray'}</span>
-                  </span>
-                  <span translate="no" className="mono truncate">
-                    · {addr}
-                  </span>
-                </div>
-              </div>
-
-              {inUse ? (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-accent-signal/35 bg-violet-tint px-2 py-0.5 text-[0.6875rem] font-medium text-accent-signal">
-                  <StatusOk size={11} />
-                  {t('chains.catalogAdded')}
-                </span>
-              ) : (
-                <span
-                  aria-hidden="true"
-                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-line-rim bg-elevated text-fg-secondary"
-                >
-                  <Plus size={12} />
-                </span>
-              )}
-            </button>
-          );
-        })}
+        {visibleNodes.map((node) => (
+          <CatalogNodeItem
+            key={node.id}
+            node={node}
+            inUse={usedNodes.has(node.id)}
+            onInsert={(nodeId) => onInsertResource('node', nodeId)}
+          />
+        ))}
       </div>
     );
 
@@ -151,62 +239,15 @@ export function ResourceCatalogPanel({
       <p className="type-meta py-3 text-center text-fg-muted">{t('chains.catalogEmptyGateways')}</p>
     ) : (
       <div className="flex max-h-[300px] flex-col gap-1.5 overflow-y-auto pr-0.5">
-        {visibleGateways.map((gw) => {
-          const inHops = usedGateways.hopIds.has(gw.id);
-          const isEgress = usedGateways.egressId === gw.id;
-          const inUse = inHops || isEgress;
-          const dotClass =
-            gw.last_probe_ok === true ? 'bg-ok' : gw.last_probe_ok === false ? 'bg-crit' : 'bg-fg-muted';
-
-          return (
-            <button
-              key={gw.id}
-              type="button"
-              draggable={!inUse}
-              data-testid={`catalog-gateway-${gw.id}`}
-              data-in-use={inUse ? 'true' : 'false'}
-              onDragStart={(e) => onStartDrag(e, { source: 'palette', kind: 'gateway', id: gw.id })}
-              onDragEnd={onEndDrag}
-              onClick={() => onInsertResource('gateway', gw.id)}
-              className={cn(
-                'waygate-touch-target flex w-full items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-left transition-[border-color,background-color] duration-150',
-                inUse
-                  ? 'border-series-orchid/35 bg-orchid-tint/50 opacity-75'
-                  : 'border-line-hairline bg-capsule hover:border-series-orchid/50 hover:bg-elevated-hover',
-              )}
-            >
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <div className="flex items-center gap-1.5">
-                  <span aria-hidden="true" className={cn('size-2 shrink-0 rounded-full', dotClass)} />
-                  <span translate="no" className="type-mono-sm truncate font-semibold text-fg">
-                    {gw.name}
-                  </span>
-                </div>
-                <span translate="no" className="mono truncate text-[0.6875rem] text-fg-muted">
-                  {gw.protocol} · {gw.summary?.host || gw.last_probe_egress_ip || '—'}
-                </span>
-              </div>
-
-              {inHops ? (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-series-orchid/35 bg-orchid-tint px-2 py-0.5 text-[0.6875rem] font-medium text-series-orchid">
-                  <StatusOk size={11} />
-                  {t('chains.catalogAdded')}
-                </span>
-              ) : isEgress ? (
-                <span className="inline-flex shrink-0 items-center rounded-full border border-warn/40 bg-warn-tint px-2 py-0.5 text-[0.6875rem] font-medium text-warn">
-                  {t('chains.catalogEgressBadge')}
-                </span>
-              ) : (
-                <span
-                  aria-hidden="true"
-                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-line-rim bg-elevated text-fg-secondary"
-                >
-                  <Plus size={12} />
-                </span>
-              )}
-            </button>
-          );
-        })}
+        {visibleGateways.map((gw) => (
+          <CatalogGatewayItem
+            key={gw.id}
+            gw={gw}
+            inHops={usedGateways.hopIds.has(gw.id)}
+            isEgress={usedGateways.egressId === gw.id}
+            onInsert={(gwId) => onInsertResource('gateway', gwId)}
+          />
+        ))}
       </div>
     );
 

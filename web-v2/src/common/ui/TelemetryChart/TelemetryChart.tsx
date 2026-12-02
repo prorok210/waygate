@@ -1,5 +1,5 @@
-import { useCallback, useMemo, useState } from 'react';
-import type { KeyboardEvent, PointerEvent } from 'react';
+import { useMemo, useState } from 'react';
+import type { KeyboardEvent } from 'react';
 import { cn } from '@/common/cn';
 import { useReducedMotion } from '@/common/hooks/useReducedMotion';
 import { BentoDrillButton } from '../BentoDrillButton';
@@ -8,11 +8,11 @@ import { InlineAlertBanner } from '../InlineAlertBanner';
 import { SegmentedControl } from '../SegmentedControl';
 import { Skeleton } from '../Skeleton';
 import { Tabs } from '../Tabs';
-import { PAD_BOTTOM, PAD_LEFT, PAD_RIGHT, PAD_TOP, SVG_WIDTH, TelemetrySvgPlot } from './TelemetrySvgPlot';
+import { DEFAULT_CHART_WIDTH, TelemetryRechartsPlot } from './TelemetryRechartsPlot';
+import type { TelemetryChartDatum } from './TelemetryRechartsPlot';
 import { TelemetryTable } from './TelemetryTable';
-import { observeElementWidth } from './observeWidth';
-import { buildSmoothSvgPath, computeSeriesStats, selectXAxisTickIndices } from './telemetryMath';
-import type { SvgPointCoord, TelemetryRange } from './telemetryMath';
+import { computeSeriesStats, selectXAxisTickIndices } from './telemetryMath';
+import type { TelemetryRange } from './telemetryMath';
 import { DEFAULT_TELEMETRY_CHART_LABELS } from './telemetryTypes';
 import type { TelemetryChartLabels, TelemetryChartProps } from './telemetryTypes';
 
@@ -61,14 +61,6 @@ export function TelemetryChart({
   const [showSecondary, setShowSecondary] = useState(true);
   const [scrubIndex, setScrubIndex] = useState<number | null>(null);
   const [showTable, setShowTable] = useState(false);
-  const [measuredWidth, setMeasuredWidth] = useState(0);
-
-  const plotContainerRef = useCallback((node: HTMLDivElement | null) => {
-    if (!node) return;
-    return observeElementWidth(node, (nextWidth) => {
-      setMeasuredWidth((prev) => (prev === nextWidth ? prev : nextWidth));
-    });
-  }, []);
 
   const valueFormatter = useMemo(
     () =>
@@ -92,11 +84,7 @@ export function TelemetryChart({
   const stats = useMemo(() => computeSeriesStats(primaryValues), [primaryValues]);
   const windowAvg = stats?.avg ?? 0;
 
-  const svgWidth = Math.max(320, Math.round(measuredWidth || SVG_WIDTH));
-  const plotWidth = svgWidth - PAD_LEFT - PAD_RIGHT;
   const svgHeight = Math.max(160, height);
-  const plotBottom = svgHeight - PAD_BOTTOM;
-  const plotHeight = plotBottom - PAD_TOP;
 
   const yMax = useMemo(() => {
     let maxVal = 0;
@@ -136,44 +124,19 @@ export function TelemetryChart({
     [formatAxisTick, yMax],
   );
 
-  const geometry = useMemo(() => {
-    const n = points.length;
-    if (n === 0) return null;
-
-    const toX = (idx: number): number => {
-      if (n === 1) return PAD_LEFT + plotWidth / 2;
-      return PAD_LEFT + (idx / (n - 1)) * plotWidth;
-    };
-
-    const toY = (val: number): number => {
-      const ratio = yMax > 0 ? Math.max(0, Math.min(1, val / yMax)) : 0;
-      return plotBottom - ratio * plotHeight;
-    };
-
-    const primaryByIdx: Array<SvgPointCoord | null> = points.map((pt, idx) =>
-      Number.isFinite(pt.primary) ? { x: toX(idx), y: toY(pt.primary) } : null,
-    );
-    const primaryCoords = primaryByIdx.filter((c): c is SvgPointCoord => c !== null);
-
-    const secondaryCoords: SvgPointCoord[] = [];
-    for (let i = 0; i < n; i += 1) {
-      const sec = points[i]?.secondary;
-      if (sec !== null && sec !== undefined && Number.isFinite(sec)) {
-        secondaryCoords.push({ x: toX(i), y: toY(sec) });
-      }
-    }
-
-    return {
-      toX,
-      toY,
-      primaryByIdx,
-      primaryCoords,
-      secondaryCoords,
-      primaryPaths: buildSmoothSvgPath(primaryCoords, plotBottom, PAD_TOP),
-      secondaryPaths: buildSmoothSvgPath(secondaryCoords, plotBottom, PAD_TOP),
-      avgY: toY(windowAvg),
-    };
-  }, [plotBottom, plotHeight, plotWidth, points, windowAvg, yMax]);
+  const chartData = useMemo<TelemetryChartDatum[]>(
+    () =>
+      points.map((pt, index) => ({
+        index,
+        ts: pt.ts,
+        primary: Number.isFinite(pt.primary) ? pt.primary : null,
+        secondary:
+          pt.secondary !== null && pt.secondary !== undefined && Number.isFinite(pt.secondary)
+            ? pt.secondary
+            : null,
+      })),
+    [points],
+  );
 
   const activeIndex = useMemo(() => {
     const n = points.length;
@@ -185,10 +148,9 @@ export function TelemetryChart({
   }, [points.length, scrubIndex, stats]);
 
   const activePoint = useMemo(() => {
-    if (activeIndex === null || !stats || !geometry) return null;
+    if (activeIndex === null || !stats) return null;
     const pt = points[activeIndex];
-    const coord = geometry.primaryByIdx[activeIndex];
-    if (!pt || !coord || !Number.isFinite(pt.primary)) return null;
+    if (!pt || !Number.isFinite(pt.primary)) return null;
     const secVal =
       pt.secondary !== null && pt.secondary !== undefined && Number.isFinite(pt.secondary)
         ? pt.secondary
@@ -200,10 +162,9 @@ export function TelemetryChart({
       val: pt.primary,
       secVal,
       deltaPct,
-      coord,
       isPeak: activeIndex === stats.peakIndex,
     };
-  }, [activeIndex, geometry, points, stats, windowAvg]);
+  }, [activeIndex, points, stats, windowAvg]);
 
   const handleToggleSeries = (which: 'primary' | 'secondary') => {
     if (!hasSecondaryData) return;
@@ -216,18 +177,7 @@ export function TelemetryChart({
     }
   };
 
-  const handlePointerScrub = (event: PointerEvent<SVGSVGElement>) => {
-    const n = points.length;
-    if (n === 0) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    const relX = ((event.clientX - rect.left) / rect.width) * svgWidth;
-    const normalized = Math.max(0, Math.min(1, (relX - PAD_LEFT) / plotWidth));
-    const idx = n === 1 ? 0 : Math.round(normalized * (n - 1));
-    setScrubIndex(idx);
-  };
-
-  const handleSvgKeyDown = (event: KeyboardEvent<SVGSVGElement>) => {
+  const handlePlotKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const n = points.length;
     if (n === 0) return;
     const current = activeIndex ?? 0;
@@ -247,7 +197,10 @@ export function TelemetryChart({
   };
 
   const avgText = `${resolvedAverageLabel} · ${valueFormatter(windowAvg)}`;
-  const avgPillWidth = Math.min(plotWidth - 16, Math.max(168, Math.ceil(avgText.length * 6.8 + 20)));
+  const avgPillWidth = Math.min(
+    DEFAULT_CHART_WIDTH - 80,
+    Math.max(168, Math.ceil(avgText.length * 6.8 + 20)),
+  );
   const xTickIndices = useMemo(() => selectXAxisTickIndices(points.length, 4), [points.length]);
   const yTicks = useMemo(() => [yMax, yMax / 2, 0], [yMax]);
 
@@ -383,7 +336,7 @@ export function TelemetryChart({
           message={error}
           action={onRetry ? { label: resolvedLabels.retry, onClick: onRetry } : undefined}
         />
-      ) : points.length === 0 || !geometry ? (
+      ) : points.length === 0 ? (
         <div className="flex min-h-[180px] flex-col items-center justify-center gap-1 rounded-md border border-line-divider bg-input p-6 text-center">
           <p className="type-table text-fg">{emptyTitle}</p>
           <p className="type-meta text-fg-muted">{emptyDescription}</p>
@@ -401,19 +354,19 @@ export function TelemetryChart({
           formatValue={valueFormatter}
         />
       ) : (
-        <TelemetrySvgPlot
+        <TelemetryRechartsPlot
           points={points}
+          chartData={chartData}
           range={range}
-          svgWidth={svgWidth}
           svgHeight={svgHeight}
-          plotWidth={plotWidth}
-          plotHeight={plotHeight}
-          plotBottom={plotBottom}
+          yMax={yMax}
           yTicks={yTicks}
           xTickIndices={xTickIndices}
-          geometry={geometry}
           stats={stats}
+          windowAvg={windowAvg}
           activePoint={activePoint}
+          primaryLabel={primaryLabel}
+          secondaryLabel={hasSecondaryData ? secondaryLabel : null}
           effectiveShowPrimary={effectiveShowPrimary}
           effectiveShowSecondary={effectiveShowSecondary}
           averageText={avgText}
@@ -424,10 +377,7 @@ export function TelemetryChart({
           reducedMotion={reducedMotion}
           valueFormatter={valueFormatter}
           axisFormatter={axisFormatter}
-          onPointerScrub={handlePointerScrub}
-          onPointerLeave={() => setScrubIndex(null)}
-          onKeyDown={handleSvgKeyDown}
-          containerRef={plotContainerRef}
+          onKeyDown={handlePlotKeyDown}
         />
       )}
     </section>

@@ -25,8 +25,8 @@ const POINTS_24H: TelemetrySeriesPoint[] = [
 ];
 
 describe('TelemetryChart & telemetryMath', () => {
-  it('renders honest Window avg reference (never 24h Baseline) and non-colliding 24h X-axis labels', () => {
-    render(
+  it('renders honest Window avg reference (never 24h Baseline), peak ReferenceArea, and non-colliding 24h X-axis labels', () => {
+    const { container } = render(
       <TestMemoryRouter>
         <TelemetryChart
           title="Network Throughput"
@@ -43,6 +43,12 @@ describe('TelemetryChart & telemetryMath', () => {
     expect(avgGroup).toHaveTextContent('Window avg');
     expect(screen.queryByText(/24h Baseline/i)).not.toBeInTheDocument();
 
+    // Recharts ReferenceArea highlights peak window and uses semantic CSS vars (no raw hex)
+    expect(container.querySelector('.recharts-reference-area')).not.toBeNull();
+    const surface = container.querySelector('svg.recharts-surface');
+    expect(surface).not.toBeNull();
+    expect(surface!.innerHTML).not.toMatch(/#[0-9a-fA-F]{3,6}\b/);
+
     // 24h axis ticks must include MM-DD so start and end timestamps 24h apart never collide
     const xTicks = screen.getAllByTestId('telemetry-chart-xtick').map((el) => el.textContent);
     expect(xTicks[0]).toBe('12-01 19:45');
@@ -54,7 +60,7 @@ describe('TelemetryChart & telemetryMath', () => {
     const user = userEvent.setup();
     const onRangeChange = vi.fn();
 
-    render(
+    const { container } = render(
       <TestMemoryRouter>
         <TelemetryChart
           title="Cluster Telemetry"
@@ -72,32 +78,44 @@ describe('TelemetryChart & telemetryMath', () => {
     await user.click(screen.getByRole('radio', { name: '24h' }));
     expect(onRangeChange).toHaveBeenCalledWith('24h');
 
+    // Both Recharts Area curves initially render
+    expect(container.querySelector('.telemetry-primary-area .recharts-area-curve')).not.toBeNull();
+    expect(container.querySelector('.telemetry-secondary-area .recharts-area-curve')).not.toBeNull();
+
     // Legend toggle secondary off, primary remains locked on
     const txLegend = screen.getByRole('button', { name: 'TX' });
     const rxLegend = screen.getByRole('button', { name: 'RX' });
     await user.click(txLegend);
     expect(txLegend).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.queryByTestId('telemetry-chart-secondary-line')).not.toBeInTheDocument();
+    expect(container.querySelector('.telemetry-secondary-area')).toBeNull();
 
     await user.click(rxLegend);
     expect(rxLegend).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('telemetry-chart-primary-line')).toBeInTheDocument();
+    expect(container.querySelector('.telemetry-primary-area .recharts-area-curve')).not.toBeNull();
 
-    // Keyboard scrubbing
-    const svg = screen.getByRole('img');
+    // Keyboard scrubbing on accessible role="img" container (without nested tabbable elements)
+    const chartImg = screen.getByRole('img');
+    expect(chartImg.querySelectorAll('[tabindex="0"]')).toHaveLength(0);
+
     const tooltip = screen.getByTestId('telemetry-chart-tooltip');
     expect(tooltip).toHaveTextContent('17:30 UTC · Peak');
 
-    fireEvent.keyDown(svg, { key: 'Home' });
+    fireEvent.keyDown(chartImg, { key: 'Home' });
     expect(within(tooltip).getByText('17:00 UTC')).toBeInTheDocument();
     expect(within(tooltip).getByText('72.0 Mbps')).toBeInTheDocument();
 
-    fireEvent.keyDown(svg, { key: 'End' });
+    fireEvent.keyDown(chartImg, { key: 'ArrowRight' });
+    expect(within(tooltip).getByText('17:15 UTC')).toBeInTheDocument();
+    expect(within(tooltip).getByText('104.0 Mbps')).toBeInTheDocument();
+
+    fireEvent.keyDown(chartImg, { key: 'End' });
     expect(within(tooltip).getByText('17:45 UTC')).toBeInTheDocument();
 
-    // Table View toggle
+    // Table View toggle (scrollable region is keyboard-focusable for axe-core compliance)
     await user.click(screen.getByRole('button', { name: 'Table View' }));
-    expect(screen.getByRole('table')).toBeInTheDocument();
+    const telemetryTable = screen.getByRole('table');
+    expect(telemetryTable).toBeInTheDocument();
+    expect(telemetryTable.parentElement).toHaveAttribute('tabindex', '0');
     expect(screen.getByRole('columnheader', { name: 'vs Window avg' })).toBeInTheDocument();
     expect(screen.getByText('162.0 Mbps')).toBeInTheDocument();
 
@@ -124,13 +142,14 @@ describe('TelemetryChart & telemetryMath', () => {
       </TestMemoryRouter>,
     );
 
-    const svg = container.querySelector('svg');
+    const svg = container.querySelector('svg.recharts-surface');
     expect(svg).not.toBeNull();
     expect(svg!.innerHTML).not.toContain('NaN');
 
-    const secondaryLine = screen.getByTestId('telemetry-chart-secondary-line');
-    // Index 1 of 3 points maps to PAD_LEFT (48) + 0.5 * PLOT_W (576) = 336.0
-    expect(secondaryLine.getAttribute('d')).toMatch(/^M336\.0,/);
+    const secondaryCurve = container.querySelector('.telemetry-secondary-area .recharts-area-curve');
+    expect(secondaryCurve).not.toBeNull();
+    // Index 1 of 3 points maps to YAxis width (48) + 0.5 * plot width (576) = 336
+    expect(secondaryCurve!.getAttribute('d')).toMatch(/^M336(?:\.0)?,/);
   });
 
   it('computes honest stats, clamps monotone splines, and formats timestamps per range', () => {

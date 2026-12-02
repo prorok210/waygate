@@ -1,15 +1,18 @@
 import { useMemo, useState } from 'react';
+import { useForm, useStore } from '@tanstack/react-form';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { NodeDTO, PatchNodeRequest, ProviderDTO } from '@/api/types';
+import type { CreateProviderRequest, NodeDTO, PatchNodeRequest, ProviderDTO } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { providersApi, providersKeys, providersQueries } from '../api/providers.queries';
 import {
-  buildInitialFieldValues,
-  buildRebindTasks,
-  type RebindNodeTask,
-  type RotateWizardStep,
-} from '../model/providerHelpers';
+  buildReplacementProviderPayload,
+  createRotateProviderStep1DefaultValues,
+  createRotateProviderStep1Schema,
+  resolveEffectiveProviderConfig,
+} from '../model/provider.schema';
+import { buildRebindTasks, type RebindNodeTask, type RotateWizardStep } from '../model/providerHelpers';
+import { translateProviderFormError } from './useAddProviderForm';
 import { formatProviderApiError, formatProviderRebindError } from './useProviderMutations';
 
 export interface UseRotateProviderCredentialsParams {
@@ -30,8 +33,6 @@ export function useRotateProviderCredentials({
   const { t } = useI18n();
 
   const [step, setStep] = useState<RotateWizardStep>(1);
-  const [replacementName, setReplacementName] = useState(`${provider.name}-rotated`);
-  const [configValues, setConfigValues] = useState<Record<string, string>>({});
   const [newProvider, setNewProvider] = useState<ProviderDTO | null>(null);
   const [rebindTasks, setRebindTasks] = useState<RebindNodeTask[]>([]);
   const [rebindingActive, setRebindingActive] = useState(false);
@@ -45,32 +46,13 @@ export function useRotateProviderCredentials({
     [catalogQuery.data, provider.kind],
   );
 
-  const effectiveConfigValues = useMemo(
-    () => ({
-      ...buildInitialFieldValues(descriptor),
-      ...configValues,
-    }),
-    [descriptor, configValues],
-  );
-
   const affectedNodesSnapshot = useMemo<NodeDTO[]>(
     () => nodes.filter((n) => n.ip_provider_id === provider.id || n.dns_provider_id === provider.id),
     [nodes, provider.id],
   );
 
   const createReplacementMutation = useMutation({
-    mutationFn: () => {
-      const config: Record<string, string> = {};
-      for (const [k, v] of Object.entries(effectiveConfigValues)) {
-        const trimmed = v.trim();
-        if (trimmed) config[k] = trimmed;
-      }
-      return providersApi.create({
-        name: replacementName.trim(),
-        kind: provider.kind,
-        config,
-      });
-    },
+    mutationFn: (payload: CreateProviderRequest) => providersApi.create(payload),
     onSuccess: (created) => {
       setStepError(null);
       setNewProvider(created);
@@ -83,26 +65,46 @@ export function useRotateProviderCredentials({
     },
   });
 
-  const handleStep1Submit = () => {
-    if (!replacementName.trim()) {
-      setStepError(t('providers.errReplacementNameRequired'));
-      return;
-    }
-    if (replacementName.trim() === provider.name) {
-      setStepError(t('providers.errReplacementNameSame'));
-      return;
-    }
-    if (descriptor) {
-      for (const field of descriptor.fields) {
-        if (field.required && !(effectiveConfigValues[field.key] ?? '').trim()) {
-          setStepError(t('providers.errFieldRequired', { label: field.label }));
-          return;
+  const form = useForm({
+    defaultValues: createRotateProviderStep1DefaultValues(provider.name),
+    validators: {
+      onSubmit: ({ value }) => {
+        const currentDescriptor = (catalogQuery.data?.items ?? []).find((d) => d.kind === provider.kind);
+        const parsed = createRotateProviderStep1Schema(provider.name, currentDescriptor).safeParse(value);
+        if (parsed.success) return undefined;
+
+        const fields: Partial<Record<'replacementName', string>> = {};
+        let formMsg: string | undefined;
+        for (const issue of parsed.error.issues) {
+          const translated = translateProviderFormError(issue.message, t);
+          if (issue.path[0] === 'replacementName' && !fields.replacementName) {
+            fields.replacementName = translated;
+          } else if (!formMsg) {
+            formMsg = translated;
+          }
         }
-      }
-    }
-    setStepError(null);
-    createReplacementMutation.mutate();
-  };
+        return { form: formMsg, fields };
+      },
+    },
+    onSubmit: ({ value }) => {
+      const currentDescriptor = (catalogQuery.data?.items ?? []).find((d) => d.kind === provider.kind);
+      setStepError(null);
+      createReplacementMutation.mutate(
+        buildReplacementProviderPayload(value, provider.kind, currentDescriptor),
+      );
+    },
+  });
+
+  const configValues = useStore(form.store, (s) => s.values.configValues);
+  const step1FormError = useStore(form.store, (s) => {
+    const first = s.errors[0];
+    return typeof first === 'string' && first.length > 0 ? first : null;
+  });
+
+  const effectiveConfigValues = useMemo(
+    () => resolveEffectiveProviderConfig(descriptor, configValues),
+    [descriptor, configValues],
+  );
 
   const runSequentialRebind = async () => {
     if (!newProvider) return;
@@ -177,28 +179,32 @@ export function useRotateProviderCredentials({
   const hasFailedRebind = rebindTasks.some((task) => task.status === 'failed');
 
   return {
+    form,
     step,
     setStep,
-    replacementName,
-    setReplacementName,
     descriptor,
     effectiveConfigValues,
-    setFieldValue: (key: string, value: string) =>
-      setConfigValues((prev) => ({
+    setFieldValue: (key: string, value: string) => {
+      form.setFieldValue('configValues', (prev) => ({
         ...prev,
         [key]: value,
-      })),
+      }));
+      setStepError(null);
+    },
+    clearStepError: () => setStepError(null),
     affectedNodesSnapshot,
     newProvider,
     rebindTasks,
     rebindingActive,
     retired,
-    stepError,
+    stepError: stepError ?? (step === 1 ? step1FormError : null),
     allRebound,
     hasFailedRebind,
     isCreatingReplacement: createReplacementMutation.isPending,
     isRetiring: retireMutation.isPending,
-    handleStep1Submit,
+    handleStep1Submit: () => {
+      void form.handleSubmit();
+    },
     runSequentialRebind,
     retireLegacy: () => retireMutation.mutate(),
   };

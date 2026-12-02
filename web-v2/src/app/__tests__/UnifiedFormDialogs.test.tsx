@@ -297,4 +297,101 @@ describe('Unified centered resource form dialogs', () => {
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     expect(screen.getByRole('dialog', { name: 'One-Click Node IP Rotate' })).toBeInTheDocument();
   });
+
+  it('validates GatewayFormDrawer, AddProviderDrawer, RotateProviderCredentialsDrawer, and OneClickRotateDrawer via TanStack Form + Zod schemas', async () => {
+    const user = userEvent.setup();
+
+    // 1. GatewayFormDrawer create requires rawConfig, then clears error on input
+    const gwRender = renderWithProviders(
+      <GatewayFormDrawer open onOpenChange={vi.fn()} editingGateway={null} />,
+    );
+    const gwDialog = await screen.findByRole('dialog');
+    await user.click(within(gwDialog).getByRole('button', { name: 'Create Gateway' }));
+    expect(
+      await within(gwDialog).findByText('Proxy URI or WireGuard INI configuration is required.'),
+    ).toBeInTheDocument();
+    await user.type(
+      within(gwDialog).getByLabelText(/Raw Proxy URI or WireGuard INI/i),
+      'vless://11111111-2222-4333-8444-555555555555@198.51.100.10:443',
+    );
+    expect(
+      within(gwDialog).queryByText('Proxy URI or WireGuard INI configuration is required.'),
+    ).not.toBeInTheDocument();
+    gwRender.unmount();
+
+    // 2. AddProviderDrawer validates required name and required dynamic API Token
+    const provRender = renderWithProviders(<AddProviderDrawer open onOpenChange={vi.fn()} />);
+    const provDialog = await screen.findByRole('dialog');
+    await user.click(within(provDialog).getByRole('button', { name: 'Create Provider' }));
+    expect(await within(provDialog).findByText('Provider name is required.')).toBeInTheDocument();
+    await user.type(within(provDialog).getByLabelText(/Provider Instance Name/i), 'hetzner-check');
+    expect(within(provDialog).queryByText('Provider name is required.')).not.toBeInTheDocument();
+    await user.click(within(provDialog).getByRole('button', { name: 'Create Provider' }));
+    expect(await within(provDialog).findByText('API Token is required.')).toBeInTheDocument();
+    provRender.unmount();
+
+    // 3. RotateProviderCredentialsDrawer rejects identical legacy provider name in Step 1
+    const rotRender = renderWithProviders(
+      <RotateProviderCredentialsDrawer
+        provider={SAMPLE_PROVIDER}
+        nodes={[SAMPLE_NODE]}
+        onRebindNode={vi.fn().mockResolvedValue(SAMPLE_NODE)}
+        onClose={vi.fn()}
+      />,
+    );
+    const rotDialog = await screen.findByRole('dialog');
+    const replacementInput = within(rotDialog).getByLabelText(/Replacement Provider Name/i);
+    await user.clear(replacementInput);
+    await user.type(replacementInput, SAMPLE_PROVIDER.name);
+    await user.click(within(rotDialog).getByRole('button', { name: /Step 1: Create Replacement/i }));
+    expect(
+      await within(rotDialog).findByText(
+        'Replacement provider name must differ from the legacy provider name.',
+      ),
+    ).toBeInTheDocument();
+    rotRender.unmount();
+
+    // 4. OneClickRotateDrawer blocks confirm dialog when no target node is selected
+    renderWithProviders(
+      <OneClickRotateDrawer open onOpenChange={vi.fn()} nodes={[SAMPLE_NODE]} onRotateIp={vi.fn()} />,
+    );
+    const oneClickDialog = await screen.findByRole('dialog', { name: 'One-Click Node IP Rotate' });
+    await user.click(within(oneClickDialog).getByRole('button', { name: 'Rotate Node IP' }));
+    expect(
+      await within(oneClickDialog).findByText('Select a node before executing one-click IP rotation.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('validates external REALITY destination in AddNodeDrawer and resets form state cleanly on close', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+
+    const { rerender } = renderWithProviders(<AddNodeDrawer open onOpenChange={onOpenChange} />);
+    const dialog = await screen.findByRole('dialog');
+
+    await user.type(within(dialog).getByLabelText(/Node Name/i), 'edge-ext-01');
+    await user.type(within(dialog).getByLabelText(/mTLS Agent Address/i), '10.250.0.20:9223');
+    await selectRadixOption(user, within(dialog).getByLabelText(/REALITY Mode/i), 'external');
+    await user.click(within(dialog).getByRole('button', { name: 'Create Node' }));
+
+    expect(
+      (
+        await within(dialog).findAllByText(
+          'External REALITY destination (host:port) is required when mode is External.',
+        )
+      ).length,
+    ).toBeGreaterThanOrEqual(1);
+
+    // Discard dirty changes and reopen -> stale values and validation errors must be cleared
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Discard Changes' }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+
+    rerender(<AddNodeDrawer open={false} onOpenChange={onOpenChange} />);
+    rerender(<AddNodeDrawer open onOpenChange={onOpenChange} />);
+    const reopened = await screen.findByRole('dialog');
+    expect(within(reopened).getByLabelText(/Node Name/i)).toHaveValue('');
+    expect(within(reopened).queryByRole('alert')).not.toBeInTheDocument();
+  });
 });

@@ -15,6 +15,7 @@ export interface UseCanvasZoomParams {
   naturalWidth: number;
   defaultContainerWidth?: number;
   defaultContentHeight?: number;
+  onScaleChange?: (scale: number) => void;
 }
 
 export interface UseCanvasZoomResult {
@@ -36,6 +37,7 @@ export function useCanvasZoom({
   naturalWidth,
   defaultContainerWidth = 1040,
   defaultContentHeight = CANVAS_DEFAULT_HEIGHT,
+  onScaleChange,
 }: UseCanvasZoomParams): UseCanvasZoomResult {
   const [containerWidth, setContainerWidth] = useState<number>(defaultContainerWidth);
   const [contentHeight, setContentHeight] = useState<number>(defaultContentHeight);
@@ -96,6 +98,10 @@ export function useCanvasZoom({
 
   const autoScale = computeAutoFitScale(containerWidth, naturalWidth);
   const scale = autoFit ? autoScale : manualScale;
+
+  useEffect(() => {
+    onScaleChange?.(scale);
+  }, [onScaleChange, scale]);
 
   const zoomOut = useCallback(() => {
     setAutoFit(false);

@@ -5,12 +5,14 @@ import { IngressProtocolBadge } from '@/modules/gateways';
 import { TestMemoryRouter } from '@/test/TestMemoryRouter';
 import {
   Button,
+  Chevron,
   CloseButton,
   ConfirmDialog,
   CoreHaproxy,
   CoreXray,
   DataTable,
   KPICard,
+  NavOverview,
   SegmentedQuotaBar,
   StatusBadge,
   SubHeaderStrip,
@@ -64,10 +66,39 @@ describe('Icons & UI Primitives', () => {
     const haproxy = screen.getByTestId('haproxy-icon');
     expect(haproxy.textContent).toBe('');
     expect(haproxy.querySelectorAll('text')).toHaveLength(0);
+    expect(haproxy.getAttribute('class')).toContain('lucide');
 
     const xray = screen.getByTestId('xray-icon');
     expect(xray.getAttribute('fill')).toBe('currentColor');
     expect(xray.getAttribute('stroke')).toBe('none');
+    expect(xray.getAttribute('class')).toContain('lucide');
+  });
+
+  it('renders Lucide icons with semantic classes, Chevron directions, and aria-hidden defaults', () => {
+    render(
+      <div>
+        <NavOverview data-testid="nav-overview-icon" />
+        <Chevron direction="up" data-testid="chev-up" />
+        <Chevron direction="down" data-testid="chev-down" />
+        <Chevron direction="left" data-testid="chev-left" />
+        <Chevron direction="right" data-testid="chev-right" title="Next page" />
+      </div>,
+    );
+
+    const navIcon = screen.getByTestId('nav-overview-icon');
+    expect(navIcon).toHaveAttribute('width', '20');
+    expect(navIcon).toHaveAttribute('height', '20');
+    expect(navIcon).toHaveAttribute('aria-hidden', 'true');
+    expect(navIcon.getAttribute('class')).toContain('lucide-layout-grid');
+
+    expect(screen.getByTestId('chev-up').getAttribute('class')).toContain('lucide-chevron-up');
+    expect(screen.getByTestId('chev-down').getAttribute('class')).toContain('lucide-chevron-down');
+    expect(screen.getByTestId('chev-left').getAttribute('class')).toContain('lucide-chevron-left');
+    const titled = screen.getByTestId('chev-right');
+    expect(titled.getAttribute('class')).toContain('lucide-chevron-right');
+    expect(titled).toHaveAttribute('role', 'img');
+    expect(titled).toHaveAttribute('aria-label', 'Next page');
+    expect(titled).not.toHaveAttribute('aria-hidden');
   });
 
   it('centers 16x16 CloseIcon inside 32x32 CloseButton', () => {
@@ -211,14 +242,15 @@ describe('Icons & UI Primitives', () => {
       </div>,
     );
 
-    const pathOf = (label: string) =>
-      screen.getByText(label).closest('span')?.parentElement?.querySelector('svg path')?.getAttribute('d');
+    const iconClassOf = (label: string) =>
+      screen.getByText(label).closest('span')?.parentElement?.querySelector('svg')?.getAttribute('class') ??
+      '';
 
-    expect(pathOf('Healthy')).toBe('M5.5 8.2L7.2 10L10.8 6.2');
-    expect(pathOf('WarningState')).toBe('M8 2.2L14.2 13.2H1.8Z');
-    expect(pathOf('CriticalState')).toBe('M5.8 5.8L10.2 10.2M10.2 5.8L5.8 10.2');
-    expect(pathOf('MutedState')).toBe('M6.5 5.8V10.2M9.5 5.8V10.2');
-    expect(pathOf('InfoState')).toBe('M8 7.5V11.2');
+    expect(iconClassOf('Healthy')).toContain('lucide-circle-check');
+    expect(iconClassOf('WarningState')).toContain('lucide-triangle-alert');
+    expect(iconClassOf('CriticalState')).toContain('lucide-circle-x');
+    expect(iconClassOf('MutedState')).toContain('lucide-circle-pause');
+    expect(iconClassOf('InfoState')).toContain('lucide-info');
   });
 
   it('does not auto-focus the destructive CTA in ConfirmDialog', () => {
@@ -455,6 +487,62 @@ describe('Icons & UI Primitives', () => {
     await user.click(inlineBtn);
     expect(onInlineAction).toHaveBeenCalledWith(1);
     expect(onRowClick).toHaveBeenCalledTimes(2);
+  });
+
+  it('supports TanStack Table client sorting and controlled onSort callbacks with aria-sort', async () => {
+    const user = userEvent.setup();
+    const rows = [
+      { id: 1, name: 'zeta-01', latency: 42 },
+      { id: 2, name: 'alpha-02', latency: 12 },
+      { id: 3, name: 'mid-03', latency: 27 },
+    ];
+    const columns = [
+      { key: 'name', header: 'Name', sortable: true, renderCell: (r: (typeof rows)[0]) => r.name },
+      {
+        key: 'latency',
+        header: 'Latency',
+        sortable: true,
+        renderCell: (r: (typeof rows)[0]) => `${r.latency}ms`,
+      },
+    ];
+
+    const { rerender } = render(<DataTable rows={rows} columns={columns} getRowKey={(r) => r.id} />);
+
+    const nameHeader = screen.getByRole('columnheader', { name: 'Name' });
+    expect(nameHeader).toHaveAttribute('aria-sort', 'none');
+
+    await user.click(within(nameHeader).getByRole('button', { name: 'Name' }));
+    expect(nameHeader).toHaveAttribute('aria-sort', 'ascending');
+    const ascNames = screen
+      .getAllByRole('row')
+      .slice(1)
+      .map((tr) => within(tr).getAllByRole('cell')[0]?.textContent);
+    expect(ascNames).toEqual(['alpha-02', 'mid-03', 'zeta-01']);
+
+    await user.click(within(nameHeader).getByRole('button', { name: 'Name' }));
+    expect(nameHeader).toHaveAttribute('aria-sort', 'descending');
+    const descNames = screen
+      .getAllByRole('row')
+      .slice(1)
+      .map((tr) => within(tr).getAllByRole('cell')[0]?.textContent);
+    expect(descNames).toEqual(['zeta-01', 'mid-03', 'alpha-02']);
+
+    // Controlled sort delegates to onSort without reordering caller rows
+    const onSort = vi.fn();
+    rerender(
+      <DataTable
+        rows={rows}
+        columns={columns}
+        getRowKey={(r) => r.id}
+        sort={{ key: 'name', direction: 'asc' }}
+        onSort={onSort}
+      />,
+    );
+    expect(screen.getByRole('columnheader', { name: 'Name' })).toHaveAttribute('aria-sort', 'ascending');
+    await user.click(screen.getByRole('button', { name: 'Name' }));
+    expect(onSort).toHaveBeenCalledWith({ key: 'name', direction: 'desc' });
+    await user.click(screen.getByRole('button', { name: 'Latency' }));
+    expect(onSort).toHaveBeenCalledWith({ key: 'latency', direction: 'asc' });
   });
 
   it('deduplicates toasts that share a stable id', async () => {

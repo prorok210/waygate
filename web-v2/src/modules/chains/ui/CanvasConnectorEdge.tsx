@@ -1,10 +1,11 @@
-import type { DragEvent } from 'react';
+import { useDroppable } from '@dnd-kit/core';
 import { cn } from '@/common/cn';
 import { useReducedMotion } from '@/common/hooks/useReducedMotion';
 import { CloseIcon } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { CANVAS_EDGE_WIDTH } from '../model/canvasLayout';
 import type { CanvasEdgeView } from '../model/canvasProbeView';
+import { type ChainDropTargetData, makeDropSlotId } from '../model/dragHelpers';
 import { stateToDataAttr } from '../model/probeStates';
 
 export interface CanvasConnectorEdgeProps {
@@ -12,9 +13,8 @@ export interface CanvasConnectorEdgeProps {
   slotIndex: number;
   isAppendSlot?: boolean;
   isDragging: boolean;
+  disableDrop?: boolean;
   dropState: 'none' | 'valid' | 'invalid';
-  onDragOverSlot: (slotIndex: number, event: DragEvent<HTMLElement>) => void;
-  onDropOnSlot: (slotIndex: number, event: DragEvent<HTMLElement>) => void;
 }
 
 export function CanvasConnectorEdge({
@@ -22,12 +22,17 @@ export function CanvasConnectorEdge({
   slotIndex,
   isAppendSlot = false,
   isDragging,
+  disableDrop = false,
   dropState,
-  onDragOverSlot,
-  onDropOnSlot,
 }: CanvasConnectorEdgeProps) {
   const { t } = useI18n();
   const reducedMotion = useReducedMotion();
+
+  const { setNodeRef } = useDroppable({
+    id: makeDropSlotId(slotIndex),
+    disabled: disableDrop,
+    data: { type: 'slot', slotIndex } satisfies ChainDropTargetData,
+  });
 
   const dropLabel =
     dropState === 'invalid'
@@ -38,13 +43,12 @@ export function CanvasConnectorEdge({
 
   return (
     <div
+      ref={setNodeRef}
       data-testid={`canvas-drop-slot-${slotIndex}`}
       data-drop-state={dropState}
       data-probe-hop={edgeView.probeHopAttr}
       data-probe-state={stateToDataAttr(edgeView.state)}
       data-probe-detail={edgeView.state}
-      onDragOver={(e) => onDragOverSlot(slotIndex, e)}
-      onDrop={(e) => onDropOnSlot(slotIndex, e)}
       style={{ width: CANVAS_EDGE_WIDTH }}
       className="relative flex shrink-0 flex-col items-center justify-center self-stretch px-1 py-2"
     >

@@ -4,6 +4,7 @@ export interface DataTableColumn<T> {
   key: string;
   header: string;
   sortable?: boolean;
+  sortAccessor?: (row: T) => string | number | boolean | null | undefined;
   align?: 'left' | 'right';
   stickyFirst?: boolean;
   stickyLast?: boolean;
@@ -95,4 +96,132 @@ export interface DataTableProps<T> {
   renderMobileCard?: (row: T, context: { isSelected: boolean; isExpanded: boolean }) => ReactNode;
   labels?: DataTableLabels;
   className?: string;
+}
+
+export interface DataTableColumnMeta<T> {
+  column?: DataTableColumn<T>;
+  isExpand?: boolean;
+}
+
+export interface DataTableTableMeta<T> {
+  getRowKey: (row: T) => string | number;
+  expandable?: DataTableProps<T>['expandable'];
+  labels: Required<DataTableLabels>;
+}
+
+const INTERACTIVE_SELECTOR = 'button, a, input, select, textarea, [role="button"], [role="menuitem"]';
+
+export function isInteractiveDescendant(target: EventTarget | null, currentTarget: EventTarget): boolean {
+  if (!(target instanceof Element) || target === currentTarget) return false;
+  const closest = target.closest(INTERACTIVE_SELECTOR);
+  return closest !== null && closest !== currentTarget;
+}
+
+export function getColumnSortValue<T>(row: T, col: DataTableColumn<T>): unknown {
+  if (col.sortAccessor) return col.sortAccessor(row);
+  if (typeof row === 'object' && row !== null && col.key in row) {
+    return (row as Record<string, unknown>)[col.key];
+  }
+  return undefined;
+}
+
+export function getDataCellClassParts<T>({
+  col,
+  cellIdx,
+  cellCount,
+  isPillList,
+  isSelected,
+  hasRowClick,
+}: {
+  col: DataTableColumn<T>;
+  cellIdx: number;
+  cellCount: number;
+  isPillList: boolean;
+  isSelected: boolean;
+  hasRowClick: boolean;
+}) {
+  const isSticky = Boolean(col.stickyFirst || col.stickyLast);
+  const cellBg = isPillList
+    ? isSelected
+      ? 'bg-accent-tint'
+      : 'bg-elevated'
+    : isSticky
+      ? isSelected
+        ? 'bg-accent-tint'
+        : 'bg-surface'
+      : undefined;
+  return [
+    'type-table px-2 py-2.5 text-fg xl:px-3',
+    col.align === 'right' ? 'text-right' : 'text-left',
+    isPillList && cellIdx === 0 && 'rounded-l-md',
+    isPillList && cellIdx === cellCount - 1 && 'rounded-r-md',
+    col.stickyFirst && 'sticky left-0 z-10',
+    col.stickyLast && 'sticky right-0 z-10',
+    cellBg,
+    isSticky && !hasRowClick && 'transition-[background-color] duration-150 ease-out',
+    hasRowClick && 'transition-[background-color] duration-150 ease-out group-hover:bg-elevated-hover',
+    col.className,
+  ];
+}
+
+export function getAriaSortValue(
+  canSort: boolean,
+  sortDir: false | 'asc' | 'desc',
+): 'ascending' | 'descending' | 'none' | undefined {
+  if (!canSort) return undefined;
+  return sortDir === 'asc' ? 'ascending' : sortDir === 'desc' ? 'descending' : 'none';
+}
+
+export function getRowClassParts(isPillList: boolean, isSelected: boolean, hasRowClick: boolean) {
+  return [
+    'group transition-[background-color] duration-150 ease-out',
+    isPillList || !isSelected ? 'bg-transparent' : 'bg-accent-tint',
+    !isPillList && 'h-10 border-t border-line-divider',
+    hasRowClick &&
+      'cursor-pointer focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-[-2px]',
+    hasRowClick && !isPillList && 'hover:bg-elevated-hover',
+  ];
+}
+
+export function getHeaderClassParts<T>(col: DataTableColumn<T>) {
+  return [
+    'type-header px-2 whitespace-nowrap text-fg-secondary xl:px-3',
+    col.align === 'right' ? 'text-right' : 'text-left',
+    col.stickyFirst && 'sticky left-0 z-10 bg-elevated',
+    col.stickyLast && 'sticky right-0 z-10 bg-elevated',
+    col.className,
+  ];
+}
+
+export function getMobileCardClassParts(isSelected: boolean, hasRowClick: boolean) {
+  return [
+    'flex flex-col gap-2.5 rounded-md border p-3.5 transition-[background-color,border-color] duration-150 ease-out',
+    isSelected ? 'border-accent-signal/40 bg-accent-tint' : 'border-line-hairline bg-elevated',
+    hasRowClick && 'cursor-pointer hover:bg-elevated-hover',
+  ];
+}
+
+export function resolvePaginationFooter(
+  pagination: Exclude<DataTablePagination, { mode: 'window-cap' }>,
+  labels: Required<DataTableLabels>,
+) {
+  if (pagination.mode === 'limit-plus-one') {
+    return {
+      summary: labels.page(pagination.page + 1),
+      disablePrev: !pagination.hasPrev,
+      disableNext: !pagination.hasNext,
+      onPrev: pagination.onPrev,
+      onNext: pagination.onNext,
+    };
+  }
+  const totalPages = Math.max(1, Math.ceil(pagination.totalItems / pagination.pageSize));
+  const startIdx = pagination.totalItems === 0 ? 0 : pagination.page * pagination.pageSize + 1;
+  const endIdx = Math.min(pagination.totalItems, (pagination.page + 1) * pagination.pageSize);
+  return {
+    summary: labels.showingRange(startIdx, endIdx, pagination.totalItems),
+    disablePrev: pagination.page <= 0,
+    disableNext: pagination.page + 1 >= totalPages,
+    onPrev: () => pagination.onPageChange(pagination.page - 1),
+    onNext: () => pagination.onPageChange(pagination.page + 1),
+  };
 }

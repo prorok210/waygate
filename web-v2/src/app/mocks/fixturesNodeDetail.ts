@@ -1,0 +1,171 @@
+import type { NodeConfigSnapshotDTO, NodeDetailDTO, NodeHostInfoDTO } from '@/api/types';
+import { MOCK_CHAINS, MOCK_NODES, MOCK_PROVIDER_CATALOG, MOCK_PROVIDERS, STORY_NOW_UNIX } from './fixtures';
+import { MOCK_IP_CHECKS, MOCK_METRICS_SUMMARY } from './fixturesOps';
+
+export function buildMockNodeDetail(nodeId: number): NodeDetailDTO | null {
+  const node = MOCK_NODES.find((n) => n.id === nodeId);
+  if (!node) return null;
+  const metric = MOCK_METRICS_SUMMARY.nodes.find((m) => m.node_id === nodeId);
+  const ipProvider = MOCK_PROVIDERS.find((p) => p.id === node.ip_provider_id);
+  const dnsProvider = MOCK_PROVIDERS.find((p) => p.id === node.dns_provider_id);
+  const ipDesc = MOCK_PROVIDER_CATALOG.find((c) => c.kind === ipProvider?.kind);
+  const dnsDesc = MOCK_PROVIDER_CATALOG.find((c) => c.kind === dnsProvider?.kind);
+
+  return {
+    node,
+    chains: MOCK_CHAINS.filter((c) => c.hops.some((h) => h.kind === 'node' && h.node_id === nodeId)),
+    ip_provider:
+      ipProvider && ipDesc
+        ? {
+            id: ipProvider.id,
+            name: ipProvider.name,
+            kind: ipProvider.kind,
+            category: ipProvider.category,
+            configured_keys: ipProvider.configured_keys,
+            capabilities: ipDesc.capabilities,
+            meta: node.ip_provider_meta,
+          }
+        : null,
+    dns_provider:
+      dnsProvider && dnsDesc
+        ? {
+            id: dnsProvider.id,
+            name: dnsProvider.name,
+            kind: dnsProvider.kind,
+            category: dnsProvider.category,
+            configured_keys: dnsProvider.configured_keys,
+            capabilities: dnsDesc.capabilities,
+            meta: node.dns_provider_meta,
+          }
+        : null,
+    latest_ip_checks: MOCK_IP_CHECKS.filter((c) => c.node_id === nodeId),
+    latest_metrics: metric
+      ? {
+          ts: STORY_NOW_UNIX,
+          active_users: metric.active_users,
+          cpu_pct: metric.cpu_pct,
+          disk_used_pct: metric.disk_used_pct,
+          load1: metric.load1,
+          mem_total_bytes: metric.mem_total_bytes,
+          mem_used_bytes: metric.mem_used_bytes,
+          net_rx_bps: metric.net_rx_bps,
+          net_tx_bps: metric.net_tx_bps,
+          xray_up: metric.xray_up,
+        }
+      : null,
+    mtls_cert: {
+      status: nodeId === 3 ? 'expiring_soon' : 'valid',
+      subject_cn: `${node.name}.waygate.internal`,
+      serial: `04A1B20${nodeId}`,
+      not_before: '2026-06-01T00:00:00Z',
+      not_after: nodeId === 3 ? '2026-12-12T00:00:00Z' : '2027-06-01T00:00:00Z',
+      days_left: nodeId === 3 ? 10 : 181,
+    },
+    xray_status: {
+      xray_up: metric?.xray_up ?? true,
+      active_users: metric?.active_users ?? 0,
+      last_config_hash: node.last_config_hash,
+      last_error: node.last_error,
+      last_seen_at: node.last_seen_at,
+      last_xray_version: node.last_xray_version || node.last_core_version || '25.1.1',
+    },
+  };
+}
+
+export function buildMockNodeHostInfo(nodeId: number): NodeHostInfoDTO | null {
+  const node = MOCK_NODES.find((n) => n.id === nodeId);
+  if (!node) return null;
+  const metric =
+    MOCK_METRICS_SUMMARY.nodes.find((m) => m.node_id === nodeId) ?? MOCK_METRICS_SUMMARY.nodes[0]!;
+  return {
+    node_id: node.id,
+    hostname: `${node.name}.example.com`,
+    os: 'linux',
+    arch: 'amd64',
+    distro: 'Debian GNU/Linux 12 (bookworm)',
+    distro_id: 'debian',
+    kernel: '6.1.0-26-amd64',
+    tcp_congestion: 'bbr',
+    uptime_sec: 1_842_900 + nodeId * 3600,
+    timestamp: STORY_NOW_UNIX,
+    cpu: { cores: 4, model: 'AMD EPYC 7763 64-Core Processor' },
+    memory: {
+      ram_total_bytes: metric.mem_total_bytes,
+      ram_used_bytes: metric.mem_used_bytes,
+      ram_avail_bytes: Math.max(0, metric.mem_total_bytes - metric.mem_used_bytes),
+      swap_total_bytes: 1_073_741_824,
+      swap_used_bytes: 67_108_864,
+      swap_avail_bytes: 1_006_632_960,
+    },
+    disks: [
+      {
+        device: '/dev/sda1',
+        mountpoint: '/',
+        fs_type: 'ext4',
+        total_bytes: 42_949_672_960,
+        used_bytes: 15_547_781_120,
+        avail_bytes: 27_401_891_840,
+        used_pct: metric.disk_used_pct,
+      },
+    ],
+    interfaces: [
+      {
+        name: 'eth0',
+        state: 'up',
+        mtu: 1500,
+        mac: `02:00:00:00:00:0${nodeId}`,
+        ipv4: [node.public_ipv4],
+        ipv6: node.public_ipv6 ? [node.public_ipv6] : [],
+      },
+      {
+        name: 'wg0',
+        state: 'up',
+        mtu: 1420,
+        ipv4: node.wg_ip ? [node.wg_ip] : [],
+        ipv6: [],
+      },
+    ],
+    connections: {
+      tcp: 142 + nodeId * 18,
+      tcp_time_wait: 19,
+      udp: 24,
+      total: 166 + nodeId * 18,
+    },
+  };
+}
+
+export function buildMockNodeConfig(nodeId: number): NodeConfigSnapshotDTO | null {
+  const node = MOCK_NODES.find((n) => n.id === nodeId);
+  if (!node) return null;
+  const rendered =
+    node.core_type === 'haproxy'
+      ? `global\n  maxconn 4096\nfrontend sni_in\n  mode tcp\n  bind *:443\n  default_backend core_de_02\n`
+      : JSON.stringify(
+          {
+            log: { loglevel: 'warning' },
+            inbounds: [{ tag: 'client-in', port: node.direct_port, protocol: 'vless' }],
+            outbounds: [{ tag: 'direct', protocol: 'freedom' }],
+          },
+          null,
+          2,
+        );
+  return {
+    node_id: node.id,
+    core_type: node.core_type ?? 'xray',
+    config_mode: node.config_mode ?? 'managed',
+    config_template: node.config_mode === 'template' ? rendered : '',
+    core_config: node.core_config ?? {},
+    rendered_config: rendered,
+    rendered_hash: node.last_config_hash,
+    deployed_config: rendered,
+    deployed_hash: node.last_config_hash,
+    in_sync: node.last_error === '',
+    secrets_masked: true,
+  };
+}
+
+export const MOCK_QR_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="160" height="160" fill="currentColor" role="img" aria-label="Subscription QR code"><rect x="2" y="2" width="7" height="7"/><rect x="15" y="2" width="7" height="7"/><rect x="2" y="15" width="7" height="7"/><rect x="11" y="11" width="4" height="4"/><rect x="17" y="17" width="5" height="5"/></svg>';
+
+export const MOCK_SUB_PAGE_PREVIEW_HTML =
+  '<!doctype html><html lang="en"><body><main><h1>Waygate Access</h1><p>Fast encrypted profiles for desktop and mobile</p></main></body></html>';

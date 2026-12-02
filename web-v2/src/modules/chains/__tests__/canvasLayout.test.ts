@@ -21,8 +21,20 @@ import {
   resolveCanvasHopProbeState,
   summarizeProbeFailure,
 } from '../model/canvasProbeView';
-import type { ChainHopDraft } from '../model/chainDraft';
-import { computeSlotReorderTarget } from '../model/dragHelpers';
+import type { ChainDraft, ChainHopDraft } from '../model/chainDraft';
+import { isInteractiveDragDescendant } from '../hooks/useChainDnd';
+import {
+  CANVAS_DROPZONE_ID,
+  computeSlotReorderTarget,
+  makeCatalogGatewayDragId,
+  makeCatalogNodeDragId,
+  makeDropSlotId,
+  parseDropSlotId,
+  resolveDropAction,
+  resolveDropFeedback,
+  scaleSortableTransform,
+} from '../model/dragHelpers';
+import { makeNode } from './fixtures';
 
 const EDGE_LABELS: CanvasEdgeLabels = {
   probing: 'Probing…',
@@ -90,6 +102,171 @@ describe('canvasLayout zoom & auto-fit math', () => {
     expect(computeSlotReorderTarget(2, 1, 3)).toBe(1);
     expect(computeSlotReorderTarget(2, 2, 3)).toBeNull();
     expect(computeSlotReorderTarget(2, 3, 3)).toBeNull();
+  });
+
+  it('scales sortable transforms accurately for zoomed canvas coordinates and parses dnd-kit IDs', () => {
+    expect(scaleSortableTransform(null, 0.5)).toBeNull();
+    expect(scaleSortableTransform({ x: 120, y: 0, scaleX: 1, scaleY: 1 }, 1)).toEqual({
+      x: 120,
+      y: 0,
+      scaleX: 1,
+      scaleY: 1,
+    });
+    expect(scaleSortableTransform({ x: 120, y: -30, scaleX: 1, scaleY: 1 }, 0.5)).toEqual({
+      x: 240,
+      y: -60,
+      scaleX: 1,
+      scaleY: 1,
+    });
+    expect(scaleSortableTransform({ x: 90, y: 0, scaleX: 1, scaleY: 1 }, 1.5)).toEqual({
+      x: 60,
+      y: 0,
+      scaleX: 1,
+      scaleY: 1,
+    });
+    expect(scaleSortableTransform({ x: 50, y: 0, scaleX: 1, scaleY: 1 }, 0)).toEqual({
+      x: 50,
+      y: 0,
+      scaleX: 1,
+      scaleY: 1,
+    });
+
+    expect(makeCatalogNodeDragId(7)).toBe('catalog-node-7');
+    expect(makeCatalogGatewayDragId(12)).toBe('catalog-gw-12');
+    expect(makeDropSlotId(3)).toBe('slot-3');
+    expect(parseDropSlotId('slot-3')).toBe(3);
+    expect(parseDropSlotId('slot-0')).toBe(0);
+    expect(parseDropSlotId('hop-1')).toBeNull();
+    expect(parseDropSlotId('slot-abc')).toBeNull();
+  });
+
+  it('resolves drop feedback and actions for catalog items and track hops across slots, cards, and canvas dropzone', () => {
+    const haproxy = makeNode({ id: 1, name: 'edge-eu-01', core_type: 'haproxy' });
+    const xray = makeNode({ id: 2, name: 'core-de-02', core_type: 'xray' });
+    const nodesById = new Map([
+      [haproxy.id, haproxy],
+      [xray.id, xray],
+    ]);
+    const draft: ChainDraft = {
+      name: 'demo',
+      label: '',
+      entryPort: 443,
+      egressMode: 'direct',
+      gatewayId: null,
+      enabled: true,
+      hops: THREE_HOPS,
+    };
+
+    // Catalog node over append canvas dropzone highlights append slot and inserts at end
+    expect(
+      resolveDropFeedback(
+        { source: 'palette', kind: 'node', id: 99 },
+        CANVAS_DROPZONE_ID,
+        { type: 'canvas' },
+        draft,
+        nodesById,
+      ),
+    ).toEqual({
+      dropSlot: { index: 3, state: 'valid' },
+      dropCardIdx: null,
+    });
+    expect(
+      resolveDropAction(
+        { source: 'palette', kind: 'node', id: 99 },
+        CANVAS_DROPZONE_ID,
+        { type: 'canvas' },
+        draft,
+      ),
+    ).toEqual({
+      type: 'insert',
+      kind: 'node',
+      id: 99,
+      insertAt: 3,
+    });
+
+    // Catalog gateway over Slot 0 reports invalid feedback
+    expect(
+      resolveDropFeedback(
+        { source: 'palette', kind: 'gateway', id: 11 },
+        'slot-0',
+        { type: 'slot', slotIndex: 0 },
+        draft,
+        nodesById,
+      ),
+    ).toEqual({
+      dropSlot: { index: 0, state: 'invalid' },
+      dropCardIdx: null,
+    });
+
+    // Track hop over non-adjacent slot computes exact reorder target; adjacent slot is a no-op
+    expect(
+      resolveDropAction(
+        { source: 'track', type: 'hop', hopKey: 'h0', index: 0 },
+        'slot-3',
+        { type: 'slot', slotIndex: 3 },
+        draft,
+      ),
+    ).toEqual({
+      type: 'reorder',
+      fromIdx: 0,
+      toIdx: 2,
+    });
+    expect(
+      resolveDropAction(
+        { source: 'track', type: 'hop', hopKey: 'h0', index: 0 },
+        'slot-1',
+        { type: 'slot', slotIndex: 1 },
+        draft,
+      ),
+    ).toBeNull();
+
+    // Track hop directly over another hop card reorders to that card's index
+    expect(
+      resolveDropAction(
+        { source: 'track', type: 'hop', hopKey: 'h2', index: 2 },
+        'h0',
+        { type: 'hop', source: 'track', hopKey: 'h0', index: 0 },
+        draft,
+      ),
+    ).toEqual({
+      type: 'reorder',
+      fromIdx: 2,
+      toIdx: 0,
+    });
+
+    // Track hop over canvas dropzone is ignored
+    expect(
+      resolveDropAction(
+        { source: 'track', type: 'hop', hopKey: 'h0', index: 0 },
+        CANVAS_DROPZONE_ID,
+        { type: 'canvas' },
+        draft,
+      ),
+    ).toBeNull();
+  });
+
+  it('skips drag start on interactive descendants inside a card while allowing direct catalog button drags', () => {
+    const card = document.createElement('div');
+    const titleSpan = document.createElement('span');
+    const removeBtn = document.createElement('button');
+    const removeIcon = document.createElement('span');
+    const combobox = document.createElement('div');
+    combobox.setAttribute('role', 'combobox');
+    removeBtn.appendChild(removeIcon);
+    card.append(titleSpan, removeBtn, combobox);
+
+    expect(isInteractiveDragDescendant(card, card)).toBe(false);
+    expect(isInteractiveDragDescendant(titleSpan, card)).toBe(false);
+    expect(isInteractiveDragDescendant(removeBtn, card)).toBe(true);
+    expect(isInteractiveDragDescendant(removeIcon, card)).toBe(true);
+    expect(isInteractiveDragDescendant(combobox, card)).toBe(true);
+
+    const catalogButton = document.createElement('button');
+    const catalogLabel = document.createElement('span');
+    catalogButton.appendChild(catalogLabel);
+
+    expect(isInteractiveDragDescendant(catalogButton, catalogButton)).toBe(false);
+    expect(isInteractiveDragDescendant(catalogLabel, catalogButton)).toBe(false);
   });
 });
 
