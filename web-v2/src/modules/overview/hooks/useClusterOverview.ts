@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { AlertEventDTO, NodeDTO, NodeMetricSummaryDTO, TimeseriesRange } from '@/api/types';
+import type { AlertEventDTO, NodeDTO, NodeMetricSummaryDTO } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
@@ -19,12 +19,13 @@ import { nodesApi, nodesKeys, nodesQueries } from '@/modules/nodes';
 import { subscriptionsQueries } from '@/modules/subscriptions';
 import { metricsKeys, metricsQueries } from '../api/metrics.queries';
 import { buildSortedFleetRows, computeFleetAggregates, pickDefaultNodeId } from '../model/fleetStatus';
-import { extractOverviewTelemetrySeries } from '../model/telemetrySeries';
-import type { TelemetryMetricKey } from '../model/telemetrySeries';
 import { computeTrafficSummary } from '../model/trafficSummary';
 import { useOverviewLiveWash } from './useOverviewLiveWash';
+import { useOverviewTelemetry } from './useOverviewTelemetry';
+import type { TelemetryTarget } from './useOverviewTelemetry';
 
 export type QuickFleetScope = 'all' | 'enabled';
+export type { TelemetryTarget };
 
 export function useClusterOverview() {
   const queryClient = useQueryClient();
@@ -38,9 +39,6 @@ export function useClusterOverview() {
     washedAlertIds,
   } = useOverviewLiveWash();
 
-  const [activeMetric, setActiveMetric] = useState<TelemetryMetricKey>('throughput');
-  const [range, setRange] = useState<TimeseriesRange>('1h');
-  const [selectedNodeId, setSelectedNodeId] = useState<number | null>(null);
   const [fleetScope, setFleetScope] = useState<QuickFleetScope>('all');
 
   const [nodeBusyActions, setNodeBusyActions] = useState<Record<number, 'sync' | 'restart'>>({});
@@ -78,18 +76,7 @@ export function useClusterOverview() {
   }, [summary?.nodes]);
 
   const defaultNodeId = useMemo(() => pickDefaultNodeId(nodes, metricsById), [nodes, metricsById]);
-
-  const effectiveNodeId = useMemo(() => {
-    if (selectedNodeId !== null && nodes.some((n) => n.id === selectedNodeId)) {
-      return selectedNodeId;
-    }
-    return defaultNodeId;
-  }, [defaultNodeId, nodes, selectedNodeId]);
-
-  const timeseriesQuery = useQuery({
-    ...metricsQueries.timeseries(effectiveNodeId ?? 0, range),
-    enabled: effectiveNodeId !== null,
-  });
+  const telemetry = useOverviewTelemetry(nodes, defaultNodeId);
 
   const sortedFleetRows = useMemo(() => buildSortedFleetRows(nodes, metricsById), [metricsById, nodes]);
   const fleetAggregates = useMemo(() => computeFleetAggregates(sortedFleetRows), [sortedFleetRows]);
@@ -305,47 +292,6 @@ export function useClusterOverview() {
             ? t('overview.sseReconnecting')
             : t('overview.sseConnecting');
 
-  const rawTimeseriesPoints = timeseriesQuery.data?.points;
-  const chartSeries = useMemo(
-    () => extractOverviewTelemetrySeries(rawTimeseriesPoints ?? [], activeMetric),
-    [activeMetric, rawTimeseriesPoints],
-  );
-
-  const chartLabels = useMemo(() => {
-    if (activeMetric === 'throughput') {
-      return {
-        primary: t('overview.telemetryPrimaryThroughput'),
-        secondary: t('overview.telemetrySecondaryThroughput'),
-      };
-    }
-    if (activeMetric === 'cpu') {
-      return {
-        primary: t('overview.telemetryPrimaryCpu'),
-        secondary: chartSeries.hasSecondary ? t('overview.telemetrySecondaryRam') : null,
-      };
-    }
-    if (activeMetric === 'ram') {
-      return {
-        primary: t('overview.telemetryPrimaryRam'),
-        secondary: t('overview.telemetrySecondaryDisk'),
-      };
-    }
-    return {
-      primary: t('overview.telemetryPrimaryUsers'),
-      secondary: null,
-    };
-  }, [activeMetric, chartSeries.hasSecondary, t]);
-
-  const chartTabs = useMemo(
-    () => [
-      { value: 'throughput', label: t('overview.telemetryTabThroughput') },
-      { value: 'cpu', label: t('overview.telemetryTabCpu') },
-      { value: 'ram', label: t('overview.telemetryTabRam') },
-      { value: 'users', label: t('overview.telemetryTabUsers') },
-    ],
-    [t],
-  );
-
   const isInitialLoading = summaryQuery.isLoading || nodesQuery.isLoading;
   const overviewError =
     summaryQuery.isError || nodesQuery.isError
@@ -382,22 +328,7 @@ export function useClusterOverview() {
         : t('overview.recentAudit.errorFallback')
       : null,
     refetchAudit: () => void auditQuery.refetch(),
-    activeMetric,
-    setActiveMetric,
-    range,
-    setRange,
-    effectiveNodeId,
-    setSelectedNodeId,
-    chartSeries,
-    chartLabels,
-    chartTabs,
-    timeseriesLoading: effectiveNodeId !== null && timeseriesQuery.isLoading,
-    timeseriesError: timeseriesQuery.isError
-      ? timeseriesQuery.error instanceof Error
-        ? timeseriesQuery.error.message
-        : t('overview.telemetryErrorFallback')
-      : null,
-    refetchTimeseries: () => void timeseriesQuery.refetch(),
+    ...telemetry,
     fleetScope,
     setFleetScope,
     washedNodeIds,

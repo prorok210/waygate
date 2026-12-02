@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import type { KeyboardEvent, PointerEvent } from 'react';
+import type { KeyboardEvent, PointerEvent, Ref } from 'react';
 import { cn } from '@/common/cn';
 import { formatChartAxisTimestamp, formatChartTooltipTimestamp } from './telemetryMath';
 import type { SeriesStats, SvgPointCoord, TelemetryRange, TelemetrySeriesPoint } from './telemetryMath';
@@ -33,6 +33,7 @@ export interface TelemetryChartGeometry {
 export interface TelemetrySvgPlotProps {
   points: readonly TelemetrySeriesPoint[];
   range: TelemetryRange;
+  svgWidth?: number;
   svgHeight: number;
   plotWidth: number;
   plotHeight: number;
@@ -55,11 +56,13 @@ export interface TelemetrySvgPlotProps {
   onPointerScrub: (event: PointerEvent<SVGSVGElement>) => void;
   onPointerLeave: () => void;
   onKeyDown: (event: KeyboardEvent<SVGSVGElement>) => void;
+  containerRef?: Ref<HTMLDivElement>;
 }
 
 export function TelemetrySvgPlot({
   points,
   range,
+  svgWidth = SVG_WIDTH,
   svgHeight,
   plotWidth,
   plotHeight,
@@ -82,6 +85,7 @@ export function TelemetrySvgPlot({
   onPointerScrub,
   onPointerLeave,
   onKeyDown,
+  containerRef,
 }: TelemetrySvgPlotProps) {
   const uid = useId().replace(/:/g, '');
   const primaryGradId = `wg-tc-primary-${uid}`;
@@ -90,7 +94,7 @@ export function TelemetrySvgPlot({
   const plotClipId = `wg-tc-clip-${uid}`;
 
   return (
-    <div className="relative w-full">
+    <div ref={containerRef} className="relative w-full">
       {activePoint ? (
         <div
           data-testid="telemetry-chart-tooltip"
@@ -125,7 +129,7 @@ export function TelemetrySvgPlot({
         role="img"
         tabIndex={0}
         aria-label={summaryAriaLabel}
-        viewBox={`0 0 ${SVG_WIDTH} ${svgHeight}`}
+        viewBox={`0 0 ${svgWidth} ${svgHeight}`}
         className="block h-[180px] w-full cursor-crosshair overflow-visible select-none sm:h-[220px]"
         onPointerDown={onPointerScrub}
         onPointerMove={onPointerScrub}
@@ -165,7 +169,7 @@ export function TelemetrySvgPlot({
               <line
                 x1={PAD_LEFT}
                 y1={yPos}
-                x2={SVG_WIDTH - PAD_RIGHT}
+                x2={svgWidth - PAD_RIGHT}
                 y2={yPos}
                 stroke="var(--color-line-divider)"
                 strokeWidth="1"
@@ -204,7 +208,7 @@ export function TelemetrySvgPlot({
             <line
               x1={PAD_LEFT}
               y1={geometry.avgY}
-              x2={SVG_WIDTH - PAD_RIGHT}
+              x2={svgWidth - PAD_RIGHT}
               y2={geometry.avgY}
               stroke="var(--color-fg-muted)"
               strokeOpacity="0.6"

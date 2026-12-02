@@ -3,14 +3,15 @@ import type { NodeDTO, TimeseriesRange } from '@/api/types';
 import { Select, TelemetryChart } from '@/common/ui';
 import type { TabItem } from '@/common/ui';
 import { useI18n, useTelemetryChartLabels } from '@/i18n';
+import type { TelemetryTarget } from '../hooks/useOverviewTelemetry';
 import { getNodeCoreType } from '../model/fleetStatus';
 import { formatOverviewMetricValue } from '../model/telemetrySeries';
 import type { OverviewChartSeries, TelemetryMetricKey } from '../model/telemetrySeries';
 
 export interface OverviewTelemetryCardProps {
   nodes: readonly NodeDTO[];
-  selectedNodeId: number | null;
-  onSelectNode: (nodeId: number) => void;
+  selectedTarget: TelemetryTarget | null;
+  onSelectTarget: (target: TelemetryTarget) => void;
   activeMetric: TelemetryMetricKey;
   onMetricChange: (metric: TelemetryMetricKey) => void;
   range: TimeseriesRange;
@@ -26,8 +27,8 @@ export interface OverviewTelemetryCardProps {
 
 export function OverviewTelemetryCard({
   nodes,
-  selectedNodeId,
-  onSelectNode,
+  selectedTarget,
+  onSelectTarget,
   activeMetric,
   onMetricChange,
   range,
@@ -43,38 +44,48 @@ export function OverviewTelemetryCard({
   const { t } = useI18n();
   const chartLabels = useTelemetryChartLabels();
   const usersUnit = t('overview.telemetryUsersUnit');
-  const nodeTarget = selectedNodeId !== null ? `/nodes/${selectedNodeId}?tab=overview` : '/nodes';
+  const isSingleNode = typeof selectedTarget === 'number';
+  const selectValue = selectedTarget === 'all' ? 'all' : isSingleNode ? String(selectedTarget) : '';
 
   return (
     <TelemetryChart
       className={className}
-      title={t('overview.telemetryTitle')}
+      title={isSingleNode ? t('overview.telemetryTitle') : t('overview.telemetryClusterTitle')}
       headerExtra={
         nodes.length > 0 ? (
           <div className="flex flex-wrap items-center gap-2">
             <Select
               ariaLabel={t('overview.telemetryNodeLabel')}
               size="sm"
-              value={selectedNodeId !== null ? String(selectedNodeId) : ''}
+              value={selectValue}
               onValueChange={(next) => {
+                if (next === 'all') {
+                  onSelectTarget('all');
+                  return;
+                }
                 const parsed = Number(next);
                 if (Number.isFinite(parsed) && parsed > 0) {
-                  onSelectNode(parsed);
+                  onSelectTarget(parsed);
                 }
               }}
-              options={nodes.map((node) => ({
-                value: String(node.id),
-                label: `${node.name} (${getNodeCoreType(node)})`,
-              }))}
+              options={[
+                { value: 'all', label: t('overview.telemetryAllNodes', { count: nodes.length }) },
+                ...nodes.map((node) => ({
+                  value: String(node.id),
+                  label: `${node.name} (${getNodeCoreType(node)})`,
+                })),
+              ]}
               className="type-mono-sm w-auto min-w-[168px] rounded-full"
             />
-            <Link
-              to={nodeTarget}
-              aria-label={t('overview.telemetryDrillLabel')}
-              className="waygate-touch-target inline-flex items-center rounded-sm text-[0.75rem] font-medium text-accent-signal hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-            >
-              {t('overview.telemetryOpenNode')}
-            </Link>
+            {isSingleNode ? (
+              <Link
+                to={`/nodes/${selectedTarget}?tab=overview`}
+                aria-label={t('overview.telemetryDrillLabel')}
+                className="waygate-touch-target inline-flex items-center rounded-sm text-[0.75rem] font-medium text-accent-signal hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+              >
+                {t('overview.telemetryOpenNode')}
+              </Link>
+            ) : null}
           </div>
         ) : null
       }

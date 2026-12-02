@@ -107,7 +107,11 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
               icon={<NavNodes size={20} />}
               title={t('overview.emptyClusterTitle')}
               description={t('overview.emptyClusterDesc')}
-              primaryAction={{ label: t('overview.addNodeCta'), onClick: handleAddNode }}
+              primaryAction={{
+                label: t('overview.addNodeCta'),
+                leftIcon: <Plus size={14} />,
+                onClick: handleAddNode,
+              }}
               secondaryAction={{
                 label: t('overview.configureProviders'),
                 onClick: () => navigate('/providers'),
@@ -118,8 +122,8 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
           <OverviewTelemetryCard
             className="col-span-1 md:col-span-8 xl:col-span-8"
             nodes={state.nodes}
-            selectedNodeId={state.effectiveNodeId}
-            onSelectNode={state.setSelectedNodeId}
+            selectedTarget={state.effectiveTarget}
+            onSelectTarget={state.setSelectedTarget}
             activeMetric={state.activeMetric}
             onMetricChange={state.setActiveMetric}
             range={state.range}
