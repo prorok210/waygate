@@ -199,6 +199,32 @@ function installApiMock(options: { authenticated?: boolean } = {}) {
     if (url.startsWith('/api/v1/providers')) {
       return jsonResponse({ items: [] });
     }
+    if (url === '/api/v1/chains/1') {
+      return jsonResponse({
+        id: 1,
+        name: 'eu-primary',
+        label: 'EU Primary',
+        entry_port: 443,
+        egress_mode: 'direct',
+        gateway_id: null,
+        enabled: true,
+        hops: [
+          {
+            id: 1,
+            hop_order: 0,
+            kind: 'node',
+            node_id: 2,
+            node_name: 'edge-eu-02',
+            gateway_id: null,
+            gateway_name: '',
+            transit_family: 'ipv4',
+            transit_uuid: '',
+          },
+        ],
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      });
+    }
     if (url === '/api/v1/chains') {
       return jsonResponse({ items: [] });
     }
@@ -465,7 +491,7 @@ describe('AppRoot & routes integration', () => {
     );
   });
 
-  it('renders all authenticated routes (redirecting /cores -> /settings?tab=core), /nodes?action=new drawer, /chains/new modal, 404 inside AppShell, and /login redirect', async () => {
+  it('renders all authenticated routes (redirecting /cores -> /settings?tab=core and /chains?chain=:id -> /chains/:id), /nodes?action=new drawer, /chains/new & /chains/:id pages, 404 inside AppShell, and /login redirect', async () => {
     installApiMock({ authenticated: true });
 
     const routeChecks: Array<{ path: string; expectedTitle: string; expectedText: RegExp }> = [
@@ -476,6 +502,8 @@ describe('AppRoot & routes integration', () => {
       { path: '/gateways', expectedTitle: 'waygate · Gateways', expectedText: /External Gateways/i },
       { path: '/providers', expectedTitle: 'waygate · Providers', expectedText: /Cloud & DNS Providers/i },
       { path: '/chains', expectedTitle: 'waygate · Chains', expectedText: /Chains/i },
+      { path: '/chains/1', expectedTitle: 'waygate · Chain Detail', expectedText: /eu-primary/i },
+      { path: '/chains?chain=1', expectedTitle: 'waygate · Chain Detail', expectedText: /eu-primary/i },
       {
         path: '/users',
         expectedTitle: 'waygate · Users & Subscriptions',
@@ -519,7 +547,7 @@ describe('AppRoot & routes integration', () => {
     }
   });
 
-  it('opens AddNodeDrawer on /nodes?action=new and CreateChainModal with Hop 0 populated on /chains/new', async () => {
+  it('opens AddNodeDrawer on /nodes?action=new and ChainDetailPage with Hop 0 populated on /chains/new', async () => {
     installApiMock({ authenticated: true });
 
     const nodesView = render(
@@ -548,7 +576,7 @@ describe('AppRoot & routes integration', () => {
       },
       { timeout: 5000 },
     );
-    // Hop 0 should initialize with SAMPLE_NODE ('edge-eu-02', id 2) because modal opens only after nodes load
+    // Hop 0 should initialize with SAMPLE_NODE ('edge-eu-02', id 2) on ChainDetailPage
     await waitFor(() => {
       const selects = screen.getAllByRole('combobox');
       expect(selects.some((el) => el.getAttribute('data-value') === '2')).toBe(true);

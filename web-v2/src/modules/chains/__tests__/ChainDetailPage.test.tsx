@@ -1,0 +1,545 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { Route, Routes, useLocation } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '@/api/client';
+import type { ChainDTO, ChainProbeResultDTO } from '@/api/types';
+import { gatewaysApi } from '@/modules/gateways';
+import { nodesApi } from '@/modules/nodes';
+import { subscriptionsApi } from '@/modules/subscriptions';
+import { ChainDetailPage } from '@/pages/ChainDetailPage';
+import { getRadixSelectOptions, renderWithProviders, selectRadixOption } from '@/test/testUtils';
+import { chainsApi } from '../api/chains.queries';
+import { SAMPLE_CHAINS, SAMPLE_GATEWAYS, SAMPLE_NODES, makeGateway, makeNode } from './fixtures';
+
+const FORBIDDEN_DEV_JARGON_RE =
+  /POST \/api\/v1\/chains|PATCH \/api\/v1\/chains|TerminatingHopIdx|\[TERM\]|FAIL-CLOSED GRAPH VERIFIED|Reverse-topological|egress-first|\bL4\b/i;
+
+function LocationProbe() {
+  const { pathname } = useLocation();
+  return <span data-testid="detail-pathname">{pathname}</span>;
+}
+
+function renderChainDetail(initialEntry: string) {
+  return renderWithProviders(
+    <>
+      <Routes>
+        <Route path="/chains" element={<div data-testid="chains-list-route">Chains List</div>} />
+        <Route path="/chains/new" element={<ChainDetailPage mode="create" />} />
+        <Route path="/chains/:id" element={<ChainDetailPage mode="edit" />} />
+      </Routes>
+      <LocationProbe />
+    </>,
+    { initialEntries: [initialEntry] },
+  );
+}
+
+describe('ChainDetailPage & Interactive Live Canvas', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: SAMPLE_NODES });
+    vi.spyOn(gatewaysApi, 'list').mockResolvedValue({ items: SAMPLE_GATEWAYS });
+    vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: SAMPLE_CHAINS });
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({
+      items: [
+        {
+          id: 1,
+          user_id: 1,
+          name: 'sub-1',
+          status: 'active',
+          sub_token: 'example-sub-token',
+          sub_url: 'https://sub.example.com/sub/example-sub-token',
+          user_display_name: 'Alice',
+          user_status: 'active',
+          username: 'alice',
+          vless_uuid: '11111111-2222-4333-8444-555555555555',
+          xray_email: 'alice/sub-1',
+          chain_ids: [1],
+          chains: [],
+          traffic_limit_bytes: 0,
+          traffic_used_bytes: 0,
+          traffic_reset_strategy: 'none',
+          last_reset_at: null,
+          expire_at: null,
+          note: '',
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+        },
+      ],
+    });
+  });
+
+  it('renders existing chain detail with breadcrumbs, status pill, inline editing, dirty guard ConfirmDialog, Save & Apply, and Delete', async () => {
+    vi.spyOn(chainsApi, 'get').mockResolvedValue(SAMPLE_CHAINS[0]!);
+    const patchSpy = vi.spyOn(chainsApi, 'patch').mockResolvedValue({
+      ...SAMPLE_CHAINS[0]!,
+      label: 'EU Relay Updated',
+      updated_at: '2026-02-01T00:00:00Z',
+    });
+    const removeSpy = vi.spyOn(chainsApi, 'remove').mockResolvedValue({ ok: true });
+
+    const { container } = renderChainDetail('/chains/1');
+
+    expect(await screen.findByRole('heading', { name: 'eu-xhttp-relay' })).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent('Chains/eu-xhttp-relay');
+    expect(screen.getByRole('button', { name: 'Probe Chain' })).toHaveAttribute('data-variant', 'secondary');
+    expect(screen.getByRole('button', { name: 'Save & Apply' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Delete' })).toHaveAttribute('data-variant', 'danger-outline');
+    expect(container.textContent).not.toMatch(FORBIDDEN_DEV_JARGON_RE);
+
+    // Inline edit marks dirty and enables Save & Apply
+    fireEvent.change(screen.getByLabelText(/Display Label/i), { target: { value: 'EU Relay Updated' } });
+    expect(screen.getByText('Modified (Unsaved)')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save & Apply' })).toBeEnabled();
+
+    // Unsaved changes guard via Cancel -> ConfirmDialog -> Keep Editing
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    const dirtyDialog = await screen.findByRole('alertdialog');
+    expect(within(dirtyDialog).getByText('Discard unsaved chain changes?')).toBeInTheDocument();
+    fireEvent.click(within(dirtyDialog).getByRole('button', { name: 'Keep Editing' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    });
+
+    // Save & Apply calls PATCH and clears dirty state
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Apply' }));
+    await waitFor(() => {
+      expect(patchSpy).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({
+          name: 'eu-xhttp-relay',
+          label: 'EU Relay Updated',
+        }),
+      );
+    });
+    await waitFor(() => {
+      expect(screen.queryByText('Modified (Unsaved)')).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole('button', { name: 'Save & Apply' })).toBeDisabled();
+
+    // Delete opens ConfirmDialog with bound subscriptions count and navigates back to /chains
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    const deleteDialog = await screen.findByRole('alertdialog');
+    expect(within(deleteDialog).getByText(/unlinks it from 1 bound subscriptions/i)).toBeInTheDocument();
+    fireEvent.click(within(deleteDialog).getByRole('button', { name: 'Delete Chain' }));
+    await waitFor(() => {
+      expect(removeSpy).toHaveBeenCalledWith(1);
+    });
+    expect(await screen.findByTestId('chains-list-route')).toBeInTheDocument();
+  });
+
+  it('supports full-card hop dragging onto drop slots, catalog insertion, keyboard ArrowLeft/ArrowRight reorder, and inline transit Select', async () => {
+    const user = userEvent.setup();
+    const extraXray = makeNode({ id: 3, name: 'exit-nl-03', core_type: 'xray' });
+    const extraGw = makeGateway({ id: 11, name: 'gw-transit-02', protocol: 'trojan' });
+    vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [...SAMPLE_NODES, extraXray] });
+    vi.spyOn(gatewaysApi, 'list').mockResolvedValue({ items: [...SAMPLE_GATEWAYS, extraGw] });
+    vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: [] });
+
+    renderChainDetail('/chains/new');
+    expect(await screen.findByRole('heading', { name: 'Create Chain' })).toBeInTheDocument();
+
+    // Hop 0 initializes to core-de-02 (id=2); search & click exit-nl-03 from catalog to append Hop 1
+    fireEvent.change(screen.getByLabelText('Search resource catalog'), { target: { value: 'exit-nl' } });
+    fireEvent.click(screen.getByTestId('catalog-node-3'));
+
+    expect(document.querySelector('#hop-target-0')).toHaveAttribute('data-value', '2');
+    expect(document.querySelector('#hop-target-1')).toHaveAttribute('data-value', '3');
+
+    // ENTIRE hop card is draggable with cursor-grab
+    const hop0Card = screen.getByTestId('canvas-hop-node-0');
+    expect(hop0Card).toHaveAttribute('draggable', 'true');
+    expect(hop0Card.className).toContain('cursor-grab');
+
+    const dataStore: Record<string, string> = {};
+    const dataTransfer = {
+      effectAllowed: 'move',
+      setData: (k: string, v: string) => {
+        dataStore[k] = v;
+      },
+      getData: (k: string) => dataStore[k] ?? '',
+    };
+
+    // Drag whole Hop 0 card onto append Drop Slot 2 -> reorders [2, 3] into [3, 2]
+    fireEvent.dragStart(hop0Card, { dataTransfer });
+    const slot2 = screen.getByTestId('canvas-drop-slot-2');
+    fireEvent.dragOver(slot2, { dataTransfer });
+    expect(slot2).toHaveAttribute('data-drop-state', 'valid');
+    fireEvent.drop(slot2, { dataTransfer });
+    fireEvent.dragEnd(hop0Card);
+
+    expect(document.querySelector('#hop-target-0')).toHaveAttribute('data-value', '3');
+    expect(document.querySelector('#hop-target-1')).toHaveAttribute('data-value', '2');
+
+    // Keyboard ArrowRight on Hop 0 card swaps back to [2, 3]
+    fireEvent.keyDown(screen.getByTestId('canvas-hop-node-0'), { key: 'ArrowRight' });
+    expect(document.querySelector('#hop-target-0')).toHaveAttribute('data-value', '2');
+    expect(document.querySelector('#hop-target-1')).toHaveAttribute('data-value', '3');
+
+    // Inline transit family custom Select updates Hop 1 transit to wg0
+    const transitSelect = document.querySelector('#hop-transit-1') as HTMLElement;
+    await selectRadixOption(user, transitSelect, 'wg0');
+    expect(transitSelect).toHaveAttribute('data-value', 'wg0');
+
+    // Drag gateway from Resource Catalog onto Slot 0 -> marked invalid and rejected
+    fireEvent.change(screen.getByLabelText('Search resource catalog'), { target: { value: '' } });
+    await user.click(screen.getByRole('tab', { name: /Gateways/i }));
+    const gwBtn = await screen.findByTestId('catalog-gateway-11');
+    fireEvent.dragStart(gwBtn, { dataTransfer });
+    const slot0 = screen.getByTestId('canvas-drop-slot-0');
+    fireEvent.dragOver(slot0, { dataTransfer });
+    expect(slot0).toHaveAttribute('data-drop-state', 'invalid');
+    fireEvent.drop(slot0, { dataTransfer });
+    fireEvent.dragEnd(gwBtn);
+    expect(document.querySelector('#hop-target-0')).toHaveAttribute('data-value', '2');
+
+    // Drag gateway from Resource Catalog onto Drop Slot 2 -> inserts cleanly
+    fireEvent.dragStart(gwBtn, { dataTransfer });
+    const appendSlot = screen.getByTestId('canvas-drop-slot-2');
+    fireEvent.dragOver(appendSlot, { dataTransfer });
+    expect(appendSlot).toHaveAttribute('data-drop-state', 'valid');
+    fireEvent.drop(appendSlot, { dataTransfer });
+    fireEvent.dragEnd(gwBtn);
+
+    expect(document.querySelector('#hop-target-2')).toHaveAttribute('data-value', '11');
+
+    // Remove Hop 2 via × button
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Hop 2' }));
+    expect(screen.queryByTestId('canvas-hop-node-2')).not.toBeInTheDocument();
+  });
+
+  it('automatically scales down long chains on auto-fit, allows manual -/+ zoom, and restores auto-fit via Fit button', async () => {
+    const manyNodes = Array.from({ length: 6 }, (_, idx) =>
+      makeNode({ id: 20 + idx, name: `node-eu-0${idx + 1}`, core_type: 'xray' }),
+    );
+    const sixHopChain: ChainDTO = {
+      id: 42,
+      name: 'long-six-hop-chain',
+      label: 'Long Route',
+      entry_port: 443,
+      egress_mode: 'direct',
+      gateway_id: null,
+      enabled: true,
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+      hops: manyNodes.map((n, idx) => ({
+        id: 100 + idx,
+        hop_order: idx,
+        kind: 'node',
+        node_id: n.id,
+        node_name: n.name,
+        gateway_id: null,
+        gateway_name: '',
+        transit_family: idx === 0 ? 'ipv4' : 'wg0',
+        transit_uuid: '',
+      })),
+    };
+
+    vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: manyNodes });
+    vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: [sixHopChain] });
+    vi.spyOn(chainsApi, 'get').mockResolvedValue(sixHopChain);
+
+    renderChainDetail('/chains/42');
+    await screen.findByRole('heading', { name: 'long-six-hop-chain' });
+
+    // Default container width (1040px) vs 6-hop natural width (~2808px) scales down to 0.45 floor
+    const transformLayer = screen.getByTestId('canvas-transform-layer');
+    expect(transformLayer).toHaveAttribute('data-auto-fit', 'true');
+    const autoScale = Number(transformLayer.getAttribute('data-zoom-scale'));
+    expect(autoScale).toBeLessThan(1);
+    expect(autoScale).toBeGreaterThanOrEqual(0.45);
+    expect(screen.getByTestId('canvas-zoom-readout')).toHaveTextContent(`${Math.round(autoScale * 100)}%`);
+
+    // Clicking + disables auto-fit and increases scale
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in canvas' }));
+    expect(transformLayer).toHaveAttribute('data-auto-fit', 'false');
+    const zoomedInScale = Number(transformLayer.getAttribute('data-zoom-scale'));
+    expect(zoomedInScale).toBeGreaterThan(autoScale);
+
+    // Clicking Fit re-enables auto-fit and returns to autoScale
+    fireEvent.click(screen.getByTestId('canvas-zoom-fit-btn'));
+    expect(transformLayer).toHaveAttribute('data-auto-fit', 'true');
+    expect(Number(transformLayer.getAttribute('data-zoom-scale'))).toBe(autoScale);
+
+    // ResizeObserver container resize updates auto-fit scale dynamically on a 2-hop chain
+    const observers: Array<{ cb: ResizeObserverCallback; targets: Element[] }> = [];
+    const originalRO = globalThis.ResizeObserver;
+    class MockResizeObserver {
+      private entry: { cb: ResizeObserverCallback; targets: Element[] };
+      constructor(cb: ResizeObserverCallback) {
+        this.entry = { cb, targets: [] };
+        observers.push(this.entry);
+      }
+      observe(el: Element) {
+        this.entry.targets.push(el);
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+    globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver;
+    try {
+      vi.spyOn(chainsApi, 'get').mockResolvedValue(SAMPLE_CHAINS[0]!);
+      vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: SAMPLE_NODES });
+      const resizedView = renderChainDetail('/chains/1');
+      await within(resizedView.container).findByRole('heading', { name: 'eu-xhttp-relay' });
+
+      const layer = within(resizedView.container).getByTestId('canvas-transform-layer');
+      const readout = within(resizedView.container).getByTestId('canvas-zoom-readout');
+
+      // Shrink viewport to 760px (< 2-hop natural width 1272px) -> scales down automatically
+      for (const obs of observers) {
+        obs.cb(
+          obs.targets.map((target) => ({
+            target,
+            contentRect: { width: 760, height: 280 } as DOMRectReadOnly,
+          })) as ResizeObserverEntry[],
+          {} as ResizeObserver,
+        );
+      }
+      await waitFor(() => {
+        expect(Number(layer.getAttribute('data-zoom-scale'))).toBeLessThan(0.65);
+      });
+      expect(readout.textContent).toMatch(/^(5[0-9]|6[0-4])%$/);
+      resizedView.unmount();
+    } finally {
+      globalThis.ResizeObserver = originalRO;
+    }
+  });
+
+  it('visualizes skipped relay, healthy RTT, crimson broken-link indicator + error callout directly on the canvas and renders ChainProbeTable below', async () => {
+    const threeHopChain: ChainDTO = {
+      ...SAMPLE_CHAINS[0]!,
+      hops: [
+        ...SAMPLE_CHAINS[0]!.hops,
+        {
+          id: 3,
+          hop_order: 2,
+          kind: 'gateway',
+          node_id: null,
+          node_name: '',
+          gateway_id: 10,
+          gateway_name: 'gw-egress-01',
+          transit_family: 'auto',
+          transit_uuid: '',
+        },
+      ],
+    };
+    const extraGw = makeGateway({ id: 11, name: 'gw-egress-02', protocol: 'vless' });
+    vi.spyOn(gatewaysApi, 'list').mockResolvedValue({ items: [...SAMPLE_GATEWAYS, extraGw] });
+    vi.spyOn(chainsApi, 'get').mockResolvedValue({ ...threeHopChain, gateway_id: 11 });
+
+    const breakProbe: ChainProbeResultDTO = {
+      chain_id: 1,
+      ok: false,
+      error: 'hop 1 connection refused',
+      hops: [
+        {
+          hop_order: 0,
+          from_kind: 'node',
+          from_node_id: 1,
+          from_node_name: 'edge-eu-01',
+          from_gateway_id: null,
+          from_gateway_name: null,
+          to_kind: 'node',
+          to_node_id: 2,
+          to_node_name: 'core-de-02',
+          to_gateway_id: null,
+          to_gateway_name: null,
+          transit_family: 'wg0',
+          target: '10.250.0.2:8444',
+          ok: true,
+          rtt_ms: 4,
+          skipped: true,
+        },
+        {
+          hop_order: 1,
+          from_kind: 'node',
+          from_node_id: 2,
+          from_node_name: 'core-de-02',
+          from_gateway_id: null,
+          from_gateway_name: null,
+          to_kind: 'gateway',
+          to_node_id: null,
+          to_node_name: null,
+          to_gateway_id: 10,
+          to_gateway_name: 'gw-egress-01',
+          transit_family: 'auto',
+          target: '203.0.113.77:443',
+          ok: false,
+          rtt_ms: 0,
+          error: 'Connection refused · dial timeout',
+        },
+      ],
+      gateway_probe: {
+        ok: false,
+        rtt_ms: 0,
+        egress_ip: '',
+        error: 'skipped: upstream failed',
+      },
+    };
+    const probeSpy = vi.spyOn(chainsApi, 'probe').mockResolvedValue(breakProbe);
+
+    renderChainDetail('/chains/1');
+    await screen.findByRole('heading', { name: 'eu-xhttp-relay' });
+
+    // Before first probe: collapsed prompt bar with optional probe URL override
+    expect(screen.getByTestId('chain-probe-prompt-collapsed')).toBeInTheDocument();
+    expect(screen.queryByTestId('chain-probe-table')).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Probe URL override'), {
+      target: { value: 'https://probe.example.com/check' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Probe Chain' }));
+
+    await waitFor(() => {
+      expect(probeSpy).toHaveBeenCalledWith(1, { probe_url: 'https://probe.example.com/check' });
+    });
+
+    // Edge 1: Skipped relay muted pill
+    expect(await screen.findByTestId('canvas-edge-pill-1')).toHaveTextContent('Skipped · —');
+
+    // Edge 2: Crimson broken-link indicator (✕ badge) + concise error callout directly below link
+    expect(screen.getByTestId('canvas-edge-break-2')).toBeInTheDocument();
+    expect(screen.getByTestId('canvas-edge-error-2')).toHaveTextContent('Connection refused · dial timeout');
+
+    // Failing Hop 2 card gets crimson fail state + badge
+    expect(screen.getByTestId('canvas-hop-node-2')).toHaveAttribute('data-probe-state', 'fail');
+    expect(screen.getByTestId('canvas-hop-probe-fail-2')).toBeInTheDocument();
+
+    // Downstream egress marked skipped
+    expect(screen.getByTestId('canvas-egress-node')).toHaveAttribute('data-probe-state', 'skipped');
+
+    // Stepwise ChainProbeTable expanded below canvas
+    expect(screen.getByTestId('chain-probe-table')).toBeInTheDocument();
+    expect(screen.getByTestId('probe-row-rtt-hop-edge-0')).toHaveTextContent('—');
+
+    // Clearing probe restores collapsed prompt
+    fireEvent.click(screen.getByRole('button', { name: 'Clear probe results for eu-xhttp-relay' }));
+    expect(screen.getByTestId('chain-probe-prompt-collapsed')).toBeInTheDocument();
+  });
+
+  it('preserves draft on 502 rollback in create mode, validates strict Entry Port, and navigates to /chains/:id on 201', async () => {
+    const createSpy = vi
+      .spyOn(chainsApi, 'create')
+      .mockRejectedValueOnce(
+        new ApiError({
+          status: 502,
+          code: 'reconcile_failed',
+          error: 'cluster reconcile failed',
+        }),
+      )
+      .mockResolvedValueOnce({
+        id: 7,
+        name: 'new-direct-chain',
+        label: 'New Direct',
+        entry_port: 2443,
+        egress_mode: 'direct',
+        gateway_id: null,
+        enabled: true,
+        hops: [
+          {
+            id: 10,
+            hop_order: 0,
+            kind: 'node',
+            node_id: 2,
+            node_name: 'core-de-02',
+            gateway_id: null,
+            gateway_name: '',
+            transit_family: 'ipv4',
+            transit_uuid: '',
+          },
+        ],
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+      });
+    vi.spyOn(chainsApi, 'get').mockResolvedValue({
+      id: 7,
+      name: 'new-direct-chain',
+      label: 'New Direct',
+      entry_port: 2443,
+      egress_mode: 'direct',
+      gateway_id: null,
+      enabled: true,
+      hops: [
+        {
+          id: 10,
+          hop_order: 0,
+          kind: 'node',
+          node_id: 2,
+          node_name: 'core-de-02',
+          gateway_id: null,
+          gateway_name: '',
+          transit_family: 'ipv4',
+          transit_uuid: '',
+        },
+      ],
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+    });
+
+    const { container } = renderChainDetail('/chains/new');
+    await screen.findByRole('heading', { name: 'Create Chain' });
+    expect(container.textContent).not.toMatch(FORBIDDEN_DEV_JARGON_RE);
+
+    // Deferred name required error until blur
+    const nameInput = screen.getByLabelText(/Chain Name/i);
+    expect(nameInput).not.toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('button', { name: 'Save & Apply' })).toBeDisabled();
+    fireEvent.blur(nameInput);
+    expect(nameInput).toHaveAttribute('aria-invalid', 'true');
+
+    // Fill name & label
+    fireEvent.change(nameInput, { target: { value: 'new-direct-chain' } });
+    fireEvent.change(screen.getByLabelText(/Display Label/i), { target: { value: 'New Direct' } });
+
+    // Strict port validation rejects 1e3 and empty string
+    const portInput = screen.getByLabelText(/Entry Port/i);
+    fireEvent.change(portInput, { target: { value: '1e3' } });
+    expect(screen.getByRole('button', { name: 'Save & Apply' })).toBeDisabled();
+    fireEvent.change(portInput, { target: { value: '' } });
+    expect(screen.getByRole('button', { name: 'Save & Apply' })).toBeDisabled();
+    fireEvent.change(portInput, { target: { value: '2443' } });
+    expect(screen.getByRole('button', { name: 'Save & Apply' })).toBeEnabled();
+
+    // First submit returns 502 with rollback detail and preserves draft
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Apply' }));
+    expect(await screen.findByText('cluster reconcile failed')).toBeInTheDocument();
+    expect(screen.getByText(/Rollback confirmed: database changes were reverted/i)).toBeInTheDocument();
+    expect(nameInput).toHaveValue('new-direct-chain');
+
+    // Retry succeeds -> navigates to /chains/7
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Apply' }));
+    await waitFor(() => {
+      expect(createSpy).toHaveBeenCalledTimes(2);
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('detail-pathname')).toHaveTextContent('/chains/7');
+    });
+  });
+
+  it('handles HAProxy-only eligibility and invalid/404 chain IDs cleanly', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [SAMPLE_NODES[0]!] });
+
+    const createView = renderChainDetail('/chains/new');
+    await screen.findByRole('heading', { name: 'Create Chain' });
+    const hop0Target = document.querySelector('#hop-target-0') as HTMLElement;
+    expect(hop0Target).toHaveAttribute('data-value', '');
+    const opts = await getRadixSelectOptions(user, hop0Target);
+    expect(opts.find((o) => o.value === '1')?.disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Save & Apply' })).toBeDisabled();
+    createView.unmount();
+
+    const invalidView = renderChainDetail('/chains/not-a-number');
+    expect(await screen.findByText('Invalid chain ID')).toBeInTheDocument();
+    invalidView.unmount();
+
+    vi.spyOn(chainsApi, 'get').mockRejectedValue(
+      new ApiError({ status: 404, code: 'not_found', error: 'chain not found' }),
+    );
+    renderChainDetail('/chains/999');
+    expect(
+      await screen.findByText('Chain #999 does not exist or has already been removed.'),
+    ).toBeInTheDocument();
+  });
+});

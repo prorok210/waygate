@@ -1,6 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom';
 import { Skeleton } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { I18nKey } from '@/i18n';
@@ -11,9 +10,7 @@ import {
   useAuth,
   type AuthStatus,
 } from '@/modules/auth';
-import { CreateChainDialog, chainsQueries } from '@/modules/chains';
-import { gatewaysQueries } from '@/modules/gateways';
-import { AddNodeDrawer, nodesKeys, nodesQueries } from '@/modules/nodes';
+import { AddNodeDrawer } from '@/modules/nodes';
 import { normalizePath } from '@/modules/shell';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { SignInPage } from '@/pages/SignInPage';
@@ -27,6 +24,9 @@ const NodeDetailPage = lazy(() =>
 const GatewaysPage = lazy(() => import('@/pages/GatewaysPage').then((m) => ({ default: m.GatewaysPage })));
 const ProvidersPage = lazy(() => import('@/pages/ProvidersPage').then((m) => ({ default: m.ProvidersPage })));
 const ChainsPage = lazy(() => import('@/pages/ChainsPage').then((m) => ({ default: m.ChainsPage })));
+const ChainDetailPage = lazy(() =>
+  import('@/pages/ChainDetailPage').then((m) => ({ default: m.ChainDetailPage })),
+);
 const UsersPage = lazy(() => import('@/pages/UsersPage').then((m) => ({ default: m.UsersPage })));
 const UserDetailPage = lazy(() =>
   import('@/pages/UserDetailPage').then((m) => ({ default: m.UserDetailPage })),
@@ -84,6 +84,7 @@ function resolveDocumentTitleKey(authStatus: AuthStatus, pathname: string): I18n
   if (norm === '/providers') return 'nav.providers';
   if (norm === '/chains') return 'nav.chains';
   if (norm === '/chains/new') return 'nav.createChain';
+  if (norm.startsWith('/chains/')) return 'chains.titleDetail';
   if (norm === '/users') return 'nav.users';
   if (norm.startsWith('/users/')) return 'nav.titleUserDetail';
   if (norm === '/subscriptions') return 'nav.subscriptions';
@@ -131,75 +132,16 @@ function NodesInventoryRoute() {
   );
 }
 
-function ChainsRoute() {
-  const location = useLocation();
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const [searchParams, setSearchParams] = useSearchParams();
-
-  const isNewRoute = normalizePath(location.pathname) === '/chains/new';
-  const actionNew = searchParams.get('action') === 'new';
-  const createRequested = isNewRoute || actionNew;
-
-  const nodesQuery = useQuery({
-    ...nodesQueries.list(),
-    enabled: createRequested,
-  });
-
-  const gatewaysQuery = useQuery({
-    ...gatewaysQueries.list(),
-    enabled: createRequested,
-  });
-
-  const chainsQuery = useQuery({
-    ...chainsQueries.list(),
-    enabled: createRequested,
-  });
-
-  const modalOpen =
-    createRequested && !nodesQuery.isLoading && !gatewaysQuery.isLoading && !chainsQuery.isLoading;
-
-  const handleOpenChange = useCallback(
-    (open: boolean) => {
-      if (open) return;
-      if (isNewRoute) {
-        navigate('/chains', { replace: true });
-        return;
-      }
-      if (actionNew) {
-        const next = new URLSearchParams(searchParams);
-        next.delete('action');
-        setSearchParams(next, { replace: true });
-      }
-    },
-    [isNewRoute, actionNew, navigate, searchParams, setSearchParams],
-  );
-
-  const handleSuccess = useCallback(
-    (saved: { id: number }) => {
-      navigate(`/chains?chain=${saved.id}`, { replace: true });
-    },
-    [navigate],
-  );
-
-  const handleClusterMutated = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
-  }, [queryClient]);
-
-  return (
-    <>
-      <ChainsPage />
-      <CreateChainDialog
-        open={modalOpen}
-        onOpenChange={handleOpenChange}
-        nodes={nodesQuery.data?.items ?? []}
-        gateways={gatewaysQuery.data?.items ?? []}
-        existingChains={chainsQuery.data?.items ?? []}
-        onSuccess={handleSuccess}
-        onClusterMutated={handleClusterMutated}
-      />
-    </>
-  );
+function ChainsInventoryRoute() {
+  const [searchParams] = useSearchParams();
+  if (searchParams.get('action') === 'new') {
+    return <Navigate to="/chains/new" replace />;
+  }
+  const chainParam = searchParams.get('chain');
+  if (chainParam && /^\d+$/.test(chainParam)) {
+    return <Navigate to={`/chains/${chainParam}`} replace />;
+  }
+  return <ChainsPage />;
 }
 
 function AuthReturnRedirect() {
@@ -264,8 +206,9 @@ export function AuthenticatedRoutes() {
         <Route path="/cores" element={<Navigate to="/settings?tab=core" replace />} />
         <Route path="/gateways" element={<GatewaysPage />} />
         <Route path="/providers" element={<ProvidersPage />} />
-        <Route path="/chains" element={<ChainsRoute />} />
-        <Route path="/chains/new" element={<ChainsRoute />} />
+        <Route path="/chains" element={<ChainsInventoryRoute />} />
+        <Route path="/chains/new" element={<ChainDetailPage mode="create" />} />
+        <Route path="/chains/:id" element={<ChainDetailPage mode="edit" />} />
         <Route path="/users" element={<UsersPage />} />
         <Route path="/users/:id" element={<UserDetailPage />} />
         <Route path="/subscriptions" element={<SubscriptionsPage />} />

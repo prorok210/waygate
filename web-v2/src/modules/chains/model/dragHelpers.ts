@@ -1,8 +1,41 @@
 import type { ChainHopKind, NodeDTO } from '@/api/types';
 import type { ChainDraft, ChainHopDraft, PuzzleDragPayload } from './chainDraft';
-import { getNodeCoreType } from './chainDraft';
+import { MAX_CHAIN_HOPS, getNodeCoreType } from './chainDraft';
 
 export const PUZZLE_MIME = 'application/x-waygate-puzzle';
+
+export function computeSlotReorderTarget(fromIdx: number, slotIdx: number, totalHops: number): number | null {
+  if (fromIdx < 0 || fromIdx >= totalHops) return null;
+  if (slotIdx === fromIdx || slotIdx === fromIdx + 1) return null;
+  const target = slotIdx > fromIdx ? slotIdx - 1 : slotIdx;
+  if (target < 0 || target >= totalHops || target === fromIdx) return null;
+  return target;
+}
+
+export function validateCatalogInsert(
+  kind: ChainHopKind,
+  id: number,
+  targetIdx: number,
+  draft: ChainDraft,
+): string | null {
+  if (draft.hops.length >= MAX_CHAIN_HOPS) {
+    return `Maximum ${MAX_CHAIN_HOPS} hops reached.`;
+  }
+  if (kind === 'gateway') {
+    if (targetIdx === 0) return 'Hop 0 must be a managed node.';
+    if (draft.hops.some((h) => h.kind === 'gateway' && h.gatewayId === id)) {
+      return 'Gateway is already used in this chain.';
+    }
+    if (draft.egressMode === 'gateway' && draft.gatewayId === id) {
+      return 'Gateway is already selected as chain egress.';
+    }
+    return null;
+  }
+  if (draft.hops.some((h) => h.kind === 'node' && h.nodeId === id)) {
+    return 'Node is already used in this chain.';
+  }
+  return null;
+}
 
 export function parseDragPayload(
   getData: ((type: string) => string) | undefined,
