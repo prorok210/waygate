@@ -113,13 +113,17 @@ export type SubscriptionIpSource =
   | null
   | undefined;
 
+function isStringList(value: unknown): value is readonly string[] {
+  return Array.isArray(value);
+}
+
 function appendIpTokens(
   raw: string | readonly string[] | null | undefined,
   out: string[],
   seen: Set<string>,
 ) {
   if (!raw) return;
-  const parts = Array.isArray(raw) ? raw : [raw];
+  const parts = isStringList(raw) ? raw : [raw];
   for (const part of parts) {
     if (typeof part !== 'string') continue;
     for (const token of part.split(/[,;\s]+/)) {
@@ -144,7 +148,7 @@ export function extractSubscriptionOnlineIps(sub: SubscriptionIpSource): string[
   const ips: string[] = [];
   const seen = new Set<string>();
 
-  if (typeof sub === 'string' || Array.isArray(sub)) {
+  if (typeof sub === 'string' || isStringList(sub)) {
     appendIpTokens(sub, ips, seen);
     return ips;
   }
