@@ -418,6 +418,106 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
     expect(screen.getByTestId('chain-probe-prompt-collapsed')).toBeInTheDocument();
   });
 
+  it('suppresses stale probe overlays and probe table when draft topology is edited and clears them on save', async () => {
+    const threeHopChain: ChainDTO = {
+      ...SAMPLE_CHAINS[0]!,
+      gateway_id: 11,
+      hops: [
+        ...SAMPLE_CHAINS[0]!.hops,
+        {
+          id: 3,
+          hop_order: 2,
+          kind: 'gateway',
+          node_id: null,
+          node_name: '',
+          gateway_id: 10,
+          gateway_name: 'gw-egress-01',
+          transit_family: 'auto',
+          transit_uuid: '',
+        },
+      ],
+    };
+    const extraGw = makeGateway({ id: 11, name: 'gw-egress-02', protocol: 'vless' });
+    vi.spyOn(gatewaysApi, 'list').mockResolvedValue({ items: [...SAMPLE_GATEWAYS, extraGw] });
+    vi.spyOn(chainsApi, 'get').mockResolvedValue(threeHopChain);
+    vi.spyOn(chainsApi, 'probe').mockResolvedValue({
+      chain_id: 1,
+      ok: false,
+      error: 'hop 1 connection refused',
+      hops: [
+        {
+          hop_order: 0,
+          from_kind: 'node',
+          from_node_id: 1,
+          from_node_name: 'edge-eu-01',
+          from_gateway_id: null,
+          from_gateway_name: null,
+          to_kind: 'node',
+          to_node_id: 2,
+          to_node_name: 'core-de-02',
+          to_gateway_id: null,
+          to_gateway_name: null,
+          transit_family: 'wg0',
+          target: '10.250.0.2:8444',
+          ok: true,
+          rtt_ms: 4,
+          skipped: true,
+        },
+        {
+          hop_order: 1,
+          from_kind: 'node',
+          from_node_id: 2,
+          from_node_name: 'core-de-02',
+          from_gateway_id: null,
+          from_gateway_name: null,
+          to_kind: 'gateway',
+          to_node_id: null,
+          to_node_name: null,
+          to_gateway_id: 10,
+          to_gateway_name: 'gw-egress-01',
+          transit_family: 'auto',
+          target: '203.0.113.77:443',
+          ok: false,
+          rtt_ms: 0,
+          error: 'Connection refused · dial timeout',
+        },
+      ],
+    });
+    const savedTwoHopChain: ChainDTO = {
+      ...SAMPLE_CHAINS[0]!,
+      gateway_id: 11,
+      updated_at: '2026-02-02T00:00:00Z',
+    };
+    const patchSpy = vi.spyOn(chainsApi, 'patch').mockResolvedValue(savedTwoHopChain);
+
+    renderChainDetail('/chains/1');
+    await screen.findByRole('heading', { name: 'eu-xhttp-relay' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Probe Chain' }));
+    expect(await screen.findByTestId('canvas-edge-break-2')).toBeInTheDocument();
+    expect(screen.getByTestId('canvas-edge-error-2')).toHaveTextContent('Connection refused · dial timeout');
+    expect(screen.getByTestId('canvas-hop-probe-fail-2')).toBeInTheDocument();
+    expect(screen.getByTestId('chain-probe-table')).toBeInTheDocument();
+
+    // Removing Hop 2 marks draft dirty -> stale break overlay, error banner, and probe table disappear immediately
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Hop 2' }));
+    expect(screen.queryByTestId('canvas-edge-break-2')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('canvas-edge-error-2')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('canvas-hop-probe-fail-2')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Connection refused · dial timeout/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('chain-probe-table')).not.toBeInTheDocument();
+    expect(screen.getByTestId('chain-probe-prompt-collapsed')).toBeInTheDocument();
+    expect(screen.getByTestId('canvas-hop-node-1')).toHaveAttribute('data-probe-state', 'idle');
+
+    // Saving modified topology clears stored probe state so stale failures never snap back after Save & Apply
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Apply' }));
+    await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByText('Modified (Unsaved)')).not.toBeInTheDocument());
+    expect(screen.queryByTestId('chain-probe-table')).not.toBeInTheDocument();
+    expect(screen.getByTestId('chain-probe-prompt-collapsed')).toBeInTheDocument();
+    expect(screen.getByTestId('canvas-hop-node-1')).toHaveAttribute('data-probe-state', 'idle');
+  });
+
   it('preserves draft on 502 rollback in create mode, validates strict Entry Port, and navigates to /chains/:id on 201', async () => {
     const createSpy = vi
       .spyOn(chainsApi, 'create')

@@ -65,6 +65,8 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
     ? !nodesQuery.isLoading && !gatewaysQuery.isLoading
     : Boolean(chain) && !nodesQuery.isLoading && !gatewaysQuery.isLoading;
 
+  const probes = useChainProbes();
+
   const builder = useChainBuilder({
     ready,
     nodes,
@@ -72,14 +74,13 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
     existingChains,
     initialChain: chain,
     onSuccess: (saved) => {
+      probes.clearProbe(saved.id);
       if (isCreate) void navigate(`/chains/${saved.id}`, { replace: true });
     },
     onClusterMutated: () => {
       void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
     },
   });
-
-  const probes = useChainProbes();
 
   const deleteMutation = useChainDelete({
     onDeleted: () => {
@@ -171,6 +172,8 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
 
   const activeProbeResult = chain ? (probes.probeResultsByChainId[chain.id] ?? null) : null;
   const activeProbeError = chain ? (probes.probeErrorByChainId[chain.id] ?? null) : null;
+  const visibleProbeResult = builder.isDirty ? null : activeProbeResult;
+  const visibleProbeError = builder.isDirty ? null : activeProbeError;
   const isProbing = chain ? probes.probingChainIds.has(chain.id) : false;
 
   const hopCountLabel =
@@ -334,7 +337,7 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
             analysis={builder.analysis}
             nodes={nodes}
             gateways={gateways}
-            probeResult={activeProbeResult}
+            probeResult={visibleProbeResult}
             probing={isProbing}
             draggingHopIdx={builder.draggingHopIdx}
             isDragging={builder.isDragging}
@@ -361,8 +364,8 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
           chain={chain}
           nodes={nodes}
           gateways={gateways}
-          probeResult={activeProbeResult}
-          probeError={activeProbeError}
+          probeResult={visibleProbeResult}
+          probeError={visibleProbeError}
           probeUrl={probeUrl}
           onProbeUrlChange={setProbeUrl}
         />
