@@ -11,6 +11,7 @@ import type {
   TOTPSetupResponse,
 } from '../../src/api/types';
 import { generateTotpCode } from '../fixtures/auth';
+import { expectRadixSelectValue, selectRadixOption } from '../fixtures/radix-select';
 import {
   RFC_GATEWAY_IPS,
   RFC_NODES,
@@ -456,7 +457,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S03.2 seeded cluster displays 4 KPI cards matching seeded fleet and subscription counts', async ({
+    test('S03.2 seeded cluster displays 5 KPI cards matching seeded fleet, traffic, and subscription counts', async ({
       page,
       api,
       harness,
@@ -468,6 +469,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.goto(`${harness.baseURL}/`);
       await expect(page.getByText('Active Nodes', { exact: true })).toBeVisible();
       await expect(page.getByText('Cluster Throughput', { exact: true })).toBeVisible();
+      await expect(page.getByText('Total Traffic', { exact: true })).toBeVisible();
       await expect(page.getByText('Active Subscriptions', { exact: true })).toBeVisible();
       await expect(page.getByText('Alerts & Attention', { exact: true })).toBeVisible();
       await expect(
@@ -565,7 +567,8 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       expect(requests.some((r) => r.path === '/agent/v1/core/config' && r.method === 'PUT')).toBe(true);
       expect(requests.some((r) => r.path === '/agent/v1/core/restart' && r.method === 'POST')).toBe(true);
 
-      await fleetRow.getByRole('link', { name: `Inspect ${seeded.node.name}` }).click();
+      // Clicking the fleet node card itself navigates to Node Detail (no standalone ↗ Inspect button)
+      await fleetRow.click();
       await expect(page).toHaveURL(new RegExp(`/nodes/${seeded.node.id}`));
       assertNoErrors();
     });
@@ -585,11 +588,11 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/`);
-      const expandBtn = page.getByRole('button', { name: 'Expand navigation labels' });
+      const expandBtn = page.getByRole('button', { name: 'Expand sidebar' });
       await expect(expandBtn).toHaveAttribute('aria-expanded', 'false');
       await expandBtn.click();
 
-      const collapseBtn = page.getByRole('button', { name: 'Collapse navigation labels' });
+      const collapseBtn = page.getByRole('button', { name: 'Collapse sidebar' });
       await expect(collapseBtn).toHaveAttribute('aria-expanded', 'true');
 
       await page.getByRole('link', { name: 'Chains', exact: true }).click();
@@ -1154,11 +1157,11 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/gateways`);
-      await page.getByLabel('Filter by protocol').selectOption('socks');
+      await selectRadixOption(page, page.getByLabel('Filter by protocol'), 'socks');
       await expect(page.locator('table').getByText('alpha-socks')).toBeVisible();
       await expect(page.getByText('beta-http')).toHaveCount(0);
 
-      await page.getByLabel('Filter by protocol').selectOption('all');
+      await selectRadixOption(page, page.getByLabel('Filter by protocol'), 'all');
       await page.getByLabel('Search gateways').fill('beta');
       await expect(page.locator('table').getByText('beta-http')).toBeVisible();
       await expect(page.getByText('alpha-socks')).toHaveCount(0);
@@ -1200,7 +1203,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(row.getByText('Not Probed')).toBeVisible();
 
       await row.getByRole('button', { name: 'Probe', exact: true }).click();
-      await page.locator('#probe-node-select').selectOption(String(node.id));
+      await selectRadixOption(page, page.locator('#probe-node-select'), String(node.id));
       await page.locator('#probe-url-input').fill(RFC_PROBE_URL);
       await page.getByRole('button', { name: 'Run Probe' }).click();
 
@@ -1228,8 +1231,8 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.goto(`${harness.baseURL}/providers`);
       await page.getByRole('button', { name: 'Add Provider' }).first().click();
 
-      await page.locator('#add-prov-category').selectOption('vm');
-      await page.locator('#add-prov-kind').selectOption('manual');
+      await selectRadixOption(page, page.locator('#add-prov-category'), 'vm');
+      await selectRadixOption(page, page.locator('#add-prov-kind'), 'manual');
       const provName = uniqueSuffix('vm-manual');
       await page.locator('#add-prov-name').fill(provName);
       await page.getByRole('button', { name: 'Create Provider' }).click();
@@ -1249,8 +1252,8 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.goto(`${harness.baseURL}/providers`);
       await page.getByRole('button', { name: 'Add Provider' }).first().click();
-      await page.locator('#add-prov-category').selectOption('dns');
-      await page.locator('#add-prov-kind').selectOption('cloudflare');
+      await selectRadixOption(page, page.locator('#add-prov-category'), 'dns');
+      await selectRadixOption(page, page.locator('#add-prov-kind'), 'cloudflare');
 
       const dnsName = uniqueSuffix('dns-cf');
       await page.locator('#add-prov-name').fill(dnsName);
@@ -1364,7 +1367,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await resetState();
     });
 
-    test('S06.1 renders chains inventory and flat TransitPatchbay with Client Termination accent', async ({
+    test('S06.1 renders chains inventory and Chain Detail canvas with Client Termination accent', async ({
       page,
       api,
       harness,
@@ -1387,15 +1390,18 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.goto(`${harness.baseURL}/chains`);
       await expect(page.locator('table').getByText(chain.name)).toBeVisible();
-      const patchbay = page.getByTestId('transit-patchbay');
-      await expect(patchbay).toBeVisible();
-      await expect(patchbay.getByTestId('hop-capsule-0')).toBeVisible();
-      await expect(patchbay.getByTestId('hop-capsule-1')).toBeVisible();
-      await expect(patchbay.getByTestId('terminating-top-accent')).toBeVisible();
+      await page.locator('tr', { hasText: chain.name }).click();
+      await expect(page).toHaveURL(new RegExp(`/chains/${chain.id}$`));
+
+      const canvas = page.getByTestId('chain-canvas-section');
+      await expect(canvas).toBeVisible();
+      await expect(canvas.getByTestId('canvas-hop-node-0')).toBeVisible();
+      await expect(canvas.getByTestId('canvas-hop-node-1')).toBeVisible();
+      await expect(canvas.getByTestId('terminating-top-accent')).toBeVisible();
       assertNoErrors();
     });
 
-    test('S06.2 deep-link /chains?chain=:id selects chain and switching updates URL', async ({
+    test('S06.2 deep-link /chains?chain=:id redirects to /chains/:id and row click opens chain detail', async ({
       page,
       api,
       harness,
@@ -1415,10 +1421,14 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/chains?chain=${c2.id}`);
-      await expect(page.getByTestId('transit-patchbay')).toContainText(c2.name);
+      await expect(page).toHaveURL(new RegExp(`/chains/${c2.id}$`));
+      await expect(page.getByRole('heading', { level: 1, name: c2.name })).toBeVisible();
 
+      await page.locator('nav[aria-label="Breadcrumb"]').getByRole('link', { name: 'Chains' }).click();
+      await expect(page).toHaveURL(/\/chains$/);
       await page.locator('tr', { hasText: c1.name }).click();
-      await expect(page).toHaveURL(new RegExp(`chain=${c1.id}`));
+      await expect(page).toHaveURL(new RegExp(`/chains/${c1.id}$`));
+      await expect(page.getByRole('heading', { level: 1, name: c1.name })).toBeVisible();
       assertNoErrors();
     });
 
@@ -1449,7 +1459,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S06.4 edits existing chain label and entry port via modal and reconciles agent', async ({
+    test('S06.4 edits existing chain label and entry port on Chain Detail and reconciles agent', async ({
       page,
       api,
       harness,
@@ -1468,12 +1478,17 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.goto(`${harness.baseURL}/chains`);
       await page
         .locator('tr', { hasText: chain.name })
-        .getByRole('button', { name: 'Edit', exact: true })
+        .getByRole('button', { name: `More actions for ${chain.name}` })
         .click();
+      await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+      await expect(page).toHaveURL(new RegExp(`/chains/${chain.id}$`));
+
       await page.locator('#chain-label-input').fill('Updated Route Label');
       await page.locator('#chain-entry-port-input').fill('2443');
-      await page.getByRole('button', { name: 'Save & Reconcile' }).click();
+      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await expect(page.getByText(`Chain "${chain.name}" updated`)).toBeVisible();
 
+      await page.locator('nav[aria-label="Breadcrumb"]').getByRole('link', { name: 'Chains' }).click();
       await expect(page.locator('table').getByText('Updated Route Label')).toBeVisible();
       await expect(page.locator('table').getByText(':2443')).toBeVisible();
       const reqs = await mockAgent.getRequests();
@@ -1481,7 +1496,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S06.5 Probe Selected populates ChainProbeTable with RTT and egress IP', async ({
+    test('S06.5 Probe Chain on Chain Detail populates ChainProbeTable with RTT and egress IP', async ({
       page,
       api,
       harness,
@@ -1493,7 +1508,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       );
       const exit = await apiSeed.createNode(api, harness.agentAddr);
       const gw = await apiSeed.createGateway(api, 'socks');
-      await apiSeed.createChain(
+      const chain = await apiSeed.createChain(
         api,
         [
           { hop_order: 0, kind: 'node', node_id: relay.id, transit_family: 'ipv4' },
@@ -1503,7 +1518,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       );
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${harness.baseURL}/chains`);
+      await page.goto(`${harness.baseURL}/chains/${chain.id}`);
       const probeBtns = page.getByRole('button', { name: 'Probe Chain' });
       await expect(probeBtns).toHaveCount(1);
       await probeBtns.click();
@@ -1540,26 +1555,30 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
     });
   });
 
-  test.describe.serial('S06b — Create Chain Modal', () => {
+  test.describe.serial('S06b — Create Chain Canvas (/chains/new)', () => {
     test.beforeEach(async ({ resetState }) => {
       await resetState();
     });
 
-    test('S06b.1 creates 1-hop Xray direct chain via CreateChainModal', async ({ page, api, harness }) => {
+    test('S06b.1 creates 1-hop Xray direct chain via /chains/new canvas', async ({ page, api, harness }) => {
       const assertNoErrors = attachPageErrorGuards(page);
       const node = await apiSeed.createNode(api, harness.agentAddr);
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/chains`);
       await page.getByRole('button', { name: 'Create Chain' }).first().click();
+      await expect(page).toHaveURL(/\/chains\/new$/);
 
       const chainName = uniqueSuffix('direct-1hop');
       await page.locator('#chain-name-input').fill(chainName);
       await page.locator('#chain-label-input').fill('Single Xray Direct');
       await page.locator('#chain-entry-port-input').fill('443');
-      await page.locator('#hop-target-0').selectOption(String(node.id));
-      await page.getByRole('button', { name: 'Create & Reconcile' }).click();
+      await selectRadixOption(page, page.locator('#hop-target-0'), String(node.id));
+      await page.getByRole('button', { name: 'Save & Apply' }).click();
 
+      await expect(page).toHaveURL(/\/chains\/\d+$/);
+      await expect(page.getByRole('heading', { level: 1, name: chainName })).toBeVisible();
+      await page.locator('nav[aria-label="Breadcrumb"]').getByRole('link', { name: 'Chains' }).click();
       await expect(page.locator('table').getByText(chainName)).toBeVisible();
       assertNoErrors();
     });
@@ -1580,20 +1599,23 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.goto(`${harness.baseURL}/chains`);
       await page.getByRole('button', { name: 'Create Chain' }).first().click();
+      await expect(page).toHaveURL(/\/chains\/new$/);
 
       const chainName = uniqueSuffix('relay-wg0-gw');
       await page.locator('#chain-name-input').fill(chainName);
       await page.getByRole('button', { name: 'Add Hop' }).click();
-      await page.locator('#hop-target-0').selectOption('');
-      await page.locator('#hop-target-1').selectOption('');
-      await page.locator('#hop-target-0').selectOption(String(relay.id));
-      await page.locator('#hop-target-1').selectOption(String(exit.id));
-      await page.locator('#hop-transit-1').selectOption('wg0');
+      await selectRadixOption(page, page.locator('#hop-target-0'), '');
+      await selectRadixOption(page, page.locator('#hop-target-1'), '');
+      await selectRadixOption(page, page.locator('#hop-target-0'), String(relay.id));
+      await selectRadixOption(page, page.locator('#hop-target-1'), String(exit.id));
+      await selectRadixOption(page, page.locator('#hop-transit-1'), 'wg0');
 
       await page.getByRole('group', { name: 'Egress Mode' }).getByRole('button', { name: 'Gateway' }).click();
-      await page.locator('#chain-egress-gateway-select').selectOption(String(gw.id));
-      await page.getByRole('button', { name: 'Create & Reconcile' }).click();
+      await selectRadixOption(page, page.locator('#chain-egress-gateway-select'), String(gw.id));
+      await page.getByRole('button', { name: 'Save & Apply' }).click();
 
+      await expect(page).toHaveURL(/\/chains\/\d+$/);
+      await page.locator('nav[aria-label="Breadcrumb"]').getByRole('link', { name: 'Chains' }).click();
       await expect(page.locator('table').getByText(chainName)).toBeVisible();
       assertNoErrors();
     });
@@ -1625,22 +1647,25 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.goto(`${isolated.baseURL}/chains`);
       await page.getByRole('button', { name: 'Create Chain' }).first().click();
+      await expect(page).toHaveURL(/\/chains\/new$/);
 
       const chainName = uniqueSuffix('node-gw-node');
       await page.locator('#chain-name-input').fill(chainName);
-      await page.locator('#hop-target-0').selectOption(String(n1.id));
+      await selectRadixOption(page, page.locator('#hop-target-0'), String(n1.id));
       await page.getByRole('button', { name: 'Add Hop' }).click();
-      await page.locator('#hop-kind-1').selectOption('gateway');
-      await page.locator('#hop-target-1').selectOption(String(gw.id));
+      await page.getByTestId('hop-kind-1-gateway').click();
+      await selectRadixOption(page, page.locator('#hop-target-1'), String(gw.id));
       await page.getByRole('button', { name: 'Add Hop' }).click();
-      await page.locator('#hop-target-2').selectOption(String(n2.id));
+      await selectRadixOption(page, page.locator('#hop-target-2'), String(n2.id));
 
-      await page.getByRole('button', { name: 'Create & Reconcile' }).click();
+      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await expect(page).toHaveURL(/\/chains\/\d+$/);
+      await page.locator('nav[aria-label="Breadcrumb"]').getByRole('link', { name: 'Chains' }).click();
       await expect(page.locator('table').getByText(chainName)).toBeVisible();
       assertNoErrors();
     });
 
-    test('S06b.4 reorders hops with Up/Down controls and removes extra hop', async ({
+    test('S06b.4 reorders hops with Left/Right controls and removes extra hop', async ({
       page,
       api,
       harness,
@@ -1655,25 +1680,26 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.goto(`${harness.baseURL}/chains`);
       await page.getByRole('button', { name: 'Create Chain' }).first().click();
+      await expect(page).toHaveURL(/\/chains\/new$/);
 
       await page.getByRole('button', { name: 'Add Hop' }).click();
-      await page.locator('#hop-target-0').selectOption('');
-      await page.locator('#hop-target-1').selectOption('');
-      await page.locator('#hop-target-0').selectOption(String(relay.id));
-      await page.locator('#hop-target-1').selectOption(String(exit.id));
-      await page.getByRole('button', { name: 'Move Hop 0 down' }).click();
+      await selectRadixOption(page, page.locator('#hop-target-0'), '');
+      await selectRadixOption(page, page.locator('#hop-target-1'), '');
+      await selectRadixOption(page, page.locator('#hop-target-0'), String(relay.id));
+      await selectRadixOption(page, page.locator('#hop-target-1'), String(exit.id));
+      await page.getByRole('button', { name: 'Move Hop 0 right' }).click();
 
-      await expect(page.locator('#hop-target-0')).toHaveValue(String(exit.id));
-      await expect(page.locator('#hop-target-1')).toHaveValue(String(relay.id));
+      await expectRadixSelectValue(page.locator('#hop-target-0'), String(exit.id));
+      await expectRadixSelectValue(page.locator('#hop-target-1'), String(relay.id));
 
-      await page.getByRole('button', { name: 'Move Hop 1 up' }).click();
-      await expect(page.locator('#hop-target-0')).toHaveValue(String(relay.id));
-      await expect(page.locator('#hop-target-1')).toHaveValue(String(exit.id));
+      await page.getByRole('button', { name: 'Move Hop 1 left' }).click();
+      await expectRadixSelectValue(page.locator('#hop-target-0'), String(relay.id));
+      await expectRadixSelectValue(page.locator('#hop-target-1'), String(exit.id));
 
       await page.getByRole('button', { name: 'Add Hop' }).click();
-      await expect(page.getByTestId('hop-builder-row-2')).toBeVisible();
+      await expect(page.getByTestId('canvas-hop-node-2')).toBeVisible();
       await page.getByRole('button', { name: 'Remove Hop 2' }).click();
-      await expect(page.getByTestId('hop-builder-row-2')).toHaveCount(0);
+      await expect(page.getByTestId('canvas-hop-node-2')).toHaveCount(0);
       assertNoErrors();
     });
 
@@ -1684,17 +1710,20 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.goto(`${harness.baseURL}/chains`);
       await page.getByRole('button', { name: 'Create Chain' }).first().click();
+      await expect(page).toHaveURL(/\/chains\/new$/);
 
       const chainName = uniqueSuffix('blackhole-chain');
       await page.locator('#chain-name-input').fill(chainName);
-      await page.locator('#hop-target-0').selectOption(String(node.id));
+      await selectRadixOption(page, page.locator('#hop-target-0'), String(node.id));
       await page
         .getByRole('group', { name: 'Egress Mode' })
         .getByRole('button', { name: 'Blackhole' })
         .click();
       await expect(page.locator('#chain-egress-gateway-select')).toHaveCount(0);
 
-      await page.getByRole('button', { name: 'Create & Reconcile' }).click();
+      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await expect(page).toHaveURL(/\/chains\/\d+$/);
+      await page.locator('nav[aria-label="Breadcrumb"]').getByRole('link', { name: 'Chains' }).click();
       await expect(page.locator('table').getByText(chainName)).toBeVisible();
       await expect(page.locator('table').getByText('Blackhole', { exact: true })).toBeVisible();
       assertNoErrors();
@@ -1746,7 +1775,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S08.3 clicking user row expands lazy UserSubscriptionsAccordion', async ({
+    test('S08.3 clicking expand chevron expands lazy UserSubscriptionsAccordion while row click navigates to detail', async ({
       page,
       api,
       harness,
@@ -1756,7 +1785,10 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/users`);
-      await page.locator('tr', { hasText: seeded.user.username }).click();
+      await page
+        .locator('tr', { hasText: seeded.user.username })
+        .getByRole('button', { name: 'Expand details' })
+        .click();
       await expect(
         page.locator('table').getByText(`Subscriptions for ${seeded.user.username}`),
       ).toBeVisible();
@@ -1774,7 +1806,10 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/users`);
-      await page.locator('tr', { hasText: user.username }).click();
+      await page
+        .locator('tr', { hasText: user.username })
+        .getByRole('button', { name: 'Expand details' })
+        .click();
       await page.getByRole('button', { name: `Add Subscription for ${user.username}` }).click();
 
       await page.locator('#sub-name').fill('tablet');
@@ -1793,7 +1828,10 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/users`);
-      await page.locator('tr', { hasText: seeded.user.username }).click();
+      await page
+        .locator('tr', { hasText: seeded.user.username })
+        .getByRole('button', { name: 'Expand details' })
+        .click();
       await page.locator('table').getByRole('button', { name: 'Rotate Token' }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Rotate Token' }).click();
       await expect(page.getByText('Subscription token rotated')).toBeVisible();
@@ -2062,7 +2100,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.goto(`${harness.baseURL}/subscriptions`);
       await page.getByRole('button', { name: 'New Subscription' }).first().click();
-      await page.locator('#sub-user-id').selectOption(String(user.id));
+      await selectRadixOption(page, page.locator('#sub-user-id'), String(user.id));
       await page.locator('#sub-name').fill('desktop');
       await page.locator('#sub-traffic-limit').fill('25');
       await page.locator('#sub-expire-at').fill('2028-01-15');
@@ -2105,8 +2143,8 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       const ruleName = uniqueSuffix('custom-cpu');
       await page.locator('#rule-name').fill(ruleName);
-      await page.locator('#rule-metric').selectOption('cpu_pct');
-      await page.locator('#rule-operator').selectOption('>=');
+      await selectRadixOption(page, page.locator('#rule-metric'), 'cpu_pct');
+      await selectRadixOption(page, page.locator('#rule-operator'), '>=');
       await page.locator('#rule-threshold').fill('85');
       await page.getByRole('button', { name: 'Create Rule' }).click();
 
@@ -2144,7 +2182,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.goto(`${harness.baseURL}/alerts?tab=mutes`);
       await page.getByRole('button', { name: '+ Create Mute' }).first().click();
-      await page.locator('#mute-rule-id').selectOption(String(firstRule.id));
+      await selectRadixOption(page, page.locator('#mute-rule-id'), String(firstRule.id));
       await page.getByRole('radio', { name: '1h' }).click();
       await page.getByRole('button', { name: 'Create Mute', exact: true }).click();
 
@@ -2234,8 +2272,8 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.goto(`${harness.baseURL}/ip-lifecycle?tab=rotations`);
       await page.getByRole('button', { name: '+ Plan Staged Rotation' }).first().click();
 
-      await page.locator('#plan-node-id').selectOption(String(node.id));
-      await page.locator('#plan-provider-id').selectOption(String(vmProv.id));
+      await selectRadixOption(page, page.locator('#plan-node-id'), String(node.id));
+      await selectRadixOption(page, page.locator('#plan-provider-id'), String(vmProv.id));
       await page.locator('#plan-new-ipv4').fill(RFC_ROTATION_TARGETS.newIpv4);
       await page.getByRole('button', { name: 'Create Rotation Plan' }).click();
 
@@ -2280,8 +2318,8 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.goto(`${harness.baseURL}/ip-lifecycle?tab=rotations`);
       await page.getByRole('button', { name: 'One-Click Rotate', exact: true }).click();
-      await page.locator('#oneclick-node-id').selectOption(String(node.id));
-      await page.locator('#oneclick-family').selectOption('ipv4');
+      await selectRadixOption(page, page.locator('#oneclick-node-id'), String(node.id));
+      await selectRadixOption(page, page.locator('#oneclick-family'), 'ipv4');
       await page.getByRole('button', { name: 'Rotate Node IP' }).click();
 
       await expect(page.getByRole('heading', { name: 'Execute One-Click IPv4 Rotation?' })).toBeVisible();
@@ -2385,7 +2423,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(page).toHaveURL(/offset=50/);
       await expect(page.getByText('Page 2', { exact: true })).toBeVisible();
 
-      await page.locator('#audit-filter-page-size').selectOption('100');
+      await selectRadixOption(page, page.locator('#audit-filter-page-size'), '100');
       await expect(page).toHaveURL(/limit=100/);
       assertNoErrors();
     });
@@ -2737,7 +2775,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.goto(`${isolated.baseURL}/settings?tab=core`);
       await page.locator('#core-default-fingerprint').fill('chrome');
       await page.locator('#core-xhttp-path').fill('/xhttp-e2e');
-      await page.locator('#core-xhttp-mode').selectOption('stream-one');
+      await selectRadixOption(page, page.locator('#core-xhttp-mode'), 'stream-one');
       await page.locator('#core-x-padding-bytes').fill('120-900');
       await page.getByRole('button', { name: 'Save Core Settings' }).click();
 

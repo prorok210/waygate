@@ -130,8 +130,8 @@ export function TopPillNavBar({
             <Menu size={16} />
           </button>
 
-          <Link to="/" className="shrink-0 focus-visible:rounded-md">
-            <BrandLockupHorizontal markSize={20} />
+          <Link to="/" aria-label={t('common.brandName')} className="shrink-0 focus-visible:rounded-md">
+            <BrandLockupHorizontal markSize={20} wordmarkClassName="hidden sm:inline" />
           </Link>
         </div>
 

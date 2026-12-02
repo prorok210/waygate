@@ -5,6 +5,18 @@ import https from 'node:https';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 
+export interface MockUserTrafficDelta {
+  email: string;
+  uplink_bytes: number;
+  downlink_bytes: number;
+}
+
+export interface MockUserOnlineIp {
+  email: string;
+  ip: string;
+  last_seen?: number;
+}
+
 export interface MockAgentFaultOptions {
   failApply: boolean;
   failValidate: boolean;
@@ -20,6 +32,8 @@ export interface MockAgentFaultOptions {
   role: 'node' | 'exit' | 'relay';
   hostname: string;
   cpuPct: number;
+  userTraffic: MockUserTrafficDelta[];
+  userOnlineIps: MockUserOnlineIp[];
 }
 
 export interface RecordedAgentRequest {
@@ -74,6 +88,8 @@ const DEFAULT_OPTIONS: MockAgentFaultOptions = {
   role: 'node',
   hostname: 'mock-node-1.example.com',
   cpuPct: 14.2,
+  userTraffic: [],
+  userOnlineIps: [],
 };
 
 function sha256Hex(value: string): string {
@@ -426,8 +442,12 @@ export class MockAgentServer implements MockAgentHandle {
           load15: 0.22,
           uptime_sec: uptimeSec,
         },
-        user_traffic: [],
-        user_online_ips: [],
+        user_traffic: this.options.userTraffic,
+        user_online_ips: this.options.userOnlineIps.map((entry) => ({
+          email: entry.email,
+          ip: entry.ip,
+          last_seen: entry.last_seen ?? Math.floor(Date.now() / 1000),
+        })),
       });
       return;
     }

@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 import type { AlertEventListResponse, NodeDetailDTO } from '../../src/api/types';
 import { buildHaproxyNodePayload, uniqueSuffix } from '../fixtures/test-data';
+import { expectRadixSelectValue } from '../fixtures/radix-select';
 import {
   type ApiTestClient,
   apiSeed,
@@ -178,11 +179,11 @@ test.describe('WP6 — Redesign Parity, /cores, i18n, SSE & Mobile', () => {
     await expect(resolvedRow.getByRole('link', { name: 'Inspect' })).toBeVisible();
     await expect(recentAlertsSection.getByText(/0 firing · [1-9]\d* recently resolved/)).toBeVisible();
 
-    // Recent Audit Activity card renders seeded audit rows and drills into /audit
+    // Recent Audit Activity card renders seeded audit rows and links cleanly to /audit (no ↗ drill button)
     const recentAuditSection = page.locator('section[aria-label="Recent Audit Activity"]');
     await expect(recentAuditSection).toBeVisible();
     await expect(recentAuditSection.getByText('No recent audit entries.')).toHaveCount(0);
-    await expect(recentAuditSection.getByRole('link', { name: 'Open Audit Log' })).toHaveAttribute(
+    await expect(recentAuditSection.getByRole('link', { name: 'View full audit' })).toHaveAttribute(
       'href',
       '/audit',
     );
@@ -192,9 +193,8 @@ test.describe('WP6 — Redesign Parity, /cores, i18n, SSE & Mobile', () => {
     assertNoErrors();
   });
 
-  test('WP6.2 /cores renders Xray & HAProxy driver cards, NodeCoreMatrix, templates, and zero Primary CTAs', async ({
+  test('WP6.2 /cores redirects to /settings?tab=core and sidebar rail exposes Subscriptions instead of Cores', async ({
     api,
-    harness,
     resetState,
     page,
   }) => {
@@ -202,70 +202,20 @@ test.describe('WP6 — Redesign Parity, /cores, i18n, SSE & Mobile', () => {
     const assertNoErrors = attachPageErrorGuards(page);
     await page.setViewportSize({ width: 1440, height: 900 });
 
-    const xrayNode = await apiSeed.createNode(api, harness.agentAddr, {
-      name: 'eu-edge-01',
-      public_domain: 'eu-edge-01.example.com',
-      public_ipv4: '198.51.100.12',
-    });
-    const haproxyNode = await api.post<{ id: number; name: string }>(
-      '/api/v1/nodes',
-      buildHaproxyNodePayload(harness.secondaryAgentAddr, {
-        name: 'de-relay-01',
-        public_domain: 'de-relay-01.example.com',
-        public_ipv4: '198.51.100.22',
-      }),
-    );
-    await api.post('/api/v1/chains', {
-      name: 'eu-cores-chain',
-      label: 'Relay -> Edge',
-      entry_port: 0,
-      enabled: true,
-      egress_mode: 'direct',
-      hops: [
-        { kind: 'node', node_id: haproxyNode.id, transit_family: 'ipv4' },
-        { kind: 'node', node_id: xrayNode.id, transit_family: 'ipv4' },
-      ],
-    });
-
     await injectSessionCookies(page, api);
     await page.goto('/cores');
 
-    await expect(page.getByRole('heading', { level: 1, name: 'Cores & Templates' })).toBeVisible();
-    await expect(page).toHaveTitle(/Cores & Templates/);
-
-    // Driver cards for both Xray & HAProxy
-    await expect(page.getByText(/type: xray/i)).toBeVisible();
-    await expect(page.getByText(/type: haproxy/i)).toBeVisible();
-    await expect(page.getByText('Client Termination').first()).toBeVisible();
-    await expect(page.getByText('L4 Passthrough').first()).toBeVisible();
-
-    // NodeCoreMatrix lists both nodes and links Configure -> /nodes/:id?tab=config
-    const matrixHeading = page.getByRole('heading', { name: /Node × Core Assignment Matrix/ });
-    await expect(matrixHeading).toBeVisible();
-    const xrayRow = page.locator('tr', { hasText: xrayNode.name });
-    await expect(xrayRow).toBeVisible();
-    await expect(xrayRow.getByRole('link', { name: 'Configure' })).toHaveAttribute(
-      'href',
-      `/nodes/${xrayNode.id}?tab=config`,
-    );
-    const haproxyRow = page.locator('tr', { hasText: haproxyNode.name });
-    await expect(haproxyRow).toBeVisible();
-    await expect(haproxyRow.getByRole('link', { name: 'Configure' })).toHaveAttribute(
-      'href',
-      `/nodes/${haproxyNode.id}?tab=config`,
-    );
-
-    // CoreTemplatesSummary renders all 3 client template slots
-    await expect(page.getByText('Clash YAML Template')).toBeVisible();
-    await expect(page.getByText('sing-box JSON Template')).toBeVisible();
-    await expect(page.getByText('Xray Client JSON Template')).toBeVisible();
-
-    // Zero Primary CTAs inside <main> (read-only informational view; Template Settings is Secondary)
-    await expect(page.locator('main#main-content .waygate-cta-primary')).toHaveCount(0);
-    await maybeCaptureScreenshot(page, 'cores-1440.png');
-
-    await page.getByRole('button', { name: 'Template Settings' }).click();
     await expect(page).toHaveURL(/\/settings\?tab=core/);
+    await expect(page.getByRole('heading', { level: 1, name: 'System Settings' })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Core & Templates' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+
+    // Sidebar rail removes standalone Cores and exposes Subscriptions directly
+    const rail = page.locator('aside[aria-label="Sidebar rail"]');
+    await expect(rail.locator('a[href="/cores"]')).toHaveCount(0);
+    await expect(rail.locator('a[href="/subscriptions"]')).toBeVisible();
     assertNoErrors();
   });
 
@@ -441,7 +391,7 @@ test.describe('WP6 — Redesign Parity, /cores, i18n, SSE & Mobile', () => {
     assertNoErrors();
   });
 
-  test('WP6.5 Chains single Probe Chain, probe-free selection, overflow Delete, drag/keyboard builder, zero jargon', async ({
+  test('WP6.5 Chains list Probe All, probe-free navigation, overflow Delete, full-card canvas drag/keyboard reorder, zero jargon', async ({
     api,
     harness,
     resetState,
@@ -495,48 +445,43 @@ test.describe('WP6 — Redesign Parity, /cores, i18n, SSE & Mobile', () => {
 
     await injectSessionCookies(page, api);
 
-    let probeRequestsOnSelect = 0;
+    let probeRequestsOnNav = 0;
     page.on('request', (req) => {
       if (req.method() === 'POST' && /\/api\/v1\/chains\/\d+\/probe/.test(req.url())) {
-        probeRequestsOnSelect += 1;
+        probeRequestsOnNav += 1;
       }
     });
 
-    await page.goto(`/chains?chain=${primaryChain.id}`);
+    // Clean /chains list with Probe All and no bottom expanded panel
+    await page.goto('/chains');
     await expect(page.getByRole('heading', { level: 1, name: 'Chains' })).toBeVisible();
-    await expect(
-      page.getByRole('heading', { name: `Selected Chain Topology · ${primaryChain.name}` }),
-    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Probe All' })).toBeVisible();
+    await expect(page.getByTestId('chain-canvas-section')).toHaveCount(0);
 
-    // Single Probe Chain button on the entire page
-    await expect(page.getByRole('button', { name: 'Probe Chain' })).toHaveCount(1);
-
-    // Zero developer jargon in main content
+    // Zero developer jargon on /chains
     const FORBIDDEN_JARGON = [
       'POST /api/v1/chains',
       'TerminatingHopIdx',
       'FAIL-CLOSED GRAPH VERIFIED',
       'Reverse-topological',
     ];
-    const mainText = await page.locator('main#main-content').innerText();
+    const listText = await page.locator('main#main-content').innerText();
     for (const phrase of FORBIDDEN_JARGON) {
-      expect(mainText).not.toContain(phrase);
+      expect(listText).not.toContain(phrase);
     }
 
     await maybeCaptureScreenshot(page, 'chains-1440.png');
 
-    // Probe-free row selection: clicking between rows fires ZERO POST /chains/:id/probe calls
-    await page.locator('tr', { hasText: secondaryChain.name }).click();
-    await expect(
-      page.getByRole('heading', { name: `Selected Chain Topology · ${secondaryChain.name}` }),
-    ).toBeVisible();
-    await page.locator('tr', { hasText: primaryChain.name }).click();
-    await expect(
-      page.getByRole('heading', { name: `Selected Chain Topology · ${primaryChain.name}` }),
-    ).toBeVisible();
-    expect(probeRequestsOnSelect).toBe(0);
+    // Probe-free navigation: /chains?chain=:id redirects to /chains/:id and clicking rows fires ZERO probes
+    await page.goto(`/chains?chain=${primaryChain.id}`);
+    await expect(page).toHaveURL(new RegExp(`/chains/${primaryChain.id}$`));
+    await expect(page.getByRole('heading', { level: 1, name: primaryChain.name })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Probe Chain' })).toHaveCount(1);
+    expect(probeRequestsOnNav).toBe(0);
 
-    // Overflow "…" menu Delete removes secondary chain
+    // Return to /chains via breadcrumb and delete secondary chain via overflow "⋮" menu
+    await page.locator('nav[aria-label="Breadcrumb"]').getByRole('link', { name: 'Chains' }).click();
+    await expect(page).toHaveURL(/\/chains$/);
     await page
       .locator('tr', { hasText: secondaryChain.name })
       .getByRole('button', { name: `More actions for ${secondaryChain.name}` })
@@ -545,35 +490,38 @@ test.describe('WP6 — Redesign Parity, /cores, i18n, SSE & Mobile', () => {
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete Chain' }).click();
     await expect(page.locator('tr', { hasText: secondaryChain.name })).toHaveCount(0);
 
-    // Drag & keyboard reorder inside ChainPuzzleBuilder + zero dev jargon in dialog
+    // Dedicated /chains/new canvas: zero dev jargon, Resource Catalog insert, keyboard + full-card HTML5 drag reorder
     await page.getByRole('button', { name: 'Create Chain' }).click();
-    const dialog = page.getByRole('dialog');
-    await expect(dialog).toBeVisible();
-    const dialogText = await dialog.innerText();
+    await expect(page).toHaveURL(/\/chains\/new$/);
+    const mainContent = page.locator('main#main-content');
+    const detailText = await mainContent.innerText();
     for (const phrase of FORBIDDEN_JARGON) {
-      expect(dialogText).not.toContain(phrase);
+      expect(detailText).not.toContain(phrase);
     }
 
     // Insert second hop from Resource Catalog (Hop 0 = eu-edge-01, Hop 1 = de-relay-01)
-    await expect(dialog.locator('#hop-target-0')).toHaveValue(String(xrayPrimary.id));
-    await dialog.getByRole('button', { name: new RegExp(haproxyRelay.name) }).click();
-    await expect(dialog.locator('#hop-target-1')).toHaveValue(String(haproxyRelay.id));
+    await expectRadixSelectValue(page.locator('#hop-target-0'), String(xrayPrimary.id));
+    await mainContent.getByRole('button', { name: new RegExp(haproxyRelay.name) }).click();
+    await expectRadixSelectValue(page.locator('#hop-target-1'), String(haproxyRelay.id));
 
-    // Keyboard reorder via drag handle ArrowUp on Hop 1 -> moves de-relay-01 to Hop 0 (Entry Relay)
-    const hop1Handle = dialog.getByRole('button', { name: 'Drag to reorder Hop 1' });
-    await hop1Handle.focus();
-    await page.keyboard.press('ArrowUp');
-    await expect(dialog.locator('#hop-target-0')).toHaveValue(String(haproxyRelay.id));
-    await expect(dialog.locator('#hop-target-1')).toHaveValue(String(xrayPrimary.id));
+    // Keyboard reorder via focused canvas hop card ArrowLeft on Hop 1 -> moves de-relay-01 to Hop 0
+    const hop1Card = page.getByTestId('canvas-hop-node-1');
+    await hop1Card.focus();
+    await page.keyboard.press('ArrowLeft');
+    await expectRadixSelectValue(page.locator('#hop-target-0'), String(haproxyRelay.id));
+    await expectRadixSelectValue(page.locator('#hop-target-1'), String(xrayPrimary.id));
 
-    // HTML5 drag-and-drop: drag Hop 1 onto Hop 0 -> swaps eu-edge-01 back to Hop 0
-    await dialog.getByTestId('hop-builder-row-1').dragTo(dialog.getByTestId('hop-builder-row-0'));
-    await expect(dialog.locator('#hop-target-0')).toHaveValue(String(xrayPrimary.id));
-    await expect(dialog.locator('#hop-target-1')).toHaveValue(String(haproxyRelay.id));
+    // Full-card HTML5 drag-and-drop from Hop 1 card header onto Hop 0 -> moves eu-edge-01 back to Hop 0
+    await page.getByTestId('canvas-hop-node-1').dragTo(page.getByTestId('canvas-hop-node-0'), {
+      sourcePosition: { x: 24, y: 18 },
+      targetPosition: { x: 24, y: 18 },
+    });
+    await expectRadixSelectValue(page.locator('#hop-target-0'), String(xrayPrimary.id));
+    await expectRadixSelectValue(page.locator('#hop-target-1'), String(haproxyRelay.id));
 
-    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('button', { name: 'Cancel' }).click();
     await page.getByRole('button', { name: 'Discard Changes' }).click();
-    await expect(dialog).toBeHidden();
+    await expect(page).toHaveURL(/\/chains$/);
     assertNoErrors();
   });
 
@@ -587,26 +535,26 @@ test.describe('WP6 — Redesign Parity, /cores, i18n, SSE & Mobile', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
 
     await injectSessionCookies(page, api);
-    await page.goto('/cores');
+    await page.goto('/settings?tab=core');
 
     // EN baseline
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-    await expect(page.getByRole('heading', { level: 1, name: 'Cores & Templates' })).toBeVisible();
-    await expect(page).toHaveTitle(/Cores & Templates/);
+    await expect(page.getByRole('heading', { level: 1, name: 'System Settings' })).toBeVisible();
+    await expect(page).toHaveTitle(/System Settings/);
 
     // Switch EN -> RU via LangSwitcher
     const langGroup = page.getByRole('radiogroup', { name: 'Language' });
     await langGroup.getByRole('radio', { name: 'Русский' }).click();
 
     await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
-    await expect(page.getByRole('heading', { level: 1, name: 'Ядра и шаблоны' })).toBeVisible();
-    await expect(page).toHaveTitle(/Ядра и шаблоны/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Настройки системы' })).toBeVisible();
+    await expect(page).toHaveTitle(/Системные настройки/);
 
     // Switch RU -> EN cleanly
     const ruLangGroup = page.getByRole('radiogroup', { name: 'Язык интерфейса' });
     await ruLangGroup.getByRole('radio', { name: 'English' }).click();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-    await expect(page.getByRole('heading', { level: 1, name: 'Cores & Templates' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'System Settings' })).toBeVisible();
 
     // SSE LiveStatusPill Live -> Paused -> Live toggle
     const header = page.locator('header');
@@ -704,7 +652,7 @@ test.describe('WP6 — Redesign Parity, /cores, i18n, SSE & Mobile', () => {
 
     await maybeCaptureScreenshot(page, 'overview-390.png');
 
-    // Navigate via bottom nav to Nodes and verify compact mobile summary cards (Name + Core + Status + >=44px arrow)
+    // Navigate via bottom nav to Nodes and verify compact clickable mobile summary cards (no standalone ↗ arrow)
     await bottomNav.getByRole('link', { name: 'Nodes' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Nodes' })).toBeVisible();
     await assertZeroOverflow();
@@ -718,14 +666,17 @@ test.describe('WP6 — Redesign Parity, /cores, i18n, SSE & Mobile', () => {
     await expect(haproxyCard).toContainText(haproxyNode.name);
     await expect(haproxyCard).toContainText('HAProxy');
 
-    const detailLinkBox = await xrayCard.getByRole('link', { name: `Open ${xrayNode.name}` }).boundingBox();
-    expect(detailLinkBox).not.toBeNull();
-    expect(detailLinkBox!.width).toBeGreaterThanOrEqual(44);
-    expect(detailLinkBox!.height).toBeGreaterThanOrEqual(44);
+    const xrayCardBox = await xrayCard.boundingBox();
+    expect(xrayCardBox).not.toBeNull();
+    expect(xrayCardBox!.height).toBeGreaterThanOrEqual(44);
 
     await maybeCaptureScreenshot(page, 'nodes-390.png');
 
-    // Navigate via bottom nav to Chains and verify compact mobile chain card + >=44px action buttons
+    // Whole mobile node card navigates directly to /nodes/:id
+    await xrayCard.click();
+    await expect(page).toHaveURL(new RegExp(`/nodes/${xrayNode.id}$`));
+
+    // Navigate via bottom nav to Chains and verify compact clickable mobile chain card + >=44px overflow trigger
     await bottomNav.getByRole('link', { name: 'Chains' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Chains' })).toBeVisible();
     await assertZeroOverflow();
@@ -733,9 +684,6 @@ test.describe('WP6 — Redesign Parity, /cores, i18n, SSE & Mobile', () => {
     const chainCard = page.getByTestId(`chain-mobile-card-${chain.id}`);
     await expect(chainCard).toBeVisible();
     await expect(chainCard).toContainText(chain.name);
-    const editBtnBox = await chainCard.getByRole('button', { name: 'Edit' }).boundingBox();
-    expect(editBtnBox).not.toBeNull();
-    expect(editBtnBox!.height).toBeGreaterThanOrEqual(44);
     const moreBtnBox = await chainCard
       .getByRole('button', { name: `More actions for ${chain.name}` })
       .boundingBox();
@@ -743,13 +691,14 @@ test.describe('WP6 — Redesign Parity, /cores, i18n, SSE & Mobile', () => {
     expect(moreBtnBox!.width).toBeGreaterThanOrEqual(44);
     expect(moreBtnBox!.height).toBeGreaterThanOrEqual(44);
 
-    // Open More mobile drawer -> verify Cores & Templates, LangSwitcher, LiveStatusPill, and navigate to /cores
+    // Open More mobile drawer -> verify Subscriptions (not legacy Cores & Templates), LangSwitcher, LiveStatusPill
     await bottomNav.getByRole('button', { name: 'More' }).click();
     const drawer = page.getByRole('dialog', { name: 'Mobile navigation' });
     await expect(drawer).toBeVisible();
     await expect(drawer.getByRole('radiogroup', { name: 'Language' })).toBeVisible();
-    await drawer.getByRole('link', { name: 'Cores & Templates' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Cores & Templates' })).toBeVisible();
+    await expect(drawer.getByRole('link', { name: 'Cores & Templates' })).toHaveCount(0);
+    await drawer.getByRole('link', { name: 'Subscriptions' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Subscriptions' })).toBeVisible();
     await assertZeroOverflow();
 
     assertNoErrors();

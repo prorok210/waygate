@@ -17,6 +17,7 @@ import {
 } from '../fixtures/test-data';
 import { ApiTestClient, apiSeed, expect, loginViaAPI, test } from '../fixtures/waygated-harness';
 import { generateTotpCode } from '../fixtures/auth';
+import { expectRadixSelectValue, selectRadixOption } from '../fixtures/radix-select';
 
 async function injectSessionCookies(page: Page, api: ApiTestClient): Promise<void> {
   await page.context().addCookies(api.toPlaywrightCookies());
@@ -85,23 +86,23 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await page.goto('/chains');
 
       await page.getByRole('button', { name: 'Create Chain' }).first().click();
-      await expect(page.getByRole('dialog')).toBeVisible();
+      await expect(page).toHaveURL(/\/chains\/new$/);
 
       await page.locator('#chain-name-input').fill(chainName);
       await page.locator('#chain-label-input').fill('Gateway Egress Pair');
       await page.locator('#chain-entry-port-input').fill('10443');
       await page.getByRole('group', { name: 'Egress Mode' }).getByRole('button', { name: 'Gateway' }).click();
-      await page.locator('#chain-egress-gateway-select').selectOption(String(gateway.id));
-      await page.locator('#hop-target-0').selectOption(String(node.id));
+      await selectRadixOption(page, page.locator('#chain-egress-gateway-select'), String(gateway.id));
+      await selectRadixOption(page, page.locator('#hop-target-0'), String(node.id));
 
-      await page.getByRole('button', { name: 'Create & Reconcile' }).click();
-      await expect(page.locator('[data-testid="create-chain-submit-error"]')).toHaveCount(0);
-      await expect(page.getByRole('dialog')).toBeHidden();
+      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await expect(page.locator('[data-testid="chain-detail-submit-error"]')).toHaveCount(0);
+      await expect(page).toHaveURL(/\/chains\/\d+$/);
 
-      const patchbay = page.locator('[data-testid="transit-patchbay"]');
-      await expect(patchbay).toBeVisible();
-      await expect(patchbay).toContainText(chainName);
-      await expect(patchbay).toContainText(`Gateway Egress (${gateway.name})`);
+      await expect(page.getByRole('heading', { level: 1, name: chainName })).toBeVisible();
+      const canvas = page.getByTestId('chain-canvas-section');
+      await expect(canvas).toBeVisible();
+      await expect(canvas.getByTestId('canvas-egress-node')).toContainText(gateway.name);
 
       await page.getByRole('button', { name: 'Probe Chain' }).click();
       const probeTable = page.locator('[data-testid="chain-probe-table"]');
@@ -156,6 +157,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
 
       const chainName = uniqueSuffix('mix3-chain');
       await page.getByRole('button', { name: 'Create Chain' }).first().click();
+      await expect(page).toHaveURL(/\/chains\/new$/);
       await page.locator('#chain-name-input').fill(chainName);
       await page.locator('#chain-entry-port-input').fill('11443');
 
@@ -164,23 +166,23 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await page.getByRole('button', { name: 'Add Hop' }).click();
 
       // Clear auto-assigned hops so no option is disabled as "Already used at Hop N" before reassigning
-      await page.locator('#hop-target-0').selectOption('');
-      await page.locator('#hop-target-1').selectOption('');
-      await page.locator('#hop-target-2').selectOption('');
+      await selectRadixOption(page, page.locator('#hop-target-0'), '');
+      await selectRadixOption(page, page.locator('#hop-target-1'), '');
+      await selectRadixOption(page, page.locator('#hop-target-2'), '');
 
-      // Configure Hop 0 (HAProxy), Hop 1 (Xray exit temporarily), Hop 2 (Xray mid), then reorder Hop 2 up
-      await page.locator('#hop-target-0').selectOption(String(nodeBeta.id));
-      await page.locator('#hop-target-1').selectOption(String(nodeGamma.id));
-      await page.locator('#hop-target-2').selectOption(String(nodeAlpha.id));
-      await page.getByRole('button', { name: 'Move Hop 2 up' }).click();
+      // Configure Hop 0 (HAProxy), Hop 1 (Xray exit temporarily), Hop 2 (Xray mid), then reorder Hop 2 left
+      await selectRadixOption(page, page.locator('#hop-target-0'), String(nodeBeta.id));
+      await selectRadixOption(page, page.locator('#hop-target-1'), String(nodeGamma.id));
+      await selectRadixOption(page, page.locator('#hop-target-2'), String(nodeAlpha.id));
+      await page.getByRole('button', { name: 'Move Hop 2 left' }).click();
 
-      await expect(page.locator('#hop-target-0')).toHaveValue(String(nodeBeta.id));
-      await expect(page.locator('#hop-target-1')).toHaveValue(String(nodeAlpha.id));
-      await expect(page.locator('#hop-target-2')).toHaveValue(String(nodeGamma.id));
+      await expectRadixSelectValue(page.locator('#hop-target-0'), String(nodeBeta.id));
+      await expectRadixSelectValue(page.locator('#hop-target-1'), String(nodeAlpha.id));
+      await expectRadixSelectValue(page.locator('#hop-target-2'), String(nodeGamma.id));
 
-      await page.getByRole('button', { name: 'Create & Reconcile' }).click();
-      await expect(page.locator('[data-testid="create-chain-submit-error"]')).toHaveCount(0);
-      await expect(page.getByRole('dialog')).toBeHidden();
+      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await expect(page.locator('[data-testid="chain-detail-submit-error"]')).toHaveCount(0);
+      await expect(page).toHaveURL(/\/chains\/\d+$/);
 
       await page.getByRole('button', { name: 'Probe Chain' }).click();
       const probeTable = page.locator('[data-testid="chain-probe-table"]');
@@ -301,7 +303,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
 
       const gwRow = page.locator('tr', { hasText: seed.gateway.name });
       await gwRow.getByRole('button', { name: 'Probe' }).click();
-      await page.locator('#probe-node-select').selectOption(String(seed.node.id));
+      await selectRadixOption(page, page.locator('#probe-node-select'), String(seed.node.id));
       await page.locator('#probe-url-input').fill(RFC_PROBE_URL);
       await page.getByRole('button', { name: 'Run Probe' }).click();
       await expect(page.getByRole('dialog').getByText('Probe Succeeded')).toBeVisible();
@@ -370,7 +372,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       expect(bodyHtml).not.toContain(rotatedSecret);
 
       await page.goto(`/nodes/${node.id}?tab=ip`);
-      await expect(page.locator('#node-ip-provider option:checked')).toContainText(newProvName);
+      await expect(page.locator('#node-ip-provider')).toContainText(newProvName);
     });
 
     test('T3-07: IP Check on S12 -> S05 Node IP tab -> S03 Run IP Checks consistency', async ({
@@ -437,9 +439,9 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await page.goto(`${isolated.baseURL}/ip-lifecycle`);
 
       await page.getByRole('button', { name: '+ Plan Staged Rotation' }).click();
-      await page.locator('#plan-node-id').selectOption(String(node.id));
-      await page.locator('#plan-provider-id').selectOption(String(ipProvider.id));
-      await page.locator('#plan-dns-provider-id').selectOption(String(dnsProvider.id));
+      await selectRadixOption(page, page.locator('#plan-node-id'), String(node.id));
+      await selectRadixOption(page, page.locator('#plan-provider-id'), String(ipProvider.id));
+      await selectRadixOption(page, page.locator('#plan-dns-provider-id'), String(dnsProvider.id));
       await page.locator('#plan-domain').fill('edge.example.com');
       await page.locator('#plan-new-ipv4').fill(RFC_ROTATION_TARGETS.newIpv4);
       await page.getByRole('button', { name: 'Create Rotation Plan' }).click();
@@ -488,12 +490,12 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
 
       await page.goto(`/nodes/${node.id}?tab=ip`);
-      await page.locator('#node-ip-provider').selectOption('');
+      await selectRadixOption(page, page.locator('#node-ip-provider'), '');
       await page.getByRole('button', { name: 'Save Bindings' }).click();
       await expect(page.getByText('Provider bindings updated')).toBeVisible();
 
       await page.reload();
-      await expect(page.locator('#node-ip-provider')).toHaveValue('');
+      await expectRadixSelectValue(page.locator('#node-ip-provider'), '');
 
       await page.goto('/providers');
       const unboundRow = page.locator('tr', { hasText: provider.name });
@@ -526,11 +528,11 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await page.getByRole('button', { name: '+ New Custom Rule' }).first().click();
 
       await page.locator('#rule-name').fill(ruleName);
-      await page.locator('#rule-metric').selectOption('cpu_pct');
-      await page.locator('#rule-operator').selectOption('>');
+      await selectRadixOption(page, page.locator('#rule-metric'), 'cpu_pct');
+      await selectRadixOption(page, page.locator('#rule-operator'), '>');
       await page.locator('#rule-threshold').fill('80');
       await page.locator('#rule-duration-sec').fill('0');
-      await page.locator('#rule-severity').selectOption('critical');
+      await selectRadixOption(page, page.locator('#rule-severity'), 'critical');
       await page.getByRole('button', { name: 'Create Rule' }).click();
       await expect(page.getByText('Custom alert rule created')).toBeVisible();
 
@@ -650,8 +652,8 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await expect(ruleRow).toContainText('Disabled');
 
       await page.getByRole('button', { name: '+ Create Mute' }).first().click();
-      await page.locator('#mute-rule-id').selectOption(String(rule.id));
-      await page.locator('#mute-node-id').selectOption(String(node.id));
+      await selectRadixOption(page, page.locator('#mute-rule-id'), String(rule.id));
+      await selectRadixOption(page, page.locator('#mute-node-id'), String(node.id));
       await page
         .getByRole('radiogroup', { name: 'Mute duration preset' })
         .getByRole('radio', { name: '24h' })
@@ -663,8 +665,8 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await expect(page.locator('table').getByText('Planned maintenance window')).toBeVisible();
 
       await page.locator('#alerts-tab-events').click();
-      await page.locator('#events-state-filter').selectOption('firing');
-      await page.locator('#events-limit-select').selectOption('50');
+      await selectRadixOption(page, page.locator('#events-state-filter'), 'firing');
+      await selectRadixOption(page, page.locator('#events-limit-select'), '50');
       await expect(page).toHaveURL(/state=firing/);
 
       await page.goto('/audit?target_kind=alert_mute');
@@ -1186,10 +1188,10 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await injectSessionCookies(page, api);
       await page.goto('/');
 
-      const expandBtn = page.getByRole('button', { name: 'Expand navigation labels' });
+      const expandBtn = page.getByRole('button', { name: 'Expand sidebar' });
       await expandBtn.click();
-      await expect(page.getByRole('button', { name: 'Collapse navigation labels' })).toBeVisible();
-      await page.getByRole('button', { name: 'Collapse navigation labels' }).click();
+      await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toBeVisible();
+      await page.getByRole('button', { name: 'Collapse sidebar' }).click();
       await expect(expandBtn).toBeVisible();
 
       // Quick Action via Command Palette

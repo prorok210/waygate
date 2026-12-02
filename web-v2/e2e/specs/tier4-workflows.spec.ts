@@ -11,6 +11,13 @@ import type {
 import { buildGatewayRawConfig, RFC_NODES, RFC_ROTATION_TARGETS, uniqueSuffix } from '../fixtures/test-data';
 import { ApiTestClient, apiSeed, expect, loginViaAPI, test } from '../fixtures/waygated-harness';
 import { generateTotpCode } from '../fixtures/auth';
+import {
+  expectRadixOptionState,
+  expectRadixSelectValue,
+  findRadixOptionValueByText,
+  getRadixSelectValue,
+  selectRadixOption,
+} from '../fixtures/radix-select';
 
 async function injectSessionCookies(page: Page, api: ApiTestClient): Promise<void> {
   await page.context().addCookies(api.toPlaywrightCookies());
@@ -145,51 +152,47 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     const chainName = uniqueSuffix('boot-chain');
     await page.getByRole('link', { name: 'Chains' }).first().click();
     await page.getByRole('button', { name: 'Create Chain' }).first().click();
+    await expect(page).toHaveURL(/\/chains\/new$/);
     await page.locator('#chain-name-input').fill(chainName);
     await page.locator('#chain-entry-port-input').fill('10443');
     await page.getByRole('group', { name: 'Egress Mode' }).getByRole('button', { name: 'Gateway' }).click();
-    const gwOptVal = await page
-      .locator('#chain-egress-gateway-select option')
-      .filter({ hasText: gwName })
-      .getAttribute('value');
+    const gwOptVal = await findRadixOptionValueByText(
+      page,
+      page.locator('#chain-egress-gateway-select'),
+      gwName,
+    );
     expect(gwOptVal).toBeTruthy();
-    await page.locator('#chain-egress-gateway-select').selectOption(gwOptVal!);
+    await selectRadixOption(page, page.locator('#chain-egress-gateway-select'), gwOptVal!);
 
     await page.getByRole('button', { name: 'Add Hop' }).click();
     // createEmptyDraft picks the Xray exit at Hop 0 and Add Hop leaves Hop 1 unassigned (HAProxy cannot be last hop);
     // clear Hop 0 so relay becomes eligible at Hop 0, then assign relay at Hop 0 and exit at Hop 1.
-    const relayOptVal = await page
-      .locator('#hop-target-0 option')
-      .filter({ hasText: relayName })
-      .getAttribute('value');
-    const exitOptVal = await page
-      .locator('#hop-target-0 option')
-      .filter({ hasText: exitName })
-      .getAttribute('value');
+    const relayOptVal = await findRadixOptionValueByText(page, page.locator('#hop-target-0'), relayName);
+    const exitOptVal = await findRadixOptionValueByText(page, page.locator('#hop-target-0'), exitName);
     expect(relayOptVal).toBeTruthy();
     expect(exitOptVal).toBeTruthy();
-    if ((await page.locator('#hop-target-0').inputValue()) !== relayOptVal) {
-      await page.locator('#hop-target-0').selectOption('');
-      await page.locator('#hop-target-0').selectOption(relayOptVal!);
-      await page.locator('#hop-target-1').selectOption(exitOptVal!);
+    if ((await getRadixSelectValue(page.locator('#hop-target-0'))) !== relayOptVal) {
+      await selectRadixOption(page, page.locator('#hop-target-0'), '');
+      await selectRadixOption(page, page.locator('#hop-target-0'), relayOptVal!);
+      await selectRadixOption(page, page.locator('#hop-target-1'), exitOptVal!);
     }
-    await expect(page.locator('#hop-target-0')).toHaveValue(relayOptVal!);
-    await expect(page.locator('#hop-target-1')).toHaveValue(exitOptVal!);
+    await expectRadixSelectValue(page.locator('#hop-target-0'), relayOptVal!);
+    await expectRadixSelectValue(page.locator('#hop-target-1'), exitOptVal!);
 
-    await page.getByRole('button', { name: 'Create & Reconcile' }).click();
-    await expect(page.getByRole('dialog')).toBeHidden();
+    await page.getByRole('button', { name: 'Save & Apply' }).click();
+    await expect(page).toHaveURL(/\/chains\/\d+$/);
     await page.getByRole('button', { name: 'Probe Chain' }).click();
     await expect(page.locator('[data-testid="chain-probe-table"]')).toContainText('18 ms');
 
     // 5. Create user + initial subscription (S08) and inspect Delivery Drawer + QR (S10)
     const username = uniqueSuffix('alice.boot');
-    await page.getByRole('link', { name: 'Users & Subscriptions' }).first().click();
+    await page.getByRole('link', { name: 'Users', exact: true }).first().click();
     await page.getByRole('button', { name: 'New User' }).first().click();
     await page.locator('#user-username').fill(username);
     await page.getByRole('button', { name: 'Create initial subscription (optional)' }).click();
     await page.locator('#init-sub-name').fill('primary-device');
     await page.locator('#init-sub-limit').fill('50');
-    await page.locator('#init-sub-reset').selectOption('month');
+    await selectRadixOption(page, page.locator('#init-sub-reset'), 'month');
     await page.getByLabel(chainName).check();
     await page.getByRole('button', { name: 'Create User' }).click();
     await expect(page.getByText('User created')).toBeVisible();
@@ -280,51 +283,54 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
 
     const chainName = uniqueSuffix('hp-xr-chain');
     await page.getByRole('button', { name: 'Create Chain' }).first().click();
+    await expect(page).toHaveURL(/\/chains\/new$/);
     await page.locator('#chain-name-input').fill(chainName);
     await page.locator('#chain-entry-port-input').fill('12443');
     await page.getByRole('group', { name: 'Egress Mode' }).getByRole('button', { name: 'Gateway' }).click();
-    await page.locator('#chain-egress-gateway-select').selectOption(String(gw.id));
+    await selectRadixOption(page, page.locator('#chain-egress-gateway-select'), String(gw.id));
 
     // Preventative validation: in a 1-hop chain, HAProxy is disabled in #hop-target-0 ("HAProxy cannot be last hop")
-    const haproxySoleOpt = page.locator(`#hop-target-0 option[value="${relay.id}"]`);
-    await expect(haproxySoleOpt).toBeDisabled();
-    await expect(haproxySoleOpt).toContainText('HAProxy cannot be last hop');
+    await expectRadixOptionState(page, page.locator('#hop-target-0'), String(relay.id), {
+      disabled: true,
+      text: 'HAProxy cannot be last hop',
+    });
 
     // Adding a 2nd hop leaves Hop 1 unassigned with HAProxy disabled at Hop 1 ("HAProxy cannot be last hop")
     await page.getByRole('button', { name: 'Add Hop' }).click();
-    await expect(page.locator('#hop-target-0')).toHaveValue(String(exit.id));
-    await expect(page.locator('#hop-target-1')).toHaveValue('');
-    await expect(page.locator(`#hop-target-1 option[value="${relay.id}"]`)).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'Create & Reconcile' })).toBeDisabled();
+    await expectRadixSelectValue(page.locator('#hop-target-0'), String(exit.id));
+    await expectRadixSelectValue(page.locator('#hop-target-1'), '');
+    await expectRadixOptionState(page, page.locator('#hop-target-1'), String(relay.id), { disabled: true });
+    await expect(page.getByRole('button', { name: 'Save & Apply' })).toBeDisabled();
 
-    // Place HAProxy at Hop 0 and Xray at Hop 1, then move Hop 0 down to verify graph validation & disabled submit
-    await page.locator('#hop-target-0').selectOption('');
-    await page.locator('#hop-target-0').selectOption(String(relay.id));
-    await page.locator('#hop-target-1').selectOption(String(exit.id));
-    await page.getByRole('button', { name: 'Move Hop 0 down' }).click();
-    await expect(page.locator('#hop-target-0')).toHaveValue(String(exit.id));
-    await expect(page.locator('#hop-target-1')).toHaveValue(String(relay.id));
+    // Place HAProxy at Hop 0 and Xray at Hop 1, then move Hop 0 right to verify graph validation & disabled submit
+    await selectRadixOption(page, page.locator('#hop-target-0'), '');
+    await selectRadixOption(page, page.locator('#hop-target-0'), String(relay.id));
+    await selectRadixOption(page, page.locator('#hop-target-1'), String(exit.id));
+    await page.getByRole('button', { name: 'Move Hop 0 right' }).click();
+    await expectRadixSelectValue(page.locator('#hop-target-0'), String(exit.id));
+    await expectRadixSelectValue(page.locator('#hop-target-1'), String(relay.id));
     await expect(
       page.getByText(/cannot be the egress\/last hop|requires at least one Xray node/i).first(),
     ).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Create & Reconcile' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Save & Apply' })).toBeDisabled();
 
     // Move HAProxy relay to Hop 0 (upstream of Xray exit at Hop 1) -> validation clears
-    await page.getByRole('button', { name: 'Move Hop 1 up' }).click();
-    await expect(page.locator('#hop-target-0')).toHaveValue(String(relay.id));
-    await expect(page.locator('#hop-target-1')).toHaveValue(String(exit.id));
-    await expect(page.getByRole('button', { name: 'Create & Reconcile' })).toBeEnabled();
+    await page.getByRole('button', { name: 'Move Hop 1 left' }).click();
+    await expectRadixSelectValue(page.locator('#hop-target-0'), String(relay.id));
+    await expectRadixSelectValue(page.locator('#hop-target-1'), String(exit.id));
+    await expect(page.getByRole('button', { name: 'Save & Apply' })).toBeEnabled();
 
-    await page.getByRole('button', { name: 'Create & Reconcile' }).click();
-    await expect(page.locator('[data-testid="create-chain-submit-error"]')).toHaveCount(0);
-    await expect(page.getByRole('dialog')).toBeHidden();
+    await page.getByRole('button', { name: 'Save & Apply' }).click();
+    await expect(page.locator('[data-testid="chain-detail-submit-error"]')).toHaveCount(0);
+    await expect(page).toHaveURL(/\/chains\/\d+$/);
 
-    // Verify TransitPatchbay shows Entry Relay + Client Termination + Gateway Egress
-    const patchbay = page.locator('[data-testid="transit-patchbay"]');
-    await expect(patchbay).toContainText(relay.name);
-    await expect(patchbay).toContainText(exit.name);
-    await expect(patchbay).toContainText('Entry Relay');
-    await expect(patchbay).toContainText('Client Termination');
+    // Verify ChainCanvas shows Entry Relay + Client Termination + Gateway Egress
+    const canvas = page.getByTestId('chain-canvas-section');
+    await expect(canvas).toContainText(relay.name);
+    await expect(canvas).toContainText(exit.name);
+    await expect(canvas).toContainText('Entry Relay');
+    await expect(canvas).toContainText('Client Termination');
+    await expect(canvas.getByTestId('canvas-egress-node')).toContainText(gw.name);
 
     // Create user bound to this chain -> verifies Xray user sync without 409 core_type_mismatch on HAProxy
     const chainsRes = await api.get<{ items: Array<{ id: number; name: string }> }>('/api/v1/chains');
@@ -442,11 +448,11 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     await page.locator('#alerts-tab-rules').click();
     await page.getByRole('button', { name: '+ New Custom Rule' }).first().click();
     await page.locator('#rule-name').fill(ruleName);
-    await page.locator('#rule-metric').selectOption('cpu_pct');
-    await page.locator('#rule-operator').selectOption('>');
+    await selectRadixOption(page, page.locator('#rule-metric'), 'cpu_pct');
+    await selectRadixOption(page, page.locator('#rule-operator'), '>');
     await page.locator('#rule-threshold').fill('80');
     await page.locator('#rule-duration-sec').fill('0');
-    await page.locator('#rule-severity').selectOption('critical');
+    await selectRadixOption(page, page.locator('#rule-severity'), 'critical');
     await page.getByRole('button', { name: 'Create Rule' }).click();
     await expect(page.getByText('Custom alert rule created')).toBeVisible();
 
@@ -521,7 +527,7 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     await expect(page.getByText('IP checks completed')).toBeVisible();
 
     await page.getByRole('button', { name: '+ Plan Staged Rotation' }).click();
-    await page.locator('#plan-node-id').selectOption(String(node.id));
+    await selectRadixOption(page, page.locator('#plan-node-id'), String(node.id));
     await page.locator('#plan-new-ipv4').fill(RFC_ROTATION_TARGETS.newIpv4);
     await page.getByRole('button', { name: 'Create Rotation Plan' }).click();
 
