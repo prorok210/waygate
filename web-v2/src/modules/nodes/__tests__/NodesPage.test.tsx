@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useLocation } from 'react-router-dom';
 import { ApiError } from '@/api/client';
 import { chainsApi } from '@/modules/chains';
 import { nodesApi, validateAgentAddr, validateProviderMetaEntry } from '@/modules/nodes';
@@ -8,6 +9,11 @@ import { providersApi } from '@/modules/providers';
 import { NodesPage } from '@/pages/NodesPage';
 import { selectRadixOption } from '@/test/testUtils';
 import { SAMPLE_CORES, makeChain, makeNode, renderWithProviders } from './testHelpers';
+
+function LocationProbe() {
+  const loc = useLocation();
+  return <div data-testid="location-probe">{`${loc.pathname}${loc.search}`}</div>;
+}
 
 describe('NodesPage (S04)', () => {
   beforeEach(() => {
@@ -56,7 +62,7 @@ describe('NodesPage (S04)', () => {
     expect(screen.queryByText('relay-ha-01')).not.toBeInTheDocument();
   });
 
-  it('renders compact mobile summary cards with last_error box, 44x44 drill link, and Secondary Filters toggle', async () => {
+  it('renders always-visible inline filters (no Filters toggle button), conditional Reset, and clickable desktop rows + mobile cards without hijacking inline actions', async () => {
     const user = userEvent.setup();
     const nodes = [
       makeNode({
@@ -75,26 +81,78 @@ describe('NodesPage (S04)', () => {
         wg_ip: '10.250.0.10',
         last_error: '',
       }),
+      makeNode({
+        id: 5,
+        name: 'relay-off-05',
+        core_type: 'xray',
+        public_ipv4: '198.51.100.55',
+        wg_ip: '10.250.0.15',
+        enabled: false,
+      }),
     ];
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: nodes });
+    const syncSpy = vi.spyOn(nodesApi, 'sync').mockResolvedValue({
+      ok: true,
+      node_id: 3,
+      config_hash: 'abcd1234',
+    });
 
-    const { wrapper } = renderWithProviders(<NodesPage />);
+    const { wrapper } = renderWithProviders(
+      <>
+        <LocationProbe />
+        <NodesPage />
+      </>,
+      { initialEntries: ['/nodes'] },
+    );
     render(wrapper);
 
     const mobileCard = await screen.findByTestId('mobile-node-card-3');
     expect(within(mobileCard).getByText('exit-us-03')).toBeInTheDocument();
     expect(within(mobileCard).getByText('agent health check timed out (10s)')).toBeInTheDocument();
-    const drillLink = within(mobileCard).getByRole('link', { name: 'Open exit-us-03' });
-    expect(drillLink).toHaveAttribute('href', '/nodes/3');
-    expect(drillLink.className).toContain('size-11');
+    // Standalone arrow link removed; node name remains a semantic link while whole card navigates
+    expect(within(mobileCard).queryByRole('link', { name: 'Open exit-us-03' })).not.toBeInTheDocument();
 
-    // Demoted Secondary Filters button toggles core driver filter
-    const filtersBtn = screen.getByRole('button', { name: /^Filters/i });
-    expect(filtersBtn).toHaveAttribute('data-variant', 'secondary');
-    await user.click(filtersBtn);
-    await user.click(screen.getByRole('radio', { name: 'HAProxy' }));
+    // No toggleable Filters button; status pills (All | Up | Attention | Disabled) and Core Select are always visible
+    expect(screen.queryByRole('button', { name: /^Filters/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'All (3)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Up (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Attention (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Disabled (1)' })).toBeInTheDocument();
+
+    // Filter by Up status pill -> shows conditional ghost Reset button
+    await user.click(screen.getByRole('button', { name: 'Up (1)' }));
     expect(screen.getAllByText('edge-ha-04').length).toBeGreaterThan(0);
     expect(screen.queryByText('exit-us-03')).not.toBeInTheDocument();
+    expect(screen.queryByText('relay-off-05')).not.toBeInTheDocument();
+    const resetBtn = screen.getByRole('button', { name: 'Reset' });
+    expect(resetBtn).toHaveAttribute('data-variant', 'ghost');
+
+    // Reset clears filters and hides Reset button again
+    await user.click(resetBtn);
+    expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
+    expect(screen.getAllByText('exit-us-03').length).toBeGreaterThan(0);
+
+    // Filter by Core driver directly via always-visible Radix Select
+    await selectRadixOption(user, screen.getByLabelText('Filter nodes by core driver'), 'haproxy');
+    expect(screen.getAllByText('edge-ha-04').length).toBeGreaterThan(0);
+    expect(screen.queryByText('exit-us-03')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
+
+    // Inline Sync button inside desktop row stops propagation (never navigates away)
+    const table = screen.getByRole('table');
+    const row3 = within(table).getByText('exit-us-03').closest('tr') as HTMLElement;
+    await user.click(within(row3).getByRole('button', { name: 'Sync' }));
+    await waitFor(() => expect(syncSpy).toHaveBeenCalledWith(3));
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('/nodes');
+
+    // Clicking desktop table row navigates to /nodes/3
+    await user.click(row3);
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('/nodes/3');
+
+    // Clicking mobile summary card navigates to /nodes/4
+    await user.click(screen.getByTestId('mobile-node-card-4'));
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('/nodes/4');
   });
 
   it('shows 409 conflict ConfirmDialog when deleting a node referenced by chains', async () => {

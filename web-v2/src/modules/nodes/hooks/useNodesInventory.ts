@@ -7,9 +7,9 @@ import type { BlockingItemLink } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { nodesMutations } from '../api/nodes.mutations';
 import { nodesApi, nodesKeys, nodesQueries } from '../api/nodes.queries';
-import { findBlockingChainsForNode, nodeNeedsAttention } from '../model/nodeValidation';
+import { findBlockingChainsForNode, getNodeHealthDisplay, nodeNeedsAttention } from '../model/nodeValidation';
 
-export type NodeEnabledFilter = 'all' | 'enabled' | 'disabled' | 'attention';
+export type NodeEnabledFilter = 'all' | 'up' | 'attention' | 'disabled';
 export type NodeCoreFilter = 'all' | 'xray' | 'haproxy';
 
 export interface NodeConflictDialogState {
@@ -25,7 +25,6 @@ export function useNodesInventory(chains: readonly ChainDTO[]) {
 
   const [filter, setFilter] = useState<NodeEnabledFilter>('all');
   const [coreFilter, setCoreFilter] = useState<NodeCoreFilter>('all');
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [addOpen, setAddOpen] = useState(false);
 
@@ -169,7 +168,7 @@ export function useNodesInventory(chains: readonly ChainDTO[]) {
   const filteredNodes = useMemo(() => {
     const q = search.trim().toLowerCase();
     return allNodes.filter((node) => {
-      if (filter === 'enabled' && !node.enabled) return false;
+      if (filter === 'up' && getNodeHealthDisplay(node).status !== 'up') return false;
       if (filter === 'disabled' && node.enabled) return false;
       if (filter === 'attention' && !nodeNeedsAttention(node)) return false;
       if (coreFilter !== 'all' && (node.core_type || 'xray') !== coreFilter) return false;
@@ -186,7 +185,6 @@ export function useNodesInventory(chains: readonly ChainDTO[]) {
   }, [allNodes, coreFilter, filter, search]);
 
   const isFiltered = filter !== 'all' || coreFilter !== 'all' || search.trim().length > 0;
-  const activeFilterCount = (coreFilter !== 'all' ? 1 : 0) + (filter === 'attention' ? 1 : 0);
 
   const clearFilters = () => {
     setFilter('all');
@@ -203,9 +201,6 @@ export function useNodesInventory(chains: readonly ChainDTO[]) {
     setFilter,
     coreFilter,
     setCoreFilter,
-    filtersOpen,
-    setFiltersOpen,
-    activeFilterCount,
     search,
     setSearch,
     isFiltered,

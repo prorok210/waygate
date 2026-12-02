@@ -48,9 +48,6 @@ export function NodesPage() {
         onFilterChange={inv.setFilter}
         coreFilter={inv.coreFilter}
         onCoreFilterChange={inv.setCoreFilter}
-        filtersOpen={inv.filtersOpen}
-        onToggleFilters={() => inv.setFiltersOpen((prev) => !prev)}
-        activeFilterCount={inv.activeFilterCount}
         search={inv.search}
         onSearchChange={inv.setSearch}
         isFiltered={inv.isFiltered}
