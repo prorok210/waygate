@@ -1,7 +1,4 @@
-import { useState } from 'react';
-import type { FormEvent } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { AlertMutePreset, AlertRuleDTO, CreateAlertMuteRequest, NodeDTO } from '@/api/types';
+import type { AlertRuleDTO, NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
   Button,
@@ -11,19 +8,10 @@ import {
   SegmentedControl,
   Select,
   TextInput,
-  useToast,
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import { alertsMutations } from '../api/alerts.mutations';
-import { alertsKeys } from '../api/alerts.queries';
-import {
-  ALERT_MUTE_PRESETS,
-  MAX_MUTE_DURATION_SEC,
-  defaultUntilInputValue,
-  extractAlertApiError,
-  hasControlChars,
-  parseUtcUntilTimestamp,
-} from '../model/alertMetadata';
+import { useMuteForm } from '../hooks/useMuteForm';
+import { ALERT_MUTE_PRESETS, MAX_MUTE_DURATION_SEC } from '../model/alertMetadata';
 
 export interface MuteDrawerProps {
   open: boolean;
@@ -36,8 +24,6 @@ export interface MuteDrawerProps {
 
 export type MuteModalProps = MuteDrawerProps;
 
-type CustomMode = 'duration' | 'until';
-
 interface MuteDrawerFormProps {
   rules: readonly AlertRuleDTO[];
   nodes: readonly NodeDTO[];
@@ -46,106 +32,25 @@ interface MuteDrawerFormProps {
   onClose: () => void;
 }
 
+function firstErrorString(errors: readonly unknown[]): string | undefined {
+  const first = errors[0];
+  return typeof first === 'string' && first.length > 0 ? first : undefined;
+}
+
 function MuteDrawerForm({ rules, nodes, initialRuleId, initialNodeId, onClose }: MuteDrawerFormProps) {
-  const queryClient = useQueryClient();
-  const { toast } = useToast();
   const { t } = useI18n();
-
-  const [ruleId, setRuleId] = useState<string>(initialRuleId ? String(initialRuleId) : '');
-  const [nodeId, setNodeId] = useState<string>(initialNodeId ? String(initialNodeId) : '');
-  const [preset, setPreset] = useState<AlertMutePreset>('1h');
-  const [customMode, setCustomMode] = useState<CustomMode>('duration');
-  const [durationSecInput, setDurationSecInput] = useState<string>('3600');
-  const [untilInput, setUntilInput] = useState<string>(() => defaultUntilInputValue());
-  const [reason, setReason] = useState<string>('');
-  const [validationError, setValidationError] = useState<string | null>(null);
-
-  const isDirty =
-    ruleId !== (initialRuleId ? String(initialRuleId) : '') ||
-    nodeId !== (initialNodeId ? String(initialNodeId) : '') ||
-    preset !== '1h' ||
-    reason.trim() !== '';
-
-  const createMutation = useMutation({
-    ...alertsMutations.createMute(),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: alertsKeys.mutes() });
-      void queryClient.invalidateQueries({ queryKey: alertsKeys.rules() });
-      toast({
-        severity: 'success',
-        title: t('alerts.muteDrawer.toastTitle'),
-        description:
-          preset === 'until_resolved'
-            ? t('alerts.muteDrawer.toastUntilResolved')
-            : t('alerts.muteDrawer.toastTimed'),
-      });
-      onClose();
-    },
-  });
-
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setValidationError(null);
-
-    const parsedRuleId = ruleId ? Number.parseInt(ruleId, 10) : null;
-    const parsedNodeId = nodeId ? Number.parseInt(nodeId, 10) : null;
-
-    if (!parsedRuleId && !parsedNodeId) {
-      setValidationError(t('alerts.muteDrawer.valTargetRequired'));
-      return;
-    }
-
-    const trimmedReason = reason.trim();
-    if (trimmedReason.length > 256) {
-      setValidationError(t('alerts.muteDrawer.valReasonLength'));
-      return;
-    }
-    if (hasControlChars(trimmedReason)) {
-      setValidationError(t('alerts.muteDrawer.valReasonControl'));
-      return;
-    }
-
-    const payload: CreateAlertMuteRequest = { preset };
-    if (parsedRuleId && parsedRuleId > 0) payload.rule_id = parsedRuleId;
-    if (parsedNodeId && parsedNodeId > 0) payload.node_id = parsedNodeId;
-    if (trimmedReason) payload.reason = trimmedReason;
-
-    if (preset === 'custom') {
-      if (customMode === 'duration') {
-        const parsedSec = Number(durationSecInput.trim());
-        if (!Number.isInteger(parsedSec) || parsedSec < 1 || parsedSec > MAX_MUTE_DURATION_SEC) {
-          setValidationError(
-            t('alerts.muteDrawer.valDurationRange', {
-              max: MAX_MUTE_DURATION_SEC.toLocaleString('en-US'),
-            }),
-          );
-          return;
-        }
-        payload.duration_sec = parsedSec;
-      } else {
-        const rawUntil = untilInput.trim();
-        const parsedTs = parseUtcUntilTimestamp(rawUntil);
-        if (!rawUntil || Number.isNaN(parsedTs)) {
-          setValidationError(t('alerts.muteDrawer.valUntilFormat'));
-          return;
-        }
-        const now = Date.now();
-        if (parsedTs <= now) {
-          setValidationError(t('alerts.muteDrawer.valUntilFuture'));
-          return;
-        }
-        if (parsedTs - now > MAX_MUTE_DURATION_SEC * 1000) {
-          setValidationError(t('alerts.muteDrawer.valUntilMax'));
-          return;
-        }
-        payload.until = new Date(parsedTs).toISOString();
-      }
-    }
-
-    createMutation.mutate(payload);
-  };
-
-  const apiErr = createMutation.error ? extractAlertApiError(createMutation.error) : null;
+  const {
+    form,
+    preset,
+    customMode,
+    setPreset,
+    setCustomMode,
+    isDirty,
+    isPending,
+    validationError,
+    apiErr,
+    handleSubmit,
+  } = useMuteForm({ initialRuleId, initialNodeId, onClose });
 
   return (
     <Dialog
@@ -157,16 +62,16 @@ function MuteDrawerForm({ rules, nodes, initialRuleId, initialNodeId, onClose }:
       title={t('alerts.muteDrawer.title')}
       description={t('alerts.muteDrawer.subtitle')}
       closeLabel={t('alerts.muteDrawer.closeLabel')}
-      dirty={isDirty && !createMutation.isPending}
+      dirty={isDirty && !isPending}
       dirtyMessage={t('common.unsavedChanges')}
       keepEditingLabel={t('common.keepEditing')}
       discardLabel={t('common.discardChanges')}
       footer={({ requestClose }) => (
         <>
-          <Button variant="secondary" onClick={requestClose} disabled={createMutation.isPending}>
+          <Button variant="secondary" onClick={requestClose} disabled={isPending}>
             {t('alerts.muteDrawer.cancel')}
           </Button>
-          <Button type="submit" form="create-mute-form" variant="primary" loading={createMutation.isPending}>
+          <Button type="submit" form="create-mute-form" variant="primary" loading={isPending}>
             {t('alerts.muteDrawer.submit')}
           </Button>
         </>
@@ -186,37 +91,45 @@ function MuteDrawerForm({ rules, nodes, initialRuleId, initialNodeId, onClose }:
         <div className="flex flex-col gap-3 rounded-md border border-line-hairline bg-surface p-3.5">
           <p className="type-meta text-fg-secondary">{t('alerts.muteDrawer.targetHint')}</p>
 
-          <FormField id="mute-rule-id" label={t('alerts.muteDrawer.ruleLabel')} optional>
-            <Select
-              id="mute-rule-id"
-              name="rule_id"
-              value={ruleId}
-              onChange={(e) => setRuleId(e.target.value)}
-            >
-              <option value="">{t('alerts.muteDrawer.ruleAllOption')}</option>
-              {rules.map((rule) => (
-                <option key={rule.id} value={String(rule.id)}>
-                  {rule.name} ({rule.metric} {rule.operator} {rule.threshold})
-                </option>
-              ))}
-            </Select>
-          </FormField>
+          <form.Field name="ruleId">
+            {(field) => (
+              <FormField id="mute-rule-id" label={t('alerts.muteDrawer.ruleLabel')} optional>
+                <Select
+                  id="mute-rule-id"
+                  name="rule_id"
+                  value={field.state.value}
+                  onChange={(e) => field.handleChange(e.target.value)}
+                >
+                  <option value="">{t('alerts.muteDrawer.ruleAllOption')}</option>
+                  {rules.map((rule) => (
+                    <option key={rule.id} value={String(rule.id)}>
+                      {rule.name} ({rule.metric} {rule.operator} {rule.threshold})
+                    </option>
+                  ))}
+                </Select>
+              </FormField>
+            )}
+          </form.Field>
 
-          <FormField id="mute-node-id" label={t('alerts.muteDrawer.nodeLabel')} optional>
-            <Select
-              id="mute-node-id"
-              name="node_id"
-              value={nodeId}
-              onChange={(e) => setNodeId(e.target.value)}
-            >
-              <option value="">{t('alerts.muteDrawer.nodeAllOption')}</option>
-              {nodes.map((node) => (
-                <option key={node.id} value={String(node.id)}>
-                  {node.name} ({node.public_ipv4 || node.public_domain || node.agent_addr})
-                </option>
-              ))}
-            </Select>
-          </FormField>
+          <form.Field name="nodeId">
+            {(field) => (
+              <FormField id="mute-node-id" label={t('alerts.muteDrawer.nodeLabel')} optional>
+                <Select
+                  id="mute-node-id"
+                  name="node_id"
+                  value={field.state.value}
+                  onChange={(e) => field.handleChange(e.target.value)}
+                >
+                  <option value="">{t('alerts.muteDrawer.nodeAllOption')}</option>
+                  {nodes.map((node) => (
+                    <option key={node.id} value={String(node.id)}>
+                      {node.name} ({node.public_ipv4 || node.public_domain || node.agent_addr})
+                    </option>
+                  ))}
+                </Select>
+              </FormField>
+            )}
+          </form.Field>
         </div>
 
         <div className="flex flex-col gap-2">
@@ -263,65 +176,116 @@ function MuteDrawerForm({ rules, nodes, initialRuleId, initialNodeId, onClose }:
             />
 
             {customMode === 'duration' ? (
-              <FormField
-                id="mute-duration-sec"
-                label={t('alerts.muteDrawer.durationLabel')}
-                required
-                helperText={t('alerts.muteDrawer.durationHelper')}
-              >
-                <TextInput
-                  id="mute-duration-sec"
-                  name="duration_sec"
-                  type="number"
-                  min={1}
-                  max={MAX_MUTE_DURATION_SEC}
-                  step={1}
-                  monospace
-                  value={durationSecInput}
-                  onChange={(e) => setDurationSecInput(e.target.value)}
-                  placeholder="3600"
-                />
-              </FormField>
+              <form.Field name="durationSecInput">
+                {(field) => {
+                  const error = firstErrorString(field.state.meta.errors);
+                  return (
+                    <FormField
+                      id="mute-duration-sec"
+                      label={t('alerts.muteDrawer.durationLabel')}
+                      required
+                      helperText={t('alerts.muteDrawer.durationHelper')}
+                      error={error}
+                    >
+                      <TextInput
+                        id="mute-duration-sec"
+                        name="duration_sec"
+                        type="number"
+                        min={1}
+                        max={MAX_MUTE_DURATION_SEC}
+                        step={1}
+                        monospace
+                        hasError={Boolean(error)}
+                        value={field.state.value}
+                        onChange={(e) => {
+                          field.handleChange(e.target.value);
+                          if (field.state.meta.errorMap.onSubmit) {
+                            field.setMeta((prev) => ({
+                              ...prev,
+                              errorMap: { ...prev.errorMap, onSubmit: undefined },
+                            }));
+                          }
+                        }}
+                        placeholder="3600"
+                      />
+                    </FormField>
+                  );
+                }}
+              </form.Field>
             ) : (
-              <FormField
-                id="mute-until"
-                label={t('alerts.muteDrawer.untilLabel')}
-                required
-                helperText={t('alerts.muteDrawer.untilHelper')}
-              >
-                <TextInput
-                  id="mute-until"
-                  name="until"
-                  type="text"
-                  monospace
-                  spellCheck={false}
-                  autoComplete="off"
-                  value={untilInput}
-                  onChange={(e) => setUntilInput(e.target.value)}
-                  placeholder="2026-12-05T12:00:00Z…"
-                />
-              </FormField>
+              <form.Field name="untilInput">
+                {(field) => {
+                  const error = firstErrorString(field.state.meta.errors);
+                  return (
+                    <FormField
+                      id="mute-until"
+                      label={t('alerts.muteDrawer.untilLabel')}
+                      required
+                      helperText={t('alerts.muteDrawer.untilHelper')}
+                      error={error}
+                    >
+                      <TextInput
+                        id="mute-until"
+                        name="until"
+                        type="text"
+                        monospace
+                        spellCheck={false}
+                        autoComplete="off"
+                        hasError={Boolean(error)}
+                        value={field.state.value}
+                        onChange={(e) => {
+                          field.handleChange(e.target.value);
+                          if (field.state.meta.errorMap.onSubmit) {
+                            field.setMeta((prev) => ({
+                              ...prev,
+                              errorMap: { ...prev.errorMap, onSubmit: undefined },
+                            }));
+                          }
+                        }}
+                        placeholder="2026-12-05T12:00:00Z…"
+                      />
+                    </FormField>
+                  );
+                }}
+              </form.Field>
             )}
           </div>
         ) : null}
 
-        <FormField
-          id="mute-reason"
-          label={t('alerts.muteDrawer.reasonLabel')}
-          optional
-          helperText={t('alerts.muteDrawer.reasonHelper')}
-        >
-          <TextInput
-            id="mute-reason"
-            name="reason"
-            type="text"
-            maxLength={256}
-            autoComplete="off"
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            placeholder={t('alerts.muteDrawer.reasonPlaceholder')}
-          />
-        </FormField>
+        <form.Field name="reason">
+          {(field) => {
+            const error = firstErrorString(field.state.meta.errors);
+            return (
+              <FormField
+                id="mute-reason"
+                label={t('alerts.muteDrawer.reasonLabel')}
+                optional
+                helperText={t('alerts.muteDrawer.reasonHelper')}
+                error={error}
+              >
+                <TextInput
+                  id="mute-reason"
+                  name="reason"
+                  type="text"
+                  maxLength={256}
+                  autoComplete="off"
+                  hasError={Boolean(error)}
+                  value={field.state.value}
+                  onChange={(e) => {
+                    field.handleChange(e.target.value);
+                    if (field.state.meta.errorMap.onSubmit) {
+                      field.setMeta((prev) => ({
+                        ...prev,
+                        errorMap: { ...prev.errorMap, onSubmit: undefined },
+                      }));
+                    }
+                  }}
+                  placeholder={t('alerts.muteDrawer.reasonPlaceholder')}
+                />
+              </FormField>
+            );
+          }}
+        </form.Field>
       </form>
     </Dialog>
   );

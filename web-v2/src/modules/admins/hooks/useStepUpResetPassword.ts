@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useForm, useStore } from '@tanstack/react-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
 import type { AdminDTO } from '@/api/types';
@@ -7,8 +8,13 @@ import { useI18n } from '@/i18n';
 import { useAuth } from '@/modules/auth';
 import { adminsMutations } from '../api/admins.mutations';
 import { adminsKeys } from '../api/admins.queries';
-import { getUtf8ByteLength, isValidTotpCode, validateAdminPassword } from '../model/adminUtils';
-import type { AdminPasswordValidationError } from '../model/adminUtils';
+import {
+  STEP_UP_RESET_DEFAULT_VALUES,
+  buildResetPasswordPayload,
+  createStepUpResetFormSchema,
+} from '../model/adminForm.schema';
+import { getUtf8ByteLength } from '../model/adminUtils';
+import { translateAdminFormError } from './useCreateAdminForm';
 import type { AdminApiErrorState } from './useCreateAdminForm';
 
 export interface StepUpResetFieldErrors {
@@ -18,47 +24,21 @@ export interface StepUpResetFieldErrors {
   totpCode?: string;
 }
 
-function formatPasswordError(
-  error: AdminPasswordValidationError,
-  t: ReturnType<typeof useI18n>['t'],
-): string {
-  switch (error.kind) {
-    case 'empty':
-      return t('admins.validation.passwordEmpty');
-    case 'nul':
-      return t('admins.validation.passwordNul');
-    case 'too_short':
-      return t('admins.validation.passwordTooShort', { bytes: error.bytes });
-    case 'too_long':
-      return t('admins.validation.passwordTooLong', { bytes: error.bytes });
-  }
-}
-
-export function useStepUpResetPassword(target: AdminDTO | null, onOpenChange: (open: boolean) => void) {
+export function useStepUpResetPassword(
+  target: AdminDTO | null,
+  onOpenChange: (open: boolean) => void,
+  onInvalidField?: (field: keyof StepUpResetFieldErrors) => void,
+) {
   const { admin: currentAdmin, clearSession } = useAuth();
   const { toast } = useToast();
   const { t } = useI18n();
   const queryClient = useQueryClient();
 
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [totpCode, setTotpCode] = useState('');
-  const [fieldErrors, setFieldErrors] = useState<StepUpResetFieldErrors>({});
   const [apiError, setApiError] = useState<AdminApiErrorState | null>(null);
 
   const isOpen = Boolean(target);
   const isSelfTarget = Boolean(target && currentAdmin && target.id === currentAdmin.id);
   const requiresTotp = Boolean(currentAdmin?.totp_enabled);
-
-  const resetForm = () => {
-    setNewPassword('');
-    setConfirmPassword('');
-    setCurrentPassword('');
-    setTotpCode('');
-    setFieldErrors({});
-    setApiError(null);
-  };
 
   const resetMutation = useMutation({
     ...adminsMutations.resetPassword(),
@@ -100,6 +80,64 @@ export function useStepUpResetPassword(target: AdminDTO | null, onOpenChange: (o
     },
   });
 
+  const form = useForm({
+    defaultValues: STEP_UP_RESET_DEFAULT_VALUES,
+    validators: {
+      onSubmit: ({ value }) => {
+        if (!target) {
+          setApiError({ message: t('admins.resetDialog.noTargetError') });
+          return { form: t('admins.resetDialog.noTargetError'), fields: {} };
+        }
+        const parsed = createStepUpResetFormSchema(requiresTotp).safeParse(value);
+        if (parsed.success) return undefined;
+        const fields: Partial<Record<keyof StepUpResetFieldErrors, string>> = {};
+        for (const issue of parsed.error.issues) {
+          const key = issue.path[0];
+          if (
+            (key === 'newPassword' ||
+              key === 'confirmPassword' ||
+              key === 'currentPassword' ||
+              key === 'totpCode') &&
+            !fields[key]
+          ) {
+            fields[key] = translateAdminFormError(issue.message, value.newPassword, t);
+          }
+        }
+        return { fields };
+      },
+    },
+    onSubmitInvalid: ({ formApi }) => {
+      const meta = formApi.state.fieldMeta;
+      if (meta.newPassword?.errors?.length) {
+        onInvalidField?.('newPassword');
+      } else if (meta.confirmPassword?.errors?.length) {
+        onInvalidField?.('confirmPassword');
+      } else if (meta.currentPassword?.errors?.length) {
+        onInvalidField?.('currentPassword');
+      } else if (meta.totpCode?.errors?.length) {
+        onInvalidField?.('totpCode');
+      }
+    },
+    onSubmit: ({ value }) => {
+      if (!target) {
+        setApiError({ message: t('admins.resetDialog.noTargetError') });
+        return;
+      }
+      setApiError(null);
+      resetMutation.mutate({
+        id: target.id,
+        body: buildResetPasswordPayload(value, requiresTotp),
+      });
+    },
+  });
+
+  const newPasswordValue = useStore(form.store, (state) => state.values.newPassword);
+
+  const resetForm = () => {
+    form.reset();
+    setApiError(null);
+  };
+
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen && resetMutation.isPending) {
       return;
@@ -110,90 +148,21 @@ export function useStepUpResetPassword(target: AdminDTO | null, onOpenChange: (o
     onOpenChange(nextOpen);
   };
 
-  const submitReset = (): keyof StepUpResetFieldErrors | null => {
-    if (!target) {
-      setApiError({ message: t('admins.resetDialog.noTargetError') });
-      return null;
-    }
-
-    const nextErrors: StepUpResetFieldErrors = {};
-
-    const pwErr = validateAdminPassword(newPassword);
-    if (pwErr) {
-      nextErrors.newPassword = formatPasswordError(pwErr, t);
-    }
-
-    if (confirmPassword !== newPassword) {
-      nextErrors.confirmPassword = t('admins.validation.passwordsMismatch');
-    }
-
-    if (!currentPassword) {
-      nextErrors.currentPassword = t('admins.validation.currentPasswordRequired');
-    }
-
-    if (requiresTotp && !isValidTotpCode(totpCode)) {
-      nextErrors.totpCode = t('admins.validation.totpRequired');
-    }
-
-    setFieldErrors(nextErrors);
-
-    if (nextErrors.newPassword) return 'newPassword';
-    if (nextErrors.confirmPassword) return 'confirmPassword';
-    if (nextErrors.currentPassword) return 'currentPassword';
-    if (nextErrors.totpCode) return 'totpCode';
-
-    setApiError(null);
-    resetMutation.mutate({
-      id: target.id,
-      body: {
-        new_password: newPassword,
-        current_password: currentPassword,
-        ...(requiresTotp ? { totp_code: totpCode.trim() } : {}),
-      },
-    });
-    return null;
-  };
-
   const isServiceBusy = apiError?.code === 'service_busy' || apiError?.code === 'service_unavailable';
 
   return {
+    form,
     isOpen,
     isSelfTarget,
     requiresTotp,
-    newPassword,
-    newPasswordBytes: newPassword.length > 0 ? getUtf8ByteLength(newPassword) : 0,
-    confirmPassword,
-    currentPassword,
-    totpCode,
-    fieldErrors,
+    newPasswordLength: newPasswordValue.length,
+    newPasswordBytes: newPasswordValue.length > 0 ? getUtf8ByteLength(newPasswordValue) : 0,
     apiError,
     isServiceBusy,
     isPending: resetMutation.isPending,
-    handleNewPasswordChange: (value: string) => {
-      setNewPassword(value);
-      if (fieldErrors.newPassword) {
-        setFieldErrors((prev) => ({ ...prev, newPassword: undefined }));
-      }
-    },
-    handleConfirmPasswordChange: (value: string) => {
-      setConfirmPassword(value);
-      if (fieldErrors.confirmPassword) {
-        setFieldErrors((prev) => ({ ...prev, confirmPassword: undefined }));
-      }
-    },
-    handleCurrentPasswordChange: (value: string) => {
-      setCurrentPassword(value);
-      if (fieldErrors.currentPassword) {
-        setFieldErrors((prev) => ({ ...prev, currentPassword: undefined }));
-      }
-    },
-    handleTotpChange: (value: string) => {
-      setTotpCode(value);
-      if (fieldErrors.totpCode) {
-        setFieldErrors((prev) => ({ ...prev, totpCode: undefined }));
-      }
-    },
     handleOpenChange,
-    submitReset,
+    submitReset: () => {
+      void form.handleSubmit();
+    },
   };
 }

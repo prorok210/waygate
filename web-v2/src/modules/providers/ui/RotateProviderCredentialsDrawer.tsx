@@ -22,6 +22,11 @@ export interface RotateProviderCredentialsDrawerProps {
   onClose: () => void;
 }
 
+function firstErrorString(errors: readonly unknown[]): string | undefined {
+  const first = errors[0];
+  return typeof first === 'string' && first.length > 0 ? first : undefined;
+}
+
 function RotateProviderCredentialsBody({
   provider,
   nodes,
@@ -137,7 +142,14 @@ function RotateProviderCredentialsBody({
         {wizard.stepError ? <InlineAlertBanner severity="error" message={wizard.stepError} /> : null}
 
         {wizard.step === 1 ? (
-          <div className="flex flex-col gap-4">
+          <form
+            className="flex flex-col gap-4"
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault();
+              wizard.handleStep1Submit();
+            }}
+          >
             <div className="rounded-md border border-line-hairline bg-surface p-3.5">
               <p className="type-meta text-fg-secondary">
                 {t('providers.lockedKindPrefix')}{' '}
@@ -151,14 +163,36 @@ function RotateProviderCredentialsBody({
               </p>
             </div>
 
-            <FormField id="rot-prov-name" label={t('providers.replacementNameLabel')} required>
-              <TextInput
-                id="rot-prov-name"
-                monospace
-                value={wizard.replacementName}
-                onChange={(e) => wizard.setReplacementName(e.target.value)}
-              />
-            </FormField>
+            <wizard.form.Field name="replacementName">
+              {(field) => {
+                const error = firstErrorString(field.state.meta.errors);
+                return (
+                  <FormField
+                    id="rot-prov-name"
+                    label={t('providers.replacementNameLabel')}
+                    required
+                    error={error}
+                  >
+                    <TextInput
+                      id="rot-prov-name"
+                      monospace
+                      hasError={Boolean(error)}
+                      value={field.state.value}
+                      onChange={(e) => {
+                        field.handleChange(e.target.value);
+                        if (field.state.meta.errorMap.onSubmit) {
+                          field.setMeta((prev) => ({
+                            ...prev,
+                            errorMap: { ...prev.errorMap, onSubmit: undefined },
+                          }));
+                        }
+                        wizard.clearStepError();
+                      }}
+                    />
+                  </FormField>
+                );
+              }}
+            </wizard.form.Field>
 
             {wizard.descriptor?.fields.map((field) => (
               <ProviderFieldInput
@@ -169,7 +203,7 @@ function RotateProviderCredentialsBody({
                 onChange={(val) => wizard.setFieldValue(field.key, val)}
               />
             ))}
-          </div>
+          </form>
         ) : wizard.step === 2 ? (
           <div className="flex flex-col gap-3">
             <div className="rounded-md border border-ok/30 bg-ok-tint px-3.5 py-2.5">

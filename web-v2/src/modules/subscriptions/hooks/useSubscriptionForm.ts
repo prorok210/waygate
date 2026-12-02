@@ -1,26 +1,21 @@
 import { useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
+import { useForm, useStore } from '@tanstack/react-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type {
-  CreateSubscriptionRequest,
-  PatchSubscriptionRequest,
-  SubscriptionDTO,
-  SubscriptionStatus,
-  TrafficResetStrategy,
-} from '@/api/types';
+import type { CreateSubscriptionRequest, PatchSubscriptionRequest, SubscriptionDTO } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { subscriptionsApi, subscriptionsKeys } from '../api/subscriptions.queries';
+import { areIdArraysEqual } from '../model/formatters';
 import {
-  areIdArraysEqual,
-  bytesToGiBValue,
-  dateInputValueToRFC3339,
-  gibToBytes,
-  toDateInputValueUTC,
-} from '../model/formatters';
-
-type ExpiryMode = 'untouched' | 'set' | 'clear';
+  buildCreateSubscriptionPayload,
+  buildPatchSubscriptionPayload,
+  computeSubscriptionLimitBytes,
+  createSubscriptionFormDefaultValues,
+  createSubscriptionFormSchema,
+} from '../model/subscription.schema';
+import type { SubscriptionFormErrorCode } from '../model/subscription.schema';
 
 export interface UseSubscriptionFormOptions {
   mode: 'create' | 'edit';
@@ -28,6 +23,25 @@ export interface UseSubscriptionFormOptions {
   defaultUserId?: number;
   onClose: () => void;
   onSuccess?: (sub: SubscriptionDTO) => void;
+}
+
+function translateSubscriptionError(code: string, t: ReturnType<typeof useI18n>['t']): string {
+  switch (code as SubscriptionFormErrorCode) {
+    case 'selectUser':
+      return t('subscriptions.form.validation.selectUser');
+    case 'nameSlashes':
+      return t('subscriptions.form.validation.nameSlashes');
+    case 'nameLength':
+      return t('subscriptions.form.validation.nameLength');
+    case 'limitEmpty':
+      return t('subscriptions.form.validation.limitEmpty');
+    case 'limitInvalid':
+      return t('subscriptions.form.validation.limitInvalid');
+    case 'expireInvalid':
+      return t('subscriptions.form.validation.expireInvalid');
+    default:
+      return code;
+  }
 }
 
 export function useSubscriptionForm({
@@ -41,63 +55,11 @@ export function useSubscriptionForm({
   const { toast } = useToast();
   const { t } = useI18n();
 
-  const initialUserId =
-    mode === 'edit' && subscription
-      ? String(subscription.user_id)
-      : defaultUserId
-        ? String(defaultUserId)
-        : '';
-  const initialName = mode === 'edit' && subscription ? subscription.name : 'default';
-  const initialStatus: SubscriptionStatus = mode === 'edit' && subscription ? subscription.status : 'active';
-  const initialLimitGiB =
-    mode === 'edit' && subscription
-      ? subscription.traffic_limit_bytes <= 0
-        ? '0'
-        : String(Number(bytesToGiBValue(subscription.traffic_limit_bytes).toFixed(2)))
-      : '100';
-  const initialResetStrategy: TrafficResetStrategy =
-    mode === 'edit' && subscription ? subscription.traffic_reset_strategy : 'none';
-  const initialExpireDate =
-    mode === 'edit' && subscription ? toDateInputValueUTC(subscription.expire_at) : '';
-  const initialChainIds = useMemo(
-    () => (mode === 'edit' && subscription ? [...subscription.chain_ids] : []),
-    [mode, subscription],
+  const initialValues = useMemo(
+    () => createSubscriptionFormDefaultValues(mode, subscription, defaultUserId),
+    [mode, subscription, defaultUserId],
   );
-  const initialNote = mode === 'edit' && subscription ? subscription.note : '';
-
-  const [userIdStr, setUserIdStr] = useState(initialUserId);
-  const [name, setName] = useState(initialName);
-  const [status, setStatus] = useState<SubscriptionStatus>(initialStatus);
-  const [limitGiB, setLimitGiB] = useState(initialLimitGiB);
-  const [resetStrategy, setResetStrategy] = useState<TrafficResetStrategy>(initialResetStrategy);
-  const [expireDate, setExpireDate] = useState(initialExpireDate);
-  const [expiryMode, setExpiryMode] = useState<ExpiryMode>('untouched');
-  const [selectedChainIds, setSelectedChainIds] = useState<number[]>(initialChainIds);
-  const [note, setNote] = useState(initialNote);
-  const [resetTraffic, setResetTraffic] = useState(false);
-
   const [formError, setFormError] = useState<string | null>(null);
-  const [nameError, setNameError] = useState<string | undefined>(undefined);
-  const [userError, setUserError] = useState<string | undefined>(undefined);
-  const [limitError, setLimitError] = useState<string | undefined>(undefined);
-  const [expireError, setExpireError] = useState<string | undefined>(undefined);
-
-  const isDirty =
-    userIdStr !== initialUserId ||
-    name !== initialName ||
-    status !== initialStatus ||
-    limitGiB !== initialLimitGiB ||
-    resetStrategy !== initialResetStrategy ||
-    expiryMode !== 'untouched' ||
-    !areIdArraysEqual(selectedChainIds, initialChainIds) ||
-    note !== initialNote ||
-    resetTraffic;
-
-  const parsedLimitNum = Number(limitGiB);
-  const computedLimitBytes =
-    limitGiB.trim() === '' || Number.isNaN(parsedLimitNum) || parsedLimitNum <= 0
-      ? 0
-      : gibToBytes(parsedLimitNum);
 
   const createMutation = useMutation({
     mutationFn: (body: CreateSubscriptionRequest) => subscriptionsApi.create(body),
@@ -121,7 +83,7 @@ export function useSubscriptionForm({
     onError: (err) => {
       if (err instanceof ApiError) {
         if (err.status === 409) {
-          setNameError(err.error);
+          form.setErrorMap({ onSubmit: { fields: { name: err.error } } });
           setFormError(err.error);
           return;
         }
@@ -154,7 +116,7 @@ export function useSubscriptionForm({
     onError: (err) => {
       if (err instanceof ApiError) {
         if (err.status === 409) {
-          setNameError(err.error);
+          form.setErrorMap({ onSubmit: { fields: { name: err.error } } });
           setFormError(err.error);
           return;
         }
@@ -165,154 +127,111 @@ export function useSubscriptionForm({
     },
   });
 
+  const form = useForm({
+    defaultValues: initialValues,
+    validators: {
+      onSubmit: ({ value }) => {
+        const parsed = createSubscriptionFormSchema(mode).safeParse(value);
+        if (parsed.success) return undefined;
+
+        const fields: Partial<Record<'userIdStr' | 'name' | 'limitGiB' | 'expireDate', string>> = {};
+        for (const issue of parsed.error.issues) {
+          const key = issue.path[0];
+          if (
+            (key === 'userIdStr' || key === 'name' || key === 'limitGiB' || key === 'expireDate') &&
+            !fields[key]
+          ) {
+            fields[key] = translateSubscriptionError(issue.message, t);
+          }
+        }
+        return { fields };
+      },
+    },
+    onSubmit: ({ value }) => {
+      setFormError(null);
+      if (mode === 'create') {
+        createMutation.mutate(buildCreateSubscriptionPayload(value));
+        return;
+      }
+      if (!subscription) return;
+      patchMutation.mutate({
+        id: subscription.id,
+        patch: buildPatchSubscriptionPayload(
+          value,
+          subscription,
+          initialValues.limitGiB,
+          initialValues.selectedChainIds,
+        ),
+      });
+    },
+  });
+
+  const values = useStore(form.store, (s) => s.values);
+  const isDirty = useStore(
+    form.store,
+    (s) =>
+      s.values.userIdStr !== initialValues.userIdStr ||
+      s.values.name !== initialValues.name ||
+      s.values.status !== initialValues.status ||
+      s.values.limitGiB !== initialValues.limitGiB ||
+      s.values.resetStrategy !== initialValues.resetStrategy ||
+      s.values.expiryMode !== 'untouched' ||
+      !areIdArraysEqual(s.values.selectedChainIds, initialValues.selectedChainIds) ||
+      s.values.note !== initialValues.note ||
+      s.values.resetTraffic,
+  );
+
+  const computedLimitBytes = computeSubscriptionLimitBytes(values.limitGiB);
   const isPending = createMutation.isPending || patchMutation.isPending;
 
-  const validateFields = (): boolean => {
-    let valid = true;
-    setFormError(null);
-    setNameError(undefined);
-    setUserError(undefined);
-    setLimitError(undefined);
-    setExpireError(undefined);
-
-    if (mode === 'create') {
-      const uid = Number.parseInt(userIdStr, 10);
-      if (!Number.isFinite(uid) || uid <= 0) {
-        setUserError(t('subscriptions.form.validation.selectUser'));
-        valid = false;
-      }
-    }
-
-    const trimmedName = name.trim();
-    if (trimmedName.includes('/') || trimmedName.includes('\\')) {
-      setNameError(t('subscriptions.form.validation.nameSlashes'));
-      valid = false;
-    } else if (new TextEncoder().encode(trimmedName).byteLength > 64) {
-      setNameError(t('subscriptions.form.validation.nameLength'));
-      valid = false;
-    }
-
-    const trimmedLimit = limitGiB.trim();
-    if (trimmedLimit === '') {
-      setLimitError(t('subscriptions.form.validation.limitEmpty'));
-      valid = false;
-    } else if (Number.isNaN(parsedLimitNum) || !Number.isFinite(parsedLimitNum) || parsedLimitNum < 0) {
-      setLimitError(t('subscriptions.form.validation.limitInvalid'));
-      valid = false;
-    }
-
-    if (expiryMode === 'set' && !dateInputValueToRFC3339(expireDate)) {
-      setExpireError(t('subscriptions.form.validation.expireInvalid'));
-      valid = false;
-    }
-
-    return valid;
-  };
-
   const handleToggleChain = (chainId: number) => {
-    setSelectedChainIds((prev) =>
+    form.setFieldValue('selectedChainIds', (prev) =>
       prev.includes(chainId) ? prev.filter((id) => id !== chainId) : [...prev, chainId],
     );
   };
 
   const handleExpireChange = (nextVal: string) => {
-    setExpireDate(nextVal);
-    setExpireError(undefined);
+    form.setFieldValue('expireDate', nextVal);
+    if (form.getFieldMeta('expireDate')?.errorMap.onSubmit) {
+      form.setFieldMeta('expireDate', (prev) => ({
+        ...prev,
+        errorMap: { ...prev.errorMap, onSubmit: undefined },
+      }));
+    }
     if (nextVal) {
-      setExpiryMode('set');
+      form.setFieldValue('expiryMode', 'set');
     } else {
-      setExpiryMode(initialExpireDate ? 'clear' : 'untouched');
+      form.setFieldValue('expiryMode', initialValues.expireDate ? 'clear' : 'untouched');
     }
   };
 
   const handleClearExpiry = () => {
-    setExpireDate('');
-    setExpiryMode('clear');
-    setExpireError(undefined);
+    form.setFieldValue('expireDate', '');
+    form.setFieldValue('expiryMode', 'clear');
+    if (form.getFieldMeta('expireDate')?.errorMap.onSubmit) {
+      form.setFieldMeta('expireDate', (prev) => ({
+        ...prev,
+        errorMap: { ...prev.errorMap, onSubmit: undefined },
+      }));
+    }
   };
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
-    if (!validateFields()) return;
-
-    const trimmedName = name.trim() || 'default';
-
-    if (mode === 'create') {
-      const uid = Number.parseInt(userIdStr, 10);
-      const body: CreateSubscriptionRequest = {
-        user_id: uid,
-        name: trimmedName,
-        status,
-        traffic_limit_bytes: computedLimitBytes,
-        traffic_reset_strategy: resetStrategy,
-        chain_ids: selectedChainIds,
-        note: note.trim(),
-      };
-      if (expiryMode === 'set') {
-        const iso = dateInputValueToRFC3339(expireDate);
-        if (iso) body.expire_at = iso;
-      }
-      createMutation.mutate(body);
-      return;
-    }
-
-    if (!subscription) return;
-
-    const patch: PatchSubscriptionRequest = {};
-    if (trimmedName !== subscription.name) patch.name = trimmedName;
-    if (status !== subscription.status) patch.status = status;
-    if (limitGiB !== initialLimitGiB) patch.traffic_limit_bytes = computedLimitBytes;
-    if (resetStrategy !== subscription.traffic_reset_strategy) patch.traffic_reset_strategy = resetStrategy;
-    if (expiryMode === 'clear') {
-      patch.expire_at = null;
-    } else if (expiryMode === 'set') {
-      const iso = dateInputValueToRFC3339(expireDate);
-      if (iso) patch.expire_at = iso;
-    }
-    if (!areIdArraysEqual(selectedChainIds, initialChainIds)) patch.chain_ids = selectedChainIds;
-    if (note.trim() !== subscription.note) patch.note = note.trim();
-    if (resetTraffic) patch.reset_traffic = true;
-
-    patchMutation.mutate({ id: subscription.id, patch });
+    setFormError(null);
+    void form.handleSubmit();
   };
 
   return {
-    initialStatus,
-    userIdStr,
-    setUserIdStr: (val: string) => {
-      setUserIdStr(val);
-      setUserError(undefined);
-    },
-    name,
-    setName: (val: string) => {
-      setName(val);
-      setNameError(undefined);
-    },
-    status,
-    setStatus,
-    limitGiB,
-    setLimitGiB: (val: string) => {
-      setLimitGiB(val);
-      setLimitError(undefined);
-    },
-    resetStrategy,
-    setResetStrategy,
-    expireDate,
-    expiryMode,
+    form,
+    initialStatus: initialValues.status,
+    expiryMode: values.expiryMode,
+    selectedChainIds: values.selectedChainIds,
     handleExpireChange,
     handleClearExpiry,
-    selectedChainIds,
     handleToggleChain,
-    clearChains: () => setSelectedChainIds([]),
-    note,
-    setNote,
-    resetTraffic,
-    setResetTraffic,
+    clearChains: () => form.setFieldValue('selectedChainIds', []),
     formError,
-    nameError,
-    userError,
-    limitError,
-    expireError,
     isDirty,
     computedLimitBytes,
     isPending,

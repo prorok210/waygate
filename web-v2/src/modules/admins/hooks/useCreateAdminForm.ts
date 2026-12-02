@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useForm, useStore } from '@tanstack/react-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
 import { useToast } from '@/common/ui';
@@ -6,8 +7,13 @@ import { useI18n } from '@/i18n';
 import { useDirtyGuard } from '@/modules/live';
 import { adminsMutations } from '../api/admins.mutations';
 import { adminsKeys } from '../api/admins.queries';
-import { getUtf8ByteLength, validateAdminPassword, validateAdminUsername } from '../model/adminUtils';
-import type { AdminPasswordValidationError } from '../model/adminUtils';
+import {
+  CREATE_ADMIN_DEFAULT_VALUES,
+  buildCreateAdminPayload,
+  createAdminFormSchema,
+} from '../model/adminForm.schema';
+import type { AdminFormErrorCode } from '../model/adminForm.schema';
+import { getUtf8ByteLength } from '../model/adminUtils';
 
 export interface CreateAdminFieldErrors {
   username?: string;
@@ -21,47 +27,45 @@ export interface AdminApiErrorState {
   retryAfterSec?: number | null;
 }
 
-function formatPasswordError(
-  error: AdminPasswordValidationError,
+export function translateAdminFormError(
+  code: string,
+  passwordValue: string,
   t: ReturnType<typeof useI18n>['t'],
 ): string {
-  switch (error.kind) {
-    case 'empty':
+  switch (code as AdminFormErrorCode) {
+    case 'usernameLength':
+      return t('admins.validation.usernameLength');
+    case 'usernamePattern':
+      return t('admins.validation.usernamePattern');
+    case 'passwordEmpty':
       return t('admins.validation.passwordEmpty');
-    case 'nul':
+    case 'passwordNul':
       return t('admins.validation.passwordNul');
-    case 'too_short':
-      return t('admins.validation.passwordTooShort', { bytes: error.bytes });
-    case 'too_long':
-      return t('admins.validation.passwordTooLong', { bytes: error.bytes });
+    case 'passwordTooShort':
+      return t('admins.validation.passwordTooShort', { bytes: getUtf8ByteLength(passwordValue) });
+    case 'passwordTooLong':
+      return t('admins.validation.passwordTooLong', { bytes: getUtf8ByteLength(passwordValue) });
+    case 'passwordsMismatch':
+      return t('admins.validation.passwordsMismatch');
+    case 'currentPasswordRequired':
+      return t('admins.validation.currentPasswordRequired');
+    case 'totpRequired':
+      return t('admins.validation.totpRequired');
+    default:
+      return code;
   }
 }
 
-export function useCreateAdminForm(open: boolean, onOpenChange: (open: boolean) => void) {
+export function useCreateAdminForm(
+  open: boolean,
+  onOpenChange: (open: boolean) => void,
+  onInvalidField?: (field: keyof CreateAdminFieldErrors) => void,
+) {
   const { toast } = useToast();
   const { t } = useI18n();
   const queryClient = useQueryClient();
 
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [fieldErrors, setFieldErrors] = useState<CreateAdminFieldErrors>({});
   const [apiError, setApiError] = useState<AdminApiErrorState | null>(null);
-
-  const isDirty = Boolean(username || password || confirmPassword);
-
-  useDirtyGuard({
-    isDirty: open && isDirty,
-    message: t('admins.createDialog.dirtyGuard'),
-  });
-
-  const resetForm = () => {
-    setUsername('');
-    setPassword('');
-    setConfirmPassword('');
-    setFieldErrors({});
-    setApiError(null);
-  };
 
   const createMutation = useMutation({
     ...adminsMutations.create(),
@@ -78,10 +82,13 @@ export function useCreateAdminForm(open: boolean, onOpenChange: (open: boolean) 
     onError: (err) => {
       if (err instanceof ApiError) {
         if (err.status === 409) {
-          setFieldErrors((prev) => ({
-            ...prev,
-            username: err.error || t('admins.createDialog.duplicateUsernameFallback'),
-          }));
+          form.setErrorMap({
+            onSubmit: {
+              fields: {
+                username: err.error || t('admins.createDialog.duplicateUsernameFallback'),
+              },
+            },
+          });
         }
         setApiError({
           code: err.code,
@@ -96,6 +103,51 @@ export function useCreateAdminForm(open: boolean, onOpenChange: (open: boolean) 
     },
   });
 
+  const form = useForm({
+    defaultValues: CREATE_ADMIN_DEFAULT_VALUES,
+    validators: {
+      onSubmit: ({ value }) => {
+        const parsed = createAdminFormSchema.safeParse(value);
+        if (parsed.success) return undefined;
+        const fields: Partial<Record<'username' | 'password' | 'confirmPassword', string>> = {};
+        for (const issue of parsed.error.issues) {
+          const key = issue.path[0];
+          if ((key === 'username' || key === 'password' || key === 'confirmPassword') && !fields[key]) {
+            fields[key] = translateAdminFormError(issue.message, value.password, t);
+          }
+        }
+        return { fields };
+      },
+    },
+    onSubmitInvalid: ({ formApi }) => {
+      const meta = formApi.state.fieldMeta;
+      if (meta.username?.errors?.length) {
+        onInvalidField?.('username');
+      } else if (meta.password?.errors?.length) {
+        onInvalidField?.('password');
+      } else if (meta.confirmPassword?.errors?.length) {
+        onInvalidField?.('confirm');
+      }
+    },
+    onSubmit: ({ value }) => {
+      setApiError(null);
+      createMutation.mutate(buildCreateAdminPayload(value));
+    },
+  });
+
+  const isDirty = useStore(form.store, (state) => !state.isDefaultValue);
+  const passwordValue = useStore(form.store, (state) => state.values.password);
+
+  useDirtyGuard({
+    isDirty: open && isDirty,
+    message: t('admins.createDialog.dirtyGuard'),
+  });
+
+  const resetForm = () => {
+    form.reset();
+    setApiError(null);
+  };
+
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen && createMutation.isPending) {
       return;
@@ -106,74 +158,18 @@ export function useCreateAdminForm(open: boolean, onOpenChange: (open: boolean) 
     onOpenChange(nextOpen);
   };
 
-  const submitCreate = (): keyof CreateAdminFieldErrors | null => {
-    const nextErrors: CreateAdminFieldErrors = {};
-    const userErr = validateAdminUsername(username);
-    if (userErr === 'length') {
-      nextErrors.username = t('admins.validation.usernameLength');
-    } else if (userErr === 'pattern') {
-      nextErrors.username = t('admins.validation.usernamePattern');
-    }
-
-    const pwErr = validateAdminPassword(password);
-    if (pwErr) {
-      nextErrors.password = formatPasswordError(pwErr, t);
-    }
-
-    if (confirmPassword !== password) {
-      nextErrors.confirm = t('admins.validation.passwordsMismatch');
-    }
-
-    setFieldErrors(nextErrors);
-
-    if (nextErrors.username) return 'username';
-    if (nextErrors.password) return 'password';
-    if (nextErrors.confirm) return 'confirm';
-
-    setApiError(null);
-    createMutation.mutate({
-      username: username.trim(),
-      password,
-    });
-    return null;
-  };
-
-  const handleUsernameChange = (value: string) => {
-    setUsername(value);
-    if (fieldErrors.username) {
-      setFieldErrors((prev) => ({ ...prev, username: undefined }));
-    }
-  };
-
-  const handlePasswordChange = (value: string) => {
-    setPassword(value);
-    if (fieldErrors.password) {
-      setFieldErrors((prev) => ({ ...prev, password: undefined }));
-    }
-  };
-
-  const handleConfirmChange = (value: string) => {
-    setConfirmPassword(value);
-    if (fieldErrors.confirm) {
-      setFieldErrors((prev) => ({ ...prev, confirm: undefined }));
-    }
-  };
-
   const isServiceBusy = apiError?.code === 'service_busy' || apiError?.code === 'service_unavailable';
 
   return {
-    username,
-    password,
-    confirmPassword,
-    passwordBytes: password.length > 0 ? getUtf8ByteLength(password) : 0,
-    fieldErrors,
+    form,
+    passwordLength: passwordValue.length,
+    passwordBytes: passwordValue.length > 0 ? getUtf8ByteLength(passwordValue) : 0,
     apiError,
     isServiceBusy,
     isPending: createMutation.isPending,
-    handleUsernameChange,
-    handlePasswordChange,
-    handleConfirmChange,
     handleOpenChange,
-    submitCreate,
+    submitCreate: () => {
+      void form.handleSubmit();
+    },
   };
 }

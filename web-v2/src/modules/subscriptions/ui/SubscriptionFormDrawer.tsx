@@ -33,6 +33,11 @@ interface SubscriptionFormBodyProps {
   onSuccess?: (sub: SubscriptionDTO) => void;
 }
 
+function firstErrorString(errors: readonly unknown[]): string | undefined {
+  const first = errors[0];
+  return typeof first === 'string' && first.length > 0 ? first : undefined;
+}
+
 function SubscriptionFormBody({
   mode,
   subscription,
@@ -44,7 +49,21 @@ function SubscriptionFormBody({
   onSuccess,
 }: SubscriptionFormBodyProps) {
   const { t } = useI18n();
-  const form = useSubscriptionForm({
+  const {
+    form,
+    initialStatus,
+    expiryMode,
+    selectedChainIds,
+    handleExpireChange,
+    handleClearExpiry,
+    handleToggleChain,
+    clearChains,
+    formError,
+    isDirty,
+    computedLimitBytes,
+    isPending,
+    handleSubmit,
+  } = useSubscriptionForm({
     mode,
     subscription,
     defaultUserId,
@@ -61,7 +80,7 @@ function SubscriptionFormBody({
         if (!next) onClose();
       }}
       size="md"
-      dirty={form.isDirty}
+      dirty={isDirty}
       dirtyMessage={t('common.unsavedChanges')}
       keepEditingLabel={t('common.keepEditing')}
       discardLabel={t('common.discardChanges')}
@@ -78,171 +97,231 @@ function SubscriptionFormBody({
       }
       footer={({ requestClose }) => (
         <>
-          <Button variant="ghost" size="md" disabled={form.isPending} onClick={requestClose}>
+          <Button variant="ghost" size="md" disabled={isPending} onClick={requestClose}>
             {t('common.cancel')}
           </Button>
-          <Button type="submit" form="subscription-form" variant="primary" size="md" loading={form.isPending}>
+          <Button type="submit" form="subscription-form" variant="primary" size="md" loading={isPending}>
             {mode === 'create' ? t('subscriptions.form.createSubmit') : t('subscriptions.form.saveSubmit')}
           </Button>
         </>
       )}
     >
-      <form id="subscription-form" onSubmit={form.handleSubmit} className="flex flex-col gap-4" noValidate>
-        {form.formError ? <InlineAlertBanner severity="error" message={form.formError} /> : null}
+      <form id="subscription-form" onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
+        {formError ? <InlineAlertBanner severity="error" message={formError} /> : null}
 
         {needsUserSelector ? (
-          <FormField
-            id="sub-user-id"
-            label={t('subscriptions.form.userLabel')}
-            required
-            error={form.userError}
-          >
-            <Select
-              id="sub-user-id"
-              name="user_id"
-              value={form.userIdStr}
-              hasError={Boolean(form.userError)}
-              onChange={(e) => form.setUserIdStr(e.target.value)}
-            >
-              <option value="">{t('subscriptions.form.selectUser')}</option>
-              {users.map((u) => (
-                <option key={u.id} value={String(u.id)}>
-                  {u.username}
-                  {u.display_name ? ` (${u.display_name})` : ''}
-                </option>
-              ))}
-            </Select>
-          </FormField>
+          <form.Field name="userIdStr">
+            {(field) => {
+              const error = firstErrorString(field.state.meta.errors);
+              return (
+                <FormField id="sub-user-id" label={t('subscriptions.form.userLabel')} required error={error}>
+                  <Select
+                    id="sub-user-id"
+                    name="user_id"
+                    value={field.state.value}
+                    hasError={Boolean(error)}
+                    onChange={(e) => {
+                      field.handleChange(e.target.value);
+                      if (field.state.meta.errorMap.onSubmit) {
+                        field.setMeta((prev) => ({
+                          ...prev,
+                          errorMap: { ...prev.errorMap, onSubmit: undefined },
+                        }));
+                      }
+                    }}
+                  >
+                    <option value="">{t('subscriptions.form.selectUser')}</option>
+                    {users.map((u) => (
+                      <option key={u.id} value={String(u.id)}>
+                        {u.username}
+                        {u.display_name ? ` (${u.display_name})` : ''}
+                      </option>
+                    ))}
+                  </Select>
+                </FormField>
+              );
+            }}
+          </form.Field>
         ) : null}
 
-        <FormField
-          id="sub-name"
-          label={t('subscriptions.form.nameLabel')}
-          required
-          helperText={t('subscriptions.form.nameHelper')}
-          error={form.nameError}
-        >
-          <TextInput
-            id="sub-name"
-            name="name"
-            value={form.name}
-            spellCheck={false}
-            autoComplete="off"
-            placeholder={t('subscriptions.form.namePlaceholder')}
-            hasError={Boolean(form.nameError)}
-            onChange={(e) => form.setName(e.target.value)}
-          />
-        </FormField>
+        <form.Field name="name">
+          {(field) => {
+            const error = firstErrorString(field.state.meta.errors);
+            return (
+              <FormField
+                id="sub-name"
+                label={t('subscriptions.form.nameLabel')}
+                required
+                helperText={t('subscriptions.form.nameHelper')}
+                error={error}
+              >
+                <TextInput
+                  id="sub-name"
+                  name="name"
+                  value={field.state.value}
+                  spellCheck={false}
+                  autoComplete="off"
+                  placeholder={t('subscriptions.form.namePlaceholder')}
+                  hasError={Boolean(error)}
+                  onChange={(e) => {
+                    field.handleChange(e.target.value);
+                    if (field.state.meta.errorMap.onSubmit || field.state.meta.errorMap.onServer) {
+                      field.setMeta((prev) => ({
+                        ...prev,
+                        errorMap: { ...prev.errorMap, onSubmit: undefined, onServer: undefined },
+                      }));
+                    }
+                  }}
+                />
+              </FormField>
+            );
+          }}
+        </form.Field>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <FormField id="sub-status" label={t('subscriptions.form.statusLabel')}>
-            <Select
-              id="sub-status"
-              name="status"
-              value={form.status}
-              onChange={(e) => form.setStatus(e.target.value as SubscriptionStatus)}
-            >
-              <option value="active">{t('subscriptions.statuses.active')}</option>
-              <option value="disabled">{t('subscriptions.statuses.disabled')}</option>
-              {mode === 'edit' && form.initialStatus === 'limited' ? (
-                <option value="limited">{t('subscriptions.statuses.limitedQuotaReached')}</option>
-              ) : null}
-              {mode === 'edit' && form.initialStatus === 'expired' ? (
-                <option value="expired">{t('subscriptions.statuses.expired')}</option>
-              ) : null}
-            </Select>
-          </FormField>
+          <form.Field name="status">
+            {(field) => (
+              <FormField id="sub-status" label={t('subscriptions.form.statusLabel')}>
+                <Select
+                  id="sub-status"
+                  name="status"
+                  value={field.state.value}
+                  onChange={(e) => field.handleChange(e.target.value as SubscriptionStatus)}
+                >
+                  <option value="active">{t('subscriptions.statuses.active')}</option>
+                  <option value="disabled">{t('subscriptions.statuses.disabled')}</option>
+                  {mode === 'edit' && initialStatus === 'limited' ? (
+                    <option value="limited">{t('subscriptions.statuses.limitedQuotaReached')}</option>
+                  ) : null}
+                  {mode === 'edit' && initialStatus === 'expired' ? (
+                    <option value="expired">{t('subscriptions.statuses.expired')}</option>
+                  ) : null}
+                </Select>
+              </FormField>
+            )}
+          </form.Field>
 
-          <FormField id="sub-reset-strategy" label={t('subscriptions.form.resetScheduleLabel')}>
-            <Select
-              id="sub-reset-strategy"
-              name="traffic_reset_strategy"
-              value={form.resetStrategy}
-              onChange={(e) => form.setResetStrategy(e.target.value as TrafficResetStrategy)}
-            >
-              <option value="none">{t('subscriptions.resetScheduleOptions.none')}</option>
-              <option value="day">{t('subscriptions.resetScheduleOptions.day')}</option>
-              <option value="week">{t('subscriptions.resetScheduleOptions.week')}</option>
-              <option value="month">{t('subscriptions.resetScheduleOptions.month')}</option>
-            </Select>
-          </FormField>
+          <form.Field name="resetStrategy">
+            {(field) => (
+              <FormField id="sub-reset-strategy" label={t('subscriptions.form.resetScheduleLabel')}>
+                <Select
+                  id="sub-reset-strategy"
+                  name="traffic_reset_strategy"
+                  value={field.state.value}
+                  onChange={(e) => field.handleChange(e.target.value as TrafficResetStrategy)}
+                >
+                  <option value="none">{t('subscriptions.resetScheduleOptions.none')}</option>
+                  <option value="day">{t('subscriptions.resetScheduleOptions.day')}</option>
+                  <option value="week">{t('subscriptions.resetScheduleOptions.week')}</option>
+                  <option value="month">{t('subscriptions.resetScheduleOptions.month')}</option>
+                </Select>
+              </FormField>
+            )}
+          </form.Field>
         </div>
 
-        <FormField
-          id="sub-traffic-limit"
-          label={t('subscriptions.form.trafficLimitLabel')}
-          helperText={
-            form.limitGiB.trim() === ''
-              ? t('subscriptions.form.trafficLimitHelperEmpty')
-              : form.computedLimitBytes === 0
-                ? t('subscriptions.form.trafficLimitHelperUnlimited')
-                : t('subscriptions.form.trafficLimitHelperConfigured', {
-                    limit: formatBytesCompact(form.computedLimitBytes),
-                  })
-          }
-          error={form.limitError}
-        >
-          <div className="flex items-center gap-2">
-            <TextInput
-              id="sub-traffic-limit"
-              name="traffic_limit_gb"
-              type="number"
-              min="0"
-              step="0.5"
-              inputMode="decimal"
-              value={form.limitGiB}
-              hasError={Boolean(form.limitError)}
-              onChange={(e) => form.setLimitGiB(e.target.value)}
-            />
-            <Button variant="secondary" size="sm" onClick={() => form.setLimitGiB('0')}>
-              {t('subscriptions.unlimited')}
-            </Button>
-          </div>
-        </FormField>
+        <form.Field name="limitGiB">
+          {(field) => {
+            const error = firstErrorString(field.state.meta.errors);
+            const setLimit = (val: string) => {
+              field.handleChange(val);
+              if (field.state.meta.errorMap.onSubmit) {
+                field.setMeta((prev) => ({
+                  ...prev,
+                  errorMap: { ...prev.errorMap, onSubmit: undefined },
+                }));
+              }
+            };
+            return (
+              <FormField
+                id="sub-traffic-limit"
+                label={t('subscriptions.form.trafficLimitLabel')}
+                helperText={
+                  field.state.value.trim() === ''
+                    ? t('subscriptions.form.trafficLimitHelperEmpty')
+                    : computedLimitBytes === 0
+                      ? t('subscriptions.form.trafficLimitHelperUnlimited')
+                      : t('subscriptions.form.trafficLimitHelperConfigured', {
+                          limit: formatBytesCompact(computedLimitBytes),
+                        })
+                }
+                error={error}
+              >
+                <div className="flex items-center gap-2">
+                  <TextInput
+                    id="sub-traffic-limit"
+                    name="traffic_limit_gb"
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    inputMode="decimal"
+                    value={field.state.value}
+                    hasError={Boolean(error)}
+                    onChange={(e) => setLimit(e.target.value)}
+                  />
+                  <Button variant="secondary" size="sm" onClick={() => setLimit('0')}>
+                    {t('subscriptions.unlimited')}
+                  </Button>
+                </div>
+              </FormField>
+            );
+          }}
+        </form.Field>
 
-        <FormField
-          id="sub-expire-at"
-          label={t('subscriptions.form.expirationLabel')}
-          optional
-          helperText={
-            form.expiryMode === 'clear'
-              ? t('subscriptions.form.expirationHelperClear')
-              : form.expireDate
-                ? t('subscriptions.form.expirationHelperSet', { date: form.expireDate })
-                : t('subscriptions.form.expirationHelperNone')
-          }
-          error={form.expireError}
-        >
-          <div className="flex items-center gap-2">
-            <TextInput
-              id="sub-expire-at"
-              name="expire_at"
-              type="date"
-              value={form.expireDate}
-              hasError={Boolean(form.expireError)}
-              onChange={(e) => form.handleExpireChange(e.target.value)}
-            />
-            <Button variant="secondary" size="sm" onClick={form.handleClearExpiry}>
-              {t('subscriptions.form.clearExpiry')}
-            </Button>
-          </div>
-        </FormField>
+        <form.Field name="expireDate">
+          {(field) => {
+            const error = firstErrorString(field.state.meta.errors);
+            return (
+              <FormField
+                id="sub-expire-at"
+                label={t('subscriptions.form.expirationLabel')}
+                optional
+                helperText={
+                  expiryMode === 'clear'
+                    ? t('subscriptions.form.expirationHelperClear')
+                    : field.state.value
+                      ? t('subscriptions.form.expirationHelperSet', { date: field.state.value })
+                      : t('subscriptions.form.expirationHelperNone')
+                }
+                error={error}
+              >
+                <div className="flex items-center gap-2">
+                  <TextInput
+                    id="sub-expire-at"
+                    name="expire_at"
+                    type="date"
+                    value={field.state.value}
+                    hasError={Boolean(error)}
+                    onChange={(e) => handleExpireChange(e.target.value)}
+                  />
+                  <Button variant="secondary" size="sm" onClick={handleClearExpiry}>
+                    {t('subscriptions.form.clearExpiry')}
+                  </Button>
+                </div>
+              </FormField>
+            );
+          }}
+        </form.Field>
 
         {mode === 'edit' ? (
-          <label className="waygate-touch-target flex cursor-pointer items-center gap-2.5 rounded-md border border-line-hairline bg-input px-3 py-2.5">
-            <input
-              type="checkbox"
-              checked={form.resetTraffic}
-              onChange={(e) => form.setResetTraffic(e.target.checked)}
-              className="size-4 accent-accent"
-            />
-            <span className="type-table text-fg">{t('subscriptions.form.resetUsedTraffic')}</span>
-          </label>
+          <form.Field name="resetTraffic">
+            {(field) => (
+              <label className="waygate-touch-target flex cursor-pointer items-center gap-2.5 rounded-md border border-line-hairline bg-input px-3 py-2.5">
+                <input
+                  type="checkbox"
+                  checked={field.state.value}
+                  onChange={(e) => field.handleChange(e.target.checked)}
+                  className="size-4 accent-accent"
+                />
+                <span className="type-table text-fg">{t('subscriptions.form.resetUsedTraffic')}</span>
+              </label>
+            )}
+          </form.Field>
         ) : null}
 
         <fieldset className="flex flex-col gap-2 rounded-md border border-line-hairline bg-input p-3">
           <legend className="type-table px-1 text-fg">
-            {t('subscriptions.form.routingChainsLegend', { count: form.selectedChainIds.length })}
+            {t('subscriptions.form.routingChainsLegend', { count: selectedChainIds.length })}
           </legend>
           {chainsLoading ? (
             <p className="type-meta text-fg-muted">{t('subscriptions.form.loadingChains')}</p>
@@ -251,7 +330,7 @@ function SubscriptionFormBody({
           ) : (
             <div className="flex max-h-40 flex-col gap-1.5 overflow-y-auto">
               {chains.map((chain) => {
-                const checked = form.selectedChainIds.includes(chain.id);
+                const checked = selectedChainIds.includes(chain.id);
                 return (
                   <label
                     key={chain.id}
@@ -261,7 +340,7 @@ function SubscriptionFormBody({
                       <input
                         type="checkbox"
                         checked={checked}
-                        onChange={() => form.handleToggleChain(chain.id)}
+                        onChange={() => handleToggleChain(chain.id)}
                         className="size-4 accent-accent"
                       />
                       <span translate="no" className="type-table truncate text-fg">
@@ -279,25 +358,29 @@ function SubscriptionFormBody({
           )}
           <div className="flex items-center justify-between gap-2 border-t border-line-divider pt-2">
             <span className="type-meta text-fg-muted">{t('subscriptions.form.unbindAllHint')}</span>
-            {form.selectedChainIds.length > 0 ? (
-              <Button variant="ghost" size="sm" onClick={form.clearChains}>
+            {selectedChainIds.length > 0 ? (
+              <Button variant="ghost" size="sm" onClick={clearChains}>
                 {t('subscriptions.form.clearAll')}
               </Button>
             ) : null}
           </div>
         </fieldset>
 
-        <FormField id="sub-note" label={t('subscriptions.form.noteLabel')} optional>
-          <Textarea
-            id="sub-note"
-            name="note"
-            rows={3}
-            value={form.note}
-            maxLength={512}
-            placeholder={t('subscriptions.form.notePlaceholder')}
-            onChange={(e) => form.setNote(e.target.value)}
-          />
-        </FormField>
+        <form.Field name="note">
+          {(field) => (
+            <FormField id="sub-note" label={t('subscriptions.form.noteLabel')} optional>
+              <Textarea
+                id="sub-note"
+                name="note"
+                rows={3}
+                value={field.state.value}
+                maxLength={512}
+                placeholder={t('subscriptions.form.notePlaceholder')}
+                onChange={(e) => field.handleChange(e.target.value)}
+              />
+            </FormField>
+          )}
+        </form.Field>
       </form>
     </Dialog>
   );

@@ -1,23 +1,21 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
+import { useForm, useStore } from '@tanstack/react-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type {
-  CreateUserRequest,
-  InitialSubscriptionRequest,
-  PatchUserRequest,
-  SubscriptionStatus,
-  TrafficResetStrategy,
-  UserDTO,
-  UserStatus,
-} from '@/api/types';
+import type { CreateUserRequest, PatchUserRequest, UserDTO } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { subscriptionsKeys } from '@/modules/subscriptions';
 import { usersApi, usersKeys } from '../api/users.queries';
+import {
+  buildCreateUserPayload,
+  buildPatchUserPayload,
+  createUserFormDefaultValues,
+  createUserFormSchema,
+} from '../model/user.schema';
+import type { UserInitialSubErrorCode } from '../model/user.schema';
 import { validateVPNUsername } from '../model/validateVPNUsername';
-
-const GIB = 1024 * 1024 * 1024;
 
 export interface UseUserFormOptions {
   mode: 'create' | 'edit';
@@ -26,44 +24,26 @@ export interface UseUserFormOptions {
   onSuccess?: (user: UserDTO) => void;
 }
 
+function translateInitialSubError(code: string, t: ReturnType<typeof useI18n>['t']): string {
+  switch (code as UserInitialSubErrorCode) {
+    case 'subNameSlashes':
+      return t('subscriptions.form.validation.nameSlashes');
+    case 'subLimitEmpty':
+      return t('subscriptions.form.validation.limitEmpty');
+    case 'subLimitInvalid':
+      return t('subscriptions.form.validation.limitInvalid');
+    default:
+      return code;
+  }
+}
+
 export function useUserForm({ mode, user, onClose, onSuccess }: UseUserFormOptions) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const { t } = useI18n();
 
-  const initialUsername = mode === 'edit' && user ? user.username : '';
-  const initialDisplayName = mode === 'edit' && user ? user.display_name : '';
-  const initialTelegramId = mode === 'edit' && user ? user.telegram_id : '';
-  const initialStatus: UserStatus = mode === 'edit' && user ? user.status : 'active';
-  const initialNote = mode === 'edit' && user ? user.note : '';
-
-  const [username, setUsername] = useState(initialUsername);
-  const [displayName, setDisplayName] = useState(initialDisplayName);
-  const [telegramId, setTelegramId] = useState(initialTelegramId);
-  const [status, setStatus] = useState<UserStatus>(initialStatus);
-  const [note, setNote] = useState(initialNote);
-
-  const [includeInitialSub, setIncludeInitialSub] = useState(false);
-  const [subName, setSubName] = useState('default');
-  const [subStatus, setSubStatus] = useState<SubscriptionStatus>('active');
-  const [subLimitGiB, setSubLimitGiB] = useState('100');
-  const [subResetStrategy, setSubResetStrategy] = useState<TrafficResetStrategy>('none');
-  const [subExpireDate, setSubExpireDate] = useState('');
-  const [subChainIds, setSubChainIds] = useState<number[]>([]);
-  const [subNote, setSubNote] = useState('');
-
+  const initialValues = useMemo(() => createUserFormDefaultValues(mode, user), [mode, user]);
   const [formError, setFormError] = useState<string | null>(null);
-  const [usernameError, setUsernameError] = useState<string | undefined>(undefined);
-  const [subNameError, setSubNameError] = useState<string | undefined>(undefined);
-  const [subLimitError, setSubLimitError] = useState<string | undefined>(undefined);
-
-  const isDirty =
-    username !== initialUsername ||
-    displayName !== initialDisplayName ||
-    telegramId !== initialTelegramId ||
-    status !== initialStatus ||
-    note !== initialNote ||
-    (mode === 'create' && includeInitialSub);
 
   const createMutation = useMutation({
     mutationFn: (body: CreateUserRequest) => usersApi.create(body),
@@ -83,7 +63,7 @@ export function useUserForm({ mode, user, onClose, onSuccess }: UseUserFormOptio
     onError: (err) => {
       if (err instanceof ApiError) {
         if (err.status === 409) {
-          setUsernameError(err.error);
+          form.setErrorMap({ onSubmit: { fields: { username: err.error } } });
           setFormError(err.error);
           return;
         }
@@ -114,7 +94,7 @@ export function useUserForm({ mode, user, onClose, onSuccess }: UseUserFormOptio
     onError: (err) => {
       if (err instanceof ApiError) {
         if (err.status === 409) {
-          setUsernameError(err.error);
+          form.setErrorMap({ onSubmit: { fields: { username: err.error } } });
           setFormError(err.error);
           return;
         }
@@ -125,25 +105,60 @@ export function useUserForm({ mode, user, onClose, onSuccess }: UseUserFormOptio
     },
   });
 
+  const form = useForm({
+    defaultValues: initialValues,
+    validators: {
+      onSubmit: ({ value }) => {
+        const parsed = createUserFormSchema(mode).safeParse(value);
+        if (parsed.success) return undefined;
+
+        const fields: Partial<Record<'username' | 'subName' | 'subLimitGiB', string>> = {};
+        for (const issue of parsed.error.issues) {
+          const key = issue.path[0];
+          if (key === 'username' && !fields.username) {
+            fields.username = issue.message;
+          } else if (key === 'subName' && !fields.subName) {
+            fields.subName = translateInitialSubError(issue.message, t);
+          } else if (key === 'subLimitGiB' && !fields.subLimitGiB) {
+            fields.subLimitGiB = translateInitialSubError(issue.message, t);
+          }
+        }
+        return { fields };
+      },
+    },
+    onSubmit: ({ value }) => {
+      setFormError(null);
+      if (mode === 'create') {
+        createMutation.mutate(buildCreateUserPayload(value));
+        return;
+      }
+      if (!user) return;
+      patchMutation.mutate({ id: user.id, patch: buildPatchUserPayload(value, user) });
+    },
+  });
+
+  const values = useStore(form.store, (s) => s.values);
+  const isDirty = useStore(
+    form.store,
+    (s) =>
+      s.values.username !== initialValues.username ||
+      s.values.displayName !== initialValues.displayName ||
+      s.values.telegramId !== initialValues.telegramId ||
+      s.values.status !== initialValues.status ||
+      s.values.note !== initialValues.note ||
+      (mode === 'create' && s.values.includeInitialSub),
+  );
+
   const isPending = createMutation.isPending || patchMutation.isPending;
 
-  const handleUsernameChange = (next: string) => {
-    setUsername(next);
-    if (usernameError) {
-      const check = validateVPNUsername(next);
-      setUsernameError(check.valid ? undefined : check.error);
-    }
-  };
-
-  const handleUsernameBlur = () => {
-    if (username.trim()) {
-      const check = validateVPNUsername(username);
-      setUsernameError(check.valid ? undefined : check.error);
-    }
+  const validateUsernameOnBlur = (value: string): string | undefined => {
+    if (!value.trim()) return undefined;
+    const check = validateVPNUsername(value);
+    return check.valid ? undefined : check.error;
   };
 
   const toggleSubChain = (chainId: number) => {
-    setSubChainIds((prev) =>
+    form.setFieldValue('subChainIds', (prev) =>
       prev.includes(chainId) ? prev.filter((id) => id !== chainId) : [...prev, chainId],
     );
   };
@@ -151,113 +166,17 @@ export function useUserForm({ mode, user, onClose, onSuccess }: UseUserFormOptio
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
     setFormError(null);
-    setUsernameError(undefined);
-    setSubNameError(undefined);
-    setSubLimitError(undefined);
-
-    const validation = validateVPNUsername(username);
-    if (!validation.valid) {
-      setUsernameError(validation.error);
-      return;
-    }
-
-    const trimmedLimit = subLimitGiB.trim();
-    const parsedGiB = trimmedLimit === '' ? Number.NaN : Number(trimmedLimit);
-    if (mode === 'create' && includeInitialSub) {
-      let subValid = true;
-      const trimmedSubName = subName.trim();
-      if (trimmedSubName.includes('/') || trimmedSubName.includes('\\')) {
-        setSubNameError(t('subscriptions.form.validation.nameSlashes'));
-        subValid = false;
-      }
-      if (trimmedLimit === '') {
-        setSubLimitError(t('subscriptions.form.validation.limitEmpty'));
-        subValid = false;
-      } else if (Number.isNaN(parsedGiB) || !Number.isFinite(parsedGiB) || parsedGiB < 0) {
-        setSubLimitError(t('subscriptions.form.validation.limitInvalid'));
-        subValid = false;
-      }
-      if (!subValid) return;
-    }
-
-    if (mode === 'create') {
-      const body: CreateUserRequest = {
-        username: validation.normalized,
-        display_name: displayName.trim(),
-        telegram_id: telegramId.trim(),
-        status,
-        note: note.trim(),
-      };
-
-      if (includeInitialSub) {
-        const limitBytes = parsedGiB === 0 ? 0 : Math.round(parsedGiB * GIB);
-        const initialSub: InitialSubscriptionRequest = {
-          name: subName.trim() || 'default',
-          status: subStatus,
-          traffic_limit_bytes: limitBytes,
-          traffic_reset_strategy: subResetStrategy,
-          chain_ids: subChainIds,
-          note: subNote.trim(),
-        };
-        if (subExpireDate.trim()) {
-          initialSub.expire_at = `${subExpireDate.trim()}T00:00:00Z`;
-        }
-        body.initial_subscription = initialSub;
-      }
-
-      createMutation.mutate(body);
-      return;
-    }
-
-    if (!user) return;
-    const patch: PatchUserRequest = {};
-    if (validation.normalized !== user.username) patch.username = validation.normalized;
-    if (displayName.trim() !== user.display_name) patch.display_name = displayName.trim();
-    if (telegramId.trim() !== user.telegram_id) patch.telegram_id = telegramId.trim();
-    if (status !== user.status) patch.status = status;
-    if (note.trim() !== user.note) patch.note = note.trim();
-
-    patchMutation.mutate({ id: user.id, patch });
+    void form.handleSubmit();
   };
 
   return {
-    username,
-    handleUsernameChange,
-    handleUsernameBlur,
-    displayName,
-    setDisplayName,
-    telegramId,
-    setTelegramId,
-    status,
-    setStatus,
-    note,
-    setNote,
-    includeInitialSub,
-    toggleInitialSub: () => setIncludeInitialSub((prev) => !prev),
-    subName,
-    setSubName: (val: string) => {
-      setSubName(val);
-      setSubNameError(undefined);
-    },
-    subStatus,
-    setSubStatus,
-    subLimitGiB,
-    setSubLimitGiB: (val: string) => {
-      setSubLimitGiB(val);
-      setSubLimitError(undefined);
-    },
-    subResetStrategy,
-    setSubResetStrategy,
-    subExpireDate,
-    setSubExpireDate,
-    subChainIds,
+    form,
+    includeInitialSub: values.includeInitialSub,
+    subChainIds: values.subChainIds,
+    toggleInitialSub: () => form.setFieldValue('includeInitialSub', (prev) => !prev),
     toggleSubChain,
-    subNote,
-    setSubNote,
+    validateUsernameOnBlur,
     formError,
-    usernameError,
-    subNameError,
-    subLimitError,
     isDirty,
     isPending,
     handleSubmit,

@@ -53,6 +53,7 @@ export function AddNodeDrawer({ open, onOpenChange, onCreated }: AddNodeDrawerPr
     >
       <form
         className="flex flex-col gap-5"
+        noValidate
         onSubmit={(e) => {
           e.preventDefault();
           form.handleSubmit();
