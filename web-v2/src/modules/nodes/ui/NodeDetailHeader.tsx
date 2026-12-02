@@ -1,5 +1,6 @@
 import type { NodeDetailDTO } from '@/api/types';
-import { Button, InlineAlertBanner, Refresh, SegmentedControl, StatusBadge } from '@/common/ui';
+import { Button, InlineAlertBanner, LiveDot, Refresh, SegmentedControl, StatusBadge } from '@/common/ui';
+import type { LiveDotTone } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { getMTLSCertBadgeSpec, getNodeHealthDisplay, nodeNeedsAttention } from '../model/nodeValidation';
 import { NodeTransportBadges } from './NodeTransportBadges';
@@ -99,11 +100,27 @@ export function NodeDetailHeader({
       : []),
   ];
 
+  const healthDotTone: LiveDotTone =
+    health.status === 'up'
+      ? 'ok'
+      : health.status === 'degraded'
+        ? 'warn'
+        : health.status === 'pendingFirstPoll'
+          ? 'info'
+          : health.status === 'unreachable'
+            ? 'crit'
+            : 'muted';
+  const healthDotLive =
+    health.status === 'up' || health.status === 'degraded' || health.status === 'pendingFirstPoll';
+
   return (
     <div className="flex flex-col gap-3">
       <div className="waygate-card flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line-hairline bg-surface px-4 py-3">
         <div className="flex flex-wrap items-center gap-3">
-          <StatusBadge tone={health.tone} label={healthLabelMap[health.status]} />
+          <div className="inline-flex items-center gap-2">
+            <LiveDot tone={healthDotTone} live={healthDotLive} size="sm" />
+            <StatusBadge tone={health.tone} label={healthLabelMap[health.status]} />
+          </div>
           <StatusBadge variant={node.core_type === 'haproxy' ? 'haproxy' : 'xray'} />
           {node.public_ipv4 ? (
             <span translate="no" className="type-mono-sm text-fg">

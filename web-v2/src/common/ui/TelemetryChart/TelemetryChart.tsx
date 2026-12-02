@@ -14,11 +14,29 @@ import { TelemetryTable } from './TelemetryTable';
 import { computeSeriesStats, selectXAxisTickIndices } from './telemetryMath';
 import type { TelemetryRange } from './telemetryMath';
 import { DEFAULT_TELEMETRY_CHART_LABELS } from './telemetryTypes';
-import type { TelemetryChartLabels, TelemetryChartProps } from './telemetryTypes';
+import type {
+  TelemetryChartLabels,
+  TelemetryChartProps,
+  TelemetryPrimaryColor,
+  TelemetrySecondaryColor,
+} from './telemetryTypes';
 
-export type { TelemetryChartLabels, TelemetryChartProps };
+export type { TelemetryChartLabels, TelemetryChartProps, TelemetryPrimaryColor, TelemetrySecondaryColor };
 
 const DEFAULT_RANGES: readonly TelemetryRange[] = ['1h', '6h', '24h', '7d'];
+
+const PRIMARY_LEGEND_DOT: Record<TelemetryPrimaryColor, string> = {
+  info: 'bg-info',
+  purple: 'bg-series-violet',
+  ok: 'bg-ok',
+  accent: 'bg-accent',
+};
+
+const SECONDARY_LEGEND_DOT: Record<TelemetrySecondaryColor, string> = {
+  ok: 'bg-ok',
+  teal: 'bg-series-teal',
+  purple: 'bg-series-violet',
+};
 
 export function TelemetryChart({
   title,
@@ -28,6 +46,8 @@ export function TelemetryChart({
   points,
   primaryLabel,
   secondaryLabel = null,
+  primaryColor = 'info',
+  secondaryColor = 'ok',
   unit,
   formatValue,
   formatAxisTick,
@@ -304,7 +324,10 @@ export function TelemetryChart({
                 : 'border-line-divider bg-input text-fg-muted opacity-55',
             )}
           >
-            <span className="size-2 rounded-full bg-series-violet" aria-hidden="true" />
+            <span
+              className={cn('size-2 rounded-full', PRIMARY_LEGEND_DOT[primaryColor])}
+              aria-hidden="true"
+            />
             <span>{primaryLabel}</span>
           </button>
 
@@ -320,7 +343,10 @@ export function TelemetryChart({
                   : 'border-line-divider bg-input text-fg-muted opacity-55',
               )}
             >
-              <span className="size-2 rounded-full bg-series-teal" aria-hidden="true" />
+              <span
+                className={cn('size-2 rounded-full', SECONDARY_LEGEND_DOT[secondaryColor])}
+                aria-hidden="true"
+              />
               <span>{secondaryLabel}</span>
             </button>
           ) : null}
@@ -367,6 +393,8 @@ export function TelemetryChart({
           activePoint={activePoint}
           primaryLabel={primaryLabel}
           secondaryLabel={hasSecondaryData ? secondaryLabel : null}
+          primaryColor={primaryColor}
+          secondaryColor={secondaryColor}
           effectiveShowPrimary={effectiveShowPrimary}
           effectiveShowSecondary={effectiveShowSecondary}
           averageText={avgText}

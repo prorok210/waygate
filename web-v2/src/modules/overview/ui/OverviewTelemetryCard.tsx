@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import type { NodeDTO, TimeseriesRange } from '@/api/types';
 import { Select, TelemetryChart } from '@/common/ui';
-import type { TabItem } from '@/common/ui';
+import type { TabItem, TelemetryPrimaryColor, TelemetrySecondaryColor } from '@/common/ui';
 import { useI18n, useTelemetryChartLabels } from '@/i18n';
 import type { TelemetryTarget } from '../hooks/useOverviewTelemetry';
 import { getNodeCoreType } from '../model/fleetStatus';
@@ -46,6 +46,9 @@ export function OverviewTelemetryCard({
   const usersUnit = t('overview.telemetryUsersUnit');
   const isSingleNode = typeof selectedTarget === 'number';
   const selectValue = selectedTarget === 'all' ? 'all' : isSingleNode ? String(selectedTarget) : '';
+  const primaryColor: TelemetryPrimaryColor =
+    activeMetric === 'ram' || activeMetric === 'users' ? 'purple' : 'info';
+  const secondaryColor: TelemetrySecondaryColor = 'ok';
 
   return (
     <TelemetryChart
@@ -94,6 +97,8 @@ export function OverviewTelemetryCard({
       points={series.points}
       primaryLabel={labels.primary}
       secondaryLabel={labels.secondary}
+      primaryColor={primaryColor}
+      secondaryColor={secondaryColor}
       unit={activeMetric === 'users' ? usersUnit : series.unit}
       yAxisMax={series.yAxisMax}
       formatValue={(val) => formatOverviewMetricValue(val, activeMetric, usersUnit)}

@@ -2,28 +2,51 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { cn } from '@/common/cn';
 import { parseRouterTarget } from '@/common/router';
+import { LiveDot } from './LiveDot';
+import type { LiveDotTone } from './LiveDot';
+import { LiveMeterBar } from './LiveMeterBar';
+import type { LiveMeterTone } from './LiveMeterBar';
 
 export interface TwoLineEntityCellProps {
   title: string;
   subtitle: string;
   icon?: ReactNode;
+  leadingDot?: {
+    tone: LiveDotTone;
+    live?: boolean;
+  };
   to?: string;
   meter?: {
     label?: string;
     percent: number | null;
-    tone?: 'violet' | 'teal' | 'warn' | 'crit';
+    tone?: 'violet' | 'teal' | LiveMeterTone;
+    live?: boolean;
+    autoEscalate?: boolean;
   };
   className?: string;
 }
 
-const METER_FILL: Record<'violet' | 'teal' | 'warn' | 'crit', string> = {
-  violet: 'bg-series-violet',
-  teal: 'bg-series-teal',
-  warn: 'bg-warn',
-  crit: 'bg-crit',
+const LEGACY_METER_TONE_MAP: Record<string, LiveMeterTone> = {
+  violet: 'purple',
+  teal: 'info',
+  info: 'info',
+  purple: 'purple',
+  ok: 'ok',
+  warn: 'warn',
+  crit: 'crit',
+  accent: 'accent',
+  muted: 'muted',
 };
 
-export function TwoLineEntityCell({ title, subtitle, icon, to, meter, className }: TwoLineEntityCellProps) {
+export function TwoLineEntityCell({
+  title,
+  subtitle,
+  icon,
+  leadingDot,
+  to,
+  meter,
+  className,
+}: TwoLineEntityCellProps) {
   const titleNode = to ? (
     <Link
       {...parseRouterTarget(to)}
@@ -46,7 +69,10 @@ export function TwoLineEntityCell({ title, subtitle, icon, to, meter, className 
   return (
     <div className={cn('flex min-w-0 items-center justify-between gap-4', className)}>
       <div className="flex min-w-0 flex-col gap-0.5">
-        {titleNode}
+        <div className="flex min-w-0 items-center gap-2">
+          {leadingDot ? <LiveDot tone={leadingDot.tone} live={leadingDot.live} size="sm" /> : null}
+          {titleNode}
+        </div>
         <div className="flex min-w-0 items-center gap-1.5 text-fg-secondary">
           {icon ? (
             <span className="inline-flex shrink-0 items-center" aria-hidden="true">
@@ -60,22 +86,15 @@ export function TwoLineEntityCell({ title, subtitle, icon, to, meter, className 
       </div>
 
       {meter ? (
-        <div className="flex w-24 shrink-0 flex-col gap-1">
-          <div className="flex items-center justify-between gap-1 text-[0.75rem]">
-            <span className="type-meta text-fg-muted">{meter.label ?? 'Load'}</span>
-            <span className="type-mono-sm text-fg">
-              {clampedPct !== null ? `${Math.round(clampedPct)}%` : '—'}
-            </span>
-          </div>
-          <div className="h-1 w-full overflow-hidden rounded-full bg-input">
-            {clampedPct !== null ? (
-              <div
-                className={cn('h-full rounded-full', METER_FILL[meter.tone ?? 'teal'])}
-                style={{ width: `${clampedPct}%` }}
-              />
-            ) : null}
-          </div>
-        </div>
+        <LiveMeterBar
+          className="w-24 shrink-0"
+          label={meter.label ?? 'Load'}
+          valueText={clampedPct !== null ? `${Math.round(clampedPct)}%` : '—'}
+          percent={clampedPct}
+          tone={LEGACY_METER_TONE_MAP[meter.tone ?? 'info'] ?? 'info'}
+          live={meter.live}
+          autoEscalate={meter.autoEscalate}
+        />
       ) : null}
     </div>
   );

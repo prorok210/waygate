@@ -5,7 +5,7 @@ import type { AlertEventDTO, AlertMuteDTO, IPRotationDTO } from '@/api/types';
 import { I18nProvider } from '@/i18n';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { TestMemoryRouter } from '@/test/TestMemoryRouter';
-import { AppShell, CommandPalette, NAV_ITEMS, SIDEBAR_EXPANDED_STORAGE_KEY } from '../index';
+import { AppShell, CommandPalette, NAV_ITEMS } from '../index';
 
 const MOCK_ALERT: AlertEventDTO = {
   id: 42,
@@ -74,9 +74,9 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     window.localStorage.clear();
   });
 
-  it('expands and collapses FloatingIconRail via TopPillNavBar toggle, hides duplicate desktop logo, persists to localStorage, and links Brand W to /', async () => {
+  it('auto-expands FloatingIconRail on hover and keyboard focus as an overlay, removes header sidebar toggle, hides duplicate desktop logo, and links Brand W to /', async () => {
     const user = userEvent.setup();
-    const { unmount } = render(
+    render(
       <I18nProvider initialLang="en">
         <TestMemoryRouter initialEntries={['/nodes']}>
           <AppShell
@@ -94,49 +94,37 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     const sidebar = screen.getByRole('complementary', { name: 'Sidebar rail' });
     const brandLink = within(sidebar).getByRole('link', { name: 'waygate' });
     expect(brandLink).toHaveAttribute('href', '/');
-    expect(within(sidebar).queryByRole('button', { name: 'Expand sidebar' })).not.toBeInTheDocument();
 
     const header = screen.getByRole('banner');
+    expect(within(header).queryByTestId('sidebar-toggle')).not.toBeInTheDocument();
+    expect(within(header).queryByRole('button', { name: /sidebar/i })).not.toBeInTheDocument();
+    expect(within(sidebar).queryByRole('button', { name: /sidebar/i })).not.toBeInTheDocument();
+
     const mobileHeaderBrand = within(header).getByRole('link', { name: 'waygate' });
     expect(mobileHeaderBrand.className).toContain('md:hidden');
 
-    const expandBtn = within(header).getByTestId('sidebar-toggle');
-    expect(expandBtn).toHaveAccessibleName('Expand sidebar');
-    expect(expandBtn).toHaveAttribute('aria-expanded', 'false');
+    // Collapsed by default
+    expect(sidebar).toHaveAttribute('data-expanded', 'false');
     expect(sidebar.className).toContain('w-16');
 
-    await user.click(expandBtn);
-    const collapseBtn = within(header).getByTestId('sidebar-toggle');
-    expect(collapseBtn).toHaveAccessibleName('Collapse sidebar');
-    expect(collapseBtn).toHaveAttribute('aria-expanded', 'true');
+    // Hover expands to 220px overlay without shifting main container padding
+    await user.hover(sidebar);
+    expect(sidebar).toHaveAttribute('data-expanded', 'true');
     expect(sidebar.className).toContain('w-[220px]');
-    expect(window.localStorage.getItem(SIDEBAR_EXPANDED_STORAGE_KEY)).toBe('true');
+    expect(within(sidebar).getByText('Subscriptions')).toBeInTheDocument();
 
-    // Re-mounting restores expanded state from localStorage and localizes toggle label in RU
-    unmount();
-    render(
-      <I18nProvider initialLang="ru">
-        <TestMemoryRouter initialEntries={['/nodes']}>
-          <AppShell
-            admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
-            sseState="live"
-            onReconnectSSE={vi.fn()}
-            onSignOut={vi.fn()}
-          >
-            <div>Nodes Body</div>
-          </AppShell>
-        </TestMemoryRouter>
-      </I18nProvider>,
-    );
+    // Unhover collapses cleanly
+    await user.unhover(sidebar);
+    expect(sidebar).toHaveAttribute('data-expanded', 'false');
+    expect(sidebar.className).toContain('w-16');
 
-    const restoredHeader = screen.getByRole('banner');
-    const ruCollapseBtn = within(restoredHeader).getByRole('button', { name: 'Свернуть меню' });
-    expect(ruCollapseBtn).toHaveAttribute('aria-expanded', 'true');
-
-    await user.click(ruCollapseBtn);
-    const ruExpandBtn = within(restoredHeader).getByRole('button', { name: 'Развернуть меню' });
-    expect(ruExpandBtn).toHaveAttribute('aria-expanded', 'false');
-    expect(window.localStorage.getItem(SIDEBAR_EXPANDED_STORAGE_KEY)).toBe('false');
+    // Keyboard focus inside sidebar also expands, Escape collapses
+    brandLink.focus();
+    await waitFor(() => {
+      expect(sidebar).toHaveAttribute('data-expanded', 'true');
+    });
+    await user.keyboard('{Escape}');
+    expect(sidebar).toHaveAttribute('data-expanded', 'false');
   });
   it('renders FloatingIconRail (without /cores, with Users & Subscriptions), TopPillNavBar with LiveStatusPill & LangSwitcher, and 5-slot mobile quick nav', async () => {
     const user = userEvent.setup();

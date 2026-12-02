@@ -10,7 +10,6 @@ import {
   NavAccount,
   NavAdmins,
   NavAlerts,
-  PanelLeft,
   Refresh,
   Search,
 } from '@/common/ui';
@@ -33,8 +32,6 @@ export interface TopPillNavBarProps {
   onOpenMobileDrawer: () => void;
   mobileDrawerOpen?: boolean;
   mobileMenuButtonRef?: React.RefObject<HTMLButtonElement | null>;
-  sidebarExpanded?: boolean;
-  onToggleSidebar?: () => void;
   activeRotation?: IPRotationDTO | null;
   onSignOut: () => void;
 }
@@ -71,8 +68,6 @@ export function TopPillNavBar({
   onOpenMobileDrawer,
   mobileDrawerOpen = false,
   mobileMenuButtonRef,
-  sidebarExpanded = false,
-  onToggleSidebar,
   activeRotation,
   onSignOut,
 }: TopPillNavBarProps) {
@@ -122,7 +117,7 @@ export function TopPillNavBar({
   return (
     <header className="sticky top-0 z-20 px-3 pt-3 md:px-6">
       <div className="flex h-14 items-center justify-between gap-2 overflow-visible rounded-xl border border-line-hairline bg-rail px-2.5 md:h-[60px] md:gap-3 md:px-4">
-        {/* Left slot: Mobile hamburger + Mobile Brand / Desktop Sidebar Toggle */}
+        {/* Left slot: Mobile hamburger + Mobile Brand + Search Cmd+K Trigger */}
         <div className="flex min-w-0 items-center gap-2 md:gap-3">
           <button
             ref={mobileMenuButtonRef}
@@ -143,27 +138,6 @@ export function TopPillNavBar({
             <BrandLockupHorizontal markSize={20} wordmarkClassName="hidden sm:inline" />
           </Link>
 
-          {onToggleSidebar ? (
-            <button
-              type="button"
-              data-testid="sidebar-toggle"
-              aria-expanded={sidebarExpanded}
-              aria-label={sidebarExpanded ? t('nav.collapseSidebar') : t('nav.expandSidebar')}
-              title={sidebarExpanded ? t('nav.collapseSidebar') : t('nav.expandSidebar')}
-              onClick={onToggleSidebar}
-              className="waygate-touch-target hidden h-9 shrink-0 items-center gap-2 rounded-full border border-line-rim bg-elevated px-3 text-[0.8125rem] font-medium text-fg-secondary transition-[border-color,background-color,color] duration-150 ease-out hover:border-accent-signal hover:bg-elevated-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring md:inline-flex"
-            >
-              <PanelLeft size={16} className="shrink-0" />
-              <span className="hidden lg:inline">
-                {sidebarExpanded ? t('nav.collapseSidebar') : t('nav.expandSidebar')}
-              </span>
-              <Chevron direction={sidebarExpanded ? 'left' : 'right'} size={13} className="shrink-0" />
-            </button>
-          ) : null}
-        </div>
-
-        {/* Right Quick-Action Cluster */}
-        <div className="flex shrink-0 items-center gap-1 overflow-visible sm:gap-2">
           {/* Search Cmd+K Trigger */}
           <button
             type="button"
@@ -182,7 +156,10 @@ export function TopPillNavBar({
               ⌘K
             </kbd>
           </button>
+        </div>
 
+        {/* Right Quick-Action Cluster */}
+        <div className="flex shrink-0 items-center gap-1 overflow-visible sm:gap-2">
           {/* Conditional ActiveRotationChip */}
           {activeRotation ? (
             <Link

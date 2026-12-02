@@ -3,6 +3,10 @@ import { Link } from '@tanstack/react-router';
 import { cn } from '@/common/cn';
 import { parseRouterTarget } from '@/common/router';
 import { BentoDrillButton } from './BentoDrillButton';
+import { LiveDot } from './LiveDot';
+import type { LiveDotTone } from './LiveDot';
+import { LiveMeterBar } from './LiveMeterBar';
+import type { LiveMeterTone } from './LiveMeterBar';
 
 export interface KPIBreakdownRow {
   label: string;
@@ -17,6 +21,16 @@ export interface KPICardProps {
   delta?: {
     label: string;
     tone?: 'ok' | 'warn' | 'crit' | 'muted';
+  };
+  dot?: {
+    tone: LiveDotTone;
+    live?: boolean;
+  };
+  meter?: {
+    percent: number;
+    tone?: LiveMeterTone;
+    live?: boolean;
+    autoEscalate?: boolean;
   };
   breakdownRows?: KPIBreakdownRow[];
   footerExtra?: ReactNode;
@@ -50,6 +64,8 @@ export function KPICard({
   valueInteger,
   valueSuffix,
   delta,
+  dot,
+  meter,
   breakdownRows = [],
   footerExtra,
   inChart = false,
@@ -68,10 +84,16 @@ export function KPICard({
   const cardSurface = (
     <div className="flex h-full flex-col justify-between gap-3 text-left">
       <div className={cn('flex items-start justify-between gap-2', showDrillButton && 'pr-10')}>
-        <span
-          className={cn('text-[0.8125rem] font-medium', inChart ? 'text-fg-on-kpi' : 'text-fg-secondary')}
-        >
-          {title}
+        <span className="inline-flex min-w-0 items-center gap-2">
+          {dot ? <LiveDot tone={dot.tone} live={dot.live} size="sm" /> : null}
+          <span
+            className={cn(
+              'truncate text-[0.8125rem] font-medium',
+              inChart ? 'text-fg-on-kpi' : 'text-fg-secondary',
+            )}
+          >
+            {title}
+          </span>
         </span>
         {inChart ? (
           <span className="inline-flex h-6 shrink-0 items-center rounded-full border border-white/25 bg-badge-inchart px-2.5 text-[0.6875rem] font-semibold tracking-[0.04em] text-btn-primary-text uppercase">
@@ -80,22 +102,32 @@ export function KPICard({
         ) : null}
       </div>
 
-      <div className="flex flex-wrap items-baseline gap-2">
-        <span className="type-kpi num text-fg">{valueInteger}</span>
-        {valueSuffix ? (
-          <span className={cn('type-kpi-unit', inChart ? 'text-fg-on-kpi' : 'text-fg-muted')}>
-            {valueSuffix}
-          </span>
-        ) : null}
-        {delta ? (
-          <span
-            className={cn(
-              'inline-flex h-6 items-center rounded-full border px-2 text-[0.75rem] font-medium',
-              DELTA_CLASSES[delta.tone ?? 'ok'],
-            )}
-          >
-            {delta.label}
-          </span>
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-baseline gap-2">
+          <span className="type-kpi num text-fg">{valueInteger}</span>
+          {valueSuffix ? (
+            <span className={cn('type-kpi-unit', inChart ? 'text-fg-on-kpi' : 'text-fg-muted')}>
+              {valueSuffix}
+            </span>
+          ) : null}
+          {delta ? (
+            <span
+              className={cn(
+                'inline-flex h-6 items-center rounded-full border px-2 text-[0.75rem] font-medium',
+                DELTA_CLASSES[delta.tone ?? 'ok'],
+              )}
+            >
+              {delta.label}
+            </span>
+          ) : null}
+        </div>
+        {meter ? (
+          <LiveMeterBar
+            percent={meter.percent}
+            tone={meter.tone}
+            live={meter.live}
+            autoEscalate={meter.autoEscalate}
+          />
         ) : null}
       </div>
 

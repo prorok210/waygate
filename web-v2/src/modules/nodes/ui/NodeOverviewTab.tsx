@@ -50,12 +50,19 @@ export function NodeOverviewTab({
     showChart: t('nodes.overview.viewChart'),
   };
 
+  const diskMeterPct =
+    latest_metrics && Number.isFinite(latest_metrics.disk_used_pct) ? latest_metrics.disk_used_pct : null;
+  const cpuMeterPct =
+    latest_metrics && Number.isFinite(latest_metrics.cpu_pct) ? latest_metrics.cpu_pct : null;
+  const isNodeLive = node.enabled && xray_status.xray_up;
+
   return (
     <div className="flex flex-col gap-5">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <InsetMiniTile
           label={t('nodes.overview.activeUsers')}
           value={latest_metrics ? String(latest_metrics.active_users) : String(xray_status.active_users)}
+          dot={{ tone: 'purple', live: isNodeLive }}
           secondary={t('nodes.overview.coreVersion', {
             version: xray_status.last_xray_version || node.last_core_version || '—',
           })}
@@ -63,6 +70,12 @@ export function NodeOverviewTab({
         <InsetMiniTile
           label={t('nodes.overview.latestCpuLoad')}
           value={latest_metrics ? `${latest_metrics.cpu_pct.toFixed(1)}%` : '—'}
+          dot={{ tone: 'info', live: isNodeLive }}
+          meter={
+            cpuMeterPct !== null
+              ? { percent: cpuMeterPct, tone: 'info', autoEscalate: true, live: isNodeLive }
+              : undefined
+          }
           secondary={
             latest_metrics
               ? t('nodes.overview.load1Secondary', { value: latest_metrics.load1.toFixed(2) })
@@ -72,11 +85,18 @@ export function NodeOverviewTab({
         <InsetMiniTile
           label={t('nodes.overview.diskUtilization')}
           value={diskSummary.value}
+          dot={{ tone: 'ok', live: isNodeLive }}
+          meter={
+            diskMeterPct !== null
+              ? { percent: diskMeterPct, tone: 'ok', autoEscalate: true, live: isNodeLive }
+              : undefined
+          }
           secondary={diskSecondary}
           tone={diskSummary.tone}
         />
         <InsetMiniTile
           label={t('nodes.overview.configHash')}
+          dot={{ tone: 'accent', live: false }}
           value={node.last_config_hash ? node.last_config_hash.slice(0, 8) : t('nodes.overview.pending')}
           secondary={node.config_mode && node.config_mode !== 'managed' ? node.config_mode : undefined}
         />
@@ -92,6 +112,7 @@ export function NodeOverviewTab({
           range={range}
           onRangeChange={onRangeChange}
           primaryLabel={t('nodes.overview.cpuLabel')}
+          primaryColor="info"
           averageLabel={avgLabel}
           labels={chartLabels}
           tableToggleLabels={tableToggleLabels}
@@ -111,6 +132,7 @@ export function NodeOverviewTab({
           range={range}
           onRangeChange={onRangeChange}
           primaryLabel={t('nodes.overview.memoryLabel')}
+          primaryColor="purple"
           averageLabel={avgLabel}
           labels={chartLabels}
           tableToggleLabels={tableToggleLabels}
@@ -134,6 +156,8 @@ export function NodeOverviewTab({
           onRangeChange={onRangeChange}
           primaryLabel={t('nodes.overview.networkRxLabel')}
           secondaryLabel={t('nodes.overview.networkTxLabel')}
+          primaryColor="info"
+          secondaryColor="ok"
           averageLabel={avgLabel}
           labels={chartLabels}
           tableToggleLabels={tableToggleLabels}
@@ -153,6 +177,7 @@ export function NodeOverviewTab({
           range={range}
           onRangeChange={onRangeChange}
           primaryLabel={t('nodes.overview.diskChartLabel')}
+          primaryColor="ok"
           averageLabel={avgLabel}
           labels={chartLabels}
           tableToggleLabels={tableToggleLabels}
@@ -171,6 +196,7 @@ export function NodeOverviewTab({
           range={range}
           onRangeChange={onRangeChange}
           primaryLabel={t('nodes.overview.activeUsersChartLabel')}
+          primaryColor="purple"
           averageLabel={avgLabel}
           labels={chartLabels}
           tableToggleLabels={tableToggleLabels}
@@ -190,6 +216,7 @@ export function NodeOverviewTab({
           range={range}
           onRangeChange={onRangeChange}
           primaryLabel={t('nodes.overview.load1ChartLabel')}
+          primaryColor="info"
           averageLabel={avgLabel}
           labels={chartLabels}
           tableToggleLabels={tableToggleLabels}

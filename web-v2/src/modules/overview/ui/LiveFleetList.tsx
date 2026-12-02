@@ -6,16 +6,33 @@ import {
   CoreHaproxy,
   CoreXray,
   InlineAlertBanner,
+  LiveMeterBar,
   Refresh,
   SegmentedControl,
   StatusBadge,
   StatusCrit,
   TwoLineEntityCell,
 } from '@/common/ui';
+import type { LiveDotTone } from '@/common/ui';
 import { useI18n, useStatusLabel } from '@/i18n';
 import type { QuickFleetScope } from '../hooks/useClusterOverview';
-import type { FleetNodeStatus } from '../model/fleetStatus';
+import type { FleetNodeStatus, NodeHealthState } from '../model/fleetStatus';
 import { handleCardSurfaceClick, handleCardSurfaceKeyDown } from './cardInteraction';
+
+function resolveFleetDot(healthState: NodeHealthState): { tone: LiveDotTone; live: boolean } {
+  switch (healthState) {
+    case 'up':
+      return { tone: 'ok', live: true };
+    case 'degraded':
+      return { tone: 'warn', live: true };
+    case 'pending':
+      return { tone: 'info', live: true };
+    case 'unreachable':
+      return { tone: 'crit', live: false };
+    case 'disabled':
+      return { tone: 'muted', live: false };
+  }
+}
 
 export interface LiveFleetListProps {
   rows: readonly FleetNodeStatus[];
@@ -93,9 +110,15 @@ export function LiveFleetList({
       ) : (
         <div className="flex flex-col gap-2">
           {rows.map((row) => {
-            const { node, metric, coreType, healthState, needsAttention, effectiveError } = row;
+            const { node, metric, coreType, healthState, needsAttention, isHealthyOnline, effectiveError } =
+              row;
             const cpuPct = metric && node.enabled ? metric.cpu_pct : null;
-            const cpuTone = cpuPct === null ? 'teal' : cpuPct >= 90 ? 'crit' : cpuPct >= 75 ? 'warn' : 'teal';
+            const ramPct =
+              metric && node.enabled && metric.mem_total_bytes > 0
+                ? (metric.mem_used_bytes / metric.mem_total_bytes) * 100
+                : null;
+            const diskPct = metric && node.enabled ? metric.disk_used_pct : null;
+            const dotSpec = resolveFleetDot(healthState);
             const displayIp = node.public_ipv4 || node.public_ipv6 || node.wg_ip || node.agent_addr;
             const subtitle = node.wg_ip
               ? `${displayIp} · wg0 ${node.wg_ip} · ${coreType}`
@@ -118,7 +141,7 @@ export function LiveFleetList({
                 onClick={(event) => handleCardSurfaceClick(event, openNode)}
                 onKeyDown={(event) => handleCardSurfaceKeyDown(event, openNode)}
                 className={cn(
-                  'flex cursor-pointer flex-col gap-2 rounded-md border bg-elevated px-3 py-2.5 transition-[border-color,background-color] duration-150 ease-out hover:bg-elevated-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+                  'flex cursor-pointer flex-col gap-2.5 rounded-md border bg-elevated px-3 py-2.5 transition-[border-color,background-color] duration-150 ease-out hover:bg-elevated-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
                   needsAttention
                     ? 'border-crit/40 hover:border-crit/70'
                     : 'border-line-divider hover:border-accent-signal/55',
@@ -129,20 +152,44 @@ export function LiveFleetList({
                   className="min-w-0 flex-1"
                   title={node.name}
                   subtitle={subtitle}
+                  leadingDot={dotSpec}
                   icon={
                     coreType === 'haproxy' ? (
                       <CoreHaproxy size={14} className="text-series-orchid" />
                     ) : (
-                      <CoreXray size={14} className="text-series-teal" />
+                      <CoreXray size={14} className="text-info" />
                     )
                   }
                   to={`/nodes/${node.id}`}
-                  meter={{
-                    label: t('overview.liveFleetCpuLabel'),
-                    percent: cpuPct,
-                    tone: cpuTone,
-                  }}
                 />
+
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <LiveMeterBar
+                    label={t('overview.liveFleetCpuLabel')}
+                    valueText={cpuPct !== null ? `${cpuPct.toFixed(1)}%` : '—'}
+                    secondaryText={metric && node.enabled ? `L ${metric.load1.toFixed(2)}` : undefined}
+                    percent={cpuPct}
+                    tone="info"
+                    autoEscalate
+                    live={isHealthyOnline}
+                  />
+                  <LiveMeterBar
+                    label={t('overview.liveFleetRamLabel')}
+                    valueText={ramPct !== null ? `${ramPct.toFixed(1)}%` : '—'}
+                    percent={ramPct}
+                    tone="purple"
+                    autoEscalate
+                    live={isHealthyOnline}
+                  />
+                  <LiveMeterBar
+                    label={t('overview.liveFleetDiskLabel')}
+                    valueText={diskPct !== null ? `${diskPct.toFixed(1)}%` : '—'}
+                    percent={diskPct}
+                    tone="ok"
+                    autoEscalate
+                    live={isHealthyOnline}
+                  />
+                </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">

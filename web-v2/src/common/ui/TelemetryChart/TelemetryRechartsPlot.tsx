@@ -15,9 +15,23 @@ import {
 import { AveragePillLabel, ObsidianReadoutCard, XAxisTick, YAxisTick } from './TelemetryPlotParts';
 import type { ActiveTelemetryPoint, RefLineLabelViewBox, TelemetryChartDatum } from './TelemetryPlotParts';
 import type { SeriesStats, TelemetryRange, TelemetrySeriesPoint } from './telemetryMath';
+import type { TelemetryPrimaryColor, TelemetrySecondaryColor } from './telemetryTypes';
 
 export const DEFAULT_CHART_WIDTH = 640;
 export type { ActiveTelemetryPoint, TelemetryChartDatum };
+
+const PRIMARY_STROKE_VAR: Record<TelemetryPrimaryColor, string> = {
+  info: 'var(--color-info)',
+  purple: 'var(--color-series-violet)',
+  ok: 'var(--color-ok)',
+  accent: 'var(--color-accent)',
+};
+
+const SECONDARY_STROKE_VAR: Record<TelemetrySecondaryColor, string> = {
+  ok: 'var(--color-ok)',
+  teal: 'var(--color-series-teal)',
+  purple: 'var(--color-series-violet)',
+};
 
 export interface TelemetryRechartsPlotProps {
   points: readonly TelemetrySeriesPoint[];
@@ -32,6 +46,8 @@ export interface TelemetryRechartsPlotProps {
   activePoint: ActiveTelemetryPoint | null;
   primaryLabel: string;
   secondaryLabel: string | null;
+  primaryColor?: TelemetryPrimaryColor;
+  secondaryColor?: TelemetrySecondaryColor;
   effectiveShowPrimary: boolean;
   effectiveShowSecondary: boolean;
   averageText: string;
@@ -58,6 +74,8 @@ export function TelemetryRechartsPlot({
   activePoint,
   primaryLabel,
   secondaryLabel,
+  primaryColor = 'info',
+  secondaryColor = 'ok',
   effectiveShowPrimary,
   effectiveShowSecondary,
   averageText,
@@ -93,6 +111,9 @@ export function TelemetryRechartsPlot({
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
+
+  const primaryStroke = PRIMARY_STROKE_VAR[primaryColor];
+  const secondaryStroke = SECONDARY_STROKE_VAR[secondaryColor];
 
   const xDomain: [number, number] = points.length > 1 ? [0, points.length - 1] : [-0.5, 0.5];
   const alignAverageRight = Boolean(
@@ -146,13 +167,13 @@ export function TelemetryRechartsPlot({
           >
             <defs>
               <linearGradient id={primaryGradId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="var(--color-series-violet)" stopOpacity={0.32} />
-                <stop offset="100%" stopColor="var(--color-series-violet)" stopOpacity={0} />
+                <stop offset="0%" stopColor={primaryStroke} stopOpacity={0.32} />
+                <stop offset="100%" stopColor={primaryStroke} stopOpacity={0} />
               </linearGradient>
 
               <linearGradient id={secondaryGradId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="var(--color-series-teal)" stopOpacity={0.24} />
-                <stop offset="100%" stopColor="var(--color-series-teal)" stopOpacity={0} />
+                <stop offset="0%" stopColor={secondaryStroke} stopOpacity={0.24} />
+                <stop offset="100%" stopColor={secondaryStroke} stopOpacity={0} />
               </linearGradient>
 
               <pattern
@@ -227,7 +248,7 @@ export function TelemetryRechartsPlot({
                 dataKey="secondary"
                 name={secondaryLabel ?? 'Secondary'}
                 className="telemetry-secondary-area"
-                stroke="var(--color-series-teal)"
+                stroke={secondaryStroke}
                 strokeWidth={1.75}
                 strokeDasharray="4 3"
                 strokeLinecap="round"
@@ -239,7 +260,7 @@ export function TelemetryRechartsPlot({
                 activeDot={{
                   r: 4,
                   fill: 'var(--color-canvas)',
-                  stroke: 'var(--color-series-teal)',
+                  stroke: secondaryStroke,
                   strokeWidth: 2,
                 }}
               />
@@ -251,7 +272,7 @@ export function TelemetryRechartsPlot({
                 dataKey="primary"
                 name={primaryLabel}
                 className="telemetry-primary-area"
-                stroke="var(--color-series-violet)"
+                stroke={primaryStroke}
                 strokeWidth={2.25}
                 strokeLinecap="round"
                 fill={`url(#${primaryGradId})`}
@@ -262,7 +283,7 @@ export function TelemetryRechartsPlot({
                   points.length === 1
                     ? {
                         r: 4,
-                        fill: 'var(--color-series-violet)',
+                        fill: primaryStroke,
                         stroke: 'var(--color-canvas)',
                         strokeWidth: 2,
                       }
@@ -271,7 +292,7 @@ export function TelemetryRechartsPlot({
                 activeDot={{
                   r: 4.5,
                   fill: 'var(--color-canvas)',
-                  stroke: 'var(--color-focus-ring)',
+                  stroke: primaryStroke,
                   strokeWidth: 2,
                 }}
               />

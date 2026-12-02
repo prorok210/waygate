@@ -1,5 +1,10 @@
 export { TelemetryChart } from './TelemetryChart';
-export type { TelemetryChartLabels, TelemetryChartProps } from './TelemetryChart';
+export type {
+  TelemetryChartLabels,
+  TelemetryChartProps,
+  TelemetryPrimaryColor,
+  TelemetrySecondaryColor,
+} from './TelemetryChart';
 export { TelemetryTable } from './TelemetryTable';
 export type { TelemetryTableProps } from './TelemetryTable';
 export {

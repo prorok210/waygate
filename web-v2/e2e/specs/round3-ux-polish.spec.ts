@@ -238,21 +238,21 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     expect(collapsedLogos).toEqual([{ container: 'aside', text: '' }]);
 
     const rail = page.locator('aside[aria-label="Sidebar rail"]');
-    const toggleBtn = page.locator('header').getByTestId('sidebar-toggle');
-    await expect(toggleBtn).toBeVisible();
-    await expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('header').getByTestId('sidebar-toggle')).toHaveCount(0);
+    await expect(page.locator('header').getByRole('button', { name: /sidebar/i })).toHaveCount(0);
     await expect(rail.getByRole('button', { name: /sidebar/i })).toHaveCount(0);
+    await expect(rail).toHaveAttribute('data-expanded', 'false');
 
-    // Expand via top-left toggle -> rail expands to 220px and shows "waygate" wordmark, still 1 logo total
-    await toggleBtn.click();
-    await expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
+    // Hover over rail -> expands to 220px overlay and shows "waygate" wordmark, still 1 logo total
+    await rail.hover();
+    await expect(rail).toHaveAttribute('data-expanded', 'true');
     await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(220);
     const expandedLogos = await getVisibleBrandLogos();
     expect(expandedLogos).toEqual([{ container: 'aside', text: 'waygate' }]);
 
-    // Collapse cleanly
-    await toggleBtn.click();
-    await expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+    // Move mouse away -> collapses cleanly back to 64px
+    await page.mouse.move(700, 400);
+    await expect(rail).toHaveAttribute('data-expanded', 'false');
     await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(64);
 
     // Mobile 390x844: top bar shows visible brand link and responsive layout has zero overflow

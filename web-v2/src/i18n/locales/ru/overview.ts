@@ -107,6 +107,8 @@ export const overviewRu = {
   liveFleetResetScope: 'Показать все узлы',
   liveFleetPendingPoll: 'Ожидание опроса',
   liveFleetCpuLabel: 'CPU',
+  liveFleetRamLabel: 'RAM',
+  liveFleetDiskLabel: 'Диск',
   liveFleetSync: 'Синхр.',
   liveFleetSyncing: 'Синхр.…',
   liveFleetRestart: 'Перезапуск',

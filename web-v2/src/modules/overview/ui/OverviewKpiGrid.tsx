@@ -35,6 +35,12 @@ export function OverviewKpiGrid({
 
   const activeSubPct =
     subscriptions.total > 0 ? Math.round((subscriptions.active / subscriptions.total) * 100) : 0;
+  const onlineNodePct =
+    aggregates.enabledCount > 0 ? Math.round((aggregates.onlineCount / aggregates.enabledCount) * 100) : 0;
+  const reportingNodePct =
+    aggregates.enabledCount > 0
+      ? Math.round((aggregates.reportingNodesCount / aggregates.enabledCount) * 100)
+      : 0;
 
   const nodesDelta =
     aggregates.needsAttentionCount > 0
@@ -83,6 +89,22 @@ export function OverviewKpiGrid({
         title={t('overview.kpiActiveNodes')}
         valueInteger={aggregates.onlineCount}
         valueSuffix={`/ ${aggregates.enabledCount}`}
+        dot={
+          aggregates.needsAttentionCount > 0
+            ? { tone: 'crit', live: true }
+            : aggregates.onlineCount > 0
+              ? { tone: 'ok', live: true }
+              : { tone: 'muted', live: false }
+        }
+        meter={
+          aggregates.enabledCount > 0
+            ? {
+                percent: onlineNodePct,
+                tone: aggregates.needsAttentionCount > 0 ? 'warn' : 'ok',
+                live: aggregates.onlineCount > 0,
+              }
+            : undefined
+        }
         delta={nodesDelta}
         breakdownRows={[
           {
@@ -108,6 +130,16 @@ export function OverviewKpiGrid({
         title={t('overview.kpiThroughput')}
         valueInteger={aggregates.totalThroughput.value}
         valueSuffix={aggregates.totalThroughput.unit}
+        dot={{ tone: 'info', live: aggregates.reportingNodesCount > 0 }}
+        meter={
+          aggregates.enabledCount > 0
+            ? {
+                percent: reportingNodePct,
+                tone: 'info',
+                live: aggregates.reportingNodesCount > 0,
+              }
+            : undefined
+        }
         breakdownRows={[
           {
             label: t('overview.kpiRxLive'),
@@ -130,6 +162,17 @@ export function OverviewKpiGrid({
         title={t('overview.kpiTotalTraffic')}
         valueInteger={traffic.usedValue}
         valueSuffix={traffic.usedUnit}
+        dot={{ tone: 'ok', live: traffic.totalCount > 0 }}
+        meter={
+          traffic.quotaPct !== null
+            ? {
+                percent: traffic.quotaPct,
+                tone: 'ok',
+                live: traffic.totalCount > 0,
+                autoEscalate: true,
+              }
+            : undefined
+        }
         delta={trafficDelta}
         breakdownRows={[
           {
@@ -153,6 +196,16 @@ export function OverviewKpiGrid({
         title={t('overview.kpiSubscriptions')}
         valueInteger={subscriptions.active}
         valueSuffix={`/ ${subscriptions.total}`}
+        dot={{ tone: 'purple', live: subscriptions.active > 0 }}
+        meter={
+          subscriptions.total > 0
+            ? {
+                percent: activeSubPct,
+                tone: 'purple',
+                live: subscriptions.active > 0,
+              }
+            : undefined
+        }
         delta={{
           label:
             subscriptions.total > 0
@@ -183,6 +236,13 @@ export function OverviewKpiGrid({
         title={t('overview.kpiAlertsAttention')}
         valueInteger={alerts.unmutedFiringCount}
         valueSuffix={t('overview.kpiFiringSuffix')}
+        dot={
+          alerts.critical > 0 || aggregates.needsAttentionCount > 0
+            ? { tone: 'crit', live: true }
+            : alerts.warning > 0 || alerts.unmutedFiringCount > 0
+              ? { tone: 'warn', live: true }
+              : { tone: 'ok', live: true }
+        }
         delta={alertsDelta}
         breakdownRows={[
           {

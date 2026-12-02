@@ -6,6 +6,7 @@ import {
   Button,
   DataTable,
   EmptyState,
+  LiveDot,
   NavNodes,
   Plus,
   Refresh,
@@ -14,7 +15,7 @@ import {
   TextInput,
   TwoLineEntityCell,
 } from '@/common/ui';
-import type { DataTableColumn } from '@/common/ui';
+import type { DataTableColumn, LiveDotTone } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
 import type { NodeCoreFilter, NodeEnabledFilter } from '../hooks/useNodesInventory';
 import { getNodeHealthDisplay, nodeNeedsAttention } from '../model/nodeValidation';
@@ -82,7 +83,27 @@ export function NodesTable({
       degraded: t('nodes.health.degraded'),
       up: t('nodes.health.up'),
     } as const;
-    return { tone: health.tone, label: labelMap[health.status] };
+    return { tone: health.tone, label: labelMap[health.status], status: health.status };
+  };
+
+  const resolveHealthDot = (
+    status: 'disabled' | 'pendingFirstPoll' | 'unreachable' | 'degraded' | 'up',
+  ): {
+    tone: LiveDotTone;
+    live: boolean;
+  } => {
+    switch (status) {
+      case 'up':
+        return { tone: 'ok', live: true };
+      case 'degraded':
+        return { tone: 'warn', live: true };
+      case 'pendingFirstPoll':
+        return { tone: 'info', live: true };
+      case 'unreachable':
+        return { tone: 'crit', live: false };
+      case 'disabled':
+        return { tone: 'muted', live: false };
+    }
   };
 
   const columns: DataTableColumn<NodeDTO>[] = [
@@ -90,20 +111,24 @@ export function NodesTable({
       key: 'name',
       header: t('nodes.colNode'),
       stickyFirst: true,
-      renderCell: (node) => (
-        <div className="flex min-w-0 flex-col gap-1">
-          <TwoLineEntityCell
-            title={node.name}
-            subtitle={node.public_domain || node.public_ipv4 || node.agent_addr}
-            to={`/nodes/${node.id}`}
-          />
-          {nodeNeedsAttention(node) ? (
-            <span className="type-mono-sm max-w-[240px] truncate rounded-sm border border-crit/30 bg-crit-tint px-1.5 py-0.5 text-crit">
-              {node.last_error}
-            </span>
-          ) : null}
-        </div>
-      ),
+      renderCell: (node) => {
+        const health = resolveHealthLabel(node);
+        return (
+          <div className="flex min-w-0 flex-col gap-1">
+            <TwoLineEntityCell
+              title={node.name}
+              subtitle={node.public_domain || node.public_ipv4 || node.agent_addr}
+              leadingDot={resolveHealthDot(health.status)}
+              to={`/nodes/${node.id}`}
+            />
+            {nodeNeedsAttention(node) ? (
+              <span className="type-mono-sm max-w-[240px] truncate rounded-sm border border-crit/30 bg-crit-tint px-1.5 py-0.5 text-crit">
+                {node.last_error}
+              </span>
+            ) : null}
+          </div>
+        );
+      },
     },
     {
       key: 'core',
@@ -226,6 +251,7 @@ export function NodesTable({
       onRowClick={(node) => void navigate({ to: '/nodes/$id', params: { id: String(node.id) } })}
       renderMobileCard={(node) => {
         const health = resolveHealthLabel(node);
+        const dotSpec = resolveHealthDot(health.status);
         const hasError = nodeNeedsAttention(node);
         return (
           <div
@@ -237,6 +263,7 @@ export function NodesTable({
           >
             <div className="flex min-w-0 flex-col gap-1.5">
               <div className="flex flex-wrap items-center gap-1.5">
+                <LiveDot tone={dotSpec.tone} live={dotSpec.live} size="sm" />
                 <Link
                   to="/nodes/$id"
                   params={{ id: String(node.id) }}

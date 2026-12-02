@@ -579,7 +579,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await resetState();
     });
 
-    test('Shell.1 FloatingIconRail expands labels and navigates across sections', async ({
+    test('Shell.1 FloatingIconRail expands labels on hover and navigates across sections', async ({
       page,
       api,
       harness,
@@ -588,16 +588,18 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/`);
-      const expandBtn = page.getByRole('button', { name: 'Expand sidebar' });
-      await expect(expandBtn).toHaveAttribute('aria-expanded', 'false');
-      await expandBtn.click();
+      await expect(page.locator('header').getByTestId('sidebar-toggle')).toHaveCount(0);
 
-      const collapseBtn = page.getByRole('button', { name: 'Collapse sidebar' });
-      await expect(collapseBtn).toHaveAttribute('aria-expanded', 'true');
+      const rail = page.getByTestId('sidebar-rail');
+      await expect(rail).toHaveAttribute('data-expanded', 'false');
+      await rail.hover();
+      await expect(rail).toHaveAttribute('data-expanded', 'true');
+      await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(220);
 
-      await page.getByRole('link', { name: 'Chains', exact: true }).click();
+      await rail.getByRole('link', { name: 'Chains', exact: true }).click();
       await expect(page).toHaveURL(/\/chains$/);
-      await page.getByRole('link', { name: 'Audit Log', exact: true }).click();
+      await rail.hover();
+      await rail.getByRole('link', { name: 'Audit Log', exact: true }).click();
       await expect(page).toHaveURL(/\/audit$/);
       assertNoErrors();
     });

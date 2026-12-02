@@ -87,16 +87,18 @@ describe('token-lint.mjs', () => {
 });
 
 describe('build-tokens.mjs', () => {
-  it('emits Tailwind v4 @theme block with FigCraft button, focus, and strict radius tokens', () => {
+  it('emits Tailwind v4 @theme block with Obsidian Indigo, live glow, button, focus, and strict radius tokens', () => {
     const css = renderTokensCss(tokens);
     expect(css).toContain('@theme {');
-    expect(css).toContain('--color-canvas: #07070a;');
-    expect(css).toContain('--color-focus-ring: #9d86ff;');
-    expect(css).toContain('--color-focus-ring-glow: rgba(157, 134, 255, 0.28);');
-    expect(css).toContain('--color-btn-primary-start: #5b40df;');
-    expect(css).toContain('--color-btn-primary-end: #6d4ff2;');
-    expect(css).toContain('--color-btn-secondary-bg: #171721;');
+    expect(css).toContain('--color-canvas: #0a0b0d;');
+    expect(css).toContain('--color-focus-ring: #7c86e8;');
+    expect(css).toContain('--color-focus-ring-glow: rgba(94, 106, 210, 0.3);');
+    expect(css).toContain('--color-btn-primary-start: #4f46e5;');
+    expect(css).toContain('--color-btn-primary-end: #5e6ad2;');
+    expect(css).toContain('--color-btn-secondary-bg: #181c24;');
     expect(css).toContain('--color-btn-danger-bg: #b91c1c;');
+    expect(css).toContain('--live-glow-ok: rgba(52, 211, 153, 0.28);');
+    expect(css).toContain('--live-bar-sheen: rgba(255, 255, 255, 0.32);');
     expect(css).toContain('--radius-none: 0px;');
     expect(css).toContain('--radius-sm: 8px;');
     expect(css).toContain('--radius-md: 12px;');

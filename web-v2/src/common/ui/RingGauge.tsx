@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { cn } from '@/common/cn';
 
-export type RingGaugeColor = 'violet' | 'teal' | 'orchid' | 'ok' | 'warn' | 'crit' | 'muted';
+export type RingGaugeColor = 'violet' | 'teal' | 'orchid' | 'info' | 'ok' | 'warn' | 'crit' | 'muted';
 
 export interface RingGaugeSlice {
   id: string;
@@ -25,6 +25,7 @@ const STROKE_VAR: Record<RingGaugeColor, string> = {
   violet: 'var(--color-series-violet)',
   teal: 'var(--color-series-teal)',
   orchid: 'var(--color-series-orchid)',
+  info: 'var(--color-info)',
   ok: 'var(--color-ok)',
   warn: 'var(--color-warn)',
   crit: 'var(--color-crit)',
@@ -35,6 +36,7 @@ const DOT_BG: Record<RingGaugeColor, string> = {
   violet: 'bg-series-violet',
   teal: 'bg-series-teal',
   orchid: 'bg-series-orchid',
+  info: 'bg-info',
   ok: 'bg-ok',
   warn: 'bg-warn',
   crit: 'bg-crit',

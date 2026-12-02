@@ -1,5 +1,7 @@
 import type { SSEConnectionState } from '@/api/sseClient';
 import { cn } from '@/common/cn';
+import { LiveDot } from '@/common/ui';
+import type { LiveDotTone } from '@/common/ui';
 import { PauseIcon, PlayIcon, Refresh } from '@/common/ui/icons';
 import { useI18n } from '@/i18n';
 
@@ -11,26 +13,26 @@ export interface LiveStatusPillProps {
   className?: string;
 }
 
-const STATE_TONE_CLASS: Record<SSEConnectionState, { pill: string; dot: string }> = {
+const STATE_TONE_CLASS: Record<SSEConnectionState, { pill: string; dotTone: LiveDotTone }> = {
   live: {
     pill: 'border-ok/35 bg-ok-tint text-ok',
-    dot: 'bg-ok',
+    dotTone: 'ok',
   },
   paused: {
     pill: 'border-line-rim bg-muted-tint text-fg-secondary',
-    dot: 'bg-fg-muted',
+    dotTone: 'muted',
   },
   connecting: {
     pill: 'border-warn/35 bg-warn-tint text-warn',
-    dot: 'bg-warn',
+    dotTone: 'warn',
   },
   reconnecting: {
     pill: 'border-warn/35 bg-warn-tint text-warn',
-    dot: 'bg-warn',
+    dotTone: 'warn',
   },
   polling: {
     pill: 'border-warn/40 bg-warn-tint text-warn',
-    dot: 'bg-warn',
+    dotTone: 'warn',
   },
 };
 
@@ -83,7 +85,13 @@ export function LiveStatusPill({
         {announcement}
       </span>
 
-      <span aria-hidden="true" className={cn('size-1.5 shrink-0 rounded-full', tone.dot)} />
+      <LiveDot
+        tone={tone.dotTone}
+        live={
+          effectiveState === 'live' || effectiveState === 'connecting' || effectiveState === 'reconnecting'
+        }
+        size="sm"
+      />
       <span className="whitespace-nowrap">{statusLabel}</span>
 
       {onTogglePaused ? (

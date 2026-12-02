@@ -104,6 +104,8 @@ export const overviewEn = {
   liveFleetResetScope: 'Show All Nodes',
   liveFleetPendingPoll: 'Pending Poll',
   liveFleetCpuLabel: 'CPU',
+  liveFleetRamLabel: 'RAM',
+  liveFleetDiskLabel: 'Disk',
   liveFleetSync: 'Sync',
   liveFleetSyncing: 'Syncing…',
   liveFleetRestart: 'Restart',

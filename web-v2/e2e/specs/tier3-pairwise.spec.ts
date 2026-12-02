@@ -1179,18 +1179,22 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await expect(page).toHaveURL(/\/alerts/);
     });
 
-    test('T3-22: FloatingIconRail expand/collapse + ⌘K Quick Action + SSE Polling Fallback & Reconnect', async ({
+    test('T3-22: FloatingIconRail hover expand/collapse + ⌘K Quick Action + SSE Polling Fallback & Reconnect', async ({
       api,
       page,
     }) => {
       await injectSessionCookies(page, api);
       await page.goto('/');
 
-      const expandBtn = page.getByRole('button', { name: 'Expand sidebar' });
-      await expandBtn.click();
-      await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toBeVisible();
-      await page.getByRole('button', { name: 'Collapse sidebar' }).click();
-      await expect(expandBtn).toBeVisible();
+      await expect(page.locator('header').getByTestId('sidebar-toggle')).toHaveCount(0);
+      const rail = page.getByTestId('sidebar-rail');
+      await expect(rail).toHaveAttribute('data-expanded', 'false');
+      await rail.hover();
+      await expect(rail).toHaveAttribute('data-expanded', 'true');
+      await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(220);
+      await page.mouse.move(700, 400);
+      await expect(rail).toHaveAttribute('data-expanded', 'false');
+      await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(64);
 
       // Quick Action via Command Palette
       await page.getByRole('button', { name: 'Search nodes, chains, and commands (Command K)' }).click();

@@ -1,6 +1,14 @@
 import { Link, useNavigate } from '@tanstack/react-router';
 import { cn } from '@/common/cn';
-import { CoreHaproxy, CoreXray, GatewayHex, InsetMiniTile, ProportionalBar, RingGauge } from '@/common/ui';
+import {
+  CoreHaproxy,
+  CoreXray,
+  GatewayHex,
+  InsetMiniTile,
+  LiveDot,
+  ProportionalBar,
+  RingGauge,
+} from '@/common/ui';
 import type { RingGaugeSlice } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { FleetAggregates } from '../model/fleetStatus';
@@ -28,14 +36,14 @@ export function FleetHealthCard({
       id: 'xray',
       label: t('overview.fleetXraySlice'),
       value: aggregates.xrayTotal,
-      color: 'violet',
+      color: 'info',
       icon: <CoreXray size={14} />,
     },
     {
       id: 'haproxy',
       label: t('overview.fleetHaproxySlice'),
       value: aggregates.haproxyTotal,
-      color: 'teal',
+      color: 'ok',
       icon: <CoreHaproxy size={14} />,
     },
   ];
@@ -79,7 +87,10 @@ export function FleetHealthCard({
             {t('overview.fleetHealthTitle')}
           </Link>
         </h2>
-        <p className={cn('type-meta', hasIssue ? 'text-crit' : 'text-ok')}>{statusSubtitle}</p>
+        <p className={cn('type-meta inline-flex items-center gap-2', hasIssue ? 'text-crit' : 'text-ok')}>
+          <LiveDot tone={hasIssue ? 'crit' : 'ok'} live />
+          <span>{statusSubtitle}</span>
+        </p>
       </div>
 
       <RingGauge
@@ -109,13 +120,15 @@ export function FleetHealthCard({
           label={t('overview.fleetXrayBar')}
           percent={xrayPct}
           countLabel={`${aggregates.xrayUp} / ${aggregates.xrayTotal}`}
-          color="violet"
+          color="info"
+          live={aggregates.xrayUp > 0}
         />
         <ProportionalBar
           label={t('overview.fleetHaproxyBar')}
           percent={haproxyPct}
           countLabel={`${aggregates.haproxyUp} / ${aggregates.haproxyTotal}`}
-          color="teal"
+          color="ok"
+          live={aggregates.haproxyUp > 0}
         />
       </div>
 

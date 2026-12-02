@@ -388,6 +388,112 @@
   }
 }
 
+@keyframes live-dot-ripple {
+  0% {
+    transform: scale(1);
+    opacity: 0.72;
+  }
+  75%,
+  100% {
+    transform: scale(2.5);
+    opacity: 0;
+  }
+}
+
+@keyframes live-bar-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  65%,
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.wg-live-dot {
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+  border-radius: var(--radius-pill);
+  background: var(--dot-color, var(--status-muted));
+  box-shadow: 0 0 0 3px var(--dot-glow, var(--live-glow-muted));
+}
+
+.wg-live-dot-ok {
+  --dot-color: var(--status-ok);
+  --dot-glow: var(--live-glow-ok);
+}
+
+.wg-live-dot-info {
+  --dot-color: var(--status-info);
+  --dot-glow: var(--live-glow-info);
+}
+
+.wg-live-dot-purple {
+  --dot-color: var(--accent-series-violet);
+  --dot-glow: var(--live-glow-purple);
+}
+
+.wg-live-dot-warn {
+  --dot-color: var(--status-warn);
+  --dot-glow: var(--live-glow-warn);
+}
+
+.wg-live-dot-crit {
+  --dot-color: var(--status-crit);
+  --dot-glow: var(--live-glow-crit);
+}
+
+.wg-live-dot-accent {
+  --dot-color: var(--accent-primary);
+  --dot-glow: var(--live-glow-accent);
+}
+
+.wg-live-dot-muted {
+  --dot-color: var(--status-muted);
+  --dot-glow: var(--live-glow-muted);
+}
+
+.wg-live-dot-pulse::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-pill);
+  background: var(--dot-color, var(--status-ok));
+  pointer-events: none;
+  animation: live-dot-ripple 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.wg-live-bar-track {
+  height: 5px;
+  width: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--bg-rail);
+  border: 1px solid var(--border-row-divider);
+  overflow: hidden;
+}
+
+.wg-live-bar-fill {
+  position: relative;
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  transition:
+    width 250ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 150ms ease;
+}
+
+.wg-live-bar-live::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent 0%, var(--live-bar-sheen) 50%, transparent 100%);
+  pointer-events: none;
+  animation: live-bar-sweep 2.8s ease-in-out infinite;
+}
+
 .animate-transit-pulse {
   animation: transit-pulse var(--motion-transit-pulse);
 }
@@ -418,6 +524,12 @@
   .animate-shimmer {
     animation: none !important;
     opacity: 1 !important;
+  }
+
+  .wg-live-dot-pulse::after,
+  .wg-live-bar-live::after {
+    animation: none !important;
+    opacity: 0 !important;
   }
 }
 

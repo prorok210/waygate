@@ -5,15 +5,18 @@ export interface ProportionalBarProps {
   label: string;
   percent: number;
   countLabel?: string;
-  color?: 'violet' | 'teal' | 'orchid' | 'warn' | 'muted';
+  color?: 'violet' | 'teal' | 'orchid' | 'info' | 'ok' | 'warn' | 'muted';
+  live?: boolean;
   icon?: ReactNode;
   className?: string;
 }
 
-const FILL_CLASSES: Record<'violet' | 'teal' | 'orchid' | 'warn' | 'muted', string> = {
+const FILL_CLASSES: Record<'violet' | 'teal' | 'orchid' | 'info' | 'ok' | 'warn' | 'muted', string> = {
   violet: 'bg-series-violet',
   teal: 'bg-series-teal',
   orchid: 'bg-series-orchid',
+  info: 'bg-info',
+  ok: 'bg-ok',
   warn: 'bg-warn',
   muted: 'bg-fg-secondary',
 };
@@ -23,6 +26,7 @@ export function ProportionalBar({
   percent,
   countLabel,
   color = 'violet',
+  live = false,
   icon,
   className,
 }: ProportionalBarProps) {
@@ -43,9 +47,9 @@ export function ProportionalBar({
           {countLabel ?? `${Math.round(clamped)}%`}
         </span>
       </div>
-      <div className="h-2 w-full overflow-hidden rounded-full bg-input">
+      <div className="wg-live-bar-track h-1.5">
         <div
-          className={cn('h-full rounded-full transition-[width] duration-200 ease-out', FILL_CLASSES[color])}
+          className={cn('wg-live-bar-fill', FILL_CLASSES[color], live && clamped > 0 && 'wg-live-bar-live')}
           style={{ width: `${clamped}%` }}
         />
       </div>

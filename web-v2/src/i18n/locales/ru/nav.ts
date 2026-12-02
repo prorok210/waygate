@@ -15,8 +15,6 @@ export const navRu = {
   skipToContent: 'Перейти к основному содержимому',
   openMenu: 'Открыть меню навигации',
   closeMenu: 'Закрыть навигацию',
-  expandSidebar: 'Развернуть меню',
-  collapseSidebar: 'Свернуть меню',
   overview: 'Обзор',
   infrastructure: 'Инфраструктура',
   nodes: 'Узлы',

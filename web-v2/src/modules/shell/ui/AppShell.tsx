@@ -3,13 +3,11 @@ import type { ReactNode } from 'react';
 import { QueryClientContext } from '@tanstack/react-query';
 import type { SSEConnectionState } from '@/api/sseClient';
 import type { AdminIdentity, AlertEventDTO, AlertMuteDTO, IPRotationDTO } from '@/api/types';
-import { cn } from '@/common/cn';
 import type { ToastInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { countUnmutedFiringAlerts } from '@/modules/alerts';
 import { SSEContext } from '@/modules/live';
 import { useShellLiveData } from '../hooks/useShellLiveData';
-import { useSidebarExpanded } from '../hooks/useSidebarExpanded';
 import type { CommandPaletteAction, CommandPaletteEntity } from '../model/shellTypes';
 import { CommandPalette } from './CommandPalette';
 import { FloatingIconRail } from './FloatingIconRail';
@@ -76,7 +74,6 @@ function AppShellLayout({
 }: AppShellInternalProps) {
   const { t } = useI18n();
   const sseCtx = useContext(SSEContext);
-  const [flyoutExpanded, setFlyoutExpanded] = useSidebarExpanded();
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const bellButtonRef = useRef<HTMLButtonElement | null>(null);
   const mobileMenuButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -96,7 +93,6 @@ function AppShellLayout({
       </a>
 
       <FloatingIconRail
-        flyoutExpanded={flyoutExpanded}
         mobileDrawerOpen={mobileDrawerOpen}
         onMobileDrawerOpenChange={setMobileDrawerOpen}
         mobileMenuButtonRef={mobileMenuButtonRef}
@@ -107,12 +103,7 @@ function AppShellLayout({
         onReconnectSSE={effectiveReconnect}
       />
 
-      <div
-        className={cn(
-          'flex min-h-screen flex-col transition-[padding-left] duration-200 ease-out',
-          flyoutExpanded ? 'md:pl-[244px]' : 'md:pl-[88px]',
-        )}
-      >
+      <div className="flex min-h-screen flex-col md:pl-[88px]">
         <TopPillNavBar
           admin={admin}
           sseState={effectiveSseState}
@@ -127,8 +118,6 @@ function AppShellLayout({
           onOpenMobileDrawer={() => setMobileDrawerOpen(true)}
           mobileDrawerOpen={mobileDrawerOpen}
           mobileMenuButtonRef={mobileMenuButtonRef}
-          sidebarExpanded={flyoutExpanded}
-          onToggleSidebar={() => setFlyoutExpanded(!flyoutExpanded)}
           activeRotation={activeRotation}
           onSignOut={onSignOut}
         />

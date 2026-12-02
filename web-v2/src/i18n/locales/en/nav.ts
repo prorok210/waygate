@@ -12,8 +12,6 @@ export const navEn = {
   skipToContent: 'Skip to main content',
   openMenu: 'Open navigation menu',
   closeMenu: 'Close navigation',
-  expandSidebar: 'Expand sidebar',
-  collapseSidebar: 'Collapse sidebar',
   overview: 'Overview',
   infrastructure: 'Infrastructure',
   nodes: 'Nodes',

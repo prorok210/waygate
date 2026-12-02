@@ -113,29 +113,33 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
     const rail = page.locator('aside[aria-label="Sidebar rail"]');
     await expect(rail).toBeVisible();
 
-    // Default collapsed state (64px) with top-left sidebar toggle in TopPillNavBar
-    const sidebarToggle = page.locator('header').getByTestId('sidebar-toggle');
-    await expect(sidebarToggle).toBeVisible();
-    await expect(sidebarToggle).toHaveAttribute('aria-label', 'Expand sidebar');
-    await expect(sidebarToggle).toHaveAttribute('aria-expanded', 'false');
+    // No redundant sidebar toggle button in topbar or rail; collapsed by default (64px)
+    await expect(page.locator('header').getByTestId('sidebar-toggle')).toHaveCount(0);
+    await expect(page.locator('header').getByRole('button', { name: /sidebar/i })).toHaveCount(0);
     await expect(rail.getByRole('button', { name: /sidebar/i })).toHaveCount(0);
+    await expect(rail).toHaveAttribute('data-expanded', 'false');
     const collapsedBox = await rail.boundingBox();
     expect(collapsedBox).not.toBeNull();
     expect(Math.round(collapsedBox!.width)).toBe(64);
+
+    // Main content anchor x before hover so we can verify overlay expansion does not shift content
+    const mainXBefore = await page
+      .locator('main#main-content')
+      .evaluate((el) => el.getBoundingClientRect().x);
 
     // Subscriptions exposed directly in rail; no standalone /cores item
     await expect(rail.locator('a[href="/subscriptions"]')).toBeVisible();
     await expect(rail.locator('a[href="/cores"]')).toHaveCount(0);
 
-    // Explicit click expands sidebar to 220px and persists to localStorage
-    await sidebarToggle.click();
-    await expect(sidebarToggle).toHaveAttribute('aria-label', 'Collapse sidebar');
-    await expect(sidebarToggle).toHaveAttribute('aria-expanded', 'true');
+    // Hover expands sidebar to 220px overlay without shifting main content
+    await rail.hover();
+    await expect(rail).toHaveAttribute('data-expanded', 'true');
     await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(220);
     await expect(rail.getByText('Subscriptions', { exact: true })).toBeVisible();
-
-    const storedExpanded = await page.evaluate(() => window.localStorage.getItem('waygate.sidebar.expanded'));
-    expect(storedExpanded).toBe('true');
+    const mainXDuringHover = await page
+      .locator('main#main-content')
+      .evaluate((el) => el.getBoundingClientRect().x);
+    expect(Math.round(mainXDuringHover)).toBe(Math.round(mainXBefore));
 
     // Every primary nav item (including Audit Log) fits cleanly above the System tray at 1440x900
     const auditLinkBox = await rail.getByRole('link', { name: 'Audit Log', exact: true }).boundingBox();
@@ -149,33 +153,18 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
     // Capture expanded 220px sidebar QA screenshot
     await maybeCaptureR2Screenshot(page, 'sidebar-expanded-1440.png');
 
-    // Reload preserves expanded state
-    await page.reload();
-    const reloadedToggle = page.locator('header').getByTestId('sidebar-toggle');
-    await expect(reloadedToggle).toHaveAttribute('aria-label', 'Collapse sidebar');
-    await expect(reloadedToggle).toHaveAttribute('aria-expanded', 'true');
-    await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(220);
-
-    // Navigate to Subscriptions via rail, then click Brand W home link -> returns to /
+    // Navigate to Subscriptions via expanded rail, then click Brand W home link -> returns to /
     await rail.getByRole('link', { name: 'Subscriptions', exact: true }).click();
     await expect(page).toHaveURL(/\/subscriptions$/);
+    await rail.hover();
     await rail.locator('a[href="/"]').first().click();
     await expect(page).toHaveURL(/\/$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Cluster Overview' })).toBeVisible();
 
-    // Collapse persists across reload
-    await reloadedToggle.click();
-    await expect(reloadedToggle).toHaveAttribute('aria-label', 'Expand sidebar');
-    await expect(reloadedToggle).toHaveAttribute('aria-expanded', 'false');
-    const storedCollapsed = await page.evaluate(() =>
-      window.localStorage.getItem('waygate.sidebar.expanded'),
-    );
-    expect(storedCollapsed).toBe('false');
-    await page.reload();
-    await expect(page.locator('header').getByTestId('sidebar-toggle')).toHaveAttribute(
-      'aria-expanded',
-      'false',
-    );
+    // Moving pointer outside collapses cleanly back to 64px
+    await page.mouse.move(700, 400);
+    await expect(rail).toHaveAttribute('data-expanded', 'false');
+    await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(64);
     assertNoErrors();
   });
 

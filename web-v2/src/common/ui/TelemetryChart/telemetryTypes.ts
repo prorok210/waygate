@@ -2,6 +2,9 @@ import type { ReactNode } from 'react';
 import type { TabItem } from '../Tabs';
 import type { TelemetryRange, TelemetrySeriesPoint } from './telemetryMath';
 
+export type TelemetryPrimaryColor = 'info' | 'purple' | 'ok' | 'accent';
+export type TelemetrySecondaryColor = 'ok' | 'teal' | 'purple';
+
 export interface TelemetryChartLabels {
   peak?: string;
   vsAvg?: string;
@@ -34,6 +37,8 @@ export interface TelemetryChartProps {
   points: readonly TelemetrySeriesPoint[];
   primaryLabel: string;
   secondaryLabel?: string | null;
+  primaryColor?: TelemetryPrimaryColor;
+  secondaryColor?: TelemetrySecondaryColor;
   unit?: string;
   formatValue?: (val: number) => string;
   formatAxisTick?: (val: number) => string;

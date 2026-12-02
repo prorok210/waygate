@@ -30,17 +30,13 @@ export const scenarios: Scenario[] = [
     path: '/',
     viewports: ['desktop'],
     steps: async (page) => {
-      const toggle = page.getByTestId('sidebar-toggle');
-      await toggle.waitFor({ state: 'visible' });
-      const expanded = await toggle.getAttribute('aria-expanded');
-      if (expanded !== 'true') {
-        await toggle.click();
-        await page.waitForFunction(
-          () =>
-            document.querySelector('[data-testid="sidebar-toggle"]')?.getAttribute('aria-expanded') ===
-            'true',
-        );
-      }
+      const rail = page.getByTestId('sidebar-rail');
+      await rail.waitFor({ state: 'visible' });
+      await rail.hover();
+      await page.waitForFunction(() => {
+        const el = document.querySelector('[data-testid="sidebar-rail"]');
+        return el?.getAttribute('data-expanded') === 'true' && el.getBoundingClientRect().width >= 218;
+      });
     },
   },
   {

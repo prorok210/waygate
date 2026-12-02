@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useRef } from 'react';
+import { Fragment, useCallback, useRef, useState } from 'react';
 import { Link, useLocation } from '@tanstack/react-router';
 import type { SSEConnectionState } from '@/api/sseClient';
 import { cn } from '@/common/cn';
@@ -12,7 +12,7 @@ import { MAIN_NAV_GROUPS, MOBILE_QUICK_IDS, NAV_ITEMS, isNavItemActive } from '.
 import { NavIcon } from './navIcons';
 
 export interface FloatingIconRailProps {
-  flyoutExpanded: boolean;
+  defaultExpanded?: boolean;
   mobileDrawerOpen: boolean;
   onMobileDrawerOpenChange: (open: boolean) => void;
   mobileMenuButtonRef?: React.RefObject<HTMLButtonElement | null>;
@@ -24,7 +24,7 @@ export interface FloatingIconRailProps {
 }
 
 export function FloatingIconRail({
-  flyoutExpanded,
+  defaultExpanded = false,
   mobileDrawerOpen,
   onMobileDrawerOpenChange,
   mobileMenuButtonRef,
@@ -36,6 +36,9 @@ export function FloatingIconRail({
 }: FloatingIconRailProps) {
   const { pathname } = useLocation();
   const { t } = useI18n();
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const expanded = defaultExpanded || hovered || focused;
   const moreButtonRef = useRef<HTMLButtonElement | null>(null);
   const mobileDrawerAnchorRef = useRef<HTMLButtonElement | null>(null);
   const systemItems = NAV_ITEMS.filter((item) => item.group === 'system');
@@ -51,50 +54,67 @@ export function FloatingIconRail({
     clearPrimaryOnClose: true,
   });
 
+  const collapseFocusOnPointerClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (event.detail > 0) {
+      setFocused(false);
+    }
+  };
+
   return (
     <>
-      {/* Desktop & Tablet floating left capsule rail */}
+      {/* Desktop & Tablet floating left capsule rail (auto-expands horizontally on hover/focus as overlay without vertical shift) */}
       <aside
         aria-label={t('nav.sidebarRail')}
+        data-testid="sidebar-rail"
+        data-expanded={expanded ? 'true' : 'false'}
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
+        onFocus={() => setFocused(true)}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+            setFocused(false);
+          }
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            setHovered(false);
+            setFocused(false);
+          }
+        }}
         className={cn(
-          'fixed top-3 bottom-3 left-3 z-30 hidden flex-col justify-between md:flex',
-          'rounded-xl border border-line-hairline bg-rail py-3',
-          'transition-[width] duration-200 ease-out',
-          flyoutExpanded ? 'w-[220px] px-3 shadow-overlay' : 'w-16 items-center px-2',
+          'fixed top-3 bottom-3 left-3 z-40 hidden flex-col justify-between overflow-hidden md:flex',
+          'rounded-xl border bg-rail py-3',
+          'transition-[width,box-shadow,border-color] duration-200 ease-out',
+          expanded
+            ? 'w-[220px] border-line-rim px-3 shadow-overlay'
+            : 'w-16 items-center border-line-hairline px-2',
         )}
       >
-        <div
-          className={cn(
-            'flex min-h-0 flex-1 flex-col overflow-y-auto',
-            flyoutExpanded ? 'w-full gap-2' : 'items-center gap-2.5',
-          )}
-        >
+        <div className="flex min-h-0 w-full flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto">
           {/* BrandMark home link */}
           <Link
             to="/"
-            title={!flyoutExpanded ? t('common.brandName') : undefined}
+            title={!expanded ? t('common.brandName') : undefined}
             aria-label={t('common.brandName')}
+            onClick={collapseFocusOnPointerClick}
             className={cn(
-              'flex shrink-0 items-center rounded-md border border-line-hairline bg-elevated text-fg hover:border-accent-signal',
+              'flex h-10 shrink-0 items-center overflow-hidden rounded-md border border-line-hairline bg-elevated text-fg hover:border-accent-signal',
               'transition-[border-color,background-color] duration-150 ease-out',
-              flyoutExpanded ? 'h-9 w-full justify-start gap-2.5 px-2.5' : 'h-10 w-10 justify-center p-0',
+              expanded ? 'w-full justify-start gap-2.5 px-2.5' : 'mx-auto w-10 justify-center p-0',
             )}
           >
-            <BrandMark size={20} variant="gradient" />
-            {flyoutExpanded ? (
+            <BrandMark size={20} variant="gradient" className="shrink-0" />
+            {expanded ? (
               <span
                 translate="no"
-                className="font-display text-[1.125rem] leading-none font-bold tracking-[-0.03em] text-fg"
+                className="font-display text-[1.125rem] leading-none font-bold tracking-[-0.03em] whitespace-nowrap text-fg"
               >
                 {t('common.brandName')}
               </span>
             ) : null}
           </Link>
 
-          <nav
-            aria-label={t('nav.primaryRailNavigation')}
-            className={cn('flex flex-col', flyoutExpanded ? 'gap-1' : 'gap-2')}
-          >
+          <nav aria-label={t('nav.primaryRailNavigation')} className="flex w-full flex-col gap-1">
             {MAIN_NAV_GROUPS.map((group, groupIdx) => {
               const items = NAV_ITEMS.filter((i) => i.group === group.id);
               return (
@@ -102,10 +122,14 @@ export function FloatingIconRail({
                   {groupIdx > 0 ? (
                     <div className="my-0.5 h-px w-full bg-line-hairline" aria-hidden="true" />
                   ) : null}
-                  {flyoutExpanded ? (
-                    <span className="type-header px-2 pt-0.5 text-fg-muted">{t(group.labelKey)}</span>
-                  ) : null}
-                  <div className={cn('flex flex-col', flyoutExpanded ? 'gap-0.5' : 'items-center gap-1.5')}>
+                  {expanded ? (
+                    <span className="type-header flex h-4 shrink-0 items-center px-2 whitespace-nowrap text-fg-muted">
+                      {t(group.labelKey)}
+                    </span>
+                  ) : (
+                    <span aria-hidden="true" className="block h-4 shrink-0" />
+                  )}
+                  <div className={cn('flex flex-col gap-1', !expanded && 'items-center')}>
                     {items.map((item) => {
                       const active = isNavItemActive(item, pathname);
                       const label = t(item.labelKey);
@@ -115,19 +139,22 @@ export function FloatingIconRail({
                         <Link
                           key={item.id}
                           {...parseRouterTarget(item.to)}
-                          title={!flyoutExpanded ? label : undefined}
+                          title={!expanded ? label : undefined}
                           aria-label={label}
                           aria-current={active ? 'page' : undefined}
+                          onClick={collapseFocusOnPointerClick}
                           className={cn(
-                            'relative flex items-center rounded-full transition-[background-color,color,border-color,box-shadow] duration-150 ease-out',
-                            flyoutExpanded ? 'h-9 w-full gap-2.5 px-3' : 'h-10 w-10 justify-center',
+                            'relative flex h-9 items-center rounded-full transition-[background-color,color,border-color,box-shadow] duration-150 ease-out',
+                            expanded ? 'w-full gap-2.5 px-3' : 'w-10 justify-center',
                             active
                               ? 'waygate-cta-primary text-btn-primary-text'
                               : 'text-fg-secondary hover:bg-elevated hover:text-fg',
                           )}
                         >
                           <NavIcon id={item.iconId} size={18} className="shrink-0" />
-                          {flyoutExpanded ? <span className="type-table truncate">{label}</span> : null}
+                          {expanded ? (
+                            <span className="type-table truncate whitespace-nowrap">{label}</span>
+                          ) : null}
                           {showAlertDot ? (
                             <span
                               data-testid="rail-alerts-dot"
@@ -149,13 +176,17 @@ export function FloatingIconRail({
         <nav
           aria-label={t('nav.systemNavigation')}
           className={cn(
-            'mt-2 flex shrink-0 flex-col rounded-lg border border-line-divider bg-capsule p-1.5',
-            flyoutExpanded ? 'w-full gap-0.5' : 'items-center gap-1.5',
+            'mt-2 flex w-full shrink-0 flex-col gap-1 rounded-lg border border-line-divider bg-capsule p-1.5',
+            !expanded && 'items-center',
           )}
         >
-          {flyoutExpanded ? (
-            <span className="type-header px-2 pt-0.5 text-fg-muted">{t('nav.system')}</span>
-          ) : null}
+          {expanded ? (
+            <span className="type-header flex h-4 shrink-0 items-center px-2 whitespace-nowrap text-fg-muted">
+              {t('nav.system')}
+            </span>
+          ) : (
+            <span aria-hidden="true" className="block h-4 shrink-0" />
+          )}
           {systemItems.map((item) => {
             const active = isNavItemActive(item, pathname);
             const label = t(item.labelKey);
@@ -163,19 +194,20 @@ export function FloatingIconRail({
               <Link
                 key={item.id}
                 {...parseRouterTarget(item.to)}
-                title={!flyoutExpanded ? label : undefined}
+                title={!expanded ? label : undefined}
                 aria-label={label}
                 aria-current={active ? 'page' : undefined}
+                onClick={collapseFocusOnPointerClick}
                 className={cn(
-                  'flex items-center rounded-full transition-[background-color,color,box-shadow] duration-150 ease-out',
-                  flyoutExpanded ? 'h-9 w-full gap-2.5 px-3' : 'h-10 w-10 justify-center',
+                  'flex h-9 items-center rounded-full transition-[background-color,color,box-shadow] duration-150 ease-out',
+                  expanded ? 'w-full gap-2.5 px-3' : 'w-10 justify-center',
                   active
                     ? 'waygate-cta-primary text-btn-primary-text'
                     : 'text-fg-secondary hover:bg-elevated-hover hover:text-fg',
                 )}
               >
                 <NavIcon id={item.iconId} size={18} className="shrink-0" />
-                {flyoutExpanded ? <span className="type-table truncate">{label}</span> : null}
+                {expanded ? <span className="type-table truncate whitespace-nowrap">{label}</span> : null}
               </Link>
             );
           })}
