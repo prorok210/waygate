@@ -1,10 +1,11 @@
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import type { AlertEventDTO, AlertMuteDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { formatRelativeTime, formatUtcTime } from '@/common/format';
-import { BentoDrillButton, Button, StatusBadge, StatusCrit, StatusOk } from '@/common/ui';
+import { Button, StatusBadge, StatusCrit, StatusOk } from '@/common/ui';
 import { useI18n, useStatusLabel } from '@/i18n';
 import { findMatchingMute, formatMuteUntilShort } from '@/modules/alerts';
+import { handleCardSurfaceClick } from './cardInteraction';
 
 export interface RecentAlertsCardProps {
   firingEvents: readonly AlertEventDTO[];
@@ -39,6 +40,7 @@ export function RecentAlertsCard({
 }: RecentAlertsCardProps) {
   const { t } = useI18n();
   const statusLabel = useStatusLabel();
+  const navigate = useNavigate();
 
   const orderedEvents = [...firingEvents, ...resolvedEvents].slice(0, MAX_DISPLAYED_EVENTS);
   const nodeUnit = totalNodesCount === 1 ? t('overview.fleetNodeSingular') : t('overview.fleetNodePlural');
@@ -48,15 +50,22 @@ export function RecentAlertsCard({
   return (
     <section
       aria-label={t('overview.recentAlerts.title')}
+      onClick={(event) => handleCardSurfaceClick(event, () => void navigate('/alerts?tab=events'))}
       className={cn(
-        'waygate-card flex flex-col justify-between gap-3 rounded-lg border border-line-hairline bg-surface p-4',
+        'waygate-card flex cursor-pointer flex-col justify-between gap-3 rounded-lg border border-line-hairline bg-surface p-4 transition-[border-color,background-color] duration-150 ease-out hover:border-accent-signal/55 hover:bg-elevated/40',
         className,
       )}
     >
       <div className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="type-heading text-fg">{t('overview.recentAlerts.title')}</h2>
-          <BentoDrillButton to="/alerts?tab=events" aria-label={t('overview.drillAlerts')} />
+          <h2 className="type-heading text-fg">
+            <Link
+              to="/alerts?tab=events"
+              className="rounded-sm transition-colors duration-150 hover:text-accent-signal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+            >
+              {t('overview.recentAlerts.title')}
+            </Link>
+          </h2>
         </div>
 
         {orderedEvents.length === 0 ? (
@@ -166,7 +175,10 @@ export function RecentAlertsCard({
                             ? t('overview.recentAlerts.mute1hTitle')
                             : t('overview.recentAlerts.muteDisabledTitle')
                         }
-                        onClick={() => onMuteAlert1h(ev)}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onMuteAlert1h(ev);
+                        }}
                       >
                         {t('overview.recentAlerts.mute1h')}
                       </Button>
@@ -174,6 +186,7 @@ export function RecentAlertsCard({
                   ) : (
                     <Link
                       to={`/alerts?tab=events&event=${ev.id}`}
+                      onClick={(event) => event.stopPropagation()}
                       className="waygate-touch-target inline-flex h-7 items-center rounded-full border border-line-control bg-input px-2.5 text-[0.75rem] font-medium text-fg-secondary transition-[border-color,color] duration-150 ease-out hover:border-accent-signal hover:text-fg"
                     >
                       {t('overview.recentAlerts.inspect')}

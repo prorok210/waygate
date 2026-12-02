@@ -1,7 +1,7 @@
+import { Link, useNavigate } from 'react-router-dom';
 import type { NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
-  BentoDrillButton,
   Button,
   CoreHaproxy,
   CoreXray,
@@ -15,6 +15,7 @@ import {
 import { useI18n, useStatusLabel } from '@/i18n';
 import type { QuickFleetScope } from '../hooks/useClusterOverview';
 import type { FleetNodeStatus } from '../model/fleetStatus';
+import { handleCardSurfaceClick, handleCardSurfaceKeyDown } from './cardInteraction';
 
 export interface LiveFleetListProps {
   rows: readonly FleetNodeStatus[];
@@ -47,6 +48,7 @@ export function LiveFleetList({
 }: LiveFleetListProps) {
   const { t } = useI18n();
   const statusLabel = useStatusLabel();
+  const navigate = useNavigate();
 
   return (
     <section
@@ -57,20 +59,24 @@ export function LiveFleetList({
       )}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <h2 className="type-heading text-fg">{t('overview.liveFleetTitle')}</h2>
-          <SegmentedControl
-            aria-label={t('overview.liveFleetScopeLabel')}
-            value={scope}
-            onValueChange={onScopeChange}
-            size="sm"
-            options={[
-              { value: 'all', label: t('overview.liveFleetAll', { count: totalNodesCount }) },
-              { value: 'enabled', label: t('overview.liveFleetEnabled', { count: enabledNodesCount }) },
-            ]}
-          />
-        </div>
-        <BentoDrillButton to="/nodes" aria-label={t('overview.drillNodes')} />
+        <h2 className="type-heading text-fg">
+          <Link
+            to="/nodes"
+            className="rounded-sm transition-colors duration-150 hover:text-accent-signal hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+          >
+            {t('overview.liveFleetTitle')}
+          </Link>
+        </h2>
+        <SegmentedControl
+          aria-label={t('overview.liveFleetScopeLabel')}
+          value={scope}
+          onValueChange={onScopeChange}
+          size="sm"
+          options={[
+            { value: 'all', label: t('overview.liveFleetAll', { count: totalNodesCount }) },
+            { value: 'enabled', label: t('overview.liveFleetEnabled', { count: enabledNodesCount }) },
+          ]}
+        />
       </div>
 
       {rows.length === 0 ? (
@@ -100,43 +106,42 @@ export function LiveFleetList({
             const isRestarting = busyKind === 'restart';
             const actionError = rowErrors[node.id];
             const configMode = node.config_mode ?? 'managed';
+            const openNode = () => void navigate(`/nodes/${node.id}`);
 
             return (
               <div
                 key={node.id}
+                tabIndex={0}
                 data-testid={`fleet-node-row-${node.id}`}
                 data-attention={needsAttention ? 'true' : undefined}
+                onClick={(event) => handleCardSurfaceClick(event, openNode)}
+                onKeyDown={(event) => handleCardSurfaceKeyDown(event, openNode)}
                 className={cn(
-                  'flex flex-col gap-2 rounded-md border bg-elevated px-3 py-2.5',
-                  needsAttention ? 'border-crit/40' : 'border-line-divider',
+                  'flex cursor-pointer flex-col gap-2 rounded-md border bg-elevated px-3 py-2.5 transition-[border-color,background-color] duration-150 ease-out hover:bg-elevated-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+                  needsAttention
+                    ? 'border-crit/40 hover:border-crit/70'
+                    : 'border-line-divider hover:border-accent-signal/55',
                   !reducedMotion && washedNodeIds.has(node.id) && 'animate-row-wash',
                 )}
               >
-                <div className="flex items-start justify-between gap-2">
-                  <TwoLineEntityCell
-                    className="min-w-0 flex-1"
-                    title={node.name}
-                    subtitle={subtitle}
-                    icon={
-                      coreType === 'haproxy' ? (
-                        <CoreHaproxy size={14} className="text-series-orchid" />
-                      ) : (
-                        <CoreXray size={14} className="text-series-teal" />
-                      )
-                    }
-                    to={`/nodes/${node.id}`}
-                    meter={{
-                      label: t('overview.liveFleetCpuLabel'),
-                      percent: cpuPct,
-                      tone: cpuTone,
-                    }}
-                  />
-                  <BentoDrillButton
-                    to={`/nodes/${node.id}`}
-                    aria-label={t('overview.liveFleetInspectAria', { name: node.name })}
-                    className="shrink-0"
-                  />
-                </div>
+                <TwoLineEntityCell
+                  className="min-w-0 flex-1"
+                  title={node.name}
+                  subtitle={subtitle}
+                  icon={
+                    coreType === 'haproxy' ? (
+                      <CoreHaproxy size={14} className="text-series-orchid" />
+                    ) : (
+                      <CoreXray size={14} className="text-series-teal" />
+                    )
+                  }
+                  to={`/nodes/${node.id}`}
+                  meter={{
+                    label: t('overview.liveFleetCpuLabel'),
+                    percent: cpuPct,
+                    tone: cpuTone,
+                  }}
+                />
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -165,7 +170,10 @@ export function LiveFleetList({
                       disabled={isBusy}
                       aria-label={t('overview.liveFleetSyncAria', { name: node.name })}
                       leftIcon={!isSyncing ? <Refresh size={12} /> : undefined}
-                      onClick={() => onSyncNode(node.id)}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onSyncNode(node.id);
+                      }}
                     >
                       {isSyncing ? t('overview.liveFleetSyncing') : t('overview.liveFleetSync')}
                     </Button>
@@ -176,7 +184,10 @@ export function LiveFleetList({
                       loading={isRestarting}
                       disabled={isBusy}
                       aria-label={t('overview.liveFleetRestartAria', { name: node.name })}
-                      onClick={() => onRequestRestart(node)}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onRequestRestart(node);
+                      }}
                     >
                       {isRestarting ? t('overview.liveFleetRestarting') : t('overview.liveFleetRestart')}
                     </Button>

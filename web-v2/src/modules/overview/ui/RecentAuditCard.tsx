@@ -1,10 +1,11 @@
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import type { AuditDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { formatRelativeTime } from '@/common/format';
-import { ArrowUpRight, BentoDrillButton, InlineAlertBanner, Skeleton, StatusBadge } from '@/common/ui';
+import { InlineAlertBanner, Skeleton, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { classifyAuditActionTone } from '@/modules/audit';
+import { handleCardSurfaceClick } from './cardInteraction';
 
 export interface RecentAuditCardProps {
   entries: readonly AuditDTO[];
@@ -22,19 +23,27 @@ export function RecentAuditCard({
   className,
 }: RecentAuditCardProps) {
   const { t } = useI18n();
+  const navigate = useNavigate();
 
   return (
     <section
       aria-label={t('overview.recentAudit.title')}
+      onClick={(event) => handleCardSurfaceClick(event, () => void navigate('/audit'))}
       className={cn(
-        'waygate-card flex flex-col justify-between gap-3 rounded-lg border border-line-hairline bg-surface p-4',
+        'waygate-card flex cursor-pointer flex-col justify-between gap-3 rounded-lg border border-line-hairline bg-surface p-4 transition-[border-color,background-color] duration-150 ease-out hover:border-accent-signal/55 hover:bg-elevated/40',
         className,
       )}
     >
       <div className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="type-heading text-fg">{t('overview.recentAudit.title')}</h2>
-          <BentoDrillButton to="/audit" aria-label={t('overview.drillAudit')} />
+          <h2 className="type-heading text-fg">
+            <Link
+              to="/audit"
+              className="rounded-sm transition-colors duration-150 hover:text-accent-signal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+            >
+              {t('overview.recentAudit.title')}
+            </Link>
+          </h2>
         </div>
 
         {loading ? (
@@ -95,10 +104,10 @@ export function RecentAuditCard({
       <div className="border-t border-line-divider pt-2">
         <Link
           to="/audit"
-          className="waygate-touch-target inline-flex items-center gap-1 text-[0.75rem] font-medium text-accent-signal hover:underline"
+          onClick={(event) => event.stopPropagation()}
+          className="waygate-touch-target inline-flex items-center text-[0.75rem] font-medium text-accent-signal hover:underline"
         >
-          <span>{t('overview.recentAudit.viewAll')}</span>
-          <ArrowUpRight size={13} aria-hidden="true" />
+          {t('overview.recentAudit.viewAll')}
         </Link>
       </div>
     </section>

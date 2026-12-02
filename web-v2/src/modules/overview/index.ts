@@ -18,6 +18,8 @@ export type {
 } from './model/fleetStatus';
 export { extractOverviewTelemetrySeries, formatOverviewMetricValue } from './model/telemetrySeries';
 export type { OverviewChartPoint, OverviewChartSeries, TelemetryMetricKey } from './model/telemetrySeries';
+export { computeTrafficSummary } from './model/trafficSummary';
+export type { OverviewTrafficSummary } from './model/trafficSummary';
 export { FleetHealthCard } from './ui/FleetHealthCard';
 export type { FleetHealthCardProps } from './ui/FleetHealthCard';
 export { LiveFleetList } from './ui/LiveFleetList';

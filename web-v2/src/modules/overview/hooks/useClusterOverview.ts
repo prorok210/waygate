@@ -21,6 +21,7 @@ import { metricsKeys, metricsQueries } from '../api/metrics.queries';
 import { buildSortedFleetRows, computeFleetAggregates, pickDefaultNodeId } from '../model/fleetStatus';
 import { extractOverviewTelemetrySeries } from '../model/telemetrySeries';
 import type { TelemetryMetricKey } from '../model/telemetrySeries';
+import { computeTrafficSummary } from '../model/trafficSummary';
 import { useOverviewLiveWash } from './useOverviewLiveWash';
 
 export type QuickFleetScope = 'all' | 'enabled';
@@ -125,6 +126,8 @@ export function useClusterOverview() {
     summary?.total_subscriptions,
     summary?.total_users,
   ]);
+
+  const trafficSummary = useMemo(() => computeTrafficSummary(subscriptions), [subscriptions]);
 
   const alertSummary = useMemo(() => {
     const firing: AlertEventDTO[] = [];
@@ -367,6 +370,7 @@ export function useClusterOverview() {
     sortedFleetRows,
     visibleFleetRows,
     fleetAggregates,
+    trafficSummary,
     subCounts,
     alertSummary,
     activeMutes,
