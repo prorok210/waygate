@@ -2,6 +2,7 @@ import type { NodeDetailDTO } from '@/api/types';
 import { Button, InlineAlertBanner, Refresh, SegmentedControl, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { getMTLSCertBadgeSpec, getNodeHealthDisplay, nodeNeedsAttention } from '../model/nodeValidation';
+import { NodeTransportBadges } from './NodeTransportBadges';
 
 export interface NodeDetailActionsProps {
   enabled: boolean;
@@ -115,12 +116,7 @@ export function NodeDetailHeader({
             </span>
           ) : null}
           <StatusBadge tone={mtlsSpec.tone} label={mtlsLabel} />
-          <span className="type-mono-sm text-fg-muted">
-            {t('nodes.detail.configModeMeta', {
-              mode: node.config_mode ?? 'managed',
-              transport: node.core_type === 'haproxy' ? 'passthrough' : node.client_transport,
-            })}
-          </span>
+          <NodeTransportBadges node={node} />
         </div>
 
         {onRequestCoreSwitch ? (

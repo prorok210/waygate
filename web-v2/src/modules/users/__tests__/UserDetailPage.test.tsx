@@ -98,6 +98,7 @@ describe('UserDetailPage', () => {
     expect(screen.queryByText(/No display name/i)).not.toBeInTheDocument();
     expect(screen.getAllByTestId('unlimited-quota-pill').length).toBeGreaterThanOrEqual(2);
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'eu-relay-exit' })).toHaveAttribute('href', '/chains/1');
   });
 
   it('shows disabled-user warning banner and allows re-enabling user', async () => {

@@ -7,6 +7,7 @@ export * from './Drawer';
 export * from './DropdownMenu';
 export * from './EmptyState';
 export * from './FormField';
+export * from './HoverCard';
 export * from './InlineAlertBanner';
 export * from './InsetMiniTile';
 export * from './KPICard';

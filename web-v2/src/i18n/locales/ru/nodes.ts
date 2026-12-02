@@ -25,7 +25,7 @@ export const nodesRu = {
   colCore: 'Ядро',
   colEndpoints: 'Адреса',
   colHealth: 'Состояние',
-  colMode: 'Конфиг / Транспорт',
+  colMode: 'Транспорт',
   colActions: 'Действия',
   sync: 'Синхронизировать',
   restart: 'Перезапустить',
@@ -183,8 +183,8 @@ export const nodesRu = {
     loadFailedFallback: 'Не удалось связаться с сервером управления.',
     retry: 'Повторить',
     freshness: 'Обновлено {{updated}} · mTLS {{addr}}',
-    configModeMeta: 'Режим конфига: {{mode}} · Транспорт: {{transport}}',
   },
+  transport: { client: 'клиент', transit: 'транзит', l4Passthrough: 'L4 · passthrough' },
   overview: {
     activeUsers: 'Активные пользователи',
     coreVersion: 'Ядро {{version}}',

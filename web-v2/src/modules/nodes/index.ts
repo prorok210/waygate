@@ -72,6 +72,8 @@ export type { WorkbenchActionAlert, WorkbenchViewTab } from './hooks/useNodeConf
 
 export { NodesTable } from './ui/NodesTable';
 export type { NodesTableProps } from './ui/NodesTable';
+export { NodeTransportBadges } from './ui/NodeTransportBadges';
+export type { NodeTransportBadgesProps } from './ui/NodeTransportBadges';
 export { AddNodeDrawer } from './ui/AddNodeDrawer';
 export type { AddNodeDrawerProps } from './ui/AddNodeDrawer';
 export { KeyValueMetaEditor } from './ui/KeyValueMetaEditor';

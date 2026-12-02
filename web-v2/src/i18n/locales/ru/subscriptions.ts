@@ -42,6 +42,7 @@ export const subscriptionsRu = {
   chainCountOne: '1 цепочка',
   chainCountMany: 'Цепочек: {{count}}',
   chainCountZero: '0 цепочек',
+  boundChainsHeading: 'Привязанные цепочки',
   statuses: {
     all: 'Все',
     active: 'Активна',

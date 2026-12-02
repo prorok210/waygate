@@ -23,7 +23,7 @@ describe('NodesPage (S04)', () => {
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: [makeChain()] });
   });
 
-  it('renders clean SubHeaderStrip (without duplicate InfraSubContext), Pending First Poll, Core badges without L4 text, and filters', async () => {
+  it('renders clean SubHeaderStrip, Pending First Poll, Core badges, Transport badges without managed noise, and filters', async () => {
     const user = userEvent.setup();
     const nodes = [
       makeNode({ id: 1, name: 'edge-eu-01', core_type: 'xray', last_seen_at: null, enabled: true }),
@@ -46,9 +46,17 @@ describe('NodesPage (S04)', () => {
     expect(screen.queryByRole('navigation', { name: 'Infrastructure views' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Cores' })).not.toBeInTheDocument();
 
+    const table = await screen.findByRole('table');
+    expect(within(table).getByRole('columnheader', { name: 'Transport' })).toBeInTheDocument();
+    expect(
+      within(table).queryByRole('columnheader', { name: /Config \/ Transport/i }),
+    ).not.toBeInTheDocument();
+
     expect(await screen.findAllByText('Pending First Poll')).not.toHaveLength(0);
     expect(screen.getAllByText('HAProxy').length).toBeGreaterThan(0);
-    expect(screen.queryByText(/\bL4\b/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/HAProxy \(L4\)/i)).not.toBeInTheDocument();
+    expect(screen.getAllByText('L4 · passthrough').length).toBeGreaterThan(0);
+    expect(screen.queryByText(/\bmanaged\b/i)).not.toBeInTheDocument();
 
     // Filter to Disabled
     await user.click(screen.getByRole('button', { name: /Disabled \(1\)/i }));
@@ -140,7 +148,7 @@ describe('NodesPage (S04)', () => {
     await user.click(screen.getByRole('button', { name: 'Reset' }));
 
     // Inline Sync button inside desktop row stops propagation (never navigates away)
-    const table = screen.getByRole('table');
+    const table = await screen.findByRole('table');
     const row3 = within(table).getByText('exit-us-03').closest('tr') as HTMLElement;
     await user.click(within(row3).getByRole('button', { name: 'Sync' }));
     await waitFor(() => expect(syncSpy).toHaveBeenCalledWith(3));
