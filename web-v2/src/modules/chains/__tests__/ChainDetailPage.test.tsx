@@ -20,7 +20,7 @@ function LocationProbe() {
   return <span data-testid="detail-pathname">{pathname}</span>;
 }
 
-function renderChainDetail(initialEntry: string) {
+function renderChainDetail(initialEntry: string, lang: 'en' | 'ru' = 'en') {
   return renderWithProviders(
     <>
       <Routes>
@@ -30,7 +30,7 @@ function renderChainDetail(initialEntry: string) {
       </Routes>
       <LocationProbe />
     </>,
-    { initialEntries: [initialEntry] },
+    { initialEntries: [initialEntry], lang },
   );
 }
 
@@ -641,5 +641,51 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
     expect(
       await screen.findByText('Chain #999 does not exist or has already been removed.'),
     ).toBeInTheDocument();
+  });
+
+  it('localizes catalog insert warnings and unexpected save fallback errors in RU mode', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(chainsApi, 'get').mockResolvedValue(SAMPLE_CHAINS[0]!);
+    vi.spyOn(chainsApi, 'patch').mockRejectedValue('unexpected non-error save failure');
+
+    renderChainDetail('/chains/1', 'ru');
+    await screen.findByRole('heading', { name: 'eu-xhttp-relay' });
+
+    // Drag gateway from Resource Catalog onto Slot 0 -> RU warning toast
+    await user.click(screen.getByRole('tab', { name: /Шлюзы/i }));
+    const gwBtn = await screen.findByTestId('catalog-gateway-10');
+    const dataStore: Record<string, string> = {};
+    const dataTransfer = {
+      effectAllowed: 'copy',
+      setData: (k: string, v: string) => {
+        dataStore[k] = v;
+      },
+      getData: (k: string) => dataStore[k] ?? '',
+    };
+    fireEvent.dragStart(gwBtn, { dataTransfer });
+    const slot0 = screen.getByTestId('canvas-drop-slot-0');
+    fireEvent.drop(slot0, { dataTransfer });
+    fireEvent.dragEnd(gwBtn);
+    expect(await screen.findByText('Хоп 0 должен быть управляемым узлом.')).toBeInTheDocument();
+
+    // Drag gateway already selected as chain egress onto append Slot 2 -> RU warning toast
+    fireEvent.dragStart(gwBtn, { dataTransfer });
+    const slot2 = screen.getByTestId('canvas-drop-slot-2');
+    fireEvent.drop(slot2, { dataTransfer });
+    fireEvent.dragEnd(gwBtn);
+    expect(await screen.findByText('Этот шлюз уже выбран как выход цепочки.')).toBeInTheDocument();
+
+    // Drag already-used node onto append Slot 2 -> RU warning toast
+    await user.click(screen.getByRole('tab', { name: /Узлы/i }));
+    const nodeBtn = await screen.findByTestId('catalog-node-2');
+    fireEvent.dragStart(nodeBtn, { dataTransfer });
+    fireEvent.drop(slot2, { dataTransfer });
+    fireEvent.dragEnd(nodeBtn);
+    expect(await screen.findByText('Этот узел уже используется в цепочке.')).toBeInTheDocument();
+
+    // Non-Error save rejection displays RU fallback error message
+    fireEvent.change(screen.getByLabelText(/Отображаемая метка/i), { target: { value: 'EU Updated' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить и применить' }));
+    expect(await screen.findByText('Не удалось сохранить цепочку.')).toBeInTheDocument();
   });
 });

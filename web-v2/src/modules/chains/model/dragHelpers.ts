@@ -12,27 +12,37 @@ export function computeSlotReorderTarget(fromIdx: number, slotIdx: number, total
   return target;
 }
 
+export interface CatalogInsertBlockedReason {
+  key:
+    | 'chains.catalogInsertMaxHops'
+    | 'chains.catalogInsertHop0MustBeNode'
+    | 'chains.catalogInsertGatewayUsed'
+    | 'chains.catalogInsertGatewayEgress'
+    | 'chains.catalogInsertNodeUsed';
+  vars?: Record<string, string | number>;
+}
+
 export function validateCatalogInsert(
   kind: ChainHopKind,
   id: number,
   targetIdx: number,
   draft: ChainDraft,
-): string | null {
+): CatalogInsertBlockedReason | null {
   if (draft.hops.length >= MAX_CHAIN_HOPS) {
-    return `Maximum ${MAX_CHAIN_HOPS} hops reached.`;
+    return { key: 'chains.catalogInsertMaxHops', vars: { max: MAX_CHAIN_HOPS } };
   }
   if (kind === 'gateway') {
-    if (targetIdx === 0) return 'Hop 0 must be a managed node.';
+    if (targetIdx === 0) return { key: 'chains.catalogInsertHop0MustBeNode' };
     if (draft.hops.some((h) => h.kind === 'gateway' && h.gatewayId === id)) {
-      return 'Gateway is already used in this chain.';
+      return { key: 'chains.catalogInsertGatewayUsed' };
     }
     if (draft.egressMode === 'gateway' && draft.gatewayId === id) {
-      return 'Gateway is already selected as chain egress.';
+      return { key: 'chains.catalogInsertGatewayEgress' };
     }
     return null;
   }
   if (draft.hops.some((h) => h.kind === 'node' && h.nodeId === id)) {
-    return 'Node is already used in this chain.';
+    return { key: 'chains.catalogInsertNodeUsed' };
   }
   return null;
 }

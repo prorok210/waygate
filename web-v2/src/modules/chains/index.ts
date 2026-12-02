@@ -46,6 +46,7 @@ export {
   filterCatalogGateways,
   filterCatalogNodes,
   formatEgressLabel,
+  formatLocalizedEgressLabel,
   getChainCoreBadges,
   getEffectiveNodeSNI,
   getNodeCoreType,
