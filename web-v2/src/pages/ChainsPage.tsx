@@ -11,6 +11,7 @@ import {
   ChainsTable,
   chainsQueries,
   formatEgressLabel,
+  formatLocalizedEgressLabel,
   useChainDelete,
   useChainProbes,
 } from '@/modules/chains';
@@ -83,10 +84,11 @@ export function ChainsPage() {
       return (
         chain.name.toLowerCase().includes(q) ||
         chain.label.toLowerCase().includes(q) ||
+        formatLocalizedEgressLabel(chain, gatewaysById, t).toLowerCase().includes(q) ||
         formatEgressLabel(chain, gatewaysById).toLowerCase().includes(q)
       );
     });
-  }, [chains, statusFilter, searchQuery, gatewaysById]);
+  }, [chains, statusFilter, searchQuery, gatewaysById, t]);
 
   const freshnessLabel = t('chains.freshness', {
     time: chainsQuery.dataUpdatedAt > 0 ? formatUtcTime(chainsQuery.dataUpdatedAt, true) : '--:--:-- UTC',

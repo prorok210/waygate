@@ -115,4 +115,10 @@ export const commonRu = {
     timeRange: 'интервал времени',
     metric: 'метрика',
   },
+  dialog: {
+    closeAria: 'Закрыть диалог',
+    blockingDeletion: 'Активные ссылки, блокирующие удаление:',
+    blockingDisable: 'Активные ссылки, блокирующие отключение:',
+    blockingCoreSwitch: 'Активные цепочки, блокирующие смену драйвера ядра:',
+  },
 } as const satisfies DeepStringify<typeof commonEn>;

@@ -140,6 +140,7 @@ export function NodeDetailPage() {
           node={node}
           chains={allChainsQuery.data?.items ?? chains}
           nodes={allNodesQuery.data?.items ?? [node]}
+          hideCoreSwitcher
           onDirtyChange={state.setConfigDirty}
         />
       ),
@@ -277,8 +278,12 @@ export function NodeDetailPage() {
         variant="conflict-409"
         title={state.conflictDialog?.title ?? t('nodes.dialogs.conflictFallbackTitle')}
         description={state.conflictDialog?.description ?? ''}
+        blockingItemsHeading={
+          state.conflictDialog?.blockingItemsHeading ?? t('common.dialog.blockingDeletion')
+        }
         blockingItems={state.conflictDialog?.blockingItems}
         confirmLabel={t('nodes.dialogs.close')}
+        closeLabel={t('common.dialog.closeAria')}
       />
     </div>
   );

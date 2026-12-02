@@ -15,6 +15,7 @@ export type NodeCoreFilter = 'all' | 'xray' | 'haproxy';
 export interface NodeConflictDialogState {
   title: string;
   description: string;
+  blockingItemsHeading: string;
   blockingItems: BlockingItemLink[];
 }
 
@@ -104,7 +105,11 @@ export function useNodesInventory(chains: readonly ChainDTO[]) {
         setConflictDialog({
           title: t('nodes.dialogs.cannotDisableTitle', { name: node.name }),
           description: err.error,
-          blockingItems: findBlockingChainsForNode(chains, node.id),
+          blockingItemsHeading: t('common.dialog.blockingDisable'),
+          blockingItems: findBlockingChainsForNode(chains, node.id, {
+            enabled: t('common.enabled'),
+            disabled: t('common.disabled'),
+          }),
         });
         return;
       }
@@ -132,7 +137,11 @@ export function useNodesInventory(chains: readonly ChainDTO[]) {
         setConflictDialog({
           title: t('nodes.dialogs.cannotDeleteTitle'),
           description: err.error,
-          blockingItems: findBlockingChainsForNode(chains, node.id),
+          blockingItemsHeading: t('common.dialog.blockingDeletion'),
+          blockingItems: findBlockingChainsForNode(chains, node.id, {
+            enabled: t('common.enabled'),
+            disabled: t('common.disabled'),
+          }),
         });
         return;
       }

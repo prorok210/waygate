@@ -9,6 +9,7 @@ import type {
   NodeDTO,
   PatchChainRequest,
 } from '@/api/types';
+import type { TranslateFn } from '@/i18n';
 
 export const MAX_CHAIN_HOPS = 16;
 
@@ -254,6 +255,19 @@ export function formatEgressLabel(chain: ChainDTO, gatewaysById: ReadonlyMap<num
     return gw ? `Gateway (${gw.name})` : `Gateway (#${chain.gateway_id ?? '?'})`;
   }
   return 'Direct';
+}
+
+export function formatLocalizedEgressLabel(
+  chain: ChainDTO,
+  gatewaysById: ReadonlyMap<number, GatewayDTO>,
+  t: TranslateFn,
+): string {
+  if (chain.egress_mode === 'blackhole') return t('chains.egressBlackhole');
+  if (chain.egress_mode === 'gateway') {
+    const gw = chain.gateway_id !== null ? gatewaysById.get(chain.gateway_id) : undefined;
+    return t('chains.egressGatewayNamed', { name: gw ? gw.name : `#${chain.gateway_id ?? '?'}` });
+  }
+  return t('chains.egressDirect');
 }
 
 export function getUsedNodeIds(hops: readonly ChainHopDraft[]): Set<number> {

@@ -29,6 +29,7 @@ export interface NodeConfigWorkbenchProps {
   node?: NodeDTO;
   chains?: readonly ChainDTO[];
   nodes?: readonly NodeDTO[];
+  hideCoreSwitcher?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
 }
 
@@ -40,6 +41,7 @@ export function NodeConfigWorkbench({
   node,
   chains = [],
   nodes,
+  hideCoreSwitcher = false,
   onDirtyChange,
 }: NodeConfigWorkbenchProps) {
   const { t } = useI18n();
@@ -116,15 +118,17 @@ export function NodeConfigWorkbench({
             />
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="type-meta text-fg-muted">{t('nodes.configCore.label')}</span>
-            <SegmentedControl<string>
-              aria-label={t('nodes.configCore.ariaLabel')}
-              value={wb.draftCoreType}
-              onValueChange={wb.setDraftCoreType}
-              options={coreDriverOptions}
-            />
-          </div>
+          {!hideCoreSwitcher ? (
+            <div className="flex items-center gap-2">
+              <span className="type-meta text-fg-muted">{t('nodes.configCore.label')}</span>
+              <SegmentedControl<string>
+                aria-label={t('nodes.configCore.ariaLabel')}
+                value={wb.draftCoreType}
+                onValueChange={wb.setDraftCoreType}
+                options={coreDriverOptions}
+              />
+            </div>
+          ) : null}
 
           {wb.draftCoreType === 'xray' ? (
             <div className="flex flex-wrap items-center gap-2">

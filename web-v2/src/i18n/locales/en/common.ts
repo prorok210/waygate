@@ -112,4 +112,10 @@ export const commonEn = {
     timeRange: 'time range',
     metric: 'metric',
   },
+  dialog: {
+    closeAria: 'Close dialog',
+    blockingDeletion: 'Active references blocking deletion:',
+    blockingDisable: 'Active references blocking disable:',
+    blockingCoreSwitch: 'Active chains blocking core driver switch:',
+  },
 } as const;

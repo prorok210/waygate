@@ -321,13 +321,14 @@ export interface NodeBlockingChainRef {
 export function findBlockingChainsForNode(
   chains: readonly ChainDTO[],
   nodeId: number,
+  labels: { enabled: string; disabled: string } = { enabled: 'Enabled', disabled: 'Disabled' },
 ): NodeBlockingChainRef[] {
   const matches: NodeBlockingChainRef[] = [];
   for (const chain of chains) {
     const usesNode = chain.hops.some((hop) => hop.kind === 'node' && hop.node_id === nodeId);
     if (usesNode) {
       matches.push({
-        label: `${chain.name} (${chain.enabled ? 'Enabled' : 'Disabled'})`,
+        label: `${chain.name} (${chain.enabled ? labels.enabled : labels.disabled})`,
         to: `/chains?chain=${chain.id}`,
       });
     }

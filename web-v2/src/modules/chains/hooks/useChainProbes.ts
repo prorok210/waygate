@@ -103,7 +103,7 @@ export function useChainProbes() {
           const payload: ChainProbeError =
             err instanceof ApiError
               ? { code: err.code, message: err.error }
-              : { message: err instanceof Error ? err.message : 'Probe request failed.' };
+              : { message: err instanceof Error ? err.message : t('chains.probeRequestFailedFallback') };
           if (mountedRef.current) {
             setProbeResultsByChainId((prev) => {
               if (!(chainId in prev)) return prev;

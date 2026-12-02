@@ -16,7 +16,7 @@ import {
 import type { DataTableColumn } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
 import type { ChainProbeError } from '../hooks/useChainProbes';
-import { formatEgressLabel } from '../model/chainDraft';
+import { formatLocalizedEgressLabel } from '../model/chainDraft';
 import { ChainCoreBadges, ChainLastProbeCell } from './ChainStatusCells';
 
 export type ChainStatusFilter = 'all' | 'enabled' | 'disabled';
@@ -141,10 +141,9 @@ export function ChainsTable({
       key: 'egress',
       header: t('chains.colEgress'),
       renderCell: (chain) => {
-        const label = formatEgressLabel(chain, gatewaysById);
+        const label = formatLocalizedEgressLabel(chain, gatewaysById, t);
         return (
           <span
-            translate="no"
             title={label}
             className="type-table block max-w-[140px] truncate text-fg xl:max-w-none xl:whitespace-nowrap"
           >
@@ -246,8 +245,8 @@ export function ChainsTable({
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <ChainCoreBadges chain={chain} nodesById={nodesById} />
-        <span translate="no" className="type-mono-sm text-fg-muted">
-          {formatEgressLabel(chain, gatewaysById)}
+        <span className="type-mono-sm text-fg-muted">
+          {formatLocalizedEgressLabel(chain, gatewaysById, t)}
         </span>
       </div>
     </div>

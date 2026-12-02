@@ -165,8 +165,10 @@ export function ProvidersPage() {
         variant="conflict-409"
         title={conflictDialog?.title ?? t('providers.conflictFallbackTitle')}
         description={conflictDialog?.description ?? ''}
+        blockingItemsHeading={t('common.dialog.blockingDeletion')}
         blockingItems={conflictDialog?.blockingItems}
         confirmLabel={t('common.close')}
+        closeLabel={t('common.dialog.closeAria')}
       />
     </div>
   );

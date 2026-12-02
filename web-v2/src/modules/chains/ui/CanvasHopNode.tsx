@@ -202,8 +202,8 @@ export function CanvasHopNode({
         />
       ) : null}
 
-      <div className="flex items-center justify-between gap-1.5">
-        <div className="flex min-w-0 items-center gap-1.5">
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-center justify-between gap-1.5">
           <span
             translate="no"
             className={cn(
@@ -213,52 +213,54 @@ export function CanvasHopNode({
           >
             Hop {index}
           </span>
-          <span
-            className={cn(
-              'inline-flex min-w-0 items-center gap-1 rounded-full px-2 py-0.5 text-[0.6875rem] font-medium whitespace-nowrap',
-              isTerminating ? 'bg-teal-tint text-series-teal' : 'bg-muted-tint text-fg-secondary',
-            )}
+
+          <div
+            className="flex shrink-0 items-center gap-0.5"
+            onMouseDown={stopControlPropagation}
+            onClick={stopControlPropagation}
           >
-            {isTerminating ? (
-              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-series-teal" />
-            ) : null}
-            <span className="truncate">{roleLabel}</span>
-          </span>
+            <button
+              type="button"
+              disabled={index === 0}
+              aria-label={t('chains.moveHopLeftAria', { index })}
+              onClick={() => onMoveLeft(index)}
+              className="waygate-touch-target grid size-6 place-items-center rounded-sm border border-line-hairline bg-elevated text-fg-secondary transition-colors hover:border-line-rim hover:text-fg disabled:cursor-not-allowed disabled:opacity-35"
+            >
+              <Chevron direction="left" size={12} />
+            </button>
+            <button
+              type="button"
+              disabled={index === totalHops - 1}
+              aria-label={t('chains.moveHopRightAria', { index })}
+              onClick={() => onMoveRight(index)}
+              className="waygate-touch-target grid size-6 place-items-center rounded-sm border border-line-hairline bg-elevated text-fg-secondary transition-colors hover:border-line-rim hover:text-fg disabled:cursor-not-allowed disabled:opacity-35"
+            >
+              <Chevron direction="right" size={12} />
+            </button>
+            <button
+              type="button"
+              disabled={totalHops <= 1}
+              aria-label={t('chains.removeHopAria', { index })}
+              onClick={() => onRemove(index)}
+              className="waygate-touch-target grid size-6 place-items-center rounded-sm border border-line-hairline bg-elevated text-fg-secondary transition-colors hover:border-crit/60 hover:bg-crit-tint hover:text-crit disabled:cursor-not-allowed disabled:opacity-35"
+            >
+              <CloseIcon size={11} />
+            </button>
+          </div>
         </div>
 
-        <div
-          className="flex shrink-0 items-center gap-0.5"
-          onMouseDown={stopControlPropagation}
-          onClick={stopControlPropagation}
+        <span
+          data-testid={`canvas-hop-role-${index}`}
+          className={cn(
+            'inline-flex w-fit max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[0.6875rem] font-medium whitespace-nowrap',
+            isTerminating ? 'bg-teal-tint text-series-teal' : 'bg-muted-tint text-fg-secondary',
+          )}
         >
-          <button
-            type="button"
-            disabled={index === 0}
-            aria-label={t('chains.moveHopLeftAria', { index })}
-            onClick={() => onMoveLeft(index)}
-            className="waygate-touch-target grid size-6 place-items-center rounded-sm border border-line-hairline bg-elevated text-fg-secondary transition-colors hover:border-line-rim hover:text-fg disabled:cursor-not-allowed disabled:opacity-35"
-          >
-            <Chevron direction="left" size={12} />
-          </button>
-          <button
-            type="button"
-            disabled={index === totalHops - 1}
-            aria-label={t('chains.moveHopRightAria', { index })}
-            onClick={() => onMoveRight(index)}
-            className="waygate-touch-target grid size-6 place-items-center rounded-sm border border-line-hairline bg-elevated text-fg-secondary transition-colors hover:border-line-rim hover:text-fg disabled:cursor-not-allowed disabled:opacity-35"
-          >
-            <Chevron direction="right" size={12} />
-          </button>
-          <button
-            type="button"
-            disabled={totalHops <= 1}
-            aria-label={t('chains.removeHopAria', { index })}
-            onClick={() => onRemove(index)}
-            className="waygate-touch-target grid size-6 place-items-center rounded-sm border border-line-hairline bg-elevated text-fg-secondary transition-colors hover:border-crit/60 hover:bg-crit-tint hover:text-crit disabled:cursor-not-allowed disabled:opacity-35"
-          >
-            <CloseIcon size={11} />
-          </button>
-        </div>
+          {isTerminating ? (
+            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-series-teal" />
+          ) : null}
+          <span>{roleLabel}</span>
+        </span>
       </div>
 
       <CanvasHopTargetSelect

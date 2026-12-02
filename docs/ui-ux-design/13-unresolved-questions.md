@@ -160,7 +160,7 @@ The two capabilities below require coordinated Go control-plane (`waygated`), SQ
   - `S04` Onboarding Drawer allows registering an agent-only host (`core_type: "none"`) with immediate mTLS health & `hostinfo` visibility.
   - `S05 · Node Detail` (`?tab=config`) renders a clean **Install Core** empty state (`Install Xray (VLESS)` / `Install HAProxy (L4)`) when `core_type === "none"`, and adds a guarded **Reinstall / Switch Core** action with version display and in-flight progress feedback once installed.
 - **Current PR #164 Behavior:**
-  - `S05 · Node Detail` provides per-node `core_type` (`xray` ↔ `haproxy`) switching backed by existing `PUT /api/v1/nodes/{id}/config` and `GET /api/v1/cores`, without fabricating install/reinstall endpoints.
+  - `S05 · Node Detail` provides a single per-node `core_type` (`xray` ↔ `haproxy`) switcher in `NodeDetailHeader` backed by existing `PATCH /api/v1/nodes/{id}` (`core_type`) with `ConfirmDialog` confirmation and `409 Conflict` blocking chain handling (plus `GET /api/v1/cores` schema capabilities), without fabricating install/reinstall endpoints.
 
 ---
 

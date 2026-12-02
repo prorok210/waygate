@@ -13,7 +13,13 @@ import { nodesApi, nodesKeys } from '@/modules/nodes';
 import { metricsApi } from '@/modules/overview';
 import { providersApi } from '@/modules/providers';
 import { NodeDetailPage } from '@/pages/NodeDetailPage';
-import { createTestQueryClient, makeNode, makeNodeDetail, renderWithProviders } from './testHelpers';
+import {
+  SAMPLE_CORES,
+  createTestQueryClient,
+  makeNode,
+  makeNodeDetail,
+  renderWithProviders,
+} from './testHelpers';
 
 describe('NodeDetailPage (S05)', () => {
   beforeEach(() => {
@@ -464,8 +470,104 @@ describe('NodeDetailPage (S05)', () => {
     expect(
       within(conflictDialog).getByText('Невозможно сменить драйвер ядра · Конфликт 409'),
     ).toBeInTheDocument();
+    expect(
+      within(conflictDialog).getByText('Активные цепочки, блокирующие смену драйвера ядра:'),
+    ).toBeInTheDocument();
+    expect(
+      within(conflictDialog).queryByText('Active references blocking deletion:'),
+    ).not.toBeInTheDocument();
+    expect(within(conflictDialog).getByRole('button', { name: 'Закрыть диалог' })).toBeInTheDocument();
     expect(within(conflictDialog).getByText(/cannot switch node core_type to haproxy/i)).toBeInTheDocument();
-    const chainLink = within(conflictDialog).getByRole('link', { name: /eu-transit-01/i });
+    const chainLink = within(conflictDialog).getByRole('link', { name: /eu-transit-01 \(Включено\)/i });
     expect(chainLink).toHaveAttribute('href', '/chains?chain=10');
+  });
+
+  it('uses distinct localized deletion heading, close label, and chain enabled/disabled labels in RU delete 409 dialog', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(nodesApi, 'detail').mockResolvedValue(
+      makeNodeDetail({
+        chains: [
+          {
+            id: 10,
+            name: 'eu-transit-01',
+            label: 'EU Transit',
+            entry_port: 443,
+            egress_mode: 'direct',
+            gateway_id: null,
+            enabled: true,
+            hops: [],
+            created_at: '2026-01-01T00:00:00Z',
+            updated_at: '2026-01-01T00:00:00Z',
+          },
+          {
+            id: 11,
+            name: 'eu-backup-02',
+            label: 'EU Backup',
+            entry_port: 8443,
+            egress_mode: 'direct',
+            gateway_id: null,
+            enabled: false,
+            hops: [],
+            created_at: '2026-01-01T00:00:00Z',
+            updated_at: '2026-01-01T00:00:00Z',
+          },
+        ],
+      }),
+    );
+    vi.spyOn(nodesApi, 'remove').mockRejectedValue(
+      new ApiError({ status: 409, code: 'conflict', error: 'node referenced by active chains' }),
+    );
+
+    const { wrapper } = renderWithProviders(<NodeDetailPage />, {
+      initialEntries: ['/nodes/1'],
+      routePath: '/nodes/:id',
+      lang: 'ru',
+    });
+    render(wrapper);
+
+    await user.click(await screen.findByRole('button', { name: 'Удалить' }));
+    const confirmDialog = await screen.findByRole('alertdialog');
+    await user.click(within(confirmDialog).getByRole('button', { name: 'Удалить узел' }));
+
+    const conflictDialog = await screen.findByRole('alertdialog');
+    expect(within(conflictDialog).getByText('Активные ссылки, блокирующие удаление:')).toBeInTheDocument();
+    expect(within(conflictDialog).getByRole('button', { name: 'Закрыть диалог' })).toBeInTheDocument();
+    expect(within(conflictDialog).getByRole('link', { name: 'eu-transit-01 (Включено)' })).toHaveAttribute(
+      'href',
+      '/chains?chain=10',
+    );
+    expect(within(conflictDialog).getByRole('link', { name: 'eu-backup-02 (Отключено)' })).toHaveAttribute(
+      'href',
+      '/chains?chain=11',
+    );
+  });
+
+  it('renders only a single Core Driver switcher on /nodes/:id?tab=config (header only, hidden in workbench)', async () => {
+    vi.spyOn(nodesApi, 'detail').mockResolvedValue(makeNodeDetail());
+    vi.spyOn(nodesApi, 'listCores').mockResolvedValue({ items: SAMPLE_CORES });
+    vi.spyOn(nodesApi, 'getConfig').mockResolvedValue({
+      node_id: 1,
+      core_type: 'xray',
+      config_mode: 'managed',
+      config_template: '',
+      core_config: { client_transport: 'xhttp' },
+      rendered_config: '{"inbounds":[]}',
+      rendered_hash: 'e4b2c109deadbeef',
+      deployed_config: '{"inbounds":[]}',
+      deployed_hash: 'e4b2c109deadbeef',
+      in_sync: true,
+      secrets_masked: true,
+    });
+
+    const { wrapper } = renderWithProviders(<NodeDetailPage />, {
+      initialEntries: ['/nodes/1?tab=config'],
+      routePath: '/nodes/:id',
+    });
+    render(wrapper);
+
+    expect(await screen.findByRole('radiogroup', { name: 'Configuration mode' })).toBeInTheDocument();
+    expect(screen.getAllByRole('radiogroup', { name: /core driver/i })).toHaveLength(1);
+    expect(screen.getByRole('radiogroup', { name: 'Node core driver' })).toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: 'Core driver' })).not.toBeInTheDocument();
   });
 });

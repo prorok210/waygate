@@ -348,7 +348,9 @@ export function AlertsPage() {
         variant="conflict-409"
         title={t('alerts.dialogs.conflict409Title')}
         description={conflict409Rule?.message || t('alerts.dialogs.conflict409Fallback')}
+        blockingItemsHeading={t('common.dialog.blockingDeletion')}
         confirmLabel={t('alerts.dialogs.conflict409Close')}
+        closeLabel={t('common.dialog.closeAria')}
       />
 
       <ConfirmDialog

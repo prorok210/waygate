@@ -164,7 +164,7 @@ export function useChainBuilder({
       setSubmitError({
         status: 500,
         code: 'unexpected_error',
-        message: err instanceof Error ? err.message : 'Failed to save chain.',
+        message: err instanceof Error ? err.message : t('chains.saveErrorFallback'),
       });
     },
   });
@@ -241,7 +241,7 @@ export function useChainBuilder({
       insertAt !== undefined ? Math.max(0, Math.min(insertAt, draft.hops.length)) : draft.hops.length;
     const blockedReason = validateCatalogInsert(kind, id, targetIdx, draft);
     if (blockedReason) {
-      toast({ severity: 'warning', title: blockedReason });
+      toast({ severity: 'warning', title: t(blockedReason.key, blockedReason.vars) });
       return;
     }
 

@@ -19,7 +19,7 @@ function LocationProbe() {
   return <span data-testid="current-pathname">{pathname}</span>;
 }
 
-function renderChainsPage(initialEntry = '/chains') {
+function renderChainsPage(initialEntry = '/chains', lang: 'en' | 'ru' = 'en') {
   return renderWithProviders(
     <>
       <Routes>
@@ -29,7 +29,7 @@ function renderChainsPage(initialEntry = '/chains') {
       </Routes>
       <LocationProbe />
     </>,
-    { initialEntries: [initialEntry] },
+    { initialEntries: [initialEntry], lang },
   );
 }
 
@@ -303,5 +303,46 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Edit' }));
     expect(await screen.findByTestId('chain-detail-route')).toBeInTheDocument();
     expect(screen.getByTestId('current-pathname')).toHaveTextContent('/chains/1');
+  });
+
+  it('localizes EGRESS column (desktop + mobile) and fallback probe errors in RU mode', async () => {
+    const user = userEvent.setup();
+    const blackholeChain: ChainDTO = {
+      ...SAMPLE_CHAINS[1]!,
+      id: 3,
+      name: 'drop-blackhole',
+      egress_mode: 'blackhole',
+      gateway_id: null,
+    };
+    vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: [...SAMPLE_CHAINS, blackholeChain] });
+    vi.spyOn(chainsApi, 'probe').mockRejectedValue('unexpected non-error rejection');
+
+    renderChainsPage('/chains', 'ru');
+    expect(await screen.findByText('Настроенные цепочки (3)')).toBeInTheDocument();
+
+    const table = screen.getByRole('table');
+    expect(within(table).getByText('Шлюз (gw-egress-01)')).toBeInTheDocument();
+    expect(within(table).getByText('Прямой')).toBeInTheDocument();
+    expect(within(table).getByText('Blackhole')).toBeInTheDocument();
+    expect(within(table).queryByText('Gateway (gw-egress-01)')).not.toBeInTheDocument();
+    expect(within(table).queryByText('Direct')).not.toBeInTheDocument();
+
+    // Mobile cards also render localized egress labels
+    expect(screen.getByTestId('chain-mobile-card-1')).toHaveTextContent('Шлюз (gw-egress-01)');
+    expect(screen.getByTestId('chain-mobile-card-2')).toHaveTextContent('Прямой');
+    expect(screen.getByTestId('chain-mobile-card-3')).toHaveTextContent('Blackhole');
+
+    // Localized egress search works in RU
+    fireEvent.change(screen.getByLabelText('Поиск цепочек'), { target: { value: 'Прямой' } });
+    expect(within(table).getByText('apac-backup')).toBeInTheDocument();
+    expect(within(table).queryByText('eu-xhttp-relay')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Сбросить' }));
+
+    // Triggering a non-Error probe failure shows RU fallback message (not English)
+    const moreBtn = within(table).getByRole('button', { name: 'Дополнительные действия для eu-xhttp-relay' });
+    await user.click(moreBtn);
+    await user.click(await screen.findByRole('menuitem', { name: 'Проверить' }));
+
+    expect(await screen.findByText('Не удалось выполнить проверку цепочки.')).toBeInTheDocument();
   });
 });
