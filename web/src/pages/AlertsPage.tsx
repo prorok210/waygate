@@ -1,675 +1,369 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import "../styles-ops.css";
-import { ApiError, type WaygateApiClient } from "../api/client";
-import type {
-  AlertEventDTO,
-  AlertEventSource,
-  AlertEventState,
-  AlertMuteDTO,
-  AlertRuleDTO,
-  SecurityWebhookStatusDTO
-} from "../api/types";
-import { ConfirmModal } from "../components/ConfirmModal";
-import { executeConfirmedDelete } from "../components/confirmHelpers";
-import { useToast } from "../components/toastContext";
-import { useEventStreamContext } from "../hooks/eventStreamContext";
-import { useStreamFallbackSync } from "../hooks/useStreamFallbackSync";
-import { useI18n } from "../i18n";
-import { copyTextToClipboard } from "../utils/format";
+import { useCallback, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import type { AlertEventDTO, AlertMuteDTO, AlertRuleDTO, AlertSeverity } from '@/api/types';
+import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
+import type { SearchParamUpdates } from '@/common/hooks/useSyncedSearchParams';
 import {
-  ActiveIncidentsCard,
-  ActiveMutesCard,
-  AlertHistoryCard,
-  AlertMuteModal,
-  AlertRuleModal,
-  AlertRulesCard,
-  SecurityWebhookStatusCard
-} from "./AlertsSections";
+  Button,
+  ConfirmDialog,
+  Plus,
+  StatusMuted,
+  SubHeaderStrip,
+  TabsContent,
+  TabsList,
+  TabsRoot,
+  TabsTrigger,
+} from '@/common/ui';
+import { useI18n, useSseStateLabel } from '@/i18n';
 import {
-  buildAlertRulePayload,
-  buildCreateAlertMutePayload,
-  emptyMuteForm,
-  emptyRuleForm,
-  mergeAlertTransitionIntoActiveEvents,
-  mergeAlertTransitionIntoHistoryEvents,
-  ruleToFormState,
-  type MuteFormState,
-  type RuleFormState
-} from "./alertsHelpers";
+  AlertEventInspectorDrawer,
+  AlertEventsTab,
+  AlertMutesTab,
+  AlertRulesTab,
+  AlertsSummaryBento,
+  MuteDrawer,
+  RuleBuilderDrawer,
+  WebhookStatusPanel,
+  alertsQueries,
+  countUnmutedFiringAlerts,
+  extractAlertApiError,
+  isAlertEventMuted,
+  isMuteActive,
+  parseAlertsTab,
+  parseEventLimit,
+  parseEventSourceFilter,
+  parseEventStateFilter,
+  useAlertsLiveSync,
+  useAlertsMutations,
+} from '@/modules/alerts';
+import type { AlertsTab } from '@/modules/alerts';
+import { useSSE } from '@/modules/live';
+import { nodesQueries } from '@/modules/nodes';
 
-function normalizeEventStateFilter(value: string): AlertEventState | undefined {
-  return value === "firing" || value === "resolved" ? value : undefined;
-}
+export function AlertsPage() {
+  const { t } = useI18n();
+  const sseStateLabel = useSseStateLabel();
+  const [searchParams, updateParams] = useSyncedSearchParams();
+  const sse = useSSE();
 
-function normalizeEventSourceFilter(value: string): AlertEventSource | undefined {
-  return value === "rule" || value === "webhook" ? value : undefined;
-}
+  useAlertsLiveSync(sse.subscribe);
 
-async function deleteMuteIgnoreNotFound(api: WaygateApiClient, muteId: number): Promise<void> {
-  try {
-    await api.deleteAlertMute(muteId);
-  } catch (err) {
-    if (err instanceof ApiError && err.status === 404) {
-      return;
-    }
-    throw err;
-  }
-}
+  const activeTab = parseAlertsTab(searchParams.get('tab'));
+  const eventStateFilter = parseEventStateFilter(searchParams.get('state'));
+  const eventSourceFilter = parseEventSourceFilter(searchParams.get('source'));
+  const eventLimit = parseEventLimit(searchParams.get('limit'));
+  const focusedEventParam = searchParams.get('event');
+  const focusedEventId = focusedEventParam ? Number.parseInt(focusedEventParam, 10) : null;
 
-function fetchAlertsBundle(api: WaygateApiClient, stateFilter: string, sourceFilter: string) {
-  return Promise.all([
-    api.listAlertRules(),
-    api.listAlertEvents({ state: "firing", source: "rule", limit: 100 }),
-    api.listAlertEvents({
-      state: normalizeEventStateFilter(stateFilter),
-      source: normalizeEventSourceFilter(sourceFilter),
-      limit: 100
+  const [clientSeverityFilter, setClientSeverityFilter] = useState<'all' | AlertSeverity>('all');
+  const [clientNodeFilter, setClientNodeFilter] = useState('');
+  const [clientRuleFilter, setClientRuleFilter] = useState('');
+  const [clientSearch, setClientSearch] = useState('');
+  const [muteDrawerState, setMuteDrawerState] = useState<{
+    open: boolean;
+    ruleId: number | null;
+    nodeId: number | null;
+  }>({ open: false, ruleId: null, nodeId: null });
+  const [ruleDrawerState, setRuleDrawerState] = useState<{
+    open: boolean;
+    rule: AlertRuleDTO | null;
+  }>({ open: false, rule: null });
+  const [inspectedEventOverride, setInspectedEventOverride] = useState<AlertEventDTO | null>(null);
+  const [deleteRuleTarget, setDeleteRuleTarget] = useState<AlertRuleDTO | null>(null);
+  const [conflict409Rule, setConflict409Rule] = useState<{ rule: AlertRuleDTO; message: string } | null>(
+    null,
+  );
+  const [unmuteTarget, setUnmuteTarget] = useState<AlertMuteDTO | null>(null);
+
+  const eventsParams = useMemo(
+    () => ({
+      state: eventStateFilter === 'all' ? undefined : eventStateFilter,
+      source: eventSourceFilter === 'all' ? undefined : eventSourceFilter,
+      limit: eventLimit,
     }),
-    api.listAlertMutes(),
-    api.getSecurityWebhookStatus(),
-    api.getMetricsSummary()
-  ]);
-}
-
-function resolveAlertsLoadFilters(
-  cur: ReturnType<typeof useAlertsState>,
-  options?: { stateFilter?: string; sourceFilter?: string }
-): [string, string] {
-  return [
-    options?.stateFilter ?? cur.stateFilterRef.current,
-    options?.sourceFilter ?? cur.sourceFilterRef.current
-  ];
-}
-
-interface AlertsPageProps {
-  api: WaygateApiClient;
-  initialRules?: AlertRuleDTO[];
-  initialActiveEvents?: AlertEventDTO[];
-  initialHistoryEvents?: AlertEventDTO[];
-  initialMutes?: AlertMuteDTO[];
-  initialWebhookStatus?: SecurityWebhookStatusDTO | null;
-  initialRuleModalOpen?: boolean;
-  initialMuteModalOpen?: boolean;
-  onAlertCountChange?: (count: number) => void;
-}
-
-function useAlertsState(props: AlertsPageProps) {
-  const [rules, setRules] = useState<AlertRuleDTO[]>(props.initialRules ?? []);
-  const [activeEvents, setActiveEvents] = useState<AlertEventDTO[]>(
-    props.initialActiveEvents ?? []
+    [eventStateFilter, eventSourceFilter, eventLimit],
   );
-  const [historyEvents, setHistoryEvents] = useState<AlertEventDTO[]>(
-    props.initialHistoryEvents ?? []
-  );
-  const [mutes, setMutes] = useState<AlertMuteDTO[]>(props.initialMutes ?? []);
-  const [webhookStatus, setWebhookStatus] = useState<SecurityWebhookStatusDTO | null>(
-    props.initialWebhookStatus ?? null
-  );
-  const [stateFilter, setStateFilterState] = useState("all");
-  const [sourceFilter, setSourceFilterState] = useState("all");
-  const stateFilterRef = useRef("all");
-  const sourceFilterRef = useRef("all");
-  const setStateFilter = useCallback((next: string) => {
-    stateFilterRef.current = next;
-    setStateFilterState(next);
-  }, []);
-  const setSourceFilter = useCallback((next: string) => {
-    sourceFilterRef.current = next;
-    setSourceFilterState(next);
-  }, []);
-  const [loading, setLoading] = useState(false);
-  const mountedRef = useRef(true);
-  const inFlightRef = useRef(false);
-  const seqRef = useRef(0);
 
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
-  return {
-    rules,
-    setRules,
-    activeEvents,
-    setActiveEvents,
-    historyEvents,
-    setHistoryEvents,
-    mutes,
-    setMutes,
-    webhookStatus,
-    setWebhookStatus,
-    stateFilter,
-    setStateFilter,
-    sourceFilter,
-    setSourceFilter,
-    stateFilterRef,
-    sourceFilterRef,
-    loading,
-    setLoading,
-    mountedRef,
-    inFlightRef,
-    seqRef
-  };
-}
-
-function useAlertsStreamSync(
-  api: WaygateApiClient,
-  hasInitialSnapshot: boolean,
-  stRef: { current: ReturnType<typeof useAlertsState> },
-  loadAlerts: (options?: { silent?: boolean }) => Promise<void>,
-  onAlertCountChange?: (count: number) => void
-) {
-  const eventStream = useEventStreamContext();
-
-  useEffect(() => {
-    if (hasInitialSnapshot) {
-      return;
-    }
-    return eventStream.subscribe({
-      onMetricTick: (tick) => {
-        onAlertCountChange?.(tick.active_alerts_count);
-      },
-      onAlertTransition: (alertEvent) => {
-        const cur = stRef.current;
-        if (!cur.mountedRef.current) {
-          return;
-        }
-        onAlertCountChange?.(alertEvent.active_alerts_count);
-        cur.setActiveEvents((prev) =>
-          mergeAlertTransitionIntoActiveEvents(prev, alertEvent.event, 100)
-        );
-        cur.setHistoryEvents((prev) =>
-          mergeAlertTransitionIntoHistoryEvents(
-            prev,
-            alertEvent.event,
-            cur.stateFilterRef.current,
-            cur.sourceFilterRef.current,
-            100
-          )
-        );
-        if (alertEvent.event.source === "rule" && alertEvent.event.state === "resolved") {
-          void api
-            .listAlertMutes()
-            .then((res) => {
-              if (cur.mountedRef.current) {
-                cur.setMutes(res.items);
-              }
-            })
-            .catch(() => undefined);
-        } else if (alertEvent.event.source === "webhook") {
-          void api
-            .getSecurityWebhookStatus()
-            .then((res) => {
-              if (cur.mountedRef.current) {
-                cur.setWebhookStatus(res);
-              }
-            })
-            .catch(() => undefined);
-        }
-      }
-    });
-  }, [api, eventStream, hasInitialSnapshot, onAlertCountChange, stRef]);
-
-  useStreamFallbackSync({
-    active: !hasInitialSnapshot,
-    status: eventStream.status,
-    liveEnabled: eventStream.liveEnabled,
-    onSync: () => void loadAlerts({ silent: true })
+  const eventsQuery = useQuery(alertsQueries.events(eventsParams));
+  const firingEventsQuery = useQuery(alertsQueries.events({ state: 'firing', limit: 50 }));
+  const rulesQuery = useQuery(alertsQueries.rules());
+  const mutesQuery = useQuery(alertsQueries.mutes());
+  const nodesQuery = useQuery(nodesQueries.list());
+  const webhookQuery = useQuery({
+    ...alertsQueries.webhookStatus(),
+    enabled: activeTab === 'webhook',
   });
-}
 
-function useAlertsData(props: AlertsPageProps) {
-  const { t } = useI18n();
-  const toast = useToast();
-  const { api, onAlertCountChange } = props;
-  const st = useAlertsState(props);
-  const stRef = useRef(st);
-  useEffect(() => {
-    stRef.current = st;
-  }, [st]);
+  const allEvents = useMemo(() => eventsQuery.data?.items ?? [], [eventsQuery.data?.items]);
+  const firingEvents = useMemo(() => firingEventsQuery.data?.items ?? [], [firingEventsQuery.data?.items]);
+  const allRules = useMemo(() => rulesQuery.data?.items ?? [], [rulesQuery.data?.items]);
+  const allMutes = useMemo(() => mutesQuery.data?.items ?? [], [mutesQuery.data?.items]);
+  const activeMutes = useMemo(() => allMutes.filter((m) => isMuteActive(m)), [allMutes]);
+  const allNodes = useMemo(() => nodesQuery.data?.items ?? [], [nodesQuery.data?.items]);
 
-  const loadAlerts = useCallback(
-    async (options?: { silent?: boolean; stateFilter?: string; sourceFilter?: string }) => {
-      const cur = stRef.current;
-      const silent = options?.silent ?? false;
-      if (silent && cur.inFlightRef.current) {
-        return;
-      }
-      const seq = ++cur.seqRef.current;
-      cur.inFlightRef.current = true;
-      if (!silent) {
-        cur.setLoading(true);
-        toast.dismiss("alerts-load");
-      }
-      const [nextStateFilter, nextSourceFilter] = resolveAlertsLoadFilters(cur, options);
-      try {
-        const [rulesRes, activeRes, historyRes, mutesRes, webhookRes, summaryRes] =
-          await fetchAlertsBundle(api, nextStateFilter, nextSourceFilter);
-        if (!cur.mountedRef.current || cur.seqRef.current !== seq) {
-          return;
-        }
-        cur.setRules(rulesRes.items);
-        cur.setActiveEvents(activeRes.items);
-        cur.setHistoryEvents(historyRes.items);
-        cur.setMutes(mutesRes.items);
-        cur.setWebhookStatus(webhookRes);
-        onAlertCountChange?.(summaryRes.active_alerts_count);
-      } catch (err) {
-        if (cur.mountedRef.current && cur.seqRef.current === seq && !silent) {
-          toast.error(err instanceof Error ? err.message : t("alerts.loadError"), {
-            id: "alerts-load"
-          });
-        }
-      } finally {
-        if (cur.seqRef.current === seq) {
-          cur.inFlightRef.current = false;
-        }
-        if (cur.mountedRef.current && !silent) {
-          cur.setLoading(false);
-        }
-      }
-    },
-    [api, onAlertCountChange, t, toast]
-  );
-
-  const hasInitialSnapshot =
-    props.initialRules !== undefined ||
-    props.initialActiveEvents !== undefined ||
-    props.initialHistoryEvents !== undefined ||
-    props.initialMutes !== undefined ||
-    props.initialWebhookStatus !== undefined;
-
-  useEffect(() => {
-    if (hasInitialSnapshot) {
-      return;
-    }
-    void loadAlerts();
-  }, [hasInitialSnapshot, loadAlerts]);
-
-  useAlertsStreamSync(api, hasInitialSnapshot, stRef, loadAlerts, onAlertCountChange);
-
-  const handleStateFilterChange = useCallback(
-    (nextState: string) => {
-      st.setStateFilter(nextState);
-      if (!hasInitialSnapshot) {
-        void loadAlerts({ stateFilter: nextState, sourceFilter: st.sourceFilterRef.current });
-      }
-    },
-    [hasInitialSnapshot, loadAlerts, st]
-  );
-
-  const handleSourceFilterChange = useCallback(
-    (nextSource: string) => {
-      st.setSourceFilter(nextSource);
-      if (!hasInitialSnapshot) {
-        void loadAlerts({ stateFilter: st.stateFilterRef.current, sourceFilter: nextSource });
-      }
-    },
-    [hasInitialSnapshot, loadAlerts, st]
-  );
-
-  return {
-    ...st,
-    hasInitialSnapshot,
-    loadAlerts,
-    handleStateFilterChange,
-    handleSourceFilterChange
-  };
-}
-
-type LoadAlertsFn = (options?: {
-  silent?: boolean;
-  stateFilter?: string;
-  sourceFilter?: string;
-}) => Promise<void>;
-
-function useAlertRuleActions(
-  api: WaygateApiClient,
-  loadAlerts: LoadAlertsFn,
-  initialRuleModalOpen: boolean
-) {
-  const { t } = useI18n();
-  const toast = useToast();
-  const [ruleModalOpen, setRuleModalOpen] = useState(initialRuleModalOpen);
-  const [ruleForm, setRuleForm] = useState<RuleFormState>(emptyRuleForm());
-  const [ruleModalError, setRuleModalError] = useState<string | null>(null);
-  const [savingRule, setSavingRule] = useState(false);
-  const [deletingRule, setDeletingRule] = useState(false);
-  const [togglingRuleIds, setTogglingRuleIds] = useState<Set<number>>(() => new Set());
-
-  async function handleSaveRule(event: FormEvent) {
-    event.preventDefault();
-    const payload = buildAlertRulePayload(ruleForm);
-    if (!payload) {
-      setRuleModalError(t("alerts.ruleValidationError"));
-      return;
-    }
-    setSavingRule(true);
-    setRuleModalError(null);
-    try {
-      if (ruleForm.id === null) {
-        await api.createAlertRule(payload);
-        toast.success(t("alerts.ruleCreated", { name: payload.name }));
-      } else {
-        await api.updateAlertRule(ruleForm.id, payload);
-        toast.success(t("alerts.ruleUpdated", { name: payload.name }));
-      }
-      setRuleModalOpen(false);
-      await loadAlerts();
-    } catch (err) {
-      setRuleModalError(err instanceof Error ? err.message : t("alerts.ruleSaveError"));
-    } finally {
-      setSavingRule(false);
-    }
-  }
-
-  async function handleToggleRuleEnabled(rule: AlertRuleDTO) {
-    const nextEnabled = !rule.enabled;
-    setTogglingRuleIds((prev) => {
-      const next = new Set(prev);
-      next.add(rule.id);
-      return next;
-    });
-    try {
-      await api.updateAlertRule(rule.id, { enabled: nextEnabled });
-      toast.success(
-        nextEnabled
-          ? t("alerts.ruleEnabledNotice", { name: rule.name })
-          : t("alerts.ruleDisabledNotice", { name: rule.name })
+  const filteredEvents = useMemo(() => {
+    const q = clientSearch.trim().toLowerCase();
+    return allEvents.filter((ev) => {
+      if (clientSeverityFilter !== 'all' && ev.severity !== clientSeverityFilter) return false;
+      if (clientNodeFilter && String(ev.node_id ?? '') !== clientNodeFilter) return false;
+      if (clientRuleFilter && String(ev.rule_id ?? '') !== clientRuleFilter) return false;
+      if (!q) return true;
+      return (
+        ev.rule_name.toLowerCase().includes(q) ||
+        ev.node_name.toLowerCase().includes(q) ||
+        ev.message.toLowerCase().includes(q) ||
+        ev.source.toLowerCase().includes(q)
       );
-      await loadAlerts();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("alerts.ruleToggleError"));
-    } finally {
-      setTogglingRuleIds((prev) => {
-        const next = new Set(prev);
-        next.delete(rule.id);
-        return next;
-      });
-    }
-  }
+    });
+  }, [allEvents, clientSeverityFilter, clientNodeFilter, clientRuleFilter, clientSearch]);
 
-  async function handleDeleteRule(rule: AlertRuleDTO) {
-    setDeletingRule(true);
-    try {
-      await api.deleteAlertRule(rule.id);
-      toast.success(t("alerts.ruleDeleted", { name: rule.name }));
-      await loadAlerts();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("alerts.ruleDeleteError"));
-    } finally {
-      setDeletingRule(false);
-    }
-  }
+  const focusedEventFromUrl = useMemo(() => {
+    if (!focusedEventId || !Number.isFinite(focusedEventId)) return null;
+    return allEvents.find((ev) => ev.id === focusedEventId) ?? null;
+  }, [allEvents, focusedEventId]);
 
-  return {
-    ruleModalOpen,
-    setRuleModalOpen,
-    ruleForm,
-    setRuleForm,
-    ruleModalError,
-    setRuleModalError,
-    savingRule,
-    deletingRule,
-    togglingRuleIds,
-    handleSaveRule,
-    handleToggleRuleEnabled,
-    handleDeleteRule
-  };
-}
+  const inspectedEvent = inspectedEventOverride ?? focusedEventFromUrl;
 
-function useAlertMuteActions(
-  api: WaygateApiClient,
-  rules: AlertRuleDTO[],
-  loadAlerts: LoadAlertsFn,
-  initialMuteModalOpen: boolean
-) {
-  const { t } = useI18n();
-  const toast = useToast();
-  const [muteModalOpen, setMuteModalOpen] = useState(initialMuteModalOpen);
-  const [muteForm, setMuteForm] = useState<MuteFormState>(() => emptyMuteForm());
-  const [muteModalError, setMuteModalError] = useState<string | null>(null);
-  const [savingMute, setSavingMute] = useState(false);
+  // Firing counts derive from the unfiltered firing events query and exclude muted firing alerts
+  const unmutedFiringCount = useMemo(
+    () => countUnmutedFiringAlerts(firingEvents, activeMutes),
+    [activeMutes, firingEvents],
+  );
+  const criticalFiringCount = useMemo(
+    () =>
+      firingEvents.filter(
+        (ev) => ev.state === 'firing' && ev.severity === 'critical' && !isAlertEventMuted(ev, activeMutes),
+      ).length,
+    [activeMutes, firingEvents],
+  );
+  const builtinRulesCount = useMemo(() => allRules.filter((r) => r.is_builtin).length, [allRules]);
+  const customRulesCount = allRules.length - builtinRulesCount;
 
-  function openMuteModal(opts: {
-    rule_id?: number | null;
-    node_id?: number | null;
-    targetLabel?: string;
-  }) {
-    setMuteForm(emptyMuteForm(opts));
-    setMuteModalError(null);
-    setMuteModalOpen(true);
-  }
-
-  async function handleCreateMute(event: FormEvent) {
-    event.preventDefault();
-    const payload = buildCreateAlertMutePayload(muteForm);
-    if (!payload) {
-      setMuteModalError(t("alerts.muteValidationError"));
-      return;
-    }
-    setSavingMute(true);
-    setMuteModalError(null);
-    try {
-      await api.createAlertMute(payload);
-      toast.success(t("alerts.muteCreatedNotice"));
-      setMuteModalOpen(false);
-      await loadAlerts();
-    } catch (err) {
-      setMuteModalError(err instanceof Error ? err.message : t("alerts.muteCreateError"));
-    } finally {
-      setSavingMute(false);
-    }
-  }
-
-  async function handleDeleteMute(mute: AlertMuteDTO) {
-    try {
-      await api.deleteAlertMute(mute.id);
-      toast.success(t("alerts.muteDeletedNotice"));
-      await loadAlerts();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("alerts.muteDeleteError"));
-    }
-  }
-
-  async function handleUnmuteRule(rule: AlertRuleDTO, ruleMutes: AlertMuteDTO[]) {
-    try {
-      if (rule.muted_until !== null) {
-        await api.updateAlertRule(rule.id, { muted_until: null });
-        const nonRuleWide = ruleMutes.filter((m) => m.node_id !== null);
-        if (nonRuleWide.length > 0) {
-          await Promise.all(nonRuleWide.map((m) => deleteMuteIgnoreNotFound(api, m.id)));
-        }
-      } else {
-        await Promise.all(ruleMutes.map((m) => deleteMuteIgnoreNotFound(api, m.id)));
-      }
-      toast.success(t("alerts.ruleUnmutedNotice", { name: rule.name }));
-      await loadAlerts();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("alerts.ruleMuteError"));
-    }
-  }
-
-  async function handleUnmuteEvent(ev: AlertEventDTO, matchingMutes: AlertMuteDTO[]) {
-    try {
-      const matchedRule =
-        ev.rule_id !== null ? rules.find((r) => r.id === ev.rule_id) : undefined;
-      if (ev.rule_id !== null && matchedRule && matchedRule.muted_until !== null) {
-        await api.updateAlertRule(ev.rule_id, { muted_until: null });
-        const remaining = matchingMutes.filter(
-          (m) => !(m.rule_id === ev.rule_id && m.node_id === null)
-        );
-        if (remaining.length > 0) {
-          await Promise.all(remaining.map((m) => deleteMuteIgnoreNotFound(api, m.id)));
-        }
-      } else {
-        await Promise.all(matchingMutes.map((m) => deleteMuteIgnoreNotFound(api, m.id)));
-        if (matchingMutes.length === 0 && ev.rule_id !== null) {
-          await api.updateAlertRule(ev.rule_id, { muted_until: null });
-        }
-      }
-      toast.success(t("alerts.muteDeletedNotice"));
-      await loadAlerts();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("alerts.muteDeleteError"));
-    }
-  }
-
-  return {
-    muteModalOpen,
-    setMuteModalOpen,
-    muteForm,
-    setMuteForm,
-    muteModalError,
-    setMuteModalError,
-    savingMute,
-    openMuteModal,
-    handleCreateMute,
-    handleDeleteMute,
-    handleUnmuteRule,
-    handleUnmuteEvent
-  };
-}
-
-export function AlertsPage(props: AlertsPageProps) {
-  const { t } = useI18n();
-  const toast = useToast();
-  const { api, initialRuleModalOpen = false, initialMuteModalOpen = false } = props;
-  const [pendingDeleteRule, setPendingDeleteRule] = useState<AlertRuleDTO | null>(null);
-  const state = useAlertsData(props);
-  const ruleActions = useAlertRuleActions(api, state.loadAlerts, initialRuleModalOpen);
-  const muteActions = useAlertMuteActions(
-    api,
-    state.rules,
-    state.loadAlerts,
-    initialMuteModalOpen
+  const updateSearchParam = useCallback(
+    (updates: SearchParamUpdates) => {
+      updateParams(updates, { replace: true });
+    },
+    [updateParams],
   );
 
-  async function handleCopySnippet(snippet: string) {
-    const ok = await copyTextToClipboard(snippet);
-    if (ok) {
-      toast.success(t("alerts.webhookSnippetCopied"));
-    } else {
-      toast.error(t("alerts.webhookCopyError"));
-    }
-  }
+  const { toggleRuleMutation, clearRuleMuteMutation, deleteRuleMutation, unmuteMutation } =
+    useAlertsMutations({
+      rules: allRules,
+      onDeleteRuleDone: () => setDeleteRuleTarget(null),
+      onDeleteRuleConflict: (rule, message) => setConflict409Rule({ rule, message }),
+      onUnmuteDone: () => setUnmuteTarget(null),
+    });
 
   return (
-    <div className="wg-ops-stack">
-      <ActiveIncidentsCard
-        incidents={state.activeEvents}
-        rules={state.rules}
-        mutes={state.mutes}
-        onMuteRule={(ev) =>
-          muteActions.openMuteModal({
-            rule_id: ev.rule_id,
-            node_id: null,
-            targetLabel: ev.rule_name
-          })
+    <div className="flex flex-col gap-5">
+      <SubHeaderStrip
+        title={t('alerts.title')}
+        freshness={t('alerts.freshness', {
+          sse: sseStateLabel(sse.state),
+          firing: unmutedFiringCount,
+          mutes: activeMutes.length,
+        })}
+        actions={
+          <>
+            <Button
+              variant="secondary"
+              leftIcon={<StatusMuted size={14} />}
+              onClick={() => setMuteDrawerState({ open: true, ruleId: null, nodeId: null })}
+            >
+              {t('alerts.newMute')}
+            </Button>
+            <Button
+              variant="primary"
+              leftIcon={<Plus size={14} />}
+              onClick={() => setRuleDrawerState({ open: true, rule: null })}
+            >
+              {t('alerts.newRule')}
+            </Button>
+          </>
         }
-        onMuteNode={(ev) =>
-          muteActions.openMuteModal({
-            rule_id: null,
-            node_id: ev.node_id,
-            targetLabel: ev.node_name || (ev.node_id !== null ? `#${ev.node_id}` : "")
-          })
-        }
-        onUnmuteEvent={(ev, matching) => void muteActions.handleUnmuteEvent(ev, matching)}
       />
 
-      <AlertRulesCard
-        rules={state.rules}
-        mutes={state.mutes}
-        togglingRuleIds={ruleActions.togglingRuleIds}
-        onCreate={() => {
-          ruleActions.setRuleForm(emptyRuleForm());
-          ruleActions.setRuleModalError(null);
-          ruleActions.setRuleModalOpen(true);
-        }}
-        onEdit={(rule) => {
-          ruleActions.setRuleForm(ruleToFormState(rule));
-          ruleActions.setRuleModalError(null);
-          ruleActions.setRuleModalOpen(true);
-        }}
-        onMute={(rule) =>
-          muteActions.openMuteModal({
-            rule_id: rule.id,
-            node_id: null,
-            targetLabel: rule.name
-          })
-        }
-        onUnmute={(rule, ruleMutes) => void muteActions.handleUnmuteRule(rule, ruleMutes)}
-        onToggleEnabled={(rule) => void ruleActions.handleToggleRuleEnabled(rule)}
-        onDelete={setPendingDeleteRule}
+      <AlertsSummaryBento
+        unmutedFiringCount={unmutedFiringCount}
+        criticalFiringCount={criticalFiringCount}
+        totalEventsCount={allEvents.length}
+        eventLimit={eventLimit}
+        activeMutesCount={activeMutes.length}
+        totalRulesCount={allRules.length}
+        builtinRulesCount={builtinRulesCount}
+        customRulesCount={customRulesCount}
       />
 
-      <div className="wg-ops-alerts-secondary">
-        <ActiveMutesCard
-          mutes={state.mutes}
-          onUnmute={(mute) => void muteActions.handleDeleteMute(mute)}
-        />
+      <TabsRoot
+        value={activeTab}
+        onValueChange={(next) => updateSearchParam({ tab: next as AlertsTab })}
+        className="flex flex-col gap-4"
+      >
+        <TabsList aria-label={t('alerts.tabsAriaLabel')} className="w-full md:w-fit">
+          <TabsTrigger value="events" id="alerts-tab-events" aria-controls="alerts-panel-events">
+            <span>{t('alerts.tabs.events')}</span>
+            {unmutedFiringCount > 0 ? (
+              <span className="type-mono-sm inline-flex h-5 min-w-5 items-center justify-center rounded-full border border-crit/40 bg-crit-tint px-1.5 text-crit">
+                {unmutedFiringCount}
+              </span>
+            ) : null}
+          </TabsTrigger>
+          <TabsTrigger value="rules" id="alerts-tab-rules" aria-controls="alerts-panel-rules">
+            {t('alerts.tabs.rules')}
+          </TabsTrigger>
+          <TabsTrigger value="mutes" id="alerts-tab-mutes" aria-controls="alerts-panel-mutes">
+            {t('alerts.tabs.mutes')}
+          </TabsTrigger>
+          <TabsTrigger value="webhook" id="alerts-tab-webhook" aria-controls="alerts-panel-webhook">
+            {t('alerts.tabs.webhook')}
+          </TabsTrigger>
+        </TabsList>
 
-        <SecurityWebhookStatusCard
-          status={state.webhookStatus}
-          onCopySnippet={(snippet) => void handleCopySnippet(snippet)}
-        />
-      </div>
+        <TabsContent value="events" id="alerts-panel-events" aria-labelledby="alerts-tab-events">
+          <AlertEventsTab
+            events={filteredEvents}
+            activeMutes={activeMutes}
+            nodes={allNodes}
+            rules={allRules}
+            loading={eventsQuery.isLoading}
+            error={eventsQuery.isError ? extractAlertApiError(eventsQuery.error).message : null}
+            onRetry={() => void eventsQuery.refetch()}
+            stateFilter={eventStateFilter}
+            severityFilter={clientSeverityFilter}
+            sourceFilter={eventSourceFilter}
+            nodeFilter={clientNodeFilter}
+            ruleFilter={clientRuleFilter}
+            search={clientSearch}
+            eventLimit={eventLimit}
+            onStateFilterChange={(next) => updateSearchParam({ state: next === 'all' ? null : next })}
+            onSeverityFilterChange={setClientSeverityFilter}
+            onSourceFilterChange={(next) => updateSearchParam({ source: next === 'all' ? null : next })}
+            onNodeFilterChange={setClientNodeFilter}
+            onRuleFilterChange={setClientRuleFilter}
+            onSearchChange={setClientSearch}
+            onLimitChange={(next) => updateSearchParam({ limit: String(next) })}
+            onClearFilters={() => {
+              setClientSeverityFilter('all');
+              setClientNodeFilter('');
+              setClientRuleFilter('');
+              setClientSearch('');
+              updateSearchParam({ state: null, source: null });
+            }}
+            onInspectEvent={(ev) => {
+              setInspectedEventOverride(ev);
+              updateSearchParam({ event: String(ev.id) });
+            }}
+            onMuteEvent={(ev) => setMuteDrawerState({ open: true, ruleId: ev.rule_id, nodeId: ev.node_id })}
+          />
+        </TabsContent>
 
-      <AlertHistoryCard
-        events={state.historyEvents}
-        stateFilter={state.stateFilter}
-        sourceFilter={state.sourceFilter}
-        loading={state.loading}
-        onStateFilterChange={state.handleStateFilterChange}
-        onSourceFilterChange={state.handleSourceFilterChange}
-        onRefresh={() => void state.loadAlerts()}
-      />
+        <TabsContent value="rules" id="alerts-panel-rules" aria-labelledby="alerts-tab-rules">
+          <AlertRulesTab
+            rules={allRules}
+            loading={rulesQuery.isLoading}
+            error={rulesQuery.isError ? extractAlertApiError(rulesQuery.error).message : null}
+            onRetry={() => void rulesQuery.refetch()}
+            togglingRuleId={toggleRuleMutation.isPending ? (toggleRuleMutation.variables?.id ?? null) : null}
+            clearingMuteRuleId={
+              clearRuleMuteMutation.isPending ? (clearRuleMuteMutation.variables?.id ?? null) : null
+            }
+            onCreateRule={() => setRuleDrawerState({ open: true, rule: null })}
+            onEditRule={(rule) => setRuleDrawerState({ open: true, rule })}
+            onToggleRule={(rule) =>
+              toggleRuleMutation.mutate({ id: rule.id, patch: { enabled: !rule.enabled } })
+            }
+            onClearRuleMute={(rule) =>
+              clearRuleMuteMutation.mutate({ id: rule.id, patch: { muted_until: null } })
+            }
+            onDeleteRule={setDeleteRuleTarget}
+          />
+        </TabsContent>
 
-      <AlertRuleModal
-        open={ruleActions.ruleModalOpen}
-        ruleForm={ruleActions.ruleForm}
-        saving={ruleActions.savingRule}
-        modalError={ruleActions.ruleModalError}
-        onChange={ruleActions.setRuleForm}
+        <TabsContent value="mutes" id="alerts-panel-mutes" aria-labelledby="alerts-tab-mutes">
+          <AlertMutesTab
+            mutes={allMutes}
+            loading={mutesQuery.isLoading}
+            error={mutesQuery.isError ? extractAlertApiError(mutesQuery.error).message : null}
+            onRetry={() => void mutesQuery.refetch()}
+            onCreateMute={() => setMuteDrawerState({ open: true, ruleId: null, nodeId: null })}
+            onRequestUnmute={setUnmuteTarget}
+          />
+        </TabsContent>
+
+        <TabsContent value="webhook" id="alerts-panel-webhook" aria-labelledby="alerts-tab-webhook">
+          <WebhookStatusPanel
+            status={webhookQuery.data}
+            loading={webhookQuery.isLoading}
+            error={webhookQuery.isError ? extractAlertApiError(webhookQuery.error).message : null}
+            onRetry={() => void webhookQuery.refetch()}
+          />
+        </TabsContent>
+      </TabsRoot>
+
+      <AlertEventInspectorDrawer
+        event={inspectedEvent}
+        activeMutes={activeMutes}
         onClose={() => {
-          ruleActions.setRuleModalError(null);
-          ruleActions.setRuleModalOpen(false);
+          setInspectedEventOverride(null);
+          if (focusedEventParam) updateSearchParam({ event: null });
         }}
-        onSubmit={(event) => void ruleActions.handleSaveRule(event)}
+        onRequestMute={(ev) => setMuteDrawerState({ open: true, ruleId: ev.rule_id, nodeId: ev.node_id })}
       />
 
-      <AlertMuteModal
-        open={muteActions.muteModalOpen}
-        muteForm={muteActions.muteForm}
-        saving={muteActions.savingMute}
-        modalError={muteActions.muteModalError}
-        onChange={muteActions.setMuteForm}
-        onClose={() => {
-          muteActions.setMuteModalError(null);
-          muteActions.setMuteModalOpen(false);
-        }}
-        onSubmit={(event) => void muteActions.handleCreateMute(event)}
+      <MuteDrawer
+        open={muteDrawerState.open}
+        onOpenChange={(open) => setMuteDrawerState((prev) => ({ ...prev, open }))}
+        rules={allRules}
+        nodes={allNodes}
+        initialRuleId={muteDrawerState.ruleId}
+        initialNodeId={muteDrawerState.nodeId}
       />
 
-      <ConfirmModal
-        open={pendingDeleteRule !== null}
-        title={t("alerts.deleteRuleConfirmTitle")}
-        message={
-          pendingDeleteRule
-            ? t("alerts.deleteRuleConfirmMessage", { name: pendingDeleteRule.name })
-            : ""
+      <RuleBuilderDrawer
+        open={ruleDrawerState.open}
+        onOpenChange={(open) => setRuleDrawerState((prev) => ({ ...prev, open }))}
+        rule={ruleDrawerState.rule}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteRuleTarget)}
+        onOpenChange={(open) => !open && setDeleteRuleTarget(null)}
+        variant="destructive"
+        title={
+          deleteRuleTarget
+            ? t('alerts.dialogs.deleteRuleTitle', { name: deleteRuleTarget.name })
+            : t('alerts.dialogs.deleteRuleTitleFallback')
         }
-        busy={ruleActions.deletingRule}
-        onClose={() => setPendingDeleteRule(null)}
-        onConfirm={() =>
-          void executeConfirmedDelete(
-            pendingDeleteRule,
-            () => setPendingDeleteRule(null),
-            ruleActions.handleDeleteRule
-          )
-        }
+        description={t('alerts.dialogs.deleteRuleDesc')}
+        confirmLabel={t('alerts.dialogs.deleteRuleConfirm')}
+        loading={deleteRuleMutation.isPending}
+        onConfirm={() => {
+          if (deleteRuleTarget) deleteRuleMutation.mutate(deleteRuleTarget.id);
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(conflict409Rule)}
+        onOpenChange={(open) => !open && setConflict409Rule(null)}
+        variant="conflict-409"
+        title={t('alerts.dialogs.conflict409Title')}
+        description={conflict409Rule?.message || t('alerts.dialogs.conflict409Fallback')}
+        blockingItemsHeading={t('common.dialog.blockingDeletion')}
+        confirmLabel={t('alerts.dialogs.conflict409Close')}
+        closeLabel={t('common.dialog.closeAria')}
+      />
+
+      <ConfirmDialog
+        open={Boolean(unmuteTarget)}
+        onOpenChange={(open) => !open && setUnmuteTarget(null)}
+        variant="destructive"
+        title={t('alerts.dialogs.unmuteTitle')}
+        description={t('alerts.dialogs.unmuteDesc')}
+        confirmLabel={t('alerts.dialogs.unmuteConfirm')}
+        loading={unmuteMutation.isPending}
+        onConfirm={() => {
+          if (unmuteTarget) unmuteMutation.mutate(unmuteTarget.id);
+        }}
       />
     </div>
   );

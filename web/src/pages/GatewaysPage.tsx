@@ -1,344 +1,185 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import "../styles-ops.css";
-import type { WaygateApiClient } from "../api/client";
-import type { GatewayDTO, NodeDTO, ProbeResultDTO } from "../api/types";
-import { ConfirmModal } from "../components/ConfirmModal";
-import { executeConfirmedDelete } from "../components/confirmHelpers";
-import { useToast } from "../components/toastContext";
-import { useI18n } from "../i18n";
-import { copyTextToClipboard, formatRtt } from "../utils/format";
+import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import type { ChainDTO, GatewayDTO, UpstreamProtocol } from '@/api/types';
+import { useProbePreferences } from '@/common/hooks/useProbePreferences';
+import { Button, ConfirmDialog, Plus, SubHeaderStrip, useToast } from '@/common/ui';
+import type { BlockingItemLink } from '@/common/ui';
+import { useI18n } from '@/i18n';
+import { chainsQueries } from '@/modules/chains';
 import {
-  buildGatewayCreatePayload,
-  buildGatewayPatchPayload,
-  emptyGatewayForm,
-  filterGateways,
-  formatGatewayEndpoint,
-  gatewayToFormState,
-  type GatewayFormState
-} from "./gatewaysHelpers";
-import { GatewayFormModal, GatewaysTableSection } from "./GatewaysSections";
+  GatewayFormDrawer,
+  GatewaysTable,
+  gatewaysQueries,
+  useDeleteGatewayMutation,
+  useDirectGatewayProbe,
+} from '@/modules/gateways';
+import { nodesQueries } from '@/modules/nodes';
 
-interface GatewaysPageProps {
-  api: WaygateApiClient;
-  initialGateways?: GatewayDTO[];
-  initialNodes?: NodeDTO[];
-  initialModalOpen?: boolean;
-  initialEditingGateway?: GatewayDTO | null;
-}
-
-function useGatewaysData(
-  api: WaygateApiClient,
-  initialGateways?: GatewayDTO[],
-  initialNodes?: NodeDTO[]
-) {
-  const { t } = useI18n();
-  const toast = useToast();
-  const [gateways, setGateways] = useState<GatewayDTO[]>(initialGateways ?? []);
-  const [nodes, setNodes] = useState<NodeDTO[]>(initialNodes ?? []);
-  const [loading, setLoading] = useState(!initialGateways);
-
-  const loadAll = useCallback(async () => {
-    setLoading(true);
-    toast.dismiss("gateways-load");
-    try {
-      const [gwRes, nodesRes] = await Promise.all([api.listGateways(), api.listNodes()]);
-      setGateways(gwRes.items);
-      setNodes(nodesRes.items);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("gateways.loadError"), {
-        id: "gateways-load"
+function findBlockingChainsForGateway(
+  chains: ChainDTO[],
+  gatewayId: number,
+  enabledLabel: string,
+  disabledLabel: string,
+): BlockingItemLink[] {
+  const matches: BlockingItemLink[] = [];
+  for (const chain of chains) {
+    const usedAtChain = chain.gateway_id === gatewayId;
+    const usedAtHop = chain.hops.some((h) => h.kind === 'gateway' && h.gateway_id === gatewayId);
+    if (usedAtChain || usedAtHop) {
+      matches.push({
+        label: `${chain.name} (${chain.enabled ? enabledLabel : disabledLabel})`,
+        to: `/chains?chain=${chain.id}`,
       });
-    } finally {
-      setLoading(false);
-    }
-  }, [api, t, toast]);
-
-  useEffect(() => {
-    if (initialGateways && initialNodes) {
-      return;
-    }
-    let cancelled = false;
-    void (async () => {
-      try {
-        const [gwRes, nodesRes] = await Promise.all([
-          initialGateways ? Promise.resolve({ items: initialGateways }) : api.listGateways(),
-          initialNodes ? Promise.resolve({ items: initialNodes }) : api.listNodes()
-        ]);
-        if (!cancelled) {
-          setGateways(gwRes.items);
-          setNodes(nodesRes.items);
-          toast.dismiss("gateways-load");
-        }
-      } catch (err) {
-        if (!cancelled) {
-          toast.error(err instanceof Error ? err.message : t("gateways.loadError"), {
-            id: "gateways-load"
-          });
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [api, initialGateways, initialNodes, t, toast]);
-
-  return { gateways, nodes, loading, loadAll };
-}
-
-function resolveProbeInput(probeNodeId: string): { node_id?: number } {
-  const nodeIdNum = Number(probeNodeId);
-  return probeNodeId && Number.isInteger(nodeIdNum) && nodeIdNum > 0
-    ? { node_id: nodeIdNum }
-    : {};
-}
-
-async function runGatewayBatchProbe(
-  api: WaygateApiClient,
-  targets: GatewayDTO[],
-  probeNodeId: string,
-  onBusy: (key: string | null) => void,
-  onResult: (gwId: number, res: ProbeResultDTO) => void
-): Promise<{ okCount: number; failCount: number }> {
-  const input = resolveProbeInput(probeNodeId);
-  let okCount = 0;
-  let failCount = 0;
-  for (const gw of targets) {
-    onBusy(`probe-${gw.id}`);
-    try {
-      const res = await api.probeGateway(gw.id, input);
-      onResult(gw.id, res);
-      if (res.ok) {
-        okCount += 1;
-      } else {
-        failCount += 1;
-      }
-    } catch {
-      failCount += 1;
     }
   }
-  return { okCount, failCount };
+  return matches;
 }
 
-function useGatewaysActions(
-  api: WaygateApiClient,
-  data: ReturnType<typeof useGatewaysData>,
-  initialModalOpen: boolean,
-  initialEditingGateway: GatewayDTO | null
-) {
+export function GatewaysPage() {
   const { t } = useI18n();
-  const toast = useToast();
-  const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [probingAll, setProbingAll] = useState(false);
-  const [probeNodeId, setProbeNodeId] = useState("");
-  const [probeMap, setProbeMap] = useState<Record<number, ProbeResultDTO>>({});
-  const [modalOpen, setModalOpen] = useState(
-    initialModalOpen || initialEditingGateway !== null
-  );
-  const [form, setForm] = useState<GatewayFormState>(
-    initialEditingGateway ? gatewayToFormState(initialEditingGateway) : emptyGatewayForm()
-  );
-  const [modalError, setModalError] = useState<string | null>(null);
+  const { toast } = useToast();
 
-  async function handleSave(event: FormEvent) {
-    event.preventDefault();
-    setBusyKey("save-gw");
-    setModalError(null);
-    try {
-      if (form.id === null) {
-        const created = await api.createGateway(buildGatewayCreatePayload(form));
-        toast.success(t("gateways.createSuccess", { name: created.name }));
-      } else {
-        const updated = await api.updateGateway(form.id, buildGatewayPatchPayload(form));
-        toast.success(t("gateways.updateSuccess", { name: updated.name }));
-      }
-      setModalOpen(false);
-      await data.loadAll();
-    } catch (err) {
-      setModalError(err instanceof Error ? err.message : t("gateways.saveError"));
-    } finally {
-      setBusyKey(null);
-    }
-  }
+  const [protocolFilter, setProtocolFilter] = useState<'all' | UpstreamProtocol>('all');
+  const [search, setSearch] = useState('');
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingGateway, setEditingGateway] = useState<GatewayDTO | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<GatewayDTO | null>(null);
+  const [conflictDialog, setConflictDialog] = useState<{
+    title: string;
+    description: string;
+    blockingItems: BlockingItemLink[];
+  } | null>(null);
 
-  async function handleProbe(gw: GatewayDTO) {
-    setBusyKey(`probe-${gw.id}`);
-    try {
-      const res = await api.probeGateway(gw.id, resolveProbeInput(probeNodeId));
-      setProbeMap((prev) => ({ ...prev, [gw.id]: res }));
-      if (res.ok) {
-        toast.success(
-          t("gateways.probeOkNotice", {
-            rtt: formatRtt(res.rtt_ms),
-            ip: res.egress_ip || "—"
-          })
-        );
-      } else {
-        toast.warning(t("gateways.probeFailNotice", { error: res.error || "failed" }));
-      }
-      await data.loadAll();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("gateways.probeError"));
-    } finally {
-      setBusyKey(null);
-    }
-  }
+  const { preferences: probePrefs } = useProbePreferences();
+  const gatewaysQuery = useQuery(gatewaysQueries.list());
+  const chainsQuery = useQuery(chainsQueries.list());
+  const enabledNodesQuery = useQuery(nodesQueries.list(true));
 
-  async function handleProbeAll(targets: GatewayDTO[]) {
-    if (targets.length === 0) {
-      return;
+  const enabledNodes = useMemo(() => enabledNodesQuery.data?.items ?? [], [enabledNodesQuery.data]);
+  const directProbe = useDirectGatewayProbe(enabledNodes, !enabledNodesQuery.isPending);
+  const activeProbeNodeLabel = useMemo(() => {
+    if (probePrefs.nodeId !== null) {
+      const match = enabledNodes.find((n) => n.id === probePrefs.nodeId);
+      if (match) return match.name;
     }
-    setProbingAll(true);
-    try {
-      const { okCount, failCount } = await runGatewayBatchProbe(
-        api,
-        targets,
-        probeNodeId,
-        setBusyKey,
-        (gwId, res) => setProbeMap((prev) => ({ ...prev, [gwId]: res }))
+    return t('gateways.probeSettingsAutoShort');
+  }, [enabledNodes, probePrefs.nodeId, t]);
+
+  const deleteMutation = useDeleteGatewayMutation({
+    onSuccess: (gw) => {
+      setDeleteTarget(null);
+      toast({ severity: 'success', title: t('gateways.toastDeleted', { name: gw.name }) });
+    },
+    onConflict: (gw, errorMessage) => {
+      setDeleteTarget(null);
+      const blockingItems = findBlockingChainsForGateway(
+        chainsQuery.data?.items ?? [],
+        gw.id,
+        t('common.enabled'),
+        t('common.disabled'),
       );
-      if (failCount === 0) {
-        toast.success(t("gateways.probeAllOk", { ok: okCount, total: targets.length }));
-      } else {
-        toast.warning(t("gateways.probeAllPartial", { ok: okCount, failed: failCount }));
-      }
-      await data.loadAll();
-    } finally {
-      setBusyKey(null);
-      setProbingAll(false);
-    }
-  }
+      setConflictDialog({
+        title: t('gateways.conflictTitle'),
+        description: errorMessage,
+        blockingItems,
+      });
+    },
+    onError: (msg) => {
+      setDeleteTarget(null);
+      toast({
+        severity: 'error',
+        title: t('gateways.toastDeleteFailed'),
+        description: msg || t('gateways.toastDeleteFailedDesc'),
+      });
+    },
+  });
 
-  async function handleCopyEndpoint(gw: GatewayDTO) {
-    const endpoint = formatGatewayEndpoint(gw);
-    if (endpoint === "—") {
-      return;
-    }
-    const ok = await copyTextToClipboard(endpoint);
-    if (ok) {
-      toast.success(t("common.copied", { label: endpoint }));
-    } else {
-      toast.error(t("common.copyFailed"));
-    }
-  }
+  const allGateways = useMemo(() => gatewaysQuery.data?.items ?? [], [gatewaysQuery.data]);
+  const filteredGateways = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return allGateways.filter((gw) => {
+      if (protocolFilter !== 'all' && gw.protocol !== protocolFilter) return false;
+      if (!q) return true;
+      return (
+        gw.name.toLowerCase().includes(q) ||
+        (gw.summary?.host ?? '').toLowerCase().includes(q) ||
+        (gw.summary?.sni ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [allGateways, protocolFilter, search]);
 
-  async function handleDelete(gw: GatewayDTO) {
-    setBusyKey(`del-${gw.id}`);
-    try {
-      await api.deleteGateway(gw.id);
-      toast.success(t("gateways.deleteSuccess", { name: gw.name }));
-      await data.loadAll();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("gateways.deleteError"));
-    } finally {
-      setBusyKey(null);
-    }
-  }
-
-  return {
-    busyKey,
-    probingAll,
-    probeNodeId,
-    setProbeNodeId,
-    probeMap,
-    modalOpen,
-    setModalOpen,
-    form,
-    setForm,
-    modalError,
-    setModalError,
-    handleSave,
-    handleProbe,
-    handleProbeAll,
-    handleCopyEndpoint,
-    handleDelete
+  const handleOpenAdd = () => {
+    setEditingGateway(null);
+    setFormOpen(true);
   };
-}
-
-export function GatewaysPage({
-  api,
-  initialGateways,
-  initialNodes,
-  initialModalOpen = false,
-  initialEditingGateway = null
-}: GatewaysPageProps) {
-  const { t } = useI18n();
-  const data = useGatewaysData(api, initialGateways, initialNodes);
-  const act = useGatewaysActions(api, data, initialModalOpen, initialEditingGateway);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [pendingDeleteGateway, setPendingDeleteGateway] = useState<GatewayDTO | null>(null);
-
-  const visibleGateways = useMemo(
-    () => filterGateways(data.gateways, searchQuery),
-    [data.gateways, searchQuery]
-  );
 
   return (
-    <div className="wg-ops-stack">
-      <GatewaysTableSection
-        gateways={visibleGateways}
-        totalCount={data.gateways.length}
-        nodes={data.nodes}
-        searchQuery={searchQuery}
-        probeNodeId={act.probeNodeId}
-        probeMap={act.probeMap}
-        loading={data.loading}
-        probingAll={act.probingAll}
-        busyKey={act.busyKey}
-        onSearchChange={setSearchQuery}
-        onProbeNodeChange={act.setProbeNodeId}
-        onProbeAll={() => void act.handleProbeAll(visibleGateways)}
-        onRefresh={() => void data.loadAll()}
-        onCreate={() => {
-          act.setForm(emptyGatewayForm());
-          act.setModalError(null);
-          act.setModalOpen(true);
-        }}
-        onProbe={(gw) => void act.handleProbe(gw)}
-        onCopyEndpoint={(gw) => void act.handleCopyEndpoint(gw)}
+    <div className="flex flex-col gap-5">
+      <SubHeaderStrip
+        title={t('gateways.title')}
+        freshness={t('gateways.freshness', { count: allGateways.length })}
+        actions={
+          <Button variant="primary" size="md" leftIcon={<Plus size={16} />} onClick={handleOpenAdd}>
+            {t('gateways.add')}
+          </Button>
+        }
+      />
+
+      <GatewaysTable
+        gateways={filteredGateways}
+        totalCount={allGateways.length}
+        loading={gatewaysQuery.isLoading}
+        error={gatewaysQuery.error instanceof Error ? gatewaysQuery.error.message : null}
+        onRetry={() => void gatewaysQuery.refetch()}
+        protocolFilter={protocolFilter}
+        onProtocolFilterChange={setProtocolFilter}
+        search={search}
+        onSearchChange={setSearch}
+        probingIds={directProbe.probingIds}
+        probeErrorsById={directProbe.probeErrorsById}
+        probeNodeLabel={activeProbeNodeLabel}
+        onAdd={handleOpenAdd}
+        onProbe={(gw) => void directProbe.runProbe(gw)}
         onEdit={(gw) => {
-          act.setForm(gatewayToFormState(gw));
-          act.setModalError(null);
-          act.setModalOpen(true);
+          setEditingGateway(gw);
+          setFormOpen(true);
         }}
-        onDelete={setPendingDeleteGateway}
+        onDelete={setDeleteTarget}
       />
 
-      <GatewayFormModal
-        open={act.modalOpen}
-        form={act.form}
-        saving={act.busyKey === "save-gw"}
-        modalError={act.modalError}
-        onChange={act.setForm}
-        onClose={() => {
-          act.setModalError(null);
-          act.setModalOpen(false);
+      <GatewayFormDrawer open={formOpen} onOpenChange={setFormOpen} editingGateway={editingGateway} />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(next) => {
+          if (!next) setDeleteTarget(null);
         }}
-        onSubmit={(event) => void act.handleSave(event)}
+        variant="destructive"
+        title={
+          deleteTarget
+            ? t('gateways.deleteTitle', { name: deleteTarget.name })
+            : t('gateways.deleteTitleFallback')
+        }
+        description={t('gateways.deleteDescription')}
+        confirmLabel={t('gateways.deleteConfirm')}
+        loading={deleteMutation.isPending}
+        onConfirm={() => {
+          if (deleteTarget) deleteMutation.mutate(deleteTarget);
+        }}
       />
 
-      <ConfirmModal
-        open={pendingDeleteGateway !== null}
-        title={t("gateways.deleteConfirmTitle")}
-        message={
-          pendingDeleteGateway
-            ? t("gateways.deleteConfirmMessage", { name: pendingDeleteGateway.name })
-            : ""
-        }
-        busy={
-          pendingDeleteGateway !== null && act.busyKey === `del-${pendingDeleteGateway.id}`
-        }
-        onClose={() => setPendingDeleteGateway(null)}
-        onConfirm={() =>
-          void executeConfirmedDelete(
-            pendingDeleteGateway,
-            () => setPendingDeleteGateway(null),
-            act.handleDelete
-          )
-        }
+      <ConfirmDialog
+        open={Boolean(conflictDialog)}
+        onOpenChange={(next) => {
+          if (!next) setConflictDialog(null);
+        }}
+        variant="conflict-409"
+        title={conflictDialog?.title ?? t('gateways.conflictFallbackTitle')}
+        description={conflictDialog?.description ?? ''}
+        blockingItemsHeading={t('common.dialog.blockingDeletion')}
+        blockingItems={conflictDialog?.blockingItems}
+        confirmLabel={t('common.close')}
+        closeLabel={t('common.dialog.closeAria')}
       />
     </div>
   );

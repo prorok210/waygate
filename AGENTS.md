@@ -13,7 +13,7 @@
 - `make help` — список доступных команд.
 - `make web-install` — установка npm-зависимостей `web/` (`npm ci`).
 - `make web-build` — сборка production TypeScript SPA в `web/dist` (при отсутствии `web/node_modules` предварительно запускает `npm --prefix web ci`).
-- `make web-check` — при отсутствии `web/node_modules` запускает `npm --prefix web ci`, затем последовательно выполняет `lint`, `format:check`, `api:check`, `typecheck` (включая `e2e/tsconfig.json`), `test` (Vitest) и `build` (собирает `web/dist` для `go:embed`).
+- `make web-check` — при отсутствии `web/node_modules` запускает `npm --prefix web ci`, затем последовательно выполняет `lint`, `format:check`, `tokens:check`, `api:check`, `typecheck` (включая `e2e/tsconfig.json`), `test` (Vitest) и `build` (собирает `web/dist` для `go:embed`).
 - `make web-e2e` — Playwright Chromium UI/UX E2E-тесты против собранного `bin/waygated` (зависит от `build`).
 - `make lint` — `golangci-lint run ./...` (через `tools/go.mod`) и дополнительно `golangci-lint run --build-tags embedweb ./...` при наличии `web/dist/index.html`.
 - `make test` — `gofmt`, `go vet ./...` и `go test -race ./...` (без сети), а при наличии `web/dist/index.html` — дополнительно `go vet -tags embedweb` и `go test -tags embedweb -race` для `./web`, `./internal/server` и `./cmd/waygated`.
@@ -24,7 +24,7 @@
 - `make gitleaks` — сканирование всей Git-истории (`gitleaks git --log-opts=--all --redact --no-banner .`).
 - `make check` — единый локальный гейт (`web-check` + `lint` + `test` + `gitleaks`).
 - `make hooks` — установка локального `pre-commit` hook (запрещает прямые коммиты в `main` и прогоняет `gitleaks protect --staged`).
-- `make clean` — удаление `bin/`, `dist/`, `web/dist/`, `web/coverage/`, `web/test-results/`, `web/playwright-report/`, `coverage.out` и `coverage.html`.
+- `make clean` — удаление `bin/`, `dist/`, `web/dist/`, `web/coverage/`, `web/test-results/`, `web/playwright-report/`, `web/.verify/`, `web/storybook-static/`, `coverage.out` и `coverage.html`.
 
 ## Ветки, PR и ревью
 

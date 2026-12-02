@@ -1,7 +1,19 @@
 {
-  "extends": "../tsconfig.json",
   "compilerOptions": {
-    "types": ["node"]
+    "target": "ES2023",
+    "lib": ["ES2023", "DOM"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "types": ["node"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "skipLibCheck": true
   },
-  "include": ["../playwright.config.ts", "./**/*.ts"]
+  "include": ["./**/*.ts", "../playwright.config.ts"]
 }

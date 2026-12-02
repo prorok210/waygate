@@ -20,10 +20,11 @@ web-build: ## Build production TypeScript SPA into web/dist
 	@if [ ! -d web/node_modules ]; then $(NPM) --prefix web ci; fi
 	$(NPM) --prefix web run build
 
-web-check: ## Run Web UI lint, format check, OpenAPI drift check, typecheck, tests, and build
+web-check: ## Run Web UI lint, format check, design-token check, OpenAPI drift check, typecheck, tests, and build
 	@if [ ! -d web/node_modules ]; then $(NPM) --prefix web ci; fi
 	$(NPM) --prefix web run lint
 	$(NPM) --prefix web run format:check
+	$(NPM) --prefix web run tokens:check
 	$(NPM) --prefix web run api:check
 	$(NPM) --prefix web run typecheck
 	$(NPM) --prefix web run test
@@ -98,4 +99,4 @@ hooks: ## Install local pre-commit hook (blocks direct commits to main + runs gi
 	echo "Installed pre-commit hook at $$hook_path"
 
 clean: ## Remove generated binaries, build outputs, and coverage reports
-	rm -rf bin dist web/dist web/coverage web/test-results web/playwright-report coverage.out coverage.html
+	rm -rf bin dist web/dist web/coverage web/test-results web/playwright-report web/.verify web/storybook-static coverage.out coverage.html

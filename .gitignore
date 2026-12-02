@@ -11,6 +11,8 @@ coverage.html
 web/coverage/
 web/test-results/
 web/playwright-report/
+web/.verify/
+web/storybook-static/
 
 # Local runtime state & secrets (never commit)
 *.db

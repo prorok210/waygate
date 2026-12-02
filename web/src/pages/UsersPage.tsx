@@ -1,748 +1,367 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import "../styles-users.css";
-import type { WaygateApiClient } from "../api/client";
-import type {
-  ChainDTO,
-  SubscriptionDTO,
-  SubscriptionStatus,
-  UserDTO,
-  UserStatus,
-  UserSubscriptionDTO
-} from "../api/types";
-import { ConfirmModal } from "../components/ConfirmModal";
-import { executeConfirmedDelete } from "../components/confirmHelpers";
-import { PlusIcon, RefreshIcon } from "../components/Icons";
-import { useToast } from "../components/toastContext";
-import { useSyncWarningToast } from "../hooks/useSyncWarningToast";
-import { useI18n } from "../i18n";
-import { addDaysISO, copyTextToClipboard } from "../utils/format";
+import { useQuery } from '@tanstack/react-query';
+import { Link, useNavigate } from '@tanstack/react-router';
+import type { UserDTO } from '@/api/types';
+import { cn } from '@/common/cn';
 import {
-  buildCreateUserPayload,
-  buildPatchUserPayload,
-  buildSubscriptionCreatePayload,
-  buildSubscriptionPatchPayload,
-  emptySubscriptionForm,
-  emptyUserAccountForm,
-  filterUsersAndSubscriptions,
-  subscriptionToFormState,
-  userAccountToFormState,
-  type SubFormatKey,
-  type SubscriptionFormState,
-  type UserAccountFormState,
-  type UsersViewMode
-} from "./usersHelpers";
+  Button,
+  DataTable,
+  EmptyState,
+  NavUsers,
+  Plus,
+  StatusBadge,
+  SubHeaderStrip,
+  TextInput,
+  TwoLineEntityCell,
+} from '@/common/ui';
+import type { DataTableColumn } from '@/common/ui';
+import { useDataTableLabels, useI18n, useStatusLabel } from '@/i18n';
+import { chainsQueries } from '@/modules/chains';
+import { nodesQueries } from '@/modules/nodes';
+import { QuotaDisplay, SubscriptionDeliveryDrawer, SubscriptionFormDrawer } from '@/modules/subscriptions';
 import {
-  ExtendSubscriptionModal,
-  SubscriptionFormModal,
-  SubscriptionLinksModal,
-  UserAccountModal
-} from "./UsersModals";
-import {
-  AllSubscriptionsTable,
-  UsersByUserTable,
-  UsersFilterBar,
-  UsersKpiStrip
-} from "./UsersSections";
+  UserFormDrawer,
+  UserIpActivityCell,
+  buildUserIpActivity,
+  formatUserSubtitle,
+  useUsersPage,
+} from '@/modules/users';
+import type { UserStatusFilter } from '@/modules/users';
 
-interface UsersPageProps {
-  api: WaygateApiClient;
-  initialUsers?: UserDTO[];
-  initialSubscriptions?: SubscriptionDTO[];
-  initialChains?: ChainDTO[];
-  initialViewMode?: UsersViewMode;
-  initialExpandedUserIds?: number[];
-  initialLinksModal?: {
-    subscription: SubscriptionDTO;
-    data: UserSubscriptionDTO;
-  } | null;
-  initialEditingSub?: SubscriptionDTO | null;
-  initialUserModalOpen?: boolean;
-}
-
-function useUsersData(props: UsersPageProps) {
+export function UsersPage() {
   const { t } = useI18n();
-  const toast = useToast();
-  const { api, initialUsers, initialSubscriptions, initialChains } = props;
-  const [users, setUsers] = useState<UserDTO[]>(initialUsers ?? []);
-  const [subscriptions, setSubscriptions] = useState<SubscriptionDTO[]>(
-    initialSubscriptions ?? []
-  );
-  const [chains, setChains] = useState<ChainDTO[]>(initialChains ?? []);
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [loading, setLoading] = useState(false);
+  const navigate = useNavigate();
+  const statusLabel = useStatusLabel();
+  const tableLabels = useDataTableLabels();
+  const page = useUsersPage();
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
-    toast.dismiss("users-load");
-    try {
-      const [usersRes, subsRes, chainsRes] = await Promise.all([
-        api.listUsers(),
-        api.listSubscriptions(),
-        api.listChains()
-      ]);
-      setUsers(usersRes.items);
-      setSubscriptions(subsRes.items);
-      setChains(chainsRes.items);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("users.loadError"), {
-        id: "users-load"
-      });
-    } finally {
-      setLoading(false);
-    }
-  }, [api, t, toast]);
+  const needsChains = page.userFormState.open || page.subFormState.open || page.activeSubId !== null;
+  const chainsQuery = useQuery({
+    ...chainsQueries.list(),
+    enabled: needsChains,
+    retry: false,
+  });
+  const nodesQuery = useQuery({
+    ...nodesQueries.list(),
+    enabled: page.activeSubId !== null,
+    retry: false,
+  });
 
-  useEffect(() => {
-    if (initialUsers || initialSubscriptions) {
-      return;
-    }
-    let cancelled = false;
-    void (async () => {
-      try {
-        const [usersRes, subsRes, chainsRes] = await Promise.all([
-          api.listUsers(),
-          api.listSubscriptions(),
-          api.listChains()
-        ]);
-        if (!cancelled) {
-          setUsers(usersRes.items);
-          setSubscriptions(subsRes.items);
-          setChains(chainsRes.items);
-          toast.dismiss("users-load");
-        }
-      } catch (err) {
-        if (!cancelled) {
-          toast.error(err instanceof Error ? err.message : t("users.loadError"), {
-            id: "users-load"
-          });
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [api, initialSubscriptions, initialUsers, t, toast]);
-
-  const { filteredSubscriptions, subsByUserId, filteredUsers } = useMemo(
-    () => filterUsersAndSubscriptions(users, subscriptions, search, statusFilter),
-    [search, statusFilter, subscriptions, users]
-  );
-
-  return {
-    users,
-    subscriptions,
-    chains,
-    search,
-    setSearch,
-    statusFilter,
-    setStatusFilter,
-    loading,
-    loadAll,
-    filteredSubscriptions,
-    subsByUserId,
-    filteredUsers
-  };
-}
-
-function useSubscriptionLinksModal(
-  api: WaygateApiClient,
-  subscriptions: SubscriptionDTO[],
-  initialLinksModal?: UsersPageProps["initialLinksModal"]
-) {
-  const { t } = useI18n();
-  const toast = useToast();
-  const [linksModalSub, setLinksModalSub] = useState<SubscriptionDTO | null>(
-    initialLinksModal?.subscription ?? null
-  );
-  const [linksData, setLinksData] = useState<UserSubscriptionDTO | null>(
-    initialLinksModal?.data ?? null
-  );
-  const [linksLoading, setLinksLoading] = useState(false);
-  const [linksTab, setLinksTab] = useState<SubFormatKey>("vless");
-
-  const activeLinksSub = useMemo(() => {
-    if (!linksModalSub) {
-      return null;
-    }
-    return subscriptions.find((s) => s.id === linksModalSub.id) ?? linksModalSub;
-  }, [linksModalSub, subscriptions]);
-
-  async function handleOpenLinks(sub: SubscriptionDTO) {
-    setLinksModalSub(sub);
-    setLinksData(null);
-    setLinksTab("vless");
-    setLinksLoading(true);
-    try {
-      setLinksData(await api.getSubscriptionLinks(sub.id));
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("users.subLoadError"));
-    } finally {
-      setLinksLoading(false);
-    }
-  }
-
-  return {
-    linksModalSub: activeLinksSub,
-    setLinksModalSub,
-    linksData,
-    setLinksData,
-    linksLoading,
-    linksTab,
-    setLinksTab,
-    handleOpenLinks
-  };
-}
-
-type PendingUsersDelete =
-  { kind: "user"; user: UserDTO } | { kind: "sub"; sub: SubscriptionDTO };
-
-function useExtendSubscriptionModal(api: WaygateApiClient, loadAll: () => Promise<void>) {
-  const { t } = useI18n();
-  const toast = useToast();
-  const [extendTarget, setExtendTarget] = useState<SubscriptionDTO | null>(null);
-  const [extendDays, setExtendDays] = useState("30");
-  const [extending, setExtending] = useState(false);
-  const [extendError, setExtendError] = useState<string | null>(null);
-
-  function openExtendModal(sub: SubscriptionDTO) {
-    setExtendTarget(sub);
-    setExtendDays("30");
-    setExtendError(null);
-  }
-
-  async function handleSubmitExtend(event: FormEvent) {
-    event.preventDefault();
-    if (!extendTarget) {
-      return;
-    }
-    const days = Number(extendDays);
-    if (!Number.isInteger(days) || days <= 0 || days > 3650) {
-      return;
-    }
-    setExtending(true);
-    setExtendError(null);
-    try {
-      await api.updateSubscription(extendTarget.id, {
-        expire_at: addDaysISO(extendTarget.expire_at, days),
-        status: extendTarget.status === "expired" ? "active" : extendTarget.status
-      });
-      toast.success(
-        days === 30
-          ? t("users.subExtended", { name: extendTarget.name })
-          : t("users.subExtendedDays", { name: extendTarget.name, days })
-      );
-      setExtendTarget(null);
-      await loadAll();
-    } catch (err) {
-      setExtendError(err instanceof Error ? err.message : t("users.extendError"));
-    } finally {
-      setExtending(false);
-    }
-  }
-
-  return {
-    extendTarget,
-    setExtendTarget,
-    extendDays,
-    setExtendDays,
-    extending,
-    extendError,
-    setExtendError,
-    openExtendModal,
-    handleSubmitExtend
-  };
-}
-
-function useUsersActionHandlers(
-  api: WaygateApiClient,
-  loadAll: () => Promise<void>,
-  onOpenUserModal: (form: UserAccountFormState) => void,
-  onOpenSubModal: (form: SubscriptionFormState) => void,
-  onOpenLinks: (sub: SubscriptionDTO) => Promise<void>,
-  onOpenExtend: (sub: SubscriptionDTO) => void,
-  onRequestDelete: (target: PendingUsersDelete) => void,
-  setDeleting: (busy: boolean) => void
-) {
-  const { t } = useI18n();
-  const toast = useToast();
-
-  async function runAction(action: () => Promise<unknown>, okMsg: string, errMsg: string) {
-    try {
-      await action();
-      toast.success(okMsg);
-      await loadAll();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : errMsg);
-    }
-  }
-
-  async function executeDeleteTarget(target: PendingUsersDelete) {
-    setDeleting(true);
-    try {
-      if (target.kind === "user") {
-        await runAction(
-          () => api.deleteUser(target.user.id),
-          t("users.userDeleted", { name: target.user.username }),
-          t("users.deleteError")
-        );
-      } else {
-        await runAction(
-          () => api.deleteSubscription(target.sub.id),
-          t("users.subDeleted", { name: target.sub.name }),
-          t("users.deleteError")
-        );
-      }
-    } finally {
-      setDeleting(false);
-    }
-  }
-
-  const userHandlers = {
-    onAddSubForUser: (user: UserDTO) => onOpenSubModal(emptySubscriptionForm(user.id)),
-    onEditUser: (user: UserDTO) => onOpenUserModal(userAccountToFormState(user)),
-    onToggleUserStatus: (user: UserDTO) => {
-      const nextStatus: UserStatus = user.status === "disabled" ? "active" : "disabled";
-      void runAction(
-        () => api.updateUser(user.id, { status: nextStatus }),
-        t("users.userToggled", {
-          name: user.username,
-          state: nextStatus === "active" ? t("common.enabled") : t("common.disabled")
-        }),
-        t("users.toggleError")
-      );
-    },
-    onDeleteUser: (user: UserDTO) => onRequestDelete({ kind: "user", user })
-  };
-
-  const subHandlers = {
-    onOpenLinks: (sub: SubscriptionDTO) => void onOpenLinks(sub),
-    onCopyUrl: (url: string, label: string) =>
-      void copyTextToClipboard(url).then((ok) =>
-        ok
-          ? toast.success(t("common.copied", { label }))
-          : toast.warning(t("common.copyFailed"))
-      ),
-    onEditSub: (sub: SubscriptionDTO) => onOpenSubModal(subscriptionToFormState(sub)),
-    onExtendSub: (sub: SubscriptionDTO) => onOpenExtend(sub),
-    onResetTraffic: (sub: SubscriptionDTO) =>
-      void runAction(
-        () =>
-          api.updateSubscription(sub.id, {
-            reset_traffic: true,
-            status: sub.status === "limited" ? "active" : sub.status
-          }),
-        t("users.subTrafficReset", { name: sub.name }),
-        t("users.resetError")
-      ),
-    onToggleSubStatus: (sub: SubscriptionDTO) => {
-      const nextStatus: SubscriptionStatus = sub.status === "disabled" ? "active" : "disabled";
-      void runAction(
-        () => api.updateSubscription(sub.id, { status: nextStatus }),
-        t("users.subToggled", {
-          name: sub.name,
-          state: nextStatus === "active" ? t("common.enabled") : t("common.disabled")
-        }),
-        t("users.toggleError")
-      );
-    },
-    onRotateToken: (sub: SubscriptionDTO) =>
-      void runAction(
-        () => api.rotateSubscriptionToken(sub.id),
-        t("users.subTokenRotated", { name: sub.name }),
-        t("users.rotateError")
-      ),
-    onDeleteSub: (sub: SubscriptionDTO) => onRequestDelete({ kind: "sub", sub })
-  };
-
-  return { userHandlers, subHandlers, executeDeleteTarget };
-}
-
-function UsersHeaderBar({
-  shownCount,
-  totalCount,
-  viewMode,
-  loading,
-  onViewModeChange,
-  onRefresh,
-  onNewSub,
-  onNewUser
-}: {
-  shownCount: number;
-  totalCount: number;
-  viewMode: UsersViewMode;
-  loading: boolean;
-  onViewModeChange: (mode: UsersViewMode) => void;
-  onRefresh: () => void;
-  onNewSub: () => void;
-  onNewUser: () => void;
-}) {
-  const { t } = useI18n();
-  return (
-    <div className="wg-users-card-head">
-      <div>
-        <h2 className="wg-card-title">{t("users.title")}</h2>
-        <p className="wg-card-subtitle">
-          {t("users.subtitle", { shown: shownCount, total: totalCount })}
-        </p>
-      </div>
-      <div className="wg-btn-group">
-        <div className="wg-segmented" role="group" aria-label={t("users.viewModeLabel")}>
-          <button
-            type="button"
-            className={viewMode === "by-user" ? "is-active" : ""}
-            aria-pressed={viewMode === "by-user"}
-            onClick={() => onViewModeChange("by-user")}
+  const columns: DataTableColumn<UserDTO>[] = [
+    {
+      key: 'user',
+      header: t('users.columns.user'),
+      renderCell: (user) => {
+        const subtitle = formatUserSubtitle(user.display_name, user.telegram_id);
+        return (
+          <div
+            className="min-w-0"
+            onClick={(e) => {
+              if (e.target instanceof Element && e.target.closest('a,button,input,select,textarea')) {
+                e.stopPropagation();
+              }
+            }}
           >
-            {t("users.viewByUser")}
-          </button>
-          <button
-            type="button"
-            className={viewMode === "all-subscriptions" ? "is-active" : ""}
-            aria-pressed={viewMode === "all-subscriptions"}
-            onClick={() => onViewModeChange("all-subscriptions")}
-          >
-            {t("users.viewAllSubs")}
-          </button>
+            {subtitle ? (
+              <TwoLineEntityCell title={user.username} subtitle={subtitle} to={`/users/${user.id}`} />
+            ) : (
+              <Link
+                to="/users/$id"
+                params={{ id: String(user.id) }}
+                translate="no"
+                className="type-table truncate text-fg hover:text-accent-signal hover:underline"
+              >
+                {user.username}
+              </Link>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      key: 'status',
+      header: t('users.columns.status'),
+      renderCell: (user) => <StatusBadge variant={user.status} label={statusLabel(user.status)} />,
+    },
+    {
+      key: 'subs',
+      header: t('users.columns.subs'),
+      renderCell: (user) => (
+        <span className="type-mono-sm whitespace-nowrap text-fg">
+          {t('users.activeSubsRatio', {
+            active: user.active_subscriptions_count,
+            total: user.subscriptions_count,
+          })}
+        </span>
+      ),
+    },
+    {
+      key: 'traffic',
+      header: t('users.columns.totalTraffic'),
+      renderCell: (user) => (
+        <div className="min-w-[160px]">
+          <QuotaDisplay
+            usedBytes={user.total_traffic_used_bytes}
+            limitBytes={user.total_traffic_limit_bytes}
+          />
         </div>
-        <button
-          type="button"
-          className="wg-btn wg-btn-sm"
-          disabled={loading}
-          onClick={onRefresh}
+      ),
+    },
+    {
+      key: 'ip_activity',
+      header: t('users.columns.ipActivity'),
+      renderCell: (user) => (
+        <UserIpActivityCell entries={buildUserIpActivity(user, page.subsByUserId.get(user.id))} />
+      ),
+    },
+    {
+      key: 'actions',
+      header: t('users.columns.actions'),
+      align: 'right',
+      renderCell: (user) => (
+        <div className="flex flex-nowrap items-center justify-end gap-1.5">
+          <Button
+            variant="secondary"
+            size="sm"
+            className="whitespace-nowrap"
+            leftIcon={<Plus size={12} />}
+            onClick={(e) => {
+              e.stopPropagation();
+              page.setSubFormState({
+                open: true,
+                mode: 'create',
+                defaultUserId: user.id,
+                subscription: null,
+              });
+            }}
+          >
+            {t('users.addSubscriptionRow')}
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            className="whitespace-nowrap"
+            onClick={(e) => {
+              e.stopPropagation();
+              page.setUserFormState({ open: true, mode: 'edit', user });
+            }}
+          >
+            {t('common.edit')}
+          </Button>
+        </div>
+      ),
+    },
+  ];
+
+  const statusTabs: ReadonlyArray<{ value: UserStatusFilter; label: string; count: number }> = [
+    { value: '', label: t('common.all'), count: page.allUsers.length },
+    { value: 'active', label: t('common.active'), count: page.activeCount },
+    { value: 'disabled', label: t('common.disabled'), count: page.disabledCount },
+  ];
+
+  const toolbar = (
+    <div className="flex w-full flex-wrap items-center justify-between gap-2.5">
+      <TextInput
+        aria-label={t('users.searchLabel')}
+        name="user-search"
+        spellCheck={false}
+        value={page.searchQueryParam}
+        placeholder={t('users.searchPlaceholder')}
+        className="h-9 w-full text-[0.8125rem] md:h-9 md:text-[0.8125rem] sm:w-64"
+        onChange={(e) => page.setSearch(e.target.value)}
+      />
+
+      <div className="flex flex-wrap items-center gap-2">
+        <div
+          role="group"
+          aria-label={t('users.statusFilterLabel')}
+          className="flex flex-wrap items-center gap-1.5"
         >
-          <RefreshIcon size={14} />
-          {t("common.refresh")}
-        </button>
-        <button type="button" className="wg-btn wg-btn-sm" onClick={onNewSub}>
-          <PlusIcon size={14} />
-          {t("users.createSubscription")}
-        </button>
-        <button type="button" className="wg-btn wg-btn-primary wg-btn-sm" onClick={onNewUser}>
-          <PlusIcon size={14} />
-          {t("users.createUser")}
-        </button>
+          {statusTabs.map((tab) => {
+            const active = page.statusFilter === tab.value;
+            return (
+              <button
+                key={tab.value || 'all'}
+                type="button"
+                aria-pressed={active}
+                onClick={() => page.setStatusFilter(tab.value)}
+                className={cn(
+                  'waygate-touch-target inline-flex h-8 items-center rounded-full border px-3 text-[0.75rem] font-medium whitespace-nowrap transition-[background-color,border-color,color] duration-150 ease-out',
+                  active
+                    ? 'waygate-pill-active border-accent-signal/40 text-fg'
+                    : 'border-line-hairline bg-input text-fg-secondary hover:text-fg',
+                )}
+              >
+                {tab.label} ({tab.count})
+              </button>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
-}
-
-function useUserAndSubForms(
-  api: WaygateApiClient,
-  loadAll: () => Promise<void>,
-  initialUserModalOpen?: boolean,
-  initialEditingSub?: SubscriptionDTO | null
-) {
-  const { t } = useI18n();
-  const toast = useToast();
-  const [userModalOpen, setUserModalOpen] = useState(Boolean(initialUserModalOpen));
-  const [userForm, setUserForm] = useState<UserAccountFormState>(emptyUserAccountForm());
-  const [userModalError, setUserModalError] = useState<string | null>(null);
-  const [subModalOpen, setSubModalOpen] = useState(Boolean(initialEditingSub));
-  const [subForm, setSubForm] = useState<SubscriptionFormState>(
-    initialEditingSub ? subscriptionToFormState(initialEditingSub) : emptySubscriptionForm()
-  );
-  const [subModalError, setSubModalError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  async function handleSubmitUser(event: FormEvent) {
-    event.preventDefault();
-    setSaving(true);
-    setUserModalError(null);
-    try {
-      if (userForm.id === null) {
-        const created = await api.createUser(buildCreateUserPayload(userForm));
-        toast.success(t("users.userCreated", { name: created.username }));
-      } else {
-        const updated = await api.updateUser(userForm.id, buildPatchUserPayload(userForm));
-        toast.success(t("users.userUpdated", { name: updated.username }));
-      }
-      setUserModalOpen(false);
-      await loadAll();
-    } catch (err) {
-      setUserModalError(err instanceof Error ? err.message : t("users.userSaveError"));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function handleSubmitSub(event: FormEvent) {
-    event.preventDefault();
-    setSaving(true);
-    setSubModalError(null);
-    try {
-      if (subForm.id === null) {
-        const created = await api.createSubscription(buildSubscriptionCreatePayload(subForm));
-        toast.success(t("users.subCreated", { name: created.name }));
-      } else {
-        const updated = await api.updateSubscription(
-          subForm.id,
-          buildSubscriptionPatchPayload(subForm)
-        );
-        toast.success(t("users.subUpdated", { name: updated.name }));
-      }
-      setSubModalOpen(false);
-      await loadAll();
-    } catch (err) {
-      setSubModalError(err instanceof Error ? err.message : t("users.subSaveError"));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return {
-    userModalOpen,
-    setUserModalOpen,
-    userForm,
-    setUserForm,
-    userModalError,
-    setUserModalError,
-    subModalOpen,
-    setSubModalOpen,
-    subForm,
-    setSubForm,
-    subModalError,
-    setSubModalError,
-    saving,
-    handleSubmitUser,
-    handleSubmitSub
-  };
-}
-
-export function UsersPage(props: UsersPageProps) {
-  const { t } = useI18n();
-  const [pendingDelete, setPendingDelete] = useState<PendingUsersDelete | null>(null);
-  const [deleting, setDeleting] = useState(false);
-  const [viewMode, setViewMode] = useState<UsersViewMode>(props.initialViewMode ?? "by-user");
-  const [expandedUserIds, setExpandedUserIds] = useState<Set<number>>(
-    () => new Set(props.initialExpandedUserIds ?? [])
-  );
-  const data = useUsersData(props);
-
-  useSyncWarningToast(props.api);
-
-  const forms = useUserAndSubForms(
-    props.api,
-    data.loadAll,
-    props.initialUserModalOpen,
-    props.initialEditingSub
-  );
-  const linksModal = useSubscriptionLinksModal(
-    props.api,
-    data.subscriptions,
-    props.initialLinksModal
-  );
-  const extendModal = useExtendSubscriptionModal(props.api, data.loadAll);
-  const handlers = useUsersActionHandlers(
-    props.api,
-    data.loadAll,
-    (form) => {
-      forms.setUserForm(form);
-      forms.setUserModalError(null);
-      forms.setUserModalOpen(true);
-    },
-    (form) => {
-      forms.setSubForm(form);
-      forms.setSubModalError(null);
-      forms.setSubModalOpen(true);
-    },
-    linksModal.handleOpenLinks,
-    extendModal.openExtendModal,
-    setPendingDelete,
-    setDeleting
-  );
-
-  function handleToggleExpand(userId: number) {
-    setExpandedUserIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(userId)) {
-        next.delete(userId);
-      } else {
-        next.add(userId);
-      }
-      return next;
-    });
-  }
 
   return (
-    <>
-      <UsersPageBody
-        viewMode={viewMode}
-        expandedUserIds={expandedUserIds}
-        data={data}
-        forms={forms}
-        linksModal={linksModal}
-        extendModal={extendModal}
-        handlers={handlers}
-        onViewModeChange={setViewMode}
-        onToggleExpand={handleToggleExpand}
-      />
-      <ConfirmModal
-        open={pendingDelete !== null}
-        title={
-          pendingDelete?.kind === "user"
-            ? t("users.deleteUserConfirmTitle")
-            : t("users.deleteSubConfirmTitle")
-        }
-        message={
-          pendingDelete?.kind === "user"
-            ? t("users.deleteUserConfirmMessage", { name: pendingDelete.user.username })
-            : pendingDelete?.kind === "sub"
-              ? t("users.deleteSubConfirmMessage", {
-                  name: pendingDelete.sub.name,
-                  username: pendingDelete.sub.username
-                })
-              : ""
-        }
-        busy={deleting}
-        onClose={() => setPendingDelete(null)}
-        onConfirm={() =>
-          void executeConfirmedDelete(
-            pendingDelete,
-            () => setPendingDelete(null),
-            handlers.executeDeleteTarget
-          )
+    <div className="flex flex-col gap-5">
+      <SubHeaderStrip
+        title={t('users.title')}
+        freshness={t('users.freshness', { total: page.allUsers.length, active: page.activeCount })}
+        actions={
+          <Button
+            variant="primary"
+            size="md"
+            leftIcon={<Plus size={16} />}
+            onClick={() => page.setUserFormState({ open: true, mode: 'create', user: null })}
+          >
+            {t('users.newUser')}
+          </Button>
         }
       />
-    </>
-  );
-}
 
-function UsersPageBody({
-  viewMode,
-  expandedUserIds,
-  data,
-  forms,
-  linksModal,
-  extendModal,
-  handlers,
-  onViewModeChange,
-  onToggleExpand
-}: {
-  viewMode: UsersViewMode;
-  expandedUserIds: Set<number>;
-  data: ReturnType<typeof useUsersData>;
-  forms: ReturnType<typeof useUserAndSubForms>;
-  linksModal: ReturnType<typeof useSubscriptionLinksModal>;
-  extendModal: ReturnType<typeof useExtendSubscriptionModal>;
-  handlers: ReturnType<typeof useUsersActionHandlers>;
-  onViewModeChange: (mode: UsersViewMode) => void;
-  onToggleExpand: (userId: number) => void;
-}) {
-  const { t } = useI18n();
-  const toast = useToast();
-  const selectedSubId = linksModal.linksModalSub?.id ?? null;
+      <DataTable
+        variant="pill-list"
+        rows={page.filteredUsers}
+        columns={columns}
+        getRowKey={(u) => u.id}
+        labels={tableLabels}
+        loading={page.isLoading}
+        error={page.errorMessage}
+        onRetry={page.retryList}
+        isFiltered={page.isFiltered}
+        toolbar={toolbar}
+        onRowClick={(u) => void navigate({ to: '/users/$id', params: { id: String(u.id) } })}
+        renderMobileCard={(user) => {
+          const subtitle = formatUserSubtitle(user.display_name, user.telegram_id);
+          const ipEntries = buildUserIpActivity(user, page.subsByUserId.get(user.id));
+          return (
+            <div className="flex flex-col gap-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <Link
+                    to="/users/$id"
+                    params={{ id: String(user.id) }}
+                    translate="no"
+                    onClick={(e) => e.stopPropagation()}
+                    className="type-table truncate text-fg hover:text-accent-signal hover:underline"
+                  >
+                    {user.username}
+                  </Link>
+                  {subtitle ? (
+                    <span translate="no" className="type-mono-sm truncate text-fg-secondary">
+                      {subtitle}
+                    </span>
+                  ) : null}
+                </div>
+                <StatusBadge variant={user.status} label={statusLabel(user.status)} size="sm" />
+              </div>
 
-  return (
-    <div className="wg-users-page">
-      <UsersKpiStrip users={data.users} subscriptions={data.subscriptions} />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <UserIpActivityCell entries={ipEntries} />
+                <span className="type-mono-sm text-fg-secondary">
+                  {t('users.activeSubsRatio', {
+                    active: user.active_subscriptions_count,
+                    total: user.subscriptions_count,
+                  })}
+                </span>
+              </div>
 
-      <section className="wg-users-card" aria-label={t("users.title")}>
-        <UsersHeaderBar
-          shownCount={
-            viewMode === "by-user"
-              ? data.filteredUsers.length
-              : data.filteredSubscriptions.length
-          }
-          totalCount={viewMode === "by-user" ? data.users.length : data.subscriptions.length}
-          viewMode={viewMode}
-          loading={data.loading}
-          onViewModeChange={onViewModeChange}
-          onRefresh={() => void data.loadAll()}
-          onNewSub={() => {
-            forms.setSubForm(emptySubscriptionForm());
-            forms.setSubModalError(null);
-            forms.setSubModalOpen(true);
-          }}
-          onNewUser={() => {
-            forms.setUserForm(emptyUserAccountForm());
-            forms.setUserModalError(null);
-            forms.setUserModalOpen(true);
-          }}
-        />
-        <UsersFilterBar
-          search={data.search}
-          statusFilter={data.statusFilter}
-          onSearchChange={data.setSearch}
-          onStatusChange={data.setStatusFilter}
-        />
-        {viewMode === "by-user" ? (
-          <UsersByUserTable
-            users={data.filteredUsers}
-            subsByUserId={data.subsByUserId}
-            expandedUserIds={expandedUserIds}
-            selectedSubscriptionId={selectedSubId}
-            onToggleExpand={onToggleExpand}
-            userHandlers={handlers.userHandlers}
-            subHandlers={handlers.subHandlers}
+              <QuotaDisplay
+                usedBytes={user.total_traffic_used_bytes}
+                limitBytes={user.total_traffic_limit_bytes}
+              />
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={<Plus size={12} />}
+                  className="min-h-11 flex-1"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    page.setSubFormState({
+                      open: true,
+                      mode: 'create',
+                      defaultUserId: user.id,
+                      subscription: null,
+                    });
+                  }}
+                >
+                  {t('users.addSubscriptionRow')}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="min-h-11"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    page.setUserFormState({ open: true, mode: 'edit', user });
+                  }}
+                >
+                  {t('common.edit')}
+                </Button>
+              </div>
+            </div>
+          );
+        }}
+        emptyState={
+          <EmptyState
+            icon={<NavUsers size={20} />}
+            title={t('users.emptyTitle')}
+            description={t('users.emptyDescription')}
+            primaryAction={{
+              label: t('users.newUser'),
+              leftIcon: <Plus size={16} />,
+              onClick: () => page.setUserFormState({ open: true, mode: 'create', user: null }),
+            }}
           />
-        ) : (
-          <AllSubscriptionsTable
-            subscriptions={data.filteredSubscriptions}
-            selectedSubscriptionId={selectedSubId}
-            handlers={handlers.subHandlers}
-          />
-        )}
-      </section>
-
-      <UserAccountModal
-        open={forms.userModalOpen}
-        form={forms.userForm}
-        chains={data.chains}
-        saving={forms.saving}
-        modalError={forms.userModalError}
-        onChange={forms.setUserForm}
-        onClose={() => {
-          forms.setUserModalError(null);
-          forms.setUserModalOpen(false);
-        }}
-        onSubmit={(e) => void forms.handleSubmitUser(e)}
-      />
-      <SubscriptionFormModal
-        open={forms.subModalOpen}
-        form={forms.subForm}
-        users={data.users}
-        chains={data.chains}
-        saving={forms.saving}
-        modalError={forms.subModalError}
-        onChange={forms.setSubForm}
-        onClose={() => {
-          forms.setSubModalError(null);
-          forms.setSubModalOpen(false);
-        }}
-        onSubmit={(e) => void forms.handleSubmitSub(e)}
-      />
-      <ExtendSubscriptionModal
-        subscription={extendModal.extendTarget}
-        days={extendModal.extendDays}
-        saving={extendModal.extending}
-        modalError={extendModal.extendError}
-        onDaysChange={extendModal.setExtendDays}
-        onClose={() => {
-          extendModal.setExtendError(null);
-          extendModal.setExtendTarget(null);
-        }}
-        onSubmit={(e) => void extendModal.handleSubmitExtend(e)}
-      />
-      <SubscriptionLinksModal
-        subscription={linksModal.linksModalSub}
-        subData={linksModal.linksData}
-        loading={linksModal.linksLoading}
-        subTab={linksModal.linksTab}
-        onTabChange={linksModal.setLinksTab}
-        onCopy={(text, label) =>
-          void copyTextToClipboard(text).then((ok) =>
-            ok
-              ? toast.success(t("common.copied", { label }))
-              : toast.warning(t("common.copyFailed"))
-          )
         }
-        onExtend={(sub) => extendModal.openExtendModal(sub)}
-        onEdit={(sub) => handlers.subHandlers.onEditSub(sub)}
-        onClose={() => {
-          linksModal.setLinksModalSub(null);
-          linksModal.setLinksData(null);
+        filteredEmptyState={
+          <EmptyState
+            icon={<NavUsers size={20} />}
+            title={t('users.filteredEmptyTitle')}
+            description={t('users.filteredEmptyDescription')}
+            primaryAction={{
+              label: t('users.resetFilters'),
+              onClick: page.resetFilters,
+            }}
+          />
+        }
+      />
+
+      <UserFormDrawer
+        open={page.userFormState.open}
+        onOpenChange={(next) => page.setUserFormState((prev) => ({ ...prev, open: next }))}
+        mode={page.userFormState.mode}
+        user={page.userFormState.user}
+        chains={chainsQuery.data?.items}
+      />
+
+      <SubscriptionFormDrawer
+        open={page.subFormState.open}
+        onOpenChange={(next) => page.setSubFormState((prev) => ({ ...prev, open: next }))}
+        mode={page.subFormState.mode}
+        subscription={page.subFormState.subscription}
+        defaultUserId={page.subFormState.defaultUserId}
+        users={page.allUsers}
+        chains={chainsQuery.data?.items}
+        chainsLoading={chainsQuery.isLoading}
+      />
+
+      <SubscriptionDeliveryDrawer
+        open={page.activeSubId !== null}
+        onOpenChange={(next) => {
+          if (!next) page.closeDelivery();
         }}
+        subscriptionId={page.activeSubId}
+        chains={chainsQuery.data?.items}
+        nodes={nodesQuery.data?.items}
+        onEditSubscription={(sub) =>
+          page.setSubFormState({
+            open: true,
+            mode: 'edit',
+            defaultUserId: sub.user_id,
+            subscription: sub,
+          })
+        }
       />
     </div>
   );

@@ -1,6 +1,6 @@
-# 12 — Implementation & Frontend Architecture Contract (`web-v2/`)
+# 12 — Implementation & Frontend Architecture Contract (`web/`)
 
-**Scope Boundary:** On branch `feat/web-v2-ui-design`, all frontend implementation lives in `web-v2/` while legacy `web/`, `Makefile`, `web/embed.go`, Go packages, and CI workflows remain untouched until explicit cutover. `P01` (Public Subscription Portal) is **server-rendered by `waygated` (`internal/sub/html.go`)** and is **excluded from `web-v2/` SPA routes** (previewed only in `S17?tab=sub-page` via `<iframe sandbox="">`).
+**Scope Boundary:** The new frontend (developed in `web-v2/` on `feat/web-v2-ui-design` and promoted directly into `web/` for `go:embed`) replaces the legacy UI while keeping `web/embed*.go` intact. `P01` (Public Subscription Portal) is **server-rendered by `waygated` (`internal/sub/html.go`)** and is **excluded from `web/` SPA routes** (previewed only in `S17?tab=sub-page` via `<iframe sandbox="">`).
 
 **Ground Truth:** `AGENTS.md`, `docs/openapi.yaml`, `04-information-architecture.md`, `06-art-direction.md`, `07-design-system-plan.md`, `10-backend-to-ui-mapping.md`, `11-accessibility-and-responsive.md`.
 

@@ -1,19 +1,24 @@
-import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
-import { App } from "./App";
-import { applyTheme, detectInitialTheme } from "./utils/format";
-import "./styles.css";
-import "./styles-cores.css";
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import './styles/global.css';
+import { App } from './app/App';
 
-applyTheme(detectInitialTheme());
+async function bootstrap(): Promise<void> {
+  if (import.meta.env.VITE_API_MOCKS === 'on') {
+    const { startBrowserMocks } = await import('./app/mocks/browser');
+    await startBrowserMocks();
+  }
 
-const rootEl = document.getElementById("root");
-if (!rootEl) {
-  throw new Error("missing #root element");
+  const rootElement = document.getElementById('root');
+  if (!rootElement) {
+    throw new Error('Root mount element #root not found');
+  }
+
+  createRoot(rootElement).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  );
 }
 
-createRoot(rootEl).render(
-  <StrictMode>
-    <App />
-  </StrictMode>
-);
+void bootstrap();
