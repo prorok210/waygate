@@ -22,7 +22,7 @@ export const nodesEn = {
   colCore: 'Core',
   colEndpoints: 'Endpoints',
   colHealth: 'Health',
-  colMode: 'Config / Transport',
+  colMode: 'Transport',
   colActions: 'Actions',
   sync: 'Sync',
   restart: 'Restart',
@@ -182,8 +182,8 @@ export const nodesEn = {
     loadFailedFallback: 'Unable to reach control plane.',
     retry: 'Retry',
     freshness: 'Updated {{updated}} · mTLS {{addr}}',
-    configModeMeta: 'Config Mode: {{mode}} · Transport: {{transport}}',
   },
+  transport: { client: 'client', transit: 'transit', l4Passthrough: 'L4 · passthrough' },
   overview: {
     activeUsers: 'Active Users',
     coreVersion: 'Core {{version}}',

@@ -242,4 +242,47 @@ describe('SubscriptionsPage', () => {
     expect(within(table).getByText('laptop-main')).toBeInTheDocument();
     expect(within(table).getByText('mobile-edge')).toBeInTheDocument();
   });
+
+  it('renders SubscriptionChainsBadge with 0-chain muted pill and hover popover linking to /chains/:id', async () => {
+    const user = userEvent.setup();
+    const subsWithChains: SubscriptionDTO[] = [
+      { ...sampleSubs[0]!, id: 201, name: 'sub-unbound', chain_ids: [], chains: [] },
+      {
+        ...sampleSubs[0]!,
+        id: 202,
+        name: 'sub-bound',
+        chain_ids: [4, 9],
+        chains: [
+          {
+            chain_id: 4,
+            chain_name: 'eu-direct-01',
+            chain_label: 'EU',
+            client_uuid: '12345678-aaaa-4bbb-8ccc-dddddddddddd',
+          },
+          {
+            chain_id: 9,
+            chain_name: 'us-relay-02',
+            chain_label: 'US',
+            client_uuid: '87654321-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+          },
+        ],
+      },
+    ];
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: subsWithChains });
+
+    renderPage('/subscriptions');
+
+    const table = await screen.findByRole('table');
+    const unboundRow = within(table).getByText('sub-unbound').closest('tr')!;
+    expect(within(unboundRow).getByTestId('subscription-chains-empty')).toHaveTextContent('0 chains');
+
+    const boundRow = within(table).getByText('sub-bound').closest('tr')!;
+    const trigger = within(boundRow).getByRole('button', { name: '2 chains' });
+    await user.hover(trigger);
+
+    const popover = await screen.findByTestId('subscription-chains-popover');
+    expect(within(popover).getByText('Bound Chains')).toBeInTheDocument();
+    expect(within(popover).getByRole('link', { name: /eu-direct-01/i })).toHaveAttribute('href', '/chains/4');
+    expect(within(popover).getByRole('link', { name: /us-relay-02/i })).toHaveAttribute('href', '/chains/9');
+  });
 });

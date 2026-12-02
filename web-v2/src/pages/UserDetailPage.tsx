@@ -21,6 +21,7 @@ import { nodesQueries } from '@/modules/nodes';
 import {
   OnlineIpsList,
   QuotaDisplay,
+  SubscriptionChainsBadge,
   SubscriptionDeliveryDrawer,
   SubscriptionFormDrawer,
   extractSubscriptionOnlineIps,
@@ -131,7 +132,7 @@ export function UserDetailPage() {
             {sub.chains.map((c) => (
               <div key={c.chain_id} className="flex flex-wrap items-center gap-1.5">
                 <Link
-                  to={`/chains?chain=${c.chain_id}`}
+                  to={`/chains/${c.chain_id}`}
                   translate="no"
                   className="type-meta truncate text-accent-signal hover:underline"
                 >
@@ -271,6 +272,11 @@ export function UserDetailPage() {
                 </span>
               </div>
               <StatusBadge variant={sub.status} label={statusLabel(sub.status)} size="sm" />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="type-meta text-fg-muted">{t('subscriptions.columns.chains')}</span>
+              <SubscriptionChainsBadge chains={sub.chains} />
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2">

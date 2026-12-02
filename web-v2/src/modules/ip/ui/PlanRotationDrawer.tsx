@@ -8,7 +8,7 @@ import type {
   ProviderDTO,
   ProviderDescriptorDTO,
 } from '@/api/types';
-import { Button, Drawer, FormField, InlineAlertBanner, Select, TextInput, useToast } from '@/common/ui';
+import { Button, Dialog, FormField, InlineAlertBanner, Select, TextInput, useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { ipApi, ipKeys } from '../api/ip.queries';
 import { extractIpApiError } from '../model/ipUtils';
@@ -141,15 +141,14 @@ function PlanRotationForm({
   const apiErr = planMutation.error ? extractIpApiError(planMutation.error) : null;
 
   return (
-    <Drawer
+    <Dialog
       open
       onOpenChange={(next) => {
         if (!next) onClose();
       }}
-      side="right"
-      width={480}
+      size="lg"
       title={t('ip.planDrawer.title')}
-      subtitle={t('ip.planDrawer.subtitle')}
+      description={t('ip.planDrawer.subtitle')}
       closeLabel={t('ip.planDrawer.closeLabel')}
       dirty={isDirty && !planMutation.isPending}
       dirtyMessage={t('common.unsavedChanges')}
@@ -336,7 +335,7 @@ function PlanRotationForm({
           </FormField>
         </div>
       </form>
-    </Drawer>
+    </Dialog>
   );
 }
 

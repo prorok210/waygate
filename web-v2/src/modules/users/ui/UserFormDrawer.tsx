@@ -2,7 +2,7 @@ import type { ChainDTO, SubscriptionStatus, TrafficResetStrategy, UserDTO, UserS
 import {
   Button,
   Chevron,
-  Drawer,
+  Dialog,
   FormField,
   InlineAlertBanner,
   Select,
@@ -34,12 +34,12 @@ function UserFormBody({ mode, user, chains, onClose, onSuccess }: UserFormBodyPr
   const form = useUserForm({ mode, user, onClose, onSuccess });
 
   return (
-    <Drawer
+    <Dialog
       open
       onOpenChange={(next) => {
         if (!next) onClose();
       }}
-      width={480}
+      size="md"
       dirty={form.isDirty}
       dirtyMessage={t('common.unsavedChanges')}
       keepEditingLabel={t('common.keepEditing')}
@@ -50,7 +50,7 @@ function UserFormBody({ mode, user, chains, onClose, onSuccess }: UserFormBodyPr
           ? t('users.form.createTitle')
           : t('users.form.editTitle', { username: user?.username ?? '' })
       }
-      subtitle={mode === 'create' ? t('users.form.createSubtitle') : t('users.form.editSubtitle')}
+      description={mode === 'create' ? t('users.form.createSubtitle') : t('users.form.editSubtitle')}
       footer={({ requestClose }) => (
         <>
           <Button variant="ghost" size="md" disabled={form.isPending} onClick={requestClose}>
@@ -273,7 +273,7 @@ function UserFormBody({ mode, user, chains, onClose, onSuccess }: UserFormBodyPr
           </div>
         ) : null}
       </form>
-    </Drawer>
+    </Dialog>
   );
 }
 

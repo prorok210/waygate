@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { GatewayDTO, UpstreamProtocol } from '@/api/types';
-import { Button, Drawer, FormField, InlineAlertBanner, TextInput, Textarea, useToast } from '@/common/ui';
+import { Button, Dialog, FormField, InlineAlertBanner, TextInput, Textarea, useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useSaveGatewayMutation } from '../hooks/useGatewayMutations';
 import { IngressConfigForm } from './IngressConfigForm';
@@ -86,14 +86,14 @@ function GatewayFormDrawerBody({ onOpenChange, editingGateway }: GatewayFormDraw
   };
 
   return (
-    <Drawer
+    <Dialog
       open
       onOpenChange={onOpenChange}
-      width={520}
+      size="md"
       title={
         isEdit ? t('gateways.formEditTitle', { name: editingGateway.name }) : t('gateways.formCreateTitle')
       }
-      subtitle={isEdit ? t('gateways.formEditSubtitle') : t('gateways.formCreateSubtitle')}
+      description={isEdit ? t('gateways.formEditSubtitle') : t('gateways.formCreateSubtitle')}
       dirty={isDirty}
       dirtyMessage={t('common.unsavedChanges')}
       keepEditingLabel={t('common.keepEditing')}
@@ -178,7 +178,7 @@ function GatewayFormDrawerBody({ onOpenChange, editingGateway }: GatewayFormDraw
           />
         </FormField>
       </div>
-    </Drawer>
+    </Dialog>
   );
 }
 

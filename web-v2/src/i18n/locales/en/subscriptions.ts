@@ -38,6 +38,7 @@ export const subscriptionsEn = {
   chainCountOne: '1 chain',
   chainCountMany: '{{count}} chains',
   chainCountZero: '0 chains',
+  boundChainsHeading: 'Bound Chains',
   statuses: {
     all: 'All',
     active: 'Active',

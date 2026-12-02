@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
 import { cn } from '@/common/cn';
 import { useReducedMotion } from '@/common/hooks/useReducedMotion';
@@ -10,6 +10,7 @@ import { Skeleton } from '../Skeleton';
 import { Tabs } from '../Tabs';
 import { PAD_BOTTOM, PAD_LEFT, PAD_RIGHT, PAD_TOP, SVG_WIDTH, TelemetrySvgPlot } from './TelemetrySvgPlot';
 import { TelemetryTable } from './TelemetryTable';
+import { observeElementWidth } from './observeWidth';
 import { buildSmoothSvgPath, computeSeriesStats, selectXAxisTickIndices } from './telemetryMath';
 import type { SvgPointCoord, TelemetryRange } from './telemetryMath';
 import { DEFAULT_TELEMETRY_CHART_LABELS } from './telemetryTypes';
@@ -60,6 +61,14 @@ export function TelemetryChart({
   const [showSecondary, setShowSecondary] = useState(true);
   const [scrubIndex, setScrubIndex] = useState<number | null>(null);
   const [showTable, setShowTable] = useState(false);
+  const [measuredWidth, setMeasuredWidth] = useState(0);
+
+  const plotContainerRef = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return;
+    return observeElementWidth(node, (nextWidth) => {
+      setMeasuredWidth((prev) => (prev === nextWidth ? prev : nextWidth));
+    });
+  }, []);
 
   const valueFormatter = useMemo(
     () =>
@@ -83,7 +92,8 @@ export function TelemetryChart({
   const stats = useMemo(() => computeSeriesStats(primaryValues), [primaryValues]);
   const windowAvg = stats?.avg ?? 0;
 
-  const plotWidth = SVG_WIDTH - PAD_LEFT - PAD_RIGHT;
+  const svgWidth = Math.max(320, Math.round(measuredWidth || SVG_WIDTH));
+  const plotWidth = svgWidth - PAD_LEFT - PAD_RIGHT;
   const svgHeight = Math.max(160, height);
   const plotBottom = svgHeight - PAD_BOTTOM;
   const plotHeight = plotBottom - PAD_TOP;
@@ -211,7 +221,7 @@ export function TelemetryChart({
     if (n === 0) return;
     const rect = event.currentTarget.getBoundingClientRect();
     if (rect.width <= 0) return;
-    const relX = ((event.clientX - rect.left) / rect.width) * SVG_WIDTH;
+    const relX = ((event.clientX - rect.left) / rect.width) * svgWidth;
     const normalized = Math.max(0, Math.min(1, (relX - PAD_LEFT) / plotWidth));
     const idx = n === 1 ? 0 : Math.round(normalized * (n - 1));
     setScrubIndex(idx);
@@ -394,6 +404,7 @@ export function TelemetryChart({
         <TelemetrySvgPlot
           points={points}
           range={range}
+          svgWidth={svgWidth}
           svgHeight={svgHeight}
           plotWidth={plotWidth}
           plotHeight={plotHeight}
@@ -416,6 +427,7 @@ export function TelemetryChart({
           onPointerScrub={handlePointerScrub}
           onPointerLeave={() => setScrubIndex(null)}
           onKeyDown={handleSvgKeyDown}
+          containerRef={plotContainerRef}
         />
       )}
     </section>

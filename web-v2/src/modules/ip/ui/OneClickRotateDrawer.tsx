@@ -4,7 +4,7 @@ import type { IPFamily, NodeDTO, NodeRotateIPResponse } from '@/api/types';
 import {
   Button,
   ConfirmDialog,
-  Drawer,
+  Dialog,
   FormField,
   InlineAlertBanner,
   Select,
@@ -78,15 +78,14 @@ function OneClickRotateForm({ nodes, initialNodeId, onRotateIp, onClose }: OneCl
   const apiErr = rotateMutation.error ? extractIpApiError(rotateMutation.error) : null;
 
   return (
-    <Drawer
+    <Dialog
       open
       onOpenChange={(next) => {
         if (!next) onClose();
       }}
-      side="right"
-      width={480}
+      size="md"
       title={t('ip.oneClickDrawer.title')}
-      subtitle={t('ip.oneClickDrawer.subtitle')}
+      description={t('ip.oneClickDrawer.subtitle')}
       closeLabel={t('ip.oneClickDrawer.closeLabel')}
       footer={
         <>
@@ -212,7 +211,7 @@ function OneClickRotateForm({ nodes, initialNodeId, onRotateIp, onClose }: OneCl
           }
         }}
       />
-    </Drawer>
+    </Dialog>
   );
 }
 

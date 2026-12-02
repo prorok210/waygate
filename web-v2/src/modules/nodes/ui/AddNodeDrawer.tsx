@@ -3,7 +3,7 @@ import {
   Button,
   CoreHaproxy,
   CoreXray,
-  Drawer,
+  Dialog,
   FormField,
   InlineAlertBanner,
   Select,
@@ -26,16 +26,20 @@ export function AddNodeDrawer({ open, onOpenChange, onCreated }: AddNodeDrawerPr
   const { fields, errors } = form;
 
   return (
-    <Drawer
+    <Dialog
       open={open}
       onOpenChange={(next) => {
         if (!next) form.resetForm();
         onOpenChange(next);
       }}
-      width={520}
+      size="lg"
       title={t('nodes.addDrawer.title')}
-      subtitle={t('nodes.addDrawer.subtitle')}
+      description={t('nodes.addDrawer.subtitle')}
       dirty={form.isDirty}
+      dirtyMessage={t('common.unsavedChanges')}
+      keepEditingLabel={t('common.keepEditing')}
+      discardLabel={t('common.discardChanges')}
+      closeLabel={t('common.dialog.closeAria')}
       footer={({ requestClose }) => (
         <>
           <Button variant="secondary" size="md" onClick={requestClose}>
@@ -339,6 +343,6 @@ export function AddNodeDrawer({ open, onOpenChange, onCreated }: AddNodeDrawerPr
           ) : null}
         </div>
       </form>
-    </Drawer>
+    </Dialog>
   );
 }

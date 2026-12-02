@@ -9,7 +9,7 @@ import type {
   PatchAlertRuleRequest,
 } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
-import { Button, Drawer, FormField, InlineAlertBanner, Lock, Select, TextInput, useToast } from '@/common/ui';
+import { Button, Dialog, FormField, InlineAlertBanner, Lock, Select, TextInput, useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { alertsMutations } from '../api/alerts.mutations';
 import { alertsKeys } from '../api/alerts.queries';
@@ -169,19 +169,18 @@ function RuleBuilderForm({ rule, onClose }: RuleBuilderFormProps) {
   const selectedMetricMeta = ALERT_METRIC_OPTIONS.find((item) => item.value === metric);
 
   return (
-    <Drawer
+    <Dialog
       open
       onOpenChange={(next) => {
         if (!next) onClose();
       }}
-      side="right"
-      width={480}
+      size="md"
       title={
         isEdit
           ? t('alerts.ruleDrawer.titleEdit', { name: rule?.name ?? '' })
           : t('alerts.ruleDrawer.titleCreate')
       }
-      subtitle={isBuiltin ? t('alerts.ruleDrawer.subtitleBuiltin') : t('alerts.ruleDrawer.subtitleCustom')}
+      description={isBuiltin ? t('alerts.ruleDrawer.subtitleBuiltin') : t('alerts.ruleDrawer.subtitleCustom')}
       closeLabel={t('alerts.ruleDrawer.closeLabel')}
       dirty={isDirty && !isPending}
       dirtyMessage={t('common.unsavedChanges')}
@@ -372,7 +371,7 @@ function RuleBuilderForm({ rule, onClose }: RuleBuilderFormProps) {
           </label>
         ) : null}
       </form>
-    </Drawer>
+    </Dialog>
   );
 }
 

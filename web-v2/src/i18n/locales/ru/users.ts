@@ -7,9 +7,10 @@ export const usersRu = {
   addUser: 'Добавить пользователя',
   newUser: 'Новый пользователь',
   addSubscription: 'Добавить подписку',
-  addSubscriptionRow: '+ Добавить подписку',
+  addSubscriptionRow: 'Добавить подписку',
   addSubscriptionForUser: 'Добавить подписку для {{username}}',
-  freshness: 'Пользователей: {{total}} (активных: {{active}}) · Нажмите на строку или раскройте подписки',
+  freshness:
+    'Пользователей: {{total}} (активных: {{active}}) · Нажмите на строку, чтобы открыть карточку пользователя',
   emptyTitle: 'Пользователей VPN пока нет',
   emptyDescription: 'Создайте учётную запись пользователя и при желании начальную подписку.',
   filteredEmptyTitle: 'Нет пользователей по текущим фильтрам',
@@ -35,24 +36,7 @@ export const usersRu = {
     traffic: 'Трафик',
     expiry: 'Срок действия',
   },
-  guidance: {
-    title: 'Доставка подписок и квоты',
-    description:
-      'Раскройте любую строку пользователя, чтобы выпустить подписку устройства, скопировать ссылку VLESS/Clash или открыть QR-код. Безлимитные подписки отображаются меткой «Безлимит» вместо шкалы квоты.',
-    summaryUsers: 'Пользователей: {{total}} (активных: {{active}})',
-    summarySubs: 'Активных подписок: {{active}} / {{total}}',
-    configurePage: 'Настроить страницу подписки',
-    viewAllSubs: 'Все подписки',
-  },
   accordion: {
-    heading: 'Подписки пользователя',
-    loadingAria: 'Загрузка подписок',
-    loadError: 'Не удалось загрузить подписки для {{username}}.',
-    countOne: '1 подписка',
-    countMany: 'Подписок: {{count}}',
-    activeSummary: 'активных: {{active}}',
-    emptyPrefix: 'Для пользователя',
-    emptySuffix: 'подписок пока нет.',
     rotateTitle: 'Обновить токен для {{name}}?',
     rotateTitleFallback: 'Обновить токен подписки?',
     rotateDesc:

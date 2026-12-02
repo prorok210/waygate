@@ -21,8 +21,6 @@ import { QuotaDisplay, SubscriptionDeliveryDrawer, SubscriptionFormDrawer } from
 import {
   UserFormDrawer,
   UserIpActivityCell,
-  UserSubscriptionsAccordion,
-  UsersLowCountGuidanceCard,
   buildUserIpActivity,
   formatUserSubtitle,
   useUsersPage,
@@ -123,6 +121,7 @@ export function UsersPage() {
           <Button
             variant="secondary"
             size="sm"
+            leftIcon={<Plus size={12} />}
             onClick={(e) => {
               e.stopPropagation();
               page.setSubFormState({
@@ -276,6 +275,7 @@ export function UsersPage() {
                 <Button
                   variant="secondary"
                   size="sm"
+                  leftIcon={<Plus size={12} />}
                   className="min-h-11 flex-1"
                   onClick={(e) => {
                     e.stopPropagation();
@@ -304,34 +304,6 @@ export function UsersPage() {
             </div>
           );
         }}
-        expandable={{
-          expandedKeys: page.expandedKeys,
-          onToggle: (key) => page.handleToggleExpand(key),
-          renderExpanded: (user) => (
-            <UserSubscriptionsAccordion
-              user={user}
-              isExpanded={page.expandedKeys.has(user.id)}
-              activeDeliverySubId={page.activeSubId}
-              onOpenDelivery={page.openDelivery}
-              onAddSubscription={(targetUser) =>
-                page.setSubFormState({
-                  open: true,
-                  mode: 'create',
-                  defaultUserId: targetUser.id,
-                  subscription: null,
-                })
-              }
-              onEditSubscription={(sub) =>
-                page.setSubFormState({
-                  open: true,
-                  mode: 'edit',
-                  defaultUserId: sub.user_id,
-                  subscription: sub,
-                })
-              }
-            />
-          ),
-        }}
         emptyState={
           <EmptyState
             icon={<NavUsers size={20} />}
@@ -356,16 +328,6 @@ export function UsersPage() {
           />
         }
       />
-
-      {!page.isLoading && !page.errorMessage && page.allUsers.length > 0 && page.allUsers.length <= 2 ? (
-        <UsersLowCountGuidanceCard
-          totalUsers={page.allUsers.length}
-          activeUsers={page.activeCount}
-          totalSubscriptions={page.totalSubsCount}
-          activeSubscriptions={page.activeSubsCount}
-          onAddUser={() => page.setUserFormState({ open: true, mode: 'create', user: null })}
-        />
-      ) : null}
 
       <UserFormDrawer
         open={page.userFormState.open}
@@ -392,7 +354,6 @@ export function UsersPage() {
           if (!next) page.closeDelivery();
         }}
         subscriptionId={page.activeSubId}
-        initialSubscription={page.activeDeliverySub}
         chains={chainsQuery.data?.items}
         nodes={nodesQuery.data?.items}
         onEditSubscription={(sub) =>

@@ -22,6 +22,7 @@ import { nodesQueries } from '@/modules/nodes';
 import {
   OnlineIpsList,
   QuotaDisplay,
+  SubscriptionChainsBadge,
   SubscriptionDeliveryDrawer,
   SubscriptionFormDrawer,
   extractSubscriptionOnlineIps,
@@ -56,13 +57,6 @@ export function SubscriptionsPage() {
     { value: 'expired', label: t('subscriptions.statuses.expired') },
     { value: 'limited', label: t('subscriptions.statuses.limited') },
   ];
-
-  const formatChainCount = (count: number) =>
-    count === 0
-      ? t('subscriptions.chainCountNone')
-      : count === 1
-        ? t('subscriptions.chainCountOne')
-        : t('subscriptions.chainCountMany', { count });
 
   const columns: DataTableColumn<SubscriptionDTO>[] = [
     {
@@ -108,11 +102,7 @@ export function SubscriptionsPage() {
     {
       key: 'chains',
       header: t('subscriptions.columns.chains'),
-      renderCell: (sub) => (
-        <span className="waygate-pill inline-flex h-6 items-center rounded-full border border-line-hairline bg-surface px-2.5 text-[0.75rem] whitespace-nowrap text-fg-secondary">
-          {formatChainCount(sub.chains.length)}
-        </span>
-      ),
+      renderCell: (sub) => <SubscriptionChainsBadge chains={sub.chains} />,
     },
     {
       key: 'online_ips',
@@ -277,8 +267,13 @@ export function SubscriptionsPage() {
               usedBytes={sub.traffic_used_bytes}
               limitBytes={sub.traffic_limit_bytes}
               status={sub.status}
-              resetPeriod={formatChainCount(sub.chains.length)}
+              resetPeriod={t(`subscriptions.resetStrategies.${sub.traffic_reset_strategy}`)}
             />
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="type-meta text-fg-muted">{t('subscriptions.columns.chains')}</span>
+              <SubscriptionChainsBadge chains={sub.chains} />
+            </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="type-meta text-fg-muted">{t('subscriptions.columns.onlineIps')}</span>

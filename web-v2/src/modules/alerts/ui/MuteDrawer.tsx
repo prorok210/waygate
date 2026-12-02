@@ -5,7 +5,7 @@ import type { AlertMutePreset, AlertRuleDTO, CreateAlertMuteRequest, NodeDTO } f
 import { cn } from '@/common/cn';
 import {
   Button,
-  Drawer,
+  Dialog,
   FormField,
   InlineAlertBanner,
   SegmentedControl,
@@ -148,15 +148,14 @@ function MuteDrawerForm({ rules, nodes, initialRuleId, initialNodeId, onClose }:
   const apiErr = createMutation.error ? extractAlertApiError(createMutation.error) : null;
 
   return (
-    <Drawer
+    <Dialog
       open
       onOpenChange={(next) => {
         if (!next) onClose();
       }}
-      side="right"
-      width={480}
+      size="md"
       title={t('alerts.muteDrawer.title')}
-      subtitle={t('alerts.muteDrawer.subtitle')}
+      description={t('alerts.muteDrawer.subtitle')}
       closeLabel={t('alerts.muteDrawer.closeLabel')}
       dirty={isDirty && !createMutation.isPending}
       dirtyMessage={t('common.unsavedChanges')}
@@ -324,7 +323,7 @@ function MuteDrawerForm({ rules, nodes, initialRuleId, initialNodeId, onClose }:
           />
         </FormField>
       </form>
-    </Drawer>
+    </Dialog>
   );
 }
 

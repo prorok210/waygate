@@ -18,6 +18,7 @@ import type { DataTableColumn } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
 import type { NodeCoreFilter, NodeEnabledFilter } from '../hooks/useNodesInventory';
 import { getNodeHealthDisplay, nodeNeedsAttention } from '../model/nodeValidation';
+import { NodeTransportBadges } from './NodeTransportBadges';
 
 export interface NodesTableProps {
   nodes: NodeDTO[];
@@ -141,18 +142,9 @@ export function NodesTable({
       },
     },
     {
-      key: 'mode',
+      key: 'transport',
       header: t('nodes.colMode'),
-      renderCell: (node) => (
-        <div className="flex flex-col gap-0.5">
-          <span translate="no" className="type-mono-sm text-fg">
-            {node.config_mode ?? 'managed'}
-          </span>
-          <span translate="no" className="type-mono-sm text-fg-muted">
-            {node.core_type === 'haproxy' ? 'passthrough' : node.client_transport}
-          </span>
-        </div>
-      ),
+      renderCell: (node) => <NodeTransportBadges node={node} />,
     },
     {
       key: 'actions',
@@ -235,8 +227,6 @@ export function NodesTable({
       renderMobileCard={(node) => {
         const health = resolveHealthLabel(node);
         const hasError = nodeNeedsAttention(node);
-        const transportSummary =
-          node.core_type === 'haproxy' ? 'passthrough' : node.client_transport || 'xhttp';
         return (
           <div
             data-testid={`mobile-node-card-${node.id}`}
@@ -258,8 +248,9 @@ export function NodesTable({
               </div>
               <span translate="no" className="type-mono-sm truncate text-fg-muted">
                 {node.public_ipv4 || node.agent_addr}
-                {node.wg_ip ? ` · wg0 ${node.wg_ip}` : ` · ${transportSummary}`}
+                {node.wg_ip ? ` · wg0 ${node.wg_ip}` : ''}
               </span>
+              <NodeTransportBadges node={node} />
             </div>
 
             {hasError ? (

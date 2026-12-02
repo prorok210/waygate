@@ -2,7 +2,7 @@ import type { NodeDTO, PatchNodeRequest, ProviderDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
   Button,
-  Drawer,
+  Dialog,
   FormField,
   InlineAlertBanner,
   Rollback,
@@ -50,14 +50,14 @@ function RotateProviderCredentialsBody({
   ];
 
   return (
-    <Drawer
+    <Dialog
       open
       onOpenChange={(next) => {
         if (!next) onClose();
       }}
-      width={520}
+      size="md"
       title={t('providers.rotateTitle', { name: provider.name })}
-      subtitle={t('providers.rotateSubtitle')}
+      description={t('providers.rotateSubtitle')}
       dirty={wizard.step > 1 && !wizard.retired}
       dirtyMessage={t('common.unsavedChanges')}
       keepEditingLabel={t('common.keepEditing')}
@@ -274,7 +274,7 @@ function RotateProviderCredentialsBody({
           </div>
         )}
       </div>
-    </Drawer>
+    </Dialog>
   );
 }
 

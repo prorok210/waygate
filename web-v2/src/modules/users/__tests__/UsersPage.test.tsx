@@ -120,8 +120,7 @@ describe('UsersPage', () => {
     vi.restoreAllMocks();
   });
 
-  it('omits placeholder dashes for empty display_name, shows Unlimited pill, renames + Sub, hides raw API URL, and shows low-count guidance when users <= 2', async () => {
-    const user = userEvent.setup();
+  it('omits placeholder dashes for empty display_name, shows Unlimited pill, keeps single New User CTA, and renders Add Subscription without leading plus', async () => {
     const sparseUsers: UserDTO[] = [
       {
         ...sampleUsers[0]!,
@@ -157,38 +156,27 @@ describe('UsersPage', () => {
     expect(within(table).getByTestId('unlimited-quota-pill')).toHaveTextContent('Unlimited');
     expect(within(table).queryByRole('progressbar')).not.toBeInTheDocument();
 
-    expect(within(table).queryByRole('button', { name: '+ Sub' })).not.toBeInTheDocument();
-    expect(within(table).getByRole('button', { name: '+ Add Subscription' })).toBeInTheDocument();
+    // Only ONE create user CTA exists when users are present (no low-count guidance card)
+    expect(screen.queryByTestId('users-low-count-guidance')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'New User' })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Add User' })).not.toBeInTheDocument();
+
+    // Clean Add Subscription label without "+ " text prefix
+    expect(within(table).queryByRole('button', { name: /^\+ / })).not.toBeInTheDocument();
+    expect(within(table).getByRole('button', { name: 'Add Subscription' })).toBeInTheDocument();
+
+    // No inline accordion expand controls; freshness hints row click to open details
+    expect(screen.queryByRole('button', { name: 'Expand details' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show Details' })).not.toBeInTheDocument();
+    expect(screen.getByText(/Click a row to open user details/i)).toBeInTheDocument();
 
     expect(screen.queryByRole('button', { name: /^Filters/i })).not.toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Search users' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
-
-    expect(screen.getByTestId('users-low-count-guidance')).toBeInTheDocument();
-
-    const expandBtn = within(table).getByRole('button', { name: 'Expand details' });
-    await user.click(expandBtn);
-
-    expect((await screen.findAllByText('carol-phone')).length).toBeGreaterThanOrEqual(1);
-    expect(screen.queryByText(/GET \/api\/v1\/subscriptions/)).not.toBeInTheDocument();
   });
 
-  it('displays IP Activity (IP — subscription) column with +N more pill, Offline state, and accordion Online IPs chips', async () => {
-    const user = userEvent.setup();
-    vi.spyOn(subscriptionsApi, 'list').mockImplementation(async (params) => {
-      if (params?.user_id === 1) {
-        return {
-          items: [
-            {
-              ...aliceSubs[0]!,
-              connected_ip: '192.0.2.84, 198.51.100.12',
-            },
-            aliceMultiSubs[1]!,
-          ],
-        };
-      }
-      return { items: aliceMultiSubs };
-    });
+  it('displays IP Activity (IP — subscription) column with +N more pill and Offline state', async () => {
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: aliceMultiSubs });
 
     renderUsersPage('/users');
 
@@ -204,63 +192,6 @@ describe('UsersPage', () => {
 
     const daveRow = within(table).getByRole('link', { name: 'dave.qa' }).closest('tr')!;
     expect(within(daveRow).getByText('Offline')).toBeInTheDocument();
-
-    await user.click(within(aliceRow).getByRole('button', { name: 'Expand details' }));
-    expect((await screen.findAllByText('198.51.100.12')).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByTestId('online-ip-chip').length).toBeGreaterThanOrEqual(2);
-  });
-
-  it('hides low-count guidance card when more than 2 users exist', async () => {
-    const threeUsers: UserDTO[] = [
-      ...sampleUsers,
-      {
-        ...sampleUsers[0]!,
-        id: 3,
-        username: 'bob.dev',
-        display_name: 'Bob Chen',
-      },
-    ];
-    vi.spyOn(usersApi, 'list').mockResolvedValue({ items: threeUsers });
-
-    renderUsersPage('/users');
-    await screen.findByRole('table');
-    expect(screen.queryByTestId('users-low-count-guidance')).not.toBeInTheDocument();
-  });
-
-  it('lazy-fetches user subscriptions only when expanded and handles error retry without collapsing', async () => {
-    const user = userEvent.setup();
-    let userSubAttempts = 0;
-    const subsSpy = vi.spyOn(subscriptionsApi, 'list').mockImplementation(async (params) => {
-      if (params?.user_id === 1) {
-        userSubAttempts += 1;
-        if (userSubAttempts === 1) {
-          throw new ApiError({ status: 502, code: 'bad_gateway', error: 'Upstream timeout' });
-        }
-        return { items: aliceSubs };
-      }
-      return { items: [] };
-    });
-
-    renderUsersPage('/users');
-
-    const table = await screen.findByRole('table');
-    expect(subsSpy).not.toHaveBeenCalledWith({ user_id: 1 });
-
-    const expandBtns = within(table).getAllByRole('button', { name: 'Expand details' });
-    await user.click(expandBtns[0]!);
-
-    await waitFor(() => {
-      expect(subsSpy).toHaveBeenCalledWith({ user_id: 1 });
-    });
-
-    const retryBtns = await screen.findAllByRole('button', { name: 'Retry' });
-    expect(screen.getAllByText('Upstream timeout').length).toBeGreaterThanOrEqual(1);
-
-    await user.click(retryBtns[0]!);
-    expect((await screen.findAllByText('alice-laptop')).length).toBeGreaterThanOrEqual(1);
-    expect(
-      screen.getAllByRole('button', { name: 'Add Subscription for alice.ops' }).length,
-    ).toBeGreaterThanOrEqual(1);
   });
 
   it('filters users by status pills, search query, and conditional ghost Reset button', async () => {
@@ -330,20 +261,19 @@ describe('UsersPage', () => {
     expect(within(table).queryByText('dave.qa')).not.toBeInTheDocument();
   });
 
-  it('supports mobile accordion card expand toggle and Add Subscription drawer', async () => {
+  it('opens Add Subscription drawer from row action button without navigating away', async () => {
     const user = userEvent.setup();
     vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: aliceSubs });
 
     renderUsersPage('/users');
 
-    const showDetailsBtns = await screen.findAllByRole('button', { name: 'Show Details' });
-    await user.click(showDetailsBtns[0]!);
-
-    const addSubBtns = await screen.findAllByRole('button', { name: 'Add Subscription for alice.ops' });
-    await user.click(addSubBtns[0]!);
+    const table = await screen.findByRole('table');
+    const aliceRow = within(table).getByRole('link', { name: 'alice.ops' }).closest('tr')!;
+    await user.click(within(aliceRow).getByRole('button', { name: 'Add Subscription' }));
 
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
     expect(screen.getByText('New Subscription')).toBeInTheDocument();
+    expect(screen.queryByTestId('user-detail-route')).not.toBeInTheDocument();
   });
 
   it('validates reserved VPN username in UserFormDrawer', async () => {
@@ -413,20 +343,11 @@ describe('UsersPage', () => {
     expect(subsSpy).not.toHaveBeenCalledWith({ user_id: 1 });
   });
 
-  it('navigates to /users/:id when clicking user row while expand chevron and action buttons stop propagation', async () => {
+  it('navigates to /users/:id when clicking user row while Edit and Add Subscription action buttons stop propagation', async () => {
     const user = userEvent.setup();
-    const subsSpy = vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: aliceSubs });
 
     const { unmount } = renderUsersPage('/users');
     const table = await screen.findByRole('table');
-
-    // Expand chevron expands accordion without navigating away
-    const expandBtns = within(table).getAllByRole('button', { name: 'Expand details' });
-    await user.click(expandBtns[0]!);
-    await waitFor(() => {
-      expect(subsSpy).toHaveBeenCalledWith({ user_id: 1 });
-    });
-    expect(screen.queryByTestId('user-detail-route')).not.toBeInTheDocument();
 
     // Edit button opens drawer without navigating away
     const aliceRow = within(table).getByRole('link', { name: 'alice.ops' }).closest('tr')!;

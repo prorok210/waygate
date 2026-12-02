@@ -28,6 +28,8 @@ export { OnlineIpsList } from './ui/OnlineIpsList';
 export type { OnlineIpsListProps } from './ui/OnlineIpsList';
 export { QuotaDisplay } from './ui/QuotaDisplay';
 export type { QuotaDisplayProps } from './ui/QuotaDisplay';
+export { SubscriptionChainsBadge } from './ui/SubscriptionChainsBadge';
+export type { SubscriptionChainsBadgeProps } from './ui/SubscriptionChainsBadge';
 export { SubscriptionDeliveryDrawer } from './ui/SubscriptionDeliveryDrawer';
 export type { SubscriptionDeliveryDrawerProps } from './ui/SubscriptionDeliveryDrawer';
 export { SubscriptionFormatPreview } from './ui/SubscriptionFormatPreview';

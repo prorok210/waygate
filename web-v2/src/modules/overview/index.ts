@@ -1,6 +1,6 @@
 export { metricsApi, metricsKeys, metricsQueries } from './api/metrics.queries';
 export { useClusterOverview } from './hooks/useClusterOverview';
-export type { QuickFleetScope } from './hooks/useClusterOverview';
+export type { QuickFleetScope, TelemetryTarget } from './hooks/useClusterOverview';
 export {
   buildSortedFleetRows,
   computeFleetAggregates,
@@ -16,7 +16,11 @@ export type {
   NodeHealthState,
   NodeWithOptionalApplyError,
 } from './model/fleetStatus';
-export { extractOverviewTelemetrySeries, formatOverviewMetricValue } from './model/telemetrySeries';
+export {
+  aggregateClusterTimeseries,
+  extractOverviewTelemetrySeries,
+  formatOverviewMetricValue,
+} from './model/telemetrySeries';
 export type { OverviewChartPoint, OverviewChartSeries, TelemetryMetricKey } from './model/telemetrySeries';
 export { computeTrafficSummary } from './model/trafficSummary';
 export type { OverviewTrafficSummary } from './model/trafficSummary';

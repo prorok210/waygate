@@ -465,7 +465,14 @@ describe('OverviewPage (S03)', () => {
     expect(screen.getByText('No telemetry points recorded for this window')).toBeInTheDocument();
     expect(screen.getByText('All clear · No alerts firing')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: '+ Add Node' }));
+    expect(screen.queryByRole('button', { name: /\+ Add Node/ })).not.toBeInTheDocument();
+    const emptyCard = screen
+      .getByRole('heading', { name: 'No nodes registered yet' })
+      .closest('.waygate-card');
+    expect(emptyCard).not.toBeNull();
+    const emptyAddBtn = within(emptyCard as HTMLElement).getByRole('button', { name: 'Add Node' });
+    expect(emptyAddBtn.querySelector('svg')).not.toBeNull();
+    await user.click(emptyAddBtn);
     expect(onAddNode).toHaveBeenCalledTimes(1);
   });
 
@@ -523,6 +530,25 @@ describe('OverviewPage (S03)', () => {
     expect(screen.getByText('898.4 Mbps')).toBeInTheDocument();
     expect(screen.getByText('906.4 Mbps')).toBeInTheDocument();
 
+    // Cluster telemetry defaults to All Nodes (Cluster) with parallel per-node timeseries fetches and no single-node Open node link
+    expect(screen.getByRole('heading', { name: 'Cluster Telemetry' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Telemetry node')).toHaveTextContent('All Nodes (3)');
+    expect(screen.queryByRole('link', { name: 'Open node telemetry workbench' })).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        '/api/v1/metrics/timeseries?node_id=1&range=1h',
+        expect.anything(),
+      );
+      expect(fetchSpy).toHaveBeenCalledWith(
+        '/api/v1/metrics/timeseries?node_id=2&range=1h',
+        expect.anything(),
+      );
+      expect(fetchSpy).toHaveBeenCalledWith(
+        '/api/v1/metrics/timeseries?node_id=3&range=1h',
+        expect.anything(),
+      );
+    });
+
     // Switching TelemetryChart metric tabs, range, and node works directly on TelemetryChart
     await user.click(screen.getByRole('tab', { name: 'Active Users' }));
     expect(screen.getByRole('tab', { name: 'Active Users' })).toHaveAttribute('aria-selected', 'true');
@@ -530,18 +556,35 @@ describe('OverviewPage (S03)', () => {
     await user.click(screen.getByRole('radio', { name: '24h' }));
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith(
+        '/api/v1/metrics/timeseries?node_id=1&range=24h',
+        expect.anything(),
+      );
+      expect(fetchSpy).toHaveBeenCalledWith(
         '/api/v1/metrics/timeseries?node_id=2&range=24h',
+        expect.anything(),
+      );
+      expect(fetchSpy).toHaveBeenCalledWith(
+        '/api/v1/metrics/timeseries?node_id=3&range=24h',
         expect.anything(),
       );
     });
 
     await selectRadixOption(user, screen.getByLabelText('Telemetry node'), '1');
+    expect(screen.getByRole('heading', { name: 'Node Telemetry' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open node telemetry workbench' })).toHaveAttribute(
+      'href',
+      '/nodes/1?tab=overview',
+    );
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith(
         '/api/v1/metrics/timeseries?node_id=1&range=24h',
         expect.anything(),
       );
     });
+
+    await selectRadixOption(user, screen.getByLabelText('Telemetry node'), 'all');
+    expect(screen.getByRole('heading', { name: 'Cluster Telemetry' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open node telemetry workbench' })).not.toBeInTheDocument();
 
     // C4: RecentAlertsCard shows firing first AND recently resolved below
     const alertsRegion = screen.getByRole('region', { name: 'Recent Alert Transitions' });
@@ -890,5 +933,106 @@ describe('OverviewPage (S03)', () => {
     const auditRegion = screen.getByRole('region', { name: 'Recent Audit Activity' });
     await user.click(auditRegion);
     expect(screen.getByTestId('location-probe')).toHaveTextContent('/audit');
+  });
+
+  it('aggregates cluster timeseries across nodes and tolerates partial node timeseries errors', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/api/v1/metrics/summary') return jsonResponse(SAMPLE_SUMMARY);
+      if (url === '/api/v1/nodes') return jsonResponse(SAMPLE_NODES);
+      if (url === '/api/v1/gateways') return jsonResponse({ items: [] } satisfies GatewayListResponse);
+      if (url.startsWith('/api/v1/alerts/events'))
+        return jsonResponse({ items: [] } satisfies AlertEventListResponse);
+      if (url === '/api/v1/alerts/mutes') return jsonResponse({ items: [] } satisfies AlertMuteListResponse);
+      if (url === '/api/v1/subscriptions')
+        return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
+      if (url.startsWith('/api/v1/audit')) return jsonResponse({ items: [] } satisfies AuditListResponse);
+      if (url === '/api/v1/metrics/timeseries?node_id=1&range=1h') {
+        return jsonResponse({
+          node_id: 1,
+          range: '1h',
+          points: [
+            {
+              ts: 1733072400,
+              cpu_pct: 20,
+              mem_used_bytes: 1_000_000_000,
+              mem_total_bytes: 4_000_000_000,
+              net_rx_bps: 10_000_000,
+              net_tx_bps: 5_000_000,
+              disk_used_pct: 20,
+              load1: 0.2,
+              xray_up_ratio: 1,
+              active_users: 5,
+            },
+          ],
+        } satisfies MetricsTimeseriesResponse);
+      }
+      if (url === '/api/v1/metrics/timeseries?node_id=2&range=1h') {
+        return jsonResponse({
+          node_id: 2,
+          range: '1h',
+          points: [
+            {
+              ts: 1733072400,
+              cpu_pct: 40,
+              mem_used_bytes: 3_000_000_000,
+              mem_total_bytes: 4_000_000_000,
+              net_rx_bps: 20_000_000,
+              net_tx_bps: 10_000_000,
+              disk_used_pct: 40,
+              load1: 0.6,
+              xray_up_ratio: 1,
+              active_users: 15,
+            },
+          ],
+        } satisfies MetricsTimeseriesResponse);
+      }
+      if (url === '/api/v1/metrics/timeseries?node_id=3&range=1h') {
+        return jsonResponse({ code: 'node_unavailable', error: 'node 3 unavailable' }, 502);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderOverview();
+
+    const chartRegion = await screen.findByRole('region', { name: 'Cluster Telemetry' });
+    // Aggregated RX = (10M + 20M) B/s * 8 = 240.0 Mbps; partial node 3 failure must NOT show error banner
+    await waitFor(() => {
+      expect(within(chartRegion).getByTestId('telemetry-chart-tooltip')).toHaveTextContent('240.0 Mbps');
+    });
+    expect(within(chartRegion).queryByText('node 3 unavailable')).not.toBeInTheDocument();
+
+    await user.click(within(chartRegion).getByRole('tab', { name: 'Active Users' }));
+    expect(within(chartRegion).getByTestId('telemetry-chart-tooltip')).toHaveTextContent('20 users');
+
+    await user.click(within(chartRegion).getByRole('tab', { name: 'CPU %' }));
+    expect(within(chartRegion).getByTestId('telemetry-chart-tooltip')).toHaveTextContent('30.0%');
+  });
+
+  it('shows telemetry error banner only when all cluster node timeseries queries fail', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/api/v1/metrics/summary') return jsonResponse(SAMPLE_SUMMARY);
+      if (url === '/api/v1/nodes') return jsonResponse(SAMPLE_NODES);
+      if (url === '/api/v1/gateways') return jsonResponse({ items: [] } satisfies GatewayListResponse);
+      if (url.startsWith('/api/v1/alerts/events'))
+        return jsonResponse({ items: [] } satisfies AlertEventListResponse);
+      if (url === '/api/v1/alerts/mutes') return jsonResponse({ items: [] } satisfies AlertMuteListResponse);
+      if (url === '/api/v1/subscriptions')
+        return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
+      if (url.startsWith('/api/v1/audit')) return jsonResponse({ items: [] } satisfies AuditListResponse);
+      if (url.startsWith('/api/v1/metrics/timeseries')) {
+        return jsonResponse({ code: 'timeseries_down', error: 'metrics store unavailable' }, 503);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderOverview();
+
+    const chartRegion = await screen.findByRole('region', { name: 'Cluster Telemetry' });
+    await waitFor(() => {
+      expect(within(chartRegion).getByText('metrics store unavailable')).toBeInTheDocument();
+    });
   });
 });
