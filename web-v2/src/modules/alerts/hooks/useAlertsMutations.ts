@@ -1,17 +1,20 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { AlertMuteDTO, AlertRuleDTO } from '@/api/types';
+import type { AlertRuleDTO } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import { alertsApi, alertsKeys } from '../api/alerts.queries';
+import { alertsMutations } from '../api/alerts.mutations';
+import { alertsKeys } from '../api/alerts.queries';
 import { extractAlertApiError } from '../model/alertMetadata';
 
 export interface UseAlertsMutationsOptions {
+  rules: readonly AlertRuleDTO[];
   onDeleteRuleDone: () => void;
   onDeleteRuleConflict: (rule: AlertRuleDTO, message: string) => void;
   onUnmuteDone: () => void;
 }
 
 export function useAlertsMutations({
+  rules,
   onDeleteRuleDone,
   onDeleteRuleConflict,
   onUnmuteDone,
@@ -21,7 +24,7 @@ export function useAlertsMutations({
   const { t } = useI18n();
 
   const toggleRuleMutation = useMutation({
-    mutationFn: (rule: AlertRuleDTO) => alertsApi.patchRule(rule.id, { enabled: !rule.enabled }),
+    ...alertsMutations.patchRule(),
     onSuccess: (updated) => {
       void queryClient.invalidateQueries({ queryKey: alertsKeys.rules() });
       toast({
@@ -41,7 +44,7 @@ export function useAlertsMutations({
   });
 
   const clearRuleMuteMutation = useMutation({
-    mutationFn: (rule: AlertRuleDTO) => alertsApi.patchRule(rule.id, { muted_until: null }),
+    ...alertsMutations.patchRule(),
     onSuccess: (updated) => {
       void queryClient.invalidateQueries({ queryKey: alertsKeys.rules() });
       void queryClient.invalidateQueries({ queryKey: alertsKeys.mutes() });
@@ -62,20 +65,22 @@ export function useAlertsMutations({
   });
 
   const deleteRuleMutation = useMutation({
-    mutationFn: (rule: AlertRuleDTO) => alertsApi.removeRule(rule.id),
-    onSuccess: (_res, rule) => {
+    ...alertsMutations.removeRule(),
+    onSuccess: (_res, ruleId) => {
+      const rule = rules.find((item) => item.id === ruleId);
       void queryClient.invalidateQueries({ queryKey: alertsKeys.rules() });
       onDeleteRuleDone();
       toast({
         severity: 'success',
         title: t('alerts.toasts.ruleDeleted'),
-        description: rule.name,
+        description: rule?.name ?? `#${ruleId}`,
       });
     },
-    onError: (err, rule) => {
+    onError: (err, ruleId) => {
+      const rule = rules.find((item) => item.id === ruleId);
       onDeleteRuleDone();
       const parsed = extractAlertApiError(err);
-      if (parsed.status === 409) {
+      if (parsed.status === 409 && rule) {
         onDeleteRuleConflict(rule, parsed.message);
         return;
       }
@@ -88,7 +93,7 @@ export function useAlertsMutations({
   });
 
   const unmuteMutation = useMutation({
-    mutationFn: (mute: AlertMuteDTO) => alertsApi.removeMute(mute.id),
+    ...alertsMutations.removeMute(),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: alertsKeys.mutes() });
       void queryClient.invalidateQueries({ queryKey: alertsKeys.rules() });

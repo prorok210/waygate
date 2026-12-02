@@ -14,7 +14,8 @@ import {
   useToast,
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import { alertsApi, alertsKeys } from '../api/alerts.queries';
+import { alertsMutations } from '../api/alerts.mutations';
+import { alertsKeys } from '../api/alerts.queries';
 import {
   ALERT_MUTE_PRESETS,
   MAX_MUTE_DURATION_SEC,
@@ -66,7 +67,7 @@ function MuteDrawerForm({ rules, nodes, initialRuleId, initialNodeId, onClose }:
     reason.trim() !== '';
 
   const createMutation = useMutation({
-    mutationFn: (payload: CreateAlertMuteRequest) => alertsApi.createMute(payload),
+    ...alertsMutations.createMute(),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: alertsKeys.mutes() });
       void queryClient.invalidateQueries({ queryKey: alertsKeys.rules() });

@@ -137,6 +137,7 @@ export function AlertsPage() {
 
   const { toggleRuleMutation, clearRuleMuteMutation, deleteRuleMutation, unmuteMutation } =
     useAlertsMutations({
+      rules: allRules,
       onDeleteRuleDone: () => setDeleteRuleTarget(null),
       onDeleteRuleConflict: (rule, message) => setConflict409Rule({ rule, message }),
       onUnmuteDone: () => setUnmuteTarget(null),
@@ -252,8 +253,12 @@ export function AlertsPage() {
             }
             onCreateRule={() => setRuleDrawerState({ open: true, rule: null })}
             onEditRule={(rule) => setRuleDrawerState({ open: true, rule })}
-            onToggleRule={(rule) => toggleRuleMutation.mutate(rule)}
-            onClearRuleMute={(rule) => clearRuleMuteMutation.mutate(rule)}
+            onToggleRule={(rule) =>
+              toggleRuleMutation.mutate({ id: rule.id, patch: { enabled: !rule.enabled } })
+            }
+            onClearRuleMute={(rule) =>
+              clearRuleMuteMutation.mutate({ id: rule.id, patch: { muted_until: null } })
+            }
             onDeleteRule={setDeleteRuleTarget}
           />
         </TabsContent>
@@ -317,7 +322,7 @@ export function AlertsPage() {
         confirmLabel={t('alerts.dialogs.deleteRuleConfirm')}
         loading={deleteRuleMutation.isPending}
         onConfirm={() => {
-          if (deleteRuleTarget) deleteRuleMutation.mutate(deleteRuleTarget);
+          if (deleteRuleTarget) deleteRuleMutation.mutate(deleteRuleTarget.id);
         }}
       />
 
@@ -339,7 +344,7 @@ export function AlertsPage() {
         confirmLabel={t('alerts.dialogs.unmuteConfirm')}
         loading={unmuteMutation.isPending}
         onConfirm={() => {
-          if (unmuteTarget) unmuteMutation.mutate(unmuteTarget);
+          if (unmuteTarget) unmuteMutation.mutate(unmuteTarget.id);
         }}
       />
     </div>
