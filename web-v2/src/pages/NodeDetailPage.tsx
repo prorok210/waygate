@@ -134,7 +134,7 @@ export function NodeDetailPage() {
       label: t('nodes.tabs.config'),
       content: (
         <NodeConfigWorkbench
-          key={node.id}
+          key={`${node.id}-${node.core_type}`}
           nodeId={node.id}
           agentAddr={node.agent_addr}
           node={node}
@@ -190,7 +190,11 @@ export function NodeDetailPage() {
         }
       />
 
-      <NodeDetailHeader detail={detail} />
+      <NodeDetailHeader
+        detail={detail}
+        coreSwitchPending={state.switchCoreMutation.isPending}
+        onRequestCoreSwitch={state.setPendingCoreType}
+      />
 
       <Tabs<NodeDetailTab>
         aria-label={t('nodes.tabs.ariaLabel')}
@@ -244,6 +248,25 @@ export function NodeDetailPage() {
         confirmLabel={t('nodes.deleteNode')}
         loading={state.deleteMutation.isPending}
         onConfirm={() => state.deleteMutation.mutate()}
+      />
+
+      <ConfirmDialog
+        open={state.pendingCoreType !== null}
+        onOpenChange={(next) => {
+          if (!next && !state.switchCoreMutation.isPending) state.setPendingCoreType(null);
+        }}
+        variant="destructive"
+        title={t('nodes.coreDriver.confirmTitle', {
+          name: node.name,
+          target: state.formatCoreDriverLabel(state.pendingCoreType ?? node.core_type ?? 'xray'),
+        })}
+        description={t('nodes.coreDriver.confirmDescription', {
+          target: state.formatCoreDriverLabel(state.pendingCoreType ?? node.core_type ?? 'xray'),
+        })}
+        confirmLabel={t('nodes.coreDriver.confirmAction')}
+        cancelLabel={t('nodes.dialogs.cancel')}
+        loading={state.switchCoreMutation.isPending}
+        onConfirm={state.confirmCoreSwitch}
       />
 
       <ConfirmDialog
