@@ -167,6 +167,7 @@ export function TelemetrySvgPlot({
                 strokeWidth="1"
               />
               <text
+                data-testid="telemetry-chart-ytick"
                 x={PAD_LEFT - 8}
                 y={yPos + 4}
                 textAnchor="end"

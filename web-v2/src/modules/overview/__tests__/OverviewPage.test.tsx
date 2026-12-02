@@ -456,6 +456,13 @@ describe('OverviewPage (S03)', () => {
     expect(screen.queryByText('IN CHART')).not.toBeInTheDocument();
     expect(await screen.findByText(/Window avg/)).toBeInTheDocument();
 
+    // U1: Overview throughput KPI converts bytes/sec -> bits/sec (*8)
+    // RX: (48.1M + 64.2M) B/s * 8 = 898.4 Mbps; TX: (48.3M + 65.0M) B/s * 8 = 906.4 Mbps; Total: 1.80 Gbps
+    expect(screen.getByText('1.80')).toBeInTheDocument();
+    expect(screen.getByText('Gbps')).toBeInTheDocument();
+    expect(screen.getByText('898.4 Mbps')).toBeInTheDocument();
+    expect(screen.getByText('906.4 Mbps')).toBeInTheDocument();
+
     // Switching TelemetryChart metric tabs, range, and node works directly on TelemetryChart
     await user.click(screen.getByRole('tab', { name: 'Active Users' }));
     expect(screen.getByRole('tab', { name: 'Active Users' })).toHaveAttribute('aria-selected', 'true');

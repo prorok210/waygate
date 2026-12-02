@@ -101,16 +101,6 @@ export function TelemetryChart({
     [formatValue, unit],
   );
 
-  const axisFormatter = useMemo(
-    () =>
-      formatAxisTick ??
-      ((val: number) => {
-        if (!Number.isFinite(val)) return '0';
-        return val >= 100 ? String(Math.round(val)) : val.toFixed(0);
-      }),
-    [formatAxisTick],
-  );
-
   const hasSecondaryData = useMemo(
     () => Boolean(secondaryLabel) && points.some((pt) => pt.secondary !== undefined && pt.secondary !== null),
     [points, secondaryLabel],
@@ -153,6 +143,18 @@ export function TelemetryChart({
     if (maxVal <= 0) return 10;
     return maxVal * 1.18;
   }, [effectiveShowPrimary, effectiveShowSecondary, points, windowAvg, yAxisMax]);
+
+  const axisFormatter = useMemo(
+    () =>
+      formatAxisTick ??
+      ((val: number) => {
+        if (!Number.isFinite(val) || val === 0) return '0';
+        if (yMax < 1) return val.toFixed(2);
+        if (yMax < 10) return val.toFixed(1);
+        return String(Math.round(val));
+      }),
+    [formatAxisTick, yMax],
+  );
 
   const geometry = useMemo(() => {
     const n = points.length;

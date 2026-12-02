@@ -58,7 +58,13 @@ export function NodeChainsAndTopologyTab({ node, chains }: NodeChainsAndTopology
     {
       key: 'status',
       header: t('nodes.chainsTab.colState'),
-      renderCell: (c) => <StatusBadge variant={c.enabled ? 'active' : 'disabled'} size="sm" />,
+      renderCell: (c) => (
+        <StatusBadge
+          variant={c.enabled ? 'active' : 'disabled'}
+          label={c.enabled ? t('common.active') : t('common.disabled')}
+          size="sm"
+        />
+      ),
     },
   ];
 
@@ -70,6 +76,29 @@ export function NodeChainsAndTopologyTab({ node, chains }: NodeChainsAndTopology
         columns={chainColumns}
         rows={chains}
         getRowKey={(c) => c.id}
+        renderMobileCard={(c) => (
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <Link to={`/chains?chain=${c.id}`} className="type-table text-accent-signal hover:underline">
+                {c.name}
+              </Link>
+              <StatusBadge
+                variant={c.enabled ? 'active' : 'disabled'}
+                label={c.enabled ? t('common.active') : t('common.disabled')}
+                size="sm"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.75rem] text-fg-secondary">
+              {c.label ? <span>{c.label}</span> : null}
+              <span translate="no" className="type-mono-sm">
+                {c.egress_mode}
+              </span>
+              <span className="type-mono-sm">
+                {t('nodes.chainsTab.colHops')}: {c.hops.length}
+              </span>
+            </div>
+          </div>
+        )}
         emptyState={<p className="type-body text-fg-muted">{t('nodes.chainsTab.emptyChains')}</p>}
       />
 

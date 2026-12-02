@@ -54,7 +54,13 @@ export function NodeIPAndProvidersTab({ detail }: NodeIPAndProvidersTabProps) {
     {
       key: 'status',
       header: t('nodes.ipTab.colResult'),
-      renderCell: (c) => <StatusBadge variant={c.ok ? 'up' : 'failed'} size="sm" />,
+      renderCell: (c) => (
+        <StatusBadge
+          variant={c.ok ? 'up' : 'failed'}
+          label={c.ok ? t('nodes.health.up') : t('ip.checks.statusFailed')}
+          size="sm"
+        />
+      ),
     },
     {
       key: 'rtt',
@@ -122,6 +128,27 @@ export function NodeIPAndProvidersTab({ detail }: NodeIPAndProvidersTabProps) {
         columns={checkColumns}
         rows={latest_ip_checks}
         getRowKey={(c) => c.id}
+        renderMobileCard={(c) => (
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span translate="no" className="type-mono-sm truncate text-fg">
+                {c.ip}:{c.port}
+              </span>
+              <StatusBadge
+                variant={c.ok ? 'up' : 'failed'}
+                label={c.ok ? t('nodes.health.up') : t('ip.checks.statusFailed')}
+                size="sm"
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[0.75rem] text-fg-secondary">
+              <span className="type-mono-sm">
+                <span className="uppercase">{c.family}</span> · {formatUtcTimestamp(c.checked_at)}
+              </span>
+              <span className="type-mono-sm text-fg">{c.rtt_ms} ms</span>
+            </div>
+            {c.detail ? <p className="type-meta text-fg-secondary">{c.detail}</p> : null}
+          </div>
+        )}
         emptyState={<p className="type-body text-fg-muted">{t('nodes.ipTab.checksEmpty')}</p>}
       />
 

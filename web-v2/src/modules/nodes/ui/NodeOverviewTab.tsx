@@ -28,6 +28,12 @@ export function NodeOverviewTab({
 
   const series = useMemo(() => buildNodeTelemetrySeries(points), [points]);
   const diskSummary = classifyDiskUsage(latest_metrics);
+  const networkTotalMbps =
+    latest_metrics &&
+    Number.isFinite(latest_metrics.net_rx_bps) &&
+    Number.isFinite(latest_metrics.net_tx_bps)
+      ? ((Math.max(0, latest_metrics.net_rx_bps) + Math.max(0, latest_metrics.net_tx_bps)) * 8) / 1_000_000
+      : null;
 
   const diskSecondary =
     diskSummary.level === 'critical'
@@ -128,6 +134,8 @@ export function NodeOverviewTab({
           secondaryLabel={t('nodes.overview.networkTxLabel')}
           averageLabel={avgLabel}
           tableToggleLabels={tableToggleLabels}
+          headlineValue={networkTotalMbps !== null ? networkTotalMbps.toFixed(2) : undefined}
+          headlineUnit={networkTotalMbps !== null ? 'Mbps' : undefined}
           formatValue={(v) => `${v.toFixed(2)} Mbps`}
           loading={loading}
           error={error}

@@ -44,8 +44,8 @@ export function extractOverviewTelemetrySeries(
     if (!Number.isFinite(pt.ts)) continue;
 
     if (metric === 'throughput') {
-      const rxMbps = safeNonNegative(pt.net_rx_bps) / 1_000_000;
-      const txMbps = safeNonNegative(pt.net_tx_bps) / 1_000_000;
+      const rxMbps = (safeNonNegative(pt.net_rx_bps) * 8) / 1_000_000;
+      const txMbps = (safeNonNegative(pt.net_tx_bps) * 8) / 1_000_000;
       points.push({ ts: pt.ts, primary: rxMbps, secondary: txMbps });
       hasSecondary = true;
     } else if (metric === 'cpu') {

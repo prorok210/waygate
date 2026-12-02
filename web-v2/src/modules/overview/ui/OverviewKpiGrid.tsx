@@ -86,11 +86,11 @@ export function OverviewKpiGrid({ aggregates, subscriptions, alerts, selectedNod
         breakdownRows={[
           {
             label: t('overview.kpiRxLive'),
-            value: formatBitsPerSec(aggregates.totalRxBps).formatted,
+            value: formatBitsPerSec(aggregates.totalRxBps * 8).formatted,
           },
           {
             label: t('overview.kpiTxLive'),
-            value: formatBitsPerSec(aggregates.totalTxBps).formatted,
+            value: formatBitsPerSec(aggregates.totalTxBps * 8).formatted,
           },
           {
             label: t('overview.kpiReportingNodes'),
