@@ -87,6 +87,13 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
     expect(screen.getByRole('button', { name: 'Delete' })).toHaveAttribute('data-variant', 'danger-outline');
     expect(container.textContent).not.toMatch(FORBIDDEN_DEV_JARGON_RE);
 
+    // Hop role badges render on their own unclipped row below the Hop header bar
+    const rolePill0 = screen.getByTestId('canvas-hop-role-0');
+    const rolePill1 = screen.getByTestId('canvas-hop-role-1');
+    expect(rolePill0).toHaveTextContent('Entry Relay');
+    expect(rolePill1).toHaveTextContent('Client Termination');
+    expect(rolePill1.querySelector('.truncate')).toBeNull();
+
     // Inline edit marks dirty and enables Save & Apply
     fireEvent.change(screen.getByLabelText(/Display Label/i), { target: { value: 'EU Relay Updated' } });
     expect(screen.getByText('Modified (Unsaved)')).toBeInTheDocument();
@@ -650,6 +657,9 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
 
     renderChainDetail('/chains/1', 'ru');
     await screen.findByRole('heading', { name: 'eu-xhttp-relay' });
+    const ruRolePill1 = screen.getByTestId('canvas-hop-role-1');
+    expect(ruRolePill1).toHaveTextContent('Терминация клиентов');
+    expect(ruRolePill1.querySelector('.truncate')).toBeNull();
 
     // Drag gateway from Resource Catalog onto Slot 0 -> RU warning toast
     await user.click(screen.getByRole('tab', { name: /Шлюзы/i }));
