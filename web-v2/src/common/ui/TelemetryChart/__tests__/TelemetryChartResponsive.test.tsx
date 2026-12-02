@@ -1,9 +1,9 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TestMemoryRouter } from '@/test/TestMemoryRouter';
 import { TelemetryChart } from '../TelemetryChart';
-import { PAD_LEFT, PAD_RIGHT, SVG_WIDTH } from '../TelemetrySvgPlot';
+import { DEFAULT_CHART_WIDTH } from '../TelemetryRechartsPlot';
 import type { TelemetrySeriesPoint } from '../telemetryMath';
 
 const SAMPLE_POINTS: TelemetrySeriesPoint[] = [
@@ -57,8 +57,10 @@ class MockResizeObserver {
   }
 }
 
-describe('TelemetryChart responsive width', () => {
+describe('TelemetryChart responsive width (Recharts ResponsiveContainer)', () => {
   const originalResizeObserver = globalThis.ResizeObserver;
+  const originalClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+  const originalClientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
 
   afterEach(() => {
     MockResizeObserver.instances = [];
@@ -67,10 +69,20 @@ describe('TelemetryChart responsive width', () => {
     } else {
       globalThis.ResizeObserver = originalResizeObserver;
     }
+    if (originalClientWidth) {
+      Object.defineProperty(HTMLElement.prototype, 'clientWidth', originalClientWidth);
+    } else {
+      delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+    }
+    if (originalClientHeight) {
+      Object.defineProperty(HTMLElement.prototype, 'clientHeight', originalClientHeight);
+    } else {
+      delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight;
+    }
     vi.restoreAllMocks();
   });
 
-  it('falls back to SVG_WIDTH (640) when ResizeObserver is unavailable', () => {
+  it('falls back to DEFAULT_CHART_WIDTH (640) via initialDimension when ResizeObserver or layout is unavailable', () => {
     delete (globalThis as { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
 
     const { container } = render(
@@ -79,15 +91,24 @@ describe('TelemetryChart responsive width', () => {
       </TestMemoryRouter>,
     );
 
-    const svg = container.querySelector('svg');
-    expect(svg).toHaveAttribute('viewBox', `0 0 ${SVG_WIDTH} 220`);
-
-    const avgLine = screen.getByTestId('telemetry-chart-average').querySelector('line');
-    expect(avgLine).toHaveAttribute('x2', String(SVG_WIDTH - PAD_RIGHT));
+    const svg = container.querySelector('svg.recharts-surface');
+    expect(svg).not.toBeNull();
+    expect(svg).toHaveAttribute('viewBox', `0 0 ${DEFAULT_CHART_WIDTH} 220`);
+    expect(container.querySelector('.telemetry-primary-area .recharts-area-curve')).not.toBeNull();
+    expect(screen.getByTestId('telemetry-chart-average')).toHaveTextContent('Window avg');
   });
 
-  it('adapts SVG viewBox, grid lines, plot geometry, and scrub coordinates to container width via ResizeObserver', async () => {
+  it('adapts Recharts SVG width, plot geometry, and ResizeObserver lifecycle across container resizes and view toggles', async () => {
     const user = userEvent.setup();
+    let mockWidth = 960;
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true,
+      get: () => mockWidth,
+    });
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+      configurable: true,
+      get: () => 220,
+    });
     globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver;
 
     const { container, unmount } = render(
@@ -103,59 +124,44 @@ describe('TelemetryChart responsive width', () => {
       </TestMemoryRouter>,
     );
 
-    expect(MockResizeObserver.instances).toHaveLength(1);
-    const observer = MockResizeObserver.instances[0]!;
-
-    act(() => {
-      observer.trigger(960);
-    });
-
-    const svg = container.querySelector('svg')!;
+    const svg = container.querySelector('svg.recharts-surface')!;
     expect(svg).toHaveAttribute('viewBox', '0 0 960 220');
 
-    const expectedX2 = String(960 - PAD_RIGHT);
-    const avgLine = screen.getByTestId('telemetry-chart-average').querySelector('line');
-    expect(avgLine).toHaveAttribute('x2', expectedX2);
+    const primaryCurve = container.querySelector('.telemetry-primary-area .recharts-area-curve');
+    expect(primaryCurve).not.toBeNull();
+    const widePathD = primaryCurve!.getAttribute('d') ?? '';
+    // Midpoint of 3 points with YAxis width=48, margin.right=16: 48 + (960 - 48 - 16) / 2 = 496
+    expect(widePathD).toContain('496,');
 
-    const primaryLine = screen.getByTestId('telemetry-chart-primary-line');
-    const pathD = primaryLine.getAttribute('d') ?? '';
-    const plotWidth = 960 - PAD_LEFT - PAD_RIGHT;
-    const midpointX = (PAD_LEFT + plotWidth / 2).toFixed(1);
-    expect(pathD).toContain(`${midpointX},`);
+    const activeObservers = MockResizeObserver.instances.filter((obs) => !obs.disconnected);
+    expect(activeObservers.length).toBeGreaterThanOrEqual(1);
 
-    // Pointer scrubbing at the right edge of a 960px SVG selects the final point
-    vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue({
-      left: 0,
-      top: 0,
-      width: 960,
-      height: 220,
-      right: 960,
-      bottom: 220,
-      x: 0,
-      y: 0,
-      toJSON: () => ({}),
-    });
-    fireEvent.pointerMove(svg, { clientX: 940 });
-    const tooltip = screen.getByTestId('telemetry-chart-tooltip');
-    expect(within(tooltip).getByText('60.0 Mbps')).toBeInTheDocument();
-
-    // Very narrow container clamps svgWidth to minimum 320
+    // Resizing container updates Recharts ResponsiveContainer width and curve coordinates
+    mockWidth = 420;
     act(() => {
-      observer.trigger(200);
+      for (const obs of activeObservers) {
+        obs.trigger(420, 220);
+      }
     });
-    expect(svg).toHaveAttribute('viewBox', '0 0 320 220');
 
-    // Switching to Table View disconnects the ResizeObserver cleanly
+    const resizedSvg = container.querySelector('svg.recharts-surface')!;
+    expect(resizedSvg).toHaveAttribute('viewBox', '0 0 420 220');
+    const narrowPathD =
+      container.querySelector('.telemetry-primary-area .recharts-area-curve')?.getAttribute('d') ?? '';
+    expect(narrowPathD).not.toBe(widePathD);
+
+    // Switching to Table View disconnects Recharts ResizeObserver cleanly
     await user.click(screen.getByRole('button', { name: 'Table View' }));
-    expect(observer.disconnected).toBe(true);
+    expect(activeObservers.every((obs) => obs.disconnected)).toBe(true);
 
-    // Switching back to Chart View attaches a fresh observer
+    // Switching back to Chart View mounts a fresh observer and cleans up on unmount
+    const countBeforeReturn = MockResizeObserver.instances.length;
     await user.click(screen.getByRole('button', { name: 'Chart View' }));
-    expect(MockResizeObserver.instances).toHaveLength(2);
-    const secondObserver = MockResizeObserver.instances[1]!;
-    expect(secondObserver.disconnected).toBe(false);
+    const freshObservers = MockResizeObserver.instances.slice(countBeforeReturn);
+    expect(freshObservers.length).toBeGreaterThanOrEqual(1);
+    expect(freshObservers.some((obs) => !obs.disconnected)).toBe(true);
 
     unmount();
-    expect(secondObserver.disconnected).toBe(true);
+    expect(freshObservers.every((obs) => obs.disconnected)).toBe(true);
   });
 });
