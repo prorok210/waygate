@@ -5,11 +5,11 @@ export type NavGroupId = 'overview' | 'infrastructure' | 'chains' | 'users' | 'o
 export type NavIconId =
   | 'overview'
   | 'nodes'
-  | 'cores'
   | 'gateways'
   | 'providers'
   | 'chains'
   | 'users'
+  | 'subscriptions'
   | 'alerts'
   | 'ip-lifecycle'
   | 'audit'
@@ -56,19 +56,6 @@ export const NAV_ITEMS: NavItemDef[] = [
     matchPrefixes: ['/nodes'],
   },
   {
-    id: 'cores',
-    label: 'Cores & Templates',
-    labelKey: 'nav.cores',
-    shortLabel: 'Cores',
-    shortLabelKey: 'nav.coresShort',
-    sectionLabel: 'Infrastructure · Cores & Templates',
-    sectionLabelKey: 'nav.sectionCores',
-    to: '/cores',
-    group: 'infrastructure',
-    iconId: 'cores',
-    matchPrefixes: ['/cores'],
-  },
-  {
     id: 'gateways',
     label: 'Gateways',
     labelKey: 'nav.gateways',
@@ -103,8 +90,8 @@ export const NAV_ITEMS: NavItemDef[] = [
   },
   {
     id: 'users',
-    label: 'Users & Subscriptions',
-    labelKey: 'nav.users',
+    label: 'Users',
+    labelKey: 'nav.usersShort',
     shortLabel: 'Users',
     shortLabelKey: 'nav.usersShort',
     sectionLabel: 'Users · Users & Subscriptions',
@@ -112,7 +99,18 @@ export const NAV_ITEMS: NavItemDef[] = [
     to: '/users',
     group: 'users',
     iconId: 'users',
-    matchPrefixes: ['/users', '/subscriptions'],
+    matchPrefixes: ['/users'],
+  },
+  {
+    id: 'subscriptions',
+    label: 'Subscriptions',
+    labelKey: 'nav.subscriptions',
+    sectionLabel: 'Users · Subscriptions',
+    sectionLabelKey: 'nav.sectionSubscriptions',
+    to: '/subscriptions',
+    group: 'users',
+    iconId: 'subscriptions',
+    matchPrefixes: ['/subscriptions'],
   },
   {
     id: 'alerts',

@@ -131,7 +131,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     expect(ruExpandBtn).toHaveAttribute('aria-expanded', 'false');
     expect(window.localStorage.getItem(SIDEBAR_EXPANDED_STORAGE_KEY)).toBe('false');
   });
-  it('renders FloatingIconRail (incl. /cores), TopPillNavBar with LiveStatusPill & LangSwitcher, and 5-slot mobile quick nav', async () => {
+  it('renders FloatingIconRail (without /cores, with Users & Subscriptions), TopPillNavBar with LiveStatusPill & LangSwitcher, and 5-slot mobile quick nav', async () => {
     const user = userEvent.setup();
     render(
       <I18nProvider initialLang="en">
@@ -154,11 +154,13 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
 
     const railNav = screen.getByRole('navigation', { name: 'Primary rail navigation' });
     expect(railNav).toBeInTheDocument();
-    expect(within(railNav).getByRole('link', { name: 'Cores & Templates' })).toHaveAttribute(
+    expect(within(railNav).queryByRole('link', { name: 'Cores & Templates' })).not.toBeInTheDocument();
+    expect(NAV_ITEMS.some((item) => item.to === '/cores')).toBe(false);
+    expect(within(railNav).getByRole('link', { name: 'Users' })).toHaveAttribute('href', '/users');
+    expect(within(railNav).getByRole('link', { name: 'Subscriptions' })).toHaveAttribute(
       'href',
-      '/cores',
+      '/subscriptions',
     );
-    expect(NAV_ITEMS.some((item) => item.to === '/cores')).toBe(true);
 
     // Unified 5-slot mobile bottom bar: Overview / Nodes / Chains / Alerts / More
     const mobileQuickNav = screen.getByRole('navigation', { name: 'Mobile quick navigation' });
@@ -429,7 +431,8 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     const moreBtn = screen.getByRole('button', { name: 'More' });
     await user.click(moreBtn);
     const reopened = await screen.findByRole('dialog', { name: 'Mobile navigation' });
-    expect(within(reopened).getByRole('link', { name: 'Users & Subscriptions' })).toBeInTheDocument();
+    expect(within(reopened).getByRole('link', { name: 'Users' })).toBeInTheDocument();
+    expect(within(reopened).getByRole('link', { name: 'Subscriptions' })).toBeInTheDocument();
     await user.click(within(reopened).getByRole('button', { name: 'Close navigation' }));
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: 'Mobile navigation' })).not.toBeInTheDocument();

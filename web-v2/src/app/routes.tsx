@@ -24,7 +24,6 @@ const NodesPage = lazy(() => import('@/pages/NodesPage').then((m) => ({ default:
 const NodeDetailPage = lazy(() =>
   import('@/pages/NodeDetailPage').then((m) => ({ default: m.NodeDetailPage })),
 );
-const CoresPage = lazy(() => import('@/pages/CoresPage').then((m) => ({ default: m.CoresPage })));
 const GatewaysPage = lazy(() => import('@/pages/GatewaysPage').then((m) => ({ default: m.GatewaysPage })));
 const ProvidersPage = lazy(() => import('@/pages/ProvidersPage').then((m) => ({ default: m.ProvidersPage })));
 const ChainsPage = lazy(() => import('@/pages/ChainsPage').then((m) => ({ default: m.ChainsPage })));
@@ -81,7 +80,6 @@ function resolveDocumentTitleKey(authStatus: AuthStatus, pathname: string): I18n
   }
   if (norm === '/nodes') return 'nav.nodes';
   if (norm.startsWith('/nodes/')) return 'nav.titleNodeDetail';
-  if (norm === '/cores') return 'nav.cores';
   if (norm === '/gateways') return 'nav.gateways';
   if (norm === '/providers') return 'nav.providers';
   if (norm === '/chains') return 'nav.chains';
@@ -263,7 +261,7 @@ export function AuthenticatedRoutes() {
         <Route path="/" element={<OverviewPage />} />
         <Route path="/nodes" element={<NodesInventoryRoute />} />
         <Route path="/nodes/:id" element={<NodeDetailPage />} />
-        <Route path="/cores" element={<CoresPage />} />
+        <Route path="/cores" element={<Navigate to="/settings?tab=core" replace />} />
         <Route path="/gateways" element={<GatewaysPage />} />
         <Route path="/providers" element={<ProvidersPage />} />
         <Route path="/chains" element={<ChainsRoute />} />

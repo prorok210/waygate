@@ -465,14 +465,14 @@ describe('AppRoot & routes integration', () => {
     );
   });
 
-  it('renders all 17 authenticated routes (including /cores), /nodes?action=new drawer, /chains/new modal, 404 inside AppShell, and /login redirect', async () => {
+  it('renders all authenticated routes (redirecting /cores -> /settings?tab=core), /nodes?action=new drawer, /chains/new modal, 404 inside AppShell, and /login redirect', async () => {
     installApiMock({ authenticated: true });
 
     const routeChecks: Array<{ path: string; expectedTitle: string; expectedText: RegExp }> = [
       { path: '/', expectedTitle: 'waygate · Cluster Overview', expectedText: /Cluster Overview/i },
       { path: '/nodes', expectedTitle: 'waygate · Nodes', expectedText: /Cluster Nodes/i },
       { path: '/nodes/2', expectedTitle: 'waygate · Node Detail', expectedText: /edge-eu-02/i },
-      { path: '/cores', expectedTitle: 'waygate · Cores & Templates', expectedText: /Cores & Templates/i },
+      { path: '/cores', expectedTitle: 'waygate · System Settings', expectedText: /Core & Templates/i },
       { path: '/gateways', expectedTitle: 'waygate · Gateways', expectedText: /External Gateways/i },
       { path: '/providers', expectedTitle: 'waygate · Providers', expectedText: /Cloud & DNS Providers/i },
       { path: '/chains', expectedTitle: 'waygate · Chains', expectedText: /Chains/i },
@@ -969,7 +969,7 @@ describe('AppRoot & routes integration', () => {
     expect(resolveOptionalReturnUrl('/nodes/2?tab=config#top')).toBe('/nodes/2?tab=config#top');
   });
 
-  it('localizes DocumentTitleSync dynamically when switching language to RU on /cores', async () => {
+  it('localizes DocumentTitleSync dynamically when switching language to RU and redirects /cores to Settings Core & Templates', async () => {
     const user = userEvent.setup();
     installApiMock({ authenticated: true });
 
@@ -980,10 +980,11 @@ describe('AppRoot & routes integration', () => {
         </MemoryRouter>,
       );
 
-      expect(await screen.findByRole('heading', { name: 'Cores & Templates' })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: 'System Settings' })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: 'Core & Templates' })).toHaveAttribute('aria-selected', 'true');
       await waitFor(
         () => {
-          expect(document.title).toBe('waygate · Cores & Templates');
+          expect(document.title).toBe('waygate · System Settings');
         },
         { timeout: 5000 },
       );
@@ -992,9 +993,9 @@ describe('AppRoot & routes integration', () => {
       await user.click(ruButton);
 
       await waitFor(() => {
-        expect(document.title).toBe('waygate · Ядра и шаблоны');
+        expect(document.title).toBe('waygate · Системные настройки');
       });
-      expect(await screen.findByRole('heading', { name: 'Ядра и шаблоны' })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: 'Настройки системы' })).toBeInTheDocument();
     } finally {
       window.localStorage.removeItem('waygate.lang');
       document.documentElement.lang = 'en';

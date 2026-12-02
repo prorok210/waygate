@@ -75,13 +75,6 @@ function CommandPaletteBody({
         onSelect: () => navigate(item.to),
       })),
       {
-        id: 'nav-subscriptions',
-        group: navGroup,
-        label: t('nav.subscriptionsDelivery'),
-        subtitle: t('nav.sectionSubscriptions'),
-        onSelect: () => navigate('/subscriptions'),
-      },
-      {
         id: 'nav-chains-new',
         group: navGroup,
         label: t('nav.createChain'),

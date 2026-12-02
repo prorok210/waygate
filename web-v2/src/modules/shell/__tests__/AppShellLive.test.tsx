@@ -396,8 +396,8 @@ describe('AppShell live wiring', () => {
     const listbox = screen.getByRole('listbox', { name: 'Command palette results' });
     expect(listbox).toHaveAttribute('aria-busy', 'true');
     expect(within(listbox).getByText('Loading cluster entities…')).toBeInTheDocument();
-    expect(within(listbox).getByRole('option', { name: /Cores & Templates/ })).toBeInTheDocument();
-    expect(within(listbox).getByRole('option', { name: /Subscriptions & Delivery/ })).toBeInTheDocument();
+    expect(within(listbox).queryByRole('option', { name: /Cores & Templates/ })).not.toBeInTheDocument();
+    expect(within(listbox).getByRole('option', { name: /^Subscriptions\b/ })).toBeInTheDocument();
     expect(within(listbox).getByRole('option', { name: /\+ Create Chain/ })).toBeInTheDocument();
 
     resolveNodes(jsonResponse({ items: manyNodes }));
