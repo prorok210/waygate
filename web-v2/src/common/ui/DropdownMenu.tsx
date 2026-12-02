@@ -1,45 +1,109 @@
-import { forwardRef } from 'react';
+import { Fragment, forwardRef, isValidElement } from 'react';
 import type { ComponentPropsWithoutRef, ReactNode } from 'react';
-import { DropdownMenu as RadixDropdown } from 'radix-ui';
+import {
+  Menu as SdkMenu,
+  MenuContent as SdkMenuContent,
+  MenuGroupLabel as SdkMenuGroupLabel,
+  MenuItem as SdkMenuItem,
+  MenuSeparator as SdkMenuSeparator,
+  MenuTrigger as SdkMenuTrigger,
+} from '@ui-sdk/react/menu';
 import { cn } from '@/common/cn';
 
-export const DropdownMenuRoot = RadixDropdown.Root;
-export const DropdownMenuTrigger = RadixDropdown.Trigger;
+export interface DropdownMenuRootProps {
+  open?: boolean;
+  defaultOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  children?: ReactNode;
+}
 
-export interface DropdownMenuContentProps extends ComponentPropsWithoutRef<typeof RadixDropdown.Content> {
+export function DropdownMenuRoot({ open, defaultOpen, onOpenChange, children }: DropdownMenuRootProps) {
+  return (
+    <SdkMenu
+      open={open}
+      defaultOpen={open === undefined ? defaultOpen : undefined}
+      onOpenChange={onOpenChange ? (next) => onOpenChange(next) : undefined}
+    >
+      {children}
+    </SdkMenu>
+  );
+}
+
+export interface DropdownMenuTriggerProps extends Omit<
+  ComponentPropsWithoutRef<'button'>,
+  'value' | 'defaultValue' | 'onChange' | 'onSelect'
+> {
+  asChild?: boolean;
+  children?: ReactNode;
+}
+
+export const DropdownMenuTrigger = forwardRef<HTMLButtonElement, DropdownMenuTriggerProps>(
+  ({ asChild = false, children, ...rest }, ref) => {
+    if (asChild && isValidElement(children)) {
+      return <SdkMenuTrigger ref={ref} render={children} {...rest} />;
+    }
+    return (
+      <SdkMenuTrigger ref={ref} {...rest}>
+        {children}
+      </SdkMenuTrigger>
+    );
+  },
+);
+DropdownMenuTrigger.displayName = 'DropdownMenuTrigger';
+
+export interface DropdownMenuContentProps extends ComponentPropsWithoutRef<'div'> {
+  side?: 'top' | 'right' | 'bottom' | 'left';
+  align?: 'start' | 'center' | 'end';
+  sideOffset?: number;
+  alignOffset?: number;
+  collisionPadding?: number;
   children: ReactNode;
 }
 
 export const DropdownMenuContent = forwardRef<HTMLDivElement, DropdownMenuContentProps>(
-  ({ className, sideOffset = 8, align = 'end', children, ...rest }, ref) => (
-    <RadixDropdown.Portal>
-      <RadixDropdown.Content
-        ref={ref}
-        sideOffset={sideOffset}
-        align={align}
-        className={cn(
-          'z-50 min-w-[180px] rounded-md border border-line-rim bg-elevated p-1.5 shadow-overlay',
-          'focus-visible:outline-none',
-          className,
-        )}
-        {...rest}
-      >
-        {children}
-      </RadixDropdown.Content>
-    </RadixDropdown.Portal>
+  (
+    { className, sideOffset = 8, align = 'end', side, alignOffset, collisionPadding, children, ...rest },
+    ref,
+  ) => (
+    <SdkMenuContent
+      ref={ref}
+      side={side}
+      sideOffset={sideOffset}
+      align={align}
+      alignOffset={alignOffset}
+      collisionPadding={collisionPadding}
+      className={cn(
+        'z-[60] m-0 min-w-[180px] rounded-md border border-line-rim bg-elevated p-1.5 shadow-overlay',
+        'focus-visible:outline-none',
+        className,
+      )}
+      {...rest}
+    >
+      {children}
+    </SdkMenuContent>
   ),
 );
 DropdownMenuContent.displayName = 'DropdownMenuContent';
 
-export interface DropdownMenuItemProps extends ComponentPropsWithoutRef<typeof RadixDropdown.Item> {
+export interface DropdownMenuItemProps extends Omit<
+  ComponentPropsWithoutRef<'div'>,
+  'onSelect' | 'onChange'
+> {
   tone?: 'default' | 'danger';
   icon?: ReactNode;
+  disabled?: boolean;
+  value?: string;
+  onSelect?: (event: Event) => void;
 }
 
 export const DropdownMenuItem = forwardRef<HTMLDivElement, DropdownMenuItemProps>(
-  ({ className, tone = 'default', icon, children, ...rest }, ref) => (
-    <RadixDropdown.Item
+  ({ className, tone = 'default', icon, disabled, value, onSelect, children, ...rest }, ref) => (
+    <SdkMenuItem
       ref={ref}
+      value={value}
+      disabled={disabled}
+      destructive={tone === 'danger' || undefined}
+      onSelect={onSelect}
       className={cn(
         'waygate-touch-target type-table flex cursor-pointer items-center gap-2 rounded-sm px-3 py-2 select-none',
         'transition-[background-color,color] duration-150 ease-out',
@@ -58,20 +122,20 @@ export const DropdownMenuItem = forwardRef<HTMLDivElement, DropdownMenuItemProps
         </span>
       ) : null}
       <span className="min-w-0 flex-1 truncate">{children}</span>
-    </RadixDropdown.Item>
+    </SdkMenuItem>
   ),
 );
 DropdownMenuItem.displayName = 'DropdownMenuItem';
 
 export function DropdownMenuSeparator({ className }: { className?: string }) {
-  return <RadixDropdown.Separator className={cn('my-1 h-px bg-line-hairline', className)} />;
+  return <SdkMenuSeparator className={cn('my-1 h-px bg-line-hairline', className)} />;
 }
 
 export function DropdownMenuLabel({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <RadixDropdown.Label className={cn('type-meta px-3 py-1.5 text-fg-muted', className)}>
+    <SdkMenuGroupLabel className={cn('type-meta px-3 py-1.5 text-fg-muted', className)}>
       {children}
-    </RadixDropdown.Label>
+    </SdkMenuGroupLabel>
   );
 }
 
@@ -119,17 +183,18 @@ export function DropdownMenu({
           </>
         ) : null}
         {items?.map((item) => (
-          <div key={item.id}>
+          <Fragment key={item.id}>
             {item.separatorBefore ? <DropdownMenuSeparator /> : null}
             <DropdownMenuItem
+              value={item.id}
               tone={item.tone}
               icon={item.icon}
               disabled={item.disabled}
-              onSelect={item.onSelect}
+              onSelect={() => item.onSelect()}
             >
               {item.label}
             </DropdownMenuItem>
-          </div>
+          </Fragment>
         ))}
         {children}
       </DropdownMenuContent>

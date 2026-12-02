@@ -1,5 +1,16 @@
-import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import type { ReactNode } from 'react';
+import { createOverlays } from '@ui-sdk/core/overlays';
+import { Button as PrimitiveButton } from '@ui-sdk/react/button';
+import { createToaster } from '@ui-sdk/react/toast';
 import { cn } from '@/common/cn';
 import { CloseButton } from './Button';
 import { StatusCrit, StatusInfo, StatusOk, StatusWarn } from './icons';
@@ -15,10 +26,6 @@ export interface ToastInput {
     label: string;
     onClick: () => void;
   };
-}
-
-interface ToastItem extends ToastInput {
-  id: string;
 }
 
 export interface ToastContextValue {
@@ -42,10 +49,36 @@ const ICON_MAP: Record<ToastSeverity, ReactNode> = {
   error: <StatusCrit size={16} className="text-crit" />,
 };
 
+function toSeverity(type: string | undefined): ToastSeverity {
+  if (type === 'success' || type === 'info' || type === 'warning' || type === 'error') {
+    return type;
+  }
+  return 'info';
+}
+
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const [items, setItems] = useState<ToastItem[]>([]);
+  const [toaster] = useState(() => {
+    const localOverlays = createOverlays();
+    localOverlays.attachHost();
+    return createToaster<string>({ overlays: localOverlays });
+  });
   const timersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const counterRef = useRef(0);
+
+  const items = useSyncExternalStore(toaster.subscribe, toaster.toasts, toaster.toasts);
+  const hostRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      if (!el) return;
+      return () => {
+        for (const timer of timersRef.current.values()) {
+          clearTimeout(timer);
+        }
+        timersRef.current.clear();
+        toaster.dismiss();
+      };
+    },
+    [toaster],
+  );
 
   const clearTimer = useCallback((id: string) => {
     const timer = timersRef.current.get(id);
@@ -58,9 +91,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const dismiss = useCallback(
     (id: string) => {
       clearTimer(id);
-      setItems((prev) => prev.filter((item) => item.id !== id));
+      toaster.dismiss(id);
     },
-    [clearTimer],
+    [clearTimer, toaster],
   );
 
   const toast = useCallback(
@@ -69,43 +102,57 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       const id = input.id ?? `toast-${Date.now()}-${counterRef.current}`;
       clearTimer(id);
 
-      setItems((prev) => {
-        const nextItem: ToastItem = { ...input, id };
-        const existingIdx = prev.findIndex((item) => item.id === id);
-        if (existingIdx >= 0) {
-          const updated = prev.slice();
-          updated[existingIdx] = nextItem;
-          return updated;
-        }
-        return [...prev, nextItem];
+      const duration = input.severity === 'success' || input.severity === 'info' ? 5000 : Infinity;
+      toaster({
+        id,
+        type: input.severity,
+        title: input.title,
+        description: input.description,
+        duration,
+        priority: input.severity === 'error' ? 'assertive' : 'polite',
+        action: input.action
+          ? {
+              label: input.action.label,
+              onAction: () => {
+                input.action?.onClick();
+              },
+              dismiss: true,
+            }
+          : undefined,
       });
 
-      if (input.severity === 'success' || input.severity === 'info') {
+      if (Number.isFinite(duration)) {
         const timer = setTimeout(() => {
           dismiss(id);
-        }, 5000);
+        }, duration);
         timersRef.current.set(id, timer);
       }
+
       return id;
     },
-    [clearTimer, dismiss],
+    [clearTimer, dismiss, toaster],
   );
 
   const value = useMemo<ToastContextValue>(() => ({ toast, dismiss }), [toast, dismiss]);
+  const orderedItems = useMemo(() => [...items].reverse(), [items]);
 
   return (
     <ToastContext.Provider value={value}>
       {children}
       <div
+        ref={hostRef}
         aria-live="polite"
         aria-relevant="additions"
-        className="pointer-events-none fixed top-3 right-3 left-3 z-50 flex flex-col items-center gap-2 md:top-auto md:right-6 md:bottom-6 md:left-auto md:items-end"
+        className="pointer-events-none fixed top-3 right-3 left-3 z-[60] flex flex-col items-center gap-2 md:top-auto md:right-6 md:bottom-6 md:left-auto md:items-end"
       >
-        {items.map((item) => {
-          const isError = item.severity === 'error';
+        {orderedItems.map((item) => {
+          const severity = toSeverity(item.type);
+          const isError = severity === 'error';
           return (
             <div
               key={item.id}
+              data-slot="toast"
+              data-type={severity}
               data-toast-id={item.id}
               role={isError ? 'alert' : 'status'}
               aria-live={isError ? 'assertive' : 'polite'}
@@ -115,10 +162,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             >
               <span
                 aria-hidden="true"
-                className={cn('absolute inset-y-0 left-0 w-[3px]', BAR_CLASSES[item.severity])}
+                className={cn('absolute inset-y-0 left-0 w-[3px]', BAR_CLASSES[severity])}
               />
               <span className="mt-0.5 inline-flex shrink-0 items-center" aria-hidden="true">
-                {ICON_MAP[item.severity]}
+                {ICON_MAP[severity]}
               </span>
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <p className="type-table text-fg">{item.title}</p>
@@ -127,16 +174,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 ) : null}
                 {item.action ? (
                   <div className="mt-1">
-                    <button
+                    <PrimitiveButton
                       type="button"
                       onClick={() => {
-                        item.action?.onClick();
+                        item.action?.onAction?.(undefined, { source: 'mouse' });
                         dismiss(item.id);
                       }}
                       className="waygate-touch-target type-meta rounded-full border border-line-control bg-surface px-2.5 py-1 text-fg hover:border-focus-ring"
                     >
                       {item.action.label}
-                    </button>
+                    </PrimitiveButton>
                   </div>
                 ) : null}
               </div>

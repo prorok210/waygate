@@ -1,6 +1,17 @@
 import { Children, Fragment, forwardRef, isValidElement } from 'react';
 import type { ChangeEvent, ChangeEventHandler, ReactElement, ReactNode } from 'react';
-import { Select as RadixSelect } from 'radix-ui';
+import {
+  Select as SdkSelect,
+  SelectContent,
+  SelectGroup,
+  SelectGroupLabel,
+  SelectItem,
+  SelectItemIndicator,
+  SelectSeparator,
+  SelectTrigger,
+  SelectValue,
+} from '@ui-sdk/react/select';
+import type { ListData } from '@ui-sdk/react/select';
 import { cn } from '@/common/cn';
 import { Check, Chevron } from './icons';
 
@@ -136,30 +147,61 @@ function hasOptionWithEmptyValue(entries: readonly ParsedSelectEntry[]): boolean
   return false;
 }
 
+function toSdkListData(entries: readonly ParsedSelectEntry[]): ListData {
+  return entries.flatMap<ListData[number]>((entry, idx) => {
+    if (entry.kind === 'option') {
+      return [
+        {
+          value: encodeItemValue(entry.option.value),
+          label: entry.option.label,
+          disabled: entry.option.disabled,
+        },
+      ];
+    }
+    const groupItem = {
+      type: 'group' as const,
+      label: entry.label,
+      items: entry.options.map((opt) => ({
+        value: encodeItemValue(opt.value),
+        label: opt.label,
+        disabled: opt.disabled,
+      })),
+    };
+    return idx > 0 ? [{ type: 'separator' as const }, groupItem] : [groupItem];
+  });
+}
+
+function dedupeIdList(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const ids = Array.from(new Set(value.split(/\s+/).filter(Boolean)));
+  return ids.length > 0 ? ids.join(' ') : undefined;
+}
+
 function SelectItemRow({ option }: { option: SelectOption }) {
   return (
-    <RadixSelect.Item
+    <SelectItem
       value={encodeItemValue(option.value)}
+      label={option.label}
       disabled={option.disabled}
       data-option-value={option.value}
       className={cn(
         'waygate-touch-target relative flex cursor-pointer items-start gap-2 rounded-sm py-2 pr-8 pl-2.5 text-[0.8125rem] font-medium text-fg select-none',
         'transition-[background-color,color] duration-150 ease-out',
         'outline-none data-[highlighted]:bg-elevated-hover data-[highlighted]:outline-2 data-[highlighted]:outline-offset-[-2px] data-[highlighted]:outline-focus-ring',
-        'data-[state=checked]:bg-accent-tint/60 data-[state=checked]:text-fg',
+        'data-[selected]:bg-accent-tint/60 data-[selected]:text-fg',
         'data-[disabled]:pointer-events-none data-[disabled]:opacity-45',
       )}
     >
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <RadixSelect.ItemText>{option.label}</RadixSelect.ItemText>
+        <span>{option.label}</span>
         {option.description ? (
           <span className="type-meta text-fg-secondary">{option.description}</span>
         ) : null}
       </div>
-      <RadixSelect.ItemIndicator className="absolute top-1/2 right-2.5 inline-flex -translate-y-1/2 items-center text-accent-signal">
+      <SelectItemIndicator className="absolute top-1/2 right-2.5 inline-flex -translate-y-1/2 items-center text-accent-signal">
         <Check size={14} />
-      </RadixSelect.ItemIndicator>
-    </RadixSelect.Item>
+      </SelectItemIndicator>
+    </SelectItem>
   );
 }
 
@@ -197,31 +239,33 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
     const hasEmptyOption = hasOptionWithEmptyValue(entries);
     const normalizedValue = normalizeControlledValue(value);
 
-    const encodedValue =
+    const encodedValue: string | null | undefined =
       normalizedValue === undefined
         ? undefined
         : normalizedValue === ''
           ? hasEmptyOption
             ? EMPTY_VALUE_SENTINEL
-            : ''
+            : null
           : normalizedValue;
 
-    const encodedDefaultValue =
-      defaultValue === undefined
+    const encodedDefaultValue: string | null | undefined =
+      normalizedValue !== undefined || defaultValue === undefined
         ? undefined
         : defaultValue === ''
           ? hasEmptyOption
             ? EMPTY_VALUE_SENTINEL
-            : ''
+            : null
           : defaultValue;
+
+    const sdkItems = toSdkListData(entries);
 
     const resolvedAriaLabel = ariaLabel ?? ariaLabelAttr;
     const resolvedAriaDescribedBy = ariaDescribedBy ?? ariaDescribedByAttr;
     const isInvalid =
       hasError || ariaInvalid === true || ariaInvalidAttr === true || ariaInvalidAttr === 'true';
 
-    const handleValueChange = (rawNext: string) => {
-      const decoded = decodeItemValue(rawNext);
+    const handleValueChange = (rawNext: string | null) => {
+      const decoded = decodeItemValue(rawNext ?? '');
       onValueChange?.(decoded);
       if (onChange) {
         const target = {
@@ -237,25 +281,28 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
     };
 
     return (
-      <RadixSelect.Root
+      <SdkSelect
         name={name}
+        items={sdkItems}
         value={encodedValue}
         defaultValue={encodedDefaultValue}
         onValueChange={handleValueChange}
+        placeholder={placeholder}
         disabled={disabled}
         required={required}
       >
-        <RadixSelect.Trigger
+        <SelectTrigger
           ref={ref}
           id={id}
           aria-label={resolvedAriaLabel}
           aria-describedby={resolvedAriaDescribedBy}
           aria-invalid={isInvalid || undefined}
           data-value={normalizedValue ?? ''}
+          render={(props) => <button {...props} aria-describedby={dedupeIdList(props['aria-describedby'])} />}
           className={cn(
             'group inline-flex w-full items-center justify-between gap-2 rounded-md border bg-input text-left text-fg',
             'transition-[border-color,background-color] duration-150 ease-out',
-            'hover:border-line-control-hover data-[state=open]:border-focus-ring',
+            'hover:border-line-control-hover data-[open]:border-focus-ring',
             'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus-ring',
             'disabled:cursor-not-allowed disabled:opacity-50',
             'data-[placeholder]:text-fg-muted',
@@ -267,57 +314,42 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
           )}
         >
           <span className="min-w-0 flex-1 truncate">
-            <RadixSelect.Value placeholder={placeholder} />
+            <SelectValue placeholder={placeholder} />
           </span>
-          <RadixSelect.Icon asChild>
-            <Chevron
-              size={14}
-              className="shrink-0 text-fg-secondary transition-transform duration-150 ease-out group-data-[state=open]:rotate-180"
-            />
-          </RadixSelect.Icon>
-        </RadixSelect.Trigger>
+          <Chevron
+            size={14}
+            className="shrink-0 text-fg-secondary transition-transform duration-150 ease-out group-data-[open]:rotate-180"
+          />
+        </SelectTrigger>
 
-        <RadixSelect.Portal>
-          <RadixSelect.Content
-            position="popper"
-            sideOffset={6}
-            className={cn(
-              'z-[60] max-h-[min(320px,var(--radix-select-content-available-height))] min-w-[var(--radix-select-trigger-width)] overflow-hidden',
-              'rounded-md border border-line-rim bg-elevated shadow-overlay',
-              'focus-visible:outline-none',
-              contentClassName,
-            )}
-          >
-            <RadixSelect.ScrollUpButton className="flex h-6 cursor-default items-center justify-center bg-elevated text-fg-secondary">
-              <Chevron direction="up" size={14} />
-            </RadixSelect.ScrollUpButton>
-
-            <RadixSelect.Viewport className="max-h-[300px] overflow-y-auto p-1.5">
-              {entries.map((entry, idx) =>
-                entry.kind === 'option' ? (
-                  <SelectItemRow key={`opt-${entry.option.value}-${idx}`} option={entry.option} />
-                ) : (
-                  <RadixSelect.Group key={`grp-${entry.label}-${idx}`} className="py-0.5">
-                    {idx > 0 ? <RadixSelect.Separator className="my-1 h-px bg-line-hairline" /> : null}
-                    {entry.label ? (
-                      <RadixSelect.Label className="type-header px-2.5 py-1.5 text-fg-muted">
-                        {entry.label}
-                      </RadixSelect.Label>
-                    ) : null}
-                    {entry.options.map((opt, optIdx) => (
-                      <SelectItemRow key={`gopt-${opt.value}-${optIdx}`} option={opt} />
-                    ))}
-                  </RadixSelect.Group>
-                ),
-              )}
-            </RadixSelect.Viewport>
-
-            <RadixSelect.ScrollDownButton className="flex h-6 cursor-default items-center justify-center bg-elevated text-fg-secondary">
-              <Chevron direction="down" size={14} />
-            </RadixSelect.ScrollDownButton>
-          </RadixSelect.Content>
-        </RadixSelect.Portal>
-      </RadixSelect.Root>
+        <SelectContent
+          sideOffset={6}
+          className={cn(
+            'z-[60] m-0 max-h-[min(320px,var(--available-height))] min-w-[var(--anchor-width)] overflow-y-auto p-1.5',
+            'rounded-md border border-line-rim bg-elevated shadow-overlay',
+            'focus-visible:outline-none',
+            contentClassName,
+          )}
+        >
+          {entries.map((entry, idx) =>
+            entry.kind === 'option' ? (
+              <SelectItemRow key={`opt-${entry.option.value}-${idx}`} option={entry.option} />
+            ) : (
+              <SelectGroup key={`grp-${entry.label}-${idx}`} className="py-0.5">
+                {idx > 0 ? <SelectSeparator className="my-1 h-px bg-line-hairline" /> : null}
+                {entry.label ? (
+                  <SelectGroupLabel className="type-header px-2.5 py-1.5 text-fg-muted">
+                    {entry.label}
+                  </SelectGroupLabel>
+                ) : null}
+                {entry.options.map((opt, optIdx) => (
+                  <SelectItemRow key={`gopt-${opt.value}-${optIdx}`} option={opt} />
+                ))}
+              </SelectGroup>
+            ),
+          )}
+        </SelectContent>
+      </SdkSelect>
     );
   },
 );

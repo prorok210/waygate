@@ -1,7 +1,15 @@
 import { useState } from 'react';
 import type { ChangeEventHandler } from 'react';
+import { Button as PrimitiveButton } from '@ui-sdk/react/button';
+import { PasswordInput, PasswordInputControl, PasswordInputToggle } from '@ui-sdk/react/password-input';
 import { cn } from '@/common/cn';
 import { Copy, EyeOff, EyeOpen, StatusOk } from './icons';
+
+function dedupeIdList(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const ids = Array.from(new Set(value.split(/\s+/).filter(Boolean)));
+  return ids.length > 0 ? ids.join(' ') : undefined;
+}
 
 export interface SecretInputProps {
   id: string;
@@ -42,12 +50,13 @@ export function SecretInput({
   const isRevealed = controlledRevealed ?? internalRevealed;
   const isRedactedLocked = redacted && !isRevealed;
 
-  const handleToggle = () => {
+  const handleVisibleChange = (next: boolean) => {
+    if (next === isRevealed) return;
     if (onToggleReveal) {
       onToggleReveal();
       return;
     }
-    setInternalRevealed((prev) => !prev);
+    setInternalRevealed(next);
   };
 
   const handleCopy = async () => {
@@ -62,7 +71,13 @@ export function SecretInput({
   };
 
   return (
-    <div
+    <PasswordInput
+      name={name}
+      value={isRedactedLocked ? '' : value}
+      visible={isRevealed}
+      onVisibleChange={handleVisibleChange}
+      readOnly={readOnly}
+      autoComplete={autoComplete}
       className={cn(
         'flex min-h-11 items-center gap-2 rounded-md border bg-input px-3 md:min-h-10',
         'transition-[border-color] duration-150 ease-out focus-within:border-focus-ring',
@@ -76,35 +91,28 @@ export function SecretInput({
           <span className="type-meta truncate text-fg-muted">Masked until revealed</span>
         </div>
       ) : (
-        <input
+        <PasswordInputControl
           id={id}
-          name={name}
-          type={isRevealed ? 'text' : 'password'}
-          value={value}
           onChange={onChange}
-          readOnly={readOnly}
           placeholder={placeholder}
-          autoComplete={autoComplete}
           spellCheck={false}
           aria-invalid={hasError || undefined}
           aria-describedby={ariaDescribedBy}
+          render={(props) => <input {...props} aria-describedby={dedupeIdList(props['aria-describedby'])} />}
           className="mono min-w-0 flex-1 bg-transparent py-2 text-[1rem] text-fg placeholder:text-fg-muted focus-visible:outline-none md:text-[0.8125rem]"
         />
       )}
 
       <div className="flex shrink-0 items-center gap-1">
-        <button
-          type="button"
-          onClick={handleToggle}
+        <PasswordInputToggle
           aria-label={isRevealed ? 'Hide secret' : 'Reveal secret'}
-          aria-pressed={isRevealed}
           className="waygate-touch-target grid size-7 place-items-center rounded-sm text-fg-secondary hover:bg-white/6 hover:text-fg"
         >
           {isRevealed ? <EyeOff size={15} /> : <EyeOpen size={15} />}
-        </button>
+        </PasswordInputToggle>
 
         {copyable ? (
-          <button
+          <PrimitiveButton
             type="button"
             onClick={() => void handleCopy()}
             disabled={!value || isRedactedLocked}
@@ -112,9 +120,9 @@ export function SecretInput({
             className="waygate-touch-target grid size-7 place-items-center rounded-sm text-fg-secondary hover:bg-white/6 hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
           >
             {copied ? <StatusOk size={15} className="text-ok" /> : <Copy size={15} />}
-          </button>
+          </PrimitiveButton>
         ) : null}
       </div>
-    </div>
+    </PasswordInput>
   );
 }

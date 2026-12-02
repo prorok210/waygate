@@ -1,5 +1,6 @@
+import { isValidElement, useCallback } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
-import { Popover as RadixPopover } from 'radix-ui';
+import { Popover as SdkPopover, PopoverContent, PopoverTrigger } from '@ui-sdk/react/popover';
 import { cn } from '@/common/cn';
 import { useHoverPopover } from '@/common/hooks/useHoverPopover';
 
@@ -34,53 +35,57 @@ export function HoverPopover({
   contentTestId,
   onContentClick,
 }: HoverPopoverProps) {
-  const {
-    isOpen,
-    handleOpenChange,
-    handlePointerEnter,
-    handlePointerLeave,
-    isHoverOpened,
-    shouldPreventCloseAutoFocus,
-  } = useHoverPopover({
-    open,
-    onOpenChange,
-    openDelay,
-    closeDelay,
-  });
+  const { isOpen, handleOpenChange, handlePointerEnter, handlePointerLeave, isHoverOpened } = useHoverPopover(
+    {
+      open,
+      onOpenChange,
+      openDelay,
+      closeDelay,
+    },
+  );
+
+  const hoverOpened = isHoverOpened();
+  const contentRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      if (el && isOpen && !hoverOpened && !el.contains(document.activeElement)) {
+        el.focus();
+      }
+    },
+    [isOpen, hoverOpened],
+  );
 
   return (
-    <RadixPopover.Root open={isOpen} onOpenChange={handleOpenChange}>
-      <RadixPopover.Trigger asChild onPointerEnter={handlePointerEnter} onPointerLeave={handlePointerLeave}>
-        {trigger}
-      </RadixPopover.Trigger>
-      <RadixPopover.Portal>
-        <RadixPopover.Content
-          side={side}
-          align={align}
-          sideOffset={sideOffset}
-          collisionPadding={collisionPadding}
-          data-testid={contentTestId}
-          onClick={onContentClick}
+    <SdkPopover open={isOpen} onOpenChange={(next) => handleOpenChange(next)}>
+      {isValidElement(trigger) ? (
+        <PopoverTrigger
+          render={trigger}
           onPointerEnter={handlePointerEnter}
           onPointerLeave={handlePointerLeave}
-          onOpenAutoFocus={(event) => {
-            if (isHoverOpened()) {
-              event.preventDefault();
-            }
-          }}
-          onCloseAutoFocus={(event) => {
-            if (shouldPreventCloseAutoFocus()) {
-              event.preventDefault();
-            }
-          }}
-          className={cn(
-            'z-[60] min-w-[220px] max-w-[320px] rounded-lg border border-line-rim bg-elevated p-2.5 shadow-overlay focus-visible:outline-none',
-            contentClassName,
-          )}
-        >
-          {children}
-        </RadixPopover.Content>
-      </RadixPopover.Portal>
-    </RadixPopover.Root>
+        />
+      ) : (
+        <PopoverTrigger onPointerEnter={handlePointerEnter} onPointerLeave={handlePointerLeave}>
+          {trigger}
+        </PopoverTrigger>
+      )}
+      <PopoverContent
+        ref={contentRef}
+        side={side}
+        align={align}
+        sideOffset={sideOffset}
+        collisionPadding={collisionPadding}
+        initialFocus={hoverOpened ? 'none' : 'content'}
+        finalFocus={hoverOpened ? 'none' : undefined}
+        data-testid={contentTestId}
+        onClick={onContentClick}
+        onPointerEnter={handlePointerEnter}
+        onPointerLeave={handlePointerLeave}
+        className={cn(
+          'z-[60] m-0 min-w-[220px] max-w-[320px] rounded-lg border border-line-rim bg-elevated p-2.5 shadow-overlay focus-visible:outline-none',
+          contentClassName,
+        )}
+      >
+        {children}
+      </PopoverContent>
+    </SdkPopover>
   );
 }

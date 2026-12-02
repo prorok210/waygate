@@ -1,19 +1,27 @@
 import { useState } from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import type { FormEvent } from 'react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { TestMemoryRouter } from '@/test/TestMemoryRouter';
 import {
   Button,
+  CloseButton,
   ConfirmDialog,
   Dialog,
   Drawer,
   DropdownMenu,
   FormField,
   FormSelect,
+  HoverPopover,
+  SecretInput,
   SegmentedControl,
   Select,
   Tabs,
+  TextInput,
+  Textarea,
+  ToastProvider,
+  useToast,
 } from '..';
 
 function ControlledTabsHarness() {
@@ -342,5 +350,280 @@ describe('common/ui Overlays & Controls', () => {
     const closeBtn = within(customDialog).getByRole('button', { name: 'Закрыть диалог' });
     await user.click(closeBtn);
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('forwards Button defaults, external form submit attributes, loading state, and CloseButton aria-label', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn((e: FormEvent<HTMLFormElement>) => e.preventDefault());
+    const onLoadingClick = vi.fn();
+    const onClose = vi.fn();
+
+    render(
+      <div>
+        <form id="external-node-form" onSubmit={onSubmit}>
+          <input aria-label="Hostname" defaultValue="edge-01.example.com" />
+        </form>
+        <Button>Default Action</Button>
+        <Button type="submit" form="external-node-form" variant="primary">
+          Save External
+        </Button>
+        <Button loading onClick={onLoadingClick}>
+          Applying
+        </Button>
+        <CloseButton aria-label="Dismiss panel" onClick={onClose} />
+      </div>,
+    );
+
+    const defaultBtn = screen.getByRole('button', { name: 'Default Action' });
+    expect(defaultBtn).toHaveAttribute('type', 'button');
+
+    const submitBtn = screen.getByRole('button', { name: 'Save External' });
+    expect(submitBtn).toHaveAttribute('type', 'submit');
+    expect(submitBtn).toHaveAttribute('form', 'external-node-form');
+    await user.click(submitBtn);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+
+    const loadingBtn = screen.getByRole('button', { name: 'Applying' });
+    expect(loadingBtn).toBeDisabled();
+    expect(loadingBtn).toHaveAttribute('aria-busy', 'true');
+    await user.click(loadingBtn);
+    expect(onLoadingClick).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Dismiss panel' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('guards dirty Dialog close on Escape, keeps z-50 stacking, and restores focus to trigger on close', async () => {
+    const user = userEvent.setup();
+
+    function DialogHarness() {
+      const [open, setOpen] = useState(false);
+      const [dirty, setDirty] = useState(true);
+      return (
+        <div>
+          <Button onClick={() => setOpen(true)}>Open Dialog</Button>
+          <Dialog
+            open={open}
+            onOpenChange={setOpen}
+            title="Edit Policy"
+            description="Adjust traffic limits"
+            dirty={dirty}
+          >
+            <Button onClick={() => setDirty(false)}>Mark Clean</Button>
+          </Dialog>
+        </div>
+      );
+    }
+
+    render(<DialogHarness />);
+
+    const trigger = screen.getByRole('button', { name: 'Open Dialog' });
+    await user.click(trigger);
+
+    const dialog = screen.getByRole('dialog', { name: 'Edit Policy' });
+    expect(dialog.className).toContain('z-50');
+    expect(dialog.previousElementSibling?.className).toContain('z-50');
+
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('alert')).toHaveTextContent('You have unsaved changes. Discard them?');
+
+    await user.click(screen.getByRole('button', { name: 'Keep Editing' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Edit Policy' })).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Discard Changes' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Edit Policy' })).not.toBeInTheDocument();
+    });
+    expect(trigger).toHaveFocus();
+  });
+
+  it('gives HoverPopover an accessible dialog name, z-[60], hover open/close timing, and Escape focus restore', async () => {
+    vi.useFakeTimers();
+    try {
+      render(
+        <HoverPopover
+          openDelay={120}
+          closeDelay={150}
+          contentTestId="chains-hover-popover"
+          trigger={<button type="button">2 chains</button>}
+        >
+          <a href="/chains/1">eu-transit-01</a>
+        </HoverPopover>,
+      );
+
+      const trigger = screen.getByRole('button', { name: '2 chains' });
+      expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
+      fireEvent.pointerEnter(trigger, { pointerType: 'mouse' });
+      act(() => {
+        vi.advanceTimersByTime(119);
+      });
+      expect(screen.queryByTestId('chains-hover-popover')).not.toBeInTheDocument();
+
+      act(() => {
+        vi.advanceTimersByTime(2);
+      });
+      const popover = screen.getByTestId('chains-hover-popover');
+      expect(popover).toHaveAttribute('role', 'dialog');
+      expect(popover).toHaveAccessibleName('2 chains');
+      expect(popover.className).toContain('z-[60]');
+      expect(trigger).toHaveAttribute('aria-expanded', 'true');
+
+      fireEvent.pointerLeave(trigger, { pointerType: 'mouse' });
+      act(() => {
+        vi.advanceTimersByTime(151);
+      });
+      expect(screen.queryByTestId('chains-hover-popover')).not.toBeInTheDocument();
+
+      // Click opens popover and Escape closes it restoring focus to trigger
+      fireEvent.click(trigger);
+      const clickPopover = screen.getByTestId('chains-hover-popover');
+      expect(clickPopover).toHaveFocus();
+      fireEvent.keyDown(clickPopover, { key: 'Escape' });
+      expect(screen.queryByTestId('chains-hover-popover')).not.toBeInTheDocument();
+      expect(trigger).toHaveFocus();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('toggles SecretInput visibility, supports redacted lock mode, and copies revealed values', async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    function SecretHarness() {
+      const [val, setVal] = useState('example-secret-token');
+      return (
+        <FormField id="api-secret" label="API Secret" helperText="Stored encrypted">
+          <SecretInput
+            id="api-secret"
+            value={val}
+            onChange={(e) => setVal(e.target.value)}
+            copyable
+            aria-describedby="api-secret-helper"
+          />
+        </FormField>
+      );
+    }
+
+    const { rerender } = render(<SecretHarness />);
+
+    const input = screen.getByLabelText('API Secret');
+    expect(input).toHaveAttribute('type', 'password');
+    expect(input).toHaveAttribute('aria-describedby', 'api-secret-helper');
+
+    await user.click(screen.getByRole('button', { name: 'Reveal secret' }));
+    expect(input).toHaveAttribute('type', 'text');
+    expect(screen.getByRole('button', { name: 'Hide secret' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Copy secret' }));
+    expect(writeText).toHaveBeenCalledWith('example-secret-token');
+
+    rerender(
+      <FormField id="redacted-secret" label="Redacted Key">
+        <SecretInput id="redacted-secret" value="secret-val" redacted copyable readOnly />
+      </FormField>,
+    );
+    expect(screen.getByText('[REDACTED]')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy secret' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Reveal secret' }));
+    expect(screen.queryByText('[REDACTED]')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Redacted Key')).toHaveValue('secret-val');
+  });
+
+  it('wires FormField labels, deduplicated aria-describedby, and role="alert" errors onto TextInput and Textarea', () => {
+    render(
+      <div>
+        <FormField id="node-name" label="Node name" error="Hostname is required" required>
+          <TextInput id="node-name" hasError aria-describedby="node-name-error" />
+        </FormField>
+        <FormField id="node-notes" label="Notes" helperText="Optional operator memo" optional>
+          <Textarea id="node-notes" aria-describedby="node-notes-helper" />
+        </FormField>
+      </div>,
+    );
+
+    const nameInput = screen.getByRole('textbox', { name: 'Node name' });
+    expect(nameInput).toHaveAttribute('aria-invalid', 'true');
+    expect(nameInput).toHaveAttribute('aria-describedby', 'node-name-error');
+    expect(screen.getByRole('alert')).toHaveTextContent('Hostname is required');
+
+    const notesArea = screen.getByLabelText('Notes');
+    expect(notesArea).toHaveAttribute('aria-describedby', 'node-notes-helper');
+    expect(screen.getByText('Optional')).toBeInTheDocument();
+  });
+
+  it('manages ToastProvider auto-dismiss, persistent errors, actions, and manual dismiss', () => {
+    vi.useFakeTimers();
+    const onUndo = vi.fn();
+
+    function ToastTrigger() {
+      const { toast } = useToast();
+      return (
+        <div>
+          <Button
+            onClick={() =>
+              toast({
+                severity: 'success',
+                title: 'Rule saved',
+                description: 'Synced to edge-01',
+              })
+            }
+          >
+            Show Success
+          </Button>
+          <Button
+            onClick={() =>
+              toast({
+                severity: 'error',
+                title: 'Apply failed',
+                action: { label: 'Retry', onClick: onUndo },
+              })
+            }
+          >
+            Show Error
+          </Button>
+        </div>
+      );
+    }
+
+    try {
+      render(
+        <ToastProvider>
+          <ToastTrigger />
+        </ToastProvider>,
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Show Success' }));
+      const statusToast = screen.getByRole('status');
+      expect(statusToast).toHaveTextContent('Rule saved');
+      expect(statusToast).toHaveTextContent('Synced to edge-01');
+
+      act(() => {
+        vi.advanceTimersByTime(5001);
+      });
+      expect(screen.queryByText('Rule saved')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Show Error' }));
+      const alertToast = screen.getByRole('alert');
+      expect(alertToast).toHaveTextContent('Apply failed');
+
+      act(() => {
+        vi.advanceTimersByTime(10000);
+      });
+      expect(screen.getByRole('alert')).toHaveTextContent('Apply failed');
+
+      fireEvent.click(within(alertToast).getByRole('button', { name: 'Retry' }));
+      expect(onUndo).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText('Apply failed')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

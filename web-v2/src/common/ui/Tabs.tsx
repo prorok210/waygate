@@ -1,19 +1,59 @@
 import { forwardRef } from 'react';
 import type { ComponentPropsWithoutRef, ReactNode } from 'react';
-import { Tabs as RadixTabs } from 'radix-ui';
+import {
+  Tabs as SdkTabs,
+  TabsList as SdkTabsList,
+  TabsPanel as SdkTabsPanel,
+  TabsTab as SdkTabsTab,
+} from '@ui-sdk/react/tabs';
 import { cn } from '@/common/cn';
 
 export type TabsVariant = 'pill' | 'underline';
 
-export const TabsRoot = RadixTabs.Root;
+export interface TabsRootProps extends Omit<
+  ComponentPropsWithoutRef<'div'>,
+  'defaultValue' | 'onChange' | 'onSelect'
+> {
+  value?: string;
+  defaultValue?: string;
+  onValueChange?: (value: string) => void;
+  orientation?: 'horizontal' | 'vertical';
+  activation?: 'automatic' | 'manual';
+  loop?: boolean;
+}
 
-export interface TabsListProps extends ComponentPropsWithoutRef<typeof RadixTabs.List> {
+export const TabsRoot = forwardRef<HTMLDivElement, TabsRootProps>(
+  (
+    { value, defaultValue, onValueChange, orientation, activation = 'automatic', loop = true, ...rest },
+    ref,
+  ) => (
+    <SdkTabs
+      ref={ref}
+      value={value}
+      defaultValue={defaultValue}
+      onValueChange={
+        onValueChange
+          ? (next) => {
+              if (next !== null) onValueChange(next);
+            }
+          : undefined
+      }
+      orientation={orientation}
+      activation={activation}
+      loop={loop}
+      {...rest}
+    />
+  ),
+);
+TabsRoot.displayName = 'TabsRoot';
+
+export interface TabsListProps extends ComponentPropsWithoutRef<'div'> {
   variant?: TabsVariant;
 }
 
 export const TabsList = forwardRef<HTMLDivElement, TabsListProps>(
   ({ variant = 'pill', className, children, ...rest }, ref) => (
-    <RadixTabs.List
+    <SdkTabsList
       ref={ref}
       className={cn(
         variant === 'pill'
@@ -24,28 +64,31 @@ export const TabsList = forwardRef<HTMLDivElement, TabsListProps>(
       {...rest}
     >
       {children}
-    </RadixTabs.List>
+    </SdkTabsList>
   ),
 );
 TabsList.displayName = 'TabsList';
 
-export interface TabsTriggerProps extends ComponentPropsWithoutRef<typeof RadixTabs.Trigger> {
+export interface TabsTriggerProps extends Omit<ComponentPropsWithoutRef<'button'>, 'value'> {
+  value: string;
   variant?: TabsVariant;
   icon?: ReactNode;
   badge?: ReactNode;
 }
 
 export const TabsTrigger = forwardRef<HTMLButtonElement, TabsTriggerProps>(
-  ({ variant = 'pill', icon, badge, className, children, ...rest }, ref) => (
-    <RadixTabs.Trigger
+  ({ value, variant = 'pill', icon, badge, disabled, className, children, ...rest }, ref) => (
+    <SdkTabsTab
       ref={ref}
+      value={value}
+      disabled={disabled}
       className={cn(
         'waygate-touch-target inline-flex items-center justify-center gap-1.5 text-[0.75rem] font-medium whitespace-nowrap select-none',
         'transition-[background-color,color,border-color] duration-150 ease-out',
-        'disabled:cursor-not-allowed disabled:opacity-45',
+        'disabled:cursor-not-allowed disabled:opacity-45 data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45',
         variant === 'pill'
-          ? 'h-8 rounded-full border border-transparent px-3 text-fg-secondary hover:text-fg data-[state=active]:waygate-pill-active data-[state=active]:border-accent-signal/35 data-[state=active]:text-fg'
-          : 'h-10 border-b-2 border-transparent px-3.5 text-fg-secondary hover:text-fg data-[state=active]:border-accent-signal data-[state=active]:text-fg',
+          ? 'h-8 rounded-full border border-transparent px-3 text-fg-secondary hover:text-fg data-[selected]:waygate-pill-active data-[selected]:border-accent-signal/35 data-[selected]:text-fg'
+          : 'h-10 border-b-2 border-transparent px-3.5 text-fg-secondary hover:text-fg data-[selected]:border-accent-signal data-[selected]:text-fg',
         className,
       )}
       {...rest}
@@ -61,14 +104,25 @@ export const TabsTrigger = forwardRef<HTMLButtonElement, TabsTriggerProps>(
           {badge}
         </span>
       ) : null}
-    </RadixTabs.Trigger>
+    </SdkTabsTab>
   ),
 );
 TabsTrigger.displayName = 'TabsTrigger';
 
-export const TabsContent = forwardRef<HTMLDivElement, ComponentPropsWithoutRef<typeof RadixTabs.Content>>(
-  ({ className, ...rest }, ref) => (
-    <RadixTabs.Content ref={ref} className={cn('focus-visible:outline-none', className)} {...rest} />
+export interface TabsContentProps extends ComponentPropsWithoutRef<'div'> {
+  value: string;
+  keepMounted?: boolean;
+}
+
+export const TabsContent = forwardRef<HTMLDivElement, TabsContentProps>(
+  ({ value, keepMounted, className, ...rest }, ref) => (
+    <SdkTabsPanel
+      ref={ref}
+      value={value}
+      keepMounted={keepMounted}
+      className={cn('focus-visible:outline-none', className)}
+      {...rest}
+    />
   ),
 );
 TabsContent.displayName = 'TabsContent';
@@ -112,7 +166,7 @@ export function Tabs<T extends string = string>({
   return (
     <TabsRoot
       value={value}
-      defaultValue={defaultValue ?? items[0]?.value}
+      defaultValue={value === undefined ? (defaultValue ?? items[0]?.value) : undefined}
       onValueChange={onValueChange ? (next) => onValueChange(next as T) : undefined}
       className={cn('flex flex-col gap-4', className)}
     >

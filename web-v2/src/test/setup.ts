@@ -42,6 +42,51 @@ if (typeof HTMLElement !== 'undefined') {
   if (typeof HTMLElement.prototype.scrollIntoView !== 'function') {
     HTMLElement.prototype.scrollIntoView = () => {};
   }
+  HTMLElement.prototype.showPopover = function showPopover() {};
+  HTMLElement.prototype.hidePopover = function hidePopover() {};
+  if (!('inert' in HTMLElement.prototype)) {
+    Object.defineProperty(HTMLElement.prototype, 'inert', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.hasAttribute('inert');
+      },
+      set(this: HTMLElement, value: boolean) {
+        if (value) {
+          this.setAttribute('inert', '');
+        } else {
+          this.removeAttribute('inert');
+        }
+      },
+    });
+  }
+}
+
+if (typeof Element !== 'undefined') {
+  Element.prototype.getAnimations = () => [];
+  Element.prototype.checkVisibility = () => true;
+  if (typeof Element.prototype.animate !== 'function') {
+    Element.prototype.animate = () =>
+      ({
+        cancel() {},
+        finish() {},
+        pause() {},
+        play() {},
+        reverse() {},
+        addEventListener() {},
+        removeEventListener() {},
+        finished: Promise.resolve(),
+        onfinish: null,
+        oncancel: null,
+      }) as unknown as Animation;
+  }
+}
+
+if (typeof document !== 'undefined') {
+  document.elementFromPoint = () => null;
+  document.elementsFromPoint = () => [];
+  const popoverStyle = document.createElement('style');
+  popoverStyle.textContent = '[popover]:not([hidden]) { display: block !important }';
+  document.head.append(popoverStyle);
 }
 
 if (typeof globalThis.ResizeObserver === 'undefined') {

@@ -1,5 +1,6 @@
 import { forwardRef } from 'react';
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { ButtonHTMLAttributes, MouseEvent, ReactNode } from 'react';
+import { Button as PrimitiveButton } from '@ui-sdk/react/button';
 import { cn } from '@/common/cn';
 import { useReducedMotion } from '@/common/hooks/useReducedMotion';
 import { CloseIcon, StatusInfo } from './icons';
@@ -50,6 +51,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       children,
       className,
       type = 'button',
+      onClick,
       ...rest
     },
     ref,
@@ -59,12 +61,19 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     const isDisabled = Boolean(disabled || loading);
 
     return (
-      <button
+      <PrimitiveButton
         ref={ref}
         type={type}
         disabled={isDisabled}
         aria-busy={loading || undefined}
         data-variant={variant}
+        onClick={
+          onClick
+            ? (event) => {
+                onClick(event as MouseEvent<HTMLButtonElement>);
+              }
+            : undefined
+        }
         className={cn(
           'waygate-touch-target inline-flex shrink-0 items-center justify-center rounded-full whitespace-nowrap select-none',
           'transition-[transform,opacity,background-color,border-color,box-shadow] duration-150 ease-out',
@@ -91,7 +100,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         {!loading && rightIcon ? (
           <span className="inline-flex shrink-0 items-center">{rightIcon}</span>
         ) : null}
-      </button>
+      </PrimitiveButton>
     );
   },
 );
@@ -103,12 +112,19 @@ export interface CloseButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonEl
 }
 
 export const CloseButton = forwardRef<HTMLButtonElement, CloseButtonProps>(
-  ({ 'aria-label': ariaLabel = 'Close', className, type = 'button', ...rest }, ref) => {
+  ({ 'aria-label': ariaLabel = 'Close', className, type = 'button', onClick, ...rest }, ref) => {
     return (
-      <button
+      <PrimitiveButton
         ref={ref}
         type={type}
         aria-label={ariaLabel}
+        onClick={
+          onClick
+            ? (event) => {
+                onClick(event as MouseEvent<HTMLButtonElement>);
+              }
+            : undefined
+        }
         className={cn(
           'waygate-touch-target grid size-8 shrink-0 place-items-center rounded-full p-0',
           'border border-line-rim bg-elevated text-fg',
@@ -120,7 +136,7 @@ export const CloseButton = forwardRef<HTMLButtonElement, CloseButtonProps>(
         {...rest}
       >
         <CloseIcon size={16} />
-      </button>
+      </PrimitiveButton>
     );
   },
 );
