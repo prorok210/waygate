@@ -11,6 +11,7 @@ import type {
   TOTPSetupResponse,
 } from '../../src/api/types';
 import { generateTotpCode } from '../fixtures/auth';
+import { expectRadixOptionState, selectRadixOption } from '../fixtures/radix-select';
 import {
   RFC_GATEWAY_IPS,
   RFC_ROTATION_TARGETS,
@@ -966,7 +967,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
         .locator('tr', { hasText: gw.name })
         .getByRole('button', { name: 'Probe', exact: true })
         .click();
-      await page.locator('#probe-node-select').selectOption(String(node.id));
+      await selectRadixOption(page, page.locator('#probe-node-select'), String(node.id));
       await page.getByRole('button', { name: 'Run Probe' }).click();
 
       const probeDialog = page.getByRole('dialog');
@@ -1056,8 +1057,8 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await attachAuthenticatedSession(page, api);
       await page.goto(`${harness.baseURL}/providers`);
       await page.getByRole('button', { name: 'Add Provider' }).first().click();
-      await page.locator('#add-prov-category').selectOption('dns');
-      await page.locator('#add-prov-kind').selectOption('cloudflare');
+      await selectRadixOption(page, page.locator('#add-prov-category'), 'dns');
+      await selectRadixOption(page, page.locator('#add-prov-kind'), 'cloudflare');
       await page.locator('#add-prov-name').fill('missing-cf-secret');
       await page.getByRole('button', { name: 'Create Provider' }).click();
 
@@ -1074,7 +1075,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
 
       await page.goto(`${harness.baseURL}/providers`);
       await page.getByRole('button', { name: 'Add Provider' }).first().click();
-      await page.locator('#add-prov-kind').selectOption('manual');
+      await selectRadixOption(page, page.locator('#add-prov-kind'), 'manual');
       await page.locator('#add-prov-name').fill(prov.name);
       await page.getByRole('button', { name: 'Create Provider' }).click();
 
@@ -1142,7 +1143,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await resetState();
     });
 
-    test('S06.B1 duplicate chain name returns 409 conflict inside CreateChainModal and via API', async ({
+    test('S06.B1 duplicate chain name returns 409 conflict on /chains/new and via API', async ({
       page,
       api,
       harness,
@@ -1167,13 +1168,14 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
 
       await page.goto(`${harness.baseURL}/chains`);
       await page.getByRole('button', { name: 'Create Chain' }).first().click();
+      await expect(page).toHaveURL(/\/chains\/new$/);
       await page.locator('#chain-name-input').fill(existing.name);
       await page.locator('#chain-entry-port-input').fill('8445');
-      await page.locator('#hop-target-0').selectOption(String(node.id));
-      await page.getByRole('button', { name: 'Create & Reconcile' }).click();
+      await selectRadixOption(page, page.locator('#hop-target-0'), String(node.id));
+      await page.getByRole('button', { name: 'Save & Apply' }).click();
 
-      await expect(page.getByTestId('create-chain-submit-error')).toBeVisible();
-      await expect(page.getByTestId('create-chain-submit-error')).toContainText(/already exists|conflict/i);
+      await expect(page.getByTestId('chain-detail-submit-error')).toBeVisible();
+      await expect(page.getByTestId('chain-detail-submit-error')).toContainText(/already exists|conflict/i);
     });
 
     test('S06.B2 invalid or missing chain ID returns 400/404 and deep-link /chains?chain=999999 warns cleanly', async ({
@@ -1189,10 +1191,11 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
 
       await attachAuthenticatedSession(page, api);
       await page.goto(`${harness.baseURL}/chains?chain=999999`);
-      await expect(page.getByText('Chain #999999 was not found in the cluster inventory.')).toBeVisible();
+      await expect(page).toHaveURL(/\/chains\/999999$/);
+      await expect(page.getByText('Chain #999999 does not exist or has already been removed.')).toBeVisible();
     });
 
-    test('S06.B3 failApply:true triggers fail-closed rollback preserving draft in CreateChainModal', async ({
+    test('S06.B3 failApply:true triggers fail-closed rollback preserving draft on /chains/new', async ({
       page,
       api,
       harness,
@@ -1204,11 +1207,12 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
 
       await page.goto(`${harness.baseURL}/chains`);
       await page.getByRole('button', { name: 'Create Chain' }).first().click();
+      await expect(page).toHaveURL(/\/chains\/new$/);
       await page.locator('#chain-name-input').fill('rollback-draft-chain');
-      await page.locator('#hop-target-0').selectOption(String(node.id));
-      await page.getByRole('button', { name: 'Create & Reconcile' }).click();
+      await selectRadixOption(page, page.locator('#hop-target-0'), String(node.id));
+      await page.getByRole('button', { name: 'Save & Apply' }).click();
 
-      await expect(page.getByTestId('create-chain-submit-error')).toBeVisible();
+      await expect(page.getByTestId('chain-detail-submit-error')).toBeVisible();
       await expect(page.locator('#chain-name-input')).toHaveValue('rollback-draft-chain');
 
       const chainsAfterFail = await api.get<{ items: ChainDTO[] }>('/api/v1/chains');
@@ -1232,6 +1236,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/chains?chain=${created.id}`);
+      await expect(page).toHaveURL(new RegExp(`/chains/${created.id}$`));
       await page.getByRole('button', { name: 'Probe Chain' }).click();
       await expect(page.getByTestId('chain-probe-table')).toContainText(/failed|timeout/i);
 
@@ -1239,7 +1244,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       expect(missingProbe.status).toBe(404);
     });
 
-    test('S06.B5 empty hops, invalid entry_port, and invalid egress_mode return 400 and Probe Chain is absent with 0 chains', async ({
+    test('S06.B5 empty hops, invalid entry_port, and invalid egress_mode return 400 and Probe All is disabled with 0 chains', async ({
       page,
       api,
       harness,
@@ -1268,6 +1273,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await attachAuthenticatedSession(page, api);
       await page.goto(`${harness.baseURL}/chains`);
       await expect(page.getByRole('button', { name: 'Probe Chain' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Probe All' })).toBeDisabled();
     });
   });
 
@@ -1286,6 +1292,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
 
       await page.goto(`${harness.baseURL}/chains`);
       await page.getByRole('button', { name: 'Create Chain' }).first().click();
+      await expect(page).toHaveURL(/\/chains\/new$/);
       await expect(page.getByRole('button', { name: 'Remove Hop 0' })).toBeDisabled();
 
       const res = await api.requestRaw('POST', '/api/v1/chains', buildCreateChainPayload([]));
@@ -1298,12 +1305,13 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
 
       await page.goto(`${harness.baseURL}/chains`);
       await page.getByRole('button', { name: 'Create Chain' }).first().click();
+      await expect(page).toHaveURL(/\/chains\/new$/);
       const addHopBtn = page.getByRole('button', { name: 'Add Hop' });
 
       for (let i = 1; i < 16; i += 1) {
         await addHopBtn.click();
       }
-      await expect(page.getByTestId('hop-builder-row-15')).toBeVisible();
+      await expect(page.getByTestId('canvas-hop-node-15')).toBeVisible();
       await expect(addHopBtn).toBeDisabled();
     });
 
@@ -1320,32 +1328,38 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
 
       await page.goto(`${harness.baseURL}/chains`);
       await page.getByRole('button', { name: 'Create Chain' }).first().click();
+      await expect(page).toHaveURL(/\/chains\/new$/);
       await page.locator('#chain-name-input').fill('invalid-haproxy-only');
 
-      await expect(page.locator(`#hop-target-0 option[value="${haproxyNode.id}"]`)).toBeDisabled();
-      await expect(page.locator('#hop-target-0')).toContainText('HAProxy cannot be last hop');
-      await expect(page.getByRole('button', { name: 'Create & Reconcile' })).toBeDisabled();
+      await expectRadixOptionState(page, page.locator('#hop-target-0'), String(haproxyNode.id), {
+        disabled: true,
+        text: 'HAProxy cannot be last hop',
+      });
+      await expect(page.getByRole('button', { name: 'Save & Apply' })).toBeDisabled();
 
       // Also verify graph validation when removing downstream Xray turns HAProxy into the final hop
       await page.getByRole('button', { name: 'Cancel' }).click();
       await page.getByRole('button', { name: 'Discard Changes' }).click();
-      await expect(page.getByRole('dialog')).toBeHidden();
+      await expect(page).toHaveURL(/\/chains$/);
 
       const xrayNode = await apiSeed.createNode(api, harness.agentAddr);
       await page.reload();
       await page.getByRole('button', { name: 'Create Chain' }).first().click();
+      await expect(page).toHaveURL(/\/chains\/new$/);
       await page.locator('#chain-name-input').fill('invalid-haproxy-last');
       await page.getByRole('button', { name: 'Add Hop' }).click();
-      await page.locator('#hop-target-0').selectOption(String(haproxyNode.id));
-      await page.locator('#hop-target-1').selectOption(String(xrayNode.id));
-      await expect(page.getByRole('button', { name: 'Create & Reconcile' })).toBeEnabled();
+      await selectRadixOption(page, page.locator('#hop-target-0'), String(haproxyNode.id));
+      await selectRadixOption(page, page.locator('#hop-target-1'), String(xrayNode.id));
+      await expect(page.getByRole('button', { name: 'Save & Apply' })).toBeEnabled();
 
       await page.getByRole('button', { name: 'Remove Hop 1' }).click();
-      await expect(page.getByTestId('hop-builder-row-0').getByRole('alert')).toContainText(
+      await expect(page.getByTestId('canvas-hop-node-0').getByRole('alert')).toContainText(
         'HAProxy passthrough node cannot be the egress/last hop.',
       );
-      await expect(page.locator(`#hop-target-0 option[value="${haproxyNode.id}"]`)).toBeDisabled();
-      await expect(page.getByRole('button', { name: 'Create & Reconcile' })).toBeDisabled();
+      await expectRadixOptionState(page, page.locator('#hop-target-0'), String(haproxyNode.id), {
+        disabled: true,
+      });
+      await expect(page.getByRole('button', { name: 'Save & Apply' })).toBeDisabled();
     });
 
     test('S06b.B4 HAProxy cannot follow terminating Xray hop', async ({ page, api, harness }) => {
@@ -1358,11 +1372,13 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
 
       await page.goto(`${harness.baseURL}/chains`);
       await page.getByRole('button', { name: 'Create Chain' }).first().click();
-      await page.locator('#hop-target-0').selectOption(String(xrayNode.id));
+      await expect(page).toHaveURL(/\/chains\/new$/);
+      await selectRadixOption(page, page.locator('#hop-target-0'), String(xrayNode.id));
       await page.getByRole('button', { name: 'Add Hop' }).click();
 
-      const haproxyOpt = page.locator(`#hop-target-1 option[value="${haproxyNode.id}"]`);
-      await expect(haproxyOpt).toBeDisabled();
+      await expectRadixOptionState(page, page.locator('#hop-target-1'), String(haproxyNode.id), {
+        disabled: true,
+      });
     });
 
     test('S06b.B5 HAProxy cannot precede a gateway hop', async ({ page, api, harness }) => {
@@ -1376,12 +1392,15 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
 
       await page.goto(`${harness.baseURL}/chains`);
       await page.getByRole('button', { name: 'Create Chain' }).first().click();
+      await expect(page).toHaveURL(/\/chains\/new$/);
       await page.getByRole('button', { name: 'Add Hop' }).click();
-      await page.locator('#hop-kind-1').selectOption('gateway');
-      await page.locator('#hop-target-1').selectOption(String(gw.id));
+      await page.getByTestId('hop-kind-1-gateway').click();
+      await selectRadixOption(page, page.locator('#hop-target-1'), String(gw.id));
 
-      await expect(page.locator('#hop-target-0')).toContainText('HAProxy cannot precede gateway hop');
-      await expect(page.locator(`#hop-target-0 option[value="${haproxyNode.id}"]`)).toBeDisabled();
+      await expectRadixOptionState(page, page.locator('#hop-target-0'), String(haproxyNode.id), {
+        disabled: true,
+        text: 'HAProxy cannot precede gateway hop',
+      });
     });
 
     test('S06b.B6 unique node and gateway IDs enforced across hops and egress', async ({
@@ -1396,17 +1415,22 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
 
       await page.goto(`${harness.baseURL}/chains`);
       await page.getByRole('button', { name: 'Create Chain' }).first().click();
-      await page.locator('#hop-target-0').selectOption(String(xrayNode.id));
+      await expect(page).toHaveURL(/\/chains\/new$/);
+      await selectRadixOption(page, page.locator('#hop-target-0'), String(xrayNode.id));
       await page.getByRole('button', { name: 'Add Hop' }).click();
 
-      await expect(page.locator('#hop-target-1')).toContainText('Already used at Hop 0');
-      await expect(page.locator(`#hop-target-1 option[value="${xrayNode.id}"]`)).toBeDisabled();
+      await expectRadixOptionState(page, page.locator('#hop-target-1'), String(xrayNode.id), {
+        disabled: true,
+        text: 'Already used at Hop 0',
+      });
 
       await page.getByRole('group', { name: 'Egress Mode' }).getByRole('button', { name: 'Gateway' }).click();
-      await page.locator('#chain-egress-gateway-select').selectOption(String(gw.id));
-      await page.locator('#hop-kind-1').selectOption('gateway');
-      await expect(page.locator('#hop-target-1')).toContainText('Selected as chain egress gateway');
-      await expect(page.locator(`#hop-target-1 option[value="${gw.id}"]`)).toBeDisabled();
+      await selectRadixOption(page, page.locator('#chain-egress-gateway-select'), String(gw.id));
+      await page.getByTestId('hop-kind-1-gateway').click();
+      await expectRadixOptionState(page, page.locator('#hop-target-1'), String(gw.id), {
+        disabled: true,
+        text: 'Selected as chain egress gateway',
+      });
     });
 
     test('S06b.B7 wg0 transit family is disabled immediately after a gateway hop', async ({
@@ -1420,13 +1444,14 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
 
       await page.goto(`${harness.baseURL}/chains`);
       await page.getByRole('button', { name: 'Create Chain' }).first().click();
-      await page.locator('#hop-target-0').selectOption(String(xray1.id));
+      await expect(page).toHaveURL(/\/chains\/new$/);
+      await selectRadixOption(page, page.locator('#hop-target-0'), String(xray1.id));
       await page.getByRole('button', { name: 'Add Hop' }).click();
-      await page.locator('#hop-kind-1').selectOption('gateway');
-      await page.locator('#hop-target-1').selectOption(String(gw.id));
+      await page.getByTestId('hop-kind-1-gateway').click();
+      await selectRadixOption(page, page.locator('#hop-target-1'), String(gw.id));
       await page.getByRole('button', { name: 'Add Hop' }).click();
 
-      await expect(page.locator('#hop-transit-2 option[value="wg0"]')).toBeDisabled();
+      await expectRadixOptionState(page, page.locator('#hop-transit-2'), 'wg0', { disabled: true });
     });
   });
 
@@ -1527,7 +1552,10 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/users`);
-      await page.locator('tr', { hasText: user.username }).click();
+      await page
+        .locator('tr', { hasText: user.username })
+        .getByRole('button', { name: 'Expand details' })
+        .click();
       await expect(
         page.locator('table').getByText(`No subscriptions created for ${user.username} yet.`),
       ).toBeVisible();
@@ -1654,7 +1682,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
 
       await page.goto(`${harness.baseURL}/subscriptions`);
       await page.getByRole('button', { name: 'New Subscription' }).first().click();
-      await page.locator('#sub-user-id').selectOption(String(user.id));
+      await selectRadixOption(page, page.locator('#sub-user-id'), String(user.id));
       await page.locator('#sub-name').fill('Primary');
       await page.getByRole('button', { name: 'Create Subscription' }).click();
 
@@ -1792,7 +1820,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
 
       await page.goto(`${harness.baseURL}/subscriptions`);
       await page.getByRole('button', { name: 'New Subscription' }).first().click();
-      await page.locator('#sub-user-id').selectOption(String(user.id));
+      await selectRadixOption(page, page.locator('#sub-user-id'), String(user.id));
       await page.locator('#sub-name').fill('cleared-limit-check');
       await page.locator('#sub-traffic-limit').fill('');
       await page.getByRole('button', { name: 'Create Subscription' }).click();
@@ -1873,7 +1901,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
 
       await page.goto(`${harness.baseURL}/alerts?tab=mutes`);
       await page.getByRole('button', { name: '+ Create Mute' }).first().click();
-      await page.locator('#mute-rule-id').selectOption(String(firstRule.id));
+      await selectRadixOption(page, page.locator('#mute-rule-id'), String(firstRule.id));
       await page.getByRole('radio', { name: 'Custom' }).click();
       await page.locator('#mute-duration-sec').fill('2592001');
       await page.getByRole('button', { name: 'Create Mute', exact: true }).click();
@@ -2001,7 +2029,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
 
       await page.goto(`${harness.baseURL}/ip-lifecycle?tab=rotations`);
       await page.getByRole('button', { name: '+ Plan Staged Rotation' }).first().click();
-      await page.locator('#plan-node-id').selectOption(String(node.id));
+      await selectRadixOption(page, page.locator('#plan-node-id'), String(node.id));
       await page.getByRole('button', { name: 'Create Rotation Plan' }).click();
 
       await expect(
@@ -2037,7 +2065,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
 
       await page.goto(`${harness.baseURL}/ip-lifecycle?tab=rotations`);
       await page.getByRole('button', { name: '+ Plan Staged Rotation' }).first().click();
-      await page.locator('#plan-node-id').selectOption(String(node.id));
+      await selectRadixOption(page, page.locator('#plan-node-id'), String(node.id));
       await page.locator('#plan-new-ipv4').fill('198.51.100.21');
       await page.getByRole('button', { name: 'Create Rotation Plan' }).click();
 

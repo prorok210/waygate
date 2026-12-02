@@ -103,9 +103,16 @@ function buildRouteMatrix(seeded: SeededIds): RouteSpec[] {
     },
     {
       key: 'chains',
-      path: `/chains?chain=${seeded.mixedChainId}`,
+      path: '/chains',
       authenticated: true,
-      readySelector: '[data-testid="transit-patchbay"]',
+      readySelector: 'main#main-content h1',
+      readyText: 'Chains',
+    },
+    {
+      key: 'chain-detail',
+      path: `/chains/${seeded.mixedChainId}`,
+      authenticated: true,
+      readySelector: '[data-testid="chain-canvas-section"]',
     },
     {
       key: 'users',
@@ -256,9 +263,16 @@ test.describe('Visual, Responsive, Asset & Accessibility Verification', () => {
 
       expect(externalRequests, 'Zero external CDN/network requests permitted').toEqual([]);
       expect(woff2Responses.length).toBeGreaterThanOrEqual(3);
+      const firstStatusByUrl = new Map<string, number>();
       for (const fontRes of woff2Responses) {
-        expect(fontRes.status).toBe(200);
+        if (!firstStatusByUrl.has(fontRes.url)) {
+          firstStatusByUrl.set(fontRes.url, fontRes.status);
+        }
+        expect([200, 304]).toContain(fontRes.status);
         expect(['127.0.0.1', 'localhost']).toContain(fontRes.hostname);
+      }
+      for (const [fontUrl, firstStatus] of firstStatusByUrl.entries()) {
+        expect(firstStatus, `First fetch for ${fontUrl} should be HTTP 200`).toBe(200);
       }
 
       const fontUrls = woff2Responses.map((r) => r.url);
@@ -448,31 +462,24 @@ test.describe('Visual, Responsive, Asset & Accessibility Verification', () => {
             `Overflow on ${route.path} @ ${vp.name}: ${overflow.scrollWidth} > ${overflow.innerWidth}`,
           ).toBeLessThanOrEqual(overflow.innerWidth);
 
-          // Non-overlapping SubHeaderStrip & InfraSubContext check on node-detail
+          // Non-overlapping SubHeaderStrip & zero duplicate InfraSubContext check on node-detail
           if (route.key === 'node-detail') {
+            await expect(page.locator('nav[aria-label="Infrastructure views"]')).toHaveCount(0);
             const topBarBox = await page.locator('header').first().boundingBox();
             const breadcrumbBox = await page.locator('nav[aria-label="Breadcrumb"]').boundingBox();
-            const subContextBox = await page.locator('nav[aria-label="Infrastructure views"]').boundingBox();
             const h1Box = await page.locator('main#main-content h1').first().boundingBox();
 
             expect(topBarBox).not.toBeNull();
             expect(breadcrumbBox).not.toBeNull();
-            expect(subContextBox).not.toBeNull();
             expect(h1Box).not.toBeNull();
-            if (topBarBox && breadcrumbBox && subContextBox && h1Box) {
+            if (topBarBox && breadcrumbBox && h1Box) {
               expect(topBarBox.y + topBarBox.height).toBeLessThanOrEqual(breadcrumbBox.y + 1);
-              const overlapBreadSub =
-                breadcrumbBox.x < subContextBox.x + subContextBox.width &&
-                breadcrumbBox.x + breadcrumbBox.width > subContextBox.x &&
-                breadcrumbBox.y < subContextBox.y + subContextBox.height &&
-                breadcrumbBox.y + breadcrumbBox.height > subContextBox.y;
-              expect(overlapBreadSub).toBe(false);
-              const overlapSubH1 =
-                subContextBox.x < h1Box.x + h1Box.width &&
-                subContextBox.x + subContextBox.width > h1Box.x &&
-                subContextBox.y < h1Box.y + h1Box.height &&
-                subContextBox.y + subContextBox.height > h1Box.y;
-              expect(overlapSubH1).toBe(false);
+              const overlapBreadH1 =
+                breadcrumbBox.x < h1Box.x + h1Box.width &&
+                breadcrumbBox.x + breadcrumbBox.width > h1Box.x &&
+                breadcrumbBox.y < h1Box.y + h1Box.height &&
+                breadcrumbBox.y + breadcrumbBox.height > h1Box.y;
+              expect(overlapBreadH1).toBe(false);
             }
           }
 
@@ -493,7 +500,7 @@ test.describe('Visual, Responsive, Asset & Accessibility Verification', () => {
     assertNoSymlinksOnPath(screenshotDir);
     const dirStat = fs.statSync(screenshotDir);
     expect(dirStat.mode & 0o777).toBe(0o700);
-    expect(fs.readdirSync(screenshotDir).length).toBeGreaterThanOrEqual(17 * 3 * 2);
+    expect(fs.readdirSync(screenshotDir).length).toBeGreaterThanOrEqual(18 * 3 * 2);
 
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
@@ -551,8 +558,8 @@ test.describe('Visual, Responsive, Asset & Accessibility Verification', () => {
       expect(theme.reducedMotionMatch).toBe(true);
       expect(Number.parseFloat(theme.skipTransition)).toBeLessThanOrEqual(0.001);
 
-      // Zero "L4" text anywhere on HAProxy nodes or chains views
-      for (const routePath of ['/', '/nodes', `/chains?chain=${mixedChain.id}`]) {
+      // Zero "L4" text anywhere on Overview, Nodes inventory, or Chains views
+      for (const routePath of ['/', '/nodes', '/chains', `/chains/${mixedChain.id}`]) {
         await page.goto(routePath);
         await expect(page.locator('main#main-content h1').first()).toBeVisible();
         await page
@@ -560,23 +567,19 @@ test.describe('Visual, Responsive, Asset & Accessibility Verification', () => {
           .first()
           .waitFor({ state: 'detached', timeout: 5_000 })
           .catch(() => undefined);
-        if (routePath.startsWith('/chains')) {
-          await expect(page.locator('[data-testid="transit-patchbay"]')).toBeVisible();
+        if (routePath === `/chains/${mixedChain.id}`) {
+          await expect(page.locator('[data-testid="chain-canvas-section"]')).toBeVisible();
         }
         const text = await page.locator('main#main-content').innerText();
         expect(text).not.toMatch(/\bL4\b/i);
       }
 
-      // Centered 32x32 CloseButton in CreateChainModal & NotificationsCenter
-      await page.getByRole('button', { name: 'Create Chain' }).click();
+      // Centered 32x32 CloseButton in CommandPalette & NotificationsCenter
+      await page.keyboard.press('Control+k');
       await assertCenteredCloseButton(
-        page.getByRole('button', { name: 'Close chain composer' }),
-        'CreateChainModal CloseButton',
+        page.getByRole('button', { name: 'Close command palette' }),
+        'CommandPalette CloseButton',
       );
-      await page.screenshot({
-        path: path.join(screenshotDir, 'desktop-create-chain-modal.png'),
-        fullPage: false,
-      });
       await page.keyboard.press('Escape');
 
       await page.locator('button[aria-controls="notifications-center"]').click();
@@ -672,8 +675,13 @@ test.describe('Visual, Responsive, Asset & Accessibility Verification', () => {
       await page.keyboard.press('Enter');
       await expect(page).toHaveURL(/\/chains/);
 
-      // CreateChainModal Escape closes cleanly
+      // Create Chain navigates to /chains/new dedicated canvas; Add Node drawer Escape closes cleanly
       await page.getByRole('button', { name: 'Create Chain' }).click();
+      await expect(page).toHaveURL(/\/chains\/new$/);
+      await expect(page.getByTestId('chain-canvas-section')).toBeVisible();
+
+      await page.goto('/nodes');
+      await page.getByRole('button', { name: 'Add Node' }).first().click();
       await expect(page.getByRole('dialog')).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toBeHidden();
