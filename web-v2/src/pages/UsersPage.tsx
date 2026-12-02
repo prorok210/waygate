@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import type { UserDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
@@ -20,8 +20,10 @@ import { nodesQueries } from '@/modules/nodes';
 import { QuotaDisplay, SubscriptionDeliveryDrawer, SubscriptionFormDrawer } from '@/modules/subscriptions';
 import {
   UserFormDrawer,
+  UserIpActivityCell,
   UserSubscriptionsAccordion,
   UsersLowCountGuidanceCard,
+  buildUserIpActivity,
   formatUserSubtitle,
   useUsersPage,
 } from '@/modules/users';
@@ -29,6 +31,7 @@ import type { UserStatusFilter } from '@/modules/users';
 
 export function UsersPage() {
   const { t } = useI18n();
+  const navigate = useNavigate();
   const statusLabel = useStatusLabel();
   const tableLabels = useDataTableLabels();
   const page = useUsersPage();
@@ -105,16 +108,11 @@ export function UsersPage() {
       ),
     },
     {
-      key: 'online_ip',
-      header: t('users.columns.onlineIp'),
-      renderCell: (user) =>
-        user.connected_ip ? (
-          <span translate="no" className="type-mono-sm whitespace-nowrap text-series-teal">
-            {user.connected_ip}
-          </span>
-        ) : (
-          <span className="type-meta text-fg-muted">{t('users.offline')}</span>
-        ),
+      key: 'ip_activity',
+      header: t('users.columns.ipActivity'),
+      renderCell: (user) => (
+        <UserIpActivityCell entries={buildUserIpActivity(user, page.subsByUserId.get(user.id))} />
+      ),
     },
     {
       key: 'actions',
@@ -158,45 +156,53 @@ export function UsersPage() {
     { value: 'disabled', label: t('common.disabled'), count: page.disabledCount },
   ];
 
-  const toolbar = page.filtersExpanded ? (
-    <div className="flex w-full flex-wrap items-center justify-between gap-3">
+  const toolbar = (
+    <div className="flex w-full flex-wrap items-center justify-between gap-2.5">
       <TextInput
         aria-label={t('users.searchLabel')}
         name="user-search"
         spellCheck={false}
         value={page.searchQueryParam}
         placeholder={t('users.searchPlaceholder')}
-        className="w-full sm:w-56"
+        className="h-9 w-full text-[0.8125rem] md:h-9 md:text-[0.8125rem] sm:w-64"
         onChange={(e) => page.setSearch(e.target.value)}
       />
 
-      <div
-        role="group"
-        aria-label={t('users.statusFilterLabel')}
-        className="flex flex-wrap items-center gap-1.5"
-      >
-        {statusTabs.map((tab) => {
-          const active = page.statusFilter === tab.value;
-          return (
-            <button
-              key={tab.value || 'all'}
-              type="button"
-              aria-pressed={active}
-              onClick={() => page.setStatusFilter(tab.value)}
-              className={cn(
-                'waygate-touch-target inline-flex h-8 items-center rounded-full border px-3 text-[0.75rem] font-medium whitespace-nowrap transition-[background-color,border-color,color] duration-150 ease-out',
-                active
-                  ? 'waygate-pill-active border-accent-signal/40 text-fg'
-                  : 'border-line-hairline bg-input text-fg-secondary hover:text-fg',
-              )}
-            >
-              {tab.label} ({tab.count})
-            </button>
-          );
-        })}
+      <div className="flex flex-wrap items-center gap-2">
+        <div
+          role="group"
+          aria-label={t('users.statusFilterLabel')}
+          className="flex flex-wrap items-center gap-1.5"
+        >
+          {statusTabs.map((tab) => {
+            const active = page.statusFilter === tab.value;
+            return (
+              <button
+                key={tab.value || 'all'}
+                type="button"
+                aria-pressed={active}
+                onClick={() => page.setStatusFilter(tab.value)}
+                className={cn(
+                  'waygate-touch-target inline-flex h-8 items-center rounded-full border px-3 text-[0.75rem] font-medium whitespace-nowrap transition-[background-color,border-color,color] duration-150 ease-out',
+                  active
+                    ? 'waygate-pill-active border-accent-signal/40 text-fg'
+                    : 'border-line-hairline bg-input text-fg-secondary hover:text-fg',
+                )}
+              >
+                {tab.label} ({tab.count})
+              </button>
+            );
+          })}
+        </div>
+
+        {page.isFiltered ? (
+          <Button variant="ghost" size="sm" onClick={page.resetFilters}>
+            {t('common.reset')}
+          </Button>
+        ) : null}
       </div>
     </div>
-  ) : undefined;
+  );
 
   return (
     <div className="flex flex-col gap-5">
@@ -204,26 +210,14 @@ export function UsersPage() {
         title={t('users.title')}
         freshness={t('users.freshness', { total: page.allUsers.length, active: page.activeCount })}
         actions={
-          <>
-            <Button
-              variant="secondary"
-              size="md"
-              aria-expanded={page.filtersExpanded}
-              onClick={() => page.setFiltersExpanded((prev) => !prev)}
-            >
-              {page.activeFilterCount > 0
-                ? t('users.filtersWithCount', { count: page.activeFilterCount })
-                : t('users.filters')}
-            </Button>
-            <Button
-              variant="primary"
-              size="md"
-              leftIcon={<Plus size={16} />}
-              onClick={() => page.setUserFormState({ open: true, mode: 'create', user: null })}
-            >
-              {t('users.newUser')}
-            </Button>
-          </>
+          <Button
+            variant="primary"
+            size="md"
+            leftIcon={<Plus size={16} />}
+            onClick={() => page.setUserFormState({ open: true, mode: 'create', user: null })}
+          >
+            {t('users.newUser')}
+          </Button>
         }
       />
 
@@ -238,9 +232,10 @@ export function UsersPage() {
         onRetry={page.retryList}
         isFiltered={page.isFiltered}
         toolbar={toolbar}
-        onRowClick={(u) => page.handleToggleExpand(u.id)}
+        onRowClick={(u) => navigate(`/users/${u.id}`)}
         renderMobileCard={(user) => {
           const subtitle = formatUserSubtitle(user.display_name, user.telegram_id);
+          const ipEntries = buildUserIpActivity(user, page.subsByUserId.get(user.id));
           return (
             <div className="flex flex-col gap-2.5">
               <div className="flex items-start justify-between gap-2">
@@ -263,15 +258,8 @@ export function UsersPage() {
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2">
+                <UserIpActivityCell entries={ipEntries} />
                 <span className="type-mono-sm text-fg-secondary">
-                  {user.connected_ip ? (
-                    <span translate="no" className="text-series-teal">
-                      {user.connected_ip}
-                    </span>
-                  ) : (
-                    t('users.offline')
-                  )}{' '}
-                  ·{' '}
                   {t('users.activeSubsRatio', {
                     active: user.active_subscriptions_count,
                     total: user.subscriptions_count,

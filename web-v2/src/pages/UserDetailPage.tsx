@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import type { SubscriptionDTO } from '@/api/types';
 import {
   Button,
-  ConfirmDialog,
   DataTable,
   EmptyState,
   InlineAlertBanner,
@@ -20,12 +19,20 @@ import { useDataTableLabels, useI18n, useStatusLabel } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
 import { nodesQueries } from '@/modules/nodes';
 import {
+  OnlineIpsList,
   QuotaDisplay,
   SubscriptionDeliveryDrawer,
   SubscriptionFormDrawer,
+  extractSubscriptionOnlineIps,
   formatDateShortUTC,
 } from '@/modules/subscriptions';
-import { UserFormDrawer, UserOverviewCard, useUserDetail } from '@/modules/users';
+import {
+  UserDetailDialogs,
+  UserFormDrawer,
+  UserIpActivityCard,
+  UserOverviewCard,
+  useUserDetail,
+} from '@/modules/users';
 
 export function UserDetailPage() {
   const { t } = useI18n();
@@ -162,16 +169,9 @@ export function UserDetailPage() {
       ),
     },
     {
-      key: 'live_ip',
-      header: t('users.columns.liveIp'),
-      renderCell: (sub) =>
-        sub.connected_ip ? (
-          <span translate="no" className="type-mono-sm whitespace-nowrap text-series-teal">
-            {sub.connected_ip}
-          </span>
-        ) : (
-          <span className="type-meta text-fg-muted">{t('users.offline')}</span>
-        ),
+      key: 'online_ips',
+      header: t('subscriptions.columns.onlineIps'),
+      renderCell: (sub) => <OnlineIpsList ips={extractSubscriptionOnlineIps(sub)} />,
     },
     {
       key: 'actions',
@@ -250,6 +250,8 @@ export function UserDetailPage() {
 
       <UserOverviewCard user={user} />
 
+      <UserIpActivityCard user={user} />
+
       <DataTable
         title={t('users.detail.ownedSubscriptions')}
         variant="pill-list"
@@ -266,10 +268,14 @@ export function UserDetailPage() {
                 </span>
                 <span translate="no" className="type-mono-sm truncate text-fg-secondary">
                   {formatDateShortUTC(sub.expire_at, t('common.never'))}
-                  {sub.connected_ip ? ` · ${sub.connected_ip}` : ''}
                 </span>
               </div>
               <StatusBadge variant={sub.status} label={statusLabel(sub.status)} size="sm" />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="type-meta text-fg-muted">{t('subscriptions.columns.onlineIps')}</span>
+              <OnlineIpsList ips={extractSubscriptionOnlineIps(sub)} />
             </div>
 
             <QuotaDisplay
@@ -379,67 +385,24 @@ export function UserDetailPage() {
         onEditSubscription={(sub) => detail.setSubFormState({ open: true, mode: 'edit', subscription: sub })}
       />
 
-      <ConfirmDialog
-        open={detail.disableConfirmOpen}
-        onOpenChange={detail.setDisableConfirmOpen}
-        variant="destructive"
-        title={t('users.detail.disableDialogTitle', { username: user.username })}
-        description={t('users.detail.disableDialogDesc')}
-        confirmLabel={t('users.detail.disableUser')}
-        cancelLabel={t('common.cancel')}
-        loading={detail.togglingStatus}
-        onConfirm={detail.confirmDisableUser}
-      />
-
-      <ConfirmDialog
-        open={detail.deleteUserConfirmOpen}
-        onOpenChange={detail.setDeleteUserConfirmOpen}
-        variant="destructive"
-        title={t('users.detail.deleteDialogTitle', { username: user.username })}
-        description={t('users.detail.deleteDialogDesc', {
-          username: user.username,
-          count: user.subscriptions_count,
-        })}
-        confirmLabel={t('users.detail.deleteUser')}
-        cancelLabel={t('common.cancel')}
-        loading={detail.deletingUser}
-        onConfirm={detail.confirmDeleteUser}
-      />
-
-      <ConfirmDialog
-        open={detail.rotateSubTarget !== null}
-        onOpenChange={(next) => {
-          if (!next) detail.setRotateSubTarget(null);
-        }}
-        variant="destructive"
-        title={
-          detail.rotateSubTarget
-            ? t('users.accordion.rotateTitle', { name: detail.rotateSubTarget.name })
-            : t('users.accordion.rotateTitleFallback')
-        }
-        description={t('users.accordion.rotateDesc')}
-        confirmLabel={t('subscriptions.rotateToken')}
-        cancelLabel={t('common.cancel')}
-        loading={detail.rotatingToken}
-        onConfirm={detail.confirmRotateSub}
-      />
-
-      <ConfirmDialog
-        open={detail.deleteSubTarget !== null}
-        onOpenChange={(next) => {
-          if (!next) detail.setDeleteSubTarget(null);
-        }}
-        variant="destructive"
-        title={
-          detail.deleteSubTarget
-            ? t('users.detail.deleteSubTitle', { name: detail.deleteSubTarget.name })
-            : t('users.detail.deleteSubFallback')
-        }
-        description={t('users.detail.deleteSubDesc')}
-        confirmLabel={t('subscriptions.deleteDialog.confirm')}
-        cancelLabel={t('common.cancel')}
-        loading={detail.deletingSub}
-        onConfirm={detail.confirmDeleteSub}
+      <UserDetailDialogs
+        user={user}
+        disableConfirmOpen={detail.disableConfirmOpen}
+        onDisableConfirmOpenChange={detail.setDisableConfirmOpen}
+        togglingStatus={detail.togglingStatus}
+        onConfirmDisableUser={detail.confirmDisableUser}
+        deleteUserConfirmOpen={detail.deleteUserConfirmOpen}
+        onDeleteUserConfirmOpenChange={detail.setDeleteUserConfirmOpen}
+        deletingUser={detail.deletingUser}
+        onConfirmDeleteUser={detail.confirmDeleteUser}
+        rotateSubTarget={detail.rotateSubTarget}
+        onRotateSubTargetClear={() => detail.setRotateSubTarget(null)}
+        rotatingToken={detail.rotatingToken}
+        onConfirmRotateSub={detail.confirmRotateSub}
+        deleteSubTarget={detail.deleteSubTarget}
+        onDeleteSubTargetClear={() => detail.setDeleteSubTarget(null)}
+        deletingSub={detail.deletingSub}
+        onConfirmDeleteSub={detail.confirmDeleteSub}
       />
     </div>
   );

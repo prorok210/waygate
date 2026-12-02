@@ -6,6 +6,8 @@ import {
   formatDateTimeUTC,
   formatLimitDisplay,
 } from '@/modules/subscriptions';
+import { buildUserIpActivity } from '../model/ipActivity';
+import { UserIpActivityCell } from './UserIpActivityCell';
 
 export interface UserOverviewCardProps {
   user: UserDetailDTO;
@@ -14,6 +16,7 @@ export interface UserOverviewCardProps {
 export function UserOverviewCard({ user }: UserOverviewCardProps) {
   const { t } = useI18n();
   const isUnlimited = user.total_traffic_limit_bytes <= 0;
+  const ipEntries = buildUserIpActivity(user, user.subscriptions);
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -36,9 +39,9 @@ export function UserOverviewCard({ user }: UserOverviewCardProps) {
             </dd>
           </div>
           <div className="rounded-md border border-line-divider bg-input p-3">
-            <dt className="type-meta text-fg-muted">{t('users.detail.connectedIp')}</dt>
-            <dd translate="no" className="type-mono-sm mt-1 text-series-teal">
-              {user.connected_ip || t('users.offline')}
+            <dt className="type-meta text-fg-muted">{t('users.columns.ipActivity')}</dt>
+            <dd className="mt-1">
+              <UserIpActivityCell entries={ipEntries} />
             </dd>
           </div>
           <div className="rounded-md border border-line-divider bg-input p-3 sm:col-span-2">
