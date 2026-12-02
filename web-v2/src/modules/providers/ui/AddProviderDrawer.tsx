@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { ProviderCategory } from '@/api/types';
 import {
   Button,
-  Drawer,
+  Dialog,
   FormField,
   InlineAlertBanner,
   Select,
@@ -101,12 +101,12 @@ function AddProviderDrawerBody({ onOpenChange }: { onOpenChange: (open: boolean)
   const isDirty = Boolean(name.trim() || Object.values(configValues).some((v) => v.trim().length > 0));
 
   return (
-    <Drawer
+    <Dialog
       open
       onOpenChange={onOpenChange}
-      width={480}
+      size="md"
       title={t('providers.addDrawerTitle')}
-      subtitle={t('providers.addDrawerSubtitle')}
+      description={t('providers.addDrawerSubtitle')}
       dirty={isDirty}
       dirtyMessage={t('common.unsavedChanges')}
       keepEditingLabel={t('common.keepEditing')}
@@ -229,7 +229,7 @@ function AddProviderDrawerBody({ onOpenChange }: { onOpenChange: (open: boolean)
           <p className="type-meta text-fg-muted">{t('providers.noCredentialsRequired')}</p>
         ) : null}
       </form>
-    </Drawer>
+    </Dialog>
   );
 }
 

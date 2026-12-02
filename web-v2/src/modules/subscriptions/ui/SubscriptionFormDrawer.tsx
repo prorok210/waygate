@@ -5,7 +5,7 @@ import type {
   TrafficResetStrategy,
   UserDTO,
 } from '@/api/types';
-import { Button, Drawer, FormField, InlineAlertBanner, Select, TextInput, Textarea } from '@/common/ui';
+import { Button, Dialog, FormField, InlineAlertBanner, Select, TextInput, Textarea } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useSubscriptionForm } from '../hooks/useSubscriptionForm';
 import { formatBytesCompact } from '../model/formatters';
@@ -55,12 +55,12 @@ function SubscriptionFormBody({
   const needsUserSelector = mode === 'create' && !defaultUserId;
 
   return (
-    <Drawer
+    <Dialog
       open
       onOpenChange={(next) => {
         if (!next) onClose();
       }}
-      width={480}
+      size="md"
       dirty={form.isDirty}
       dirtyMessage={t('common.unsavedChanges')}
       keepEditingLabel={t('common.keepEditing')}
@@ -71,7 +71,7 @@ function SubscriptionFormBody({
           ? t('subscriptions.form.createTitle')
           : t('subscriptions.form.editTitle', { name: subscription?.name ?? '' })
       }
-      subtitle={
+      description={
         mode === 'edit' && subscription
           ? `${subscription.username} · ${subscription.xray_email}`
           : t('subscriptions.form.createSubtitle')
@@ -299,7 +299,7 @@ function SubscriptionFormBody({
           />
         </FormField>
       </form>
-    </Drawer>
+    </Dialog>
   );
 }
 
