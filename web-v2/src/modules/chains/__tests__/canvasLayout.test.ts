@@ -267,4 +267,134 @@ describe('canvasProbeView & summarizeProbeFailure', () => {
       resolveCanvasEgressNodeState({ egressMode: 'gateway', probeResult: egressFailProbe, probing: false }),
     ).toBe('fail');
   });
+
+  it('maps real backend 1-based hop_order (to.hop.HopOrder = 1, 2, ...) onto inter-hop canvas edges and break points', () => {
+    const backendTwoHopFail: ChainProbeResultDTO = {
+      chain_id: 2,
+      ok: false,
+      error: 'simulated transit probe failure',
+      hops: [
+        {
+          hop_order: 1,
+          from_kind: 'node',
+          from_node_id: 1,
+          from_node_name: 'edge-eu-01',
+          from_gateway_id: null,
+          from_gateway_name: null,
+          to_kind: 'node',
+          to_node_id: 2,
+          to_node_name: 'core-de-02',
+          to_gateway_id: null,
+          to_gateway_name: null,
+          transit_family: 'wg0',
+          target: '10.250.0.2:8444',
+          ok: false,
+          rtt_ms: 0,
+          error: 'simulated transit probe failure',
+        },
+      ],
+      gateway_probe: {
+        ok: false,
+        rtt_ms: 0,
+        egress_ip: '',
+        error: 'skipped: upstream failed',
+      },
+    };
+
+    const twoHops = THREE_HOPS.slice(0, 2);
+    const transitEdge = resolveCanvasEdgeView({
+      edgeIndex: 1,
+      hops: twoHops,
+      egressMode: 'gateway',
+      probeResult: backendTwoHopFail,
+      probing: false,
+      labels: EDGE_LABELS,
+    });
+    expect(transitEdge.state).toBe('fail');
+    expect(transitEdge.dashed).toBe(true);
+    expect(transitEdge.isBreakPoint).toBe(true);
+    expect(transitEdge.errorText).toContain('simulated transit probe failure');
+    expect(transitEdge.errorText).toContain('10.250.0.2:8444');
+    expect(resolveCanvasHopProbeState({ hopIndex: 0, probeResult: backendTwoHopFail, probing: false })).toBe(
+      'ok',
+    );
+    expect(resolveCanvasHopProbeState({ hopIndex: 1, probeResult: backendTwoHopFail, probing: false })).toBe(
+      'fail',
+    );
+
+    const backendThreeHop: ChainProbeResultDTO = {
+      chain_id: 3,
+      ok: false,
+      error: 'connection refused',
+      hops: [
+        {
+          hop_order: 1,
+          from_kind: 'node',
+          from_node_id: 1,
+          from_node_name: 'edge-eu-01',
+          from_gateway_id: null,
+          from_gateway_name: null,
+          to_kind: 'node',
+          to_node_id: 2,
+          to_node_name: 'core-de-02',
+          to_gateway_id: null,
+          to_gateway_name: null,
+          transit_family: 'wg0',
+          target: '10.250.0.2:8444',
+          ok: true,
+          rtt_ms: 19,
+        },
+        {
+          hop_order: 2,
+          from_kind: 'node',
+          from_node_id: 2,
+          from_node_name: 'core-de-02',
+          from_gateway_id: null,
+          from_gateway_name: null,
+          to_kind: 'gateway',
+          to_node_id: null,
+          to_node_name: null,
+          to_gateway_id: 10,
+          to_gateway_name: 'gw-egress-01',
+          transit_family: 'auto',
+          target: '203.0.113.77:443',
+          ok: false,
+          rtt_ms: 0,
+          error: 'connection refused',
+        },
+      ],
+    };
+
+    const edge1 = resolveCanvasEdgeView({
+      edgeIndex: 1,
+      hops: THREE_HOPS,
+      egressMode: 'gateway',
+      probeResult: backendThreeHop,
+      probing: false,
+      labels: EDGE_LABELS,
+    });
+    expect(edge1.state).toBe('ok');
+    expect(edge1.label).toBe('wg0 · 19 ms ✓');
+
+    const edge2 = resolveCanvasEdgeView({
+      edgeIndex: 2,
+      hops: THREE_HOPS,
+      egressMode: 'gateway',
+      probeResult: backendThreeHop,
+      probing: false,
+      labels: EDGE_LABELS,
+    });
+    expect(edge2.state).toBe('fail');
+    expect(edge2.isBreakPoint).toBe(true);
+    expect(edge2.errorText).toContain('connection refused');
+    expect(resolveCanvasHopProbeState({ hopIndex: 0, probeResult: backendThreeHop, probing: false })).toBe(
+      'ok',
+    );
+    expect(resolveCanvasHopProbeState({ hopIndex: 1, probeResult: backendThreeHop, probing: false })).toBe(
+      'ok',
+    );
+    expect(resolveCanvasHopProbeState({ hopIndex: 2, probeResult: backendThreeHop, probing: false })).toBe(
+      'fail',
+    );
+  });
 });

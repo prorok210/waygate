@@ -1,6 +1,11 @@
 import type { ChainEgressMode, ChainHopProbeResultDTO, ChainProbeResultDTO } from '@/api/types';
 import type { ChainHopDraft } from './chainDraft';
-import { type InlineProbeState, resolveEgressProbeState, resolveHopProbeState } from './probeStates';
+import {
+  findInterHopProbe,
+  type InlineProbeState,
+  resolveEgressProbeState,
+  resolveHopProbeState,
+} from './probeStates';
 
 export type ProbeFailureSummary =
   | { kind: 'hop'; hopOrder: number; error: string }
@@ -169,9 +174,7 @@ export function resolveCanvasEdgeView(params: {
 
   const family = hops[edgeIndex]?.transitFamily ?? 'ipv4';
   const hopOrder = edgeIndex - 1;
-  const hopProbe: ChainHopProbeResultDTO | undefined = probeResult?.hops.find(
-    (h) => h.hop_order === hopOrder,
-  );
+  const hopProbe: ChainHopProbeResultDTO | undefined = findInterHopProbe(probeResult, edgeIndex);
   const hopState = resolveHopProbeState(probing, hopProbe);
   const attr = String(hopOrder);
 
@@ -208,8 +211,8 @@ export function resolveCanvasHopProbeState(params: {
   if (probing) return 'probing';
   if (!probeResult) return 'idle';
 
-  const incoming = hopIndex > 0 ? probeResult.hops.find((h) => h.hop_order === hopIndex - 1) : undefined;
-  const outgoing = probeResult.hops.find((h) => h.hop_order === hopIndex);
+  const incoming = hopIndex > 0 ? findInterHopProbe(probeResult, hopIndex) : undefined;
+  const outgoing = findInterHopProbe(probeResult, hopIndex + 1);
 
   if (incoming) {
     const incomingState = resolveHopProbeState(false, incoming);

@@ -5,7 +5,12 @@ import type {
   ChainProbeResultDTO,
 } from '@/api/types';
 import type { ChainHopRole } from './chainDraft';
-import { type InlineProbeState, resolveEgressProbeState, resolveHopProbeState } from './probeStates';
+import {
+  findInterHopProbe,
+  type InlineProbeState,
+  resolveEgressProbeState,
+  resolveHopProbeState,
+} from './probeStates';
 
 export interface PatchbayHopSpec {
   key: string;
@@ -133,9 +138,7 @@ export function getEdgePillView(
   // Inter-hop edge: connects Hop (edgeIndex - 1) -> Hop (edgeIndex)
   const targetHop = hops[edgeIndex];
   const family = targetHop?.transitFamily ?? 'ipv4';
-  const hopProbe: ChainHopProbeResultDTO | undefined = probeResult?.hops.find(
-    (h) => h.hop_order === edgeIndex - 1,
-  );
+  const hopProbe: ChainHopProbeResultDTO | undefined = findInterHopProbe(probeResult, edgeIndex);
   const hopState = resolveHopProbeState(probing, hopProbe);
 
   if (hopState === 'probing') {

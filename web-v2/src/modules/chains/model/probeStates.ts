@@ -7,6 +7,21 @@ export const CHAIN_HIGH_LATENCY_MS = 250;
 export type InlineProbeState =
   'idle' | 'probing' | 'ok' | 'degraded' | 'fail' | 'skipped-wg0' | 'skipped-fail';
 
+/**
+ * Resolves the inter-hop probe entry for edge `edgeIndex` (connecting Hop `edgeIndex - 1` → Hop `edgeIndex`,
+ * where `edgeIndex >= 1`). Real `waygated` sets `hop_order = to.hop.HopOrder` (1-based: 1, 2, ...);
+ * 0-based fixtures start at `hop_order = 0`.
+ */
+export function findInterHopProbe(
+  probeResult: ChainProbeResultDTO | null | undefined,
+  edgeIndex: number,
+): ChainHopProbeResultDTO | undefined {
+  if (!probeResult || edgeIndex < 1) return undefined;
+  const zeroBased = probeResult.hops.some((h) => h.hop_order === 0);
+  const targetOrder = zeroBased ? edgeIndex - 1 : edgeIndex;
+  return probeResult.hops.find((h) => h.hop_order === targetOrder);
+}
+
 export function resolveHopProbeState(probing: boolean, probe?: ChainHopProbeResultDTO): InlineProbeState {
   if (probing) return 'probing';
   if (!probe) return 'idle';
@@ -94,15 +109,17 @@ export function buildProbeRows(
   const items: ProbeRowItem[] = [];
 
   if (probeResult.hops.length > 0) {
+    const zeroBased = probeResult.hops.some((h) => h.hop_order === 0);
     for (const edge of probeResult.hops) {
-      const fromHop = sortedHops[edge.hop_order];
+      const fromHopIdx = zeroBased ? edge.hop_order : Math.max(0, edge.hop_order - 1);
+      const fromHop = sortedHops[fromHopIdx];
       const fromNode = edge.from_node_id !== null ? nodesById.get(edge.from_node_id) : undefined;
       const fromCore =
         edge.from_kind === 'gateway'
           ? (gatewaysById.get(edge.from_gateway_id ?? -1)?.protocol ?? 'gateway')
           : getNodeCoreType(fromNode);
 
-      const isTerm = edge.hop_order === terminatingHopIdx;
+      const isTerm = fromHopIdx === terminatingHopIdx;
       const isRelay = edge.from_kind === 'node' && fromCore === 'haproxy';
       const isSkippedRelay = edge.ok && Boolean(edge.skipped) && isRelay;
 
@@ -111,7 +128,7 @@ export function buildProbeRows(
         edge.from_gateway_name ||
         fromHop?.node_name ||
         fromHop?.gateway_name ||
-        `Hop ${edge.hop_order}`;
+        `Hop ${fromHopIdx}`;
 
       const entitySubtitle = `${edge.target || '—'} · ${fromCore}`;
       const roleAndTransit = isRelay
@@ -156,7 +173,7 @@ export function buildProbeRows(
 
       items.push({
         id: `hop-edge-${edge.hop_order}`,
-        hopLabel: `Hop ${edge.hop_order}`,
+        hopLabel: `Hop ${fromHopIdx}`,
         isTerminating: isTerm,
         entityName,
         entitySubtitle,
