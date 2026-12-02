@@ -245,7 +245,9 @@ export function ChainsTable({
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <ChainCoreBadges chain={chain} nodesById={nodesById} />
-        <span className="type-mono-sm text-fg-muted">{formatLocalizedEgressLabel(chain, gatewaysById, t)}</span>
+        <span className="type-mono-sm text-fg-muted">
+          {formatLocalizedEgressLabel(chain, gatewaysById, t)}
+        </span>
       </div>
     </div>
   );

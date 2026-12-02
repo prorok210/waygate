@@ -473,7 +473,9 @@ describe('NodeDetailPage (S05)', () => {
     expect(
       within(conflictDialog).getByText('Активные цепочки, блокирующие смену драйвера ядра:'),
     ).toBeInTheDocument();
-    expect(within(conflictDialog).queryByText('Active references blocking deletion:')).not.toBeInTheDocument();
+    expect(
+      within(conflictDialog).queryByText('Active references blocking deletion:'),
+    ).not.toBeInTheDocument();
     expect(within(conflictDialog).getByRole('button', { name: 'Закрыть диалог' })).toBeInTheDocument();
     expect(within(conflictDialog).getByText(/cannot switch node core_type to haproxy/i)).toBeInTheDocument();
     const chainLink = within(conflictDialog).getByRole('link', { name: /eu-transit-01 \(Включено\)/i });
