@@ -103,7 +103,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await expect(patchbay).toContainText(chainName);
       await expect(patchbay).toContainText(`Gateway Egress (${gateway.name})`);
 
-      await page.getByRole('button', { name: 'Probe Selected' }).first().click();
+      await page.getByRole('button', { name: 'Probe Chain' }).click();
       const probeTable = page.locator('[data-testid="chain-probe-table"]');
       await expect(probeTable).toBeVisible();
       await expect(probeTable.locator('[data-testid^="probe-row-rtt-"]').first()).toContainText('18 ms');
@@ -182,7 +182,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await expect(page.locator('[data-testid="create-chain-submit-error"]')).toHaveCount(0);
       await expect(page.getByRole('dialog')).toBeHidden();
 
-      await page.getByRole('button', { name: 'Probe Selected' }).first().click();
+      await page.getByRole('button', { name: 'Probe Chain' }).click();
       const probeTable = page.locator('[data-testid="chain-probe-table"]');
       await expect(probeTable.locator('[data-testid^="probe-row-rtt-"]').first()).toBeVisible();
 
@@ -205,7 +205,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
         .click();
       await expect(page.locator('table').getByText(`Subscriptions for ${seed.user.username}`)).toBeVisible();
 
-      await page.locator('table').getByRole('button', { name: 'Delivery / QR' }).click();
+      await page.locator('table').getByRole('button', { name: 'Delivery & QR' }).click();
       const qrImg = page.locator(
         `img[alt="Subscription QR code for ${seed.user.username} / ${seed.subscription.name}"]`,
       );
@@ -535,7 +535,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await expect(page.getByText('Custom alert rule created')).toBeVisible();
 
       await page.goto('/');
-      await expect(page.getByText('Live · 15s')).toBeVisible();
+      await expect(page.locator('header').getByText('Live', { exact: true })).toBeVisible();
 
       // Trigger 5s collector tick with cpuPct: 95 (no reload!)
       await mockAgent.setOptions({ cpuPct: 95 });
@@ -590,7 +590,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
 
       await card.getByRole('link', { name: 'Inspect' }).click();
       await expect(page).toHaveURL(/\/alerts\?tab=events&event=\d+/);
-      await expect(page.getByText(ruleName).first()).toBeVisible();
+      await expect(page.getByRole('dialog').getByText(ruleName).first()).toBeVisible();
 
       await page.getByRole('button', { name: 'Done' }).click();
       await page
@@ -726,8 +726,8 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await page.goto(`/nodes/${node.id}?tab=config`);
 
       await page
-        .getByRole('group', { name: 'Client transport' })
-        .getByRole('button', { name: 'vision' })
+        .getByRole('radiogroup', { name: 'Client transport' })
+        .getByRole('radio', { name: 'vision' })
         .click();
       await page.getByRole('button', { name: 'Validate (Dry-Run)' }).click();
       await expect(page.getByText('Configuration validated cleanly')).toBeVisible();
@@ -771,8 +771,8 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await page.goto(`/nodes/${node.id}?tab=config`);
 
       await page
-        .getByRole('group', { name: 'Client transport' })
-        .getByRole('button', { name: 'vision' })
+        .getByRole('radiogroup', { name: 'Client transport' })
+        .getByRole('radio', { name: 'vision' })
         .click();
       await page.getByRole('button', { name: 'Save & Apply' }).click();
 
@@ -812,10 +812,10 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await expect(page.getByRole('dialog')).toBeHidden();
 
       await page.goto(`/nodes/${node.id}?tab=config`);
-      await expect(page.getByText('Live · 15s', { exact: true })).toBeVisible();
+      await expect(page.locator('header').getByText('Live', { exact: true })).toBeVisible();
       await page
-        .getByRole('group', { name: 'Configuration mode' })
-        .getByRole('button', { name: 'template' })
+        .getByRole('radiogroup', { name: 'Configuration mode' })
+        .getByRole('radio', { name: 'Template' })
         .click();
       await page.locator('#workbench-template-editor').fill('{"log":{"loglevel":"warning"}}');
 
@@ -828,8 +828,8 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
 
       // Switch to template mode, save, and Reset to Managed
       await page
-        .getByRole('group', { name: 'Configuration mode' })
-        .getByRole('button', { name: 'template' })
+        .getByRole('radiogroup', { name: 'Configuration mode' })
+        .getByRole('radio', { name: 'Template' })
         .click();
       await page.locator('#workbench-template-editor').fill('{"log":{"loglevel":"info"}}');
       await page.getByRole('button', { name: 'Save Only' }).click();
@@ -1212,10 +1212,12 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       });
 
       await page.goto('/');
-      await expect(page.getByText('Polling Fallback', { exact: true })).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByText('Polling (15s)', { exact: true })).toBeVisible({ timeout: 20_000 });
       await page.unroute('**/api/v1/events/stream');
-      await page.getByRole('button', { name: 'Reconnect' }).click();
-      await expect(page.getByText('Live · 15s', { exact: true })).toBeVisible({ timeout: 15_000 });
+      await page.getByRole('button', { name: 'Reconnect live stream' }).click();
+      await expect(page.locator('header').getByText('Live', { exact: true })).toBeVisible({
+        timeout: 15_000,
+      });
     });
   });
 });

@@ -178,7 +178,7 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
 
     await page.getByRole('button', { name: 'Create & Reconcile' }).click();
     await expect(page.getByRole('dialog')).toBeHidden();
-    await page.getByRole('button', { name: 'Probe Selected' }).first().click();
+    await page.getByRole('button', { name: 'Probe Chain' }).click();
     await expect(page.locator('[data-testid="chain-probe-table"]')).toContainText('18 ms');
 
     // 5. Create user + initial subscription (S08) and inspect Delivery Drawer + QR (S10)
@@ -195,7 +195,7 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     await expect(page.getByText('User created')).toBeVisible();
 
     await page.locator('tr', { hasText: username }).getByRole('button', { name: 'Expand details' }).click();
-    await page.getByRole('button', { name: 'Delivery / QR' }).click();
+    await page.getByRole('button', { name: 'Delivery & QR' }).click();
     const qrImg = page.locator(`img[alt="Subscription QR code for ${username} / primary-device"]`);
     await expect(qrImg).toBeVisible();
     const qrOk = await qrImg.evaluate(
@@ -227,13 +227,13 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     await page.goto(`/nodes/${node.id}?tab=config`);
 
     await page
-      .getByRole('group', { name: 'Client transport' })
-      .getByRole('button', { name: 'vision' })
+      .getByRole('radiogroup', { name: 'Client transport' })
+      .getByRole('radio', { name: 'vision' })
       .click();
     await page.getByRole('button', { name: 'Save & Apply' }).click();
 
     await expect(page.getByText('APPLY_DEFERRED')).toBeVisible();
-    await expect(page.getByText('simulated agent apply failure')).toBeVisible();
+    await expect(page.getByText('simulated agent apply failure', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Retry Sync' })).toBeVisible();
 
     await mockAgent.setOptions({ failApply: false });
@@ -333,7 +333,7 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     const user = await apiSeed.createUser(api, { username: uniqueSuffix('relay-user') });
     await apiSeed.createSubscription(api, user.id, { chain_ids: [createdChain!.id] });
 
-    await page.getByRole('button', { name: 'Probe Selected' }).first().click();
+    await page.getByRole('button', { name: 'Probe Chain' }).click();
     const probeTable = page.locator('[data-testid="chain-probe-table"]');
     await expect(probeTable.locator('[data-testid^="probe-row-rtt-"]').first()).toBeVisible();
 
@@ -373,7 +373,7 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     // Expand accordion and open Delivery Drawer
     await page.locator('tr', { hasText: username }).getByRole('button', { name: 'Expand details' }).click();
     await expect(page.locator('table').getByText(`Subscriptions for ${username}`)).toBeVisible();
-    await page.locator('table').getByRole('button', { name: 'Delivery / QR' }).click();
+    await page.locator('table').getByRole('button', { name: 'Delivery & QR' }).click();
 
     const usersList = await api.get<{ items: Array<{ id: number; username: string }> }>('/api/v1/users');
     const createdUser = usersList.items.find((u) => u.username === username)!;
@@ -789,7 +789,7 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
       isolated.adminCredentials.username,
       isolated.adminCredentials.password,
     );
-    await expect(page.getByText('Live · 15s')).toBeVisible();
+    await expect(page.locator('header').getByText('Live', { exact: true })).toBeVisible();
 
     // Trigger SSE 503 outage -> Polling Fallback -> unroute -> Reconnect
     await page.route('**/api/v1/events/stream', async (route) => {
@@ -801,10 +801,10 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     });
 
     await page.reload();
-    await expect(page.getByText('Polling Fallback', { exact: true })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('Polling (15s)', { exact: true })).toBeVisible({ timeout: 20_000 });
     await page.unroute('**/api/v1/events/stream');
-    await page.getByRole('button', { name: 'Reconnect' }).click();
-    await expect(page.getByText('Live · 15s')).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('button', { name: 'Reconnect live stream' }).click();
+    await expect(page.locator('header').getByText('Live', { exact: true })).toBeVisible({ timeout: 15_000 });
   });
 
   test('T4-11: Keyboard-Only End-to-End Operator Journey (Tab/Enter/Escape/Meta+K/Arrows + ARIA)', async ({

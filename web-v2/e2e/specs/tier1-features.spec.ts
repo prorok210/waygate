@@ -466,10 +466,10 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/`);
-      await expect(page.getByRole('button', { name: /Nodes Online/ })).toBeVisible();
-      await expect(page.getByRole('button', { name: /Cluster Throughput/ })).toBeVisible();
-      await expect(page.getByRole('button', { name: /Active Users/ })).toBeVisible();
-      await expect(page.getByRole('button', { name: /Active Subscriptions/ })).toBeVisible();
+      await expect(page.getByText('Active Nodes', { exact: true })).toBeVisible();
+      await expect(page.getByText('Cluster Throughput', { exact: true })).toBeVisible();
+      await expect(page.getByText('Active Subscriptions', { exact: true })).toBeVisible();
+      await expect(page.getByText('Alerts & Attention', { exact: true })).toBeVisible();
       await expect(
         page.getByRole('region', { name: 'Live Fleet Health' }).getByText('mock-node-1'),
       ).toBeVisible();
@@ -507,15 +507,15 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/`);
-      const rangeGroup = page.getByRole('group', { name: 'Global telemetry range' });
+      const rangeGroup = page.getByRole('radiogroup', { name: 'Node Telemetry time range' });
       const responsePromise = page.waitForResponse(
         (res) => res.url().includes('/api/v1/metrics/timeseries') && res.url().includes('range=24h'),
       );
-      await rangeGroup.getByRole('button', { name: '24h', exact: true }).click();
+      await rangeGroup.getByRole('radio', { name: '24h', exact: true }).click();
       const res = await responsePromise;
       expect(res.status()).toBe(200);
-      await expect(rangeGroup.getByRole('button', { name: '24h', exact: true })).toHaveAttribute(
-        'aria-pressed',
+      await expect(rangeGroup.getByRole('radio', { name: '24h', exact: true })).toHaveAttribute(
+        'aria-checked',
         'true',
       );
       assertNoErrors();
@@ -592,14 +592,14 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       const collapseBtn = page.getByRole('button', { name: 'Collapse navigation labels' });
       await expect(collapseBtn).toHaveAttribute('aria-expanded', 'true');
 
-      await page.getByRole('link', { name: 'Chains' }).click();
+      await page.getByRole('link', { name: 'Chains', exact: true }).click();
       await expect(page).toHaveURL(/\/chains$/);
-      await page.getByRole('link', { name: 'Audit Log' }).click();
+      await page.getByRole('link', { name: 'Audit Log', exact: true }).click();
       await expect(page).toHaveURL(/\/audit$/);
       assertNoErrors();
     });
 
-    test('Shell.2 TopPillNavBar displays live SSEHealthPill when /api/v1/events/stream connects', async ({
+    test('Shell.2 TopPillNavBar displays live LiveStatusPill when /api/v1/events/stream connects', async ({
       page,
       api,
       harness,
@@ -608,7 +608,10 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/`);
-      await expect(page.getByText('Live · 15s')).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator('header').getByText('Live', { exact: true })).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(page.getByRole('button', { name: 'Pause live updates' })).toBeVisible();
       assertNoErrors();
     });
 
@@ -952,8 +955,8 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=config`);
-      const transportGroup = page.getByRole('group', { name: 'Client transport' });
-      await transportGroup.getByRole('button', { name: 'vision' }).click();
+      const transportGroup = page.getByRole('radiogroup', { name: 'Client transport' });
+      await transportGroup.getByRole('radio', { name: 'vision' }).click();
       await expect(page.getByText('Unsaved Draft')).toBeVisible();
 
       await page.getByRole('button', { name: 'Save & Apply' }).click();
@@ -974,8 +977,8 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=config`);
-      const modeGroup = page.getByRole('group', { name: 'Configuration mode' });
-      await modeGroup.getByRole('button', { name: 'template' }).click();
+      const modeGroup = page.getByRole('radiogroup', { name: 'Configuration mode' });
+      await modeGroup.getByRole('radio', { name: 'Template' }).click();
       const validTemplate = JSON.stringify(
         {
           log: { loglevel: 'warning' },
@@ -1007,10 +1010,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.getByRole('button', { name: 'Reset to Managed' }).click();
       await page.getByRole('button', { name: 'Reset & Apply' }).click();
       await expect(page.getByText('Reset to Managed configuration')).toBeVisible();
-      await expect(modeGroup.getByRole('button', { name: 'managed' })).toHaveAttribute(
-        'aria-pressed',
-        'true',
-      );
+      await expect(modeGroup.getByRole('radio', { name: 'Managed' })).toHaveAttribute('aria-checked', 'true');
       assertNoErrors();
     });
 
@@ -1087,7 +1087,12 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       const protoGroup = page.getByRole('radiogroup', { name: 'Ingress protocol' });
       await protoGroup.getByRole('radio', { name: /vmess/i }).click();
+      await expect(page.locator('#ing-host')).toHaveValue('');
+      await expect(page.locator('#ing-port')).toHaveValue('');
+      await expect(page.locator('#ing-vmess-uuid')).toHaveValue('');
       await page.locator('#ing-host').fill(RFC_GATEWAY_IPS.primary);
+      await page.locator('#ing-port').fill('443');
+      await page.locator('#ing-vmess-uuid').fill(SYNTHETIC_TEST_UUID);
       await page.getByRole('button', { name: 'Apply to Raw Config' }).click();
       await expect(page.locator('#gw-raw-config')).toHaveValue(/^vmess:\/\//);
 
@@ -1098,7 +1103,9 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.getByRole('button', { name: 'Add Gateway' }).first().click();
       await protoGroup.getByRole('radio', { name: /trojan/i }).click();
+      await expect(page.locator('#ing-port')).toHaveValue('');
       await page.locator('#ing-host').fill(RFC_GATEWAY_IPS.secondary);
+      await page.locator('#ing-port').fill('443');
       await page.locator('#ing-trojan-pass').fill('example-trojan-pass');
       await page.getByRole('button', { name: 'Apply to Raw Config' }).click();
       await expect(page.locator('#gw-raw-config')).toHaveValue(/^trojan:\/\//);
@@ -1497,7 +1504,9 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/chains`);
-      await page.getByRole('button', { name: 'Probe Selected' }).first().click();
+      const probeBtns = page.getByRole('button', { name: 'Probe Chain' });
+      await expect(probeBtns).toHaveCount(1);
+      await probeBtns.click();
       const probeTable = page.getByTestId('chain-probe-table');
       await expect(probeTable).toBeVisible();
       await expect(probeTable.locator('[data-testid^="probe-row-rtt-"]').first()).toBeVisible();
@@ -1505,7 +1514,11 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S06.6 deletes chain cleanly and removes from inventory', async ({ page, api, harness }) => {
+    test('S06.6 deletes chain cleanly via overflow menu and removes from inventory', async ({
+      page,
+      api,
+      harness,
+    }) => {
       const assertNoErrors = attachPageErrorGuards(page);
       const node = await apiSeed.createNode(api, harness.agentAddr);
       const chain = await apiSeed.createChain(
@@ -1518,8 +1531,9 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.goto(`${harness.baseURL}/chains`);
       await page
         .locator('tr', { hasText: chain.name })
-        .getByRole('button', { name: 'Delete', exact: true })
+        .getByRole('button', { name: `More actions for ${chain.name}` })
         .click();
+      await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Delete Chain' }).click();
       await expect(page.locator('tr', { hasText: chain.name })).toHaveCount(0);
       assertNoErrors();
@@ -1784,7 +1798,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.getByRole('alertdialog').getByRole('button', { name: 'Rotate Token' }).click();
       await expect(page.getByText('Subscription token rotated')).toBeVisible();
 
-      await page.locator('table').getByRole('button', { name: 'Delivery / QR' }).click();
+      await page.locator('table').getByRole('button', { name: 'Delivery & QR' }).click();
       await expect(
         page.getByRole('heading', { name: `Delivery & QR · ${seeded.subscription.name}` }),
       ).toBeVisible();
@@ -1845,9 +1859,9 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.locator('#user-display-name').fill('Updated Operator Name');
       await page.getByRole('button', { name: 'Save Changes' }).click();
 
-      await expect(page.getByText('Updated Operator Name')).toBeVisible();
+      await expect(page.getByText('Updated Operator Name', { exact: true })).toBeVisible();
       await page.reload();
-      await expect(page.getByText('Updated Operator Name')).toBeVisible();
+      await expect(page.getByText('Updated Operator Name', { exact: true })).toBeVisible();
       assertNoErrors();
     });
 
