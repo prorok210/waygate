@@ -10,10 +10,6 @@ const meta = preview.meta({
   component: AppShell,
   parameters: {
     layout: 'fullscreen',
-    a11y: {
-      // Base 43b49cc TopPillNavBar search/admin buttons expose decorative kbd/initials not in aria-label (WCAG 2.5.3).
-      config: { rules: [{ id: 'label-content-name-mismatch', enabled: false }] },
-    },
   },
   args: {
     admin: MOCK_ME.admin,

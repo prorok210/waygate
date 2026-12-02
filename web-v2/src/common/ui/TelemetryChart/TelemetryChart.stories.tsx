@@ -38,12 +38,6 @@ function TelemetryChartDemo(args: TelemetryChartProps) {
 const meta = preview.meta({
   title: 'UI/TelemetryChart',
   component: TelemetryChart,
-  parameters: {
-    a11y: {
-      // Base 43b49cc TelemetryTable scroll wrapper omits tabIndex={0}; tracked for Worker 3.
-      config: { rules: [{ id: 'scrollable-region-focusable', enabled: false }] },
-    },
-  },
   args: {
     title: 'Cluster Throughput',
     points: POINTS,

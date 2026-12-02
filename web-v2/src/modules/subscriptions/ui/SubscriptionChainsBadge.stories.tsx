@@ -6,12 +6,6 @@ import { SubscriptionChainsBadge } from './SubscriptionChainsBadge';
 const meta = preview.meta({
   title: 'Subscriptions/SubscriptionChainsBadge',
   component: SubscriptionChainsBadge,
-  parameters: {
-    a11y: {
-      // Base 43b49cc HoverPopover (Radix Popover) omits aria-label on role="dialog" content; tracked for Worker 1.
-      config: { rules: [{ id: 'aria-dialog-name', enabled: false }] },
-    },
-  },
   args: {
     chains: MOCK_SUBSCRIPTIONS[0]!.chains,
   },

@@ -5,24 +5,24 @@ function escapeCssAttrValue(value: string): string {
 }
 
 /**
- * Selects an option by its underlying `value` (matching `data-option-value` on Radix Select.Item)
- * on a custom Waygate Radix `Select` trigger (`role="combobox"`).
+ * Selects an option by its underlying `value` (matching `data-option-value` on SelectItem)
+ * on a custom Waygate `@ui-sdk/react/select` `Select` trigger (`role="combobox"`).
  */
 export async function selectRadixOption(page: Page, trigger: Locator, value: string): Promise<void> {
   await expect(trigger).toBeVisible();
   await trigger.click();
 
-  const listbox = page.locator('[role="listbox"]').last();
+  const listbox = page.locator('[role="listbox"]:not([hidden])').last();
   await expect(listbox).toBeVisible();
 
   const option = listbox.locator(`[role="option"][data-option-value="${escapeCssAttrValue(value)}"]`).first();
   await expect(option).toBeVisible();
   await option.click();
-  await expect(trigger).toHaveAttribute('data-state', 'closed');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
 }
 
 /**
- * Selects an option by visible label/regex on a custom Waygate Radix `Select` trigger.
+ * Selects an option by visible label/regex on a custom Waygate `@ui-sdk/react/select` trigger.
  */
 export async function selectRadixOptionByLabel(
   page: Page,
@@ -32,31 +32,31 @@ export async function selectRadixOptionByLabel(
   await expect(trigger).toBeVisible();
   await trigger.click();
 
-  const listbox = page.locator('[role="listbox"]').last();
+  const listbox = page.locator('[role="listbox"]:not([hidden])').last();
   await expect(listbox).toBeVisible();
 
   const option = listbox.getByRole('option', { name: label }).first();
   await expect(option).toBeVisible();
   await option.click();
-  await expect(trigger).toHaveAttribute('data-state', 'closed');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
 }
 
 /**
- * Asserts the controlled value of a custom Waygate Radix `Select` trigger via `data-value`.
+ * Asserts the controlled value of a custom Waygate `@ui-sdk/react/select` trigger via `data-value`.
  */
 export async function expectRadixSelectValue(trigger: Locator, expectedValue: string): Promise<void> {
   await expect(trigger).toHaveAttribute('data-value', expectedValue);
 }
 
 /**
- * Reads the current underlying value (`data-value`) of a custom Waygate Radix `Select` trigger.
+ * Reads the current underlying value (`data-value`) of a custom Waygate `@ui-sdk/react/select` trigger.
  */
 export async function getRadixSelectValue(trigger: Locator): Promise<string> {
   return (await trigger.getAttribute('data-value')) ?? '';
 }
 
 /**
- * Opens a Radix `Select`, resolves the `data-option-value` of an option matching `text`,
+ * Opens a Waygate `Select`, resolves the `data-option-value` of an option matching `text`,
  * and closes the popup cleanly with Escape.
  */
 export async function findRadixOptionValueByText(
@@ -67,7 +67,7 @@ export async function findRadixOptionValueByText(
   await expect(trigger).toBeVisible();
   await trigger.click();
 
-  const listbox = page.locator('[role="listbox"]').last();
+  const listbox = page.locator('[role="listbox"]:not([hidden])').last();
   await expect(listbox).toBeVisible();
 
   try {
@@ -76,12 +76,12 @@ export async function findRadixOptionValueByText(
     return await option.getAttribute('data-option-value');
   } finally {
     await page.keyboard.press('Escape');
-    await expect(trigger).toHaveAttribute('data-state', 'closed');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
   }
 }
 
 /**
- * Opens a Radix `Select`, asserts an option's disabled state and optional visible text,
+ * Opens a Waygate `Select`, asserts an option's disabled state and optional visible text,
  * and closes the popup cleanly with Escape.
  */
 export async function expectRadixOptionState(
@@ -93,7 +93,7 @@ export async function expectRadixOptionState(
   await expect(trigger).toBeVisible();
   await trigger.click();
 
-  const listbox = page.locator('[role="listbox"]').last();
+  const listbox = page.locator('[role="listbox"]:not([hidden])').last();
   await expect(listbox).toBeVisible();
 
   try {
@@ -111,6 +111,6 @@ export async function expectRadixOptionState(
     }
   } finally {
     await page.keyboard.press('Escape');
-    await expect(trigger).toHaveAttribute('data-state', 'closed');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
   }
 }

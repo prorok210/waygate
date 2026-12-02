@@ -511,13 +511,20 @@ test.describe('WP6 — Redesign Parity, /cores, i18n, SSE & Mobile', () => {
     await expectRadixSelectValue(page.locator('#hop-target-0'), String(haproxyRelay.id));
     await expectRadixSelectValue(page.locator('#hop-target-1'), String(xrayPrimary.id));
 
-    // Full-card HTML5 drag-and-drop from Hop 1 card header onto Hop 0 -> moves eu-edge-01 back to Hop 0
-    await page.getByTestId('canvas-hop-node-1').dragTo(page.getByTestId('canvas-hop-node-0'), {
-      sourcePosition: { x: 24, y: 18 },
-      targetPosition: { x: 24, y: 18 },
-    });
+    // Full-card @dnd-kit pointer drag from Hop 1 card header onto Hop 0 -> moves eu-edge-01 back to Hop 0
+    const hop1Box = await page.getByTestId('canvas-hop-node-1').boundingBox();
+    const hop0Box = await page.getByTestId('canvas-hop-node-0').boundingBox();
+    expect(hop1Box).not.toBeNull();
+    expect(hop0Box).not.toBeNull();
+    await page.mouse.move(hop1Box!.x + 24, hop1Box!.y + 18);
+    await page.mouse.down();
+    await page.mouse.move(hop1Box!.x + 12, hop1Box!.y + 18, { steps: 3 });
+    await page.mouse.move(hop0Box!.x + 24, hop0Box!.y + 18, { steps: 10 });
+    await page.mouse.up();
     await expectRadixSelectValue(page.locator('#hop-target-0'), String(xrayPrimary.id));
     await expectRadixSelectValue(page.locator('#hop-target-1'), String(haproxyRelay.id));
+    // Wait past @dnd-kit AbstractPointerSensor's 50ms document capture click-suppression detach timer.
+    await page.waitForTimeout(80);
 
     await page.getByRole('button', { name: 'Cancel' }).click();
     await page.getByRole('button', { name: 'Discard Changes' }).click();

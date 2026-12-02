@@ -49,7 +49,6 @@ export default defineConfig({
     rolldownOptions: {
       output: {
         codeSplitting: {
-          includeDependenciesRecursively: false,
           groups: [
             {
               name: 'vendor-react',
@@ -63,12 +62,17 @@ export default defineConfig({
             },
             {
               name: 'vendor-charts',
-              test: /[\\/]node_modules[\\/](?:recharts|d3-[^\\/]+)[\\/]/,
+              test: /[\\/]node_modules[\\/](?:recharts|d3-[^\\/]+|victory-vendor)[\\/]/,
               priority: 30,
             },
             {
+              name: 'vendor-zod',
+              test: /[\\/]node_modules[\\/]zod[\\/]/,
+              priority: 28,
+            },
+            {
               name: 'vendor-ui',
-              test: /[\\/]node_modules[\\/](?:@ui-sdk|lucide-react|@dnd-kit|radix-ui|@radix-ui)[\\/]/,
+              test: /[\\/]node_modules[\\/](?:@ui-sdk|lucide-react|@dnd-kit)[\\/]/,
               priority: 25,
             },
             {

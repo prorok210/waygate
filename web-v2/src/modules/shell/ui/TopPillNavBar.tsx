@@ -168,12 +168,17 @@ export function TopPillNavBar({
           <button
             type="button"
             onClick={onOpenCommandPalette}
-            aria-label={t('nav.searchTriggerLabel')}
             className="waygate-touch-target inline-flex size-9 items-center justify-center gap-2 rounded-full border border-line-control/70 bg-input p-0 text-[0.8125rem] text-fg-secondary transition-[border-color,color] duration-150 ease-out hover:border-accent-signal hover:text-fg sm:w-auto sm:px-3 md:h-10"
           >
             <Search size={15} className="shrink-0 text-fg-secondary" />
-            <span className="hidden lg:inline">{t('nav.searchTriggerPlaceholder')}</span>
-            <kbd className="type-mono-sm hidden items-center rounded-sm border border-line-hairline bg-elevated px-1.5 py-0.5 text-fg-secondary sm:inline-flex">
+            <span className="sr-only">{t('nav.searchTriggerLabel')}</span>
+            <span aria-hidden="true" className="hidden lg:inline">
+              {t('nav.searchTriggerPlaceholder')}
+            </span>
+            <kbd
+              aria-hidden="true"
+              className="type-mono-sm hidden items-center rounded-sm border border-line-hairline bg-elevated px-1.5 py-0.5 text-fg-secondary sm:inline-flex"
+            >
               ⌘K
             </kbd>
           </button>
@@ -238,7 +243,10 @@ export function TopPillNavBar({
           >
             <NavAlerts size={18} />
             {activeAlertsCount > 0 ? (
-              <span className="type-mono-sm absolute -top-1 -right-1 grid h-[18px] min-w-[18px] place-items-center rounded-full border border-rail bg-crit px-1 text-[0.6875rem] leading-none font-bold text-canvas">
+              <span
+                aria-hidden="true"
+                className="type-mono-sm absolute -top-1 -right-1 grid h-[18px] min-w-[18px] place-items-center rounded-full border border-rail bg-crit px-1 text-[0.6875rem] leading-none font-bold text-canvas"
+              >
                 {activeAlertsCount > 99 ? '99+' : activeAlertsCount}
               </span>
             ) : null}
@@ -253,13 +261,16 @@ export function TopPillNavBar({
             trigger={
               <button
                 type="button"
-                aria-label={t('nav.adminMenuFor', { username })}
                 className="waygate-touch-target inline-flex size-9 items-center justify-center gap-2 rounded-full border border-line-rim bg-elevated p-0 text-[0.8125rem] text-fg transition-[border-color,background-color] duration-150 ease-out hover:border-accent-signal md:h-10 md:w-auto md:pr-2.5 md:pl-1.5"
               >
-                <span className="grid size-7 place-items-center rounded-full bg-series-teal text-[0.75rem] font-bold text-canvas">
+                <span className="sr-only">{t('nav.adminMenuFor', { username })}</span>
+                <span
+                  aria-hidden="true"
+                  className="grid size-7 place-items-center rounded-full bg-series-teal text-[0.75rem] font-bold text-canvas"
+                >
                   {initials}
                 </span>
-                <span className="hidden items-center gap-1.5 md:inline-flex">
+                <span aria-hidden="true" className="hidden items-center gap-1.5 md:inline-flex">
                   <span translate="no" className="max-w-[120px] truncate font-medium">
                     {username}
                   </span>

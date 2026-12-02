@@ -97,6 +97,13 @@ async function assertCenteredDialog(dialog: Locator, viewportWidth: number, labe
 
 async function assertRightSideDrawer(drawer: Locator, viewportWidth: number, label: string): Promise<void> {
   await expect(drawer).toBeVisible();
+  await expect
+    .poll(async () => {
+      const current = await drawer.boundingBox();
+      if (!current) return Number.POSITIVE_INFINITY;
+      return Math.abs(current.x + current.width - viewportWidth);
+    })
+    .toBeLessThanOrEqual(24);
   const box = await drawer.boundingBox();
   expect(box, `${label} boundingBox should exist`).not.toBeNull();
   if (!box) return;
@@ -418,8 +425,10 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     await expectRadixSelectValue(targetSelect, 'all');
     await expect(targetSelect).toContainText('All Nodes (2)');
 
-    // Wait for SVG plot to render and verify full-width ResizeObserver geometry (>=90% of card width)
-    const chartSvg = clusterSection.locator('svg[role="img"]');
+    // Wait for Recharts SVG plot to render and verify full-width ResponsiveContainer geometry (>=90% of card width)
+    const chartImg = clusterSection.locator('[role="img"]');
+    await expect(chartImg).toBeVisible();
+    const chartSvg = chartImg.locator('svg.recharts-surface').first();
     await expect(chartSvg).toBeVisible();
     await expect
       .poll(async () => {
@@ -445,15 +454,18 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
       `/nodes/${xrayNode.id}?tab=overview`,
     );
 
-    const singleSvg = singleNodeSection.locator('svg[role="img"]');
+    const singleSvg = singleNodeSection.locator('[role="img"] svg.recharts-surface').first();
     await expect(singleSvg).toBeVisible();
-    const [singleCardBox, singleSvgBox] = await Promise.all([
-      singleNodeSection.boundingBox(),
-      singleSvg.boundingBox(),
-    ]);
-    expect(singleCardBox).not.toBeNull();
-    expect(singleSvgBox).not.toBeNull();
-    expect(singleSvgBox!.width / singleCardBox!.width).toBeGreaterThanOrEqual(0.9);
+    await expect
+      .poll(async () => {
+        const [singleCardBox, singleSvgBox] = await Promise.all([
+          singleNodeSection.boundingBox(),
+          singleSvg.boundingBox(),
+        ]);
+        if (!singleCardBox || !singleSvgBox || singleCardBox.width <= 0) return 0;
+        return singleSvgBox.width / singleCardBox.width;
+      })
+      .toBeGreaterThanOrEqual(0.9);
 
     // Switch back to All Nodes and verify zero "managed" noise across Cluster Overview (including Live Fleet)
     await selectRadixOption(page, targetSelect, 'all');

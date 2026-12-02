@@ -408,7 +408,11 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
     );
     expect(mobileOverflow).toBeLessThanOrEqual(0);
     const mobileBrandBox = await page.locator('header a[href="/"]').first().boundingBox();
-    const mobileSearchBox = await page.locator('header button[aria-label*="Search"]').first().boundingBox();
+    const mobileSearchBox = await page
+      .locator('header')
+      .getByRole('button', { name: /Search/ })
+      .first()
+      .boundingBox();
     expect(mobileBrandBox).not.toBeNull();
     expect(mobileSearchBox).not.toBeNull();
     expect((mobileBrandBox?.x ?? 0) + (mobileBrandBox?.width ?? 0)).toBeLessThanOrEqual(
@@ -668,12 +672,19 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
       .click();
     await expectRadixSelectValue(page.locator('#hop-target-1'), String(haproxyNode.id));
 
-    await page.getByTestId('canvas-hop-node-1').dragTo(page.getByTestId('canvas-hop-node-0'), {
-      sourcePosition: { x: 24, y: 18 },
-      targetPosition: { x: 24, y: 18 },
-    });
+    const hop1Box = await page.getByTestId('canvas-hop-node-1').boundingBox();
+    const hop0Box = await page.getByTestId('canvas-hop-node-0').boundingBox();
+    expect(hop1Box).not.toBeNull();
+    expect(hop0Box).not.toBeNull();
+    await page.mouse.move(hop1Box!.x + 24, hop1Box!.y + 18);
+    await page.mouse.down();
+    await page.mouse.move(hop1Box!.x + 12, hop1Box!.y + 18, { steps: 3 });
+    await page.mouse.move(hop0Box!.x + 24, hop0Box!.y + 18, { steps: 10 });
+    await page.mouse.up();
     await expectRadixSelectValue(page.locator('#hop-target-0'), String(haproxyNode.id));
     await expectRadixSelectValue(page.locator('#hop-target-1'), String(xrayNode.id));
+    // Wait past @dnd-kit AbstractPointerSensor's 50ms document capture click-suppression detach timer.
+    await page.waitForTimeout(80);
 
     // Zoom controls: Auto-Fit active initially -> Zoom out -> Zoom in -> Fit resets Auto-Fit
     const zoomToolbar = page.getByRole('toolbar', { name: 'Canvas zoom controls' });
