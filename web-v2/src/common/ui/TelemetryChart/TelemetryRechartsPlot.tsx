@@ -95,6 +95,9 @@ export function TelemetryRechartsPlot({
   }, []);
 
   const xDomain: [number, number] = points.length > 1 ? [0, points.length - 1] : [-0.5, 0.5];
+  const alignAverageRight = Boolean(
+    activePoint && points.length > 1 && activePoint.index < points.length * 0.45,
+  );
 
   return (
     <div
@@ -212,6 +215,7 @@ export function TelemetryRechartsPlot({
                     viewBox={labelProps.viewBox as RefLineLabelViewBox | undefined}
                     text={averageText}
                     pillWidth={averagePillWidth}
+                    alignRight={alignAverageRight}
                   />
                 )}
               />

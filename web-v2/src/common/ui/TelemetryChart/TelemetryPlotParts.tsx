@@ -154,23 +154,27 @@ export function AveragePillLabel({
   viewBox,
   text,
   pillWidth,
+  alignRight = false,
 }: {
   viewBox?: RefLineLabelViewBox;
   text: string;
   pillWidth: number;
+  alignRight?: boolean;
 }) {
   const baseX = typeof viewBox?.x === 'number' && Number.isFinite(viewBox.x) ? viewBox.x : 48;
   const baseY = typeof viewBox?.y === 'number' && Number.isFinite(viewBox.y) ? viewBox.y : 20;
-  const maxWidth =
-    typeof viewBox?.width === 'number' && viewBox.width > 32
-      ? Math.min(pillWidth, viewBox.width - 16)
-      : pillWidth;
-  const rectY = Math.max(10, baseY - 22);
+  const plotWidth =
+    typeof viewBox?.width === 'number' && Number.isFinite(viewBox.width) ? viewBox.width : null;
+  const maxWidth = plotWidth !== null && plotWidth > 32 ? Math.min(pillWidth, plotWidth - 16) : pillWidth;
+  const rectX =
+    alignRight && plotWidth !== null ? Math.max(baseX + 8, baseX + plotWidth - maxWidth - 8) : baseX + 8;
+  // When right-aligned near the top of the plot, place the pill below the dashed line to clear ObsidianReadoutCard.
+  const rectY = alignRight && baseY - 22 < 52 ? baseY + 6 : Math.max(10, baseY - 22);
 
   return (
-    <g data-testid="telemetry-chart-average">
+    <g data-testid="telemetry-chart-average" data-align={alignRight ? 'right' : 'left'}>
       <rect
-        x={baseX + 8}
+        x={rectX}
         y={rectY}
         width={maxWidth}
         height={18}
@@ -178,7 +182,7 @@ export function AveragePillLabel({
         fill="var(--color-elevated)"
         stroke="var(--color-line-rim)"
       />
-      <text x={baseX + 16} y={rectY + 12} fill="var(--color-fg-secondary)" fontSize={10} className="mono">
+      <text x={rectX + 8} y={rectY + 12} fill="var(--color-fg-secondary)" fontSize={10} className="mono">
         {text}
       </text>
     </g>

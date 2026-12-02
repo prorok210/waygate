@@ -45,6 +45,8 @@ export default defineConfig({
     assetsDir: 'assets',
     emptyOutDir: true,
     sourcemap: false,
+    // public/ only holds dev-only MSW mockServiceWorker.js; exclude it from production go:embed builds.
+    copyPublicDir: process.env.VITE_API_MOCKS === 'on',
     assetsInlineLimit: 0, // Keep .woff2 fonts as /assets/*.woff2 files (CSP font-src 'self')
     rolldownOptions: {
       output: {

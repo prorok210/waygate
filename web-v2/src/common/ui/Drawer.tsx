@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
 import type { ReactNode } from 'react';
 import {
   Drawer as SdkDrawer,
@@ -8,6 +8,7 @@ import {
   DrawerTitle,
 } from '@ui-sdk/react/drawer';
 import { cn } from '@/common/cn';
+import { useDiscardConfirm } from '@/common/hooks/useDiscardConfirm';
 import { Button, CloseButton } from './Button';
 
 export type DrawerWidth = 320 | 480 | 520 | 560;
@@ -115,7 +116,7 @@ export function Drawer({
   children,
   className,
 }: DrawerProps) {
-  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
+  const { confirmDiscardOpen, setConfirmDiscardOpen } = useDiscardConfirm(open, dirty);
 
   const attemptClose = () => {
     if (dirty) {
@@ -131,7 +132,7 @@ export function Drawer({
     onOpenChange(false);
   };
 
-  const showDiscardConfirm = open && dirty && confirmDiscardOpen;
+  const showDiscardConfirm = confirmDiscardOpen;
 
   const sideClasses = side === 'left' ? 'border-r md:rounded-r-lg' : 'border-l md:rounded-l-lg';
 

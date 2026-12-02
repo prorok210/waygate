@@ -98,7 +98,7 @@ export const TabsTrigger = forwardRef<HTMLButtonElement, TabsTriggerProps>(
           {icon}
         </span>
       ) : null}
-      <span>{children}</span>
+      {children}
       {badge !== undefined && badge !== null ? (
         <span className="type-mono-sm rounded-full bg-elevated px-1.5 py-0.5 text-[0.6875rem] text-fg-secondary">
           {badge}

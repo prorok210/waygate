@@ -2,12 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { TestMemoryRouter } from '@/test/TestMemoryRouter';
-import {
-  TelemetryChart,
-  buildSmoothSvgPath,
-  computeSeriesStats,
-  formatChartAxisTimestamp,
-} from '../TelemetryChart';
+import { TelemetryChart, computeSeriesStats, formatChartAxisTimestamp } from '../TelemetryChart';
 import type { TelemetrySeriesPoint } from '../TelemetryChart';
 
 const POINTS_1H: TelemetrySeriesPoint[] = [
@@ -152,7 +147,7 @@ describe('TelemetryChart & telemetryMath', () => {
     expect(secondaryCurve!.getAttribute('d')).toMatch(/^M336(?:\.0)?,/);
   });
 
-  it('computes honest stats, clamps monotone splines, and formats timestamps per range', () => {
+  it('computes honest stats and formats timestamps per range', () => {
     expect(computeSeriesStats([])).toBeNull();
     expect(computeSeriesStats([Number.NaN, Number.POSITIVE_INFINITY])).toBeNull();
 
@@ -161,28 +156,47 @@ describe('TelemetryChart & telemetryMath', () => {
     expect(stats?.peakIndex).toBe(1);
     expect(stats?.deltaVsAvgPct).toBe(0);
 
-    const { linePath, areaPath } = buildSmoothSvgPath(
-      [
-        { x: 50, y: 200 },
-        { x: 150, y: 200 },
-        { x: 250, y: 20 },
-        { x: 350, y: 20 },
-      ],
-      200,
-      20,
-    );
-    expect(linePath.startsWith('M50.0,200.0 C')).toBe(true);
-    expect(areaPath.endsWith('L350.0,200.0 L50.0,200.0 Z')).toBe(true);
-    for (const match of linePath.matchAll(/,(-?\d+\.\d+)/g)) {
-      const y = Number(match[1]);
-      expect(y).toBeGreaterThanOrEqual(20);
-      expect(y).toBeLessThanOrEqual(200);
-    }
-
     expect(formatChartAxisTimestamp(1733074800, '1h')).toBe('17:40');
     expect(formatChartAxisTimestamp(1733074800, '6h')).toBe('17:40');
     expect(formatChartAxisTimestamp(1733074800, '24h')).toBe('12-01 17:40');
     expect(formatChartAxisTimestamp(1733074800, '7d')).toBe('12-01 17:40');
+  });
+
+  it('flips Window avg pill to the right side when the active/peak point sits in the left portion of the plot', () => {
+    const leftPeakPoints: TelemetrySeriesPoint[] = [
+      { ts: 1733072400, primary: 185 },
+      { ts: 1733073300, primary: 112 },
+      { ts: 1733074200, primary: 94 },
+      { ts: 1733075100, primary: 88 },
+      { ts: 1733076000, primary: 101 },
+    ];
+
+    render(
+      <TestMemoryRouter>
+        <TelemetryChart
+          title="CPU Utilization"
+          points={leftPeakPoints}
+          range="1h"
+          primaryLabel="CPU %"
+          unit="%"
+        />
+      </TestMemoryRouter>,
+    );
+
+    const avgGroup = screen.getByTestId('telemetry-chart-average');
+    const avgRect = avgGroup.querySelector('rect');
+    expect(avgGroup).toHaveAttribute('data-align', 'right');
+    expect(avgRect).not.toBeNull();
+    const rightAlignedX = Number(avgRect!.getAttribute('x'));
+    expect(rightAlignedX).toBeGreaterThan(200);
+    expect(Number(avgRect!.getAttribute('y'))).toBeGreaterThanOrEqual(52);
+
+    // Scrubbing to the rightmost sample returns the Window avg pill to the left edge
+    fireEvent.keyDown(screen.getByRole('img'), { key: 'End' });
+    const leftAlignedGroup = screen.getByTestId('telemetry-chart-average');
+    const leftAlignedRect = leftAlignedGroup.querySelector('rect');
+    expect(leftAlignedGroup).toHaveAttribute('data-align', 'left');
+    expect(Number(leftAlignedRect!.getAttribute('x'))).toBeLessThan(rightAlignedX);
   });
 
   it('uses scale-aware default Y-axis ticks for sub-1 and sub-10 series instead of collapsing to 0 / 0 / 0', () => {

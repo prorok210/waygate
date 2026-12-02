@@ -17,11 +17,6 @@ export interface SeriesStats {
   deltaVsAvgPct: number;
 }
 
-export interface SvgPointCoord {
-  x: number;
-  y: number;
-}
-
 function toDateFromUnix(tsSec: number): Date | null {
   if (!Number.isFinite(tsSec)) return null;
   const ms = tsSec < 1_000_000_000_000 ? tsSec * 1000 : tsSec;
@@ -118,92 +113,4 @@ export function computeSeriesStats(values: readonly number[]): SeriesStats | nul
     peakWindowEndIdx,
     deltaVsAvgPct,
   };
-}
-
-function clampY(y: number, minY: number, maxY: number): number {
-  return Math.max(minY, Math.min(maxY, y));
-}
-
-export function buildSmoothSvgPath(
-  coords: readonly SvgPointCoord[],
-  baselineY: number,
-  minY = 0,
-): { linePath: string; areaPath: string } {
-  const n = coords.length;
-  if (n === 0) {
-    return { linePath: '', areaPath: '' };
-  }
-
-  const first = coords[0];
-  if (!first) {
-    return { linePath: '', areaPath: '' };
-  }
-
-  if (n === 1) {
-    const x = first.x.toFixed(1);
-    const y = clampY(first.y, minY, baselineY).toFixed(1);
-    return {
-      linePath: `M${x},${y}`,
-      areaPath: '',
-    };
-  }
-
-  const clamped = coords.map((pt) => ({
-    x: pt.x,
-    y: clampY(pt.y, minY, baselineY),
-  }));
-
-  const deltas: number[] = [];
-  const dxArr: number[] = [];
-  for (let i = 0; i < n - 1; i += 1) {
-    const cur = clamped[i];
-    const nxt = clamped[i + 1];
-    if (!cur || !nxt) continue;
-    const dx = Math.max(1e-3, nxt.x - cur.x);
-    dxArr.push(dx);
-    deltas.push((nxt.y - cur.y) / dx);
-  }
-
-  const tangents = new Array<number>(n).fill(0);
-  tangents[0] = deltas[0] ?? 0;
-  tangents[n - 1] = deltas[deltas.length - 1] ?? 0;
-
-  for (let i = 1; i < n - 1; i += 1) {
-    const d0 = deltas[i - 1] ?? 0;
-    const d1 = deltas[i] ?? 0;
-    if (d0 * d1 <= 0) {
-      tangents[i] = 0;
-    } else {
-      const dxPrev = dxArr[i - 1] ?? 1;
-      const dxCurr = dxArr[i] ?? 1;
-      const w1 = 2 * dxCurr + dxPrev;
-      const w2 = dxCurr + 2 * dxPrev;
-      tangents[i] = (w1 + w2) / (w1 / d0 + w2 / d1);
-    }
-  }
-
-  const clampedFirst = clamped[0]!;
-  const clampedLast = clamped[n - 1]!;
-  let linePath = `M${clampedFirst.x.toFixed(1)},${clampedFirst.y.toFixed(1)}`;
-  for (let i = 0; i < n - 1; i += 1) {
-    const p0 = clamped[i];
-    const p1 = clamped[i + 1];
-    const segDx = dxArr[i] ?? 1;
-    if (!p0 || !p1) continue;
-    const thirdDx = segDx / 3;
-    const t0 = tangents[i] ?? 0;
-    const t1 = tangents[i + 1] ?? 0;
-    const cp1x = p0.x + thirdDx;
-    const cp1y = clampY(p0.y + t0 * thirdDx, minY, baselineY);
-    const cp2x = p1.x - thirdDx;
-    const cp2y = clampY(p1.y - t1 * thirdDx, minY, baselineY);
-    linePath += ` C${cp1x.toFixed(1)},${cp1y.toFixed(1)} ${cp2x.toFixed(1)},${cp2y.toFixed(1)} ${p1.x.toFixed(1)},${p1.y.toFixed(1)}`;
-  }
-
-  const firstX = clampedFirst.x.toFixed(1);
-  const lastX = clampedLast.x.toFixed(1);
-  const baseY = baselineY.toFixed(1);
-  const areaPath = `${linePath} L${lastX},${baseY} L${firstX},${baseY} Z`;
-
-  return { linePath, areaPath };
 }

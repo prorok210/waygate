@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
 import type { ReactNode } from 'react';
 import {
   Dialog as SdkDialog,
@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from '@ui-sdk/react/dialog';
 import { cn } from '@/common/cn';
+import { useDiscardConfirm } from '@/common/hooks/useDiscardConfirm';
 import { Button, CloseButton } from './Button';
 
 export type DialogSize = 'sm' | 'md' | 'lg' | 'xl';
@@ -114,7 +115,7 @@ export function Dialog({
   className,
   bodyClassName,
 }: DialogProps) {
-  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
+  const { confirmDiscardOpen, setConfirmDiscardOpen } = useDiscardConfirm(open, dirty);
 
   const attemptClose = () => {
     if (dirty) {
@@ -130,7 +131,7 @@ export function Dialog({
     onOpenChange(false);
   };
 
-  const showDiscardConfirm = open && dirty && confirmDiscardOpen;
+  const showDiscardConfirm = confirmDiscardOpen;
 
   const contentRef = useCallback(
     (el: HTMLDivElement | null) => {

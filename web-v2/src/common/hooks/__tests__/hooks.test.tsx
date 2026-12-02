@@ -1,5 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { useDiscardConfirm } from '../useDiscardConfirm';
 import { useLimitPlusOnePagination } from '../useLimitPlusOnePagination';
 import { useReducedMotion } from '../useReducedMotion';
 
@@ -63,5 +64,38 @@ describe('common/hooks', () => {
       listener?.({ matches: true } as MediaQueryListEvent);
     });
     expect(result.current).toBe(true);
+  });
+
+  it('useDiscardConfirm resets whenever open or dirty becomes false', () => {
+    const { result, rerender } = renderHook(
+      ({ open, dirty }: { open: boolean; dirty: boolean }) => useDiscardConfirm(open, dirty),
+      { initialProps: { open: true, dirty: true } },
+    );
+
+    expect(result.current.confirmDiscardOpen).toBe(false);
+
+    act(() => {
+      result.current.setConfirmDiscardOpen(true);
+    });
+    expect(result.current.confirmDiscardOpen).toBe(true);
+
+    // Programmatic close resets confirmation so reopening while dirty does not leak stale state
+    rerender({ open: false, dirty: false });
+    expect(result.current.confirmDiscardOpen).toBe(false);
+
+    rerender({ open: true, dirty: true });
+    expect(result.current.confirmDiscardOpen).toBe(false);
+
+    // Dirty toggle true -> false -> true while open also clears confirmation
+    act(() => {
+      result.current.setConfirmDiscardOpen(true);
+    });
+    expect(result.current.confirmDiscardOpen).toBe(true);
+
+    rerender({ open: true, dirty: false });
+    expect(result.current.confirmDiscardOpen).toBe(false);
+
+    rerender({ open: true, dirty: true });
+    expect(result.current.confirmDiscardOpen).toBe(false);
   });
 });

@@ -439,6 +439,108 @@ describe('common/ui Overlays & Controls', () => {
     expect(trigger).toHaveFocus();
   });
 
+  it('clears stale discard confirmation in Dialog across programmatic close/reopen and dirty reset', async () => {
+    const user = userEvent.setup();
+
+    function ProgrammaticDialogHarness() {
+      const [open, setOpen] = useState(true);
+      const [dirty, setDirty] = useState(true);
+      return (
+        <div>
+          <Button onClick={() => setOpen(true)}>Reopen Dialog</Button>
+          <Dialog open={open} onOpenChange={setOpen} title="Add Node" dirty={dirty}>
+            <Button
+              onClick={() => {
+                setOpen(false);
+                setDirty(false);
+              }}
+            >
+              Submit And Close
+            </Button>
+            <Button onClick={() => setDirty(true)}>Make Dirty</Button>
+            <Button onClick={() => setDirty(false)}>Mark Clean</Button>
+          </Dialog>
+        </div>
+      );
+    }
+
+    render(<ProgrammaticDialogHarness />);
+
+    // Open dirty -> trigger close (shows discard confirmation)
+    await user.click(screen.getByRole('button', { name: 'Close dialog' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('You have unsaved changes. Discard them?');
+
+    // Parent closes programmatically (e.g., submit succeeds) -> reopen & become dirty again
+    await user.click(screen.getByRole('button', { name: 'Submit And Close' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Add Node' })).not.toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Reopen Dialog' }));
+    expect(screen.getByRole('dialog', { name: 'Add Node' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Make Dirty' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    // Trigger close again while open, then revert dirty -> true -> false -> true without closing
+    await user.click(screen.getByRole('button', { name: 'Close dialog' }));
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Mark Clean' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Make Dirty' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('clears stale discard confirmation in Drawer across programmatic close/reopen and dirty reset', async () => {
+    const user = userEvent.setup();
+
+    function ProgrammaticDrawerHarness() {
+      const [open, setOpen] = useState(true);
+      const [dirty, setDirty] = useState(true);
+      return (
+        <div>
+          <Button onClick={() => setOpen(true)}>Reopen Drawer</Button>
+          <Drawer open={open} onOpenChange={setOpen} title="Inspect Node" dirty={dirty}>
+            <Button
+              onClick={() => {
+                setOpen(false);
+                setDirty(false);
+              }}
+            >
+              Submit Drawer
+            </Button>
+            <Button onClick={() => setDirty(true)}>Make Dirty</Button>
+            <Button onClick={() => setDirty(false)}>Mark Clean</Button>
+          </Drawer>
+        </div>
+      );
+    }
+
+    render(<ProgrammaticDrawerHarness />);
+
+    // Open dirty -> trigger close (shows discard confirmation)
+    await user.click(screen.getByRole('button', { name: 'Close inspector' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('You have unsaved changes. Discard them?');
+
+    // Parent closes programmatically -> reopen & become dirty again -> discard confirmation must NOT appear
+    await user.click(screen.getByRole('button', { name: 'Submit Drawer' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Inspect Node' })).not.toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Reopen Drawer' }));
+    expect(screen.getByRole('dialog', { name: 'Inspect Node' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Make Dirty' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    // Dirty reset while open: dirty true -> trigger close -> dirty false -> dirty true
+    await user.click(screen.getByRole('button', { name: 'Close inspector' }));
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Mark Clean' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Make Dirty' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('gives HoverPopover an accessible dialog name, z-[60], hover open/close timing, and Escape focus restore', async () => {
     vi.useFakeTimers();
     try {
