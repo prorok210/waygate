@@ -1,4 +1,4 @@
-import { Navigate } from 'react-router-dom';
+import { RouterRedirect } from '@/common/ui';
 import { TotpChallengeCard, useTotpChallenge } from '@/modules/auth';
 
 export function TotpChallengePage() {
@@ -20,7 +20,7 @@ export function TotpChallengePage() {
   } = useTotpChallenge();
 
   if (!totpChallenge) {
-    return <Navigate to={loginHref} replace />;
+    return <RouterRedirect to={loginHref} replace />;
   }
 
   return (

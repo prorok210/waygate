@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AdminIdentity } from '@/api/types';
 import { ToastProvider } from '@/common/ui';
@@ -10,6 +9,7 @@ import { I18nProvider } from '@/i18n';
 import { toSafeSvgDataUrl } from '@/modules/account';
 import { AuthProvider, useAuth } from '@/modules/auth';
 import { AccountPage } from '@/pages/AccountPage';
+import { TestMemoryRouter } from '@/test/TestMemoryRouter';
 
 function AuthTestHarness({
   initialAdmin,
@@ -62,11 +62,10 @@ function renderAccountPage(options?: {
               initialCsrf={options?.initialCsrf}
               onAuthSnapshot={options?.onAuthSnapshot}
             />
-            <MemoryRouter initialEntries={[options?.initialEntry ?? '/account']}>
-              <Routes>
-                <Route path="/account" element={<AccountPage />} />
-              </Routes>
-            </MemoryRouter>
+            <TestMemoryRouter
+              initialEntries={[options?.initialEntry ?? '/account']}
+              routes={[{ path: '/account', element: <AccountPage /> }]}
+            />
           </AuthProvider>
         </ToastProvider>
       </QueryClientProvider>

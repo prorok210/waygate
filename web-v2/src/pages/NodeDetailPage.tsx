@@ -1,4 +1,4 @@
-import { useParams } from 'react-router-dom';
+import { useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { formatUtcTimestamp } from '@/common/format';
 import { ConfirmDialog, EmptyState, NavNodes, Skeleton, SubHeaderStrip, Tabs } from '@/common/ui';
@@ -20,7 +20,7 @@ import type { NodeDetailTab } from '@/modules/nodes';
 import { metricsQueries } from '@/modules/overview';
 
 export function NodeDetailPage() {
-  const { id } = useParams<{ id: string }>();
+  const { id } = useParams({ strict: false });
   const { t } = useI18n();
   const state = useNodeDetail(id);
 

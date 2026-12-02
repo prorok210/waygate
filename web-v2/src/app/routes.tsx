@@ -1,20 +1,35 @@
 import { Suspense, lazy, useCallback, useEffect } from 'react';
-import { Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom';
-import { Skeleton } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import type { ReactNode } from 'react';
+import type { QueryClient } from '@tanstack/react-query';
+import { QueryClientProvider, useQueryClient } from '@tanstack/react-query';
+import { Outlet, useLocation, useNavigate, useRouteContext } from '@tanstack/react-router';
+import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
+import { formatLocationHref } from '@/common/router';
+import { RouterRedirect, Skeleton, ToastProvider, useToast } from '@/common/ui';
+import { I18nProvider, useI18n } from '@/i18n';
 import type { I18nKey } from '@/i18n';
 import {
+  AuthProvider,
+  BootScreen,
+  authApi,
   isAuthPath,
   resolveOptionalReturnUrl,
   resolveSafeReturnUrl,
   useAuth,
   type AuthStatus,
 } from '@/modules/auth';
+import { SSEProvider, useSSE, useSyncWarningToast } from '@/modules/live';
 import { AddNodeDrawer } from '@/modules/nodes';
-import { normalizePath } from '@/modules/shell';
+import { AppShell, normalizePath } from '@/modules/shell';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { SignInPage } from '@/pages/SignInPage';
 import { TotpChallengePage } from '@/pages/TotpChallengePage';
+
+export interface AppRouterContext {
+  queryClient: QueryClient;
+  skipInitialBoot: boolean;
+  extraContent?: ReactNode;
+}
 
 const OverviewPage = lazy(() => import('@/pages/OverviewPage').then((m) => ({ default: m.OverviewPage })));
 const NodesPage = lazy(() => import('@/pages/NodesPage').then((m) => ({ default: m.NodesPage })));
@@ -109,19 +124,21 @@ export function DocumentTitleSync({ authStatus }: { authStatus: AuthStatus }) {
   return null;
 }
 
-function NodesInventoryRoute() {
-  const [searchParams, setSearchParams] = useSearchParams();
+export function OverviewRouteView() {
+  return <OverviewPage />;
+}
+
+export function NodesInventoryRoute() {
+  const [searchParams, updateParams] = useSyncedSearchParams();
   const actionNew = searchParams.get('action') === 'new';
 
   const handleOpenChange = useCallback(
     (open: boolean) => {
       if (!open && actionNew) {
-        const next = new URLSearchParams(searchParams);
-        next.delete('action');
-        setSearchParams(next, { replace: true });
+        updateParams({ action: null }, { replace: true });
       }
     },
-    [actionNew, searchParams, setSearchParams],
+    [actionNew, updateParams],
   );
 
   return (
@@ -132,60 +149,154 @@ function NodesInventoryRoute() {
   );
 }
 
-function ChainsInventoryRoute() {
-  const [searchParams] = useSearchParams();
+export function NodeDetailRouteView() {
+  return <NodeDetailPage />;
+}
+
+export function CoresRedirectRoute() {
+  return <RouterRedirect to="/settings?tab=core" replace />;
+}
+
+export function GatewaysRouteView() {
+  return <GatewaysPage />;
+}
+
+export function ProvidersRouteView() {
+  return <ProvidersPage />;
+}
+
+export function ChainsInventoryRoute() {
+  const { pathname } = useLocation();
+  const [searchParams] = useSyncedSearchParams();
+  if (normalizePath(pathname) !== '/chains') {
+    return null;
+  }
   if (searchParams.get('action') === 'new') {
-    return <Navigate to="/chains/new" replace />;
+    return <RouterRedirect to="/chains/new" replace />;
   }
   const chainParam = searchParams.get('chain');
   if (chainParam && /^\d+$/.test(chainParam)) {
-    return <Navigate to={`/chains/${chainParam}`} replace />;
+    return <RouterRedirect to={`/chains/${chainParam}`} replace />;
   }
   return <ChainsPage />;
 }
 
+export function ChainCreateRouteView() {
+  return <ChainDetailPage mode="create" />;
+}
+
+export function ChainEditRouteView() {
+  return <ChainDetailPage mode="edit" />;
+}
+
+export function UsersRouteView() {
+  return <UsersPage />;
+}
+
+export function UserDetailRouteView() {
+  return <UserDetailPage />;
+}
+
+export function SubscriptionsRouteView() {
+  return <SubscriptionsPage />;
+}
+
+export function AlertsRouteView() {
+  return <AlertsPage />;
+}
+
+export function IPLifecycleRouteView() {
+  return <IPLifecyclePage />;
+}
+
+export function AuditRouteView() {
+  return <AuditPage />;
+}
+
+export function AccountRouteView() {
+  return <AccountPage />;
+}
+
+export function AdminsRouteView() {
+  return <AdminsPage />;
+}
+
+export function SettingsRouteView() {
+  return <SettingsPage />;
+}
+
+export function NotFoundRouteView() {
+  return <NotFoundPage />;
+}
+
 function AuthReturnRedirect() {
+  const { pathname } = useLocation();
   const { returnUrl } = useAuth();
-  const [searchParams] = useSearchParams();
+  const [searchParams] = useSyncedSearchParams();
+  if (!isAuthPath(normalizePath(pathname))) {
+    return null;
+  }
   const queryReturnUrl = searchParams.get('returnUrl');
   const target = queryReturnUrl ? resolveSafeReturnUrl(queryReturnUrl) : resolveSafeReturnUrl(returnUrl);
-  return <Navigate to={target} replace />;
+  return <RouterRedirect to={target} replace />;
+}
+
+export function LoginRouteView() {
+  const { status } = useAuth();
+  if (status === 'authenticated') {
+    return <AuthReturnRedirect />;
+  }
+  return <SignInPage />;
+}
+
+export function TotpRouteView() {
+  const { status } = useAuth();
+  if (status === 'authenticated') {
+    return <AuthReturnRedirect />;
+  }
+  return <TotpChallengePage />;
+}
+
+export function TotpAliasRouteView() {
+  return <AuthReturnRedirect />;
 }
 
 function UnauthenticatedRedirect() {
   const location = useLocation();
   const { returnUrl, suppressReturnUrlRedirect } = useAuth();
   if (suppressReturnUrlRedirect) {
-    return <Navigate to="/login" replace />;
+    return <RouterRedirect to="/login" replace />;
   }
-  const currentTarget = `${location.pathname}${location.search}${location.hash}`;
+  const currentTarget = formatLocationHref(location);
   const target = resolveOptionalReturnUrl(currentTarget) ?? resolveOptionalReturnUrl(returnUrl);
   const loginTo = target ? `/login?returnUrl=${encodeURIComponent(target)}` : '/login';
-  return <Navigate to={loginTo} replace />;
+  return <RouterRedirect to={loginTo} replace />;
 }
 
-export function UnauthenticatedRoutes() {
+function UnauthenticatedGate() {
   const { suppressReturnUrlRedirect, clearReturnUrlSuppression } = useAuth();
   const { pathname } = useLocation();
+  const norm = normalizePath(pathname).toLowerCase();
 
   useEffect(() => {
     if (!suppressReturnUrlRedirect) return;
-    const norm = normalizePath(pathname).toLowerCase();
     if (norm === '/login' || norm === '/login/totp') {
       clearReturnUrlSuppression();
     }
-  }, [pathname, suppressReturnUrlRedirect, clearReturnUrlSuppression]);
+  }, [norm, suppressReturnUrlRedirect, clearReturnUrlSuppression]);
 
-  return (
-    <Routes>
-      <Route path="/login" element={<SignInPage />} />
-      <Route path="/login/totp" element={<TotpChallengePage />} />
-      <Route path="*" element={<UnauthenticatedRedirect />} />
-    </Routes>
-  );
+  if (norm === '/login') {
+    return <SignInPage />;
+  }
+
+  if (norm === '/login/totp') {
+    return <TotpChallengePage />;
+  }
+
+  return <UnauthenticatedRedirect />;
 }
 
-export function AuthenticatedRoutes() {
+function AuthenticatedOutlet() {
   const { returnUrl, clearReturnUrl } = useAuth();
   const { pathname } = useLocation();
 
@@ -199,30 +310,109 @@ export function AuthenticatedRoutes() {
 
   return (
     <Suspense fallback={<RouteSkeleton />}>
-      <Routes>
-        <Route path="/" element={<OverviewPage />} />
-        <Route path="/nodes" element={<NodesInventoryRoute />} />
-        <Route path="/nodes/:id" element={<NodeDetailPage />} />
-        <Route path="/cores" element={<Navigate to="/settings?tab=core" replace />} />
-        <Route path="/gateways" element={<GatewaysPage />} />
-        <Route path="/providers" element={<ProvidersPage />} />
-        <Route path="/chains" element={<ChainsInventoryRoute />} />
-        <Route path="/chains/new" element={<ChainDetailPage mode="create" />} />
-        <Route path="/chains/:id" element={<ChainDetailPage mode="edit" />} />
-        <Route path="/users" element={<UsersPage />} />
-        <Route path="/users/:id" element={<UserDetailPage />} />
-        <Route path="/subscriptions" element={<SubscriptionsPage />} />
-        <Route path="/alerts" element={<AlertsPage />} />
-        <Route path="/ip-lifecycle" element={<IPLifecyclePage />} />
-        <Route path="/audit" element={<AuditPage />} />
-        <Route path="/account" element={<AccountPage />} />
-        <Route path="/settings/admins" element={<AdminsPage />} />
-        <Route path="/settings" element={<SettingsPage />} />
-        <Route path="/login" element={<AuthReturnRedirect />} />
-        <Route path="/login/totp" element={<AuthReturnRedirect />} />
-        <Route path="/totp" element={<AuthReturnRedirect />} />
-        <Route path="*" element={<NotFoundPage />} />
-      </Routes>
+      <Outlet />
     </Suspense>
+  );
+}
+
+function AuthenticatedShell() {
+  const { admin, clearSession } = useAuth();
+  const { state: sseState, paused: ssePaused, togglePaused, reconnectNow } = useSSE();
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+
+  const handleSignOut = useCallback(() => {
+    void authApi
+      .logout()
+      .catch(() => undefined)
+      .finally(() => {
+        queryClient.clear();
+        clearSession();
+        void navigate({ to: '/login', replace: true });
+      });
+  }, [clearSession, navigate, queryClient]);
+
+  return (
+    <AppShell
+      admin={admin}
+      sseState={sseState}
+      ssePaused={ssePaused}
+      onTogglePauseSSE={togglePaused}
+      onReconnectSSE={reconnectNow}
+      onSignOut={handleSignOut}
+      onToast={toast}
+    >
+      <AuthenticatedOutlet />
+    </AppShell>
+  );
+}
+
+function AppContent() {
+  const { status, clearSession } = useAuth();
+  const queryClient = useQueryClient();
+
+  const handleUnauthorized = useCallback(() => {
+    queryClient.clear();
+    clearSession({ preserveReturnUrl: true });
+  }, [clearSession, queryClient]);
+
+  if (status === 'booting' || status === 'unreachable') {
+    return (
+      <>
+        <DocumentTitleSync authStatus={status} />
+        <BootScreen />
+      </>
+    );
+  }
+
+  if (status === 'unauthenticated' || status === 'totp_required') {
+    return (
+      <>
+        <DocumentTitleSync authStatus={status} />
+        <UnauthenticatedGate />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <DocumentTitleSync authStatus={status} />
+      <SSEProvider enabled onUnauthorized={handleUnauthorized}>
+        <AuthenticatedShell />
+      </SSEProvider>
+    </>
+  );
+}
+
+function AuthWithToast({ skipInitialBoot = false }: { skipInitialBoot?: boolean }) {
+  const queryClient = useQueryClient();
+  useSyncWarningToast();
+
+  const handleSessionCleared = useCallback(() => {
+    queryClient.clear();
+  }, [queryClient]);
+
+  return (
+    <AuthProvider skipInitialBoot={skipInitialBoot} onSessionCleared={handleSessionCleared}>
+      <AppContent />
+    </AuthProvider>
+  );
+}
+
+export function RootShell() {
+  const { queryClient, skipInitialBoot, extraContent } = useRouteContext({
+    strict: false,
+  }) as AppRouterContext;
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <I18nProvider>
+        <ToastProvider>
+          <AuthWithToast skipInitialBoot={skipInitialBoot} />
+          {extraContent}
+        </ToastProvider>
+      </I18nProvider>
+    </QueryClientProvider>
   );
 }

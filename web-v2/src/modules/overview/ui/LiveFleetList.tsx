@@ -1,4 +1,4 @@
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from '@tanstack/react-router';
 import type { NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
@@ -107,7 +107,7 @@ export function LiveFleetList({
             const actionError = rowErrors[node.id];
             const configModeOverride =
               node.config_mode && node.config_mode !== 'managed' ? node.config_mode : null;
-            const openNode = () => void navigate(`/nodes/${node.id}`);
+            const openNode = () => void navigate({ to: '/nodes/$id', params: { id: String(node.id) } });
 
             return (
               <div

@@ -1,16 +1,30 @@
-import { useCallback, useLayoutEffect, useRef } from 'react';
-import type { NavigateOptions, URLSearchParamsInit } from 'react-router-dom';
-import { useLocation, useSearchParams } from 'react-router-dom';
+import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
+import { useLocation, useRouter } from '@tanstack/react-router';
 
 export type SearchParamUpdates = Record<string, string | null>;
 
-export type UpdateSearchParams = (updates: SearchParamUpdates, options?: NavigateOptions) => void;
+export interface SearchParamNavigateOptions {
+  replace?: boolean;
+}
+
+export type UpdateSearchParams = (updates: SearchParamUpdates, options?: SearchParamNavigateOptions) => void;
+
+type SearchParamsInitInput = string | URLSearchParams | Record<string, string> | Array<[string, string]>;
 
 export function useSyncedSearchParams(
-  defaultInit?: URLSearchParamsInit,
+  defaultInit?: SearchParamsInitInput,
 ): readonly [URLSearchParams, UpdateSearchParams] {
-  const [searchParams, setSearchParams] = useSearchParams(defaultInit);
+  const router = useRouter();
   const location = useLocation();
+  const searchStr = location.searchStr;
+
+  const searchParams = useMemo(() => {
+    const params = new URLSearchParams(searchStr);
+    if (defaultInit !== undefined && params.size === 0) {
+      return new URLSearchParams(defaultInit);
+    }
+    return params;
+  }, [defaultInit, searchStr]);
 
   const latestParamsRef = useRef<URLSearchParams>(new URLSearchParams(searchParams));
   const pendingKeysRef = useRef<string[]>([]);
@@ -51,9 +65,17 @@ export function useSyncedSearchParams(
       if (nextKey !== prevKey) {
         pendingKeysRef.current.push(nextKey);
       }
-      setSearchParams(next, options);
+      const nextSearch: Record<string, string> = {};
+      next.forEach((value, key) => {
+        nextSearch[key] = value;
+      });
+      void router.navigate({
+        to: router.state.location.pathname,
+        search: nextSearch,
+        replace: options?.replace,
+      });
     },
-    [setSearchParams],
+    [router],
   );
 
   return [searchParams, updateParams] as const;

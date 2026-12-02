@@ -1,6 +1,6 @@
+import { useLocation, useParams } from '@tanstack/react-router';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/api/client';
 import type { SubscriptionDTO, UserDTO } from '@/api/types';
@@ -8,7 +8,7 @@ import { chainsApi } from '@/modules/chains';
 import { nodesApi } from '@/modules/nodes';
 import { subscriptionsApi } from '@/modules/subscriptions';
 import { UsersPage } from '@/pages/UsersPage';
-import { renderWithProviders } from '@/test/testUtils';
+import { renderWithRoutes } from '@/test/testUtils';
 import { usersApi } from '../api/users.queries';
 
 const sampleUsers: UserDTO[] = [
@@ -83,22 +83,22 @@ const aliceMultiSubs: SubscriptionDTO[] = [
 ];
 
 function UserDetailRouteProbe() {
-  const { id } = useParams<{ id: string }>();
+  const { id } = useParams({ strict: false }) as { id?: string };
   const location = useLocation();
   return (
     <div data-testid="user-detail-route">
       User Detail {id} ({location.pathname}
-      {location.search})
+      {location.searchStr})
     </div>
   );
 }
 
 function renderUsersPage(initialEntry = '/users') {
-  return renderWithProviders(
-    <Routes>
-      <Route path="/users" element={<UsersPage />} />
-      <Route path="/users/:id" element={<UserDetailRouteProbe />} />
-    </Routes>,
+  return renderWithRoutes(
+    [
+      { path: '/users', element: <UsersPage /> },
+      { path: '/users/$id', element: <UserDetailRouteProbe /> },
+    ],
     { route: initialEntry },
   );
 }
@@ -221,21 +221,21 @@ describe('UsersPage', () => {
   it('does not resurrect status=disabled when All pill click and search input change fire back-to-back (S08.2)', async () => {
     function LocationSearchProbe() {
       const location = useLocation();
-      return <div data-testid="users-location-search">{location.search}</div>;
+      return <div data-testid="users-location-search">{location.searchStr}</div>;
     }
 
-    renderWithProviders(
-      <Routes>
-        <Route
-          path="/users"
-          element={
+    renderWithRoutes(
+      [
+        {
+          path: '/users',
+          element: (
             <>
               <UsersPage />
               <LocationSearchProbe />
             </>
-          }
-        />
-      </Routes>,
+          ),
+        },
+      ],
       { route: '/users?status=disabled' },
     );
 

@@ -1,6 +1,6 @@
+import { useLocation } from '@tanstack/react-router';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/api/client';
 import type { ChainDTO, ChainProbeResultDTO } from '@/api/types';
@@ -8,7 +8,7 @@ import { gatewaysApi } from '@/modules/gateways';
 import { nodesApi } from '@/modules/nodes';
 import { subscriptionsApi } from '@/modules/subscriptions';
 import { ChainDetailPage } from '@/pages/ChainDetailPage';
-import { getRadixSelectOptions, renderWithProviders, selectRadixOption } from '@/test/testUtils';
+import { getRadixSelectOptions, renderWithRoutes, selectRadixOption } from '@/test/testUtils';
 import { chainsApi } from '../api/chains.queries';
 import { SAMPLE_CHAINS, SAMPLE_GATEWAYS, SAMPLE_NODES, makeGateway, makeNode } from './fixtures';
 
@@ -21,16 +21,13 @@ function LocationProbe() {
 }
 
 function renderChainDetail(initialEntry: string, lang: 'en' | 'ru' = 'en') {
-  return renderWithProviders(
-    <>
-      <Routes>
-        <Route path="/chains" element={<div data-testid="chains-list-route">Chains List</div>} />
-        <Route path="/chains/new" element={<ChainDetailPage mode="create" />} />
-        <Route path="/chains/:id" element={<ChainDetailPage mode="edit" />} />
-      </Routes>
-      <LocationProbe />
-    </>,
-    { initialEntries: [initialEntry], lang },
+  return renderWithRoutes(
+    [
+      { path: '/chains', element: <div data-testid="chains-list-route">Chains List</div> },
+      { path: '/chains/new', element: <ChainDetailPage mode="create" /> },
+      { path: '/chains/$id', element: <ChainDetailPage mode="edit" /> },
+    ],
+    { initialEntries: [initialEntry], lang, extra: <LocationProbe /> },
   );
 }
 

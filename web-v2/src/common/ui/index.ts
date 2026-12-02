@@ -13,6 +13,7 @@ export * from './InsetMiniTile';
 export * from './KPICard';
 export * from './ProportionalBar';
 export * from './RingGauge';
+export * from './RouterRedirect';
 export * from './SecretInput';
 export * from './Select';
 export * from './SegmentedControl';

@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link } from '@tanstack/react-router';
 import type { SubscriptionChainDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { HoverPopover, NavChains } from '@/common/ui';
@@ -60,7 +60,8 @@ export function SubscriptionChainsBadge({ chains, className }: SubscriptionChain
         {chains.map((chain) => (
           <li key={chain.chain_id}>
             <Link
-              to={`/chains/${chain.chain_id}`}
+              to="/chains/$id"
+              params={{ id: String(chain.chain_id) }}
               onClick={(e) => e.stopPropagation()}
               className="flex items-center justify-between gap-2 rounded-sm px-2 py-1.5 transition-[background-color,color] duration-150 ease-out hover:bg-elevated-hover focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring"
             >

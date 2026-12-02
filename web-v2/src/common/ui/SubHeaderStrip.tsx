@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from '@tanstack/react-router';
 import { cn } from '@/common/cn';
+import { parseRouterTarget } from '@/common/router';
 
 export interface BreadcrumbSegment {
   label: string;
@@ -34,7 +35,7 @@ export function SubHeaderStrip({
                 </span>
               ) : null}
               {crumb.to ? (
-                <Link to={crumb.to} className="type-meta text-fg-secondary hover:text-fg">
+                <Link {...parseRouterTarget(crumb.to)} className="type-meta text-fg-secondary hover:text-fg">
                   {crumb.label}
                 </Link>
               ) : (

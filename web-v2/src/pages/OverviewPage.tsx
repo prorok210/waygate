@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from '@tanstack/react-router';
 import { formatUtcTime } from '@/common/format';
 import {
   Button,
@@ -31,7 +31,8 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
   const { t } = useI18n();
   const state = useClusterOverview();
 
-  const handleAddNode = () => (onAddNode ? onAddNode() : navigate('/nodes?action=new'));
+  const handleAddNode = () =>
+    onAddNode ? onAddNode() : void navigate({ to: '/nodes', search: { action: 'new' } });
 
   return (
     <div className="flex flex-col gap-5">
@@ -114,7 +115,7 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
               }}
               secondaryAction={{
                 label: t('overview.configureProviders'),
-                onClick: () => navigate('/providers'),
+                onClick: () => void navigate({ to: '/providers' }),
               }}
             />
           ) : null}

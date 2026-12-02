@@ -1,6 +1,6 @@
+import { useLocation } from '@tanstack/react-router';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearCsrfToken } from '@/api/client';
 import { ToastProvider } from '@/common/ui';
@@ -8,6 +8,7 @@ import { I18nProvider, LANG_STORAGE_KEY } from '@/i18n';
 import { AuthProvider, BootScreen, useAuth } from '@/modules/auth';
 import { SignInPage } from '@/pages/SignInPage';
 import { TotpChallengePage } from '@/pages/TotpChallengePage';
+import { TestMemoryRouter } from '@/test/TestMemoryRouter';
 
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -21,7 +22,7 @@ function LocationProbe() {
   const { status, admin, totpChallenge } = useAuth();
   return (
     <div>
-      <span data-testid="location">{`${location.pathname}${location.search}`}</span>
+      <span data-testid="location">{`${location.pathname}${location.searchStr}`}</span>
       <span data-testid="auth-status">{status}</span>
       <span data-testid="auth-user">{admin?.username ?? 'none'}</span>
       <span data-testid="has-challenge">{totpChallenge ? 'yes' : 'no'}</span>
@@ -40,16 +41,18 @@ function AuthTestHarness({
     <I18nProvider initialLang="en">
       <ToastProvider>
         <AuthProvider skipInitialBoot={skipInitialBoot}>
-          <MemoryRouter initialEntries={[initialPath]}>
-            <Routes>
-              <Route path="/login" element={<SignInPage />} />
-              <Route path="/login/totp" element={<TotpChallengePage />} />
-              <Route path="/account" element={<div>Account Security Page</div>} />
-              <Route path="/nodes" element={<div>Nodes Page</div>} />
-              <Route path="/" element={<div>Overview Page</div>} />
-            </Routes>
+          <TestMemoryRouter
+            initialEntries={[initialPath]}
+            routes={[
+              { path: '/login', element: <SignInPage /> },
+              { path: '/login/totp', element: <TotpChallengePage /> },
+              { path: '/account', element: <div>Account Security Page</div> },
+              { path: '/nodes', element: <div>Nodes Page</div> },
+              { path: '/', element: <div>Overview Page</div> },
+            ]}
+          >
             <LocationProbe />
-          </MemoryRouter>
+          </TestMemoryRouter>
         </AuthProvider>
       </ToastProvider>
     </I18nProvider>

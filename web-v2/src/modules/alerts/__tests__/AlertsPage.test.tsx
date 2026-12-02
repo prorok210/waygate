@@ -1,7 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/api/client';
 import type {
@@ -12,11 +11,12 @@ import type {
   SecurityWebhookStatusDTO,
 } from '@/api/types';
 import { ToastProvider } from '@/common/ui';
-import { getRadixSelectOptions, selectRadixOption } from '@/test/testUtils';
 import { I18nProvider } from '@/i18n';
 import { alertsApi } from '@/modules/alerts';
 import { nodesApi } from '@/modules/nodes';
 import { AlertsPage } from '@/pages/AlertsPage';
+import { TestMemoryRouter } from '@/test/TestMemoryRouter';
+import { getRadixSelectOptions, selectRadixOption } from '@/test/testUtils';
 
 const subscribeHandlers = new Map<string, Set<(payload: unknown) => void>>();
 
@@ -183,13 +183,14 @@ function renderAlertsPage(initialEntry = '/alerts') {
       <QueryClientProvider client={queryClient}>
         <I18nProvider initialLang="en">
           <ToastProvider>
-            <MemoryRouter initialEntries={[initialEntry]}>
-              <Routes>
-                <Route path="/alerts" element={<AlertsPage />} />
-                <Route path="/nodes/:id" element={<div>Node Detail Target</div>} />
-                <Route path="/audit" element={<div>Audit Target</div>} />
-              </Routes>
-            </MemoryRouter>
+            <TestMemoryRouter
+              initialEntries={[initialEntry]}
+              routes={[
+                { path: '/alerts', element: <AlertsPage /> },
+                { path: '/nodes/$id', element: <div>Node Detail Target</div> },
+                { path: '/audit', element: <div>Audit Target</div> },
+              ]}
+            />
           </ToastProvider>
         </I18nProvider>
       </QueryClientProvider>,

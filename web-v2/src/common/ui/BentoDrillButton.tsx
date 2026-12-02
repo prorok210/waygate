@@ -1,5 +1,6 @@
-import { Link } from 'react-router-dom';
+import { Link } from '@tanstack/react-router';
 import { cn } from '@/common/cn';
+import { parseRouterTarget } from '@/common/router';
 import { ArrowUpRight } from './icons';
 
 export interface BentoDrillButtonProps {
@@ -28,7 +29,7 @@ export function BentoDrillButton({
 
   if (to) {
     return (
-      <Link to={to} aria-label={ariaLabel} className={sharedClasses}>
+      <Link {...parseRouterTarget(to)} aria-label={ariaLabel} className={sharedClasses}>
         <ArrowUpRight size={16} />
       </Link>
     );

@@ -1,7 +1,8 @@
 import { Fragment, useCallback, useRef } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation } from '@tanstack/react-router';
 import type { SSEConnectionState } from '@/api/sseClient';
 import { cn } from '@/common/cn';
+import { parseRouterTarget } from '@/common/router';
 import { BrandMark, Drawer, MoreVertical } from '@/common/ui';
 import { LangSwitcher, useI18n } from '@/i18n';
 import { LiveStatusPill } from '@/modules/live';
@@ -113,7 +114,7 @@ export function FloatingIconRail({
                       return (
                         <Link
                           key={item.id}
-                          to={item.to}
+                          {...parseRouterTarget(item.to)}
                           title={!flyoutExpanded ? label : undefined}
                           aria-label={label}
                           aria-current={active ? 'page' : undefined}
@@ -161,7 +162,7 @@ export function FloatingIconRail({
             return (
               <Link
                 key={item.id}
-                to={item.to}
+                {...parseRouterTarget(item.to)}
                 title={!flyoutExpanded ? label : undefined}
                 aria-label={label}
                 aria-current={active ? 'page' : undefined}
@@ -220,7 +221,7 @@ export function FloatingIconRail({
                   return (
                     <Link
                       key={item.id}
-                      to={item.to}
+                      {...parseRouterTarget(item.to)}
                       aria-current={active ? 'page' : undefined}
                       onClick={closeMobileDrawer}
                       className={cn(
@@ -260,7 +261,7 @@ export function FloatingIconRail({
           return (
             <Link
               key={item.id}
-              to={item.to}
+              {...parseRouterTarget(item.to)}
               aria-current={active ? 'page' : undefined}
               className={cn(
                 'relative flex min-h-11 min-w-11 flex-col items-center justify-center gap-0.5 rounded-full px-2 text-[0.6875rem] font-medium',

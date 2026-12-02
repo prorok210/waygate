@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link } from '@tanstack/react-router';
 import type { AlertMuteDTO } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
 import {
@@ -111,7 +111,8 @@ export function AlertMutesTab({
       >
         <span className="type-table text-fg">{t('alerts.mutes.auditNotice')}</span>
         <Link
-          to="/audit?target_kind=alert_mute"
+          to="/audit"
+          search={{ target_kind: 'alert_mute' }}
           className="waygate-touch-target inline-flex h-8 items-center gap-1 rounded-full border border-info/40 bg-elevated px-3 text-[0.75rem] font-medium text-info transition-[border-color,color] duration-150 ease-out hover:border-accent-signal hover:text-fg"
         >
           <span>{t('alerts.mutes.openAuditLog')}</span>

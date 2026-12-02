@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
 import type { TimeseriesRange } from '@/api/types';
@@ -122,7 +122,7 @@ export function useNodeDetail(rawId: string | undefined) {
       setDeleteOpen(false);
       void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
       toast({ severity: 'success', title: t('nodes.toasts.nodeDeletedGeneric') });
-      void navigate('/nodes');
+      void navigate({ to: '/nodes' });
     },
     onError: (err) => {
       setDeleteOpen(false);
@@ -245,6 +245,6 @@ export function useNodeDetail(rawId: string | undefined) {
     restartMutation,
     rebootMutation,
     deleteMutation,
-    navigateToNodes: () => void navigate('/nodes'),
+    navigateToNodes: () => void navigate({ to: '/nodes' }),
   };
 }

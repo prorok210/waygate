@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from '@tanstack/react-router';
 import type { ChainDTO } from '@/api/types';
 import { formatUtcTime } from '@/common/format';
 import { Button, ConfirmDialog, InlineAlertBanner, Plus, Probe, SubHeaderStrip, useToast } from '@/common/ui';
@@ -132,7 +132,7 @@ export function ChainsPage() {
               variant="primary"
               size="md"
               leftIcon={<Plus size={16} />}
-              onClick={() => void navigate('/chains/new')}
+              onClick={() => void navigate({ to: '/chains/new' })}
             >
               {t('chains.create')}
             </Button>
@@ -172,8 +172,8 @@ export function ChainsPage() {
             : null
         }
         onRetry={() => void chainsQuery.refetch()}
-        onCreate={() => void navigate('/chains/new')}
-        onOpenChain={(chainId) => void navigate(`/chains/${chainId}`)}
+        onCreate={() => void navigate({ to: '/chains/new' })}
+        onOpenChain={(chainId) => void navigate({ to: '/chains/$id', params: { id: String(chainId) } })}
         onProbeChain={(chainId) => void probes.runProbe({ chainId })}
         onDeleteChain={(chain) => {
           setDeleteError(null);

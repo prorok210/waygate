@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from '@tanstack/react-router';
 import { formatUtcTimestamp } from '@/common/format';
 import {
   Button,
@@ -36,7 +36,7 @@ export interface ChainDetailPageProps {
 }
 
 export function ChainDetailPage({ mode }: ChainDetailPageProps) {
-  const { id } = useParams<{ id: string }>();
+  const { id } = useParams({ strict: false });
   const { t } = useI18n();
   const { toast } = useToast();
   const navigate = useNavigate();
@@ -75,7 +75,7 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
     initialChain: chain,
     onSuccess: (saved) => {
       probes.clearProbe(saved.id);
-      if (isCreate) void navigate(`/chains/${saved.id}`, { replace: true });
+      if (isCreate) void navigate({ to: '/chains/$id', params: { id: String(saved.id) }, replace: true });
     },
     onClusterMutated: () => {
       void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
@@ -93,7 +93,7 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
       });
       setDeleteOpen(false);
       setDeleteError(null);
-      void navigate('/chains', { replace: true });
+      void navigate({ to: '/chains', replace: true });
     },
     onError: (err) => {
       setDeleteError(err);
@@ -111,7 +111,7 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
       setLeaveConfirmOpen(true);
       return;
     }
-    void navigate('/chains');
+    void navigate({ to: '/chains' });
   };
 
   if (!isCreate && validChainId === null) {
@@ -120,7 +120,7 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
         icon={<NavChains size={20} />}
         title={t('chains.invalidIdTitle')}
         description={t('chains.invalidIdDescription')}
-        primaryAction={{ label: t('chains.backToChains'), onClick: () => void navigate('/chains') }}
+        primaryAction={{ label: t('chains.backToChains'), onClick: () => void navigate({ to: '/chains' }) }}
       />
     );
   }
@@ -149,7 +149,10 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
             icon={<NavChains size={20} />}
             title={t('chains.notFoundHeading')}
             description={t('chains.notFoundDescription', { id: validChainId ?? '' })}
-            primaryAction={{ label: t('chains.backToChains'), onClick: () => void navigate('/chains') }}
+            primaryAction={{
+              label: t('chains.backToChains'),
+              onClick: () => void navigate({ to: '/chains' }),
+            }}
           />
         </div>
       );
@@ -163,7 +166,7 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
           detailQuery.error instanceof Error ? detailQuery.error.message : t('chains.loadErrorFallback')
         }
         primaryAction={{ label: t('common.retry'), onClick: () => void detailQuery.refetch() }}
-        secondaryAction={{ label: t('chains.backToChains'), onClick: () => void navigate('/chains') }}
+        secondaryAction={{ label: t('chains.backToChains'), onClick: () => void navigate({ to: '/chains' }) }}
       />
     );
   }
@@ -381,7 +384,7 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
         cancelLabel={t('common.keepEditing')}
         onConfirm={() => {
           setLeaveConfirmOpen(false);
-          void navigate('/chains');
+          void navigate({ to: '/chains' });
         }}
       />
 

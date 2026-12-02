@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link } from '@tanstack/react-router';
 import type { NodeDTO, TimeseriesRange } from '@/api/types';
 import { Select, TelemetryChart } from '@/common/ui';
 import type { TabItem } from '@/common/ui';
@@ -79,7 +79,9 @@ export function OverviewTelemetryCard({
             />
             {isSingleNode ? (
               <Link
-                to={`/nodes/${selectedTarget}?tab=overview`}
+                to="/nodes/$id"
+                params={{ id: String(selectedTarget) }}
+                search={{ tab: 'overview' }}
                 aria-label={t('overview.telemetryDrillLabel')}
                 className="waygate-touch-target inline-flex items-center rounded-sm text-[0.75rem] font-medium text-accent-signal hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
               >

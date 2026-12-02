@@ -2,9 +2,11 @@ import type { ReactElement, ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, within, type RenderOptions, type RenderResult } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
 import { ToastProvider } from '@/common/ui';
 import { I18nProvider, type Lang } from '@/i18n';
+import { TestMemoryRouter, type TestRouteDef } from './TestMemoryRouter';
+
+export type { TestRouteDef };
 
 export function createTestQueryClient(): QueryClient {
   return new QueryClient({
@@ -23,6 +25,7 @@ export function createTestQueryClient(): QueryClient {
 export interface RenderWithProvidersOptions extends Omit<RenderOptions, 'wrapper'> {
   route?: string;
   initialEntries?: string[];
+  routes?: TestRouteDef[];
   queryClient?: QueryClient;
   lang?: Lang;
 }
@@ -36,6 +39,7 @@ export function renderWithProviders(
   {
     route = '/',
     initialEntries,
+    routes,
     queryClient,
     lang = 'en',
     ...renderOptions
@@ -49,7 +53,9 @@ export function renderWithProviders(
       <QueryClientProvider client={client}>
         <I18nProvider initialLang={lang}>
           <ToastProvider>
-            <MemoryRouter initialEntries={entries}>{children}</MemoryRouter>
+            <TestMemoryRouter initialEntries={entries} routes={routes}>
+              {children}
+            </TestMemoryRouter>
           </ToastProvider>
         </I18nProvider>
       </QueryClientProvider>
@@ -60,6 +66,17 @@ export function renderWithProviders(
     queryClient: client,
     ...render(ui, { wrapper: Wrapper, ...renderOptions }),
   };
+}
+
+export interface RenderWithRoutesOptions extends Omit<RenderWithProvidersOptions, 'routes'> {
+  extra?: ReactNode;
+}
+
+export function renderWithRoutes(
+  routes: TestRouteDef[],
+  { extra = null, ...options }: RenderWithRoutesOptions = {},
+): RenderWithProvidersResult {
+  return renderWithProviders(<>{extra}</>, { ...options, routes });
 }
 
 export async function selectRadixOption(

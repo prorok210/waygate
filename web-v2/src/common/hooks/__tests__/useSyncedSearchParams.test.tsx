@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, useLocation } from '@tanstack/react-router';
 import { describe, expect, it } from 'vitest';
+import { TestMemoryRouter } from '@/test/TestMemoryRouter';
 import { useSyncedSearchParams } from '../useSyncedSearchParams';
 
 function Harness() {
@@ -12,7 +13,7 @@ function Harness() {
 
   return (
     <div>
-      <div data-testid="search-str">{location.search}</div>
+      <div data-testid="search-str">{location.searchStr}</div>
       <div data-testid="status-val">{searchParams.get('status') ?? 'none'}</div>
       <div data-testid="search-val">{searchParams.get('search') ?? 'none'}</div>
       <div data-testid="count-val">{unrelatedCount}</div>
@@ -36,7 +37,9 @@ function Harness() {
       <button type="button" onClick={() => updateParams({ tab: 'rules' }, { replace: true })}>
         Replace Tab
       </button>
-      <Link to="/test?status=active&page=2">External Link</Link>
+      <Link to="/test" search={{ status: 'active', page: '2' }}>
+        External Link
+      </Link>
     </div>
   );
 }
@@ -44,11 +47,10 @@ function Harness() {
 describe('useSyncedSearchParams', () => {
   it('composes back-to-back updateParams calls without resurrecting cleared params during startTransition', async () => {
     render(
-      <MemoryRouter initialEntries={['/test?status=disabled']}>
-        <Routes>
-          <Route path="/test" element={<Harness />} />
-        </Routes>
-      </MemoryRouter>,
+      <TestMemoryRouter
+        initialEntries={['/test?status=disabled']}
+        routes={[{ path: '/test', element: <Harness /> }]}
+      />,
     );
 
     expect(screen.getByTestId('status-val')).toHaveTextContent('disabled');
@@ -69,11 +71,10 @@ describe('useSyncedSearchParams', () => {
   it('preserves pending ref across interleaved urgent state updates and syncs after external Link navigation', async () => {
     const user = userEvent.setup();
     render(
-      <MemoryRouter initialEntries={['/test?status=disabled']}>
-        <Routes>
-          <Route path="/test" element={<Harness />} />
-        </Routes>
-      </MemoryRouter>,
+      <TestMemoryRouter
+        initialEntries={['/test?status=disabled']}
+        routes={[{ path: '/test', element: <Harness /> }]}
+      />,
     );
 
     await user.click(screen.getByRole('button', { name: 'Back-To-Back With Urgent State' }));

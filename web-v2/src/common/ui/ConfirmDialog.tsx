@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { AlertDialog } from 'radix-ui';
-import { Link } from 'react-router-dom';
+import { Link } from '@tanstack/react-router';
 import { cn } from '@/common/cn';
+import { parseRouterTarget } from '@/common/router';
 import { Button, CloseButton } from './Button';
 import { StatusCrit, StatusWarn } from './icons';
 
@@ -110,7 +111,7 @@ function ConfirmDialogBody({
                 <li key={item.label} className="type-mono-sm text-fg">
                   {item.to ? (
                     <Link
-                      to={item.to}
+                      {...parseRouterTarget(item.to)}
                       onClick={() => onOpenChange(false)}
                       className="text-accent-signal hover:underline"
                     >

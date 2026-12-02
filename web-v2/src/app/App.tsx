@@ -1,127 +1,60 @@
-import { useCallback, useMemo } from 'react';
+import { useMemo } from 'react';
+import type { ReactNode } from 'react';
 import type { QueryClient } from '@tanstack/react-query';
-import { QueryClientProvider, useQueryClient } from '@tanstack/react-query';
-import { BrowserRouter, useNavigate } from 'react-router-dom';
-import { ToastProvider, useToast } from '@/common/ui';
-import { I18nProvider } from '@/i18n';
-import { AuthProvider, BootScreen, authApi, useAuth } from '@/modules/auth';
-import { SSEProvider, useSSE, useSyncWarningToast } from '@/modules/live';
-import { AppShell } from '@/modules/shell';
+import {
+  RouterProvider,
+  createBrowserHistory,
+  createMemoryHistory,
+  type RouterHistory,
+} from '@tanstack/react-router';
 import { createDefaultQueryClient } from './queryClient';
-import { AuthenticatedRoutes, DocumentTitleSync, UnauthenticatedRoutes } from './routes';
+import { createAppRouter } from './router';
 
 const defaultQueryClient = createDefaultQueryClient();
-
-function AuthenticatedShell() {
-  const { admin, clearSession } = useAuth();
-  const { state: sseState, paused: ssePaused, togglePaused, reconnectNow } = useSSE();
-  const { toast } = useToast();
-  const queryClient = useQueryClient();
-  const navigate = useNavigate();
-
-  const handleSignOut = useCallback(() => {
-    void authApi
-      .logout()
-      .catch(() => undefined)
-      .finally(() => {
-        queryClient.clear();
-        clearSession();
-        navigate('/login', { replace: true });
-      });
-  }, [clearSession, navigate, queryClient]);
-
-  return (
-    <AppShell
-      admin={admin}
-      sseState={sseState}
-      ssePaused={ssePaused}
-      onTogglePauseSSE={togglePaused}
-      onReconnectSSE={reconnectNow}
-      onSignOut={handleSignOut}
-      onToast={toast}
-    >
-      <AuthenticatedRoutes />
-    </AppShell>
-  );
-}
-
-function AppContent() {
-  const { status, clearSession } = useAuth();
-  const queryClient = useQueryClient();
-
-  const handleUnauthorized = useCallback(() => {
-    queryClient.clear();
-    clearSession({ preserveReturnUrl: true });
-  }, [clearSession, queryClient]);
-
-  if (status === 'booting' || status === 'unreachable') {
-    return (
-      <>
-        <DocumentTitleSync authStatus={status} />
-        <BootScreen />
-      </>
-    );
-  }
-
-  if (status === 'unauthenticated' || status === 'totp_required') {
-    return (
-      <>
-        <DocumentTitleSync authStatus={status} />
-        <UnauthenticatedRoutes />
-      </>
-    );
-  }
-
-  return (
-    <>
-      <DocumentTitleSync authStatus={status} />
-      <SSEProvider enabled onUnauthorized={handleUnauthorized}>
-        <AuthenticatedShell />
-      </SSEProvider>
-    </>
-  );
-}
-
-function AuthWithToast({ skipInitialBoot = false }: { skipInitialBoot?: boolean }) {
-  const queryClient = useQueryClient();
-  useSyncWarningToast();
-
-  const handleSessionCleared = useCallback(() => {
-    queryClient.clear();
-  }, [queryClient]);
-
-  return (
-    <AuthProvider skipInitialBoot={skipInitialBoot} onSessionCleared={handleSessionCleared}>
-      <AppContent />
-    </AuthProvider>
-  );
-}
 
 export interface AppRootProps {
   queryClient?: QueryClient;
   skipInitialBoot?: boolean;
+  history?: RouterHistory;
+  initialEntries?: string[];
+  children?: ReactNode;
 }
 
-export function AppRoot({ queryClient, skipInitialBoot = false }: AppRootProps = {}) {
+export function AppRoot({
+  queryClient,
+  skipInitialBoot = false,
+  history,
+  initialEntries,
+  children,
+}: AppRootProps = {}) {
   const activeQueryClient = useMemo(() => queryClient ?? defaultQueryClient, [queryClient]);
+  const router = useMemo(() => {
+    const activeHistory =
+      history ?? (initialEntries ? createMemoryHistory({ initialEntries }) : createBrowserHistory());
+    return createAppRouter({
+      history: activeHistory,
+      queryClient: activeQueryClient,
+      skipInitialBoot,
+      extraContent: children,
+    });
+    // Router instance is created once per AppRoot mount; dynamic context is synced below via RouterProvider.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [history]);
 
   return (
-    <QueryClientProvider client={activeQueryClient}>
-      <I18nProvider>
-        <ToastProvider>
-          <AuthWithToast skipInitialBoot={skipInitialBoot} />
-        </ToastProvider>
-      </I18nProvider>
-    </QueryClientProvider>
+    <RouterProvider
+      router={router}
+      context={{
+        queryClient: activeQueryClient,
+        skipInitialBoot,
+        extraContent: children,
+      }}
+    />
   );
 }
 
 export function App() {
-  return (
-    <BrowserRouter>
-      <AppRoot />
-    </BrowserRouter>
-  );
+  return <AppRoot />;
 }
 
 export default App;

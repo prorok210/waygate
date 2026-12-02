@@ -1,7 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/api/client';
 import type {
@@ -18,6 +17,7 @@ import { RotationStepper, ipApi } from '@/modules/ip';
 import { nodesApi } from '@/modules/nodes';
 import { providersApi } from '@/modules/providers';
 import { IPLifecyclePage } from '@/pages/IPLifecyclePage';
+import { TestMemoryRouter } from '@/test/TestMemoryRouter';
 import { selectRadixOption } from '@/test/testUtils';
 
 const MOCK_NODES: NodeDTO[] = [
@@ -196,13 +196,14 @@ function renderIPLifecycle(initialEntry = '/ip-lifecycle') {
     <QueryClientProvider client={queryClient}>
       <I18nProvider initialLang="en">
         <ToastProvider>
-          <MemoryRouter initialEntries={[initialEntry]}>
-            <Routes>
-              <Route path="/ip-lifecycle" element={<IPLifecyclePage />} />
-              <Route path="/nodes" element={<div>Nodes Target</div>} />
-              <Route path="/nodes/:id" element={<div>Node Detail Target</div>} />
-            </Routes>
-          </MemoryRouter>
+          <TestMemoryRouter
+            initialEntries={[initialEntry]}
+            routes={[
+              { path: '/ip-lifecycle', element: <IPLifecyclePage /> },
+              { path: '/nodes', element: <div>Nodes Target</div> },
+              { path: '/nodes/$id', element: <div>Node Detail Target</div> },
+            ]}
+          />
         </ToastProvider>
       </I18nProvider>
     </QueryClientProvider>,
@@ -467,9 +468,9 @@ describe('IPLifecyclePage & RotationStepper (S12)', () => {
       <QueryClientProvider client={queryClient}>
         <I18nProvider initialLang="en">
           <ToastProvider>
-            <MemoryRouter>
+            <TestMemoryRouter>
               <RotationStepper rotation={rot14} />
-            </MemoryRouter>
+            </TestMemoryRouter>
           </ToastProvider>
         </I18nProvider>
       </QueryClientProvider>,
@@ -483,9 +484,9 @@ describe('IPLifecyclePage & RotationStepper (S12)', () => {
       <QueryClientProvider client={queryClient}>
         <I18nProvider initialLang="en">
           <ToastProvider>
-            <MemoryRouter>
+            <TestMemoryRouter>
               <RotationStepper rotation={rot15} />
-            </MemoryRouter>
+            </TestMemoryRouter>
           </ToastProvider>
         </I18nProvider>
       </QueryClientProvider>,

@@ -1,11 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setCsrfToken } from '@/api/client';
 import type { AlertEventDTO, IPRotationDTO } from '@/api/types';
 import { I18nProvider } from '@/i18n';
+import { TestMemoryRouter } from '@/test/TestMemoryRouter';
 import { AppShell } from '../index';
 
 const FIRING_RULE_ALERT: AlertEventDTO = {
@@ -144,7 +144,7 @@ describe('AppShell live wiring', () => {
     render(
       <QueryClientProvider client={qc}>
         <I18nProvider initialLang="en">
-          <MemoryRouter initialEntries={['/nodes/42/']}>
+          <TestMemoryRouter initialEntries={['/nodes/42/']}>
             <AppShell
               admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
               sseState="live"
@@ -154,7 +154,7 @@ describe('AppShell live wiring', () => {
             >
               <div>Node Detail Body</div>
             </AppShell>
-          </MemoryRouter>
+          </TestMemoryRouter>
         </I18nProvider>
       </QueryClientProvider>,
     );
@@ -368,7 +368,7 @@ describe('AppShell live wiring', () => {
     render(
       <QueryClientProvider client={qc}>
         <I18nProvider initialLang="en">
-          <MemoryRouter initialEntries={['/unknown-404']}>
+          <TestMemoryRouter initialEntries={['/unknown-404']}>
             <AppShell
               admin={{ id: 1, username: 'ops-admin', totp_enabled: false }}
               sseState="live"
@@ -377,7 +377,7 @@ describe('AppShell live wiring', () => {
             >
               <div>404 Body</div>
             </AppShell>
-          </MemoryRouter>
+          </TestMemoryRouter>
         </I18nProvider>
       </QueryClientProvider>,
     );
@@ -448,7 +448,7 @@ describe('AppShell live wiring', () => {
     render(
       <QueryClientProvider client={qc}>
         <I18nProvider initialLang="en">
-          <MemoryRouter initialEntries={['/']}>
+          <TestMemoryRouter initialEntries={['/']}>
             <AppShell
               admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
               sseState="live"
@@ -466,7 +466,7 @@ describe('AppShell live wiring', () => {
             >
               <div>Body</div>
             </AppShell>
-          </MemoryRouter>
+          </TestMemoryRouter>
         </I18nProvider>
       </QueryClientProvider>,
     );
@@ -517,7 +517,7 @@ describe('AppShell live wiring', () => {
     render(
       <QueryClientProvider client={qc}>
         <I18nProvider initialLang="en">
-          <MemoryRouter initialEntries={['/']}>
+          <TestMemoryRouter initialEntries={['/']}>
             <AppShell
               admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
               sseState="live"
@@ -526,7 +526,7 @@ describe('AppShell live wiring', () => {
             >
               <div>Overview Body</div>
             </AppShell>
-          </MemoryRouter>
+          </TestMemoryRouter>
         </I18nProvider>
       </QueryClientProvider>,
     );

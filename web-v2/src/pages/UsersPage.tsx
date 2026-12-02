@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from '@tanstack/react-router';
 import type { UserDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
@@ -65,7 +65,8 @@ export function UsersPage() {
               <TwoLineEntityCell title={user.username} subtitle={subtitle} to={`/users/${user.id}`} />
             ) : (
               <Link
-                to={`/users/${user.id}`}
+                to="/users/$id"
+                params={{ id: String(user.id) }}
                 translate="no"
                 className="type-table truncate text-fg hover:text-accent-signal hover:underline"
               >
@@ -231,7 +232,7 @@ export function UsersPage() {
         onRetry={page.retryList}
         isFiltered={page.isFiltered}
         toolbar={toolbar}
-        onRowClick={(u) => navigate(`/users/${u.id}`)}
+        onRowClick={(u) => void navigate({ to: '/users/$id', params: { id: String(u.id) } })}
         renderMobileCard={(user) => {
           const subtitle = formatUserSubtitle(user.display_name, user.telegram_id);
           const ipEntries = buildUserIpActivity(user, page.subsByUserId.get(user.id));
@@ -240,7 +241,8 @@ export function UsersPage() {
               <div className="flex items-start justify-between gap-2">
                 <div className="flex min-w-0 flex-col gap-0.5">
                   <Link
-                    to={`/users/${user.id}`}
+                    to="/users/$id"
+                    params={{ id: String(user.id) }}
                     translate="no"
                     onClick={(e) => e.stopPropagation()}
                     className="type-table truncate text-fg hover:text-accent-signal hover:underline"

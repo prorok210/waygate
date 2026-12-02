@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link } from '@tanstack/react-router';
 import type { ChainDTO, ClientTransport, NodeDTO, RealityMode, TransitTransport } from '@/api/types';
 import {
   Button,
@@ -32,7 +32,11 @@ export function NodeChainsAndTopologyTab({ node, chains }: NodeChainsAndTopology
       key: 'name',
       header: t('nodes.chainsTab.colChain'),
       renderCell: (c) => (
-        <Link to={`/chains?chain=${c.id}`} className="type-table text-accent-signal hover:underline">
+        <Link
+          to="/chains"
+          search={{ chain: String(c.id) }}
+          className="type-table text-accent-signal hover:underline"
+        >
           {c.name}
         </Link>
       ),
@@ -81,7 +85,11 @@ export function NodeChainsAndTopologyTab({ node, chains }: NodeChainsAndTopology
         renderMobileCard={(c) => (
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between gap-2">
-              <Link to={`/chains?chain=${c.id}`} className="type-table text-accent-signal hover:underline">
+              <Link
+                to="/chains"
+                search={{ chain: String(c.id) }}
+                className="type-table text-accent-signal hover:underline"
+              >
                 {c.name}
               </Link>
               <StatusBadge

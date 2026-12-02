@@ -1,12 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '@/common/ui';
 import { I18nProvider } from '@/i18n';
 import { AuthProvider } from '@/modules/auth';
 import { SettingsPage } from '@/pages/SettingsPage';
+import { TestMemoryRouter } from '@/test/TestMemoryRouter';
 
 function renderSettingsPage(initialEntry = '/settings') {
   const queryClient = new QueryClient({
@@ -21,11 +21,10 @@ function renderSettingsPage(initialEntry = '/settings') {
       <QueryClientProvider client={queryClient}>
         <ToastProvider>
           <AuthProvider skipInitialBoot>
-            <MemoryRouter initialEntries={[initialEntry]}>
-              <Routes>
-                <Route path="/settings" element={<SettingsPage />} />
-              </Routes>
-            </MemoryRouter>
+            <TestMemoryRouter
+              initialEntries={[initialEntry]}
+              routes={[{ path: '/settings', element: <SettingsPage /> }]}
+            />
           </AuthProvider>
         </ToastProvider>
       </QueryClientProvider>

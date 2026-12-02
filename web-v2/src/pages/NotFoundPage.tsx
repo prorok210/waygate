@@ -1,4 +1,4 @@
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation } from '@tanstack/react-router';
 import { StatusBadge, SubHeaderStrip } from '@/common/ui';
 import { useI18n } from '@/i18n';
 

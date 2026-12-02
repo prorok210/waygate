@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import { ConfirmDialog, StatusBadge, SubHeaderStrip, Tabs } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { ChangePasswordCard, SessionsTab, TotpSecurityCard, resolveAccountTab } from '@/modules/account';
@@ -10,7 +10,7 @@ import { useDirtyGuard } from '@/modules/live';
 export function AccountPage() {
   const { admin } = useAuth();
   const { t } = useI18n();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams, updateParams] = useSyncedSearchParams();
   const activeTab = resolveAccountTab(searchParams.get('tab'));
 
   const [passwordDirty, setPasswordDirty] = useState(false);
@@ -22,9 +22,7 @@ export function AccountPage() {
   });
 
   const commitTab = (nextTab: AccountTabId) => {
-    const nextParams = new URLSearchParams(searchParams);
-    nextParams.set('tab', nextTab);
-    setSearchParams(nextParams, { replace: false });
+    updateParams({ tab: nextTab }, { replace: false });
   };
 
   const handleTabSelect = (nextTab: AccountTabId) => {

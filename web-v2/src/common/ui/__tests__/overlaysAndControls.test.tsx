@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
+import { TestMemoryRouter } from '@/test/TestMemoryRouter';
 import {
   Button,
   ConfirmDialog,
@@ -301,7 +301,7 @@ describe('common/ui Overlays & Controls', () => {
     const onOpenChange = vi.fn();
 
     const { rerender } = render(
-      <MemoryRouter>
+      <TestMemoryRouter>
         <ConfirmDialog
           open
           onOpenChange={onOpenChange}
@@ -310,7 +310,7 @@ describe('common/ui Overlays & Controls', () => {
           description="Active chains block switching"
           blockingItems={[{ label: 'eu-transit-01', to: '/chains?chain=10' }]}
         />
-      </MemoryRouter>,
+      </TestMemoryRouter>,
     );
 
     const dialog = screen.getByRole('alertdialog', { name: 'Cannot switch core' });
@@ -318,7 +318,7 @@ describe('common/ui Overlays & Controls', () => {
     expect(within(dialog).getByRole('button', { name: 'Close dialog' })).toBeInTheDocument();
 
     rerender(
-      <MemoryRouter>
+      <TestMemoryRouter>
         <ConfirmDialog
           open
           onOpenChange={onOpenChange}
@@ -330,7 +330,7 @@ describe('common/ui Overlays & Controls', () => {
           confirmLabel="Закрыть"
           blockingItems={[{ label: 'eu-transit-01', to: '/chains?chain=10' }]}
         />
-      </MemoryRouter>,
+      </TestMemoryRouter>,
     );
 
     const customDialog = screen.getByRole('alertdialog', { name: 'Невозможно сменить драйвер ядра' });

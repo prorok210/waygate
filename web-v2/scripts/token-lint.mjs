@@ -158,7 +158,13 @@ async function walkFiles(targetPath, rootDir, out) {
 
   const entries = await fs.readdir(targetPath, { withFileTypes: true });
   for (const entry of entries) {
-    if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name === '__tests__') {
+    if (
+      entry.name === 'node_modules' ||
+      entry.name === 'dist' ||
+      entry.name === '__tests__' ||
+      entry.name === 'storybook-static' ||
+      entry.name === '.verify'
+    ) {
       continue;
     }
     await walkFiles(path.join(targetPath, entry.name), rootDir, out);

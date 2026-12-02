@@ -1,4 +1,4 @@
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from '@tanstack/react-router';
 import type { AlertEventDTO, AlertMuteDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { formatRelativeTime, formatUtcTime } from '@/common/format';
@@ -50,7 +50,9 @@ export function RecentAlertsCard({
   return (
     <section
       aria-label={t('overview.recentAlerts.title')}
-      onClick={(event) => handleCardSurfaceClick(event, () => void navigate('/alerts?tab=events'))}
+      onClick={(event) =>
+        handleCardSurfaceClick(event, () => void navigate({ to: '/alerts', search: { tab: 'events' } }))
+      }
       className={cn(
         'waygate-card flex cursor-pointer flex-col justify-between gap-3 rounded-lg border border-line-hairline bg-surface p-4 transition-[border-color,background-color] duration-150 ease-out hover:border-accent-signal/55 hover:bg-elevated/40',
         className,
@@ -60,7 +62,8 @@ export function RecentAlertsCard({
         <div className="flex items-center justify-between gap-2">
           <h2 className="type-heading text-fg">
             <Link
-              to="/alerts?tab=events"
+              to="/alerts"
+              search={{ tab: 'events' }}
               className="rounded-sm transition-colors duration-150 hover:text-accent-signal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
             >
               {t('overview.recentAlerts.title')}
@@ -185,7 +188,8 @@ export function RecentAlertsCard({
                     )
                   ) : (
                     <Link
-                      to={`/alerts?tab=events&event=${ev.id}`}
+                      to="/alerts"
+                      search={{ tab: 'events', event: String(ev.id) }}
                       onClick={(event) => event.stopPropagation()}
                       className="waygate-touch-target inline-flex h-7 items-center rounded-full border border-line-control bg-input px-2.5 text-[0.75rem] font-medium text-fg-secondary transition-[border-color,color] duration-150 ease-out hover:border-accent-signal hover:text-fg"
                     >

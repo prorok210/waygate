@@ -1,9 +1,10 @@
 import { QueryClient } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from '@tanstack/react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient, setCsrfToken } from '@/api/client';
+import { formatLocationHref } from '@/common/router';
 import { isAuthPath, resolveOptionalReturnUrl, resolveSafeReturnUrl } from '@/modules/auth';
 import { App, AppRoot } from '../App';
 
@@ -410,11 +411,7 @@ describe('AppRoot & routes integration', () => {
     const qc = createTestQueryClient();
     const clearSpy = vi.spyOn(qc, 'clear');
 
-    render(
-      <MemoryRouter initialEntries={['/']}>
-        <AppRoot queryClient={qc} />
-      </MemoryRouter>,
-    );
+    render(<AppRoot queryClient={qc} initialEntries={['/']} />);
 
     // S00 Unreachable
     expect(await screen.findByRole('heading', { name: 'Control plane unreachable' })).toBeInTheDocument();
@@ -473,15 +470,14 @@ describe('AppRoot & routes integration', () => {
     installApiMock({ authenticated: false });
 
     function LocationProbe() {
-      const { pathname, search } = useLocation();
-      return <span data-testid="unauth-location">{`${pathname}${search}`}</span>;
+      const { pathname, searchStr } = useLocation();
+      return <span data-testid="unauth-location">{`${pathname}${searchStr}`}</span>;
     }
 
     render(
-      <MemoryRouter initialEntries={['/nodes/2?tab=config']}>
-        <AppRoot queryClient={createTestQueryClient()} />
+      <AppRoot queryClient={createTestQueryClient()} initialEntries={['/nodes/2?tab=config']}>
         <LocationProbe />
-      </MemoryRouter>,
+      </AppRoot>,
     );
 
     expect(await screen.findByRole('button', { name: 'Sign In' })).toBeInTheDocument();
@@ -531,9 +527,7 @@ describe('AppRoot & routes integration', () => {
 
     for (const check of routeChecks) {
       const { unmount } = render(
-        <MemoryRouter initialEntries={[check.path]}>
-          <AppRoot queryClient={createTestQueryClient()} />
-        </MemoryRouter>,
+        <AppRoot queryClient={createTestQueryClient()} initialEntries={[check.path]} />,
       );
 
       await waitFor(
@@ -551,9 +545,7 @@ describe('AppRoot & routes integration', () => {
     installApiMock({ authenticated: true });
 
     const nodesView = render(
-      <MemoryRouter initialEntries={['/nodes?action=new']}>
-        <AppRoot queryClient={createTestQueryClient()} />
-      </MemoryRouter>,
+      <AppRoot queryClient={createTestQueryClient()} initialEntries={['/nodes?action=new']} />,
     );
     expect(await screen.findByRole('heading', { name: 'Add Cluster Node' })).toBeInTheDocument();
     await waitFor(
@@ -565,9 +557,7 @@ describe('AppRoot & routes integration', () => {
     nodesView.unmount();
 
     const chainsView = render(
-      <MemoryRouter initialEntries={['/chains/new']}>
-        <AppRoot queryClient={createTestQueryClient()} />
-      </MemoryRouter>,
+      <AppRoot queryClient={createTestQueryClient()} initialEntries={['/chains/new']} />,
     );
     expect(await screen.findByRole('heading', { name: 'Create Chain' })).toBeInTheDocument();
     await waitFor(
@@ -589,12 +579,12 @@ describe('AppRoot & routes integration', () => {
     let totpMode = false;
 
     function RouterTestProbe() {
-      const { pathname, search, hash } = useLocation();
+      const location = useLocation();
       const navigate = useNavigate();
       return (
         <div className="sr-only">
-          <span data-testid="location-spy">{`${pathname}${search}${hash}`}</span>
-          <button type="button" data-testid="go-login-btn" onClick={() => navigate('/login')}>
+          <span data-testid="location-spy">{formatLocationHref(location)}</span>
+          <button type="button" data-testid="go-login-btn" onClick={() => void navigate({ to: '/login' })}>
             Go To Login
           </button>
         </div>
@@ -632,11 +622,7 @@ describe('AppRoot & routes integration', () => {
 
     // 1. Bare "/" unauthenticated load -> no "Sign in to continue to /" banner
     window.history.replaceState({}, '', '/');
-    const bareRoot = render(
-      <MemoryRouter initialEntries={['/']}>
-        <AppRoot queryClient={createTestQueryClient()} />
-      </MemoryRouter>,
-    );
+    const bareRoot = render(<AppRoot queryClient={createTestQueryClient()} initialEntries={['/']} />);
     expect(await screen.findByRole('button', { name: 'Sign In' })).toBeInTheDocument();
     expect(screen.queryByText(/Sign in to continue to/)).not.toBeInTheDocument();
     bareRoot.unmount();
@@ -644,10 +630,9 @@ describe('AppRoot & routes integration', () => {
     // 2. S01 -> S03 (no TOTP) preserves /nodes/5?tab=config#section and clears returnUrl afterwards
     window.history.replaceState({}, '', '/nodes/5?tab=config#section');
     const noTotpView = render(
-      <MemoryRouter initialEntries={['/nodes/5?tab=config#section']}>
-        <AppRoot queryClient={createTestQueryClient()} />
+      <AppRoot queryClient={createTestQueryClient()} initialEntries={['/nodes/5?tab=config#section']}>
         <RouterTestProbe />
-      </MemoryRouter>,
+      </AppRoot>,
     );
     expect(
       await screen.findByText(/Sign in to continue to \/nodes\/5\?tab=config#section/),
@@ -675,10 +660,9 @@ describe('AppRoot & routes integration', () => {
     setCsrfToken(null);
     window.history.replaceState({}, '', '/nodes/5?tab=config#section');
     render(
-      <MemoryRouter initialEntries={['/nodes/5?tab=config#section']}>
-        <AppRoot queryClient={createTestQueryClient()} />
+      <AppRoot queryClient={createTestQueryClient()} initialEntries={['/nodes/5?tab=config#section']}>
         <RouterTestProbe />
-      </MemoryRouter>,
+      </AppRoot>,
     );
     expect(
       await screen.findByText(/Sign in to continue to \/nodes\/5\?tab=config#section/),
@@ -712,11 +696,7 @@ describe('AppRoot & routes integration', () => {
     const qc = createTestQueryClient();
     const clearSpy = vi.spyOn(qc, 'clear');
 
-    render(
-      <MemoryRouter initialEntries={['/']}>
-        <AppRoot queryClient={qc} />
-      </MemoryRouter>,
-    );
+    render(<AppRoot queryClient={qc} initialEntries={['/']} />);
 
     expect(await screen.findByRole('heading', { name: 'Cluster Overview' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Admin menu for ops-admin' }));
@@ -730,15 +710,14 @@ describe('AppRoot & routes integration', () => {
     installApiMock({ authenticated: true });
 
     function LocationProbe() {
-      const { pathname, search } = useLocation();
-      return <span data-testid="auth-return-loc">{`${pathname}${search}`}</span>;
+      const { pathname, searchStr } = useLocation();
+      return <span data-testid="auth-return-loc">{`${pathname}${searchStr}`}</span>;
     }
 
     const chainsView = render(
-      <MemoryRouter initialEntries={['/login?returnUrl=%2Fchains']}>
-        <AppRoot queryClient={createTestQueryClient()} />
+      <AppRoot queryClient={createTestQueryClient()} initialEntries={['/login?returnUrl=%2Fchains']}>
         <LocationProbe />
-      </MemoryRouter>,
+      </AppRoot>,
     );
     await waitFor(() => {
       expect(screen.getByTestId('auth-return-loc')).toHaveTextContent('/chains');
@@ -748,10 +727,9 @@ describe('AppRoot & routes integration', () => {
 
     for (const unsafeEntry of ['/login?returnUrl=//evil.example.com', '/login?returnUrl=/login']) {
       const unsafeView = render(
-        <MemoryRouter initialEntries={[unsafeEntry]}>
-          <AppRoot queryClient={createTestQueryClient()} />
+        <AppRoot queryClient={createTestQueryClient()} initialEntries={[unsafeEntry]}>
           <LocationProbe />
-        </MemoryRouter>,
+        </AppRoot>,
       );
       await waitFor(() => {
         expect(screen.getByTestId('auth-return-loc')).toHaveTextContent(/^\/$/);
@@ -765,8 +743,8 @@ describe('AppRoot & routes integration', () => {
     let totpMode = false;
 
     function LocationProbe() {
-      const { pathname, search } = useLocation();
-      return <span data-testid="direct-return-loc">{`${pathname}${search}`}</span>;
+      const { pathname, searchStr } = useLocation();
+      return <span data-testid="direct-return-loc">{`${pathname}${searchStr}`}</span>;
     }
 
     const baseFetch = installApiMock({ authenticated: false });
@@ -801,10 +779,9 @@ describe('AppRoot & routes integration', () => {
     // Direct 1FA with ?returnUrl=%2Fchains
     window.history.replaceState({}, '', '/login?returnUrl=%2Fchains');
     const oneFaView = render(
-      <MemoryRouter initialEntries={['/login?returnUrl=%2Fchains']}>
-        <AppRoot queryClient={createTestQueryClient()} />
+      <AppRoot queryClient={createTestQueryClient()} initialEntries={['/login?returnUrl=%2Fchains']}>
         <LocationProbe />
-      </MemoryRouter>,
+      </AppRoot>,
     );
     expect(await screen.findByText('Sign in to continue to /chains')).toBeInTheDocument();
     await user.type(screen.getByLabelText(/Username/i), 'ops-admin');
@@ -821,10 +798,9 @@ describe('AppRoot & routes integration', () => {
     setCsrfToken(null);
     window.history.replaceState({}, '', '/login?returnUrl=%2Fchains');
     render(
-      <MemoryRouter initialEntries={['/login?returnUrl=%2Fchains']}>
-        <AppRoot queryClient={createTestQueryClient()} />
+      <AppRoot queryClient={createTestQueryClient()} initialEntries={['/login?returnUrl=%2Fchains']}>
         <LocationProbe />
-      </MemoryRouter>,
+      </AppRoot>,
     );
     expect(await screen.findByText('Sign in to continue to /chains')).toBeInTheDocument();
     await user.type(screen.getByLabelText(/Username/i), 'ops-admin');
@@ -860,12 +836,12 @@ describe('AppRoot & routes integration', () => {
     });
 
     function SignOutProbe() {
-      const { pathname, search, hash } = useLocation();
+      const location = useLocation();
       const navigate = useNavigate();
       return (
         <div className="sr-only">
-          <span data-testid="signout-location">{`${pathname}${search}${hash}`}</span>
-          <button type="button" data-testid="go-chains-btn" onClick={() => navigate('/chains')}>
+          <span data-testid="signout-location">{formatLocationHref(location)}</span>
+          <button type="button" data-testid="go-chains-btn" onClick={() => void navigate({ to: '/chains' })}>
             Go Chains
           </button>
         </div>
@@ -877,10 +853,9 @@ describe('AppRoot & routes integration', () => {
 
     window.history.replaceState({}, '', '/nodes');
     render(
-      <MemoryRouter initialEntries={['/nodes']}>
-        <AppRoot queryClient={qc} />
+      <AppRoot queryClient={qc} initialEntries={['/nodes']}>
         <SignOutProbe />
-      </MemoryRouter>,
+      </AppRoot>,
     );
 
     expect(await screen.findByRole('heading', { name: 'Cluster Nodes' })).toBeInTheDocument();
@@ -935,10 +910,10 @@ describe('AppRoot & routes integration', () => {
     });
 
     function ExpiryProbe() {
-      const { pathname, search } = useLocation();
+      const { pathname, searchStr } = useLocation();
       return (
         <div className="sr-only">
-          <span data-testid="expiry-location">{`${pathname}${search}`}</span>
+          <span data-testid="expiry-location">{`${pathname}${searchStr}`}</span>
           <button
             type="button"
             data-testid="trigger-401-btn"
@@ -954,10 +929,9 @@ describe('AppRoot & routes integration', () => {
 
     window.history.replaceState({}, '', '/nodes');
     render(
-      <MemoryRouter initialEntries={['/nodes']}>
-        <AppRoot queryClient={createTestQueryClient()} />
+      <AppRoot queryClient={createTestQueryClient()} initialEntries={['/nodes']}>
         <ExpiryProbe />
-      </MemoryRouter>,
+      </AppRoot>,
     );
 
     expect(await screen.findByRole('heading', { name: 'Cluster Nodes' })).toBeInTheDocument();
@@ -1002,11 +976,7 @@ describe('AppRoot & routes integration', () => {
     installApiMock({ authenticated: true });
 
     try {
-      render(
-        <MemoryRouter initialEntries={['/cores']}>
-          <AppRoot queryClient={createTestQueryClient()} />
-        </MemoryRouter>,
-      );
+      render(<AppRoot queryClient={createTestQueryClient()} initialEntries={['/cores']} />);
 
       expect(await screen.findByRole('heading', { name: 'System Settings' })).toBeInTheDocument();
       expect(screen.getByRole('tab', { name: 'Core & Templates' })).toHaveAttribute('aria-selected', 'true');

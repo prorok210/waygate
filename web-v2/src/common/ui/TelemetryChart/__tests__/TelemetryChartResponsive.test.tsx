@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { TestMemoryRouter } from '@/test/TestMemoryRouter';
 import { TelemetryChart } from '../TelemetryChart';
 import { PAD_LEFT, PAD_RIGHT, SVG_WIDTH } from '../TelemetrySvgPlot';
 import type { TelemetrySeriesPoint } from '../telemetryMath';
@@ -74,9 +74,9 @@ describe('TelemetryChart responsive width', () => {
     delete (globalThis as { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
 
     const { container } = render(
-      <MemoryRouter>
+      <TestMemoryRouter>
         <TelemetryChart title="Fallback Width" points={SAMPLE_POINTS} range="1h" primaryLabel="RX" />
-      </MemoryRouter>,
+      </TestMemoryRouter>,
     );
 
     const svg = container.querySelector('svg');
@@ -91,7 +91,7 @@ describe('TelemetryChart responsive width', () => {
     globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver;
 
     const { container, unmount } = render(
-      <MemoryRouter>
+      <TestMemoryRouter>
         <TelemetryChart
           title="Wide Telemetry"
           points={SAMPLE_POINTS}
@@ -100,7 +100,7 @@ describe('TelemetryChart responsive width', () => {
           secondaryLabel="TX"
           formatValue={(v) => `${v.toFixed(1)} Mbps`}
         />
-      </MemoryRouter>,
+      </TestMemoryRouter>,
     );
 
     expect(MockResizeObserver.instances).toHaveLength(1);

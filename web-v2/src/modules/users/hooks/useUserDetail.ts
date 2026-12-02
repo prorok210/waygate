@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from '@tanstack/react-router';
 import { ApiError } from '@/api/client';
 import type { SubscriptionDTO, UserDetailDTO, UserStatus } from '@/api/types';
 import { useToast } from '@/common/ui';
@@ -9,7 +9,7 @@ import { subscriptionsApi, subscriptionsKeys } from '@/modules/subscriptions';
 import { usersApi, usersKeys } from '../api/users.queries';
 
 export function useUserDetail() {
-  const { id } = useParams<{ id: string }>();
+  const { id } = useParams({ strict: false });
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -88,7 +88,7 @@ export function useUserDetail() {
       setDeletedUserId(userId);
       setDeleteUserConfirmOpen(false);
       toast({ severity: 'success', title: t('users.detail.toasts.userDeletedTitle') });
-      navigate('/users');
+      void navigate({ to: '/users' });
       await Promise.all([
         queryClient.invalidateQueries({
           queryKey: ['users'],
@@ -177,7 +177,7 @@ export function useUserDetail() {
     loadErrorDesc,
     user: userQuery.data,
     retry: () => void userQuery.refetch(),
-    goBackToUsers: () => navigate('/users'),
+    goBackToUsers: () => void navigate({ to: '/users' }),
     editProfileOpen,
     setEditProfileOpen,
     disableConfirmOpen,

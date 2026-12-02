@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useLocation } from '@tanstack/react-router';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   AlertEventListResponse,
@@ -18,6 +18,7 @@ import { ToastProvider } from '@/common/ui';
 import { I18nProvider } from '@/i18n';
 import { SSEProvider } from '@/modules/live';
 import { OverviewPage } from '@/pages/OverviewPage';
+import { TestMemoryRouter } from '@/test/TestMemoryRouter';
 import { selectRadixOption } from '@/test/testUtils';
 
 class FakeEventSource {
@@ -378,7 +379,7 @@ const SAMPLE_SUBSCRIPTIONS: SubscriptionListResponse = {
 
 function LocationProbe() {
   const loc = useLocation();
-  return <div data-testid="location-probe">{`${loc.pathname}${loc.search}`}</div>;
+  return <div data-testid="location-probe">{`${loc.pathname}${loc.searchStr}`}</div>;
 }
 
 function renderOverview(props: { onAddNode?: () => void } = {}) {
@@ -393,10 +394,10 @@ function renderOverview(props: { onAddNode?: () => void } = {}) {
       <I18nProvider initialLang="en">
         <ToastProvider>
           <SSEProvider enabled>
-            <MemoryRouter initialEntries={['/']}>
+            <TestMemoryRouter initialEntries={['/']}>
               <LocationProbe />
               <OverviewPage {...props} />
-            </MemoryRouter>
+            </TestMemoryRouter>
           </SSEProvider>
         </ToastProvider>
       </I18nProvider>

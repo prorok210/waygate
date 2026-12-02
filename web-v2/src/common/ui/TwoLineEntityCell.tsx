@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from '@tanstack/react-router';
 import { cn } from '@/common/cn';
+import { parseRouterTarget } from '@/common/router';
 
 export interface TwoLineEntityCellProps {
   title: string;
@@ -25,7 +26,7 @@ const METER_FILL: Record<'violet' | 'teal' | 'warn' | 'crit', string> = {
 export function TwoLineEntityCell({ title, subtitle, icon, to, meter, className }: TwoLineEntityCellProps) {
   const titleNode = to ? (
     <Link
-      to={to}
+      {...parseRouterTarget(to)}
       translate="no"
       className="type-table truncate text-fg hover:text-accent-signal hover:underline"
     >

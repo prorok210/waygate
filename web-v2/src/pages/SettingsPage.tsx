@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import { ConfirmDialog, SubHeaderStrip, Tabs } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useDirtyGuard } from '@/modules/live';
@@ -15,7 +15,7 @@ import type { SettingsTabId } from '@/modules/settings';
 
 export function SettingsPage() {
   const { t } = useI18n();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams, updateParams] = useSyncedSearchParams();
   const activeTab = resolveSettingsTab(searchParams.get('tab'));
 
   const [tabDirty, setTabDirty] = useState(false);
@@ -32,9 +32,7 @@ export function SettingsPage() {
 
   const commitTab = (nextTab: SettingsTabId) => {
     setTabDirty(false);
-    const nextParams = new URLSearchParams(searchParams);
-    nextParams.set('tab', nextTab);
-    setSearchParams(nextParams, { replace: false });
+    updateParams({ tab: nextTab }, { replace: false });
   };
 
   const handleTabSelect = (nextTab: SettingsTabId) => {

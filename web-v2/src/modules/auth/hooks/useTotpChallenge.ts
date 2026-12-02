@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate } from '@tanstack/react-router';
 import { ApiError } from '@/api/client';
+import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
+import { parseRouterTarget } from '@/common/router';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { authApi } from '../api/auth.queries';
@@ -15,7 +17,7 @@ const MAX_CHALLENGE_ATTEMPTS = 5;
 
 export function useTotpChallenge() {
   const { totpChallenge, returnUrl: contextReturnUrl, setSession, setTotpChallenge } = useAuth();
-  const [searchParams] = useSearchParams();
+  const [searchParams] = useSyncedSearchParams();
   const navigate = useNavigate();
   const { toast } = useToast();
   const { t } = useI18n();
@@ -68,7 +70,7 @@ export function useTotpChallenge() {
 
   const handleBackToSignIn = () => {
     setTotpChallenge(null);
-    navigate(loginHref, { replace: true });
+    void navigate({ ...parseRouterTarget(loginHref), replace: true });
   };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -108,11 +110,11 @@ export function useTotpChallenge() {
             description: t('auth.recoverySignedInDesc'),
             action: {
               label: t('auth.accountSecurityAction'),
-              onClick: () => navigate('/account?tab=security'),
+              onClick: () => void navigate({ to: '/account', search: { tab: 'security' } }),
             },
           });
         }
-        navigate(returnUrl ?? '/', { replace: true });
+        void navigate({ ...parseRouterTarget(returnUrl ?? '/'), replace: true });
         return;
       }
 

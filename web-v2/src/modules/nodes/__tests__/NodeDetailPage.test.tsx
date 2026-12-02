@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
-import { QueryClientProvider } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
 import { ToastProvider } from '@/common/ui';
 import { I18nProvider } from '@/i18n';
@@ -13,6 +13,7 @@ import { nodesApi, nodesKeys } from '@/modules/nodes';
 import { metricsApi } from '@/modules/overview';
 import { providersApi } from '@/modules/providers';
 import { NodeDetailPage } from '@/pages/NodeDetailPage';
+import { TestMemoryRouter } from '@/test/TestMemoryRouter';
 import {
   SAMPLE_CORES,
   createTestQueryClient,
@@ -327,12 +328,14 @@ describe('NodeDetailPage (S05)', () => {
         <I18nProvider initialLang="en">
           <SSEProvider enabled={false}>
             <ToastProvider>
-              <MemoryRouter initialEntries={['/nodes/1?tab=chains']}>
-                <Link to="/nodes/2?tab=chains">Switch to Node 2</Link>
-                <Routes>
-                  <Route path="/nodes/:id" element={<NodeDetailPage />} />
-                </Routes>
-              </MemoryRouter>
+              <TestMemoryRouter
+                initialEntries={['/nodes/1?tab=chains']}
+                routes={[{ path: '/nodes/$id', element: <NodeDetailPage /> }]}
+              >
+                <Link to="/nodes/$id" params={{ id: '2' }} search={{ tab: 'chains' }}>
+                  Switch to Node 2
+                </Link>
+              </TestMemoryRouter>
             </ToastProvider>
           </SSEProvider>
         </I18nProvider>
@@ -380,12 +383,14 @@ describe('NodeDetailPage (S05)', () => {
         <I18nProvider initialLang="en">
           <SSEProvider enabled={false}>
             <ToastProvider>
-              <MemoryRouter initialEntries={['/nodes/1']}>
-                <Link to="/nodes/2">Switch to Node 2 Overview</Link>
-                <Routes>
-                  <Route path="/nodes/:id" element={<NodeDetailPage />} />
-                </Routes>
-              </MemoryRouter>
+              <TestMemoryRouter
+                initialEntries={['/nodes/1']}
+                routes={[{ path: '/nodes/$id', element: <NodeDetailPage /> }]}
+              >
+                <Link to="/nodes/$id" params={{ id: '2' }}>
+                  Switch to Node 2 Overview
+                </Link>
+              </TestMemoryRouter>
             </ToastProvider>
           </SSEProvider>
         </I18nProvider>

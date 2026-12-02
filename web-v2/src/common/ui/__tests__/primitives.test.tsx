@@ -1,8 +1,8 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { IngressProtocolBadge } from '@/modules/gateways';
+import { TestMemoryRouter } from '@/test/TestMemoryRouter';
 import {
   Button,
   CloseButton,
@@ -113,7 +113,7 @@ describe('Icons & UI Primitives', () => {
     const onSelectChart = vi.fn();
 
     render(
-      <MemoryRouter>
+      <TestMemoryRouter>
         <KPICard
           title="Cluster Throughput"
           valueInteger="148.2"
@@ -124,7 +124,7 @@ describe('Icons & UI Primitives', () => {
           drillLabel="Open Nodes inventory"
           breakdownRows={[{ label: '15m avg', value: '141.6 Mbps' }]}
         />
-      </MemoryRouter>,
+      </TestMemoryRouter>,
     );
 
     expect(screen.getByText('IN CHART')).toBeInTheDocument();
@@ -141,7 +141,7 @@ describe('Icons & UI Primitives', () => {
     const onCardClick = vi.fn();
 
     render(
-      <MemoryRouter>
+      <TestMemoryRouter>
         <KPICard
           title="Active Nodes"
           valueInteger={4}
@@ -156,7 +156,7 @@ describe('Icons & UI Primitives', () => {
           onClick={onCardClick}
           ariaLabel="Inspect traffic quota"
         />
-      </MemoryRouter>,
+      </TestMemoryRouter>,
     );
 
     const cardLink = screen.getByRole('link', { name: /Active Nodes/i });
@@ -223,7 +223,7 @@ describe('Icons & UI Primitives', () => {
 
   it('does not auto-focus the destructive CTA in ConfirmDialog', () => {
     render(
-      <MemoryRouter>
+      <TestMemoryRouter>
         <ConfirmDialog
           open
           onOpenChange={vi.fn()}
@@ -233,7 +233,7 @@ describe('Icons & UI Primitives', () => {
           confirmLabel="Delete Gateway"
           cancelLabel="Cancel"
         />
-      </MemoryRouter>,
+      </TestMemoryRouter>,
     );
 
     const deleteBtn = screen.getByRole('button', { name: 'Delete Gateway' });
@@ -250,7 +250,7 @@ describe('Icons & UI Primitives', () => {
   it('resets ConfirmDialog requireAckCheckbox across controlled open transitions', async () => {
     const user = userEvent.setup();
     const { rerender } = render(
-      <MemoryRouter>
+      <TestMemoryRouter>
         <ConfirmDialog
           open
           onOpenChange={vi.fn()}
@@ -260,7 +260,7 @@ describe('Icons & UI Primitives', () => {
           confirmLabel="Delete Node"
           requireAckCheckbox="I understand this action is permanent"
         />
-      </MemoryRouter>,
+      </TestMemoryRouter>,
     );
 
     const ackCheckbox = screen.getByRole('checkbox', { name: 'I understand this action is permanent' });
@@ -273,7 +273,7 @@ describe('Icons & UI Primitives', () => {
     expect(deleteBtn).toBeEnabled();
 
     rerender(
-      <MemoryRouter>
+      <TestMemoryRouter>
         <ConfirmDialog
           open={false}
           onOpenChange={vi.fn()}
@@ -283,11 +283,11 @@ describe('Icons & UI Primitives', () => {
           confirmLabel="Delete Node"
           requireAckCheckbox="I understand this action is permanent"
         />
-      </MemoryRouter>,
+      </TestMemoryRouter>,
     );
 
     rerender(
-      <MemoryRouter>
+      <TestMemoryRouter>
         <ConfirmDialog
           open
           onOpenChange={vi.fn()}
@@ -297,7 +297,7 @@ describe('Icons & UI Primitives', () => {
           confirmLabel="Delete Node"
           requireAckCheckbox="I understand this action is permanent"
         />
-      </MemoryRouter>,
+      </TestMemoryRouter>,
     );
 
     const reopenedCheckbox = screen.getByRole('checkbox', { name: 'I understand this action is permanent' });
@@ -477,21 +477,21 @@ describe('Icons & UI Primitives', () => {
 
   it('renders SubHeaderStrip breadcrumbs only when provided (detail pages) and omits them on top-level pages', () => {
     const { rerender } = render(
-      <MemoryRouter>
+      <TestMemoryRouter>
         <SubHeaderStrip title="Cluster Nodes" freshness="2 online" />
-      </MemoryRouter>,
+      </TestMemoryRouter>,
     );
 
     expect(screen.getByRole('heading', { name: 'Cluster Nodes' })).toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).not.toBeInTheDocument();
 
     rerender(
-      <MemoryRouter>
+      <TestMemoryRouter>
         <SubHeaderStrip
           breadcrumbs={[{ label: 'Nodes', to: '/nodes' }, { label: 'edge-eu-01' }]}
           title="edge-eu-01"
         />
-      </MemoryRouter>,
+      </TestMemoryRouter>,
     );
 
     const crumbNav = screen.getByRole('navigation', { name: 'Breadcrumb' });

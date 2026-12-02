@@ -1,10 +1,10 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AlertEventDTO, AlertMuteDTO, IPRotationDTO } from '@/api/types';
 import { I18nProvider } from '@/i18n';
 import { NotFoundPage } from '@/pages/NotFoundPage';
+import { TestMemoryRouter } from '@/test/TestMemoryRouter';
 import { AppShell, CommandPalette, NAV_ITEMS, SIDEBAR_EXPANDED_STORAGE_KEY } from '../index';
 
 const MOCK_ALERT: AlertEventDTO = {
@@ -78,7 +78,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     const user = userEvent.setup();
     const { unmount } = render(
       <I18nProvider initialLang="en">
-        <MemoryRouter initialEntries={['/nodes']}>
+        <TestMemoryRouter initialEntries={['/nodes']}>
           <AppShell
             admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
             sseState="live"
@@ -87,7 +87,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
           >
             <div>Nodes Body</div>
           </AppShell>
-        </MemoryRouter>
+        </TestMemoryRouter>
       </I18nProvider>,
     );
 
@@ -116,7 +116,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     unmount();
     render(
       <I18nProvider initialLang="ru">
-        <MemoryRouter initialEntries={['/nodes']}>
+        <TestMemoryRouter initialEntries={['/nodes']}>
           <AppShell
             admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
             sseState="live"
@@ -125,7 +125,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
           >
             <div>Nodes Body</div>
           </AppShell>
-        </MemoryRouter>
+        </TestMemoryRouter>
       </I18nProvider>,
     );
 
@@ -142,7 +142,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     const user = userEvent.setup();
     render(
       <I18nProvider initialLang="en">
-        <MemoryRouter initialEntries={['/']}>
+        <TestMemoryRouter initialEntries={['/']}>
           <AppShell
             admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
             sseState="live"
@@ -155,7 +155,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
           >
             <div>Overview Content</div>
           </AppShell>
-        </MemoryRouter>
+        </TestMemoryRouter>
       </I18nProvider>,
     );
 
@@ -194,7 +194,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     const user = userEvent.setup();
     render(
       <I18nProvider initialLang="en">
-        <MemoryRouter>
+        <TestMemoryRouter>
           <AppShell
             admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
             sseState="live"
@@ -206,7 +206,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
           >
             <div>Body</div>
           </AppShell>
-        </MemoryRouter>
+        </TestMemoryRouter>
       </I18nProvider>,
     );
 
@@ -225,7 +225,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     const user = userEvent.setup();
     const { rerender } = render(
       <I18nProvider initialLang="en">
-        <MemoryRouter>
+        <TestMemoryRouter>
           <AppShell
             admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
             sseState="live"
@@ -236,7 +236,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
           >
             <div>Body</div>
           </AppShell>
-        </MemoryRouter>
+        </TestMemoryRouter>
       </I18nProvider>,
     );
 
@@ -297,7 +297,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     // Verify empty state when no alerts/rotations
     rerender(
       <I18nProvider initialLang="en">
-        <MemoryRouter>
+        <TestMemoryRouter>
           <AppShell
             admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
             sseState="live"
@@ -308,7 +308,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
           >
             <div>Body</div>
           </AppShell>
-        </MemoryRouter>
+        </TestMemoryRouter>
       </I18nProvider>,
     );
 
@@ -320,7 +320,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     const user = userEvent.setup();
     render(
       <I18nProvider initialLang="en">
-        <MemoryRouter>
+        <TestMemoryRouter>
           <AppShell
             admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
             sseState="polling"
@@ -338,7 +338,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
           >
             <div>Body</div>
           </AppShell>
-        </MemoryRouter>
+        </TestMemoryRouter>
       </I18nProvider>,
     );
 
@@ -363,9 +363,9 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     const user = userEvent.setup();
     const { rerender } = render(
       <I18nProvider initialLang="en">
-        <MemoryRouter>
+        <TestMemoryRouter>
           <CommandPalette open={true} onOpenChange={vi.fn()} />
-        </MemoryRouter>
+        </TestMemoryRouter>
       </I18nProvider>,
     );
 
@@ -376,17 +376,17 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
 
     rerender(
       <I18nProvider initialLang="en">
-        <MemoryRouter>
+        <TestMemoryRouter>
           <CommandPalette open={false} onOpenChange={vi.fn()} />
-        </MemoryRouter>
+        </TestMemoryRouter>
       </I18nProvider>,
     );
 
     rerender(
       <I18nProvider initialLang="en">
-        <MemoryRouter>
+        <TestMemoryRouter>
           <CommandPalette open={true} onOpenChange={vi.fn()} />
-        </MemoryRouter>
+        </TestMemoryRouter>
       </I18nProvider>,
     );
 
@@ -400,7 +400,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     const user = userEvent.setup();
     render(
       <I18nProvider initialLang="en">
-        <MemoryRouter initialEntries={['/']}>
+        <TestMemoryRouter initialEntries={['/']}>
           <AppShell
             admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
             sseState="live"
@@ -409,7 +409,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
           >
             <div>Overview Content</div>
           </AppShell>
-        </MemoryRouter>
+        </TestMemoryRouter>
       </I18nProvider>,
     );
 
@@ -452,9 +452,9 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
   it('renders NotFoundPage cleanly with localized copy and back link', () => {
     render(
       <I18nProvider initialLang="en">
-        <MemoryRouter initialEntries={['/missing-route']}>
+        <TestMemoryRouter initialEntries={['/missing-route']}>
           <NotFoundPage />
-        </MemoryRouter>
+        </TestMemoryRouter>
       </I18nProvider>,
     );
 

@@ -22,6 +22,13 @@ if (typeof window !== 'undefined' && typeof window.matchMedia !== 'function') {
   });
 }
 
+if (typeof window !== 'undefined') {
+  Object.defineProperty(window, 'scrollTo', {
+    writable: true,
+    value: vi.fn(),
+  });
+}
+
 if (typeof HTMLElement !== 'undefined') {
   if (typeof HTMLElement.prototype.hasPointerCapture !== 'function') {
     HTMLElement.prototype.hasPointerCapture = () => false;

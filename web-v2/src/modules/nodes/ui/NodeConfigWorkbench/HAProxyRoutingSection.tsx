@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from '@tanstack/react-router';
 import type { ChainDTO, NodeDTO } from '@/api/types';
 import { FormField, Select, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -60,7 +60,8 @@ export function HAProxyActiveRoutesTable({ routes }: HAProxyActiveRoutesTablePro
                   </td>
                   <td className="px-3">
                     <Link
-                      to={`/chains?chain=${route.chainId}`}
+                      to="/chains"
+                      search={{ chain: String(route.chainId) }}
                       className="type-mono-sm text-accent-signal hover:underline"
                     >
                       {route.chainLabel || route.chainName}

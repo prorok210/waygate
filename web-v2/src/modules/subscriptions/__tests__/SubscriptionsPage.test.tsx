@@ -1,13 +1,13 @@
+import { Link } from '@tanstack/react-router';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Link, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SubscriptionDTO, UserDTO } from '@/api/types';
 import { chainsApi } from '@/modules/chains';
 import { nodesApi } from '@/modules/nodes';
 import { usersApi } from '@/modules/users';
 import { SubscriptionsPage } from '@/pages/SubscriptionsPage';
-import { renderWithProviders } from '@/test/testUtils';
+import { renderWithRoutes } from '@/test/testUtils';
 import { subscriptionsApi } from '../api/subscriptions.queries';
 
 const sampleUsers: UserDTO[] = [
@@ -54,12 +54,9 @@ const sampleSubs: SubscriptionDTO[] = [
 ];
 
 function renderPage(initialEntry = '/subscriptions') {
-  return renderWithProviders(
-    <Routes>
-      <Route path="/subscriptions" element={<SubscriptionsPage />} />
-    </Routes>,
-    { route: initialEntry },
-  );
+  return renderWithRoutes([{ path: '/subscriptions', element: <SubscriptionsPage /> }], {
+    route: initialEntry,
+  });
 }
 
 describe('SubscriptionsPage', () => {
@@ -207,16 +204,17 @@ describe('SubscriptionsPage', () => {
     ];
     vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: multiSubs });
 
-    renderWithProviders(
-      <>
-        <Link to="/subscriptions?search=mobile">External Search Mobile</Link>
-        <Link to="/subscriptions">External Clear Search</Link>
-        <Routes>
-          <Route path="/subscriptions" element={<SubscriptionsPage />} />
-        </Routes>
-      </>,
-      { route: '/subscriptions' },
-    );
+    renderWithRoutes([{ path: '/subscriptions', element: <SubscriptionsPage /> }], {
+      route: '/subscriptions',
+      extra: (
+        <>
+          <Link to="/subscriptions" search={{ search: 'mobile' }}>
+            External Search Mobile
+          </Link>
+          <Link to="/subscriptions">External Clear Search</Link>
+        </>
+      ),
+    });
 
     const searchInput = await screen.findByLabelText('Search subscriptions');
     const table = await screen.findByRole('table');

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation } from '@tanstack/react-router';
 import type { SSEConnectionState } from '@/api/sseClient';
 import type { AlertEventDTO, AlertMuteDTO, IPRotationDTO } from '@/api/types';
 import { cn } from '@/common/cn';
@@ -196,7 +196,8 @@ export function NotificationsDrawer({
                   </Button>
                 ) : (
                   <Link
-                    to={`/alerts?tab=events&event=${alert.id}`}
+                    to="/alerts"
+                    search={{ tab: 'events', event: String(alert.id) }}
                     onClick={onClose}
                     className="waygate-touch-target inline-flex h-8 items-center rounded-full border border-accent-signal/35 bg-violet-tint px-3 text-[0.75rem] font-medium text-accent-signal hover:border-accent-signal"
                   >
@@ -237,7 +238,8 @@ export function NotificationsDrawer({
 
             <div>
               <Link
-                to={`/ip-lifecycle?tab=rotations&rotation=${rot.id}`}
+                to="/ip-lifecycle"
+                search={{ tab: 'rotations', rotation: String(rot.id) }}
                 onClick={onClose}
                 className="waygate-touch-target inline-flex h-8 items-center rounded-full border border-line-control bg-elevated px-3 text-[0.75rem] font-medium text-fg hover:border-accent-signal"
               >
@@ -264,7 +266,8 @@ export function NotificationsDrawer({
       footer={
         <div className="flex w-full items-center justify-between gap-2 text-[0.75rem]">
           <Link
-            to="/alerts?tab=events&state=firing"
+            to="/alerts"
+            search={{ tab: 'events', state: 'firing' }}
             onClick={onClose}
             className="waygate-touch-target inline-flex items-center gap-1 font-medium text-accent-signal hover:underline"
           >
@@ -272,7 +275,8 @@ export function NotificationsDrawer({
             <ArrowUpRight size={13} />
           </Link>
           <Link
-            to="/settings?tab=telegram"
+            to="/settings"
+            search={{ tab: 'telegram' }}
             onClick={onClose}
             className="waygate-touch-target font-medium text-fg-secondary hover:text-fg"
           >

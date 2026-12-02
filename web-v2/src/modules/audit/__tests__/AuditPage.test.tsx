@@ -1,13 +1,14 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AuditDTO } from '@/api/types';
 import { ToastProvider } from '@/common/ui';
 import { I18nProvider } from '@/i18n';
 import { auditApi } from '@/modules/audit';
 import { AuditPage } from '@/pages/AuditPage';
+import { TestMemoryRouter } from '@/test/TestMemoryRouter';
 import { getRadixSelectOptions, selectRadixOption } from '@/test/testUtils';
 
 function makeAuditEntries(count: number, startId = 1): AuditDTO[] {
@@ -37,11 +38,10 @@ function renderAuditPage(initialEntry = '/audit') {
     <QueryClientProvider client={queryClient}>
       <I18nProvider initialLang="en">
         <ToastProvider>
-          <MemoryRouter initialEntries={[initialEntry]}>
-            <Routes>
-              <Route path="/audit" element={<AuditPage />} />
-            </Routes>
-          </MemoryRouter>
+          <TestMemoryRouter
+            initialEntries={[initialEntry]}
+            routes={[{ path: '/audit', element: <AuditPage /> }]}
+          />
         </ToastProvider>
       </I18nProvider>
     </QueryClientProvider>,
@@ -189,14 +189,16 @@ describe('AuditPage (S14)', () => {
       <QueryClientProvider client={queryClient}>
         <I18nProvider initialLang="en">
           <ToastProvider>
-            <MemoryRouter initialEntries={['/audit?limit=50&offset=100']}>
+            <TestMemoryRouter
+              initialEntries={['/audit?limit=50&offset=100']}
+              routes={[{ path: '/audit', element: <AuditPage /> }]}
+            >
               <nav>
-                <Link to="/audit?offset=0">Audit Root Link</Link>
+                <Link to="/audit" search={{ offset: '0' }}>
+                  Audit Root Link
+                </Link>
               </nav>
-              <Routes>
-                <Route path="/audit" element={<AuditPage />} />
-              </Routes>
-            </MemoryRouter>
+            </TestMemoryRouter>
           </ToastProvider>
         </I18nProvider>
       </QueryClientProvider>,

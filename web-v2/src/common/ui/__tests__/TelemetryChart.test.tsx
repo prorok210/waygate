@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
+import { TestMemoryRouter } from '@/test/TestMemoryRouter';
 import {
   TelemetryChart,
   buildSmoothSvgPath,
@@ -27,7 +27,7 @@ const POINTS_24H: TelemetrySeriesPoint[] = [
 describe('TelemetryChart & telemetryMath', () => {
   it('renders honest Window avg reference (never 24h Baseline) and non-colliding 24h X-axis labels', () => {
     render(
-      <MemoryRouter>
+      <TestMemoryRouter>
         <TelemetryChart
           title="Network Throughput"
           points={POINTS_24H}
@@ -36,7 +36,7 @@ describe('TelemetryChart & telemetryMath', () => {
           primaryLabel="RX Mbps"
           unit="Mbps"
         />
-      </MemoryRouter>,
+      </TestMemoryRouter>,
     );
 
     const avgGroup = screen.getByTestId('telemetry-chart-average');
@@ -55,7 +55,7 @@ describe('TelemetryChart & telemetryMath', () => {
     const onRangeChange = vi.fn();
 
     render(
-      <MemoryRouter>
+      <TestMemoryRouter>
         <TelemetryChart
           title="Cluster Telemetry"
           points={POINTS_1H}
@@ -65,7 +65,7 @@ describe('TelemetryChart & telemetryMath', () => {
           secondaryLabel="TX"
           formatValue={(v) => `${v.toFixed(1)} Mbps`}
         />
-      </MemoryRouter>,
+      </TestMemoryRouter>,
     );
 
     // Range switcher top-right
@@ -113,7 +113,7 @@ describe('TelemetryChart & telemetryMath', () => {
     ];
 
     const { container } = render(
-      <MemoryRouter>
+      <TestMemoryRouter>
         <TelemetryChart
           title="Sparse Series"
           points={sparse}
@@ -121,7 +121,7 @@ describe('TelemetryChart & telemetryMath', () => {
           primaryLabel="RX"
           secondaryLabel="TX"
         />
-      </MemoryRouter>,
+      </TestMemoryRouter>,
     );
 
     const svg = container.querySelector('svg');
@@ -172,7 +172,7 @@ describe('TelemetryChart & telemetryMath', () => {
       { ts: 1733073300, primary: 0.2, secondary: 0.3 },
     ];
     const { rerender } = render(
-      <MemoryRouter>
+      <TestMemoryRouter>
         <TelemetryChart
           title="Low Throughput"
           points={subOnePoints}
@@ -180,7 +180,7 @@ describe('TelemetryChart & telemetryMath', () => {
           primaryLabel="RX"
           secondaryLabel="TX"
         />
-      </MemoryRouter>,
+      </TestMemoryRouter>,
     );
 
     const subOneTicks = screen.getAllByTestId('telemetry-chart-ytick').map((el) => el.textContent);
@@ -191,9 +191,9 @@ describe('TelemetryChart & telemetryMath', () => {
       { ts: 1733073300, primary: 4.0 },
     ];
     rerender(
-      <MemoryRouter>
+      <TestMemoryRouter>
         <TelemetryChart title="Medium Throughput" points={subTenPoints} range="1h" primaryLabel="RX" />
-      </MemoryRouter>,
+      </TestMemoryRouter>,
     );
     const subTenTicks = screen.getAllByTestId('telemetry-chart-ytick').map((el) => el.textContent);
     expect(subTenTicks).toEqual(['4.7', '2.4', '0']);

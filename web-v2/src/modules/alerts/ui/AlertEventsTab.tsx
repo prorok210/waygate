@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link } from '@tanstack/react-router';
 import type {
   AlertEventDTO,
   AlertEventSource,
@@ -208,7 +208,8 @@ export function AlertEventsTab({
             ) : null}
             {ev.node_id ? (
               <Link
-                to={`/nodes/${ev.node_id}`}
+                to="/nodes/$id"
+                params={{ id: String(ev.node_id) }}
                 onClick={(e) => e.stopPropagation()}
                 className="waygate-touch-target inline-flex h-8 items-center gap-1 rounded-full border border-line-control bg-elevated px-3 text-[0.75rem] font-medium text-fg-secondary transition-[border-color,color] duration-150 ease-out hover:border-accent-signal hover:text-fg"
               >

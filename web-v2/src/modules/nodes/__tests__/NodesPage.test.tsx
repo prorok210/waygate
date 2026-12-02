@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { useLocation } from '@tanstack/react-router';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useLocation } from 'react-router-dom';
 import { ApiError } from '@/api/client';
 import { chainsApi } from '@/modules/chains';
 import { nodesApi, validateAgentAddr, validateProviderMetaEntry } from '@/modules/nodes';
@@ -12,7 +12,7 @@ import { SAMPLE_CORES, makeChain, makeNode, renderWithProviders } from './testHe
 
 function LocationProbe() {
   const loc = useLocation();
-  return <div data-testid="location-probe">{`${loc.pathname}${loc.search}`}</div>;
+  return <div data-testid="location-probe">{`${loc.pathname}${loc.searchStr}`}</div>;
 }
 
 describe('NodesPage (S04)', () => {

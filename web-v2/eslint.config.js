@@ -9,10 +9,39 @@ const NO_DEEP_MODULE_IMPORTS = {
   message: 'Import from the module public barrel (`@/modules/<name>`), not internal subpaths.',
 };
 
-const NO_RADIX_OUTSIDE_UI = {
-  name: 'radix-ui',
-  message: 'Confine radix-ui imports to `src/common/ui/` primitives.',
-};
+const UI_VENDOR_RESTRICTED_PATHS = [
+  {
+    name: 'radix-ui',
+    message: 'Confine radix-ui imports to `src/common/ui/` primitives.',
+  },
+  {
+    name: '@ui-sdk/core',
+    message: 'Confine @ui-sdk imports to `src/common/ui/` primitives.',
+  },
+  {
+    name: '@ui-sdk/react',
+    message: 'Confine @ui-sdk imports to `src/common/ui/` primitives.',
+  },
+  {
+    name: 'lucide-react',
+    message: 'Confine lucide-react imports to `src/common/ui/` primitives.',
+  },
+  {
+    name: 'recharts',
+    message: 'Confine recharts imports to `src/common/ui/` primitives.',
+  },
+  {
+    name: '@tanstack/react-table',
+    message: 'Confine @tanstack/react-table imports to `src/common/ui/` primitives.',
+  },
+];
+
+const UI_VENDOR_RESTRICTED_PATTERNS = [
+  {
+    group: ['@ui-sdk/*', '@ui-sdk/**'],
+    message: 'Confine @ui-sdk/* imports to `src/common/ui/` primitives.',
+  },
+];
 
 const NO_EFFECTS_IN_VIEW = {
   name: 'react',
@@ -48,6 +77,9 @@ export default tseslint.config(
       'node_modules',
       'playwright-report',
       'test-results',
+      'storybook-static',
+      '.verify',
+      'public/mockServiceWorker.js',
       'src/api/schema.generated.ts',
     ],
   },
@@ -68,16 +100,22 @@ export default tseslint.config(
       '@typescript-eslint/consistent-type-imports': ['error', { prefer: 'type-imports' }],
     },
   },
-  // Global strict confinement: radix-ui is allowed ONLY in src/common/ui/**; cross-module imports must use barrels
+  // Global strict confinement: UI vendor packages are allowed ONLY in src/common/ui/** (and stories/tests); cross-module imports must use barrels
   {
     files: ['src/**/*.{ts,tsx}'],
-    ignores: ['src/common/ui/**/*.{ts,tsx}', 'src/**/__tests__/**', '**/*.test.{ts,tsx}'],
+    ignores: [
+      'src/common/ui/**/*.{ts,tsx}',
+      'src/app/mocks/**/*.{ts,tsx}',
+      'src/**/__tests__/**',
+      '**/*.test.{ts,tsx}',
+      '**/*.stories.{ts,tsx}',
+    ],
     rules: {
       'no-restricted-imports': [
         'error',
         {
-          paths: [NO_RADIX_OUTSIDE_UI],
-          patterns: [NO_DEEP_MODULE_IMPORTS],
+          paths: [...UI_VENDOR_RESTRICTED_PATHS],
+          patterns: [NO_DEEP_MODULE_IMPORTS, ...UI_VENDOR_RESTRICTED_PATTERNS],
         },
       ],
     },
@@ -85,13 +123,20 @@ export default tseslint.config(
   // Pure api/ layer (no React, no UI, no common/i18n/modules/pages/app)
   {
     files: ['src/api/**/*.{ts,tsx}'],
-    ignores: ['src/api/__tests__/**', '**/*.test.{ts,tsx}'],
+    ignores: ['src/api/__tests__/**', '**/*.test.{ts,tsx}', '**/*.stories.{ts,tsx}'],
     rules: {
       'no-restricted-imports': [
         'error',
         {
-          paths: ['react', 'react-dom', 'radix-ui', '@tanstack/react-query', 'react-router-dom'],
+          paths: [
+            'react',
+            'react-dom',
+            '@tanstack/react-query',
+            '@tanstack/react-router',
+            ...UI_VENDOR_RESTRICTED_PATHS,
+          ],
           patterns: [
+            ...UI_VENDOR_RESTRICTED_PATTERNS,
             {
               group: [
                 '@/common',
@@ -116,17 +161,23 @@ export default tseslint.config(
       ],
     },
   },
-  // Domain-agnostic common/ utilities & hooks (no radix-ui, no common/ui, no api/i18n/modules/pages/app)
+  // Domain-agnostic common/ utilities & hooks (no UI vendor libs, no common/ui, no api/i18n/modules/pages/app)
   {
     files: ['src/common/**/*.{ts,tsx}'],
-    ignores: ['src/common/ui/**/*.{ts,tsx}', 'src/common/**/__tests__/**', '**/*.test.{ts,tsx}'],
+    ignores: [
+      'src/common/ui/**/*.{ts,tsx}',
+      'src/common/**/__tests__/**',
+      '**/*.test.{ts,tsx}',
+      '**/*.stories.{ts,tsx}',
+    ],
     rules: {
       'no-restricted-imports': [
         'error',
         {
-          paths: [NO_RADIX_OUTSIDE_UI],
+          paths: [...UI_VENDOR_RESTRICTED_PATHS],
           patterns: [
             NO_COMMON_UI,
+            ...UI_VENDOR_RESTRICTED_PATTERNS,
             {
               group: [
                 '@/api',
@@ -145,10 +196,10 @@ export default tseslint.config(
       ],
     },
   },
-  // Domain-agnostic common/ui/ (ONLY layer allowed to import radix-ui; no effects; no api/i18n/modules/pages/app)
+  // Domain-agnostic common/ui/ (ONLY layer allowed to import UI vendor packages; no effects; no api/i18n/modules/pages/app)
   {
     files: ['src/common/ui/**/*.{ts,tsx}'],
-    ignores: ['src/common/ui/**/__tests__/**', '**/*.test.{ts,tsx}'],
+    ignores: ['src/common/ui/**/__tests__/**', '**/*.test.{ts,tsx}', '**/*.stories.{ts,tsx}'],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -176,14 +227,20 @@ export default tseslint.config(
   // Localization layer (only LangSwitcher may import common/ui)
   {
     files: ['src/i18n/**/*.{ts,tsx}'],
-    ignores: ['src/i18n/__tests__/**', 'src/i18n/LangSwitcher.tsx', '**/*.test.{ts,tsx}'],
+    ignores: [
+      'src/i18n/__tests__/**',
+      'src/i18n/LangSwitcher.tsx',
+      '**/*.test.{ts,tsx}',
+      '**/*.stories.{ts,tsx}',
+    ],
     rules: {
       'no-restricted-imports': [
         'error',
         {
-          paths: [NO_RADIX_OUTSIDE_UI],
+          paths: [...UI_VENDOR_RESTRICTED_PATHS],
           patterns: [
             NO_COMMON_UI,
+            ...UI_VENDOR_RESTRICTED_PATTERNS,
             {
               group: ['@/api/*', '@/modules/*', '@/pages/*', '@/app', '@/app/*'],
               message: '`src/i18n/` cannot depend on api, modules, pages, or app.',
@@ -199,8 +256,9 @@ export default tseslint.config(
       'no-restricted-imports': [
         'error',
         {
-          paths: [NO_RADIX_OUTSIDE_UI, NO_EFFECTS_IN_VIEW],
+          paths: [...UI_VENDOR_RESTRICTED_PATHS, NO_EFFECTS_IN_VIEW],
           patterns: [
+            ...UI_VENDOR_RESTRICTED_PATTERNS,
             {
               group: ['@/api/*', '@/modules/*', '@/pages/*', '@/app', '@/app/*'],
               message: '`LangSwitcher` cannot depend on api, modules, pages, or app.',
@@ -213,13 +271,19 @@ export default tseslint.config(
   // Pure module model/ (framework-free)
   {
     files: ['src/modules/*/model/**/*.{ts,tsx}'],
-    ignores: ['**/*.test.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}', '**/*.stories.{ts,tsx}'],
     rules: {
       'no-restricted-imports': [
         'error',
         {
-          paths: ['react', 'radix-ui', '@tanstack/react-query', 'react-router-dom', NO_API_CLIENT_IN_VIEW],
-          patterns: [NO_DEEP_MODULE_IMPORTS, NO_COMMON_UI, NO_PAGES_OR_APP],
+          paths: [
+            'react',
+            '@tanstack/react-query',
+            '@tanstack/react-router',
+            ...UI_VENDOR_RESTRICTED_PATHS,
+            NO_API_CLIENT_IN_VIEW,
+          ],
+          patterns: [NO_DEEP_MODULE_IMPORTS, NO_COMMON_UI, NO_PAGES_OR_APP, ...UI_VENDOR_RESTRICTED_PATTERNS],
         },
       ],
     },
@@ -227,55 +291,55 @@ export default tseslint.config(
   // Module api/ (no React, no UI, no pages/app)
   {
     files: ['src/modules/*/api/**/*.{ts,tsx}'],
-    ignores: ['**/*.test.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}', '**/*.stories.{ts,tsx}'],
     rules: {
       'no-restricted-imports': [
         'error',
         {
-          paths: ['react', 'react-dom', NO_RADIX_OUTSIDE_UI],
-          patterns: [NO_DEEP_MODULE_IMPORTS, NO_COMMON_UI, NO_PAGES_OR_APP],
+          paths: ['react', 'react-dom', ...UI_VENDOR_RESTRICTED_PATHS],
+          patterns: [NO_DEEP_MODULE_IMPORTS, NO_COMMON_UI, NO_PAGES_OR_APP, ...UI_VENDOR_RESTRICTED_PATTERNS],
         },
       ],
     },
   },
-  // Module hooks/ (cannot import radix-ui, pages/, or app/)
+  // Module hooks/ (cannot import UI vendor libs, pages/, or app/)
   {
     files: ['src/modules/*/hooks/**/*.{ts,tsx}'],
-    ignores: ['**/*.test.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}', '**/*.stories.{ts,tsx}'],
     rules: {
       'no-restricted-imports': [
         'error',
         {
-          paths: [NO_RADIX_OUTSIDE_UI],
-          patterns: [NO_DEEP_MODULE_IMPORTS, NO_PAGES_OR_APP],
+          paths: [...UI_VENDOR_RESTRICTED_PATHS],
+          patterns: [NO_DEEP_MODULE_IMPORTS, NO_PAGES_OR_APP, ...UI_VENDOR_RESTRICTED_PATTERNS],
         },
       ],
     },
   },
-  // Module ui/ (no radix-ui, no effects, no direct apiClient, no pages/ or app/ imports)
+  // Module ui/ (no UI vendor libs, no effects, no direct apiClient, no pages/ or app/ imports)
   {
     files: ['src/modules/*/ui/**/*.{ts,tsx}'],
-    ignores: ['**/*.test.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}', '**/*.stories.{ts,tsx}'],
     rules: {
       'no-restricted-imports': [
         'error',
         {
-          paths: [NO_RADIX_OUTSIDE_UI, NO_EFFECTS_IN_VIEW, NO_API_CLIENT_IN_VIEW],
-          patterns: [NO_DEEP_MODULE_IMPORTS, NO_PAGES_OR_APP],
+          paths: [...UI_VENDOR_RESTRICTED_PATHS, NO_EFFECTS_IN_VIEW, NO_API_CLIENT_IN_VIEW],
+          patterns: [NO_DEEP_MODULE_IMPORTS, NO_PAGES_OR_APP, ...UI_VENDOR_RESTRICTED_PATTERNS],
         },
       ],
     },
   },
-  // Pages (no radix-ui, no effects, no direct apiClient, no app/ imports)
+  // Pages (no UI vendor libs, no effects, no direct apiClient, no app/ imports)
   {
     files: ['src/pages/**/*.{ts,tsx}'],
-    ignores: ['**/*.test.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}', '**/*.stories.{ts,tsx}'],
     rules: {
       'no-restricted-imports': [
         'error',
         {
-          paths: [NO_RADIX_OUTSIDE_UI, NO_EFFECTS_IN_VIEW, NO_API_CLIENT_IN_VIEW],
-          patterns: [NO_DEEP_MODULE_IMPORTS, NO_APP],
+          paths: [...UI_VENDOR_RESTRICTED_PATHS, NO_EFFECTS_IN_VIEW, NO_API_CLIENT_IN_VIEW],
+          patterns: [NO_DEEP_MODULE_IMPORTS, NO_APP, ...UI_VENDOR_RESTRICTED_PATTERNS],
         },
       ],
     },
@@ -287,10 +351,39 @@ export default tseslint.config(
       'no-restricted-imports': [
         'error',
         {
-          paths: [NO_RADIX_OUTSIDE_UI],
-          patterns: [NO_DEEP_MODULE_IMPORTS, NO_PAGES_OR_APP],
+          paths: [...UI_VENDOR_RESTRICTED_PATHS],
+          patterns: [NO_DEEP_MODULE_IMPORTS, NO_PAGES_OR_APP, ...UI_VENDOR_RESTRICTED_PATTERNS],
         },
       ],
+    },
+  },
+  // Storybook config, stories, and MSW dev mocks
+  {
+    files: ['.storybook/**/*.{ts,tsx}', '**/*.stories.{ts,tsx}', 'src/app/mocks/**/*.{ts,tsx}'],
+    rules: {
+      'react-refresh/only-export-components': 'off',
+      'no-restricted-imports': 'off',
+    },
+  },
+  // TypeScript verification scripts (Node runtime)
+  {
+    files: ['scripts/verify/**/*.ts'],
+    languageOptions: {
+      ecmaVersion: 2023,
+      globals: {
+        Buffer: 'readonly',
+        URL: 'readonly',
+        clearTimeout: 'readonly',
+        console: 'readonly',
+        fetch: 'readonly',
+        process: 'readonly',
+        setTimeout: 'readonly',
+      },
+    },
+    rules: {
+      'react-refresh/only-export-components': 'off',
+      'react-hooks/rules-of-hooks': 'off',
+      'react-hooks/exhaustive-deps': 'off',
     },
   },
   {

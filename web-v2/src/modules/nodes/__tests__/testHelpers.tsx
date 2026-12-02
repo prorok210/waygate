@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { ChainDTO, CoreSpecDTO, NodeDTO, NodeDetailDTO } from '@/api/types';
 import { ToastProvider } from '@/common/ui';
 import { I18nProvider, type Lang } from '@/i18n';
 import { SSEProvider } from '@/modules/live';
+import { TestMemoryRouter } from '@/test/TestMemoryRouter';
 
 export function createTestQueryClient() {
   return new QueryClient({
@@ -32,6 +32,14 @@ export function renderWithProviders(
   const queryClient = createTestQueryClient();
   const { initialEntries = ['/nodes'], routePath = '*', sseEnabled = false, lang = 'en' } = options;
 
+  const routes =
+    routePath === '*' || routePath === '/$'
+      ? [{ path: '*', element: ui }]
+      : [
+          { path: routePath, element: ui },
+          { path: '*', element: ui },
+        ];
+
   return {
     queryClient,
     wrapper: (
@@ -39,12 +47,7 @@ export function renderWithProviders(
         <I18nProvider initialLang={lang}>
           <SSEProvider enabled={sseEnabled}>
             <ToastProvider>
-              <MemoryRouter initialEntries={initialEntries}>
-                <Routes>
-                  <Route path={routePath} element={ui} />
-                  <Route path="*" element={ui} />
-                </Routes>
-              </MemoryRouter>
+              <TestMemoryRouter initialEntries={initialEntries} routes={routes} />
             </ToastProvider>
           </SSEProvider>
         </I18nProvider>

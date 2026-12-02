@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from '@tanstack/react-router';
 import { cn } from '@/common/cn';
+import { parseRouterTarget } from '@/common/router';
 import { BentoDrillButton } from './BentoDrillButton';
 
 export interface KPIBreakdownRow {
@@ -141,7 +142,7 @@ export function KPICard({
   if (to && !onSelectChart) {
     return (
       <Link
-        to={to}
+        {...parseRouterTarget(to)}
         aria-label={ariaLabel}
         data-active={inChart ? 'true' : undefined}
         className={cn(surfaceClasses, focusClasses, 'block h-full p-4 text-left', className)}

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link } from '@tanstack/react-router';
 import type { SubscriptionDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
@@ -250,7 +250,8 @@ export function SubscriptionsPage() {
             <div className="flex items-start justify-between gap-2">
               <div className="flex min-w-0 flex-col gap-0.5">
                 <Link
-                  to={`/users/${sub.user_id}`}
+                  to="/users/$id"
+                  params={{ id: String(sub.user_id) }}
                   translate="no"
                   className="type-table truncate text-fg hover:text-accent-signal hover:underline"
                 >

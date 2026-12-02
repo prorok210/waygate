@@ -1,4 +1,4 @@
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from '@tanstack/react-router';
 import type { SSEConnectionState } from '@/api/sseClient';
 import type { AdminIdentity, IPRotationDTO } from '@/api/types';
 import { cn } from '@/common/cn';
@@ -95,13 +95,13 @@ export function TopPillNavBar({
       id: 'account',
       label: t('nav.account'),
       icon: <NavAccount size={16} />,
-      onSelect: () => navigate('/account'),
+      onSelect: () => void navigate({ to: '/account' }),
     },
     {
       id: 'admins',
       label: t('nav.admins'),
       icon: <NavAdmins size={16} />,
-      onSelect: () => navigate('/settings/admins'),
+      onSelect: () => void navigate({ to: '/settings/admins' }),
     },
     {
       id: 'sign-out',
@@ -181,7 +181,8 @@ export function TopPillNavBar({
           {/* Conditional ActiveRotationChip */}
           {activeRotation ? (
             <Link
-              to={`/ip-lifecycle?tab=rotations&rotation=${activeRotation.id}`}
+              to="/ip-lifecycle"
+              search={{ tab: 'rotations', rotation: String(activeRotation.id) }}
               className="waygate-pill-active hidden h-10 items-center gap-1.5 rounded-full border border-accent-signal/40 px-3 text-[0.75rem] font-medium text-accent-signal transition-[border-color] duration-150 ease-out hover:border-accent-signal xl:inline-flex"
             >
               <Refresh size={14} />

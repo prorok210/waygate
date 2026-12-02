@@ -7,3 +7,5 @@ blob-report/
 playwright/.cache/
 .eslintcache
 *.tsbuildinfo
+.verify/
+storybook-static/

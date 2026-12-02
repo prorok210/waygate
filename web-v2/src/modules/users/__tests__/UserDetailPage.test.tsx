@@ -1,7 +1,6 @@
 import { QueryClient } from '@tanstack/react-query';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/api/client';
 import type { SubscriptionDTO, UserDetailDTO } from '@/api/types';
@@ -9,7 +8,7 @@ import { chainsApi } from '@/modules/chains';
 import { nodesApi } from '@/modules/nodes';
 import { subscriptionsApi } from '@/modules/subscriptions';
 import { UserDetailPage } from '@/pages/UserDetailPage';
-import { renderWithProviders } from '@/test/testUtils';
+import { renderWithRoutes } from '@/test/testUtils';
 import { usersApi, usersKeys } from '../api/users.queries';
 
 const sampleSub: SubscriptionDTO = {
@@ -65,11 +64,11 @@ function makeUserDetail(overrides: Partial<UserDetailDTO> = {}): UserDetailDTO {
 }
 
 function renderDetail(initialEntry = '/users/1', queryClient?: QueryClient) {
-  return renderWithProviders(
-    <Routes>
-      <Route path="/users/:id" element={<UserDetailPage />} />
-      <Route path="/users" element={<div>Users Directory Target</div>} />
-    </Routes>,
+  return renderWithRoutes(
+    [
+      { path: '/users/$id', element: <UserDetailPage /> },
+      { path: '/users', element: <div>Users Directory Target</div> },
+    ],
     { route: initialEntry, queryClient },
   );
 }

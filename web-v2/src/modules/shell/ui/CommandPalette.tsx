@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from '@tanstack/react-router';
 import { cn } from '@/common/cn';
+import { parseRouterTarget } from '@/common/router';
 import { CloseButton, Dialog, Plus, Probe, Search } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useCommandPaletteShortcut } from '../hooks/useCommandPaletteShortcut';
@@ -47,19 +48,19 @@ function CommandPaletteBody({
         id: 'action-add-node',
         label: t('nav.commandActionAddNode'),
         subtitle: t('nav.commandActionAddNodeSub'),
-        onSelect: () => navigate('/nodes?action=new'),
+        onSelect: () => void navigate({ to: '/nodes', search: { action: 'new' } }),
       },
       {
         id: 'action-create-chain',
         label: t('nav.commandActionCreateChain'),
         subtitle: t('nav.commandActionCreateChainSub'),
-        onSelect: () => navigate('/chains/new'),
+        onSelect: () => void navigate({ to: '/chains/new' }),
       },
       {
         id: 'action-run-ip-checks',
         label: t('nav.commandActionRunIpChecks'),
         subtitle: t('nav.commandActionRunIpChecksSub'),
-        onSelect: () => navigate('/ip-lifecycle'),
+        onSelect: () => void navigate({ to: '/ip-lifecycle' }),
       },
     ];
 
@@ -72,14 +73,14 @@ function CommandPaletteBody({
         group: navGroup,
         label: t(item.labelKey),
         subtitle: t(item.sectionLabelKey),
-        onSelect: () => navigate(item.to),
+        onSelect: () => void navigate(parseRouterTarget(item.to)),
       })),
       {
         id: 'nav-chains-new',
         group: navGroup,
         label: t('nav.createChain'),
         subtitle: t('nav.sectionCreateChain'),
-        onSelect: () => navigate('/chains/new'),
+        onSelect: () => void navigate({ to: '/chains/new' }),
       },
     ];
 
@@ -97,7 +98,7 @@ function CommandPaletteBody({
       group: ent.group,
       label: ent.title,
       subtitle: ent.subtitle,
-      onSelect: () => navigate(ent.to),
+      onSelect: () => void navigate(parseRouterTarget(ent.to)),
     }));
 
     const matchesNeedle = (entry: PaletteEntry) =>

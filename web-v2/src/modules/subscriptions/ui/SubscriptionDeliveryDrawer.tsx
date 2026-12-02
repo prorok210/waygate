@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link } from '@tanstack/react-router';
 import type { ChainDTO, NodeDTO, SubscriptionDTO } from '@/api/types';
 import { ArrowUpRight, Button, ConfirmDialog, Drawer, InlineAlertBanner, Skeleton } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -146,7 +146,8 @@ export function SubscriptionDeliveryDrawer({
                         </span>
                       </div>
                       <Link
-                        to={`/chains?chain=${chain.chain_id}`}
+                        to="/chains"
+                        search={{ chain: String(chain.chain_id) }}
                         aria-label={t('subscriptions.deliveryDrawer.inspectChainAria', {
                           name: chain.chain_name,
                         })}

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate } from '@tanstack/react-router';
 import { ApiError } from '@/api/client';
+import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
+import { parseRouterTarget } from '@/common/router';
 import type { InlineAlertSeverity } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { authApi } from '../api/auth.queries';
@@ -17,7 +19,7 @@ export interface AuthFormErrorState {
 
 export function useSignIn() {
   const { returnUrl: contextReturnUrl, setSession, setTotpChallenge } = useAuth();
-  const [searchParams] = useSearchParams();
+  const [searchParams] = useSyncedSearchParams();
   const navigate = useNavigate();
   const { t } = useI18n();
 
@@ -99,7 +101,9 @@ export function useSignIn() {
 
       if (res.totp_required && res.challenge_token) {
         setTotpChallenge({ challengeToken: res.challenge_token, username: trimmedUsername });
-        navigate(returnUrl ? `/login/totp?returnUrl=${encodeURIComponent(returnUrl)}` : '/login/totp', {
+        void navigate({
+          to: '/login/totp',
+          ...(returnUrl ? { search: { returnUrl } } : {}),
           replace: true,
         });
         return;
@@ -107,7 +111,7 @@ export function useSignIn() {
 
       if (res.authenticated && res.admin && res.csrf_token) {
         setSession(res.admin, res.csrf_token);
-        navigate(returnUrl ?? '/', { replace: true });
+        void navigate({ ...parseRouterTarget(returnUrl ?? '/'), replace: true });
         return;
       }
 

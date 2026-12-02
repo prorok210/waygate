@@ -1,4 +1,4 @@
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { cn } from '@/common/cn';
 import { CoreHaproxy, CoreXray, GatewayHex, InsetMiniTile, ProportionalBar, RingGauge } from '@/common/ui';
 import type { RingGaugeSlice } from '@/common/ui';
@@ -61,7 +61,7 @@ export function FleetHealthCard({
   return (
     <section
       aria-label={t('overview.fleetHealthTitle')}
-      onClick={(event) => handleCardSurfaceClick(event, () => void navigate('/nodes'))}
+      onClick={(event) => handleCardSurfaceClick(event, () => void navigate({ to: '/nodes' }))}
       className={cn(
         'waygate-card flex cursor-pointer flex-col justify-between gap-4 rounded-lg border bg-surface p-4 transition-[border-color,background-color] duration-150 ease-out sm:p-5',
         hasIssue

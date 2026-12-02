@@ -46,18 +46,57 @@ export default defineConfig({
     emptyOutDir: true,
     sourcemap: false,
     assetsInlineLimit: 0, // Keep .woff2 fonts as /assets/*.woff2 files (CSP font-src 'self')
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (id.includes('node_modules')) {
-            if (id.includes('react-router') || id.includes('react-dom') || id.includes('/react/')) {
-              return 'vendor-react';
-            }
-            if (id.includes('@tanstack/react-query') || id.includes('radix-ui')) {
-              return 'vendor-ui';
-            }
-          }
-          return undefined;
+        codeSplitting: {
+          includeDependenciesRecursively: false,
+          groups: [
+            {
+              name: 'vendor-react',
+              test: /[\\/]node_modules[\\/](?:react|react-dom|scheduler)[\\/]/,
+              priority: 40,
+            },
+            {
+              name: 'vendor-tanstack',
+              test: /[\\/]node_modules[\\/]@tanstack[\\/]/,
+              priority: 35,
+            },
+            {
+              name: 'vendor-charts',
+              test: /[\\/]node_modules[\\/](?:recharts|d3-[^\\/]+)[\\/]/,
+              priority: 30,
+            },
+            {
+              name: 'vendor-ui',
+              test: /[\\/]node_modules[\\/](?:@ui-sdk|lucide-react|@dnd-kit|radix-ui|@radix-ui)[\\/]/,
+              priority: 25,
+            },
+            {
+              name: 'i18n-en',
+              test: /[\\/]src[\\/]i18n[\\/]locales[\\/]en[\\/]/,
+              priority: 20,
+            },
+            {
+              name: 'i18n-ru',
+              test: /[\\/]src[\\/]i18n[\\/]locales[\\/]ru[\\/]/,
+              priority: 20,
+            },
+            {
+              name: 'common-ui',
+              test: /[\\/]src[\\/]common[\\/]ui[\\/]/,
+              priority: 15,
+            },
+            {
+              name: 'module-nodes',
+              test: /[\\/]src[\\/]modules[\\/]nodes[\\/]/,
+              priority: 10,
+            },
+            {
+              name: 'module-chains',
+              test: /[\\/]src[\\/]modules[\\/]chains[\\/]/,
+              priority: 10,
+            },
+          ],
         },
       },
     },

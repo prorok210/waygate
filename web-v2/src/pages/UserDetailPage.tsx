@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link } from '@tanstack/react-router';
 import type { SubscriptionDTO } from '@/api/types';
 import {
   Button,
@@ -132,7 +132,8 @@ export function UserDetailPage() {
             {sub.chains.map((c) => (
               <div key={c.chain_id} className="flex flex-wrap items-center gap-1.5">
                 <Link
-                  to={`/chains/${c.chain_id}`}
+                  to="/chains/$id"
+                  params={{ id: String(c.chain_id) }}
                   translate="no"
                   className="type-meta truncate text-accent-signal hover:underline"
                 >

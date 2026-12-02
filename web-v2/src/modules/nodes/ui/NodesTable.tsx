@@ -1,4 +1,4 @@
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from '@tanstack/react-router';
 import type { NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { formatUtcTimestamp } from '@/common/format';
@@ -223,7 +223,7 @@ export function NodesTable({
       error={error}
       onRetry={onRetry}
       isFiltered={isFiltered}
-      onRowClick={(node) => void navigate(`/nodes/${node.id}`)}
+      onRowClick={(node) => void navigate({ to: '/nodes/$id', params: { id: String(node.id) } })}
       renderMobileCard={(node) => {
         const health = resolveHealthLabel(node);
         const hasError = nodeNeedsAttention(node);
@@ -238,7 +238,8 @@ export function NodesTable({
             <div className="flex min-w-0 flex-col gap-1.5">
               <div className="flex flex-wrap items-center gap-1.5">
                 <Link
-                  to={`/nodes/${node.id}`}
+                  to="/nodes/$id"
+                  params={{ id: String(node.id) }}
                   className="type-table truncate font-semibold text-fg hover:text-accent-signal hover:underline"
                 >
                   {node.name}

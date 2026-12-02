@@ -1,4 +1,4 @@
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from '@tanstack/react-router';
 import type { AuditDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { formatRelativeTime } from '@/common/format';
@@ -28,7 +28,7 @@ export function RecentAuditCard({
   return (
     <section
       aria-label={t('overview.recentAudit.title')}
-      onClick={(event) => handleCardSurfaceClick(event, () => void navigate('/audit'))}
+      onClick={(event) => handleCardSurfaceClick(event, () => void navigate({ to: '/audit' }))}
       className={cn(
         'waygate-card flex cursor-pointer flex-col justify-between gap-3 rounded-lg border border-line-hairline bg-surface p-4 transition-[border-color,background-color] duration-150 ease-out hover:border-accent-signal/55 hover:bg-elevated/40',
         className,

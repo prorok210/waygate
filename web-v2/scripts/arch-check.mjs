@@ -15,6 +15,8 @@ function isTestOrGenerated(relPath) {
     relPath.endsWith('.test.tsx') ||
     relPath.endsWith('.spec.ts') ||
     relPath.endsWith('.spec.tsx') ||
+    relPath.endsWith('.stories.ts') ||
+    relPath.endsWith('.stories.tsx') ||
     relPath.endsWith('.generated.ts')
   );
 }
