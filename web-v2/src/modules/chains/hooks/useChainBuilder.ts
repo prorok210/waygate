@@ -18,8 +18,16 @@ import {
   isDraftDirty,
   isDropInvalidForIndex,
 } from '../model/chainDraft';
-import { PUZZLE_MIME, buildCatalogInsertedHop, parseDragPayload } from '../model/dragHelpers';
+import {
+  PUZZLE_MIME,
+  buildCatalogInsertedHop,
+  computeSlotReorderTarget,
+  parseDragPayload,
+  validateCatalogInsert,
+} from '../model/dragHelpers';
 import { analyzeChainDraft, createEmptyDraft, getHopNodeOptions } from '../model/graphValidation';
+
+export { computeSlotReorderTarget } from '../model/dragHelpers';
 
 export interface SubmitErrorState {
   status: number;
@@ -29,8 +37,7 @@ export interface SubmitErrorState {
 }
 
 export interface UseChainBuilderParams {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  ready: boolean;
   nodes: NodeDTO[];
   gateways: GatewayDTO[];
   existingChains: ChainDTO[];
@@ -40,8 +47,7 @@ export interface UseChainBuilderParams {
 }
 
 export function useChainBuilder({
-  open,
-  onOpenChange,
+  ready,
   nodes,
   gateways,
   existingChains,
@@ -58,44 +64,55 @@ export function useChainBuilder({
   const isEditMode = Boolean(initialChain);
   const nodesById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
 
-  const initialDraft = useMemo(
-    () => (initialChain ? draftFromChain(initialChain) : createEmptyDraft(nodes, 1)),
+  const computeBaseline = useMemo(
+    () => () => (initialChain ? draftFromChain(initialChain) : createEmptyDraft(nodes, 1)),
     [initialChain, nodes],
   );
 
-  const [draft, setDraft] = useState<ChainDraft>(initialDraft);
-  const [entryPortInput, setEntryPortInput] = useState<string>(() => String(initialDraft.entryPort));
+  const [baselineDraft, setBaselineDraft] = useState<ChainDraft>(computeBaseline);
+  const [draft, setDraft] = useState<ChainDraft>(computeBaseline);
+  const [entryPortInput, setEntryPortInput] = useState<string>(() => String(baselineDraft.entryPort));
   const [nameTouched, setNameTouched] = useState(false);
   const [submitError, setSubmitError] = useState<SubmitErrorState | null>(null);
   const [draggingHopIdx, setDraggingHopIdx] = useState<number | null>(null);
-  const [dropIndicator, setDropIndicator] = useState<{ idx: number; state: 'valid' | 'invalid' } | null>(
-    null,
-  );
-  const [endDropActive, setEndDropActive] = useState(false);
+  const [paletteDragging, setPaletteDragging] = useState(false);
+  const [dropSlot, setDropSlot] = useState<{ index: number; state: 'valid' | 'invalid' } | null>(null);
+  const [dropCardIdx, setDropCardIdx] = useState<{ index: number; state: 'valid' | 'invalid' } | null>(null);
 
-  const prevOpenRef = useRef(false);
-  const prevChainIdRef = useRef<number | null>(initialChain?.id ?? null);
+  const initializedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    const currentChainId = initialChain?.id ?? null;
-    if (open && (!prevOpenRef.current || prevChainIdRef.current !== currentChainId)) {
-      const nextInitial = initialChain
-        ? draftFromChain(initialChain)
-        : createEmptyDraft(nodes, hopSeqRef.current);
-      setDraft(nextInitial);
-      setEntryPortInput(String(nextInitial.entryPort));
-      setNameTouched(false);
-      setSubmitError(null);
-      setDraggingHopIdx(null);
-      setDropIndicator(null);
-      setEndDropActive(false);
-      activeDragRef.current = null;
-    }
-    prevOpenRef.current = open;
-    prevChainIdRef.current = currentChainId;
-  }, [open, initialChain, nodes]);
+    if (!ready) return;
+    const syncKey = initialChain
+      ? `edit:${initialChain.id}:${initialChain.updated_at}`
+      : `create:${nodes.length > 0 ? 'loaded' : 'empty'}`;
+    if (initializedKeyRef.current === syncKey) return;
 
-  const isDirty = open && isDraftDirty(draft, initialDraft);
+    const currentlyDirty = initializedKeyRef.current !== null && isDraftDirty(draft, baselineDraft);
+    const sameEntity =
+      initialChain !== null &&
+      initializedKeyRef.current !== null &&
+      initializedKeyRef.current.startsWith(`edit:${initialChain.id}:`);
+
+    if (currentlyDirty && sameEntity) return;
+
+    const nextInitial = initialChain
+      ? draftFromChain(initialChain)
+      : createEmptyDraft(nodes, hopSeqRef.current);
+    initializedKeyRef.current = syncKey;
+    setBaselineDraft(nextInitial);
+    setDraft(nextInitial);
+    setEntryPortInput(String(nextInitial.entryPort));
+    setNameTouched(false);
+    setSubmitError(null);
+    setDraggingHopIdx(null);
+    setPaletteDragging(false);
+    setDropSlot(null);
+    setDropCardIdx(null);
+    activeDragRef.current = null;
+  }, [ready, initialChain, nodes, draft, baselineDraft]);
+
+  const isDirty = ready && isDraftDirty(draft, baselineDraft);
   useDirtyGuard({ isDirty });
 
   const analysis = useMemo(
@@ -110,14 +127,19 @@ export function useChainBuilder({
   );
 
   const saveMutation = useMutation({
-    mutationFn: async (currentDraft: ChainDraft) => {
-      if (initialChain) {
-        return chainsApi.patch(initialChain.id, buildPatchChainPayload(currentDraft, initialChain));
-      }
-      return chainsApi.create(buildCreateChainPayload(currentDraft));
-    },
+    mutationFn: async (currentDraft: ChainDraft) =>
+      initialChain
+        ? chainsApi.patch(initialChain.id, buildPatchChainPayload(currentDraft, initialChain))
+        : chainsApi.create(buildCreateChainPayload(currentDraft)),
     onSuccess: (saved) => {
+      const savedDraft = draftFromChain(saved);
+      initializedKeyRef.current = `edit:${saved.id}:${saved.updated_at}`;
+      setBaselineDraft(savedDraft);
+      setDraft(savedDraft);
+      setEntryPortInput(String(savedDraft.entryPort));
+      setSubmitError(null);
       void queryClient.invalidateQueries({ queryKey: chainsKeys.all() });
+      void queryClient.invalidateQueries({ queryKey: chainsKeys.detail(saved.id) });
       onClusterMutated?.();
       toast({
         severity: 'success',
@@ -126,8 +148,6 @@ export function useChainBuilder({
           : t('chains.toastCreated', { name: saved.name }),
         description: t('chains.toastSavedDesc'),
       });
-      setSubmitError(null);
-      onOpenChange(false);
       onSuccess?.(saved);
     },
     onError: (err) => {
@@ -160,10 +180,7 @@ export function useChainBuilder({
 
   const handleHopChange = (index: number, nextHop: ChainHopDraft) => {
     setSubmitError(null);
-    setDraft((prev) => ({
-      ...prev,
-      hops: prev.hops.map((h, i) => (i === index ? nextHop : h)),
-    }));
+    setDraft((prev) => ({ ...prev, hops: prev.hops.map((h, i) => (i === index ? nextHop : h)) }));
   };
 
   const reorderHops = (fromIdx: number, toIdx: number) => {
@@ -189,10 +206,7 @@ export function useChainBuilder({
   const handleRemoveHop = (index: number) => {
     if (draft.hops.length <= 1) return;
     setSubmitError(null);
-    setDraft((prev) => ({
-      ...prev,
-      hops: prev.hops.filter((_, i) => i !== index),
-    }));
+    setDraft((prev) => ({ ...prev, hops: prev.hops.filter((_, i) => i !== index) }));
   };
 
   const handleAddHop = () => {
@@ -223,28 +237,11 @@ export function useChainBuilder({
 
   const handleInsertCatalogResource = (kind: ChainHopKind, id: number, insertAt?: number) => {
     setSubmitError(null);
-    if (draft.hops.length >= MAX_CHAIN_HOPS) {
-      toast({ severity: 'warning', title: `Maximum ${MAX_CHAIN_HOPS} hops reached.` });
-      return;
-    }
     const targetIdx =
       insertAt !== undefined ? Math.max(0, Math.min(insertAt, draft.hops.length)) : draft.hops.length;
-
-    if (kind === 'gateway') {
-      if (targetIdx === 0) {
-        toast({ severity: 'warning', title: 'Hop 0 must be a managed node.' });
-        return;
-      }
-      if (draft.hops.some((h) => h.kind === 'gateway' && h.gatewayId === id)) {
-        toast({ severity: 'warning', title: 'Gateway is already used in this chain.' });
-        return;
-      }
-      if (draft.egressMode === 'gateway' && draft.gatewayId === id) {
-        toast({ severity: 'warning', title: 'Gateway is already selected as chain egress.' });
-        return;
-      }
-    } else if (draft.hops.some((h) => h.kind === 'node' && h.nodeId === id)) {
-      toast({ severity: 'warning', title: 'Node is already used in this chain.' });
+    const blockedReason = validateCatalogInsert(kind, id, targetIdx, draft);
+    if (blockedReason) {
+      toast({ severity: 'warning', title: blockedReason });
       return;
     }
 
@@ -282,15 +279,15 @@ export function useChainBuilder({
   const clearDrag = () => {
     activeDragRef.current = null;
     setDraggingHopIdx(null);
-    setDropIndicator(null);
-    setEndDropActive(false);
+    setPaletteDragging(false);
+    setDropSlot(null);
+    setDropCardIdx(null);
   };
 
   const startDrag = (event: DragEvent<HTMLElement>, payload: PuzzleDragPayload) => {
     activeDragRef.current = payload;
-    if (payload.source === 'track') {
-      setDraggingHopIdx(payload.index);
-    }
+    setDraggingHopIdx(payload.source === 'track' ? payload.index : null);
+    setPaletteDragging(payload.source === 'palette');
     if (event.dataTransfer) {
       event.dataTransfer.effectAllowed = payload.source === 'palette' ? 'copy' : 'move';
       event.dataTransfer.setData(PUZZLE_MIME, JSON.stringify(payload));
@@ -301,14 +298,14 @@ export function useChainBuilder({
     }
   };
 
-  const handleDragOverRow = (index: number, event: DragEvent<HTMLElement>) => {
+  const handleDragOverSlot = (slotIdx: number, event: DragEvent<HTMLElement>) => {
     event.preventDefault();
-    setEndDropActive(false);
-    const invalid = isDropInvalidForIndex(activeDragRef.current, index, draft, nodesById);
-    setDropIndicator({ idx: index, state: invalid ? 'invalid' : 'valid' });
+    setDropCardIdx(null);
+    const invalid = isDropInvalidForIndex(activeDragRef.current, slotIdx, draft, nodesById);
+    setDropSlot({ index: slotIdx, state: invalid ? 'invalid' : 'valid' });
   };
 
-  const handleDropOnRow = (index: number, event: DragEvent<HTMLElement>) => {
+  const handleDropOnSlot = (slotIdx: number, event: DragEvent<HTMLElement>) => {
     event.preventDefault();
     const payload = parseDragPayload(
       event.dataTransfer ? (type) => event.dataTransfer.getData(type) : undefined,
@@ -317,19 +314,21 @@ export function useChainBuilder({
     clearDrag();
     if (!payload) return;
     if (payload.source === 'palette') {
-      handleInsertCatalogResource(payload.kind, payload.id, index);
+      handleInsertCatalogResource(payload.kind, payload.id, slotIdx);
       return;
     }
-    reorderHops(payload.index, index);
+    const targetIdx = computeSlotReorderTarget(payload.index, slotIdx, draft.hops.length);
+    if (targetIdx !== null) reorderHops(payload.index, targetIdx);
   };
 
-  const handleDragOverEnd = (event: DragEvent<HTMLElement>) => {
+  const handleDragOverCard = (cardIdx: number, event: DragEvent<HTMLElement>) => {
     event.preventDefault();
-    setDropIndicator(null);
-    setEndDropActive(true);
+    setDropSlot(null);
+    const invalid = isDropInvalidForIndex(activeDragRef.current, cardIdx, draft, nodesById);
+    setDropCardIdx({ index: cardIdx, state: invalid ? 'invalid' : 'valid' });
   };
 
-  const handleDropOnEnd = (event: DragEvent<HTMLElement>) => {
+  const handleDropOnCard = (cardIdx: number, event: DragEvent<HTMLElement>) => {
     event.preventDefault();
     const payload = parseDragPayload(
       event.dataTransfer ? (type) => event.dataTransfer.getData(type) : undefined,
@@ -338,28 +337,22 @@ export function useChainBuilder({
     clearDrag();
     if (!payload) return;
     if (payload.source === 'palette') {
-      handleInsertCatalogResource(payload.kind, payload.id, undefined);
+      handleInsertCatalogResource(payload.kind, payload.id, cardIdx);
       return;
     }
-    reorderHops(payload.index, draft.hops.length - 1);
+    reorderHops(payload.index, cardIdx);
   };
 
   const handleEntryPortChange = (rawValue: string) => {
     setSubmitError(null);
     setEntryPortInput(rawValue);
     const check = parseStrictPort(rawValue, { label: 'Entry port', allowZero: true });
-    setDraft((prev) => ({
-      ...prev,
-      entryPort: check.value !== null ? check.value : Number.NaN,
-    }));
+    setDraft((prev) => ({ ...prev, entryPort: check.value !== null ? check.value : Number.NaN }));
   };
 
   const entryPortCheck = parseStrictPort(entryPortInput, { label: 'Entry port', allowZero: true });
   const rawNameError = analysis.issues.find((i) => i.field === 'name')?.message;
   const nameError = nameTouched || Boolean(submitError) || draft.name.length > 0 ? rawNameError : undefined;
-  const labelError = analysis.issues.find((i) => i.field === 'label')?.message;
-  const portError = entryPortCheck.error ?? analysis.issues.find((i) => i.field === 'entryPort')?.message;
-  const gatewayError = analysis.issues.find((i) => i.field === 'gatewayId')?.message;
 
   return {
     isEditMode,
@@ -377,26 +370,26 @@ export function useChainBuilder({
       saveMutation.mutate(draft);
     },
     nameError,
-    labelError,
-    portError,
-    gatewayError,
+    labelError: analysis.issues.find((i) => i.field === 'label')?.message,
+    portError: entryPortCheck.error ?? analysis.issues.find((i) => i.field === 'entryPort')?.message,
+    gatewayError: analysis.issues.find((i) => i.field === 'gatewayId')?.message,
     draggingHopIdx,
-    dropIndicator,
-    endDropActive,
-    setEndDropActive,
+    isDragging: draggingHopIdx !== null || paletteDragging || dropSlot !== null || dropCardIdx !== null,
+    dropSlot,
+    dropCardIdx,
     handleEgressModeChange,
     handleEntryPortChange,
     handleHopChange,
-    handleMoveUp: (idx: number) => reorderHops(idx, idx - 1),
-    handleMoveDown: (idx: number) => reorderHops(idx, idx + 1),
+    handleMoveLeft: (idx: number) => reorderHops(idx, idx - 1),
+    handleMoveRight: (idx: number) => reorderHops(idx, idx + 1),
     handleRemoveHop,
     handleAddHop,
     handleInsertCatalogResource,
     startDrag,
     clearDrag,
-    handleDragOverRow,
-    handleDropOnRow,
-    handleDragOverEnd,
-    handleDropOnEnd,
+    handleDragOverSlot,
+    handleDropOnSlot,
+    handleDragOverCard,
+    handleDropOnCard,
   };
 }
