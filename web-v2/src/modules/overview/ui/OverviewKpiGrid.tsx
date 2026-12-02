@@ -2,9 +2,11 @@ import { formatBitsPerSec } from '@/common/format';
 import { KPICard } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { FleetAggregates } from '../model/fleetStatus';
+import type { OverviewTrafficSummary } from '../model/trafficSummary';
 
 export interface OverviewKpiGridProps {
   aggregates: FleetAggregates;
+  traffic: OverviewTrafficSummary;
   subscriptions: {
     total: number;
     active: number;
@@ -22,7 +24,13 @@ export interface OverviewKpiGridProps {
   selectedNodeId: number | null;
 }
 
-export function OverviewKpiGrid({ aggregates, subscriptions, alerts, selectedNodeId }: OverviewKpiGridProps) {
+export function OverviewKpiGrid({
+  aggregates,
+  traffic,
+  subscriptions,
+  alerts,
+  selectedNodeId,
+}: OverviewKpiGridProps) {
   const { t } = useI18n();
 
   const activeSubPct =
@@ -38,6 +46,21 @@ export function OverviewKpiGrid({ aggregates, subscriptions, alerts, selectedNod
         ? { label: t('overview.kpiZeroNodes'), tone: 'muted' as const }
         : { label: t('overview.kpiAllHealthy'), tone: 'ok' as const };
 
+  const trafficDelta =
+    traffic.quotaPct !== null
+      ? {
+          label: t('overview.kpiQuotaPct', { pct: traffic.quotaPct }),
+          tone:
+            traffic.quotaPct >= 90
+              ? ('crit' as const)
+              : traffic.quotaPct >= 75
+                ? ('warn' as const)
+                : ('ok' as const),
+        }
+      : traffic.totalCount > 0
+        ? { label: t('overview.kpiUnlimited'), tone: 'muted' as const }
+        : { label: t('overview.kpiZeroTotal'), tone: 'muted' as const };
+
   const alertsDelta =
     alerts.unmutedFiringCount > 0
       ? alerts.critical > 0
@@ -51,9 +74,12 @@ export function OverviewKpiGrid({ aggregates, subscriptions, alerts, selectedNod
         : { label: t('overview.kpiNoFiringBadge'), tone: 'ok' as const };
 
   return (
-    <>
+    <div
+      data-testid="overview-kpi-grid"
+      className="col-span-1 grid grid-cols-1 gap-4 sm:grid-cols-2 md:col-span-8 lg:grid-cols-6 xl:col-span-12 xl:grid-cols-5"
+    >
       <KPICard
-        className="col-span-1 md:col-span-4 xl:col-span-3"
+        className="lg:col-span-3 xl:col-span-1"
         title={t('overview.kpiActiveNodes')}
         valueInteger={aggregates.onlineCount}
         valueSuffix={`/ ${aggregates.enabledCount}`}
@@ -78,7 +104,7 @@ export function OverviewKpiGrid({ aggregates, subscriptions, alerts, selectedNod
       />
 
       <KPICard
-        className="col-span-1 md:col-span-4 xl:col-span-3"
+        className="lg:col-span-3 xl:col-span-1"
         title={t('overview.kpiThroughput')}
         valueInteger={aggregates.totalThroughput.value}
         valueSuffix={aggregates.totalThroughput.unit}
@@ -100,7 +126,30 @@ export function OverviewKpiGrid({ aggregates, subscriptions, alerts, selectedNod
       />
 
       <KPICard
-        className="col-span-1 md:col-span-4 xl:col-span-3"
+        className="lg:col-span-2 xl:col-span-1"
+        title={t('overview.kpiTotalTraffic')}
+        valueInteger={traffic.usedValue}
+        valueSuffix={traffic.usedUnit}
+        delta={trafficDelta}
+        breakdownRows={[
+          {
+            label: t('overview.kpiActiveTraffic'),
+            value: traffic.activeUsedFormatted,
+          },
+          {
+            label: t('overview.kpiQuotaPool'),
+            value: traffic.totalLimitFormatted ?? t('overview.kpiUnlimited'),
+          },
+          {
+            label: t('overview.kpiUnlimitedSubs'),
+            value: `${traffic.unlimitedCount}`,
+          },
+        ]}
+        to="/subscriptions"
+      />
+
+      <KPICard
+        className="lg:col-span-2 xl:col-span-1"
         title={t('overview.kpiSubscriptions')}
         valueInteger={subscriptions.active}
         valueSuffix={`/ ${subscriptions.total}`}
@@ -130,7 +179,7 @@ export function OverviewKpiGrid({ aggregates, subscriptions, alerts, selectedNod
       />
 
       <KPICard
-        className="col-span-1 md:col-span-4 xl:col-span-3"
+        className="sm:col-span-2 lg:col-span-2 xl:col-span-1"
         title={t('overview.kpiAlertsAttention')}
         valueInteger={alerts.unmutedFiringCount}
         valueSuffix={t('overview.kpiFiringSuffix')}
@@ -154,6 +203,6 @@ export function OverviewKpiGrid({ aggregates, subscriptions, alerts, selectedNod
         ]}
         to="/alerts?tab=events"
       />
-    </>
+    </div>
   );
 }

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   AlertEventListResponse,
@@ -323,6 +323,64 @@ const SAMPLE_TIMESERIES: MetricsTimeseriesResponse = {
   ],
 };
 
+const GIB = 1024 ** 3;
+
+const SAMPLE_SUBSCRIPTIONS: SubscriptionListResponse = {
+  items: [
+    {
+      id: 1,
+      user_id: 10,
+      username: 'alice',
+      user_display_name: 'Alice',
+      user_status: 'active',
+      name: 'laptop',
+      note: '',
+      status: 'active',
+      sub_token: 'example-token-alice',
+      sub_url: 'https://sub.example.com/sub/example-token-alice',
+      vless_uuid: '11111111-2222-4333-8444-555555555555',
+      xray_email: 'alice/laptop',
+      chain_ids: [1],
+      chains: [],
+      traffic_used_bytes: Math.round(32.5 * GIB),
+      traffic_limit_bytes: 100 * GIB,
+      traffic_reset_strategy: 'month',
+      last_reset_at: null,
+      expire_at: null,
+      created_at: '2026-12-01T00:00:00Z',
+      updated_at: '2026-12-01T00:00:00Z',
+    },
+    {
+      id: 2,
+      user_id: 11,
+      username: 'bob',
+      user_display_name: 'Bob',
+      user_status: 'active',
+      name: 'phone',
+      note: '',
+      status: 'limited',
+      sub_token: 'example-token-bob',
+      sub_url: 'https://sub.example.com/sub/example-token-bob',
+      vless_uuid: '22222222-2222-4333-8444-555555555555',
+      xray_email: 'bob/phone',
+      chain_ids: [1],
+      chains: [],
+      traffic_used_bytes: 50 * GIB,
+      traffic_limit_bytes: 50 * GIB,
+      traffic_reset_strategy: 'none',
+      last_reset_at: null,
+      expire_at: null,
+      created_at: '2026-12-01T00:00:00Z',
+      updated_at: '2026-12-01T00:00:00Z',
+    },
+  ],
+};
+
+function LocationProbe() {
+  const loc = useLocation();
+  return <div data-testid="location-probe">{`${loc.pathname}${loc.search}`}</div>;
+}
+
 function renderOverview(props: { onAddNode?: () => void } = {}) {
   const queryClient = new QueryClient({
     defaultOptions: {
@@ -335,7 +393,8 @@ function renderOverview(props: { onAddNode?: () => void } = {}) {
       <I18nProvider initialLang="en">
         <ToastProvider>
           <SSEProvider enabled>
-            <MemoryRouter>
+            <MemoryRouter initialEntries={['/']}>
+              <LocationProbe />
               <OverviewPage {...props} />
             </MemoryRouter>
           </SSEProvider>
@@ -746,5 +805,90 @@ describe('OverviewPage (S03)', () => {
     });
 
     expect(screen.getByTestId('fleet-node-row-2')).not.toHaveClass('animate-row-wash');
+  });
+
+  it('renders Total Traffic KPI card (clickable to /subscriptions) in balanced 5-card grid and navigates on whole-card/node clicks without hijacking Sync/Restart/Mute', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === '/api/v1/metrics/summary') return jsonResponse(SAMPLE_SUMMARY);
+      if (url === '/api/v1/nodes') return jsonResponse(SAMPLE_NODES);
+      if (url === '/api/v1/gateways') return jsonResponse(SAMPLE_GATEWAYS);
+      if (url.startsWith('/api/v1/alerts/events')) return jsonResponse(SAMPLE_ALERTS);
+      if (url === '/api/v1/alerts/mutes' && init?.method === 'POST') return jsonResponse({ id: 9 }, 201);
+      if (url === '/api/v1/alerts/mutes') return jsonResponse({ items: [] } satisfies AlertMuteListResponse);
+      if (url === '/api/v1/subscriptions') return jsonResponse(SAMPLE_SUBSCRIPTIONS);
+      if (url.startsWith('/api/v1/audit')) return jsonResponse(SAMPLE_AUDIT);
+      if (url.startsWith('/api/v1/metrics/timeseries')) return jsonResponse(SAMPLE_TIMESERIES);
+      if (url === '/api/v1/nodes/2/sync') {
+        return jsonResponse({ ok: true, node_id: 2, config_hash: 'abcdef123456' });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderOverview();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('fleet-node-row-2')).toBeInTheDocument();
+    });
+
+    // 5 full-card clickable KPI links including Total Traffic -> /subscriptions
+    const kpiGrid = screen.getByTestId('overview-kpi-grid');
+    expect(within(kpiGrid).getAllByRole('link')).toHaveLength(5);
+
+    const trafficCard = screen.getByText('Total Traffic').closest('a') as HTMLElement;
+    expect(trafficCard).toHaveAttribute('href', '/subscriptions');
+    expect(within(trafficCard).getByText('82.5')).toBeInTheDocument();
+    expect(within(trafficCard).getByText('GiB')).toBeInTheDocument();
+    expect(within(trafficCard).getByText('55% quota')).toBeInTheDocument();
+    expect(within(trafficCard).getByText('32.5 GiB')).toBeInTheDocument();
+    expect(within(trafficCard).getByText('150 GiB')).toBeInTheDocument();
+
+    // No tiny inspect arrow button on LiveFleetList node cards
+    expect(screen.queryByRole('link', { name: 'Inspect core-de-02' })).not.toBeInTheDocument();
+
+    // Sync and Restart buttons inside LiveFleetList node card do NOT navigate away
+    await user.click(screen.getByRole('button', { name: 'Sync core-de-02' }));
+    await waitFor(() => expect(screen.getByText('Node synced')).toBeInTheDocument());
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('/');
+
+    await user.click(screen.getByRole('button', { name: 'Restart core-de-02' }));
+    expect(screen.getByText('Restart core-de-02 core?')).toBeInTheDocument();
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('/');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    // Mute 1h inside RecentAlertsCard does NOT navigate away
+    const ruleAlertRow = screen.getByTestId('alert-row-101');
+    await user.click(within(ruleAlertRow).getByRole('button', { name: 'Mute 1h' }));
+    await waitFor(() => expect(within(ruleAlertRow).getByText('Muted 1h')).toBeInTheDocument());
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('/');
+
+    // Clicking LiveFleetList node card surface navigates to /nodes/2
+    await user.click(screen.getByTestId('fleet-node-row-2'));
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('/nodes/2');
+
+    // Keyboard Enter on LiveFleetList node card navigates to /nodes/1
+    const nodeRow1 = screen.getByTestId('fleet-node-row-1');
+    nodeRow1.focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('/nodes/1');
+
+    // Clicking FleetHealthCard body navigates to /nodes while inner External Gateways pill goes to /gateways
+    const fleetHealth = screen.getByRole('region', { name: 'Fleet Distribution' });
+    await user.click(fleetHealth);
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('/nodes');
+
+    await user.click(within(fleetHealth).getByRole('link', { name: 'Open External Gateways' }));
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('/gateways');
+
+    // Clicking RecentAlertsCard body navigates to /alerts?tab=events
+    const alertsRegion = screen.getByRole('region', { name: 'Recent Alert Transitions' });
+    await user.click(alertsRegion);
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('/alerts?tab=events');
+
+    // Clicking RecentAuditCard body navigates to /audit
+    const auditRegion = screen.getByRole('region', { name: 'Recent Audit Activity' });
+    await user.click(auditRegion);
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('/audit');
   });
 });

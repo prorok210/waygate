@@ -74,9 +74,17 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
           data-testid="overview-skeleton"
           className="grid grid-cols-1 gap-4 md:grid-cols-8 xl:grid-cols-12"
         >
-          {[0, 1, 2, 3].map((idx) => (
-            <Skeleton key={idx} variant="card" className="col-span-1 md:col-span-4 xl:col-span-3" />
-          ))}
+          <div className="col-span-1 grid grid-cols-1 gap-4 sm:grid-cols-2 md:col-span-8 lg:grid-cols-6 xl:col-span-12 xl:grid-cols-5">
+            {[
+              'lg:col-span-3 xl:col-span-1',
+              'lg:col-span-3 xl:col-span-1',
+              'lg:col-span-2 xl:col-span-1',
+              'lg:col-span-2 xl:col-span-1',
+              'sm:col-span-2 lg:col-span-2 xl:col-span-1',
+            ].map((span, idx) => (
+              <Skeleton key={idx} variant="card" className={span} />
+            ))}
+          </div>
           <Skeleton variant="chart" className="col-span-1 md:col-span-8 xl:col-span-8" />
           <Skeleton variant="chart" className="col-span-1 md:col-span-4 xl:col-span-4" />
           {['xl:col-span-5', 'xl:col-span-4', 'xl:col-span-3'].map((span) => (
@@ -87,6 +95,7 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
         <div className="grid grid-cols-1 gap-4 md:grid-cols-8 xl:grid-cols-12">
           <OverviewKpiGrid
             aggregates={state.fleetAggregates}
+            traffic={state.trafficSummary}
             subscriptions={state.subCounts}
             alerts={state.alertSummary}
             selectedNodeId={state.effectiveNodeId}

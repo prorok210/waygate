@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import type { NodeDTO, TimeseriesRange } from '@/api/types';
 import { Select, TelemetryChart } from '@/common/ui';
 import type { TabItem } from '@/common/ui';
@@ -42,6 +43,7 @@ export function OverviewTelemetryCard({
   const { t } = useI18n();
   const chartLabels = useTelemetryChartLabels();
   const usersUnit = t('overview.telemetryUsersUnit');
+  const nodeTarget = selectedNodeId !== null ? `/nodes/${selectedNodeId}?tab=overview` : '/nodes';
 
   return (
     <TelemetryChart
@@ -49,22 +51,31 @@ export function OverviewTelemetryCard({
       title={t('overview.telemetryTitle')}
       headerExtra={
         nodes.length > 0 ? (
-          <Select
-            ariaLabel={t('overview.telemetryNodeLabel')}
-            size="sm"
-            value={selectedNodeId !== null ? String(selectedNodeId) : ''}
-            onValueChange={(next) => {
-              const parsed = Number(next);
-              if (Number.isFinite(parsed) && parsed > 0) {
-                onSelectNode(parsed);
-              }
-            }}
-            options={nodes.map((node) => ({
-              value: String(node.id),
-              label: `${node.name} (${getNodeCoreType(node)})`,
-            }))}
-            className="type-mono-sm w-auto min-w-[168px] rounded-full"
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              ariaLabel={t('overview.telemetryNodeLabel')}
+              size="sm"
+              value={selectedNodeId !== null ? String(selectedNodeId) : ''}
+              onValueChange={(next) => {
+                const parsed = Number(next);
+                if (Number.isFinite(parsed) && parsed > 0) {
+                  onSelectNode(parsed);
+                }
+              }}
+              options={nodes.map((node) => ({
+                value: String(node.id),
+                label: `${node.name} (${getNodeCoreType(node)})`,
+              }))}
+              className="type-mono-sm w-auto min-w-[168px] rounded-full"
+            />
+            <Link
+              to={nodeTarget}
+              aria-label={t('overview.telemetryDrillLabel')}
+              className="waygate-touch-target inline-flex items-center rounded-sm text-[0.75rem] font-medium text-accent-signal hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+            >
+              {t('overview.telemetryOpenNode')}
+            </Link>
+          </div>
         ) : null
       }
       points={series.points}
@@ -89,8 +100,6 @@ export function OverviewTelemetryCard({
         showTable: t('overview.telemetryShowTable'),
         showChart: t('overview.telemetryShowChart'),
       }}
-      drillTo={selectedNodeId !== null ? `/nodes/${selectedNodeId}?tab=overview` : '/nodes'}
-      drillLabel={t('overview.telemetryDrillLabel')}
     />
   );
 }

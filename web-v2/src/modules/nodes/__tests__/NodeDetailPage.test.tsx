@@ -390,4 +390,82 @@ describe('NodeDetailPage (S05)', () => {
     expect(await screen.findByRole('heading', { name: 'edge-us-02' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'View Chart' })).not.toBeInTheDocument();
   });
+
+  it('switches Core Driver via ConfirmDialog and PATCH /api/v1/nodes/{id} (core_type)', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(nodesApi, 'detail')
+      .mockResolvedValueOnce(makeNodeDetail({ node: makeNode({ id: 1, core_type: 'xray' }) }))
+      .mockResolvedValue(makeNodeDetail({ node: makeNode({ id: 1, core_type: 'haproxy' }) }));
+    const patchSpy = vi
+      .spyOn(nodesApi, 'patch')
+      .mockResolvedValue(makeNode({ id: 1, name: 'edge-eu-01', core_type: 'haproxy' }));
+
+    const { wrapper } = renderWithProviders(<NodeDetailPage />, {
+      initialEntries: ['/nodes/1'],
+      routePath: '/nodes/:id',
+    });
+    render(wrapper);
+
+    const coreGroup = await screen.findByRole('radiogroup', { name: 'Node core driver' });
+    expect(within(coreGroup).getByRole('radio', { name: 'Xray (VLESS)' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+
+    // Selecting HAProxy opens ConfirmDialog without patching yet
+    await user.click(within(coreGroup).getByRole('radio', { name: 'HAProxy (L4)' }));
+    expect(patchSpy).not.toHaveBeenCalled();
+
+    const confirmDialog = await screen.findByRole('alertdialog');
+    expect(
+      within(confirmDialog).getByText('Switch core driver on edge-eu-01 to HAProxy (L4)?'),
+    ).toBeInTheDocument();
+    expect(within(confirmDialog).getByText(/re-renders config for HAProxy \(L4\)/i)).toBeInTheDocument();
+
+    // Cancel aborts switch cleanly
+    await user.click(within(confirmDialog).getByRole('button', { name: 'Cancel' }));
+    expect(patchSpy).not.toHaveBeenCalled();
+
+    // Confirm triggers PATCH /api/v1/nodes/1 with { core_type: 'haproxy' }
+    await user.click(within(coreGroup).getByRole('radio', { name: 'HAProxy (L4)' }));
+    const confirmDialog2 = await screen.findByRole('alertdialog');
+    await user.click(within(confirmDialog2).getByRole('button', { name: 'Switch Core Driver' }));
+
+    await waitFor(() => expect(patchSpy).toHaveBeenCalledWith(1, { core_type: 'haproxy' }));
+    expect(await screen.findByText('Core driver switched')).toBeInTheDocument();
+  });
+
+  it('surfaces localized 409 Conflict dialog with blocking chain links when core driver switch is rejected', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(nodesApi, 'detail').mockResolvedValue(makeNodeDetail());
+    vi.spyOn(nodesApi, 'patch').mockRejectedValue(
+      new ApiError({
+        status: 409,
+        code: 'conflict',
+        error:
+          'cannot switch node core_type to haproxy while referenced as direct exit in chain eu-transit-01',
+      }),
+    );
+
+    const { wrapper } = renderWithProviders(<NodeDetailPage />, {
+      initialEntries: ['/nodes/1'],
+      routePath: '/nodes/:id',
+      lang: 'ru',
+    });
+    render(wrapper);
+
+    const coreGroup = await screen.findByRole('radiogroup', { name: 'Драйвер ядра узла' });
+    await user.click(within(coreGroup).getByRole('radio', { name: 'HAProxy (L4)' }));
+
+    const confirmDialog = await screen.findByRole('alertdialog');
+    await user.click(within(confirmDialog).getByRole('button', { name: 'Сменить драйвер ядра' }));
+
+    const conflictDialog = await screen.findByRole('alertdialog');
+    expect(
+      within(conflictDialog).getByText('Невозможно сменить драйвер ядра · Конфликт 409'),
+    ).toBeInTheDocument();
+    expect(within(conflictDialog).getByText(/cannot switch node core_type to haproxy/i)).toBeInTheDocument();
+    const chainLink = within(conflictDialog).getByRole('link', { name: /eu-transit-01/i });
+    expect(chainLink).toHaveAttribute('href', '/chains?chain=10');
+  });
 });

@@ -36,6 +36,7 @@ export function useNodeDetail(rawId: string | undefined) {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [restartOpen, setRestartOpen] = useState(false);
   const [rebootOpen, setRebootOpen] = useState(false);
+  const [pendingCoreType, setPendingCoreType] = useState<string | null>(null);
   const [conflictDialog, setConflictDialog] = useState<{
     title: string;
     description: string;
@@ -144,6 +145,56 @@ export function useNodeDetail(rawId: string | undefined) {
     },
   });
 
+  const formatCoreDriverLabel = (coreType: string) =>
+    coreType === 'haproxy'
+      ? t('nodes.coreDriver.haproxyOption')
+      : coreType === 'xray'
+        ? t('nodes.coreDriver.xrayOption')
+        : coreType;
+
+  const switchCoreMutation = useMutation({
+    mutationFn: (coreType: string) => nodesApi.patch(validNodeId!, { core_type: coreType }),
+    onSuccess: (updated, coreType) => {
+      setPendingCoreType(null);
+      setConfigDirty(false);
+      void queryClient.invalidateQueries({ queryKey: nodesKeys.detail(validNodeId!) });
+      void queryClient.invalidateQueries({ queryKey: nodesKeys.config(validNodeId!, false) });
+      void queryClient.invalidateQueries({ queryKey: nodesKeys.config(validNodeId!, true) });
+      void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
+      toast({
+        severity: 'success',
+        title: t('nodes.coreDriver.switchedTitle'),
+        description: t('nodes.coreDriver.switchedDescription', {
+          name: updated.name,
+          target: formatCoreDriverLabel(updated.core_type || coreType),
+        }),
+      });
+    },
+    onError: (err, coreType) => {
+      setPendingCoreType(null);
+      if (err instanceof ApiError && err.status === 409) {
+        const blockingItems: BlockingItemLink[] = (detailQuery.data?.chains ?? []).map((c) => ({
+          label: `${c.name} (${c.enabled ? t('common.enabled') : t('common.disabled')})`,
+          to: `/chains?chain=${c.id}`,
+        }));
+        setConflictDialog({
+          title: t('nodes.coreDriver.conflictTitle'),
+          description: t('nodes.coreDriver.conflictDescription', {
+            target: formatCoreDriverLabel(coreType),
+            reason: err.error,
+          }),
+          blockingItems,
+        });
+        return;
+      }
+      toast({
+        severity: 'error',
+        title: t('nodes.coreDriver.switchFailedTitle'),
+        description: err instanceof Error ? err.message : t('nodes.coreDriver.switchFailedFallback'),
+      });
+    },
+  });
+
   const commitTabChange = (next: NodeDetailTab) => {
     setConfigDirty(false);
     setPendingTabSwitch(null);
@@ -178,6 +229,13 @@ export function useNodeDetail(rawId: string | undefined) {
     setRestartOpen,
     rebootOpen,
     setRebootOpen,
+    pendingCoreType,
+    setPendingCoreType,
+    formatCoreDriverLabel,
+    confirmCoreSwitch: () => {
+      if (pendingCoreType) switchCoreMutation.mutate(pendingCoreType);
+    },
+    switchCoreMutation,
     conflictDialog,
     setConflictDialog,
     syncMutation,

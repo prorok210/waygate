@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { MetricPointDTO, NodeDTO, NodeMetricSummaryDTO } from '@/api/types';
+import type { MetricPointDTO, NodeDTO, NodeMetricSummaryDTO, SubscriptionDTO } from '@/api/types';
 import {
   buildSortedFleetRows,
   computeFleetAggregates,
+  computeTrafficSummary,
   evaluateFleetNodeStatus,
   extractOverviewTelemetrySeries,
   formatOverviewMetricValue,
@@ -210,5 +211,70 @@ describe('telemetrySeries', () => {
     expect(formatOverviewMetricValue(148.24, 'throughput')).toBe('148.2 Mbps');
     expect(formatOverviewMetricValue(26.44, 'cpu')).toBe('26.4%');
     expect(formatOverviewMetricValue(48.2, 'users')).toBe('48 users');
+  });
+});
+
+function makeSub(overrides: Partial<SubscriptionDTO> = {}): SubscriptionDTO {
+  return {
+    id: 1,
+    user_id: 10,
+    username: 'alice',
+    user_display_name: 'Alice',
+    user_status: 'active',
+    name: 'default',
+    note: '',
+    status: 'active',
+    sub_token: 'example-sub-token',
+    sub_url: 'https://sub.example.com/sub/example-sub-token',
+    vless_uuid: '11111111-2222-4333-8444-555555555555',
+    xray_email: 'alice/default',
+    chain_ids: [1],
+    chains: [],
+    traffic_used_bytes: 0,
+    traffic_limit_bytes: 0,
+    traffic_reset_strategy: 'none',
+    last_reset_at: null,
+    expire_at: null,
+    created_at: '2026-12-01T00:00:00Z',
+    updated_at: '2026-12-01T00:00:00Z',
+    ...overrides,
+  };
+}
+
+describe('computeTrafficSummary', () => {
+  it('sums cumulative and active traffic, quota pool, and metered/unlimited counts', () => {
+    const gib = 1024 ** 3;
+    const summary = computeTrafficSummary([
+      makeSub({ id: 1, status: 'active', traffic_used_bytes: 30 * gib, traffic_limit_bytes: 100 * gib }),
+      makeSub({ id: 2, status: 'limited', traffic_used_bytes: 50 * gib, traffic_limit_bytes: 50 * gib }),
+      makeSub({ id: 3, status: 'active', traffic_used_bytes: 12 * gib, traffic_limit_bytes: 0 }),
+    ]);
+
+    expect(summary.totalUsedBytes).toBe(92 * gib);
+    expect(summary.activeUsedBytes).toBe(42 * gib);
+    expect(summary.totalLimitBytes).toBe(150 * gib);
+    expect(summary.meteredCount).toBe(2);
+    expect(summary.unlimitedCount).toBe(1);
+    expect(summary.quotaPct).toBe(53);
+    expect(summary.usedValue).toBe('92.0');
+    expect(summary.usedUnit).toBe('GiB');
+    expect(summary.activeUsedFormatted).toBe('42.0 GiB');
+    expect(summary.totalLimitFormatted).toBe('150 GiB');
+  });
+
+  it('handles empty and unlimited-only subscriptions safely', () => {
+    const empty = computeTrafficSummary([]);
+    expect(empty.usedFormatted).toBe('0 B');
+    expect(empty.usedValue).toBe('0');
+    expect(empty.usedUnit).toBe('B');
+    expect(empty.quotaPct).toBeNull();
+    expect(empty.totalLimitFormatted).toBeNull();
+
+    const unlimitedOnly = computeTrafficSummary([
+      makeSub({ id: 1, status: 'active', traffic_used_bytes: 5 * 1024 ** 3, traffic_limit_bytes: 0 }),
+    ]);
+    expect(unlimitedOnly.quotaPct).toBeNull();
+    expect(unlimitedOnly.unlimitedCount).toBe(1);
+    expect(unlimitedOnly.usedFormatted).toBe('5.0 GiB');
   });
 });

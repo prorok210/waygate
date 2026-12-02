@@ -1,5 +1,5 @@
 import type { NodeDetailDTO } from '@/api/types';
-import { Button, InlineAlertBanner, Refresh, StatusBadge } from '@/common/ui';
+import { Button, InlineAlertBanner, Refresh, SegmentedControl, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { getMTLSCertBadgeSpec, getNodeHealthDisplay, nodeNeedsAttention } from '../model/nodeValidation';
 
@@ -54,9 +54,15 @@ export function NodeDetailActions({
 
 export interface NodeDetailHeaderProps {
   detail: NodeDetailDTO;
+  coreSwitchPending?: boolean;
+  onRequestCoreSwitch?: (nextCoreType: string) => void;
 }
 
-export function NodeDetailHeader({ detail }: NodeDetailHeaderProps) {
+export function NodeDetailHeader({
+  detail,
+  coreSwitchPending = false,
+  onRequestCoreSwitch,
+}: NodeDetailHeaderProps) {
   const { t } = useI18n();
   const { node, mtls_cert, xray_status } = detail;
   const health = getNodeHealthDisplay(node, xray_status.xray_up);
@@ -83,28 +89,57 @@ export function NodeDetailHeader({ detail }: NodeDetailHeaderProps) {
           ? t('nodes.mtls.expired')
           : t('nodes.mtls.unavailable');
 
+  const currentCoreType = node.core_type || 'xray';
+  const coreOptions = [
+    { value: 'xray', label: t('nodes.coreDriver.xrayOption') },
+    { value: 'haproxy', label: t('nodes.coreDriver.haproxyOption') },
+    ...(currentCoreType !== 'xray' && currentCoreType !== 'haproxy'
+      ? [{ value: currentCoreType, label: currentCoreType }]
+      : []),
+  ];
+
   return (
     <div className="flex flex-col gap-3">
-      <div className="waygate-card flex flex-wrap items-center gap-3 rounded-lg border border-line-hairline bg-surface px-4 py-3">
-        <StatusBadge tone={health.tone} label={healthLabelMap[health.status]} />
-        <StatusBadge variant={node.core_type === 'haproxy' ? 'haproxy' : 'xray'} />
-        {node.public_ipv4 ? (
-          <span translate="no" className="type-mono-sm text-fg">
-            {node.public_ipv4}
+      <div className="waygate-card flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line-hairline bg-surface px-4 py-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <StatusBadge tone={health.tone} label={healthLabelMap[health.status]} />
+          <StatusBadge variant={node.core_type === 'haproxy' ? 'haproxy' : 'xray'} />
+          {node.public_ipv4 ? (
+            <span translate="no" className="type-mono-sm text-fg">
+              {node.public_ipv4}
+            </span>
+          ) : null}
+          {node.wg_ip ? (
+            <span translate="no" className="type-mono-sm text-fg-secondary">
+              wg0 {node.wg_ip}
+            </span>
+          ) : null}
+          <StatusBadge tone={mtlsSpec.tone} label={mtlsLabel} />
+          <span className="type-mono-sm text-fg-muted">
+            {t('nodes.detail.configModeMeta', {
+              mode: node.config_mode ?? 'managed',
+              transport: node.core_type === 'haproxy' ? 'passthrough' : node.client_transport,
+            })}
           </span>
+        </div>
+
+        {onRequestCoreSwitch ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="type-meta text-fg-secondary">{t('nodes.coreDriver.label')}</span>
+            <SegmentedControl
+              aria-label={t('nodes.coreDriver.ariaLabel')}
+              size="sm"
+              value={currentCoreType}
+              disabled={coreSwitchPending}
+              onValueChange={(next) => {
+                if (next !== currentCoreType) {
+                  onRequestCoreSwitch(next);
+                }
+              }}
+              options={coreOptions}
+            />
+          </div>
         ) : null}
-        {node.wg_ip ? (
-          <span translate="no" className="type-mono-sm text-fg-secondary">
-            wg0 {node.wg_ip}
-          </span>
-        ) : null}
-        <StatusBadge tone={mtlsSpec.tone} label={mtlsLabel} />
-        <span className="type-mono-sm text-fg-muted">
-          {t('nodes.detail.configModeMeta', {
-            mode: node.config_mode ?? 'managed',
-            transport: node.core_type === 'haproxy' ? 'passthrough' : node.client_transport,
-          })}
-        </span>
       </div>
 
       {nodeNeedsAttention(node) ? (

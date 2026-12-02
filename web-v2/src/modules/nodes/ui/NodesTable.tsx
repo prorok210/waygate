@@ -1,16 +1,15 @@
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import type { NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { formatUtcTimestamp } from '@/common/format';
 import {
-  ArrowUpRight,
   Button,
   DataTable,
   EmptyState,
   NavNodes,
   Plus,
   Refresh,
-  SegmentedControl,
+  Select,
   StatusBadge,
   TextInput,
   TwoLineEntityCell,
@@ -36,9 +35,6 @@ export interface NodesTableProps {
   onFilterChange: (next: NodeEnabledFilter) => void;
   coreFilter: NodeCoreFilter;
   onCoreFilterChange: (next: NodeCoreFilter) => void;
-  filtersOpen: boolean;
-  onToggleFilters: () => void;
-  activeFilterCount: number;
   search: string;
   onSearchChange: (next: string) => void;
   isFiltered: boolean;
@@ -61,9 +57,6 @@ export function NodesTable({
   onFilterChange,
   coreFilter,
   onCoreFilterChange,
-  filtersOpen,
-  onToggleFilters,
-  activeFilterCount,
   search,
   onSearchChange,
   isFiltered,
@@ -77,6 +70,7 @@ export function NodesTable({
 }: NodesTableProps) {
   const { t } = useI18n();
   const tableLabels = useDataTableLabels();
+  const navigate = useNavigate();
 
   const resolveHealthLabel = (node: NodeDTO) => {
     const health = getNodeHealthDisplay(node);
@@ -174,7 +168,10 @@ export function NodesTable({
               size="sm"
               leftIcon={<Refresh size={12} />}
               disabled={!node.enabled || isBusy}
-              onClick={() => onSync(node.id)}
+              onClick={(event) => {
+                event.stopPropagation();
+                onSync(node.id);
+              }}
             >
               {t('nodes.sync')}
             </Button>
@@ -182,7 +179,10 @@ export function NodesTable({
               variant="secondary"
               size="sm"
               disabled={!node.enabled || isBusy}
-              onClick={() => onRestart(node)}
+              onClick={(event) => {
+                event.stopPropagation();
+                onRestart(node);
+              }}
             >
               {t('nodes.restart')}
             </Button>
@@ -190,11 +190,21 @@ export function NodesTable({
               variant="ghost"
               size="sm"
               disabled={isBusy}
-              onClick={() => onToggleEnabled(node, !node.enabled)}
+              onClick={(event) => {
+                event.stopPropagation();
+                onToggleEnabled(node, !node.enabled);
+              }}
             >
               {node.enabled ? t('nodes.disable') : t('nodes.enable')}
             </Button>
-            <Button variant="danger-outline" size="sm" onClick={() => onDelete(node)}>
+            <Button
+              variant="danger-outline"
+              size="sm"
+              onClick={(event) => {
+                event.stopPropagation();
+                onDelete(node);
+              }}
+            >
               {t('nodes.delete')}
             </Button>
           </div>
@@ -203,13 +213,11 @@ export function NodesTable({
     },
   ];
 
-  const statusPills = [
-    { id: 'all' as const, label: t('nodes.filterAll', { count: counts.total }) },
-    { id: 'enabled' as const, label: t('nodes.filterEnabled', { count: counts.enabled }) },
-    { id: 'disabled' as const, label: t('nodes.filterDisabled', { count: counts.disabled }) },
-    ...(counts.attention > 0
-      ? [{ id: 'attention' as const, label: t('nodes.filterAttention', { count: counts.attention }) }]
-      : []),
+  const statusPills: ReadonlyArray<{ id: NodeEnabledFilter; label: string }> = [
+    { id: 'all', label: t('nodes.filterAll', { count: counts.total }) },
+    { id: 'up', label: t('nodes.filterUp', { count: counts.online }) },
+    { id: 'attention', label: t('nodes.filterAttention', { count: counts.attention }) },
+    { id: 'disabled', label: t('nodes.filterDisabled', { count: counts.disabled }) },
   ];
 
   return (
@@ -223,6 +231,7 @@ export function NodesTable({
       error={error}
       onRetry={onRetry}
       isFiltered={isFiltered}
+      onRowClick={(node) => void navigate(`/nodes/${node.id}`)}
       renderMobileCard={(node) => {
         const health = resolveHealthLabel(node);
         const hasError = nodeNeedsAttention(node);
@@ -233,35 +242,30 @@ export function NodesTable({
             data-testid={`mobile-node-card-${node.id}`}
             className={cn(
               'flex flex-col gap-2.5',
-              hasError ? 'rounded-sm border border-crit/35 bg-crit-tint/40 p-2.5 -m-1' : '',
+              hasError ? '-m-1 rounded-sm border border-crit/35 bg-crit-tint/40 p-2.5' : '',
             )}
           >
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="type-table truncate font-semibold text-fg">{node.name}</span>
-                  <StatusBadge variant={node.core_type === 'haproxy' ? 'haproxy' : 'xray'} size="sm" />
-                  <StatusBadge tone={health.tone} label={health.label} size="sm" />
-                </div>
-                <span translate="no" className="type-mono-sm truncate text-fg-muted">
-                  {node.public_ipv4 || node.agent_addr}
-                  {node.wg_ip ? ` · wg0 ${node.wg_ip}` : ` · ${transportSummary}`}
-                </span>
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Link
+                  to={`/nodes/${node.id}`}
+                  className="type-table truncate font-semibold text-fg hover:text-accent-signal hover:underline"
+                >
+                  {node.name}
+                </Link>
+                <StatusBadge variant={node.core_type === 'haproxy' ? 'haproxy' : 'xray'} size="sm" />
+                <StatusBadge tone={health.tone} label={health.label} size="sm" />
               </div>
-
-              <Link
-                to={`/nodes/${node.id}`}
-                aria-label={t('nodes.openNodeDetail', { name: node.name })}
-                className="inline-flex size-11 shrink-0 items-center justify-center rounded-full border border-line-rim bg-surface text-fg transition-[background-color,border-color] duration-150 hover:border-focus-ring hover:bg-elevated-hover"
-              >
-                <ArrowUpRight size={16} />
-              </Link>
+              <span translate="no" className="type-mono-sm truncate text-fg-muted">
+                {node.public_ipv4 || node.agent_addr}
+                {node.wg_ip ? ` · wg0 ${node.wg_ip}` : ` · ${transportSummary}`}
+              </span>
             </div>
 
             {hasError ? (
               <div
                 role="status"
-                className="type-mono-sm rounded-sm border border-crit/35 bg-crit-tint px-2.5 py-1.5 text-crit break-words"
+                className="type-mono-sm rounded-sm border border-crit/35 bg-crit-tint px-2.5 py-1.5 break-words text-crit"
               >
                 {node.last_error}
               </div>
@@ -271,39 +275,6 @@ export function NodesTable({
       }}
       toolbar={
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
-          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-            <div
-              role="group"
-              aria-label={t('nodes.filterStatusGroup')}
-              className="inline-flex flex-wrap items-center gap-1 rounded-full border border-line-hairline bg-input p-1"
-            >
-              {statusPills.map((pill) => (
-                <button
-                  key={pill.id}
-                  type="button"
-                  aria-pressed={filter === pill.id}
-                  onClick={() => onFilterChange(pill.id)}
-                  className={cn(
-                    'waygate-touch-target h-8 rounded-full px-3 text-[0.75rem] font-medium whitespace-nowrap transition-[background-color,color] duration-150',
-                    filter === pill.id
-                      ? 'waygate-pill-active border border-accent-signal/35 text-fg'
-                      : pill.id === 'attention'
-                        ? 'text-crit hover:text-fg'
-                        : 'text-fg-secondary hover:text-fg',
-                  )}
-                >
-                  {pill.label}
-                </button>
-              ))}
-            </div>
-
-            <Button variant="secondary" size="sm" aria-expanded={filtersOpen} onClick={onToggleFilters}>
-              {activeFilterCount > 0
-                ? `${t('nodes.filtersButton')} (${activeFilterCount})`
-                : t('nodes.filtersButton')}
-            </Button>
-          </div>
-
           <TextInput
             aria-label={t('nodes.searchAriaLabel')}
             placeholder={t('nodes.searchPlaceholder')}
@@ -312,19 +283,48 @@ export function NodesTable({
             className="w-full sm:w-56"
           />
 
-          {filtersOpen ? (
-            <div className="flex w-full flex-wrap items-center gap-2 border-t border-line-divider pt-2">
-              <SegmentedControl
-                aria-label={t('nodes.filterCoreGroup')}
-                value={coreFilter}
-                onValueChange={onCoreFilterChange}
-                options={[
-                  { value: 'all', label: t('nodes.filterCoreAll') },
-                  { value: 'xray', label: t('nodes.filterCoreXray') },
-                  { value: 'haproxy', label: t('nodes.filterCoreHaproxy') },
-                ]}
-              />
-            </div>
+          <div
+            role="group"
+            aria-label={t('nodes.filterStatusGroup')}
+            className="inline-flex flex-wrap items-center gap-1 rounded-full border border-line-hairline bg-input p-1"
+          >
+            {statusPills.map((pill) => (
+              <button
+                key={pill.id}
+                type="button"
+                aria-pressed={filter === pill.id}
+                onClick={() => onFilterChange(pill.id)}
+                className={cn(
+                  'waygate-touch-target h-8 rounded-full px-3 text-[0.75rem] font-medium whitespace-nowrap transition-[background-color,color] duration-150',
+                  filter === pill.id
+                    ? 'waygate-pill-active border border-accent-signal/35 text-fg'
+                    : pill.id === 'attention' && counts.attention > 0
+                      ? 'text-crit hover:text-fg'
+                      : 'text-fg-secondary hover:text-fg',
+                )}
+              >
+                {pill.label}
+              </button>
+            ))}
+          </div>
+
+          <Select
+            ariaLabel={t('nodes.filterCoreGroup')}
+            size="sm"
+            value={coreFilter}
+            onValueChange={(next) => onCoreFilterChange(next as NodeCoreFilter)}
+            options={[
+              { value: 'all', label: t('nodes.filterCoreAll') },
+              { value: 'xray', label: t('nodes.filterCoreXray') },
+              { value: 'haproxy', label: t('nodes.filterCoreHaproxy') },
+            ]}
+            className="w-full sm:w-36"
+          />
+
+          {isFiltered ? (
+            <Button variant="ghost" size="sm" onClick={onClearFilters}>
+              {t('nodes.resetFilters')}
+            </Button>
           ) : null}
         </div>
       }
