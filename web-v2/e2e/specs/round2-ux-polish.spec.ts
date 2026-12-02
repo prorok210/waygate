@@ -113,9 +113,12 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
     const rail = page.locator('aside[aria-label="Sidebar rail"]');
     await expect(rail).toBeVisible();
 
-    // Default collapsed state (64px)
-    const expandBtn = rail.getByRole('button', { name: 'Expand sidebar' });
-    await expect(expandBtn).toHaveAttribute('aria-expanded', 'false');
+    // Default collapsed state (64px) with top-left sidebar toggle in TopPillNavBar
+    const sidebarToggle = page.locator('header').getByTestId('sidebar-toggle');
+    await expect(sidebarToggle).toBeVisible();
+    await expect(sidebarToggle).toHaveAttribute('aria-label', 'Expand sidebar');
+    await expect(sidebarToggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(rail.getByRole('button', { name: /sidebar/i })).toHaveCount(0);
     const collapsedBox = await rail.boundingBox();
     expect(collapsedBox).not.toBeNull();
     expect(Math.round(collapsedBox!.width)).toBe(64);
@@ -125,9 +128,9 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
     await expect(rail.locator('a[href="/cores"]')).toHaveCount(0);
 
     // Explicit click expands sidebar to 220px and persists to localStorage
-    await expandBtn.click();
-    const collapseBtn = rail.getByRole('button', { name: 'Collapse sidebar' });
-    await expect(collapseBtn).toHaveAttribute('aria-expanded', 'true');
+    await sidebarToggle.click();
+    await expect(sidebarToggle).toHaveAttribute('aria-label', 'Collapse sidebar');
+    await expect(sidebarToggle).toHaveAttribute('aria-expanded', 'true');
     await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(220);
     await expect(rail.getByText('Subscriptions', { exact: true })).toBeVisible();
 
@@ -148,10 +151,9 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
 
     // Reload preserves expanded state
     await page.reload();
-    await expect(rail.getByRole('button', { name: 'Collapse sidebar' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    );
+    const reloadedToggle = page.locator('header').getByTestId('sidebar-toggle');
+    await expect(reloadedToggle).toHaveAttribute('aria-label', 'Collapse sidebar');
+    await expect(reloadedToggle).toHaveAttribute('aria-expanded', 'true');
     await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(220);
 
     // Navigate to Subscriptions via rail, then click Brand W home link -> returns to /
@@ -162,17 +164,15 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
     await expect(page.getByRole('heading', { level: 1, name: 'Cluster Overview' })).toBeVisible();
 
     // Collapse persists across reload
-    await rail.getByRole('button', { name: 'Collapse sidebar' }).click();
-    await expect(rail.getByRole('button', { name: 'Expand sidebar' })).toHaveAttribute(
-      'aria-expanded',
-      'false',
-    );
+    await reloadedToggle.click();
+    await expect(reloadedToggle).toHaveAttribute('aria-label', 'Expand sidebar');
+    await expect(reloadedToggle).toHaveAttribute('aria-expanded', 'false');
     const storedCollapsed = await page.evaluate(() =>
       window.localStorage.getItem('waygate.sidebar.expanded'),
     );
     expect(storedCollapsed).toBe('false');
     await page.reload();
-    await expect(rail.getByRole('button', { name: 'Expand sidebar' })).toHaveAttribute(
+    await expect(page.locator('header').getByTestId('sidebar-toggle')).toHaveAttribute(
       'aria-expanded',
       'false',
     );
@@ -264,21 +264,31 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
     // Zero native <select> elements on Overview
     await expect(page.locator('select')).toHaveCount(0);
 
-    // Overview Telemetry node selector uses Radix combobox + listbox/option popup and triggers timeseries fetch
+    // Overview Telemetry selector defaults to Cluster Telemetry ("All Nodes") and switches to a single node
     const telemetrySelect = page.getByRole('combobox', { name: 'Telemetry node' });
     await expect(telemetrySelect).toBeVisible();
-    await expectRadixSelectValue(telemetrySelect, String(xrayNode.id));
+    await expect(page.getByRole('heading', { level: 2, name: 'Cluster Telemetry' })).toBeVisible();
+    await expectRadixSelectValue(telemetrySelect, 'all');
+    await expect(telemetrySelect).toContainText('All Nodes (2)');
+
+    // Switching to a single node reuses the cached 1h series immediately; changing range fetches single-node timeseries
+    await selectRadixOption(page, telemetrySelect, String(haproxyNode.id));
+    await expectRadixSelectValue(telemetrySelect, String(haproxyNode.id));
+    await expect(telemetrySelect).toContainText(haproxyNode.name);
+    await expect(page.getByRole('heading', { level: 2, name: 'Node Telemetry' })).toBeVisible();
 
     const tsResponsePromise = page.waitForResponse(
       (res) =>
         res.url().includes('/api/v1/metrics/timeseries') &&
         res.url().includes(`node_id=${haproxyNode.id}`) &&
+        res.url().includes('range=6h') &&
         res.status() === 200,
     );
-    await selectRadixOption(page, telemetrySelect, String(haproxyNode.id));
+    await page
+      .getByRole('radiogroup', { name: 'Node Telemetry time range' })
+      .getByRole('radio', { name: '6h', exact: true })
+      .click();
     await tsResponsePromise;
-    await expectRadixSelectValue(telemetrySelect, String(haproxyNode.id));
-    await expect(telemetrySelect).toContainText(haproxyNode.name);
 
     // Nodes inventory core filter uses Radix Select + always-visible inline strip (0 native <select>)
     await page.goto('/nodes');

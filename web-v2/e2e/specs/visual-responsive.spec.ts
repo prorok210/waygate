@@ -507,7 +507,7 @@ test.describe('Visual, Responsive, Asset & Accessibility Verification', () => {
     expect(externalRequests).toEqual([]);
   });
 
-  test('Direction D tokens, zero L4 HAProxy text, centered 32x32 CloseButton & prefers-reduced-motion', async ({
+  test('Direction D tokens, legacy-style HAProxy Transport pills (zero managed noise), centered 32x32 CloseButton & prefers-reduced-motion', async ({
     api,
     browser,
     harness,
@@ -558,8 +558,8 @@ test.describe('Visual, Responsive, Asset & Accessibility Verification', () => {
       expect(theme.reducedMotionMatch).toBe(true);
       expect(Number.parseFloat(theme.skipTransition)).toBeLessThanOrEqual(0.001);
 
-      // Zero "L4" text anywhere on Overview, Nodes inventory, or Chains views
-      for (const routePath of ['/', '/nodes', '/chains', `/chains/${mixedChain.id}`]) {
+      // Zero "L4" text on Overview and Chains views; Nodes renders legacy-style Transport pills with zero "managed" noise
+      for (const routePath of ['/', '/chains', `/chains/${mixedChain.id}`]) {
         await page.goto(routePath);
         await expect(page.locator('main#main-content h1').first()).toBeVisible();
         await page
@@ -573,6 +573,21 @@ test.describe('Visual, Responsive, Asset & Accessibility Verification', () => {
         const text = await page.locator('main#main-content').innerText();
         expect(text).not.toMatch(/\bL4\b/i);
       }
+
+      await page.goto('/nodes');
+      await expect(page.locator('main#main-content h1').first()).toBeVisible();
+      await expect(page.getByRole('columnheader', { name: 'Transport' })).toBeVisible();
+      await expect(
+        page.locator('tr', { hasText: haproxyNode.name }).getByTestId('node-transport-l4'),
+      ).toContainText('L4 · passthrough');
+      await expect(
+        page.locator('tr', { hasText: baseline.node.name }).getByTestId('node-transport-client'),
+      ).toContainText('client');
+      await expect(
+        page.locator('tr', { hasText: baseline.node.name }).getByTestId('node-transport-transit'),
+      ).toContainText('transit');
+      const nodesText = await page.locator('main#main-content').innerText();
+      expect(nodesText).not.toMatch(/\bmanaged\b/i);
 
       // Centered 32x32 CloseButton in CommandPalette & NotificationsCenter
       await page.keyboard.press('Control+k');

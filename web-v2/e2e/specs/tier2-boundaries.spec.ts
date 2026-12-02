@@ -479,10 +479,10 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await expect(page.getByText('0 nodes', { exact: true })).toBeVisible();
     });
 
-    test('S03.B2 + Add Node CTA from empty overview navigates to /nodes', async ({ page, api, harness }) => {
+    test('S03.B2 Add Node CTA from empty overview navigates to /nodes', async ({ page, api, harness }) => {
       await attachAuthenticatedSession(page, api);
       await page.goto(`${harness.baseURL}/`);
-      await page.getByRole('button', { name: '+ Add Node' }).click();
+      await page.getByRole('button', { name: 'Add Node', exact: true }).first().click();
       await expect(page).toHaveURL(/\/nodes/);
     });
 
@@ -1543,7 +1543,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await expect(page.getByText('No users match current filters')).toBeVisible();
     });
 
-    test('S08.B5 expanding user with 0 subscriptions renders empty accordion state inside table', async ({
+    test('S08.B5 user with 0 subscriptions opens /users/:id showing empty subscriptions state', async ({
       page,
       api,
       harness,
@@ -1552,13 +1552,11 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/users`);
-      await page
-        .locator('tr', { hasText: user.username })
-        .getByRole('button', { name: 'Expand details' })
-        .click();
-      await expect(
-        page.locator('table').getByText(`No subscriptions created for ${user.username} yet.`),
-      ).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Expand details' })).toHaveCount(0);
+      await expect(page.locator('tr', { hasText: user.username })).toContainText('0 / 0 active');
+      await page.locator('tr', { hasText: user.username }).click();
+      await expect(page).toHaveURL(new RegExp(`/users/${user.id}$`));
+      await expect(page.getByRole('heading', { name: 'No subscriptions for this user' })).toBeVisible();
     });
   });
 
@@ -1900,11 +1898,11 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/alerts?tab=mutes`);
-      await page.getByRole('button', { name: '+ Create Mute' }).first().click();
+      await page.getByRole('button', { name: 'Create Mute', exact: true }).first().click();
       await selectRadixOption(page, page.locator('#mute-rule-id'), String(firstRule.id));
       await page.getByRole('radio', { name: 'Custom' }).click();
       await page.locator('#mute-duration-sec').fill('2592001');
-      await page.getByRole('button', { name: 'Create Mute', exact: true }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Create Mute', exact: true }).click();
 
       await expect(page.getByText(/2,592,000 seconds \(30 days\)/)).toBeVisible();
 
@@ -1923,8 +1921,8 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
     }) => {
       await attachAuthenticatedSession(page, api);
       await page.goto(`${harness.baseURL}/alerts?tab=mutes`);
-      await page.getByRole('button', { name: '+ Create Mute' }).first().click();
-      await page.getByRole('button', { name: 'Create Mute', exact: true }).click();
+      await page.getByRole('button', { name: 'Create Mute', exact: true }).first().click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Create Mute', exact: true }).click();
 
       await expect(
         page.getByText('Select at least one target: an alert rule, a node, or both.'),
@@ -2028,7 +2026,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/ip-lifecycle?tab=rotations`);
-      await page.getByRole('button', { name: '+ Plan Staged Rotation' }).first().click();
+      await page.getByRole('button', { name: 'Plan Staged Rotation', exact: true }).first().click();
       await selectRadixOption(page, page.locator('#plan-node-id'), String(node.id));
       await page.getByRole('button', { name: 'Create Rotation Plan' }).click();
 
@@ -2064,7 +2062,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/ip-lifecycle?tab=rotations`);
-      await page.getByRole('button', { name: '+ Plan Staged Rotation' }).first().click();
+      await page.getByRole('button', { name: 'Plan Staged Rotation', exact: true }).first().click();
       await selectRadixOption(page, page.locator('#plan-node-id'), String(node.id));
       await page.locator('#plan-new-ipv4').fill('198.51.100.21');
       await page.getByRole('button', { name: 'Create Rotation Plan' }).click();
