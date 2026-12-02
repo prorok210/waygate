@@ -51,7 +51,7 @@ All examples use synthetic RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.1
 
 - **Entry Point**: Authenticated landing on Cluster Overview `/` (`S03`), clicking the `TopPillNavBar` **Notifications** Bell button (with dynamic `<active_alerts_count>` badge when `> 0`) to open `Notifications Center`, or clicking `View all in Alerts ↗` (`S11`).
 - **Preconditions**: Valid admin session; `GET /api/v1/events/stream` open (or polling fallback active).
-- **Permissions / Confirmations**: Destructive node restart requires confirmation dialog; alert mute requires preset/reason drawer.
+- **Permissions / Confirmations**: Destructive node restart requires confirmation dialog; alert mute opens a centered `Dialog` (`Create Alert Mute`) for preset/reason selection.
 
 ### Step-by-Step Actions & Transitions
 1. **Initial Hydration (`S03` & `Notifications Center`)**:
@@ -98,7 +98,7 @@ All examples use synthetic RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.1
 
 ### Step-by-Step Actions & Transitions
 1. **Load Driver Catalog & Providers (`S04`)**:
-   - On drawer open, UI ensures `GET /api/v1/cores` (returns `xray` and `haproxy` specs, capabilities, default configs, field metadata) and `GET /api/v1/providers` are loaded.
+   - On centered **`Add Cluster Node` `Dialog`** (`size="lg"`, `740px`) open, UI ensures `GET /api/v1/cores` (returns `xray` and `haproxy` specs, capabilities, default configs, field metadata) and `GET /api/v1/providers` are loaded.
 2. **Basic Node Onboarding (`S04`)**:
    - Operator picks `core_type` (`xray` or `haproxy`), enters `name` (`edge-fra-01`), `agent_addr` (`https://10.250.0.11:9223`), `public_ipv4` (`198.51.100.20`), optional `public_ipv6` (`2001:db8::20`), `public_domain` (`fra01.example.com`), `wg_ip` (`10.250.0.11`), ports (`direct_port: 8443`, `transit_port: 8444`), and optional `ip_provider_id`/`dns_provider_id` + non-secret metadata.
    - If `core_type === "xray"`: Operator clicks **Generate REALITY Keypair** → `POST /api/v1/nodes/reality-keygen` `{}` populates `reality_private_key` (write-only), `reality_public_key`, and `reality_short_id` (16 hex chars). Operator selects `reality_mode` (`self_steal` or `external`) and transport (`xhttp` or `vision`; if extended transport `ws`/`grpc`/`httpupgrade` is desired, UI notes it applies in step 3 via Core Config).
@@ -139,7 +139,7 @@ All examples use synthetic RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.1
 
 ## Flow 4 — Multi-Hop Chains Inventory, `Probe All`, Dedicated Chain Detail Canvas & Fail-Closed Reconcile (`S06` → `S06c`)
 
-- **Entry Point**: Chains `/chains` (`S06`), clicking any chain row to open **`S06c · Chain Detail`** (`/chains/:id`), or clicking `+ Create Chain` to open `/chains/new` (`S06c` in creation mode).
+- **Entry Point**: Chains `/chains` (`S06`), clicking any chain row to open **`S06c · Chain Detail`** (`/chains/:id`), or clicking `Create Chain` (single `<Plus />` icon) to open `/chains/new` (`S06c` in creation mode).
 - **Preconditions**: At least one enabled `xray` node with public IPv4/IPv6; optional `haproxy` relay nodes and external gateways (`S07`).
 - **Permissions / Confirmations**: Creating/editing an enabled chain reconciles affected nodes immediately; confirmation notes live reload across involved nodes.
 
@@ -177,27 +177,27 @@ All examples use synthetic RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.1
 
 ---
 
-## Flow 5 — User & Expandable Nested Subscription Provisioning, Chain Assignment & Delivery Drawer (`S08` / `S09` / `S10`)
+## Flow 5 — Users Directory, User Detail & Subscriptions Delivery (`S08` / `S09` / `S10`)
 
-- **Entry Point**: Unified **Users & Subscriptions** view `/users` (`S08` / `S10`), User Detail `/users/:id` (`S09`), or direct/filtered `/subscriptions` (`S10`).
+- **Entry Point**: **Users** directory `/users` (`S08`), User Detail `/users/:id` (`S09`), or **Subscriptions** `/subscriptions` (`S10`).
 - **Preconditions**: At least one enabled chain exists (for active delivery).
 - **Permissions / Confirmations**: Token rotation invalidates old subscription URLs immediately (requires confirmation); deleting user cascades to all subscriptions and syncs Xray.
 
 ### Step-by-Step Actions & Transitions
 1. **Create User with Initial Subscription (`S08`)**:
-   - Operator clicks **New User**, enters `username` (`alice.ops`), `display_name` (`Alice`), `telegram_id` (`100020003`), and toggles **Create initial subscription** (`name: "laptop-main"`, `traffic_limit_bytes: 100 GiB`, `traffic_reset_strategy: "month"`, `expire_at`, `chain_ids: [1, 2]`).
+   - Operator clicks the single **`New User`** primary CTA (opens centered `Dialog`, `size="md"`, `560px`; zero duplicate low-count CTA), enters `username` (`alice.ops`), `display_name` (`Alice`), `telegram_id` (`100020003`), and toggles **Create initial subscription** (`name: "laptop-main"`, `traffic_limit_bytes: 100 GiB`, `traffic_reset_strategy: "month"`, `expire_at`, `chain_ids: [1, 2]`).
    - UI calls `POST /api/v1/users` (`201 Created`), automatically syncing Xray nodes.
-2. **Expand Nested Subscriptions Under User Row (`S08` / `S10`)**:
-   - On `/users`, each User row displays a **Per-Subscription IP Activity summary (`IP — subscription`)** rather than a single flat `Online IP`. Clicking a User row (`▸`/`▾` chevron) loads and expands that user's **Nested Subscriptions** panel directly beneath the user row (on mobile `390×844`, expands the accordion user card).
-   - Each nested subscription row displays: subscription `name` (`laptop-main`), `StatusBadge` (`active` | `disabled` | `expired` | `limited`), quota readout + `SegmentedQuotaBar` (or explicit `"Unlimited"` pill when `traffic_limit_bytes === 0`), `expire_at`, multi-chip **`Online IPs`** list (supporting one or multiple simultaneous IPs cleanly), linked chain count/chips (`eu-relay-exit`, `us-direct`), and row actions: **`Delivery / QR`**, **`Rotate Token`**, **`Edit`**, plus **`+ Add Subscription`** in the nested header.
-   - Clicking **`Edit`** (or navigating to `/users/:id` `S09` / `/subscriptions` `S10`) opens the subscription editor calling `GET /api/v1/subscriptions/{id}` (live quota/expiry re-evaluation), showing `chains[]` with `chain_name`, `chain_label`, per-link `client_uuid` (noting shared `(entry_node, effective_entry_port)` UUIDs), and allowing limit/expiry/`reset_traffic: true` updates via `PATCH /api/v1/subscriptions/{id}`.
-3. **Open `480px` Subscription Delivery Drawer & QR (`S08` / `S10`)**:
-   - Clicking **`Delivery / QR`** on any nested subscription row (or on `/subscriptions`) calls `GET /api/v1/subscriptions/{id}/subscription` and opens the **`480px` right Subscription Delivery Drawer** (`100vw` delivery sheet on mobile `390×844`).
+2. **Inspect User Detail & Owned Subscriptions (`S08` → `S09` & `S10`)**:
+   - On `/users`, each User row displays a **Per-Subscription IP Activity summary (`IP — subscription`)** with **zero inline `>` accordion chevrons**. Clicking any User row navigates directly to **`/users/:id` (`S09`)**, showing user metadata, per-subscription `IP Activity Log`, and the full Owned Subscriptions table. Row actions (`Add Subscription`, `Edit`) open centered `Dialog` forms.
+   - On **`/subscriptions` (`S10`)** and `S09`, each subscription row displays: subscription `name` (`laptop-main`), `StatusBadge` (`active` | `disabled` | `expired` | `limited`), quota readout + `SegmentedQuotaBar` (or explicit `"Unlimited"` pill when `traffic_limit_bytes === 0`), `expire_at`, **`N chains` violet pill** whose hover/focus **`HoverCard` popover (`Bound Chains`)** lists clickable links to `/chains/:id` and truncated 8-char `client_uuid`s (`0 chains` renders a muted pill), multi-chip **`Online IPs`** list, and row actions: **`Delivery / QR`**, **`Rotate Token`**, **`Edit`** (centered `Dialog`).
+   - Clicking **`Edit`** opens the centered `SubscriptionForm` `Dialog`, calling `GET /api/v1/subscriptions/{id}` (live quota/expiry re-evaluation), showing `chains[]` with `chain_name`, `chain_label`, per-link `client_uuid` (noting shared `(entry_node, effective_entry_port)` UUIDs), and allowing limit/expiry/`reset_traffic: true` updates via `PATCH /api/v1/subscriptions/{id}`.
+3. **Open `480px` Read-Only Subscription Delivery Drawer & QR (`S09` / `S10`)**:
+   - Clicking **`Delivery / QR`** calls `GET /api/v1/subscriptions/{id}/subscription` and opens the **`480px` right Subscription Delivery `Drawer`** (`100vw` delivery sheet on mobile `390×844`).
    - Drawer displays:
      - Inline white-backed `qr_svg` (`#FFFFFF` container) and copyable `sub_url` (e.g., `https://sub.example.com/sub/<token>`).
      - Format tabs for the 5 preview payloads returned by API: `VLESS`, `sing-box`, `Clash`, `HTML`, `JSON` — plus quick copy links and note for `?format=xray` and `?format=xray-json` (for clients requesting raw Xray JSON from `sub_listen`).
-4. **Rotate Subscription Token (`S08` / `S10`)**:
-   - If a link leaks, operator clicks **Rotate Token** (in the nested subscription row or inside the Delivery Drawer) → confirms modal explaining that the old `sub_url` stops working immediately while existing `vless_uuid`/`client_uuid` tunnel credentials remain intact → `POST /api/v1/subscriptions/{id}/rotate-token` → refreshes `sub_url` and `qr_svg`.
+4. **Rotate Subscription Token (`S09` / `S10`)**:
+   - If a link leaks, operator clicks **Rotate Token** (in the subscription row or inside the Delivery Drawer) → confirms `ConfirmDialog` explaining that the old `sub_url` stops working immediately while existing `vless_uuid`/`client_uuid` tunnel credentials remain intact → `POST /api/v1/subscriptions/{id}/rotate-token` → refreshes `sub_url` and `qr_svg`.
 
 ### Exact API Calls
 - `GET /api/v1/users`, `POST /api/v1/users`, `GET/PATCH/DELETE /api/v1/users/{id}`
@@ -222,7 +222,7 @@ All examples use synthetic RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.1
 1. **Inspect IP Health (`S12?tab=checks`)**:
    - Operator reviews `GET /api/v1/ip/checks` or clicks **Run IP Checks** (`POST /api/v1/ip/checks/run` `{node_id}`) and sees `edge-fra-01` (`198.51.100.20:8443`) failing (`ok: false`).
 2. **Step 1 — Plan (`POST /api/v1/ip/rotations/plan`)**:
-   - Operator clicks **New Staged Rotation**, selects `node_id`, optional `provider_id`/`dns_provider_id`, `allocate_ipv4: true` (or manual `new_ipv4: "198.51.100.44"`), and `domain` (`fra01.example.com`).
+   - Operator clicks **`Plan Staged Rotation`** (single-icon button, opening centered `Dialog` `size="lg"`), selects `node_id`, optional `provider_id`/`dns_provider_id`, `allocate_ipv4: true` (or manual `new_ipv4: "198.51.100.44"`), and `domain` (`fra01.example.com`).
    - API returns `IPRotationDTO` in state `planned` (`201 Created`), populating `plan` and `rollback` snapshots.
 3. **Step 2 — Gate (`POST /api/v1/ip/rotations/{id}/gate`)**:
    - Operator reviews planned changes and clicks **Run Gate Check**.
@@ -263,7 +263,7 @@ All examples use synthetic RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.1
    - In Node Detail (`S05`), operator selects `ip_provider_id` / `dns_provider_id` and non-secret `ip_provider_meta` / `dns_provider_meta` (e.g., `server_id`, `record_name`) → `PATCH /api/v1/nodes/{id}`.
 4. **Rotate Provider Credentials (Workaround for missing `PATCH /providers/{id}`) (`S13`)**:
    - Operator clicks **Rotate Credentials** on an existing provider row (e.g., `cf-main`, ID `1`).
-   - Guided 3-step drawer launches:
+   - Guided 3-step centered `Dialog` (`size="md"`) launches:
      1. **Create Replacement**: Pre-fills `kind` and new `name` (`cf-main-2026-12`), prompts for fresh secret values (`POST /api/v1/providers` → new ID `4`).
      2. **Rebind Nodes**: Queries `GET /api/v1/nodes`, lists all nodes referencing ID `1` (`ip_provider_id === 1` or `dns_provider_id === 1`), and runs `PATCH /api/v1/nodes/{nodeId}` with the new ID `4` (preserving `*_meta`).
      3. **Retire Old Provider**: Prompts confirmation and calls `DELETE /api/v1/providers/1`.

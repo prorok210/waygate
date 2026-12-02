@@ -169,25 +169,24 @@ To avoid picking the first plausible dark dashboard—and to respond directly to
   - **Primary Accent & Gradient Family:** Electric Violet / Lavender (`#7B61FF` / `#8B6EFF` / `#9D86FF`), with `#5B40DF → #6D4FF2` primary CTA pill gradients (`5.18:1–6.47:1` against `#FFFFFF`).
   - **Secondary Telemetry Accents:** Mint-Teal (`#4FD1C5`) and Soft Orchid (`#D67BE8`) for dual-series area charts, ring gauges, and multi-hop protocol differentiation, plus Emerald (`#34D399`), Amber (`#FBBF24`), Coral-Crimson (`#F87171`), and Info Blue (`#60A5FA`).
 - **Spatial Architecture & Layout Grammar:**
-  - **Expandable Floating Left Sidebar (`FloatingIconRail` — Sole Section Navigation):** `64px` collapsed icon rail ↔ `220px` expanded full-label sidebar (`20px` radius, `rgba(255,255,255,0.08)` rim, explicit Expand/Collapse toggle persisted in `localStorage` `waygate.sidebar.expanded`; brand `W` navigates to `/`) + **Clean Top Header Bar (`60px` `TopPillNavBar` — Zero Duplicate Section Nav):** compact `waygate` mark (`Link` to `/`), `Search ⌘K`, conditional `ActiveRotationChip`, `LiveStatusPill` (`Live / Pause`), `LangSwitcher` (`EN | RU`), `Notifications` Bell triggering `Notifications Center`, and `Admin` chip + **Asymmetric 12-Column Clickable Bento Grid** (`16px`–`20px` gutters, `max-width: 1600px`).
+  - **Expandable Floating Left Sidebar (`FloatingIconRail` — Sole Section Navigation & Single Desktop Brand Home):** `64px` collapsed icon rail (`W` mark) ↔ `220px` expanded full-label sidebar (`W waygate` mark, `20px` radius, `rgba(255,255,255,0.08)` rim, persisted in `localStorage` `waygate.sidebar.expanded`; brand always navigates to `/`, bottom toggle removed) + **Clean Top Header Bar (`60px` `TopPillNavBar` — Zero Duplicate Desktop Logo or Section Nav):** prominent top-left bordered Expand/Collapse sidebar toggle (`hidden md:inline-flex`, `PanelLeft` + `Expand`/`Collapse` + chevron; mobile `<768px` top bar retains compact `waygate` brand mark), `Search ⌘K`, conditional `ActiveRotationChip`, `LiveStatusPill` (`Live / Pause`), `LangSwitcher` (`EN | RU`), `Notifications` Bell triggering `Notifications Center`, and `Admin` chip + **Asymmetric 12-Column Clickable Bento Grid** (`16px`–`20px` gutters, `max-width: 1600px`).
 
 ```text
 +------+-----------------------------------------------------------------------+
-| [W]  | [WG] waygate  [Search ⌘K]  [Live | Pause] [EN|RU] [Bell N] [ops-admin]|
+| [W]  | [Expand >]  [Search ⌘K]   [Live | Pause] [EN|RU] [Bell N] [ops-admin] |
 +------+-----------------------------------------------------------------------+
-| (Ov) | Cluster Overview                   [Run IP Checks]  [+ Add Node]      |
+| (Ov) | Cluster Overview                   [Run IP Checks]  [Add Node]        |
 | ---- | +------------------+------------------+--------------+--------------+ |
 | [Nd] | | Active Nodes     | Cluster Thruput  | Total Traffic| Active Subs  | |
 | [Gw] | |  Needs Attention |  RX / TX Mbps    |  1.42 TiB    |  Alerts (1)  | |
 | [Pr] | +------------------+------------------+--------------+--------------+ |
-| ---- | | Single-Node Telemetry [Node v] [1h|6h|24h|7d] | Fleet Core Split  | |
-| [Ch] | |  Window Avg + Area Plot                       |  Nodes Only Ring  | |
-| ---- | +-----------------------------------------------+-------------------+ |
-| [Us] | | Live Fleet (clickable rows + last_error) | Recent Alerts & Audit  | |
-| ---- | |  edge-eu-01  192.0.2.10   In Sync  12ms  |  Firing + Resolved     | |
-| [Al] | |  exit-us-03  203.0.113.77 Error: timeout |  Recent Audit Activity | |
-| [>>] | +------------------------------------------+------------------------+ |
-+------+-----------------------------------------------------------------------+
+| ---- | | Cluster Telemetry [All Nodes v] [1h|6h|24h|7d] | Fleet Core Split   | |
+| [Ch] | |  Full-Width Edge-to-Edge Plot + Window Avg     |  Nodes Only Ring   | |
+| ---- | +------------------------------------------------+--------------------+ |
+| [Us] | | Live Fleet (clickable rows + last_error) | Recent Alerts & Audit    | |
+| ---- | |  edge-eu-01  192.0.2.10   In Sync  12ms  |  Firing + Resolved       | |
+| [Al] | |  exit-us-03  203.0.113.77 Error: timeout |  Recent Audit Activity   | |
++------+--------------------------------------------+--------------------------+
 ```
 
 - **Typography Pairing:** **`Space Grotesk`** (OFL, `600` / `700`) for the `waygate` logo wordmark, `H1` & `H2` headings, and split-weight KPI numerals (`#F8FAFC` integer + `#8B8FA3` unit/decimal); **`Quicksand`** (OFL, `400`, `500`, `600`, `700`) for body copy, page/section subtitles, navigation, buttons, tabs, form labels, and tables (never use `--font-mono` for descriptive page subtitles); **`JetBrains Mono`** (OFL, `400`, `500`, `tabular-nums`, `zero` slashed zero) strictly for IPv4/IPv6/wg0 addresses, ports, UUIDs, SHA-256 hashes, RTTs, byte counters, and Xray/HAProxy configs.
@@ -304,8 +303,8 @@ All colors use `color-scheme: dark` and are exposed to Tailwind v4 via `@theme` 
   - `20px` (`--radius-xl`): Hero bento cards (`SubscriptionDeliveryCard`, `TelemetryChart` hero) and the `64px` floating left icon rail capsule.
   - `9999px` (`--radius-pill`): Pill buttons, tab/segmented pills, `StatusBadge` pills, circular quick-action buttons, segmented progress bars, chart tooltip pills.
 - **Shell Geometry (`>= 1280px` Desktop):**
-  - **Expandable Floating Left Sidebar (`FloatingIconRail`, `64px` collapsed ↔ `220px` expanded):** `12px` inset from left/top/bottom (`20px` radius, `#0E0E15`, `1px solid rgba(255,255,255,0.08)`), explicit Expand/Collapse toggle persisted in `localStorage` (`waygate.sidebar.expanded`); brand `W` navigates to `/`.
-  - **Clean Top Header Bar (`TopPillNavBar`, `60px` height):** Compact `waygate` mark (`Link` to `/`) + `Search ⌘K` + conditional `ActiveRotationChip` + `LiveStatusPill` (`Live / Pause`) + `LangSwitcher` (`EN | RU`) + `Notifications` Bell (dynamic count badge when `> 0`) + `Admin` profile pill. Zero active-section pill or top sub-nav duplication.
+  - **Expandable Floating Left Sidebar (`FloatingIconRail`, `64px` collapsed `W` ↔ `220px` expanded `W waygate`):** `12px` inset from left/top/bottom (`20px` radius, `#0E0E15`, `1px solid rgba(255,255,255,0.08)`), **single desktop brand logo home** (brand `W`/`W waygate` navigates to `/`; bottom toggle removed; persisted in `localStorage` `waygate.sidebar.expanded`).
+  - **Clean Top Header Bar (`TopPillNavBar`, `60px` height):** Prominent top-left bordered Expand/Collapse sidebar toggle (`hidden md:inline-flex`, zero duplicate desktop logo; mobile `<768px` top bar retains compact `waygate` brand) + `Search ⌘K` + conditional `ActiveRotationChip` + `LiveStatusPill` (`Live / Pause`) + `LangSwitcher` (`EN | RU`) + `Notifications` Bell (dynamic count badge when `> 0`) + `Admin` profile pill. Zero active-section pill or top sub-nav duplication.
   - **Asymmetric 12-Col Bento Grid:** `16px`–`20px` gutters, `24px` outer workspace padding (`max-width: 1600px`).
 - **Elevation & Focus:** Resting bento cards use surface contrast + `1px` hairline/gradient rims (`--shadow-none`); floating overlays (`Drawer`, `Dialog`, chart tooltip pill) use `0 16px 40px rgba(0, 0, 0, 0.68)` + `1px solid rgba(255,255,255,0.14)`. All interactive controls — including dropdown and radix menu items — display a visible `2px solid #9D86FF` (`2px` offset) `:focus-visible` ring.
 
@@ -365,7 +364,7 @@ The FigCraft Doc 1 (`waygate-redesign`) tokens, Brand Logo Spec, typography, vec
    - Reference line and tooltip deltas compare against **`Window Avg`** (mean of the points returned for the selected range) rather than a fabricated historical baseline.
    - `24h` and `7d` X-axis labels include dates (`MM-DD HH:mm`) so start and end ticks never collide.
 2. **Single Primary CTA, Whole-Card Clickability & Always-Visible Inline Filters (`SubHeaderStrip`, `KPICard`, `Select`):**
-   - Each page header and active form allows **at most one `Primary` gradient CTA** (`+ Add Node`, `+ Create Chain`, `Save & Apply`). `Run IP Checks`, `Probe All`, `Sync`, `Restart`, `Edit`, and `Probe Chain` use `Secondary` or `Ghost` tiers.
+   - Each page header and active form allows **at most one `Primary` gradient CTA** (`Add Node`, `Create Chain`, `Save & Apply` — single `<Plus />` or action icon, zero leading `+ ` text). `Run IP Checks`, `Probe All`, `Sync`, `Restart`, `Edit`, and `Probe Chain` use `Secondary` or `Ghost` tiers.
    - **Whole-card clickability:** Navigable KPI cards, overview panels, and node rows/cards are directly clickable (subtle border/surface hover lift + `:focus-visible` ring), removing tiny `↗` arrow buttons where the whole card navigates.
    - **Clean inline filters & custom `Select`:** Toggleable `Filters (N)` header buttons are replaced with compact, always-visible inline filter strips (search input + status pills + tokenized Radix `Select` + conditional `Reset` ghost button only when active).
 3. **Structured Bento Density (`InsetMiniTile`, `ProportionalBar`, `TwoLineEntityCell`):**

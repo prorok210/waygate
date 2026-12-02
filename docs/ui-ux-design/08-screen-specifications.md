@@ -1,6 +1,6 @@
 # 08 — Screen Specifications
 
-**Design Direction:** Direction D — Dark Obsidian Bento (expandable `FloatingIconRail` `64px` collapsed ↔ `220px` expanded persisted in `localStorage` `waygate.sidebar.expanded` as sole section navigation with brand `W` → `/`; clean `60px` sticky `TopPillNavBar` with compact `waygate` mark, `Search ⌘K`, `ActiveRotationChip`, interactive `LiveStatusPill`, `LangSwitcher` (`EN | RU`), `Notifications` Bell with dynamic `<active_alerts_count>` badge opening `Notifications Center`, and `Admin` chip — zero duplicate top navigation; `#07070A` canvas; `#111118`–`#171721` clickable bento panels; `#0D0D14` flat input/diff wells; custom tokenized Radix `Select`; strict `0/8/12/16/20/9999px` radii; `Space Grotesk` headings + `Quicksand` UI & subtitles + `JetBrains Mono` data)  
+**Design Direction:** Direction D — Dark Obsidian Bento (expandable `FloatingIconRail` `64px` collapsed `W` ↔ `220px` expanded `W waygate`, sole desktop brand logo home & sole section navigation persisted in `localStorage` `waygate.sidebar.expanded`; clean `60px` sticky `TopPillNavBar` with prominent top-left bordered Expand/Collapse sidebar toggle `hidden md:inline-flex` and zero duplicate desktop logo [mobile `<768px` retains compact brand], `Search ⌘K`, `ActiveRotationChip`, interactive `LiveStatusPill`, `LangSwitcher` (`EN | RU`), `Notifications` Bell with dynamic `<active_alerts_count>` badge opening `Notifications Center`, and `Admin` chip — zero duplicate top navigation; `#07070A` canvas; `#111118`–`#171721` clickable bento panels; `#0D0D14` flat input/diff wells; custom tokenized Radix `Select` + `HoverCard`; single-icon CTAs with zero double `+`; uniform row hover across sticky table columns; centered `Dialog` for all create/edit forms vs right-side `Drawer` for read-only inspection/delivery; strict `0/8/12/16/20/9999px` radii; `Space Grotesk` headings + `Quicksand` UI & subtitles + `JetBrains Mono` data)  
 **Localization:** Bilingual **EN / RU** via `I18nProvider` and `LangSwitcher` (examples below shown in English).  
 **Synthetic Specimen Policy:** All specimen values use RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`), RFC 3849 (`2001:db8::/32`), ULA (`fd00:db8::/48`), RFC 1918 (`10.250.0.0/24`), and `example.com` only.
 
@@ -10,9 +10,8 @@
 
 ### 0.1 Global Authenticated Shell (`S03`–`S17` Shared Frame & `Notifications Center`)
 - **Desktop (`1440×900`, `>= 1280px`):**
-  - **`FloatingIconRail` (`64px` collapsed ↔ `220px` expanded floating sidebar, `12px` outer inset, `20px` radius, `--bg-rail` `#0E0E15`, `1px solid rgba(255,255,255,0.08)` — Sole Section Navigation):**
-    - **Brand `W` Mark (`<Link to="/">`):** Top brand monogram always navigates to Cluster Overview (`/`).
-    - **Explicit Expand / Collapse Sidebar Toggle:** Always-visible button (`aria-expanded`, localized `Expand sidebar` / `Collapse sidebar` / `Развернуть меню` / `Свернуть меню`) toggling between `64px` icon rail and `220px` full-label sidebar, persisted in `localStorage` under `waygate.sidebar.expanded`.
+  - **`FloatingIconRail` (`64px` collapsed ↔ `220px` expanded floating sidebar, `12px` outer inset, `20px` radius, `--bg-rail` `#0E0E15`, `1px solid rgba(255,255,255,0.08)` — Sole Section Navigation & Single Desktop Brand Home):**
+    - **Single Desktop Brand Mark (`<Link to="/">`):** Renders `W` when collapsed (`64px`) and `W waygate` when expanded (`220px`), navigating directly to Cluster Overview (`/`). Bottom expand/collapse toggle removed (moved to top-left of `TopPillNavBar`).
     - Grouped `40×40px` pill targets (full-width icon+label rows when expanded, `9999px` radius, `20×20` vector icons, hover/focus tooltips when collapsed, `aria-current="page"`) matching the **6 top-level sections** in `04-information-architecture.md`:
       1. *Overview:* `Overview` (`S03`, `/`)
       2. *Infrastructure:* `Nodes` (`S04`/`S05`, `/nodes`), `Gateways` (`S07`, `/gateways`), `Providers` (`S13`, `/providers`) *(standalone `/cores` removed in Round 2; per-node core lives in `S05`, global templates in `S17?tab=core`)*
@@ -21,8 +20,10 @@
       5. *Operations:* `Alerts` (`S11`, `/alerts`, live numeric dot when `active_alerts_count > 0`), `IP Lifecycle` (`S12`, `/ip-lifecycle`), `Audit Log` (`S14`, `/audit`)
       6. *System (bottom-anchored):* `System Settings` (`S17`, `/settings`), `Admin Accounts` (`S16`, `/settings/admins`), `Account Security` (`S15`, `/account`)
     - Active route pill uses `--btn-primary-bg` (`#5B40DF → #6D4FF2`) with `#FFFFFF` icon/label (`5.18:1–6.47:1` WCAG AA) and `--shadow-glow-cta`.
-  - **`TopPillNavBar` (`60px` sticky height, `--bg-rail` `#0E0E15` — Global Utilities Only, Zero Duplicate Section Nav):**
-    - **Left Slot:** Compact `waygate` horizontal lockup (`W-Ribbon` Brand Mark + `Space Grotesk` `waygate` wordmark, `<Link to="/">`). **Active-section context pill removed** so section navigation is never duplicated.
+  - **`TopPillNavBar` (`60px` sticky height, `--bg-rail` `#0E0E15` — Global Utilities & Top-Left Sidebar Toggle, Zero Duplicate Desktop Logo/Section Nav):**
+    - **Left Slot:**
+      - *Desktop/Tablet (`hidden md:inline-flex`):* Prominent bordered **Expand / Collapse Sidebar Toggle** (`data-testid="sidebar-toggle"`, `aria-expanded`, `PanelLeft` + localized `Expand` / `Collapse` on `lg+` + directional chevron), persisted in `localStorage` under `waygate.sidebar.expanded`. **No duplicate desktop brand logo** and **no active-section pill**.
+      - *Mobile (`md:hidden`):* Hamburger trigger + compact `waygate` horizontal lockup (`<Link to="/">`).
     - **Right Quick-Action Cluster (`8px` gap):**
       - **`Search ⌘K` Pill Trigger:** Recessed `#0D0D14` pill trigger (`9999px`) with `⌘K` keycap shortcut for quick navigation across nodes, chains, users, and alerts.
       - **`ActiveRotationChip`** *(conditional)*: Pill indicator rendered whenever an `ip_rotation` is non-terminal (`gated`, `cutting_over`, `verifying`, `rolling_back`), linking directly to `/ip-lifecycle?tab=rotations`.
@@ -38,9 +39,9 @@
     - **Mobile (`390×844`):** Modal bottom sheet (`100vw`, `16px` top radius, `aria-modal="true"`, focus trap, `>= 44×44px` tap targets).
     - **Content:** Header (`Notifications` + `<N> Active` pill when `N > 0` + `LiveStatusPill` + `Btn/Close` + shared `SegmentedControl` `All | Firing | System`), backend-grounded cards (`alert_events` / `alert_transition` SSE + `ip_rotations` / `node_status`), footer (`View all in Alerts ↗` → `S11` + `Notification Settings` → `S17?tab=telegram`), and empty state (`"All clear · No active alerts"`).
   - **Main Workspace Canvas (`flex: 1`, `max-width: 1600px`, `24px` outer padding, `16px`–`20px` bento card gap, asymmetric 12-column grid, `scroll-padding-top: 76px`).**
-  - **Contextual `Drawer` (`SlideOverInspector`, `480px` default / `560px` wide) & Centered `Dialog`:** Shared primitives in `src/common/ui/` enforcing `aria-modal="true"` and focus trap.
-- **Tablet (`1024×768`, `768px–1279px`):** Same `64px ↔ 220px` expandable `FloatingIconRail` + clean `60px` `TopPillNavBar` + `20px` outer padding + `8-col` bento grid (`16px` gap); `Drawer` opens at `480px` overlay (`max-width: calc(100vw - 80px)`).
-- **Mobile (`390×844`, `< 768px`):** `56px` compact top bar (`Menu` drawer button + concise screen title + SSE dot + `Notifications` Bell + Admin button) + `280px` slide-over nav drawer (6 sections + `LangSwitcher` + `LiveStatusPill`) + consistent 5-item quick-triage bottom bar (`Overview`, `Nodes`, `Chains`, `Alerts`, `More` for `Users`/`Settings`) with `>= 44×44px` tap targets; `1-col` bento stack (`12px` outer padding, `12px` gap); compact 2–3 line clickable summary cards for tables (`Name + Core + Status`), full-width search (`w-full sm:w-56`); `Drawer` expands to `100vw` sheet.
+  - **Centered `Dialog` (All Create/Edit Resource Forms & Confirmations) vs. Contextual Right `Drawer` (Read-Only Inspection & Delivery):** Shared primitives in `src/common/ui/` enforcing `aria-modal="true"`, focus trap, and deterministic z-index (`Dialog` `z-50`, `Select`/`HoverCard` portals `z-[60]`, `ConfirmDialog` `z-[70]`). All create/edit resource forms use centered `Dialog`; right `Drawer` (`480px`) is strictly for read-only inspection/alerts/delivery (`Notifications`, `Subscription Delivery`, `Alert Event`, `Audit Detail`).
+- **Tablet (`1024×768`, `768px–1279px`):** Same `64px ↔ 220px` expandable `FloatingIconRail` (single brand) + clean `60px` `TopPillNavBar` (top-left bordered toggle) + `20px` outer padding + `8-col` bento grid (`16px` gap); read-only `Drawer` opens at `480px` overlay (`max-width: calc(100vw - 80px)`).
+- **Mobile (`390×844`, `< 768px`):** `56px` compact top bar (`Menu` drawer button + compact `waygate` brand mark + SSE dot + `Notifications` Bell + Admin button) + `280px` slide-over nav drawer (6 sections + `LangSwitcher` + `LiveStatusPill`) + consistent 5-item quick-triage bottom bar (`Overview`, `Nodes`, `Chains`, `Alerts`, `More` for `Users`/`Settings`) with `>= 44×44px` tap targets; `1-col` bento stack (`12px` outer padding, `12px` gap); compact 2–3 line clickable summary cards for tables (`Name + Core + Status`), full-width search (`w-full sm:w-56`); `Drawer` expands to `100vw` sheet.
 
 ### 0.2 FigCraft Artboards vs. Shared-Kit Composed Screens
 - **FigCraft Doc 1 Artboards (see `README.md` for live frame IDs):**
@@ -151,7 +152,7 @@
    Authenticated Admin (`S03`–`S17` flat admin access) inside `AppShell` (`64px` `FloatingIconRail` + `60px` `TopPillNavBar`).
 3. **Layout & Information Hierarchy (Asymmetric 12-Col Bento Grid, `16px` gap)**
    - **Desktop (`1440×900`):**
-     1. **`SubHeaderStrip`:** Left: title `Cluster Overview` (`Display/24` `Space Grotesk`) and concise subtitle (`Body/14` `Quicksand`) — zero redundant 1-level breadcrumb or sub-context bar. Right pill controls (`8px` gap): `Run IP Checks` (`Button/Secondary`) and **`+ Add Node`** (sole `Button/Primary` CTA).
+     1. **`SubHeaderStrip`:** Left: title `Cluster Overview` (`Display/24` `Space Grotesk`) and concise subtitle (`Body/14` `Quicksand`) — zero redundant 1-level breadcrumb or sub-context bar. Right pill controls (`8px` gap): `Run IP Checks` (`Button/Secondary`) and **`Add Node`** (sole `Button/Primary` CTA with single `<Plus />` icon, no leading `+ ` in text, opening centered `AddNode` `Dialog`).
      2. **Bento Row 1 — Clickable Decoupled `KPICard` Strip (`5` cards across responsive grid, `16px` radius, flat `#111118`):**
         - **Whole-Card Clickability:** Every KPI card is clickable across its full surface (`to="/..."`, hover border/surface lift + `:focus-visible` ring), removing tiny `↗` arrow buttons.
         - **Card 1 — `Active Nodes` (clicks to `/nodes`):** Split-weight `<online> / <enabled>` + truthful 3-row breakdown (`Healthy`, **`Needs Attention`**, `Disabled`). Any enabled node with `!xray_up || last_error !== "" || apply_error` increments **`Needs Attention`** and flips the card/attention badge into warning/critical state (suppressing any `"All clear"` / `"All monitored services operating normally"` copy).
@@ -159,11 +160,11 @@
         - **Card 3 — `Total Traffic` (clicks to `/subscriptions`):** Cumulative `traffic_used_bytes` summed across subscriptions (e.g., `1.42 TiB` used) paired with quota summary (`2.50 TiB quota` or `Unlimited` count breakdown) from `GET /api/v1/subscriptions` / `GET /api/v1/users`.
         - **Card 4 — `Active Subscriptions` (clicks to `/subscriptions`):** Split-weight `<active_subscriptions> / <total_subscriptions>` + breakdown (`Active Users`, `Limited`, `Expired`).
         - **Card 5 — `Alerts & Attention` (clicks to `/alerts?tab=events`):** Dynamic `<active_alerts_count> Firing` + breakdown (`Critical`, `Warning`, `Recently Resolved`).
-        - *Decoupling Rule:* Clicking cluster KPI cards navigates to their domain view — they do **not** secretly rebind the single-node telemetry chart below.
+        - *Decoupling Rule:* Clicking cluster KPI cards navigates to their domain view — they do **not** secretly rebind the telemetry chart below.
      3. **Bento Row 2 (`span 8 + span 4`, `20px` / `16px` radii):**
-        - **Left (`span 8`) — Unified Single-Node `TelemetryChart` (`#111118`, `20px` radius):**
-          - Header: `Node Telemetry` (`Heading/16` `Space Grotesk`, clicking node title/link opens `/nodes/:selectedId?tab=overview`), explicit tokenized Radix **`Select`** Node Selector (defaults to first healthy node), metric `Tabs` (`CPU % | Net Throughput | Active Users | RAM`), and **top-right `SegmentedControl` range switcher (`1h | 6h | 24h | 7d`)**.
-          - Smooth SVG area chart with honest **`Window Avg`** horizontal dashed reference line computed strictly from the returned window points (never `"24h Baseline"`), non-colliding X-axis timestamps (`HH:mm` on `1h`/`6h`, `MM-DD HH:mm` on `24h`/`7d`), and floating `#171721` tooltip comparing point value vs. `Window Avg`.
+        - **Left (`span 8`) — Unified `Cluster Telemetry` (`TelemetryChart`, `#111118`, `20px` radius):**
+          - Header: **`Cluster Telemetry`** (`Heading/16` `Space Grotesk`; shows `<node_name>` link to `/nodes/:selectedId?tab=overview` when filtered to an individual node), explicit tokenized Radix **`Select`** target selector defaulting to **`All Nodes (Cluster)`** (client-aggregated across all fleet nodes via fanned-out timeseries: summed `net_rx_bps`/`net_tx_bps`/`active_users`/`mem_used_bytes`/`mem_total_bytes` and averaged `cpu_pct`/`disk_used_pct`/`load1`) with every individual node selectable below, metric `Tabs` (`CPU % | Net Throughput | Active Users | RAM`), and **top-right `SegmentedControl` range switcher (`1h | 6h | 24h | 7d`)**.
+          - Responsive full-width edge-to-edge SVG area chart (`ResizeObserver`-driven width eliminating lateral whitespace) with honest **`Window Avg`** horizontal dashed reference line computed strictly from the returned window points (never `"24h Baseline"`), non-colliding X-axis timestamps (`HH:mm` on `1h`/`6h`, `MM-DD HH:mm` on `24h`/`7d`), and floating `#171721` tooltip comparing point value vs. `Window Avg`.
         - **Right (`span 4`) — Clickable Fleet Core Split (`RingGauge`, `#111118`, `16px` radius, whole card clicks to `/nodes`):**
           - SVG donut/ring counting **managed nodes only** (`Xray + HAProxy` — never adding external Gateways to the node fleet total), centered split-weight `<N> Nodes`, `ProportionalBar` strips (`Xray` / `HAProxy`), and nested `InsetMiniTile`s (`In Sync` | `Drifted / Error`).
      4. **Bento Row 3 (`5 + 4 + 3` Split, `16px` radii):**
@@ -175,7 +176,7 @@
         - **Right (`span 3`) — `Recent Audit Activity` (`RecentAuditCard`, `#111118`, `16px` radius, whole card clickable → `/audit`):**
           - Fetches `GET /api/v1/audit?limit=5`, rendering the 5 most recent operator actions (actor, color-coded action pill, `target_kind:target_id`, relative timestamp).
    - **Tablet (`1024×768`):** `64px ↔ 220px` expandable `FloatingIconRail` + clean `60px` `TopPillNavBar` + `8-col` bento grid (clickable KPI strip → `span 8` `TelemetryChart` → `span 4` `RingGauge` + `span 4` `Recent Audit Activity` → `span 8` `Live Fleet` → `span 8` `Recent Alert Transitions`).
-   - **Mobile (`390×844`):** `56px` compact top bar + `280px` nav drawer + 5-item quick-triage bar (`Overview`, `Nodes`, `Chains`, `Alerts`, `More`); `+ Add Node` stays cleanly positioned in the header row; `1-col` bento stack (clickable `KPICard`s incl. Total Traffic → `TelemetryChart` → `Live Fleet` compact 2–3 line clickable summary cards with verbatim `last_error` banner → `Recent Alert Transitions` → `Recent Audit Activity` → `RingGauge`), all interactive controls `>= 44×44px`.
+   - **Mobile (`390×844`):** `56px` compact top bar (retaining brand mark on mobile) + `280px` nav drawer + 5-item quick-triage bar (`Overview`, `Nodes`, `Chains`, `Alerts`, `More`); `Add Node` (single `<Plus />` icon) stays cleanly positioned in the header row; `1-col` bento stack (clickable `KPICard`s incl. Total Traffic → full-width `Cluster Telemetry` defaulting to `All Nodes` → `Live Fleet` compact 2–3 line clickable summary cards with verbatim `last_error` banner → `Recent Alert Transitions` → `Recent Audit Activity` → `RingGauge`), all interactive controls `>= 44×44px`.
 4. **Key Information Displayed**
    - Fleet KPIs from `MetricsSummaryResponse` + `NodeDTO[]` + `SubscriptionDTO[]` (`total_users`, `active_users`, `total_subscriptions`, `active_subscriptions`, cumulative `total_traffic_used_bytes`, `active_alerts_count`, `needs_attention_count`).
    - Synthetic Specimen Node Rows (`TwoLineEntityCell`):
@@ -185,15 +186,15 @@
    - Specimen Alerts: Firing + recently resolved transitions from `/api/v1/alerts/events?limit=15`.
    - Specimen Audit: Latest 5 entries from `/api/v1/audit?limit=5`.
 5. **Primary & Secondary Actions**
-   - **Primary:** `+ Add Node` → opens Node Onboarding `Drawer` (`S04`).
-   - **Secondary:** `Run IP Checks` (`POST /api/v1/ip/checks/run`); Click any KPI card / overview panel / `Live Fleet` node row to navigate directly; `Mute 1h` (`POST /api/v1/alerts/mutes`); row `Sync` (`POST /nodes/{id}/sync`) and `Restart` (`POST /nodes/{id}/restart`, `ConfirmDialog`); switch `TelemetryChart` node (Radix `Select`), metric tab, or range (`1h`–`7d`).
+   - **Primary:** `Add Node` (single `<Plus />` icon) → opens centered `Add Cluster Node` `Dialog` (`lg` `740px`).
+   - **Secondary:** `Run IP Checks` (`POST /api/v1/ip/checks/run`); Click any KPI card / overview panel / `Live Fleet` node row to navigate directly; `Mute 1h` (`POST /api/v1/alerts/mutes`); row `Sync` (`POST /nodes/{id}/sync`) and `Restart` (`POST /nodes/{id}/restart`, `ConfirmDialog`); switch `TelemetryChart` between `All Nodes (Cluster)` aggregate and any individual node (Radix `Select`), metric tab, or range (`1h`–`7d`).
 6. **Required Design System Components**
    `AppShell`, `NotificationsCenter`, `SubHeaderStrip`, clickable `KPICard`, `Select` (Radix), `InsetMiniTile`, `ProportionalBar`, unified `TelemetryChart`, `RingGauge`, `RecentAuditCard`, `DataTable`, `StatusBadge`, `Button` (`Primary`, `Secondary`, `Ghost`, `IconOnly`), `ConfirmDialog`, `LiveStatusPill`, `LangSwitcher`.
 7. **Backend Data & Exact API Operations**
    - `GET /api/v1/metrics/summary` → `MetricsSummaryResponse`
    - `GET /api/v1/nodes` → `ListEnvelope[NodeDTO]`
    - `GET /api/v1/subscriptions` → `ListEnvelope[SubscriptionDTO]` (cumulative `traffic_used_bytes` for **Total Traffic** card)
-   - `GET /api/v1/metrics/timeseries?node_id={id}&range=1h|6h|24h|7d` → `MetricsTimeseriesResponse`
+   - `GET /api/v1/metrics/timeseries?node_id={id}&range=1h|6h|24h|7d` → `MetricsTimeseriesResponse` (fanned out via `useQueries` for client-side `All Nodes (Cluster)` aggregation by default, or scoped to one selected `node_id`)
    - `GET /api/v1/alerts/events?limit=15` → `ListEnvelope[AlertEventDTO]` (firing + resolved)
    - `GET /api/v1/audit?limit=5` → `ListEnvelope[AuditDTO]`
    - `GET /api/v1/events/stream` (`metric_tick`, `node_status`, `alert_transition`)
@@ -215,27 +216,27 @@
    Authenticated Admin inside `AppShell` (`Infrastructure` section active in `FloatingIconRail`).
 3. **Layout & Information Hierarchy**
    - **Desktop (`1440×900`):**
-     - **`SubHeaderStrip`:** Clean top-level header (`Nodes` `Display/24` `Space Grotesk` + subtitle `Body/14` `Quicksand`) with sole Primary CTA **`+ Add Node`** — zero redundant `InfraSubContext` bar, zero 1-level breadcrumb, and zero toggleable `Filters` header button.
+     - **`SubHeaderStrip`:** Clean top-level header (`Nodes` `Display/24` `Space Grotesk` + subtitle `Body/14` `Quicksand`) with sole Primary CTA **`Add Node`** (single `<Plus />` icon, zero leading `+ ` text) — zero redundant `InfraSubContext` bar, zero 1-level breadcrumb, and zero toggleable `Filters` header button.
      - **Always-Visible Inline Filter Strip:** Compact search input (`w-full sm:w-56`, `#0D0D14`), `SegmentedControl` status filter (`All` | `Enabled` | `Disabled` mapped to `?enabled=`), tokenized custom Radix `Select` core filter (`All Cores` | `Xray` | `HAProxy`), and conditional `Reset` ghost button (rendered only when active).
-     - **Inventory `DataTable` (`16px` `#111118` bento container):** **Whole-row clickable** (clicking anywhere on a row navigates directly to `/nodes/:id` without a tiny `↗` arrow button; row action buttons stop propagation). Columns: `Node Name & Domain`, `Core`, `Agent (mTLS)`, `Public IPv4 / IPv6`, `Transport / Ports`, `Providers`, `State & Sync`, `Actions`. Nodes with `last_error` display an error indicator and tooltip/sub-line.
-     - **Onboarding `Drawer` (`520px` right drawer on `+ Add Node`):**
-       - Section 1: Core Driver & Identity (`core_type` tokenized Radix `Select` from `/api/v1/cores`: `xray` or `haproxy`; `name`, `agent_addr`, `wg_ip`, `enabled`).
+     - **Inventory `DataTable` (`16px` `#111118` bento container):** **Whole-row clickable** with **uniform row hover** across sticky first, middle, and sticky last columns (`tr.group` + `group-hover:bg-elevated-hover`). Columns: `Node`, `Core`, `Endpoints`, `Health`, **`Transport`** (renamed from `Mode`, rendering `NodeTransportBadges`: legacy-style key-value pills **`client xhttp`** / **`client vision`** + **`transit xhttp`** / **`transit vision`** for Xray, or **`L4 · passthrough`** for HAProxy; NEVER renders `managed` noise, showing amber **`template`** or **`raw`** pill only when overridden), `Actions`. Nodes with `last_error` display an error indicator and tooltip/sub-line.
+     - **Onboarding Centered `Dialog` (`size="lg"`, `740px` centered modal on `Add Node` — NOT a side drawer):**
+       - Section 1: Core Driver & Identity (`core_type` tokenized Radix `Select` at `z-[60]` from `/api/v1/cores`: `xray` or `haproxy`; `name`, `agent_addr`, `wg_ip`, `enabled`).
        - Section 2: Public Addressing (`public_ipv4`, `public_ipv6`, `publish_ipv6`, `public_domain`, `host_label_base`).
        - Section 3 (Xray only): REALITY & Ports (`direct_port: 8443`, `transit_port: 8444`, `cover_tls_port: 9443`, `exit_sni_mux`, `reality_mode: self_steal|external`, `reality_sni`, `reality_dest`, `client_transport: xhttp|vision` with info note for `ws/grpc/httpupgrade` via `S05?tab=config`, `transit_transport: xhttp|vision`, plus **Generate REALITY Keypair** `Secondary` CTA calling `POST /nodes/reality-keygen`).
        - Section 4: Provider Binding (`ip_provider_id`, `ip_provider_meta`, `dns_provider_id`, `dns_provider_meta`).
-   - **Tablet (`1024×768`):** `64px ↔ 220px` `FloatingIconRail`; horizontal scroll inside table frame with sticky `Node Name` and pinned `Actions` column; `480px` onboarding `Drawer`.
-   - **Mobile (`390×844`):** Full-width search (`w-full`) + `>= 44px` inline filter pills; **compact 2–3 line clickable summary cards** (`Name + Core + Status` on line 1, `Public IPv4 : Port` on line 2, optional error sub-line; tapping anywhere on the card opens `/nodes/:id` — no tiny `↗` button needed, plus compact `>= 44px` `Sync` / overflow menu); `+ Add Node` opens `100vw` sheet.
+   - **Tablet (`1024×768`):** `64px ↔ 220px` `FloatingIconRail`; horizontal scroll inside table frame with sticky `Node` and pinned `Actions` column sharing uniform row hover; centered `Add Node` `Dialog`.
+   - **Mobile (`390×844`):** Full-width search (`w-full`) + `>= 44px` inline filter pills; **compact 2–3 line clickable summary cards** (`Name + Core + Status` on line 1, `Public IPv4 · Transport` (`client xhttp` / `L4 · passthrough`, zero `managed` noise) on line 2, optional error sub-line; tapping anywhere on the card opens `/nodes/:id`, plus compact `>= 44px` `Sync` / overflow menu); `Add Node` opens centered responsive `Dialog`.
 4. **Key Information Displayed**
    - Specimen rows:
-     - `edge-fra-01` (`fra01.example.com`) | `Xray (VLESS)` (`managed`) | `https://10.250.0.11:9223` | `192.0.2.10` / `2001:db8:10::10` | `xhttp · :8443 / :8444` | `Hetzner + Cloudflare` | `Enabled · Up`
-     - `relay-nl-02` (`nl02.example.com`) | `HAProxy` (`template`) | `https://10.250.0.12:9223` | `198.51.100.42` | `TCP/SNI · :443` | `Manual` | `Enabled · Up`
-     - `spare-jp-04` (`jp04.example.com`) | `Xray (VLESS)` (`managed`) | `https://10.250.0.14:9223` | `203.0.113.90` | `vision · :8443` | `Unbound` | `Disabled`
-   - Keypair specimen in Onboarding Drawer: `reality_public_key: "X25519_PUB_KEY_EXAMPLE_BASE64"`, `reality_short_id: "a1b2c3d4e5f67890"`, `reality_private_key: "[Generated · Write-Only]"`.
+     - `core-de-02` (`de02.example.com`) | `Xray` | `198.51.100.42 · wg0 10.250.0.11` | `Up` | `client xhttp` `transit xhttp` `template` | `Sync · Restart · ⋮`
+     - `edge-eu-01` (`eu01.example.com`) | `HAProxy` | `192.0.2.10 · wg0 10.250.0.10` | `Up` | `L4 · passthrough` *(no `managed` noise)* | `Sync · Restart · ⋮`
+     - `exit-us-03` (`us03.example.com`) | `Xray` | `203.0.113.77 · wg0 10.250.0.13` | `Degraded` | `client vision` `transit vision` *(no `managed` noise)* | `Sync · Restart · ⋮`
+   - Keypair specimen in Onboarding `Dialog`: `reality_public_key: "X25519_PUB_KEY_EXAMPLE_BASE64"`, `reality_short_id: "a1b2c3d4e5f67890"`, `reality_private_key: "[Generated · Write-Only]"`.
 5. **Primary & Secondary Actions**
-   - **Primary:** `+ Add Node` (`POST /api/v1/nodes`); Click anywhere on row/card → `/nodes/:id` (`S05`).
+   - **Primary:** `Add Node` (single `<Plus />` icon, opens centered `Dialog` → `POST /api/v1/nodes`); Click anywhere on row/card → `/nodes/:id` (`S05`).
    - **Secondary:** `Generate Keypair` (`POST /api/v1/nodes/reality-keygen`); Row menu: `Sync` (`POST /nodes/{id}/sync`), `Restart` (`POST /nodes/{id}/restart`, `ConfirmDialog`), `Enable/Disable` (`PATCH /nodes/{id}`), `Delete` (`DELETE /nodes/{id}`, `ConfirmDialog` warning about chain references).
 6. **Required Design System Components**
-   `SubHeaderStrip`, `DataTable` (whole-row clickable + mobile compact summary card slot), `Select` (Radix), `SegmentedControl`, `Button`, `StatusBadge` (`Node`, `Sync`, `Core`), `Drawer`, `FormField`, `TextInput`, `SecretInput`, `KeyValueMetaEditor`, `ConfirmDialog`.
+   `SubHeaderStrip`, `DataTable` (whole-row clickable, uniform sticky-column hover + mobile compact summary card slot), `NodeTransportBadges`, `Select` (Radix), `SegmentedControl`, `Button`, `StatusBadge` (`Node`, `Sync`, `Core`), centered `Dialog` (`lg`), `FormField`, `TextInput`, `SecretInput`, `KeyValueMetaEditor`, `ConfirmDialog`.
 7. **Backend Data & Exact API Operations**
    - `GET /api/v1/nodes` (optional `?enabled=true|false`) → `ListEnvelope[NodeDTO]`
    - `GET /api/v1/cores` → `ListEnvelope[CoreSpecDTO]`
@@ -263,7 +264,7 @@
    - **Desktop (`1440×900`):**
      - **Persistent Node `SubHeaderStrip` (`16px` radius `#111118`):**
        - *Row 1:* Detail Breadcrumb (`Nodes / core-de-02`) — zero `InfraSubContext` bar.
-       - *Row 2:* Left: Node `H1` (`Space Grotesk` `Display/24`), Core & Mode pills (`Xray (VLESS)` · `managed`), Public IPv4 (`JetBrains Mono`), and triple-encoded `StatusBadge`. Right: aligned pill actions (**`Sync (60s)` `Secondary`**, `Restart Core` `Secondary`, `Reboot VM` `Secondary`, `Delete` `Danger` outline). `Sync` is a routine operation and never uses `Primary` gradient; `Save & Apply` inside Config Workbench is the sole `Primary` CTA when editing config.
+       - *Row 2:* Left: Node `H1` (`Space Grotesk` `Display/24`), Core badge (`Xray (VLESS)` / `HAProxy`), Public IPv4 (`JetBrains Mono`), triple-encoded `StatusBadge`, and legacy-style **`NodeTransportBadges`** (`client xhttp`, `transit xhttp`, optional amber `template`/`raw` only when overridden; or `L4 · passthrough` for HAProxy — zero `managed` noise). Right: aligned pill actions (**`Sync (60s)` `Secondary`**, `Restart Core` `Secondary`, `Reboot VM` `Secondary`, `Delete` `Danger` outline). `Sync` is a routine operation and never uses `Primary` gradient; `Save & Apply` inside Config Workbench is the sole `Primary` CTA when editing config.
      - **Shared `Tabs` (`role="tablist"`):** `Overview` | `Host Diagnostics` | `Core & Config` | `Referencing Chains` | `IP & Providers`.
      - **Tab `overview`:**
        - Top 3-card `16px` clickable bento grid (`span 4` each, whole card switches tab without tiny `↗` buttons): `Core & Sync Status` (clicks to `?tab=config`, nested `InsetMiniTile`s + verbatim `last_error` banner if present), `mTLS Agent Certificate` (clicks to `?tab=host`, `days_left` warning `< 14d`), `Bound Providers` (clicks to `?tab=ip`).
@@ -314,25 +315,25 @@
 ## `S06` — Chains (`/chains`)
 
 1. **Purpose & Mental Model**
-   Provide a calm, high-signal inventory list of multi-hop (`1..16` hops) VPN routing chains with live batch connectivity checks (**`Probe All`**) and whole-row click navigation into dedicated **`S06c · Chain Detail` (`/chains/:id`)** or `+ Create Chain` (`/chains/new`), with zero bottom expanded preview clutter.
+   Provide a calm, high-signal inventory list of multi-hop (`1..16` hops) VPN routing chains with live batch connectivity checks (**`Probe All`**) and whole-row click navigation into dedicated **`S06c · Chain Detail` (`/chains/:id`)** or `Create Chain` (`/chains/new`), with zero bottom expanded preview clutter.
 2. **Primary User & Auth Context**
    Authenticated Admin inside `AppShell` (`Chains` section active).
 3. **Layout & Information Hierarchy**
    - **Desktop (`1440×900`):**
-     - **`SubHeaderStrip`:** Clean top-level header (`Chains` `Display/24` `Space Grotesk` + plain operator subtitle `Body/14` `Quicksand`, e.g., `"Manage multi-hop routing paths and verify hop-by-hop connectivity"` — zero redundant 1-level breadcrumb, zero internal jargon, zero toggleable `Filters` header button). Right pill controls (`8px` gap): **`Probe All`** (`Button/Secondary`, runs live probes across enabled chains and updates per-chain status in place) and **`+ Create Chain`** (sole `Button/Primary` CTA navigating to `/chains/new`).
+     - **`SubHeaderStrip`:** Clean top-level header (`Chains` `Display/24` `Space Grotesk` + plain operator subtitle `Body/14` `Quicksand`, e.g., `"Manage multi-hop routing paths and verify hop-by-hop connectivity"` — zero redundant 1-level breadcrumb, zero internal jargon, zero toggleable `Filters` header button). Right pill controls (`8px` gap): **`Probe All`** (`Button/Secondary`, runs live probes across enabled chains and updates per-chain status in place) and **`Create Chain`** (sole `Button/Primary` CTA with single `<Plus />` icon, zero leading `+ ` text, navigating to `/chains/new`).
      - **Always-Visible Inline Filter Strip:** Compact search input (`w-full sm:w-56`, `#0D0D14`), status pills (`All` | `Enabled` | `Disabled`), tokenized custom Radix `Select` egress/core filter, and conditional `Reset` ghost button (shown only when active).
      - **Pure Chains Inventory `DataTable` (`16px` `#111118` bento container — NO bottom expanded topology/probe preview):**
        - Columns: `Name & Label` (`TwoLineEntityCell`), `Status` (`Enabled` / `Disabled`), `Hops` (`2 hops · :10443`), `Core Badges` (`haproxy` + `xray`), `Last Probe / RTT` (live per-chain status updated by `Probe All` or individual probe: `Probing…`, `42 ms ✓`, `Failed · Hop 1`, or `Not Probed`), `Linked Subscriptions`, and `Actions` (overflow menu `…` containing `Probe`, `Edit`, `Delete`).
        - **Row Navigation Rule:** Clicking or keyboard-activating any chain row navigates directly to **`/chains/:id` (`S06c · Chain Detail`)** without triggering a probe side effect.
    - **Tablet (`1024×768`):** `64px ↔ 220px` `FloatingIconRail`; full inventory table with horizontal scroll if needed and sticky `Name` column.
-   - **Mobile (`390×844`):** Full-width search + `>= 44px` inline filter pills; compact 2–3 line clickable chain summary cards (`Name + Status + Hops + Core Badges + Last Probe RTT`, tapping card opens `/chains/:id`, `>= 44px` overflow menu); `Probe All` and `+ Create Chain` cleanly placed in header.
+   - **Mobile (`390×844`):** Full-width search + `>= 44px` inline filter pills; compact 2–3 line clickable chain summary cards (`Name + Status + Hops + Core Badges + Last Probe RTT`, tapping card opens `/chains/:id`, `>= 44px` overflow menu); `Probe All` and `Create Chain` cleanly placed in header.
 4. **Key Information Displayed**
    - Inventory Specimen Rows:
      - `eu-relay-exit` (`EU Relay -> Exit`) | `Enabled` | `2 hops · :10443` | `haproxy` + `xray` | `42 ms ✓` | `14 subs`
      - `us-direct` (`US Direct XHTTP`) | `Enabled` | `1 hop · :8443` | `xray` | `19 ms ✓` | `8 subs`
      - `ap-relay-test` (`AP Relay`) | `Enabled` | `3 hops · :10444` | `haproxy` + `xray` + `gateway` | `Failed · Hop 2 timeout` | `2 subs`
 5. **Primary & Secondary Actions**
-   - **Primary:** `+ Create Chain` (navigates to `/chains/new` `S06c`).
+   - **Primary:** `Create Chain` (single `<Plus />` icon, navigates to `/chains/new` `S06c`).
    - **Secondary:** **`Probe All`** (`POST /api/v1/chains/{id}/probe` across enabled chains, updating live table status); Click any chain row → `/chains/:id` (`S06c`); Row overflow menu `…` (`Probe Chain`, `Delete Chain` with `ConfirmDialog`).
 6. **Required Design System Components**
    `SubHeaderStrip`, `DataTable` (whole-row clickable + overflow menu), `Select` (Radix), `SegmentedControl`, `StatusBadge`, `Button` (`Primary`, `Secondary`, `Ghost`), `DropdownMenu`, `ConfirmDialog`, `InlineAlertBanner`.
@@ -341,7 +342,7 @@
    - `DELETE /api/v1/chains/{id}`
    - `POST /api/v1/chains/{id}/probe` (`Probe All` and single-row `Probe`).
 8. **Supported Interaction States**
-   - Empty state (`0` chains, `"No traffic chains configured"` + `+ Create Chain` CTA, `09 §3`); `Probe All` in-flight progress (`Probing 2/3…` with live per-row updating badges); failing chain row highlights failure status and deep-links to `/chains/:id` where the broken hop/edge is localized on the diagram.
+   - Empty state (`0` chains, `"No traffic chains configured"` + `Create Chain` CTA, `09 §3`); `Probe All` in-flight progress (`Probing 2/3…` with live per-row updating badges); failing chain row highlights failure status and deep-links to `/chains/:id` where the broken hop/edge is localized on the diagram.
 9. **FigCraft Frame Blueprint**
    - **Core Desktop (`1440×900`):** `S06 · Chains — Desktop (Pure Inventory List + Probe All)`.
    - **Responsive Mobile (`390×844`):** `S06 · Chains — Mobile`.
@@ -370,7 +371,7 @@
    - Specimen Chain (`eu-relay-exit`): `entry_port: 10443`, `egress_mode: "gateway"` (`gw-exit-us`), `[Clients :10443]` `▸` → `Hop 0 [Entry Relay]: relay-nl-02` (`haproxy`, `198.51.100.42`) —`ipv4 · 8 ms ✓`▸→ `Hop 1 [Client Termination · Billing]: edge-fra-01` (`xray`, `10.250.0.11`) —`wg0 · Timeout ✗ [Broken Edge Callout]`▸→ `Hop 2 [Egress]: gw-exit-us` (`vless`, `auto · Skipped`).
 5. **Primary & Secondary Actions**
    - **Primary:** `Save & Reconcile` (`PATCH /api/v1/chains/{id}`) or `Create & Reconcile` (`POST /api/v1/chains`).
-   - **Secondary:** `Probe Chain` (`POST /api/v1/chains/{id}/probe`), Zoom controls (`−`, `100%`, `+`, `Auto-Fit`), Full-card drag-and-drop / `Move Up` / `Move Down` / `+ Add Hop` / `Remove Hop`, `Delete Chain` (`ConfirmDialog`).
+   - **Secondary:** `Probe Chain` (`POST /api/v1/chains/{id}/probe`), Zoom controls (`−`, `100%`, `+`, `Auto-Fit`), Full-card drag-and-drop / `Move Up` / `Move Down` / `Add Hop` (single `<Plus />` icon) / `Remove Hop`, `Delete Chain` (`ConfirmDialog`).
 6. **Required Design System Components**
    `SubHeaderStrip` (detail breadcrumb), `Select` (Radix), `FormField`, `TextInput`, `Tabs`, `TransitPatchbay` / `ChainPuzzleBuilder` (full-card drag + zoom toolbar), `ChainInlineProbe` (inline broken-edge failure callout), `DataTable` (`ProbeRow`), `InlineAlertBanner`, `StatusBadge`, `Button`, `ConfirmDialog`.
 7. **Backend Data & Exact API Operations**
@@ -394,22 +395,22 @@
    Authenticated Admin inside `AppShell` (`Infrastructure` section active).
 3. **Layout & Information Hierarchy**
    - **Desktop (`1440×900`):**
-     - **Header:** Title `External Gateways`, subtitle explaining encrypted secret storage (`summary` only), CTA `+ Add Gateway` (`#5B40DF → #6D4FF2` pill).
+     - **Header:** Title `External Gateways`, subtitle explaining encrypted secret storage (`summary` only), CTA `Add Gateway` (single `<Plus />` icon, `#5B40DF → #6D4FF2` pill opening centered `Dialog` `size="md"`).
      - **Gateways `DataTable` (`16px` `#111118` bento container, flat `#171721` `40px` header):** Columns `Name`, `Protocol` (`#D67BE8` orchid / `#4FD1C5` teal / `#A0A4B8` pills), `Sanitized Endpoint Summary`, `Last Probe Status`, `Egress IP & RTT`, `Last Probed`, `Actions`.
-     - **Add / Edit Gateway `Drawer` (`480px`, `#171721`):** `Name`, structured `IngressConfigForm` (or `Raw Config` multiline monospace textarea inside `#0D0D14` `12px` well accepting proxy URI `vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `http://`, WireGuard INI, or Xray outbound JSON), plus explicit security notice (`Stored with AES-256-GCM encryption; raw secrets cannot be viewed after saving. On edit, leave Raw Config blank to rename only.`). **Placeholder-Only Invariant (C3 Fix):** All form inputs (`host`, `uuid`, `sni`, `password`, `port`) initialize to empty `""` state and display synthetic RFC 5737 / `example.com` hints strictly as HTML `placeholder` attributes (`placeholder="198.51.100.40"`, `placeholder="up.example.com"`) — switching protocols never injects sample IPs, fixed UUIDs, or domains into form values.
+     - **Add / Edit Gateway Centered `Dialog` (`size="md"`, `560px`, `#171721`):** `Name`, structured `IngressConfigForm` (or `Raw Config` multiline monospace textarea inside `#0D0D14` `12px` well accepting proxy URI `vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `http://`, WireGuard INI, or Xray outbound JSON), plus explicit security notice (`Stored with AES-256-GCM encryption; raw secrets cannot be viewed after saving. On edit, leave Raw Config blank to rename only.`). **Placeholder-Only Invariant (C3 Fix):** All form inputs (`host`, `uuid`, `sni`, `password`, `port`) initialize to empty `""` state and display synthetic RFC 5737 / `example.com` hints strictly as HTML `placeholder` attributes (`placeholder="198.51.100.40"`, `placeholder="up.example.com"`) — switching protocols never injects sample IPs, fixed UUIDs, or domains into form values.
      - **Probe `Dialog` (`20px` radius, `#171721`):** Select `Origin Node` (`node_id` from enabled nodes) + optional `Probe URL` → runs `POST /api/v1/gateways/{id}/probe` and displays `rtt_ms`, `egress_ip`, `status_code`, or verbatim `error`.
-   - **Tablet (`1024×768`):** `64px` `FloatingIconRail`; full `DataTable` fits cleanly with `480px` `Drawer` overlay.
-   - **Mobile (`390×844`):** Compact 2–3 line gateway summary cards (`Name + Protocol + Probe badge`, `Egress IP + RTT`, `>= 44px` `Probe / Edit` + overflow menu); `100vw` full-screen Add/Edit sheet.
+   - **Tablet (`1024×768`):** `64px` `FloatingIconRail`; full `DataTable` fits cleanly with centered Add/Edit `Dialog`.
+   - **Mobile (`390×844`):** Compact 2–3 line gateway summary cards (`Name + Protocol + Probe badge`, `Egress IP + RTT`, `>= 44px` `Probe / Edit` + overflow menu); responsive centered Add/Edit `Dialog`.
 4. **Key Information Displayed**
    - Specimen rows:
      - `gw-exit-us` | `vless` | `203.0.113.77:443 · tls · xhttp` | `OK` | `203.0.113.77 · 42 ms` | `12m ago`
      - `gw-wg-ch` | `wireguard` | `198.51.100.88:51820 · peer [REDACTED]` | `Failed` (`handshake timeout`) | `—` | `1h ago`
      - `gw-socks-new` | `socks` | `192.0.2.99:1080` | `Not Probed` (`last_probe_at: null`) | `—` | `Never`
 5. **Primary & Secondary Actions**
-   - **Primary:** `+ Add Gateway` (`POST /api/v1/gateways`); `Probe` (`POST /api/v1/gateways/{id}/probe`).
-   - **Secondary:** `Edit` (`PATCH /api/v1/gateways/{id}`, warns that updating `raw_config` reconciles all referencing enabled chains); `Delete` (`DELETE /api/v1/gateways/{id}`, `ConfirmDialog`).
+   - **Primary:** `Add Gateway` (single `<Plus />` icon, opens centered `Dialog` → `POST /api/v1/gateways`); `Probe` (`POST /api/v1/gateways/{id}/probe`).
+   - **Secondary:** `Edit` (opens centered `Dialog` → `PATCH /api/v1/gateways/{id}`, warns that updating `raw_config` reconciles all referencing enabled chains); `Delete` (`DELETE /api/v1/gateways/{id}`, `ConfirmDialog`).
 6. **Required Design System Components**
-   `DataTable`, `StatusBadge` (`Protocol`, `Probe`), `SlideOverInspector`, `FormField`, `MonoTextarea`, `ProbeModal`, `ConfirmDialog`, `Button`.
+   `DataTable`, `StatusBadge` (`Protocol`, `Probe`), centered `Dialog` (`md`), `FormField`, `MonoTextarea`, `ProbeModal`, `ConfirmDialog`, `Button`.
 7. **Backend Data & Exact API Operations**
    - `GET /api/v1/gateways`, `POST /api/v1/gateways`, `GET /api/v1/gateways/{id}`, `PATCH /api/v1/gateways/{id}`, `DELETE /api/v1/gateways/{id}`
    - `POST /api/v1/gateways/{id}/probe` (`probeGatewayRequest` → `upstream.ProbeResult`)
@@ -421,51 +422,44 @@
 
 ---
 
-## `S08` — Users & Subscriptions (`/users`)
+## `S08` — Users Directory (`/users`)
 
 1. **Purpose & Mental Model**
-   Unified operator directory of VPN end-users (`users`) with **per-subscription IP summary/log (`IP — subscription`)** and **expandable nested Subscriptions** (showing multi-chip **`Online IPs`**) directly beneath each user row, surfacing aggregated traffic burn via `SegmentedQuotaBar`, quick subscription provisioning, token rotation, and 1-click access to the **`480px` Subscription Delivery Drawer** (`S10`).
+   Clean operator directory of VPN end-users (`users`) with **per-subscription IP summary (`IP — subscription`)**, aggregated traffic burn via `SegmentedQuotaBar`, a single **`New User`** CTA, and direct **whole-row click navigation to `/users/:id` (`S09`)** — with **zero inline `>` accordion rows** and **zero duplicate low-count guidance CTA**.
 2. **Primary User & Auth Context**
-   Authenticated Admin inside `AppShell` (`Users` section active). Supports URL query state `?status=active|disabled&search=...&expanded=:user_id&sub=:sub_id`.
+   Authenticated Admin inside `AppShell` (`Users` section active). Supports URL query state `?status=active|disabled&search=...`.
 3. **Layout & Information Hierarchy**
    - **Desktop (`1440×900`):**
-     - **`SubHeaderStrip`:** Clean top-level header (`Users & Subscriptions` `Display/24` `Space Grotesk` + subtitle `Body/14` `Quicksand`) with sole Primary CTA **`+ New User`** — zero `Users | Subscriptions` sub-context bar, zero 1-level breadcrumb, and zero toggleable `Filters` header button.
+     - **`SubHeaderStrip`:** Clean top-level header (`Users & Subscriptions` `Display/24` `Space Grotesk` + subtitle `Body/14` `Quicksand` `"Click a row to open user details"`) with **sole Primary CTA `New User`** (single `<Plus />` icon, zero leading `+ ` text, opening centered `Dialog`) — zero `Users | Subscriptions` sub-context bar, zero 1-level breadcrumb, zero low-count guidance card duplicate CTA, and zero toggleable `Filters` header button.
      - **Always-Visible Inline Filter Strip:** Compact search input (`w-full sm:w-56`, `#0D0D14`), `SegmentedControl` status filter (`All` | `Active` | `Disabled`), and conditional `Reset` ghost button (shown only when active).
-     - **Low-Count Summary & Onboarding Hint (`users.length <= 2`):** Displays a compact summary/guidance card below the table (total users, active subscriptions, quick links to create a user or configure subscription page defaults) so sparse deployments do not leave 70% blank canvas.
-     - **Users `DataTable` with Expandable Nested Subscriptions (`16px` `#111118` bento container, client-sliced `25/50/100` rows per page):**
-       - User Row Columns: Expand Chevron (`▸`/`▾`, `aria-expanded`), `Username & Display Name` (`TwoLineEntityCell` — when `display_name` is empty, render `username` cleanly without `— · —`), `Telegram ID`, `Status`, `Subscriptions (Active / Total)`, `Aggregate Traffic` (`SegmentedQuotaBar` for finite quotas; explicit `"Unlimited"` pill when `traffic_limit_bytes === 0` — never an empty segmented bar), **`IP Activity (IP — subscription)`** (per-subscription IP summary/log replacing a single flat `Online IP`), `Updated`, `Actions`.
-       - **Expanded Nested Subscriptions Panel (`#0D0D14` recessed sub-row beneath the expanded user row):** Clicking a User row (or its `▸`/`▾` chevron) loads and expands all owned subscriptions inline:
-         - Sub-panel header: `Subscriptions for <username> (<N>)` (zero raw API URLs in the subheader) + **`+ Add Subscription`** button (`Button/Secondary` — never abbreviated as `+ Sub`).
-         - Nested Subscription Rows: **Subscription Name**, **`StatusBadge`** (`Active` | `Limited` | `Expired` | `Disabled`), **Quota** (`SegmentedQuotaBar` or `"Unlimited"` pill), **Expiry**, **`Online IPs`** (multi-chip list cleanly supporting 1 or multiple simultaneous IPs per subscription), **Linked Chain Count / Chips**, and row actions: **`Delivery / QR`** (opens `480px` Subscription Delivery Drawer), **`Rotate Token`**, and **`Edit`**.
-     - **Create User `Drawer` (`480px`, `#171721`):** `username` (required, safe VPN identifier), `display_name`, `telegram_id`, `status` (tokenized Radix `Select`: `active` | `disabled`), `note`, plus collapsible **Create Initial Subscription** toggle (`name`, `traffic_limit_bytes`, `traffic_reset_strategy`, `expire_at`, `chain_ids[]`).
-     - **`480px` Subscription Delivery Drawer (`Drawer`, shared with `S10`):** Opens from **`Delivery / QR`** on any nested subscription row, rendering `#FFFFFF`-backed QR, `sub_url`, format `Tabs` (`VLESS | sing-box | Clash | HTML | JSON`), `?format=xray` note, and `Rotate Token`.
-   - **Tablet (`1024×768`):** `64px ↔ 220px` `FloatingIconRail`; hides `Updated` column into `S09`; expanded nested subscriptions wrap linked chain chips and `Online IPs` chips cleanly; `480px` `Drawer` overlays on the right.
-   - **Mobile (`390×844`):** Full-width search + `>= 44px` inline status filter pills; **compact Accordion User Cards** with `▸`/`▾` chevron (`>= 44×44px` tap target, `username + status + subs count + quota + IP — subscription summary`). Expanding reveals nested subscription mini-cards (`Online IPs` chips, `>= 44px` `Delivery / QR`, `Rotate Token`, `Edit`, and `+ Add Subscription`); tapping `Delivery / QR` opens `100vw` Delivery Sheet.
+     - **Clean Users `DataTable` (`16px` `#111118` bento container, client-sliced `25/50/100` rows per page, uniform sticky-column hover):**
+       - **Zero Inline Accordions:** No `▸`/`▾` expand chevron column or inline nested subscription drawer rows. Clicking any user row navigates directly to **`/users/:id` (`S09`)**.
+       - Columns: `User` (`TwoLineEntityCell` — when `display_name` is empty, render `username` cleanly without `— · —`), `Status`, `Subs` (`Active / Total`), `Total Traffic` (`SegmentedQuotaBar` for finite quotas; explicit `"Unlimited"` pill when `traffic_limit_bytes === 0`), **`IP Activity`** (per-subscription IP summary `IP — subscription`), `Actions` (`Add Subscription` and `Edit`, each stopping row-click propagation and opening a centered `Dialog`).
+     - **Create / Edit User Centered `Dialog` (`size="md"`, `560px`, `#171721`):** `username` (required, safe VPN identifier), `display_name`, `telegram_id`, `status` (tokenized Radix `Select` `z-[60]`: `active` | `disabled`), `note`, plus collapsible **Create Initial Subscription** toggle (`name`, `traffic_limit_bytes`, `traffic_reset_strategy`, `expire_at`, `chain_ids[]`).
+   - **Tablet (`1024×768`):** `64px ↔ 220px` `FloatingIconRail`; clean flat table with sticky `User` and `Actions` columns; centered Create/Edit `Dialog`.
+   - **Mobile (`390×844`):** Full-width search + `>= 44px` inline status filter pills; **compact clickable user summary cards** (zero accordion chevrons — tapping any card navigates to `/users/:id`, with `username + status + subs count + quota + IP activity` and `>= 44px` `Add Subscription` button).
 4. **Key Information Displayed**
    - Specimen User Rows:
-     - `▾` `alice.ops` (`Alice Vance`) | `100020003` | `Active` | `2 / 2` | `42.8 GiB / 150.0 GiB` | `192.0.2.214 — laptop-main`, `198.51.100.74 — phone-ios` | `2m ago`
-       - *Nested:* `laptop-main` | `Active` | `31.4 / 100.0 GiB` | `2027-01-15` | `Online IPs:` `[192.0.2.214]` `[203.0.113.18]` | `eu-relay-exit`, `us-direct` (`2 chains`) | `Delivery / QR` · `Rotate Token` · `Edit`
-       - *Nested:* `phone-ios` | `Active` | `11.4 / 50.0 GiB` | `Never (∞)` | `Online IPs:` `[198.51.100.74]` | `eu-relay-exit` (`1 chain`) | `Delivery / QR` · `Rotate Token` · `Edit`
-     - `▸` `bob.dev` (`Bob Chen`) | `—` | `Active` | `0 / 1` | `50.0 GiB / 50.0 GiB` | `Offline` | `1d ago`
-     - `▸` `carol.tmp` *(no display name — omits secondary dash)* | `100020099` | `Disabled` | `0 / 1` | `1.2 GiB · Unlimited` | `Offline` | `6d ago`
+     - `alice.ops` (`Alice Vance · @100020003`) | `Active` | `2 / 2 active` | `54.9 / 150 GiB` | `3 IPs · 2 subs` | `Add Subscription` · `Edit`
+     - `bob.dev` (`Bob Chen · @100020014`) | `Active` | `1 / 1 active` | `18.4 / 50 GiB` | `1 IP · bob-mbp` | `Add Subscription` · `Edit`
+     - `carol.net` (`Carol Novak · @100020048`) | `Active` | `0 / 1 active` | `100 / 100 GiB` | `No active IPs` | `Add Subscription` · `Edit`
+     - `dave.qa` *(no display name — omits secondary dash)* | `Disabled` | `0 / 1 active` | `4.2 / 20 GiB` | `No active IPs` | `Add Subscription` · `Edit`
 5. **Primary & Secondary Actions**
-   - **Primary:** `+ New User` (`POST /api/v1/users`).
-   - **Secondary:** Expand User row; `+ Add Subscription` (`POST /api/v1/subscriptions`); `Delivery / QR` (`480px` Subscription Delivery Drawer); `Rotate Token` (`POST /api/v1/subscriptions/{id}/rotate-token`); `Edit` (`PATCH /api/v1/subscriptions/{id}`); Open dedicated User Detail (`/users/:id` `S09`) or filtered Subscriptions view (`/subscriptions` `S10`); Quick `Disable / Enable` (`PATCH /api/v1/users/{id}`); `Delete User` (`DELETE /api/v1/users/{id}`, `ConfirmDialog` cascade warning).
+   - **Primary:** `New User` (single `<Plus />` icon, opens centered `Dialog` → `POST /api/v1/users`).
+   - **Secondary:** Click any user row → `/users/:id` (`S09`); `Add Subscription` (single `<Plus />` icon, opens centered `SubscriptionForm` `Dialog` → `POST /api/v1/subscriptions`); `Edit` (opens centered `UserForm` `Dialog` → `PATCH /api/v1/users/{id}`); Quick `Disable / Enable` (`PATCH /api/v1/users/{id}`); `Delete User` (`DELETE /api/v1/users/{id}`, `ConfirmDialog` cascade warning).
 6. **Required Design System Components**
-   `SubHeaderStrip`, `DataTable` (expandable row + nested sub-panel + `BentoPillList` accordion cards on mobile), `Button`, `StatusBadge`, `SegmentedQuotaBar`, `SlideOverInspector` (`480px` Subscription Delivery Drawer), `SubscriptionDeliveryCard`, `QRCodeFrame` (`#FFFFFF` backed), `FormField`, `ChainMultiSelect`, `ConfirmDialog`.
+   `SubHeaderStrip`, `DataTable` (whole-row clickable to `/users/:id`, uniform sticky-column hover, zero accordion), `Button`, `StatusBadge`, `SegmentedQuotaBar`, centered `Dialog` (`md`), `FormField`, `Select` (Radix `z-[60]`), `ChainMultiSelect`, `ConfirmDialog` (`z-[70]`).
 7. **Backend Data & Exact API Operations**
    - `GET /api/v1/users?status=...&search=...` → `ListEnvelope[UserDTO]`
-   - `GET /api/v1/subscriptions?user_id={id}` → `ListEnvelope[SubscriptionDTO]` (lazy-fetched on User row expand)
-   - `GET /api/v1/subscriptions/{id}/subscription` → `SubscriptionPreviewDTO` (`480px` Delivery Drawer)
-   - `POST /api/v1/subscriptions`, `PATCH /api/v1/subscriptions/{id}`, `POST /api/v1/subscriptions/{id}/rotate-token`
-   - `GET /api/v1/chains` → `ListEnvelope[ChainDTO]` (for chain picker)
+   - `GET /api/v1/subscriptions` → `ListEnvelope[SubscriptionDTO]` (for per-subscription IP activity attribution)
+   - `POST /api/v1/subscriptions`, `GET /api/v1/chains`
    - `POST /api/v1/users` (`createUserRequest`) → `UserDetailDTO` (`201`)
    - `PATCH /api/v1/users/{id}`, `DELETE /api/v1/users/{id}`.
 8. **Supported Interaction States**
-   - Empty state (`0` users, `0` nested subscriptions for a user with `+ Add Subscription` CTA, or `0` search matches, `09 §3`); Lazy-load shimmer inside expanded nested subscription panel (`09 §2`); `400` invalid VPN username (`@`/spaces, `09 §7`); `409` duplicate `username` (`09 §6`); `409 subscription_inactive` inside `480px` Delivery Drawer (`09 §6`); Live `metric_tick` SSE updates on traffic & `connected_ip` (`09 §11`).
+   - Empty state (`0` users with single `New User` CTA, or `0` search matches, `09 §3`); `400` invalid VPN username (`@`/spaces, `09 §7`); `409` duplicate `username` (`09 §6`); Live `metric_tick` SSE updates on traffic & `connected_ip` (`09 §11`).
 9. **FigCraft Frame Blueprint**
-   - **Core Desktop (`1440×900`):** `S08 / S10 · Users & Subscriptions (Expanded User Row) + 480px Subscription Delivery Drawer`.
-   - **Responsive Mobile (`390×844`):** `S08 / S10 · Accordion User Cards + Nested Subscriptions & Delivery Sheet — Mobile`.
+   - **Core Desktop (`1440×1040`):** `S08 / S10 · Users & Subscriptions` (`14793`, showing clean `/users` table without accordions + `/subscriptions` `N chains` `HoverCard` popover + read-only `480px` Subscription Delivery Drawer).
+   - **Responsive Mobile (`390×844`):** `S08 / S10 · Users & Delivery Sheet — Mobile` (`17078`, zero accordion chevron).
 
 ---
 
@@ -479,7 +473,7 @@
    - **Desktop (`1440×900`):**
      - **User Header Bento (`16px` `#111118`):** Detail Breadcrumb (`Users / alice.ops`), `username` (`alice.ops`), `display_name`, `StatusBadge` (`Active` | `Disabled`), pill actions (`Edit Profile`, `Disable / Enable User`, `Delete User`).
      - **Profile, IP Activity & Aggregate Summary Row (2-column `16px` bento panels):** Left (`span 6`): `Telegram ID`, `Note`, `Created / Updated`, and **IP Activity by Subscription (`IP — subscription`)** list (`192.0.2.214 — laptop-main`, `198.51.100.74 — phone-ios`); Right (`span 6`): Split-weight `Active Subscriptions (2 / 2)` + `Total Traffic Used` (`42``.8` `GiB / 150.0 GiB`) + `SegmentedQuotaBar`.
-     - **Owned Subscriptions Ledger (`16px` `#111118` `DataTable`):** Header (`Subscriptions` + `+ Add Subscription` `#5B40DF → #6D4FF2` pill) + flat table (`Name`, `Status`, `Chains & Client UUIDs`, `Traffic Used / Limit`, `Reset Strategy`, `Expiry`, **`Online IPs`** multi-chip list, `Actions`).
+     - **Owned Subscriptions Ledger (`16px` `#111118` `DataTable`):** Header (`Subscriptions` + `Add Subscription` single `<Plus />` `#5B40DF → #6D4FF2` pill opening centered `Dialog` `size="md"`) + flat table (`Name`, `Status`, `Chains & Client UUIDs`, `Traffic Used / Limit`, `Reset Strategy`, `Expiry`, **`Online IPs`** multi-chip list, `Actions`).
    - **Tablet (`1024×768`):** `64px ↔ 220px` `FloatingIconRail`; 2-column summary stacks cleanly (`8-col`); subscriptions table scrolls horizontally inside container with sticky `Name` column.
    - **Mobile (`390×844`):** Profile header + `12px`-rounded `#171721` subscription cards with multi-chip `Online IPs` and `44px` `Delivery / QR` and `Reset Traffic` pill buttons.
 4. **Key Information Displayed**
@@ -488,10 +482,10 @@
      - `laptop-main` | `Active` | `eu-relay-exit`, `us-direct` | `31.4 / 100.0 GiB` | `Monthly (UTC 1st)` | `2027-01-15` | `[192.0.2.214]` `[203.0.113.18]`
      - `phone-ios` | `Active` | `eu-relay-exit` | `11.4 / 50.0 GiB` | `Monthly (UTC 1st)` | `Never (∞)` | `[198.51.100.74]`
 5. **Primary & Secondary Actions**
-   - **Primary:** `+ Add Subscription` (`POST /api/v1/subscriptions` with pre-bound `user_id`); `Delivery / QR` on any owned subscription (opens `S10` `SubscriptionDeliveryCard` in `480px` `SlideOverInspector`).
-   - **Secondary:** `Edit Profile` (`PATCH /api/v1/users/{id}`), `Toggle User Status` (`ConfirmDialog` warning if disabling — removes active access from Xray and makes all owned subs unavailable on `sub_listen`), `Edit Subscription` / `Reset Traffic` (`PATCH /api/v1/subscriptions/{id}`), `Rotate Token` (`POST /api/v1/subscriptions/{id}/rotate-token`), `Delete User` (`ConfirmDialog` cascade warning).
+   - **Primary:** `Add Subscription` (single `<Plus />` icon, opens centered `Dialog` `md` → `POST /api/v1/subscriptions` with pre-bound `user_id`); `Delivery / QR` on any owned subscription (opens `S10` `SubscriptionDeliveryCard` in read-only `480px` right `Drawer`).
+   - **Secondary:** `Edit Profile` (centered `Dialog` → `PATCH /api/v1/users/{id}`), `Toggle User Status` (`ConfirmDialog` warning if disabling — removes active access from Xray and makes all owned subs unavailable on `sub_listen`), `Edit Subscription` / `Reset Traffic` (centered `Dialog` → `PATCH /api/v1/subscriptions/{id}`), `Rotate Token` (`POST /api/v1/subscriptions/{id}/rotate-token`), `Delete User` (`ConfirmDialog` cascade warning).
 6. **Required Design System Components**
-   `EntityDetailHeader`, `KeyValueGrid`, `DataTable`, `StatusBadge`, `SegmentedQuotaBar`, `SlideOverInspector` (`480px`), `ConfirmDialog`, `Button`.
+   `EntityDetailHeader`, `KeyValueGrid`, `DataTable`, `StatusBadge`, `SegmentedQuotaBar`, centered `Dialog` (`md`), read-only `SlideOverInspector` (`480px` `Drawer`), `ConfirmDialog`, `Button`.
 7. **Backend Data & Exact API Operations**
    - `GET /api/v1/users/{id}` → `UserDetailDTO`
    - `PATCH /api/v1/users/{id}`, `DELETE /api/v1/users/{id}`
@@ -504,18 +498,19 @@
 
 ---
 
-## `S10` — Subscriptions & `480px` Delivery Drawer (`/subscriptions` & `S08` Drawer)
+## `S10` — Subscriptions & `480px` Delivery Drawer (`/subscriptions` & `S09` Drawer)
 
 1. **Purpose & Mental Model**
-   Provide the **`480px` Subscription Delivery Drawer** (opened directly from `Delivery / QR` inside `S08` expanded User rows or `/users/:id`) plus the direct/filtered cross-user `/subscriptions` view (`?user_id=...&status=...&sub=:id`) to configure quotas/reset schedules/expiries and multi-chain bindings (explaining shared `client_uuid` semantics), rotate leaked `sub_token`s, and inspect or share multi-format client payloads and QR codes via `SubscriptionDeliveryCard`.
+   Provide the read-only **`480px` Subscription Delivery `Drawer`** (opened from `Delivery / QR` on `/subscriptions` or `/users/:id`) plus the direct/filtered cross-user `/subscriptions` view (`?user_id=...&status=...&sub=:id`) with interactive **`N chains`** `HoverCard` popovers to configure quotas/reset schedules/expiries and multi-chain bindings (explaining shared `client_uuid` semantics), rotate leaked `sub_token`s, and inspect or share multi-format client payloads and QR codes via `SubscriptionDeliveryCard`.
 2. **Primary User & Auth Context**
-   Authenticated Admin inside `AppShell` (`Users` section active). Deep-linkable `?user_id=...&status=...&sub=:id` or embedded as the `480px` right drawer on `/users`.
+   Authenticated Admin inside `AppShell` (`Users` section active). Deep-linkable `?user_id=...&status=...&sub=:id` or embedded as the read-only `480px` right drawer on `/users/:id`.
 3. **Layout & Information Hierarchy**
    - **Desktop (`1440×900`):**
-     - **`SubHeaderStrip` (`/subscriptions` filtered/direct route):** Clean top-level header (`Subscriptions` `Display/24` + subtitle) with sole Primary CTA **`+ New Subscription`** — zero `Users | Subscriptions` sub-context bar, zero 1-level breadcrumb, and zero toggleable `Filters (N)` header button.
+     - **`SubHeaderStrip` (`/subscriptions`):** Clean top-level header (`Subscriptions` `Display/24` + subtitle) with sole Primary CTA **`New Subscription`** (single `<Plus />` icon, opens centered `Dialog` `size="md"`) — zero `Users | Subscriptions` sub-context bar, zero 1-level breadcrumb, and zero toggleable `Filters (N)` header button.
      - **Always-Visible Inline Filter Strip:** Compact search input (`w-full sm:w-56`, `#0D0D14`), status pills (`All` | `Active` | `Disabled` | `Expired` | `Limited`), tokenized custom Radix `Select` User filter (`All Users` | `<username>`), and conditional `Reset` ghost button (shown only when active).
-     - **Subscriptions `DataTable` (`16px` `#111118` bento container):** Uses **`TwoLineEntityCell`** in the primary column (`laptop-main` + `alice.ops · <short_uuid>`), `Status`, `Traffic` (`SegmentedQuotaBar` for finite quotas; explicit `"Unlimited"` pill when `traffic_limit_bytes === 0`), `Expiry`, `Chains`, **`Online IPs`** (multi-chip list supporting multiple simultaneous IPs cleanly), `Actions` (`Delivery / QR`, `Edit`, `Rotate Token`, `Delete` in overflow).
-     - **`480px` Right Subscription Delivery Drawer (`SlideOverInspector`, `?sub=:id`, `#171721`):**
+     - **Subscriptions `DataTable` (`16px` `#111118` bento container, uniform sticky-column hover):** Uses **`TwoLineEntityCell`** in the primary column (`laptop-main` + `alice.ops · <short_uuid>`), `Status`, `Usage` (`SegmentedQuotaBar` for finite quotas; explicit `"Unlimited"` pill when `traffic_limit_bytes === 0`), `Expiry`, **`Chains`** (`SubscriptionChainsBadge`: violet pill **`N chains`** [`1 chain` / `2 chains`] backed by tokenized Radix **`HoverCard`** opening on hover/focus/click to list **`Bound Chains`** with clickable `/chains/:id` links and truncated 8-char `client_uuid`s; `0 chains` renders a muted non-interactive pill), **`Online IPs`** (multi-chip list supporting multiple simultaneous IPs cleanly), `Actions` (`Delivery / QR`, `Edit` [centered `Dialog`], `Rotate Token`, `Delete` in overflow).
+     - **Create / Edit Subscription Centered `Dialog` (`size="md"`, `560px`, `#171721`):** User selector, subscription name, status, reset schedule, traffic limit, expiry, chain multi-select, and note.
+     - **Read-Only `480px` Right Subscription Delivery `Drawer` (`SlideOverInspector`, `?sub=:id`, `#171721`):**
        - **Signature `SubscriptionDeliveryCard` (`20px` radius `radius/xl`, `--bg-hero-gradient` + `--border-hero-gradient` rim + subtle decorative `#9D86FF` SVG wave curve `aria-hidden="true"`):**
          - Header & Split-Weight Quota Readout: clickable `alice.ops / laptop-main` link to `S09`, `StatusBadge` (`Active`), split-weight usage (`31``.4` `GiB / 100.0 GiB`), `SegmentedQuotaBar`, two nested `InsetMiniTile`s (`Reset: Monthly UTC 1st` | `Expires: 2027-01-15`), `ProportionalBar` (`Used 31.4%` / `Remaining 68.6%`), and `Rotate Token` pill (`ConfirmDialog`).
          - URL & White-Backed QR Frame: Copyable `sub_url` (`https://sub.example.com/sub/wg_sub_tok_example_01` in calm `#0D0D14` `12px` well) + `Copy URL` (`Primary` pill) + crisp `160×160px` `qr_svg` inside an explicit **`#FFFFFF` container (`8px` quiet-zone padding)** for reliable dark-room scanning.
@@ -528,10 +523,10 @@
    - Quota & Reset: `31.4 GiB / 100.0 GiB · Resets Monthly (Last: 2026-11-01 00:00 UTC) · Expires 2027-01-15`.
    - Shared UUID Note: `eu-relay-exit & eu-backup-exit share (relay-nl-02:10443) → shared <client_uuid>`.
 5. **Primary & Secondary Actions**
-   - **Primary:** `Delivery / QR` (`GET /api/v1/subscriptions/{id}/subscription`); `+ New Subscription` (`POST /api/v1/subscriptions`).
-   - **Secondary:** `Edit Quota / Chains` (`PATCH /api/v1/subscriptions/{id}` including `reset_traffic: true` checkbox and `Clear Expiry` (`null`) button); `Rotate Token` (`POST /api/v1/subscriptions/{id}/rotate-token`, `ConfirmDialog` warning old `sub_url` invalidates immediately while `vless_uuid`/`client_uuid`s stay intact); `Delete` (`DELETE /api/v1/subscriptions/{id}`).
+   - **Primary:** `Delivery / QR` (read-only `480px` `Drawer` → `GET /api/v1/subscriptions/{id}/subscription`); `New Subscription` (single `<Plus />` icon, opens centered `Dialog` `md` → `POST /api/v1/subscriptions`).
+   - **Secondary:** `Edit Quota / Chains` (centered `Dialog` `md` → `PATCH /api/v1/subscriptions/{id}` including `reset_traffic: true` checkbox and `Clear Expiry` (`null`) button); `Rotate Token` (`POST /api/v1/subscriptions/{id}/rotate-token`, `ConfirmDialog` warning old `sub_url` invalidates immediately while `vless_uuid`/`client_uuid`s stay intact); `Delete` (`DELETE /api/v1/subscriptions/{id}`).
 6. **Required Design System Components**
-   `SubHeaderStrip`, `DataTable` (`TwoLineEntityCell` + inline quota meter), `Select` (Radix), `Button`, `StatusBadge`, `SegmentedQuotaBar`, `ProportionalBar`, `InsetMiniTile`, `SlideOverInspector` (`480px`), `SubscriptionDeliveryCard`, `QRCodeFrame` (`#FFFFFF` backed), `Tabs`, `CodeBlockViewer` (`#0D0D14`), `ConfirmDialog`.
+   `SubHeaderStrip`, `DataTable` (`TwoLineEntityCell`, uniform sticky-column hover + inline quota meter), `SubscriptionChainsBadge`, `HoverCard` (`z-[60]`), `Select` (Radix `z-[60]`), `Button`, `StatusBadge`, `SegmentedQuotaBar`, `ProportionalBar`, `InsetMiniTile`, centered `Dialog` (`md`), read-only `SlideOverInspector` (`480px` `Drawer`), `SubscriptionDeliveryCard`, `QRCodeFrame` (`#FFFFFF` backed), `Tabs`, `CodeBlockViewer` (`#0D0D14`), `ConfirmDialog` (`z-[70]`).
 7. **Backend Data & Exact API Operations**
    - `GET /api/v1/subscriptions?user_id=...&status=...` → `ListEnvelope[SubscriptionDTO]`
    - `GET /api/v1/users`, `GET /api/v1/chains` (filters & editors)
@@ -555,18 +550,18 @@
    Authenticated Admin inside `AppShell` (`Operations` section active). Deep-linkable `?tab=events|rules|mutes|webhook` and `?state=firing|resolved&source=rule|webhook`.
 3. **Layout & Information Hierarchy**
    - **Desktop (`1440×900`):**
-     - **`SubHeaderStrip` & `Tabs`:** Clean top-level header (`Alerts & Incident Triage` `Display/24` + subtitle — zero 1-level breadcrumb and zero toggleable `Filters (N)` header button), sole Primary CTA **`+ New Rule`** (never a context-free `+ Mute Alert` primary button in the header), and shared `Tabs` (`role="tablist"`): `Events` (badge with dynamic unmuted firing count when `> 0`) | `Alert Rules` | `Active Mutes` | `Security Webhook`.
+     - **`SubHeaderStrip` & `Tabs`:** Clean top-level header (`Alerts & Incident Triage` `Display/24` + subtitle — zero 1-level breadcrumb and zero toggleable `Filters (N)` header button), sole Primary CTA **`New Rule`** (single `<Plus />` icon, zero leading `+ ` text, opening centered `RuleBuilder` `Dialog` `size="md"`), and shared `Tabs` (`role="tablist"`): `Events` (badge with dynamic unmuted firing count when `> 0`) | `Alert Rules` | `Active Mutes` | `Security Webhook`.
      - **Incident Summary Bento Strip (`4 × InsetMiniTile` + `ProportionalBar`, `16px` `#111118` bento card):** Nested `InsetMiniTile`s (`Firing` | `Critical` | `Active Mutes` | `Webhook`) paired with a `ProportionalBar` severity breakdown.
      - **Tab `events`:**
-       - **Always-Visible Inline Filter Strip:** Compact search input (`w-full sm:w-56`), `State` pills (`All` | `Firing` | `Resolved`), `Source` pills (`All` | `Rule` | `Webhook`), tokenized custom Radix `Select` `Window Size` (`50` | `100` | `250` | `500`), conditional `Reset` ghost button (when active), and secondary action `+ Create Mute`.
-       - `DataTable` (`16px` `#111118` bento container): `State & Severity`, **`TwoLineEntityCell`** (`Rule / Event Type` + monospace `Node · IP`), `Observed Value`, `Message`, `Fired At`, `Resolved At`, `Actions` (`Mute 1h` on unmuted firing alerts; muted alerts render a `Muted until <time>` badge instead of a redundant `Mute` button, `Inspect Node ↗`, `Details`).
+       - **Always-Visible Inline Filter Strip:** Compact search input (`w-full sm:w-56`), `State` pills (`All` | `Firing` | `Resolved`), `Source` pills (`All` | `Rule` | `Webhook`), tokenized custom Radix `Select` `Window Size` (`50` | `100` | `250` | `500`), conditional `Reset` ghost button (when active), and secondary action `Create Mute` (single mute icon, zero leading `+ ` text, opening centered `Create Alert Mute` `Dialog` `size="md"`).
+       - `DataTable` (`16px` `#111118` bento container): `State & Severity`, **`TwoLineEntityCell`** (`Rule / Event Type` + monospace `Node · IP`), `Observed Value`, `Message`, `Fired At`, `Resolved At`, `Actions` (`Mute 1h` on unmuted firing alerts; muted alerts render a `Muted until <time>` badge instead of a redundant `Mute` button, `Inspect Node ↗`, `Details` opening the read-only right-side **Alert Event Inspector `Drawer`**).
        - Capped-window footer: `Showing up to 100 most recent entries (newest first)`.
      - **Tab `rules`:**
-       - Header + CTA `+ New Custom Rule` (`#5B40DF → #6D4FF2` pill).
-       - `DataTable`: `Rule Name`, `Type` (`Built-in` lock tag vs `Custom`), `Condition` (`metric operator threshold` + `for duration_sec`), `Severity`, `Enabled` switch, `Rule Mute`, `Actions` (`Edit`, `Delete` disabled on built-ins).
+       - Header + CTA `New Custom Rule` (single `<Plus />` icon, `#5B40DF → #6D4FF2` pill opening centered `RuleBuilder` `Dialog`).
+       - `DataTable`: `Rule Name`, `Type` (`Built-in` lock tag vs `Custom`), `Condition` (`metric operator threshold` + `for duration_sec`), `Severity`, `Enabled` switch, `Rule Mute`, `Actions` (`Edit` opening centered `RuleBuilder` `Dialog`, `Delete` disabled on built-ins).
      - **Tab `mutes`:**
        - `InlineAlertBanner`: `Active Mutes only — expired mutes are automatically cleared by the engine. Check Audit Log for historical mute actions.`
-       - Header + CTA `+ Create Mute`.
+       - Header + CTA `Create Mute` (single icon, zero leading `+ ` text, opening centered `Create Alert Mute` `Dialog`).
        - `DataTable`: `Target Rule`, `Target Node`, `Mode` (`Duration` / `Until Resolved`), `Expires At`, `Reason`, `Created By`, `Actions` (`Unmute Now`).
      - **Tab `webhook`:**
        - Read-only Bento Status Panel (`16px` `#111118`, `SecurityWebhookStatusDTO`: `Enabled` `StatusBadge`, `endpoint_path`, `auth_header`, `rate_limit_per_min`, `max_body_bytes: 16384`) + copyable `curl` example inside flat `#0D0D14` `12px` code block targeting `https://admin.example.com/api/v1/alerts/webhook/security` + explicit note that the pre-shared secret is configured in server config/file and never exposed via API.
@@ -577,10 +572,10 @@
    - Specimen Event: `FIRING · CRITICAL · xray_down · exit-us-03 · value: 1 · "Xray process inactive for 30s" · 17:52:00 UTC`.
    - Specimen Mute: `Rule: cpu_high | Node: exit-us-03 | Mode: duration (1h) | Until 18:55:00 UTC | Reason: "Kernel upgrade" | By: ops-admin`.
 5. **Primary & Secondary Actions**
-   - **Primary:** `+ Create Mute` (`POST /api/v1/alerts/mutes` with `preset: 15m|1h|8h|24h|until_resolved|custom`); `+ New Custom Rule` (`POST /api/v1/alerts/rules`).
-   - **Secondary:** `Edit Rule` (`PATCH /api/v1/alerts/rules/{id}`), `Delete Custom Rule` (`DELETE /api/v1/alerts/rules/{id}`, `ConfirmDialog`), `Unmute Now` (`DELETE /api/v1/alerts/mutes/{id}`, `ConfirmDialog`).
+   - **Primary:** `Create Mute` (single icon, opens centered `Dialog` `md` → `POST /api/v1/alerts/mutes` with `preset: 15m|1h|8h|24h|until_resolved|custom`); `New Rule` / `New Custom Rule` (single `<Plus />` icon, opens centered `Dialog` `md` → `POST /api/v1/alerts/rules`).
+   - **Secondary:** `Edit Rule` (centered `Dialog` `md` → `PATCH /api/v1/alerts/rules/{id}`), `Delete Custom Rule` (`DELETE /api/v1/alerts/rules/{id}`, `ConfirmDialog`), `Unmute Now` (`DELETE /api/v1/alerts/mutes/{id}`, `ConfirmDialog`), `Details` (read-only right-side **Alert Event Inspector `Drawer`**).
 6. **Required Design System Components**
-   `SubHeaderStrip`, `Tabs`, `Select` (Radix), `InsetMiniTile`, `ProportionalBar`, `DataTable` (`TwoLineEntityCell` + inline threshold meter), `StatusBadge` (`Alert`), `ToggleSwitch`, `QuickMuteModal`, `SlideOverInspector` (`RuleEditorDrawer`), `CodeBlockViewer` (`#0D0D14`), `WindowLimitSelector`, `ConfirmDialog`, `Button`.
+   `SubHeaderStrip`, `Tabs`, `Select` (Radix `z-[60]`), `InsetMiniTile`, `ProportionalBar`, `DataTable` (`TwoLineEntityCell` + inline threshold meter), `StatusBadge` (`Alert`), `ToggleSwitch`, centered `Dialog` (`RuleBuilder`, `Mute`), read-only `SlideOverInspector` (`Alert Event Inspector Drawer`), `CodeBlockViewer` (`#0D0D14`), `WindowLimitSelector`, `ConfirmDialog` (`z-[70]`), `Button`.
 7. **Backend Data & Exact API Operations**
    - `GET /api/v1/alerts/events?state=...&source=...&limit=...` → `ListEnvelope[AlertEventDTO]`
    - `GET /api/v1/alerts/rules`, `POST /api/v1/alerts/rules`, `PATCH /api/v1/alerts/rules/{id}`, `DELETE /api/v1/alerts/rules/{id}`
@@ -603,7 +598,7 @@
    Authenticated Admin inside `AppShell` (`Operations` section active). Deep-linkable `?tab=checks|rotations&node_id=...`.
 3. **Layout & Information Hierarchy**
    - **Desktop (`1440×900`):**
-     - **`SubHeaderStrip` & `Tabs`:** Clean top-level header (`IP Health & Rotations` `Display/24` + subtitle — zero 1-level breadcrumb and zero toggleable `Filters (N)` header button), right pill controls: `Run IP Checks` (`Button/Secondary`), sole Primary CTA **`+ New Staged Rotation`**, and shared `Tabs` (`role="tablist"`): `IP Reachability Checks` | `Staged IP Rotations`.
+     - **`SubHeaderStrip` & `Tabs`:** Clean top-level header (`IP Health & Rotations` `Display/24` + subtitle — zero 1-level breadcrumb and zero toggleable `Filters (N)` header button), right pill controls: `Run IP Checks` (`Button/Secondary`), sole Primary CTA **`Plan Staged Rotation`** (single `<Plus />` icon, zero leading `+ ` text, opening centered `Dialog` `size="lg"`), and shared `Tabs` (`role="tablist"`): `IP Reachability Checks` | `Staged IP Rotations`.
      - **Tab `checks`:**
        - Reachability Summary Bento Strip (`16px` `#111118`): `ProportionalBar` (`Reachable 92%` `#34D399` · `Failed 8%` `#F87171`) paired with 3 nested `InsetMiniTile`s (`Checks: 100` | `Avg RTT: 18 ms` | `Failing Nodes: 1`).
        - **Always-Visible Inline Filter Strip:** Tokenized custom Radix `Select` `Node` selector (`All Nodes` or specific `node_id`), `Window Size` Radix `Select` (`50` | `100` | `250` | `500`), conditional `Reset` ghost button (when active), and `Run Check Now` (`POST /api/v1/ip/checks/run`).
@@ -616,7 +611,7 @@
          - **Old → New IP Delta Panel (`JetBrains Mono` inside calm `#0D0D14` `12px` well with subtle `45°` diagonal `--hatch-pattern-teal` transition highlight on the pending `verifying` target row):** `IPv4: 203.0.113.77 → 203.0.113.105` · `IPv6: 2001:db8:20::77 → 2001:db8:20::105` + DNS/reconcile status chips.
          - **Action Guard Bar:** Contextual primary step pill (`Run Pre-Cutover Gate` / `Execute Cutover` / `Verify New IP & Complete`) + permanently visible **`Rollback Rotation`** `Button/Danger` (`#B91C1C`, `#FFFFFF` label) whenever `state` is `gated | cutting_over | verifying | failed`.
          - Expandable `Plan & Rollback Snapshot` JSON inspector (`#0D0D14`).
-       - **Plan Rotation `SlideOverInspector` (`480px`, `#171721`):** `node_id`, optional `provider_id` / `dns_provider_id`, `allocate_ipv4` / `allocate_ipv6` checkboxes OR manual `new_ipv4` / `new_ipv6` inputs, `domain`.
+       - **Plan Staged Rotation Centered `Dialog` (`size="lg"`, `740px`, `#171721`):** `node_id`, optional `provider_id` / `dns_provider_id`, `allocate_ipv4` / `allocate_ipv6` checkboxes OR manual `new_ipv4` / `new_ipv6` inputs, `domain` (One-Click Rotate also uses a centered `Dialog` `size="md"` with nested `ConfirmDialog` at `z-[70]`).
        - **Rotations History `DataTable`:** Filterable by `node_id` + `Window Size` (`50`/`100`/`200`), columns `ID`, `Node`, `State`, `Old → New IPv4/IPv6`, `Error`, `Updated`, `Inspect`.
    - **Tablet (`1024×768`):** `64px` `FloatingIconRail`; 5-step `RotationStepper` compresses spacing cleanly; IP delta panel stacks above action guard bar.
    - **Mobile (`390×844`):** 5-step track switches to **Vertical 5-Step Timeline** with sticky bottom action bar holding the current stage pill CTA and `Rollback Rotation` danger pill (`>= 44px` tall).
@@ -624,10 +619,10 @@
    - Specimen Check: `2026-11-30 17:50:00 UTC | edge-fra-01 | 192.0.2.10 | ipv4 | :8443 | Reachable | 14 ms | "tcp+tls ok"`.
    - Specimen Rotation: `Rotation #14 | exit-us-03 | State: verifying | Old IPv4: 203.0.113.77 → New IPv4: 203.0.113.105 | Provider: hetzner-eu (#2)`.
 5. **Primary & Secondary Actions**
-   - **Primary:** `+ New Staged Rotation` (`POST /api/v1/ip/rotations/plan`); Advance stage (`gate` → `cutover` [`ConfirmDialog`] → `verify`); `Run IP Checks` (`POST /api/v1/ip/checks/run`).
-   - **Secondary:** `Rollback Rotation` (`POST /api/v1/ip/rotations/{id}/rollback`, `ConfirmDialog` detailing restoration of VM IP, DNS records, node row, and cluster reconcile).
+   - **Primary:** `Plan Staged Rotation` (single `<Plus />` icon, opens centered `Dialog` `lg` → `POST /api/v1/ip/rotations/plan`); Advance stage (`gate` → `cutover` [`ConfirmDialog`] → `verify`); `Run IP Checks` (`POST /api/v1/ip/checks/run`).
+   - **Secondary:** `Rollback Rotation` (`POST /api/v1/ip/rotations/{id}/rollback`, `ConfirmDialog` detailing restoration of VM IP, DNS records, node row, and cluster reconcile); `One-Click Rotate` (centered `Dialog` `md` with nested `ConfirmDialog` `z-[70]`).
 6. **Required Design System Components**
-   `SubHeaderStrip`, `Tabs`, `Select` (Radix), `InsetMiniTile`, `ProportionalBar`, `RotationStepper`, `IPDeltaCompareBox` (`#0D0D14` + `--hatch-pattern-teal`), `RollbackGuardBar`, `DataTable` (`TwoLineEntityCell` + inline RTT health meter), `SlideOverInspector`, `ConfirmDialog`, `WindowLimitSelector`, `Button`.
+   `SubHeaderStrip`, `Tabs`, `Select` (Radix `z-[60]`), `InsetMiniTile`, `ProportionalBar`, `RotationStepper`, `IPDeltaCompareBox` (`#0D0D14` + `--hatch-pattern-teal`), `RollbackGuardBar`, `DataTable` (`TwoLineEntityCell` + inline RTT health meter), centered `Dialog` (`PlanRotation` `lg`, `OneClickRotate` `md`), `ConfirmDialog` (`z-[70]`), `WindowLimitSelector`, `Button`.
 7. **Backend Data & Exact API Operations**
    - `GET /api/v1/ip/checks?node_id=...&limit=...`, `POST /api/v1/ip/checks/run`
    - `GET /api/v1/ip/rotations?node_id=...&limit=...`
@@ -650,25 +645,25 @@
    Authenticated Admin inside `AppShell` (`Infrastructure` section active).
 3. **Layout & Information Hierarchy**
    - **Desktop (`1440×900`):**
-     - **Toolbar:** Title `Cloud & DNS Providers`, Category pill filter (`All` | `VM / IP` | `DNS`), Primary CTA `+ Add Provider` (`#5B40DF → #6D4FF2` pill).
+     - **Toolbar:** Title `Cloud & DNS Providers`, Category pill filter (`All` | `VM / IP` | `DNS`), Primary CTA `Add Provider` (single `<Plus />` icon, `#5B40DF → #6D4FF2` pill opening centered `Dialog` `size="md"`).
      - **Configured Providers `DataTable` (`16px` `#111118` bento container):** Columns `Name`, `Kind & Source` (`builtin` | `plugin`), `Category` (`vm` | `dns`), `Configured Keys` (key names only, e.g. `api_token`, `zone_id` — zero secret values), `Bound Nodes`, `Updated`, `Actions` (`Rotate Credentials`, `Delete`).
-     - **Add Provider `SlideOverInspector` (`480px`, Schema-Driven from `/providers/catalog`, `#171721`):** Category pill tabs (`VM / IP` | `DNS`) → select descriptor bento card (shows `display_name`, `description`, capabilities pills: `Allocate IP`, `Rotate IP`, `Reboot Server`, `Manage DNS`) → dynamically renders `fields[]` (`text`, `password`, `select`, `required`) inside `#0D0D14` `12px` wells.
-     - **Rotate Credentials 3-Step Guided `SlideOverInspector` (`520px` — workaround for missing `PATCH /providers/{id}`):**
+     - **Add Provider Centered `Dialog` (`size="md"`, `560px`, Schema-Driven from `/providers/catalog`, `#171721`):** Category pill tabs (`VM / IP` | `DNS`) → select descriptor bento card (shows `display_name`, `description`, capabilities pills: `Allocate IP`, `Rotate IP`, `Reboot Server`, `Manage DNS`) → dynamically renders `fields[]` (`text`, `password`, `select`, `required`) inside `#0D0D14` `12px` wells.
+     - **Rotate Credentials 3-Step Guided Centered `Dialog` (`size="md"`, `560px` — workaround for missing `PATCH /providers/{id}`):**
        - Step 1: Create replacement provider (`POST /api/v1/providers` with pre-filled `kind` and suggested name `cf-main-2026-12`).
        - Step 2: Rebind affected nodes (`PATCH /api/v1/nodes/{id}` for each node referencing old ID, preserving `*_meta`).
        - Step 3: Retire old provider (`DELETE /api/v1/providers/{oldId}`).
-   - **Tablet (`1024×768`):** `64px` `FloatingIconRail`; `SlideOverInspector` overlays at `480px`.
-   - **Mobile (`390×844`):** `12px`-rounded `#171721` provider cards (`Name + Category + Kind`, `Configured Keys` tags, `44px` `Rotate` / `Delete` pills); `100vw` full-screen Add/Rotate sheets.
+   - **Tablet (`1024×768`):** `64px` `FloatingIconRail`; centered Add/Rotate `Dialog`.
+   - **Mobile (`390×844`):** `12px`-rounded `#171721` provider cards (`Name + Category + Kind`, `Configured Keys` tags, `44px` `Rotate` / `Delete` pills); responsive centered Add/Rotate `Dialog`.
 4. **Key Information Displayed**
    - Specimen Providers:
      - `hetzner-eu` | `hetzner (builtin)` | `VM / IP` | `Keys: api_token, project` | `2 nodes` | `5d ago`
      - `cf-dns-main` | `cloudflare (builtin)` | `DNS` | `Keys: api_token, zone_id` | `3 nodes` | `12d ago`
      - `manual-dc` | `manual (builtin)` | `VM / IP` | `Keys: none` | `1 node` | `30d ago`
 5. **Primary & Secondary Actions**
-   - **Primary:** `+ Add Provider` (`POST /api/v1/providers`).
-   - **Secondary:** `Rotate Credentials` (launches 3-step guided `SlideOverInspector`); `Delete Provider` (`DELETE /api/v1/providers/{id}`, `ConfirmDialog` warning that bound nodes' `ip_provider_id`/`dns_provider_id` will become `Unbound / NULL`).
+   - **Primary:** `Add Provider` (single `<Plus />` icon, opens centered `Dialog` `md` → `POST /api/v1/providers`).
+   - **Secondary:** `Rotate Credentials` (launches 3-step guided centered `Dialog` `md`); `Delete Provider` (`DELETE /api/v1/providers/{id}`, `ConfirmDialog` warning that bound nodes' `ip_provider_id`/`dns_provider_id` will become `Unbound / NULL`).
 6. **Required Design System Components**
-   `DataTable`, `Button`, `StatusBadge`, `CatalogDescriptorCard`, `DynamicSchemaForm`, `SlideOverInspector` (`3-step wizard`), `ConfirmDialog`.
+   `DataTable`, `Button`, `StatusBadge`, `CatalogDescriptorCard`, `DynamicSchemaForm`, centered `Dialog` (`md`, `AddProvider` & `3-step RotateCredentials`), `ConfirmDialog` (`z-[70]`).
 7. **Backend Data & Exact API Operations**
    - `GET /api/v1/providers?category=vm|dns` → `ListEnvelope[ProviderDTO]`
    - `GET /api/v1/providers/catalog?category=vm|dns` → `ListEnvelope[ProviderDescriptorDTO]`
@@ -677,7 +672,7 @@
 8. **Supported Interaction States**
    - Empty state (`0` providers, `09 §3`); Partial failure in Step 2 of Rotate Credentials halting Step 3 deletion and offering retry on remaining nodes (`09 §6`); `409` duplicate provider `name` (`09 §7`).
 9. **FigCraft Frame Blueprint**
-   - **Core Desktop (`1440×900`):** `S13 · Cloud & DNS Providers + Guided Rotate Credentials Drawer`.
+   - **Core Desktop (`1440×900`):** `S13 · Cloud & DNS Providers + Guided Rotate Credentials Dialog`.
 
 ---
 
@@ -761,7 +756,7 @@
    Authenticated Admin inside `AppShell` (`System` domain active).
 3. **Layout & Information Hierarchy**
    - **Desktop (`1440×900`):**
-     - **Header:** Detail Breadcrumb `Settings / Admin Accounts`, title `Admin Accounts`, subtitle noting flat operator role & step-up reset policy, CTA `+ New Admin` (`#5B40DF → #6D4FF2` pill).
+     - **Header:** Detail Breadcrumb `Settings / Admin Accounts`, title `Admin Accounts`, subtitle noting flat operator role & step-up reset policy, CTA `New Admin` (single `<Plus />` icon, `#5B40DF → #6D4FF2` pill opening centered `Dialog` `size="md"`).
      - **Admins `DataTable` (`16px` `#111118` bento container):** Columns `ID`, `Username` (`(You)` `#9D86FF` pill on current admin), `2FA / TOTP`, `Created At`, `Updated At`, `Actions` (`Reset Password`, `Delete`).
      - **New Admin `ConfirmDialog` / Modal (`20px` radius, `#171721`):** `Username` (`2..64` chars `[a-zA-Z0-9._-]`), `Password` (`12..1024` bytes), `Create Admin`.
      - **Step-Up Reset Password `ConfirmDialog` (`role="alertdialog"`, `20px` radius, `#171721`):** Target header (`Resetting password for sec-admin · Revokes all target sessions`), `New Password` for target, `Your Current Password` (acting admin), `Your TOTP Code` (required if acting admin has 2FA enabled), `Confirm Reset`.
@@ -772,7 +767,7 @@
      - `#1` | `ops-admin (You)` | `2FA Enabled` | `2026-10-01` | `Reset Password` · `Delete [Disabled: Current account]`
      - `#2` | `sec-admin` | `2FA Disabled` | `2026-11-12` | `Reset Password` · `Delete`
 5. **Primary & Secondary Actions**
-   - **Primary:** `+ New Admin` (`POST /api/v1/admins`); `Reset Password` (`POST /api/v1/admins/{id}/reset-password`).
+   - **Primary:** `New Admin` (single `<Plus />` icon, opens centered `Dialog` `md` → `POST /api/v1/admins`); `Reset Password` (`POST /api/v1/admins/{id}/reset-password`).
    - **Secondary:** `Delete Admin` (`DELETE /api/v1/admins/{id}`, `ConfirmDialog`; disabled with tooltip on own row and when `admins.length === 1`).
 6. **Required Design System Components**
    `DataTable`, `StatusBadge`, `ConfirmDialog` (`StepUpAuthModal`), `PasswordStrengthInput`, `FormField`, `Tooltip`, `Button`.

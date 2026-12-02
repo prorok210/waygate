@@ -55,12 +55,12 @@ This document maps every `waygate` backend surface (all **71 `/api/v1/*` Admin r
 
 | # | Route Pattern | Method(s) | Auth / CSRF / Guardrail | Request / Response DTOs | Screen ID / UI Surface | Status |
 |---|---|---|---|---|---|---|
-| 31 | `/api/v1/users` | `GET`, `POST` | Session (+ CSRF on `POST`) | Query `status`, `search`; `ListEnvelope[UserDTO]` / `createUserRequest` → `UserDetailDTO` (`201`) | `S08` Users & Subscriptions (unified `/users`) | Confirmed |
+| 31 | `/api/v1/users` | `GET`, `POST` | Session (+ CSRF on `POST`) | Query `status`, `search`; `ListEnvelope[UserDTO]` / `createUserRequest` → `UserDetailDTO` (`201`) | `S08` Users Directory (`/users` — clean flat table, single `New User` centered `Dialog`, row click → `/users/:id`) | Confirmed |
 | 32 | `/api/v1/users/{id}` | `GET`, `PATCH`, `DELETE` | Session (+ CSRF on `PATCH`/`DELETE`) | `UserDetailDTO` / `patchUserRequest` → `UserDTO` / `OKResponse` | `S09` User Detail & Subscriptions | Confirmed |
-| 33 | `/api/v1/subscriptions` | `GET`, `POST` | Session (+ CSRF on `POST`) | Query `user_id`, `status`; `ListEnvelope[SubscriptionDTO]` / `createSubscriptionRequest` → `SubscriptionDTO` (`201`) | `S03` (**Total Traffic** cumulative `traffic_used_bytes`), `S08` (expandable nested Subscriptions under User row via `?user_id={id}` + `+ Add Subscription`), `S09`, `S10` (`/subscriptions`) | Confirmed |
-| 34 | `/api/v1/subscriptions/{id}` | `GET`, `PATCH`, `DELETE` | Session (+ CSRF on `PATCH`/`DELETE`) | `SubscriptionDTO` (live quota/expiry re-eval) / `patchSubscriptionRequest` | `S08` (nested row `Edit`), `S09`, `S10` | Confirmed |
-| 35 | `/api/v1/subscriptions/{id}/rotate-token` | `POST` | Session + CSRF | — → `SubscriptionDTO` | `S08` (nested row `Rotate Token`) & `S10` (`480px` Delivery Drawer) | Confirmed |
-| 36 | `/api/v1/subscriptions/{id}/subscription` | `GET` | Session (`409 subscription_inactive` if inactive) | `SubscriptionPreviewDTO` (`sub_url`, `formats{5}`, `qr_svg`) | `S08` / `S10` (`480px` Subscription Delivery Drawer via `Delivery / QR`) | Unresolved (see §6 #4: omits `xray`/`xray-json` key in `formats`) |
+| 33 | `/api/v1/subscriptions` | `GET`, `POST` | Session (+ CSRF on `POST`) | Query `user_id`, `status`; `ListEnvelope[SubscriptionDTO]` / `createSubscriptionRequest` → `SubscriptionDTO` (`201`) | `S03` (**Total Traffic** cumulative `traffic_used_bytes`), `S08` (quick `Add Subscription` centered `Dialog`), `S09`, `S10` (`/subscriptions` with `N chains` hover popover) | Confirmed |
+| 34 | `/api/v1/subscriptions/{id}` | `GET`, `PATCH`, `DELETE` | Session (+ CSRF on `PATCH`/`DELETE`) | `SubscriptionDTO` (live quota/expiry re-eval) / `patchSubscriptionRequest` | `S09`, `S10` (Edit Subscription centered `Dialog`) | Confirmed |
+| 35 | `/api/v1/subscriptions/{id}/rotate-token` | `POST` | Session + CSRF | — → `SubscriptionDTO` | `S09` & `S10` (Read-only `480px` Delivery `Drawer`) | Confirmed |
+| 36 | `/api/v1/subscriptions/{id}/subscription` | `GET` | Session (`409 subscription_inactive` if inactive) | `SubscriptionPreviewDTO` (`sub_url`, `formats{5}`, `qr_svg`) | `S09` / `S10` (Read-only `480px` Subscription Delivery `Drawer` via `Delivery / QR`) | Unresolved (see §6 #4: omits `xray`/`xray-json` key in `formats`) |
 
 ### 1.4 External Gateways & Chains (Routes 37–42)
 
@@ -78,7 +78,7 @@ This document maps every `waygate` backend surface (all **71 `/api/v1/*` Admin r
 | # | Route Pattern | Method(s) | Auth / CSRF / Guardrail | Request / Response DTOs | Screen ID / UI Surface | Status |
 |---|---|---|---|---|---|---|
 | 43 | `/api/v1/metrics/summary` | `GET` | Session | `MetricsSummaryResponse` | `S03` Cluster Overview, `Global Shell` (Alert count + polling fallback) | Confirmed |
-| 44 | `/api/v1/metrics/timeseries` | `GET` | Session (Query `node_id` req, `range` `1h|6h|24h|7d`) | `MetricsTimeseriesResponse` (single-node only; no historical baseline field) | `S03` (single-node `TelemetryChart` with `Window Avg`), `S05?tab=overview` (Charts) | Confirmed |
+| 44 | `/api/v1/metrics/timeseries` | `GET` | Session (Query `node_id` req, `range` `1h|6h|24h|7d`) | `MetricsTimeseriesResponse` (per-node endpoint; no historical baseline field) | `S03` (**`Cluster Telemetry`** defaulting to client-aggregated **`All Nodes (Cluster)`** via parallel `useQueries` + single-node switch, full-width responsive plot + `Window Avg`), `S05?tab=overview` (Charts) | Confirmed |
 | 45 | `/api/v1/alerts/rules` | `GET`, `POST` | Session (+ CSRF on `POST`) | `ListEnvelope[AlertRuleDTO]` / `createAlertRuleRequest` (`201`) | `S11?tab=rules` | Confirmed |
 | 46 | `/api/v1/alerts/rules/{id}` | `PATCH`, `DELETE` | Session + CSRF (`409` deleting built-in; built-in `metric`/`operator` immutable) | `patchAlertRuleRequest` → `AlertRuleDTO` / `OKResponse` | `S11?tab=rules` | Confirmed |
 | 47 | `/api/v1/alerts/events` | `GET` | Session (Query `state`, `source`, `limit` 1..500) | `ListEnvelope[AlertEventDTO]` (omitting `state` returns firing + resolved) | `S03` (`Recent Alert Transitions`, `limit=15`, firing + resolved), `Notifications Center` (`All`/`Firing`), `S11?tab=events` | Inferred (`limit` window indicator; no `total`) |
@@ -94,7 +94,7 @@ This document maps every `waygate` backend surface (all **71 `/api/v1/*` Admin r
 | 52 | `/api/v1/ip/checks` | `GET` | Session (Query `node_id`, `limit` 1..500) | `ListEnvelope[IPCheckDTO]` | `S05?tab=ip`, `S12?tab=checks` | Inferred (`limit` window indicator) |
 | 53 | `/api/v1/ip/checks/run` | `POST` | Session + CSRF | `{node_id?}` → `ListEnvelope[IPCheckDTO]` | `S05?tab=ip`, `S12?tab=checks` | Confirmed |
 | 54 | `/api/v1/providers` | `GET`, `POST` | Session (+ CSRF on `POST`; Query `category`) | `ListEnvelope[ProviderDTO]` (`configured_keys` only) / `createProviderRequest` (`201`) | `S05?tab=ip`, `S13` Cloud & DNS Providers | Unresolved (no `PATCH /providers/{id}`; UI provides 3-step rotation wizard) |
-| 55 | `/api/v1/providers/catalog` | `GET` | Session (Query `category`) | `ListEnvelope[ProviderDescriptorDTO]` | `S13` Cloud & DNS Providers (Add Provider Drawer) | Confirmed |
+| 55 | `/api/v1/providers/catalog` | `GET` | Session (Query `category`) | `ListEnvelope[ProviderDescriptorDTO]` | `S13` Cloud & DNS Providers (Add Provider centered `Dialog`) | Confirmed |
 | 56 | `/api/v1/providers/{id}` | `DELETE` | Session + CSRF (`ON DELETE SET NULL` on nodes) | — → `OKResponse` | `S13` Cloud & DNS Providers | Confirmed |
 | 57 | `/api/v1/ip/rotations` | `GET` | Session (Query `node_id`, `limit` 1..200) | `ListEnvelope[IPRotationDTO]` | `Notifications Center` (`System` tab), `Global Shell` (`ActiveRotationChip`), `S12?tab=rotations` | Inferred (`limit` window indicator) |
 | 58 | `/api/v1/ip/rotations/plan` | `POST` | Session + CSRF | `PlanRotationRequest` → `IPRotationDTO` (`201`) | `S12?tab=rotations` (Stepper Step 1) | Confirmed |
