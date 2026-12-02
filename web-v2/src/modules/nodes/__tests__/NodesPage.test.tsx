@@ -6,6 +6,7 @@ import { chainsApi } from '@/modules/chains';
 import { nodesApi, validateAgentAddr, validateProviderMetaEntry } from '@/modules/nodes';
 import { providersApi } from '@/modules/providers';
 import { NodesPage } from '@/pages/NodesPage';
+import { selectRadixOption } from '@/test/testUtils';
 import { SAMPLE_CORES, makeChain, makeNode, renderWithProviders } from './testHelpers';
 
 describe('NodesPage (S04)', () => {
@@ -181,9 +182,9 @@ describe('NodesPage (S04)', () => {
     );
     expect(screen.getByLabelText(/REALITY Short ID/i)).toHaveValue('0123456789abcdef');
 
-    await user.selectOptions(screen.getByLabelText(/Client Transport/i), 'ws');
+    await selectRadixOption(user, screen.getByLabelText(/Client Transport/i), 'ws');
 
-    await user.selectOptions(screen.getByLabelText(/VM \/ IP Provider/i), '5');
+    await selectRadixOption(user, screen.getByLabelText(/VM \/ IP Provider/i), '5');
     await user.type(screen.getByLabelText('IP Provider Metadata key'), 'api_token');
     await user.type(screen.getByLabelText('IP Provider Metadata value'), 'example-val');
     await user.click(screen.getByRole('button', { name: 'Add' }));

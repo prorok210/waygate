@@ -7,7 +7,7 @@ import { chainsApi } from '@/modules/chains';
 import { gatewaysApi } from '@/modules/gateways';
 import { nodesApi } from '@/modules/nodes';
 import { GatewaysPage } from '@/pages/GatewaysPage';
-import { renderWithProviders } from '@/test/testUtils';
+import { renderWithProviders, selectRadixOption } from '@/test/testUtils';
 
 function makeNode(overrides: Partial<NodeDTO> = {}): NodeDTO {
   return {
@@ -208,7 +208,7 @@ describe('GatewaysPage (S07)', () => {
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveAttribute('aria-modal', 'true');
 
-    await user.selectOptions(screen.getByLabelText(/Probe Through Node/i), '1');
+    await selectRadixOption(user, screen.getByLabelText(/Probe Through Node/i), '1');
     await user.click(screen.getByRole('button', { name: 'Run Probe' }));
 
     await waitFor(() => expect(probeSpy).toHaveBeenCalledWith(1, { node_id: 1, probe_url: undefined }));

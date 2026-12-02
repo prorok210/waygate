@@ -13,6 +13,7 @@ export * from './KPICard';
 export * from './ProportionalBar';
 export * from './RingGauge';
 export * from './SecretInput';
+export * from './Select';
 export * from './SegmentedControl';
 export * from './SegmentedQuotaBar';
 export * from './Skeleton';

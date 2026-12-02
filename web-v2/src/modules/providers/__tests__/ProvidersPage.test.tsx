@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { nodesApi } from '@/modules/nodes';
 import { providersApi } from '@/modules/providers';
 import { ProvidersPage } from '@/pages/ProvidersPage';
-import { renderWithProviders } from '@/test/testUtils';
+import { renderWithProviders, selectRadixOption } from '@/test/testUtils';
 import { SAMPLE_CATALOG, SAMPLE_PROVIDERS, makeNode } from './fixtures';
 
 describe('ProvidersPage (S13)', () => {
@@ -63,7 +63,7 @@ describe('ProvidersPage (S13)', () => {
 
     await user.type(screen.getByLabelText(/Provider Instance Name/i), 'hetzner-backup');
     await user.type(screen.getByLabelText(/API Token/i), 'example-hetzner-token');
-    await user.selectOptions(screen.getByLabelText(/IP Mode/i), 'floating');
+    await selectRadixOption(user, screen.getByLabelText(/IP Mode/i), 'floating');
 
     await user.click(screen.getByRole('button', { name: 'Create Provider' }));
 

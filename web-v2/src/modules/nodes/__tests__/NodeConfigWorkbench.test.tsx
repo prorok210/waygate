@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import type { ChainDTO, CoreSpecDTO, NodeConfigSnapshotDTO } from '@/api/types';
 import { hasDirtyGuardForNode } from '@/modules/live';
 import { NodeConfigWorkbench, nodesApi, stableJson } from '@/modules/nodes';
+import { selectRadixOption } from '@/test/testUtils';
 import { SAMPLE_CORES, makeNode, renderWithProviders } from './testHelpers';
 
 function makeSnapshot(overrides: Partial<NodeConfigSnapshotDTO> = {}): NodeConfigSnapshotDTO {
@@ -658,7 +659,7 @@ describe('NodeConfigWorkbench (S05?tab=config)', () => {
     expect(await screen.findByText(/Xray \(VLESS\) · Specialized Core Form/i)).toBeInTheDocument();
 
     // Selecting chrome fingerprint displays DPI/SNI warning banner
-    await user.selectOptions(screen.getByLabelText(/uTLS Fingerprint/i), 'chrome');
+    await selectRadixOption(user, screen.getByLabelText(/uTLS Fingerprint/i), 'chrome');
     expect(await screen.findByText(/Chrome fingerprint DPI \/ SNI fragmentation risk/i)).toBeInTheDocument();
 
     // Inline REALITY keypair generation + one-click Apply keys to node
@@ -885,7 +886,7 @@ describe('NodeConfigWorkbench (S05?tab=config)', () => {
     render(wrapper);
 
     expect(await screen.findByText('Core Configuration Fields')).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText('Log Level'), 'info');
+    await selectRadixOption(user, screen.getByLabelText('Log Level'), 'info');
     await user.click(screen.getByRole('button', { name: 'Save Only' }));
 
     await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));

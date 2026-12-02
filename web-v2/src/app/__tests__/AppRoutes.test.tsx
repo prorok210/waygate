@@ -551,7 +551,7 @@ describe('AppRoot & routes integration', () => {
     // Hop 0 should initialize with SAMPLE_NODE ('edge-eu-02', id 2) because modal opens only after nodes load
     await waitFor(() => {
       const selects = screen.getAllByRole('combobox');
-      expect(selects.some((el) => (el as HTMLSelectElement).value === '2')).toBe(true);
+      expect(selects.some((el) => el.getAttribute('data-value') === '2')).toBe(true);
     });
     chainsView.unmount();
   });

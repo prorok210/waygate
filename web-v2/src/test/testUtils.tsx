@@ -1,6 +1,7 @@
 import type { ReactElement, ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, type RenderOptions, type RenderResult } from '@testing-library/react';
+import { render, screen, within, type RenderOptions, type RenderResult } from '@testing-library/react';
+import type { UserEvent } from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { ToastProvider } from '@/common/ui';
 import { I18nProvider, type Lang } from '@/i18n';
@@ -59,4 +60,38 @@ export function renderWithProviders(
     queryClient: client,
     ...render(ui, { wrapper: Wrapper, ...renderOptions }),
   };
+}
+
+export async function selectRadixOption(
+  user: UserEvent,
+  trigger: HTMLElement,
+  valueOrLabel: string | RegExp,
+): Promise<void> {
+  await user.click(trigger);
+  const listbox = await screen.findByRole('listbox');
+  if (typeof valueOrLabel === 'string') {
+    const options = Array.from(listbox.querySelectorAll<HTMLElement>('[role="option"]'));
+    const byValue = options.find((el) => el.getAttribute('data-option-value') === valueOrLabel);
+    if (byValue) {
+      await user.click(byValue);
+      return;
+    }
+  }
+  const option = within(listbox).getByRole('option', { name: valueOrLabel });
+  await user.click(option);
+}
+
+export async function getRadixSelectOptions(
+  user: UserEvent,
+  trigger: HTMLElement,
+): Promise<Array<{ value: string; text: string; disabled: boolean }>> {
+  await user.click(trigger);
+  const listbox = await screen.findByRole('listbox');
+  const items = Array.from(listbox.querySelectorAll<HTMLElement>('[role="option"]')).map((el) => ({
+    value: el.getAttribute('data-option-value') ?? '',
+    text: (el.textContent ?? '').trim(),
+    disabled: el.getAttribute('aria-disabled') === 'true' || el.hasAttribute('data-disabled'),
+  }));
+  await user.keyboard('{Escape}');
+  return items;
 }

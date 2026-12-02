@@ -18,6 +18,7 @@ import { ToastProvider } from '@/common/ui';
 import { I18nProvider } from '@/i18n';
 import { SSEProvider } from '@/modules/live';
 import { OverviewPage } from '@/pages/OverviewPage';
+import { selectRadixOption } from '@/test/testUtils';
 
 class FakeEventSource {
   static instances: FakeEventSource[] = [];
@@ -475,7 +476,7 @@ describe('OverviewPage (S03)', () => {
       );
     });
 
-    await user.selectOptions(screen.getByLabelText('Telemetry node'), '1');
+    await selectRadixOption(user, screen.getByLabelText('Telemetry node'), '1');
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith(
         '/api/v1/metrics/timeseries?node_id=1&range=24h',

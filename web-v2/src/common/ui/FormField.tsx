@@ -1,6 +1,8 @@
 import { forwardRef } from 'react';
-import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react';
+import type { InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from 'react';
 import { cn } from '@/common/cn';
+import { Select } from './Select';
+import type { SelectProps } from './Select';
 import { StatusCrit } from './icons';
 
 export interface FormFieldProps {
@@ -87,30 +89,8 @@ export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(
 );
 TextInput.displayName = 'TextInput';
 
-export interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
-  hasError?: boolean;
-}
-
-export const Select = forwardRef<HTMLSelectElement, SelectProps>(
-  ({ hasError = false, className, children, ...rest }, ref) => {
-    return (
-      <select
-        ref={ref}
-        aria-invalid={hasError || undefined}
-        className={cn(
-          CONTROL_BASE_CLASSES,
-          'h-11 text-[1rem] md:h-10 md:text-[0.875rem]',
-          hasError ? 'border-crit hover:border-crit' : 'border-line-control',
-          className,
-        )}
-        {...rest}
-      >
-        {children}
-      </select>
-    );
-  },
-);
-Select.displayName = 'Select';
+export type FormSelectProps = SelectProps;
+export const FormSelect = Select;
 
 export interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
   hasError?: boolean;

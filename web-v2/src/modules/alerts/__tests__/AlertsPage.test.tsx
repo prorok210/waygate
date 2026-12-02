@@ -12,6 +12,7 @@ import type {
   SecurityWebhookStatusDTO,
 } from '@/api/types';
 import { ToastProvider } from '@/common/ui';
+import { getRadixSelectOptions, selectRadixOption } from '@/test/testUtils';
 import { I18nProvider } from '@/i18n';
 import { alertsApi } from '@/modules/alerts';
 import { nodesApi } from '@/modules/nodes';
@@ -270,7 +271,7 @@ describe('AlertsPage (S11)', () => {
     renderAlertsPage('/alerts?tab=events');
 
     await screen.findByText(/Showing 2 alert events/);
-    await user.selectOptions(screen.getByLabelText('Event state'), 'resolved');
+    await selectRadixOption(user, screen.getByLabelText('Event state'), 'resolved');
 
     await waitFor(() => {
       expect(screen.getByText(/Showing 1 alert events/)).toBeInTheDocument();
@@ -353,10 +354,10 @@ describe('AlertsPage (S11)', () => {
     renderAlertsPage('/alerts?tab=events');
 
     await screen.findByText(/Showing 2 alert events/);
-    await user.selectOptions(screen.getByLabelText('Filter by node'), '1');
+    await selectRadixOption(user, screen.getByLabelText('Filter by node'), '1');
     expect(screen.getByText(/Showing 1 alert events \(window capped at 100\)/)).toBeInTheDocument();
 
-    await user.selectOptions(screen.getByLabelText('Event state'), 'firing');
+    await selectRadixOption(user, screen.getByLabelText('Event state'), 'firing');
     await waitFor(() => {
       expect(alertsApi.listEvents).toHaveBeenCalledWith(
         expect.objectContaining({ state: 'firing', limit: 100 }),
@@ -418,14 +419,14 @@ describe('AlertsPage (S11)', () => {
     await screen.findByRole('heading', { name: 'Alert Rules' });
     await user.click(screen.getAllByRole('button', { name: '+ New Custom Rule' })[0]!);
 
-    const metricSelect = screen.getByLabelText(/Metric/) as HTMLSelectElement;
-    const operatorSelect = screen.getByLabelText(/Operator/) as HTMLSelectElement;
-    const severitySelect = screen.getByLabelText(/Severity/) as HTMLSelectElement;
+    const metricOptions = await getRadixSelectOptions(user, screen.getByLabelText(/Metric/));
+    const operatorOptions = await getRadixSelectOptions(user, screen.getByLabelText(/Operator/));
+    const severityOptions = await getRadixSelectOptions(user, screen.getByLabelText(/Severity/));
 
-    expect(metricSelect.options).toHaveLength(11);
-    expect(operatorSelect.options).toHaveLength(5);
-    expect(severitySelect.options).toHaveLength(3);
-    expect(Array.from(metricSelect.options).map((o) => o.value)).toEqual([
+    expect(metricOptions).toHaveLength(11);
+    expect(operatorOptions).toHaveLength(5);
+    expect(severityOptions).toHaveLength(3);
+    expect(metricOptions.map((o) => o.value)).toEqual([
       'cpu_pct',
       'mem_used_pct',
       'net_rx_bps',
@@ -458,7 +459,7 @@ describe('AlertsPage (S11)', () => {
       await screen.findByText('Select at least one target: an alert rule, a node, or both.'),
     ).toBeInTheDocument();
 
-    await user.selectOptions(screen.getByLabelText(/Target Node/), '1');
+    await selectRadixOption(user, screen.getByLabelText(/Target Node/), '1');
     await user.click(screen.getByRole('radio', { name: 'Custom' }));
     const durationInput = screen.getByLabelText(/Duration \(seconds\)/);
 
@@ -550,7 +551,7 @@ describe('AlertsPage (S11)', () => {
 
       await user.click(screen.getAllByRole('button', { name: '+ Create Mute' })[0]!);
       const firstDialog = screen.getByRole('dialog', { name: 'Create Alert Mute' });
-      await user.selectOptions(within(firstDialog).getByLabelText(/Alert Rule/), '1');
+      await selectRadixOption(user, within(firstDialog).getByLabelText(/Alert Rule/), '1');
       await user.click(within(firstDialog).getByRole('radio', { name: 'Custom' }));
       await user.click(within(firstDialog).getByRole('radio', { name: 'Until Timestamp' }));
 
@@ -568,7 +569,7 @@ describe('AlertsPage (S11)', () => {
 
       await user.click(screen.getAllByRole('button', { name: '+ Create Mute' })[0]!);
       const secondDialog = screen.getByRole('dialog', { name: 'Create Alert Mute' });
-      await user.selectOptions(within(secondDialog).getByLabelText(/Alert Rule/), '1');
+      await selectRadixOption(user, within(secondDialog).getByLabelText(/Alert Rule/), '1');
       await user.click(within(secondDialog).getByRole('radio', { name: 'Custom' }));
       await user.click(within(secondDialog).getByRole('radio', { name: 'Until Timestamp' }));
 

@@ -18,6 +18,7 @@ import { RotationStepper, ipApi } from '@/modules/ip';
 import { nodesApi } from '@/modules/nodes';
 import { providersApi } from '@/modules/providers';
 import { IPLifecyclePage } from '@/pages/IPLifecyclePage';
+import { selectRadixOption } from '@/test/testUtils';
 
 const MOCK_NODES: NodeDTO[] = [
   {
@@ -228,7 +229,7 @@ describe('IPLifecyclePage & RotationStepper (S12)', () => {
     renderIPLifecycle('/ip-lifecycle?tab=checks');
     expect(await screen.findByText(/Showing 2 IP checks \(window capped at 100\)/)).toBeInTheDocument();
 
-    await user.selectOptions(screen.getByLabelText('Filter checks by status'), 'failed');
+    await selectRadixOption(user, screen.getByLabelText('Filter checks by status'), 'failed');
     expect(screen.getByText(/Showing 1 IP checks \(window capped at 100\)/)).toBeInTheDocument();
 
     await user.click(screen.getAllByRole('button', { name: 'Run IP Checks' })[0]!);
@@ -336,7 +337,7 @@ describe('IPLifecyclePage & RotationStepper (S12)', () => {
     expect(listRotationsSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
 
     currentRot = makeRotation({ state: 'verifying', error: '' });
-    await user.selectOptions(screen.getByLabelText('Rotations window size'), '100');
+    await selectRadixOption(user, screen.getByLabelText('Rotations window size'), '100');
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Verify New IP & Complete' })).toBeInTheDocument(),
     );
@@ -358,17 +359,14 @@ describe('IPLifecyclePage & RotationStepper (S12)', () => {
     await user.click(screen.getByRole('button', { name: '+ Plan Staged Rotation' }));
 
     const dialog = screen.getByRole('dialog', { name: 'Plan Staged IP Rotation' });
-    await user.selectOptions(within(dialog).getByLabelText(/Target Node/), '3');
+    await selectRadixOption(user, within(dialog).getByLabelText(/Target Node/), '3');
 
     const allocV4Checkbox = within(dialog).getByLabelText('Allocate new IPv4 via provider');
     const manualV4Input = within(dialog).getByLabelText(/Manual New IPv4/);
     await user.click(allocV4Checkbox);
     expect(manualV4Input).toBeDisabled();
 
-    await waitFor(() => {
-      expect(within(dialog).getByRole('option', { name: /manual-vm/ })).toBeInTheDocument();
-    });
-    await user.selectOptions(within(dialog).getByLabelText(/VM \/ IP Provider/), '4');
+    await selectRadixOption(user, within(dialog).getByLabelText(/VM \/ IP Provider/), '4');
     await user.click(within(dialog).getByRole('button', { name: 'Create Rotation Plan' }));
     expect(await within(dialog).findByText(/does not support automatic IP allocation/)).toBeInTheDocument();
 
@@ -406,7 +404,7 @@ describe('IPLifecyclePage & RotationStepper (S12)', () => {
     await user.click(screen.getByRole('button', { name: 'One-Click Rotate' }));
 
     const dialog = screen.getByRole('dialog', { name: 'One-Click Node IP Rotate' });
-    await user.selectOptions(within(dialog).getByLabelText(/Target Node/), '3');
+    await selectRadixOption(user, within(dialog).getByLabelText(/Target Node/), '3');
     await user.click(within(dialog).getByRole('button', { name: 'Rotate Node IP' }));
     await user.click(screen.getByRole('button', { name: 'Execute One-Click Rotate' }));
 
