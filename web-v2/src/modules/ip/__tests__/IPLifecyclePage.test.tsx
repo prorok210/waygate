@@ -356,7 +356,7 @@ describe('IPLifecyclePage & RotationStepper (S12)', () => {
     const planSpy = vi.spyOn(ipApi, 'planRotation').mockResolvedValue(makeRotation({ id: 15 }));
 
     renderIPLifecycle('/ip-lifecycle?tab=rotations');
-    await user.click(screen.getByRole('button', { name: '+ Plan Staged Rotation' }));
+    await user.click(screen.getByRole('button', { name: 'Plan Staged Rotation' }));
 
     const dialog = screen.getByRole('dialog', { name: 'Plan Staged IP Rotation' });
     await selectRadixOption(user, within(dialog).getByLabelText(/Target Node/), '3');

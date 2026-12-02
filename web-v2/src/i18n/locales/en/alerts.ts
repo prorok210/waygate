@@ -3,9 +3,9 @@ export const alertsEn = {
   title: 'Alerts & Incident Triage',
   subtitle: 'Inspect alert transitions, configure threshold rules, and manage active mutes',
   freshness: 'Live SSE {{sse}} · {{firing}} firing in window · {{mutes}} active mutes',
-  newRule: '+ New Rule',
-  newCustomRule: '+ New Custom Rule',
-  newMute: '+ Create Mute',
+  newRule: 'New Rule',
+  newCustomRule: 'New Custom Rule',
+  newMute: 'Create Mute',
   tabsAriaLabel: 'Alerts sections',
   tabs: {
     events: 'Events',

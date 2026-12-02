@@ -2,7 +2,7 @@ import { Fragment, useCallback, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import type { SSEConnectionState } from '@/api/sseClient';
 import { cn } from '@/common/cn';
-import { BrandMark, Chevron, Drawer, MoreVertical, PanelLeft } from '@/common/ui';
+import { BrandMark, Drawer, MoreVertical } from '@/common/ui';
 import { LangSwitcher, useI18n } from '@/i18n';
 import { LiveStatusPill } from '@/modules/live';
 import { useDrawerFocusRestore } from '../hooks/useDrawerFocusRestore';
@@ -12,7 +12,7 @@ import { NavIcon } from './navIcons';
 
 export interface FloatingIconRailProps {
   flyoutExpanded: boolean;
-  onFlyoutExpandedChange: (expanded: boolean) => void;
+  onFlyoutExpandedChange?: (expanded: boolean) => void;
   mobileDrawerOpen: boolean;
   onMobileDrawerOpenChange: (open: boolean) => void;
   mobileMenuButtonRef?: React.RefObject<HTMLButtonElement | null>;
@@ -25,7 +25,6 @@ export interface FloatingIconRailProps {
 
 export function FloatingIconRail({
   flyoutExpanded,
-  onFlyoutExpandedChange,
   mobileDrawerOpen,
   onMobileDrawerOpenChange,
   mobileMenuButtonRef,
@@ -181,32 +180,6 @@ export function FloatingIconRail({
             );
           })}
         </nav>
-
-        {/* Explicit Expand / Collapse Sidebar toggle button */}
-        <button
-          type="button"
-          aria-expanded={flyoutExpanded}
-          aria-label={flyoutExpanded ? t('nav.collapseSidebar') : t('nav.expandSidebar')}
-          title={flyoutExpanded ? t('nav.collapseSidebar') : t('nav.expandSidebar')}
-          onClick={() => onFlyoutExpandedChange(!flyoutExpanded)}
-          className={cn(
-            'mt-2 flex h-9 shrink-0 items-center rounded-md border border-line-rim bg-elevated text-fg-secondary',
-            'transition-[border-color,background-color,color] duration-150 ease-out',
-            'hover:border-accent-signal hover:bg-elevated-hover hover:text-fg',
-            'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
-            flyoutExpanded ? 'w-full justify-between gap-2 px-3' : 'w-10 justify-center p-0',
-          )}
-        >
-          <span className="inline-flex min-w-0 items-center gap-2">
-            <PanelLeft size={16} className="shrink-0" />
-            {flyoutExpanded ? <span className="type-meta truncate">{t('nav.collapseSidebar')}</span> : null}
-          </span>
-          {flyoutExpanded ? (
-            <Chevron direction="left" size={14} className="shrink-0" />
-          ) : (
-            <Chevron direction="right" size={12} className="-ml-0.5 shrink-0" />
-          )}
-        </button>
       </aside>
 
       {/* Mobile slide-over nav drawer using common/ui Drawer (aria-modal="true", focus trap & restore) */}

@@ -6,9 +6,9 @@ export const alertsRu = {
   title: 'Алерты и разбор инцидентов',
   subtitle: 'События алертов, пороговые правила и активные заглушения',
   freshness: 'SSE {{sse}} · активных в окне: {{firing}} · активных mute: {{mutes}}',
-  newRule: '+ Новое правило',
-  newCustomRule: '+ Новое пользовательское правило',
-  newMute: '+ Создать mute',
+  newRule: 'Новое правило',
+  newCustomRule: 'Новое пользовательское правило',
+  newMute: 'Создать mute',
   tabsAriaLabel: 'Разделы алертов',
   tabs: {
     events: 'События',

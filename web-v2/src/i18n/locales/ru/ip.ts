@@ -8,7 +8,7 @@ export const ipRu = {
   freshness: 'проверок в окне: {{checks}} · активных ротаций: {{active}}',
   runChecks: 'Проверить IP',
   oneClickRotate: 'Быстрая ротация',
-  planRotation: '+ Запланировать ротацию',
+  planRotation: 'Запланировать ротацию',
   tabsAriaLabel: 'Разделы жизненного цикла IP',
   tabs: {
     checks: 'Проверки доступности IP',

@@ -222,7 +222,11 @@ function CommandPaletteBody({
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
                         <span className="shrink-0 text-accent-signal" aria-hidden="true">
-                          {entry.isQuickAction ? <Plus size={14} /> : <Probe size={14} />}
+                          {entry.isQuickAction && entry.id !== 'action-run-ip-checks' ? (
+                            <Plus size={14} />
+                          ) : (
+                            <Probe size={14} />
+                          )}
                         </span>
                         <span className="type-table truncate text-fg">{entry.label}</span>
                       </div>

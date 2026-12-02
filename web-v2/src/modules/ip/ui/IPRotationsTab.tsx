@@ -4,6 +4,7 @@ import {
   Button,
   DataTable,
   EmptyState,
+  Plus,
   Refresh,
   Select,
   StatusBadge,
@@ -251,7 +252,11 @@ export function IPRotationsTab({
             icon={<Refresh size={20} />}
             title={t('ip.rotations.emptyTitle')}
             description={t('ip.rotations.emptyDesc')}
-            primaryAction={{ label: t('ip.planRotation'), onClick: onPlanRotation }}
+            primaryAction={{
+              label: t('ip.planRotation'),
+              onClick: onPlanRotation,
+              leftIcon: <Plus size={14} />,
+            }}
           />
         }
         filteredEmptyState={

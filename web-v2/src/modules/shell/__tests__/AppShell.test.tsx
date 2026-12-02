@@ -74,7 +74,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     window.localStorage.clear();
   });
 
-  it('expands and collapses FloatingIconRail via explicit toggle, persists to localStorage, and links Brand W to /', async () => {
+  it('expands and collapses FloatingIconRail via TopPillNavBar toggle, hides duplicate desktop logo, persists to localStorage, and links Brand W to /', async () => {
     const user = userEvent.setup();
     const { unmount } = render(
       <I18nProvider initialLang="en">
@@ -94,13 +94,20 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     const sidebar = screen.getByRole('complementary', { name: 'Sidebar rail' });
     const brandLink = within(sidebar).getByRole('link', { name: 'waygate' });
     expect(brandLink).toHaveAttribute('href', '/');
+    expect(within(sidebar).queryByRole('button', { name: 'Expand sidebar' })).not.toBeInTheDocument();
 
-    const expandBtn = within(sidebar).getByRole('button', { name: 'Expand sidebar' });
+    const header = screen.getByRole('banner');
+    const mobileHeaderBrand = within(header).getByRole('link', { name: 'waygate' });
+    expect(mobileHeaderBrand.className).toContain('md:hidden');
+
+    const expandBtn = within(header).getByTestId('sidebar-toggle');
+    expect(expandBtn).toHaveAccessibleName('Expand sidebar');
     expect(expandBtn).toHaveAttribute('aria-expanded', 'false');
     expect(sidebar.className).toContain('w-16');
 
     await user.click(expandBtn);
-    const collapseBtn = within(sidebar).getByRole('button', { name: 'Collapse sidebar' });
+    const collapseBtn = within(header).getByTestId('sidebar-toggle');
+    expect(collapseBtn).toHaveAccessibleName('Collapse sidebar');
     expect(collapseBtn).toHaveAttribute('aria-expanded', 'true');
     expect(sidebar.className).toContain('w-[220px]');
     expect(window.localStorage.getItem(SIDEBAR_EXPANDED_STORAGE_KEY)).toBe('true');
@@ -122,12 +129,12 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
       </I18nProvider>,
     );
 
-    const restoredSidebar = screen.getByRole('complementary', { name: 'Боковая панель' });
-    const ruCollapseBtn = within(restoredSidebar).getByRole('button', { name: 'Свернуть меню' });
+    const restoredHeader = screen.getByRole('banner');
+    const ruCollapseBtn = within(restoredHeader).getByRole('button', { name: 'Свернуть меню' });
     expect(ruCollapseBtn).toHaveAttribute('aria-expanded', 'true');
 
     await user.click(ruCollapseBtn);
-    const ruExpandBtn = within(restoredSidebar).getByRole('button', { name: 'Развернуть меню' });
+    const ruExpandBtn = within(restoredHeader).getByRole('button', { name: 'Развернуть меню' });
     expect(ruExpandBtn).toHaveAttribute('aria-expanded', 'false');
     expect(window.localStorage.getItem(SIDEBAR_EXPANDED_STORAGE_KEY)).toBe('false');
   });

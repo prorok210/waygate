@@ -211,7 +211,7 @@ describe('AlertsPage (S11)', () => {
     vi.restoreAllMocks();
   });
 
-  it('uses + New Rule as header primary CTA, renders Muted until badge on muted firing rows, and excludes muted from firing count', async () => {
+  it('uses New Rule as header primary CTA, renders Muted until badge on muted firing rows, and excludes muted from firing count', async () => {
     const mutedFiringEvent: AlertEventDTO = {
       id: 104,
       rule_id: 2,
@@ -231,7 +231,7 @@ describe('AlertsPage (S11)', () => {
 
     renderAlertsPage('/alerts?tab=events');
 
-    const newRuleBtn = await screen.findByRole('button', { name: '+ New Rule' });
+    const newRuleBtn = await screen.findByRole('button', { name: 'New Rule' });
     expect(newRuleBtn).toHaveAttribute('data-variant', 'primary');
 
     const table = await screen.findByRole('table');
@@ -295,7 +295,7 @@ describe('AlertsPage (S11)', () => {
     renderAlertsPage('/alerts?tab=mutes');
     await screen.findByText(/Active Mutes only/);
 
-    await user.click(screen.getAllByRole('button', { name: '+ Create Mute' })[0]!);
+    await user.click(screen.getAllByRole('button', { name: 'Create Mute' })[0]!);
     const dialog = screen.getByRole('dialog', { name: 'Create Alert Mute' });
 
     await user.type(within(dialog).getByLabelText(/Reason/), 'Planned kernel maintenance');
@@ -417,7 +417,7 @@ describe('AlertsPage (S11)', () => {
     renderAlertsPage('/alerts?tab=rules');
 
     await screen.findByRole('heading', { name: 'Alert Rules' });
-    await user.click(screen.getAllByRole('button', { name: '+ New Custom Rule' })[0]!);
+    await user.click(screen.getAllByRole('button', { name: 'New Custom Rule' })[0]!);
 
     const metricOptions = await getRadixSelectOptions(user, screen.getByLabelText(/Metric/));
     const operatorOptions = await getRadixSelectOptions(user, screen.getByLabelText(/Operator/));
@@ -452,7 +452,7 @@ describe('AlertsPage (S11)', () => {
       '/audit?target_kind=alert_mute',
     );
 
-    await user.click(screen.getAllByRole('button', { name: '+ Create Mute' })[0]!);
+    await user.click(screen.getAllByRole('button', { name: 'Create Mute' })[0]!);
 
     await user.click(screen.getByRole('button', { name: 'Create Mute' }));
     expect(
@@ -549,7 +549,7 @@ describe('AlertsPage (S11)', () => {
       renderAlertsPage('/alerts?tab=mutes');
       await screen.findByText(/Active Mutes only/);
 
-      await user.click(screen.getAllByRole('button', { name: '+ Create Mute' })[0]!);
+      await user.click(screen.getAllByRole('button', { name: 'Create Mute' })[0]!);
       const firstDialog = screen.getByRole('dialog', { name: 'Create Alert Mute' });
       await selectRadixOption(user, within(firstDialog).getByLabelText(/Alert Rule/), '1');
       await user.click(within(firstDialog).getByRole('radio', { name: 'Custom' }));
@@ -567,7 +567,7 @@ describe('AlertsPage (S11)', () => {
         });
       });
 
-      await user.click(screen.getAllByRole('button', { name: '+ Create Mute' })[0]!);
+      await user.click(screen.getAllByRole('button', { name: 'Create Mute' })[0]!);
       const secondDialog = screen.getByRole('dialog', { name: 'Create Alert Mute' });
       await selectRadixOption(user, within(secondDialog).getByLabelText(/Alert Rule/), '1');
       await user.click(within(secondDialog).getByRole('radio', { name: 'Custom' }));
@@ -607,7 +607,7 @@ describe('AlertsPage (S11)', () => {
     renderAlertsPage('/alerts?tab=rules');
     await screen.findByRole('heading', { name: 'Alert Rules' });
 
-    await user.click(screen.getAllByRole('button', { name: '+ New Custom Rule' })[0]!);
+    await user.click(screen.getAllByRole('button', { name: 'New Custom Rule' })[0]!);
     await user.type(screen.getByLabelText(/Rule Name/), 'empty-num-rule');
 
     const thresholdInput = screen.getByLabelText(/Threshold/);

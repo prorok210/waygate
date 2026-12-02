@@ -5,7 +5,7 @@ export const ipEn = {
   freshness: '{{checks}} checks in window · {{active}} active rotation(s)',
   runChecks: 'Run IP Checks',
   oneClickRotate: 'One-Click Rotate',
-  planRotation: '+ Plan Staged Rotation',
+  planRotation: 'Plan Staged Rotation',
   tabsAriaLabel: 'IP lifecycle views',
   tabs: {
     checks: 'IP Reachability Checks',

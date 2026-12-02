@@ -128,6 +128,8 @@ function AppShellLayout({
           onOpenMobileDrawer={() => setMobileDrawerOpen(true)}
           mobileDrawerOpen={mobileDrawerOpen}
           mobileMenuButtonRef={mobileMenuButtonRef}
+          sidebarExpanded={flyoutExpanded}
+          onToggleSidebar={() => setFlyoutExpanded(!flyoutExpanded)}
           activeRotation={activeRotation}
           onSignOut={onSignOut}
         />

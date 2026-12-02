@@ -212,7 +212,11 @@ export function AlertRulesTab({
           icon={<StatusWarn size={20} />}
           title={t('alerts.rules.emptyTitle')}
           description={t('alerts.rules.emptyDesc')}
-          primaryAction={{ label: t('alerts.newCustomRule'), onClick: onCreateRule }}
+          primaryAction={{
+            label: t('alerts.newCustomRule'),
+            onClick: onCreateRule,
+            leftIcon: <Plus size={14} />,
+          }}
         />
       }
     />

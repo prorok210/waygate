@@ -172,7 +172,11 @@ export function AlertMutesTab({
             icon={<StatusMuted size={20} />}
             title={t('alerts.mutes.emptyTitle')}
             description={t('alerts.mutes.emptyDesc')}
-            primaryAction={{ label: t('alerts.newMute'), onClick: onCreateMute }}
+            primaryAction={{
+              label: t('alerts.newMute'),
+              onClick: onCreateMute,
+              leftIcon: <Plus size={14} />,
+            }}
           />
         }
       />

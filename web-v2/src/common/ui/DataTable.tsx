@@ -248,7 +248,7 @@ export function DataTable<T>({
                         }
                         onKeyDown={onRowClick ? (event) => handleRowKeyDown(event, row) : undefined}
                         className={cn(
-                          'transition-[background-color] duration-150 ease-out',
+                          'group transition-[background-color] duration-150 ease-out',
                           rowBg,
                           variant === 'dense' ? 'h-10 border-t border-line-divider' : '',
                           onRowClick
@@ -261,6 +261,9 @@ export function DataTable<T>({
                             className={cn(
                               'px-2 py-2.5',
                               variant === 'pill-list' ? 'rounded-l-md' : undefined,
+                              variant === 'dense' && onRowClick
+                                ? 'transition-[background-color] duration-150 ease-out group-hover:bg-elevated-hover'
+                                : undefined,
                             )}
                           >
                             <button
@@ -282,6 +285,7 @@ export function DataTable<T>({
 
                         {columns.map((col, idx) => {
                           const stickyBg = variant === 'dense' ? 'bg-surface' : 'bg-elevated';
+                          const isSticky = Boolean(col.stickyFirst || col.stickyLast);
                           return (
                             <td
                               key={col.key}
@@ -294,8 +298,15 @@ export function DataTable<T>({
                                 variant === 'pill-list' && idx === columns.length - 1
                                   ? 'rounded-r-md'
                                   : undefined,
-                                col.stickyFirst ? `sticky left-0 z-10 ${stickyBg}` : undefined,
-                                col.stickyLast ? `sticky right-0 z-10 ${stickyBg}` : undefined,
+                                col.stickyFirst ? 'sticky left-0 z-10' : undefined,
+                                col.stickyLast ? 'sticky right-0 z-10' : undefined,
+                                isSticky ? (isSelected ? 'bg-accent-tint' : stickyBg) : undefined,
+                                isSticky || (variant === 'dense' && onRowClick)
+                                  ? 'transition-[background-color] duration-150 ease-out'
+                                  : undefined,
+                                (isSticky || variant === 'dense') && onRowClick
+                                  ? 'group-hover:bg-elevated-hover'
+                                  : undefined,
                                 col.className,
                               )}
                             >

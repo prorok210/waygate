@@ -240,6 +240,11 @@ describe('Icons & UI Primitives', () => {
     const cancelBtn = screen.getByRole('button', { name: 'Cancel' });
     expect(document.activeElement).not.toBe(deleteBtn);
     expect(document.activeElement).toBe(cancelBtn);
+
+    // Stacks above centered Dialog (z-50) via z-[60] on both overlay and content
+    const alertDialog = screen.getByRole('alertdialog', { name: 'Delete Gateway gw-egress-01?' });
+    expect(alertDialog.className).toContain('z-[60]');
+    expect(alertDialog.previousElementSibling?.className).toContain('z-[60]');
   });
 
   it('resets ConfirmDialog requireAckCheckbox across controlled open transitions', async () => {
@@ -334,6 +339,63 @@ describe('Icons & UI Primitives', () => {
     const denseLastTd = screen.getByRole('cell', { name: '192.0.2.10' });
     expect(denseFirstTd.className).toContain('bg-surface');
     expect(denseLastTd.className).toContain('bg-surface');
+  });
+
+  it('propagates group hover and selected bg-accent-tint uniformly to sticky DataTable cells', () => {
+    const rows = [
+      { id: 1, name: 'edge-eu-01', role: 'Entry', ip: '192.0.2.10' },
+      { id: 2, name: 'exit-us-02', role: 'Exit', ip: '198.51.100.20' },
+    ];
+    const columns = [
+      { key: 'name', header: 'Name', stickyFirst: true, renderCell: (r: (typeof rows)[0]) => r.name },
+      { key: 'role', header: 'Role', renderCell: (r: (typeof rows)[0]) => r.role },
+      { key: 'ip', header: 'IP', stickyLast: true, renderCell: (r: (typeof rows)[0]) => r.ip },
+    ];
+
+    const { rerender } = render(
+      <DataTable
+        variant="pill-list"
+        rows={rows}
+        columns={columns}
+        getRowKey={(r) => r.id}
+        selectedRowKey={1}
+        onRowClick={vi.fn()}
+      />,
+    );
+
+    const selectedFirstTd = screen.getByRole('cell', { name: 'edge-eu-01' });
+    const selectedLastTd = screen.getByRole('cell', { name: '192.0.2.10' });
+    const selectedTr = selectedFirstTd.closest('tr')!;
+    expect(selectedTr.className).toContain('group');
+    expect(selectedFirstTd.className).toContain('bg-accent-tint');
+    expect(selectedFirstTd.className).toContain('group-hover:bg-elevated-hover');
+    expect(selectedFirstTd.className).toContain('transition-[background-color]');
+    expect(selectedLastTd.className).toContain('bg-accent-tint');
+    expect(selectedLastTd.className).toContain('group-hover:bg-elevated-hover');
+
+    const idleFirstTd = screen.getByRole('cell', { name: 'exit-us-02' });
+    expect(idleFirstTd.className).toContain('bg-elevated');
+    expect(idleFirstTd.className).toContain('group-hover:bg-elevated-hover');
+
+    rerender(
+      <DataTable
+        variant="dense"
+        rows={rows}
+        columns={columns}
+        getRowKey={(r) => r.id}
+        selectedRowKey={1}
+        onRowClick={vi.fn()}
+      />,
+    );
+
+    const denseMiddleTd = screen.getByRole('cell', { name: 'Entry' });
+    const denseSelectedFirstTd = screen.getByRole('cell', { name: 'edge-eu-01' });
+    const denseIdleLastTd = screen.getByRole('cell', { name: '198.51.100.20' });
+    expect(denseMiddleTd.className).toContain('group-hover:bg-elevated-hover');
+    expect(denseSelectedFirstTd.className).toContain('bg-accent-tint');
+    expect(denseSelectedFirstTd.className).toContain('group-hover:bg-elevated-hover');
+    expect(denseIdleLastTd.className).toContain('bg-surface');
+    expect(denseIdleLastTd.className).toContain('group-hover:bg-elevated-hover');
   });
 
   it('supports keyboard-accessible DataTable rows and custom mobile summary-card slot', async () => {
