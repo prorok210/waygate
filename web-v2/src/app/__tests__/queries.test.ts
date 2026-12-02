@@ -1,14 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ByteBudgetError, MAX_TEMPLATE_BYTES, setCsrfToken } from '../../api/client';
-import { alertsApi, queryKeys, settingsApi, usersApi } from '../../api/queries';
-import { alertsQueries } from '@/modules/alerts';
-import { auditQueries } from '@/modules/audit';
-import { chainsQueries } from '@/modules/chains';
-import { coresQueries } from '@/modules/cores';
-import { nodesQueries } from '@/modules/nodes';
-import { metricsQueries } from '@/modules/overview';
+import { ByteBudgetError, MAX_TEMPLATE_BYTES, setCsrfToken } from '@/api/client';
+import { alertsApi, alertsKeys, alertsQueries } from '@/modules/alerts';
+import { auditKeys, auditQueries } from '@/modules/audit';
+import { chainsKeys, chainsQueries } from '@/modules/chains';
+import { coresKeys, coresQueries } from '@/modules/cores';
+import { nodesKeys, nodesQueries } from '@/modules/nodes';
+import { metricsKeys, metricsQueries } from '@/modules/overview';
+import { settingsApi } from '@/modules/settings';
+import { usersApi, usersKeys } from '@/modules/users';
 
-describe('queries.ts contract fixes', () => {
+describe('domain query factories & API contracts', () => {
   afterEach(() => {
     setCsrfToken(null);
     vi.restoreAllMocks();
@@ -34,7 +35,7 @@ describe('queries.ts contract fixes', () => {
     expect(fetchSpy.mock.calls[0]?.[0]).toBe('/api/v1/alerts/webhook/security/status');
   });
 
-  it('sends ?status=active&search=alice for usersApi.list() and matches queryKeys.users.all', async () => {
+  it('sends ?status=active&search=alice for usersApi.list() and matches usersKeys.all', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({ items: [] }), {
         status: 200,
@@ -42,7 +43,7 @@ describe('queries.ts contract fixes', () => {
       }),
     );
 
-    expect(queryKeys.users.all({ status: 'active', search: 'alice' })).toEqual([
+    expect(usersKeys.all({ status: 'active', search: 'alice' })).toEqual([
       'users',
       { status: 'active', search: 'alice' },
     ]);
@@ -77,17 +78,30 @@ describe('queries.ts contract fixes', () => {
     expect(fetchSpy.mock.calls[0]?.[0]).toBe('/api/v1/settings');
   });
 
-  it('keeps split domain queryOptions keys byte-for-byte identical to SSE invalidation queryKeys', () => {
-    expect(nodesQueries.list(true).queryKey).toEqual(queryKeys.nodes.list(true));
-    expect(nodesQueries.detail(7).queryKey).toEqual(queryKeys.nodes.detail(7));
-    expect(nodesQueries.config(7, true).queryKey).toEqual(queryKeys.nodes.config(7, true));
-    expect(metricsQueries.summary().queryKey).toEqual(queryKeys.metrics.summary());
-    expect(metricsQueries.timeseries(7, '24h').queryKey).toEqual(queryKeys.metrics.timeseries(7, '24h'));
+  it('keeps split domain queryOptions keys byte-for-byte identical to SSE invalidation keys', () => {
+    expect(nodesQueries.list(true).queryKey).toEqual(['nodes', 'list', { enabled: true }]);
+    expect(nodesQueries.list(true).queryKey).toEqual(nodesKeys.list(true));
+    expect(nodesQueries.detail(7).queryKey).toEqual(['nodes', 'detail', 7]);
+    expect(nodesQueries.detail(7).queryKey).toEqual(nodesKeys.detail(7));
+    expect(nodesQueries.config(7, true).queryKey).toEqual(['nodes', 'config', 7, { revealSecrets: true }]);
+    expect(nodesQueries.config(7, true).queryKey).toEqual(nodesKeys.config(7, true));
+    expect(metricsQueries.summary().queryKey).toEqual(['metrics', 'summary']);
+    expect(metricsQueries.summary().queryKey).toEqual(metricsKeys.summary());
+    expect(metricsQueries.timeseries(7, '24h').queryKey).toEqual(['metrics', 'timeseries', 7, '24h']);
+    expect(metricsQueries.timeseries(7, '24h').queryKey).toEqual(metricsKeys.timeseries(7, '24h'));
+    expect(alertsQueries.events({ state: 'firing', limit: 50 }).queryKey).toEqual([
+      'alerts',
+      'events',
+      { state: 'firing', limit: 50 },
+    ]);
     expect(alertsQueries.events({ state: 'firing', limit: 50 }).queryKey).toEqual(
-      queryKeys.alerts.events({ state: 'firing', limit: 50 }),
+      alertsKeys.events({ state: 'firing', limit: 50 }),
     );
-    expect(coresQueries.list().queryKey).toEqual(queryKeys.cores());
-    expect(chainsQueries.list().queryKey).toEqual(queryKeys.chains.all());
-    expect(auditQueries.list({ limit: 5 }).queryKey).toEqual(queryKeys.audit({ limit: 5 }));
+    expect(coresQueries.list().queryKey).toEqual(['cores']);
+    expect(coresQueries.list().queryKey).toEqual(coresKeys.all());
+    expect(chainsQueries.list().queryKey).toEqual(['chains']);
+    expect(chainsQueries.list().queryKey).toEqual(chainsKeys.all());
+    expect(auditQueries.list({ limit: 5 }).queryKey).toEqual(['audit', { limit: 5 }]);
+    expect(auditQueries.list({ limit: 5 }).queryKey).toEqual(auditKeys.list({ limit: 5 }));
   });
 });

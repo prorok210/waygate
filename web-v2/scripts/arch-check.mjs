@@ -166,14 +166,9 @@ async function main() {
   const result = await runArchCheck({ rootDir: webRoot });
 
   if (result.oversizedFiles.length > 0) {
-    const newLayerOversized = result.oversizedFiles.filter(
-      (f) => !f.file.startsWith('src/features/') && !f.file.startsWith('src/components/'),
-    );
-    if (newLayerOversized.length > 0) {
-      console.warn(`arch-check: ${newLayerOversized.length} new-layer file(s) exceed ${LINE_CEILING} lines:`);
-      for (const item of newLayerOversized) {
-        console.warn(`  [size] ${item.file} (${item.lines} lines)`);
-      }
+    console.warn(`arch-check: ${result.oversizedFiles.length} file(s) exceed ${LINE_CEILING} lines:`);
+    for (const item of result.oversizedFiles) {
+      console.warn(`  [size] ${item.file} (${item.lines} lines)`);
     }
   }
 

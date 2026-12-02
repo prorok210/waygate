@@ -24,7 +24,8 @@ export interface NodeCoreJsonEditorProps {
   onFormatJson: () => void;
   onLoadFromRendered: () => void;
   onCopy: () => void;
-  onToggleRevealSecrets: () => void;
+  onToggleRevealSecrets?: () => void;
+  showHeaderActions?: boolean;
 }
 
 export function NodeCoreJsonEditor({
@@ -46,6 +47,7 @@ export function NodeCoreJsonEditor({
   onLoadFromRendered,
   onCopy,
   onToggleRevealSecrets,
+  showHeaderActions = false,
 }: NodeCoreJsonEditorProps) {
   const { t } = useI18n();
 
@@ -95,17 +97,21 @@ export function NodeCoreJsonEditor({
                 {t('nodes.workbench.loadFromRendered')}
               </Button>
             ) : null}
-            <Button
-              variant="secondary"
-              size="sm"
-              leftIcon={revealSecrets ? <EyeOff size={13} /> : <EyeOpen size={13} />}
-              onClick={onToggleRevealSecrets}
-            >
-              {revealSecrets ? t('nodes.workbench.maskSecrets') : t('nodes.workbench.revealSecrets')}
-            </Button>
-            <Button variant="ghost" size="sm" leftIcon={<Copy size={13} />} onClick={onCopy}>
-              {t('nodes.workbench.copy')}
-            </Button>
+            {showHeaderActions && onToggleRevealSecrets ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon={revealSecrets ? <EyeOff size={13} /> : <EyeOpen size={13} />}
+                onClick={onToggleRevealSecrets}
+              >
+                {revealSecrets ? t('nodes.workbench.maskSecrets') : t('nodes.workbench.revealSecrets')}
+              </Button>
+            ) : null}
+            {showHeaderActions ? (
+              <Button variant="ghost" size="sm" leftIcon={<Copy size={13} />} onClick={onCopy}>
+                {t('nodes.workbench.copy')}
+              </Button>
+            ) : null}
           </div>
         </div>
 

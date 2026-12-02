@@ -119,16 +119,16 @@ export function TopPillNavBar({
 
   return (
     <header className="sticky top-0 z-20 px-3 pt-3 md:px-6">
-      <div className="flex h-14 items-center justify-between gap-2 overflow-visible rounded-xl border border-line-hairline bg-rail px-3 md:h-[60px] md:gap-3 md:px-4">
+      <div className="flex h-14 items-center justify-between gap-2 overflow-visible rounded-xl border border-line-hairline bg-rail px-2.5 md:h-[60px] md:gap-3 md:px-4">
         {/* Left slot: Mobile hamburger + Brand + Active Section Pill */}
-        <div className="flex min-w-0 items-center gap-2.5 md:gap-3">
+        <div className="flex min-w-0 items-center gap-2 md:gap-3">
           <button
             ref={mobileMenuButtonRef}
             type="button"
             aria-label={t('nav.openMenu')}
             aria-expanded={mobileDrawerOpen}
             onClick={onOpenMobileDrawer}
-            className="waygate-touch-target grid size-10 shrink-0 place-items-center rounded-full border border-line-rim bg-elevated text-fg hover:border-accent-signal md:hidden"
+            className="waygate-touch-target grid size-9 shrink-0 place-items-center rounded-full border border-line-rim bg-elevated text-fg hover:border-accent-signal md:hidden"
           >
             <Menu size={16} />
           </button>
@@ -143,13 +143,13 @@ export function TopPillNavBar({
         </div>
 
         {/* Right Quick-Action Cluster */}
-        <div className="flex shrink-0 items-center gap-1.5 overflow-visible sm:gap-2">
+        <div className="flex shrink-0 items-center gap-1 overflow-visible sm:gap-2">
           {/* Search Cmd+K Trigger */}
           <button
             type="button"
             onClick={onOpenCommandPalette}
             aria-label={t('nav.searchTriggerLabel')}
-            className="waygate-touch-target inline-flex h-9 items-center gap-2 rounded-full border border-line-control/70 bg-input px-3 text-[0.8125rem] text-fg-secondary transition-[border-color,color] duration-150 ease-out hover:border-accent-signal hover:text-fg md:h-10"
+            className="waygate-touch-target inline-flex size-9 items-center justify-center gap-2 rounded-full border border-line-control/70 bg-input p-0 text-[0.8125rem] text-fg-secondary transition-[border-color,color] duration-150 ease-out hover:border-accent-signal hover:text-fg sm:w-auto sm:px-3 md:h-10"
           >
             <Search size={15} className="shrink-0 text-fg-secondary" />
             <span className="hidden lg:inline">{t('nav.searchTriggerPlaceholder')}</span>
@@ -188,7 +188,7 @@ export function TopPillNavBar({
             aria-pressed={onTogglePauseSSE ? effectivePaused : undefined}
             aria-label={effectivePaused ? t('live.resumeUpdates') : t('live.pauseUpdates')}
             className={cn(
-              'waygate-touch-target grid size-10 shrink-0 place-items-center rounded-full border sm:hidden',
+              'waygate-touch-target grid size-9 shrink-0 place-items-center rounded-full border sm:hidden',
               mobileDotTone,
             )}
           >
@@ -200,7 +200,7 @@ export function TopPillNavBar({
             <LangSwitcher size="sm" />
           </div>
 
-          {/* Unclipped Bell Trigger (40x40, overflow: visible) */}
+          {/* Unclipped Bell Trigger (40x40 desktop, 36x36 mobile, overflow: visible) */}
           <button
             ref={bellButtonRef}
             type="button"
@@ -209,7 +209,7 @@ export function TopPillNavBar({
             aria-controls="notifications-center"
             aria-label={t('nav.notificationsTrigger', { count: activeAlertsCount })}
             className={cn(
-              'waygate-touch-target relative grid size-10 shrink-0 place-items-center overflow-visible rounded-full border transition-[border-color,background-color] duration-150 ease-out',
+              'waygate-touch-target relative grid size-9 shrink-0 place-items-center overflow-visible rounded-full border transition-[border-color,background-color] duration-150 ease-out md:size-10',
               activeAlertsCount > 0 || notificationsOpen
                 ? 'border-crit/60 bg-crit-tint text-fg'
                 : 'border-line-rim bg-elevated text-fg hover:border-accent-signal',
@@ -233,7 +233,7 @@ export function TopPillNavBar({
               <button
                 type="button"
                 aria-label={t('nav.adminMenuFor', { username })}
-                className="waygate-touch-target inline-flex h-10 items-center gap-2 rounded-full border border-line-rim bg-elevated pr-2.5 pl-1.5 text-[0.8125rem] text-fg transition-[border-color,background-color] duration-150 ease-out hover:border-accent-signal"
+                className="waygate-touch-target inline-flex size-9 items-center justify-center gap-2 rounded-full border border-line-rim bg-elevated p-0 text-[0.8125rem] text-fg transition-[border-color,background-color] duration-150 ease-out hover:border-accent-signal md:h-10 md:w-auto md:pr-2.5 md:pl-1.5"
               >
                 <span className="grid size-7 place-items-center rounded-full bg-series-teal text-[0.75rem] font-bold text-canvas">
                   {initials}

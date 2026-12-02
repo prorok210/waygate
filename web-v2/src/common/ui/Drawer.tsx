@@ -14,12 +14,13 @@ export interface DrawerProps {
   width?: DrawerWidth;
   title: string;
   subtitle?: string;
+  ariaLabel?: string;
   dirty?: boolean;
   dirtyMessage?: string;
   keepEditingLabel?: string;
   discardLabel?: string;
   closeLabel?: string;
-  footer?: ReactNode;
+  footer?: ReactNode | ((controls: { requestClose: () => void }) => ReactNode);
   children: ReactNode;
   className?: string;
 }
@@ -38,6 +39,7 @@ export function Drawer({
   width = 480,
   title,
   subtitle,
+  ariaLabel,
   dirty = false,
   dirtyMessage = 'You have unsaved changes. Discard them?',
   keepEditingLabel = 'Keep Editing',
@@ -82,6 +84,7 @@ export function Drawer({
         <RadixDialog.Overlay className="fixed inset-0 z-40 bg-backdrop backdrop-blur-[2px]" />
         <RadixDialog.Content
           aria-modal="true"
+          aria-label={ariaLabel}
           onEscapeKeyDown={(event) => {
             if (dirty) {
               event.preventDefault();
@@ -139,7 +142,7 @@ export function Drawer({
 
           {footer ? (
             <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line-hairline px-6 py-4">
-              {footer}
+              {typeof footer === 'function' ? footer({ requestClose: attemptClose }) : footer}
             </footer>
           ) : null}
         </RadixDialog.Content>

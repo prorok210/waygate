@@ -106,6 +106,8 @@ export function NodeDetailPage() {
 
   const tabItems: TabItem<NodeDetailTab>[] = [
     {
+      id: 'node-tab-overview',
+      panelId: 'node-tabpanel-overview',
       value: 'overview',
       label: t('nodes.tabs.overview'),
       content: (
@@ -122,11 +124,15 @@ export function NodeDetailPage() {
       ),
     },
     {
+      id: 'node-tab-host',
+      panelId: 'node-tabpanel-host',
       value: 'host',
       label: t('nodes.tabs.diagnostics'),
       content: <NodeHostDiagnosticsTab key={node.id} nodeId={node.id} />,
     },
     {
+      id: 'node-tab-config',
+      panelId: 'node-tabpanel-config',
       value: 'config',
       label: t('nodes.tabs.config'),
       content: (
@@ -142,11 +148,15 @@ export function NodeDetailPage() {
       ),
     },
     {
+      id: 'node-tab-chains',
+      panelId: 'node-tabpanel-chains',
       value: 'chains',
       label: t('nodes.tabs.chainsWithCount', { count: chains.length }),
       content: <NodeChainsAndTopologyTab key={node.id} node={node} chains={chains} />,
     },
     {
+      id: 'node-tab-ip',
+      panelId: 'node-tabpanel-ip',
       value: 'ip',
       label: t('nodes.tabs.ipProviders'),
       content: <NodeIPAndProvidersTab key={node.id} detail={detail} />,

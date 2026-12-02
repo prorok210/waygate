@@ -4,10 +4,9 @@ import { QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { BrowserRouter, useNavigate } from 'react-router-dom';
 import { ToastProvider, useToast } from '@/common/ui';
 import { I18nProvider } from '@/i18n';
-import { AuthProvider, BootScreen, useAuth } from '@/modules/auth';
+import { AuthProvider, BootScreen, authApi, useAuth } from '@/modules/auth';
 import { SSEProvider, useSSE, useSyncWarningToast } from '@/modules/live';
-import { authApi } from '../api/queries';
-import { AppShell } from '../components/shell';
+import { AppShell } from '@/modules/shell';
 import { createDefaultQueryClient } from './queryClient';
 import { AuthenticatedRoutes, DocumentTitleSync, UnauthenticatedRoutes } from './routes';
 
@@ -15,7 +14,7 @@ const defaultQueryClient = createDefaultQueryClient();
 
 function AuthenticatedShell() {
   const { admin, clearSession } = useAuth();
-  const { state: sseState, reconnectNow } = useSSE();
+  const { state: sseState, paused: ssePaused, togglePaused, reconnectNow } = useSSE();
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -35,6 +34,8 @@ function AuthenticatedShell() {
     <AppShell
       admin={admin}
       sseState={sseState}
+      ssePaused={ssePaused}
+      onTogglePauseSSE={togglePaused}
       onReconnectSSE={reconnectNow}
       onSignOut={handleSignOut}
       onToast={toast}

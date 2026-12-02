@@ -126,4 +126,8 @@ export const navEn = {
   notFoundBodySuffix: '. Return to Cluster Overview or use',
   notFoundBodyTail: 'to jump to a valid section.',
   notFoundBackToOverview: 'Back to Overview',
+  loadingView: 'Loading view',
+  titleUnreachable: 'Control Plane Unreachable',
+  titleNodeDetail: 'Node Detail',
+  titleUserDetail: 'User Detail',
 } as const;

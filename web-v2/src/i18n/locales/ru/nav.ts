@@ -129,4 +129,8 @@ export const navRu = {
   notFoundBodySuffix: '. Вернитесь на обзор кластера или нажмите',
   notFoundBodyTail: 'для быстрого перехода.',
   notFoundBackToOverview: 'Назад к обзору',
+  loadingView: 'Загрузка раздела',
+  titleUnreachable: 'Сервер управления недоступен',
+  titleNodeDetail: 'Карточка узла',
+  titleUserDetail: 'Карточка пользователя',
 } as const satisfies DeepStringify<typeof navEn>;

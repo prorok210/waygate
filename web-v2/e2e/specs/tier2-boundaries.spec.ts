@@ -114,13 +114,15 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       });
 
       await page.goto(`${harness.baseURL}/`);
-      await expect(page.getByText('Polling Fallback', { exact: true })).toBeVisible({ timeout: 20_000 });
-      const reconnectBtn = page.getByRole('button', { name: 'Reconnect' });
+      await expect(page.getByText('Polling (15s)', { exact: true })).toBeVisible({ timeout: 20_000 });
+      const reconnectBtn = page.getByRole('button', { name: 'Reconnect live stream' });
       await expect(reconnectBtn).toBeVisible();
 
       blockStream = false;
       await reconnectBtn.click();
-      await expect(page.getByText('Live · 15s', { exact: true })).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator('header').getByText('Live', { exact: true })).toBeVisible({
+        timeout: 15_000,
+      });
     });
 
     test('Core.B6 CodeDiffWorkbench dirty draft is not clobbered by background node updates', async ({
@@ -132,8 +134,8 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=config`);
-      const modeGroup = page.getByRole('group', { name: 'Configuration mode' });
-      await modeGroup.getByRole('button', { name: 'template' }).click();
+      const modeGroup = page.getByRole('radiogroup', { name: 'Configuration mode' });
+      await modeGroup.getByRole('radio', { name: 'Template' }).click();
       const draftMarker = '{"inbounds":[{"tag":"local-unsaved-draft"}]}';
       await page.locator('#workbench-template-editor').fill(draftMarker);
       await expect(page.getByText('Unsaved Draft')).toBeVisible();
@@ -665,8 +667,8 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
 
       await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=config`);
       await page
-        .getByRole('group', { name: 'Client transport' })
-        .getByRole('button', { name: 'vision' })
+        .getByRole('radiogroup', { name: 'Client transport' })
+        .getByRole('radio', { name: 'vision' })
         .click();
       await page.getByRole('button', { name: 'Save & Apply' }).click();
 
@@ -686,8 +688,8 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
 
       await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=config`);
       await page
-        .getByRole('group', { name: 'Client transport' })
-        .getByRole('button', { name: 'vision' })
+        .getByRole('radiogroup', { name: 'Client transport' })
+        .getByRole('radio', { name: 'vision' })
         .click();
       await page.getByRole('button', { name: 'Save & Apply' }).click();
       await expect(page.getByRole('button', { name: 'Retry Sync' })).toBeVisible();
@@ -723,8 +725,8 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
 
       await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=config`);
       await page
-        .getByRole('group', { name: 'Configuration mode' })
-        .getByRole('button', { name: 'template' })
+        .getByRole('radiogroup', { name: 'Configuration mode' })
+        .getByRole('radio', { name: 'Template' })
         .click();
       await page.locator('#workbench-template-editor').fill('x'.repeat(262_200));
 
@@ -781,8 +783,8 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
 
       await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=config`);
       await page
-        .getByRole('group', { name: 'Client transport' })
-        .getByRole('button', { name: 'vision' })
+        .getByRole('radiogroup', { name: 'Client transport' })
+        .getByRole('radio', { name: 'vision' })
         .click();
       await page.getByRole('tab', { name: 'Overview' }).click();
 
@@ -1024,7 +1026,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
 
       const dialog = page.getByRole('alertdialog');
       await expect(dialog).toContainText(
-        `Deleting this provider will unbind 1 node(s) (ip_provider_id / dns_provider_id set to Unbound / NULL): ${node.name}`,
+        `Deleting this provider will unbind 1 node(s) (clearing their provider binding): ${node.name}`,
       );
 
       const delRespPromise = page.waitForResponse(
@@ -1229,14 +1231,14 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/chains?chain=${created.id}`);
-      await page.getByRole('button', { name: 'Probe Selected' }).first().click();
+      await page.getByRole('button', { name: 'Probe Chain' }).click();
       await expect(page.getByTestId('chain-probe-table')).toContainText(/failed|timeout/i);
 
       const missingProbe = await api.requestRaw('POST', '/api/v1/chains/999999/probe', {});
       expect(missingProbe.status).toBe(404);
     });
 
-    test('S06.B5 empty hops, invalid entry_port, and invalid egress_mode return 400 and Probe Selected is disabled with 0 chains', async ({
+    test('S06.B5 empty hops, invalid entry_port, and invalid egress_mode return 400 and Probe Chain is absent with 0 chains', async ({
       page,
       api,
       harness,
@@ -1264,7 +1266,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
 
       await attachAuthenticatedSession(page, api);
       await page.goto(`${harness.baseURL}/chains`);
-      await expect(page.getByRole('button', { name: 'Probe Selected' })).toBeDisabled();
+      await expect(page.getByRole('button', { name: 'Probe Chain' })).toHaveCount(0);
     });
   });
 

@@ -83,7 +83,7 @@ export function CreateChainDialog({
       keepEditingLabel={t('common.keepEditing')}
       discardLabel={t('common.discardChanges')}
       closeLabel={t('chains.dialogCloseAria')}
-      footer={
+      footer={({ requestClose }) => (
         <div className="flex w-full flex-wrap items-center justify-between gap-3">
           <div className="flex flex-col gap-0.5">
             <span className="type-meta text-fg-secondary">{footerSummary}</span>
@@ -92,12 +92,7 @@ export function CreateChainDialog({
             ) : null}
           </div>
           <div className="flex items-center gap-2">
-            <Button
-              variant="secondary"
-              size="md"
-              disabled={builder.isSaving}
-              onClick={() => onOpenChange(false)}
-            >
+            <Button variant="secondary" size="md" disabled={builder.isSaving} onClick={requestClose}>
               {t('common.cancel')}
             </Button>
             <Button
@@ -116,7 +111,7 @@ export function CreateChainDialog({
             </Button>
           </div>
         </div>
-      }
+      )}
     >
       {builder.isDirty ? (
         <div className="flex items-center">

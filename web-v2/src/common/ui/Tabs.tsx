@@ -76,6 +76,8 @@ TabsContent.displayName = 'TabsContent';
 export interface TabItem<T extends string = string> {
   value: T;
   label: string;
+  id?: string;
+  panelId?: string;
   icon?: ReactNode;
   badge?: ReactNode;
   disabled?: boolean;
@@ -118,6 +120,8 @@ export function Tabs<T extends string = string>({
         {items.map((item) => (
           <TabsTrigger
             key={item.value}
+            id={item.id}
+            aria-controls={item.panelId}
             value={item.value}
             variant={variant}
             icon={item.icon}
@@ -131,7 +135,13 @@ export function Tabs<T extends string = string>({
       {hasContent
         ? items.map((item) =>
             item.content !== undefined ? (
-              <TabsContent key={item.value} value={item.value} className={contentClassName}>
+              <TabsContent
+                key={item.value}
+                id={item.panelId}
+                aria-labelledby={item.id}
+                value={item.value}
+                className={contentClassName}
+              >
                 {item.content}
               </TabsContent>
             ) : null,
