@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ProviderCategory, ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
-import { Button, ConfirmDialog, Plus, useToast } from '@/common/ui';
+import { Button, ConfirmDialog, Plus, SubHeaderStrip, useToast } from '@/common/ui';
 import type { BlockingItemLink } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { nodesMutations, nodesQueries } from '@/modules/nodes';
@@ -13,7 +13,6 @@ import {
   providersQueries,
   useDeleteProviderMutation,
 } from '@/modules/providers';
-import { InfraSubContext } from '@/modules/shell';
 
 export function ProvidersPage() {
   const { t } = useI18n();
@@ -84,9 +83,7 @@ export function ProvidersPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <InfraSubContext
-        active="providers"
-        breadcrumbs={[{ label: t('nav.infrastructure') }, { label: t('nav.providers') }]}
+      <SubHeaderStrip
         title={t('providers.title')}
         freshness={t('providers.freshness', { count: allProviders.length })}
         actions={

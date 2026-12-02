@@ -6,6 +6,7 @@ import { chainsApi } from '@/modules/chains';
 import { nodesApi, validateAgentAddr, validateProviderMetaEntry } from '@/modules/nodes';
 import { providersApi } from '@/modules/providers';
 import { NodesPage } from '@/pages/NodesPage';
+import { selectRadixOption } from '@/test/testUtils';
 import { SAMPLE_CORES, makeChain, makeNode, renderWithProviders } from './testHelpers';
 
 describe('NodesPage (S04)', () => {
@@ -16,7 +17,7 @@ describe('NodesPage (S04)', () => {
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: [makeChain()] });
   });
 
-  it('renders InfraSubContext, Pending First Poll, Core badges without L4 text, and filters', async () => {
+  it('renders clean SubHeaderStrip (without duplicate InfraSubContext), Pending First Poll, Core badges without L4 text, and filters', async () => {
     const user = userEvent.setup();
     const nodes = [
       makeNode({ id: 1, name: 'edge-eu-01', core_type: 'xray', last_seen_at: null, enabled: true }),
@@ -35,10 +36,9 @@ describe('NodesPage (S04)', () => {
     const { wrapper } = renderWithProviders(<NodesPage />);
     render(wrapper);
 
-    expect(await screen.findByRole('link', { name: 'Nodes' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('link', { name: 'Cores' })).toHaveAttribute('href', '/cores');
-    expect(screen.getByRole('link', { name: 'Gateways' })).toHaveAttribute('href', '/gateways');
-    expect(screen.getByRole('link', { name: 'Providers' })).toHaveAttribute('href', '/providers');
+    expect(await screen.findByRole('heading', { name: 'Cluster Nodes' })).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Infrastructure views' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Cores' })).not.toBeInTheDocument();
 
     expect(await screen.findAllByText('Pending First Poll')).not.toHaveLength(0);
     expect(screen.getAllByText('HAProxy').length).toBeGreaterThan(0);
@@ -181,9 +181,9 @@ describe('NodesPage (S04)', () => {
     );
     expect(screen.getByLabelText(/REALITY Short ID/i)).toHaveValue('0123456789abcdef');
 
-    await user.selectOptions(screen.getByLabelText(/Client Transport/i), 'ws');
+    await selectRadixOption(user, screen.getByLabelText(/Client Transport/i), 'ws');
 
-    await user.selectOptions(screen.getByLabelText(/VM \/ IP Provider/i), '5');
+    await selectRadixOption(user, screen.getByLabelText(/VM \/ IP Provider/i), '5');
     await user.type(screen.getByLabelText('IP Provider Metadata key'), 'api_token');
     await user.type(screen.getByLabelText('IP Provider Metadata value'), 'example-val');
     await user.click(screen.getByRole('button', { name: 'Add' }));

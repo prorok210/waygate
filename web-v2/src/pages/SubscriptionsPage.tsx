@@ -212,16 +212,8 @@ export function SubscriptionsPage() {
   return (
     <div className="flex flex-col gap-5">
       <SubHeaderStrip
-        breadcrumbs={[{ label: t('nav.usersShort'), to: '/users' }, { label: t('nav.subscriptions') }]}
         title={t('subscriptions.title')}
         freshness={freshnessText}
-        subContext={{
-          label: t('subscriptions.viewsAria'),
-          items: [
-            { label: t('nav.usersShort'), to: '/users', active: false },
-            { label: t('nav.subscriptions'), to: '/subscriptions', active: true },
-          ],
-        }}
         actions={
           <>
             <Button

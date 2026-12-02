@@ -1,8 +1,18 @@
 import { useState } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { Button, Dialog, Drawer, DropdownMenu, SegmentedControl, Tabs } from '..';
+import {
+  Button,
+  Dialog,
+  Drawer,
+  DropdownMenu,
+  FormField,
+  FormSelect,
+  SegmentedControl,
+  Select,
+  Tabs,
+} from '..';
 
 function ControlledTabsHarness() {
   const [val, setVal] = useState<'overview' | 'config' | 'audit'>('overview');
@@ -177,5 +187,110 @@ describe('common/ui Overlays & Controls', () => {
     await user.click(deleteItem);
     expect(onDelete).toHaveBeenCalledTimes(1);
     expect(onEdit).not.toHaveBeenCalled();
+  });
+
+  it('opens tokenized Radix Select, handles empty-string sentinel options, descriptions, disabled items, and keyboard navigation', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+
+    function ControlledSelectHarness() {
+      const [value, setValue] = useState('');
+      return (
+        <FormField id="node-filter" label="Target node" helperText="Choose a node or all nodes">
+          <Select
+            id="node-filter"
+            value={value}
+            onValueChange={(next) => {
+              setValue(next);
+              onValueChange(next);
+            }}
+            ariaDescribedBy="node-filter-helper"
+            placeholder="Select node…"
+            size="sm"
+            options={[
+              { value: '', label: 'All nodes' },
+              { value: 'xray', label: 'edge-eu-01', description: 'Xray VLESS' },
+              { value: 'disabled-node', label: 'offline-node', disabled: true },
+            ]}
+          />
+        </FormField>
+      );
+    }
+
+    render(<ControlledSelectHarness />);
+
+    const trigger = screen.getByRole('combobox', { name: 'Target node' });
+    expect(trigger).toHaveTextContent('All nodes');
+    expect(trigger).toHaveAttribute('data-value', '');
+    expect(trigger).toHaveAttribute('aria-describedby', 'node-filter-helper');
+    expect(trigger.className).toContain('focus-visible:outline-focus-ring');
+    expect(document.querySelector('select')).toBeNull();
+
+    await user.click(trigger);
+    const listbox = await screen.findByRole('listbox');
+    const allOpt = within(listbox).getByRole('option', { name: 'All nodes' });
+    const xrayOpt = within(listbox).getByRole('option', { name: /edge-eu-01/ });
+    const disabledOpt = within(listbox).getByRole('option', { name: 'offline-node' });
+
+    expect(allOpt).toHaveAttribute('aria-selected', 'true');
+    expect(within(listbox).getByText('Xray VLESS')).toBeInTheDocument();
+    expect(disabledOpt).toHaveAttribute('aria-disabled', 'true');
+    expect(xrayOpt.className).toContain('data-[highlighted]:outline-focus-ring');
+
+    await user.click(xrayOpt);
+    expect(onValueChange).toHaveBeenCalledWith('xray');
+    expect(trigger).toHaveTextContent('edge-eu-01');
+    expect(trigger).toHaveAttribute('data-value', 'xray');
+
+    // Re-select empty-string sentinel option
+    await user.click(trigger);
+    const reopened = await screen.findByRole('listbox');
+    await user.click(within(reopened).getByRole('option', { name: 'All nodes' }));
+    expect(onValueChange).toHaveBeenLastCalledWith('');
+    expect(trigger).toHaveTextContent('All nodes');
+    expect(trigger).toHaveAttribute('data-value', '');
+  });
+
+  it('supports legacy <option>/<optgroup> children, onChange adapter, placeholder, and ariaInvalid in FormSelect', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+
+    function LegacyChildrenHarness() {
+      const [val, setVal] = useState('');
+      return (
+        <FormSelect
+          ariaLabel="Hop target"
+          name="hop_target"
+          value={val}
+          placeholder="Select target…"
+          ariaInvalid
+          onChange={(e) => {
+            setVal(e.target.value);
+            onChange(e.target.value, e.target.name);
+          }}
+        >
+          <optgroup label="Managed nodes">
+            <option value="1">edge-eu-01</option>
+            <option value="2">relay-de-02</option>
+          </optgroup>
+        </FormSelect>
+      );
+    }
+
+    render(<LegacyChildrenHarness />);
+
+    const trigger = screen.getByRole('combobox', { name: 'Hop target' });
+    expect(trigger).toHaveTextContent('Select target…');
+    expect(trigger).toHaveAttribute('aria-invalid', 'true');
+    expect(trigger.className).toContain('border-crit');
+
+    await user.click(trigger);
+    const listbox = await screen.findByRole('listbox');
+    expect(within(listbox).getByText('Managed nodes')).toBeInTheDocument();
+    await user.click(within(listbox).getByRole('option', { name: 'relay-de-02' }));
+
+    expect(onChange).toHaveBeenCalledWith('2', 'hop_target');
+    expect(trigger).toHaveTextContent('relay-de-02');
+    expect(trigger).toHaveAttribute('data-value', '2');
   });
 });

@@ -186,7 +186,7 @@ export function AdminsPage() {
   return (
     <div className="flex flex-col gap-5 pb-8">
       <SubHeaderStrip
-        breadcrumbs={[{ label: t('admins.breadcrumbSystem') }, { label: t('admins.title') }]}
+        breadcrumbs={[{ label: t('settings.title'), to: '/settings' }, { label: t('admins.title') }]}
         title={t('admins.title')}
         freshness={t('admins.subtitle')}
         actions={

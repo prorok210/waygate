@@ -130,6 +130,10 @@ describe('UsersPage', () => {
     renderUsersPage('/users');
 
     const table = await screen.findByRole('table');
+    expect(
+      screen.queryByRole('navigation', { name: 'Users and subscriptions views' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).not.toBeInTheDocument();
     expect(within(table).getByRole('link', { name: 'carol.bare' })).toBeInTheDocument();
     expect(within(table).queryByText(/— · —/)).not.toBeInTheDocument();
     expect(within(table).getByTestId('unlimited-quota-pill')).toHaveTextContent('Unlimited');

@@ -48,11 +48,7 @@ export function SettingsPage() {
 
   return (
     <div className="flex flex-col gap-5 pb-8">
-      <SubHeaderStrip
-        breadcrumbs={[{ label: t('settings.breadcrumbSystem') }, { label: t('settings.breadcrumbSettings') }]}
-        title={t('settings.title')}
-        freshness={t('settings.subtitle')}
-      />
+      <SubHeaderStrip title={t('settings.title')} freshness={t('settings.subtitle')} />
 
       <Tabs
         value={activeTab}

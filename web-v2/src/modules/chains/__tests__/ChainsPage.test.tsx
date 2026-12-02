@@ -8,7 +8,7 @@ import { gatewaysApi } from '@/modules/gateways';
 import { nodesApi } from '@/modules/nodes';
 import { subscriptionsApi } from '@/modules/subscriptions';
 import { ChainsPage } from '@/pages/ChainsPage';
-import { renderWithProviders } from '@/test/testUtils';
+import { getRadixSelectOptions, renderWithProviders, selectRadixOption } from '@/test/testUtils';
 import { chainsApi } from '../api/chains.queries';
 import { SAMPLE_CHAINS, SAMPLE_GATEWAYS, SAMPLE_NODES, makeGateway, makeNode } from './fixtures';
 
@@ -396,8 +396,8 @@ describe('ChainsPage & CreateChainDialog', () => {
     fireEvent.change(catalogSearch, { target: { value: 'exit-nl' } });
     fireEvent.click(within(dialog).getByTestId('catalog-node-3'));
 
-    expect(dialog.querySelector('#hop-target-0')).toHaveValue('2');
-    expect(dialog.querySelector('#hop-target-1')).toHaveValue('3');
+    expect(dialog.querySelector('#hop-target-0')).toHaveAttribute('data-value', '2');
+    expect(dialog.querySelector('#hop-target-1')).toHaveAttribute('data-value', '3');
 
     // Drag-reorder Hop 0 onto Hop 1
     const row0 = within(dialog).getByTestId('hop-builder-row-0');
@@ -416,24 +416,25 @@ describe('ChainsPage & CreateChainDialog', () => {
     fireEvent.drop(row1, { dataTransfer });
     fireEvent.dragEnd(row0);
 
-    expect(dialog.querySelector('#hop-target-0')).toHaveValue('3');
-    expect(dialog.querySelector('#hop-target-1')).toHaveValue('2');
+    expect(dialog.querySelector('#hop-target-0')).toHaveAttribute('data-value', '3');
+    expect(dialog.querySelector('#hop-target-1')).toHaveAttribute('data-value', '2');
 
     // Keyboard ArrowDown on Hop 0 drag handle swaps back to [2, 3]
     const handle0 = within(dialog).getByRole('button', { name: 'Drag to reorder Hop 0' });
     fireEvent.keyDown(handle0, { key: 'ArrowDown' });
-    expect(dialog.querySelector('#hop-target-0')).toHaveValue('2');
-    expect(dialog.querySelector('#hop-target-1')).toHaveValue('3');
+    expect(dialog.querySelector('#hop-target-0')).toHaveAttribute('data-value', '2');
+    expect(dialog.querySelector('#hop-target-1')).toHaveAttribute('data-value', '3');
 
     // Switch catalog tab to Gateways and insert gw-transit-02
     fireEvent.change(catalogSearch, { target: { value: '' } });
     await user.click(within(dialog).getByRole('tab', { name: /Gateways/i }));
     fireEvent.click(await within(dialog).findByTestId('catalog-gateway-11'));
-    expect(dialog.querySelector('#hop-kind-2')).toHaveValue('gateway');
-    expect(dialog.querySelector('#hop-target-2')).toHaveValue('11');
+    expect(dialog.querySelector('#hop-kind-2')).toHaveAttribute('data-value', 'gateway');
+    expect(dialog.querySelector('#hop-target-2')).toHaveAttribute('data-value', '11');
   });
 
   it('leaves Hop 1 unassigned and disables ineligible HAProxy option when adding a hop after an Xray hop', async () => {
+    const user = userEvent.setup();
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: [] });
 
     renderChainsPage('/chains');
@@ -442,44 +443,49 @@ describe('ChainsPage & CreateChainDialog', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Create Chain' })[0]!);
     const dialog = await screen.findByRole('dialog');
 
-    const hop0Select = within(dialog).getByLabelText('Managed Node') as HTMLSelectElement;
-    expect(hop0Select).toHaveValue('2');
+    const hop0Select = within(dialog).getByLabelText('Managed Node');
+    expect(hop0Select).toHaveAttribute('data-value', '2');
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add Hop' }));
 
-    const hop1Select = dialog.querySelector('#hop-target-1') as HTMLSelectElement;
+    const hop1Select = dialog.querySelector('#hop-target-1') as HTMLElement;
     expect(hop1Select).not.toBeNull();
-    expect(hop1Select).toHaveValue('');
+    expect(hop1Select).toHaveAttribute('data-value', '');
 
-    const haproxyOpt = hop1Select.querySelector('option[value="1"]') as HTMLOptionElement;
-    expect(haproxyOpt).not.toBeNull();
-    expect(haproxyOpt.disabled).toBe(true);
+    const hop1Opts = await getRadixSelectOptions(user, hop1Select);
+    const haproxyOpt = hop1Opts.find((o) => o.value === '1');
+    expect(haproxyOpt).toBeDefined();
+    expect(haproxyOpt?.disabled).toBe(true);
 
-    const hop0 = dialog.querySelector('#hop-target-0') as HTMLSelectElement;
-    fireEvent.change(hop0, { target: { value: '' } });
-    fireEvent.change(hop1Select, { target: { value: '' } });
-    fireEvent.change(hop0, { target: { value: '1' } });
-    fireEvent.change(hop1Select, { target: { value: '2' } });
-    expect(hop0).toHaveValue('1');
-    expect(hop1Select).toHaveValue('2');
-    expect((hop0.querySelector('option[value="1"]') as HTMLOptionElement).disabled).toBe(false);
+    const hop0 = dialog.querySelector('#hop-target-0') as HTMLElement;
+    await selectRadixOption(user, hop0, '');
+    await selectRadixOption(user, hop1Select, '');
+    await selectRadixOption(user, hop0, '1');
+    await selectRadixOption(user, hop1Select, '2');
+    expect(hop0).toHaveAttribute('data-value', '1');
+    expect(hop1Select).toHaveAttribute('data-value', '2');
+    const hop0Opts = await getRadixSelectOptions(user, hop0);
+    expect(hop0Opts.find((o) => o.value === '1')?.disabled).toBe(false);
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Move Hop 0 down' }));
-    const reorderedHop0 = dialog.querySelector('#hop-target-0') as HTMLSelectElement;
-    const reorderedHop1 = dialog.querySelector('#hop-target-1') as HTMLSelectElement;
-    expect(reorderedHop0).toHaveValue('2');
-    expect(reorderedHop1).toHaveValue('1');
-    expect((reorderedHop1.querySelector('option[value="1"]') as HTMLOptionElement).disabled).toBe(true);
+    const reorderedHop0 = dialog.querySelector('#hop-target-0') as HTMLElement;
+    const reorderedHop1 = dialog.querySelector('#hop-target-1') as HTMLElement;
+    expect(reorderedHop0).toHaveAttribute('data-value', '2');
+    expect(reorderedHop1).toHaveAttribute('data-value', '1');
+    const reorderedHop1Opts = await getRadixSelectOptions(user, reorderedHop1);
+    expect(reorderedHop1Opts.find((o) => o.value === '1')?.disabled).toBe(true);
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Move Hop 1 up' }));
-    const restoredHop0 = dialog.querySelector('#hop-target-0') as HTMLSelectElement;
-    const restoredHop1 = dialog.querySelector('#hop-target-1') as HTMLSelectElement;
-    expect(restoredHop0).toHaveValue('1');
-    expect(restoredHop1).toHaveValue('2');
-    expect((restoredHop0.querySelector('option[value="1"]') as HTMLOptionElement).disabled).toBe(false);
+    const restoredHop0 = dialog.querySelector('#hop-target-0') as HTMLElement;
+    const restoredHop1 = dialog.querySelector('#hop-target-1') as HTMLElement;
+    expect(restoredHop0).toHaveAttribute('data-value', '1');
+    expect(restoredHop1).toHaveAttribute('data-value', '2');
+    const restoredHop0Opts = await getRadixSelectOptions(user, restoredHop0);
+    expect(restoredHop0Opts.find((o) => o.value === '1')?.disabled).toBe(false);
   });
 
   it('initializes Hop 0 unassigned in HAProxy-only cluster and leaves target unassigned when switching kind with no eligible options', async () => {
+    const user = userEvent.setup();
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [SAMPLE_NODES[0]!] });
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: [] });
 
@@ -489,11 +495,12 @@ describe('ChainsPage & CreateChainDialog', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Create Chain' })[0]!);
     const dialog = await screen.findByRole('dialog');
 
-    const haproxyOnlyHop0 = dialog.querySelector('#hop-target-0') as HTMLSelectElement;
-    expect(haproxyOnlyHop0).toHaveValue('');
-    const haproxyOnlyOpt = haproxyOnlyHop0.querySelector('option[value="1"]') as HTMLOptionElement;
-    expect(haproxyOnlyOpt.disabled).toBe(true);
-    expect(haproxyOnlyOpt.textContent).toContain('HAProxy cannot be last hop');
+    const haproxyOnlyHop0 = dialog.querySelector('#hop-target-0') as HTMLElement;
+    expect(haproxyOnlyHop0).toHaveAttribute('data-value', '');
+    const haproxyOnlyOpts = await getRadixSelectOptions(user, haproxyOnlyHop0);
+    const haproxyOnlyOpt = haproxyOnlyOpts.find((o) => o.value === '1');
+    expect(haproxyOnlyOpt?.disabled).toBe(true);
+    expect(haproxyOnlyOpt?.text).toContain('HAProxy cannot be last hop');
     expect(within(dialog).getByRole('button', { name: 'Create & Reconcile' })).toBeDisabled();
 
     firstView.unmount();
@@ -509,25 +516,27 @@ describe('ChainsPage & CreateChainDialog', () => {
         name: 'Gateway',
       }),
     );
-    expect(activeDialog.querySelector('#chain-egress-gateway-select')).toHaveValue('10');
+    expect(activeDialog.querySelector('#chain-egress-gateway-select')).toHaveAttribute('data-value', '10');
 
     fireEvent.click(within(activeDialog).getByRole('button', { name: 'Add Hop' }));
-    const hop1Kind = activeDialog.querySelector('#hop-kind-1') as HTMLSelectElement;
-    const hop1TargetBefore = activeDialog.querySelector('#hop-target-1') as HTMLSelectElement;
-    expect(hop1TargetBefore).toHaveValue('');
+    const hop1Kind = activeDialog.querySelector('#hop-kind-1') as HTMLElement;
+    const hop1TargetBefore = activeDialog.querySelector('#hop-target-1') as HTMLElement;
+    expect(hop1TargetBefore).toHaveAttribute('data-value', '');
 
-    fireEvent.change(hop1Kind, { target: { value: 'gateway' } });
-    const hop1TargetGw = activeDialog.querySelector('#hop-target-1') as HTMLSelectElement;
-    expect(hop1TargetGw).toHaveValue('');
-    const gwOpt = hop1TargetGw.querySelector('option[value="10"]') as HTMLOptionElement;
-    expect(gwOpt.disabled).toBe(true);
-    expect(gwOpt.textContent).toContain('Selected as chain egress gateway');
+    await selectRadixOption(user, hop1Kind, 'gateway');
+    const hop1TargetGw = activeDialog.querySelector('#hop-target-1') as HTMLElement;
+    expect(hop1TargetGw).toHaveAttribute('data-value', '');
+    const gwOpts = await getRadixSelectOptions(user, hop1TargetGw);
+    const gwOpt = gwOpts.find((o) => o.value === '10');
+    expect(gwOpt?.disabled).toBe(true);
+    expect(gwOpt?.text).toContain('Selected as chain egress gateway');
 
-    fireEvent.change(hop1Kind, { target: { value: 'node' } });
-    const hop1TargetNode = activeDialog.querySelector('#hop-target-1') as HTMLSelectElement;
-    expect(hop1TargetNode).toHaveValue('');
-    expect((hop1TargetNode.querySelector('option[value="1"]') as HTMLOptionElement).disabled).toBe(true);
-    expect((hop1TargetNode.querySelector('option[value="2"]') as HTMLOptionElement).disabled).toBe(true);
+    await selectRadixOption(user, hop1Kind, 'node');
+    const hop1TargetNode = activeDialog.querySelector('#hop-target-1') as HTMLElement;
+    expect(hop1TargetNode).toHaveAttribute('data-value', '');
+    const nodeOpts = await getRadixSelectOptions(user, hop1TargetNode);
+    expect(nodeOpts.find((o) => o.value === '1')?.disabled).toBe(true);
+    expect(nodeOpts.find((o) => o.value === '2')?.disabled).toBe(true);
   });
 
   it('defers Chain Name required error until blur/edit while keeping Create & Reconcile disabled', async () => {

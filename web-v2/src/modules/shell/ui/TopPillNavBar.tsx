@@ -1,4 +1,4 @@
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import type { SSEConnectionState } from '@/api/sseClient';
 import type { AdminIdentity, IPRotationDTO } from '@/api/types';
 import { cn } from '@/common/cn';
@@ -17,7 +17,6 @@ import type { DropdownMenuItemConfig } from '@/common/ui';
 import { LangSwitcher, useI18n } from '@/i18n';
 import type { I18nKey } from '@/i18n';
 import { LiveStatusPill } from '@/modules/live';
-import { resolveActiveSectionKey } from '../model/navConfig';
 
 export interface TopPillNavBarProps {
   admin: AdminIdentity | null;
@@ -72,10 +71,8 @@ export function TopPillNavBar({
   activeRotation,
   onSignOut,
 }: TopPillNavBarProps) {
-  const { pathname } = useLocation();
   const navigate = useNavigate();
   const { t } = useI18n();
-  const activeSection = t(resolveActiveSectionKey(pathname));
 
   const username = admin?.username ?? 'admin';
   const initials = getInitials(username);
@@ -120,7 +117,7 @@ export function TopPillNavBar({
   return (
     <header className="sticky top-0 z-20 px-3 pt-3 md:px-6">
       <div className="flex h-14 items-center justify-between gap-2 overflow-visible rounded-xl border border-line-hairline bg-rail px-2.5 md:h-[60px] md:gap-3 md:px-4">
-        {/* Left slot: Mobile hamburger + Brand + Active Section Pill */}
+        {/* Left slot: Mobile hamburger + Brand */}
         <div className="flex min-w-0 items-center gap-2 md:gap-3">
           <button
             ref={mobileMenuButtonRef}
@@ -136,10 +133,6 @@ export function TopPillNavBar({
           <Link to="/" className="shrink-0 focus-visible:rounded-md">
             <BrandLockupHorizontal markSize={20} />
           </Link>
-
-          <span className="waygate-pill-active hidden h-8 min-w-0 items-center rounded-full border border-accent-signal/35 px-3.5 text-[0.8125rem] font-medium text-fg sm:inline-flex">
-            <span className="truncate">{activeSection}</span>
-          </span>
         </div>
 
         {/* Right Quick-Action Cluster */}

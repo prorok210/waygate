@@ -21,3 +21,26 @@ if (typeof window !== 'undefined' && typeof window.matchMedia !== 'function') {
     })),
   });
 }
+
+if (typeof HTMLElement !== 'undefined') {
+  if (typeof HTMLElement.prototype.hasPointerCapture !== 'function') {
+    HTMLElement.prototype.hasPointerCapture = () => false;
+  }
+  if (typeof HTMLElement.prototype.setPointerCapture !== 'function') {
+    HTMLElement.prototype.setPointerCapture = () => {};
+  }
+  if (typeof HTMLElement.prototype.releasePointerCapture !== 'function') {
+    HTMLElement.prototype.releasePointerCapture = () => {};
+  }
+  if (typeof HTMLElement.prototype.scrollIntoView !== 'function') {
+    HTMLElement.prototype.scrollIntoView = () => {};
+  }
+}
+
+if (typeof globalThis.ResizeObserver === 'undefined') {
+  globalThis.ResizeObserver = class ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}

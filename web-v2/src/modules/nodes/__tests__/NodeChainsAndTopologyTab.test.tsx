@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '@/api/client';
 import { NodeChainsAndTopologyTab, nodesApi } from '@/modules/nodes';
+import { selectRadixOption } from '@/test/testUtils';
 import { makeChain, makeNode, renderWithProviders } from './testHelpers';
 
 describe('NodeChainsAndTopologyTab', () => {
@@ -71,7 +72,7 @@ describe('NodeChainsAndTopologyTab', () => {
 
     await user.clear(shortIdInput);
     await user.type(shortIdInput, 'deadbeef');
-    await user.selectOptions(screen.getByLabelText(/REALITY Mode/i), 'external');
+    await selectRadixOption(user, screen.getByLabelText(/REALITY Mode/i), 'external');
     await user.type(screen.getByLabelText(/REALITY Dest/i), 'example.com:443');
     await user.click(screen.getByRole('button', { name: 'Save Topology' }));
 
@@ -133,8 +134,8 @@ describe('NodeChainsAndTopologyTab', () => {
     const { unmount } = render(wrapper);
 
     const transportSelect = screen.getByLabelText(/Client Transport/i);
-    expect(transportSelect).toHaveValue('ws');
-    expect(screen.getByText(/ws \(extended · preserved\)/i)).toBeInTheDocument();
+    expect(transportSelect).toHaveAttribute('data-value', 'ws');
+    expect(transportSelect).toHaveTextContent(/ws \(extended · preserved\)/i);
 
     const labelInput = screen.getByLabelText(/Host Label Base/i);
     await user.clear(labelInput);
@@ -159,8 +160,8 @@ describe('NodeChainsAndTopologyTab', () => {
     );
     render(coreCfgWrapper);
 
-    expect(screen.getByLabelText(/Client Transport/i)).toHaveValue('grpc');
-    await user.selectOptions(screen.getByLabelText(/Client Transport/i), 'vision');
+    expect(screen.getByLabelText(/Client Transport/i)).toHaveAttribute('data-value', 'grpc');
+    await selectRadixOption(user, screen.getByLabelText(/Client Transport/i), 'vision');
     await user.click(screen.getByRole('button', { name: 'Save Topology' }));
 
     await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(1));

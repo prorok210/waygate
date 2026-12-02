@@ -1,5 +1,5 @@
 import type { NodeDTO, TimeseriesRange } from '@/api/types';
-import { TelemetryChart } from '@/common/ui';
+import { Select, TelemetryChart } from '@/common/ui';
 import type { TabItem } from '@/common/ui';
 import { useI18n, useTelemetryChartLabels } from '@/i18n';
 import { getNodeCoreType } from '../model/fleetStatus';
@@ -49,18 +49,22 @@ export function OverviewTelemetryCard({
       title={t('overview.telemetryTitle')}
       headerExtra={
         nodes.length > 0 ? (
-          <select
-            aria-label={t('overview.telemetryNodeLabel')}
-            value={selectedNodeId ?? ''}
-            onChange={(e) => onSelectNode(Number(e.target.value))}
-            className="type-mono-sm min-h-9 rounded-full border border-line-control bg-input px-3 text-fg"
-          >
-            {nodes.map((node) => (
-              <option key={node.id} value={node.id}>
-                {node.name} ({getNodeCoreType(node)})
-              </option>
-            ))}
-          </select>
+          <Select
+            ariaLabel={t('overview.telemetryNodeLabel')}
+            size="sm"
+            value={selectedNodeId !== null ? String(selectedNodeId) : ''}
+            onValueChange={(next) => {
+              const parsed = Number(next);
+              if (Number.isFinite(parsed) && parsed > 0) {
+                onSelectNode(parsed);
+              }
+            }}
+            options={nodes.map((node) => ({
+              value: String(node.id),
+              label: `${node.name} (${getNodeCoreType(node)})`,
+            }))}
+            className="type-mono-sm w-auto min-w-[168px] rounded-full"
+          />
         ) : null
       }
       points={series.points}

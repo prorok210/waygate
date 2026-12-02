@@ -6,6 +6,7 @@ import type { NodeDetailDTO, ProviderDTO } from '@/api/types';
 import { ipApi } from '@/modules/ip';
 import { NodeIPAndProvidersTab, nodesApi } from '@/modules/nodes';
 import { providersApi } from '@/modules/providers';
+import { selectRadixOption } from '@/test/testUtils';
 import { makeNode, makeNodeDetail, renderWithProviders } from './testHelpers';
 
 const PROVIDERS: ProviderDTO[] = [
@@ -145,7 +146,7 @@ describe('NodeIPAndProvidersTab', () => {
 
     await user.click(screen.getByRole('button', { name: 'Quick Rotate IP' }));
     const rotateDialog = await screen.findByRole('alertdialog');
-    await user.selectOptions(within(rotateDialog).getByLabelText('IP Family'), 'ipv6');
+    await selectRadixOption(user, within(rotateDialog).getByLabelText('IP Family'), 'ipv6');
     await user.click(within(rotateDialog).getByRole('button', { name: 'Rotate IP Now' }));
     await waitFor(() => expect(rotateSpy).toHaveBeenCalledWith(1, { family: 'ipv6' }));
     expect(await screen.findByText(/IP rotated \(IPV6\)/i)).toBeInTheDocument();
@@ -156,8 +157,8 @@ describe('NodeIPAndProvidersTab', () => {
     await waitFor(() => expect(rebootSpy).toHaveBeenCalledTimes(1));
     expect(await screen.findByText(/VM reboot triggered/i)).toBeInTheDocument();
 
-    await user.selectOptions(screen.getByLabelText('VM / IP Provider'), '');
-    await user.selectOptions(screen.getByLabelText('DNS Provider'), '');
+    await selectRadixOption(user, screen.getByLabelText('VM / IP Provider'), '');
+    await selectRadixOption(user, screen.getByLabelText('DNS Provider'), '');
     await user.click(screen.getByRole('button', { name: 'Save Bindings' }));
     expect(await screen.findByText('bad_request: invalid meta')).toBeInTheDocument();
 

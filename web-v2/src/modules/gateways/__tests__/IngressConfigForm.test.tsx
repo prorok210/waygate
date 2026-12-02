@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { getRadixSelectOptions } from '@/test/testUtils';
 import { createDefaultIngressState, serializeIngressConfig } from '../model/ingressSerializer';
 import { IngressConfigForm } from '../ui/IngressConfigForm';
 
@@ -83,13 +84,12 @@ describe('IngressConfigForm', () => {
     expect(onGenerate).toHaveBeenLastCalledWith(expect.stringContaining('[Interface]'), 'wireguard');
   });
 
-  it('omits httpupgrade from VLESS transport options and rejects it plus mismatched socks/http auth in serializer', () => {
+  it('omits httpupgrade from VLESS transport options and rejects it plus mismatched socks/http auth in serializer', async () => {
+    const user = userEvent.setup();
     render(<IngressConfigForm initialProtocol="vless" onGenerateRawConfig={vi.fn()} />);
 
     const transportSelect = screen.getByLabelText('Transport');
-    const optionValues = within(transportSelect)
-      .getAllByRole('option')
-      .map((opt) => (opt as HTMLOptionElement).value);
+    const optionValues = (await getRadixSelectOptions(user, transportSelect)).map((opt) => opt.value);
     expect(optionValues).toEqual(['xhttp', 'tcp', 'ws', 'grpc']);
     expect(optionValues).not.toContain('httpupgrade');
 

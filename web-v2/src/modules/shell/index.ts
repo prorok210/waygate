@@ -2,6 +2,7 @@ export { useCommandPaletteShortcut } from './hooks/useCommandPaletteShortcut';
 export { useRouteCloseDrawer } from './hooks/useRouteCloseDrawer';
 export { useShellLiveData } from './hooks/useShellLiveData';
 export type { ShellLiveDataResult, UseShellLiveDataOptions } from './hooks/useShellLiveData';
+export { SIDEBAR_EXPANDED_STORAGE_KEY, useSidebarExpanded } from './hooks/useSidebarExpanded';
 export {
   MAIN_NAV_GROUPS,
   MOBILE_QUICK_IDS,
@@ -19,8 +20,6 @@ export { CommandPalette } from './ui/CommandPalette';
 export type { CommandPaletteProps } from './ui/CommandPalette';
 export { FloatingIconRail } from './ui/FloatingIconRail';
 export type { FloatingIconRailProps } from './ui/FloatingIconRail';
-export { InfraSubContext } from './ui/InfraSubContext';
-export type { InfraSection, InfraSubContextProps } from './ui/InfraSubContext';
 export { NotificationsCenter, NotificationsDrawer } from './ui/NotificationsDrawer';
 export type {
   NotificationsCenterProps,

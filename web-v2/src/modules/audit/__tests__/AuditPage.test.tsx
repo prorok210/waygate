@@ -8,6 +8,7 @@ import { ToastProvider } from '@/common/ui';
 import { I18nProvider } from '@/i18n';
 import { auditApi } from '@/modules/audit';
 import { AuditPage } from '@/pages/AuditPage';
+import { getRadixSelectOptions, selectRadixOption } from '@/test/testUtils';
 
 function makeAuditEntries(count: number, startId = 1): AuditDTO[] {
   return Array.from({ length: count }, (_, idx) => ({
@@ -109,8 +110,8 @@ describe('AuditPage (S14)', () => {
     renderAuditPage('/audit?limit=50&offset=100');
     await screen.findByText(/Showing entries 101–150 \(Page 3\)/);
 
-    const pageSizeSelect = screen.getByLabelText('Page Size') as HTMLSelectElement;
-    expect(Array.from(pageSizeSelect.options).map((o) => o.value)).toEqual(['50', '100', '250']);
+    const pageSizeOptions = await getRadixSelectOptions(user, screen.getByLabelText('Page Size'));
+    expect(pageSizeOptions.map((o) => o.value)).toEqual(['50', '100', '250']);
 
     const applyBtn = screen.getByRole('button', { name: 'Apply Filters' });
     expect(applyBtn).toHaveAttribute('data-variant', 'secondary');
@@ -235,7 +236,7 @@ describe('AuditPage (S14)', () => {
     expect(await screen.findByText(/Showing entries 51–100 \(Page 2\)/)).toBeInTheDocument();
     const callsBeforeResize = listSpy.mock.calls.length;
 
-    await user.selectOptions(screen.getByLabelText('Page Size'), '100');
+    await selectRadixOption(user, screen.getByLabelText('Page Size'), '100');
     await waitFor(() => {
       expect(listSpy).toHaveBeenLastCalledWith(
         {

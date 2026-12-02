@@ -1,7 +1,7 @@
 import { useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { formatUtcTimestamp } from '@/common/format';
-import { ConfirmDialog, EmptyState, NavNodes, Skeleton, Tabs } from '@/common/ui';
+import { ConfirmDialog, EmptyState, NavNodes, Skeleton, SubHeaderStrip, Tabs } from '@/common/ui';
 import type { TabItem } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
@@ -18,7 +18,6 @@ import {
 } from '@/modules/nodes';
 import type { NodeDetailTab } from '@/modules/nodes';
 import { metricsQueries } from '@/modules/overview';
-import { InfraSubContext } from '@/modules/shell';
 
 export function NodeDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -64,10 +63,8 @@ export function NodeDetailPage() {
     if (state.isNotFoundError) {
       return (
         <div className="flex flex-col gap-4">
-          <InfraSubContext
-            active="nodes"
+          <SubHeaderStrip
             breadcrumbs={[
-              { label: t('nodes.breadcrumbInfra') },
               { label: t('nodes.title'), to: '/nodes' },
               { label: t('nodes.breadcrumbNotFound') },
             ]}
@@ -168,10 +165,8 @@ export function NodeDetailPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <InfraSubContext
-        active="nodes"
+      <SubHeaderStrip
         breadcrumbs={[
-          { label: t('nodes.breadcrumbInfra') },
           { label: t('nodes.title'), to: '/nodes' },
           { label: node.name },
           { label: activeTabLabel },

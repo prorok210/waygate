@@ -39,7 +39,6 @@ export function AccountPage() {
   return (
     <div className="flex flex-col gap-5 pb-8">
       <SubHeaderStrip
-        breadcrumbs={[{ label: t('account.breadcrumbSystem') }, { label: t('account.title') }]}
         title={t('account.title')}
         freshness={t('account.subtitle')}
         actions={

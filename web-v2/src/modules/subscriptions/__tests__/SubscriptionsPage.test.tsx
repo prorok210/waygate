@@ -110,6 +110,10 @@ describe('SubscriptionsPage', () => {
     renderPage('/subscriptions');
 
     const table = await screen.findByRole('table');
+    expect(
+      screen.queryByRole('navigation', { name: 'Users and subscriptions views' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).not.toBeInTheDocument();
     expect(within(table).getByTestId('unlimited-quota-pill')).toHaveTextContent('Unlimited');
     expect(within(table).queryByRole('progressbar')).not.toBeInTheDocument();
 

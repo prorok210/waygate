@@ -149,7 +149,6 @@ export function AlertsPage() {
   return (
     <div className="flex flex-col gap-5">
       <SubHeaderStrip
-        breadcrumbs={[{ label: t('alerts.breadcrumbSection') }, { label: t('alerts.title') }]}
         title={t('alerts.title')}
         freshness={t('alerts.freshness', {
           sse: sseStateLabel(sse.state),

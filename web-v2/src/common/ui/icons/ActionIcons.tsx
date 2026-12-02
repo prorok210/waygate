@@ -200,3 +200,20 @@ export function Search(props: IconProps) {
     </ActionSvg>
   );
 }
+
+export function Check(props: IconProps) {
+  return (
+    <ActionSvg {...props}>
+      <path d="M3.2 8.4L6.4 11.6L12.8 4.8" />
+    </ActionSvg>
+  );
+}
+
+export function PanelLeft(props: IconProps) {
+  return (
+    <ActionSvg {...props}>
+      <rect x="2.2" y="2.6" width="11.6" height="10.8" rx="1.8" />
+      <path d="M6 2.6V13.4" />
+    </ActionSvg>
+  );
+}

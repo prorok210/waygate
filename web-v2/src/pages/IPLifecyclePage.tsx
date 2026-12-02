@@ -157,7 +157,6 @@ export function IPLifecyclePage() {
   return (
     <div className="flex flex-col gap-5">
       <SubHeaderStrip
-        breadcrumbs={[{ label: t('ip.breadcrumbSection') }, { label: t('ip.title') }]}
         title={t('ip.title')}
         freshness={t('ip.freshness', { checks: allChecks.length, active: activeRotationsCount })}
         actions={

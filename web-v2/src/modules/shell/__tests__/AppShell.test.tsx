@@ -1,11 +1,11 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AlertEventDTO, AlertMuteDTO, IPRotationDTO } from '@/api/types';
 import { I18nProvider } from '@/i18n';
 import { NotFoundPage } from '@/pages/NotFoundPage';
-import { AppShell, CommandPalette, NAV_ITEMS } from '../index';
+import { AppShell, CommandPalette, NAV_ITEMS, SIDEBAR_EXPANDED_STORAGE_KEY } from '../index';
 
 const MOCK_ALERT: AlertEventDTO = {
   id: 42,
@@ -70,7 +70,68 @@ const MOCK_ROTATION: IPRotationDTO = {
 };
 
 describe('AppShell, NotificationsDrawer & CommandPalette', () => {
-  it('renders FloatingIconRail (incl. /cores), TopPillNavBar with LiveStatusPill & LangSwitcher, and 5-slot mobile quick nav', async () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it('expands and collapses FloatingIconRail via explicit toggle, persists to localStorage, and links Brand W to /', async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(
+      <I18nProvider initialLang="en">
+        <MemoryRouter initialEntries={['/nodes']}>
+          <AppShell
+            admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
+            sseState="live"
+            onReconnectSSE={vi.fn()}
+            onSignOut={vi.fn()}
+          >
+            <div>Nodes Body</div>
+          </AppShell>
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+
+    const sidebar = screen.getByRole('complementary', { name: 'Sidebar rail' });
+    const brandLink = within(sidebar).getByRole('link', { name: 'waygate' });
+    expect(brandLink).toHaveAttribute('href', '/');
+
+    const expandBtn = within(sidebar).getByRole('button', { name: 'Expand sidebar' });
+    expect(expandBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(sidebar.className).toContain('w-16');
+
+    await user.click(expandBtn);
+    const collapseBtn = within(sidebar).getByRole('button', { name: 'Collapse sidebar' });
+    expect(collapseBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(sidebar.className).toContain('w-[220px]');
+    expect(window.localStorage.getItem(SIDEBAR_EXPANDED_STORAGE_KEY)).toBe('true');
+
+    // Re-mounting restores expanded state from localStorage and localizes toggle label in RU
+    unmount();
+    render(
+      <I18nProvider initialLang="ru">
+        <MemoryRouter initialEntries={['/nodes']}>
+          <AppShell
+            admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
+            sseState="live"
+            onReconnectSSE={vi.fn()}
+            onSignOut={vi.fn()}
+          >
+            <div>Nodes Body</div>
+          </AppShell>
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+
+    const restoredSidebar = screen.getByRole('complementary', { name: 'Боковая панель' });
+    const ruCollapseBtn = within(restoredSidebar).getByRole('button', { name: 'Свернуть меню' });
+    expect(ruCollapseBtn).toHaveAttribute('aria-expanded', 'true');
+
+    await user.click(ruCollapseBtn);
+    const ruExpandBtn = within(restoredSidebar).getByRole('button', { name: 'Развернуть меню' });
+    expect(ruExpandBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(window.localStorage.getItem(SIDEBAR_EXPANDED_STORAGE_KEY)).toBe('false');
+  });
+  it('renders FloatingIconRail (without /cores, with Users & Subscriptions), TopPillNavBar with LiveStatusPill & LangSwitcher, and 5-slot mobile quick nav', async () => {
     const user = userEvent.setup();
     render(
       <I18nProvider initialLang="en">
@@ -93,11 +154,13 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
 
     const railNav = screen.getByRole('navigation', { name: 'Primary rail navigation' });
     expect(railNav).toBeInTheDocument();
-    expect(within(railNav).getByRole('link', { name: 'Cores & Templates' })).toHaveAttribute(
+    expect(within(railNav).queryByRole('link', { name: 'Cores & Templates' })).not.toBeInTheDocument();
+    expect(NAV_ITEMS.some((item) => item.to === '/cores')).toBe(false);
+    expect(within(railNav).getByRole('link', { name: 'Users' })).toHaveAttribute('href', '/users');
+    expect(within(railNav).getByRole('link', { name: 'Subscriptions' })).toHaveAttribute(
       'href',
-      '/cores',
+      '/subscriptions',
     );
-    expect(NAV_ITEMS.some((item) => item.to === '/cores')).toBe(true);
 
     // Unified 5-slot mobile bottom bar: Overview / Nodes / Chains / Alerts / More
     const mobileQuickNav = screen.getByRole('navigation', { name: 'Mobile quick navigation' });
@@ -107,7 +170,8 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     expect(within(mobileQuickNav).getByRole('link', { name: 'Alerts' })).toBeInTheDocument();
     expect(within(mobileQuickNav).getByRole('button', { name: 'More' })).toBeInTheDocument();
 
-    expect(screen.getByText('Overview · Cluster Overview')).toBeInTheDocument();
+    // TopPillNavBar omits the duplicate active-section pill while keeping Logo, Search, Rotation chip, SSE, Lang, Bell, Admin
+    expect(screen.queryByText('Overview · Cluster Overview')).not.toBeInTheDocument();
     expect(screen.getByText('Rot #14 · Verifying')).toBeInTheDocument();
     expect(screen.getByText('Live')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Notifications: 1 active' })).toBeInTheDocument();
@@ -115,7 +179,8 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     // LangSwitcher toggles EN -> RU live
     const ruRadio = screen.getByRole('radio', { name: 'Русский' });
     await user.click(ruRadio);
-    expect(screen.getByText('Обзор · Состояние кластера')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Уведомления: 1 активных' })).toBeInTheDocument();
+    expect(screen.queryByText('Обзор · Состояние кластера')).not.toBeInTheDocument();
   });
 
   it('excludes muted firing alerts from Bell count and renders Muted until badge inside NotificationsDrawer', async () => {
@@ -368,7 +433,8 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     const moreBtn = screen.getByRole('button', { name: 'More' });
     await user.click(moreBtn);
     const reopened = await screen.findByRole('dialog', { name: 'Mobile navigation' });
-    expect(within(reopened).getByRole('link', { name: 'Users & Subscriptions' })).toBeInTheDocument();
+    expect(within(reopened).getByRole('link', { name: 'Users' })).toBeInTheDocument();
+    expect(within(reopened).getByRole('link', { name: 'Subscriptions' })).toBeInTheDocument();
     await user.click(within(reopened).getByRole('button', { name: 'Close navigation' }));
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: 'Mobile navigation' })).not.toBeInTheDocument();
