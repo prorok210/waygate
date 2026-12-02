@@ -97,7 +97,8 @@ describe('SubscriptionsPage', () => {
     expect(await screen.findByText('Delivery & QR · laptop-main')).toBeInTheDocument();
   });
 
-  it('renders Unlimited pill without empty progressbar and demotes Filters to secondary button', async () => {
+  it('renders Unlimited pill without empty progressbar, always-visible inline filters with no Filters toggle, and conditional Reset', async () => {
+    const user = userEvent.setup();
     const unlimitedSub: SubscriptionDTO = {
       ...sampleSubs[0]!,
       id: 12,
@@ -117,8 +118,53 @@ describe('SubscriptionsPage', () => {
     expect(within(table).getByTestId('unlimited-quota-pill')).toHaveTextContent('Unlimited');
     expect(within(table).queryByRole('progressbar')).not.toBeInTheDocument();
 
-    const filtersBtn = screen.getByRole('button', { name: 'Filters' });
-    expect(filtersBtn).toHaveAttribute('data-variant', 'secondary');
+    expect(screen.queryByRole('button', { name: /^Filters/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Search subscriptions' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Filter by user' })).toBeInTheDocument();
+    expect(document.querySelector('select')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
+
+    await user.type(screen.getByRole('textbox', { name: 'Search subscriptions' }), 'phone');
+    const resetBtn = screen.getByRole('button', { name: 'Reset' });
+    expect(resetBtn).toHaveAttribute('data-variant', 'ghost');
+
+    await user.click(resetBtn);
+    expect(screen.getByRole('textbox', { name: 'Search subscriptions' })).toHaveValue('');
+    expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
+  });
+
+  it('renders Online IPs multi-chip list for 0, 1, and multiple simultaneous IPs with +N overflow badge', async () => {
+    const subsWithIps: SubscriptionDTO[] = [
+      { ...sampleSubs[0]!, id: 101, name: 'sub-offline', connected_ip: null },
+      { ...sampleSubs[0]!, id: 102, name: 'sub-single', connected_ip: '192.0.2.84' },
+      {
+        ...sampleSubs[0]!,
+        id: 103,
+        name: 'sub-multi',
+        connected_ip: '192.0.2.10, 198.51.100.20, 203.0.113.30, 2001:db8::40',
+      },
+    ];
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: subsWithIps });
+
+    renderPage('/subscriptions');
+
+    const table = await screen.findByRole('table');
+    expect(within(table).getByRole('columnheader', { name: 'Online IPs' })).toBeInTheDocument();
+
+    const offlineRow = within(table).getByText('sub-offline').closest('tr')!;
+    expect(within(offlineRow).getByText('Offline')).toBeInTheDocument();
+
+    const singleRow = within(table).getByText('sub-single').closest('tr')!;
+    expect(within(singleRow).getAllByTestId('online-ip-chip')).toHaveLength(1);
+    expect(within(singleRow).getByText('192.0.2.84')).toBeInTheDocument();
+
+    const multiRow = within(table).getByText('sub-multi').closest('tr')!;
+    const chips = within(multiRow).getAllByTestId('online-ip-chip');
+    expect(chips).toHaveLength(3);
+    expect(chips.map((c) => c.textContent)).toEqual(['192.0.2.10', '198.51.100.20', '203.0.113.30']);
+    const overflow = within(multiRow).getByTestId('online-ips-overflow');
+    expect(overflow).toHaveTextContent('+1');
+    expect(overflow).toHaveAttribute('title', '2001:db8::40');
   });
 
   it('resets traffic and confirms deletion via ConfirmDialog', async () => {

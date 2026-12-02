@@ -307,4 +307,30 @@ describe('SubscriptionDeliveryDrawer', () => {
     expect(decodedSvg).not.toContain('onload');
     expect(decodedSvg).not.toContain('onclick');
   });
+
+  it('displays Online IPs chips with overflow badge in the delivery drawer hero and Offline when empty', async () => {
+    const multiSub = makeSub({
+      connected_ip: '192.0.2.84, 198.51.100.12, 203.0.113.5, 2001:db8::9',
+    });
+    vi.spyOn(subscriptionsApi, 'get').mockResolvedValue(multiSub);
+    vi.spyOn(subscriptionsApi, 'links').mockResolvedValue(makePreview());
+
+    const { unmount } = renderDrawer(multiSub);
+
+    expect(await screen.findByText('Online IPs')).toBeInTheDocument();
+    expect(screen.getAllByTestId('online-ip-chip').map((el) => el.textContent)).toEqual([
+      '192.0.2.84',
+      '198.51.100.12',
+      '203.0.113.5',
+    ]);
+    expect(screen.getByTestId('online-ips-overflow')).toHaveTextContent('+1');
+    unmount();
+
+    const offlineSub = makeSub({ connected_ip: null });
+    vi.spyOn(subscriptionsApi, 'get').mockResolvedValue(offlineSub);
+    vi.spyOn(subscriptionsApi, 'links').mockResolvedValue(makePreview());
+
+    renderDrawer(offlineSub);
+    expect(await screen.findByText('Offline')).toBeInTheDocument();
+  });
 });

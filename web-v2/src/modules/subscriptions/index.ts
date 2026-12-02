@@ -13,6 +13,7 @@ export {
   bytesToGiBValue,
   dateInputValueToRFC3339,
   detectBoundChainUsesXhttp,
+  extractSubscriptionOnlineIps,
   formatBytesCompact,
   formatBytesGiBNumber,
   formatDateShortUTC,
@@ -22,6 +23,9 @@ export {
   gibToBytes,
   toDateInputValueUTC,
 } from './model/formatters';
+export type { SubscriptionIpSource } from './model/formatters';
+export { OnlineIpsList } from './ui/OnlineIpsList';
+export type { OnlineIpsListProps } from './ui/OnlineIpsList';
 export { QuotaDisplay } from './ui/QuotaDisplay';
 export type { QuotaDisplayProps } from './ui/QuotaDisplay';
 export { SubscriptionDeliveryDrawer } from './ui/SubscriptionDeliveryDrawer';

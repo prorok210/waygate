@@ -15,14 +15,16 @@ import {
   TextInput,
   TwoLineEntityCell,
 } from '@/common/ui';
-import type { DataTableColumn } from '@/common/ui';
+import type { DataTableColumn, SelectOption } from '@/common/ui';
 import { useDataTableLabels, useI18n, useStatusLabel } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
 import { nodesQueries } from '@/modules/nodes';
 import {
+  OnlineIpsList,
   QuotaDisplay,
   SubscriptionDeliveryDrawer,
   SubscriptionFormDrawer,
+  extractSubscriptionOnlineIps,
   formatDateShortUTC,
   useSubscriptionsPage,
 } from '@/modules/subscriptions';
@@ -113,6 +115,11 @@ export function SubscriptionsPage() {
       ),
     },
     {
+      key: 'online_ips',
+      header: t('subscriptions.columns.onlineIps'),
+      renderCell: (sub) => <OnlineIpsList ips={extractSubscriptionOnlineIps(sub)} />,
+    },
+    {
       key: 'actions',
       header: t('subscriptions.columns.actions'),
       align: 'right',
@@ -148,8 +155,16 @@ export function SubscriptionsPage() {
     },
   ];
 
-  const toolbar = page.filtersExpanded ? (
-    <div className="flex w-full flex-wrap items-center justify-between gap-3">
+  const userFilterOptions: SelectOption[] = [
+    { value: '', label: t('subscriptions.allUsers') },
+    ...(usersQuery.data?.items ?? []).map((u) => ({
+      value: String(u.id),
+      label: u.username,
+    })),
+  ];
+
+  const toolbar = (
+    <div className="flex w-full flex-wrap items-center justify-between gap-2.5">
       <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
         <TextInput
           aria-label={t('subscriptions.searchLabel')}
@@ -157,52 +172,55 @@ export function SubscriptionsPage() {
           spellCheck={false}
           value={page.searchText}
           placeholder={t('subscriptions.searchPlaceholder')}
-          className="w-full sm:w-56"
+          className="h-9 w-full text-[0.8125rem] md:h-9 md:text-[0.8125rem] sm:w-56"
           onChange={(e) => page.setSearch(e.target.value)}
         />
         <Select
+          size="sm"
           aria-label={t('subscriptions.userFilterLabel')}
           name="user_id"
           value={page.parsedUserId ? String(page.parsedUserId) : ''}
-          className="w-full sm:w-48"
-          onChange={(e) => page.setUserFilter(e.target.value)}
-        >
-          <option value="">{t('subscriptions.allUsers')}</option>
-          {(usersQuery.data?.items ?? []).map((u) => (
-            <option key={u.id} value={String(u.id)}>
-              {u.username}
-            </option>
-          ))}
-        </Select>
+          options={userFilterOptions}
+          className="w-full sm:w-44"
+          onValueChange={(next) => page.setUserFilter(next)}
+        />
       </div>
 
-      <div
-        role="group"
-        aria-label={t('subscriptions.statusFilterLabel')}
-        className="flex flex-wrap items-center gap-1.5"
-      >
-        {statusFilters.map((f) => {
-          const active = page.validStatus === f.value;
-          return (
-            <button
-              key={f.value || 'all'}
-              type="button"
-              aria-pressed={active}
-              onClick={() => page.setStatusFilter(f.value)}
-              className={cn(
-                'waygate-touch-target inline-flex h-8 items-center rounded-full border px-3 text-[0.75rem] font-medium whitespace-nowrap transition-[background-color,border-color,color] duration-150 ease-out',
-                active
-                  ? 'waygate-pill-active border-accent-signal/40 text-fg'
-                  : 'border-line-hairline bg-input text-fg-secondary hover:text-fg',
-              )}
-            >
-              {f.label}
-            </button>
-          );
-        })}
+      <div className="flex flex-wrap items-center gap-2">
+        <div
+          role="group"
+          aria-label={t('subscriptions.statusFilterLabel')}
+          className="flex flex-wrap items-center gap-1.5"
+        >
+          {statusFilters.map((f) => {
+            const active = page.validStatus === f.value;
+            return (
+              <button
+                key={f.value || 'all'}
+                type="button"
+                aria-pressed={active}
+                onClick={() => page.setStatusFilter(f.value)}
+                className={cn(
+                  'waygate-touch-target inline-flex h-8 items-center rounded-full border px-3 text-[0.75rem] font-medium whitespace-nowrap transition-[background-color,border-color,color] duration-150 ease-out',
+                  active
+                    ? 'waygate-pill-active border-accent-signal/40 text-fg'
+                    : 'border-line-hairline bg-input text-fg-secondary hover:text-fg',
+                )}
+              >
+                {f.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {page.isFiltered ? (
+          <Button variant="ghost" size="sm" onClick={page.resetAllFilters}>
+            {t('common.reset')}
+          </Button>
+        ) : null}
       </div>
     </div>
-  ) : undefined;
+  );
 
   const freshnessText =
     page.filteredSubs.length === 1
@@ -215,26 +233,14 @@ export function SubscriptionsPage() {
         title={t('subscriptions.title')}
         freshness={freshnessText}
         actions={
-          <>
-            <Button
-              variant="secondary"
-              size="md"
-              aria-expanded={page.filtersExpanded}
-              onClick={() => page.setFiltersExpanded((prev) => !prev)}
-            >
-              {page.activeFilterCount > 0
-                ? t('subscriptions.filtersWithCount', { count: page.activeFilterCount })
-                : t('subscriptions.filters')}
-            </Button>
-            <Button
-              variant="primary"
-              size="md"
-              leftIcon={<Plus size={16} />}
-              onClick={() => page.setFormState({ open: true, mode: 'create', subscription: null })}
-            >
-              {t('subscriptions.newSubscription')}
-            </Button>
-          </>
+          <Button
+            variant="primary"
+            size="md"
+            leftIcon={<Plus size={16} />}
+            onClick={() => page.setFormState({ open: true, mode: 'create', subscription: null })}
+          >
+            {t('subscriptions.newSubscription')}
+          </Button>
         }
       />
 
@@ -273,6 +279,11 @@ export function SubscriptionsPage() {
               status={sub.status}
               resetPeriod={formatChainCount(sub.chains.length)}
             />
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="type-meta text-fg-muted">{t('subscriptions.columns.onlineIps')}</span>
+              <OnlineIpsList ips={extractSubscriptionOnlineIps(sub)} />
+            </div>
 
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <Button
