@@ -42,7 +42,6 @@
     "@ui-sdk/react": "^0.1.0-beta.23",
     "clsx": "^2.1.1",
     "lucide-react": "^1.86.0",
-    "radix-ui": "^1.8.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "recharts": "^3.11.3",
