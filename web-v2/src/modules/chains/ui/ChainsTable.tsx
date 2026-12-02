@@ -2,12 +2,9 @@ import type { ChainDTO, ChainProbeResultDTO, GatewayDTO, NodeDTO } from '@/api/t
 import { cn } from '@/common/cn';
 import {
   Button,
-  CoreHaproxy,
-  CoreXray,
   DataTable,
   DropdownMenu,
   EmptyState,
-  GatewayHex,
   MoreVertical,
   NavChains,
   Plus,
@@ -18,20 +15,21 @@ import {
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
-import { formatEgressLabel, getChainCoreBadges } from '../model/chainDraft';
-import { computeTotalProbeRtt } from '../model/probeStates';
+import type { ChainProbeError } from '../hooks/useChainProbes';
+import { formatEgressLabel } from '../model/chainDraft';
+import { ChainCoreBadges, ChainLastProbeCell } from './ChainStatusCells';
 
 export type ChainStatusFilter = 'all' | 'enabled' | 'disabled';
 
 export interface ChainsTableProps {
   chains: ChainDTO[];
   filteredChains: ChainDTO[];
-  selectedChainId: number | null;
   nodesById: ReadonlyMap<number, NodeDTO>;
   gatewaysById: ReadonlyMap<number, GatewayDTO>;
   subCountByChainId: ReadonlyMap<number, number>;
   subsError: boolean;
   probeResultsByChainId: Readonly<Record<number, ChainProbeResultDTO>>;
+  probeErrorByChainId: Readonly<Record<number, ChainProbeError>>;
   probingChainIds: ReadonlySet<number>;
   statusFilter: ChainStatusFilter;
   onStatusFilterChange: (next: ChainStatusFilter) => void;
@@ -41,20 +39,20 @@ export interface ChainsTableProps {
   error: string | null;
   onRetry: () => void;
   onCreate: () => void;
-  onSelectChain: (chainId: number) => void;
-  onEditChain: (chain: ChainDTO) => void;
+  onOpenChain: (chainId: number) => void;
+  onProbeChain: (chainId: number) => void;
   onDeleteChain: (chain: ChainDTO) => void;
 }
 
 export function ChainsTable({
   chains,
   filteredChains,
-  selectedChainId,
   nodesById,
   gatewaysById,
   subCountByChainId,
   subsError,
   probeResultsByChainId,
+  probeErrorByChainId,
   probingChainIds,
   statusFilter,
   onStatusFilterChange,
@@ -64,8 +62,8 @@ export function ChainsTable({
   error,
   onRetry,
   onCreate,
-  onSelectChain,
-  onEditChain,
+  onOpenChain,
+  onProbeChain,
   onDeleteChain,
 }: ChainsTableProps) {
   const { t } = useI18n();
@@ -74,78 +72,42 @@ export function ChainsTable({
   const disabledCount = chains.length - enabledCount;
   const isFiltered = statusFilter !== 'all' || searchQuery.trim() !== '';
 
-  const renderCoreBadges = (chain: ChainDTO) => {
-    const badges = getChainCoreBadges(chain, nodesById);
-    return (
-      <div className="flex flex-wrap items-center gap-1.5">
-        {badges.map((kind) => {
-          if (kind === 'haproxy') {
-            return (
-              <StatusBadge
-                key="haproxy"
-                tone="orchid"
-                icon={<CoreHaproxy size={14} />}
-                label="haproxy"
-                size="sm"
-              />
-            );
-          }
-          if (kind === 'xray') {
-            return (
-              <StatusBadge key="xray" tone="teal" icon={<CoreXray size={14} />} label="xray" size="sm" />
-            );
-          }
-          return (
-            <StatusBadge
-              key="gateway"
-              tone="violet"
-              icon={<GatewayHex size={14} />}
-              label="gateway"
-              size="sm"
-            />
-          );
-        })}
-      </div>
-    );
+  const resetFilters = () => {
+    onStatusFilterChange('all');
+    onSearchQueryChange('');
   };
 
-  const renderLastProbe = (chain: ChainDTO) => {
-    if (probingChainIds.has(chain.id)) {
-      return (
-        <span className="type-mono-sm whitespace-nowrap text-series-teal">{t('chains.probingStatus')}</span>
-      );
-    }
-    const cached = probeResultsByChainId[chain.id];
-    if (!cached) {
-      return <span className="type-mono-sm whitespace-nowrap text-fg-muted">{t('chains.notProbed')}</span>;
-    }
-    if (cached.ok) {
-      return (
-        <span className="type-mono-sm whitespace-nowrap text-ok">{computeTotalProbeRtt(cached)} ms ✓</span>
-      );
-    }
-    return <span className="type-mono-sm whitespace-nowrap text-crit">{t('chains.probeFailedShort')}</span>;
-  };
+  const buildMenuItems = (chain: ChainDTO, prefix: string) => [
+    {
+      id: `${prefix}-edit-${chain.id}`,
+      label: t('common.edit'),
+      onSelect: () => onOpenChain(chain.id),
+    },
+    {
+      id: `${prefix}-probe-${chain.id}`,
+      label: t('chains.rowActionProbe'),
+      disabled: probingChainIds.has(chain.id),
+      onSelect: () => onProbeChain(chain.id),
+    },
+    {
+      id: `${prefix}-delete-${chain.id}`,
+      label: t('common.delete'),
+      tone: 'danger' as const,
+      onSelect: () => onDeleteChain(chain),
+    },
+  ];
 
   const columns: DataTableColumn<ChainDTO>[] = [
     {
       key: 'name',
       header: t('chains.colName'),
-      renderCell: (chain) => {
-        const isSelected = selectedChainId === chain.id;
-        return (
-          <div className="flex min-w-0 items-center gap-2">
-            {isSelected ? (
-              <span aria-hidden="true" className="h-5 w-[3px] shrink-0 rounded-full bg-accent-signal" />
-            ) : null}
-            <TwoLineEntityCell
-              title={chain.name}
-              subtitle={chain.label || t('chains.noDisplayLabel')}
-              className="max-w-[150px] xl:max-w-none"
-            />
-          </div>
-        );
-      },
+      renderCell: (chain) => (
+        <TwoLineEntityCell
+          title={chain.name}
+          subtitle={chain.label || t('chains.noDisplayLabel')}
+          className="max-w-[170px] xl:max-w-none"
+        />
+      ),
     },
     {
       key: 'status',
@@ -173,7 +135,7 @@ export function ChainsTable({
     {
       key: 'cores',
       header: t('chains.colCores'),
-      renderCell: renderCoreBadges,
+      renderCell: (chain) => <ChainCoreBadges chain={chain} nodesById={nodesById} />,
     },
     {
       key: 'egress',
@@ -184,7 +146,7 @@ export function ChainsTable({
           <span
             translate="no"
             title={label}
-            className="type-table block max-w-[125px] truncate text-fg xl:max-w-none xl:whitespace-nowrap"
+            className="type-table block max-w-[140px] truncate text-fg xl:max-w-none xl:whitespace-nowrap"
           >
             {label}
           </span>
@@ -194,7 +156,14 @@ export function ChainsTable({
     {
       key: 'last_probe',
       header: t('chains.colLastProbe'),
-      renderCell: renderLastProbe,
+      renderCell: (chain) => (
+        <ChainLastProbeCell
+          chainId={chain.id}
+          probing={probingChainIds.has(chain.id)}
+          result={probeResultsByChainId[chain.id]}
+          requestError={probeErrorByChainId[chain.id]}
+        />
+      ),
     },
     {
       key: 'subs',
@@ -210,63 +179,32 @@ export function ChainsTable({
       key: 'actions',
       header: t('chains.colActions'),
       align: 'right',
-      renderCell: (chain) => {
-        const isSelected = selectedChainId === chain.id;
-        return (
-          <div
-            className="flex flex-nowrap items-center justify-end gap-1.5"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {isSelected ? (
-              <span
-                data-testid={`chain-selected-badge-${chain.id}`}
-                className="inline-flex h-6 items-center rounded-full border border-accent-signal/40 bg-violet-tint px-2.5 text-[0.75rem] font-medium text-accent-signal"
+      renderCell: (chain) => (
+        <div className="flex flex-nowrap items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+          <DropdownMenu
+            trigger={
+              <Button
+                variant="icon-only"
+                size="sm"
+                aria-label={t('chains.rowMoreActionsAria', { name: chain.name })}
               >
-                {t('chains.selectedBadge')}
-              </span>
-            ) : null}
-            <Button variant="secondary" size="sm" onClick={() => onEditChain(chain)}>
-              {t('common.edit')}
-            </Button>
-            <DropdownMenu
-              trigger={
-                <Button
-                  variant="icon-only"
-                  size="sm"
-                  aria-label={t('chains.rowMoreActionsAria', { name: chain.name })}
-                >
-                  <MoreVertical size={14} />
-                </Button>
-              }
-              items={[
-                {
-                  id: `delete-${chain.id}`,
-                  label: t('common.delete'),
-                  tone: 'danger',
-                  onSelect: () => onDeleteChain(chain),
-                },
-              ]}
-            />
-          </div>
-        );
-      },
+                <MoreVertical size={14} />
+              </Button>
+            }
+            items={buildMenuItems(chain, 'row')}
+          />
+        </div>
+      ),
     },
   ];
 
-  const renderMobileCard = (chain: ChainDTO, { isSelected }: { isSelected: boolean }) => (
+  const renderMobileCard = (chain: ChainDTO) => (
     <div className="flex flex-col gap-2" data-testid={`chain-mobile-card-${chain.id}`}>
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span translate="no" className="type-table truncate font-semibold text-fg">
-              {chain.name}
-            </span>
-            {isSelected ? (
-              <span className="inline-flex h-5 items-center rounded-full border border-accent-signal/40 bg-violet-tint px-2 text-[0.6875rem] font-medium text-accent-signal">
-                {t('chains.selectedBadge')}
-              </span>
-            ) : null}
-          </div>
+          <span translate="no" className="type-table truncate font-semibold text-fg">
+            {chain.name}
+          </span>
           <div className="flex flex-wrap items-center gap-1.5">
             <StatusBadge
               variant={chain.enabled ? 'active' : 'disabled'}
@@ -281,49 +219,58 @@ export function ChainsTable({
             </span>
           </div>
         </div>
-        <div className="shrink-0">{renderLastProbe(chain)}</div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <ChainLastProbeCell
+            chainId={chain.id}
+            probing={probingChainIds.has(chain.id)}
+            result={probeResultsByChainId[chain.id]}
+            requestError={probeErrorByChainId[chain.id]}
+          />
+          <div onClick={(e) => e.stopPropagation()}>
+            <DropdownMenu
+              trigger={
+                <Button
+                  variant="icon-only"
+                  size="sm"
+                  className="min-h-11 min-w-11"
+                  aria-label={t('chains.rowMoreActionsAria', { name: chain.name })}
+                >
+                  <MoreVertical size={16} />
+                </Button>
+              }
+              items={buildMenuItems(chain, 'mobile')}
+            />
+          </div>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        {renderCoreBadges(chain)}
+        <ChainCoreBadges chain={chain} nodesById={nodesById} />
         <span translate="no" className="type-mono-sm text-fg-muted">
           {formatEgressLabel(chain, gatewaysById)}
         </span>
-      </div>
-
-      <div
-        className="flex items-center justify-end gap-2 border-t border-line-divider pt-2"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <Button variant="secondary" size="sm" className="min-h-11 flex-1" onClick={() => onEditChain(chain)}>
-          {t('common.edit')}
-        </Button>
-        <DropdownMenu
-          trigger={
-            <Button
-              variant="icon-only"
-              size="md"
-              className="min-h-11 min-w-11"
-              aria-label={t('chains.rowMoreActionsAria', { name: chain.name })}
-            >
-              <MoreVertical size={16} />
-            </Button>
-          }
-          items={[
-            {
-              id: `mobile-delete-${chain.id}`,
-              label: t('common.delete'),
-              tone: 'danger',
-              onSelect: () => onDeleteChain(chain),
-            },
-          ]}
-        />
       </div>
     </div>
   );
 
   const inventoryToolbar = (
     <div className="flex w-full flex-wrap items-center justify-between gap-2 md:w-auto">
+      <div className="relative w-full sm:w-56">
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-fg-muted"
+        >
+          <Search size={14} />
+        </span>
+        <TextInput
+          value={searchQuery}
+          onChange={(e) => onSearchQueryChange(e.target.value)}
+          placeholder={t('chains.searchPlaceholder')}
+          aria-label={t('chains.searchAria')}
+          className="pl-8"
+        />
+      </div>
+
       <div
         role="group"
         aria-label={t('chains.filterStatusAria')}
@@ -356,21 +303,11 @@ export function ChainsTable({
         })}
       </div>
 
-      <div className="relative w-full sm:w-56">
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-fg-muted"
-        >
-          <Search size={14} />
-        </span>
-        <TextInput
-          value={searchQuery}
-          onChange={(e) => onSearchQueryChange(e.target.value)}
-          placeholder={t('chains.searchPlaceholder')}
-          aria-label={t('chains.searchAria')}
-          className="pl-8"
-        />
-      </div>
+      {isFiltered ? (
+        <Button variant="ghost" size="sm" onClick={resetFilters}>
+          {t('common.reset')}
+        </Button>
+      ) : null}
     </div>
   );
 
@@ -387,8 +324,7 @@ export function ChainsTable({
       onRetry={onRetry}
       toolbar={inventoryToolbar}
       isFiltered={isFiltered}
-      selectedRowKey={selectedChainId}
-      onRowClick={(row) => onSelectChain(row.id)}
+      onRowClick={(row) => onOpenChain(row.id)}
       renderMobileCard={renderMobileCard}
       emptyState={
         <EmptyState
@@ -409,10 +345,7 @@ export function ChainsTable({
           description={t('chains.filteredEmptyDescription')}
           secondaryAction={{
             label: t('chains.clearFilters'),
-            onClick: () => {
-              onStatusFilterChange('all');
-              onSearchQueryChange('');
-            },
+            onClick: resetFilters,
           }}
         />
       }

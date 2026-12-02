@@ -1,21 +1,18 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
 import type { ChainDTO } from '@/api/types';
 import { formatUtcTime } from '@/common/format';
-import { Button, ConfirmDialog, InlineAlertBanner, Plus, SubHeaderStrip, useToast } from '@/common/ui';
+import { Button, ConfirmDialog, InlineAlertBanner, Plus, Probe, SubHeaderStrip, useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
-  ChainDetailPanel,
   type ChainDeleteError,
   type ChainStatusFilter,
   ChainsTable,
-  CreateChainDialog,
-  analyzeChainDTO,
   chainsQueries,
   formatEgressLabel,
   useChainDelete,
   useChainProbes,
-  useChainSelection,
 } from '@/modules/chains';
 import { gatewaysQueries } from '@/modules/gateways';
 import { nodesKeys, nodesQueries } from '@/modules/nodes';
@@ -24,12 +21,11 @@ import { subscriptionsKeys, subscriptionsQueries } from '@/modules/subscriptions
 export function ChainsPage() {
   const { t } = useI18n();
   const { toast } = useToast();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
 
   const [statusFilter, setStatusFilter] = useState<ChainStatusFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [composerOpen, setComposerOpen] = useState(false);
-  const [editingChain, setEditingChain] = useState<ChainDTO | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ChainDTO | null>(null);
   const [deleteError, setDeleteError] = useState<ChainDeleteError | null>(null);
 
@@ -46,6 +42,8 @@ export function ChainsPage() {
   const nodesById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   const gatewaysById = useMemo(() => new Map(gateways.map((g) => [g.id, g])), [gateways]);
 
+  const enabledChainIds = useMemo(() => chains.filter((c) => c.enabled).map((c) => c.id), [chains]);
+
   const subCountByChainId = useMemo(() => {
     const counts = new Map<number, number>();
     for (const sub of subscriptions) {
@@ -56,11 +54,10 @@ export function ChainsPage() {
     return counts;
   }, [subscriptions]);
 
-  const selection = useChainSelection(chains, chainsQuery.isPending, chainsQuery.isError);
   const probes = useChainProbes();
 
   const deleteMutation = useChainDelete({
-    onDeleted: (deletedId) => {
+    onDeleted: () => {
       void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
       void queryClient.invalidateQueries({ queryKey: subscriptionsKeys.all() });
       toast({
@@ -70,7 +67,6 @@ export function ChainsPage() {
       });
       setDeleteTarget(null);
       setDeleteError(null);
-      selection.handleChainDeleted(deletedId);
     },
     onError: (err) => {
       setDeleteError(err);
@@ -92,27 +88,6 @@ export function ChainsPage() {
     });
   }, [chains, statusFilter, searchQuery, gatewaysById]);
 
-  const selectedChain = selection.selectedChain;
-  const selectedAnalysis = useMemo(() => {
-    if (!selectedChain) return null;
-    return analyzeChainDTO(selectedChain, {
-      nodes,
-      gateways,
-      existingChains: chains,
-      editingChainId: selectedChain.id,
-    });
-  }, [selectedChain, nodes, gateways, chains]);
-
-  const handleOpenCreate = () => {
-    setEditingChain(null);
-    setComposerOpen(true);
-  };
-
-  const handleOpenEdit = (chain: ChainDTO) => {
-    setEditingChain(chain);
-    setComposerOpen(true);
-  };
-
   const freshnessLabel = t('chains.freshness', {
     time: chainsQuery.dataUpdatedAt > 0 ? formatUtcTime(chainsQuery.dataUpdatedAt, true) : '--:--:-- UTC',
     count: chains.length,
@@ -121,15 +96,45 @@ export function ChainsPage() {
 
   const deleteBoundSubs = deleteTarget ? (subCountByChainId.get(deleteTarget.id) ?? 0) : 0;
 
+  const {
+    running: probeAllRunning,
+    completed: probeAllCompleted,
+    total: probeAllTotal,
+  } = probes.probeAllProgress;
+  const probeAllLabel = probeAllRunning
+    ? t('chains.probingAllProgress', {
+        current: Math.min(probeAllCompleted + 1, probeAllTotal),
+        total: probeAllTotal,
+      })
+    : t('chains.probeAll');
+
   return (
     <div className="flex flex-col gap-5">
       <SubHeaderStrip
         title={t('chains.title')}
         freshness={freshnessLabel}
         actions={
-          <Button variant="primary" size="md" leftIcon={<Plus size={16} />} onClick={handleOpenCreate}>
-            {t('chains.create')}
-          </Button>
+          <>
+            <Button
+              variant="secondary"
+              size="md"
+              leftIcon={<Probe size={15} />}
+              loading={probeAllRunning}
+              disabled={enabledChainIds.length === 0}
+              title={enabledChainIds.length === 0 ? t('chains.probeAllNoneEnabled') : undefined}
+              onClick={() => void probes.runProbeAll(enabledChainIds)}
+            >
+              {probeAllLabel}
+            </Button>
+            <Button
+              variant="primary"
+              size="md"
+              leftIcon={<Plus size={16} />}
+              onClick={() => void navigate('/chains/new')}
+            >
+              {t('chains.create')}
+            </Button>
+          </>
         }
       />
 
@@ -142,30 +147,15 @@ export function ChainsPage() {
         />
       ) : null}
 
-      {selection.unknownChainRequested ? (
-        <InlineAlertBanner
-          severity="warning"
-          message={t('chains.unknownChainWarning', { id: selection.rawSelectedParam ?? '' })}
-          action={
-            chains[0]
-              ? {
-                  label: t('chains.selectFirstChain'),
-                  onClick: () => selection.selectChain(chains[0]!.id),
-                }
-              : undefined
-          }
-        />
-      ) : null}
-
       <ChainsTable
         chains={chains}
         filteredChains={filteredChains}
-        selectedChainId={selectedChain?.id ?? null}
         nodesById={nodesById}
         gatewaysById={gatewaysById}
         subCountByChainId={subCountByChainId}
         subsError={subsQuery.isError}
         probeResultsByChainId={probes.probeResultsByChainId}
+        probeErrorByChainId={probes.probeErrorByChainId}
         probingChainIds={probes.probingChainIds}
         statusFilter={statusFilter}
         onStatusFilterChange={setStatusFilter}
@@ -180,39 +170,13 @@ export function ChainsPage() {
             : null
         }
         onRetry={() => void chainsQuery.refetch()}
-        onCreate={handleOpenCreate}
-        onSelectChain={selection.selectChain}
-        onEditChain={handleOpenEdit}
+        onCreate={() => void navigate('/chains/new')}
+        onOpenChain={(chainId) => void navigate(`/chains/${chainId}`)}
+        onProbeChain={(chainId) => void probes.runProbe({ chainId })}
         onDeleteChain={(chain) => {
           setDeleteError(null);
           setDeleteTarget(chain);
         }}
-      />
-
-      {selectedChain ? (
-        <ChainDetailPanel
-          chain={selectedChain}
-          nodes={nodes}
-          gateways={gateways}
-          analysis={selectedAnalysis}
-          probeResult={probes.probeResultsByChainId[selectedChain.id] ?? null}
-          probeError={probes.probeErrorByChainId[selectedChain.id] ?? null}
-          probing={probes.probingChainIds.has(selectedChain.id)}
-          onProbe={(probeUrl) => void probes.runProbe({ chainId: selectedChain.id, probeUrl })}
-          onClearProbe={probes.clearProbe}
-          onEdit={handleOpenEdit}
-        />
-      ) : null}
-
-      <CreateChainDialog
-        open={composerOpen}
-        onOpenChange={setComposerOpen}
-        nodes={nodes}
-        gateways={gateways}
-        existingChains={chains}
-        initialChain={editingChain}
-        onSuccess={(saved) => selection.selectChain(saved.id)}
-        onClusterMutated={() => void queryClient.invalidateQueries({ queryKey: nodesKeys.all() })}
       />
 
       <ConfirmDialog

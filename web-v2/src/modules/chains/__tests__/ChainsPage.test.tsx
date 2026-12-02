@@ -1,30 +1,39 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Route, Routes } from 'react-router-dom';
+import { Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError } from '@/api/client';
 import type { ChainDTO, ChainProbeResultDTO } from '@/api/types';
 import { gatewaysApi } from '@/modules/gateways';
 import { nodesApi } from '@/modules/nodes';
 import { subscriptionsApi } from '@/modules/subscriptions';
 import { ChainsPage } from '@/pages/ChainsPage';
-import { getRadixSelectOptions, renderWithProviders, selectRadixOption } from '@/test/testUtils';
+import { renderWithProviders } from '@/test/testUtils';
 import { chainsApi } from '../api/chains.queries';
-import { SAMPLE_CHAINS, SAMPLE_GATEWAYS, SAMPLE_NODES, makeGateway, makeNode } from './fixtures';
+import { SAMPLE_CHAINS, SAMPLE_GATEWAYS, SAMPLE_NODES } from './fixtures';
 
 const FORBIDDEN_DEV_JARGON_RE =
   /POST \/api\/v1\/chains|PATCH \/api\/v1\/chains|TerminatingHopIdx|\[TERM\]|FAIL-CLOSED GRAPH VERIFIED|Reverse-topological|egress-first|\bL4\b/i;
 
+function LocationProbe() {
+  const { pathname } = useLocation();
+  return <span data-testid="current-pathname">{pathname}</span>;
+}
+
 function renderChainsPage(initialEntry = '/chains') {
   return renderWithProviders(
-    <Routes>
-      <Route path="/chains" element={<ChainsPage />} />
-    </Routes>,
+    <>
+      <Routes>
+        <Route path="/chains" element={<ChainsPage />} />
+        <Route path="/chains/new" element={<div data-testid="chain-new-route">New Chain Route</div>} />
+        <Route path="/chains/:id" element={<div data-testid="chain-detail-route">Chain Detail Route</div>} />
+      </Routes>
+      <LocationProbe />
+    </>,
     { initialEntries: [initialEntry] },
   );
 }
 
-describe('ChainsPage & CreateChainDialog', () => {
+describe('ChainsPage (clean inventory list + Probe All)', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: SAMPLE_NODES });
@@ -58,25 +67,62 @@ describe('ChainsPage & CreateChainDialog', () => {
     });
   });
 
-  it('renders a single Secondary Probe Chain CTA in Selected Chain Topology and supports probe-free row selection via click, keyboard Enter/Space, and mobile tap', async () => {
+  it('renders clean inventory table without bottom expanded topology, navigates to /chains/:id on row/card click and /chains/new on Create Chain', async () => {
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: SAMPLE_CHAINS });
-    const probeSpy = vi.spyOn(chainsApi, 'probe');
 
     const { container } = renderChainsPage('/chains');
 
     expect(await screen.findByText('Configured Chains (2)')).toBeInTheDocument();
-    expect(screen.getByText('Selected Chain Topology · eu-xhttp-relay')).toBeInTheDocument();
-    expect(screen.getByTestId('chain-selected-badge-1')).toHaveTextContent('Selected');
+    // Bottom expanded topology & probe table must NOT appear on /chains
+    expect(screen.queryByTestId('transit-patchbay')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('chain-probe-table')).not.toBeInTheDocument();
+    // No useless Filters toggle button
+    expect(screen.queryByRole('button', { name: /^Filters$/i })).not.toBeInTheDocument();
+    // Header has Probe All (Secondary) + Create Chain (Primary)
+    expect(screen.getByRole('button', { name: 'Probe All' })).toHaveAttribute('data-variant', 'secondary');
+    expect(screen.getByRole('button', { name: 'Create Chain' })).toHaveAttribute('data-variant', 'primary');
+    // Zero dev jargon
+    expect(container.textContent).not.toMatch(FORBIDDEN_DEV_JARGON_RE);
 
-    // Exactly ONE Probe button on the entire page, Secondary variant inside Selected Chain Topology
-    const allProbeButtons = screen.getAllByRole('button', { name: /Probe/i });
-    expect(allProbeButtons).toHaveLength(1);
-    const probeBtn = allProbeButtons[0]!;
-    expect(probeBtn).toHaveTextContent('Probe Chain');
-    expect(probeBtn).toHaveAttribute('data-variant', 'secondary');
-    expect(within(screen.getByTestId('transit-patchbay')).getByRole('button', { name: 'Probe Chain' })).toBe(
-      probeBtn,
-    );
+    // Click desktop row -> navigates directly to /chains/1
+    const table = screen.getByRole('table');
+    const row1 = within(table).getByText('eu-xhttp-relay').closest('tr')!;
+    fireEvent.click(row1);
+    expect(await screen.findByTestId('chain-detail-route')).toBeInTheDocument();
+    expect(screen.getByTestId('current-pathname')).toHaveTextContent('/chains/1');
+  });
+
+  it('navigates on mobile card tap and keyboard Enter, and opens /chains/new from Create Chain button', async () => {
+    vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: SAMPLE_CHAINS });
+
+    const view1 = renderChainsPage('/chains');
+    await screen.findByText('Configured Chains (2)');
+    fireEvent.click(screen.getByTestId('chain-mobile-card-2'));
+    expect(screen.getByTestId('current-pathname')).toHaveTextContent('/chains/2');
+    view1.unmount();
+
+    const view2 = renderChainsPage('/chains');
+    await screen.findByText('Configured Chains (2)');
+    const table = screen.getByRole('table');
+    const row2 = within(table).getByText('apac-backup').closest('tr')!;
+    fireEvent.keyDown(row2, { key: 'Enter' });
+    expect(screen.getByTestId('current-pathname')).toHaveTextContent('/chains/2');
+    view2.unmount();
+
+    renderChainsPage('/chains');
+    await screen.findByText('Configured Chains (2)');
+    fireEvent.click(screen.getByRole('button', { name: 'Create Chain' }));
+    expect(screen.getByTestId('current-pathname')).toHaveTextContent('/chains/new');
+  });
+
+  it('supports always-visible inline filter bar with conditional Reset button and empty state', async () => {
+    vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: SAMPLE_CHAINS });
+
+    const firstView = renderChainsPage('/chains');
+    await screen.findByText('Configured Chains (2)');
+
+    // Reset button hidden when no filter is active
+    expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
 
     // Filter to Disabled
     fireEvent.click(screen.getByRole('button', { name: 'Disabled (1)' }));
@@ -84,77 +130,86 @@ describe('ChainsPage & CreateChainDialog', () => {
     expect(within(table).queryByText('eu-xhttp-relay')).not.toBeInTheDocument();
     expect(within(table).getByText('apac-backup')).toBeInTheDocument();
 
-    // Reset filter & select second chain by desktop row click
-    fireEvent.click(screen.getByRole('button', { name: 'All (2)' }));
-    const row1 = within(table).getByText('eu-xhttp-relay').closest('tr')!;
-    const row2 = within(table).getByText('apac-backup').closest('tr')!;
-    fireEvent.click(row2);
-    expect(await screen.findByText('Selected Chain Topology · apac-backup')).toBeInTheDocument();
-    expect(screen.getByTestId('chain-selected-badge-2')).toHaveTextContent('Selected');
+    // Conditional Reset button appears and clears filters
+    const resetBtn = screen.getByRole('button', { name: 'Reset' });
+    fireEvent.click(resetBtn);
+    expect(within(table).getByText('eu-xhttp-relay')).toBeInTheDocument();
+    expect(within(table).getByText('apac-backup')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
 
-    // Select first chain via keyboard Enter on row
-    fireEvent.keyDown(row1, { key: 'Enter' });
-    expect(await screen.findByText('Selected Chain Topology · eu-xhttp-relay')).toBeInTheDocument();
-
-    // Select second chain via keyboard Space on row
-    fireEvent.keyDown(row2, { key: ' ' });
-    expect(await screen.findByText('Selected Chain Topology · apac-backup')).toBeInTheDocument();
-
-    // Select first chain via mobile summary card tap
-    fireEvent.click(screen.getByTestId('chain-mobile-card-1'));
-    expect(await screen.findByText('Selected Chain Topology · eu-xhttp-relay')).toBeInTheDocument();
-
-    // Selecting chains never fires a probe
-    expect(probeSpy).not.toHaveBeenCalled();
-
-    // Zero developer jargon anywhere on ChainsPage
-    expect(container.textContent).not.toMatch(FORBIDDEN_DEV_JARGON_RE);
-  });
-
-  it('shows warning banner for unknown ?chain=:id and empty state when 0 chains exist', async () => {
-    vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: SAMPLE_CHAINS });
-
-    const firstView = renderChainsPage('/chains?chain=999');
-    expect(await screen.findByText('Chain #999 was not found in the cluster inventory.')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Select First Chain' }));
-    expect(await screen.findByText('Selected Chain Topology · eu-xhttp-relay')).toBeInTheDocument();
+    // Search filter
+    fireEvent.change(screen.getByLabelText('Filter chains'), { target: { value: 'eu-xhttp' } });
+    expect(within(table).getByText('eu-xhttp-relay')).toBeInTheDocument();
+    expect(within(table).queryByText('apac-backup')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reset' })).toBeInTheDocument();
     firstView.unmount();
 
+    // Empty state when 0 chains configured
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: [] });
     renderChainsPage('/chains');
     expect(await screen.findByText('No routing chains configured')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Probe All' })).toBeDisabled();
   });
 
-  it('shows unknown-chain warning for /chains?chain=999999 even when 0 chains exist without flashing while pending', async () => {
-    let resolveList: ((value: { items: ChainDTO[] }) => void) | undefined;
-    vi.spyOn(chainsApi, 'list').mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          resolveList = resolve;
-        }),
-    );
+  it('probes all enabled chains via Probe All with live progress and updates Last Probe cells in-place (RTT & Failed at Hop N)', async () => {
+    const enabledChain2: ChainDTO = {
+      ...SAMPLE_CHAINS[0]!,
+      id: 3,
+      name: 'us-transit-west',
+      label: 'US West',
+      enabled: true,
+    };
+    const allChains: ChainDTO[] = [SAMPLE_CHAINS[0]!, SAMPLE_CHAINS[1]!, enabledChain2];
+    vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: allChains });
 
-    renderChainsPage('/chains?chain=999999');
+    let resolveChain1: ((val: ChainProbeResultDTO) => void) | undefined;
+    let resolveChain3: ((val: ChainProbeResultDTO) => void) | undefined;
 
-    expect(
-      screen.queryByText('Chain #999999 was not found in the cluster inventory.'),
-    ).not.toBeInTheDocument();
+    const probeSpy = vi.spyOn(chainsApi, 'probe').mockImplementation((chainId: number) => {
+      if (chainId === 1) {
+        return new Promise((resolve) => {
+          resolveChain1 = resolve;
+        });
+      }
+      return new Promise((resolve) => {
+        resolveChain3 = resolve;
+      });
+    });
 
-    resolveList?.({ items: [] });
+    renderChainsPage('/chains');
+    await screen.findByText('Configured Chains (3)');
 
-    expect(
-      await screen.findByText('Chain #999999 was not found in the cluster inventory.'),
-    ).toBeInTheDocument();
-    expect(screen.getByText('No routing chains configured')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Select First Chain' })).not.toBeInTheDocument();
-  });
+    const table = screen.getByRole('table');
+    const row1 = within(table).getByText('eu-xhttp-relay').closest('tr')!;
+    const row2 = within(table).getByText('apac-backup').closest('tr')!;
+    const row3 = within(table).getByText('us-transit-west').closest('tr')!;
 
-  it('triggers POST /chains/{id}/probe via single Probe Chain button and populates Patchbay pills, inline bar, and ChainProbeTable', async () => {
-    vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: SAMPLE_CHAINS });
-    const probeResult: ChainProbeResultDTO = {
+    fireEvent.click(screen.getByRole('button', { name: 'Probe All' }));
+
+    // Shows live progress and marks active enabled chains as Probing…, skips disabled chain 2
+    expect(await screen.findByRole('button', { name: 'Probing 1/2…' })).toBeInTheDocument();
+    expect(within(row1).getByTestId('chain-last-probe-1')).toHaveTextContent('Probing…');
+    expect(within(row3).getByTestId('chain-last-probe-3')).toHaveTextContent('Probing…');
+    expect(within(row2).getByTestId('chain-last-probe-2')).toHaveTextContent('Not Probed');
+
+    // Resolve Chain 1 healthy -> updates in-place to 42 ms ✓, progress moves to 2/2
+    resolveChain1?.({
       chain_id: 1,
       ok: true,
+      hops: [],
+      gateway_probe: { ok: true, rtt_ms: 42, egress_ip: '203.0.113.77' },
+    });
+
+    await waitFor(() => {
+      expect(within(row1).getByTestId('chain-last-probe-1')).toHaveTextContent('42 ms ✓');
+    });
+    expect(screen.getByRole('button', { name: 'Probing 2/2…' })).toBeInTheDocument();
+
+    // Resolve Chain 3 failing at Hop 1 -> updates in-place to Failed at Hop 1 ✗
+    resolveChain3?.({
+      chain_id: 3,
+      ok: false,
+      error: 'hop 1 timeout',
       hops: [
         {
           hop_order: 0,
@@ -171,422 +226,82 @@ describe('ChainsPage & CreateChainDialog', () => {
           transit_family: 'wg0',
           target: '10.250.0.2:8444',
           ok: true,
-          rtt_ms: 7,
-          skipped: true,
+          rtt_ms: 8,
+        },
+        {
+          hop_order: 1,
+          from_kind: 'node',
+          from_node_id: 2,
+          from_node_name: 'core-de-02',
+          from_gateway_id: null,
+          from_gateway_name: null,
+          to_kind: 'gateway',
+          to_node_id: null,
+          to_node_name: null,
+          to_gateway_id: 10,
+          to_gateway_name: 'gw-egress-01',
+          transit_family: 'auto',
+          target: '203.0.113.77:443',
+          ok: false,
+          rtt_ms: 0,
+          error: 'connection refused',
         },
       ],
-      gateway_probe: {
-        ok: true,
-        rtt_ms: 31,
-        egress_ip: '203.0.113.77',
-      },
-    };
-    const probeSpy = vi.spyOn(chainsApi, 'probe').mockResolvedValue(probeResult);
-
-    renderChainsPage('/chains');
-    await screen.findByText('Selected Chain Topology · eu-xhttp-relay');
-
-    const urlInput = screen.getByLabelText('Probe URL override');
-    fireEvent.change(urlInput, { target: { value: 'https://probe.example.com/check' } });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Probe Chain' }));
+    });
 
     await waitFor(() => {
-      expect(probeSpy).toHaveBeenCalledWith(1, {
-        probe_url: 'https://probe.example.com/check',
-      });
+      expect(within(row3).getByTestId('chain-last-probe-3')).toHaveTextContent('Failed at Hop 1 ✗');
     });
+    expect(within(row3).getByTestId('chain-last-probe-3')).toHaveAttribute('title', 'connection refused');
+    expect(await screen.findByRole('button', { name: 'Probe All' })).toBeEnabled();
 
-    expect(await screen.findByText('wg0 · 7 ms ✓')).toBeInTheDocument();
-    expect(screen.getByText('All hops reachable')).toBeInTheDocument();
-    expect(screen.getByText('Total Probe RTT: 31 ms · Egress IP: 203.0.113.77')).toBeInTheDocument();
-    // Skipped (Relay) row shows em-dash RTT in table
-    expect(screen.getByTestId('probe-row-rtt-hop-edge-0')).toHaveTextContent('—');
-
-    // Clear probe via inline bar
-    fireEvent.click(screen.getByRole('button', { name: 'Clear probe results for eu-xhttp-relay' }));
-    expect(screen.getByText('No probe run recorded for this chain yet')).toBeInTheDocument();
+    // Only the 2 enabled chains were probed (disabled chain id=2 was skipped)
+    expect(probeSpy).toHaveBeenCalledTimes(2);
+    expect(probeSpy).toHaveBeenCalledWith(1, undefined);
+    expect(probeSpy).toHaveBeenCalledWith(3, undefined);
+    expect(probeSpy).not.toHaveBeenCalledWith(2, expect.anything());
   });
 
-  it('tracks independent concurrent probes when switching selected chain mid-probe', async () => {
+  it('supports overflow menu Edit, Probe, and Delete -> ConfirmDialog without triggering row navigation', async () => {
+    const user = userEvent.setup();
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: SAMPLE_CHAINS });
-
-    let resolveChain1: ((value: ChainProbeResultDTO) => void) | undefined;
-    let resolveChain2: ((value: ChainProbeResultDTO) => void) | undefined;
-
-    vi.spyOn(chainsApi, 'probe').mockImplementation((chainId: number) => {
-      if (chainId === 1) {
-        return new Promise((resolve) => {
-          resolveChain1 = resolve;
-        });
-      }
-      return new Promise((resolve) => {
-        resolveChain2 = resolve;
-      });
-    });
-
-    renderChainsPage('/chains');
-    await screen.findByText('Configured Chains (2)');
-
-    const table = screen.getByRole('table');
-    const row1 = within(table).getByText('eu-xhttp-relay').closest('tr')!;
-    const row2 = within(table).getByText('apac-backup').closest('tr')!;
-
-    // Start probe on Chain 1
-    fireEvent.click(screen.getByRole('button', { name: 'Probe Chain' }));
-    expect(within(row1).getByText('Probing…')).toBeInTheDocument();
-
-    // Switch selection to Chain 2 and start its probe concurrently
-    fireEvent.click(row2);
-    await screen.findByText('Selected Chain Topology · apac-backup');
-    fireEvent.click(screen.getByRole('button', { name: 'Probe Chain' }));
-    expect(within(row2).getByText('Probing…')).toBeInTheDocument();
-
-    // Resolve Chain 1 first; Chain 2 stays probing
-    resolveChain1?.({
+    const probeSpy = vi.spyOn(chainsApi, 'probe').mockResolvedValue({
       chain_id: 1,
       ok: true,
       hops: [],
-      gateway_probe: { ok: true, rtt_ms: 12, egress_ip: '203.0.113.77' },
+      gateway_probe: { ok: true, rtt_ms: 18, egress_ip: '203.0.113.77' },
     });
-
-    await waitFor(() => {
-      expect(within(row1).getByText('12 ms ✓')).toBeInTheDocument();
-    });
-    expect(within(row2).getByText('Probing…')).toBeInTheDocument();
-
-    // Resolve Chain 2
-    resolveChain2?.({
-      chain_id: 2,
-      ok: true,
-      hops: [],
-    });
-
-    await waitFor(() => {
-      expect(within(row2).getByText('0 ms ✓')).toBeInTheDocument();
-    });
-  });
-
-  it('opens CreateChainDialog without dev jargon, preserves draft on 502 rollback, and submits on 201', async () => {
-    vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: SAMPLE_CHAINS });
-    const createSpy = vi
-      .spyOn(chainsApi, 'create')
-      .mockRejectedValueOnce(
-        new ApiError({
-          status: 502,
-          code: 'reconcile_failed',
-          error: 'cluster reconcile failed',
-        }),
-      )
-      .mockResolvedValueOnce({
-        id: 3,
-        name: 'new-direct-chain',
-        label: 'New Direct',
-        entry_port: 0,
-        egress_mode: 'direct',
-        gateway_id: null,
-        enabled: true,
-        hops: [
-          {
-            id: 10,
-            hop_order: 0,
-            kind: 'node',
-            node_id: 2,
-            node_name: 'core-de-02',
-            gateway_id: null,
-            gateway_name: '',
-            transit_family: 'ipv4',
-            transit_uuid: '',
-          },
-        ],
-        created_at: '2026-01-01T00:00:00Z',
-        updated_at: '2026-01-01T00:00:00Z',
-      });
-
-    renderChainsPage('/chains');
-    await screen.findByText('Configured Chains (2)');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Create Chain' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(dialog.textContent).not.toMatch(FORBIDDEN_DEV_JARGON_RE);
-
-    const nameInput = within(dialog).getByLabelText(/Chain Name/i);
-    fireEvent.change(nameInput, { target: { value: 'new-direct-chain' } });
-
-    const labelInput = within(dialog).getByLabelText(/Display Label/i);
-    fireEvent.change(labelInput, { target: { value: 'New Direct' } });
-
-    const submitBtn = within(dialog).getByRole('button', { name: 'Create & Reconcile' });
-    fireEvent.click(submitBtn);
-
-    expect(await within(dialog).findByText('cluster reconcile failed')).toBeInTheDocument();
-    expect(
-      within(dialog).getByText(/Rollback confirmed: database changes were reverted/i),
-    ).toBeInTheDocument();
-    expect(nameInput).toHaveValue('new-direct-chain');
-
-    fireEvent.click(submitBtn);
-    await waitFor(() => {
-      expect(createSpy).toHaveBeenCalledTimes(2);
-    });
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    });
-  });
-
-  it('supports Edit dialog dirty guard and overflow DropdownMenu Delete -> ConfirmDialog', async () => {
-    const user = userEvent.setup();
-    vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: SAMPLE_CHAINS });
     const removeSpy = vi.spyOn(chainsApi, 'remove').mockResolvedValue({ ok: true });
 
     renderChainsPage('/chains');
     await screen.findByText('Configured Chains (2)');
 
     const table = screen.getByRole('table');
-    // Delete must not sit exposed directly in the row; it lives inside overflow menu
-    expect(within(table).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
-
-    const editButtons = within(table).getAllByRole('button', { name: 'Edit' });
-    fireEvent.click(editButtons[0]!);
-
-    const dialog = await screen.findByRole('dialog');
-    const labelInput = within(dialog).getByLabelText(/Display Label/i);
-    fireEvent.change(labelInput, { target: { value: 'Edited Label' } });
-
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Close chain composer' }));
-    expect(
-      await within(dialog).findByText('You have unsaved chain changes. Discard them?'),
-    ).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Discard Changes' }));
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    });
-
-    // Open row overflow menu and click Delete
     const moreBtn = within(table).getByRole('button', { name: 'More actions for eu-xhttp-relay' });
-    await user.click(moreBtn);
-    const deleteMenuItem = await screen.findByRole('menuitem', { name: 'Delete' });
-    await user.click(deleteMenuItem);
 
+    // Overflow -> Probe (stays on /chains and updates Last Probe in-place)
+    await user.click(moreBtn);
+    await user.click(await screen.findByRole('menuitem', { name: 'Probe' }));
+    await waitFor(() => {
+      expect(probeSpy).toHaveBeenCalledWith(1, undefined);
+    });
+    expect(within(table).getByTestId('chain-last-probe-1')).toHaveTextContent('18 ms ✓');
+    expect(screen.getByTestId('current-pathname')).toHaveTextContent('/chains');
+
+    // Overflow -> Delete -> ConfirmDialog
+    await user.click(moreBtn);
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
     const alertDialog = await screen.findByRole('alertdialog');
     expect(within(alertDialog).getByText(/unlinks it from 1 bound subscriptions/i)).toBeInTheDocument();
     fireEvent.click(within(alertDialog).getByRole('button', { name: 'Delete Chain' }));
-
     await waitFor(() => {
       expect(removeSpy).toHaveBeenCalledWith(1);
     });
-  });
 
-  it('supports ChainPuzzleBuilder catalog search/insert, drag-reorder, and keyboard Arrow reorder', async () => {
-    const user = userEvent.setup();
-    const extraXray = makeNode({ id: 3, name: 'exit-nl-03', core_type: 'xray' });
-    const extraGw = makeGateway({ id: 11, name: 'gw-transit-02', protocol: 'trojan' });
-    vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [...SAMPLE_NODES, extraXray] });
-    vi.spyOn(gatewaysApi, 'list').mockResolvedValue({ items: [...SAMPLE_GATEWAYS, extraGw] });
-    vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: [] });
-
-    renderChainsPage('/chains');
-    await screen.findByText('No routing chains configured');
-
-    fireEvent.click(screen.getAllByRole('button', { name: 'Create Chain' })[0]!);
-    const dialog = await screen.findByRole('dialog');
-
-    // Hop 0 starts on core-de-02 (id=2). Search Resource Catalog and click exit-nl-03 to insert Hop 1.
-    const catalogSearch = within(dialog).getByLabelText('Search resource catalog');
-    fireEvent.change(catalogSearch, { target: { value: 'exit-nl' } });
-    fireEvent.click(within(dialog).getByTestId('catalog-node-3'));
-
-    expect(dialog.querySelector('#hop-target-0')).toHaveAttribute('data-value', '2');
-    expect(dialog.querySelector('#hop-target-1')).toHaveAttribute('data-value', '3');
-
-    // Drag-reorder Hop 0 onto Hop 1
-    const row0 = within(dialog).getByTestId('hop-builder-row-0');
-    const row1 = within(dialog).getByTestId('hop-builder-row-1');
-    const dataStore: Record<string, string> = {};
-    const dataTransfer = {
-      effectAllowed: 'move',
-      setData: (k: string, v: string) => {
-        dataStore[k] = v;
-      },
-      getData: (k: string) => dataStore[k] ?? '',
-    };
-
-    fireEvent.dragStart(row0, { dataTransfer });
-    fireEvent.dragOver(row1, { dataTransfer });
-    fireEvent.drop(row1, { dataTransfer });
-    fireEvent.dragEnd(row0);
-
-    expect(dialog.querySelector('#hop-target-0')).toHaveAttribute('data-value', '3');
-    expect(dialog.querySelector('#hop-target-1')).toHaveAttribute('data-value', '2');
-
-    // Keyboard ArrowDown on Hop 0 drag handle swaps back to [2, 3]
-    const handle0 = within(dialog).getByRole('button', { name: 'Drag to reorder Hop 0' });
-    fireEvent.keyDown(handle0, { key: 'ArrowDown' });
-    expect(dialog.querySelector('#hop-target-0')).toHaveAttribute('data-value', '2');
-    expect(dialog.querySelector('#hop-target-1')).toHaveAttribute('data-value', '3');
-
-    // Switch catalog tab to Gateways and insert gw-transit-02
-    fireEvent.change(catalogSearch, { target: { value: '' } });
-    await user.click(within(dialog).getByRole('tab', { name: /Gateways/i }));
-    fireEvent.click(await within(dialog).findByTestId('catalog-gateway-11'));
-    expect(dialog.querySelector('#hop-kind-2')).toHaveAttribute('data-value', 'gateway');
-    expect(dialog.querySelector('#hop-target-2')).toHaveAttribute('data-value', '11');
-  });
-
-  it('leaves Hop 1 unassigned and disables ineligible HAProxy option when adding a hop after an Xray hop', async () => {
-    const user = userEvent.setup();
-    vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: [] });
-
-    renderChainsPage('/chains');
-    await screen.findByText('No routing chains configured');
-
-    fireEvent.click(screen.getAllByRole('button', { name: 'Create Chain' })[0]!);
-    const dialog = await screen.findByRole('dialog');
-
-    const hop0Select = within(dialog).getByLabelText('Managed Node');
-    expect(hop0Select).toHaveAttribute('data-value', '2');
-
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Add Hop' }));
-
-    const hop1Select = dialog.querySelector('#hop-target-1') as HTMLElement;
-    expect(hop1Select).not.toBeNull();
-    expect(hop1Select).toHaveAttribute('data-value', '');
-
-    const hop1Opts = await getRadixSelectOptions(user, hop1Select);
-    const haproxyOpt = hop1Opts.find((o) => o.value === '1');
-    expect(haproxyOpt).toBeDefined();
-    expect(haproxyOpt?.disabled).toBe(true);
-
-    const hop0 = dialog.querySelector('#hop-target-0') as HTMLElement;
-    await selectRadixOption(user, hop0, '');
-    await selectRadixOption(user, hop1Select, '');
-    await selectRadixOption(user, hop0, '1');
-    await selectRadixOption(user, hop1Select, '2');
-    expect(hop0).toHaveAttribute('data-value', '1');
-    expect(hop1Select).toHaveAttribute('data-value', '2');
-    const hop0Opts = await getRadixSelectOptions(user, hop0);
-    expect(hop0Opts.find((o) => o.value === '1')?.disabled).toBe(false);
-
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Move Hop 0 down' }));
-    const reorderedHop0 = dialog.querySelector('#hop-target-0') as HTMLElement;
-    const reorderedHop1 = dialog.querySelector('#hop-target-1') as HTMLElement;
-    expect(reorderedHop0).toHaveAttribute('data-value', '2');
-    expect(reorderedHop1).toHaveAttribute('data-value', '1');
-    const reorderedHop1Opts = await getRadixSelectOptions(user, reorderedHop1);
-    expect(reorderedHop1Opts.find((o) => o.value === '1')?.disabled).toBe(true);
-
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Move Hop 1 up' }));
-    const restoredHop0 = dialog.querySelector('#hop-target-0') as HTMLElement;
-    const restoredHop1 = dialog.querySelector('#hop-target-1') as HTMLElement;
-    expect(restoredHop0).toHaveAttribute('data-value', '1');
-    expect(restoredHop1).toHaveAttribute('data-value', '2');
-    const restoredHop0Opts = await getRadixSelectOptions(user, restoredHop0);
-    expect(restoredHop0Opts.find((o) => o.value === '1')?.disabled).toBe(false);
-  });
-
-  it('initializes Hop 0 unassigned in HAProxy-only cluster and leaves target unassigned when switching kind with no eligible options', async () => {
-    const user = userEvent.setup();
-    vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [SAMPLE_NODES[0]!] });
-    vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: [] });
-
-    const firstView = renderChainsPage('/chains');
-    await screen.findByText('No routing chains configured');
-
-    fireEvent.click(screen.getAllByRole('button', { name: 'Create Chain' })[0]!);
-    const dialog = await screen.findByRole('dialog');
-
-    const haproxyOnlyHop0 = dialog.querySelector('#hop-target-0') as HTMLElement;
-    expect(haproxyOnlyHop0).toHaveAttribute('data-value', '');
-    const haproxyOnlyOpts = await getRadixSelectOptions(user, haproxyOnlyHop0);
-    const haproxyOnlyOpt = haproxyOnlyOpts.find((o) => o.value === '1');
-    expect(haproxyOnlyOpt?.disabled).toBe(true);
-    expect(haproxyOnlyOpt?.text).toContain('HAProxy cannot be last hop');
-    expect(within(dialog).getByRole('button', { name: 'Create & Reconcile' })).toBeDisabled();
-
-    firstView.unmount();
-
-    vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: SAMPLE_NODES });
-    renderChainsPage('/chains');
-    await screen.findByText('No routing chains configured');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Create Chain' })[0]!);
-    const activeDialog = await screen.findByRole('dialog');
-
-    fireEvent.click(
-      within(within(activeDialog).getByRole('group', { name: 'Egress Mode' })).getByRole('button', {
-        name: 'Gateway',
-      }),
-    );
-    expect(activeDialog.querySelector('#chain-egress-gateway-select')).toHaveAttribute('data-value', '10');
-
-    fireEvent.click(within(activeDialog).getByRole('button', { name: 'Add Hop' }));
-    const hop1Kind = activeDialog.querySelector('#hop-kind-1') as HTMLElement;
-    const hop1TargetBefore = activeDialog.querySelector('#hop-target-1') as HTMLElement;
-    expect(hop1TargetBefore).toHaveAttribute('data-value', '');
-
-    await selectRadixOption(user, hop1Kind, 'gateway');
-    const hop1TargetGw = activeDialog.querySelector('#hop-target-1') as HTMLElement;
-    expect(hop1TargetGw).toHaveAttribute('data-value', '');
-    const gwOpts = await getRadixSelectOptions(user, hop1TargetGw);
-    const gwOpt = gwOpts.find((o) => o.value === '10');
-    expect(gwOpt?.disabled).toBe(true);
-    expect(gwOpt?.text).toContain('Selected as chain egress gateway');
-
-    await selectRadixOption(user, hop1Kind, 'node');
-    const hop1TargetNode = activeDialog.querySelector('#hop-target-1') as HTMLElement;
-    expect(hop1TargetNode).toHaveAttribute('data-value', '');
-    const nodeOpts = await getRadixSelectOptions(user, hop1TargetNode);
-    expect(nodeOpts.find((o) => o.value === '1')?.disabled).toBe(true);
-    expect(nodeOpts.find((o) => o.value === '2')?.disabled).toBe(true);
-  });
-
-  it('defers Chain Name required error until blur/edit while keeping Create & Reconcile disabled', async () => {
-    vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: SAMPLE_CHAINS });
-
-    renderChainsPage('/chains');
-    await screen.findByText('Configured Chains (2)');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Create Chain' }));
-    const dialog = await screen.findByRole('dialog');
-
-    const nameInput = within(dialog).getByLabelText(/Chain Name/i);
-    expect(nameInput).not.toHaveAttribute('aria-invalid', 'true');
-    expect(dialog.querySelector('#chain-name-input-error')).not.toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Create & Reconcile' })).toBeDisabled();
-
-    fireEvent.blur(nameInput);
-    expect(nameInput).toHaveAttribute('aria-invalid', 'true');
-    expect(dialog.querySelector('#chain-name-input-error')).toHaveTextContent('Chain name is required.');
-  });
-
-  it('rejects 1e3 and empty Entry Port in CreateChainDialog without truncating to 1 or defaulting to 0', async () => {
-    vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: SAMPLE_CHAINS });
-
-    renderChainsPage('/chains');
-    await screen.findByText('Configured Chains (2)');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Create Chain' }));
-    const dialog = await screen.findByRole('dialog');
-
-    fireEvent.change(within(dialog).getByLabelText(/Chain Name/i), {
-      target: { value: 'strict-port-chain' },
-    });
-
-    const entryPortInput = within(dialog).getByLabelText(/Entry Port/i);
-    fireEvent.change(entryPortInput, { target: { value: '1e3' } });
-    expect(entryPortInput).toHaveValue('1e3');
-    expect(
-      within(dialog).getByText('Entry port must be a whole integer between 0 (auto) and 65535.'),
-    ).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Create & Reconcile' })).toBeDisabled();
-
-    fireEvent.change(entryPortInput, { target: { value: '' } });
-    expect(entryPortInput).toHaveValue('');
-    expect(
-      within(dialog).getByText('Entry port must be a whole integer between 0 (auto) and 65535.'),
-    ).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Create & Reconcile' })).toBeDisabled();
-
-    fireEvent.change(entryPortInput, { target: { value: '2443' } });
-    expect(within(dialog).getByRole('button', { name: 'Create & Reconcile' })).toBeEnabled();
+    // Overflow -> Edit navigates to /chains/1
+    await user.click(moreBtn);
+    await user.click(await screen.findByRole('menuitem', { name: 'Edit' }));
+    expect(await screen.findByTestId('chain-detail-route')).toBeInTheDocument();
+    expect(screen.getByTestId('current-pathname')).toHaveTextContent('/chains/1');
   });
 });
