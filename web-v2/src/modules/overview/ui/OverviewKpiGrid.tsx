@@ -74,8 +74,7 @@ export function OverviewKpiGrid({ aggregates, subscriptions, alerts, selectedNod
             value: `${aggregates.disabledCount}`,
           },
         ]}
-        drillTo="/nodes"
-        drillLabel={t('overview.drillNodes')}
+        to="/nodes"
       />
 
       <KPICard
@@ -97,8 +96,7 @@ export function OverviewKpiGrid({ aggregates, subscriptions, alerts, selectedNod
             value: `${aggregates.reportingNodesCount} / ${aggregates.enabledCount}`,
           },
         ]}
-        drillTo={selectedNodeId !== null ? `/nodes/${selectedNodeId}?tab=overview` : '/nodes'}
-        drillLabel={t('overview.drillThroughput')}
+        to={selectedNodeId !== null ? `/nodes/${selectedNodeId}?tab=overview` : '/nodes'}
       />
 
       <KPICard
@@ -128,8 +126,7 @@ export function OverviewKpiGrid({ aggregates, subscriptions, alerts, selectedNod
             value: `${subscriptions.expiredOrDisabled}`,
           },
         ]}
-        drillTo="/subscriptions"
-        drillLabel={t('overview.drillSubscriptions')}
+        to="/subscriptions"
       />
 
       <KPICard
@@ -155,8 +152,7 @@ export function OverviewKpiGrid({ aggregates, subscriptions, alerts, selectedNod
             tone: alerts.resolvedCount > 0 ? 'ok' : 'default',
           },
         ]}
-        drillTo="/alerts?tab=events"
-        drillLabel={t('overview.drillAlerts')}
+        to="/alerts?tab=events"
       />
     </>
   );

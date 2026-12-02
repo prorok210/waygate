@@ -135,6 +135,42 @@ describe('Icons & UI Primitives', () => {
     expect(onSelectChart).toHaveBeenCalledTimes(1);
   });
 
+  it('renders full-card clickable KPICard via `to` link or `onClick` button without a separate drill arrow button', async () => {
+    const user = userEvent.setup();
+    const onCardClick = vi.fn();
+
+    render(
+      <MemoryRouter>
+        <KPICard
+          title="Active Nodes"
+          valueInteger={4}
+          valueSuffix="/ 5"
+          to="/nodes"
+          breakdownRows={[{ label: 'Healthy', value: '4', tone: 'ok' }]}
+        />
+        <KPICard
+          title="Total Traffic"
+          valueInteger="1.42"
+          valueSuffix="TiB"
+          onClick={onCardClick}
+          ariaLabel="Inspect traffic quota"
+        />
+      </MemoryRouter>,
+    );
+
+    const cardLink = screen.getByRole('link', { name: /Active Nodes/i });
+    expect(cardLink).toHaveAttribute('href', '/nodes');
+    expect(cardLink.className).toContain('hover:bg-elevated');
+    expect(cardLink.className).toContain('focus-visible:outline-focus-ring');
+    // Whole card is the single link — no separate nested arrow link/button
+    expect(cardLink.querySelectorAll('a, button')).toHaveLength(0);
+
+    const cardBtn = screen.getByRole('button', { name: 'Inspect traffic quota' });
+    expect(cardBtn.className).toContain('hover:bg-elevated');
+    await user.click(cardBtn);
+    expect(onCardClick).toHaveBeenCalledTimes(1);
+  });
+
   it('renders SegmentedQuotaBar ARIA progressbar and Unlimited when limitBytes is 0', () => {
     const { rerender } = render(
       <SegmentedQuotaBar usedBytes={43 * 1024 ** 3} limitBytes={100 * 1024 ** 3} />,

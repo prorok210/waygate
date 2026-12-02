@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { cn } from '@/common/cn';
 import { BentoDrillButton } from './BentoDrillButton';
 
@@ -20,9 +21,12 @@ export interface KPICardProps {
   footerExtra?: ReactNode;
   inChart?: boolean;
   onSelectChart?: () => void;
+  to?: string;
+  onClick?: () => void;
+  ariaLabel?: string;
   drillTo?: string;
   onDrill?: () => void;
-  drillLabel: string;
+  drillLabel?: string;
   className?: string;
 }
 
@@ -49,14 +53,20 @@ export function KPICard({
   footerExtra,
   inChart = false,
   onSelectChart,
+  to,
+  onClick,
+  ariaLabel,
   drillTo,
   onDrill,
   drillLabel,
   className,
 }: KPICardProps) {
+  const isWholeCardInteractive = !onSelectChart && Boolean(to || onClick);
+  const showDrillButton = !isWholeCardInteractive && Boolean(drillTo || onDrill);
+
   const cardSurface = (
     <div className="flex h-full flex-col justify-between gap-3 text-left">
-      <div className="flex items-start justify-between gap-2 pr-10">
+      <div className={cn('flex items-start justify-between gap-2', showDrillButton && 'pr-10')}>
         <span
           className={cn('text-[0.8125rem] font-medium', inChart ? 'text-fg-on-kpi' : 'text-fg-secondary')}
         >
@@ -116,17 +126,47 @@ export function KPICard({
     </div>
   );
 
+  const surfaceClasses = cn(
+    'waygate-card relative rounded-lg border transition-[border-color,background-color,box-shadow] duration-150 ease-out',
+    inChart
+      ? 'waygate-kpi-active border-white/25'
+      : isWholeCardInteractive
+        ? 'cursor-pointer border-line-hairline bg-surface hover:border-accent-signal/55 hover:bg-elevated'
+        : 'border-line-hairline bg-surface hover:border-accent-signal/35',
+  );
+
+  const focusClasses =
+    'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring';
+
+  if (to && !onSelectChart) {
+    return (
+      <Link
+        to={to}
+        aria-label={ariaLabel}
+        data-active={inChart ? 'true' : undefined}
+        className={cn(surfaceClasses, focusClasses, 'block h-full p-4 text-left', className)}
+      >
+        {cardSurface}
+      </Link>
+    );
+  }
+
+  if (onClick && !onSelectChart) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        aria-label={ariaLabel}
+        data-active={inChart ? 'true' : undefined}
+        className={cn(surfaceClasses, focusClasses, 'block h-full w-full p-4 text-left', className)}
+      >
+        {cardSurface}
+      </button>
+    );
+  }
+
   return (
-    <div
-      data-active={inChart ? 'true' : undefined}
-      className={cn(
-        'waygate-card relative rounded-lg border transition-[border-color,background-color,box-shadow] duration-150 ease-out',
-        inChart
-          ? 'waygate-kpi-active border-white/25'
-          : 'border-line-hairline bg-surface hover:border-accent-signal/35',
-        className,
-      )}
-    >
+    <div data-active={inChart ? 'true' : undefined} className={cn(surfaceClasses, className)}>
       {onSelectChart ? (
         <button
           type="button"
@@ -140,13 +180,15 @@ export function KPICard({
         <div className="p-4">{cardSurface}</div>
       )}
 
-      <BentoDrillButton
-        to={drillTo}
-        onClick={onDrill}
-        aria-label={drillLabel}
-        inActiveChart={inChart}
-        className="absolute top-4 right-4 z-10"
-      />
+      {showDrillButton ? (
+        <BentoDrillButton
+          to={drillTo}
+          onClick={onDrill}
+          aria-label={drillLabel ?? title}
+          inActiveChart={inChart}
+          className="absolute top-4 right-4 z-10"
+        />
+      ) : null}
     </div>
   );
 }
