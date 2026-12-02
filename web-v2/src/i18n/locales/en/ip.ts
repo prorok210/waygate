@@ -132,7 +132,7 @@ export const ipEn = {
   planDrawer: {
     title: 'Plan Staged IP Rotation',
     subtitle: 'Create a fail-closed Plan → Gate → Cutover → Verify rotation',
-    closeLabel: 'Close plan rotation drawer',
+    closeLabel: 'Close plan rotation dialog',
     cancel: 'Cancel',
     submit: 'Create Rotation Plan',
     nodeLabel: 'Target Node',
@@ -167,7 +167,7 @@ export const ipEn = {
   oneClickDrawer: {
     title: 'One-Click Node IP Rotate',
     subtitle: 'Automated provider IP rotation bypassing staged Gate & Verify',
-    closeLabel: 'Close one-click rotate drawer',
+    closeLabel: 'Close one-click rotate dialog',
     done: 'Done',
     cancel: 'Cancel',
     submit: 'Rotate Node IP',

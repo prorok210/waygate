@@ -55,7 +55,7 @@ function ConfirmDialogBody({
 
   return (
     <>
-      <AlertDialog.Overlay className="fixed inset-0 z-[60] bg-backdrop backdrop-blur-[2px]" />
+      <AlertDialog.Overlay className="fixed inset-0 z-[70] bg-backdrop backdrop-blur-[2px]" />
       <AlertDialog.Content
         onOpenAutoFocus={(event) => {
           event.preventDefault();
@@ -66,7 +66,7 @@ function ConfirmDialogBody({
           }
         }}
         className={cn(
-          'fixed top-1/2 left-1/2 z-[60] w-[calc(100vw-24px)] max-w-[460px] -translate-x-1/2 -translate-y-1/2',
+          'fixed top-1/2 left-1/2 z-[70] w-[calc(100vw-24px)] max-w-[460px] -translate-x-1/2 -translate-y-1/2',
           'rounded-xl border border-line-rim bg-elevated p-6 shadow-overlay',
           'overscroll-contain focus-visible:outline-none',
         )}

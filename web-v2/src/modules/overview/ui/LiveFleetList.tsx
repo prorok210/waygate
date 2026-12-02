@@ -105,7 +105,8 @@ export function LiveFleetList({
             const isSyncing = busyKind === 'sync';
             const isRestarting = busyKind === 'restart';
             const actionError = rowErrors[node.id];
-            const configMode = node.config_mode ?? 'managed';
+            const configModeOverride =
+              node.config_mode && node.config_mode !== 'managed' ? node.config_mode : null;
             const openNode = () => void navigate(`/nodes/${node.id}`);
 
             return (
@@ -147,13 +148,9 @@ export function LiveFleetList({
                   <div className="flex flex-wrap items-center gap-1.5">
                     {effectiveError ? (
                       <StatusBadge variant="apply_error" label={statusLabel('apply_error')} size="sm" />
-                    ) : (
-                      <StatusBadge
-                        tone={configMode === 'managed' ? 'violet' : 'muted'}
-                        label={configMode}
-                        size="sm"
-                      />
-                    )}
+                    ) : configModeOverride ? (
+                      <StatusBadge tone="muted" label={configModeOverride} size="sm" />
+                    ) : null}
 
                     {healthState === 'pending' ? (
                       <StatusBadge tone="info" label={t('overview.liveFleetPendingPoll')} size="sm" />

@@ -97,7 +97,6 @@ function AppShellLayout({
 
       <FloatingIconRail
         flyoutExpanded={flyoutExpanded}
-        onFlyoutExpandedChange={setFlyoutExpanded}
         mobileDrawerOpen={mobileDrawerOpen}
         onMobileDrawerOpenChange={setMobileDrawerOpen}
         mobileMenuButtonRef={mobileMenuButtonRef}

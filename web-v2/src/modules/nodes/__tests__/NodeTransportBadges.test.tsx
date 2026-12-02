@@ -21,10 +21,12 @@ describe('NodeTransportBadges', () => {
     expect(clientBadge).toHaveTextContent('client');
     expect(clientBadge).toHaveTextContent('xhttp');
     expect(clientBadge).toHaveClass('bg-violet-tint', 'text-accent-signal');
+    expect(screen.getByText('client').className).not.toContain('opacity-75');
 
     expect(transitBadge).toHaveTextContent('transit');
     expect(transitBadge).toHaveTextContent('xhttp');
     expect(transitBadge).toHaveClass('bg-input');
+    expect(screen.getByText('transit').className).not.toContain('opacity-75');
 
     expect(screen.queryByTestId('node-transport-l4')).not.toBeInTheDocument();
     expect(screen.queryByTestId('node-config-override')).not.toBeInTheDocument();

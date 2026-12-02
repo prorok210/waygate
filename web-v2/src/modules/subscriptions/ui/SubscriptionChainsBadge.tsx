@@ -1,8 +1,7 @@
-import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { SubscriptionChainDTO } from '@/api/types';
 import { cn } from '@/common/cn';
-import { HoverCard, NavChains } from '@/common/ui';
+import { HoverPopover, NavChains } from '@/common/ui';
 import { useI18n } from '@/i18n';
 
 export interface SubscriptionChainsBadgeProps {
@@ -12,7 +11,6 @@ export interface SubscriptionChainsBadgeProps {
 
 export function SubscriptionChainsBadge({ chains, className }: SubscriptionChainsBadgeProps) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
 
   if (chains.length === 0) {
     return (
@@ -34,23 +32,18 @@ export function SubscriptionChainsBadge({ chains, className }: SubscriptionChain
       : t('subscriptions.chainCountMany', { count: chains.length });
 
   return (
-    <HoverCard
-      open={open}
-      onOpenChange={setOpen}
+    <HoverPopover
       openDelay={120}
-      closeDelay={100}
+      closeDelay={150}
       contentTestId="subscription-chains-popover"
       onContentClick={(e) => e.stopPropagation()}
       trigger={
         <button
           type="button"
           data-testid="subscription-chains-trigger"
-          onClick={(e) => {
-            e.stopPropagation();
-            setOpen(true);
-          }}
+          onClick={(e) => e.stopPropagation()}
           className={cn(
-            'waygate-pill inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-full border border-accent-signal/35 bg-violet-tint px-2.5 text-[0.75rem] font-medium whitespace-nowrap text-accent-signal transition-[background-color,border-color,color] duration-150 ease-out hover:border-accent-signal/60 hover:bg-accent-tint',
+            'waygate-pill waygate-touch-target inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-full border border-accent-signal/35 bg-violet-tint px-2.5 text-[0.75rem] font-medium whitespace-nowrap text-accent-signal transition-[background-color,border-color,color] duration-150 ease-out hover:border-accent-signal/60 hover:bg-accent-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
             className,
           )}
         >
@@ -69,7 +62,7 @@ export function SubscriptionChainsBadge({ chains, className }: SubscriptionChain
             <Link
               to={`/chains/${chain.chain_id}`}
               onClick={(e) => e.stopPropagation()}
-              className="flex items-center justify-between gap-2 rounded-sm px-2 py-1.5 transition-[background-color,color] duration-150 ease-out hover:bg-elevated-hover"
+              className="flex items-center justify-between gap-2 rounded-sm px-2 py-1.5 transition-[background-color,color] duration-150 ease-out hover:bg-elevated-hover focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring"
             >
               <span translate="no" className="type-table min-w-0 truncate text-accent-signal">
                 {chain.chain_name}
@@ -85,6 +78,6 @@ export function SubscriptionChainsBadge({ chains, className }: SubscriptionChain
           </li>
         ))}
       </ul>
-    </HoverCard>
+    </HoverPopover>
   );
 }

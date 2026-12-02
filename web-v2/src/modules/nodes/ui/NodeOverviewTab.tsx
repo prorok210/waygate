@@ -78,7 +78,7 @@ export function NodeOverviewTab({
         <InsetMiniTile
           label={t('nodes.overview.configHash')}
           value={node.last_config_hash ? node.last_config_hash.slice(0, 8) : t('nodes.overview.pending')}
-          secondary={node.config_mode ?? 'managed'}
+          secondary={node.config_mode && node.config_mode !== 'managed' ? node.config_mode : undefined}
         />
       </div>
 

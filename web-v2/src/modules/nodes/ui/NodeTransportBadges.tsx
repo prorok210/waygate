@@ -116,7 +116,7 @@ export function NodeTransportBadges({ node, className }: NodeTransportBadgesProp
             )}
           >
             <ClientIngressIcon />
-            <span className="font-sans font-medium opacity-75">{t('nodes.transport.client')}</span>
+            <span className="font-sans font-medium">{t('nodes.transport.client')}</span>
             <span translate="no">{client}</span>
           </span>
           <span
@@ -128,7 +128,7 @@ export function NodeTransportBadges({ node, className }: NodeTransportBadgesProp
             )}
           >
             <TransitRelayIcon />
-            <span className="font-sans font-medium opacity-75">{t('nodes.transport.transit')}</span>
+            <span className="font-sans font-medium">{t('nodes.transport.transit')}</span>
             <span translate="no" className={transit === 'vision' ? undefined : 'text-fg'}>
               {transit}
             </span>

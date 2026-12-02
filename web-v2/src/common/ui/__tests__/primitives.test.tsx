@@ -241,10 +241,10 @@ describe('Icons & UI Primitives', () => {
     expect(document.activeElement).not.toBe(deleteBtn);
     expect(document.activeElement).toBe(cancelBtn);
 
-    // Stacks above centered Dialog (z-50) via z-[60] on both overlay and content
+    // Stacks above centered Dialog (z-50) and Select/HoverPopover (z-[60]) via z-[70] on both overlay and content
     const alertDialog = screen.getByRole('alertdialog', { name: 'Delete Gateway gw-egress-01?' });
-    expect(alertDialog.className).toContain('z-[60]');
-    expect(alertDialog.previousElementSibling?.className).toContain('z-[60]');
+    expect(alertDialog.className).toContain('z-[70]');
+    expect(alertDialog.previousElementSibling?.className).toContain('z-[70]');
   });
 
   it('resets ConfirmDialog requireAckCheckbox across controlled open transitions', async () => {

@@ -344,6 +344,13 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     expect(hoveredCellBgs.first).not.toBe(idleBg);
 
     await maybeCaptureR3Screenshot(page, 'nodes-transport-hover-1440.png');
+
+    // Also verify zero "managed" config-mode noise on Node Detail Overview (/nodes/:id?tab=overview)
+    await page.goto(`/nodes/${xrayNode.id}?tab=overview`);
+    await expect(page.getByRole('heading', { level: 1, name: xrayNode.name })).toBeVisible();
+    await expect(page.getByText('Config Hash')).toBeVisible();
+    const nodeDetailText = await page.locator('main#main-content').innerText();
+    expect(nodeDetailText).not.toMatch(/\bmanaged\b/i);
     assertNoErrors();
   });
 
@@ -448,9 +455,12 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     expect(singleSvgBox).not.toBeNull();
     expect(singleSvgBox!.width / singleCardBox!.width).toBeGreaterThanOrEqual(0.9);
 
-    // Switch back to All Nodes
+    // Switch back to All Nodes and verify zero "managed" noise across Cluster Overview (including Live Fleet)
     await selectRadixOption(page, targetSelect, 'all');
     await expect(clusterSection).toBeVisible();
+    await expect(page.getByTestId(`fleet-node-row-${xrayNode.id}`)).toBeVisible();
+    const overviewText = await page.locator('main#main-content').innerText();
+    expect(overviewText).not.toMatch(/\bmanaged\b/i);
     assertNoErrors();
   });
 
@@ -557,11 +567,13 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     const chainsTrigger = subRow.getByTestId('subscription-chains-trigger');
     await expect(chainsTrigger).toBeVisible();
     await expect(chainsTrigger).toContainText('2 chains');
+    await expect(chainsTrigger).toHaveAttribute('aria-expanded', 'false');
 
     // Hover over chains badge pill -> popover opens listing both chains with links
     await chainsTrigger.hover();
     const popover = page.getByTestId('subscription-chains-popover');
     await expect(popover).toBeVisible();
+    await expect(chainsTrigger).toHaveAttribute('aria-expanded', 'true');
     await expect(popover.getByRole('link', { name: new RegExp(chainA.name) })).toHaveAttribute(
       'href',
       `/chains/${chainA.id}`,
@@ -573,8 +585,30 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
 
     await maybeCaptureR3Screenshot(page, 'subscriptions-chains-hover-1440.png');
 
+    // Dismiss via Escape, then verify click toggle and keyboard Enter + Tab navigation to bound chain links
+    await page.keyboard.press('Escape');
+    await expect(popover).toBeHidden();
+    await expect(chainsTrigger).toHaveAttribute('aria-expanded', 'false');
+
+    await chainsTrigger.click();
+    await expect(popover).toBeVisible();
+    await expect(chainsTrigger).toHaveAttribute('aria-expanded', 'true');
+    await chainsTrigger.click();
+    await expect(popover).toBeHidden();
+
+    await chainsTrigger.focus();
+    await page.keyboard.press('Enter');
+    await expect(popover).toBeVisible();
+    await expect(popover).toBeFocused();
+    const firstChainLink = popover.getByRole('link', { name: new RegExp(chainA.name) });
+    const secondChainLink = popover.getByRole('link', { name: new RegExp(chainB.name) });
+    await page.keyboard.press('Tab');
+    await expect(firstChainLink).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(secondChainLink).toBeFocused();
+
     // Click bound chain link inside popover -> navigates to /chains/:id
-    await popover.getByRole('link', { name: new RegExp(chainA.name) }).click();
+    await firstChainLink.click();
     await expect(page).toHaveURL(new RegExp(`/chains/${chainA.id}$`));
     await expect(page.getByTestId('chain-canvas-section')).toBeVisible();
     assertNoErrors();

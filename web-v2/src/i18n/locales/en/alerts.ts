@@ -129,7 +129,7 @@ export const alertsEn = {
   muteDrawer: {
     title: 'Create Alert Mute',
     subtitle: 'Silence alert notifications for a rule, a node, or both',
-    closeLabel: 'Close mute drawer',
+    closeLabel: 'Close mute dialog',
     cancel: 'Cancel',
     submit: 'Create Mute',
     targetHint:
@@ -166,7 +166,7 @@ export const alertsEn = {
     titleCreate: 'New Custom Alert Rule',
     subtitleBuiltin: 'Built-in system rule · Metric and operator are locked',
     subtitleCustom: 'Evaluate node or transit metrics against a threshold',
-    closeLabel: 'Close rule drawer',
+    closeLabel: 'Close rule dialog',
     cancel: 'Cancel',
     save: 'Save Rule',
     create: 'Create Rule',

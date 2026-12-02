@@ -34,7 +34,6 @@ export const subscriptionsEn = {
     onlineIps: 'Online IPs',
     actions: 'Actions',
   },
-  chainCountNone: 'None',
   chainCountOne: '1 chain',
   chainCountMany: '{{count}} chains',
   chainCountZero: '0 chains',

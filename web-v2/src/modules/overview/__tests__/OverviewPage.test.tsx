@@ -510,6 +510,11 @@ describe('OverviewPage (S03)', () => {
     expect(
       within(screen.getByTestId('node-error-box-3')).getByText('agent health timed out'),
     ).toBeInTheDocument();
+    // Round-3: suppress default "managed" config_mode noise while preserving "template" override and apply_error
+    expect(within(liveFleet).queryByText(/\bmanaged\b/i)).not.toBeInTheDocument();
+    expect(within(screen.getByTestId('fleet-node-row-1')).getByText('template')).toBeInTheDocument();
+    expect(within(screen.getByTestId('fleet-node-row-3')).getByText('Apply Error')).toBeInTheDocument();
+    expect(screen.queryByText(/\bmanaged\b/i)).not.toBeInTheDocument();
     // C1: "All monitored services operating normally" is suppressed
     expect(screen.queryByText('All monitored services operating normally')).not.toBeInTheDocument();
 

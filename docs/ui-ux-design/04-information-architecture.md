@@ -52,7 +52,7 @@ Waygate Admin Console (admin_listen)
 ├── 4. USERS (Clean Users Directory & Subscriptions with Delivery Drawer)
 │   ├── /users                              -> S08 Users Directory (Row Click -> /users/:id; Single New User CTA)
 │   ├── /users/:id                          -> S09 User Detail & Owned Subscriptions
-│   └── /subscriptions                      -> S10 Subscriptions & Delivery (N chains HoverCard Popover)
+│   └── /subscriptions                      -> S10 Subscriptions & Delivery (N chains HoverPopover)
 │       └── [Right Drawer]                  ->     Read-Only Subscription Delivery Drawer (QR, URL, formats)
 │
 ├── 5. OPERATIONS

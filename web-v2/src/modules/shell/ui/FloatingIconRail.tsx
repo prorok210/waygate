@@ -12,7 +12,6 @@ import { NavIcon } from './navIcons';
 
 export interface FloatingIconRailProps {
   flyoutExpanded: boolean;
-  onFlyoutExpandedChange?: (expanded: boolean) => void;
   mobileDrawerOpen: boolean;
   onMobileDrawerOpenChange: (open: boolean) => void;
   mobileMenuButtonRef?: React.RefObject<HTMLButtonElement | null>;

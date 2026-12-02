@@ -72,11 +72,12 @@ describe('NodeDetailPage (S05)', () => {
     expect(await screen.findByRole('heading', { name: 'edge-eu-01' })).toBeInTheDocument();
     expect(detailSpy).toHaveBeenCalledWith(1, expect.objectContaining({ signal: expect.any(AbortSignal) }));
 
-    // Header shows NodeTransportBadges without "Config Mode:" or "managed" noise
+    // Header and Overview KPI tile show transport/config hash without "Config Mode:" or "managed" noise
     expect(screen.getByTestId('node-transport-client')).toHaveTextContent('xhttp');
     expect(screen.getByTestId('node-transport-transit')).toHaveTextContent('xhttp');
     expect(screen.queryByText(/Config Mode:/i)).not.toBeInTheDocument();
     expect(screen.queryByTestId('node-config-override')).not.toBeInTheDocument();
+    expect(screen.queryByText(/\bmanaged\b/i)).not.toBeInTheDocument();
 
     // Header Sync must be Secondary (not Primary)
     const syncBtn = screen.getByRole('button', { name: 'Sync' });
@@ -122,6 +123,7 @@ describe('NodeDetailPage (S05)', () => {
     // Disk Utilization summary tile displays real disk usage and NEVER network rx/tx
     expect(screen.getByText('Root volume healthy')).toBeInTheDocument();
     expect(screen.queryByText(/rx \/ .* tx/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\bmanaged\b/i)).not.toBeInTheDocument();
 
     // Dedicated Disk Utilization chart plots real disk_used_pct
     const diskRegion = screen.getByRole('region', { name: 'Disk Utilization' });

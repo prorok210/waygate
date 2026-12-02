@@ -1,11 +1,9 @@
 export const usersEn = {
   title: 'Users & Subscriptions',
   subtitle: 'Manage VPN user accounts, traffic quotas, and device subscriptions',
-  addUser: 'Add User',
   newUser: 'New User',
   addSubscription: 'Add Subscription',
   addSubscriptionRow: 'Add Subscription',
-  addSubscriptionForUser: 'Add Subscription for {{username}}',
   freshness: '{{total}} users ({{active}} active) · Click a row to open user details',
   emptyTitle: 'No VPN users yet',
   emptyDescription: 'Create a user account and optional initial subscription to issue client links.',
@@ -37,9 +35,7 @@ export const usersEn = {
     rotateDesc:
       'The current subscription URL will be invalidated immediately. Existing vless_uuid and chain client_uuid values stay preserved.',
     rotatedTitle: 'Subscription token rotated',
-    rotatedDesc: 'Issued a new URL for {{name}}. UUIDs preserved.',
     rotateFailedTitle: 'Rotation failed',
-    rotateFailedDesc: 'Unable to rotate token.',
   },
   detail: {
     invalidIdTitle: 'Invalid user ID',

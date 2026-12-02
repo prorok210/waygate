@@ -4,11 +4,9 @@ import type { usersEn } from '../en/users';
 export const usersRu = {
   title: 'Пользователи и подписки',
   subtitle: 'Управление учётными записями пользователей VPN, квотами трафика и подписками устройств',
-  addUser: 'Добавить пользователя',
   newUser: 'Новый пользователь',
   addSubscription: 'Добавить подписку',
   addSubscriptionRow: 'Добавить подписку',
-  addSubscriptionForUser: 'Добавить подписку для {{username}}',
   freshness:
     'Пользователей: {{total}} (активных: {{active}}) · Нажмите на строку, чтобы открыть карточку пользователя',
   emptyTitle: 'Пользователей VPN пока нет',
@@ -42,9 +40,7 @@ export const usersRu = {
     rotateDesc:
       'Текущая ссылка подписки немедленно станет недействительной. Значения vless_uuid и client_uuid цепочек сохраняются.',
     rotatedTitle: 'Токен подписки обновлён',
-    rotatedDesc: 'Выпущена новая ссылка для {{name}}. UUID сохранены.',
     rotateFailedTitle: 'Ошибка обновления токена',
-    rotateFailedDesc: 'Не удалось обновить токен.',
   },
   detail: {
     invalidIdTitle: 'Некорректный ID пользователя',

@@ -136,7 +136,7 @@ export const ipRu = {
   planDrawer: {
     title: 'Запланировать ротацию IP',
     subtitle: 'Создать поэтапную ротацию План → Gate → Переключение → Проверка',
-    closeLabel: 'Закрыть панель планирования ротации',
+    closeLabel: 'Закрыть окно планирования ротации',
     cancel: 'Отмена',
     submit: 'Создать план ротации',
     nodeLabel: 'Целевой узел',
@@ -170,7 +170,7 @@ export const ipRu = {
   oneClickDrawer: {
     title: 'Быстрая ротация IP узла',
     subtitle: 'Автоматическая смена IP у провайдера в обход этапов Gate и Verify',
-    closeLabel: 'Закрыть панель быстрой ротации',
+    closeLabel: 'Закрыть окно быстрой ротации',
     done: 'Готово',
     cancel: 'Отмена',
     submit: 'Сменить IP узла',

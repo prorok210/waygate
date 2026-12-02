@@ -290,6 +290,7 @@ describe('Unified centered resource form dialogs', () => {
     await user.click(within(rotateDialog).getByRole('button', { name: 'Rotate Node IP' }));
     const confirmDialog = await screen.findByRole('alertdialog');
     expect(confirmDialog).toBeInTheDocument();
+    expect(confirmDialog.className).toContain('z-[70]');
 
     // Closing the nested ConfirmDialog via Cancel leaves the parent centered Dialog open
     await user.click(within(confirmDialog).getByRole('button', { name: 'Cancel' }));

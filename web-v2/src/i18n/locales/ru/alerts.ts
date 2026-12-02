@@ -132,7 +132,7 @@ export const alertsRu = {
   muteDrawer: {
     title: 'Создать mute алерта',
     subtitle: 'Отключить уведомления для правила, узла или их пары',
-    closeLabel: 'Закрыть панель mute',
+    closeLabel: 'Закрыть окно mute',
     cancel: 'Отмена',
     submit: 'Создать mute',
     targetHint: 'Выберите хотя бы одну цель. Выбор обеих сужает mute до правила на конкретном узле.',
@@ -168,7 +168,7 @@ export const alertsRu = {
     titleCreate: 'Новое правило алерта',
     subtitleBuiltin: 'Встроенное правило · Метрика и оператор зафиксированы',
     subtitleCustom: 'Проверка метрик узла или транзита по порогу',
-    closeLabel: 'Закрыть редактор правила',
+    closeLabel: 'Закрыть окно правила',
     cancel: 'Отмена',
     save: 'Сохранить правило',
     create: 'Создать правило',
