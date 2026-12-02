@@ -60,9 +60,15 @@ export interface BrandLockupProps {
   markSize?: number;
   variant?: 'gradient' | 'mono';
   className?: string;
+  wordmarkClassName?: string;
 }
 
-export function BrandLockupHorizontal({ markSize = 24, variant = 'gradient', className }: BrandLockupProps) {
+export function BrandLockupHorizontal({
+  markSize = 24,
+  variant = 'gradient',
+  className,
+  wordmarkClassName,
+}: BrandLockupProps) {
   return (
     <span className={cn('inline-flex items-center gap-2.5', className)}>
       <span className="inline-grid size-8 place-items-center rounded-sm border border-line-hairline bg-elevated">
@@ -70,7 +76,10 @@ export function BrandLockupHorizontal({ markSize = 24, variant = 'gradient', cla
       </span>
       <span
         translate="no"
-        className="font-display text-[1.25rem] font-bold leading-none tracking-[-0.03em] text-fg"
+        className={cn(
+          'font-display text-[1.25rem] font-bold leading-none tracking-[-0.03em] text-fg',
+          wordmarkClassName,
+        )}
       >
         waygate
       </span>

@@ -66,8 +66,8 @@ export function FloatingIconRail({
       >
         <div
           className={cn(
-            'flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto',
-            flyoutExpanded ? 'w-full' : 'items-center',
+            'flex min-h-0 flex-1 flex-col overflow-y-auto',
+            flyoutExpanded ? 'w-full gap-2' : 'items-center gap-2.5',
           )}
         >
           {/* BrandMark home link */}
@@ -76,9 +76,9 @@ export function FloatingIconRail({
             title={!flyoutExpanded ? t('common.brandName') : undefined}
             aria-label={t('common.brandName')}
             className={cn(
-              'flex h-10 shrink-0 items-center rounded-md border border-line-hairline bg-elevated text-fg hover:border-accent-signal',
+              'flex shrink-0 items-center rounded-md border border-line-hairline bg-elevated text-fg hover:border-accent-signal',
               'transition-[border-color,background-color] duration-150 ease-out',
-              flyoutExpanded ? 'w-full justify-start gap-2.5 px-2.5' : 'w-10 justify-center p-0',
+              flyoutExpanded ? 'h-9 w-full justify-start gap-2.5 px-2.5' : 'h-10 w-10 justify-center p-0',
             )}
           >
             <BrandMark size={20} variant="gradient" />
@@ -92,7 +92,10 @@ export function FloatingIconRail({
             ) : null}
           </Link>
 
-          <nav aria-label={t('nav.primaryRailNavigation')} className="flex flex-col gap-2">
+          <nav
+            aria-label={t('nav.primaryRailNavigation')}
+            className={cn('flex flex-col', flyoutExpanded ? 'gap-1' : 'gap-2')}
+          >
             {MAIN_NAV_GROUPS.map((group, groupIdx) => {
               const items = NAV_ITEMS.filter((i) => i.group === group.id);
               return (
@@ -101,9 +104,9 @@ export function FloatingIconRail({
                     <div className="my-0.5 h-px w-full bg-line-hairline" aria-hidden="true" />
                   ) : null}
                   {flyoutExpanded ? (
-                    <span className="type-header px-2 pt-1 text-fg-muted">{t(group.labelKey)}</span>
+                    <span className="type-header px-2 pt-0.5 text-fg-muted">{t(group.labelKey)}</span>
                   ) : null}
-                  <div className={cn('flex flex-col gap-1.5', flyoutExpanded ? '' : 'items-center')}>
+                  <div className={cn('flex flex-col', flyoutExpanded ? 'gap-0.5' : 'items-center gap-1.5')}>
                     {items.map((item) => {
                       const active = isNavItemActive(item, pathname);
                       const label = t(item.labelKey);
@@ -117,14 +120,14 @@ export function FloatingIconRail({
                           aria-label={label}
                           aria-current={active ? 'page' : undefined}
                           className={cn(
-                            'relative flex h-10 items-center rounded-full transition-[background-color,color,border-color,box-shadow] duration-150 ease-out',
-                            flyoutExpanded ? 'w-full gap-3 px-3' : 'w-10 justify-center',
+                            'relative flex items-center rounded-full transition-[background-color,color,border-color,box-shadow] duration-150 ease-out',
+                            flyoutExpanded ? 'h-9 w-full gap-2.5 px-3' : 'h-10 w-10 justify-center',
                             active
                               ? 'waygate-cta-primary text-btn-primary-text'
                               : 'text-fg-secondary hover:bg-elevated hover:text-fg',
                           )}
                         >
-                          <NavIcon id={item.iconId} size={20} className="shrink-0" />
+                          <NavIcon id={item.iconId} size={18} className="shrink-0" />
                           {flyoutExpanded ? <span className="type-table truncate">{label}</span> : null}
                           {showAlertDot ? (
                             <span
@@ -147,12 +150,12 @@ export function FloatingIconRail({
         <nav
           aria-label={t('nav.systemNavigation')}
           className={cn(
-            'mt-2 flex shrink-0 flex-col gap-1.5 rounded-lg border border-line-divider bg-capsule p-1.5',
-            flyoutExpanded ? 'w-full' : 'items-center',
+            'mt-2 flex shrink-0 flex-col rounded-lg border border-line-divider bg-capsule p-1.5',
+            flyoutExpanded ? 'w-full gap-0.5' : 'items-center gap-1.5',
           )}
         >
           {flyoutExpanded ? (
-            <span className="type-header px-2 pt-1 text-fg-muted">{t('nav.system')}</span>
+            <span className="type-header px-2 pt-0.5 text-fg-muted">{t('nav.system')}</span>
           ) : null}
           {systemItems.map((item) => {
             const active = isNavItemActive(item, pathname);
@@ -165,14 +168,14 @@ export function FloatingIconRail({
                 aria-label={label}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
-                  'flex h-10 items-center rounded-full transition-[background-color,color,box-shadow] duration-150 ease-out',
-                  flyoutExpanded ? 'w-full gap-3 px-3' : 'w-10 justify-center',
+                  'flex items-center rounded-full transition-[background-color,color,box-shadow] duration-150 ease-out',
+                  flyoutExpanded ? 'h-9 w-full gap-2.5 px-3' : 'h-10 w-10 justify-center',
                   active
                     ? 'waygate-cta-primary text-btn-primary-text'
                     : 'text-fg-secondary hover:bg-elevated-hover hover:text-fg',
                 )}
               >
-                <NavIcon id={item.iconId} size={20} className="shrink-0" />
+                <NavIcon id={item.iconId} size={18} className="shrink-0" />
                 {flyoutExpanded ? <span className="type-table truncate">{label}</span> : null}
               </Link>
             );
