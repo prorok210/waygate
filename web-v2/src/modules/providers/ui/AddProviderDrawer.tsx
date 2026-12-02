@@ -112,16 +112,16 @@ function AddProviderDrawerBody({ onOpenChange }: { onOpenChange: (open: boolean)
       keepEditingLabel={t('common.keepEditing')}
       discardLabel={t('common.discardChanges')}
       closeLabel={t('common.close')}
-      footer={
+      footer={({ requestClose }) => (
         <>
-          <Button variant="secondary" size="md" onClick={() => onOpenChange(false)}>
+          <Button variant="secondary" size="md" onClick={requestClose}>
             {t('common.cancel')}
           </Button>
           <Button variant="primary" size="md" loading={createMutation.isPending} onClick={handleSubmit}>
             {t('providers.createSubmit')}
           </Button>
         </>
-      }
+      )}
     >
       <form
         className="flex flex-col gap-4"

@@ -159,16 +159,19 @@ function MuteDrawerForm({ rules, nodes, initialRuleId, initialNodeId, onClose }:
       subtitle={t('alerts.muteDrawer.subtitle')}
       closeLabel={t('alerts.muteDrawer.closeLabel')}
       dirty={isDirty && !createMutation.isPending}
-      footer={
+      dirtyMessage={t('common.unsavedChanges')}
+      keepEditingLabel={t('common.keepEditing')}
+      discardLabel={t('common.discardChanges')}
+      footer={({ requestClose }) => (
         <>
-          <Button variant="secondary" onClick={onClose} disabled={createMutation.isPending}>
+          <Button variant="secondary" onClick={requestClose} disabled={createMutation.isPending}>
             {t('alerts.muteDrawer.cancel')}
           </Button>
           <Button type="submit" form="create-mute-form" variant="primary" loading={createMutation.isPending}>
             {t('alerts.muteDrawer.submit')}
           </Button>
         </>
-      }
+      )}
     >
       <form id="create-mute-form" noValidate onSubmit={handleSubmit} className="flex flex-col gap-4">
         {validationError ? <InlineAlertBanner severity="error" message={validationError} /> : null}

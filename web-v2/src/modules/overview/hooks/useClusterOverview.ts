@@ -9,6 +9,7 @@ import {
   alertsKeys,
   alertsQueries,
   countUnmutedFiringAlerts,
+  isAlertEventMuted,
   isMuteActive,
 } from '@/modules/alerts';
 import { auditKeys, auditQueries } from '@/modules/audit';
@@ -134,8 +135,10 @@ export function useClusterOverview() {
     for (const ev of recentAlerts) {
       if (ev.state === 'firing') {
         firing.push(ev);
-        if (ev.severity === 'critical') critical += 1;
-        else if (ev.severity === 'warning') warning += 1;
+        if (!isAlertEventMuted(ev, activeMutes, mutedAlertIds)) {
+          if (ev.severity === 'critical') critical += 1;
+          else if (ev.severity === 'warning') warning += 1;
+        }
       } else {
         resolved.push(ev);
       }

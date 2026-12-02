@@ -99,16 +99,16 @@ function GatewayFormDrawerBody({ onOpenChange, editingGateway }: GatewayFormDraw
       keepEditingLabel={t('common.keepEditing')}
       discardLabel={t('common.discardChanges')}
       closeLabel={t('common.close')}
-      footer={
+      footer={({ requestClose }) => (
         <>
-          <Button variant="secondary" size="md" onClick={() => onOpenChange(false)}>
+          <Button variant="secondary" size="md" onClick={requestClose}>
             {t('common.cancel')}
           </Button>
           <Button variant="primary" size="md" loading={saveMutation.isPending} onClick={handleSubmit}>
             {isEdit ? t('gateways.saveSubmit') : t('gateways.createSubmit')}
           </Button>
         </>
-      }
+      )}
     >
       <div className="flex flex-col gap-4">
         {formError ? <InlineAlertBanner severity="error" message={formError} /> : null}

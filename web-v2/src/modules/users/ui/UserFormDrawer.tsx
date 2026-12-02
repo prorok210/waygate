@@ -51,16 +51,16 @@ function UserFormBody({ mode, user, chains, onClose, onSuccess }: UserFormBodyPr
           : t('users.form.editTitle', { username: user?.username ?? '' })
       }
       subtitle={mode === 'create' ? t('users.form.createSubtitle') : t('users.form.editSubtitle')}
-      footer={
+      footer={({ requestClose }) => (
         <>
-          <Button variant="ghost" size="md" disabled={form.isPending} onClick={onClose}>
+          <Button variant="ghost" size="md" disabled={form.isPending} onClick={requestClose}>
             {t('common.cancel')}
           </Button>
           <Button type="submit" form="user-form" variant="primary" size="md" loading={form.isPending}>
             {mode === 'create' ? t('users.form.createSubmit') : t('users.form.saveSubmit')}
           </Button>
         </>
-      }
+      )}
     >
       <form id="user-form" onSubmit={form.handleSubmit} className="flex flex-col gap-4" noValidate>
         {form.formError ? <InlineAlertBanner severity="error" message={form.formError} /> : null}

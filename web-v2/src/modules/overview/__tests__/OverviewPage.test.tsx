@@ -529,6 +529,55 @@ describe('OverviewPage (S03)', () => {
     expect(within(alertsRegion).queryByText('All clear · No alerts firing')).not.toBeInTheDocument();
   });
 
+  it('U3: excludes muted firing alerts from Overview KPI critical/warning breakdown and badge', async () => {
+    const activeMuteResponse: AlertMuteListResponse = {
+      items: [
+        {
+          id: 51,
+          rule_id: 1,
+          rule_name: 'xray_down',
+          node_id: 3,
+          node_name: 'exit-us-03',
+          mode: 'duration',
+          muted_until: new Date(Date.now() + 3600_000).toISOString(),
+          reason: 'Maintenance',
+          created_by: 'ops-admin',
+          created_at: '2026-12-01T17:50:00Z',
+        },
+      ],
+    };
+    const criticalOnlyFiring: AlertEventListResponse = {
+      items: [SAMPLE_ALERTS.items[0]!],
+    };
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/api/v1/metrics/summary') return jsonResponse(SAMPLE_SUMMARY);
+      if (url === '/api/v1/nodes')
+        return jsonResponse({ items: [SAMPLE_NODES.items[0]!, SAMPLE_NODES.items[1]!] });
+      if (url === '/api/v1/gateways') return jsonResponse({ items: [] } satisfies GatewayListResponse);
+      if (url.startsWith('/api/v1/alerts/events')) return jsonResponse(criticalOnlyFiring);
+      if (url === '/api/v1/alerts/mutes') return jsonResponse(activeMuteResponse);
+      if (url === '/api/v1/subscriptions')
+        return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
+      if (url.startsWith('/api/v1/audit')) return jsonResponse(SAMPLE_AUDIT);
+      if (url.startsWith('/api/v1/metrics/timeseries')) return jsonResponse(SAMPLE_TIMESERIES);
+      return jsonResponse({}, 404);
+    });
+
+    renderOverview();
+
+    const alertsCard = (await screen.findByText('Alerts & Attention')).closest('.waygate-card')! as HTMLElement;
+    await waitFor(() => {
+      expect(within(alertsCard).getByText('0 firing')).toBeInTheDocument();
+    });
+    expect(within(alertsCard).queryByText('1 critical')).not.toBeInTheDocument();
+    const critRow = within(alertsCard).getByText('Critical').parentElement!;
+    expect(within(critRow).getByText('0')).toBeInTheDocument();
+    const firingValue = within(alertsCard).getByText('firing').previousElementSibling!;
+    expect(firingValue).toHaveTextContent('0');
+  });
+
   it('handles Sync (in-flight lock + 502 error), Restart ConfirmDialog, and Alert Mute 1h payload', async () => {
     const user = userEvent.setup();
     let resolveSync: ((res: Response) => void) | null = null;

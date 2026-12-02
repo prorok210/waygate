@@ -165,6 +165,8 @@ describe('GatewaysPage (S07)', () => {
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText(/You have unsaved changes\. Discard them\?/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Discard Changes' }));
 
     const deleteBtns = screen.getAllByRole('button', { name: 'Delete' });
     await user.click(deleteBtns[0]!);

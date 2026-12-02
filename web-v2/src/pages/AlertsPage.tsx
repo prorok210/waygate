@@ -82,6 +82,7 @@ export function AlertsPage() {
   );
 
   const eventsQuery = useQuery(alertsQueries.events(eventsParams));
+  const firingEventsQuery = useQuery(alertsQueries.events({ state: 'firing', limit: 50 }));
   const rulesQuery = useQuery(alertsQueries.rules());
   const mutesQuery = useQuery(alertsQueries.mutes());
   const nodesQuery = useQuery(nodesQueries.list());
@@ -91,6 +92,7 @@ export function AlertsPage() {
   });
 
   const allEvents = useMemo(() => eventsQuery.data?.items ?? [], [eventsQuery.data?.items]);
+  const firingEvents = useMemo(() => firingEventsQuery.data?.items ?? [], [firingEventsQuery.data?.items]);
   const allRules = useMemo(() => rulesQuery.data?.items ?? [], [rulesQuery.data?.items]);
   const allMutes = useMemo(() => mutesQuery.data?.items ?? [], [mutesQuery.data?.items]);
   const activeMutes = useMemo(() => allMutes.filter((m) => isMuteActive(m)), [allMutes]);
@@ -113,17 +115,17 @@ export function AlertsPage() {
 
   const inspectedEvent = inspectedEventOverride ?? focusedEventFromUrl;
 
-  // Firing counts exclude muted firing alerts
+  // Firing counts derive from the unfiltered firing events query and exclude muted firing alerts
   const unmutedFiringCount = useMemo(
-    () => countUnmutedFiringAlerts(allEvents, activeMutes),
-    [activeMutes, allEvents],
+    () => countUnmutedFiringAlerts(firingEvents, activeMutes),
+    [activeMutes, firingEvents],
   );
   const criticalFiringCount = useMemo(
     () =>
-      allEvents.filter(
+      firingEvents.filter(
         (ev) => ev.state === 'firing' && ev.severity === 'critical' && !isAlertEventMuted(ev, activeMutes),
       ).length,
-    [activeMutes, allEvents],
+    [activeMutes, firingEvents],
   );
   const builtinRulesCount = useMemo(() => allRules.filter((r) => r.is_builtin).length, [allRules]);
   const customRulesCount = allRules.length - builtinRulesCount;

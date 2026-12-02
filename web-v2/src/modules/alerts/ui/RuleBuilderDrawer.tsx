@@ -184,16 +184,19 @@ function RuleBuilderForm({ rule, onClose }: RuleBuilderFormProps) {
       subtitle={isBuiltin ? t('alerts.ruleDrawer.subtitleBuiltin') : t('alerts.ruleDrawer.subtitleCustom')}
       closeLabel={t('alerts.ruleDrawer.closeLabel')}
       dirty={isDirty && !isPending}
-      footer={
+      dirtyMessage={t('common.unsavedChanges')}
+      keepEditingLabel={t('common.keepEditing')}
+      discardLabel={t('common.discardChanges')}
+      footer={({ requestClose }) => (
         <>
-          <Button variant="secondary" onClick={onClose} disabled={isPending}>
+          <Button variant="secondary" onClick={requestClose} disabled={isPending}>
             {t('alerts.ruleDrawer.cancel')}
           </Button>
           <Button type="submit" form="rule-builder-form" variant="primary" loading={isPending}>
             {isEdit ? t('alerts.ruleDrawer.save') : t('alerts.ruleDrawer.create')}
           </Button>
         </>
-      }
+      )}
     >
       <form id="rule-builder-form" noValidate onSubmit={handleSubmit} className="flex flex-col gap-4">
         {isBuiltin ? (
