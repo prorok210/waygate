@@ -13,7 +13,7 @@ Direction D unifies all authenticated screens (`S03`–`S17`, including `S04b ·
 
 | Structural Region | Desktop (`>= 1280px`) | Tablet (`768px–1279px`) | Mobile (`< 768px`, tested at `390×844`) |
 |---|---|---|---|
-| **Floating Left Icon Rail** *(Sole Primary Nav)* | `64px` floating capsule (`12px` outer inset, `20px` radius, `1px` rim), expandable to `220px` label flyout on hover/toggle | `64px` floating capsule (`12px` inset, `20px` radius, tooltip + flyout drawer) | Hidden; opens as `280px` slide-over drawer (with `LangSwitcher` + `LiveStatusPill`) + 4-item bottom quick-triage bar |
+| **Floating Left Icon Rail** *(Sole Primary Nav)* | `64px` floating capsule (`12px` outer inset, `20px` radius, `1px` rim), expandable to `220px` label flyout on hover/toggle | `64px` floating capsule (`12px` inset, `20px` radius, tooltip + flyout drawer) | Hidden; opens as `280px` slide-over drawer (with `LangSwitcher` + `LiveStatusPill`) + 5-item bottom quick-triage bar (`Overview`, `Nodes`, `Chains`, `Alerts`, `More`) |
 | **`TopPillNavBar`** | `60px` sticky height (compact `waygate` mark + active context pill + `Search ⌘K` + `ActiveRotationChip` + `LiveStatusPill` + `LangSwitcher` + `Notifications` Bell + `Admin` chip) | `60px` sticky height (compact `waygate` mark + active context pill + `Search ⌘K` + `LiveStatusPill` + `LangSwitcher` + `Notifications` Bell + `Admin` chip) | `56px` compact top bar (Menu button + Screen title + SSE dot + `Notifications` Bell opening bottom sheet + Admin button) |
 | **Main Workspace Canvas** | Fluid (`flex: 1`), `max-width: 1600px`, `24px` outer padding, asymmetric `12-col` bento grid, `16px`–`20px` card gap | Fluid, `20px` outer padding, `8-col` bento grid, `16px` card gap | Fluid, `12px` outer padding, single-column bento stack, `12px` gap (`env(safe-area-inset-*)`) |
 | **`Drawer` (`SlideOverInspector`)** | `480px` default (including Subscription Delivery Drawer) / `560px` wide (config diff), `16px` left radius rim | `480px` overlay sheet (`max-width: calc(100vw - 80px)`) | `100vw` full-viewport modal sheet (`overscroll-behavior: contain`) |
@@ -127,10 +127,10 @@ All spacing values strictly follow the `4px` base grid:
 | `--space-8` | `32px` | Empty-state vertical breathing room, login card padding |
 
 - **Desktop Asymmetric 12-Column Bento Grid:** `grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; max-width: 1600px;`
-  - `S03` Overview Row 1 (KPI Strip): `4 × span 3` decoupled cluster `KPICard`s (`Active Nodes` with honest `Needs Attention`, `Cluster Throughput`, `Active Users`, `Active Subscriptions`), each with `↗` drill-down.
+  - `S03` Overview Row 1 (KPI Strip): `4 × span 3` decoupled cluster `KPICard`s (`Active Nodes` with honest `Needs Attention`, `Cluster Throughput`, `Active Subscriptions`, `Alerts & Attention`), each with `↗` drill-down.
   - `S03` Overview Row 2 (Telemetry & Fleet Split): `span 8` single-node `TelemetryChart` (explicit node selector + metric tabs + top-right range switcher + `Window Avg`) + `span 4` `RingGauge` & `ProportionalBar` Core Split (managed nodes only).
   - `S03` Overview Row 3 (Fleet Health, Alerts & Audit): `span 5` `Live Fleet` list (with verbatim `last_error` / `apply_error` banners on degraded nodes) + `span 4` `Recent Alert Transitions` (firing + recently resolved) + `span 3` `Recent Audit Activity` (`GET /api/v1/audit?limit=5`).
-  - `S05?tab=config`: Specialized `NodeCoreForm` + `Form | JSON Editor | Diff` sub-tabs (`2 × span 6` calm flat `#0D0D14` monospace diff panes).
+  - `S05?tab=config`: Specialized `NodeCoreForm` + single-level `Form | JSON | Diff` switcher (`2 × span 6` calm flat `#0D0D14` monospace diff panes).
 
 ---
 
