@@ -9,6 +9,7 @@ import { useI18n } from '@/i18n';
 import { countUnmutedFiringAlerts } from '@/modules/alerts';
 import { SSEContext } from '@/modules/live';
 import { useShellLiveData } from '../hooks/useShellLiveData';
+import { useSidebarExpanded } from '../hooks/useSidebarExpanded';
 import type { CommandPaletteAction, CommandPaletteEntity } from '../model/shellTypes';
 import { CommandPalette } from './CommandPalette';
 import { FloatingIconRail } from './FloatingIconRail';
@@ -75,7 +76,7 @@ function AppShellLayout({
 }: AppShellInternalProps) {
   const { t } = useI18n();
   const sseCtx = useContext(SSEContext);
-  const [flyoutExpanded, setFlyoutExpanded] = useState(false);
+  const [flyoutExpanded, setFlyoutExpanded] = useSidebarExpanded();
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const bellButtonRef = useRef<HTMLButtonElement | null>(null);
   const mobileMenuButtonRef = useRef<HTMLButtonElement | null>(null);

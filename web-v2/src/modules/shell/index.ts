@@ -2,6 +2,7 @@ export { useCommandPaletteShortcut } from './hooks/useCommandPaletteShortcut';
 export { useRouteCloseDrawer } from './hooks/useRouteCloseDrawer';
 export { useShellLiveData } from './hooks/useShellLiveData';
 export type { ShellLiveDataResult, UseShellLiveDataOptions } from './hooks/useShellLiveData';
+export { SIDEBAR_EXPANDED_STORAGE_KEY, useSidebarExpanded } from './hooks/useSidebarExpanded';
 export {
   MAIN_NAV_GROUPS,
   MOBILE_QUICK_IDS,

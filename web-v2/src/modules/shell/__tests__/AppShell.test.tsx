@@ -1,11 +1,11 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AlertEventDTO, AlertMuteDTO, IPRotationDTO } from '@/api/types';
 import { I18nProvider } from '@/i18n';
 import { NotFoundPage } from '@/pages/NotFoundPage';
-import { AppShell, CommandPalette, NAV_ITEMS } from '../index';
+import { AppShell, CommandPalette, NAV_ITEMS, SIDEBAR_EXPANDED_STORAGE_KEY } from '../index';
 
 const MOCK_ALERT: AlertEventDTO = {
   id: 42,
@@ -70,6 +70,67 @@ const MOCK_ROTATION: IPRotationDTO = {
 };
 
 describe('AppShell, NotificationsDrawer & CommandPalette', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it('expands and collapses FloatingIconRail via explicit toggle, persists to localStorage, and links Brand W to /', async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(
+      <I18nProvider initialLang="en">
+        <MemoryRouter initialEntries={['/nodes']}>
+          <AppShell
+            admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
+            sseState="live"
+            onReconnectSSE={vi.fn()}
+            onSignOut={vi.fn()}
+          >
+            <div>Nodes Body</div>
+          </AppShell>
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+
+    const sidebar = screen.getByRole('complementary', { name: 'Sidebar rail' });
+    const brandLink = within(sidebar).getByRole('link', { name: 'waygate' });
+    expect(brandLink).toHaveAttribute('href', '/');
+
+    const expandBtn = within(sidebar).getByRole('button', { name: 'Expand sidebar' });
+    expect(expandBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(sidebar.className).toContain('w-16');
+
+    await user.click(expandBtn);
+    const collapseBtn = within(sidebar).getByRole('button', { name: 'Collapse sidebar' });
+    expect(collapseBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(sidebar.className).toContain('w-[220px]');
+    expect(window.localStorage.getItem(SIDEBAR_EXPANDED_STORAGE_KEY)).toBe('true');
+
+    // Re-mounting restores expanded state from localStorage and localizes toggle label in RU
+    unmount();
+    render(
+      <I18nProvider initialLang="ru">
+        <MemoryRouter initialEntries={['/nodes']}>
+          <AppShell
+            admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
+            sseState="live"
+            onReconnectSSE={vi.fn()}
+            onSignOut={vi.fn()}
+          >
+            <div>Nodes Body</div>
+          </AppShell>
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+
+    const restoredSidebar = screen.getByRole('complementary', { name: 'Боковая панель' });
+    const ruCollapseBtn = within(restoredSidebar).getByRole('button', { name: 'Свернуть меню' });
+    expect(ruCollapseBtn).toHaveAttribute('aria-expanded', 'true');
+
+    await user.click(ruCollapseBtn);
+    const ruExpandBtn = within(restoredSidebar).getByRole('button', { name: 'Развернуть меню' });
+    expect(ruExpandBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(window.localStorage.getItem(SIDEBAR_EXPANDED_STORAGE_KEY)).toBe('false');
+  });
   it('renders FloatingIconRail (incl. /cores), TopPillNavBar with LiveStatusPill & LangSwitcher, and 5-slot mobile quick nav', async () => {
     const user = userEvent.setup();
     render(
