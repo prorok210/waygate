@@ -1,0 +1,655 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type { ConsoleMessage, Locator, Page } from '@playwright/test';
+import type { NodeDetailDTO, NodeDTO, SubscriptionListResponse } from '../../src/api/types';
+import { expectRadixSelectValue, selectRadixOption } from '../fixtures/radix-select';
+import { buildHaproxyNodePayload } from '../fixtures/test-data';
+import {
+  type ApiTestClient,
+  apiSeed,
+  assertNoSymlinksOnPath,
+  expect,
+  test,
+} from '../fixtures/waygated-harness';
+
+const R3_SCREENSHOT_DIR = process.env.WAYGATE_R3_SCREENSHOT_DIR?.trim() || '';
+
+async function injectSessionCookies(page: Page, api: ApiTestClient): Promise<void> {
+  await page.context().addCookies(api.toPlaywrightCookies());
+}
+
+function attachPageErrorGuards(page: Page): () => void {
+  const pageErrors: string[] = [];
+  const consoleErrors: string[] = [];
+
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('console', (msg: ConsoleMessage) => {
+    if (msg.type() !== 'error') return;
+    consoleErrors.push(msg.text());
+  });
+
+  return () => {
+    expect(pageErrors, `Unexpected pageerror(s): ${pageErrors.join('; ')}`).toEqual([]);
+    expect(consoleErrors, `Unexpected console.error(s): ${consoleErrors.join('; ')}`).toEqual([]);
+  };
+}
+
+async function maybeCaptureR3Screenshot(page: Page, filename: string): Promise<void> {
+  if (!R3_SCREENSHOT_DIR) return;
+  fs.mkdirSync(R3_SCREENSHOT_DIR, { recursive: true, mode: 0o700 });
+  assertNoSymlinksOnPath(R3_SCREENSHOT_DIR);
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
+  await page.screenshot({ path: path.join(R3_SCREENSHOT_DIR, filename), fullPage: false });
+}
+
+async function waitForNodeMetrics(api: ApiTestClient, nodeId: number): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const detail = await api.get<NodeDetailDTO>(`/api/v1/nodes/${nodeId}/detail`);
+        return detail.latest_metrics !== null;
+      },
+      { timeout: 20_000, intervals: [300, 500, 1_000] },
+    )
+    .toBe(true);
+}
+
+async function assertZeroDoublePlusButtons(page: Page, routeLabel: string): Promise<void> {
+  const violations = await page.evaluate(() => {
+    const issues: string[] = [];
+    for (const btn of Array.from(document.querySelectorAll('button'))) {
+      const rect = btn.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      const style = getComputedStyle(btn);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+      const text = (btn.innerText || btn.textContent || '').trim();
+      const hasSvg = btn.querySelector('svg') !== null;
+      if (/\+\s*\+/.test(text)) {
+        issues.push(`double-plus text: "${text}"`);
+      }
+      if (hasSvg && /^\+\s+\S/.test(text)) {
+        issues.push(`icon + leading plus text: "${text}"`);
+      }
+    }
+    return issues;
+  });
+
+  expect(violations, `Double-plus button violations on ${routeLabel}`).toEqual([]);
+}
+
+async function assertCenteredDialog(dialog: Locator, viewportWidth: number, label: string): Promise<void> {
+  await expect(dialog).toBeVisible();
+  const box = await dialog.boundingBox();
+  expect(box, `${label} boundingBox should exist`).not.toBeNull();
+  if (!box) return;
+  const centerX = box.x + box.width / 2;
+  expect(
+    Math.abs(centerX - viewportWidth / 2),
+    `${label} should be horizontally centered (centerX=${centerX}, viewportCenter=${viewportWidth / 2})`,
+  ).toBeLessThanOrEqual(24);
+  expect(
+    box.x + box.width,
+    `${label} should not be right-edge pinned (right=${box.x + box.width})`,
+  ).toBeLessThan(viewportWidth - 40);
+}
+
+async function assertRightSideDrawer(drawer: Locator, viewportWidth: number, label: string): Promise<void> {
+  await expect(drawer).toBeVisible();
+  const box = await drawer.boundingBox();
+  expect(box, `${label} boundingBox should exist`).not.toBeNull();
+  if (!box) return;
+  const rightEdge = box.x + box.width;
+  expect(
+    Math.abs(rightEdge - viewportWidth),
+    `${label} should be pinned to right edge (rightEdge=${rightEdge}, viewportWidth=${viewportWidth})`,
+  ).toBeLessThanOrEqual(24);
+  const centerX = box.x + box.width / 2;
+  expect(
+    Math.abs(centerX - viewportWidth / 2),
+    `${label} should not be centered (centerX=${centerX})`,
+  ).toBeGreaterThan(100);
+}
+
+test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Users, Chains Popover & Unified Dialogs', () => {
+  test.setTimeout(90_000);
+
+  test('R3.1 Zero double-+ buttons across Alerts, Users, Overview, IP Lifecycle, and Command Palette', async ({
+    api,
+    harness,
+    resetState,
+    page,
+  }) => {
+    await resetState();
+    const assertNoErrors = attachPageErrorGuards(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const node = await apiSeed.createNode(api, harness.agentAddr, {
+      name: 'eu-edge-01',
+      public_ipv4: '198.51.100.11',
+    });
+    const user = await apiSeed.createUser(api, { username: 'elena_ops', display_name: 'Elena Ops' });
+    await apiSeed.createAlertRule(api, {
+      name: 'High CPU Triage',
+      metric: 'cpu_pct',
+      operator: '>',
+      threshold: 85,
+      duration_sec: 60,
+      severity: 'warning',
+    });
+    await apiSeed.createAlertMute(api, { node_id: node.id, preset: '1h', reason: 'Maintenance window' });
+
+    await injectSessionCookies(page, api);
+
+    // Overview (seeded)
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1, name: 'Cluster Overview' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add Node', exact: true })).toBeVisible();
+    await assertZeroDoublePlusButtons(page, '/ (seeded)');
+
+    // Alerts: Events, Rules, Mutes
+    await page.goto('/alerts?tab=rules');
+    await expect(page.getByRole('heading', { level: 1, name: 'Alerts & Incident Triage' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Create Mute', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'New Rule', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'New Custom Rule', exact: true })).toBeVisible();
+    await assertZeroDoublePlusButtons(page, '/alerts?tab=rules');
+    await maybeCaptureR3Screenshot(page, 'alerts-buttons-1440.png');
+
+    await page.goto('/alerts?tab=mutes');
+    await expect(page.locator('table').getByText('Maintenance window')).toBeVisible();
+    await assertZeroDoublePlusButtons(page, '/alerts?tab=mutes');
+
+    // Users
+    await page.goto('/users');
+    await expect(page.getByRole('link', { name: user.username })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'New User', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add Subscription', exact: true })).toBeVisible();
+    await assertZeroDoublePlusButtons(page, '/users');
+
+    // IP Lifecycle
+    await page.goto('/ip-lifecycle?tab=rotations');
+    await expect(page.getByRole('heading', { level: 1, name: 'IP Health & Rotations' })).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Plan Staged Rotation', exact: true }).first(),
+    ).toBeVisible();
+    await assertZeroDoublePlusButtons(page, '/ip-lifecycle?tab=rotations');
+
+    // Command Palette quick actions contain no leading "+ "
+    await page.keyboard.press('Control+k');
+    const palette = page.getByRole('dialog', { name: 'Command palette and search' });
+    await expect(palette).toBeVisible();
+    const quickActionTexts = await palette.getByRole('option').allInnerTexts();
+    for (const optionText of quickActionTexts) {
+      expect(optionText.trim()).not.toMatch(/^\+\s+/);
+    }
+    await page.keyboard.press('Escape');
+
+    assertNoErrors();
+  });
+
+  test('R3.2 Single desktop logo and top-left sidebar toggle at 1440x900; mobile top bar brand at 390x844', async ({
+    api,
+    harness,
+    resetState,
+    page,
+  }) => {
+    await resetState();
+    const assertNoErrors = attachPageErrorGuards(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const xrayNode = await apiSeed.createNode(api, harness.agentAddr, {
+      name: 'eu-edge-01',
+      public_domain: 'eu-edge-01.example.com',
+      public_ipv4: '198.51.100.12',
+    });
+    await waitForNodeMetrics(api, xrayNode.id);
+
+    await injectSessionCookies(page, api);
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1, name: 'Cluster Overview' })).toBeVisible();
+
+    const getVisibleBrandLogos = () =>
+      page.evaluate(() =>
+        Array.from(document.querySelectorAll('a[aria-label="waygate"]'))
+          .filter((el) => {
+            const rect = el.getBoundingClientRect();
+            const style = getComputedStyle(el);
+            return (
+              rect.width > 0 && rect.height > 0 && style.display !== 'none' && style.visibility !== 'hidden'
+            );
+          })
+          .map((el) => ({
+            container: el.closest('header, aside')?.tagName.toLowerCase() ?? 'other',
+            text: (el.textContent ?? '').trim(),
+          })),
+      );
+
+    // Desktop collapsed: single visible brand link in aside showing W mark without wordmark
+    const collapsedLogos = await getVisibleBrandLogos();
+    expect(collapsedLogos).toEqual([{ container: 'aside', text: '' }]);
+
+    const rail = page.locator('aside[aria-label="Sidebar rail"]');
+    const toggleBtn = page.locator('header').getByTestId('sidebar-toggle');
+    await expect(toggleBtn).toBeVisible();
+    await expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+    await expect(rail.getByRole('button', { name: /sidebar/i })).toHaveCount(0);
+
+    // Expand via top-left toggle -> rail expands to 220px and shows "waygate" wordmark, still 1 logo total
+    await toggleBtn.click();
+    await expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
+    await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(220);
+    const expandedLogos = await getVisibleBrandLogos();
+    expect(expandedLogos).toEqual([{ container: 'aside', text: 'waygate' }]);
+
+    // Collapse cleanly
+    await toggleBtn.click();
+    await expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+    await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(64);
+
+    // Mobile 390x844: top bar shows visible brand link and responsive layout has zero overflow
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByRole('heading', { level: 1, name: 'Cluster Overview' })).toBeVisible();
+    const mobileLogos = await getVisibleBrandLogos();
+    expect(mobileLogos).toHaveLength(1);
+    expect(mobileLogos[0]?.container).toBe('header');
+
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+    await maybeCaptureR3Screenshot(page, 'overview-390.png');
+
+    assertNoErrors();
+  });
+
+  test('R3.3 Nodes uniform row hover across sticky/middle cells and Transport pills with zero managed noise', async ({
+    api,
+    harness,
+    resetState,
+    page,
+  }) => {
+    await resetState();
+    const assertNoErrors = attachPageErrorGuards(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const xrayNode = await apiSeed.createNode(api, harness.agentAddr, {
+      name: 'eu-edge-01',
+      public_domain: 'eu-edge-01.example.com',
+      public_ipv4: '198.51.100.21',
+      client_transport: 'xhttp',
+      transit_transport: 'vision',
+    });
+    const haproxyNode = await api.post<NodeDTO>(
+      '/api/v1/nodes',
+      buildHaproxyNodePayload(harness.secondaryAgentAddr, {
+        name: 'de-relay-01',
+        public_domain: 'de-relay-01.example.com',
+        public_ipv4: '198.51.100.22',
+      }),
+    );
+    await waitForNodeMetrics(api, xrayNode.id);
+    await waitForNodeMetrics(api, haproxyNode.id);
+
+    await injectSessionCookies(page, api);
+    await page.goto('/nodes');
+
+    await expect(page.getByRole('columnheader', { name: 'Transport' })).toBeVisible();
+
+    const xrayRow = page.locator('tbody tr', { hasText: xrayNode.name });
+    const haproxyRow = page.locator('tbody tr', { hasText: haproxyNode.name });
+    await expect(xrayRow.getByTestId('node-transport-client')).toContainText(/client.*xhttp/i);
+    await expect(xrayRow.getByTestId('node-transport-transit')).toContainText(/transit.*vision/i);
+    await expect(haproxyRow.getByTestId('node-transport-l4')).toContainText('L4 · passthrough');
+
+    // Zero "managed" config-mode noise anywhere on Nodes inventory
+    const mainText = await page.locator('main#main-content').innerText();
+    expect(mainText).not.toMatch(/\bmanaged\b/i);
+
+    // Record idle background color on first cell, then hover row and wait for 150ms transition to settle
+    const idleBg = await xrayRow
+      .locator('td')
+      .first()
+      .evaluate((el) => getComputedStyle(el).backgroundColor);
+
+    await xrayRow.locator('td').nth(2).hover();
+    await expect
+      .poll(
+        async () => {
+          const bgs = await xrayRow.evaluate((row) => {
+            const cells = Array.from(row.querySelectorAll('td'));
+            if (cells.length < 3) return null;
+            const first = getComputedStyle(cells[0]!).backgroundColor;
+            const middle = getComputedStyle(cells[Math.floor(cells.length / 2)]!).backgroundColor;
+            const last = getComputedStyle(cells[cells.length - 1]!).backgroundColor;
+            return { first, middle, last };
+          });
+          if (!bgs) return false;
+          return bgs.first !== idleBg && bgs.first === bgs.middle && bgs.last === bgs.middle;
+        },
+        { timeout: 3_000, intervals: [100, 150, 200] },
+      )
+      .toBe(true);
+
+    const hoveredCellBgs = await xrayRow.evaluate((row) => {
+      const cells = Array.from(row.querySelectorAll('td'));
+      return {
+        first: getComputedStyle(cells[0]!).backgroundColor,
+        middle: getComputedStyle(cells[Math.floor(cells.length / 2)]!).backgroundColor,
+        last: getComputedStyle(cells[cells.length - 1]!).backgroundColor,
+      };
+    });
+    expect(hoveredCellBgs.first).toBe(hoveredCellBgs.middle);
+    expect(hoveredCellBgs.last).toBe(hoveredCellBgs.middle);
+    expect(hoveredCellBgs.first).not.toBe('rgba(0, 0, 0, 0)');
+    expect(hoveredCellBgs.first).not.toBe(idleBg);
+
+    await maybeCaptureR3Screenshot(page, 'nodes-transport-hover-1440.png');
+    assertNoErrors();
+  });
+
+  test('R3.4 Overview Cluster Telemetry defaults to All Nodes, switches to single node, and chart SVG fills >=90% width', async ({
+    api,
+    harness,
+    mockAgent,
+    resetState,
+    page,
+  }) => {
+    await resetState();
+    const assertNoErrors = attachPageErrorGuards(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const xrayNode = await apiSeed.createNode(api, harness.agentAddr, {
+      name: 'eu-edge-01',
+      public_domain: 'eu-edge-01.example.com',
+      public_ipv4: '198.51.100.31',
+    });
+    const haproxyNode = await api.post<NodeDTO>(
+      '/api/v1/nodes',
+      buildHaproxyNodePayload(harness.secondaryAgentAddr, {
+        name: 'de-relay-01',
+        public_domain: 'de-relay-01.example.com',
+        public_ipv4: '198.51.100.32',
+      }),
+    );
+    const chain = await apiSeed.createChain(
+      api,
+      [
+        { hop_order: 0, kind: 'node', node_id: haproxyNode.id, transit_family: 'ipv4' },
+        { hop_order: 1, kind: 'node', node_id: xrayNode.id, transit_family: 'ipv4' },
+      ],
+      { name: 'eu-relay-path', label: 'DE Relay -> EU Edge', egress_mode: 'direct', entry_port: 0 },
+    );
+    const user = await apiSeed.createUser(api, { username: 'alex_ops', display_name: 'Alex Ops' });
+    const sub = await apiSeed.createSubscription(api, user.id, {
+      name: 'macbook-pro',
+      chain_ids: [chain.id],
+      traffic_limit_bytes: 536_870_912_000,
+    });
+    await mockAgent.setOptions({
+      userTraffic: [{ email: sub.xray_email, uplink_bytes: 21_474_836_480, downlink_bytes: 85_899_345_920 }],
+    });
+    await expect
+      .poll(
+        async () => {
+          const list = await api.get<SubscriptionListResponse>('/api/v1/subscriptions');
+          return (list.items.find((s) => s.id === sub.id)?.traffic_used_bytes ?? 0) > 0;
+        },
+        { timeout: 20_000, intervals: [400, 800, 1_000] },
+      )
+      .toBe(true);
+    await mockAgent.setOptions({ userTraffic: [] });
+
+    await waitForNodeMetrics(api, xrayNode.id);
+    await waitForNodeMetrics(api, haproxyNode.id);
+
+    await injectSessionCookies(page, api);
+    await page.goto('/');
+
+    const clusterSection = page.locator('section[aria-label="Cluster Telemetry"]');
+    await expect(clusterSection).toBeVisible();
+    const targetSelect = page.getByRole('combobox', { name: 'Telemetry node' });
+    await expectRadixSelectValue(targetSelect, 'all');
+    await expect(targetSelect).toContainText('All Nodes (2)');
+
+    // Wait for SVG plot to render and verify full-width ResizeObserver geometry (>=90% of card width)
+    const chartSvg = clusterSection.locator('svg[role="img"]');
+    await expect(chartSvg).toBeVisible();
+    await expect
+      .poll(async () => {
+        const [cardBox, svgBox] = await Promise.all([clusterSection.boundingBox(), chartSvg.boundingBox()]);
+        if (!cardBox || !svgBox || cardBox.width <= 0) return 0;
+        return svgBox.width / cardBox.width;
+      })
+      .toBeGreaterThanOrEqual(0.9);
+
+    const viewBoxAttr = await chartSvg.getAttribute('viewBox');
+    expect(viewBoxAttr).toBeTruthy();
+    const viewBoxWidth = Number.parseFloat((viewBoxAttr ?? '0 0 0 0').split(/\s+/)[2] ?? '0');
+    expect(viewBoxWidth).toBeGreaterThan(680);
+
+    await maybeCaptureR3Screenshot(page, 'overview-cluster-1440.png');
+
+    // Switch to specific single node -> updates heading to Node Telemetry & shows Open node link
+    await selectRadixOption(page, targetSelect, String(xrayNode.id));
+    const singleNodeSection = page.locator('section[aria-label="Node Telemetry"]');
+    await expect(singleNodeSection).toBeVisible();
+    await expect(singleNodeSection.getByRole('link', { name: 'Open node' })).toHaveAttribute(
+      'href',
+      `/nodes/${xrayNode.id}?tab=overview`,
+    );
+
+    const singleSvg = singleNodeSection.locator('svg[role="img"]');
+    await expect(singleSvg).toBeVisible();
+    const [singleCardBox, singleSvgBox] = await Promise.all([
+      singleNodeSection.boundingBox(),
+      singleSvg.boundingBox(),
+    ]);
+    expect(singleCardBox).not.toBeNull();
+    expect(singleSvgBox).not.toBeNull();
+    expect(singleSvgBox!.width / singleCardBox!.width).toBeGreaterThanOrEqual(0.9);
+
+    // Switch back to All Nodes
+    await selectRadixOption(page, targetSelect, 'all');
+    await expect(clusterSection).toBeVisible();
+    assertNoErrors();
+  });
+
+  test('R3.5 Users page has single New User CTA, zero expand chevrons, and row click opens /users/:id', async ({
+    api,
+    harness,
+    mockAgent,
+    resetState,
+    page,
+  }) => {
+    await resetState();
+    const assertNoErrors = attachPageErrorGuards(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const node = await apiSeed.createNode(api, harness.agentAddr, { name: 'eu-edge-01' });
+    const chain = await apiSeed.createChain(
+      api,
+      [{ hop_order: 0, kind: 'node', node_id: node.id, transit_family: 'ipv4' }],
+      { name: 'eu-direct-chain', egress_mode: 'direct', entry_port: 0 },
+    );
+    const activeUser = await apiSeed.createUser(api, {
+      username: 'elena_ops',
+      display_name: 'Elena Ops',
+      telegram_id: '@elena_ops',
+    });
+    await apiSeed.createUser(api, {
+      username: 'mark_standby',
+      display_name: 'Mark Standby',
+      status: 'disabled',
+    });
+    const sub = await apiSeed.createSubscription(api, activeUser.id, {
+      name: 'macbook-pro',
+      chain_ids: [chain.id],
+      traffic_limit_bytes: 214_748_364_800,
+    });
+    await mockAgent.setOptions({ userOnlineIps: [{ email: sub.xray_email, ip: '198.51.100.72' }] });
+    await expect
+      .poll(
+        async () => {
+          const list = await api.get<SubscriptionListResponse>('/api/v1/subscriptions');
+          return list.items.find((s) => s.id === sub.id)?.connected_ip === '198.51.100.72';
+        },
+        { timeout: 20_000, intervals: [400, 800, 1_000] },
+      )
+      .toBe(true);
+
+    await injectSessionCookies(page, api);
+    await page.goto('/users');
+
+    // Only 1 create-user CTA visible, zero inline expand chevrons
+    await expect(page.getByRole('button', { name: /New User|Add User/i })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'New User', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Expand details' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Collapse details' })).toHaveCount(0);
+
+    await maybeCaptureR3Screenshot(page, 'users-clean-1440.png');
+
+    // Row click navigates directly to /users/:id
+    await page.locator('tbody tr', { hasText: activeUser.username }).click();
+    await expect(page).toHaveURL(new RegExp(`/users/${activeUser.id}$`));
+    await expect(page.getByRole('heading', { level: 1, name: activeUser.username })).toBeVisible();
+    assertNoErrors();
+  });
+
+  test('R3.6 Subscriptions N chains badge hover/focus popover lists bound chains and navigates to /chains/:id', async ({
+    api,
+    harness,
+    resetState,
+    page,
+  }) => {
+    await resetState();
+    const assertNoErrors = attachPageErrorGuards(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const xrayNode = await apiSeed.createNode(api, harness.agentAddr, { name: 'eu-edge-01' });
+    const haproxyNode = await api.post<NodeDTO>(
+      '/api/v1/nodes',
+      buildHaproxyNodePayload(harness.secondaryAgentAddr, { name: 'de-relay-01' }),
+    );
+    const chainA = await apiSeed.createChain(
+      api,
+      [
+        { hop_order: 0, kind: 'node', node_id: haproxyNode.id, transit_family: 'ipv4' },
+        { hop_order: 1, kind: 'node', node_id: xrayNode.id, transit_family: 'ipv4' },
+      ],
+      { name: 'eu-relay-path', label: 'DE -> EU', egress_mode: 'direct', entry_port: 0 },
+    );
+    const chainB = await apiSeed.createChain(
+      api,
+      [{ hop_order: 0, kind: 'node', node_id: xrayNode.id, transit_family: 'ipv4' }],
+      { name: 'eu-direct-fast', label: 'Direct EU', egress_mode: 'direct', entry_port: 10443 },
+    );
+    const user = await apiSeed.createUser(api, { username: 'elena_ops', display_name: 'Elena Ops' });
+    await apiSeed.createSubscription(api, user.id, {
+      name: 'macbook-pro',
+      chain_ids: [chainA.id, chainB.id],
+      traffic_limit_bytes: 536_870_912_000,
+    });
+
+    await injectSessionCookies(page, api);
+    await page.goto('/subscriptions');
+
+    const subRow = page.locator('tbody tr', { hasText: 'macbook-pro' });
+    const chainsTrigger = subRow.getByTestId('subscription-chains-trigger');
+    await expect(chainsTrigger).toBeVisible();
+    await expect(chainsTrigger).toContainText('2 chains');
+
+    // Hover over chains badge pill -> popover opens listing both chains with links
+    await chainsTrigger.hover();
+    const popover = page.getByTestId('subscription-chains-popover');
+    await expect(popover).toBeVisible();
+    await expect(popover.getByRole('link', { name: new RegExp(chainA.name) })).toHaveAttribute(
+      'href',
+      `/chains/${chainA.id}`,
+    );
+    await expect(popover.getByRole('link', { name: new RegExp(chainB.name) })).toHaveAttribute(
+      'href',
+      `/chains/${chainB.id}`,
+    );
+
+    await maybeCaptureR3Screenshot(page, 'subscriptions-chains-hover-1440.png');
+
+    // Click bound chain link inside popover -> navigates to /chains/:id
+    await popover.getByRole('link', { name: new RegExp(chainA.name) }).click();
+    await expect(page).toHaveURL(new RegExp(`/chains/${chainA.id}$`));
+    await expect(page.getByTestId('chain-canvas-section')).toBeVisible();
+    assertNoErrors();
+  });
+
+  test('R3.7 Unified centered Dialogs for all create forms vs right-side Drawers for Notifications & Delivery', async ({
+    api,
+    harness,
+    resetState,
+    page,
+  }) => {
+    await resetState();
+    const assertNoErrors = attachPageErrorGuards(page);
+    const viewportWidth = 1440;
+    await page.setViewportSize({ width: viewportWidth, height: 900 });
+
+    const seeded = await apiSeed.seedClusterBaseline(api, harness.agentAddr);
+    await injectSessionCookies(page, api);
+
+    // 1. Add Node -> centered Dialog
+    await page.goto('/nodes');
+    await page.getByRole('button', { name: 'Add Node', exact: true }).first().click();
+    await assertCenteredDialog(page.getByRole('dialog'), viewportWidth, 'Add Node Dialog');
+    await maybeCaptureR3Screenshot(page, 'add-node-dialog-1440.png');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
+
+    // 2. New User -> centered Dialog
+    await page.goto('/users');
+    await page.getByRole('button', { name: 'New User', exact: true }).click();
+    await assertCenteredDialog(page.getByRole('dialog'), viewportWidth, 'New User Dialog');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
+
+    // 3. New Subscription -> centered Dialog
+    await page.goto('/subscriptions');
+    await page.getByRole('button', { name: 'New Subscription', exact: true }).first().click();
+    await assertCenteredDialog(page.getByRole('dialog'), viewportWidth, 'New Subscription Dialog');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
+
+    // 4. New Rule -> centered Dialog
+    await page.goto('/alerts?tab=rules');
+    await page.getByRole('button', { name: 'New Rule', exact: true }).click();
+    await assertCenteredDialog(page.getByRole('dialog'), viewportWidth, 'New Rule Dialog');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
+
+    // 5. Create Admin -> centered Dialog
+    await page.goto('/settings/admins');
+    await page.getByRole('button', { name: 'Add Admin', exact: true }).first().click();
+    await assertCenteredDialog(page.getByRole('dialog'), viewportWidth, 'Create Admin Dialog');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
+
+    // 6. NotificationsCenter -> remains right-side Drawer
+    await page.locator('button[aria-controls="notifications-center"]').click();
+    await assertRightSideDrawer(
+      page.locator('#notifications-center'),
+      viewportWidth,
+      'NotificationsCenter Drawer',
+    );
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#notifications-center')).toBeHidden();
+
+    // 7. Subscription Delivery & QR -> remains right-side Drawer
+    await page.goto('/subscriptions');
+    await page
+      .locator('tbody tr', { hasText: seeded.subscription.name })
+      .getByRole('button', { name: 'Delivery & QR' })
+      .click();
+    await assertRightSideDrawer(page.getByRole('dialog'), viewportWidth, 'Subscription Delivery Drawer');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
+
+    assertNoErrors();
+  });
+});

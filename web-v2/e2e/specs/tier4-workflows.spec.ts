@@ -197,8 +197,9 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     await page.getByRole('button', { name: 'Create User' }).click();
     await expect(page.getByText('User created')).toBeVisible();
 
-    await page.locator('tr', { hasText: username }).getByRole('button', { name: 'Expand details' }).click();
-    await page.getByRole('button', { name: 'Delivery & QR' }).click();
+    await page.locator('tr', { hasText: username }).click();
+    await expect(page).toHaveURL(/\/users\/\d+$/);
+    await page.locator('table').getByRole('button', { name: 'Delivery & QR' }).click();
     const qrImg = page.locator(`img[alt="Subscription QR code for ${username} / primary-device"]`);
     await expect(qrImg).toBeVisible();
     const qrOk = await qrImg.evaluate(
@@ -376,9 +377,10 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     await page.getByRole('button', { name: 'Create User' }).click();
     await expect(page.getByText('User created')).toBeVisible();
 
-    // Expand accordion and open Delivery Drawer
-    await page.locator('tr', { hasText: username }).getByRole('button', { name: 'Expand details' }).click();
-    await expect(page.locator('table').getByText(`Subscriptions for ${username}`)).toBeVisible();
+    // Open User Detail via row click and open Delivery Drawer
+    await page.locator('tr', { hasText: username }).click();
+    await expect(page).toHaveURL(/\/users\/\d+$/);
+    await expect(page.locator('table').getByText('workstation', { exact: true })).toBeVisible();
     await page.locator('table').getByRole('button', { name: 'Delivery & QR' }).click();
 
     const usersList = await api.get<{ items: Array<{ id: number; username: string }> }>('/api/v1/users');
@@ -392,7 +394,7 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     expect((await page.request.get(`${harness.subUrl}${oldPath}?format=vless`)).status()).toBe(200);
 
     // Rotate token inside Delivery Drawer
-    await page.getByRole('button', { name: 'Rotate Token' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Rotate Token' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Rotate Token' }).click();
     await expect(page.getByText('Subscription token rotated')).toBeVisible();
 
@@ -413,8 +415,8 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     const afterClear = await api.get<UserDetailDTO>(`/api/v1/users/${createdUser.id}`);
     expect(afterClear.subscriptions[0]?.expire_at).toBeNull();
 
-    // Navigate to User Detail (S09) -> Disable User -> verify sub_listen blocked -> Re-enable -> Reset Traffic
-    await page.goto(`/users/${createdUser.id}`);
+    // Reload User Detail (S09) -> Disable User -> verify sub_listen blocked -> Re-enable -> Reset Traffic
+    await page.reload();
     await page.getByRole('button', { name: 'Disable User' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Disable User' }).click();
     await expect(page.getByText('User disabled')).toBeVisible();
@@ -446,7 +448,7 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
 
     // Create custom rule (duration_sec: 0)
     await page.locator('#alerts-tab-rules').click();
-    await page.getByRole('button', { name: '+ New Custom Rule' }).first().click();
+    await page.getByRole('button', { name: 'New Custom Rule', exact: true }).first().click();
     await page.locator('#rule-name').fill(ruleName);
     await selectRadixOption(page, page.locator('#rule-metric'), 'cpu_pct');
     await selectRadixOption(page, page.locator('#rule-operator'), '>');
@@ -526,7 +528,7 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     await page.getByRole('button', { name: 'Run IP Checks' }).first().click();
     await expect(page.getByText('IP checks completed')).toBeVisible();
 
-    await page.getByRole('button', { name: '+ Plan Staged Rotation' }).click();
+    await page.getByRole('button', { name: 'Plan Staged Rotation', exact: true }).first().click();
     await selectRadixOption(page, page.locator('#plan-node-id'), String(node.id));
     await page.locator('#plan-new-ipv4').fill(RFC_ROTATION_TARGETS.newIpv4);
     await page.getByRole('button', { name: 'Create Rotation Plan' }).click();

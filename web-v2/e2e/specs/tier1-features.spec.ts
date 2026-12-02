@@ -452,7 +452,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(
         page.getByRole('region', { name: 'Live Fleet Health' }).getByText('No nodes registered yet'),
       ).toBeVisible();
-      await expect(page.getByRole('button', { name: '+ Add Node' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Add Node', exact: true }).first()).toBeVisible();
       await expect(page.getByRole('button', { name: 'Configure Providers' })).toBeVisible();
       assertNoErrors();
     });
@@ -509,7 +509,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/`);
-      const rangeGroup = page.getByRole('radiogroup', { name: 'Node Telemetry time range' });
+      const rangeGroup = page.getByRole('radiogroup', { name: 'Cluster Telemetry time range' });
       const responsePromise = page.waitForResponse(
         (res) => res.url().includes('/api/v1/metrics/timeseries') && res.url().includes('range=24h'),
       );
@@ -1775,7 +1775,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S08.3 clicking expand chevron expands lazy UserSubscriptionsAccordion while row click navigates to detail', async ({
+    test('S08.3 clicking user row navigates directly to /users/:id with zero inline expand chevrons', async ({
       page,
       api,
       harness,
@@ -1785,40 +1785,39 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/users`);
-      await page
-        .locator('tr', { hasText: seeded.user.username })
-        .getByRole('button', { name: 'Expand details' })
-        .click();
-      await expect(
-        page.locator('table').getByText(`Subscriptions for ${seeded.user.username}`),
-      ).toBeVisible();
-      await expect(page.locator('table').getByText(seeded.subscription.name)).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Expand details' })).toHaveCount(0);
+      await page.locator('tr', { hasText: seeded.user.username }).click();
+      await expect(page).toHaveURL(new RegExp(`/users/${seeded.user.id}$`));
+      await expect(page.locator('table').getByText(seeded.subscription.name, { exact: true })).toBeVisible();
       assertNoErrors();
     });
 
-    test('S08.4 creates additional subscription directly from expanded accordion', async ({
+    test('S08.4 creates additional subscription directly from inline Add Subscription row action', async ({
       page,
       api,
       harness,
     }) => {
       const assertNoErrors = attachPageErrorGuards(page);
-      const user = await apiSeed.createUser(api, { username: 'accordion-owner' });
+      const user = await apiSeed.createUser(api, { username: 'row-action-owner' });
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/users`);
       await page
         .locator('tr', { hasText: user.username })
-        .getByRole('button', { name: 'Expand details' })
+        .getByRole('button', { name: 'Add Subscription' })
         .click();
-      await page.getByRole('button', { name: `Add Subscription for ${user.username}` }).click();
 
       await page.locator('#sub-name').fill('tablet');
       await page.getByRole('button', { name: 'Create Subscription' }).click();
-      await expect(page.locator('table').getByText('tablet')).toBeVisible();
+      await expect(page.locator('tr', { hasText: user.username })).toContainText('1 / 1 active');
+
+      await page.locator('tr', { hasText: user.username }).click();
+      await expect(page).toHaveURL(new RegExp(`/users/${user.id}$`));
+      await expect(page.locator('table').getByText('tablet', { exact: true })).toBeVisible();
       assertNoErrors();
     });
 
-    test('S08.5 quick Rotate Token and Delivery / QR work inside expanded accordion', async ({
+    test('S08.5 quick Rotate Token and Delivery / QR work on User Detail owned subscriptions table', async ({
       page,
       api,
       harness,
@@ -1828,10 +1827,8 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/users`);
-      await page
-        .locator('tr', { hasText: seeded.user.username })
-        .getByRole('button', { name: 'Expand details' })
-        .click();
+      await page.locator('tr', { hasText: seeded.user.username }).click();
+      await expect(page).toHaveURL(new RegExp(`/users/${seeded.user.id}$`));
       await page.locator('table').getByRole('button', { name: 'Rotate Token' }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Rotate Token' }).click();
       await expect(page.getByText('Subscription token rotated')).toBeVisible();
@@ -1843,7 +1840,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S08.6 deep-link /users?expanded=:id auto-expands accordion on initial load', async ({
+    test('S08.6 direct /users/:id deep-link loads owned subscriptions cleanly while /users renders single New User CTA', async ({
       page,
       api,
       harness,
@@ -1852,11 +1849,13 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       const seeded = await apiSeed.seedClusterBaseline(api, harness.agentAddr);
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${harness.baseURL}/users?expanded=${seeded.user.id}`);
-      await expect(
-        page.locator('table').getByText(`Subscriptions for ${seeded.user.username}`),
-      ).toBeVisible();
-      await expect(page.locator('table').getByText(seeded.subscription.name)).toBeVisible();
+      await page.goto(`${harness.baseURL}/users`);
+      await expect(page.getByRole('button', { name: /New User|Add User/ })).toHaveCount(1);
+      await expect(page.getByRole('button', { name: 'Expand details' })).toHaveCount(0);
+
+      await page.goto(`${harness.baseURL}/users/${seeded.user.id}`);
+      await expect(page.getByRole('heading', { level: 1, name: seeded.user.username })).toBeVisible();
+      await expect(page.locator('table').getByText(seeded.subscription.name, { exact: true })).toBeVisible();
       assertNoErrors();
     });
   });
@@ -2139,7 +2138,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/alerts?tab=rules`);
-      await page.getByRole('button', { name: '+ New Custom Rule' }).first().click();
+      await page.getByRole('button', { name: 'New Custom Rule', exact: true }).first().click();
 
       const ruleName = uniqueSuffix('custom-cpu');
       await page.locator('#rule-name').fill(ruleName);
@@ -2181,10 +2180,10 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/alerts?tab=mutes`);
-      await page.getByRole('button', { name: '+ Create Mute' }).first().click();
+      await page.getByRole('button', { name: 'Create Mute', exact: true }).first().click();
       await selectRadixOption(page, page.locator('#mute-rule-id'), String(firstRule.id));
       await page.getByRole('radio', { name: '1h' }).click();
-      await page.getByRole('button', { name: 'Create Mute', exact: true }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Create Mute', exact: true }).click();
 
       await expect(page.getByText('Alert mute created')).toBeVisible();
       const row = page.locator('tr', { hasText: firstRule.name }).first();
@@ -2259,7 +2258,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S12.3 + Plan Staged Rotation creates Planned rotation with 198.51.100.20', async ({
+    test('S12.3 Plan Staged Rotation creates Planned rotation with 198.51.100.20', async ({
       page,
       api,
       harness,
@@ -2270,7 +2269,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/ip-lifecycle?tab=rotations`);
-      await page.getByRole('button', { name: '+ Plan Staged Rotation' }).first().click();
+      await page.getByRole('button', { name: 'Plan Staged Rotation', exact: true }).first().click();
 
       await selectRadixOption(page, page.locator('#plan-node-id'), String(node.id));
       await selectRadixOption(page, page.locator('#plan-provider-id'), String(vmProv.id));

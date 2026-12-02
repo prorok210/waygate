@@ -192,7 +192,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       expect(audit.items.some((e) => e.target_kind === 'chain')).toBe(true);
     });
 
-    test('T3-03: User + Subscription -> Expandable Accordion -> Delivery QR & 5 Formats -> direct sub_listen', async ({
+    test('T3-03: User + Subscription -> User Detail -> Delivery QR & 5 Formats -> direct sub_listen', async ({
       api,
       harness,
       page,
@@ -201,11 +201,9 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await injectSessionCookies(page, api);
       await page.goto('/users');
 
-      await page
-        .locator('tr', { hasText: seed.user.username })
-        .getByRole('button', { name: 'Expand details' })
-        .click();
-      await expect(page.locator('table').getByText(`Subscriptions for ${seed.user.username}`)).toBeVisible();
+      await page.locator('tr', { hasText: seed.user.username }).click();
+      await expect(page).toHaveURL(new RegExp(`/users/${seed.user.id}$`));
+      await expect(page.locator('table').getByText(seed.subscription.name, { exact: true })).toBeVisible();
 
       await page.locator('table').getByRole('button', { name: 'Delivery & QR' }).click();
       const qrImg = page.locator(
@@ -438,7 +436,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await injectSessionCookies(page, api);
       await page.goto(`${isolated.baseURL}/ip-lifecycle`);
 
-      await page.getByRole('button', { name: '+ Plan Staged Rotation' }).click();
+      await page.getByRole('button', { name: 'Plan Staged Rotation', exact: true }).first().click();
       await selectRadixOption(page, page.locator('#plan-node-id'), String(node.id));
       await selectRadixOption(page, page.locator('#plan-provider-id'), String(ipProvider.id));
       await selectRadixOption(page, page.locator('#plan-dns-provider-id'), String(dnsProvider.id));
@@ -525,7 +523,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await injectSessionCookies(page, api);
       await page.goto('/alerts');
       await page.locator('#alerts-tab-rules').click();
-      await page.getByRole('button', { name: '+ New Custom Rule' }).first().click();
+      await page.getByRole('button', { name: 'New Custom Rule', exact: true }).first().click();
 
       await page.locator('#rule-name').fill(ruleName);
       await selectRadixOption(page, page.locator('#rule-metric'), 'cpu_pct');
@@ -651,7 +649,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await ruleRow.getByRole('button', { name: 'Disable' }).click();
       await expect(ruleRow).toContainText('Disabled');
 
-      await page.getByRole('button', { name: '+ Create Mute' }).first().click();
+      await page.getByRole('button', { name: 'Create Mute', exact: true }).first().click();
       await selectRadixOption(page, page.locator('#mute-rule-id'), String(rule.id));
       await selectRadixOption(page, page.locator('#mute-node-id'), String(node.id));
       await page
@@ -659,7 +657,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
         .getByRole('radio', { name: '24h' })
         .click();
       await page.locator('#mute-reason').fill('Planned maintenance window');
-      await page.getByRole('button', { name: 'Create Mute' }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Create Mute', exact: true }).click();
 
       await page.locator('#alerts-tab-mutes').click();
       await expect(page.locator('table').getByText('Planned maintenance window')).toBeVisible();
