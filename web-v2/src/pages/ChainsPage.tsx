@@ -124,7 +124,6 @@ export function ChainsPage() {
   return (
     <div className="flex flex-col gap-5">
       <SubHeaderStrip
-        breadcrumbs={[{ label: t('chains.breadcrumbSection') }, { label: t('chains.breadcrumbPage') }]}
         title={t('chains.title')}
         freshness={freshnessLabel}
         actions={

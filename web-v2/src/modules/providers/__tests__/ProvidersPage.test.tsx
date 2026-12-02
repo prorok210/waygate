@@ -23,7 +23,10 @@ describe('ProvidersPage (S13)', () => {
 
     renderWithProviders(<ProvidersPage />, { initialEntries: ['/providers'] });
 
-    expect(await screen.findByRole('link', { name: 'Providers' })).toHaveAttribute('aria-current', 'page');
+    expect(await screen.findByRole('heading', { name: 'Cloud & DNS Providers' })).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Infrastructure views' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).not.toBeInTheDocument();
+
     expect((await screen.findAllByText('api_token')).length).toBeGreaterThan(0);
     expect(screen.getAllByText('1 node(s)').length).toBeGreaterThan(0);
     expect(screen.getByTestId('provider-mobile-card-1')).toBeInTheDocument();

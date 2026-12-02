@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
@@ -13,6 +13,7 @@ import {
   KPICard,
   SegmentedQuotaBar,
   StatusBadge,
+  SubHeaderStrip,
   ToastProvider,
   useToast,
 } from '..';
@@ -404,5 +405,29 @@ describe('Icons & UI Primitives', () => {
     expect(screen.getAllByText('Node Sync Warning')).toHaveLength(1);
     expect(screen.queryByText('First warning payload')).not.toBeInTheDocument();
     expect(screen.getByText('Updated warning payload')).toBeInTheDocument();
+  });
+
+  it('renders SubHeaderStrip breadcrumbs only when provided (detail pages) and omits them on top-level pages', () => {
+    const { rerender } = render(
+      <MemoryRouter>
+        <SubHeaderStrip title="Cluster Nodes" freshness="2 online" />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole('heading', { name: 'Cluster Nodes' })).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).not.toBeInTheDocument();
+
+    rerender(
+      <MemoryRouter>
+        <SubHeaderStrip
+          breadcrumbs={[{ label: 'Nodes', to: '/nodes' }, { label: 'edge-eu-01' }]}
+          title="edge-eu-01"
+        />
+      </MemoryRouter>,
+    );
+
+    const crumbNav = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    expect(within(crumbNav).getByRole('link', { name: 'Nodes' })).toHaveAttribute('href', '/nodes');
+    expect(within(crumbNav).getByText('edge-eu-01')).toBeInTheDocument();
   });
 });

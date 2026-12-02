@@ -170,7 +170,8 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     expect(within(mobileQuickNav).getByRole('link', { name: 'Alerts' })).toBeInTheDocument();
     expect(within(mobileQuickNav).getByRole('button', { name: 'More' })).toBeInTheDocument();
 
-    expect(screen.getByText('Overview · Cluster Overview')).toBeInTheDocument();
+    // TopPillNavBar omits the duplicate active-section pill while keeping Logo, Search, Rotation chip, SSE, Lang, Bell, Admin
+    expect(screen.queryByText('Overview · Cluster Overview')).not.toBeInTheDocument();
     expect(screen.getByText('Rot #14 · Verifying')).toBeInTheDocument();
     expect(screen.getByText('Live')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Notifications: 1 active' })).toBeInTheDocument();
@@ -178,7 +179,8 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     // LangSwitcher toggles EN -> RU live
     const ruRadio = screen.getByRole('radio', { name: 'Русский' });
     await user.click(ruRadio);
-    expect(screen.getByText('Обзор · Состояние кластера')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Уведомления: 1 активных' })).toBeInTheDocument();
+    expect(screen.queryByText('Обзор · Состояние кластера')).not.toBeInTheDocument();
   });
 
   it('excludes muted firing alerts from Bell count and renders Muted until badge inside NotificationsDrawer', async () => {

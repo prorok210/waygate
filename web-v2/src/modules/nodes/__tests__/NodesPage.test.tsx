@@ -17,7 +17,7 @@ describe('NodesPage (S04)', () => {
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: [makeChain()] });
   });
 
-  it('renders InfraSubContext, Pending First Poll, Core badges without L4 text, and filters', async () => {
+  it('renders clean SubHeaderStrip (without duplicate InfraSubContext), Pending First Poll, Core badges without L4 text, and filters', async () => {
     const user = userEvent.setup();
     const nodes = [
       makeNode({ id: 1, name: 'edge-eu-01', core_type: 'xray', last_seen_at: null, enabled: true }),
@@ -36,10 +36,9 @@ describe('NodesPage (S04)', () => {
     const { wrapper } = renderWithProviders(<NodesPage />);
     render(wrapper);
 
-    expect(await screen.findByRole('link', { name: 'Nodes' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('link', { name: 'Cores' })).toHaveAttribute('href', '/cores');
-    expect(screen.getByRole('link', { name: 'Gateways' })).toHaveAttribute('href', '/gateways');
-    expect(screen.getByRole('link', { name: 'Providers' })).toHaveAttribute('href', '/providers');
+    expect(await screen.findByRole('heading', { name: 'Cluster Nodes' })).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Infrastructure views' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Cores' })).not.toBeInTheDocument();
 
     expect(await screen.findAllByText('Pending First Poll')).not.toHaveLength(0);
     expect(screen.getAllByText('HAProxy').length).toBeGreaterThan(0);

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { ChainDTO, GatewayDTO, UpstreamProtocol } from '@/api/types';
-import { Button, ConfirmDialog, Plus, useToast } from '@/common/ui';
+import { Button, ConfirmDialog, Plus, SubHeaderStrip, useToast } from '@/common/ui';
 import type { BlockingItemLink } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
@@ -13,7 +13,6 @@ import {
   useDeleteGatewayMutation,
 } from '@/modules/gateways';
 import { nodesQueries } from '@/modules/nodes';
-import { InfraSubContext } from '@/modules/shell';
 
 function findBlockingChainsForGateway(
   chains: ChainDTO[],
@@ -105,9 +104,7 @@ export function GatewaysPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <InfraSubContext
-        active="gateways"
-        breadcrumbs={[{ label: t('nav.infrastructure') }, { label: t('nav.gateways') }]}
+      <SubHeaderStrip
         title={t('gateways.title')}
         freshness={t('gateways.freshness', { count: allGateways.length })}
         actions={

@@ -219,7 +219,6 @@ export function AuditPage() {
   return (
     <div className="flex flex-col gap-5">
       <SubHeaderStrip
-        breadcrumbs={[{ label: t('audit.breadcrumbSection') }, { label: t('audit.title') }]}
         title={t('audit.title')}
         freshness={
           visibleItems.length > 0

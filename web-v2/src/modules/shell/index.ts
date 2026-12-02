@@ -20,8 +20,6 @@ export { CommandPalette } from './ui/CommandPalette';
 export type { CommandPaletteProps } from './ui/CommandPalette';
 export { FloatingIconRail } from './ui/FloatingIconRail';
 export type { FloatingIconRailProps } from './ui/FloatingIconRail';
-export { InfraSubContext } from './ui/InfraSubContext';
-export type { InfraSection, InfraSubContextProps } from './ui/InfraSubContext';
 export { NotificationsCenter, NotificationsDrawer } from './ui/NotificationsDrawer';
 export type {
   NotificationsCenterProps,

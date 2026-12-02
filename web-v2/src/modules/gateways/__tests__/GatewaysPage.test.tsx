@@ -119,7 +119,8 @@ describe('GatewaysPage (S07)', () => {
 
     renderWithProviders(<GatewaysPage />, { initialEntries: ['/gateways'] });
 
-    expect(await screen.findByRole('link', { name: 'Gateways' })).toHaveAttribute('aria-current', 'page');
+    expect(await screen.findByRole('heading', { name: 'External Gateways' })).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Infrastructure views' })).not.toBeInTheDocument();
     expect((await screen.findAllByText('Not Probed')).length).toBeGreaterThanOrEqual(7);
     expect(screen.getAllByText('VLESS').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Shadowsocks (SS)').length).toBeGreaterThan(0);

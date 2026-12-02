@@ -1,9 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
-import { Button, ConfirmDialog, Plus } from '@/common/ui';
+import { Button, ConfirmDialog, Plus, SubHeaderStrip } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
 import { AddNodeDrawer, NodesTable, useNodesInventory } from '@/modules/nodes';
-import { InfraSubContext } from '@/modules/shell';
 
 export function NodesPage() {
   const { t } = useI18n();
@@ -24,9 +23,7 @@ export function NodesPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <InfraSubContext
-        active="nodes"
-        breadcrumbs={[{ label: t('nodes.breadcrumbInfra') }, { label: t('nodes.title') }]}
+      <SubHeaderStrip
         title={t('nodes.title')}
         freshness={freshness}
         actions={

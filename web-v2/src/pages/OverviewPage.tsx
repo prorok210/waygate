@@ -36,7 +36,6 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
   return (
     <div className="flex flex-col gap-5">
       <SubHeaderStrip
-        breadcrumbs={[{ label: t('overview.breadcrumbSection') }, { label: t('overview.title') }]}
         title={t('overview.title')}
         freshness={t('overview.updatedAt', {
           time: formatUtcTime(state.freshTs, true),

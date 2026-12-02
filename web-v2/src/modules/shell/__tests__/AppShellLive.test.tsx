@@ -159,7 +159,7 @@ describe('AppShell live wiring', () => {
       </QueryClientProvider>,
     );
 
-    expect(screen.getByText('Infrastructure · Node Detail')).toBeInTheDocument();
+    expect(screen.queryByText('Infrastructure · Node Detail')).not.toBeInTheDocument();
     const railNav = screen.getByRole('navigation', { name: 'Primary rail navigation' });
     expect(within(railNav).getByRole('link', { name: 'Nodes' })).toHaveAttribute('aria-current', 'page');
 
@@ -382,7 +382,7 @@ describe('AppShell live wiring', () => {
       </QueryClientProvider>,
     );
 
-    expect(screen.getByText('Waygate · Page Not Found')).toBeInTheDocument();
+    expect(screen.queryByText('Waygate · Page Not Found')).not.toBeInTheDocument();
 
     // Wait for firing alert query to resolve so alerts dot is visible in mobile drawer
     await screen.findByRole('button', { name: 'Notifications: 1 active' });
