@@ -1,7 +1,13 @@
 import type { SubscriptionDTO } from '@/api/types';
 import { BentoDrillButton, Button, Copy, Refresh, Skeleton, StatusBadge } from '@/common/ui';
 import { useI18n, useStatusLabel } from '@/i18n';
-import { formatBytesGiBNumber, formatDateShortUTC, formatLimitDisplay } from '../model/formatters';
+import {
+  extractSubscriptionOnlineIps,
+  formatBytesGiBNumber,
+  formatDateShortUTC,
+  formatLimitDisplay,
+} from '../model/formatters';
+import { OnlineIpsList } from './OnlineIpsList';
 import { QuotaDisplay } from './QuotaDisplay';
 
 export interface SubscriptionDeliveryHeroProps {
@@ -36,6 +42,7 @@ export function SubscriptionDeliveryHero({
   const isUnlimited = sub.traffic_limit_bytes <= 0;
   const resetText = t(`subscriptions.resetStrategies.${sub.traffic_reset_strategy}`);
   const expiryText = formatDateShortUTC(sub.expire_at, t('common.never'));
+  const onlineIps = extractSubscriptionOnlineIps(sub);
 
   return (
     <section
@@ -121,6 +128,11 @@ export function SubscriptionDeliveryHero({
               </div>
             )}
           </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line-hairline bg-input px-3 py-2">
+          <span className="type-meta text-fg-muted">{t('subscriptions.columns.onlineIps')}</span>
+          <OnlineIpsList ips={onlineIps} />
         </div>
 
         <div className="flex flex-col gap-2.5">

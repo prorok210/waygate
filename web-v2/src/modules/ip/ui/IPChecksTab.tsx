@@ -1,7 +1,16 @@
 import type { IPCheckDTO, NodeDTO } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
-import { DataTable, EmptyState, Probe, Select, StatusBadge, TwoLineEntityCell } from '@/common/ui';
-import type { DataTableColumn } from '@/common/ui';
+import {
+  Button,
+  DataTable,
+  EmptyState,
+  Probe,
+  Select,
+  StatusBadge,
+  TextInput,
+  TwoLineEntityCell,
+} from '@/common/ui';
+import type { DataTableColumn, SelectOption } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
 import { CHECK_LIMIT_OPTIONS } from '../model/ipUtils';
 import type { CheckLimit, CheckOkFilter } from '../model/ipUtils';
@@ -14,9 +23,11 @@ export interface IPChecksTabProps {
   onRetry: () => void;
   nodeIdFilter: number | undefined;
   checkOkFilter: CheckOkFilter;
+  search: string;
   checkLimit: CheckLimit;
   onNodeFilterChange: (nextNodeId: string) => void;
   onOkFilterChange: (next: CheckOkFilter) => void;
+  onSearchChange: (next: string) => void;
   onLimitChange: (next: CheckLimit) => void;
   onRunChecks: () => void;
   onClearFilters: () => void;
@@ -30,15 +41,32 @@ export function IPChecksTab({
   onRetry,
   nodeIdFilter,
   checkOkFilter,
+  search,
   checkLimit,
   onNodeFilterChange,
   onOkFilterChange,
+  onSearchChange,
   onLimitChange,
   onRunChecks,
   onClearFilters,
 }: IPChecksTabProps) {
   const { t } = useI18n();
   const tableLabels = useDataTableLabels();
+  const isFiltered = Boolean(nodeIdFilter) || checkOkFilter !== 'all' || search.trim() !== '';
+
+  const nodeOptions: SelectOption[] = [
+    { value: '', label: t('ip.checks.filterNodeAll') },
+    ...nodes.map((n) => ({ value: String(n.id), label: n.name })),
+  ];
+  const okOptions: SelectOption[] = [
+    { value: 'all', label: t('ip.checks.filterOkAll') },
+    { value: 'ok', label: t('ip.checks.statusReachable') },
+    { value: 'failed', label: t('ip.checks.statusFailed') },
+  ];
+  const limitOptions: SelectOption[] = CHECK_LIMIT_OPTIONS.map((cap) => ({
+    value: String(cap),
+    label: t('ip.checks.filterLimitOption', { cap }),
+  }));
 
   const columns: DataTableColumn<IPCheckDTO>[] = [
     {
@@ -104,7 +132,7 @@ export function IPChecksTab({
       loading={loading}
       error={error}
       onRetry={onRetry}
-      isFiltered={Boolean(nodeIdFilter) || checkOkFilter !== 'all'}
+      isFiltered={isFiltered}
       renderMobileCard={(c) => (
         <div className="flex flex-col gap-2">
           <div className="flex items-start justify-between gap-2">
@@ -130,46 +158,49 @@ export function IPChecksTab({
       )}
       toolbar={
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <TextInput
+            aria-label={t('ip.checks.searchLabel')}
+            placeholder={t('ip.checks.searchPlaceholder')}
+            value={search}
+            onChange={(e) => onSearchChange(e.target.value)}
+            className="h-9 w-full text-[0.8125rem] md:h-9 md:text-[0.8125rem] sm:w-52"
+          />
+
           <Select
             id="checks-node-filter"
+            size="sm"
             aria-label={t('ip.checks.filterNodeLabel')}
             value={nodeIdFilter ? String(nodeIdFilter) : ''}
-            onChange={(e) => onNodeFilterChange(e.target.value)}
-            className="min-h-11 w-full sm:min-h-9 sm:w-auto sm:min-w-[140px]"
-          >
-            <option value="">{t('ip.checks.filterNodeAll')}</option>
-            {nodes.map((n) => (
-              <option key={n.id} value={String(n.id)}>
-                {n.name}
-              </option>
-            ))}
-          </Select>
+            options={nodeOptions}
+            onValueChange={onNodeFilterChange}
+            className="w-full sm:w-auto sm:min-w-[140px]"
+          />
 
           <Select
             id="checks-ok-filter"
+            size="sm"
             aria-label={t('ip.checks.filterOkLabel')}
             value={checkOkFilter}
-            onChange={(e) => onOkFilterChange(e.target.value as CheckOkFilter)}
-            className="min-h-11 w-full sm:min-h-9 sm:w-auto sm:min-w-[130px]"
-          >
-            <option value="all">{t('ip.checks.filterOkAll')}</option>
-            <option value="ok">{t('ip.checks.statusReachable')}</option>
-            <option value="failed">{t('ip.checks.statusFailed')}</option>
-          </Select>
+            options={okOptions}
+            onValueChange={(next) => onOkFilterChange(next as CheckOkFilter)}
+            className="w-full sm:w-auto sm:min-w-[130px]"
+          />
 
           <Select
             id="checks-limit-select"
+            size="sm"
             aria-label={t('ip.checks.filterLimitLabel')}
             value={String(checkLimit)}
-            onChange={(e) => onLimitChange(Number.parseInt(e.target.value, 10) as CheckLimit)}
-            className="min-h-11 w-full sm:min-h-9 sm:w-auto sm:min-w-[125px]"
-          >
-            {CHECK_LIMIT_OPTIONS.map((cap) => (
-              <option key={cap} value={String(cap)}>
-                {t('ip.checks.filterLimitOption', { cap })}
-              </option>
-            ))}
-          </Select>
+            options={limitOptions}
+            onValueChange={(next) => onLimitChange(Number.parseInt(next, 10) as CheckLimit)}
+            className="w-full sm:w-auto sm:min-w-[125px]"
+          />
+
+          {isFiltered ? (
+            <Button variant="ghost" size="sm" onClick={onClearFilters}>
+              {t('common.reset')}
+            </Button>
+          ) : null}
         </div>
       }
       emptyState={

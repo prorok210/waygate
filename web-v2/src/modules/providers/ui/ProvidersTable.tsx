@@ -9,6 +9,7 @@ import {
   Plus,
   Rollback,
   StatusBadge,
+  TextInput,
   TwoLineEntityCell,
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
@@ -21,6 +22,8 @@ export interface ProvidersTableProps {
   boundNodesByProvider: ReadonlyMap<number, NodeDTO[]>;
   categoryFilter: 'all' | ProviderCategory;
   onCategoryFilterChange: (next: 'all' | ProviderCategory) => void;
+  search: string;
+  onSearchChange: (next: string) => void;
   loading: boolean;
   error: string | null;
   onRetry: () => void;
@@ -36,6 +39,8 @@ export function ProvidersTable({
   boundNodesByProvider,
   categoryFilter,
   onCategoryFilterChange,
+  search,
+  onSearchChange,
   loading,
   error,
   onRetry,
@@ -45,6 +50,11 @@ export function ProvidersTable({
 }: ProvidersTableProps) {
   const { t } = useI18n();
   const tableLabels = useDataTableLabels();
+  const isFiltered = categoryFilter !== 'all' || search.trim().length > 0;
+  const resetFilters = () => {
+    onCategoryFilterChange('all');
+    onSearchChange('');
+  };
 
   const vmCount = allProviders.filter((p) => p.category === 'vm').length;
   const dnsCount = allProviders.filter((p) => p.category === 'dns').length;
@@ -218,39 +228,53 @@ export function ProvidersTable({
       loading={loading}
       error={error}
       onRetry={onRetry}
-      isFiltered={categoryFilter !== 'all'}
+      isFiltered={isFiltered}
       renderMobileCard={renderMobileCard}
       toolbar={
-        <div
-          role="group"
-          aria-label={t('providers.filterCategoryAria')}
-          className="inline-flex flex-wrap items-center gap-1 rounded-full border border-line-hairline bg-input p-1"
-        >
-          {(
-            [
-              { id: 'all', label: t('providers.filterAll', { count: allProviders.length }) },
-              { id: 'vm', label: t('providers.filterVm', { count: vmCount }) },
-              { id: 'dns', label: t('providers.filterDns', { count: dnsCount }) },
-            ] as const
-          ).map((pill) => {
-            const active = categoryFilter === pill.id;
-            return (
-              <button
-                key={pill.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => onCategoryFilterChange(pill.id)}
-                className={cn(
-                  'waygate-touch-target h-7 rounded-full border px-3 text-[0.75rem] font-medium whitespace-nowrap transition-[background-color,color,border-color] duration-150 ease-out',
-                  active
-                    ? 'waygate-pill-active border-accent-signal/35 text-fg'
-                    : 'border-transparent text-fg-secondary hover:text-fg',
-                )}
-              >
-                {pill.label}
-              </button>
-            );
-          })}
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <TextInput
+            aria-label={t('providers.searchAria')}
+            placeholder={t('providers.searchPlaceholder')}
+            value={search}
+            onChange={(e) => onSearchChange(e.target.value)}
+            className="h-9 w-full text-[0.8125rem] md:h-9 md:text-[0.8125rem] sm:w-56"
+          />
+          <div
+            role="group"
+            aria-label={t('providers.filterCategoryAria')}
+            className="inline-flex flex-wrap items-center gap-1 rounded-full border border-line-hairline bg-input p-1"
+          >
+            {(
+              [
+                { id: 'all', label: t('providers.filterAll', { count: allProviders.length }) },
+                { id: 'vm', label: t('providers.filterVm', { count: vmCount }) },
+                { id: 'dns', label: t('providers.filterDns', { count: dnsCount }) },
+              ] as const
+            ).map((pill) => {
+              const active = categoryFilter === pill.id;
+              return (
+                <button
+                  key={pill.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onCategoryFilterChange(pill.id)}
+                  className={cn(
+                    'waygate-touch-target h-7 rounded-full border px-3 text-[0.75rem] font-medium whitespace-nowrap transition-[background-color,color,border-color] duration-150 ease-out',
+                    active
+                      ? 'waygate-pill-active border-accent-signal/35 text-fg'
+                      : 'border-transparent text-fg-secondary hover:text-fg',
+                  )}
+                >
+                  {pill.label}
+                </button>
+              );
+            })}
+          </div>
+          {isFiltered ? (
+            <Button variant="ghost" size="sm" onClick={resetFilters}>
+              {t('common.reset')}
+            </Button>
+          ) : null}
         </div>
       }
       emptyState={
@@ -272,7 +296,7 @@ export function ProvidersTable({
           description={t('providers.filteredEmptyDescription')}
           secondaryAction={{
             label: t('providers.showAll'),
-            onClick: () => onCategoryFilterChange('all'),
+            onClick: resetFilters,
           }}
         />
       }

@@ -233,6 +233,7 @@ export function AuditPage() {
         draftTargetKind={draftTargetKind}
         draftTargetId={draftTargetId}
         pageSize={pageSize}
+        isFiltered={isFiltered}
         onDraftActorChange={setDraftActor}
         onDraftActionChange={setDraftAction}
         onDraftTargetKindChange={setDraftTargetKind}

@@ -20,6 +20,7 @@ export function ProvidersPage() {
   const { toast } = useToast();
 
   const [categoryFilter, setCategoryFilter] = useState<'all' | ProviderCategory>('all');
+  const [search, setSearch] = useState('');
   const [addOpen, setAddOpen] = useState(false);
   const [rotateTarget, setRotateTarget] = useState<ProviderDTO | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ProviderDTO | null>(null);
@@ -75,9 +76,19 @@ export function ProvidersPage() {
 
   const allProviders = useMemo(() => providersQuery.data?.items ?? [], [providersQuery.data]);
   const filteredProviders = useMemo(() => {
-    if (categoryFilter === 'all') return allProviders;
-    return allProviders.filter((p) => p.category === categoryFilter);
-  }, [allProviders, categoryFilter]);
+    const q = search.trim().toLowerCase();
+    return allProviders.filter((p) => {
+      if (categoryFilter !== 'all' && p.category !== categoryFilter) return false;
+      if (!q) return true;
+      const desc = descriptorByKind.get(p.kind);
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.kind.toLowerCase().includes(q) ||
+        (desc?.display_name ?? '').toLowerCase().includes(q) ||
+        p.configured_keys.some((k) => k.toLowerCase().includes(q))
+      );
+    });
+  }, [allProviders, categoryFilter, search, descriptorByKind]);
 
   const deleteBoundNodes = deleteTarget ? (boundNodesByProvider.get(deleteTarget.id) ?? []) : [];
 
@@ -100,6 +111,8 @@ export function ProvidersPage() {
         boundNodesByProvider={boundNodesByProvider}
         categoryFilter={categoryFilter}
         onCategoryFilterChange={setCategoryFilter}
+        search={search}
+        onSearchChange={setSearch}
         loading={providersQuery.isLoading}
         error={providersQuery.error instanceof Error ? providersQuery.error.message : null}
         onRetry={() => void providersQuery.refetch()}

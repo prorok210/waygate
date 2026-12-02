@@ -207,4 +207,58 @@ describe('UserDetailPage', () => {
     expect(getUserSpy).toHaveBeenCalledTimes(1);
     expect(queryClient.getQueryState(usersKeys.all())?.isInvalidated).toBe(true);
   });
+
+  it('renders IP Activity Log (IP — Subscription) card with paired entries, history note, and Online IPs multi-chips', async () => {
+    const secondSub: SubscriptionDTO = {
+      ...sampleSub,
+      id: 22,
+      name: 'phone-travel',
+      xray_email: 'alice.ops/phone-travel',
+      connected_ip: '198.51.100.12, 203.0.113.5, 2001:db8::7, 2001:db8::8',
+    };
+    const detail = makeUserDetail({
+      subscriptions_count: 2,
+      active_subscriptions_count: 2,
+      subscriptions: [sampleSub, secondSub],
+    });
+    vi.spyOn(usersApi, 'get').mockResolvedValue(detail);
+
+    renderDetail('/users/1');
+
+    const logCard = await screen.findByTestId('user-ip-activity-log');
+    expect(within(logCard).getByText('IP Activity Log (IP — Subscription)')).toBeInTheDocument();
+    expect(within(logCard).getByText('5 active')).toBeInTheDocument();
+
+    const entries = within(logCard).getAllByTestId('user-ip-activity-entry');
+    expect(entries).toHaveLength(5);
+    expect(entries[0]).toHaveTextContent('192.0.2.84');
+    expect(entries[0]).toHaveTextContent('laptop-main');
+    expect(entries[1]).toHaveTextContent('198.51.100.12');
+    expect(entries[1]).toHaveTextContent('phone-travel');
+    expect(
+      within(logCard).getByText(/Persistent historical IP log storage will expand automatically/i),
+    ).toBeInTheDocument();
+
+    const table = screen.getByRole('table');
+    expect(within(table).getByRole('columnheader', { name: 'Online IPs' })).toBeInTheDocument();
+    const phoneRow = within(table).getByText('phone-travel').closest('tr')!;
+    expect(within(phoneRow).getAllByTestId('online-ip-chip')).toHaveLength(3);
+    expect(within(phoneRow).getByTestId('online-ips-overflow')).toHaveTextContent('+1');
+  });
+
+  it('renders clean Offline empty state in IP Activity Log when user has no active IPs', async () => {
+    const offlineDetail = makeUserDetail({
+      connected_ip: null,
+      subscriptions: [{ ...sampleSub, connected_ip: null }],
+    });
+    vi.spyOn(usersApi, 'get').mockResolvedValue(offlineDetail);
+
+    renderDetail('/users/1');
+
+    const logCard = await screen.findByTestId('user-ip-activity-log');
+    expect(within(logCard).getByText('Offline')).toBeInTheDocument();
+    expect(
+      within(logCard).getByText(/No active IP connections observed across this user/i),
+    ).toBeInTheDocument();
+  });
 });

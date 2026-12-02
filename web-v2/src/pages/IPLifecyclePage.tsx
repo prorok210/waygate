@@ -49,7 +49,9 @@ export function IPLifecyclePage() {
   const rotationLimit = parseRotationLimit(searchParams.get('rotation_limit'));
 
   const [checkOkFilter, setCheckOkFilter] = useState<CheckOkFilter>('all');
+  const [checkSearch, setCheckSearch] = useState('');
   const [rotationStateFilter, setRotationStateFilter] = useState<'all' | IPRotationState>('all');
+  const [rotationSearch, setRotationSearch] = useState('');
   const [planDrawerOpen, setPlanDrawerOpen] = useState(false);
   const [oneClickDrawerOpen, setOneClickDrawerOpen] = useState(false);
 
@@ -81,14 +83,37 @@ export function IPLifecyclePage() {
   const allRotations = useMemo(() => rotationsQuery.data?.items ?? [], [rotationsQuery.data?.items]);
 
   const filteredChecks = useMemo(() => {
-    if (checkOkFilter === 'all') return allChecks;
-    return allChecks.filter((c) => (checkOkFilter === 'ok' ? c.ok : !c.ok));
-  }, [allChecks, checkOkFilter]);
+    const q = checkSearch.trim().toLowerCase();
+    return allChecks.filter((c) => {
+      if (checkOkFilter !== 'all' && (checkOkFilter === 'ok' ? !c.ok : c.ok)) return false;
+      if (!q) return true;
+      return (
+        c.node_name.toLowerCase().includes(q) ||
+        c.ip.toLowerCase().includes(q) ||
+        String(c.port).includes(q) ||
+        c.family.toLowerCase().includes(q) ||
+        c.detail.toLowerCase().includes(q)
+      );
+    });
+  }, [allChecks, checkOkFilter, checkSearch]);
 
   const filteredRotations = useMemo(() => {
-    if (rotationStateFilter === 'all') return allRotations;
-    return allRotations.filter((r) => r.state === rotationStateFilter);
-  }, [allRotations, rotationStateFilter]);
+    const q = rotationSearch.trim().toLowerCase();
+    return allRotations.filter((r) => {
+      if (rotationStateFilter !== 'all' && r.state !== rotationStateFilter) return false;
+      if (!q) return true;
+      return (
+        String(r.id).includes(q) ||
+        r.node_name.toLowerCase().includes(q) ||
+        r.old_ipv4.toLowerCase().includes(q) ||
+        r.new_ipv4.toLowerCase().includes(q) ||
+        r.old_ipv6.toLowerCase().includes(q) ||
+        r.new_ipv6.toLowerCase().includes(q) ||
+        r.state.toLowerCase().includes(q) ||
+        r.error.toLowerCase().includes(q)
+      );
+    });
+  }, [allRotations, rotationStateFilter, rotationSearch]);
 
   const selectedRotation = useMemo<IPRotationDTO | null>(() => {
     if (allRotations.length === 0) return null;
@@ -219,13 +244,16 @@ export function IPLifecyclePage() {
             onRetry={() => void checksQuery.refetch()}
             nodeIdFilter={nodeIdFilter}
             checkOkFilter={checkOkFilter}
+            search={checkSearch}
             checkLimit={checkLimit}
             onNodeFilterChange={(next) => updateSearchParam({ node_id: next || null })}
             onOkFilterChange={setCheckOkFilter}
+            onSearchChange={setCheckSearch}
             onLimitChange={(next) => updateSearchParam({ check_limit: String(next) })}
             onRunChecks={() => runChecksMutation.mutate()}
             onClearFilters={() => {
               setCheckOkFilter('all');
+              setCheckSearch('');
               updateSearchParam({ node_id: null });
             }}
           />
@@ -241,14 +269,17 @@ export function IPLifecyclePage() {
             onRetry={() => void rotationsQuery.refetch()}
             nodeIdFilter={nodeIdFilter}
             stateFilter={rotationStateFilter}
+            search={rotationSearch}
             rotationLimit={rotationLimit}
             onNodeFilterChange={(next) => updateSearchParam({ node_id: next || null })}
             onStateFilterChange={setRotationStateFilter}
+            onSearchChange={setRotationSearch}
             onLimitChange={(next) => updateSearchParam({ rotation_limit: String(next) })}
             onSelectRotation={(r) => updateSearchParam({ tab: 'rotations', rotation: String(r.id) })}
             onPlanRotation={() => setPlanDrawerOpen(true)}
             onClearFilters={() => {
               setRotationStateFilter('all');
+              setRotationSearch('');
               updateSearchParam({ node_id: null });
             }}
           />

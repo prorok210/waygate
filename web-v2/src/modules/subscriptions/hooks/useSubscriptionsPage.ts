@@ -6,6 +6,7 @@ import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { subscriptionsApi, subscriptionsKeys } from '../api/subscriptions.queries';
+import { extractSubscriptionOnlineIps } from '../model/formatters';
 
 export type SubscriptionStatusFilter = '' | SubscriptionStatus;
 
@@ -38,7 +39,6 @@ export function useSubscriptionsPage() {
     setSearchText(urlSearch);
   }
 
-  const [filtersExpanded, setFiltersExpanded] = useState(true);
   const [formState, setFormState] = useState<{
     open: boolean;
     mode: 'create' | 'edit';
@@ -119,7 +119,7 @@ export function useSubscriptionsPage() {
         s.username.toLowerCase().includes(q) ||
         s.user_display_name.toLowerCase().includes(q) ||
         s.xray_email.toLowerCase().includes(q) ||
-        (s.connected_ip ?? '').toLowerCase().includes(q),
+        extractSubscriptionOnlineIps(s).some((ip) => ip.toLowerCase().includes(q)),
     );
   }, [allSubs, searchText]);
 
@@ -142,8 +142,6 @@ export function useSubscriptionsPage() {
     parsedUserId,
     parsedSubId,
     searchText,
-    filtersExpanded,
-    setFiltersExpanded,
     formState,
     setFormState,
     deleteTarget,

@@ -657,4 +657,28 @@ describe('AlertsPage (S11)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Threshold is required.');
     expect(patchRuleSpy).not.toHaveBeenCalled();
   });
+
+  it('renders always-visible inline Severity/State/Node filters and Search with conditional ghost Reset and zero raw selects', async () => {
+    const user = userEvent.setup();
+    renderAlertsPage('/alerts?tab=events');
+
+    await screen.findByText(/Showing 2 alert events/);
+    expect(screen.queryByRole('button', { name: /^Filters/i })).not.toBeInTheDocument();
+    expect(document.querySelector('select')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
+
+    await selectRadixOption(user, screen.getByLabelText('Event severity'), 'warning');
+    expect(screen.getByText(/Showing 1 alert events/)).toBeInTheDocument();
+
+    const resetBtn = screen.getByRole('button', { name: 'Reset' });
+    expect(resetBtn).toHaveAttribute('data-variant', 'ghost');
+    await user.click(resetBtn);
+    expect(screen.getByText(/Showing 2 alert events/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
+
+    await user.type(screen.getByRole('textbox', { name: 'Search alert events' }), 'sshd');
+    expect(screen.getByText(/Showing 1 alert events/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(screen.getByText(/Showing 2 alert events/)).toBeInTheDocument();
+  });
 });

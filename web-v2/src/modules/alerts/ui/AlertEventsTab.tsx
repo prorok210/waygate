@@ -5,6 +5,7 @@ import type {
   AlertEventState,
   AlertMuteDTO,
   AlertRuleDTO,
+  AlertSeverity,
   NodeDTO,
 } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
@@ -13,16 +14,15 @@ import {
   Button,
   DataTable,
   EmptyState,
-  Select,
   StatusBadge,
   StatusOk,
   TwoLineEntityCell,
 } from '@/common/ui';
 import type { DataTableColumn, StatusVariant } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
-import { EVENT_LIMIT_OPTIONS } from '../model/alertMetadata';
 import type { AlertEventLimit } from '../model/alertMetadata';
 import { findMatchingMute, formatMuteUntilShort } from '../model/alertMutes';
+import { AlertEventsToolbar } from './AlertEventsToolbar';
 
 export interface AlertEventsTabProps {
   events: AlertEventDTO[];
@@ -33,14 +33,18 @@ export interface AlertEventsTabProps {
   error: string | null;
   onRetry: () => void;
   stateFilter: 'all' | AlertEventState;
+  severityFilter: 'all' | AlertSeverity;
   sourceFilter: 'all' | AlertEventSource;
   nodeFilter: string;
   ruleFilter: string;
+  search: string;
   eventLimit: AlertEventLimit;
   onStateFilterChange: (next: 'all' | AlertEventState) => void;
+  onSeverityFilterChange: (next: 'all' | AlertSeverity) => void;
   onSourceFilterChange: (next: 'all' | AlertEventSource) => void;
   onNodeFilterChange: (next: string) => void;
   onRuleFilterChange: (next: string) => void;
+  onSearchChange: (next: string) => void;
   onLimitChange: (next: AlertEventLimit) => void;
   onClearFilters: () => void;
   onInspectEvent: (ev: AlertEventDTO) => void;
@@ -60,14 +64,18 @@ export function AlertEventsTab({
   error,
   onRetry,
   stateFilter,
+  severityFilter,
   sourceFilter,
   nodeFilter,
   ruleFilter,
+  search,
   eventLimit,
   onStateFilterChange,
+  onSeverityFilterChange,
   onSourceFilterChange,
   onNodeFilterChange,
   onRuleFilterChange,
+  onSearchChange,
   onLimitChange,
   onClearFilters,
   onInspectEvent,
@@ -77,7 +85,12 @@ export function AlertEventsTab({
   const tableLabels = useDataTableLabels();
 
   const isFiltered =
-    stateFilter !== 'all' || sourceFilter !== 'all' || nodeFilter !== '' || ruleFilter !== '';
+    stateFilter !== 'all' ||
+    severityFilter !== 'all' ||
+    sourceFilter !== 'all' ||
+    nodeFilter !== '' ||
+    ruleFilter !== '' ||
+    search.trim() !== '';
 
   const getMutedLabel = (ev: AlertEventDTO): string | null => {
     if (ev.state !== 'firing') return null;
@@ -304,75 +317,26 @@ export function AlertEventsTab({
         );
       }}
       toolbar={
-        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          <Select
-            id="events-state-filter"
-            aria-label={t('alerts.events.filterStateLabel')}
-            value={stateFilter}
-            onChange={(e) => onStateFilterChange(e.target.value as 'all' | AlertEventState)}
-            className="min-h-11 w-full sm:min-h-9 sm:w-auto sm:min-w-[125px]"
-          >
-            <option value="all">{t('alerts.events.filterStateAll')}</option>
-            <option value="firing">{t('alerts.events.stateFiring')}</option>
-            <option value="resolved">{t('alerts.events.stateResolved')}</option>
-          </Select>
-
-          <Select
-            id="events-source-filter"
-            aria-label={t('alerts.events.filterSourceLabel')}
-            value={sourceFilter}
-            onChange={(e) => onSourceFilterChange(e.target.value as 'all' | AlertEventSource)}
-            className="min-h-11 w-full sm:min-h-9 sm:w-auto sm:min-w-[130px]"
-          >
-            <option value="all">{t('alerts.events.filterSourceAll')}</option>
-            <option value="rule">{t('alerts.events.filterSourceRule')}</option>
-            <option value="webhook">{t('alerts.events.filterSourceWebhook')}</option>
-          </Select>
-
-          <Select
-            id="events-node-filter"
-            aria-label={t('alerts.events.filterNodeLabel')}
-            value={nodeFilter}
-            onChange={(e) => onNodeFilterChange(e.target.value)}
-            className="min-h-11 w-full sm:min-h-9 sm:w-auto sm:min-w-[140px]"
-          >
-            <option value="">{t('alerts.events.filterNodeAll')}</option>
-            {nodes.map((node) => (
-              <option key={node.id} value={String(node.id)}>
-                {node.name}
-              </option>
-            ))}
-          </Select>
-
-          <Select
-            id="events-rule-filter"
-            aria-label={t('alerts.events.filterRuleLabel')}
-            value={ruleFilter}
-            onChange={(e) => onRuleFilterChange(e.target.value)}
-            className="min-h-11 w-full sm:min-h-9 sm:w-auto sm:min-w-[150px]"
-          >
-            <option value="">{t('alerts.events.filterRuleAll')}</option>
-            {rules.map((rule) => (
-              <option key={rule.id} value={String(rule.id)}>
-                {rule.name}
-              </option>
-            ))}
-          </Select>
-
-          <Select
-            id="events-limit-select"
-            aria-label={t('alerts.events.filterLimitLabel')}
-            value={String(eventLimit)}
-            onChange={(e) => onLimitChange(Number.parseInt(e.target.value, 10) as AlertEventLimit)}
-            className="min-h-11 w-full sm:min-h-9 sm:w-auto sm:min-w-[125px]"
-          >
-            {EVENT_LIMIT_OPTIONS.map((cap) => (
-              <option key={cap} value={String(cap)}>
-                {t('alerts.events.filterLimitOption', { cap })}
-              </option>
-            ))}
-          </Select>
-        </div>
+        <AlertEventsToolbar
+          nodes={nodes}
+          rules={rules}
+          stateFilter={stateFilter}
+          severityFilter={severityFilter}
+          sourceFilter={sourceFilter}
+          nodeFilter={nodeFilter}
+          ruleFilter={ruleFilter}
+          search={search}
+          eventLimit={eventLimit}
+          isFiltered={isFiltered}
+          onStateFilterChange={onStateFilterChange}
+          onSeverityFilterChange={onSeverityFilterChange}
+          onSourceFilterChange={onSourceFilterChange}
+          onNodeFilterChange={onNodeFilterChange}
+          onRuleFilterChange={onRuleFilterChange}
+          onSearchChange={onSearchChange}
+          onLimitChange={onLimitChange}
+          onClearFilters={onClearFilters}
+        />
       }
       emptyState={
         <EmptyState

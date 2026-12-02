@@ -4,7 +4,9 @@ import { ApiError } from '@/api/client';
 import type { SubscriptionDTO, UserDTO, UserStatus } from '@/api/types';
 import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import { useI18n } from '@/i18n';
+import { extractSubscriptionOnlineIps, subscriptionsApi, subscriptionsKeys } from '@/modules/subscriptions';
 import { usersApi, usersKeys } from '../api/users.queries';
+import { groupSubscriptionsByUserId } from '../model/ipActivity';
 
 export type UserStatusFilter = '' | UserStatus;
 
@@ -29,7 +31,6 @@ export function useUsersPage() {
   const subParam = searchParams.get('sub') ?? '';
   const activeSubId = /^\d+$/.test(subParam) ? Number.parseInt(subParam, 10) : null;
 
-  const [filtersExpanded, setFiltersExpanded] = useState(true);
   const [userFormState, setUserFormState] = useState<{
     open: boolean;
     mode: 'create' | 'edit';
@@ -49,6 +50,17 @@ export function useUsersPage() {
     queryKey: usersKeys.all(),
     queryFn: () => usersApi.list(),
   });
+
+  const allSubsQuery = useQuery({
+    queryKey: subscriptionsKeys.list(),
+    queryFn: () => subscriptionsApi.list(),
+    retry: false,
+  });
+
+  const subsByUserId = useMemo(
+    () => groupSubscriptionsByUserId(allSubsQuery.data?.items ?? []),
+    [allSubsQuery.data?.items],
+  );
 
   const handleToggleExpand = (key: string | number) => {
     const numKey = Number(key);
@@ -79,13 +91,21 @@ export function useUsersPage() {
     return allUsers.filter((u) => {
       if (statusFilter && u.status !== statusFilter) return false;
       if (!q) return true;
+      const userSubs = subsByUserId.get(u.id) ?? [];
+      const matchesSub = userSubs.some(
+        (s) =>
+          s.name.toLowerCase().includes(q) ||
+          extractSubscriptionOnlineIps(s).some((ip) => ip.toLowerCase().includes(q)),
+      );
       return (
         u.username.toLowerCase().includes(q) ||
         u.display_name.toLowerCase().includes(q) ||
-        u.telegram_id.toLowerCase().includes(q)
+        u.telegram_id.toLowerCase().includes(q) ||
+        extractSubscriptionOnlineIps(u.connected_ip).some((ip) => ip.toLowerCase().includes(q)) ||
+        matchesSub
       );
     });
-  }, [allUsers, statusFilter, searchQueryParam]);
+  }, [allUsers, statusFilter, searchQueryParam, subsByUserId]);
 
   const activeFilterCount = (statusFilter ? 1 : 0) + (searchQueryParam.trim() ? 1 : 0);
   const isFiltered = activeFilterCount > 0;
@@ -101,8 +121,7 @@ export function useUsersPage() {
     searchQueryParam,
     expandedKeys,
     activeSubId,
-    filtersExpanded,
-    setFiltersExpanded,
+    subsByUserId,
     userFormState,
     setUserFormState,
     subFormState,

@@ -15,6 +15,8 @@ export const providersRu = {
   filteredEmptyTitle: 'Нет провайдеров в этой категории',
   filteredEmptyDescription: 'Переключите фильтр категории или добавьте нового провайдера.',
   showAll: 'Показать все',
+  searchAria: 'Поиск провайдеров',
+  searchPlaceholder: 'Поиск по имени, типу, ключу…',
   filterCategoryAria: 'Фильтр провайдеров по категории',
   filterAll: 'Все ({{count}})',
   filterVm: 'VM / IP ({{count}})',

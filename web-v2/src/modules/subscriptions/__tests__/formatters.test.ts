@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { sanitizeSvgToDataUri } from '@/common/sanitizeSvg';
-import { buildDerivedFormatUrl } from '../model/formatters';
+import { buildDerivedFormatUrl, extractSubscriptionOnlineIps } from '../model/formatters';
 
 function decodeSvgUri(uri: string | null): string {
   expect(uri).not.toBeNull();
@@ -73,5 +73,38 @@ describe('QR SVG sanitization via @/common/sanitizeSvg', () => {
     expect(sanitizeSvgToDataUri('')).toBeNull();
     expect(sanitizeSvgToDataUri('<div>not svg</div>')).toBeNull();
     expect(sanitizeSvgToDataUri('<svg><rect></svg>')).toBeNull();
+  });
+});
+
+describe('extractSubscriptionOnlineIps', () => {
+  it('returns empty array for null, undefined, or blank connected_ip', () => {
+    expect(extractSubscriptionOnlineIps(null)).toEqual([]);
+    expect(extractSubscriptionOnlineIps(undefined)).toEqual([]);
+    expect(extractSubscriptionOnlineIps({ connected_ip: null })).toEqual([]);
+    expect(extractSubscriptionOnlineIps({ connected_ip: '   ' })).toEqual([]);
+  });
+
+  it('normalizes single connected_ip and comma/whitespace-separated multi-IP strings with dedupe', () => {
+    expect(extractSubscriptionOnlineIps({ connected_ip: '192.0.2.84' })).toEqual(['192.0.2.84']);
+    expect(
+      extractSubscriptionOnlineIps({
+        connected_ip: ' 192.0.2.84, 198.51.100.12; 203.0.113.5 192.0.2.84 ',
+      }),
+    ).toEqual(['192.0.2.84', '198.51.100.12', '203.0.113.5']);
+    expect(
+      extractSubscriptionOnlineIps({
+        connected_ip: '2001:DB8::1, 2001:db8::1',
+      }),
+    ).toEqual(['2001:DB8::1']);
+  });
+
+  it('supports future online_ips and connected_ips arrays alongside connected_ip', () => {
+    expect(
+      extractSubscriptionOnlineIps({
+        online_ips: ['192.0.2.10', '198.51.100.20'],
+        connected_ips: ['198.51.100.20', '203.0.113.30'],
+        connected_ip: '192.0.2.10',
+      }),
+    ).toEqual(['192.0.2.10', '198.51.100.20', '203.0.113.30']);
   });
 });

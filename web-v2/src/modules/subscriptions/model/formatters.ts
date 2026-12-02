@@ -102,6 +102,63 @@ export function areIdArraysEqual(a: readonly number[], b: readonly number[]): bo
   return sortedA.every((val, idx) => val === sortedB[idx]);
 }
 
+export type SubscriptionIpSource =
+  | {
+      connected_ip?: string | readonly string[] | null;
+      connected_ips?: readonly string[] | string | null;
+      online_ips?: readonly string[] | string | null;
+    }
+  | string
+  | readonly string[]
+  | null
+  | undefined;
+
+function isStringList(value: unknown): value is readonly string[] {
+  return Array.isArray(value);
+}
+
+function appendIpTokens(
+  raw: string | readonly string[] | null | undefined,
+  out: string[],
+  seen: Set<string>,
+) {
+  if (!raw) return;
+  const parts = isStringList(raw) ? raw : [raw];
+  for (const part of parts) {
+    if (typeof part !== 'string') continue;
+    for (const token of part.split(/[,;\s]+/)) {
+      const cleaned = token.trim();
+      if (!cleaned) continue;
+      const key = cleaned.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(cleaned);
+      }
+    }
+  }
+}
+
+/**
+ * Normalizes a subscription's observed online IP(s) into a deduplicated string array.
+ * Handles single `connected_ip`, comma/whitespace-separated multi-IP strings, and
+ * future array fields (`online_ips` / `connected_ips`).
+ */
+export function extractSubscriptionOnlineIps(sub: SubscriptionIpSource): string[] {
+  if (!sub) return [];
+  const ips: string[] = [];
+  const seen = new Set<string>();
+
+  if (typeof sub === 'string' || isStringList(sub)) {
+    appendIpTokens(sub, ips, seen);
+    return ips;
+  }
+
+  appendIpTokens(sub.online_ips, ips, seen);
+  appendIpTokens(sub.connected_ips, ips, seen);
+  appendIpTokens(sub.connected_ip, ips, seen);
+  return ips;
+}
+
 export function detectBoundChainUsesXhttp(
   sub: SubscriptionDTO | undefined,
   chains: readonly ChainDTO[] | undefined,

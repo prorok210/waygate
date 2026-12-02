@@ -1,7 +1,12 @@
 import type { SubscriptionDTO, UserDTO } from '@/api/types';
 import { Button, ConfirmDialog, InlineAlertBanner, Plus, Skeleton, StatusBadge } from '@/common/ui';
 import { useI18n, useStatusLabel } from '@/i18n';
-import { QuotaDisplay, formatDateShortUTC } from '@/modules/subscriptions';
+import {
+  OnlineIpsList,
+  QuotaDisplay,
+  extractSubscriptionOnlineIps,
+  formatDateShortUTC,
+} from '@/modules/subscriptions';
 import { useUserSubscriptions } from '../hooks/useUserSubscriptions';
 
 export interface UserSubscriptionsAccordionProps {
@@ -104,6 +109,11 @@ export function UserSubscriptionsAccordion({
                     <span className="waygate-pill inline-flex h-5 items-center rounded-full border border-line-hairline bg-surface px-2 text-[0.75rem] text-fg-secondary">
                       {chainLabel}
                     </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="type-meta text-fg-muted">{t('subscriptions.columns.onlineIps')}:</span>
+                    <OnlineIpsList ips={extractSubscriptionOnlineIps(sub)} />
                   </div>
 
                   <div className="max-w-sm">

@@ -81,4 +81,26 @@ describe('ProvidersPage (S13)', () => {
       }),
     );
   });
+
+  it('filters providers via always-visible inline search and conditional ghost Reset button', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<ProvidersPage />, { initialEntries: ['/providers'] });
+
+    await screen.findByRole('table');
+    expect(screen.queryByRole('button', { name: /^Filters/i })).not.toBeInTheDocument();
+    expect(document.querySelector('select')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
+
+    const searchInput = screen.getByRole('textbox', { name: 'Search providers' });
+    await user.type(searchInput, 'cloudflare');
+    expect(screen.queryByText('hetzner-main')).not.toBeInTheDocument();
+    expect(screen.getAllByText('cf-dns').length).toBeGreaterThan(0);
+
+    const resetBtn = screen.getByRole('button', { name: 'Reset' });
+    expect(resetBtn).toHaveAttribute('data-variant', 'ghost');
+    await user.click(resetBtn);
+    expect(searchInput).toHaveValue('');
+    expect(screen.getAllByText('hetzner-main').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
+  });
 });
