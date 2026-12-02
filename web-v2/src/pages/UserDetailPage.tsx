@@ -12,7 +12,6 @@ import {
   Skeleton,
   StatusBadge,
   SubHeaderStrip,
-  TwoLineEntityCell,
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
 import { useDataTableLabels, useI18n, useStatusLabel } from '@/i18n';
@@ -109,11 +108,17 @@ export function UserDetailPage() {
       key: 'name',
       header: t('common.name'),
       renderCell: (sub) => (
-        <TwoLineEntityCell
-          title={sub.name}
-          subtitle={sub.xray_email}
-          className="max-w-[130px] xl:max-w-none"
-        />
+        <div className="flex max-w-[130px] min-w-0 flex-col gap-0.5 xl:max-w-none">
+          <span
+            translate="no"
+            className="type-table truncate text-fg transition-colors duration-150 group-hover:text-accent-signal"
+          >
+            {sub.name}
+          </span>
+          <span translate="no" className="type-mono-sm truncate text-fg-secondary">
+            {sub.xray_email}
+          </span>
+        </div>
       ),
     },
     {
@@ -260,6 +265,8 @@ export function UserDetailPage() {
         rows={user.subscriptions}
         columns={columns}
         getRowKey={(s) => s.id}
+        onRowClick={(sub) => detail.setDeliverySub(sub)}
+        selectedRowKey={detail.deliverySub?.id ?? null}
         labels={tableLabels}
         renderMobileCard={(sub) => (
           <div className="flex flex-col gap-2.5">

@@ -297,19 +297,23 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       );
 
       await injectSessionCookies(page, api);
+      await page.goto('/settings?tab=general');
+      await selectRadixOption(page, page.locator('#settings-probe-node-select'), String(seed.node.id));
+      await page.locator('#settings-probe-url-input').fill(RFC_PROBE_URL);
+      await page.getByRole('button', { name: 'Save Probe Settings' }).click();
+      await expect(page.getByText('Probe defaults saved')).toBeVisible();
+
       await page.goto('/gateways');
 
       const gwRow = page.locator('tr', { hasText: seed.gateway.name });
-      await gwRow.getByRole('button', { name: 'Probe' }).click();
-      await selectRadixOption(page, page.locator('#probe-node-select'), String(seed.node.id));
-      await page.locator('#probe-url-input').fill(RFC_PROBE_URL);
-      await page.getByRole('button', { name: 'Run Probe' }).click();
-      await expect(page.getByRole('dialog').getByText('Probe Succeeded')).toBeVisible();
+      await gwRow.getByRole('button', { name: 'Probe', exact: true }).click();
+      await expect(page.getByText(`Probe Succeeded · ${seed.gateway.name}`)).toBeVisible();
+      await expect(gwRow.getByText('Healthy')).toBeVisible();
 
       await mockAgent.setOptions({ failProbe: true });
-      await page.getByRole('button', { name: 'Run Probe' }).click();
-      await expect(page.getByRole('dialog').getByText('Probe Failed')).toBeVisible();
-      await page.getByRole('button', { name: 'Close', exact: true }).click();
+      await gwRow.getByRole('button', { name: 'Probe', exact: true }).click();
+      await expect(page.getByText(`Probe Failed · ${seed.gateway.name}`)).toBeVisible();
+      await expect(gwRow.getByText('Probe Failed')).toBeVisible();
 
       await mockAgent.setOptions({ failProbe: false });
       await gwRow.getByRole('button', { name: 'Edit' }).click();
@@ -815,7 +819,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await expect(page.locator('header').getByText('Live', { exact: true })).toBeVisible();
       await page
         .getByRole('radiogroup', { name: 'Configuration mode' })
-        .getByRole('radio', { name: 'Template' })
+        .getByRole('radio', { name: 'Raw' })
         .click();
       await page.locator('#workbench-template-editor').fill('{"log":{"loglevel":"warning"}}');
 
@@ -826,18 +830,43 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await page.getByRole('button', { name: 'Reload Latest' }).click();
       await expect(page.getByText('REMOTE_UPDATE')).toBeHidden();
 
-      // Switch to template mode, save, and Reset to Managed
+      // Switch to raw mode, save valid raw config, and Reset to Builder
       await page
         .getByRole('radiogroup', { name: 'Configuration mode' })
-        .getByRole('radio', { name: 'Template' })
+        .getByRole('radio', { name: 'Raw' })
         .click();
-      await page.locator('#workbench-template-editor').fill('{"log":{"loglevel":"info"}}');
+      await page.locator('#workbench-template-editor').fill(
+        JSON.stringify(
+          {
+            log: { loglevel: 'info' },
+            inbounds: [
+              {
+                tag: 'api',
+                listen: '127.0.0.1',
+                port: 10085,
+                protocol: 'dokodemo-door',
+                settings: { address: '127.0.0.1' },
+              },
+              {
+                tag: 'client',
+                listen: '0.0.0.0',
+                port: 8443,
+                protocol: 'vless',
+                settings: { clients: [], decryption: 'none' },
+              },
+            ],
+            outbounds: [{ tag: 'direct', protocol: 'freedom' }],
+          },
+          null,
+          2,
+        ),
+      );
       await page.getByRole('button', { name: 'Save Only' }).click();
       await expect(page.getByText('Configuration saved (pending sync)')).toBeVisible();
 
-      await page.getByRole('button', { name: 'Reset to Managed' }).click();
+      await page.getByRole('button', { name: 'Reset to Builder' }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Reset & Apply' }).click();
-      await expect(page.getByText('Reset to Managed configuration')).toBeVisible();
+      await expect(page.getByText('Reset to Builder configuration')).toBeVisible();
     });
   });
 

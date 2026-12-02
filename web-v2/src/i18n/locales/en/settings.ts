@@ -54,6 +54,27 @@ export const settingsEn = {
       subPrefix: 'Subscription prefix must be 1–128 non-whitespace characters (e.g. /sub).',
     },
   },
+  probe: {
+    heading: 'Probe Defaults',
+    description:
+      'Choose the default cluster node and optional target URL used for one-click Gateway and Chain probes.',
+    nodeLabel: 'Default Probe Node',
+    nodeHelper: 'Uses the selected enabled node agent, or auto-selects the first available enabled node.',
+    nodeAuto: 'Auto (default enabled node)',
+    nodeUnavailable: 'Node #{{id}} (unavailable — falls back to Auto)',
+    urlLabel: 'Default Probe URL',
+    urlHelper:
+      'Optional http(s):// endpoint for egress verification. Leave blank to use the control-plane default.',
+    urlPlaceholder: 'https://example.com/generate_204',
+    saveButton: 'Save Probe Settings',
+    toastTitle: 'Probe defaults saved',
+    toastDescription: 'Gateway and chain probes will use these defaults immediately.',
+    validation: {
+      controlChars: 'Probe URL cannot contain whitespace or control characters.',
+      invalidScheme: 'Probe URL must use http:// or https://.',
+      invalidUrl: 'Enter a valid URL such as https://example.com/generate_204.',
+    },
+  },
   core: {
     heading: 'Core Transport Defaults',
     description: 'Global defaults applied when provisioning nodes and generating client subscriptions.',

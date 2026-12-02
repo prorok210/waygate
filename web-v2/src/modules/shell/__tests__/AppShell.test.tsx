@@ -169,7 +169,16 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     expect(screen.queryByText('Overview · Cluster Overview')).not.toBeInTheDocument();
     expect(screen.getByText('Rot #14 · Verifying')).toBeInTheDocument();
     expect(screen.getByText('Live')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Notifications: 1 active' })).toBeInTheDocument();
+    const bellBtn = screen.getByRole('button', { name: 'Notifications: 1 active' });
+    expect(bellBtn).toBeInTheDocument();
+    expect(within(bellBtn).getByTestId('topbar-alerts-count')).toHaveTextContent('1');
+
+    // Collapsed sidebar shows subtle alerts dot, expanded sidebar shows numeric counter badge
+    const sidebar = screen.getByRole('complementary', { name: 'Sidebar rail' });
+    expect(within(sidebar).getByTestId('rail-alerts-dot')).toHaveTextContent('');
+    await user.hover(sidebar);
+    expect(within(sidebar).getByTestId('rail-alerts-dot')).toHaveTextContent('1');
+    await user.unhover(sidebar);
 
     // LangSwitcher toggles EN -> RU live
     const ruRadio = screen.getByRole('radio', { name: 'Русский' });

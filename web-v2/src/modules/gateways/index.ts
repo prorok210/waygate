@@ -7,6 +7,7 @@ export {
   useProbeGatewayMutation,
   useSaveGatewayMutation,
 } from './hooks/useGatewayMutations';
+export { useDirectGatewayProbe } from './hooks/useDirectGatewayProbe';
 export {
   createDefaultIngressState,
   getDefaultPortPlaceholder,
@@ -15,8 +16,6 @@ export {
 export type { IngressBuilderState } from './model/ingressSerializer';
 export { GatewayFormDrawer } from './ui/GatewayFormDrawer';
 export type { GatewayFormDrawerProps } from './ui/GatewayFormDrawer';
-export { GatewayProbeDialog } from './ui/GatewayProbeDialog';
-export type { GatewayProbeDialogProps } from './ui/GatewayProbeDialog';
 export { GatewaysTable } from './ui/GatewaysTable';
 export type { GatewaysTableProps } from './ui/GatewaysTable';
 export { IngressConfigForm } from './ui/IngressConfigForm';

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '@/api/client';
 import type { ChainProbeResultDTO } from '@/api/types';
+import { readProbePreferences } from '@/common/probePreferences';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { chainsApi } from '../api/chains.queries';
@@ -76,7 +77,8 @@ export function useChainProbes() {
 
       const promise: Promise<RunProbeOutcome> = (async () => {
         try {
-          const result = await chainsApi.probe(chainId, probeUrl ? { probe_url: probeUrl } : undefined);
+          const resolvedUrl = probeUrl?.trim() || readProbePreferences().probeUrl || undefined;
+          const result = await chainsApi.probe(chainId, resolvedUrl ? { probe_url: resolvedUrl } : undefined);
           if (!mountedRef.current) {
             return { ok: result.ok, result };
           }

@@ -76,7 +76,8 @@ export function useNodeConfigWorkbench({ nodeId, node, onDirtyChange }: UseNodeC
     [activeOverrides?.coreConfig, snapshot?.core_config],
   );
   const draftTemplate: string = activeOverrides?.template ?? snapshot?.config_template ?? '';
-  const activeView: WorkbenchViewTab = selectedView ?? (draftMode === 'managed' ? 'form' : 'json');
+  const rawView = selectedView ?? (draftMode === 'managed' ? 'form' : 'json');
+  const activeView: WorkbenchViewTab = draftMode !== 'managed' && rawView === 'form' ? 'json' : rawView;
   const activeCoreSpec = useMemo(() => cores.find((c) => c.type === draftCoreType), [cores, draftCoreType]);
 
   const setDraftCoreConfig = (updater: (prev: Record<string, unknown>) => Record<string, unknown>) => {
@@ -100,7 +101,9 @@ export function useNodeConfigWorkbench({ nodeId, node, onDirtyChange }: UseNodeC
     setPreviewResult(null);
     setManagedJsonText(null);
     setDraftOverrides((prev) => ({ ...(prev?.nodeId === nodeId ? prev : { nodeId }), nodeId, mode }));
-    if (mode === 'template' || mode === 'raw') {
+    if (mode === 'managed') {
+      setSelectedView('form');
+    } else {
       setSelectedView('json');
     }
   };

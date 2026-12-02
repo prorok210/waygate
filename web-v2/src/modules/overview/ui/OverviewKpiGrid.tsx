@@ -91,7 +91,7 @@ export function OverviewKpiGrid({
         valueSuffix={`/ ${aggregates.enabledCount}`}
         dot={
           aggregates.needsAttentionCount > 0
-            ? { tone: 'crit', live: true }
+            ? { tone: 'crit', live: false }
             : aggregates.onlineCount > 0
               ? { tone: 'ok', live: true }
               : { tone: 'muted', live: false }
@@ -238,7 +238,7 @@ export function OverviewKpiGrid({
         valueSuffix={t('overview.kpiFiringSuffix')}
         dot={
           alerts.critical > 0 || aggregates.needsAttentionCount > 0
-            ? { tone: 'crit', live: true }
+            ? { tone: 'crit', live: false }
             : alerts.warning > 0 || alerts.unmutedFiringCount > 0
               ? { tone: 'warn', live: true }
               : { tone: 'ok', live: true }

@@ -390,12 +390,12 @@
 
 @keyframes live-dot-ripple {
   0% {
-    transform: scale(1);
+    transform: scale(0.95);
     opacity: 0.72;
   }
   75%,
   100% {
-    transform: scale(2.5);
+    transform: scale(2.2);
     opacity: 0;
   }
 }
@@ -416,7 +416,7 @@
   flex-shrink: 0;
   border-radius: var(--radius-pill);
   background: var(--dot-color, var(--status-muted));
-  box-shadow: 0 0 0 3px var(--dot-glow, var(--live-glow-muted));
+  box-shadow: 0 0 8px 1px var(--dot-glow, var(--live-glow-muted));
 }
 
 .wg-live-dot-ok {
@@ -457,9 +457,10 @@
 .wg-live-dot-pulse::after {
   content: '';
   position: absolute;
-  inset: 0;
+  inset: -1px;
   border-radius: var(--radius-pill);
-  background: var(--dot-color, var(--status-ok));
+  background: transparent;
+  border: 1.5px solid var(--dot-color, var(--status-ok));
   pointer-events: none;
   animation: live-dot-ripple 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }

@@ -13,7 +13,6 @@ import {
   StatusBadge,
   SubHeaderStrip,
   TextInput,
-  TwoLineEntityCell,
 } from '@/common/ui';
 import type { DataTableColumn, SelectOption } from '@/common/ui';
 import { useDataTableLabels, useI18n, useStatusLabel } from '@/i18n';
@@ -63,12 +62,25 @@ export function SubscriptionsPage() {
       key: 'name',
       header: t('subscriptions.columns.nameUser'),
       renderCell: (sub) => (
-        <TwoLineEntityCell
-          title={sub.name}
-          subtitle={`${sub.username} · ${sub.xray_email}`}
-          to={`/users/${sub.user_id}`}
-          className="max-w-[165px] xl:max-w-none"
-        />
+        <div className="flex max-w-[165px] min-w-0 flex-col gap-0.5 xl:max-w-none">
+          <span
+            translate="no"
+            className="type-table truncate text-fg transition-colors duration-150 group-hover:text-accent-signal"
+          >
+            {sub.name}
+          </span>
+          <span translate="no" className="type-mono-sm truncate text-fg-secondary">
+            <Link
+              to="/users/$id"
+              params={{ id: String(sub.user_id) }}
+              onClick={(event) => event.stopPropagation()}
+              className="hover:text-accent-signal hover:underline"
+            >
+              {sub.username}
+            </Link>{' '}
+            · {sub.xray_email}
+          </span>
+        </div>
       ),
     },
     {
@@ -239,6 +251,8 @@ export function SubscriptionsPage() {
         rows={page.filteredSubs}
         columns={columns}
         getRowKey={(s) => s.id}
+        onRowClick={(sub) => page.openDelivery(sub.id)}
+        selectedRowKey={page.parsedSubId}
         labels={tableLabels}
         loading={page.isLoading}
         error={page.errorMessage}
@@ -249,16 +263,19 @@ export function SubscriptionsPage() {
           <div className="flex flex-col gap-2.5">
             <div className="flex items-start justify-between gap-2">
               <div className="flex min-w-0 flex-col gap-0.5">
-                <Link
-                  to="/users/$id"
-                  params={{ id: String(sub.user_id) }}
-                  translate="no"
-                  className="type-table truncate text-fg hover:text-accent-signal hover:underline"
-                >
+                <span translate="no" className="type-table truncate text-fg">
                   {sub.name}
-                </Link>
+                </span>
                 <span translate="no" className="type-mono-sm truncate text-fg-secondary">
-                  {sub.username} · {formatDateShortUTC(sub.expire_at, t('common.never'))}
+                  <Link
+                    to="/users/$id"
+                    params={{ id: String(sub.user_id) }}
+                    onClick={(event) => event.stopPropagation()}
+                    className="hover:text-accent-signal hover:underline"
+                  >
+                    {sub.username}
+                  </Link>{' '}
+                  · {formatDateShortUTC(sub.expire_at, t('common.never'))}
                 </span>
               </div>
               <StatusBadge variant={sub.status} label={statusLabel(sub.status)} size="sm" />

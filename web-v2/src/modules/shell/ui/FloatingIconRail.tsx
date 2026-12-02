@@ -156,11 +156,29 @@ export function FloatingIconRail({
                             <span className="type-table truncate whitespace-nowrap">{label}</span>
                           ) : null}
                           {showAlertDot ? (
-                            <span
-                              data-testid="rail-alerts-dot"
-                              aria-hidden="true"
-                              className="absolute top-1.5 right-1.5 size-2 rounded-full bg-crit ring-2 ring-rail"
-                            />
+                            expanded ? (
+                              <span
+                                data-testid="rail-alerts-dot"
+                                aria-hidden="true"
+                                className={cn(
+                                  'type-mono-sm ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[0.6875rem] leading-none font-semibold',
+                                  active
+                                    ? 'bg-btn-primary-text text-accent-action'
+                                    : 'bg-danger text-btn-primary-text',
+                                )}
+                              >
+                                {activeAlertsCount > 99 ? '99+' : activeAlertsCount}
+                              </span>
+                            ) : (
+                              <span
+                                data-testid="rail-alerts-dot"
+                                aria-hidden="true"
+                                className={cn(
+                                  'absolute top-2 right-2 size-1.5 rounded-full ring-2',
+                                  active ? 'bg-btn-primary-text ring-accent-action' : 'bg-danger ring-rail',
+                                )}
+                              />
+                            )
                           ) : null}
                         </Link>
                       );
@@ -269,8 +287,15 @@ export function FloatingIconRail({
                         <span
                           data-testid="mobile-drawer-alerts-dot"
                           aria-hidden="true"
-                          className="ml-auto size-2 rounded-full bg-crit ring-2 ring-rail"
-                        />
+                          className={cn(
+                            'type-mono-sm ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[0.6875rem] leading-none font-semibold',
+                            active
+                              ? 'bg-btn-primary-text text-accent-action'
+                              : 'bg-danger text-btn-primary-text',
+                          )}
+                        >
+                          {activeAlertsCount > 99 ? '99+' : activeAlertsCount}
+                        </span>
                       ) : null}
                     </Link>
                   );
@@ -306,7 +331,10 @@ export function FloatingIconRail({
                 <span
                   data-testid="mobile-quick-alerts-dot"
                   aria-hidden="true"
-                  className="absolute top-1.5 right-2 size-2 rounded-full bg-crit"
+                  className={cn(
+                    'absolute top-1.5 right-2 size-1.5 rounded-full ring-2',
+                    active ? 'bg-btn-primary-text ring-accent-action' : 'bg-danger ring-rail',
+                  )}
                 />
               ) : null}
             </Link>

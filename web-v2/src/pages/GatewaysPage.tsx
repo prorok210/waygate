@@ -1,16 +1,17 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { ChainDTO, GatewayDTO, UpstreamProtocol } from '@/api/types';
+import { useProbePreferences } from '@/common/hooks/useProbePreferences';
 import { Button, ConfirmDialog, Plus, SubHeaderStrip, useToast } from '@/common/ui';
 import type { BlockingItemLink } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
 import {
   GatewayFormDrawer,
-  GatewayProbeDialog,
   GatewaysTable,
   gatewaysQueries,
   useDeleteGatewayMutation,
+  useDirectGatewayProbe,
 } from '@/modules/gateways';
 import { nodesQueries } from '@/modules/nodes';
 
@@ -42,7 +43,6 @@ export function GatewaysPage() {
   const [search, setSearch] = useState('');
   const [formOpen, setFormOpen] = useState(false);
   const [editingGateway, setEditingGateway] = useState<GatewayDTO | null>(null);
-  const [probeTarget, setProbeTarget] = useState<GatewayDTO | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<GatewayDTO | null>(null);
   const [conflictDialog, setConflictDialog] = useState<{
     title: string;
@@ -50,9 +50,20 @@ export function GatewaysPage() {
     blockingItems: BlockingItemLink[];
   } | null>(null);
 
+  const { preferences: probePrefs } = useProbePreferences();
   const gatewaysQuery = useQuery(gatewaysQueries.list());
   const chainsQuery = useQuery(chainsQueries.list());
   const enabledNodesQuery = useQuery(nodesQueries.list(true));
+
+  const enabledNodes = useMemo(() => enabledNodesQuery.data?.items ?? [], [enabledNodesQuery.data]);
+  const directProbe = useDirectGatewayProbe(enabledNodes, !enabledNodesQuery.isPending);
+  const activeProbeNodeLabel = useMemo(() => {
+    if (probePrefs.nodeId !== null) {
+      const match = enabledNodes.find((n) => n.id === probePrefs.nodeId);
+      if (match) return match.name;
+    }
+    return t('gateways.probeSettingsAutoShort');
+  }, [enabledNodes, probePrefs.nodeId, t]);
 
   const deleteMutation = useDeleteGatewayMutation({
     onSuccess: (gw) => {
@@ -124,8 +135,11 @@ export function GatewaysPage() {
         onProtocolFilterChange={setProtocolFilter}
         search={search}
         onSearchChange={setSearch}
+        probingIds={directProbe.probingIds}
+        probeErrorsById={directProbe.probeErrorsById}
+        probeNodeLabel={activeProbeNodeLabel}
         onAdd={handleOpenAdd}
-        onProbe={setProbeTarget}
+        onProbe={(gw) => void directProbe.runProbe(gw)}
         onEdit={(gw) => {
           setEditingGateway(gw);
           setFormOpen(true);
@@ -134,12 +148,6 @@ export function GatewaysPage() {
       />
 
       <GatewayFormDrawer open={formOpen} onOpenChange={setFormOpen} editingGateway={editingGateway} />
-
-      <GatewayProbeDialog
-        gateway={probeTarget}
-        nodes={enabledNodesQuery.data?.items ?? []}
-        onClose={() => setProbeTarget(null)}
-      />
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}

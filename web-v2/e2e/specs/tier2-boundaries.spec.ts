@@ -136,7 +136,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
 
       await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=config`);
       const modeGroup = page.getByRole('radiogroup', { name: 'Configuration mode' });
-      await modeGroup.getByRole('radio', { name: 'Template' }).click();
+      await modeGroup.getByRole('radio', { name: 'Raw' }).click();
       const draftMarker = '{"inbounds":[{"tag":"local-unsaved-draft"}]}';
       await page.locator('#workbench-template-editor').fill(draftMarker);
       await expect(page.getByText('Unsaved Draft')).toBeVisible();
@@ -728,7 +728,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=config`);
       await page
         .getByRole('radiogroup', { name: 'Configuration mode' })
-        .getByRole('radio', { name: 'Template' })
+        .getByRole('radio', { name: 'Raw' })
         .click();
       await page.locator('#workbench-template-editor').fill('x'.repeat(262_200));
 
@@ -962,17 +962,19 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await mockAgent.setOptions({ failProbe: true });
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${harness.baseURL}/gateways`);
-      await page
-        .locator('tr', { hasText: gw.name })
-        .getByRole('button', { name: 'Probe', exact: true })
-        .click();
-      await selectRadixOption(page, page.locator('#probe-node-select'), String(node.id));
-      await page.getByRole('button', { name: 'Run Probe' }).click();
+      await page.goto(`${harness.baseURL}/settings?tab=general`);
+      await selectRadixOption(page, page.locator('#settings-probe-node-select'), String(node.id));
+      await page.getByRole('button', { name: 'Save Probe Settings' }).click();
+      await expect(page.getByText('Probe defaults saved')).toBeVisible();
 
-      const probeDialog = page.getByRole('dialog');
-      await expect(probeDialog.getByText('Probe Failed')).toBeVisible();
-      await expect(probeDialog.getByText(/simulated upstream probe timeout/)).toBeVisible();
+      await page.goto(`${harness.baseURL}/gateways`);
+      const row = page.locator('tr', { hasText: gw.name });
+      await row.getByRole('button', { name: 'Probe', exact: true }).click();
+
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(page.getByText(`Probe Failed · ${gw.name}`)).toBeVisible();
+      await expect(row.getByText('Probe Failed')).toBeVisible();
+      await expect(row.getByText(/simulated upstream probe timeout/)).toBeVisible();
 
       const disabledRes = await api.requestRaw('POST', `/api/v1/gateways/${gw.id}/probe`, {
         node_id: disabledNode.id,

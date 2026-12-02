@@ -3,6 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '@/api/client';
 import type { ChainDTO, GatewayDTO, NodeDTO, UpstreamProtocol } from '@/api/types';
+import { clearProbePreferences, writeProbePreferences } from '@/common/probePreferences';
 import { chainsApi } from '@/modules/chains';
 import { gatewaysApi } from '@/modules/gateways';
 import { nodesApi } from '@/modules/nodes';
@@ -97,6 +98,8 @@ function makeGateway(
 describe('GatewaysPage (S07)', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    window.localStorage.clear();
+    clearProbePreferences();
     vi.spyOn(chainsApi, 'list').mockResolvedValue({
       items: [makeChain({ id: 7, name: 'relay-gw-chain', gateway_id: 1 })],
     });
@@ -180,45 +183,77 @@ describe('GatewaysPage (S07)', () => {
     expect(chainLink).toHaveAttribute('href', '/chains?chain=7');
   });
 
-  it('executes node-scoped probe via Dialog primitive for both ok:true and ok:false', async () => {
+  it('runs one-click probe using Settings probe preferences without opening a modal for both ok:true and ok:false', async () => {
     const user = userEvent.setup();
-    vi.spyOn(gatewaysApi, 'list').mockResolvedValue({
-      items: [makeGateway(1, 'vless')],
-    });
+    writeProbePreferences({ nodeId: 1, probeUrl: 'https://probe.example.com/trace' });
+    let currentGw = makeGateway(1, 'vless');
+    vi.spyOn(gatewaysApi, 'list').mockImplementation(async () => ({
+      items: [currentGw],
+    }));
 
     const probeSpy = vi
       .spyOn(gatewaysApi, 'probe')
-      .mockResolvedValueOnce({
-        ok: true,
-        rtt_ms: 48,
-        egress_ip: '203.0.113.77',
-        probed_at: '2026-12-01T00:05:00Z',
+      .mockImplementationOnce(async () => {
+        const res = {
+          ok: true,
+          rtt_ms: 48,
+          egress_ip: '203.0.113.77',
+          probed_at: '2026-12-01T00:05:00Z',
+        };
+        currentGw = {
+          ...currentGw,
+          last_probe_at: res.probed_at,
+          last_probe_ok: true,
+          last_probe_rtt_ms: res.rtt_ms,
+          last_probe_egress_ip: res.egress_ip,
+          last_probe_error: '',
+        };
+        return res;
       })
-      .mockResolvedValueOnce({
-        ok: false,
-        rtt_ms: 1502,
-        error: 'tls handshake timeout',
+      .mockImplementationOnce(async () => {
+        const res = {
+          ok: false,
+          rtt_ms: 1502,
+          error: 'tls handshake timeout',
+          probed_at: '2026-12-01T00:06:00Z',
+        };
+        currentGw = {
+          ...currentGw,
+          last_probe_at: res.probed_at,
+          last_probe_ok: false,
+          last_probe_rtt_ms: res.rtt_ms,
+          last_probe_egress_ip: '',
+          last_probe_error: res.error,
+        };
+        return res;
       });
 
     renderWithProviders(<GatewaysPage />, { initialEntries: ['/gateways'] });
 
-    await screen.findAllByText('gw-vless-1');
-    const probeBtns = screen.getAllByRole('button', { name: 'Probe' });
-    await user.click(probeBtns[0]!);
+    const table = await screen.findByRole('table');
+    const settingsLink = screen.getByTestId('gateways-probe-settings-link');
+    expect(settingsLink).toHaveTextContent('Probe node: edge-eu-01');
+    expect(settingsLink).toHaveAttribute('href', '/settings?tab=general');
 
-    const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    const probeBtn = within(table).getByRole('button', { name: 'Probe' });
+    await user.click(probeBtn);
 
-    await selectRadixOption(user, screen.getByLabelText(/Probe Through Node/i), '1');
-    await user.click(screen.getByRole('button', { name: 'Run Probe' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(probeSpy).toHaveBeenCalledWith(1, {
+        node_id: 1,
+        probe_url: 'https://probe.example.com/trace',
+      }),
+    );
+    expect(await screen.findByText('Probe Succeeded · gw-vless-1')).toBeInTheDocument();
+    expect(within(table).getByText('Healthy')).toBeInTheDocument();
+    expect(within(table).getByText(/203\.0\.113\.77/)).toBeInTheDocument();
 
-    await waitFor(() => expect(probeSpy).toHaveBeenCalledWith(1, { node_id: 1, probe_url: undefined }));
-    expect(await screen.findByText('Probe Succeeded')).toBeInTheDocument();
-    expect(screen.getByText(/203\.0\.113\.77/)).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Run Probe' }));
-    expect(await screen.findByText('Probe Failed')).toBeInTheDocument();
-    expect(screen.getByText(/tls handshake timeout/i)).toBeInTheDocument();
+    await user.click(probeBtn);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(await screen.findByText('Probe Failed · gw-vless-1')).toBeInTheDocument();
+    expect(within(table).getByText('Probe Failed')).toBeInTheDocument();
+    expect(within(table).getByText(/tls handshake timeout/i)).toBeInTheDocument();
   });
 
   it('renders always-visible inline search, custom protocol Select, and conditional ghost Reset with zero raw selects', async () => {

@@ -281,9 +281,10 @@ describe('NodeConfigWorkbench (S05?tab=config)', () => {
     await user.click(await screen.findByRole('button', { name: 'Preview' }));
     expect((await screen.findAllByText(/"previewed"/)).length).toBeGreaterThan(0);
 
-    await user.click(screen.getByRole('radio', { name: 'Template' }));
+    expect(screen.queryByRole('radio', { name: /Template/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: 'Raw' }));
     expect(screen.queryAllByText(/"previewed"/)).toHaveLength(0);
-    await user.click(screen.getByRole('radio', { name: 'Managed' }));
+    await user.click(screen.getByRole('radio', { name: 'Builder' }));
 
     await user.click(screen.getByRole('radio', { name: 'HAProxy' }));
     await user.click(screen.getByRole('button', { name: 'Save Only' }));
@@ -358,11 +359,9 @@ describe('NodeConfigWorkbench (S05?tab=config)', () => {
     expect(screen.getByRole('button', { name: 'Validate (Dry-Run)' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Save Only' })).toBeDisabled();
     expect(screen.getByRole('button', { name: /Save & Apply/i })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Reset to Managed' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Reset to Builder' })).toBeEnabled();
 
-    await user.click(screen.getByRole('radio', { name: 'Template' }));
-    const templateTextarea = screen.getByLabelText(/Config Template Buffer/i);
-    await user.type(templateTextarea, '   ');
+    await user.type(textarea, '   ');
     expect(screen.getByText(/EMPTY_CONFIG_TEMPLATE/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Save & Apply/i })).toBeDisabled();
 
@@ -370,8 +369,8 @@ describe('NodeConfigWorkbench (S05?tab=config)', () => {
     expect(previewSpy).not.toHaveBeenCalled();
     expect(validateSpy).not.toHaveBeenCalled();
 
-    await user.clear(templateTextarea);
-    await user.click(templateTextarea);
+    await user.clear(textarea);
+    await user.click(textarea);
     await user.paste('{"inbounds":[{"tag":"fresh-candidate"}]}');
     expect(screen.queryByText(/EMPTY_CONFIG_TEMPLATE/i)).not.toBeInTheDocument();
     expect(screen.getAllByText(/fresh-candidate/).length).toBeGreaterThan(0);
@@ -550,8 +549,8 @@ describe('NodeConfigWorkbench (S05?tab=config)', () => {
     const { wrapper } = renderWithProviders(<NodeConfigWorkbench nodeId={1} agentAddr="10.250.0.11:9223" />);
     render(wrapper);
 
-    await user.click(await screen.findByRole('radio', { name: 'Template' }));
-    const editor = screen.getByLabelText(/Config Template Buffer/i);
+    await user.click(await screen.findByRole('radio', { name: 'Raw' }));
+    const editor = screen.getByLabelText(/Raw Core Config Buffer/i);
     await user.click(editor);
     await user.paste('{"log":{"loglevel":"warning"}}');
 

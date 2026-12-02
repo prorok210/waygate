@@ -99,9 +99,28 @@ export function NodeConfigWorkbench({
       ? t('nodes.configViews.diffWithCount', { count: wb.diffCounts.total })
       : t('nodes.configViews.diff');
 
+  const showLegacyTemplate = wb.snapshot?.config_mode === 'template' || wb.draftMode === 'template';
+  const modeOptions: Array<{ value: NodeConfigMode; label: string }> = [
+    { value: 'managed', label: t('nodes.configModes.managed') },
+    ...(showLegacyTemplate ? [{ value: 'template' as const, label: t('nodes.configModes.template') }] : []),
+    { value: 'raw', label: t('nodes.configModes.raw') },
+  ];
+
+  const viewTabs =
+    wb.draftMode === 'managed'
+      ? [
+          { value: 'form' as const, label: t('nodes.configViews.form') },
+          { value: 'json' as const, label: t('nodes.configViews.json') },
+          { value: 'diff' as const, label: diffTabLabel },
+        ]
+      : [
+          { value: 'json' as const, label: t('nodes.configViews.rawEditor') },
+          { value: 'diff' as const, label: diffTabLabel },
+        ];
+
   return (
     <div className="flex flex-col gap-4">
-      {/* Single-Level Top Control Bar: Mode + Core + Transport on left, Form | JSON | Diff Tabs on right */}
+      {/* Single-Level Top Control Bar: Mode + Core + Transport on left, View Tabs on right */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2">
@@ -110,11 +129,7 @@ export function NodeConfigWorkbench({
               aria-label={t('nodes.configModes.ariaLabel')}
               value={wb.draftMode}
               onValueChange={wb.setDraftMode}
-              options={[
-                { value: 'managed', label: t('nodes.configModes.managed') },
-                { value: 'template', label: t('nodes.configModes.template') },
-                { value: 'raw', label: t('nodes.configModes.raw') },
-              ]}
+              options={modeOptions}
             />
           </div>
 
@@ -130,7 +145,7 @@ export function NodeConfigWorkbench({
             </div>
           ) : null}
 
-          {wb.draftCoreType === 'xray' ? (
+          {wb.draftMode === 'managed' && wb.draftCoreType === 'xray' ? (
             <div className="flex flex-wrap items-center gap-2">
               <span className="type-meta text-fg-muted">{t('nodes.configTransport.label')}</span>
               <SegmentedControl<ClientTransport>
@@ -144,7 +159,7 @@ export function NodeConfigWorkbench({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {(wb.activeCoreSpec?.fields.length ?? 0) > 0 ? (
+          {wb.draftMode === 'managed' && (wb.activeCoreSpec?.fields.length ?? 0) > 0 ? (
             <Button
               variant="ghost"
               size="sm"
@@ -161,11 +176,7 @@ export function NodeConfigWorkbench({
             aria-label={t('nodes.configViews.ariaLabel')}
             value={wb.activeView}
             onValueChange={wb.setActiveView}
-            items={[
-              { value: 'form', label: t('nodes.configViews.form') },
-              { value: 'json', label: t('nodes.configViews.json') },
-              { value: 'diff', label: diffTabLabel },
-            ]}
+            items={viewTabs}
           />
         </div>
       </div>

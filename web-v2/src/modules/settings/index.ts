@@ -26,6 +26,8 @@ export { CoreSettingsTab } from './ui/CoreSettingsTab';
 export type { CoreSettingsTabProps } from './ui/CoreSettingsTab';
 export { GeneralSettingsTab } from './ui/GeneralSettingsTab';
 export type { GeneralSettingsTabProps } from './ui/GeneralSettingsTab';
+export { ProbeSettingsCard } from './ui/ProbeSettingsCard';
+export type { ProbeSettingsCardProps } from './ui/ProbeSettingsCard';
 export { SubPagePreviewPane } from './ui/SubPagePreviewPane';
 export type { SubPagePreviewPaneProps } from './ui/SubPagePreviewPane';
 export { SubPageSettingsTab } from './ui/SubPageSettingsTab';

@@ -88,7 +88,7 @@ export function FleetHealthCard({
           </Link>
         </h2>
         <p className={cn('type-meta inline-flex items-center gap-2', hasIssue ? 'text-crit' : 'text-ok')}>
-          <LiveDot tone={hasIssue ? 'crit' : 'ok'} live />
+          <LiveDot tone={hasIssue ? 'crit' : 'ok'} live={!hasIssue} />
           <span>{statusSubtitle}</span>
         </p>
       </div>

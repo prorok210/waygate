@@ -283,4 +283,51 @@ describe('SubscriptionsPage', () => {
     expect(within(popover).getByRole('link', { name: /eu-direct-01/i })).toHaveAttribute('href', '/chains/4');
     expect(within(popover).getByRole('link', { name: /us-relay-02/i })).toHaveAttribute('href', '/chains/9');
   });
+
+  it('opens Delivery Drawer on row click while preserving username link and row action buttons', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: sampleSubs });
+    vi.spyOn(subscriptionsApi, 'get').mockResolvedValue(sampleSubs[0]!);
+    vi.spyOn(subscriptionsApi, 'links').mockResolvedValue({
+      sub_url: 'https://sub.example.com/sub/tok_example_10',
+      qr_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><rect width="4" height="4"/></svg>',
+      formats: {
+        vless: 'vless://example',
+        singbox: 'https://sub.example.com/sub/tok_example_10?format=singbox',
+        clash: 'https://sub.example.com/sub/tok_example_10?format=clash',
+        html: 'https://sub.example.com/sub/tok_example_10?format=html',
+        json: 'https://sub.example.com/sub/tok_example_10?format=json',
+      },
+    });
+    const patchSpy = vi
+      .spyOn(subscriptionsApi, 'patch')
+      .mockResolvedValue({ ...sampleSubs[0]!, traffic_used_bytes: 0 });
+
+    renderWithRoutes(
+      [
+        { path: '/subscriptions', element: <SubscriptionsPage /> },
+        { path: '/users/$id', element: <div>User Detail Target</div> },
+      ],
+      { route: '/subscriptions' },
+    );
+
+    const table = await screen.findByRole('table');
+    const row = within(table).getByText('laptop-main').closest('tr')!;
+
+    await user.click(within(row).getByRole('button', { name: 'Reset Traffic' }));
+    await waitFor(() => expect(patchSpy).toHaveBeenCalledWith(10, { reset_traffic: true }));
+    expect(screen.queryByText('Delivery & QR · laptop-main')).not.toBeInTheDocument();
+
+    await user.click(within(row).getByText('laptop-main'));
+    expect(await screen.findByText('Delivery & QR · laptop-main')).toBeInTheDocument();
+    expect(row).toHaveAttribute('data-selected', 'true');
+
+    await user.click(within(screen.getByRole('dialog')).getAllByRole('button', { name: 'Close' })[0]!);
+    await waitFor(() => {
+      expect(screen.queryByText('Delivery & QR · laptop-main')).not.toBeInTheDocument();
+    });
+
+    await user.click(within(row).getByRole('link', { name: 'alice.ops' }));
+    expect(await screen.findByText('User Detail Target')).toBeInTheDocument();
+  });
 });

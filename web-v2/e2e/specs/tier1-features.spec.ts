@@ -972,7 +972,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S05.6 template mode edits and Reset to Managed restores managed mode', async ({
+    test('S05.6 raw mode edits and Reset to Builder restores builder mode', async ({
       page,
       api,
       harness,
@@ -983,8 +983,9 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=config`);
       const modeGroup = page.getByRole('radiogroup', { name: 'Configuration mode' });
-      await modeGroup.getByRole('radio', { name: 'Template' }).click();
-      const validTemplate = JSON.stringify(
+      await expect(modeGroup.getByRole('radio', { name: /Template/i })).toHaveCount(0);
+      await modeGroup.getByRole('radio', { name: 'Raw' }).click();
+      const validRaw = JSON.stringify(
         {
           log: { loglevel: 'warning' },
           inbounds: [
@@ -1008,14 +1009,14 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
         null,
         2,
       );
-      await page.locator('#workbench-template-editor').fill(validTemplate);
+      await page.locator('#workbench-template-editor').fill(validRaw);
       await page.getByRole('button', { name: 'Save Only' }).click();
       await expect(page.getByText('Configuration saved (pending sync)')).toBeVisible();
 
-      await page.getByRole('button', { name: 'Reset to Managed' }).click();
+      await page.getByRole('button', { name: 'Reset to Builder' }).click();
       await page.getByRole('button', { name: 'Reset & Apply' }).click();
-      await expect(page.getByText('Reset to Managed configuration')).toBeVisible();
-      await expect(modeGroup.getByRole('radio', { name: 'Managed' })).toHaveAttribute('aria-checked', 'true');
+      await expect(page.getByText('Reset to Builder configuration')).toBeVisible();
+      await expect(modeGroup.getByRole('radio', { name: 'Builder' })).toHaveAttribute('aria-checked', 'true');
       assertNoErrors();
     });
 
@@ -1190,7 +1191,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S07.6 node-scoped gateway probe succeeds via mTLS agent and delete removes unused gateway', async ({
+    test('S07.6 node-scoped gateway probe configured in Settings runs one-click via mTLS agent and delete removes unused gateway', async ({
       page,
       api,
       harness,
@@ -1200,19 +1201,23 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       const gw = await apiSeed.createGateway(api, 'socks', { name: 'probe-gw' });
       await attachAuthenticatedSession(page, api);
 
+      await page.goto(`${harness.baseURL}/settings?tab=general`);
+      await selectRadixOption(page, page.locator('#settings-probe-node-select'), String(node.id));
+      await page.locator('#settings-probe-url-input').fill(RFC_PROBE_URL);
+      await page.getByRole('button', { name: 'Save Probe Settings' }).click();
+      await expect(page.getByText('Probe defaults saved')).toBeVisible();
+
       await page.goto(`${harness.baseURL}/gateways`);
+      await expect(page.getByTestId('gateways-probe-settings-link')).toContainText(node.name);
       const row = page.locator('tr', { hasText: gw.name });
       await expect(row.getByText('Not Probed')).toBeVisible();
 
       await row.getByRole('button', { name: 'Probe', exact: true }).click();
-      await selectRadixOption(page, page.locator('#probe-node-select'), String(node.id));
-      await page.locator('#probe-url-input').fill(RFC_PROBE_URL);
-      await page.getByRole('button', { name: 'Run Probe' }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
 
-      const probeDialog = page.getByRole('dialog');
-      await expect(probeDialog.getByText('Probe Succeeded')).toBeVisible();
-      await expect(probeDialog.getByText('203.0.113.77')).toBeVisible();
-      await probeDialog.getByRole('button', { name: 'Close', exact: true }).click();
+      await expect(page.getByText(`Probe Succeeded · ${gw.name}`)).toBeVisible();
+      await expect(row.getByText('Healthy')).toBeVisible();
+      await expect(row.getByText('203.0.113.77')).toBeVisible();
 
       await row.getByRole('button', { name: 'Delete', exact: true }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Delete Gateway' }).click();

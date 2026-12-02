@@ -3,6 +3,7 @@ import { DndContext } from '@dnd-kit/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from '@tanstack/react-router';
 import { formatUtcTimestamp } from '@/common/format';
+import { readProbePreferences } from '@/common/probePreferences';
 import {
   Button,
   ConfirmDialog,
@@ -47,7 +48,7 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
   const isCreate = mode === 'create';
   const { validChainId, detailQuery, isNotFoundError } = useChainDetail(id, !isCreate);
 
-  const [probeUrl, setProbeUrl] = useState('');
+  const [probeUrl, setProbeUrl] = useState(() => readProbePreferences().probeUrl);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<ChainDeleteError | null>(null);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);

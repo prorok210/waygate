@@ -2,11 +2,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearProbePreferences, readProbePreferences } from '@/common/probePreferences';
 import { ToastProvider } from '@/common/ui';
 import { I18nProvider } from '@/i18n';
 import { AuthProvider } from '@/modules/auth';
 import { SettingsPage } from '@/pages/SettingsPage';
 import { TestMemoryRouter } from '@/test/TestMemoryRouter';
+import { selectRadixOption } from '@/test/testUtils';
 
 function renderSettingsPage(initialEntry = '/settings') {
   const queryClient = new QueryClient({
@@ -42,9 +44,12 @@ function jsonResponse(body: unknown, status = 200) {
 describe('SettingsPage (S17)', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    window.localStorage.clear();
+    clearProbePreferences();
   });
 
   afterEach(() => {
+    clearProbePreferences();
     vi.unstubAllGlobals();
   });
 
@@ -442,5 +447,60 @@ describe('SettingsPage (S17)', () => {
       URL.createObjectURL = origCreate;
       URL.revokeObjectURL = origRevoke;
     }
+  });
+
+  it('configures default probe node and URL on General & Routing tab with validation and dirty guard', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/api/v1/settings/general')) {
+        return jsonResponse({
+          profile_title: 'Waygate VPN',
+          profile_update_hours: 12,
+          sub_base_url: '',
+          sub_base_url_placeholder: false,
+          sub_prefix: '/sub',
+        });
+      }
+      if (url.includes('/api/v1/nodes')) {
+        return jsonResponse({
+          items: [
+            {
+              id: 3,
+              name: 'edge-eu-01',
+              agent_addr: '10.250.0.10:9223',
+              public_ipv4: '192.0.2.10',
+              enabled: true,
+            },
+          ],
+        });
+      }
+      return jsonResponse({});
+    });
+
+    renderSettingsPage('/settings?tab=general');
+
+    const nodeSelect = await screen.findByLabelText(/Default Probe Node/i);
+    await selectRadixOption(user, nodeSelect, '3');
+
+    const urlInput = screen.getByLabelText(/Default Probe URL/i);
+    await user.type(urlInput, 'ftp://bad.example.com');
+    await user.click(screen.getByRole('button', { name: 'Save Probe Settings' }));
+    expect(await screen.findByText(/Probe URL must use http:\/\/ or https:\/\//i)).toBeInTheDocument();
+
+    // Editing probe settings without saving triggers dirty guard on tab switch
+    await user.click(screen.getByRole('tab', { name: 'Core & Templates' }));
+    expect(screen.getByText('Unsaved Settings')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Keep Editing' }));
+
+    await user.clear(urlInput);
+    await user.type(urlInput, 'https://probe.example.com/trace');
+    await user.click(screen.getByRole('button', { name: 'Save Probe Settings' }));
+
+    expect(await screen.findByText('Probe defaults saved')).toBeInTheDocument();
+    expect(readProbePreferences()).toEqual({
+      nodeId: 3,
+      probeUrl: 'https://probe.example.com/trace',
+    });
   });
 });

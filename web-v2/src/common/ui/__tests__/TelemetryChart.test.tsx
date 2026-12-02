@@ -20,7 +20,7 @@ const POINTS_24H: TelemetrySeriesPoint[] = [
 ];
 
 describe('TelemetryChart & telemetryMath', () => {
-  it('renders honest Window avg reference (never 24h Baseline), peak ReferenceArea, and non-colliding 24h X-axis labels', () => {
+  it('renders honest Window avg reference (never 24h Baseline), clean plot without hatched peak ReferenceArea, and non-colliding 24h X-axis labels', () => {
     const { container } = render(
       <TestMemoryRouter>
         <TelemetryChart
@@ -38,8 +38,8 @@ describe('TelemetryChart & telemetryMath', () => {
     expect(avgGroup).toHaveTextContent('Window avg');
     expect(screen.queryByText(/24h Baseline/i)).not.toBeInTheDocument();
 
-    // Recharts ReferenceArea highlights peak window and uses semantic CSS vars (no raw hex)
-    expect(container.querySelector('.recharts-reference-area')).not.toBeNull();
+    // No hatched peak box cluttering the curve; chart uses semantic CSS vars (no raw hex)
+    expect(container.querySelector('.recharts-reference-area')).toBeNull();
     const surface = container.querySelector('svg.recharts-surface');
     expect(surface).not.toBeNull();
     expect(surface!.innerHTML).not.toMatch(/#[0-9a-fA-F]{3,6}\b/);

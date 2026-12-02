@@ -203,7 +203,7 @@ export function TopPillNavBar({
             <LangSwitcher size="sm" />
           </div>
 
-          {/* Unclipped Bell Trigger (40x40 desktop, 36x36 mobile, overflow: visible) */}
+          {/* Bell Trigger: clean counter pill when firing alerts exist, compact button when clear */}
           <button
             ref={bellButtonRef}
             type="button"
@@ -212,17 +212,28 @@ export function TopPillNavBar({
             aria-controls="notifications-center"
             aria-label={t('nav.notificationsTrigger', { count: activeAlertsCount })}
             className={cn(
-              'waygate-touch-target relative grid size-9 shrink-0 place-items-center overflow-visible rounded-full border transition-[border-color,background-color] duration-150 ease-out md:size-10',
-              activeAlertsCount > 0 || notificationsOpen
-                ? 'border-crit/60 bg-crit-tint text-fg'
-                : 'border-line-rim bg-elevated text-fg hover:border-accent-signal',
+              'waygate-touch-target inline-flex shrink-0 items-center justify-center rounded-full border transition-[border-color,background-color] duration-150 ease-out',
+              activeAlertsCount > 0
+                ? cn(
+                    'h-9 gap-1.5 px-2.5 md:h-10 md:px-3',
+                    notificationsOpen
+                      ? 'border-crit/60 bg-crit-tint text-fg'
+                      : 'border-crit/40 bg-elevated text-fg hover:border-crit/70',
+                  )
+                : cn(
+                    'size-9 md:size-10',
+                    notificationsOpen
+                      ? 'border-accent-signal/60 bg-accent-tint text-fg'
+                      : 'border-line-rim bg-elevated text-fg hover:border-accent-signal',
+                  ),
             )}
           >
-            <NavAlerts size={18} />
+            <NavAlerts size={17} className={cn('shrink-0', activeAlertsCount > 0 && 'text-crit')} />
             {activeAlertsCount > 0 ? (
               <span
+                data-testid="topbar-alerts-count"
                 aria-hidden="true"
-                className="type-mono-sm absolute -top-1 -right-1 grid h-[18px] min-w-[18px] place-items-center rounded-full border border-rail bg-crit px-1 text-[0.6875rem] leading-none font-bold text-canvas"
+                className="type-mono-sm inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1.5 text-[0.6875rem] leading-none font-semibold text-btn-primary-text"
               >
                 {activeAlertsCount > 99 ? '99+' : activeAlertsCount}
               </span>

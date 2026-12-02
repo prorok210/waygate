@@ -4,7 +4,6 @@ import {
   Area,
   AreaChart,
   CartesianGrid,
-  ReferenceArea,
   ReferenceDot,
   ReferenceLine,
   ResponsiveContainer,
@@ -91,7 +90,6 @@ export function TelemetryRechartsPlot({
   const uid = useId().replace(/:/g, '');
   const primaryGradId = `wg-tc-primary-${uid}`;
   const secondaryGradId = `wg-tc-secondary-${uid}`;
-  const hatchPatternId = `wg-tc-hatch-${uid}`;
   const [isPointerHovering, setIsPointerHovering] = useState(false);
   const [hasLayoutBox, setHasLayoutBox] = useState(false);
 
@@ -175,16 +173,6 @@ export function TelemetryRechartsPlot({
                 <stop offset="0%" stopColor={secondaryStroke} stopOpacity={0.24} />
                 <stop offset="100%" stopColor={secondaryStroke} stopOpacity={0} />
               </linearGradient>
-
-              <pattern
-                id={hatchPatternId}
-                width={6}
-                height={6}
-                patternUnits="userSpaceOnUse"
-                patternTransform="rotate(45)"
-              >
-                <line x1={0} y1={0} x2={0} y2={6} stroke="var(--hatch-stroke-violet)" strokeWidth={1} />
-              </pattern>
             </defs>
 
             <CartesianGrid vertical={false} stroke="var(--color-line-divider)" />
@@ -210,18 +198,6 @@ export function TelemetryRechartsPlot({
               axisLine={false}
               tick={(tickProps) => <YAxisTick {...tickProps} axisFormatter={axisFormatter} />}
             />
-
-            {stats && stats.peakWindowEndIdx > stats.peakWindowStartIdx ? (
-              <ReferenceArea
-                x1={stats.peakWindowStartIdx}
-                x2={stats.peakWindowEndIdx}
-                className="telemetry-peak-area"
-                fill={`url(#${hatchPatternId})`}
-                stroke="var(--hatch-stroke-violet)"
-                strokeWidth={1}
-                ifOverflow="extendDomain"
-              />
-            ) : null}
 
             {stats ? (
               <ReferenceLine

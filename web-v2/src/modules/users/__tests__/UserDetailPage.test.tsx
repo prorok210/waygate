@@ -261,4 +261,29 @@ describe('UserDetailPage', () => {
       within(logCard).getByText(/No active IP connections observed across this user/i),
     ).toBeInTheDocument();
   });
+
+  it('opens Delivery Drawer when clicking an owned subscription row', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(usersApi, 'get').mockResolvedValue(makeUserDetail());
+    vi.spyOn(subscriptionsApi, 'get').mockResolvedValue(sampleSub);
+    vi.spyOn(subscriptionsApi, 'links').mockResolvedValue({
+      sub_url: 'https://sub.example.com/sub/tok_21',
+      qr_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><rect width="4" height="4"/></svg>',
+      formats: {
+        vless: 'vless://example',
+        singbox: 'https://sub.example.com/sub/tok_21?format=singbox',
+        clash: 'https://sub.example.com/sub/tok_21?format=clash',
+        html: 'https://sub.example.com/sub/tok_21?format=html',
+        json: 'https://sub.example.com/sub/tok_21?format=json',
+      },
+    });
+
+    renderDetail('/users/1');
+
+    const table = await screen.findByRole('table');
+    const row = within(table).getByText('laptop-main').closest('tr')!;
+    await user.click(within(row).getByText('laptop-main'));
+
+    expect(await screen.findByText('Delivery & QR · laptop-main')).toBeInTheDocument();
+  });
 });

@@ -129,6 +129,14 @@ export function NodeConfigBanners({
         />
       ) : null}
 
+      {draftMode === 'template' ? (
+        <InlineAlertBanner
+          severity="info"
+          code="LEGACY_TEMPLATE_MODE"
+          message={t('nodes.workbench.legacyTemplateNotice')}
+        />
+      ) : null}
+
       {isTemplateEmpty ? (
         <InlineAlertBanner
           severity="error"
