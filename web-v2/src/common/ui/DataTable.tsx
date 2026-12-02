@@ -360,7 +360,10 @@ export function DataTable<T>({
                         </div>
                       ))}
                   {expandable ? (
-                    <div className="border-t border-line-divider pt-2">
+                    <div
+                      className="border-t border-line-divider pt-2"
+                      onClick={(event) => event.stopPropagation()}
+                    >
                       <Button
                         variant="ghost"
                         size="sm"

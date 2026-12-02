@@ -241,7 +241,7 @@ export function NodesTable({
           <div
             data-testid={`mobile-node-card-${node.id}`}
             className={cn(
-              'flex flex-col gap-2.5',
+              'flex min-h-11 flex-col justify-center gap-2.5',
               hasError ? '-m-1 rounded-sm border border-crit/35 bg-crit-tint/40 p-2.5' : '',
             )}
           >
