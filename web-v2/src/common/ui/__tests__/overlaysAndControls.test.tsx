@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import {
   Button,
+  ConfirmDialog,
   Dialog,
   Drawer,
   DropdownMenu,
@@ -292,5 +294,53 @@ describe('common/ui Overlays & Controls', () => {
     expect(onChange).toHaveBeenCalledWith('2', 'hop_target');
     expect(trigger).toHaveTextContent('relay-de-02');
     expect(trigger).toHaveAttribute('data-value', '2');
+  });
+
+  it('supports custom blockingItemsHeading and closeLabel in conflict-409 ConfirmDialog with sensible defaults', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+
+    const { rerender } = render(
+      <MemoryRouter>
+        <ConfirmDialog
+          open
+          onOpenChange={onOpenChange}
+          variant="conflict-409"
+          title="Cannot switch core"
+          description="Active chains block switching"
+          blockingItems={[{ label: 'eu-transit-01', to: '/chains?chain=10' }]}
+        />
+      </MemoryRouter>,
+    );
+
+    const dialog = screen.getByRole('alertdialog', { name: 'Cannot switch core' });
+    expect(within(dialog).getByText('Active references blocking deletion:')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Close dialog' })).toBeInTheDocument();
+
+    rerender(
+      <MemoryRouter>
+        <ConfirmDialog
+          open
+          onOpenChange={onOpenChange}
+          variant="conflict-409"
+          title="Невозможно сменить драйвер ядра"
+          description="Активные цепочки блокируют переход"
+          blockingItemsHeading="Активные цепочки, блокирующие смену драйвера ядра:"
+          closeLabel="Закрыть диалог"
+          confirmLabel="Закрыть"
+          blockingItems={[{ label: 'eu-transit-01', to: '/chains?chain=10' }]}
+        />
+      </MemoryRouter>,
+    );
+
+    const customDialog = screen.getByRole('alertdialog', { name: 'Невозможно сменить драйвер ядра' });
+    expect(
+      within(customDialog).getByText('Активные цепочки, блокирующие смену драйвера ядра:'),
+    ).toBeInTheDocument();
+    expect(within(customDialog).queryByText('Active references blocking deletion:')).not.toBeInTheDocument();
+
+    const closeBtn = within(customDialog).getByRole('button', { name: 'Закрыть диалог' });
+    await user.click(closeBtn);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 });

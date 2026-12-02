@@ -104,8 +104,10 @@ export function NodesPage() {
         variant="conflict-409"
         title={inv.conflictDialog?.title ?? t('nodes.dialogs.conflictFallbackTitle')}
         description={inv.conflictDialog?.description ?? ''}
+        blockingItemsHeading={inv.conflictDialog?.blockingItemsHeading ?? t('common.dialog.blockingDeletion')}
         blockingItems={inv.conflictDialog?.blockingItems}
         confirmLabel={t('nodes.dialogs.close')}
+        closeLabel={t('common.dialog.closeAria')}
       />
     </div>
   );

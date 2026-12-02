@@ -40,6 +40,7 @@ export function useNodeDetail(rawId: string | undefined) {
   const [conflictDialog, setConflictDialog] = useState<{
     title: string;
     description: string;
+    blockingItemsHeading: string;
     blockingItems: BlockingItemLink[];
   } | null>(null);
 
@@ -127,12 +128,13 @@ export function useNodeDetail(rawId: string | undefined) {
       setDeleteOpen(false);
       if (err instanceof ApiError && err.status === 409) {
         const blockingItems: BlockingItemLink[] = (detailQuery.data?.chains ?? []).map((c) => ({
-          label: `${c.name} (${c.enabled ? 'Enabled' : 'Disabled'})`,
+          label: `${c.name} (${c.enabled ? t('common.enabled') : t('common.disabled')})`,
           to: `/chains?chain=${c.id}`,
         }));
         setConflictDialog({
           title: t('nodes.dialogs.cannotDeleteTitle'),
           description: err.error,
+          blockingItemsHeading: t('common.dialog.blockingDeletion'),
           blockingItems,
         });
         return;
@@ -183,6 +185,7 @@ export function useNodeDetail(rawId: string | undefined) {
             target: formatCoreDriverLabel(coreType),
             reason: err.error,
           }),
+          blockingItemsHeading: t('common.dialog.blockingCoreSwitch'),
           blockingItems,
         });
         return;

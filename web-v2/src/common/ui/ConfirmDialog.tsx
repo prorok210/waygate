@@ -21,6 +21,8 @@ export interface ConfirmDialogProps {
   description: string;
   confirmLabel?: string;
   cancelLabel?: string;
+  closeLabel?: string;
+  blockingItemsHeading?: string;
   onConfirm?: () => void | Promise<void>;
   loading?: boolean;
   blockingItems?: BlockingItemLink[];
@@ -35,6 +37,8 @@ function ConfirmDialogBody({
   description,
   confirmLabel = 'Confirm',
   cancelLabel = 'Cancel',
+  closeLabel = 'Close dialog',
+  blockingItemsHeading = 'Active references blocking deletion:',
   onConfirm,
   loading = false,
   blockingItems = [],
@@ -95,12 +99,12 @@ function ConfirmDialogBody({
               </AlertDialog.Description>
             </div>
           </div>
-          <CloseButton aria-label="Close dialog" onClick={() => onOpenChange(false)} />
+          <CloseButton aria-label={closeLabel} onClick={() => onOpenChange(false)} />
         </div>
 
         {blockingItems.length > 0 ? (
           <div className="mt-4 rounded-md border border-warn/30 bg-input p-3">
-            <p className="type-meta mb-2 text-warn">Active references blocking deletion:</p>
+            <p className="type-meta mb-2 text-warn">{blockingItemsHeading}</p>
             <ul className="flex flex-col gap-1.5">
               {blockingItems.map((item) => (
                 <li key={item.label} className="type-mono-sm text-fg">

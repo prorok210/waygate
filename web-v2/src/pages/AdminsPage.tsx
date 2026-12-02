@@ -262,6 +262,8 @@ export function AdminsPage() {
             : t('admins.deleteDialog.confirmLabel')
         }
         cancelLabel={t('admins.cancel')}
+        closeLabel={t('common.dialog.closeAria')}
+        blockingItemsHeading={t('common.dialog.blockingDeletion')}
         loading={page.isDeleting}
         onConfirm={page.confirmDelete}
       >
