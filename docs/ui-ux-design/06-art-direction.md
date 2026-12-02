@@ -169,12 +169,12 @@ To avoid picking the first plausible dark dashboard—and to respond directly to
   - **Primary Accent & Gradient Family:** Indigo / Violet (`#5E6AD2` / `#4F46E5` / `#7C86E8`), with `#4F46E5 → #5E6AD2` primary CTA pills.
   - **Secondary Telemetry Accents:** Sky Blue (`#38BDF8`), Emerald (`#34D399`), Amber (`#FBBF24`), Coral-Crimson (`#F87171`), and Info Blue (`#60A5FA`).
 - **Spatial Architecture & Layout Grammar:**
-  - **Hover-Expand Floating Left Sidebar (`FloatingIconRail` — Sole Section Navigation & Single Desktop Brand Home):** `64px` collapsed icon rail (`W` mark) smoothly expands to a `220px` overlay on hover/focus (`W waygate` mark, `20px` radius, `rgba(255,255,255,0.08)` rim; brand always navigates to `/`, zero top-bar or rail-bottom toggle) + **Clean Top Header Bar (`60px` `TopPillNavBar`, aligned to `max-w-[1440px]` — Zero Duplicate Desktop Logo or Section Nav):** `Search ⌘K`, conditional `ActiveRotationChip`, interactive `LiveStatusPill` (`Live / Pause` with animated indicator), `LangSwitcher` (`EN | RU`), rounded `[Bell | count]` `Notifications` trigger opening `Notifications Center`, and `Admin` chip + **Asymmetric 12-Column Clickable Bento Grid** (`16px`–`20px` gutters, `max-width: 1440px`).
+  - **Full-Width Static Header + Below-Header Hover-Expand Rail (`TopPillNavBar` + `FloatingIconRail`):** Sticky `60px` full-width `TopPillNavBar` (`px-3 pt-3`) holds the **single `W waygate` brand logo** (→ `/`), vertical divider, static `Search ⌘K`, conditional `ActiveRotationChip`, interactive `LiveStatusPill` (`Live / Pause` with animated indicator), `LangSwitcher` (`EN | RU`), rounded `[Bell | count]` `Notifications` trigger opening `Notifications Center`, and `Admin` chip; strictly below it (`top-[84px]`), `FloatingIconRail` (`64px` collapsed `20px` radius capsule) smoothly expands on hover/focus as a `220px` overlay without covering `Search ⌘K` or shifting `<main>` + **Asymmetric 12-Column Clickable Bento Grid** (`16px`–`20px` gutters, `max-width: 1440px`).
 
 ```text
-+------+-----------------------------------------------------------------------+
-| [W]  | [Search ⌘K]                     [Live | Pause] [EN|RU] [Bell|1] [admin]|
-+------+-----------------------------------------------------------------------+
++-------------------------------------------------------------------------------+
+| [W waygate] | [Search ⌘K]                     [Live | Pause] [EN|RU] [Bell|1] [admin]|
++-------------------------------------------------------------------------------+
 | (Ov) | Cluster Overview                   [Run IP Checks]  [Add Node]        |
 | ---- | +------------------+------------------+--------------+--------------+ |
 | [Nd] | | Active Nodes     | Cluster Thruput  | Total Traffic| Active Subs  | |
@@ -303,8 +303,8 @@ All colors use `color-scheme: dark` and are exposed to Tailwind v4 via `@theme` 
   - `20px` (`--radius-xl`): Hero bento cards (`SubscriptionDeliveryCard`, `TelemetryChart` hero) and the `64px` floating left icon rail capsule.
   - `9999px` (`--radius-pill`): Pill buttons, tab/segmented pills, `StatusBadge` pills, circular quick-action buttons, segmented progress bars, chart tooltip pills.
 - **Shell Geometry (`>= 1280px` Desktop):**
-- **Expandable Floating Left Sidebar (`FloatingIconRail`, `64px` collapsed `W` ↔ `220px` hover/focus overlay `W waygate`):** `12px` inset from left/top/bottom (`20px` radius, `#0E1014`, `1px solid rgba(255,255,255,0.08)`), **single desktop brand logo home** (brand `W`/`W waygate` navigates to `/`; no manual toggle button clutter).
-  - **Clean Top Header Bar (`TopPillNavBar`, `60px` height, `max-w-[1440px]`):** `Search ⌘K` + conditional `ActiveRotationChip` + `LiveStatusPill` (`Live / Pause`) + `LangSwitcher` (`EN | RU`) + rounded `[Bell | count]` `Notifications` pill (badge inside pill when `> 0`) + `Admin` profile pill. Zero duplicate desktop logo, sidebar toggle, or active-section pill.
+  - **Full-Width Top Header Bar (`TopPillNavBar`, `60px` height):** Sticky full-width pill bar (`px-3 pt-3`) owning the single `W waygate` brand lockup → `/`, vertical hairline divider, static `Search ⌘K` + conditional `ActiveRotationChip` + `LiveStatusPill` (`Live / Pause`) + `LangSwitcher` (`EN | RU`) + rounded `[Bell | count]` `Notifications` pill + `Admin` profile pill.
+  - **Below-Header Hover-Expand Left Sidebar (`FloatingIconRail`, `top-[84px]`, `64px` collapsed ↔ `220px` hover/focus overlay):** `12px` left/bottom inset (`20px` radius, `#0E1014`, `1px solid rgba(255,255,255,0.08)`), strictly below `TopPillNavBar` so expansion never touches `Search ⌘K`, with no duplicate logo or manual toggle clutter.
   - **Asymmetric 12-Col Bento Grid:** `16px`–`20px` gutters, `24px` outer workspace padding (`max-width: 1440px`).
 - **Elevation & Focus:** Resting bento cards use surface contrast + `1px` hairline/gradient rims (`--shadow-none`); floating overlays (`Drawer`, `Dialog`, chart tooltip pill) use `0 16px 40px rgba(0, 0, 0, 0.68)` + `1px solid rgba(255,255,255,0.14)`. All interactive controls — including dropdown and radix menu items — display a visible `2px solid #9D86FF` (`2px` offset) `:focus-visible` ring.
 

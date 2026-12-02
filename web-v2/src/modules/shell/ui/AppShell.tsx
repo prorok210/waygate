@@ -87,10 +87,28 @@ function AppShellLayout({
   const activeAlertsCount = countUnmutedFiringAlerts(firingAlerts, activeMutes, mutedAlertIds);
 
   return (
-    <div id="app-shell" className="min-h-screen bg-transparent text-fg">
+    <div id="app-shell" className="flex min-h-screen flex-col bg-transparent text-fg">
       <a href="#main-content" className="skip-link">
         {t('nav.skipToContent')}
       </a>
+
+      <TopPillNavBar
+        admin={admin}
+        sseState={effectiveSseState}
+        ssePaused={effectivePaused}
+        onTogglePauseSSE={effectiveTogglePause}
+        onReconnectSSE={effectiveReconnect}
+        activeAlertsCount={activeAlertsCount}
+        notificationsOpen={notificationsOpen}
+        onToggleNotifications={() => onNotificationsOpenChange((prev) => !prev)}
+        bellButtonRef={bellButtonRef}
+        onOpenCommandPalette={() => onCommandOpenChange(true)}
+        onOpenMobileDrawer={() => setMobileDrawerOpen(true)}
+        mobileDrawerOpen={mobileDrawerOpen}
+        mobileMenuButtonRef={mobileMenuButtonRef}
+        activeRotation={activeRotation}
+        onSignOut={onSignOut}
+      />
 
       <FloatingIconRail
         mobileDrawerOpen={mobileDrawerOpen}
@@ -103,25 +121,7 @@ function AppShellLayout({
         onReconnectSSE={effectiveReconnect}
       />
 
-      <div className="flex min-h-screen flex-col md:pl-[88px]">
-        <TopPillNavBar
-          admin={admin}
-          sseState={effectiveSseState}
-          ssePaused={effectivePaused}
-          onTogglePauseSSE={effectiveTogglePause}
-          onReconnectSSE={effectiveReconnect}
-          activeAlertsCount={activeAlertsCount}
-          notificationsOpen={notificationsOpen}
-          onToggleNotifications={() => onNotificationsOpenChange((prev) => !prev)}
-          bellButtonRef={bellButtonRef}
-          onOpenCommandPalette={() => onCommandOpenChange(true)}
-          onOpenMobileDrawer={() => setMobileDrawerOpen(true)}
-          mobileDrawerOpen={mobileDrawerOpen}
-          mobileMenuButtonRef={mobileMenuButtonRef}
-          activeRotation={activeRotation}
-          onSignOut={onSignOut}
-        />
-
+      <div className="flex flex-1 flex-col md:pl-[88px]">
         <main
           id="main-content"
           tabIndex={-1}

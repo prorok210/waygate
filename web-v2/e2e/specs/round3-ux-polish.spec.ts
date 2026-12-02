@@ -233,9 +233,9 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
           })),
       );
 
-    // Desktop collapsed: single visible brand link in aside showing W mark without wordmark
+    // Desktop collapsed: single visible brand link in header with wordmark, zero logo in aside
     const collapsedLogos = await getVisibleBrandLogos();
-    expect(collapsedLogos).toEqual([{ container: 'aside', text: '' }]);
+    expect(collapsedLogos).toEqual([{ container: 'header', text: 'waygate' }]);
 
     const rail = page.locator('aside[aria-label="Sidebar rail"]');
     await expect(page.locator('header').getByTestId('sidebar-toggle')).toHaveCount(0);
@@ -243,12 +243,12 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     await expect(rail.getByRole('button', { name: /sidebar/i })).toHaveCount(0);
     await expect(rail).toHaveAttribute('data-expanded', 'false');
 
-    // Hover over rail -> expands to 220px overlay and shows "waygate" wordmark, still 1 logo total
+    // Hover over rail -> expands to 220px overlay below header, still 1 logo total in header
     await rail.hover();
     await expect(rail).toHaveAttribute('data-expanded', 'true');
     await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(220);
     const expandedLogos = await getVisibleBrandLogos();
-    expect(expandedLogos).toEqual([{ container: 'aside', text: 'waygate' }]);
+    expect(expandedLogos).toEqual([{ container: 'header', text: 'waygate' }]);
 
     // Move mouse away -> collapses cleanly back to 64px
     await page.mouse.move(700, 400);

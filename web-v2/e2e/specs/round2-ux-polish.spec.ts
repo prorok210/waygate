@@ -119,8 +119,16 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
     await expect(rail.getByRole('button', { name: /sidebar/i })).toHaveCount(0);
     await expect(rail).toHaveAttribute('data-expanded', 'false');
     const collapsedBox = await rail.boundingBox();
+    const headerBoxBefore = await page.locator('header').boundingBox();
+    const searchTrigger = page
+      .locator('header')
+      .getByRole('button', { name: 'Search nodes, chains, and commands (Command K)' });
+    const searchBoxBefore = await searchTrigger.boundingBox();
     expect(collapsedBox).not.toBeNull();
+    expect(headerBoxBefore).not.toBeNull();
+    expect(searchBoxBefore).not.toBeNull();
     expect(Math.round(collapsedBox!.width)).toBe(64);
+    expect(collapsedBox!.y).toBeGreaterThanOrEqual(headerBoxBefore!.y + headerBoxBefore!.height);
 
     // Main content anchor x before hover so we can verify overlay expansion does not shift content
     const mainXBefore = await page
@@ -131,11 +139,17 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
     await expect(rail.locator('a[href="/subscriptions"]')).toBeVisible();
     await expect(rail.locator('a[href="/cores"]')).toHaveCount(0);
 
-    // Hover expands sidebar to 220px overlay without shifting main content
+    // Hover expands sidebar to 220px overlay strictly below header without shifting Search or main content
     await rail.hover();
     await expect(rail).toHaveAttribute('data-expanded', 'true');
     await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(220);
     await expect(rail.getByText('Subscriptions', { exact: true })).toBeVisible();
+    const expandedBox = await rail.boundingBox();
+    const searchBoxAfter = await searchTrigger.boundingBox();
+    expect(expandedBox).not.toBeNull();
+    expect(searchBoxAfter).not.toBeNull();
+    expect(expandedBox!.y).toBeGreaterThanOrEqual(searchBoxAfter!.y + searchBoxAfter!.height);
+    expect(Math.round(searchBoxAfter!.x)).toBe(Math.round(searchBoxBefore!.x));
     const mainXDuringHover = await page
       .locator('main#main-content')
       .evaluate((el) => el.getBoundingClientRect().x);
@@ -153,11 +167,10 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
     // Capture expanded 220px sidebar QA screenshot
     await maybeCaptureR2Screenshot(page, 'sidebar-expanded-1440.png');
 
-    // Navigate to Subscriptions via expanded rail, then click Brand W home link -> returns to /
+    // Navigate to Subscriptions via expanded rail, then click Brand waygate home link in header -> returns to /
     await rail.getByRole('link', { name: 'Subscriptions', exact: true }).click();
     await expect(page).toHaveURL(/\/subscriptions$/);
-    await rail.hover();
-    await rail.locator('a[href="/"]').first().click();
+    await page.locator('header a[href="/"]').first().click();
     await expect(page).toHaveURL(/\/$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Cluster Overview' })).toBeVisible();
 

@@ -3,7 +3,7 @@ import { Link, useLocation } from '@tanstack/react-router';
 import type { SSEConnectionState } from '@/api/sseClient';
 import { cn } from '@/common/cn';
 import { parseRouterTarget } from '@/common/router';
-import { BrandMark, Drawer, MoreVertical } from '@/common/ui';
+import { Drawer, MoreVertical } from '@/common/ui';
 import { LangSwitcher, useI18n } from '@/i18n';
 import { LiveStatusPill } from '@/modules/live';
 import { useDrawerFocusRestore } from '../hooks/useDrawerFocusRestore';
@@ -62,7 +62,7 @@ export function FloatingIconRail({
 
   return (
     <>
-      {/* Desktop & Tablet floating left capsule rail (auto-expands horizontally on hover/focus as overlay without vertical shift) */}
+      {/* Desktop & Tablet floating left capsule rail below TopPillNavBar (expands on hover/focus as overlay without shifting header or main) */}
       <aside
         aria-label={t('nav.sidebarRail')}
         data-testid="sidebar-rail"
@@ -82,7 +82,7 @@ export function FloatingIconRail({
           }
         }}
         className={cn(
-          'fixed top-3 bottom-3 left-3 z-40 hidden flex-col justify-between overflow-hidden md:flex',
+          'fixed top-[84px] bottom-3 left-3 z-40 hidden flex-col justify-between overflow-hidden md:flex',
           'rounded-xl border bg-rail py-3',
           'transition-[width,box-shadow,border-color] duration-200 ease-out',
           expanded
@@ -91,29 +91,6 @@ export function FloatingIconRail({
         )}
       >
         <div className="flex min-h-0 w-full flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto">
-          {/* BrandMark home link */}
-          <Link
-            to="/"
-            title={!expanded ? t('common.brandName') : undefined}
-            aria-label={t('common.brandName')}
-            onClick={collapseFocusOnPointerClick}
-            className={cn(
-              'flex h-10 shrink-0 items-center overflow-hidden rounded-md border border-line-hairline bg-elevated text-fg hover:border-accent-signal',
-              'transition-[border-color,background-color] duration-150 ease-out',
-              expanded ? 'w-full justify-start gap-2.5 px-2.5' : 'mx-auto w-10 justify-center p-0',
-            )}
-          >
-            <BrandMark size={20} variant="gradient" className="shrink-0" />
-            {expanded ? (
-              <span
-                translate="no"
-                className="font-display text-[1.125rem] leading-none font-bold tracking-[-0.03em] whitespace-nowrap text-fg"
-              >
-                {t('common.brandName')}
-              </span>
-            ) : null}
-          </Link>
-
           <nav aria-label={t('nav.primaryRailNavigation')} className="flex w-full flex-col gap-1">
             {MAIN_NAV_GROUPS.map((group, groupIdx) => {
               const items = NAV_ITEMS.filter((i) => i.group === group.id);

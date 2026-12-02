@@ -115,9 +115,9 @@ export function TopPillNavBar({
       : 'border-warn/35 bg-warn-tint text-warn';
 
   return (
-    <header className="sticky top-0 z-20 px-3 pt-3 md:px-6">
-      <div className="mx-auto flex h-14 w-full max-w-[1440px] items-center justify-between gap-2 overflow-visible rounded-xl border border-line-hairline bg-rail px-2.5 md:h-[60px] md:gap-3 md:px-4">
-        {/* Left slot: Mobile hamburger + Mobile Brand + Search Cmd+K Trigger */}
+    <header className="sticky top-0 z-30 px-3 pt-3">
+      <div className="flex h-14 w-full items-center justify-between gap-2 overflow-visible rounded-xl border border-line-hairline bg-rail px-2.5 md:h-[60px] md:gap-4 md:px-4">
+        {/* Left slot: Mobile hamburger + Brand + Search Cmd+K Trigger */}
         <div className="flex min-w-0 items-center gap-2 md:gap-3">
           <button
             ref={mobileMenuButtonRef}
@@ -130,23 +130,21 @@ export function TopPillNavBar({
             <Menu size={16} />
           </button>
 
-          <Link
-            to="/"
-            aria-label={t('common.brandName')}
-            className="shrink-0 focus-visible:rounded-md md:hidden"
-          >
+          <Link to="/" aria-label={t('common.brandName')} className="shrink-0 focus-visible:rounded-md">
             <BrandLockupHorizontal markSize={20} wordmarkClassName="hidden sm:inline" />
           </Link>
+
+          <span aria-hidden="true" className="hidden h-5 w-px shrink-0 bg-line-hairline md:block" />
 
           {/* Search Cmd+K Trigger */}
           <button
             type="button"
             onClick={onOpenCommandPalette}
-            className="waygate-touch-target inline-flex size-9 items-center justify-center gap-2 rounded-full border border-line-control/70 bg-input p-0 text-[0.8125rem] text-fg-secondary transition-[border-color,color] duration-150 ease-out hover:border-accent-signal hover:text-fg sm:w-auto sm:px-3 md:h-10"
+            className="waygate-touch-target inline-flex size-9 max-w-full min-w-0 items-center justify-center gap-2 rounded-full border border-line-control/70 bg-input p-0 text-[0.8125rem] text-fg-secondary transition-[border-color,color] duration-150 ease-out hover:border-accent-signal hover:text-fg sm:w-auto sm:px-3 md:h-10"
           >
             <Search size={15} className="shrink-0 text-fg-secondary" />
             <span className="sr-only">{t('nav.searchTriggerLabel')}</span>
-            <span aria-hidden="true" className="hidden lg:inline">
+            <span aria-hidden="true" className="hidden truncate lg:inline">
               {t('nav.searchTriggerPlaceholder')}
             </span>
             <kbd

@@ -74,7 +74,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     window.localStorage.clear();
   });
 
-  it('auto-expands FloatingIconRail on hover and keyboard focus as an overlay, removes header sidebar toggle, hides duplicate desktop logo, and links Brand W to /', async () => {
+  it('renders single waygate brand in full-width TopPillNavBar, positions hover-expand FloatingIconRail below header without shifting header, and links Brand W to /', async () => {
     const user = userEvent.setup();
     render(
       <I18nProvider initialLang="en">
@@ -92,25 +92,28 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     );
 
     const sidebar = screen.getByRole('complementary', { name: 'Sidebar rail' });
-    const brandLink = within(sidebar).getByRole('link', { name: 'waygate' });
-    expect(brandLink).toHaveAttribute('href', '/');
+    expect(within(sidebar).queryByRole('link', { name: 'waygate' })).not.toBeInTheDocument();
 
     const header = screen.getByRole('banner');
     expect(within(header).queryByTestId('sidebar-toggle')).not.toBeInTheDocument();
     expect(within(header).queryByRole('button', { name: /sidebar/i })).not.toBeInTheDocument();
     expect(within(sidebar).queryByRole('button', { name: /sidebar/i })).not.toBeInTheDocument();
 
-    const mobileHeaderBrand = within(header).getByRole('link', { name: 'waygate' });
-    expect(mobileHeaderBrand.className).toContain('md:hidden');
+    const headerBrand = within(header).getByRole('link', { name: 'waygate' });
+    expect(headerBrand).toHaveAttribute('href', '/');
+    expect(headerBrand.className).not.toContain('md:hidden');
 
-    // Collapsed by default
+    // Collapsed by default and mounted below the static full-width header
     expect(sidebar).toHaveAttribute('data-expanded', 'false');
+    expect(sidebar.className).toContain('top-[84px]');
     expect(sidebar.className).toContain('w-16');
+    expect(header.className).not.toContain('md:pl-[160px]');
 
-    // Hover expands to 220px overlay without shifting main container padding
+    // Hover expands sidebar to 220px overlay below header without shifting header
     await user.hover(sidebar);
     expect(sidebar).toHaveAttribute('data-expanded', 'true');
     expect(sidebar.className).toContain('w-[220px]');
+    expect(header.className).not.toContain('md:pl-[160px]');
     expect(within(sidebar).getByText('Subscriptions')).toBeInTheDocument();
 
     // Unhover collapses cleanly
@@ -119,7 +122,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     expect(sidebar.className).toContain('w-16');
 
     // Keyboard focus inside sidebar also expands, Escape collapses
-    brandLink.focus();
+    within(sidebar).getByRole('link', { name: 'Overview' }).focus();
     await waitFor(() => {
       expect(sidebar).toHaveAttribute('data-expanded', 'true');
     });
