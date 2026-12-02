@@ -62,26 +62,31 @@ export function SettingsPage() {
         listClassName="w-full md:w-fit"
         items={[
           {
+            id: 'settings-tab-general',
             value: 'general',
             label: t('settings.tabs.general'),
             content: <GeneralSettingsTab onDirtyChange={handleDirtyChange} />,
           },
           {
+            id: 'settings-tab-core',
             value: 'core',
             label: t('settings.tabs.core'),
             content: <CoreSettingsTab onDirtyChange={handleDirtyChange} />,
           },
           {
+            id: 'settings-tab-sub-page',
             value: 'sub-page',
             label: t('settings.tabs.subPage'),
             content: <SubPageSettingsTab onDirtyChange={handleDirtyChange} />,
           },
           {
+            id: 'settings-tab-telegram',
             value: 'telegram',
             label: t('settings.tabs.telegram'),
             content: <TelegramSettingsTab onDirtyChange={handleDirtyChange} />,
           },
           {
+            id: 'settings-tab-system',
             value: 'system',
             label: t('settings.tabs.system'),
             content: <SystemBackupTab />,

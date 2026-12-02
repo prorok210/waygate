@@ -62,7 +62,13 @@ export function SubscriptionFormatPreview({
           className="w-fit max-w-full"
         >
           {FORMAT_TABS.map((tab) => (
-            <TabsTrigger key={tab.id} value={tab.id} variant="pill">
+            <TabsTrigger
+              key={tab.id}
+              id={`sub-format-tab-${tab.id}`}
+              aria-controls={`sub-format-panel-${tab.id}`}
+              value={tab.id}
+              variant="pill"
+            >
               {tab.label}
             </TabsTrigger>
           ))}
@@ -88,6 +94,8 @@ export function SubscriptionFormatPreview({
             return (
               <TabsContent
                 key={tab.id}
+                id={`sub-format-panel-${tab.id}`}
+                aria-labelledby={`sub-format-tab-${tab.id}`}
                 value={tab.id}
                 className="rounded-md border border-line-hairline bg-input p-3.5"
               >

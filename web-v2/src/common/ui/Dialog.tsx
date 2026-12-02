@@ -18,7 +18,7 @@ export interface DialogProps {
   keepEditingLabel?: string;
   discardLabel?: string;
   closeLabel?: string;
-  footer?: ReactNode;
+  footer?: ReactNode | ((controls: { requestClose: () => void }) => ReactNode);
   children: ReactNode;
   className?: string;
   bodyClassName?: string;
@@ -144,7 +144,7 @@ export function Dialog({
 
           {footer ? (
             <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line-hairline px-6 py-4">
-              {footer}
+              {typeof footer === 'function' ? footer({ requestClose: attemptClose }) : footer}
             </footer>
           ) : null}
         </RadixDialog.Content>

@@ -189,6 +189,7 @@ export function FloatingIconRail({
         width={320}
         title={t('nav.mobileNavigation')}
         subtitle={t('nav.mobileNavigationDesc')}
+        ariaLabel={t('nav.mobileNavigation')}
         closeLabel={t('nav.closeMenu')}
         className="bg-rail md:hidden"
         footer={

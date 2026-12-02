@@ -68,6 +68,7 @@ export function AccountPage() {
         listClassName="max-w-full self-start overflow-x-auto"
         items={[
           {
+            id: 'account-tab-security',
             value: 'security',
             label: t('account.tabs.security'),
             content: (
@@ -82,6 +83,7 @@ export function AccountPage() {
             ),
           },
           {
+            id: 'account-tab-sessions',
             value: 'sessions',
             label: t('account.tabs.sessions'),
             content: <SessionsTab />,

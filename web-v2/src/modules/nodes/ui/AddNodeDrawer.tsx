@@ -36,23 +36,16 @@ export function AddNodeDrawer({ open, onOpenChange, onCreated }: AddNodeDrawerPr
       title={t('nodes.addDrawer.title')}
       subtitle={t('nodes.addDrawer.subtitle')}
       dirty={form.isDirty}
-      footer={
+      footer={({ requestClose }) => (
         <>
-          <Button
-            variant="secondary"
-            size="md"
-            onClick={() => {
-              form.resetForm();
-              onOpenChange(false);
-            }}
-          >
+          <Button variant="secondary" size="md" onClick={requestClose}>
             {t('nodes.dialogs.cancel')}
           </Button>
           <Button variant="primary" size="md" loading={form.isSubmitting} onClick={form.handleSubmit}>
             {t('nodes.addDrawer.createNode')}
           </Button>
         </>
-      }
+      )}
     >
       <form
         className="flex flex-col gap-5"
