@@ -1,0 +1,176 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DataTable, TelemetryChart } from '@/common/ui';
+import {
+  I18nProvider,
+  LANG_STORAGE_KEY,
+  LangSwitcher,
+  applyLang,
+  detectInitialLang,
+  en,
+  ru,
+  translate,
+  useDataTableLabels,
+  useI18n,
+  useSseStateLabel,
+  useStatusLabel,
+  useTelemetryChartLabels,
+  type I18nKey,
+} from '@/i18n';
+import { renderWithProviders } from '@/test/testUtils';
+
+function collectLeafKeys(obj: Record<string, unknown>, prefix = ''): string[] {
+  const keys: string[] = [];
+  for (const [key, value] of Object.entries(obj)) {
+    const full = prefix ? `${prefix}.${key}` : key;
+    if (typeof value === 'string') {
+      keys.push(full);
+    } else if (typeof value === 'object' && value !== null) {
+      keys.push(...collectLeafKeys(value as Record<string, unknown>, full));
+    }
+  }
+  return keys;
+}
+
+function SampleConsumer() {
+  const { lang, t } = useI18n();
+  return (
+    <div>
+      <span data-testid="lang">{lang}</span>
+      <span data-testid="title">{t('overview.title')}</span>
+      <span data-testid="interpolated">{t('common.secondsAgo', { n: 12 })}</span>
+      <LangSwitcher />
+    </div>
+  );
+}
+
+describe('i18n', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    document.documentElement.lang = '';
+  });
+
+  it('has complete 1:1 non-empty key parity between EN and RU dictionaries', () => {
+    const enKeys = collectLeafKeys(en).sort();
+    const ruKeys = collectLeafKeys(ru).sort();
+    expect(ruKeys).toEqual(enKeys);
+    expect(enKeys.length).toBeGreaterThan(80);
+
+    for (const key of enKeys) {
+      expect(translate('en', key as I18nKey).trim().length).toBeGreaterThan(0);
+      expect(translate('ru', key as I18nKey).trim().length).toBeGreaterThan(0);
+    }
+  });
+
+  it('defaults to en when localStorage is empty or invalid', () => {
+    expect(detectInitialLang()).toBe('en');
+    window.localStorage.setItem(LANG_STORAGE_KEY, 'de');
+    expect(detectInitialLang()).toBe('en');
+    window.localStorage.setItem(LANG_STORAGE_KEY, 'ru');
+    expect(detectInitialLang()).toBe('ru');
+  });
+
+  it('interpolates {{var}} placeholders and preserves unmatched tokens', () => {
+    expect(translate('en', 'common.copied', { label: 'Token' })).toBe('Token copied to clipboard.');
+    expect(translate('ru', 'common.copied', { label: 'Токен' })).toBe('Скопировано в буфер обмена: Токен.');
+    expect(translate('en', 'common.secondsAgo', {})).toBe('{{n}}s ago');
+  });
+
+  it('returns the raw key if a lookup path does not exist at runtime', () => {
+    expect(translate('ru', 'nonexistent.key' as I18nKey)).toBe('nonexistent.key');
+  });
+
+  it('syncs document.documentElement.lang and localStorage via applyLang', () => {
+    applyLang('ru');
+    expect(document.documentElement.lang).toBe('ru');
+    expect(window.localStorage.getItem(LANG_STORAGE_KEY)).toBe('ru');
+  });
+
+  it('switches language interactively with LangSwitcher and persists to storage', async () => {
+    const user = userEvent.setup();
+    render(
+      <I18nProvider>
+        <SampleConsumer />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByTestId('lang')).toHaveTextContent('en');
+    expect(screen.getByTestId('title')).toHaveTextContent('Cluster Overview');
+    expect(screen.getByTestId('interpolated')).toHaveTextContent('12s ago');
+    expect(document.documentElement.lang).toBe('en');
+
+    const ruRadio = screen.getByRole('radio', { name: 'Русский' });
+    await user.click(ruRadio);
+
+    expect(screen.getByTestId('lang')).toHaveTextContent('ru');
+    expect(screen.getByTestId('title')).toHaveTextContent('Обзор кластера');
+    expect(screen.getByTestId('interpolated')).toHaveTextContent('12с назад');
+    expect(document.documentElement.lang).toBe('ru');
+    expect(window.localStorage.getItem(LANG_STORAGE_KEY)).toBe('ru');
+
+    const enRadio = screen.getByRole('radio', { name: 'English' });
+    await user.click(enRadio);
+    expect(screen.getByTestId('lang')).toHaveTextContent('en');
+    expect(document.documentElement.lang).toBe('en');
+  });
+
+  it('supports controlled LangSwitcher mode', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<LangSwitcher lang="en" onChange={onChange} aria-label="Interface language" />);
+
+    const group = screen.getByRole('radiogroup', { name: 'Interface language' });
+    expect(group).toBeInTheDocument();
+
+    await user.click(screen.getByRole('radio', { name: 'Русский' }));
+    expect(onChange).toHaveBeenCalledWith('ru');
+  });
+
+  it('works seamlessly via renderWithProviders helper', () => {
+    renderWithProviders(<SampleConsumer />, { lang: 'ru' });
+    expect(screen.getByTestId('lang')).toHaveTextContent('ru');
+    expect(screen.getByTestId('title')).toHaveTextContent('Обзор кластера');
+  });
+
+  it('localizes DataTable, TelemetryChart, status badges, and SSE states in RU via shared hooks', () => {
+    function LocalizedPrimitivesProbe() {
+      const tableLabels = useDataTableLabels();
+      const chartLabels = useTelemetryChartLabels();
+      const statusLabel = useStatusLabel();
+      const sseLabel = useSseStateLabel();
+      return (
+        <div>
+          <span data-testid="status-up">{statusLabel('up')}</span>
+          <span data-testid="sse-live">{sseLabel('live')}</span>
+          <DataTable
+            rows={[{ id: 1, name: 'edge-01' }]}
+            columns={[{ key: 'name', header: 'Узел', renderCell: (r) => r.name }]}
+            getRowKey={(r) => r.id}
+            labels={tableLabels}
+            pagination={{ mode: 'client', page: 0, pageSize: 10, totalItems: 1, onPageChange: vi.fn() }}
+          />
+          <TelemetryChart
+            title="Трафик"
+            points={[
+              { ts: 1733072400, primary: 10 },
+              { ts: 1733073300, primary: 25 },
+            ]}
+            range="1h"
+            primaryLabel="RX"
+            labels={chartLabels}
+          />
+        </div>
+      );
+    }
+
+    renderWithProviders(<LocalizedPrimitivesProbe />, { lang: 'ru' });
+    expect(screen.getByTestId('status-up')).toHaveTextContent('Работает');
+    expect(screen.getByTestId('sse-live')).toHaveTextContent('онлайн');
+    expect(screen.getByText('Показано 1–1 из 1')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Назад' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Далее' })).toBeInTheDocument();
+    expect(screen.getByTestId('telemetry-chart-tooltip')).toHaveTextContent(/Пик/);
+    expect(screen.getByTestId('telemetry-chart-tooltip')).toHaveTextContent(/к сред\./);
+  });
+});

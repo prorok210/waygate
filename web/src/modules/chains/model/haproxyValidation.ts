@@ -1,0 +1,166 @@
+import type { ChainDTO, NodeDTO } from '@/api/types';
+import type { ChainDraft, GraphValidationIssue } from './chainDraft';
+import {
+  getEffectiveNodeSNI,
+  getNodeCoreType,
+  getXrayAcceptProxyProtocol,
+  parseHAProxyCoreConfig,
+} from './chainDraft';
+
+export function resolveTerminatingHopIdx(
+  hops: ReadonlyArray<{ kind: 'node' | 'gateway'; nodeId: number | null }>,
+  nodesById: ReadonlyMap<number, NodeDTO>,
+): number {
+  for (let i = 0; i < hops.length; i += 1) {
+    const hop = hops[i];
+    if (!hop || hop.kind !== 'node' || hop.nodeId === null) continue;
+    const node = nodesById.get(hop.nodeId);
+    if (getNodeCoreType(node) !== 'haproxy') {
+      return i;
+    }
+  }
+  return -1;
+}
+
+export function validateHAProxySharedPorts(
+  draft: ChainDraft,
+  terminatingNode: NodeDTO,
+  nodesById: ReadonlyMap<number, NodeDTO>,
+  existingChains: readonly ChainDTO[],
+  editingChainId: number | null | undefined,
+  issues: GraphValidationIssue[],
+): void {
+  const trimmedName = draft.name.trim();
+  for (let i = 0; i < draft.hops.length; i += 1) {
+    const hop = draft.hops[i];
+    if (!hop || hop.kind !== 'node' || hop.nodeId === null) continue;
+    const haNode = nodesById.get(hop.nodeId);
+    if (!haNode || getNodeCoreType(haNode) !== 'haproxy' || haNode.config_mode === 'raw') {
+      continue;
+    }
+
+    const haCfg = parseHAProxyCoreConfig(haNode);
+    const effectivePort = draft.entryPort > 0 ? draft.entryPort : haCfg.defaultListenPort;
+
+    const nextHop = draft.hops[i + 1];
+    if (nextHop && nextHop.kind === 'node' && nextHop.nodeId !== null) {
+      const nextNode = nodesById.get(nextHop.nodeId);
+      if (nextNode && getNodeCoreType(nextNode) === 'xray') {
+        const downstreamAccept = getXrayAcceptProxyProtocol(nextNode, haCfg.sendProxyV2);
+        if (haCfg.sendProxyV2 && !downstreamAccept) {
+          issues.push({
+            hopIndex: i,
+            severity: 'error',
+            message: `Hop ${i} (${haNode.name}): send_proxy_v2=true conflicts with downstream ${nextNode.name} (accept_proxy_protocol=false).`,
+          });
+        } else if (!haCfg.sendProxyV2 && downstreamAccept) {
+          issues.push({
+            hopIndex: i,
+            severity: 'error',
+            message: `Hop ${i} (${haNode.name}): send_proxy_v2=false conflicts with downstream ${nextNode.name} (requires accept_proxy_protocol=true).`,
+          });
+        }
+      }
+    }
+
+    let draftUpstreamProxyV2 = false;
+    if (i > 0) {
+      const prev = draft.hops[i - 1];
+      if (prev?.kind === 'node' && prev.nodeId !== null) {
+        const prevNode = nodesById.get(prev.nodeId);
+        if (prevNode && getNodeCoreType(prevNode) === 'haproxy') {
+          draftUpstreamProxyV2 = parseHAProxyCoreConfig(prevNode).sendProxyV2;
+        }
+      }
+    }
+
+    const sharedEdges: Array<{
+      chainId: number | 'draft';
+      chainName: string;
+      sni: string;
+      upstreamProxyV2: boolean;
+    }> = [
+      {
+        chainId: 'draft',
+        chainName: trimmedName || 'draft',
+        sni: getEffectiveNodeSNI(terminatingNode),
+        upstreamProxyV2: draftUpstreamProxyV2,
+      },
+    ];
+
+    for (const other of existingChains) {
+      if (!other.enabled || other.egress_mode === 'blackhole' || other.id === editingChainId) continue;
+      const sortedOther = [...other.hops].sort((a, b) => a.hop_order - b.hop_order);
+      const otherHopIdx = sortedOther.findIndex((h) => h.kind === 'node' && h.node_id === haNode.id);
+      if (otherHopIdx === -1) continue;
+
+      const otherEffectivePort = other.entry_port > 0 ? other.entry_port : haCfg.defaultListenPort;
+      if (otherEffectivePort !== effectivePort) continue;
+
+      const otherTermIdx = resolveTerminatingHopIdx(
+        sortedOther.map((h) => ({ kind: h.kind, nodeId: h.node_id })),
+        nodesById,
+      );
+      const otherTermNode =
+        otherTermIdx >= 0 && sortedOther[otherTermIdx]?.node_id != null
+          ? nodesById.get(sortedOther[otherTermIdx].node_id)
+          : undefined;
+
+      let otherUpstreamProxyV2 = false;
+      if (otherHopIdx > 0) {
+        const prevOther = sortedOther[otherHopIdx - 1];
+        if (prevOther?.kind === 'node' && prevOther.node_id !== null) {
+          const prevOtherNode = nodesById.get(prevOther.node_id);
+          if (prevOtherNode && getNodeCoreType(prevOtherNode) === 'haproxy') {
+            otherUpstreamProxyV2 = parseHAProxyCoreConfig(prevOtherNode).sendProxyV2;
+          }
+        }
+      }
+
+      sharedEdges.push({
+        chainId: other.id,
+        chainName: other.name,
+        sni: getEffectiveNodeSNI(otherTermNode),
+        upstreamProxyV2: otherUpstreamProxyV2,
+      });
+    }
+
+    if (sharedEdges.length > 1) {
+      if (sharedEdges.some((e) => e.upstreamProxyV2 !== draftUpstreamProxyV2)) {
+        issues.push({
+          hopIndex: i,
+          severity: 'error',
+          message: `Hop ${i} (${haNode.name}): Port :${effectivePort} mixes upstream send_proxy_v2 and plain TCP chains.`,
+        });
+      }
+      if (haCfg.sniRoutingMode === 'off') {
+        issues.push({
+          hopIndex: i,
+          severity: 'error',
+          message: `Hop ${i} (${haNode.name}): Port :${effectivePort} is already used by another chain and sni_routing_mode=off.`,
+        });
+      }
+    }
+
+    if (haCfg.sniRoutingMode === 'always' || (haCfg.sniRoutingMode === 'auto' && sharedEdges.length > 1)) {
+      const draftSNI = getEffectiveNodeSNI(terminatingNode);
+      if (!draftSNI) {
+        issues.push({
+          hopIndex: i,
+          severity: 'error',
+          message: `Hop ${i} (${haNode.name}): SNI routing on :${effectivePort} requires non-empty reality_sni on ${terminatingNode.name}.`,
+        });
+      } else {
+        const lower = draftSNI.toLowerCase();
+        const duplicate = sharedEdges.find((e) => e.chainId !== 'draft' && e.sni.toLowerCase() === lower);
+        if (duplicate) {
+          issues.push({
+            hopIndex: i,
+            severity: 'error',
+            message: `Hop ${i} (${haNode.name}): Duplicate SNI "${draftSNI}" on port :${effectivePort} (conflicts with chain "${duplicate.chainName}").`,
+          });
+        }
+      }
+    }
+  }
+}

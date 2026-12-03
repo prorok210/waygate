@@ -1,0 +1,1180 @@
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import net, { type AddressInfo } from 'node:net';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import { expect, test as base, type BrowserContext, type Page, type Request } from '@playwright/test';
+import { ApiTestClient, ApiTestError, apiSeed, loginViaAPI, loginViaUI, resetTestState } from './auth';
+import {
+  createMockAgentClient,
+  MockAgentServer,
+  type MockAgentFaultOptions,
+  type MockAgentHandle,
+} from './mock-agent';
+import { RFC_PROBE_URL } from './test-data';
+
+import {
+  assertNoSymlinksOnPath,
+  DEFAULT_RUNTIME_FILE_PATH,
+  REPO_ROOT,
+  resolveRuntimeFilePath,
+  resolveScratchTmpDir,
+  SCRATCH_TMP_DIR,
+  SCREENSHOT_DIR,
+  WAYGATED_BIN_PATH,
+  WEB_ROOT,
+} from './paths';
+
+const execFileAsync = promisify(execFile);
+
+export {
+  assertNoSymlinksOnPath,
+  DEFAULT_RUNTIME_FILE_PATH,
+  REPO_ROOT,
+  resolveRuntimeFilePath,
+  resolveScratchTmpDir,
+  SCRATCH_TMP_DIR,
+  SCREENSHOT_DIR,
+  WAYGATED_BIN_PATH,
+  WEB_ROOT,
+};
+
+export const DEFAULT_ADMIN_USERNAME = 'e2eadmin';
+export const DEFAULT_ADMIN_PASSWORD = 'E2eAdminPass!2026';
+export const DEFAULT_CERT_NAMES = ['mock-node-1', 'mock-node-2', 'mock-node-3'] as const;
+
+export interface RuntimeMetadata {
+  runId: string;
+  runDir: string;
+  dataDir: string;
+  pkiDir: string;
+  baseURL: string;
+  adminApiUrl: string;
+  subUrl: string;
+  adminPort: number;
+  subPort: number;
+  vitePort: number;
+  agentPort: number;
+  agentAddr: string;
+  secondaryAgentPort: number;
+  secondaryAgentAddr: string;
+  mockAgentControlUrl?: string;
+  secondaryMockAgentControlUrl?: string;
+  adminUsername: string;
+  adminPassword: string;
+  waygatedPid?: number;
+  vitePid?: number;
+}
+
+export interface StartHarnessOptions {
+  runId?: string;
+  cleanExisting?: boolean;
+  unreachableApi?: boolean;
+  withVite?: boolean;
+  withAgentControlServer?: boolean;
+  keepRunDirOnStop?: boolean;
+  certNames?: string[];
+  adminUsername?: string;
+  adminPassword?: string;
+  metricsIntervalSec?: number;
+  agentTimeoutSec?: number;
+}
+
+export interface AdditionalMockAgentOptions {
+  certName?: string;
+  port?: number;
+  withControlServer?: boolean;
+  initialOptions?: Partial<MockAgentFaultOptions>;
+}
+
+export interface HarnessInstance {
+  readonly metadata: RuntimeMetadata;
+  readonly baseURL: string;
+  readonly adminApiUrl: string;
+  readonly subUrl: string;
+  readonly agentAddr: string;
+  readonly secondaryAgentAddr: string;
+  readonly adminCredentials: { username: string; password: string };
+  readonly pkiDir: string;
+  readonly dataDir: string;
+  readonly mockAgent: MockAgentHandle;
+  readonly secondaryMockAgent: MockAgentHandle;
+  readonly isUnreachableMode: boolean;
+  startAdditionalMockAgent(options?: AdditionalMockAgentOptions): Promise<MockAgentServer>;
+  setUnreachableApi(unreachable: boolean): Promise<void>;
+  recoverFromUnreachable(): Promise<void>;
+  getLogs(): { waygated: string; vite: string };
+  stop(): Promise<void>;
+}
+
+export type HarnessContext = HarnessInstance;
+
+function appendBoundedLog(current: string, chunk: Buffer | string, maxChars = 24_000): string {
+  const next = current + chunk.toString();
+  return next.length > maxChars ? next.slice(next.length - maxChars) : next;
+}
+
+export async function allocateDistinctPorts(count: number): Promise<number[]> {
+  const servers: net.Server[] = [];
+  const ports: number[] = [];
+  try {
+    for (let i = 0; i < count; i += 1) {
+      const server = net.createServer();
+      await new Promise<void>((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(0, '127.0.0.1', () => {
+          server.off('error', reject);
+          resolve();
+        });
+      });
+      servers.push(server);
+      ports.push((server.address() as AddressInfo).port);
+    }
+    return ports;
+  } finally {
+    await Promise.all(
+      servers.map(
+        (srv) =>
+          new Promise<void>((resolve) => {
+            srv.close(() => resolve());
+          }),
+      ),
+    );
+  }
+}
+
+export async function ensureWaygatedBinary(forceRebuild = false): Promise<string> {
+  fs.mkdirSync(SCRATCH_TMP_DIR, { recursive: true, mode: 0o700 });
+  assertNoSymlinksOnPath(SCRATCH_TMP_DIR);
+
+  if (!forceRebuild && fs.existsSync(WAYGATED_BIN_PATH)) {
+    const stat = fs.statSync(WAYGATED_BIN_PATH);
+    if (stat.isFile() && (stat.mode & 0o111) !== 0) {
+      return WAYGATED_BIN_PATH;
+    }
+  }
+
+  await execFileAsync('go', ['build', '-trimpath', '-o', WAYGATED_BIN_PATH, './cmd/waygated'], {
+    cwd: REPO_ROOT,
+    timeout: 120_000,
+  });
+
+  return WAYGATED_BIN_PATH;
+}
+
+async function runWaygatedCli(
+  binPath: string,
+  args: string[],
+  env: NodeJS.ProcessEnv,
+  stdinText?: string,
+): Promise<{ stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(binPath, args, {
+      cwd: REPO_ROOT,
+      env,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString('utf8');
+    });
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString('utf8');
+    });
+    child.once('error', reject);
+    child.once('close', (code) => {
+      if (code === 0) {
+        resolve({ stdout, stderr });
+      } else {
+        reject(
+          new Error(
+            `waygated ${args.join(' ')} exited with code ${code ?? 'null'}\nstdout: ${stdout}\nstderr: ${stderr}`,
+          ),
+        );
+      }
+    });
+    if (stdinText !== undefined) {
+      child.stdin.write(stdinText);
+    }
+    child.stdin.end();
+  });
+}
+
+async function waitForHttpStatus(
+  url: string,
+  expectedStatus: number,
+  timeoutMs: number,
+  checkBody?: (text: string) => boolean,
+  getExitReason?: () => string | null,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  let lastError = 'timeout waiting for HTTP endpoint';
+
+  while (Date.now() < deadline) {
+    const exitReason = getExitReason?.();
+    if (exitReason) {
+      throw new Error(`Process exited before ${url} became ready: ${exitReason}`);
+    }
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(2_000) });
+      const text = await res.text();
+      if (res.status === expectedStatus && (!checkBody || checkBody(text))) {
+        return;
+      }
+      lastError = `unexpected status ${res.status}: ${text.slice(0, 200)}`;
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+
+  throw new Error(`Timed out waiting for ${url} (${expectedStatus}): ${lastError}`);
+}
+
+export async function terminateChildProcess(child: ChildProcess | null, timeoutMs = 5_000): Promise<void> {
+  if (!child || child.exitCode !== null || child.signalCode !== null) {
+    return;
+  }
+
+  await new Promise<void>((resolve) => {
+    let settled = false;
+    const finish = (): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(killTimer);
+      resolve();
+    };
+
+    child.once('exit', finish);
+    const killTimer = setTimeout(() => {
+      if (!settled && child.exitCode === null) {
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          // Process already exited.
+        }
+        setTimeout(finish, 300);
+      }
+    }, timeoutMs);
+
+    try {
+      child.kill('SIGTERM');
+    } catch {
+      finish();
+    }
+  });
+}
+
+export async function terminatePid(pid: number | undefined, timeoutMs = 5_000): Promise<void> {
+  if (!pid || !Number.isInteger(pid) || pid <= 0) return;
+  try {
+    process.kill(pid, 0);
+  } catch {
+    return;
+  }
+
+  try {
+    process.kill(pid, 'SIGTERM');
+  } catch {
+    return;
+  }
+
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+
+  try {
+    process.kill(pid, 'SIGKILL');
+  } catch {
+    // Already exited.
+  }
+}
+
+export async function cleanupRuntimeFile(runtimeFile: string, fallbackRunId?: string): Promise<void> {
+  if (fs.existsSync(runtimeFile)) {
+    try {
+      const meta = JSON.parse(fs.readFileSync(runtimeFile, 'utf8')) as Partial<RuntimeMetadata>;
+      await terminatePid(meta.vitePid);
+      await terminatePid(meta.waygatedPid);
+      if (meta.runDir && fs.existsSync(meta.runDir)) {
+        fs.rmSync(meta.runDir, { recursive: true, force: true });
+      }
+    } catch {
+      // Best-effort cleanup if runtime file was partially written or corrupted.
+    }
+    fs.rmSync(runtimeFile, { force: true });
+  }
+
+  if (fallbackRunId) {
+    const fallbackDir = path.join(SCRATCH_TMP_DIR, fallbackRunId);
+    if (fs.existsSync(fallbackDir)) {
+      fs.rmSync(fallbackDir, { recursive: true, force: true });
+    }
+  }
+}
+
+export async function startHarness(options: StartHarnessOptions = {}): Promise<HarnessInstance> {
+  const binPath = await ensureWaygatedBinary();
+  const runId = options.runId ?? `run-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
+  const runDir = path.join(SCRATCH_TMP_DIR, runId);
+  const dataDir = path.join(runDir, 'data');
+  const pkiDir = path.join(runDir, 'pki');
+
+  if (options.cleanExisting && fs.existsSync(runDir)) {
+    fs.rmSync(runDir, { recursive: true, force: true });
+  }
+
+  fs.mkdirSync(runDir, { recursive: true, mode: 0o700 });
+  fs.chmodSync(runDir, 0o700);
+  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  fs.chmodSync(dataDir, 0o700);
+  assertNoSymlinksOnPath(runDir);
+
+  const withVite = options.withVite ?? true;
+  const ports = await allocateDistinctPorts(withVite ? 5 : 4);
+  const adminPort = ports[0]!;
+  const subPort = ports[1]!;
+  const agentPort = ports[2]!;
+  const secondaryAgentPort = ports[3]!;
+  const vitePort = withVite ? ports[4]! : 0;
+
+  const adminUsername = options.adminUsername ?? DEFAULT_ADMIN_USERNAME;
+  const adminPassword = options.adminPassword ?? DEFAULT_ADMIN_PASSWORD;
+  const metricsIntervalSec = options.metricsIntervalSec ?? 5;
+  const agentTimeoutSec = options.agentTimeoutSec ?? 5;
+  const certNames = Array.from(
+    new Set([...(options.certNames ?? DEFAULT_CERT_NAMES), 'mock-node-1', 'mock-node-2']),
+  );
+
+  const adminApiUrl = `http://127.0.0.1:${adminPort}`;
+  const subUrl = `http://127.0.0.1:${subPort}`;
+  const baseURL = withVite ? `http://127.0.0.1:${vitePort}` : adminApiUrl;
+
+  const runtimeState: {
+    waygatedBootstrapped: boolean;
+    waygatedChild: ChildProcess | null;
+    viteChild: ChildProcess | null;
+    unreachableStub: http.Server | null;
+    unreachableMode: boolean;
+    waygatedLog: string;
+    viteLog: string;
+  } = {
+    waygatedBootstrapped: false,
+    waygatedChild: null,
+    viteChild: null,
+    unreachableStub: null,
+    unreachableMode: Boolean(options.unreachableApi),
+    waygatedLog: '',
+    viteLog: '',
+  };
+
+  const mockAgentServer = new MockAgentServer({
+    pkiDir,
+    certName: 'mock-node-1',
+    port: agentPort,
+    withControlServer: options.withAgentControlServer ?? false,
+  });
+
+  const secondaryMockAgentServer = new MockAgentServer({
+    pkiDir,
+    certName: 'mock-node-2',
+    port: secondaryAgentPort,
+    withControlServer: options.withAgentControlServer ?? false,
+    initialOptions: {
+      coreType: 'haproxy',
+      coreVersion: '3.0.8',
+      role: 'relay',
+      hostname: 'mock-node-2.example.com',
+    },
+  });
+
+  const additionalMockAgents: MockAgentServer[] = [];
+
+  const bootstrapWaygatedStorage = async (): Promise<void> => {
+    if (runtimeState.waygatedBootstrapped) return;
+    const baseEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      WAYGATE_DATA_DIR: dataDir,
+      WAYGATE_PKI_DIR: pkiDir,
+    };
+
+    await runWaygatedCli(binPath, ['pki', 'init', '--pki-dir', pkiDir], baseEnv);
+    fs.chmodSync(pkiDir, 0o700);
+
+    for (const certName of certNames) {
+      await runWaygatedCli(
+        binPath,
+        ['pki', 'issue-node', '--pki-dir', pkiDir, '--name', certName, '--ip', '127.0.0.1'],
+        baseEnv,
+      );
+    }
+
+    await runWaygatedCli(
+      binPath,
+      ['admin', 'init', '--username', adminUsername, '--password-stdin'],
+      baseEnv,
+      `${adminPassword}\n`,
+    );
+
+    await mockAgentServer.start();
+    await secondaryMockAgentServer.start();
+    runtimeState.waygatedBootstrapped = true;
+  };
+
+  const spawnWaygatedServe = async (): Promise<void> => {
+    await bootstrapWaygatedStorage();
+
+    const serveEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      WAYGATE_DATA_DIR: dataDir,
+      WAYGATE_PKI_DIR: pkiDir,
+      WAYGATE_ADMIN_LISTEN: `127.0.0.1:${adminPort}`,
+      WAYGATE_SUB_LISTEN: `127.0.0.1:${subPort}`,
+      WAYGATE_SECURE_COOKIES: 'never',
+      WAYGATE_METRICS_INTERVAL_SEC: String(metricsIntervalSec),
+      WAYGATE_AGENT_TIMEOUT_SEC: String(agentTimeoutSec),
+      WAYGATE_PROBE_URL: RFC_PROBE_URL,
+    };
+
+    runtimeState.waygatedLog = '';
+    const child = spawn(binPath, ['serve'], {
+      cwd: REPO_ROOT,
+      env: serveEnv,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    child.stdout.on('data', (chunk: Buffer) => {
+      runtimeState.waygatedLog = appendBoundedLog(runtimeState.waygatedLog, chunk);
+    });
+    child.stderr.on('data', (chunk: Buffer) => {
+      runtimeState.waygatedLog = appendBoundedLog(runtimeState.waygatedLog, chunk);
+    });
+    runtimeState.waygatedChild = child;
+
+    await waitForHttpStatus(
+      `${adminApiUrl}/api/v1/health`,
+      200,
+      15_000,
+      (body) => {
+        try {
+          const parsed = JSON.parse(body) as { status?: unknown };
+          return parsed.status === 'ok';
+        } catch {
+          return false;
+        }
+      },
+      () => {
+        if (child.exitCode !== null) {
+          const tail = runtimeState.waygatedLog.trim();
+          return `waygated exited with code ${child.exitCode}${tail ? `\n${tail}` : ''}`;
+        }
+        if (child.signalCode !== null) {
+          const tail = runtimeState.waygatedLog.trim();
+          return `waygated exited with signal ${child.signalCode}${tail ? `\n${tail}` : ''}`;
+        }
+        return null;
+      },
+    );
+  };
+
+  const startUnreachableStub = async (): Promise<void> => {
+    if (runtimeState.unreachableStub) return;
+    const srv = http.createServer((_req, res) => {
+      const payload = JSON.stringify({
+        code: 'service_unavailable',
+        error: 'control plane unreachable',
+      });
+      res.writeHead(503, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Length': Buffer.byteLength(payload, 'utf8'),
+      });
+      res.end(payload);
+    });
+    await new Promise<void>((resolve, reject) => {
+      srv.once('error', reject);
+      srv.listen(adminPort, '127.0.0.1', () => {
+        srv.off('error', reject);
+        resolve();
+      });
+    });
+    runtimeState.unreachableStub = srv;
+  };
+
+  const stopUnreachableStub = async (): Promise<void> => {
+    if (!runtimeState.unreachableStub) return;
+    const srv = runtimeState.unreachableStub;
+    runtimeState.unreachableStub = null;
+    srv.closeAllConnections?.();
+    await new Promise<void>((resolve) => {
+      srv.close(() => resolve());
+    });
+  };
+
+  const spawnVite = async (): Promise<void> => {
+    if (!withVite) return;
+    const viteBin = path.join(WEB_ROOT, 'node_modules', '.bin', 'vite');
+    const distIndex = path.join(WEB_ROOT, 'dist', 'index.html');
+    const args = fs.existsSync(distIndex)
+      ? ['preview', '--host', '127.0.0.1', '--port', String(vitePort), '--strictPort', '--bypass-lock']
+      : ['--host', '127.0.0.1', '--port', String(vitePort), '--strictPort', '--bypass-lock'];
+
+    runtimeState.viteLog = '';
+    const child = spawn(viteBin, args, {
+      cwd: WEB_ROOT,
+      env: {
+        ...process.env,
+        WAYGATE_API_URL: adminApiUrl,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    child.stdout.on('data', (chunk: Buffer) => {
+      runtimeState.viteLog = appendBoundedLog(runtimeState.viteLog, chunk);
+    });
+    child.stderr.on('data', (chunk: Buffer) => {
+      runtimeState.viteLog = appendBoundedLog(runtimeState.viteLog, chunk);
+    });
+    runtimeState.viteChild = child;
+
+    await waitForHttpStatus(`${baseURL}/`, 200, 20_000, undefined, () =>
+      child.exitCode !== null ? `vite exited with code ${child.exitCode}` : null,
+    );
+    if (!runtimeState.unreachableMode) {
+      await waitForHttpStatus(`${baseURL}/api/v1/health`, 200, 10_000);
+    }
+  };
+
+  try {
+    if (runtimeState.unreachableMode) {
+      await startUnreachableStub();
+    } else {
+      await spawnWaygatedServe();
+    }
+    await spawnVite();
+  } catch (err) {
+    await terminateChildProcess(runtimeState.viteChild);
+    await terminateChildProcess(runtimeState.waygatedChild);
+    await stopUnreachableStub();
+    for (const extraAgent of additionalMockAgents.splice(0).reverse()) {
+      await extraAgent.stop();
+    }
+    await secondaryMockAgentServer.stop();
+    await mockAgentServer.stop();
+    if (!options.keepRunDirOnStop) {
+      fs.rmSync(runDir, { recursive: true, force: true });
+    }
+    throw new Error(
+      `Failed to start E2E harness (${err instanceof Error ? err.message : String(err)})\n--- waygated log ---\n${runtimeState.waygatedLog}\n--- vite log ---\n${runtimeState.viteLog}`,
+    );
+  }
+
+  const metadata: RuntimeMetadata = {
+    runId,
+    runDir,
+    dataDir,
+    pkiDir,
+    baseURL,
+    adminApiUrl,
+    subUrl,
+    adminPort,
+    subPort,
+    vitePort,
+    agentPort,
+    agentAddr: `127.0.0.1:${agentPort}`,
+    secondaryAgentPort,
+    secondaryAgentAddr: `127.0.0.1:${secondaryAgentPort}`,
+    mockAgentControlUrl: mockAgentServer.controlUrl,
+    secondaryMockAgentControlUrl: secondaryMockAgentServer.controlUrl,
+    adminUsername,
+    adminPassword,
+    waygatedPid: runtimeState.waygatedChild?.pid,
+    vitePid: runtimeState.viteChild?.pid,
+  };
+
+  const setUnreachableApi = async (unreachable: boolean): Promise<void> => {
+    if (unreachable === runtimeState.unreachableMode) return;
+    if (unreachable) {
+      await terminateChildProcess(runtimeState.waygatedChild);
+      runtimeState.waygatedChild = null;
+      await startUnreachableStub();
+      runtimeState.unreachableMode = true;
+    } else {
+      await stopUnreachableStub();
+      await spawnWaygatedServe();
+      runtimeState.unreachableMode = false;
+    }
+  };
+
+  const startAdditionalMockAgent = async (
+    agentOptions: AdditionalMockAgentOptions = {},
+  ): Promise<MockAgentServer> => {
+    const certName = agentOptions.certName ?? 'mock-node-3';
+    const caPath = path.join(pkiDir, 'ca.crt');
+    if (!fs.existsSync(caPath)) {
+      throw new Error('Cannot start additional mock agent before PKI is initialized');
+    }
+    const certPath = path.join(pkiDir, 'nodes', `${certName}.crt`);
+    if (!fs.existsSync(certPath)) {
+      await runWaygatedCli(
+        binPath,
+        ['pki', 'issue-node', '--pki-dir', pkiDir, '--name', certName, '--ip', '127.0.0.1'],
+        {
+          ...process.env,
+          WAYGATE_DATA_DIR: dataDir,
+          WAYGATE_PKI_DIR: pkiDir,
+        },
+      );
+    }
+    const [allocatedPort] =
+      agentOptions.port !== undefined ? [agentOptions.port] : await allocateDistinctPorts(1);
+    const agent = new MockAgentServer({
+      pkiDir,
+      certName,
+      port: allocatedPort,
+      withControlServer: agentOptions.withControlServer ?? options.withAgentControlServer ?? false,
+      initialOptions: {
+        hostname: `${certName}.example.com`,
+        ...agentOptions.initialOptions,
+      },
+    });
+    await agent.start();
+    additionalMockAgents.push(agent);
+    return agent;
+  };
+
+  return {
+    get metadata(): RuntimeMetadata {
+      return {
+        ...metadata,
+        agentPort: mockAgentServer.port || agentPort,
+        agentAddr: `127.0.0.1:${mockAgentServer.port || agentPort}`,
+        secondaryAgentPort: secondaryMockAgentServer.port || secondaryAgentPort,
+        secondaryAgentAddr: `127.0.0.1:${secondaryMockAgentServer.port || secondaryAgentPort}`,
+        mockAgentControlUrl: mockAgentServer.controlUrl,
+        secondaryMockAgentControlUrl: secondaryMockAgentServer.controlUrl,
+        waygatedPid: runtimeState.waygatedChild?.pid,
+        vitePid: runtimeState.viteChild?.pid,
+      };
+    },
+    baseURL,
+    adminApiUrl,
+    subUrl,
+    get agentAddr(): string {
+      return `127.0.0.1:${mockAgentServer.port || agentPort}`;
+    },
+    get secondaryAgentAddr(): string {
+      return `127.0.0.1:${secondaryMockAgentServer.port || secondaryAgentPort}`;
+    },
+    adminCredentials: { username: adminUsername, password: adminPassword },
+    pkiDir,
+    dataDir,
+    mockAgent: mockAgentServer,
+    secondaryMockAgent: secondaryMockAgentServer,
+    get isUnreachableMode(): boolean {
+      return runtimeState.unreachableMode;
+    },
+    startAdditionalMockAgent,
+    setUnreachableApi,
+    async recoverFromUnreachable(): Promise<void> {
+      await setUnreachableApi(false);
+    },
+    getLogs(): { waygated: string; vite: string } {
+      return { waygated: runtimeState.waygatedLog, vite: runtimeState.viteLog };
+    },
+    async stop(): Promise<void> {
+      await terminateChildProcess(runtimeState.viteChild);
+      runtimeState.viteChild = null;
+      await terminateChildProcess(runtimeState.waygatedChild);
+      runtimeState.waygatedChild = null;
+      await stopUnreachableStub();
+      for (const extraAgent of additionalMockAgents.splice(0).reverse()) {
+        await extraAgent.stop();
+      }
+      await secondaryMockAgentServer.stop();
+      await mockAgentServer.stop();
+      if (!options.keepRunDirOnStop) {
+        fs.rmSync(runDir, { recursive: true, force: true });
+      }
+    },
+  };
+}
+
+export async function startIsolatedHarness(options: StartHarnessOptions = {}): Promise<HarnessInstance> {
+  return startHarness({
+    ...options,
+    withAgentControlServer: options.withAgentControlServer ?? false,
+  });
+}
+
+export function readSharedRuntimeMetadata(): RuntimeMetadata {
+  const runtimeFile = process.env.WAYGATE_E2E_RUNTIME_FILE?.trim() || DEFAULT_RUNTIME_FILE_PATH;
+  if (!fs.existsSync(runtimeFile)) {
+    throw new Error(`Shared E2E runtime metadata not found at ${runtimeFile}`);
+  }
+  return JSON.parse(fs.readFileSync(runtimeFile, 'utf8')) as RuntimeMetadata;
+}
+
+export interface E2ETestFixtures {
+  api: ApiTestClient;
+  resetState: () => Promise<void>;
+  startIsolated: (options?: StartHarnessOptions) => Promise<HarnessInstance>;
+}
+
+export interface E2EWorkerFixtures {
+  harness: RuntimeMetadata;
+  mockAgent: MockAgentHandle;
+  secondaryMockAgent: MockAgentHandle;
+  workerApi: ApiTestClient;
+}
+
+interface CachedWorkerSession {
+  adminPort: number;
+  adminApiUrl: string;
+  baseURL: string;
+  cookies: Array<{ name: string; value: string }>;
+  csrfToken: string | null;
+}
+
+function getWorkerSessionFilePath(runDir: string): string {
+  return path.join(runDir, 'worker-session.json');
+}
+
+function readCachedWorkerSession(metadata: RuntimeMetadata): CachedWorkerSession | null {
+  const sessionFile = getWorkerSessionFilePath(metadata.runDir);
+  if (!fs.existsSync(sessionFile)) {
+    return null;
+  }
+  try {
+    assertNoSymlinksOnPath(sessionFile);
+    const parsed = JSON.parse(fs.readFileSync(sessionFile, 'utf8')) as Partial<CachedWorkerSession>;
+    if (
+      parsed.adminPort !== metadata.adminPort ||
+      parsed.adminApiUrl !== metadata.adminApiUrl ||
+      parsed.baseURL !== metadata.baseURL ||
+      !Array.isArray(parsed.cookies) ||
+      parsed.cookies.length === 0
+    ) {
+      return null;
+    }
+    const cookies = parsed.cookies.filter(
+      (c): c is { name: string; value: string } =>
+        typeof c === 'object' &&
+        c !== null &&
+        typeof c.name === 'string' &&
+        c.name.length > 0 &&
+        typeof c.value === 'string' &&
+        c.value.length > 0,
+    );
+    if (cookies.length === 0) {
+      return null;
+    }
+    return {
+      adminPort: parsed.adminPort,
+      adminApiUrl: parsed.adminApiUrl,
+      baseURL: parsed.baseURL,
+      cookies,
+      csrfToken:
+        typeof parsed.csrfToken === 'string' && parsed.csrfToken.length > 0 ? parsed.csrfToken : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedWorkerSession(metadata: RuntimeMetadata, client: ApiTestClient): void {
+  if (!fs.existsSync(metadata.runDir)) {
+    return;
+  }
+  assertNoSymlinksOnPath(metadata.runDir);
+  const sessionFile = getWorkerSessionFilePath(metadata.runDir);
+  const tmpFile = `${sessionFile}.${process.pid}.tmp`;
+  const payload: CachedWorkerSession = {
+    adminPort: metadata.adminPort,
+    adminApiUrl: metadata.adminApiUrl,
+    baseURL: metadata.baseURL,
+    cookies: client.toPlaywrightCookies().map(({ name, value }) => ({ name, value })),
+    csrfToken: client.getCsrfToken(),
+  };
+  fs.rmSync(tmpFile, { force: true });
+  assertNoSymlinksOnPath(tmpFile);
+  fs.writeFileSync(tmpFile, JSON.stringify(payload), {
+    encoding: 'utf8',
+    mode: 0o600,
+    flag: 'wx',
+  });
+  fs.chmodSync(tmpFile, 0o600);
+  fs.renameSync(tmpFile, sessionFile);
+}
+
+export interface ContextApiTracker {
+  waitForDrain: (timeoutMs?: number) => Promise<void>;
+  getInFlightCount: () => number;
+  dispose: () => void;
+}
+
+const contextTrackers = new WeakMap<BrowserContext, ContextApiTracker>();
+
+function isTrackedApiRequest(req: Request): boolean {
+  const url = req.url();
+  return url.includes('/api/v1/') && !url.includes('/api/v1/events/stream');
+}
+
+export function trackContextApiRequests(context: BrowserContext): ContextApiTracker {
+  const existing = contextTrackers.get(context);
+  if (existing) {
+    return existing;
+  }
+
+  const inFlight = new Set<Request>();
+  let lastActivityAt = 0;
+
+  const onRequest = (req: Request): void => {
+    if (isTrackedApiRequest(req)) {
+      inFlight.add(req);
+      lastActivityAt = Date.now();
+    }
+  };
+
+  const onDone = (req: Request): void => {
+    if (inFlight.delete(req)) {
+      lastActivityAt = Date.now();
+    }
+  };
+
+  context.on('request', onRequest);
+  context.on('requestfinished', onDone);
+  context.on('requestfailed', onDone);
+
+  const tracker: ContextApiTracker = {
+    async waitForDrain(timeoutMs = 5_000): Promise<void> {
+      const deadline = Date.now() + timeoutMs;
+      const settleMs = 60;
+      while (Date.now() < deadline) {
+        if (inFlight.size === 0 && (lastActivityAt === 0 || Date.now() - lastActivityAt >= settleMs)) {
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+    },
+    getInFlightCount(): number {
+      return inFlight.size;
+    },
+    dispose(): void {
+      context.off('request', onRequest);
+      context.off('requestfinished', onDone);
+      context.off('requestfailed', onDone);
+      inFlight.clear();
+      contextTrackers.delete(context);
+    },
+  };
+
+  contextTrackers.set(context, tracker);
+  return tracker;
+}
+
+async function drainSinglePage(
+  page: Page,
+  rawGoto: Page['goto'],
+  tracker: ContextApiTracker,
+  navigateToBlank: boolean,
+): Promise<void> {
+  if (page.isClosed()) {
+    return;
+  }
+  await tracker.waitForDrain(5_000);
+  if (navigateToBlank && !page.isClosed() && page.url() !== 'about:blank') {
+    await rawGoto('about:blank', { waitUntil: 'domcontentloaded', timeout: 3_000 }).catch(() => undefined);
+    await tracker.waitForDrain(2_000);
+  }
+}
+
+export async function drainAndCloseContext(
+  context: BrowserContext,
+  tracker?: ContextApiTracker,
+  navigateToBlank = true,
+): Promise<void> {
+  const activeTracker = tracker ?? contextTrackers.get(context);
+  try {
+    if (activeTracker) {
+      await activeTracker.waitForDrain(5_000);
+    }
+    if (navigateToBlank) {
+      for (const p of context.pages()) {
+        if (!p.isClosed() && p.url() !== 'about:blank') {
+          await p
+            .goto('about:blank', { waitUntil: 'domcontentloaded', timeout: 3_000 })
+            .catch(() => undefined);
+        }
+      }
+      if (activeTracker) {
+        await activeTracker.waitForDrain(2_000);
+      }
+    }
+  } finally {
+    activeTracker?.dispose();
+    await context.close();
+  }
+}
+
+async function isOrphanedChainConflict(api: ApiTestClient, err: unknown): Promise<boolean> {
+  if (!(err instanceof ApiTestError) || err.status !== 409 || err.code !== 'conflict') {
+    return false;
+  }
+  if (!err.error.includes('cannot delete') || !err.error.includes('chain')) {
+    return false;
+  }
+  try {
+    const chains = await api.get<{ items: unknown[] }>('/api/v1/chains');
+    return Array.isArray(chains.items) && chains.items.length === 0;
+  } catch {
+    return false;
+  }
+}
+
+async function recycleSharedWaygated(
+  workerApi: ApiTestClient,
+  api: ApiTestClient,
+  agents: MockAgentHandle[],
+): Promise<void> {
+  const metadata = readSharedRuntimeMetadata();
+  if (metadata.runId !== 'e2e-shared') {
+    throw new Error(`Refusing shared recycle for unexpected runId: ${metadata.runId}`);
+  }
+
+  console.warn(
+    `[e2e-harness] Detected orphaned chain_hops 409 on shared waygated (pid=${metadata.waygatedPid ?? 'unknown'}); recycling shared DB & waygated process cleanly.`,
+  );
+
+  await terminatePid(metadata.waygatedPid);
+
+  fs.rmSync(metadata.dataDir, { recursive: true, force: true });
+  fs.mkdirSync(metadata.dataDir, { recursive: true, mode: 0o700 });
+  fs.chmodSync(metadata.dataDir, 0o700);
+  assertNoSymlinksOnPath(metadata.dataDir);
+
+  const binPath = await ensureWaygatedBinary();
+  await runWaygatedCli(
+    binPath,
+    ['admin', 'init', '--username', metadata.adminUsername, '--password-stdin'],
+    {
+      ...process.env,
+      WAYGATE_DATA_DIR: metadata.dataDir,
+      WAYGATE_PKI_DIR: metadata.pkiDir,
+    },
+    `${metadata.adminPassword}\n`,
+  );
+
+  const child = spawn(binPath, ['serve'], {
+    cwd: REPO_ROOT,
+    detached: true,
+    stdio: 'ignore',
+    env: {
+      ...process.env,
+      WAYGATE_DATA_DIR: metadata.dataDir,
+      WAYGATE_PKI_DIR: metadata.pkiDir,
+      WAYGATE_ADMIN_LISTEN: `127.0.0.1:${metadata.adminPort}`,
+      WAYGATE_SUB_LISTEN: `127.0.0.1:${metadata.subPort}`,
+      WAYGATE_SECURE_COOKIES: 'never',
+      WAYGATE_METRICS_INTERVAL_SEC: '5',
+      WAYGATE_AGENT_TIMEOUT_SEC: '5',
+      WAYGATE_PROBE_URL: RFC_PROBE_URL,
+    },
+  });
+  child.unref();
+
+  await waitForHttpStatus(
+    `${metadata.adminApiUrl}/api/v1/health`,
+    200,
+    15_000,
+    (body) => {
+      try {
+        const parsed = JSON.parse(body) as { status?: unknown };
+        return parsed.status === 'ok';
+      } catch {
+        return false;
+      }
+    },
+    () => {
+      if (child.exitCode !== null) {
+        return `recycled waygated exited with code ${child.exitCode}`;
+      }
+      return null;
+    },
+  );
+  await waitForHttpStatus(`${metadata.baseURL}/api/v1/health`, 200, 10_000);
+
+  const runtimeFile = process.env.WAYGATE_E2E_RUNTIME_FILE?.trim() || DEFAULT_RUNTIME_FILE_PATH;
+  const updatedMetadata: RuntimeMetadata = {
+    ...metadata,
+    waygatedPid: child.pid,
+  };
+  const tmpRuntime = `${runtimeFile}.${process.pid}.tmp`;
+  fs.rmSync(tmpRuntime, { force: true });
+  assertNoSymlinksOnPath(tmpRuntime);
+  fs.writeFileSync(tmpRuntime, `${JSON.stringify(updatedMetadata, null, 2)}\n`, {
+    encoding: 'utf8',
+    mode: 0o600,
+    flag: 'wx',
+  });
+  fs.chmodSync(tmpRuntime, 0o600);
+  fs.renameSync(tmpRuntime, runtimeFile);
+
+  workerApi.clearAuth();
+  await loginViaAPI(workerApi, metadata.adminUsername, metadata.adminPassword);
+  writeCachedWorkerSession(metadata, workerApi);
+
+  api.clearAuth();
+  api.setCookies(workerApi.toPlaywrightCookies().map(({ name, value }) => ({ name, value })));
+  api.setCsrfToken(workerApi.getCsrfToken());
+
+  for (const agent of agents) {
+    await agent.reset();
+  }
+}
+
+export const test = base.extend<E2ETestFixtures, E2EWorkerFixtures>({
+  harness: [
+    // eslint-disable-next-line no-empty-pattern
+    async ({}, provide) => {
+      const metadata = readSharedRuntimeMetadata();
+      await provide(metadata);
+    },
+    { scope: 'worker' },
+  ],
+  mockAgent: [
+    async ({ harness }, provide) => {
+      if (!harness.mockAgentControlUrl) {
+        throw new Error('Shared runtime missing mockAgentControlUrl');
+      }
+      const client = createMockAgentClient(harness.mockAgentControlUrl, harness.agentPort);
+      await provide(client);
+    },
+    { scope: 'worker' },
+  ],
+  secondaryMockAgent: [
+    async ({ harness }, provide) => {
+      if (!harness.secondaryMockAgentControlUrl) {
+        throw new Error('Shared runtime missing secondaryMockAgentControlUrl');
+      }
+      const client = createMockAgentClient(harness.secondaryMockAgentControlUrl, harness.secondaryAgentPort);
+      await provide(client);
+    },
+    { scope: 'worker' },
+  ],
+  workerApi: [
+    async ({ harness }, provide) => {
+      const client = new ApiTestClient(harness.baseURL);
+      const cached = readCachedWorkerSession(harness);
+      let authenticated = false;
+
+      if (cached) {
+        client.setCookies(cached.cookies);
+        client.setCsrfToken(cached.csrfToken);
+        try {
+          const me = await client.get<{ csrf_token?: string }>('/api/v1/auth/me');
+          if (me.csrf_token) {
+            client.setCsrfToken(me.csrf_token);
+          }
+          authenticated = true;
+        } catch {
+          client.clearAuth();
+        }
+      }
+
+      if (!authenticated) {
+        await loginViaAPI(client, harness.adminUsername, harness.adminPassword);
+        writeCachedWorkerSession(harness, client);
+      }
+
+      await provide(client);
+    },
+    { scope: 'worker' },
+  ],
+  context: async ({ context }, provide, testInfo) => {
+    const tracker = trackContextApiRequests(context);
+    try {
+      await provide(context);
+    } finally {
+      const testPassed = testInfo.status === testInfo.expectedStatus;
+      try {
+        await tracker.waitForDrain(5_000);
+        if (testPassed) {
+          for (const p of context.pages()) {
+            if (!p.isClosed() && p.url() !== 'about:blank') {
+              await p
+                .goto('about:blank', { waitUntil: 'domcontentloaded', timeout: 3_000 })
+                .catch(() => undefined);
+            }
+          }
+          await tracker.waitForDrain(2_000);
+        }
+      } finally {
+        tracker.dispose();
+      }
+    }
+  },
+  page: async ({ page, context }, provide, testInfo) => {
+    const tracker = trackContextApiRequests(context);
+    const rawGoto = page.goto.bind(page);
+    const rawReload = page.reload.bind(page);
+    page.goto = async (url, options) => {
+      if (!page.isClosed() && page.url() !== 'about:blank' && page.url() !== '') {
+        await tracker.waitForDrain(3_000);
+      }
+      return rawGoto(url, options);
+    };
+    page.reload = async (options) => {
+      if (!page.isClosed() && page.url() !== 'about:blank' && page.url() !== '') {
+        await tracker.waitForDrain(3_000);
+      }
+      return rawReload(options);
+    };
+    try {
+      await provide(page);
+    } finally {
+      const testPassed = testInfo.status === testInfo.expectedStatus;
+      await drainSinglePage(page, rawGoto, tracker, testPassed);
+    }
+  },
+  api: async ({ workerApi }, provide) => {
+    const client = workerApi.cloneSession();
+    const me = await client.get<{ csrf_token: string }>('/api/v1/auth/me');
+    client.setCsrfToken(me.csrf_token);
+    await provide(client);
+  },
+  resetState: async ({ api, workerApi, mockAgent, secondaryMockAgent }, provide) => {
+    await provide(async () => {
+      const agents = [mockAgent, secondaryMockAgent];
+      try {
+        await resetTestState(api, agents);
+      } catch (err) {
+        if (await isOrphanedChainConflict(api, err)) {
+          await recycleSharedWaygated(workerApi, api, agents);
+          return;
+        }
+        throw err;
+      }
+    });
+  },
+  // eslint-disable-next-line no-empty-pattern
+  startIsolated: async ({}, provide) => {
+    const created: HarnessInstance[] = [];
+    await provide(async (options?: StartHarnessOptions) => {
+      const instance = await startIsolatedHarness(options);
+      created.push(instance);
+      return instance;
+    });
+    for (const instance of created.reverse()) {
+      await instance.stop();
+    }
+  },
+});
+
+export { ApiTestClient, apiSeed, expect, loginViaAPI, loginViaUI, resetTestState };

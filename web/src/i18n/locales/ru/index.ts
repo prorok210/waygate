@@ -1,0 +1,40 @@
+import type { I18nMessages } from '../en';
+import { accountRu } from './account';
+import { adminsRu } from './admins';
+import { alertsRu } from './alerts';
+import { auditRu } from './audit';
+import { authRu } from './auth';
+import { chainsRu } from './chains';
+import { commonRu } from './common';
+import { coresRu } from './cores';
+import { gatewaysRu } from './gateways';
+import { ipRu } from './ip';
+import { liveRu } from './live';
+import { navRu } from './nav';
+import { nodesRu } from './nodes';
+import { overviewRu } from './overview';
+import { providersRu } from './providers';
+import { settingsRu } from './settings';
+import { subscriptionsRu } from './subscriptions';
+import { usersRu } from './users';
+
+export const ru = {
+  common: commonRu,
+  nav: navRu,
+  live: liveRu,
+  auth: authRu,
+  overview: overviewRu,
+  nodes: nodesRu,
+  cores: coresRu,
+  gateways: gatewaysRu,
+  providers: providersRu,
+  chains: chainsRu,
+  users: usersRu,
+  subscriptions: subscriptionsRu,
+  alerts: alertsRu,
+  ip: ipRu,
+  audit: auditRu,
+  settings: settingsRu,
+  admins: adminsRu,
+  account: accountRu,
+} as const satisfies I18nMessages;

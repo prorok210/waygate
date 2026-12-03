@@ -1,0 +1,279 @@
+import { useMemo, useState } from 'react';
+import { useNavigate } from '@tanstack/react-router';
+import { cn } from '@/common/cn';
+import { parseRouterTarget } from '@/common/router';
+import { CloseButton, Dialog, Plus, Probe, Search } from '@/common/ui';
+import { useI18n } from '@/i18n';
+import { useCommandPaletteShortcut } from '../hooks/useCommandPaletteShortcut';
+import { NAV_ITEMS } from '../model/navConfig';
+import type { CommandPaletteAction, CommandPaletteEntity } from '../model/shellTypes';
+
+export type { CommandPaletteAction, CommandPaletteEntity };
+
+export interface CommandPaletteProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  entities?: CommandPaletteEntity[];
+  quickActions?: CommandPaletteAction[];
+  loading?: boolean;
+}
+
+const MAX_ENTITY_RESULTS = 40;
+
+interface PaletteEntry {
+  id: string;
+  group: string;
+  isQuickAction?: boolean;
+  label: string;
+  subtitle?: string;
+  onSelect: () => void;
+}
+
+function CommandPaletteBody({
+  onOpenChange,
+  entities = [],
+  quickActions,
+  loading = false,
+}: Omit<CommandPaletteProps, 'open'>) {
+  const navigate = useNavigate();
+  const { t } = useI18n();
+  const [query, setQuery] = useState('');
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  const { entries, truncatedEntityCount } = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+
+    const defaultActions: CommandPaletteAction[] = quickActions ?? [
+      {
+        id: 'action-add-node',
+        label: t('nav.commandActionAddNode'),
+        subtitle: t('nav.commandActionAddNodeSub'),
+        onSelect: () => void navigate({ to: '/nodes', search: { action: 'new' } }),
+      },
+      {
+        id: 'action-create-chain',
+        label: t('nav.commandActionCreateChain'),
+        subtitle: t('nav.commandActionCreateChainSub'),
+        onSelect: () => void navigate({ to: '/chains/new' }),
+      },
+      {
+        id: 'action-run-ip-checks',
+        label: t('nav.commandActionRunIpChecks'),
+        subtitle: t('nav.commandActionRunIpChecksSub'),
+        onSelect: () => void navigate({ to: '/ip-lifecycle' }),
+      },
+    ];
+
+    const navGroup = t('nav.commandGroupNavigation');
+    const quickGroup = t('nav.commandGroupQuickActions');
+
+    const navEntries: PaletteEntry[] = [
+      ...NAV_ITEMS.map((item) => ({
+        id: `nav-${item.id}`,
+        group: navGroup,
+        label: t(item.labelKey),
+        subtitle: t(item.sectionLabelKey),
+        onSelect: () => void navigate(parseRouterTarget(item.to)),
+      })),
+      {
+        id: 'nav-chains-new',
+        group: navGroup,
+        label: t('nav.createChain'),
+        subtitle: t('nav.sectionCreateChain'),
+        onSelect: () => void navigate({ to: '/chains/new' }),
+      },
+    ];
+
+    const actionEntries: PaletteEntry[] = defaultActions.map((act) => ({
+      id: act.id,
+      group: quickGroup,
+      isQuickAction: true,
+      label: act.label,
+      subtitle: act.subtitle,
+      onSelect: act.onSelect,
+    }));
+
+    const entityEntries: PaletteEntry[] = entities.map((ent) => ({
+      id: `entity-${ent.id}`,
+      group: ent.group,
+      label: ent.title,
+      subtitle: ent.subtitle,
+      onSelect: () => void navigate(parseRouterTarget(ent.to)),
+    }));
+
+    const matchesNeedle = (entry: PaletteEntry) =>
+      !needle ||
+      entry.label.toLowerCase().includes(needle) ||
+      (entry.subtitle?.toLowerCase().includes(needle) ?? false) ||
+      entry.group.toLowerCase().includes(needle);
+
+    const matchedNavAndActions = [...navEntries, ...actionEntries].filter(matchesNeedle);
+    const matchedEntities = entityEntries.filter(matchesNeedle);
+    const cappedEntities = matchedEntities.slice(0, MAX_ENTITY_RESULTS);
+
+    return {
+      entries: [...matchedNavAndActions, ...cappedEntities],
+      truncatedEntityCount: Math.max(0, matchedEntities.length - cappedEntities.length),
+    };
+  }, [query, entities, quickActions, navigate, t]);
+
+  const safeIndex = entries.length === 0 ? -1 : Math.min(activeIndex, entries.length - 1);
+  const activeEntry = safeIndex >= 0 ? entries[safeIndex] : undefined;
+
+  const executeEntry = (entry: PaletteEntry) => {
+    onOpenChange(false);
+    entry.onSelect();
+  };
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (entries.length === 0) return;
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setActiveIndex((prev) => (prev + 1) % entries.length);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setActiveIndex((prev) => (prev - 1 + entries.length) % entries.length);
+    } else if (event.key === 'Enter' && activeEntry) {
+      event.preventDefault();
+      executeEntry(activeEntry);
+    }
+  };
+
+  const grouped = useMemo(() => {
+    const map = new Map<string, Array<{ entry: PaletteEntry; flatIndex: number }>>();
+    entries.forEach((entry, idx) => {
+      const bucket = map.get(entry.group) ?? [];
+      bucket.push({ entry, flatIndex: idx });
+      map.set(entry.group, bucket);
+    });
+    return Array.from(map.entries());
+  }, [entries]);
+
+  return (
+    <div className="flex flex-col">
+      <div className="flex items-center gap-2 border-b border-line-hairline bg-input px-4 py-3">
+        <Search size={16} className="shrink-0 text-fg-secondary" />
+        <input
+          autoFocus
+          type="text"
+          role="combobox"
+          aria-expanded={true}
+          aria-controls="command-palette-listbox"
+          aria-activedescendant={activeEntry ? `cmd-opt-${activeEntry.id}` : undefined}
+          aria-label={t('nav.commandPaletteInputLabel')}
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setActiveIndex(0);
+          }}
+          onKeyDown={handleKeyDown}
+          placeholder={t('nav.commandPalettePlaceholder')}
+          spellCheck={false}
+          className="min-w-0 flex-1 bg-transparent text-[0.9375rem] text-fg placeholder:text-fg-muted focus-visible:outline-none"
+        />
+        <CloseButton aria-label={t('nav.commandPaletteClose')} onClick={() => onOpenChange(false)} />
+      </div>
+
+      <div
+        id="command-palette-listbox"
+        role="listbox"
+        aria-busy={loading ? true : undefined}
+        aria-label={t('nav.commandPaletteResults')}
+        className="max-h-[380px] overflow-y-auto p-3"
+      >
+        {loading ? (
+          <div
+            role="status"
+            className="mb-2.5 flex items-center gap-2 rounded-md border border-line-hairline bg-input px-3 py-2 text-[0.75rem] text-fg-secondary"
+          >
+            <span
+              className="size-2 shrink-0 animate-pulse rounded-full bg-accent-signal"
+              aria-hidden="true"
+            />
+            <span>{t('nav.commandPaletteLoading')}</span>
+          </div>
+        ) : null}
+
+        {grouped.length === 0 ? (
+          <div className="rounded-md border border-line-divider bg-input px-4 py-8 text-center">
+            <p className="type-table text-fg-secondary">{t('nav.commandPaletteEmpty')}</p>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3">
+            {grouped.map(([groupName, groupItems]) => (
+              <div key={groupName} className="flex flex-col gap-1">
+                <span className="type-header px-2 text-fg-muted">{groupName}</span>
+                {groupItems.map(({ entry, flatIndex }) => {
+                  const isActive = flatIndex === safeIndex;
+                  return (
+                    <button
+                      key={entry.id}
+                      id={`cmd-opt-${entry.id}`}
+                      type="button"
+                      role="option"
+                      aria-selected={isActive}
+                      onMouseEnter={() => setActiveIndex(flatIndex)}
+                      onClick={() => executeEntry(entry)}
+                      className={cn(
+                        'waygate-touch-target flex w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left transition-[background-color,color] duration-100 ease-out',
+                        isActive
+                          ? 'waygate-pill-active border border-accent-signal/35 text-fg'
+                          : 'border border-transparent text-fg-secondary hover:bg-elevated-hover hover:text-fg',
+                      )}
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span className="shrink-0 text-accent-signal" aria-hidden="true">
+                          {entry.isQuickAction && entry.id !== 'action-run-ip-checks' ? (
+                            <Plus size={14} />
+                          ) : (
+                            <Probe size={14} />
+                          )}
+                        </span>
+                        <span className="type-table truncate text-fg">{entry.label}</span>
+                      </div>
+                      {entry.subtitle ? (
+                        <span className="type-mono-sm truncate text-fg-muted">{entry.subtitle}</span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+            {truncatedEntityCount > 0 ? (
+              <p className="type-meta px-2 pt-1 text-fg-muted">
+                {t('nav.commandPaletteTruncated', { count: truncatedEntityCount })}
+              </p>
+            ) : null}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function CommandPalette({ open, onOpenChange, entities, quickActions, loading }: CommandPaletteProps) {
+  const { t } = useI18n();
+  useCommandPaletteShortcut(open, onOpenChange);
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      hideHeader
+      size="md"
+      title={t('nav.commandPaletteTitle')}
+      description={t('nav.commandPaletteDesc')}
+      bodyClassName="p-0"
+      className="top-[12vh] translate-y-0"
+    >
+      {open ? (
+        <CommandPaletteBody
+          onOpenChange={onOpenChange}
+          entities={entities}
+          quickActions={quickActions}
+          loading={loading}
+        />
+      ) : null}
+    </Dialog>
+  );
+}

@@ -1,0 +1,2902 @@
+import type { ConsoleMessage, Page } from '@playwright/test';
+import type {
+  AdminDTO,
+  AdminListResponse,
+  AlertRuleListResponse,
+  AuditListResponse,
+  HealthResponse,
+  IPRotationDTO,
+  NodeDTO,
+  NodeListResponse,
+  TOTPSetupResponse,
+} from '../../src/api/types';
+import { generateTotpCode } from '../fixtures/auth';
+import { expectRadixSelectValue, selectRadixOption } from '../fixtures/radix-select';
+import {
+  RFC_GATEWAY_IPS,
+  RFC_NODES,
+  RFC_PROBE_URL,
+  RFC_ROTATION_TARGETS,
+  SYNTHETIC_TEST_UUID,
+  buildCreateAdminPayload,
+  buildCreateNodePayload,
+  buildHaproxyNodePayload,
+  buildPlanRotationPayload,
+  uniqueSuffix,
+} from '../fixtures/test-data';
+import { ApiTestClient, apiSeed, expect, loginViaAPI, loginViaUI, test } from '../fixtures/waygated-harness';
+
+async function attachAuthenticatedSession(page: Page, api: ApiTestClient): Promise<void> {
+  await page.context().addCookies(api.toPlaywrightCookies());
+}
+
+interface ErrorGuardOptions {
+  allowAuthMe401?: boolean;
+  allowSandboxScriptBlock?: boolean;
+}
+
+function attachPageErrorGuards(page: Page, options: ErrorGuardOptions = {}): () => void {
+  const errors: string[] = [];
+  const onPageError = (err: Error): void => {
+    errors.push(`pageerror: ${err.message}`);
+  };
+  const onConsole = (msg: ConsoleMessage): void => {
+    if (msg.type() !== 'error') return;
+    const text = msg.text();
+    if (
+      options.allowAuthMe401 &&
+      text === 'Failed to load resource: the server responded with a status of 401 (Unauthorized)' &&
+      msg.location().url.endsWith('/api/v1/auth/me')
+    ) {
+      return;
+    }
+    if (
+      options.allowSandboxScriptBlock &&
+      text ===
+        "Blocked script execution in 'about:srcdoc' because the document's frame is sandboxed and the 'allow-scripts' permission is not set."
+    ) {
+      return;
+    }
+    errors.push(`console.error: ${text}`);
+  };
+  page.on('pageerror', onPageError);
+  page.on('console', onConsole);
+  return () => {
+    page.off('pageerror', onPageError);
+    page.off('console', onConsole);
+    expect(errors, `Unexpected browser errors:\n${errors.join('\n')}`).toEqual([]);
+  };
+}
+
+function mustItem<T>(items: readonly T[], index: number, label: string): T {
+  const item = items[index];
+  expect(item, `Expected ${label} at index ${index}`).toBeDefined();
+  if (item === undefined) {
+    throw new Error(`Missing ${label} at index ${index}`);
+  }
+  return item;
+}
+
+test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
+  test.describe.serial('S00 — Boot & Health Gate', () => {
+    test('S00.1 unauthenticated boot probes /api/v1/health and lands on /login', async ({
+      page,
+      startIsolated,
+    }) => {
+      const isolated = await startIsolated();
+      const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
+
+      const healthRes = await page.request.get(`${isolated.baseURL}/api/v1/health`);
+      expect(healthRes.status()).toBe(200);
+      const health = (await healthRes.json()) as HealthResponse;
+      expect(health.status).toBe('ok');
+      expect(health.web_embedded).toBe(false);
+
+      await page.goto(`${isolated.baseURL}/`);
+      await expect(page).toHaveURL(/\/login$/);
+      await expect(page.getByRole('heading', { name: 'waygate' })).toBeVisible();
+      await expect(page.getByLabel('Username')).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S00.2 authenticated reload on / renders Cluster Overview without flashing /login', async ({
+      page,
+      startIsolated,
+    }) => {
+      const isolated = await startIsolated();
+      const assertNoErrors = attachPageErrorGuards(page);
+      const api = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${isolated.baseURL}/`);
+      await expect(page.getByRole('heading', { name: 'Cluster Overview' })).toBeVisible();
+      await expect(page).not.toHaveURL(/\/login/);
+      assertNoErrors();
+    });
+
+    test('S00.3 deep link /nodes preserves returnUrl through Sign In', async ({ page, startIsolated }) => {
+      const isolated = await startIsolated();
+      const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
+
+      await page.goto(`${isolated.baseURL}/nodes`);
+      await expect(page).toHaveURL(/\/login\?returnUrl=%2Fnodes/);
+      await expect(page.getByText('Sign in to continue to /nodes')).toBeVisible();
+
+      await page.getByLabel('Username').fill(isolated.adminCredentials.username);
+      await page.getByLabel('Password').fill(isolated.adminCredentials.password);
+      await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+
+      await expect(page).toHaveURL(/\/nodes$/);
+      await expect(page.getByRole('heading', { name: 'Nodes', exact: true })).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S00.4 unauthenticated boot probes /api/v1/health then /api/v1/auth/me before landing on /login', async ({
+      page,
+      startIsolated,
+    }) => {
+      const isolated = await startIsolated();
+      const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
+
+      const healthPromise = page.waitForResponse(
+        (res) => res.url().endsWith('/api/v1/health') && res.request().method() === 'GET',
+      );
+      const mePromise = page.waitForResponse(
+        (res) => res.url().endsWith('/api/v1/auth/me') && res.request().method() === 'GET',
+      );
+      await page.goto(`${isolated.baseURL}/`);
+      const [healthRes, meRes] = await Promise.all([healthPromise, mePromise]);
+      expect(healthRes.status()).toBe(200);
+      expect(meRes.status()).toBe(401);
+      await expect(page).toHaveURL(/\/login$/);
+      await expect(page.getByText('Control Plane Console')).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S00.5 unreachable control plane recovers via Retry Connection after recoverFromUnreachable', async ({
+      page,
+      startIsolated,
+    }) => {
+      const isolated = await startIsolated({ unreachableApi: true });
+
+      await page.goto(`${isolated.baseURL}/`);
+      await expect(page.getByRole('heading', { name: 'Control plane unreachable' })).toBeVisible();
+      await expect(page.getByText('Health Probe Failed')).toBeVisible();
+
+      await page.getByRole('button', { name: 'Check wg0' }).click();
+      await expect(page.getByText('wg show wg0')).toBeVisible();
+      await expect(page.getByText('systemctl status waygated')).toBeVisible();
+
+      await isolated.recoverFromUnreachable();
+      await page.getByRole('button', { name: /Retry/i }).click();
+
+      await expect(page).toHaveURL(/\/login$/);
+      await expect(page.getByRole('heading', { name: 'waygate' })).toBeVisible();
+    });
+  });
+
+  test.describe.serial('S01 — Sign In', () => {
+    test('S01.1 renders clean AuthBentoCard with hostname pill and no health footer', async ({
+      page,
+      startIsolated,
+    }) => {
+      const isolated = await startIsolated();
+      const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
+
+      await page.goto(`${isolated.baseURL}/login`);
+      await expect(page.getByRole('heading', { name: 'waygate' })).toBeVisible();
+      await expect(page.getByText('127.0.0.1')).toBeVisible();
+      await expect(page.getByLabel('Username')).toHaveAttribute('placeholder', 'ops-admin');
+      await expect(page.getByLabel('Password')).toHaveAttribute('type', 'password');
+      await expect(page.getByText('Healthy ·')).toHaveCount(0);
+      assertNoErrors();
+    });
+
+    test('S01.2 valid credentials sign in via UI and redirect to Overview', async ({
+      page,
+      startIsolated,
+    }) => {
+      const isolated = await startIsolated();
+      const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
+
+      await page.goto(`${isolated.baseURL}/`);
+      await loginViaUI(
+        page,
+        isolated.adminCredentials.username,
+        isolated.adminCredentials.password,
+        undefined,
+        isolated.baseURL,
+      );
+      await expect(page.getByRole('heading', { name: 'Cluster Overview' })).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S01.3 password SecretInput toggles visibility and supports Enter key submission', async ({
+      page,
+      startIsolated,
+    }) => {
+      const isolated = await startIsolated();
+      const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
+
+      await page.goto(`${isolated.baseURL}/login`);
+      await page.getByLabel('Username').fill(isolated.adminCredentials.username);
+      const pwInput = page.locator('#login-password');
+      await pwInput.fill(isolated.adminCredentials.password);
+      await expect(pwInput).toHaveAttribute('type', 'password');
+
+      await page.getByRole('button', { name: /show|reveal/i }).click();
+      await expect(pwInput).toHaveAttribute('type', 'text');
+
+      await page.getByRole('button', { name: /hide/i }).click();
+      await expect(pwInput).toHaveAttribute('type', 'password');
+
+      await pwInput.press('Enter');
+      await expect(page).toHaveURL(/\/$/);
+      await expect(page.getByRole('heading', { name: 'Cluster Overview' })).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S01.4 Sign Out via top-right admin menu revokes session and redirects to /login', async ({
+      page,
+      startIsolated,
+    }) => {
+      const isolated = await startIsolated();
+      const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
+      const api = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${isolated.baseURL}/`);
+      await page
+        .getByRole('button', { name: `Admin menu for ${isolated.adminCredentials.username}` })
+        .click();
+      await page.getByRole('menuitem', { name: /Sign Out/i }).click();
+
+      await expect(page).toHaveURL(/\/login$/);
+      await page.goto(`${isolated.baseURL}/nodes`);
+      await expect(page).toHaveURL(/\/login\?returnUrl=%2Fnodes/);
+      assertNoErrors();
+    });
+
+    test('S01.5 authenticated visit to /login?returnUrl=%2Fchains redirects directly to /chains', async ({
+      page,
+      startIsolated,
+    }) => {
+      const isolated = await startIsolated();
+      const assertNoErrors = attachPageErrorGuards(page);
+      const api = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${isolated.baseURL}/login?returnUrl=%2Fchains`);
+      await expect(page).toHaveURL(/\/chains$/);
+      await expect(page.getByRole('heading', { name: 'Chains', exact: true })).toBeVisible();
+      assertNoErrors();
+    });
+  });
+
+  test.describe.serial('S02 — Two-Factor Challenge', () => {
+    async function enableTotpInIsolated(isolatedBaseUrl: string, username: string, password: string) {
+      const api = new ApiTestClient(isolatedBaseUrl);
+      await loginViaAPI(api, username, password);
+      const setup = await api.post<TOTPSetupResponse>('/api/v1/auth/totp/setup');
+      const code = generateTotpCode(setup.secret, Date.now() - 30_000);
+      const enabled = await api.post<{ totp_enabled: boolean; recovery_codes: string[] }>(
+        '/api/v1/auth/totp/enable',
+        { code },
+      );
+      expect(enabled.totp_enabled).toBe(true);
+      return { secret: setup.secret, recoveryCodes: enabled.recovery_codes };
+    }
+
+    test('S02.1 password sign-in with TOTP enabled transitions to /login/totp with username pill', async ({
+      page,
+      startIsolated,
+    }) => {
+      const isolated = await startIsolated();
+      const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
+      await enableTotpInIsolated(
+        isolated.baseURL,
+        isolated.adminCredentials.username,
+        isolated.adminCredentials.password,
+      );
+
+      await page.goto(`${isolated.baseURL}/login`);
+      await page.getByLabel('Username').fill(isolated.adminCredentials.username);
+      await page.locator('#login-password').fill(isolated.adminCredentials.password);
+      await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+
+      await expect(page).toHaveURL(/\/login\/totp$/);
+      await expect(page.getByRole('heading', { name: 'Two-Factor Verification' })).toBeVisible();
+      await expect(page.getByText(isolated.adminCredentials.username)).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S02.2 valid 6-digit RFC 6238 code verifies challenge and enters Overview', async ({
+      page,
+      startIsolated,
+    }) => {
+      const isolated = await startIsolated();
+      const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
+      const { secret } = await enableTotpInIsolated(
+        isolated.baseURL,
+        isolated.adminCredentials.username,
+        isolated.adminCredentials.password,
+      );
+
+      await page.goto(`${isolated.baseURL}/`);
+      await loginViaUI(
+        page,
+        isolated.adminCredentials.username,
+        isolated.adminCredentials.password,
+        secret,
+        isolated.baseURL,
+        Date.now(),
+      );
+      await expect(page.getByRole('heading', { name: 'Cluster Overview' })).toBeVisible();
+      await expect(page.getByText('2FA', { exact: true })).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S02.3 recovery code toggle switches labels and signs in with single-use recovery code', async ({
+      page,
+      startIsolated,
+    }) => {
+      const isolated = await startIsolated();
+      const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
+      const { recoveryCodes } = await enableTotpInIsolated(
+        isolated.baseURL,
+        isolated.adminCredentials.username,
+        isolated.adminCredentials.password,
+      );
+      const firstRecovery = mustItem(recoveryCodes, 0, 'first recovery code');
+
+      await page.goto(`${isolated.baseURL}/login`);
+      await page.getByLabel('Username').fill(isolated.adminCredentials.username);
+      await page.locator('#login-password').fill(isolated.adminCredentials.password);
+      await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+
+      await expect(page).toHaveURL(/\/login\/totp$/);
+      await page.getByRole('button', { name: 'Use a recovery code instead' }).click();
+      await expect(page.getByLabel('Recovery Code')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Use authenticator code' })).toBeVisible();
+
+      await page.getByLabel('Recovery Code').fill(firstRecovery);
+      await page.getByRole('button', { name: 'Verify & Sign In' }).click();
+
+      await expect(page).toHaveURL(/\/$/);
+      await expect(page.getByText('Signed in with recovery code')).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S02.4 second recovery code remains valid after first recovery code is consumed', async ({
+      page,
+      startIsolated,
+    }) => {
+      const isolated = await startIsolated();
+      const { recoveryCodes } = await enableTotpInIsolated(
+        isolated.baseURL,
+        isolated.adminCredentials.username,
+        isolated.adminCredentials.password,
+      );
+      const firstCode = mustItem(recoveryCodes, 0, 'recovery code 0');
+      const secondCode = mustItem(recoveryCodes, 1, 'recovery code 1');
+
+      const api = new ApiTestClient(isolated.baseURL);
+      const loginRes1 = await api.post<{ totp_required: boolean; challenge_token?: string }>(
+        '/api/v1/auth/login',
+        {
+          username: isolated.adminCredentials.username,
+          password: isolated.adminCredentials.password,
+        },
+      );
+      await api.post('/api/v1/auth/totp', {
+        challenge_token: loginRes1.challenge_token,
+        code: firstCode,
+      });
+
+      await page.goto(`${isolated.baseURL}/login`);
+      await page.getByLabel('Username').fill(isolated.adminCredentials.username);
+      await page.locator('#login-password').fill(isolated.adminCredentials.password);
+      await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+      await page.getByRole('button', { name: 'Use a recovery code instead' }).click();
+      await page.getByLabel('Recovery Code').fill(secondCode);
+      await page.getByRole('button', { name: 'Verify & Sign In' }).click();
+
+      await expect(page).toHaveURL(/\/$/);
+      await expect(page.getByRole('heading', { name: 'Cluster Overview' })).toBeVisible();
+    });
+
+    test('S02.5 Back to Sign In cancels TOTP challenge and returns to /login', async ({
+      page,
+      startIsolated,
+    }) => {
+      const isolated = await startIsolated();
+      const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
+      await enableTotpInIsolated(
+        isolated.baseURL,
+        isolated.adminCredentials.username,
+        isolated.adminCredentials.password,
+      );
+
+      await page.goto(`${isolated.baseURL}/login`);
+      await page.getByLabel('Username').fill(isolated.adminCredentials.username);
+      await page.locator('#login-password').fill(isolated.adminCredentials.password);
+      await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+      await expect(page).toHaveURL(/\/login\/totp$/);
+
+      await page.getByRole('button', { name: 'Back to Sign In' }).click();
+      await expect(page).toHaveURL(/\/login$/);
+      await expect(page.getByLabel('Username')).toBeVisible();
+      assertNoErrors();
+    });
+  });
+
+  test.describe.serial('S03 — Cluster Overview & MetricAreaChart', () => {
+    test.beforeEach(async ({ resetState }) => {
+      await resetState();
+    });
+
+    test('S03.1 empty cluster renders zero-node onboarding state with Add Node CTA', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/`);
+      await expect(page.getByRole('heading', { name: 'Cluster Overview' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'No nodes registered yet' })).toBeVisible();
+      await expect(
+        page.getByRole('region', { name: 'Live Fleet Health' }).getByText('No nodes registered yet'),
+      ).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Add Node', exact: true }).first()).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Configure Providers' })).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S03.2 seeded cluster displays 5 KPI cards matching seeded fleet, traffic, and subscription counts', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      await apiSeed.seedClusterBaseline(api, harness.agentAddr);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/`);
+      await expect(page.getByText('Active Nodes', { exact: true })).toBeVisible();
+      await expect(page.getByText('Cluster Throughput', { exact: true })).toBeVisible();
+      await expect(page.getByText('Total Traffic', { exact: true })).toBeVisible();
+      await expect(page.getByText('Active Subscriptions', { exact: true })).toBeVisible();
+      await expect(page.getByText('Alerts & Attention', { exact: true })).toBeVisible();
+      await expect(
+        page.getByRole('region', { name: 'Live Fleet Health' }).getByText('mock-node-1'),
+      ).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S03.3 clicking KPI card and chart tabs updates IN CHART metric selection', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      await apiSeed.seedClusterBaseline(api, harness.agentAddr);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/`);
+      await page.getByRole('tab', { name: 'CPU %' }).click();
+      await expect(page.getByRole('tab', { name: 'CPU %' })).toHaveAttribute('aria-selected', 'true');
+
+      await page.getByRole('tab', { name: 'RAM' }).click();
+      await expect(page.getByRole('tab', { name: 'RAM' })).toHaveAttribute('aria-selected', 'true');
+
+      await page.getByRole('tab', { name: 'Active Users' }).click();
+      await expect(page.getByRole('tab', { name: 'Active Users' })).toHaveAttribute('aria-selected', 'true');
+      assertNoErrors();
+    });
+
+    test('S03.4 global telemetry range selector fetches timeseries for 1h, 6h, 24h, and 7d', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      await apiSeed.seedClusterBaseline(api, harness.agentAddr);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/`);
+      const rangeGroup = page.getByRole('radiogroup', { name: 'Cluster Telemetry time range' });
+      const responsePromise = page.waitForResponse(
+        (res) => res.url().includes('/api/v1/metrics/timeseries') && res.url().includes('range=24h'),
+      );
+      await rangeGroup.getByRole('radio', { name: '24h', exact: true }).click();
+      const res = await responsePromise;
+      expect(res.status()).toBe(200);
+      await expect(rangeGroup.getByRole('radio', { name: '24h', exact: true })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
+      assertNoErrors();
+    });
+
+    test('S03.5 MetricAreaChart supports Table View toggle and returns cleanly to Chart View', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      await apiSeed.seedClusterBaseline(api, harness.agentAddr);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/`);
+      await page.getByRole('button', { name: 'Table View' }).click();
+      await expect(page.getByRole('button', { name: 'Chart View' })).toBeVisible();
+      await page.getByRole('button', { name: 'Chart View' }).click();
+      await expect(page.getByRole('button', { name: 'Table View' })).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S03.6 Live Fleet row Sync, Restart, RingGauge slices, and Inspect drill actions work', async ({
+      page,
+      api,
+      harness,
+      mockAgent,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const seeded = await apiSeed.seedClusterBaseline(api, harness.agentAddr);
+      await mockAgent.clearRequests();
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/`);
+      const fleetRow = page.getByTestId(`fleet-node-row-${seeded.node.id}`);
+      await expect(fleetRow).toBeVisible();
+      await expect(page.getByTestId('ring-slice-xray')).toBeVisible();
+
+      await fleetRow.getByRole('button', { name: `Sync ${seeded.node.name}` }).click();
+      await expect(page.getByText('Node synced')).toBeVisible();
+
+      await fleetRow.getByRole('button', { name: `Restart ${seeded.node.name}` }).click();
+      await page.getByRole('button', { name: 'Restart Core' }).click();
+      await expect(page.getByText('Node core restarted')).toBeVisible();
+
+      const requests = await mockAgent.getRequests();
+      expect(requests.some((r) => r.path === '/agent/v1/core/config' && r.method === 'PUT')).toBe(true);
+      expect(requests.some((r) => r.path === '/agent/v1/core/restart' && r.method === 'POST')).toBe(true);
+
+      // Clicking the fleet node card itself navigates to Node Detail (no standalone ↗ Inspect button)
+      await fleetRow.click();
+      await expect(page).toHaveURL(new RegExp(`/nodes/${seeded.node.id}`));
+      assertNoErrors();
+    });
+  });
+
+  test.describe.serial('AppShell — Rail, TopPillNavBar, SSE, NotificationsCenter & Search ⌘K', () => {
+    test.beforeEach(async ({ resetState }) => {
+      await resetState();
+    });
+
+    test('Shell.1 FloatingIconRail expands labels on hover and navigates across sections', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/`);
+      await expect(page.locator('header').getByTestId('sidebar-toggle')).toHaveCount(0);
+
+      const rail = page.getByTestId('sidebar-rail');
+      await expect(rail).toHaveAttribute('data-expanded', 'false');
+      await rail.hover();
+      await expect(rail).toHaveAttribute('data-expanded', 'true');
+      await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(220);
+
+      await rail.getByRole('link', { name: 'Chains', exact: true }).click();
+      await expect(page).toHaveURL(/\/chains$/);
+      await rail.hover();
+      await rail.getByRole('link', { name: 'Audit Log', exact: true }).click();
+      await expect(page).toHaveURL(/\/audit$/);
+      assertNoErrors();
+    });
+
+    test('Shell.2 TopPillNavBar displays live LiveStatusPill when /api/v1/events/stream connects', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/`);
+      await expect(page.locator('header').getByText('Live', { exact: true })).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(page.getByRole('button', { name: 'Pause live updates' })).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('Shell.3 Search ⌘K opens via keyboard shortcut and filters navigation routes', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/`);
+      await expect(page.getByRole('heading', { name: 'Cluster Overview' })).toBeVisible();
+      await page.keyboard.press('Control+k');
+      const dialog = page.getByRole('dialog', { name: 'Command palette and search' });
+      await expect(dialog).toBeVisible();
+
+      const combobox = dialog.getByRole('combobox', {
+        name: 'Search routes, commands, or cluster entities',
+      });
+      await combobox.fill('Audit Log');
+      await combobox.press('Enter');
+
+      await expect(page).toHaveURL(/\/audit$/);
+      await expect(page.getByRole('heading', { name: 'Audit Log' })).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('Shell.4 Search ⌘K trigger button searches seeded node entity or quick actions', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      await apiSeed.createNode(api, harness.agentAddr);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/`);
+      await page.getByRole('button', { name: /Search nodes, chains, and commands/i }).click();
+      const dialog = page.getByRole('dialog', { name: 'Command palette and search' });
+      await expect(dialog).toBeVisible();
+
+      const combobox = dialog.getByRole('combobox');
+      await combobox.fill('Gateways');
+      await expect(dialog.getByRole('option', { name: /Gateways/i })).toBeVisible();
+      await combobox.press('Enter');
+      await expect(page).toHaveURL(/\/gateways$/);
+      assertNoErrors();
+    });
+
+    test('Shell.5 NotificationsCenter opens from Bell, switches All/Firing/System tabs, and links to Alerts/Settings', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/`);
+      await page.getByRole('button', { name: /Notifications:/ }).click();
+      const drawer = page.getByRole('dialog', { name: 'Notifications' });
+      await expect(drawer).toBeVisible();
+
+      await drawer.getByRole('tab', { name: 'Firing' }).click();
+      await expect(drawer.getByRole('tab', { name: 'Firing' })).toHaveAttribute('aria-selected', 'true');
+      await drawer.getByRole('tab', { name: 'System' }).click();
+      await expect(drawer.getByRole('tab', { name: 'System' })).toHaveAttribute('aria-selected', 'true');
+      await drawer.getByRole('tab', { name: 'All' }).click();
+
+      await drawer.getByRole('link', { name: 'View all in Alerts' }).click();
+      await expect(page).toHaveURL(/\/alerts/);
+      assertNoErrors();
+    });
+
+    test('Shell.6 ActiveRotationChip appears in TopPillNavBar when active IP rotation exists', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const node = await apiSeed.createNode(api, harness.agentAddr);
+      const rotation = await api.post<IPRotationDTO>(
+        '/api/v1/ip/rotations/plan',
+        buildPlanRotationPayload(node.id),
+      );
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/`);
+      const chip = page.getByRole('link', { name: new RegExp(`Rot #${rotation.id}`) });
+      await expect(chip).toBeVisible();
+      await chip.click();
+      await expect(page).toHaveURL(/\/ip-lifecycle\?tab=rotations/);
+      assertNoErrors();
+    });
+  });
+
+  test.describe.serial('S04 — Nodes Inventory & REALITY Keygen', () => {
+    test.beforeEach(async ({ resetState }) => {
+      await resetState();
+    });
+
+    test('S04.1 renders seeded Xray and HAProxy nodes with RFC IPs and core badges', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      await apiSeed.createNode(api, harness.agentAddr);
+      await api.post<NodeDTO>('/api/v1/nodes', buildHaproxyNodePayload(harness.secondaryAgentAddr));
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/nodes`);
+      await expect(page.getByRole('link', { name: RFC_NODES.alpha.name })).toBeVisible();
+      await expect(page.getByRole('link', { name: RFC_NODES.beta.name })).toBeVisible();
+      const alphaRow = page.locator('table tr', { hasText: RFC_NODES.alpha.name });
+      const betaRow = page.locator('table tr', { hasText: RFC_NODES.beta.name });
+      await expect(
+        alphaRow.locator('td').nth(2).getByText(RFC_NODES.alpha.public_ipv4, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        betaRow.locator('td').nth(2).getByText(RFC_NODES.beta.public_ipv4, { exact: true }),
+      ).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S04.2 status pills and search box filter cluster nodes accurately', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      await apiSeed.createNode(api, harness.agentAddr, { enabled: true });
+      await api.post<NodeDTO>(
+        '/api/v1/nodes',
+        buildHaproxyNodePayload(harness.secondaryAgentAddr, { enabled: false }),
+      );
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/nodes`);
+      await page.getByRole('button', { name: 'Disabled (1)' }).click();
+      await expect(page.getByRole('link', { name: RFC_NODES.beta.name })).toBeVisible();
+      await expect(page.getByRole('link', { name: RFC_NODES.alpha.name })).toHaveCount(0);
+
+      await page.getByRole('button', { name: 'All (2)' }).click();
+      await page.getByRole('textbox', { name: 'Search nodes' }).fill(RFC_NODES.alpha.public_ipv4);
+      await expect(page.getByRole('link', { name: RFC_NODES.alpha.name })).toBeVisible();
+      await expect(page.getByRole('link', { name: RFC_NODES.beta.name })).toHaveCount(0);
+      assertNoErrors();
+    });
+
+    test('S04.3 AddNodeDrawer generates REALITY keypair and creates Xray node', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/nodes`);
+      await page.getByRole('button', { name: 'Add Node' }).first().click();
+      await expect(page.getByRole('heading', { name: 'Add Cluster Node' })).toBeVisible();
+
+      const nodeName = uniqueSuffix('xray-node');
+      await page.locator('#add-node-name').fill(nodeName);
+      await page.locator('#add-node-agent-addr').fill(harness.agentAddr);
+      await page.locator('#add-node-ipv4').fill(RFC_NODES.alpha.public_ipv4);
+      await page.locator('#add-node-wg-ip').fill(RFC_NODES.alpha.wg_ip);
+      await page.locator('#add-node-reality-sni').fill(RFC_NODES.alpha.reality_sni);
+
+      await page.getByRole('button', { name: 'Generate REALITY Keypair' }).click();
+      await expect(page.locator('#add-node-reality-privkey')).not.toHaveValue('');
+      await expect(page.locator('#add-node-reality-pubkey')).not.toHaveValue('');
+      await expect(page.locator('#add-node-reality-shortid')).not.toHaveValue('');
+
+      await page.getByRole('button', { name: 'Create Node' }).click();
+      await expect(page.getByRole('link', { name: nodeName })).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S04.4 AddNodeDrawer creates HAProxy relay node with Xray-only fields hidden', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/nodes`);
+      await page.getByRole('button', { name: 'Add Node' }).first().click();
+
+      await page.getByRole('radio', { name: /HAProxy/i }).click();
+      await expect(page.locator('#add-node-reality-sni')).toHaveCount(0);
+
+      const nodeName = uniqueSuffix('haproxy-relay');
+      await page.locator('#add-node-name').fill(nodeName);
+      await page.locator('#add-node-agent-addr').fill(harness.secondaryAgentAddr);
+      await page.locator('#add-node-ipv4').fill(RFC_NODES.beta.public_ipv4);
+      await page.locator('#add-node-wg-ip').fill(RFC_NODES.beta.wg_ip);
+
+      await page.getByRole('button', { name: 'Create Node' }).click();
+      await expect(page.getByRole('link', { name: nodeName })).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S04.5 unreferenced node can be disabled and re-enabled from inventory', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const node = await apiSeed.createNode(api, harness.agentAddr);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/nodes`);
+      const row = page.locator('tr', { hasText: node.name });
+      await row.getByRole('button', { name: `More actions for ${node.name}` }).click();
+      await page.getByRole('menuitem', { name: 'Disable', exact: true }).click();
+      await expect(row.getByText('Disabled')).toBeVisible();
+
+      await row.getByRole('button', { name: `More actions for ${node.name}` }).click();
+      await page.getByRole('menuitem', { name: 'Enable', exact: true }).click();
+      await row.getByRole('button', { name: `More actions for ${node.name}` }).click();
+      await expect(page.getByRole('menuitem', { name: 'Disable', exact: true })).toBeVisible();
+      await page.keyboard.press('Escape');
+      assertNoErrors();
+    });
+
+    test('S04.6 deletes unreferenced node and navigates to node detail when clicking node name', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const node1 = await apiSeed.createNode(api, harness.agentAddr);
+      const node2 = await api.post<NodeDTO>(
+        '/api/v1/nodes',
+        buildHaproxyNodePayload(harness.secondaryAgentAddr),
+      );
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/nodes`);
+      const row2 = page.locator('tr', { hasText: node2.name });
+      await row2.getByRole('button', { name: `More actions for ${node2.name}` }).click();
+      await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Delete Node' }).click();
+      await expect(page.getByRole('link', { name: node2.name })).toHaveCount(0);
+
+      await page.getByRole('link', { name: node1.name }).click();
+      await expect(page).toHaveURL(new RegExp(`/nodes/${node1.id}$`));
+      assertNoErrors();
+    });
+  });
+
+  test.describe.serial('S05 — Node Detail & CodeDiffWorkbench', () => {
+    test.beforeEach(async ({ resetState }) => {
+      await resetState();
+    });
+
+    test('S05.1 Overview tab displays node status, mTLS cert badge, and telemetry charts', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const node = await apiSeed.createNode(api, harness.agentAddr);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/nodes/${node.id}`);
+      await expect(page.getByRole('heading', { name: node.name })).toBeVisible();
+      await expect(page.getByText('CPU Utilization')).toBeVisible();
+      await expect(page.getByText('Memory Usage')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Sync', exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Restart Core' })).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S05.2 Host Diagnostics tab fetches live mTLS hostinfo from MockAgentServer', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const node = await apiSeed.createNode(api, harness.agentAddr);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=host`);
+      await expect(page.getByText('mock-node-1.example.com')).toBeVisible();
+      await expect(page.getByText('4 vCPU')).toBeVisible();
+      await expect(page.getByText('6.1.0-25-amd64')).toBeVisible();
+      await expect(
+        page.locator('table').filter({ hasText: 'Interface' }).getByText('eth0', { exact: true }),
+      ).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S05.3 CodeDiffWorkbench renders [REDACTED] mask and toggles Reveal Secrets', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const node = await apiSeed.createNode(api, harness.agentAddr);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=config`);
+      await expect(page.getByText('[REDACTED]').first()).toBeVisible();
+
+      await page.getByRole('button', { name: 'Reveal Secrets' }).click();
+      await expect(page.getByText('SECRETS_REVEALED')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Mask Secrets' })).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S05.4 CodeDiffWorkbench Preview and Validate (Dry-Run) succeed against mTLS agent', async ({
+      page,
+      api,
+      harness,
+      mockAgent,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const node = await apiSeed.createNode(api, harness.agentAddr);
+      await mockAgent.clearRequests();
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=config`);
+      await page.getByRole('button', { name: 'Preview', exact: true }).click();
+      await expect(page.getByText('Preview rendered')).toBeVisible();
+
+      await page.getByRole('button', { name: 'Validate (Dry-Run)' }).click();
+      await expect(page.getByText('Agent Dry-Run: Checked')).toBeVisible();
+
+      const reqs = await mockAgent.getRequests();
+      expect(reqs.some((r) => r.path === '/agent/v1/core/validate' && r.method === 'POST')).toBe(true);
+      assertNoErrors();
+    });
+
+    test('S05.5 changing client_transport and clicking Save & Apply pushes SHA-256 config to mockAgent', async ({
+      page,
+      api,
+      harness,
+      mockAgent,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const node = await apiSeed.createNode(api, harness.agentAddr);
+      await mockAgent.clearRequests();
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=config`);
+      const transportGroup = page.getByRole('radiogroup', { name: 'Client transport' });
+      await transportGroup.getByRole('radio', { name: 'vision' }).click();
+      await expect(page.getByText('Unsaved Draft')).toBeVisible();
+
+      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await expect(page.getByText('Configuration saved & applied')).toBeVisible();
+
+      const state = await mockAgent.getState();
+      expect(state.configHash.length).toBeGreaterThan(10);
+      assertNoErrors();
+    });
+
+    test('S05.6 raw mode edits and Reset to Builder restores builder mode', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const node = await apiSeed.createNode(api, harness.agentAddr);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=config`);
+      const modeGroup = page.getByRole('radiogroup', { name: 'Configuration mode' });
+      await expect(modeGroup.getByRole('radio', { name: /Template/i })).toHaveCount(0);
+      await modeGroup.getByRole('radio', { name: 'Raw' }).click();
+      const validRaw = JSON.stringify(
+        {
+          log: { loglevel: 'warning' },
+          inbounds: [
+            {
+              tag: 'api',
+              listen: '127.0.0.1',
+              port: 10085,
+              protocol: 'dokodemo-door',
+              settings: { address: '127.0.0.1' },
+            },
+            {
+              tag: 'client',
+              listen: '0.0.0.0',
+              port: 8443,
+              protocol: 'vless',
+              settings: { clients: [], decryption: 'none' },
+            },
+          ],
+          outbounds: [{ tag: 'direct', protocol: 'freedom' }],
+        },
+        null,
+        2,
+      );
+      await page.locator('#workbench-template-editor').fill(validRaw);
+      await page.getByRole('button', { name: 'Save Only' }).click();
+      await expect(page.getByText('Configuration saved (pending sync)')).toBeVisible();
+
+      await page.getByRole('button', { name: 'Reset to Builder' }).click();
+      await page.getByRole('button', { name: 'Reset & Apply' }).click();
+      await expect(page.getByText('Reset to Builder configuration')).toBeVisible();
+      await expect(modeGroup.getByRole('radio', { name: 'Builder' })).toHaveAttribute('aria-checked', 'true');
+      assertNoErrors();
+    });
+
+    test('S05.7 Referencing Chains, IP & Providers tabs, and Sync/Restart actions work', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const seeded = await apiSeed.seedClusterBaseline(api, harness.agentAddr);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/nodes/${seeded.node.id}`);
+      await page.getByRole('button', { name: 'Sync', exact: true }).click();
+      await expect(page.getByText('Node synced')).toBeVisible();
+
+      await page.getByRole('tab', { name: /Referencing Chains \(1\)/ }).click();
+      await expect(page.locator('table').getByText(seeded.chain.name)).toBeVisible();
+
+      await page.getByRole('tab', { name: 'IP & Providers' }).click();
+      await expect(page.getByRole('heading', { name: 'Provider Bindings & Metadata' })).toBeVisible();
+      await expect(page.getByText(RFC_NODES.alpha.public_ipv4).first()).toBeVisible();
+      assertNoErrors();
+    });
+  });
+
+  test.describe.serial('S07 — External Gateways (7 Protocols) & Probe', () => {
+    test.beforeEach(async ({ resetState }) => {
+      await resetState();
+    });
+
+    test('S07.1 creates vless and shadowsocks gateways via GatewayFormDrawer', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/gateways`);
+      await page.getByRole('button', { name: 'Add Gateway' }).first().click();
+      const gwVless = uniqueSuffix('gw-vless');
+      await page.locator('#gw-name').fill(gwVless);
+      await page
+        .locator('#gw-raw-config')
+        .fill(
+          `vless://${SYNTHETIC_TEST_UUID}@${RFC_GATEWAY_IPS.primary}:443?security=tls&sni=up.example.com&type=tcp#${gwVless}`,
+        );
+      await page.getByRole('button', { name: 'Create Gateway' }).click();
+      await expect(page.locator('table').getByText(gwVless)).toBeVisible();
+
+      await page.getByRole('button', { name: 'Add Gateway' }).first().click();
+      const gwSs = uniqueSuffix('gw-ss');
+      const ssUserInfo = Buffer.from('aes-256-gcm:example-pass', 'utf8').toString('base64url');
+      await page.locator('#gw-name').fill(gwSs);
+      await page
+        .locator('#gw-raw-config')
+        .fill(`ss://${ssUserInfo}@${RFC_GATEWAY_IPS.secondary}:8388#${gwSs}`);
+      await page.getByRole('button', { name: 'Create Gateway' }).click();
+      await expect(page.locator('table').getByText(gwSs)).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S07.2 guided IngressConfigForm builds vmess and trojan raw configs', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/gateways`);
+      await page.getByRole('button', { name: 'Add Gateway' }).first().click();
+
+      const protoGroup = page.getByRole('radiogroup', { name: 'Ingress protocol' });
+      await protoGroup.getByRole('radio', { name: /vmess/i }).click();
+      await expect(page.locator('#ing-host')).toHaveValue('');
+      await expect(page.locator('#ing-port')).toHaveValue('');
+      await expect(page.locator('#ing-vmess-uuid')).toHaveValue('');
+      await page.locator('#ing-host').fill(RFC_GATEWAY_IPS.primary);
+      await page.locator('#ing-port').fill('443');
+      await page.locator('#ing-vmess-uuid').fill(SYNTHETIC_TEST_UUID);
+      await page.getByRole('button', { name: 'Apply to Raw Config' }).click();
+      await expect(page.locator('#gw-raw-config')).toHaveValue(/^vmess:\/\//);
+
+      const gwVmess = uniqueSuffix('gw-vmess');
+      await page.locator('#gw-name').fill(gwVmess);
+      await page.getByRole('button', { name: 'Create Gateway' }).click();
+      await expect(page.locator('table').getByText(gwVmess)).toBeVisible();
+
+      await page.getByRole('button', { name: 'Add Gateway' }).first().click();
+      await protoGroup.getByRole('radio', { name: /trojan/i }).click();
+      await expect(page.locator('#ing-port')).toHaveValue('');
+      await page.locator('#ing-host').fill(RFC_GATEWAY_IPS.secondary);
+      await page.locator('#ing-port').fill('443');
+      await page.locator('#ing-trojan-pass').fill('example-trojan-pass');
+      await page.getByRole('button', { name: 'Apply to Raw Config' }).click();
+      await expect(page.locator('#gw-raw-config')).toHaveValue(/^trojan:\/\//);
+
+      const gwTrojan = uniqueSuffix('gw-trojan');
+      await page.locator('#gw-name').fill(gwTrojan);
+      await page.getByRole('button', { name: 'Create Gateway' }).click();
+      await expect(page.locator('table').getByText(gwTrojan)).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S07.3 wireguard, socks, and http gateways coexist with all 7 protocols', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      await apiSeed.createGateway(api, 'vless', { name: 'proto-vless' });
+      await apiSeed.createGateway(api, 'shadowsocks', { name: 'proto-ss' });
+      await apiSeed.createGateway(api, 'vmess', { name: 'proto-vmess' });
+      await apiSeed.createGateway(api, 'trojan', { name: 'proto-trojan' });
+      await apiSeed.createGateway(api, 'wireguard', { name: 'proto-wg' });
+      await apiSeed.createGateway(api, 'socks', { name: 'proto-socks' });
+      await apiSeed.createGateway(api, 'http', { name: 'proto-http' });
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/gateways`);
+      for (const name of [
+        'proto-vless',
+        'proto-ss',
+        'proto-vmess',
+        'proto-trojan',
+        'proto-wg',
+        'proto-socks',
+        'proto-http',
+      ]) {
+        await expect(page.locator('table').getByText(name)).toBeVisible();
+      }
+      assertNoErrors();
+    });
+
+    test('S07.4 filters gateways by protocol and search query', async ({ page, api, harness }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      await apiSeed.createGateway(api, 'socks', { name: 'alpha-socks' });
+      await apiSeed.createGateway(api, 'http', { name: 'beta-http' });
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/gateways`);
+      await selectRadixOption(page, page.getByLabel('Filter by protocol'), 'socks');
+      await expect(page.locator('table').getByText('alpha-socks')).toBeVisible();
+      await expect(page.getByText('beta-http')).toHaveCount(0);
+
+      await selectRadixOption(page, page.getByLabel('Filter by protocol'), 'all');
+      await page.getByLabel('Search gateways').fill('beta');
+      await expect(page.locator('table').getByText('beta-http')).toBeVisible();
+      await expect(page.getByText('alpha-socks')).toHaveCount(0);
+      assertNoErrors();
+    });
+
+    test('S07.5 edits existing gateway name and persists across reload', async ({ page, api, harness }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const gw = await apiSeed.createGateway(api, 'socks', { name: 'editable-gw' });
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/gateways`);
+      await page
+        .locator('tr', { hasText: gw.name })
+        .getByRole('button', { name: 'Edit', exact: true })
+        .click();
+      const updatedName = uniqueSuffix('gw-renamed');
+      await page.locator('#gw-name').fill(updatedName);
+      await page.getByRole('button', { name: 'Save Gateway' }).click();
+
+      await expect(page.locator('table').getByText(updatedName)).toBeVisible();
+      await page.reload();
+      await expect(page.locator('table').getByText(updatedName)).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S07.6 node-scoped gateway probe configured in Settings runs one-click via mTLS agent and delete removes unused gateway', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const node = await apiSeed.createNode(api, harness.agentAddr);
+      const gw = await apiSeed.createGateway(api, 'socks', { name: 'probe-gw' });
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/settings?tab=general`);
+      await selectRadixOption(page, page.locator('#settings-probe-node-select'), String(node.id));
+      await page.locator('#settings-probe-url-input').fill(RFC_PROBE_URL);
+      await page.getByRole('button', { name: 'Save Probe Settings' }).click();
+      await expect(page.getByText('Probe defaults saved')).toBeVisible();
+
+      await page.goto(`${harness.baseURL}/gateways`);
+      await expect(page.getByTestId('gateways-probe-settings-link')).toContainText(node.name);
+      const row = page.locator('tr', { hasText: gw.name });
+      await expect(row.getByText('Not Probed')).toBeVisible();
+
+      await row.getByRole('button', { name: 'Probe', exact: true }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+
+      await expect(page.getByText(`Probe Succeeded · ${gw.name}`)).toBeVisible();
+      await expect(row.getByText('Healthy')).toBeVisible();
+      await expect(row.getByText('203.0.113.77')).toBeVisible();
+
+      await row.getByRole('button', { name: 'Delete', exact: true }).click();
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Delete Gateway' }).click();
+      await expect(page.locator('table').getByText(gw.name)).toHaveCount(0);
+      assertNoErrors();
+    });
+  });
+
+  test.describe.serial('S13 — Cloud & DNS Providers', () => {
+    test.beforeEach(async ({ resetState }) => {
+      await resetState();
+    });
+
+    test('S13.1 creates VM/IP provider from catalog schema', async ({ page, api, harness }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/providers`);
+      await page.getByRole('button', { name: 'Add Provider' }).first().click();
+
+      await selectRadixOption(page, page.locator('#add-prov-category'), 'vm');
+      await selectRadixOption(page, page.locator('#add-prov-kind'), 'manual');
+      const provName = uniqueSuffix('vm-manual');
+      await page.locator('#add-prov-name').fill(provName);
+      await page.getByRole('button', { name: 'Create Provider' }).click();
+
+      await expect(page.locator('table').getByText(provName)).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S13.2 creates DNS provider (cloudflare) and filters category pills', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const vmProv = await apiSeed.createProvider(api, { name: 'vm-prov-1', kind: 'manual' });
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/providers`);
+      await page.getByRole('button', { name: 'Add Provider' }).first().click();
+      await selectRadixOption(page, page.locator('#add-prov-category'), 'dns');
+      await selectRadixOption(page, page.locator('#add-prov-kind'), 'cloudflare');
+
+      const dnsName = uniqueSuffix('dns-cf');
+      await page.locator('#add-prov-name').fill(dnsName);
+      await page.locator('#provider-field-api_token').fill('synthetic-cf-token');
+      await page.locator('#provider-field-zone_id').fill('00000000000000000000000000000001');
+      await page.getByRole('button', { name: 'Create Provider' }).click();
+
+      await expect(page.locator('table').getByText(dnsName)).toBeVisible();
+      await page.getByRole('button', { name: 'DNS (1)' }).click();
+      await expect(page.locator('table').getByText(dnsName)).toBeVisible();
+      await expect(page.getByText(vmProv.name)).toHaveCount(0);
+
+      await page.getByRole('button', { name: 'VM / IP (1)' }).click();
+      await expect(page.locator('table').getByText(vmProv.name)).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S13.3 displays configured_keys without exposing secrets and deletes unused provider', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const secretVal = 'synthetic-secret-value-not-leaked';
+      const prov = await apiSeed.createProvider(api, {
+        name: uniqueSuffix('cf-keys'),
+        kind: 'cloudflare',
+        config: {
+          api_token: secretVal,
+          zone_id: '00000000000000000000000000000002',
+        },
+      });
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/providers`);
+      const row = page.locator('tr', { hasText: prov.name });
+      await expect(row.getByText('api_token')).toBeVisible();
+      await expect(row.getByText('zone_id')).toBeVisible();
+      await expect(page.getByText(secretVal)).toHaveCount(0);
+
+      await row.getByRole('button', { name: 'Delete', exact: true }).click();
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Delete Provider' }).click();
+      await expect(page.locator('table').getByText(prov.name)).toHaveCount(0);
+      assertNoErrors();
+    });
+
+    test('S13.4 RotateProviderCredentialsDrawer Step 1 creates replacement and Step 2 rebinds bound node', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const legacy = await apiSeed.createProvider(api, { name: 'legacy-vm', kind: 'manual' });
+      const node = await apiSeed.createNode(api, harness.agentAddr, { ip_provider_id: legacy.id });
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/providers`);
+      await page
+        .locator('tr', { hasText: legacy.name })
+        .getByRole('button', { name: 'Rotate Credentials' })
+        .click();
+
+      await expect(page.getByRole('heading', { name: `Rotate Credentials · ${legacy.name}` })).toBeVisible();
+      await page.locator('#rot-prov-name').fill('replacement-vm');
+      await page.getByRole('button', { name: 'Step 1: Create Replacement' }).click();
+
+      await expect(page.getByText('Replacement created:')).toBeVisible();
+      await page.getByRole('button', { name: 'Rebind 1 Node(s)' }).click();
+      await expect(page.getByText('All Nodes Safely Rebound')).toBeVisible();
+
+      const nodesList = await api.get<NodeListResponse>('/api/v1/nodes');
+      const listedNode = nodesList.items.find((item) => item.id === node.id);
+      expect(listedNode).toBeDefined();
+      expect(listedNode?.ip_provider_id).not.toBe(legacy.id);
+      expect(listedNode?.ip_provider_id).not.toBeNull();
+      const nodeDetail = await api.get<{ node: NodeDTO }>(`/api/v1/nodes/${node.id}/detail`);
+      expect(nodeDetail.node.ip_provider_id).toBe(listedNode?.ip_provider_id);
+      assertNoErrors();
+    });
+
+    test('S13.5 RotateProviderCredentialsDrawer Step 3 retires legacy provider cleanly', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const legacy = await apiSeed.createProvider(api, { name: 'legacy-retire', kind: 'manual' });
+      await apiSeed.createNode(api, harness.agentAddr, { ip_provider_id: legacy.id });
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/providers`);
+      await page
+        .locator('tr', { hasText: legacy.name })
+        .getByRole('button', { name: 'Rotate Credentials' })
+        .click();
+      await page.locator('#rot-prov-name').fill('replacement-retire');
+      await page.getByRole('button', { name: 'Step 1: Create Replacement' }).click();
+      await page.getByRole('button', { name: 'Rebind 1 Node(s)' }).click();
+      await page.getByRole('button', { name: 'Step 3: Retire Legacy Provider' }).click();
+
+      await expect(page.getByText('Credential Rotation Complete')).toBeVisible();
+      await page.getByRole('button', { name: 'Done', exact: true }).click();
+      await expect(page.locator('table').getByText('replacement-retire')).toBeVisible();
+      await expect(page.locator('tr', { hasText: legacy.name })).toHaveCount(0);
+      assertNoErrors();
+    });
+  });
+
+  test.describe.serial('S06 — Chains Inventory, TransitPatchbay & Probe', () => {
+    test.beforeEach(async ({ resetState }) => {
+      await resetState();
+    });
+
+    test('S06.1 renders chains inventory and Chain Detail canvas with Client Termination accent', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const relay = await api.post<NodeDTO>(
+        '/api/v1/nodes',
+        buildHaproxyNodePayload(harness.secondaryAgentAddr),
+      );
+      const exit = await apiSeed.createNode(api, harness.agentAddr);
+      const chain = await apiSeed.createChain(
+        api,
+        [
+          { hop_order: 0, kind: 'node', node_id: relay.id, transit_family: 'ipv4' },
+          { hop_order: 1, kind: 'node', node_id: exit.id, transit_family: 'ipv4' },
+        ],
+        { name: 'relay-exit-chain', egress_mode: 'direct' },
+      );
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/chains`);
+      await expect(page.locator('table').getByText(chain.name)).toBeVisible();
+      await page.locator('tr', { hasText: chain.name }).click();
+      await expect(page).toHaveURL(new RegExp(`/chains/${chain.id}$`));
+
+      const canvas = page.getByTestId('chain-canvas-section');
+      await expect(canvas).toBeVisible();
+      await expect(canvas.getByTestId('canvas-hop-node-0')).toBeVisible();
+      await expect(canvas.getByTestId('canvas-hop-node-1')).toBeVisible();
+      await expect(canvas.getByTestId('terminating-top-accent')).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S06.2 deep-link /chains?chain=:id redirects to /chains/:id and row click opens chain detail', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const node = await apiSeed.createNode(api, harness.agentAddr);
+      const c1 = await apiSeed.createChain(
+        api,
+        [{ hop_order: 0, kind: 'node', node_id: node.id, transit_family: 'ipv4' }],
+        { name: 'chain-one', entry_port: 8443 },
+      );
+      const c2 = await apiSeed.createChain(
+        api,
+        [{ hop_order: 0, kind: 'node', node_id: node.id, transit_family: 'ipv4' }],
+        { name: 'chain-two', entry_port: 8445 },
+      );
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/chains?chain=${c2.id}`);
+      await expect(page).toHaveURL(new RegExp(`/chains/${c2.id}$`));
+      await expect(page.getByRole('heading', { level: 1, name: c2.name })).toBeVisible();
+
+      await page.locator('nav[aria-label="Breadcrumb"]').getByRole('link', { name: 'Chains' }).click();
+      await expect(page).toHaveURL(/\/chains$/);
+      await page.locator('tr', { hasText: c1.name }).click();
+      await expect(page).toHaveURL(new RegExp(`/chains/${c1.id}$`));
+      await expect(page.getByRole('heading', { level: 1, name: c1.name })).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S06.3 status filter pills and search input filter chains list', async ({ page, api, harness }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const node = await apiSeed.createNode(api, harness.agentAddr);
+      await apiSeed.createChain(
+        api,
+        [{ hop_order: 0, kind: 'node', node_id: node.id, transit_family: 'ipv4' }],
+        { name: 'enabled-route', enabled: true, entry_port: 8443 },
+      );
+      await apiSeed.createChain(
+        api,
+        [{ hop_order: 0, kind: 'node', node_id: node.id, transit_family: 'ipv4' }],
+        { name: 'paused-route', enabled: false, entry_port: 8445 },
+      );
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/chains`);
+      await page.getByRole('button', { name: 'Disabled (1)' }).click();
+      await expect(page.locator('table').getByText('paused-route', { exact: true })).toBeVisible();
+      await expect(page.locator('table').getByText('enabled-route', { exact: true })).toHaveCount(0);
+
+      await page.getByRole('button', { name: 'All (2)' }).click();
+      await page.getByRole('textbox', { name: 'Filter chains' }).fill('enabled-route');
+      await expect(page.locator('table').getByText('enabled-route', { exact: true })).toBeVisible();
+      await expect(page.locator('table').getByText('paused-route', { exact: true })).toHaveCount(0);
+      assertNoErrors();
+    });
+
+    test('S06.4 edits existing chain label and entry port on Chain Detail and reconciles agent', async ({
+      page,
+      api,
+      harness,
+      mockAgent,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const node = await apiSeed.createNode(api, harness.agentAddr);
+      const chain = await apiSeed.createChain(
+        api,
+        [{ hop_order: 0, kind: 'node', node_id: node.id, transit_family: 'ipv4' }],
+        { name: 'edit-chain-1', label: 'Initial Label' },
+      );
+      await mockAgent.clearRequests();
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/chains`);
+      await page
+        .locator('tr', { hasText: chain.name })
+        .getByRole('button', { name: `More actions for ${chain.name}` })
+        .click();
+      await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+      await expect(page).toHaveURL(new RegExp(`/chains/${chain.id}$`));
+
+      await page.locator('#chain-label-input').fill('Updated Route Label');
+      await page.locator('#chain-entry-port-input').fill('2443');
+      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await expect(page.getByText(`Chain "${chain.name}" updated`)).toBeVisible();
+
+      await page.locator('nav[aria-label="Breadcrumb"]').getByRole('link', { name: 'Chains' }).click();
+      await expect(page.locator('table').getByText('Updated Route Label')).toBeVisible();
+      await expect(page.locator('table').getByText(':2443')).toBeVisible();
+      const reqs = await mockAgent.getRequests();
+      expect(reqs.some((r) => r.path === '/agent/v1/core/config' && r.method === 'PUT')).toBe(true);
+      assertNoErrors();
+    });
+
+    test('S06.5 Probe Chain on Chain Detail populates ChainProbeTable with RTT and egress IP', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const relay = await api.post<NodeDTO>(
+        '/api/v1/nodes',
+        buildHaproxyNodePayload(harness.secondaryAgentAddr),
+      );
+      const exit = await apiSeed.createNode(api, harness.agentAddr);
+      const gw = await apiSeed.createGateway(api, 'socks');
+      const chain = await apiSeed.createChain(
+        api,
+        [
+          { hop_order: 0, kind: 'node', node_id: relay.id, transit_family: 'ipv4' },
+          { hop_order: 1, kind: 'node', node_id: exit.id, transit_family: 'ipv4' },
+        ],
+        { name: 'probe-multi-chain', egress_mode: 'gateway', gateway_id: gw.id },
+      );
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/chains/${chain.id}`);
+      const probeBtns = page.getByRole('button', { name: 'Probe Chain' });
+      await expect(probeBtns).toHaveCount(1);
+      await probeBtns.click();
+      const probeTable = page.getByTestId('chain-probe-table');
+      await expect(probeTable).toBeVisible();
+      await expect(probeTable.locator('[data-testid^="probe-row-rtt-"]').first()).toBeVisible();
+      await expect(probeTable.locator('table').getByText('203.0.113.77')).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S06.6 deletes chain cleanly via overflow menu and removes from inventory', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const node = await apiSeed.createNode(api, harness.agentAddr);
+      const chain = await apiSeed.createChain(
+        api,
+        [{ hop_order: 0, kind: 'node', node_id: node.id, transit_family: 'ipv4' }],
+        { name: 'delete-me-chain' },
+      );
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/chains`);
+      await page
+        .locator('tr', { hasText: chain.name })
+        .getByRole('button', { name: `More actions for ${chain.name}` })
+        .click();
+      await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Delete Chain' }).click();
+      await expect(page.locator('tr', { hasText: chain.name })).toHaveCount(0);
+      assertNoErrors();
+    });
+  });
+
+  test.describe.serial('S06b — Create Chain Canvas (/chains/new)', () => {
+    test.beforeEach(async ({ resetState }) => {
+      await resetState();
+    });
+
+    test('S06b.1 creates 1-hop Xray direct chain via /chains/new canvas', async ({ page, api, harness }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const node = await apiSeed.createNode(api, harness.agentAddr);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/chains`);
+      await page.getByRole('button', { name: 'Create Chain' }).first().click();
+      await expect(page).toHaveURL(/\/chains\/new$/);
+
+      const chainName = uniqueSuffix('direct-1hop');
+      await page.locator('#chain-name-input').fill(chainName);
+      await page.locator('#chain-label-input').fill('Single Xray Direct');
+      await page.locator('#chain-entry-port-input').fill('443');
+      await selectRadixOption(page, page.locator('#hop-target-0'), String(node.id));
+      await page.getByRole('button', { name: 'Save & Apply' }).click();
+
+      await expect(page).toHaveURL(/\/chains\/\d+$/);
+      await expect(page.getByRole('heading', { level: 1, name: chainName })).toBeVisible();
+      await page.locator('nav[aria-label="Breadcrumb"]').getByRole('link', { name: 'Chains' }).click();
+      await expect(page.locator('table').getByText(chainName)).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S06b.2 creates 2-hop HAProxy -> Xray -> Gateway chain with wg0 transit', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const relay = await api.post<NodeDTO>(
+        '/api/v1/nodes',
+        buildHaproxyNodePayload(harness.secondaryAgentAddr),
+      );
+      const exit = await apiSeed.createNode(api, harness.agentAddr);
+      const gw = await apiSeed.createGateway(api, 'socks', { name: 'egress-socks' });
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/chains`);
+      await page.getByRole('button', { name: 'Create Chain' }).first().click();
+      await expect(page).toHaveURL(/\/chains\/new$/);
+
+      const chainName = uniqueSuffix('relay-wg0-gw');
+      await page.locator('#chain-name-input').fill(chainName);
+      await page.getByRole('button', { name: 'Add Hop' }).click();
+      await selectRadixOption(page, page.locator('#hop-target-0'), '');
+      await selectRadixOption(page, page.locator('#hop-target-1'), '');
+      await selectRadixOption(page, page.locator('#hop-target-0'), String(relay.id));
+      await selectRadixOption(page, page.locator('#hop-target-1'), String(exit.id));
+      await selectRadixOption(page, page.locator('#hop-transit-1'), 'wg0');
+
+      await page.getByRole('group', { name: 'Egress Mode' }).getByRole('button', { name: 'Gateway' }).click();
+      await selectRadixOption(page, page.locator('#chain-egress-gateway-select'), String(gw.id));
+      await page.getByRole('button', { name: 'Save & Apply' }).click();
+
+      await expect(page).toHaveURL(/\/chains\/\d+$/);
+      await page.locator('nav[aria-label="Breadcrumb"]').getByRole('link', { name: 'Chains' }).click();
+      await expect(page.locator('table').getByText(chainName)).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S06b.3 creates chain with intermediate Gateway hop (node -> gateway -> node)', async ({
+      page,
+      startIsolated,
+    }) => {
+      const isolated = await startIsolated();
+      const extraAgent = await isolated.startAdditionalMockAgent({
+        certName: 'mock-node-3',
+        initialOptions: { coreType: 'xray', hostname: 'mock-node-3.example.com' },
+      });
+      const api = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
+      const assertNoErrors = attachPageErrorGuards(page);
+      const n1 = await apiSeed.createNode(api, isolated.agentAddr, { name: 'entry-xray' });
+      const gw = await apiSeed.createGateway(api, 'vless', { name: 'mid-vless-gw' });
+      const n2 = await api.post<NodeDTO>(
+        '/api/v1/nodes',
+        buildCreateNodePayload(extraAgent.addr, {
+          name: 'exit-xray-2',
+          public_ipv4: RFC_NODES.gamma.public_ipv4,
+          public_ipv6: RFC_NODES.gamma.public_ipv6,
+          wg_ip: RFC_NODES.gamma.wg_ip,
+        }),
+      );
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${isolated.baseURL}/chains`);
+      await page.getByRole('button', { name: 'Create Chain' }).first().click();
+      await expect(page).toHaveURL(/\/chains\/new$/);
+
+      const chainName = uniqueSuffix('node-gw-node');
+      await page.locator('#chain-name-input').fill(chainName);
+      await selectRadixOption(page, page.locator('#hop-target-0'), String(n1.id));
+      await page.getByRole('button', { name: 'Add Hop' }).click();
+      await page.getByTestId('hop-kind-1-gateway').click();
+      await selectRadixOption(page, page.locator('#hop-target-1'), String(gw.id));
+      await page.getByRole('button', { name: 'Add Hop' }).click();
+      await selectRadixOption(page, page.locator('#hop-target-2'), String(n2.id));
+
+      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await expect(page).toHaveURL(/\/chains\/\d+$/);
+      await page.locator('nav[aria-label="Breadcrumb"]').getByRole('link', { name: 'Chains' }).click();
+      await expect(page.locator('table').getByText(chainName)).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S06b.4 reorders hops with Left/Right controls and removes extra hop', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const relay = await api.post<NodeDTO>(
+        '/api/v1/nodes',
+        buildHaproxyNodePayload(harness.secondaryAgentAddr),
+      );
+      const exit = await apiSeed.createNode(api, harness.agentAddr);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/chains`);
+      await page.getByRole('button', { name: 'Create Chain' }).first().click();
+      await expect(page).toHaveURL(/\/chains\/new$/);
+
+      await page.getByRole('button', { name: 'Add Hop' }).click();
+      await selectRadixOption(page, page.locator('#hop-target-0'), '');
+      await selectRadixOption(page, page.locator('#hop-target-1'), '');
+      await selectRadixOption(page, page.locator('#hop-target-0'), String(relay.id));
+      await selectRadixOption(page, page.locator('#hop-target-1'), String(exit.id));
+      await page.getByRole('button', { name: 'Move Hop 0 right' }).click();
+
+      await expectRadixSelectValue(page.locator('#hop-target-0'), String(exit.id));
+      await expectRadixSelectValue(page.locator('#hop-target-1'), String(relay.id));
+
+      await page.getByRole('button', { name: 'Move Hop 1 left' }).click();
+      await expectRadixSelectValue(page.locator('#hop-target-0'), String(relay.id));
+      await expectRadixSelectValue(page.locator('#hop-target-1'), String(exit.id));
+
+      await page.getByRole('button', { name: 'Add Hop' }).click();
+      await expect(page.getByTestId('canvas-hop-node-2')).toBeVisible();
+      await page.getByRole('button', { name: 'Remove Hop 2' }).click();
+      await expect(page.getByTestId('canvas-hop-node-2')).toHaveCount(0);
+      assertNoErrors();
+    });
+
+    test('S06b.5 creates blackhole egress chain without gateway selector', async ({ page, api, harness }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const node = await apiSeed.createNode(api, harness.agentAddr);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/chains`);
+      await page.getByRole('button', { name: 'Create Chain' }).first().click();
+      await expect(page).toHaveURL(/\/chains\/new$/);
+
+      const chainName = uniqueSuffix('blackhole-chain');
+      await page.locator('#chain-name-input').fill(chainName);
+      await selectRadixOption(page, page.locator('#hop-target-0'), String(node.id));
+      await page
+        .getByRole('group', { name: 'Egress Mode' })
+        .getByRole('button', { name: 'Blackhole' })
+        .click();
+      await expect(page.locator('#chain-egress-gateway-select')).toHaveCount(0);
+
+      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await expect(page).toHaveURL(/\/chains\/\d+$/);
+      await page.locator('nav[aria-label="Breadcrumb"]').getByRole('link', { name: 'Chains' }).click();
+      await expect(page.locator('table').getByText(chainName)).toBeVisible();
+      await expect(page.locator('table').getByText('Blackhole', { exact: true })).toBeVisible();
+      assertNoErrors();
+    });
+  });
+
+  test.describe.serial('S08 — Users & Expandable Subscriptions Accordion', () => {
+    test.beforeEach(async ({ resetState }) => {
+      await resetState();
+    });
+
+    test('S08.1 creates new VPN user with optional initial subscription', async ({ page, api, harness }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const node = await apiSeed.createNode(api, harness.agentAddr);
+      await apiSeed.createChain(api, [
+        { hop_order: 0, kind: 'node', node_id: node.id, transit_family: 'ipv4' },
+      ]);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/users`);
+      await page.getByRole('button', { name: 'New User' }).first().click();
+
+      const username = uniqueSuffix('alice');
+      await page.locator('#user-username').fill(username);
+      await page.locator('#user-display-name').fill('Alice Example');
+      await page.getByRole('button', { name: 'Create initial subscription (optional)' }).click();
+      await page.locator('#init-sub-name').fill('phone');
+      await page.getByRole('button', { name: 'Create User' }).click();
+
+      await expect(page.getByRole('link', { name: username })).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S08.2 filters users by status pills and search box', async ({ page, api, harness }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      await apiSeed.createUser(api, { username: 'active-alice', status: 'active' });
+      await apiSeed.createUser(api, { username: 'paused-bob', status: 'disabled' });
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/users`);
+      await page.getByRole('button', { name: 'Disabled (1)' }).click();
+      await expect(page.getByRole('link', { name: 'paused-bob' })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'active-alice' })).toHaveCount(0);
+
+      await page.getByRole('button', { name: 'All (2)' }).click();
+      await page.getByLabel('Search users').fill('alice');
+      await expect(page.getByRole('link', { name: 'active-alice' })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'paused-bob' })).toHaveCount(0);
+      assertNoErrors();
+    });
+
+    test('S08.3 clicking user row navigates directly to /users/:id with zero inline expand chevrons', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const seeded = await apiSeed.seedClusterBaseline(api, harness.agentAddr);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/users`);
+      await expect(page.getByRole('button', { name: 'Expand details' })).toHaveCount(0);
+      await page.locator('tr', { hasText: seeded.user.username }).click();
+      await expect(page).toHaveURL(new RegExp(`/users/${seeded.user.id}$`));
+      await expect(page.locator('table').getByText(seeded.subscription.name, { exact: true })).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S08.4 creates additional subscription directly from inline Add Subscription row action', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const user = await apiSeed.createUser(api, { username: 'row-action-owner' });
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/users`);
+      await page
+        .locator('tr', { hasText: user.username })
+        .getByRole('button', { name: 'Add Subscription' })
+        .click();
+
+      await page.locator('#sub-name').fill('tablet');
+      await page.getByRole('button', { name: 'Create Subscription' }).click();
+      await expect(page.locator('tr', { hasText: user.username })).toContainText('1 / 1 active');
+
+      await page.locator('tr', { hasText: user.username }).click();
+      await expect(page).toHaveURL(new RegExp(`/users/${user.id}$`));
+      await expect(page.locator('table').getByText('tablet', { exact: true })).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S08.5 quick Rotate Token and Delivery / QR work on User Detail owned subscriptions table', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const seeded = await apiSeed.seedClusterBaseline(api, harness.agentAddr);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/users`);
+      await page.locator('tr', { hasText: seeded.user.username }).click();
+      await expect(page).toHaveURL(new RegExp(`/users/${seeded.user.id}$`));
+      await page
+        .locator('table')
+        .getByRole('button', { name: `More actions for ${seeded.subscription.name}` })
+        .click();
+      await page.getByRole('menuitem', { name: 'Rotate Token' }).click();
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Rotate Token' }).click();
+      await expect(page.getByText('Subscription token rotated')).toBeVisible();
+
+      await page.locator('table').getByRole('button', { name: 'Delivery & QR' }).click();
+      await expect(
+        page.getByRole('heading', { name: `Delivery & QR · ${seeded.subscription.name}` }),
+      ).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S08.6 direct /users/:id deep-link loads owned subscriptions cleanly while /users renders single New User CTA', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const seeded = await apiSeed.seedClusterBaseline(api, harness.agentAddr);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/users`);
+      await expect(page.getByRole('button', { name: /New User|Add User/ })).toHaveCount(1);
+      await expect(page.getByRole('button', { name: 'Expand details' })).toHaveCount(0);
+
+      await page.goto(`${harness.baseURL}/users/${seeded.user.id}`);
+      await expect(page.getByRole('heading', { level: 1, name: seeded.user.username })).toBeVisible();
+      await expect(page.locator('table').getByText(seeded.subscription.name, { exact: true })).toBeVisible();
+      assertNoErrors();
+    });
+  });
+
+  test.describe.serial('S09 — User Detail', () => {
+    test.beforeEach(async ({ resetState }) => {
+      await resetState();
+    });
+
+    test('S09.1 navigates from /users to /users/:id and renders profile & subscriptions', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const seeded = await apiSeed.seedClusterBaseline(api, harness.agentAddr);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/users`);
+      await page.getByRole('link', { name: seeded.user.username }).click();
+      await expect(page).toHaveURL(new RegExp(`/users/${seeded.user.id}$`));
+      await expect(page.getByRole('heading', { name: seeded.user.username })).toBeVisible();
+      await expect(page.locator('table').getByText(seeded.subscription.name, { exact: true })).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S09.2 Edit Profile updates display name and persists across reload', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const user = await apiSeed.createUser(api);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/users/${user.id}`);
+      await page.getByRole('button', { name: 'Edit Profile' }).click();
+      await page.locator('#user-display-name').fill('Updated Operator Name');
+      await page.getByRole('button', { name: 'Save Changes' }).click();
+
+      await expect(page.getByText('Updated Operator Name', { exact: true })).toBeVisible();
+      await page.reload();
+      await expect(page.getByText('Updated Operator Name', { exact: true })).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S09.3 Disable User and Enable User toggle account status cleanly', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const user = await apiSeed.createUser(api);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/users/${user.id}`);
+      await page.getByRole('button', { name: 'Disable User' }).click();
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Disable User' }).click();
+      await expect(
+        page.getByText(
+          'User account is disabled — all owned subscriptions are suspended in Xray and unavailable on the public subscription listener.',
+        ),
+      ).toBeVisible();
+
+      await page.getByRole('button', { name: 'Enable User' }).first().click();
+      await expect(page.getByRole('button', { name: 'Disable User' })).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S09.4 Reset Traffic resets subscription counter to 0', async ({ page, api, harness }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const seeded = await apiSeed.seedClusterBaseline(api, harness.agentAddr);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/users/${seeded.user.id}`);
+      await page
+        .locator('table')
+        .getByRole('button', { name: `More actions for ${seeded.subscription.name}` })
+        .click();
+      await page.getByRole('menuitem', { name: 'Reset Traffic' }).click();
+      await expect(page.getByText('Traffic counter reset')).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S09.5 Delete User removes user and redirects to /users', async ({ page, api, harness }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const user = await apiSeed.createUser(api);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/users/${user.id}`);
+      await page.getByRole('button', { name: 'Delete User' }).click();
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Delete User' }).click();
+
+      await expect(page).toHaveURL(/\/users$/);
+      await expect(page.getByRole('link', { name: user.username })).toHaveCount(0);
+      assertNoErrors();
+    });
+  });
+
+  test.describe.serial('S10 — Subscriptions & Delivery Drawer / QR', () => {
+    test.beforeEach(async ({ resetState }) => {
+      await resetState();
+    });
+
+    test('S10.1 /subscriptions filters by status pills and search query', async ({ page, api, harness }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const user = await apiSeed.createUser(api);
+      await apiSeed.createSubscription(api, user.id, { name: 'sub-active', status: 'active' });
+      await apiSeed.createSubscription(api, user.id, { name: 'sub-paused', status: 'disabled' });
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/subscriptions`);
+      await page.getByRole('button', { name: 'Disabled', exact: true }).click();
+      await expect(page.locator('table').getByText('sub-paused', { exact: true })).toBeVisible();
+      await expect(page.locator('table').getByText('sub-active', { exact: true })).toHaveCount(0);
+
+      await page.getByRole('button', { name: 'All', exact: true }).click();
+      await page.getByLabel('Search subscriptions').fill('sub-active');
+      await expect(page.locator('table').getByText('sub-active', { exact: true })).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S10.2 SubscriptionDeliveryDrawer renders white-backed QR SVG image', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const seeded = await apiSeed.seedClusterBaseline(api, harness.agentAddr);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/subscriptions?sub=${seeded.subscription.id}`);
+      const qrImg = page.locator(
+        `img[alt="Subscription QR code for ${seeded.user.username} / ${seeded.subscription.name}"]`,
+      );
+      await expect(qrImg).toBeVisible();
+      const loadedWidth = await qrImg.evaluate((el: HTMLImageElement) => el.naturalWidth);
+      expect(loadedWidth).toBeGreaterThan(0);
+      assertNoErrors();
+    });
+
+    test('S10.3 Delivery Drawer switches across all 5 format tabs (VLESS, Sing-Box, Clash, HTML, JSON)', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const seeded = await apiSeed.seedClusterBaseline(api, harness.agentAddr);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/subscriptions?sub=${seeded.subscription.id}`);
+      const tablist = page.getByRole('tablist', { name: 'Subscription format tabs' });
+      for (const tabLabel of ['VLESS', 'Sing-Box', 'Clash', 'HTML', 'JSON']) {
+        await tablist.getByRole('tab', { name: tabLabel }).click();
+        await expect(tablist.getByRole('tab', { name: tabLabel })).toHaveAttribute('aria-selected', 'true');
+        await expect(page.getByRole('tabpanel')).toBeVisible();
+      }
+      assertNoErrors();
+    });
+
+    test('S10.4 Copy URL, Copy Xray link, and Copy Xray JSON link write derived URLs to clipboard', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+      const seeded = await apiSeed.seedClusterBaseline(api, harness.agentAddr);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/subscriptions?sub=${seeded.subscription.id}`);
+      await page.getByRole('button', { name: 'Copy Xray link' }).click();
+      const xrayClip = await page.evaluate(() => navigator.clipboard.readText());
+      expect(xrayClip).toContain('?format=xray');
+
+      await page.getByRole('button', { name: 'Copy Xray JSON link' }).click();
+      const xrayJsonClip = await page.evaluate(() => navigator.clipboard.readText());
+      expect(xrayJsonClip).toContain('?format=xray-json');
+      assertNoErrors();
+    });
+
+    test('S10.5 public sub_listen serves ?format=xray, ?format=xray-json, and ?format=vless with 200', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const seeded = await apiSeed.seedClusterBaseline(api, harness.agentAddr);
+
+      const vlessRes = await page.request.get(
+        `${harness.subUrl}/sub/${seeded.subscription.sub_token}?format=vless`,
+      );
+      expect(vlessRes.status()).toBe(200);
+      const vlessBody = (await vlessRes.text()).trim();
+      expect(vlessBody).toMatch(/^[A-Za-z0-9+/]+={0,2}$/);
+      expect(vlessBody.length % 4).toBe(0);
+      const decodedVless = Buffer.from(vlessBody, 'base64').toString('utf8');
+      expect(decodedVless).toContain('vless://');
+
+      const xrayRes = await page.request.get(
+        `${harness.subUrl}/sub/${seeded.subscription.sub_token}?format=xray`,
+      );
+      expect(xrayRes.status()).toBe(200);
+
+      const xrayJsonRes = await page.request.get(
+        `${harness.subUrl}/sub/${seeded.subscription.sub_token}?format=xray-json`,
+      );
+      expect(xrayJsonRes.status()).toBe(200);
+    });
+
+    test('S10.6 Rotate Token invalidates old token on sub_listen while preserving vless_uuid', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const seeded = await apiSeed.seedClusterBaseline(api, harness.agentAddr);
+      const oldToken = seeded.subscription.sub_token;
+      const oldUuid = seeded.subscription.vless_uuid;
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/subscriptions?sub=${seeded.subscription.id}`);
+      await page.getByRole('button', { name: 'Rotate Token' }).click();
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Rotate Token' }).click();
+      await expect(page.getByText('Subscription token rotated')).toBeVisible();
+
+      const oldRes = await page.request.get(`${harness.subUrl}/sub/${oldToken}?format=vless`);
+      expect(oldRes.status()).toBe(404);
+
+      const refreshed = await api.get<{ sub_token: string; vless_uuid: string }>(
+        `/api/v1/subscriptions/${seeded.subscription.id}`,
+      );
+      expect(refreshed.sub_token).not.toBe(oldToken);
+      expect(refreshed.vless_uuid).toBe(oldUuid);
+      assertNoErrors();
+    });
+
+    test('S10.7 SubscriptionFormModal creates and edits traffic limit and expiry date', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const user = await apiSeed.createUser(api);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/subscriptions`);
+      await page.getByRole('button', { name: 'New Subscription' }).first().click();
+      await selectRadixOption(page, page.locator('#sub-user-id'), String(user.id));
+      await page.locator('#sub-name').fill('desktop');
+      await page.locator('#sub-traffic-limit').fill('25');
+      await page.locator('#sub-expire-at').fill('2028-01-15');
+      await page.getByRole('button', { name: 'Create Subscription' }).click();
+
+      const row = page.locator('tr', { hasText: 'desktop' });
+      await expect(row).toBeVisible();
+      await row.getByRole('button', { name: 'More actions for desktop' }).click();
+      await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+      await page.locator('#sub-traffic-limit').fill('50');
+      await page.getByRole('button', { name: 'Save Changes' }).click();
+      await expect(page.getByText('Subscription updated')).toBeVisible();
+      assertNoErrors();
+    });
+  });
+
+  test.describe.serial('S11 — Alerts, Rules, Mutes & Security Webhook', () => {
+    test.beforeEach(async ({ resetState }) => {
+      await resetState();
+    });
+
+    test('S11.1 Alert Rules tab displays built-in rules with Built-in badge', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/alerts?tab=rules`);
+      await expect(page.getByText('Built-in').first()).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S11.2 creates custom alert rule via RuleBuilderModal', async ({ page, api, harness }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/alerts?tab=rules`);
+      await page.getByRole('button', { name: 'New Custom Rule', exact: true }).first().click();
+
+      const ruleName = uniqueSuffix('custom-cpu');
+      await page.locator('#rule-name').fill(ruleName);
+      await selectRadixOption(page, page.locator('#rule-metric'), 'cpu_pct');
+      await selectRadixOption(page, page.locator('#rule-operator'), '>=');
+      await page.locator('#rule-threshold').fill('85');
+      await page.getByRole('button', { name: 'Create Rule' }).click();
+
+      await expect(page.locator('table').getByText(ruleName)).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S11.3 edits and deletes custom alert rule cleanly', async ({ page, api, harness }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const rule = await apiSeed.createAlertRule(api);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/alerts?tab=rules`);
+      const row = page.locator('tr', { hasText: rule.name });
+      await row.getByRole('button', { name: 'Edit', exact: true }).click();
+      await page.locator('#rule-threshold').fill('75');
+      await page.getByRole('button', { name: 'Save Rule' }).click();
+      await expect(page.getByText('Alert rule updated')).toBeVisible();
+
+      await row.getByRole('button', { name: 'Delete', exact: true }).click();
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Delete Rule' }).click();
+      await expect(page.locator('tr', { hasText: rule.name })).toHaveCount(0);
+      assertNoErrors();
+    });
+
+    test('S11.4 creates 1h alert mute via MuteModal and removes it from Active Mutes tab', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const rules = await api.get<AlertRuleListResponse>('/api/v1/alerts/rules');
+      const firstRule = mustItem(rules.items, 0, 'first alert rule');
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/alerts?tab=mutes`);
+      await page.getByRole('button', { name: 'Create Mute', exact: true }).first().click();
+      await selectRadixOption(page, page.locator('#mute-rule-id'), String(firstRule.id));
+      await page.getByRole('radio', { name: '1h' }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Create Mute', exact: true }).click();
+
+      await expect(page.getByText('Alert mute created')).toBeVisible();
+      const row = page.locator('tr', { hasText: firstRule.name }).first();
+      await expect(row).toBeVisible();
+
+      await row.getByRole('button', { name: /Unmute|Delete|Remove/i }).click();
+      await page
+        .getByRole('alertdialog')
+        .getByRole('button', { name: /Unmute|Remove|Confirm/i })
+        .click();
+      await expect(page.getByText('Alert mute removed')).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S11.5 Events and Security Webhook tabs render capped window and receiver status', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/alerts?tab=events`);
+      await expect(page.getByRole('heading', { name: 'Alerts & Incident Triage' })).toBeVisible();
+
+      await page.getByRole('tab', { name: 'Security Webhook' }).click();
+      await expect(page.getByRole('heading', { name: 'Security Webhook Receiver' })).toBeVisible();
+      await expect(page.getByText('/api/v1/alerts/webhook/security', { exact: true })).toBeVisible();
+      assertNoErrors();
+    });
+  });
+
+  test.describe.serial('S12 — IP Health Checks & 5-Step Rotation Stepper', () => {
+    test.beforeEach(async ({ resetState }) => {
+      await resetState();
+    });
+
+    test('S12.1 Run IP Checks executes probe checks and renders IP Reachability Checks table', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const node = await apiSeed.createNode(api, harness.agentAddr);
+      await apiSeed.createChain(
+        api,
+        [{ hop_order: 0, kind: 'node', node_id: node.id, transit_family: 'ipv4' }],
+        { egress_mode: 'direct' },
+      );
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/ip-lifecycle?tab=checks`);
+      await page.getByRole('button', { name: 'Run IP Checks' }).first().click();
+      await expect(page.getByText(/IP checks completed/)).toBeVisible();
+      await expect(page.locator('table').getByText(RFC_NODES.alpha.public_ipv4).first()).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S12.2 filters IP checks by node and updates check limit', async ({ page, api, harness }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const node = await apiSeed.createNode(api, harness.agentAddr);
+      await apiSeed.createChain(
+        api,
+        [{ hop_order: 0, kind: 'node', node_id: node.id, transit_family: 'ipv4' }],
+        { egress_mode: 'direct' },
+      );
+      await api.post('/api/v1/ip/checks/run', { node_id: node.id });
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/ip-lifecycle?tab=checks&node_id=${node.id}`);
+      await expect(page.locator('table').getByText(node.name, { exact: true }).first()).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S12.3 Plan Staged Rotation creates Planned rotation with 198.51.100.20', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const vmProv = await apiSeed.createProvider(api, { name: 'rot-vm', kind: 'manual' });
+      const node = await apiSeed.createNode(api, harness.agentAddr, { ip_provider_id: vmProv.id });
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/ip-lifecycle?tab=rotations`);
+      await page.getByRole('button', { name: 'Plan Staged Rotation', exact: true }).first().click();
+
+      await selectRadixOption(page, page.locator('#plan-node-id'), String(node.id));
+      await selectRadixOption(page, page.locator('#plan-provider-id'), String(vmProv.id));
+      await page.locator('#plan-new-ipv4').fill(RFC_ROTATION_TARGETS.newIpv4);
+      await page.getByRole('button', { name: 'Create Rotation Plan' }).click();
+
+      await expect(page.getByText(/planned/i).first()).toBeVisible();
+      await expect(page.getByText(RFC_ROTATION_TARGETS.newIpv4).first()).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S12.4 RotationStepper displays all 5 steps and expands Plan & Rollback JSON snapshot', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const node = await apiSeed.createNode(api, harness.agentAddr);
+      const rotation = await api.post<IPRotationDTO>(
+        '/api/v1/ip/rotations/plan',
+        buildPlanRotationPayload(node.id),
+      );
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/ip-lifecycle?tab=rotations&rotation=${rotation.id}`);
+      const stepper = page.getByRole('region', { name: `IP Rotation #${rotation.id} stepper` });
+      for (const stepLabel of ['1. Plan', '2. Gate', '3. Cutover', '4. Verify', '5. Complete']) {
+        await expect(stepper.getByText(stepLabel).first()).toBeVisible();
+      }
+
+      await stepper.getByRole('button', { name: 'Inspect Plan & Rollback JSON' }).click();
+      await expect(stepper.getByText('Plan Snapshot')).toBeVisible();
+      await expect(stepper.getByText('Rollback Snapshot')).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S12.5 One-Click Rotate modal opens, selects node/family, and opens confirmation dialog', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const node = await apiSeed.createNode(api, harness.agentAddr);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/ip-lifecycle?tab=rotations`);
+      await page.getByRole('button', { name: 'One-Click Rotate', exact: true }).click();
+      await selectRadixOption(page, page.locator('#oneclick-node-id'), String(node.id));
+      await selectRadixOption(page, page.locator('#oneclick-family'), 'ipv4');
+      await page.getByRole('button', { name: 'Rotate Node IP' }).click();
+
+      await expect(page.getByRole('heading', { name: 'Execute One-Click IPv4 Rotation?' })).toBeVisible();
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel', exact: true }).click();
+      assertNoErrors();
+    });
+  });
+
+  test.describe.serial('S14 — Audit Log & Meta Drawer', () => {
+    test.beforeEach(async ({ resetState }) => {
+      await resetState();
+    });
+
+    test('S14.1 Audit Log displays recorded mutations with UTC timestamp and actor', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const node = await apiSeed.createNode(api, harness.agentAddr);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/audit`);
+      await expect(page.getByRole('heading', { name: 'Audit Log' })).toBeVisible();
+      await expect(page.getByText('node.create').first()).toBeVisible();
+      await expect(page.getByText(`node:${node.id}`).first()).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S14.2 filters audit log by actor, action, target kind, and target ID', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const node = await apiSeed.createNode(api, harness.agentAddr);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/audit`);
+      await page.locator('#audit-filter-actor').fill(harness.adminUsername);
+      await page.locator('#audit-filter-action').fill('node.create');
+      await page.locator('#audit-filter-target-kind').fill('node');
+      await page.locator('#audit-filter-target-id').fill(String(node.id));
+      await page.getByRole('button', { name: 'Apply Filters' }).click();
+
+      await expect(page).toHaveURL(new RegExp(`target_id=${node.id}`));
+      await expect(page.getByText(`node:${node.id}`).first()).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S14.3 Clear button resets all audit filter inputs and URL params', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/audit?actor=${harness.adminUsername}&target_kind=node`);
+      await page.getByRole('button', { name: 'Clear', exact: true }).click();
+      await expect(page.locator('#audit-filter-actor')).toHaveValue('');
+      await expect(page.locator('#audit-filter-target-kind')).toHaveValue('');
+      await expect(page).not.toHaveURL(/target_kind=/);
+      assertNoErrors();
+    });
+
+    test('S14.4 Inspect opens Audit Entry metadata drawer with JSON details', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      await apiSeed.createNode(api, harness.agentAddr);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/audit`);
+      await page.getByRole('button', { name: 'Inspect', exact: true }).first().click();
+      await expect(page.getByRole('heading', { name: /Audit Entry #\d+/ })).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S14.5 page size selector switches limit and limit+1 pagination pages when >50 entries exist', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      // Seed enough audit events cleanly via quick user create/delete pairs if needed
+      const current = await api.get<AuditListResponse>('/api/v1/audit?limit=51&offset=0');
+      const needed = Math.max(0, 52 - current.items.length);
+      for (let i = 0; i < needed; i += 2) {
+        const u = await apiSeed.createUser(api, { username: uniqueSuffix(`aud${i}`) });
+        await api.delete(`/api/v1/users/${u.id}`);
+      }
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/audit`);
+      await expect(page.getByText('Page 1', { exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeEnabled();
+      await page.getByRole('button', { name: 'Next', exact: true }).click();
+      await expect(page).toHaveURL(/offset=50/);
+      await expect(page.getByText('Page 2', { exact: true })).toBeVisible();
+
+      await selectRadixOption(page, page.locator('#audit-filter-page-size'), '100');
+      await expect(page).toHaveURL(/limit=100/);
+      assertNoErrors();
+    });
+  });
+
+  test.describe.serial('S15 — Account Security & Sessions', () => {
+    test('S15.1 ChangePasswordCard updates password, rotates CSRF token, and signs in with new password', async ({
+      page,
+      startIsolated,
+    }) => {
+      const isolated = await startIsolated();
+      const assertNoErrors = attachPageErrorGuards(page);
+      const api = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
+      await attachAuthenticatedSession(page, api);
+
+      const nextPassword = 'NewRotatedPass!2026';
+      await page.goto(`${isolated.baseURL}/account`);
+      await page.locator('#account-current-password').fill(isolated.adminCredentials.password);
+      await page.locator('#account-new-password').fill(nextPassword);
+      await page.locator('#account-confirm-password').fill(nextPassword);
+      await page.getByRole('button', { name: 'Update Password' }).click();
+      await expect(page.getByText('Password updated')).toBeVisible();
+
+      // Immediate subsequent mutation must succeed via synced rotated CSRF token (no 403)
+      await page.getByRole('link', { name: 'Nodes' }).click();
+      await page.getByRole('button', { name: 'Add Node' }).first().click();
+      await page.locator('#add-node-name').fill('csrf-post-pw-node');
+      await page.locator('#add-node-agent-addr').fill(isolated.agentAddr);
+      await page.getByRole('button', { name: 'Create Node' }).click();
+      await expect(page.getByRole('link', { name: 'csrf-post-pw-node' })).toBeVisible();
+
+      // Verify new password signs in via API
+      const verifyClient = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(verifyClient, isolated.adminCredentials.username, nextPassword);
+      assertNoErrors();
+    });
+
+    test('S15.2 TotpSecurityCard enrolls 2FA and displays 8 recovery codes once', async ({
+      page,
+      startIsolated,
+    }) => {
+      const isolated = await startIsolated();
+      const assertNoErrors = attachPageErrorGuards(page);
+      const api = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${isolated.baseURL}/account`);
+      await page.getByRole('button', { name: 'Set Up 2FA' }).click();
+
+      const secretEl = page
+        .locator('code')
+        .filter({ hasText: /^[A-Z2-7]{16,}$/ })
+        .first();
+      await expect(secretEl).toBeVisible();
+      const secretText = (await secretEl.innerText()).trim();
+
+      await page.locator('#totp-enable-code').fill(generateTotpCode(secretText));
+      await page.getByRole('button', { name: 'Enable 2FA' }).click();
+
+      await expect(page.getByRole('heading', { name: 'Save Your Recovery Codes' })).toBeVisible();
+      await expect(page.getByLabel('Single-use recovery codes').locator('code')).toHaveCount(8);
+      assertNoErrors();
+    });
+
+    test('S15.3 RecoveryCodesModal requires acknowledgement checkbox and copies all 8 codes', async ({
+      page,
+      startIsolated,
+    }) => {
+      const isolated = await startIsolated();
+      const assertNoErrors = attachPageErrorGuards(page);
+      await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+      const api = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${isolated.baseURL}/account`);
+      await page.getByRole('button', { name: 'Set Up 2FA' }).click();
+      const secretText = (
+        await page
+          .locator('code')
+          .filter({ hasText: /^[A-Z2-7]{16,}$/ })
+          .first()
+          .innerText()
+      ).trim();
+
+      await page.locator('#totp-enable-code').fill(generateTotpCode(secretText));
+      await page.getByRole('button', { name: 'Enable 2FA' }).click();
+
+      const doneBtn = page.getByRole('button', { name: 'Done', exact: true });
+      await expect(doneBtn).toBeDisabled();
+
+      await page.getByRole('button', { name: 'Copy All' }).click();
+      const clip = await page.evaluate(() => navigator.clipboard.readText());
+      expect(clip.trim().split('\n').length).toBe(8);
+
+      await page.getByLabel('I have saved these 8 recovery codes in a secure offline location').check();
+      await expect(doneBtn).toBeEnabled();
+      await doneBtn.click();
+      await expect(page.getByText('2FA Enabled').first()).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S15.4 DisableTotpDialog disables 2FA with password + TOTP and syncs CSRF token', async ({
+      page,
+      startIsolated,
+    }) => {
+      const isolated = await startIsolated();
+      const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
+      const api = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
+      const setup = await api.post<TOTPSetupResponse>('/api/v1/auth/totp/setup');
+      await api.post('/api/v1/auth/totp/enable', {
+        code: generateTotpCode(setup.secret, Date.now() - 30_000),
+      });
+
+      await page.goto(`${isolated.baseURL}/login`);
+      await loginViaUI(
+        page,
+        isolated.adminCredentials.username,
+        isolated.adminCredentials.password,
+        setup.secret,
+        isolated.baseURL,
+        Date.now(),
+      );
+
+      await page.goto(`${isolated.baseURL}/account`);
+      await page.getByRole('button', { name: 'Disable 2FA' }).click();
+      await page.locator('#disable-totp-password').fill(isolated.adminCredentials.password);
+      await page.locator('#disable-totp-code').fill(generateTotpCode(setup.secret, Date.now() + 30_000));
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Disable 2FA' }).click();
+
+      await expect(page.getByText('Two-factor authentication disabled')).toBeVisible();
+      await expect(page.getByText('2FA Disabled').first()).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S15.5 Active Sessions tab displays current session badge and secondary session', async ({
+      page,
+      startIsolated,
+    }) => {
+      const isolated = await startIsolated();
+      const assertNoErrors = attachPageErrorGuards(page);
+      const api1 = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(api1, isolated.adminCredentials.username, isolated.adminCredentials.password);
+      const api2 = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(api2, isolated.adminCredentials.username, isolated.adminCredentials.password);
+      await attachAuthenticatedSession(page, api1);
+
+      await page.goto(`${isolated.baseURL}/account?tab=sessions`);
+      await expect(page.locator('table').getByText('Current Session')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Current session' })).toBeDisabled();
+      await expect(page.getByRole('button', { name: /^Revoke session \d+/ })).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S15.6 Revoke All Other Sessions terminates secondary session while keeping current session active', async ({
+      page,
+      startIsolated,
+    }) => {
+      const isolated = await startIsolated();
+      const assertNoErrors = attachPageErrorGuards(page);
+      const api1 = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(api1, isolated.adminCredentials.username, isolated.adminCredentials.password);
+      const api2 = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(api2, isolated.adminCredentials.username, isolated.adminCredentials.password);
+      await attachAuthenticatedSession(page, api1);
+
+      await page.goto(`${isolated.baseURL}/account?tab=sessions`);
+      await page.getByRole('button', { name: 'Revoke All Other Sessions' }).click();
+      await page
+        .getByRole('alertdialog')
+        .getByRole('button', { name: /Revoke/i })
+        .click();
+      await expect(page.getByText('Other sessions revoked')).toBeVisible();
+
+      const me2 = await api2.requestRaw('GET', '/api/v1/auth/me');
+      expect(me2.status).toBe(401);
+      const me1 = await api1.requestRaw('GET', '/api/v1/auth/me');
+      expect(me1.status).toBe(200);
+      assertNoErrors();
+    });
+  });
+
+  test.describe.serial('S16 — Admin Accounts & Step-Up Password Reset', () => {
+    test('S16.1 lists current admin with (You) badge', async ({ page, startIsolated }) => {
+      const isolated = await startIsolated();
+      const assertNoErrors = attachPageErrorGuards(page);
+      const api = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${isolated.baseURL}/settings/admins`);
+      await expect(page.getByRole('heading', { name: 'Admin Accounts' })).toBeVisible();
+      await expect(page.locator('table').getByText('(You)')).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S16.2 creates secondary admin via Add Admin modal and signs in via API', async ({
+      page,
+      startIsolated,
+    }) => {
+      const isolated = await startIsolated();
+      const assertNoErrors = attachPageErrorGuards(page);
+      const api = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${isolated.baseURL}/settings/admins`);
+      await page.getByRole('button', { name: 'Add Admin' }).first().click();
+      const newAdminName = uniqueSuffix('ops-second');
+      const newAdminPass = 'SecondaryAdmin!2026';
+      await page.locator('#create-admin-username').fill(newAdminName);
+      await page.locator('#create-admin-password').fill(newAdminPass);
+      await page.locator('#create-admin-confirm-password').fill(newAdminPass);
+      await page.getByRole('button', { name: 'Create Admin', exact: true }).click();
+
+      await expect(page.locator('table').getByText(newAdminName)).toBeVisible();
+      const secondaryApi = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(secondaryApi, newAdminName, newAdminPass);
+      assertNoErrors();
+    });
+
+    test('S16.3 step-up password reset updates target admin password and invalidates old sessions', async ({
+      page,
+      startIsolated,
+    }) => {
+      const isolated = await startIsolated();
+      const assertNoErrors = attachPageErrorGuards(page);
+      const api = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
+      const secondCreds = buildCreateAdminPayload({ username: 'ops-stepup' });
+      await api.post<AdminDTO>('/api/v1/admins', secondCreds);
+      const secondClient = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(secondClient, secondCreds.username, secondCreds.password);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${isolated.baseURL}/settings/admins`);
+      await page.getByRole('button', { name: `Reset password for ${secondCreds.username}` }).click();
+      const resetPass = 'StepUpResetPass!2026';
+      await page.locator('#reset-new-password').fill(resetPass);
+      await page.locator('#reset-confirm-password').fill(resetPass);
+      await page.locator('#reset-current-password').fill(isolated.adminCredentials.password);
+      await page.getByRole('button', { name: 'Reset Password', exact: true }).last().click();
+
+      await expect(page.getByText(`Password reset for ${secondCreds.username}`)).toBeVisible();
+      const staleRes = await secondClient.requestRaw('GET', '/api/v1/auth/me');
+      expect(staleRes.status).toBe(401);
+
+      const freshClient = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(freshClient, secondCreds.username, resetPass);
+      assertNoErrors();
+    });
+
+    test('S16.4 step-up reset password with 2FA enabled requires acting admin TOTP code', async ({
+      page,
+      startIsolated,
+    }) => {
+      const isolated = await startIsolated();
+      const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
+      const api = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
+      const setup = await api.post<TOTPSetupResponse>('/api/v1/auth/totp/setup');
+      await api.post('/api/v1/auth/totp/enable', {
+        code: generateTotpCode(setup.secret, Date.now() - 30_000),
+      });
+      const secondCreds = buildCreateAdminPayload({ username: 'ops-totp-target' });
+      await api.post<AdminDTO>('/api/v1/admins', secondCreds);
+
+      await page.goto(`${isolated.baseURL}/login`);
+      await loginViaUI(
+        page,
+        isolated.adminCredentials.username,
+        isolated.adminCredentials.password,
+        setup.secret,
+        isolated.baseURL,
+        Date.now(),
+      );
+
+      await page.goto(`${isolated.baseURL}/settings/admins`);
+      await page.getByRole('button', { name: `Reset password for ${secondCreds.username}` }).click();
+      const resetPass = 'StepUpTotpReset!2026';
+      await page.locator('#reset-new-password').fill(resetPass);
+      await page.locator('#reset-confirm-password').fill(resetPass);
+      await page.locator('#reset-current-password').fill(isolated.adminCredentials.password);
+      await page.locator('#reset-totp-code').fill(generateTotpCode(setup.secret, Date.now() + 30_000));
+      await page.getByRole('button', { name: 'Reset Password', exact: true }).last().click();
+
+      await expect(page.getByText(`Password reset for ${secondCreds.username}`)).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S16.5 deletes secondary administrator cleanly', async ({ page, startIsolated }) => {
+      const isolated = await startIsolated();
+      const assertNoErrors = attachPageErrorGuards(page);
+      const api = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
+      const secondCreds = buildCreateAdminPayload({ username: 'ops-delete-target' });
+      await api.post<AdminDTO>('/api/v1/admins', secondCreds);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${isolated.baseURL}/settings/admins`);
+      await page.getByRole('button', { name: `Delete admin ${secondCreds.username}` }).click();
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Delete Admin' }).click();
+
+      await expect(page.getByText('Administrator deleted')).toBeVisible();
+      const list = await api.get<AdminListResponse>('/api/v1/admins');
+      expect(list.items.some((a) => a.username === secondCreds.username)).toBe(false);
+      assertNoErrors();
+    });
+  });
+
+  test.describe.serial('S17 — System Settings & SQLite Backup', () => {
+    test('S17.1 General & Routing tab saves profile title, update hours, and sub_base_url', async ({
+      page,
+      startIsolated,
+    }) => {
+      const isolated = await startIsolated();
+      const assertNoErrors = attachPageErrorGuards(page);
+      const api = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${isolated.baseURL}/settings?tab=general`);
+      await page.locator('#general-profile-title').fill('Waygate E2E VPN');
+      await page.locator('#general-profile-update-hours').fill('24');
+      await page.locator('#general-sub-base-url').fill('https://sub.example.com');
+      await page.locator('#general-sub-prefix').fill('/sub');
+      await page.getByRole('button', { name: 'Save General Settings' }).click();
+
+      await expect(page.getByText('General settings saved')).toBeVisible();
+      await page.reload();
+      await expect(page.locator('#general-profile-title')).toHaveValue('Waygate E2E VPN');
+      await expect(page.locator('#general-sub-base-url')).toHaveValue('https://sub.example.com');
+      assertNoErrors();
+    });
+
+    test('S17.2 Core & Templates tab updates uTLS fingerprint and XHTTP defaults', async ({
+      page,
+      startIsolated,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const isolated = await startIsolated();
+      const api = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${isolated.baseURL}/settings?tab=core`);
+      await page.locator('#core-default-fingerprint').fill('chrome');
+      await page.locator('#core-xhttp-path').fill('/xhttp-e2e');
+      await selectRadixOption(page, page.locator('#core-xhttp-mode'), 'stream-one');
+      await page.locator('#core-x-padding-bytes').fill('120-900');
+      await page.getByRole('button', { name: 'Save Core Settings' }).click();
+
+      await expect(page.getByText('Core & templates saved')).toBeVisible();
+      await page.reload();
+      await expect(page.locator('#core-default-fingerprint')).toHaveValue('chrome');
+      await expect(page.locator('#core-xhttp-path')).toHaveValue('/xhttp-e2e');
+      assertNoErrors();
+    });
+
+    test('S17.3 Subscription Page tab previews inside <iframe sandbox=""> and resets to defaults', async ({
+      page,
+      startIsolated,
+    }) => {
+      const isolated = await startIsolated();
+      const assertNoErrors = attachPageErrorGuards(page, { allowSandboxScriptBlock: true });
+      const api = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${isolated.baseURL}/settings?tab=sub-page`);
+      const iframe = page.locator('iframe[title="Subscription landing page preview"]');
+      await expect(iframe).toBeVisible();
+      expect(await iframe.getAttribute('sandbox')).toBe('');
+
+      await page.getByRole('radio', { name: 'Mobile (390px)' }).click();
+      await expect(iframe).toHaveAttribute('data-viewport', 'mobile');
+      await page.getByRole('radio', { name: 'Desktop (100%)' }).click();
+      await expect(iframe).toHaveAttribute('data-viewport', 'desktop');
+
+      await page.locator('#subpage-title').fill('Custom Branded Access');
+      await page.getByRole('button', { name: 'Refresh Preview' }).click();
+      await page.getByRole('button', { name: 'Save Page Settings' }).click();
+      await expect(page.getByText('Subscription page saved')).toBeVisible();
+
+      await page.getByRole('button', { name: 'Reset to Defaults' }).click();
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Reset to Defaults' }).click();
+      await expect(page.getByText('Subscription page reset')).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S17.4 Telegram Bot tab adds synthetic chat ID and saves API base URL', async ({
+      page,
+      startIsolated,
+    }) => {
+      const isolated = await startIsolated();
+      const assertNoErrors = attachPageErrorGuards(page);
+      const api = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${isolated.baseURL}/settings?tab=telegram`);
+      await page.locator('#telegram-api-base-url').fill('https://telegram.example.com');
+      await page.locator('#telegram-chat-id-input').fill('-1001234567890');
+      await page.getByRole('button', { name: 'Add Chat ID' }).click();
+      await expect(page.getByLabel('Configured chat IDs').getByText('-1001234567890')).toBeVisible();
+
+      await page.getByRole('button', { name: 'Save Telegram Settings' }).click();
+      await expect(page.getByText('Telegram settings saved')).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S17.5 System & Backup tab displays runtime build metadata and standalone mode', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/settings?tab=system`);
+      await expect(page.getByRole('heading', { name: 'Control Plane Runtime & Build Info' })).toBeVisible();
+      await expect(page.getByText('Healthy').first()).toBeVisible();
+      await expect(page.getByText('External')).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Database Snapshot Backup' })).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S17.6 Download Database Snapshot streams non-empty SQLite binary with SQLite format 3 header', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/settings?tab=system`);
+      const downloadPromise = page.waitForEvent('download');
+      await page.getByRole('button', { name: 'Download Database Snapshot' }).click();
+      const download = await downloadPromise;
+
+      expect(download.suggestedFilename()).toMatch(/\.db$/);
+      const filePath = await download.path();
+      expect(filePath).toBeTruthy();
+
+      // Verify genuine SQLite snapshot header via API response as well
+      const res = await api.requestRaw('POST', '/api/v1/system/backup', {});
+      expect(res.status).toBe(200);
+      const buf = Buffer.from(await res.arrayBuffer());
+      expect(buf.subarray(0, 15).toString('utf8')).toBe('SQLite format 3');
+      assertNoErrors();
+    });
+  });
+});

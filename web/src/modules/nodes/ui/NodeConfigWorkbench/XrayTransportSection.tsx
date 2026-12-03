@@ -1,0 +1,167 @@
+import { FormField, InlineAlertBanner, Select, TextInput } from '@/common/ui';
+import { useI18n } from '@/i18n';
+import { updateTopConfigField, type XrayResolvedConfig } from '../../model/nodeCoreModel';
+
+export interface XrayTransportSectionProps {
+  values: XrayResolvedConfig;
+  coreConfig: Record<string, unknown>;
+  onChangeConfig: (next: Record<string, unknown>) => void;
+}
+
+export function XrayTransportSection({ values, coreConfig, onChangeConfig }: XrayTransportSectionProps) {
+  const { t } = useI18n();
+  const update = (key: string, val: unknown) => onChangeConfig(updateTopConfigField(coreConfig, key, val));
+
+  return (
+    <section className="flex flex-col gap-3 rounded-md border border-line-divider bg-input/60 p-4">
+      <div className="flex flex-col gap-0.5">
+        <h4 className="type-header text-accent-signal">{t('cores.xrayForm.transportTitle')}</h4>
+        <span className="type-meta text-fg-muted">{t('cores.xrayForm.transportSubtitle')}</span>
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <FormField id="core-xray-client-transport" label={t('cores.xrayForm.clientTransport')}>
+          <Select
+            id="core-xray-client-transport"
+            value={values.client_transport}
+            onChange={(e) => update('client_transport', e.target.value)}
+          >
+            <option value="xhttp">XHTTP</option>
+            <option value="vision">VLESS Vision (TCP)</option>
+            <option value="ws">WebSocket</option>
+            <option value="grpc">gRPC</option>
+            <option value="httpupgrade">HTTPUpgrade</option>
+          </Select>
+        </FormField>
+
+        <FormField id="core-xray-transit-transport" label={t('cores.xrayForm.transitTransport')}>
+          <Select
+            id="core-xray-transit-transport"
+            value={values.transit_transport}
+            onChange={(e) => update('transit_transport', e.target.value)}
+          >
+            <option value="xhttp">XHTTP</option>
+            <option value="vision">VLESS Vision</option>
+          </Select>
+        </FormField>
+
+        <FormField id="core-xray-fingerprint" label={t('cores.xrayForm.clientFingerprint')}>
+          <Select
+            id="core-xray-fingerprint"
+            value={values.client_fingerprint}
+            onChange={(e) => update('client_fingerprint', e.target.value)}
+          >
+            <option value="firefox">Firefox (default)</option>
+            <option value="chrome">Chrome</option>
+            <option value="safari">Safari</option>
+            <option value="ios">iOS</option>
+            <option value="android">Android</option>
+            <option value="edge">Edge</option>
+            <option value="random">Random</option>
+            <option value="randomized">Randomized</option>
+          </Select>
+        </FormField>
+      </div>
+
+      {values.client_fingerprint === 'chrome' ? (
+        <InlineAlertBanner
+          severity="warning"
+          code={t('cores.xrayForm.chromeWarningTitle')}
+          message={t('cores.xrayForm.chromeWarningBody')}
+        />
+      ) : null}
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <FormField id="core-xray-xhttp-path" label={t('cores.xrayForm.xhttpPath')}>
+          <TextInput
+            id="core-xray-xhttp-path"
+            monospace
+            value={values.xhttp_path}
+            onChange={(e) => update('xhttp_path', e.target.value)}
+          />
+        </FormField>
+        <FormField id="core-xray-xhttp-mode" label={t('cores.xrayForm.xhttpMode')}>
+          <Select
+            id="core-xray-xhttp-mode"
+            value={values.xhttp_mode}
+            onChange={(e) => update('xhttp_mode', e.target.value)}
+          >
+            <option value="auto">auto</option>
+            <option value="packet-up">packet-up</option>
+            <option value="stream-up">stream-up</option>
+            <option value="stream-one">stream-one</option>
+          </Select>
+        </FormField>
+        <FormField id="core-xray-x-padding" label={t('cores.xrayForm.xPaddingBytes')}>
+          <TextInput
+            id="core-xray-x-padding"
+            monospace
+            value={values.x_padding_bytes}
+            onChange={(e) => update('x_padding_bytes', e.target.value)}
+          />
+        </FormField>
+        <FormField id="core-xray-spider-x" label={t('cores.xrayForm.spiderX')}>
+          <TextInput
+            id="core-xray-spider-x"
+            monospace
+            value={values.spider_x}
+            onChange={(e) => update('spider_x', e.target.value)}
+          />
+        </FormField>
+      </div>
+
+      {values.client_transport === 'ws' ? (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <FormField id="core-xray-ws-path" label={t('cores.xrayForm.wsPath')}>
+            <TextInput
+              id="core-xray-ws-path"
+              monospace
+              value={values.ws_path}
+              onChange={(e) => update('ws_path', e.target.value)}
+            />
+          </FormField>
+          <FormField id="core-xray-ws-host" label={t('cores.xrayForm.wsHost')}>
+            <TextInput
+              id="core-xray-ws-host"
+              monospace
+              value={values.ws_host}
+              onChange={(e) => update('ws_host', e.target.value)}
+            />
+          </FormField>
+        </div>
+      ) : null}
+
+      {values.client_transport === 'grpc' ? (
+        <FormField id="core-xray-grpc-service" label={t('cores.xrayForm.grpcServiceName')}>
+          <TextInput
+            id="core-xray-grpc-service"
+            monospace
+            value={values.grpc_service_name}
+            onChange={(e) => update('grpc_service_name', e.target.value)}
+          />
+        </FormField>
+      ) : null}
+
+      {values.client_transport === 'httpupgrade' ? (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <FormField id="core-xray-hu-path" label={t('cores.xrayForm.httpupgradePath')}>
+            <TextInput
+              id="core-xray-hu-path"
+              monospace
+              value={values.httpupgrade_path}
+              onChange={(e) => update('httpupgrade_path', e.target.value)}
+            />
+          </FormField>
+          <FormField id="core-xray-hu-host" label={t('cores.xrayForm.httpupgradeHost')}>
+            <TextInput
+              id="core-xray-hu-host"
+              monospace
+              value={values.httpupgrade_host}
+              onChange={(e) => update('httpupgrade_host', e.target.value)}
+            />
+          </FormField>
+        </div>
+      ) : null}
+    </section>
+  );
+}

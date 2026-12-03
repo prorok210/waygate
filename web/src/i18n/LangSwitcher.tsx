@@ -1,32 +1,39 @@
-import { useI18n } from "./context";
-import type { Lang } from "./translate";
+import { SegmentedControl, type SegmentedOption } from '@/common/ui';
+import { useI18n } from './context';
+import type { Lang } from './translate';
+
+const LANG_OPTIONS: readonly SegmentedOption<Lang>[] = [
+  { value: 'en', label: 'EN', 'aria-label': 'English' },
+  { value: 'ru', label: 'RU', 'aria-label': 'Русский' },
+];
+
+export interface LangSwitcherProps {
+  lang?: Lang;
+  onChange?: (lang: Lang) => void;
+  size?: 'sm' | 'md';
+  className?: string;
+  'aria-label'?: string;
+}
 
 export function LangSwitcher({
-  lang,
-  onChange
-}: {
-  lang: Lang;
-  onChange: (lang: Lang) => void;
-}) {
-  const { t } = useI18n();
+  lang: controlledLang,
+  onChange,
+  size = 'sm',
+  className,
+  'aria-label': ariaLabel,
+}: LangSwitcherProps) {
+  const ctx = useI18n();
+  const value = controlledLang ?? ctx.lang;
+  const handleChange = onChange ?? ctx.setLang;
+
   return (
-    <div className="wg-segmented" role="group" aria-label={t("common.langSwitcher")}>
-      <button
-        type="button"
-        className={lang === "en" ? "is-active" : ""}
-        aria-pressed={lang === "en"}
-        onClick={() => onChange("en")}
-      >
-        EN
-      </button>
-      <button
-        type="button"
-        className={lang === "ru" ? "is-active" : ""}
-        aria-pressed={lang === "ru"}
-        onClick={() => onChange("ru")}
-      >
-        RU
-      </button>
-    </div>
+    <SegmentedControl
+      value={value}
+      onValueChange={handleChange}
+      options={LANG_OPTIONS}
+      size={size}
+      aria-label={ariaLabel ?? ctx.t('common.langSwitcher')}
+      className={className}
+    />
   );
 }

@@ -1,5 +1,5 @@
-import { createContext, useContext } from "react";
-import { translate, type Lang, type TranslateFn } from "./translate";
+import { createContext, useContext } from 'react';
+import { translate, type Lang, type TranslateFn } from './translate';
 
 export interface I18nContextValue {
   lang: Lang;
@@ -8,9 +8,9 @@ export interface I18nContextValue {
 }
 
 const DEFAULT_CONTEXT: I18nContextValue = {
-  lang: "en",
+  lang: 'en',
   setLang: () => undefined,
-  t: (key, vars) => translate("en", key, vars)
+  t: (key, vars) => translate('en', key, vars),
 };
 
 export const I18nContext = createContext<I18nContextValue>(DEFAULT_CONTEXT);

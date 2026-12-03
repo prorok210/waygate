@@ -1,0 +1,312 @@
+import type { FormEvent } from 'react';
+import { cn } from '@/common/cn';
+import { formatApiError } from '@/common/formatApiError';
+import {
+  Button,
+  ConfirmDialog,
+  FormField,
+  InlineAlertBanner,
+  Select,
+  Skeleton,
+  TextInput,
+  Textarea,
+} from '@/common/ui';
+import { useI18n } from '@/i18n';
+import { useSubPagePreview } from '../hooks/useSubPagePreview';
+import { formatKiB } from '../model/settingsUtils';
+import { SUB_PAGE_APPS } from '../model/subPageTelegramUtils';
+import { SubPagePreviewPane } from './SubPagePreviewPane';
+
+export interface SubPageSettingsTabProps {
+  onDirtyChange: (dirty: boolean) => void;
+}
+
+export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
+  const { t, lang } = useI18n();
+  const state = useSubPagePreview(onDirtyChange);
+
+  const handleSave = (event: FormEvent) => {
+    event.preventDefault();
+    state.submitSave();
+  };
+
+  if (state.isLoading) {
+    return (
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+        <Skeleton variant="chart" className="xl:col-span-6" />
+        <Skeleton variant="chart" className="xl:col-span-6" />
+      </div>
+    );
+  }
+
+  if (state.loadError) {
+    const formatted = formatApiError({
+      code: state.loadError.code,
+      message: state.loadError.message,
+      lang,
+    });
+    return (
+      <InlineAlertBanner
+        severity="error"
+        title={formatted.title}
+        code={formatted.displayCode}
+        message={formatted.message}
+        details={formatted.details}
+        action={{ label: t('settings.retry'), onClick: state.retryLoad }}
+      />
+    );
+  }
+
+  const formattedApiError = state.apiError
+    ? formatApiError({ code: state.apiError.code, message: state.apiError.message, lang })
+    : null;
+
+  const counterColor =
+    state.templateTone === 'over'
+      ? 'text-crit'
+      : state.templateTone === 'warn'
+        ? 'text-warn'
+        : 'text-fg-muted';
+
+  return (
+    <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+      <form
+        onSubmit={handleSave}
+        noValidate
+        className="waygate-card flex flex-col gap-4 rounded-lg border border-line-hairline bg-surface p-5 xl:col-span-6"
+      >
+        <div className="flex flex-col gap-1">
+          <h2 className="type-heading-display text-fg">{t('settings.subPage.heading')}</h2>
+          <p className="type-body text-fg-secondary">{t('settings.subPage.description')}</p>
+        </div>
+
+        {state.usingTemplateFile ? (
+          <InlineAlertBanner severity="info" message={t('settings.subPage.externalTemplateNotice')} />
+        ) : null}
+
+        {formattedApiError ? (
+          <InlineAlertBanner
+            severity="error"
+            title={formattedApiError.title}
+            code={formattedApiError.displayCode}
+            message={formattedApiError.message}
+            details={formattedApiError.details}
+          />
+        ) : null}
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <FormField
+            id="subpage-title"
+            label={t('settings.subPage.pageTitleLabel')}
+            error={state.fieldErrors.title}
+          >
+            <TextInput
+              id="subpage-title"
+              name="title"
+              value={state.form.title}
+              onChange={(event) => state.updateField('title', event.target.value)}
+              placeholder={t('settings.subPage.pageTitlePlaceholder')}
+              hasError={Boolean(state.fieldErrors.title)}
+            />
+          </FormField>
+
+          <FormField
+            id="subpage-subtitle"
+            label={t('settings.subPage.subtitleLabel')}
+            optional
+            error={state.fieldErrors.subtitle}
+          >
+            <TextInput
+              id="subpage-subtitle"
+              name="subtitle"
+              value={state.form.subtitle}
+              onChange={(event) => state.updateField('subtitle', event.target.value)}
+              placeholder={t('settings.subPage.subtitlePlaceholder')}
+              hasError={Boolean(state.fieldErrors.subtitle)}
+            />
+          </FormField>
+        </div>
+
+        <FormField
+          id="subpage-announcement"
+          label={t('settings.subPage.announcementLabel')}
+          optional
+          error={state.fieldErrors.announcement}
+          helperText={t('settings.subPage.announcementHelper')}
+        >
+          <TextInput
+            id="subpage-announcement"
+            name="announcement"
+            value={state.form.announcement}
+            onChange={(event) => state.updateField('announcement', event.target.value)}
+            placeholder={t('settings.subPage.announcementPlaceholder')}
+            hasError={Boolean(state.fieldErrors.announcement)}
+          />
+        </FormField>
+
+        <FormField
+          id="subpage-support-url"
+          label={t('settings.subPage.supportUrlLabel')}
+          optional
+          error={state.fieldErrors.support_url}
+          helperText={t('settings.subPage.supportUrlHelper')}
+        >
+          <TextInput
+            id="subpage-support-url"
+            name="support_url"
+            type="url"
+            spellCheck={false}
+            value={state.form.support_url}
+            onChange={(event) => state.updateField('support_url', event.target.value)}
+            placeholder={t('settings.subPage.supportUrlPlaceholder')}
+            monospace
+            hasError={Boolean(state.fieldErrors.support_url)}
+          />
+        </FormField>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <FormField id="subpage-default-lang" label={t('settings.subPage.defaultLangLabel')}>
+            <Select
+              id="subpage-default-lang"
+              name="default_lang"
+              value={state.form.default_lang}
+              onChange={(event) => state.updateField('default_lang', event.target.value as 'en' | 'ru')}
+            >
+              <option value="en">{t('settings.subPage.langEn')}</option>
+              <option value="ru">{t('settings.subPage.langRu')}</option>
+            </Select>
+          </FormField>
+
+          <FormField id="subpage-default-theme" label={t('settings.subPage.defaultThemeLabel')}>
+            <Select
+              id="subpage-default-theme"
+              name="default_theme"
+              value={state.form.default_theme}
+              onChange={(event) =>
+                state.updateField('default_theme', event.target.value as 'system' | 'dark' | 'light')
+              }
+            >
+              <option value="system">{t('settings.subPage.themeSystem')}</option>
+              <option value="dark">{t('settings.subPage.themeDark')}</option>
+              <option value="light">{t('settings.subPage.themeLight')}</option>
+            </Select>
+          </FormField>
+        </div>
+
+        <fieldset className="flex flex-col gap-2 rounded-md border border-line-hairline bg-input p-3.5">
+          <legend className="type-table px-1 text-fg">{t('settings.subPage.enabledAppsLegend')}</legend>
+          <p className="type-meta text-fg-muted">{t('settings.subPage.enabledAppsHelper')}</p>
+          <div className="mt-1 grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {SUB_PAGE_APPS.map((app) => {
+              const checked = state.form.enabled_apps.includes(app.id);
+              return (
+                <label
+                  key={app.id}
+                  className="waygate-touch-target flex cursor-pointer items-center gap-2 rounded-sm border border-line-hairline bg-surface px-2.5 py-2 hover:border-line-control"
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => state.toggleApp(app.id)}
+                    className="size-4 shrink-0 accent-accent"
+                  />
+                  <span className="type-table text-fg">{app.label}</span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+
+        <div className="flex flex-col gap-3 rounded-md border border-line-hairline bg-input p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="waygate-touch-target flex cursor-pointer items-center gap-2.5">
+              <input
+                type="checkbox"
+                checked={state.form.custom_template_enabled}
+                onChange={(event) => state.toggleCustomTemplate(event.target.checked)}
+                className="size-4 shrink-0 accent-accent"
+              />
+              <span className="type-table text-fg">{t('settings.subPage.customHtmlToggle')}</span>
+            </label>
+
+            <span
+              translate="no"
+              className={cn(
+                'type-mono-sm rounded-full border border-line-hairline bg-surface px-2.5 py-0.5',
+                counterColor,
+              )}
+            >
+              {t('settings.core.templateBudget', { used: formatKiB(state.templateBytes) })}
+            </span>
+          </div>
+
+          <FormField
+            id="subpage-custom-html"
+            label={t('settings.subPage.customHtmlLabel')}
+            optional={!state.form.custom_template_enabled}
+            required={state.form.custom_template_enabled}
+            error={state.fieldErrors.custom_template_html}
+            helperText={t('settings.subPage.customHtmlHelper')}
+          >
+            <Textarea
+              id="subpage-custom-html"
+              name="custom_template_html"
+              monospace
+              rows={8}
+              spellCheck={false}
+              value={state.form.custom_template_html}
+              onChange={(event) => state.updateField('custom_template_html', event.target.value)}
+              placeholder={t('settings.subPage.customHtmlPlaceholder')}
+              hasError={Boolean(state.fieldErrors.custom_template_html) || state.templateTone === 'over'}
+            />
+          </FormField>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-divider pt-4">
+          <Button
+            variant="danger-outline"
+            size="md"
+            disabled={state.isSaving || state.isResetting}
+            onClick={() => state.setResetDialogOpen(true)}
+          >
+            {t('settings.subPage.resetButton')}
+          </Button>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              size="md"
+              loading={state.isRefreshingPreview}
+              onClick={state.refreshPreview}
+            >
+              {t('settings.subPage.refreshPreviewButton')}
+            </Button>
+            <Button type="submit" variant="primary" size="md" loading={state.isSaving}>
+              {t('settings.subPage.saveButton')}
+            </Button>
+          </div>
+        </div>
+      </form>
+
+      <SubPagePreviewPane
+        preview={state.preview}
+        loading={state.previewLoading}
+        error={state.activePreviewError}
+        viewport={state.viewport}
+        onViewportChange={state.setViewport}
+      />
+
+      <ConfirmDialog
+        open={state.resetDialogOpen}
+        onOpenChange={state.setResetDialogOpen}
+        variant="destructive"
+        title={t('settings.subPage.resetDialog.title')}
+        description={t('settings.subPage.resetDialog.description')}
+        confirmLabel={t('settings.subPage.resetDialog.confirmLabel')}
+        cancelLabel={t('settings.cancel')}
+        loading={state.isResetting}
+        onConfirm={state.confirmReset}
+      />
+    </div>
+  );
+}

@@ -1,0 +1,93 @@
+import type { Page } from '@playwright/test';
+
+/**
+ * Screens `npm run verify:ui` renders and audits.
+ * Any new route or interactive overlay state gets a scenario here in the same change.
+ */
+export interface Scenario {
+  name: string;
+  path: string;
+  /** Limit to specific viewports (defaults to all viewports). */
+  viewports?: ViewportName[];
+  /** Real user interactions bringing the page into the state under verification. */
+  steps?: (page: Page) => Promise<void>;
+}
+
+export type ViewportName = 'mobile' | 'desktop';
+
+export const viewports: Record<ViewportName, { width: number; height: number }> = {
+  mobile: { width: 390, height: 844 },
+  desktop: { width: 1440, height: 900 },
+};
+
+export const themes = ['dark'] as const;
+export type ThemeName = (typeof themes)[number];
+
+export const scenarios: Scenario[] = [
+  { name: 'overview', path: '/' },
+  {
+    name: 'sidebar-expanded',
+    path: '/',
+    viewports: ['desktop'],
+    steps: async (page) => {
+      const rail = page.getByTestId('sidebar-rail');
+      await rail.waitFor({ state: 'visible' });
+      await rail.hover();
+      await page.waitForFunction(() => {
+        const el = document.querySelector('[data-testid="sidebar-rail"]');
+        return el?.getAttribute('data-expanded') === 'true' && el.getBoundingClientRect().width >= 218;
+      });
+    },
+  },
+  {
+    name: 'nodes',
+    path: '/nodes',
+    steps: async (page) => {
+      const firstRow = page.locator('tbody tr').first();
+      if (await firstRow.isVisible().catch(() => false)) {
+        await firstRow.hover();
+      }
+    },
+  },
+  { name: 'node-detail', path: '/nodes/1', viewports: ['desktop'] },
+  {
+    name: 'add-node-dialog',
+    path: '/nodes?action=new',
+    viewports: ['desktop'],
+    steps: async (page) => {
+      await page.getByRole('dialog').waitFor({ state: 'visible' });
+    },
+  },
+  { name: 'chains', path: '/chains', viewports: ['desktop'] },
+  { name: 'chain-detail', path: '/chains/1', viewports: ['desktop'] },
+  { name: 'users', path: '/users', viewports: ['desktop'] },
+  { name: 'user-detail', path: '/users/1', viewports: ['desktop'] },
+  {
+    name: 'subscriptions-chains-popover',
+    path: '/subscriptions',
+    viewports: ['desktop'],
+    steps: async (page) => {
+      const trigger = page.getByTestId('subscription-chains-trigger').first();
+      await trigger.waitFor({ state: 'visible' });
+      await trigger.click();
+      await page.getByTestId('subscription-chains-popover').waitFor({ state: 'visible' });
+    },
+  },
+  { name: 'alerts', path: '/alerts', viewports: ['desktop'] },
+  { name: 'gateways', path: '/gateways', viewports: ['desktop'] },
+  { name: 'providers', path: '/providers', viewports: ['desktop'] },
+  { name: 'ip-lifecycle', path: '/ip-lifecycle', viewports: ['desktop'] },
+  { name: 'audit', path: '/audit', viewports: ['desktop'] },
+  { name: 'settings', path: '/settings', viewports: ['desktop'] },
+  {
+    name: 'mobile-drawer',
+    path: '/',
+    viewports: ['mobile'],
+    steps: async (page) => {
+      const menuBtn = page.locator('header button[aria-expanded]').first();
+      await menuBtn.waitFor({ state: 'visible' });
+      await menuBtn.click();
+      await page.getByRole('dialog').waitFor({ state: 'visible' });
+    },
+  },
+];

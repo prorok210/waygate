@@ -1,0 +1,112 @@
+import type { GatewayDTO, NodeDTO } from '@/api/types';
+import type { ChainDraft, HopTargetOption } from './chainDraft';
+import { getNodeCoreType } from './chainDraft';
+
+export function getHopNodeOptions(
+  hopIndex: number,
+  draft: ChainDraft,
+  nodes: NodeDTO[],
+): HopTargetOption<NodeDTO>[] {
+  const nodesById = new Map(nodes.map((n) => [n.id, n]));
+  const usedElsewhere = new Map<number, number>();
+  draft.hops.forEach((h, idx) => {
+    if (idx !== hopIndex && h.kind === 'node' && h.nodeId !== null) {
+      usedElsewhere.set(h.nodeId, idx);
+    }
+  });
+
+  const firstOtherXrayIdx = draft.hops.findIndex((h, idx) => {
+    if (idx === hopIndex || h.kind !== 'node' || h.nodeId === null) return false;
+    return getNodeCoreType(nodesById.get(h.nodeId)) !== 'haproxy';
+  });
+
+  const nextHop = hopIndex + 1 < draft.hops.length ? draft.hops[hopIndex + 1] : undefined;
+  const isLastHop = hopIndex === draft.hops.length - 1;
+
+  return nodes.map((node) => {
+    const dupIdx = usedElsewhere.get(node.id);
+    if (dupIdx !== undefined) {
+      return { item: node, disabled: true, reason: `Already used at Hop ${dupIdx}` };
+    }
+    if (draft.enabled && !node.enabled) {
+      return { item: node, disabled: true, reason: 'Disabled — enable node before adding to enabled chain' };
+    }
+    if (draft.egressMode !== 'blackhole' && getNodeCoreType(node) === 'haproxy') {
+      if (isLastHop) {
+        return { item: node, disabled: true, reason: 'HAProxy cannot be last hop' };
+      }
+      if (firstOtherXrayIdx !== -1 && hopIndex > firstOtherXrayIdx) {
+        return {
+          item: node,
+          disabled: true,
+          reason: `HAProxy cannot follow terminating Xray Hop ${firstOtherXrayIdx}`,
+        };
+      }
+      if (nextHop?.kind === 'gateway') {
+        return { item: node, disabled: true, reason: 'HAProxy cannot precede gateway hop' };
+      }
+    }
+    return { item: node, disabled: false };
+  });
+}
+
+export function getHopGatewayOptions(
+  hopIndex: number,
+  draft: ChainDraft,
+  gateways: GatewayDTO[],
+): HopTargetOption<GatewayDTO>[] {
+  const usedElsewhere = new Map<number, number>();
+  draft.hops.forEach((h, idx) => {
+    if (idx !== hopIndex && h.kind === 'gateway' && h.gatewayId !== null) {
+      usedElsewhere.set(h.gatewayId, idx);
+    }
+  });
+
+  return gateways.map((gw) => {
+    const dupIdx = usedElsewhere.get(gw.id);
+    if (dupIdx !== undefined) {
+      return { item: gw, disabled: true, reason: `Already used at Hop ${dupIdx}` };
+    }
+    if (draft.egressMode === 'gateway' && draft.gatewayId === gw.id) {
+      return { item: gw, disabled: true, reason: 'Selected as chain egress gateway' };
+    }
+    return { item: gw, disabled: false };
+  });
+}
+
+export function createEmptyDraft(nodes: NodeDTO[], seq = 1): ChainDraft {
+  const baseDraft: ChainDraft = {
+    name: '',
+    label: '',
+    entryPort: 0,
+    egressMode: 'direct',
+    gatewayId: null,
+    enabled: true,
+    hops: [
+      {
+        clientKey: `new-hop-${seq}-0`,
+        kind: 'node',
+        nodeId: null,
+        gatewayId: null,
+        transitFamily: 'ipv4',
+        transitUuid: '',
+      },
+    ],
+  };
+
+  const eligibleNodes = getHopNodeOptions(0, baseDraft, nodes)
+    .filter((option) => !option.disabled)
+    .map((option) => option.item);
+
+  const firstPreferred = eligibleNodes.find((n) => getNodeCoreType(n) === 'xray') ?? eligibleNodes[0] ?? null;
+
+  return {
+    ...baseDraft,
+    hops: [
+      {
+        ...baseDraft.hops[0]!,
+        nodeId: firstPreferred ? firstPreferred.id : null,
+      },
+    ],
+  };
+}

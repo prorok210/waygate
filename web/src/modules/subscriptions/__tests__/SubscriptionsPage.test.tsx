@@ -1,0 +1,334 @@
+import { Link } from '@tanstack/react-router';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SubscriptionDTO, UserDTO } from '@/api/types';
+import { chainsApi } from '@/modules/chains';
+import { nodesApi } from '@/modules/nodes';
+import { usersApi } from '@/modules/users';
+import { SubscriptionsPage } from '@/pages/SubscriptionsPage';
+import { renderWithRoutes } from '@/test/testUtils';
+import { subscriptionsApi } from '../api/subscriptions.queries';
+
+const sampleUsers: UserDTO[] = [
+  {
+    id: 1,
+    username: 'alice.ops',
+    display_name: 'Alice Vance',
+    telegram_id: '@alice',
+    status: 'active',
+    note: '',
+    subscriptions_count: 1,
+    active_subscriptions_count: 1,
+    total_traffic_used_bytes: 20 * 1024 ** 3,
+    total_traffic_limit_bytes: 100 * 1024 ** 3,
+    created_at: '2026-10-01T00:00:00Z',
+    updated_at: '2026-10-01T00:00:00Z',
+  },
+];
+
+const sampleSubs: SubscriptionDTO[] = [
+  {
+    id: 10,
+    user_id: 1,
+    username: 'alice.ops',
+    user_display_name: 'Alice Vance',
+    user_status: 'active',
+    name: 'laptop-main',
+    status: 'active',
+    sub_token: 'tok_example_10',
+    sub_url: 'https://sub.example.com/sub/tok_example_10',
+    vless_uuid: '550e8400-e29b-41d4-a716-446655440000',
+    xray_email: 'alice.ops/laptop-main',
+    traffic_limit_bytes: 100 * 1024 ** 3,
+    traffic_used_bytes: 20 * 1024 ** 3,
+    traffic_reset_strategy: 'month',
+    last_reset_at: null,
+    expire_at: '2027-01-15T00:00:00Z',
+    chain_ids: [],
+    chains: [],
+    note: '',
+    created_at: '2026-10-01T00:00:00Z',
+    updated_at: '2026-10-01T00:00:00Z',
+  },
+];
+
+function renderPage(initialEntry = '/subscriptions') {
+  return renderWithRoutes([{ path: '/subscriptions', element: <SubscriptionsPage /> }], {
+    route: initialEntry,
+  });
+}
+
+describe('SubscriptionsPage', () => {
+  beforeEach(() => {
+    vi.spyOn(usersApi, 'list').mockResolvedValue({ items: sampleUsers });
+    vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: [] });
+    vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('syncs URL filter params and opens Delivery Drawer from ?sub= param', async () => {
+    const listSpy = vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: sampleSubs });
+    vi.spyOn(subscriptionsApi, 'get').mockResolvedValue(sampleSubs[0]!);
+    vi.spyOn(subscriptionsApi, 'links').mockResolvedValue({
+      sub_url: 'https://sub.example.com/sub/tok_example_10',
+      qr_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><rect width="4" height="4"/></svg>',
+      formats: {
+        vless: 'vless://example',
+        singbox: 'https://sub.example.com/sub/tok_example_10?format=singbox',
+        clash: 'https://sub.example.com/sub/tok_example_10?format=clash',
+        html: 'https://sub.example.com/sub/tok_example_10?format=html',
+        json: 'https://sub.example.com/sub/tok_example_10?format=json',
+      },
+    });
+
+    renderPage('/subscriptions?user_id=1&status=active&sub=10');
+
+    await waitFor(() => {
+      expect(listSpy).toHaveBeenCalledWith({ user_id: 1, status: 'active' });
+    });
+
+    expect(await screen.findByText('Delivery & QR · laptop-main')).toBeInTheDocument();
+  });
+
+  it('renders Unlimited pill without empty progressbar, always-visible inline filters with no Filters toggle, and conditional Reset', async () => {
+    const user = userEvent.setup();
+    const unlimitedSub: SubscriptionDTO = {
+      ...sampleSubs[0]!,
+      id: 12,
+      name: 'phone-unlimited',
+      traffic_limit_bytes: 0,
+      traffic_used_bytes: 5 * 1024 ** 3,
+    };
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: [unlimitedSub] });
+
+    renderPage('/subscriptions');
+
+    const table = await screen.findByRole('table');
+    expect(
+      screen.queryByRole('navigation', { name: 'Users and subscriptions views' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).not.toBeInTheDocument();
+    expect(within(table).getByTestId('unlimited-quota-pill')).toHaveTextContent('Unlimited');
+    expect(within(table).queryByRole('progressbar')).not.toBeInTheDocument();
+
+    expect(screen.queryByRole('button', { name: /^Filters/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Search subscriptions' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Filter by user' })).toBeInTheDocument();
+    expect(document.querySelector('select')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
+
+    await user.type(screen.getByRole('textbox', { name: 'Search subscriptions' }), 'phone');
+    expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
+
+    await user.clear(screen.getByRole('textbox', { name: 'Search subscriptions' }));
+    expect(screen.getByRole('textbox', { name: 'Search subscriptions' })).toHaveValue('');
+  });
+
+  it('renders Online IPs multi-chip list for 0, 1, and multiple simultaneous IPs with +N overflow badge', async () => {
+    const subsWithIps: SubscriptionDTO[] = [
+      { ...sampleSubs[0]!, id: 101, name: 'sub-offline', connected_ip: null },
+      { ...sampleSubs[0]!, id: 102, name: 'sub-single', connected_ip: '192.0.2.84' },
+      {
+        ...sampleSubs[0]!,
+        id: 103,
+        name: 'sub-multi',
+        connected_ip: '192.0.2.10, 198.51.100.20, 203.0.113.30, 2001:db8::40',
+      },
+    ];
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: subsWithIps });
+
+    renderPage('/subscriptions');
+
+    const table = await screen.findByRole('table');
+    expect(within(table).getByRole('columnheader', { name: 'Online IPs' })).toBeInTheDocument();
+
+    const offlineRow = within(table).getByText('sub-offline').closest('tr')!;
+    expect(within(offlineRow).getByText('Offline')).toBeInTheDocument();
+
+    const singleRow = within(table).getByText('sub-single').closest('tr')!;
+    expect(within(singleRow).getAllByTestId('online-ip-chip')).toHaveLength(1);
+    expect(within(singleRow).getByText('192.0.2.84')).toBeInTheDocument();
+
+    const multiRow = within(table).getByText('sub-multi').closest('tr')!;
+    const chips = within(multiRow).getAllByTestId('online-ip-chip');
+    expect(chips).toHaveLength(3);
+    expect(chips.map((c) => c.textContent)).toEqual(['192.0.2.10', '198.51.100.20', '203.0.113.30']);
+    const overflow = within(multiRow).getByTestId('online-ips-overflow');
+    expect(overflow).toHaveTextContent('+1');
+    expect(overflow).toHaveAttribute('title', '2001:db8::40');
+  });
+
+  it('resets traffic and confirms deletion via ConfirmDialog', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: sampleSubs });
+    const patchSpy = vi
+      .spyOn(subscriptionsApi, 'patch')
+      .mockResolvedValue({ ...sampleSubs[0]!, traffic_used_bytes: 0 });
+    const removeSpy = vi.spyOn(subscriptionsApi, 'remove').mockResolvedValue({ ok: true });
+
+    renderPage('/subscriptions');
+
+    const table = await screen.findByRole('table');
+    const row = within(table).getByText('laptop-main').closest('tr')!;
+
+    await user.click(within(row).getByRole('button', { name: 'More actions for laptop-main' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Reset Traffic' }));
+    await waitFor(() => {
+      expect(patchSpy).toHaveBeenCalledWith(10, { reset_traffic: true });
+    });
+
+    await user.click(within(row).getByRole('button', { name: 'More actions for laptop-main' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Delete Subscription' }));
+    await waitFor(() => {
+      expect(removeSpy).toHaveBeenCalledWith(10);
+    });
+  });
+
+  it('syncs search input when ?search= changes externally while preserving local typing with spaces', async () => {
+    const user = userEvent.setup();
+    const multiSubs: SubscriptionDTO[] = [
+      ...sampleSubs,
+      {
+        ...sampleSubs[0]!,
+        id: 11,
+        name: 'mobile-edge',
+        xray_email: 'alice.ops/mobile-edge',
+      },
+    ];
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: multiSubs });
+
+    renderWithRoutes([{ path: '/subscriptions', element: <SubscriptionsPage /> }], {
+      route: '/subscriptions',
+      extra: (
+        <>
+          <Link to="/subscriptions" search={{ search: 'mobile' }}>
+            External Search Mobile
+          </Link>
+          <Link to="/subscriptions">External Clear Search</Link>
+        </>
+      ),
+    });
+
+    const searchInput = await screen.findByLabelText('Search subscriptions');
+    const table = await screen.findByRole('table');
+    expect(within(table).getByText('laptop-main')).toBeInTheDocument();
+    expect(within(table).getByText('mobile-edge')).toBeInTheDocument();
+
+    await user.type(searchInput, 'laptop ');
+    expect(searchInput).toHaveValue('laptop ');
+    expect(within(table).getByText('laptop-main')).toBeInTheDocument();
+    expect(within(table).queryByText('mobile-edge')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('link', { name: 'External Search Mobile' }));
+    await waitFor(() => {
+      expect(searchInput).toHaveValue('mobile');
+    });
+    expect(within(table).getByText('mobile-edge')).toBeInTheDocument();
+    expect(within(table).queryByText('laptop-main')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('link', { name: 'External Clear Search' }));
+    await waitFor(() => {
+      expect(searchInput).toHaveValue('');
+    });
+    expect(within(table).getByText('laptop-main')).toBeInTheDocument();
+    expect(within(table).getByText('mobile-edge')).toBeInTheDocument();
+  });
+
+  it('renders SubscriptionChainsBadge with 0-chain muted pill and hover popover linking to /chains/:id', async () => {
+    const user = userEvent.setup();
+    const subsWithChains: SubscriptionDTO[] = [
+      { ...sampleSubs[0]!, id: 201, name: 'sub-unbound', chain_ids: [], chains: [] },
+      {
+        ...sampleSubs[0]!,
+        id: 202,
+        name: 'sub-bound',
+        chain_ids: [4, 9],
+        chains: [
+          {
+            chain_id: 4,
+            chain_name: 'eu-direct-01',
+            chain_label: 'EU',
+            client_uuid: '12345678-aaaa-4bbb-8ccc-dddddddddddd',
+          },
+          {
+            chain_id: 9,
+            chain_name: 'us-relay-02',
+            chain_label: 'US',
+            client_uuid: '87654321-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+          },
+        ],
+      },
+    ];
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: subsWithChains });
+
+    renderPage('/subscriptions');
+
+    const table = await screen.findByRole('table');
+    const unboundRow = within(table).getByText('sub-unbound').closest('tr')!;
+    expect(within(unboundRow).getByTestId('subscription-chains-empty')).toHaveTextContent('0 chains');
+
+    const boundRow = within(table).getByText('sub-bound').closest('tr')!;
+    const trigger = within(boundRow).getByRole('button', { name: '2 chains' });
+    await user.hover(trigger);
+
+    const popover = await screen.findByTestId('subscription-chains-popover');
+    expect(within(popover).getByText('Bound Chains')).toBeInTheDocument();
+    expect(within(popover).getByRole('link', { name: /eu-direct-01/i })).toHaveAttribute('href', '/chains/4');
+    expect(within(popover).getByRole('link', { name: /us-relay-02/i })).toHaveAttribute('href', '/chains/9');
+  });
+
+  it('opens Delivery Drawer on row click while preserving username link and row action buttons', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: sampleSubs });
+    vi.spyOn(subscriptionsApi, 'get').mockResolvedValue(sampleSubs[0]!);
+    vi.spyOn(subscriptionsApi, 'links').mockResolvedValue({
+      sub_url: 'https://sub.example.com/sub/tok_example_10',
+      qr_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><rect width="4" height="4"/></svg>',
+      formats: {
+        vless: 'vless://example',
+        singbox: 'https://sub.example.com/sub/tok_example_10?format=singbox',
+        clash: 'https://sub.example.com/sub/tok_example_10?format=clash',
+        html: 'https://sub.example.com/sub/tok_example_10?format=html',
+        json: 'https://sub.example.com/sub/tok_example_10?format=json',
+      },
+    });
+    const patchSpy = vi
+      .spyOn(subscriptionsApi, 'patch')
+      .mockResolvedValue({ ...sampleSubs[0]!, traffic_used_bytes: 0 });
+
+    renderWithRoutes(
+      [
+        { path: '/subscriptions', element: <SubscriptionsPage /> },
+        { path: '/users/$id', element: <div>User Detail Target</div> },
+      ],
+      { route: '/subscriptions' },
+    );
+
+    const table = await screen.findByRole('table');
+    const row = within(table).getByText('laptop-main').closest('tr')!;
+
+    await user.click(within(row).getByRole('button', { name: 'More actions for laptop-main' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Reset Traffic' }));
+    await waitFor(() => expect(patchSpy).toHaveBeenCalledWith(10, { reset_traffic: true }));
+    expect(screen.queryByText('Delivery & QR · laptop-main')).not.toBeInTheDocument();
+
+    await user.click(within(row).getByText('laptop-main'));
+    expect(await screen.findByText('Delivery & QR · laptop-main')).toBeInTheDocument();
+    expect(row).toHaveAttribute('data-selected', 'true');
+
+    await user.click(within(screen.getByRole('dialog')).getAllByRole('button', { name: 'Close' })[0]!);
+    await waitFor(() => {
+      expect(screen.queryByText('Delivery & QR · laptop-main')).not.toBeInTheDocument();
+    });
+
+    await user.click(within(row).getByRole('link', { name: 'alice.ops' }));
+    expect(await screen.findByText('User Detail Target')).toBeInTheDocument();
+  });
+});

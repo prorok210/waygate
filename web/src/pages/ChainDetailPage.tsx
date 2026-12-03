@@ -1,0 +1,416 @@
+import { useMemo, useState } from 'react';
+import { DndContext } from '@dnd-kit/core';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate, useParams } from '@tanstack/react-router';
+import { formatUtcTimestamp } from '@/common/format';
+import { readProbePreferences } from '@/common/probePreferences';
+import {
+  Button,
+  ConfirmDialog,
+  EmptyState,
+  InlineAlertBanner,
+  NavChains,
+  Probe,
+  Skeleton,
+  StatusBadge,
+  SubHeaderStrip,
+  useToast,
+} from '@/common/ui';
+import { useI18n } from '@/i18n';
+import {
+  ChainCanvas,
+  type ChainDeleteError,
+  ChainDragOverlay,
+  ChainMetadataForm,
+  ChainProbeSection,
+  ResourceCatalogPanel,
+  chainsQueries,
+  useChainBuilder,
+  useChainDelete,
+  useChainDetail,
+  useChainProbes,
+} from '@/modules/chains';
+import { gatewaysQueries } from '@/modules/gateways';
+import { nodesKeys, nodesQueries } from '@/modules/nodes';
+import { subscriptionsKeys, subscriptionsQueries } from '@/modules/subscriptions';
+
+export interface ChainDetailPageProps {
+  mode: 'create' | 'edit';
+}
+
+export function ChainDetailPage({ mode }: ChainDetailPageProps) {
+  const { id } = useParams({ strict: false });
+  const { t } = useI18n();
+  const { toast } = useToast();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  const isCreate = mode === 'create';
+  const { validChainId, detailQuery, isNotFoundError } = useChainDetail(id, !isCreate);
+
+  const [probeUrl, setProbeUrl] = useState(() => readProbePreferences().probeUrl);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState<ChainDeleteError | null>(null);
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+
+  const chainsQuery = useQuery(chainsQueries.list());
+  const nodesQuery = useQuery(nodesQueries.list());
+  const gatewaysQuery = useQuery(gatewaysQueries.list());
+  const subsQuery = useQuery({ ...subscriptionsQueries.list(), enabled: !isCreate });
+
+  const nodes = useMemo(() => nodesQuery.data?.items ?? [], [nodesQuery.data]);
+  const gateways = useMemo(() => gatewaysQuery.data?.items ?? [], [gatewaysQuery.data]);
+  const existingChains = useMemo(() => chainsQuery.data?.items ?? [], [chainsQuery.data]);
+  const subscriptions = useMemo(() => subsQuery.data?.items ?? [], [subsQuery.data]);
+
+  const chain = isCreate ? null : (detailQuery.data ?? null);
+  const ready = isCreate
+    ? !nodesQuery.isLoading && !gatewaysQuery.isLoading
+    : Boolean(chain) && !nodesQuery.isLoading && !gatewaysQuery.isLoading;
+
+  const probes = useChainProbes();
+
+  const builder = useChainBuilder({
+    ready,
+    nodes,
+    gateways,
+    existingChains,
+    initialChain: chain,
+    onSuccess: (saved) => {
+      probes.clearProbe(saved.id);
+      if (isCreate) void navigate({ to: '/chains/$id', params: { id: String(saved.id) }, replace: true });
+    },
+    onClusterMutated: () => {
+      void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
+    },
+  });
+
+  const deleteMutation = useChainDelete({
+    onDeleted: () => {
+      void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
+      void queryClient.invalidateQueries({ queryKey: subscriptionsKeys.all() });
+      toast({
+        severity: 'success',
+        title: t('chains.toastDeleted'),
+        description: t('chains.toastDeletedDesc'),
+      });
+      setDeleteOpen(false);
+      setDeleteError(null);
+      void navigate({ to: '/chains', replace: true });
+    },
+    onError: (err) => {
+      setDeleteError(err);
+      setDeleteOpen(false);
+    },
+  });
+
+  const boundSubCount = useMemo(() => {
+    if (!chain) return 0;
+    return subscriptions.filter((sub) => (sub.chain_ids ?? []).includes(chain.id)).length;
+  }, [chain, subscriptions]);
+
+  const handleRequestBack = () => {
+    if (builder.isDirty) {
+      setLeaveConfirmOpen(true);
+      return;
+    }
+    void navigate({ to: '/chains' });
+  };
+
+  if (!isCreate && validChainId === null) {
+    return (
+      <EmptyState
+        icon={<NavChains size={20} />}
+        title={t('chains.invalidIdTitle')}
+        description={t('chains.invalidIdDescription')}
+        primaryAction={{ label: t('chains.backToChains'), onClick: () => void navigate({ to: '/chains' }) }}
+      />
+    );
+  }
+
+  if ((!isCreate && detailQuery.isLoading) || nodesQuery.isLoading || gatewaysQuery.isLoading) {
+    return (
+      <div className="flex flex-col gap-4" aria-busy="true">
+        <Skeleton variant="card" />
+        <Skeleton variant="chart" />
+      </div>
+    );
+  }
+
+  if (!isCreate && detailQuery.isError) {
+    if (isNotFoundError) {
+      return (
+        <div className="flex flex-col gap-4">
+          <SubHeaderStrip
+            breadcrumbs={[
+              { label: t('chains.title'), to: '/chains' },
+              { label: t('chains.notFoundBreadcrumb') },
+            ]}
+            title={t('chains.notFoundTitle')}
+          />
+          <EmptyState
+            icon={<NavChains size={20} />}
+            title={t('chains.notFoundHeading')}
+            description={t('chains.notFoundDescription', { id: validChainId ?? '' })}
+            primaryAction={{
+              label: t('chains.backToChains'),
+              onClick: () => void navigate({ to: '/chains' }),
+            }}
+          />
+        </div>
+      );
+    }
+
+    return (
+      <EmptyState
+        icon={<NavChains size={20} />}
+        title={t('chains.loadFailedTitle')}
+        description={
+          detailQuery.error instanceof Error ? detailQuery.error.message : t('chains.loadErrorFallback')
+        }
+        primaryAction={{ label: t('common.retry'), onClick: () => void detailQuery.refetch() }}
+        secondaryAction={{ label: t('chains.backToChains'), onClick: () => void navigate({ to: '/chains' }) }}
+      />
+    );
+  }
+
+  if (!isCreate && !chain) return null;
+
+  const activeProbeResult = chain ? (probes.probeResultsByChainId[chain.id] ?? null) : null;
+  const activeProbeError = chain ? (probes.probeErrorByChainId[chain.id] ?? null) : null;
+  const visibleProbeResult = builder.isDirty ? null : activeProbeResult;
+  const visibleProbeError = builder.isDirty ? null : activeProbeError;
+  const isProbing = chain ? probes.probingChainIds.has(chain.id) : false;
+
+  const hopCountLabel =
+    builder.draft.hops.length === 1
+      ? t('chains.hopCountSingle')
+      : t('chains.hopCountPlural', { count: builder.draft.hops.length });
+
+  const freshness = chain
+    ? t('chains.detailFreshness', {
+        time: formatUtcTimestamp(chain.updated_at),
+        hops: hopCountLabel,
+        port: builder.draft.entryPort > 0 ? `:${builder.draft.entryPort}` : ':Auto',
+      })
+    : t('chains.createFreshness');
+
+  const canSave = isCreate ? !builder.analysis.hasErrors : builder.isDirty && !builder.analysis.hasErrors;
+  const pageTitle = isCreate ? t('chains.create') : (chain?.name ?? '');
+
+  return (
+    <div className="flex flex-col gap-5">
+      <SubHeaderStrip
+        breadcrumbs={[
+          { label: t('chains.title'), to: '/chains' },
+          { label: isCreate ? t('chains.newChainBreadcrumb') : (chain?.name ?? '') },
+        ]}
+        title={pageTitle}
+        freshness={freshness}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge
+              variant={builder.draft.enabled ? 'active' : 'disabled'}
+              label={builder.draft.enabled ? t('common.enabled') : t('common.disabled')}
+              size="sm"
+            />
+            {builder.isDirty ? (
+              <StatusBadge variant="warning" label={t('chains.dialogModifiedBadge')} size="sm" />
+            ) : null}
+
+            {isCreate || builder.isDirty ? (
+              <Button variant="ghost" size="md" disabled={builder.isSaving} onClick={handleRequestBack}>
+                {t('common.cancel')}
+              </Button>
+            ) : null}
+
+            {chain ? (
+              <Button
+                variant="secondary"
+                size="md"
+                loading={isProbing}
+                leftIcon={<Probe size={15} />}
+                onClick={() =>
+                  void probes.runProbe({
+                    chainId: chain.id,
+                    probeUrl: probeUrl.trim() || undefined,
+                  })
+                }
+              >
+                {t('chains.probeChain')}
+              </Button>
+            ) : null}
+
+            <Button
+              variant="primary"
+              size="md"
+              loading={builder.isSaving}
+              disabled={!canSave}
+              onClick={builder.submit}
+            >
+              {builder.isSaving ? t('chains.reconcilingBtn') : t('chains.saveAndApply')}
+            </Button>
+
+            {chain ? (
+              <Button
+                variant="danger-outline"
+                size="md"
+                disabled={builder.isSaving}
+                onClick={() => {
+                  setDeleteError(null);
+                  setDeleteOpen(true);
+                }}
+              >
+                {t('common.delete')}
+              </Button>
+            ) : null}
+          </div>
+        }
+      />
+
+      {deleteError ? (
+        <InlineAlertBanner
+          severity="error"
+          code={deleteError.code}
+          message={deleteError.message}
+          action={{ label: t('common.close'), onClick: () => setDeleteError(null) }}
+        />
+      ) : null}
+
+      {builder.submitError ? (
+        <div className="flex flex-col gap-2" data-testid="chain-detail-submit-error">
+          <InlineAlertBanner
+            severity="error"
+            code={builder.submitError.code}
+            message={builder.submitError.message}
+          />
+          {builder.submitError.rollbackDetail ? (
+            <InlineAlertBanner
+              severity="warning"
+              code="rollback"
+              message={builder.submitError.rollbackDetail}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      <ChainMetadataForm
+        draft={builder.draft}
+        entryPortInput={builder.entryPortInput}
+        gateways={gateways}
+        nameError={builder.nameError}
+        labelError={builder.labelError}
+        portError={builder.portError}
+        gatewayError={builder.gatewayError}
+        onNameBlur={() => builder.setNameTouched(true)}
+        onNameChange={(next) => {
+          builder.setNameTouched(true);
+          builder.setSubmitError(null);
+          builder.setDraft((prev) => ({ ...prev, name: next }));
+        }}
+        onLabelChange={(next) => {
+          builder.setSubmitError(null);
+          builder.setDraft((prev) => ({ ...prev, label: next }));
+        }}
+        onEntryPortChange={builder.handleEntryPortChange}
+        onEnabledChange={(enabled) => {
+          builder.setSubmitError(null);
+          builder.setDraft((prev) => ({ ...prev, enabled }));
+        }}
+        onEgressModeChange={builder.handleEgressModeChange}
+        onGatewayChange={(gatewayId) => {
+          builder.setSubmitError(null);
+          builder.setDraft((prev) => ({ ...prev, gatewayId }));
+        }}
+      />
+
+      <DndContext {...builder.dnd.dndContextProps}>
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[272px_minmax(0,1fr)]">
+          <div className="order-2 xl:order-1">
+            <ResourceCatalogPanel
+              draft={builder.draft}
+              nodes={nodes}
+              gateways={gateways}
+              onInsertResource={(kind, resourceId) => builder.handleInsertCatalogResource(kind, resourceId)}
+            />
+          </div>
+
+          <div className="order-1 min-w-0 xl:order-2">
+            <ChainCanvas
+              chain={chain}
+              draft={builder.draft}
+              analysis={builder.analysis}
+              nodes={nodes}
+              gateways={gateways}
+              probeResult={visibleProbeResult}
+              probing={isProbing}
+              draggingHopIdx={builder.dnd.draggingHopIdx}
+              isDragging={builder.dnd.isDragging}
+              isPaletteDragging={builder.dnd.isPaletteDragging}
+              disableSlotDroppables={builder.dnd.disableSlotDroppables}
+              dropSlot={builder.dnd.dropSlot}
+              dropCardIdx={builder.dnd.dropCardIdx}
+              onAddHop={builder.handleAddHop}
+              onHopChange={builder.handleHopChange}
+              onMoveLeft={builder.handleMoveLeft}
+              onMoveRight={builder.handleMoveRight}
+              onRemoveHop={builder.handleRemoveHop}
+              onZoomScaleChange={builder.dnd.setCanvasScale}
+              onClearProbe={probes.clearProbe}
+            />
+          </div>
+        </div>
+
+        <ChainDragOverlay
+          activeDrag={builder.dnd.activeDrag}
+          draft={builder.draft}
+          analysis={builder.analysis}
+          nodes={nodes}
+          gateways={gateways}
+          canvasScale={builder.dnd.canvasScale}
+        />
+      </DndContext>
+
+      {chain ? (
+        <ChainProbeSection
+          chain={chain}
+          nodes={nodes}
+          gateways={gateways}
+          probeResult={visibleProbeResult}
+          probeError={visibleProbeError}
+          probeUrl={probeUrl}
+          onProbeUrlChange={setProbeUrl}
+        />
+      ) : null}
+
+      <ConfirmDialog
+        open={leaveConfirmOpen}
+        onOpenChange={setLeaveConfirmOpen}
+        variant="destructive"
+        title={t('chains.dialogDirtyTitle')}
+        description={t('chains.dialogDirtyMessage')}
+        confirmLabel={t('common.discardChanges')}
+        cancelLabel={t('common.keepEditing')}
+        onConfirm={() => {
+          setLeaveConfirmOpen(false);
+          void navigate({ to: '/chains' });
+        }}
+      />
+
+      {chain ? (
+        <ConfirmDialog
+          open={deleteOpen}
+          onOpenChange={(open) => {
+            if (!open && !deleteMutation.isPending) setDeleteOpen(false);
+          }}
+          variant="destructive"
+          title={t('chains.deleteTitle', { name: chain.name })}
+          description={t('chains.deleteDescription', { name: chain.name, count: boundSubCount })}
+          confirmLabel={t('chains.deleteConfirm')}
+          loading={deleteMutation.isPending}
+          onConfirm={() => deleteMutation.mutate(chain.id)}
+        />
+      ) : null}
+    </div>
+  );
+}

@@ -1,0 +1,248 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ApiError } from '@/api/client';
+import type { ChainProbeResultDTO } from '@/api/types';
+import { readProbePreferences } from '@/common/probePreferences';
+import { useToast } from '@/common/ui';
+import { useI18n } from '@/i18n';
+import { chainsApi } from '../api/chains.queries';
+import { computeTotalProbeRtt } from '../model/probeStates';
+
+export interface ChainProbeError {
+  code?: string;
+  message: string;
+}
+
+export interface ProbeAllProgress {
+  running: boolean;
+  completed: number;
+  total: number;
+  passed: number;
+  failed: number;
+}
+
+const IDLE_PROBE_ALL: ProbeAllProgress = {
+  running: false,
+  completed: 0,
+  total: 0,
+  passed: 0,
+  failed: 0,
+};
+
+export interface RunProbeOutcome {
+  ok: boolean;
+  result?: ChainProbeResultDTO;
+  error?: ChainProbeError;
+}
+
+export function useChainProbes() {
+  const { toast } = useToast();
+  const { t } = useI18n();
+
+  const [probeResultsByChainId, setProbeResultsByChainId] = useState<Record<number, ChainProbeResultDTO>>({});
+  const [probeErrorByChainId, setProbeErrorByChainId] = useState<Record<number, ChainProbeError>>({});
+  const [probingChainIds, setProbingChainIds] = useState<ReadonlySet<number>>(() => new Set());
+  const [probeAllProgress, setProbeAllProgress] = useState<ProbeAllProgress>(IDLE_PROBE_ALL);
+
+  const inFlightProbesRef = useRef<Map<number, Promise<RunProbeOutcome>>>(new Map());
+  const probeAllRunningRef = useRef(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const runProbe = useCallback(
+    async ({
+      chainId,
+      probeUrl,
+      silent = false,
+    }: {
+      chainId: number;
+      probeUrl?: string;
+      silent?: boolean;
+    }): Promise<RunProbeOutcome> => {
+      const existing = inFlightProbesRef.current.get(chainId);
+      if (existing) {
+        return existing;
+      }
+
+      setProbingChainIds((prev) => {
+        const next = new Set(prev);
+        next.add(chainId);
+        return next;
+      });
+
+      const promise: Promise<RunProbeOutcome> = (async () => {
+        try {
+          const resolvedUrl = probeUrl?.trim() || readProbePreferences().probeUrl || undefined;
+          const result = await chainsApi.probe(chainId, resolvedUrl ? { probe_url: resolvedUrl } : undefined);
+          if (!mountedRef.current) {
+            return { ok: result.ok, result };
+          }
+          setProbeResultsByChainId((prev) => ({ ...prev, [chainId]: result }));
+          setProbeErrorByChainId((prev) => {
+            if (!(chainId in prev)) return prev;
+            const copy = { ...prev };
+            delete copy[chainId];
+            return copy;
+          });
+          if (!silent) {
+            toast({
+              severity: result.ok ? 'success' : 'warning',
+              title: result.ok
+                ? t('chains.probePassedToast', { rtt: computeTotalProbeRtt(result) })
+                : t('chains.probePartialFailToast'),
+              description: result.gateway_probe?.egress_ip
+                ? t('chains.probeEgressToastDesc', { ip: result.gateway_probe.egress_ip })
+                : result.error || undefined,
+            });
+          }
+          return { ok: result.ok, result };
+        } catch (err) {
+          const payload: ChainProbeError =
+            err instanceof ApiError
+              ? { code: err.code, message: err.error }
+              : { message: err instanceof Error ? err.message : t('chains.probeRequestFailedFallback') };
+          if (mountedRef.current) {
+            setProbeResultsByChainId((prev) => {
+              if (!(chainId in prev)) return prev;
+              const copy = { ...prev };
+              delete copy[chainId];
+              return copy;
+            });
+            setProbeErrorByChainId((prev) => ({
+              ...prev,
+              [chainId]: payload,
+            }));
+            if (!silent) {
+              toast({
+                severity: 'error',
+                title: t('chains.probeErrorToast'),
+                description: payload.message,
+              });
+            }
+          }
+          return { ok: false, error: payload };
+        } finally {
+          inFlightProbesRef.current.delete(chainId);
+          if (mountedRef.current) {
+            setProbingChainIds((prev) => {
+              if (!prev.has(chainId)) return prev;
+              const next = new Set(prev);
+              next.delete(chainId);
+              return next;
+            });
+          }
+        }
+      })();
+
+      inFlightProbesRef.current.set(chainId, promise);
+      return promise;
+    },
+    [toast, t],
+  );
+
+  const runProbeAll = useCallback(
+    async (chainIds: readonly number[], options?: { concurrency?: number }) => {
+      if (probeAllRunningRef.current) return;
+      const uniqueIds = Array.from(new Set(chainIds));
+      if (uniqueIds.length === 0) return;
+
+      probeAllRunningRef.current = true;
+      setProbeAllProgress({
+        running: true,
+        completed: 0,
+        total: uniqueIds.length,
+        passed: 0,
+        failed: 0,
+      });
+
+      const concurrency = Math.max(1, options?.concurrency ?? 2);
+      let cursor = 0;
+      let completed = 0;
+      let passed = 0;
+      let failed = 0;
+
+      const worker = async () => {
+        while (cursor < uniqueIds.length) {
+          const idx = cursor;
+          cursor += 1;
+          const chainId = uniqueIds[idx]!;
+          const outcome = await runProbe({ chainId, silent: true });
+          if (!mountedRef.current) return;
+          completed += 1;
+          if (outcome.ok) {
+            passed += 1;
+          } else {
+            failed += 1;
+          }
+          setProbeAllProgress({
+            running: completed < uniqueIds.length,
+            completed,
+            total: uniqueIds.length,
+            passed,
+            failed,
+          });
+        }
+      };
+
+      try {
+        const workerCount = Math.min(concurrency, uniqueIds.length);
+        await Promise.all(Array.from({ length: workerCount }, () => worker()));
+
+        if (mountedRef.current) {
+          if (failed === 0) {
+            toast({
+              severity: 'success',
+              title: t('chains.probeAllPassedToast', { count: passed }),
+            });
+          } else if (passed === 0) {
+            toast({
+              severity: 'error',
+              title: t('chains.probeAllFailedToast', { count: failed }),
+            });
+          } else {
+            toast({
+              severity: 'warning',
+              title: t('chains.probeAllMixedToast', { total: uniqueIds.length, passed, failed }),
+            });
+          }
+        }
+      } finally {
+        probeAllRunningRef.current = false;
+        if (mountedRef.current) {
+          setProbeAllProgress((prev) => ({ ...prev, running: false }));
+        }
+      }
+    },
+    [runProbe, toast, t],
+  );
+
+  const clearProbe = useCallback((chainId: number) => {
+    setProbeResultsByChainId((prev) => {
+      if (!(chainId in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[chainId];
+      return copy;
+    });
+    setProbeErrorByChainId((prev) => {
+      if (!(chainId in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[chainId];
+      return copy;
+    });
+  }, []);
+
+  return {
+    probeResultsByChainId,
+    probeErrorByChainId,
+    probingChainIds,
+    probeAllProgress,
+    runProbe,
+    runProbeAll,
+    clearProbe,
+  };
+}

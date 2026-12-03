@@ -1,0 +1,291 @@
+import { QueryClient } from '@tanstack/react-query';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '@/api/client';
+import type { SubscriptionDTO, UserDetailDTO } from '@/api/types';
+import { chainsApi } from '@/modules/chains';
+import { nodesApi } from '@/modules/nodes';
+import { subscriptionsApi } from '@/modules/subscriptions';
+import { UserDetailPage } from '@/pages/UserDetailPage';
+import { renderWithRoutes } from '@/test/testUtils';
+import { usersApi, usersKeys } from '../api/users.queries';
+
+const sampleSub: SubscriptionDTO = {
+  id: 21,
+  user_id: 1,
+  username: 'alice.ops',
+  user_display_name: 'Alice Vance',
+  user_status: 'active',
+  name: 'laptop-main',
+  status: 'active',
+  sub_token: 'tok_example_21',
+  sub_url: 'https://sub.example.com/sub/tok_example_21',
+  vless_uuid: '550e8400-e29b-41d4-a716-446655440000',
+  xray_email: 'alice.ops/laptop-main',
+  traffic_limit_bytes: 100 * 1024 ** 3,
+  traffic_used_bytes: 31.4 * 1024 ** 3,
+  traffic_reset_strategy: 'month',
+  last_reset_at: null,
+  expire_at: '2027-01-15T00:00:00Z',
+  connected_ip: '192.0.2.84',
+  chain_ids: [1],
+  chains: [
+    {
+      chain_id: 1,
+      chain_name: 'eu-relay-exit',
+      chain_label: 'EU Relay',
+      client_uuid: '11111111-2222-4333-8444-555555555555',
+    },
+  ],
+  note: '',
+  created_at: '2026-10-01T00:00:00Z',
+  updated_at: '2026-11-10T00:00:00Z',
+};
+
+function makeUserDetail(overrides: Partial<UserDetailDTO> = {}): UserDetailDTO {
+  return {
+    id: 1,
+    username: 'alice.ops',
+    display_name: 'Alice Vance',
+    telegram_id: '@100020003',
+    status: 'active',
+    note: 'Primary SRE account',
+    subscriptions_count: 1,
+    active_subscriptions_count: 1,
+    total_traffic_used_bytes: 31.4 * 1024 ** 3,
+    total_traffic_limit_bytes: 100 * 1024 ** 3,
+    connected_ip: '192.0.2.84',
+    created_at: '2026-10-01T00:00:00Z',
+    updated_at: '2026-11-10T00:00:00Z',
+    subscriptions: [sampleSub],
+    ...overrides,
+  };
+}
+
+function renderDetail(initialEntry = '/users/1', queryClient?: QueryClient) {
+  return renderWithRoutes(
+    [
+      { path: '/users/$id', element: <UserDetailPage /> },
+      { path: '/users', element: <div>Users Directory Target</div> },
+    ],
+    { route: initialEntry, queryClient },
+  );
+}
+
+describe('UserDetailPage', () => {
+  beforeEach(() => {
+    vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: [] });
+    vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('omits empty display_name cleanly and renders Unlimited pill for zero-limit traffic', async () => {
+    const unlimitedDetail = makeUserDetail({
+      display_name: '',
+      total_traffic_limit_bytes: 0,
+      subscriptions: [{ ...sampleSub, traffic_limit_bytes: 0 }],
+    });
+    vi.spyOn(usersApi, 'get').mockResolvedValue(unlimitedDetail);
+
+    renderDetail('/users/1');
+
+    expect(await screen.findByRole('heading', { name: 'alice.ops' })).toBeInTheDocument();
+    expect(screen.queryByText(/No display name/i)).not.toBeInTheDocument();
+    expect(screen.getAllByTestId('unlimited-quota-pill').length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'eu-relay-exit' })).toHaveAttribute('href', '/chains/1');
+  });
+
+  it('shows disabled-user warning banner and allows re-enabling user', async () => {
+    const user = userEvent.setup();
+    const disabledDetail = makeUserDetail({ status: 'disabled' });
+    const activeDetail = makeUserDetail({ status: 'active' });
+    vi.spyOn(usersApi, 'get').mockResolvedValue(disabledDetail);
+    const patchSpy = vi.spyOn(usersApi, 'patch').mockResolvedValue(activeDetail);
+
+    renderDetail('/users/1');
+
+    expect(
+      await screen.findByText(
+        'User account is disabled — all owned subscriptions are suspended in Xray and unavailable on the public subscription listener.',
+      ),
+    ).toBeInTheDocument();
+
+    const enableBtns = screen.getAllByRole('button', { name: 'Enable User' });
+    await user.click(enableBtns[0]!);
+
+    await waitFor(() => {
+      expect(patchSpy).toHaveBeenCalledWith(1, { status: 'active' });
+    });
+  });
+
+  it('supports disabling user, cascade-deleting user, and owned subscription actions', async () => {
+    const user = userEvent.setup();
+    const detail = makeUserDetail();
+    vi.spyOn(usersApi, 'get').mockResolvedValue(detail);
+    const patchUserSpy = vi
+      .spyOn(usersApi, 'patch')
+      .mockResolvedValue(makeUserDetail({ status: 'disabled' }));
+    const removeUserSpy = vi.spyOn(usersApi, 'remove').mockResolvedValue({ ok: true });
+    const rotateSpy = vi.spyOn(subscriptionsApi, 'rotateToken').mockResolvedValue(sampleSub);
+    const resetSubSpy = vi.spyOn(subscriptionsApi, 'patch').mockResolvedValue(sampleSub);
+
+    renderDetail('/users/1');
+
+    const table = await screen.findByRole('table');
+    const row = within(table).getByText('laptop-main').closest('tr')!;
+
+    await user.click(within(row).getByRole('button', { name: 'More actions for laptop-main' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Reset Traffic' }));
+    await waitFor(() => {
+      expect(resetSubSpy).toHaveBeenCalledWith(21, { reset_traffic: true });
+    });
+
+    await user.click(within(row).getByRole('button', { name: 'More actions for laptop-main' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Rotate Token' }));
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Rotate Token' }));
+    await waitFor(() => {
+      expect(rotateSpy).toHaveBeenCalledWith(21);
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Disable User' }));
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Disable User' }));
+    await waitFor(() => {
+      expect(patchUserSpy).toHaveBeenCalledWith(1, { status: 'disabled' });
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Delete User' }));
+    expect(screen.getByText(/cascades deletion to all 1 owned subscription/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Delete User' }));
+
+    await waitFor(() => {
+      expect(removeUserSpy).toHaveBeenCalledWith(1);
+    });
+    expect(await screen.findByText('Users Directory Target')).toBeInTheDocument();
+  });
+
+  it('renders 404 empty state with Back to Users CTA when user does not exist', async () => {
+    vi.spyOn(usersApi, 'get').mockRejectedValue(
+      new ApiError({ status: 404, code: 'not_found', error: 'user not found' }),
+    );
+
+    renderDetail('/users/999');
+
+    expect(await screen.findByText('User #999 not found')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back to Users' })).toBeInTheDocument();
+  });
+
+  it('removes detail query from cache and does not refetch deleted user on Delete User', async () => {
+    const user = userEvent.setup();
+    const detail = makeUserDetail();
+    const getUserSpy = vi.spyOn(usersApi, 'get').mockResolvedValue(detail);
+    const removeUserSpy = vi.spyOn(usersApi, 'remove').mockResolvedValue({ ok: true });
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: 1 } },
+    });
+    queryClient.setQueryData(usersKeys.all(), { items: [detail] });
+
+    renderDetail('/users/1', queryClient);
+
+    expect(await screen.findByRole('heading', { name: 'alice.ops' })).toBeInTheDocument();
+    expect(getUserSpy).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: 'Delete User' }));
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete User' }));
+
+    await waitFor(() => {
+      expect(removeUserSpy).toHaveBeenCalledWith(1);
+    });
+    expect(await screen.findByText('Users Directory Target')).toBeInTheDocument();
+
+    expect(queryClient.getQueryCache().find({ queryKey: usersKeys.detail(1), exact: true })).toBeUndefined();
+    expect(getUserSpy).toHaveBeenCalledTimes(1);
+    expect(queryClient.getQueryState(usersKeys.all())?.isInvalidated).toBe(true);
+  });
+
+  it('renders IP Activity Log (IP — Subscription) card with paired entries, history note, and Online IPs multi-chips', async () => {
+    const secondSub: SubscriptionDTO = {
+      ...sampleSub,
+      id: 22,
+      name: 'phone-travel',
+      xray_email: 'alice.ops/phone-travel',
+      connected_ip: '198.51.100.12, 203.0.113.5, 2001:db8::7, 2001:db8::8',
+    };
+    const detail = makeUserDetail({
+      subscriptions_count: 2,
+      active_subscriptions_count: 2,
+      subscriptions: [sampleSub, secondSub],
+    });
+    vi.spyOn(usersApi, 'get').mockResolvedValue(detail);
+
+    renderDetail('/users/1');
+
+    const logCard = await screen.findByTestId('user-ip-activity-log');
+    expect(within(logCard).getByText('IP Activity Log (IP — Subscription)')).toBeInTheDocument();
+    expect(within(logCard).getByText('5 active')).toBeInTheDocument();
+
+    const entries = within(logCard).getAllByTestId('user-ip-activity-entry');
+    expect(entries).toHaveLength(5);
+    expect(entries[0]).toHaveTextContent('192.0.2.84');
+    expect(entries[0]).toHaveTextContent('laptop-main');
+    expect(entries[1]).toHaveTextContent('198.51.100.12');
+    expect(entries[1]).toHaveTextContent('phone-travel');
+    expect(
+      within(logCard).getByText(/Persistent historical IP log storage will expand automatically/i),
+    ).toBeInTheDocument();
+
+    const table = screen.getByRole('table');
+    expect(within(table).getByRole('columnheader', { name: 'Online IPs' })).toBeInTheDocument();
+    const phoneRow = within(table).getByText('phone-travel').closest('tr')!;
+    expect(within(phoneRow).getAllByTestId('online-ip-chip')).toHaveLength(3);
+    expect(within(phoneRow).getByTestId('online-ips-overflow')).toHaveTextContent('+1');
+  });
+
+  it('renders clean Offline empty state in IP Activity Log when user has no active IPs', async () => {
+    const offlineDetail = makeUserDetail({
+      connected_ip: null,
+      subscriptions: [{ ...sampleSub, connected_ip: null }],
+    });
+    vi.spyOn(usersApi, 'get').mockResolvedValue(offlineDetail);
+
+    renderDetail('/users/1');
+
+    const logCard = await screen.findByTestId('user-ip-activity-log');
+    expect(within(logCard).getByText('Offline')).toBeInTheDocument();
+    expect(
+      within(logCard).getByText(/No active IP connections observed across this user/i),
+    ).toBeInTheDocument();
+  });
+
+  it('opens Delivery Drawer when clicking an owned subscription row', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(usersApi, 'get').mockResolvedValue(makeUserDetail());
+    vi.spyOn(subscriptionsApi, 'get').mockResolvedValue(sampleSub);
+    vi.spyOn(subscriptionsApi, 'links').mockResolvedValue({
+      sub_url: 'https://sub.example.com/sub/tok_21',
+      qr_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><rect width="4" height="4"/></svg>',
+      formats: {
+        vless: 'vless://example',
+        singbox: 'https://sub.example.com/sub/tok_21?format=singbox',
+        clash: 'https://sub.example.com/sub/tok_21?format=clash',
+        html: 'https://sub.example.com/sub/tok_21?format=html',
+        json: 'https://sub.example.com/sub/tok_21?format=json',
+      },
+    });
+
+    renderDetail('/users/1');
+
+    const table = await screen.findByRole('table');
+    const row = within(table).getByText('laptop-main').closest('tr')!;
+    await user.click(within(row).getByText('laptop-main'));
+
+    expect(await screen.findByText('Delivery & QR · laptop-main')).toBeInTheDocument();
+  });
+});

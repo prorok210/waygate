@@ -1,0 +1,204 @@
+import { HttpResponse, http } from 'msw';
+import type {
+  AlertEventDTO,
+  AlertMuteDTO,
+  AlertRuleDTO,
+  CreateAlertMuteRequest,
+  CreateAlertRuleRequest,
+  IPRotationDTO,
+  PlanRotationRequest,
+  TimeseriesRange,
+} from '@/api/types';
+import { MOCK_NODES, STORY_NOW } from './fixtures';
+import { MOCK_SUB_PAGE_PREVIEW_HTML } from './fixturesNodeDetail';
+import {
+  MOCK_ADMINS,
+  MOCK_ALERT_EVENTS,
+  MOCK_ALERT_MUTES,
+  MOCK_ALERT_RULES,
+  MOCK_AUDIT_LOGS,
+  MOCK_CORE_SETTINGS,
+  MOCK_GENERAL_SETTINGS,
+  MOCK_IP_CHECKS,
+  MOCK_IP_ROTATIONS,
+  MOCK_METRICS_SUMMARY,
+  MOCK_SUB_PAGE_SETTINGS,
+  MOCK_TELEGRAM_SETTINGS,
+  MOCK_WEBHOOK_STATUS,
+  buildMockTimeseries,
+} from './fixturesOps';
+
+function parseId(raw: string | readonly string[] | undefined): number {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  const parsed = Number.parseInt(value ?? '', 10);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function parseRange(raw: string | null): TimeseriesRange {
+  if (raw === '1h' || raw === '6h' || raw === '24h' || raw === '7d') return raw;
+  return '1h';
+}
+
+function notFound(label: string) {
+  return HttpResponse.json({ code: 'not_found', error: `${label} not found` }, { status: 404 });
+}
+
+export const opsHandlers = [
+  // Metrics
+  http.get('/api/v1/metrics/summary', () => HttpResponse.json(MOCK_METRICS_SUMMARY)),
+  http.get('/api/v1/metrics/timeseries', ({ request }) => {
+    const url = new URL(request.url);
+    const nodeId = parseId(url.searchParams.get('node_id') ?? '1') || 1;
+    const range = parseRange(url.searchParams.get('range'));
+    return HttpResponse.json(buildMockTimeseries(nodeId, range));
+  }),
+
+  // Alerts, Mutes & Webhook
+  http.get('/api/v1/alerts/rules', () => HttpResponse.json({ items: MOCK_ALERT_RULES })),
+  http.post('/api/v1/alerts/rules', async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as Partial<CreateAlertRuleRequest>;
+    const created: AlertRuleDTO = {
+      id: 99,
+      name: body.name || 'Custom Alert',
+      builtin_key: null,
+      is_builtin: false,
+      metric: body.metric || 'cpu_pct',
+      operator: body.operator || '>',
+      threshold: body.threshold ?? 90,
+      duration_sec: body.duration_sec ?? 300,
+      severity: body.severity || 'warning',
+      enabled: body.enabled ?? true,
+      muted_until: null,
+    };
+    return HttpResponse.json(created, { status: 201 });
+  }),
+  http.patch('/api/v1/alerts/rules/:id', async ({ params, request }) => {
+    const rule = MOCK_ALERT_RULES.find((r) => r.id === parseId(params.id));
+    if (!rule) return notFound('alert rule');
+    const patch = (await request.json().catch(() => ({}))) as Partial<AlertRuleDTO>;
+    return HttpResponse.json({ ...rule, ...patch });
+  }),
+  http.delete('/api/v1/alerts/rules/:id', () => HttpResponse.json({ ok: true })),
+  http.get('/api/v1/alerts/events', ({ request }) => {
+    const url = new URL(request.url);
+    const state = url.searchParams.get('state');
+    const source = url.searchParams.get('source');
+    let items: AlertEventDTO[] = MOCK_ALERT_EVENTS;
+    if (state === 'firing' || state === 'resolved') items = items.filter((e) => e.state === state);
+    if (source === 'rule' || source === 'webhook') items = items.filter((e) => e.source === source);
+    return HttpResponse.json({ items });
+  }),
+  http.get('/api/v1/alerts/mutes', () => HttpResponse.json({ items: MOCK_ALERT_MUTES })),
+  http.post('/api/v1/alerts/mutes', async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as Partial<CreateAlertMuteRequest>;
+    const created: AlertMuteDTO = {
+      id: 399,
+      rule_id: body.rule_id ?? null,
+      rule_name: body.rule_id ? (MOCK_ALERT_RULES.find((r) => r.id === body.rule_id)?.name ?? '') : '',
+      node_id: body.node_id ?? null,
+      node_name: body.node_id ? (MOCK_NODES.find((n) => n.id === body.node_id)?.name ?? '') : '',
+      mode: body.preset === 'until_resolved' ? 'until_resolved' : 'duration',
+      muted_until: body.preset === 'until_resolved' ? null : '2026-12-02T16:00:00Z',
+      reason: body.reason || '',
+      created_by: 'admin-ops',
+      created_at: STORY_NOW,
+    };
+    return HttpResponse.json(created, { status: 201 });
+  }),
+  http.delete('/api/v1/alerts/mutes/:id', () => HttpResponse.json({ ok: true })),
+  http.get('/api/v1/alerts/webhook/security/status', () => HttpResponse.json(MOCK_WEBHOOK_STATUS)),
+  http.post('/api/v1/alerts/webhook/security', () =>
+    HttpResponse.json({ ok: true, event_id: 599, muted: false }),
+  ),
+
+  // IP Checks & Rotations
+  http.get('/api/v1/ip/checks', () => HttpResponse.json({ items: MOCK_IP_CHECKS })),
+  http.post('/api/v1/ip/checks/run', () => HttpResponse.json({ items: MOCK_IP_CHECKS })),
+  http.get('/api/v1/ip/rotations', () => HttpResponse.json({ items: MOCK_IP_ROTATIONS })),
+  http.post('/api/v1/ip/rotations/plan', async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as Partial<PlanRotationRequest>;
+    const created: IPRotationDTO = {
+      ...MOCK_IP_ROTATIONS[0]!,
+      id: 899,
+      node_id: body.node_id ?? 3,
+      state: 'planned',
+      new_ipv4: body.new_ipv4 || '203.0.113.90',
+      created_at: STORY_NOW,
+      updated_at: STORY_NOW,
+    };
+    return HttpResponse.json(created, { status: 201 });
+  }),
+  http.post('/api/v1/ip/rotations/:id/:step', ({ params }) => {
+    const rot = MOCK_IP_ROTATIONS.find((r) => r.id === parseId(params.id)) ?? MOCK_IP_ROTATIONS[0]!;
+    const step = String(params.step ?? '');
+    const state =
+      step === 'gate'
+        ? 'gated'
+        : step === 'cutover'
+          ? 'verifying'
+          : step === 'verify'
+            ? 'completed'
+            : 'rolled_back';
+    return HttpResponse.json({ ...rot, state, updated_at: STORY_NOW });
+  }),
+
+  // Audit, Admins & Settings
+  http.get('/api/v1/audit', () => HttpResponse.json({ items: MOCK_AUDIT_LOGS })),
+  http.get('/api/v1/admins', () => HttpResponse.json({ items: MOCK_ADMINS })),
+  http.post('/api/v1/admins', async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as { username?: string };
+    return HttpResponse.json(
+      {
+        id: 99,
+        username: body.username || 'operator-new',
+        totp_enabled: false,
+        created_at: STORY_NOW,
+        updated_at: STORY_NOW,
+      },
+      { status: 201 },
+    );
+  }),
+  http.delete('/api/v1/admins/:id', () => HttpResponse.json({ ok: true })),
+  http.post('/api/v1/admins/:id/reset-password', () => HttpResponse.json({ ok: true })),
+  http.get('/api/v1/settings', () => HttpResponse.json(MOCK_CORE_SETTINGS)),
+  http.put('/api/v1/settings', async ({ request }) =>
+    HttpResponse.json({ ...MOCK_CORE_SETTINGS, ...((await request.json().catch(() => ({}))) as object) }),
+  ),
+  http.get('/api/v1/settings/general', () => HttpResponse.json(MOCK_GENERAL_SETTINGS)),
+  http.put('/api/v1/settings/general', async ({ request }) =>
+    HttpResponse.json({ ...MOCK_GENERAL_SETTINGS, ...((await request.json().catch(() => ({}))) as object) }),
+  ),
+  http.get('/api/v1/settings/telegram', () => HttpResponse.json(MOCK_TELEGRAM_SETTINGS)),
+  http.put('/api/v1/settings/telegram', async ({ request }) =>
+    HttpResponse.json({
+      ...MOCK_TELEGRAM_SETTINGS,
+      ...((await request.json().catch(() => ({}))) as object),
+    }),
+  ),
+  http.post('/api/v1/notify/test', () => HttpResponse.json({ ok: true, sent_to: 1 })),
+  http.get('/api/v1/settings/subscription-page', () => HttpResponse.json(MOCK_SUB_PAGE_SETTINGS)),
+  http.put('/api/v1/settings/subscription-page', async ({ request }) =>
+    HttpResponse.json({
+      ...MOCK_SUB_PAGE_SETTINGS,
+      ...((await request.json().catch(() => ({}))) as object),
+    }),
+  ),
+  http.post('/api/v1/settings/subscription-page/preview', () =>
+    HttpResponse.json({
+      csp: "default-src 'none'; style-src 'unsafe-inline'",
+      html: MOCK_SUB_PAGE_PREVIEW_HTML,
+    }),
+  ),
+  http.post('/api/v1/settings/subscription-page/reset', () => HttpResponse.json(MOCK_SUB_PAGE_SETTINGS)),
+  http.post(
+    '/api/v1/system/backup',
+    () =>
+      new HttpResponse(new Uint8Array([0x53, 0x51, 0x4c, 0x69, 0x74, 0x65]), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'Content-Disposition': 'attachment; filename="waygate-backup-mock.db"',
+        },
+      }),
+  ),
+];
