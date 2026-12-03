@@ -22,6 +22,17 @@ export function findInterHopProbe(
   return probeResult.hops.find((h) => h.hop_order === targetOrder);
 }
 
+export function isProbeHopDegraded(probe?: ChainHopProbeResultDTO | null): boolean {
+  return Boolean(probe && probe.ok && (probe.degraded || probe.status === 'degraded'));
+}
+
+export function isProbeResultDegraded(result?: ChainProbeResultDTO | null): boolean {
+  if (!result || !result.ok) return false;
+  return Boolean(
+    result.degraded || result.status === 'degraded' || result.hops.some((h) => isProbeHopDegraded(h)),
+  );
+}
+
 export function resolveHopProbeState(probing: boolean, probe?: ChainHopProbeResultDTO): InlineProbeState {
   if (probing) return 'probing';
   if (!probe) return 'idle';
@@ -29,6 +40,7 @@ export function resolveHopProbeState(probing: boolean, probe?: ChainHopProbeResu
     return probe.ok ? 'skipped-wg0' : 'skipped-fail';
   }
   if (!probe.ok) return 'fail';
+  if (isProbeHopDegraded(probe)) return 'degraded';
   return probe.rtt_ms >= CHAIN_HIGH_LATENCY_MS ? 'degraded' : 'ok';
 }
 
@@ -68,7 +80,7 @@ export interface ProbeRowItem {
   roleAndTransit: string;
   rttDisplay: string;
   rttTone: 'ok' | 'warn' | 'crit' | 'muted';
-  statusVariant: 'pass' | 'skipped' | 'skipped_relay' | 'failed';
+  statusVariant: 'pass' | 'degraded' | 'skipped' | 'skipped_relay' | 'failed';
   detailText: string;
 }
 
@@ -130,12 +142,17 @@ export function buildProbeRows(
         fromHop?.gateway_name ||
         `Hop ${fromHopIdx}`;
 
+      const isDegraded = isProbeHopDegraded(edge);
+      const familyDisplay =
+        isDegraded && edge.active_family
+          ? `${edge.transit_family} → ${edge.active_family}`
+          : edge.transit_family;
       const entitySubtitle = `${edge.target || '—'} · ${fromCore}`;
       const roleAndTransit = isRelay
-        ? labels.roleRelay(edge.transit_family)
+        ? labels.roleRelay(familyDisplay)
         : isTerm
-          ? labels.roleTermination(edge.transit_family)
-          : labels.roleTransit(edge.transit_family);
+          ? labels.roleTermination(familyDisplay)
+          : labels.roleTransit(familyDisplay);
 
       const rttDisplay = !edge.ok
         ? labels.timeout
@@ -145,31 +162,37 @@ export function buildProbeRows(
 
       const rttTone: ProbeRowItem['rttTone'] = !edge.ok
         ? 'crit'
-        : isSkippedRelay
-          ? 'muted'
-          : edge.skipped && edge.rtt_ms <= 0
-            ? 'warn'
-            : edge.rtt_ms >= CHAIN_HIGH_LATENCY_MS
+        : isDegraded
+          ? 'warn'
+          : isSkippedRelay
+            ? 'muted'
+            : edge.skipped && edge.rtt_ms <= 0
               ? 'warn'
-              : 'ok';
+              : edge.rtt_ms >= CHAIN_HIGH_LATENCY_MS
+                ? 'warn'
+                : 'ok';
 
       const statusVariant: ProbeRowItem['statusVariant'] = !edge.ok
         ? 'failed'
-        : edge.skipped
-          ? isRelay
-            ? 'skipped_relay'
-            : 'skipped'
-          : 'pass';
+        : isDegraded
+          ? 'degraded'
+          : edge.skipped
+            ? isRelay
+              ? 'skipped_relay'
+              : 'skipped'
+            : 'pass';
 
       const detailText = !edge.ok
         ? edge.error || probeResult.error || labels.detailFailed
-        : isRelay
-          ? labels.detailPassthrough
-          : isTerm
-            ? labels.detailAccounting
-            : edge.skipped
-              ? labels.detailSkippedCheck
-              : edge.target || labels.detailVerified;
+        : isDegraded
+          ? edge.error || edge.target || labels.detailVerified
+          : isRelay
+            ? labels.detailPassthrough
+            : isTerm
+              ? labels.detailAccounting
+              : edge.skipped
+                ? labels.detailSkippedCheck
+                : edge.target || labels.detailVerified;
 
       items.push({
         id: `hop-edge-${edge.hop_order}`,

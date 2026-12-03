@@ -85,6 +85,24 @@ describe('fleetStatus (C1 truth invariants)', () => {
     expect(status.effectiveError).toBe('agent health timed out');
   });
 
+  it('flags enabled node with transit_degraded=true as degraded even when xray_up=true and last_error is empty', () => {
+    const node = makeNode({ id: 9, name: 'relay-prefer-01', last_error: '' });
+    const metric = makeMetric({
+      node_id: 9,
+      name: 'relay-prefer-01',
+      xray_up: true,
+      last_error: '',
+      transit_degraded: true,
+      transit_detail: 'primary ipv6 transit failed to core-nl; using fallback ipv4',
+    });
+
+    const status = evaluateFleetNodeStatus(node, metric);
+    expect(status.healthState).toBe('degraded');
+    expect(status.needsAttention).toBe(true);
+    expect(status.isHealthyOnline).toBe(false);
+    expect(status.effectiveError).toContain('using fallback ipv4');
+  });
+
   it('flags enabled node with apply_error or !xray_up as needsAttention', () => {
     const applyErrNode = makeNode({
       id: 4,

@@ -5,7 +5,7 @@ import { readProbePreferences } from '@/common/probePreferences';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { chainsApi } from '../api/chains.queries';
-import { computeTotalProbeRtt } from '../model/probeStates';
+import { computeTotalProbeRtt, isProbeResultDegraded } from '../model/probeStates';
 
 export interface ChainProbeError {
   code?: string;
@@ -90,14 +90,19 @@ export function useChainProbes() {
             return copy;
           });
           if (!silent) {
+            const degraded = isProbeResultDegraded(result);
             toast({
-              severity: result.ok ? 'success' : 'warning',
-              title: result.ok
-                ? t('chains.probePassedToast', { rtt: computeTotalProbeRtt(result) })
-                : t('chains.probePartialFailToast'),
-              description: result.gateway_probe?.egress_ip
-                ? t('chains.probeEgressToastDesc', { ip: result.gateway_probe.egress_ip })
-                : result.error || undefined,
+              severity: result.ok && !degraded ? 'success' : 'warning',
+              title: !result.ok
+                ? t('chains.probePartialFailToast')
+                : degraded
+                  ? t('chains.probeDegradedToast', { rtt: computeTotalProbeRtt(result) })
+                  : t('chains.probePassedToast', { rtt: computeTotalProbeRtt(result) }),
+              description: degraded
+                ? result.error || undefined
+                : result.gateway_probe?.egress_ip
+                  ? t('chains.probeEgressToastDesc', { ip: result.gateway_probe.egress_ip })
+                  : result.error || undefined,
             });
           }
           return { ok: result.ok, result };

@@ -939,11 +939,21 @@ func checkNodeOutgoingHopAddressConflict(node *store.Node, chainName string, hop
 		return ""
 	}
 	next := hops[idx+1]
-	if next.HopOrder != hops[idx].HopOrder+1 {
+	if next.HopOrder != hops[idx].HopOrder+1 || !next.IsNode() {
 		return ""
 	}
-	if next.IsNode() && next.TransitFamily == xray.TransitFamilyIPv6 && strings.TrimSpace(node.PublicIPv6) == "" {
-		return fmt.Sprintf("cannot remove public_ipv6 while enabled chain %q uses ipv6 transit from this node", chainName)
+	switch next.TransitFamily {
+	case xray.TransitFamilyIPv6:
+		if strings.TrimSpace(node.PublicIPv6) == "" {
+			return fmt.Sprintf("cannot remove public_ipv6 while enabled chain %q uses ipv6 transit from this node", chainName)
+		}
+	case xray.TransitFamilyIPv6Prefer, xray.TransitFamilyIPv4Prefer:
+		if strings.TrimSpace(node.PublicIPv4) == "" {
+			return fmt.Sprintf("cannot remove public_ipv4 while enabled chain %q uses %s transit from this node", chainName, next.TransitFamily)
+		}
+		if strings.TrimSpace(node.PublicIPv6) == "" {
+			return fmt.Sprintf("cannot remove public_ipv6 while enabled chain %q uses %s transit from this node", chainName, next.TransitFamily)
+		}
 	}
 	return ""
 }
@@ -963,6 +973,13 @@ func checkNodeHopAddressConflict(node *store.Node, chainName string, h store.Cha
 	case xray.TransitFamilyIPv6:
 		if node.PublicIPv6 == "" {
 			return fmt.Sprintf("cannot remove public_ipv6 while enabled chain %q uses ipv6 transit", chainName)
+		}
+	case xray.TransitFamilyIPv6Prefer, xray.TransitFamilyIPv4Prefer:
+		if node.PublicIPv4 == "" {
+			return fmt.Sprintf("cannot remove public_ipv4 while enabled chain %q uses %s transit", chainName, h.TransitFamily)
+		}
+		if node.PublicIPv6 == "" {
+			return fmt.Sprintf("cannot remove public_ipv6 while enabled chain %q uses %s transit", chainName, h.TransitFamily)
 		}
 	case xray.TransitFamilyWG0:
 		if node.WGIP == "" {

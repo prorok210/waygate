@@ -107,12 +107,7 @@ func formatNodes(nodes []NodeSummary) string {
 	const reserveFooter = 64
 
 	for i, n := range nodes {
-		status := "UP"
-		if !n.Reachable {
-			status = "DOWN"
-		} else if !n.XrayUp || !n.TransitOK || !n.IPHealthy {
-			status = "DEGRADED"
-		}
+		status := nodeHealthLabel(n)
 		name := n.Name
 		if name == "" {
 			name = fmt.Sprintf("node-%d", n.NodeID)
@@ -138,7 +133,7 @@ func formatNodes(nodes []NodeSummary) string {
 		)
 		fmt.Fprintf(&entry, "  Xray: <code>%s</code> | Transit: <code>%s</code> | IP: <code>%s</code>",
 			boolStatus(n.XrayUp),
-			boolStatus(n.TransitOK),
+			transitStatus(n.TransitOK, n.TransitDegraded),
 			boolStatus(n.IPHealthy),
 		)
 		if n.LastSeenUnix > 0 {
@@ -246,6 +241,16 @@ func boolStatus(ok bool) string {
 	return "fail"
 }
 
+func transitStatus(ok, degraded bool) string {
+	if !ok {
+		return "fail"
+	}
+	if degraded {
+		return "degraded"
+	}
+	return "ok"
+}
+
 const maxTelegramCaptionRunes = 1024
 
 func formatClusterOverview(ov ClusterOverview) string {
@@ -290,7 +295,7 @@ func nodeHealthLabel(n NodeSummary) string {
 	if !n.Reachable {
 		return "DOWN"
 	}
-	if !n.XrayUp || !n.TransitOK || !n.IPHealthy {
+	if !n.XrayUp || !n.TransitOK || n.TransitDegraded || !n.IPHealthy {
 		return "DEGRADED"
 	}
 	return "UP"

@@ -47,6 +47,12 @@ export const ALERT_METRIC_OPTIONS: readonly AlertMetricOption[] = [
     helper: '1 when chain transit probe fails',
   },
   {
+    value: 'transit_degraded',
+    label: 'Transit Degraded (0/1)',
+    unit: 'flag',
+    helper: '1 when primary transit family fails and fallback is active',
+  },
+  {
     value: 'ip_unhealthy',
     label: 'IP Unhealthy (0/1)',
     unit: 'flag',

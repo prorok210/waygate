@@ -555,6 +555,15 @@ func writeHAProxyBackend(
 		return err
 	}
 
+	proxyFlag := ""
+	if cfg.EffectiveSendProxyV2() {
+		proxyFlag = " send-proxy-v2"
+	}
+
+	if xray.IsPreferTransitFamily(edge.TransitFamily) {
+		return writeHAProxyPreferBackend(b, nodeName, tmpl, edge, proxyFlag)
+	}
+
 	target, err := formatHAProxyTarget(edge.TargetAddr, edge.TargetPort, edge.TransitFamily)
 	if err != nil {
 		return fmt.Errorf("core: haproxy node %q chain %d: %w", nodeName, edge.ChainID, err)
@@ -565,11 +574,52 @@ func writeHAProxyBackend(
 	if tmpl.Balance != "" {
 		fmt.Fprintf(b, "    balance %s\n", tmpl.Balance)
 	}
-	proxyFlag := ""
-	if cfg.EffectiveSendProxyV2() {
-		proxyFlag = " send-proxy-v2"
-	}
 	fmt.Fprintf(b, "    server srv_%s_c%d %s%s\n\n", edge.NextHopName, edge.ChainID, target, proxyFlag)
+	return nil
+}
+
+func writeHAProxyPreferBackend(
+	b *strings.Builder,
+	nodeName string,
+	tmpl HAProxyTemplateOverrides,
+	edge HAProxyEdge,
+	proxyFlag string,
+) error {
+	if err := validateHAProxyToken("backup_target_addr", edge.BackupTargetAddr); err != nil {
+		return err
+	}
+	primaryFamily := xray.PrimaryTransitFamily(edge.TransitFamily)
+	fallbackFamily := xray.FallbackTransitFamily(edge.TransitFamily)
+
+	primaryTarget, err := formatHAProxyTarget(edge.TargetAddr, edge.TargetPort, primaryFamily)
+	if err != nil {
+		return fmt.Errorf("core: haproxy node %q chain %d primary: %w", nodeName, edge.ChainID, err)
+	}
+	backupTarget, err := formatHAProxyTarget(edge.BackupTargetAddr, edge.TargetPort, fallbackFamily)
+	if err != nil {
+		return fmt.Errorf("core: haproxy node %q chain %d backup: %w", nodeName, edge.ChainID, err)
+	}
+
+	primarySuffix := "v4"
+	backupSuffix := "v6"
+	if primaryFamily == xray.TransitFamilyIPv6 {
+		primarySuffix = "v6"
+		backupSuffix = "v4"
+	}
+
+	fmt.Fprintf(b, "backend bk_chain_%d\n", edge.ChainID)
+	b.WriteString("    mode tcp\n")
+	if tmpl.Balance != "" {
+		fmt.Fprintf(b, "    balance %s\n", tmpl.Balance)
+	}
+	if tmpl.OptionRedispatch == nil {
+		b.WriteString("    option redispatch\n")
+	}
+	if tmpl.Retries == nil {
+		b.WriteString("    retries 2\n")
+	}
+	fmt.Fprintf(b, "    server srv_%s_c%d_%s %s check inter 5s fall 2 rise 2%s\n", edge.NextHopName, edge.ChainID, primarySuffix, primaryTarget, proxyFlag)
+	fmt.Fprintf(b, "    server srv_%s_c%d_%s %s check inter 5s fall 2 rise 2 backup%s\n\n", edge.NextHopName, edge.ChainID, backupSuffix, backupTarget, proxyFlag)
 	return nil
 }
 

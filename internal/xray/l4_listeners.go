@@ -79,12 +79,17 @@ func resolveNodeClientGroups(vn validatedNode, chains []validatedChain, nodesByI
 	return groups, nil
 }
 
+const l4FamilyDual = "dual"
+
 func buildClientGroupKey(vn validatedNode, c validatedChain, nodesByID map[int64]validatedNode, wg0Ports map[int]netip.Addr) (clientGroupKey, error) {
 	if c.terminatingIdx == 0 {
 		return clientGroupKey{isL4: false, port: c.cfg.EntryPort}, nil
 	}
 	upstreamVN := nodesByID[c.hops[c.terminatingIdx-1].NodeID]
 	edgeFamily := c.hops[c.terminatingIdx].TransitFamily
+	if IsPreferTransitFamily(edgeFamily) {
+		edgeFamily = l4FamilyDual
+	}
 	targetPort := resolveXrayTargetPort(vn.cfg, c.cfg.EntryPort)
 	if targetPort < 1 || targetPort > 65535 {
 		return clientGroupKey{}, fmt.Errorf("xray: node %q has invalid target port %d", vn.cfg.Name, targetPort)
@@ -234,8 +239,61 @@ func resolveL4GroupSpecs(vn validatedNode, key clientGroupKey, wg0Ports map[int]
 			port:    port,
 			sockopt: mergeClientSockopt(sock, vn.hints),
 		}
+	case l4FamilyDual:
+		return resolveDualL4GroupSpecs(vn, key, wg0Ports)
 	default:
 		return nil, 0, fmt.Errorf("xray: unsupported L4 listener family %q", key.family)
 	}
 	return []inboundListenerSpec{spec}, port, nil
+}
+
+func resolveDualL4GroupSpecs(vn validatedNode, key clientGroupKey, wg0Ports map[int]netip.Addr) ([]inboundListenerSpec, int, error) {
+	port := key.port
+	if wgAddr, hasWG0 := wg0Ports[port]; hasWG0 {
+		v4Listen := "0.0.0.0"
+		if wgAddr.Is4() {
+			v4Listen = strings.TrimSpace(vn.cfg.PublicIPv4)
+			if v4Listen == "" {
+				return nil, 0, fmt.Errorf("xray: node %q requires public_ipv4 to coexist with IPv4 wg0 on port %d", vn.cfg.Name, port)
+			}
+		}
+		v6Listen := "::"
+		if wgAddr.Is6() {
+			v6Listen = strings.TrimSpace(vn.cfg.PublicIPv6)
+			if v6Listen == "" {
+				return nil, 0, fmt.Errorf("xray: node %q requires public_ipv6 to coexist with IPv6 wg0 on port %d", vn.cfg.Name, port)
+			}
+		}
+		var v4Sock *SockoptSettings
+		if key.acceptProxy {
+			v4Sock = &SockoptSettings{AcceptProxyProtocol: true}
+		}
+		v6Sock := &SockoptSettings{V6Only: true, AcceptProxyProtocol: key.acceptProxy}
+		return []inboundListenerSpec{
+			{
+				tag:     l4InboundTag("client-l4-v4", port),
+				listen:  v4Listen,
+				port:    port,
+				sockopt: mergeClientSockopt(v4Sock, vn.hints),
+			},
+			{
+				tag:     l4InboundTag("client-l4-v6", port),
+				listen:  v6Listen,
+				port:    port,
+				sockopt: mergeClientSockopt(v6Sock, vn.hints),
+			},
+		}, port, nil
+	}
+	var sock *SockoptSettings
+	if key.acceptProxy {
+		sock = &SockoptSettings{AcceptProxyProtocol: true}
+	}
+	return []inboundListenerSpec{
+		{
+			tag:     l4InboundTag("client-l4", port),
+			listen:  "::",
+			port:    port,
+			sockopt: mergeClientSockopt(sock, vn.hints),
+		},
+	}, port, nil
 }

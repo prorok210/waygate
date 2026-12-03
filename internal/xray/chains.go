@@ -204,7 +204,7 @@ func ComputeNodeChainRoutingSig(state ClusterState, nodeName string) string {
 }
 
 func appendChainRoutingSig(b *strings.Builder, portKey int, c validatedChain, users []VLESSClient) {
-	target := clientChainTargetTag(c)
+	target := clientChainTarget(c).sigValue()
 	fmt.Fprintf(b, "%d:%d:%s:%s:%d:", portKey, c.cfg.ID, target, c.cfg.EgressMode, c.cfg.GatewayID)
 	if c.cfg.EgressMode == ChainModeGateway && c.cfg.GatewayID <= 0 && len(bytes.TrimSpace(c.cfg.GatewayOutbound)) > 0 {
 		b.WriteString(gatewayOutboundSigHash("egress-sig", c.cfg.GatewayOutbound))
@@ -727,6 +727,10 @@ func normalizeChainTransitFamily(family string) (string, error) {
 		return TransitFamilyIPv4, nil
 	case TransitFamilyIPv6:
 		return TransitFamilyIPv6, nil
+	case TransitFamilyIPv6Prefer:
+		return TransitFamilyIPv6Prefer, nil
+	case TransitFamilyIPv4Prefer:
+		return TransitFamilyIPv4Prefer, nil
 	case TransitFamilyWG0:
 		return TransitFamilyWG0, nil
 	default:
@@ -743,6 +747,10 @@ func validateChainTransitHop(h ChainHopConfig, prevNode *NodeConfig, hopNode Nod
 			return fmt.Errorf("xray: chain %d hop %d missing valid transit_uuid", chainID, h.HopOrder)
 		}
 	}
+	return validateChainTransitFamily(chainID, h, prevNode, hopNode)
+}
+
+func validateChainTransitFamily(chainID int64, h ChainHopConfig, prevNode *NodeConfig, hopNode NodeConfig) error {
 	switch h.TransitFamily {
 	case TransitFamilyIPv4:
 		if hopNode.PublicIPv4 == "" {
@@ -755,9 +763,29 @@ func validateChainTransitHop(h ChainHopConfig, prevNode *NodeConfig, hopNode Nod
 		if prevNode != nil && strings.TrimSpace(prevNode.PublicIPv6) == "" {
 			return fmt.Errorf("xray: chain %d hop %d requires public_ipv6 on preceding node %q for ipv6 transit", chainID, h.HopOrder, prevNode.Name)
 		}
+	case TransitFamilyIPv6Prefer, TransitFamilyIPv4Prefer:
+		return validatePreferTransitAddresses(chainID, h, prevNode, hopNode)
 	case TransitFamilyWG0:
 		if hopNode.WGIP == "" {
 			return fmt.Errorf("xray: chain %d hop %d requires wg_ip on node %q for wg0 transit", chainID, h.HopOrder, hopNode.Name)
+		}
+	}
+	return nil
+}
+
+func validatePreferTransitAddresses(chainID int64, h ChainHopConfig, prevNode *NodeConfig, hopNode NodeConfig) error {
+	if hopNode.PublicIPv4 == "" {
+		return fmt.Errorf("xray: chain %d hop %d requires public_ipv4 on node %q for %s transit", chainID, h.HopOrder, hopNode.Name, h.TransitFamily)
+	}
+	if hopNode.PublicIPv6 == "" {
+		return fmt.Errorf("xray: chain %d hop %d requires public_ipv6 on node %q for %s transit", chainID, h.HopOrder, hopNode.Name, h.TransitFamily)
+	}
+	if prevNode != nil {
+		if strings.TrimSpace(prevNode.PublicIPv4) == "" {
+			return fmt.Errorf("xray: chain %d hop %d requires public_ipv4 on preceding node %q for %s transit", chainID, h.HopOrder, prevNode.Name, h.TransitFamily)
+		}
+		if strings.TrimSpace(prevNode.PublicIPv6) == "" {
+			return fmt.Errorf("xray: chain %d hop %d requires public_ipv6 on preceding node %q for %s transit", chainID, h.HopOrder, prevNode.Name, h.TransitFamily)
 		}
 	}
 	return nil
@@ -863,21 +891,36 @@ func collectTransitEdgesForNode(chains []validatedChain, nodeID int64) []transit
 	return edges
 }
 
-func clientChainTargetTag(c validatedChain) string {
-	return chainHopTargetTag(c, c.terminatingIdx)
+type chainRouteTarget struct {
+	outboundTag string
+	balancerTag string
 }
 
-func chainHopTargetTag(c validatedChain, curHopOrder int) string {
+func (t chainRouteTarget) sigValue() string {
+	if t.balancerTag != "" {
+		return "bal:" + t.balancerTag
+	}
+	return t.outboundTag
+}
+
+func clientChainTarget(c validatedChain) chainRouteTarget {
+	return chainHopTarget(c, c.terminatingIdx)
+}
+
+func chainHopTarget(c validatedChain, curHopOrder int) chainRouteTarget {
 	for i := curHopOrder + 1; i < len(c.hops); i++ {
 		if c.hops[i].Kind == ChainHopKindNode {
-			return fmt.Sprintf("hop-c%d-h%d", c.cfg.ID, c.hops[i].HopOrder)
+			if IsPreferTransitFamily(c.hops[i].TransitFamily) {
+				return chainRouteTarget{balancerTag: fmt.Sprintf("bal-c%d-h%d", c.cfg.ID, c.hops[i].HopOrder)}
+			}
+			return chainRouteTarget{outboundTag: fmt.Sprintf("hop-c%d-h%d", c.cfg.ID, c.hops[i].HopOrder)}
 		}
 	}
 	if c.cfg.EgressMode == ChainModeDirect && curHopOrder < len(c.hops)-1 {
 		last := c.hops[len(c.hops)-1]
-		return fmt.Sprintf("gw-c%d-h%d", c.cfg.ID, last.HopOrder)
+		return chainRouteTarget{outboundTag: fmt.Sprintf("gw-c%d-h%d", c.cfg.ID, last.HopOrder)}
 	}
-	return fmt.Sprintf("egress-c%d", c.cfg.ID)
+	return chainRouteTarget{outboundTag: fmt.Sprintf("egress-c%d", c.cfg.ID)}
 }
 
 func effectiveTransitPort(node NodeConfig) (int, error) {
@@ -1135,6 +1178,7 @@ func buildGraphNodeConfig(state ClusterState, nodeName string) (*Config, error) 
 		inbounds:         []InboundConfig{buildAPIInbound(compiled.defaults.apiPort)},
 		rules:            baseRoutingRules(blockPrivateIPs),
 		seenOutTags:      make(map[string]struct{}),
+		seenBalTags:      make(map[string]struct{}),
 		domainStrategy:   domainStrategy,
 		sniffing:         resolveNodeSniffing(vn, hasFreedomEgress),
 		transitXMux:      resolveTransitXMux(vn, compiled.defaults),
@@ -1161,21 +1205,24 @@ func buildMinimalFailClosedConfig(apiPort int, domainStrategy string) (*Config, 
 }
 
 type graphNodeBuilder struct {
-	state            ClusterState
-	compiled         compiledCluster
-	vn               validatedNode
-	clientGroups     []clientListenerGroup
-	transitEdges     []transitEdge
-	usedPorts        map[int]string
-	bindRegistry     map[int]*transitPortBindState
-	inbounds         []InboundConfig
-	outbounds        []json.RawMessage
-	rules            []RoutingRule
-	seenOutTags      map[string]struct{}
-	domainStrategy   string
-	sniffing         *SniffingConfig
-	transitXMux      *XHTTPXMuxSettings
-	transitKeepAlive int
+	state               ClusterState
+	compiled            compiledCluster
+	vn                  validatedNode
+	clientGroups        []clientListenerGroup
+	transitEdges        []transitEdge
+	usedPorts           map[int]string
+	bindRegistry        map[int]*transitPortBindState
+	inbounds            []InboundConfig
+	outbounds           []json.RawMessage
+	balancers           []BalancerConfig
+	observatorySubjects []string
+	rules               []RoutingRule
+	seenOutTags         map[string]struct{}
+	seenBalTags         map[string]struct{}
+	domainStrategy      string
+	sniffing            *SniffingConfig
+	transitXMux         *XHTTPXMuxSettings
+	transitKeepAlive    int
 }
 
 func (b *graphNodeBuilder) registerPortBind(tag, listen string, port int, v6Only bool) error {
@@ -1229,7 +1276,34 @@ func (b *graphNodeBuilder) build() (*Config, error) {
 		Network:     "tcp,udp",
 		OutboundTag: "block",
 	})
-	return assembleConfig(b.inbounds, b.outbounds, b.rules, b.domainStrategy), nil
+	cfg := assembleConfig(b.inbounds, b.outbounds, b.rules, b.domainStrategy)
+	if len(b.balancers) > 0 {
+		sort.Slice(b.balancers, func(i, j int) bool {
+			return b.balancers[i].Tag < b.balancers[j].Tag
+		})
+		cfg.Routing.Balancers = b.balancers
+		cfg.Observatory = buildObservatoryConfig(b.observatorySubjects)
+	}
+	return cfg, nil
+}
+
+func buildObservatoryConfig(rawSubjects []string) *ObservatoryConfig {
+	seen := make(map[string]struct{}, len(rawSubjects))
+	subjects := make([]string, 0, len(rawSubjects))
+	for _, s := range rawSubjects {
+		if _, dup := seen[s]; dup {
+			continue
+		}
+		seen[s] = struct{}{}
+		subjects = append(subjects, s)
+	}
+	sort.Strings(subjects)
+	return &ObservatoryConfig{
+		SubjectSelector:   subjects,
+		ProbeURL:          DefaultObservatoryProbeURL,
+		ProbeInterval:     DefaultObservatoryProbeInterval,
+		EnableConcurrency: true,
+	}
 }
 
 func (b *graphNodeBuilder) prepareRealityAndTransitPorts(transitPort int, needV4Transit, needV6Transit bool) (string, error) {
@@ -1359,10 +1433,12 @@ func (b *graphNodeBuilder) appendClientSections(realityDest string, transitPort 
 
 func (b *graphNodeBuilder) appendClientPortRoutingRules(chainsOnPort []validatedChain, clientTags []string) {
 	if len(chainsOnPort) == 1 {
+		target := clientChainTarget(chainsOnPort[0])
 		b.rules = append(b.rules, RoutingRule{
 			Type:        "field",
 			InboundTag:  append([]string(nil), clientTags...),
-			OutboundTag: clientChainTargetTag(chainsOnPort[0]),
+			OutboundTag: target.outboundTag,
+			BalancerTag: target.balancerTag,
 		})
 		return
 	}
@@ -1378,17 +1454,21 @@ func (b *graphNodeBuilder) appendClientPortRoutingRules(chainsOnPort []validated
 		for i, u := range users {
 			emails[i] = u.Email
 		}
+		target := clientChainTarget(c)
 		b.rules = append(b.rules, RoutingRule{
 			Type:        "field",
 			InboundTag:  append([]string(nil), clientTags...),
 			User:        emails,
-			OutboundTag: clientChainTargetTag(c),
+			OutboundTag: target.outboundTag,
+			BalancerTag: target.balancerTag,
 		})
 	}
+	primaryTarget := clientChainTarget(chainsOnPort[0])
 	b.rules = append(b.rules, RoutingRule{
 		Type:        "field",
 		InboundTag:  append([]string(nil), clientTags...),
-		OutboundTag: clientChainTargetTag(chainsOnPort[0]),
+		OutboundTag: primaryTarget.outboundTag,
+		BalancerTag: primaryTarget.balancerTag,
 	})
 }
 
@@ -1457,12 +1537,13 @@ func (b *graphNodeBuilder) appendTransitSections(realityDest string, transitPort
 			return err
 		}
 		userEmail := fmt.Sprintf("transit-c%d-h%d", edge.chain.cfg.ID, edge.hop.HopOrder)
-		outTag := chainHopTargetTag(edge.chain, edge.hop.HopOrder)
+		target := chainHopTarget(edge.chain, edge.hop.HopOrder)
 		b.rules = append(b.rules, RoutingRule{
 			Type:        "field",
 			InboundTag:  append([]string(nil), transitTags...),
 			User:        []string{userEmail},
-			OutboundTag: outTag,
+			OutboundTag: target.outboundTag,
+			BalancerTag: target.balancerTag,
 		})
 	}
 	return nil
@@ -1474,6 +1555,15 @@ func (b *graphNodeBuilder) appendOutboundUnique(tag string, raw json.RawMessage)
 	}
 	b.seenOutTags[tag] = struct{}{}
 	b.outbounds = append(b.outbounds, raw)
+	return nil
+}
+
+func (b *graphNodeBuilder) appendBalancerUnique(bal BalancerConfig) error {
+	if _, exists := b.seenBalTags[bal.Tag]; exists {
+		return fmt.Errorf("xray: duplicate balancer tag %q on node %q", bal.Tag, b.vn.cfg.Name)
+	}
+	b.seenBalTags[bal.Tag] = struct{}{}
+	b.balancers = append(b.balancers, bal)
 	return nil
 }
 
@@ -1537,6 +1627,9 @@ func (b *graphNodeBuilder) appendChainTargetOutbound(c validatedChain, curHopOrd
 	if nextIdx < len(c.hops) {
 		nextHop := c.hops[nextIdx]
 		nextVN := b.compiled.nodesByID[nextHop.NodeID]
+		if IsPreferTransitFamily(nextHop.TransitFamily) {
+			return b.appendPreferNextHopOutbounds(c.cfg.ID, nextHop, nextVN, lastGWTag)
+		}
 		tag := fmt.Sprintf("hop-c%d-h%d", c.cfg.ID, nextHop.HopOrder)
 		raw, err := b.buildNextHopOutbound(tag, nextHop, nextVN, lastGWTag)
 		if err != nil {
@@ -1547,59 +1640,107 @@ func (b *graphNodeBuilder) appendChainTargetOutbound(c validatedChain, curHopOrd
 	return b.appendChainEgressOutbound(c, lastGWTag)
 }
 
+func transitFamilyTagSuffix(concreteFamily string) string {
+	if concreteFamily == TransitFamilyIPv6 {
+		return "v6"
+	}
+	return "v4"
+}
+
+func (b *graphNodeBuilder) appendPreferNextHopOutbounds(chainID int64, nextHop ChainHopConfig, nextVN validatedNode, dialerTag string) error {
+	primaryFam := PrimaryTransitFamily(nextHop.TransitFamily)
+	fallbackFam := FallbackTransitFamily(nextHop.TransitFamily)
+	primaryTag := fmt.Sprintf("hop-c%d-h%d-%s", chainID, nextHop.HopOrder, transitFamilyTagSuffix(primaryFam))
+	fallbackTag := fmt.Sprintf("hop-c%d-h%d-%s", chainID, nextHop.HopOrder, transitFamilyTagSuffix(fallbackFam))
+
+	primaryRaw, err := b.buildPublicNextHopOutbound(primaryTag, nextHop, nextVN, primaryFam, dialerTag)
+	if err != nil {
+		return err
+	}
+	fallbackRaw, err := b.buildPublicNextHopOutbound(fallbackTag, nextHop, nextVN, fallbackFam, dialerTag)
+	if err != nil {
+		return err
+	}
+	if err := b.appendOutboundUnique(primaryTag, primaryRaw); err != nil {
+		return err
+	}
+	if err := b.appendOutboundUnique(fallbackTag, fallbackRaw); err != nil {
+		return err
+	}
+	balTag := fmt.Sprintf("bal-c%d-h%d", chainID, nextHop.HopOrder)
+	if err := b.appendBalancerUnique(BalancerConfig{
+		Tag:         balTag,
+		Selector:    []string{primaryTag},
+		Strategy:    &BalancerStrategyConfig{Type: "leastPing"},
+		FallbackTag: fallbackTag,
+	}); err != nil {
+		return err
+	}
+	b.observatorySubjects = append(b.observatorySubjects, primaryTag)
+	return nil
+}
+
 func (b *graphNodeBuilder) buildNextHopOutbound(tag string, nextHop ChainHopConfig, nextVN validatedNode, dialerTag string) (json.RawMessage, error) {
+	switch nextHop.TransitFamily {
+	case TransitFamilyIPv4, TransitFamilyIPv6:
+		return b.buildPublicNextHopOutbound(tag, nextHop, nextVN, nextHop.TransitFamily, dialerTag)
+	case TransitFamilyWG0:
+		if dialerTag != "" {
+			return nil, errors.New("xray: wg0 transit cannot use dialerProxy")
+		}
+		nextPort, err := effectiveTransitPort(nextVN.cfg)
+		if err != nil {
+			return nil, err
+		}
+		td := b.compiled.defaults
+		return marshalWG0TransitOutbound(
+			tag, nextVN.cfg.WGIP, nextPort, nextHop.TransitUUID,
+			td.xhttpMode, td.xhttpPath, td.xPadding, b.transitXMux, b.transitKeepAlive,
+		)
+	default:
+		return nil, fmt.Errorf("xray: invalid transit_family %q", nextHop.TransitFamily)
+	}
+}
+
+func (b *graphNodeBuilder) buildPublicNextHopOutbound(tag string, nextHop ChainHopConfig, nextVN validatedNode, concreteFamily, dialerTag string) (json.RawMessage, error) {
 	nextNode := nextVN.cfg
 	nextPort, err := effectiveTransitPort(nextNode)
 	if err != nil {
 		return nil, err
 	}
 	td := b.compiled.defaults
-
-	switch nextHop.TransitFamily {
-	case TransitFamilyIPv4, TransitFamilyIPv6:
-		if err := ValidateSNI(nextNode.RealitySNI); err != nil {
-			return nil, fmt.Errorf("xray: next hop node %q: %w", nextNode.Name, err)
-		}
-		if strings.TrimSpace(nextNode.RealityPublicKey) == "" {
-			return nil, fmt.Errorf("xray: next hop node %q missing reality_public_key", nextNode.Name)
-		}
-		if err := validateShortID(nextNode.RealityShortID); err != nil {
-			return nil, fmt.Errorf("xray: next hop node %q: %w", nextNode.Name, err)
-		}
-		addr := nextNode.PublicIPv4
-		if nextHop.TransitFamily == TransitFamilyIPv6 {
-			addr = nextNode.PublicIPv6
-		}
-		fp := b.vn.fingerprint
-		if fp == "" {
-			fp = nextVN.fingerprint
-		}
-		if fp == "" {
-			fp = td.fp
-		}
-		spx := b.vn.spiderX
-		if spx == "" {
-			spx = nextVN.spiderX
-		}
-		if spx == "" {
-			spx = td.spiderX
-		}
-		return marshalTransitOutbound(
-			tag, addr, nextPort, nextHop.TransitUUID, nextVN.transitTransport,
-			fp, spx, nextNode.RealitySNI, nextNode.RealityPublicKey, nextNode.RealityShortID,
-			td.xhttpMode, td.xhttpPath, td.xPadding, b.transitXMux, dialerTag, b.transitKeepAlive,
-		)
-	case TransitFamilyWG0:
-		if dialerTag != "" {
-			return nil, errors.New("xray: wg0 transit cannot use dialerProxy")
-		}
-		return marshalWG0TransitOutbound(
-			tag, nextNode.WGIP, nextPort, nextHop.TransitUUID,
-			td.xhttpMode, td.xhttpPath, td.xPadding, b.transitXMux, b.transitKeepAlive,
-		)
-	default:
-		return nil, fmt.Errorf("xray: invalid transit_family %q", nextHop.TransitFamily)
+	if err := ValidateSNI(nextNode.RealitySNI); err != nil {
+		return nil, fmt.Errorf("xray: next hop node %q: %w", nextNode.Name, err)
 	}
+	if strings.TrimSpace(nextNode.RealityPublicKey) == "" {
+		return nil, fmt.Errorf("xray: next hop node %q missing reality_public_key", nextNode.Name)
+	}
+	if err := validateShortID(nextNode.RealityShortID); err != nil {
+		return nil, fmt.Errorf("xray: next hop node %q: %w", nextNode.Name, err)
+	}
+	addr := nextNode.PublicIPv4
+	if concreteFamily == TransitFamilyIPv6 {
+		addr = nextNode.PublicIPv6
+	}
+	fp := b.vn.fingerprint
+	if fp == "" {
+		fp = nextVN.fingerprint
+	}
+	if fp == "" {
+		fp = td.fp
+	}
+	spx := b.vn.spiderX
+	if spx == "" {
+		spx = nextVN.spiderX
+	}
+	if spx == "" {
+		spx = td.spiderX
+	}
+	return marshalTransitOutbound(
+		tag, addr, nextPort, nextHop.TransitUUID, nextVN.transitTransport,
+		fp, spx, nextNode.RealitySNI, nextNode.RealityPublicKey, nextNode.RealityShortID,
+		td.xhttpMode, td.xhttpPath, td.xPadding, b.transitXMux, dialerTag, b.transitKeepAlive,
+	)
 }
 
 func inspectTransitFamilies(edges []transitEdge) (needV4, needV6, needWG0 bool) {
@@ -1608,6 +1749,9 @@ func inspectTransitFamilies(edges []transitEdge) (needV4, needV6, needWG0 bool) 
 		case TransitFamilyIPv4:
 			needV4 = true
 		case TransitFamilyIPv6:
+			needV6 = true
+		case TransitFamilyIPv6Prefer, TransitFamilyIPv4Prefer:
+			needV4 = true
 			needV6 = true
 		case TransitFamilyWG0:
 			needWG0 = true

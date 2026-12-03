@@ -100,7 +100,7 @@ export function evaluateFleetNodeStatus(
     };
   }
 
-  if (effectiveError.length > 0) {
+  if (effectiveError.length > 0 || metric?.transit_degraded) {
     return {
       node,
       metric,
@@ -108,7 +108,7 @@ export function evaluateFleetNodeStatus(
       healthState: 'degraded',
       needsAttention: true,
       isHealthyOnline: false,
-      effectiveError,
+      effectiveError: effectiveError || metric?.transit_detail || 'Primary transit failed (fallback active)',
       severityRank: 1,
     };
   }

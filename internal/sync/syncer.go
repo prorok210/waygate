@@ -1434,30 +1434,32 @@ func (s *ClusterSyncer) FetchNodeSnapshot(ctx context.Context, target metrics.No
 		onlineIPs = extractUserOnlineIPs(mresp.UserOnlineIPs, ts)
 	}
 
-	transitOK, err := s.evaluateSnapshotTransitOK(ctx, node, health, client)
+	transitEval, err := s.evaluateSnapshotTransitStatus(ctx, node, health, client)
 	if err != nil {
 		return metrics.NodeSnapshot{}, err
 	}
 
 	return metrics.NodeSnapshot{
-		NodeID:         node.ID,
-		NodeName:       node.Name,
-		Timestamp:      ts,
-		Reachable:      true,
-		XrayUp:         healthCoreRunning(health, spec.Type),
-		TransitOK:      transitOK,
-		IPHealthy:      s.evaluateIPHealthy(ctx, node),
-		ActiveUsers:    activeUsers,
-		CPUPct:         mresp.System.CPUPct,
-		MemUsedBytes:   mresp.System.MemUsedBytes,
-		MemTotalBytes:  mresp.System.MemTotalBytes,
-		NetRxBps:       mresp.System.NetRxBps,
-		NetTxBps:       mresp.System.NetTxBps,
-		DiskUsedPct:    mresp.System.DiskUsedPct,
-		Load1:          mresp.System.Load1,
-		CertExpiryDays: resolveCertExpiryDays(health, s.clientFactory, now),
-		UserTraffic:    traffic,
-		UserOnlineIPs:  onlineIPs,
+		NodeID:          node.ID,
+		NodeName:        node.Name,
+		Timestamp:       ts,
+		Reachable:       true,
+		XrayUp:          healthCoreRunning(health, spec.Type),
+		TransitOK:       transitEval.ok,
+		TransitDegraded: transitEval.degraded,
+		TransitDetail:   transitEval.detail,
+		IPHealthy:       s.evaluateIPHealthy(ctx, node),
+		ActiveUsers:     activeUsers,
+		CPUPct:          mresp.System.CPUPct,
+		MemUsedBytes:    mresp.System.MemUsedBytes,
+		MemTotalBytes:   mresp.System.MemTotalBytes,
+		NetRxBps:        mresp.System.NetRxBps,
+		NetTxBps:        mresp.System.NetTxBps,
+		DiskUsedPct:     mresp.System.DiskUsedPct,
+		Load1:           mresp.System.Load1,
+		CertExpiryDays:  resolveCertExpiryDays(health, s.clientFactory, now),
+		UserTraffic:     traffic,
+		UserOnlineIPs:   onlineIPs,
 	}, nil
 }
 
@@ -1714,48 +1716,58 @@ func (s *ClusterSyncer) withAgentTimeout(ctx context.Context) (context.Context, 
 }
 
 type transitProbeTarget struct {
-	IP          string
-	Port        int
-	SNI         string
-	Mode        string
-	DialerChain []json.RawMessage
+	IP             string
+	Port           int
+	SNI            string
+	Mode           string
+	DialerChain    []json.RawMessage
+	Fallback       *transitProbeTarget
+	PrimaryFamily  string
+	FallbackFamily string
+	TargetNodeName string
 }
 
-func (s *ClusterSyncer) evaluateSnapshotTransitOK(ctx context.Context, node *store.Node, health *proto.HealthResponse, client AgentClient) (bool, error) {
+type transitEvalResult struct {
+	ok       bool
+	degraded bool
+	detail   string
+}
+
+func (s *ClusterSyncer) evaluateSnapshotTransitStatus(ctx context.Context, node *store.Node, health *proto.HealthResponse, client AgentClient) (transitEvalResult, error) {
 	chains, err := s.store.ListChains(ctx)
 	if err != nil {
-		return false, fmt.Errorf("sync: list chains for snapshot: %w", err)
+		return transitEvalResult{}, fmt.Errorf("sync: list chains for snapshot: %w", err)
 	}
-	return s.evaluateGraphTransitOK(ctx, node, health, chains, client)
+	return s.evaluateGraphTransitStatus(ctx, node, health, chains, client)
 }
 
-func (s *ClusterSyncer) evaluateGraphTransitOK(
+func (s *ClusterSyncer) evaluateGraphTransitStatus(
 	ctx context.Context,
 	node *store.Node,
 	health *proto.HealthResponse,
 	chains []store.Chain,
 	client AgentClient,
-) (bool, error) {
+) (transitEvalResult, error) {
 	if health == nil || !healthCoreRunning(health, node.CoreType) {
-		return false, nil
+		return transitEvalResult{}, nil
 	}
 	allNodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
 	if err != nil {
-		return false, fmt.Errorf("sync: list nodes for transit check: %w", err)
+		return transitEvalResult{}, fmt.Errorf("sync: list nodes for transit check: %w", err)
 	}
 	if !checkGraphNodeInboundsForCore(node, chains, allNodes, health.ActiveInbounds) {
-		return false, nil
+		return transitEvalResult{}, nil
 	}
 
 	var resolveDialer dialerOutboundResolver
 	if nodeHasGatewayHopBetweenNodes(node.ID, chains) {
 		gateways, err := s.store.ListExternalGateways(ctx)
 		if err != nil {
-			return false, fmt.Errorf("sync: list external gateways for transit check: %w", err)
+			return transitEvalResult{}, fmt.Errorf("sync: list external gateways for transit check: %w", err)
 		}
 		nodeConfigs, _, err := s.buildClusterNodeConfigs(allNodes, false, 0)
 		if err != nil {
-			return false, err
+			return transitEvalResult{}, err
 		}
 		clusterIPs := xray.CollectClusterIPs(nodeConfigs)
 		gwByID := make(map[int64]store.ExternalGateway, len(gateways))
@@ -1771,16 +1783,16 @@ func (s *ClusterSyncer) evaluateGraphTransitOK(
 
 	targets, ok := collectGraphOutgoingProbeTargetsWithDialers(node.ID, chains, allNodes, resolveDialer)
 	if !ok {
-		return false, nil
+		return transitEvalResult{}, nil
 	}
 	if len(targets) == 0 {
-		return true, nil
+		return transitEvalResult{ok: true}, nil
 	}
 	prober, hasProber := client.(TransitProbeClient)
 	if !hasProber {
-		return true, nil
+		return transitEvalResult{ok: true}, nil
 	}
-	return s.runTransitTargetProbes(ctx, prober, targets), nil
+	return s.runTransitTargetProbesDetailed(ctx, prober, targets), nil
 }
 
 func checkGraphNodeInboundsForCore(node *store.Node, chains []store.Chain, allNodes []store.Node, activeInbounds []string) bool {
@@ -1894,6 +1906,17 @@ func hasL4ClientInboundForHop(activeInbounds []string, node store.Node, entryPor
 		prefix = "client-l4-v6"
 	case "", xray.TransitFamilyIPv4:
 		prefix = "client-l4-v4"
+	case xray.TransitFamilyIPv6Prefer, xray.TransitFamilyIPv4Prefer:
+		dualTag := "client-l4"
+		v4Tag := "client-l4-v4"
+		v6Tag := "client-l4-v6"
+		if targetPort != xray.DefaultPublicPort {
+			dualTag = fmt.Sprintf("client-l4-p%d", targetPort)
+			v4Tag = fmt.Sprintf("client-l4-v4-p%d", targetPort)
+			v6Tag = fmt.Sprintf("client-l4-v6-p%d", targetPort)
+		}
+		return slices.Contains(activeInbounds, dualTag) ||
+			(slices.Contains(activeInbounds, v4Tag) && slices.Contains(activeInbounds, v6Tag))
 	default:
 		return false
 	}
@@ -1924,6 +1947,9 @@ func hasTransitInboundForFamily(activeInbounds []string, family string) bool {
 		return slices.Contains(activeInbounds, "transit") || slices.Contains(activeInbounds, "transit-v4")
 	case xray.TransitFamilyIPv6:
 		return slices.Contains(activeInbounds, "transit") || slices.Contains(activeInbounds, "transit-v6")
+	case xray.TransitFamilyIPv6Prefer, xray.TransitFamilyIPv4Prefer:
+		return slices.Contains(activeInbounds, "transit") ||
+			(slices.Contains(activeInbounds, "transit-v4") && slices.Contains(activeInbounds, "transit-v6"))
 	case xray.TransitFamilyWG0:
 		return slices.Contains(activeInbounds, "transit-wg")
 	default:
@@ -2107,8 +2133,14 @@ func resolveOutgoingEdgeTarget(
 		if len(gwHops) > 0 {
 			return transitProbeTarget{}, false, false
 		}
+		if xray.IsPreferTransitFamily(fam) {
+			return buildPreferL4PassthroughProbeTarget(entryPort, nextNode, fam)
+		}
 		target, ok := buildL4PassthroughProbeTarget(entryPort, nextNode, fam)
 		return target, ok, ok
+	}
+	if xray.IsPreferTransitFamily(fam) {
+		return buildPreferHopProbeTarget(chainID, nextNode, fam, gwHops, resolveDialer)
 	}
 	target, needProbe, ok := buildHopProbeTarget(nextNode, fam)
 	if !ok || !needProbe {
@@ -2122,6 +2154,50 @@ func resolveOutgoingEdgeTarget(
 		target.DialerChain = dialers
 	}
 	return target, true, true
+}
+
+func buildPreferL4PassthroughProbeTarget(entryPort int, nextNode store.Node, fam string) (transitProbeTarget, bool, bool) {
+	primaryFam := xray.PrimaryTransitFamily(fam)
+	fallbackFam := xray.FallbackTransitFamily(fam)
+	primary, ok1 := buildL4PassthroughProbeTarget(entryPort, nextNode, primaryFam)
+	fallback, ok2 := buildL4PassthroughProbeTarget(entryPort, nextNode, fallbackFam)
+	if !ok1 || !ok2 {
+		return transitProbeTarget{}, false, false
+	}
+	primary.Fallback = &fallback
+	primary.PrimaryFamily = primaryFam
+	primary.FallbackFamily = fallbackFam
+	primary.TargetNodeName = nextNode.Name
+	return primary, true, true
+}
+
+func buildPreferHopProbeTarget(
+	chainID int64,
+	nextNode store.Node,
+	fam string,
+	gwHops []store.ChainHop,
+	resolveDialer dialerOutboundResolver,
+) (transitProbeTarget, bool, bool) {
+	primaryFam := xray.PrimaryTransitFamily(fam)
+	fallbackFam := xray.FallbackTransitFamily(fam)
+	primary, need1, ok1 := buildHopProbeTarget(nextNode, primaryFam)
+	fallback, need2, ok2 := buildHopProbeTarget(nextNode, fallbackFam)
+	if !ok1 || !ok2 || !need1 || !need2 {
+		return transitProbeTarget{}, false, false
+	}
+	if len(gwHops) > 0 {
+		dialers, err := resolveHopDialerChain(chainID, gwHops, resolveDialer)
+		if err != nil {
+			return transitProbeTarget{}, false, false
+		}
+		primary.DialerChain = dialers
+		fallback.DialerChain = dialers
+	}
+	primary.Fallback = &fallback
+	primary.PrimaryFamily = primaryFam
+	primary.FallbackFamily = fallbackFam
+	primary.TargetNodeName = nextNode.Name
+	return primary, true, true
 }
 
 func buildL4PassthroughProbeTarget(entryPort int, nextNode store.Node, family string) (transitProbeTarget, bool) {
@@ -2242,38 +2318,103 @@ func buildTransitProbeRequest(t transitProbeTarget, timeoutSec int) proto.ProbeT
 }
 
 func (s *ClusterSyncer) runTransitTargetProbes(ctx context.Context, prober TransitProbeClient, targets []transitProbeTarget) bool {
+	return s.runTransitTargetProbesDetailed(ctx, prober, targets).ok
+}
+
+func (s *ClusterSyncer) runTransitTargetProbesDetailed(ctx context.Context, prober TransitProbeClient, targets []transitProbeTarget) transitEvalResult {
 	if ctx.Err() != nil {
-		return false
+		return transitEvalResult{}
 	}
 	timeoutSec, rpcTimeout := s.transitProbeBudget(ctx)
 	if rpcTimeout <= 0 {
-		return false
+		return transitEvalResult{}
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, rpcTimeout)
 	defer cancel()
 
 	if len(targets) == 1 {
-		resp, err := prober.ProbeTransit(probeCtx, buildTransitProbeRequest(targets[0], timeoutSec))
-		return err == nil && resp != nil && resp.OK && ctx.Err() == nil
+		ok, degraded, detail := s.probeTransitTargetWithFallback(probeCtx, prober, targets[0], timeoutSec, rpcTimeout)
+		if !ok || ctx.Err() != nil {
+			return transitEvalResult{}
+		}
+		return transitEvalResult{ok: true, degraded: degraded, detail: sanitizeSyncText(detail)}
 	}
 
 	var (
-		wg     sync.WaitGroup
-		failed atomic.Bool
+		wg              sync.WaitGroup
+		failed          atomic.Bool
+		degradedMu      sync.Mutex
+		degradedDetails []string
 	)
 	for _, tgt := range targets {
 		wg.Add(1)
 		go func(t transitProbeTarget) {
 			defer wg.Done()
-			resp, err := prober.ProbeTransit(probeCtx, buildTransitProbeRequest(t, timeoutSec))
-			if err != nil || resp == nil || !resp.OK {
+			ok, degraded, detail := s.probeTransitTargetWithFallback(probeCtx, prober, t, timeoutSec, rpcTimeout)
+			if !ok {
 				failed.Store(true)
 				cancel()
+				return
+			}
+			if degraded && detail != "" {
+				degradedMu.Lock()
+				degradedDetails = append(degradedDetails, detail)
+				degradedMu.Unlock()
 			}
 		}(tgt)
 	}
 	wg.Wait()
-	return !failed.Load() && ctx.Err() == nil
+	if failed.Load() || ctx.Err() != nil {
+		return transitEvalResult{}
+	}
+	if len(degradedDetails) > 0 {
+		sort.Strings(degradedDetails)
+		return transitEvalResult{
+			ok:       true,
+			degraded: true,
+			detail:   sanitizeSyncText(strings.Join(degradedDetails, "; ")),
+		}
+	}
+	return transitEvalResult{ok: true}
+}
+
+func (s *ClusterSyncer) probeTransitTargetWithFallback(
+	probeCtx context.Context,
+	prober TransitProbeClient,
+	t transitProbeTarget,
+	timeoutSec int,
+	rpcTimeout time.Duration,
+) (ok bool, degraded bool, detail string) {
+	if t.Fallback == nil {
+		resp, err := prober.ProbeTransit(probeCtx, buildTransitProbeRequest(t, timeoutSec))
+		return err == nil && resp != nil && resp.OK, false, ""
+	}
+
+	primaryTimeoutSec := max(1, timeoutSec/2)
+	primaryRPCTimeout := rpcTimeout / 2
+	if primaryRPCTimeout <= 0 {
+		primaryRPCTimeout = rpcTimeout
+	}
+	primaryCtx, primaryCancel := context.WithTimeout(probeCtx, primaryRPCTimeout)
+	resp, err := prober.ProbeTransit(primaryCtx, buildTransitProbeRequest(t, primaryTimeoutSec))
+	primaryCancel()
+	if err == nil && resp != nil && resp.OK {
+		return true, false, ""
+	}
+	if probeCtx.Err() != nil {
+		return false, false, ""
+	}
+
+	fallbackTimeoutSec, _ := s.transitProbeBudget(probeCtx)
+	fbResp, fbErr := prober.ProbeTransit(probeCtx, buildTransitProbeRequest(*t.Fallback, fallbackTimeoutSec))
+	if fbErr != nil || fbResp == nil || !fbResp.OK {
+		return false, false, ""
+	}
+	targetName := strings.TrimSpace(t.TargetNodeName)
+	if targetName == "" {
+		targetName = t.IP
+	}
+	return true, true, fmt.Sprintf("primary %s transit failed to %s; using fallback %s", t.PrimaryFamily, targetName, t.FallbackFamily)
 }
 
 // transitProbeBudget derives a single deadline-aware probe TimeoutSec (reserving

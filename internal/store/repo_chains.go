@@ -228,10 +228,12 @@ func normalizeTransitFamily(family string) (string, error) {
 	if family == "" {
 		return "ipv4", nil
 	}
-	if family != "ipv4" && family != "ipv6" && family != "wg0" {
-		return "", fmt.Errorf("%w: transit_family must be 'ipv4', 'ipv6', or 'wg0'", ErrInvalidInput)
+	switch family {
+	case "ipv4", "ipv6", "ipv6_prefer", "ipv4_prefer", "wg0":
+		return family, nil
+	default:
+		return "", fmt.Errorf("%w: transit_family must be 'ipv4', 'ipv6', 'ipv6_prefer', 'ipv4_prefer', or 'wg0'", ErrInvalidInput)
 	}
-	return family, nil
 }
 
 func validateChainEgress(mode string, gatewayID *int64) error {

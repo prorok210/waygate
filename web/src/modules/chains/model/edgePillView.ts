@@ -197,8 +197,12 @@ export function getEdgePillView(
   }
 
   if (hopState === 'degraded') {
+    const famLabel =
+      (hopProbe.degraded || hopProbe.status === 'degraded') && hopProbe.active_family
+        ? `${family} → ${hopProbe.active_family}`
+        : family;
     return {
-      label: `${family} · ${hopProbe.rtt_ms} ms ⚠`,
+      label: `${famLabel} · ${hopProbe.rtt_ms} ms ⚠`,
       strokeColor: 'var(--color-warn)',
       dashed: false,
       pillClass: 'border-warn/50 text-warn',

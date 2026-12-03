@@ -197,7 +197,13 @@ export function resolveCanvasEdgeView(params: {
     return makeEdgeView(edgeIndex, 'skipped-wg0', attr, labels.skippedRelay);
   }
   if (hopState === 'degraded') {
-    return makeEdgeView(edgeIndex, 'degraded', attr, `${family} · ${hopProbe.rtt_ms} ms ⚠`);
+    const famLabel =
+      (hopProbe.degraded || hopProbe.status === 'degraded') && hopProbe.active_family
+        ? `${family} → ${hopProbe.active_family}`
+        : family;
+    return makeEdgeView(edgeIndex, 'degraded', attr, `${famLabel} · ${hopProbe.rtt_ms} ms ⚠`, {
+      errorText: hopProbe.error || null,
+    });
   }
   return makeEdgeView(edgeIndex, 'ok', attr, `${family} · ${hopProbe.rtt_ms} ms ✓`);
 }

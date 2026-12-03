@@ -535,3 +535,70 @@ func TestChainWriteHandlersUseDetachedContextPostCommit(t *testing.T) {
 	require.Len(t, dto.Hops, 1)
 	assert.Equal(t, "chain-entry", dto.Hops[0].NodeName, "post-commit nodeNameMap must still hydrate DTO when request ctx canceled")
 }
+
+func TestPreferTransitFamilyAPIAndNodeIPRemovalConflict(t *testing.T) {
+	mockChains := NewMockChainService(t)
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.Chains = mockChains
+	})
+	sess := env.fastLogin(t)
+	ctx := context.Background()
+
+	n1 := &store.Node{
+		Name:       "pref-entry",
+		AgentAddr:  "10.250.0.91:9223",
+		PublicIPv4: "192.0.2.91",
+		PublicIPv6: "2001:db8::91",
+		RealitySNI: "pref-entry.example.com",
+		Enabled:    true,
+	}
+	n2 := &store.Node{
+		Name:       "pref-exit",
+		AgentAddr:  "10.250.0.92:9223",
+		PublicIPv4: "198.51.100.92",
+		PublicIPv6: "2001:db8::92",
+		RealitySNI: "pref-exit.example.com",
+		Enabled:    true,
+	}
+	require.NoError(t, env.st.CreateNode(ctx, n1))
+	require.NoError(t, env.st.CreateNode(ctx, n2))
+
+	mockChains.EXPECT().CreateChain(mock.Anything, "admin", mock.AnythingOfType("*store.Chain")).
+		RunAndReturn(func(c context.Context, _ string, ch *store.Chain) (*store.Chain, error) {
+			ch.Hops[1].TransitUUID = "11111111-1111-4111-8111-111111111111"
+			require.NoError(t, env.st.CreateChain(c, ch))
+			return ch, nil
+		}).Once()
+
+	rec := env.doReq(http.MethodPost, "/api/v1/chains", map[string]any{
+		"name":       "prefer-chain",
+		"entry_port": 443,
+		"hops": []map[string]any{
+			{"hop_order": 0, "node_id": n1.ID, "transit_family": "ipv4"},
+			{"hop_order": 1, "node_id": n2.ID, "transit_family": "ipv6_prefer"},
+		},
+	}, sess)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+
+	var created ChainDTO
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
+	require.Len(t, created.Hops, 2)
+	assert.Equal(t, xray.TransitFamilyIPv6Prefer, created.Hops[1].TransitFamily)
+
+	// Removing either public_ipv4 or public_ipv6 on source or target node fails closed with 409 Conflict.
+	for _, tc := range []struct {
+		name   string
+		nodeID int64
+		body   map[string]any
+	}{
+		{"target remove ipv6", n2.ID, map[string]any{"public_ipv6": ""}},
+		{"target remove ipv4", n2.ID, map[string]any{"public_ipv4": ""}},
+		{"source remove ipv6", n1.ID, map[string]any{"public_ipv6": ""}},
+		{"source remove ipv4", n1.ID, map[string]any{"public_ipv4": ""}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			patchRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(tc.nodeID, 10), tc.body, sess)
+			assert.Equal(t, http.StatusConflict, patchRec.Code, "body=%s", patchRec.Body.String())
+		})
+	}
+}

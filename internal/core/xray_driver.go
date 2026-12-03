@@ -859,15 +859,52 @@ func validateManagedInboundAccountsPreserved(tmplInb map[string]any, managedInb 
 
 func mergeXrayTemplateObjects(tmplObj, managedObj map[string]any, _ *xray.Config) map[string]any {
 	out := cloneJSONMap(tmplObj)
-	// Always ensure core telemetry/api/policy are present if omitted, and merge managed inbounds/outbounds/routing.
+	// Always ensure core telemetry/api/policy are present if omitted, and merge managed inbounds/outbounds/routing/observatory.
 	for _, key := range []string{"log", "api", "stats", "policy"} {
 		if _, exists := out[key]; !exists {
 			out[key] = managedObj[key]
 		}
 	}
+	if managedObs := mapVal(managedObj["observatory"]); len(managedObs) > 0 {
+		out["observatory"] = mergeObservatorySection(mapVal(out["observatory"]), managedObs)
+	}
 	out["inbounds"] = mergeByTag(sliceOfMaps(out["inbounds"]), sliceOfMaps(managedObj["inbounds"]))
 	out["outbounds"] = mergeOutboundsPreserveBlockLast(sliceOfMaps(out["outbounds"]), sliceOfMaps(managedObj["outbounds"]))
 	out["routing"] = mergeRoutingSection(mapVal(out["routing"]), mapVal(managedObj["routing"]))
+	return out
+}
+
+func mergeObservatorySection(tmplObs, managedObs map[string]any) map[string]any {
+	out := cloneJSONMap(managedObs)
+	if len(tmplObs) == 0 {
+		return out
+	}
+	for _, key := range []string{"probeURL", "probeInterval", "enableConcurrency"} {
+		if v, exists := tmplObs[key]; exists {
+			out[key] = v
+		}
+	}
+	seen := make(map[string]struct{})
+	var merged []any
+	for _, raw := range anySlice(managedObs["subjectSelector"]) {
+		if s, ok := raw.(string); ok && s != "" {
+			if _, dup := seen[s]; !dup {
+				seen[s] = struct{}{}
+				merged = append(merged, s)
+			}
+		}
+	}
+	for _, raw := range anySlice(tmplObs["subjectSelector"]) {
+		if s, ok := raw.(string); ok && s != "" {
+			if _, dup := seen[s]; !dup {
+				seen[s] = struct{}{}
+				merged = append(merged, s)
+			}
+		}
+	}
+	if len(merged) > 0 {
+		out["subjectSelector"] = merged
+	}
 	return out
 }
 
@@ -935,6 +972,11 @@ func mergeRoutingSection(tmplRouting, managedRouting map[string]any) map[string]
 	}
 	if ds, ok := tmplRouting["domainStrategy"].(string); ok && ds != "" {
 		out["domainStrategy"] = ds
+	}
+	managedBalancers := sliceOfMaps(managedRouting["balancers"])
+	tmplBalancers := sliceOfMaps(tmplRouting["balancers"])
+	if len(managedBalancers) > 0 || len(tmplBalancers) > 0 {
+		out["balancers"] = mergeByTag(tmplBalancers, managedBalancers)
 	}
 	tmplRules := sliceOfMaps(tmplRouting["rules"])
 	managedRules := sliceOfMaps(managedRouting["rules"])

@@ -6,13 +6,13 @@ This document defines the architecture, data model invariants, Xray graph synthe
 
 ## 1. Architecture Overview (Post-Cleanup)
 
-- **Versioned SQLite Schema (`internal/store/migrations/0001_init.sql`, `0002_node_transit_transport.sql`):**
+- **Versioned SQLite Schema (`internal/store/migrations/0001_init.sql`..`0004_chain_transit_prefer.sql`):**
   - Base initialization plus incremental migrations across 17 active tables (`admins`, `sessions`, `nodes`, `users`, `subscriptions`, `app_settings`, `external_gateways`, `chains`, `chain_hops`, `subscription_chains`, `metric_samples`, `alert_rules`, `alert_events`, `ip_checks`, `providers`, `ip_rotations`, `audit_log`) plus `schema_migrations`.
   - Universal `nodes` have no legacy role partitioning, target-exit pinning, or slot-port JSON maps.
   - Subscriptions bind explicitly to multi-hop chains via `subscription_chains` (`chain_ids`).
-- **Graph Xray Config Generation, `dialerProxy` Chaining & IPv6/wg0 Transit:**
-  - Compiles arbitrary `1..16` hop chains mixing managed `node` hops and external `gateway` hops (`streamSettings.sockopt.dialerProxy`) into per-node Xray inbounds, transit listeners, outbounds, and fail-closed routing rules.
-  - Supports inter-hop `transit_family`: `ipv4` (default), `ipv6`, `wg0` (WireGuard overlay between managed nodes), and `auto` (gateway hops).
+- **Graph Xray Config Generation, `dialerProxy` Chaining & Dual-Stack Prefer / IPv6 / wg0 Transit:**
+  - Compiles arbitrary `1..16` hop chains mixing managed `node` hops and external `gateway` hops (`streamSettings.sockopt.dialerProxy`) into per-node Xray inbounds, transit listeners, outbounds, native balancers/observatory, and fail-closed routing rules.
+  - Supports inter-hop `transit_family`: `ipv4` (default), `ipv6`, `ipv6_prefer`, `ipv4_prefer` (dual-stack public transit with native failover: HAProxy `backup` + health checks on L4 edges, Xray `routing.balancers` (`leastPing` + `fallbackTag`) + root `observatory` on Xray edges), `wg0` (WireGuard overlay between managed nodes), and `auto` (gateway hops).
   - Reconciles managed nodes in reverse topological order (downstream managed nodes before upstream managed nodes, spanning across intermediate gateway hops).
 - **Gateways & Chains API + Embedded Web UI:**
   - Exposes CRUD + stepwise probe endpoints strictly via `/api/v1/gateways*` and `/api/v1/chains*` plus subscription chain bindings (`docs/openapi.yaml`).
@@ -52,7 +52,7 @@ A `Chain` defines an ordered, acyclic path of `1..16` polymorphic hops (`node` a
   - `'gateway'`: final segment exits through `external_gateways(id)` (`egress-c<chainID>`, dialed via any trailing `gateway` hop(s)); `chains.gateway_id` MUST be non-NULL (`> 0`).
   - `'blackhole'`: chain is blocked at egress (and excluded from client subscriptions); `chains.gateway_id` MUST be `NULL`.
 - **`transit_family`:**
-  - On `'node'` hops (`hop_order > 0`): `'ipv4'` (default) | `'ipv6'` | `'wg0'`. Specifies how the preceding managed node dials `node[i]` (`public_ipv4`, `public_ipv6`, or `wg_ip`). A `'node'` hop immediately following a `'gateway'` hop MUST NOT use `'wg0'`.
+  - On `'node'` hops (`hop_order > 0`): `'ipv4'` (default) | `'ipv6'` | `'ipv6_prefer'` | `'ipv4_prefer'` | `'wg0'`. Specifies how the preceding managed node dials `node[i]` (`public_ipv4`, `public_ipv6`, dual-stack primary + native fallback, or `wg_ip`). Prefer modes (`ipv6_prefer` / `ipv4_prefer`) require both `public_ipv4` and `public_ipv6` on the target node and (when preceded by a managed node) on the preceding node; downstream Xray nodes bind dual-stack transit / L4 listeners (`transit` / `client-l4`, or split `-v4` + `-v6` alongside `wg0`). When primary fails and fallback succeeds, chain probes (`POST /api/v1/chains/{id}/probe`), background `ClusterSyncer` snapshots (`transit_degraded`), `transit_degraded` alerts, SSE metrics, Telegram, and the Web UI honestly report `DEGRADED` status instead of masking the outage as healthy. A `'node'` hop immediately following a `'gateway'` hop MUST NOT use `'wg0'`.
   - On `'gateway'` hops: normalized to `'auto'` (external gateways dial using their encrypted outbound config).
 - **`transit_uuid`:** empty (`''`) for `hop_order = 0` and all `'gateway'` hops; MUST be a non-empty UUID (RFC 4122 UUIDv4 generated on creation) for every `'node'` hop with `hop_order > 0`.
 
