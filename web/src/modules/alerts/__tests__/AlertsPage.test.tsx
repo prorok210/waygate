@@ -413,7 +413,7 @@ describe('AlertsPage (S11)', () => {
     expect(await screen.findByText('Cannot Delete Built-in Alert Rule')).toBeInTheDocument();
   });
 
-  it('exposes all 11 AlertMetric and 5 AlertOperator options in custom rule builder Drawer', async () => {
+  it('exposes all 12 AlertMetric and 5 AlertOperator options in custom rule builder Drawer', async () => {
     const user = userEvent.setup();
     renderAlertsPage('/alerts?tab=rules');
 
@@ -424,7 +424,7 @@ describe('AlertsPage (S11)', () => {
     const operatorOptions = await getRadixSelectOptions(user, screen.getByLabelText(/Operator/));
     const severityOptions = await getRadixSelectOptions(user, screen.getByLabelText(/Severity/));
 
-    expect(metricOptions).toHaveLength(11);
+    expect(metricOptions).toHaveLength(12);
     expect(operatorOptions).toHaveLength(5);
     expect(severityOptions).toHaveLength(3);
     expect(metricOptions.map((o) => o.value)).toEqual([
@@ -437,6 +437,7 @@ describe('AlertsPage (S11)', () => {
       'node_down',
       'xray_down',
       'transit_down',
+      'transit_degraded',
       'ip_unhealthy',
       'cert_expiry_days',
     ]);

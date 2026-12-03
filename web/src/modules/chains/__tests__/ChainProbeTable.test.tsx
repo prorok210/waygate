@@ -187,4 +187,53 @@ describe('ChainProbeTable', () => {
     expect(within(table).getByText('Direct egress accounting boundary')).toBeInTheDocument();
     expect(screen.getByText('Total Probe RTT: 0 ms')).toBeInTheDocument();
   });
+
+  it('renders honest DEGRADED badge and fallback detail when prefer primary fails and fallback succeeds', () => {
+    const degradedResult: ChainProbeResultDTO = {
+      chain_id: MULTI_CHAIN.id,
+      ok: true,
+      status: 'degraded',
+      degraded: true,
+      error: 'primary ipv6 failed (connect timeout); using fallback ipv4',
+      hops: [
+        {
+          hop_order: 1,
+          from_kind: 'node',
+          to_kind: 'node',
+          from_node_id: 1,
+          from_gateway_id: null,
+          from_node_name: 'edge-ru-01',
+          from_gateway_name: null,
+          to_node_id: 2,
+          to_gateway_id: null,
+          to_node_name: 'core-nl-02',
+          to_gateway_name: null,
+          transit_family: 'ipv6_prefer',
+          active_family: 'ipv4',
+          target: '198.51.100.2:443',
+          ok: true,
+          status: 'degraded',
+          degraded: true,
+          rtt_ms: 28,
+          error: 'primary ipv6 failed (connect timeout); using fallback ipv4',
+          primary_target: '[2001:db8::2]:443',
+          primary_ok: false,
+          primary_error: 'connect timeout',
+          fallback_target: '198.51.100.2:443',
+          fallback_ok: true,
+          fallback_rtt_ms: 28,
+        },
+      ],
+    };
+
+    renderWithProviders(
+      <ChainProbeTable chain={MULTI_CHAIN} nodes={NODES} gateways={GATEWAYS} probeResult={degradedResult} />,
+    );
+
+    const table = screen.getByRole('table');
+    expect(within(table).getByText('DEGRADED')).toBeInTheDocument();
+    expect(within(table).getByText(/ipv6_prefer → ipv4/)).toBeInTheDocument();
+    expect(within(table).getByText(/using fallback ipv4/)).toBeInTheDocument();
+    expect(screen.getByText(/DEGRADED · 28 ms/)).toBeInTheDocument();
+  });
 });

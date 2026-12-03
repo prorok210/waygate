@@ -75,17 +75,30 @@ type ChainHopProbeResult struct {
 	ViaGatewayID    *int64  `json:"via_gateway_id,omitempty"`
 	ViaGatewayName  string  `json:"via_gateway_name,omitempty"`
 	TransitFamily   string  `json:"transit_family"`
+	ActiveFamily    string  `json:"active_family,omitempty"`
 	Target          string  `json:"target"`
 	OK              bool    `json:"ok"`
+	Status          string  `json:"status,omitempty"`
+	Degraded        bool    `json:"degraded,omitempty"`
 	RTTMs           int64   `json:"rtt_ms"`
 	Skipped         bool    `json:"skipped,omitempty"`
 	Error           string  `json:"error,omitempty"`
+	PrimaryTarget   string  `json:"primary_target,omitempty"`
+	PrimaryOK       *bool   `json:"primary_ok,omitempty"`
+	PrimaryRTTMs    int64   `json:"primary_rtt_ms,omitempty"`
+	PrimaryError    string  `json:"primary_error,omitempty"`
+	FallbackTarget  string  `json:"fallback_target,omitempty"`
+	FallbackOK      *bool   `json:"fallback_ok,omitempty"`
+	FallbackRTTMs   int64   `json:"fallback_rtt_ms,omitempty"`
+	FallbackError   string  `json:"fallback_error,omitempty"`
 }
 
 // ChainProbeResult captures the full probe result across chain hops and optional final gateway.
 type ChainProbeResult struct {
 	ChainID      int64                 `json:"chain_id"`
 	OK           bool                  `json:"ok"`
+	Status       string                `json:"status,omitempty"`
+	Degraded     bool                  `json:"degraded,omitempty"`
 	Hops         []ChainHopProbeResult `json:"hops"`
 	GatewayProbe *upstream.ProbeResult `json:"gateway_probe,omitempty"`
 	Error        string                `json:"error,omitempty"`
@@ -261,6 +274,10 @@ type Config struct {
 	// ConnectedIPs is an optional live online-IP lookup provider populated by metrics polling.
 	// When nil, connected_ip is cleanly omitted on UserDTO and SubscriptionDTO responses.
 	ConnectedIPs ConnectedIPProvider
+
+	// LatestNodeSnapshot is an optional live snapshot lookup (wired to metrics.Collector.LatestSnapshot)
+	// used by GET /api/v1/metrics/summary to include transit_degraded and transit_detail.
+	LatestNodeSnapshot func(nodeID int64) (metrics.NodeSnapshot, bool)
 
 	Now func() time.Time
 }

@@ -214,7 +214,7 @@ export function WrappingPatchbay({
                 port = hopIdx === 0 ? node.direct_port || 443 : node.transit_port || 8444;
                 if (hop.transitFamily === 'wg0') {
                   address = node.wg_ip || node.public_ipv4;
-                } else if (hop.transitFamily === 'ipv6') {
+                } else if (hop.transitFamily === 'ipv6' || hop.transitFamily === 'ipv6_prefer') {
                   address = node.public_ipv6 || node.public_ipv4;
                 } else {
                   address = node.public_ipv4 || node.public_ipv6;

@@ -3,10 +3,12 @@ package xray
 import "encoding/json"
 
 const (
-	TransitFamilyIPv4 = "ipv4"
-	TransitFamilyIPv6 = "ipv6"
-	TransitFamilyWG0  = "wg0"
-	TransitFamilyAuto = "auto"
+	TransitFamilyIPv4       = "ipv4"
+	TransitFamilyIPv6       = "ipv6"
+	TransitFamilyIPv6Prefer = "ipv6_prefer"
+	TransitFamilyIPv4Prefer = "ipv4_prefer"
+	TransitFamilyWG0        = "wg0"
+	TransitFamilyAuto       = "auto"
 
 	ChainHopKindNode    = "node"
 	ChainHopKindGateway = "gateway"
@@ -52,6 +54,8 @@ const (
 	DefaultSpiderX                     = "/"
 	DefaultTransitHKeepAlivePeriod     = int64(30)
 	DefaultTransitTCPKeepAliveInterval = 30
+	DefaultObservatoryProbeURL         = "https://www.gstatic.com/generate_204"
+	DefaultObservatoryProbeInterval    = "15s"
 
 	DomainStrategyAuto         = "auto"
 	DomainStrategyAsIs         = "AsIs"
@@ -70,6 +74,35 @@ const (
 	BlockPrivateIPsOff   = "off"
 	BlockPrivateIPsFalse = "false"
 )
+
+// IsPreferTransitFamily reports whether family is a dual-stack preference mode with native fallback.
+func IsPreferTransitFamily(family string) bool {
+	return family == TransitFamilyIPv6Prefer || family == TransitFamilyIPv4Prefer
+}
+
+// PrimaryTransitFamily returns the primary concrete address family for family.
+func PrimaryTransitFamily(family string) string {
+	switch family {
+	case TransitFamilyIPv6Prefer:
+		return TransitFamilyIPv6
+	case TransitFamilyIPv4Prefer:
+		return TransitFamilyIPv4
+	default:
+		return family
+	}
+}
+
+// FallbackTransitFamily returns the secondary fallback address family for prefer modes, or "".
+func FallbackTransitFamily(family string) string {
+	switch family {
+	case TransitFamilyIPv6Prefer:
+		return TransitFamilyIPv4
+	case TransitFamilyIPv4Prefer:
+		return TransitFamilyIPv6
+	default:
+		return ""
+	}
+}
 
 // NodeConfig holds the domain configuration of a universal cluster node
 // required to build Xray configurations and subscription endpoints.
@@ -119,7 +152,7 @@ type ChainHopConfig struct {
 	NodeID          int64
 	GatewayID       int64
 	GatewayOutbound json.RawMessage
-	TransitFamily   string // "ipv4" | "ipv6" | "wg0" | "auto" (gateway hops)
+	TransitFamily   string // "ipv4" | "ipv6" | "ipv6_prefer" | "ipv4_prefer" | "wg0" | "auto" (gateway hops)
 	TransitUUID     string
 }
 
@@ -203,13 +236,22 @@ type InboundUserList struct {
 
 // Config is the top-level Xray JSON configuration structure.
 type Config struct {
-	Log       LogConfig         `json:"log"`
-	API       APIConfig         `json:"api"`
-	Stats     struct{}          `json:"stats"`
-	Policy    PolicyConfig      `json:"policy"`
-	Inbounds  []InboundConfig   `json:"inbounds"`
-	Outbounds []json.RawMessage `json:"outbounds"`
-	Routing   RoutingConfig     `json:"routing"`
+	Log         LogConfig          `json:"log"`
+	API         APIConfig          `json:"api"`
+	Stats       struct{}           `json:"stats"`
+	Policy      PolicyConfig       `json:"policy"`
+	Observatory *ObservatoryConfig `json:"observatory,omitempty"`
+	Inbounds    []InboundConfig    `json:"inbounds"`
+	Outbounds   []json.RawMessage  `json:"outbounds"`
+	Routing     RoutingConfig      `json:"routing"`
+}
+
+// ObservatoryConfig configures Xray's built-in outbound health checks for balancer fallback.
+type ObservatoryConfig struct {
+	SubjectSelector   []string `json:"subjectSelector"`
+	ProbeURL          string   `json:"probeURL,omitempty"`
+	ProbeInterval     string   `json:"probeInterval,omitempty"`
+	EnableConcurrency bool     `json:"enableConcurrency,omitempty"`
 }
 
 // LogConfig controls Xray logging verbosity.
@@ -370,8 +412,22 @@ type SniffingConfig struct {
 
 // RoutingConfig defines Xray's fail-closed routing table.
 type RoutingConfig struct {
-	DomainStrategy string        `json:"domainStrategy"`
-	Rules          []RoutingRule `json:"rules"`
+	DomainStrategy string           `json:"domainStrategy"`
+	Balancers      []BalancerConfig `json:"balancers,omitempty"`
+	Rules          []RoutingRule    `json:"rules"`
+}
+
+// BalancerConfig defines a native Xray routing balancer with primary preference and fallbackTag.
+type BalancerConfig struct {
+	Tag         string                  `json:"tag"`
+	Selector    []string                `json:"selector"`
+	Strategy    *BalancerStrategyConfig `json:"strategy,omitempty"`
+	FallbackTag string                  `json:"fallbackTag,omitempty"`
+}
+
+// BalancerStrategyConfig configures the outbound selection strategy of a BalancerConfig.
+type BalancerStrategyConfig struct {
+	Type string `json:"type"`
 }
 
 // RoutingRule represents one field rule in Xray routing.
@@ -383,5 +439,6 @@ type RoutingRule struct {
 	IP          []string `json:"ip,omitempty"`
 	Protocol    []string `json:"protocol,omitempty"`
 	Network     string   `json:"network,omitempty"`
-	OutboundTag string   `json:"outboundTag"`
+	OutboundTag string   `json:"outboundTag,omitempty"`
+	BalancerTag string   `json:"balancerTag,omitempty"`
 }

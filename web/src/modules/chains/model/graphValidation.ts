@@ -236,7 +236,7 @@ function validateHops(
       issues.push({
         hopIndex: i,
         severity: 'error',
-        message: `Hop ${i} (${node.name}): Node hop transit family must be ipv4, ipv6, or wg0.`,
+        message: `Hop ${i} (${node.name}): Node hop transit family must be ipv4, ipv6, ipv6_prefer, ipv4_prefer, or wg0.`,
       });
     }
 
@@ -259,33 +259,45 @@ function validateHops(
           });
         }
       } else {
-        if (hop.transitFamily === 'ipv4' && !(node.public_ipv4 ?? '').trim()) {
+        const tf = hop.transitFamily;
+        const needV4 = tf === 'ipv4' || tf === 'ipv6_prefer' || tf === 'ipv4_prefer';
+        const needV6 = tf === 'ipv6' || tf === 'ipv6_prefer' || tf === 'ipv4_prefer';
+        if (needV4 && !(node.public_ipv4 ?? '').trim()) {
           issues.push({
             hopIndex: i,
             severity: 'error',
-            message: `Hop ${i} (${node.name}): ipv4 transit requires public_ipv4 on ${node.name}.`,
+            message: `Hop ${i} (${node.name}): ${tf} transit requires public_ipv4 on ${node.name}.`,
           });
         }
-        if (hop.transitFamily === 'ipv6') {
-          if (!(node.public_ipv6 ?? '').trim()) {
+        if (needV6 && !(node.public_ipv6 ?? '').trim()) {
+          issues.push({
+            hopIndex: i,
+            severity: 'error',
+            message: `Hop ${i} (${node.name}): ${tf} transit requires public_ipv6 on ${node.name}.`,
+          });
+        }
+        if (prevHop?.kind === 'node' && prevHop.nodeId !== null) {
+          const prevNode = nodesById.get(prevHop.nodeId);
+          if (
+            prevNode &&
+            (tf === 'ipv6_prefer' || tf === 'ipv4_prefer') &&
+            !(prevNode.public_ipv4 ?? '').trim()
+          ) {
             issues.push({
               hopIndex: i,
               severity: 'error',
-              message: `Hop ${i} (${node.name}): ipv6 transit requires public_ipv6 on ${node.name}.`,
+              message: `Hop ${i} (${node.name}): ${tf} transit also requires public_ipv4 on preceding node ${prevNode.name}.`,
             });
           }
-          if (prevHop?.kind === 'node' && prevHop.nodeId !== null) {
-            const prevNode = nodesById.get(prevHop.nodeId);
-            if (prevNode && !(prevNode.public_ipv6 ?? '').trim()) {
-              issues.push({
-                hopIndex: i,
-                severity: 'error',
-                message: `Hop ${i} (${node.name}): ipv6 transit also requires public_ipv6 on preceding node ${prevNode.name}.`,
-              });
-            }
+          if (prevNode && needV6 && !(prevNode.public_ipv6 ?? '').trim()) {
+            issues.push({
+              hopIndex: i,
+              severity: 'error',
+              message: `Hop ${i} (${node.name}): ${tf} transit also requires public_ipv6 on preceding node ${prevNode.name}.`,
+            });
           }
         }
-        if (hop.transitFamily === 'wg0' && !(node.wg_ip ?? '').trim()) {
+        if (tf === 'wg0' && !(node.wg_ip ?? '').trim()) {
           issues.push({
             hopIndex: i,
             severity: 'error',

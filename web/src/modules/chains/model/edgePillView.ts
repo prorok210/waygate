@@ -7,6 +7,7 @@ import type {
 import type { ChainHopRole } from './chainDraft';
 import {
   findInterHopProbe,
+  formatHopProbeFamily,
   type InlineProbeState,
   resolveEgressProbeState,
   resolveHopProbeState,
@@ -197,8 +198,9 @@ export function getEdgePillView(
   }
 
   if (hopState === 'degraded') {
+    const famLabel = formatHopProbeFamily(family, hopProbe);
     return {
-      label: `${family} · ${hopProbe.rtt_ms} ms ⚠`,
+      label: `${famLabel} · ${hopProbe.rtt_ms} ms ⚠`,
       strokeColor: 'var(--color-warn)',
       dashed: false,
       pillClass: 'border-warn/50 text-warn',

@@ -106,26 +106,7 @@ func (s *Server) routeMetricsSummary(w http.ResponseWriter, r *http.Request) {
 	now := s.now()
 	nodeSummaries := make([]NodeMetricSummaryDTO, 0, len(nodes))
 	for _, n := range nodes {
-		dto := NodeMetricSummaryDTO{
-			NodeID:          n.ID,
-			Name:            n.Name,
-			Enabled:         n.Enabled,
-			LastSeenAt:      n.LastSeenAt,
-			LastXrayVersion: n.LastXrayVersion,
-			LastError:       n.LastError,
-		}
-		if latest, ok := s.latestMetricSample(ctx, n.ID, now); ok {
-			dto.XrayUp = latest.XrayUp
-			dto.ActiveUsers = latest.ActiveUsers
-			dto.CPUPct = latest.CPUPct
-			dto.MemUsedBytes = latest.MemUsedBytes
-			dto.MemTotalBytes = latest.MemTotalBytes
-			dto.NetRxBps = latest.NetRxBps
-			dto.NetTxBps = latest.NetTxBps
-			dto.DiskUsedPct = latest.DiskUsedPct
-			dto.Load1 = latest.Load1
-		}
-		nodeSummaries = append(nodeSummaries, dto)
+		nodeSummaries = append(nodeSummaries, s.buildNodeMetricSummaryDTO(ctx, n, now))
 	}
 
 	writeJSON(w, http.StatusOK, MetricsSummaryResponse{
@@ -136,6 +117,35 @@ func (s *Server) routeMetricsSummary(w http.ResponseWriter, r *http.Request) {
 		TotalSubscriptions:  len(subs),
 		ActiveSubscriptions: activeSubs,
 	})
+}
+
+func (s *Server) buildNodeMetricSummaryDTO(ctx context.Context, n store.Node, now time.Time) NodeMetricSummaryDTO {
+	dto := NodeMetricSummaryDTO{
+		NodeID:          n.ID,
+		Name:            n.Name,
+		Enabled:         n.Enabled,
+		LastSeenAt:      n.LastSeenAt,
+		LastXrayVersion: n.LastXrayVersion,
+		LastError:       n.LastError,
+	}
+	if latest, ok := s.latestMetricSample(ctx, n.ID, now); ok {
+		dto.XrayUp = latest.XrayUp
+		dto.ActiveUsers = latest.ActiveUsers
+		dto.CPUPct = latest.CPUPct
+		dto.MemUsedBytes = latest.MemUsedBytes
+		dto.MemTotalBytes = latest.MemTotalBytes
+		dto.NetRxBps = latest.NetRxBps
+		dto.NetTxBps = latest.NetTxBps
+		dto.DiskUsedPct = latest.DiskUsedPct
+		dto.Load1 = latest.Load1
+	}
+	if s.latestNodeSnapshot != nil {
+		if snap, ok := s.latestNodeSnapshot(n.ID); ok {
+			dto.TransitDegraded = snap.TransitDegraded
+			dto.TransitDetail = snap.TransitDetail
+		}
+	}
+	return dto
 }
 
 type latestMetricSampleGetter interface {

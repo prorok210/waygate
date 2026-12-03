@@ -32,6 +32,7 @@ type HAProxyEdge struct {
 	EntryPort             int
 	TransitFamily         string
 	TargetAddr            string
+	BackupTargetAddr      string
 	TargetPort            int
 	DownstreamSNI         string
 	DownstreamAcceptProxy bool
@@ -361,6 +362,10 @@ func validateGraphEdge(chainID int64, prev, cur ResolvedHop, requireTransitUUID 
 	if requireTransitUUID && strings.TrimSpace(cur.Hop.TransitUUID) == "" {
 		return fmt.Errorf("core: chain %d hop %d missing transit_uuid", chainID, cur.Hop.HopOrder)
 	}
+	return validateGraphEdgeTransitFamily(chainID, prev, cur)
+}
+
+func validateGraphEdgeTransitFamily(chainID int64, prev, cur ResolvedHop) error {
 	switch cur.Hop.TransitFamily {
 	case xray.TransitFamilyIPv4:
 		if strings.TrimSpace(cur.Node.Node.PublicIPv4) == "" {
@@ -373,12 +378,32 @@ func validateGraphEdge(chainID int64, prev, cur ResolvedHop, requireTransitUUID 
 		if prev.Node != nil && strings.TrimSpace(prev.Node.Node.PublicIPv6) == "" {
 			return fmt.Errorf("core: chain %d hop %d requires public_ipv6 on preceding node %q", chainID, cur.Hop.HopOrder, prev.Node.Node.Name)
 		}
+	case xray.TransitFamilyIPv6Prefer, xray.TransitFamilyIPv4Prefer:
+		return validateGraphPreferEdge(chainID, prev, cur)
 	case xray.TransitFamilyWG0:
 		if strings.TrimSpace(cur.Node.Node.WGIP) == "" {
 			return fmt.Errorf("core: chain %d hop %d requires wg_ip on node %q", chainID, cur.Hop.HopOrder, cur.Node.Node.Name)
 		}
 	default:
 		return fmt.Errorf("core: chain %d hop %d invalid transit_family %q", chainID, cur.Hop.HopOrder, cur.Hop.TransitFamily)
+	}
+	return nil
+}
+
+func validateGraphPreferEdge(chainID int64, prev, cur ResolvedHop) error {
+	if strings.TrimSpace(cur.Node.Node.PublicIPv4) == "" {
+		return fmt.Errorf("core: chain %d hop %d requires public_ipv4 on node %q for %s transit", chainID, cur.Hop.HopOrder, cur.Node.Node.Name, cur.Hop.TransitFamily)
+	}
+	if strings.TrimSpace(cur.Node.Node.PublicIPv6) == "" {
+		return fmt.Errorf("core: chain %d hop %d requires public_ipv6 on node %q for %s transit", chainID, cur.Hop.HopOrder, cur.Node.Node.Name, cur.Hop.TransitFamily)
+	}
+	if prev.Node != nil {
+		if strings.TrimSpace(prev.Node.Node.PublicIPv4) == "" {
+			return fmt.Errorf("core: chain %d hop %d requires public_ipv4 on preceding node %q for %s transit", chainID, cur.Hop.HopOrder, prev.Node.Node.Name, cur.Hop.TransitFamily)
+		}
+		if strings.TrimSpace(prev.Node.Node.PublicIPv6) == "" {
+			return fmt.Errorf("core: chain %d hop %d requires public_ipv6 on preceding node %q for %s transit", chainID, cur.Hop.HopOrder, prev.Node.Node.Name, cur.Hop.TransitFamily)
+		}
 	}
 	return nil
 }
@@ -429,12 +454,19 @@ func buildSingleHAProxyEdge(rc ResolvedChain, hopIdx int, termSNI string) HAProx
 		upstreamProxyV2 = prevCfg.EffectiveSendProxyV2()
 	}
 
+	primaryFamily := xray.PrimaryTransitFamily(nextHop.Hop.TransitFamily)
+	backupAddr := ""
+	if xray.IsPreferTransitFamily(nextHop.Hop.TransitFamily) {
+		backupAddr = edgeTargetAddr(*nextHop.Node, xray.FallbackTransitFamily(nextHop.Hop.TransitFamily))
+	}
+
 	return HAProxyEdge{
 		ChainID:               rc.Chain.ID,
 		ChainName:             rc.Chain.Name,
 		EntryPort:             entryPort,
 		TransitFamily:         nextHop.Hop.TransitFamily,
-		TargetAddr:            edgeTargetAddr(*nextHop.Node, nextHop.Hop.TransitFamily),
+		TargetAddr:            edgeTargetAddr(*nextHop.Node, primaryFamily),
+		BackupTargetAddr:      backupAddr,
 		TargetPort:            edgeTargetPort(rc.Chain.EntryPort, *nextHop.Node),
 		DownstreamSNI:         termSNI,
 		DownstreamAcceptProxy: downstreamAcceptProxy,

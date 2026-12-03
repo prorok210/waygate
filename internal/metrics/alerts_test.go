@@ -373,6 +373,11 @@ func TestAlertEngineAllMetricsAndOperators(t *testing.T) {
 			healthy: NodeSnapshot{NodeID: 1, NodeName: "relay-1", Reachable: true, TransitOK: true},
 		},
 		{
+			name: "transit_degraded", metric: MetricTransitDegraded, op: OpEQ, threshold: 1,
+			breach:  NodeSnapshot{NodeID: 1, NodeName: "relay-1", Reachable: true, TransitOK: true, TransitDegraded: true},
+			healthy: NodeSnapshot{NodeID: 1, NodeName: "relay-1", Reachable: true, TransitOK: true, TransitDegraded: false},
+		},
+		{
 			name: "ip_unhealthy", metric: MetricIPUnhealthy, op: OpEQ, threshold: 1,
 			breach:  NodeSnapshot{NodeID: 1, NodeName: "relay-1", Reachable: true, IPHealthy: false},
 			healthy: NodeSnapshot{NodeID: 1, NodeName: "relay-1", Reachable: true, IPHealthy: true},

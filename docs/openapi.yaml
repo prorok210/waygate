@@ -3510,7 +3510,7 @@ components:
 
     TransitFamily:
       type: string
-      enum: ["ipv4", "ipv6", "wg0"]
+      enum: ["ipv4", "ipv6", "ipv6_prefer", "ipv4_prefer", "wg0"]
 
     ChainHopKind:
       type: string
@@ -3518,7 +3518,15 @@ components:
 
     ChainHopTransitFamily:
       type: string
-      enum: ["ipv4", "ipv6", "wg0", "auto"]
+      enum: ["ipv4", "ipv6", "ipv6_prefer", "ipv4_prefer", "wg0", "auto"]
+
+    ChainProbeStatus:
+      type: string
+      enum: ["ok", "degraded", "failed"]
+
+    ChainHopProbeStatus:
+      type: string
+      enum: ["ok", "degraded", "failed", "skipped"]
 
     ChainEgressMode:
       type: string
@@ -3569,6 +3577,7 @@ components:
         - node_down
         - xray_down
         - transit_down
+        - transit_degraded
         - ip_unhealthy
         - cert_expiry_days
 
@@ -5233,6 +5242,12 @@ components:
         last_error:
           type: string
           example: ""
+        transit_degraded:
+          type: boolean
+          description: True when a dual-stack prefer transit hop failed on its primary address family and is operating on native fallback.
+        transit_detail:
+          type: string
+          description: Concise detail describing degraded transit fallback state.
 
     MetricsSummaryResponse:
       type: object
@@ -6853,16 +6868,42 @@ components:
           type: string
         transit_family:
           $ref: "#/components/schemas/ChainHopTransitFamily"
+        active_family:
+          $ref: "#/components/schemas/ChainHopTransitFamily"
+          description: Concrete address family actively serving this edge (equals fallback family when degraded).
         target:
           type: string
         ok:
           type: boolean
+        status:
+          $ref: "#/components/schemas/ChainHopProbeStatus"
+        degraded:
+          type: boolean
+          description: True when primary family failed on a prefer hop and fallback family succeeded.
         rtt_ms:
           type: integer
           format: int64
         skipped:
           type: boolean
         error:
+          type: string
+        primary_target:
+          type: string
+        primary_ok:
+          type: boolean
+        primary_rtt_ms:
+          type: integer
+          format: int64
+        primary_error:
+          type: string
+        fallback_target:
+          type: string
+        fallback_ok:
+          type: boolean
+        fallback_rtt_ms:
+          type: integer
+          format: int64
+        fallback_error:
           type: string
 
     ChainProbeResultDTO:
@@ -6874,6 +6915,11 @@ components:
           format: int64
         ok:
           type: boolean
+        status:
+          $ref: "#/components/schemas/ChainProbeStatus"
+        degraded:
+          type: boolean
+          description: True when all hops remain reachable but at least one prefer hop failed over to its fallback family.
         hops:
           type: array
           items:

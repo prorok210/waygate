@@ -1473,7 +1473,7 @@ export type components = {
         /** @enum {string} */
         AlertEventState: "firing" | "resolved";
         /** @enum {string} */
-        AlertMetric: "cpu_pct" | "mem_used_pct" | "net_rx_bps" | "net_tx_bps" | "disk_used_pct" | "load1" | "node_down" | "xray_down" | "transit_down" | "ip_unhealthy" | "cert_expiry_days";
+        AlertMetric: "cpu_pct" | "mem_used_pct" | "net_rx_bps" | "net_tx_bps" | "disk_used_pct" | "load1" | "node_down" | "xray_down" | "transit_down" | "transit_degraded" | "ip_unhealthy" | "cert_expiry_days";
         AlertMuteDTO: {
             /**
              * Format: date-time
@@ -1655,7 +1655,16 @@ export type components = {
         /** @enum {string} */
         ChainHopKind: "node" | "gateway";
         ChainHopProbeResultDTO: {
+            /** @description Concrete address family actively serving this edge (equals fallback family when degraded). */
+            active_family?: components["schemas"]["ChainHopTransitFamily"];
+            /** @description True when primary family failed on a prefer hop and fallback family succeeded. */
+            degraded?: boolean;
             error?: string;
+            fallback_error?: string;
+            fallback_ok?: boolean;
+            /** Format: int64 */
+            fallback_rtt_ms?: number;
+            fallback_target?: string;
             /** Format: int64 */
             from_gateway_id: number | null;
             from_gateway_name: string | null;
@@ -1665,9 +1674,15 @@ export type components = {
             from_node_name: string | null;
             hop_order: number;
             ok: boolean;
+            primary_error?: string;
+            primary_ok?: boolean;
+            /** Format: int64 */
+            primary_rtt_ms?: number;
+            primary_target?: string;
             /** Format: int64 */
             rtt_ms: number;
             skipped?: boolean;
+            status?: components["schemas"]["ChainHopProbeStatus"];
             target: string;
             /** Format: int64 */
             to_gateway_id: number | null;
@@ -1682,18 +1697,25 @@ export type components = {
             via_gateway_name?: string;
         };
         /** @enum {string} */
-        ChainHopTransitFamily: "ipv4" | "ipv6" | "wg0" | "auto";
+        ChainHopProbeStatus: "ok" | "degraded" | "failed" | "skipped";
+        /** @enum {string} */
+        ChainHopTransitFamily: "ipv4" | "ipv6" | "ipv6_prefer" | "ipv4_prefer" | "wg0" | "auto";
         ChainListResponse: {
             items: components["schemas"]["ChainDTO"][];
         };
         ChainProbeResultDTO: {
             /** Format: int64 */
             chain_id: number;
+            /** @description True when all hops remain reachable but at least one prefer hop failed over to its fallback family. */
+            degraded?: boolean;
             error?: string;
             gateway_probe?: components["schemas"]["ProbeResultDTO"];
             hops: components["schemas"]["ChainHopProbeResultDTO"][];
             ok: boolean;
+            status?: components["schemas"]["ChainProbeStatus"];
         };
+        /** @enum {string} */
+        ChainProbeStatus: "ok" | "degraded" | "failed";
         ChangePasswordRequest: {
             /**
              * Format: password
@@ -2695,6 +2717,10 @@ export type components = {
              * @example 1
              */
             node_id: number;
+            /** @description True when a dual-stack prefer transit hop failed on its primary address family and is operating on native fallback. */
+            transit_degraded?: boolean;
+            /** @description Concise detail describing degraded transit fallback state. */
+            transit_detail?: string;
             /** @example true */
             xray_up: boolean;
         };
@@ -3443,7 +3469,7 @@ export type components = {
         /** @enum {string} */
         TrafficResetStrategy: "none" | "day" | "week" | "month";
         /** @enum {string} */
-        TransitFamily: "ipv4" | "ipv6" | "wg0";
+        TransitFamily: "ipv4" | "ipv6" | "ipv6_prefer" | "ipv4_prefer" | "wg0";
         /**
          * @description Inter-node public REALITY transit transport (`xhttp` default, or `vision` for VLESS + TCP + `xtls-rprx-vision` + REALITY). WireGuard (`wg0`) transit always remains plaintext `xhttp` without `flow`.
          * @enum {string}

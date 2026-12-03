@@ -195,6 +195,10 @@ func (a *App) buildSingleSSEMetricNode(ctx context.Context, n store.Node, snapBy
 		dto.NetTxBps = server.ClampUint64ToInt64(snap.NetTxBps)
 		dto.DiskUsedPct = server.FiniteOrZero(snap.DiskUsedPct)
 		dto.Load1 = server.FiniteOrZero(snap.Load1)
+		dto.TransitDegraded = snap.TransitDegraded
+		if snap.TransitDegraded && snap.TransitDetail != "" {
+			dto.TransitDetail = server.SanitizeSSEText(snap.TransitDetail, 256)
+		}
 		if !snap.Reachable && dto.LastError == "" {
 			dto.LastError = server.SanitizeSSEText(snap.Error, 256)
 		}

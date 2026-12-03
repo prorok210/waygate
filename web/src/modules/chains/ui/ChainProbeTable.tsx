@@ -13,7 +13,12 @@ import {
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
-import { type ProbeRowItem, buildProbeRows, computeTotalProbeRtt } from '../model/probeStates';
+import {
+  type ProbeRowItem,
+  buildProbeRows,
+  computeTotalProbeRtt,
+  isProbeResultDegraded,
+} from '../model/probeStates';
 
 export interface ChainProbeTableProps {
   chain: ChainDTO;
@@ -77,6 +82,9 @@ export function ChainProbeTable({
       return (
         <StatusBadge tone="ok" icon={<StatusOk size={14} />} label={t('chains.probeStatusPass')} size="sm" />
       );
+    }
+    if (row.statusVariant === 'degraded') {
+      return <StatusBadge variant="warning" label={t('chains.probeStatusDegraded')} size="sm" />;
     }
     if (row.statusVariant === 'skipped_relay') {
       return <StatusBadge variant="muted" label={t('chains.probeStatusSkippedRelay')} size="sm" />;
@@ -176,11 +184,19 @@ export function ChainProbeTable({
     </div>
   );
 
+  const isDegradedSummary = isProbeResultDegraded(probeResult);
+  const degradedBase = probeResult?.error
+    ? t('chains.probeDegradedSummaryWithError', { rtt: totalProbeRtt ?? 0, error: probeResult.error })
+    : t('chains.probeDegradedSummary', { rtt: totalProbeRtt ?? 0 });
   const summaryText = probeResult
     ? probeResult.ok
-      ? egressIp
-        ? t('chains.probeTotalRttWithEgress', { rtt: totalProbeRtt ?? 0, ip: egressIp })
-        : t('chains.probeTotalRtt', { rtt: totalProbeRtt ?? 0 })
+      ? isDegradedSummary
+        ? egressIp
+          ? `${degradedBase} · ${t('chains.probeDetailEgressIp', { ip: egressIp })}`
+          : degradedBase
+        : egressIp
+          ? t('chains.probeTotalRttWithEgress', { rtt: totalProbeRtt ?? 0, ip: egressIp })
+          : t('chains.probeTotalRtt', { rtt: totalProbeRtt ?? 0 })
       : probeResult.error
         ? t('chains.probeFailedSummaryWithError', { error: probeResult.error })
         : t('chains.probeFailedSummary')
@@ -189,7 +205,13 @@ export function ChainProbeTable({
   const toolbar = (
     <div className="flex w-full flex-wrap items-center justify-end gap-2 md:w-auto">
       {summaryText ? (
-        <span translate="no" className={cn('type-mono-sm mr-2', probeResult?.ok ? 'text-ok' : 'text-crit')}>
+        <span
+          translate="no"
+          className={cn(
+            'type-mono-sm mr-2',
+            !probeResult?.ok ? 'text-crit' : isDegradedSummary ? 'text-warn' : 'text-ok',
+          )}
+        >
           {summaryText}
         </span>
       ) : null}

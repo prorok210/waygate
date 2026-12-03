@@ -88,18 +88,19 @@ type ClusterStatus struct {
 
 // NodeSummary summarizes a single node for the read-only /nodes command.
 type NodeSummary struct {
-	NodeID       int64   `json:"node_id"`
-	Name         string  `json:"name"`
-	Role         string  `json:"role"`
-	Reachable    bool    `json:"reachable"`
-	XrayUp       bool    `json:"xray_up"`
-	TransitOK    bool    `json:"transit_ok"`
-	IPHealthy    bool    `json:"ip_healthy"`
-	CPUPct       float64 `json:"cpu_pct"`
-	MemUsedPct   float64 `json:"mem_used_pct"`
-	DiskUsedPct  float64 `json:"disk_used_pct"`
-	ActiveUsers  int     `json:"active_users"`
-	LastSeenUnix int64   `json:"last_seen_unix"`
+	NodeID          int64   `json:"node_id"`
+	Name            string  `json:"name"`
+	Role            string  `json:"role"`
+	Reachable       bool    `json:"reachable"`
+	XrayUp          bool    `json:"xray_up"`
+	TransitOK       bool    `json:"transit_ok"`
+	TransitDegraded bool    `json:"transit_degraded,omitempty"`
+	IPHealthy       bool    `json:"ip_healthy"`
+	CPUPct          float64 `json:"cpu_pct"`
+	MemUsedPct      float64 `json:"mem_used_pct"`
+	DiskUsedPct     float64 `json:"disk_used_pct"`
+	ActiveUsers     int     `json:"active_users"`
+	LastSeenUnix    int64   `json:"last_seen_unix"`
 }
 
 // StatusProvider supplies read-only operational views to Telegram commands.
@@ -150,6 +151,7 @@ type NodeDetail struct {
 	WGIP            string        `json:"wg_ip,omitempty"`
 	LastXrayVersion string        `json:"last_xray_version,omitempty"`
 	LastError       string        `json:"last_error,omitempty"`
+	TransitDetail   string        `json:"transit_detail,omitempty"`
 	NetRxBps        uint64        `json:"net_rx_bps"`
 	NetTxBps        uint64        `json:"net_tx_bps"`
 	Load1           float64       `json:"load1"`

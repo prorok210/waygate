@@ -56,6 +56,9 @@ type Collector struct {
 	samples SampleStore
 	traffic TrafficHandler
 	alerts  *AlertEngine
+
+	latestMu sync.RWMutex
+	latest   map[int64]NodeSnapshot
 }
 
 // NewCollector validates cfg and constructs a Collector.
@@ -169,12 +172,34 @@ func (c *Collector) CollectOnce(ctx context.Context) ([]NodeSnapshot, error) {
 		return snapshots, errors.Join(errs...)
 	}
 
+	c.storeLatestSnapshots(snapshots)
 	transitions, persistErrs := c.persistAndEvaluateSnapshots(ctx, snapshots, nowUnix)
 	errs = append(errs, persistErrs...)
 	if c.cfg.OnCycleComplete != nil && ctx.Err() == nil {
 		c.cfg.OnCycleComplete(ctx, nowUnix, slices.Clone(snapshots), slices.Clone(transitions))
 	}
 	return snapshots, errors.Join(errs...)
+}
+
+func (c *Collector) storeLatestSnapshots(snapshots []NodeSnapshot) {
+	next := make(map[int64]NodeSnapshot, len(snapshots))
+	for _, snap := range snapshots {
+		next[snap.NodeID] = snap
+	}
+	c.latestMu.Lock()
+	c.latest = next
+	c.latestMu.Unlock()
+}
+
+// LatestSnapshot returns the most recent collected NodeSnapshot for nodeID, if available.
+func (c *Collector) LatestSnapshot(nodeID int64) (NodeSnapshot, bool) {
+	if c == nil {
+		return NodeSnapshot{}, false
+	}
+	c.latestMu.RLock()
+	snap, ok := c.latest[nodeID]
+	c.latestMu.RUnlock()
+	return snap, ok
 }
 
 func filterEnabledNodes(nodes []NodeTarget) []NodeTarget {

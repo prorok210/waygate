@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/prorok210/waygate/internal/upstream"
 	"github.com/prorok210/waygate/internal/xray"
 )
 
@@ -742,7 +743,67 @@ func validateXrayTemplateSafety(tmplObj map[string]any, managed *xray.Config) er
 			return err
 		}
 	}
+	if err := validateTemplateObservatorySection(tmplObj, managed); err != nil {
+		return err
+	}
 	return validateTemplateRoutingSection(tmplObj)
+}
+
+func validateTemplateObservatorySection(tmplObj map[string]any, managed *xray.Config) error {
+	if burstVal, hasBurst := tmplObj["burstObservatory"]; hasBurst {
+		burstMap, ok := burstVal.(map[string]any)
+		if !ok || burstMap == nil {
+			return fmt.Errorf("%w: burstObservatory must be a JSON object", ErrInvalidTemplate)
+		}
+		if managed != nil && managed.Observatory != nil {
+			return fmt.Errorf("%w: template burstObservatory conflicts with managed observatory required by prefer transit", ErrInvalidTemplate)
+		}
+	}
+	obsVal, hasObs := tmplObj["observatory"]
+	if !hasObs {
+		return nil
+	}
+	obsMap, ok := obsVal.(map[string]any)
+	if !ok || obsMap == nil {
+		return fmt.Errorf("%w: observatory must be a JSON object", ErrInvalidTemplate)
+	}
+	return validateTemplateObservatoryFields(obsMap)
+}
+
+func validateTemplateObservatoryFields(obsMap map[string]any) error {
+	if rawURLVal, exists := obsMap["probeURL"]; exists {
+		rawURL, ok := rawURLVal.(string)
+		if !ok {
+			return fmt.Errorf("%w: observatory.probeURL must be a string", ErrInvalidTemplate)
+		}
+		if _, err := upstream.ValidateProbeURL(rawURL, upstream.ValidateOptions{}); err != nil {
+			return fmt.Errorf("%w: invalid observatory.probeURL: %w", ErrInvalidTemplate, err)
+		}
+	}
+	if intervalVal, exists := obsMap["probeInterval"]; exists {
+		interval, ok := intervalVal.(string)
+		if !ok || strings.TrimSpace(interval) == "" || strings.ContainsAny(interval, "\r\n\t") {
+			return fmt.Errorf("%w: observatory.probeInterval must be a non-empty string", ErrInvalidTemplate)
+		}
+	}
+	if concVal, exists := obsMap["enableConcurrency"]; exists {
+		if _, ok := concVal.(bool); !ok {
+			return fmt.Errorf("%w: observatory.enableConcurrency must be a boolean", ErrInvalidTemplate)
+		}
+	}
+	if selVal, exists := obsMap["subjectSelector"]; exists {
+		selList, ok := selVal.([]any)
+		if !ok {
+			return fmt.Errorf("%w: observatory.subjectSelector must be an array", ErrInvalidTemplate)
+		}
+		for _, item := range selList {
+			s, ok := item.(string)
+			if !ok || strings.TrimSpace(s) == "" {
+				return fmt.Errorf("%w: observatory.subjectSelector entries must be non-empty strings", ErrInvalidTemplate)
+			}
+		}
+	}
+	return nil
 }
 
 func validateTemplateAPISection(tmplObj map[string]any) error {
@@ -769,6 +830,11 @@ func validateTemplateRoutingSection(tmplObj map[string]any) error {
 	if !ok || routingMap == nil {
 		return fmt.Errorf("%w: routing must be a JSON object", ErrInvalidTemplate)
 	}
+	if balancersVal, hasBalancers := routingMap["balancers"]; hasBalancers {
+		if err := validateTemplateBalancers(balancersVal); err != nil {
+			return err
+		}
+	}
 	rulesVal, hasRules := routingMap["rules"]
 	if !hasRules {
 		return nil
@@ -779,6 +845,24 @@ func validateTemplateRoutingSection(tmplObj map[string]any) error {
 	}
 	if hasBrokenAPIRoutingRule(rulesList) {
 		return fmt.Errorf("%w: template breaks required api routing rule", ErrInvalidTemplate)
+	}
+	return nil
+}
+
+func validateTemplateBalancers(val any) error {
+	list, ok := val.([]any)
+	if !ok {
+		return fmt.Errorf("%w: routing.balancers must be an array", ErrInvalidTemplate)
+	}
+	for _, raw := range list {
+		m, ok := raw.(map[string]any)
+		if !ok || m == nil {
+			return fmt.Errorf("%w: routing.balancers entries must be JSON objects", ErrInvalidTemplate)
+		}
+		tag, _ := m["tag"].(string)
+		if strings.TrimSpace(tag) == "" {
+			return fmt.Errorf("%w: routing.balancers entries must have a non-empty string tag", ErrInvalidTemplate)
+		}
 	}
 	return nil
 }
@@ -859,15 +943,52 @@ func validateManagedInboundAccountsPreserved(tmplInb map[string]any, managedInb 
 
 func mergeXrayTemplateObjects(tmplObj, managedObj map[string]any, _ *xray.Config) map[string]any {
 	out := cloneJSONMap(tmplObj)
-	// Always ensure core telemetry/api/policy are present if omitted, and merge managed inbounds/outbounds/routing.
+	// Always ensure core telemetry/api/policy are present if omitted, and merge managed inbounds/outbounds/routing/observatory.
 	for _, key := range []string{"log", "api", "stats", "policy"} {
 		if _, exists := out[key]; !exists {
 			out[key] = managedObj[key]
 		}
 	}
+	if managedObs := mapVal(managedObj["observatory"]); len(managedObs) > 0 {
+		out["observatory"] = mergeObservatorySection(mapVal(out["observatory"]), managedObs)
+	}
 	out["inbounds"] = mergeByTag(sliceOfMaps(out["inbounds"]), sliceOfMaps(managedObj["inbounds"]))
 	out["outbounds"] = mergeOutboundsPreserveBlockLast(sliceOfMaps(out["outbounds"]), sliceOfMaps(managedObj["outbounds"]))
 	out["routing"] = mergeRoutingSection(mapVal(out["routing"]), mapVal(managedObj["routing"]))
+	return out
+}
+
+func mergeObservatorySection(tmplObs, managedObs map[string]any) map[string]any {
+	out := cloneJSONMap(managedObs)
+	if len(tmplObs) == 0 {
+		return out
+	}
+	for _, key := range []string{"probeURL", "probeInterval", "enableConcurrency"} {
+		if v, exists := tmplObs[key]; exists {
+			out[key] = v
+		}
+	}
+	seen := make(map[string]struct{})
+	var merged []any
+	for _, raw := range anySlice(managedObs["subjectSelector"]) {
+		if s, ok := raw.(string); ok && s != "" {
+			if _, dup := seen[s]; !dup {
+				seen[s] = struct{}{}
+				merged = append(merged, s)
+			}
+		}
+	}
+	for _, raw := range anySlice(tmplObs["subjectSelector"]) {
+		if s, ok := raw.(string); ok && s != "" {
+			if _, dup := seen[s]; !dup {
+				seen[s] = struct{}{}
+				merged = append(merged, s)
+			}
+		}
+	}
+	if len(merged) > 0 {
+		out["subjectSelector"] = merged
+	}
 	return out
 }
 
@@ -935,6 +1056,11 @@ func mergeRoutingSection(tmplRouting, managedRouting map[string]any) map[string]
 	}
 	if ds, ok := tmplRouting["domainStrategy"].(string); ok && ds != "" {
 		out["domainStrategy"] = ds
+	}
+	managedBalancers := sliceOfMaps(managedRouting["balancers"])
+	tmplBalancers := sliceOfMaps(tmplRouting["balancers"])
+	if len(managedBalancers) > 0 || len(tmplBalancers) > 0 {
+		out["balancers"] = mergeByTag(tmplBalancers, managedBalancers)
 	}
 	tmplRules := sliceOfMaps(tmplRouting["rules"])
 	managedRules := sliceOfMaps(managedRouting["rules"])

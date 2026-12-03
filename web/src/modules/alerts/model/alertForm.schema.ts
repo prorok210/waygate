@@ -69,6 +69,7 @@ const ALERT_METRIC_ENUM = z.enum([
   'node_down',
   'xray_down',
   'transit_down',
+  'transit_degraded',
   'ip_unhealthy',
   'cert_expiry_days',
 ]);

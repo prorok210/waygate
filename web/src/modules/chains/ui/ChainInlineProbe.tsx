@@ -7,6 +7,8 @@ import { useI18n } from '@/i18n';
 import {
   type InlineProbeState,
   computeTotalProbeRtt,
+  isProbeHopDegraded,
+  isProbeResultDegraded,
   resolveHopProbeState,
   stateToDataAttr,
 } from '../model/probeStates';
@@ -56,15 +58,17 @@ export function ChainInlineEdge({
   const pillText =
     state === 'probing'
       ? t('chains.probingStatus')
-      : state === 'ok' || state === 'degraded'
-        ? `${hopProbe?.rtt_ms ?? 0} ms`
-        : state === 'fail'
-          ? t('chains.probeStatusFailed')
-          : state === 'skipped-wg0'
-            ? t('chains.probeStatusSkipped')
-            : state === 'skipped-fail'
-              ? t('chains.inlineProbeSkippedFail')
-              : null;
+      : state === 'degraded' && isProbeHopDegraded(hopProbe) && hopProbe?.active_family
+        ? `${hopProbe.active_family} · ${hopProbe.rtt_ms ?? 0} ms ⚠`
+        : state === 'ok' || state === 'degraded'
+          ? `${hopProbe?.rtt_ms ?? 0} ms`
+          : state === 'fail'
+            ? t('chains.probeStatusFailed')
+            : state === 'skipped-wg0'
+              ? t('chains.probeStatusSkipped')
+              : state === 'skipped-fail'
+                ? t('chains.inlineProbeSkippedFail')
+                : null;
 
   const pillClasses =
     state === 'ok'
@@ -200,7 +204,10 @@ export interface ChainInlineProbeBarProps {
 
 export function ChainInlineProbeBar({ chain, probing, probeResult, onClearProbe }: ChainInlineProbeBarProps) {
   const { t } = useI18n();
-  const failedHops = probeResult ? probeResult.hops.filter((h) => !h.ok && !h.skipped && h.error) : [];
+  const isDegraded = isProbeResultDegraded(probeResult);
+  const issueHops = probeResult
+    ? probeResult.hops.filter((h) => ((!h.ok && !h.skipped) || isProbeHopDegraded(h)) && h.error)
+    : [];
 
   return (
     <div data-testid="chain-inline-probe-bar" className="flex flex-col gap-2">
@@ -217,16 +224,28 @@ export function ChainInlineProbeBar({ chain, probing, probeResult, onClearProbe 
             ) : probeResult ? (
               <>
                 <span
-                  data-probe-summary={probeResult.ok ? 'ok' : 'fail'}
+                  data-probe-summary={!probeResult.ok ? 'fail' : isDegraded ? 'degraded' : 'ok'}
                   className={cn(
                     'type-mono-sm inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5',
-                    probeResult.ok
-                      ? 'border-ok/40 bg-ok-tint text-ok'
-                      : 'border-crit/45 bg-crit-tint text-crit',
+                    !probeResult.ok
+                      ? 'border-crit/45 bg-crit-tint text-crit'
+                      : isDegraded
+                        ? 'border-warn/45 bg-warn-tint text-warn'
+                        : 'border-ok/40 bg-ok-tint text-ok',
                   )}
                 >
-                  {probeResult.ok ? <StatusOk size={12} /> : <StatusCrit size={12} />}
-                  {probeResult.ok ? t('chains.inlineProbeOverallOk') : t('chains.inlineProbeOverallFail')}
+                  {!probeResult.ok ? (
+                    <StatusCrit size={12} />
+                  ) : isDegraded ? (
+                    <StatusWarn size={12} />
+                  ) : (
+                    <StatusOk size={12} />
+                  )}
+                  {!probeResult.ok
+                    ? t('chains.inlineProbeOverallFail')
+                    : isDegraded
+                      ? t('chains.inlineProbeOverallDegraded')
+                      : t('chains.inlineProbeOverallOk')}
                 </span>
                 {probeResult.ok ? (
                   <span translate="no" className="type-mono-sm text-fg-secondary">
@@ -251,13 +270,16 @@ export function ChainInlineProbeBar({ chain, probing, probeResult, onClearProbe 
         </div>
       ) : null}
 
-      {!probing && failedHops.length > 0 ? (
+      {!probing && issueHops.length > 0 ? (
         <div className="flex flex-col gap-1">
-          {failedHops.map((hop) => (
+          {issueHops.map((hop) => (
             <div
               key={`inline-err-${hop.hop_order}`}
               role="note"
-              className="type-meta flex items-center gap-1.5 text-crit"
+              className={cn(
+                'type-meta flex items-center gap-1.5',
+                isProbeHopDegraded(hop) ? 'text-warn' : 'text-crit',
+              )}
             >
               <StatusWarn size={13} className="shrink-0" />
               <span>

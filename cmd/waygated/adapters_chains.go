@@ -661,8 +661,20 @@ func (c *chainServiceAdapter) ProbeChain(ctx context.Context, actor string, id i
 		c.probeChainEgressGateway(ctx, anchorNode, upCtx.egressGW, upCtx.egressGWOutbound, pendingGWs, gwSegmentFailed, upCtx.validURL, res)
 	}
 
+	switch {
+	case !res.OK:
+		res.Status = "failed"
+		res.Degraded = false
+	case res.Degraded:
+		res.Status = "degraded"
+	default:
+		res.Status = "ok"
+	}
+
 	c.recordAudit(ctx, actor, "chain.probe", id, map[string]any{
 		"ok":          res.OK,
+		"status":      res.Status,
+		"degraded":    res.Degraded,
 		"egress_mode": ch.EgressMode,
 		"hop_count":   len(resolved),
 	})
@@ -835,15 +847,32 @@ func (c *chainServiceAdapter) probeStepwiseTransitions(
 			gwSegmentFailed = false
 		}
 
-		if !edge.OK {
-			res.OK = false
-			if res.Error == "" && edge.Error != "" {
-				res.Error = edge.Error
-			}
-		}
-		res.Hops = append(res.Hops, edge)
+		recordProbeEdgeOutcome(res, edge)
 	}
 	return anchorNode, pendingGWs, gwSegmentFailed
+}
+
+func recordProbeEdgeOutcome(res *server.ChainProbeResult, edge server.ChainHopProbeResult) {
+	if !edge.OK {
+		recordProbeFailure(res, edge.Error)
+	} else if edge.Degraded {
+		res.Degraded = true
+		if res.OK && res.Error == "" && edge.Error != "" {
+			res.Error = edge.Error
+		}
+	}
+	res.Hops = append(res.Hops, edge)
+}
+
+func recordProbeFailure(res *server.ChainProbeResult, errMsg string) {
+	if res.OK {
+		res.OK = false
+		res.Error = errMsg
+		return
+	}
+	if res.Error == "" && errMsg != "" {
+		res.Error = errMsg
+	}
 }
 
 func (c *chainServiceAdapter) probeGatewayHopTransition(
@@ -863,6 +892,7 @@ func (c *chainServiceAdapter) probeGatewayHopTransition(
 	edge.Target = formatGatewayTarget(to.parsed.Summary)
 	if gwSegmentFailed {
 		edge.OK = false
+		edge.Status = "skipped"
 		edge.Skipped = true
 		edge.Error = "skipped: previous gateway hop failed"
 		return edge, true
@@ -870,6 +900,7 @@ func (c *chainServiceAdapter) probeGatewayHopTransition(
 	gwRes, pErr := c.probeGatewayOutboundWithDialers(ctx, anchorNodeID, to.outboundJSON, pendingGWs, validURL)
 	if pErr != nil {
 		edge.OK = false
+		edge.Status = "failed"
 		edge.Error = sanitizeShortError(pErr.Error())
 		return edge, true
 	}
@@ -877,8 +908,11 @@ func (c *chainServiceAdapter) probeGatewayHopTransition(
 	edge.RTTMs = gwRes.RTTMs
 	edge.Error = gwRes.Error
 	if !gwRes.OK {
+		edge.Status = "failed"
 		return edge, true
 	}
+	edge.Status = "ok"
+	edge.ActiveFamily = xray.TransitFamilyAuto
 	_ = c.store.UpdateExternalGatewayProbe(ctx, to.gw.ID, gwRes.OK, gwRes.RTTMs, gwRes.EgressIP, gwRes.ProbedAt, gwRes.Error)
 	return edge, false
 }
@@ -899,6 +933,7 @@ func (c *chainServiceAdapter) probeGatewayToNodeTransition(
 		edge.ViaGatewayName = from.gw.Name
 		edge.Target = formatNodeTransitTarget(to.node, tf)
 		edge.OK = false
+		edge.Status = "failed"
 		edge.Error = "wg0 transit cannot follow a gateway hop"
 		return edge
 	case gwSegmentFailed:
@@ -907,6 +942,7 @@ func (c *chainServiceAdapter) probeGatewayToNodeTransition(
 		edge.ViaGatewayName = from.gw.Name
 		edge.Target = formatNodeTransitTarget(to.node, tf)
 		edge.OK = false
+		edge.Status = "skipped"
 		edge.Skipped = true
 		edge.Error = "skipped: previous gateway hop failed"
 		return edge
@@ -928,33 +964,101 @@ func (c *chainServiceAdapter) probeSingleTransitEdgeWithDialers(
 	tf string,
 	dialers []json.RawMessage,
 ) server.ChainHopProbeResult {
+	if xray.IsPreferTransitFamily(tf) {
+		return c.probePreferTransitEdgeWithDialers(ctx, entryPort, hopOrder, anchorNode, from, to, tf, dialers)
+	}
 	edge := newTransitionProbeResult(hopOrder, from, to, tf)
-	targetIP, port, sni, mode, targetAddr, errMsg := resolveTransitProbeTarget(entryPort, anchorNode, to, tf, dialers)
+	targetAddr, ok, rttMs, errMsg := c.probeConcreteTransitTarget(ctx, entryPort, anchorNode, to, tf, dialers)
 	edge.Target = targetAddr
-	if errMsg != "" {
-		edge.OK = false
-		edge.Error = errMsg
-		return edge
-	}
-
-	resp, err := c.syncer.ProbeTransitEdgeWithMode(ctx, anchorNode, targetIP, port, sni, mode, dialers)
-	if err != nil {
-		edge.OK = false
-		edge.Error = sanitizeShortError(err.Error())
-		return edge
-	}
-	if resp == nil {
-		edge.OK = false
-		edge.Error = "probe returned empty response"
-		return edge
-	}
-	edge.OK = resp.OK
-	edge.RTTMs = resp.RTTMs
-	edge.Error = sanitizeShortError(resp.Error)
-	if !edge.OK && edge.Error == "" {
-		edge.Error = "probe reported failure"
+	edge.OK = ok
+	edge.RTTMs = rttMs
+	edge.Error = errMsg
+	if ok {
+		edge.Status = "ok"
+		edge.ActiveFamily = tf
+	} else {
+		edge.Status = "failed"
 	}
 	return edge
+}
+
+func (c *chainServiceAdapter) probePreferTransitEdgeWithDialers(
+	ctx context.Context,
+	entryPort int,
+	hopOrder int,
+	anchorNode store.Node,
+	from resolvedProbeHop,
+	to resolvedProbeHop,
+	tf string,
+	dialers []json.RawMessage,
+) server.ChainHopProbeResult {
+	edge := newTransitionProbeResult(hopOrder, from, to, tf)
+	primaryFam := xray.PrimaryTransitFamily(tf)
+	fallbackFam := xray.FallbackTransitFamily(tf)
+
+	primaryTarget, primaryOK, primaryRTT, primaryErr := c.probeConcreteTransitTarget(ctx, entryPort, anchorNode, to, primaryFam, dialers)
+	fallbackTarget, fallbackOK, fallbackRTT, fallbackErr := c.probeConcreteTransitTarget(ctx, entryPort, anchorNode, to, fallbackFam, dialers)
+
+	edge.PrimaryTarget = primaryTarget
+	edge.PrimaryOK = probeBoolPtr(primaryOK)
+	edge.PrimaryRTTMs = primaryRTT
+	edge.PrimaryError = primaryErr
+	edge.FallbackTarget = fallbackTarget
+	edge.FallbackOK = probeBoolPtr(fallbackOK)
+	edge.FallbackRTTMs = fallbackRTT
+	edge.FallbackError = fallbackErr
+
+	switch {
+	case primaryOK:
+		edge.OK = true
+		edge.Degraded = false
+		edge.Status = "ok"
+		edge.ActiveFamily = primaryFam
+		edge.Target = primaryTarget
+		edge.RTTMs = primaryRTT
+	case fallbackOK:
+		edge.OK = true
+		edge.Degraded = true
+		edge.Status = "degraded"
+		edge.ActiveFamily = fallbackFam
+		edge.Target = fallbackTarget
+		edge.RTTMs = fallbackRTT
+		edge.Error = sanitizeShortError(fmt.Sprintf("primary %s failed (%s); using fallback %s", primaryFam, primaryErr, fallbackFam))
+	default:
+		edge.OK = false
+		edge.Degraded = false
+		edge.Status = "failed"
+		edge.Target = primaryTarget
+		edge.RTTMs = 0
+		edge.Error = sanitizeShortError(fmt.Sprintf("primary %s failed (%s); fallback %s failed (%s)", primaryFam, primaryErr, fallbackFam, fallbackErr))
+	}
+	return edge
+}
+
+func (c *chainServiceAdapter) probeConcreteTransitTarget(
+	ctx context.Context,
+	entryPort int,
+	anchorNode store.Node,
+	to resolvedProbeHop,
+	concreteFamily string,
+	dialers []json.RawMessage,
+) (targetAddr string, ok bool, rttMs int64, errMsg string) {
+	targetIP, port, sni, mode, addr, resolveErr := resolveTransitProbeTarget(entryPort, anchorNode, to, concreteFamily, dialers)
+	if resolveErr != "" {
+		return addr, false, 0, resolveErr
+	}
+	resp, err := c.syncer.ProbeTransitEdgeWithMode(ctx, anchorNode, targetIP, port, sni, mode, dialers)
+	if err != nil {
+		return addr, false, 0, sanitizeShortError(err.Error())
+	}
+	if resp == nil {
+		return addr, false, 0, "probe returned empty response"
+	}
+	errStr := sanitizeShortError(resp.Error)
+	if !resp.OK && errStr == "" {
+		errStr = "probe reported failure"
+	}
+	return addr, resp.OK, resp.RTTMs, errStr
 }
 
 func resolveTransitProbeTarget(
@@ -1044,10 +1148,7 @@ func (c *chainServiceAdapter) probeChainEgressGateway(
 			ProbedAt: c.currentTime(),
 		}
 		res.GatewayProbe = &failed
-		res.OK = false
-		if res.Error == "" {
-			res.Error = failed.Error
-		}
+		recordProbeFailure(res, failed.Error)
 		return
 	}
 	gwRes, pErr := c.probeGatewayOutboundWithDialers(ctx, anchorNode.ID, egressOutbound, pendingGWs, validURL)
@@ -1058,19 +1159,13 @@ func (c *chainServiceAdapter) probeChainEgressGateway(
 			ProbedAt: c.currentTime(),
 		}
 		res.GatewayProbe = &failed
-		res.OK = false
-		if res.Error == "" {
-			res.Error = failed.Error
-		}
+		recordProbeFailure(res, failed.Error)
 		return
 	}
 	_ = c.store.UpdateExternalGatewayProbe(ctx, gw.ID, gwRes.OK, gwRes.RTTMs, gwRes.EgressIP, gwRes.ProbedAt, gwRes.Error)
 	res.GatewayProbe = &gwRes
 	if !gwRes.OK {
-		res.OK = false
-		if res.Error == "" {
-			res.Error = gwRes.Error
-		}
+		recordProbeFailure(res, gwRes.Error)
 	}
 }
 
@@ -1117,7 +1212,7 @@ func effectiveNodeTransitPort(n store.Node) int {
 
 func formatNodeTransitTarget(n store.Node, tf string) string {
 	port := strconv.Itoa(effectiveNodeTransitPort(n))
-	switch tf {
+	switch xray.PrimaryTransitFamily(tf) {
 	case xray.TransitFamilyIPv6:
 		return net.JoinHostPort(strings.TrimSpace(n.PublicIPv6), port)
 	case xray.TransitFamilyWG0:
@@ -1139,6 +1234,10 @@ func probeInt64Ptr(v int64) *int64 {
 }
 
 func probeStrPtr(v string) *string {
+	return &v
+}
+
+func probeBoolPtr(v bool) *bool {
 	return &v
 }
 
@@ -1494,7 +1593,13 @@ func effectiveL4TargetPort(entryPort int, to store.Node) int {
 
 func validateNodeHopTransit(from *store.Node, to store.Node, idx int, rawFamily string, prevIsGateway, requireEnabled bool) (string, error) {
 	tf := normalizedNodeTransitFamily(rawFamily)
-	if tf != xray.TransitFamilyIPv4 && tf != xray.TransitFamilyIPv6 && tf != xray.TransitFamilyWG0 {
+	switch tf {
+	case xray.TransitFamilyIPv4,
+		xray.TransitFamilyIPv6,
+		xray.TransitFamilyIPv6Prefer,
+		xray.TransitFamilyIPv4Prefer,
+		xray.TransitFamilyWG0:
+	default:
 		return "", fmt.Errorf("%w: unsupported transit_family %q", store.ErrInvalidInput, tf)
 	}
 	if prevIsGateway && tf == xray.TransitFamilyWG0 {
@@ -1544,12 +1649,32 @@ func validateTransitFamilyNodes(from *store.Node, to store.Node, tf string) erro
 		if from != nil && strings.TrimSpace(from.PublicIPv6) == "" {
 			return fmt.Errorf("%w: preceding node %q requires public_ipv6 for ipv6 transit to %q", store.ErrInvalidInput, from.Name, to.Name)
 		}
+	case xray.TransitFamilyIPv6Prefer, xray.TransitFamilyIPv4Prefer:
+		return validatePreferTransitNodes(from, to, tf)
 	case xray.TransitFamilyWG0:
 		if strings.TrimSpace(to.WGIP) == "" {
 			return fmt.Errorf("%w: hop node %q requires wg_ip for wg0 transit", store.ErrInvalidInput, to.Name)
 		}
 	default:
 		return fmt.Errorf("%w: unsupported transit_family %q", store.ErrInvalidInput, tf)
+	}
+	return nil
+}
+
+func validatePreferTransitNodes(from *store.Node, to store.Node, tf string) error {
+	if strings.TrimSpace(to.PublicIPv4) == "" {
+		return fmt.Errorf("%w: hop node %q requires public_ipv4 for %s transit", store.ErrInvalidInput, to.Name, tf)
+	}
+	if strings.TrimSpace(to.PublicIPv6) == "" {
+		return fmt.Errorf("%w: hop node %q requires public_ipv6 for %s transit", store.ErrInvalidInput, to.Name, tf)
+	}
+	if from != nil {
+		if strings.TrimSpace(from.PublicIPv4) == "" {
+			return fmt.Errorf("%w: preceding node %q requires public_ipv4 for %s transit to %q", store.ErrInvalidInput, from.Name, tf, to.Name)
+		}
+		if strings.TrimSpace(from.PublicIPv6) == "" {
+			return fmt.Errorf("%w: preceding node %q requires public_ipv6 for %s transit to %q", store.ErrInvalidInput, from.Name, tf, to.Name)
+		}
 	}
 	return nil
 }

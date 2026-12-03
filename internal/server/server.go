@@ -16,6 +16,7 @@ import (
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/ipmgmt"
+	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/web"
@@ -54,6 +55,7 @@ type Server struct {
 
 	sseHub               *SSEHub
 	connectedIPs         ConnectedIPProvider
+	latestNodeSnapshot   func(nodeID int64) (metrics.NodeSnapshot, bool)
 	latestMetricOverride any
 
 	apiMux *http.ServeMux
@@ -129,6 +131,7 @@ func New(cfg Config) (*Server, error) {
 		now:                nowFn,
 		sseHub:             sseHub,
 		connectedIPs:       cfg.ConnectedIPs,
+		latestNodeSnapshot: cfg.LatestNodeSnapshot,
 		apiMux:             http.NewServeMux(),
 		spa:                newSPAHandler(fsys),
 	}

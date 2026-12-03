@@ -815,4 +815,82 @@ describe('graphValidation', () => {
       isDropInvalidForIndex({ source: 'palette', kind: 'node', id: haproxy1.id }, 0, draft, nodesById),
     ).toBe(false);
   });
+
+  it('validates ipv6_prefer and ipv4_prefer requiring dual-stack IPv4+IPv6 on source and target nodes', () => {
+    const validPreferDraft: ChainDraft = {
+      name: 'prefer-dual-stack',
+      label: 'Prefer V6',
+      entryPort: 443,
+      egressMode: 'direct',
+      gatewayId: null,
+      enabled: true,
+      hops: [
+        {
+          clientKey: 'h0',
+          kind: 'node',
+          nodeId: haproxy1.id,
+          gatewayId: null,
+          transitFamily: 'ipv4',
+          transitUuid: '',
+        },
+        {
+          clientKey: 'h1',
+          kind: 'node',
+          nodeId: xray2.id,
+          gatewayId: null,
+          transitFamily: 'ipv6_prefer',
+          transitUuid: '',
+        },
+      ],
+    };
+    const validRes = analyzeChainDraft(validPreferDraft, { nodes: allNodes, gateways: allGateways });
+    expect(validRes.valid).toBe(true);
+
+    const missingTargetV6: ChainDraft = {
+      ...validPreferDraft,
+      hops: [
+        validPreferDraft.hops[0]!,
+        {
+          clientKey: 'h1',
+          kind: 'node',
+          nodeId: ipv4OnlyNode5.id,
+          gatewayId: null,
+          transitFamily: 'ipv6_prefer',
+          transitUuid: '',
+        },
+      ],
+    };
+    const badTarget = analyzeChainDraft(missingTargetV6, { nodes: allNodes, gateways: allGateways });
+    expect(badTarget.valid).toBe(false);
+    expect(badTarget.issues.some((i) => i.message.includes('ipv6_prefer transit requires public_ipv6'))).toBe(
+      true,
+    );
+
+    const missingSourceV6: ChainDraft = {
+      ...validPreferDraft,
+      hops: [
+        {
+          clientKey: 'h0',
+          kind: 'node',
+          nodeId: ipv4OnlyNode5.id,
+          gatewayId: null,
+          transitFamily: 'ipv4',
+          transitUuid: '',
+        },
+        {
+          clientKey: 'h1',
+          kind: 'node',
+          nodeId: xray2.id,
+          gatewayId: null,
+          transitFamily: 'ipv4_prefer',
+          transitUuid: '',
+        },
+      ],
+    };
+    const badSource = analyzeChainDraft(missingSourceV6, { nodes: allNodes, gateways: allGateways });
+    expect(badSource.valid).toBe(false);
+    expect(
+      badSource.issues.some((i) => i.message.includes('ipv4_prefer transit also requires public_ipv6')),
+    ).toBe(true);
+  });
 });

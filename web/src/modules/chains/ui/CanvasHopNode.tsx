@@ -322,7 +322,7 @@ export function CanvasHopNode({
             auto
           </span>
         ) : (
-          <div className="w-[118px]">
+          <div className="w-[132px]">
             <Select
               id={`hop-transit-${index}`}
               size="sm"
@@ -337,6 +337,8 @@ export function CanvasHopNode({
             >
               <option value="ipv4">ipv4</option>
               <option value="ipv6">ipv6</option>
+              <option value="ipv6_prefer">ipv6_prefer</option>
+              <option value="ipv4_prefer">ipv4_prefer</option>
               <option value="wg0" disabled={wg0BlockedByGateway}>
                 {wg0BlockedByGateway ? t('chains.wg0UnavailableOption') : 'wg0'}
               </option>

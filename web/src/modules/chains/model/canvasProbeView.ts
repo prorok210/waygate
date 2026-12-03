@@ -2,6 +2,7 @@ import type { ChainEgressMode, ChainHopProbeResultDTO, ChainProbeResultDTO } fro
 import type { ChainHopDraft } from './chainDraft';
 import {
   findInterHopProbe,
+  formatHopProbeFamily,
   type InlineProbeState,
   resolveEgressProbeState,
   resolveHopProbeState,
@@ -197,7 +198,10 @@ export function resolveCanvasEdgeView(params: {
     return makeEdgeView(edgeIndex, 'skipped-wg0', attr, labels.skippedRelay);
   }
   if (hopState === 'degraded') {
-    return makeEdgeView(edgeIndex, 'degraded', attr, `${family} · ${hopProbe.rtt_ms} ms ⚠`);
+    const famLabel = formatHopProbeFamily(family, hopProbe);
+    return makeEdgeView(edgeIndex, 'degraded', attr, `${famLabel} · ${hopProbe.rtt_ms} ms ⚠`, {
+      errorText: hopProbe.error || null,
+    });
   }
   return makeEdgeView(edgeIndex, 'ok', attr, `${family} · ${hopProbe.rtt_ms} ms ✓`);
 }

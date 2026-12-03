@@ -185,7 +185,7 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 
 	ver, err := s1.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 3, ver)
+	require.Equal(t, 4, ver)
 
 	expectedTables := []string{
 		"schema_migrations",
@@ -286,7 +286,7 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 	require.NoError(t, err)
 	gotVer, err := s2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 3, gotVer)
+	require.Equal(t, 4, gotVer)
 	gotAdmin, err := s2.GetAdminByUsername(ctx, "operator")
 	require.NoError(t, err)
 	require.Equal(t, admin.ID, gotAdmin.ID)
@@ -1924,6 +1924,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 		{1, "0001_init.sql"},
 		{2, "0002_node_transit_transport.sql"},
 		{3, "0003_node_multicore.sql"},
+		{4, "0004_chain_transit_prefer.sql"},
 	}
 	require.Len(t, migs, len(wantFiles))
 	for i, want := range wantFiles {
@@ -1938,7 +1939,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 	require.NoError(t, err)
 	latest := migs[len(migs)-1].version
 	require.Equal(t, latest, ver)
-	require.Equal(t, 3, ver)
+	require.Equal(t, 4, ver)
 
 	// Verify deterministic sorting on synthetic FS.
 	validFS := fstest.MapFS{
@@ -2055,14 +2056,14 @@ func TestMigration0002UpgradeFromV1(t *testing.T) {
 	require.NoError(t, rawDB.Close())
 	require.NoError(t, os.Chmod(dbPath, 0o600))
 
-	// Opening via store.Open must upgrade v1 -> v2 -> v3 cleanly and backfill defaults.
+	// Opening via store.Open must upgrade v1 -> v2 -> v3 -> v4 cleanly and backfill defaults.
 	st, err := Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = st.Close() }()
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 3, ver)
+	require.Equal(t, 4, ver)
 
 	legacy, err := st.GetNodeByName(ctx, "legacy-node")
 	require.NoError(t, err)
@@ -2086,7 +2087,7 @@ func TestMigration0002UpgradeFromV1(t *testing.T) {
 	defer func() { _ = st2.Close() }()
 	ver2, err := st2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 3, ver2)
+	require.Equal(t, 4, ver2)
 	reloaded, err := st2.GetNodeByName(ctx, "legacy-node")
 	require.NoError(t, err)
 	require.Equal(t, "vision", reloaded.TransitTransport)
@@ -2125,14 +2126,14 @@ func TestMigration0003UpgradeFromV2(t *testing.T) {
 	require.NoError(t, rawDB.Close())
 	require.NoError(t, os.Chmod(dbPath, 0o600))
 
-	// Opening via store.Open must upgrade v2 -> v3 cleanly, apply defaults, and backfill last_core_version.
+	// Opening via store.Open must upgrade v2 -> v3 -> v4 cleanly, apply defaults, and backfill last_core_version.
 	st, err := Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = st.Close() }()
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 3, ver)
+	require.Equal(t, 4, ver)
 
 	withVer, err := st.GetNodeByName(ctx, "v2-with-ver")
 	require.NoError(t, err)
@@ -2174,7 +2175,7 @@ func TestMigration0003UpgradeFromV2(t *testing.T) {
 	defer func() { _ = st2.Close() }()
 	ver2, err := st2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 3, ver2)
+	require.Equal(t, 4, ver2)
 
 	reloaded, err := st2.GetNodeByName(ctx, "v2-with-ver")
 	require.NoError(t, err)
@@ -2186,10 +2187,108 @@ func TestMigration0003UpgradeFromV2(t *testing.T) {
 	require.Equal(t, "3.0.8", reloaded.LastXrayVersion)
 }
 
+func TestMigration0004UpgradeFromV3(t *testing.T) {
+	ctx := context.Background()
+	dbDir := filepath.Join(t.TempDir(), "v3db")
+	require.NoError(t, os.MkdirAll(dbDir, 0o700))
+	dbPath := filepath.Join(dbDir, "waygate.db")
+
+	initSQL, err := fs.ReadFile(migrationsFS, "migrations/0001_init.sql")
+	require.NoError(t, err)
+	mig2SQL, err := fs.ReadFile(migrationsFS, "migrations/0002_node_transit_transport.sql")
+	require.NoError(t, err)
+	mig3SQL, err := fs.ReadFile(migrationsFS, "migrations/0003_node_multicore.sql")
+	require.NoError(t, err)
+
+	rawDB, err := sql.Open("sqlite", dbPath)
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, `PRAGMA foreign_keys=ON;`)
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);`)
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, string(initSQL))
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, string(mig2SQL))
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, string(mig3SQL))
+	require.NoError(t, err)
+	now := formatTime(nowUTC())
+	_, err = rawDB.ExecContext(ctx, `INSERT INTO schema_migrations(version, applied_at) VALUES(1, ?), (2, ?), (3, ?)`, now, now, now)
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, `
+		INSERT INTO nodes(id, name, agent_addr, public_ipv4, public_ipv6, created_at, updated_at)
+		VALUES
+			(1, 'v3-entry', '10.250.0.61:9223', '198.51.100.61', '2001:db8::61', ?, ?),
+			(2, 'v3-exit', '10.250.0.62:9223', '198.51.100.62', '2001:db8::62', ?, ?)`,
+		now, now, now, now)
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, `
+		INSERT INTO chains(id, name, label, entry_port, egress_mode, enabled, created_at, updated_at)
+		VALUES(1, 'v3-chain', 'V3', 443, 'direct', 1, ?, ?)`, now, now)
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, `
+		INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid)
+		VALUES
+			(1, 0, 'node', 1, NULL, 'ipv4', ''),
+			(1, 1, 'node', 2, NULL, 'ipv6', '11111111-1111-4111-8111-111111111111')`)
+	require.NoError(t, err)
+	require.NoError(t, rawDB.Close())
+	require.NoError(t, os.Chmod(dbPath, 0o600))
+
+	st, err := Open(dbPath)
+	require.NoError(t, err)
+	defer func() { _ = st.Close() }()
+
+	ver, err := st.SchemaVersion(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 4, ver)
+
+	existing, err := st.GetChainByID(ctx, 1)
+	require.NoError(t, err)
+	require.Len(t, existing.Hops, 2)
+	require.Equal(t, "ipv6", existing.Hops[1].TransitFamily)
+
+	// Prefer modes persist cleanly via Store API and survive reopen.
+	n1ID, n2ID := int64(1), int64(2)
+	existing.Hops[1].TransitFamily = "ipv6_prefer"
+	require.NoError(t, st.UpdateChain(ctx, existing))
+
+	c2 := &Chain{
+		Name:       "v4-prefer-v4",
+		Label:      "V4P",
+		EntryPort:  8443,
+		EgressMode: "direct",
+		Enabled:    true,
+		Hops: []ChainHop{
+			{HopOrder: 0, Kind: ChainHopKindNode, NodeID: &n1ID, TransitFamily: "ipv4"},
+			{HopOrder: 1, Kind: ChainHopKindNode, NodeID: &n2ID, TransitFamily: "ipv4_prefer", TransitUUID: "22222222-2222-4222-8222-222222222222"},
+		},
+	}
+	require.NoError(t, st.CreateChain(ctx, c2))
+
+	// DB-level CHECK constraint still rejects invalid transit_family and gateway non-auto.
+	_, err = st.db.ExecContext(ctx, `UPDATE chain_hops SET transit_family = 'dual' WHERE chain_id = 1 AND hop_order = 1`)
+	require.Error(t, err)
+
+	// Reopened store preserves prefer hops.
+	require.NoError(t, st.Close())
+	st2, err := Open(dbPath)
+	require.NoError(t, err)
+	defer func() { _ = st2.Close() }()
+
+	reloaded1, err := st2.GetChainByID(ctx, 1)
+	require.NoError(t, err)
+	require.Equal(t, "ipv6_prefer", reloaded1.Hops[1].TransitFamily)
+
+	reloaded2, err := st2.GetChainByID(ctx, c2.ID)
+	require.NoError(t, err)
+	require.Equal(t, "ipv4_prefer", reloaded2.Hops[1].TransitFamily)
+}
+
 func (s *StoreSuite) TestApplyMigrationTransactionAtomicity() {
 	badMig := migration{
-		version: 4,
-		name:    "0004_broken.sql",
+		version: 5,
+		name:    "0005_broken.sql",
 		sql:     "CREATE TABLE tmp_atomic_rollback (id INTEGER PRIMARY KEY);\nNOT VALID SQLITE SYNTAX;",
 	}
 	s.Require().Error(s.store.applyMigration(badMig))
@@ -2199,10 +2298,10 @@ func (s *StoreSuite) TestApplyMigrationTransactionAtomicity() {
 	s.Require().NoError(s.store.db.QueryRowContext(s.ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'tmp_atomic_rollback'`).Scan(&tblCount))
 	s.Zero(tblCount)
 
-	// SchemaVersion must remain at 3.
+	// SchemaVersion must remain at 4.
 	ver, err := s.store.SchemaVersion(s.ctx)
 	s.Require().NoError(err)
-	s.Equal(3, ver)
+	s.Equal(4, ver)
 }
 
 func (s *StoreSuite) TestUsersSubscriptionsAggregatesSettingsAndLastAdmin() {

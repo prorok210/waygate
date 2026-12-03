@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/xray"
 )
@@ -534,4 +535,168 @@ func TestChainWriteHandlersUseDetachedContextPostCommit(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &dto))
 	require.Len(t, dto.Hops, 1)
 	assert.Equal(t, "chain-entry", dto.Hops[0].NodeName, "post-commit nodeNameMap must still hydrate DTO when request ctx canceled")
+}
+
+func TestPreferTransitFamilyAPIAndNodeIPRemovalConflict(t *testing.T) {
+	mockChains := NewMockChainService(t)
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.Chains = mockChains
+	})
+	sess := env.fastLogin(t)
+	ctx := context.Background()
+
+	n1 := &store.Node{
+		Name:       "pref-entry",
+		AgentAddr:  "10.250.0.91:9223",
+		PublicIPv4: "192.0.2.91",
+		PublicIPv6: "2001:db8::91",
+		RealitySNI: "pref-entry.example.com",
+		Enabled:    true,
+	}
+	n2 := &store.Node{
+		Name:       "pref-exit",
+		AgentAddr:  "10.250.0.92:9223",
+		PublicIPv4: "198.51.100.92",
+		PublicIPv6: "2001:db8::92",
+		RealitySNI: "pref-exit.example.com",
+		Enabled:    true,
+	}
+	require.NoError(t, env.st.CreateNode(ctx, n1))
+	require.NoError(t, env.st.CreateNode(ctx, n2))
+
+	mockChains.EXPECT().CreateChain(mock.Anything, "admin", mock.AnythingOfType("*store.Chain")).
+		RunAndReturn(func(c context.Context, _ string, ch *store.Chain) (*store.Chain, error) {
+			ch.Hops[1].TransitUUID = "11111111-1111-4111-8111-111111111111"
+			require.NoError(t, env.st.CreateChain(c, ch))
+			return ch, nil
+		}).Once()
+
+	rec := env.doReq(http.MethodPost, "/api/v1/chains", map[string]any{
+		"name":       "prefer-chain",
+		"entry_port": 443,
+		"hops": []map[string]any{
+			{"hop_order": 0, "node_id": n1.ID, "transit_family": "ipv4"},
+			{"hop_order": 1, "node_id": n2.ID, "transit_family": "ipv6_prefer"},
+		},
+	}, sess)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+
+	var created ChainDTO
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
+	require.Len(t, created.Hops, 2)
+	assert.Equal(t, xray.TransitFamilyIPv6Prefer, created.Hops[1].TransitFamily)
+
+	// Removing either public_ipv4 or public_ipv6 on source or target node fails closed with 409 Conflict.
+	for _, tc := range []struct {
+		name   string
+		nodeID int64
+		body   map[string]any
+	}{
+		{"target remove ipv6", n2.ID, map[string]any{"public_ipv6": ""}},
+		{"target remove ipv4", n2.ID, map[string]any{"public_ipv4": ""}},
+		{"source remove ipv6", n1.ID, map[string]any{"public_ipv6": ""}},
+		{"source remove ipv4", n1.ID, map[string]any{"public_ipv4": ""}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			patchRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(tc.nodeID, 10), tc.body, sess)
+			assert.Equal(t, http.StatusConflict, patchRec.Code, "body=%s", patchRec.Body.String())
+		})
+	}
+
+	// POST /api/v1/chains/{id}/probe surfaces degraded status and primary/fallback diagnostic fields.
+	primOK := false
+	fbOK := true
+	mockChains.EXPECT().ProbeChain(mock.Anything, "admin", created.ID, "").Return(&ChainProbeResult{
+		ChainID:  created.ID,
+		OK:       true,
+		Degraded: true,
+		Status:   "degraded",
+		Error:    "primary ipv6 failed (connect timeout); using fallback ipv4",
+		Hops: []ChainHopProbeResult{{
+			HopOrder:       1,
+			FromKind:       store.ChainHopKindNode,
+			FromNodeID:     &n1.ID,
+			FromNodeName:   &n1.Name,
+			ToKind:         store.ChainHopKindNode,
+			ToNodeID:       &n2.ID,
+			ToNodeName:     &n2.Name,
+			TransitFamily:  xray.TransitFamilyIPv6Prefer,
+			ActiveFamily:   xray.TransitFamilyIPv4,
+			Target:         "198.51.100.92:8444",
+			OK:             true,
+			Degraded:       true,
+			Status:         "degraded",
+			RTTMs:          24,
+			Error:          "primary ipv6 failed (connect timeout); using fallback ipv4",
+			PrimaryTarget:  "[2001:db8::92]:8444",
+			PrimaryOK:      &primOK,
+			PrimaryError:   "connect timeout",
+			FallbackTarget: "198.51.100.92:8444",
+			FallbackOK:     &fbOK,
+			FallbackRTTMs:  24,
+		}},
+	}, nil).Once()
+
+	probeRec := env.doReq(http.MethodPost, "/api/v1/chains/"+strconv.FormatInt(created.ID, 10)+"/probe", map[string]any{}, sess)
+	require.Equal(t, http.StatusOK, probeRec.Code, probeRec.Body.String())
+	var probeResp ChainProbeResult
+	require.NoError(t, json.Unmarshal(probeRec.Body.Bytes(), &probeResp))
+	assert.True(t, probeResp.OK)
+	assert.True(t, probeResp.Degraded)
+	assert.Equal(t, "degraded", probeResp.Status)
+	require.Len(t, probeResp.Hops, 1)
+	assert.Equal(t, xray.TransitFamilyIPv4, probeResp.Hops[0].ActiveFamily)
+	require.NotNil(t, probeResp.Hops[0].PrimaryOK)
+	assert.False(t, *probeResp.Hops[0].PrimaryOK)
+	require.NotNil(t, probeResp.Hops[0].FallbackOK)
+	assert.True(t, *probeResp.Hops[0].FallbackOK)
+
+	// Disabling the referencing prefer chain allows clearing public_ipv6 on the node.
+	chRec, err := env.st.GetChainByID(ctx, created.ID)
+	require.NoError(t, err)
+	chRec.Enabled = false
+	require.NoError(t, env.st.UpdateChain(ctx, chRec))
+	patchDisabled := env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(n2.ID, 10), map[string]any{"public_ipv6": ""}, sess)
+	assert.Equal(t, http.StatusOK, patchDisabled.Code, patchDisabled.Body.String())
+}
+
+func TestMetricsSummarySurfacesLiveTransitDegraded(t *testing.T) {
+	var targetNodeID int64
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.LatestNodeSnapshot = func(nodeID int64) (metrics.NodeSnapshot, bool) {
+			if nodeID == targetNodeID {
+				return metrics.NodeSnapshot{
+					NodeID:          nodeID,
+					Reachable:       true,
+					XrayUp:          true,
+					TransitOK:       true,
+					TransitDegraded: true,
+					TransitDetail:   "primary ipv6 transit failed to exit-nl; using fallback ipv4",
+				}, true
+			}
+			return metrics.NodeSnapshot{}, false
+		}
+	})
+	sess := env.fastLogin(t)
+	ctx := context.Background()
+
+	n := &store.Node{
+		Name:       "edge-degraded",
+		AgentAddr:  "10.250.0.95:9223",
+		PublicIPv4: "192.0.2.95",
+		PublicIPv6: "2001:db8::95",
+		RealitySNI: "edge-degraded.example.com",
+		Enabled:    true,
+	}
+	require.NoError(t, env.st.CreateNode(ctx, n))
+	targetNodeID = n.ID
+
+	rec := env.doReq(http.MethodGet, "/api/v1/metrics/summary", nil, sess)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	var summary MetricsSummaryResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &summary))
+	require.Len(t, summary.Nodes, 1)
+	assert.True(t, summary.Nodes[0].TransitDegraded)
+	assert.Equal(t, "primary ipv6 transit failed to exit-nl; using fallback ipv4", summary.Nodes[0].TransitDetail)
 }

@@ -516,10 +516,16 @@ func parseChainHopTransitFamily(raw string) (string, error) {
 	if tf == "" {
 		return xray.TransitFamilyIPv4, nil
 	}
-	if tf != xray.TransitFamilyIPv4 && tf != xray.TransitFamilyIPv6 && tf != xray.TransitFamilyWG0 {
-		return "", errors.New("transit_family must be 'ipv4', 'ipv6', or 'wg0'")
+	switch tf {
+	case xray.TransitFamilyIPv4,
+		xray.TransitFamilyIPv6,
+		xray.TransitFamilyIPv6Prefer,
+		xray.TransitFamilyIPv4Prefer,
+		xray.TransitFamilyWG0:
+		return tf, nil
+	default:
+		return "", errors.New("transit_family must be 'ipv4', 'ipv6', 'ipv6_prefer', 'ipv4_prefer', or 'wg0'")
 	}
-	return tf, nil
 }
 
 func parseChainHopTransitUUID(

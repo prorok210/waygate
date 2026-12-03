@@ -410,6 +410,8 @@ type NodeMetricSummaryDTO struct {
 	LastSeenAt      *time.Time `json:"last_seen_at"`
 	LastXrayVersion string     `json:"last_xray_version"`
 	LastError       string     `json:"last_error"`
+	TransitDegraded bool       `json:"transit_degraded,omitempty"`
+	TransitDetail   string     `json:"transit_detail,omitempty"`
 }
 
 // MetricsSummaryResponse is returned by GET /api/v1/metrics/summary.
