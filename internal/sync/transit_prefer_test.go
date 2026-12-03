@@ -168,4 +168,12 @@ func TestPreferL4HAProxyProbeTargetBuildsFallback(t *testing.T) {
 	assert.Equal(t, []json.RawMessage{gwRaw}, gwTargets[0].DialerChain)
 	require.NotNil(t, gwTargets[0].Fallback)
 	assert.Equal(t, []json.RawMessage{gwRaw}, gwTargets[0].Fallback.DialerChain)
+
+	// Dual-stack client-l4 listeners satisfy ipv4, ipv6, and prefer L4 hop checks.
+	assert.True(t, hasL4ClientInboundForHop([]string{"client-l4"}, xr, 443, xray.TransitFamilyIPv4))
+	assert.True(t, hasL4ClientInboundForHop([]string{"client-l4"}, xr, 443, xray.TransitFamilyIPv6))
+	assert.True(t, hasL4ClientInboundForHop([]string{"client-l4"}, xr, 443, xray.TransitFamilyIPv6Prefer))
+	assert.True(t, hasL4ClientInboundForHop([]string{"client-l4-p8443"}, xr, 8443, xray.TransitFamilyIPv4))
+	assert.True(t, hasL4ClientInboundForHop([]string{"client-l4-p8443"}, xr, 8443, xray.TransitFamilyIPv6))
+	assert.False(t, hasL4ClientInboundForHop([]string{"client-l4"}, xr, 443, xray.TransitFamilyWG0))
 }

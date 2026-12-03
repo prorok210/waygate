@@ -95,6 +95,43 @@ func TestXrayDriverTemplatePreservesPreferBalancersAndObservatory(t *testing.T) 
 	require.Len(t, balancers, 2)
 	assert.Equal(t, "bal-c7-h1", balancers[0]["tag"])
 	assert.Equal(t, "custom-bal", balancers[1]["tag"])
+
+	// Fail-closed validation rejects malformed observatory, SSRF probeURL, burstObservatory conflicts, and malformed balancers.
+	invalidTemplates := []struct {
+		name string
+		tmpl string
+	}{
+		{"observatory not object", `{"observatory":"bad"}`},
+		{"observatory probeURL loopback", `{"observatory":{"probeURL":"http://127.0.0.1:10085/"}}`},
+		{"observatory probeURL metadata", `{"observatory":{"probeURL":"http://169.254.169.254/latest/meta-data"}}`},
+		{"observatory probeURL non-string", `{"observatory":{"probeURL":123}}`},
+		{"observatory probeInterval empty", `{"observatory":{"probeInterval":"  "}}`},
+		{"observatory enableConcurrency non-bool", `{"observatory":{"enableConcurrency":"yes"}}`},
+		{"observatory subjectSelector invalid", `{"observatory":{"subjectSelector":[123]}}`},
+		{"burstObservatory conflicts with managed observatory", `{"burstObservatory":{"subjectSelector":["custom"]}}`},
+		{"routing balancers not array", `{"routing":{"balancers":"bad"}}`},
+		{"routing balancer missing tag", `{"routing":{"balancers":[{"selector":["a"]}]}}`},
+	}
+	for _, tc := range invalidTemplates {
+		t.Run(tc.name, func(t *testing.T) {
+			badEntry := entry
+			badEntry.ConfigTemplate = tc.tmpl
+			_, renderErr := drv.Render(RenderContext{
+				State: xray.ClusterState{
+					Nodes: []xray.NodeConfig{badEntry, exit},
+					Chains: []xray.ChainConfig{{
+						ID: 7, Name: "pref-tmpl", EgressMode: xray.ChainModeDirect, Enabled: true,
+						Hops: []xray.ChainHopConfig{
+							{HopOrder: 0, NodeID: badEntry.ID},
+							{HopOrder: 1, NodeID: exit.ID, TransitFamily: xray.TransitFamilyIPv6Prefer, TransitUUID: "11111111-1111-4111-8111-111111111111"},
+						},
+					}},
+				},
+				NodeName: badEntry.Name,
+			})
+			require.ErrorIs(t, renderErr, ErrInvalidTemplate)
+		})
+	}
 }
 
 func TestResolveChainGraphRejectsPreferWithoutDualStack(t *testing.T) {

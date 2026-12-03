@@ -275,5 +275,9 @@ type Config struct {
 	// When nil, connected_ip is cleanly omitted on UserDTO and SubscriptionDTO responses.
 	ConnectedIPs ConnectedIPProvider
 
+	// LatestNodeSnapshot is an optional live snapshot lookup (wired to metrics.Collector.LatestSnapshot)
+	// used by GET /api/v1/metrics/summary to include transit_degraded and transit_detail.
+	LatestNodeSnapshot func(nodeID int64) (metrics.NodeSnapshot, bool)
+
 	Now func() time.Time
 }

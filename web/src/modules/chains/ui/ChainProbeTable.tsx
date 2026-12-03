@@ -185,12 +185,15 @@ export function ChainProbeTable({
   );
 
   const isDegradedSummary = isProbeResultDegraded(probeResult);
+  const degradedBase = probeResult?.error
+    ? t('chains.probeDegradedSummaryWithError', { rtt: totalProbeRtt ?? 0, error: probeResult.error })
+    : t('chains.probeDegradedSummary', { rtt: totalProbeRtt ?? 0 });
   const summaryText = probeResult
     ? probeResult.ok
       ? isDegradedSummary
-        ? probeResult.error
-          ? t('chains.probeDegradedSummaryWithError', { rtt: totalProbeRtt ?? 0, error: probeResult.error })
-          : t('chains.probeDegradedSummary', { rtt: totalProbeRtt ?? 0 })
+        ? egressIp
+          ? `${degradedBase} · ${t('chains.probeDetailEgressIp', { ip: egressIp })}`
+          : degradedBase
         : egressIp
           ? t('chains.probeTotalRttWithEgress', { rtt: totalProbeRtt ?? 0, ip: egressIp })
           : t('chains.probeTotalRtt', { rtt: totalProbeRtt ?? 0 })

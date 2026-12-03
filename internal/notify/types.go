@@ -151,6 +151,7 @@ type NodeDetail struct {
 	WGIP            string        `json:"wg_ip,omitempty"`
 	LastXrayVersion string        `json:"last_xray_version,omitempty"`
 	LastError       string        `json:"last_error,omitempty"`
+	TransitDetail   string        `json:"transit_detail,omitempty"`
 	NetRxBps        uint64        `json:"net_rx_bps"`
 	NetTxBps        uint64        `json:"net_tx_bps"`
 	Load1           float64       `json:"load1"`

@@ -27,4 +27,21 @@ func TestFormatNodesTransitDegraded(t *testing.T) {
 		TransitDegraded: true,
 		IPHealthy:       true,
 	}))
+
+	detailText := formatNodeDetail(NodeDetail{
+		Summary: NodeSummary{
+			NodeID:          1,
+			Name:            "edge-ru",
+			Reachable:       true,
+			XrayUp:          true,
+			TransitOK:       true,
+			TransitDegraded: true,
+			IPHealthy:       true,
+		},
+		Enabled:       true,
+		TransitDetail: "primary ipv6 transit failed to exit-nl; using fallback ipv4",
+	})
+	assert.Contains(t, detailText, "[<b>DEGRADED</b>]")
+	assert.Contains(t, detailText, "Transit: <code>degraded</code>")
+	assert.Contains(t, detailText, "Transit detail: <code>primary ipv6 transit failed to exit-nl; using fallback ipv4</code>")
 }

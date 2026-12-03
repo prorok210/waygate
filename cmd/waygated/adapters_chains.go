@@ -854,17 +854,25 @@ func (c *chainServiceAdapter) probeStepwiseTransitions(
 
 func recordProbeEdgeOutcome(res *server.ChainProbeResult, edge server.ChainHopProbeResult) {
 	if !edge.OK {
-		res.OK = false
-		if res.Error == "" && edge.Error != "" {
-			res.Error = edge.Error
-		}
+		recordProbeFailure(res, edge.Error)
 	} else if edge.Degraded {
 		res.Degraded = true
-		if res.Error == "" && edge.Error != "" {
+		if res.OK && res.Error == "" && edge.Error != "" {
 			res.Error = edge.Error
 		}
 	}
 	res.Hops = append(res.Hops, edge)
+}
+
+func recordProbeFailure(res *server.ChainProbeResult, errMsg string) {
+	if res.OK {
+		res.OK = false
+		res.Error = errMsg
+		return
+	}
+	if res.Error == "" && errMsg != "" {
+		res.Error = errMsg
+	}
 }
 
 func (c *chainServiceAdapter) probeGatewayHopTransition(
@@ -1140,10 +1148,7 @@ func (c *chainServiceAdapter) probeChainEgressGateway(
 			ProbedAt: c.currentTime(),
 		}
 		res.GatewayProbe = &failed
-		res.OK = false
-		if res.Error == "" {
-			res.Error = failed.Error
-		}
+		recordProbeFailure(res, failed.Error)
 		return
 	}
 	gwRes, pErr := c.probeGatewayOutboundWithDialers(ctx, anchorNode.ID, egressOutbound, pendingGWs, validURL)
@@ -1154,19 +1159,13 @@ func (c *chainServiceAdapter) probeChainEgressGateway(
 			ProbedAt: c.currentTime(),
 		}
 		res.GatewayProbe = &failed
-		res.OK = false
-		if res.Error == "" {
-			res.Error = failed.Error
-		}
+		recordProbeFailure(res, failed.Error)
 		return
 	}
 	_ = c.store.UpdateExternalGatewayProbe(ctx, gw.ID, gwRes.OK, gwRes.RTTMs, gwRes.EgressIP, gwRes.ProbedAt, gwRes.Error)
 	res.GatewayProbe = &gwRes
 	if !gwRes.OK {
-		res.OK = false
-		if res.Error == "" {
-			res.Error = gwRes.Error
-		}
+		recordProbeFailure(res, gwRes.Error)
 	}
 }
 

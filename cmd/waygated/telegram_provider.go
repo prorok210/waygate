@@ -36,6 +36,7 @@ func (a *App) wireTelegramControl() {
 		syncer:          a.syncer,
 		settings:        a.settingsMgr,
 		audit:           audit,
+		latestSnapshot:  a.latestNodeSnapshot,
 		reconcileMu:     a.sharedReconcileMu(),
 		onChainsChanged: a.reconcileIPMonitorTargets,
 		now:             a.clock,
@@ -47,6 +48,7 @@ type telegramControlProvider struct {
 	syncer          *clustersync.ClusterSyncer
 	settings        *server.RuntimeSettingsManager
 	audit           *auth.AuditLogger
+	latestSnapshot  func(nodeID int64) (metrics.NodeSnapshot, bool)
 	reconcileMu     *sync.Mutex
 	onChainsChanged func(context.Context)
 	now             func() time.Time
@@ -123,6 +125,7 @@ func (p *telegramControlProvider) NodeDetail(ctx context.Context, nodeID int64) 
 	}
 	sample, hasSample := tgLatestNodeMetricSample(ctx, p.store, n.ID)
 	summary := p.toNodeSummary(ctx, *n, sample, hasSample)
+	_, _, transitDetail := resolveLiveNodeTransitStatus(n.ID, summary.Reachable, summary.XrayUp, p.latestSnapshot)
 
 	checks, _ := p.store.GetLatestIPChecks(ctx, n.ID)
 	ipChecks := make([]notify.NodeIPCheck, 0, len(checks))
@@ -145,6 +148,7 @@ func (p *telegramControlProvider) NodeDetail(ctx context.Context, nodeID int64) 
 		WGIP:            n.WGIP,
 		LastXrayVersion: n.LastXrayVersion,
 		LastError:       n.LastError,
+		TransitDetail:   transitDetail,
 		NetRxBps:        tgClampInt64Uint64(sample.NetRxBps),
 		NetTxBps:        tgClampInt64Uint64(sample.NetTxBps),
 		Load1:           sample.Load1,
@@ -679,18 +683,20 @@ func (p *telegramControlProvider) countNodeHealth(ctx context.Context, nodes []s
 func (p *telegramControlProvider) toNodeSummary(ctx context.Context, n store.Node, sample store.MetricSample, hasSample bool) notify.NodeSummary {
 	reachable := (n.LastSeenAt != nil || hasSample) && (n.LastError == "" || (hasSample && sample.XrayUp))
 	xrayUp := hasSample && sample.XrayUp
+	transitOK, transitDegraded, _ := resolveLiveNodeTransitStatus(n.ID, reachable, xrayUp, p.latestSnapshot)
 	return notify.NodeSummary{
-		NodeID:       n.ID,
-		Name:         n.Name,
-		Reachable:    reachable,
-		XrayUp:       xrayUp,
-		TransitOK:    reachable && xrayUp,
-		IPHealthy:    tgIsNodeIPHealthy(ctx, p.store, n),
-		CPUPct:       sample.CPUPct,
-		MemUsedPct:   tgCalcMemUsedPct(sample, hasSample),
-		DiskUsedPct:  sample.DiskUsedPct,
-		ActiveUsers:  sample.ActiveUsers,
-		LastSeenUnix: tgResolveNodeLastSeenUnix(n, sample, hasSample),
+		NodeID:          n.ID,
+		Name:            n.Name,
+		Reachable:       reachable,
+		XrayUp:          xrayUp,
+		TransitOK:       transitOK,
+		TransitDegraded: transitDegraded,
+		IPHealthy:       tgIsNodeIPHealthy(ctx, p.store, n),
+		CPUPct:          sample.CPUPct,
+		MemUsedPct:      tgCalcMemUsedPct(sample, hasSample),
+		DiskUsedPct:     sample.DiskUsedPct,
+		ActiveUsers:     sample.ActiveUsers,
+		LastSeenUnix:    tgResolveNodeLastSeenUnix(n, sample, hasSample),
 	}
 }
 

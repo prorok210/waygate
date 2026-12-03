@@ -1898,33 +1898,29 @@ func hasL4ClientInboundForHop(activeInbounds []string, node store.Node, entryPor
 			targetPort = xray.DefaultPublicPort
 		}
 	}
-	var prefix string
+	dualTag := l4ClientTagForPort("client-l4", targetPort)
+	v4Tag := l4ClientTagForPort("client-l4-v4", targetPort)
+	v6Tag := l4ClientTagForPort("client-l4-v6", targetPort)
 	switch family {
 	case xray.TransitFamilyWG0:
-		prefix = "client-l4-wg"
+		return slices.Contains(activeInbounds, l4ClientTagForPort("client-l4-wg", targetPort))
 	case xray.TransitFamilyIPv6:
-		prefix = "client-l4-v6"
+		return slices.Contains(activeInbounds, v6Tag) || slices.Contains(activeInbounds, dualTag)
 	case "", xray.TransitFamilyIPv4:
-		prefix = "client-l4-v4"
+		return slices.Contains(activeInbounds, v4Tag) || slices.Contains(activeInbounds, dualTag)
 	case xray.TransitFamilyIPv6Prefer, xray.TransitFamilyIPv4Prefer:
-		dualTag := "client-l4"
-		v4Tag := "client-l4-v4"
-		v6Tag := "client-l4-v6"
-		if targetPort != xray.DefaultPublicPort {
-			dualTag = fmt.Sprintf("client-l4-p%d", targetPort)
-			v4Tag = fmt.Sprintf("client-l4-v4-p%d", targetPort)
-			v6Tag = fmt.Sprintf("client-l4-v6-p%d", targetPort)
-		}
 		return slices.Contains(activeInbounds, dualTag) ||
 			(slices.Contains(activeInbounds, v4Tag) && slices.Contains(activeInbounds, v6Tag))
 	default:
 		return false
 	}
-	expected := prefix
-	if targetPort != xray.DefaultPublicPort {
-		expected = fmt.Sprintf("%s-p%d", prefix, targetPort)
+}
+
+func l4ClientTagForPort(prefix string, targetPort int) string {
+	if targetPort == xray.DefaultPublicPort {
+		return prefix
 	}
-	return slices.Contains(activeInbounds, expected)
+	return fmt.Sprintf("%s-p%d", prefix, targetPort)
 }
 
 func hasEntryInboundForPort(activeInbounds []string, entryPort int) bool {

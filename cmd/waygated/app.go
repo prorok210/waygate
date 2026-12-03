@@ -462,7 +462,11 @@ func (a *App) initSettingsAndTelegram(o *appOptions) error {
 		tgBaseURL = o.telegramBaseURL
 	}
 
-	tgMgr := newReloadableTelegramManager(&telegramStatusProvider{store: a.store, now: a.clock}, o.telegramPollTimeout, func(bgErr error) {
+	tgMgr := newReloadableTelegramManager(&telegramStatusProvider{
+		store:          a.store,
+		latestSnapshot: a.latestNodeSnapshot,
+		now:            a.clock,
+	}, o.telegramPollTimeout, func(bgErr error) {
 		a.logger.Warn("telegram bot error", "error", bgErr.Error())
 	})
 	settingsMgr, err := server.NewRuntimeSettingsManager(server.RuntimeSettingsConfig{
@@ -716,8 +720,16 @@ func (a *App) buildAdminServerConfig(subPrefix string, webFS fs.FS, webEmbedded 
 		ResetMonitorTarget: a.ipMonitor.ResetTarget,
 		SSEHub:             a.sseHub,
 		ConnectedIPs:       a.connectedIPs,
+		LatestNodeSnapshot: a.latestNodeSnapshot,
 		Now:                a.clock,
 	}
+}
+
+func (a *App) latestNodeSnapshot(nodeID int64) (metrics.NodeSnapshot, bool) {
+	if a == nil || a.collector == nil {
+		return metrics.NodeSnapshot{}, false
+	}
+	return a.collector.LatestSnapshot(nodeID)
 }
 
 func (a *App) newChainServiceAdapter(reconcileMu *sync.Mutex, resolveIPs func(context.Context, string) ([]netip.Addr, error)) *chainServiceAdapter {

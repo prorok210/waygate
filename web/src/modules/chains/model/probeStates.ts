@@ -26,6 +26,13 @@ export function isProbeHopDegraded(probe?: ChainHopProbeResultDTO | null): boole
   return Boolean(probe && probe.ok && (probe.degraded || probe.status === 'degraded'));
 }
 
+export function formatHopProbeFamily(family: string, probe?: ChainHopProbeResultDTO | null): string {
+  if (isProbeHopDegraded(probe) && probe?.active_family) {
+    return `${family} → ${probe.active_family}`;
+  }
+  return family;
+}
+
 export function isProbeResultDegraded(result?: ChainProbeResultDTO | null): boolean {
   if (!result || !result.ok) return false;
   return Boolean(
@@ -143,10 +150,7 @@ export function buildProbeRows(
         `Hop ${fromHopIdx}`;
 
       const isDegraded = isProbeHopDegraded(edge);
-      const familyDisplay =
-        isDegraded && edge.active_family
-          ? `${edge.transit_family} → ${edge.active_family}`
-          : edge.transit_family;
+      const familyDisplay = formatHopProbeFamily(edge.transit_family, edge);
       const entitySubtitle = `${edge.target || '—'} · ${fromCore}`;
       const roleAndTransit = isRelay
         ? labels.roleRelay(familyDisplay)

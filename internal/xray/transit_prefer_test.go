@@ -205,6 +205,52 @@ func TestPreferTransitFamilyL4DualStackListenersAndFailClosed(t *testing.T) {
 	assert.Equal(t, "::", inbsWG["client-l4-v6"].Listen)
 	assert.True(t, inbsWG["client-l4-v6"].StreamSettings.Sockopt.V6Only)
 
+	// Coexistence of prefer L4 chains with single-family ipv4 and ipv6 L4 chains on the same
+	// (port, acceptProxy) coalesces into the dual-stack client-l4 listener without bind or tag collisions.
+	stateMixed := state
+	stateMixed.Chains = append(append([]ChainConfig(nil), state.Chains...),
+		ChainConfig{
+			ID: 4, Name: "ha-xr-v4", EntryPort: 443, EgressMode: ChainModeDirect, Enabled: true,
+			Hops: []ChainHopConfig{
+				{HopOrder: 0, NodeID: ha.ID},
+				{HopOrder: 1, NodeID: xrTerm.ID, TransitFamily: TransitFamilyIPv4},
+			},
+		},
+		ChainConfig{
+			ID: 5, Name: "ha-xr-v6", EntryPort: 443, EgressMode: ChainModeDirect, Enabled: true,
+			Hops: []ChainHopConfig{
+				{HopOrder: 0, NodeID: ha.ID},
+				{HopOrder: 1, NodeID: xrTerm.ID, TransitFamily: TransitFamilyIPv6},
+			},
+		},
+	)
+	stateMixed.Bindings = append(append([]SubscriptionBinding(nil), state.Bindings...),
+		SubscriptionBinding{XrayEmail: "carol", ChainID: 4, ClientUUID: genUUID(t), Status: UserStatusActive},
+		SubscriptionBinding{XrayEmail: "dave", ChainID: 5, ClientUUID: genUUID(t), Status: UserStatusActive},
+	)
+	cfgMixed, err := BuildNodeConfig(stateMixed, xrTerm.Name)
+	require.NoError(t, err)
+	inbsMixed := inboundMap(cfgMixed)
+	require.Contains(t, inbsMixed, "client-l4")
+	assert.NotContains(t, inbsMixed, "client-l4-v4")
+	assert.NotContains(t, inbsMixed, "client-l4-v6")
+
+	// Mixed prefer + ipv4 + ipv6 + wg0 on the same port splits cleanly into client-l4-v4 + client-l4-v6 + client-l4-wg.
+	stateMixedWG := stateMixed
+	stateMixedWG.Chains = append(append([]ChainConfig(nil), stateMixed.Chains...), ChainConfig{
+		ID: 6, Name: "ha-xr-wg-mixed", EntryPort: 443, EgressMode: ChainModeDirect, Enabled: true,
+		Hops: []ChainHopConfig{
+			{HopOrder: 0, NodeID: ha.ID},
+			{HopOrder: 1, NodeID: xrTerm.ID, TransitFamily: TransitFamilyWG0},
+		},
+	})
+	cfgMixedWG, err := BuildNodeConfig(stateMixedWG, xrTerm.Name)
+	require.NoError(t, err)
+	inbsMixedWG := inboundMap(cfgMixedWG)
+	require.Contains(t, inbsMixedWG, "client-l4-v4")
+	require.Contains(t, inbsMixedWG, "client-l4-v6")
+	require.Contains(t, inbsMixedWG, "client-l4-wg")
+
 	// Fail-closed: missing IPv6 on target or source fails closed for both ipv6_prefer and ipv4_prefer.
 	for _, fam := range []string{TransitFamilyIPv6Prefer, TransitFamilyIPv4Prefer} {
 		noTargetV6 := xrTerm

@@ -308,8 +308,11 @@ func formatNodeDetail(d NodeDetail) string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "<b>Node: %s</b> [<b>%s</b>]\n", escapeField(name, 64), nodeHealthLabel(d.Summary))
-	fmt.Fprintf(&b, "Enabled: <code>%t</code> | Xray: <code>%s</code> | IP: <code>%s</code>\n",
-		d.Enabled, boolStatus(d.Summary.XrayUp), boolStatus(d.Summary.IPHealthy))
+	fmt.Fprintf(&b, "Enabled: <code>%t</code> | Xray: <code>%s</code> | Transit: <code>%s</code> | IP: <code>%s</code>\n",
+		d.Enabled, boolStatus(d.Summary.XrayUp), transitStatus(d.Summary.TransitOK, d.Summary.TransitDegraded), boolStatus(d.Summary.IPHealthy))
+	if strings.TrimSpace(d.TransitDetail) != "" {
+		fmt.Fprintf(&b, "Transit detail: <code>%s</code>\n", escapeField(d.TransitDetail, 160))
+	}
 	fmt.Fprintf(&b, "CPU: <code>%s%%</code> | RAM: <code>%s%%</code> | Disk: <code>%s%%</code> | Load1: <code>%s</code>\n",
 		formatFloat(d.Summary.CPUPct), formatFloat(d.Summary.MemUsedPct),
 		formatFloat(d.Summary.DiskUsedPct), formatFloat(d.Load1))

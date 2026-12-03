@@ -60,6 +60,7 @@ func resolveNodeClientGroups(vn validatedNode, chains []validatedChain, nodesByI
 		grp.chains = append(grp.chains, c)
 	}
 
+	coalesceDualL4Groups(byKey, &keys)
 	sortClientGroupKeys(keys)
 
 	groups := make([]clientListenerGroup, 0, len(keys))
@@ -80,6 +81,32 @@ func resolveNodeClientGroups(vn validatedNode, chains []validatedChain, nodesByI
 }
 
 const l4FamilyDual = "dual"
+
+// coalesceDualL4Groups folds single-family ipv4/ipv6 L4 groups into an existing dual-stack
+// group on the same (port, acceptProxy) so dual-stack client-l4 listeners never collide with
+// separate client-l4-v4 / client-l4-v6 binds or tags on the same terminating Xray node.
+func coalesceDualL4Groups(byKey map[clientGroupKey]*clientListenerGroup, keys *[]clientGroupKey) {
+	kept := make([]clientGroupKey, 0, len(*keys))
+	for _, k := range *keys {
+		if k.isL4 && (k.family == TransitFamilyIPv4 || k.family == TransitFamilyIPv6) {
+			dualKey := clientGroupKey{
+				isL4:        true,
+				port:        k.port,
+				family:      l4FamilyDual,
+				acceptProxy: k.acceptProxy,
+			}
+			if dualGrp, ok := byKey[dualKey]; ok {
+				if grp := byKey[k]; grp != nil {
+					dualGrp.chains = append(dualGrp.chains, grp.chains...)
+				}
+				delete(byKey, k)
+				continue
+			}
+		}
+		kept = append(kept, k)
+	}
+	*keys = kept
+}
 
 func buildClientGroupKey(vn validatedNode, c validatedChain, nodesByID map[int64]validatedNode, wg0Ports map[int]netip.Addr) (clientGroupKey, error) {
 	if c.terminatingIdx == 0 {

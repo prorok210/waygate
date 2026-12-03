@@ -373,8 +373,9 @@ func (m *metricsStoreAdapter) ClearUntilResolvedMutes(ctx context.Context, ruleI
 
 // telegramStatusProvider supplies strictly read-only cluster status views for Telegram commands.
 type telegramStatusProvider struct {
-	store *store.Store
-	now   func() time.Time
+	store          *store.Store
+	latestSnapshot func(nodeID int64) (metrics.NodeSnapshot, bool)
+	now            func() time.Time
 }
 
 func (p *telegramStatusProvider) ClusterStatus(ctx context.Context) (notify.ClusterStatus, error) {
@@ -432,20 +433,35 @@ func (p *telegramStatusProvider) buildNodeSummary(ctx context.Context, n store.N
 	sample, hasSample := latestNodeMetricSample(ctx, p.store, n.ID)
 	reachable := (n.LastSeenAt != nil || hasSample) && (n.LastError == "" || (hasSample && sample.XrayUp))
 	xrayUp := hasSample && sample.XrayUp
+	transitOK, transitDegraded, _ := resolveLiveNodeTransitStatus(n.ID, reachable, xrayUp, p.latestSnapshot)
 	return notify.NodeSummary{
-		NodeID:       n.ID,
-		Name:         n.Name,
-		Role:         "node",
-		Reachable:    reachable,
-		XrayUp:       xrayUp,
-		TransitOK:    reachable && xrayUp,
-		IPHealthy:    p.isNodeIPHealthy(ctx, n),
-		CPUPct:       sample.CPUPct,
-		MemUsedPct:   calcMemUsedPct(sample, hasSample),
-		DiskUsedPct:  sample.DiskUsedPct,
-		ActiveUsers:  sample.ActiveUsers,
-		LastSeenUnix: resolveNodeLastSeenUnix(n, sample, hasSample),
+		NodeID:          n.ID,
+		Name:            n.Name,
+		Role:            "node",
+		Reachable:       reachable,
+		XrayUp:          xrayUp,
+		TransitOK:       transitOK,
+		TransitDegraded: transitDegraded,
+		IPHealthy:       p.isNodeIPHealthy(ctx, n),
+		CPUPct:          sample.CPUPct,
+		MemUsedPct:      calcMemUsedPct(sample, hasSample),
+		DiskUsedPct:     sample.DiskUsedPct,
+		ActiveUsers:     sample.ActiveUsers,
+		LastSeenUnix:    resolveNodeLastSeenUnix(n, sample, hasSample),
 	}
+}
+
+func resolveLiveNodeTransitStatus(
+	nodeID int64,
+	reachable, xrayUp bool,
+	latestSnapshot func(nodeID int64) (metrics.NodeSnapshot, bool),
+) (transitOK, transitDegraded bool, detail string) {
+	if latestSnapshot != nil {
+		if snap, ok := latestSnapshot(nodeID); ok {
+			return snap.TransitOK, snap.TransitDegraded, snap.TransitDetail
+		}
+	}
+	return reachable && xrayUp, false, ""
 }
 
 func (p *telegramStatusProvider) isNodeIPHealthy(ctx context.Context, n store.Node) bool {

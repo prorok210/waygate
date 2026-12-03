@@ -152,7 +152,7 @@ type ChainHopConfig struct {
 	NodeID          int64
 	GatewayID       int64
 	GatewayOutbound json.RawMessage
-	TransitFamily   string // "ipv4" | "ipv6" | "wg0" | "auto" (gateway hops)
+	TransitFamily   string // "ipv4" | "ipv6" | "ipv6_prefer" | "ipv4_prefer" | "wg0" | "auto" (gateway hops)
 	TransitUUID     string
 }
 
