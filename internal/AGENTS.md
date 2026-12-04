@@ -23,10 +23,10 @@
 - `internal/store/` — SQLite WAL (отдельные RW и RO пулы), версионированные SQL-миграции, CRUD-репозитории.
 - `internal/crypto/` — AES-256-GCM шифрование чувствительных полей (`*_enc`) с `master.key`.
 - `internal/pki/` — внутренний ECDSA P-256 CA, выпуск/ротация/статус mTLS-сертификатов.
-- `internal/config/` — загрузка и строгая валидация конфигураций (CLI > env > JSON).
-- `internal/agent/` — HTTP-сервер агента, динамический контроллер ядер `CoreController` (`CoreManager`: `none` в agent-first режиме, `xray`, `haproxy`) с fail-closed применением конфигов, сетевые гарды (SSRF/DNS-rebinding), сбор системных метрик и пробы.
+- `internal/config/` — загрузка и строгая валидация конфигураций (JSON + переменные `WAYGATE_*`; приоритет CLI-флагов применяется в `cmd/`).
+- `internal/agent/` — HTTP-сервер агента, динамический контроллер ядер `CoreController` (`CoreManager`: `none` в agent-first режиме, `xray`, `haproxy`) с fail-closed применением конфигов, Xray gRPC-клиент (`HandlerService`/`StatsService`) для live-синка пользователей и сбора трафика, сетевые гарды (SSRF/DNS-rebinding), сбор системных метрик и пробы.
 - `internal/core/` — реестр драйверов ядер control plane (`CoreDriver`: `xray`, `haproxy`) и графовая компиляция конфигов для `waygated`.
-- `internal/xray/` — генерация Xray-конфигов, gRPC-клиент (`HandlerService`/`StatsService`), live-синк пользователей и сбор трафика.
+- `internal/xray/` — генерация и валидация Xray-конфигов, графовый компилятор цепочек, REALITY keygen и сборка параметров для подписок.
 - `internal/sync/` — mTLS-клиент control plane к `waygate-agent` и реконсиляция состояния узлов.
 - `internal/upstream/` — парсинг URI/WireGuard и сборка outbound для внешних шлюзов (`external_gateways`).
 - `internal/ipmgmt/` — мониторинг здоровья IP, ротация, встроенные адаптеры и загрузчик внешних stdio-плагинов.
