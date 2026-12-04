@@ -1590,7 +1590,10 @@ export type components = {
             egress_mode: components["schemas"]["ChainEgressMode"];
             /** @example true */
             enabled: boolean;
-            /** @example 443 */
+            /**
+             * @description Public client entry port on hop 0 (`0` = default port, `443` publicly or HAProxy `default_listen_port`). On an Xray entry node with `behind_sni_mux=true`, both `0` and `443` route via local `sni_mux` (`127.0.0.1:<direct_port>` / `[::1]:<direct_port>` with `acceptProxyProtocol: true`) and share a single listener group while advertising port `443` in subscriptions; `entry_port == direct_port` (when not `0`/`443`) is rejected with `400 bad_request`, while other non-zero ports bind a dedicated public listener bypassing `sni_mux`.
+             * @example 443
+             */
             entry_port: number;
             /**
              * Format: int64
@@ -1853,6 +1856,7 @@ export type components = {
         CreateChainRequest: {
             egress_mode?: components["schemas"]["ChainEgressMode"];
             enabled?: boolean;
+            /** @description Public client entry port on hop 0 (`0` = default port, `443` publicly or HAProxy `default_listen_port`). On an Xray entry node with `behind_sni_mux=true`, both `0` and `443` route through `sni_mux` (`127.0.0.1:<direct_port>` / `[::1]:<direct_port>`, `acceptProxyProtocol: true`) and share one listener group; `entry_port == direct_port` (other than `0`/`443`) is rejected with `400 bad_request`, while other non-zero ports open a dedicated public listener bypassing `sni_mux`. */
             entry_port?: number;
             /** Format: int64 */
             gateway_id?: number | null;
@@ -2824,6 +2828,7 @@ export type components = {
         PatchChainRequest: {
             egress_mode?: components["schemas"]["ChainEgressMode"];
             enabled?: boolean;
+            /** @description Public client entry port on hop 0 (`0` = default port, `443` publicly or HAProxy `default_listen_port`). On an Xray entry node with `behind_sni_mux=true`, both `0` and `443` route through `sni_mux` (`127.0.0.1:<direct_port>` / `[::1]:<direct_port>`, `acceptProxyProtocol: true`) and share one listener group; `entry_port == direct_port` (other than `0`/`443`) is rejected with `400 bad_request`, while other non-zero ports open a dedicated public listener bypassing `sni_mux`. */
             entry_port?: number;
             /** Format: int64 */
             gateway_id?: number | null;

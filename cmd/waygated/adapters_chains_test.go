@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -1620,4 +1621,69 @@ func TestChainAdapterDetachedSyncAndAuditOnCanceledCallerContext(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, deleteAudit, 1)
 	assert.Contains(t, deleteAudit[0].MetaJSON, "detached-create")
+}
+
+func TestChainServiceAdapterBehindSNIMuxEntryPortValidationAndReconcile(t *testing.T) {
+	ctx := context.Background()
+	factory := &scriptedAgentFactory{}
+	st, box, _, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
+
+	nMux := seedTestAdapterNode(t, st, box, "mux-node", "127.0.0.1:19401", "198.51.100.41", "10.250.0.41")
+	nMux.ExitSNIMux = true
+	nMux.DirectPort = 8443
+	require.NoError(t, st.UpdateNode(ctx, nMux))
+
+	var lastApplied string
+	factory.applyFn = func(_ context.Context, _ store.Node, req *proto.ApplyConfigRequest, _ int) error {
+		lastApplied = string(req.ConfigJSON)
+		return nil
+	}
+
+	// 1. entry_port: 443 on behind_sni_mux=true node succeeds and routes to 127.0.0.1:8443 with acceptProxyProtocol: true.
+	c443, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
+		Name:       "mux-443",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &nMux.ID}},
+	})
+	require.NoError(t, err)
+	require.NotNil(t, c443)
+	assert.Contains(t, lastApplied, `"tag":"client-v4"`)
+	assert.Contains(t, lastApplied, `"listen":"127.0.0.1"`)
+	assert.Contains(t, lastApplied, `"port":8443`)
+	assert.Contains(t, lastApplied, `"acceptProxyProtocol":true`)
+	assert.NotContains(t, lastApplied, `"client-p443"`)
+
+	// 2. Adding a second chain with entry_port: 0 on the same behind_sni_mux=true node shares the single listener group.
+	c0, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
+		Name:       "mux-0",
+		EntryPort:  0,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &nMux.ID}},
+	})
+	require.NoError(t, err)
+	require.NotNil(t, c0)
+	assert.Equal(t, 1, strings.Count(lastApplied, `"tag":"client-v4"`), "entry_port 0 and 443 must deduplicate into one listener")
+
+	// 3. Creating a chain with entry_port == direct_port (8443) fails closed with ErrInvalidInput BEFORE persistence/reconcile.
+	callsBefore := len(factory.snapshotCalls())
+	_, err = chSvc.CreateChain(ctx, "admin", &store.Chain{
+		Name:       "mux-collide-8443",
+		EntryPort:  8443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &nMux.ID}},
+	})
+	require.ErrorIs(t, err, store.ErrInvalidInput)
+	assert.Contains(t, err.Error(), "collides with direct_port (8443)")
+	assert.Len(t, factory.snapshotCalls(), callsBefore, "invalid entry_port must fail before reconcile")
+
+	// 4. Updating an existing chain to entry_port == direct_port (8443) also fails closed with ErrInvalidInput.
+	c443.EntryPort = 8443
+	_, err = chSvc.UpdateChain(ctx, "admin", c443)
+	require.ErrorIs(t, err, store.ErrInvalidInput)
+	assert.Contains(t, err.Error(), "collides with direct_port (8443)")
+	assert.Len(t, factory.snapshotCalls(), callsBefore)
 }
