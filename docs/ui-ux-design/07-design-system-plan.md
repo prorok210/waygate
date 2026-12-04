@@ -88,8 +88,8 @@ All admin console colors use `color-scheme: dark` and `<meta name="theme-color" 
 
 ### 2.2 Typography System
 
-- **Display & Headings Font (`--font-display`):** `'Space Grotesk', 'Quicksand', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif` (OFL, weights `600` & `700`, self-hosted `.woff2` inside `go:embed`). Used consistently for the `waygate` logo wordmark, **`H1` screen titles**, **`H2` section headings**, and KPI display numerals.
-- **Primary Base UI Font (`--font-sans`):** `'Quicksand', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif` (OFL, weights `400`, `500`, `600`, `700`, self-hosted `.woff2` inside `go:embed`). Used for body copy, **page and section descriptive subtitles** (never `--font-mono`), navigation labels, pill buttons, tabs, form labels, tables, and descriptions.
+- **Display & Headings Font (`--font-display`):** `'Space Grotesk', 'Quicksand', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif` (OFL, weights `600` & `700`, self-hosted `.woff2` bundled locally). Used consistently for the `waygate` logo wordmark, **`H1` screen titles**, **`H2` section headings**, and KPI display numerals.
+- **Primary Base UI Font (`--font-sans`):** `'Quicksand', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif` (OFL, weights `400`, `500`, `600`, `700`, self-hosted `.woff2` bundled locally). Used for body copy, **page and section descriptive subtitles** (never `--font-mono`), navigation labels, pill buttons, tabs, form labels, tables, and descriptions.
 - **Technical Monospace Font (`--font-mono`):** `'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace` (OFL, weights `400`, `500`, self-hosted `.woff2`), applied strictly to IPv4/IPv6/wg0 addresses, ports, UUIDs, SHA-256 config hashes, RTT latencies, byte quotas, timestamps, and Xray/HAProxy configs.
 - **OpenType & Numeric Rules:**
   - `.mono, .num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1, "zero" 1; }` (slashed zero distinguishes `0` from `O` in tokens/UUIDs/keys).

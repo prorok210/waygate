@@ -71,7 +71,7 @@ Full endpoint definitions, query/path parameters, and field schemas live in [`do
 
 ## 5. Embedded SPA Serving
 
-- All non-`/api/*` `GET`/`HEAD` requests serve static assets from `web.DistFS()` (`go:embed`) with strict CSP headers (`default-src 'self'`, `img-src 'self' data:`, `frame-ancestors 'none'`) applied to **all** SPA handler responses (HTML, static assets, and error responses).
+- All non-`/api/*` `GET`/`HEAD` requests serve static assets from `web.DistFS()` with strict CSP headers (`default-src 'self'`, `img-src 'self' data:`, `frame-ancestors 'none'`) applied to **all** SPA handler responses (HTML, static assets, and error responses).
 - Client-side navigation routes (paths without a static file extension and outside `/assets/`) fall back to `index.html`.
 - Missing static asset paths (`/assets/*` or files with extensions) return `404 Not Found`.
 - Any `/api` or `/api/*` request **never** falls back to `index.html`.
@@ -117,11 +117,11 @@ curl -fsS --max-time 3 \
   - `GET /agent/v1/core/install/status`: returns `InstallCoreStatusResponse` (`idle` | `downloading` | `verifying` | `testing` | `switching` | `restarting` | `succeeded` | `rolled_back` | `failed`, `version`, `previous_version`, `reinstall`, `progress_pct`, `error`, `started_at`, `finished_at`).
 - **Backward-compatible Xray routes (`/agent/v1/xray/*`):**
   - `PUT /agent/v1/xray/config`, `POST /agent/v1/xray/users/sync`, and `POST /agent/v1/xray/restart` continue proxying to `XrayManager` when `core_type == "xray"` and fail closed with **`409 Conflict` (`core_type_mismatch`)** on `haproxy` or `none` nodes.
-- **Future `vpn-stack` deployment requirements for managed Xray (`cores/xray/current`) & `haproxy.service`:**
+- **Host deployment requirements for managed Xray (`cores/xray/current`) & `haproxy.service`:**
   - `waygate-agent.service` keeps `NoNewPrivileges=yes` and `RestrictSUIDSGID=yes` (no SUID `sudo` or `root`).
   - For agent-managed Xray binaries, `xray.service` runs `ExecStart=/var/lib/waygate-agent/cores/xray/current run -c /etc/xray/config.json` (with `Group=waygate-agent` or shared group traversal over `0750` `/var/lib/waygate-agent/cores/xray`) and sets `AmbientCapabilities=CAP_NET_BIND_SERVICE` + `CapabilityBoundingSet=CAP_NET_BIND_SERVICE` on `xray.service` (instead of `setcap` on the binary file).
-  - On `haproxy` nodes, `vpn-stack` MUST configure directory/file ownership so `waygate-agent` can write `/etc/haproxy/haproxy.cfg` (`0640`, parent `/etc/haproxy` `0750` without world bits) and include `/etc/haproxy` in `ReadWritePaths=/etc/haproxy /var/lib/waygate-agent`.
-  - Polkit MUST authorize `subject.user == "waygate-agent"` on `org.freedesktop.systemd1.manage-units` **exclusively** for `xray.service` and `haproxy.service` with verbs `start`, `stop`, `restart`, and `reload`:
+  - On `haproxy` nodes, host provisioning MUST configure directory/file ownership so `waygate-agent` can write `/etc/haproxy/haproxy.cfg` (`0640`, parent `/etc/haproxy` `0750` without world bits) and include `/etc/haproxy` in `ReadWritePaths=/etc/haproxy /var/lib/waygate-agent`.
+  - Polkit MUST authorize `subject.user == "waygate-agent"` on `org.freedesktop.systemd1.manage-units` **exclusively** for `xray.service` and `haproxy.service` with verbs `start`, `stop`, `restart`, and `reload` (`stop` is required for dynamic core switching via `/agent/v1/core/activate` and `/agent/v1/core/stop`):
 
 ```javascript
 // /etc/polkit-1/rules.d/50-waygate-agent.rules
