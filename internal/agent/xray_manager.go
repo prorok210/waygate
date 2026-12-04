@@ -47,6 +47,7 @@ type XrayInstanceInspector = InstanceInspector
 // ExecXrayRunnerConfig configures the real exec/systemd XrayRunner implementation.
 type ExecXrayRunnerConfig struct {
 	XrayBin        string
+	CoresDir       string
 	SystemctlBin   string
 	ServiceName    string
 	CommandTimeout time.Duration
@@ -55,6 +56,7 @@ type ExecXrayRunnerConfig struct {
 // ExecXrayRunner executes native xray validation/version commands and manages the systemd unit.
 type ExecXrayRunner struct {
 	xrayBin        string
+	coresDir       string
 	systemctlBin   string
 	serviceName    string
 	commandTimeout time.Duration
@@ -78,6 +80,14 @@ func NewExecXrayRunner(cfg ExecXrayRunnerConfig) (*ExecXrayRunner, error) {
 	if err := validateExecutableToken(cfg.XrayBin); err != nil {
 		return nil, fmt.Errorf("%w: xray binary: %w", ErrInvalidRunnerConfig, err)
 	}
+	var cleanCoresDir string
+	if strings.TrimSpace(cfg.CoresDir) != "" {
+		var err error
+		cleanCoresDir, err = validateDirPath(cfg.CoresDir)
+		if err != nil {
+			return nil, fmt.Errorf("%w: cores_dir: %w", ErrInvalidRunnerConfig, err)
+		}
+	}
 	if err := validateExecutableToken(cfg.SystemctlBin); err != nil {
 		return nil, fmt.Errorf("%w: systemctl binary: %w", ErrInvalidRunnerConfig, err)
 	}
@@ -87,10 +97,20 @@ func NewExecXrayRunner(cfg ExecXrayRunnerConfig) (*ExecXrayRunner, error) {
 
 	return &ExecXrayRunner{
 		xrayBin:        cfg.XrayBin,
+		coresDir:       cleanCoresDir,
 		systemctlBin:   cfg.SystemctlBin,
 		serviceName:    cfg.ServiceName,
 		commandTimeout: cfg.CommandTimeout,
 	}, nil
+}
+
+func (r *ExecXrayRunner) effectiveXrayBin() string {
+	if r.coresDir != "" {
+		if managed, ok := ResolveManagedXrayBinary(r.coresDir); ok {
+			return managed
+		}
+	}
+	return r.xrayBin
 }
 
 // TestConfig validates an Xray config file using `xray run -test -c <configPath>`.
@@ -102,7 +122,7 @@ func (r *ExecXrayRunner) TestConfig(ctx context.Context, configPath string) erro
 	if err := checkNoSymlinkPath(clean, false); err != nil {
 		return err
 	}
-	out, err := runBoundedCommand(ctx, r.commandTimeout, r.xrayBin, "run", "-test", "-c", clean)
+	out, err := runBoundedCommand(ctx, r.commandTimeout, r.effectiveXrayBin(), "run", "-test", "-c", clean)
 	if err != nil {
 		if msg := SanitizeText(out, 160); msg != "" {
 			return fmt.Errorf("xray config test failed: %s", msg)
@@ -136,9 +156,9 @@ func (r *ExecXrayRunner) Stop(ctx context.Context) error {
 	return nil
 }
 
-// BinaryPath returns the configured xray executable path or token.
+// BinaryPath returns the active managed xray binary path when present, or the configured fallback token.
 func (r *ExecXrayRunner) BinaryPath() string {
-	return r.xrayBin
+	return r.effectiveXrayBin()
 }
 
 // IsRunning checks whether the configured Xray systemd service is active.
@@ -148,7 +168,7 @@ func (r *ExecXrayRunner) IsRunning(ctx context.Context) (bool, error) {
 
 // Version parses the installed Xray version via `xray version`.
 func (r *ExecXrayRunner) Version(ctx context.Context) (string, error) {
-	out, err := runBoundedCommand(ctx, r.commandTimeout, r.xrayBin, "version")
+	out, err := runBoundedCommand(ctx, r.commandTimeout, r.effectiveXrayBin(), "version")
 	if err != nil {
 		return "", fmt.Errorf("xray version failed: %w", err)
 	}
@@ -223,6 +243,7 @@ var (
 	_ CoreManager      = (*XrayManager)(nil)
 	_ LiveUserSyncer   = (*XrayManager)(nil)
 	_ TrafficCollector = (*XrayManager)(nil)
+	_ CoreSwapHooks    = (*XrayManager)(nil)
 )
 
 // NewXrayManager validates cfg, ensures the config directory exists with mode 0700
@@ -833,6 +854,35 @@ func (m *XrayManager) Stop(ctx context.Context) error {
 	m.lastMetricsInstance = ""
 	m.telemetryMu.Unlock()
 	return nil
+}
+
+// ExecuteUnderLock serializes managed Xray binary swaps with XrayManager's apply/restart lock.
+func (m *XrayManager) ExecuteUnderLock(_ context.Context, fn func(sctx CoreSwapContext) error) error {
+	m.applyMu.Lock()
+	defer m.applyMu.Unlock()
+	return fn(&xrayManagerSwapCtx{mgr: m})
+}
+
+type xrayManagerSwapCtx struct {
+	mgr *XrayManager
+}
+
+func (s *xrayManagerSwapCtx) IsXrayActiveAndRunning(ctx context.Context) bool {
+	probeCtx, cancel := context.WithTimeout(ctx, coreProbeTimeout)
+	defer cancel()
+	running, err := s.mgr.runner.IsRunning(probeCtx)
+	return err == nil && running
+}
+
+func (s *xrayManagerSwapCtx) RestartAndVerifyXray(ctx context.Context) error {
+	if err := s.mgr.runner.Restart(ctx); err != nil {
+		return err
+	}
+	return s.mgr.verifyRunning(ctx)
+}
+
+func (s *xrayManagerSwapCtx) RestartXrayOnly(ctx context.Context) error {
+	return s.mgr.runner.Restart(ctx)
 }
 
 // SyncUsers implements LiveUserSyncer via the configured UserSyncer serialized against lifecycle locks.

@@ -64,6 +64,38 @@ func TestParseServeConfigPrecedenceAndStrictJSON(t *testing.T) {
 	assert.Equal(t, "node", cfg.Role)
 	assert.Equal(t, "/tmp/ca.crt", cfg.CACertPath)
 	assert.Equal(t, "/tmp/xray.json", cfg.XrayConfigPath)
+	assert.Equal(t, "/var/lib/waygate-agent/cores", cfg.CoresDir)
+
+	// cores_dir precedence: JSON < WAYGATE_AGENT_CORES_DIR < --cores-dir.
+	coresCfgFile := filepath.Join(dir, "agent-cores.json")
+	require.NoError(t, os.WriteFile(coresCfgFile, []byte(`{
+		"listen_addr": "127.0.0.1:9223",
+		"ca_cert_path": "/tmp/ca.crt",
+		"server_cert_path": "/tmp/node.crt",
+		"server_key_path": "/tmp/node.key",
+		"cores_dir": "/var/lib/waygate-agent/custom-cores"
+	}`), 0o600))
+	parsedCoresJSON, err := parseServeConfig([]string{"--config", coresCfgFile}, func(string) string { return "" }, &errBuf)
+	require.NoError(t, err)
+	assert.Equal(t, "/var/lib/waygate-agent/custom-cores", parsedCoresJSON.CoresDir)
+
+	parsedCoresEnv, err := parseServeConfig([]string{"--config", coresCfgFile}, func(k string) string {
+		if k == "WAYGATE_AGENT_CORES_DIR" {
+			return "/var/lib/waygate-agent/env-cores"
+		}
+		return ""
+	}, &errBuf)
+	require.NoError(t, err)
+	assert.Equal(t, "/var/lib/waygate-agent/env-cores", parsedCoresEnv.CoresDir)
+
+	parsedCoresFlag, err := parseServeConfig([]string{"--config", coresCfgFile, "--cores-dir", "/var/lib/waygate-agent/flag-cores"}, func(k string) string {
+		if k == "WAYGATE_AGENT_CORES_DIR" {
+			return "/var/lib/waygate-agent/env-cores"
+		}
+		return ""
+	}, &errBuf)
+	require.NoError(t, err)
+	assert.Equal(t, "/var/lib/waygate-agent/flag-cores", parsedCoresFlag.CoresDir)
 
 	// Unknown JSON field in config file must fail closed.
 	badCfgFile := filepath.Join(dir, "bad.json")
@@ -686,6 +718,7 @@ func TestRunServeAgentFirstNoneModeOverMTLS(t *testing.T) {
 	require.NoError(t, os.WriteFile(fakeHAProxy, []byte("#!/bin/sh\nif [ \"$1\" = \"-v\" ]; then echo 'HAProxy version 2.8.12 2025/01/01'; exit 0; fi\nexit 0\n"), 0o700))
 
 	statePath := filepath.Join(dir, "state", "state.json")
+	coresDir := filepath.Join(dir, "cores")
 	hpCfgPath := filepath.Join(dir, "haproxy", "haproxy.cfg")
 	missingXrayBin := filepath.Join(dir, "nonexistent-xray")
 
@@ -695,6 +728,7 @@ func TestRunServeAgentFirstNoneModeOverMTLS(t *testing.T) {
 		Role:               "node",
 		CoreType:           "none",
 		StatePath:          statePath,
+		CoresDir:           coresDir,
 		CACertPath:         caCertPath,
 		ServerCertPath:     nodeCertPath,
 		ServerKeyPath:      nodeKeyPath,
@@ -746,6 +780,12 @@ func TestRunServeAgentFirstNoneModeOverMTLS(t *testing.T) {
 	assert.False(t, health.Capabilities.SupportsUpstreamProbe)
 	assert.True(t, health.Capabilities.SupportsTransitProbe)
 	assert.True(t, health.Capabilities.SupportsCoreSwitch)
+	assert.True(t, health.Capabilities.SupportsCoreInstall)
+
+	// Install status endpoint is wired and starts idle.
+	instStatus, err := client.GetCoreInstallStatus(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, proto.CoreInstallStateIdle, instStatus.State)
 	require.Len(t, health.InstalledCores, 2)
 	assert.Equal(t, "xray", health.InstalledCores[0].Type)
 	assert.False(t, health.InstalledCores[0].Available)

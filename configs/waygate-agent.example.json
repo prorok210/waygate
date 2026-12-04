@@ -3,6 +3,7 @@
   "role": "node",
   "core_type": "xray",
   "state_path": "/var/lib/waygate-agent/state.json",
+  "cores_dir": "/var/lib/waygate-agent/cores",
   "ca_cert_path": "/etc/waygate-agent/pki/ca.crt",
   "server_cert_path": "/etc/waygate-agent/pki/node.crt",
   "server_key_path": "/etc/waygate-agent/pki/node.key",
