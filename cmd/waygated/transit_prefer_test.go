@@ -86,7 +86,7 @@ func TestChainServicePreferTransitValidationAndHonestDegradedProbe(t *testing.T)
 	_, err = svc.CreateChain(ctx, "admin", &store.Chain{
 		Name: "bad-pref-target", EntryPort: 443, EgressMode: xray.ChainModeDirect, Enabled: true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &xrMid.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &xrMid.ID},
 			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &v4Only.ID, TransitFamily: xray.TransitFamilyIPv6Prefer},
 		},
 	})
@@ -95,7 +95,7 @@ func TestChainServicePreferTransitValidationAndHonestDegradedProbe(t *testing.T)
 	_, err = svc.CreateChain(ctx, "admin", &store.Chain{
 		Name: "bad-pref-source", EntryPort: 443, EgressMode: xray.ChainModeDirect, Enabled: true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &v4Only.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &v4Only.ID},
 			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &xrExit.ID, TransitFamily: xray.TransitFamilyIPv4Prefer},
 		},
 	})
@@ -105,7 +105,7 @@ func TestChainServicePreferTransitValidationAndHonestDegradedProbe(t *testing.T)
 	created, err := svc.CreateChain(ctx, "admin", &store.Chain{
 		Name: "ha-mid-exit-pref", EntryPort: 443, EgressMode: xray.ChainModeDirect, Enabled: true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &haNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &haNode.ID},
 			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &xrMid.ID, TransitFamily: xray.TransitFamilyIPv6Prefer},
 			{HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &xrExit.ID, TransitFamily: xray.TransitFamilyIPv4Prefer},
 		},
@@ -206,7 +206,7 @@ func TestChainServicePreferTransitValidationAndHonestDegradedProbe(t *testing.T)
 	gwChain, err := svc.CreateChain(ctx, "admin", &store.Chain{
 		Name: "mid-gw-exit-pref", EntryPort: 8443, EgressMode: xray.ChainModeGateway, GatewayID: &gwEgress.ID, Enabled: true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &xrMid.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &xrMid.ID},
 			{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gw.ID, TransitFamily: xray.TransitFamilyAuto},
 			{HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &xrExit.ID, TransitFamily: xray.TransitFamilyIPv6Prefer},
 		},
@@ -392,4 +392,106 @@ func (c *preferCoreAgentClient) RestartCore(ctx context.Context, _ *proto.Restar
 		return nil, err
 	}
 	return &proto.RestartCoreResponse{Restarted: true}, nil
+}
+
+func TestChainServiceRejectsHop0TransitFamilyOnCreateAndUpdate(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(filepath.Join(t.TempDir(), "data", "hop0.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = st.Close() })
+
+	key := make([]byte, 32)
+	for i := range key {
+		key[i] = byte(i + 11)
+	}
+	box, err := crypto.NewBox(key)
+	require.NoError(t, err)
+
+	n1 := seedTestAdapterNode(t, st, box, "hop0-svc-n1", "10.250.0.21:9223", "192.0.2.21", "10.250.0.21")
+	n1.PublicIPv6 = "2001:db8::21"
+	require.NoError(t, st.UpdateNode(ctx, n1))
+
+	n2 := seedTestAdapterNode(t, st, box, "hop0-svc-n2", "10.250.0.22:9223", "198.51.100.22", "10.250.0.22")
+	n2.PublicIPv6 = "2001:db8::22"
+	require.NoError(t, st.UpdateNode(ctx, n2))
+
+	svc := &chainServiceAdapter{
+		store:  st,
+		cipher: box,
+	}
+
+	// 1. CreateChain rejects non-empty transit_family on hop_order=0.
+	for _, badFamily := range []string{xray.TransitFamilyIPv6Prefer, xray.TransitFamilyIPv4, xray.TransitFamilyWG0} {
+		_, cErr := svc.CreateChain(ctx, "admin", &store.Chain{
+			Name:       "bad-svc-hop0-" + badFamily,
+			EntryPort:  443,
+			EgressMode: xray.ChainModeDirect,
+			Enabled:    true,
+			Hops: []store.ChainHop{
+				{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID, TransitFamily: badFamily},
+				{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID},
+			},
+		})
+		require.ErrorIs(t, cErr, store.ErrInvalidInput)
+		assert.Contains(t, cErr.Error(), "hop_order >= 1")
+	}
+
+	chains, err := st.ListChains(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, chains)
+
+	// 2. CreateChain succeeds with empty hop 0 transit_family and valid hop 1 transit_family.
+	created, err := svc.CreateChain(ctx, "admin", &store.Chain{
+		Name:       "good-svc-hop0",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv6Prefer},
+		},
+	})
+	require.NoError(t, err)
+	require.Len(t, created.Hops, 2)
+	assert.Equal(t, xray.TransitFamilyIPv6Prefer, created.Hops[1].TransitFamily)
+
+	// 3. Metadata-only UpdateChain on persisted chain succeeds even though DB stores 'ipv4' on hop 0.
+	loaded, err := st.GetChainByID(ctx, created.ID)
+	require.NoError(t, err)
+	loaded.Label = "Updated Label"
+	updated, err := svc.UpdateChain(ctx, "admin", loaded)
+	require.NoError(t, err)
+	assert.Equal(t, "Updated Label", updated.Label)
+
+	// 4. UpdateChain rejects mutating hop 0 transit_family on a loaded chain.
+	mutated, err := st.GetChainByID(ctx, created.ID)
+	require.NoError(t, err)
+	mutated.Hops[0].TransitFamily = xray.TransitFamilyIPv6Prefer
+	_, err = svc.UpdateChain(ctx, "admin", mutated)
+	require.ErrorIs(t, err, store.ErrInvalidInput)
+	assert.Contains(t, err.Error(), "hop_order >= 1")
+
+	// 5. UpdateChain rejects replacing hops with a non-empty transit_family on hop_order=0.
+	for _, badFamily := range []string{xray.TransitFamilyIPv4, xray.TransitFamilyIPv6Prefer} {
+		replaced, rErr := st.GetChainByID(ctx, created.ID)
+		require.NoError(t, rErr)
+		replaced.Hops = []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID, TransitFamily: badFamily},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4Prefer, TransitUUID: created.Hops[1].TransitUUID},
+		}
+		_, err = svc.UpdateChain(ctx, "admin", replaced)
+		require.ErrorIs(t, err, store.ErrInvalidInput)
+		assert.Contains(t, err.Error(), "hop_order >= 1")
+	}
+
+	// 6. UpdateChain accepts replacing hops when hop 0 transit_family is empty and hop 1 sets ipv4_prefer.
+	validReplace, err := st.GetChainByID(ctx, created.ID)
+	require.NoError(t, err)
+	validReplace.Hops = []store.ChainHop{
+		{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
+		{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4Prefer, TransitUUID: created.Hops[1].TransitUUID},
+	}
+	finalChain, err := svc.UpdateChain(ctx, "admin", validReplace)
+	require.NoError(t, err)
+	assert.Equal(t, xray.TransitFamilyIPv4Prefer, finalChain.Hops[1].TransitFamily)
 }

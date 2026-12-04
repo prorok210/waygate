@@ -246,7 +246,7 @@ func TestCreateChainMultiHopRollbackReconcilesEarlierHops(t *testing.T) {
 			EgressMode: xray.ChainModeDirect,
 			Enabled:    true,
 			Hops: []store.ChainHop{
-				{HopOrder: 0, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4},
+				{HopOrder: 0, NodeID: &n1.ID},
 				{HopOrder: 1, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4},
 			},
 		})
@@ -292,7 +292,7 @@ func TestCreateChainMultiHopRollbackReconcilesEarlierHops(t *testing.T) {
 			EntryPort:  443,
 			EgressMode: xray.ChainModeDirect,
 			Enabled:    true,
-			Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4}},
+			Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &n1.ID}},
 		})
 		require.NoError(t, err)
 		baseN2, err := st.GetNodeByID(ctx, n2.ID)
@@ -313,7 +313,7 @@ func TestCreateChainMultiHopRollbackReconcilesEarlierHops(t *testing.T) {
 			EgressMode: xray.ChainModeDirect,
 			Enabled:    true,
 			Hops: []store.ChainHop{
-				{HopOrder: 0, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4},
+				{HopOrder: 0, NodeID: &n1.ID},
 				{HopOrder: 1, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4},
 			},
 		})
@@ -345,7 +345,7 @@ func TestCreateChainMultiHopRollbackReconcilesEarlierHops(t *testing.T) {
 			EgressMode: xray.ChainModeDirect,
 			Enabled:    true,
 			Hops: []store.ChainHop{
-				{HopOrder: 0, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4},
+				{HopOrder: 0, NodeID: &n1.ID},
 				{HopOrder: 1, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4},
 			},
 		})
@@ -378,7 +378,7 @@ func TestCreateChainMultiHopRollbackReconcilesEarlierHops(t *testing.T) {
 			EgressMode: xray.ChainModeDirect,
 			Enabled:    true,
 			Hops: []store.ChainHop{
-				{HopOrder: 0, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4},
+				{HopOrder: 0, NodeID: &n1.ID},
 				{HopOrder: 1, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4},
 			},
 		})
@@ -509,7 +509,7 @@ func TestAppWiringSharesSingleReconcileMu(t *testing.T) {
 			"egress_mode": xray.ChainModeDirect,
 			"enabled":     true,
 			"hops": []map[string]any{
-				{"hop_order": 0, "node_id": n1.ID, "transit_family": xray.TransitFamilyIPv4},
+				{"hop_order": 0, "node_id": n1.ID},
 			},
 		})
 		if rec.Code != http.StatusCreated {
@@ -544,7 +544,7 @@ func TestConcurrentReconcilesSerializedAcrossAdapters(t *testing.T) {
 		GatewayID:  &gw.ID,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, NodeID: &nRelay.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, NodeID: &nRelay.ID},
 			{HopOrder: 1, NodeID: &nExit.ID, TransitFamily: xray.TransitFamilyWG0},
 		},
 	})
@@ -808,7 +808,7 @@ func TestUpdateGatewayReconcilesAndRollsBackChainHops(t *testing.T) {
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
 			{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gw.ID, TransitFamily: xray.TransitFamilyAuto},
 			{HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4},
 		},
@@ -861,7 +861,7 @@ func TestPrepareAndValidateChainPolymorphicAndImmutability(t *testing.T) {
 
 	// 16 hops accepted (node + 14 gateways + node).
 	hops16 := make([]store.ChainHop, 0, store.MaxChainHops)
-	hops16 = append(hops16, store.ChainHop{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4})
+	hops16 = append(hops16, store.ChainHop{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID})
 	for i := 0; i < 14; i++ {
 		hops16 = append(hops16, store.ChainHop{HopOrder: i + 1, Kind: store.ChainHopKindGateway, GatewayID: &gws[i].ID, TransitFamily: xray.TransitFamilyAuto})
 	}
@@ -910,7 +910,7 @@ func TestPrepareAndValidateChainPolymorphicAndImmutability(t *testing.T) {
 		GatewayID:  &gws[0].ID,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
 			{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gws[0].ID, TransitFamily: xray.TransitFamilyAuto},
 		},
 	})
@@ -968,7 +968,7 @@ func TestProbeChainStepwisePolymorphicAndFailureIsolation(t *testing.T) {
 			GatewayID:  &gw3.ID,
 			Enabled:    true,
 			Hops: []store.ChainHop{
-				{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nA.ID, TransitFamily: xray.TransitFamilyIPv4},
+				{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nA.ID},
 				{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gw1.ID, TransitFamily: xray.TransitFamilyAuto},
 				{HopOrder: 2, Kind: store.ChainHopKindGateway, GatewayID: &gw2.ID, TransitFamily: xray.TransitFamilyAuto},
 				{HopOrder: 3, Kind: store.ChainHopKindNode, NodeID: &nB.ID, TransitFamily: xray.TransitFamilyIPv4},
@@ -1061,7 +1061,7 @@ func TestProbeChainStepwisePolymorphicAndFailureIsolation(t *testing.T) {
 			EgressMode: xray.ChainModeDirect,
 			Enabled:    true,
 			Hops: []store.ChainHop{
-				{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nA.ID, TransitFamily: xray.TransitFamilyIPv4},
+				{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nA.ID},
 				{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gw1.ID, TransitFamily: xray.TransitFamilyAuto},
 				{HopOrder: 2, Kind: store.ChainHopKindGateway, GatewayID: &gw2.ID, TransitFamily: xray.TransitFamilyAuto},
 				{HopOrder: 3, Kind: store.ChainHopKindNode, NodeID: &nB.ID, TransitFamily: xray.TransitFamilyIPv4},
@@ -1119,7 +1119,7 @@ func TestProbeChainStepwisePolymorphicAndFailureIsolation(t *testing.T) {
 			GatewayID:  &gw2.ID,
 			Enabled:    true,
 			Hops: []store.ChainHop{
-				{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nA.ID, TransitFamily: xray.TransitFamilyIPv4},
+				{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nA.ID},
 				{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gw1.ID, TransitFamily: xray.TransitFamilyAuto},
 			},
 		})
@@ -1162,7 +1162,7 @@ func TestTelegramBuildChainDetailPolymorphicHops(t *testing.T) {
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
 			{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gw.ID, TransitFamily: xray.TransitFamilyAuto},
 			{HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv6, TransitUUID: "11111111-2222-4333-8444-555555555555"},
 		},
@@ -1222,7 +1222,7 @@ func TestProbeChainWG0TCPModeAndCompatibility(t *testing.T) {
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
 			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyWG0},
 		},
 	})
@@ -1290,7 +1290,7 @@ func TestProbeChainWG0TCPModeAndCompatibility(t *testing.T) {
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    false,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
 			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &nNoWG.ID, TransitFamily: xray.TransitFamilyWG0},
 		},
 	})
@@ -1336,7 +1336,7 @@ func TestIPv6TransitSenderValidation(t *testing.T) {
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &relayV4Only.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &relayV4Only.ID},
 			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exitDual.ID, TransitFamily: xray.TransitFamilyIPv6},
 		},
 	})
@@ -1351,7 +1351,7 @@ func TestIPv6TransitSenderValidation(t *testing.T) {
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &relayDual.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &relayDual.ID},
 			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exitV4Only.ID, TransitFamily: xray.TransitFamilyIPv6},
 		},
 	})
@@ -1366,7 +1366,7 @@ func TestIPv6TransitSenderValidation(t *testing.T) {
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &relayDual.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &relayDual.ID},
 			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exitDual.ID, TransitFamily: xray.TransitFamilyIPv6},
 		},
 	})
@@ -1380,7 +1380,7 @@ func TestIPv6TransitSenderValidation(t *testing.T) {
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &relayV4Only.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &relayV4Only.ID},
 			{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gw.ID, TransitFamily: xray.TransitFamilyAuto},
 			{HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &exitDual.ID, TransitFamily: xray.TransitFamilyIPv6},
 		},
@@ -1395,7 +1395,7 @@ func TestIPv6TransitSenderValidation(t *testing.T) {
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    false,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &relayV4Only.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &relayV4Only.ID},
 			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exitDual.ID, TransitFamily: xray.TransitFamilyIPv6},
 		},
 	})
@@ -1419,7 +1419,7 @@ func TestUpdateChainReallocatesCollidingClientUUIDs(t *testing.T) {
 		EntryPort:  0,
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    true,
-		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID}},
 	})
 	require.NoError(t, err)
 
@@ -1428,7 +1428,7 @@ func TestUpdateChainReallocatesCollidingClientUUIDs(t *testing.T) {
 		EntryPort:  0,
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    true,
-		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n2.ID}},
 	})
 	require.NoError(t, err)
 
@@ -1437,7 +1437,7 @@ func TestUpdateChainReallocatesCollidingClientUUIDs(t *testing.T) {
 		EntryPort:  4443,
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    true,
-		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID}},
 	})
 	require.NoError(t, err)
 
@@ -1482,7 +1482,7 @@ func TestUpdateChainReallocatesCollidingClientUUIDs(t *testing.T) {
 	// Converge chain-2 onto (node-1, 443) -> UpdateChain must reallocate colliding client_uuids
 	// on chain-2 before ReconcileCluster so Xray config generation succeeds without duplicate client_uuid!
 	ch2.Hops = []store.ChainHop{
-		{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4},
+		{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
 		{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4},
 	}
 	_, err = chSvc.UpdateChain(ctx, "admin", ch2)
@@ -1579,7 +1579,7 @@ func TestChainAdapterDetachedSyncAndAuditOnCanceledCallerContext(t *testing.T) {
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, NodeID: &n1.ID},
 			{HopOrder: 1, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4},
 		},
 	})
