@@ -124,18 +124,32 @@ type ProbeAvailabilityChecker interface {
 
 // ExecProbeLauncher starts a real native xray binary in an isolated temp directory.
 type ExecProbeLauncher struct {
-	XrayBin string
+	XrayBin  string
+	CoresDir string
 }
 
-// Available reports whether the configured xray binary can be resolved as an executable on the host.
+func (l *ExecProbeLauncher) effectiveXrayBin() string {
+	if l == nil {
+		return "xray"
+	}
+	if strings.TrimSpace(l.CoresDir) != "" {
+		if managed, ok := ResolveManagedXrayBinary(l.CoresDir); ok {
+			return managed
+		}
+	}
+	bin := strings.TrimSpace(l.XrayBin)
+	if bin == "" {
+		return "xray"
+	}
+	return bin
+}
+
+// Available reports whether the managed or configured xray binary can be resolved as an executable on the host.
 func (l *ExecProbeLauncher) Available() bool {
 	if l == nil {
 		return false
 	}
-	bin := strings.TrimSpace(l.XrayBin)
-	if bin == "" {
-		bin = "xray"
-	}
+	bin := l.effectiveXrayBin()
 	if validateExecutableToken(bin) != nil {
 		return false
 	}
@@ -167,10 +181,7 @@ func (p *execProbeProcess) Wait() error {
 
 // Start launches `xray run -c <configPath>` scoped to ctx.
 func (l *ExecProbeLauncher) Start(ctx context.Context, configPath string, _ string) (ProbeProcess, error) {
-	bin := strings.TrimSpace(l.XrayBin)
-	if bin == "" {
-		bin = "xray"
-	}
+	bin := l.effectiveXrayBin()
 	if err := validateExecutableToken(bin); err != nil {
 		return nil, fmt.Errorf("agent: invalid xray binary: %w", err)
 	}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -18,6 +20,10 @@ import (
 const (
 	// DefaultClientTimeout is used when NewAgentClient receives a non-positive timeout.
 	DefaultClientTimeout = 15 * time.Second
+
+	// DefaultTransferTimeout bounds large binary upload RPCs (e.g. PathCoreInstallUpload)
+	// without relaxing standard control-plane RPC timeouts.
+	DefaultTransferTimeout = 5 * time.Minute
 
 	// MaxProbeTimeoutSec caps on-demand upstream probe timeouts per docs/ARCHITECTURE.md.
 	MaxProbeTimeoutSec = 10
@@ -53,10 +59,12 @@ func (e *APIError) Error() string {
 
 // AgentClient communicates with a waygate-agent instance strictly over mTLS HTTPS.
 type AgentClient struct {
-	baseURL          string
-	httpClient       *http.Client
-	transport        *http.Transport
-	maxResponseBytes int64
+	baseURL           string
+	httpClient        *http.Client
+	transport         *http.Transport
+	transferClient    *http.Client
+	transferTransport *http.Transport
+	maxResponseBytes  int64
 }
 
 // NewAgentClient constructs a fail-closed mTLS client for a single waygate-agent.
@@ -98,42 +106,61 @@ func NewAgentClient(baseURL string, tlsCfg *tls.Config, timeout time.Duration) (
 	}
 	dialTimeout := min(timeout, 5*time.Second)
 
-	transport := &http.Transport{
+	transport := newAgentTransport(clonedTLS, dialTimeout, timeout)
+	httpClient := newAgentHTTPClient(transport, timeout)
+
+	transferTimeout := max(DefaultTransferTimeout, timeout)
+	transferTransport := newAgentTransport(clonedTLS.Clone(), dialTimeout, transferTimeout)
+	transferClient := newAgentHTTPClient(transferTransport, transferTimeout)
+
+	normalizedBase := strings.TrimRight(parsed.String(), "/")
+	return &AgentClient{
+		baseURL:           normalizedBase,
+		httpClient:        httpClient,
+		transport:         transport,
+		transferClient:    transferClient,
+		transferTransport: transferTransport,
+		maxResponseBytes:  DefaultMaxBodyBytes,
+	}, nil
+}
+
+func newAgentTransport(tlsCfg *tls.Config, dialTimeout, responseHeaderTimeout time.Duration) *http.Transport {
+	return &http.Transport{
 		Proxy: nil, // Never route wg0/loopback mTLS agent RPC through environment proxies.
 		DialContext: (&net.Dialer{
 			Timeout:   dialTimeout,
 			KeepAlive: 30 * time.Second,
 		}).DialContext,
-		TLSClientConfig:       clonedTLS,
+		TLSClientConfig:       tlsCfg,
 		TLSHandshakeTimeout:   dialTimeout,
-		ResponseHeaderTimeout: timeout,
+		ResponseHeaderTimeout: responseHeaderTimeout,
 		IdleConnTimeout:       60 * time.Second,
 		MaxIdleConns:          16,
 		MaxIdleConnsPerHost:   4,
 		ForceAttemptHTTP2:     true,
 	}
+}
 
-	httpClient := &http.Client{
+func newAgentHTTPClient(transport *http.Transport, timeout time.Duration) *http.Client {
+	return &http.Client{
 		Transport: transport,
 		Timeout:   timeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return errors.New("redirects are not allowed for agent API")
 		},
 	}
-
-	normalizedBase := strings.TrimRight(parsed.String(), "/")
-	return &AgentClient{
-		baseURL:          normalizedBase,
-		httpClient:       httpClient,
-		transport:        transport,
-		maxResponseBytes: DefaultMaxBodyBytes,
-	}, nil
 }
 
-// CloseIdleConnections closes any idle keep-alive connections held by the client transport.
+// CloseIdleConnections closes any idle keep-alive connections held by the client transports.
 func (c *AgentClient) CloseIdleConnections() {
-	if c != nil && c.transport != nil {
+	if c == nil {
+		return
+	}
+	if c.transport != nil {
 		c.transport.CloseIdleConnections()
+	}
+	if c.transferTransport != nil {
+		c.transferTransport.CloseIdleConnections()
 	}
 }
 
@@ -360,6 +387,159 @@ func (c *AgentClient) StopCore(ctx context.Context) (*StopCoreResponse, error) {
 	return &resp, nil
 }
 
+// InstallCore calls POST /agent/v1/core/install to start an asynchronous
+// allowlisted HTTPS binary/zip installation on the node agent.
+func (c *AgentClient) InstallCore(ctx context.Context, req *InstallCoreRequest) (*InstallCoreResponse, error) {
+	payload, err := validateInstallCoreRequest(req)
+	if err != nil {
+		return nil, err
+	}
+	var resp InstallCoreResponse
+	if err := c.doJSON(ctx, http.MethodPost, PathCoreInstall, payload, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+// InstallCoreUpload calls POST /agent/v1/core/install/upload, streaming an
+// application/octet-stream binary or zip artifact over mTLS with a dedicated
+// transfer timeout.
+func (c *AgentClient) InstallCoreUpload(
+	ctx context.Context,
+	params InstallCoreUploadParams,
+	body io.Reader,
+) (*InstallCoreResponse, error) {
+	if c == nil || c.transferClient == nil {
+		return nil, ErrInvalidClientConfig
+	}
+	if ctx == nil {
+		return nil, fmt.Errorf("%w: context is required", ErrInvalidRequest)
+	}
+	norm, err := validateInstallCoreUploadParams(params, body)
+	if err != nil {
+		return nil, err
+	}
+
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+PathCoreInstallUpload, body)
+	if err != nil {
+		return nil, fmt.Errorf("proto: build request POST %s failed", PathCoreInstallUpload)
+	}
+	httpReq.Header.Set("Accept", "application/json")
+	httpReq.Header.Set("Content-Type", "application/octet-stream")
+	httpReq.Header.Set(HeaderCoreType, norm.CoreType)
+	httpReq.Header.Set(HeaderCoreVersion, norm.Version)
+	httpReq.Header.Set(HeaderCoreSHA256, norm.SHA256)
+	httpReq.Header.Set(HeaderCoreFormat, norm.Format)
+	httpReq.Header.Set(HeaderCoreReinstall, strconv.FormatBool(norm.Reinstall))
+
+	var resp InstallCoreResponse
+	if err := c.executeRequest(c.transferClient, httpReq, PathCoreInstallUpload, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+// ParseInstallCoreUploadHeaders parses the X-Waygate-Core-* metadata headers sent
+// with POST /agent/v1/core/install/upload into InstallCoreUploadParams.
+func ParseInstallCoreUploadHeaders(h http.Header) (InstallCoreUploadParams, error) {
+	var reinstall bool
+	if raw := strings.TrimSpace(h.Get(HeaderCoreReinstall)); raw != "" {
+		parsed, err := strconv.ParseBool(raw)
+		if err != nil {
+			return InstallCoreUploadParams{}, fmt.Errorf("%w: %s must be true or false", ErrInvalidRequest, HeaderCoreReinstall)
+		}
+		reinstall = parsed
+	}
+	return InstallCoreUploadParams{
+		CoreType:  h.Get(HeaderCoreType),
+		Version:   h.Get(HeaderCoreVersion),
+		SHA256:    h.Get(HeaderCoreSHA256),
+		Format:    h.Get(HeaderCoreFormat),
+		Reinstall: reinstall,
+	}, nil
+}
+
+// GetCoreInstallStatus calls GET /agent/v1/core/install/status.
+func (c *AgentClient) GetCoreInstallStatus(ctx context.Context) (*InstallCoreStatusResponse, error) {
+	var resp InstallCoreStatusResponse
+	if err := c.doJSON(ctx, http.MethodGet, PathCoreInstallStatus, nil, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+func validateInstallCoreRequest(req *InstallCoreRequest) (*InstallCoreRequest, error) {
+	if req == nil {
+		return nil, fmt.Errorf("%w: install core request is required", ErrInvalidRequest)
+	}
+	coreType := strings.ToLower(strings.TrimSpace(req.CoreType))
+	if coreType != CoreTypeXray {
+		return nil, fmt.Errorf("%w: core_type must be xray", ErrInvalidRequest)
+	}
+	version := strings.TrimSpace(req.Version)
+	if version == "" {
+		return nil, fmt.Errorf("%w: version is required", ErrInvalidRequest)
+	}
+	sha := strings.ToLower(strings.TrimSpace(req.SHA256))
+	if len(sha) != 64 {
+		return nil, fmt.Errorf("%w: sha256 must be a 64-character hex digest", ErrInvalidRequest)
+	}
+	if _, err := hex.DecodeString(sha); err != nil {
+		return nil, fmt.Errorf("%w: sha256 must be valid hex", ErrInvalidRequest)
+	}
+	sourceURL := strings.TrimSpace(req.SourceURL)
+	if sourceURL == "" {
+		return nil, fmt.Errorf("%w: source_url is required", ErrInvalidRequest)
+	}
+	format := strings.ToLower(strings.TrimSpace(req.Format))
+	if format != "" && format != CoreInstallFormatBinary && format != CoreInstallFormatZip {
+		return nil, fmt.Errorf("%w: format must be binary or zip", ErrInvalidRequest)
+	}
+	return &InstallCoreRequest{
+		CoreType:  coreType,
+		Version:   version,
+		SHA256:    sha,
+		SourceURL: sourceURL,
+		Format:    format,
+		Reinstall: req.Reinstall,
+	}, nil
+}
+
+func validateInstallCoreUploadParams(params InstallCoreUploadParams, body io.Reader) (InstallCoreUploadParams, error) {
+	if body == nil {
+		return InstallCoreUploadParams{}, fmt.Errorf("%w: artifact body is required", ErrInvalidRequest)
+	}
+	coreType := strings.ToLower(strings.TrimSpace(params.CoreType))
+	if coreType != CoreTypeXray {
+		return InstallCoreUploadParams{}, fmt.Errorf("%w: core_type must be xray", ErrInvalidRequest)
+	}
+	version := strings.TrimSpace(params.Version)
+	if version == "" {
+		return InstallCoreUploadParams{}, fmt.Errorf("%w: version is required", ErrInvalidRequest)
+	}
+	sha := strings.ToLower(strings.TrimSpace(params.SHA256))
+	if len(sha) != 64 {
+		return InstallCoreUploadParams{}, fmt.Errorf("%w: sha256 must be a 64-character hex digest", ErrInvalidRequest)
+	}
+	if _, err := hex.DecodeString(sha); err != nil {
+		return InstallCoreUploadParams{}, fmt.Errorf("%w: sha256 must be valid hex", ErrInvalidRequest)
+	}
+	format := strings.ToLower(strings.TrimSpace(params.Format))
+	if format == "" {
+		format = CoreInstallFormatBinary
+	}
+	if format != CoreInstallFormatBinary && format != CoreInstallFormatZip {
+		return InstallCoreUploadParams{}, fmt.Errorf("%w: format must be binary or zip", ErrInvalidRequest)
+	}
+	return InstallCoreUploadParams{
+		CoreType:  coreType,
+		Version:   version,
+		SHA256:    sha,
+		Format:    format,
+		Reinstall: params.Reinstall,
+	}, nil
+}
+
 func (c *AgentClient) doJSON(ctx context.Context, method, path string, reqBody, dst any) error {
 	if c == nil || c.httpClient == nil {
 		return ErrInvalidClientConfig
@@ -386,9 +566,13 @@ func (c *AgentClient) doJSON(ctx context.Context, method, path string, reqBody, 
 		httpReq.Header.Set("Content-Type", "application/json; charset=utf-8")
 	}
 
-	resp, err := c.httpClient.Do(httpReq)
+	return c.executeRequest(c.httpClient, httpReq, path, dst)
+}
+
+func (c *AgentClient) executeRequest(client *http.Client, httpReq *http.Request, path string, dst any) error {
+	resp, err := client.Do(httpReq)
 	if err != nil {
-		return sanitizeTransportError(method, path, err)
+		return sanitizeTransportError(httpReq.Method, path, err)
 	}
 	defer func() {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxErrorBodyBytes))
@@ -400,7 +584,7 @@ func (c *AgentClient) doJSON(ctx context.Context, method, path string, reqBody, 
 	}
 
 	if err := DecodeStrict(resp.Body, dst, c.maxResponseBytes); err != nil {
-		return fmt.Errorf("proto: decode %s %s response: %w", method, path, err)
+		return fmt.Errorf("proto: decode %s %s response: %w", httpReq.Method, path, err)
 	}
 	return nil
 }
