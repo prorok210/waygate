@@ -334,6 +334,32 @@ func (c *AgentClient) RestartCore(ctx context.Context, req *RestartCoreRequest) 
 	return &resp, nil
 }
 
+// ActivateCore calls POST /agent/v1/core/activate.
+func (c *AgentClient) ActivateCore(ctx context.Context, req *ActivateCoreRequest) (*ActivateCoreResponse, error) {
+	if req == nil {
+		return nil, fmt.Errorf("%w: activate core request is required", ErrInvalidRequest)
+	}
+	coreType := strings.ToLower(strings.TrimSpace(req.CoreType))
+	if coreType != CoreTypeNone && coreType != CoreTypeXray && coreType != CoreTypeHAProxy {
+		return nil, fmt.Errorf("%w: core_type must be none, xray, or haproxy", ErrInvalidRequest)
+	}
+	payload := &ActivateCoreRequest{CoreType: coreType}
+	var resp ActivateCoreResponse
+	if err := c.doJSON(ctx, http.MethodPost, PathCoreActivate, payload, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+// StopCore calls POST /agent/v1/core/stop.
+func (c *AgentClient) StopCore(ctx context.Context) (*StopCoreResponse, error) {
+	var resp StopCoreResponse
+	if err := c.doJSON(ctx, http.MethodPost, PathCoreStop, nil, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
 func (c *AgentClient) doJSON(ctx context.Context, method, path string, reqBody, dst any) error {
 	if c == nil || c.httpClient == nil {
 		return ErrInvalidClientConfig

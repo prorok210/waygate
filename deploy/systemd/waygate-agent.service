@@ -9,16 +9,27 @@
 #   - PKI:     /etc/waygate-agent/pki/ (0700 waygate-agent:waygate-agent),
 #              ca.crt, node.crt, node.key (strictly 0600 waygate-agent:waygate-agent)
 #   - Xray:    /etc/xray (0750 waygate-agent:xray), /etc/xray/config.json (0640 waygate-agent:xray)
-#   - State:   /var/lib/waygate-agent (0700 waygate-agent:waygate-agent)
+#   - HAProxy: /etc/haproxy (0750 waygate-agent:haproxy), /etc/haproxy/haproxy.cfg (0640 waygate-agent:haproxy)
+#              (optional on agent-first/xray-only nodes; add /etc/haproxy to ReadWritePaths via a drop-in
+#              when HAProxy is installed on the host)
+#   - State:   /var/lib/waygate-agent (0700 waygate-agent:waygate-agent),
+#              /var/lib/waygate-agent/state.json (0600 waygate-agent:waygate-agent, persisted active core_type)
 #
-# Non-root Xray restart authorization:
+# Non-root core lifecycle authorization (Xray & HAProxy, agent-first dynamic switching):
 #   Because NoNewPrivileges=yes and RestrictSUIDSGID=yes block SUID privilege
 #   escalation (such as sudo), grant waygate-agent permission to manage ONLY
-#   xray.service via a narrowly scoped polkit rule on
-#   org.freedesktop.systemd1.manage-units (unit == "xray.service", verb in
-#   ["restart", "start", "reload"]). If an environment uses a sudoers wrapper
+#   xray.service and haproxy.service via a narrowly scoped polkit rule on
+#   org.freedesktop.systemd1.manage-units (unit in ["xray.service", "haproxy.service"],
+#   verb in ["restart", "start", "reload", "stop"]). The "stop" verb is required
+#   for dynamic core switching (POST /agent/v1/core/activate) and stopping the
+#   active core (POST /agent/v1/core/stop). If an environment uses a sudoers wrapper
 #   instead of polkit, NoNewPrivileges/RestrictSUIDSGID would need to be relaxed
 #   in a systemd drop-in; polkit is strongly preferred to keep full hardening.
+#
+# Agent-first / Multi-core ReadWritePaths note:
+#   On hosts running HAProxy alongside or instead of Xray, add a systemd drop-in
+#   extending ReadWritePaths (e.g. ReadWritePaths=-/etc/xray -/etc/haproxy /var/lib/waygate-agent)
+#   so systemd allows agent-first startup even before a core's /etc/<core> directory exists.
 #
 # SIGHUP (ExecReload) triggers a hot-reload of mTLS PKI certificates without dropping listeners.
 
