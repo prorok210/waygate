@@ -7,6 +7,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net"
 	"net/netip"
@@ -55,17 +56,26 @@ type CoreLifecycleClient interface {
 	StopCore(ctx context.Context) (*proto.StopCoreResponse, error)
 }
 
+// CoreInstallerAgentClient is an optional AgentClient extension satisfied by *proto.AgentClient
+// for non-root core binary installation, streaming artifact upload, and install status polling.
+type CoreInstallerAgentClient interface {
+	InstallCore(ctx context.Context, req *proto.InstallCoreRequest) (*proto.InstallCoreResponse, error)
+	InstallCoreUpload(ctx context.Context, params proto.InstallCoreUploadParams, body io.Reader) (*proto.InstallCoreResponse, error)
+	GetCoreInstallStatus(ctx context.Context) (*proto.InstallCoreStatusResponse, error)
+}
+
 // AgentClientFactory constructs or retrieves an AgentClient for a cluster node.
 type AgentClientFactory interface {
 	ClientForNode(node store.Node) (AgentClient, error)
 }
 
 var (
-	_ AgentClient         = (*proto.AgentClient)(nil)
-	_ TransitProbeClient  = (*proto.AgentClient)(nil)
-	_ CoreAgentClient     = (*proto.AgentClient)(nil)
-	_ CoreLifecycleClient = (*proto.AgentClient)(nil)
-	_ AgentClientFactory  = (*MTLSClientFactory)(nil)
+	_ AgentClient              = (*proto.AgentClient)(nil)
+	_ TransitProbeClient       = (*proto.AgentClient)(nil)
+	_ CoreAgentClient          = (*proto.AgentClient)(nil)
+	_ CoreLifecycleClient      = (*proto.AgentClient)(nil)
+	_ CoreInstallerAgentClient = (*proto.AgentClient)(nil)
+	_ AgentClientFactory       = (*MTLSClientFactory)(nil)
 )
 
 // MTLSClientFactory builds and caches strict TLS 1.3 mTLS proto.AgentClient instances

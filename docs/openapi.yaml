@@ -734,6 +734,90 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /api/v1/nodes/{id}/core/install:
+    post:
+      tags: [Nodes]
+      operationId: installNodeCore
+      summary: Install, upgrade, or reinstall a managed Xray core binary on a node
+      description: |
+        Validates installation parameters fail-closed (`core_type` must be `xray`, strict semver `version`,
+        mandatory 64-character hex `sha256`, optional allowlisted GitHub XTLS/Xray-core `source_url`),
+        derives the canonical release asset URL from node architecture (`amd64`/`arm64`) when `source_url`
+        is omitted, and launches an asynchronous non-root installation job on the node agent either directly
+        (`delivery: direct`) or by downloading, verifying SHA-256, and streaming the artifact from `waygated`
+        over mTLS (`delivery: proxy_via_cp`). Records `node.core.install` or `node.core.reinstall` in `audit_log`.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/NodeId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InstallNodeCoreRequest"
+      responses:
+        "202":
+          description: Core binary installation job accepted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InstallNodeCoreResponseDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/nodes/{id}/core/install/status:
+    get:
+      tags: [Nodes]
+      operationId: getNodeCoreInstallStatus
+      summary: Poll asynchronous core binary installation status on a node
+      description: |
+        Queries `GET /agent/v1/core/install/status` on the node's mTLS agent. When a terminal `succeeded`
+        state is observed, refreshes persisted node runtime metadata (`installed_cores`, `last_core_version`,
+        `core_running`) best-effort and emits an SSE `node_status` update.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/NodeId"
+      responses:
+        "200":
+          description: Current or most recent core binary installation status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoreInstallStatusDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
   /api/v1/nodes/{id}/hostinfo:
     get:
       tags: [Nodes]
@@ -4552,6 +4636,8 @@ components:
           type: boolean
         supports_core_switch:
           type: boolean
+        supports_core_install:
+          type: boolean
 
     ProbeAgentRequest:
       type: object
@@ -4680,6 +4766,137 @@ components:
             $ref: "#/components/schemas/InstalledCoreInfoDTO"
         node:
           $ref: "#/components/schemas/NodeDTO"
+
+    InstallNodeCoreRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - core_type
+        - version
+        - sha256
+      properties:
+        core_type:
+          type: string
+          enum: [xray]
+          description: Core binary to install (strictly `xray`).
+          example: xray
+        version:
+          type: string
+          maxLength: 64
+          pattern: "^v?[0-9]+\\.[0-9]+\\.[0-9]+([.-][0-9A-Za-z]+)*$"
+          description: Target semver version (e.g. `v25.5.1`).
+          example: v25.5.1
+        sha256:
+          type: string
+          minLength: 64
+          maxLength: 64
+          pattern: "^[0-9a-fA-F]{64}$"
+          description: Mandatory 64-character hex SHA-256 digest of the release zip/binary artifact.
+          example: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+        delivery:
+          type: string
+          enum: [direct, proxy_via_cp]
+          default: direct
+          description: Artifact delivery mode (`direct` agent HTTPS download or `proxy_via_cp` control-plane download + mTLS upload).
+          example: direct
+        source_url:
+          type: string
+          maxLength: 2048
+          description: Optional release URL override strictly matching `https://github.com/XTLS/Xray-core/releases/download/...`. When omitted, derived from `version` and node architecture (`amd64`/`arm64`).
+          example: https://github.com/XTLS/Xray-core/releases/download/v25.5.1/Xray-linux-64.zip
+        reinstall:
+          type: boolean
+          default: false
+          description: When `true`, forces reinstallation even if `version` is already active.
+          example: false
+
+    InstallNodeCoreResponseDTO:
+      type: object
+      required:
+        - job_id
+        - core_type
+        - version
+        - state
+        - delivery
+      properties:
+        job_id:
+          type: string
+          example: inst-0123456789abcdef
+        core_type:
+          type: string
+          enum: [xray]
+          example: xray
+        version:
+          type: string
+          example: v25.5.1
+        state:
+          type: string
+          enum:
+            - idle
+            - downloading
+            - verifying
+            - testing
+            - switching
+            - restarting
+            - succeeded
+            - rolled_back
+            - failed
+          example: downloading
+        delivery:
+          type: string
+          enum: [direct, proxy_via_cp]
+          example: direct
+
+    CoreInstallStatusDTO:
+      type: object
+      required:
+        - state
+        - progress_pct
+      properties:
+        job_id:
+          type: string
+          example: inst-0123456789abcdef
+        core_type:
+          type: string
+          example: xray
+        state:
+          type: string
+          enum:
+            - idle
+            - downloading
+            - verifying
+            - testing
+            - switching
+            - restarting
+            - succeeded
+            - rolled_back
+            - failed
+          example: succeeded
+        version:
+          type: string
+          example: v25.5.1
+        previous_version:
+          type: string
+          example: v25.4.0
+        reinstall:
+          type: boolean
+          example: false
+        progress_pct:
+          type: integer
+          minimum: 0
+          maximum: 100
+          example: 100
+        error:
+          type: string
+          example: ""
+        started_at:
+          type: string
+          format: date-time
+          example: "2026-12-04T12:00:00Z"
+        finished_at:
+          type: string
+          format: date-time
+          example: "2026-12-04T12:00:12Z"
 
     HostCPUInfoDTO:
       type: object

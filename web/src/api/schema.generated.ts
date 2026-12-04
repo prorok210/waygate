@@ -915,6 +915,53 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/nodes/{id}/core/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Install, upgrade, or reinstall a managed Xray core binary on a node
+         * @description Validates installation parameters fail-closed (`core_type` must be `xray`, strict semver `version`,
+         *     mandatory 64-character hex `sha256`, optional allowlisted GitHub XTLS/Xray-core `source_url`),
+         *     derives the canonical release asset URL from node architecture (`amd64`/`arm64`) when `source_url`
+         *     is omitted, and launches an asynchronous non-root installation job on the node agent either directly
+         *     (`delivery: direct`) or by downloading, verifying SHA-256, and streaming the artifact from `waygated`
+         *     over mTLS (`delivery: proxy_via_cp`). Records `node.core.install` or `node.core.reinstall` in `audit_log`.
+         */
+        post: operations["installNodeCore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/nodes/{id}/core/install/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Poll asynchronous core binary installation status on a node
+         * @description Queries `GET /agent/v1/core/install/status` on the node's mTLS agent. When a terminal `succeeded`
+         *     state is observed, refreshes persisted node runtime metadata (`installed_cores`, `last_core_version`,
+         *     `core_running`) best-effort and emits an SSE `node_status` update.
+         */
+        get: operations["getNodeCoreInstallStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/nodes/{id}/core/switch": {
         parameters: {
             query?: never;
@@ -1462,6 +1509,7 @@ export type components = {
         };
         AgentCapabilitiesDTO: {
             supports_client_termination?: boolean;
+            supports_core_install?: boolean;
             supports_core_switch?: boolean;
             supports_graceful_reload?: boolean;
             supports_l4_passthrough?: boolean;
@@ -1858,6 +1906,37 @@ export type components = {
         CoreFieldOptionDTO: {
             label: string;
             value: string;
+        };
+        CoreInstallStatusDTO: {
+            /** @example xray */
+            core_type?: string;
+            /** @example  */
+            error?: string;
+            /**
+             * Format: date-time
+             * @example 2026-12-04T12:00:12Z
+             */
+            finished_at?: string;
+            /** @example inst-0123456789abcdef */
+            job_id?: string;
+            /** @example v25.4.0 */
+            previous_version?: string;
+            /** @example 100 */
+            progress_pct: number;
+            /** @example false */
+            reinstall?: boolean;
+            /**
+             * Format: date-time
+             * @example 2026-12-04T12:00:00Z
+             */
+            started_at?: string;
+            /**
+             * @example succeeded
+             * @enum {string}
+             */
+            state: "idle" | "downloading" | "verifying" | "testing" | "switching" | "restarting" | "succeeded" | "rolled_back" | "failed";
+            /** @example v25.5.1 */
+            version?: string;
         };
         CoreSettingsDTO: {
             /** @example  */
@@ -2313,6 +2392,63 @@ export type components = {
             type: string;
             /** @example 25.5.1 */
             version?: string;
+        };
+        InstallNodeCoreRequest: {
+            /**
+             * @description Core binary to install (strictly `xray`).
+             * @example xray
+             * @enum {string}
+             */
+            core_type: "xray";
+            /**
+             * @description Artifact delivery mode (`direct` agent HTTPS download or `proxy_via_cp` control-plane download + mTLS upload).
+             * @default direct
+             * @example direct
+             * @enum {string}
+             */
+            delivery: "direct" | "proxy_via_cp";
+            /**
+             * @description When `true`, forces reinstallation even if `version` is already active.
+             * @default false
+             * @example false
+             */
+            reinstall: boolean;
+            /**
+             * @description Mandatory 64-character hex SHA-256 digest of the release zip/binary artifact.
+             * @example 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+             */
+            sha256: string;
+            /**
+             * @description Optional release URL override strictly matching `https://github.com/XTLS/Xray-core/releases/download/...`. When omitted, derived from `version` and node architecture (`amd64`/`arm64`).
+             * @example https://github.com/XTLS/Xray-core/releases/download/v25.5.1/Xray-linux-64.zip
+             */
+            source_url?: string;
+            /**
+             * @description Target semver version (e.g. `v25.5.1`).
+             * @example v25.5.1
+             */
+            version: string;
+        };
+        InstallNodeCoreResponseDTO: {
+            /**
+             * @example xray
+             * @enum {string}
+             */
+            core_type: "xray";
+            /**
+             * @example direct
+             * @enum {string}
+             */
+            delivery: "direct" | "proxy_via_cp";
+            /** @example inst-0123456789abcdef */
+            job_id: string;
+            /**
+             * @example downloading
+             * @enum {string}
+             */
+            state: "idle" | "downloading" | "verifying" | "testing" | "switching" | "restarting" | "succeeded" | "rolled_back" | "failed";
+            /** @example v25.5.1 */
+            version: string;
         };
         IPCheckDTO: {
             /**
@@ -5799,6 +5935,72 @@ export interface operations {
             404: components["responses"]["NotFound"];
             413: components["responses"]["PayloadTooLarge"];
             500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    installNodeCore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric cluster node ID. */
+                id: components["parameters"]["NodeId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstallNodeCoreRequest"];
+            };
+        };
+        responses: {
+            /** @description Core binary installation job accepted. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstallNodeCoreResponseDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getNodeCoreInstallStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric cluster node ID. */
+                id: components["parameters"]["NodeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current or most recent core binary installation status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoreInstallStatusDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["BadGateway"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };

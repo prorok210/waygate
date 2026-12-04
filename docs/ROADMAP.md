@@ -61,7 +61,8 @@ Overview of completed milestones and upcoming directions. Development workflow a
 ## Phase 4 — Universal Nodes, Multi-Hop Chains & Multi-Core *(completed)*
 
 - Universal nodes and multi-hop chains (`docs/CHAINS_ARCHITECTURE.md`): `internal/xray/chains.go` graph compiler, `transit_family` (`ipv4`, `ipv6`, `ipv6_prefer`, `ipv4_prefer`, `wg0`) with native fallback and `DEGRADED` status, reverse topological reconciliation, and exact single-count traffic accounting on the entry hop.
-- Multi-core agent (`none` agent-first mode, `xray`, `haproxy`), core-agnostic `/agent/v1/core/*` endpoints, and full multi-core Web UI + E2E coverage.
+- Agent-first multi-core nodes (`none`, `xray`, `haproxy`), core-agnostic `/agent/v1/core/*` endpoints (`POST /agent/v1/core/activate`, `/stop`), `POST /api/v1/nodes/probe-agent` pre-add discovery, fail-closed `POST /api/v1/nodes/{id}/core/switch`, and full multi-core Web UI + E2E coverage.
+- Unprivileged Xray binary installer (`CoreInstaller`): rootless install, upgrade, and reinstall by `waygate-agent` under `/var/lib/waygate-agent/cores/xray/versions/<version>/xray` with atomic `current` symlink (`AmbientCapabilities=CAP_NET_BIND_SERVICE` on `xray.service`), `SHA-256` verification, `xray run -test`, and automatic rollback to `previous`; Control Plane `POST /api/v1/nodes/{id}/core/install` (`direct` and `proxy_via_cp` with SSRF-safe download and mTLS streaming), `GET /api/v1/nodes/{id}/core/install/status`, audit logging, and SSE notifications.
 
 ---
 
