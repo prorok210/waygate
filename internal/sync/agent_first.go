@@ -327,7 +327,7 @@ func (s *ClusterSyncer) persistCoreSwitchLocked(
 	updated.CoreConfigJSON = "{}"
 	updated.ConfigMode = core.ConfigModeManaged
 	updated.ConfigTemplateEnc = ""
-	updated.CoreRunning = actResp.Active
+	updated.CoreRunning = serviceActiveForCore(actResp.InstalledCores, targetCore)
 	updated.LastConfigHash = ""
 	updated.LastError = ""
 	updated.LastSeenAt = &now
@@ -367,10 +367,22 @@ func (s *ClusterSyncer) persistCoreSwitchLocked(
 		PreviousCoreType: prevCore,
 		CoreType:         saved.CoreType,
 		StoppedPrevious:  actResp.StoppedPrevious,
-		Active:           saved.CoreRunning,
+		Active:           actResp.Active,
 		CoreVersion:      saved.LastCoreVersion,
 		InstalledCores:   installed,
 	}, nil
+}
+
+func serviceActiveForCore(installed []proto.InstalledCoreInfo, targetCore string) bool {
+	if targetCore == "" || targetCore == core.CoreTypeNone {
+		return false
+	}
+	for _, info := range installed {
+		if strings.EqualFold(strings.TrimSpace(info.Type), targetCore) {
+			return info.ServiceActive
+		}
+	}
+	return false
 }
 
 func encodeInstalledCoresJSON(cores []proto.InstalledCoreInfo) (string, bool) {

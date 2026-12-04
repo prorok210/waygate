@@ -436,8 +436,10 @@ func TestAgentFirstLiveMTLSE2EProbeMetricsAndCoreSwitchCycle(t *testing.T) {
 	require.NoError(t, json.Unmarshal(swXray.Body.Bytes(), &swXrayResp))
 	assert.Equal(t, core.CoreTypeNone, swXrayResp.PreviousCoreType)
 	assert.Equal(t, core.CoreTypeXray, swXrayResp.CoreType)
+	assert.True(t, swXrayResp.Active)
 	assert.Equal(t, proto.CoreTypeXray, h.ctrl.CoreType())
 	assert.True(t, swXrayResp.Node.CoreConfigured)
+	assert.False(t, swXrayResp.Node.CoreRunning, "stopped xray service must not be persisted as core_running=true")
 
 	// 7. Chain conflict blocks xray -> none and xray -> haproxy fail-closed BEFORE contacting agent!
 	chain := &store.Chain{
@@ -466,6 +468,8 @@ func TestAgentFirstLiveMTLSE2EProbeMetricsAndCoreSwitchCycle(t *testing.T) {
 	require.NoError(t, json.Unmarshal(swNone.Body.Bytes(), &swNoneResp))
 	assert.Equal(t, core.CoreTypeHAProxy, swNoneResp.PreviousCoreType)
 	assert.Equal(t, core.CoreTypeNone, swNoneResp.CoreType)
+	assert.True(t, swNoneResp.Active)
 	assert.False(t, swNoneResp.Node.CoreConfigured)
+	assert.False(t, swNoneResp.Node.CoreRunning)
 	assert.Equal(t, proto.CoreTypeNone, h.ctrl.CoreType())
 }

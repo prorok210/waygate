@@ -93,7 +93,7 @@ func (f *fakeLifecycleAgentClient) ActivateCore(_ context.Context, req *proto.Ac
 	prev := f.coreType
 	stoppedPrev := prev != core.CoreTypeNone && prev != req.CoreType
 	f.coreType = req.CoreType
-	f.running = req.CoreType != core.CoreTypeNone
+	f.running = serviceActiveForCore(f.installedCores, req.CoreType)
 	ver := ""
 	switch req.CoreType {
 	case core.CoreTypeXray:
@@ -106,7 +106,7 @@ func (f *fakeLifecycleAgentClient) ActivateCore(_ context.Context, req *proto.Ac
 		CoreType:         req.CoreType,
 		PreviousCoreType: prev,
 		StoppedPrevious:  stoppedPrev,
-		Active:           f.running,
+		Active:           true,
 		CoreVersion:      ver,
 		InstalledCores:   append([]proto.InstalledCoreInfo(nil), f.installedCores...),
 	}, nil
@@ -365,7 +365,8 @@ func TestSwitchNodeCoreFailClosedAndPersistence(t *testing.T) {
 	assert.Equal(t, core.CoreTypeNone, reloaded.CoreType)
 	assert.Equal(t, tmplEnc, reloaded.ConfigTemplateEnc)
 
-	// 3. Switch none -> xray succeeds, persists DB, clears appliedNodes and template, emits SSE update.
+	// 3. Switch none -> xray with stopped service (ServiceActive: false) succeeds:
+	//    ActivateCoreResponse.Active is true, while persisted CoreRunning and SSE XrayUp remain false.
 	client.activateErr = nil
 	res, err := syncer.SwitchNodeCore(ctx, node.ID, core.CoreTypeXray)
 	require.NoError(t, err)
@@ -380,12 +381,37 @@ func TestSwitchNodeCoreFailClosedAndPersistence(t *testing.T) {
 	assert.Equal(t, "{}", reloaded.CoreConfigJSON)
 	assert.Equal(t, core.ConfigModeManaged, reloaded.ConfigMode)
 	assert.Empty(t, reloaded.ConfigTemplateEnc)
-	assert.True(t, reloaded.CoreRunning)
+	assert.False(t, reloaded.CoreRunning)
 	assert.Equal(t, "25.5.1", reloaded.LastCoreVersion)
 	assert.Contains(t, reloaded.InstalledCoresJSON, `"type":"xray"`)
 	_, hasCached := syncer.getAppliedConfig(node.ID)
 	assert.False(t, hasCached)
 	require.Len(t, statusUpdates, 1)
+	assert.False(t, statusUpdates[0].XrayUp)
+
+	// 3b. Switch xray -> haproxy with ServiceActive: true persists CoreRunning=true and emits XrayUp=true.
+	client.installedCores = []proto.InstalledCoreInfo{
+		{Type: proto.CoreTypeXray, Available: true, Version: "25.5.1", ServiceActive: false},
+		{Type: proto.CoreTypeHAProxy, Available: true, Version: "3.0.9", ServiceActive: true},
+	}
+	resHA, err := syncer.SwitchNodeCore(ctx, node.ID, core.CoreTypeHAProxy)
+	require.NoError(t, err)
+	assert.True(t, resHA.Active)
+	assert.True(t, resHA.Node.CoreRunning)
+	require.Len(t, statusUpdates, 2)
+	assert.True(t, statusUpdates[1].XrayUp)
+
+	// 3c. Switch haproxy -> none keeps Active=true from agent while forcing CoreRunning=false.
+	resNone, err := syncer.SwitchNodeCore(ctx, node.ID, core.CoreTypeNone)
+	require.NoError(t, err)
+	assert.True(t, resNone.Active)
+	assert.False(t, resNone.Node.CoreRunning)
+	require.Len(t, statusUpdates, 3)
+	assert.False(t, statusUpdates[2].XrayUp)
+
+	// Switch back to xray for chain-conflict check below.
+	_, err = syncer.SwitchNodeCore(ctx, node.ID, core.CoreTypeXray)
+	require.NoError(t, err)
 
 	// 4. Create enabled chain on switch-1; switching xray -> none or xray -> haproxy MUST fail closed BEFORE calling agent!
 	require.NoError(t, st.CreateChain(ctx, &store.Chain{
