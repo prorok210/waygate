@@ -146,7 +146,7 @@ The two capabilities below require coordinated Go control-plane (`waygated`), SQ
 
 ### UQ-14 · Nodeless Core Onboarding (`core_type: none`) & Remote Core Install / Reinstall Endpoints
 - **Product Motivation:**
-  - Operators often provision a fresh Linux host with `waygate-agent` over WireGuard (`wg0`) before deciding whether that host will run `xray` or `haproxy` (or before installing/upgrading the core binary). Today `POST /api/v1/nodes` requires a concrete `core_type` (`xray` | `haproxy`) and assumes the core service is already provisioned out-of-band (e.g., via Ansible).
+  - Operators often provision a fresh Linux host with `waygate-agent` over WireGuard (`wg0`) before deciding whether that host will run `xray` or `haproxy` (or before installing/upgrading the core binary). Historically `POST /api/v1/nodes` required a concrete `core_type` (`xray` | `haproxy`) and assumed the core service was already provisioned out-of-band.
 - **Target Backend & Agent Contract (Next PR):**
   1. **Schema & Core State:**
      - Extend `nodes.core_type` check constraint / domain enum to accept `"none"` (connected host with `waygate-agent` healthy, host telemetry/mTLS active, **zero proxy core installed**, excluded from chain hop pickers until a core is installed).
