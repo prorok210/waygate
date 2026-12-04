@@ -577,17 +577,19 @@ func TestServerMetricsMonotonicDeltaErrorAndFailedWrite(t *testing.T) {
 	assert.Equal(t, int64(600), resp.UserTraffic[0].UplinkBytes)
 	assert.Equal(t, int64(1100), resp.UserTraffic[0].DownlinkBytes)
 
-	// 4. QueryUserTraffic failure returns HTTP 502 Bad Gateway with sanitized ErrorResponse and preserves baseline.
+	// 4. QueryUserTraffic failure STILL returns HTTP 200 OK with real host SystemMetrics,
+	// empty UserTraffic, sanitized TrafficError, and preserves traffic baseline (Issue #176).
 	mockGRPC.mu.Lock()
 	mockGRPC.trafficErr = errors.New("dial tcp 127.0.0.1:10085: connection refused")
 	mockGRPC.mu.Unlock()
 
-	rec, _ = getMetrics()
-	require.Equal(t, http.StatusBadGateway, rec.Code, "body=%s", rec.Body.String())
-	var errEnv proto.ErrorResponse
-	require.NoError(t, proto.DecodeStrict(rec.Body, &errEnv, 4096))
-	assert.Equal(t, "xray_grpc_error", errEnv.Code)
-	assert.NotEmpty(t, errEnv.Error)
+	rec, resp = getMetrics()
+	require.Equal(t, http.StatusOK, rec.Code, "body=%s", rec.Body.String())
+	assert.Equal(t, uint64(4096), resp.System.NetRxBytes)
+	assert.NotZero(t, resp.System.MemTotalBytes)
+	assert.Empty(t, resp.UserTraffic)
+	assert.NotEmpty(t, resp.TrafficError)
+	assert.Contains(t, resp.TrafficError, "failed to query live user traffic stats")
 
 	// 5. Recovery after gRPC error delivers all bytes accumulated since last successful commit.
 	mockGRPC.mu.Lock()
@@ -787,16 +789,22 @@ func TestServerMetricsStoppedXrayAndNoRestartPreservesTrafficBaseline(t *testing
 	mockGRPC.mu.Unlock()
 	assert.Equal(t, callsBeforeStopped, callsAfterStopped, "stopped Xray /metrics must skip gRPC call")
 
-	// 4. When Xray IS running and gRPC still fails, /metrics MUST continue returning 502 xray_grpc_error.
+	// 4. When Xray IS running and gRPC still fails, /metrics returns 200 OK with real host metrics,
+	// empty UserTraffic, and sanitized TrafficError (host metrics decoupled from core health, Issue #176).
 	runner.mu.Lock()
 	runner.running = true
 	runner.mu.Unlock()
+	mockGRPC.mu.Lock()
+	mockGRPC.trafficErr = errors.New("rpc failed: -----BEGIN " + "PRIVATE KEY----- secret")
+	mockGRPC.mu.Unlock()
 
-	rec, _ = getMetrics()
-	require.Equal(t, http.StatusBadGateway, rec.Code, "body=%s", rec.Body.String())
-	var errEnv proto.ErrorResponse
-	require.NoError(t, proto.DecodeStrict(rec.Body, &errEnv, 4096))
-	assert.Equal(t, "xray_grpc_error", errEnv.Code)
+	rec, resp = getMetrics()
+	require.Equal(t, http.StatusOK, rec.Code, "body=%s", rec.Body.String())
+	assert.NotZero(t, resp.System.MemTotalBytes)
+	assert.InDelta(t, 0.75, resp.System.Load1, 1e-9)
+	assert.Empty(t, resp.UserTraffic)
+	assert.Equal(t, "[redacted]", resp.TrafficError)
+	assert.NotContains(t, rec.Body.String(), "PRIVATE KEY")
 }
 
 type failingHostInfoCollector struct {

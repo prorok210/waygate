@@ -335,7 +335,7 @@ func TestPolymorphicChainsAPIValidationAndGatewayConflict(t *testing.T) {
 		"entry_port":  443,
 		"egress_mode": "direct",
 		"hops": []map[string]any{
-			{"hop_order": 0, "kind": "node", "node_id": n1.ID, "transit_family": "ipv4"},
+			{"hop_order": 0, "kind": "node", "node_id": n1.ID},
 			{"hop_order": 1, "kind": "gateway", "gateway_id": gws[0].ID, "transit_family": "auto"},
 			{"hop_order": 2, "kind": "node", "node_id": n2.ID, "transit_family": "ipv4"},
 		},
@@ -575,7 +575,7 @@ func TestPreferTransitFamilyAPIAndNodeIPRemovalConflict(t *testing.T) {
 		"name":       "prefer-chain",
 		"entry_port": 443,
 		"hops": []map[string]any{
-			{"hop_order": 0, "node_id": n1.ID, "transit_family": "ipv4"},
+			{"hop_order": 0, "node_id": n1.ID},
 			{"hop_order": 1, "node_id": n2.ID, "transit_family": "ipv6_prefer"},
 		},
 	}, sess)
@@ -699,4 +699,124 @@ func TestMetricsSummarySurfacesLiveTransitDegraded(t *testing.T) {
 	require.Len(t, summary.Nodes, 1)
 	assert.True(t, summary.Nodes[0].TransitDegraded)
 	assert.Equal(t, "primary ipv6 transit failed to exit-nl; using fallback ipv4", summary.Nodes[0].TransitDetail)
+}
+
+func TestChainHop0TransitFamilyValidation(t *testing.T) {
+	mockChains := NewMockChainService(t)
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.Chains = mockChains
+	})
+	sess := env.fastLogin(t)
+	ctx := context.Background()
+
+	n1 := &store.Node{
+		Name:       "hop0-entry",
+		AgentAddr:  "10.250.0.101:9223",
+		PublicIPv4: "192.0.2.101",
+		PublicIPv6: "2001:db8::101",
+		WGIP:       "10.250.0.101",
+		Enabled:    true,
+	}
+	n2 := &store.Node{
+		Name:       "hop0-exit",
+		AgentAddr:  "10.250.0.102:9223",
+		PublicIPv4: "198.51.100.102",
+		PublicIPv6: "2001:db8::102",
+		WGIP:       "10.250.0.102",
+		Enabled:    true,
+	}
+	require.NoError(t, env.st.CreateNode(ctx, n1))
+	require.NoError(t, env.st.CreateNode(ctx, n2))
+
+	// 1. POST /api/v1/chains rejects any non-empty transit_family on hop_order=0 with 400 bad_request.
+	for _, badFamily := range []string{"ipv6_prefer", "ipv4_prefer", "ipv6", "ipv4", "wg0", "auto", "invalid", "  ipv6_prefer  "} {
+		t.Run("post_rejects_"+badFamily, func(t *testing.T) {
+			rec := env.doReq(http.MethodPost, "/api/v1/chains", map[string]any{
+				"name":       "bad-hop0-tf",
+				"entry_port": 443,
+				"hops": []map[string]any{
+					{"hop_order": 0, "node_id": n1.ID, "transit_family": badFamily},
+					{"hop_order": 1, "node_id": n2.ID},
+				},
+			}, sess)
+			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+			var errResp ErrorEnvelope
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &errResp))
+			assert.Equal(t, "bad_request", errResp.Code)
+			assert.Contains(t, errResp.Error, "hop 0")
+			assert.Contains(t, errResp.Error, "hop_order >= 1")
+		})
+	}
+
+	// 2. POST /api/v1/chains accepts omitted/empty transit_family on hop_order=0 and valid transit_family on hop_order=1.
+	mockChains.EXPECT().CreateChain(mock.Anything, "admin", mock.AnythingOfType("*store.Chain")).
+		RunAndReturn(func(callCtx context.Context, _ string, ch *store.Chain) (*store.Chain, error) {
+			assert.Empty(t, ch.Hops[0].TransitFamily)
+			assert.Equal(t, xray.TransitFamilyIPv6Prefer, ch.Hops[1].TransitFamily)
+			ch.Hops[1].TransitUUID = "11111111-2222-4333-8444-555555555501"
+			require.NoError(t, env.st.CreateChain(callCtx, ch))
+			return env.st.GetChainByID(callCtx, ch.ID)
+		}).Once()
+
+	createRec := env.doReq(http.MethodPost, "/api/v1/chains", map[string]any{
+		"name":       "valid-hop0-empty",
+		"entry_port": 443,
+		"hops": []map[string]any{
+			{"hop_order": 0, "node_id": n1.ID, "transit_family": ""},
+			{"hop_order": 1, "node_id": n2.ID, "transit_family": "ipv6_prefer"},
+		},
+	}, sess)
+	require.Equal(t, http.StatusCreated, createRec.Code, createRec.Body.String())
+	var created ChainDTO
+	require.NoError(t, json.Unmarshal(createRec.Body.Bytes(), &created))
+	require.Len(t, created.Hops, 2)
+	assert.Equal(t, xray.TransitFamilyIPv6Prefer, created.Hops[1].TransitFamily)
+
+	mockChains.EXPECT().GetChain(mock.Anything, created.ID).
+		RunAndReturn(func(callCtx context.Context, id int64) (*store.Chain, error) {
+			return env.st.GetChainByID(callCtx, id)
+		}).Times(5)
+
+	// 3. PATCH /api/v1/chains/{id} with hops rejects non-empty transit_family on hop_order=0.
+	for _, badFamily := range []string{"ipv6_prefer", "ipv4", "wg0"} {
+		t.Run("patch_rejects_"+badFamily, func(t *testing.T) {
+			patchRec := env.doReq(http.MethodPatch, "/api/v1/chains/"+strconv.FormatInt(created.ID, 10), map[string]any{
+				"hops": []map[string]any{
+					{"hop_order": 0, "node_id": n1.ID, "transit_family": badFamily},
+					{"hop_order": 1, "node_id": n2.ID, "transit_family": "ipv6_prefer"},
+				},
+			}, sess)
+			require.Equal(t, http.StatusBadRequest, patchRec.Code, patchRec.Body.String())
+			var errResp ErrorEnvelope
+			require.NoError(t, json.Unmarshal(patchRec.Body.Bytes(), &errResp))
+			assert.Equal(t, "bad_request", errResp.Code)
+			assert.Contains(t, errResp.Error, "hop 0")
+			assert.Contains(t, errResp.Error, "hop_order >= 1")
+		})
+	}
+
+	// 4. PATCH /api/v1/chains/{id} without hops (metadata-only) succeeds despite persisted DB hop 0 value.
+	mockChains.EXPECT().UpdateChain(mock.Anything, "admin", mock.AnythingOfType("*store.Chain")).
+		RunAndReturn(func(callCtx context.Context, _ string, ch *store.Chain) (*store.Chain, error) {
+			require.NoError(t, env.st.UpdateChain(callCtx, ch))
+			return env.st.GetChainByID(callCtx, ch.ID)
+		}).Times(2)
+
+	metaPatchRec := env.doReq(http.MethodPatch, "/api/v1/chains/"+strconv.FormatInt(created.ID, 10), map[string]any{
+		"label": "Metadata Only",
+	}, sess)
+	require.Equal(t, http.StatusOK, metaPatchRec.Code, metaPatchRec.Body.String())
+
+	// 5. PATCH /api/v1/chains/{id} with omitted hop 0 transit_family and updated hop 1 transit_family succeeds.
+	hopsPatchRec := env.doReq(http.MethodPatch, "/api/v1/chains/"+strconv.FormatInt(created.ID, 10), map[string]any{
+		"hops": []map[string]any{
+			{"hop_order": 0, "node_id": n1.ID},
+			{"hop_order": 1, "node_id": n2.ID, "transit_family": "ipv4_prefer"},
+		},
+	}, sess)
+	require.Equal(t, http.StatusOK, hopsPatchRec.Code, hopsPatchRec.Body.String())
+	var patched ChainDTO
+	require.NoError(t, json.Unmarshal(hopsPatchRec.Body.Bytes(), &patched))
+	require.Len(t, patched.Hops, 2)
+	assert.Equal(t, xray.TransitFamilyIPv4Prefer, patched.Hops[1].TransitFamily)
 }

@@ -1393,7 +1393,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       const chain = await apiSeed.createChain(
         api,
         [
-          { hop_order: 0, kind: 'node', node_id: relay.id, transit_family: 'ipv4' },
+          { hop_order: 0, kind: 'node', node_id: relay.id },
           { hop_order: 1, kind: 'node', node_id: exit.id, transit_family: 'ipv4' },
         ],
         { name: 'relay-exit-chain', egress_mode: 'direct' },
@@ -1420,16 +1420,14 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
     }) => {
       const assertNoErrors = attachPageErrorGuards(page);
       const node = await apiSeed.createNode(api, harness.agentAddr);
-      const c1 = await apiSeed.createChain(
-        api,
-        [{ hop_order: 0, kind: 'node', node_id: node.id, transit_family: 'ipv4' }],
-        { name: 'chain-one', entry_port: 8443 },
-      );
-      const c2 = await apiSeed.createChain(
-        api,
-        [{ hop_order: 0, kind: 'node', node_id: node.id, transit_family: 'ipv4' }],
-        { name: 'chain-two', entry_port: 8445 },
-      );
+      const c1 = await apiSeed.createChain(api, [{ hop_order: 0, kind: 'node', node_id: node.id }], {
+        name: 'chain-one',
+        entry_port: 8443,
+      });
+      const c2 = await apiSeed.createChain(api, [{ hop_order: 0, kind: 'node', node_id: node.id }], {
+        name: 'chain-two',
+        entry_port: 8445,
+      });
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/chains?chain=${c2.id}`);
@@ -1447,16 +1445,16 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
     test('S06.3 status filter pills and search input filter chains list', async ({ page, api, harness }) => {
       const assertNoErrors = attachPageErrorGuards(page);
       const node = await apiSeed.createNode(api, harness.agentAddr);
-      await apiSeed.createChain(
-        api,
-        [{ hop_order: 0, kind: 'node', node_id: node.id, transit_family: 'ipv4' }],
-        { name: 'enabled-route', enabled: true, entry_port: 8443 },
-      );
-      await apiSeed.createChain(
-        api,
-        [{ hop_order: 0, kind: 'node', node_id: node.id, transit_family: 'ipv4' }],
-        { name: 'paused-route', enabled: false, entry_port: 8445 },
-      );
+      await apiSeed.createChain(api, [{ hop_order: 0, kind: 'node', node_id: node.id }], {
+        name: 'enabled-route',
+        enabled: true,
+        entry_port: 8443,
+      });
+      await apiSeed.createChain(api, [{ hop_order: 0, kind: 'node', node_id: node.id }], {
+        name: 'paused-route',
+        enabled: false,
+        entry_port: 8445,
+      });
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/chains`);
@@ -1479,11 +1477,10 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
     }) => {
       const assertNoErrors = attachPageErrorGuards(page);
       const node = await apiSeed.createNode(api, harness.agentAddr);
-      const chain = await apiSeed.createChain(
-        api,
-        [{ hop_order: 0, kind: 'node', node_id: node.id, transit_family: 'ipv4' }],
-        { name: 'edit-chain-1', label: 'Initial Label' },
-      );
+      const chain = await apiSeed.createChain(api, [{ hop_order: 0, kind: 'node', node_id: node.id }], {
+        name: 'edit-chain-1',
+        label: 'Initial Label',
+      });
       await mockAgent.clearRequests();
       await attachAuthenticatedSession(page, api);
 
@@ -1523,7 +1520,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       const chain = await apiSeed.createChain(
         api,
         [
-          { hop_order: 0, kind: 'node', node_id: relay.id, transit_family: 'ipv4' },
+          { hop_order: 0, kind: 'node', node_id: relay.id },
           { hop_order: 1, kind: 'node', node_id: exit.id, transit_family: 'ipv4' },
         ],
         { name: 'probe-multi-chain', egress_mode: 'gateway', gateway_id: gw.id },
@@ -1548,11 +1545,9 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
     }) => {
       const assertNoErrors = attachPageErrorGuards(page);
       const node = await apiSeed.createNode(api, harness.agentAddr);
-      const chain = await apiSeed.createChain(
-        api,
-        [{ hop_order: 0, kind: 'node', node_id: node.id, transit_family: 'ipv4' }],
-        { name: 'delete-me-chain' },
-      );
+      const chain = await apiSeed.createChain(api, [{ hop_order: 0, kind: 'node', node_id: node.id }], {
+        name: 'delete-me-chain',
+      });
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/chains`);
@@ -1750,9 +1745,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
     test('S08.1 creates new VPN user with optional initial subscription', async ({ page, api, harness }) => {
       const assertNoErrors = attachPageErrorGuards(page);
       const node = await apiSeed.createNode(api, harness.agentAddr);
-      await apiSeed.createChain(api, [
-        { hop_order: 0, kind: 'node', node_id: node.id, transit_family: 'ipv4' },
-      ]);
+      await apiSeed.createChain(api, [{ hop_order: 0, kind: 'node', node_id: node.id }]);
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/users`);
@@ -2249,11 +2242,9 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
     }) => {
       const assertNoErrors = attachPageErrorGuards(page);
       const node = await apiSeed.createNode(api, harness.agentAddr);
-      await apiSeed.createChain(
-        api,
-        [{ hop_order: 0, kind: 'node', node_id: node.id, transit_family: 'ipv4' }],
-        { egress_mode: 'direct' },
-      );
+      await apiSeed.createChain(api, [{ hop_order: 0, kind: 'node', node_id: node.id }], {
+        egress_mode: 'direct',
+      });
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/ip-lifecycle?tab=checks`);
@@ -2266,11 +2257,9 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
     test('S12.2 filters IP checks by node and updates check limit', async ({ page, api, harness }) => {
       const assertNoErrors = attachPageErrorGuards(page);
       const node = await apiSeed.createNode(api, harness.agentAddr);
-      await apiSeed.createChain(
-        api,
-        [{ hop_order: 0, kind: 'node', node_id: node.id, transit_family: 'ipv4' }],
-        { egress_mode: 'direct' },
-      );
+      await apiSeed.createChain(api, [{ hop_order: 0, kind: 'node', node_id: node.id }], {
+        egress_mode: 'direct',
+      });
       await api.post('/api/v1/ip/checks/run', { node_id: node.id });
       await attachAuthenticatedSession(page, api);
 

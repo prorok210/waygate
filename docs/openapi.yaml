@@ -6723,6 +6723,7 @@ components:
           minimum: 1
         transit_family:
           $ref: "#/components/schemas/ChainHopTransitFamily"
+          description: "Applies to the incoming transit edge from `hop_order - 1` to this hop; must be empty on `hop_order: 0`."
         transit_uuid:
           type: string
 

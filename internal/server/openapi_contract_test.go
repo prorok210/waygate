@@ -1572,7 +1572,7 @@ func testOpenAPIGatewaysAndChains(t *testing.T, h *contractHarness) {
 		"egress_mode": "direct",
 		"enabled":     true,
 		"hops": []map[string]any{
-			{"hop_order": 0, "kind": "node", "node_id": n1.ID, "transit_family": "ipv4"},
+			{"hop_order": 0, "kind": "node", "node_id": n1.ID},
 			{"hop_order": 1, "kind": "gateway", "gateway_id": gwPoly1.ID, "transit_family": "auto"},
 			{"hop_order": 2, "kind": "gateway", "gateway_id": gwPoly2.ID, "transit_family": "auto"},
 			{"hop_order": 3, "kind": "node", "node_id": n2.ID, "transit_family": "ipv4"},

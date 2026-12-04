@@ -96,7 +96,7 @@ test.describe('WP6 — Redesign Parity, /cores, i18n, SSE & Mobile', () => {
       enabled: true,
       egress_mode: 'direct',
       hops: [
-        { kind: 'node', node_id: haproxyNode.id, transit_family: 'ipv4' },
+        { kind: 'node', node_id: haproxyNode.id },
         { kind: 'node', node_id: xrayNode.id, transit_family: 'ipv4' },
       ],
     });
@@ -249,7 +249,7 @@ test.describe('WP6 — Redesign Parity, /cores, i18n, SSE & Mobile', () => {
       enabled: true,
       egress_mode: 'direct',
       hops: [
-        { kind: 'node', node_id: haproxyNode.id, transit_family: 'ipv4' },
+        { kind: 'node', node_id: haproxyNode.id },
         { kind: 'node', node_id: xrayNode.id, transit_family: 'ipv4' },
       ],
     });
@@ -419,7 +419,7 @@ test.describe('WP6 — Redesign Parity, /cores, i18n, SSE & Mobile', () => {
     const primaryChain = await apiSeed.createChain(
       api,
       [
-        { hop_order: 0, kind: 'node', node_id: haproxyRelay.id, transit_family: 'ipv4' },
+        { hop_order: 0, kind: 'node', node_id: haproxyRelay.id },
         { hop_order: 1, kind: 'node', node_id: xrayPrimary.id, transit_family: 'ipv4' },
       ],
       {
@@ -433,7 +433,7 @@ test.describe('WP6 — Redesign Parity, /cores, i18n, SSE & Mobile', () => {
     );
     const secondaryChain = await apiSeed.createChain(
       api,
-      [{ hop_order: 0, kind: 'node', node_id: xrayPrimary.id, transit_family: 'ipv4' }],
+      [{ hop_order: 0, kind: 'node', node_id: xrayPrimary.id }],
       {
         name: 'direct-throwaway',
         label: 'Direct Edge',
@@ -615,7 +615,7 @@ test.describe('WP6 — Redesign Parity, /cores, i18n, SSE & Mobile', () => {
       enabled: true,
       egress_mode: 'direct',
       hops: [
-        { kind: 'node', node_id: haproxyNode.id, transit_family: 'ipv4' },
+        { kind: 'node', node_id: haproxyNode.id },
         { kind: 'node', node_id: xrayNode.id, transit_family: 'ipv4' },
       ],
     });

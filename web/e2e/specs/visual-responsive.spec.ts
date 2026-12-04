@@ -326,7 +326,7 @@ test.describe('Visual, Responsive, Asset & Accessibility Verification', () => {
     const mixedChain = await apiSeed.createChain(
       api,
       [
-        { hop_order: 0, kind: 'node', node_id: haproxyNode.id, transit_family: 'ipv4' },
+        { hop_order: 0, kind: 'node', node_id: haproxyNode.id },
         { hop_order: 1, kind: 'node', node_id: baseline.node.id, transit_family: 'ipv4' },
       ],
       {
@@ -526,7 +526,7 @@ test.describe('Visual, Responsive, Asset & Accessibility Verification', () => {
     const mixedChain = await apiSeed.createChain(
       api,
       [
-        { hop_order: 0, kind: 'node', node_id: haproxyNode.id, transit_family: 'ipv4' },
+        { hop_order: 0, kind: 'node', node_id: haproxyNode.id },
         { hop_order: 1, kind: 'node', node_id: baseline.node.id, transit_family: 'ipv4' },
       ],
       { name: uniqueSuffix('dir-chain'), entry_port: 7443 },
