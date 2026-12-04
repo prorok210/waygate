@@ -20,11 +20,14 @@ import (
 )
 
 const (
+	// CoreTypeNone indicates agent-first mode with no active proxy/routing core.
+	CoreTypeNone = proto.CoreTypeNone
+
 	// CoreTypeXray identifies the Xray-core node manager.
-	CoreTypeXray = "xray"
+	CoreTypeXray = proto.CoreTypeXray
 
 	// CoreTypeHAProxy identifies the HAProxy L4 passthrough node manager.
-	CoreTypeHAProxy = "haproxy"
+	CoreTypeHAProxy = proto.CoreTypeHAProxy
 )
 
 var (
@@ -33,6 +36,12 @@ var (
 
 	// ErrCoreTypeMismatch indicates a request targeting a different core_type than the node runs.
 	ErrCoreTypeMismatch = errors.New("agent: core_type mismatch")
+
+	// ErrInvalidCoreType indicates an unsupported core_type value.
+	ErrInvalidCoreType = errors.New("agent: invalid core_type")
+
+	// ErrCoreUnavailable indicates the requested core binary/runtime is not available on the host.
+	ErrCoreUnavailable = errors.New("agent: requested core is not available on host")
 
 	// ErrUnsupportedCoreOperation indicates a requested operation is unsupported by the active core.
 	ErrUnsupportedCoreOperation = errors.New("agent: unsupported core operation")
@@ -81,6 +90,44 @@ type TrafficCollector interface {
 // invocation identity so callers can detect external restarts or crashes.
 type InstanceInspector interface {
 	InstanceID(ctx context.Context) (string, error)
+}
+
+// ServiceStopper is an optional interface implemented by runners and core managers
+// that support stopping the underlying systemd unit (`systemctl stop <service>`).
+type ServiceStopper interface {
+	Stop(ctx context.Context) error
+}
+
+// BinaryPathProvider is an optional interface implemented by exec runners exposing
+// their configured binary path or executable token.
+type BinaryPathProvider interface {
+	BinaryPath() string
+}
+
+// CoreLifecycleController is an optional interface implemented by multi-core managers
+// (such as CoreController) supporting dynamic core switching, stopping the active core,
+// and reporting installed cores on the host.
+type CoreLifecycleController interface {
+	Activate(ctx context.Context, targetCore string) (proto.ActivateCoreResponse, error)
+	Stop(ctx context.Context) (proto.StopCoreResponse, error)
+	InstalledCores(ctx context.Context) []proto.InstalledCoreInfo
+}
+
+// TargetedCoreRestarter is an optional interface implemented by multi-core managers
+// that atomically verify the active core_type under their lifecycle lock before restarting.
+type TargetedCoreRestarter interface {
+	RestartForCoreType(ctx context.Context, expectedCoreType string, req proto.RestartCoreRequest) (proto.RestartCoreResponse, error)
+}
+
+// NormalizeCoreType validates and normalizes a core_type string ("none", "xray", or "haproxy").
+func NormalizeCoreType(raw string) (string, error) {
+	coreType := strings.ToLower(strings.TrimSpace(raw))
+	switch coreType {
+	case CoreTypeNone, CoreTypeXray, CoreTypeHAProxy:
+		return coreType, nil
+	default:
+		return "", fmt.Errorf("%w: must be none, xray, or haproxy", ErrInvalidCoreType)
+	}
 }
 
 type limitedBuffer struct {

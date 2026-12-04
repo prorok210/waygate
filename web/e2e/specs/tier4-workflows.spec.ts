@@ -357,11 +357,9 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
   }) => {
     await resetState();
     const node = await apiSeed.createNode(api, harness.agentAddr, { name: uniqueSuffix('user-node') });
-    const chain = await apiSeed.createChain(
-      api,
-      [{ hop_order: 0, kind: 'node', node_id: node.id, transit_family: 'ipv4' }],
-      { name: uniqueSuffix('user-chain') },
-    );
+    const chain = await apiSeed.createChain(api, [{ hop_order: 0, kind: 'node', node_id: node.id }], {
+      name: uniqueSuffix('user-chain'),
+    });
 
     const username = uniqueSuffix('carol.ops');
     await injectSessionCookies(page, api);

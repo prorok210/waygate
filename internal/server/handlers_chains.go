@@ -492,7 +492,7 @@ func parseNodeHopInput(
 	}
 	seenNodes[nodeID] = true
 
-	tf, err := parseChainHopTransitFamily(in.TransitFamily)
+	tf, err := parseChainHopTransitFamily(idx, in.TransitFamily)
 	if err != nil {
 		return store.ChainHop{}, err
 	}
@@ -512,8 +512,14 @@ func parseNodeHopInput(
 	}, nil
 }
 
-func parseChainHopTransitFamily(raw string) (string, error) {
+func parseChainHopTransitFamily(idx int, raw string) (string, error) {
 	tf := strings.ToLower(strings.TrimSpace(raw))
+	if idx == 0 {
+		if tf != "" {
+			return "", errors.New("hop 0 must not set transit_family: transit_family applies to the incoming transit edge and must be set on the target hop (hop_order >= 1)")
+		}
+		return "", nil
+	}
 	if tf == "" {
 		return xray.TransitFamilyIPv4, nil
 	}

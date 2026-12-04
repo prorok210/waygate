@@ -15,6 +15,15 @@ const (
 	PathCoreConfig    = "/agent/v1/core/config"
 	PathCoreValidate  = "/agent/v1/core/validate"
 	PathCoreRestart   = "/agent/v1/core/restart"
+	PathCoreActivate  = "/agent/v1/core/activate"
+	PathCoreStop      = "/agent/v1/core/stop"
+)
+
+// Core type identifiers supported by the agent contract.
+const (
+	CoreTypeNone    = "none"
+	CoreTypeXray    = "xray"
+	CoreTypeHAProxy = "haproxy"
 )
 
 // CoreCapabilities describes the runtime features supported by a node's managed core.
@@ -26,22 +35,37 @@ type CoreCapabilities struct {
 	SupportsGracefulReload    bool `json:"supports_graceful_reload"`
 	SupportsRawConfig         bool `json:"supports_raw_config"`
 	SupportsTemplateMode      bool `json:"supports_template_mode"`
+	SupportsUpstreamProbe     bool `json:"supports_upstream_probe"`
+	SupportsTransitProbe      bool `json:"supports_transit_probe"`
+	SupportsCoreSwitch        bool `json:"supports_core_switch"`
+}
+
+// InstalledCoreInfo describes a proxy/routing core detected on the node host.
+type InstalledCoreInfo struct {
+	Type          string `json:"type"`
+	Available     bool   `json:"available"`
+	Version       string `json:"version,omitempty"`
+	ServiceActive bool   `json:"service_active"`
+	BinaryPath    string `json:"binary_path,omitempty"`
+	Managed       bool   `json:"managed"`
 }
 
 // HealthResponse is returned by GET /agent/v1/health.
 type HealthResponse struct {
-	AgentVersion   string            `json:"agent_version"`
-	XrayVersion    string            `json:"xray_version"`
-	XrayRunning    bool              `json:"xray_running"`
-	CoreType       string            `json:"core_type,omitempty"`
-	CoreVersion    string            `json:"core_version,omitempty"`
-	CoreRunning    bool              `json:"core_running"`
-	Capabilities   *CoreCapabilities `json:"capabilities,omitempty"`
-	ConfigHash     string            `json:"config_hash"`
-	UptimeSec      int64             `json:"uptime_sec"`
-	ActiveInbounds []string          `json:"active_inbounds"`
-	Role           string            `json:"role"`
-	CertExpiryDays *float64          `json:"cert_expiry_days,omitempty"`
+	AgentVersion   string              `json:"agent_version"`
+	XrayVersion    string              `json:"xray_version"`
+	XrayRunning    bool                `json:"xray_running"`
+	CoreType       string              `json:"core_type,omitempty"`
+	CoreVersion    string              `json:"core_version,omitempty"`
+	CoreRunning    bool                `json:"core_running"`
+	CoreConfigured bool                `json:"core_configured"`
+	Capabilities   *CoreCapabilities   `json:"capabilities,omitempty"`
+	InstalledCores []InstalledCoreInfo `json:"installed_cores,omitempty"`
+	ConfigHash     string              `json:"config_hash"`
+	UptimeSec      int64               `json:"uptime_sec"`
+	ActiveInbounds []string            `json:"active_inbounds"`
+	Role           string              `json:"role"`
+	CertExpiryDays *float64            `json:"cert_expiry_days,omitempty"`
 }
 
 // CoreStatus captures a point-in-time summary of the managed core state.
@@ -114,12 +138,36 @@ type RestartCoreResponse struct {
 	Error       string `json:"error,omitempty"`
 }
 
+// ActivateCoreRequest is sent to POST /agent/v1/core/activate.
+type ActivateCoreRequest struct {
+	CoreType string `json:"core_type"`
+}
+
+// ActivateCoreResponse is returned by POST /agent/v1/core/activate.
+type ActivateCoreResponse struct {
+	CoreType         string              `json:"core_type"`
+	PreviousCoreType string              `json:"previous_core_type"`
+	StoppedPrevious  bool                `json:"stopped_previous"`
+	Active           bool                `json:"active"`
+	CoreVersion      string              `json:"core_version,omitempty"`
+	Capabilities     *CoreCapabilities   `json:"capabilities,omitempty"`
+	InstalledCores   []InstalledCoreInfo `json:"installed_cores,omitempty"`
+}
+
+// StopCoreResponse is returned by POST /agent/v1/core/stop.
+type StopCoreResponse struct {
+	Stopped  bool   `json:"stopped"`
+	CoreType string `json:"core_type"`
+	Error    string `json:"error,omitempty"`
+}
+
 // MetricsResponse is returned by GET /agent/v1/metrics.
 type MetricsResponse struct {
 	Timestamp     int64              `json:"timestamp"`
 	System        SystemMetrics      `json:"system"`
 	UserTraffic   []UserTrafficDelta `json:"user_traffic"`
 	UserOnlineIPs []UserOnlineIP     `json:"user_online_ips,omitempty"`
+	TrafficError  string             `json:"traffic_error,omitempty"`
 }
 
 // UserOnlineIP holds the most recently observed active client IP for an Xray user email.
