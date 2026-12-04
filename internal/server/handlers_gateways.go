@@ -58,7 +58,7 @@ func (s *Server) handleListGateways(w http.ResponseWriter, r *http.Request) {
 		gateways, err = s.store.ListExternalGateways(r.Context())
 	}
 	if err != nil {
-		writeGatewayError(w, err)
+		s.writeGatewayError(w, r, err)
 		return
 	}
 	items := make([]GatewayDTO, 0, len(gateways))
@@ -82,7 +82,7 @@ func (s *Server) handleCreateGateway(w http.ResponseWriter, r *http.Request, ac 
 	if s.gateways != nil {
 		created, err := s.gateways.CreateGateway(r.Context(), ac.Admin.Username, req.Name, req.RawConfig)
 		if err != nil {
-			writeGatewayError(w, err)
+			s.writeGatewayError(w, r, err)
 			return
 		}
 		writeJSON(w, http.StatusCreated, gatewayToDTO(*created))
@@ -99,7 +99,7 @@ func (s *Server) handleCreateGatewayFallback(w http.ResponseWriter, r *http.Requ
 	}
 	parsed, err := s.parseAndValidateGatewayConfig(ctx, req.RawConfig)
 	if err != nil {
-		writeGatewayError(w, err)
+		s.writeGatewayError(w, r, err)
 		return
 	}
 	name, err := resolveUpstreamName(req.Name, parsed)
@@ -201,7 +201,7 @@ func (s *Server) handleGetGateway(w http.ResponseWriter, r *http.Request, id int
 		gw, err = s.store.GetExternalGatewayByID(r.Context(), id)
 	}
 	if err != nil {
-		writeGatewayError(w, err)
+		s.writeGatewayError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, gatewayToDTO(*gw))
@@ -233,7 +233,7 @@ func (s *Server) handlePatchGateway(w http.ResponseWriter, r *http.Request, ac *
 	if s.gateways != nil {
 		updated, err := s.gateways.UpdateGateway(r.Context(), ac.Admin.Username, id, UpdateGatewayRequest(req))
 		if err != nil {
-			writeGatewayError(w, err)
+			s.writeGatewayError(w, r, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, gatewayToDTO(*updated))
@@ -246,7 +246,7 @@ func (s *Server) handlePatchGatewayFallback(w http.ResponseWriter, r *http.Reque
 	ctx := r.Context()
 	gw, err := s.store.GetExternalGatewayByID(ctx, id)
 	if err != nil {
-		writeGatewayError(w, err)
+		s.writeGatewayError(w, r, err)
 		return
 	}
 	if req.Name != nil {
@@ -259,7 +259,7 @@ func (s *Server) handlePatchGatewayFallback(w http.ResponseWriter, r *http.Reque
 		}
 		parsed, err := s.parseAndValidateGatewayConfig(ctx, *req.RawConfig)
 		if err != nil {
-			writeGatewayError(w, err)
+			s.writeGatewayError(w, r, err)
 			return
 		}
 		enc, err := s.cipher.EncryptString(parsed.NormalizedConfig)
@@ -291,7 +291,7 @@ func (s *Server) handleDeleteGateway(w http.ResponseWriter, r *http.Request, ac 
 	ctx := r.Context()
 	if s.gateways != nil {
 		if err := s.gateways.DeleteGateway(ctx, ac.Admin.Username, id); err != nil {
-			writeGatewayError(w, err)
+			s.writeGatewayError(w, r, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, OKResponse{OK: true})
@@ -342,20 +342,28 @@ func (s *Server) routeGatewayProbe(w http.ResponseWriter, r *http.Request) {
 }
 
 func writeGatewayError(w http.ResponseWriter, err error) {
+	(*Server)(nil).writeGatewayError(w, nil, err)
+}
+
+func (s *Server) writeGatewayError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound), errors.Is(err, upstream.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "gateway not found")
 	case errors.Is(err, store.ErrConflict):
 		writeError(w, http.StatusConflict, "conflict", "gateway conflict")
-	case errors.Is(err, ErrChainRevertFailed):
-		writeError(w, http.StatusBadGateway, "reconcile_failed", "cluster reconcile failed and rollback failed")
-	case errors.Is(err, ErrChainReconcileFailed):
-		writeError(w, http.StatusBadGateway, "reconcile_failed", "cluster reconcile failed")
+	case errors.Is(err, ErrChainRevertFailed), errors.Is(err, ErrChainReconcileFailed):
+		s.writeReconcileError(w, r, err)
 	case isUpstreamValidationError(err):
 		writeUpstreamError(w, err)
 	default:
 		if err != nil {
-			slog.Error("gateway operation failed", slog.String("error", err.Error()))
+			ctx := context.Background()
+			if r != nil {
+				ctx = r.Context()
+			}
+			s.effectiveLogger().ErrorContext(ctx, "gateway operation failed",
+				slog.String("error", sanitizeReconcileDiagnosticText(err.Error(), maxReconcileLogRunes)),
+			)
 		}
 		writeError(w, http.StatusInternalServerError, "internal_error", "gateway operation failed")
 	}

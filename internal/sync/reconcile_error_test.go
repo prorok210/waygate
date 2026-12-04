@@ -1,0 +1,380 @@
+package sync
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/netip"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+
+	"github.com/prorok210/waygate/internal/proto"
+	"github.com/prorok210/waygate/internal/store"
+	"github.com/prorok210/waygate/internal/xray"
+)
+
+func TestSanitizeReconcileText(t *testing.T) {
+	pemHeader := "-----BEGIN " + "PRIVATE KEY-----"
+
+	t.Run("preserves concise benign diagnostics and normalizes control chars", func(t *testing.T) {
+		got := SanitizeReconcileText("xray service restart failed:\r\n\tbind: address already in use\x00")
+		assert.Equal(t, "xray service restart failed: bind: address already in use", got)
+	})
+
+	t.Run("truncates overly long text cleanly by rune count", func(t *testing.T) {
+		long := strings.Repeat("a", 400)
+		got := SanitizeReconcileText(long)
+		assert.Len(t, got, maxReconcileReasonRunes)
+	})
+
+	secretCases := []struct {
+		name string
+		raw  string
+	}{
+		{name: "pem_block", raw: "tls error: " + pemHeader + "\nsecret-body"},
+		{name: "private_key_phrase", raw: "failed to parse private key material"},
+		{name: "privatekey_json", raw: `{"realitySettings":{"privateKey":"super-secret-value"}}`},
+		{name: "bearer_token", raw: "auth header rejected: Bearer synthetic-token-12345"},
+		{name: "basic_auth", raw: "upstream rejected Basic dXNlcjpwYXNz"},
+		{name: "authorization_header", raw: "Authorization: secret-header-val"},
+		{name: "cookie_header", raw: "Cookie: session=abc123"},
+		{name: "argon2_hash", raw: "$argon2id$v=19$m=65536,t=3,p=4$salt$hash"},
+		{name: "encrypted_v1_blob", raw: "decrypt v1:YWJjZGVm failed"},
+		{name: "otpauth_uri", raw: "otpauth://totp/Waygate:admin?secret=JBSWY3DPEHPK3PXP"},
+		{name: "vless_uri", raw: "vless://11111111-2222-4333-8444-555555555555@198.51.100.10:443"},
+		{name: "url_credentials", raw: "dial https://admin:supersecret@proxy.example.com:8443 failed"},
+		{name: "query_token", raw: "request https://api.example.com/?token=secret123 failed"},
+		{name: "url_encoded_secret", raw: "error: token%3Dsecret123"},
+		{name: "raw_xray_clients_json", raw: `{"inbounds":[{"settings":{"clients":[{"id":"11111111-2222-4333-8444-555555555555"}]}}]}`},
+		{name: "goroutine_stack", raw: "panic: goroutine 1 [running]:\n\t/srv/waygate/main.go:42"},
+	}
+
+	for _, tc := range secretCases {
+		t.Run("redacts_"+tc.name, func(t *testing.T) {
+			assert.Equal(t, "[redacted]", SanitizeReconcileText(tc.raw))
+		})
+	}
+}
+
+func TestClassifyAgentApplyStageAndConciseReason(t *testing.T) {
+	cases := []struct {
+		name       string
+		respErr    string
+		rolledBack bool
+		wantStage  ReconcileStage
+		wantReason string
+	}{
+		{
+			name:       "xray_config_test_validate",
+			respErr:    "xray config test failed: failed to load config: invalid port",
+			rolledBack: false,
+			wantStage:  ReconcileStageValidate,
+			wantReason: "xray config test failed: failed to load config: invalid port",
+		},
+		{
+			name:       "haproxy_config_test_validate",
+			respErr:    "haproxy config test failed: syntax error in frontend",
+			rolledBack: false,
+			wantStage:  ReconcileStageValidate,
+			wantReason: "haproxy config test failed: syntax error in frontend",
+		},
+		{
+			name:       "xray_restart_address_in_use",
+			respErr:    "apply failed: xray service restart failed: bind: address already in use",
+			rolledBack: true,
+			wantStage:  ReconcileStageRestart,
+			wantReason: "xray service restart failed: bind: address already in use",
+		},
+		{
+			name:       "xray_not_running_after_restart",
+			respErr:    "apply failed: xray process is not running",
+			rolledBack: true,
+			wantStage:  ReconcileStageRestart,
+			wantReason: "xray process is not running",
+		},
+		{
+			name:       "agent_rollback_failed",
+			respErr:    "apply failed: xray service restart failed: exit status 1; rollback failed: restore active config: permission denied",
+			rolledBack: false,
+			wantStage:  ReconcileStageRollback,
+			wantReason: "xray service restart failed: exit status 1; rollback failed: restore active config: permission denied",
+		},
+		{
+			name:       "no_restart_refused_apply",
+			respErr:    "no_restart apply refused: xray is not running",
+			rolledBack: false,
+			wantStage:  ReconcileStageApply,
+			wantReason: "no_restart apply refused: xray is not running",
+		},
+		{
+			name:       "empty_error_defaults_apply",
+			respErr:    "",
+			rolledBack: false,
+			wantStage:  ReconcileStageApply,
+			wantReason: "agent rejected xray config",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.wantStage, ClassifyAgentApplyStage(tc.respErr, tc.rolledBack))
+			assert.Equal(t, tc.wantReason, ConciseAgentApplyReason(tc.respErr, "xray"))
+		})
+	}
+}
+
+func TestReconcileError_RedactsInErrorAndLogValue(t *testing.T) {
+	secret := "Bearer top-secret-bearer-token-999"
+	recErr := &ReconcileError{
+		NodeID:   7,
+		NodeName: "exit-eu",
+		Stage:    ReconcileStageApply,
+		Reason:   secret,
+		Err:      fmt.Errorf("%w: %s", ErrConfigApplyFailed, secret),
+	}
+
+	require.ErrorIs(t, recErr, ErrConfigApplyFailed)
+	assert.NotContains(t, recErr.Error(), "top-secret-bearer-token-999")
+	assert.Contains(t, recErr.Error(), "[redacted]")
+	assert.Equal(t, "[redacted]", recErr.LogError())
+
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	logger.Error("test", slog.Any("reconcile", recErr))
+	logged := buf.String()
+	assert.NotContains(t, logged, "top-secret-bearer-token-999")
+	assert.Contains(t, logged, "reconcile.node_id=7")
+	assert.Contains(t, logged, "reconcile.node_name=exit-eu")
+	assert.Contains(t, logged, "reconcile.stage=apply")
+	assert.Contains(t, logged, "[redacted]")
+}
+
+func TestReconcileCluster_StructuredLoggingAndErrorDiagnostics(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(filepath.Join(t.TempDir(), "data", "reconcile_diag.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = st.Close() })
+
+	box := testCryptoBox(t)
+	priv, pub, sid := testRealityKeyPair(t)
+	encPriv, err := box.EncryptString(priv)
+	require.NoError(t, err)
+
+	node := &store.Node{
+		Name:                 "exit-eu",
+		AgentAddr:            "10.250.0.2:9223",
+		PublicIPv4:           "198.51.100.20",
+		PublicDomain:         "exit.example.com",
+		WGIP:                 "10.250.0.2",
+		RealitySNI:           "exit.example.com",
+		RealityPrivateKeyEnc: encPriv,
+		RealityPublicKey:     pub,
+		RealityShortID:       sid,
+		Enabled:              true,
+	}
+	require.NoError(t, st.CreateNode(ctx, node))
+
+	cases := []struct {
+		name           string
+		setupAgent     func(t *testing.T) AgentClientFactory
+		wantStage      ReconcileStage
+		wantReasonPart string
+		wantSentinel   error
+		forbidSubstr   string
+	}{
+		{
+			name: "agent_restart_bind_address_in_use",
+			setupAgent: func(t *testing.T) AgentClientFactory {
+				factory := NewMockAgentClientFactory(t)
+				client := NewMockAgentClient(t)
+				factory.EXPECT().ClientForNode(mock.Anything).Return(client, nil).Once()
+				client.EXPECT().ApplyConfig(mock.Anything, mock.Anything).Return(&proto.ApplyConfigResponse{
+					Applied:    false,
+					RolledBack: true,
+					Error:      "apply failed: xray service restart failed: bind: address already in use",
+				}, nil).Once()
+				return factory
+			},
+			wantStage:      ReconcileStageRestart,
+			wantReasonPart: "xray service restart failed: bind: address already in use",
+			wantSentinel:   ErrConfigApplyFailed,
+		},
+		{
+			name: "agent_validate_config_test_failed",
+			setupAgent: func(t *testing.T) AgentClientFactory {
+				factory := NewMockAgentClientFactory(t)
+				client := NewMockAgentClient(t)
+				factory.EXPECT().ClientForNode(mock.Anything).Return(client, nil).Once()
+				client.EXPECT().ApplyConfig(mock.Anything, mock.Anything).Return(&proto.ApplyConfigResponse{
+					Applied:    false,
+					RolledBack: false,
+					Error:      "xray config test failed: invalid inbound listen port",
+				}, nil).Once()
+				return factory
+			},
+			wantStage:      ReconcileStageValidate,
+			wantReasonPart: "xray config test failed: invalid inbound listen port",
+			wantSentinel:   ErrConfigApplyFailed,
+		},
+		{
+			name: "agent_rollback_failed",
+			setupAgent: func(t *testing.T) AgentClientFactory {
+				factory := NewMockAgentClientFactory(t)
+				client := NewMockAgentClient(t)
+				factory.EXPECT().ClientForNode(mock.Anything).Return(client, nil).Once()
+				client.EXPECT().ApplyConfig(mock.Anything, mock.Anything).Return(&proto.ApplyConfigResponse{
+					Applied:    false,
+					RolledBack: false,
+					Error:      "apply failed: xray service restart failed: exit status 1; rollback failed: restore active config failed",
+				}, nil).Once()
+				return factory
+			},
+			wantStage:      ReconcileStageRollback,
+			wantReasonPart: "rollback failed: restore active config failed",
+			wantSentinel:   ErrConfigApplyFailed,
+		},
+		{
+			name: "transport_mtls_error_redacts_secrets",
+			setupAgent: func(t *testing.T) AgentClientFactory {
+				factory := NewMockAgentClientFactory(t)
+				client := NewMockAgentClient(t)
+				factory.EXPECT().ClientForNode(mock.Anything).Return(client, nil).Once()
+				client.EXPECT().ApplyConfig(mock.Anything, mock.Anything).Return(
+					nil,
+					errors.New("proto: agent request PUT /agent/v1/xray/config failed: Authorization: Bearer secret-mtls-leak-42"),
+				).Once()
+				return factory
+			},
+			wantStage:      ReconcileStageApply,
+			wantReasonPart: "[redacted]",
+			forbidSubstr:   "secret-mtls-leak-42",
+		},
+		{
+			name: "agent_http_400_classified_as_validate",
+			setupAgent: func(t *testing.T) AgentClientFactory {
+				factory := NewMockAgentClientFactory(t)
+				client := NewMockAgentClient(t)
+				factory.EXPECT().ClientForNode(mock.Anything).Return(client, nil).Once()
+				client.EXPECT().ApplyConfig(mock.Anything, mock.Anything).Return(
+					nil,
+					&proto.APIError{
+						StatusCode: http.StatusBadRequest,
+						Code:       "invalid_config",
+						Message:    "expected_hash mismatch",
+					},
+				).Once()
+				return factory
+			},
+			wantStage:      ReconcileStageValidate,
+			wantReasonPart: "expected_hash mismatch",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var logBuf bytes.Buffer
+			logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelInfo}))
+			syncer, err := NewClusterSyncer(SyncerConfig{
+				Store:         st,
+				Box:           box,
+				ClientFactory: tc.setupAgent(t),
+				AgentTimeout:  2 * time.Second,
+				Logger:        logger,
+			})
+			require.NoError(t, err)
+
+			err = syncer.ReconcileCluster(ctx)
+			require.Error(t, err)
+			if tc.wantSentinel != nil {
+				require.ErrorIs(t, err, tc.wantSentinel)
+			}
+
+			var recErr *ReconcileError
+			require.ErrorAs(t, err, &recErr)
+			assert.Equal(t, node.ID, recErr.NodeID)
+			assert.Equal(t, node.Name, recErr.NodeName)
+			assert.Equal(t, tc.wantStage, recErr.Stage)
+			assert.Contains(t, recErr.Reason, tc.wantReasonPart)
+			assert.True(t, recErr.LoggedBy(logger))
+
+			logged := logBuf.String()
+			assert.Contains(t, logged, "level=ERROR")
+			assert.Contains(t, logged, fmt.Sprintf("node_id=%d", node.ID))
+			assert.Contains(t, logged, "node_name=exit-eu")
+			assert.Contains(t, logged, fmt.Sprintf("stage=%s", tc.wantStage))
+			assert.Contains(t, logged, "err=")
+			if tc.forbidSubstr != "" {
+				assert.NotContains(t, logged, tc.forbidSubstr)
+				assert.NotContains(t, recErr.Error(), tc.forbidSubstr)
+				assert.NotContains(t, recErr.Reason, tc.forbidSubstr)
+			}
+		})
+	}
+}
+
+func TestReconcileCluster_PrePushValidationErrorPreservesNodeAndSentinel(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(filepath.Join(t.TempDir(), "data", "reconcile_prepush.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = st.Close() })
+
+	box := testCryptoBox(t)
+	priv, pub, sid := testRealityKeyPair(t)
+	encPriv, err := box.EncryptString(priv)
+	require.NoError(t, err)
+
+	node := &store.Node{
+		Name:                 "bad-ext-dest",
+		AgentAddr:            "10.250.0.3:9223",
+		PublicIPv4:           "198.51.100.30",
+		PublicDomain:         "ext.example.com",
+		WGIP:                 "10.250.0.3",
+		RealityMode:          xray.RealityModeExternal,
+		RealitySNI:           "dest.example.com",
+		RealityDest:          "dest.example.com:443",
+		RealityPrivateKeyEnc: encPriv,
+		RealityPublicKey:     pub,
+		RealityShortID:       sid,
+		Enabled:              true,
+	}
+	require.NoError(t, st.CreateNode(ctx, node))
+
+	var logBuf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: NewMockAgentClientFactory(t),
+		Logger:        logger,
+		ResolveIPs: func(_ context.Context, _ string) ([]netip.Addr, error) {
+			return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+		},
+	})
+	require.NoError(t, err)
+
+	err = syncer.ReconcileCluster(ctx)
+	require.Error(t, err)
+	require.ErrorIs(t, err, xray.ErrInvalidExternalDest)
+
+	var recErr *ReconcileError
+	require.ErrorAs(t, err, &recErr)
+	assert.Equal(t, node.ID, recErr.NodeID)
+	assert.Equal(t, node.Name, recErr.NodeName)
+	assert.Equal(t, ReconcileStageValidate, recErr.Stage)
+	assert.NotEmpty(t, recErr.Reason)
+
+	logged := logBuf.String()
+	assert.Contains(t, logged, "level=ERROR")
+	assert.Contains(t, logged, fmt.Sprintf("node_id=%d", node.ID))
+	assert.Contains(t, logged, "node_name=bad-ext-dest")
+	assert.Contains(t, logged, "stage=validate")
+}

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -73,7 +74,7 @@ func (s *Server) handleListChains(w http.ResponseWriter, r *http.Request) {
 		chains, err = s.store.ListChains(ctx)
 	}
 	if err != nil {
-		writeChainError(w, err)
+		s.writeChainError(w, r, err)
 		return
 	}
 	nodeNames := s.nodeNameMap(ctx)
@@ -103,7 +104,7 @@ func (s *Server) handleCreateChain(w http.ResponseWriter, r *http.Request, ac *a
 	ctx := r.Context()
 	created, err := s.chains.CreateChain(ctx, ac.Admin.Username, chain)
 	if err != nil {
-		writeChainError(w, err)
+		s.writeChainError(w, r, err)
 		return
 	}
 	postCtx, cancelPost := detachedTimeoutContext(ctx, postCommitAuditTimeout)
@@ -145,7 +146,7 @@ func (s *Server) handleGetChain(w http.ResponseWriter, r *http.Request, id int64
 		c, err = s.store.GetChainByID(ctx, id)
 	}
 	if err != nil {
-		writeChainError(w, err)
+		s.writeChainError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, chainToDTO(*c, s.nodeNameMap(ctx), s.gatewayNameMap(ctx)))
@@ -164,7 +165,7 @@ func (s *Server) handlePatchChain(w http.ResponseWriter, r *http.Request, ac *au
 	ctx := r.Context()
 	existing, err := s.chains.GetChain(ctx, id)
 	if err != nil {
-		writeChainError(w, err)
+		s.writeChainError(w, r, err)
 		return
 	}
 	if err := applyPatchChainRequest(existing, req); err != nil {
@@ -173,7 +174,7 @@ func (s *Server) handlePatchChain(w http.ResponseWriter, r *http.Request, ac *au
 	}
 	updated, err := s.chains.UpdateChain(ctx, ac.Admin.Username, existing)
 	if err != nil {
-		writeChainError(w, err)
+		s.writeChainError(w, r, err)
 		return
 	}
 	postCtx, cancelPost := detachedTimeoutContext(ctx, postCommitAuditTimeout)
@@ -187,7 +188,7 @@ func (s *Server) handleDeleteChain(w http.ResponseWriter, r *http.Request, ac *a
 		return
 	}
 	if err := s.chains.DeleteChain(r.Context(), ac.Admin.Username, id); err != nil {
-		writeChainError(w, err)
+		s.writeChainError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, OKResponse{OK: true})
@@ -549,22 +550,30 @@ func parseChainHopTransitUUID(
 }
 
 func writeChainError(w http.ResponseWriter, err error) {
+	(*Server)(nil).writeChainError(w, nil, err)
+}
+
+func (s *Server) writeChainError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "chain not found")
 	case errors.Is(err, store.ErrConflict):
 		writeError(w, http.StatusConflict, "conflict", "chain with this name already exists")
-	case errors.Is(err, ErrChainRevertFailed):
-		writeError(w, http.StatusBadGateway, "reconcile_failed", "cluster reconcile failed and automatic rollback failed")
-	case errors.Is(err, ErrChainReconcileFailed):
-		writeError(w, http.StatusBadGateway, "reconcile_failed", "cluster reconcile failed")
+	case errors.Is(err, ErrChainRevertFailed), errors.Is(err, ErrChainReconcileFailed):
+		s.writeReconcileError(w, r, err)
 	case errors.Is(err, store.ErrInvalidInput):
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 	case isUpstreamValidationError(err):
 		writeUpstreamError(w, err)
 	default:
 		if err != nil {
-			slog.Error("chain operation failed", slog.String("error", err.Error()))
+			ctx := context.Background()
+			if r != nil {
+				ctx = r.Context()
+			}
+			s.effectiveLogger().ErrorContext(ctx, "chain operation failed",
+				slog.String("error", sanitizeReconcileDiagnosticText(err.Error(), maxReconcileLogRunes)),
+			)
 		}
 		writeError(w, http.StatusInternalServerError, "internal_error", "chain operation failed")
 	}

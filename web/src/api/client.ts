@@ -1,10 +1,12 @@
+import { ApiError, ByteBudgetError, parseErrorEnvelope, parseRetryAfter } from './errors';
 import {
   notifySyncWarningHandlers,
   registerSyncWarningHandler,
   type SyncWarningHandler,
 } from './syncWarningBus';
-import type { ErrorEnvelope, MeResponse } from './types';
+import type { MeResponse } from './types';
 
+export { ApiError, ByteBudgetError, parseErrorEnvelope, parseRetryAfter };
 export { registerSyncWarningHandler, type SyncWarningHandler };
 
 export const MAX_TEMPLATE_BYTES = 256 * 1024;
@@ -21,44 +23,6 @@ const CSRF_SYNC_PATHS = new Set([
 ]);
 
 const utf8Encoder = new TextEncoder();
-
-export class ApiError extends Error {
-  readonly status: number;
-  readonly code: string;
-  readonly error: string;
-  readonly retryAfterSec: number | null;
-  readonly syncWarning?: string;
-
-  constructor(options: {
-    status: number;
-    code: string;
-    error: string;
-    retryAfterSec?: number | null;
-    syncWarning?: string;
-  }) {
-    super(options.error);
-    this.name = 'ApiError';
-    this.status = options.status;
-    this.code = options.code;
-    this.error = options.error;
-    this.retryAfterSec = options.retryAfterSec ?? null;
-    this.syncWarning = options.syncWarning;
-  }
-}
-
-export class ByteBudgetError extends Error {
-  readonly actualBytes: number;
-  readonly maxBytes: number;
-  readonly fieldLabel: string;
-
-  constructor(message: string, actualBytes: number, maxBytes: number, fieldLabel: string) {
-    super(message);
-    this.name = 'ByteBudgetError';
-    this.actualBytes = actualBytes;
-    this.maxBytes = maxBytes;
-    this.fieldLabel = fieldLabel;
-  }
-}
 
 export function getUtf8ByteLength(value: string | unknown): number {
   const raw = typeof value === 'string' ? value : JSON.stringify(value);
@@ -86,93 +50,6 @@ export function triStatePatch<T extends Record<string, unknown>>(patch: T): Part
     }
   }
   return out;
-}
-
-export function parseRetryAfter(headerValue: string | null): number | null {
-  if (!headerValue) return null;
-  const trimmed = headerValue.trim();
-  if (!trimmed) return null;
-  if (/^-?\d+$/.test(trimmed)) {
-    const seconds = Number.parseInt(trimmed, 10);
-    return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
-  }
-  const timestamp = Date.parse(trimmed);
-  if (Number.isNaN(timestamp)) return null;
-  return Math.max(1, Math.ceil((timestamp - Date.now()) / 1000));
-}
-
-function statusToFallbackCode(status: number): string {
-  switch (status) {
-    case 400:
-      return 'bad_request';
-    case 401:
-      return 'unauthorized';
-    case 403:
-      return 'forbidden';
-    case 404:
-      return 'not_found';
-    case 409:
-      return 'conflict';
-    case 413:
-      return 'payload_too_large';
-    case 422:
-      return 'unprocessable_entity';
-    case 429:
-      return 'rate_limited';
-    case 502:
-      return 'bad_gateway';
-    case 503:
-      return 'service_unavailable';
-    default:
-      return 'request_failed';
-  }
-}
-
-function isErrorEnvelope(value: unknown): value is ErrorEnvelope {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'code' in value &&
-    typeof (value as { code: unknown }).code === 'string' &&
-    'error' in value &&
-    typeof (value as { error: unknown }).error === 'string'
-  );
-}
-
-export async function parseErrorEnvelope(res: Response): Promise<ApiError> {
-  const retryAfterSec = parseRetryAfter(res.headers.get('Retry-After'));
-  const syncWarning = res.headers.get('X-Waygate-Sync-Warning') ?? undefined;
-  let text = '';
-  try {
-    text = await res.text();
-  } catch {
-    text = '';
-  }
-
-  if (text) {
-    try {
-      const parsed: unknown = JSON.parse(text);
-      if (isErrorEnvelope(parsed)) {
-        return new ApiError({
-          status: res.status,
-          code: parsed.code,
-          error: parsed.error,
-          retryAfterSec,
-          syncWarning,
-        });
-      }
-    } catch {
-      // Fall through to plain-text fallback
-    }
-  }
-
-  return new ApiError({
-    status: res.status,
-    code: statusToFallbackCode(res.status),
-    error: text.trim() || res.statusText || 'Request failed',
-    retryAfterSec,
-    syncWarning,
-  });
 }
 
 let csrfTokenMemory: string | null = null;

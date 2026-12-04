@@ -2049,6 +2049,23 @@ export type components = {
              * @example invalid JSON request body
              */
             error: string;
+            /**
+             * Format: int64
+             * @description Optional failed node ID included in authenticated 502 `reconcile_failed` diagnostics.
+             * @example 2
+             */
+            node_id?: number;
+            /**
+             * @description Optional failed node name included in authenticated 502 `reconcile_failed` diagnostics.
+             * @example exit-eu
+             */
+            node_name?: string;
+            /**
+             * @description Optional sanitized concise failure reason from the node agent or transport layer for authenticated 502 `reconcile_failed` responses.
+             * @example xray service restart failed: address already in use
+             */
+            reason?: string;
+            stage?: components["schemas"]["ReconcileStage"];
         };
         GatewayDTO: {
             /**
@@ -3111,6 +3128,11 @@ export type components = {
         };
         /** @enum {string} */
         RealityMode: "self_steal" | "external";
+        /**
+         * @description Cluster reconciliation phase where a failure occurred.
+         * @enum {string}
+         */
+        ReconcileStage: "validate" | "apply" | "restart" | "rollback";
         ResetAdminPasswordRequest: {
             /** Format: password */
             current_password: string;
@@ -3604,7 +3626,7 @@ export type components = {
         UserStatus: "active" | "disabled";
     };
     responses: {
-        /** @description Upstream agent, cluster reconcile, notification, or cloud provider operation failed. */
+        /** @description Upstream agent, cluster reconcile, notification, or cloud provider operation failed. Authenticated `reconcile_failed` responses include sanitized diagnostics (`node_id`, `node_name`, `stage`, `reason`). */
         BadGateway: {
             headers: {
                 [name: string]: unknown;
@@ -3612,8 +3634,12 @@ export type components = {
             content: {
                 /**
                  * @example {
-                 *       "code": "bad_gateway",
-                 *       "error": "upstream operation failed"
+                 *       "code": "reconcile_failed",
+                 *       "error": "cluster reconcile failed on node exit-eu (restart): xray service restart failed: address already in use",
+                 *       "node_id": 2,
+                 *       "node_name": "exit-eu",
+                 *       "stage": "restart",
+                 *       "reason": "xray service restart failed: address already in use"
                  *     }
                  */
                 "application/json": components["schemas"]["ErrorEnvelope"];
