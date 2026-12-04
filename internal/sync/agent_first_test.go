@@ -278,8 +278,12 @@ func TestProbeAgentAndInterfaceIPDetection(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	// Rejects public/invalid agent_addr fail-closed.
-	_, err = syncer.ProbeAgent(ctx, "198.51.100.42:9223")
+	// Rejects wildcard, link-local, control-char, and scheme-prefixed agent_addr fail-closed.
+	_, err = syncer.ProbeAgent(ctx, "0.0.0.0:9223")
+	require.ErrorIs(t, err, ErrInvalidConfig)
+	_, err = syncer.ProbeAgent(ctx, "169.254.1.2:9223")
+	require.ErrorIs(t, err, ErrInvalidConfig)
+	_, err = syncer.ProbeAgent(ctx, "10.250.0.2:9223\n")
 	require.ErrorIs(t, err, ErrInvalidConfig)
 	_, err = syncer.ProbeAgent(ctx, "https://10.250.0.2:9223")
 	require.ErrorIs(t, err, ErrInvalidConfig)

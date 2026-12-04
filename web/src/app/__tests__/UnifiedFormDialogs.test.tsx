@@ -372,12 +372,10 @@ describe('Unified centered resource form dialogs', () => {
     const dialog = await screen.findByRole('dialog');
 
     await user.type(within(dialog).getByLabelText(/Node Name/i), 'edge-ext-01');
-    await user.type(within(dialog).getByLabelText(/mTLS Agent Address/i), '198.51.100.20:9223');
+    await user.type(within(dialog).getByLabelText(/mTLS Agent Address/i), '0.0.0.0:9223');
     await user.click(within(dialog).getByRole('button', { name: 'Create Node' }));
 
-    expect(
-      (await within(dialog).findAllByText(/must be loopback.*or RFC 1918/i)).length,
-    ).toBeGreaterThanOrEqual(1);
+    expect((await within(dialog).findAllByText(/cannot be wildcard/i)).length).toBeGreaterThanOrEqual(1);
 
     // Discard dirty changes and reopen -> stale values and validation errors must be cleared
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));

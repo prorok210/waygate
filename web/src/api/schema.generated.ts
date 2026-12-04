@@ -1103,9 +1103,9 @@ export type paths = {
         put?: never;
         /**
          * Probe a remote waygate-agent over mTLS before adding a node
-         * @description Validates `agent_addr` fail-closed (literal loopback or RFC 1918 / ULA `ip:port`), queries `GET /agent/v1/health`
-         *     and `GET /agent/v1/hostinfo` over mTLS without creating any database row, and returns detected agent/core metadata
-         *     plus auto-detected public IPv4, public IPv6, and WireGuard overlay addresses.
+         * @description Validates `agent_addr` fail-closed (canonical literal IPv4/IPv6 or RFC 1123 DNS `host:port` verified against mTLS SAN),
+         *     queries `GET /agent/v1/health` and `GET /agent/v1/hostinfo` over mTLS without creating any database row,
+         *     and returns detected agent/core metadata plus auto-detected public IPv4, public IPv6, and WireGuard overlay addresses.
          */
         post: operations["probeNodeAgent"];
         delete?: never;
@@ -2040,7 +2040,7 @@ export type components = {
         };
         CreateNodeRequest: {
             /**
-             * @description Canonical literal loopback (`127.0.0.0/8`, `::1`) or RFC 1918 / ULA (`fc00::/7`) `ip:port`.
+             * @description Canonical `host:port` without scheme — literal IPv4/IPv6 (loopback, RFC 1918, ULA, CGNAT, or public) or RFC 1123 DNS hostname verified against the agent mTLS certificate SAN.
              * @example 10.250.0.1:9223
              */
             agent_addr: string;
@@ -2775,7 +2775,7 @@ export type components = {
         };
         NodeDTO: {
             /**
-             * @description Canonical literal loopback or RFC 1918 / ULA `ip:port` without scheme.
+             * @description Canonical `host:port` without scheme — literal IPv4/IPv6 (loopback, RFC 1918, ULA, CGNAT, or public; excluding wildcards, link-local, multicast, and zoned IPs) or RFC 1123 DNS hostname verified against the agent mTLS certificate SAN.
              * @example 10.250.0.1:9223
              */
             agent_addr: string;
@@ -3135,6 +3135,7 @@ export type components = {
             raw_config?: string;
         };
         PatchNodeRequest: {
+            /** @description Canonical `host:port` without scheme — literal IPv4/IPv6 or RFC 1123 DNS hostname verified against the agent mTLS certificate SAN. */
             agent_addr?: string;
             /** @description Whether client entry is fronted by `sni_mux`; takes precedence over `exit_sni_mux` when values match (`400` on conflict). */
             behind_sni_mux?: boolean;
@@ -3268,7 +3269,7 @@ export type components = {
         };
         ProbeAgentRequest: {
             /**
-             * @description Canonical literal loopback or RFC 1918 / ULA `ip:port` without scheme.
+             * @description Canonical `host:port` without scheme — literal IPv4/IPv6 (loopback, RFC 1918, ULA, CGNAT, or public) or RFC 1123 DNS hostname verified against the agent mTLS certificate SAN.
              * @example 10.250.0.10:9223
              */
             agent_addr: string;

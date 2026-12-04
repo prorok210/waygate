@@ -232,6 +232,9 @@ func buildNodeFromCreateRequest(req createNodeRequest) (*store.Node, error) {
 	if err != nil {
 		return nil, err
 	}
+	if hasStrictControlChars(req.AgentAddr) {
+		return nil, errors.New("agent_addr contains control characters")
+	}
 	n := &store.Node{
 		Name:                strings.TrimSpace(req.Name),
 		AgentAddr:           strings.TrimSpace(req.AgentAddr),
@@ -429,6 +432,9 @@ func applyPatchNodeFields(node *store.Node, req patchNodeRequest) error {
 		return err
 	}
 
+	if req.AgentAddr != nil && hasStrictControlChars(*req.AgentAddr) {
+		return errors.New("agent_addr contains control characters")
+	}
 	applyTrimmedString(&node.Name, req.Name)
 	applyTrimmedString(&node.AgentAddr, req.AgentAddr)
 	applyTrimmedString(&node.PublicIPv4, req.PublicIPv4)
@@ -1995,33 +2001,33 @@ func validateVPNUsername(raw string) (string, error) {
 	return u, nil
 }
 
-// validateAgentAddr strictly requires a canonical literal loopback (127.0.0.0/8, ::1)
-// or RFC 1918 / ULA (fc00::/7) ip:port without scheme, zone, or path, matching
-// internal/sync and agent mTLS expectations.
+// validateAgentAddr validates a node's agent_addr fail-closed: it accepts canonical
+// literal IPv4/IPv6 host:port (loopback, RFC 1918, ULA, CGNAT, or public — rejecting
+// wildcards, multicast, link-local, zoned, and IPv4-mapped forms) or valid RFC 1123
+// DNS hostnames (normalized to lowercase), matching internal/sync and agent mTLS SAN
+// verification expectations.
 func validateAgentAddr(addr string) (string, error) {
 	host, portStr, err := validateAgentAddrSyntax(addr)
 	if err != nil {
 		return "", err
 	}
-	ip, err := validateAgentAddrIP(addr, host)
+	canonHost, err := validateAgentAddrHost(addr, host)
 	if err != nil {
 		return "", err
 	}
-	return net.JoinHostPort(ip.String(), portStr), nil
+	return net.JoinHostPort(canonHost, portStr), nil
 }
 
 func validateAgentAddrSyntax(addr string) (string, string, error) {
 	if addr == "" || strings.TrimSpace(addr) != addr || strings.ContainsAny(addr, " \t\r\n/\\@?#%") || strings.Contains(addr, "://") {
-		return "", "", errors.New("agent_addr must be literal ip:port without scheme, zone, or path")
+		return "", "", errors.New("agent_addr must be canonical host:port without scheme, zone, or path")
 	}
-	for _, r := range addr {
-		if r < 0x20 || r == 0x7f {
-			return "", "", errors.New("agent_addr contains control characters")
-		}
+	if hasStrictControlChars(addr) {
+		return "", "", errors.New("agent_addr contains control characters")
 	}
 	host, portStr, err := net.SplitHostPort(addr)
 	if err != nil || host == "" {
-		return "", "", errors.New("agent_addr must be valid ip:port")
+		return "", "", errors.New("agent_addr must be valid host:port")
 	}
 	if err := validatePortString(portStr); err != nil {
 		return "", "", errors.New("agent_addr has invalid port")
@@ -2029,26 +2035,129 @@ func validateAgentAddrSyntax(addr string) (string, string, error) {
 	return host, portStr, nil
 }
 
-func validateAgentAddrIP(addr, host string) (netip.Addr, error) {
-	ip, err := netip.ParseAddr(host)
-	if err != nil || !ip.IsValid() {
-		return netip.Addr{}, errors.New("agent_addr host must be a literal loopback or RFC 1918 / ULA IP")
+func validateAgentAddrHost(addr, host string) (string, error) {
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return validateAgentAddrIP(addr, ip)
 	}
-	if ip.Zone() != "" || ip.Is4In6() {
-		return netip.Addr{}, errors.New("agent_addr must use a canonical IPv4 or IPv6 literal without zone or IPv4-mapped form")
+	if strings.HasPrefix(addr, "[") || strings.ContainsAny(host, ":[]") {
+		return "", errors.New("agent_addr host must be a valid literal IP or RFC 1123 DNS hostname")
+	}
+	return validateAgentAddrDNS(host)
+}
+
+func validateAgentAddrIP(addr string, ip netip.Addr) (string, error) {
+	if !ip.IsValid() || ip.Zone() != "" || ip.Is4In6() {
+		return "", errors.New("agent_addr must use a canonical IPv4 or IPv6 literal without zone or IPv4-mapped form")
 	}
 	if ip.Is4() && strings.HasPrefix(addr, "[") {
-		return netip.Addr{}, errors.New("agent_addr IPv4 literal must not be bracketed")
+		return "", errors.New("agent_addr IPv4 literal must not be bracketed")
 	}
-	if ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
-		return netip.Addr{}, errors.New("agent_addr cannot be wildcard, link-local, or multicast IP")
+	if ip.Is6() && strings.ContainsRune(addr, '.') {
+		return "", errors.New("agent_addr IPv6 literal must use canonical hex notation")
 	}
-	for _, pfx := range allowedAdminPrefixes {
-		if pfx.Contains(ip) {
-			return ip, nil
+	if ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsInterfaceLocalMulticast() {
+		return "", errors.New("agent_addr cannot be wildcard, link-local, or multicast IP")
+	}
+	return ip.String(), nil
+}
+
+func validateAgentAddrDNS(host string) (string, error) {
+	if len(host) == 0 || len(host) > 253 {
+		return "", errors.New("agent_addr hostname length must be 1..253")
+	}
+	if strings.HasPrefix(host, ".") || strings.HasSuffix(host, ".") {
+		return "", errors.New("agent_addr hostname must not start or end with '.'")
+	}
+	// Validate strict ASCII before lowercasing so Unicode case-folding characters
+	// such as U+212A (Kelvin sign) cannot normalize into ASCII letters.
+	if !allBytesIn(host, isRawAgentDNSHostChar) {
+		return "", errors.New("agent_addr hostname contains invalid characters")
+	}
+	lower := strings.ToLower(host)
+	labels := strings.Split(lower, ".")
+	allNumeric := true
+	for _, lbl := range labels {
+		numeric, err := validateAgentDNSLabel(lbl)
+		if err != nil {
+			return "", err
+		}
+		if !numeric {
+			allNumeric = false
 		}
 	}
-	return netip.Addr{}, errors.New("agent_addr IP must be loopback or RFC 1918 / ULA overlay address")
+	if allNumeric {
+		return "", errors.New("agent_addr numeric IP-like hostnames are forbidden")
+	}
+	last := labels[len(labels)-1]
+	if isNumericAgentDNSLabel(last) || !hasLowerASCIIAlpha(last) {
+		return "", errors.New("agent_addr hostname final label must contain an ASCII letter and not be numeric")
+	}
+	return lower, nil
+}
+
+func validateAgentDNSLabel(lbl string) (bool, error) {
+	if len(lbl) == 0 || len(lbl) > 63 {
+		return false, errors.New("agent_addr hostname label length must be 1..63")
+	}
+	if lbl[0] == '-' || lbl[len(lbl)-1] == '-' {
+		return false, errors.New("agent_addr hostname label must not start or end with '-'")
+	}
+	for i := 0; i < len(lbl); i++ {
+		if !isAgentDNSLabelChar(lbl[i]) {
+			return false, errors.New("agent_addr hostname contains invalid characters")
+		}
+	}
+	return isNumericAgentDNSLabel(lbl), nil
+}
+
+func isNumericAgentDNSLabel(lbl string) bool {
+	if lbl == "" {
+		return false
+	}
+	if strings.HasPrefix(lbl, "0x") && len(lbl) > 2 {
+		return allBytesIn(lbl[2:], func(c byte) bool {
+			return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')
+		})
+	}
+	if strings.HasPrefix(lbl, "0o") && len(lbl) > 2 {
+		return allBytesIn(lbl[2:], func(c byte) bool {
+			return c >= '0' && c <= '7'
+		})
+	}
+	if strings.HasPrefix(lbl, "0b") && len(lbl) > 2 {
+		return allBytesIn(lbl[2:], func(c byte) bool {
+			return c == '0' || c == '1'
+		})
+	}
+	return allBytesIn(lbl, func(c byte) bool {
+		return c >= '0' && c <= '9'
+	})
+}
+
+func allBytesIn(s string, pred func(byte) bool) bool {
+	for i := 0; i < len(s); i++ {
+		if !pred(s[i]) {
+			return false
+		}
+	}
+	return len(s) > 0
+}
+
+func isAgentDNSLabelChar(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'
+}
+
+func isRawAgentDNSHostChar(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '.'
+}
+
+func hasLowerASCIIAlpha(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 'a' && s[i] <= 'z' {
+			return true
+		}
+	}
+	return false
 }
 
 func isHexByte(c byte) bool {

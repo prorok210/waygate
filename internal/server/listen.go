@@ -23,23 +23,17 @@ const (
 )
 
 var (
-	// ErrUnsafeListenAddr indicates an Admin/UI bind address outside allowed loopback/overlay ranges.
+	// ErrUnsafeListenAddr indicates a malformed or disallowed Admin/UI bind address.
 	ErrUnsafeListenAddr = errors.New("server: unsafe admin listen address")
-
-	allowedAdminPrefixes = []netip.Prefix{
-		netip.MustParsePrefix("127.0.0.0/8"),    // IPv4 loopback
-		netip.MustParsePrefix("::1/128"),        // IPv6 loopback
-		netip.MustParsePrefix("10.0.0.0/8"),     // RFC 1918 (WireGuard/private overlay)
-		netip.MustParsePrefix("172.16.0.0/12"),  // RFC 1918 (WireGuard/private overlay)
-		netip.MustParsePrefix("192.168.0.0/16"), // RFC 1918 (WireGuard/private overlay)
-		netip.MustParsePrefix("fc00::/7"),       // IPv6 ULA (WireGuard/private overlay)
-	}
 )
 
 // NormalizeAdminListenAddr defaults an empty address to DefaultAdminListenAddr
 // and validates it fail-closed via ValidateAdminListenAddr.
 func NormalizeAdminListenAddr(addr string) (string, error) {
-	trimmed := strings.TrimSpace(addr)
+	if hasStrictControlChars(addr) {
+		return "", fmt.Errorf("%w: listen address must not contain control characters", ErrUnsafeListenAddr)
+	}
+	trimmed := strings.Trim(addr, " ")
 	if trimmed == "" {
 		trimmed = DefaultAdminListenAddr
 	}
@@ -49,13 +43,14 @@ func NormalizeAdminListenAddr(addr string) (string, error) {
 	return trimmed, nil
 }
 
-// ValidateAdminListenAddr strictly enforces that the Admin/UI HTTP server binds ONLY
-// to loopback (127.0.0.0/8, ::1) or private/overlay RFC 1918 / ULA (fc00::/7) IP addresses.
-// Wildcard binds (0.0.0.0, ::, empty host), hostnames, link-local, CGNAT, multicast,
-// and public IPs are rejected fail-closed.
+// ValidateAdminListenAddr validates the Admin/UI HTTP server bind address fail-closed.
+// Wildcard binds (:port, 0.0.0.0:port, [::]:port) and any valid literal IPv4/IPv6
+// address (loopback, RFC 1918, ULA, CGNAT, or public) with a strict TCP port (1..65535)
+// are permitted. Control characters, surrounding whitespace, invalid ports, hostnames,
+// scoped IP zones, bracketed IPv4, link-local, and multicast addresses are rejected.
 func ValidateAdminListenAddr(addr string) error {
-	if addr == "" || strings.TrimSpace(addr) != addr {
-		return fmt.Errorf("%w: listen address must be non-empty without surrounding whitespace", ErrUnsafeListenAddr)
+	if addr == "" || strings.TrimSpace(addr) != addr || hasStrictControlChars(addr) {
+		return fmt.Errorf("%w: listen address must be non-empty without surrounding whitespace or control characters", ErrUnsafeListenAddr)
 	}
 	if strings.ContainsAny(addr, " \t\r\n/\\@?#") {
 		return fmt.Errorf("%w: invalid characters in listen address", ErrUnsafeListenAddr)
@@ -63,35 +58,36 @@ func ValidateAdminListenAddr(addr string) error {
 
 	host, portStr, err := net.SplitHostPort(addr)
 	if err != nil {
-		return fmt.Errorf("%w: must be host:port", ErrUnsafeListenAddr)
-	}
-	if host == "" {
-		return fmt.Errorf("%w: wildcard empty host is forbidden", ErrUnsafeListenAddr)
+		return fmt.Errorf("%w: must be host:port or :port", ErrUnsafeListenAddr)
 	}
 	if err := validatePortString(portStr); err != nil {
 		return fmt.Errorf("%w: %w", ErrUnsafeListenAddr, err)
 	}
+	if host == "" {
+		if strings.HasPrefix(addr, "[") {
+			return fmt.Errorf("%w: empty bracketed host is invalid", ErrUnsafeListenAddr)
+		}
+		return nil
+	}
 	if strings.ContainsRune(host, '%') {
 		return fmt.Errorf("%w: scoped IP zones are forbidden", ErrUnsafeListenAddr)
 	}
-	return validateAdminBindIP(host)
+	return validateAdminBindIP(addr, host)
 }
 
-func validateAdminBindIP(host string) error {
+func validateAdminBindIP(rawAddr, host string) error {
 	ip, err := netip.ParseAddr(host)
 	if err != nil || !ip.IsValid() {
-		return fmt.Errorf("%w: bind host must be an explicit loopback or RFC1918/ULA IP literal", ErrUnsafeListenAddr)
+		return fmt.Errorf("%w: bind host must be a literal IP address or empty wildcard", ErrUnsafeListenAddr)
+	}
+	if ip.Is4() && strings.HasPrefix(rawAddr, "[") {
+		return fmt.Errorf("%w: IPv4 literal must not be bracketed", ErrUnsafeListenAddr)
 	}
 	unmapped := ip.Unmap()
-	if unmapped.IsUnspecified() || unmapped.IsMulticast() || unmapped.IsLinkLocalUnicast() || unmapped.IsLinkLocalMulticast() {
-		return fmt.Errorf("%w: wildcard, multicast, or link-local bind address is forbidden", ErrUnsafeListenAddr)
+	if unmapped.IsMulticast() || unmapped.IsLinkLocalUnicast() || unmapped.IsLinkLocalMulticast() || unmapped.IsInterfaceLocalMulticast() {
+		return fmt.Errorf("%w: multicast or link-local bind address is forbidden", ErrUnsafeListenAddr)
 	}
-	for _, pfx := range allowedAdminPrefixes {
-		if pfx.Contains(unmapped) {
-			return nil
-		}
-	}
-	return fmt.Errorf("%w: admin listener must bind only to loopback or RFC 1918 / ULA address", ErrUnsafeListenAddr)
+	return nil
 }
 
 // NewHTTPServer constructs a hardened *http.Server bound to a validated Admin listen address.

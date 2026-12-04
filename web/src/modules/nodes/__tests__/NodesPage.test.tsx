@@ -240,8 +240,8 @@ describe('NodesPage (S04)', () => {
     await user.type(screen.getByLabelText(/Node Name/i), 'agent-eu-11');
 
     const agentInput = screen.getByLabelText(/mTLS Agent Address/i);
-    await user.type(agentInput, '198.51.100.10:9223');
-    expect(screen.getByText(/must be loopback.*or RFC 1918/i)).toBeInTheDocument();
+    await user.type(agentInput, '0.0.0.0:9223');
+    expect(screen.getByText(/cannot be wildcard/i)).toBeInTheDocument();
 
     // Check Agent must block invalid agent_addr client-side
     await user.click(screen.getByRole('button', { name: 'Check Agent' }));
@@ -253,7 +253,7 @@ describe('NodesPage (S04)', () => {
 
     await user.clear(agentInput);
     await user.type(agentInput, '10.250.0.11:9223');
-    expect(screen.queryByText(/must be loopback/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/cannot be wildcard/i)).not.toBeInTheDocument();
 
     // Pre-fill Public IPv4 manually so we verify probe never overwrites user-typed values
     await user.type(screen.getByLabelText(/Public IPv4/i), '203.0.113.99');
@@ -325,7 +325,23 @@ describe('NodesPage (S04)', () => {
   it('enforces Go parity in validateAgentAddr and validateProviderMetaEntry', () => {
     expect(validateAgentAddr('10.250.0.11:08080')).not.toBeNull();
     expect(validateAgentAddr('[fd00:db8::1]:09223')).not.toBeNull();
+    expect(validateAgentAddr('0.0.0.0:9223')).not.toBeNull();
+    expect(validateAgentAddr('[::]:9223')).not.toBeNull();
+    expect(validateAgentAddr('169.254.1.1:9223')).not.toBeNull();
+    expect(validateAgentAddr('[fe80::1]:9223')).not.toBeNull();
+    expect(validateAgentAddr('224.0.0.1:9223')).not.toBeNull();
+    expect(validateAgentAddr('[::ffff:7f00:1]:9223')).not.toBeNull();
+    expect(validateAgentAddr('[0:0:0:0:0:ffff:c000:201]:9223')).not.toBeNull();
+    expect(validateAgentAddr('[2001:db8::192.0.2.1]:9223')).not.toBeNull();
+    expect(validateAgentAddr('exit.\u212A.example.com:9223')).not.toBeNull();
+    expect(validateAgentAddr('0177.0.0.1:9223')).not.toBeNull();
+    expect(validateAgentAddr('0x7f000001:9223')).not.toBeNull();
+    expect(validateAgentAddr('0x7f0000000000000001:9223')).not.toBeNull();
     expect(validateAgentAddr('10.250.0.11:9223')).toBeNull();
+    expect(validateAgentAddr('198.51.100.10:9223')).toBeNull();
+    expect(validateAgentAddr('[2001:db8::1]:9223')).toBeNull();
+    expect(validateAgentAddr('exit.example.com:9223')).toBeNull();
+    expect(validateAgentAddr('agent-1:9223')).toBeNull();
 
     expect(validateProviderMetaEntry('api.key', 'value')).not.toBeNull();
     expect(validateProviderMetaEntry('my-secret', 'value')).not.toBeNull();

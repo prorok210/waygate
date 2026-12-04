@@ -545,11 +545,11 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await page.getByRole('button', { name: 'Create Node' }).click();
 
       await expect(
-        page.getByText('Enter raw ip:port without an http:// or https:// scheme.').first(),
+        page.getByText('Enter raw host:port without an http:// or https:// scheme.').first(),
       ).toBeVisible();
     });
 
-    test('S04.B2 agent_addr with public IP or hostname is rejected client-side', async ({
+    test('S04.B2 agent_addr rejects wildcard/IPv4-mapped/obfuscated hosts and accepts public IP and DNS', async ({
       page,
       api,
       harness,
@@ -558,13 +558,23 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await page.goto(`${harness.baseURL}/nodes`);
       await page.getByRole('button', { name: 'Add Node' }).first().click();
 
-      await page.locator('#add-node-name').fill('bad-public-agent');
-      await page.locator('#add-node-agent-addr').fill('203.0.113.10:9223');
-      await page.getByRole('button', { name: 'Create Node' }).click();
-      await expect(page.locator('#add-node-agent-addr')).toHaveAttribute('aria-invalid', 'true');
+      await page.locator('#add-node-name').fill('bad-wildcard-agent');
+      const agentInput = page.locator('#add-node-agent-addr');
+
+      for (const badAddr of ['0.0.0.0:9223', '[::ffff:7f00:1]:9223', '0x7f000001:9223']) {
+        await agentInput.fill(badAddr);
+        await page.getByRole('button', { name: 'Create Node' }).click();
+        await expect(agentInput).toHaveAttribute('aria-invalid', 'true');
+      }
+
+      // Public IP and DNS hostnames are valid agent_addr values (verified by mTLS SAN).
+      await agentInput.fill('203.0.113.10:9223');
+      await expect(agentInput).not.toHaveAttribute('aria-invalid', 'true');
+      await agentInput.fill('exit.example.com:9223');
+      await expect(agentInput).not.toHaveAttribute('aria-invalid', 'true');
     });
 
-    test('S04.B3 Check Agent blocks public agent_addr client-side and API rejects odd short_id / private reality_dest', async ({
+    test('S04.B3 Check Agent blocks invalid agent_addr client-side and API rejects odd short_id / private reality_dest', async ({
       page,
       api,
       harness,
@@ -574,7 +584,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await page.getByRole('button', { name: 'Add Node' }).first().click();
 
       await page.locator('#add-node-name').fill('bad-probe-node');
-      await page.locator('#add-node-agent-addr').fill('198.51.100.10:9223');
+      await page.locator('#add-node-agent-addr').fill('0.0.0.0:9223');
       await page.getByRole('button', { name: 'Check Agent' }).click();
       await expect(page.locator('#add-node-agent-addr')).toHaveAttribute('aria-invalid', 'true');
       await expect(page.getByTestId('agent-probe-result')).toHaveCount(0);

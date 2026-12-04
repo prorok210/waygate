@@ -229,6 +229,9 @@ type Config struct {
 	Cipher           auth.Cipher
 	RateLimiter      *auth.RateLimiter
 	TrustProxyClient bool
+	// TrustedProxies restricts which peer CIDRs are trusted when TrustProxyClient is true.
+	// Nil defaults to loopback (127.0.0.0/8, ::1/128); an explicit non-nil empty slice trusts no peer.
+	TrustedProxies []netip.Prefix
 	// SecureCookies controls cookie Secure flag policy: "auto" (default), "always", or "never".
 	SecureCookies string
 

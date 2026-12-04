@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { ADD_NODE_DEFAULT_VALUES, addNodeFormSchema, buildCreateNodePayload } from './addNode.schema';
 
 describe('addNode.schema (agent-first)', () => {
-  it('validates node name, RFC1918/ULA agent_addr, and secret-free provider metadata', () => {
+  it('validates node name, agent_addr, and secret-free provider metadata', () => {
     const bad = addNodeFormSchema.safeParse({
       ...ADD_NODE_DEFAULT_VALUES,
       name: 'bad node!',
-      agentAddr: '198.51.100.10:9223',
+      agentAddr: '0.0.0.0:9223',
       ipProviderMeta: { api_token: 'secret-value' },
       dnsProviderMeta: { zone: 'Bearer secret-token' },
     });
@@ -15,7 +15,7 @@ describe('addNode.schema (agent-first)', () => {
     if (!bad.success) {
       const byField = Object.fromEntries(bad.error.issues.map((i) => [i.path[0], i.message]));
       expect(byField.name).toMatch(/only contain letters/i);
-      expect(byField.agentAddr).toMatch(/must be loopback.*or RFC 1918/i);
+      expect(byField.agentAddr).toMatch(/cannot be wildcard/i);
       expect(byField.ipProviderMeta).toMatch(/appears secret-bearing/i);
       expect(byField.dnsProviderMeta).toMatch(/credential or URI secret/i);
     }

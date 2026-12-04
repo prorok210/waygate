@@ -60,6 +60,11 @@ func (s *ClusterSyncer) ProbeAgent(ctx context.Context, agentAddr string) (*Agen
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	for _, r := range agentAddr {
+		if r < 0x20 || r == 0x7f {
+			return nil, fmt.Errorf("%w: agent_addr contains control characters", ErrInvalidConfig)
+		}
+	}
 	baseURL, _, err := normalizeAgentAddr(strings.TrimSpace(agentAddr))
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidConfig, err)

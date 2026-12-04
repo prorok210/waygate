@@ -54,7 +54,7 @@ Run commands from the project root via `Makefile`:
 
 - **Zero secrets or real data:** never include secrets, real IPs, real domains, tokens, keys, passwords, TOTP seeds, mTLS certificates, or live dumps in Git, commits, PRs, issues, logs, or replies.
 - **Filesystem security:** create secret, database, and key files atomically with `0600` permissions (directories `0700`) and refuse to follow symlinks.
-- **Network isolation:** the Admin/UI listener must never bind publicly by default (loopback / private overlay `wg0` only). The Subscription listener is strictly read-only and exposes zero admin routes.
+- **Network isolation:** the Admin/UI listener must never bind publicly by default (default `127.0.0.1:8090`; explicit wildcard/IP binds and `trusted_proxies` CIDRs are opt-in via config), while the internal Xray gRPC API remains strictly loopback-only (`127.0.0.1:10085`). The Subscription listener is strictly read-only and exposes zero admin routes.
 - **Fail-closed mutations:** all mutating operations (applying Xray/HAProxy configs, IP rotation, upstream/gateway changes) validate before applying and explicitly roll back on failure.
 - **Honest reporting:** report only actually modified files and commands that were truly executed.
 

@@ -308,6 +308,9 @@ func normalizeAppConfig(cfg *config.Config, o *appOptions) (config.Config, error
 	}
 
 	cfgCopy := *cfg
+	if cfg.TrustedProxies != nil {
+		cfgCopy.TrustedProxies = append([]string{}, cfg.TrustedProxies...)
+	}
 	if cfg.Telegram.AllowedChatIDs != nil {
 		cfgCopy.Telegram.AllowedChatIDs = append([]int64(nil), cfg.Telegram.AllowedChatIDs...)
 	}
@@ -651,7 +654,12 @@ func (a *App) initAdminHTTPServer(o *appOptions, subPrefix string, resolveIPs fu
 		return nil, err
 	}
 
-	adminSrv, err := server.New(a.buildAdminServerConfig(subPrefix, webFS, webEmbedded, resolveIPs))
+	trustedProxies, err := a.cfg.ParsedTrustedProxies()
+	if err != nil {
+		return nil, fmt.Errorf("waygated: parse trusted_proxies: %w", err)
+	}
+
+	adminSrv, err := server.New(a.buildAdminServerConfig(subPrefix, webFS, webEmbedded, resolveIPs, trustedProxies))
 	if err != nil {
 		return nil, fmt.Errorf("waygated: init admin server: %w", err)
 	}
@@ -670,13 +678,14 @@ func (a *App) initAdminHTTPServer(o *appOptions, subPrefix string, resolveIPs fu
 	return adminHTTPServer, nil
 }
 
-func (a *App) buildAdminServerConfig(subPrefix string, webFS fs.FS, webEmbedded bool, resolveIPs func(context.Context, string) ([]netip.Addr, error)) server.Config {
+func (a *App) buildAdminServerConfig(subPrefix string, webFS fs.FS, webEmbedded bool, resolveIPs func(context.Context, string) ([]netip.Addr, error), trustedProxies []netip.Prefix) server.Config {
 	reconcileMu := a.sharedReconcileMu()
 	return server.Config{
 		Store:            a.store,
 		Auth:             a.authMgr,
 		Cipher:           a.box,
 		TrustProxyClient: a.cfg.TrustProxyClient,
+		TrustedProxies:   trustedProxies,
 		SecureCookies:    a.cfg.SecureCookies,
 		Nodes:            &nodeControllerAdapter{syncer: a.syncer},
 		Gateways: &gatewayServiceAdapter{
@@ -767,10 +776,16 @@ func (a *App) initSubHTTPServer(o *appOptions, subPrefix string) (*http.Server, 
 		return nil, fmt.Errorf("waygated: init subscription provider: %w", err)
 	}
 
+	trustedProxies, err := a.cfg.ParsedTrustedProxies()
+	if err != nil {
+		return nil, fmt.Errorf("waygated: parse trusted_proxies: %w", err)
+	}
+
 	subOpts := []sub.Option{
 		sub.WithClock(a.clock),
 		sub.WithLogger(a.logger),
 		sub.WithTrustProxy(a.cfg.TrustProxyClient),
+		sub.WithTrustedProxies(trustedProxies),
 		sub.WithDynamicConfig(a.settingsMgr.CurrentDynamicHandlerConfig),
 	}
 	if o.strictSingBoxTransport {

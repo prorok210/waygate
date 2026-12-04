@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -226,6 +227,207 @@ func TestHandler_RateLimitTrustProxyLoopbackOnly(t *testing.T) {
 		rec4 := httptest.NewRecorder()
 		h.ServeHTTP(rec4, req4)
 		require.Equal(t, http.StatusTooManyRequests, rec4.Code)
+	})
+
+	// 4. Custom trusted_proxies CIDRs allow external reverse-proxy peers (e.g. wg0/Docker),
+	// reject peers outside the CIDR, and reject invalid CIDR options fail-closed.
+	t.Run("custom_trusted_proxies_cidr", func(t *testing.T) {
+		_, err := NewHandler("/s", prov,
+			WithTrustProxy(true),
+			WithTrustedProxies([]netip.Prefix{netip.MustParsePrefix("::ffff:127.0.0.1/128")}),
+		)
+		require.Error(t, err, "expected IPv4-mapped IPv6 CIDR rejected")
+
+		_, err = NewHandler("/s", prov,
+			WithTrustProxy(true),
+			WithTrustedProxies([]netip.Prefix{netip.MustParsePrefix("10.250.0.5/24")}),
+		)
+		require.Error(t, err, "expected non-canonical unmasked CIDR rejected")
+
+		for _, catchAll := range []netip.Prefix{
+			netip.MustParsePrefix("0.0.0.0/0"),
+			netip.MustParsePrefix("::/0"),
+		} {
+			_, err = NewHandler("/s", prov,
+				WithTrustProxy(true),
+				WithTrustedProxies([]netip.Prefix{catchAll}),
+			)
+			require.Errorf(t, err, "expected /0 catch-all CIDR %s rejected", catchAll)
+
+			reqCatchAll := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken, nil)
+			reqCatchAll.RemoteAddr = "198.51.100.9:41000"
+			reqCatchAll.Header.Set("X-Real-IP", "203.0.113.55")
+			require.Equal(t, "198.51.100.9", clientRateKey(reqCatchAll, true, catchAll), "catch-all CIDR %s must fail closed", catchAll)
+		}
+
+		h, err := NewHandler("/s", prov,
+			WithClock(func() time.Time { return now }),
+			WithRateLimit(60, 1),
+			WithTrustProxy(true),
+			WithTrustedProxies([]netip.Prefix{
+				netip.MustParsePrefix("10.250.0.0/24"),
+				netip.MustParsePrefix("fd00:db8::/48"),
+			}),
+		)
+		require.NoError(t, err)
+
+		// Trusted wg0 proxy forwards distinct client IPs -> separate buckets.
+		req1 := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken, nil)
+		req1.RemoteAddr = "10.250.0.2:41001"
+		req1.Header.Set("X-Real-IP", "198.51.100.10")
+		rec1 := httptest.NewRecorder()
+		h.ServeHTTP(rec1, req1)
+		require.Equal(t, http.StatusOK, rec1.Code)
+
+		req2 := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken, nil)
+		req2.RemoteAddr = "10.250.0.2:41002"
+		req2.Header.Set("X-Real-IP", "198.51.100.11")
+		rec2 := httptest.NewRecorder()
+		h.ServeHTTP(rec2, req2)
+		require.Equal(t, http.StatusOK, rec2.Code)
+
+		// Multi-hop X-Forwarded-For peels intermediate trusted proxy (10.250.0.2)
+		// so distinct real clients behind a 2-hop chain get separate buckets, while
+		// repeat requests for the same client hit 429 regardless of spoofed left IP.
+		reqHop1 := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken, nil)
+		reqHop1.RemoteAddr = "10.250.0.3:41006"
+		reqHop1.Header.Set("X-Forwarded-For", "203.0.113.1, 198.51.100.70, 10.250.0.2")
+		recHop1 := httptest.NewRecorder()
+		h.ServeHTTP(recHop1, reqHop1)
+		require.Equal(t, http.StatusOK, recHop1.Code)
+
+		reqHop2 := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken, nil)
+		reqHop2.RemoteAddr = "10.250.0.3:41007"
+		reqHop2.Header.Set("X-Forwarded-For", "203.0.113.2, 198.51.100.71, 10.250.0.2")
+		recHop2 := httptest.NewRecorder()
+		h.ServeHTTP(recHop2, reqHop2)
+		require.Equal(t, http.StatusOK, recHop2.Code)
+
+		reqHop1Repeat := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken, nil)
+		reqHop1Repeat.RemoteAddr = "10.250.0.3:41008"
+		reqHop1Repeat.Header.Set("X-Forwarded-For", "203.0.113.99, 198.51.100.70, 10.250.0.2")
+		recHop1Repeat := httptest.NewRecorder()
+		h.ServeHTTP(recHop1Repeat, reqHop1Repeat)
+		require.Equal(t, http.StatusTooManyRequests, recHop1Repeat.Code)
+
+		// Same client IP through trusted ULA proxy hits the same bucket -> 429.
+		req3 := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken, nil)
+		req3.RemoteAddr = "[fd00:db8::2]:41003"
+		req3.Header.Set("X-Real-IP", "198.51.100.10")
+		rec3 := httptest.NewRecorder()
+		h.ServeHTTP(rec3, req3)
+		require.Equal(t, http.StatusTooManyRequests, rec3.Code)
+
+		// Untrusted peer (not in custom CIDR, even 127.0.0.1) cannot spoof X-Real-IP.
+		req4 := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken, nil)
+		req4.RemoteAddr = "127.0.0.1:41004"
+		req4.Header.Set("X-Real-IP", "203.0.113.1")
+		rec4 := httptest.NewRecorder()
+		h.ServeHTTP(rec4, req4)
+		require.Equal(t, http.StatusOK, rec4.Code)
+
+		req5 := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken, nil)
+		req5.RemoteAddr = "127.0.0.1:41005"
+		req5.Header.Set("X-Real-IP", "203.0.113.2")
+		rec5 := httptest.NewRecorder()
+		h.ServeHTTP(rec5, req5)
+		require.Equal(t, http.StatusTooManyRequests, rec5.Code)
+	})
+
+	// 5. Multi-hop X-Real-IP pointing to a trusted proxy evaluates X-Forwarded-For first,
+	// and malformed/zoned XFF tokens stop fail-closed at the trust boundary.
+	t.Run("multihop_xrealip_and_fail_closed_xff", func(t *testing.T) {
+		multiProxies := []netip.Prefix{
+			netip.MustParsePrefix("127.0.0.0/8"),
+			netip.MustParsePrefix("10.250.0.0/24"),
+		}
+		h, err := NewHandler("/s", prov,
+			WithClock(func() time.Time { return now }),
+			WithRateLimit(60, 1),
+			WithTrustProxy(true),
+			WithTrustedProxies(multiProxies),
+		)
+		require.NoError(t, err)
+
+		// 2-hop chain: edge 10.250.0.2 -> local nginx 127.0.0.1 -> waygated.
+		// nginx sets X-Real-IP: 10.250.0.2 and X-Forwarded-For: <client>, 10.250.0.2.
+		reqA := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken, nil)
+		reqA.RemoteAddr = "127.0.0.1:42001"
+		reqA.Header.Set("X-Real-IP", "10.250.0.2")
+		reqA.Header.Set("X-Forwarded-For", "203.0.113.1, 198.51.100.70, 10.250.0.2")
+		recA := httptest.NewRecorder()
+		h.ServeHTTP(recA, reqA)
+		require.Equal(t, http.StatusOK, recA.Code)
+
+		// Distinct real client through the same 2-hop chain gets its own bucket (not collapsed into 10.250.0.2).
+		reqB := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken, nil)
+		reqB.RemoteAddr = "127.0.0.1:42002"
+		reqB.Header.Set("X-Real-IP", "10.250.0.2")
+		reqB.Header.Set("X-Forwarded-For", "203.0.113.2, 198.51.100.71, 10.250.0.2")
+		recB := httptest.NewRecorder()
+		h.ServeHTTP(recB, reqB)
+		require.Equal(t, http.StatusOK, recB.Code)
+
+		// Repeat request for client A hits 429 even if leftmost spoofed XFF changes.
+		reqARepeat := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken, nil)
+		reqARepeat.RemoteAddr = "127.0.0.1:42003"
+		reqARepeat.Header.Set("X-Real-IP", "::ffff:10.250.0.2")
+		reqARepeat.Header.Set("X-Forwarded-For", "203.0.113.99, 198.51.100.70, 10.250.0.2")
+		recARepeat := httptest.NewRecorder()
+		h.ServeHTTP(recARepeat, reqARepeat)
+		require.Equal(t, http.StatusTooManyRequests, recARepeat.Code)
+
+		// Fallback to X-Real-IP when XFF is absent.
+		reqNoXFF := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken, nil)
+		reqNoXFF.RemoteAddr = "127.0.0.1:42004"
+		reqNoXFF.Header.Set("X-Real-IP", "10.250.0.2")
+		require.Equal(t, "10.250.0.2", clientRateKey(reqNoXFF, true, multiProxies...))
+
+		// Empty/malformed/host:port/zoned XFF tokens stop fail-closed without walking into attacker-supplied left tokens.
+		for _, badXFF := range []string{
+			"203.0.113.1, unknown, 10.250.0.2",
+			"203.0.113.1, 198.51.100.77:54321, 10.250.0.2",
+			"203.0.113.1, fe80::1%eth0, 10.250.0.2",
+			"203.0.113.1, , 10.250.0.2",
+		} {
+			reqBadHop := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken, nil)
+			reqBadHop.RemoteAddr = "127.0.0.1:42005"
+			reqBadHop.Header.Set("X-Forwarded-For", badXFF)
+			require.Equal(t, "10.250.0.2", clientRateKey(reqBadHop, true, multiProxies...), "XFF=%q", badXFF)
+		}
+
+		for _, badSingleHop := range []string{
+			"203.0.113.1, unknown",
+			"203.0.113.1, fe80::1%eth0",
+			"203.0.113.1, ",
+		} {
+			reqBadSingle := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken, nil)
+			reqBadSingle.RemoteAddr = "127.0.0.1:42006"
+			reqBadSingle.Header.Set("X-Forwarded-For", badSingleHop)
+			require.Equal(t, "127.0.0.1", clientRateKey(reqBadSingle, true, multiProxies...), "XFF=%q", badSingleHop)
+		}
+
+		// Trailing empty XFF header line stops fail-closed without falling back to an earlier spoofed header line.
+		reqTrailingEmptyLine := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken, nil)
+		reqTrailingEmptyLine.RemoteAddr = "127.0.0.1:42007"
+		reqTrailingEmptyLine.Header.Add("X-Forwarded-For", "203.0.113.1")
+		reqTrailingEmptyLine.Header.Add("X-Forwarded-For", "")
+		require.Equal(t, "127.0.0.1", clientRateKey(reqTrailingEmptyLine, true, multiProxies...))
+
+		// Invalid or empty rightmost X-Real-IP does not fall back to an earlier spoofed X-Real-IP header line.
+		for _, badLastXRI := range []string{"invalid", "fe80::1%eth0", ""} {
+			reqBadXRI := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken, nil)
+			reqBadXRI.RemoteAddr = "127.0.0.1:42008"
+			reqBadXRI.Header.Add("X-Real-IP", "203.0.113.1")
+			reqBadXRI.Header.Add("X-Real-IP", badLastXRI)
+			require.Equal(t, "127.0.0.1", clientRateKey(reqBadXRI, true, multiProxies...), "lastXRI=%q", badLastXRI)
+		}
+
+		// Legitimate client trailing comma before proxy-appended client and intermediate hop still resolves client IP.
+		reqClientComma := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken, nil)
+		reqClientComma.RemoteAddr = "127.0.0.1:42009"
+		reqClientComma.Header.Set("X-Forwarded-For", "203.0.113.1, , 198.51.100.70, 10.250.0.2")
+		require.Equal(t, "198.51.100.70", clientRateKey(reqClientComma, true, multiProxies...))
 	})
 }
 

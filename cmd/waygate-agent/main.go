@@ -163,7 +163,7 @@ func parseServeFlags(args []string, stderr io.Writer) (AgentConfig, string, map[
 	)
 
 	fs.StringVar(&configPath, "config", "", "Path to JSON config file")
-	fs.StringVar(&vals.ListenAddr, "listen", "", "mTLS listen address (loopback or wg0 private IP)")
+	fs.StringVar(&vals.ListenAddr, "listen", "", "mTLS listen address (ip:port or :port; default 127.0.0.1:9223)")
 	fs.StringVar(&vals.Role, "role", "", "Node role (must be node)")
 	fs.StringVar(&vals.CoreType, "core-type", "", "Managed core type (none, xray, or haproxy)")
 	fs.StringVar(&vals.StatePath, "state-path", "", "Path to persisted agent core state JSON (0600)")
