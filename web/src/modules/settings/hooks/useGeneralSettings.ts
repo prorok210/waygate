@@ -83,6 +83,7 @@ export function useGeneralSettings(onDirtyChange: (dirty: boolean) => void) {
     onSuccess: (updated) => {
       queryClient.setQueryData(settingsKeys.general(), updated);
       void queryClient.invalidateQueries({ queryKey: ['subscriptions'] });
+      void queryClient.invalidateQueries({ queryKey: ['users'] });
       setDraft(null);
       setFieldErrors({});
       setApiError(null);

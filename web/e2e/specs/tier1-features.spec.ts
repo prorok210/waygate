@@ -2967,15 +2967,40 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
         drawer.getByText(`https://sub-ru.example.com/sub/${sub.sub_token}`, { exact: true }),
       ).toBeVisible();
 
-      // 4. Verify live public HTML subscription page renders mirror switcher cleanly with strict CSP.
+      // 4. Verify live public HTML subscription page renders mirror switcher, updates Quick Setup links,
+      // and persists default mirror selection cleanly with strict CSP.
       await page.goto(`${isolated.subUrl}/sub/${sub.sub_token}?format=html`);
       await expect(page.locator('#sub-url-input')).toHaveValue(
         `https://sub.example.com/sub/${sub.sub_token}`,
       );
+      await expect(
+        page.locator(`.os-panel:not([hidden]) [data-os-apps-panel="0"] a[href*="sub.example.com"]`).first(),
+      ).toBeVisible();
+
       await page.locator('.mirror-btn[data-mirror-idx="1"]').click();
       await expect(page.locator('#sub-url-input')).toHaveValue(
         `https://sub-ru.example.com/sub/${sub.sub_token}`,
       );
+      await expect(
+        page
+          .locator(`.os-panel:not([hidden]) [data-os-apps-panel="1"] a[href*="sub-ru.example.com"]`)
+          .first(),
+      ).toBeVisible();
+      await expect(page.locator('.os-panel:not([hidden]) [data-os-apps-panel="0"]')).toBeHidden();
+
+      await page.locator('#set-default-mirror-btn').click();
+      await expect(page.locator('#set-default-mirror-btn')).toBeDisabled();
+
+      await page.reload();
+      await expect(page.locator('#sub-url-input')).toHaveValue(
+        `https://sub-ru.example.com/sub/${sub.sub_token}`,
+      );
+      await expect(
+        page
+          .locator(`.os-panel:not([hidden]) [data-os-apps-panel="1"] a[href*="sub-ru.example.com"]`)
+          .first(),
+      ).toBeVisible();
+      await expect(page.locator('#set-default-mirror-btn')).toBeDisabled();
       assertNoErrors();
     });
   });

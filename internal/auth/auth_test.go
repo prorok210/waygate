@@ -2004,6 +2004,16 @@ func TestTrustedProxiesCIDRClientIPAndSecureRequest(t *testing.T) {
 	reqMultiHop.Header.Set("X-Forwarded-For", "203.0.113.10, 198.51.100.77, 10.250.0.2")
 	assert.Equal(t, "198.51.100.77", ClientIP(reqMultiHop, true, trusted...))
 
+	// Multi-hop where inner proxy overwrites X-Real-IP with upstream trusted relay IP (10.250.0.2):
+	// skips trusted X-Real-IP and resolves rightmost untrusted IP from X-Forwarded-For,
+	// without trusting any earlier spoofed X-Real-IP header line.
+	reqMultiHopXRI := httptest.NewRequest(http.MethodPost, "http://panel.example.com/api/v1/auth/login", nil)
+	reqMultiHopXRI.RemoteAddr = "127.0.0.1:50000"
+	reqMultiHopXRI.Header.Add("X-Real-IP", "203.0.113.250")
+	reqMultiHopXRI.Header.Add("X-Real-IP", "10.250.0.2")
+	reqMultiHopXRI.Header.Set("X-Forwarded-For", "203.0.113.10, 198.51.100.77, 10.250.0.2")
+	assert.Equal(t, "198.51.100.77", ClientIP(reqMultiHopXRI, true, trusted...))
+
 	// Untrusted peer outside trusted_proxies cannot spoof headers.
 	reqUntrusted := httptest.NewRequest(http.MethodPost, "http://panel.example.com/api/v1/auth/login", nil)
 	reqUntrusted.RemoteAddr = "10.250.1.2:41234"

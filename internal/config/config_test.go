@@ -853,7 +853,9 @@ func TestSubMirrorURLsAndTrustedProxiesConfig(t *testing.T) {
 		{"https://127.0.0.1"},
 		{"https://10.250.0.2"},
 		{"https://sub.example.com"},
+		{"https://sub.example.com:443"},
 		{"https://m1.example.com", "https://M1.example.com/"},
+		{"https://m1.example.com", "https://m1.example.com:443"},
 		{""},
 	} {
 		c := Default()
@@ -861,6 +863,14 @@ func TestSubMirrorURLsAndTrustedProxiesConfig(t *testing.T) {
 		c.SubMirrorURLs = badMirrors
 		require.ErrorIsf(t, c.Validate(), ErrInvalidConfig, "bad mirrors %v", badMirrors)
 	}
+
+	// Default :443 port canonicalizes to bare HTTPS origin.
+	cPort443 := Default()
+	cPort443.SubBaseURL = "https://sub.example.com:443/"
+	cPort443.SubMirrorURLs = []string{"https://sub-ru.example.com:443/"}
+	require.NoError(t, cPort443.Validate())
+	assert.Equal(t, "https://sub.example.com", cPort443.SubBaseURL)
+	assert.Equal(t, []string{"https://sub-ru.example.com"}, cPort443.SubMirrorURLs)
 
 	// Exceeding MaxSubMirrorURLs rejected fail-closed.
 	tooMany := make([]string, MaxSubMirrorURLs+1)

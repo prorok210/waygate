@@ -149,14 +149,14 @@ func validateBaseURL(baseURL string) (string, error) {
 	if u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
 		return "", errors.New("base url must contain only scheme and host")
 	}
-	cleanHost, err := parseCleanOriginHostPort(u.Host)
+	cleanHost, err := parseCleanOriginHostPort(u.Host, scheme)
 	if err != nil {
 		return "", errors.New("invalid base url host")
 	}
 	return scheme + "://" + cleanHost, nil
 }
 
-func parseCleanOriginHostPort(rawHost string) (string, error) {
+func parseCleanOriginHostPort(rawHost, scheme string) (string, error) {
 	if rawHost == "" {
 		return "", errors.New("empty origin host")
 	}
@@ -175,6 +175,9 @@ func parseCleanOriginHostPort(rawHost string) (string, error) {
 	if portPart != "" {
 		if err := validateOriginPort(portPart); err != nil {
 			return "", err
+		}
+		if isDefaultSchemePort(scheme, portPart) {
+			portPart = ""
 		}
 	}
 	cleanHost, isIPv6, err := parseCleanHost(hostPart)
@@ -231,6 +234,10 @@ func validateOriginPort(port string) error {
 	return nil
 }
 
+func isDefaultSchemePort(scheme, port string) bool {
+	return (scheme == "https" && port == "443") || (scheme == "http" && port == "80")
+}
+
 // deriveRequestBaseURL infers a validated http(s)://host[:port] origin from the
 // incoming subscription request's Host header when no explicit SubBaseURL is configured
 // (or to match an incoming request against configured mirror origins).
@@ -258,7 +265,40 @@ func deriveRequestBaseURL(r *http.Request, trustProxy bool, trustedProxies []net
 		}
 	}
 
-	cleanHost, err := parseCleanOriginHostPort(host)
+	cleanHost, err := parseCleanOriginHostPort(host, scheme)
+	if err != nil {
+		return ""
+	}
+	return scheme + "://" + cleanHost
+}
+
+// deriveTrustedForwardedOrigin resolves an origin from rightmost X-Forwarded-Host
+// and X-Forwarded-Proto ONLY when trustProxy is enabled and r.RemoteAddr matches
+// trustedProxies. Used exclusively for allowlist matching against configured
+// mirror origins when the upstream proxy rewrites Host to an internal address.
+func deriveTrustedForwardedOrigin(r *http.Request, trustProxy bool, trustedProxies []netip.Prefix) string {
+	if r == nil || !trustProxy {
+		return ""
+	}
+	remoteIP := parseRemoteIP(r.RemoteAddr)
+	if !isTrustedSubProxy(remoteIP, trustedProxies) {
+		return ""
+	}
+	xfh := lastCSVToken(r.Header.Values("X-Forwarded-Host"))
+	if xfh == "" {
+		return ""
+	}
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	if proto := lastCSVToken(r.Header.Values("X-Forwarded-Proto")); proto != "" {
+		lowerProto := strings.ToLower(proto)
+		if lowerProto == "https" || lowerProto == "http" {
+			scheme = lowerProto
+		}
+	}
+	cleanHost, err := parseCleanOriginHostPort(xfh, scheme)
 	if err != nil {
 		return ""
 	}
@@ -561,7 +601,16 @@ func (h *subHandler) prepareProfileCopy(
 		profileCopy.MirrorURLs = buildRuntimeMirrorURLs(runtimeCfg.mirrorURLs, runtimeCfg.routePrefix, token, profileCopy.SubscriptionURL)
 	}
 	if profileCopy.ActiveSubscriptionURL == "" {
-		profileCopy.ActiveSubscriptionURL = matchActiveMirrorURL(reqBase, profileCopy.MirrorURLs)
+		active := matchActiveMirrorURL(reqBase, profileCopy.MirrorURLs)
+		if active == "" {
+			primaryOrigin := extractOrigin(profileCopy.SubscriptionURL)
+			if primaryOrigin == "" || !strings.EqualFold(reqBase, primaryOrigin) {
+				if fwdOrigin := deriveTrustedForwardedOrigin(r, h.trustProxy, h.trustedProxies); fwdOrigin != "" {
+					active = matchActiveMirrorURL(fwdOrigin, profileCopy.MirrorURLs)
+				}
+			}
+		}
+		profileCopy.ActiveSubscriptionURL = active
 	}
 	if profileCopy.PageConfig == nil && runtimeCfg.pageConfig != nil {
 		profileCopy.PageConfig = runtimeCfg.pageConfig
@@ -598,11 +647,12 @@ func extractOrigin(rawURL string) string {
 	if err != nil || u.Scheme == "" || u.Host == "" {
 		return ""
 	}
-	cleanHost, err := parseCleanOriginHostPort(u.Host)
+	scheme := strings.ToLower(u.Scheme)
+	cleanHost, err := parseCleanOriginHostPort(u.Host, scheme)
 	if err != nil {
 		return ""
 	}
-	return strings.ToLower(u.Scheme) + "://" + cleanHost
+	return scheme + "://" + cleanHost
 }
 
 func (h *subHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

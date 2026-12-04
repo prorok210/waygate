@@ -179,7 +179,11 @@ export function validateGeneralForm(form: GeneralFormState): {
   } else {
     const seen = new Set<string>();
     if (baseUrl.length > 0 && !errors.sub_base_url) {
-      seen.add(normalizeOriginForCompare(baseUrl));
+      try {
+        seen.add(normalizeOriginForCompare(new URL(baseUrl).origin));
+      } catch {
+        seen.add(normalizeOriginForCompare(baseUrl));
+      }
     }
     for (const rawMirror of mirrorLines) {
       if (rawMirror.length > 2048) {

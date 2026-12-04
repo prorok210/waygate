@@ -79,10 +79,11 @@ progress{width:100%;height:10px;margin-top:10px;accent-color:var(--accent)}
 .mirror-btn:hover{border-color:var(--accent);color:var(--text)}
 .mirror-btn.is-active{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}
 .mirror-btn .mirror-host{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.78rem;font-weight:500;opacity:0.9}
+.btn:disabled{opacity:0.65;cursor:default}
 .qr-box[hidden],.btn-grid[hidden],.qr-grid[hidden]{display:none}
 `
 
-const htmlPageJS = `(function(){var root=document.documentElement;var themeBtn=document.getElementById("theme-toggle-btn");var langBtn=document.getElementById("lang-toggle-btn");var copyBtn=document.getElementById("copy-sub-btn");var subInp=document.getElementById("sub-url-input");var mirrorBtns=document.querySelectorAll(".mirror-btn");var defMirrorBtn=document.getElementById("set-default-mirror-btn");var activeMirrorIdx="0";function safeGet(k){try{return localStorage.getItem(k);}catch(e){return null;}}function safeSet(k,v){try{localStorage.setItem(k,v);}catch(e){}}function currentTheme(){var t=root.getAttribute("data-theme")||"system";if(t==="dark"||t==="light"){return t;}if(window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches){return "dark";}return "light";}function applyTheme(t){root.setAttribute("data-theme",t);if(!themeBtn){return;}var eff=currentTheme();var lang=root.getAttribute("lang")||"en";if(eff==="dark"){themeBtn.textContent=lang==="ru"?"Светлая тема":"Light theme";}else{themeBtn.textContent=lang==="ru"?"Тёмная тема":"Dark theme";}}function updateDefaultMirrorLabel(){if(!defMirrorBtn||!mirrorBtns.length){return;}var savedHost=safeGet("wg_sub_mirror_host")||"";var curHost="";for(var i=0;i<mirrorBtns.length;i++){if(mirrorBtns[i].getAttribute("data-mirror-idx")===activeMirrorIdx){curHost=mirrorBtns[i].getAttribute("data-mirror-host")||"";break;}}var lang=root.getAttribute("lang")==="ru"?"ru":"en";var isDef=savedHost!==""&&savedHost===curHost;defMirrorBtn.textContent=isDef?(lang==="ru"?"По умолчанию ✓":"Default ✓"):(lang==="ru"?"Сделать по умолчанию":"Set as default");}function applyLang(lang){if(lang!=="ru"&&lang!=="en"){lang="en";}root.setAttribute("lang",lang);var nodes=document.querySelectorAll("[data-en][data-ru]");for(var i=0;i<nodes.length;i++){nodes[i].textContent=nodes[i].getAttribute("data-"+lang);}if(langBtn){langBtn.textContent="EN / RU";}applyTheme(root.getAttribute("data-theme")||"system");updateDefaultMirrorLabel();}var savedTheme=safeGet("wg_sub_theme");if(savedTheme==="dark"||savedTheme==="light"||savedTheme==="system"){applyTheme(savedTheme);}else{applyTheme(root.getAttribute("data-theme")||"system");}var savedLang=safeGet("wg_sub_lang");if(savedLang==="en"||savedLang==="ru"){applyLang(savedLang);}if(themeBtn){themeBtn.addEventListener("click",function(){var next=currentTheme()==="dark"?"light":"dark";safeSet("wg_sub_theme",next);applyTheme(next);});}if(langBtn){langBtn.addEventListener("click",function(){var cur=root.getAttribute("lang")==="ru"?"ru":"en";var next=cur==="ru"?"en":"ru";safeSet("wg_sub_lang",next);applyLang(next);});}if(mirrorBtns.length){function selectMirror(idx){activeMirrorIdx=String(idx);var chosenUrl="";for(var i=0;i<mirrorBtns.length;i++){var active=mirrorBtns[i].getAttribute("data-mirror-idx")===activeMirrorIdx;mirrorBtns[i].classList.toggle("is-active",active);mirrorBtns[i].setAttribute("aria-pressed",active?"true":"false");if(active){chosenUrl=mirrorBtns[i].getAttribute("data-mirror-url")||"";}}if(subInp&&chosenUrl){subInp.value=chosenUrl;}var qrPanels=document.querySelectorAll("[data-qr-panel]");for(var q=0;q<qrPanels.length;q++){qrPanels[q].hidden=qrPanels[q].getAttribute("data-qr-panel")!==activeMirrorIdx;}var dlPanels=document.querySelectorAll("[data-deeplinks-panel]");for(var d=0;d<dlPanels.length;d++){dlPanels[d].hidden=dlPanels[d].getAttribute("data-deeplinks-panel")!==activeMirrorIdx;}var fqPanels=document.querySelectorAll("[data-format-qrs-panel]");for(var f=0;f<fqPanels.length;f++){fqPanels[f].hidden=fqPanels[f].getAttribute("data-format-qrs-panel")!==activeMirrorIdx;}updateDefaultMirrorLabel();}var mirrorBar=document.querySelector(".mirror-bar");var initIdx=(mirrorBar&&mirrorBar.getAttribute("data-initial-mirror-idx"))||"0";var savedMirrorHost=safeGet("wg_sub_mirror_host");if(savedMirrorHost){for(var m=0;m<mirrorBtns.length;m++){if(mirrorBtns[m].getAttribute("data-mirror-host")===savedMirrorHost){initIdx=mirrorBtns[m].getAttribute("data-mirror-idx")||initIdx;break;}}}selectMirror(initIdx);for(var mb=0;mb<mirrorBtns.length;mb++){mirrorBtns[mb].addEventListener("click",function(){selectMirror(this.getAttribute("data-mirror-idx")||"0");});}if(defMirrorBtn){defMirrorBtn.addEventListener("click",function(){for(var i=0;i<mirrorBtns.length;i++){if(mirrorBtns[i].getAttribute("data-mirror-idx")===activeMirrorIdx){safeSet("wg_sub_mirror_host",mirrorBtns[i].getAttribute("data-mirror-host")||"");break;}}updateDefaultMirrorLabel();});}}if(copyBtn&&subInp){copyBtn.addEventListener("click",function(){var text=subInp.value;function mark(){var lang=root.getAttribute("lang")==="ru"?"ru":"en";copyBtn.textContent=lang==="ru"?"Скопировано":"Copied";setTimeout(function(){var cur=root.getAttribute("lang")==="ru"?"ru":"en";copyBtn.textContent=cur==="ru"?"Копировать":"Copy URL";},1800);}if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(mark,fallback);}else{fallback();}function fallback(){subInp.focus();subInp.select();try{document.execCommand("copy");mark();}catch(e){}}});}var tabs=document.querySelectorAll(".os-tab");var panels=document.querySelectorAll(".os-panel");if(tabs.length&&panels.length){function selectOS(os){for(var i=0;i<tabs.length;i++){var active=tabs[i].getAttribute("data-os")===os;tabs[i].classList.toggle("is-active",active);tabs[i].setAttribute("aria-selected",active?"true":"false");}for(var j=0;j<panels.length;j++){panels[j].hidden=panels[j].getAttribute("data-os-panel")!==os;}}var ua=(navigator.userAgent||"").toLowerCase();var detected="ios";if(ua.indexOf("android")>=0){detected="android";}else if(ua.indexOf("iphone")>=0||ua.indexOf("ipad")>=0||ua.indexOf("ipod")>=0){detected="ios";}else if(ua.indexOf("mac")>=0){detected="macos";}else if(ua.indexOf("win")>=0){detected="windows";}else if(ua.indexOf("linux")>=0){detected="linux";}selectOS(detected);for(var k=0;k<tabs.length;k++){tabs[k].addEventListener("click",function(){selectOS(this.getAttribute("data-os"));});}}})();`
+const htmlPageJS = `(function(){var root=document.documentElement;var themeBtn=document.getElementById("theme-toggle-btn");var langBtn=document.getElementById("lang-toggle-btn");var copyBtn=document.getElementById("copy-sub-btn");var subInp=document.getElementById("sub-url-input");var mirrorBtns=document.querySelectorAll(".mirror-btn");var defMirrorBtn=document.getElementById("set-default-mirror-btn");var activeMirrorIdx="0";function safeGet(k){try{return localStorage.getItem(k);}catch(e){return null;}}function safeSet(k,v){try{localStorage.setItem(k,v);}catch(e){}}function currentTheme(){var t=root.getAttribute("data-theme")||"system";if(t==="dark"||t==="light"){return t;}if(window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches){return "dark";}return "light";}function applyTheme(t){root.setAttribute("data-theme",t);if(!themeBtn){return;}var eff=currentTheme();var lang=root.getAttribute("lang")||"en";if(eff==="dark"){themeBtn.textContent=lang==="ru"?"Светлая тема":"Light theme";}else{themeBtn.textContent=lang==="ru"?"Тёмная тема":"Dark theme";}}function updateDefaultMirrorLabel(){if(!defMirrorBtn||!mirrorBtns.length){return;}var savedHost=safeGet("wg_sub_mirror_host")||"";var curHost="";for(var i=0;i<mirrorBtns.length;i++){if(mirrorBtns[i].getAttribute("data-mirror-idx")===activeMirrorIdx){curHost=mirrorBtns[i].getAttribute("data-mirror-host")||"";break;}}var lang=root.getAttribute("lang")==="ru"?"ru":"en";var isDef=savedHost!==""&&savedHost===curHost;defMirrorBtn.textContent=isDef?(lang==="ru"?"По умолчанию ✓":"Default ✓"):(lang==="ru"?"Сделать по умолчанию":"Set as default");defMirrorBtn.disabled=isDef;defMirrorBtn.setAttribute("aria-pressed",isDef?"true":"false");}function applyLang(lang){if(lang!=="ru"&&lang!=="en"){lang="en";}root.setAttribute("lang",lang);var nodes=document.querySelectorAll("[data-en][data-ru]");for(var i=0;i<nodes.length;i++){nodes[i].textContent=nodes[i].getAttribute("data-"+lang);}if(langBtn){langBtn.textContent="EN / RU";}applyTheme(root.getAttribute("data-theme")||"system");updateDefaultMirrorLabel();}var savedTheme=safeGet("wg_sub_theme");if(savedTheme==="dark"||savedTheme==="light"||savedTheme==="system"){applyTheme(savedTheme);}else{applyTheme(root.getAttribute("data-theme")||"system");}var savedLang=safeGet("wg_sub_lang");if(savedLang==="en"||savedLang==="ru"){applyLang(savedLang);}if(themeBtn){themeBtn.addEventListener("click",function(){var next=currentTheme()==="dark"?"light":"dark";safeSet("wg_sub_theme",next);applyTheme(next);});}if(langBtn){langBtn.addEventListener("click",function(){var cur=root.getAttribute("lang")==="ru"?"ru":"en";var next=cur==="ru"?"en":"ru";safeSet("wg_sub_lang",next);applyLang(next);});}if(mirrorBtns.length){function selectMirror(idx){activeMirrorIdx=String(idx);var chosenUrl="";for(var i=0;i<mirrorBtns.length;i++){var active=mirrorBtns[i].getAttribute("data-mirror-idx")===activeMirrorIdx;mirrorBtns[i].classList.toggle("is-active",active);mirrorBtns[i].setAttribute("aria-pressed",active?"true":"false");if(active){chosenUrl=mirrorBtns[i].getAttribute("data-mirror-url")||"";}}if(subInp&&chosenUrl){subInp.value=chosenUrl;}var qrPanels=document.querySelectorAll("[data-qr-panel]");for(var q=0;q<qrPanels.length;q++){qrPanels[q].hidden=qrPanels[q].getAttribute("data-qr-panel")!==activeMirrorIdx;}var dlPanels=document.querySelectorAll("[data-deeplinks-panel]");for(var d=0;d<dlPanels.length;d++){dlPanels[d].hidden=dlPanels[d].getAttribute("data-deeplinks-panel")!==activeMirrorIdx;}var oaPanels=document.querySelectorAll("[data-os-apps-panel]");for(var o=0;o<oaPanels.length;o++){oaPanels[o].hidden=oaPanels[o].getAttribute("data-os-apps-panel")!==activeMirrorIdx;}var fqPanels=document.querySelectorAll("[data-format-qrs-panel]");for(var f=0;f<fqPanels.length;f++){fqPanels[f].hidden=fqPanels[f].getAttribute("data-format-qrs-panel")!==activeMirrorIdx;}updateDefaultMirrorLabel();}var mirrorBar=document.querySelector(".mirror-bar");var initIdx=(mirrorBar&&mirrorBar.getAttribute("data-initial-mirror-idx"))||"0";var savedMirrorHost=safeGet("wg_sub_mirror_host");if(savedMirrorHost){for(var m=0;m<mirrorBtns.length;m++){if(mirrorBtns[m].getAttribute("data-mirror-host")===savedMirrorHost){initIdx=mirrorBtns[m].getAttribute("data-mirror-idx")||initIdx;break;}}}selectMirror(initIdx);for(var mb=0;mb<mirrorBtns.length;mb++){mirrorBtns[mb].addEventListener("click",function(){selectMirror(this.getAttribute("data-mirror-idx")||"0");});}if(defMirrorBtn){defMirrorBtn.addEventListener("click",function(){for(var i=0;i<mirrorBtns.length;i++){if(mirrorBtns[i].getAttribute("data-mirror-idx")===activeMirrorIdx){safeSet("wg_sub_mirror_host",mirrorBtns[i].getAttribute("data-mirror-host")||"");break;}}updateDefaultMirrorLabel();});}}if(copyBtn&&subInp){copyBtn.addEventListener("click",function(){var text=subInp.value;function mark(){var lang=root.getAttribute("lang")==="ru"?"ru":"en";copyBtn.textContent=lang==="ru"?"Скопировано":"Copied";setTimeout(function(){var cur=root.getAttribute("lang")==="ru"?"ru":"en";copyBtn.textContent=cur==="ru"?"Копировать":"Copy URL";},1800);}if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(mark,fallback);}else{fallback();}function fallback(){subInp.focus();subInp.select();try{document.execCommand("copy");mark();}catch(e){}}});}var tabs=document.querySelectorAll(".os-tab");var panels=document.querySelectorAll(".os-panel");if(tabs.length&&panels.length){function selectOS(os){for(var i=0;i<tabs.length;i++){var active=tabs[i].getAttribute("data-os")===os;tabs[i].classList.toggle("is-active",active);tabs[i].setAttribute("aria-selected",active?"true":"false");}for(var j=0;j<panels.length;j++){panels[j].hidden=panels[j].getAttribute("data-os-panel")!==os;}}var ua=(navigator.userAgent||"").toLowerCase();var detected="ios";if(ua.indexOf("android")>=0){detected="android";}else if(ua.indexOf("iphone")>=0||ua.indexOf("ipad")>=0||ua.indexOf("ipod")>=0){detected="ios";}else if(ua.indexOf("mac")>=0){detected="macos";}else if(ua.indexOf("win")>=0){detected="windows";}else if(ua.indexOf("linux")>=0){detected="linux";}selectOS(detected);for(var k=0;k<tabs.length;k++){tabs[k].addEventListener("click",function(){selectOS(this.getAttribute("data-os"));});}}})();`
 
 const htmlPageTemplate = `<!DOCTYPE html>
 <html lang="{{.Lang}}" data-theme="{{.Theme}}">
@@ -213,6 +214,19 @@ const htmlPageTemplate = `<!DOCTYPE html>
     {{- range $idx, $tab := .OSTabs}}
     <div class="os-panel" role="tabpanel" data-os-panel="{{$tab.ID}}"{{if ne $idx 0}} hidden{{end}}>
       {{- if $tab.Apps}}
+      {{- if $.HasMirrors}}
+      {{- range $tab.SourceApps}}
+      <div class="btn-grid" data-os-apps-panel="{{.SourceIdx}}"{{if ne .SourceIdx $.InitialSourceIdx}} hidden{{end}}>
+        {{- range .Apps}}
+        {{- if .URL}}
+        <a class="btn" href="{{.URL}}">{{.Name}}</a>
+        {{- else}}
+        <span class="btn">{{.Name}}</span>
+        {{- end}}
+        {{- end}}
+      </div>
+      {{- end}}
+      {{- else}}
       <div class="btn-grid">
         {{- range $tab.Apps}}
         {{- if .URL}}
@@ -222,6 +236,7 @@ const htmlPageTemplate = `<!DOCTYPE html>
         {{- end}}
         {{- end}}
       </div>
+      {{- end}}
       {{- else}}
       <p class="muted" data-en="No client apps enabled for this platform. Copy the subscription link above." data-ru="Для этой платформы не выбрано приложение. Скопируйте ссылку подписки выше.">{{if eq $.Lang "ru"}}Для этой платформы не выбрано приложение. Скопируйте ссылку подписки выше.{{else}}No client apps enabled for this platform. Copy the subscription link above.{{end}}</p>
       {{- end}}
@@ -335,19 +350,25 @@ func HTMLContentSecurityPolicy() string {
 	return htmlPageCSP
 }
 
+type htmlOSSourceApps struct {
+	SourceIdx int
+	Apps      []HTMLDeepLink
+}
+
 type htmlOSTab struct {
-	ID      string
-	Label   string
-	Apps    []HTMLDeepLink
-	Step1   string
-	Step1EN string
-	Step1RU string
-	Step2   string
-	Step2EN string
-	Step2RU string
-	Step3   string
-	Step3EN string
-	Step3RU string
+	ID         string
+	Label      string
+	Apps       []HTMLDeepLink
+	SourceApps []htmlOSSourceApps
+	Step1      string
+	Step1EN    string
+	Step1RU    string
+	Step2      string
+	Step2EN    string
+	Step2RU    string
+	Step3      string
+	Step3EN    string
+	Step3RU    string
 }
 
 type htmlSourceOption struct {
@@ -495,7 +516,7 @@ func buildDefaultHTMLViewData(data HTMLTemplateData, pageCfg PageConfig, expireA
 		if initialIdx >= 0 && initialIdx < len(sourceOptions) {
 			activeDeepLinks = sourceOptions[initialIdx].DeepLinks
 		}
-		osTabs = buildOSTabs(activeDeepLinks, pageCfg.EnabledApps, data.Lang)
+		osTabs = buildOSTabs(activeDeepLinks, sourceOptions, pageCfg.EnabledApps, data.Lang)
 	}
 
 	return defaultHTMLViewData{
@@ -981,39 +1002,55 @@ func appDisplayName(id string) string {
 	}
 }
 
-func buildOSTabs(deepLinks []HTMLDeepLink, enabledApps []string, lang string) []htmlOSTab {
-	enabledSet := make(map[string]struct{}, len(enabledApps))
-	for _, appID := range enabledApps {
-		enabledSet[appID] = struct{}{}
-	}
+func buildOSAppsForLinks(spec osTabSpec, enabledSet map[string]struct{}, deepLinks []HTMLDeepLink) []HTMLDeepLink {
 	linkByID := make(map[string]HTMLDeepLink, len(deepLinks))
 	for _, link := range deepLinks {
 		linkByID[link.ID] = link
 	}
+	apps := make([]HTMLDeepLink, 0, len(spec.apps))
+	for _, appID := range spec.apps {
+		if _, ok := enabledSet[appID]; !ok {
+			continue
+		}
+		if link, hasLink := linkByID[appID]; hasLink {
+			apps = append(apps, link)
+		} else {
+			apps = append(apps, HTMLDeepLink{ID: appID, Name: appDisplayName(appID)})
+		}
+	}
+	return apps
+}
+
+func buildOSTabs(deepLinks []HTMLDeepLink, sourceOptions []htmlSourceOption, enabledApps []string, lang string) []htmlOSTab {
+	enabledSet := make(map[string]struct{}, len(enabledApps))
+	for _, appID := range enabledApps {
+		enabledSet[appID] = struct{}{}
+	}
 
 	tabs := make([]htmlOSTab, 0, len(osTabSpecs))
 	for _, spec := range osTabSpecs {
-		apps := make([]HTMLDeepLink, 0, len(spec.apps))
-		for _, appID := range spec.apps {
-			if _, ok := enabledSet[appID]; !ok {
-				continue
-			}
-			if link, hasLink := linkByID[appID]; hasLink {
-				apps = append(apps, link)
-			} else {
-				apps = append(apps, HTMLDeepLink{ID: appID, Name: appDisplayName(appID)})
+		apps := buildOSAppsForLinks(spec, enabledSet, deepLinks)
+		var sourceApps []htmlOSSourceApps
+		if len(sourceOptions) > 1 && len(apps) > 0 {
+			sourceApps = make([]htmlOSSourceApps, 0, len(sourceOptions))
+			for _, src := range sourceOptions {
+				sourceApps = append(sourceApps, htmlOSSourceApps{
+					SourceIdx: src.Index,
+					Apps:      buildOSAppsForLinks(spec, enabledSet, src.DeepLinks),
+				})
 			}
 		}
 		tab := htmlOSTab{
-			ID:      spec.id,
-			Label:   spec.label,
-			Apps:    apps,
-			Step1EN: "Install one of the recommended apps for " + spec.label + ".",
-			Step1RU: "Установите одно из рекомендуемых приложений для " + spec.label + ".",
-			Step2EN: "Tap the app button above to import your subscription, or paste the copied link manually.",
-			Step2RU: "Нажмите кнопку приложения выше для импорта подписки или вставьте скопированную ссылку вручную.",
-			Step3EN: "Select a node and turn on the connection.",
-			Step3RU: "Выберите узел и включите подключение.",
+			ID:         spec.id,
+			Label:      spec.label,
+			Apps:       apps,
+			SourceApps: sourceApps,
+			Step1EN:    "Install one of the recommended apps for " + spec.label + ".",
+			Step1RU:    "Установите одно из рекомендуемых приложений для " + spec.label + ".",
+			Step2EN:    "Tap the app button above to import your subscription, or paste the copied link manually.",
+			Step2RU:    "Нажмите кнопку приложения выше для импорта подписки или вставьте скопированную ссылку вручную.",
+			Step3EN:    "Select a node and turn on the connection.",
+			Step3RU:    "Выберите узел и включите подключение.",
 		}
 		if lang == LangRU {
 			tab.Step1, tab.Step2, tab.Step3 = tab.Step1RU, tab.Step2RU, tab.Step3RU

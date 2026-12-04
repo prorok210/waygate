@@ -54,7 +54,7 @@ function extractSourceHost(rawUrl: string): string {
   try {
     return new URL(rawUrl).host;
   } catch {
-    return rawUrl;
+    return '';
   }
 }
 

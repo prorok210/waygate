@@ -367,6 +367,34 @@ func TestHandler_RateLimitTrustedProxiesMirrorCIDR(t *testing.T) {
 	h.ServeHTTP(recB, reqB)
 	require.Equal(t, http.StatusOK, recB.Code)
 
+	// Multi-hop (RU-relay 10.250.0.2 -> local Nginx 127.0.0.1 setting X-Real-IP: 10.250.0.2):
+	// skips trusted proxy IP in X-Real-IP and falls through to rightmost untrusted X-Forwarded-For,
+	// so distinct clients behind the relay get independent buckets instead of colliding on 10.250.0.2.
+	reqC := httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=vless", nil)
+	reqC.RemoteAddr = "127.0.0.1:41010"
+	reqC.Header.Set("X-Real-IP", "10.250.0.2")
+	reqC.Header.Set("X-Forwarded-For", "198.51.100.21, 10.250.0.2")
+	recC := httptest.NewRecorder()
+	h.ServeHTTP(recC, reqC)
+	require.Equal(t, http.StatusOK, recC.Code)
+
+	reqD := httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=vless", nil)
+	reqD.RemoteAddr = "127.0.0.1:41011"
+	reqD.Header.Set("X-Real-IP", "10.250.0.2")
+	reqD.Header.Set("X-Forwarded-For", "198.51.100.22, 10.250.0.2")
+	recD := httptest.NewRecorder()
+	h.ServeHTTP(recD, reqD)
+	require.Equal(t, http.StatusOK, recD.Code)
+
+	// Client C second request hits client C's bucket -> 429.
+	reqC2 := httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=vless", nil)
+	reqC2.RemoteAddr = "127.0.0.1:41012"
+	reqC2.Header.Set("X-Real-IP", "10.250.0.2")
+	reqC2.Header.Set("X-Forwarded-For", "198.51.100.21, 10.250.0.2")
+	recC2 := httptest.NewRecorder()
+	h.ServeHTTP(recC2, reqC2)
+	require.Equal(t, http.StatusTooManyRequests, recC2.Code)
+
 	// Untrusted proxy outside 10.250.0.0/24 cannot spoof X-Real-IP to bypass rate limit.
 	reqUntrusted1 := httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=vless", nil)
 	reqUntrusted1.RemoteAddr = "10.250.1.2:41004"

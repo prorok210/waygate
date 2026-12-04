@@ -223,6 +223,14 @@ describe('SettingsPage (S17)', () => {
     await user.click(screen.getByRole('button', { name: 'Save General Settings' }));
     expect(await screen.findByText(/must not duplicate the primary base URL/i)).toBeInTheDocument();
 
+    const baseInput = screen.getByLabelText(/Subscription Base URL/i);
+    await user.clear(baseInput);
+    await user.type(baseInput, 'https://sub.example.com:443');
+    await user.clear(mirrorsInput);
+    await user.type(mirrorsInput, 'https://sub.example.com');
+    await user.click(screen.getByRole('button', { name: 'Save General Settings' }));
+    expect(await screen.findByText(/must not duplicate the primary base URL/i)).toBeInTheDocument();
+
     expect(
       fetchSpy.mock.calls.some(
         ([url, init]) => String(url).endsWith('/api/v1/settings/general') && init?.method === 'PUT',

@@ -207,23 +207,30 @@ func DefaultTrustedProxyPrefixes() []netip.Prefix {
 // By default (trustProxy=false), X-Real-IP / X-Forwarded-For headers are ignored
 // so callers cannot spoof arbitrary IPs to bypass rate limiting.
 // When trustProxy=true and RemoteAddr belongs to trustedProxies (defaulting to
-// loopback 127.0.0.0/8 and ::1/128 when omitted/nil), a valid proxy-overwritten
-// X-Real-IP header is preferred first (last header line wins) before falling back
-// to rightmost untrusted X-Forwarded-For across all header lines and comma-separated tokens.
+// loopback 127.0.0.0/8 and ::1/128 when omitted/nil), a valid rightmost untrusted
+// X-Real-IP header is preferred first (last header line wins); if X-Real-IP is absent
+// or itself belongs to trustedProxies (multi-hop reverse proxy), rightmost untrusted
+// X-Forwarded-For across all header lines and comma-separated tokens is used.
 func ClientIP(r *http.Request, trustProxy bool, trustedProxies ...netip.Prefix) string {
 	if r == nil {
 		return "unknown"
 	}
 	remoteIP := parseRemoteIP(r.RemoteAddr)
 	if trustProxy && isTrustedProxyIP(remoteIP, trustedProxies) {
-		xriVals := r.Header.Values("X-Real-IP")
-		for h := len(xriVals) - 1; h >= 0; h-- {
-			if ip, err := netip.ParseAddr(strings.TrimSpace(xriVals[h])); err == nil && ip.IsValid() && ip.Zone() == "" {
+		var trustedFallback netip.Addr
+		if xri, ok := extractRightmostXRealIP(r.Header.Values("X-Real-IP")); ok {
+			if !isTrustedProxyIP(xri, trustedProxies) {
+				return formatClientIPKey(xri)
+			}
+			trustedFallback = xri
+		}
+		if ip, untrusted, ok := extractClientIPFromXFF(r.Header.Values("X-Forwarded-For"), trustedProxies); ok {
+			if untrusted || !trustedFallback.IsValid() {
 				return formatClientIPKey(ip)
 			}
 		}
-		if ip, ok := extractClientIPFromXFF(r.Header.Values("X-Forwarded-For"), trustedProxies); ok {
-			return formatClientIPKey(ip)
+		if trustedFallback.IsValid() {
+			return formatClientIPKey(trustedFallback)
 		}
 	}
 	if remoteIP.IsValid() {
@@ -232,7 +239,16 @@ func ClientIP(r *http.Request, trustProxy bool, trustedProxies ...netip.Prefix) 
 	return "unknown"
 }
 
-func extractClientIPFromXFF(xffVals []string, trustedProxies []netip.Prefix) (netip.Addr, bool) {
+func extractRightmostXRealIP(xriVals []string) (netip.Addr, bool) {
+	for h := len(xriVals) - 1; h >= 0; h-- {
+		if ip, err := netip.ParseAddr(strings.TrimSpace(xriVals[h])); err == nil && ip.IsValid() && ip.Zone() == "" {
+			return ip.Unmap(), true
+		}
+	}
+	return netip.Addr{}, false
+}
+
+func extractClientIPFromXFF(xffVals []string, trustedProxies []netip.Prefix) (netip.Addr, bool, bool) {
 	var fallback netip.Addr
 	for h := len(xffVals) - 1; h >= 0; h-- {
 		parts := strings.Split(xffVals[h], ",")
@@ -243,12 +259,12 @@ func extractClientIPFromXFF(xffVals []string, trustedProxies []netip.Prefix) (ne
 			}
 			ip = ip.Unmap()
 			if !isTrustedProxyIP(ip, trustedProxies) {
-				return ip, true
+				return ip, true, true
 			}
 			fallback = ip
 		}
 	}
-	return fallback, fallback.IsValid()
+	return fallback, false, fallback.IsValid()
 }
 
 func formatClientIPKey(ip netip.Addr) string {

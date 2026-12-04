@@ -412,4 +412,41 @@ describe('SubscriptionDeliveryDrawer', () => {
     expect(screen.getByRole('button', { name: /Mirror 1/i })).toHaveAttribute('aria-pressed', 'true');
     window.localStorage.removeItem('waygate.sub_delivery.default_origin');
   });
+
+  it('does not expose relative path/token as host badge in Primary source pill when sub_base_url is unset', async () => {
+    window.localStorage.removeItem('waygate.sub_delivery.default_origin');
+    const relSub = makeSub({ sub_url: '/sub/tok_secret_rel_01' });
+    const relPreview = makePreview({
+      sub_url: '/sub/tok_secret_rel_01',
+      formats: {
+        vless: '/sub/tok_secret_rel_01?format=vless',
+        singbox: '/sub/tok_secret_rel_01?format=singbox',
+        clash: '/sub/tok_secret_rel_01?format=clash',
+        html: '/sub/tok_secret_rel_01?format=html',
+        json: '/sub/tok_secret_rel_01?format=json',
+      },
+      mirrors: [
+        {
+          base_url: 'https://sub-ru.example.com',
+          sub_url: 'https://sub-ru.example.com/sub/tok_secret_rel_01',
+          qr_svg:
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8"/></svg>',
+          formats: {
+            vless: 'https://sub-ru.example.com/sub/tok_secret_rel_01?format=vless',
+            singbox: 'https://sub-ru.example.com/sub/tok_secret_rel_01?format=singbox',
+            clash: 'https://sub-ru.example.com/sub/tok_secret_rel_01?format=clash',
+            html: 'https://sub-ru.example.com/sub/tok_secret_rel_01?format=html',
+            json: 'https://sub-ru.example.com/sub/tok_secret_rel_01?format=json',
+          },
+        },
+      ],
+    });
+    vi.spyOn(subscriptionsApi, 'get').mockResolvedValue(relSub);
+    vi.spyOn(subscriptionsApi, 'links').mockResolvedValue(relPreview);
+
+    renderDrawer(relSub);
+
+    const primaryBtn = await screen.findByRole('button', { name: /Primary/i });
+    expect(primaryBtn).not.toHaveTextContent('tok_secret_rel_01');
+  });
 });
