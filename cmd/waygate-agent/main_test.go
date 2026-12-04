@@ -109,13 +109,20 @@ func TestParseServeConfigPrecedenceAndStrictJSON(t *testing.T) {
 	_, err = parseServeConfig([]string{"--config", symCfg}, func(string) string { return "" }, &errBuf)
 	require.Error(t, err, "expected symlink config file to be rejected")
 
-	// Public listen address must be rejected.
-	_, err = parseServeConfig([]string{"--config", cfgFile, "--listen", "0.0.0.0:9223"}, func(string) string { return "" }, &errBuf)
-	require.Error(t, err, "expected wildcard listen address to be rejected")
+	// Wildcard and public mTLS listen addresses are allowed; malformed/hostname binds are rejected.
+	for _, okListen := range []string{"0.0.0.0:9223", "[::]:9223", ":9223", "198.51.100.10:9223"} {
+		parsedOK, parseErr := parseServeConfig([]string{"--config", cfgFile, "--listen", okListen}, func(string) string { return "" }, &errBuf)
+		require.NoErrorf(t, parseErr, "expected listen=%q to be allowed", okListen)
+		assert.Equal(t, okListen, parsedOK.ListenAddr)
+	}
+	_, err = parseServeConfig([]string{"--config", cfgFile, "--listen", "example.com:9223"}, func(string) string { return "" }, &errBuf)
+	require.Error(t, err, "expected hostname listen address to be rejected")
 
-	// Non-loopback gRPC address must be rejected.
+	// Non-loopback gRPC address must STILL be rejected.
 	_, err = parseServeConfig([]string{"--config", cfgFile, "--xray-grpc-addr", "10.250.0.5:10085"}, func(string) string { return "" }, &errBuf)
 	require.Error(t, err, "expected non-loopback xray_grpc_addr to be rejected")
+	_, err = parseServeConfig([]string{"--config", cfgFile, "--xray-grpc-addr", "0.0.0.0:10085"}, func(string) string { return "" }, &errBuf)
+	require.Error(t, err, "expected wildcard xray_grpc_addr to be rejected")
 
 	// Default xray_group_readable must be false (strict 0700/0600).
 	assert.False(t, cfg.XrayGroupReadable, "expected XrayGroupReadable default false")

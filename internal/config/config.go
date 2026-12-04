@@ -57,11 +57,6 @@ const (
 	redactedValue = "[REDACTED]"
 )
 
-// DefaultTrustedProxies returns the safe default trusted proxy CIDR list (loopback only).
-func DefaultTrustedProxies() []string {
-	return []string{"127.0.0.0/8", "::1/128"}
-}
-
 // TelegramConfig holds Telegram bot alert and read-only command settings.
 // The loaded bot token is stored unexported and is strictly omitted from JSON,
 // String(), GoString(), LogValue(), and error messages.
@@ -232,6 +227,12 @@ type Config struct {
 	SecurityWebhook SecurityWebhookConfig `json:"security_webhook"`
 }
 
+// DefaultTrustedProxies returns a fresh copy of the default loopback CIDR list
+// trusted when trust_proxy_client is enabled.
+func DefaultTrustedProxies() []string {
+	return []string{"127.0.0.0/8", "::1/128"}
+}
+
 // Default returns a valid Config populated with safe, fail-closed defaults.
 func Default() Config {
 	return Config{
@@ -348,15 +349,15 @@ func (c *Config) validatePaths() error {
 }
 
 func (c *Config) validateListeners() error {
-	adminAddr, err := parsePrivateListenAddr(c.AdminListen)
+	adminAddr, err := parseListenAddr(c.AdminListen)
 	if err != nil {
 		return fmt.Errorf("admin_listen: %w", err)
 	}
-	subAddr, err := parsePrivateListenAddr(c.SubListen)
+	subAddr, err := parseListenAddr(c.SubListen)
 	if err != nil {
 		return fmt.Errorf("sub_listen: %w", err)
 	}
-	if adminAddr == subAddr {
+	if adminAddr.conflictsWith(subAddr) {
 		return fmt.Errorf("%w: admin_listen and sub_listen must be distinct listeners", ErrInvalidListenAddr)
 	}
 	return nil
@@ -701,7 +702,7 @@ func applyEnvOverrides(raw *rawConfig, lookup func(string) (string, bool)) error
 		raw.SubMirrorURLs = &urls
 	}
 	if v, ok := lookup("WAYGATE_TRUSTED_PROXIES"); ok {
-		cidrs, err := parseStringCSVList(v, "CIDR")
+		cidrs, err := parseCIDRList(v)
 		if err != nil {
 			return fmt.Errorf("%w: invalid WAYGATE_TRUSTED_PROXIES: %w", ErrInvalidConfig, err)
 		}
@@ -865,6 +866,9 @@ func parseChatIDList(raw string) ([]int64, error) {
 }
 
 func parseStringCSVList(raw, label string) ([]string, error) {
+	if containsControl(raw) {
+		return nil, fmt.Errorf("%s list must not contain control characters", label)
+	}
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return []string{}, nil
@@ -879,6 +883,26 @@ func parseStringCSVList(raw, label string) ([]string, error) {
 		out = append(out, s)
 	}
 	return out, nil
+}
+
+func parseCIDRList(raw string) ([]string, error) {
+	if containsControl(raw) {
+		return nil, errors.New("CIDR list must not contain control characters")
+	}
+	trimmed := strings.Trim(raw, " ")
+	if trimmed == "" {
+		return []string{}, nil
+	}
+	parts := strings.Split(trimmed, ",")
+	cidrs := make([]string, 0, len(parts))
+	for _, p := range parts {
+		s := strings.Trim(p, " ")
+		if s == "" {
+			return nil, errors.New("empty CIDR entry")
+		}
+		cidrs = append(cidrs, s)
+	}
+	return cidrs, nil
 }
 
 func applyOpt[T any](dst *T, src *T) {

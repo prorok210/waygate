@@ -11,20 +11,25 @@ Waygate ships as **two static Linux binaries** (`CGO_ENABLED=0`, `amd64` and `ar
 1. **`waygated`** (lightweight Control Plane, runs on a dedicated host or alongside a node):
    - local **SQLite WAL** database (`modernc.org/sqlite`, zero CGO) + versioned SQL migrations (`0001_init.sql` through `0004_chain_transit_prefer.sql`);
    - two physically separated HTTP servers:
-     - **Admin/UI HTTP (`admin_listen`, default `127.0.0.1:8090`):** REST API `/api/v1/*` + bundled TypeScript SPA (`web/dist`);
-     - **Subscription HTTP (`sub_listen`, default `127.0.0.1:8091`):** strictly read-only subscription delivery under a configurable `sub_prefix` (can sit behind a reverse proxy / SNI multiplexer on `:443`);
-   - mTLS client to `waygate-agent` over WireGuard `wg0` or loopback;
+     - **Admin/UI HTTP (`admin_listen`, default `127.0.0.1:8090`):** REST API `/api/v1/*` + bundled TypeScript SPA (`web/dist`); accepts explicit `:port`, `0.0.0.0:port`, `[::]:port`, or any valid literal private/public IP;
+     - **Subscription HTTP (`sub_listen`, default `127.0.0.1:8091`):** strictly read-only subscription delivery under a configurable `sub_prefix` (can sit behind a reverse proxy / SNI multiplexer on `:443`, or bind any valid literal IP/wildcard distinct from `admin_listen`);
+   - mTLS client to `waygate-agent` over WireGuard `wg0`, loopback, public IP, or DNS hostname (verified against agent mTLS certificate SANs);
    - Xray configuration compiler for universal nodes and multi-hop chains (`1..16` hops over `ipv4` / `ipv6` / `wg0`, `sni_mux`, `self_steal`, and `external` SNI);
    - system/traffic metrics scheduler + threshold alert engine -> Telegram bot;
    - external gateway manager (`external_gateways`): URI/WireGuard parser, isolated probe via agent, and Xray outbound synthesis for chains;
    - IP and provider manager (IPv4/IPv6 health monitoring + resumable IP rotation + built-in `vm`/`dns` adapters and external JSON-over-stdio plugins from `providers_dir`; see [`docs/PROVIDER_PLUGINS.md`](PROVIDER_PLUGINS.md) and [`cmd/waygate-provider-example`](../cmd/waygate-provider-example/main.go)).
 
 2. **`waygate-agent`** (lightweight Node Agent, runs on each managed host with `--role node`):
-   - mTLS HTTP/JSON server on `wg0` / `127.0.0.1` (default port `9223`);
-   - dynamic multi-core controller `CoreController` (`CoreManager` supporting `core_type`: `none` in agent-first mode, `xray`, or `haproxy` for L4 SNI/TCP passthrough relays) with optional `LiveUserSyncer` and `TrafficCollector` interfaces:
+   - mTLS HTTP/JSON server (default `127.0.0.1:9223`; configurable to `:port`, `0.0.0.0:port`, `[::]:port`, or any valid literal private/public IP);
+   - **agent-first mode & dynamic multi-core controller (`CoreController`):** starts and serves host telemetry (`/agent/v1/health`, `/agent/v1/metrics`, `/agent/v1/hostinfo`) without an installed or active proxy core (`core_type: "none"`), detects available cores (`installed_cores`: `xray`, `haproxy`, path, and `managed` flag), and switches the active core dynamically without restarting the agent (`POST /agent/v1/core/activate`, `POST /agent/v1/core/stop`);
+   - multi-core `CoreManager` abstraction (`core_type`: `none`, `xray`, or `haproxy` for L4 SNI/TCP passthrough relays) with optional `LiveUserSyncer` and `TrafficCollector` interfaces:
      - **`XrayManager` (`core_type: "xray"`):** writes candidate config to a `0600`/`0640` temp file -> validates via `xray run -test -c <tmp>` -> atomic swap + restart -> gRPC readiness check -> automatic rollback to `xray-last-good.json` (or `last-good.json` when `xray_last_good_path` is unset) on failure; live user management and traffic stats via local **Xray gRPC API** (`127.0.0.1:10085`, `HandlerService` + `StatsService`);
      - **`HAProxyManager` (`core_type: "haproxy"`):** dry-run validates candidate in a `0600` temp file (`haproxy -c -f <tmp>`, always deleted) -> refuses symlinks -> backs up active config to `last-good.cfg` -> atomically writes `/etc/haproxy/haproxy.cfg` (`0640`) -> graceful `systemctl reload <service>` when active (else `systemctl restart <service>`) -> immediate rollback to `last-good.cfg` + reload/restart on failure; inspects version (`haproxy -v`), `systemctl is-active`, and `InvocationID`/`MainPID` to detect external restarts;
-   - host telemetry directly from `/proc` and `/sys` (CPU %, RAM total/used/avail, Network Rx/Tx bytes & rates, Disk usage, LoadAvg, Uptime);
+   - **unprivileged Xray binary installer (`CoreInstaller`):** stores installed versions under `cores_dir` (`/var/lib/waygate-agent/cores/xray/versions/<version>/xray`, `0750`) with atomic `/var/lib/waygate-agent/cores/xray/current` and `previous` symlinks (no `root`, `apt`/`dnf`, or `setcap`; `xray.service` binds `:443` via `AmbientCapabilities=CAP_NET_BIND_SERVICE` in systemd). Supports two delivery modes:
+     - **`direct`:** the agent downloads the release directly from an allowlisted HTTPS URL (`https://github.com/XTLS/Xray-core/releases/download/...`, SSRF-safe dialer, TLS >= 1.2, max 5 redirects, 64 MiB limit);
+     - **`proxy_via_cp`:** `waygated` downloads and SHA-256 verifies the artifact into a `0600` temp file (inside a `0700` temp directory with guaranteed cleanup) via an SSRF-safe HTTPS client and streams the verified payload to the agent over mTLS (`POST /agent/v1/core/install/upload`), enabling updates on isolated nodes without direct GitHub access;
+     - the agent pipeline runs fail-closed and asynchronously (`202 Accepted` + polling `GET /agent/v1/core/install/status`): constant-time `SHA-256` verification -> safe `.zip` extraction with ZipSlip protection and a 128 MiB limit -> pre-swap `xray version` and `xray run -test` -> locked atomic `current`/`previous` swap -> service restart and readiness check with automatic rollback to `previous` (or backup on `reinstall: true`) on failure;
+   - host telemetry directly from `/proc` and `/sys` (CPU %, RAM total/used/avail, Network Rx/Tx bytes & rates, Disk usage, LoadAvg, Uptime), independent of an active core;
    - on-demand isolated outbound probes (`POST /agent/v1/probe/upstream`, temporary isolated `xray` process on a local SOCKS port -> HTTP probe URL -> RTT & egress IP) and inter-node transit probes (`POST /agent/v1/probe/transit`) without mutating live configs.
 
 ```text
@@ -42,34 +47,34 @@ Waygate ships as **two static Linux binaries** (`CGO_ENABLED=0`, `amd64` and `ar
                                               ├─ gateway (external_gateways)
                                               └─ blackhole (blocked, not published)
 
-  WireGuard wg0 (management plane only):
-  waygated ◄── mTLS (:9223) ──► waygate-agent ◄── gRPC (127.0.0.1:10085) ──► xray
-  Operator ◄── SSH tunnel / wg0 ──► waygated Admin UI (127.0.0.1:8090)
+  Management plane (mTLS / HTTP):
+  waygated ◄── mTLS (:9223, wg0 / IP / DNS) ──► waygate-agent ◄── gRPC (127.0.0.1:10085, loopback only) ──► xray
+  Operator ◄── SSH tunnel / wg0 / reverse proxy ──► waygated Admin UI (default 127.0.0.1:8090)
 ```
 
 ---
 
 ## 2. Security & Authentication
 
-### 2.1. Admin/UI Access (`127.0.0.1:8090` / `wg0`)
+### 2.1. Admin/UI Access (default `127.0.0.1:8090`)
 - **Passwords:** Argon2id (`time=3, memory=64 MiB, threads=2, keyLen=32`, cryptographically random 16-byte salt). Zero default passwords — initial admin accounts are created explicitly via `waygated admin init` (or `waygated admin reset-password`).
-- **Sessions:** random 32-byte token in an `HttpOnly; SameSite=Strict; Path=/` cookie (`Secure` on HTTPS / trusted proxy header); SQLite stores only `SHA-256(token)` + `expires_at` + `last_seen_at` + `user_agent`.
+- **Sessions:** random 32-byte token in an `HttpOnly; SameSite=Strict; Path=/` cookie (`Secure` on direct HTTPS or when `trust_proxy_client` is enabled from a peer matching `trusted_proxies`, default `["127.0.0.0/8", "::1/128"]`, with `X-Forwarded-Proto: https`); SQLite stores only `SHA-256(token)` + `expires_at` + `last_seen_at` + `user_agent`.
 - **CSRF:** mandatory `Origin`/`Sec-Fetch-Site` validation + `X-Waygate-CSRF` header (matching per-session token) on all unsafe HTTP methods (`POST`, `PUT`, `PATCH`, `DELETE`).
 - **Rate limiting:** bounded sliding-window rate limits on `/api/v1/auth/login`, `/api/v1/auth/totp`, and sensitive operational routes.
 - **TOTP 2FA (RFC 6238):** optional in-UI activation (secret encrypted in DB with `master.key`, QR provisioning + single-use recovery codes).
 - **Audit log:** all mutating actions (login, user/subscription CRUD, gateway and chain updates, IP rotation, alert edits) are recorded in `audit_log` without secret values.
 
 ### 2.2. mTLS Between `waygated` and `waygate-agent`
-- `waygated pki init` creates an internal ECDSA P-256 CA (`0600`) and client certificate for `waygated`; `waygated pki issue-node` and `waygated pki rotate-node` issue/rotate per-node server certificates (SAN: `wg0`/loopback IP and/or node DNS name); `waygated pki status` audits expiry and SANs.
+- `waygated pki init` creates an internal ECDSA P-256 CA (`0600`) and client certificate for `waygated`; `waygated pki issue-node` and `waygated pki rotate-node` issue/rotate per-node server certificates (SAN: private/public IP and/or node DNS name); `waygated pki status` audits expiry and SANs.
 - Both `waygated` and `waygate-agent` hot-reload mTLS certificates and CA on `SIGHUP` without dropping listeners.
 - The agent enforces `tls.RequireAndVerifyClientCert`, validates client CN/SAN (`waygated`), and requires TLS 1.3.
 - Configs and private keys use `0600` permissions (or `0640` in `0750` directories for Xray configs with `xray_group_readable: true` and `/etc/haproxy/haproxy.cfg` on HAProxy nodes) inside `0700`/`0750` directories while refusing symlinks.
-- **Systemd & narrow Polkit rule for `xray.service` and `haproxy.service`:** preserving full unit hardening (`NoNewPrivileges=yes`, `RestrictSUIDSGID=yes`, no `sudo`), the agent receives a narrow Polkit rule on `org.freedesktop.systemd1.manage-units` permitting `subject.user == "waygate-agent"` to invoke only `start`, `stop`, `restart`, and `reload` exclusively for `xray.service` and `haproxy.service` (`stop` is required for dynamic core switching and stopping the active core). On HAProxy nodes, systemd configuration also grants write access to `/etc/haproxy` (`0750`, `haproxy.cfg` `0640`) via `ReadWritePaths=/etc/haproxy /var/lib/waygate-agent` and group membership (`haproxy`).
+- **Systemd & narrow Polkit rule for `xray.service` and `haproxy.service`:** preserving full unit hardening (`NoNewPrivileges=yes`, `RestrictSUIDSGID=yes`, no `sudo` or `root`), the agent receives a narrow Polkit rule on `org.freedesktop.systemd1.manage-units` permitting `subject.user == "waygate-agent"` to invoke only `start`, `stop`, `restart`, and `reload` exclusively for `xray.service` and `haproxy.service` (`stop` is required for dynamic core switching and stopping the active core). For agent-managed Xray binaries, `xray.service` runs `ExecStart=/var/lib/waygate-agent/cores/xray/current run -c /etc/xray/config.json`, has group read/traverse access to the `0750` `/var/lib/waygate-agent/cores/xray` directory, and sets `AmbientCapabilities=CAP_NET_BIND_SERVICE` + `CapabilityBoundingSet=CAP_NET_BIND_SERVICE` instead of `setcap` on the binary. On HAProxy nodes, systemd configuration also grants write access to `/etc/haproxy` (`0750`, `haproxy.cfg` `0640`) via `ReadWritePaths=/etc/haproxy /var/lib/waygate-agent` and group membership (`haproxy`).
 
-### 2.3. Subscription Listener Isolation (`127.0.0.1:8091`)
+### 2.3. Subscription Listener Isolation (default `127.0.0.1:8091`)
 - Exposes **only** `GET`/`HEAD /<prefix>/<sub_token>` (where `<prefix>` is `sub_prefix`) and `GET`/`HEAD /healthz`.
 - `sub_token` is a cryptographically random 128-bit URL-safe identifier (independent of VLESS UUID and rotatable independently).
-- Enforces per-IP rate limiting (honoring `trust_proxy_client` only from loopback), forbids all mutations and admin routes, and suppresses internal error details.
+- Enforces per-IP rate limiting (honoring `trust_proxy_client` only from peers matching `trusted_proxies` CIDRs, default `["127.0.0.0/8", "::1/128"]`), forbids all mutations and admin routes, and suppresses internal error details.
 
 ---
 
@@ -116,6 +121,9 @@ All requests run over mTLS HTTPS (`/agent/v1/...`), JSON with `DisallowUnknownFi
 | `POST /agent/v1/core/restart` | Controlled restart/reload of the active core (`{"graceful_reload": true\|false}`) |
 | `POST /agent/v1/core/activate` | Dynamic core switching (`none` <-> `xray` <-> `haproxy`) persisted to agent state |
 | `POST /agent/v1/core/stop` | Stop the active core and transition to `none` |
+| `POST /agent/v1/core/install` | Start asynchronous Xray binary install/reinstall from an allowlisted HTTPS URL (`202 Accepted` + `job_id`, SHA-256, `run -test`, atomic `cores/xray/current` swap + rollback) |
+| `POST /agent/v1/core/install/upload` | Streaming mTLS upload of an Xray artifact (`application/octet-stream`, `<= 64 MiB`, `X-Waygate-Core-*` headers) for `proxy_via_cp` delivery |
+| `GET /agent/v1/core/install/status` | Status and progress of the current/last Xray binary installation (`idle` ... `succeeded` / `rolled_back` / `failed`) |
 | `PUT /agent/v1/xray/config` | Legacy Xray route proxying to `XrayManager` when `core_type == "xray"`, returning `409 Conflict` (`core_type_mismatch`) otherwise |
 | `POST /agent/v1/xray/users/sync` | Live user diff across inbound tags via Xray gRPC `HandlerService` (`AddUser` / `RemoveUser`); returns `409 Conflict` on non-Xray nodes |
 | `POST /agent/v1/probe/upstream` | Isolated candidate outbound probe via temporary Xray process (timeout <= 10s) -> `{ok, rtt_ms, egress_ip, error}` |

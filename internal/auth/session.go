@@ -85,8 +85,8 @@ type CookieOptions struct {
 	SecurePolicy string
 	// TrustProxy enables inspecting X-Forwarded-Proto when RemoteAddr matches TrustedProxies.
 	TrustProxy bool
-	// TrustedProxies overrides the default loopback CIDR prefixes (127.0.0.0/8, ::1/128)
-	// when non-nil. An explicit non-nil empty slice trusts no proxy peers.
+	// TrustedProxies restricts which immediate peer IPs are trusted when TrustProxy is true.
+	// Nil defaults to loopback (127.0.0.0/8, ::1/128); an explicit non-nil empty slice trusts no peer.
 	TrustedProxies []netip.Prefix
 }
 
@@ -105,8 +105,8 @@ func HashToken(token string) string {
 }
 
 // IsSecureRequest reports whether the incoming request arrived over HTTPS directly
-// or, when trustProxy is true and RemoteAddr matches trustedProxies (defaulting to
-// loopback 127.0.0.0/8 and ::1/128 when omitted/nil), via a reverse proxy
+// or, when trustProxy is true and RemoteAddr belongs to trustedProxies (defaulting
+// to loopback 127.0.0.0/8 and ::1/128 when omitted/nil), via a reverse proxy
 // advertising X-Forwarded-Proto: https. Only the rightmost comma-separated token
 // from the last X-Forwarded-Proto header entry is inspected to prevent client spoofing.
 func IsSecureRequest(r *http.Request, trustProxy bool, trustedProxies ...netip.Prefix) bool {
@@ -141,11 +141,7 @@ func ResolveSecureCookie(r *http.Request, opts CookieOptions) bool {
 	case SecureCookiesNever:
 		return false
 	default:
-		trustProxy := opts.TrustProxy
-		if opts.TrustedProxies != nil && len(opts.TrustedProxies) == 0 {
-			trustProxy = false
-		}
-		return IsSecureRequest(r, trustProxy, opts.TrustedProxies...)
+		return IsSecureRequest(r, opts.TrustProxy, opts.TrustedProxies...)
 	}
 }
 

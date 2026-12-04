@@ -44,6 +44,8 @@ type NodeController interface {
 	ResetNodeConfig(ctx context.Context, nodeID int64, apply bool) (*clustersync.NodeConfigApplyResult, error)
 	ProbeAgent(ctx context.Context, agentAddr string) (*clustersync.AgentProbeResult, error)
 	SwitchNodeCore(ctx context.Context, nodeID int64, targetCoreType string) (*clustersync.CoreSwitchResult, error)
+	InstallNodeCore(ctx context.Context, nodeID int64, req clustersync.CoreInstallRequest) (*clustersync.CoreInstallResult, error)
+	GetNodeCoreInstallStatus(ctx context.Context, nodeID int64) (*proto.InstallCoreStatusResponse, error)
 }
 
 // UpdateGatewayRequest carries optional mutable fields for GatewayService.UpdateGateway.
@@ -266,8 +268,8 @@ type Config struct {
 	Cipher           auth.Cipher
 	RateLimiter      *auth.RateLimiter
 	TrustProxyClient bool
-	// TrustedProxies overrides the default loopback CIDR prefixes (127.0.0.0/8, ::1/128)
-	// when TrustProxyClient is true. A non-nil empty slice trusts no proxy peers.
+	// TrustedProxies restricts which peer CIDRs are trusted when TrustProxyClient is true.
+	// Nil defaults to loopback (127.0.0.0/8, ::1/128); an explicit non-nil empty slice trusts no peer.
 	TrustedProxies []netip.Prefix
 	// SecureCookies controls cookie Secure flag policy: "auto" (default), "always", or "never".
 	SecureCookies string

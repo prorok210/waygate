@@ -7,11 +7,11 @@ import {
 } from './addNode.schema';
 
 describe('addNode.schema', () => {
-  it('validates node name, RFC1918/ULA agent_addr, strict ports, short_id, external reality_dest, and metadata', () => {
+  it('validates node name, agent_addr, strict ports, short_id, external reality_dest, and metadata', () => {
     const bad = addNodeFormSchema.safeParse({
       ...ADD_NODE_DEFAULT_VALUES,
       name: 'bad node!',
-      agentAddr: '198.51.100.10:9223',
+      agentAddr: '0.0.0.0:9223',
       directPort: '1e3',
       transitPort: '0',
       coverTlsPort: '70000',
@@ -25,7 +25,7 @@ describe('addNode.schema', () => {
     if (!bad.success) {
       const byField = Object.fromEntries(bad.error.issues.map((i) => [i.path[0], i.message]));
       expect(byField.name).toMatch(/only contain letters/i);
-      expect(byField.agentAddr).toMatch(/must be loopback.*or RFC 1918/i);
+      expect(byField.agentAddr).toMatch(/cannot be wildcard/i);
       expect(byField.directPort).toBe('Direct Port must be a whole integer between 1 and 65535.');
       expect(byField.transitPort).toBe('Transit Port must be a whole integer between 1 and 65535.');
       expect(byField.coverTlsPort).toBe('Cover TLS Port must be a whole integer between 1 and 65535.');

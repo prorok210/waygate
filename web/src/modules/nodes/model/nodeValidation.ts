@@ -119,12 +119,11 @@ function parseIPv4Octets(ip: string): [number, number, number, number] | null {
   return [nums[0]!, nums[1]!, nums[2]!, nums[3]!];
 }
 
-function isPrivateOrLoopbackIPv4(octets: [number, number, number, number]): boolean {
-  const [a, b] = octets;
-  if (a === 127) return true;
-  if (a === 10) return true;
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 192 && b === 168) return true;
+function isForbiddenAgentIPv4(octets: [number, number, number, number]): boolean {
+  const [a, b, c, d] = octets;
+  if (a === 0 && b === 0 && c === 0 && d === 0) return true; // unspecified 0.0.0.0
+  if (a === 169 && b === 254) return true; // link-local 169.254.0.0/16
+  if (a >= 224 && a <= 239) return true; // multicast 224.0.0.0/4
   return false;
 }
 
@@ -144,26 +143,83 @@ function isValidIPv6Syntax(ip: string): boolean {
   return left.length + right.length < 8;
 }
 
-function isLoopbackOrUlaIPv6(ip: string): boolean {
-  const lower = ip.toLowerCase();
-  if (lower === '::1' || lower === '0:0:0:0:0:0:0:1') return true;
-  const firstGroup = lower.split(':')[0] ?? '';
-  if (firstGroup.length >= 2) {
-    const padded = firstGroup.padStart(4, '0');
-    const firstByte = Number.parseInt(padded.slice(0, 2), 16);
-    if (firstByte === 0xfc || firstByte === 0xfd) return true;
+function expandIPv6Groups(ip: string): number[] | null {
+  if (!isValidIPv6Syntax(ip)) return null;
+  const halves = ip.split('::');
+  const left = halves[0] ? halves[0].split(':').map((g) => Number.parseInt(g, 16)) : [];
+  const right = halves[1] ? halves[1].split(':').map((g) => Number.parseInt(g, 16)) : [];
+  if (halves.length === 1) {
+    return left.length === 8 ? left : null;
   }
+  const missing = 8 - (left.length + right.length);
+  if (missing < 1) return null;
+  return [...left, ...Array<number>(missing).fill(0), ...right];
+}
+
+function isForbiddenAgentIPv6(ip: string): boolean {
+  const groups = expandIPv6Groups(ip);
+  if (!groups) return true;
+  if (groups.every((g) => g === 0)) return true; // unspecified ::
+  if (
+    groups[0] === 0 &&
+    groups[1] === 0 &&
+    groups[2] === 0 &&
+    groups[3] === 0 &&
+    groups[4] === 0 &&
+    groups[5] === 0xffff
+  ) {
+    return true; // IPv4-mapped IPv6 ::ffff:0:0/96
+  }
+  const first = groups[0]!;
+  if ((first & 0xffc0) === 0xfe80) return true; // link-local fe80::/10
+  if ((first & 0xff00) === 0xff00) return true; // multicast ff00::/8
   return false;
 }
 
+function isNumericHostnameToken(label: string): boolean {
+  return /^(?:\d+|0[xX][0-9a-fA-F]+|0[oO][0-7]+|0[bB][01]+)$/.test(label);
+}
+
+function isValidAgentDNSName(host: string): boolean {
+  if (!host || host.length > 253) return false;
+  if (host.startsWith('.') || host.endsWith('.')) return false;
+  const labels = host.split('.');
+  let allNumeric = true;
+  for (const label of labels) {
+    if (!label || label.length > 63) return false;
+    if (label.startsWith('-') || label.endsWith('-')) return false;
+    if (!/^[a-zA-Z0-9-]+$/.test(label)) return false;
+    if (!isNumericHostnameToken(label)) {
+      allNumeric = false;
+    }
+  }
+  if (allNumeric) return false;
+  const last = labels[labels.length - 1]!;
+  if (isNumericHostnameToken(last) || !/[a-zA-Z]/.test(last)) return false;
+  return true;
+}
+
 export function validateAgentAddr(value: string): string | null {
+  if (hasStrictControlChars(value)) {
+    return 'Agent address must not contain control characters.';
+  }
   const trimmed = value.trim();
   if (!trimmed) return 'Agent address is required.';
-  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)) {
-    return 'Enter raw ip:port without an http:// or https:// scheme.';
+  if (/\s/.test(trimmed)) {
+    return 'Agent address must not contain spaces or control characters.';
   }
-  if (trimmed.includes('/') || trimmed.includes('?') || trimmed.includes('#') || trimmed.includes('%')) {
-    return 'Agent address must not contain paths, queries, or zone IDs.';
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)) {
+    return 'Enter raw host:port without an http:// or https:// scheme.';
+  }
+  if (
+    trimmed.includes('/') ||
+    trimmed.includes('\\') ||
+    trimmed.includes('?') ||
+    trimmed.includes('#') ||
+    trimmed.includes('@') ||
+    trimmed.includes('%')
+  ) {
+    return 'Agent address must not contain paths, queries, credentials, or zone IDs.';
   }
 
   let host = '';
@@ -182,22 +238,23 @@ export function validateAgentAddr(value: string): string | null {
     if (!isValidIPv6Syntax(host)) {
       return 'Invalid IPv6 address literal.';
     }
-    if (!isLoopbackOrUlaIPv6(host)) {
-      return 'Agent IPv6 address must be loopback (::1) or ULA (fc00::/7).';
+    if (isForbiddenAgentIPv6(host)) {
+      return 'Agent IPv6 address cannot be wildcard (::), IPv4-mapped, link-local, or multicast.';
     }
   } else {
     const colonIdx = trimmed.indexOf(':');
     if (colonIdx <= 0 || trimmed.indexOf(':', colonIdx + 1) !== -1) {
-      return 'Use ip:port syntax (e.g. 10.250.0.11:9223 or [fd00:db8::1]:9223).';
+      return 'Use host:port syntax (e.g. 10.250.0.11:9223, 198.51.100.10:9223, or exit.example.com:9223).';
     }
     host = trimmed.slice(0, colonIdx);
     portStr = trimmed.slice(colonIdx + 1);
     const octets = parseIPv4Octets(host);
-    if (!octets) {
-      return 'Agent address must be a literal IPv4 or [IPv6]:port (hostnames are not allowed).';
-    }
-    if (!isPrivateOrLoopbackIPv4(octets)) {
-      return 'Agent IPv4 address must be loopback (127.0.0.0/8) or RFC 1918 (10/8, 172.16/12, 192.168/16).';
+    if (octets) {
+      if (isForbiddenAgentIPv4(octets)) {
+        return 'Agent IPv4 address cannot be wildcard (0.0.0.0), link-local, or multicast.';
+      }
+    } else if (!isValidAgentDNSName(host)) {
+      return 'Agent host must be a valid IPv4/IPv6 address or RFC 1123 DNS hostname.';
     }
   }
 

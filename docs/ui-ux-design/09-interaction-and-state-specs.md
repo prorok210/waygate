@@ -127,7 +127,7 @@ Centralized response handling across all 71 `/api/v1/*` routes ensures consisten
 Every validated `FormField` validates early client-side (inside `12px`-radius `#0D0D14` wells with `aria-invalid="true"` + `aria-describedby` inline error `#F87171`) and maps server `400 bad_request` responses back to the offending field plus a top summary `InlineAlertBanner` when cross-field rules apply:
 
 1. **Weak Admin Password (`S15`, `S16`):** Password `< 12` bytes, `> 1024` bytes, whitespace-only, or common weak pattern → inline error beneath field: `"Password must be 12–1024 characters and avoid common weak sequences."`
-2. **`agent_addr` Public IP SSRF Rejection (`S04`, `S05`):** Entering `https://198.51.100.20:9223` or `http://10.250.0.11:9223` → inline error: `"Agent address must use https:// with a loopback, RFC 1918 private (e.g., 10.250.0.11), or ULA address — public IPs, paths, and query strings are rejected."`
+2. **`agent_addr` Validation Rejection (`S04`, `S05`):** Entering a URL scheme (`https://198.51.100.20:9223`, `http://10.250.0.11:9223`), wildcard (`0.0.0.0:9223`, `[::]:9223`), link-local/multicast/IPv4-mapped/dotted-IPv6 literal, or numeric/radix IP obfuscation → inline error rejecting schemes, paths, or forbidden hosts. Canonical private/public IPv4, `[IPv6]`, and RFC 1123 DNS `host:port` values (verified against the agent mTLS certificate SAN) are accepted.
 3. **Gateway SSRF Private IP Rejection (`S07`):** Pasting a `vless://` or WireGuard config pointing to `127.0.0.1`, `10.250.0.11`, `100.64.0.1`, `fd00:db8::1`, or `host.internal`, or containing `dialerProxy` → inline error below `Raw Config`: `"External gateway rejected: target resolves to a private/loopback/reserved network or contains forbidden nested proxy keys."`
 4. **Provider Metadata Secret-Key Guard (`S04`, `S05`):** Entering `api_token`, `token`, `secret`, `password`, or `private_key` in `ip_provider_meta` / `dns_provider_meta` → inline error: `"Secret keys (api_token, secret, password, private_key) cannot be stored in node metadata. Configure credentials in Providers instead."`
 5. **Chain Graph & HAProxy Placement Rules (`S06c`):**
@@ -222,7 +222,7 @@ Operators must never silently lose raw config edits or misinterpret a DB-saved d
    - **Own-Session vs. Other-Sessions Revocation (`S15?tab=sessions`):** `/auth/sessions` strictly scopes to the signed-in admin; `Revoke` (`DELETE /auth/sessions/{id}`) and `Revoke All Other Sessions` (`POST /auth/sessions/revoke-others`) preserve the `current: true` session.
    - **Sign Out (`AppShell`):** `POST /api/v1/auth/logout` closes SSE, wipes in-memory `csrf_token` and cached stores, and redirects to `S01`.
 3. **Isolated Public Subscription Context (`sub_listen`, `P01`):**
-   - Served on separate listener (`127.0.0.1:8091`) with zero `/api/*` routes, zero shared session cookies, and strict CSP (`X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`).
+   - Served on separate `sub_listen` listener (default `127.0.0.1:8091`) with zero `/api/*` routes, zero shared session cookies, and strict CSP (`X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`).
    - **Active (`is_active: true`):** Renders full status, quota, `sub_url`, `#FFFFFF`-backed QR, and `enabled_apps` deep links.
    - **Inactive (`expired` | `limited` | `disabled`):** `?format=html` / `?format=json` returns `200` with `is_active: false` and zero endpoints/deep links; machine formats (`?format=vless|singbox|clash|xray|xray-json`) return `403 subscription_unavailable`.
 

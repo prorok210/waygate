@@ -74,6 +74,10 @@ func New(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	trustedProxies, err := normalizeTrustedProxies(cfg.TrustedProxies)
+	if err != nil {
+		return nil, err
+	}
 
 	nowFn := cfg.Now
 	if nowFn == nil {
@@ -106,14 +110,12 @@ func New(cfg Config) (*Server, error) {
 		sseHub = NewSSEHub(SSEHubConfig{Now: nowFn})
 	}
 
-	trustProxyClient, trustedProxies := resolveTrustedProxyPolicy(cfg)
-
 	s := &Server{
 		store:              cfg.Store,
 		auth:               authMgr,
 		cipher:             cfg.Cipher,
 		rateLimiter:        rl,
-		trustProxyClient:   trustProxyClient,
+		trustProxyClient:   cfg.TrustProxyClient,
 		trustedProxies:     trustedProxies,
 		secureCookies:      secureCookies,
 		nodes:              cfg.Nodes,
@@ -147,14 +149,18 @@ func New(cfg Config) (*Server, error) {
 	return s, nil
 }
 
-func resolveTrustedProxyPolicy(cfg Config) (bool, []netip.Prefix) {
-	if cfg.TrustedProxies == nil {
-		return cfg.TrustProxyClient, nil
+func normalizeTrustedProxies(prefixes []netip.Prefix) ([]netip.Prefix, error) {
+	if prefixes == nil {
+		return nil, nil
 	}
-	if len(cfg.TrustedProxies) == 0 {
-		return false, []netip.Prefix{}
+	cp := make([]netip.Prefix, 0, len(prefixes))
+	for _, pfx := range prefixes {
+		if !pfx.IsValid() || pfx.Bits() == 0 || pfx.Addr().Zone() != "" || pfx.Addr().Is4In6() || pfx != pfx.Masked() {
+			return nil, errors.New("server: trusted_proxies must contain valid canonical non-/0 IPv4 or IPv6 CIDRs")
+		}
+		cp = append(cp, pfx)
 	}
-	return cfg.TrustProxyClient, append([]netip.Prefix(nil), cfg.TrustedProxies...)
+	return cp, nil
 }
 
 func (s *Server) effectiveLogger() *slog.Logger {
@@ -338,6 +344,8 @@ func (s *Server) registerClusterRoutes(m *http.ServeMux) {
 	m.HandleFunc("/api/v1/nodes/reality-keygen", s.routeNodesRealityKeygen)
 	m.HandleFunc("/api/v1/nodes/{id}", s.routeNodeByID)
 	m.HandleFunc("/api/v1/nodes/{id}/core/switch", s.routeNodeCoreSwitch)
+	m.HandleFunc("/api/v1/nodes/{id}/core/install", s.routeNodeCoreInstall)
+	m.HandleFunc("/api/v1/nodes/{id}/core/install/status", s.routeNodeCoreInstallStatus)
 	m.HandleFunc("/api/v1/nodes/{id}/hostinfo", s.routeNodeHostInfo)
 	m.HandleFunc("/api/v1/nodes/{id}/detail", s.routeNodeDetail)
 	m.HandleFunc("/api/v1/nodes/{id}/config", s.routeNodeConfig)

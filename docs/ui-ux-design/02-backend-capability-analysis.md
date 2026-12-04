@@ -9,15 +9,15 @@ This analysis synthesizes the `waygate` backend implementation (`cmd/waygated`, 
 ### 1.1 Dual HTTP Listeners & Agent mTLS Plane
 - **Admin / UI Listener (`admin_listen`, default `127.0.0.1:8090`)**:
   - Serves **71 distinct `/api/v1/*` route patterns** (95 HTTP method+path operations), an `/api/*` JSON `404` catch-all (`{"code":"not_found","error":"endpoint not found"}`), and a non-`/api/` fallback handler for the bundled SPA.
-  - Startup listener validation fails closed if bound to a non-private/non-loopback/non-ULA IP.
+  - Defaults to loopback `127.0.0.1:8090` (never binds publicly by default); startup listener validation permits explicit `:port`, `0.0.0.0:port`, `[::]:port`, and any valid literal private/public IPv4/IPv6 with strict port `1..65535` while failing closed on malformed/control-char/hostname/link-local/multicast inputs and `admin_listen`/`sub_listen` port collisions. When `trust_proxy_client` is enabled, `X-Forwarded-Proto`/`X-Real-IP`/`X-Forwarded-For` are honored only from peers matching configured `trusted_proxies` CIDRs (default `["127.0.0.0/8", "::1/128"]`).
   - Server timeouts: `ReadHeaderTimeout=10s`, `ReadTimeout=30s`, `WriteTimeout=60s`, `IdleTimeout=120s`, `MaxHeaderBytes=64 KiB`. (`GET /api/v1/events/stream` clears the HTTP write deadline per request via `http.NewResponseController`.)
 - **Subscription Listener (`sub_listen`, default `127.0.0.1:8091`)**:
   - Strictly isolated `http.ServeMux` exposing **only** `GET/HEAD /healthz` and `GET/HEAD /<sub_prefix>/<sub_token>`.
   - Server-renders the HTML subscriber portal (`P01`) directly via Go `html/template` (`internal/sub/handler.go`, `internal/sub/html.go`); `P01` is outside the admin SPA (`web/`).
   - Contains zero `/api/*` or administrative handlers.
-  - Rate-limited per IP (`60/min`, burst `40`, max `8192` buckets).
-- **Node Agent Plane (`waygate-agent`, default `:9223`)**:
-  - Exposes **11 `/agent/v1/*` URL paths** (**12 HTTP method+path operations**, as `/agent/v1/core/config` accepts both `GET` and `PUT`) strictly over **mTLS (TLS 1.3 minimum)** signed by the cluster CA (`pki_dir/ca.crt`).
+  - Rate-limited per IP (`60/min`, burst `40`, max `8192` buckets, respecting `trusted_proxies` when `trust_proxy_client` is enabled).
+- **Node Agent Plane (`waygate-agent`, default `127.0.0.1:9223`)**:
+  - Exposes **11 `/agent/v1/*` URL paths** (**12 HTTP method+path operations**, as `/agent/v1/core/config` accepts both `GET` and `PUT`) strictly over **mTLS (TLS 1.3 minimum)** signed by the cluster CA (`pki_dir/ca.crt`), accepting wildcard or literal private/public binds while keeping Xray gRPC strictly loopback-only (`127.0.0.1:10085`).
   - `waygated` reloads mTLS PKI on `SIGHUP`.
   - Agents are never called directly by the browser; all diagnostics, config pushes, probes, and restarts flow through `waygated`.
 

@@ -243,9 +243,9 @@ func isDefaultSchemePort(scheme, port string) bool {
 // (or to match an incoming request against configured mirror origins).
 // The scheme honors rightmost X-Forwarded-Proto strictly when trustProxy is enabled
 // and the immediate peer RemoteAddr matches trustedProxies (defaulting to loopback
-// when nil); X-Forwarded-Host is intentionally ignored to avoid client origin-spoofing
-// behind standard proxies that only set Host.
-func deriveRequestBaseURL(r *http.Request, trustProxy bool, trustedProxies []netip.Prefix) string {
+// 127.0.0.0/8 and ::1/128 when nil); X-Forwarded-Host is intentionally ignored to
+// avoid client origin-spoofing behind standard proxies that only set Host.
+func deriveRequestBaseURL(r *http.Request, trustProxy bool, trustedProxies ...netip.Prefix) string {
 	if r == nil {
 		return ""
 	}
@@ -256,7 +256,7 @@ func deriveRequestBaseURL(r *http.Request, trustProxy bool, trustedProxies []net
 	host := strings.TrimSpace(r.Host)
 
 	remoteIP := parseRemoteIP(r.RemoteAddr)
-	if trustProxy && isTrustedSubProxy(remoteIP, trustedProxies) {
+	if trustProxy && isTrustedProxyIP(remoteIP, trustedProxies) {
 		if proto := lastCSVToken(r.Header.Values("X-Forwarded-Proto")); proto != "" {
 			lowerProto := strings.ToLower(proto)
 			if lowerProto == "https" || lowerProto == "http" {
@@ -281,7 +281,7 @@ func deriveTrustedForwardedOrigin(r *http.Request, trustProxy bool, trustedProxi
 		return ""
 	}
 	remoteIP := parseRemoteIP(r.RemoteAddr)
-	if !isTrustedSubProxy(remoteIP, trustedProxies) {
+	if !isTrustedProxyIP(remoteIP, trustedProxies) {
 		return ""
 	}
 	xfh := lastCSVToken(r.Header.Values("X-Forwarded-Host"))
@@ -352,11 +352,12 @@ func WithRateLimit(maxPerMin, burst int) Option {
 }
 
 // WithTrustProxy enables trusting rightmost proxy headers ONLY when the immediate
-// peer RemoteAddr matches trustedProxies (defaulting to loopback 127.0.0.0/8 and
-// ::1/128 unless overridden via WithTrustedProxies): X-Real-IP (preferred) or
-// rightmost untrusted X-Forwarded-For for rate-limiting, and rightmost
-// X-Forwarded-Proto for request scheme detection.
-// Defaults to false so untrusted callers cannot spoof client IPs or schemes.
+// peer RemoteAddr matches the configured trustedProxies CIDRs (defaulting to
+// loopback 127.0.0.0/8 and ::1/128): X-Real-IP (preferred) or rightmost untrusted
+// X-Forwarded-For for rate-limiting, and rightmost X-Forwarded-Proto for request
+// scheme detection when SubBaseURL is unset (the host is taken from the HTTP Host
+// header; X-Forwarded-Host is only used for allowlisted mirror matching). Defaults
+// to false so untrusted callers cannot spoof client IPs or schemes.
 func WithTrustProxy(trust bool) Option {
 	return func(cfg *handlerConfig) error {
 		cfg.trustProxy = trust
@@ -364,10 +365,9 @@ func WithTrustProxy(trust bool) Option {
 	}
 }
 
-// WithTrustedProxies configures CIDR prefixes allowed to supply X-Real-IP,
-// X-Forwarded-For, and X-Forwarded-Proto when WithTrustProxy(true) is enabled.
-// Passing nil preserves the safe loopback default (127.0.0.0/8, ::1/128);
-// passing an explicit non-nil empty slice trusts no proxy peers fail-closed.
+// WithTrustedProxies restricts which immediate peer IPs are trusted when
+// WithTrustProxy(true) is enabled. A nil slice defaults to loopback
+// (127.0.0.0/8, ::1/128); an explicit non-nil empty slice trusts no proxy peer.
 func WithTrustedProxies(prefixes []netip.Prefix) Option {
 	return func(cfg *handlerConfig) error {
 		if prefixes == nil {
@@ -376,10 +376,10 @@ func WithTrustedProxies(prefixes []netip.Prefix) Option {
 		}
 		cp := make([]netip.Prefix, 0, len(prefixes))
 		for _, pfx := range prefixes {
-			if !pfx.IsValid() || pfx.Addr().Zone() != "" {
-				return errors.New("trusted proxy prefix is invalid")
+			if !pfx.IsValid() || pfx.Bits() == 0 || pfx.Addr().Zone() != "" || pfx.Addr().Is4In6() || pfx != pfx.Masked() {
+				return errors.New("trusted proxy prefix must be a valid canonical non-/0 IPv4 or IPv6 CIDR")
 			}
-			cp = append(cp, pfx.Masked())
+			cp = append(cp, pfx)
 		}
 		cfg.trustedProxies = cp
 		return nil
@@ -587,7 +587,7 @@ func (h *subHandler) prepareProfileCopy(
 	if len(profile.MirrorURLs) > 0 {
 		profileCopy.MirrorURLs = append([]string(nil), profile.MirrorURLs...)
 	}
-	reqBase := deriveRequestBaseURL(r, h.trustProxy, h.trustedProxies)
+	reqBase := deriveRequestBaseURL(r, h.trustProxy, h.trustedProxies...)
 	if profileCopy.SubscriptionURL == "" {
 		effectiveBase := runtimeCfg.baseURL
 		if effectiveBase == "" {
@@ -713,7 +713,7 @@ func (h *subHandler) allowRequest(w http.ResponseWriter, r *http.Request) bool {
 	if h.limiter == nil {
 		return true
 	}
-	key := clientRateKey(r, h.trustProxy, h.trustedProxies)
+	key := clientRateKey(r, h.trustProxy, h.trustedProxies...)
 	allowed, retryAfter := h.limiter.Allow(key)
 	if allowed {
 		return true

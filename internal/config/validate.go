@@ -54,50 +54,118 @@ func validateAgentTimeoutVsMetricsInterval(agentTimeoutSec, metricsIntervalSec i
 }
 
 type canonicalAddr struct {
-	ip   netip.Addr
-	port uint16
+	wildcardAll bool
+	ip          netip.Addr
+	port        uint16
 }
 
-// ValidateListenAddr enforces fail-closed listener binding: only literal loopback
-// (127.0.0.0/8, ::1) or RFC 1918 / ULA (fc00::/7) addresses with a valid TCP port
-// (1..65535) are permitted. Wildcards (0.0.0.0, ::), public IPs, CGNAT, link-local,
-// multicast, zoned IPs, and hostnames are strictly rejected.
+func (a canonicalAddr) conflictsWith(b canonicalAddr) bool {
+	if a.port != b.port {
+		return false
+	}
+	if a == b {
+		return true
+	}
+	// Dual-stack wildcards (:port and [::]:port) collide with any listener on the same port.
+	if a.wildcardAll || b.wildcardAll {
+		return true
+	}
+	// IPv4 wildcard (0.0.0.0:port) collides with any IPv4 address on the same port.
+	if a.ip.IsUnspecified() && a.ip.Is4() && b.ip.Is4() {
+		return true
+	}
+	if b.ip.IsUnspecified() && b.ip.Is4() && a.ip.Is4() {
+		return true
+	}
+	return false
+}
+
+// ValidateListenAddr validates a listener bind address fail-closed:
+// wildcard binds (:port, 0.0.0.0:port, [::]:port) and any valid literal IPv4/IPv6
+// address (loopback, RFC 1918, ULA, CGNAT, or public) with a strict TCP port
+// (1..65535) are permitted. Control characters, surrounding whitespace, malformed
+// ports, hostnames, zoned IPs, bracketed IPv4, link-local, and multicast addresses
+// are rejected.
 func ValidateListenAddr(addr string) error {
-	_, err := parsePrivateListenAddr(addr)
+	_, err := parseListenAddr(addr)
 	return err
 }
 
-func parsePrivateListenAddr(addr string) (canonicalAddr, error) {
+func parseListenAddr(addr string) (canonicalAddr, error) {
 	trimmed := strings.TrimSpace(addr)
-	if trimmed == "" || trimmed != addr || containsControl(trimmed) {
+	if trimmed == "" || trimmed != addr || containsControl(trimmed) || strings.ContainsAny(trimmed, " \t\r\n/\\@?#") {
 		return canonicalAddr{}, fmt.Errorf("%w: empty or malformed address", ErrInvalidListenAddr)
 	}
 	host, portStr, err := net.SplitHostPort(trimmed)
 	if err != nil {
-		return canonicalAddr{}, fmt.Errorf("%w: must be host:port", ErrInvalidListenAddr)
-	}
-	if host == "" {
-		return canonicalAddr{}, fmt.Errorf("%w: empty host (wildcard bind) is forbidden", ErrInvalidListenAddr)
+		return canonicalAddr{}, fmt.Errorf("%w: must be host:port or :port", ErrInvalidListenAddr)
 	}
 	port, err := parseStrictPort(portStr)
 	if err != nil {
 		return canonicalAddr{}, fmt.Errorf("%w: %w", ErrInvalidListenAddr, err)
 	}
+	if host == "" {
+		if strings.HasPrefix(trimmed, "[") {
+			return canonicalAddr{}, fmt.Errorf("%w: empty bracketed host is invalid", ErrInvalidListenAddr)
+		}
+		return canonicalAddr{wildcardAll: true, port: port}, nil
+	}
+	return parseListenHostIP(trimmed, host, port)
+}
+
+func parseListenHostIP(rawAddr, host string, port uint16) (canonicalAddr, error) {
 	ip, err := netip.ParseAddr(host)
 	if err != nil {
-		return canonicalAddr{}, fmt.Errorf("%w: host must be a literal IP address", ErrInvalidListenAddr)
+		return canonicalAddr{}, fmt.Errorf("%w: host must be a literal IP address or empty wildcard", ErrInvalidListenAddr)
 	}
 	if ip.Zone() != "" {
 		return canonicalAddr{}, fmt.Errorf("%w: zoned IP addresses are forbidden", ErrInvalidListenAddr)
 	}
-	unmapped := ip.Unmap()
-	if unmapped.IsUnspecified() {
-		return canonicalAddr{}, fmt.Errorf("%w: wildcard listen address is forbidden", ErrInvalidListenAddr)
+	if ip.Is4() && strings.HasPrefix(rawAddr, "[") {
+		return canonicalAddr{}, fmt.Errorf("%w: IPv4 address must not be bracketed", ErrInvalidListenAddr)
 	}
-	if !unmapped.IsLoopback() && !unmapped.IsPrivate() {
-		return canonicalAddr{}, fmt.Errorf("%w: listen IP must be loopback or RFC 1918 / ULA private address", ErrInvalidListenAddr)
+	unmapped := ip.Unmap()
+	if unmapped.IsMulticast() || unmapped.IsLinkLocalMulticast() || unmapped.IsInterfaceLocalMulticast() || unmapped.IsLinkLocalUnicast() {
+		return canonicalAddr{}, fmt.Errorf("%w: multicast and link-local listen addresses are forbidden", ErrInvalidListenAddr)
+	}
+	if unmapped.IsUnspecified() && unmapped.Is6() {
+		return canonicalAddr{wildcardAll: true, ip: unmapped, port: port}, nil
 	}
 	return canonicalAddr{ip: unmapped, port: port}, nil
+}
+
+// ParseTrustedProxies validates and parses a slice of CIDR strings into canonical
+// masked netip.Prefix entries. A nil input returns (nil, nil), whereas an explicit
+// non-nil empty slice returns a non-nil empty slice so callers can distinguish
+// "unset (use loopback default)" from "explicitly empty (trust no proxy)".
+func ParseTrustedProxies(cidrs []string) ([]netip.Prefix, error) {
+	if len(cidrs) > MaxTrustedProxies {
+		return nil, fmt.Errorf("%w: trusted_proxies must not exceed %d entries", ErrInvalidConfig, MaxTrustedProxies)
+	}
+	if cidrs == nil {
+		return nil, nil
+	}
+	prefixes := make([]netip.Prefix, 0, len(cidrs))
+	for _, raw := range cidrs {
+		if raw == "" || strings.TrimSpace(raw) != raw || containsControl(raw) {
+			return nil, fmt.Errorf("%w: trusted_proxies entry must be a non-empty CIDR without whitespace or control characters", ErrInvalidConfig)
+		}
+		pfx, err := netip.ParsePrefix(raw)
+		if err != nil || !pfx.IsValid() {
+			return nil, fmt.Errorf("%w: trusted_proxies entry %q is not a valid CIDR", ErrInvalidConfig, raw)
+		}
+		if pfx.Bits() == 0 {
+			return nil, fmt.Errorf("%w: trusted_proxies entry %q cannot be a /0 catch-all CIDR", ErrInvalidConfig, raw)
+		}
+		if pfx.Addr().Zone() != "" || pfx.Addr().Is4In6() {
+			return nil, fmt.Errorf("%w: trusted_proxies entry %q must be a canonical IPv4 or IPv6 CIDR without zone or IPv4-mapped form", ErrInvalidConfig, raw)
+		}
+		if pfx != pfx.Masked() {
+			return nil, fmt.Errorf("%w: trusted_proxies entry %q must be a canonical network CIDR without host bits (e.g. %s)", ErrInvalidConfig, raw, pfx.Masked())
+		}
+		prefixes = append(prefixes, pfx)
+	}
+	return prefixes, nil
 }
 
 // ValidatePublicURL validates a public HTTP/HTTPS target URL (such as ProbeURL),
@@ -139,32 +207,6 @@ func validateSubMirrorURLs(raw []string, primaryBaseURL string) ([]string, error
 		out = append(out, norm)
 	}
 	return out, nil
-}
-
-// ParseTrustedProxies validates and parses a slice of CIDR strings into canonical masked netip.Prefix entries.
-func ParseTrustedProxies(raw []string) ([]netip.Prefix, error) {
-	if len(raw) > MaxTrustedProxies {
-		return nil, fmt.Errorf("%w: trusted_proxies must not exceed %d entries", ErrInvalidConfig, MaxTrustedProxies)
-	}
-	if raw == nil {
-		return nil, nil
-	}
-	prefixes := make([]netip.Prefix, 0, len(raw))
-	for i, entry := range raw {
-		trimmed := strings.TrimSpace(entry)
-		if trimmed == "" || trimmed != entry || containsControl(trimmed) {
-			return nil, fmt.Errorf("%w: trusted_proxies[%d] must be a valid CIDR without whitespace or control characters", ErrInvalidConfig, i)
-		}
-		pfx, err := netip.ParsePrefix(trimmed)
-		if err != nil || !pfx.IsValid() || pfx.Addr().Zone() != "" {
-			return nil, fmt.Errorf("%w: trusted_proxies[%d] must be a valid CIDR prefix", ErrInvalidConfig, i)
-		}
-		if pfx.Addr().Is4In6() {
-			return nil, fmt.Errorf("%w: trusted_proxies[%d] IPv4-mapped IPv6 CIDR is forbidden", ErrInvalidConfig, i)
-		}
-		prefixes = append(prefixes, pfx.Masked())
-	}
-	return prefixes, nil
 }
 
 // validatePublicHTTPSBaseURL validates a public HTTPS API base URL (such as Telegram.APIBaseURL),

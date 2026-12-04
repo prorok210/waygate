@@ -76,7 +76,7 @@ systemctl reload waygated
 
 ```sh
 waygate-agent version
-waygate-agent serve [--config <path>] [--listen <ip:port>] [--role node] \
+waygate-agent serve [--config <path>] [--listen <ip:port|:port>] [--role node] \
   [--core-type none|xray|haproxy] [--state-path <path>] \
   --ca-cert <path> --cert <path> --key <path> \
   [--allowed-client-cn waygated] [--xray-config /etc/xray/config.json] \
@@ -91,8 +91,8 @@ waygate-agent serve [--config <path>] [--listen <ip:port>] [--role node] \
 
 - Precedence: CLI flags > `WAYGATE_AGENT_*` env vars > JSON config (`--config` or `WAYGATE_AGENT_CONFIG`).
 - `--role` (`role`) accepts `node` (default `node`).
-- `listen_addr` accepts loopback or private overlay addresses (RFC 1918 / ULA, default `127.0.0.1:9223`).
-- `xray_grpc_addr` accepts loopback only (default `127.0.0.1:10085`).
+- `listen_addr` defaults to `127.0.0.1:9223` and accepts `:port`, `0.0.0.0:port`, `[::]:port`, or any valid literal private/public IPv4/IPv6 address (protected by strict TLS 1.3 mTLS; hostnames, link-local, multicast, zoned IPs, and invalid ports are rejected).
+- `xray_grpc_addr` accepts loopback only (default `127.0.0.1:10085`, since Xray gRPC has no built-in authentication).
 - `--xray-group-readable` (`xray_group_readable`) enables `0750`/`0640` permissions for Xray config directories and files under `root:xray` privilege separation (default `0700`/`0600`).
 - `SIGHUP` hot-reloads server mTLS certificates and CA without dropping the listener.
 
@@ -129,6 +129,10 @@ waygate-agent serve [--config <path>] [--listen <ip:port>] [--role node] \
   "session_ttl_hours": 24,
   "secure_cookies": "auto",
   "trust_proxy_client": false,
+  "trusted_proxies": [
+    "127.0.0.0/8",
+    "::1/128"
+  ],
   "telegram": {
     "enabled": false,
     "bot_token_file": "/etc/waygate/telegram.token",
@@ -140,10 +144,10 @@ waygate-agent serve [--config <path>] [--listen <ip:port>] [--role node] \
 
 Key constraints:
 - When `db_path`, `master_key_path`, and `pki_dir` are omitted, defaults under `data_dir` are used (`waygate.db`, `master.key`, `pki/`).
-- `admin_listen` and `sub_listen` must be distinct and bound to loopback or RFC 1918 / ULA addresses.
+- `admin_listen` (default `127.0.0.1:8090`) and `sub_listen` (default `127.0.0.1:8091`) must be distinct and non-overlapping; `:port`, `0.0.0.0:port`, `[::]:port`, and any valid literal private/public IPv4/IPv6 addresses are permitted.
 - `metrics_interval_sec`: `5..300`; `agent_timeout_sec`: `1..60` and `<= metrics_interval_sec`.
 - `secure_cookies`: `auto`, `always`, or `never`.
-- `trust_proxy_client`: when `true`, trusts `X-Real-IP` / `X-Forwarded-For` and `X-Forwarded-Proto` only from loopback peers.
+- `trust_proxy_client` & `trusted_proxies` (`WAYGATE_TRUSTED_PROXIES`, default `["127.0.0.0/8", "::1/128"]`): when `trust_proxy_client` is `true`, trusts `X-Real-IP` / `X-Forwarded-For` and `X-Forwarded-Proto` only from peers matching the configured canonical CIDRs (supports multi-hop proxy chains; `/0` and non-canonical CIDRs with host bits are rejected fail-closed; an explicit empty `[]` trusts no proxy).
 - `providers_dir` (`WAYGATE_PROVIDERS_DIR`): optional directory of external VM and DNS provider plugins; on startup `waygated` rejects symlinks and world-writable permissions (e.g., expects `0755`), discovers executables over JSON-over-stdio (`protocol_version: 1`), and surfaces them in **IP & Providers** and the IP rotation wizard (secrets are passed strictly via `stdin`). See [`docs/PROVIDER_PLUGINS.md`](docs/PROVIDER_PLUGINS.md) and [`cmd/waygate-provider-example`](cmd/waygate-provider-example/main.go).
 
 ### `waygate-agent` (JSON + `WAYGATE_AGENT_*`)

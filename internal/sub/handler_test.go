@@ -926,6 +926,32 @@ func TestHandler_AutoDerivesBaseURLWhenUnconfigured(t *testing.T) {
 	require.Equal(t, http.StatusOK, recIPv6.Code)
 	assert.Contains(t, recIPv6.Body.String(), "https://[2001:db8::10]:8443/sub/"+p.SubToken)
 
+	// 7b. Custom trusted_proxies CIDR honors X-Forwarded-Proto from wg0 peer and ignores unlisted peers.
+	hCustomProxy, err := NewHandler("/sub", prov,
+		WithClock(func() time.Time { return now }),
+		WithTrustProxy(true),
+		WithTrustedProxies([]netip.Prefix{netip.MustParsePrefix("10.250.0.0/24")}),
+	)
+	require.NoError(t, err)
+
+	reqWG := httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=html", nil)
+	reqWG.RemoteAddr = "10.250.0.5:45684"
+	reqWG.Host = "sub.example.com"
+	reqWG.Header.Set("X-Forwarded-Proto", "https")
+	recWG := httptest.NewRecorder()
+	hCustomProxy.ServeHTTP(recWG, reqWG)
+	require.Equal(t, http.StatusOK, recWG.Code)
+	assert.Contains(t, recWG.Body.String(), "https://sub.example.com/sub/"+p.SubToken)
+
+	reqUnlisted := httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=html", nil)
+	reqUnlisted.RemoteAddr = "127.0.0.1:45685"
+	reqUnlisted.Host = "sub.example.com"
+	reqUnlisted.Header.Set("X-Forwarded-Proto", "https")
+	recUnlisted := httptest.NewRecorder()
+	hCustomProxy.ServeHTTP(recUnlisted, reqUnlisted)
+	require.Equal(t, http.StatusOK, recUnlisted.Code)
+	assert.Contains(t, recUnlisted.Body.String(), "http://sub.example.com/sub/"+p.SubToken)
+
 	// 8. Crafted Host values fail closed (HTTP 200 with SubscriptionURL omitted, never 500 or injection).
 	craftedHosts := []string{
 		"a'b.example.com",

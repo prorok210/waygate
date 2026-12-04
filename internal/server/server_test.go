@@ -331,6 +331,13 @@ func TestValidateAdminListenAddr(t *testing.T) {
 		"172.28.240.1:8090",
 		"192.168.10.5:8090",
 		"[fd00:db8::1]:8090",
+		"100.64.0.1:8090",
+		":8090",
+		"0.0.0.0:8090",
+		"[::]:8090",
+		"198.51.100.10:8090",
+		"203.0.113.5:8090",
+		"[2001:db8::1]:8090",
 	}
 	for _, addr := range valid {
 		require.NoError(t, ValidateAdminListenAddr(addr), "expected %q valid", addr)
@@ -339,18 +346,18 @@ func TestValidateAdminListenAddr(t *testing.T) {
 	invalid := []string{
 		"",
 		" 127.0.0.1:8090",
-		":8090",
-		"0.0.0.0:8090",
-		"[::]:8090",
-		"198.51.100.10:8090",
-		"203.0.113.5:8090",
-		"[2001:db8::1]:8090",
-		"100.64.0.1:8090",
+		"127.0.0.1:8090\n",
 		"169.254.1.1:8090",
 		"[fe80::1]:8090",
 		"[fe80::1%eth0]:8090",
+		"224.0.0.1:8090",
+		"[ff02::1]:8090",
+		"[127.0.0.1]:8090",
+		"[]:8090",
 		"example.com:8090",
 		"localhost:8090",
+		":0",
+		":08090",
 		"127.0.0.1:0",
 		"127.0.0.1:08090",
 		"127.0.0.1:70000",
@@ -359,12 +366,36 @@ func TestValidateAdminListenAddr(t *testing.T) {
 		require.ErrorIs(t, ValidateAdminListenAddr(addr), ErrUnsafeListenAddr, "expected ErrUnsafeListenAddr for %q", addr)
 	}
 
-	_, err = NewHTTPServer("0.0.0.0:8090", http.NotFoundHandler())
+	hsWildcard, err := NewHTTPServer("0.0.0.0:8090", http.NotFoundHandler())
+	require.NoError(t, err)
+	assert.Equal(t, "0.0.0.0:8090", hsWildcard.Addr)
+
+	_, err = NewHTTPServer("example.com:8090", http.NotFoundHandler())
 	require.ErrorIs(t, err, ErrUnsafeListenAddr)
 
 	hs, err := NewHTTPServer("", http.NotFoundHandler())
 	require.NoError(t, err)
 	assert.Equal(t, DefaultAdminListenAddr, hs.Addr)
+
+	// NormalizeAdminListenAddr and NewHTTPServer must reject leading/trailing ASCII
+	// control characters and non-ASCII Unicode whitespace/controls before trimming spaces.
+	for _, ctrlAddr := range []string{
+		"127.0.0.1:8090\n",
+		"\r127.0.0.1:8090",
+		"\t127.0.0.1:8090",
+		"\v127.0.0.1:8090",
+		"\f127.0.0.1:8090",
+		"\n",
+		"\r\n",
+		"\u0085127.0.0.1:8090",
+		"\u0085",
+		"\u00a0127.0.0.1:8090",
+	} {
+		_, err := NormalizeAdminListenAddr(ctrlAddr)
+		require.ErrorIs(t, err, ErrUnsafeListenAddr, "NormalizeAdminListenAddr(%q)", ctrlAddr)
+		_, err = NewHTTPServer(ctrlAddr, http.NotFoundHandler())
+		require.ErrorIs(t, err, ErrUnsafeListenAddr, "NewHTTPServer(%q)", ctrlAddr)
+	}
 }
 
 func TestAuthTOTPCSRFRateLimitAndStrictJSON(t *testing.T) {
@@ -625,9 +656,9 @@ func TestNodesUsersAndSubscriptionsAPI(t *testing.T) {
 	}, sess)
 	require.Equal(t, http.StatusBadRequest, badNode.Code)
 
-	// Reject public IP in agent_addr, numeric IPv4 obfuscation, and non-public/reserved IPs in public_ipv4/v6.
+	// Reject wildcard IP in agent_addr, numeric IPv4 obfuscation, and non-public/reserved IPs in public_ipv4/v6.
 	for _, badPayload := range []map[string]any{
-		{"name": "bad-agent-pub", "agent_addr": "198.51.100.5:9223", "public_ipv4": "203.0.113.20"},
+		{"name": "bad-agent-wild", "agent_addr": "0.0.0.0:9223", "public_ipv4": "203.0.113.20"},
 		{"name": "bad-agent-oct", "agent_addr": "0177.0.0.1:9223", "public_ipv4": "203.0.113.20"},
 		{"name": "bad-pub-ip", "agent_addr": "10.250.0.2:9223", "public_ipv4": "127.0.0.1"},
 		{"name": "bad-6to4-ip", "agent_addr": "10.250.0.2:9223", "public_ipv4": "192.88.99.1"},
@@ -1289,6 +1320,96 @@ func TestSecureCookiesPolicyAndTrustedProxy(t *testing.T) {
 	if spoofRec.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 when non-loopback client spoofs X-Forwarded-Proto, got %d", spoofRec.Code)
 	}
+
+	// 4. Custom TrustedProxies CIDR enables remote reverse proxies (e.g. wg0 / Docker)
+	// for CSRF Origin validation, Secure cookies, and per-client rate limiting.
+	var envCIDR *testEnv
+	envCIDR = newTestEnv(t, func(cfg *Config) {
+		cfg.SecureCookies = "auto"
+		cfg.TrustProxyClient = true
+		cfg.TrustedProxies = []netip.Prefix{
+			netip.MustParsePrefix("10.250.0.0/24"),
+			netip.MustParsePrefix("fd00:db8::/48"),
+		}
+		cfg.RateLimiter = auth.NewRateLimiter(auth.RateLimiterConfig{
+			Limit:      1,
+			Window:     time.Minute,
+			MaxEntries: 32,
+			Now:        func() time.Time { return envCIDR.currentTime() },
+		})
+	})
+
+	wgLogin := httptest.NewRequest(http.MethodPost, "http://admin.example.com/api/v1/auth/login",
+		strings.NewReader(`{"username":"admin","password":"`+envCIDR.adminPwd+`"}`))
+	wgLogin.Host = "admin.example.com"
+	wgLogin.RemoteAddr = "10.250.0.5:43210"
+	wgLogin.Header.Set("Content-Type", "application/json")
+	wgLogin.Header.Set("X-Forwarded-Proto", "https")
+	wgLogin.Header.Set("X-Real-IP", "198.51.100.10")
+	wgLogin.Header.Set("Origin", "https://admin.example.com")
+	wgLogin.Header.Set("Sec-Fetch-Site", "same-origin")
+	wgRec := httptest.NewRecorder()
+	envCIDR.srv.ServeHTTP(wgRec, wgLogin)
+	require.Equal(t, http.StatusOK, wgRec.Code, "trusted wg0 proxy login failed: %s", wgRec.Body.String())
+	for _, c := range wgRec.Result().Cookies() {
+		assert.True(t, c.Secure, "expected Secure=true cookie from trusted wg0 CIDR on %s", c.Name)
+	}
+
+	// Different X-Real-IP behind the same trusted wg0 proxy gets its own rate-limit bucket.
+	wgLogin2 := httptest.NewRequest(http.MethodPost, "http://admin.example.com/api/v1/auth/login",
+		strings.NewReader(`{"username":"admin","password":"`+envCIDR.adminPwd+`"}`))
+	wgLogin2.Host = "admin.example.com"
+	wgLogin2.RemoteAddr = "10.250.0.5:43211"
+	wgLogin2.Header.Set("Content-Type", "application/json")
+	wgLogin2.Header.Set("X-Forwarded-Proto", "https")
+	wgLogin2.Header.Set("X-Real-IP", "198.51.100.11")
+	wgLogin2.Header.Set("Origin", "https://admin.example.com")
+	wgLogin2.Header.Set("Sec-Fetch-Site", "same-origin")
+	wgRec2 := httptest.NewRecorder()
+	envCIDR.srv.ServeHTTP(wgRec2, wgLogin2)
+	require.Equal(t, http.StatusOK, wgRec2.Code)
+
+	// Repeat X-Real-IP via trusted ULA proxy hits the same rate-limit bucket -> 429.
+	wgLogin3 := httptest.NewRequest(http.MethodPost, "http://admin.example.com/api/v1/auth/login",
+		strings.NewReader(`{"username":"admin","password":"`+envCIDR.adminPwd+`"}`))
+	wgLogin3.Host = "admin.example.com"
+	wgLogin3.RemoteAddr = "[fd00:db8::5]:43212"
+	wgLogin3.Header.Set("Content-Type", "application/json")
+	wgLogin3.Header.Set("X-Forwarded-Proto", "https")
+	wgLogin3.Header.Set("X-Real-IP", "198.51.100.10")
+	wgLogin3.Header.Set("Origin", "https://admin.example.com")
+	wgLogin3.Header.Set("Sec-Fetch-Site", "same-origin")
+	wgRec3 := httptest.NewRecorder()
+	envCIDR.srv.ServeHTTP(wgRec3, wgLogin3)
+	require.Equal(t, http.StatusTooManyRequests, wgRec3.Code)
+
+	// Unlisted loopback peer is blocked when custom TrustedProxies does not include loopback.
+	unlistedLoopback := httptest.NewRequest(http.MethodPost, "http://admin.example.com/api/v1/auth/login",
+		strings.NewReader(`{"username":"admin","password":"`+envCIDR.adminPwd+`"}`))
+	unlistedLoopback.Host = "admin.example.com"
+	unlistedLoopback.RemoteAddr = "127.0.0.1:43213"
+	unlistedLoopback.Header.Set("Content-Type", "application/json")
+	unlistedLoopback.Header.Set("X-Forwarded-Proto", "https")
+	unlistedLoopback.Header.Set("Origin", "https://admin.example.com")
+	unlistedLoopback.Header.Set("Sec-Fetch-Site", "same-origin")
+	unlistedRec := httptest.NewRecorder()
+	envCIDR.srv.ServeHTTP(unlistedRec, unlistedLoopback)
+	require.Equal(t, http.StatusForbidden, unlistedRec.Code)
+
+	// Non-canonical unmasked and /0 catch-all TrustedProxies CIDRs are rejected fail-closed by server.New.
+	for _, badPrefix := range []netip.Prefix{
+		netip.MustParsePrefix("10.250.0.5/24"),
+		netip.MustParsePrefix("0.0.0.0/0"),
+		netip.MustParsePrefix("::/0"),
+	} {
+		_, err := New(Config{
+			Store:          envCIDR.st,
+			Auth:           envCIDR.srv.auth,
+			Cipher:         envCIDR.box,
+			TrustedProxies: []netip.Prefix{badPrefix},
+		})
+		require.Errorf(t, err, "expected server.New to reject TrustedProxies CIDR %s", badPrefix)
+	}
 }
 
 func TestTOTPEnableDisableRateLimitAndSessionRevocation(t *testing.T) {
@@ -1436,6 +1557,14 @@ func TestValidateAgentAddrStrictLiteralIP(t *testing.T) {
 		{"172.28.240.2:9223", "172.28.240.2:9223"},
 		{"192.168.10.5:9223", "192.168.10.5:9223"},
 		{"[fd00:0db8::0001]:9223", "[fd00:db8::1]:9223"},
+		{"100.64.0.1:9223", "100.64.0.1:9223"},
+		{"198.51.100.5:9223", "198.51.100.5:9223"},
+		{"[2001:0db8::0001]:9223", "[2001:db8::1]:9223"},
+		{"exit.example.com:9223", "exit.example.com:9223"},
+		{"Exit.Example.COM:9223", "exit.example.com:9223"},
+		{"agent.internal:9223", "agent.internal:9223"},
+		{"exit-1.wg:9223", "exit-1.wg:9223"},
+		{"agent-eu:9223", "agent-eu:9223"},
 	}
 	for i, tc := range validAddrs {
 		rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
@@ -1449,28 +1578,38 @@ func TestValidateAgentAddrStrictLiteralIP(t *testing.T) {
 	}
 
 	invalidAddrs := []string{
-		"evil.example.com:9223",
-		"agent.internal:9223",
-		"localhost:9223",
-		"exit-1.wg:9223",
+		":9223",
 		"https://10.250.0.1:9223",
 		"http://127.0.0.1:9223",
 		"10.250.0.1:+9223",
 		"10.250.0.1:09223",
 		"10.250.0.1:0",
 		"10.250.0.1:65536",
-		"198.51.100.5:9223",
-		"[2001:db8::1]:9223",
-		"100.64.0.1:9223",
 		"169.254.1.1:9223",
 		"[fe80::1]:9223",
+		"224.0.0.1:9223",
+		"[ff02::1]:9223",
 		"[fd00:db8::1%eth0]:9223",
 		"[::ffff:10.250.0.1]:9223",
+		"[::ffff:7f00:1]:9223",
+		"[2001:db8::192.0.2.1]:9223",
 		"[127.0.0.1]:9223",
+		"[exit.example.com]:9223",
 		"0.0.0.0:9223",
 		"[::]:9223",
 		"127.1:9223",
 		"0177.0.0.1:9223",
+		"0x7f000001:9223",
+		"0x7f0000000000000001:9223",
+		"2130706433:9223",
+		"exit.example.com.:9223",
+		".exit.example.com:9223",
+		"-bad.example.com:9223",
+		"bad-.example.com:9223",
+		"bad..example.com:9223",
+		"bad_host.example.com:9223",
+		"exit.\u212A.example.com:9223",
+		"10.250.0.1:9223\n",
 	}
 	for i, bad := range invalidAddrs {
 		rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{

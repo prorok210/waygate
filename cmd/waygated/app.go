@@ -308,6 +308,9 @@ func normalizeAppConfig(cfg *config.Config, o *appOptions) (config.Config, error
 	}
 
 	cfgCopy := *cfg
+	if cfg.TrustedProxies != nil {
+		cfgCopy.TrustedProxies = append([]string{}, cfg.TrustedProxies...)
+	}
 	if cfg.Telegram.AllowedChatIDs != nil {
 		cfgCopy.Telegram.AllowedChatIDs = append([]int64(nil), cfg.Telegram.AllowedChatIDs...)
 	}
