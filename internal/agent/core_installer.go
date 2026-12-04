@@ -244,19 +244,23 @@ func (ci *CoreInstaller) StartURLInstall(req proto.InstallCoreRequest) (proto.In
 		return proto.InstallCoreResponse{}, err
 	}
 
+	if !ci.tryAcquireActiveSlot() {
+		return proto.InstallCoreResponse{}, ErrInstallInProgress
+	}
+
 	prevVer, err := ci.preflightVersionCheck(norm.Version, norm.Reinstall)
 	if err != nil {
+		ci.releaseActiveSlot()
 		return proto.InstallCoreResponse{}, err
 	}
 
 	jobID, err := generateInstallJobID()
 	if err != nil {
+		ci.releaseActiveSlot()
 		return proto.InstallCoreResponse{}, err
 	}
 
-	if err := ci.reserveAndStartJob(jobID, norm.CoreType, norm.Version, prevVer, norm.Reinstall, proto.CoreInstallStateDownloading, 5); err != nil {
-		return proto.InstallCoreResponse{}, err
-	}
+	ci.setJobStartedLockedAlreadyActive(jobID, norm.CoreType, norm.Version, prevVer, norm.Reinstall, proto.CoreInstallStateDownloading, 5)
 
 	ci.wg.Add(1)
 	go func() {
@@ -286,13 +290,15 @@ func (ci *CoreInstaller) StartUploadInstall(
 	if err != nil {
 		return proto.InstallCoreResponse{}, err
 	}
-	prevVer, err := ci.preflightVersionCheck(norm.Version, norm.Reinstall)
-	if err != nil {
-		return proto.InstallCoreResponse{}, err
-	}
 
 	if !ci.tryAcquireActiveSlot() {
 		return proto.InstallCoreResponse{}, ErrInstallInProgress
+	}
+
+	prevVer, err := ci.preflightVersionCheck(norm.Version, norm.Reinstall)
+	if err != nil {
+		ci.releaseActiveSlot()
+		return proto.InstallCoreResponse{}, err
 	}
 
 	stagingDir, artifactPath, err := ci.streamVerifiedUpload(body, norm.SHA256)
@@ -410,31 +416,6 @@ func (ci *CoreInstaller) releaseActiveSlot() {
 	ci.tracker.mu.Lock()
 	ci.tracker.active = false
 	ci.tracker.mu.Unlock()
-}
-
-func (ci *CoreInstaller) reserveAndStartJob(
-	jobID, coreType, version, prevVer string,
-	reinstall bool,
-	initialState string,
-	progressPct int,
-) error {
-	ci.tracker.mu.Lock()
-	defer ci.tracker.mu.Unlock()
-	if ci.tracker.active {
-		return ErrInstallInProgress
-	}
-	ci.tracker.active = true
-	ci.tracker.status = proto.InstallCoreStatusResponse{
-		JobID:           jobID,
-		CoreType:        coreType,
-		State:           initialState,
-		Version:         version,
-		PreviousVersion: prevVer,
-		Reinstall:       reinstall,
-		ProgressPct:     progressPct,
-		StartedAt:       ci.clock().UTC().Format(time.RFC3339),
-	}
-	return nil
 }
 
 func (ci *CoreInstaller) setJobStartedLockedAlreadyActive(
@@ -633,7 +614,7 @@ func (ci *CoreInstaller) swapAndRestart(ctx context.Context, candidateBin, versi
 		ci.updateJobState(proto.CoreInstallStateRestarting, 90)
 		if err := sctx.RestartAndVerifyXray(ctx); err != nil {
 			rbErr := ci.rollbackBinarySwap(ctx, snap, sctx)
-			rolledBack = true
+			rolledBack = rbErr == nil
 			if rbErr != nil {
 				return fmt.Errorf("post-swap restart failed: %s; rollback failed: %s", SanitizeError(err), SanitizeError(rbErr))
 			}
@@ -942,8 +923,13 @@ func validateDownloadRedirect(next *url.URL, via []*http.Request, allowPrivate, 
 			return fmt.Errorf("ssrf redirect blocked: %w", err)
 		}
 	}
-	if !hasCustomValidator && !isAllowedGitHubAssetHost(host) {
-		return fmt.Errorf("redirect host %q is outside GitHub release asset allowlist", host)
+	if !hasCustomValidator {
+		if !isAllowedGitHubAssetHost(host) {
+			return fmt.Errorf("redirect host %q is outside GitHub release asset allowlist", host)
+		}
+		if port := next.Port(); port != "" && port != "443" {
+			return fmt.Errorf("redirect port %q is forbidden", port)
+		}
 	}
 	return nil
 }

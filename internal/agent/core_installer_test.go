@@ -379,6 +379,8 @@ func TestCoreInstallerValidationURLAllowlistSSRFAndRedirects(t *testing.T) {
 		{"link-local redirect", "https://169.254.169.254/latest/meta-data", []*http.Request{dummyReq}},
 		{"credentials in redirect", "https://u:p@objects.githubusercontent.com/asset", []*http.Request{dummyReq}},
 		{"non-github redirect", "https://evil.example.com/asset", []*http.Request{dummyReq}},
+		{"non-443 redirect port on githubusercontent", "https://objects.githubusercontent.com:8443/asset", []*http.Request{dummyReq}},
+		{"non-443 redirect port on github.com", "https://github.com:8443/asset", []*http.Request{dummyReq}},
 		{"too many redirects", "https://objects.githubusercontent.com/asset", []*http.Request{dummyReq, dummyReq, dummyReq, dummyReq, dummyReq, dummyReq}},
 	}
 	for _, tc := range badRedirects {
@@ -891,10 +893,11 @@ func TestServerCoreInstallEndToEndMTLSUploadConcurrent409AndManagedResolution(t 
 		t.Fatal("timed out waiting for slow download to start")
 	}
 
-	// Second URL install -> 409 install_in_progress.
+	// Second URL install for the ALREADY-ACTIVE version (v25.4.0) must still return
+	// 409 install_in_progress (not version_already_installed) because active slot is acquired first.
 	_, err = client.InstallCore(ctx, &proto.InstallCoreRequest{
 		CoreType:  CoreTypeXray,
-		Version:   "v25.6.0",
+		Version:   "v25.4.0",
 		SHA256:    sha256Of(slowBin),
 		SourceURL: dlSrv.URL + "/slow2",
 	})
@@ -902,10 +905,10 @@ func TestServerCoreInstallEndToEndMTLSUploadConcurrent409AndManagedResolution(t 
 	assert.Equal(t, http.StatusConflict, apiErr.StatusCode)
 	assert.Equal(t, "install_in_progress", apiErr.Code)
 
-	// Second upload install -> 409 install_in_progress.
+	// Second upload install for the already-active version -> 409 install_in_progress.
 	_, err = client.InstallCoreUpload(ctx, proto.InstallCoreUploadParams{
 		CoreType: CoreTypeXray,
-		Version:  "v25.6.0",
+		Version:  "v25.4.0",
 		SHA256:   sha256Of(slowBin),
 		Format:   proto.CoreInstallFormatBinary,
 	}, bytes.NewReader(slowBin))
@@ -1016,4 +1019,109 @@ func TestCoreInstallerURLDownloadSHA256MismatchAndBadUploadHeaders(t *testing.T)
 	recMethod := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(recMethod, reqWrongMethod)
 	assert.Equal(t, http.StatusMethodNotAllowed, recMethod.Code)
+}
+
+func TestCoreInstallerRollbackFailureReportsFailedState(t *testing.T) {
+	base := t.TempDir()
+	coresDir := filepath.Join(base, "cores")
+
+	hooks := &testSwapHooks{
+		activeRunning: true,
+		restartErrs:   []error{nil, errors.New("new xray crashed")},
+		rollbackErr:   errors.New("systemd rollback restart failed"),
+	}
+	installer, err := NewCoreInstaller(CoreInstallerConfig{
+		CoresDir:  coresDir,
+		SwapHooks: hooks,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = installer.Close() })
+
+	v1 := buildFakeXrayBinary("25.3.0", false, false, "v1")
+	_, err = installer.StartUploadInstall(proto.InstallCoreUploadParams{
+		CoreType: CoreTypeXray,
+		Version:  "v25.3.0",
+		SHA256:   sha256Of(v1),
+		Format:   proto.CoreInstallFormatBinary,
+	}, bytes.NewReader(v1))
+	require.NoError(t, err)
+	require.Equal(t, proto.CoreInstallStateSucceeded, waitForInstallDone(t, installer.Status).State)
+
+	v2 := buildFakeXrayBinary("25.4.0", false, false, "v2")
+	_, err = installer.StartUploadInstall(proto.InstallCoreUploadParams{
+		CoreType: CoreTypeXray,
+		Version:  "v25.4.0",
+		SHA256:   sha256Of(v2),
+		Format:   proto.CoreInstallFormatBinary,
+	}, bytes.NewReader(v2))
+	require.NoError(t, err)
+
+	st := waitForInstallDone(t, installer.Status)
+	assert.Equal(t, proto.CoreInstallStateFailed, st.State, "failed rollback must report failed, not rolled_back")
+	assert.Contains(t, st.Error, "rollback failed")
+}
+
+func TestCoreControllerStateDir0750SharedWithCoresDir(t *testing.T) {
+	ctx := context.Background()
+	base := t.TempDir()
+
+	// 1. Shared state dir at 0750 with CoresDir under it: Activate succeeds, state.json stays 0600.
+	sharedDir := filepath.Join(base, "var-lib-agent")
+	require.NoError(t, os.MkdirAll(sharedDir, 0o750))
+	require.NoError(t, os.Chmod(sharedDir, 0o750))
+
+	statePath := filepath.Join(sharedDir, "state.json")
+	coresDir := filepath.Join(sharedDir, "cores")
+	xrayCfg := filepath.Join(base, "xray", "config.json")
+	xRunner := &stoppableMockXrayRunner{mockXrayRunner: mockXrayRunner{version: "25.4.0"}}
+
+	ctrl, err := NewCoreController(CoreControllerConfig{
+		InitialCoreType: CoreTypeNone,
+		StatePath:       statePath,
+		CoresDir:        coresDir,
+		XrayRunner:      xRunner,
+		XrayConfigPath:  xrayCfg,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ctrl.Close() })
+
+	actResp, err := ctrl.Activate(ctx, CoreTypeXray)
+	require.NoError(t, err)
+	assert.Equal(t, CoreTypeXray, actResp.CoreType)
+
+	stInfo, err := os.Stat(statePath)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), stInfo.Mode().Perm(), "state.json must remain strictly 0600")
+
+	// 2. World-readable 0755 state dir is still rejected fail-closed with ErrInsecurePermissions.
+	worldDir := filepath.Join(base, "world-var-lib")
+	require.NoError(t, os.MkdirAll(worldDir, 0o755))
+	require.NoError(t, os.Chmod(worldDir, 0o755))
+
+	ctrlWorld, err := NewCoreController(CoreControllerConfig{
+		InitialCoreType: CoreTypeNone,
+		StatePath:       filepath.Join(worldDir, "state.json"),
+		CoresDir:        filepath.Join(worldDir, "cores"),
+		XrayRunner:      xRunner,
+		XrayConfigPath:  filepath.Join(base, "xray2", "config.json"),
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ctrlWorld.Close() })
+
+	_, err = ctrlWorld.Activate(ctx, CoreTypeXray)
+	require.ErrorIs(t, err, ErrInsecurePermissions)
+
+	// 3. Unrelated/unset CoresDir keeps strict 0700 enforcement on state dir.
+	ctrlStrict, err := NewCoreController(CoreControllerConfig{
+		InitialCoreType: CoreTypeNone,
+		StatePath:       filepath.Join(sharedDir, "strict-state.json"),
+		CoresDir:        "",
+		XrayRunner:      xRunner,
+		XrayConfigPath:  filepath.Join(base, "xray3", "config.json"),
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ctrlStrict.Close() })
+
+	_, err = ctrlStrict.Activate(ctx, CoreTypeXray)
+	require.ErrorIs(t, err, ErrInsecurePermissions)
 }

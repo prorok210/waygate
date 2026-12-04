@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -71,9 +72,10 @@ type CoreControllerConfig struct {
 // CoreController manages runtime core selection ("none", "xray", "haproxy"),
 // installed-core detection, serialized switching/stopping, and atomic state persistence.
 type CoreController struct {
-	cfg       CoreControllerConfig
-	statePath string
-	clock     func() time.Time
+	cfg          CoreControllerConfig
+	statePath    string
+	stateDirPerm os.FileMode
+	clock        func() time.Time
 
 	opMu            sync.RWMutex
 	activeType      string
@@ -118,14 +120,15 @@ func NewCoreController(cfg CoreControllerConfig) (*CoreController, error) {
 
 	noneMgr := NewNoneCoreManager()
 	c := &CoreController{
-		cfg:        cfg,
-		statePath:  cleanStatePath,
-		clock:      clock,
-		activeType: CoreTypeNone,
-		activeMgr:  noneMgr,
-		noneMgr:    noneMgr,
-		xrayMgr:    cfg.XrayManager,
-		haproxyMgr: cfg.HAProxyManager,
+		cfg:          cfg,
+		statePath:    cleanStatePath,
+		stateDirPerm: resolveStateDirPerm(cleanStatePath, cfg.CoresDir),
+		clock:        clock,
+		activeType:   CoreTypeNone,
+		activeMgr:    noneMgr,
+		noneMgr:      noneMgr,
+		xrayMgr:      cfg.XrayManager,
+		haproxyMgr:   cfg.HAProxyManager,
 	}
 
 	if initialType != CoreTypeNone {
@@ -344,7 +347,7 @@ func (c *CoreController) Activate(ctx context.Context, targetCore string) (proto
 	}
 
 	if target == prevType {
-		if err := savePersistedCoreState(c.statePath, target, c.clock()); err != nil {
+		if err := savePersistedCoreState(c.statePath, target, c.clock(), c.stateDirPerm); err != nil {
 			return proto.ActivateCoreResponse{}, err
 		}
 		return c.buildActivateResponseLocked(ctx, target, prevType, false), nil
@@ -355,7 +358,7 @@ func (c *CoreController) Activate(ctx context.Context, targetCore string) (proto
 		return proto.ActivateCoreResponse{}, err
 	}
 
-	if err := savePersistedCoreState(c.statePath, target, c.clock()); err != nil {
+	if err := savePersistedCoreState(c.statePath, target, c.clock(), c.stateDirPerm); err != nil {
 		// Fail closed: keep previous active core and attempt best-effort restart if we stopped it.
 		if stoppedPrevious {
 			c.rollbackRestartLocked(ctx, prevType)
@@ -823,9 +826,27 @@ func loadPersistedCoreState(statePath string) (string, bool, error) {
 	return coreType, true, nil
 }
 
-func savePersistedCoreState(statePath, coreType string, now time.Time) error {
+func resolveStateDirPerm(cleanStatePath, coresDir string) os.FileMode {
+	if cleanStatePath == "" || strings.TrimSpace(coresDir) == "" {
+		return dirMode
+	}
+	stateDir := filepath.Clean(filepath.Dir(cleanStatePath))
+	if stateDir == "" || stateDir == "." || stateDir == string(filepath.Separator) {
+		return dirMode
+	}
+	cleanCores := filepath.Clean(strings.TrimSpace(coresDir))
+	if cleanCores == stateDir || strings.HasPrefix(cleanCores, stateDir+string(filepath.Separator)) {
+		return groupReadDirMode
+	}
+	return dirMode
+}
+
+func savePersistedCoreState(statePath, coreType string, now time.Time, maxDirPerm os.FileMode) error {
 	if strings.TrimSpace(statePath) == "" {
 		return nil
+	}
+	if maxDirPerm == 0 {
+		maxDirPerm = dirMode
 	}
 	payload := persistedAgentState{
 		Version:        persistedStateVersion,
@@ -837,7 +858,7 @@ func savePersistedCoreState(statePath, coreType string, now time.Time) error {
 		return fmt.Errorf("agent: encode state file: %w", err)
 	}
 	data = append(data, '\n')
-	if err := writeFileAtomic0600(statePath, data); err != nil {
+	if err := writeFileAtomicWithMode(statePath, data, maxDirPerm, fileMode); err != nil {
 		return fmt.Errorf("agent: persist state file: %w", err)
 	}
 	return nil
