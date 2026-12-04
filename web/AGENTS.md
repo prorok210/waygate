@@ -1,124 +1,125 @@
-# Waygate Frontend (`web/`) — Инструкции для агентов
+# Waygate Frontend (`web/`) — Agent Instructions
 
-Дополнение к корневому [`AGENTS.md`](../AGENTS.md) для всех задач во фронтенде (`web/`).
+Frontend supplement to the root [`AGENTS.md`](../AGENTS.md) for all React/TypeScript work under `web/`.
 
 ## Project Overview
 
-`web/` — административная SPA-консоль Waygate с поддержкой локализации EN / RU. Покрывает обзор кластера и телеметрию, управление узлами, многозвенными цепочками, внешними шлюзами, пользователями и подписками, алертами, IP-ротацией и провайдерами, настройками, администраторами и журналом аудита.
+`web/` is the Waygate administrative SPA console with EN / RU localization. It covers cluster overview and telemetry, nodes, multi-hop chains, external gateways, users and subscriptions, alerts, IP rotation and providers, settings, administrators, and audit logs.
 
-**Технологии:** React 19, TypeScript 5.9, Vite, Tailwind CSS v4, `@ui-sdk/react`, TanStack Router / Query / Table / Form, Zod, Recharts, Lucide, `@dnd-kit`, Storybook 11, Vitest (jsdom + Browser Playwright), Playwright E2E, MSW v3.
+**Tech Stack:** React 19, TypeScript 5.9, Vite, Tailwind CSS v4, `@ui-sdk/react`, TanStack Router / Query / Table / Form, Zod, Recharts, Lucide, `@dnd-kit`, Storybook 11, Vitest (jsdom + Browser Playwright), Playwright E2E, MSW v3.
 
 ## Architecture
 
-Строгая слоёная модульная архитектура внутри `web/src/`:
+Strict layered modular architecture under `web/src/`:
 
-- `src/api/` — чистый HTTP-клиент (`client.ts`) и автогенерируемые OpenAPI-типы (`schema.generated.ts`). Без React и UI.
-- `src/common/` — доменно-независимые утилиты, форматирование, хуки (`hooks/`).
-- `src/common/ui/` — библиотека UI-примитивов и дизайн-системы. Единственный слой, которому разрешено импортировать ограниченные UI-вендорные пакеты (`radix-ui`, `@ui-sdk/*`, `lucide-react`, `recharts`, `@tanstack/react-table`).
-- `src/i18n/` — локализация EN / RU (`locales/en/`, `locales/ru/`) и переключатель языка (`LangSwitcher.tsx`).
-- `src/modules/<name>/` — доменные фича-модули (`account`, `admins`, `alerts`, `audit`, `auth`, `chains`, `cores`, `gateways`, `ip`, `live`, `nodes`, `overview`, `providers`, `settings`, `shell`, `subscriptions`, `users`), каждый со структурой:
-  - `model/` — чистая доменная логика, схемы валидации (Zod), типы (без React/TanStack/UI).
-  - `api/` — функции запросов к API-клиенту (без React/UI).
-  - `hooks/` — React Query/Form хуки и сайд-эффекты.
-  - `ui/` — презентационные компоненты модуля (без эффектов и прямого `apiClient`).
-  - `index.ts` — обязательный публичный barrel модуля.
-- `src/pages/` — композиция экранов из модулей (без эффектов и прямого `apiClient`).
-- `src/app/` — инициализация приложения, роутер, провайдеры и детерминированные MSW-моки (`src/app/mocks/`).
-- `src/styles/` — исходные дизайн-токены (`tokens.json`), генерируемый `tokens.css` и `global.css`.
-- `e2e/` — Playwright E2E-тесты (`e2e/specs/`) и фикстуры против живого `waygated`.
-- `scripts/` — проверки токенов (`token-lint.mjs`, `build-tokens.mjs`), архитектуры (`arch-check.mjs`), OpenAPI (`api-check.mjs`) и визуальной UI-верификации (`verify/`).
+- `src/api/` — pure HTTP client (`client.ts`) and generated OpenAPI types (`schema.generated.ts`). Zero React or UI imports.
+- `src/common/` — domain-agnostic utilities, formatters, and shared hooks (`hooks/`).
+- `src/common/ui/` — design-system UI primitives. The sole layer permitted to import restricted UI vendor packages (`radix-ui`, `@ui-sdk/*`, `lucide-react`, `recharts`, `@tanstack/react-table`).
+- `src/i18n/` — EN / RU localization (`locales/en/`, `locales/ru/`) and language switcher (`LangSwitcher.tsx`).
+- `src/modules/<name>/` — domain feature modules (`account`, `admins`, `alerts`, `audit`, `auth`, `chains`, `cores`, `gateways`, `ip`, `live`, `nodes`, `overview`, `providers`, `settings`, `shell`, `subscriptions`, `users`), each structured as:
+  - `model/` — pure domain logic, Zod validation schemas, and types (no React/TanStack/UI).
+  - `api/` — API request functions (no React/UI).
+  - `hooks/` — React Query/Form hooks and side effects.
+  - `ui/` — presentational module components (no effects or direct `apiClient`).
+  - `index.ts` — mandatory public barrel.
+- `src/pages/` — screen composition from modules (no effects or direct `apiClient`).
+- `src/app/` — app bootstrap, router, providers, and deterministic MSW mocks (`src/app/mocks/`).
+- `src/styles/` — source design tokens (`tokens.json`), generated `tokens.css`, and `global.css`.
+- `e2e/` — Playwright E2E specs (`e2e/specs/`) and fixtures running against live `waygated`.
+- `scripts/` — token linter (`token-lint.mjs`, `build-tokens.mjs`), architecture checker (`arch-check.mjs`), OpenAPI drift checker (`api-check.mjs`), and visual UI verifier (`verify/`).
 
-UI/UX-спецификации и документация верификации находятся в `docs/ui-ux-design/` и `web/docs/VERIFY.md`.
+UI/UX specs and verification docs live in `docs/ui-ux-design/` and `web/docs/VERIFY.md`.
 
 ## Development
 
-Все команды можно запускать из корня с `npm --prefix web run <script>` или напрямую из `web/`:
+Run from repo root with `npm --prefix web run <script>` (or directly inside `web/`):
 
-- `make web-install` — установка зависимостей (`npm --prefix web ci`).
-- `npm --prefix web run dev` — запуск Vite dev-сервера (с `VITE_API_MOCKS=on` работает на детерминированных MSW-моках).
-- `npm --prefix web run storybook` — запуск Storybook dev-сервера на порту `6006`.
-- `npm --prefix web run api:generate` — перегенерация `src/api/schema.generated.ts` из `docs/openapi.yaml`.
-- `npm --prefix web run tokens:build` — генерация `src/styles/tokens.css` из `src/styles/tokens.json`.
-- `npm --prefix web run format` — автоформатирование Prettier.
-- `npm --prefix web run build` — production-сборка в `web/dist/`.
+- `make web-install` — install dependencies (`npm --prefix web ci`).
+- `npm --prefix web run dev` — start Vite dev server (use `VITE_API_MOCKS=on` for deterministic MSW mocks).
+- `npm --prefix web run storybook` — start Storybook dev server on port `6006`.
+- `npm --prefix web run api:generate` — regenerate `src/api/schema.generated.ts` from `docs/openapi.yaml`.
+- `npm --prefix web run tokens:build` — regenerate `src/styles/tokens.css` from `src/styles/tokens.json`.
+- `npm --prefix web run format` — format files with Prettier.
+- `npm --prefix web run build` — production build to `web/dist/`.
 
 ## Code Conventions
 
-- Строгий ESLint (`--max-warnings 0`), Prettier и TypeScript (`tsconfig.json` и `e2e/tsconfig.json`).
-- Используй `import type` для импорта типов (`@typescript-eslint/consistent-type-imports`).
-- Неиспользуемые аргументы/переменные допускаются только с префиксом `_`.
-- Все пользовательские строки выноси в `src/i18n/locales/en/` и `src/i18n/locales/ru/` синхронно — никакого хардкода текстов в компонентах.
-- Компоненты в `src/common/ui/`, `src/modules/*/ui/` и `src/pages/` держи чистыми и презентационными; всю работу с запросами, подписками и эффектами выноси в `hooks/`.
-- Новые и изменённые UI-компоненты и экраны сопровождай актуальными `*.stories.tsx` и тестами.
+- Strict ESLint (`--max-warnings 0`), Prettier, and TypeScript (`tsconfig.json` and `e2e/tsconfig.json`).
+- Use `import type` for type-only imports (`@typescript-eslint/consistent-type-imports`).
+- Unused variables/parameters are allowed only when prefixed with `_`.
+- Add all user-facing strings to both `src/i18n/locales/en/` and `src/i18n/locales/ru/` — never hardcode UI copy.
+- Keep `src/common/ui/`, `src/modules/*/ui/`, and `src/pages/` presentational; move data fetching, subscriptions, and side effects into `hooks/`.
+- Accompany new or modified UI components and screens with updated `*.stories.tsx` and tests.
 
 ## Engineering Rules
 
-Эти архитектурные ограничения проверяются автоматически (`eslint`, `token-lint.mjs`, `arch-check.mjs`) и не могут быть обойдены:
+Enforced automatically by `eslint`, `token-lint.mjs`, and `arch-check.mjs`:
 
-- **Инкапсуляция UI-вендоров:** `radix-ui`, `@ui-sdk/*`, `lucide-react`, `recharts` и `@tanstack/react-table` разрешено импортировать **только** в `src/common/ui/` (и в тестах/stories); drag-and-drop (`@dnd-kit/*`) допускается в интерактивных модулях (например, `chains`).
-- **Границы модулей и отсутствие циклов:**
-  - Каждый каталог в `src/modules/<name>/` обязан экспортировать публичный API через `index.ts`.
-  - Импорт из другого модуля разрешён только через barrel (`@/modules/<name>`), глубокие импорты (`@/modules/<name>/*`) запрещены.
-  - Циклические зависимости между модулями запрещены.
-- **Направление зависимостей слоёв:**
-  - `src/api/` не импортирует React, TanStack, `common/`, `i18n/`, `modules/`, `pages/`, `app/`.
-  - `src/common/` и `src/common/ui/` не зависят от доменных слоёв (`api/`, `i18n/`, `modules/`, `pages/`, `app/`).
-  - `src/modules/*/model/` не зависит от React, TanStack, `apiClient`, `common/ui/`, `pages/`, `app/`.
-  - `src/modules/*/api/` не зависит от React, `common/ui/`, `pages/`, `app/`.
-  - `src/common/ui/`, `src/i18n/LangSwitcher.tsx`, `src/modules/*/ui/` и `src/pages/` не вызывают `useEffect`/`useLayoutEffect`; `modules/*/ui/` и `pages/` также не импортируют `@/api/client` напрямую.
-- **Лимит размера файла:** любой исходный `.ts`/`.tsx` файл в `src/` (кроме тестов, stories и `*.generated.ts`) не должен превышать **450 строк**.
-- **Дизайн-токены:** сырые hex/rgb/hsl/oklch цвета, произвольные `rounded-[...]` и `shadow-[...]` запрещены вне `src/styles/tokens.css`. Изменяй токены только в `src/styles/tokens.json` с последующим `tokens:build`.
-- **Безопасность MSW-моков:** MSW активируется строго при `VITE_API_MOCKS=on` через динамический импорт и не попадает в production-бандл; в фикстурах используются только RFC 5737 / RFC 3849 / RFC 1918 адреса и `example.com`.
+- **UI vendor confinement:** `radix-ui`, `@ui-sdk/*`, `lucide-react`, `recharts`, and `@tanstack/react-table` may be imported **only** in `src/common/ui/` (and tests/stories); drag-and-drop (`@dnd-kit/*`) is permitted in interactive modules such as `chains`.
+- **Module boundaries & zero cycles:**
+  - Every directory under `src/modules/<name>/` must expose its public API via `index.ts`.
+  - Cross-module imports must use the barrel (`@/modules/<name>`); deep imports (`@/modules/<name>/*`) are forbidden.
+  - Circular dependencies between modules are forbidden.
+- **Layer dependency direction:**
+  - `src/api/` cannot import React, TanStack, `common/`, `i18n/`, `modules/`, `pages/`, or `app/`.
+  - `src/common/` and `src/common/ui/` must remain domain-agnostic (no `api/`, `i18n/`, `modules/`, `pages/`, or `app/`).
+  - `src/modules/*/model/` cannot import React, TanStack, `apiClient`, `common/ui/`, `pages/`, or `app/`.
+  - `src/modules/*/api/` cannot import React, `common/ui/`, `pages/`, or `app/`.
+  - `src/common/ui/`, `src/i18n/LangSwitcher.tsx`, `src/modules/*/ui/`, and `src/pages/` cannot call `useEffect`/`useLayoutEffect`; `modules/*/ui/` and `pages/` also cannot import `@/api/client` directly.
+- **File size ceiling:** no source `.ts`/`.tsx` file in `src/` (excluding tests, stories, and `*.generated.ts`) may exceed **450 lines**.
+- **Design tokens:** raw hex/rgb/hsl/oklch color literals and arbitrary `rounded-[...]` / `shadow-[...]` classes are forbidden outside `src/styles/tokens.css`. Edit tokens only in `src/styles/tokens.json` and run `tokens:build`.
+- **MSW mock safety:** MSW activates strictly when `VITE_API_MOCKS=on` via dynamic import and is tree-shaken out of production builds; fixtures must use only RFC 5737 / RFC 3849 / RFC 1918 addresses and `example.com`.
 
 ## Testing
 
-Фронтенд-изменения обязаны проходить **все четыре уровня проверок**:
+Frontend changes must pass **all four verification layers**:
 
-1. **Статика, контракты, типы и unit-тесты (`make web-check`):**
+1. **Static checks, contracts, types & unit tests (`make web-check`):**
    - `npm --prefix web run lint` (ESLint + `token-lint` + `arch-check`)
    - `npm --prefix web run format:check`
    - `npm --prefix web run tokens:check`
-   - `npm --prefix web run api:check` (отсутствие дрейфа с `docs/openapi.yaml`)
+   - `npm --prefix web run api:check` (zero drift against `docs/openapi.yaml`)
    - `npm --prefix web run typecheck`
-   - `npm --prefix web run test` (Vitest unit-тесты)
+   - `npm --prefix web run test` (Vitest unit suite)
    - `npm --prefix web run build`
-2. **Storybook (обязательно):**
-   - `npm --prefix web run test:stories` — запуск всех `*.stories.tsx` в headless Chromium через Vitest Browser с проверкой доступности `@storybook/addon-a11y` (`axe-core`, ошибки валят прогон) и layout-инвариантов (`icon-off-center`, `text-clipped`, `broken-image`).
-   - `npm --prefix web run build-storybook` — проверка чистой сборки статического Storybook.
-   - Для новых и изменённых компонентов обязательно добавляй/обновляй stories с реальными данными и краевыми состояниями (пустое состояние, загрузка, ошибки API/валидации, длинные строки/переполнение, мобильный viewport, локали EN/RU).
-3. **Визуальная и геометрическая UI-верификация (`verify:ui`):**
-   - `npm --prefix web run verify:ui -- --audit-only` — аудит всех маршрутов и оверлеев на desktop (`1440×900`) и mobile (`390×844`) с проверкой отсутствия console/5xx ошибок и горизонтального переполнения (`page-overflow-x`).
-   - `npm --prefix web run verify:ui -- --base origin/main` — сравнение визуального и геометрического диффа с базовой веткой (артефакты в `web/.verify/report.md` и `web/.verify/images/`). Непреднамеренные диффы исправляй в коде; намеренные принимай точечно по ID (`verify:ui -- accept '<id>=<reason>'`).
-   - `npm --prefix web run test:verify` — при правках в `scripts/verify/`.
-4. **UI E2E-тесты Playwright (обязательно):**
-   - `make web-e2e` (или `npm --prefix web run test:e2e` после `make build`) — прогон `web/e2e/specs/` в Chromium против собранного `bin/waygated`.
-   - Покрывай реальные пользовательские потоки (создание, редактирование, удаление, фильтрация, навигация, сохранение состояния после reload) и краевые случаи (граничные значения и невалидный ввод, ошибки сервера, пустые данные, конфликты, мобильная/узкая вёрстка, парные комбинации настроек).
+2. **Storybook (mandatory):**
+   - `npm --prefix web run test:stories` — runs every `*.stories.tsx` in headless Chromium via Vitest Browser with `@storybook/addon-a11y` (`axe-core`, errors fail the run) and layout invariants (`icon-off-center`, `text-clipped`, `broken-image`).
+   - `npm --prefix web run build-storybook` — verifies a clean static Storybook build.
+   - New and updated components must include stories covering realistic data and edge cases (empty state, loading, API/validation errors, long strings/overflow, mobile viewport, EN/RU locales).
+3. **Visual & geometric UI verification (`verify:ui`):**
+   - `npm --prefix web run verify:ui -- --audit-only` — audits all routes and overlays at desktop (`1440×900`) and mobile (`390×844`) with zero console/5xx errors and zero horizontal overflow (`page-overflow-x`).
+   - `npm --prefix web run verify:ui -- --base origin/main` — full visual and geometry diff against the base branch (`web/.verify/report.md`, `web/.verify/images/`). Fix unintended diffs in code; accept intentional task-driven diffs individually by ID (`verify:ui -- accept '<id>=<reason>'`).
+   - `npm --prefix web run test:verify` — required when modifying `scripts/verify/`.
+4. **Playwright UI E2E tests (mandatory):**
+   - `make web-e2e` (or `npm --prefix web run test:e2e` after `make build`) — executes `web/e2e/specs/` in Chromium against live `bin/waygated`.
+   - Cover realistic end-to-end user flows (create, edit, delete, filter, navigate, reload persistence) and edge cases (boundary values, invalid input, API failures, empty states, conflicts, narrow/mobile viewports, pairwise option combinations).
 
 ## Workflow
 
-Следуй общему процессу из корневого [`AGENTS.md`](../AGENTS.md#workflow) (обязательный worktree, PR по шаблону, до 3 волн независимого ревью до 0 замечаний).
+Follow the root [`AGENTS.md`](../AGENTS.md#workflow) process (mandatory worktree, PR template, up to 3 independent review waves until 0 findings).
 
-Чеклист фронтенд-изменений перед PR:
+Frontend pre-PR checklist:
 
-1. Пройден `make web-check`.
-2. Пройдены `npm --prefix web run test:stories` и `npm --prefix web run build-storybook`.
-3. Пройден `npm --prefix web run verify:ui -- --base origin/main` (все непреднамеренные диффы устранены).
-4. Пройдены Playwright E2E-тесты `make web-e2e` с проверкой реальных сценариев и краевых случаев.
-5. В секцию `Evidence` описания PR приложены результаты проверок и визуальные подтверждения (скриншоты/диффы для UI-изменений).
+1. `make web-check` passes.
+2. `npm --prefix web run test:stories` and `npm --prefix web run build-storybook` pass.
+3. `npm --prefix web run verify:ui -- --base origin/main` passes with all unintended diffs resolved.
+4. `make web-e2e` passes with coverage of realistic scenarios and edge cases.
+5. Attach verification outputs and visual evidence (screenshots/diffs) in the PR `Evidence` section.
 
 ## Skills
 
-При работе с фронтендом и UI/UX используй следующие скилы:
+Use these skills for frontend, UI/UX, and browser verification tasks:
 
-- **Дизайн, UX и качество UI:**
-  - `frontend-design` — визуальное проектирование, композиция, типографика и проработка новых интерфейсов.
-  - `impeccable` — аудит, полировка, упрощение, анимация, UX-копирайтинг, доступность и работа с дизайн-токенами.
-  - `ui-ux-pro-max` — паттерны дизайн-систем, доступности, адаптивной вёрстки, графиков и интерактивных сценариев.
-  - `web-design-guidelines` — аудит UI-кода на соответствие Web Interface Guidelines и стандартам доступности.
-- **React-инженерия:**
-  - `vercel-react-best-practices` — оптимизация рендеринга, размера бандла и работы с данными в React/TypeScript.
-- **UI-тестирование и браузерная проверка:**
-  - `webapp-testing` — тестирование и отладка локального веб-приложения с Playwright, скриншоты и разбор логов браузера.
-  - `playwright-cli` — автоматизация браузерных сценариев и написание/отладка Playwright E2E-тестов.
-  - `agent-browser` — интерактивное исследовательское QA, проверка живого UI и снятие скриншотов.
-- **Общие скилы из корневого `AGENTS.md`:** `brainstorming`, `prototype`, `tdd`, `diagnosing-bugs`, `code-review`, `pr`.
+- **Design, UX & UI Quality:**
+  - `frontend-design` — visual design direction, layout composition, and typography.
+  - `impeccable` — UI critique, polish, simplification, animation, UX copy, accessibility, and design-token hygiene.
+  - `ui-ux-pro-max` — design systems, accessibility, responsive layout, charts, and interaction patterns.
+  - `web-design-guidelines` — auditing UI code against Web Interface Guidelines and accessibility standards.
+- **React & API Integration:**
+  - `vercel-react-best-practices` — React/TypeScript rendering performance, bundle optimization, and data-fetching patterns.
+  - `openapi-spec-generation` & `rest-api-design` — when coordinating OpenAPI schema or REST contract changes with the backend.
+- **UI Testing & Browser Verification:**
+  - `webapp-testing` — testing and debugging local web apps with Playwright, screenshots, and browser console logs.
+  - `playwright-cli` — automating browser flows and writing/debugging Playwright E2E specs.
+  - `agent-browser` — interactive exploratory QA, live UI inspection, and screenshot capture.
+- **Shared skills from root `AGENTS.md`:** `brainstorming`, `prototype`, `tdd`, `diagnosing-bugs`, `code-review`, `pr`.

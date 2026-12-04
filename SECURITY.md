@@ -1,23 +1,23 @@
-# Политика безопасности (Security Policy)
+# Security Policy
 
-## Сообщение об уязвимостях
+## Reporting a Vulnerability
 
-**Не публикуй уязвимости безопасности в открытых GitHub Issues или Pull Requests.**
+**Do not report security vulnerabilities via public GitHub Issues or Pull Requests.**
 
-Если ты обнаружил(а) потенциальную уязвимость:
+If you discover a potential security issue:
 
-1. Используй приватный канал **GitHub Security Advisories** (вкладка *Security → Advisories → Report a vulnerability*) либо свяжись с мейнтейнерами напрямую по приватному каналу.
-2. Укажи:
-   - затронутый компонент (`waygated`, `waygate-agent`, `web/`, плагины или конфигурацию);
-   - минимальные шаги для воспроизведения или PoC;
-   - оценку влияния и, если есть, предложения по исправлению.
-3. Используй в примерах и PoC только тестовые адреса (RFC 5737 / RFC 3849 / RFC 1918 / `example.com`) — никогда не прикладывай реальные ключи, токены, сертификаты или дампы баз данных.
+1. Report it privately using **GitHub Security Advisories** (*Security -> Advisories -> Report a vulnerability*) or contact the maintainers directly through a private channel.
+2. Include:
+   - the affected component (`waygated`, `waygate-agent`, `web/`, plugins, or configuration);
+   - minimal reproduction steps or proof of concept;
+   - impact assessment and any suggested remediation.
+3. Use only reserved test addresses (RFC 5737 / RFC 3849 / RFC 1918 / `example.com`) in examples and PoCs — never attach real keys, tokens, certificates, or live database dumps.
 
-## Базовые гарантии безопасности Waygate
+## Core Security Guarantees
 
-- **Изоляция сетевых контуров:** Admin/UI и Subscription HTTP-слушатели физически разделены; Admin/UI и `waygate-agent` по умолчанию биндятся на loopback (`127.0.0.1`), а Subscription listener строго read-only и не содержит админских маршрутов.
-- **mTLS между Control Plane и агентами:** TLS 1.3 с `RequireAndVerifyClientCert`, проверкой CN/SAN и поддержкой горячей перезагрузки сертификатов по `SIGHUP`.
-- **Аутентификация администраторов:** пароли хешируются Argon2id, токены сессий хранятся в БД в виде SHA-256, включены `HttpOnly; SameSite=Strict` cookies, CSRF-проверки, rate-limiting и TOTP 2FA.
-- **Защита секретов и файлов:** чувствительные столбцы БД (`*_enc`) шифруются AES-256-GCM с внешним `master.key`; файлы секретов и БД создаются атомарно с правами `0600` (каталоги `0700`) и отказом следовать symlinks.
-- **Fail-closed мутации и SSRF-защита:** конфиги Xray и HAProxy валидируются до применения и автоматически откатываются на `last-good` при ошибке; исходящие запросы к провайдерам, Telegram и probe URL защищены от SSRF и DNS-rebinding.
-- **Секреты в репозитории:** история Git и staged-изменения проверяются с помощью `gitleaks`.
+- **Isolated network listeners:** the Admin/UI and Subscription HTTP servers are physically separated. Admin/UI and `waygate-agent` bind to loopback (`127.0.0.1`) by default, and the Subscription listener is strictly read-only with zero admin routes.
+- **Mutual TLS (mTLS) between Control Plane and agents:** TLS 1.3 with `RequireAndVerifyClientCert`, CN/SAN verification, and zero-downtime certificate hot-reload via `SIGHUP`.
+- **Administrator authentication:** Argon2id password hashing, SHA-256 hashed session tokens in SQLite, `HttpOnly; SameSite=Strict` cookies, CSRF enforcement, rate limiting, and optional TOTP 2FA.
+- **Secrets and filesystem hygiene:** sensitive DB columns (`*_enc`) are encrypted with AES-256-GCM using an external `master.key`; secret and DB files are created atomically with `0600` permissions (directories `0700`) while refusing symlinks.
+- **Fail-closed mutations and SSRF guards:** Xray and HAProxy configurations are validated prior to apply and automatically rolled back to `last-good` on failure; outbound requests to cloud/DNS providers, Telegram, and probe URLs enforce SSRF and DNS-rebinding protections.
+- **Repository secret scanning:** Git history and staged changes are scanned with `gitleaks`.

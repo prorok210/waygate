@@ -1,101 +1,121 @@
-# Waygate Backend (`cmd/`, `internal/`) — Инструкции для агентов
+# Waygate Backend (`cmd/`, `internal/`) — Agent Instructions
 
-Дополнение к корневому [`AGENTS.md`](../AGENTS.md) для всех задач в Go-бэкенде (`cmd/` и `internal/`).
+Backend supplement to the root [`AGENTS.md`](../AGENTS.md) for all Go work under `cmd/` and `internal/`.
 
 ## Project Overview
 
-Бэкенд Waygate реализует:
+The Waygate backend implements:
 
-- **`waygated`** — control plane с разделёнными Admin/UI и Subscription HTTP-слушателями, SQLite (WAL) хранилищем, mTLS-клиентом к агентам, генератором конфигураций Xray/HAProxy, сборщиком метрик, движком алертов, Telegram-ботом и менеджером ротации IP / провайдеров.
-- **`waygate-agent`** — node-агент с mTLS HTTP/JSON API, управлением жизненным циклом Xray (включая gRPC API) и HAProxy, сбором системных метрик из `/proc`/`/sys` и изолированными пробами маршрутов.
-- **`waygate-provider-example`** — эталонная реализация внешнего VM/DNS провайдер-плагина по протоколу JSON-over-stdio.
+- **`waygated`** — lightweight control plane with isolated Admin/UI and Subscription HTTP listeners, SQLite (WAL) persistence, mTLS agent client, Xray/HAProxy configuration compiler, metrics collector, alert engine, Telegram bot, and IP rotation / provider manager.
+- **`waygate-agent`** — lightweight node daemon exposing an mTLS HTTP/JSON API, dynamic core lifecycle management (`none` agent-first mode, `xray` with gRPC API, and `haproxy`), `/proc`/`/sys` host metrics collection, and isolated route probing.
+- **`waygate-provider-example`** — reference implementation of an external VM/DNS provider plugin over JSON-over-stdio.
 
-**Технологии:** Go 1.27 (`CGO_ENABLED=0`), `modernc.org/sqlite` (WAL), gRPC/Protobuf, `golang.org/x/crypto` (Argon2id), OpenAPI 3.0.3 (`kin-openapi` только в тестах), `testify` + `mockery` (только в тестах), `golangci-lint`.
+**Tech Stack:** Go 1.27 (`CGO_ENABLED=0`), `modernc.org/sqlite` (WAL), gRPC/Protobuf, `golang.org/x/crypto` (Argon2id), OpenAPI 3.0.3 (`kin-openapi` in tests only), `testify` + `mockery` (tests only), `golangci-lint`.
 
 ## Architecture
 
-- `cmd/waygated/` — CLI-команды (`serve`, `pki`, `reality`, `admin`, `backup`, `version`), composition root (`app.go`), адаптеры сервисов (`adapters*.go`), SSE и интеграция с Telegram.
-- `cmd/waygate-agent/` — CLI и запуск node-агента (`serve`, `version`).
-- `cmd/waygate-provider-example/` — пример внешнего провайдер-плагина.
-- `internal/server/` — Admin/UI HTTP API (`/api/v1/*`), middleware, интерфейсы сервисов (`interfaces.go`), слушатели.
-- `internal/sub/` — изолированный read-only Subscription HTTP listener, генерация подписок и per-IP rate limiting.
-- `internal/auth/` — Argon2id, управление сессиями, CSRF, TOTP 2FA, rate-limiting авторизации.
-- `internal/store/` — SQLite WAL (отдельные RW и RO пулы), версионированные SQL-миграции, CRUD-репозитории.
-- `internal/crypto/` — AES-256-GCM шифрование чувствительных полей (`*_enc`) с `master.key`.
-- `internal/pki/` — внутренний ECDSA P-256 CA, выпуск/ротация/статус mTLS-сертификатов.
-- `internal/config/` — загрузка и строгая валидация конфигураций (JSON + переменные `WAYGATE_*`; приоритет CLI-флагов применяется в `cmd/`).
-- `internal/agent/` — HTTP-сервер агента, динамический контроллер ядер `CoreController` (`CoreManager`: `none` в agent-first режиме, `xray`, `haproxy`) с fail-closed применением конфигов, Xray gRPC-клиент (`HandlerService`/`StatsService`) для live-синка пользователей и сбора трафика, сетевые гарды (SSRF/DNS-rebinding), сбор системных метрик и пробы.
-- `internal/core/` — реестр драйверов ядер control plane (`CoreDriver`: `xray`, `haproxy`) и графовая компиляция конфигов для `waygated`.
-- `internal/xray/` — генерация и валидация Xray-конфигов, графовый компилятор цепочек, REALITY keygen и сборка параметров для подписок.
-- `internal/sync/` — mTLS-клиент control plane к `waygate-agent` и реконсиляция состояния узлов.
-- `internal/upstream/` — парсинг URI/WireGuard и сборка outbound для внешних шлюзов (`external_gateways`).
-- `internal/ipmgmt/` — мониторинг здоровья IP, ротация, встроенные адаптеры и загрузчик внешних stdio-плагинов.
-- `internal/metrics/` — планировщик опроса метрик, retention, движок правил алертов.
-- `internal/notify/` — уведомления и команды Telegram с защитой от SSRF.
-- `internal/proto/` — общие DTO/контракты обмена между `waygated` и `waygate-agent`.
-- `internal/version/` — метаданные сборки (`Version`, `Commit`, `BuildDate`).
+- `cmd/waygated/` — CLI subcommands (`serve`, `pki`, `reality`, `admin`, `backup`, `version`), composition root (`app.go`), service adapters (`adapters*.go`), SSE, and Telegram integration.
+- `cmd/waygate-agent/` — node agent CLI and daemon startup (`serve`, `version`).
+- `cmd/waygate-provider-example/` — reference external provider plugin.
+- `internal/server/` — Admin/UI HTTP API (`/api/v1/*`), middleware, service interfaces (`interfaces.go`), listeners.
+- `internal/sub/` — isolated read-only Subscription HTTP listener, subscription format renderers, and per-IP rate limiting.
+- `internal/auth/` — Argon2id hashing, session lifecycle, CSRF protection, TOTP 2FA, auth rate limiting.
+- `internal/store/` — SQLite WAL (separate RW and RO pools), versioned SQL migrations, CRUD repositories.
+- `internal/crypto/` — AES-256-GCM encryption for sensitive columns (`*_enc`) using `master.key`.
+- `internal/pki/` — internal ECDSA P-256 CA and mTLS certificate issuance, rotation, and status inspection.
+- `internal/config/` — configuration loading and strict validation (JSON + `WAYGATE_*` env vars; CLI flag precedence is applied in `cmd/`).
+- `internal/agent/` — agent HTTP server, dynamic `CoreController` (`CoreManager`: `none` agent-first mode, `xray`, `haproxy`) with fail-closed config apply, Xray gRPC client (`HandlerService`/`StatsService`) for live user sync and traffic stats, SSRF/DNS-rebinding guards, host metrics, and probers.
+- `internal/core/` — control-plane `CoreDriver` registry (`xray`, `haproxy`) and graph compilation for `waygated`.
+- `internal/xray/` — Xray configuration generation and validation, multi-hop chain compiler, REALITY keygen, and subscription endpoint extraction.
+- `internal/sync/` — control-plane mTLS client to `waygate-agent` and cluster reconciliation.
+- `internal/upstream/` — URI/WireGuard parser and outbound builder for external gateways (`external_gateways`).
+- `internal/ipmgmt/` — IP health monitoring, rotation state machine, built-in providers, and external stdio plugin loader.
+- `internal/metrics/` — metrics polling scheduler, retention cleanup, and alert rule engine.
+- `internal/notify/` — Telegram notifications and read-only bot commands with SSRF protection.
+- `internal/proto/` — shared JSON DTO contracts between `waygated` and `waygate-agent`.
+- `internal/version/` — build metadata (`Version`, `Commit`, `BuildDate`).
 
 ## Development
 
-- `make build` — сборка локальных `bin/waygated` и `bin/waygate-agent`.
-- `make build-linux` — статическая Linux-сборка (`CGO_ENABLED=0`, `GOARCH=amd64|arm64`) в `dist/`.
-- `make generate` — перегенерация моков через `mockery` (конфиг `.mockery.yaml`).
-- `make generate-check` — проверка отсутствия незакоммиченного дрейфа в `internal/**/mock_*_test.go`.
-- `make lint` — запуск `golangci-lint` (конфиг `.golangci.yml`).
-- `make test` — проверка `gofmt`, `go vet ./...` и `go test -race ./...`.
-- При изменении HTTP-маршрутов или схем обнови `docs/openapi.yaml` и `docs/API_CONTRACT.md`, затем перегенерируй фронтенд-типы (`npm --prefix web run api:generate`).
+- `make build` — build local `bin/waygated` and `bin/waygate-agent`.
+- `make build-linux` — cross-compile static Linux binaries (`CGO_ENABLED=0`, `GOARCH=amd64|arm64`) into `dist/`.
+- `make generate` — regenerate mocks with `mockery` (`.mockery.yaml`).
+- `make generate-check` — verify zero uncommitted drift in `internal/**/mock_*_test.go`.
+- `make lint` — run `golangci-lint` (`.golangci.yml`).
+- `make test` — run `gofmt` check, `go vet ./...`, and `go test -race ./...`.
+- When changing HTTP routes or schemas, update `docs/openapi.yaml` and `docs/API_CONTRACT.md`, then run `npm --prefix web run api:generate`.
 
 ## Code Conventions
 
-- **Форматирование и импорты:** `gofmt` и `goimports` с локальным префиксом `github.com/prorok210/waygate`.
-- **Пороги `golangci-lint` (`.golangci.yml`):**
-  - `cyclop`: макс. цикломатическая сложность функции — `15`.
-  - `gocognit`: когнитивная сложность — `< 25`.
-  - `funlen`: макс. `80` строк и `55` statements (без комментариев).
-  - Включены `errcheck` (включая type assertions), `errorlint`, `bodyclose`, `nilerr`, `noctx`, `gosec`, `govet`, `revive`, `staticcheck`, `gocritic`, `unconvert`, `unparam`, `misspell`, `testifylint`.
-- **Ошибки:** оборачивай ошибки с `%w`, проверяй через `errors.Is`/`errors.As`, не логируй и не возвращай одну и ту же ошибку дважды; в HTTP-ответах не раскрывай внутренние пути, стек или детали БД.
-- **Контексты и ресурсы:** прокидывай `context.Context` во все I/O, HTTP и SQL-вызовы (`noctx`), всегда закрывай `resp.Body` (`bodyclose`) и явно задавай таймауты.
-- **Моки:** интерфейсы из `.mockery.yaml` мокируются только генератором `make generate`; сгенерированные файлы `mock_*_test.go` не редактируй вручную.
-- **Именование и стиль:** избегай `init()`, глобального изменяемого состояния и пакетов `utils`/`helpers`; держи интерфейсы компактными на стороне потребителя.
+- **Formatting & imports:** `gofmt` and `goimports` with local prefix `github.com/prorok210/waygate`.
+- **`golangci-lint` thresholds (`.golangci.yml`):**
+  - `cyclop`: max cyclomatic complexity `15`.
+  - `gocognit`: cognitive complexity `< 25`.
+  - `funlen`: max `80` lines and `55` statements (ignoring comments).
+  - Enabled linters: `errcheck` (including type assertions), `errorlint`, `bodyclose`, `nilerr`, `noctx`, `gosec`, `govet`, `revive`, `staticcheck`, `gocritic`, `unconvert`, `unparam`, `misspell`, `testifylint`.
+- **Error handling:** wrap errors with `%w`, inspect with `errors.Is`/`errors.As`, handle each error once (never log and return the same error), and never expose internal file paths, stack traces, or SQL errors in HTTP responses.
+- **Contexts & resources:** propagate `context.Context` into all I/O, HTTP, and SQL calls (`noctx`), always close `resp.Body` (`bodyclose`), and set explicit timeouts.
+- **Mocks:** generate mocks for `.mockery.yaml` interfaces strictly via `make generate`; never hand-edit `mock_*_test.go`.
+- **Style & modularity:** avoid `init()`, mutable package globals, and `utils`/`helpers` packages; keep consumer-defined interfaces small.
 
 ## Engineering Rules
 
-- **Гигиена зависимостей бинарников:** в граф зависимостей `cmd/waygated` и `cmd/waygate-agent` строго запрещено попадание dev/test-зависимостей (`testify`, `objx`, `kin-openapi`, `gorilla/mux`, `jsonschema`, `mockery`, `golangci`).
-- **SQLite WAL:** сохраняй разделение на single-writer RW-пул и read-only WAL-пул (`query_only=ON`), `foreign_keys=ON`; любые изменения схемы оформляй новой версионированной SQL-миграцией, не переписывая уже применённые миграции.
-- **Шифрование и секреты:** все секреты в БД хранятся в столбцах `*_enc` (AES-256-GCM); пароли администраторов — только Argon2id; токены сессий — только в виде SHA-256 хеша.
-- **Сетевая безопасность:**
-  - mTLS между `waygated` и `waygate-agent` — строго TLS 1.3 с `RequireAndVerifyClientCert`, проверкой CN/SAN и поддержкой горячей перезагрузки по `SIGHUP`.
-  - `admin_listen`, `sub_listen` и `listen_addr` (`waygate-agent`) по умолчанию биндятся на loopback (`127.0.0.1`) и никогда не открываются публично по умолчанию; `xray_grpc_addr` — строго loopback.
-  - Все исходящие HTTP-запросы к внешним провайдерам, Telegram и probe URL обязаны проходить защиту от SSRF и DNS-rebinding.
-- **Fail-closed применение конфигов:** сначала запись во временный файл с правами `0600`/`0640` (с отказом от symlinks), затем dry-run валидация (`xray run -test` / `haproxy -c -f`), затем атомарная подмена и проверка готовности; при ошибке — немедленный откат на `last-good`.
-- **Внешние плагины провайдеров:** секреты передаются плагину только через `stdin` (никогда в аргументах CLI или env); перед запуском обязательна проверка отсутствия symlinks и world-writable прав.
+- **Production binary dependency hygiene:** dev/test packages (`testify`, `objx`, `kin-openapi`, `gorilla/mux`, `jsonschema`, `mockery`, `golangci`) must never enter the dependency graph of `cmd/waygated` or `cmd/waygate-agent`.
+- **SQLite WAL:** preserve the split between the single-writer RW pool and read-only WAL pool (`query_only=ON`) with `foreign_keys=ON`; express schema changes as new versioned SQL migrations without modifying already-applied migrations.
+- **Encryption & secrets:** store sensitive DB fields in `*_enc` columns (AES-256-GCM), hash admin passwords with Argon2id, and store session tokens as SHA-256 hashes only.
+- **Network security:**
+  - mTLS between `waygated` and `waygate-agent` enforces TLS 1.3, `RequireAndVerifyClientCert`, CN/SAN verification, and `SIGHUP` hot-reload.
+  - `admin_listen`, `sub_listen`, and `listen_addr` (`waygate-agent`) default to loopback (`127.0.0.1`) and never bind publicly by default; `xray_grpc_addr` is strictly loopback.
+  - All outbound HTTP calls (cloud/DNS providers, Telegram, probe URLs) must pass SSRF and DNS-rebinding guards.
+- **Fail-closed config apply:** write candidates to a `0600`/`0640` temp file (refusing symlinks), run dry-run validation (`xray run -test` / `haproxy -c -f`), swap atomically, verify readiness, and immediately roll back to `last-good` on failure.
+- **External provider plugins:** pass secrets strictly via `stdin` (never CLI args or env vars) and refuse symlinks or world-writable directories/executables.
 
 ## Testing
 
-- Все тесты обязаны проходить с детектором гонок (`make test` → `go test -race ./...`) без доступа к реальной сети.
-- Для HTTP-эндпоинтов проверяй соответствие контракту `docs/openapi.yaml` (валидация запросов и ответов), авторизацию, CSRF, rate-limiting и граничные коды ошибок.
-- Для критичных путей (авторизация, mTLS, миграции БД, fail-closed откат конфигов, цепочки, ротация IP, SSRF-гарды) пиши тесты на реальные сценарии отказа и краевые случаи.
-- Перед открытием PR прогоняй:
+- All tests must pass under the race detector (`make test` -> `go test -race ./...`) with zero external network access.
+- HTTP endpoint tests must cover `docs/openapi.yaml` contract validation, auth, CSRF, rate limiting, and error status boundaries.
+- Critical paths (auth, mTLS, migrations, fail-closed config rollback, multi-hop chains, IP rotation, SSRF guards) require failure-mode and edge-case coverage.
+- Run before opening a PR:
   - `make generate-check`
   - `make lint`
   - `make test`
-  - проверку графа зависимостей production-бинарников (`go list -deps ./cmd/waygated ./cmd/waygate-agent`) при изменении `go.mod` или импортов.
+  - Production dependency hygiene check (`go list -deps ./cmd/waygated ./cmd/waygate-agent`) whenever `go.mod` or imports change.
 
 ## Workflow
 
-Следуй общему процессу из корневого [`AGENTS.md`](../AGENTS.md#workflow) (обязательный worktree, PR по шаблону, до 3 волн независимого ревью до 0 замечаний).
+Follow the root [`AGENTS.md`](../AGENTS.md#workflow) process (mandatory worktree, PR template, up to 3 independent review waves until 0 findings).
 
-Чеклист бэкенд-изменений перед PR:
-1. При изменении API обновлены `docs/openapi.yaml`, `docs/API_CONTRACT.md` и сгенерированные типы в `web/src/api/schema.generated.ts`.
-2. При изменении мокируемых интерфейсов выполнен `make generate` и зелёный `make generate-check`.
-3. Пройдены `make lint`, `make test` и `make gitleaks` (или целиком `make check`).
+Backend pre-PR checklist:
+1. If HTTP API changed: `docs/openapi.yaml`, `docs/API_CONTRACT.md`, and `web/src/api/schema.generated.ts` are synchronized.
+2. If mocked interfaces changed: `make generate` has been run and `make generate-check` is green.
+3. `make lint`, `make test`, and `make gitleaks` (or full `make check`) are green.
 
 ## Skills
 
-При работе с Go-кодом используй следующие скилы:
+Use these skills for Go backend, SQLite, gRPC, and REST API tasks:
 
-- `golang-code-style` — стиль Go-кода, длина строк, структура control flow и уместность комментариев.
-- `golang-naming` — идиоматичное именование пакетов, конструкторов, интерфейсов, констант/enum, ошибок, булевых полей и тестов.
-- `golang-design-patterns` — конструкторы, functional options, отказ от `init()` и глобального состояния, graceful shutdown, таймауты и ретраи.
-- `golang-error-handling` — создание, оборачивание (`%w`), инспекция (`errors.Is`/`As`), sentinel/custom ошибки и структурированное логирование.
-- Общие скилы из корневого `AGENTS.md`: `codebase-design`, `domain-modeling`, `tdd`, `diagnosing-bugs`, `code-review`, `pr`.
+- **Go Style, Naming & Architecture:**
+  - `golang-how-to` — idiomatic Go solutions and general best-practice routing across Go topics.
+  - `golang-code-style` — line length, variable declarations, control-flow clarity, and comment discipline.
+  - `golang-naming` — idiomatic naming for packages, constructors, interfaces, enums, errors, booleans, and tests.
+  - `golang-structs-interfaces` — struct layout, embedding, method receivers, and consumer-side interface design.
+  - `golang-design-patterns` — constructors, functional options, avoiding `init()`/globals, graceful shutdown, timeouts, and retries.
+  - `golang-lint` — configuring and resolving `golangci-lint` findings cleanly without weakening rules.
+- **Reliability, Concurrency & Security:**
+  - `golang-error-handling` — error wrapping (`%w`), `errors.Is`/`As`, `errors.Join`, sentinel/custom errors, and structured logging.
+  - `golang-context` — `context.Context` propagation, cancellation, deadlines, and request-scoped values.
+  - `golang-concurrency` — goroutine lifecycles, channels, sync primitives, worker pools, and race-free coordination.
+  - `golang-security` — cryptography, TLS/mTLS, input validation, SSRF/injection prevention, and secure file handling.
+  - `golang-safety` — nil-safety, bounds checks, resource cleanup, and defensive Go practices.
+- **Databases, Protocols & APIs:**
+  - `golang-database` — `database/sql` patterns, parameterized queries, transactions, connection pooling, and SQLite access in Go.
+  - `sqlite-best-practices` — SQLite WAL tuning, indexing, schema design, migrations, and concurrency hygiene.
+  - `golang-grpc` — gRPC client/server design, timeouts, interceptors, and error handling for Xray gRPC integration.
+  - `rest-api-design` — REST resource modeling, HTTP status codes, pagination, and backward-compatible API design.
+  - `openapi-spec-generation` — maintaining accurate OpenAPI 3.0.3 contracts (`docs/openapi.yaml`).
+- **Testing, Observability & Troubleshooting:**
+  - `golang-testing` — table-driven tests, subtests, race detection, fuzzing, and deterministic test fixtures.
+  - `golang-stretchr-testify` — idiomatic `testify/require`, `testify/assert`, and `mockery` patterns matching `testifylint`.
+  - `golang-observability` — structured logging (`slog`), metrics, and diagnostic telemetry.
+  - `golang-troubleshooting` — diagnosing deadlocks, race conditions, memory/goroutine leaks, and runtime failures.
+- **Shared skills from root `AGENTS.md`:** `codebase-design`, `domain-modeling`, `tdd`, `diagnosing-bugs`, `code-review`, `pr`.

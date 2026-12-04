@@ -1,55 +1,55 @@
-# Руководство по участию в разработке Waygate
+# Contributing to Waygate
 
-Спасибо за интерес к проекту! Ниже собраны основные правила разработки, оформления изменений и проверок.
+Thank you for contributing! This document outlines the setup, conventions, and verification expectations for the project.
 
-## Окружение и локальные хуки
+## Environment & Local Hooks
 
-- **Go:** версия из [`go.mod`](go.mod) (`1.27+`).
-- **Node.js:** `>= 22` (зависимости фронтенда ставятся командой `make web-install`).
-- **gitleaks:** требуется для локальной проверки секретов (`make gitleaks`).
+- **Go:** version specified in [`go.mod`](go.mod) (`1.27+`).
+- **Node.js:** `>= 22` (install frontend dependencies via `make web-install`).
+- **gitleaks:** required for local secret scanning (`make gitleaks`).
 
-После клонирования установи локальный `pre-commit` hook (блокирует прямые коммиты в `main` и запускает `gitleaks`):
+After cloning, install the local `pre-commit` hook (blocks direct commits to `main` and runs `gitleaks`) and frontend dependencies:
 
 ```sh
 make hooks
 make web-install
 ```
 
-## Рабочий процесс (Git & PR)
+## Workflow (Git & PRs)
 
-Полный регламент (работа строго в изолированном `git worktree` от `origin/main`, запрет прямых коммитов в `main`, волны независимого ревью до 0 замечаний, правила мержа и отката) задан в [`AGENTS.md`](AGENTS.md#workflow).
+The full workflow (working strictly inside an isolated `git worktree` from `origin/main`, PR-only changes, independent review waves up to 0 findings, merge rules, and reverts) is defined in [`AGENTS.md`](AGENTS.md#workflow).
 
-Кратко для участников:
-- Веди работу в отдельной feature-ветке (`feat/<name>`, `fix/<name>`, `docs/<name>`) и открывай PR в `main` по шаблону [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md).
-- Не пушь напрямую в `main` и не используй `force push` / `--no-verify`; обновляй ветку через `git merge origin/main`.
+Quick summary:
+- Work on a dedicated feature branch (`feat/<name>`, `fix/<name>`, `docs/<name>`) and open a PR into `main` using [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md).
+- Never push directly to `main` or use `force push` / `--no-verify`; update branches via `git merge origin/main`.
 
-## Правила кода и контрактов
+## Code & Contract Conventions
 
-Подробные технические и архитектурные правила описаны в профильных документах:
+Detailed technical and architectural guidelines live in:
 
-- Общие правила и workflow: [`AGENTS.md`](AGENTS.md)
-- Go-бэкенд (`cmd/`, `internal/`): [`internal/AGENTS.md`](internal/AGENTS.md)
-- Фронтенд (`web/`): [`web/AGENTS.md`](web/AGENTS.md)
-- Форматирование файлов: [`.editorconfig`](.editorconfig), [`.golangci.yml`](.golangci.yml), [`web/.prettierrc`](web/.prettierrc), [`web/eslint.config.js`](web/eslint.config.js)
+- Shared rules & workflow: [`AGENTS.md`](AGENTS.md)
+- Go backend (`cmd/`, `internal/`): [`internal/AGENTS.md`](internal/AGENTS.md)
+- Frontend (`web/`): [`web/AGENTS.md`](web/AGENTS.md)
+- Formatting & lint configs: [`.editorconfig`](.editorconfig), [`.golangci.yml`](.golangci.yml), [`web/.prettierrc`](web/.prettierrc), [`web/eslint.config.js`](web/eslint.config.js)
 
-Ключевые конвенции:
+Key conventions:
 
-- **Синхронизация API:** любые изменения HTTP API обновляются комплексно — бэкенд-хендлер → [`docs/openapi.yaml`](docs/openapi.yaml) → `npm --prefix web run api:generate` → фронтенд и тесты.
-- **Тестовые адреса и данные:** в коде, примерах, тестах и документации запрещены реальные IP, домены, токены, ключи и пароли. Используй только зарезервированные диапазоны RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`), RFC 3849 (`2001:db8::/32`), ULA (`fd00:db8::/48`), RFC 1918 (`10.250.0.0/24`, `172.28.240.0/28`) и домен `example.com`.
-- **Честные тесты:** не добавляй заглушки ради покрытия и не ослабляй существующие assertions ради прохождения проверок.
+- **API contract sync:** update HTTP API changes end-to-end — backend handler -> [`docs/openapi.yaml`](docs/openapi.yaml) -> `npm --prefix web run api:generate` -> frontend and tests.
+- **Reserved test data only:** never commit real IPs, domains, tokens, keys, or credentials. Use only RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`), RFC 3849 (`2001:db8::/32`), ULA (`fd00:db8::/48`), RFC 1918 (`10.250.0.0/24`, `172.28.240.0/28`), and `example.com`.
+- **Honest tests:** do not add placeholder tests for coverage or weaken existing assertions to make tests pass.
 
-## Обязательные проверки перед PR
+## Required Checks Before Opening a PR
 
-### Базовый гейт
+### Baseline Gate
 
 ```sh
 make check           # web-check + lint + test + gitleaks
-make generate-check  # проверка актуальности моков mockery
+make generate-check  # verify mockery-generated mocks have zero drift
 ```
 
-### Дополнительно для изменений во фронтенде (`web/`)
+### Additional Required Checks for Frontend Changes (`web/`)
 
-Любые изменения в UI обязаны проходить Storybook, визуальный верификатор и Playwright E2E-тесты с реальными пользовательскими сценариями и краевыми случаями:
+Any UI change must pass Storybook, the visual UI verifier, and Playwright E2E tests covering realistic user scenarios and edge cases:
 
 ```sh
 npm --prefix web run test:stories
@@ -58,6 +58,6 @@ npm --prefix web run verify:ui -- --base origin/main
 make web-e2e
 ```
 
-## Лицензия
+## License
 
-Отправляя Pull Request, ты соглашаешься, что твои изменения распространяются под лицензией [MIT](LICENSE).
+By submitting a Pull Request, you agree that your contributions are licensed under the [MIT License](LICENSE).

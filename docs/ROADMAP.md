@@ -1,72 +1,72 @@
-# План развития Waygate (`ROADMAP`)
+# Waygate Roadmap
 
-Краткая карта реализованных этапов и дальнейших направлений развития проекта. Рабочий процесс и требования к проверкам описаны в [`AGENTS.md`](../AGENTS.md) и [`CONTRIBUTING.md`](../CONTRIBUTING.md).
-
----
-
-## Фаза 0 — Базовый каркас *(выполнено)*
-
-- Каркас Go-сервисов (`cmd/waygated`, `cmd/waygate-agent`, `internal/version`) и SPA-приложения (`web/` на React + TypeScript + Vite).
-- Единый `Makefile` (`help`, `web-install`, `web-build`, `web-check`, `web-e2e`, `test`, `lint`, `generate`, `generate-check`, `coverage`, `build`, `build-linux`, `gitleaks`, `check`, `hooks`, `clean`) и `.gitleaks.toml`.
-- Архитектурная документация (`docs/ARCHITECTURE.md`, `docs/API_CONTRACT.md`, `docs/openapi.yaml`).
+Overview of completed milestones and upcoming directions. Development workflow and verification gates are defined in [`AGENTS.md`](../AGENTS.md) and [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 
 ---
 
-## Фаза 1 — Ядро Control Plane и Node Agent *(выполнено)*
+## Phase 0 — Foundation *(completed)*
 
-1. **Протокол, PKI и шифрование (`internal/proto`, `internal/pki`, `internal/crypto`):**
-   - Контракт обмена `waygated <-> waygate-agent` (`DisallowUnknownFields`, без утечек секретов), включая `POST /agent/v1/probe/transit`.
-   - Внутренний ECDSA P-256 CA, выпуск/ротация/статус mTLS-сертификатов (`waygated pki <init|issue-node|rotate-node|status>`, `SIGHUP` hot-reload, `waygated reality keygen`).
-   - AES-256-GCM шифрование чувствительных столбцов SQLite (`v1:<base64>`, ключ `master.key` с правами `0600`).
-2. **Хранилище, драйверы ядер и генератор Xray (`internal/store`, `internal/core`, `internal/xray`):**
-   - SQLite WAL (раздельные RW/RO пулы), версионированные SQL-миграции, атомарный бэкап (`VACUUM INTO`), CRUD-репозитории.
-   - Реестр драйверов ядер `CoreDriver` (`xray`, `haproxy`) и генератор Xray-конфигов (`xhttp`/`vision`, граф цепочек `1..16` хопов, `exit_sni_mux` + `acceptProxyProtocol`, `self_steal`/`external` SNI, fail-closed блокировка приватных CIDR/доменов, loopback gRPC API `127.0.0.1:10085`).
-3. **Мультиформатные подписки (`internal/sub`):**
-   - Форматы `VLESS base64`, `sing-box` JSON, `Clash / Mihomo` YAML, `json` и настраиваемая HTML-страница со встроенным SVG QR-кодом.
-   - Изолированный read-only Subscription HTTP listener без админских маршрутов и с per-IP rate limiting.
+- Go service scaffolding (`cmd/waygated`, `cmd/waygate-agent`, `internal/version`) and React + TypeScript + Vite SPA (`web/`).
+- Unified `Makefile` (`help`, `web-install`, `web-build`, `web-check`, `web-e2e`, `test`, `lint`, `generate`, `generate-check`, `coverage`, `build`, `build-linux`, `gitleaks`, `check`, `hooks`, `clean`) and `.gitleaks.toml`.
+- Architecture and API contract documentation (`docs/ARCHITECTURE.md`, `docs/API_CONTRACT.md`, `docs/openapi.yaml`).
+
+---
+
+## Phase 1 — Core Control Plane & Node Agent *(completed)*
+
+1. **Protocol, PKI & Encryption (`internal/proto`, `internal/pki`, `internal/crypto`):**
+   - Shared `waygated <-> waygate-agent` JSON contract (`DisallowUnknownFields`, zero secret leaks), including `POST /agent/v1/probe/transit`.
+   - Internal ECDSA P-256 CA, mTLS certificate lifecycle (`waygated pki <init|issue-node|rotate-node|status>`, `SIGHUP` hot-reload, `waygated reality keygen`).
+   - AES-256-GCM encryption for sensitive SQLite columns (`v1:<base64>`, `0600` `master.key`).
+2. **Storage, Core Drivers & Xray Compiler (`internal/store`, `internal/core`, `internal/xray`):**
+   - SQLite WAL (separate RW/RO pools), versioned SQL migrations, atomic backups (`VACUUM INTO`), and CRUD repositories.
+   - Control-plane `CoreDriver` registry (`xray`, `haproxy`) and Xray config generator (`xhttp`/`vision`, `1..16` hop chain graph, `exit_sni_mux` + `acceptProxyProtocol`, `self_steal`/`external` SNI, fail-closed private CIDR/domain blocking, loopback gRPC API `127.0.0.1:10085`).
+3. **Multi-Format Subscriptions (`internal/sub`):**
+   - `VLESS base64`, `sing-box` JSON, `Clash / Mihomo` YAML, `json`, and customizable HTML portal with inline SVG QR.
+   - Isolated read-only Subscription HTTP listener with zero admin routes and per-IP rate limiting.
 4. **Node Agent (`internal/agent`, `cmd/waygate-agent`):**
-   - mTLS HTTP/JSON-сервер (TLS 1.3, `RequireAndVerifyClientCert`).
-   - Динамический контроллер ядер `CoreController` (`CoreManager`: `none` в agent-first режиме, `xray` и `haproxy`) с dry-run валидацией, атомарным применением и автооткатом на `last-good`.
-   - Сбор метрик из `/proc`/`/sys`, Xray gRPC `HandlerService`/`StatsService` и изолированные пробы upstream/transit.
-5. **Синхронизация и CLI (`internal/sync`, `internal/config`, `cmd/waygated`):**
-   - Загрузка и валидация конфигов, синхронизация узлов, live-управление пользователями, CLI-команды и сквозные интеграционные тесты.
+   - mTLS HTTP/JSON server (TLS 1.3, `RequireAndVerifyClientCert`).
+   - Dynamic `CoreController` (`CoreManager`: `none` agent-first mode, `xray`, and `haproxy`) with dry-run validation, atomic apply, and automatic `last-good` rollback.
+   - `/proc`/`/sys` host metrics collection, Xray gRPC `HandlerService`/`StatsService` integration, and isolated upstream/transit probes.
+5. **Sync & CLI (`internal/sync`, `internal/config`, `cmd/waygated`):**
+   - Config loading/validation, cluster reconciliation, live user sync, CLI commands, and in-process integration tests.
 
 ---
 
-## Фаза 2 — Авторизация, Web UI, Мониторинг, Telegram и Шлюзы *(выполнено)*
+## Phase 2 — Auth, Web UI, Monitoring, Telegram & External Gateways *(completed)*
 
-1. **Авторизация и Admin API (`internal/auth`, `internal/server`, `docs/openapi.yaml`):**
-   - Argon2id, сессии в SQLite (SHA-256 токены, `HttpOnly`/`SameSite=Strict`), CSRF, rate-limiting, TOTP 2FA с recovery-кодами, управление администраторами, runtime `app_settings`, SSE-стрим событий и аудит-лог.
-   - Полный контракт `/api/v1/*` в `docs/openapi.yaml` с контрактными тестами и автогенерацией TypeScript-типов.
-2. **Мониторинг и уведомления (`internal/metrics`, `internal/notify`):**
-   - Фоновый сбор метрик и retention cleanup, пороговые алерты с `duration_sec`, дедупликацией и `mutes`, входящий security webhook и Telegram-бот с read-only командами.
-3. **Внешние шлюзы (`internal/upstream`):**
-   - Парсер и fail-closed валидатор URI (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `http://`) и WireGuard-конфигов, сборка Xray outbound и изолированные пробы через агент.
-4. **Административная SPA-консоль (`web/`):**
-   - Модульная архитектура на React 19, TypeScript, Tailwind CSS v4, TanStack (Router, Query, Table, Form) и системе дизайн-токенов (локализация EN/RU).
-   - Полный цикл проверок: `make web-check`, Storybook (`test:stories` + axe-core a11y + layout-инварианты), визуальный верификатор (`verify:ui`) и Playwright Chromium E2E (`make web-e2e`).
-
----
-
-## Фаза 3 — Мониторинг и ротация IP, Провайдеры и Плагины *(выполнено)*
-
-1. **Менеджер IP и провайдеров (`internal/ipmgmt`, `cmd/waygate-provider-example`):**
-   - Периодическая проверка здоровья IPv4/IPv6 узлов (`ip_checks`, алерты `ip_unhealthy`).
-   - Единый интерфейс `Provider` (`vm` и `dns`), встроенные адаптеры (`manual`, `hetzner`, `sprintbox`, `cloudflare`) и загрузка внешних исполняемых плагинов из `providers_dir` по протоколу JSON-over-stdio v1 ([`docs/PROVIDER_PLUGINS.md`](PROVIDER_PLUGINS.md)).
-   - Возобновляемый state-machine ротации IP (`plan` → `gate` → `cutover` → `verify` / `rollback`).
-2. **UI раздела IP и провайдеров:** статус IP, история проверок, управление `vm`/`dns`-провайдерами и пошаговый мастер замены IP с откатом.
+1. **Auth & Admin API (`internal/auth`, `internal/server`, `docs/openapi.yaml`):**
+   - Argon2id, SQLite sessions (SHA-256 tokens, `HttpOnly`/`SameSite=Strict`), CSRF, rate limiting, TOTP 2FA with recovery codes, multi-admin management, runtime `app_settings`, SSE event stream, and audit log.
+   - Full `/api/v1/*` contract in `docs/openapi.yaml` with `kin-openapi` contract tests and generated TypeScript API types.
+2. **Monitoring & Notifications (`internal/metrics`, `internal/notify`):**
+   - Background metrics polling and retention cleanup, threshold alerts with `duration_sec`, deduplication and `mutes`, inbound security webhook, and Telegram bot with read-only commands.
+3. **External Gateways (`internal/upstream`):**
+   - URI (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `http://`) and WireGuard parser/validator with fail-closed SSRF guards, Xray outbound builder, and isolated agent probes.
+4. **Administrative Web Console (`web/`):**
+   - Layered modular React 19, TypeScript, Tailwind CSS v4, TanStack (Router, Query, Table, Form), and tokenized design system (EN/RU localization).
+   - Full verification stack: `make web-check`, Storybook (`test:stories` + axe-core a11y + layout invariants), visual UI verifier (`verify:ui`), and Playwright Chromium E2E (`make web-e2e`).
 
 ---
 
-## Фаза 4 — Универсальные узлы, многозвенные цепочки и Multi-Core *(выполнено)*
+## Phase 3 — IP Health Monitoring, Rotation, Providers & Plugins *(completed)*
 
-- Универсальные узлы и многозвенные цепочки (`docs/CHAINS_ARCHITECTURE.md`): графовый компилятор `internal/xray/chains.go`, `transit_family` (`ipv4`, `ipv6`, `ipv6_prefer`, `ipv4_prefer`, `wg0`) с нативным fallback и статусом `DEGRADED`, реверсный топологический порядок reconcile и точный учёт трафика на входном хопе.
-- Поддержка HAProxy (`core_type: "haproxy"`) для L4 SNI/TCP passthrough-узлов, единые эндпоинты `/agent/v1/core/*` и интеграция multi-core в Web UI и E2E-тесты.
+1. **IP & Provider Manager (`internal/ipmgmt`, `cmd/waygate-provider-example`):**
+   - Periodic IPv4/IPv6 reachability checks (`ip_checks`, `ip_unhealthy` alerts).
+   - Unified `Provider` interface (`vm` and `dns`), built-in adapters (`manual`, `hetzner`, `sprintbox`, `cloudflare`), and external JSON-over-stdio v1 plugins from `providers_dir` ([`docs/PROVIDER_PLUGINS.md`](PROVIDER_PLUGINS.md)).
+   - Crash-resumable IP rotation state machine (`plan` -> `gate` -> `cutover` -> `verify` / `rollback`).
+2. **IP & Providers Web UI:** per-IP health, check history, `vm`/`dns` provider management, and step-by-step IP rotation wizard with rollback.
 
 ---
 
-## Дальнейшие направления
+## Phase 4 — Universal Nodes, Multi-Hop Chains & Multi-Core *(completed)*
 
-- Расширение экосистемы внешних VM/DNS-провайдеров и диагностических проб маршрутов.
-- Развитие аналитики трафика, гибких политик квот и дополнительных форматов подписок.
-- Непрерывное повышение покрытия E2E, Storybook-сценариев и визуальной регрессии UI.
+- Universal nodes and multi-hop chains (`docs/CHAINS_ARCHITECTURE.md`): `internal/xray/chains.go` graph compiler, `transit_family` (`ipv4`, `ipv6`, `ipv6_prefer`, `ipv4_prefer`, `wg0`) with native fallback and `DEGRADED` status, reverse topological reconciliation, and exact single-count traffic accounting on the entry hop.
+- Multi-core agent (`none` agent-first mode, `xray`, `haproxy`), core-agnostic `/agent/v1/core/*` endpoints, and full multi-core Web UI + E2E coverage.
+
+---
+
+## Next Directions
+
+- Expanding external VM/DNS provider plugins and route diagnostics.
+- Deeper traffic analytics, flexible quota policies, and additional subscription formats.
+- Continuous expansion of Playwright E2E coverage, Storybook edge-case stories, and visual regression checks.

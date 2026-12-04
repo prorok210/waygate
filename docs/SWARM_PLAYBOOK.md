@@ -1,13 +1,13 @@
-# Регламент параллельной разработки и ревью (`SWARM_PLAYBOOK`)
+# Parallel Development & Review Playbook (`SWARM_PLAYBOOK`)
 
-Дополнение к [`AGENTS.md`](../AGENTS.md#workflow) для координации нескольких параллельных агентов. Общие правила работы с worktree, шаблоном PR, волнами ревью (до 3 волн и 0 замечаний), проверками и мержем заданы в корневом [`AGENTS.md`](../AGENTS.md) и профильных [`internal/AGENTS.md`](../internal/AGENTS.md) / [`web/AGENTS.md`](../web/AGENTS.md).
+Supplement to [`AGENTS.md`](../AGENTS.md#workflow) for coordinating multiple parallel agents. Core rules for worktrees, PR templates, review waves (up to 3 waves until 0 findings), verification gates, and merges are defined in root [`AGENTS.md`](../AGENTS.md) and domain guides [`internal/AGENTS.md`](../internal/AGENTS.md) and [`web/AGENTS.md`](../web/AGENTS.md).
 
-## Правила параллельной работы
+## Parallel Execution Rules
 
-1. **Зоны владения без пересечений:**
-   - Каждый воркер работает в собственном `git worktree` и редактирует строго файлы своей зоны владения (нулевое пересечение с параллельными воркерами).
-   - Общие контракты и интерфейсы (`docs/openapi.yaml`, `internal/proto`, экспортируемые типы) согласуются до начала кодирования.
-2. **Передача на независимое ревью:**
-   - После прохождения всех обязательных проверок (включая Storybook, `verify:ui` и `make web-e2e` при изменениях в `web/`) воркер открывает PR по [`.github/PULL_REQUEST_TEMPLATE.md`](../.github/PULL_REQUEST_TEMPLATE.md) и передаёт на двухосевое ревью (Standards + Spec) независимым агентам с чистым контекстом, которые не редактируют код.
-3. **Координация мержа и следующих волн:**
-   - По итогам 0 замечаний и зелёных проверок координатор следует политике мержа из [`AGENTS.md`](../AGENTS.md#workflow), обновляет базу от свежей `origin/main` и запускает следующую волну задач.
+1. **Disjoint file ownership:**
+   - Each worker operates in its own isolated `git worktree` and modifies only files within its assigned ownership scope (zero overlap across concurrent workers).
+   - Shared contracts and interfaces (`docs/openapi.yaml`, `internal/proto`, exported module types) are agreed before implementation begins.
+2. **Independent review handoff:**
+   - After passing all required checks (including Storybook, `verify:ui`, and `make web-e2e` for any `web/` change), the worker opens a PR using [`.github/PULL_REQUEST_TEMPLATE.md`](../.github/PULL_REQUEST_TEMPLATE.md) and hands it off for independent two-axis review (Standards + Spec) to fresh-context reviewers who never edit code.
+3. **Merge coordination & next wave:**
+   - Once both review axes reach 0 findings with green checks, the coordinator follows the merge policy in [`AGENTS.md`](../AGENTS.md#workflow), updates from fresh `origin/main`, and launches the next wave of tasks.

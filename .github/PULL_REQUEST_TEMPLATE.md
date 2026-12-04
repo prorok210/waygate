@@ -1,26 +1,26 @@
 ## Summary
 
-<!-- Краткая схема, diff-sketch, дерево компонентов/файлов или Mermaid-диаграмма сути изменения -->
+<!-- Concise diagram, diff-sketch, call tree, or component/file tree showing the essence of the change -->
 
 ## Evidence
 
-- **Before:** <!-- поведение / ошибка / скриншот / падающий тест до правки -->
-- **After:** <!-- результат после правки, прогон тестов, скриншоты/дифф UI -->
+- **Before:** <!-- behavior / error / screenshot / failing test before the change -->
+- **After:** <!-- result after the change, test output, UI screenshots/diffs -->
 
 ### Checks
 
 - [ ] `make check` (`web-check` + `lint` + `test` + `gitleaks`)
-- [ ] `make generate-check` (если затрагивались мокируемые интерфейсы Go)
-- [ ] Storybook (`npm --prefix web run test:stories` и `build-storybook`) — обязательно для изменений UI
-- [ ] UI-верификация (`npm --prefix web run verify:ui -- --base origin/main`) — обязательно для изменений UI
-- [ ] Playwright E2E (`make web-e2e`) с реальными сценариями и краевыми случаями — обязательно для изменений UI
+- [ ] `make generate-check` (if mocked Go interfaces changed)
+- [ ] Storybook (`npm --prefix web run test:stories` and `build-storybook`) — required for UI changes
+- [ ] UI verification (`npm --prefix web run verify:ui -- --base origin/main`) — required for UI changes
+- [ ] Playwright E2E (`make web-e2e`) with realistic scenarios and edge cases — required for UI changes
 
 ## Merge Danger
 
-**Door:** <!-- one-way или two-way -->
+**Door:** <!-- one-way or two-way -->
 
-<!-- При необходимости: почему откат простой или требует дополнительных действий (например, миграция БД) -->
+<!-- Optional: why rollback is trivial or requires extra care (e.g., DB migration) -->
 
-**Blast Radius:** <!-- локальный / модуль / API / схема БД / кластер -->
+**Blast Radius:** <!-- local / module / API / DB schema / cluster -->
 
-<!-- Потенциальное влияние на пользователей, совместимость API, конфиги или мобильный UI -->
+<!-- Potential impact on operators, API consumers, configs, or responsive UI -->

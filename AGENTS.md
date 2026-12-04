@@ -1,112 +1,114 @@
-# Waygate — Инструкции для агентов
+# Waygate — Agent Instructions
 
-Общие правила работы с проектом Waygate. Перед изменением профильной части обязательно прочитай соответствующий локальный файл инструкций:
+Shared guidelines for working on Waygate. Before modifying domain-specific code, read the corresponding local guide:
 
-- Бэкенд (Go: `cmd/`, `internal/`): [`internal/AGENTS.md`](internal/AGENTS.md)
-- Фронтенд (React / TypeScript: `web/`): [`web/AGENTS.md`](web/AGENTS.md)
+- Backend (Go: `cmd/`, `internal/`): [`internal/AGENTS.md`](internal/AGENTS.md)
+- Frontend (React / TypeScript: `web/`): [`web/AGENTS.md`](web/AGENTS.md)
 
 ## Project Overview
 
-Waygate — лёгкая self-hosted система управления прокси-инфраструктурой на базе Xray и HAProxy. Проект состоит из трёх основных компонентов:
+Waygate is a lightweight, self-hosted management system for Xray and HAProxy proxy infrastructure. It consists of three main components:
 
-- **Control Plane (`waygated`)** — центральный сервис управления узлами, многозвенными маршрутными цепочками (`1..16` хопов), пользователями, подписками (VLESS, Sing-box, Clash/Mihomo, веб-страница с QR), внешними шлюзами, телеметрией, алертами, Telegram-уведомлениями и ротацией IP.
-- **Node Agent (`waygate-agent`)** — агент на управляемом узле, принимающий команды по mTLS, валидирующий и применяющий конфигурации Xray/HAProxy, выполняющий пробы маршрутов и собирающий метрики хоста.
-- **Web UI (`web/`)** — административная SPA-консоль (EN / RU) для эксплуатации кластера, управления пользователями, цепочками, шлюзами, провайдерами, алертами и аудитом.
+- **Control Plane (`waygated`)** — central service managing nodes, multi-hop routing chains (`1..16` hops), users, multi-format subscriptions (VLESS, Sing-box, Clash/Mihomo, customizable HTML portal with QR), external gateways, telemetry, alerts, Telegram notifications, and IP rotation.
+- **Node Agent (`waygate-agent`)** — lightweight per-node daemon accepting commands over mTLS, validating and applying Xray/HAProxy configurations, running route probes, and collecting host metrics.
+- **Web UI (`web/`)** — administrative SPA console (EN / RU) for cluster operations, users, chains, gateways, providers, alerts, settings, and audit logging.
 
-**Технологический стек:** Go 1.27, SQLite (WAL), gRPC/Protobuf, OpenAPI 3.0.3, React 19, TypeScript 5.9, Vite, Tailwind CSS v4, TanStack (Router, Query, Table, Form), Vitest, Storybook 11, Playwright.
+**Tech Stack:** Go 1.27, SQLite (WAL), gRPC/Protobuf, OpenAPI 3.0.3, React 19, TypeScript 5.9, Vite, Tailwind CSS v4, TanStack (Router, Query, Table, Form), Vitest, Storybook 11, Playwright.
 
 ## Architecture
 
-- `cmd/` — точки входа бинарников (`waygated`, `waygate-agent`, пример внешнего провайдер-плагина `waygate-provider-example`) и сборка зависимостей (composition root).
-- `internal/` — доменная логика и сервисы бэкенда на Go. Подробности и правила — в [`internal/AGENTS.md`](internal/AGENTS.md).
-- `web/` — фронтенд-приложение на React + TypeScript, дизайн-токены, Storybook, MSW-моки, UI-верификатор и Playwright E2E. Подробности и правила — в [`web/AGENTS.md`](web/AGENTS.md).
-- `docs/` — архитектурная документация (`ARCHITECTURE.md`, `CHAINS_ARCHITECTURE.md`, `PROVIDER_PLUGINS.md`), контракт API (`API_CONTRACT.md`, `openapi.yaml`) и UI/UX-спецификации (`ui-ux-design/`).
-- `configs/` — эталонные примеры конфигураций и тесты их валидности.
-- `scripts/` — вспомогательные скрипты (включая `pre-commit.sh`).
-- `tools/` — изолированный `go.mod` для dev-инструментов (`golangci-lint`, `mockery`).
+- `cmd/` — binary entrypoints (`waygated`, `waygate-agent`, and `waygate-provider-example`) and dependency wiring (composition root).
+- `internal/` — Go backend domain logic and services. See [`internal/AGENTS.md`](internal/AGENTS.md).
+- `web/` — React + TypeScript SPA, design tokens, Storybook, MSW mocks, visual UI verifier, and Playwright E2E suite. See [`web/AGENTS.md`](web/AGENTS.md).
+- `docs/` — architecture docs (`ARCHITECTURE.md`, `CHAINS_ARCHITECTURE.md`, `PROVIDER_PLUGINS.md`), API contract (`API_CONTRACT.md`, `openapi.yaml`), and UI/UX specifications (`ui-ux-design/`).
+- `configs/` — reference configuration examples and validation tests.
+- `scripts/` — helper scripts (including `pre-commit.sh`).
+- `tools/` — isolated `go.mod` for dev tools (`golangci-lint`, `mockery`).
 
-`docs/openapi.yaml` является единым источником правды для HTTP-контракта между бэкендом и фронтендом.
+`docs/openapi.yaml` is the single source of truth for the HTTP contract between backend and frontend.
 
 ## Development
 
-Основные команды запускаются из корня проекта через `Makefile`:
+Run commands from the project root via `Makefile`:
 
-- `make help` — список всех доступных целей.
-- `make hooks` — установка локального `pre-commit` hook (блокирует прямые коммиты в `main` и запускает `gitleaks`).
-- `make web-install` — установка зависимостей фронтенда (`npm --prefix web ci`).
-- `make build` — локальная сборка `bin/waygated` и `bin/waygate-agent` вместе со свежим фронтендом.
-- `make build-linux` — статическая кросс-сборка Linux-бинарников в `dist/` с `SHA256SUMS` (`GOARCH=amd64|arm64`).
-- `make generate` — перегенерация тестовых моков Go через `mockery`.
-- `npm --prefix web run dev` — локальный dev-сервер фронтенда (с `VITE_API_MOCKS=on` работает автономно на детерминированных MSW-моках).
-- `npm --prefix web run storybook` — локальный сервер Storybook на порту `6006`.
-- `npm --prefix web run api:generate` — перегенерация TypeScript-типов API из `docs/openapi.yaml`.
-- `make clean` — очистка сборочных артефактов, кэшей верификации и отчётов покрытия.
+- `make help` — list all available targets.
+- `make hooks` — install the local `pre-commit` hook (blocks direct commits to `main` and runs `gitleaks`).
+- `make web-install` — install frontend dependencies (`npm --prefix web ci`).
+- `make build` — build local `bin/waygated` and `bin/waygate-agent` binaries with the current frontend bundle.
+- `make build-linux` — cross-compile static Linux binaries into `dist/` with `SHA256SUMS` (`GOARCH=amd64|arm64`).
+- `make generate` — regenerate Go test mocks via `mockery`.
+- `npm --prefix web run dev` — start the Vite dev server (use `VITE_API_MOCKS=on` for standalone deterministic MSW mocks).
+- `npm --prefix web run storybook` — start the local Storybook server on port `6006`.
+- `npm --prefix web run api:generate` — regenerate TypeScript API types from `docs/openapi.yaml`.
+- `make clean` — remove build outputs, verification caches, and coverage reports.
 
 ## Code Conventions
 
-- Сначала читай существующий код и документацию, затем вноси изменения; сохраняй единый стиль модуля.
-- Любое изменение HTTP API синхронизируй сразу по цепочке: бэкенд-хендлер → `docs/openapi.yaml` → `npm --prefix web run api:generate` → фронтенд и тесты.
-- Пиши честные, проверяемые тесты. Запрещено добавлять фиктивные тесты, заглушки или пустые пакеты ради видимости готовности, а также ослаблять или удалять существующие assertions ради прохождения тестов.
-- В примерах, тестах, фикстурах и документации используй только зарезервированные адреса: RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`), RFC 3849 (`2001:db8::/32`), ULA (`fd00:db8::/48`), RFC 1918 (`10.250.0.0/24`, `172.28.240.0/28`) и домен `example.com`.
-- Профильные соглашения по Go и TypeScript/React описаны в [`internal/AGENTS.md`](internal/AGENTS.md) и [`web/AGENTS.md`](web/AGENTS.md).
+- Always read existing code and documentation before editing; match local module conventions.
+- Keep HTTP API changes synchronized end-to-end: backend handler -> `docs/openapi.yaml` -> `npm --prefix web run api:generate` -> frontend & tests.
+- Write real, verifiable tests. Never add fake tests, stubs, or empty packages for appearance, and never weaken or delete existing assertions to make tests pass.
+- Use only reserved addresses in examples, tests, fixtures, and docs: RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`), RFC 3849 (`2001:db8::/32`), ULA (`fd00:db8::/48`), RFC 1918 (`10.250.0.0/24`, `172.28.240.0/28`), and `example.com`.
+- Stack-specific rules live in [`internal/AGENTS.md`](internal/AGENTS.md) and [`web/AGENTS.md`](web/AGENTS.md).
 
 ## Engineering Rules
 
-- **Никаких секретов и реальных данных:** запрещено коммитить или выводить в PR, issues, логи и ответы реальные IP, домены, токены, ключи, пароли, TOTP-сиды, mTLS-сертификаты и дампы.
-- **Безопасность файловой системы:** файлы секретов, БД и ключей создаются атомарно с правами `0600` (каталоги — `0700`), с отказом следовать symlinks.
-- **Изоляция сетевых контуров:** Admin/UI listener никогда не биндится на публичный адрес по умолчанию (только loopback / приватный оверлей `wg0`). Subscription listener строго read-only и не содержит ни одного админского маршрута.
-- **Fail-closed мутации:** все изменяющие операции (применение конфигов Xray/HAProxy, смена IP, обновление upstream/шлюзов) выполняются по схеме fail-closed — с предварительной валидацией и явным откатом при сбое.
-- **Честная область проверки:** в отчёте указывай только реально изменённые файлы и фактически выполненные проверки.
+- **Zero secrets or real data:** never include secrets, real IPs, real domains, tokens, keys, passwords, TOTP seeds, mTLS certificates, or live dumps in Git, commits, PRs, issues, logs, or replies.
+- **Filesystem security:** create secret, database, and key files atomically with `0600` permissions (directories `0700`) and refuse to follow symlinks.
+- **Network isolation:** the Admin/UI listener must never bind publicly by default (loopback / private overlay `wg0` only). The Subscription listener is strictly read-only and exposes zero admin routes.
+- **Fail-closed mutations:** all mutating operations (applying Xray/HAProxy configs, IP rotation, upstream/gateway changes) validate before applying and explicitly roll back on failure.
+- **Honest reporting:** report only actually modified files and commands that were truly executed.
 
 ## Testing
 
-Единый локальный гейт и профильные проверки:
+Core local verification gate and domain checks:
 
-- `make check` — полный базовый гейт (`web-check` + `lint` + `test` + `gitleaks`).
-- `make lint` — запуск `golangci-lint` по всем Go-пакетам.
-- `make test` — проверка `gofmt`, `go vet` и `go test -race ./...` (без внешних сетевых вызовов).
-- `make generate-check` — проверка отсутствия дрейфа в сгенерированных моках `mockery`.
-- `make web-check` — ESLint, Prettier, проверка дизайн-токенов, проверка дрейфа OpenAPI, `tsc`, Vitest unit-тесты и production-сборка фронтенда.
-- `make web-e2e` — Playwright Chromium UI/UX E2E-тесты против собранного `bin/waygated`.
-- `make coverage` — сбор отчётов покрытия для Go (`-race -covermode=atomic`) и Web UI (Vitest).
-- `make gitleaks` — сканирование всей истории Git на утечки секретов.
+- `make check` — full baseline gate (`web-check` + `lint` + `test` + `gitleaks`).
+- `make lint` — run `golangci-lint` across all Go packages.
+- `make test` — run `gofmt` check, `go vet`, and `go test -race ./...` (offline, no external network calls).
+- `make generate-check` — verify zero uncommitted drift in `mockery`-generated mocks.
+- `make web-check` — ESLint, Prettier, design-token checks, OpenAPI drift check, `tsc`, Vitest unit tests, and production frontend build.
+- `make web-e2e` — Playwright Chromium UI/UX E2E tests against the built `bin/waygated`.
+- `make coverage` — generate Go (`-race -covermode=atomic`) and Web UI (Vitest) coverage reports.
+- `make gitleaks` — scan the entire Git history for leaked secrets.
 
-**Обязательное правило для фронтенд-изменений:** проверки не ограничиваются `make web-check`. При любых изменениях в UI обязательно запускать Storybook (`npm --prefix web run test:stories`, `build-storybook`), UI-верификатор (`npm --prefix web run verify:ui`) и Playwright UI E2E-тесты (`make web-e2e`), покрывающие реальные пользовательские сценарии и краевые случаи. Подробный список — в [`web/AGENTS.md`](web/AGENTS.md).
+**Mandatory rule for frontend changes:** verification must never stop at `make web-check`. Any UI change requires running Storybook (`npm --prefix web run test:stories`, `build-storybook`), the visual UI verifier (`npm --prefix web run verify:ui`), and Playwright UI E2E tests (`make web-e2e`) covering realistic user scenarios and edge cases. See [`web/AGENTS.md`](web/AGENTS.md).
 
 ## Workflow
 
-1. **Изолированный worktree (обязательно):** любую задачу выполняй строго в отдельном `git worktree` (или Orca worktree), созданном на новой feature-ветке от актуальной `origin/main`. Не работай напрямую в основном рабочем каталоге на `main`.
-2. **Работа только через PR:** прямые коммиты и push в `main`, `force push`, удаление `main`, обход hooks (`--no-verify`) и административный bypass запрещены. Для актуализации ветки используй `git merge origin/main`.
-3. **Проработка и реализация:** для новых фич и нетривиальных изменений сначала зафиксируй дизайн/план (скил `brainstorming`), затем реализуй изменения (предпочтительно test-first через скил `tdd`) и прогони все релевантные проверки (`make check`, `make generate-check`, а для UI — Storybook, `verify:ui` и `make web-e2e`).
-4. **Оформление PR по шаблону:** после завершения кода и зелёных проверок запушь feature-ветку и открой PR в `main`, оформив описание строго по шаблону скила `pr` (`Summary`, `Evidence`, `Merge Danger`).
-5. **Независимое ревью волнами (до 0 замечаний, максимум 3 волны):**
-   - Запусти независимое двухосевое ревью (скил `code-review`: Standards + Spec в отдельных субагентах с чистым контекстом).
-   - Исправь все найденные замечания, повторно прогони проверки и запусти следующую волну ревью.
-   - Повторяй до **0 замечаний**, но не более **3 волн**.
-   - Если после 3-й волны замечания всё ещё остаются — останови точечные правки, пересмотри архитектурный подход и переделай PR заново.
-6. **Мерж PR:**
-   - По умолчанию, после 0 замечаний на ревью и зелёных проверок, **задай пользователю вопрос**, можно ли мержить PR.
-   - **Исключение:** мелкие багфиксы и небольшие локальные фичи, не требующие ручного ревью пользователя, можно мержить сразу после получения 0 замечаний и зелёных проверок.
-7. **Откат:** откат уже влитых изменений выполняется только отдельным revert-PR без переписывания истории `main`.
+1. **Isolated worktree (mandatory):** execute every task strictly inside a dedicated `git worktree` (or Orca worktree) on a new feature branch created from the latest `origin/main`. Never work directly on `main`.
+2. **PR-only changes:** direct commits or pushes to `main`, `force push`, deleting `main`, bypassing hooks (`--no-verify`), and administrative bypasses are forbidden. Update feature branches using `git merge origin/main`.
+3. **Design & implementation:** for new features and non-trivial changes, establish the design first (`brainstorming`), implement (preferring test-first via `tdd`), and run all relevant verification suites (`make check`, `make generate-check`, plus Storybook, `verify:ui`, and `make web-e2e` for UI changes).
+4. **Open PR from template:** after code and checks are green, push the feature branch and open a PR against `main` using the `pr` skill template (`.github/PULL_REQUEST_TEMPLATE.md`: `Summary`, `Evidence`, `Merge Danger`).
+5. **Independent review in waves (until 0 findings, max 3 waves):**
+   - Run an independent two-axis review (`code-review`: Standards + Spec in separate subagents with fresh context).
+   - Fix every finding, re-run checks, and start the next review wave.
+   - Repeat until **0 findings**, up to a maximum of **3 waves**.
+   - If findings remain after wave 3, stop patching incrementally, rethink the approach, and redo the PR cleanly.
+6. **Merging PRs:**
+   - By default, once review reaches 0 findings and checks are green, **ask the user** before merging.
+   - **Exception:** small bugfixes and minor local features that do not require manual user review may be merged immediately after 0 review findings and green checks.
+7. **Reverts:** roll back merged changes only via a separate revert PR without rewriting `main` history.
 
 ## Skills
 
-Используй установленные скилы на соответствующих этапах задачи (перед применением всегда читай `SKILL.md` нужного скила):
+Use installed skills at the appropriate stage (always read the skill's `SKILL.md` before applying it):
 
-- **Проектирование и архитектура:**
-  - `brainstorming` — перед созданием новых фич, компонентов или изменением поведения: проработка требований и вариантов дизайна.
-  - `codebase-design` — проектирование глубоких модулей, границ ответственности, интерфейсов и тестируемости.
-  - `domain-modeling` — уточнение доменных терминов, `GLOSSARY.md` и архитектурных решений (ADR).
-  - `prototype` — быстрый одноразовый прототип для проверки модели состояний или UI-гипотезы.
-  - `research` — глубокое исследование технических вопросов, спецификаций и API по первоисточникам.
-- **Разработка и отладка:**
-  - `tdd` — разработка фич и исправление багов test-first (red-green-refactor) и интеграционные тесты.
-  - `diagnosing-bugs` — системная диагностика сложных багов и деградаций производительности.
-- **PR, ревью и оркестрация:**
-  - `pr` — оформление тела Pull Request по шаблону (`Summary`, `Evidence`, `Merge Danger`).
-  - `code-review` — независимое двухосевое ревью изменений (Standards + Spec) параллельными субагентами.
-  - `orca-cli` — управление Orca worktree, терминалами и встроенным браузером в среде Orca.
-  - `orchestration` — запуск отдельных Orca worker-агентов (например, для независимого кросс-агентного ревью или задач в отдельном workspace).
-- **Профильные скилы:**
-  - Go-разработка — см. [`internal/AGENTS.md`](internal/AGENTS.md#skills).
-  - Фронтенд и UI/UX — см. [`web/AGENTS.md`](web/AGENTS.md#skills).
+- **Design, Architecture & API Contracts:**
+  - `brainstorming` — explore requirements and design options before building new features or changing behavior.
+  - `codebase-design` — design deep modules, clean boundaries, interfaces, and testability.
+  - `domain-modeling` — sharpen domain terminology, `GLOSSARY.md`, and ADRs.
+  - `rest-api-design` — RESTful endpoint design, HTTP semantics, status codes, pagination, and versioning.
+  - `openapi-spec-generation` — authoring and maintaining clean OpenAPI 3.0.3 specifications (`docs/openapi.yaml`).
+  - `prototype` — build a throwaway prototype to validate state models or UI concepts.
+  - `research` — investigate technical topics, docs, and APIs against primary sources.
+- **Development & Debugging:**
+  - `tdd` — test-first feature development and bug fixing (red-green-refactor) and integration testing.
+  - `diagnosing-bugs` — structured root-cause diagnosis for hard bugs and performance regressions.
+- **PRs, Review & Orchestration:**
+  - `pr` — format Pull Request descriptions (`Summary`, `Evidence`, `Merge Danger`).
+  - `code-review` — independent two-axis review (Standards + Spec) via parallel subagents.
+  - `orca-cli` — manage Orca worktrees, terminals, and embedded browser when working in Orca.
+  - `orchestration` — coordinate separate Orca worker agents when cross-agent review or isolated workspaces are needed.
+- **Domain-specific skills:**
+  - Go backend, SQLite & gRPC — see [`internal/AGENTS.md`](internal/AGENTS.md#skills).
+  - Frontend, UI/UX & Playwright — see [`web/AGENTS.md`](web/AGENTS.md#skills).
