@@ -30,6 +30,7 @@ type Server struct {
 	cipher           auth.Cipher
 	rateLimiter      *auth.RateLimiter
 	trustProxyClient bool
+	trustedProxies   []netip.Prefix
 	secureCookies    string
 
 	nodes              NodeController
@@ -71,6 +72,10 @@ func New(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	trustedProxies, err := normalizeTrustedProxies(cfg.TrustedProxies)
+	if err != nil {
+		return nil, err
+	}
 
 	nowFn := cfg.Now
 	if nowFn == nil {
@@ -109,6 +114,7 @@ func New(cfg Config) (*Server, error) {
 		cipher:             cfg.Cipher,
 		rateLimiter:        rl,
 		trustProxyClient:   cfg.TrustProxyClient,
+		trustedProxies:     trustedProxies,
 		secureCookies:      secureCookies,
 		nodes:              cfg.Nodes,
 		gateways:           cfg.Gateways,
@@ -138,6 +144,20 @@ func New(cfg Config) (*Server, error) {
 
 	s.registerRoutes()
 	return s, nil
+}
+
+func normalizeTrustedProxies(prefixes []netip.Prefix) ([]netip.Prefix, error) {
+	if prefixes == nil {
+		return nil, nil
+	}
+	cp := make([]netip.Prefix, 0, len(prefixes))
+	for _, pfx := range prefixes {
+		if !pfx.IsValid() || pfx.Addr().Zone() != "" || pfx.Addr().Is4In6() || pfx != pfx.Masked() {
+			return nil, errors.New("server: trusted_proxies must contain valid canonical IPv4 or IPv6 CIDRs")
+		}
+		cp = append(cp, pfx)
+	}
+	return cp, nil
 }
 
 func normalizeSecureCookies(raw string) (string, error) {
@@ -392,7 +412,7 @@ func (s *Server) requireAuth(w http.ResponseWriter, r *http.Request) (*auth.Auth
 	}
 
 	if auth.IsUnsafeMethod(r.Method) {
-		if err := auth.ValidateCSRF(r, ac.Session.CSRFToken, s.trustProxyClient); err != nil {
+		if err := auth.ValidateCSRF(r, ac.Session.CSRFToken, s.trustProxyClient, s.trustedProxies...); err != nil {
 			if errors.Is(err, auth.ErrCrossSiteRequest) {
 				writeError(w, http.StatusForbidden, "csrf_failed", "cross-site request blocked")
 			} else {
@@ -405,13 +425,14 @@ func (s *Server) requireAuth(w http.ResponseWriter, r *http.Request) (*auth.Auth
 }
 
 func (s *Server) clientIP(r *http.Request) string {
-	return auth.ClientIP(r, s.trustProxyClient)
+	return auth.ClientIP(r, s.trustProxyClient, s.trustedProxies...)
 }
 
 func (s *Server) cookieOptions() auth.CookieOptions {
 	return auth.CookieOptions{
-		SecurePolicy: s.secureCookies,
-		TrustProxy:   s.trustProxyClient,
+		SecurePolicy:   s.secureCookies,
+		TrustProxy:     s.trustProxyClient,
+		TrustedProxies: s.trustedProxies,
 	}
 }
 

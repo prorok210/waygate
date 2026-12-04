@@ -33,6 +33,7 @@ func TestDefaultConfigValid(t *testing.T) {
 	assert.Equal(t, "https://api.ipify.org", cfg.ProbeURL)
 	assert.Equal(t, "auto", cfg.SecureCookies)
 	assert.False(t, cfg.TrustProxyClient)
+	assert.Equal(t, DefaultTrustedProxies(), cfg.TrustedProxies)
 	assert.False(t, cfg.Telegram.Enabled)
 	assert.Equal(t, "https://api.telegram.org", cfg.Telegram.APIBaseURL)
 	assert.Empty(t, cfg.Telegram.BotToken())
@@ -238,13 +239,7 @@ func TestListenAddrValidationAndListenerIsolation(t *testing.T) {
 		"10.250.0.2:8090",
 		"172.28.240.2:8090",
 		"[fd00:db8::1]:8090",
-	}
-	for _, addr := range allowed {
-		require.NoErrorf(t, ValidateListenAddr(addr), "ValidateListenAddr(%q)", addr)
-	}
-
-	rejected := []string{
-		"",
+		"100.64.0.1:8090",
 		":8090",
 		"0.0.0.0:8090",
 		"[::]:8090",
@@ -252,18 +247,32 @@ func TestListenAddrValidationAndListenerIsolation(t *testing.T) {
 		"198.51.100.10:8090",
 		"203.0.113.10:8090",
 		"[2001:db8::1]:8090",
+	}
+	for _, addr := range allowed {
+		require.NoErrorf(t, ValidateListenAddr(addr), "ValidateListenAddr(%q)", addr)
+	}
+
+	rejected := []string{
+		"",
 		"169.254.169.254:8090",
-		"100.64.0.1:8090",
 		"[fe80::1]:8090",
 		"[::1%lo0]:8090",
 		"224.0.0.1:8090",
+		"[ff02::1]:8090",
+		"[127.0.0.1]:8090",
 		"localhost:8090",
 		"example.com:8090",
+		":0",
+		":08090",
+		":70000",
 		"127.0.0.1:0",
 		"127.0.0.1:08090",
 		"127.0.0.1:70000",
+		"127.0.0.1:+8090",
 		"127.0.0.1",
 		" 127.0.0.1:8090",
+		"127.0.0.1:8090\n",
+		"http://127.0.0.1:8090",
 	}
 	for _, addr := range rejected {
 		require.ErrorIsf(t, ValidateListenAddr(addr), ErrInvalidListenAddr, "ValidateListenAddr(%q)", addr)
@@ -275,19 +284,136 @@ func TestListenAddrValidationAndListenerIsolation(t *testing.T) {
 		require.ErrorIsf(t, c2.Validate(), ErrInvalidListenAddr, "SubListen=%q", addr)
 	}
 
-	// Strict physical listener isolation: equal listeners rejected (including canonical forms).
+	// Strict physical listener isolation: equal or wildcard-colliding listeners rejected.
 	equalPairs := [][2]string{
 		{"127.0.0.1:8090", "127.0.0.1:8090"},
 		{"127.0.0.1:8090", "[::ffff:127.0.0.1]:8090"},
 		{"[::1]:8090", "[0:0:0:0:0:0:0:1]:8090"},
 		{"10.250.0.1:8090", "10.250.0.1:8090"},
+		{":8090", ":8090"},
+		{":8090", "0.0.0.0:8090"},
+		{":8090", "[::]:8090"},
+		{":8090", "127.0.0.1:8090"},
+		{"[::]:8090", "0.0.0.0:8090"},
+		{"[::]:8090", "127.0.0.1:8090"},
+		{"0.0.0.0:8090", "0.0.0.0:8090"},
+		{"0.0.0.0:8090", "127.0.0.1:8090"},
 	}
 	for _, pair := range equalPairs {
 		c := Default()
 		c.AdminListen = pair[0]
 		c.SubListen = pair[1]
-		require.ErrorIsf(t, c.Validate(), ErrInvalidListenAddr, "equal listeners (%q, %q)", pair[0], pair[1])
+		require.ErrorIsf(t, c.Validate(), ErrInvalidListenAddr, "conflicting listeners (%q, %q)", pair[0], pair[1])
 	}
+
+	// Distinct ports or non-colliding IPs succeed.
+	distinctPairs := [][2]string{
+		{":8090", ":8091"},
+		{"0.0.0.0:8090", "0.0.0.0:8091"},
+		{"[::]:8090", "[::]:8091"},
+		{"198.51.100.10:8090", "198.51.100.10:8091"},
+		{"127.0.0.1:8090", "10.250.0.1:8090"},
+	}
+	for _, pair := range distinctPairs {
+		c := Default()
+		c.AdminListen = pair[0]
+		c.SubListen = pair[1]
+		require.NoErrorf(t, c.Validate(), "distinct listeners (%q, %q)", pair[0], pair[1])
+	}
+}
+
+func TestTrustedProxiesValidationAndEnv(t *testing.T) {
+	dir := t.TempDir()
+
+	// Default config includes loopback CIDRs.
+	defCfg := Default()
+	require.NoError(t, defCfg.Validate())
+	assert.Equal(t, []string{"127.0.0.0/8", "::1/128"}, defCfg.TrustedProxies)
+	defPrefixes, err := defCfg.ParsedTrustedProxies()
+	require.NoError(t, err)
+	require.Len(t, defPrefixes, 2)
+
+	// JSON file custom trusted_proxies.
+	customPath := filepath.Join(dir, "custom-proxies.json")
+	require.NoError(t, os.WriteFile(customPath, []byte(`{
+		"trust_proxy_client": true,
+		"trusted_proxies": ["10.250.0.0/24", "fd00:db8::/48", "198.51.100.10/32"]
+	}`), 0o600))
+	cfg, err := LoadWithEnv(customPath, nil)
+	require.NoError(t, err)
+	assert.True(t, cfg.TrustProxyClient)
+	assert.Equal(t, []string{"10.250.0.0/24", "fd00:db8::/48", "198.51.100.10/32"}, cfg.TrustedProxies)
+	assert.Contains(t, cfg.String(), "TrustedProxies:")
+
+	var logBuf bytes.Buffer
+	slog.New(slog.NewTextHandler(&logBuf, nil)).Info("cfg", "config", cfg)
+	assert.Contains(t, logBuf.String(), "trusted_proxies=")
+
+	// Explicit empty array [] is preserved as non-nil empty slice (fail-closed: trust no peer).
+	emptyPath := filepath.Join(dir, "empty-proxies.json")
+	require.NoError(t, os.WriteFile(emptyPath, []byte(`{
+		"trust_proxy_client": true,
+		"trusted_proxies": []
+	}`), 0o600))
+	emptyCfg, err := LoadWithEnv(emptyPath, nil)
+	require.NoError(t, err)
+	require.NotNil(t, emptyCfg.TrustedProxies)
+	assert.Empty(t, emptyCfg.TrustedProxies)
+	emptyPrefixes, err := emptyCfg.ParsedTrustedProxies()
+	require.NoError(t, err)
+	require.NotNil(t, emptyPrefixes)
+	assert.Empty(t, emptyPrefixes)
+
+	// WAYGATE_TRUSTED_PROXIES overrides JSON file.
+	envCfg, err := LoadWithEnv(customPath, func(k string) (string, bool) {
+		if k == "WAYGATE_TRUSTED_PROXIES" {
+			return "172.28.240.0/28, 2001:db8::/32", true
+		}
+		return "", false
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"172.28.240.0/28", "2001:db8::/32"}, envCfg.TrustedProxies)
+
+	// Empty WAYGATE_TRUSTED_PROXIES clears defaults to non-nil empty slice.
+	envEmptyCfg, err := LoadWithEnv(customPath, func(k string) (string, bool) {
+		if k == "WAYGATE_TRUSTED_PROXIES" {
+			return "   ", true
+		}
+		return "", false
+	})
+	require.NoError(t, err)
+	require.NotNil(t, envEmptyCfg.TrustedProxies)
+	assert.Empty(t, envEmptyCfg.TrustedProxies)
+
+	// Invalid CIDRs fail closed.
+	badCIDRs := []string{
+		"",
+		" 127.0.0.0/8",
+		"127.0.0.0/8\n",
+		"10.250.0.1",
+		"10.250.0.5/24",
+		"127.0.0.1/8",
+		"fd00:db8::1/48",
+		"not-a-cidr",
+		"127.0.0.0/33",
+		"::1/129",
+		"::ffff:127.0.0.1/128",
+		"fe80::1%eth0/64",
+	}
+	for _, bad := range badCIDRs {
+		c := Default()
+		c.TrustedProxies = []string{bad}
+		require.ErrorIsf(t, c.Validate(), ErrInvalidConfig, "TrustedProxies=%q", bad)
+	}
+
+	// Trailing comma in WAYGATE_TRUSTED_PROXIES fails closed.
+	_, err = LoadWithEnv("", func(k string) (string, bool) {
+		if k == "WAYGATE_TRUSTED_PROXIES" {
+			return "10.250.0.0/24,", true
+		}
+		return "", false
+	})
+	require.ErrorIs(t, err, ErrInvalidConfig)
 }
 
 func TestSubPrefixProbeURLAndOtherFieldValidation(t *testing.T) {
@@ -521,7 +647,8 @@ func TestEnvironmentVariableOverrides(t *testing.T) {
 		"WAYGATE_TRUST_PROXY_CLIENT":        "maybe",
 		"WAYGATE_TELEGRAM_ENABLED":          "maybe",
 		"WAYGATE_TELEGRAM_ALLOWED_CHAT_IDS": "123,abc",
-		"WAYGATE_ADMIN_LISTEN":              "0.0.0.0:8090",
+		"WAYGATE_TRUSTED_PROXIES":           "not-a-cidr",
+		"WAYGATE_ADMIN_LISTEN":              "example.com:8090",
 	} {
 		badLookup := func(k string) (string, bool) {
 			if k == key {

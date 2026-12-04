@@ -123,7 +123,8 @@ export const nodesRu = {
     hostLabelBase: 'Базовая метка хоста',
     sectionNetwork: 'Агент и сетевые адреса',
     agentAddr: 'mTLS-адрес агента (ip:port)',
-    agentAddrHelper: 'IPv4/IPv6 loopback, RFC 1918 или ULA ip:port без префикса https://.',
+    agentAddrHelper:
+      'IPv4, [IPv6] или DNS host:port без префикса https:// (проверяется по SAN mTLS-сертификата).',
     wgIp: 'WireGuard IP (wg0)',
     publicHostname: 'Публичный домен',
     publicIpv4: 'Публичный IPv4',

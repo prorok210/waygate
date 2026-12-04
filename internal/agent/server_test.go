@@ -78,6 +78,13 @@ func TestValidateListenAddr(t *testing.T) {
 		"10.250.0.1:9223",
 		"172.28.240.2:9223",
 		"[fd00:db8::1]:9223",
+		"100.64.0.1:9223",
+		":9223",
+		"0.0.0.0:9223",
+		"[::]:9223",
+		"203.0.113.10:9223",
+		"198.51.100.5:9223",
+		"[2001:db8::1]:9223",
 	}
 	for _, addr := range allowed {
 		require.NoError(t, ValidateListenAddr(addr), "ValidateListenAddr(%q)", addr)
@@ -85,18 +92,16 @@ func TestValidateListenAddr(t *testing.T) {
 
 	rejected := []string{
 		"",
-		":9223",
-		"0.0.0.0:9223",
-		"[::]:9223",
-		"203.0.113.10:9223",
-		"198.51.100.5:9223",
-		"[2001:db8::1]:9223",
 		"169.254.1.1:9223",
 		"[fe80::1]:9223",
-		"100.64.0.1:9223",
+		"[::1%lo0]:9223",
 		"224.0.0.1:9223",
+		"[ff02::1]:9223",
+		"[127.0.0.1]:9223",
 		"localhost:9223",
 		"example.com:9223",
+		":0",
+		":09223",
 		"127.0.0.1:0",
 		"127.0.0.1:70000",
 		"127.0.0.1:+9223",
@@ -105,20 +110,31 @@ func TestValidateListenAddr(t *testing.T) {
 		"[::1]:09223",
 		"10.250.0.1:+9223",
 		"127.0.0.1",
+		" 127.0.0.1:9223",
+		"127.0.0.1:9223\n",
 	}
 	for _, addr := range rejected {
 		require.ErrorIs(t, ValidateListenAddr(addr), ErrInvalidListenAddr, "ValidateListenAddr(%q)", addr)
 	}
 
-	for _, badLoopback := range []string{"127.0.0.1:+10085", "127.0.0.1:010085", "127.0.0.1:-1", "[::1]:+10085"} {
+	// Xray gRPC API remains strictly loopback-only.
+	for _, badLoopback := range []string{
+		"0.0.0.0:10085",
+		"[::]:10085",
+		":10085",
+		"10.250.0.1:10085",
+		"198.51.100.10:10085",
+		"127.0.0.1:+10085",
+		"127.0.0.1:010085",
+		"127.0.0.1:-1",
+		"[::1]:+10085",
+	} {
 		require.ErrorIs(t, ValidateLoopbackAddr(badLoopback), ErrInvalidLoopbackAddr, "ValidateLoopbackAddr(%q)", badLoopback)
 	}
 }
 
-func TestServerMTLSAllEndpointsAndSecurity(t *testing.T) {
+func TestServerWildcardBindLiveMTLS(t *testing.T) {
 	bundle := makeTestPKIBundle(t)
-
-	// Reject public bind address on NewServer.
 	runner := &mockXrayRunner{running: true, version: "25.1.1"}
 	stateDir := filepath.Join(t.TempDir(), "state")
 	xrayMgr, err := NewXrayManager(XrayManagerConfig{
@@ -129,19 +145,67 @@ func TestServerMTLSAllEndpointsAndSecurity(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	_, err = NewServer(ServerConfig{
-		ListenAddr:  "0.0.0.0:9223",
-		TLSConfig:   bundle.serverTLS,
-		XrayManager: xrayMgr,
-	})
-	require.ErrorIs(t, err, ErrInvalidListenAddr)
+	ln, err := net.Listen("tcp", "0.0.0.0:0")
+	require.NoError(t, err)
+	_, port, err := net.SplitHostPort(ln.Addr().String())
+	require.NoError(t, err)
 
-	_, err = NewServer(ServerConfig{
-		ListenAddr:  "203.0.113.10:9223",
+	srv, err := NewServer(ServerConfig{
+		ListenAddr:  "0.0.0.0:" + port,
 		TLSConfig:   bundle.serverTLS,
 		XrayManager: xrayMgr,
 	})
-	require.ErrorIs(t, err, ErrInvalidListenAddr)
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- srv.Serve(ctx, ln)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		require.NoError(t, <-errCh)
+	})
+
+	client, err := proto.NewAgentClient("https://127.0.0.1:"+port, bundle.clientTLS, 3*time.Second)
+	require.NoError(t, err)
+	health, err := client.Health(context.Background())
+	require.NoError(t, err)
+	assert.True(t, health.XrayRunning)
+	assert.Equal(t, "node", health.Role)
+}
+
+func TestServerMTLSAllEndpointsAndSecurity(t *testing.T) {
+	bundle := makeTestPKIBundle(t)
+
+	runner := &mockXrayRunner{running: true, version: "25.1.1"}
+	stateDir := filepath.Join(t.TempDir(), "state")
+	xrayMgr, err := NewXrayManager(XrayManagerConfig{
+		ConfigPath:          filepath.Join(stateDir, "config.json"),
+		Runner:              runner,
+		HealthCheckAttempts: 2,
+		HealthCheckInterval: time.Millisecond,
+	})
+	require.NoError(t, err)
+
+	// Accept wildcard and public bind addresses on mTLS-protected NewServer, while rejecting malformed/link-local/hostname binds.
+	for _, okAddr := range []string{"0.0.0.0:9223", "[::]:9223", ":9223", "203.0.113.10:9223"} {
+		_, err = NewServer(ServerConfig{
+			ListenAddr:  okAddr,
+			TLSConfig:   bundle.serverTLS,
+			XrayManager: xrayMgr,
+		})
+		require.NoErrorf(t, err, "expected NewServer to allow mTLS listen addr %q", okAddr)
+	}
+
+	for _, badAddr := range []string{"example.com:9223", "169.254.1.1:9223", "224.0.0.1:9223", "127.0.0.1:0"} {
+		_, err = NewServer(ServerConfig{
+			ListenAddr:  badAddr,
+			TLSConfig:   bundle.serverTLS,
+			XrayManager: xrayMgr,
+		})
+		require.ErrorIsf(t, err, ErrInvalidListenAddr, "expected ErrInvalidListenAddr for %q", badAddr)
+	}
 
 	// Reject TLSConfig missing client identity verification hook (CN/SAN pinning).
 	unpinnedTLS := bundle.serverTLS.Clone()

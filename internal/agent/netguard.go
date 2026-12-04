@@ -46,22 +46,46 @@ var blockedProbePrefixes = []netip.Prefix{
 	netip.MustParsePrefix("100::/64"),
 }
 
-// ValidateListenAddr enforces fail-closed listener binding: only literal loopback
-// (127.0.0.0/8, ::1) or private/overlay management IPs (RFC 1918, ULA fc00::/7)
-// with a valid TCP port (1..65535) are allowed. Wildcards (0.0.0.0, ::),
-// public IPs, link-local, CGNAT, multicast, and hostnames are strictly rejected.
+// ValidateListenAddr validates the waygate-agent mTLS listener bind address fail-closed.
+// Wildcard binds (:port, 0.0.0.0:port, [::]:port) and any valid literal IPv4/IPv6
+// address (loopback, RFC 1918, ULA, CGNAT, or public) with a strict TCP port (1..65535)
+// are allowed because the listener enforces strict TLS 1.3 mTLS client verification.
+// Empty/malformed addresses, control characters, invalid ports, hostnames, zoned IPs,
+// bracketed IPv4, link-local, and multicast addresses are rejected.
 func ValidateListenAddr(addr string) error {
-	ip, err := parseHostPortIP(addr, ErrInvalidListenAddr)
+	trimmed := strings.TrimSpace(addr)
+	if trimmed == "" || trimmed != addr || containsControl(trimmed) || strings.ContainsAny(trimmed, " \t\r\n/\\@?#") {
+		return fmt.Errorf("%w: empty or malformed address", ErrInvalidListenAddr)
+	}
+	host, portStr, err := net.SplitHostPort(trimmed)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: must be host:port or :port", ErrInvalidListenAddr)
 	}
-	if ip.IsUnspecified() {
-		return fmt.Errorf("%w: wildcard listen address is forbidden", ErrInvalidListenAddr)
+	if _, err := parseStrictPort(portStr); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidListenAddr, err)
 	}
-	if ip.IsLoopback() || ip.IsPrivate() {
+	if host == "" {
 		return nil
 	}
-	return fmt.Errorf("%w: listen IP %s must be loopback or RFC 1918 / ULA private management address", ErrInvalidListenAddr, ip)
+	return validateListenHostIP(trimmed, host)
+}
+
+func validateListenHostIP(rawAddr, host string) error {
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return fmt.Errorf("%w: host must be a literal IP address or empty wildcard", ErrInvalidListenAddr)
+	}
+	if ip.Zone() != "" {
+		return fmt.Errorf("%w: zoned IP addresses are not allowed", ErrInvalidListenAddr)
+	}
+	if ip.Is4() && strings.HasPrefix(rawAddr, "[") {
+		return fmt.Errorf("%w: IPv4 address must not be bracketed", ErrInvalidListenAddr)
+	}
+	unmapped := ip.Unmap()
+	if unmapped.IsMulticast() || unmapped.IsLinkLocalMulticast() || unmapped.IsInterfaceLocalMulticast() || unmapped.IsLinkLocalUnicast() {
+		return fmt.Errorf("%w: multicast and link-local listen addresses are forbidden", ErrInvalidListenAddr)
+	}
+	return nil
 }
 
 // ValidateLoopbackAddr enforces that addr is a literal loopback IP (127.0.0.0/8 or ::1)

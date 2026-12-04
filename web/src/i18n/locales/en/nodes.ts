@@ -122,7 +122,7 @@ export const nodesEn = {
     hostLabelBase: 'Host Label Base',
     sectionNetwork: 'Agent & Network Endpoints',
     agentAddr: 'mTLS Agent Address (ip:port)',
-    agentAddrHelper: 'Raw loopback, RFC 1918, or ULA ip:port without https:// scheme.',
+    agentAddrHelper: 'Raw IPv4, [IPv6], or DNS host:port without https:// scheme (verified by mTLS SAN).',
     wgIp: 'WireGuard IP (wg0)',
     publicHostname: 'Public Hostname',
     publicIpv4: 'Public IPv4',

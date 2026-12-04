@@ -8,6 +8,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -54,6 +55,7 @@ type handlerConfig struct {
 	rateLimitBurst         int
 	rateLimitMaxEntries    int
 	trustProxy             bool
+	trustedProxies         []netip.Prefix
 	strictSingBoxTransport bool
 	dynamicConfig          func() DynamicHandlerConfig
 }
@@ -193,9 +195,10 @@ func validateOriginPort(port string) error {
 // deriveRequestBaseURL infers a validated http(s)://host[:port] origin from the
 // incoming subscription request's Host header when no explicit SubBaseURL is configured.
 // The scheme honors rightmost X-Forwarded-Proto strictly when trustProxy is enabled
-// and the immediate peer RemoteAddr is loopback; X-Forwarded-Host is intentionally
-// ignored to avoid client origin-spoofing behind standard proxies that only set Host.
-func deriveRequestBaseURL(r *http.Request, trustProxy bool) string {
+// and the immediate peer RemoteAddr matches trustedProxies (defaulting to loopback
+// 127.0.0.0/8 and ::1/128 when nil); X-Forwarded-Host is intentionally ignored to
+// avoid client origin-spoofing behind standard proxies that only set Host.
+func deriveRequestBaseURL(r *http.Request, trustProxy bool, trustedProxies ...netip.Prefix) string {
 	if r == nil {
 		return ""
 	}
@@ -206,7 +209,7 @@ func deriveRequestBaseURL(r *http.Request, trustProxy bool) string {
 	host := strings.TrimSpace(r.Host)
 
 	remoteIP := parseRemoteIP(r.RemoteAddr)
-	if trustProxy && remoteIP.IsValid() && remoteIP.IsLoopback() {
+	if trustProxy && isTrustedProxyIP(remoteIP, trustedProxies) {
 		if proto := lastCSVToken(r.Header.Values("X-Forwarded-Proto")); proto != "" {
 			lowerProto := strings.ToLower(proto)
 			if lowerProto == "https" || lowerProto == "http" {
@@ -269,13 +272,36 @@ func WithRateLimit(maxPerMin, burst int) Option {
 }
 
 // WithTrustProxy enables trusting rightmost proxy headers ONLY when the immediate
-// peer RemoteAddr is loopback: X-Real-IP (preferred) or rightmost X-Forwarded-For
-// for rate-limiting, and rightmost X-Forwarded-Proto for request scheme detection
-// when SubBaseURL is unset (the host is always taken from the HTTP Host header).
-// Defaults to false so untrusted callers cannot spoof client IPs or schemes.
+// peer RemoteAddr matches the configured trustedProxies CIDRs (defaulting to
+// loopback 127.0.0.0/8 and ::1/128): X-Real-IP (preferred) or rightmost
+// X-Forwarded-For for rate-limiting, and rightmost X-Forwarded-Proto for request
+// scheme detection when SubBaseURL is unset (the host is always taken from the
+// HTTP Host header). Defaults to false so untrusted callers cannot spoof client
+// IPs or schemes.
 func WithTrustProxy(trust bool) Option {
 	return func(cfg *handlerConfig) error {
 		cfg.trustProxy = trust
+		return nil
+	}
+}
+
+// WithTrustedProxies restricts which immediate peer IPs are trusted when
+// WithTrustProxy(true) is enabled. A nil slice defaults to loopback
+// (127.0.0.0/8, ::1/128); an explicit non-nil empty slice trusts no proxy peer.
+func WithTrustedProxies(prefixes []netip.Prefix) Option {
+	return func(cfg *handlerConfig) error {
+		if prefixes == nil {
+			cfg.trustedProxies = nil
+			return nil
+		}
+		cp := make([]netip.Prefix, 0, len(prefixes))
+		for _, pfx := range prefixes {
+			if !pfx.IsValid() || pfx.Addr().Zone() != "" || pfx.Addr().Is4In6() || pfx != pfx.Masked() {
+				return errors.New("trusted proxy prefix must be a valid canonical IPv4 or IPv6 CIDR")
+			}
+			cp = append(cp, pfx)
+		}
+		cfg.trustedProxies = cp
 		return nil
 	}
 }
@@ -361,6 +387,7 @@ type subHandler struct {
 	logger                 *slog.Logger
 	limiter                *subRateLimiter
 	trustProxy             bool
+	trustedProxies         []netip.Prefix
 	strictSingBoxTransport bool
 	dynamicConfig          func() DynamicHandlerConfig
 }
@@ -400,6 +427,7 @@ func NewHandler(prefix string, provider Provider, opts ...Option) (http.Handler,
 		logger:                 cfg.logger,
 		limiter:                newSubRateLimiter(cfg.rateLimitPerMin, cfg.rateLimitBurst, cfg.rateLimitMaxEntries, cfg.clock),
 		trustProxy:             cfg.trustProxy,
+		trustedProxies:         cfg.trustedProxies,
 		strictSingBoxTransport: cfg.strictSingBoxTransport,
 		dynamicConfig:          cfg.dynamicConfig,
 	}, nil
@@ -464,7 +492,7 @@ func (h *subHandler) prepareProfileCopy(
 	if profileCopy.SubscriptionURL == "" {
 		effectiveBase := runtimeCfg.baseURL
 		if effectiveBase == "" {
-			effectiveBase = deriveRequestBaseURL(r, h.trustProxy)
+			effectiveBase = deriveRequestBaseURL(r, h.trustProxy, h.trustedProxies...)
 		}
 		if effectiveBase != "" {
 			profileCopy.SubscriptionURL = effectiveBase + runtimeCfg.routePrefix + token
@@ -534,7 +562,7 @@ func (h *subHandler) allowRequest(w http.ResponseWriter, r *http.Request) bool {
 	if h.limiter == nil {
 		return true
 	}
-	key := clientRateKey(r, h.trustProxy)
+	key := clientRateKey(r, h.trustProxy, h.trustedProxies...)
 	allowed, retryAfter := h.limiter.Allow(key)
 	if allowed {
 		return true

@@ -72,6 +72,7 @@ func TestWaygatedExampleConfig(t *testing.T) {
 	assert.Equal(t, 24, cfg.SessionTTLHours)
 	assert.Equal(t, "auto", cfg.SecureCookies)
 	assert.False(t, cfg.TrustProxyClient, "TrustProxyClient safe default must be false")
+	assert.Equal(t, config.DefaultTrustedProxies(), cfg.TrustedProxies, "TrustedProxies safe default must be loopback CIDRs")
 	assert.False(t, cfg.Telegram.Enabled)
 	assert.Equal(t, "/etc/waygate/telegram.token", cfg.Telegram.BotTokenFile)
 	assert.Empty(t, cfg.Telegram.AllowedChatIDs)

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -226,6 +227,95 @@ func TestHandler_RateLimitTrustProxyLoopbackOnly(t *testing.T) {
 		rec4 := httptest.NewRecorder()
 		h.ServeHTTP(rec4, req4)
 		require.Equal(t, http.StatusTooManyRequests, rec4.Code)
+	})
+
+	// 4. Custom trusted_proxies CIDRs allow external reverse-proxy peers (e.g. wg0/Docker),
+	// reject peers outside the CIDR, and reject invalid CIDR options fail-closed.
+	t.Run("custom_trusted_proxies_cidr", func(t *testing.T) {
+		_, err := NewHandler("/s", prov,
+			WithTrustProxy(true),
+			WithTrustedProxies([]netip.Prefix{netip.MustParsePrefix("::ffff:127.0.0.1/128")}),
+		)
+		require.Error(t, err, "expected IPv4-mapped IPv6 CIDR rejected")
+
+		_, err = NewHandler("/s", prov,
+			WithTrustProxy(true),
+			WithTrustedProxies([]netip.Prefix{netip.MustParsePrefix("10.250.0.5/24")}),
+		)
+		require.Error(t, err, "expected non-canonical unmasked CIDR rejected")
+
+		h, err := NewHandler("/s", prov,
+			WithClock(func() time.Time { return now }),
+			WithRateLimit(60, 1),
+			WithTrustProxy(true),
+			WithTrustedProxies([]netip.Prefix{
+				netip.MustParsePrefix("10.250.0.0/24"),
+				netip.MustParsePrefix("fd00:db8::/48"),
+			}),
+		)
+		require.NoError(t, err)
+
+		// Trusted wg0 proxy forwards distinct client IPs -> separate buckets.
+		req1 := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken, nil)
+		req1.RemoteAddr = "10.250.0.2:41001"
+		req1.Header.Set("X-Real-IP", "198.51.100.10")
+		rec1 := httptest.NewRecorder()
+		h.ServeHTTP(rec1, req1)
+		require.Equal(t, http.StatusOK, rec1.Code)
+
+		req2 := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken, nil)
+		req2.RemoteAddr = "10.250.0.2:41002"
+		req2.Header.Set("X-Real-IP", "198.51.100.11")
+		rec2 := httptest.NewRecorder()
+		h.ServeHTTP(rec2, req2)
+		require.Equal(t, http.StatusOK, rec2.Code)
+
+		// Multi-hop X-Forwarded-For peels intermediate trusted proxy (10.250.0.2)
+		// so distinct real clients behind a 2-hop chain get separate buckets, while
+		// repeat requests for the same client hit 429 regardless of spoofed left IP.
+		reqHop1 := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken, nil)
+		reqHop1.RemoteAddr = "10.250.0.3:41006"
+		reqHop1.Header.Set("X-Forwarded-For", "203.0.113.1, 198.51.100.70, 10.250.0.2")
+		recHop1 := httptest.NewRecorder()
+		h.ServeHTTP(recHop1, reqHop1)
+		require.Equal(t, http.StatusOK, recHop1.Code)
+
+		reqHop2 := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken, nil)
+		reqHop2.RemoteAddr = "10.250.0.3:41007"
+		reqHop2.Header.Set("X-Forwarded-For", "203.0.113.2, 198.51.100.71, 10.250.0.2")
+		recHop2 := httptest.NewRecorder()
+		h.ServeHTTP(recHop2, reqHop2)
+		require.Equal(t, http.StatusOK, recHop2.Code)
+
+		reqHop1Repeat := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken, nil)
+		reqHop1Repeat.RemoteAddr = "10.250.0.3:41008"
+		reqHop1Repeat.Header.Set("X-Forwarded-For", "203.0.113.99, 198.51.100.70, 10.250.0.2")
+		recHop1Repeat := httptest.NewRecorder()
+		h.ServeHTTP(recHop1Repeat, reqHop1Repeat)
+		require.Equal(t, http.StatusTooManyRequests, recHop1Repeat.Code)
+
+		// Same client IP through trusted ULA proxy hits the same bucket -> 429.
+		req3 := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken, nil)
+		req3.RemoteAddr = "[fd00:db8::2]:41003"
+		req3.Header.Set("X-Real-IP", "198.51.100.10")
+		rec3 := httptest.NewRecorder()
+		h.ServeHTTP(rec3, req3)
+		require.Equal(t, http.StatusTooManyRequests, rec3.Code)
+
+		// Untrusted peer (not in custom CIDR, even 127.0.0.1) cannot spoof X-Real-IP.
+		req4 := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken, nil)
+		req4.RemoteAddr = "127.0.0.1:41004"
+		req4.Header.Set("X-Real-IP", "203.0.113.1")
+		rec4 := httptest.NewRecorder()
+		h.ServeHTTP(rec4, req4)
+		require.Equal(t, http.StatusOK, rec4.Code)
+
+		req5 := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken, nil)
+		req5.RemoteAddr = "127.0.0.1:41005"
+		req5.Header.Set("X-Real-IP", "203.0.113.2")
+		rec5 := httptest.NewRecorder()
+		h.ServeHTTP(rec5, req5)
+		require.Equal(t, http.StatusTooManyRequests, rec5.Code)
 	})
 }
 

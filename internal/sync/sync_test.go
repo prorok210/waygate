@@ -455,11 +455,20 @@ func startRealMTLSAgent(
 
 func TestNormalizeAgentAddrAndMTLSFactoryFromFiles(t *testing.T) {
 	allowed := map[string][2]string{
-		"127.0.0.1:9223":     {"https://127.0.0.1:9223", "127.0.0.1"},
-		"[::1]:9223":         {"https://[::1]:9223", "::1"},
-		"10.250.0.2:9223":    {"https://10.250.0.2:9223", "10.250.0.2"},
-		"172.28.240.3:9223":  {"https://172.28.240.3:9223", "172.28.240.3"},
-		"[fd00:db8::2]:9223": {"https://[fd00:db8::2]:9223", "fd00:db8::2"},
+		"127.0.0.1:9223":                       {"https://127.0.0.1:9223", "127.0.0.1"},
+		"[::1]:9223":                           {"https://[::1]:9223", "::1"},
+		"10.250.0.2:9223":                      {"https://10.250.0.2:9223", "10.250.0.2"},
+		"172.28.240.3:9223":                    {"https://172.28.240.3:9223", "172.28.240.3"},
+		"[fd00:db8::2]:9223":                   {"https://[fd00:db8::2]:9223", "fd00:db8::2"},
+		"100.64.0.1:9223":                      {"https://100.64.0.1:9223", "100.64.0.1"},
+		"198.51.100.10:9223":                   {"https://198.51.100.10:9223", "198.51.100.10"},
+		"203.0.113.10:9223":                    {"https://203.0.113.10:9223", "203.0.113.10"},
+		"[2001:db8::1]:9223":                   {"https://[2001:db8::1]:9223", "2001:db8::1"},
+		"exit.example.com:9223":                {"https://exit.example.com:9223", "exit.example.com"},
+		"Exit.Example.COM:9223":                {"https://exit.example.com:9223", "exit.example.com"},
+		"agent-1.waygate.svc.cluster.local:92": {"https://agent-1.waygate.svc.cluster.local:92", "agent-1.waygate.svc.cluster.local"},
+		"agent-eu:9223":                        {"https://agent-eu:9223", "agent-eu"},
+		"localhost:9223":                       {"https://localhost:9223", "localhost"},
 	}
 	for input, want := range allowed {
 		base, sni, err := normalizeAgentAddr(input)
@@ -470,23 +479,33 @@ func TestNormalizeAgentAddrAndMTLSFactoryFromFiles(t *testing.T) {
 
 	rejected := []string{
 		"",
+		":9223",
 		"http://127.0.0.1:9223",
 		"https://127.0.0.1:9223",
 		"https://[::1]:9223",
 		"0.0.0.0:9223",
 		"[::]:9223",
-		"198.51.100.10:9223",
-		"203.0.113.10:9223",
-		"[2001:db8::1]:9223",
 		"169.254.169.254:9223",
-		"100.64.0.1:9223",
 		"[fe80::1]:9223",
+		"224.0.0.1:9223",
+		"[ff02::1]:9223",
 		"[::1%lo0]:9223",
 		"[::ffff:127.0.0.1]:9223",
 		"[::ffff:10.250.0.1]:9223",
+		"[::ffff:7f00:1]:9223",
 		"[127.0.0.1]:9223",
-		"localhost:9223",
-		"exit.example.com:9223",
+		"[exit.example.com]:9223",
+		"exit.example.com.:9223",
+		".exit.example.com:9223",
+		"-bad.example.com:9223",
+		"bad-.example.com:9223",
+		"bad..example.com:9223",
+		"bad_host.example.com:9223",
+		"127.1:9223",
+		"0177.0.0.1:9223",
+		"0x7f000001:9223",
+		"0x7f0000000000000001:9223",
+		"2130706433:9223",
 		"https://user:pass@127.0.0.1:9223",
 		"https://127.0.0.1:9223/extra",
 		"https://127.0.0.1:9223?x=1",
@@ -495,6 +514,7 @@ func TestNormalizeAgentAddrAndMTLSFactoryFromFiles(t *testing.T) {
 		"127.0.0.1:+9223",
 		"127.0.0.1:-9223",
 		"127.0.0.1:70000",
+		"127.0.0.1:9223\n",
 	}
 	for _, input := range rejected {
 		_, _, err := normalizeAgentAddr(input)
@@ -522,6 +542,57 @@ func TestNormalizeAgentAddrAndMTLSFactoryFromFiles(t *testing.T) {
 	require.NoError(t, os.Chmod(cliKeyPath, 0o644))
 	_, err = NewMTLSClientFactoryFromFiles(caCertPath, cliCertPath, cliKeyPath, 5*time.Second)
 	require.ErrorIs(t, err, pki.ErrInsecurePermissions)
+}
+
+func TestMTLSClientFactoryDNSSANVerification(t *testing.T) {
+	ca, err := pki.InitCA()
+	require.NoError(t, err)
+	cliCert, err := pki.IssueClientCert(ca)
+	require.NoError(t, err)
+
+	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
+	require.NoError(t, err)
+	defer factory.Close()
+
+	startDNSAgent := func(dnsSAN string) string {
+		t.Helper()
+		nodeCert, issueErr := pki.IssueNodeCert(ca, "dns-node", nil, []string{dnsSAN})
+		require.NoError(t, issueErr)
+		srvTLS, tlsErr := pki.ServerTLSConfig(ca.CertPEM, nodeCert.CertPEM, nodeCert.KeyPEM, pki.DefaultClientCN)
+		require.NoError(t, tlsErr)
+
+		srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == proto.PathHealth {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"role":"node","xray_running":true,"xray_version":"25.1.1"}`))
+				return
+			}
+			http.NotFound(w, r)
+		}))
+		srv.TLS = srvTLS
+		srv.StartTLS()
+		t.Cleanup(srv.Close)
+
+		_, port, splitErr := net.SplitHostPort(srv.Listener.Addr().String())
+		require.NoError(t, splitErr)
+		return net.JoinHostPort("localhost", port)
+	}
+
+	// Matching DNS SAN ("localhost") succeeds over strict TLS 1.3 mTLS.
+	okAddr := startDNSAgent("localhost")
+	okClient, err := factory.ClientForNode(store.Node{Name: "dns-ok", AgentAddr: okAddr})
+	require.NoError(t, err)
+	health, err := okClient.Health(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, "node", health.Role)
+	assert.True(t, health.XrayRunning)
+
+	// Mismatched DNS SAN ("other.example.com") fails closed during TLS handshake.
+	badAddr := startDNSAgent("other.example.com")
+	badClient, err := factory.ClientForNode(store.Node{Name: "dns-bad", AgentAddr: badAddr})
+	require.NoError(t, err)
+	_, err = badClient.Health(context.Background())
+	require.Error(t, err, "expected TLS SAN verification failure for mismatched DNS SAN")
 }
 
 func TestClusterSyncerEndToEndMTLS(t *testing.T) {

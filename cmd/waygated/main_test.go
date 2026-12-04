@@ -340,14 +340,21 @@ func TestAdminInitAndResetPasswordCLI(t *testing.T) {
 func TestServeFailClosedBadConfigAndPartialPKI(t *testing.T) {
 	dir := t.TempDir()
 
-	// 1. Public admin_listen rejected.
-	pubCfg := writeTestConfigFile(t, dir, map[string]any{
+	// 1. Invalid admin_listen (hostname) and colliding wildcard/loopback listeners rejected.
+	badListenCfg := writeTestConfigFile(t, dir, map[string]any{
 		"data_dir":     filepath.Join(dir, "d1"),
-		"admin_listen": "0.0.0.0:8090",
+		"admin_listen": "example.com:8090",
 		"sub_listen":   "127.0.0.1:8091",
 	})
 	var out, errBuf bytes.Buffer
-	require.NotEqual(t, 0, runServe(context.Background(), []string{"--config", pubCfg}, &out, &errBuf, noEnv))
+	require.NotEqual(t, 0, runServe(context.Background(), []string{"--config", badListenCfg}, &out, &errBuf, noEnv))
+
+	collideCfg := writeTestConfigFile(t, dir, map[string]any{
+		"data_dir":     filepath.Join(dir, "d1b"),
+		"admin_listen": "0.0.0.0:8090",
+		"sub_listen":   "127.0.0.1:8090",
+	})
+	require.NotEqual(t, 0, runServe(context.Background(), []string{"--config", collideCfg}, &out, &errBuf, noEnv))
 
 	// 2. Equal admin_listen and sub_listen rejected.
 	eqCfg := writeTestConfigFile(t, dir, map[string]any{

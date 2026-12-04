@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -742,6 +743,109 @@ func TestClientIPMultiHeaderXFF(t *testing.T) {
 			require.Equal(t, tc.want, ClientIP(req, tc.trustProxy))
 		})
 	}
+}
+
+func TestTrustedProxiesCIDRs(t *testing.T) {
+	t.Parallel()
+
+	wgProxies := []netip.Prefix{
+		netip.MustParsePrefix("10.250.0.0/24"),
+		netip.MustParsePrefix("fd00:db8::/48"),
+	}
+	emptyProxies := []netip.Prefix{}
+
+	// 1. ClientIP honors X-Real-IP / X-Forwarded-For from peers inside custom trusted_proxies CIDRs.
+	reqWG := httptest.NewRequest(http.MethodPost, "http://admin.example.com/api/v1/auth/login", nil)
+	reqWG.RemoteAddr = "10.250.0.5:54321"
+	reqWG.Header.Set("X-Real-IP", "198.51.100.77")
+	assert.Equal(t, "198.51.100.77", ClientIP(reqWG, true, wgProxies...))
+	// Without custom CIDRs (default loopback), wg0 peer is ignored.
+	assert.Equal(t, "10.250.0.5", ClientIP(reqWG, true))
+	// With trustProxy=false, headers are ignored even inside custom CIDRs.
+	assert.Equal(t, "10.250.0.5", ClientIP(reqWG, false, wgProxies...))
+
+	// IPv4-mapped IPv6 peer from dual-stack [::] listener matches IPv4 CIDR after Unmap().
+	reqDualStack := httptest.NewRequest(http.MethodPost, "http://admin.example.com/api/v1/auth/login", nil)
+	reqDualStack.RemoteAddr = "[::ffff:10.250.0.5]:54321"
+	reqDualStack.Header.Set("X-Forwarded-For", "203.0.113.10, 198.51.100.88")
+	assert.Equal(t, "198.51.100.88", ClientIP(reqDualStack, true, wgProxies...))
+
+	// IPv6 ULA proxy peer matches IPv6 CIDR.
+	reqULA := httptest.NewRequest(http.MethodPost, "http://admin.example.com/api/v1/auth/login", nil)
+	reqULA.RemoteAddr = "[fd00:db8::9]:54321"
+	reqULA.Header.Set("X-Real-IP", "2001:db8:cafe:1::42")
+	assert.Equal(t, "2001:db8:cafe:1::/64", ClientIP(reqULA, true, wgProxies...))
+
+	// Peer outside custom CIDRs (including loopback if not listed) is NOT trusted.
+	reqLoopback := httptest.NewRequest(http.MethodPost, "http://admin.example.com/api/v1/auth/login", nil)
+	reqLoopback.RemoteAddr = "127.0.0.1:54321"
+	reqLoopback.Header.Set("X-Real-IP", "198.51.100.77")
+	assert.Equal(t, "127.0.0.1", ClientIP(reqLoopback, true, wgProxies...))
+	// Explicit non-nil empty trustedProxies fails closed (trusts no peer, not even loopback).
+	assert.Equal(t, "127.0.0.1", ClientIP(reqLoopback, true, emptyProxies...))
+
+	// 2. IsSecureRequest, ValidateSameOrigin, ValidateCSRF, and ResolveSecureCookie honor trusted_proxies.
+	csrfTok := "test-csrf-token-1234"
+	reqProxyHTTPS := httptest.NewRequest(http.MethodPost, "http://admin.example.com/api/v1/nodes", nil)
+	reqProxyHTTPS.RemoteAddr = "10.250.0.5:50000"
+	reqProxyHTTPS.Host = "admin.example.com"
+	reqProxyHTTPS.Header.Set("X-Forwarded-Proto", "https")
+	reqProxyHTTPS.Header.Set("Origin", "https://admin.example.com")
+	reqProxyHTTPS.Header.Set("Sec-Fetch-Site", "same-origin")
+	reqProxyHTTPS.Header.Set(CSRFHeaderName, csrfTok)
+
+	assert.True(t, IsSecureRequest(reqProxyHTTPS, true, wgProxies...))
+	assert.False(t, IsSecureRequest(reqProxyHTTPS, true))
+	assert.False(t, IsSecureRequest(reqProxyHTTPS, true, emptyProxies...))
+	assert.True(t, ResolveSecureCookie(reqProxyHTTPS, CookieOptions{
+		SecurePolicy:   SecureCookiesAuto,
+		TrustProxy:     true,
+		TrustedProxies: wgProxies,
+	}))
+	assert.False(t, ResolveSecureCookie(reqProxyHTTPS, CookieOptions{
+		SecurePolicy:   SecureCookiesAuto,
+		TrustProxy:     true,
+		TrustedProxies: emptyProxies,
+	}))
+
+	require.NoError(t, ValidateSameOrigin(reqProxyHTTPS, true, wgProxies...))
+	require.NoError(t, ValidateCSRF(reqProxyHTTPS, csrfTok, true, wgProxies...))
+	require.ErrorIs(t, ValidateSameOrigin(reqProxyHTTPS, true), ErrCrossSiteRequest)
+	require.ErrorIs(t, ValidateCSRF(reqProxyHTTPS, csrfTok, true, emptyProxies...), ErrCrossSiteRequest)
+
+	// Spoofed HTTP Origin while trusted proxy reports HTTPS is still blocked.
+	reqCrossScheme := reqProxyHTTPS.Clone(reqProxyHTTPS.Context())
+	reqCrossScheme.Header.Set("Origin", "http://admin.example.com")
+	require.ErrorIs(t, ValidateSameOrigin(reqCrossScheme, true, wgProxies...), ErrCrossSiteRequest)
+
+	// 3. Multi-hop X-Forwarded-For peels intermediate trusted proxies right-to-left
+	// without trusting client-spoofed left-most entries.
+	multiHopProxies := []netip.Prefix{
+		netip.MustParsePrefix("127.0.0.0/8"),
+		netip.MustParsePrefix("10.250.0.0/24"),
+	}
+	reqMultiHop := httptest.NewRequest(http.MethodPost, "http://admin.example.com/api/v1/auth/login", nil)
+	reqMultiHop.RemoteAddr = "127.0.0.1:54321"
+	reqMultiHop.Header.Add("X-Forwarded-For", "203.0.113.1, 198.51.100.42")
+	reqMultiHop.Header.Add("X-Forwarded-For", "10.250.0.2")
+	assert.Equal(t, "198.51.100.42", ClientIP(reqMultiHop, true, multiHopProxies...))
+
+	// IPv4-mapped intermediate proxy hop in XFF is unmapped and peeled too.
+	reqMappedHop := httptest.NewRequest(http.MethodPost, "http://admin.example.com/api/v1/auth/login", nil)
+	reqMappedHop.RemoteAddr = "127.0.0.1:54321"
+	reqMappedHop.Header.Set("X-Forwarded-For", "203.0.113.5, 198.51.100.43, ::ffff:10.250.0.2")
+	assert.Equal(t, "198.51.100.43", ClientIP(reqMappedHop, true, multiHopProxies...))
+
+	// When every hop in XFF is a trusted proxy, fall back to the earliest trusted hop.
+	reqAllTrusted := httptest.NewRequest(http.MethodPost, "http://admin.example.com/api/v1/auth/login", nil)
+	reqAllTrusted.RemoteAddr = "127.0.0.1:54321"
+	reqAllTrusted.Header.Set("X-Forwarded-For", "10.250.0.5, 10.250.0.2")
+	assert.Equal(t, "10.250.0.5", ClientIP(reqAllTrusted, true, multiHopProxies...))
+
+	// Non-canonical unmasked CIDR passed directly fails closed (ignored).
+	unmaskedProxy := []netip.Prefix{netip.MustParsePrefix("10.250.0.5/24")}
+	assert.Equal(t, "10.250.0.5", ClientIP(reqWG, true, unmaskedProxy...))
+	assert.False(t, IsSecureRequest(reqProxyHTTPS, true, unmaskedProxy...))
 }
 
 func TestTOTPEnableDisableRevokesAllSessionsAndRotates(t *testing.T) {

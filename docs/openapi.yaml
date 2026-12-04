@@ -7,8 +7,12 @@ info:
     served by `waygated` (`internal/server`) and consumed by the embedded TypeScript Web UI (`web/`).
 
     ### Network & Listener Isolation
-    - The Admin/UI listener binds **exclusively** to loopback (`127.0.0.0/8`, `::1`) or private/overlay
-      RFC 1918 / ULA (`fc00::/7`, e.g. `wg0`) addresses (default `127.0.0.1:8090`).
+    - The Admin/UI listener defaults to loopback (`127.0.0.1:8090`, never binds publicly by default)
+      and can be configured to bind `:port`, `0.0.0.0:port`, `[::]:port`, or any valid literal
+      private/public IP address (distinct from `sub_listen`).
+    - When `trust_proxy_client` is enabled, proxy headers (`X-Forwarded-Proto`, `X-Real-IP`,
+      `X-Forwarded-For`) are honored strictly from peers matching `trusted_proxies` CIDRs
+      (defaulting to `["127.0.0.0/8", "::1/128"]`).
     - It is physically separated from the read-only Subscription listener (`127.0.0.1:8091`), which
       exposes zero admin routes.
     - All `/api` and `/api/*` requests are routed strictly to the API mux and never fall through to SPA HTML.
@@ -27,7 +31,7 @@ info:
 
 servers:
   - url: /
-    description: Same-origin Admin/UI listener (loopback or private overlay; default 127.0.0.1:8090)
+    description: Same-origin Admin/UI listener (default 127.0.0.1:8090)
 
 tags:
   - name: Health
@@ -3973,7 +3977,7 @@ components:
           example: exit-1
         agent_addr:
           type: string
-          description: Canonical literal loopback or RFC 1918 / ULA `ip:port` without scheme.
+          description: Canonical `host:port` without scheme — literal IPv4/IPv6 (loopback, RFC 1918, ULA, CGNAT, or public; excluding wildcards, link-local, multicast, and zoned IPs) or RFC 1123 DNS hostname verified against the agent mTLS certificate SAN.
           example: 10.250.0.1:9223
         core_type:
           type: string
@@ -4125,7 +4129,7 @@ components:
           example: exit-1
         agent_addr:
           type: string
-          description: Canonical literal loopback (`127.0.0.0/8`, `::1`) or RFC 1918 / ULA (`fc00::/7`) `ip:port`.
+          description: Canonical `host:port` without scheme — literal IPv4/IPv6 (loopback, RFC 1918, ULA, CGNAT, or public) or RFC 1123 DNS hostname verified against the agent mTLS certificate SAN.
           example: 10.250.0.1:9223
         core_type:
           type: string
@@ -4251,6 +4255,7 @@ components:
           maxLength: 128
         agent_addr:
           type: string
+          description: Canonical `host:port` without scheme — literal IPv4/IPv6 or RFC 1123 DNS hostname verified against the agent mTLS certificate SAN.
         core_type:
           type: string
           description: Optional new core driver type (`xray`, `haproxy`). Fails with `409` if switching breaks enabled chains.
