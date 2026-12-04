@@ -11,8 +11,8 @@
 1. **`waygated`** (Control Plane, работает на одном из узлов или выделенном `cp`-хосте; цель по RAM: 25–45 МБ):
    - встроенная БД **SQLite WAL** (`modernc.org/sqlite`, без CGO) + версионированные SQL-миграции (`0001_init.sql`, `0002_node_transit_transport.sql`);
    - два физически разделённых HTTP-сервера:
-     - **Admin/UI HTTP (`admin_listen`, по умолчанию `127.0.0.1:8090`):** REST API `/api/v1/*` + встроенный TypeScript SPA (`web/dist` через `go:embed`);
-     - **Subscription HTTP (`sub_listen`, по умолчанию `127.0.0.1:8091`):** строго read-only выдача подписок по настраиваемому префиксу `sub_prefix` (проксируется через `cp_proxy` / `sni_mux :443`);
+     - **Admin/UI HTTP (`admin_listen`, по умолчанию `127.0.0.1:8090`):** REST API `/api/v1/*` + встроенный TypeScript SPA (`web/dist`);
+     - **Subscription HTTP (`sub_listen`, по умолчанию `127.0.0.1:8091`):** строго read-only выдача подписок по настраиваемому префиксу `sub_prefix` (может проксироваться через reverse proxy / SNI-мультиплексор на `:443`);
    - mTLS-клиент к `waygate-agent` по WireGuard `wg0` / loopback;
    - генератор Xray-конфигов для универсальных узлов и многозвенных цепочек (`1..4` хопа по `ipv4` / `ipv6` / `wg0`, `sni_mux`, `self_steal` и `external` SNI);
    - планировщик опроса системных метрик и трафика + движок алертов → Telegram-бот;
@@ -33,7 +33,7 @@
         ┌──────────────────┴──────────────────┐
         ▼                                     ▼
   [entry node:443]                      [egress node:443] (sni_mux)
-  Xray VLESS+(XHTTP|Vision)+REALITY      ├─ SNI=sub.example.com ──► cp_proxy ──► waygated sub (127.0.0.1:8091)
+  Xray VLESS+(XHTTP|Vision)+REALITY      ├─ SNI=sub.example.com ──► reverse proxy ──► waygated sub (127.0.0.1:8091)
   (fallback -> cover_site)               ├─ SNI=node.example.com ─► Xray direct (127.0.0.1:8443, acceptProxyProtocol)
         │                                └─ unknown/empty SNI ────► reject (ssl_reject_handshake)
         │ 1..4 hops: VLESS+(XHTTP|Vision)+REALITY (ipv4/ipv6) | VLESS+XHTTP (wg0)
@@ -64,7 +64,7 @@
 - По `SIGHUP` и `waygated`, и `waygate-agent` выполняют горячую перезагрузку mTLS-сертификатов и CA без остановки слушателей.
 - Агент принимает соединения строго с `tls.RequireAndVerifyClientCert`, проверяет CN/SAN клиента (`waygated`) и TLS 1.3 only.
 - Конфиги и секретные ключи хранятся с правами `0600` (либо `0640` в каталоге `0750` для Xray-конфига при `xray_group_readable: true` и для `/etc/haproxy/haproxy.cfg` на HAProxy-узлах) в каталогах `0700`/`0750`; отказ следовать symlinks при чтении/записи.
-- **Systemd и узкое polkit-правило для `xray.service` и `haproxy.service` (`vpn-stack`):** при сохранении полного hardening юнита `waygate-agent.service` (`NoNewPrivileges=yes`, `RestrictSUIDSGID=yes`, без `sudo`) агенту выдаётся узкое правило Polkit на `org.freedesktop.systemd1.manage-units`, разрешающее `subject.user == "waygate-agent"` выполнять только `start`, `restart`, `reload` исключительно для юнитов `xray.service` и `haproxy.service`. Для HAProxy-узлов systemd drop-in / роль `vpn-stack` также обеспечивает запись в `/etc/haproxy` (`0750`, файл `haproxy.cfg` `0640`) через `ReadWritePaths=/etc/haproxy /var/lib/waygate-agent` и групповой доступ (`haproxy`).
+- **Systemd и узкое polkit-правило для `xray.service` и `haproxy.service`:** при сохранении полного hardening юнита `waygate-agent.service` (`NoNewPrivileges=yes`, `RestrictSUIDSGID=yes`, без `sudo`) агенту выдаётся узкое правило Polkit на `org.freedesktop.systemd1.manage-units`, разрешающее `subject.user == "waygate-agent"` выполнять только `start`, `restart`, `reload` исключительно для юнитов `xray.service` и `haproxy.service`. Для HAProxy-узлов конфигурация systemd также обеспечивает запись в `/etc/haproxy` (`0750`, файл `haproxy.cfg` `0640`) через `ReadWritePaths=/etc/haproxy /var/lib/waygate-agent` и групповой доступ (`haproxy`).
 
 ### 2.3. Изоляция Subscription Listener (`127.0.0.1:8091`)
 - На этом порту зарегистрированы **только** `GET`/`HEAD /<prefix>/<sub_token>` (где `<prefix>` задаётся настройкой `sub_prefix`) и `GET`/`HEAD /healthz`.
@@ -123,7 +123,7 @@
 
 ## 5. Генерация Xray-конфигов (`internal/xray`)
 
-Архитектура графовой компиляции универсальных узлов и цепочек описана в [`docs/CHAINS_ARCHITECTURE.md`](CHAINS_ARCHITECTURE.md); сохраняется полная совместимость с сетевой моделью `vpn-stack`:
+Архитектура графовой компиляции универсальных узлов и цепочек описана в [`docs/CHAINS_ARCHITECTURE.md`](CHAINS_ARCHITECTURE.md):
 
 - **Клиентский и межузловой транспорт (`client_transport`, `transit_transport`):**
   - `xhttp` (по умолчанию): `VLESS + XHTTP (mode: stream-one, path: /xhttp, xPaddingBytes: 100-1000) + REALITY`.
@@ -173,13 +173,12 @@
 
 ---
 
-## 8. Интеграция с `vpn-stack`
+## 8. Релизные артефакты и требования к хосту
 
-`waygate` публикует артефакты релиза (`make build-linux`):
-- `dist/waygated-linux-amd64` (и `arm64`)
-- `dist/waygate-agent-linux-amd64` (и `arm64`)
+Команда `make build-linux` собирает статические Linux-артефакты (`CGO_ENABLED=0`) с контрольными суммами:
+
+- `dist/waygated-linux-amd64` / `dist/waygated-linux-arm64`
+- `dist/waygate-agent-linux-amd64` / `dist/waygate-agent-linux-arm64`
 - `dist/SHA256SUMS`
 
-В `prorok210/vpn-stack` добавляется **дополнительная независимая Ansible-роль** (без удаления или поломки ролей Remnawave):
-- ставит `waygated` на `cp`-хост и `waygate-agent` + нативный `xray` на управляемые узлы с проверкой SHA-256;
-- использует уже существующие роли `base`, `overlay` (`wg0`), `cover_site`, `cp_proxy` (проксирует на `127.0.0.1:8091`), `sni_mux` (`:443`) и `verify`.
+Эталонные конфигурации и unit-файлы для запуска сервисов находятся в [`configs/`](../configs/) и [`deploy/systemd/`](../deploy/systemd/). На управляемых узлах рекомендуется запускать `waygate-agent` с `NoNewPrivileges=yes`, `RestrictSUIDSGID=yes` и узким правилом Polkit, разрешающим управление только `xray.service` и `haproxy.service`.

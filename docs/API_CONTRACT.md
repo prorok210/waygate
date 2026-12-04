@@ -71,7 +71,7 @@ Full endpoint definitions, query/path parameters, and field schemas live in [`do
 
 ## 5. Embedded SPA Serving
 
-- All non-`/api/*` `GET`/`HEAD` requests serve static assets from `web.DistFS()` (`go:embed`) with strict CSP headers (`default-src 'self'`, `img-src 'self' data:`, `frame-ancestors 'none'`) applied to **all** SPA handler responses (HTML, static assets, and error responses).
+- All non-`/api/*` `GET`/`HEAD` requests serve static assets from `web.DistFS()` with strict CSP headers (`default-src 'self'`, `img-src 'self' data:`, `frame-ancestors 'none'`) applied to **all** SPA handler responses (HTML, static assets, and error responses).
 - Client-side navigation routes (paths without a static file extension and outside `/assets/`) fall back to `index.html`.
 - Missing static asset paths (`/assets/*` or files with extensions) return `404 Not Found`.
 - Any `/api` or `/api/*` request **never** falls back to `index.html`.
@@ -113,9 +113,9 @@ curl -fsS --max-time 3 \
   - `POST /agent/v1/core/restart`: accepts optional `{"graceful_reload": true|false}` (empty body or `{}` supported) to restart or gracefully reload the active core.
 - **Backward-compatible Xray routes (`/agent/v1/xray/*`):**
   - `PUT /agent/v1/xray/config`, `POST /agent/v1/xray/users/sync`, and `POST /agent/v1/xray/restart` continue proxying to `XrayManager` when `core_type == "xray"` and fail closed with **`409 Conflict` (`core_type_mismatch`)** on `haproxy` nodes.
-- **Future `vpn-stack` deployment requirements for `haproxy.service`:**
+- **Host deployment requirements for `haproxy.service`:**
   - `waygate-agent.service` keeps `NoNewPrivileges=yes` and `RestrictSUIDSGID=yes` (no SUID `sudo`).
-  - On `haproxy` nodes, `vpn-stack` MUST configure directory/file ownership so `waygate-agent` can write `/etc/haproxy/haproxy.cfg` (`0640`, parent `/etc/haproxy` `0750` without world bits) and include `/etc/haproxy` in `ReadWritePaths=/etc/haproxy /var/lib/waygate-agent`.
+  - On `haproxy` nodes, host provisioning MUST configure directory/file ownership so `waygate-agent` can write `/etc/haproxy/haproxy.cfg` (`0640`, parent `/etc/haproxy` `0750` without world bits) and include `/etc/haproxy` in `ReadWritePaths=/etc/haproxy /var/lib/waygate-agent`.
   - Polkit MUST authorize `subject.user == "waygate-agent"` on `org.freedesktop.systemd1.manage-units` **exclusively** for `xray.service` and `haproxy.service` with verbs `start`, `restart`, and `reload`:
 
 ```javascript

@@ -6,22 +6,22 @@
 [![OpenAPI 3.0.3](https://img.shields.io/badge/OpenAPI-3.0.3-6BA539?logo=openapiinitiative&logoColor=white)](docs/openapi.yaml)
 ![Web UI React + TypeScript](https://img.shields.io/badge/Web%20UI-React%20%2B%20TypeScript-3178C6?logo=typescript&logoColor=white)
 ![gitleaks](https://img.shields.io/badge/gitleaks-enabled-1f6feb)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Лёгкий self-hosted control plane (`waygated`) и node-агент (`waygate-agent`) для управления универсальными Xray-узлами, многозвенными маршрутными цепочками (`1..4` хопа по IPv4 / IPv6 / `wg0`) и внешними шлюзами (`external_gateways`) со встроенной веб-панелью и локальным хранилищем SQLite (WAL).
+Лёгкая self-hosted система управления прокси-инфраструктурой на базе Xray и HAProxy: control plane (`waygated`), node-агент (`waygate-agent`) и административная веб-панель (`web/`) для управления универсальными узлами, многозвенными маршрутными цепочками (`1..4` хопа по IPv4 / IPv6 / `wg0`) и внешними шлюзами (`external_gateways`) с локальным хранилищем SQLite (WAL).
 
 ## Основные возможности
 
-- **Минимальные требования к ресурсам:** два статических бинарника (`waygated` и `waygate-agent`), SQLite WAL и нативный `xray` — без контейнерных оркестраторов и внешних СУБД в рантайме.
+- **Лёгкая и самодостаточная архитектура:** статические Go-бинарники (`waygated` и `waygate-agent`), встроенное хранилище SQLite (WAL) и управление нативными сервисами Xray и HAProxy.
 - **Безопасность по умолчанию:**
-  - взаимный mTLS (TLS 1.3) между `waygated` и `waygate-agent` строго по приватному оверлею (`wg0`) или loopback;
-  - изолированный Admin/UI listener (`127.0.0.1` / `wg0`) с Argon2id, `HttpOnly`/`SameSite=Strict` сессиями, ротацией сессий при смене TOTP, CSRF-защитой (`Origin`/`Sec-Fetch-Site` + `X-Waygate-CSRF`), rate-limiting и TOTP 2FA;
+  - взаимный mTLS (TLS 1.3) между `waygated` и `waygate-agent` с горячей перезагрузкой сертификатов по `SIGHUP`;
+  - изолированный Admin/UI listener (по умолчанию `127.0.0.1:8090`) с Argon2id, `HttpOnly`/`SameSite=Strict` сессиями, ротацией сессий при смене TOTP, CSRF-защитой (`Origin`/`Sec-Fetch-Site` + `X-Waygate-CSRF`), rate-limiting и TOTP 2FA;
   - отдельный read-only Subscription listener без админских маршрутов;
-  - fail-closed валидация Xray-конфигов (`xray run -test`) с автооткатом на агенте, защита от SSRF/DNS-rebinding для внешних провайдеров и Telegram-интеграции, отказ следовать symlinks и строгие права `0700`/`0600` для секретов и БД.
+  - fail-closed валидация конфигов Xray (`xray run -test`) и HAProxy (`haproxy -c -f`) с автооткатом на агенте, защита от SSRF/DNS-rebinding для внешних провайдеров и Telegram-интеграции, отказ следовать symlinks и строгие права `0700`/`0600` для секретов и БД.
 - **Единая консоль эксплуатации (EN / RU):**
   - обзор кластера, телеметрия CPU/RAM/сети/диска, правила алертов и уведомления/команды в Telegram;
   - модель пользователей и подписок 1:N (пользователь -> устройства/подписки) с квотами трафика, расписанием сброса и сроками действия;
   - мультиформатные подписки (VLESS, Sing-box 1.12+, Clash/Mihomo, настраиваемая веб-страница с QR и JSON-метаданные), транспорт `xhttp` / `vision`, маршрутные цепочки (`1–4` хопа по IPv4 / IPv6 / `wg0`), внешние шлюзы (`external_gateways` с probe → attach), управление IP-ротацией (ручной режим + Hetzner / Sprintbox + Cloudflare DNS + внешние VM/DNS-плагины), управление администраторами, бэкап БД и журнал аудита.
-- **Инфраструктурный деплой:** системный hardening, WireGuard overlay, `cover_site`, `cp_proxy` и `sni_mux` на `:443` вынесены в `prorok210/vpn-stack`.
 
 ## CLI-команды
 
@@ -172,12 +172,16 @@ waygate-agent serve [--config <path>] [--listen <ip:port>] [--role node] \
 
 ```sh
 make help                          # список всех команд
+make hooks                         # установить локальный pre-commit hook
 make web-install                   # установить зависимости web/ (npm ci)
 make web-build                     # собрать production SPA в web/dist
-make web-check                     # ESLint + Prettier + OpenAPI drift + tsc + Vitest + vite build
+make web-check                     # ESLint + Prettier + дизайн-токены + OpenAPI drift + tsc + Vitest + vite build
+npm --prefix web run test:stories  # Storybook-компоненты + axe-core a11y + layout-инварианты в Chromium
+npm --prefix web run build-storybook # сборка статического Storybook
+npm --prefix web run verify:ui -- --base origin/main # визуальный и геометрический дифф UI
 make web-e2e                       # Playwright Chromium E2E-тесты против собранного bin/waygated
-make lint                          # golangci-lint (default и --build-tags embedweb при наличии web/dist)
-make test                          # gofmt + go vet + go test -race (плюс -tags embedweb при наличии web/dist)
+make lint                          # golangci-lint по Go-пакетам
+make test                          # gofmt + go vet + go test -race
 make generate                      # перегенерировать тестовые моки через mockery
 make generate-check                # проверить отсутствие дрейфа сгенерированных моков
 make coverage                      # покрытие Go и Web UI
@@ -186,31 +190,25 @@ make check                         # единый гейт: web-check + lint + t
 make build                         # собрать локальные bin/waygated и bin/waygate-agent
 make build-linux GOARCH=amd64      # статическая кросс-сборка Linux amd64 + dist/SHA256SUMS
 make build-linux GOARCH=arm64      # статическая кросс-сборка Linux arm64 + dist/SHA256SUMS
-make clean                         # удалить bin/, dist/, web/dist/, web/coverage/, web/test-results/, web/playwright-report/, coverage.out и coverage.html
-make hooks                         # установить локальный pre-commit hook
+make clean                         # удалить сборочные артефакты, кэши верификации и отчёты покрытия
 ```
-
-## Границы проверки: локальные тесты vs. живой Linux-стенд
-
-Локальные тесты и статические проверки не заменяют проверку на живых Linux-хостах:
-
-- **Проверяется локально (`make check`, `make web-e2e`, `make generate-check`, `make coverage`, `make build-linux`):**
-  - Web UI: ESLint, Prettier, соответствие OpenAPI-типов (`api:check`), TypeScript `typecheck`, Vitest unit-тесты с покрытием, production-сборка и Playwright Chromium E2E (`make web-e2e`).
-  - Go: `golangci-lint`, `gofmt`, `go vet`, `go test -race ./...` (включая `-tags embedweb`), контрактные тесты OpenAPI, проверка моков `mockery`, встроенные SQL-миграции, чистота зависимостей production-бинарников, in-process E2E-тесты с mock-двойниками Xray/gRPC, кросс-сборка Linux `amd64`/`arm64` и `gitleaks`.
-- **Требует проверки на одноразовом 2-VM Linux-стенде (`prorok210/vpn-stack`):**
-  - установка и управление `systemd`-сервисами на живых VM-узлах;
-  - работа реального бинарника `xray`, живые gRPC-вызовы `HandlerService`/`StatsService` и счётчики трафика;
-  - сбор системных метрик с `/proc` и `/sys` на Linux;
-  - трафик поверх WireGuard `wg0`, интеграция с `cover_site`, `cp_proxy`, `sni_mux :443` и реальные клиентские подключения;
-  - живые вызовы внешних API (Hetzner Cloud, Sprintbox, Cloudflare, Telegram Bot API).
 
 ## Документация
 
-- [AGENTS.md](AGENTS.md) — инженерные и security-правила репозитория.
+- [AGENTS.md](AGENTS.md) — общие инженерные правила, рабочий процесс и скилы.
+- [internal/AGENTS.md](internal/AGENTS.md) — конвенции и правила для Go-бэкенда (`cmd/`, `internal/`).
+- [web/AGENTS.md](web/AGENTS.md) — архитектура, дизайн-токены и обязательные UI-проверки для фронтенда (`web/`).
+- [CONTRIBUTING.md](CONTRIBUTING.md) — руководство по участию в разработке и оформлению PR.
+- [SECURITY.md](SECURITY.md) — политика безопасности и порядок сообщения об уязвимостях.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — архитектура, схема БД и модель безопасности.
-- [docs/CHAINS_ARCHITECTURE.md](docs/CHAINS_ARCHITECTURE.md) — архитектура универсальных узлов, внешних шлюзов и многозвенных цепочек (`1..4` хопа).
-- [docs/API_CONTRACT.md](docs/API_CONTRACT.md) — контракт Admin API (`/api/v1/*`).
+- [docs/CHAINS_ARCHITECTURE.md](docs/CHAINS_ARCHITECTURE.md) — архитектура универсальных узлов, внешних шлюзов и многозвенных цепочек.
+- [docs/API_CONTRACT.md](docs/API_CONTRACT.md) — контракт Admin API (`/api/v1/*`) и агента (`/agent/v1/*`).
 - [docs/openapi.yaml](docs/openapi.yaml) — спецификация OpenAPI 3.0.3.
 - [docs/PROVIDER_PLUGINS.md](docs/PROVIDER_PLUGINS.md) — протокол и требования безопасности для внешних VM/DNS-плагинов (`providers_dir`).
-- [docs/ROADMAP.md](docs/ROADMAP.md) — план реализации.
-- [docs/SWARM_PLAYBOOK.md](docs/SWARM_PLAYBOOK.md) — регламент разработки и ревью.
+- [web/docs/VERIFY.md](web/docs/VERIFY.md) — руководство по Storybook и визуальному UI-верификатору.
+- [docs/ROADMAP.md](docs/ROADMAP.md) — этапы развития проекта.
+- [docs/SWARM_PLAYBOOK.md](docs/SWARM_PLAYBOOK.md) — регламент параллельной разработки и ревью.
+
+## Лицензия
+
+Проект распространяется под лицензией [MIT](LICENSE).
