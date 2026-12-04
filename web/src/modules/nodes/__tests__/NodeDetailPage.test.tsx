@@ -410,14 +410,36 @@ describe('NodeDetailPage (S05)', () => {
     expect(screen.queryByRole('button', { name: 'View Chart' })).not.toBeInTheDocument();
   });
 
-  it('switches Core Driver via ConfirmDialog and PATCH /api/v1/nodes/{id} (core_type)', async () => {
+  it('switches Core Driver via ConfirmDialog and POST /api/v1/nodes/{id}/core/switch', async () => {
     const user = userEvent.setup();
     vi.spyOn(nodesApi, 'detail')
-      .mockResolvedValueOnce(makeNodeDetail({ node: makeNode({ id: 1, core_type: 'xray' }) }))
+      .mockResolvedValueOnce(
+        makeNodeDetail({
+          node: makeNode({
+            id: 1,
+            core_type: 'xray',
+            installed_cores: [
+              { type: 'xray', available: true, version: '25.5.1', service_active: true, managed: false },
+              { type: 'haproxy', available: false, service_active: false, managed: false },
+            ],
+          }),
+        }),
+      )
       .mockResolvedValue(makeNodeDetail({ node: makeNode({ id: 1, core_type: 'haproxy' }) }));
-    const patchSpy = vi
-      .spyOn(nodesApi, 'patch')
-      .mockResolvedValue(makeNode({ id: 1, name: 'edge-eu-01', core_type: 'haproxy' }));
+    const switchCoreSpy = vi.spyOn(nodesApi, 'switchCore').mockResolvedValue({
+      ok: true,
+      node_id: 1,
+      previous_core_type: 'xray',
+      core_type: 'haproxy',
+      stopped_previous: true,
+      active: true,
+      core_version: '2.8.5',
+      installed_cores: [
+        { type: 'xray', available: true, version: '25.5.1', service_active: false, managed: false },
+        { type: 'haproxy', available: true, version: '2.8.5', service_active: true, managed: false },
+      ],
+      node: makeNode({ id: 1, name: 'edge-eu-01', core_type: 'haproxy', core_running: true }),
+    });
 
     const { wrapper } = renderWithProviders(<NodeDetailPage />, {
       initialEntries: ['/nodes/1'],
@@ -426,38 +448,44 @@ describe('NodeDetailPage (S05)', () => {
     render(wrapper);
 
     const coreGroup = await screen.findByRole('radiogroup', { name: 'Node core driver' });
+    expect(within(coreGroup).getByRole('radio', { name: 'None' })).toHaveAttribute('aria-checked', 'false');
     expect(within(coreGroup).getByRole('radio', { name: 'Xray (VLESS)' })).toHaveAttribute(
       'aria-checked',
       'true',
     );
+    expect(screen.getByTestId('header-installed-core-xray')).toHaveTextContent('Xray 25.5.1');
+    expect(screen.getByTestId('header-installed-core-haproxy')).toHaveTextContent('HAProxy · not installed');
 
-    // Selecting HAProxy opens ConfirmDialog without patching yet
+    // Selecting HAProxy opens ConfirmDialog with warning because haproxy is reported not installed
     await user.click(within(coreGroup).getByRole('radio', { name: 'HAProxy (L4)' }));
-    expect(patchSpy).not.toHaveBeenCalled();
+    expect(switchCoreSpy).not.toHaveBeenCalled();
 
     const confirmDialog = await screen.findByRole('alertdialog');
     expect(
       within(confirmDialog).getByText('Switch core driver on edge-eu-01 to HAProxy (L4)?'),
     ).toBeInTheDocument();
     expect(within(confirmDialog).getByText(/re-renders config for HAProxy \(L4\)/i)).toBeInTheDocument();
+    expect(
+      within(confirmDialog).getByText(/Warning: HAProxy \(L4\) is not reported as installed/i),
+    ).toBeInTheDocument();
 
     // Cancel aborts switch cleanly
     await user.click(within(confirmDialog).getByRole('button', { name: 'Cancel' }));
-    expect(patchSpy).not.toHaveBeenCalled();
+    expect(switchCoreSpy).not.toHaveBeenCalled();
 
-    // Confirm triggers PATCH /api/v1/nodes/1 with { core_type: 'haproxy' }
+    // Confirm triggers POST /api/v1/nodes/1/core/switch with coreType='haproxy'
     await user.click(within(coreGroup).getByRole('radio', { name: 'HAProxy (L4)' }));
     const confirmDialog2 = await screen.findByRole('alertdialog');
     await user.click(within(confirmDialog2).getByRole('button', { name: 'Switch Core Driver' }));
 
-    await waitFor(() => expect(patchSpy).toHaveBeenCalledWith(1, { core_type: 'haproxy' }));
+    await waitFor(() => expect(switchCoreSpy).toHaveBeenCalledWith(1, 'haproxy'));
     expect(await screen.findByText('Core driver switched')).toBeInTheDocument();
   });
 
   it('surfaces localized 409 Conflict dialog with blocking chain links when core driver switch is rejected', async () => {
     const user = userEvent.setup();
     vi.spyOn(nodesApi, 'detail').mockResolvedValue(makeNodeDetail());
-    vi.spyOn(nodesApi, 'patch').mockRejectedValue(
+    vi.spyOn(nodesApi, 'switchCore').mockRejectedValue(
       new ApiError({
         status: 409,
         code: 'conflict',
@@ -582,5 +610,156 @@ describe('NodeDetailPage (S05)', () => {
     expect(screen.getAllByRole('radiogroup', { name: /core driver/i })).toHaveLength(1);
     expect(screen.getByRole('radiogroup', { name: 'Node core driver' })).toBeInTheDocument();
     expect(screen.queryByRole('radiogroup', { name: 'Core driver' })).not.toBeInTheDocument();
+  });
+
+  it('renders separate Agent/Core statuses, disables Sync/Restart, and shows Core Setup activating Xray into workbench for core_type="none"', async () => {
+    const user = userEvent.setup();
+    const unconfiguredNode = makeNode({
+      id: 1,
+      name: 'agent-only-01',
+      core_type: 'none',
+      core_configured: false,
+      core_running: false,
+      agent_version: '0.5.0',
+      installed_cores: [
+        { type: 'xray', available: true, version: '25.5.1', service_active: false, managed: true },
+        { type: 'haproxy', available: false, service_active: false, managed: false },
+      ],
+    });
+    const configuredXrayNode = makeNode({
+      id: 1,
+      name: 'agent-only-01',
+      core_type: 'xray',
+      core_configured: true,
+      core_running: true,
+      agent_version: '0.5.0',
+      installed_cores: [
+        { type: 'xray', available: true, version: '25.5.1', service_active: true, managed: true },
+        { type: 'haproxy', available: false, service_active: false, managed: false },
+      ],
+    });
+
+    vi.spyOn(nodesApi, 'detail')
+      .mockResolvedValueOnce(
+        makeNodeDetail({
+          node: unconfiguredNode,
+          chains: [],
+          xray_status: {
+            xray_up: false,
+            active_users: 0,
+            last_config_hash: '',
+            last_error: '',
+            last_seen_at: '2026-12-01T00:10:00Z',
+            last_xray_version: '',
+          },
+        }),
+      )
+      .mockResolvedValue(makeNodeDetail({ node: configuredXrayNode, chains: [] }));
+
+    vi.spyOn(nodesApi, 'listCores').mockResolvedValue({ items: SAMPLE_CORES });
+    vi.spyOn(nodesApi, 'getConfig').mockResolvedValue({
+      node_id: 1,
+      core_type: 'xray',
+      config_mode: 'managed',
+      config_template: '',
+      core_config: { client_transport: 'xhttp' },
+      rendered_config: '{"inbounds":[]}',
+      rendered_hash: 'e4b2c109deadbeef',
+      deployed_config: '',
+      deployed_hash: '',
+      in_sync: false,
+      secrets_masked: true,
+    });
+    const switchCoreSpy = vi.spyOn(nodesApi, 'switchCore').mockResolvedValue({
+      ok: true,
+      node_id: 1,
+      previous_core_type: 'none',
+      core_type: 'xray',
+      stopped_previous: false,
+      active: true,
+      core_version: '25.5.1',
+      installed_cores: configuredXrayNode.installed_cores!,
+      node: configuredXrayNode,
+    });
+
+    const { wrapper } = renderWithProviders(<NodeDetailPage />, {
+      initialEntries: ['/nodes/1'],
+      routePath: '/nodes/:id',
+    });
+    render(wrapper);
+
+    expect(await screen.findByRole('heading', { name: 'agent-only-01' })).toBeInTheDocument();
+    expect(screen.getByTestId('node-agent-status')).toHaveTextContent('Online');
+    expect(screen.getByTestId('node-agent-status')).toHaveTextContent('v0.5.0');
+    expect(screen.getByTestId('node-core-status')).toHaveTextContent('Not configured');
+    expect(screen.getByRole('button', { name: 'Sync' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Restart Core' })).toBeDisabled();
+    expect(screen.getByTestId('core-actions-disabled-hint')).toBeInTheDocument();
+    expect(screen.getByTestId('agent-only-overview-banner')).toBeInTheDocument();
+
+    // Jump from Overview banner to Core Config tab -> Core Setup screen renders instead of workbench
+    await user.click(screen.getByRole('button', { name: 'Configure Core' }));
+    const setupView = await screen.findByTestId('node-core-setup-view');
+    expect(within(setupView).getByTestId('core-setup-card-xray')).toHaveTextContent('Installed · 25.5.1');
+    expect(within(setupView).getByTestId('core-setup-card-haproxy')).toHaveTextContent(
+      'Not installed on host',
+    );
+
+    // Click Activate & Configure on Xray -> calls switchCore(1, 'xray') and renders NodeConfigWorkbench
+    await user.click(within(setupView).getByTestId('activate-core-xray'));
+    await waitFor(() => expect(switchCoreSpy).toHaveBeenCalledWith(1, 'xray'));
+    expect(await screen.findByRole('radiogroup', { name: 'Configuration mode' })).toBeInTheDocument();
+    expect(screen.queryByTestId('node-core-setup-view')).not.toBeInTheDocument();
+  });
+
+  it('switches configured node back to None via ConfirmDialog and surfaces 409 core_unavailable cleanly', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(nodesApi, 'detail').mockResolvedValue(
+      makeNodeDetail({ node: makeNode({ id: 1, core_type: 'xray' }), chains: [] }),
+    );
+    const switchCoreSpy = vi
+      .spyOn(nodesApi, 'switchCore')
+      .mockRejectedValueOnce(
+        new ApiError({
+          status: 409,
+          code: 'core_unavailable',
+          error: 'haproxy binary not found on host',
+        }),
+      )
+      .mockResolvedValueOnce({
+        ok: true,
+        node_id: 1,
+        previous_core_type: 'xray',
+        core_type: 'none',
+        stopped_previous: true,
+        active: false,
+        installed_cores: [],
+        node: makeNode({ id: 1, core_type: 'none', core_configured: false, core_running: false }),
+      });
+
+    const { wrapper } = renderWithProviders(<NodeDetailPage />, {
+      initialEntries: ['/nodes/1'],
+      routePath: '/nodes/:id',
+    });
+    render(wrapper);
+
+    const coreGroup = await screen.findByRole('radiogroup', { name: 'Node core driver' });
+
+    // 1. core_unavailable 409 surfaces clean dialog without fake blocking chain list
+    await user.click(within(coreGroup).getByRole('radio', { name: 'HAProxy (L4)' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Switch Core Driver' }),
+    );
+    const conflictDialog = await screen.findByRole('alertdialog');
+    expect(within(conflictDialog).getByText(/Agent cannot activate HAProxy \(L4\)/i)).toBeInTheDocument();
+    expect(within(conflictDialog).getByText(/haproxy binary not found on host/i)).toBeInTheDocument();
+    await user.click(within(conflictDialog).getByRole('button', { name: 'Close' }));
+
+    // 2. Switching to None shows disable-core confirmation and calls switchCore(1, 'none')
+    await user.click(within(coreGroup).getByRole('radio', { name: 'None' }));
+    const noneDialog = await screen.findByRole('alertdialog');
+    expect(within(noneDialog).getByText(/switches this node to agent-only mode/i)).toBeInTheDocument();
+    await user.click(within(noneDialog).getByRole('button', { name: 'Switch Core Driver' }));
+    await waitFor(() => expect(switchCoreSpy).toHaveBeenCalledWith(1, 'none'));
   });
 });

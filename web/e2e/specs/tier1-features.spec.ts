@@ -767,7 +767,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S04.3 AddNodeDrawer generates REALITY keypair and creates Xray node', async ({
+    test('S04.3 AddNodeDrawer probes agent with IP auto-fill, creates core_type=none node, and activates/configures Xray', async ({
       page,
       api,
       harness,
@@ -779,24 +779,54 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.getByRole('button', { name: 'Add Node' }).first().click();
       await expect(page.getByRole('heading', { name: 'Add Cluster Node' })).toBeVisible();
 
-      const nodeName = uniqueSuffix('xray-node');
+      // Agent-first drawer hides core selector, Xray ports, and REALITY fields
+      await expect(page.locator('#add-node-reality-sni')).toHaveCount(0);
+      await expect(page.locator('#add-node-direct-port')).toHaveCount(0);
+
+      const nodeName = uniqueSuffix('agent-xray');
       await page.locator('#add-node-name').fill(nodeName);
       await page.locator('#add-node-agent-addr').fill(harness.agentAddr);
-      await page.locator('#add-node-ipv4').fill(RFC_NODES.alpha.public_ipv4);
-      await page.locator('#add-node-wg-ip').fill(RFC_NODES.alpha.wg_ip);
-      await page.locator('#add-node-reality-sni').fill(RFC_NODES.alpha.reality_sni);
 
-      await page.getByRole('button', { name: 'Generate REALITY Keypair' }).click();
-      await expect(page.locator('#add-node-reality-privkey')).not.toHaveValue('');
-      await expect(page.locator('#add-node-reality-pubkey')).not.toHaveValue('');
-      await expect(page.locator('#add-node-reality-shortid')).not.toHaveValue('');
+      // Check Agent probes mTLS agent and auto-fills empty IPv4/IPv6/wg0 fields
+      await page.getByRole('button', { name: 'Check Agent' }).click();
+      await expect(page.getByTestId('agent-probe-result')).toBeVisible();
+      await expect(page.getByTestId('agent-probe-result')).toContainText('Agent reachable');
+      await expect(page.locator('#add-node-ipv4')).toHaveValue('192.0.2.10');
+      await expect(page.locator('#add-node-ipv6')).toHaveValue('2001:db8::10');
+      await expect(page.locator('#add-node-wg-ip')).toHaveValue('10.250.0.10');
 
       await page.getByRole('button', { name: 'Create Node' }).click();
-      await expect(page.getByRole('link', { name: nodeName })).toBeVisible();
+      const row = page.locator('table tr', { hasText: nodeName });
+      await expect(row).toBeVisible();
+      await expect(row).toContainText('Not configured');
+      await expect(row.getByRole('button', { name: 'Sync' })).toBeDisabled();
+
+      // Open NodeDetail -> verify disabled Sync/Restart Core -> open Config tab Core Setup -> activate Xray
+      await page.getByRole('link', { name: nodeName }).first().click();
+      await expect(page).toHaveURL(/\/nodes\/\d+/);
+      await expect(page.getByTestId('node-core-status')).toContainText('Not configured');
+      await expect(page.getByRole('button', { name: 'Sync' })).toBeDisabled();
+      await expect(page.getByRole('button', { name: 'Restart Core' })).toBeDisabled();
+
+      await page.locator('#node-tab-config').click();
+      await expect(page.getByTestId('node-core-setup-view')).toBeVisible();
+      await page.getByTestId('activate-core-xray').click();
+
+      // Workbench opens immediately for Xray; generate REALITY keypair, apply keys, and Save & Apply
+      await expect(
+        page.getByRole('heading', { level: 3, name: 'Xray (VLESS) · Specialized Core Form' }),
+      ).toBeVisible();
+      await page.getByRole('button', { name: /Generate REALITY Keypair/i }).click();
+      await expect(page.getByTestId('xray-keygen-result')).toBeVisible();
+      await page.getByRole('button', { name: /Apply Keys/i }).click();
+      await page.locator('#core-xray-reality-sni').fill(RFC_NODES.alpha.reality_sni);
+      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await expect(page.getByTestId('node-core-status')).toContainText('Xray Running');
+      await expect(page.getByRole('button', { name: 'Sync' })).toBeEnabled();
       assertNoErrors();
     });
 
-    test('S04.4 AddNodeDrawer creates HAProxy relay node with Xray-only fields hidden', async ({
+    test('S04.4 unconfigured core_type=none node is disabled in Chain Builder and can activate HAProxy from Core Setup', async ({
       page,
       api,
       harness,
@@ -807,10 +837,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.goto(`${harness.baseURL}/nodes`);
       await page.getByRole('button', { name: 'Add Node' }).first().click();
 
-      await page.getByRole('radio', { name: /HAProxy/i }).click();
-      await expect(page.locator('#add-node-reality-sni')).toHaveCount(0);
-
-      const nodeName = uniqueSuffix('haproxy-relay');
+      const nodeName = uniqueSuffix('agent-haproxy');
       await page.locator('#add-node-name').fill(nodeName);
       await page.locator('#add-node-agent-addr').fill(harness.secondaryAgentAddr);
       await page.locator('#add-node-ipv4').fill(RFC_NODES.beta.public_ipv4);
@@ -818,6 +845,23 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.getByRole('button', { name: 'Create Node' }).click();
       await expect(page.getByRole('link', { name: nodeName })).toBeVisible();
+
+      // Verify Chain Builder disables core_type="none" node with clear hint
+      await page.goto(`${harness.baseURL}/chains/new`);
+      const catalogBtn = page.locator('[data-testid^="catalog-node-"]', { hasText: nodeName });
+      await expect(catalogBtn).toBeVisible();
+      await expect(catalogBtn).toBeDisabled();
+      await expect(catalogBtn).toContainText('Configure a core on this node first');
+
+      // Activate HAProxy from Core Setup screen on NodeDetail
+      await page.goto(`${harness.baseURL}/nodes`);
+      await page.getByRole('link', { name: nodeName }).first().click();
+      await page.locator('#node-tab-config').click();
+      await expect(page.getByTestId('node-core-setup-view')).toBeVisible();
+      await page.getByTestId('activate-core-haproxy').click();
+      await expect(
+        page.getByRole('heading', { level: 3, name: 'HAProxy · Specialized Core Form' }),
+      ).toBeVisible();
       assertNoErrors();
     });
 

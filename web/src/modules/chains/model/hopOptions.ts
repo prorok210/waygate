@@ -1,11 +1,16 @@
 import type { GatewayDTO, NodeDTO } from '@/api/types';
 import type { ChainDraft, HopTargetOption } from './chainDraft';
-import { getNodeCoreType } from './chainDraft';
+import { getNodeCoreType, isNodeCoreConfiguredForChain } from './chainDraft';
+
+export interface HopNodeOptionLabels {
+  unconfiguredCoreReason?: string;
+}
 
 export function getHopNodeOptions(
   hopIndex: number,
   draft: ChainDraft,
   nodes: NodeDTO[],
+  labels?: HopNodeOptionLabels,
 ): HopTargetOption<NodeDTO>[] {
   const nodesById = new Map(nodes.map((n) => [n.id, n]));
   const usedElsewhere = new Map<number, number>();
@@ -17,13 +22,21 @@ export function getHopNodeOptions(
 
   const firstOtherXrayIdx = draft.hops.findIndex((h, idx) => {
     if (idx === hopIndex || h.kind !== 'node' || h.nodeId === null) return false;
-    return getNodeCoreType(nodesById.get(h.nodeId)) !== 'haproxy';
+    const otherNode = nodesById.get(h.nodeId);
+    return isNodeCoreConfiguredForChain(otherNode) && getNodeCoreType(otherNode) !== 'haproxy';
   });
 
   const nextHop = hopIndex + 1 < draft.hops.length ? draft.hops[hopIndex + 1] : undefined;
   const isLastHop = hopIndex === draft.hops.length - 1;
 
   return nodes.map((node) => {
+    if (!isNodeCoreConfiguredForChain(node)) {
+      return {
+        item: node,
+        disabled: true,
+        reason: labels?.unconfiguredCoreReason ?? 'Configure a core on this node first',
+      };
+    }
     const dupIdx = usedElsewhere.get(node.id);
     if (dupIdx !== undefined) {
       return { item: node, disabled: true, reason: `Already used at Hop ${dupIdx}` };

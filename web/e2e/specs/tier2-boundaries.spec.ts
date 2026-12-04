@@ -564,7 +564,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await expect(page.locator('#add-node-agent-addr')).toHaveAttribute('aria-invalid', 'true');
     });
 
-    test('S04.B3 odd-length short_id and external private reality_dest are rejected', async ({
+    test('S04.B3 Check Agent blocks public agent_addr client-side and API rejects odd short_id / private reality_dest', async ({
       page,
       api,
       harness,
@@ -573,11 +573,21 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await page.goto(`${harness.baseURL}/nodes`);
       await page.getByRole('button', { name: 'Add Node' }).first().click();
 
-      await page.locator('#add-node-name').fill('bad-reality-node');
-      await page.locator('#add-node-agent-addr').fill(harness.agentAddr);
-      await page.locator('#add-node-reality-shortid').fill('abc');
-      await page.getByRole('button', { name: 'Create Node' }).click();
-      await expect(page.locator('#add-node-reality-shortid')).toHaveAttribute('aria-invalid', 'true');
+      await page.locator('#add-node-name').fill('bad-probe-node');
+      await page.locator('#add-node-agent-addr').fill('198.51.100.10:9223');
+      await page.getByRole('button', { name: 'Check Agent' }).click();
+      await expect(page.locator('#add-node-agent-addr')).toHaveAttribute('aria-invalid', 'true');
+      await expect(page.getByTestId('agent-probe-result')).toHaveCount(0);
+
+      const oddShortIdRes = await api.requestRaw(
+        'POST',
+        '/api/v1/nodes',
+        buildCreateNodePayload(harness.agentAddr, {
+          name: 'bad-short-id-node',
+          reality_short_id: 'abc',
+        }),
+      );
+      expect(oddShortIdRes.status).toBe(400);
 
       const res = await api.requestRaw(
         'POST',

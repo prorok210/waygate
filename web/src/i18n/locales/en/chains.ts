@@ -168,6 +168,8 @@ export const chainsEn = {
   catalogInsertGatewayUsed: 'Gateway is already used in this chain.',
   catalogInsertGatewayEgress: 'Gateway is already selected as chain egress.',
   catalogInsertNodeUsed: 'Node is already used in this chain.',
+  nodeCoreNotConfiguredHint: 'Configure a core on this node first',
+  catalogCoreNotConfigured: 'Not configured',
   inlineProbeLegendTitle: 'Link status',
   inlineProbeLegendAria: 'Chain link probe status legend',
   inlineProbeLegendOk: 'Healthy',

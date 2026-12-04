@@ -1,12 +1,31 @@
-import type { NodeDetailDTO } from '@/api/types';
-import { Button, InlineAlertBanner, LiveDot, Refresh, SegmentedControl, StatusBadge } from '@/common/ui';
+import type { InstalledCoreInfoDTO, NodeDetailDTO } from '@/api/types';
+import { cn } from '@/common/cn';
+import {
+  Button,
+  CoreHaproxy,
+  CoreXray,
+  InlineAlertBanner,
+  LiveDot,
+  Refresh,
+  SegmentedControl,
+  StatusBadge,
+  StatusMuted,
+} from '@/common/ui';
 import type { LiveDotTone } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import { getMTLSCertBadgeSpec, getNodeHealthDisplay, nodeNeedsAttention } from '../model/nodeValidation';
+import {
+  type NodeAgentStatus,
+  getMTLSCertBadgeSpec,
+  getNodeAgentStatus,
+  getNodeCoreStatus,
+  isNodeCoreConfigured,
+  nodeNeedsAttention,
+} from '../model/nodeValidation';
 import { NodeTransportBadges } from './NodeTransportBadges';
 
 export interface NodeDetailActionsProps {
   enabled: boolean;
+  coreConfigured?: boolean;
   canRebootVm: boolean;
   syncPending: boolean;
   restartPending: boolean;
@@ -18,6 +37,7 @@ export interface NodeDetailActionsProps {
 
 export function NodeDetailActions({
   enabled,
+  coreConfigured = true,
   canRebootVm,
   syncPending,
   restartPending,
@@ -27,19 +47,30 @@ export function NodeDetailActions({
   onDelete,
 }: NodeDetailActionsProps) {
   const { t } = useI18n();
+  const coreActionDisabled = !enabled || !coreConfigured;
+  const coreActionTooltip = !coreConfigured ? t('nodes.coreNotConfiguredActionHint') : undefined;
+
   return (
-    <>
+    <div className="flex flex-wrap items-center gap-2">
       <Button
         variant="secondary"
         size="md"
         leftIcon={<Refresh size={15} />}
         loading={syncPending}
-        disabled={!enabled}
+        disabled={coreActionDisabled}
+        title={coreActionTooltip}
         onClick={onSync}
       >
         {t('nodes.sync')}
       </Button>
-      <Button variant="secondary" size="md" loading={restartPending} disabled={!enabled} onClick={onRestart}>
+      <Button
+        variant="secondary"
+        size="md"
+        loading={restartPending}
+        disabled={coreActionDisabled}
+        title={coreActionTooltip}
+        onClick={onRestart}
+      >
         {t('nodes.restartCore')}
       </Button>
       {canRebootVm ? (
@@ -50,7 +81,48 @@ export function NodeDetailActions({
       <Button variant="danger-outline" size="md" onClick={onDelete}>
         {t('nodes.delete')}
       </Button>
-    </>
+      {!coreConfigured ? (
+        <span data-testid="core-actions-disabled-hint" className="type-meta w-full text-right text-fg-muted">
+          {t('nodes.coreNotConfiguredActionHint')}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+function InstalledCoreBadge({ core }: { core: InstalledCoreInfoDTO }) {
+  const { t } = useI18n();
+  const displayName = core.type === 'xray' ? 'Xray' : core.type === 'haproxy' ? 'HAProxy' : core.type;
+  const label = core.available
+    ? core.version
+      ? t('nodes.installedCores.installedWithVersion', { core: displayName, version: core.version })
+      : t('nodes.installedCores.installed', { core: displayName })
+    : t('nodes.installedCores.notInstalled', { core: displayName });
+
+  return (
+    <span
+      data-testid={`header-installed-core-${core.type}`}
+      className={cn(
+        'type-mono-sm inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[0.75rem]',
+        core.available
+          ? core.type === 'haproxy'
+            ? 'border-series-orchid/35 bg-orchid-tint text-series-orchid'
+            : 'border-series-teal/35 bg-teal-tint text-series-teal'
+          : 'border-line-hairline bg-input text-fg-muted',
+      )}
+    >
+      {core.type === 'haproxy' ? (
+        <CoreHaproxy size={12} aria-hidden="true" />
+      ) : (
+        <CoreXray size={12} aria-hidden="true" />
+      )}
+      <span>{label}</span>
+      {core.managed ? (
+        <span className="rounded-sm bg-elevated px-1 text-[0.6875rem] text-fg-secondary">
+          {t('nodes.installedCores.managedTag')}
+        </span>
+      ) : null}
+    </span>
   );
 }
 
@@ -67,16 +139,40 @@ export function NodeDetailHeader({
 }: NodeDetailHeaderProps) {
   const { t } = useI18n();
   const { node, mtls_cert, xray_status } = detail;
-  const health = getNodeHealthDisplay(node, xray_status.xray_up);
+  const agent = getNodeAgentStatus(node);
+  const coreStatus = getNodeCoreStatus(node, xray_status.xray_up);
   const mtlsSpec = getMTLSCertBadgeSpec(mtls_cert.status, mtls_cert.days_left);
 
-  const healthLabelMap = {
-    disabled: t('nodes.health.disabled'),
-    pendingFirstPoll: t('nodes.health.pendingFirstPoll'),
-    unreachable: t('nodes.health.unreachable'),
-    degraded: t('nodes.health.degraded'),
-    up: t('nodes.health.up'),
-  } as const;
+  const agentLabelMap: Record<NodeAgentStatus, string> = {
+    disabled: t('nodes.agentStatus.disabled'),
+    pending: t('nodes.agentStatus.pending'),
+    offline: t('nodes.agentStatus.offline'),
+    online: t('nodes.agentStatus.online'),
+  };
+
+  const coreLabel =
+    coreStatus.kind === 'none'
+      ? t('nodes.coreStatus.notConfigured')
+      : coreStatus.kind === 'xray_running'
+        ? t('nodes.coreStatus.xrayRunning')
+        : coreStatus.kind === 'xray_down'
+          ? t('nodes.coreStatus.xrayDown')
+          : coreStatus.kind === 'haproxy_running'
+            ? t('nodes.coreStatus.haproxyRunning')
+            : coreStatus.kind === 'haproxy_down'
+              ? t('nodes.coreStatus.haproxyDown')
+              : coreStatus.running
+                ? t('nodes.coreStatus.otherRunning', { core: coreStatus.coreType })
+                : t('nodes.coreStatus.otherDown', { core: coreStatus.coreType });
+
+  const coreIcon =
+    coreStatus.kind === 'none' ? (
+      <StatusMuted size={14} />
+    ) : coreStatus.coreType === 'haproxy' ? (
+      <CoreHaproxy size={14} />
+    ) : (
+      <CoreXray size={14} />
+    );
 
   const mtlsLabel =
     mtlsSpec.status === 'valid'
@@ -91,66 +187,90 @@ export function NodeDetailHeader({
           ? t('nodes.mtls.expired')
           : t('nodes.mtls.unavailable');
 
-  const currentCoreType = node.core_type || 'xray';
+  const currentCoreType = isNodeCoreConfigured(node) ? node.core_type || 'xray' : 'none';
   const coreOptions = [
+    { value: 'none', label: t('nodes.coreDriver.noneOption') },
     { value: 'xray', label: t('nodes.coreDriver.xrayOption') },
     { value: 'haproxy', label: t('nodes.coreDriver.haproxyOption') },
-    ...(currentCoreType !== 'xray' && currentCoreType !== 'haproxy'
+    ...(currentCoreType !== 'none' && currentCoreType !== 'xray' && currentCoreType !== 'haproxy'
       ? [{ value: currentCoreType, label: currentCoreType }]
       : []),
   ];
 
-  const healthDotTone: LiveDotTone =
-    health.status === 'up'
+  const agentDotTone: LiveDotTone =
+    agent.status === 'online'
       ? 'ok'
-      : health.status === 'degraded'
-        ? 'warn'
-        : health.status === 'pendingFirstPoll'
-          ? 'info'
-          : health.status === 'unreachable'
-            ? 'crit'
-            : 'muted';
-  const healthDotLive =
-    health.status === 'up' || health.status === 'degraded' || health.status === 'pendingFirstPoll';
+      : agent.status === 'pending'
+        ? 'info'
+        : agent.status === 'offline'
+          ? 'crit'
+          : 'muted';
+  const agentDotLive = agent.status === 'online' || agent.status === 'pending';
+  const installedCores = node.installed_cores ?? [];
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="waygate-card flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line-hairline bg-surface px-4 py-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="inline-flex items-center gap-2">
-            <LiveDot tone={healthDotTone} live={healthDotLive} size="sm" />
-            <StatusBadge tone={health.tone} label={healthLabelMap[health.status]} />
+      <div className="waygate-card flex flex-col gap-3 rounded-lg border border-line-hairline bg-surface px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <div data-testid="node-agent-status" className="inline-flex items-center gap-2">
+              <LiveDot tone={agentDotTone} live={agentDotLive} size="sm" />
+              <span className="type-meta text-fg-secondary">{t('nodes.agentStatus.label')}:</span>
+              <StatusBadge tone={agent.tone} label={agentLabelMap[agent.status]} />
+              {node.agent_version ? (
+                <span translate="no" className="type-mono-sm text-fg-muted">
+                  v{node.agent_version}
+                </span>
+              ) : null}
+            </div>
+
+            <div data-testid="node-core-status" className="inline-flex items-center gap-2">
+              <span className="type-meta text-fg-secondary">{t('nodes.coreStatus.label')}:</span>
+              <StatusBadge tone={coreStatus.tone} icon={coreIcon} label={coreLabel} />
+            </div>
+
+            {node.public_ipv4 ? (
+              <span translate="no" className="type-mono-sm text-fg">
+                {node.public_ipv4}
+              </span>
+            ) : null}
+            {node.wg_ip ? (
+              <span translate="no" className="type-mono-sm text-fg-secondary">
+                wg0 {node.wg_ip}
+              </span>
+            ) : null}
+            <StatusBadge tone={mtlsSpec.tone} label={mtlsLabel} />
+            <NodeTransportBadges node={node} />
           </div>
-          <StatusBadge variant={node.core_type === 'haproxy' ? 'haproxy' : 'xray'} />
-          {node.public_ipv4 ? (
-            <span translate="no" className="type-mono-sm text-fg">
-              {node.public_ipv4}
-            </span>
+
+          {onRequestCoreSwitch ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="type-meta text-fg-secondary">{t('nodes.coreDriver.label')}</span>
+              <SegmentedControl
+                aria-label={t('nodes.coreDriver.ariaLabel')}
+                size="sm"
+                value={currentCoreType}
+                disabled={coreSwitchPending}
+                onValueChange={(next) => {
+                  if (next !== currentCoreType) {
+                    onRequestCoreSwitch(next);
+                  }
+                }}
+                options={coreOptions}
+              />
+            </div>
           ) : null}
-          {node.wg_ip ? (
-            <span translate="no" className="type-mono-sm text-fg-secondary">
-              wg0 {node.wg_ip}
-            </span>
-          ) : null}
-          <StatusBadge tone={mtlsSpec.tone} label={mtlsLabel} />
-          <NodeTransportBadges node={node} />
         </div>
 
-        {onRequestCoreSwitch ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="type-meta text-fg-secondary">{t('nodes.coreDriver.label')}</span>
-            <SegmentedControl
-              aria-label={t('nodes.coreDriver.ariaLabel')}
-              size="sm"
-              value={currentCoreType}
-              disabled={coreSwitchPending}
-              onValueChange={(next) => {
-                if (next !== currentCoreType) {
-                  onRequestCoreSwitch(next);
-                }
-              }}
-              options={coreOptions}
-            />
+        {installedCores.length > 0 ? (
+          <div
+            data-testid="node-installed-cores"
+            className="flex flex-wrap items-center gap-2 border-t border-line-divider pt-2.5"
+          >
+            <span className="type-meta text-fg-secondary">{t('nodes.installedCores.label')}</span>
+            {installedCores.map((core) => (
+              <InstalledCoreBadge key={core.type} core={core} />
+            ))}
           </div>
         ) : null}
       </div>

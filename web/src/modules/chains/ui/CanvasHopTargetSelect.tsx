@@ -3,7 +3,7 @@ import { cn } from '@/common/cn';
 import { CoreHaproxy, CoreXray, EgressBlackhole, GatewayHex, Select } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { ChainHopDraft, HopTargetOption } from '../model/chainDraft';
-import { getNodeCoreType } from '../model/chainDraft';
+import { getNodeCoreType, isNodeCoreConfiguredForChain } from '../model/chainDraft';
 
 export interface CanvasHopTargetSelectProps {
   hop: ChainHopDraft;
@@ -108,11 +108,16 @@ export function CanvasHopTargetSelect({
               ) : null}
               {ineligibleNodes.length > 0 ? (
                 <optgroup label={t('chains.unavailableNodesGroup')}>
-                  {ineligibleNodes.map(({ item, reason }) => (
-                    <option key={item.id} value={String(item.id)} disabled>
-                      {item.name} ({getNodeCoreType(item)}) — {reason}
-                    </option>
-                  ))}
+                  {ineligibleNodes.map(({ item, reason }) => {
+                    const coreLabel = isNodeCoreConfiguredForChain(item)
+                      ? getNodeCoreType(item)
+                      : t('chains.catalogCoreNotConfigured');
+                    return (
+                      <option key={item.id} value={String(item.id)} disabled>
+                        {item.name} ({coreLabel}) — {reason}
+                      </option>
+                    );
+                  })}
                 </optgroup>
               ) : null}
             </Select>

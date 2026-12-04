@@ -7,6 +7,8 @@ import type {
   CreateAlertRuleRequest,
   IPRotationDTO,
   PlanRotationRequest,
+  ProbeAgentRequest,
+  SwitchNodeCoreRequest,
   TimeseriesRange,
 } from '@/api/types';
 import { MOCK_NODES, STORY_NOW } from './fixtures';
@@ -190,6 +192,69 @@ export const opsHandlers = [
     }),
   ),
   http.post('/api/v1/settings/subscription-page/reset', () => HttpResponse.json(MOCK_SUB_PAGE_SETTINGS)),
+  http.post('/api/v1/nodes/probe-agent', async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as Partial<ProbeAgentRequest>;
+    return HttpResponse.json({
+      agent_addr: body.agent_addr || '10.250.0.10:9223',
+      reachable: true,
+      agent_version: '0.5.0',
+      core_type: 'none',
+      core_configured: false,
+      core_running: false,
+      hostname: 'edge-probe-01.example.com',
+      os: 'linux',
+      distro: 'Debian 12',
+      arch: 'amd64',
+      detected_ipv4: '198.51.100.10',
+      detected_ipv6: '2001:db8::10',
+      detected_wg_ip: '10.250.0.10',
+      installed_cores: [
+        { type: 'xray', available: true, version: '25.5.1', service_active: false, managed: true },
+        { type: 'haproxy', available: true, version: '2.8.5', service_active: false, managed: false },
+      ],
+    });
+  }),
+  http.post('/api/v1/nodes/:id/core/switch', async ({ params, request }) => {
+    const node = MOCK_NODES.find((n) => n.id === parseId(params.id));
+    if (!node) {
+      return HttpResponse.json({ code: 'not_found', error: 'node not found' }, { status: 404 });
+    }
+    const body = (await request.json().catch(() => ({}))) as Partial<SwitchNodeCoreRequest>;
+    const target = body.core_type || 'none';
+    const configured = target !== 'none';
+    return HttpResponse.json({
+      ok: true,
+      node_id: node.id,
+      previous_core_type: node.core_type || 'none',
+      core_type: target,
+      stopped_previous: Boolean(node.core_type && node.core_type !== 'none'),
+      active: configured,
+      core_version: target === 'xray' ? '25.5.1' : target === 'haproxy' ? '2.8.5' : '',
+      installed_cores: [
+        {
+          type: 'xray',
+          available: true,
+          version: '25.5.1',
+          service_active: target === 'xray',
+          managed: true,
+        },
+        {
+          type: 'haproxy',
+          available: true,
+          version: '2.8.5',
+          service_active: target === 'haproxy',
+          managed: false,
+        },
+      ],
+      node: {
+        ...node,
+        core_type: target,
+        core_configured: configured,
+        core_running: configured,
+        updated_at: STORY_NOW,
+      },
+    });
+  }),
   http.post(
     '/api/v1/system/backup',
     () =>

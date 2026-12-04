@@ -13,7 +13,7 @@ interface GlobalWithHarness {
 }
 
 export default async function globalSetup(): Promise<void> {
-  const forceRebuild = process.env.WAYGATE_E2E_REBUILD === '1';
+  const forceRebuild = process.env.WAYGATE_E2E_REBUILD !== '0';
   await ensureWaygatedBinary(forceRebuild);
 
   const runtimeFile = process.env.WAYGATE_E2E_RUNTIME_FILE?.trim() || DEFAULT_RUNTIME_FILE_PATH;

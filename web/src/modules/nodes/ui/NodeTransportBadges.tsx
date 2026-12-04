@@ -3,8 +3,13 @@ import { cn } from '@/common/cn';
 import { Terminal } from '@/common/ui';
 import { useI18n } from '@/i18n';
 
+import { isNodeCoreConfigured } from '../model/nodeValidation';
+
 export interface NodeTransportBadgesProps {
-  node: Pick<NodeDTO, 'core_type' | 'client_transport' | 'transit_transport' | 'config_mode'>;
+  node: Pick<
+    NodeDTO,
+    'core_type' | 'core_configured' | 'client_transport' | 'transit_transport' | 'config_mode'
+  >;
   className?: string;
 }
 
@@ -74,10 +79,27 @@ function L4PassthroughIcon() {
 
 export function NodeTransportBadges({ node, className }: NodeTransportBadgesProps) {
   const { t } = useI18n();
+  const coreConfigured = isNodeCoreConfigured(node);
   const isHaproxy = node.core_type === 'haproxy';
   const client = node.client_transport || 'xhttp';
   const transit = node.transit_transport || 'xhttp';
-  const hasConfigOverride = Boolean(node.config_mode && node.config_mode !== 'managed');
+  const hasConfigOverride = coreConfigured && Boolean(node.config_mode && node.config_mode !== 'managed');
+
+  if (!coreConfigured) {
+    return (
+      <div
+        data-testid="node-transport-badges"
+        className={cn('inline-flex flex-wrap items-center gap-1.5', className)}
+      >
+        <span
+          data-testid="node-transport-unconfigured"
+          className="waygate-pill type-mono-sm inline-flex h-6 items-center gap-1.5 rounded-full border border-line-hairline bg-input px-2.5 whitespace-nowrap text-fg-muted"
+        >
+          <span>{t('nodes.transport.unconfigured')}</span>
+        </span>
+      </div>
+    );
+  }
 
   const clientToneClass =
     client === 'vision'

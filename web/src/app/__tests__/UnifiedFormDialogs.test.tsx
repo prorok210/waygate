@@ -225,6 +225,7 @@ describe('Unified centered resource form dialogs', () => {
   it('renders Select portal above a dirty centered Dialog (z-[60] > z-50) without triggering the discard guard', async () => {
     const user = userEvent.setup();
     const onOpenChange = vi.fn();
+    vi.spyOn(providersApi, 'list').mockResolvedValue({ items: [SAMPLE_PROVIDER] });
 
     renderWithProviders(<AddNodeDrawer open onOpenChange={onOpenChange} />);
 
@@ -235,18 +236,18 @@ describe('Unified centered resource form dialogs', () => {
     await user.type(within(dialog).getByLabelText(/Node Name/i), 'edge-dirty-select');
 
     // Open a Select inside the dirty Dialog and verify z-index stacking & clean option selection
-    const transportTrigger = within(dialog).getByLabelText(/Client Transport/i);
-    await user.click(transportTrigger);
+    const providerTrigger = within(dialog).getByLabelText(/VM \/ IP Provider/i);
+    await user.click(providerTrigger);
 
     const listbox = await screen.findByRole('listbox');
     const selectContent = listbox.closest('[role="listbox"]');
     expect(selectContent).not.toBeNull();
     expect(selectContent!.className).toContain('z-[60]');
 
-    await user.click(within(listbox).getByRole('option', { name: /ws/i }));
+    await user.click(within(listbox).getByRole('option', { name: /hetzner-main/i }));
 
     // Selecting an option in the portaled Select MUST NOT trigger the dirty-discard alert or close Dialog
-    expect(transportTrigger).toHaveAttribute('data-value', 'ws');
+    expect(providerTrigger).toHaveAttribute('data-value', String(SAMPLE_PROVIDER.id));
     expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
     expect(onOpenChange).not.toHaveBeenCalled();
 
@@ -363,7 +364,7 @@ describe('Unified centered resource form dialogs', () => {
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 
-  it('validates external REALITY destination in AddNodeDrawer and resets form state cleanly on close', async () => {
+  it('validates agent_addr in AddNodeDrawer and resets form and probe state cleanly on close', async () => {
     const user = userEvent.setup();
     const onOpenChange = vi.fn();
 
@@ -371,16 +372,11 @@ describe('Unified centered resource form dialogs', () => {
     const dialog = await screen.findByRole('dialog');
 
     await user.type(within(dialog).getByLabelText(/Node Name/i), 'edge-ext-01');
-    await user.type(within(dialog).getByLabelText(/mTLS Agent Address/i), '10.250.0.20:9223');
-    await selectRadixOption(user, within(dialog).getByLabelText(/REALITY Mode/i), 'external');
+    await user.type(within(dialog).getByLabelText(/mTLS Agent Address/i), '198.51.100.20:9223');
     await user.click(within(dialog).getByRole('button', { name: 'Create Node' }));
 
     expect(
-      (
-        await within(dialog).findAllByText(
-          'External REALITY destination (host:port) is required when mode is External.',
-        )
-      ).length,
+      (await within(dialog).findAllByText(/must be loopback.*or RFC 1918/i)).length,
     ).toBeGreaterThanOrEqual(1);
 
     // Discard dirty changes and reopen -> stale values and validation errors must be cleared

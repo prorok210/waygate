@@ -17,6 +17,15 @@ export interface MockUserOnlineIp {
   last_seen?: number;
 }
 
+export interface MockInstalledCore {
+  type: string;
+  available: boolean;
+  version?: string;
+  service_active?: boolean;
+  binary_path?: string;
+  managed?: boolean;
+}
+
 export interface MockAgentFaultOptions {
   failApply: boolean;
   failValidate: boolean;
@@ -28,7 +37,8 @@ export interface MockAgentFaultOptions {
   rttMs: number;
   egressIp: string;
   coreVersion: string;
-  coreType: 'xray' | 'haproxy';
+  coreType: 'none' | 'xray' | 'haproxy';
+  installedCores: MockInstalledCore[];
   role: 'node' | 'exit' | 'relay';
   hostname: string;
   cpuPct: number;
@@ -85,6 +95,10 @@ const DEFAULT_OPTIONS: MockAgentFaultOptions = {
   egressIp: '203.0.113.77',
   coreVersion: '25.1.1',
   coreType: 'xray',
+  installedCores: [
+    { type: 'xray', available: true, version: '25.1.1', binary_path: '/usr/local/bin/xray', managed: true },
+    { type: 'haproxy', available: true, version: '2.8.5', binary_path: '/usr/sbin/haproxy', managed: false },
+  ],
   role: 'node',
   hostname: 'mock-node-1.example.com',
   cpuPct: 14.2,
@@ -387,21 +401,30 @@ export class MockAgentServer implements MockAgentHandle {
         return;
       }
       const uptimeSec = Math.max(1, Math.floor((Date.now() - this.startedAtMs) / 1000));
+      const coreConfigured = this.options.coreType !== 'none';
+      const coreRunning = coreConfigured && this.coreRunning;
+      const installedCores = this.options.installedCores.map((entry) => ({
+        ...entry,
+        service_active: coreRunning && entry.type === this.options.coreType,
+      }));
       respond(200, {
         agent_version: '2.0.0-mock',
         xray_version: this.options.coreType === 'xray' ? this.options.coreVersion : '',
-        xray_running: this.options.coreType === 'xray' ? this.coreRunning : false,
+        xray_running: this.options.coreType === 'xray' ? coreRunning : false,
         core_type: this.options.coreType,
-        core_version: this.options.coreVersion,
-        core_running: this.coreRunning,
+        core_version: coreConfigured ? this.options.coreVersion : '',
+        core_running: coreRunning,
+        core_configured: coreConfigured,
+        installed_cores: installedCores,
         capabilities: {
-          supports_client_termination: true,
+          supports_client_termination: this.options.coreType === 'xray',
           supports_l4_passthrough: this.options.coreType === 'haproxy',
           supports_live_user_sync: this.options.coreType === 'xray',
           supports_traffic_stats: this.options.coreType === 'xray',
           supports_graceful_reload: true,
           supports_raw_config: true,
           supports_template_mode: true,
+          supports_core_switch: true,
         },
         config_hash: this.configHash,
         uptime_sec: uptimeSec,
@@ -503,6 +526,13 @@ export class MockAgentServer implements MockAgentHandle {
             mtu: 1500,
             state: 'up',
             mac: '02:00:00:00:00:10',
+          },
+          {
+            name: 'wg0',
+            ipv4: ['10.250.0.10/24'],
+            ipv6: [],
+            mtu: 1420,
+            state: 'up',
           },
         ],
         tcp_congestion: 'bbr',
@@ -638,6 +668,72 @@ export class MockAgentServer implements MockAgentHandle {
         core_version: this.options.coreVersion,
         config_hash: actualHash,
       });
+      return;
+    }
+
+    if (reqPath === '/agent/v1/core/activate') {
+      if (method !== 'POST') {
+        res.setHeader('Allow', 'POST');
+        respond(405, { code: 'method_not_allowed', error: 'method not allowed' });
+        return;
+      }
+      const reqBody = body as { core_type?: string } | undefined;
+      const targetCore = (reqBody?.core_type ?? '').trim().toLowerCase();
+      if (targetCore !== 'none' && targetCore !== 'xray' && targetCore !== 'haproxy') {
+        respond(400, { code: 'bad_request', error: `unsupported core_type "${targetCore}"` });
+        return;
+      }
+      if (targetCore !== 'none') {
+        const installed = this.options.installedCores.find((c) => c.type === targetCore);
+        if (installed && !installed.available) {
+          respond(409, { code: 'core_unavailable', error: `${targetCore} is not installed on this host` });
+          return;
+        }
+      }
+      const prevCore = this.options.coreType;
+      const stoppedPrevious = prevCore !== 'none' && prevCore !== targetCore;
+      this.options.coreType = targetCore;
+      this.coreRunning = targetCore !== 'none';
+      if (prevCore !== targetCore) {
+        this.coreConfig = '';
+        this.configHash = '';
+        this.activeInbounds = [];
+      }
+      const activeEntry = this.options.installedCores.find((c) => c.type === targetCore);
+      const version = targetCore === 'none' ? '' : (activeEntry?.version ?? this.options.coreVersion);
+      const installedCores = this.options.installedCores.map((entry) => ({
+        ...entry,
+        service_active: this.coreRunning && entry.type === targetCore,
+      }));
+      respond(200, {
+        core_type: targetCore,
+        previous_core_type: prevCore,
+        stopped_previous: stoppedPrevious,
+        active: this.coreRunning,
+        core_version: version,
+        installed_cores: installedCores,
+        capabilities: {
+          supports_client_termination: targetCore === 'xray',
+          supports_l4_passthrough: targetCore === 'haproxy',
+          supports_live_user_sync: targetCore === 'xray',
+          supports_traffic_stats: targetCore === 'xray',
+          supports_graceful_reload: true,
+          supports_raw_config: true,
+          supports_template_mode: true,
+          supports_core_switch: true,
+        },
+      });
+      return;
+    }
+
+    if (reqPath === '/agent/v1/core/stop') {
+      if (method !== 'POST') {
+        res.setHeader('Allow', 'POST');
+        respond(405, { code: 'method_not_allowed', error: 'method not allowed' });
+        return;
+      }
+      this.coreRunning = false;
+      respond(200, { stopped: true, core_type: this.options.coreType });
       return;
     }
 

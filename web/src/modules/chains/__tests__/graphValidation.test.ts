@@ -966,4 +966,45 @@ describe('graphValidation', () => {
     const plainOk = analyzeChainDraft(makeDraft(8443), { nodes: [plainNode], gateways: allGateways });
     expect(plainOk.valid).toBe(true);
   });
+
+  it('rejects core_type="none" nodes in hop options, createEmptyDraft, and analyzeChainDraft', () => {
+    const unconfigured = makeNode({
+      id: 77,
+      name: 'agent-none-77',
+      core_type: 'none',
+      core_configured: false,
+      core_running: false,
+    });
+    const draftEmpty = createEmptyDraft([unconfigured], 1);
+    expect(draftEmpty.hops[0]?.nodeId).toBeNull();
+
+    const opts = getHopNodeOptions(0, draftEmpty, [unconfigured, xray2]);
+    const noneOpt = opts.find((o) => o.item.id === 77);
+    expect(noneOpt?.disabled).toBe(true);
+    expect(noneOpt?.reason).toMatch(/Configure a core on this node first/i);
+    expect(opts.find((o) => o.item.id === xray2.id)?.disabled).toBe(false);
+
+    const invalidDraft: ChainDraft = {
+      name: 'uses-none-node',
+      label: 'Invalid None',
+      entryPort: 0,
+      egressMode: 'direct',
+      gatewayId: null,
+      enabled: true,
+      hops: [
+        {
+          clientKey: 'h0',
+          kind: 'node',
+          nodeId: unconfigured.id,
+          gatewayId: null,
+          transitFamily: 'ipv4',
+          transitUuid: '',
+        },
+      ],
+    };
+    const res = analyzeChainDraft(invalidDraft, { nodes: [unconfigured], gateways: allGateways });
+    expect(res.valid).toBe(false);
+    expect(res.terminatingHopIdx).toBe(-1);
+    expect(res.issues.some((i) => i.message.includes('Configure a core on this node first'))).toBe(true);
+  });
 });

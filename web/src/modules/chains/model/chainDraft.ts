@@ -76,6 +76,12 @@ export interface HAProxyCoreConfigView {
   sendProxyV2: boolean;
 }
 
+export function isNodeCoreConfiguredForChain(node: NodeDTO | null | undefined): boolean {
+  if (!node) return false;
+  if (node.core_configured === false) return false;
+  return (node.core_type ?? '').trim().toLowerCase() !== 'none';
+}
+
 export function getNodeCoreType(node: NodeDTO | null | undefined): 'xray' | 'haproxy' {
   const raw = (node?.core_type ?? 'xray').trim().toLowerCase();
   return raw === 'haproxy' ? 'haproxy' : 'xray';
@@ -318,7 +324,7 @@ export function filterCatalogNodes(
       (node.public_ipv6 ?? '').toLowerCase().includes(q) ||
       (node.wg_ip ?? '').toLowerCase().includes(q) ||
       (node.public_domain ?? '').toLowerCase().includes(q) ||
-      getNodeCoreType(node).includes(q)
+      (node.core_type ?? 'xray').toLowerCase().includes(q)
     );
   });
 }
@@ -383,6 +389,8 @@ export function isDropInvalidForIndex(
       if (draft.egressMode === 'gateway' && draft.gatewayId === payload.id) return true;
       if (draft.hops.some((h) => h.kind === 'gateway' && h.gatewayId === payload.id)) return true;
     } else {
+      const targetNode = nodesById.get(payload.id);
+      if (targetNode && !isNodeCoreConfiguredForChain(targetNode)) return true;
       if (draft.hops.some((h) => h.kind === 'node' && h.nodeId === payload.id)) return true;
     }
     return false;

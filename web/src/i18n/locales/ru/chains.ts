@@ -172,6 +172,8 @@ export const chainsRu = {
   catalogInsertGatewayUsed: 'Этот шлюз уже используется в цепочке.',
   catalogInsertGatewayEgress: 'Этот шлюз уже выбран как выход цепочки.',
   catalogInsertNodeUsed: 'Этот узел уже используется в цепочке.',
+  nodeCoreNotConfiguredHint: 'Сначала настройте ядро на ноде',
+  catalogCoreNotConfigured: 'Не настроено',
   inlineProbeLegendTitle: 'Состояние участков',
   inlineProbeLegendAria: 'Легенда статусов проверки участков цепочки',
   inlineProbeLegendOk: 'Исправен',

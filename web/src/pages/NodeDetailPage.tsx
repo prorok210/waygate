@@ -8,11 +8,14 @@ import { chainsQueries } from '@/modules/chains';
 import {
   NodeChainsAndTopologyTab,
   NodeConfigWorkbench,
+  NodeCoreSetupView,
   NodeDetailActions,
   NodeDetailHeader,
   NodeHostDiagnosticsTab,
   NodeIPAndProvidersTab,
   NodeOverviewTab,
+  isInstalledCoreUnavailable,
+  isNodeCoreConfigured,
   nodesQueries,
   useNodeDetail,
 } from '@/modules/nodes';
@@ -100,6 +103,20 @@ export function NodeDetailPage() {
 
   const { node, chains, ip_provider } = detail;
   const canRebootVm = Boolean(ip_provider?.capabilities.can_reboot_server);
+  const coreConfigured = isNodeCoreConfigured(node);
+
+  const pendingTargetCore = state.pendingCoreType ?? node.core_type ?? 'none';
+  const pendingTargetLabel = state.formatCoreDriverLabel(pendingTargetCore);
+  const targetCoreMissingOnAgent =
+    state.pendingCoreType !== null && isInstalledCoreUnavailable(node, state.pendingCoreType);
+
+  const baseSwitchDescription =
+    pendingTargetCore === 'none'
+      ? t('nodes.coreDriver.confirmDisableDescription')
+      : t('nodes.coreDriver.confirmDescription', { target: pendingTargetLabel });
+  const switchConfirmDescription = targetCoreMissingOnAgent
+    ? `${baseSwitchDescription} ${t('nodes.coreDriver.confirmNotInstalledWarning', { target: pendingTargetLabel })}`
+    : baseSwitchDescription;
 
   const tabItems: TabItem<NodeDetailTab>[] = [
     {
@@ -117,6 +134,7 @@ export function NodeDetailPage() {
           loading={timeseriesQuery.isLoading}
           error={timeseriesQuery.error instanceof Error ? timeseriesQuery.error.message : null}
           onRetry={() => void timeseriesQuery.refetch()}
+          onOpenConfigTab={() => state.handleTabSelect('config')}
         />
       ),
     },
@@ -132,7 +150,14 @@ export function NodeDetailPage() {
       panelId: 'node-tabpanel-config',
       value: 'config',
       label: t('nodes.tabs.config'),
-      content: (
+      content: !coreConfigured ? (
+        <NodeCoreSetupView
+          key={`${node.id}-setup`}
+          node={node}
+          activatingCore={state.activatingCoreType}
+          onActivateCore={state.activateCoreAndConfigure}
+        />
+      ) : (
         <NodeConfigWorkbench
           key={`${node.id}-${node.core_type}`}
           nodeId={node.id}
@@ -180,6 +205,7 @@ export function NodeDetailPage() {
         actions={
           <NodeDetailActions
             enabled={node.enabled}
+            coreConfigured={coreConfigured}
             canRebootVm={canRebootVm}
             syncPending={state.syncMutation.isPending}
             restartPending={state.restartMutation.isPending}
@@ -259,11 +285,9 @@ export function NodeDetailPage() {
         variant="destructive"
         title={t('nodes.coreDriver.confirmTitle', {
           name: node.name,
-          target: state.formatCoreDriverLabel(state.pendingCoreType ?? node.core_type ?? 'xray'),
+          target: pendingTargetLabel,
         })}
-        description={t('nodes.coreDriver.confirmDescription', {
-          target: state.formatCoreDriverLabel(state.pendingCoreType ?? node.core_type ?? 'xray'),
-        })}
+        description={switchConfirmDescription}
         confirmLabel={t('nodes.coreDriver.confirmAction')}
         cancelLabel={t('nodes.dialogs.cancel')}
         loading={state.switchCoreMutation.isPending}

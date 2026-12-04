@@ -4,7 +4,11 @@ export { nodesApi, nodesKeys, nodesQueries } from './api/nodes.queries';
 export {
   findBlockingChainsForNode,
   getMTLSCertBadgeSpec,
+  getNodeAgentStatus,
+  getNodeCoreStatus,
   getNodeHealthDisplay,
+  isInstalledCoreUnavailable,
+  isNodeCoreConfigured,
   nodeNeedsAttention,
   validateAgentAddr,
   validateProviderMetaEntry,
@@ -13,7 +17,11 @@ export {
 } from './model/nodeValidation';
 export type {
   MTLSCertBadgeSpec,
+  NodeAgentStatus,
+  NodeAgentStatusDisplay,
   NodeBlockingChainRef,
+  NodeCoreStatusDisplay,
+  NodeCoreStatusKind,
   NodeHealthDisplay,
   NodeHealthStatus,
   NodeStatusTone,
@@ -80,6 +88,8 @@ export { KeyValueMetaEditor } from './ui/KeyValueMetaEditor';
 export type { KeyValueMetaEditorProps } from './ui/KeyValueMetaEditor';
 export { NodeDetailActions, NodeDetailHeader } from './ui/NodeDetailHeader';
 export type { NodeDetailActionsProps, NodeDetailHeaderProps } from './ui/NodeDetailHeader';
+export { NodeCoreSetupView } from './ui/NodeCoreSetupView';
+export type { NodeCoreSetupViewProps } from './ui/NodeCoreSetupView';
 export { NodeOverviewTab } from './ui/NodeOverviewTab';
 export type { NodeOverviewTabProps } from './ui/NodeOverviewTab';
 export { NodeHostDiagnosticsTab } from './ui/NodeHostDiagnosticsTab';

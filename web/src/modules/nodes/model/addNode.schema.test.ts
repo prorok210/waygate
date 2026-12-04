@@ -1,24 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import {
-  ADD_NODE_DEFAULT_VALUES,
-  EXTERNAL_DEST_REQUIRED_CODE,
-  addNodeFormSchema,
-  buildCreateNodePayload,
-} from './addNode.schema';
+import { ADD_NODE_DEFAULT_VALUES, addNodeFormSchema, buildCreateNodePayload } from './addNode.schema';
 
-describe('addNode.schema', () => {
-  it('validates node name, RFC1918/ULA agent_addr, strict ports, short_id, external reality_dest, and metadata', () => {
+describe('addNode.schema (agent-first)', () => {
+  it('validates node name, RFC1918/ULA agent_addr, and secret-free provider metadata', () => {
     const bad = addNodeFormSchema.safeParse({
       ...ADD_NODE_DEFAULT_VALUES,
       name: 'bad node!',
       agentAddr: '198.51.100.10:9223',
-      directPort: '1e3',
-      transitPort: '0',
-      coverTlsPort: '70000',
-      realityMode: 'external',
-      realityDest: '  ',
-      realityShortId: 'abc',
       ipProviderMeta: { api_token: 'secret-value' },
+      dnsProviderMeta: { zone: 'Bearer secret-token' },
     });
 
     expect(bad.success).toBe(false);
@@ -26,74 +16,69 @@ describe('addNode.schema', () => {
       const byField = Object.fromEntries(bad.error.issues.map((i) => [i.path[0], i.message]));
       expect(byField.name).toMatch(/only contain letters/i);
       expect(byField.agentAddr).toMatch(/must be loopback.*or RFC 1918/i);
-      expect(byField.directPort).toBe('Direct Port must be a whole integer between 1 and 65535.');
-      expect(byField.transitPort).toBe('Transit Port must be a whole integer between 1 and 65535.');
-      expect(byField.coverTlsPort).toBe('Cover TLS Port must be a whole integer between 1 and 65535.');
-      expect(byField.realityDest).toBe(EXTERNAL_DEST_REQUIRED_CODE);
-      expect(byField.realityShortId).toMatch(/even-length hex/i);
       expect(byField.ipProviderMeta).toMatch(/appears secret-bearing/i);
+      expect(byField.dnsProviderMeta).toMatch(/credential or URI secret/i);
     }
   });
 
-  it('skips xray-only checks for haproxy nodes and omits xray fields from payload', () => {
+  it('creates minimal agent-first payload with core_type="none" and no core-specific fields', () => {
     const values = {
       ...ADD_NODE_DEFAULT_VALUES,
-      coreType: 'haproxy' as const,
-      name: 'relay-ha-01',
-      agentAddr: '[fd00:db8::1]:9223',
-      realityMode: 'external' as const,
-      realityDest: '',
-      realityShortId: 'invalid-short-id',
+      name: '  agent-host-01  ',
+      agentAddr: ' [fd00:db8::1]:9223 ',
     };
     const parsed = addNodeFormSchema.safeParse(values);
     expect(parsed.success).toBe(true);
     if (parsed.success) {
       const payload = buildCreateNodePayload(parsed.data);
       expect(payload).toEqual({
-        name: 'relay-ha-01',
-        core_type: 'haproxy',
+        name: 'agent-host-01',
+        core_type: 'none',
         agent_addr: '[fd00:db8::1]:9223',
         enabled: true,
-        behind_sni_mux: false,
         publish_ipv6: false,
-        direct_port: 8443,
-        transit_port: 8444,
-        cover_tls_port: 9443,
       });
+      expect(payload.direct_port).toBeUndefined();
       expect(payload.client_transport).toBeUndefined();
       expect(payload.reality_mode).toBeUndefined();
     }
   });
 
-  it('maps extended ws client transport to xhttp on initial create payload and attaches provider IDs/meta', () => {
+  it('attaches optional network endpoints and provider IDs/metadata cleanly', () => {
     const values = {
       ...ADD_NODE_DEFAULT_VALUES,
-      name: '  exit-ws-01  ',
-      agentAddr: ' 10.250.0.11:9223 ',
-      clientTransport: 'ws' as const,
-      ipProviderId: '5',
-      ipProviderMeta: { server_id: '101' },
+      name: 'edge-eu-01',
+      hostLabelBase: 'DE Edge',
+      agentAddr: '10.250.0.11:9223',
+      wgIp: '10.250.0.11',
+      publicDomain: 'edge-eu-01.example.com',
       publicIpv4: '198.51.100.11',
+      publicIpv6: '2001:db8::11',
+      publishIpv6: true,
+      enabled: false,
+      ipProviderId: '5',
+      dnsProviderId: '9',
+      ipProviderMeta: { server_id: '101' },
+      dnsProviderMeta: { zone_id: 'z-1' },
     };
     const parsed = addNodeFormSchema.safeParse(values);
     expect(parsed.success).toBe(true);
     if (parsed.success) {
       expect(buildCreateNodePayload(parsed.data)).toEqual({
-        name: 'exit-ws-01',
-        core_type: 'xray',
+        name: 'edge-eu-01',
+        host_label_base: 'DE Edge',
+        core_type: 'none',
         agent_addr: '10.250.0.11:9223',
-        enabled: true,
-        behind_sni_mux: false,
-        publish_ipv6: false,
-        direct_port: 8443,
-        transit_port: 8444,
-        cover_tls_port: 9443,
+        wg_ip: '10.250.0.11',
+        public_domain: 'edge-eu-01.example.com',
         public_ipv4: '198.51.100.11',
-        client_transport: 'xhttp',
-        transit_transport: 'xhttp',
-        reality_mode: 'self_steal',
+        public_ipv6: '2001:db8::11',
+        publish_ipv6: true,
+        enabled: false,
         ip_provider_id: 5,
+        dns_provider_id: 9,
         ip_provider_meta: { server_id: '101' },
+        dns_provider_meta: { zone_id: 'z-1' },
       });
     }
   });

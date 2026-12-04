@@ -1,0 +1,199 @@
+import type { ChainDTO, NodeDTO, NodeMTLSCertStatus } from '@/api/types';
+
+export type NodeStatusTone = 'ok' | 'warn' | 'crit' | 'info' | 'violet' | 'teal' | 'orchid' | 'muted';
+
+export type NodeHealthStatus = 'disabled' | 'pendingFirstPoll' | 'unreachable' | 'degraded' | 'up';
+
+export interface NodeHealthDisplay {
+  status: NodeHealthStatus;
+  tone: NodeStatusTone;
+  label: string;
+}
+
+export type NodeAgentStatus = 'disabled' | 'pending' | 'offline' | 'online';
+
+export interface NodeAgentStatusDisplay {
+  status: NodeAgentStatus;
+  tone: NodeStatusTone;
+  label: string;
+}
+
+export type NodeCoreStatusKind =
+  'none' | 'xray_running' | 'xray_down' | 'haproxy_running' | 'haproxy_down' | 'other_running' | 'other_down';
+
+export interface NodeCoreStatusDisplay {
+  coreType: string;
+  configured: boolean;
+  running: boolean;
+  kind: NodeCoreStatusKind;
+  tone: NodeStatusTone;
+}
+
+const OFFLINE_ERROR_FRAGMENTS = [
+  'timeout',
+  'timed out',
+  'unreachable',
+  'refused',
+  'dial tcp',
+  'connection reset',
+  'no route',
+  'eof',
+] as const;
+
+export function isNodeCoreConfigured(node: Pick<NodeDTO, 'core_type' | 'core_configured'>): boolean {
+  if (node.core_configured === false) return false;
+  const raw = (node.core_type ?? '').trim().toLowerCase();
+  return raw !== 'none';
+}
+
+export function isInstalledCoreUnavailable(
+  node: Pick<NodeDTO, 'installed_cores' | 'last_seen_at'>,
+  targetCoreType: string,
+): boolean {
+  const normalized = targetCoreType.trim().toLowerCase();
+  if (!normalized || normalized === 'none') return false;
+  if (!Array.isArray(node.installed_cores)) return false;
+  if (node.installed_cores.length === 0) {
+    return node.last_seen_at !== null;
+  }
+  const match = node.installed_cores.find((core) => core.type.trim().toLowerCase() === normalized);
+  return !match || !match.available;
+}
+
+export function getNodeAgentStatus(node: NodeDTO): NodeAgentStatusDisplay {
+  if (!node.enabled) {
+    return { status: 'disabled', tone: 'muted', label: 'Disabled' };
+  }
+  if (node.last_seen_at === null) {
+    return { status: 'pending', tone: 'info', label: 'Pending' };
+  }
+  if (node.last_error) {
+    const lower = node.last_error.toLowerCase();
+    if (OFFLINE_ERROR_FRAGMENTS.some((frag) => lower.includes(frag))) {
+      return { status: 'offline', tone: 'crit', label: 'Offline' };
+    }
+  }
+  return { status: 'online', tone: 'ok', label: 'Online' };
+}
+
+export function getNodeCoreStatus(node: NodeDTO, coreRunningOverride?: boolean): NodeCoreStatusDisplay {
+  if (!isNodeCoreConfigured(node)) {
+    return { coreType: 'none', configured: false, running: false, kind: 'none', tone: 'muted' };
+  }
+
+  const coreType = (node.core_type ?? 'xray').trim().toLowerCase() || 'xray';
+  const running =
+    typeof node.core_running === 'boolean'
+      ? node.core_running
+      : typeof coreRunningOverride === 'boolean'
+        ? coreRunningOverride
+        : node.enabled && node.last_seen_at !== null && !node.last_error;
+
+  const downTone: NodeStatusTone = node.enabled && node.last_seen_at !== null ? 'crit' : 'muted';
+
+  if (coreType === 'xray') {
+    return {
+      coreType,
+      configured: true,
+      running,
+      kind: running ? 'xray_running' : 'xray_down',
+      tone: running ? 'teal' : downTone,
+    };
+  }
+  if (coreType === 'haproxy') {
+    return {
+      coreType,
+      configured: true,
+      running,
+      kind: running ? 'haproxy_running' : 'haproxy_down',
+      tone: running ? 'orchid' : downTone,
+    };
+  }
+  return {
+    coreType,
+    configured: true,
+    running,
+    kind: running ? 'other_running' : 'other_down',
+    tone: running ? 'ok' : downTone,
+  };
+}
+
+export function getNodeHealthDisplay(node: NodeDTO, xrayUp?: boolean): NodeHealthDisplay {
+  if (!node.enabled) {
+    return { status: 'disabled', tone: 'muted', label: 'Disabled' };
+  }
+  if (node.last_seen_at === null) {
+    return { status: 'pendingFirstPoll', tone: 'info', label: 'Pending First Poll' };
+  }
+  if (isNodeCoreConfigured(node) && xrayUp === false) {
+    return { status: 'unreachable', tone: 'crit', label: 'Unreachable' };
+  }
+  if (node.last_error) {
+    const lower = node.last_error.toLowerCase();
+    if (lower.includes('timeout') || lower.includes('unreachable') || lower.includes('refused')) {
+      return { status: 'unreachable', tone: 'crit', label: 'Unreachable' };
+    }
+    return { status: 'degraded', tone: 'warn', label: 'Degraded' };
+  }
+  return { status: 'up', tone: 'ok', label: 'Up' };
+}
+
+export function nodeNeedsAttention(node: NodeDTO): boolean {
+  if (!node.enabled) return false;
+  return Boolean(node.last_error);
+}
+
+export interface MTLSCertBadgeSpec {
+  tone: NodeStatusTone;
+  label: string;
+  daysLeft?: number;
+  status: NodeMTLSCertStatus;
+}
+
+export function getMTLSCertBadgeSpec(status: NodeMTLSCertStatus, daysLeft?: number): MTLSCertBadgeSpec {
+  const safeDays = daysLeft !== undefined ? Math.max(0, Math.floor(daysLeft)) : undefined;
+  switch (status) {
+    case 'valid':
+      return {
+        status,
+        daysLeft: safeDays,
+        tone: 'ok',
+        label: safeDays !== undefined ? `mTLS Valid · ${safeDays}d` : 'mTLS Valid',
+      };
+    case 'expiring_soon':
+      return {
+        status,
+        daysLeft: safeDays,
+        tone: 'warn',
+        label: safeDays !== undefined ? `mTLS Expiring · ${safeDays}d` : 'mTLS Expiring Soon',
+      };
+    case 'expired':
+      return { status, tone: 'crit', label: 'mTLS Expired' };
+    case 'unavailable':
+    default:
+      return { status: 'unavailable', tone: 'muted', label: 'mTLS Unavailable' };
+  }
+}
+
+export interface NodeBlockingChainRef {
+  label: string;
+  to: string;
+}
+
+export function findBlockingChainsForNode(
+  chains: readonly ChainDTO[],
+  nodeId: number,
+  labels: { enabled: string; disabled: string } = { enabled: 'Enabled', disabled: 'Disabled' },
+): NodeBlockingChainRef[] {
+  const matches: NodeBlockingChainRef[] = [];
+  for (const chain of chains) {
+    const usesNode = chain.hops.some((hop) => hop.kind === 'node' && hop.node_id === nodeId);
+    if (usesNode) {
+      matches.push({
+        label: `${chain.name} (${chain.enabled ? labels.enabled : labels.disabled})`,
+        to: `/chains?chain=${chain.id}`,
+      });
+    }
+  }
+  return matches;
+}

@@ -1,8 +1,9 @@
 import { useMemo } from 'react';
 import type { MetricPointDTO, NodeDetailDTO, TimeseriesRange } from '@/api/types';
-import { InsetMiniTile, TelemetryChart } from '@/common/ui';
+import { Button, InsetMiniTile, TelemetryChart } from '@/common/ui';
 import { useI18n, useTelemetryChartLabels } from '@/i18n';
 import { buildNodeTelemetrySeries, classifyDiskUsage } from '../model/nodeTelemetry';
+import { getNodeAgentStatus, getNodeCoreStatus, isNodeCoreConfigured } from '../model/nodeValidation';
 
 export interface NodeOverviewTabProps {
   detail: NodeDetailDTO;
@@ -12,6 +13,7 @@ export interface NodeOverviewTabProps {
   loading: boolean;
   error?: string | null;
   onRetry?: () => void;
+  onOpenConfigTab?: () => void;
 }
 
 export function NodeOverviewTab({
@@ -22,11 +24,16 @@ export function NodeOverviewTab({
   loading,
   error = null,
   onRetry,
+  onOpenConfigTab,
 }: NodeOverviewTabProps) {
   const { t } = useI18n();
   const chartLabels = useTelemetryChartLabels();
   const usersUnit = t('nodes.overview.usersUnit');
   const { node, latest_metrics, xray_status } = detail;
+
+  const coreConfigured = isNodeCoreConfigured(node);
+  const agentStatus = getNodeAgentStatus(node);
+  const coreStatus = getNodeCoreStatus(node, xray_status.xray_up);
 
   const series = useMemo(() => buildNodeTelemetrySeries(points), [points]);
   const diskSummary = classifyDiskUsage(latest_metrics);
@@ -54,26 +61,60 @@ export function NodeOverviewTab({
     latest_metrics && Number.isFinite(latest_metrics.disk_used_pct) ? latest_metrics.disk_used_pct : null;
   const cpuMeterPct =
     latest_metrics && Number.isFinite(latest_metrics.cpu_pct) ? latest_metrics.cpu_pct : null;
-  const isNodeLive = node.enabled && xray_status.xray_up;
+  const isAgentLive = agentStatus.status === 'online';
+  const isCoreLive = node.enabled && coreStatus.running;
+
+  const activeUsersSecondary = coreConfigured
+    ? t('nodes.overview.coreVersion', {
+        version: xray_status.last_xray_version || node.last_core_version || '—',
+      })
+    : node.agent_version
+      ? `${t('nodes.coreStatus.notConfigured')} · ${t('nodes.agentStatus.version', { version: node.agent_version })}`
+      : t('nodes.coreStatus.notConfigured');
 
   return (
     <div className="flex flex-col gap-5">
+      {!coreConfigured ? (
+        <div
+          data-testid="agent-only-overview-banner"
+          className="waygate-card flex flex-wrap items-center justify-between gap-3 rounded-lg border border-info/35 bg-info-tint/30 px-4 py-3"
+        >
+          <div className="flex flex-col gap-0.5">
+            <span className="type-table font-semibold text-fg">
+              {t('nodes.overview.agentOnlyBannerTitle')}
+            </span>
+            <span className="type-meta text-fg-secondary">
+              {t('nodes.overview.agentOnlyBannerDescription')}
+            </span>
+          </div>
+          {onOpenConfigTab ? (
+            <Button variant="primary" size="sm" onClick={onOpenConfigTab}>
+              {t('nodes.overview.configureCoreCta')}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <InsetMiniTile
           label={t('nodes.overview.activeUsers')}
-          value={latest_metrics ? String(latest_metrics.active_users) : String(xray_status.active_users)}
-          dot={{ tone: 'purple', live: isNodeLive }}
-          secondary={t('nodes.overview.coreVersion', {
-            version: xray_status.last_xray_version || node.last_core_version || '—',
-          })}
+          value={
+            !coreConfigured
+              ? '—'
+              : latest_metrics
+                ? String(latest_metrics.active_users)
+                : String(xray_status.active_users)
+          }
+          dot={{ tone: coreConfigured ? 'purple' : 'muted', live: isCoreLive }}
+          secondary={activeUsersSecondary}
         />
         <InsetMiniTile
           label={t('nodes.overview.latestCpuLoad')}
           value={latest_metrics ? `${latest_metrics.cpu_pct.toFixed(1)}%` : '—'}
-          dot={{ tone: 'info', live: isNodeLive }}
+          dot={{ tone: 'info', live: isAgentLive }}
           meter={
             cpuMeterPct !== null
-              ? { percent: cpuMeterPct, tone: 'info', autoEscalate: true, live: isNodeLive }
+              ? { percent: cpuMeterPct, tone: 'info', autoEscalate: true, live: isAgentLive }
               : undefined
           }
           secondary={
@@ -85,10 +126,10 @@ export function NodeOverviewTab({
         <InsetMiniTile
           label={t('nodes.overview.diskUtilization')}
           value={diskSummary.value}
-          dot={{ tone: 'ok', live: isNodeLive }}
+          dot={{ tone: 'ok', live: isAgentLive }}
           meter={
             diskMeterPct !== null
-              ? { percent: diskMeterPct, tone: 'ok', autoEscalate: true, live: isNodeLive }
+              ? { percent: diskMeterPct, tone: 'ok', autoEscalate: true, live: isAgentLive }
               : undefined
           }
           secondary={diskSecondary}
@@ -96,9 +137,19 @@ export function NodeOverviewTab({
         />
         <InsetMiniTile
           label={t('nodes.overview.configHash')}
-          dot={{ tone: 'accent', live: false }}
-          value={node.last_config_hash ? node.last_config_hash.slice(0, 8) : t('nodes.overview.pending')}
-          secondary={node.config_mode && node.config_mode !== 'managed' ? node.config_mode : undefined}
+          dot={{ tone: coreConfigured ? 'accent' : 'muted', live: false }}
+          value={
+            !coreConfigured
+              ? t('nodes.coreStatus.notConfigured')
+              : node.last_config_hash
+                ? node.last_config_hash.slice(0, 8)
+                : t('nodes.overview.pending')
+          }
+          secondary={
+            coreConfigured && node.config_mode && node.config_mode !== 'managed'
+              ? node.config_mode
+              : undefined
+          }
         />
       </div>
 

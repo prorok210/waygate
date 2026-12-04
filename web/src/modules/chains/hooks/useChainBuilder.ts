@@ -97,7 +97,7 @@ export function useChainBuilder({
       setSubmitError(null);
       const targetIdx =
         insertAt !== undefined ? Math.max(0, Math.min(insertAt, draft.hops.length)) : draft.hops.length;
-      const blockedReason = validateCatalogInsert(kind, id, targetIdx, draft);
+      const blockedReason = validateCatalogInsert(kind, id, targetIdx, draft, nodesById);
       if (blockedReason) {
         toast({ severity: 'warning', title: t(blockedReason.key, blockedReason.vars) });
         return;

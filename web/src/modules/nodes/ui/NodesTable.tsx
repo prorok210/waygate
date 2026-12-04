@@ -4,6 +4,8 @@ import { cn } from '@/common/cn';
 import { formatUtcTimestamp } from '@/common/format';
 import {
   Button,
+  CoreHaproxy,
+  CoreXray,
   DataTable,
   DropdownMenu,
   EmptyState,
@@ -14,13 +16,20 @@ import {
   Refresh,
   Select,
   StatusBadge,
+  StatusMuted,
   TextInput,
   TwoLineEntityCell,
 } from '@/common/ui';
 import type { DataTableColumn, LiveDotTone } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
 import type { NodeCoreFilter, NodeEnabledFilter } from '../hooks/useNodesInventory';
-import { getNodeHealthDisplay, nodeNeedsAttention } from '../model/nodeValidation';
+import {
+  type NodeAgentStatus,
+  getNodeAgentStatus,
+  getNodeCoreStatus,
+  isNodeCoreConfigured,
+  nodeNeedsAttention,
+} from '../model/nodeValidation';
 import { NodeTransportBadges } from './NodeTransportBadges';
 
 export interface NodesTableProps {
@@ -76,36 +85,57 @@ export function NodesTable({
   const tableLabels = useDataTableLabels();
   const navigate = useNavigate();
 
-  const resolveHealthLabel = (node: NodeDTO) => {
-    const health = getNodeHealthDisplay(node);
-    const labelMap = {
-      disabled: t('nodes.health.disabled'),
-      pendingFirstPoll: t('nodes.health.pendingFirstPoll'),
-      unreachable: t('nodes.health.unreachable'),
-      degraded: t('nodes.health.degraded'),
-      up: t('nodes.health.up'),
-    } as const;
-    return { tone: health.tone, label: labelMap[health.status], status: health.status };
+  const resolveAgentDisplay = (node: NodeDTO) => {
+    const agent = getNodeAgentStatus(node);
+    const labelMap: Record<NodeAgentStatus, string> = {
+      disabled: t('nodes.agentStatus.disabled'),
+      pending: t('nodes.agentStatus.pending'),
+      offline: t('nodes.agentStatus.offline'),
+      online: t('nodes.agentStatus.online'),
+    };
+    return { tone: agent.tone, label: labelMap[agent.status], status: agent.status };
   };
 
-  const resolveHealthDot = (
-    status: 'disabled' | 'pendingFirstPoll' | 'unreachable' | 'degraded' | 'up',
-  ): {
-    tone: LiveDotTone;
-    live: boolean;
-  } => {
+  const resolveAgentDot = (status: NodeAgentStatus): { tone: LiveDotTone; live: boolean } => {
     switch (status) {
-      case 'up':
+      case 'online':
         return { tone: 'ok', live: true };
-      case 'degraded':
-        return { tone: 'warn', live: true };
-      case 'pendingFirstPoll':
+      case 'pending':
         return { tone: 'info', live: true };
-      case 'unreachable':
+      case 'offline':
         return { tone: 'crit', live: false };
       case 'disabled':
         return { tone: 'muted', live: false };
     }
+  };
+
+  const renderCoreStatusBadge = (node: NodeDTO) => {
+    const coreStatus = getNodeCoreStatus(node);
+    const label =
+      coreStatus.kind === 'none'
+        ? t('nodes.coreStatus.notConfigured')
+        : coreStatus.kind === 'xray_running'
+          ? t('nodes.coreStatus.xrayRunning')
+          : coreStatus.kind === 'xray_down'
+            ? t('nodes.coreStatus.xrayDown')
+            : coreStatus.kind === 'haproxy_running'
+              ? t('nodes.coreStatus.haproxyRunning')
+              : coreStatus.kind === 'haproxy_down'
+                ? t('nodes.coreStatus.haproxyDown')
+                : coreStatus.running
+                  ? t('nodes.coreStatus.otherRunning', { core: coreStatus.coreType })
+                  : t('nodes.coreStatus.otherDown', { core: coreStatus.coreType });
+
+    const icon =
+      coreStatus.kind === 'none' ? (
+        <StatusMuted size={14} />
+      ) : coreStatus.coreType === 'haproxy' ? (
+        <CoreHaproxy size={14} />
+      ) : (
+        <CoreXray size={14} />
+      );
+
+    return <StatusBadge tone={coreStatus.tone} icon={icon} label={label} size="sm" />;
   };
 
   const columns: DataTableColumn<NodeDTO>[] = [
@@ -114,13 +144,13 @@ export function NodesTable({
       header: t('nodes.colNode'),
       stickyFirst: true,
       renderCell: (node) => {
-        const health = resolveHealthLabel(node);
+        const agent = resolveAgentDisplay(node);
         return (
           <div className="flex min-w-0 flex-col gap-1">
             <TwoLineEntityCell
               title={node.name}
               subtitle={node.public_domain || node.public_ipv4 || node.agent_addr}
-              leadingDot={resolveHealthDot(health.status)}
+              leadingDot={resolveAgentDot(agent.status)}
               to={`/nodes/${node.id}`}
             />
             {nodeNeedsAttention(node) ? (
@@ -135,9 +165,7 @@ export function NodesTable({
     {
       key: 'core',
       header: t('nodes.colCore'),
-      renderCell: (node) => (
-        <StatusBadge variant={node.core_type === 'haproxy' ? 'haproxy' : 'xray'} size="sm" />
-      ),
+      renderCell: (node) => renderCoreStatusBadge(node),
     },
     {
       key: 'endpoints',
@@ -157,12 +185,14 @@ export function NodesTable({
       key: 'health',
       header: t('nodes.colHealth'),
       renderCell: (node) => {
-        const health = resolveHealthLabel(node);
+        const agent = resolveAgentDisplay(node);
         return (
           <div className="flex flex-col items-start gap-1">
-            <StatusBadge tone={health.tone} label={health.label} size="sm" />
+            <StatusBadge tone={agent.tone} label={agent.label} size="sm" />
             {node.last_seen_at ? (
               <span className="type-mono-sm text-fg-muted">{formatUtcTimestamp(node.last_seen_at)}</span>
+            ) : agent.status === 'pending' ? (
+              <span className="type-mono-sm text-fg-muted">{t('nodes.health.pendingFirstPoll')}</span>
             ) : null}
           </div>
         );
@@ -180,6 +210,8 @@ export function NodesTable({
       stickyLast: true,
       renderCell: (node) => {
         const isBusy = pendingActionNodeId === node.id;
+        const coreConfigured = isNodeCoreConfigured(node);
+        const coreActionTitle = !coreConfigured ? t('nodes.coreNotConfiguredActionHint') : undefined;
         return (
           <div
             className="inline-flex flex-nowrap items-center justify-end gap-1.5"
@@ -190,7 +222,8 @@ export function NodesTable({
               size="sm"
               className="whitespace-nowrap"
               leftIcon={<Refresh size={12} />}
-              disabled={!node.enabled || isBusy}
+              disabled={!node.enabled || !coreConfigured || isBusy}
+              title={coreActionTitle}
               onClick={() => onSync(node.id)}
             >
               {t('nodes.sync')}
@@ -209,7 +242,7 @@ export function NodesTable({
                 {
                   id: `node-restart-${node.id}`,
                   label: t('nodes.restart'),
-                  disabled: !node.enabled || isBusy,
+                  disabled: !node.enabled || !coreConfigured || isBusy,
                   onSelect: () => onRestart(node),
                 },
                 {
@@ -253,8 +286,8 @@ export function NodesTable({
       isFiltered={isFiltered}
       onRowClick={(node) => void navigate({ to: '/nodes/$id', params: { id: String(node.id) } })}
       renderMobileCard={(node) => {
-        const health = resolveHealthLabel(node);
-        const dotSpec = resolveHealthDot(health.status);
+        const agent = resolveAgentDisplay(node);
+        const dotSpec = resolveAgentDot(agent.status);
         const hasError = nodeNeedsAttention(node);
         return (
           <div
@@ -274,8 +307,8 @@ export function NodesTable({
                 >
                   {node.name}
                 </Link>
-                <StatusBadge variant={node.core_type === 'haproxy' ? 'haproxy' : 'xray'} size="sm" />
-                <StatusBadge tone={health.tone} label={health.label} size="sm" />
+                {renderCoreStatusBadge(node)}
+                <StatusBadge tone={agent.tone} label={agent.label} size="sm" />
               </div>
               <span translate="no" className="type-mono-sm truncate text-fg-muted">
                 {node.public_ipv4 || node.agent_addr}
@@ -337,10 +370,11 @@ export function NodesTable({
             onValueChange={(next) => onCoreFilterChange(next as NodeCoreFilter)}
             options={[
               { value: 'all', label: t('nodes.filterCoreAll') },
+              { value: 'none', label: t('nodes.filterCoreNone') },
               { value: 'xray', label: t('nodes.filterCoreXray') },
               { value: 'haproxy', label: t('nodes.filterCoreHaproxy') },
             ]}
-            className="w-full sm:w-36"
+            className="w-full sm:w-40"
           />
         </div>
       }
