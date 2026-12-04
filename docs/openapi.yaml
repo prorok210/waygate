@@ -4636,6 +4636,8 @@ components:
           type: boolean
         supports_core_switch:
           type: boolean
+        supports_core_install:
+          type: boolean
 
     ProbeAgentRequest:
       type: object

@@ -1509,6 +1509,7 @@ export type components = {
         };
         AgentCapabilitiesDTO: {
             supports_client_termination?: boolean;
+            supports_core_install?: boolean;
             supports_core_switch?: boolean;
             supports_graceful_reload?: boolean;
             supports_l4_passthrough?: boolean;

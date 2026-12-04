@@ -528,7 +528,7 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 		InstalledCores: []proto.InstalledCoreInfo{
 			{Type: proto.CoreTypeXray, Available: true, Version: "25.5.1"},
 		},
-		Capabilities: &proto.CoreCapabilities{SupportsCoreSwitch: true, SupportsUpstreamProbe: true},
+		Capabilities: &proto.CoreCapabilities{SupportsCoreSwitch: true, SupportsCoreInstall: true, SupportsUpstreamProbe: true},
 		Hostname:     "edge1.example.com",
 		OS:           "linux",
 		Distro:       "Ubuntu 24.04",
