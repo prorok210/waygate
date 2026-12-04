@@ -772,12 +772,16 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	orderMu.Unlock()
 	require.Equal(t, []string{"exit-1", "relay-1"}, gotOrder)
 
-	// Verify rendered exit-1 config contains decrypted socks5 gateway outbound, client-p443, client-p8445, and transit-v4.
+	// Verify rendered exit-1 config contains decrypted socks5 gateway outbound, client-v4/client-v6
+	// (entry_port 443 routes via sni_mux on direct_port 8443 with acceptProxyProtocol), client-p8445, and transit-v4.
 	exitCfgRaw := exitAgent.runner.lastConfig()
 	assert.Contains(t, string(exitCfgRaw), fmt.Sprintf(`"egress-c%d"`, chainGateway.ID))
 	assert.Contains(t, string(exitCfgRaw), `"203.0.113.55"`)
-	assert.Contains(t, string(exitCfgRaw), `"client-p443"`)
+	assert.Contains(t, string(exitCfgRaw), `"client-v4"`)
+	assert.Contains(t, string(exitCfgRaw), `"client-v6"`)
+	assert.Contains(t, string(exitCfgRaw), `"acceptProxyProtocol":true`)
 	assert.Contains(t, string(exitCfgRaw), `"client-p8445"`)
+	assert.NotContains(t, string(exitCfgRaw), `"client-p443"`)
 	assert.NotContains(t, string(exitCfgRaw), `"client-p443-v4"`)
 	assert.NotContains(t, string(exitCfgRaw), `"client-p443-v6"`)
 	assert.Contains(t, string(exitCfgRaw), `"transit-v4"`)
@@ -830,15 +834,20 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	frankExitEmail := xray.FormatChainUserEmail("frank", chainExitDirect.ID)
 	frankRelayEmail := xray.FormatChainUserEmail("frank", chainRelayDirect.ID)
 
-	addedOnExit := false
+	addedOnExitV4 := false
+	addedOnExitV6 := false
 	for _, c := range exitCalls {
 		require.Falsef(t, strings.HasPrefix(c.tag, "transit") || c.tag == "api" || strings.HasPrefix(c.email, "egress-") || strings.HasPrefix(c.email, "chain-"),
 			"SyncUsersLive illegally touched protected inbound/user on exit: %+v", c)
-		if c.op == "add" && c.email == frankExitEmail && c.tag == "client-p443" {
-			addedOnExit = true
+		if c.op == "add" && c.email == frankExitEmail && c.tag == "client-v4" {
+			addedOnExitV4 = true
+		}
+		if c.op == "add" && c.email == frankExitEmail && c.tag == "client-v6" {
+			addedOnExitV6 = true
 		}
 	}
-	require.True(t, addedOnExit, "expected frank added on exit-1 client-p443")
+	require.True(t, addedOnExitV4, "expected frank added on exit-1 client-v4")
+	require.True(t, addedOnExitV6, "expected frank added on exit-1 client-v6")
 
 	addedOnRelayV4 := false
 	for _, c := range relayCalls {
@@ -895,8 +904,9 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(1100), aliceAfterLimit.TrafficUsedBytes)
 	assert.Equal(t, "limited", aliceAfterLimit.Status)
-	// Verify alice was live-removed from BOTH exit-1 (client-p443) and relay-1 (client-p443-v4).
-	assert.NotContains(t, exitAgent.syncer.Snapshot()["client-p443"], aliceExitEmail)
+	// Verify alice was live-removed from BOTH exit-1 (client-v4/client-v6) and relay-1 (client-p443-v4).
+	assert.NotContains(t, exitAgent.syncer.Snapshot()["client-v4"], aliceExitEmail)
+	assert.NotContains(t, exitAgent.syncer.Snapshot()["client-v6"], aliceExitEmail)
 	assert.NotContains(t, relayAgent.syncer.Snapshot()["client-p443-v4"], aliceRelayEmail)
 
 	// Advance clock past eve's expiry -> eve auto-marked expired & live-removed.
@@ -917,7 +927,8 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	assert.Zero(t, aliceReset.TrafficUsedBytes)
 	assert.Equal(t, "active", aliceReset.Status)
 	assert.NotNil(t, aliceReset.LastResetAt)
-	assert.Contains(t, exitAgent.syncer.Snapshot()["client-p443"], aliceExitEmail)
+	assert.Contains(t, exitAgent.syncer.Snapshot()["client-v4"], aliceExitEmail)
+	assert.Contains(t, exitAgent.syncer.Snapshot()["client-v6"], aliceExitEmail)
 	assert.Contains(t, relayAgent.syncer.Snapshot()["client-p443-v4"], aliceRelayEmail)
 
 	daveAfterReset, err := st.GetSubscriptionByID(ctx, dave.ID)
@@ -1921,7 +1932,7 @@ func TestRestartNodeSerializesAndResyncsLiveUsers(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "25.1.1", ver)
 	assert.Equal(t, restartsBefore+1, exitAgent.runner.restartCount())
-	liveDirect := exitAgent.syncer.Snapshot()["client-p443-v4"]
+	liveDirect := exitAgent.syncer.Snapshot()["client-v4"]
 	assert.Contains(t, liveDirect, xray.FormatChainUserEmail("alice", ch.ID))
 	assert.Contains(t, liveDirect, xray.FormatChainUserEmail("charlie", ch.ID))
 	assert.NotContains(t, liveDirect, xray.FormatChainUserEmail("bob", ch.ID))
@@ -2752,8 +2763,8 @@ func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDow
 	assert.NotContains(t, string(exitAgent.runner.lastConfig()), xray.FormatChainUserEmail("alice", chainExit.ID))
 	assert.Contains(t, string(relayAgent.runner.lastConfig()), xray.FormatChainUserEmail("bob", chainRelay.ID))
 	assert.NotContains(t, string(relayAgent.runner.lastConfig()), xray.FormatChainUserEmail("alice", chainRelay.ID))
-	assert.Contains(t, exitAgent.syncer.Snapshot()["client-p443-v4"], xray.FormatChainUserEmail("bob", chainExit.ID))
-	assert.NotContains(t, exitAgent.syncer.Snapshot()["client-p443-v4"], xray.FormatChainUserEmail("alice", chainExit.ID))
+	assert.Contains(t, exitAgent.syncer.Snapshot()["client-v4"], xray.FormatChainUserEmail("bob", chainExit.ID))
+	assert.NotContains(t, exitAgent.syncer.Snapshot()["client-v4"], xray.FormatChainUserEmail("alice", chainExit.ID))
 
 	// 2. Cold-boot syncer (empty in-memory structural hash cache):
 	//    - First ReconcileDrift sees matching config_hash -> seeds baseline with 0 restarts!

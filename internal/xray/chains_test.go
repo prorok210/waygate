@@ -2485,3 +2485,200 @@ func TestTransitTransportVisionAndXHTTP(t *testing.T) {
 		}
 	})
 }
+
+func TestSNIMuxEntryPortEquivalenceDeduplicationAndValidation(t *testing.T) {
+	t.Run("entry_port 443 on behind_sni_mux node routes via direct_port with acceptProxyProtocol identically to entry_port 0", func(t *testing.T) {
+		nDual := makeUniversalNode(t, 1, "mux-dual", "192.0.2.10", "2001:db8::10")
+		nDual.ExitSNIMux = true
+		nDual.DirectPort = 8443
+
+		u1 := genUUID(t)
+		state0 := ClusterState{
+			Nodes: []NodeConfig{nDual},
+			Chains: []ChainConfig{
+				{ID: 1, Name: "c-zero", Label: "Mux 0", EntryPort: 0, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+			},
+			Bindings: []SubscriptionBinding{{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: UserStatusActive}},
+		}
+		state443 := ClusterState{
+			Nodes: []NodeConfig{nDual},
+			Chains: []ChainConfig{
+				{ID: 1, Name: "c-zero", Label: "Mux 0", EntryPort: 443, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+			},
+			Bindings: []SubscriptionBinding{{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: UserStatusActive}},
+		}
+
+		cfg0, err := BuildNodeConfig(state0, "mux-dual")
+		require.NoError(t, err)
+		cfg443, err := BuildNodeConfig(state443, "mux-dual")
+		require.NoError(t, err)
+
+		raw0, err := json.Marshal(cfg0)
+		require.NoError(t, err)
+		raw443, err := json.Marshal(cfg443)
+		require.NoError(t, err)
+		assert.JSONEq(t, string(raw0), string(raw443), "entry_port 0 and 443 on behind_sni_mux node must produce identical Xray config")
+
+		inbs := inboundMap(cfg443)
+		assert.NotContains(t, inbs, "client-p443")
+		require.Contains(t, inbs, "client-v4")
+		require.Contains(t, inbs, "client-v6")
+		assert.Equal(t, "127.0.0.1", inbs["client-v4"].Listen)
+		assert.Equal(t, 8443, inbs["client-v4"].Port)
+		require.NotNil(t, inbs["client-v4"].StreamSettings.Sockopt)
+		assert.True(t, inbs["client-v4"].StreamSettings.Sockopt.AcceptProxyProtocol)
+		assert.False(t, inbs["client-v4"].StreamSettings.Sockopt.V6Only)
+
+		assert.Equal(t, "::1", inbs["client-v6"].Listen)
+		assert.Equal(t, 8443, inbs["client-v6"].Port)
+		require.NotNil(t, inbs["client-v6"].StreamSettings.Sockopt)
+		assert.True(t, inbs["client-v6"].StreamSettings.Sockopt.AcceptProxyProtocol)
+		assert.True(t, inbs["client-v6"].StreamSettings.Sockopt.V6Only)
+
+		iu, err := BuildInboundUsers(state443, "mux-dual")
+		require.NoError(t, err)
+		require.Len(t, iu, 2)
+		assert.Equal(t, "client-v4", iu[0].Tag)
+		assert.Equal(t, "client-v6", iu[1].Tag)
+
+		eps := BuildSubscriptionEndpointsFromChains(state443.Nodes, state443.Chains, state443.Bindings, SubscriptionOptions{})
+		require.Len(t, eps, 1)
+		assert.Equal(t, "192.0.2.10", eps[0].Host)
+		assert.Equal(t, 443, eps[0].Port, "subscription must advertise public port 443, never direct_port")
+	})
+
+	t.Run("chains with entry_port 0 and 443 on same behind_sni_mux node deduplicate into single listener group with multi-chain routing", func(t *testing.T) {
+		nMux := makeUniversalNode(t, 1, "mux-entry", "192.0.2.20", "2001:db8::20")
+		nMux.ExitSNIMux = true
+		nMux.DirectPort = 8443
+		nExit := makeUniversalNode(t, 2, "exit-hop", "198.51.100.20", "")
+
+		u1 := genUUID(t)
+		u2 := genUUID(t)
+		tu := genUUID(t)
+		state := ClusterState{
+			Nodes: []NodeConfig{nMux, nExit},
+			Chains: []ChainConfig{
+				{ID: 1, Name: "c-auto", Label: "Auto", EntryPort: 0, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+				{
+					ID: 2, Name: "c-443", Label: "Explicit 443", EntryPort: 443, EgressMode: ChainModeDirect, Enabled: true,
+					Hops: []ChainHopConfig{
+						{HopOrder: 0, NodeID: 1},
+						{HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: tu},
+					},
+				},
+				{ID: 3, Name: "c-4443", Label: "Dedicated 4443", EntryPort: 4443, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+			},
+			Bindings: []SubscriptionBinding{
+				{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: UserStatusActive},
+				{XrayEmail: "bob", ChainID: 2, ClientUUID: u2, Status: UserStatusActive},
+				{XrayEmail: "carol", ChainID: 3, ClientUUID: genUUID(t), Status: UserStatusActive},
+			},
+		}
+
+		cfg, err := BuildNodeConfig(state, "mux-entry")
+		require.NoError(t, err)
+
+		var clientTags []string
+		for _, inb := range cfg.Inbounds {
+			if strings.HasPrefix(inb.Tag, "client") {
+				clientTags = append(clientTags, inb.Tag)
+			}
+		}
+		assert.Equal(t, []string{"client-v4", "client-v6", "client-p4443"}, clientTags)
+
+		inbs := inboundMap(cfg)
+		clientsV4 := requireVLESSClients(t, inbs["client-v4"])
+		require.Len(t, clientsV4, 2)
+		assert.Equal(t, FormatChainUserEmail("alice", 1), clientsV4[0].Email)
+		assert.Equal(t, FormatChainUserEmail("bob", 2), clientsV4[1].Email)
+		assert.Equal(t, "::", inbs["client-p4443"].Listen)
+		assert.Equal(t, 4443, inbs["client-p4443"].Port)
+		assert.Nil(t, inbs["client-p4443"].StreamSettings.Sockopt)
+
+		// Secondary chain (entry_port: 443) gets a per-User rule ahead of primary chain (entry_port: 0) on ["client-v4","client-v6"].
+		foundSecondaryRule := false
+		foundPrimaryRule := false
+		for _, r := range cfg.Routing.Rules {
+			if len(r.InboundTag) == 2 && r.InboundTag[0] == "client-v4" && r.InboundTag[1] == "client-v6" {
+				if len(r.User) == 1 && r.User[0] == FormatChainUserEmail("bob", 2) && r.OutboundTag == "hop-c2-h1" {
+					foundSecondaryRule = true
+					assert.False(t, foundPrimaryRule, "secondary chain per-user rule must precede primary catch-all rule")
+				}
+				if len(r.User) == 0 && r.OutboundTag == "egress-c1" {
+					foundPrimaryRule = true
+				}
+			}
+		}
+		assert.True(t, foundSecondaryRule, "expected per-user routing rule for chain 2 (entry_port 443)")
+		assert.True(t, foundPrimaryRule, "expected primary routing rule for chain 1 (entry_port 0)")
+
+		// ComputeNodeChainRoutingSig tracks secondary chain (entry_port 443) grouped with entry_port 0.
+		sig := ComputeNodeChainRoutingSig(state, "mux-entry")
+		assert.Contains(t, sig, FormatChainUserEmail("bob", 2))
+
+		// Subscription endpoints advertise public port 443 for both entry_port 0 and 443, and 4443 for dedicated port.
+		eps := BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, SubscriptionOptions{})
+		require.Len(t, eps, 3)
+		assert.Equal(t, 443, eps[0].Port)
+		assert.Equal(t, 443, eps[1].Port)
+		assert.Equal(t, 4443, eps[2].Port)
+
+		// Duplicate client_uuid across entry_port 0 and entry_port 443 on same behind_sni_mux node fails closed.
+		dupState := state
+		dupState.Bindings = []SubscriptionBinding{
+			{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: UserStatusActive},
+			{XrayEmail: "bob", ChainID: 2, ClientUUID: u1, Status: UserStatusActive},
+		}
+		_, err = BuildNodeConfig(dupState, "mux-entry")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "duplicate client_uuid")
+	})
+
+	t.Run("entry_port colliding with direct_port on behind_sni_mux node fails closed", func(t *testing.T) {
+		nDefaultDirect := makeUniversalNode(t, 1, "mux-default", "192.0.2.30", "")
+		nDefaultDirect.ExitSNIMux = true
+		nDefaultDirect.DirectPort = 0 // defaults to 8443
+
+		stateDefault := ClusterState{
+			Nodes: []NodeConfig{nDefaultDirect},
+			Chains: []ChainConfig{
+				{ID: 1, Name: "c-collide-default", EntryPort: 8443, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+			},
+			Bindings: []SubscriptionBinding{{XrayEmail: "alice", ChainID: 1, ClientUUID: genUUID(t), Status: UserStatusActive}},
+		}
+		_, err := BuildNodeConfig(stateDefault, "mux-default")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "collides with direct_port (8443)")
+		_, err = BuildInboundUsers(stateDefault, "mux-default")
+		require.Error(t, err)
+		assert.Empty(t, BuildSubscriptionEndpointsFromChains(stateDefault.Nodes, stateDefault.Chains, stateDefault.Bindings, SubscriptionOptions{}))
+
+		nCustomDirect := makeUniversalNode(t, 2, "mux-custom", "192.0.2.31", "")
+		nCustomDirect.ExitSNIMux = true
+		nCustomDirect.DirectPort = 9444
+		stateCustom := ClusterState{
+			Nodes: []NodeConfig{nCustomDirect},
+			Chains: []ChainConfig{
+				{ID: 2, Name: "c-collide-custom", EntryPort: 9444, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 2}}},
+			},
+		}
+		_, err = BuildNodeConfig(stateCustom, "mux-custom")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "collides with direct_port (9444)")
+
+		// Without behind_sni_mux, entry_port == direct_port is permitted (direct_port is unused).
+		nNoMux := makeUniversalNode(t, 3, "no-mux", "192.0.2.32", "")
+		nNoMux.ExitSNIMux = false
+		nNoMux.DirectPort = 8443
+		stateNoMux := ClusterState{
+			Nodes: []NodeConfig{nNoMux},
+			Chains: []ChainConfig{
+				{ID: 3, Name: "c-ok-nomux", EntryPort: 8443, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 3}}},
+			},
+		}
+		cfgNoMux, err := BuildNodeConfig(stateNoMux, "no-mux")
+		require.NoError(t, err)
+		assert.Contains(t, inboundMap(cfgNoMux), "client-p8443-v4")
+	})
+}

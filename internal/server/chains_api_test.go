@@ -107,6 +107,21 @@ func TestUniversalNodesValidationAndChainConflicts(t *testing.T) {
 	// Deleting node referenced by chain -> 409 Conflict.
 	rec = env.doReq(http.MethodDelete, "/api/v1/nodes/"+strconv.FormatInt(exit.ID, 10), nil, sess)
 	assert.Equal(t, http.StatusConflict, rec.Code)
+
+	// Changing direct_port on a behind_sni_mux entry node to collide with an active chain's dedicated entry_port -> 409 Conflict.
+	customPortChain := &store.Chain{
+		Name:       "custom-port-chain",
+		EntryPort:  4443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &entry.ID, TransitFamily: xray.TransitFamilyIPv4}},
+	}
+	require.NoError(t, env.st.CreateChain(ctx, customPortChain))
+	rec = env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(entry.ID, 10), map[string]any{
+		"direct_port": 4443,
+	}, sess)
+	assert.Equal(t, http.StatusConflict, rec.Code)
+	assert.Contains(t, rec.Body.String(), "direct_port (4443)")
 }
 
 func TestGatewaysCRUDConflictAndSecretRedaction(t *testing.T) {

@@ -8,6 +8,7 @@ import type {
 } from './chainDraft';
 import { MAX_CHAIN_HOPS, draftFromChain, getNodeCoreType } from './chainDraft';
 import { resolveTerminatingHopIdx, validateHAProxySharedPorts } from './haproxyValidation';
+import { validateSNIMuxEntryPort } from './sniMuxValidation';
 
 export { resolveTerminatingHopIdx } from './haproxyValidation';
 export { createEmptyDraft, getHopGatewayOptions, getHopNodeOptions } from './hopOptions';
@@ -361,6 +362,8 @@ export function analyzeChainDraft(draft: ChainDraft, options: AnalyzeChainOption
         });
       }
     }
+
+    validateSNIMuxEntryPort(draft, terminatingHopIdx, terminatingNode, issues);
   }
 
   if (

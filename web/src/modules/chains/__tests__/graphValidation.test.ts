@@ -893,4 +893,50 @@ describe('graphValidation', () => {
       badSource.issues.some((i) => i.message.includes('ipv4_prefer transit also requires public_ipv6')),
     ).toBe(true);
   });
+
+  it('allows entryPort 0, 443, and custom non-direct ports on behind_sni_mux Xray entry node, while rejecting direct_port collision', () => {
+    const muxNode = {
+      ...xray2,
+      id: 99,
+      name: 'xray-mux',
+      behind_sni_mux: true,
+      exit_sni_mux: true,
+      direct_port: 8443,
+    };
+    const makeDraft = (entryPort: number): ChainDraft => ({
+      name: `mux-port-${entryPort}`,
+      label: 'Mux Entry',
+      entryPort,
+      egressMode: 'direct',
+      gatewayId: null,
+      enabled: true,
+      hops: [
+        {
+          clientKey: 'h0',
+          kind: 'node',
+          nodeId: muxNode.id,
+          gatewayId: null,
+          transitFamily: 'ipv4',
+          transitUuid: '',
+        },
+      ],
+    });
+
+    for (const okPort of [0, 443, 4443]) {
+      const res = analyzeChainDraft(makeDraft(okPort), { nodes: [muxNode], gateways: allGateways });
+      expect(res.valid, `expected port ${okPort} to be valid`).toBe(true);
+    }
+
+    const collide = analyzeChainDraft(makeDraft(8443), { nodes: [muxNode], gateways: allGateways });
+    expect(collide.valid).toBe(false);
+    expect(
+      collide.issues.some(
+        (i) => i.field === 'entryPort' && i.message.includes('collides with direct_port (8443)'),
+      ),
+    ).toBe(true);
+
+    const plainNode = { ...muxNode, behind_sni_mux: false, exit_sni_mux: false };
+    const plainOk = analyzeChainDraft(makeDraft(8443), { nodes: [plainNode], gateways: allGateways });
+    expect(plainOk.valid).toBe(true);
+  });
 });

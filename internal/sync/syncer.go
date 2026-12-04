@@ -1847,7 +1847,7 @@ func checkNodeInboundsForSingleChain(
 			}
 			continue
 		}
-		if i <= termIdx && !hasEntryInboundForPort(activeInbounds, c.EntryPort) {
+		if i <= termIdx && !hasEntryInboundForNodePort(activeInbounds, *node, c.EntryPort) {
 			return false
 		}
 		if i > termIdx && !hasTransitInboundForFamily(activeInbounds, h.TransitFamily) {
@@ -1921,6 +1921,13 @@ func l4ClientTagForPort(prefix string, targetPort int) string {
 		return prefix
 	}
 	return fmt.Sprintf("%s-p%d", prefix, targetPort)
+}
+
+func hasEntryInboundForNodePort(activeInbounds []string, node store.Node, entryPort int) bool {
+	if entryPort == xray.DefaultPublicPort && node.ExitSNIMux {
+		return hasEntryInboundForPort(activeInbounds, 0)
+	}
+	return hasEntryInboundForPort(activeInbounds, entryPort)
 }
 
 func hasEntryInboundForPort(activeInbounds []string, entryPort int) bool {
