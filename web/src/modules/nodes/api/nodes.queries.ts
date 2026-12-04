@@ -10,8 +10,11 @@ import type { RequestOptions } from '@/api/client';
 import { toQueryString } from '@/api/queryString';
 import type {
   AgentProbeResponse,
+  CoreInstallStatusDTO,
   CoreSpecListResponse,
   CreateNodeRequest,
+  InstallNodeCoreRequest,
+  InstallNodeCoreResponseDTO,
   NodeConfigPreviewDTO,
   NodeConfigPreviewRequest,
   NodeConfigResetRequest,
@@ -47,6 +50,7 @@ export const nodesKeys = {
   detail: (id: number) => keys.of('detail', id),
   hostinfo: (id: number) => keys.of('hostinfo', id),
   config: (id: number, revealSecrets: boolean) => keys.of('config', id, { revealSecrets }),
+  coreInstallStatus: (id: number) => keys.of('coreInstallStatus', id),
 };
 
 export const nodesApi = {
@@ -60,6 +64,10 @@ export const nodesApi = {
     apiClient.post<NodeCoreSwitchResponse>(`/api/v1/nodes/${id}/core/switch`, {
       core_type: coreType,
     } satisfies SwitchNodeCoreRequest),
+  installCore: (id: number, body: InstallNodeCoreRequest) =>
+    apiClient.post<InstallNodeCoreResponseDTO>(`/api/v1/nodes/${id}/core/install`, body),
+  getCoreInstallStatus: (id: number, options?: RequestOptions) =>
+    apiClient.get<CoreInstallStatusDTO>(`/api/v1/nodes/${id}/core/install/status`, options),
   list: (enabled?: boolean, options?: RequestOptions) =>
     apiClient.get<NodeListResponse>(`/api/v1/nodes${toQueryString({ enabled })}`, options),
   create: (body: CreateNodeRequest) => apiClient.post<NodeDTO>('/api/v1/nodes', body),
@@ -140,5 +148,10 @@ export const nodesQueries = {
     queryOptions({
       queryKey: nodesKeys.config(id, revealSecrets),
       queryFn: ({ signal }) => nodesApi.getConfig(id, revealSecrets, { signal }),
+    }),
+  coreInstallStatus: (id: number) =>
+    queryOptions({
+      queryKey: nodesKeys.coreInstallStatus(id),
+      queryFn: ({ signal }) => nodesApi.getCoreInstallStatus(id, { signal }),
     }),
 };

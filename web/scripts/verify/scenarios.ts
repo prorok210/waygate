@@ -51,6 +51,16 @@ export const scenarios: Scenario[] = [
   },
   { name: 'node-detail', path: '/nodes/1', viewports: ['desktop'] },
   {
+    name: 'xray-install-dialog',
+    path: '/nodes/1',
+    steps: async (page) => {
+      const btn = page.getByTestId('header-xray-install-btn');
+      await btn.waitFor({ state: 'visible' });
+      await btn.click();
+      await page.getByRole('dialog').waitFor({ state: 'visible' });
+    },
+  },
+  {
     name: 'add-node-dialog',
     path: '/nodes?action=new',
     viewports: ['desktop'],

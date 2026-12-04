@@ -70,10 +70,39 @@ export type {
 export { buildNodeTelemetrySeries, classifyDiskUsage } from './model/nodeTelemetry';
 export type { DiskHealthLevel, NodeTelemetryPoint, NodeTelemetrySeriesBundle } from './model/nodeTelemetry';
 
+export {
+  CORE_INSTALL_ACTIVE_STAGES,
+  CORE_INSTALL_SHA256_RE,
+  CORE_INSTALL_VERSION_RE,
+  GITHUB_XRAY_RELEASES_PREFIX,
+  buildInstallNodeCoreRequest,
+  classifyCoreInstallError,
+  getCoreInstallStageIndex,
+  isCoreInstallActive,
+  isCoreInstallTerminal,
+  normalizeVersionForCompare,
+  resolveInstalledXrayInfo,
+  sanitizeInstallErrorMessage,
+  validateCoreInstallSha256,
+  validateCoreInstallSourceUrl,
+  validateCoreInstallVersion,
+  versionsMatch,
+} from './model/coreInstall';
+export type {
+  ClassifiedCoreInstallError,
+  CoreInstallActiveStage,
+  CoreInstallFormInput,
+  InstalledXrayInfo,
+  Sha256ValidationError,
+  SourceUrlValidationError,
+  VersionValidationError,
+} from './model/coreInstall';
+
 export { useNodesInventory } from './hooks/useNodesInventory';
 export type { NodeConflictDialogState, NodeCoreFilter, NodeEnabledFilter } from './hooks/useNodesInventory';
 export { useNodeDetail, parseNodeDetailTab } from './hooks/useNodeDetail';
 export type { NodeDetailTab } from './hooks/useNodeDetail';
+export { useNodeCoreInstall } from './hooks/useNodeCoreInstall';
 export { useAddNodeForm } from './hooks/useAddNodeForm';
 export { useNodeConfigWorkbench } from './hooks/useNodeConfigWorkbench';
 export type { WorkbenchActionAlert, WorkbenchViewTab } from './hooks/useNodeConfigWorkbench';
@@ -90,6 +119,10 @@ export { NodeDetailActions, NodeDetailHeader } from './ui/NodeDetailHeader';
 export type { NodeDetailActionsProps, NodeDetailHeaderProps } from './ui/NodeDetailHeader';
 export { NodeCoreSetupView } from './ui/NodeCoreSetupView';
 export type { NodeCoreSetupViewProps } from './ui/NodeCoreSetupView';
+export { CoreInstallProgressBanner } from './ui/CoreInstallProgressBanner';
+export type { CoreInstallProgressBannerProps } from './ui/CoreInstallProgressBanner';
+export { XrayInstallDialog } from './ui/XrayInstallDialog';
+export type { XrayInstallDialogProps } from './ui/XrayInstallDialog';
 export { NodeOverviewTab } from './ui/NodeOverviewTab';
 export type { NodeOverviewTabProps } from './ui/NodeOverviewTab';
 export { NodeHostDiagnosticsTab } from './ui/NodeHostDiagnosticsTab';

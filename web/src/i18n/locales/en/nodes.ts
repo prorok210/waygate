@@ -1,3 +1,4 @@
+import { nodesCoreInstallEn } from './nodesCoreInstall';
 import { nodesWorkbenchEn } from './nodesWorkbench';
 
 export const nodesEn = {
@@ -389,6 +390,7 @@ export const nodesEn = {
     diffWithCount: 'Diff ({{count}})',
   },
   workbench: nodesWorkbenchEn,
+  coreInstall: nodesCoreInstallEn,
   coreSetup: {
     title: 'Choose a Proxy Core to Activate',
     subtitle:

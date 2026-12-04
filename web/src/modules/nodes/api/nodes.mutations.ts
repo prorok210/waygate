@@ -1,6 +1,7 @@
 import { mutationOptions } from '@tanstack/react-query';
 import type {
   CreateNodeRequest,
+  InstallNodeCoreRequest,
   NodeConfigPreviewRequest,
   NodeConfigResetRequest,
   NodeConfigUpdateRequest,
@@ -50,6 +51,11 @@ export const nodesMutations = {
   switchCore: () =>
     mutationOptions({
       mutationFn: ({ id, coreType }: { id: number; coreType: string }) => nodesApi.switchCore(id, coreType),
+    }),
+  installCore: () =>
+    mutationOptions({
+      mutationFn: ({ id, body }: { id: number; body: InstallNodeCoreRequest }) =>
+        nodesApi.installCore(id, body),
     }),
   previewConfig: () =>
     mutationOptions({

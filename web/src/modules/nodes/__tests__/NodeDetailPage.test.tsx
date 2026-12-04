@@ -28,6 +28,7 @@ describe('NodeDetailPage (S05)', () => {
     vi.spyOn(providersApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
+    vi.spyOn(nodesApi, 'getCoreInstallStatus').mockResolvedValue({ state: 'idle', progress_pct: 0 });
     vi.spyOn(metricsApi, 'timeseries').mockResolvedValue({
       node_id: 1,
       range: '24h',

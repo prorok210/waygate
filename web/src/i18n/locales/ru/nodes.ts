@@ -1,5 +1,6 @@
 import type { DeepStringify } from '../../types';
 import type { nodesEn } from '../en/nodes';
+import { nodesCoreInstallRu } from './nodesCoreInstall';
 import { nodesWorkbenchRu } from './nodesWorkbench';
 
 export const nodesRu = {
@@ -388,6 +389,7 @@ export const nodesRu = {
     diffWithCount: 'Diff ({{count}})',
   },
   workbench: nodesWorkbenchRu,
+  coreInstall: nodesCoreInstallRu,
   coreSetup: {
     title: 'Выберите прокси-ядро для активации',
     subtitle:

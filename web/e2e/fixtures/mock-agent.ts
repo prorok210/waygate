@@ -33,6 +33,8 @@ export interface MockAgentFaultOptions {
   failProbe: boolean;
   failHostInfo: boolean;
   failMetrics: boolean;
+  installOutcome: 'succeeded' | 'rolled_back' | 'failed';
+  installError: string;
   unreachable: boolean;
   rttMs: number;
   egressIp: string;
@@ -44,6 +46,28 @@ export interface MockAgentFaultOptions {
   cpuPct: number;
   userTraffic: MockUserTrafficDelta[];
   userOnlineIps: MockUserOnlineIp[];
+}
+
+interface MockCoreInstallJob {
+  job_id: string;
+  core_type: string;
+  state:
+    | 'downloading'
+    | 'verifying'
+    | 'testing'
+    | 'switching'
+    | 'restarting'
+    | 'succeeded'
+    | 'rolled_back'
+    | 'failed';
+  version: string;
+  previous_version: string;
+  reinstall: boolean;
+  progress_pct: number;
+  error: string;
+  started_at: string;
+  finished_at: string;
+  pollCount: number;
 }
 
 export interface RecordedAgentRequest {
@@ -90,6 +114,8 @@ const DEFAULT_OPTIONS: MockAgentFaultOptions = {
   failProbe: false,
   failHostInfo: false,
   failMetrics: false,
+  installOutcome: 'succeeded',
+  installError: '',
   unreachable: false,
   rttMs: 18,
   egressIp: '203.0.113.77',
@@ -140,12 +166,17 @@ function extractActiveInbounds(coreType: string, rawConfig: string): string[] {
   return [];
 }
 
-async function readJsonBody(req: http.IncomingMessage): Promise<unknown> {
+async function readRawBody(req: http.IncomingMessage): Promise<Buffer> {
   const chunks: Buffer[] = [];
   for await (const chunk of req) {
     chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
   }
-  const text = Buffer.concat(chunks).toString('utf8').trim();
+  return Buffer.concat(chunks);
+}
+
+async function readJsonBody(req: http.IncomingMessage): Promise<unknown> {
+  const buf = await readRawBody(req);
+  const text = buf.toString('utf8').trim();
   if (!text) return undefined;
   return JSON.parse(text) as unknown;
 }
@@ -176,6 +207,8 @@ export class MockAgentServer implements MockAgentHandle {
   private coreRunning = true;
   private syncedUsersByInbound = new Map<string, Set<string>>();
   private requests: RecordedAgentRequest[] = [];
+  private coreInstallJob: MockCoreInstallJob | null = null;
+  private installJobSeq = 0;
 
   constructor(config: MockAgentServerConfig) {
     this.config = config;
@@ -291,6 +324,8 @@ export class MockAgentServer implements MockAgentHandle {
     this.coreRunning = true;
     this.syncedUsersByInbound.clear();
     this.requests = [];
+    this.coreInstallJob = null;
+    this.installJobSeq = 0;
   }
 
   async setOptions(patch: Partial<MockAgentFaultOptions>): Promise<void> {
@@ -379,8 +414,12 @@ export class MockAgentServer implements MockAgentHandle {
     const reqPath = (req.url || '/').split('?')[0] || '/';
 
     let body: unknown;
+    let rawUploadBody: Buffer | undefined;
     try {
-      if (method === 'PUT' || method === 'POST') {
+      if (method === 'POST' && reqPath === '/agent/v1/core/install/upload') {
+        rawUploadBody = await readRawBody(req);
+        body = { bytes: rawUploadBody.byteLength };
+      } else if (method === 'PUT' || method === 'POST') {
         body = await readJsonBody(req);
       }
     } catch {
@@ -759,6 +798,182 @@ export class MockAgentServer implements MockAgentHandle {
         core_type: this.options.coreType,
         core_version: this.options.coreVersion,
         reloaded: Boolean(reqBody?.graceful_reload),
+      });
+      return;
+    }
+
+    if (reqPath === '/agent/v1/core/install' || reqPath === '/agent/v1/core/install/upload') {
+      if (method !== 'POST') {
+        res.setHeader('Allow', 'POST');
+        respond(405, { code: 'method_not_allowed', error: 'method not allowed' });
+        return;
+      }
+
+      const isUpload = reqPath === '/agent/v1/core/install/upload';
+      const reqBody = body as
+        | {
+            core_type?: string;
+            version?: string;
+            sha256?: string;
+            source_url?: string;
+            format?: string;
+            reinstall?: boolean;
+          }
+        | undefined;
+
+      const coreType = String(
+        isUpload ? (req.headers['x-waygate-core-type'] ?? '') : (reqBody?.core_type ?? ''),
+      )
+        .trim()
+        .toLowerCase();
+      const version = String(
+        isUpload ? (req.headers['x-waygate-core-version'] ?? '') : (reqBody?.version ?? ''),
+      ).trim();
+      const expectedSha = String(
+        isUpload ? (req.headers['x-waygate-core-sha256'] ?? '') : (reqBody?.sha256 ?? ''),
+      )
+        .trim()
+        .toLowerCase();
+      const reinstall = isUpload
+        ? String(req.headers['x-waygate-core-reinstall'] ?? '').toLowerCase() === 'true'
+        : Boolean(reqBody?.reinstall);
+
+      if (coreType !== 'xray') {
+        respond(400, { code: 'unsupported_core', error: `unsupported core_type "${coreType}"` });
+        return;
+      }
+      if (!version || !/^[0-9a-f]{64}$/.test(expectedSha)) {
+        respond(400, { code: 'bad_request', error: 'version and 64-char hex sha256 are required' });
+        return;
+      }
+      if (isUpload) {
+        const uploaded = rawUploadBody ?? Buffer.alloc(0);
+        const actualSha = crypto.createHash('sha256').update(uploaded).digest('hex');
+        if (actualSha !== expectedSha) {
+          respond(400, { code: 'sha256_mismatch', error: 'uploaded artifact sha256 mismatch' });
+          return;
+        }
+      }
+
+      const isJobActive =
+        this.coreInstallJob !== null &&
+        (this.coreInstallJob.state === 'downloading' ||
+          this.coreInstallJob.state === 'verifying' ||
+          this.coreInstallJob.state === 'testing' ||
+          this.coreInstallJob.state === 'switching' ||
+          this.coreInstallJob.state === 'restarting');
+      if (isJobActive) {
+        respond(409, { code: 'install_in_progress', error: 'core installation already in progress' });
+        return;
+      }
+
+      const existingXray = this.options.installedCores.find((c) => c.type === 'xray' && c.available);
+      const currentVer = (existingXray?.version ?? '').replace(/^v/i, '');
+      const targetVerNormalized = version.replace(/^v/i, '');
+      if (!reinstall && existingXray && currentVer && currentVer === targetVerNormalized) {
+        respond(409, {
+          code: 'version_already_installed',
+          error: `xray ${version} is already installed; set reinstall=true to overwrite`,
+        });
+        return;
+      }
+
+      this.installJobSeq += 1;
+      const jobId = `inst-mock-${this.installJobSeq}`;
+      this.coreInstallJob = {
+        job_id: jobId,
+        core_type: 'xray',
+        state: 'downloading',
+        version,
+        previous_version: currentVer ? `v${currentVer}` : '',
+        reinstall,
+        progress_pct: 20,
+        error: '',
+        started_at: new Date().toISOString(),
+        finished_at: '',
+        pollCount: 0,
+      };
+
+      respond(202, {
+        job_id: jobId,
+        core_type: 'xray',
+        version,
+        state: 'downloading',
+      });
+      return;
+    }
+
+    if (reqPath === '/agent/v1/core/install/status') {
+      if (method !== 'GET') {
+        res.setHeader('Allow', 'GET');
+        respond(405, { code: 'method_not_allowed', error: 'method not allowed' });
+        return;
+      }
+      if (!this.coreInstallJob) {
+        respond(200, { state: 'idle', progress_pct: 0 });
+        return;
+      }
+
+      const job = this.coreInstallJob;
+      const active =
+        job.state === 'downloading' ||
+        job.state === 'verifying' ||
+        job.state === 'testing' ||
+        job.state === 'switching' ||
+        job.state === 'restarting';
+
+      if (active) {
+        job.pollCount += 1;
+        if (job.pollCount === 1) {
+          job.state = 'verifying';
+          job.progress_pct = 55;
+        } else {
+          const outcome = this.options.installOutcome;
+          job.state = outcome;
+          job.finished_at = new Date().toISOString();
+          if (outcome === 'succeeded') {
+            job.progress_pct = 100;
+            const bareVer = job.version.replace(/^v/i, '');
+            if (this.options.coreType === 'xray') {
+              this.options.coreVersion = bareVer;
+            }
+            const idx = this.options.installedCores.findIndex((c) => c.type === 'xray');
+            const updatedEntry: MockInstalledCore = {
+              type: 'xray',
+              available: true,
+              version: bareVer,
+              binary_path: '/var/lib/waygate-agent/bin/xray',
+              managed: true,
+            };
+            if (idx >= 0) {
+              this.options.installedCores = this.options.installedCores.map((item, i) =>
+                i === idx ? updatedEntry : item,
+              );
+            } else {
+              this.options.installedCores = [...this.options.installedCores, updatedEntry];
+            }
+          } else if (outcome === 'rolled_back') {
+            job.progress_pct = 100;
+            job.error =
+              this.options.installError || 'simulated xray -test failure; rolled back to previous binary';
+          } else {
+            job.progress_pct = 45;
+            job.error = this.options.installError || 'simulated download verification failure';
+          }
+        }
+      }
+
+      respond(200, {
+        job_id: job.job_id,
+        core_type: job.core_type,
+        state: job.state,
+        version: job.version,
+        previous_version: job.previous_version || undefined,
+        reinstall: job.reinstall,
+        progress_pct: job.progress_pct,
+        error: job.error || undefined,
+        started_at: job.started_at,
+        finished_at: job.finished_at || undefined,
       });
       return;
     }

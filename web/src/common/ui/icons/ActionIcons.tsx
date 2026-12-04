@@ -7,6 +7,7 @@ import {
   ChevronRight,
   ChevronUp,
   Copy as LucideCopy,
+  Download as LucideDownload,
   EllipsisVertical,
   ExternalLink as LucideExternalLink,
   Eye,
@@ -133,4 +134,8 @@ export function Check(props: IconProps) {
 
 export function PanelLeft(props: IconProps) {
   return renderActionIcon(LucidePanelLeft, props);
+}
+
+export function Download(props: IconProps) {
+  return renderActionIcon(LucideDownload, props);
 }

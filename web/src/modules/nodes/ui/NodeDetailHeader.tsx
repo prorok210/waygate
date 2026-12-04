@@ -1,9 +1,10 @@
-import type { InstalledCoreInfoDTO, NodeDetailDTO } from '@/api/types';
+import type { CoreInstallStatusDTO, InstalledCoreInfoDTO, NodeDetailDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
   Button,
   CoreHaproxy,
   CoreXray,
+  Download,
   InlineAlertBanner,
   LiveDot,
   Refresh,
@@ -13,6 +14,7 @@ import {
 } from '@/common/ui';
 import type { LiveDotTone } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { resolveInstalledXrayInfo } from '../model/coreInstall';
 import {
   type NodeAgentStatus,
   getMTLSCertBadgeSpec,
@@ -21,6 +23,7 @@ import {
   isNodeCoreConfigured,
   nodeNeedsAttention,
 } from '../model/nodeValidation';
+import { CoreInstallProgressBanner } from './CoreInstallProgressBanner';
 import { NodeTransportBadges } from './NodeTransportBadges';
 
 export interface NodeDetailActionsProps {
@@ -118,8 +121,12 @@ function InstalledCoreBadge({ core }: { core: InstalledCoreInfoDTO }) {
       )}
       <span>{label}</span>
       {core.managed ? (
-        <span className="rounded-sm bg-elevated px-1 text-[0.6875rem] text-fg-secondary">
-          {t('nodes.installedCores.managedTag')}
+        <span
+          data-testid={core.type === 'xray' ? 'header-xray-managed-badge' : undefined}
+          title={t('nodes.coreInstall.managedByAgent')}
+          className="rounded-sm bg-elevated px-1 text-[0.6875rem] text-fg-secondary"
+        >
+          {t('nodes.coreInstall.agentOwnedBadge')}
         </span>
       ) : null}
     </span>
@@ -130,12 +137,20 @@ export interface NodeDetailHeaderProps {
   detail: NodeDetailDTO;
   coreSwitchPending?: boolean;
   onRequestCoreSwitch?: (nextCoreType: string) => void;
+  coreInstallStatus?: CoreInstallStatusDTO | null;
+  coreInstallActive?: boolean;
+  onOpenXrayInstall?: () => void;
+  onDismissCoreInstall?: () => void;
 }
 
 export function NodeDetailHeader({
   detail,
   coreSwitchPending = false,
   onRequestCoreSwitch,
+  coreInstallStatus = null,
+  coreInstallActive = false,
+  onOpenXrayInstall,
+  onDismissCoreInstall,
 }: NodeDetailHeaderProps) {
   const { t } = useI18n();
   const { node, mtls_cert, xray_status } = detail;
@@ -207,6 +222,10 @@ export function NodeDetailHeader({
           : 'muted';
   const agentDotLive = agent.status === 'online' || agent.status === 'pending';
   const installedCores = node.installed_cores ?? [];
+  const xrayInfo = resolveInstalledXrayInfo(node);
+  const showXrayInstallAction = currentCoreType === 'xray' && Boolean(onOpenXrayInstall);
+  const showHaproxySystemBadge = currentCoreType === 'haproxy';
+  const showBinaryStrip = installedCores.length > 0 || showXrayInstallAction || showHaproxySystemBadge;
 
   return (
     <div className="flex flex-col gap-3">
@@ -250,7 +269,7 @@ export function NodeDetailHeader({
                 aria-label={t('nodes.coreDriver.ariaLabel')}
                 size="sm"
                 value={currentCoreType}
-                disabled={coreSwitchPending}
+                disabled={coreSwitchPending || coreInstallActive}
                 onValueChange={(next) => {
                   if (next !== currentCoreType) {
                     onRequestCoreSwitch(next);
@@ -262,18 +281,66 @@ export function NodeDetailHeader({
           ) : null}
         </div>
 
-        {installedCores.length > 0 ? (
+        {showBinaryStrip ? (
           <div
             data-testid="node-installed-cores"
-            className="flex flex-wrap items-center gap-2 border-t border-line-divider pt-2.5"
+            className="flex flex-wrap items-center justify-between gap-2 border-t border-line-divider pt-2.5"
           >
-            <span className="type-meta text-fg-secondary">{t('nodes.installedCores.label')}</span>
-            {installedCores.map((core) => (
-              <InstalledCoreBadge key={core.type} core={core} />
-            ))}
+            <div className="flex flex-wrap items-center gap-2">
+              {installedCores.length > 0 ? (
+                <>
+                  <span className="type-meta text-fg-secondary">{t('nodes.installedCores.label')}</span>
+                  {installedCores.map((core) => (
+                    <InstalledCoreBadge key={core.type} core={core} />
+                  ))}
+                </>
+              ) : currentCoreType === 'xray' && xrayInfo.version ? (
+                <span
+                  data-testid="header-xray-version"
+                  className="type-mono-sm inline-flex items-center gap-1.5 rounded-full border border-series-teal/35 bg-teal-tint px-2 py-0.5 text-[0.75rem] text-series-teal"
+                >
+                  <CoreXray size={12} aria-hidden="true" />
+                  <span>
+                    {t('nodes.installedCores.installedWithVersion', {
+                      core: 'Xray',
+                      version: xrayInfo.version,
+                    })}
+                  </span>
+                </span>
+              ) : null}
+
+              {showHaproxySystemBadge ? (
+                <span data-testid="header-haproxy-system-package-badge">
+                  <StatusBadge
+                    tone="muted"
+                    size="sm"
+                    label={t('nodes.coreInstall.haproxySystemPackageShort')}
+                  />
+                </span>
+              ) : null}
+            </div>
+
+            {showXrayInstallAction && onOpenXrayInstall ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon={<Download size={14} />}
+                data-testid="header-xray-install-btn"
+                disabled={coreInstallActive || coreSwitchPending || !node.enabled}
+                onClick={onOpenXrayInstall}
+              >
+                {xrayInfo.state === 'not_installed'
+                  ? t('nodes.coreInstall.installXray')
+                  : t('nodes.coreInstall.upgradeReinstallXray')}
+              </Button>
+            ) : null}
           </div>
         ) : null}
       </div>
+
+      {coreInstallStatus && coreInstallStatus.state !== 'idle' ? (
+        <CoreInstallProgressBanner status={coreInstallStatus} onDismiss={onDismissCoreInstall} />
+      ) : null}
 
       {nodeNeedsAttention(node) ? (
         <InlineAlertBanner
