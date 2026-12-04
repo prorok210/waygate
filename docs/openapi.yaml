@@ -3475,14 +3475,18 @@ components:
             code: internal_error
             error: internal server error
     BadGateway:
-      description: Upstream agent, cluster reconcile, notification, or cloud provider operation failed.
+      description: Upstream agent, cluster reconcile, notification, or cloud provider operation failed. Authenticated `reconcile_failed` responses include sanitized diagnostics (`node_id`, `node_name`, `stage`, `reason`).
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
           example:
-            code: bad_gateway
-            error: upstream operation failed
+            code: reconcile_failed
+            error: "cluster reconcile failed on node exit-eu (restart): xray service restart failed: address already in use"
+            node_id: 2
+            node_name: exit-eu
+            stage: restart
+            reason: "xray service restart failed: address already in use"
     ServiceUnavailable:
       description: Runtime service/encryption key is not configured, or Argon2id concurrency semaphore is saturated (`service_busy`).
       headers:
@@ -3640,6 +3644,11 @@ components:
         - rolled_back
         - failed
 
+    ReconcileStage:
+      type: string
+      enum: ["validate", "apply", "restart", "rollback"]
+      description: Cluster reconciliation phase where a failure occurred.
+
     # -------------------------------------------------------------------------
     # Common Envelopes
     # -------------------------------------------------------------------------
@@ -3655,6 +3664,22 @@ components:
           type: string
           description: Sanitized human-readable error message.
           example: invalid JSON request body
+        node_id:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Optional failed node ID included in authenticated 502 `reconcile_failed` diagnostics.
+          example: 2
+        node_name:
+          type: string
+          description: Optional failed node name included in authenticated 502 `reconcile_failed` diagnostics.
+          example: exit-eu
+        stage:
+          $ref: "#/components/schemas/ReconcileStage"
+        reason:
+          type: string
+          description: Optional sanitized concise failure reason from the node agent or transport layer for authenticated 502 `reconcile_failed` responses.
+          example: "xray service restart failed: address already in use"
 
     OKResponse:
       type: object
@@ -6755,6 +6780,7 @@ components:
           type: integer
           minimum: 0
           maximum: 65535
+          description: "Public client entry port on hop 0 (`0` = default port, `443` publicly or HAProxy `default_listen_port`). On an Xray entry node with `behind_sni_mux=true`, both `0` and `443` route via local `sni_mux` (`127.0.0.1:<direct_port>` / `[::1]:<direct_port>` with `acceptProxyProtocol: true`) and share a single listener group while advertising port `443` in subscriptions; `entry_port == direct_port` (when not `0`/`443`) is rejected with `400 bad_request`, while other non-zero ports bind a dedicated public listener bypassing `sni_mux`."
           example: 443
         egress_mode:
           $ref: "#/components/schemas/ChainEgressMode"
@@ -6804,6 +6830,7 @@ components:
           type: integer
           minimum: 0
           maximum: 65535
+          description: "Public client entry port on hop 0 (`0` = default port, `443` publicly or HAProxy `default_listen_port`). On an Xray entry node with `behind_sni_mux=true`, both `0` and `443` route through `sni_mux` (`127.0.0.1:<direct_port>` / `[::1]:<direct_port>`, `acceptProxyProtocol: true`) and share one listener group; `entry_port == direct_port` (other than `0`/`443`) is rejected with `400 bad_request`, while other non-zero ports open a dedicated public listener bypassing `sni_mux`."
         egress_mode:
           $ref: "#/components/schemas/ChainEgressMode"
         gateway_id:
@@ -6834,6 +6861,7 @@ components:
           type: integer
           minimum: 0
           maximum: 65535
+          description: "Public client entry port on hop 0 (`0` = default port, `443` publicly or HAProxy `default_listen_port`). On an Xray entry node with `behind_sni_mux=true`, both `0` and `443` route through `sni_mux` (`127.0.0.1:<direct_port>` / `[::1]:<direct_port>`, `acceptProxyProtocol: true`) and share one listener group; `entry_port == direct_port` (other than `0`/`443`) is rejected with `400 bad_request`, while other non-zero ports open a dedicated public listener bypassing `sni_mux`."
         egress_mode:
           $ref: "#/components/schemas/ChainEgressMode"
         gateway_id:

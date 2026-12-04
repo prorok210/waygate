@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"net/netip"
 	"strings"
 	"time"
@@ -321,6 +322,9 @@ type Config struct {
 	// LatestNodeSnapshot is an optional live snapshot lookup (wired to metrics.Collector.LatestSnapshot)
 	// used by GET /api/v1/metrics/summary to include transit_degraded and transit_detail.
 	LatestNodeSnapshot func(nodeID int64) (metrics.NodeSnapshot, bool)
+
+	// Logger optionally receives structured server error/warning logs; defaults to slog.Default().
+	Logger *slog.Logger
 
 	Now func() time.Time
 }
