@@ -61,7 +61,7 @@
 1. **Purpose & Mental Model**
    Verify control-plane reachability (`GET /api/v1/health`) and existing session validity (`GET /api/v1/auth/me`) during cold app startup before rendering either `S01 · Sign In` or `S03 · Cluster Overview`, preventing authenticated chrome from flashing to unauthenticated visitors.
 2. **Primary User & Auth Context**
-   Cold-load visitor on `admin_listen` (`127.0.0.1:8090` or private `wg0` proxy) before auth resolution completes. Preserves deep-link target (`returnUrl`) in memory.
+   Cold-load visitor on `admin_listen` (default `127.0.0.1:8090`, or configured bind / reverse proxy) before auth resolution completes. Preserves deep-link target (`returnUrl`) in memory.
 3. **Layout & Information Hierarchy**
    - **Desktop (`1440×900`):** Deep obsidian `#07070A` canvas with subtle `--bg-canvas-glow`. Centered stacked brand lockup (`W-Ribbon` `64px` + `Space Grotesk` `waygate`), thin gradient progress bar (`220px × 3px`), two-phase boot status (`"Connecting to control plane…"` → `"Verifying session…"` in `Quicksand` `#A0A4B8`), and subtle bottom version/health status pill (`<health.version> · embedded`) populated dynamically from `GET /api/v1/health`.
    - **Tablet (`1024×768`) & Mobile (`390×844`):** Identical centered stacked lockup, `200px` progress bar, and `>= 44×44px` `Retry` CTA on error.
@@ -90,7 +90,7 @@
 1. **Purpose & Mental Model**
    Provide a fast, distraction-free, hardened authentication gate into the isolated Admin Console (`admin_listen`) with transparent rate-limit or Argon2id saturation feedback.
 2. **Primary User & Auth Context**
-   Unauthenticated operator on `admin_listen` (`127.0.0.1:8090` or private `wg0` proxy). Entered from `S00` when `GET /api/v1/auth/me` returns `401` (preserving intended `returnUrl`).
+   Unauthenticated operator on `admin_listen` (default `127.0.0.1:8090`, or configured bind / reverse proxy). Entered from `S00` when `GET /api/v1/auth/me` returns `401` (preserving intended `returnUrl`).
 3. **Layout & Information Hierarchy**
    - **Desktop (`1440×900`):** Centered single-column obsidian bento auth card (`420px` wide, `20px` radius, `--bg-surface` `#111118`, `1px` `--border-hero-gradient` rim, `32px` padding) on `--bg-canvas` `#07070A` with `--bg-canvas-glow`. Top: horizontal `waygate` brand lockup + `Control Plane Console` subtitle + `admin.example.com` pill. Body: `Username` input (`#0D0D14` `12px` well), `Password` `SecretInput`, `InlineAlertBanner` slot, and full-width `Sign In` `Button/Primary`.
    - **Tablet (`1024×768`):** Identical centered `420px` bento card with `48px` vertical breathing room.
@@ -244,7 +244,7 @@
    - `POST /api/v1/nodes` (`createNodeRequest`) → `NodeDTO` (`201`)
    - `PATCH /api/v1/nodes/{id}`, `DELETE /api/v1/nodes/{id}`, `POST /api/v1/nodes/{id}/sync`, `POST /api/v1/nodes/{id}/restart`.
 8. **Supported Interaction States**
-   - Empty state (`0` nodes or `0` matching filter, `09 §3`); `400` SSRF rejection on public `agent_addr` (`09 §7`); `400` secret key name in `*_provider_meta` (`09 §7`); `409` delete blocked if referenced by chain hop (`09 §6`); `409` disable blocked if breaks enabled chain (`09 §6`); `client_transport` extended-transport guidance (`09 §7`).
+   - Empty state (`0` nodes or `0` matching filter, `09 §3`); `400` validation rejection on scheme-prefixed, wildcard, link-local, multicast, or obfuscated `agent_addr` (`09 §7`); `400` secret key name in `*_provider_meta` (`09 §7`); `409` delete blocked if referenced by chain hop (`09 §6`); `409` disable blocked if breaks enabled chain (`09 §6`); `client_transport` extended-transport guidance (`09 §7`).
 9. **FigCraft Frame Blueprint**
    - **Desktop (`1440×900`):** Composed from shared `DataTable` + `SubHeaderStrip` kit.
    - **Responsive Mobile (`390×844`):** `S04 · Nodes (Mobile 390×844)` (Page `4131`).
@@ -823,10 +823,10 @@
 
 ## `P01` — Public Subscription Portal (`/<sub_prefix>/<sub_token>`) *(Server-Rendered — Outside SPA)*
 
-> **Implementation Scope Boundary:** `P01` is **server-rendered directly by `waygated`** (`internal/sub/handler.go` and `internal/sub/html.go` using Go `html/template` + embedded CSS/JS) on the isolated `sub_listen` server (`127.0.0.1:8091`). **It is NOT part of `web/` SPA routes.** Admin Settings (`S17?tab=sub-page`) previews it via `POST /api/v1/settings/subscription-page/preview` inside `<iframe sandbox="">`.
+> **Implementation Scope Boundary:** `P01` is **server-rendered directly by `waygated`** (`internal/sub/handler.go` and `internal/sub/html.go` using Go `html/template` + embedded CSS/JS) on the isolated `sub_listen` server (default `127.0.0.1:8091`). **It is NOT part of `web/` SPA routes.** Admin Settings (`S17?tab=sub-page`) previews it via `POST /api/v1/settings/subscription-page/preview` inside `<iframe sandbox="">`.
 
 1. **Purpose & Mental Model**
-   Provide VPN end-users with a standalone, zero-admin-overlap public landing page on the isolated `sub_listen` listener (`127.0.0.1:8091`) where they can verify their quota/expiry status, copy their subscription link, scan a `#FFFFFF`-backed QR code, and launch one-tap import deep links for supported client apps.
+   Provide VPN end-users with a standalone, zero-admin-overlap public landing page on the isolated `sub_listen` listener (default `127.0.0.1:8091`) where they can verify their quota/expiry status, copy their subscription link, scan a `#FFFFFF`-backed QR code, and launch one-tap import deep links for supported client apps.
 2. **Primary User & Auth Context**
    Public end-user holding a valid `sub_token` on `sub_listen` (`?format=html`, default for browsers sending `Accept: text/html`). Completely isolated from `admin_listen` (`/api/*` does not exist here; strict CSP `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, zero external scripts/fonts/styles).
 3. **Layout & Information Hierarchy**

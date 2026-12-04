@@ -11,16 +11,16 @@
 1. **`waygated`** (Control Plane, работает на одном из узлов или выделенном `cp`-хосте; цель по RAM: 25–45 МБ):
    - встроенная БД **SQLite WAL** (`modernc.org/sqlite`, без CGO) + версионированные SQL-миграции (`0001_init.sql`, `0002_node_transit_transport.sql`);
    - два физически разделённых HTTP-сервера:
-     - **Admin/UI HTTP (`admin_listen`, по умолчанию `127.0.0.1:8090`):** REST API `/api/v1/*` + встроенный TypeScript SPA (`web/dist`);
-     - **Subscription HTTP (`sub_listen`, по умолчанию `127.0.0.1:8091`):** строго read-only выдача подписок по настраиваемому префиксу `sub_prefix` (может проксироваться через reverse proxy / SNI-мультиплексор на `:443`);
-   - mTLS-клиент к `waygate-agent` по WireGuard `wg0` / loopback;
+     - **Admin/UI HTTP (`admin_listen`, по умолчанию `127.0.0.1:8090`):** REST API `/api/v1/*` + встроенный TypeScript SPA (`web/dist`), допускает явную настройку на `:port`, `0.0.0.0:port`, `[::]:port` или любой валидный приватный/публичный IP;
+     - **Subscription HTTP (`sub_listen`, по умолчанию `127.0.0.1:8091`):** строго read-only выдача подписок по настраиваемому префиксу `sub_prefix` (может проксироваться через reverse proxy / SNI-мультиплексор на `:443` или биндиться на явный IP/wildcard, отличный от `admin_listen`);
+   - mTLS-клиент к `waygate-agent` (по WireGuard `wg0`, loopback, публичному IP или DNS-имени с проверкой SAN сертификата);
    - генератор Xray-конфигов для универсальных узлов и многозвенных цепочек (`1..4` хопа по `ipv4` / `ipv6` / `wg0`, `sni_mux`, `self_steal` и `external` SNI);
    - планировщик опроса системных метрик и трафика + движок алертов → Telegram-бот;
    - менеджер внешних шлюзов (`external_gateways`): парсер URI/WireGuard, изолированная проба через агент и сборка Xray outbound для цепочек;
    - менеджер IP и провайдеров (мониторинг здоровья IPv4/IPv6 + универсальная замена + встроенные `vm`/`dns`-адаптеры и внешние JSON-over-stdio плагины из `providers_dir`, см. [`docs/PROVIDER_PLUGINS.md`](PROVIDER_PLUGINS.md) и [`cmd/waygate-provider-example`](../cmd/waygate-provider-example/main.go)).
 
 2. **`waygate-agent`** (Node Agent, работает на каждом управляемом узле `--role node`; цель по RAM: 10–15 МБ):
-   - mTLS HTTP/JSON-сервер строго на `wg0` / `127.0.0.1` (по умолчанию порт `9223`);
+   - mTLS HTTP/JSON-сервер (по умолчанию `127.0.0.1:9223`; допускает `:port`, `0.0.0.0:port`, `[::]:port` и любые валидные приватные/публичные IP);
    - мультикорная абстракция `CoreManager` (`core_type`: `xray` по умолчанию или `haproxy` для L4 SNI/TCP passthrough-ретрансляторов) с опциональными интерфейсами `LiveUserSyncer` и `TrafficCollector`:
      - **`XrayManager` (`core_type: "xray"`):** запись конфига во временный `0600`/`0640`-файл → валидация `xray run -test -c <tmp>` → атомарная замена + restart → gRPC readiness-проверка → автоматический откат на `xray-last-good.json` (или `last-good.json`, если `xray_last_good_path` не задан) при сбое; live-управление пользователями и чтение счётчиков трафика через локальный **Xray gRPC API** (`127.0.0.1:10085`, `HandlerService` + `StatsService`);
      - **`HAProxyManager` (`core_type: "haproxy"`):** dry-run валидация кандидата в `0600` временном файле (`haproxy -c -f <tmp>`, обязательное удаление temp-файла) → отказ от symlinks → бэкап текущего конфига в `last-good.cfg` → атомарная запись `/etc/haproxy/haproxy.cfg` с правами `0640` → плавный `systemctl reload <service>` (когда `haproxy.service` активен, иначе `systemctl restart <service>`) → немедленный откат на `last-good.cfg` + reload/restart при сбое; инспекция версии (`haproxy -v`), `systemctl is-active` и `InvocationID`/`MainPID` для детекта внешних рестартов;
@@ -42,31 +42,31 @@
                                               ├─ gateway (external_gateways)
                                               └─ blackhole (blocked, not published)
 
-  WireGuard wg0 (management plane only):
-  waygated ◄── mTLS (:9223) ──► waygate-agent ◄── gRPC (127.0.0.1:10085) ──► xray
-  Operator ◄── SSH tunnel / wg0 ──► waygated Admin UI (127.0.0.1:8090)
+  Management plane (mTLS / HTTP):
+  waygated ◄── mTLS (:9223, wg0 / IP / DNS) ──► waygate-agent ◄── gRPC (127.0.0.1:10085, loopback only) ──► xray
+  Operator ◄── SSH tunnel / wg0 / reverse proxy ──► waygated Admin UI (default 127.0.0.1:8090)
 ```
 
 ---
 
 ## 2. Безопасность и аутентификация
 
-### 2.1. Admin/UI доступ (`127.0.0.1:8090` / `wg0`)
+### 2.1. Admin/UI доступ (по умолчанию `127.0.0.1:8090`)
 - **Пароли:** Argon2id (`time=3, memory=64 MiB, threads=2, keyLen=32`, криптостойкая 16-байтная соль). Никаких паролей по умолчанию — первичная учётная запись создаётся явной CLI-командой `waygated admin init` (или `waygated admin reset-password`).
-- **Сессии:** случайный 32-байтный токен в `HttpOnly; SameSite=Strict; Path=/` cookie (`Secure` при HTTPS/proxy-заголовке); в SQLite хранится только `SHA-256(token)` + `expires_at` + `last_seen_at` + `user_agent`.
+- **Сессии:** случайный 32-байтный токен в `HttpOnly; SameSite=Strict; Path=/` cookie (`Secure` при прямом HTTPS или при `trust_proxy_client: true` от пира из `trusted_proxies`, по умолчанию `["127.0.0.0/8", "::1/128"]`, с `X-Forwarded-Proto: https`); в SQLite хранится только `SHA-256(token)` + `expires_at` + `last_seen_at` + `user_agent`.
 - **CSRF:** обязательная проверка `Origin`/`Sec-Fetch-Site` + заголовок `X-Waygate-CSRF` (double-submit cookie или per-session token) на всех небезопасных HTTP-методах (`POST`, `PUT`, `PATCH`, `DELETE`).
 - **Rate-limiting:** token-bucket / sliding-window лимит на `/api/v1/auth/login` и `/api/v1/auth/totp` (защита от перебора).
 - **TOTP 2FA (RFC 6238):** опциональная активация в UI (секрет шифруется локальным master-ключом в БД, показ QR + одноразовые recovery-коды).
 - **Аудит-лог:** все мутирующие действия (логин, создание/изменение/удаление пользователя, управление шлюзами и цепочками, смена IP, правка алертов) пишутся в `audit_log` без секретных значений.
 
 ### 2.2. mTLS между `waygated` и `waygate-agent`
-- `waygated pki init` генерирует внутренний ECDSA P-256 CA (`0600`) и клиентский сертификат для `waygated`; `waygated pki issue-node` и `waygated pki rotate-node` выпускают/перевыпускают per-node сертификаты для каждого `waygate-agent` (SAN: IP на `wg0`/loopback и/или DNS-имя узла), а `waygated pki status` проверяет сроки и SAN.
+- `waygated pki init` генерирует внутренний ECDSA P-256 CA (`0600`) и клиентский сертификат для `waygated`; `waygated pki issue-node` и `waygated pki rotate-node` выпускают/перевыпускают per-node сертификаты для каждого `waygate-agent` (SAN: приватный/публичный IP и/или DNS-имя узла), а `waygated pki status` проверяет сроки и SAN.
 - По `SIGHUP` и `waygated`, и `waygate-agent` выполняют горячую перезагрузку mTLS-сертификатов и CA без остановки слушателей.
 - Агент принимает соединения строго с `tls.RequireAndVerifyClientCert`, проверяет CN/SAN клиента (`waygated`) и TLS 1.3 only.
 - Конфиги и секретные ключи хранятся с правами `0600` (либо `0640` в каталоге `0750` для Xray-конфига при `xray_group_readable: true` и для `/etc/haproxy/haproxy.cfg` на HAProxy-узлах) в каталогах `0700`/`0750`; отказ следовать symlinks при чтении/записи.
 - **Systemd и узкое polkit-правило для `xray.service` и `haproxy.service`:** при сохранении полного hardening юнита `waygate-agent.service` (`NoNewPrivileges=yes`, `RestrictSUIDSGID=yes`, без `sudo`) агенту выдаётся узкое правило Polkit на `org.freedesktop.systemd1.manage-units`, разрешающее `subject.user == "waygate-agent"` выполнять только `start`, `restart`, `reload` исключительно для юнитов `xray.service` и `haproxy.service`. Для HAProxy-узлов конфигурация systemd также обеспечивает запись в `/etc/haproxy` (`0750`, файл `haproxy.cfg` `0640`) через `ReadWritePaths=/etc/haproxy /var/lib/waygate-agent` и групповой доступ (`haproxy`).
 
-### 2.3. Изоляция Subscription Listener (`127.0.0.1:8091`)
+### 2.3. Изоляция Subscription Listener (по умолчанию `127.0.0.1:8091`)
 - На этом порту зарегистрированы **только** `GET`/`HEAD /<prefix>/<sub_token>` (где `<prefix>` задаётся настройкой `sub_prefix`) и `GET`/`HEAD /healthz`.
 - `sub_token` — криптостойкий 128-битный URL-safe идентификатор (отдельный от VLESS UUID, можно перевыпускать независимо).
 - Задействован per-IP rate-limiting (с учётом `trust_proxy_client` от доверенных CIDR `trusted_proxies`, по умолчанию `["127.0.0.0/8", "::1/128"]`), запрещены любые мутации и доступ к админским данным; утечка стека/ошибок отключена.

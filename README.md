@@ -13,8 +13,8 @@
 
 - **Минимальные требования к ресурсам:** два статических бинарника (`waygated` и `waygate-agent`), SQLite WAL и нативный `xray` — без контейнерных оркестраторов и внешних СУБД в рантайме.
 - **Безопасность по умолчанию:**
-  - взаимный mTLS (TLS 1.3) между `waygated` и `waygate-agent` строго по приватному оверлею (`wg0`) или loopback;
-  - изолированный Admin/UI listener (`127.0.0.1` / `wg0`) с Argon2id, `HttpOnly`/`SameSite=Strict` сессиями, ротацией сессий при смене TOTP, CSRF-защитой (`Origin`/`Sec-Fetch-Site` + `X-Waygate-CSRF`), rate-limiting и TOTP 2FA;
+  - взаимный mTLS (TLS 1.3) между `waygated` и `waygate-agent` с проверкой SAN сертификата (по умолчанию `127.0.0.1:9223`; поддерживаются приватный оверлей `wg0`, loopback, публичные IP и DNS-имена);
+  - изолированный Admin/UI listener (по умолчанию `127.0.0.1:8090`, допускает явную настройку bind-адреса и `trusted_proxies`) с Argon2id, `HttpOnly`/`SameSite=Strict` сессиями, ротацией сессий при смене TOTP, CSRF-защитой (`Origin`/`Sec-Fetch-Site` + `X-Waygate-CSRF`), rate-limiting и TOTP 2FA;
   - отдельный read-only Subscription listener без админских маршрутов;
   - fail-closed валидация Xray-конфигов (`xray run -test`) с автооткатом на агенте, защита от SSRF/DNS-rebinding для внешних провайдеров и Telegram-интеграции, отказ следовать symlinks и строгие права `0700`/`0600` для секретов и БД.
 - **Единая консоль эксплуатации (EN / RU):**
@@ -76,7 +76,7 @@ systemctl reload waygated
 
 ```sh
 waygate-agent version
-waygate-agent serve [--config <path>] [--listen <ip:port>] [--role node] \
+waygate-agent serve [--config <path>] [--listen <ip:port|:port>] [--role node] \
   --ca-cert <path> --cert <path> --key <path> \
   [--allowed-client-cn waygated] [--xray-config /etc/xray/config.json] \
   [--xray-last-good <path>] [--xray-group-readable] \
@@ -87,8 +87,8 @@ waygate-agent serve [--config <path>] [--listen <ip:port>] [--role node] \
 
 - Приоритет настроек агента: CLI-флаги > переменные `WAYGATE_AGENT_*` > JSON-файл (`--config` или `WAYGATE_AGENT_CONFIG`).
 - `--role` (`role`) принимает только `node` (по умолчанию `node`).
-- `listen_addr` принимает только loopback или приватный оверлей (RFC 1918 / ULA, по умолчанию `127.0.0.1:9223`).
-- `xray_grpc_addr` принимает только loopback (по умолчанию `127.0.0.1:10085`).
+- `listen_addr` по умолчанию `127.0.0.1:9223`; допускает `:port`, `0.0.0.0:port`, `[::]:port` и любые валидные приватные/публичные литеральные IPv4/IPv6 (хостнеймы, link-local, multicast, zoned-адреса и невалидные порты отклоняются; канал защищён строгим TLS 1.3 mTLS).
+- `xray_grpc_addr` принимает только loopback (по умолчанию `127.0.0.1:10085`, так как у Xray gRPC нет встроенной аутентификации).
 - `--xray-group-readable` (`xray_group_readable`) разрешает права `0750`/`0640` для каталога и файлов конфигурации Xray при разделении привилегий `root:xray` (по умолчанию `0700`/`0600`).
 - По сигналу `SIGHUP` агент горячо перезагружает серверные mTLS-сертификаты и CA.
 
@@ -125,6 +125,10 @@ waygate-agent serve [--config <path>] [--listen <ip:port>] [--role node] \
   "session_ttl_hours": 24,
   "secure_cookies": "auto",
   "trust_proxy_client": false,
+  "trusted_proxies": [
+    "127.0.0.0/8",
+    "::1/128"
+  ],
   "telegram": {
     "enabled": false,
     "bot_token_file": "/etc/waygate/telegram.token",
@@ -136,10 +140,10 @@ waygate-agent serve [--config <path>] [--listen <ip:port>] [--role node] \
 
 Ключевые ограничения:
 - Если `db_path`, `master_key_path` и `pki_dir` не указаны явно, используются пути по умолчанию внутри `data_dir` (`waygate.db`, `master.key`, `pki/`).
-- `admin_listen` и `sub_listen` должны быть различны и привязаны к loopback или RFC 1918 / ULA.
+- `admin_listen` (по умолчанию `127.0.0.1:8090`) и `sub_listen` (по умолчанию `127.0.0.1:8091`) должны быть различны и не пересекаться по порту/wildcard; допускаются `:port`, `0.0.0.0:port`, `[::]:port` и любые валидные приватные/публичные литеральные IPv4/IPv6.
 - `metrics_interval_sec`: `5..300`; `agent_timeout_sec`: `1..60` и `<= metrics_interval_sec`.
 - `secure_cookies`: `auto`, `always` или `never`.
-- `trust_proxy_client`: при `true` доверяет заголовкам `X-Real-IP` / `X-Forwarded-For` и `X-Forwarded-Proto` только от loopback-подключений.
+- `trust_proxy_client` и `trusted_proxies` (`WAYGATE_TRUSTED_PROXIES`, по умолчанию `["127.0.0.0/8", "::1/128"]`): при `trust_proxy_client: true` доверяет заголовкам `X-Real-IP` / `X-Forwarded-For` и `X-Forwarded-Proto` только от пиров из указанных канонических CIDR (поддерживаются multi-hop цепочки прокси; `/0` и неканонические CIDR с host-битами отклоняются fail-closed; явный пустой `[]` отключает доверие ко всем прокси).
 - `providers_dir` (`WAYGATE_PROVIDERS_DIR`): необязательный каталог внешних VM- и DNS-провайдеров; при запуске `waygated` проверяет отсутствие symlinks и небезопасных прав (каталог и плагины не должны быть world-writable, например `0755`), опрашивает исполняемые плагины по JSON-over-stdio (`protocol_version: 1`) и динамически публикует их в разделе **IP & Providers** и мастере ротации (секреты передаются только через `stdin`). Подробнее — в [`docs/PROVIDER_PLUGINS.md`](docs/PROVIDER_PLUGINS.md) и эталонном примере [`cmd/waygate-provider-example`](cmd/waygate-provider-example/main.go).
 
 ### `waygate-agent` (JSON + `WAYGATE_AGENT_*`)

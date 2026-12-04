@@ -33,11 +33,11 @@
 3. **`w1-sub-formats`** — `internal/sub/**` *(выполнено)*
    - Генератор подписок: `VLESS base64` (+ `Subscription-Userinfo`, `Profile-Title`, `Profile-Update-Interval`), `sing-box` JSON (с авто-fallback в `vless` для XHTTP и заголовком `X-Waygate-Format-Warning` при явном `?format=singbox`), `Clash / Mihomo` YAML, `json` и настраиваемая HTML-страница (`sub_page_template_file`, встроенный SVG QR-код и кнопки импорта без внешних ресурсов).
    - Автоопределение формата по `User-Agent` / `Accept` + явный `?format=...`, обработка статусов (`disabled`, `expired`, `limited`).
-   - Изолированный HTTP handler для Subscription listener (`127.0.0.1:8091`, zero admin routes, `GET`/`HEAD`, per-IP rate limit).
+   - Изолированный HTTP handler для Subscription listener (по умолчанию `127.0.0.1:8091`, zero admin routes, `GET`/`HEAD`, per-IP rate limit с поддержкой `trusted_proxies`).
    - Unit-тесты всех форматов и security-границ.
 
 4. **`w1-agent`** — `internal/agent/**`, `cmd/waygate-agent/**` *(выполнено)*
-   - mTLS HTTP-сервер на `wg0`/loopback (TLS 1.3, `RequireAndVerifyClientCert`, `--role node` после `#120`).
+   - mTLS HTTP-сервер (TLS 1.3, `RequireAndVerifyClientCert`, по умолчанию `127.0.0.1:9223`, настраиваемый bind-адрес, `--role node` после `#120`).
    - Менеджер `xray`: `xray run -test`, атомарная подмена конфига, автооткат на `xray-last-good.json` (fallback `last-good.json`, если `xray_last_good_path` не задан), клиент к Xray gRPC (`HandlerService` live add/remove users + `StatsService` трафик) с mockable интерфейсом для unit-тестов.
    - Сборщик системных метрик из `/proc` и `/sys` (CPU %, RAM, Net Rx/Tx, Disk, LoadAvg, Uptime) с unit-тестами на фикстурах `/proc`.
    - On-demand upstream prober и межузловой transit prober (`POST /agent/v1/probe/transit`) в изолированном режиме.
@@ -57,7 +57,7 @@
 1. **`w2-auth-api`** — `internal/auth/**`, `internal/server/**`, `docs/openapi.yaml` *(выполнено)*
    - Argon2id пароли, сессии в SQLite (SHA-256 токены, `HttpOnly`/`SameSite=Strict`), CSRF-защита, rate-limiter логина, TOTP 2FA (RFC 6238 + recovery-коды), управление администраторами, runtime `app_settings`, аудит-лог.
    - Полный Admin REST API `/api/v1/*` (56 путей в `docs/openapi.yaml` после `#120` с контрактными тестами `kin-openapi` и проверкой типов `openapi-typescript`).
-   - Интеграция `web.DistFS` (`go:embed`) на Admin listener (`127.0.0.1:8090`).
+   - Интеграция `web.DistFS` (`go:embed`) на Admin listener (по умолчанию `127.0.0.1:8090`).
 
 2. **`w2-metrics-notify`** — `internal/metrics/**`, `internal/notify/**` *(выполнено)*
    - Фоновый коллектор системных метрик с агентов в `metric_samples` + retention cleanup.

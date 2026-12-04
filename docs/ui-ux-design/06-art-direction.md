@@ -10,7 +10,7 @@
 ## 1. Design Tension & Domain Character
 
 ### 1.1 What Makes `waygate` Unique
-`waygate` is not a general-purpose cloud SaaS dashboard or a consumer VPN marketing portal. It is a **self-contained, single-binary VPN cluster control plane** (`waygated`) paired with privileged mTLS host agents (`waygate-agent`) running over WireGuard or loopback (`:9223`) with SQLite (WAL) persistence and zero server-side runtime dependencies (no Node.js, Docker, PostgreSQL, or Redis).
+`waygate` is not a general-purpose cloud SaaS dashboard or a consumer VPN marketing portal. It is a **self-contained, single-binary VPN cluster control plane** (`waygated`) paired with privileged mTLS host agents (`waygate-agent`, default `127.0.0.1:9223`, configurable over WireGuard, loopback, or public IP/DNS with strict mTLS SAN verification) with SQLite (WAL) persistence and zero server-side runtime dependencies (no Node.js, Docker, PostgreSQL, or Redis).
 
 Every visual choice must serve the actual mechanics operators inspect and mutate:
 - **Multi-core & Multi-hop Routing (`1..16` hops):** Operators compose ordered chains across `xray` (VLESS+REALITY/XHTTP/Vision/WS/gRPC/HTTPUpgrade client termination + `dialerProxy` transit) and `haproxy` (TCP/SNI passthrough relays) terminating in `direct`, `gateway` (VLESS/VMess/Trojan/SS/SOCKS/HTTP/WireGuard), or `blackhole` egress, and verify them with **stepwise hop-by-hop probes** (`POST /api/v1/chains/{id}/probe`).
@@ -18,7 +18,7 @@ Every visual choice must serve the actual mechanics operators inspect and mutate
 - **Cryptographic & Secret-Sensitive Surfaces:** X25519 REALITY keypairs, AES-256-GCM encrypted node/gateway/provider secrets (`[REDACTED]` unless `reveal_secrets=true`), mTLS certificate expiry countdowns, and TOTP 2FA / step-up password resets.
 - **Raw Config Diffs & Dry-Run Validation:** Operators inspect and edit `managed`, `template`, and `raw` configs (JSON for Xray, HAProxy config text for HAProxy) and compare `rendered_hash` vs `deployed_hash` against live agent state.
 - **Fail-Closed Staged IP Rotation:** A 5-step audited state machine (`planned → gated → cutting_over → verifying → completed` with explicit `rollback` transitions from `gated`/`cutting_over`/`verifying`/`failed`) where partial failure can drop user traffic if state and recovery paths are ambiguous.
-- **Isolated Listener Boundary:** The Admin UI (`:8090`, loopback/`wg0` only) is strictly separated from the public Subscription Listener (`:8091`, serving `vless`, `singbox`, `clash`, `xray`, `html`, `json`). The admin console therefore optimizes exclusively for **authenticated operators** (single flat admin role), while public client aesthetics remain scoped to `SubscriptionPageSettingsDTO`.
+- **Isolated Listener Boundary:** The Admin UI (`admin_listen`, default `127.0.0.1:8090`, distinct from `sub_listen`) is strictly separated from the public Subscription Listener (`sub_listen`, default `127.0.0.1:8091`, serving `vless`, `singbox`, `clash`, `xray`, `html`, `json`). The admin console therefore optimizes exclusively for **authenticated operators** (single flat admin role), while public client aesthetics remain scoped to `SubscriptionPageSettingsDTO`.
 
 ### 1.2 Core Design Tensions
 1. **Extreme Identifier Density vs. Visual Calm:** Screens routinely display IPv4/IPv6/wg0 addresses, ports, UUIDs, SHA hashes, RTT latencies, byte quotas, and cron-like reset windows side by side. Without disciplined typographic alignment and quiet structural borders, tables turn into visual static.
