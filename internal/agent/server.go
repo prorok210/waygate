@@ -84,6 +84,10 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		if lerr := xm.ConfigureLiveTelemetry(cfg.GRPCClient, cfg.UserSyncer); lerr != nil {
 			return nil, fmt.Errorf("%w: %w", ErrInvalidServerConfig, lerr)
 		}
+	} else if ctrl, ok := coreMgr.(*CoreController); ok && (cfg.GRPCClient != nil || cfg.UserSyncer != nil) {
+		if lerr := ctrl.ConfigureLiveTelemetry(cfg.GRPCClient, cfg.UserSyncer); lerr != nil {
+			return nil, fmt.Errorf("%w: %w", ErrInvalidServerConfig, lerr)
+		}
 	}
 	prober, err := initServerProber(cfg)
 	if err != nil {
@@ -254,6 +258,25 @@ func (s *Server) newHTTPServer() *http.Server {
 }
 
 func (s *Server) buildHandler() http.Handler {
+	type routeSpec struct {
+		method  string
+		handler http.HandlerFunc
+	}
+	routes := map[string]routeSpec{
+		proto.PathHealth:        {http.MethodGet, s.handleHealth},
+		proto.PathMetrics:       {http.MethodGet, s.handleMetrics},
+		proto.PathHostInfo:      {http.MethodGet, s.handleHostInfo},
+		proto.PathCoreValidate:  {http.MethodPost, s.handleValidateCoreConfig},
+		proto.PathCoreRestart:   {http.MethodPost, s.handleRestartCore},
+		proto.PathCoreActivate:  {http.MethodPost, s.handleActivateCore},
+		proto.PathCoreStop:      {http.MethodPost, s.handleStopCore},
+		proto.PathXrayConfig:    {http.MethodPut, s.handleApplyXrayConfig},
+		proto.PathXrayUsersSync: {http.MethodPost, s.handleSyncUsers},
+		proto.PathProbeUpstream: {http.MethodPost, s.handleProbeUpstream},
+		proto.PathProbeTransit:  {http.MethodPost, s.handleProbeTransit},
+		proto.PathXrayRestart:   {http.MethodPost, s.handleRestartXray},
+	}
+
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if rec := recover(); rec != nil {
@@ -261,32 +284,15 @@ func (s *Server) buildHandler() http.Handler {
 			}
 		}()
 
-		switch r.URL.Path {
-		case proto.PathHealth:
-			dispatchMethod(w, r, http.MethodGet, s.handleHealth)
-		case proto.PathMetrics:
-			dispatchMethod(w, r, http.MethodGet, s.handleMetrics)
-		case proto.PathHostInfo:
-			dispatchMethod(w, r, http.MethodGet, s.handleHostInfo)
-		case proto.PathCoreConfig:
+		if r.URL.Path == proto.PathCoreConfig {
 			s.dispatchCoreConfig(w, r)
-		case proto.PathCoreValidate:
-			dispatchMethod(w, r, http.MethodPost, s.handleValidateCoreConfig)
-		case proto.PathCoreRestart:
-			dispatchMethod(w, r, http.MethodPost, s.handleRestartCore)
-		case proto.PathXrayConfig:
-			dispatchMethod(w, r, http.MethodPut, s.handleApplyXrayConfig)
-		case proto.PathXrayUsersSync:
-			dispatchMethod(w, r, http.MethodPost, s.handleSyncUsers)
-		case proto.PathProbeUpstream:
-			dispatchMethod(w, r, http.MethodPost, s.handleProbeUpstream)
-		case proto.PathProbeTransit:
-			dispatchMethod(w, r, http.MethodPost, s.handleProbeTransit)
-		case proto.PathXrayRestart:
-			dispatchMethod(w, r, http.MethodPost, s.handleRestartXray)
-		default:
-			proto.WriteError(w, http.StatusNotFound, "not_found", "endpoint not found")
+			return
 		}
+		if spec, ok := routes[r.URL.Path]; ok {
+			dispatchMethod(w, r, spec.method, spec.handler)
+			return
+		}
+		proto.WriteError(w, http.StatusNotFound, "not_found", "endpoint not found")
 	})
 }
 
@@ -309,13 +315,24 @@ func dispatchMethod(w http.ResponseWriter, r *http.Request, allow string, h http
 	h(w, r)
 }
 
+func (s *Server) enrichCapabilities(caps proto.CoreCapabilities) proto.CoreCapabilities {
+	caps.SupportsTransitProbe = s.transitProber != nil
+	caps.SupportsUpstreamProbe = s.prober != nil && s.prober.Available()
+	_, hasCtrl := s.core.(CoreLifecycleController)
+	caps.SupportsCoreSwitch = hasCtrl
+	return caps
+}
+
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	status := s.core.Status(r.Context())
-	caps := status.Capabilities
-	if caps == nil {
-		c := s.core.Capabilities()
-		caps = &c
+	var caps proto.CoreCapabilities
+	if status.Capabilities != nil {
+		caps = *status.Capabilities
+	} else {
+		caps = s.core.Capabilities()
 	}
+	caps = s.enrichCapabilities(caps)
+
 	uptime := int64(s.clock().Sub(s.startedAt).Seconds())
 	if uptime < 0 {
 		uptime = 0
@@ -329,11 +346,15 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		CoreType:       status.CoreType,
 		CoreVersion:    status.CoreVersion,
 		CoreRunning:    status.CoreRunning,
-		Capabilities:   caps,
+		CoreConfigured: status.CoreType != "" && status.CoreType != CoreTypeNone,
+		Capabilities:   &caps,
 		ConfigHash:     status.ConfigHash,
 		UptimeSec:      uptime,
 		ActiveInbounds: activeInbounds,
 		Role:           s.role,
+	}
+	if ctrl, ok := s.core.(CoreLifecycleController); ok {
+		resp.InstalledCores = ctrl.InstalledCores(r.Context())
 	}
 	if status.CoreType == CoreTypeXray {
 		resp.XrayVersion = status.CoreVersion
@@ -357,7 +378,7 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 
 	collector, ok := s.core.(TrafficCollector)
 	if !ok {
-		s.writeEmptyTrafficMetrics(w, sys)
+		s.writeEmptyTrafficMetrics(w, sys, "")
 		return
 	}
 
@@ -366,8 +387,9 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 
 	tm, terr := collector.CollectTraffic(r.Context())
 	if terr != nil {
-		s.errorLog.Printf("metrics: traffic collect failed: %s", SanitizeError(terr))
-		proto.WriteError(w, http.StatusBadGateway, "xray_grpc_error", "failed to query xray traffic stats")
+		sanitized := SanitizeError(terr)
+		s.errorLog.Printf("metrics: traffic collect failed: %s", sanitized)
+		s.writeEmptyTrafficMetrics(w, sys, sanitized)
 		return
 	}
 	s.writeCommittedMetrics(w, r, sys, tm)
@@ -392,11 +414,12 @@ func (s *Server) handleHostInfo(w http.ResponseWriter, r *http.Request) {
 	proto.WriteJSON(w, http.StatusOK, info)
 }
 
-func (s *Server) writeEmptyTrafficMetrics(w http.ResponseWriter, sys proto.SystemMetrics) {
+func (s *Server) writeEmptyTrafficMetrics(w http.ResponseWriter, sys proto.SystemMetrics, trafficErr string) {
 	proto.WriteJSON(w, http.StatusOK, proto.MetricsResponse{
-		Timestamp:   s.clock().UTC().Unix(),
-		System:      sys,
-		UserTraffic: []proto.UserTrafficDelta{},
+		Timestamp:    s.clock().UTC().Unix(),
+		System:       sys,
+		UserTraffic:  []proto.UserTrafficDelta{},
+		TrafficError: trafficErr,
 	})
 }
 
@@ -492,6 +515,86 @@ func (s *Server) handleRestartCore(w http.ResponseWriter, r *http.Request) {
 	proto.WriteJSON(w, http.StatusOK, resp)
 }
 
+func (s *Server) handleActivateCore(w http.ResponseWriter, r *http.Request) {
+	var req proto.ActivateCoreRequest
+	if err := proto.DecodeStrict(r.Body, &req, s.maxBodyBytes); err != nil {
+		writeDecodeError(w, err)
+		return
+	}
+	ctrl, ok := s.core.(CoreLifecycleController)
+	if !ok {
+		proto.WriteError(w, http.StatusConflict, "unsupported_operation", "core switching is not supported by this agent")
+		return
+	}
+	resp, err := ctrl.Activate(r.Context(), req.CoreType)
+	if err != nil {
+		writeCoreActivateError(w, err)
+		return
+	}
+	if resp.Capabilities != nil {
+		enriched := s.enrichCapabilities(*resp.Capabilities)
+		resp.Capabilities = &enriched
+	}
+	proto.WriteJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleStopCore(w http.ResponseWriter, r *http.Request) {
+	if r.Body != nil {
+		_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, 1024))
+	}
+	if ctrl, ok := s.core.(CoreLifecycleController); ok {
+		resp, err := ctrl.Stop(r.Context())
+		if err != nil {
+			if errors.Is(err, ErrUnsupportedCoreOperation) {
+				proto.WriteError(w, http.StatusConflict, "unsupported_operation", SanitizeError(err))
+				return
+			}
+			proto.WriteError(w, http.StatusInternalServerError, "stop_error", "failed to stop core")
+			return
+		}
+		proto.WriteJSON(w, http.StatusOK, resp)
+		return
+	}
+	if stopper, ok := s.core.(ServiceStopper); ok {
+		coreType := s.core.CoreType()
+		if err := stopper.Stop(r.Context()); err != nil {
+			if errors.Is(err, ErrUnsupportedCoreOperation) {
+				proto.WriteError(w, http.StatusConflict, "unsupported_operation", SanitizeError(err))
+				return
+			}
+			proto.WriteJSON(w, http.StatusOK, proto.StopCoreResponse{
+				Stopped:  false,
+				CoreType: coreType,
+				Error:    SanitizeError(err),
+			})
+			return
+		}
+		proto.WriteJSON(w, http.StatusOK, proto.StopCoreResponse{
+			Stopped:  true,
+			CoreType: coreType,
+		})
+		return
+	}
+	proto.WriteError(w, http.StatusConflict, "unsupported_operation", "stopping active core is not supported by this agent")
+}
+
+func writeCoreActivateError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, ErrInvalidCoreType):
+		proto.WriteError(w, http.StatusBadRequest, "invalid_request", SanitizeError(err))
+	case errors.Is(err, ErrCoreUnavailable):
+		proto.WriteError(w, http.StatusConflict, "core_unavailable", SanitizeError(err))
+	case errors.Is(err, ErrUnsupportedCoreOperation):
+		proto.WriteError(w, http.StatusConflict, "unsupported_operation", SanitizeError(err))
+	case errors.Is(err, ErrSymlink):
+		proto.WriteError(w, http.StatusInternalServerError, "fs_error", "refusing to follow symlink")
+	case errors.Is(err, ErrInsecurePermissions):
+		proto.WriteError(w, http.StatusInternalServerError, "fs_error", "insecure file or directory permissions")
+	default:
+		proto.WriteError(w, http.StatusInternalServerError, "activate_error", SanitizeError(err))
+	}
+}
+
 func decodeOptionalRestartCoreRequest(body io.Reader, maxBytes int64) (proto.RestartCoreRequest, error) {
 	if body == nil {
 		return proto.RestartCoreRequest{}, nil
@@ -577,6 +680,10 @@ func (s *Server) handleSyncUsers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleProbeUpstream(w http.ResponseWriter, r *http.Request) {
+	if s.prober == nil {
+		proto.WriteError(w, http.StatusServiceUnavailable, "probe_unavailable", "upstream prober is not configured")
+		return
+	}
 	var req proto.ProbeUpstreamRequest
 	if err := proto.DecodeStrict(r.Body, &req, s.maxBodyBytes); err != nil {
 		writeDecodeError(w, err)
@@ -587,6 +694,10 @@ func (s *Server) handleProbeUpstream(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, ErrInvalidProbeRequest) {
 			proto.WriteError(w, http.StatusBadRequest, "invalid_request", SanitizeError(err))
+			return
+		}
+		if errors.Is(err, ErrProbeUnavailable) {
+			proto.WriteError(w, http.StatusServiceUnavailable, "probe_unavailable", SanitizeError(err))
 			return
 		}
 		proto.WriteError(w, http.StatusInternalServerError, "probe_error", "failed to execute upstream probe")
@@ -656,6 +767,8 @@ func writeCoreConfigError(w http.ResponseWriter, err error, defaultCode, default
 	switch {
 	case errors.Is(err, ErrCoreTypeMismatch):
 		proto.WriteError(w, http.StatusConflict, "core_type_mismatch", SanitizeError(err))
+	case errors.Is(err, ErrUnsupportedCoreOperation):
+		proto.WriteError(w, http.StatusConflict, "unsupported_operation", SanitizeError(err))
 	case errors.Is(err, ErrInvalidCoreConfig), errors.Is(err, ErrInvalidXrayConfig), errors.Is(err, ErrInvalidHAProxyConfig):
 		proto.WriteError(w, http.StatusBadRequest, "invalid_config", SanitizeError(err))
 	case errors.Is(err, ErrSymlink):

@@ -1086,3 +1086,156 @@ func TestAgentClientMultiCoreEndpointsAndStrictDTOs(t *testing.T) {
 	var badGet GetCoreConfigResponse
 	require.ErrorIs(t, DecodeStrict(strings.NewReader(`{"core_type":"haproxy","config":"","config_hash":"","extra":true}`), &badGet, DefaultMaxBodyBytes), ErrInvalidJSON)
 }
+
+func TestAgentClientAgentFirstCoreLifecycleAndMetricsDTOs(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+PathHealth, func(w http.ResponseWriter, _ *http.Request) {
+		WriteJSON(w, http.StatusOK, HealthResponse{
+			AgentVersion:   "0.4.0",
+			CoreType:       CoreTypeNone,
+			CoreRunning:    false,
+			CoreConfigured: false,
+			UptimeSec:      15,
+			ActiveInbounds: []string{},
+			Role:           "node",
+			Capabilities: &CoreCapabilities{
+				SupportsUpstreamProbe: false,
+				SupportsTransitProbe:  true,
+				SupportsCoreSwitch:    true,
+			},
+			InstalledCores: []InstalledCoreInfo{
+				{
+					Type:          CoreTypeXray,
+					Available:     true,
+					Version:       "25.4.0",
+					ServiceActive: false,
+					BinaryPath:    "/usr/local/bin/xray",
+					Managed:       false,
+				},
+				{
+					Type:          CoreTypeHAProxy,
+					Available:     false,
+					ServiceActive: false,
+					Managed:       false,
+				},
+			},
+		})
+	})
+	mux.HandleFunc("GET "+PathMetrics, func(w http.ResponseWriter, _ *http.Request) {
+		WriteJSON(w, http.StatusOK, MetricsResponse{
+			Timestamp: 1764000100,
+			System: SystemMetrics{
+				CPUPct:        5.5,
+				MemTotalBytes: 2 << 30,
+				MemUsedBytes:  512 << 20,
+			},
+			UserTraffic:  []UserTrafficDelta{},
+			TrafficError: "agent: failed to query live user traffic stats",
+		})
+	})
+	mux.HandleFunc("POST "+PathCoreActivate, func(w http.ResponseWriter, r *http.Request) {
+		var req ActivateCoreRequest
+		if err := DecodeStrict(r.Body, &req, DefaultMaxBodyBytes); err != nil {
+			WriteError(w, http.StatusBadRequest, "bad_request", "invalid activate core request")
+			return
+		}
+		WriteJSON(w, http.StatusOK, ActivateCoreResponse{
+			CoreType:         req.CoreType,
+			PreviousCoreType: CoreTypeNone,
+			StoppedPrevious:  false,
+			Active:           true,
+			CoreVersion:      "25.4.0",
+			Capabilities: &CoreCapabilities{
+				SupportsClientTermination: true,
+				SupportsLiveUserSync:      true,
+				SupportsTrafficStats:      true,
+				SupportsUpstreamProbe:     true,
+				SupportsTransitProbe:      true,
+				SupportsCoreSwitch:        true,
+			},
+			InstalledCores: []InstalledCoreInfo{
+				{
+					Type:          CoreTypeXray,
+					Available:     true,
+					Version:       "25.4.0",
+					ServiceActive: false,
+					BinaryPath:    "/usr/local/bin/xray",
+					Managed:       true,
+				},
+			},
+		})
+	})
+	mux.HandleFunc("POST "+PathCoreStop, func(w http.ResponseWriter, _ *http.Request) {
+		WriteJSON(w, http.StatusOK, StopCoreResponse{
+			Stopped:  true,
+			CoreType: CoreTypeXray,
+		})
+	})
+
+	srv, cliTLS, _ := setupMTLSAgentServer(t, mux)
+	client, err := NewAgentClient(srv.URL, cliTLS, 5*time.Second)
+	require.NoError(t, err)
+	defer client.CloseIdleConnections()
+
+	ctx := context.Background()
+
+	health, err := client.Health(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, CoreTypeNone, health.CoreType)
+	assert.False(t, health.CoreConfigured)
+	assert.False(t, health.CoreRunning)
+	require.NotNil(t, health.Capabilities)
+	assert.False(t, health.Capabilities.SupportsUpstreamProbe)
+	assert.True(t, health.Capabilities.SupportsTransitProbe)
+	assert.True(t, health.Capabilities.SupportsCoreSwitch)
+	require.Len(t, health.InstalledCores, 2)
+	assert.Equal(t, CoreTypeXray, health.InstalledCores[0].Type)
+	assert.True(t, health.InstalledCores[0].Available)
+	assert.Equal(t, "/usr/local/bin/xray", health.InstalledCores[0].BinaryPath)
+
+	metrics, err := client.Metrics(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, uint64(2<<30), metrics.System.MemTotalBytes)
+	assert.Empty(t, metrics.UserTraffic)
+	assert.Equal(t, "agent: failed to query live user traffic stats", metrics.TrafficError)
+
+	actResp, err := client.ActivateCore(ctx, &ActivateCoreRequest{CoreType: " XRAY "})
+	require.NoError(t, err)
+	assert.Equal(t, CoreTypeXray, actResp.CoreType)
+	assert.Equal(t, CoreTypeNone, actResp.PreviousCoreType)
+	assert.False(t, actResp.StoppedPrevious)
+	assert.True(t, actResp.Active)
+	assert.Equal(t, "25.4.0", actResp.CoreVersion)
+	require.NotNil(t, actResp.Capabilities)
+	assert.True(t, actResp.Capabilities.SupportsCoreSwitch)
+	require.Len(t, actResp.InstalledCores, 1)
+	assert.True(t, actResp.InstalledCores[0].Managed)
+
+	stopResp, err := client.StopCore(ctx)
+	require.NoError(t, err)
+	assert.True(t, stopResp.Stopped)
+	assert.Equal(t, CoreTypeXray, stopResp.CoreType)
+	assert.Empty(t, stopResp.Error)
+
+	// Fail-closed client validation on ActivateCore.
+	_, err = client.ActivateCore(ctx, nil)
+	require.ErrorIs(t, err, ErrInvalidRequest)
+	_, err = client.ActivateCore(ctx, &ActivateCoreRequest{CoreType: ""})
+	require.ErrorIs(t, err, ErrInvalidRequest)
+	_, err = client.ActivateCore(ctx, &ActivateCoreRequest{CoreType: "nginx"})
+	require.ErrorIs(t, err, ErrInvalidRequest)
+
+	// omitempty checks & strict unknown field rejection.
+	rawMetricsOK, err := json.Marshal(MetricsResponse{Timestamp: 1, UserTraffic: []UserTrafficDelta{}})
+	require.NoError(t, err)
+	assert.NotContains(t, string(rawMetricsOK), "traffic_error")
+
+	var badActivateReq ActivateCoreRequest
+	require.ErrorIs(t, DecodeStrict(strings.NewReader(`{"core_type":"xray","extra":1}`), &badActivateReq, DefaultMaxBodyBytes), ErrInvalidJSON)
+	var badActivateResp ActivateCoreResponse
+	require.ErrorIs(t, DecodeStrict(strings.NewReader(`{"core_type":"xray","extra":1}`), &badActivateResp, DefaultMaxBodyBytes), ErrInvalidJSON)
+	var badStopResp StopCoreResponse
+	require.ErrorIs(t, DecodeStrict(strings.NewReader(`{"stopped":true,"core_type":"xray","extra":1}`), &badStopResp, DefaultMaxBodyBytes), ErrInvalidJSON)
+	var badInstalled InstalledCoreInfo
+	require.ErrorIs(t, DecodeStrict(strings.NewReader(`{"type":"xray","available":true,"extra":1}`), &badInstalled, DefaultMaxBodyBytes), ErrInvalidJSON)
+}

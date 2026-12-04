@@ -47,6 +47,9 @@ var (
 	// ErrInvalidProbeRequest indicates malformed outbound_json, invalid timeout_sec, or forbidden probe_url.
 	ErrInvalidProbeRequest = errors.New("agent: invalid upstream probe request")
 
+	// ErrProbeUnavailable indicates the isolated probe binary (xray) is unavailable on the host.
+	ErrProbeUnavailable = errors.New("agent: upstream probe unavailable: xray binary not found")
+
 	allowedProbeProtocols = map[string]struct{}{
 		"vless":       {},
 		"vmess":       {},
@@ -113,9 +116,31 @@ type ProbeProcessLauncher interface {
 	Start(ctx context.Context, configPath string, socksAddr string) (ProbeProcess, error)
 }
 
+// ProbeAvailabilityChecker is an optional interface implemented by ProbeProcessLauncher
+// implementations that can report whether the underlying xray binary is present on the host.
+type ProbeAvailabilityChecker interface {
+	Available() bool
+}
+
 // ExecProbeLauncher starts a real native xray binary in an isolated temp directory.
 type ExecProbeLauncher struct {
 	XrayBin string
+}
+
+// Available reports whether the configured xray binary can be resolved as an executable on the host.
+func (l *ExecProbeLauncher) Available() bool {
+	if l == nil {
+		return false
+	}
+	bin := strings.TrimSpace(l.XrayBin)
+	if bin == "" {
+		bin = "xray"
+	}
+	if validateExecutableToken(bin) != nil {
+		return false
+	}
+	_, err := exec.LookPath(bin)
+	return err == nil
 }
 
 type execProbeProcess struct {
@@ -163,6 +188,9 @@ func (l *ExecProbeLauncher) Start(ctx context.Context, configPath string, _ stri
 	cmd.Stdout = io.Discard
 	cmd.Stderr = io.Discard
 	if err := cmd.Start(); err != nil {
+		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("%w: %w", ErrProbeUnavailable, err)
+		}
 		return nil, fmt.Errorf("agent: start isolated xray probe process: %w", err)
 	}
 	return &execProbeProcess{cmd: cmd}, nil
@@ -231,16 +259,31 @@ func NewProber(cfg ProberConfig) (*Prober, error) {
 	}, nil
 }
 
+// Available reports whether the prober's underlying runtime (e.g. xray binary) is available.
+func (p *Prober) Available() bool {
+	if p == nil || p.launcher == nil {
+		return false
+	}
+	if checker, ok := p.launcher.(ProbeAvailabilityChecker); ok {
+		return checker.Available()
+	}
+	return true
+}
+
 // Probe validates req, creates a 0700 temp dir with a 0600 isolated Xray config, starts
 // a temp process with a local ephemeral SOCKS5 inbound, issues the probe HTTP GET through
 // pure-Go SOCKS5, and unconditionally kills the process and deletes the temp dir before returning.
 //
-// Validation errors wrap ErrInvalidProbeRequest (for HTTP 400). Probe execution failures
-// (connection error, timeout, non-2xx/3xx status) return a structured ProbeUpstreamResponse with nil error.
+// Validation errors wrap ErrInvalidProbeRequest (for HTTP 400). Missing xray binary wraps
+// ErrProbeUnavailable (for HTTP 503). Probe execution failures (connection error, timeout,
+// non-2xx/3xx status) return a structured ProbeUpstreamResponse with nil error.
 func (p *Prober) Probe(ctx context.Context, req proto.ProbeUpstreamRequest) (proto.ProbeUpstreamResponse, error) {
 	outboundObj, dialerObjs, parsedURL, timeout, err := p.prepareProbeRequest(req)
 	if err != nil {
 		return proto.ProbeUpstreamResponse{}, err
+	}
+	if !p.Available() {
+		return proto.ProbeUpstreamResponse{}, ErrProbeUnavailable
 	}
 
 	probeCtx, cancel := context.WithTimeout(ctx, timeout)
@@ -337,6 +380,9 @@ func (p *Prober) runIsolatedProbe(
 		},
 	)
 	if err != nil {
+		if errors.Is(err, ErrProbeUnavailable) {
+			return proto.ProbeUpstreamResponse{}, err
+		}
 		var rtErr *probeRuntimeError
 		if errors.As(err, &rtErr) {
 			return proto.ProbeUpstreamResponse{

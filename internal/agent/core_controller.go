@@ -1,0 +1,743 @@
+package agent
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/prorok210/waygate/internal/proto"
+)
+
+const (
+	// DefaultAgentStatePath is the default persistent state path for active core selection.
+	DefaultAgentStatePath = "/var/lib/waygate-agent/state.json"
+
+	persistedStateVersion  = 1
+	maxStateFileBytes      = 4096
+	coreProbeTimeout       = 2 * time.Second
+	activateRollbackWindow = 5 * time.Second
+)
+
+type persistedAgentState struct {
+	Version        int    `json:"version"`
+	ActiveCoreType string `json:"active_core_type"`
+	UpdatedAt      string `json:"updated_at,omitempty"`
+}
+
+// CoreControllerConfig configures a thread-safe multi-core CoreController managing
+// none, xray, and haproxy lifecycles with lazy manager initialization and atomic
+// 0600 state persistence.
+type CoreControllerConfig struct {
+	InitialCoreType string
+	StatePath       string
+	Clock           func() time.Time
+
+	XrayRunner              XrayRunner
+	XrayBin                 string
+	XrayConfigPath          string
+	XrayLastGoodPath        string
+	XrayTempBaseDir         string
+	XrayAllowGroupRead      bool
+	XrayGRPCAddr            string
+	XrayGRPCClient          GRPCClient
+	XrayUserSyncer          *UserSyncer
+	XrayReadinessCheck      func(ctx context.Context) error
+	XrayHealthCheckAttempts int
+	XrayHealthCheckInterval time.Duration
+	XrayManager             *XrayManager
+
+	HAProxyRunner              HAProxyRunner
+	HAProxyBin                 string
+	HAProxyConfigPath          string
+	HAProxyLastGoodPath        string
+	HAProxyTempBaseDir         string
+	HAProxyHealthCheckAttempts int
+	HAProxyHealthCheckInterval time.Duration
+	HAProxyManager             *HAProxyManager
+
+	// LookPathFn overrides exec.LookPath for deterministic binary detection in tests.
+	LookPathFn func(file string) (string, error)
+}
+
+// CoreController manages runtime core selection ("none", "xray", "haproxy"),
+// installed-core detection, serialized switching/stopping, and atomic state persistence.
+type CoreController struct {
+	cfg       CoreControllerConfig
+	statePath string
+	clock     func() time.Time
+
+	opMu            sync.RWMutex
+	activeType      string
+	activeMgr       CoreManager
+	noneMgr         *NoneCoreManager
+	xrayMgr         *XrayManager
+	haproxyMgr      *HAProxyManager
+	ownedGRPCClient io.Closer
+}
+
+var (
+	_ CoreManager             = (*CoreController)(nil)
+	_ LiveUserSyncer          = (*CoreController)(nil)
+	_ TrafficCollector        = (*CoreController)(nil)
+	_ CoreLifecycleController = (*CoreController)(nil)
+)
+
+// NewCoreController validates cfg, loads persisted state.json if present, and
+// initializes only the active CoreManager so startup succeeds in "none" mode
+// without requiring Xray or HAProxy binaries or directories.
+func NewCoreController(cfg CoreControllerConfig) (*CoreController, error) {
+	var cleanStatePath string
+	if strings.TrimSpace(cfg.StatePath) != "" {
+		var err error
+		cleanStatePath, err = validateFilePath(cfg.StatePath)
+		if err != nil {
+			return nil, fmt.Errorf("agent: state path: %w", err)
+		}
+	}
+
+	clock := cfg.Clock
+	if clock == nil {
+		clock = time.Now
+	}
+
+	initialType, err := resolveStartupCoreType(cleanStatePath, cfg.InitialCoreType)
+	if err != nil {
+		return nil, err
+	}
+
+	noneMgr := NewNoneCoreManager()
+	c := &CoreController{
+		cfg:        cfg,
+		statePath:  cleanStatePath,
+		clock:      clock,
+		activeType: CoreTypeNone,
+		activeMgr:  noneMgr,
+		noneMgr:    noneMgr,
+		xrayMgr:    cfg.XrayManager,
+		haproxyMgr: cfg.HAProxyManager,
+	}
+
+	if initialType != CoreTypeNone {
+		mgr, initErr := c.ensureManagerLocked(initialType)
+		if initErr != nil {
+			_ = c.Close()
+			return nil, initErr
+		}
+		c.activeType = initialType
+		c.activeMgr = mgr
+	}
+	return c, nil
+}
+
+func resolveStartupCoreType(statePath, configuredCoreType string) (string, error) {
+	// Precedence: persisted state.json (if present and valid) > explicit config > "none".
+	persisted, found, err := loadPersistedCoreState(statePath)
+	if err != nil {
+		return "", err
+	}
+	if found {
+		return persisted, nil
+	}
+	if strings.TrimSpace(configuredCoreType) != "" {
+		return NormalizeCoreType(configuredCoreType)
+	}
+	return CoreTypeNone, nil
+}
+
+// ConfigureLiveTelemetry attaches gRPC traffic polling and live UserSyncer tracking
+// for Xray (both immediately if XrayManager exists and on future lazy initialization).
+func (c *CoreController) ConfigureLiveTelemetry(grpcClient GRPCClient, syncer *UserSyncer) error {
+	if c == nil {
+		return nil
+	}
+	c.opMu.Lock()
+	defer c.opMu.Unlock()
+
+	if grpcClient != nil {
+		c.cfg.XrayGRPCClient = grpcClient
+	}
+	if syncer != nil {
+		c.cfg.XrayUserSyncer = syncer
+	}
+	if c.xrayMgr != nil {
+		return c.xrayMgr.ConfigureLiveTelemetry(c.cfg.XrayGRPCClient, c.cfg.XrayUserSyncer)
+	}
+	return nil
+}
+
+// Close releases any internally created gRPC client owned by CoreController.
+func (c *CoreController) Close() error {
+	if c == nil {
+		return nil
+	}
+	c.opMu.Lock()
+	closer := c.ownedGRPCClient
+	c.ownedGRPCClient = nil
+	c.opMu.Unlock()
+	if closer != nil {
+		return closer.Close()
+	}
+	return nil
+}
+
+// CoreType returns the currently active core type ("none", "xray", or "haproxy").
+func (c *CoreController) CoreType() string {
+	c.opMu.RLock()
+	defer c.opMu.RUnlock()
+	return c.activeType
+}
+
+// Capabilities returns the runtime capabilities of the active core with SupportsCoreSwitch enabled.
+func (c *CoreController) Capabilities() proto.CoreCapabilities {
+	c.opMu.RLock()
+	defer c.opMu.RUnlock()
+	return c.capabilitiesLocked()
+}
+
+func (c *CoreController) capabilitiesLocked() proto.CoreCapabilities {
+	caps := c.activeMgr.Capabilities()
+	caps.SupportsCoreSwitch = true
+	return caps
+}
+
+// Status returns the current point-in-time status of the active core.
+func (c *CoreController) Status(ctx context.Context) proto.CoreStatus {
+	c.opMu.RLock()
+	defer c.opMu.RUnlock()
+
+	st := c.activeMgr.Status(ctx)
+	caps := c.capabilitiesLocked()
+	if st.Capabilities != nil {
+		caps = *st.Capabilities
+		caps.SupportsCoreSwitch = true
+	}
+	st.Capabilities = &caps
+	return st
+}
+
+// GetConfig reads the active core's configuration.
+func (c *CoreController) GetConfig(ctx context.Context) (proto.GetCoreConfigResponse, error) {
+	c.opMu.RLock()
+	defer c.opMu.RUnlock()
+	return c.activeMgr.GetConfig(ctx)
+}
+
+// ValidateConfig validates a candidate configuration against the active core.
+func (c *CoreController) ValidateConfig(ctx context.Context, req proto.ValidateCoreConfigRequest) (proto.ValidateCoreConfigResponse, error) {
+	c.opMu.RLock()
+	defer c.opMu.RUnlock()
+	return c.activeMgr.ValidateConfig(ctx, req)
+}
+
+// ApplyConfig applies a configuration to the active core, serialized against core switches.
+func (c *CoreController) ApplyConfig(ctx context.Context, req proto.ApplyCoreConfigRequest) (proto.ApplyCoreConfigResponse, error) {
+	c.opMu.Lock()
+	defer c.opMu.Unlock()
+	return c.activeMgr.ApplyConfig(ctx, req)
+}
+
+// Restart restarts the active core, serialized against core switches.
+func (c *CoreController) Restart(ctx context.Context, req proto.RestartCoreRequest) (proto.RestartCoreResponse, error) {
+	c.opMu.Lock()
+	defer c.opMu.Unlock()
+	return c.activeMgr.Restart(ctx, req)
+}
+
+// Reload gracefully reloads the active core, serialized against core switches.
+func (c *CoreController) Reload(ctx context.Context) (proto.RestartCoreResponse, error) {
+	c.opMu.Lock()
+	defer c.opMu.Unlock()
+	return c.activeMgr.Reload(ctx)
+}
+
+// SyncUsers delegates live Xray user synchronization when Xray is the active core.
+func (c *CoreController) SyncUsers(ctx context.Context, req proto.SyncUsersRequest) (proto.SyncUsersResponse, error) {
+	c.opMu.RLock()
+	defer c.opMu.RUnlock()
+
+	if c.activeType != CoreTypeXray {
+		return proto.SyncUsersResponse{}, fmt.Errorf("%w: active core_type is %q, not xray", ErrCoreTypeMismatch, c.activeType)
+	}
+	syncer, ok := c.activeMgr.(LiveUserSyncer)
+	if !ok {
+		return proto.SyncUsersResponse{}, ErrLiveUserSyncUnavailable
+	}
+	return syncer.SyncUsers(ctx, req)
+}
+
+// CollectTraffic delegates per-user traffic collection to the active core if supported.
+func (c *CoreController) CollectTraffic(ctx context.Context) (TrafficMetrics, error) {
+	c.opMu.RLock()
+	defer c.opMu.RUnlock()
+
+	collector, ok := c.activeMgr.(TrafficCollector)
+	if !ok {
+		return TrafficMetrics{UserTraffic: []proto.UserTrafficDelta{}}, nil
+	}
+	return collector.CollectTraffic(ctx)
+}
+
+// InstalledCores probes the host for supported cores (xray, haproxy) without mutating state.
+func (c *CoreController) InstalledCores(ctx context.Context) []proto.InstalledCoreInfo {
+	c.opMu.RLock()
+	defer c.opMu.RUnlock()
+	return c.installedCoresLocked(ctx)
+}
+
+func (c *CoreController) installedCoresLocked(ctx context.Context) []proto.InstalledCoreInfo {
+	return []proto.InstalledCoreInfo{
+		c.probeCoreLocked(ctx, CoreTypeXray, c.activeType),
+		c.probeCoreLocked(ctx, CoreTypeHAProxy, c.activeType),
+	}
+}
+
+// Activate switches the active core ("none", "xray", or "haproxy") atomically and
+// fail-closed, verifying binary availability, stopping the previous active core if running,
+// and persisting the active core selection to state.json (0600, no symlinks).
+func (c *CoreController) Activate(ctx context.Context, targetCore string) (proto.ActivateCoreResponse, error) {
+	target, err := NormalizeCoreType(targetCore)
+	if err != nil {
+		return proto.ActivateCoreResponse{}, err
+	}
+
+	c.opMu.Lock()
+	defer c.opMu.Unlock()
+
+	prevType := c.activeType
+
+	var targetMgr CoreManager
+	if target == CoreTypeNone {
+		targetMgr = c.noneMgr
+	} else {
+		info := c.probeCoreLocked(ctx, target, prevType)
+		if !info.Available {
+			return proto.ActivateCoreResponse{}, fmt.Errorf("%w: %s binary is not installed or executable", ErrCoreUnavailable, target)
+		}
+		targetMgr, err = c.ensureManagerLocked(target)
+		if err != nil {
+			return proto.ActivateCoreResponse{}, err
+		}
+	}
+
+	if target == prevType {
+		if err := savePersistedCoreState(c.statePath, target, c.clock()); err != nil {
+			return proto.ActivateCoreResponse{}, err
+		}
+		return c.buildActivateResponseLocked(ctx, target, prevType, false), nil
+	}
+
+	stoppedPrevious, err := c.stopPreviousIfRunningLocked(ctx, prevType)
+	if err != nil {
+		return proto.ActivateCoreResponse{}, err
+	}
+
+	if err := savePersistedCoreState(c.statePath, target, c.clock()); err != nil {
+		// Fail closed: keep previous active core and attempt best-effort restart if we stopped it.
+		if stoppedPrevious {
+			c.rollbackRestartLocked(ctx, prevType)
+		}
+		return proto.ActivateCoreResponse{}, err
+	}
+
+	c.activeType = target
+	c.activeMgr = targetMgr
+	return c.buildActivateResponseLocked(ctx, target, prevType, stoppedPrevious), nil
+}
+
+// Stop stops the currently active core's systemd service without changing active core_type.
+func (c *CoreController) Stop(ctx context.Context) (proto.StopCoreResponse, error) {
+	c.opMu.Lock()
+	defer c.opMu.Unlock()
+
+	if c.activeType == CoreTypeNone {
+		return proto.StopCoreResponse{
+			Stopped:  true,
+			CoreType: CoreTypeNone,
+		}, nil
+	}
+	if err := c.stopCoreLocked(ctx, c.activeType); err != nil {
+		resp := proto.StopCoreResponse{
+			Stopped:  false,
+			CoreType: c.activeType,
+			Error:    SanitizeError(err),
+		}
+		if errors.Is(err, ErrUnsupportedCoreOperation) {
+			return resp, err
+		}
+		return resp, nil
+	}
+	return proto.StopCoreResponse{
+		Stopped:  true,
+		CoreType: c.activeType,
+	}, nil
+}
+
+func (c *CoreController) buildActivateResponseLocked(
+	ctx context.Context,
+	target, prevType string,
+	stoppedPrevious bool,
+) proto.ActivateCoreResponse {
+	installed := c.installedCoresLocked(ctx)
+	var coreVersion string
+	if target != CoreTypeNone {
+		for _, item := range installed {
+			if item.Type == target {
+				coreVersion = item.Version
+				break
+			}
+		}
+	}
+	caps := c.capabilitiesLocked()
+	return proto.ActivateCoreResponse{
+		CoreType:         target,
+		PreviousCoreType: prevType,
+		StoppedPrevious:  stoppedPrevious,
+		Active:           true,
+		CoreVersion:      coreVersion,
+		Capabilities:     &caps,
+		InstalledCores:   installed,
+	}
+}
+
+func (c *CoreController) stopPreviousIfRunningLocked(ctx context.Context, prevType string) (bool, error) {
+	if prevType == CoreTypeNone {
+		return false, nil
+	}
+	running := c.isCoreRunningLocked(ctx, prevType)
+	if !running {
+		return false, nil
+	}
+	if err := c.stopCoreLocked(ctx, prevType); err != nil {
+		return false, fmt.Errorf("agent: stop previous core %s: %w", prevType, err)
+	}
+	return true, nil
+}
+
+func (c *CoreController) rollbackRestartLocked(ctx context.Context, prevType string) {
+	mgr := c.managerForTypeLocked(prevType)
+	if mgr == nil {
+		return
+	}
+	rbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), activateRollbackWindow)
+	defer cancel()
+	_, _ = mgr.Restart(rbCtx, proto.RestartCoreRequest{})
+}
+
+func (c *CoreController) managerForTypeLocked(coreType string) CoreManager {
+	switch coreType {
+	case CoreTypeXray:
+		if c.xrayMgr != nil {
+			return c.xrayMgr
+		}
+	case CoreTypeHAProxy:
+		if c.haproxyMgr != nil {
+			return c.haproxyMgr
+		}
+	case CoreTypeNone:
+		return c.noneMgr
+	}
+	return nil
+}
+
+func (c *CoreController) isCoreRunningLocked(ctx context.Context, coreType string) bool {
+	probeCtx, cancel := context.WithTimeout(ctx, coreProbeTimeout)
+	defer cancel()
+
+	switch coreType {
+	case CoreTypeXray:
+		runner := c.effectiveXrayRunnerLocked()
+		if runner == nil {
+			return false
+		}
+		running, err := runner.IsRunning(probeCtx)
+		return err == nil && running
+	case CoreTypeHAProxy:
+		runner := c.effectiveHAProxyRunnerLocked()
+		if runner == nil {
+			return false
+		}
+		running, err := runner.IsRunning(probeCtx)
+		return err == nil && running
+	default:
+		return false
+	}
+}
+
+func (c *CoreController) stopCoreLocked(ctx context.Context, coreType string) error {
+	switch coreType {
+	case CoreTypeNone:
+		return nil
+	case CoreTypeXray:
+		if c.xrayMgr != nil {
+			return c.xrayMgr.Stop(ctx)
+		}
+		if stopper, ok := c.cfg.XrayRunner.(ServiceStopper); ok {
+			return stopper.Stop(ctx)
+		}
+		return fmt.Errorf("%w: xray runner does not support stop", ErrUnsupportedCoreOperation)
+	case CoreTypeHAProxy:
+		if c.haproxyMgr != nil {
+			return c.haproxyMgr.Stop(ctx)
+		}
+		if stopper, ok := c.cfg.HAProxyRunner.(ServiceStopper); ok {
+			return stopper.Stop(ctx)
+		}
+		return fmt.Errorf("%w: haproxy runner does not support stop", ErrUnsupportedCoreOperation)
+	default:
+		return fmt.Errorf("%w: %s", ErrInvalidCoreType, coreType)
+	}
+}
+
+func (c *CoreController) ensureManagerLocked(coreType string) (CoreManager, error) {
+	switch coreType {
+	case CoreTypeNone:
+		return c.noneMgr, nil
+	case CoreTypeXray:
+		return c.ensureXrayManagerLocked()
+	case CoreTypeHAProxy:
+		return c.ensureHAProxyManagerLocked()
+	default:
+		return nil, fmt.Errorf("%w: %s", ErrInvalidCoreType, coreType)
+	}
+}
+
+func (c *CoreController) ensureXrayManagerLocked() (*XrayManager, error) {
+	if c.xrayMgr != nil {
+		return c.xrayMgr, nil
+	}
+	if c.cfg.XrayRunner == nil {
+		return nil, fmt.Errorf("%w: xray runner is not configured", ErrCoreUnavailable)
+	}
+
+	grpcClient := c.cfg.XrayGRPCClient
+	var newlyOwned io.Closer
+	if grpcClient == nil && strings.TrimSpace(c.cfg.XrayGRPCAddr) != "" {
+		cli, err := NewXrayGRPCClient(c.cfg.XrayGRPCAddr)
+		if err != nil {
+			return nil, err
+		}
+		grpcClient = cli
+		newlyOwned = cli
+	}
+
+	readiness := c.cfg.XrayReadinessCheck
+	if readiness == nil && grpcClient != nil {
+		gc := grpcClient
+		readiness = func(ctx context.Context) error {
+			_, qerr := gc.QueryUserTraffic(ctx, false)
+			return qerr
+		}
+	}
+
+	mgr, err := NewXrayManager(XrayManagerConfig{
+		ConfigPath:          c.cfg.XrayConfigPath,
+		LastGoodPath:        c.cfg.XrayLastGoodPath,
+		TempBaseDir:         c.cfg.XrayTempBaseDir,
+		AllowGroupRead:      c.cfg.XrayAllowGroupRead,
+		Runner:              c.cfg.XrayRunner,
+		GRPCClient:          grpcClient,
+		UserSyncer:          c.cfg.XrayUserSyncer,
+		ReadinessCheck:      readiness,
+		HealthCheckAttempts: c.cfg.XrayHealthCheckAttempts,
+		HealthCheckInterval: c.cfg.XrayHealthCheckInterval,
+	})
+	if err != nil {
+		if newlyOwned != nil {
+			_ = newlyOwned.Close()
+		}
+		return nil, err
+	}
+	if newlyOwned != nil {
+		c.ownedGRPCClient = newlyOwned
+	}
+	c.xrayMgr = mgr
+	return mgr, nil
+}
+
+func (c *CoreController) ensureHAProxyManagerLocked() (*HAProxyManager, error) {
+	if c.haproxyMgr != nil {
+		return c.haproxyMgr, nil
+	}
+	if c.cfg.HAProxyRunner == nil {
+		return nil, fmt.Errorf("%w: haproxy runner is not configured", ErrCoreUnavailable)
+	}
+	mgr, err := NewHAProxyManager(HAProxyManagerConfig{
+		ConfigPath:          c.cfg.HAProxyConfigPath,
+		LastGoodPath:        c.cfg.HAProxyLastGoodPath,
+		TempBaseDir:         c.cfg.HAProxyTempBaseDir,
+		Runner:              c.cfg.HAProxyRunner,
+		HealthCheckAttempts: c.cfg.HAProxyHealthCheckAttempts,
+		HealthCheckInterval: c.cfg.HAProxyHealthCheckInterval,
+	})
+	if err != nil {
+		return nil, err
+	}
+	c.haproxyMgr = mgr
+	return mgr, nil
+}
+
+func (c *CoreController) effectiveXrayRunnerLocked() XrayRunner {
+	if c.xrayMgr != nil && c.xrayMgr.runner != nil {
+		return c.xrayMgr.runner
+	}
+	return c.cfg.XrayRunner
+}
+
+func (c *CoreController) effectiveHAProxyRunnerLocked() HAProxyRunner {
+	if c.haproxyMgr != nil && c.haproxyMgr.runner != nil {
+		return c.haproxyMgr.runner
+	}
+	return c.cfg.HAProxyRunner
+}
+
+type coreProbeDeps struct {
+	coreType    string
+	binToken    string
+	isExec      bool
+	isRunningFn func(context.Context) (bool, error)
+	versionFn   func(context.Context) (string, error)
+}
+
+func (c *CoreController) probeDepsLocked(coreType string) (coreProbeDeps, bool) {
+	switch coreType {
+	case CoreTypeXray:
+		runner := c.effectiveXrayRunnerLocked()
+		if runner == nil {
+			return coreProbeDeps{}, false
+		}
+		bin := strings.TrimSpace(c.cfg.XrayBin)
+		if bp, ok := runner.(BinaryPathProvider); ok && strings.TrimSpace(bp.BinaryPath()) != "" {
+			bin = strings.TrimSpace(bp.BinaryPath())
+		}
+		_, isExec := runner.(*ExecXrayRunner)
+		return coreProbeDeps{
+			coreType:    CoreTypeXray,
+			binToken:    bin,
+			isExec:      isExec,
+			isRunningFn: runner.IsRunning,
+			versionFn:   runner.Version,
+		}, true
+	case CoreTypeHAProxy:
+		runner := c.effectiveHAProxyRunnerLocked()
+		if runner == nil {
+			return coreProbeDeps{}, false
+		}
+		bin := strings.TrimSpace(c.cfg.HAProxyBin)
+		if bp, ok := runner.(BinaryPathProvider); ok && strings.TrimSpace(bp.BinaryPath()) != "" {
+			bin = strings.TrimSpace(bp.BinaryPath())
+		}
+		_, isExec := runner.(*ExecHAProxyRunner)
+		return coreProbeDeps{
+			coreType:    CoreTypeHAProxy,
+			binToken:    bin,
+			isExec:      isExec,
+			isRunningFn: runner.IsRunning,
+			versionFn:   runner.Version,
+		}, true
+	default:
+		return coreProbeDeps{}, false
+	}
+}
+
+func (c *CoreController) probeCoreLocked(ctx context.Context, coreType, activeType string) proto.InstalledCoreInfo {
+	info := proto.InstalledCoreInfo{
+		Type:    coreType,
+		Managed: activeType == coreType,
+	}
+	deps, ok := c.probeDepsLocked(coreType)
+	if !ok {
+		return info
+	}
+
+	probeCtx, cancel := context.WithTimeout(ctx, coreProbeTimeout)
+	defer cancel()
+
+	if active, err := deps.isRunningFn(probeCtx); err == nil {
+		info.ServiceActive = active
+	}
+
+	if deps.isExec || c.cfg.LookPathFn != nil {
+		lookPath := c.cfg.LookPathFn
+		if lookPath == nil {
+			lookPath = exec.LookPath
+		}
+		if deps.binToken == "" || validateExecutableToken(deps.binToken) != nil {
+			return info
+		}
+		resolved, lerr := lookPath(deps.binToken)
+		if lerr != nil {
+			return info
+		}
+		info.BinaryPath = resolved
+		ver, verr := deps.versionFn(probeCtx)
+		if verr != nil {
+			return info
+		}
+		info.Available = true
+		info.Version = ver
+		return info
+	}
+
+	// Non-exec test runners without LookPathFn: rely on runner.Version directly.
+	ver, verr := deps.versionFn(probeCtx)
+	if verr != nil || strings.TrimSpace(ver) == "" {
+		return info
+	}
+	info.Available = true
+	info.Version = ver
+	info.BinaryPath = deps.binToken
+	return info
+}
+
+func loadPersistedCoreState(statePath string) (string, bool, error) {
+	if strings.TrimSpace(statePath) == "" {
+		return "", false, nil
+	}
+	data, err := readFileNoSymlinkWithMaxPerm(statePath, maxStateFileBytes, fileMode)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", false, nil
+		}
+		return "", false, fmt.Errorf("agent: read state file: %w", err)
+	}
+	var st persistedAgentState
+	if err := proto.DecodeStrict(bytes.NewReader(data), &st, maxStateFileBytes); err != nil {
+		return "", false, fmt.Errorf("agent: parse state file: %w", err)
+	}
+	if st.Version != persistedStateVersion {
+		return "", false, fmt.Errorf("agent: unsupported state file version %d", st.Version)
+	}
+	coreType, err := NormalizeCoreType(st.ActiveCoreType)
+	if err != nil {
+		return "", false, fmt.Errorf("agent: invalid state file core_type: %w", err)
+	}
+	return coreType, true, nil
+}
+
+func savePersistedCoreState(statePath, coreType string, now time.Time) error {
+	if strings.TrimSpace(statePath) == "" {
+		return nil
+	}
+	payload := persistedAgentState{
+		Version:        persistedStateVersion,
+		ActiveCoreType: coreType,
+		UpdatedAt:      now.UTC().Format(time.RFC3339),
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("agent: encode state file: %w", err)
+	}
+	data = append(data, '\n')
+	if err := writeFileAtomic0600(statePath, data); err != nil {
+		return fmt.Errorf("agent: persist state file: %w", err)
+	}
+	return nil
+}

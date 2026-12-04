@@ -591,3 +591,209 @@ func TestRunServeHAProxyCoreModeOverMTLS(t *testing.T) {
 	cancel()
 	require.NoError(t, <-done)
 }
+
+func TestParseServeConfigAgentFirstNoneAndStatePath(t *testing.T) {
+	dir := t.TempDir()
+	var errBuf bytes.Buffer
+
+	// Clean agent-first config (no core_type, no xray_config_path) defaults to "none" and default state_path.
+	cleanCfgFile := filepath.Join(dir, "agent-first.json")
+	cleanJSON := `{
+		"listen_addr": "127.0.0.1:9223",
+		"ca_cert_path": "/tmp/ca.crt",
+		"server_cert_path": "/tmp/node.crt",
+		"server_key_path": "/tmp/node.key"
+	}`
+	require.NoError(t, os.WriteFile(cleanCfgFile, []byte(cleanJSON), 0o600))
+
+	cfg, err := parseServeConfig([]string{"--config", cleanCfgFile}, func(string) string { return "" }, &errBuf)
+	require.NoError(t, err)
+	assert.Equal(t, "none", cfg.CoreType)
+	assert.Equal(t, "/var/lib/waygate-agent/state.json", cfg.StatePath)
+
+	// state_path respects JSON < env < CLI precedence.
+	withStateFile := filepath.Join(dir, "agent-state.json")
+	withStateJSON := `{
+		"listen_addr": "127.0.0.1:9223",
+		"core_type": "none",
+		"state_path": "/var/lib/waygate-agent/from-json.json",
+		"ca_cert_path": "/tmp/ca.crt",
+		"server_cert_path": "/tmp/node.crt",
+		"server_key_path": "/tmp/node.key",
+		"xray_config_path": "/etc/xray/config.json"
+	}`
+	require.NoError(t, os.WriteFile(withStateFile, []byte(withStateJSON), 0o600))
+
+	parsedJSON, err := parseServeConfig([]string{"--config", withStateFile}, func(string) string { return "" }, &errBuf)
+	require.NoError(t, err)
+	assert.Equal(t, "none", parsedJSON.CoreType)
+	assert.Equal(t, "/var/lib/waygate-agent/from-json.json", parsedJSON.StatePath)
+
+	parsedEnv, err := parseServeConfig([]string{"--config", withStateFile}, func(k string) string {
+		if k == "WAYGATE_AGENT_STATE_PATH" {
+			return "/var/lib/waygate-agent/from-env.json"
+		}
+		return ""
+	}, &errBuf)
+	require.NoError(t, err)
+	assert.Equal(t, "/var/lib/waygate-agent/from-env.json", parsedEnv.StatePath)
+
+	parsedFlag, err := parseServeConfig(
+		[]string{"--config", withStateFile, "--state-path", "/var/lib/waygate-agent/from-cli.json", "--core-type", "none"},
+		func(k string) string {
+			if k == "WAYGATE_AGENT_STATE_PATH" {
+				return "/var/lib/waygate-agent/from-env.json"
+			}
+			return ""
+		},
+		&errBuf,
+	)
+	require.NoError(t, err)
+	assert.Equal(t, "none", parsedFlag.CoreType)
+	assert.Equal(t, "/var/lib/waygate-agent/from-cli.json", parsedFlag.StatePath)
+}
+
+func TestRunServeAgentFirstNoneModeOverMTLS(t *testing.T) {
+	dir := t.TempDir()
+	pkiDir := filepath.Join(dir, "pki")
+
+	ca, err := pki.InitCA()
+	require.NoError(t, err)
+	nodeCert, err := pki.IssueNodeCert(
+		ca,
+		"agent-first-1",
+		[]netip.Addr{netip.MustParseAddr("127.0.0.1")},
+		[]string{"agent-first-1.example.com"},
+	)
+	require.NoError(t, err)
+	clientCert, err := pki.IssueClientCert(ca)
+	require.NoError(t, err)
+
+	caCertPath := filepath.Join(pkiDir, "ca.crt")
+	caKeyPath := filepath.Join(pkiDir, "ca.key")
+	nodeCertPath := filepath.Join(pkiDir, "agent.crt")
+	nodeKeyPath := filepath.Join(pkiDir, "agent.key")
+	require.NoError(t, pki.SaveCA(caCertPath, caKeyPath, ca))
+	require.NoError(t, pki.SaveCertKey(nodeCertPath, nodeKeyPath, nodeCert))
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	listenAddr := ln.Addr().String()
+	_ = ln.Close()
+
+	// Neither /etc/xray nor /etc/haproxy nor binaries exist under these paths.
+	fakeHAProxy := filepath.Join(dir, "fake-haproxy.sh")
+	require.NoError(t, os.WriteFile(fakeHAProxy, []byte("#!/bin/sh\nif [ \"$1\" = \"-v\" ]; then echo 'HAProxy version 2.8.12 2025/01/01'; exit 0; fi\nexit 0\n"), 0o700))
+
+	statePath := filepath.Join(dir, "state", "state.json")
+	hpCfgPath := filepath.Join(dir, "haproxy", "haproxy.cfg")
+	missingXrayBin := filepath.Join(dir, "nonexistent-xray")
+
+	cfgFile := filepath.Join(dir, "serve-none.json")
+	cfgPayload, err := json.Marshal(AgentConfig{
+		ListenAddr:         listenAddr,
+		Role:               "node",
+		CoreType:           "none",
+		StatePath:          statePath,
+		CACertPath:         caCertPath,
+		ServerCertPath:     nodeCertPath,
+		ServerKeyPath:      nodeKeyPath,
+		AllowedClientCN:    pki.DefaultClientCN,
+		XrayConfigPath:     filepath.Join(dir, "missing-xray-dir", "config.json"),
+		XrayBin:            missingXrayBin,
+		XrayService:        "xray",
+		XrayGRPCAddr:       "127.0.0.1:10085",
+		HAProxyBin:         fakeHAProxy,
+		HAProxyConfigPath:  hpCfgPath,
+		HAProxyServiceName: "haproxy",
+		ProcRoot:           "/proc",
+		DiskPath:           "/",
+		ProbeDefaultURL:    "https://example.com/ip",
+	})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(cfgFile, cfgPayload, 0o600))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var errBuf syncBuffer
+	done := make(chan error, 1)
+	go func() {
+		done <- runServe(ctx, []string{"--config", cfgFile}, func(string) string { return "" }, &errBuf)
+	}()
+
+	cliTLS, err := pki.ClientTLSConfig(ca.CertPEM, clientCert.CertPEM, clientCert.KeyPEM, "127.0.0.1")
+	require.NoError(t, err)
+	client, err := proto.NewAgentClient("https://"+listenAddr, cliTLS, 3*time.Second)
+	require.NoError(t, err)
+	defer client.CloseIdleConnections()
+
+	var health *proto.HealthResponse
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		h, herr := client.Health(ctx)
+		if herr == nil {
+			health = h
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	require.NotNil(t, health, "failed to reach agent-first server over mTLS (stderr=%s)", errBuf.String())
+	assert.Equal(t, "none", health.CoreType)
+	assert.False(t, health.CoreConfigured)
+	assert.False(t, health.CoreRunning)
+	require.NotNil(t, health.Capabilities)
+	assert.False(t, health.Capabilities.SupportsUpstreamProbe)
+	assert.True(t, health.Capabilities.SupportsTransitProbe)
+	assert.True(t, health.Capabilities.SupportsCoreSwitch)
+	require.Len(t, health.InstalledCores, 2)
+	assert.Equal(t, "xray", health.InstalledCores[0].Type)
+	assert.False(t, health.InstalledCores[0].Available)
+	assert.Equal(t, "haproxy", health.InstalledCores[1].Type)
+	assert.True(t, health.InstalledCores[1].Available)
+	assert.Equal(t, "2.8.12", health.InstalledCores[1].Version)
+
+	// HostInfo works in none mode.
+	hostInfo, err := client.GetHostInfo(ctx)
+	require.NoError(t, err)
+	assert.NotEmpty(t, hostInfo.OS)
+
+	// TransitProber is wired in none mode (rejects loopback SSRF with 400 rather than 503).
+	_, err = client.ProbeTransit(ctx, proto.ProbeTransitRequest{
+		TargetIP: "127.0.0.1",
+		Port:     443,
+		SNI:      "transit.example.com",
+	})
+	var apiErr *proto.APIError
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, http.StatusBadRequest, apiErr.StatusCode)
+
+	// Upstream probe returns 503 probe_unavailable because xray binary does not exist.
+	_, err = client.ProbeUpstream(ctx, &proto.ProbeUpstreamRequest{
+		OutboundJSON: json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.50","port":1080}]}}`),
+		TimeoutSec:   2,
+	})
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, http.StatusServiceUnavailable, apiErr.StatusCode)
+	assert.Equal(t, "probe_unavailable", apiErr.Code)
+
+	// Activating missing xray fails closed with 409 core_unavailable.
+	_, err = client.ActivateCore(ctx, &proto.ActivateCoreRequest{CoreType: "xray"})
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, http.StatusConflict, apiErr.StatusCode)
+	assert.Equal(t, "core_unavailable", apiErr.Code)
+
+	// Activating available haproxy succeeds and persists state.json with 0600 permissions.
+	actResp, err := client.ActivateCore(ctx, &proto.ActivateCoreRequest{CoreType: "haproxy"})
+	require.NoError(t, err)
+	assert.Equal(t, "haproxy", actResp.CoreType)
+	assert.Equal(t, "none", actResp.PreviousCoreType)
+	assert.True(t, actResp.Active)
+
+	stInfo, err := os.Stat(statePath)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), stInfo.Mode().Perm())
+
+	cancel()
+	require.NoError(t, <-done)
+}

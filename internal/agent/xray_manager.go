@@ -124,6 +124,23 @@ func (r *ExecXrayRunner) Restart(ctx context.Context) error {
 	return nil
 }
 
+// Stop stops the configured systemd service for Xray (`systemctl stop <service>`).
+func (r *ExecXrayRunner) Stop(ctx context.Context) error {
+	out, err := runBoundedCommand(ctx, r.commandTimeout, r.systemctlBin, "stop", r.serviceName)
+	if err != nil {
+		if msg := SanitizeText(out, 160); msg != "" {
+			return fmt.Errorf("xray service stop failed: %s", msg)
+		}
+		return fmt.Errorf("xray service stop failed: %w", err)
+	}
+	return nil
+}
+
+// BinaryPath returns the configured xray executable path or token.
+func (r *ExecXrayRunner) BinaryPath() string {
+	return r.xrayBin
+}
+
 // IsRunning checks whether the configured Xray systemd service is active.
 func (r *ExecXrayRunner) IsRunning(ctx context.Context) (bool, error) {
 	return checkSystemdServiceActive(ctx, r.commandTimeout, r.systemctlBin, r.serviceName)
@@ -795,6 +812,27 @@ func (m *XrayManager) Reload(ctx context.Context) (proto.RestartCoreResponse, er
 		Reloaded:    false,
 		Error:       "xray does not support graceful reload",
 	}, fmt.Errorf("%w: xray does not support graceful reload", ErrUnsupportedCoreOperation)
+}
+
+// Stop stops the managed Xray systemd unit serialized against config/restart locks.
+func (m *XrayManager) Stop(ctx context.Context) error {
+	m.applyMu.Lock()
+	defer m.applyMu.Unlock()
+
+	stopper, ok := m.runner.(ServiceStopper)
+	if !ok {
+		return fmt.Errorf("%w: xray runner does not support stop", ErrUnsupportedCoreOperation)
+	}
+	if err := stopper.Stop(ctx); err != nil {
+		return err
+	}
+	m.telemetryMu.Lock()
+	if m.trafficTracker != nil {
+		m.trafficTracker.Reset()
+	}
+	m.lastMetricsInstance = ""
+	m.telemetryMu.Unlock()
+	return nil
 }
 
 // SyncUsers implements LiveUserSyncer via the configured UserSyncer serialized against lifecycle locks.
