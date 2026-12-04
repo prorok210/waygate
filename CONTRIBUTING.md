@@ -17,11 +17,11 @@ make web-install
 
 ## Рабочий процесс (Git & PR)
 
-1. **Изолированный worktree и feature-ветка:** начинай каждую задачу в отдельном `git worktree` от актуальной `origin/main` (например, `feat/<name>`, `fix/<name>`, `docs/<name>`).
-2. **Только через Pull Request:** прямые коммиты и push в `main`, `force push`, `--no-verify` и переписывание истории `main` запрещены. Для обновления ветки используй `git merge origin/main`.
-3. **Шаблон PR:** оформляй описание по шаблону [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md) (`Summary`, `Evidence`, `Merge Danger`).
-4. **Независимое ревью:** перед мержем PR проходит проверку на соответствие стандартам и спецификации до **0 замечаний** (максимум 3 итерации; при сохранении замечаний подход пересматривается).
-5. **Откат:** откат влитых изменений выполняется отдельным revert-PR.
+Полный регламент (работа строго в изолированном `git worktree` от `origin/main`, запрет прямых коммитов в `main`, волны независимого ревью до 0 замечаний, правила мержа и отката) задан в [`AGENTS.md`](AGENTS.md#workflow).
+
+Кратко для участников:
+- Веди работу в отдельной feature-ветке (`feat/<name>`, `fix/<name>`, `docs/<name>`) и открывай PR в `main` по шаблону [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md).
+- Не пушь напрямую в `main` и не используй `force push` / `--no-verify`; обновляй ветку через `git merge origin/main`.
 
 ## Правила кода и контрактов
 

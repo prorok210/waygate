@@ -14,7 +14,7 @@
 
 - `src/api/` — чистый HTTP-клиент (`client.ts`) и автогенерируемые OpenAPI-типы (`schema.generated.ts`). Без React и UI.
 - `src/common/` — доменно-независимые утилиты, форматирование, хуки (`hooks/`).
-- `src/common/ui/` — библиотека UI-примитивов и дизайн-системы. **Единственный** слой, которому разрешено импортировать UI-вендорные пакеты.
+- `src/common/ui/` — библиотека UI-примитивов и дизайн-системы. Единственный слой, которому разрешено импортировать ограниченные UI-вендорные пакеты (`radix-ui`, `@ui-sdk/*`, `lucide-react`, `recharts`, `@tanstack/react-table`).
 - `src/i18n/` — локализация EN / RU (`locales/en/`, `locales/ru/`) и переключатель языка (`LangSwitcher.tsx`).
 - `src/modules/<name>/` — доменные фича-модули (`account`, `admins`, `alerts`, `audit`, `auth`, `chains`, `cores`, `gateways`, `ip`, `live`, `nodes`, `overview`, `providers`, `settings`, `shell`, `subscriptions`, `users`), каждый со структурой:
   - `model/` — чистая доменная логика, схемы валидации (Zod), типы (без React/TanStack/UI).
@@ -55,7 +55,7 @@ UI/UX-спецификации и документация верификаци�
 
 Эти архитектурные ограничения проверяются автоматически (`eslint`, `token-lint.mjs`, `arch-check.mjs`) и не могут быть обойдены:
 
-- **Инкапсуляция UI-вендоров:** `radix-ui`, `@ui-sdk/*`, `lucide-react`, `recharts` и `@tanstack/react-table` разрешено импортировать **только** в `src/common/ui/` (и в тестах/stories).
+- **Инкапсуляция UI-вендоров:** `radix-ui`, `@ui-sdk/*`, `lucide-react`, `recharts` и `@tanstack/react-table` разрешено импортировать **только** в `src/common/ui/` (и в тестах/stories); drag-and-drop (`@dnd-kit/*`) допускается в интерактивных модулях (например, `chains`).
 - **Границы модулей и отсутствие циклов:**
   - Каждый каталог в `src/modules/<name>/` обязан экспортировать публичный API через `index.ts`.
   - Импорт из другого модуля разрешён только через barrel (`@/modules/<name>`), глубокие импорты (`@/modules/<name>/*`) запрещены.
@@ -65,7 +65,7 @@ UI/UX-спецификации и документация верификаци�
   - `src/common/` и `src/common/ui/` не зависят от доменных слоёв (`api/`, `i18n/`, `modules/`, `pages/`, `app/`).
   - `src/modules/*/model/` не зависит от React, TanStack, `apiClient`, `common/ui/`, `pages/`, `app/`.
   - `src/modules/*/api/` не зависит от React, `common/ui/`, `pages/`, `app/`.
-  - `src/modules/*/ui/` и `src/pages/` не вызывают `useEffect`/`useLayoutEffect` и не импортируют `@/api/client` напрямую.
+  - `src/common/ui/`, `src/i18n/LangSwitcher.tsx`, `src/modules/*/ui/` и `src/pages/` не вызывают `useEffect`/`useLayoutEffect`; `modules/*/ui/` и `pages/` также не импортируют `@/api/client` напрямую.
 - **Лимит размера файла:** любой исходный `.ts`/`.tsx` файл в `src/` (кроме тестов, stories и `*.generated.ts`) не должен превышать **450 строк**.
 - **Дизайн-токены:** сырые hex/rgb/hsl/oklch цвета, произвольные `rounded-[...]` и `shadow-[...]` запрещены вне `src/styles/tokens.css`. Изменяй токены только в `src/styles/tokens.json` с последующим `tokens:build`.
 - **Безопасность MSW-моков:** MSW активируется строго при `VITE_API_MOCKS=on` через динамический импорт и не попадает в production-бандл; в фикстурах используются только RFC 5737 / RFC 3849 / RFC 1918 адреса и `example.com`.

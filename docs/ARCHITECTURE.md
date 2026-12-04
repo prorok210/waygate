@@ -6,7 +6,7 @@
 
 ## 1. Общая топология и бинарники
 
-Монорепозиторий собирает **два статических Linux-бинарника** (`CGO_ENABLED=0`, `amd64` и `arm64`):
+Waygate поставляется в виде **двух статических Linux-бинарников** (`CGO_ENABLED=0`, `amd64` и `arm64`):
 
 1. **`waygated`** (Control Plane, работает на одном из узлов или выделенном `cp`-хосте; цель по RAM: 25–45 МБ):
    - встроенная БД **SQLite WAL** (`modernc.org/sqlite`, без CGO) + версионированные SQL-миграции (`0001_init.sql`, `0002_node_transit_transport.sql`);
@@ -14,7 +14,7 @@
      - **Admin/UI HTTP (`admin_listen`, по умолчанию `127.0.0.1:8090`):** REST API `/api/v1/*` + встроенный TypeScript SPA (`web/dist`);
      - **Subscription HTTP (`sub_listen`, по умолчанию `127.0.0.1:8091`):** строго read-only выдача подписок по настраиваемому префиксу `sub_prefix` (может проксироваться через reverse proxy / SNI-мультиплексор на `:443`);
    - mTLS-клиент к `waygate-agent` по WireGuard `wg0` / loopback;
-   - генератор Xray-конфигов для универсальных узлов и многозвенных цепочек (`1..4` хопа по `ipv4` / `ipv6` / `wg0`, `sni_mux`, `self_steal` и `external` SNI);
+   - генератор Xray-конфигов для универсальных узлов и многозвенных цепочек (`1..16` хопов по `ipv4` / `ipv6` / `wg0`, `sni_mux`, `self_steal` и `external` SNI);
    - планировщик опроса системных метрик и трафика + движок алертов → Telegram-бот;
    - менеджер внешних шлюзов (`external_gateways`): парсер URI/WireGuard, изолированная проба через агент и сборка Xray outbound для цепочек;
    - менеджер IP и провайдеров (мониторинг здоровья IPv4/IPv6 + универсальная замена + встроенные `vm`/`dns`-адаптеры и внешние JSON-over-stdio плагины из `providers_dir`, см. [`docs/PROVIDER_PLUGINS.md`](PROVIDER_PLUGINS.md) и [`cmd/waygate-provider-example`](../cmd/waygate-provider-example/main.go)).
@@ -34,9 +34,9 @@
         ▼                                     ▼
   [entry node:443]                      [egress node:443] (sni_mux)
   Xray VLESS+(XHTTP|Vision)+REALITY      ├─ SNI=sub.example.com ──► reverse proxy ──► waygated sub (127.0.0.1:8091)
-  (fallback -> cover_site)               ├─ SNI=node.example.com ─► Xray direct (127.0.0.1:8443, acceptProxyProtocol)
+  (fallback -> cover HTTPS)              ├─ SNI=node.example.com ─► Xray direct (127.0.0.1:8443, acceptProxyProtocol)
         │                                └─ unknown/empty SNI ────► reject (ssl_reject_handshake)
-        │ 1..4 hops: VLESS+(XHTTP|Vision)+REALITY (ipv4/ipv6) | VLESS+XHTTP (wg0)
+        │ 1..16 hops: VLESS+(XHTTP|Vision)+REALITY (ipv4/ipv6) | VLESS+XHTTP (wg0)
         └──────────────────────────────► [next hop / egress node]
                                               ├─ direct (freedom)
                                               ├─ gateway (external_gateways)
@@ -64,7 +64,7 @@
 - По `SIGHUP` и `waygated`, и `waygate-agent` выполняют горячую перезагрузку mTLS-сертификатов и CA без остановки слушателей.
 - Агент принимает соединения строго с `tls.RequireAndVerifyClientCert`, проверяет CN/SAN клиента (`waygated`) и TLS 1.3 only.
 - Конфиги и секретные ключи хранятся с правами `0600` (либо `0640` в каталоге `0750` для Xray-конфига при `xray_group_readable: true` и для `/etc/haproxy/haproxy.cfg` на HAProxy-узлах) в каталогах `0700`/`0750`; отказ следовать symlinks при чтении/записи.
-- **Systemd и узкое polkit-правило для `xray.service` и `haproxy.service`:** при сохранении полного hardening юнита `waygate-agent.service` (`NoNewPrivileges=yes`, `RestrictSUIDSGID=yes`, без `sudo`) агенту выдаётся узкое правило Polkit на `org.freedesktop.systemd1.manage-units`, разрешающее `subject.user == "waygate-agent"` выполнять только `start`, `restart`, `reload` исключительно для юнитов `xray.service` и `haproxy.service`. Для HAProxy-узлов конфигурация systemd также обеспечивает запись в `/etc/haproxy` (`0750`, файл `haproxy.cfg` `0640`) через `ReadWritePaths=/etc/haproxy /var/lib/waygate-agent` и групповой доступ (`haproxy`).
+- **Systemd и узкое polkit-правило для `xray.service` и `haproxy.service`:** при сохранении полного hardening юнита `waygate-agent.service` (`NoNewPrivileges=yes`, `RestrictSUIDSGID=yes`, без `sudo`) агенту выдаётся узкое правило Polkit на `org.freedesktop.systemd1.manage-units`, разрешающее `subject.user == "waygate-agent"` выполнять только `start`, `stop`, `restart`, `reload` исключительно для юнитов `xray.service` и `haproxy.service` (глагол `stop` нужен для динамического переключения и остановки активного ядра). Для HAProxy-узлов конфигурация systemd также обеспечивает запись в `/etc/haproxy` (`0750`, файл `haproxy.cfg` `0640`) через `ReadWritePaths=/etc/haproxy /var/lib/waygate-agent` и групповой доступ (`haproxy`).
 
 ### 2.3. Изоляция Subscription Listener (`127.0.0.1:8091`)
 - На этом порту зарегистрированы **только** `GET`/`HEAD /<prefix>/<sub_token>` (где `<prefix>` задаётся настройкой `sub_prefix`) и `GET`/`HEAD /healthz`.
@@ -129,7 +129,7 @@
   - `xhttp` (по умолчанию): `VLESS + XHTTP (mode: stream-one, path: /xhttp, xPaddingBytes: 100-1000) + REALITY`.
   - `vision`: `VLESS + TCP + xtls-rprx-vision + REALITY`.
   - Публичный межузловой REALITY-транзит (`transit_family` = `ipv4` | `ipv6`) использует `transit_transport` целевого узла (`xhttp` или `vision`); транзит поверх WireGuard (`wg0`, `transit-wg` с `security: "none"`) всегда остаётся `VLESS + XHTTP` без `flow`.
-- **Многозвенные цепочки (`1..4` хопа, `internal/xray/chains.go`):**
+- **Многозвенные цепочки (`1..16` хопов, `internal/xray/chains.go`):**
   - На каждом транзитном/egress-хопе (`hop_order > 0`) предыдущий хоп аутентифицируется по уникальному `transit_uuid` (теги `transit-c<chainID>-h<hop_order>`), а не по пользовательским UUID; учёт трафика ведётся строго на входном хопе (`hop_order = 0`, email `<xray_email>#c<chainID>`) без двойного подсчёта.
   - Кластерный синхронизатор применяет конфиги в обратном топологическом порядке (downstream-хопы до upstream-хопов).
   - Fail-closed маршрутизация без зависимости от `geoip.dat`: явная блокировка локальных доменов (`blockedPrivateDomains`) и приватных/резервных IPv4/IPv6 CIDR (`blockedPrivateCIDRs`) → `block`, `bittorrent -> block`, далее правила цепочек (`direct` / `gateway` / `blackhole`) и catch-all `tcp,udp -> block`.

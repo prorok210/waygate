@@ -18,15 +18,15 @@
    - Контракт обмена `waygated <-> waygate-agent` (`DisallowUnknownFields`, без утечек секретов), включая `POST /agent/v1/probe/transit`.
    - Внутренний ECDSA P-256 CA, выпуск/ротация/статус mTLS-сертификатов (`waygated pki <init|issue-node|rotate-node|status>`, `SIGHUP` hot-reload, `waygated reality keygen`).
    - AES-256-GCM шифрование чувствительных столбцов SQLite (`v1:<base64>`, ключ `master.key` с правами `0600`).
-2. **Хранилище и генератор Xray (`internal/store`, `internal/xray`):**
+2. **Хранилище, драйверы ядер и генератор Xray (`internal/store`, `internal/core`, `internal/xray`):**
    - SQLite WAL (раздельные RW/RO пулы), версионированные SQL-миграции, атомарный бэкап (`VACUUM INTO`), CRUD-репозитории.
-   - Генератор Xray-конфигов (`xhttp`/`vision`, граф цепочек, `exit_sni_mux` + `acceptProxyProtocol`, `self_steal`/`external` SNI, fail-closed блокировка приватных CIDR/доменов, loopback gRPC API `127.0.0.1:10085`).
+   - Реестр драйверов ядер `CoreDriver` (`xray`, `haproxy`) и генератор Xray-конфигов (`xhttp`/`vision`, граф цепочек `1..16` хопов, `exit_sni_mux` + `acceptProxyProtocol`, `self_steal`/`external` SNI, fail-closed блокировка приватных CIDR/доменов, loopback gRPC API `127.0.0.1:10085`).
 3. **Мультиформатные подписки (`internal/sub`):**
    - Форматы `VLESS base64`, `sing-box` JSON, `Clash / Mihomo` YAML, `json` и настраиваемая HTML-страница со встроенным SVG QR-кодом.
    - Изолированный read-only Subscription HTTP listener без админских маршрутов и с per-IP rate limiting.
-4. **Node Agent (`internal/agent`, `internal/core`, `cmd/waygate-agent`):**
+4. **Node Agent (`internal/agent`, `cmd/waygate-agent`):**
    - mTLS HTTP/JSON-сервер (TLS 1.3, `RequireAndVerifyClientCert`).
-   - Мультикорный `CoreManager` (`xray` и `haproxy`) с dry-run валидацией, атомарным применением и автооткатом на `last-good`.
+   - Динамический контроллер ядер `CoreController` (`CoreManager`: `none` в agent-first режиме, `xray` и `haproxy`) с dry-run валидацией, атомарным применением и автооткатом на `last-good`.
    - Сбор метрик из `/proc`/`/sys`, Xray gRPC `HandlerService`/`StatsService` и изолированные пробы upstream/transit.
 5. **Синхронизация и CLI (`internal/sync`, `internal/config`, `cmd/waygated`):**
    - Загрузка и валидация конфигов, синхронизация узлов, live-управление пользователями, CLI-команды и сквозные интеграционные тесты.

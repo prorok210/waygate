@@ -8,7 +8,7 @@
 ![gitleaks](https://img.shields.io/badge/gitleaks-enabled-1f6feb)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Лёгкая self-hosted система управления прокси-инфраструктурой на базе Xray и HAProxy: control plane (`waygated`), node-агент (`waygate-agent`) и административная веб-панель (`web/`) для управления универсальными узлами, многозвенными маршрутными цепочками (`1..4` хопа по IPv4 / IPv6 / `wg0`) и внешними шлюзами (`external_gateways`) с локальным хранилищем SQLite (WAL).
+Лёгкая self-hosted система управления прокси-инфраструктурой на базе Xray и HAProxy: control plane (`waygated`), node-агент (`waygate-agent`) и административная веб-панель (`web/`) для управления универсальными узлами, многозвенными маршрутными цепочками (`1..16` хопов по IPv4 / IPv6 / `wg0`) и внешними шлюзами (`external_gateways`) с локальным хранилищем SQLite (WAL).
 
 ## Основные возможности
 
@@ -21,7 +21,7 @@
 - **Единая консоль эксплуатации (EN / RU):**
   - обзор кластера, телеметрия CPU/RAM/сети/диска, правила алертов и уведомления/команды в Telegram;
   - модель пользователей и подписок 1:N (пользователь -> устройства/подписки) с квотами трафика, расписанием сброса и сроками действия;
-  - мультиформатные подписки (VLESS, Sing-box 1.12+, Clash/Mihomo, настраиваемая веб-страница с QR и JSON-метаданные), транспорт `xhttp` / `vision`, маршрутные цепочки (`1–4` хопа по IPv4 / IPv6 / `wg0`), внешние шлюзы (`external_gateways` с probe → attach), управление IP-ротацией (ручной режим + Hetzner / Sprintbox + Cloudflare DNS + внешние VM/DNS-плагины), управление администраторами, бэкап БД и журнал аудита.
+  - мультиформатные подписки (VLESS, Sing-box 1.12+, Clash/Mihomo, настраиваемая веб-страница с QR и JSON-метаданные), транспорт `xhttp` / `vision`, маршрутные цепочки (`1..16` хопов по IPv4 / IPv6 / `wg0`), внешние шлюзы (`external_gateways` с probe → attach), управление IP-ротацией (ручной режим + Hetzner / Sprintbox + Cloudflare DNS + внешние VM/DNS-плагины), управление администраторами, бэкап БД и журнал аудита.
 
 ## CLI-команды
 
@@ -94,7 +94,7 @@ waygate-agent serve [--config <path>] [--listen <ip:port>] [--role node] \
 
 ## Топологии и транспорт
 
-- **Универсальные узлы и многозвенные цепочки (`1..4` хопа):** любой управляемый узел может выступать entry-, транзитным или egress-хопом одновременно в разных цепочках; на уровне цепочки настраиваются `entry_port`, `egress_mode` (`direct`, `gateway`, `blackhole`), ссылка на `external_gateways` и межузловой транспорт `transit_family` (`ipv4`, `ipv6`, `ipv6_prefer`, `ipv4_prefer`, `wg0` — с нативным fallback через HAProxy `backup` и Xray `balancer`/`fallbackTag` и честным статусом `DEGRADED` при отказе primary), а на уровне узла — `public_domain`, `publish_ipv6`, `wg_ip` и `behind_sni_mux` (`exit_sni_mux`). Подробнее — в [`docs/CHAINS_ARCHITECTURE.md`](docs/CHAINS_ARCHITECTURE.md).
+- **Универсальные узлы и многозвенные цепочки (`1..16` хопов):** любой управляемый узел может выступать entry-, транзитным или egress-хопом одновременно в разных цепочках; на уровне цепочки настраиваются `entry_port`, `egress_mode` (`direct`, `gateway`, `blackhole`), ссылка на `external_gateways` и межузловой транспорт `transit_family` (`ipv4`, `ipv6`, `ipv6_prefer`, `ipv4_prefer`, `wg0` — с нативным fallback через HAProxy `backup` и Xray `balancer`/`fallbackTag` и честным статусом `DEGRADED` при отказе primary), а на уровне узла — `public_domain`, `publish_ipv6`, `wg_ip` и `behind_sni_mux` (`exit_sni_mux`). Подробнее — в [`docs/CHAINS_ARCHITECTURE.md`](docs/CHAINS_ARCHITECTURE.md).
 - **Клиентский и межузловой транспорт (`client_transport`, `transit_transport`):** на каждом узле независимо выбираются `client_transport` для клиентского входа и `transit_transport` для публичного REALITY-транзита (`ipv4`/`ipv6`) — `xhttp` (VLESS + XHTTP + REALITY, по умолчанию) или `vision` (VLESS + TCP + `xtls-rprx-vision` + REALITY). Транзит поверх WireGuard (`wg0`) всегда остаётся `xhttp` без `flow`.
 
 ## Конфигурация и systemd-юниты

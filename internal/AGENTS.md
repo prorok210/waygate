@@ -24,8 +24,8 @@
 - `internal/crypto/` — AES-256-GCM шифрование чувствительных полей (`*_enc`) с `master.key`.
 - `internal/pki/` — внутренний ECDSA P-256 CA, выпуск/ротация/статус mTLS-сертификатов.
 - `internal/config/` — загрузка и строгая валидация конфигураций (CLI > env > JSON).
-- `internal/agent/` — HTTP-сервер агента, сетевые гарды (SSRF/DNS-rebinding), сбор системных метрик, пробы.
-- `internal/core/` — абстракция `CoreManager` (`xray`, `haproxy`) и fail-closed применение конфигураций.
+- `internal/agent/` — HTTP-сервер агента, динамический контроллер ядер `CoreController` (`CoreManager`: `none` в agent-first режиме, `xray`, `haproxy`) с fail-closed применением конфигов, сетевые гарды (SSRF/DNS-rebinding), сбор системных метрик и пробы.
+- `internal/core/` — реестр драйверов ядер control plane (`CoreDriver`: `xray`, `haproxy`) и графовая компиляция конфигов для `waygated`.
 - `internal/xray/` — генерация Xray-конфигов, gRPC-клиент (`HandlerService`/`StatsService`), live-синк пользователей и сбор трафика.
 - `internal/sync/` — mTLS-клиент control plane к `waygate-agent` и реконсиляция состояния узлов.
 - `internal/upstream/` — парсинг URI/WireGuard и сборка outbound для внешних шлюзов (`external_gateways`).
@@ -65,7 +65,7 @@
 - **Шифрование и секреты:** все секреты в БД хранятся в столбцах `*_enc` (AES-256-GCM); пароли администраторов — только Argon2id; токены сессий — только в виде SHA-256 хеша.
 - **Сетевая безопасность:**
   - mTLS между `waygated` и `waygate-agent` — строго TLS 1.3 с `RequireAndVerifyClientCert`, проверкой CN/SAN и поддержкой горячей перезагрузки по `SIGHUP`.
-  - `admin_listen`, `sub_listen` и `agent_listen` по умолчанию биндятся на loopback (`127.0.0.1`) и никогда не открываются публично по умолчанию; `xray_grpc_addr` — строго loopback.
+  - `admin_listen`, `sub_listen` и `listen_addr` (`waygate-agent`) по умолчанию биндятся на loopback (`127.0.0.1`) и никогда не открываются публично по умолчанию; `xray_grpc_addr` — строго loopback.
   - Все исходящие HTTP-запросы к внешним провайдерам, Telegram и probe URL обязаны проходить защиту от SSRF и DNS-rebinding.
 - **Fail-closed применение конфигов:** сначала запись во временный файл с правами `0600`/`0640` (с отказом от symlinks), затем dry-run валидация (`xray run -test` / `haproxy -c -f`), затем атомарная подмена и проверка готовности; при ошибке — немедленный откат на `last-good`.
 - **Внешние плагины провайдеров:** секреты передаются плагину только через `stdin` (никогда в аргументах CLI или env); перед запуском обязательна проверка отсутствия symlinks и world-writable прав.
