@@ -4,6 +4,7 @@ import {
   getEffectiveNodeSNI,
   getNodeCoreType,
   getXrayAcceptProxyProtocol,
+  isNodeCoreConfiguredForChain,
   parseHAProxyCoreConfig,
 } from './chainDraft';
 
@@ -15,7 +16,7 @@ export function resolveTerminatingHopIdx(
     const hop = hops[i];
     if (!hop || hop.kind !== 'node' || hop.nodeId === null) continue;
     const node = nodesById.get(hop.nodeId);
-    if (getNodeCoreType(node) !== 'haproxy') {
+    if (isNodeCoreConfiguredForChain(node) && getNodeCoreType(node) !== 'haproxy') {
       return i;
     }
   }

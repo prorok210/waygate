@@ -18,6 +18,11 @@ export function parseNodeDetailTab(raw: string | null): NodeDetailTab {
   return 'overview';
 }
 
+interface SwitchCoreMutationVars {
+  coreType: string;
+  openConfigOnSuccess?: boolean;
+}
+
 export function useNodeDetail(rawId: string | undefined) {
   const navigate = useNavigate();
   const [searchParams, updateParams] = useSyncedSearchParams();
@@ -37,6 +42,7 @@ export function useNodeDetail(rawId: string | undefined) {
   const [restartOpen, setRestartOpen] = useState(false);
   const [rebootOpen, setRebootOpen] = useState(false);
   const [pendingCoreType, setPendingCoreType] = useState<string | null>(null);
+  const [activatingCoreType, setActivatingCoreType] = useState<string | null>(null);
   const [conflictDialog, setConflictDialog] = useState<{
     title: string;
     description: string;
@@ -148,16 +154,54 @@ export function useNodeDetail(rawId: string | undefined) {
   });
 
   const formatCoreDriverLabel = (coreType: string) =>
-    coreType === 'haproxy'
-      ? t('nodes.coreDriver.haproxyOption')
-      : coreType === 'xray'
-        ? t('nodes.coreDriver.xrayOption')
-        : coreType;
+    coreType === 'none'
+      ? t('nodes.coreDriver.noneOption')
+      : coreType === 'haproxy'
+        ? t('nodes.coreDriver.haproxyOption')
+        : coreType === 'xray'
+          ? t('nodes.coreDriver.xrayOption')
+          : coreType;
+
+  const commitTabChange = (next: NodeDetailTab) => {
+    setConfigDirty(false);
+    setPendingTabSwitch(null);
+    updateParams({ tab: next });
+  };
 
   const switchCoreMutation = useMutation({
-    mutationFn: (coreType: string) => nodesApi.patch(validNodeId!, { core_type: coreType }),
-    onSuccess: (updated, coreType) => {
+    mutationFn: async ({ coreType }: SwitchCoreMutationVars) => {
+      const res = await nodesApi.switchCore(validNodeId!, coreType);
+      const activeCore = res.core_type || res.node.core_type;
+      if (activeCore === 'xray' && (!res.node.reality_public_key || !res.node.reality_sni)) {
+        try {
+          const patch: Record<string, unknown> = {};
+          if (!res.node.reality_public_key) {
+            const pair = await nodesApi.realityKeygen();
+            patch.reality_private_key = pair.private_key;
+            patch.reality_public_key = pair.public_key;
+            if (!res.node.reality_short_id && pair.short_id) {
+              patch.reality_short_id = pair.short_id;
+            }
+          }
+          if (!res.node.reality_sni) {
+            const safeLabel =
+              res.node.name
+                .toLowerCase()
+                .replace(/[^a-z0-9-]+/g, '-')
+                .replace(/^-+|-+$/g, '') || 'node';
+            patch.reality_sni = res.node.public_domain || `${safeLabel}.example.com`;
+          }
+          const patched = await nodesApi.patch(validNodeId!, patch);
+          return { ...res, node: patched };
+        } catch {
+          return res;
+        }
+      }
+      return res;
+    },
+    onSuccess: (res, { coreType, openConfigOnSuccess }) => {
       setPendingCoreType(null);
+      setActivatingCoreType(null);
       setConfigDirty(false);
       void queryClient.invalidateQueries({ queryKey: nodesKeys.detail(validNodeId!) });
       void queryClient.invalidateQueries({ queryKey: nodesKeys.config(validNodeId!, false) });
@@ -167,14 +211,30 @@ export function useNodeDetail(rawId: string | undefined) {
         severity: 'success',
         title: t('nodes.coreDriver.switchedTitle'),
         description: t('nodes.coreDriver.switchedDescription', {
-          name: updated.name,
-          target: formatCoreDriverLabel(updated.core_type || coreType),
+          name: res.node.name,
+          target: formatCoreDriverLabel(res.core_type || res.node.core_type || coreType),
         }),
       });
+      if (openConfigOnSuccess && activeTab !== 'config') {
+        commitTabChange('config');
+      }
     },
-    onError: (err, coreType) => {
+    onError: (err, { coreType }) => {
       setPendingCoreType(null);
+      setActivatingCoreType(null);
       if (err instanceof ApiError && err.status === 409) {
+        if (err.code === 'core_unavailable') {
+          setConflictDialog({
+            title: t('nodes.coreDriver.conflictTitle'),
+            description: t('nodes.coreDriver.unavailableDescription', {
+              target: formatCoreDriverLabel(coreType),
+              reason: err.error,
+            }),
+            blockingItemsHeading: t('common.dialog.blockingCoreSwitch'),
+            blockingItems: [],
+          });
+          return;
+        }
         const blockingItems: BlockingItemLink[] = (detailQuery.data?.chains ?? []).map((c) => ({
           label: `${c.name} (${c.enabled ? t('common.enabled') : t('common.disabled')})`,
           to: `/chains?chain=${c.id}`,
@@ -198,12 +258,6 @@ export function useNodeDetail(rawId: string | undefined) {
     },
   });
 
-  const commitTabChange = (next: NodeDetailTab) => {
-    setConfigDirty(false);
-    setPendingTabSwitch(null);
-    updateParams({ tab: next });
-  };
-
   const handleTabSelect = (next: NodeDetailTab) => {
     if (next === activeTab) return;
     if (activeTab === 'config' && configDirty) {
@@ -211,6 +265,11 @@ export function useNodeDetail(rawId: string | undefined) {
       return;
     }
     commitTabChange(next);
+  };
+
+  const activateCoreAndConfigure = (coreType: 'xray' | 'haproxy') => {
+    setActivatingCoreType(coreType);
+    switchCoreMutation.mutate({ coreType, openConfigOnSuccess: true });
   };
 
   return {
@@ -234,9 +293,11 @@ export function useNodeDetail(rawId: string | undefined) {
     setRebootOpen,
     pendingCoreType,
     setPendingCoreType,
+    activatingCoreType,
+    activateCoreAndConfigure,
     formatCoreDriverLabel,
     confirmCoreSwitch: () => {
-      if (pendingCoreType) switchCoreMutation.mutate(pendingCoreType);
+      if (pendingCoreType) switchCoreMutation.mutate({ coreType: pendingCoreType });
     },
     switchCoreMutation,
     conflictDialog,

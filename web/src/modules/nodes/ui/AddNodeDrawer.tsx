@@ -1,4 +1,5 @@
-import type { NodeDTO } from '@/api/types';
+import type { InstalledCoreInfoDTO, NodeDTO } from '@/api/types';
+import { cn } from '@/common/cn';
 import {
   Button,
   CoreHaproxy,
@@ -7,11 +8,11 @@ import {
   FormField,
   InlineAlertBanner,
   Select,
+  StatusBadge,
   TextInput,
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import { useAddNodeForm } from '../hooks/useAddNodeForm';
-import { AddNodeXraySection } from './AddNodeXraySection';
+import { type ProbeAutoFilledField, useAddNodeForm } from '../hooks/useAddNodeForm';
 import { KeyValueMetaEditor } from './KeyValueMetaEditor';
 
 export interface AddNodeDrawerProps {
@@ -20,10 +21,81 @@ export interface AddNodeDrawerProps {
   onCreated?: (node: NodeDTO) => void;
 }
 
+function formatCoreChipName(coreType: string): string {
+  if (coreType === 'xray') return 'Xray';
+  if (coreType === 'haproxy') return 'HAProxy';
+  return coreType;
+}
+
+function InstalledCoreChip({ core }: { core: InstalledCoreInfoDTO }) {
+  const { t } = useI18n();
+  const displayName = formatCoreChipName(core.type);
+  const label = core.available
+    ? core.version
+      ? t('nodes.installedCores.installedWithVersion', { core: displayName, version: core.version })
+      : t('nodes.installedCores.installed', { core: displayName })
+    : t('nodes.installedCores.notInstalled', { core: displayName });
+
+  return (
+    <span
+      data-testid={`probe-core-chip-${core.type}`}
+      className={cn(
+        'type-mono-sm inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[0.75rem]',
+        core.available
+          ? core.type === 'haproxy'
+            ? 'border-series-orchid/35 bg-orchid-tint text-series-orchid'
+            : 'border-series-teal/35 bg-teal-tint text-series-teal'
+          : 'border-line-hairline bg-input text-fg-muted',
+      )}
+    >
+      {core.type === 'haproxy' ? (
+        <CoreHaproxy size={12} aria-hidden="true" />
+      ) : (
+        <CoreXray size={12} aria-hidden="true" />
+      )}
+      <span>{label}</span>
+      {core.managed ? (
+        <span className="rounded-sm bg-elevated px-1 text-[0.6875rem] text-fg-secondary">
+          {t('nodes.installedCores.managedTag')}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 export function AddNodeDrawer({ open, onOpenChange, onCreated }: AddNodeDrawerProps) {
   const { t } = useI18n();
   const form = useAddNodeForm({ open, onOpenChange, onCreated });
-  const { fields, errors } = form;
+  const { fields, errors, probe } = form;
+
+  const autoFilledFieldLabels: Record<ProbeAutoFilledField, string> = {
+    publicIpv4: t('nodes.addDrawer.publicIpv4'),
+    publicIpv6: t('nodes.addDrawer.publicIpv6'),
+    wgIp: t('nodes.addDrawer.wgIp'),
+  };
+
+  const probeActiveCoreLabel = probe.result
+    ? !probe.result.core_configured || probe.result.core_type === 'none'
+      ? t('nodes.coreStatus.notConfigured')
+      : probe.result.core_type === 'xray'
+        ? probe.result.core_running
+          ? t('nodes.coreStatus.xrayRunning')
+          : t('nodes.coreStatus.xrayDown')
+        : probe.result.core_type === 'haproxy'
+          ? probe.result.core_running
+            ? t('nodes.coreStatus.haproxyRunning')
+            : t('nodes.coreStatus.haproxyDown')
+          : probe.result.core_type
+    : '';
+
+  const probeHostSummary = probe.result
+    ? [
+        probe.result.distro || probe.result.os,
+        probe.result.os && probe.result.arch ? `${probe.result.os}/${probe.result.arch}` : probe.result.arch,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
 
   return (
     <Dialog
@@ -61,47 +133,12 @@ export function AddNodeDrawer({ open, onOpenChange, onCreated }: AddNodeDrawerPr
       >
         {errors.submitError ? <InlineAlertBanner severity="error" message={errors.submitError} /> : null}
 
-        <div className="flex flex-col gap-3">
-          <span className="type-header text-fg-muted">{t('nodes.addDrawer.sectionCoreIdentity')}</span>
-          <div
-            className="grid grid-cols-2 gap-2"
-            role="radiogroup"
-            aria-label={t('nodes.addDrawer.coreDriverAriaLabel')}
-          >
-            {(['xray', 'haproxy'] as const).map((type) => {
-              const spec = form.availableCores.find((c) => c.type === type);
-              const selected = fields.coreType === type;
-              return (
-                <button
-                  key={type}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  onClick={() => fields.setCoreType(type)}
-                  className={
-                    selected
-                      ? 'waygate-pill-active flex items-center gap-2.5 rounded-md border border-accent-signal/50 px-3.5 py-3 text-left'
-                      : 'flex items-center gap-2.5 rounded-md border border-line-hairline bg-input px-3.5 py-3 text-left hover:border-line-control'
-                  }
-                >
-                  <span className={type === 'xray' ? 'text-series-teal' : 'text-series-orchid'}>
-                    {type === 'xray' ? <CoreXray size={18} /> : <CoreHaproxy size={18} />}
-                  </span>
-                  <span className="flex flex-col">
-                    <span className="type-table text-fg">
-                      {spec?.display_name ?? (type === 'xray' ? 'Xray (VLESS)' : 'HAProxy')}
-                    </span>
-                    <span className="type-meta text-fg-muted">
-                      {type === 'xray'
-                        ? t('nodes.addDrawer.xrayDescription')
-                        : t('nodes.addDrawer.haproxyDescription')}
-                    </span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+        <div className="rounded-md border border-line-hairline bg-elevated px-3.5 py-2.5 text-[0.8125rem] text-fg-secondary">
+          {t('nodes.addDrawer.agentFirstNotice')}
+        </div>
 
+        <div className="flex flex-col gap-3">
+          <span className="type-header text-fg-muted">{t('nodes.addDrawer.sectionIdentity')}</span>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <FormField
               id="add-node-name"
@@ -139,15 +176,84 @@ export function AddNodeDrawer({ open, onOpenChange, onCreated }: AddNodeDrawerPr
             helperText={t('nodes.addDrawer.agentAddrHelper')}
             error={errors.agentAddrError ?? undefined}
           >
-            <TextInput
-              id="add-node-agent-addr"
-              placeholder="10.250.0.11:9223"
-              monospace
-              value={fields.agentAddr}
-              hasError={Boolean(errors.agentAddrError)}
-              onChange={(e) => fields.setAgentAddr(e.target.value)}
-            />
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="min-w-0 flex-1">
+                <TextInput
+                  id="add-node-agent-addr"
+                  placeholder="10.250.0.11:9223"
+                  monospace
+                  value={fields.agentAddr}
+                  hasError={Boolean(errors.agentAddrError)}
+                  onChange={(e) => fields.setAgentAddr(e.target.value)}
+                />
+              </div>
+              <Button
+                type="button"
+                variant="secondary"
+                size="md"
+                loading={probe.isPending}
+                onClick={probe.checkAgent}
+                className="shrink-0 whitespace-nowrap"
+              >
+                {probe.isPending ? t('nodes.addDrawer.checkingAgent') : t('nodes.addDrawer.checkAgent')}
+              </Button>
+            </div>
           </FormField>
+
+          {probe.error ? <InlineAlertBanner severity="error" message={probe.error} /> : null}
+
+          {probe.result ? (
+            <div
+              data-testid="agent-probe-result"
+              role="status"
+              className="flex flex-col gap-2.5 rounded-md border border-ok/35 bg-ok-tint/35 px-3.5 py-3"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusBadge tone="ok" label={t('nodes.addDrawer.probeReachable')} size="sm" />
+                {probe.result.agent_version ? (
+                  <span translate="no" className="type-mono-sm text-fg">
+                    {t('nodes.addDrawer.probeVersion', { version: probe.result.agent_version })}
+                  </span>
+                ) : null}
+                <span className="type-mono-sm text-fg-secondary">
+                  {t('nodes.addDrawer.probeActiveCore', { core: probeActiveCoreLabel })}
+                </span>
+              </div>
+
+              {probe.result.hostname || probeHostSummary ? (
+                <p translate="no" className="type-mono-sm text-fg-secondary">
+                  {probe.result.hostname && probeHostSummary
+                    ? t('nodes.addDrawer.probeHostLine', {
+                        hostname: probe.result.hostname,
+                        os: probeHostSummary,
+                      })
+                    : probe.result.hostname || probeHostSummary}
+                </p>
+              ) : null}
+
+              <div data-testid="probe-installed-cores" className="flex flex-wrap items-center gap-1.5">
+                {probe.result.installed_cores.length > 0 ? (
+                  probe.result.installed_cores.map((core) => (
+                    <InstalledCoreChip key={core.type} core={core} />
+                  ))
+                ) : (
+                  <span className="type-meta text-fg-muted">{t('nodes.installedCores.noneDetected')}</span>
+                )}
+              </div>
+
+              {probe.autoFilledFields.length > 0 ? (
+                <p className="type-meta text-ok">
+                  {t('nodes.addDrawer.probeAutoFilled', {
+                    fields: probe.autoFilledFields.map((key) => autoFilledFieldLabels[key]).join(', '),
+                  })}
+                </p>
+              ) : null}
+
+              {probe.preservedUserFields ? (
+                <p className="type-meta text-fg-secondary">{t('nodes.addDrawer.probeAutoFillPreserved')}</p>
+              ) : null}
+            </div>
+          ) : null}
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <FormField id="add-node-wg-ip" label={t('nodes.addDrawer.wgIp')} optional>
@@ -188,54 +294,6 @@ export function AddNodeDrawer({ open, onOpenChange, onCreated }: AddNodeDrawerPr
             </FormField>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
-            <FormField
-              id="add-node-direct-port"
-              label={t('nodes.addDrawer.directPort')}
-              error={errors.directPortError ?? undefined}
-            >
-              <TextInput
-                id="add-node-direct-port"
-                type="text"
-                inputMode="numeric"
-                monospace
-                hasError={Boolean(errors.directPortError)}
-                value={fields.directPort}
-                onChange={(e) => fields.setDirectPort(e.target.value)}
-              />
-            </FormField>
-            <FormField
-              id="add-node-transit-port"
-              label={t('nodes.addDrawer.transitPort')}
-              error={errors.transitPortError ?? undefined}
-            >
-              <TextInput
-                id="add-node-transit-port"
-                type="text"
-                inputMode="numeric"
-                monospace
-                hasError={Boolean(errors.transitPortError)}
-                value={fields.transitPort}
-                onChange={(e) => fields.setTransitPort(e.target.value)}
-              />
-            </FormField>
-            <FormField
-              id="add-node-cover-port"
-              label={t('nodes.addDrawer.coverTlsPort')}
-              error={errors.coverTlsPortError ?? undefined}
-            >
-              <TextInput
-                id="add-node-cover-port"
-                type="text"
-                inputMode="numeric"
-                monospace
-                hasError={Boolean(errors.coverTlsPortError)}
-                value={fields.coverTlsPort}
-                onChange={(e) => fields.setCoverTlsPort(e.target.value)}
-              />
-            </FormField>
-          </div>
-
           <div className="flex flex-wrap gap-4 pt-1">
             <label className="flex cursor-pointer items-center gap-2 text-[0.8125rem] text-fg">
               <input
@@ -249,15 +307,6 @@ export function AddNodeDrawer({ open, onOpenChange, onCreated }: AddNodeDrawerPr
             <label className="flex cursor-pointer items-center gap-2 text-[0.8125rem] text-fg">
               <input
                 type="checkbox"
-                checked={fields.behindSniMux}
-                onChange={(e) => fields.setBehindSniMux(e.target.checked)}
-                className="size-4 accent-accent"
-              />
-              <span>{t('nodes.addDrawer.behindSniMux')}</span>
-            </label>
-            <label className="flex cursor-pointer items-center gap-2 text-[0.8125rem] text-fg">
-              <input
-                type="checkbox"
                 checked={fields.publishIpv6}
                 onChange={(e) => fields.setPublishIpv6(e.target.checked)}
                 className="size-4 accent-accent"
@@ -266,31 +315,6 @@ export function AddNodeDrawer({ open, onOpenChange, onCreated }: AddNodeDrawerPr
             </label>
           </div>
         </div>
-
-        {fields.coreType === 'xray' ? (
-          <AddNodeXraySection
-            clientTransport={fields.clientTransport}
-            onClientTransportChange={fields.setClientTransport}
-            transitTransport={fields.transitTransport}
-            onTransitTransportChange={fields.setTransitTransport}
-            realityMode={fields.realityMode}
-            onRealityModeChange={fields.setRealityMode}
-            realitySni={fields.realitySni}
-            onRealitySniChange={fields.setRealitySni}
-            realityDest={fields.realityDest}
-            onRealityDestChange={fields.setRealityDest}
-            realityDestError={errors.realityDestError}
-            realityPrivateKey={fields.realityPrivateKey}
-            onRealityPrivateKeyChange={fields.setRealityPrivateKey}
-            realityPublicKey={fields.realityPublicKey}
-            onRealityPublicKeyChange={fields.setRealityPublicKey}
-            realityShortId={fields.realityShortId}
-            onRealityShortIdChange={fields.setRealityShortId}
-            shortIdError={errors.shortIdError}
-            isKeygenPending={form.isKeygenPending}
-            onGenerateKeypair={form.generateKeypair}
-          />
-        ) : null}
 
         <div className="flex flex-col gap-3">
           <span className="type-header text-fg-muted">{t('nodes.addDrawer.sectionProviders')}</span>

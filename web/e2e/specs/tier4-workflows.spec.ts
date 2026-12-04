@@ -92,16 +92,12 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     );
     await expect(page.getByRole('heading', { name: 'No nodes registered yet' })).toBeVisible();
 
-    // 1. Onboard HAProxy entry relay node & Xray exit node (with REALITY keygen)
+    // 1. Onboard agent-first relay & exit nodes, then activate HAProxy & Xray cores on NodeDetailPage
     const relayName = uniqueSuffix('boot-relay');
     const exitName = uniqueSuffix('boot-exit');
 
     await page.getByRole('link', { name: 'Nodes' }).first().click();
     await page.getByRole('button', { name: 'Add Node' }).first().click();
-    await page
-      .getByRole('radiogroup', { name: 'Core driver type' })
-      .getByRole('radio', { name: 'HAProxy' })
-      .click();
     await page.locator('#add-node-name').fill(relayName);
     await page.locator('#add-node-agent-addr').fill(isolated.secondaryAgentAddr);
     await page.locator('#add-node-wg-ip').fill(RFC_NODES.beta.wg_ip);
@@ -115,22 +111,20 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     await page.locator('#add-node-wg-ip').fill(RFC_NODES.alpha.wg_ip);
     await page.locator('#add-node-domain').fill('alpha.example.com');
     await page.locator('#add-node-ipv4').fill(RFC_NODES.alpha.public_ipv4);
-    await page.locator('#add-node-direct-port').fill('8443');
-    await page.locator('#add-node-transit-port').fill('8444');
-    await page.locator('#add-node-cover-port').fill('9443');
-
-    const [keygenRes] = await Promise.all([
-      page.waitForResponse(
-        (res) => res.url().includes('/api/v1/nodes/reality-keygen') && res.request().method() === 'POST',
-      ),
-      page.getByRole('button', { name: 'Generate REALITY Keypair' }).click(),
-    ]);
-    expect(keygenRes.status()).toBe(200);
-    await page.locator('#add-node-reality-sni').fill(RFC_NODES.alpha.reality_sni);
     await page.getByRole('button', { name: 'Create Node' }).click();
     await expect(page.getByText(`Node ${exitName} created`)).toBeVisible();
 
-    // 2. Verify S05 mTLS health & Host Diagnostics
+    // Activate HAProxy on relay node via Core Setup screen
+    await page.getByRole('link', { name: relayName }).first().click();
+    await page.locator('#node-tab-config').click();
+    await expect(page.getByTestId('node-core-setup-view')).toBeVisible();
+    await page.getByTestId('activate-core-haproxy').click();
+    await expect(
+      page.getByRole('heading', { level: 3, name: 'HAProxy · Specialized Core Form' }),
+    ).toBeVisible();
+
+    // 2. Verify S05 mTLS health, Host Diagnostics, and activate Xray + REALITY on exit node
+    await page.getByRole('link', { name: 'Nodes' }).first().click();
     await page.getByRole('link', { name: exitName }).first().click();
     await expect(page).toHaveURL(/\/nodes\/\d+/);
     await page.locator('#node-tab-host').click();
@@ -138,6 +132,25 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     await expect(page.getByText('6.1.0-25-amd64')).toBeVisible();
     await expect(page.getByText('CC: bbr')).toBeVisible();
     await expect(page.getByText(/Debian GNU\/Linux 12/)).toBeVisible();
+
+    await page.locator('#node-tab-config').click();
+    await expect(page.getByTestId('node-core-setup-view')).toBeVisible();
+    await page.getByTestId('activate-core-xray').click();
+    await expect(
+      page.getByRole('heading', { level: 3, name: 'Xray (VLESS) · Specialized Core Form' }),
+    ).toBeVisible();
+    const [keygenRes] = await Promise.all([
+      page.waitForResponse(
+        (res) => res.url().includes('/api/v1/nodes/reality-keygen') && res.request().method() === 'POST',
+      ),
+      page.getByRole('button', { name: /Generate REALITY Keypair/i }).click(),
+    ]);
+    expect(keygenRes.status()).toBe(200);
+    await expect(page.getByTestId('xray-keygen-result')).toBeVisible();
+    await page.getByRole('button', { name: /Apply Keys/i }).click();
+    await page.locator('#core-xray-reality-sni').fill(RFC_NODES.alpha.reality_sni);
+    await page.getByRole('button', { name: 'Save & Apply' }).click();
+    await expect(page.getByTestId('node-core-status')).toContainText('Xray Running');
 
     // 3. Create SOCKS5 External Gateway (S07)
     const gwName = uniqueSuffix('boot-socks');

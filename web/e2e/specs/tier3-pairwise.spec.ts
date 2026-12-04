@@ -1060,10 +1060,6 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
         const extraNodeName = uniqueSuffix('csrf-node');
         await page2.locator('#add-node-name').fill(extraNodeName);
         await page2.locator('#add-node-agent-addr').fill(isolated.secondaryAgentAddr);
-        await page2
-          .getByRole('radiogroup', { name: 'Core driver type' })
-          .getByRole('radio', { name: 'HAProxy' })
-          .click();
         await page2.getByRole('button', { name: 'Create Node' }).click();
         await expect(page2.getByText(`Node ${extraNodeName} created`)).toBeVisible();
 

@@ -1,6 +1,11 @@
 import type { ChainHopKind, NodeDTO } from '@/api/types';
 import type { ChainDraft, ChainHopDraft, PuzzleDragPayload } from './chainDraft';
-import { MAX_CHAIN_HOPS, getNodeCoreType, isDropInvalidForIndex } from './chainDraft';
+import {
+  MAX_CHAIN_HOPS,
+  getNodeCoreType,
+  isDropInvalidForIndex,
+  isNodeCoreConfiguredForChain,
+} from './chainDraft';
 
 export const CANVAS_DROPZONE_ID = 'canvas-dropzone';
 const CATALOG_NODE_PREFIX = 'catalog-node-';
@@ -90,7 +95,8 @@ export interface CatalogInsertBlockedReason {
     | 'chains.catalogInsertHop0MustBeNode'
     | 'chains.catalogInsertGatewayUsed'
     | 'chains.catalogInsertGatewayEgress'
-    | 'chains.catalogInsertNodeUsed';
+    | 'chains.catalogInsertNodeUsed'
+    | 'chains.nodeCoreNotConfiguredHint';
   vars?: Record<string, string | number>;
 }
 
@@ -99,6 +105,7 @@ export function validateCatalogInsert(
   id: number,
   targetIdx: number,
   draft: ChainDraft,
+  nodesById?: ReadonlyMap<number, NodeDTO>,
 ): CatalogInsertBlockedReason | null {
   if (draft.hops.length >= MAX_CHAIN_HOPS) {
     return { key: 'chains.catalogInsertMaxHops', vars: { max: MAX_CHAIN_HOPS } };
@@ -112,6 +119,10 @@ export function validateCatalogInsert(
       return { key: 'chains.catalogInsertGatewayEgress' };
     }
     return null;
+  }
+  const candidateNode = nodesById?.get(id);
+  if (candidateNode && !isNodeCoreConfiguredForChain(candidateNode)) {
+    return { key: 'chains.nodeCoreNotConfiguredHint' };
   }
   if (draft.hops.some((h) => h.kind === 'node' && h.nodeId === id)) {
     return { key: 'chains.catalogInsertNodeUsed' };

@@ -9,6 +9,7 @@ import {
   NavNodes,
   Plus,
   Search,
+  StatusMuted,
   StatusOk,
   Tabs,
   TextInput,
@@ -22,6 +23,7 @@ import {
   getNodeCoreType,
   getUsedGatewayIds,
   getUsedNodeIds,
+  isNodeCoreConfiguredForChain,
 } from '../model/chainDraft';
 import {
   type ChainDragItemData,
@@ -44,33 +46,48 @@ interface CatalogNodeItemProps {
 
 function CatalogNodeItem({ node, inUse, onInsert }: CatalogNodeItemProps) {
   const { t } = useI18n();
+  const unconfigured = !isNodeCoreConfiguredForChain(node);
   const coreType = getNodeCoreType(node);
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: makeCatalogNodeDragId(node.id),
     data: { source: 'palette', kind: 'node', id: node.id } satisfies ChainDragItemData,
+    disabled: unconfigured,
   });
 
-  const dotClass = !node.enabled ? 'bg-fg-muted' : (node.last_error ?? '').trim() ? 'bg-warn' : 'bg-ok';
+  const dotClass =
+    unconfigured || !node.enabled ? 'bg-fg-muted' : (node.last_error ?? '').trim() ? 'bg-warn' : 'bg-ok';
   const addr = node.wg_ip ? `wg0 ${node.wg_ip}` : node.public_ipv4 || node.public_domain || node.agent_addr;
+  const unconfiguredHint = t('chains.nodeCoreNotConfiguredHint');
 
   return (
     <button
       ref={setNodeRef}
       type="button"
+      disabled={unconfigured}
       data-testid={`catalog-node-${node.id}`}
       data-in-use={inUse ? 'true' : 'false'}
       data-dragging={isDragging ? 'true' : 'false'}
-      aria-roledescription={attributes['aria-roledescription']}
-      aria-describedby={attributes['aria-describedby']}
-      onPointerDown={(e) => listeners?.onPointerDown?.(e)}
-      onClick={() => onInsert(node.id)}
+      data-unconfigured={unconfigured ? 'true' : 'false'}
+      title={unconfigured ? unconfiguredHint : undefined}
+      aria-roledescription={unconfigured ? undefined : attributes['aria-roledescription']}
+      aria-describedby={unconfigured ? undefined : attributes['aria-describedby']}
+      onPointerDown={(e) => {
+        if (unconfigured) return;
+        listeners?.onPointerDown?.(e);
+      }}
+      onClick={() => {
+        if (unconfigured) return;
+        onInsert(node.id);
+      }}
       className={cn(
         'waygate-touch-target flex w-full items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-left transition-[border-color,background-color,opacity] duration-150',
-        isDragging
-          ? 'border-dashed border-accent-signal/55 bg-accent-tint/25 opacity-45'
-          : inUse
-            ? 'cursor-pointer border-accent-signal/30 bg-violet-tint/50 opacity-75'
-            : 'cursor-grab border-line-hairline bg-capsule hover:border-accent-signal/50 hover:bg-elevated-hover active:cursor-grabbing',
+        unconfigured
+          ? 'cursor-not-allowed border-line-hairline bg-input/60 opacity-60'
+          : isDragging
+            ? 'border-dashed border-accent-signal/55 bg-accent-tint/25 opacity-45'
+            : inUse
+              ? 'cursor-pointer border-accent-signal/30 bg-violet-tint/50 opacity-75'
+              : 'cursor-grab border-line-hairline bg-capsule hover:border-accent-signal/50 hover:bg-elevated-hover active:cursor-grabbing',
       )}
     >
       <div className="flex min-w-0 flex-col gap-0.5">
@@ -82,20 +99,35 @@ function CatalogNodeItem({ node, inUse, onInsert }: CatalogNodeItemProps) {
         </div>
         <div className="flex items-center gap-1.5 text-[0.6875rem] text-fg-muted">
           <span className="inline-flex items-center gap-1">
-            {coreType === 'haproxy' ? (
-              <CoreHaproxy size={11} className="text-series-orchid" />
+            {unconfigured ? (
+              <>
+                <StatusMuted size={11} className="text-fg-muted" />
+                <span>{t('chains.catalogCoreNotConfigured')}</span>
+              </>
+            ) : coreType === 'haproxy' ? (
+              <>
+                <CoreHaproxy size={11} className="text-series-orchid" />
+                <span translate="no">HAProxy</span>
+              </>
             ) : (
-              <CoreXray size={11} className="text-series-teal" />
+              <>
+                <CoreXray size={11} className="text-series-teal" />
+                <span translate="no">Xray</span>
+              </>
             )}
-            <span translate="no">{coreType === 'haproxy' ? 'HAProxy' : 'Xray'}</span>
           </span>
           <span translate="no" className="mono truncate">
             · {addr}
           </span>
         </div>
+        {unconfigured ? <span className="text-[0.6875rem] text-warn">{unconfiguredHint}</span> : null}
       </div>
 
-      {inUse ? (
+      {unconfigured ? (
+        <span className="inline-flex shrink-0 items-center rounded-full border border-line-hairline bg-surface px-2 py-0.5 text-[0.6875rem] font-medium text-fg-muted">
+          {t('chains.catalogCoreNotConfigured')}
+        </span>
+      ) : inUse ? (
         <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-accent-signal/35 bg-violet-tint px-2 py-0.5 text-[0.6875rem] font-medium text-accent-signal">
           <StatusOk size={11} />
           {t('chains.catalogAdded')}

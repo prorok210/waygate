@@ -53,7 +53,8 @@ describe('NodesPage (S04)', () => {
     ).not.toBeInTheDocument();
 
     expect(await screen.findAllByText('Pending First Poll')).not.toHaveLength(0);
-    expect(screen.getAllByText('HAProxy').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Pending').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('HAProxy Down').length).toBeGreaterThan(0);
     expect(screen.queryByText(/HAProxy \(L4\)/i)).not.toBeInTheDocument();
     expect(screen.getAllByText('L4 · passthrough').length).toBeGreaterThan(0);
     expect(screen.queryByText(/\bmanaged\b/i)).not.toBeInTheDocument();
@@ -183,7 +184,7 @@ describe('NodesPage (S04)', () => {
     expect(chainLink).toHaveAttribute('href', '/chains?chain=10');
   });
 
-  it('validates agent_addr, provider meta keys, generates REALITY keypair, and chains extended ws transport', async () => {
+  it('validates agent_addr, probes agent with non-destructive IP auto-fill, validates provider meta, and creates core_type="none" node', async () => {
     const user = userEvent.setup();
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(providersApi, 'list').mockResolvedValue({
@@ -200,34 +201,51 @@ describe('NodesPage (S04)', () => {
       ],
     });
 
-    const keygenSpy = vi.spyOn(nodesApi, 'realityKeygen').mockResolvedValue({
-      private_key: 'example-private-key-43chars-placeholder-001',
-      public_key: 'example-public-key-43chars-placeholder-0001',
-      short_id: '0123456789abcdef',
+    const probeSpy = vi.spyOn(nodesApi, 'probeAgent').mockResolvedValue({
+      agent_addr: '10.250.0.11:9223',
+      reachable: true,
+      agent_version: '0.5.0',
+      core_type: 'none',
+      core_configured: false,
+      core_running: false,
+      hostname: 'vps-eu-11.example.com',
+      os: 'linux',
+      distro: 'Debian 12',
+      arch: 'amd64',
+      detected_ipv4: '198.51.100.11',
+      detected_ipv6: '2001:db8::11',
+      detected_wg_ip: '10.250.0.11',
+      installed_cores: [
+        { type: 'xray', available: true, version: '25.5.1', service_active: false, managed: true },
+        { type: 'haproxy', available: false, service_active: false, managed: false },
+      ],
     });
 
     const createSpy = vi
       .spyOn(nodesApi, 'create')
-      .mockResolvedValue(makeNode({ id: 42, name: 'exit-ws-01' }));
-    const updateConfigSpy = vi.spyOn(nodesApi, 'updateConfig').mockResolvedValue({
-      applied: false,
-      config_mode: 'managed',
-      core_type: 'xray',
-      core_config: { client_transport: 'ws' },
-      node: makeNode({ id: 42, name: 'exit-ws-01', client_transport: 'ws' }),
-      rendered_hash: 'abcd1234',
-    });
+      .mockResolvedValue(
+        makeNode({ id: 42, name: 'agent-eu-11', core_type: 'none', core_configured: false }),
+      );
 
     const { wrapper } = renderWithProviders(<NodesPage />);
     render(wrapper);
 
     await user.click(await screen.findByRole('button', { name: /Add Node/i }));
 
-    await user.type(screen.getByLabelText(/Node Name/i), 'exit-ws-01');
+    // Agent-first drawer must NOT expose core selector, Xray ports, or REALITY section
+    expect(screen.queryByRole('radiogroup', { name: /Core driver type/i })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Direct Port/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/REALITY SNI/i)).not.toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/Node Name/i), 'agent-eu-11');
 
     const agentInput = screen.getByLabelText(/mTLS Agent Address/i);
     await user.type(agentInput, '0.0.0.0:9223');
     expect(screen.getByText(/cannot be wildcard/i)).toBeInTheDocument();
+
+    // Check Agent must block invalid agent_addr client-side
+    await user.click(screen.getByRole('button', { name: 'Check Agent' }));
+    expect(probeSpy).not.toHaveBeenCalled();
 
     await user.clear(agentInput);
     await user.type(agentInput, 'https://10.250.0.11:9223');
@@ -237,14 +255,26 @@ describe('NodesPage (S04)', () => {
     await user.type(agentInput, '10.250.0.11:9223');
     expect(screen.queryByText(/cannot be wildcard/i)).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /Generate REALITY Keypair/i }));
-    await waitFor(() => expect(keygenSpy).toHaveBeenCalledTimes(1));
-    expect(screen.getByLabelText(/REALITY Public Key/i)).toHaveValue(
-      'example-public-key-43chars-placeholder-0001',
-    );
-    expect(screen.getByLabelText(/REALITY Short ID/i)).toHaveValue('0123456789abcdef');
+    // Pre-fill Public IPv4 manually so we verify probe never overwrites user-typed values
+    await user.type(screen.getByLabelText(/Public IPv4/i), '203.0.113.99');
 
-    await selectRadixOption(user, screen.getByLabelText(/Client Transport/i), 'ws');
+    await user.click(screen.getByRole('button', { name: 'Check Agent' }));
+    await waitFor(() => expect(probeSpy).toHaveBeenCalledWith('10.250.0.11:9223'));
+
+    const probeCard = await screen.findByTestId('agent-probe-result');
+    expect(within(probeCard).getByText('Agent reachable')).toBeInTheDocument();
+    expect(within(probeCard).getByText('v0.5.0')).toBeInTheDocument();
+    expect(within(probeCard).getByText(/vps-eu-11\.example\.com/)).toBeInTheDocument();
+    expect(within(probeCard).getByTestId('probe-core-chip-xray')).toHaveTextContent('Xray 25.5.1');
+    expect(within(probeCard).getByTestId('probe-core-chip-haproxy')).toHaveTextContent(
+      'HAProxy · not installed',
+    );
+    expect(within(probeCard).getByText(/Existing address fields were preserved/i)).toBeInTheDocument();
+
+    // Empty fields auto-filled; pre-typed IPv4 preserved!
+    expect(screen.getByLabelText(/Public IPv4/i)).toHaveValue('203.0.113.99');
+    expect(screen.getByLabelText(/Public IPv6/i)).toHaveValue('2001:db8::11');
+    expect(screen.getByLabelText(/WireGuard IP \(wg0\)/i)).toHaveValue('10.250.0.11');
 
     await selectRadixOption(user, screen.getByLabelText(/VM \/ IP Provider/i), '5');
     await user.type(screen.getByLabelText('IP Provider Metadata key'), 'api_token');
@@ -257,20 +287,13 @@ describe('NodesPage (S04)', () => {
     await waitFor(() => expect(createSpy).toHaveBeenCalledTimes(1));
     expect(createSpy).toHaveBeenCalledWith(
       expect.objectContaining({
-        name: 'exit-ws-01',
+        name: 'agent-eu-11',
+        core_type: 'none',
         agent_addr: '10.250.0.11:9223',
-        client_transport: 'xhttp',
-      }),
-    );
-
-    await waitFor(() => expect(updateConfigSpy).toHaveBeenCalledTimes(1));
-    expect(updateConfigSpy).toHaveBeenCalledWith(
-      42,
-      expect.objectContaining({
-        core_type: 'xray',
-        config_mode: 'managed',
-        apply: false,
-        core_config: expect.objectContaining({ client_transport: 'ws' }),
+        public_ipv4: '203.0.113.99',
+        public_ipv6: '2001:db8::11',
+        wg_ip: '10.250.0.11',
+        ip_provider_id: 5,
       }),
     );
   });
@@ -333,34 +356,49 @@ describe('NodesPage (S04)', () => {
     expect(validateProviderMetaEntry('region', 'eu-central-1')).toBeNull();
   });
 
-  it('rejects 1e3 in AddNodeDrawer port inputs with inline error and blocks node creation', async () => {
+  it('renders separate Agent/Core status badges for core_type="none", disables Sync/Restart, and filters by Not configured', async () => {
     const user = userEvent.setup();
-    vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
-    const createSpy = vi.spyOn(nodesApi, 'create').mockResolvedValue(makeNode());
+    const nodes = [
+      makeNode({
+        id: 10,
+        name: 'agent-only-10',
+        core_type: 'none',
+        core_configured: false,
+        core_running: false,
+        enabled: true,
+        last_seen_at: '2026-12-01T00:10:00Z',
+        last_error: '',
+      }),
+      makeNode({
+        id: 11,
+        name: 'xray-up-11',
+        core_type: 'xray',
+        core_configured: true,
+        core_running: true,
+        enabled: true,
+        last_seen_at: '2026-12-01T00:10:00Z',
+        last_error: '',
+      }),
+    ];
+    vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: nodes });
 
     const { wrapper } = renderWithProviders(<NodesPage />);
     render(wrapper);
 
-    await user.click(await screen.findByRole('button', { name: /Add Node/i }));
-    await user.type(screen.getByLabelText(/Node Name/i), 'edge-port-check');
-    await user.type(screen.getByLabelText(/mTLS Agent Address/i), '10.250.0.15:9223');
+    const table = await screen.findByRole('table');
+    const noneRow = within(table).getByText('agent-only-10').closest('tr') as HTMLElement;
+    expect(within(noneRow).getByText('Not configured')).toBeInTheDocument();
+    expect(within(noneRow).getByText('Online')).toBeInTheDocument();
+    expect(within(noneRow).getByText('Agent only')).toBeInTheDocument();
+    expect(within(noneRow).getByRole('button', { name: 'Sync' })).toBeDisabled();
 
-    const directPortInput = screen.getByLabelText(/Direct Port/i);
-    await user.clear(directPortInput);
-    await user.type(directPortInput, '1e3');
-    expect(directPortInput).toHaveValue('1e3');
-    expect(
-      screen.getByText(/Direct Port must be a whole integer between 1 and 65535\./i),
-    ).toBeInTheDocument();
+    const xrayRow = within(table).getByText('xray-up-11').closest('tr') as HTMLElement;
+    expect(within(xrayRow).getByText('Xray Running')).toBeInTheDocument();
+    expect(within(xrayRow).getByText('Online')).toBeInTheDocument();
+    expect(within(xrayRow).getByRole('button', { name: 'Sync' })).toBeEnabled();
 
-    await user.click(screen.getByRole('button', { name: 'Create Node' }));
-    expect(createSpy).not.toHaveBeenCalled();
-
-    await user.clear(directPortInput);
-    await user.type(directPortInput, '8443');
-    await user.click(screen.getByRole('button', { name: 'Create Node' }));
-    await waitFor(() =>
-      expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ direct_port: 8443 })),
-    );
+    await selectRadixOption(user, screen.getByLabelText('Filter nodes by core driver'), 'none');
+    expect(within(table).getByText('agent-only-10')).toBeInTheDocument();
+    expect(within(table).queryByText('xray-up-11')).not.toBeInTheDocument();
   });
 });

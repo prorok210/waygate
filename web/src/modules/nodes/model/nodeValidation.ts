@@ -1,7 +1,3 @@
-import type { ChainDTO, NodeDTO, NodeMTLSCertStatus } from '@/api/types';
-
-export type NodeStatusTone = 'ok' | 'warn' | 'crit' | 'info' | 'violet' | 'teal' | 'orchid' | 'muted';
-
 const SAFE_NAME_RE = /^[A-Za-z0-9_.@-]+$/;
 const SHORT_ID_RE = /^[0-9a-fA-F]{2,16}$/;
 
@@ -305,90 +301,24 @@ export function validateProviderMetaEntry(key: string, value: string): string | 
   return null;
 }
 
-export type NodeHealthStatus = 'disabled' | 'pendingFirstPoll' | 'unreachable' | 'degraded' | 'up';
-
-export interface NodeHealthDisplay {
-  status: NodeHealthStatus;
-  tone: NodeStatusTone;
-  label: string;
-}
-
-export function getNodeHealthDisplay(node: NodeDTO, xrayUp?: boolean): NodeHealthDisplay {
-  if (!node.enabled) {
-    return { status: 'disabled', tone: 'muted', label: 'Disabled' };
-  }
-  if (node.last_seen_at === null) {
-    return { status: 'pendingFirstPoll', tone: 'info', label: 'Pending First Poll' };
-  }
-  if (xrayUp === false) {
-    return { status: 'unreachable', tone: 'crit', label: 'Unreachable' };
-  }
-  if (node.last_error) {
-    const lower = node.last_error.toLowerCase();
-    if (lower.includes('timeout') || lower.includes('unreachable') || lower.includes('refused')) {
-      return { status: 'unreachable', tone: 'crit', label: 'Unreachable' };
-    }
-    return { status: 'degraded', tone: 'warn', label: 'Degraded' };
-  }
-  return { status: 'up', tone: 'ok', label: 'Up' };
-}
-
-export function nodeNeedsAttention(node: NodeDTO): boolean {
-  if (!node.enabled) return false;
-  return Boolean(node.last_error);
-}
-
-export interface MTLSCertBadgeSpec {
-  tone: NodeStatusTone;
-  label: string;
-  daysLeft?: number;
-  status: NodeMTLSCertStatus;
-}
-
-export function getMTLSCertBadgeSpec(status: NodeMTLSCertStatus, daysLeft?: number): MTLSCertBadgeSpec {
-  const safeDays = daysLeft !== undefined ? Math.max(0, Math.floor(daysLeft)) : undefined;
-  switch (status) {
-    case 'valid':
-      return {
-        status,
-        daysLeft: safeDays,
-        tone: 'ok',
-        label: safeDays !== undefined ? `mTLS Valid · ${safeDays}d` : 'mTLS Valid',
-      };
-    case 'expiring_soon':
-      return {
-        status,
-        daysLeft: safeDays,
-        tone: 'warn',
-        label: safeDays !== undefined ? `mTLS Expiring · ${safeDays}d` : 'mTLS Expiring Soon',
-      };
-    case 'expired':
-      return { status, tone: 'crit', label: 'mTLS Expired' };
-    case 'unavailable':
-    default:
-      return { status: 'unavailable', tone: 'muted', label: 'mTLS Unavailable' };
-  }
-}
-
-export interface NodeBlockingChainRef {
-  label: string;
-  to: string;
-}
-
-export function findBlockingChainsForNode(
-  chains: readonly ChainDTO[],
-  nodeId: number,
-  labels: { enabled: string; disabled: string } = { enabled: 'Enabled', disabled: 'Disabled' },
-): NodeBlockingChainRef[] {
-  const matches: NodeBlockingChainRef[] = [];
-  for (const chain of chains) {
-    const usesNode = chain.hops.some((hop) => hop.kind === 'node' && hop.node_id === nodeId);
-    if (usesNode) {
-      matches.push({
-        label: `${chain.name} (${chain.enabled ? labels.enabled : labels.disabled})`,
-        to: `/chains?chain=${chain.id}`,
-      });
-    }
-  }
-  return matches;
-}
+export {
+  findBlockingChainsForNode,
+  getMTLSCertBadgeSpec,
+  getNodeAgentStatus,
+  getNodeCoreStatus,
+  getNodeHealthDisplay,
+  isInstalledCoreUnavailable,
+  isNodeCoreConfigured,
+  nodeNeedsAttention,
+} from './nodeStatus';
+export type {
+  MTLSCertBadgeSpec,
+  NodeAgentStatus,
+  NodeAgentStatusDisplay,
+  NodeBlockingChainRef,
+  NodeCoreStatusDisplay,
+  NodeCoreStatusKind,
+  NodeHealthDisplay,
+  NodeHealthStatus,
+  NodeStatusTone,
+} from './nodeStatus';

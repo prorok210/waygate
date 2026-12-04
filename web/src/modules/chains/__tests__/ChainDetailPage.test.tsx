@@ -890,4 +890,47 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить и применить' }));
     expect(await screen.findByText('Не удалось сохранить цепочку.')).toBeInTheDocument();
   });
+
+  it('disables core_type="none" nodes in Resource Catalog and hop target picker with localized hints (EN and RU)', async () => {
+    const user = userEvent.setup();
+    const unconfiguredNode = makeNode({
+      id: 99,
+      name: 'agent-fresh-99',
+      core_type: 'none',
+      core_configured: false,
+      core_running: false,
+      public_ipv4: '198.51.100.99',
+    });
+    vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [unconfiguredNode, ...SAMPLE_NODES] });
+
+    const enView = renderChainDetail('/chains/new', 'en');
+    await screen.findByRole('heading', { name: 'Create Chain' });
+
+    // Catalog item is disabled and displays EN hint
+    const catalogBtn = screen.getByTestId('catalog-node-99');
+    expect(catalogBtn).toBeDisabled();
+    expect(catalogBtn).toHaveAttribute('data-unconfigured', 'true');
+    expect(catalogBtn).toHaveTextContent('Configure a core on this node first');
+
+    // Hop 0 auto-selected configured Xray node (not unconfigured node #99), and picker disables #99 with hint
+    const hop0Target = document.querySelector('#hop-target-0') as HTMLElement;
+    expect(hop0Target).not.toHaveAttribute('data-value', '99');
+    const enOpts = await getRadixSelectOptions(user, hop0Target);
+    const noneOptEn = enOpts.find((o) => o.value === '99');
+    expect(noneOptEn?.disabled).toBe(true);
+    expect(noneOptEn?.text).toContain('Configure a core on this node first');
+    enView.unmount();
+
+    // RU localization check
+    renderChainDetail('/chains/new', 'ru');
+    await screen.findByRole('heading', { name: 'Создать цепочку' });
+    const ruCatalogBtn = screen.getByTestId('catalog-node-99');
+    expect(ruCatalogBtn).toBeDisabled();
+    expect(ruCatalogBtn).toHaveTextContent('Сначала настройте ядро на ноде');
+    const ruHop0Target = document.querySelector('#hop-target-0') as HTMLElement;
+    const ruOpts = await getRadixSelectOptions(user, ruHop0Target);
+    const noneOptRu = ruOpts.find((o) => o.value === '99');
+    expect(noneOptRu?.disabled).toBe(true);
+    expect(noneOptRu?.text).toContain('Сначала настройте ядро на ноде');
+  });
 });

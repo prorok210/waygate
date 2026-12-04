@@ -9,6 +9,7 @@ import {
 import type { RequestOptions } from '@/api/client';
 import { toQueryString } from '@/api/queryString';
 import type {
+  AgentProbeResponse,
   CoreSpecListResponse,
   CreateNodeRequest,
   NodeConfigPreviewDTO,
@@ -19,6 +20,7 @@ import type {
   NodeConfigUpdateResponse,
   NodeConfigValidateRequest,
   NodeConfigValidationDTO,
+  NodeCoreSwitchResponse,
   NodeDTO,
   NodeDetailDTO,
   NodeHostInfoDTO,
@@ -30,7 +32,9 @@ import type {
   NodeSyncResponse,
   OKResponse,
   PatchNodeRequest,
+  ProbeAgentRequest,
   RealityKeypairDTO,
+  SwitchNodeCoreRequest,
 } from '@/api/types';
 import { createQueryKeys } from '@/common/queryKeys';
 import { coresApi, coresKeys } from '@/modules/cores';
@@ -48,6 +52,14 @@ export const nodesKeys = {
 export const nodesApi = {
   listCores: (options?: RequestOptions): Promise<CoreSpecListResponse> => coresApi.list(options),
   realityKeygen: () => apiClient.post<RealityKeypairDTO>('/api/v1/nodes/reality-keygen'),
+  probeAgent: (agentAddr: string) =>
+    apiClient.post<AgentProbeResponse>('/api/v1/nodes/probe-agent', {
+      agent_addr: agentAddr,
+    } satisfies ProbeAgentRequest),
+  switchCore: (id: number, coreType: string) =>
+    apiClient.post<NodeCoreSwitchResponse>(`/api/v1/nodes/${id}/core/switch`, {
+      core_type: coreType,
+    } satisfies SwitchNodeCoreRequest),
   list: (enabled?: boolean, options?: RequestOptions) =>
     apiClient.get<NodeListResponse>(`/api/v1/nodes${toQueryString({ enabled })}`, options),
   create: (body: CreateNodeRequest) => apiClient.post<NodeDTO>('/api/v1/nodes', body),

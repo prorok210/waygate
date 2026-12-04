@@ -43,6 +43,14 @@ export const nodesMutations = {
     mutationOptions({
       mutationFn: () => nodesApi.realityKeygen(),
     }),
+  probeAgent: () =>
+    mutationOptions({
+      mutationFn: (agentAddr: string) => nodesApi.probeAgent(agentAddr),
+    }),
+  switchCore: () =>
+    mutationOptions({
+      mutationFn: ({ id, coreType }: { id: number; coreType: string }) => nodesApi.switchCore(id, coreType),
+    }),
   previewConfig: () =>
     mutationOptions({
       mutationFn: ({ id, body }: { id: number; body: NodeConfigPreviewRequest }) =>

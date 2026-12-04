@@ -6,7 +6,7 @@ import type {
   GraphSummaryDescriptor,
   GraphValidationIssue,
 } from './chainDraft';
-import { MAX_CHAIN_HOPS, draftFromChain, getNodeCoreType } from './chainDraft';
+import { MAX_CHAIN_HOPS, draftFromChain, getNodeCoreType, isNodeCoreConfiguredForChain } from './chainDraft';
 import { resolveTerminatingHopIdx, validateHAProxySharedPorts } from './haproxyValidation';
 import { validateSNIMuxEntryPort } from './sniMuxValidation';
 
@@ -120,11 +120,12 @@ function validateHops(
   gatewaysById: ReadonlyMap<number, GatewayDTO>,
   issues: GraphValidationIssue[],
 ): void {
+  const pushError = (message: string, target: { hopIndex?: number; field?: string }) =>
+    issues.push({ ...target, severity: 'error', message });
+
   if (draft.hops.length < 1 || draft.hops.length > MAX_CHAIN_HOPS) {
-    issues.push({
+    pushError(`Chain must contain between 1 and ${MAX_CHAIN_HOPS} hops (currently ${draft.hops.length}).`, {
       field: 'hops',
-      severity: 'error',
-      message: `Chain must contain between 1 and ${MAX_CHAIN_HOPS} hops (currently ${draft.hops.length}).`,
     });
   }
 
@@ -136,100 +137,67 @@ function validateHops(
     if (!hop) continue;
 
     if (i === 0 && hop.kind !== 'node') {
-      issues.push({ hopIndex: i, severity: 'error', message: 'Hop 0 must be a managed node.' });
+      pushError('Hop 0 must be a managed node.', { hopIndex: i });
     }
 
     if (hop.kind === 'gateway') {
-      if (hop.nodeId !== null) {
-        issues.push({
-          hopIndex: i,
-          severity: 'error',
-          message: `Hop ${i}: Gateway hop must not specify a node_id.`,
-        });
-      }
+      if (hop.nodeId !== null)
+        pushError(`Hop ${i}: Gateway hop must not specify a node_id.`, { hopIndex: i });
       if (hop.gatewayId === null || hop.gatewayId <= 0) {
-        issues.push({ hopIndex: i, severity: 'error', message: `Hop ${i}: Select a gateway.` });
+        pushError(`Hop ${i}: Select a gateway.`, { hopIndex: i });
       } else {
         if (!gatewaysById.has(hop.gatewayId)) {
-          issues.push({
-            hopIndex: i,
-            severity: 'error',
-            message: `Hop ${i}: Gateway #${hop.gatewayId} was not found.`,
-          });
+          pushError(`Hop ${i}: Gateway #${hop.gatewayId} was not found.`, { hopIndex: i });
         }
         const prevIdx = seenGateways.get(hop.gatewayId);
         if (prevIdx !== undefined) {
-          issues.push({
-            hopIndex: i,
-            severity: 'error',
-            message: `Hop ${i}: Duplicate gateway_id (already used at Hop ${prevIdx}).`,
-          });
+          pushError(`Hop ${i}: Duplicate gateway_id (already used at Hop ${prevIdx}).`, { hopIndex: i });
         } else {
           seenGateways.set(hop.gatewayId, i);
         }
         if (draft.egressMode === 'gateway' && draft.gatewayId === hop.gatewayId) {
-          issues.push({
-            hopIndex: i,
-            severity: 'error',
-            message: `Hop ${i}: Gateway hop cannot duplicate the chain egress gateway.`,
-          });
+          pushError(`Hop ${i}: Gateway hop cannot duplicate the chain egress gateway.`, { hopIndex: i });
         }
       }
       if (hop.transitFamily !== 'auto') {
-        issues.push({
-          hopIndex: i,
-          severity: 'error',
-          message: `Hop ${i}: Gateway hop transit family must be 'auto'.`,
-        });
+        pushError(`Hop ${i}: Gateway hop transit family must be 'auto'.`, { hopIndex: i });
       }
       if (hop.transitUuid.trim() !== '') {
-        issues.push({
-          hopIndex: i,
-          severity: 'error',
-          message: `Hop ${i}: Gateway hop must not set a transit_uuid.`,
-        });
+        pushError(`Hop ${i}: Gateway hop must not set a transit_uuid.`, { hopIndex: i });
       }
       continue;
     }
 
     if (hop.gatewayId !== null) {
-      issues.push({
-        hopIndex: i,
-        severity: 'error',
-        message: `Hop ${i}: Node hop must not specify a gateway_id.`,
-      });
+      pushError(`Hop ${i}: Node hop must not specify a gateway_id.`, { hopIndex: i });
     }
     if (hop.nodeId === null || hop.nodeId <= 0) {
-      issues.push({ hopIndex: i, severity: 'error', message: `Hop ${i}: Select a managed node.` });
+      pushError(`Hop ${i}: Select a managed node.`, { hopIndex: i });
       continue;
     }
 
     const prevNodeIdx = seenNodes.get(hop.nodeId);
     if (prevNodeIdx !== undefined) {
-      issues.push({
-        hopIndex: i,
-        severity: 'error',
-        message: `Hop ${i}: Duplicate node_id (already used at Hop ${prevNodeIdx}).`,
-      });
+      pushError(`Hop ${i}: Duplicate node_id (already used at Hop ${prevNodeIdx}).`, { hopIndex: i });
     } else {
       seenNodes.set(hop.nodeId, i);
     }
 
     const node = nodesById.get(hop.nodeId);
     if (!node) {
-      issues.push({
-        hopIndex: i,
-        severity: 'error',
-        message: `Hop ${i}: Node #${hop.nodeId} was not found.`,
-      });
+      pushError(`Hop ${i}: Node #${hop.nodeId} was not found.`, { hopIndex: i });
       continue;
     }
 
-    if (draft.enabled && !node.enabled) {
-      issues.push({
+    if (!isNodeCoreConfiguredForChain(node)) {
+      pushError(`Hop ${i} (${node.name}): Configure a core on this node first (core_type is none).`, {
         hopIndex: i,
-        severity: 'error',
-        message: `Hop ${i} (${node.name}): Node is disabled; enable the node or disable this chain.`,
+      });
+    }
+
+    if (draft.enabled && !node.enabled) {
+      pushError(`Hop ${i} (${node.name}): Node is disabled; enable the node or disable this chain.`, {
+        hopIndex: i,
       });
     }
 

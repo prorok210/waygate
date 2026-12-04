@@ -54,7 +54,16 @@ export type RevokeOtherSessionsResponse = Schemas['RevokeOtherSessionsResponse']
 export type ChangePasswordRequest = Schemas['ChangePasswordRequest'];
 export type ChangePasswordResponse = Schemas['ChangePasswordResponse'];
 
-// Nodes & Cores (35)
+// Nodes & Cores (41)
+export type AgentCapabilitiesDTO = Schemas['AgentCapabilitiesDTO'];
+export type InstalledCoreInfoDTO = Schemas['InstalledCoreInfoDTO'];
+export type InstalledCoreDTO = Schemas['InstalledCoreInfoDTO'];
+export type ProbeAgentRequest = Schemas['ProbeAgentRequest'];
+export type AgentProbeResponse = Schemas['AgentProbeResponse'];
+export type ProbeAgentResponse = Schemas['AgentProbeResponse'];
+export type SwitchNodeCoreRequest = Schemas['SwitchNodeCoreRequest'];
+export type NodeCoreSwitchResponse = Schemas['NodeCoreSwitchResponse'];
+export type SwitchNodeCoreResponse = Schemas['NodeCoreSwitchResponse'];
 export type CoreCapabilities = Schemas['CoreCapabilities'];
 export type CoreFieldOptionDTO = Schemas['CoreFieldOptionDTO'];
 export type CoreFieldMetadataDTO = Schemas['CoreFieldMetadataDTO'];

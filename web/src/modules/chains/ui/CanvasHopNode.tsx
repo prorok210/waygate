@@ -97,7 +97,9 @@ export function CanvasHopNode({
   const isBlackhole = draft.egressMode === 'blackhole' && index === totalHops - 1;
   const nodesById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
 
-  const nodeOptions = getHopNodeOptions(index, draft, nodes);
+  const nodeOptions = getHopNodeOptions(index, draft, nodes, {
+    unconfiguredCoreReason: t('chains.nodeCoreNotConfiguredHint'),
+  });
   const gatewayOptions = getHopGatewayOptions(index, draft, gateways);
 
   const selectedNode = hop.kind === 'node' && hop.nodeId !== null ? nodesById.get(hop.nodeId) : undefined;
