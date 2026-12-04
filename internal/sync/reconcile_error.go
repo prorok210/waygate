@@ -154,6 +154,8 @@ var reconcileSecretPrefixes = []string{
 	"ss://",
 	"socks://",
 	"socks5://",
+	"wireguard://",
+	"wg://",
 }
 
 var reconcileSecretSubstrings = []string{
@@ -164,6 +166,8 @@ var reconcileSecretSubstrings = []string{
 	"privatekey",
 	"presharedkey",
 	"preshared_key",
+	"secretkey",
+	"secret_key",
 	"bearer ",
 	"basic ",
 	"authorization:",
@@ -178,6 +182,8 @@ var reconcileSecretSubstrings = []string{
 	"ss://",
 	"socks://",
 	"socks5://",
+	"wireguard://",
+	"wg://",
 	"api_key=",
 	"apikey=",
 	"access_key=",
@@ -192,6 +198,7 @@ var reconcileSecretSubstrings = []string{
 	`"privatekey"`,
 	`"private_key"`,
 	`"password"`,
+	`"pass":`,
 	`"token"`,
 	`"secret"`,
 	`"clients":`,
@@ -288,6 +295,7 @@ func matchesReconcileSecretRaw(val string) bool {
 
 var validateStageMarkers = []string{
 	"config test failed",
+	"config check failed",
 	"validation failed",
 	"invalid xray config",
 	"invalid core config",

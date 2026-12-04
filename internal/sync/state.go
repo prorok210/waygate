@@ -37,15 +37,27 @@ type loadedCluster struct {
 func (s *ClusterSyncer) loadClusterState(ctx context.Context, decryptSecrets bool, onlyNodeID int64) (*loadedCluster, error) {
 	allNodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
 	if err != nil {
-		return nil, fmt.Errorf("sync: list nodes: %w", err)
+		return nil, &ReconcileError{
+			Stage:  ReconcileStageValidate,
+			Reason: "failed to load cluster state",
+			Err:    fmt.Errorf("sync: list nodes: %w", err),
+		}
 	}
 	subs, err := s.store.ListSubscriptions(ctx, store.SubscriptionFilter{})
 	if err != nil {
-		return nil, fmt.Errorf("sync: list subscriptions: %w", err)
+		return nil, &ReconcileError{
+			Stage:  ReconcileStageValidate,
+			Reason: "failed to load cluster state",
+			Err:    fmt.Errorf("sync: list subscriptions: %w", err),
+		}
 	}
 	chains, err := s.store.ListChains(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("sync: list chains: %w", err)
+		return nil, &ReconcileError{
+			Stage:  ReconcileStageValidate,
+			Reason: "failed to load cluster state",
+			Err:    fmt.Errorf("sync: list chains: %w", err),
+		}
 	}
 
 	nodeConfigs, nodeContexts, err := s.buildClusterNodeConfigs(allNodes, decryptSecrets, onlyNodeID)
@@ -121,11 +133,19 @@ func (s *ClusterSyncer) loadGraphChainState(
 ) ([]xray.ChainConfig, []xray.SubscriptionBinding, error) {
 	gateways, err := s.store.ListExternalGateways(ctx)
 	if err != nil {
-		return nil, nil, fmt.Errorf("sync: list external gateways: %w", err)
+		return nil, nil, &ReconcileError{
+			Stage:  ReconcileStageValidate,
+			Reason: "failed to load cluster state",
+			Err:    fmt.Errorf("sync: list external gateways: %w", err),
+		}
 	}
 	subChains, err := s.store.ListAllSubscriptionChains(ctx)
 	if err != nil {
-		return nil, nil, fmt.Errorf("sync: list subscription chains: %w", err)
+		return nil, nil, &ReconcileError{
+			Stage:  ReconcileStageValidate,
+			Reason: "failed to load cluster state",
+			Err:    fmt.Errorf("sync: list subscription chains: %w", err),
+		}
 	}
 	chainConfigs, err := s.buildClusterChainConfigs(ctx, chains, gateways, clusterIPs, decryptSecrets)
 	if err != nil {
@@ -224,11 +244,19 @@ func (s *ClusterSyncer) resolveGatewayOutboundByID(
 	parsed, cached := parsedByGW[gw.ID]
 	if !cached {
 		if gw.ConfigEnc == "" {
-			return nil, fmt.Errorf("sync: gateway %d for chain %d missing encrypted config", gw.ID, chainID)
+			return nil, &ReconcileError{
+				Stage:  ReconcileStageValidate,
+				Reason: "gateway config decryption failed",
+				Err:    fmt.Errorf("sync: gateway %d for chain %d missing encrypted config", gw.ID, chainID),
+			}
 		}
 		plainCfg, err := s.box.DecryptString(gw.ConfigEnc)
 		if err != nil {
-			return nil, fmt.Errorf("sync: decrypt gateway %d config for chain %d failed", gw.ID, chainID)
+			return nil, &ReconcileError{
+				Stage:  ReconcileStageValidate,
+				Reason: "gateway config decryption failed",
+				Err:    fmt.Errorf("sync: decrypt gateway %d config for chain %d failed", gw.ID, chainID),
+			}
 		}
 		valOpts := upstream.ValidateOptions{ClusterIPs: clusterIPs}
 		if s.resolveIPs != nil {

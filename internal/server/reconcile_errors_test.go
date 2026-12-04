@@ -255,6 +255,35 @@ func TestReconcileFailedDiagnosticsAndLoggingAcrossEndpoints(t *testing.T) {
 		assert.Empty(t, logBuf.String(), "writeReconcileError must not emit a duplicate log line when already logged to the same logger")
 	})
 
+	t.Run("does not leak raw sqlite details in 502 reason while logging server-side", func(t *testing.T) {
+		logBuf.Reset()
+		mockChains.EXPECT().DeleteChain(mock.Anything, "admin", int64(101)).Return(fmt.Errorf(
+			"%w: %w",
+			ErrChainReconcileFailed,
+			&clustersync.ReconcileError{
+				Stage:  clustersync.ReconcileStageValidate,
+				Reason: "failed to load cluster state",
+				Err:    errors.New("sync: list nodes: SQLITE_BUSY: database is locked"),
+			},
+		)).Once()
+
+		rec := env.doReq(http.MethodDelete, "/api/v1/chains/101", nil, sess)
+		require.Equal(t, http.StatusBadGateway, rec.Code)
+		assert.NotContains(t, rec.Body.String(), "SQLITE_BUSY")
+		assert.NotContains(t, rec.Body.String(), "database is locked")
+
+		var envResp ErrorEnvelope
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &envResp))
+		assert.Equal(t, "reconcile_failed", envResp.Code)
+		assert.Equal(t, "validate", envResp.Stage)
+		assert.Equal(t, "failed to load cluster state", envResp.Reason)
+
+		logged := logBuf.String()
+		assert.Contains(t, logged, "level=ERROR")
+		assert.Contains(t, logged, "stage=validate")
+		assert.Contains(t, logged, "SQLITE_BUSY")
+	})
+
 	t.Run("unauthenticated request never leaks diagnostics", func(t *testing.T) {
 		rec := env.doReq(http.MethodPost, "/api/v1/chains", map[string]any{
 			"name": "unauth-chain",

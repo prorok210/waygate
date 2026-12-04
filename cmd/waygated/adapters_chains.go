@@ -1931,14 +1931,20 @@ func wrapChainRevertError(initialErr, rbErr error) error {
 		nodeID = rbRecErr.NodeID
 		nodeName = rbRecErr.NodeName
 		reason = rbRecErr.Reason
+		if reason == "" {
+			reason = "cluster rollback failed"
+		}
+	} else {
+		reason = "database rollback failed"
 	}
 	var initRecErr *clustersync.ReconcileError
-	if errors.As(initialErr, &initRecErr) && initRecErr != nil && nodeID == 0 {
-		nodeID = initRecErr.NodeID
-		nodeName = initRecErr.NodeName
-	}
-	if reason == "" && rbErr != nil {
-		reason = clustersync.SanitizeReconcileText(rbErr.Error())
+	if errors.As(initialErr, &initRecErr) && initRecErr != nil {
+		if nodeID == 0 {
+			nodeID = initRecErr.NodeID
+		}
+		if nodeName == "" {
+			nodeName = initRecErr.NodeName
+		}
 	}
 	rollbackRecErr := &clustersync.ReconcileError{
 		NodeID:   nodeID,

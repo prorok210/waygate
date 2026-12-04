@@ -1719,7 +1719,7 @@ func (s *ClusterSyncer) pushItemWithClient(ctx context.Context, client AgentClie
 			NodeID:   item.node.ID,
 			NodeName: item.node.Name,
 			Stage:    ReconcileStageApply,
-			Reason:   SanitizeReconcileText(err.Error()),
+			Reason:   "failed to persist node status",
 			Err:      wrapped,
 		}
 	}

@@ -43,6 +43,10 @@ func TestSanitizeReconcileText(t *testing.T) {
 		{name: "pem_block", raw: "tls error: " + pemHeader + "\nsecret-body"},
 		{name: "private_key_phrase", raw: "failed to parse private key material"},
 		{name: "privatekey_json", raw: `{"realitySettings":{"privateKey":"super-secret-value"}}`},
+		{name: "wireguard_secretkey_json", raw: `{"protocol":"wireguard","settings":{"secretKey":"synthetic-wg-secret-key-val"}}`},
+		{name: "socks_pass_json", raw: `{"protocol":"socks","settings":{"servers":[{"users":[{"user":"u","pass":"synthetic-socks-pass-val"}]}]}}`},
+		{name: "wireguard_uri", raw: "wireguard://synthetic-key@198.51.100.10:51820"},
+		{name: "wg_uri", raw: "wg://synthetic-key@198.51.100.10:51820"},
 		{name: "bearer_token", raw: "auth header rejected: Bearer synthetic-token-12345"},
 		{name: "basic_auth", raw: "upstream rejected Basic dXNlcjpwYXNz"},
 		{name: "authorization_header", raw: "Authorization: secret-header-val"},
@@ -79,6 +83,20 @@ func TestClassifyAgentApplyStageAndConciseReason(t *testing.T) {
 			rolledBack: false,
 			wantStage:  ReconcileStageValidate,
 			wantReason: "xray config test failed: failed to load config: invalid port",
+		},
+		{
+			name:       "haproxy_config_check_validate_exit_status",
+			respErr:    "haproxy config check failed: exit status 1",
+			rolledBack: false,
+			wantStage:  ReconcileStageValidate,
+			wantReason: "haproxy config check failed: exit status 1",
+		},
+		{
+			name:       "haproxy_config_check_validate_with_bind_keyword",
+			respErr:    "haproxy config check failed: [ALERT] bind: invalid port",
+			rolledBack: false,
+			wantStage:  ReconcileStageValidate,
+			wantReason: "haproxy config check failed: [ALERT] bind: invalid port",
 		},
 		{
 			name:       "haproxy_config_test_validate",
@@ -377,4 +395,111 @@ func TestReconcileCluster_PrePushValidationErrorPreservesNodeAndSentinel(t *test
 	assert.Contains(t, logged, fmt.Sprintf("node_id=%d", node.ID))
 	assert.Contains(t, logged, "node_name=bad-ext-dest")
 	assert.Contains(t, logged, "stage=validate")
+}
+
+func TestReconcileCluster_DBAndDecryptErrorsUseStaticReasonAndLogDetails(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("sqlite read failure uses static reason and logs server-side detail", func(t *testing.T) {
+		st, err := store.Open(filepath.Join(t.TempDir(), "data", "reconcile_closed.db"))
+		require.NoError(t, err)
+		require.NoError(t, st.Close())
+
+		var logBuf bytes.Buffer
+		logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelInfo}))
+		syncer, err := NewClusterSyncer(SyncerConfig{
+			Store:         st,
+			Box:           testCryptoBox(t),
+			ClientFactory: NewMockAgentClientFactory(t),
+			Logger:        logger,
+		})
+		require.NoError(t, err)
+
+		err = syncer.ReconcileCluster(ctx)
+		require.Error(t, err)
+
+		var recErr *ReconcileError
+		require.ErrorAs(t, err, &recErr)
+		assert.Equal(t, ReconcileStageValidate, recErr.Stage)
+		assert.Equal(t, "failed to load cluster state", recErr.Reason)
+		assert.NotContains(t, recErr.Reason, "database")
+		assert.NotContains(t, recErr.Reason, "closed")
+
+		logged := logBuf.String()
+		assert.Contains(t, logged, "level=ERROR")
+		assert.Contains(t, logged, "stage=validate")
+		assert.Contains(t, logged, "sync: list nodes:")
+	})
+
+	t.Run("gateway decrypt failure uses static reason and logs server-side detail", func(t *testing.T) {
+		st, err := store.Open(filepath.Join(t.TempDir(), "data", "reconcile_gw_decrypt.db"))
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = st.Close() })
+
+		box := testCryptoBox(t)
+		otherBox := testCryptoBox(t)
+		priv, pub, sid := testRealityKeyPair(t)
+		encPriv, err := box.EncryptString(priv)
+		require.NoError(t, err)
+
+		node := &store.Node{
+			Name:                 "gw-node",
+			AgentAddr:            "10.250.0.4:9223",
+			PublicIPv4:           "198.51.100.40",
+			PublicDomain:         "gw-node.example.com",
+			WGIP:                 "10.250.0.4",
+			CoverTLSPort:         9443,
+			RealitySNI:           "gw-node.example.com",
+			RealityPrivateKeyEnc: encPriv,
+			RealityPublicKey:     pub,
+			RealityShortID:       sid,
+			Enabled:              true,
+		}
+		require.NoError(t, st.CreateNode(ctx, node))
+
+		badEncGW, err := otherBox.EncryptString(`{"protocol":"vless","host":"203.0.113.9","port":443}`)
+		require.NoError(t, err)
+		gw := &store.ExternalGateway{
+			Name:        "bad-key-gw",
+			Protocol:    "vless",
+			ConfigEnc:   badEncGW,
+			SummaryJSON: `{"protocol":"vless","host":"203.0.113.9","port":443}`,
+		}
+		require.NoError(t, st.CreateExternalGateway(ctx, gw))
+
+		chain := &store.Chain{
+			Name:       "gw-chain",
+			EntryPort:  443,
+			EgressMode: xray.ChainModeGateway,
+			GatewayID:  &gw.ID,
+			Enabled:    true,
+			Hops: []store.ChainHop{
+				{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node.ID},
+			},
+		}
+		require.NoError(t, st.CreateChain(ctx, chain))
+
+		var logBuf bytes.Buffer
+		logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelInfo}))
+		syncer, err := NewClusterSyncer(SyncerConfig{
+			Store:         st,
+			Box:           box,
+			ClientFactory: NewMockAgentClientFactory(t),
+			Logger:        logger,
+		})
+		require.NoError(t, err)
+
+		err = syncer.ReconcileCluster(ctx)
+		require.Error(t, err)
+
+		var recErr *ReconcileError
+		require.ErrorAs(t, err, &recErr)
+		assert.Equal(t, ReconcileStageValidate, recErr.Stage)
+		assert.Equal(t, "gateway config decryption failed", recErr.Reason)
+
+		logged := logBuf.String()
+		assert.Contains(t, logged, "level=ERROR")
+		assert.Contains(t, logged, "stage=validate")
+		assert.Contains(t, logged, "decrypt gateway")
+	})
 }

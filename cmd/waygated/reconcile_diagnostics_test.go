@@ -240,3 +240,52 @@ func TestAppEndToEnd_ChainReconcileFailureLogsAndReturnsDiagnostics(t *testing.T
 	assert.Contains(t, logged2, "stage=rollback")
 	assert.Contains(t, logged2, "node_name=exit-eu")
 }
+
+func TestWrapChainRevertError_StaticDBReasonAndIndependentNodeFallback(t *testing.T) {
+	t.Run("db rollback failure uses static reason without leaking raw sqlite detail", func(t *testing.T) {
+		initErr := &clustersync.ReconcileError{
+			NodeID:   2,
+			NodeName: "exit-eu",
+			Stage:    clustersync.ReconcileStageRestart,
+			Reason:   "xray service restart failed: bind: address already in use",
+			Err:      errors.New("xray service restart failed: bind: address already in use"),
+		}
+		rbErr := errors.New("rollback db: SQLITE_BUSY: database is locked")
+
+		wrapped := wrapChainRevertError(initErr, rbErr)
+		require.ErrorIs(t, wrapped, server.ErrChainRevertFailed)
+
+		var recErr *clustersync.ReconcileError
+		require.ErrorAs(t, wrapped, &recErr)
+		assert.Equal(t, int64(2), recErr.NodeID)
+		assert.Equal(t, "exit-eu", recErr.NodeName)
+		assert.Equal(t, clustersync.ReconcileStageRollback, recErr.Stage)
+		assert.Equal(t, "database rollback failed", recErr.Reason)
+		assert.NotContains(t, recErr.Reason, "SQLITE_BUSY")
+		assert.NotContains(t, recErr.Reason, "database is locked")
+		assert.Contains(t, recErr.LogError(), "SQLITE_BUSY")
+	})
+
+	t.Run("preserves non-empty rollback node_name when falling back to initial node_id", func(t *testing.T) {
+		initErr := &clustersync.ReconcileError{
+			NodeID:   2,
+			NodeName: "init-node",
+			Stage:    clustersync.ReconcileStageRestart,
+			Reason:   "restart failed",
+		}
+		rbErr := &clustersync.ReconcileError{
+			NodeID:   0,
+			NodeName: "rollback-node",
+			Stage:    clustersync.ReconcileStageApply,
+			Reason:   "connection refused",
+		}
+
+		wrapped := wrapChainRevertError(initErr, rbErr)
+		var recErr *clustersync.ReconcileError
+		require.ErrorAs(t, wrapped, &recErr)
+		assert.Equal(t, int64(2), recErr.NodeID)
+		assert.Equal(t, "rollback-node", recErr.NodeName)
+		assert.Equal(t, clustersync.ReconcileStageRollback, recErr.Stage)
+		assert.Equal(t, "connection refused", recErr.Reason)
+	})
+}
