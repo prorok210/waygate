@@ -3,9 +3,11 @@ import type {
   AlertEventDTO,
   AlertMuteDTO,
   AlertRuleDTO,
+  CoreInstallStatusDTO,
   CreateAlertMuteRequest,
   CreateAlertRuleRequest,
   IPRotationDTO,
+  InstallNodeCoreRequest,
   PlanRotationRequest,
   ProbeAgentRequest,
   SwitchNodeCoreRequest,
@@ -44,6 +46,13 @@ function parseRange(raw: string | null): TimeseriesRange {
 function notFound(label: string) {
   return HttpResponse.json({ code: 'not_found', error: `${label} not found` }, { status: 404 });
 }
+
+interface MockInstallJob {
+  status: CoreInstallStatusDTO;
+  pollsRemaining: number;
+}
+
+const mockCoreInstallJobs = new Map<number, MockInstallJob>();
 
 export const opsHandlers = [
   // Metrics
@@ -254,6 +263,88 @@ export const opsHandlers = [
         updated_at: STORY_NOW,
       },
     });
+  }),
+  http.post('/api/v1/nodes/:id/core/install', async ({ params, request }) => {
+    const nodeId = parseId(params.id);
+    const node = MOCK_NODES.find((n) => n.id === nodeId);
+    if (!node) {
+      return notFound('node');
+    }
+    const body = (await request.json().catch(() => ({}))) as Partial<InstallNodeCoreRequest>;
+    if (body.core_type !== 'xray') {
+      return HttpResponse.json(
+        { code: 'bad_request', error: 'core binary installation is only supported for xray' },
+        { status: 400 },
+      );
+    }
+    const version = (body.version ?? '').trim();
+    const sha256 = (body.sha256 ?? '').trim().toLowerCase();
+    const delivery = body.delivery === 'proxy_via_cp' ? 'proxy_via_cp' : 'direct';
+    const reinstall = Boolean(body.reinstall);
+    if (!version || !/^[0-9a-f]{64}$/.test(sha256)) {
+      return HttpResponse.json(
+        { code: 'bad_request', error: 'version and 64-character hex sha256 are required' },
+        { status: 400 },
+      );
+    }
+    const currentVersion = (node.last_xray_version || node.last_core_version || '').replace(/^v/i, '');
+    if (!reinstall && currentVersion && version.replace(/^v/i, '') === currentVersion) {
+      return HttpResponse.json(
+        {
+          code: 'version_already_installed',
+          error: `xray ${version} is already installed; enable reinstall to overwrite`,
+        },
+        { status: 409 },
+      );
+    }
+    const jobId = `inst-mock-${nodeId}-${version.replace(/[^0-9A-Za-z.-]/g, '')}`;
+    mockCoreInstallJobs.set(nodeId, {
+      pollsRemaining: 2,
+      status: {
+        job_id: jobId,
+        core_type: 'xray',
+        state: 'downloading',
+        version,
+        previous_version: currentVersion ? `v${currentVersion}` : undefined,
+        reinstall,
+        progress_pct: 25,
+        started_at: STORY_NOW,
+      },
+    });
+    return HttpResponse.json(
+      {
+        job_id: jobId,
+        core_type: 'xray',
+        version,
+        state: 'downloading',
+        delivery,
+      },
+      { status: 202 },
+    );
+  }),
+  http.get('/api/v1/nodes/:id/core/install/status', ({ params }) => {
+    const nodeId = parseId(params.id);
+    const node = MOCK_NODES.find((n) => n.id === nodeId);
+    if (!node) {
+      return notFound('node');
+    }
+    const job = mockCoreInstallJobs.get(nodeId);
+    if (!job) {
+      return HttpResponse.json({ state: 'idle', progress_pct: 0 } satisfies CoreInstallStatusDTO);
+    }
+    if (job.pollsRemaining > 1) {
+      job.pollsRemaining -= 1;
+      job.status = { ...job.status, state: 'verifying', progress_pct: 60 };
+    } else if (job.pollsRemaining === 1) {
+      job.pollsRemaining = 0;
+      job.status = {
+        ...job.status,
+        state: 'succeeded',
+        progress_pct: 100,
+        finished_at: STORY_NOW,
+      };
+    }
+    return HttpResponse.json(job.status);
   }),
   http.post(
     '/api/v1/system/backup',

@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
+import type { InstallNodeCoreRequest } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
 import { ConfirmDialog, EmptyState, NavNodes, Skeleton, SubHeaderStrip, Tabs } from '@/common/ui';
 import type { TabItem } from '@/common/ui';
@@ -14,9 +16,12 @@ import {
   NodeHostDiagnosticsTab,
   NodeIPAndProvidersTab,
   NodeOverviewTab,
+  XrayInstallDialog,
   isInstalledCoreUnavailable,
   isNodeCoreConfigured,
   nodesQueries,
+  resolveInstalledXrayInfo,
+  useNodeCoreInstall,
   useNodeDetail,
 } from '@/modules/nodes';
 import type { NodeDetailTab } from '@/modules/nodes';
@@ -26,6 +31,9 @@ export function NodeDetailPage() {
   const { id } = useParams({ strict: false });
   const { t } = useI18n();
   const state = useNodeDetail(id);
+  const [xrayInstallOpen, setXrayInstallOpen] = useState(false);
+
+  const coreInstall = useNodeCoreInstall(state.validNodeId, Boolean(state.detailQuery.data));
 
   const timeseriesQuery = useQuery({
     ...metricsQueries.timeseries(state.validNodeId ?? 0, state.chartRange),
@@ -104,6 +112,21 @@ export function NodeDetailPage() {
   const { node, chains, ip_provider } = detail;
   const canRebootVm = Boolean(ip_provider?.capabilities.can_reboot_server);
   const coreConfigured = isNodeCoreConfigured(node);
+  const xrayInfo = resolveInstalledXrayInfo(node);
+
+  const openXrayInstallDialog = () => {
+    coreInstall.installMutation.reset();
+    setXrayInstallOpen(true);
+  };
+
+  const handleSubmitXrayInstall = async (request: InstallNodeCoreRequest) => {
+    try {
+      await coreInstall.startInstall(request);
+      setXrayInstallOpen(false);
+    } catch {
+      // Inline error state is rendered inside XrayInstallDialog from installMutation.error.
+    }
+  };
 
   const pendingTargetCore = state.pendingCoreType ?? node.core_type ?? 'none';
   const pendingTargetLabel = state.formatCoreDriverLabel(pendingTargetCore);
@@ -157,6 +180,8 @@ export function NodeDetailPage() {
             node={node}
             activatingCore={state.activatingCoreType}
             onActivateCore={state.activateCoreAndConfigure}
+            installActive={coreInstall.isActive}
+            onOpenXrayInstall={openXrayInstallDialog}
           />
         ) : state.switchCoreMutation.isPending ? (
           <div className="flex flex-col gap-4">
@@ -227,6 +252,10 @@ export function NodeDetailPage() {
         detail={detail}
         coreSwitchPending={state.switchCoreMutation.isPending}
         onRequestCoreSwitch={state.setPendingCoreType}
+        coreInstallStatus={coreInstall.visibleStatus}
+        coreInstallActive={coreInstall.isActive}
+        onOpenXrayInstall={openXrayInstallDialog}
+        onDismissCoreInstall={coreInstall.dismissBanner}
       />
 
       <Tabs<NodeDetailTab>
@@ -298,6 +327,21 @@ export function NodeDetailPage() {
         cancelLabel={t('nodes.dialogs.cancel')}
         loading={state.switchCoreMutation.isPending}
         onConfirm={state.confirmCoreSwitch}
+      />
+
+      <XrayInstallDialog
+        open={xrayInstallOpen}
+        onOpenChange={(next) => {
+          if (!next) coreInstall.installMutation.reset();
+          setXrayInstallOpen(next);
+        }}
+        nodeName={node.name}
+        installedVersion={xrayInfo.state === 'installed' ? xrayInfo.version : undefined}
+        managed={xrayInfo.managed}
+        submitting={coreInstall.installMutation.isPending}
+        submitError={coreInstall.installMutation.error}
+        onSubmit={handleSubmitXrayInstall}
+        onClearError={() => coreInstall.installMutation.reset()}
       />
 
       <ConfirmDialog

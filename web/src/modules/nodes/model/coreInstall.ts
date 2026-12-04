@@ -1,0 +1,260 @@
+import type {
+  CoreInstallDelivery,
+  CoreInstallState,
+  InstallNodeCoreRequest,
+  InstalledCoreInfoDTO,
+  NodeDTO,
+} from '@/api/types';
+
+export const CORE_INSTALL_VERSION_RE = /^v?[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z]+)*$/;
+export const CORE_INSTALL_SHA256_RE = /^[0-9a-fA-F]{64}$/;
+export const GITHUB_XRAY_RELEASES_PREFIX = '/XTLS/Xray-core/releases/download/';
+
+export const CORE_INSTALL_ACTIVE_STAGES = [
+  'downloading',
+  'verifying',
+  'testing',
+  'switching',
+  'restarting',
+] as const;
+
+export type CoreInstallActiveStage = (typeof CORE_INSTALL_ACTIVE_STAGES)[number];
+
+const ACTIVE_STATE_SET = new Set<CoreInstallState>(CORE_INSTALL_ACTIVE_STAGES);
+const TERMINAL_STATE_SET = new Set<CoreInstallState>(['succeeded', 'rolled_back', 'failed']);
+
+export function isCoreInstallActive(state?: CoreInstallState | null): state is CoreInstallActiveStage {
+  return state !== undefined && state !== null && ACTIVE_STATE_SET.has(state);
+}
+
+export function isCoreInstallTerminal(
+  state?: CoreInstallState | null,
+): state is 'succeeded' | 'rolled_back' | 'failed' {
+  return state !== undefined && state !== null && TERMINAL_STATE_SET.has(state);
+}
+
+export function getCoreInstallStageIndex(state?: CoreInstallState | null): number {
+  if (!state) return -1;
+  return CORE_INSTALL_ACTIVE_STAGES.indexOf(state as CoreInstallActiveStage);
+}
+
+export function normalizeVersionForCompare(version?: string | null): string {
+  if (!version) return '';
+  return version.trim().replace(/^v/i, '').toLowerCase();
+}
+
+export function versionsMatch(a?: string | null, b?: string | null): boolean {
+  const normA = normalizeVersionForCompare(a);
+  const normB = normalizeVersionForCompare(b);
+  return normA.length > 0 && normA === normB;
+}
+
+export interface InstalledXrayInfo {
+  state: 'installed' | 'not_installed' | 'unknown';
+  version?: string;
+  managed: boolean;
+  entry?: InstalledCoreInfoDTO;
+}
+
+export function resolveInstalledXrayInfo(
+  node: Pick<
+    NodeDTO,
+    'core_type' | 'installed_cores' | 'last_core_version' | 'last_xray_version' | 'last_seen_at'
+  >,
+): InstalledXrayInfo {
+  if (Array.isArray(node.installed_cores)) {
+    const match = node.installed_cores.find((core) => core.type.trim().toLowerCase() === 'xray');
+    if (match) {
+      return {
+        state: match.available ? 'installed' : 'not_installed',
+        version: match.version?.trim() || undefined,
+        managed: Boolean(match.managed),
+        entry: match,
+      };
+    }
+    if (node.installed_cores.length > 0 || node.last_seen_at !== null) {
+      return { state: 'not_installed', managed: false };
+    }
+    return { state: 'unknown', managed: false };
+  }
+
+  const fallbackVersion = (node.last_xray_version || node.last_core_version || '').trim();
+  if ((node.core_type ?? '').trim().toLowerCase() === 'xray' && fallbackVersion) {
+    return { state: 'installed', version: fallbackVersion, managed: false };
+  }
+  return { state: 'unknown', managed: false };
+}
+
+function hasControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
+
+export type VersionValidationError = 'required' | 'too_long' | 'invalid_format';
+
+export function validateCoreInstallVersion(raw: string): VersionValidationError | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return 'required';
+  if (trimmed.length > 64) return 'too_long';
+  if (hasControlChars(trimmed) || trimmed.includes('/') || trimmed.includes('\\') || trimmed.includes('..')) {
+    return 'invalid_format';
+  }
+  if (!CORE_INSTALL_VERSION_RE.test(trimmed)) return 'invalid_format';
+  return null;
+}
+
+export type Sha256ValidationError = 'required' | 'invalid_format';
+
+export function validateCoreInstallSha256(raw: string): Sha256ValidationError | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return 'required';
+  if (!CORE_INSTALL_SHA256_RE.test(trimmed)) return 'invalid_format';
+  return null;
+}
+
+export type SourceUrlValidationError = 'invalid_url';
+
+export function validateCoreInstallSourceUrl(raw: string): SourceUrlValidationError | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.length > 2048 || hasControlChars(trimmed) || trimmed.includes('\\')) {
+    return 'invalid_url';
+  }
+
+  const lowerRaw = trimmed.toLowerCase();
+  if (
+    lowerRaw.includes('%2e') ||
+    lowerRaw.includes('%2f') ||
+    lowerRaw.includes('%5c') ||
+    trimmed.includes('..')
+  ) {
+    return 'invalid_url';
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return 'invalid_url';
+  }
+
+  if (parsed.protocol !== 'https:') return 'invalid_url';
+  if (parsed.username || parsed.password || parsed.hash) return 'invalid_url';
+  if (parsed.hostname.toLowerCase() !== 'github.com') return 'invalid_url';
+  if (parsed.port !== '' && parsed.port !== '443') return 'invalid_url';
+
+  if (
+    !parsed.pathname.startsWith(GITHUB_XRAY_RELEASES_PREFIX) ||
+    parsed.pathname.length <= GITHUB_XRAY_RELEASES_PREFIX.length
+  ) {
+    return 'invalid_url';
+  }
+
+  if (parsed.pathname.includes('//') || parsed.pathname.endsWith('/')) {
+    return 'invalid_url';
+  }
+
+  // Ensure raw path itself was not altered by URL dot-segment normalization
+  const authorityEnd = trimmed.indexOf('/', 'https://'.length);
+  if (authorityEnd < 0) return 'invalid_url';
+  const rawPathAndRest = trimmed.slice(authorityEnd);
+  const queryIdx = rawPathAndRest.indexOf('?');
+  const rawPath = queryIdx >= 0 ? rawPathAndRest.slice(0, queryIdx) : rawPathAndRest;
+  if (rawPath !== parsed.pathname) {
+    return 'invalid_url';
+  }
+
+  return null;
+}
+
+export function sanitizeInstallErrorMessage(raw?: string | null): string {
+  if (!raw) return '';
+  let cleaned = '';
+  for (let i = 0; i < raw.length; i += 1) {
+    const code = raw.charCodeAt(i);
+    if (code >= 0x20 && code !== 0x7f) {
+      cleaned += raw[i];
+    } else {
+      cleaned += ' ';
+    }
+  }
+  const normalized = cleaned.replace(/\s+/g, ' ').trim();
+  return normalized.length > 280 ? `${normalized.slice(0, 277)}...` : normalized;
+}
+
+export interface CoreInstallFormInput {
+  version: string;
+  sha256: string;
+  delivery: CoreInstallDelivery;
+  sourceUrl: string;
+  reinstall: boolean;
+}
+
+export type ClassifiedCoreInstallError =
+  | { kind: 'install_in_progress' }
+  | { kind: 'version_already_installed' }
+  | { kind: 'sha256_mismatch' }
+  | { kind: 'unsupported_operation' }
+  | { kind: 'payload_too_large' }
+  | { kind: 'generic'; code?: string; message: string };
+
+interface ApiErrorLike {
+  status: number;
+  code: string;
+  error: string;
+}
+
+function isApiErrorLike(value: unknown): value is ApiErrorLike {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as { status?: unknown }).status === 'number' &&
+    typeof (value as { code?: unknown }).code === 'string' &&
+    typeof (value as { error?: unknown }).error === 'string'
+  );
+}
+
+export function classifyCoreInstallError(err: unknown): ClassifiedCoreInstallError | null {
+  if (!err) return null;
+  if (isApiErrorLike(err)) {
+    if (err.status === 409 && err.code === 'install_in_progress') {
+      return { kind: 'install_in_progress' };
+    }
+    if (err.status === 409 && err.code === 'version_already_installed') {
+      return { kind: 'version_already_installed' };
+    }
+    if (err.status === 400 && err.code === 'sha256_mismatch') {
+      return { kind: 'sha256_mismatch' };
+    }
+    if (err.status === 409 && err.code === 'unsupported_operation') {
+      return { kind: 'unsupported_operation' };
+    }
+    if (err.status === 413) {
+      return { kind: 'payload_too_large' };
+    }
+    return {
+      kind: 'generic',
+      code: err.code || undefined,
+      message: sanitizeInstallErrorMessage(err.error),
+    };
+  }
+  return {
+    kind: 'generic',
+    message: err instanceof Error ? sanitizeInstallErrorMessage(err.message) : '',
+  };
+}
+
+export function buildInstallNodeCoreRequest(input: CoreInstallFormInput): InstallNodeCoreRequest {
+  const sourceUrl = input.sourceUrl.trim();
+  return {
+    core_type: 'xray',
+    version: input.version.trim(),
+    sha256: input.sha256.trim().toLowerCase(),
+    delivery: input.delivery,
+    reinstall: input.reinstall,
+    ...(sourceUrl ? { source_url: sourceUrl } : {}),
+  };
+}

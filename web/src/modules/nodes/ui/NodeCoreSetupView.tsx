@@ -1,11 +1,13 @@
 import type { InstalledCoreInfoDTO, NodeDTO } from '@/api/types';
-import { Button, CoreHaproxy, CoreXray, StatusBadge } from '@/common/ui';
+import { Button, CoreHaproxy, CoreXray, Download, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
 
 export interface NodeCoreSetupViewProps {
   node: NodeDTO;
   activatingCore: string | null;
   onActivateCore: (coreType: 'xray' | 'haproxy') => void;
+  installActive?: boolean;
+  onOpenXrayInstall?: () => void;
 }
 
 interface CoreCardSpec {
@@ -44,7 +46,13 @@ function resolveInstallInfo(
   return { state: 'unknown' };
 }
 
-export function NodeCoreSetupView({ node, activatingCore, onActivateCore }: NodeCoreSetupViewProps) {
+export function NodeCoreSetupView({
+  node,
+  activatingCore,
+  onActivateCore,
+  installActive = false,
+  onOpenXrayInstall,
+}: NodeCoreSetupViewProps) {
   const { t } = useI18n();
   const anyActivating = activatingCore !== null;
 
@@ -92,17 +100,23 @@ export function NodeCoreSetupView({ node, activatingCore, onActivateCore }: Node
                     <h3 className="type-table text-[0.9375rem] font-semibold text-fg">{t(card.titleKey)}</h3>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <StatusBadge tone={badgeTone} label={badgeLabel} size="sm" />
-                    {info.entry?.managed ? (
-                      <span className="type-mono-sm rounded-full border border-line-hairline bg-surface px-2 py-0.5 text-[0.6875rem] text-fg-secondary">
-                        {t('nodes.installedCores.managedTag')}
+                    {card.type === 'xray' && info.entry?.managed ? (
+                      <span data-testid="setup-xray-managed-badge">
+                        <StatusBadge tone="info" size="sm" label={t('nodes.coreInstall.managedByAgent')} />
                       </span>
                     ) : null}
                   </div>
                 </div>
 
                 <p className="type-meta leading-relaxed text-fg-secondary">{t(card.summaryKey)}</p>
+
+                {card.type === 'haproxy' ? (
+                  <div data-testid="haproxy-system-package-badge" className="flex items-center">
+                    <StatusBadge tone="muted" size="sm" label={t('nodes.coreInstall.haproxySystemPackage')} />
+                  </div>
+                ) : null}
 
                 {info.state === 'not_installed' ? (
                   <p className="type-meta rounded-md border border-warn/35 bg-warn-tint/35 px-3 py-2 text-warn">
@@ -111,13 +125,27 @@ export function NodeCoreSetupView({ node, activatingCore, onActivateCore }: Node
                 ) : null}
               </div>
 
-              <div className="flex items-center justify-end pt-1">
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                {card.type === 'xray' && onOpenXrayInstall ? (
+                  <Button
+                    variant={info.state === 'not_installed' ? 'primary' : 'secondary'}
+                    size="md"
+                    leftIcon={<Download size={15} />}
+                    data-testid="open-xray-install-btn"
+                    disabled={anyActivating || installActive || !node.enabled}
+                    onClick={onOpenXrayInstall}
+                  >
+                    {info.state === 'installed'
+                      ? t('nodes.coreInstall.upgradeReinstallXray')
+                      : t('nodes.coreInstall.installXray')}
+                  </Button>
+                ) : null}
                 <Button
                   variant={info.state === 'not_installed' ? 'secondary' : 'primary'}
                   size="md"
                   data-testid={`activate-core-${card.type}`}
                   loading={isActivatingThis}
-                  disabled={anyActivating}
+                  disabled={anyActivating || (card.type === 'xray' && installActive)}
                   onClick={() => onActivateCore(card.type)}
                 >
                   {isActivatingThis
