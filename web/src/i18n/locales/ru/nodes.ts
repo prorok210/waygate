@@ -122,7 +122,7 @@ export const nodesRu = {
     nodeName: 'Имя узла',
     hostLabelBase: 'Базовая метка хоста',
     sectionNetwork: 'Агент и сетевые адреса',
-    agentAddr: 'mTLS-адрес агента (ip:port)',
+    agentAddr: 'mTLS-адрес агента (host:port)',
     agentAddrHelper:
       'IPv4, [IPv6] или DNS host:port без префикса https:// (проверяется по SAN mTLS-сертификата).',
     wgIp: 'WireGuard IP (wg0)',

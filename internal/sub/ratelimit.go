@@ -202,7 +202,7 @@ func isTrustedProxyIP(ip netip.Addr, trustedProxies []netip.Prefix) bool {
 		prefixes = defaultTrustedProxyPrefixes
 	}
 	for _, pfx := range prefixes {
-		if !pfx.IsValid() || pfx.Addr().Zone() != "" || pfx.Addr().Is4In6() || pfx != pfx.Masked() {
+		if !pfx.IsValid() || pfx.Bits() == 0 || pfx.Addr().Zone() != "" || pfx.Addr().Is4In6() || pfx != pfx.Masked() {
 			continue
 		}
 		if pfx.Contains(ip) {
@@ -217,9 +217,11 @@ func isTrustedProxyIP(ip netip.Addr, trustedProxies []netip.Prefix) bool {
 // address rotation within a /64 allocation cannot bypass rate limits.
 // When trustProxy is true and r.RemoteAddr matches trustedProxies (defaulting to
 // loopback 127.0.0.0/8 and ::1/128 when nil), X-Real-IP is preferred first
-// (rightmost valid entry), falling back to X-Forwarded-For walked right-to-left
-// past intermediate trustedProxies hops across all header lines. Proxy headers
-// are ignored when trustProxy is false or r.RemoteAddr is not in trustedProxies.
+// (rightmost valid entry) unless that IP itself belongs to trustedProxies
+// (multi-hop proxy chain), in which case X-Forwarded-For is walked right-to-left
+// past intermediate trustedProxies hops across all header lines (stopping
+// fail-closed on any empty, malformed, or zoned token). Proxy headers are
+// ignored when trustProxy is false or r.RemoteAddr is not in trustedProxies.
 func clientRateKey(r *http.Request, trustProxy bool, trustedProxies ...netip.Prefix) string {
 	if r == nil {
 		return "unknown"
@@ -227,6 +229,12 @@ func clientRateKey(r *http.Request, trustProxy bool, trustedProxies ...netip.Pre
 	remoteIP := parseRemoteIP(r.RemoteAddr)
 	if trustProxy && isTrustedProxyIP(remoteIP, trustedProxies) {
 		if xri, ok := extractRightmostXRealIP(r.Header); ok {
+			if !isTrustedProxyIP(xri, trustedProxies) {
+				return bucketClientIP(xri)
+			}
+			if xff, ok := extractClientXFF(r.Header, trustedProxies); ok {
+				return bucketClientIP(xff)
+			}
 			return bucketClientIP(xri)
 		}
 		if xff, ok := extractClientXFF(r.Header, trustedProxies); ok {
@@ -241,12 +249,12 @@ func clientRateKey(r *http.Request, trustProxy bool, trustedProxies ...netip.Pre
 
 func extractRightmostXRealIP(h http.Header) (netip.Addr, bool) {
 	vals := h.Values("X-Real-IP")
-	for i := len(vals) - 1; i >= 0; i-- {
-		if ip, ok := parseHeaderIP(vals[i]); ok {
-			return ip, true
-		}
+	if len(vals) == 0 {
+		return netip.Addr{}, false
 	}
-	return netip.Addr{}, false
+	// Only inspect the rightmost X-Real-IP header line fail-closed so an invalid
+	// or empty proxy-appended line never falls back to an earlier spoofed header.
+	return parseHeaderIP(vals[len(vals)-1])
 }
 
 func extractClientXFF(h http.Header, trustedProxies []netip.Prefix) (netip.Addr, bool) {
@@ -255,9 +263,15 @@ func extractClientXFF(h http.Header, trustedProxies []netip.Prefix) (netip.Addr,
 	for i := len(vals) - 1; i >= 0; i-- {
 		parts := strings.Split(vals[i], ",")
 		for j := len(parts) - 1; j >= 0; j-- {
-			ip, ok := parseHeaderIP(parts[j])
+			token := strings.TrimSpace(parts[j])
+			ip, ok := parseHeaderIP(token)
 			if !ok {
-				continue
+				// Stop fail-closed at any empty, malformed, or zoned token so we
+				// never walk past a proxy-appended hop into attacker-spoofed entries.
+				if lastTrusted.IsValid() {
+					return lastTrusted, true
+				}
+				return netip.Addr{}, false
 			}
 			if !isTrustedProxyIP(ip, trustedProxies) {
 				return ip, true

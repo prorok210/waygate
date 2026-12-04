@@ -353,6 +353,7 @@ func TestValidateAdminListenAddr(t *testing.T) {
 		"224.0.0.1:8090",
 		"[ff02::1]:8090",
 		"[127.0.0.1]:8090",
+		"[]:8090",
 		"example.com:8090",
 		"localhost:8090",
 		":0",
@@ -375,6 +376,26 @@ func TestValidateAdminListenAddr(t *testing.T) {
 	hs, err := NewHTTPServer("", http.NotFoundHandler())
 	require.NoError(t, err)
 	assert.Equal(t, DefaultAdminListenAddr, hs.Addr)
+
+	// NormalizeAdminListenAddr and NewHTTPServer must reject leading/trailing ASCII
+	// control characters and non-ASCII Unicode whitespace/controls before trimming spaces.
+	for _, ctrlAddr := range []string{
+		"127.0.0.1:8090\n",
+		"\r127.0.0.1:8090",
+		"\t127.0.0.1:8090",
+		"\v127.0.0.1:8090",
+		"\f127.0.0.1:8090",
+		"\n",
+		"\r\n",
+		"\u0085127.0.0.1:8090",
+		"\u0085",
+		"\u00a0127.0.0.1:8090",
+	} {
+		_, err := NormalizeAdminListenAddr(ctrlAddr)
+		require.ErrorIs(t, err, ErrUnsafeListenAddr, "NormalizeAdminListenAddr(%q)", ctrlAddr)
+		_, err = NewHTTPServer(ctrlAddr, http.NotFoundHandler())
+		require.ErrorIs(t, err, ErrUnsafeListenAddr, "NewHTTPServer(%q)", ctrlAddr)
+	}
 }
 
 func TestAuthTOTPCSRFRateLimitAndStrictJSON(t *testing.T) {
@@ -1375,14 +1396,20 @@ func TestSecureCookiesPolicyAndTrustedProxy(t *testing.T) {
 	envCIDR.srv.ServeHTTP(unlistedRec, unlistedLoopback)
 	require.Equal(t, http.StatusForbidden, unlistedRec.Code)
 
-	// Non-canonical unmasked TrustedProxies CIDR is rejected fail-closed by server.New.
-	_, err := New(Config{
-		Store:          envCIDR.st,
-		Auth:           envCIDR.srv.auth,
-		Cipher:         envCIDR.box,
-		TrustedProxies: []netip.Prefix{netip.MustParsePrefix("10.250.0.5/24")},
-	})
-	require.Error(t, err, "expected server.New to reject non-canonical unmasked TrustedProxies CIDR")
+	// Non-canonical unmasked and /0 catch-all TrustedProxies CIDRs are rejected fail-closed by server.New.
+	for _, badPrefix := range []netip.Prefix{
+		netip.MustParsePrefix("10.250.0.5/24"),
+		netip.MustParsePrefix("0.0.0.0/0"),
+		netip.MustParsePrefix("::/0"),
+	} {
+		_, err := New(Config{
+			Store:          envCIDR.st,
+			Auth:           envCIDR.srv.auth,
+			Cipher:         envCIDR.box,
+			TrustedProxies: []netip.Prefix{badPrefix},
+		})
+		require.Errorf(t, err, "expected server.New to reject TrustedProxies CIDR %s", badPrefix)
+	}
 }
 
 func TestTOTPEnableDisableRateLimitAndSessionRevocation(t *testing.T) {
@@ -1565,6 +1592,7 @@ func TestValidateAgentAddrStrictLiteralIP(t *testing.T) {
 		"[fd00:db8::1%eth0]:9223",
 		"[::ffff:10.250.0.1]:9223",
 		"[::ffff:7f00:1]:9223",
+		"[2001:db8::192.0.2.1]:9223",
 		"[127.0.0.1]:9223",
 		"[exit.example.com]:9223",
 		"0.0.0.0:9223",
@@ -1580,6 +1608,7 @@ func TestValidateAgentAddrStrictLiteralIP(t *testing.T) {
 		"bad-.example.com:9223",
 		"bad..example.com:9223",
 		"bad_host.example.com:9223",
+		"exit.\u212A.example.com:9223",
 		"10.250.0.1:9223\n",
 	}
 	for i, bad := range invalidAddrs {

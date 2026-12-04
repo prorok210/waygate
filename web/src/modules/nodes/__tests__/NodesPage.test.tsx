@@ -309,6 +309,8 @@ describe('NodesPage (S04)', () => {
     expect(validateAgentAddr('224.0.0.1:9223')).not.toBeNull();
     expect(validateAgentAddr('[::ffff:7f00:1]:9223')).not.toBeNull();
     expect(validateAgentAddr('[0:0:0:0:0:ffff:c000:201]:9223')).not.toBeNull();
+    expect(validateAgentAddr('[2001:db8::192.0.2.1]:9223')).not.toBeNull();
+    expect(validateAgentAddr('exit.\u212A.example.com:9223')).not.toBeNull();
     expect(validateAgentAddr('0177.0.0.1:9223')).not.toBeNull();
     expect(validateAgentAddr('0x7f000001:9223')).not.toBeNull();
     expect(validateAgentAddr('0x7f0000000000000001:9223')).not.toBeNull();

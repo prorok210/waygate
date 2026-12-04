@@ -843,14 +843,17 @@ func parseChatIDList(raw string) ([]int64, error) {
 }
 
 func parseCIDRList(raw string) ([]string, error) {
-	trimmed := strings.TrimSpace(raw)
+	if containsControl(raw) {
+		return nil, errors.New("CIDR list must not contain control characters")
+	}
+	trimmed := strings.Trim(raw, " ")
 	if trimmed == "" {
 		return []string{}, nil
 	}
 	parts := strings.Split(trimmed, ",")
 	cidrs := make([]string, 0, len(parts))
 	for _, p := range parts {
-		s := strings.TrimSpace(p)
+		s := strings.Trim(p, " ")
 		if s == "" {
 			return nil, errors.New("empty CIDR entry")
 		}

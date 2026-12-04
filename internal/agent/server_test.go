@@ -98,6 +98,7 @@ func TestValidateListenAddr(t *testing.T) {
 		"224.0.0.1:9223",
 		"[ff02::1]:9223",
 		"[127.0.0.1]:9223",
+		"[]:9223",
 		"localhost:9223",
 		"example.com:9223",
 		":0",
@@ -130,6 +131,38 @@ func TestValidateListenAddr(t *testing.T) {
 		"[::1]:+10085",
 	} {
 		require.ErrorIs(t, ValidateLoopbackAddr(badLoopback), ErrInvalidLoopbackAddr, "ValidateLoopbackAddr(%q)", badLoopback)
+	}
+
+	// NewServer must reject leading/trailing ASCII control characters and non-ASCII
+	// Unicode whitespace/controls in ListenAddr before trimming spaces.
+	bundle := makeTestPKIBundle(t)
+	runner := &mockXrayRunner{running: true, version: "25.1.1"}
+	xrayMgr, err := NewXrayManager(XrayManagerConfig{
+		ConfigPath:          filepath.Join(t.TempDir(), "state", "config.json"),
+		Runner:              runner,
+		HealthCheckAttempts: 1,
+		HealthCheckInterval: time.Millisecond,
+	})
+	require.NoError(t, err)
+	for _, ctrlAddr := range []string{
+		"127.0.0.1:9223\n",
+		"\r127.0.0.1:9223",
+		"\t127.0.0.1:9223",
+		"\v127.0.0.1:9223",
+		"\f127.0.0.1:9223",
+		"\n",
+		"\r\n",
+		"\u0085127.0.0.1:9223",
+		"\u0085",
+		"\u00a0127.0.0.1:9223",
+	} {
+		_, err := NewServer(ServerConfig{
+			ListenAddr:  ctrlAddr,
+			TLSConfig:   bundle.serverTLS,
+			XrayManager: xrayMgr,
+		})
+		require.ErrorIs(t, err, ErrInvalidServerConfig, "NewServer(ListenAddr=%q)", ctrlAddr)
+		require.ErrorIs(t, err, ErrInvalidListenAddr, "NewServer(ListenAddr=%q)", ctrlAddr)
 	}
 }
 

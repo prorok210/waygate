@@ -30,7 +30,10 @@ var (
 // NormalizeAdminListenAddr defaults an empty address to DefaultAdminListenAddr
 // and validates it fail-closed via ValidateAdminListenAddr.
 func NormalizeAdminListenAddr(addr string) (string, error) {
-	trimmed := strings.TrimSpace(addr)
+	if hasStrictControlChars(addr) {
+		return "", fmt.Errorf("%w: listen address must not contain control characters", ErrUnsafeListenAddr)
+	}
+	trimmed := strings.Trim(addr, " ")
 	if trimmed == "" {
 		trimmed = DefaultAdminListenAddr
 	}
@@ -61,6 +64,9 @@ func ValidateAdminListenAddr(addr string) error {
 		return fmt.Errorf("%w: %w", ErrUnsafeListenAddr, err)
 	}
 	if host == "" {
+		if strings.HasPrefix(addr, "[") {
+			return fmt.Errorf("%w: empty bracketed host is invalid", ErrUnsafeListenAddr)
+		}
 		return nil
 	}
 	if strings.ContainsRune(host, '%') {

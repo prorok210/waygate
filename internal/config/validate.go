@@ -105,6 +105,9 @@ func parseListenAddr(addr string) (canonicalAddr, error) {
 		return canonicalAddr{}, fmt.Errorf("%w: %w", ErrInvalidListenAddr, err)
 	}
 	if host == "" {
+		if strings.HasPrefix(trimmed, "[") {
+			return canonicalAddr{}, fmt.Errorf("%w: empty bracketed host is invalid", ErrInvalidListenAddr)
+		}
 		return canonicalAddr{wildcardAll: true, port: port}, nil
 	}
 	return parseListenHostIP(trimmed, host, port)
@@ -147,6 +150,9 @@ func ParseTrustedProxies(cidrs []string) ([]netip.Prefix, error) {
 		pfx, err := netip.ParsePrefix(raw)
 		if err != nil || !pfx.IsValid() {
 			return nil, fmt.Errorf("%w: trusted_proxies entry %q is not a valid CIDR", ErrInvalidConfig, raw)
+		}
+		if pfx.Bits() == 0 {
+			return nil, fmt.Errorf("%w: trusted_proxies entry %q cannot be a /0 catch-all CIDR", ErrInvalidConfig, raw)
 		}
 		if pfx.Addr().Zone() != "" || pfx.Addr().Is4In6() {
 			return nil, fmt.Errorf("%w: trusted_proxies entry %q must be a canonical IPv4 or IPv6 CIDR without zone or IPv4-mapped form", ErrInvalidConfig, raw)

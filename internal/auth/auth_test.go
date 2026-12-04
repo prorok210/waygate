@@ -715,11 +715,18 @@ func TestClientIPMultiHeaderXFF(t *testing.T) {
 			want:       "198.51.100.25",
 		},
 		{
-			name:       "zoned-ip-skipped",
+			name:       "zoned-ip-stops-fail-closed",
 			remoteAddr: "127.0.0.1:54321",
 			xffHeaders: []string{"198.51.100.55, fe80::1%eth0"},
 			trustProxy: true,
-			want:       "198.51.100.55",
+			want:       "127.0.0.1",
+		},
+		{
+			name:       "malformed-rightmost-xff-stops-fail-closed",
+			remoteAddr: "127.0.0.1:54321",
+			xffHeaders: []string{"203.0.113.1, unknown"},
+			trustProxy: true,
+			want:       "127.0.0.1",
 		},
 		{
 			name:       "multi-x-real-ip-takes-last",
@@ -727,6 +734,42 @@ func TestClientIPMultiHeaderXFF(t *testing.T) {
 			xriHeaders: []string{"203.0.113.1", "198.51.100.88"},
 			trustProxy: true,
 			want:       "198.51.100.88",
+		},
+		{
+			name:       "multi-x-real-ip-invalid-last-does-not-fall-back-to-earlier-spoofed",
+			remoteAddr: "127.0.0.1:54321",
+			xriHeaders: []string{"203.0.113.1", "invalid"},
+			xffHeaders: []string{"198.51.100.66"},
+			trustProxy: true,
+			want:       "198.51.100.66",
+		},
+		{
+			name:       "multi-x-real-ip-zoned-last-without-xff-falls-back-to-remote",
+			remoteAddr: "127.0.0.1:54321",
+			xriHeaders: []string{"203.0.113.1", "fe80::1%eth0"},
+			trustProxy: true,
+			want:       "127.0.0.1",
+		},
+		{
+			name:       "multi-x-real-ip-empty-last-without-xff-falls-back-to-remote",
+			remoteAddr: "127.0.0.1:54321",
+			xriHeaders: []string{"203.0.113.1", ""},
+			trustProxy: true,
+			want:       "127.0.0.1",
+		},
+		{
+			name:       "trailing-empty-xff-token-stops-fail-closed",
+			remoteAddr: "127.0.0.1:54321",
+			xffHeaders: []string{"203.0.113.1, "},
+			trustProxy: true,
+			want:       "127.0.0.1",
+		},
+		{
+			name:       "trailing-empty-xff-header-stops-fail-closed",
+			remoteAddr: "127.0.0.1:54321",
+			xffHeaders: []string{"203.0.113.1", ""},
+			trustProxy: true,
+			want:       "127.0.0.1",
 		},
 	}
 
@@ -842,10 +885,64 @@ func TestTrustedProxiesCIDRs(t *testing.T) {
 	reqAllTrusted.Header.Set("X-Forwarded-For", "10.250.0.5, 10.250.0.2")
 	assert.Equal(t, "10.250.0.5", ClientIP(reqAllTrusted, true, multiHopProxies...))
 
-	// Non-canonical unmasked CIDR passed directly fails closed (ignored).
-	unmaskedProxy := []netip.Prefix{netip.MustParsePrefix("10.250.0.5/24")}
-	assert.Equal(t, "10.250.0.5", ClientIP(reqWG, true, unmaskedProxy...))
-	assert.False(t, IsSecureRequest(reqProxyHTTPS, true, unmaskedProxy...))
+	// 4. Multi-hop X-Real-IP set to an intermediate trusted proxy IP falls through to XFF
+	// instead of collapsing all clients into the proxy IP bucket.
+	reqXRIHop := httptest.NewRequest(http.MethodPost, "http://admin.example.com/api/v1/auth/login", nil)
+	reqXRIHop.RemoteAddr = "127.0.0.1:54321"
+	reqXRIHop.Header.Set("X-Real-IP", "10.250.0.2")
+	reqXRIHop.Header.Set("X-Forwarded-For", "203.0.113.1, 198.51.100.70, 10.250.0.2")
+	assert.Equal(t, "198.51.100.70", ClientIP(reqXRIHop, true, multiHopProxies...))
+
+	// IPv4-mapped trusted proxy IP in X-Real-IP also falls through to XFF.
+	reqXRIMappedHop := httptest.NewRequest(http.MethodPost, "http://admin.example.com/api/v1/auth/login", nil)
+	reqXRIMappedHop.RemoteAddr = "127.0.0.1:54321"
+	reqXRIMappedHop.Header.Set("X-Real-IP", "::ffff:10.250.0.2")
+	reqXRIMappedHop.Header.Set("X-Forwarded-For", "203.0.113.1, 198.51.100.71, 10.250.0.2")
+	assert.Equal(t, "198.51.100.71", ClientIP(reqXRIMappedHop, true, multiHopProxies...))
+
+	// When X-Real-IP is a trusted proxy and XFF is absent, fall back to X-Real-IP.
+	reqXRINoXFF := httptest.NewRequest(http.MethodPost, "http://admin.example.com/api/v1/auth/login", nil)
+	reqXRINoXFF.RemoteAddr = "127.0.0.1:54321"
+	reqXRINoXFF.Header.Set("X-Real-IP", "10.250.0.2")
+	assert.Equal(t, "10.250.0.2", ClientIP(reqXRINoXFF, true, multiHopProxies...))
+
+	// 5. Empty, malformed, host:port, or zoned tokens in XFF stop fail-closed at the
+	// trust boundary rather than walking past into attacker-supplied leftmost entries.
+	for _, badXFF := range []string{
+		"203.0.113.1, unknown, 10.250.0.2",
+		"203.0.113.1, 198.51.100.77:54321, 10.250.0.2",
+		"203.0.113.1, fe80::1%eth0, 10.250.0.2",
+		"203.0.113.1, , 10.250.0.2",
+	} {
+		reqBadHop := httptest.NewRequest(http.MethodPost, "http://admin.example.com/api/v1/auth/login", nil)
+		reqBadHop.RemoteAddr = "127.0.0.1:54321"
+		reqBadHop.Header.Set("X-Forwarded-For", badXFF)
+		assert.Equal(t, "10.250.0.2", ClientIP(reqBadHop, true, multiHopProxies...), "XFF=%q", badXFF)
+	}
+
+	reqEmptyHopLine := httptest.NewRequest(http.MethodPost, "http://admin.example.com/api/v1/auth/login", nil)
+	reqEmptyHopLine.RemoteAddr = "127.0.0.1:54321"
+	reqEmptyHopLine.Header.Add("X-Forwarded-For", "203.0.113.1")
+	reqEmptyHopLine.Header.Add("X-Forwarded-For", "")
+	reqEmptyHopLine.Header.Add("X-Forwarded-For", "10.250.0.2")
+	assert.Equal(t, "10.250.0.2", ClientIP(reqEmptyHopLine, true, multiHopProxies...))
+
+	// Legitimate client sending a trailing comma before edge/local proxy hops still resolves the real client IP.
+	reqClientTrailingComma := httptest.NewRequest(http.MethodPost, "http://admin.example.com/api/v1/auth/login", nil)
+	reqClientTrailingComma.RemoteAddr = "127.0.0.1:54321"
+	reqClientTrailingComma.Header.Set("X-Forwarded-For", "203.0.113.1, , 198.51.100.70, 10.250.0.2")
+	assert.Equal(t, "198.51.100.70", ClientIP(reqClientTrailingComma, true, multiHopProxies...))
+
+	// Non-canonical unmasked CIDR and /0 catch-all CIDRs passed directly fail closed (ignored).
+	for _, badProxy := range []netip.Prefix{
+		netip.MustParsePrefix("10.250.0.5/24"),
+		netip.MustParsePrefix("0.0.0.0/0"),
+		netip.MustParsePrefix("::/0"),
+	} {
+		assert.Equal(t, "10.250.0.5", ClientIP(reqWG, true, badProxy), "prefix=%s", badProxy)
+		assert.False(t, IsSecureRequest(reqProxyHTTPS, true, badProxy), "prefix=%s", badProxy)
+		assert.Equal(t, "fd00:db8::/64", ClientIP(reqULA, true, badProxy), "prefix=%s", badProxy)
+	}
 }
 
 func TestTOTPEnableDisableRevokesAllSessionsAndRotates(t *testing.T) {

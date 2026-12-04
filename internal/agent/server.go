@@ -140,7 +140,10 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 }
 
 func validateServerBasics(cfg ServerConfig) (string, string, CoreManager, error) {
-	listenAddr := strings.TrimSpace(cfg.ListenAddr)
+	if containsControl(cfg.ListenAddr) {
+		return "", "", nil, fmt.Errorf("%w: %w: listen address must not contain control characters", ErrInvalidServerConfig, ErrInvalidListenAddr)
+	}
+	listenAddr := strings.Trim(cfg.ListenAddr, " ")
 	if listenAddr == "" {
 		listenAddr = DefaultListenAddr
 	}

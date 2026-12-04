@@ -260,6 +260,7 @@ func TestListenAddrValidationAndListenerIsolation(t *testing.T) {
 		"224.0.0.1:8090",
 		"[ff02::1]:8090",
 		"[127.0.0.1]:8090",
+		"[]:8090",
 		"localhost:8090",
 		"example.com:8090",
 		":0",
@@ -397,6 +398,8 @@ func TestTrustedProxiesValidationAndEnv(t *testing.T) {
 		"not-a-cidr",
 		"127.0.0.0/33",
 		"::1/129",
+		"0.0.0.0/0",
+		"::/0",
 		"::ffff:127.0.0.1/128",
 		"fe80::1%eth0/64",
 	}
@@ -406,14 +409,26 @@ func TestTrustedProxiesValidationAndEnv(t *testing.T) {
 		require.ErrorIsf(t, c.Validate(), ErrInvalidConfig, "TrustedProxies=%q", bad)
 	}
 
-	// Trailing comma in WAYGATE_TRUSTED_PROXIES fails closed.
-	_, err = LoadWithEnv("", func(k string) (string, bool) {
-		if k == "WAYGATE_TRUSTED_PROXIES" {
-			return "10.250.0.0/24,", true
-		}
-		return "", false
-	})
-	require.ErrorIs(t, err, ErrInvalidConfig)
+	// Trailing comma, /0 catch-all, control characters, and non-ASCII whitespace in WAYGATE_TRUSTED_PROXIES fail closed.
+	for _, badEnv := range []string{
+		"10.250.0.0/24,",
+		"0.0.0.0/0",
+		"::/0",
+		"10.250.0.0/24\n",
+		"\r\n",
+		"10.250.0.0/24,\t127.0.0.0/8",
+		"\u008510.250.0.0/24",
+		"\u0085",
+		"\u00a010.250.0.0/24",
+	} {
+		_, err = LoadWithEnv("", func(k string) (string, bool) {
+			if k == "WAYGATE_TRUSTED_PROXIES" {
+				return badEnv, true
+			}
+			return "", false
+		})
+		require.ErrorIsf(t, err, ErrInvalidConfig, "WAYGATE_TRUSTED_PROXIES=%q", badEnv)
+	}
 }
 
 func TestSubPrefixProbeURLAndOtherFieldValidation(t *testing.T) {

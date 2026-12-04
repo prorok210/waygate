@@ -152,8 +152,8 @@ func normalizeTrustedProxies(prefixes []netip.Prefix) ([]netip.Prefix, error) {
 	}
 	cp := make([]netip.Prefix, 0, len(prefixes))
 	for _, pfx := range prefixes {
-		if !pfx.IsValid() || pfx.Addr().Zone() != "" || pfx.Addr().Is4In6() || pfx != pfx.Masked() {
-			return nil, errors.New("server: trusted_proxies must contain valid canonical IPv4 or IPv6 CIDRs")
+		if !pfx.IsValid() || pfx.Bits() == 0 || pfx.Addr().Zone() != "" || pfx.Addr().Is4In6() || pfx != pfx.Masked() {
+			return nil, errors.New("server: trusted_proxies must contain valid canonical non-/0 IPv4 or IPv6 CIDRs")
 		}
 		cp = append(cp, pfx)
 	}

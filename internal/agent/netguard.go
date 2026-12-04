@@ -65,6 +65,9 @@ func ValidateListenAddr(addr string) error {
 		return fmt.Errorf("%w: %w", ErrInvalidListenAddr, err)
 	}
 	if host == "" {
+		if strings.HasPrefix(trimmed, "[") {
+			return fmt.Errorf("%w: empty bracketed host is invalid", ErrInvalidListenAddr)
+		}
 		return nil
 	}
 	return validateListenHostIP(trimmed, host)

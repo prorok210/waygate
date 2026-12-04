@@ -1957,6 +1957,9 @@ func validateAgentAddrIP(addr string, ip netip.Addr) (string, error) {
 	if ip.Is4() && strings.HasPrefix(addr, "[") {
 		return "", errors.New("agent_addr IPv4 literal must not be bracketed")
 	}
+	if ip.Is6() && strings.ContainsRune(addr, '.') {
+		return "", errors.New("agent_addr IPv6 literal must use canonical hex notation")
+	}
 	if ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsInterfaceLocalMulticast() {
 		return "", errors.New("agent_addr cannot be wildcard, link-local, or multicast IP")
 	}
@@ -1969,6 +1972,11 @@ func validateAgentAddrDNS(host string) (string, error) {
 	}
 	if strings.HasPrefix(host, ".") || strings.HasSuffix(host, ".") {
 		return "", errors.New("agent_addr hostname must not start or end with '.'")
+	}
+	// Validate strict ASCII before lowercasing so Unicode case-folding characters
+	// such as U+212A (Kelvin sign) cannot normalize into ASCII letters.
+	if !allBytesIn(host, isRawAgentDNSHostChar) {
+		return "", errors.New("agent_addr hostname contains invalid characters")
 	}
 	lower := strings.ToLower(host)
 	labels := strings.Split(lower, ".")
@@ -2042,6 +2050,10 @@ func allBytesIn(s string, pred func(byte) bool) bool {
 
 func isAgentDNSLabelChar(c byte) bool {
 	return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'
+}
+
+func isRawAgentDNSHostChar(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '.'
 }
 
 func hasLowerASCIIAlpha(s string) bool {

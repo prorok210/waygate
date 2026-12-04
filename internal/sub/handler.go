@@ -296,8 +296,8 @@ func WithTrustedProxies(prefixes []netip.Prefix) Option {
 		}
 		cp := make([]netip.Prefix, 0, len(prefixes))
 		for _, pfx := range prefixes {
-			if !pfx.IsValid() || pfx.Addr().Zone() != "" || pfx.Addr().Is4In6() || pfx != pfx.Masked() {
-				return errors.New("trusted proxy prefix must be a valid canonical IPv4 or IPv6 CIDR")
+			if !pfx.IsValid() || pfx.Bits() == 0 || pfx.Addr().Zone() != "" || pfx.Addr().Is4In6() || pfx != pfx.Masked() {
+				return errors.New("trusted proxy prefix must be a valid canonical non-/0 IPv4 or IPv6 CIDR")
 			}
 			cp = append(cp, pfx)
 		}
