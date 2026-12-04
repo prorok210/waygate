@@ -113,6 +113,12 @@ type CoreLifecycleController interface {
 	InstalledCores(ctx context.Context) []proto.InstalledCoreInfo
 }
 
+// TargetedCoreRestarter is an optional interface implemented by multi-core managers
+// that atomically verify the active core_type under their lifecycle lock before restarting.
+type TargetedCoreRestarter interface {
+	RestartForCoreType(ctx context.Context, expectedCoreType string, req proto.RestartCoreRequest) (proto.RestartCoreResponse, error)
+}
+
 // NormalizeCoreType validates and normalizes a core_type string ("none", "xray", or "haproxy").
 func NormalizeCoreType(raw string) (string, error) {
 	coreType := strings.ToLower(strings.TrimSpace(raw))

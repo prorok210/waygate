@@ -630,3 +630,165 @@ func TestServerAgentFirstNoneModeAndCoreSwitchOverMTLS(t *testing.T) {
 	assert.Equal(t, http.StatusMethodNotAllowed, recStop405.Code)
 	assert.Equal(t, http.MethodPost, recStop405.Header().Get("Allow"))
 }
+
+type blockingStopXrayRunner struct {
+	stoppableMockXrayRunner
+	stopEntered chan struct{}
+	releaseStop chan struct{}
+	enterOnce   sync.Once
+}
+
+func (r *blockingStopXrayRunner) Stop(ctx context.Context) error {
+	r.enterOnce.Do(func() {
+		close(r.stopEntered)
+	})
+	select {
+	case <-r.releaseStop:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	return r.stoppableMockXrayRunner.Stop(ctx)
+}
+
+func TestLegacyXrayEndpointsConcurrentCoreSwitchReturns409(t *testing.T) {
+	bundle := makeTestPKIBundle(t)
+
+	cases := []struct {
+		name       string
+		targetCore string
+	}{
+		{name: "switch_xray_to_haproxy", targetCore: CoreTypeHAProxy},
+		{name: "switch_xray_to_none", targetCore: CoreTypeNone},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			base := t.TempDir()
+			xRunner := &blockingStopXrayRunner{
+				stoppableMockXrayRunner: stoppableMockXrayRunner{
+					mockXrayRunner: mockXrayRunner{running: true, version: "25.4.0"},
+				},
+				stopEntered: make(chan struct{}),
+				releaseStop: make(chan struct{}),
+			}
+			hpRunner := &stoppableMockHAProxyRunner{
+				mockHAProxyRunner: mockHAProxyRunner{running: false, version: "2.8.10"},
+			}
+
+			ctrl, err := NewCoreController(CoreControllerConfig{
+				InitialCoreType:            CoreTypeXray,
+				StatePath:                  filepath.Join(base, "state", "state.json"),
+				XrayRunner:                 xRunner,
+				XrayConfigPath:             filepath.Join(base, "xray", "config.json"),
+				XrayGRPCClient:             &mockGRPCClient{},
+				XrayHealthCheckAttempts:    1,
+				XrayHealthCheckInterval:    time.Millisecond,
+				HAProxyRunner:              hpRunner,
+				HAProxyConfigPath:          filepath.Join(base, "haproxy", "haproxy.cfg"),
+				HAProxyHealthCheckAttempts: 1,
+				HAProxyHealthCheckInterval: time.Millisecond,
+			})
+			require.NoError(t, err)
+			defer func() { require.NoError(t, ctrl.Close()) }()
+
+			srv, err := NewServer(ServerConfig{
+				ListenAddr:  "127.0.0.1:9223",
+				Role:        "node",
+				TLSConfig:   bundle.serverTLS,
+				CoreManager: ctrl,
+			})
+			require.NoError(t, err)
+
+			// Start Activate(targetCore) in background; it holds ctrl.opMu.Lock() while blocked in Stop().
+			actDone := make(chan error, 1)
+			go func() {
+				_, aerr := ctrl.Activate(context.Background(), tc.targetCore)
+				actDone <- aerr
+			}()
+
+			select {
+			case <-xRunner.stopEntered:
+			case <-time.After(3 * time.Second):
+				t.Fatal("timed out waiting for Activate to enter Stop")
+			}
+
+			// Fire both legacy /agent/v1/xray/users/sync and /agent/v1/xray/restart while Activate holds opMu.Lock().
+			// Because opMu is held, both handlers wait until Activate completes the switch away from xray,
+			// then MUST return 409 core_type_mismatch without restarting HAProxy or returning 500!
+			syncBody := `{"inbounds":[{"tag":"direct-v4","users":[]}]}`
+			syncRecCh := make(chan *httptest.ResponseRecorder, 1)
+			go func() {
+				rec := httptest.NewRecorder()
+				req := httptest.NewRequest(http.MethodPost, proto.PathXrayUsersSync, strings.NewReader(syncBody))
+				srv.Handler().ServeHTTP(rec, req)
+				syncRecCh <- rec
+			}()
+
+			restartRecCh := make(chan *httptest.ResponseRecorder, 1)
+			go func() {
+				rec := httptest.NewRecorder()
+				req := httptest.NewRequest(http.MethodPost, proto.PathXrayRestart, nil)
+				srv.Handler().ServeHTTP(rec, req)
+				restartRecCh <- rec
+			}()
+
+			// Give both handlers a moment to block on ctrl.opMu before releasing Activate.
+			time.Sleep(30 * time.Millisecond)
+			close(xRunner.releaseStop)
+
+			require.NoError(t, <-actDone)
+			assert.Equal(t, tc.targetCore, ctrl.CoreType())
+
+			syncRec := <-syncRecCh
+			assert.Equal(t, http.StatusConflict, syncRec.Code, "sync body=%s", syncRec.Body.String())
+			var syncErr proto.ErrorResponse
+			require.NoError(t, proto.DecodeStrict(syncRec.Body, &syncErr, 4096))
+			assert.Equal(t, "core_type_mismatch", syncErr.Code)
+
+			restartRec := <-restartRecCh
+			assert.Equal(t, http.StatusConflict, restartRec.Code, "restart body=%s", restartRec.Body.String())
+			var restartErr proto.ErrorResponse
+			require.NoError(t, proto.DecodeStrict(restartRec.Body, &restartErr, 4096))
+			assert.Equal(t, "core_type_mismatch", restartErr.Code)
+
+			// HAProxy must NEVER be restarted by a legacy /agent/v1/xray/restart request.
+			hpRunner.mu.Lock()
+			hpRestarts := hpRunner.restartCalls
+			hpReloads := hpRunner.reloadCalls
+			hpRunner.mu.Unlock()
+			assert.Equal(t, 0, hpRestarts, "HAProxy must not be restarted by /agent/v1/xray/restart")
+			assert.Equal(t, 0, hpReloads, "HAProxy must not be reloaded by /agent/v1/xray/restart")
+		})
+	}
+
+	t.Run("sync_users_toctou_err_core_type_mismatch_returns_409", func(t *testing.T) {
+		mgr := &toctouSyncMismatchCore{NoneCoreManager: NewNoneCoreManager()}
+		srv, err := NewServer(ServerConfig{
+			ListenAddr:  "127.0.0.1:9223",
+			Role:        "node",
+			TLSConfig:   bundle.serverTLS,
+			CoreManager: mgr,
+		})
+		require.NoError(t, err)
+
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, proto.PathXrayUsersSync, strings.NewReader(`{"inbounds":[]}`))
+		srv.Handler().ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusConflict, rec.Code, "body=%s", rec.Body.String())
+		var errEnv proto.ErrorResponse
+		require.NoError(t, proto.DecodeStrict(rec.Body, &errEnv, 4096))
+		assert.Equal(t, "core_type_mismatch", errEnv.Code)
+	})
+}
+
+type toctouSyncMismatchCore struct {
+	*NoneCoreManager
+}
+
+func (c *toctouSyncMismatchCore) CoreType() string {
+	return CoreTypeXray
+}
+
+func (c *toctouSyncMismatchCore) SyncUsers(_ context.Context, _ proto.SyncUsersRequest) (proto.SyncUsersResponse, error) {
+	return proto.SyncUsersResponse{}, ErrCoreTypeMismatch
+}

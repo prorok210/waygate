@@ -665,6 +665,8 @@ func (s *Server) handleSyncUsers(w http.ResponseWriter, r *http.Request) {
 	resp, err := syncer.SyncUsers(r.Context(), req)
 	if err != nil {
 		switch {
+		case errors.Is(err, ErrCoreTypeMismatch):
+			proto.WriteError(w, http.StatusConflict, "core_type_mismatch", SanitizeError(err))
 		case errors.Is(err, ErrLiveUserSyncUnavailable):
 			proto.WriteError(w, http.StatusServiceUnavailable, "grpc_unavailable", "xray user sync is not configured")
 		case errors.Is(err, ErrProtectedInbound):
@@ -731,14 +733,26 @@ func (s *Server) handleProbeTransit(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleRestartXray(w http.ResponseWriter, r *http.Request) {
-	if !s.requireXrayCore(w, "use /agent/v1/core/restart") {
-		return
-	}
 	if r.Body != nil {
 		_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, 1024))
 	}
-	resp, err := s.core.Restart(r.Context(), proto.RestartCoreRequest{})
+	var (
+		resp proto.RestartCoreResponse
+		err  error
+	)
+	if tr, ok := s.core.(TargetedCoreRestarter); ok {
+		resp, err = tr.RestartForCoreType(r.Context(), CoreTypeXray, proto.RestartCoreRequest{})
+	} else {
+		if !s.requireXrayCore(w, "use /agent/v1/core/restart") {
+			return
+		}
+		resp, err = s.core.Restart(r.Context(), proto.RestartCoreRequest{})
+	}
 	if err != nil {
+		if errors.Is(err, ErrCoreTypeMismatch) {
+			proto.WriteError(w, http.StatusConflict, "core_type_mismatch", SanitizeError(err))
+			return
+		}
 		proto.WriteError(w, http.StatusInternalServerError, "restart_error", "failed to restart xray")
 		return
 	}

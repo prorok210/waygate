@@ -88,6 +88,7 @@ var (
 	_ LiveUserSyncer          = (*CoreController)(nil)
 	_ TrafficCollector        = (*CoreController)(nil)
 	_ CoreLifecycleController = (*CoreController)(nil)
+	_ TargetedCoreRestarter   = (*CoreController)(nil)
 )
 
 // NewCoreController validates cfg, loads persisted state.json if present, and
@@ -248,6 +249,19 @@ func (c *CoreController) ApplyConfig(ctx context.Context, req proto.ApplyCoreCon
 func (c *CoreController) Restart(ctx context.Context, req proto.RestartCoreRequest) (proto.RestartCoreResponse, error) {
 	c.opMu.Lock()
 	defer c.opMu.Unlock()
+	return c.activeMgr.Restart(ctx, req)
+}
+
+// RestartForCoreType atomically verifies that the active core matches expectedCoreType
+// under the controller's lifecycle lock before restarting, preventing TOCTOU races
+// with concurrent Activate calls.
+func (c *CoreController) RestartForCoreType(ctx context.Context, expectedCoreType string, req proto.RestartCoreRequest) (proto.RestartCoreResponse, error) {
+	c.opMu.Lock()
+	defer c.opMu.Unlock()
+
+	if err := checkTargetCoreType(expectedCoreType, c.activeType); err != nil {
+		return proto.RestartCoreResponse{}, err
+	}
 	return c.activeMgr.Restart(ctx, req)
 }
 
