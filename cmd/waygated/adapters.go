@@ -105,6 +105,14 @@ func (a *nodeControllerAdapter) SwitchNodeCore(ctx context.Context, nodeID int64
 	return a.syncer.SwitchNodeCore(ctx, nodeID, targetCoreType)
 }
 
+func (a *nodeControllerAdapter) InstallNodeCore(ctx context.Context, nodeID int64, req clustersync.CoreInstallRequest) (*clustersync.CoreInstallResult, error) {
+	return a.syncer.InstallNodeCore(ctx, nodeID, req)
+}
+
+func (a *nodeControllerAdapter) GetNodeCoreInstallStatus(ctx context.Context, nodeID int64) (*proto.InstallCoreStatusResponse, error) {
+	return a.syncer.GetNodeCoreInstallStatus(ctx, nodeID)
+}
+
 func (a *nodeControllerAdapter) SyncUsersLive(ctx context.Context) error {
 	return a.syncer.SyncUsersLive(ctx)
 }

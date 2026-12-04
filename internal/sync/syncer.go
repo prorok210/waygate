@@ -160,12 +160,14 @@ type ClusterSyncer struct {
 	logger           *slog.Logger
 
 	beforeStatusReloadHook func(userID int64) // test-only hook for deterministic TOCTOU tests
+	coreDownload           coreDownloadHooks  // test-only hooks for proxy_via_cp download tests
 
 	syncMu  sync.Mutex
 	quotaMu sync.Mutex
 
-	nodeStateMu  sync.Mutex
-	appliedNodes map[int64]nodeAppliedConfig
+	nodeStateMu          sync.Mutex
+	appliedNodes         map[int64]nodeAppliedConfig
+	completedInstallJobs map[int64]string
 }
 
 type nodeAppliedConfig struct {
@@ -200,23 +202,24 @@ func NewClusterSyncer(cfg SyncerConfig) (*ClusterSyncer, error) {
 		clock = func() time.Time { return time.Now().UTC() }
 	}
 	return &ClusterSyncer{
-		store:            cfg.Store,
-		box:              cfg.Box,
-		clientFactory:    cfg.ClientFactory,
-		registry:         reg,
-		defaultProbeURL:  strings.TrimSpace(cfg.DefaultProbeURL),
-		agentTimeout:     timeout,
-		now:              clock,
-		apiPort:          cfg.APIPort,
-		xhttpPath:        cfg.XHTTPPath,
-		xhttpMode:        cfg.XHTTPMode,
-		xPaddingBytes:    cfg.XPaddingBytes,
-		fingerprint:      cfg.Fingerprint,
-		coreDefaultsFunc: cfg.CoreDefaultsFunc,
-		resolveIPs:       cfg.ResolveIPs,
-		onNodeStatus:     cfg.OnNodeStatus,
-		logger:           cfg.Logger,
-		appliedNodes:     make(map[int64]nodeAppliedConfig),
+		store:                cfg.Store,
+		box:                  cfg.Box,
+		clientFactory:        cfg.ClientFactory,
+		registry:             reg,
+		defaultProbeURL:      strings.TrimSpace(cfg.DefaultProbeURL),
+		agentTimeout:         timeout,
+		now:                  clock,
+		apiPort:              cfg.APIPort,
+		xhttpPath:            cfg.XHTTPPath,
+		xhttpMode:            cfg.XHTTPMode,
+		xPaddingBytes:        cfg.XPaddingBytes,
+		fingerprint:          cfg.Fingerprint,
+		coreDefaultsFunc:     cfg.CoreDefaultsFunc,
+		resolveIPs:           cfg.ResolveIPs,
+		onNodeStatus:         cfg.OnNodeStatus,
+		logger:               cfg.Logger,
+		appliedNodes:         make(map[int64]nodeAppliedConfig),
+		completedInstallJobs: make(map[int64]string),
 	}, nil
 }
 

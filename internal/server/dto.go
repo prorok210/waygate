@@ -291,6 +291,29 @@ type NodeCoreSwitchResponse struct {
 	Node             NodeDTO                   `json:"node"`
 }
 
+// InstallNodeCoreResponseDTO is returned (202 Accepted) by POST /api/v1/nodes/{id}/core/install.
+type InstallNodeCoreResponseDTO struct {
+	JobID    string `json:"job_id"`
+	CoreType string `json:"core_type"`
+	Version  string `json:"version"`
+	State    string `json:"state"`
+	Delivery string `json:"delivery"`
+}
+
+// CoreInstallStatusDTO is returned by GET /api/v1/nodes/{id}/core/install/status.
+type CoreInstallStatusDTO struct {
+	JobID           string `json:"job_id,omitempty"`
+	CoreType        string `json:"core_type,omitempty"`
+	State           string `json:"state"`
+	Version         string `json:"version,omitempty"`
+	PreviousVersion string `json:"previous_version,omitempty"`
+	Reinstall       bool   `json:"reinstall,omitempty"`
+	ProgressPct     int    `json:"progress_pct"`
+	Error           string `json:"error,omitempty"`
+	StartedAt       string `json:"started_at,omitempty"`
+	FinishedAt      string `json:"finished_at,omitempty"`
+}
+
 // UserDTO represents a VPN owner account with aggregated subscription counts and traffic.
 type UserDTO struct {
 	ID                       int64     `json:"id"`
