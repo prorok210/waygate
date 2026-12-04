@@ -185,7 +185,7 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 
 	ver, err := s1.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 4, ver)
+	require.Equal(t, 5, ver)
 
 	expectedTables := []string{
 		"schema_migrations",
@@ -286,7 +286,7 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 	require.NoError(t, err)
 	gotVer, err := s2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 4, gotVer)
+	require.Equal(t, 5, gotVer)
 	gotAdmin, err := s2.GetAdminByUsername(ctx, "operator")
 	require.NoError(t, err)
 	require.Equal(t, admin.ID, gotAdmin.ID)
@@ -1925,6 +1925,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 		{2, "0002_node_transit_transport.sql"},
 		{3, "0003_node_multicore.sql"},
 		{4, "0004_chain_transit_prefer.sql"},
+		{5, "0005_agent_first_nodes.sql"},
 	}
 	require.Len(t, migs, len(wantFiles))
 	for i, want := range wantFiles {
@@ -1939,7 +1940,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 	require.NoError(t, err)
 	latest := migs[len(migs)-1].version
 	require.Equal(t, latest, ver)
-	require.Equal(t, 4, ver)
+	require.Equal(t, 5, ver)
 
 	// Verify deterministic sorting on synthetic FS.
 	validFS := fstest.MapFS{
@@ -2063,7 +2064,7 @@ func TestMigration0002UpgradeFromV1(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 4, ver)
+	require.Equal(t, 5, ver)
 
 	legacy, err := st.GetNodeByName(ctx, "legacy-node")
 	require.NoError(t, err)
@@ -2087,7 +2088,7 @@ func TestMigration0002UpgradeFromV1(t *testing.T) {
 	defer func() { _ = st2.Close() }()
 	ver2, err := st2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 4, ver2)
+	require.Equal(t, 5, ver2)
 	reloaded, err := st2.GetNodeByName(ctx, "legacy-node")
 	require.NoError(t, err)
 	require.Equal(t, "vision", reloaded.TransitTransport)
@@ -2133,7 +2134,7 @@ func TestMigration0003UpgradeFromV2(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 4, ver)
+	require.Equal(t, 5, ver)
 
 	withVer, err := st.GetNodeByName(ctx, "v2-with-ver")
 	require.NoError(t, err)
@@ -2175,7 +2176,7 @@ func TestMigration0003UpgradeFromV2(t *testing.T) {
 	defer func() { _ = st2.Close() }()
 	ver2, err := st2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 4, ver2)
+	require.Equal(t, 5, ver2)
 
 	reloaded, err := st2.GetNodeByName(ctx, "v2-with-ver")
 	require.NoError(t, err)
@@ -2241,7 +2242,7 @@ func TestMigration0004UpgradeFromV3(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 4, ver)
+	require.Equal(t, 5, ver)
 
 	existing, err := st.GetChainByID(ctx, 1)
 	require.NoError(t, err)
@@ -2285,10 +2286,110 @@ func TestMigration0004UpgradeFromV3(t *testing.T) {
 	require.Equal(t, "ipv4_prefer", reloaded2.Hops[1].TransitFamily)
 }
 
+func TestMigration0005UpgradeFromV4(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dbDir := filepath.Join(t.TempDir(), "db")
+	require.NoError(t, os.MkdirAll(dbDir, 0o700))
+	dbPath := filepath.Join(dbDir, "v4-upgrade.db")
+
+	rawDB, err := sql.Open("sqlite", dbPath)
+	require.NoError(t, err)
+	for v, name := range []string{
+		"migrations/0001_init.sql",
+		"migrations/0002_node_transit_transport.sql",
+		"migrations/0003_node_multicore.sql",
+		"migrations/0004_chain_transit_prefer.sql",
+	} {
+		migSQL, readErr := fs.ReadFile(migrationsFS, name)
+		require.NoError(t, readErr)
+		_, execErr := rawDB.ExecContext(ctx, string(migSQL))
+		require.NoError(t, execErr)
+		if v == 0 {
+			_, execErr = rawDB.ExecContext(ctx, `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)`)
+			require.NoError(t, execErr)
+		}
+		_, execErr = rawDB.ExecContext(ctx, `INSERT INTO schema_migrations(version, applied_at) VALUES(?, ?)`, v+1, "2026-12-01T00:00:00Z")
+		require.NoError(t, execErr)
+	}
+	_, err = rawDB.ExecContext(ctx, `
+		INSERT INTO nodes(name, agent_addr, public_ipv4, core_type, enabled, created_at, updated_at)
+		VALUES('v4-node', '10.250.0.10:8445', '198.51.100.10', 'xray', 1, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`)
+	require.NoError(t, err)
+	require.NoError(t, rawDB.Close())
+	require.NoError(t, os.Chmod(dbPath, 0o600))
+
+	st, err := Open(dbPath)
+	require.NoError(t, err)
+	defer func() { _ = st.Close() }()
+
+	ver, err := st.SchemaVersion(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 5, ver)
+
+	existing, err := st.GetNodeByName(ctx, "v4-node")
+	require.NoError(t, err)
+	require.Equal(t, "xray", existing.CoreType)
+	require.Empty(t, existing.AgentVersion)
+	require.Equal(t, "[]", existing.InstalledCoresJSON)
+	require.False(t, existing.CoreRunning)
+
+	// DB-level CHECK constraint rejects invalid core_running values.
+	_, err = st.db.ExecContext(ctx, `UPDATE nodes SET core_running = 2 WHERE id = ?`, existing.ID)
+	require.Error(t, err)
+
+	// Agent-first node with core_type = 'none' persists cleanly.
+	noneNode := &Node{
+		Name:               "agent-first-1",
+		AgentAddr:          "10.250.0.11:8445",
+		CoreType:           "none",
+		AgentVersion:       "0.9.0",
+		InstalledCoresJSON: `[{"type":"xray","available":true,"version":"25.5.1"}]`,
+		CoreRunning:        false,
+		Enabled:            true,
+	}
+	require.NoError(t, st.CreateNode(ctx, noneNode))
+	gotNone, err := st.GetNodeByID(ctx, noneNode.ID)
+	require.NoError(t, err)
+	require.Equal(t, "none", gotNone.CoreType)
+	require.Equal(t, "0.9.0", gotNone.AgentVersion)
+	require.JSONEq(t, `[{"type":"xray","available":true,"version":"25.5.1"}]`, gotNone.InstalledCoresJSON)
+	require.False(t, gotNone.CoreRunning)
+
+	// UpdateNodeAgentRuntimeStatus persists runtime fields without overwriting last_error or admin config.
+	require.NoError(t, st.UpdateNodeLastError(ctx, noneNode.ID, "keep-me"))
+	seenAt := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	require.NoError(t, st.UpdateNodeAgentRuntimeStatus(ctx, noneNode.ID, NodeRuntimeStatus{
+		LastSeenAt:         seenAt,
+		AgentVersion:       "0.9.1",
+		LastXrayVersion:    "",
+		LastCoreVersion:    "",
+		LastConfigHash:     "",
+		InstalledCoresJSON: `[{"type":"xray","available":true},{"type":"haproxy","available":false}]`,
+		HasInstalledCores:  true,
+		CoreRunning:        false,
+	}))
+	afterRuntime, err := st.GetNodeByID(ctx, noneNode.ID)
+	require.NoError(t, err)
+	require.Equal(t, "0.9.1", afterRuntime.AgentVersion)
+	require.Equal(t, "none", afterRuntime.CoreType)
+	require.Equal(t, "keep-me", afterRuntime.LastError)
+	require.JSONEq(t, `[{"type":"xray","available":true},{"type":"haproxy","available":false}]`, afterRuntime.InstalledCoresJSON)
+	require.False(t, afterRuntime.CoreRunning)
+	require.NotNil(t, afterRuntime.LastSeenAt)
+	require.True(t, afterRuntime.LastSeenAt.Equal(seenAt))
+
+	// Invalid installed_cores_json is rejected fail-closed.
+	require.ErrorIs(t, st.UpdateNodeAgentRuntimeStatus(ctx, noneNode.ID, NodeRuntimeStatus{
+		InstalledCoresJSON: `{"not":"an-array"}`,
+		HasInstalledCores:  true,
+	}), ErrInvalidInput)
+}
+
 func (s *StoreSuite) TestApplyMigrationTransactionAtomicity() {
 	badMig := migration{
-		version: 5,
-		name:    "0005_broken.sql",
+		version: 6,
+		name:    "0006_broken.sql",
 		sql:     "CREATE TABLE tmp_atomic_rollback (id INTEGER PRIMARY KEY);\nNOT VALID SQLITE SYNTAX;",
 	}
 	s.Require().Error(s.store.applyMigration(badMig))
@@ -2298,10 +2399,10 @@ func (s *StoreSuite) TestApplyMigrationTransactionAtomicity() {
 	s.Require().NoError(s.store.db.QueryRowContext(s.ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'tmp_atomic_rollback'`).Scan(&tblCount))
 	s.Zero(tblCount)
 
-	// SchemaVersion must remain at 4.
+	// SchemaVersion must remain at 5.
 	ver, err := s.store.SchemaVersion(s.ctx)
 	s.Require().NoError(err)
-	s.Equal(4, ver)
+	s.Equal(5, ver)
 }
 
 func (s *StoreSuite) TestUsersSubscriptionsAggregatesSettingsAndLastAdmin() {

@@ -177,7 +177,7 @@ func ComputeNodeChainRoutingSig(state ClusterState, nodeName string) string {
 		return ""
 	}
 	vn := compiled.nodesByID[node.ID]
-	if vn.coreType == CoreTypeHAProxy {
+	if vn.coreType == CoreTypeHAProxy || vn.coreType == CoreTypeNone {
 		return ""
 	}
 
@@ -267,7 +267,7 @@ func validateNodeRecord(n NodeConfig) (validatedNode, error) {
 	if err != nil {
 		return validatedNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
 	}
-	if !n.Enabled {
+	if !n.Enabled || coreType == CoreTypeNone {
 		return validatedNode{cfg: n, coreType: coreType}, nil
 	}
 	hints, err := parseNodeCoreHints(n)
@@ -681,6 +681,9 @@ func validateChainNodeHop(
 	}
 	if !vn.cfg.Enabled {
 		return fmt.Errorf("xray: chain %d hop %d references disabled node %q", chainID, h.HopOrder, vn.cfg.Name)
+	}
+	if vn.coreType == CoreTypeNone {
+		return fmt.Errorf("xray: chain %d hop %d references unconfigured node %q (core_type=%s)", chainID, h.HopOrder, vn.cfg.Name, CoreTypeNone)
 	}
 
 	tf, err := normalizeChainTransitFamily(h.TransitFamily)

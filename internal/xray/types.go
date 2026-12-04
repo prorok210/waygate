@@ -19,6 +19,7 @@ const (
 	ChainModeGateway   = "gateway"
 	ChainModeBlackhole = "blackhole"
 
+	CoreTypeNone    = "none"
 	CoreTypeXray    = "xray"
 	CoreTypeHAProxy = "haproxy"
 

@@ -1061,3 +1061,28 @@ func TestMonitor_DegradationEventPortUsesResolvedPort(t *testing.T) {
 	assert.False(t, events[1].Degraded)
 	assert.Equal(t, 4443, events[1].Port)
 }
+
+func TestMonitorSkipsCoreTypeNoneNodes(t *testing.T) {
+	t.Parallel()
+
+	prober := NewMockProber(t)
+	prober.EXPECT().Probe(mock.Anything, mock.MatchedBy(func(tgt ProbeTarget) bool {
+		return tgt.NodeID == 2 && tgt.IP == "198.51.100.20" && tgt.Port == 443
+	})).Return(CheckResult{
+		NodeID: 2, IP: "198.51.100.20", Family: FamilyIPv4, Port: 443, OK: true, Detail: "ok",
+	}).Once()
+
+	mon, err := NewMonitor(MonitorConfig{
+		Prober:           prober,
+		FailureThreshold: 1,
+	})
+	require.NoError(t, err)
+
+	results, err := mon.RunOnce(context.Background(), []MonitoredNode{
+		{ID: 1, Name: "unconfigured-1", CoreType: "none", PublicIPv4: "198.51.100.10", Port: 443, Enabled: true},
+		{ID: 2, Name: "xray-1", CoreType: "xray", PublicIPv4: "198.51.100.20", Port: 443, Enabled: true},
+	})
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	assert.Equal(t, int64(2), results[0].NodeID)
+}

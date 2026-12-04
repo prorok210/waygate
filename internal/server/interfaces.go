@@ -41,6 +41,8 @@ type NodeController interface {
 	ValidateNodeConfig(ctx context.Context, nodeID int64, candidate clustersync.NodeConfigCandidate) (*clustersync.NodeConfigValidation, error)
 	UpdateNodeConfig(ctx context.Context, nodeID int64, candidate clustersync.NodeConfigCandidate) (*clustersync.NodeConfigApplyResult, error)
 	ResetNodeConfig(ctx context.Context, nodeID int64, apply bool) (*clustersync.NodeConfigApplyResult, error)
+	ProbeAgent(ctx context.Context, agentAddr string) (*clustersync.AgentProbeResult, error)
+	SwitchNodeCore(ctx context.Context, nodeID int64, targetCoreType string) (*clustersync.CoreSwitchResult, error)
 }
 
 // UpdateGatewayRequest carries optional mutable fields for GatewayService.UpdateGateway.

@@ -35,6 +35,12 @@ var (
 	// ErrNodeDisabled indicates a requested sync operation targeted a disabled node.
 	ErrNodeDisabled = errors.New("sync: node is disabled")
 
+	// ErrCoreNotConfigured indicates an operation requires a configured proxy core (core_type != "none").
+	ErrCoreNotConfigured = errors.New("sync: node core is not configured")
+
+	// ErrCoreUnavailable indicates the target core binary or service is unavailable on the node agent.
+	ErrCoreUnavailable = errors.New("sync: requested core is unavailable on agent")
+
 	// ErrNoEnabledNode indicates no enabled node is available for probing.
 	ErrNoEnabledNode = errors.New("sync: no enabled node available")
 
@@ -505,9 +511,11 @@ func collectEnabledTopoNodes(storeNodes []store.Node, stateNodes []xray.NodeConf
 	ordered := xray.TopologicalNodeOrder(stateNodes, chains)
 	out := make([]store.Node, 0, len(ordered))
 	for _, nc := range ordered {
-		if sn, ok := byID[nc.ID]; ok && sn.Enabled {
-			out = append(out, sn)
+		sn, ok := byID[nc.ID]
+		if !ok || !sn.Enabled || normalizeNodeCoreType(sn.CoreType) == core.CoreTypeNone {
+			continue
 		}
+		out = append(out, sn)
 	}
 	return out
 }
@@ -728,6 +736,9 @@ func (s *ClusterSyncer) SyncNode(ctx context.Context, nodeID int64) (string, err
 	}
 	if !node.Enabled {
 		return "", fmt.Errorf("%w: %s", ErrNodeDisabled, node.Name)
+	}
+	if normalizeNodeCoreType(node.CoreType) == core.CoreTypeNone {
+		return "", fmt.Errorf("%w: %s", ErrCoreNotConfigured, node.Name)
 	}
 
 	loaded, err := s.loadClusterState(ctx, true, node.ID)
@@ -1030,6 +1041,9 @@ func (s *ClusterSyncer) RestartNode(ctx context.Context, nodeID int64) (string, 
 	if err != nil {
 		return "", fmt.Errorf("sync: load node %d: %w", nodeID, err)
 	}
+	if normalizeNodeCoreType(node.CoreType) == core.CoreTypeNone {
+		return "", fmt.Errorf("%w: %s", ErrCoreNotConfigured, node.Name)
+	}
 	_, spec, err := s.resolveNodeDriver(*node)
 	if err != nil {
 		return "", err
@@ -1249,6 +1263,9 @@ func (s *ClusterSyncer) selectProbeNode(ctx context.Context, nodeID int64) (stor
 		if !node.Enabled {
 			return store.Node{}, fmt.Errorf("%w: %s", ErrNodeDisabled, node.Name)
 		}
+		if !nodeSupportsUpstreamProbe(*node) {
+			return store.Node{}, fmt.Errorf("%w: node %q (core_type=%s) does not support upstream probing", ErrCoreNotConfigured, node.Name, normalizeNodeCoreType(node.CoreType))
+		}
 		return *node, nil
 	}
 	enabled, err := s.store.ListNodes(ctx, store.NodeFilter{EnabledOnly: true})
@@ -1259,7 +1276,17 @@ func (s *ClusterSyncer) selectProbeNode(ctx context.Context, nodeID int64) (stor
 		return store.Node{}, ErrNoEnabledNode
 	}
 	sortNodesDeterministic(enabled)
-	return enabled[0], nil
+	for _, n := range enabled {
+		if normalizeNodeCoreType(n.CoreType) == core.CoreTypeXray {
+			return n, nil
+		}
+	}
+	for _, n := range enabled {
+		if nodeHasInstalledCore(n, proto.CoreTypeXray) {
+			return n, nil
+		}
+	}
+	return store.Node{}, fmt.Errorf("%w: no enabled node capable of upstream probing", ErrNoEnabledNode)
 }
 
 func clampProbeTimeoutSec(timeout time.Duration) int {
@@ -1374,9 +1401,10 @@ func (s *ClusterSyncer) ListNodes(ctx context.Context) ([]metrics.NodeTarget, er
 	out := make([]metrics.NodeTarget, 0, len(nodes))
 	for _, n := range nodes {
 		out = append(out, metrics.NodeTarget{
-			ID:      n.ID,
-			Name:    n.Name,
-			Enabled: n.Enabled,
+			ID:               n.ID,
+			Name:             n.Name,
+			Enabled:          n.Enabled,
+			CoreUnconfigured: normalizeNodeCoreType(n.CoreType) == core.CoreTypeNone,
 		})
 	}
 	return out, nil
@@ -1405,9 +1433,13 @@ func (s *ClusterSyncer) FetchNodeSnapshot(ctx context.Context, target metrics.No
 		return metrics.NodeSnapshot{}, err
 	}
 
-	_, spec, derr := s.resolveNodeDriver(*node)
-	if derr != nil {
-		return metrics.NodeSnapshot{}, derr
+	coreType := normalizeNodeCoreType(node.CoreType)
+	var spec core.CoreSpec
+	if coreType != core.CoreTypeNone {
+		_, spec, err = s.resolveNodeDriver(*node)
+		if err != nil {
+			return metrics.NodeSnapshot{}, err
+		}
 	}
 
 	health, mresp, err := s.fetchAgentHealthAndMetrics(ctx, node, client)
@@ -1421,45 +1453,91 @@ func (s *ClusterSyncer) FetchNodeSnapshot(ctx context.Context, target metrics.No
 		ts = now.Unix()
 	}
 
-	// Best-effort refresh of node runtime metadata without touching last_error or admin config columns.
-	ver := firstNonEmpty(healthCoreVersion(health), node.LastCoreVersion, node.LastXrayVersion)
-	hash := firstNonEmpty(health.ConfigHash, node.LastConfigHash)
-	_ = s.store.UpdateNodeRuntimeStatus(ctx, node.ID, now, ver, hash)
+	return s.buildAndPersistNodeSnapshot(ctx, node, client, coreType, spec, health, mresp, now, ts)
+}
+
+func snapshotCoreRuntimeMeta(
+	coreType string,
+	spec core.CoreSpec,
+	node *store.Node,
+	health *proto.HealthResponse,
+) (coreUnconfigured, coreRunning bool, ver, hash string) {
+	if coreType == core.CoreTypeNone {
+		return true, false, "", ""
+	}
+	return false,
+		healthCoreRunning(health, spec.Type),
+		firstNonEmpty(healthCoreVersion(health), node.LastCoreVersion, node.LastXrayVersion),
+		firstNonEmpty(health.ConfigHash, node.LastConfigHash)
+}
+
+func (s *ClusterSyncer) buildAndPersistNodeSnapshot(
+	ctx context.Context,
+	node *store.Node,
+	client AgentClient,
+	coreType string,
+	spec core.CoreSpec,
+	health *proto.HealthResponse,
+	mresp *proto.MetricsResponse,
+	now time.Time,
+	ts int64,
+) (metrics.NodeSnapshot, error) {
+	coreUnconfigured, coreRunning, ver, hash := snapshotCoreRuntimeMeta(coreType, spec, node, health)
+	installedJSON, hasInstalled := encodeInstalledCoresJSON(health.InstalledCores)
+	agentVersion := strings.TrimSpace(health.AgentVersion)
+	_ = s.store.UpdateNodeAgentRuntimeStatus(ctx, node.ID, store.NodeRuntimeStatus{
+		LastSeenAt:         now,
+		AgentVersion:       agentVersion,
+		LastXrayVersion:    ver,
+		LastCoreVersion:    ver,
+		LastConfigHash:     hash,
+		InstalledCoresJSON: installedJSON,
+		HasInstalledCores:  hasInstalled,
+		CoreRunning:        coreRunning,
+	})
 
 	var traffic []metrics.TrafficDelta
 	var activeUsers int
 	var onlineIPs []metrics.UserOnlineIP
-	if spec.Capabilities.SupportsTrafficStats {
+	if !coreUnconfigured && spec.Capabilities.SupportsTrafficStats && strings.TrimSpace(mresp.TrafficError) == "" {
 		traffic, activeUsers = extractUserTrafficDeltas(mresp.UserTraffic)
 		onlineIPs = extractUserOnlineIPs(mresp.UserOnlineIPs, ts)
 	}
 
-	transitEval, err := s.evaluateSnapshotTransitStatus(ctx, node, health, client)
-	if err != nil {
-		return metrics.NodeSnapshot{}, err
+	transitEval := transitEvalResult{ok: true}
+	if !coreUnconfigured {
+		var terr error
+		transitEval, terr = s.evaluateSnapshotTransitStatus(ctx, node, health, client)
+		if terr != nil {
+			return metrics.NodeSnapshot{}, terr
+		}
 	}
 
 	return metrics.NodeSnapshot{
-		NodeID:          node.ID,
-		NodeName:        node.Name,
-		Timestamp:       ts,
-		Reachable:       true,
-		XrayUp:          healthCoreRunning(health, spec.Type),
-		TransitOK:       transitEval.ok,
-		TransitDegraded: transitEval.degraded,
-		TransitDetail:   transitEval.detail,
-		IPHealthy:       s.evaluateIPHealthy(ctx, node),
-		ActiveUsers:     activeUsers,
-		CPUPct:          mresp.System.CPUPct,
-		MemUsedBytes:    mresp.System.MemUsedBytes,
-		MemTotalBytes:   mresp.System.MemTotalBytes,
-		NetRxBps:        mresp.System.NetRxBps,
-		NetTxBps:        mresp.System.NetTxBps,
-		DiskUsedPct:     mresp.System.DiskUsedPct,
-		Load1:           mresp.System.Load1,
-		CertExpiryDays:  resolveCertExpiryDays(health, s.clientFactory, now),
-		UserTraffic:     traffic,
-		UserOnlineIPs:   onlineIPs,
+		NodeID:           node.ID,
+		NodeName:         node.Name,
+		Timestamp:        ts,
+		Reachable:        true,
+		XrayUp:           coreRunning,
+		CoreRunning:      coreRunning,
+		CoreUnconfigured: coreUnconfigured,
+		AgentVersion:     agentVersion,
+		InstalledCores:   slices.Clone(health.InstalledCores),
+		TransitOK:        transitEval.ok,
+		TransitDegraded:  transitEval.degraded,
+		TransitDetail:    transitEval.detail,
+		IPHealthy:        s.evaluateIPHealthy(ctx, node),
+		ActiveUsers:      activeUsers,
+		CPUPct:           mresp.System.CPUPct,
+		MemUsedBytes:     mresp.System.MemUsedBytes,
+		MemTotalBytes:    mresp.System.MemTotalBytes,
+		NetRxBps:         mresp.System.NetRxBps,
+		NetTxBps:         mresp.System.NetTxBps,
+		DiskUsedPct:      mresp.System.DiskUsedPct,
+		Load1:            mresp.System.Load1,
+		CertExpiryDays:   resolveCertExpiryDays(health, s.clientFactory, now),
+		UserTraffic:      traffic,
+		UserOnlineIPs:    onlineIPs,
 	}, nil
 }
 
@@ -2552,7 +2630,7 @@ func (s *ClusterSyncer) evaluateIPHealthy(ctx context.Context, node *store.Node)
 }
 
 func evaluateIPHealthyWithStore(ctx context.Context, st ipHealthStore, node *store.Node) bool {
-	if st == nil || node == nil {
+	if st == nil || node == nil || normalizeNodeCoreType(node.CoreType) == core.CoreTypeNone {
 		return true
 	}
 	activeV4, hasV4 := parseCanonicalIP(node.PublicIPv4)

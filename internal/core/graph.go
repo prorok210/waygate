@@ -153,6 +153,10 @@ func indexGraphNodes(reg *Registry, nodes []xray.NodeConfig) (map[int64]NodeCont
 			return nil, nil, fmt.Errorf("core: duplicate node id %d", raw.ID)
 		}
 		nc := NodeContextFromNode(raw)
+		if nc.EffectiveCoreType() == CoreTypeNone {
+			nodesByID[raw.ID] = nc
+			continue
+		}
 		drv, err := reg.Resolve(nc.EffectiveCoreType())
 		if err != nil {
 			return nil, nil, fmt.Errorf("core: node %q: %w", raw.Name, err)
@@ -310,7 +314,13 @@ func resolveSingleHop(
 	if !nc.Node.Enabled {
 		return ResolvedHop{}, fmt.Errorf("core: chain %d hop %d references disabled node %q", chainID, h.HopOrder, nc.Node.Name)
 	}
+	if nc.EffectiveCoreType() == CoreTypeNone {
+		return ResolvedHop{}, fmt.Errorf("core: chain %d hop %d references unconfigured node %q (core_type=%s)", chainID, h.HopOrder, nc.Node.Name, CoreTypeNone)
+	}
 	drv := driversByID[h.NodeID]
+	if drv == nil {
+		return ResolvedHop{}, fmt.Errorf("core: chain %d hop %d node %q has no resolved core driver", chainID, h.HopOrder, nc.Node.Name)
+	}
 	if h.TransitFamily == "" {
 		h.TransitFamily = xray.TransitFamilyIPv4
 	}
