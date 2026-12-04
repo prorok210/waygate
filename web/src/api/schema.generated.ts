@@ -915,6 +915,29 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/nodes/{id}/core/switch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dynamically switch the active proxy core on a node
+         * @description Validates chain compatibility fail-closed (`409 conflict` if switching breaks enabled chains), invokes
+         *     `POST /agent/v1/core/activate` on the node's mTLS agent (`409 core_unavailable` if binary/service is unavailable
+         *     without mutating DB), persists the switched `core_type` with reset `core_config` and `config_mode=managed`,
+         *     and returns switch metadata plus the updated `NodeDTO`.
+         */
+        post: operations["switchNodeCore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/nodes/{id}/detail": {
         parameters: {
             query?: never;
@@ -975,7 +998,7 @@ export type paths = {
         };
         get?: never;
         put?: never;
-        /** Restart Xray service on a node */
+        /** Restart active core service on a node */
         post: operations["restartNode"];
         delete?: never;
         options?: never;
@@ -1016,6 +1039,28 @@ export type paths = {
         put?: never;
         /** Render and push Xray configuration to a node */
         post: operations["syncNode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/nodes/probe-agent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Probe a remote waygate-agent over mTLS before adding a node
+         * @description Validates `agent_addr` fail-closed (literal loopback or RFC 1918 / ULA `ip:port`), queries `GET /agent/v1/health`
+         *     and `GET /agent/v1/hostinfo` over mTLS without creating any database row, and returns detected agent/core metadata
+         *     plus auto-detected public IPv4, public IPv6, and WireGuard overlay addresses.
+         */
+        post: operations["probeNodeAgent"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1414,6 +1459,50 @@ export type components = {
         };
         AdminListResponse: {
             items: components["schemas"]["AdminDTO"][];
+        };
+        AgentCapabilitiesDTO: {
+            supports_client_termination?: boolean;
+            supports_core_switch?: boolean;
+            supports_graceful_reload?: boolean;
+            supports_l4_passthrough?: boolean;
+            supports_live_user_sync?: boolean;
+            supports_raw_config?: boolean;
+            supports_template_mode?: boolean;
+            supports_traffic_stats?: boolean;
+            supports_transit_probe?: boolean;
+            supports_upstream_probe?: boolean;
+        };
+        AgentProbeResponse: {
+            /** @example 10.250.0.10:9223 */
+            agent_addr: string;
+            /** @example 0.1.0 */
+            agent_version: string;
+            /** @example amd64 */
+            arch: string;
+            capabilities?: components["schemas"]["AgentCapabilitiesDTO"];
+            /** @example false */
+            core_configured: boolean;
+            /** @example false */
+            core_running: boolean;
+            /** @example none */
+            core_type: string;
+            /** @example  */
+            core_version?: string;
+            /** @example 198.51.100.10 */
+            detected_ipv4: string;
+            /** @example 2001:db8::10 */
+            detected_ipv6: string;
+            /** @example 10.250.0.10 */
+            detected_wg_ip: string;
+            /** @example Ubuntu 24.04 LTS */
+            distro: string;
+            /** @example node-1.example.com */
+            hostname: string;
+            installed_cores: components["schemas"]["InstalledCoreInfoDTO"][];
+            /** @example linux */
+            os: string;
+            /** @example true */
+            reachable: boolean;
         };
         AlertEventDTO: {
             /**
@@ -1891,7 +1980,7 @@ export type components = {
                 [key: string]: unknown;
             } | null;
             /**
-             * @description Core driver type (`xray` default, or `haproxy`).
+             * @description Core type (`xray` default when omitted, `none` for agent-first unconfigured nodes, or `haproxy`).
              * @example xray
              */
             core_type?: string;
@@ -2218,6 +2307,20 @@ export type components = {
             traffic_limit_bytes?: number;
             traffic_reset_strategy?: components["schemas"]["TrafficResetStrategy"];
         };
+        InstalledCoreInfoDTO: {
+            /** @example true */
+            available: boolean;
+            /** @example /usr/local/bin/xray */
+            binary_path?: string;
+            /** @example false */
+            managed: boolean;
+            /** @example false */
+            service_active: boolean;
+            /** @example xray */
+            type: string;
+            /** @example 25.5.1 */
+            version?: string;
+        };
         IPCheckDTO: {
             /**
              * Format: date-time
@@ -2510,6 +2613,27 @@ export type components = {
             valid: boolean;
             warnings?: string[];
         };
+        NodeCoreSwitchResponse: {
+            /** @example true */
+            active: boolean;
+            /** @example xray */
+            core_type: string;
+            /** @example 25.5.1 */
+            core_version?: string;
+            installed_cores: components["schemas"]["InstalledCoreInfoDTO"][];
+            node: components["schemas"]["NodeDTO"];
+            /**
+             * Format: int64
+             * @example 1
+             */
+            node_id: number;
+            /** @example true */
+            ok: boolean;
+            /** @example none */
+            previous_core_type: string;
+            /** @example false */
+            stopped_previous: boolean;
+        };
         NodeDetailDTO: {
             chains: components["schemas"]["ChainDTO"][];
             dns_provider: components["schemas"]["NodeBoundProviderDTO"] | null;
@@ -2527,6 +2651,11 @@ export type components = {
              */
             agent_addr: string;
             /**
+             * @description Latest reported `waygate-agent` version string.
+             * @example 0.1.0
+             */
+            agent_version?: string;
+            /**
              * @description Canonical alias of `exit_sni_mux` indicating the node sits behind an SNI multiplexer.
              * @example true
              */
@@ -2541,7 +2670,17 @@ export type components = {
                 [key: string]: unknown;
             };
             /**
-             * @description Registered proxy/relay core driver identifier (`xray`, `haproxy`).
+             * @description True when `core_type` is configured (i.e. not `none`).
+             * @example true
+             */
+            core_configured?: boolean;
+            /**
+             * @description Latest reported running state of the active core on the node agent.
+             * @example true
+             */
+            core_running?: boolean;
+            /**
+             * @description Active proxy/relay core identifier (`none`, `xray`, `haproxy`).
              * @example xray
              */
             core_type?: string;
@@ -2577,6 +2716,8 @@ export type components = {
              * @example 1
              */
             id: number;
+            /** @description Proxy/relay cores detected on the node host by `waygate-agent`. */
+            installed_cores?: components["schemas"]["InstalledCoreInfoDTO"][];
             /**
              * Format: int64
              * @example null
@@ -2874,7 +3015,7 @@ export type components = {
             core_config?: {
                 [key: string]: unknown;
             } | null;
-            /** @description Optional new core driver type (`xray`, `haproxy`). Fails with `409` if switching breaks enabled chains. */
+            /** @description Optional new core type (`none`, `xray`, `haproxy`). Coordinates with agent `ActivateCore` when wired and fails with `409` if switching breaks enabled chains. */
             core_type?: string;
             /** @description Local cover-site TLS port for `self_steal` mode (default `9443`). */
             cover_tls_port?: number;
@@ -2995,6 +3136,13 @@ export type components = {
              * @example 1
              */
             provider_id?: number | null;
+        };
+        ProbeAgentRequest: {
+            /**
+             * @description Canonical literal loopback or RFC 1918 / ULA `ip:port` without scheme.
+             * @example 10.250.0.10:9223
+             */
+            agent_addr: string;
         };
         ProbeChainRequest: {
             probe_url?: string;
@@ -3444,6 +3592,13 @@ export type components = {
         };
         /** @enum {string} */
         SubscriptionStatus: "active" | "disabled" | "expired" | "limited";
+        SwitchNodeCoreRequest: {
+            /**
+             * @description Target core type (`none`, `xray`, `haproxy`).
+             * @example xray
+             */
+            core_type: string;
+        };
         TelegramSettingsDTO: {
             allowed_chat_ids: number[];
             /** @example https://telegram.example.com */
@@ -5679,6 +5834,42 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    switchNodeCore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric cluster node ID. */
+                id: components["parameters"]["NodeId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SwitchNodeCoreRequest"];
+            };
+        };
+        responses: {
+            /** @description Active core switched. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeCoreSwitchResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     getNodeDetail: {
         parameters: {
             query?: never;
@@ -5786,7 +5977,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Node Xray service restarted. */
+            /** @description Node core service restarted. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5799,6 +5990,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
             500: components["responses"]["InternalError"];
             502: components["responses"]["BadGateway"];
@@ -5870,6 +6062,38 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    probeNodeAgent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProbeAgentRequest"];
+            };
+        };
+        responses: {
+            /** @description Agent probe result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentProbeResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             413: components["responses"]["PayloadTooLarge"];
             500: components["responses"]["InternalError"];
             502: components["responses"]["BadGateway"];

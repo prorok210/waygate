@@ -443,14 +443,16 @@ func unreachableSnapshot(node NodeTarget, ts int64, err error) NodeSnapshot {
 		msg = sanitizeSnapshotError(err.Error())
 	}
 	return NodeSnapshot{
-		NodeID:    node.ID,
-		NodeName:  node.Name,
-		Timestamp: ts,
-		Reachable: false,
-		XrayUp:    false,
-		TransitOK: false,
-		IPHealthy: false,
-		Error:     msg,
+		NodeID:           node.ID,
+		NodeName:         node.Name,
+		Timestamp:        ts,
+		Reachable:        false,
+		XrayUp:           false,
+		CoreRunning:      false,
+		CoreUnconfigured: node.CoreUnconfigured,
+		TransitOK:        false,
+		IPHealthy:        false,
+		Error:            msg,
 	}
 }
 

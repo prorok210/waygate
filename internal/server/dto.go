@@ -82,42 +82,46 @@ type RealityKeypairDTO = xray.RealityKeypair
 
 // NodeDTO represents a cluster node without any encrypted private keys.
 type NodeDTO struct {
-	ID               int64             `json:"id"`
-	Name             string            `json:"name"`
-	AgentAddr        string            `json:"agent_addr"`
-	CoreType         string            `json:"core_type"`
-	CoreConfig       json.RawMessage   `json:"core_config"`
-	ConfigMode       string            `json:"config_mode"`
-	PublicIPv4       string            `json:"public_ipv4"`
-	PublicIPv6       string            `json:"public_ipv6"`
-	PublicDomain     string            `json:"public_domain"`
-	PublishIPv6      bool              `json:"publish_ipv6"`
-	WGIP             string            `json:"wg_ip"`
-	RealityMode      string            `json:"reality_mode"`
-	RealitySNI       string            `json:"reality_sni"`
-	RealityDest      string            `json:"reality_dest"`
-	CoverTLSPort     int               `json:"cover_tls_port"`
-	ExitSNIMux       bool              `json:"exit_sni_mux"`
-	BehindSNIMux     bool              `json:"behind_sni_mux"`
-	DirectPort       int               `json:"direct_port"`
-	TransitPort      int               `json:"transit_port"`
-	RealityPublicKey string            `json:"reality_public_key"`
-	RealityShortID   string            `json:"reality_short_id"`
-	HostLabelBase    string            `json:"host_label_base"`
-	ClientTransport  string            `json:"client_transport"`
-	TransitTransport string            `json:"transit_transport"`
-	IPProviderID     *int64            `json:"ip_provider_id"`
-	IPProviderMeta   map[string]string `json:"ip_provider_meta"`
-	DNSProviderID    *int64            `json:"dns_provider_id"`
-	DNSProviderMeta  map[string]string `json:"dns_provider_meta"`
-	Enabled          bool              `json:"enabled"`
-	LastSeenAt       *time.Time        `json:"last_seen_at"`
-	LastXrayVersion  string            `json:"last_xray_version"`
-	LastCoreVersion  string            `json:"last_core_version"`
-	LastConfigHash   string            `json:"last_config_hash"`
-	LastError        string            `json:"last_error"`
-	CreatedAt        time.Time         `json:"created_at"`
-	UpdatedAt        time.Time         `json:"updated_at"`
+	ID               int64                     `json:"id"`
+	Name             string                    `json:"name"`
+	AgentAddr        string                    `json:"agent_addr"`
+	CoreType         string                    `json:"core_type"`
+	CoreConfigured   bool                      `json:"core_configured"`
+	CoreRunning      bool                      `json:"core_running"`
+	AgentVersion     string                    `json:"agent_version"`
+	InstalledCores   []proto.InstalledCoreInfo `json:"installed_cores"`
+	CoreConfig       json.RawMessage           `json:"core_config"`
+	ConfigMode       string                    `json:"config_mode"`
+	PublicIPv4       string                    `json:"public_ipv4"`
+	PublicIPv6       string                    `json:"public_ipv6"`
+	PublicDomain     string                    `json:"public_domain"`
+	PublishIPv6      bool                      `json:"publish_ipv6"`
+	WGIP             string                    `json:"wg_ip"`
+	RealityMode      string                    `json:"reality_mode"`
+	RealitySNI       string                    `json:"reality_sni"`
+	RealityDest      string                    `json:"reality_dest"`
+	CoverTLSPort     int                       `json:"cover_tls_port"`
+	ExitSNIMux       bool                      `json:"exit_sni_mux"`
+	BehindSNIMux     bool                      `json:"behind_sni_mux"`
+	DirectPort       int                       `json:"direct_port"`
+	TransitPort      int                       `json:"transit_port"`
+	RealityPublicKey string                    `json:"reality_public_key"`
+	RealityShortID   string                    `json:"reality_short_id"`
+	HostLabelBase    string                    `json:"host_label_base"`
+	ClientTransport  string                    `json:"client_transport"`
+	TransitTransport string                    `json:"transit_transport"`
+	IPProviderID     *int64                    `json:"ip_provider_id"`
+	IPProviderMeta   map[string]string         `json:"ip_provider_meta"`
+	DNSProviderID    *int64                    `json:"dns_provider_id"`
+	DNSProviderMeta  map[string]string         `json:"dns_provider_meta"`
+	Enabled          bool                      `json:"enabled"`
+	LastSeenAt       *time.Time                `json:"last_seen_at"`
+	LastXrayVersion  string                    `json:"last_xray_version"`
+	LastCoreVersion  string                    `json:"last_core_version"`
+	LastConfigHash   string                    `json:"last_config_hash"`
+	LastError        string                    `json:"last_error"`
+	CreatedAt        time.Time                 `json:"created_at"`
+	UpdatedAt        time.Time                 `json:"updated_at"`
 }
 
 // CoreFieldOptionDTO describes an allowed enum option for a core config field.
@@ -272,6 +276,19 @@ type NodeRestartResponse struct {
 	OK          bool   `json:"ok"`
 	NodeID      int64  `json:"node_id"`
 	XrayVersion string `json:"xray_version"`
+}
+
+// NodeCoreSwitchResponse is returned by POST /api/v1/nodes/{id}/core/switch.
+type NodeCoreSwitchResponse struct {
+	OK               bool                      `json:"ok"`
+	NodeID           int64                     `json:"node_id"`
+	PreviousCoreType string                    `json:"previous_core_type"`
+	CoreType         string                    `json:"core_type"`
+	StoppedPrevious  bool                      `json:"stopped_previous"`
+	Active           bool                      `json:"active"`
+	CoreVersion      string                    `json:"core_version,omitempty"`
+	InstalledCores   []proto.InstalledCoreInfo `json:"installed_cores"`
+	Node             NodeDTO                   `json:"node"`
 }
 
 // UserDTO represents a VPN owner account with aggregated subscription counts and traffic.
@@ -711,14 +728,25 @@ func NodeToDTO(n store.Node) NodeDTO {
 	if lastXrayVersion == "" && coreType == core.CoreTypeXray {
 		lastXrayVersion = lastCoreVersion
 	}
+	if coreType == core.CoreTypeNone {
+		lastCoreVersion = ""
+		lastXrayVersion = ""
+	}
 
+	coreConfigured := coreType != core.CoreTypeNone
+	coreRunning := coreConfigured && n.CoreRunning
 	coreConfigRaw := normalizeNodeCoreConfigDTO(n, coreType, clientTransport, transitTransport)
+	installedCores := parseInstalledCoresOrEmpty(n.InstalledCoresJSON)
 
 	return NodeDTO{
 		ID:               n.ID,
 		Name:             n.Name,
 		AgentAddr:        n.AgentAddr,
 		CoreType:         coreType,
+		CoreConfigured:   coreConfigured,
+		CoreRunning:      coreRunning,
+		AgentVersion:     strings.TrimSpace(n.AgentVersion),
+		InstalledCores:   installedCores,
 		CoreConfig:       coreConfigRaw,
 		ConfigMode:       configMode,
 		PublicIPv4:       n.PublicIPv4,
@@ -755,6 +783,9 @@ func NodeToDTO(n store.Node) NodeDTO {
 }
 
 func normalizeNodeCoreConfigDTO(n store.Node, coreType, clientTransport, transitTransport string) json.RawMessage {
+	if coreType == core.CoreTypeNone {
+		return json.RawMessage("{}")
+	}
 	if coreType == core.CoreTypeXray {
 		xNode := xray.NodeConfig{
 			ID:               n.ID,
@@ -792,6 +823,18 @@ func normalizeNodeCoreConfigDTO(n store.Node, coreType, clientTransport, transit
 		return json.RawMessage(trimmed)
 	}
 	return json.RawMessage("{}")
+}
+
+func parseInstalledCoresOrEmpty(raw string) []proto.InstalledCoreInfo {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "[]" {
+		return []proto.InstalledCoreInfo{}
+	}
+	var out []proto.InstalledCoreInfo
+	if err := json.Unmarshal([]byte(trimmed), &out); err != nil || out == nil {
+		return []proto.InstalledCoreInfo{}
+	}
+	return out
 }
 
 func hostInfoToDTO(nodeID int64, resp *proto.HostInfoResponse) NodeHostInfoDTO {

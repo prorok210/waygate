@@ -4,19 +4,50 @@ import "encoding/json"
 
 // Agent HTTP API v1 endpoint paths (served strictly over mTLS HTTPS).
 const (
-	PathHealth        = "/agent/v1/health"
-	PathMetrics       = "/agent/v1/metrics"
-	PathHostInfo      = "/agent/v1/hostinfo"
-	PathXrayConfig    = "/agent/v1/xray/config"
-	PathXrayUsersSync = "/agent/v1/xray/users/sync"
-	PathProbeUpstream = "/agent/v1/probe/upstream"
-	PathProbeTransit  = "/agent/v1/probe/transit"
-	PathXrayRestart   = "/agent/v1/xray/restart"
-	PathCoreConfig    = "/agent/v1/core/config"
-	PathCoreValidate  = "/agent/v1/core/validate"
-	PathCoreRestart   = "/agent/v1/core/restart"
-	PathCoreActivate  = "/agent/v1/core/activate"
-	PathCoreStop      = "/agent/v1/core/stop"
+	PathHealth            = "/agent/v1/health"
+	PathMetrics           = "/agent/v1/metrics"
+	PathHostInfo          = "/agent/v1/hostinfo"
+	PathXrayConfig        = "/agent/v1/xray/config"
+	PathXrayUsersSync     = "/agent/v1/xray/users/sync"
+	PathProbeUpstream     = "/agent/v1/probe/upstream"
+	PathProbeTransit      = "/agent/v1/probe/transit"
+	PathXrayRestart       = "/agent/v1/xray/restart"
+	PathCoreConfig        = "/agent/v1/core/config"
+	PathCoreValidate      = "/agent/v1/core/validate"
+	PathCoreRestart       = "/agent/v1/core/restart"
+	PathCoreActivate      = "/agent/v1/core/activate"
+	PathCoreStop          = "/agent/v1/core/stop"
+	PathCoreInstall       = "/agent/v1/core/install"
+	PathCoreInstallUpload = "/agent/v1/core/install/upload"
+	PathCoreInstallStatus = "/agent/v1/core/install/status"
+)
+
+// HTTP headers used for streaming binary/zip uploads to PathCoreInstallUpload.
+const (
+	HeaderCoreType      = "X-Waygate-Core-Type"
+	HeaderCoreVersion   = "X-Waygate-Core-Version"
+	HeaderCoreSHA256    = "X-Waygate-Core-SHA256"
+	HeaderCoreFormat    = "X-Waygate-Core-Format"
+	HeaderCoreReinstall = "X-Waygate-Core-Reinstall"
+)
+
+// Artifact format values accepted for core binary installation.
+const (
+	CoreInstallFormatBinary = "binary"
+	CoreInstallFormatZip    = "zip"
+)
+
+// Asynchronous core installation job states.
+const (
+	CoreInstallStateIdle        = "idle"
+	CoreInstallStateDownloading = "downloading"
+	CoreInstallStateVerifying   = "verifying"
+	CoreInstallStateTesting     = "testing"
+	CoreInstallStateSwitching   = "switching"
+	CoreInstallStateRestarting  = "restarting"
+	CoreInstallStateSucceeded   = "succeeded"
+	CoreInstallStateRolledBack  = "rolled_back"
+	CoreInstallStateFailed      = "failed"
 )
 
 // Core type identifiers supported by the agent contract.
@@ -38,6 +69,7 @@ type CoreCapabilities struct {
 	SupportsUpstreamProbe     bool `json:"supports_upstream_probe"`
 	SupportsTransitProbe      bool `json:"supports_transit_probe"`
 	SupportsCoreSwitch        bool `json:"supports_core_switch"`
+	SupportsCoreInstall       bool `json:"supports_core_install"`
 }
 
 // InstalledCoreInfo describes a proxy/routing core detected on the node host.
@@ -159,6 +191,48 @@ type StopCoreResponse struct {
 	Stopped  bool   `json:"stopped"`
 	CoreType string `json:"core_type"`
 	Error    string `json:"error,omitempty"`
+}
+
+// InstallCoreRequest is sent to POST /agent/v1/core/install for allowlisted HTTPS downloads.
+type InstallCoreRequest struct {
+	CoreType  string `json:"core_type"`
+	Version   string `json:"version"`
+	SHA256    string `json:"sha256"`
+	SourceURL string `json:"source_url"`
+	Format    string `json:"format,omitempty"`
+	Reinstall bool   `json:"reinstall,omitempty"`
+}
+
+// InstallCoreUploadParams carries metadata headers for POST /agent/v1/core/install/upload.
+type InstallCoreUploadParams struct {
+	CoreType  string
+	Version   string
+	SHA256    string
+	Format    string
+	Reinstall bool
+}
+
+// InstallCoreResponse is returned (202 Accepted) by POST /agent/v1/core/install
+// and POST /agent/v1/core/install/upload when an installation job is accepted.
+type InstallCoreResponse struct {
+	JobID    string `json:"job_id"`
+	CoreType string `json:"core_type"`
+	Version  string `json:"version"`
+	State    string `json:"state"`
+}
+
+// InstallCoreStatusResponse is returned by GET /agent/v1/core/install/status.
+type InstallCoreStatusResponse struct {
+	JobID           string `json:"job_id,omitempty"`
+	CoreType        string `json:"core_type,omitempty"`
+	State           string `json:"state"`
+	Version         string `json:"version,omitempty"`
+	PreviousVersion string `json:"previous_version,omitempty"`
+	Reinstall       bool   `json:"reinstall,omitempty"`
+	ProgressPct     int    `json:"progress_pct"`
+	Error           string `json:"error,omitempty"`
+	StartedAt       string `json:"started_at,omitempty"`
+	FinishedAt      string `json:"finished_at,omitempty"`
 }
 
 // MetricsResponse is returned by GET /agent/v1/metrics.

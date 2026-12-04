@@ -8,7 +8,7 @@ This analysis synthesizes the `waygate` backend implementation (`cmd/waygated`, 
 
 ### 1.1 Dual HTTP Listeners & Agent mTLS Plane
 - **Admin / UI Listener (`admin_listen`, default `127.0.0.1:8090`)**:
-  - Serves **71 distinct `/api/v1/*` route patterns** (95 HTTP method+path operations), an `/api/*` JSON `404` catch-all (`{"code":"not_found","error":"endpoint not found"}`), and a non-`/api/` fallback handler for the embedded SPA (`-tags embedweb`).
+  - Serves **71 distinct `/api/v1/*` route patterns** (95 HTTP method+path operations), an `/api/*` JSON `404` catch-all (`{"code":"not_found","error":"endpoint not found"}`), and a non-`/api/` fallback handler for the bundled SPA.
   - Startup listener validation fails closed if bound to a non-private/non-loopback/non-ULA IP.
   - Server timeouts: `ReadHeaderTimeout=10s`, `ReadTimeout=30s`, `WriteTimeout=60s`, `IdleTimeout=120s`, `MaxHeaderBytes=64 KiB`. (`GET /api/v1/events/stream` clears the HTTP write deadline per request via `http.NewResponseController`.)
 - **Subscription Listener (`sub_listen`, default `127.0.0.1:8091`)**:

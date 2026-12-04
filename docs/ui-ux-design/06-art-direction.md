@@ -10,7 +10,7 @@
 ## 1. Design Tension & Domain Character
 
 ### 1.1 What Makes `waygate` Unique
-`waygate` is not a general-purpose cloud SaaS dashboard or a consumer VPN marketing portal. It is a **self-contained, single-binary VPN cluster control plane** (`waygated`) paired with privileged mTLS host agents (`waygate-agent`) running over WireGuard or loopback (`:9223`) with SQLite (WAL) persistence and zero server-side runtime dependencies (no Node.js, Docker, PostgreSQL, or Redis).
+`waygate` is not a general-purpose cloud SaaS dashboard or a consumer VPN marketing portal. It is a **self-contained, single-binary VPN cluster control plane** (`waygated`) paired with mTLS host agents (`waygate-agent`) running over WireGuard or loopback (`:9223`) with SQLite (WAL) persistence.
 
 Every visual choice must serve the actual mechanics operators inspect and mutate:
 - **Multi-core & Multi-hop Routing (`1..16` hops):** Operators compose ordered chains across `xray` (VLESS+REALITY/XHTTP/Vision/WS/gRPC/HTTPUpgrade client termination + `dialerProxy` transit) and `haproxy` (TCP/SNI passthrough relays) terminating in `direct`, `gateway` (VLESS/VMess/Trojan/SS/SOCKS/HTTP/WireGuard), or `blackhole` egress, and verify them with **stepwise hop-by-hop probes** (`POST /api/v1/chains/{id}/probe`).
@@ -23,7 +23,7 @@ Every visual choice must serve the actual mechanics operators inspect and mutate
 ### 1.2 Core Design Tensions
 1. **Extreme Identifier Density vs. Visual Calm:** Screens routinely display IPv4/IPv6/wg0 addresses, ports, UUIDs, SHA hashes, RTT latencies, byte quotas, and cron-like reset windows side by side. Without disciplined typographic alignment and quiet structural borders, tables turn into visual static.
 2. **High-Consequence Mutations vs. Everyday Fluency:** Viewing nodes and checking metrics must feel effortless, whereas destructive or disruptive actions (`rotate-ip`, `PUT /nodes/{id}/config` with `apply`, `DELETE` blocked by `409` chain references, `reveal_secrets`) must visually signal scope, validation status, and rollback safety without resorting to modal fatigue on routine tasks.
-3. **Zero-Bloat Embedded Footprint vs. Expressive Diagnostics:** The compiled SPA ships inside `waygated` via `go:embed`. Visual sophistication must come from disciplined color, typography, CSS grid/hairlines, and crisp inline SVG geometry — never heavy animation libraries, background textures, or multi-megabyte charting frameworks.
+3. **Lean Bundled Footprint vs. Expressive Diagnostics:** The compiled SPA ships directly inside `waygated`. Visual sophistication must come from disciplined color, typography, CSS grid/hairlines, and crisp inline SVG geometry — never heavy animation libraries, background textures, or bloated visual assets.
 4. **Honest Cadence vs. Theatrical "Real-Time" Chrome:** Telemetry updates every `15s` by default. Visual feedback should communicate stream health and data freshness accurately (`Live · 15s` / `Stale` / `Reconnecting`) rather than faking sub-second oscilloscope motion.
 
 ### 1.3 Rejected Clichés (Anti-Reference Baseline)
@@ -215,7 +215,7 @@ Scores run from **1 (Poor)** to **5 (Excellent)** against `waygate`'s concrete b
 | **3. Raw Config / Diff & Monospace Ergonomics** (`managed`/`template`/`raw`, JSON + HAProxy, `[REDACTED]`) | 15% | **5** | **4** | **4** | **5** | D keeps `CodeDiffWorkbench` on calm, zero-gradient `#0D0D14` wells with `18.50:1` primary contrast; B is bright for long night sessions; C squeezes panes. |
 | **4. Alert Contrast & Long-Session Ergonomics** (03:00 outage triage, CVD safety, visual clarity) | 15% | **4** | **3** | **4** | **5** | D's deep `#07070A` → `#111118` obsidian contrast + WCAG-checked violet/teal telemetry + split-weight KPIs delivers clear hierarchy and low fatigue. |
 | **5. Responsive Desktop-to-Mobile Adaptability** (`1440px → 1024px → 390px`) | 15% | **5** | **4** | **2** | **5** | D's `64px` floating rail already matches tablet compactness (`1024px`) with zero shell jump, collapses cleanly to mobile drawer/bottom bar (`390px`), and stacks bento tiles cleanly. |
-| **6. Embedded Maintainability (`go:embed` / Low Bloat)** | 10% | **5** | **5** | **3** | **5** | D uses CSS custom properties (`@theme`), CSS Grid bento spans, and inline SVG charts/rings/icons (`TelemetryChart`, `RingGauge`) with zero heavy charting libraries. |
+| **6. Bundled Maintainability (Low Bloat)** | 10% | **5** | **5** | **3** | **5** | D uses CSS custom properties (`@theme`), CSS Grid bento spans, and crisp lightweight components (`TelemetryChart`, `RingGauge`) with minimal bundle overhead. |
 | **7. Fail-Closed Operational Safety** (5-step IP rotation, `409` delete blocks, TOTP step-up) | 5% | **4** | **4** | **5** | **4** | C's persistent bottom tray keeps rotations visible globally; D matches A with a top-bar `ActiveRotationChip` + dedicated `RotationStepper` with unmistakable Rollback guard. |
 | **Weighted Total (out of 5.00)** | **100%** | **4.80** | **4.40** | **3.45** | **4.95** | **Direction D wins on visual hierarchy, wider operational canvas, responsive continuity, and WCAG-safe craft.** |
 
@@ -230,7 +230,7 @@ Scores run from **1 (Poor)** to **5 (Excellent)** against `waygate`'s concrete b
 #### Why Direction D Wins
 1. **Wider Telemetry Canvas + Clear Bento Hierarchy:** A floating `64px` icon rail capsule (sole primary section navigation) + `60px` `TopPillNavBar` unlocks `~156px` of extra horizontal width at `1440px` for `1..16`-hop `TransitPatchbay` topologies and side-by-side `CodeDiffWorkbench` diffs, while asymmetric bento cards (`16px`/`20px` radii) organize KPIs, area charts, fleet rings, and operational feeds.
 2. **Scoped, Contrast-Checked Gradients:** Every surface, CTA pill, border rim, and chart wash meets WCAG 2.1 AA (`>= 4.5:1` normal text, `>= 3.0:1` UI borders/graphics) across all gradient stops, while dense tables, monospace identifiers, and JSON/HAProxy diffs stay strictly on flat `#0D0D14`/`#111118` surfaces.
-3. **Zero-Bloat `go:embed` Footprint:** **`Space Grotesk`** (wordmark, `H1`/`H2` headings, KPI numerals) + **`Quicksand`** (body copy, subtitles, controls) + **`JetBrains Mono`** (`tabular-nums`, slashed zero) self-hosted as local `.woff2` assets with pure CSS Grid bento and inline SVG charts preserves a minimal embedded binary with zero runtime CDN requests.
+3. **Zero-Bloat Bundled Footprint:** **`Space Grotesk`** (wordmark, `H1`/`H2` headings, KPI numerals) + **`Quicksand`** (body copy, subtitles, controls) + **`JetBrains Mono`** (`tabular-nums`, slashed zero) self-hosted as local `.woff2` assets with pure CSS Grid bento preserves a minimal self-contained bundle with zero runtime CDN requests.
 
 #### Bounded Decisions from Other Directions
 - **From Direction A (Slate Patchbay):** Retains triple-encoded semantic status discipline, truthful `15s` SSE cadence, and flat `CodeDiffWorkbench` readability while moving to `#07070A`/`#111118` obsidian bento surfaces and the `64px` floating rail.

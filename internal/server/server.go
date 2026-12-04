@@ -334,8 +334,10 @@ func (s *Server) registerAuthRoutes(m *http.ServeMux) {
 func (s *Server) registerClusterRoutes(m *http.ServeMux) {
 	m.HandleFunc("/api/v1/cores", s.routeCores)
 	m.HandleFunc("/api/v1/nodes", s.routeNodes)
+	m.HandleFunc("/api/v1/nodes/probe-agent", s.routeNodesProbeAgent)
 	m.HandleFunc("/api/v1/nodes/reality-keygen", s.routeNodesRealityKeygen)
 	m.HandleFunc("/api/v1/nodes/{id}", s.routeNodeByID)
+	m.HandleFunc("/api/v1/nodes/{id}/core/switch", s.routeNodeCoreSwitch)
 	m.HandleFunc("/api/v1/nodes/{id}/hostinfo", s.routeNodeHostInfo)
 	m.HandleFunc("/api/v1/nodes/{id}/detail", s.routeNodeDetail)
 	m.HandleFunc("/api/v1/nodes/{id}/config", s.routeNodeConfig)

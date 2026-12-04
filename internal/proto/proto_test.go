@@ -1239,3 +1239,140 @@ func TestAgentClientAgentFirstCoreLifecycleAndMetricsDTOs(t *testing.T) {
 	var badInstalled InstalledCoreInfo
 	require.ErrorIs(t, DecodeStrict(strings.NewReader(`{"type":"xray","available":true,"extra":1}`), &badInstalled, DefaultMaxBodyBytes), ErrInvalidJSON)
 }
+
+func TestAgentClientCoreInstallAndUploadContracts(t *testing.T) {
+	validSHA := strings.Repeat("ab", 32)
+	var (
+		gotURLReq      InstallCoreRequest
+		gotUploadBytes []byte
+		gotHeaders     http.Header
+	)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST "+PathCoreInstall, func(w http.ResponseWriter, r *http.Request) {
+		assert.NoError(t, DecodeStrict(r.Body, &gotURLReq, DefaultMaxBodyBytes))
+		WriteJSON(w, http.StatusAccepted, InstallCoreResponse{
+			JobID:    "inst-url-1",
+			CoreType: gotURLReq.CoreType,
+			Version:  gotURLReq.Version,
+			State:    CoreInstallStateDownloading,
+		})
+	})
+	mux.HandleFunc("POST "+PathCoreInstallUpload, func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "application/octet-stream", r.Header.Get("Content-Type"))
+		gotHeaders = r.Header.Clone()
+		var err error
+		gotUploadBytes, err = io.ReadAll(r.Body)
+		assert.NoError(t, err)
+		WriteJSON(w, http.StatusAccepted, InstallCoreResponse{
+			JobID:    "inst-upload-1",
+			CoreType: r.Header.Get(HeaderCoreType),
+			Version:  r.Header.Get(HeaderCoreVersion),
+			State:    CoreInstallStateVerifying,
+		})
+	})
+	mux.HandleFunc("GET "+PathCoreInstallStatus, func(w http.ResponseWriter, _ *http.Request) {
+		WriteJSON(w, http.StatusOK, InstallCoreStatusResponse{
+			JobID:           "inst-upload-1",
+			CoreType:        CoreTypeXray,
+			State:           CoreInstallStateSucceeded,
+			Version:         "v25.4.0",
+			PreviousVersion: "v25.3.0",
+			Reinstall:       true,
+			ProgressPct:     100,
+			StartedAt:       "2026-12-04T20:00:00Z",
+			FinishedAt:      "2026-12-04T20:00:05Z",
+		})
+	})
+
+	srv, cliTLS, _ := setupMTLSAgentServer(t, mux)
+	client, err := NewAgentClient(srv.URL, cliTLS, 5*time.Second)
+	require.NoError(t, err)
+	defer client.CloseIdleConnections()
+
+	ctx := context.Background()
+
+	// 1. Direct URL install RPC.
+	urlResp, err := client.InstallCore(ctx, &InstallCoreRequest{
+		CoreType:  " XRAY ",
+		Version:   "v25.4.0",
+		SHA256:    strings.ToUpper(validSHA),
+		SourceURL: "https://github.com/XTLS/Xray-core/releases/download/v25.4.0/Xray-linux-64.zip",
+		Format:    "ZIP",
+		Reinstall: true,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "inst-url-1", urlResp.JobID)
+	assert.Equal(t, CoreTypeXray, urlResp.CoreType)
+	assert.Equal(t, "v25.4.0", urlResp.Version)
+	assert.Equal(t, CoreInstallStateDownloading, urlResp.State)
+	assert.Equal(t, CoreTypeXray, gotURLReq.CoreType)
+	assert.Equal(t, validSHA, gotURLReq.SHA256)
+	assert.Equal(t, CoreInstallFormatZip, gotURLReq.Format)
+	assert.True(t, gotURLReq.Reinstall)
+
+	// 2. Streaming upload RPC over dedicated transfer client.
+	payload := []byte("fake-xray-binary-bytes")
+	upResp, err := client.InstallCoreUpload(ctx, InstallCoreUploadParams{
+		CoreType:  "xray",
+		Version:   "v25.4.0",
+		SHA256:    validSHA,
+		Format:    CoreInstallFormatBinary,
+		Reinstall: true,
+	}, bytes.NewReader(payload))
+	require.NoError(t, err)
+	assert.Equal(t, "inst-upload-1", upResp.JobID)
+	assert.Equal(t, CoreInstallStateVerifying, upResp.State)
+	assert.Equal(t, payload, gotUploadBytes)
+	assert.Equal(t, CoreTypeXray, gotHeaders.Get(HeaderCoreType))
+	assert.Equal(t, "v25.4.0", gotHeaders.Get(HeaderCoreVersion))
+	assert.Equal(t, validSHA, gotHeaders.Get(HeaderCoreSHA256))
+	assert.Equal(t, CoreInstallFormatBinary, gotHeaders.Get(HeaderCoreFormat))
+	assert.Equal(t, "true", gotHeaders.Get(HeaderCoreReinstall))
+
+	// 3. Status polling RPC.
+	st, err := client.GetCoreInstallStatus(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, "inst-upload-1", st.JobID)
+	assert.Equal(t, CoreTypeXray, st.CoreType)
+	assert.Equal(t, CoreInstallStateSucceeded, st.State)
+	assert.Equal(t, "v25.4.0", st.Version)
+	assert.Equal(t, "v25.3.0", st.PreviousVersion)
+	assert.True(t, st.Reinstall)
+	assert.Equal(t, 100, st.ProgressPct)
+
+	// 4. Client-side fail-closed validation.
+	_, err = client.InstallCore(ctx, nil)
+	require.ErrorIs(t, err, ErrInvalidRequest)
+	_, err = client.InstallCore(ctx, &InstallCoreRequest{CoreType: CoreTypeHAProxy, Version: "v1.0.0", SHA256: validSHA, SourceURL: "https://example.com/a"})
+	require.ErrorIs(t, err, ErrInvalidRequest)
+	_, err = client.InstallCore(ctx, &InstallCoreRequest{CoreType: CoreTypeXray, Version: "", SHA256: validSHA, SourceURL: "https://example.com/a"})
+	require.ErrorIs(t, err, ErrInvalidRequest)
+	_, err = client.InstallCore(ctx, &InstallCoreRequest{CoreType: CoreTypeXray, Version: "v1.0.0", SHA256: "not-hex", SourceURL: "https://example.com/a"})
+	require.ErrorIs(t, err, ErrInvalidRequest)
+	_, err = client.InstallCore(ctx, &InstallCoreRequest{CoreType: CoreTypeXray, Version: "v1.0.0", SHA256: strings.Repeat("zz", 32), SourceURL: "https://example.com/a"})
+	require.ErrorIs(t, err, ErrInvalidRequest)
+	_, err = client.InstallCore(ctx, &InstallCoreRequest{CoreType: CoreTypeXray, Version: "v1.0.0", SHA256: validSHA, SourceURL: ""})
+	require.ErrorIs(t, err, ErrInvalidRequest)
+	_, err = client.InstallCore(ctx, &InstallCoreRequest{CoreType: CoreTypeXray, Version: "v1.0.0", SHA256: validSHA, SourceURL: "https://example.com/a", Format: "tar.gz"})
+	require.ErrorIs(t, err, ErrInvalidRequest)
+
+	_, err = client.InstallCoreUpload(ctx, InstallCoreUploadParams{CoreType: CoreTypeXray, Version: "v1.0.0", SHA256: validSHA}, nil)
+	require.ErrorIs(t, err, ErrInvalidRequest)
+	_, err = client.InstallCoreUpload(ctx, InstallCoreUploadParams{CoreType: CoreTypeHAProxy, Version: "v1.0.0", SHA256: validSHA}, bytes.NewReader(payload))
+	require.ErrorIs(t, err, ErrInvalidRequest)
+	_, err = client.InstallCoreUpload(ctx, InstallCoreUploadParams{CoreType: CoreTypeXray, Version: "v1.0.0", SHA256: validSHA, Format: "tar"}, bytes.NewReader(payload))
+	require.ErrorIs(t, err, ErrInvalidRequest)
+
+	// 5. Strict JSON unknown field rejection & SupportsCoreInstall serialization.
+	var badInstallReq InstallCoreRequest
+	require.ErrorIs(t, DecodeStrict(strings.NewReader(`{"core_type":"xray","extra":1}`), &badInstallReq, DefaultMaxBodyBytes), ErrInvalidJSON)
+	var badInstallResp InstallCoreResponse
+	require.ErrorIs(t, DecodeStrict(strings.NewReader(`{"job_id":"1","extra":1}`), &badInstallResp, DefaultMaxBodyBytes), ErrInvalidJSON)
+	var badStatusResp InstallCoreStatusResponse
+	require.ErrorIs(t, DecodeStrict(strings.NewReader(`{"state":"idle","extra":1}`), &badStatusResp, DefaultMaxBodyBytes), ErrInvalidJSON)
+
+	rawCaps, err := json.Marshal(CoreCapabilities{SupportsCoreInstall: true})
+	require.NoError(t, err)
+	assert.Contains(t, string(rawCaps), `"supports_core_install":true`)
+}

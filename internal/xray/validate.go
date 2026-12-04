@@ -407,15 +407,17 @@ func ValidateWGIP(raw string) error {
 }
 
 // NormalizeCoreType validates and normalizes a node's core_type.
-// Empty string defaults to CoreTypeXray ("xray"); only "xray" and "haproxy" are accepted.
+// Empty string defaults to CoreTypeXray ("xray"); "none", "xray", and "haproxy" are accepted.
 func NormalizeCoreType(coreType string) (string, error) {
 	switch coreType {
 	case "", CoreTypeXray:
 		return CoreTypeXray, nil
+	case CoreTypeNone:
+		return CoreTypeNone, nil
 	case CoreTypeHAProxy:
 		return CoreTypeHAProxy, nil
 	default:
-		return "", fmt.Errorf("xray: unsupported core_type %q (allowed: %q, %q)", coreType, CoreTypeXray, CoreTypeHAProxy)
+		return "", fmt.Errorf("xray: unsupported core_type %q (allowed: %q, %q, %q)", coreType, CoreTypeNone, CoreTypeXray, CoreTypeHAProxy)
 	}
 }
 

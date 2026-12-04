@@ -122,6 +122,21 @@ func (s *ClusterSyncer) GetNodeConfig(ctx context.Context, nodeID int64, revealS
 	if err != nil {
 		return nil, err
 	}
+	if normalizeNodeCoreType(node.CoreType) == core.CoreTypeNone {
+		return &NodeConfigSnapshot{
+			NodeID:         node.ID,
+			CoreType:       core.CoreTypeNone,
+			ConfigMode:     core.ConfigModeManaged,
+			CoreConfig:     json.RawMessage("{}"),
+			ConfigTemplate: "",
+			RenderedConfig: "",
+			DeployedConfig: "",
+			RenderedHash:   "",
+			DeployedHash:   "",
+			InSync:         true,
+			SecretsMasked:  !revealSecrets,
+		}, nil
+	}
 	prep, err := s.prepareAndRenderCandidate(ctx, *node, nil, false)
 	if err != nil {
 		return nil, err
@@ -226,7 +241,7 @@ func (s *ClusterSyncer) ValidateNodeConfig(ctx context.Context, nodeID int64, ca
 
 	prep, err := s.prepareAndRenderCandidate(ctx, *node, &candidate, true)
 	if err != nil {
-		if errors.Is(err, ErrConfigValidation) || errors.Is(err, ErrConfigConflict) {
+		if errors.Is(err, ErrConfigValidation) || errors.Is(err, ErrConfigConflict) || errors.Is(err, ErrCoreNotConfigured) {
 			return &NodeConfigValidation{
 				Valid:      false,
 				CoreType:   coreType,
@@ -519,6 +534,9 @@ func applyCandidateNodeOverrides(
 
 	coreType := normalizeNodeCoreType(candidateNode.CoreType)
 	configMode := normalizeNodeConfigMode(candidateNode.ConfigMode)
+	if coreType == core.CoreTypeNone {
+		return store.Node{}, nil, core.CoreSpec{}, nil, fmt.Errorf("%w: node %q has core_type %q", ErrCoreNotConfigured, candidateNode.Name, core.CoreTypeNone)
+	}
 	drv, ok := reg.Get(coreType)
 	if !ok {
 		return store.Node{}, nil, core.CoreSpec{}, nil, fmt.Errorf("%w: unsupported core_type %q", ErrConfigValidation, coreType)

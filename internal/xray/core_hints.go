@@ -108,6 +108,9 @@ func parseNodeCoreHints(n NodeConfig) (parsedNodeHints, error) {
 		coreType:      ct,
 		haDefaultPort: DefaultPublicPort,
 	}
+	if ct == CoreTypeNone {
+		return hints, nil
+	}
 	raw := strings.TrimSpace(n.CoreConfigJSON)
 	if ct == CoreTypeHAProxy {
 		if raw == "" || raw == "{}" {

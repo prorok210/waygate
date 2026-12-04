@@ -13,6 +13,8 @@ import (
 )
 
 const (
+	// CoreTypeNone identifies an agent-first node with no active proxy/relay core configured.
+	CoreTypeNone = xray.CoreTypeNone
 	// CoreTypeXray identifies the Xray-core VLESS/REALITY driver.
 	CoreTypeXray = xray.CoreTypeXray
 	// CoreTypeHAProxy identifies the HAProxy L4 TCP passthrough/SNI router driver.
@@ -215,6 +217,9 @@ func (r *Registry) Register(driver CoreDriver) error {
 	typ, err := normalizeDriverType(spec.Type)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidCoreDriver, err)
+	}
+	if typ == CoreTypeNone {
+		return fmt.Errorf("%w: %q is reserved for unconfigured nodes", ErrInvalidCoreDriver, CoreTypeNone)
 	}
 	if strings.TrimSpace(spec.DisplayName) == "" {
 		return fmt.Errorf("%w: display_name is required for %q", ErrInvalidCoreDriver, typ)

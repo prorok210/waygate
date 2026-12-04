@@ -264,6 +264,74 @@ func (_c *MockNodeController_PreviewNodeConfig_Call) RunAndReturn(run func(ctx c
 	return _c
 }
 
+// ProbeAgent provides a mock function for the type MockNodeController
+func (_mock *MockNodeController) ProbeAgent(ctx context.Context, agentAddr string) (*sync.AgentProbeResult, error) {
+	ret := _mock.Called(ctx, agentAddr)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ProbeAgent")
+	}
+
+	var r0 *sync.AgentProbeResult
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) (*sync.AgentProbeResult, error)); ok {
+		return returnFunc(ctx, agentAddr)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) *sync.AgentProbeResult); ok {
+		r0 = returnFunc(ctx, agentAddr)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*sync.AgentProbeResult)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string) error); ok {
+		r1 = returnFunc(ctx, agentAddr)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockNodeController_ProbeAgent_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ProbeAgent'
+type MockNodeController_ProbeAgent_Call struct {
+	*mock.Call
+}
+
+// ProbeAgent is a helper method to define mock.On call
+//   - ctx context.Context
+//   - agentAddr string
+func (_e *MockNodeController_Expecter) ProbeAgent(ctx any, agentAddr any) *MockNodeController_ProbeAgent_Call {
+	return &MockNodeController_ProbeAgent_Call{Call: _e.mock.On("ProbeAgent", ctx, agentAddr)}
+}
+
+func (_c *MockNodeController_ProbeAgent_Call) Run(run func(ctx context.Context, agentAddr string)) *MockNodeController_ProbeAgent_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockNodeController_ProbeAgent_Call) Return(agentProbeResult *sync.AgentProbeResult, err error) *MockNodeController_ProbeAgent_Call {
+	_c.Call.Return(agentProbeResult, err)
+	return _c
+}
+
+func (_c *MockNodeController_ProbeAgent_Call) RunAndReturn(run func(ctx context.Context, agentAddr string) (*sync.AgentProbeResult, error)) *MockNodeController_ProbeAgent_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // ReconcileCluster provides a mock function for the type MockNodeController
 func (_mock *MockNodeController) ReconcileCluster(ctx context.Context) error {
 	ret := _mock.Called(ctx)
@@ -451,6 +519,80 @@ func (_c *MockNodeController_RestartNode_Call) Return(xrayVersion string, err er
 }
 
 func (_c *MockNodeController_RestartNode_Call) RunAndReturn(run func(ctx context.Context, nodeID int64) (string, error)) *MockNodeController_RestartNode_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// SwitchNodeCore provides a mock function for the type MockNodeController
+func (_mock *MockNodeController) SwitchNodeCore(ctx context.Context, nodeID int64, targetCoreType string) (*sync.CoreSwitchResult, error) {
+	ret := _mock.Called(ctx, nodeID, targetCoreType)
+
+	if len(ret) == 0 {
+		panic("no return value specified for SwitchNodeCore")
+	}
+
+	var r0 *sync.CoreSwitchResult
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, string) (*sync.CoreSwitchResult, error)); ok {
+		return returnFunc(ctx, nodeID, targetCoreType)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, string) *sync.CoreSwitchResult); ok {
+		r0 = returnFunc(ctx, nodeID, targetCoreType)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*sync.CoreSwitchResult)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, string) error); ok {
+		r1 = returnFunc(ctx, nodeID, targetCoreType)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockNodeController_SwitchNodeCore_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SwitchNodeCore'
+type MockNodeController_SwitchNodeCore_Call struct {
+	*mock.Call
+}
+
+// SwitchNodeCore is a helper method to define mock.On call
+//   - ctx context.Context
+//   - nodeID int64
+//   - targetCoreType string
+func (_e *MockNodeController_Expecter) SwitchNodeCore(ctx any, nodeID any, targetCoreType any) *MockNodeController_SwitchNodeCore_Call {
+	return &MockNodeController_SwitchNodeCore_Call{Call: _e.mock.On("SwitchNodeCore", ctx, nodeID, targetCoreType)}
+}
+
+func (_c *MockNodeController_SwitchNodeCore_Call) Run(run func(ctx context.Context, nodeID int64, targetCoreType string)) *MockNodeController_SwitchNodeCore_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockNodeController_SwitchNodeCore_Call) Return(coreSwitchResult *sync.CoreSwitchResult, err error) *MockNodeController_SwitchNodeCore_Call {
+	_c.Call.Return(coreSwitchResult, err)
+	return _c
+}
+
+func (_c *MockNodeController_SwitchNodeCore_Call) RunAndReturn(run func(ctx context.Context, nodeID int64, targetCoreType string) (*sync.CoreSwitchResult, error)) *MockNodeController_SwitchNodeCore_Call {
 	_c.Call.Return(run)
 	return _c
 }
