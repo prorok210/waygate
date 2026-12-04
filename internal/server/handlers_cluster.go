@@ -828,10 +828,20 @@ func (s *Server) maybeSyncNodeAfterPatch(
 		_, err = s.nodes.SyncNode(syncCtx, node.ID)
 	}
 	if err != nil {
-		slog.WarnContext(syncCtx, "node config sync failed after node update",
-			slog.Int64("node_id", node.ID),
-			slog.String("node_name", node.Name),
-			slog.String("error", err.Error()),
+		diag := extractReconcileDiagnostics(err, false)
+		logNodeID := node.ID
+		logNodeName := node.Name
+		if diag.NodeID > 0 {
+			logNodeID = diag.NodeID
+		}
+		if diag.NodeName != "" {
+			logNodeName = diag.NodeName
+		}
+		s.effectiveLogger().WarnContext(syncCtx, "node config sync failed after node update",
+			slog.Int64("node_id", logNodeID),
+			slog.String("node_name", logNodeName),
+			slog.String("stage", diag.Stage),
+			slog.String("err", diag.LogErr),
 		)
 		w.Header().Set("X-Waygate-Sync-Warning", "node config sync failed")
 		if auditMeta != nil {

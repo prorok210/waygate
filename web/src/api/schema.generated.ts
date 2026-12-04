@@ -1679,7 +1679,10 @@ export type components = {
             egress_mode: components["schemas"]["ChainEgressMode"];
             /** @example true */
             enabled: boolean;
-            /** @example 443 */
+            /**
+             * @description Public client entry port on hop 0 (`0` = default port, `443` publicly or HAProxy `default_listen_port`). On an Xray entry node with `behind_sni_mux=true`, both `0` and `443` route via local `sni_mux` (`127.0.0.1:<direct_port>` / `[::1]:<direct_port>` with `acceptProxyProtocol: true`) and share a single listener group while advertising port `443` in subscriptions; `entry_port == direct_port` (when not `0`/`443`) is rejected with `400 bad_request`, while other non-zero ports bind a dedicated public listener bypassing `sni_mux`.
+             * @example 443
+             */
             entry_port: number;
             /**
              * Format: int64
@@ -1738,6 +1741,7 @@ export type components = {
             kind?: components["schemas"]["ChainHopKind"];
             /** Format: int64 */
             node_id?: number | null;
+            /** @description Applies to the incoming transit edge from `hop_order - 1` to this hop; must be empty on `hop_order: 0`. */
             transit_family?: components["schemas"]["ChainHopTransitFamily"];
             transit_uuid?: string;
         };
@@ -1941,6 +1945,7 @@ export type components = {
         CreateChainRequest: {
             egress_mode?: components["schemas"]["ChainEgressMode"];
             enabled?: boolean;
+            /** @description Public client entry port on hop 0 (`0` = default port, `443` publicly or HAProxy `default_listen_port`). On an Xray entry node with `behind_sni_mux=true`, both `0` and `443` route through `sni_mux` (`127.0.0.1:<direct_port>` / `[::1]:<direct_port>`, `acceptProxyProtocol: true`) and share one listener group; `entry_port == direct_port` (other than `0`/`443`) is rejected with `400 bad_request`, while other non-zero ports open a dedicated public listener bypassing `sni_mux`. */
             entry_port?: number;
             /** Format: int64 */
             gateway_id?: number | null;
@@ -2138,6 +2143,23 @@ export type components = {
              * @example invalid JSON request body
              */
             error: string;
+            /**
+             * Format: int64
+             * @description Optional failed node ID included in authenticated 502 `reconcile_failed` diagnostics.
+             * @example 2
+             */
+            node_id?: number;
+            /**
+             * @description Optional failed node name included in authenticated 502 `reconcile_failed` diagnostics.
+             * @example exit-eu
+             */
+            node_name?: string;
+            /**
+             * @description Optional sanitized concise failure reason from the node agent or transport layer for authenticated 502 `reconcile_failed` responses.
+             * @example xray service restart failed: address already in use
+             */
+            reason?: string;
+            stage?: components["schemas"]["ReconcileStage"];
         };
         GatewayDTO: {
             /**
@@ -2964,6 +2986,7 @@ export type components = {
         PatchChainRequest: {
             egress_mode?: components["schemas"]["ChainEgressMode"];
             enabled?: boolean;
+            /** @description Public client entry port on hop 0 (`0` = default port, `443` publicly or HAProxy `default_listen_port`). On an Xray entry node with `behind_sni_mux=true`, both `0` and `443` route through `sni_mux` (`127.0.0.1:<direct_port>` / `[::1]:<direct_port>`, `acceptProxyProtocol: true`) and share one listener group; `entry_port == direct_port` (other than `0`/`443`) is rejected with `400 bad_request`, while other non-zero ports open a dedicated public listener bypassing `sni_mux`. */
             entry_port?: number;
             /** Format: int64 */
             gateway_id?: number | null;
@@ -3259,6 +3282,11 @@ export type components = {
         };
         /** @enum {string} */
         RealityMode: "self_steal" | "external";
+        /**
+         * @description Cluster reconciliation phase where a failure occurred.
+         * @enum {string}
+         */
+        ReconcileStage: "validate" | "apply" | "restart" | "rollback";
         ResetAdminPasswordRequest: {
             /** Format: password */
             current_password: string;
@@ -3759,7 +3787,7 @@ export type components = {
         UserStatus: "active" | "disabled";
     };
     responses: {
-        /** @description Upstream agent, cluster reconcile, notification, or cloud provider operation failed. */
+        /** @description Upstream agent, cluster reconcile, notification, or cloud provider operation failed. Authenticated `reconcile_failed` responses include sanitized diagnostics (`node_id`, `node_name`, `stage`, `reason`). */
         BadGateway: {
             headers: {
                 [name: string]: unknown;
@@ -3767,8 +3795,12 @@ export type components = {
             content: {
                 /**
                  * @example {
-                 *       "code": "bad_gateway",
-                 *       "error": "upstream operation failed"
+                 *       "code": "reconcile_failed",
+                 *       "error": "cluster reconcile failed on node exit-eu (restart): xray service restart failed: address already in use",
+                 *       "node_id": 2,
+                 *       "node_name": "exit-eu",
+                 *       "stage": "restart",
+                 *       "reason": "xray service restart failed: address already in use"
                  *     }
                  */
                 "application/json": components["schemas"]["ErrorEnvelope"];

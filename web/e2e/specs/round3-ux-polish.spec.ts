@@ -388,7 +388,7 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     const chain = await apiSeed.createChain(
       api,
       [
-        { hop_order: 0, kind: 'node', node_id: haproxyNode.id, transit_family: 'ipv4' },
+        { hop_order: 0, kind: 'node', node_id: haproxyNode.id },
         { hop_order: 1, kind: 'node', node_id: xrayNode.id, transit_family: 'ipv4' },
       ],
       { name: 'eu-relay-path', label: 'DE Relay -> EU Edge', egress_mode: 'direct', entry_port: 0 },
@@ -488,11 +488,11 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     await page.setViewportSize({ width: 1440, height: 900 });
 
     const node = await apiSeed.createNode(api, harness.agentAddr, { name: 'eu-edge-01' });
-    const chain = await apiSeed.createChain(
-      api,
-      [{ hop_order: 0, kind: 'node', node_id: node.id, transit_family: 'ipv4' }],
-      { name: 'eu-direct-chain', egress_mode: 'direct', entry_port: 0 },
-    );
+    const chain = await apiSeed.createChain(api, [{ hop_order: 0, kind: 'node', node_id: node.id }], {
+      name: 'eu-direct-chain',
+      egress_mode: 'direct',
+      entry_port: 0,
+    });
     const activeUser = await apiSeed.createUser(api, {
       username: 'elena_ops',
       display_name: 'Elena Ops',
@@ -555,16 +555,17 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     const chainA = await apiSeed.createChain(
       api,
       [
-        { hop_order: 0, kind: 'node', node_id: haproxyNode.id, transit_family: 'ipv4' },
+        { hop_order: 0, kind: 'node', node_id: haproxyNode.id },
         { hop_order: 1, kind: 'node', node_id: xrayNode.id, transit_family: 'ipv4' },
       ],
       { name: 'eu-relay-path', label: 'DE -> EU', egress_mode: 'direct', entry_port: 0 },
     );
-    const chainB = await apiSeed.createChain(
-      api,
-      [{ hop_order: 0, kind: 'node', node_id: xrayNode.id, transit_family: 'ipv4' }],
-      { name: 'eu-direct-fast', label: 'Direct EU', egress_mode: 'direct', entry_port: 10443 },
-    );
+    const chainB = await apiSeed.createChain(api, [{ hop_order: 0, kind: 'node', node_id: xrayNode.id }], {
+      name: 'eu-direct-fast',
+      label: 'Direct EU',
+      egress_mode: 'direct',
+      entry_port: 10443,
+    });
     const user = await apiSeed.createUser(api, { username: 'elena_ops', display_name: 'Elena Ops' });
     await apiSeed.createSubscription(api, user.id, {
       name: 'macbook-pro',

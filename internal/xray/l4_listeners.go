@@ -110,7 +110,11 @@ func coalesceDualL4Groups(byKey map[clientGroupKey]*clientListenerGroup, keys *[
 
 func buildClientGroupKey(vn validatedNode, c validatedChain, nodesByID map[int64]validatedNode, wg0Ports map[int]netip.Addr) (clientGroupKey, error) {
 	if c.terminatingIdx == 0 {
-		return clientGroupKey{isL4: false, port: c.cfg.EntryPort}, nil
+		portKey := c.cfg.EntryPort
+		if isSNIMuxClientPort(vn.cfg, portKey) {
+			portKey = 0
+		}
+		return clientGroupKey{isL4: false, port: portKey}, nil
 	}
 	upstreamVN := nodesByID[c.hops[c.terminatingIdx-1].NodeID]
 	edgeFamily := c.hops[c.terminatingIdx].TransitFamily
@@ -167,13 +171,13 @@ func resolveDirectGroupSpecs(vn validatedNode, portKey int, wg0Ports map[int]net
 	if err != nil {
 		return nil, 0, err
 	}
-	if wgAddr, hasWG0 := wg0Ports[listenPort]; hasWG0 && (portKey != 0 || !vn.cfg.ExitSNIMux) {
+	if wgAddr, hasWG0 := wg0Ports[listenPort]; hasWG0 && !isSNIMuxClientPort(vn.cfg, portKey) {
 		specs, err = narrowDirectSpecsForWG0(vn, listenPort, portKey, wgAddr)
 		if err != nil {
 			return nil, 0, err
 		}
 	}
-	if portKey != 0 || !vn.cfg.ExitSNIMux {
+	if !isSNIMuxClientPort(vn.cfg, portKey) {
 		for i := range specs {
 			specs[i].sockopt = mergeClientSockopt(specs[i].sockopt, vn.hints)
 		}

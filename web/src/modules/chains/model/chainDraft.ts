@@ -172,22 +172,27 @@ export function isDraftDirty(draft: ChainDraft, initial: ChainDraft): boolean {
 function buildHopInputs(hops: ChainHopDraft[]): ChainHopInput[] {
   return hops.map((hop, idx) => {
     if (hop.kind === 'gateway') {
-      return {
+      const input: ChainHopInput = {
         hop_order: idx,
         kind: 'gateway',
         gateway_id: hop.gatewayId,
-        transit_family: 'auto',
       };
+      if (idx > 0) {
+        input.transit_family = 'auto';
+      }
+      return input;
     }
 
     const input: ChainHopInput = {
       hop_order: idx,
       kind: 'node',
       node_id: hop.nodeId,
-      transit_family: hop.transitFamily === 'auto' ? 'ipv4' : hop.transitFamily,
     };
-    if (idx > 0 && hop.transitUuid.trim() !== '') {
-      input.transit_uuid = hop.transitUuid.trim();
+    if (idx > 0) {
+      input.transit_family = hop.transitFamily === 'auto' ? 'ipv4' : hop.transitFamily;
+      if (hop.transitUuid.trim() !== '') {
+        input.transit_uuid = hop.transitUuid.trim();
+      }
     }
     return input;
   });

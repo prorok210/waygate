@@ -233,6 +233,11 @@ func resolveSingleGraphChain(
 	if err := validateResolvedChainTopology(c.ID, resolvedHops, termIdx); err != nil {
 		return ResolvedChain{}, err
 	}
+	if termIdx == 0 && resolvedHops[0].Node != nil {
+		if err := validateGraphSNIMuxEntryPort(c.ID, c.EntryPort, *resolvedHops[0].Node); err != nil {
+			return ResolvedChain{}, err
+		}
+	}
 
 	return ResolvedChain{
 		Chain:             c,
@@ -537,4 +542,34 @@ func edgeTargetPort(entryPort int, nextNC NodeContext) int {
 		return xray.DefaultDirectPort
 	}
 	return xray.DefaultPublicPort
+}
+
+func validateGraphSNIMuxEntryPort(chainID int64, entryPort int, entryNC NodeContext) error {
+	if entryPort == 0 || entryPort == xray.DefaultPublicPort {
+		return nil
+	}
+	entryNode := entryNC.NormalizedNode()
+	exitSNIMux := entryNode.ExitSNIMux
+	directPort := entryNode.DirectPort
+	if xCfg, err := XrayCoreConfigFromNode(entryNode); err == nil {
+		if xCfg.ExitSNIMux != nil {
+			exitSNIMux = *xCfg.ExitSNIMux
+		}
+		if xCfg.DirectPort > 0 {
+			directPort = xCfg.DirectPort
+		}
+	}
+	if !exitSNIMux {
+		return nil
+	}
+	if directPort == 0 {
+		directPort = xray.DefaultDirectPort
+	}
+	if entryPort == directPort {
+		return fmt.Errorf(
+			"core: chain %d entry_port %d collides with direct_port (%d) reserved for behind_sni_mux on node %q (use entry_port 0 or %d for sni_mux, or choose another dedicated port)",
+			chainID, entryPort, directPort, entryNode.Name, xray.DefaultPublicPort,
+		)
+	}
+	return nil
 }

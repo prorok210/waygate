@@ -1089,6 +1089,15 @@ func TestHasEntryAndTransitInboundHelpers(t *testing.T) {
 	assert.True(t, hasEntryInboundForPort([]string{"client-p4443-v6"}, 4443))
 	assert.False(t, hasEntryInboundForPort([]string{"client", "client-p8445"}, 4443))
 
+	// Behind sni_mux, entry_port 443 maps to client-v4/client-v6 (same as entry_port 0), while non-mux 443 expects client-p443*.
+	muxNode := store.Node{ExitSNIMux: true, DirectPort: 8443}
+	plainNode := store.Node{ExitSNIMux: false}
+	assert.True(t, hasEntryInboundForNodePort([]string{"client-v4", "client-v6"}, muxNode, 443))
+	assert.False(t, hasEntryInboundForNodePort([]string{"client-p443"}, muxNode, 443))
+	assert.True(t, hasEntryInboundForNodePort([]string{"client-p4443"}, muxNode, 4443))
+	assert.True(t, hasEntryInboundForNodePort([]string{"client-p443"}, plainNode, 443))
+	assert.False(t, hasEntryInboundForNodePort([]string{"client-v4"}, plainNode, 443))
+
 	// Transit family matching accepts unified "transit" for ipv4/""/ipv6, and preserves transit-v4/v6/wg.
 	assert.True(t, hasTransitInboundForFamily([]string{"transit"}, ""))
 	assert.True(t, hasTransitInboundForFamily([]string{"transit"}, xray.TransitFamilyIPv4))

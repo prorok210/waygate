@@ -12,8 +12,24 @@
 #   - HAProxy: /etc/haproxy (0750 waygate-agent:haproxy), /etc/haproxy/haproxy.cfg (0640 waygate-agent:haproxy)
 #              (optional on agent-first/xray-only nodes; add /etc/haproxy to ReadWritePaths via a drop-in
 #              when HAProxy is installed on the host)
-#   - State:   /var/lib/waygate-agent (0700 waygate-agent:waygate-agent),
+#   - State:   /var/lib/waygate-agent (0750 waygate-agent:xray when using managed Xray binaries,
+#              or 0700 waygate-agent:waygate-agent otherwise),
 #              /var/lib/waygate-agent/state.json (0600 waygate-agent:waygate-agent, persisted active core_type)
+#   - Cores:   /var/lib/waygate-agent/cores/xray/ (0750 waygate-agent:xray, agent-managed Xray binaries):
+#                versions/<version>/xray (0750 waygate-agent:xray)
+#                current  -> versions/<version>/xray (atomic symlink swap)
+#                previous -> versions/<prev-version>/xray (automatic rollback target)
+#              No symlinks are permitted on any parent directory above cores_dir.
+#
+# Non-root managed Xray binary integration (xray.service):
+#   Configure xray.service to run the managed symlink as a non-root user in group xray:
+#     User=xray
+#     Group=xray
+#     ExecStart=/var/lib/waygate-agent/cores/xray/current run -c /etc/xray/config.json
+#     CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+#     AmbientCapabilities=CAP_NET_BIND_SERVICE
+#     NoNewPrivileges=yes
+#   waygate-agent.service itself remains strictly non-root with NoNewPrivileges=yes and empty capabilities.
 #
 # Non-root core lifecycle authorization (Xray & HAProxy, agent-first dynamic switching):
 #   Because NoNewPrivileges=yes and RestrictSUIDSGID=yes block SUID privilege
