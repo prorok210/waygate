@@ -2630,14 +2630,22 @@ func TestFetchNodeSnapshotStoppedXrayKeepsHostTelemetryAndOnlyFiresXrayDown(t *t
 	require.Len(t, activeAlerts, 1)
 	assert.Equal(t, int64(2), activeAlerts[0].RuleID)
 
-	// When Xray IS running and gRPC fails, FetchNodeSnapshot MUST fail (502 preserved).
+	// When Xray IS running and gRPC fails, FetchNodeSnapshot MUST still succeed (HTTP 200 with
+	// TrafficError, Issue #176) so host telemetry is preserved and no false node_down alert fires.
 	exitAgent.runner.setRunning(true)
-	_, err = syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{
+	snapGRPCFail, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{
 		ID:      exitNode.ID,
 		Name:    exitNode.Name,
 		Enabled: true,
 	})
-	require.Error(t, err)
+	require.NoError(t, err)
+	assert.True(t, snapGRPCFail.Reachable)
+	assert.True(t, snapGRPCFail.XrayUp)
+	assert.Positive(t, snapGRPCFail.MemTotalBytes)
+	assert.Positive(t, snapGRPCFail.MemUsedBytes)
+	assert.Positive(t, snapGRPCFail.DiskUsedPct)
+	assert.Positive(t, snapGRPCFail.Load1)
+	assert.Empty(t, snapGRPCFail.UserTraffic)
 }
 
 func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDown(t *testing.T) {

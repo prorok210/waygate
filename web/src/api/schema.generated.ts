@@ -1652,6 +1652,7 @@ export type components = {
             kind?: components["schemas"]["ChainHopKind"];
             /** Format: int64 */
             node_id?: number | null;
+            /** @description Applies to the incoming transit edge from `hop_order - 1` to this hop; must be empty on `hop_order: 0`. */
             transit_family?: components["schemas"]["ChainHopTransitFamily"];
             transit_uuid?: string;
         };

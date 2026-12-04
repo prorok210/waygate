@@ -118,6 +118,23 @@ func (r *ExecHAProxyRunner) Restart(ctx context.Context) error {
 	return nil
 }
 
+// Stop stops the configured HAProxy systemd service (`systemctl stop <service>`).
+func (r *ExecHAProxyRunner) Stop(ctx context.Context) error {
+	out, err := runBoundedCommand(ctx, r.commandTimeout, r.systemctlBin, "stop", r.serviceName)
+	if err != nil {
+		if msg := SanitizeText(out, 160); msg != "" {
+			return fmt.Errorf("haproxy service stop failed: %s", msg)
+		}
+		return fmt.Errorf("haproxy service stop failed: %w", err)
+	}
+	return nil
+}
+
+// BinaryPath returns the configured haproxy executable path or token.
+func (r *ExecHAProxyRunner) BinaryPath() string {
+	return r.haproxyBin
+}
+
 // IsRunning checks whether the configured HAProxy systemd service is active.
 func (r *ExecHAProxyRunner) IsRunning(ctx context.Context) (bool, error) {
 	return checkSystemdServiceActive(ctx, r.commandTimeout, r.systemctlBin, r.serviceName)
@@ -590,6 +607,18 @@ func (m *HAProxyManager) Restart(ctx context.Context, req proto.RestartCoreReque
 // Reload gracefully reloads HAProxy when active, or restarts it if inactive.
 func (m *HAProxyManager) Reload(ctx context.Context) (proto.RestartCoreResponse, error) {
 	return m.Restart(ctx, proto.RestartCoreRequest{GracefulReload: true})
+}
+
+// Stop stops the managed HAProxy systemd unit serialized against config/restart locks.
+func (m *HAProxyManager) Stop(ctx context.Context) error {
+	m.applyMu.Lock()
+	defer m.applyMu.Unlock()
+
+	stopper, ok := m.runner.(ServiceStopper)
+	if !ok {
+		return fmt.Errorf("%w: haproxy runner does not support stop", ErrUnsupportedCoreOperation)
+	}
+	return stopper.Stop(ctx)
 }
 
 func (m *HAProxyManager) reloadOrRestart(ctx context.Context) (bool, error) {

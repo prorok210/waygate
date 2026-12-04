@@ -290,11 +290,11 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       page,
     }) => {
       const seed = await apiSeed.seedClusterBaseline(api, harness.agentAddr);
-      await apiSeed.createChain(
-        api,
-        [{ hop_order: 0, kind: 'node', node_id: seed.node.id, transit_family: 'ipv4' }],
-        { name: uniqueSuffix('gw-edit-chain'), egress_mode: 'gateway', gateway_id: seed.gateway.id },
-      );
+      await apiSeed.createChain(api, [{ hop_order: 0, kind: 'node', node_id: seed.node.id }], {
+        name: uniqueSuffix('gw-edit-chain'),
+        egress_mode: 'gateway',
+        gateway_id: seed.gateway.id,
+      });
 
       await injectSessionCookies(page, api);
       await page.goto('/settings?tab=general');
@@ -387,11 +387,10 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
         name: uniqueSuffix('node-ipchk'),
         public_ipv4: '198.51.100.10',
       });
-      await apiSeed.createChain(
-        api,
-        [{ hop_order: 0, kind: 'node', node_id: node.id, transit_family: 'ipv4' }],
-        { egress_mode: 'direct', entry_port: 8443 },
-      );
+      await apiSeed.createChain(api, [{ hop_order: 0, kind: 'node', node_id: node.id }], {
+        egress_mode: 'direct',
+        entry_port: 8443,
+      });
       await mockAgent.setOptions({ egressIp: '203.0.113.77' });
 
       await injectSessionCookies(page, api);
@@ -1150,11 +1149,9 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       const ruleName = uniqueSuffix('rule-latency');
 
       const node = await apiSeed.createNode(api, harness.agentAddr, { name: nodeName });
-      const chain = await apiSeed.createChain(
-        api,
-        [{ hop_order: 0, kind: 'node', node_id: node.id, transit_family: 'ipv4' }],
-        { name: chainName },
-      );
+      const chain = await apiSeed.createChain(api, [{ hop_order: 0, kind: 'node', node_id: node.id }], {
+        name: chainName,
+      });
       const user = await apiSeed.createUser(api, { username: userName });
       await apiSeed.createSubscription(api, user.id, { name: subName, chain_ids: [chain.id] });
       await apiSeed.createAlertRule(api, { name: ruleName });
