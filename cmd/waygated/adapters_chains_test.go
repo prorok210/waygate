@@ -1645,7 +1645,7 @@ func TestChainServiceAdapterBehindSNIMuxEntryPortValidationAndReconcile(t *testi
 		EntryPort:  443,
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    true,
-		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &nMux.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &nMux.ID}},
 	})
 	require.NoError(t, err)
 	require.NotNil(t, c443)
@@ -1661,7 +1661,7 @@ func TestChainServiceAdapterBehindSNIMuxEntryPortValidationAndReconcile(t *testi
 		EntryPort:  0,
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    true,
-		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &nMux.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &nMux.ID}},
 	})
 	require.NoError(t, err)
 	require.NotNil(t, c0)
@@ -1674,7 +1674,7 @@ func TestChainServiceAdapterBehindSNIMuxEntryPortValidationAndReconcile(t *testi
 		EntryPort:  8443,
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    true,
-		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &nMux.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &nMux.ID}},
 	})
 	require.ErrorIs(t, err, store.ErrInvalidInput)
 	assert.Contains(t, err.Error(), "collides with direct_port (8443)")
