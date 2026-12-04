@@ -24,6 +24,8 @@ export interface SubscriptionFormatPreviewProps {
   activeTab: DeliveryFormatTab;
   onTabChange: (tab: DeliveryFormatTab) => void;
   formats?: SubscriptionFormatsDTO;
+  xrayUrl?: string;
+  xrayJsonUrl?: string;
   loading: boolean;
   errorMessage: string | null;
   onRetry: () => void;
@@ -36,6 +38,8 @@ export function SubscriptionFormatPreview({
   activeTab,
   onTabChange,
   formats,
+  xrayUrl,
+  xrayJsonUrl,
   loading,
   errorMessage,
   onRetry,
@@ -134,6 +138,46 @@ export function SubscriptionFormatPreview({
           })
         )}
       </TabsRoot>
+
+      {xrayUrl || xrayJsonUrl ? (
+        <div className="flex flex-col gap-1.5 border-t border-line-hairline pt-3">
+          <p className="type-meta text-series-teal">{t('subscriptions.deliveryDrawer.directCoreNote')}</p>
+          <div className="flex flex-col gap-1.5">
+            {xrayUrl ? (
+              <div className="flex items-center justify-between gap-2 rounded-md border border-line-hairline bg-input px-2.5 py-1.5">
+                <span translate="no" className="type-mono-sm min-w-0 flex-1 truncate text-fg-secondary">
+                  {xrayUrl}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={t('subscriptions.deliveryDrawer.copyXrayAria')}
+                  onClick={() => onCopy('xray', xrayUrl, t('subscriptions.deliveryDrawer.xrayLinkLabel'))}
+                >
+                  {copiedKey === 'xray' ? t('subscriptions.deliveryDrawer.copied') : t('common.copy')}
+                </Button>
+              </div>
+            ) : null}
+            {xrayJsonUrl ? (
+              <div className="flex items-center justify-between gap-2 rounded-md border border-line-hairline bg-input px-2.5 py-1.5">
+                <span translate="no" className="type-mono-sm min-w-0 flex-1 truncate text-fg-secondary">
+                  {xrayJsonUrl}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={t('subscriptions.deliveryDrawer.copyXrayJsonAria')}
+                  onClick={() =>
+                    onCopy('xray-json', xrayJsonUrl, t('subscriptions.deliveryDrawer.xrayJsonLinkLabel'))
+                  }
+                >
+                  {copiedKey === 'xray-json' ? t('subscriptions.deliveryDrawer.copied') : t('common.copy')}
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
     </section>
   );
 }

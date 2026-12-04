@@ -4,7 +4,6 @@ import preview from '../../../../.storybook/preview';
 import { MOCK_SUBSCRIPTIONS } from '@/app/mocks/fixtures';
 import { sanitizeSvgToDataUri } from '@/common/sanitizeSvg';
 import { PRIMARY_DELIVERY_SOURCE_ID, type DeliverySourceOption } from '../hooks/useSubscriptionDelivery';
-import { buildDerivedFormatUrl } from '../model/formatters';
 import { SubscriptionDeliveryHero } from './SubscriptionDeliveryHero';
 
 const PRIMARY_QR_SVG =
@@ -83,8 +82,6 @@ function InteractiveDeliveryHero({
       <SubscriptionDeliveryHero
         sub={SAMPLE_SUB}
         subUrl={activeSource.subUrl}
-        xrayUrl={buildDerivedFormatUrl(activeSource.subUrl, 'xray')}
-        xrayJsonUrl={buildDerivedFormatUrl(activeSource.subUrl, 'xray-json')}
         safeQrUri={safeQrUri}
         linksLoading={linksLoading}
         copiedKey={copiedKey}
@@ -111,8 +108,6 @@ const meta = preview.meta({
   args: {
     sub: SAMPLE_SUB,
     subUrl: PRIMARY_URL,
-    xrayUrl: buildDerivedFormatUrl(PRIMARY_URL, 'xray'),
-    xrayJsonUrl: buildDerivedFormatUrl(PRIMARY_URL, 'xray-json'),
     safeQrUri: sanitizeSvgToDataUri(PRIMARY_QR_SVG),
     linksLoading: false,
     copiedKey: null,
