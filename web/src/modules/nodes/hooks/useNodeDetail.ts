@@ -170,36 +170,34 @@ export function useNodeDetail(rawId: string | undefined) {
 
   const switchCoreMutation = useMutation({
     mutationFn: async ({ coreType }: SwitchCoreMutationVars) => {
-      const currentNode = detailQuery.data?.node;
-      if (
-        coreType === 'xray' &&
-        currentNode &&
-        (!currentNode.reality_public_key || !currentNode.reality_sni)
-      ) {
+      const res = await nodesApi.switchCore(validNodeId!, coreType);
+      const activeCore = res.core_type || res.node.core_type;
+      if (activeCore === 'xray' && (!res.node.reality_public_key || !res.node.reality_sni)) {
         try {
           const patch: Record<string, unknown> = {};
-          if (!currentNode.reality_public_key) {
+          if (!res.node.reality_public_key) {
             const pair = await nodesApi.realityKeygen();
             patch.reality_private_key = pair.private_key;
             patch.reality_public_key = pair.public_key;
-            if (!currentNode.reality_short_id && pair.short_id) {
+            if (!res.node.reality_short_id && pair.short_id) {
               patch.reality_short_id = pair.short_id;
             }
           }
-          if (!currentNode.reality_sni) {
+          if (!res.node.reality_sni) {
             const safeLabel =
-              currentNode.name
+              res.node.name
                 .toLowerCase()
                 .replace(/[^a-z0-9-]+/g, '-')
                 .replace(/^-+|-+$/g, '') || 'node';
-            patch.reality_sni = currentNode.public_domain || `${safeLabel}.example.com`;
+            patch.reality_sni = res.node.public_domain || `${safeLabel}.example.com`;
           }
-          await nodesApi.patch(validNodeId!, patch);
+          const patched = await nodesApi.patch(validNodeId!, patch);
+          return { ...res, node: patched };
         } catch {
-          // Proceed with switchCore so backend validation/conflict errors surface normally.
+          return res;
         }
       }
-      return nodesApi.switchCore(validNodeId!, coreType);
+      return res;
     },
     onSuccess: (res, { coreType, openConfigOnSuccess }) => {
       setPendingCoreType(null);

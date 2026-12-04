@@ -150,25 +150,31 @@ export function NodeDetailPage() {
       panelId: 'node-tabpanel-config',
       value: 'config',
       label: t('nodes.tabs.config'),
-      content: !coreConfigured ? (
-        <NodeCoreSetupView
-          key={`${node.id}-setup`}
-          node={node}
-          activatingCore={state.activatingCoreType}
-          onActivateCore={state.activateCoreAndConfigure}
-        />
-      ) : (
-        <NodeConfigWorkbench
-          key={`${node.id}-${node.core_type}`}
-          nodeId={node.id}
-          agentAddr={node.agent_addr}
-          node={node}
-          chains={allChainsQuery.data?.items ?? chains}
-          nodes={allNodesQuery.data?.items ?? [node]}
-          hideCoreSwitcher
-          onDirtyChange={state.setConfigDirty}
-        />
-      ),
+      content:
+        !coreConfigured || state.activatingCoreType !== null ? (
+          <NodeCoreSetupView
+            key={`${node.id}-setup`}
+            node={node}
+            activatingCore={state.activatingCoreType}
+            onActivateCore={state.activateCoreAndConfigure}
+          />
+        ) : state.switchCoreMutation.isPending ? (
+          <div className="flex flex-col gap-4">
+            <Skeleton variant="card" />
+            <Skeleton variant="card" />
+          </div>
+        ) : (
+          <NodeConfigWorkbench
+            key={`${node.id}-${node.core_type}`}
+            nodeId={node.id}
+            agentAddr={node.agent_addr}
+            node={node}
+            chains={allChainsQuery.data?.items ?? chains}
+            nodes={allNodesQuery.data?.items ?? [node]}
+            hideCoreSwitcher
+            onDirtyChange={state.setConfigDirty}
+          />
+        ),
     },
     {
       id: 'node-tab-chains',

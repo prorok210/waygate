@@ -762,4 +762,43 @@ describe('NodeDetailPage (S05)', () => {
     await user.click(within(noneDialog).getByRole('button', { name: 'Switch Core Driver' }));
     await waitFor(() => expect(switchCoreSpy).toHaveBeenCalledWith(1, 'none'));
   });
+
+  it('stays fail-closed on 409 core_unavailable when activating xray on core_type="none" node without mutating REALITY keys', async () => {
+    const user = userEvent.setup();
+    const freshNoneNode = makeNode({
+      id: 1,
+      name: 'agent-fresh-01',
+      core_type: 'none',
+      core_configured: false,
+      core_running: false,
+      reality_sni: '',
+      reality_public_key: '',
+      reality_short_id: '',
+    });
+    vi.spyOn(nodesApi, 'detail').mockResolvedValue(makeNodeDetail({ node: freshNoneNode, chains: [] }));
+    const switchCoreSpy = vi.spyOn(nodesApi, 'switchCore').mockRejectedValue(
+      new ApiError({
+        status: 409,
+        code: 'core_unavailable',
+        error: 'xray binary not installed on host',
+      }),
+    );
+    const keygenSpy = vi.spyOn(nodesApi, 'realityKeygen');
+    const patchSpy = vi.spyOn(nodesApi, 'patch');
+
+    const { wrapper } = renderWithProviders(<NodeDetailPage />, {
+      initialEntries: ['/nodes/1?tab=config'],
+      routePath: '/nodes/:id',
+    });
+    render(wrapper);
+
+    const setupView = await screen.findByTestId('node-core-setup-view');
+    await user.click(within(setupView).getByTestId('activate-core-xray'));
+
+    await waitFor(() => expect(switchCoreSpy).toHaveBeenCalledWith(1, 'xray'));
+    const conflictDialog = await screen.findByRole('alertdialog');
+    expect(within(conflictDialog).getByText(/xray binary not installed on host/i)).toBeInTheDocument();
+    expect(keygenSpy).not.toHaveBeenCalled();
+    expect(patchSpy).not.toHaveBeenCalled();
+  });
 });
