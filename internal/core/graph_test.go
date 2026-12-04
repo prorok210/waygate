@@ -242,6 +242,72 @@ func TestResolveChainGraphCustomTerminatingDriver(t *testing.T) {
 	assert.Equal(t, "custom-term", graph.Chains[0].TerminatingNode.EffectiveCoreType())
 }
 
+func TestResolveChainGraphCoreTypeNoneInventoryAndFailClosed(t *testing.T) {
+	t.Parallel()
+
+	reg := DefaultRegistry()
+	xrayNode := testXrayNode(t, 1, "exit-1", "198.51.100.10", "", "")
+	noneNode := xray.NodeConfig{
+		ID:         2,
+		Name:       "unconfigured-1",
+		PublicIPv4: "198.51.100.20",
+		CoreType:   CoreTypeNone,
+		Enabled:    true,
+	}
+
+	// 1. A core_type="none" node is valid in cluster inventory when not referenced by enabled chains.
+	graph, err := ResolveChainGraph(reg, xray.ClusterState{
+		Nodes: []xray.NodeConfig{xrayNode, noneNode},
+		Chains: []xray.ChainConfig{
+			{
+				ID: 1, Name: "direct-exit", EgressMode: xray.ChainModeDirect, Enabled: true,
+				Hops: []xray.ChainHopConfig{
+					{HopOrder: 0, NodeID: xrayNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+				},
+			},
+		},
+	})
+	require.NoError(t, err)
+	require.Len(t, graph.Chains, 1)
+	assert.Contains(t, graph.NodesByID, noneNode.ID)
+	assert.Equal(t, CoreTypeNone, graph.NodesByID[noneNode.ID].EffectiveCoreType())
+
+	// 2. Enabled chain referencing core_type="none" node as hop 0 fails closed.
+	_, err = ResolveChainGraph(reg, xray.ClusterState{
+		Nodes: []xray.NodeConfig{xrayNode, noneNode},
+		Chains: []xray.ChainConfig{
+			{
+				ID: 2, Name: "bad-entry", EgressMode: xray.ChainModeDirect, Enabled: true,
+				Hops: []xray.ChainHopConfig{
+					{HopOrder: 0, NodeID: noneNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+				},
+			},
+		},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "core_type=none")
+
+	// 3. Enabled chain referencing core_type="none" node as hop 1 fails closed.
+	_, err = ResolveChainGraph(reg, xray.ClusterState{
+		Nodes: []xray.NodeConfig{xrayNode, noneNode},
+		Chains: []xray.ChainConfig{
+			{
+				ID: 3, Name: "bad-exit", EgressMode: xray.ChainModeDirect, Enabled: true,
+				Hops: []xray.ChainHopConfig{
+					{HopOrder: 0, NodeID: xrayNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+					{HopOrder: 1, NodeID: noneNode.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: "11111111-1111-4111-8111-111111111111"},
+				},
+			},
+		},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "core_type=none")
+
+	// 4. Registering a driver for reserved type "none" is rejected.
+	err = reg.Register(&stubDriver{spec: CoreSpec{Type: CoreTypeNone, DisplayName: "None", ConfigFormat: FormatJSON}})
+	require.ErrorIs(t, err, ErrInvalidCoreDriver)
+}
+
 func TestResolveChainGraphSNIMuxEntryPortValidation(t *testing.T) {
 	reg := DefaultRegistry()
 

@@ -515,6 +515,30 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 	var dnsProv ProviderDTO
 	require.NoError(t, json.Unmarshal(dnsProvRec.Body.Bytes(), &dnsProv))
 
+	// POST /api/v1/nodes/probe-agent
+	nc.EXPECT().ProbeAgent(mock.Anything, "10.250.0.10:9223").Return(&clustersync.AgentProbeResult{
+		AgentAddr:      "10.250.0.10:9223",
+		Reachable:      true,
+		AgentVersion:   "0.2.0",
+		CoreType:       core.CoreTypeNone,
+		CoreRunning:    false,
+		CoreConfigured: false,
+		InstalledCores: []proto.InstalledCoreInfo{
+			{Type: proto.CoreTypeXray, Available: true, Version: "25.5.1"},
+		},
+		Capabilities: &proto.CoreCapabilities{SupportsCoreSwitch: true, SupportsUpstreamProbe: true},
+		Hostname:     "edge1.example.com",
+		OS:           "linux",
+		Distro:       "Ubuntu 24.04",
+		Arch:         "amd64",
+		DetectedIPv4: "198.51.100.10",
+		DetectedIPv6: "2001:db8::10",
+		DetectedWGIP: "10.250.0.10",
+	}, nil).Once()
+	h.do(env, http.MethodPost, "/api/v1/nodes/probe-agent", map[string]any{
+		"agent_addr": "10.250.0.10:9223",
+	}, sess, http.StatusOK)
+
 	// POST /api/v1/nodes/reality-keygen
 	kgRec := h.do(env, http.MethodPost, "/api/v1/nodes/reality-keygen", nil, sess, http.StatusOK)
 	var kp RealityKeypairDTO
@@ -705,6 +729,37 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 	}, nil).Once()
 	h.do(env, http.MethodPost, "/api/v1/nodes/"+node1IDStr+"/config/reset", map[string]any{
 		"apply": true,
+	}, sess, http.StatusOK)
+
+	// POST /api/v1/nodes/{id}/core/switch
+	switchedNode := store.Node{
+		ID:                 node2.ID,
+		Name:               node2.Name,
+		AgentAddr:          node2.AgentAddr,
+		CoreType:           core.CoreTypeNone,
+		CoreConfigJSON:     "{}",
+		ConfigMode:         core.ConfigModeManaged,
+		RealityMode:        xray.RealityModeSelfSteal,
+		ClientTransport:    xray.ClientTransportXHTTP,
+		TransitTransport:   xray.TransitTransportXHTTP,
+		InstalledCoresJSON: `[{"type":"xray","available":true,"version":"25.5.1"}]`,
+		Enabled:            true,
+		CreatedAt:          time.Now().UTC(),
+		UpdatedAt:          time.Now().UTC(),
+	}
+	nc.EXPECT().SwitchNodeCore(mock.Anything, node2.ID, core.CoreTypeNone).Return(&clustersync.CoreSwitchResult{
+		Node:             &switchedNode,
+		NodeID:           node2.ID,
+		PreviousCoreType: core.CoreTypeXray,
+		CoreType:         core.CoreTypeNone,
+		StoppedPrevious:  true,
+		Active:           false,
+		InstalledCores: []proto.InstalledCoreInfo{
+			{Type: proto.CoreTypeXray, Available: true, Version: "25.5.1"},
+		},
+	}, nil).Once()
+	h.do(env, http.MethodPost, "/api/v1/nodes/"+node2IDStr+"/core/switch", map[string]any{
+		"core_type": "none",
 	}, sess, http.StatusOK)
 
 	// POST /api/v1/nodes/{id}/sync & /restart

@@ -63,6 +63,18 @@ func normalizeNodeJSONObject(field, raw string) (string, error) {
 	return trimmed, nil
 }
 
+func normalizeNodeJSONArray(field, raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "[]", nil
+	}
+	var arr []json.RawMessage
+	if err := json.Unmarshal([]byte(trimmed), &arr); err != nil || arr == nil {
+		return "", fmt.Errorf("%w: %s must be a valid JSON array", ErrInvalidInput, field)
+	}
+	return trimmed, nil
+}
+
 func syncNodeCoreVersionFields(n *Node) {
 	if n.LastCoreVersion == "" && n.LastXrayVersion != "" {
 		n.LastCoreVersion = n.LastXrayVersion
@@ -100,9 +112,14 @@ func prepareNodeMutableFields(n *Node) error {
 	if err != nil {
 		return err
 	}
+	installedCores, err := normalizeNodeJSONArray("installed_cores_json", n.InstalledCoresJSON)
+	if err != nil {
+		return err
+	}
 	n.CoreType = coreType
 	n.CoreConfigJSON = coreConfigJSON
 	n.ConfigMode = configMode
+	n.InstalledCoresJSON = installedCores
 	n.ClientTransport = clientTransport
 	n.TransitTransport = transitTransport
 	n.IPProviderMetaJSON = ipMeta
@@ -173,6 +190,7 @@ func insertNodeTx(ctx context.Context, tx *sql.Tx, n *Node) (int64, error) {
 			name, agent_addr, public_ipv4, public_ipv6, public_domain,
 			publish_ipv6, wg_ip,
 			core_type, core_config_json, config_mode, config_template_enc,
+			agent_version, installed_cores_json, core_running,
 			reality_mode, reality_sni, reality_dest, cover_tls_port,
 			exit_sni_mux, direct_port, transit_port,
 			client_transport, transit_transport,
@@ -181,10 +199,11 @@ func insertNodeTx(ctx context.Context, tx *sql.Tx, n *Node) (int64, error) {
 			dns_provider_id, dns_provider_meta_json,
 			enabled, last_seen_at, last_xray_version, last_core_version,
 			last_config_hash, last_error, created_at, updated_at
-		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		n.Name, n.AgentAddr, n.PublicIPv4, n.PublicIPv6, n.PublicDomain,
 		boolToInt(n.PublishIPv6), n.WGIP,
 		n.CoreType, n.CoreConfigJSON, n.ConfigMode, n.ConfigTemplateEnc,
+		n.AgentVersion, n.InstalledCoresJSON, boolToInt(n.CoreRunning),
 		n.RealityMode, n.RealitySNI, n.RealityDest, n.CoverTLSPort,
 		boolToInt(n.ExitSNIMux), n.DirectPort, n.TransitPort,
 		n.ClientTransport, n.TransitTransport,
@@ -241,6 +260,7 @@ const nodeSelectColumns = `
 	id, name, agent_addr, public_ipv4, public_ipv6, public_domain,
 	publish_ipv6, wg_ip,
 	core_type, core_config_json, config_mode, config_template_enc,
+	agent_version, installed_cores_json, core_running,
 	reality_mode, reality_sni, reality_dest, cover_tls_port,
 	exit_sni_mux, direct_port, transit_port,
 	client_transport, transit_transport,
@@ -252,20 +272,22 @@ const nodeSelectColumns = `
 
 func scanNode(scanner interface{ Scan(...any) error }) (*Node, error) {
 	var (
-		n             Node
-		ipProviderID  sql.NullInt64
-		dnsProviderID sql.NullInt64
-		pubV6Int      int
-		muxInt        int
-		enabledInt    int
-		seenNS        sql.NullString
-		createdRaw    string
-		updatedRaw    string
+		n              Node
+		ipProviderID   sql.NullInt64
+		dnsProviderID  sql.NullInt64
+		pubV6Int       int
+		coreRunningInt int
+		muxInt         int
+		enabledInt     int
+		seenNS         sql.NullString
+		createdRaw     string
+		updatedRaw     string
 	)
 	if err := scanner.Scan(
 		&n.ID, &n.Name, &n.AgentAddr, &n.PublicIPv4, &n.PublicIPv6, &n.PublicDomain,
 		&pubV6Int, &n.WGIP,
 		&n.CoreType, &n.CoreConfigJSON, &n.ConfigMode, &n.ConfigTemplateEnc,
+		&n.AgentVersion, &n.InstalledCoresJSON, &coreRunningInt,
 		&n.RealityMode, &n.RealitySNI, &n.RealityDest, &n.CoverTLSPort,
 		&muxInt, &n.DirectPort, &n.TransitPort,
 		&n.ClientTransport, &n.TransitTransport,
@@ -281,8 +303,12 @@ func scanNode(scanner interface{ Scan(...any) error }) (*Node, error) {
 	n.IPProviderID = ptrInt64(ipProviderID)
 	n.DNSProviderID = ptrInt64(dnsProviderID)
 	n.PublishIPv6 = intToBool(pubV6Int)
+	n.CoreRunning = intToBool(coreRunningInt)
 	n.ExitSNIMux = intToBool(muxInt)
 	n.Enabled = intToBool(enabledInt)
+	if strings.TrimSpace(n.InstalledCoresJSON) == "" {
+		n.InstalledCoresJSON = "[]"
+	}
 	syncNodeCoreVersionFields(&n)
 	if n.LastSeenAt, err = parseNullTime(seenNS); err != nil {
 		return nil, err
@@ -381,6 +407,7 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 			name = ?, agent_addr = ?, public_ipv4 = ?, public_ipv6 = ?, public_domain = ?,
 			publish_ipv6 = ?, wg_ip = ?,
 			core_type = ?, core_config_json = ?, config_mode = ?, config_template_enc = ?,
+			agent_version = ?, installed_cores_json = ?, core_running = ?,
 			reality_mode = ?, reality_sni = ?, reality_dest = ?, cover_tls_port = ?,
 			exit_sni_mux = ?, direct_port = ?, transit_port = ?,
 			client_transport = ?, transit_transport = ?,
@@ -393,6 +420,7 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 		n.Name, n.AgentAddr, n.PublicIPv4, n.PublicIPv6, n.PublicDomain,
 		boolToInt(n.PublishIPv6), n.WGIP,
 		n.CoreType, n.CoreConfigJSON, n.ConfigMode, n.ConfigTemplateEnc,
+		n.AgentVersion, n.InstalledCoresJSON, boolToInt(n.CoreRunning),
 		n.RealityMode, n.RealitySNI, n.RealityDest, n.CoverTLSPort,
 		boolToInt(n.ExitSNIMux), n.DirectPort, n.TransitPort,
 		n.ClientTransport, n.TransitTransport,
@@ -458,6 +486,50 @@ func (s *Store) UpdateNodeRuntimeStatus(ctx context.Context, id int64, lastSeenA
 		formatTime(lastSeenAt), xrayVersion, xrayVersion, configHash, formatTime(nowUTC()), id)
 	if err != nil {
 		return mapDBError("store: update node runtime status", err)
+	}
+	return requireAffected(res)
+}
+
+// UpdateNodeAgentRuntimeStatus updates runtime telemetry fields reported by waygate-agent
+// (last_seen_at, agent_version, last_xray_version, last_core_version, last_config_hash,
+// installed_cores_json, core_running) without touching last_error or administrative configuration columns.
+func (s *Store) UpdateNodeAgentRuntimeStatus(ctx context.Context, id int64, st NodeRuntimeStatus) error {
+	seenAt := st.LastSeenAt
+	if seenAt.IsZero() {
+		seenAt = nowUTC()
+	}
+	installedJSON := ""
+	if st.HasInstalledCores || strings.TrimSpace(st.InstalledCoresJSON) != "" {
+		norm, err := normalizeNodeJSONArray("installed_cores_json", st.InstalledCoresJSON)
+		if err != nil {
+			return err
+		}
+		installedJSON = norm
+	}
+	agentVer := strings.TrimSpace(st.AgentVersion)
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE nodes
+		SET last_seen_at = ?,
+		    agent_version = CASE WHEN ? != '' THEN ? ELSE agent_version END,
+		    last_xray_version = ?,
+		    last_core_version = ?,
+		    last_config_hash = ?,
+		    installed_cores_json = CASE WHEN ? != '' THEN ? ELSE installed_cores_json END,
+		    core_running = ?,
+		    updated_at = ?
+		WHERE id = ?`,
+		formatTime(seenAt),
+		agentVer, agentVer,
+		st.LastXrayVersion,
+		st.LastCoreVersion,
+		st.LastConfigHash,
+		installedJSON, installedJSON,
+		boolToInt(st.CoreRunning),
+		formatTime(nowUTC()),
+		id,
+	)
+	if err != nil {
+		return mapDBError("store: update node agent runtime status", err)
 	}
 	return requireAffected(res)
 }

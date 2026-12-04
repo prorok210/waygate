@@ -48,16 +48,24 @@ type CoreAgentClient interface {
 	RestartCore(ctx context.Context, req *proto.RestartCoreRequest) (*proto.RestartCoreResponse, error)
 }
 
+// CoreLifecycleClient is an optional AgentClient extension satisfied by *proto.AgentClient
+// for dynamic core activation and stopping in agent-first mode.
+type CoreLifecycleClient interface {
+	ActivateCore(ctx context.Context, req *proto.ActivateCoreRequest) (*proto.ActivateCoreResponse, error)
+	StopCore(ctx context.Context) (*proto.StopCoreResponse, error)
+}
+
 // AgentClientFactory constructs or retrieves an AgentClient for a cluster node.
 type AgentClientFactory interface {
 	ClientForNode(node store.Node) (AgentClient, error)
 }
 
 var (
-	_ AgentClient        = (*proto.AgentClient)(nil)
-	_ TransitProbeClient = (*proto.AgentClient)(nil)
-	_ CoreAgentClient    = (*proto.AgentClient)(nil)
-	_ AgentClientFactory = (*MTLSClientFactory)(nil)
+	_ AgentClient         = (*proto.AgentClient)(nil)
+	_ TransitProbeClient  = (*proto.AgentClient)(nil)
+	_ CoreAgentClient     = (*proto.AgentClient)(nil)
+	_ CoreLifecycleClient = (*proto.AgentClient)(nil)
+	_ AgentClientFactory  = (*MTLSClientFactory)(nil)
 )
 
 // MTLSClientFactory builds and caches strict TLS 1.3 mTLS proto.AgentClient instances

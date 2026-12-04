@@ -394,8 +394,13 @@ func (e *AlertEngine) evaluateRuleOnSnapshotLocked(
 	mutes []AlertMute,
 	acc *evalAccumulator,
 ) {
+	key := alertKey{ruleID: rule.ID, nodeID: snap.NodeID}
 	val, ok := extractMetricValue(snap, rule.Metric)
 	if !ok || math.IsNaN(val) || math.IsInf(val, 0) {
+		if rule.Metric == MetricXrayDown && snap.CoreUnconfigured {
+			active, isFiring := activeByKey[key]
+			e.handleRecoveryLocked(ctx, now, rule, snap, 0, key, active, isFiring, activeByKey, mutes, acc)
+		}
 		return
 	}
 
@@ -405,7 +410,6 @@ func (e *AlertEngine) evaluateRuleOnSnapshotLocked(
 		return
 	}
 
-	key := alertKey{ruleID: rule.ID, nodeID: snap.NodeID}
 	active, isFiring := activeByKey[key]
 	if breached {
 		e.handleBreachLocked(ctx, now, rule, snap, val, key, isFiring, activeByKey, mutes, acc)
@@ -609,9 +613,19 @@ func extractMetricValue(snap NodeSnapshot, metric string) (float64, bool) {
 		return snap.DiskUsedPct, true
 	case MetricLoad1:
 		return snap.Load1, true
+	default:
+		return extractStatusMetricValue(snap, metric)
+	}
+}
+
+func extractStatusMetricValue(snap NodeSnapshot, metric string) (float64, bool) {
+	switch metric {
 	case MetricNodeDown:
 		return boolToFloat(!snap.Reachable), true
 	case MetricXrayDown:
+		if snap.CoreUnconfigured {
+			return 0, false
+		}
 		return boolToFloat(!snap.XrayUp), true
 	case MetricTransitDown:
 		return boolToFloat(!snap.TransitOK), true
