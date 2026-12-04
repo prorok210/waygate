@@ -210,8 +210,11 @@ export function WrappingPatchbay({
               if (coreOrProtocol === 'haproxy') {
                 port = entryPort > 0 ? entryPort : 443;
                 address = node.public_ipv4 || node.public_ipv6 || node.wg_ip;
+              } else if (hopIdx === 0) {
+                port = node.direct_port || 443;
+                address = node.public_ipv4 || node.public_ipv6;
               } else {
-                port = hopIdx === 0 ? node.direct_port || 443 : node.transit_port || 8444;
+                port = node.transit_port || 8444;
                 if (hop.transitFamily === 'wg0') {
                   address = node.wg_ip || node.public_ipv4;
                 } else if (hop.transitFamily === 'ipv6' || hop.transitFamily === 'ipv6_prefer') {

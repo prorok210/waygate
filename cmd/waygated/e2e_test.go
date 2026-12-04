@@ -1078,7 +1078,7 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 		"entry_port":  0,
 		"egress_mode": "direct",
 		"enabled":     true,
-		"hops":        []map[string]any{{"hop_order": 0, "node_id": exitNode.ID, "transit_family": "ipv4"}},
+		"hops":        []map[string]any{{"hop_order": 0, "node_id": exitNode.ID}},
 	}, http.StatusCreated, &directChain)
 	api.mustJSON(http.MethodPost, "/api/v1/chains", map[string]any{
 		"name":        "relay-to-exit-1",
@@ -1087,7 +1087,7 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 		"egress_mode": "direct",
 		"enabled":     true,
 		"hops": []map[string]any{
-			{"hop_order": 0, "node_id": relayNode.ID, "transit_family": "ipv4"},
+			{"hop_order": 0, "node_id": relayNode.ID},
 			{"hop_order": 1, "node_id": exitNode.ID, "transit_family": "ipv4"},
 		},
 	}, http.StatusCreated, &transitChain)
@@ -1916,7 +1916,7 @@ func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
 		"entry_port":  0,
 		"egress_mode": "direct",
 		"enabled":     true,
-		"hops":        []map[string]any{{"hop_order": 0, "node_id": exitNode.ID, "transit_family": "ipv4"}},
+		"hops":        []map[string]any{{"hop_order": 0, "node_id": exitNode.ID}},
 	}, http.StatusCreated, &directChainB)
 	api.mustJSON(http.MethodPost, "/api/v1/chains", map[string]any{
 		"name":        "relay-to-exit-b",
@@ -1924,7 +1924,7 @@ func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
 		"egress_mode": "direct",
 		"enabled":     true,
 		"hops": []map[string]any{
-			{"hop_order": 0, "node_id": relayNode.ID, "transit_family": "ipv4"},
+			{"hop_order": 0, "node_id": relayNode.ID},
 			{"hop_order": 1, "node_id": exitNode.ID, "transit_family": "ipv4"},
 		},
 	}, http.StatusCreated, &transitChainB)
@@ -2438,7 +2438,7 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 		"entry_port":  0,
 		"egress_mode": "direct",
 		"enabled":     true,
-		"hops":        []map[string]any{{"hop_order": 0, "node_id": exitNode.ID, "transit_family": "ipv4"}},
+		"hops":        []map[string]any{{"hop_order": 0, "node_id": exitNode.ID}},
 	}, http.StatusCreated, &directChainW)
 	mustProxyJSON(http.MethodPost, "/api/v1/chains", map[string]any{
 		"name":        "cyrillic-gateway-route",
@@ -2448,7 +2448,7 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 		"gateway_id":  publicGW.ID,
 		"enabled":     true,
 		"hops": []map[string]any{
-			{"hop_order": 0, "node_id": relayNode.ID, "transit_family": "ipv4"},
+			{"hop_order": 0, "node_id": relayNode.ID},
 			{"hop_order": 1, "node_id": exitNode.ID, "transit_family": "ipv4"},
 		},
 	}, http.StatusCreated, &transitChainW)
@@ -3027,7 +3027,7 @@ func TestWaveCTransitProbeAndCertExpiryAlertsE2E(t *testing.T) {
 			"egress_mode": "direct",
 			"enabled":     true,
 			"hops": []map[string]any{
-				{"hop_order": 0, "node_id": relayNode.ID, "transit_family": "ipv4"},
+				{"hop_order": 0, "node_id": relayNode.ID},
 				{"hop_order": 1, "node_id": exitNode.ID, "transit_family": "ipv4"},
 			},
 		}, http.StatusCreated, nil)
@@ -3426,7 +3426,7 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 			"entry_port":  0,
 			"egress_mode": "direct",
 			"enabled":     true,
-			"hops":        []map[string]any{{"hop_order": 0, "node_id": exitNode.ID, "transit_family": "ipv4"}},
+			"hops":        []map[string]any{{"hop_order": 0, "node_id": exitNode.ID}},
 		}, http.StatusCreated, &directVisionChain)
 		env.api.mustJSON(http.MethodPost, "/api/v1/chains", map[string]any{
 			"name":        "vision-hop",
@@ -3434,7 +3434,7 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 			"egress_mode": "direct",
 			"enabled":     true,
 			"hops": []map[string]any{
-				{"hop_order": 0, "node_id": entryNode.ID, "transit_family": "ipv4"},
+				{"hop_order": 0, "node_id": entryNode.ID},
 				{"hop_order": 1, "node_id": exitNode.ID, "transit_family": "ipv4"},
 			},
 		}, http.StatusCreated, nil)
@@ -3613,7 +3613,7 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 			"egress_mode": "gateway",
 			"gateway_id":  gw.ID,
 			"enabled":     true,
-			"hops":        []map[string]any{{"hop_order": 0, "node_id": exitNode.ID, "transit_family": "ipv4"}},
+			"hops":        []map[string]any{{"hop_order": 0, "node_id": exitNode.ID}},
 		}, http.StatusCreated, &soloChain)
 
 		var soloUser server.UserDetailDTO
@@ -3736,7 +3736,7 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 			"egress_mode": "direct",
 			"enabled":     true,
 			"hops": []map[string]any{
-				{"hop_order": 0, "node_id": relayNode.ID, "transit_family": "ipv4"},
+				{"hop_order": 0, "node_id": relayNode.ID},
 				{"hop_order": 1, "node_id": exit2Node.ID, "transit_family": "ipv4"},
 			},
 		}, http.StatusCreated, nil)
@@ -4330,14 +4330,14 @@ func TestE2EChainAwareIPMonitor(t *testing.T) {
 		"entry_port":  0,
 		"egress_mode": "direct",
 		"enabled":     false,
-		"hops":        []map[string]any{{"hop_order": 0, "node_id": idleNode.ID, "transit_family": "ipv4"}},
+		"hops":        []map[string]any{{"hop_order": 0, "node_id": idleNode.ID}},
 	}, http.StatusCreated, &disabledChain)
 	env.api.mustJSON(http.MethodPost, "/api/v1/chains", map[string]any{
 		"name":        "blackhole-idle-chain",
 		"entry_port":  4443,
 		"egress_mode": "blackhole",
 		"enabled":     true,
-		"hops":        []map[string]any{{"hop_order": 0, "node_id": idleNode.ID, "transit_family": "ipv4"}},
+		"hops":        []map[string]any{{"hop_order": 0, "node_id": idleNode.ID}},
 	}, http.StatusCreated, &blackholeChain)
 
 	var idleCheckRes ipCheckResp
@@ -4354,7 +4354,7 @@ func TestE2EChainAwareIPMonitor(t *testing.T) {
 		"egress_mode": "direct",
 		"enabled":     true,
 		"hops": []map[string]any{
-			{"hop_order": 0, "node_id": entryNode.ID, "transit_family": "ipv4"},
+			{"hop_order": 0, "node_id": entryNode.ID},
 			{"hop_order": 1, "node_id": transitNode.ID, "transit_family": "ipv4"},
 		},
 	}, http.StatusCreated, &mainChain)
@@ -4393,7 +4393,7 @@ func TestE2EChainAwareIPMonitor(t *testing.T) {
 		"entry_port":  0,
 		"egress_mode": "direct",
 		"enabled":     true,
-		"hops":        []map[string]any{{"hop_order": 0, "node_id": idleNode.ID, "transit_family": "ipv4"}},
+		"hops":        []map[string]any{{"hop_order": 0, "node_id": idleNode.ID}},
 	}, http.StatusCreated, &dynamicChain)
 
 	prober.resetCalls()
@@ -4434,7 +4434,7 @@ func TestE2EChainAwareIPMonitor(t *testing.T) {
 		"entry_port":  8445,
 		"egress_mode": "direct",
 		"enabled":     true,
-		"hops":        []map[string]any{{"hop_order": 0, "node_id": idleNode.ID, "transit_family": "ipv4"}},
+		"hops":        []map[string]any{{"hop_order": 0, "node_id": idleNode.ID}},
 	}, http.StatusCreated, &secondChain)
 
 	prober.setFail(idleNode.PublicIPv4, 8445, true)
@@ -4461,7 +4461,7 @@ func TestE2EChainAwareIPMonitor(t *testing.T) {
 
 	env.api.mustJSON(http.MethodPatch, fmt.Sprintf("/api/v1/chains/%d", dynamicChain.ID), map[string]any{
 		"hops": []map[string]any{
-			{"hop_order": 0, "node_id": entryNode.ID, "transit_family": "ipv4"},
+			{"hop_order": 0, "node_id": entryNode.ID},
 			{"hop_order": 1, "node_id": idleNode.ID, "transit_family": "ipv4"},
 		},
 	}, http.StatusOK, &dynamicChain)

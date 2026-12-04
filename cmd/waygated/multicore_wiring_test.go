@@ -160,7 +160,7 @@ func TestChainAdapterL4MultiCoreValidationAndProbing(t *testing.T) {
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: int64PtrVal(haNode.ID), TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: int64PtrVal(haNode.ID)},
 			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: int64PtrVal(exitNode.ID), TransitFamily: xray.TransitFamilyWG0},
 		},
 	})
@@ -181,7 +181,7 @@ func TestChainAdapterL4MultiCoreValidationAndProbing(t *testing.T) {
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    false,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: int64PtrVal(haNode.ID), TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: int64PtrVal(haNode.ID)},
 		},
 	})
 	require.ErrorIs(t, err, store.ErrInvalidInput)
@@ -193,7 +193,7 @@ func TestChainAdapterL4MultiCoreValidationAndProbing(t *testing.T) {
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    false,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: int64PtrVal(exitNode.ID), TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: int64PtrVal(exitNode.ID)},
 			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: int64PtrVal(haNode.ID), TransitFamily: xray.TransitFamilyIPv4},
 		},
 	})
@@ -209,7 +209,7 @@ func TestChainAdapterL4MultiCoreValidationAndProbing(t *testing.T) {
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: int64PtrVal(haNode.ID), TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: int64PtrVal(haNode.ID)},
 			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: int64PtrVal(mismatchExit.ID), TransitFamily: xray.TransitFamilyIPv4},
 		},
 	})
@@ -293,7 +293,7 @@ func TestSettingsWiringToSubProviderAndClusterSyncer(t *testing.T) {
 		EgressMode: xray.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: int64PtrVal(n.ID), TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: int64PtrVal(n.ID)},
 		},
 	}
 	require.NoError(t, st.CreateChain(ctx, ch))

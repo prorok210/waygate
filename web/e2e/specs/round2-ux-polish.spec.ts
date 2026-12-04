@@ -94,7 +94,7 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
     const chain = await apiSeed.createChain(
       api,
       [
-        { hop_order: 0, kind: 'node', node_id: haproxyNode.id, transit_family: 'ipv4' },
+        { hop_order: 0, kind: 'node', node_id: haproxyNode.id },
         { hop_order: 1, kind: 'node', node_id: xrayNode.id, transit_family: 'ipv4' },
       ],
       { name: 'eu-relay-path', label: 'DE Relay -> EU Edge', egress_mode: 'direct', entry_port: 0 },
@@ -344,7 +344,7 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
     const chain = await apiSeed.createChain(
       api,
       [
-        { hop_order: 0, kind: 'node', node_id: haproxyNode.id, transit_family: 'ipv4' },
+        { hop_order: 0, kind: 'node', node_id: haproxyNode.id },
         { hop_order: 1, kind: 'node', node_id: xrayNode.id, transit_family: 'ipv4' },
       ],
       { name: 'eu-primary-relay', label: 'DE Relay -> EU Edge', egress_mode: 'direct', entry_port: 0 },
@@ -485,7 +485,7 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
     });
     const blockingChain = await apiSeed.createChain(
       api,
-      [{ hop_order: 0, kind: 'node', node_id: boundNode.id, transit_family: 'ipv4' }],
+      [{ hop_order: 0, kind: 'node', node_id: boundNode.id }],
       { name: 'blocking-xray-chain', egress_mode: 'direct', entry_port: 0 },
     );
     const freeNode = await apiSeed.createNode(api, harness.secondaryAgentAddr, {
@@ -574,7 +574,7 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
 
     const healthyChain = await apiSeed.createChain(
       api,
-      [{ hop_order: 0, kind: 'node', node_id: xrayNode.id, transit_family: 'ipv4' }],
+      [{ hop_order: 0, kind: 'node', node_id: xrayNode.id }],
       {
         name: 'eu-direct-healthy',
         label: 'Direct EU Edge',
@@ -586,7 +586,7 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
     const brokenChain = await apiSeed.createChain(
       api,
       [
-        { hop_order: 0, kind: 'node', node_id: haproxyNode.id, transit_family: 'ipv4' },
+        { hop_order: 0, kind: 'node', node_id: haproxyNode.id },
         { hop_order: 1, kind: 'node', node_id: xrayNode.id, transit_family: 'ipv4' },
       ],
       {
@@ -600,7 +600,7 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
     );
     const disabledChain = await apiSeed.createChain(
       api,
-      [{ hop_order: 0, kind: 'node', node_id: xrayNode.id, transit_family: 'ipv4' }],
+      [{ hop_order: 0, kind: 'node', node_id: xrayNode.id }],
       {
         name: 'staging-disabled',
         label: 'Standby Route',
@@ -736,11 +736,11 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
       name: 'eu-edge-01',
       public_ipv4: '198.51.100.71',
     });
-    const chain = await apiSeed.createChain(
-      api,
-      [{ hop_order: 0, kind: 'node', node_id: node.id, transit_family: 'ipv4' }],
-      { name: 'eu-users-chain', egress_mode: 'direct', entry_port: 0 },
-    );
+    const chain = await apiSeed.createChain(api, [{ hop_order: 0, kind: 'node', node_id: node.id }], {
+      name: 'eu-users-chain',
+      egress_mode: 'direct',
+      entry_port: 0,
+    });
     const activeUser = await apiSeed.createUser(api, {
       username: 'elena_ops',
       display_name: 'Elena Ops',

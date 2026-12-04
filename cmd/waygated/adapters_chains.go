@@ -337,7 +337,7 @@ func (c *chainServiceAdapter) UpdateChain(ctx context.Context, actor string, cha
 	if err != nil {
 		return nil, err
 	}
-	if err := c.prepareAndValidateChain(ctx, chain); err != nil {
+	if err := c.prepareAndValidateChainWithPrev(ctx, chain, prev); err != nil {
 		return nil, err
 	}
 	uuidPlan, err := c.planChainUUIDReallocations(ctx, chain)
@@ -1241,7 +1241,21 @@ func probeBoolPtr(v bool) *bool {
 	return &v
 }
 
+func isUntouchedPersistedHop0(hops []store.ChainHop, prev *store.Chain) bool {
+	if len(hops) == 0 || prev == nil || len(prev.Hops) == 0 {
+		return false
+	}
+	cur := hops[0]
+	old := prev.Hops[0]
+	return cur.ID > 0 && cur.ChainID == prev.ID &&
+		strings.EqualFold(strings.TrimSpace(cur.TransitFamily), strings.TrimSpace(old.TransitFamily))
+}
+
 func (c *chainServiceAdapter) prepareAndValidateChain(ctx context.Context, chain *store.Chain) error {
+	return c.prepareAndValidateChainWithPrev(ctx, chain, nil)
+}
+
+func (c *chainServiceAdapter) prepareAndValidateChainWithPrev(ctx context.Context, chain, prev *store.Chain) error {
 	if chain == nil {
 		return fmt.Errorf("%w: chain is required", store.ErrInvalidInput)
 	}
@@ -1254,6 +1268,9 @@ func (c *chainServiceAdapter) prepareAndValidateChain(ctx context.Context, chain
 
 	hops := make([]store.ChainHop, len(chain.Hops))
 	copy(hops, chain.Hops)
+	if isUntouchedPersistedHop0(hops, prev) {
+		hops[0].TransitFamily = ""
+	}
 
 	seenNodes := make(map[int64]bool, len(hops))
 	seenGateways := make(map[int64]bool, len(hops))
@@ -1592,6 +1609,12 @@ func effectiveL4TargetPort(entryPort int, to store.Node) int {
 }
 
 func validateNodeHopTransit(from *store.Node, to store.Node, idx int, rawFamily string, prevIsGateway, requireEnabled bool) (string, error) {
+	if idx == 0 {
+		if strings.TrimSpace(rawFamily) != "" {
+			return "", fmt.Errorf("%w: hop 0 must not set transit_family: transit_family applies to the incoming transit edge and must be set on the target hop (hop_order >= 1)", store.ErrInvalidInput)
+		}
+		return xray.TransitFamilyIPv4, nil
+	}
 	tf := normalizedNodeTransitFamily(rawFamily)
 	switch tf {
 	case xray.TransitFamilyIPv4,
@@ -1605,7 +1628,7 @@ func validateNodeHopTransit(from *store.Node, to store.Node, idx int, rawFamily 
 	if prevIsGateway && tf == xray.TransitFamilyWG0 {
 		return "", fmt.Errorf("%w: hop %d wg0 transit cannot immediately follow a gateway hop", store.ErrInvalidInput, idx)
 	}
-	if idx > 0 && requireEnabled {
+	if requireEnabled {
 		if err := validateTransitFamilyNodes(from, to, tf); err != nil {
 			return "", err
 		}
