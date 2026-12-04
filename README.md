@@ -77,11 +77,15 @@ systemctl reload waygated
 ```sh
 waygate-agent version
 waygate-agent serve [--config <path>] [--listen <ip:port>] [--role node] \
+  [--core-type none|xray|haproxy] [--state-path <path>] \
   --ca-cert <path> --cert <path> --key <path> \
   [--allowed-client-cn waygated] [--xray-config /etc/xray/config.json] \
   [--xray-last-good <path>] [--xray-group-readable] \
   [--xray-bin xray] [--xray-service xray] \
-  [--xray-grpc-addr 127.0.0.1:10085] [--proc-root /proc] [--disk-path /] \
+  [--xray-grpc-addr 127.0.0.1:10085] \
+  [--haproxy-bin /usr/sbin/haproxy] [--haproxy-config-path /etc/haproxy/haproxy.cfg] \
+  [--haproxy-service-name haproxy] \
+  [--proc-root /proc] [--disk-path /] \
   [--probe-default-url https://api.ipify.org]
 ```
 
@@ -148,6 +152,8 @@ Key constraints:
 {
   "listen_addr": "10.250.0.2:9223",
   "role": "node",
+  "core_type": "xray",
+  "state_path": "/var/lib/waygate-agent/state.json",
   "ca_cert_path": "/etc/waygate-agent/pki/ca.crt",
   "server_cert_path": "/etc/waygate-agent/pki/node.crt",
   "server_key_path": "/etc/waygate-agent/pki/node.key",
@@ -158,6 +164,9 @@ Key constraints:
   "xray_bin": "/usr/local/bin/xray",
   "xray_service": "xray",
   "xray_grpc_addr": "127.0.0.1:10085",
+  "haproxy_bin": "/usr/sbin/haproxy",
+  "haproxy_config_path": "/etc/haproxy/haproxy.cfg",
+  "haproxy_service_name": "haproxy",
   "proc_root": "/proc",
   "disk_path": "/",
   "probe_default_url": "https://api.ipify.org"

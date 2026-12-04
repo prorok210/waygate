@@ -9,7 +9,7 @@ This document defines the architecture, protocol contracts, storage schema, and 
 Waygate ships as **two static Linux binaries** (`CGO_ENABLED=0`, `amd64` and `arm64`):
 
 1. **`waygated`** (lightweight Control Plane, runs on a dedicated host or alongside a node):
-   - local **SQLite WAL** database (`modernc.org/sqlite`, zero CGO) + versioned SQL migrations (`0001_init.sql`, `0002_node_transit_transport.sql`);
+   - local **SQLite WAL** database (`modernc.org/sqlite`, zero CGO) + versioned SQL migrations (`0001_init.sql` through `0004_chain_transit_prefer.sql`);
    - two physically separated HTTP servers:
      - **Admin/UI HTTP (`admin_listen`, default `127.0.0.1:8090`):** REST API `/api/v1/*` + bundled TypeScript SPA (`web/dist`);
      - **Subscription HTTP (`sub_listen`, default `127.0.0.1:8091`):** strictly read-only subscription delivery under a configurable `sub_prefix` (can sit behind a reverse proxy / SNI multiplexer on `:443`);
@@ -75,12 +75,12 @@ Waygate ships as **two static Linux binaries** (`CGO_ENABLED=0`, `amd64` and `ar
 
 ## 3. SQLite Schema (WAL)
 
-All state lives in a single `waygate.db` file (`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA synchronous=NORMAL;`) split into a single-writer RW pool and a read-only WAL pool (`mode=ro`, `PRAGMA query_only=ON`). The schema contains **17 application tables** (plus `schema_migrations`, managed by versioned migrations `0001_init.sql`, `0002_node_transit_transport.sql`):
+All state lives in a single `waygate.db` file (`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA synchronous=NORMAL;`) split into a single-writer RW pool and a read-only WAL pool (`mode=ro`, `PRAGMA query_only=ON`). The schema contains **18 application tables** (plus `schema_migrations`, managed by versioned migrations `0001_init.sql`, `0002_node_transit_transport.sql`, `0003_node_multicore.sql`, `0004_chain_transit_prefer.sql`):
 
 - `schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)`
 - `admins(id, username UNIQUE, password_hash, totp_secret_enc, totp_enabled CHECK(0|1), totp_last_step DEFAULT -1, recovery_hashes_json, created_at, updated_at)`
 - `sessions(id, admin_id FK->admins ON DELETE CASCADE, token_hash UNIQUE, csrf_token, user_agent, expires_at, last_seen_at, created_at)` + indexes `idx_sessions_admin_id`, `idx_sessions_expires_at`
-- `nodes(id, name UNIQUE, agent_addr, public_ipv4, public_ipv6, public_domain, publish_ipv6 CHECK(0|1), wg_ip, reality_mode CHECK('self_steal'|'external'), reality_sni, reality_dest, cover_tls_port CHECK(0..65535), exit_sni_mux CHECK(0|1), direct_port CHECK(0..65535), transit_port CHECK(0..65535), client_transport CHECK('xhttp'|'vision'), transit_transport CHECK('xhttp'|'vision'), reality_private_key_enc, reality_public_key, reality_short_id, host_label_base, enabled CHECK(0|1), last_seen_at, last_xray_version, last_config_hash, last_error, created_at, updated_at)`
+- `nodes(id, name UNIQUE, agent_addr, public_ipv4, public_ipv6, public_domain, publish_ipv6 CHECK(0|1), wg_ip, reality_mode CHECK('self_steal'|'external'), reality_sni, reality_dest, cover_tls_port CHECK(0..65535), exit_sni_mux CHECK(0|1), direct_port CHECK(0..65535), transit_port CHECK(0..65535), client_transport CHECK('xhttp'|'vision'), transit_transport CHECK('xhttp'|'vision'), core_type, core_config_json, config_mode, config_template_enc, reality_private_key_enc, reality_public_key, reality_short_id, host_label_base, enabled CHECK(0|1), last_seen_at, last_xray_version, last_core_version, last_config_hash, last_error, created_at, updated_at)`
 - `users(id, username UNIQUE, display_name, telegram_id, status CHECK('active'|'disabled'), note, created_at, updated_at)` + index `idx_users_status`
 - `subscriptions(id, user_id FK->users ON DELETE CASCADE, name, xray_email UNIQUE, vless_uuid UNIQUE, sub_token UNIQUE, status CHECK('active'|'disabled'|'expired'|'limited'), traffic_limit_bytes CHECK(>=0), traffic_used_bytes CHECK(>=0), traffic_reset_strategy CHECK('none'|'day'|'week'|'month'), last_reset_at, expire_at, note, created_at, updated_at, UNIQUE(user_id, name))` + indexes `idx_subscriptions_user_id`, `idx_subscriptions_status`
 - `app_settings(key PRIMARY KEY, value_json, secret_enc, updated_at)` — live runtime settings overrides (`subscription-page`, etc.)
@@ -91,6 +91,7 @@ All state lives in a single `waygate.db` file (`PRAGMA journal_mode=WAL; PRAGMA 
 - `metric_samples(id, node_id FK->nodes ON DELETE CASCADE, ts INTEGER, cpu_pct REAL, mem_used_bytes INTEGER, mem_total_bytes INTEGER, net_rx_bps INTEGER, net_tx_bps INTEGER, disk_used_pct REAL, load1 REAL, xray_up INTEGER CHECK(0|1), active_users INTEGER)` + indexes `idx_metric_samples_node_ts`, `idx_metric_samples_ts` and scheduled retention cleanup (default 14 days raw)
 - `alert_rules(id, name UNIQUE, metric, operator CHECK('>'|'>='|'<'|'<='|'=='), threshold REAL, duration_sec INTEGER, severity CHECK('info'|'warning'|'critical'), enabled INTEGER CHECK(0|1), muted_until TEXT NULL)`
 - `alert_events(id, rule_id FK->alert_rules ON DELETE CASCADE, node_id FK->nodes ON DELETE CASCADE NULL, state CHECK('firing'|'resolved'), value REAL, message, fired_at, resolved_at)` + indexes `idx_alert_events_rule_node_state`, `idx_alert_events_fired_at`
+- `alert_mutes(id, rule_id FK->alert_rules ON DELETE CASCADE NULL, node_id FK->nodes ON DELETE CASCADE NULL, mode, muted_until, reason, created_by, created_at)` — scoped alert silences by rule, node, or `(rule, node)`
 - `ip_checks(id, node_id FK->nodes ON DELETE CASCADE, ip, family CHECK('ipv4'|'ipv6'), port CHECK(1..65535), ok CHECK(0|1), rtt_ms INTEGER, detail, checked_at)` + indexes `idx_ip_checks_node_checked`, `idx_ip_checks_node_ip_family_time`, `idx_ip_checks_checked_at`
 - `providers(id, name UNIQUE, kind CHECK(2..32 chars, ^[a-z][a-z0-9_-]*$), category CHECK('vm'|'dns'), config_enc, created_at, updated_at)`
 - `ip_rotations(id, node_id FK->nodes ON DELETE CASCADE, provider_id FK->providers ON DELETE SET NULL, state CHECK('planned'|'gated'|'cutting_over'|'verifying'|'completed'|'rolling_back'|'rolled_back'|'failed'), old_ipv4, new_ipv4, old_ipv6, new_ipv6, plan_json, rollback_json, error, created_at, updated_at)` + indexes `idx_ip_rotations_node_state`, `idx_ip_rotations_created_at`
@@ -150,12 +151,13 @@ Graph compilation for universal nodes and chains is detailed in [`docs/CHAINS_AR
 
 Unified endpoint `https://<sub_domain>/<prefix>/<sub_token>`:
 - Response headers: `Subscription-Userinfo: upload=...; download=...; total=...; expire=...`, `Profile-Title: base64:...`, `Profile-Update-Interval: 12`, `Cache-Control: no-store`.
-- Format selection (explicit `?format=vless|singbox|clash|html|json` overrides `User-Agent` / `Accept` auto-detection):
+- Format selection (explicit `?format=vless|singbox|clash|xray|html|json` overrides `User-Agent` / `Accept` auto-detection):
   1. **`vless` (default for VPN clients):** base64-encoded list of `vless://...` URIs compatible with Happ, v2rayNG, v2rayN, Hiddify, Streisand, Shadowrocket, V2Box, FoxRay, Karing, and Nekobox.
   2. **`singbox`:** valid `sing-box` `1.12+` JSON config (VLESS + REALITY + XHTTP/HTTP outbounds, selector + urltest). Auto-detection falls back to `vless` for XHTTP profiles (unsupported upstream in `sing-box`), while explicit `?format=singbox` sets `X-Waygate-Format-Warning: xhttp-transport-unsupported-by-upstream-sing-box`.
   3. **`clash`:** valid Clash / Mihomo YAML config (`proxies`, `proxy-groups`, `rules`).
-  4. **`html` (browser `Accept: text/html`):** self-contained HTML portal (zero external CDNs or trackers) displaying status, traffic, expiration, inline SVG QR code, copy action, and deep-link buttons; customizable via `sub_page_template_file` or runtime `subscription-page` settings in `app_settings`.
-  5. **`json` (`?format=json` or `Accept: application/json`):** structured JSON with subscription metadata, status, quotas, and endpoint list.
+  4. **`xray` (`?format=xray` / `xray-json`):** client-ready Xray JSON configuration with outbounds and routing.
+  5. **`html` (browser `Accept: text/html`):** self-contained HTML portal (zero external CDNs or trackers) displaying status, traffic, expiration, inline SVG QR code, copy action, and deep-link buttons; customizable via `sub_page_template_file` or runtime `subscription-page` settings in `app_settings`.
+  6. **`json` (`?format=json` or `Accept: application/json`):** structured JSON with subscription metadata, status, quotas, and endpoint list.
 
 ---
 
