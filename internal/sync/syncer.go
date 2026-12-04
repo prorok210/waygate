@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"net"
 	"net/http"
@@ -117,6 +118,8 @@ type SyncerConfig struct {
 	// OnNodeStatus is an optional hook invoked when node config sync, restart,
 	// transport error, or live user sync error state changes.
 	OnNodeStatus func(ctx context.Context, update NodeStatusUpdate)
+	// Logger optionally receives structured reconcile error logs; defaults to slog.Default().
+	Logger *slog.Logger
 }
 
 // NodeStatusUpdate describes a sanitized node status transition emitted by ClusterSyncer.
@@ -148,6 +151,7 @@ type ClusterSyncer struct {
 	coreDefaultsFunc func() CoreDefaults
 	resolveIPs       func(ctx context.Context, host string) ([]netip.Addr, error)
 	onNodeStatus     func(ctx context.Context, update NodeStatusUpdate)
+	logger           *slog.Logger
 
 	beforeStatusReloadHook func(userID int64) // test-only hook for deterministic TOCTOU tests
 
@@ -205,6 +209,7 @@ func NewClusterSyncer(cfg SyncerConfig) (*ClusterSyncer, error) {
 		coreDefaultsFunc: cfg.CoreDefaultsFunc,
 		resolveIPs:       cfg.ResolveIPs,
 		onNodeStatus:     cfg.OnNodeStatus,
+		logger:           cfg.Logger,
 		appliedNodes:     make(map[int64]nodeAppliedConfig),
 	}, nil
 }
@@ -517,7 +522,14 @@ func (s *ClusterSyncer) renderGraphNodes(loaded *loadedCluster, nodes []store.No
 	for _, n := range nodes {
 		item, err := s.renderClusterNodeConfig(loaded, n)
 		if err != nil {
-			return nil, fmt.Errorf("sync: build graph config for %q: %w", n.Name, err)
+			wrapped := fmt.Errorf("sync: build graph config for %q: %w", n.Name, err)
+			return nil, &ReconcileError{
+				NodeID:   n.ID,
+				NodeName: n.Name,
+				Stage:    ReconcileStageValidate,
+				Reason:   SanitizeReconcileText(err.Error()),
+				Err:      wrapped,
+			}
 		}
 		rendered = append(rendered, item)
 	}
@@ -660,25 +672,60 @@ func (s *ClusterSyncer) markNodeConverged(ctx context.Context, item renderedNode
 	_ = s.store.UpdateNodeRuntimeStatus(ctx, item.node.ID, now, ver, effectiveHash)
 }
 
+func newNodeApplyError(node store.Node, reason string, err error) *ReconcileError {
+	return &ReconcileError{
+		NodeID:   node.ID,
+		NodeName: node.Name,
+		Stage:    ReconcileStageApply,
+		Reason:   reason,
+		Err:      err,
+	}
+}
+
 func (s *ClusterSyncer) fetchNodeHealth(ctx context.Context, node store.Node, op string) (AgentClient, *proto.HealthResponse, error) {
 	client, err := s.clientFactory.ClientForNode(node)
 	if err != nil {
 		_ = s.recordNodeTransportError(ctx, node, err)
-		return nil, nil, err
+		return nil, nil, newNodeApplyError(node, ConciseTransportReason(err), err)
 	}
 	if client == nil {
 		nerr := fmt.Errorf("sync: %s client factory returned nil client for node %q", op, node.Name)
 		_ = s.recordNodeTransportError(ctx, node, nerr)
-		return nil, nil, nerr
+		return nil, nil, newNodeApplyError(node, SanitizeReconcileText(nerr.Error()), nerr)
 	}
 	healthCtx, cancelHealth := s.withAgentTimeout(ctx)
 	health, err := client.Health(healthCtx)
 	cancelHealth()
 	if err != nil {
 		_ = s.recordNodeTransportError(ctx, node, err)
-		return nil, nil, fmt.Errorf("sync: %s health check node %q: %w", op, node.Name, err)
+		wrapped := fmt.Errorf("sync: %s health check node %q: %w", op, node.Name, err)
+		return nil, nil, newNodeApplyError(node, ConciseTransportReason(err), wrapped)
 	}
 	return client, health, nil
+}
+
+func (s *ClusterSyncer) effectiveLogger() *slog.Logger {
+	if s != nil && s.logger != nil {
+		return s.logger
+	}
+	return slog.Default()
+}
+
+func (s *ClusterSyncer) logReconcileError(ctx context.Context, recErr *ReconcileError) {
+	if recErr == nil {
+		return
+	}
+	logger := s.effectiveLogger()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	logger.ErrorContext(ctx, "cluster reconcile failed",
+		slog.Int64("node_id", recErr.NodeID),
+		slog.String("node_name", SanitizeReconcileTextMax(recErr.NodeName, maxReconcileNodeNameRunes)),
+		slog.String("stage", string(recErr.effectiveStage())),
+		slog.String("err", recErr.LogError()),
+	)
+	recErr.SetLoggedBy(logger)
 }
 
 // ReconcileCluster loads enabled nodes, subscriptions, chains, and gateways
@@ -690,8 +737,21 @@ func (s *ClusterSyncer) ReconcileCluster(ctx context.Context) error {
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
 
+	if err := s.reconcileClusterLocked(ctx); err != nil {
+		recErr := ensureReconcileError(err)
+		s.logReconcileError(ctx, recErr)
+		return recErr
+	}
+	return nil
+}
+
+func (s *ClusterSyncer) reconcileClusterLocked(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
-		return err
+		return &ReconcileError{
+			Stage:  ReconcileStageApply,
+			Reason: SanitizeReconcileText(err.Error()),
+			Err:    err,
+		}
 	}
 
 	loaded, err := s.loadClusterState(ctx, true, 0)
@@ -895,7 +955,7 @@ func (s *ClusterSyncer) pushNodeUsersLiveLocked(ctx context.Context, loaded *loa
 	client, err := s.clientFactory.ClientForNode(node)
 	if err != nil {
 		_ = s.recordNodeTransportError(ctx, node, err)
-		return err
+		return newNodeApplyError(node, ConciseTransportReason(err), err)
 	}
 
 	rpcCtx, cancel := s.withAgentTimeout(ctx)
@@ -903,14 +963,16 @@ func (s *ClusterSyncer) pushNodeUsersLiveLocked(ctx context.Context, loaded *loa
 	cancel()
 	if err != nil {
 		_ = s.recordNodeTransportError(ctx, node, err)
-		return fmt.Errorf("sync: live user sync on node %q: %w", node.Name, err)
+		wrapped := fmt.Errorf("sync: live user sync on node %q: %w", node.Name, err)
+		return newNodeApplyError(node, ConciseTransportReason(err), wrapped)
 	}
 
 	if len(resp.Errors) > 0 {
 		joined := sanitizeSyncText(strings.Join(resp.Errors, "; "))
 		_ = s.store.UpdateNodeLastError(ctx, node.ID, joined)
 		s.emitNodeStatusFromModel(ctx, node, true, node.LastSeenAt, node.LastXrayVersion, joined)
-		return fmt.Errorf("sync: live user sync partial errors on node %q: %s", node.Name, joined)
+		wrapped := fmt.Errorf("sync: live user sync partial errors on node %q: %s", node.Name, joined)
+		return newNodeApplyError(node, joined, wrapped)
 	}
 
 	if clearErrorOnSuccess {
@@ -1584,12 +1646,12 @@ func (s *ClusterSyncer) pushItemWithOptions(ctx context.Context, item renderedNo
 	client, err := s.clientFactory.ClientForNode(item.node)
 	if err != nil {
 		_ = s.recordNodeTransportError(ctx, item.node, err)
-		return "", "", err
+		return "", "", newNodeApplyError(item.node, ConciseTransportReason(err), err)
 	}
 	if client == nil {
 		nerr := fmt.Errorf("sync: client factory returned nil client for node %q", item.node.Name)
 		_ = s.recordNodeTransportError(ctx, item.node, nerr)
-		return "", "", nerr
+		return "", "", newNodeApplyError(item.node, SanitizeReconcileText(nerr.Error()), nerr)
 	}
 	return s.pushItemWithClient(ctx, client, item, noRestart)
 }
@@ -1599,7 +1661,14 @@ func (s *ClusterSyncer) pushItemWithClient(ctx context.Context, client AgentClie
 	if err != nil {
 		s.clearAppliedConfig(item.node.ID)
 		_ = s.recordNodeTransportError(ctx, item.node, err)
-		return "", "", fmt.Errorf("sync: push config to node %q: %w", item.node.Name, err)
+		wrapped := fmt.Errorf("sync: push config to node %q: %w", item.node.Name, err)
+		return "", "", &ReconcileError{
+			NodeID:   item.node.ID,
+			NodeName: item.node.Name,
+			Stage:    classifyTransportErrorStage(err),
+			Reason:   ConciseTransportReason(err),
+			Err:      wrapped,
+		}
 	}
 
 	now := s.now().UTC()
@@ -1616,21 +1685,43 @@ func (s *ClusterSyncer) pushItemWithClient(ctx context.Context, client AgentClie
 		}
 		_ = s.store.UpdateNodeStatus(ctx, item.node.ID, now, ver, appliedHash, msg)
 		s.emitNodeStatusFromModel(ctx, item.node, false, &now, ver, msg)
-		return ver, appliedHash, fmt.Errorf("%w: node %q (rolled_back=%t): %s", ErrConfigApplyFailed, item.node.Name, rolledBack, msg)
+		wrapped := fmt.Errorf("%w: node %q (rolled_back=%t): %s", ErrConfigApplyFailed, item.node.Name, rolledBack, msg)
+		return ver, appliedHash, &ReconcileError{
+			NodeID:     item.node.ID,
+			NodeName:   item.node.Name,
+			Stage:      ClassifyAgentApplyStage(respErr, rolledBack),
+			Reason:     ConciseAgentApplyReason(respErr, item.coreType),
+			RolledBack: rolledBack,
+			Err:        wrapped,
+		}
 	}
 	if !strings.EqualFold(respHash, expectedHash) {
 		s.clearAppliedConfig(item.node.ID)
 		msg := "agent applied config hash mismatch"
 		_ = s.store.UpdateNodeStatus(ctx, item.node.ID, now, ver, appliedHash, msg)
 		s.emitNodeStatusFromModel(ctx, item.node, false, &now, ver, msg)
-		return ver, appliedHash, fmt.Errorf("%w: node %q: %s", ErrConfigApplyFailed, item.node.Name, msg)
+		wrapped := fmt.Errorf("%w: node %q: %s", ErrConfigApplyFailed, item.node.Name, msg)
+		return ver, appliedHash, &ReconcileError{
+			NodeID:   item.node.ID,
+			NodeName: item.node.Name,
+			Stage:    ReconcileStageApply,
+			Reason:   msg,
+			Err:      wrapped,
+		}
 	}
 
 	s.recordAppliedConfigWithChains(item.node.ID, item.node.AgentAddr, expectedHash, item.structuralHash, item.chainRoutingSig, item.nodeStructSig)
 
 	warnErr := sanitizeSyncText(respErr)
 	if err := s.store.UpdateNodeStatus(ctx, item.node.ID, now, ver, expectedHash, warnErr); err != nil {
-		return ver, expectedHash, fmt.Errorf("sync: persist status for node %q: %w", item.node.Name, err)
+		wrapped := fmt.Errorf("sync: persist status for node %q: %w", item.node.Name, err)
+		return ver, expectedHash, &ReconcileError{
+			NodeID:   item.node.ID,
+			NodeName: item.node.Name,
+			Stage:    ReconcileStageApply,
+			Reason:   "failed to persist node status",
+			Err:      wrapped,
+		}
 	}
 	s.emitNodeStatusFromModel(ctx, item.node, true, &now, ver, warnErr)
 	return ver, expectedHash, nil

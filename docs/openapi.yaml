@@ -3475,14 +3475,18 @@ components:
             code: internal_error
             error: internal server error
     BadGateway:
-      description: Upstream agent, cluster reconcile, notification, or cloud provider operation failed.
+      description: Upstream agent, cluster reconcile, notification, or cloud provider operation failed. Authenticated `reconcile_failed` responses include sanitized diagnostics (`node_id`, `node_name`, `stage`, `reason`).
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
           example:
-            code: bad_gateway
-            error: upstream operation failed
+            code: reconcile_failed
+            error: "cluster reconcile failed on node exit-eu (restart): xray service restart failed: address already in use"
+            node_id: 2
+            node_name: exit-eu
+            stage: restart
+            reason: "xray service restart failed: address already in use"
     ServiceUnavailable:
       description: Runtime service/encryption key is not configured, or Argon2id concurrency semaphore is saturated (`service_busy`).
       headers:
@@ -3640,6 +3644,11 @@ components:
         - rolled_back
         - failed
 
+    ReconcileStage:
+      type: string
+      enum: ["validate", "apply", "restart", "rollback"]
+      description: Cluster reconciliation phase where a failure occurred.
+
     # -------------------------------------------------------------------------
     # Common Envelopes
     # -------------------------------------------------------------------------
@@ -3655,6 +3664,22 @@ components:
           type: string
           description: Sanitized human-readable error message.
           example: invalid JSON request body
+        node_id:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Optional failed node ID included in authenticated 502 `reconcile_failed` diagnostics.
+          example: 2
+        node_name:
+          type: string
+          description: Optional failed node name included in authenticated 502 `reconcile_failed` diagnostics.
+          example: exit-eu
+        stage:
+          $ref: "#/components/schemas/ReconcileStage"
+        reason:
+          type: string
+          description: Optional sanitized concise failure reason from the node agent or transport layer for authenticated 502 `reconcile_failed` responses.
+          example: "xray service restart failed: address already in use"
 
     OKResponse:
       type: object

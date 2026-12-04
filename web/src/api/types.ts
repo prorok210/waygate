@@ -29,6 +29,7 @@ export type ProviderSource = Schemas['ProviderSource'];
 export type ProviderFieldType = Schemas['ProviderFieldType'];
 export type IPFamily = Schemas['IPFamily'];
 export type IPRotationState = Schemas['IPRotationState'];
+export type ReconcileStage = Schemas['ReconcileStage'];
 
 // Common Envelopes (3)
 export type ErrorEnvelope = Schemas['ErrorEnvelope'];

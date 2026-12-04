@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"net/netip"
 	"strings"
@@ -52,6 +53,7 @@ type Server struct {
 
 	webEmbedded bool
 	now         func() time.Time
+	logger      *slog.Logger
 
 	sseHub               *SSEHub
 	connectedIPs         ConnectedIPProvider
@@ -129,6 +131,7 @@ func New(cfg Config) (*Server, error) {
 		resetMonitorTarget: cfg.ResetMonitorTarget,
 		webEmbedded:        embedded,
 		now:                nowFn,
+		logger:             cfg.Logger,
 		sseHub:             sseHub,
 		connectedIPs:       cfg.ConnectedIPs,
 		latestNodeSnapshot: cfg.LatestNodeSnapshot,
@@ -138,6 +141,13 @@ func New(cfg Config) (*Server, error) {
 
 	s.registerRoutes()
 	return s, nil
+}
+
+func (s *Server) effectiveLogger() *slog.Logger {
+	if s != nil && s.logger != nil {
+		return s.logger
+	}
+	return slog.Default()
 }
 
 func normalizeSecureCookies(raw string) (string, error) {

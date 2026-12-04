@@ -187,7 +187,17 @@ describe('apiClient', () => {
         ),
       )
       .mockResolvedValueOnce(
-        jsonResponse({ code: 'reconcile_failed', error: 'Dial 198.51.100.10:8443 timeout' }, { status: 502 }),
+        jsonResponse(
+          {
+            code: 'reconcile_failed',
+            error: 'Dial 198.51.100.10:8443 timeout',
+            node_id: 2,
+            node_name: 'exit-eu',
+            stage: 'apply',
+            reason: 'Dial 198.51.100.10:8443 timeout',
+          },
+          { status: 502 },
+        ),
       );
 
     await expect(apiClient.get('/api/v1/nodes')).rejects.toMatchObject({
@@ -208,6 +218,10 @@ describe('apiClient', () => {
       status: 502,
       code: 'reconcile_failed',
       error: 'Dial 198.51.100.10:8443 timeout',
+      nodeId: 2,
+      nodeName: 'exit-eu',
+      stage: 'apply',
+      reason: 'Dial 198.51.100.10:8443 timeout',
     });
   });
 
