@@ -55,7 +55,7 @@ func (s *Server) routeLogin(w http.ResponseWriter, r *http.Request) {
 		writeMethodNotAllowed(w, http.MethodPost)
 		return
 	}
-	if err := auth.ValidateSameOrigin(r, s.trustProxyClient); err != nil {
+	if err := auth.ValidateSameOrigin(r, s.trustProxyClient, s.trustedProxies...); err != nil {
 		writeError(w, http.StatusForbidden, "csrf_failed", "cross-site request blocked")
 		return
 	}
@@ -111,7 +111,7 @@ func (s *Server) routeTOTPVerify(w http.ResponseWriter, r *http.Request) {
 		writeMethodNotAllowed(w, http.MethodPost)
 		return
 	}
-	if err := auth.ValidateSameOrigin(r, s.trustProxyClient); err != nil {
+	if err := auth.ValidateSameOrigin(r, s.trustProxyClient, s.trustedProxies...); err != nil {
 		writeError(w, http.StatusForbidden, "csrf_failed", "cross-site request blocked")
 		return
 	}

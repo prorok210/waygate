@@ -395,6 +395,10 @@ func (s *Server) routeNodesProbeAgent(w http.ResponseWriter, r *http.Request) {
 		handleDecodeError(w, err)
 		return
 	}
+	if hasStrictControlChars(req.AgentAddr) {
+		writeError(w, http.StatusBadRequest, "bad_request", "agent_addr contains control characters")
+		return
+	}
 	canonAddr, err := validateAgentAddr(strings.TrimSpace(req.AgentAddr))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())

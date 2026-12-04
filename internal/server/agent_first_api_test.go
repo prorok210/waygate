@@ -31,8 +31,14 @@ func TestAgentFirstNodeCRUDProbeAndCoreSwitchAPI(t *testing.T) {
 	unauth := env.doReq(http.MethodPost, "/api/v1/nodes/probe-agent", map[string]any{"agent_addr": "10.250.0.10:9223"}, nil)
 	require.Equal(t, http.StatusUnauthorized, unauth.Code)
 
-	badAddr := env.doReq(http.MethodPost, "/api/v1/nodes/probe-agent", map[string]any{"agent_addr": "198.51.100.10:9223"}, sess)
+	badAddr := env.doReq(http.MethodPost, "/api/v1/nodes/probe-agent", map[string]any{"agent_addr": "0.0.0.0:9223"}, sess)
 	require.Equal(t, http.StatusBadRequest, badAddr.Code)
+
+	badLinkLocal := env.doReq(http.MethodPost, "/api/v1/nodes/probe-agent", map[string]any{"agent_addr": "169.254.1.1:9223"}, sess)
+	require.Equal(t, http.StatusBadRequest, badLinkLocal.Code)
+
+	badCtrl := env.doReq(http.MethodPost, "/api/v1/nodes/probe-agent", map[string]any{"agent_addr": "10.250.0.10:9223\n"}, sess)
+	require.Equal(t, http.StatusBadRequest, badCtrl.Code)
 
 	badScheme := env.doReq(http.MethodPost, "/api/v1/nodes/probe-agent", map[string]any{"agent_addr": "https://10.250.0.10:9223"}, sess)
 	require.Equal(t, http.StatusBadRequest, badScheme.Code)

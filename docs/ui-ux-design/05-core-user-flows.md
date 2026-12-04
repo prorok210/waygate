@@ -93,14 +93,14 @@ All examples use synthetic RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.1
 ## Flow 3 — Node Onboarding, REALITY Keygen & Multi-Core Config Preview, Dry-Run, Diff & Apply (`S04` → `S05`)
 
 - **Entry Point**: **Add Node** button on Nodes Inventory `/nodes` (`S04`), followed by Core Config Workbench `/nodes/:id?tab=config` (`S05`).
-- **Preconditions**: `waygate-agent` installed on target host listening on private/WG address (e.g., `https://10.250.0.11:9223`) with valid mTLS cert.
+- **Preconditions**: `waygate-agent` installed on target host listening on mTLS address (e.g., `10.250.0.11:9223`, `198.51.100.20:9223`, or `fra01.example.com:9223`) with valid mTLS cert matching SAN.
 - **Permissions / Confirmations**: Saving raw/template config with `apply: true` warns about potential core reload/restart.
 
 ### Step-by-Step Actions & Transitions
 1. **Load Driver Catalog & Providers (`S04`)**:
    - On centered **`Add Cluster Node` `Dialog`** (`size="lg"`, `740px`) open, UI ensures `GET /api/v1/cores` (returns `xray` and `haproxy` specs, capabilities, default configs, field metadata) and `GET /api/v1/providers` are loaded.
 2. **Basic Node Onboarding (`S04`)**:
-   - Operator picks `core_type` (`xray` or `haproxy`), enters `name` (`edge-fra-01`), `agent_addr` (`https://10.250.0.11:9223`), `public_ipv4` (`198.51.100.20`), optional `public_ipv6` (`2001:db8::20`), `public_domain` (`fra01.example.com`), `wg_ip` (`10.250.0.11`), ports (`direct_port: 8443`, `transit_port: 8444`), and optional `ip_provider_id`/`dns_provider_id` + non-secret metadata.
+   - Operator picks `core_type` (`xray` or `haproxy`), enters `name` (`edge-fra-01`), `agent_addr` (`10.250.0.11:9223`, `198.51.100.20:9223`, or `fra01.example.com:9223` without scheme), `public_ipv4` (`198.51.100.20`), optional `public_ipv6` (`2001:db8::20`), `public_domain` (`fra01.example.com`), `wg_ip` (`10.250.0.11`), ports (`direct_port: 8443`, `transit_port: 8444`), and optional `ip_provider_id`/`dns_provider_id` + non-secret metadata.
    - If `core_type === "xray"`: Operator clicks **Generate REALITY Keypair** → `POST /api/v1/nodes/reality-keygen` `{}` populates `reality_private_key` (write-only), `reality_public_key`, and `reality_short_id` (16 hex chars). Operator selects `reality_mode` (`self_steal` or `external`) and transport (`xhttp` or `vision`; if extended transport `ws`/`grpc`/`httpupgrade` is desired, UI notes it applies in step 3 via Core Config).
    - Operator submits **Create Node** → `POST /api/v1/nodes` (`201 Created`).
 3. **Config Workbench — Per-Node Core Switcher, Specialized Core Form, JSON Editor & Mode Editing (`S05?tab=config`)**:

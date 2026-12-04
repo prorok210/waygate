@@ -94,8 +94,8 @@ type MTLSClientFactory struct {
 }
 
 // NewMTLSClientFactory validates and parses PEM material via pki.ParseClientCertificate
-// (zeroing its internal private key PEM copy) and returns a factory that connects
-// strictly to loopback or private management node addresses.
+// (zeroing its internal private key PEM copy) and returns a factory that enforces
+// strict TLS 1.3 mTLS and server SAN verification for cluster agent addresses.
 func NewMTLSClientFactory(caCertPEM, clientCertPEM, clientKeyPEM []byte, timeout time.Duration) (*MTLSClientFactory, error) {
 	caPool, clientCert, err := pki.ParseClientCertificate(caCertPEM, clientCertPEM, clientKeyPEM)
 	if err != nil {
@@ -404,9 +404,11 @@ func (f *MTLSClientFactory) Close() {
 }
 
 // normalizeAgentAddr validates a node's agent_addr fail-closed.
-// Accepted inputs are canonical literal loopback (127.0.0.0/8, ::1) or RFC 1918 / ULA (fc00::/7)
-// ip:port strings without any URL scheme. Schemes (http://, https://), wildcards,
-// public/link-local/CGNAT IPs, hostnames, userinfo, paths, queries, fragments,
+// Accepted inputs are canonical host:port strings without any URL scheme, where host
+// is either a valid literal IPv4/IPv6 address (loopback, RFC 1918, ULA, CGNAT, or
+// public — rejecting wildcards, multicast, link-local, zoned, and IPv4-mapped forms)
+// or a valid RFC 1123 DNS hostname (normalized to lowercase). Schemes (http://, https://),
+// userinfo, paths, queries, fragments, control characters, numeric IP obfuscations,
 // and non-canonical ports (leading '+' or '0') are rejected.
 func normalizeAgentAddr(raw string) (baseURL string, serverName string, err error) {
 	trimmed, err := validateRawAgentAddr(raw)
@@ -416,7 +418,7 @@ func normalizeAgentAddr(raw string) (baseURL string, serverName string, err erro
 
 	host, portStr, splitErr := net.SplitHostPort(trimmed)
 	if splitErr != nil {
-		return "", "", errors.New("agent_addr must be ip:port")
+		return "", "", errors.New("agent_addr must be host:port")
 	}
 	if host == "" {
 		return "", "", errors.New("agent_addr host is required")
@@ -426,12 +428,11 @@ func normalizeAgentAddr(raw string) (baseURL string, serverName string, err erro
 		return "", "", errors.New("agent_addr port must be 1..65535")
 	}
 
-	ip, err := validateManagementIP(host, trimmed)
+	canonHost, err := validateAgentHost(host, trimmed)
 	if err != nil {
 		return "", "", err
 	}
 
-	canonHost := ip.String()
 	return "https://" + net.JoinHostPort(canonHost, strconv.Itoa(int(port))), canonHost, nil
 }
 
@@ -445,30 +446,134 @@ func validateRawAgentAddr(raw string) (string, error) {
 			return "", errors.New("agent_addr contains control characters")
 		}
 	}
-	if strings.Contains(trimmed, "://") || strings.ContainsAny(trimmed, "/\\?#@") {
-		return "", errors.New("agent_addr must be canonical ip:port without scheme or URL components")
+	if strings.Contains(trimmed, "://") || strings.ContainsAny(trimmed, " \t\r\n/\\?#@%") {
+		return "", errors.New("agent_addr must be canonical host:port without scheme, zone, or URL components")
 	}
 	return trimmed, nil
 }
 
-func validateManagementIP(host, raw string) (netip.Addr, error) {
-	ip, err := netip.ParseAddr(host)
-	if err != nil {
-		return netip.Addr{}, errors.New("agent_addr host must be a literal management IP")
+func validateAgentHost(host, raw string) (string, error) {
+	if ip, err := netip.ParseAddr(host); err == nil {
+		if ip.Zone() != "" {
+			return "", errors.New("agent_addr zoned IP is forbidden")
+		}
+		if ip.Is4In6() {
+			return "", errors.New("agent_addr IPv4-mapped IPv6 is forbidden")
+		}
+		if strings.HasPrefix(raw, "[") && ip.Is4() {
+			return "", errors.New("agent_addr IPv4 must not be bracketed")
+		}
+		if ip.Is6() && strings.ContainsRune(host, '.') {
+			return "", errors.New("agent_addr IPv6 literal must use canonical hex notation")
+		}
+		if ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsInterfaceLocalMulticast() {
+			return "", errors.New("agent_addr cannot be wildcard, link-local, or multicast IP")
+		}
+		return ip.String(), nil
 	}
-	if ip.Zone() != "" {
-		return netip.Addr{}, errors.New("agent_addr zoned IP is forbidden")
+	if strings.HasPrefix(raw, "[") || strings.ContainsAny(host, ":[]") {
+		return "", errors.New("agent_addr host must be a valid literal IP or RFC 1123 DNS hostname")
 	}
-	if ip.Is4In6() {
-		return netip.Addr{}, errors.New("agent_addr IPv4-mapped IPv6 is forbidden")
+	return validateAgentDNSName(host)
+}
+
+func validateAgentDNSName(host string) (string, error) {
+	if len(host) == 0 || len(host) > 253 {
+		return "", errors.New("agent_addr hostname length must be 1..253")
 	}
-	if strings.HasPrefix(raw, "[") && ip.Is4() {
-		return netip.Addr{}, errors.New("agent_addr IPv4 must not be bracketed")
+	if strings.HasPrefix(host, ".") || strings.HasSuffix(host, ".") {
+		return "", errors.New("agent_addr hostname must not start or end with '.'")
 	}
-	if ip.IsUnspecified() || (!ip.IsLoopback() && !ip.IsPrivate()) {
-		return netip.Addr{}, errors.New("agent_addr IP must be loopback or RFC 1918 / ULA private address")
+	// Validate strict ASCII before lowercasing so Unicode case-folding characters
+	// such as U+212A (Kelvin sign) cannot normalize into ASCII letters.
+	if !allBytesIn(host, isRawAgentDNSHostChar) {
+		return "", errors.New("agent_addr hostname contains invalid characters")
 	}
-	return ip, nil
+	lower := strings.ToLower(host)
+	labels := strings.Split(lower, ".")
+	allNumeric := true
+	for _, lbl := range labels {
+		numeric, err := validateAgentDNSLabel(lbl)
+		if err != nil {
+			return "", err
+		}
+		if !numeric {
+			allNumeric = false
+		}
+	}
+	if allNumeric {
+		return "", errors.New("agent_addr numeric IP-like hostnames are forbidden")
+	}
+	last := labels[len(labels)-1]
+	if isNumericAgentDNSLabel(last) || !hasLowerASCIIAlpha(last) {
+		return "", errors.New("agent_addr hostname final label must contain an ASCII letter and not be numeric")
+	}
+	return lower, nil
+}
+
+func validateAgentDNSLabel(lbl string) (bool, error) {
+	if len(lbl) == 0 || len(lbl) > 63 {
+		return false, errors.New("agent_addr hostname label length must be 1..63")
+	}
+	if lbl[0] == '-' || lbl[len(lbl)-1] == '-' {
+		return false, errors.New("agent_addr hostname label must not start or end with '-'")
+	}
+	for i := 0; i < len(lbl); i++ {
+		if !isAgentDNSLabelChar(lbl[i]) {
+			return false, errors.New("agent_addr hostname contains invalid characters")
+		}
+	}
+	return isNumericAgentDNSLabel(lbl), nil
+}
+
+func isNumericAgentDNSLabel(lbl string) bool {
+	if lbl == "" {
+		return false
+	}
+	if strings.HasPrefix(lbl, "0x") && len(lbl) > 2 {
+		return allBytesIn(lbl[2:], func(c byte) bool {
+			return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')
+		})
+	}
+	if strings.HasPrefix(lbl, "0o") && len(lbl) > 2 {
+		return allBytesIn(lbl[2:], func(c byte) bool {
+			return c >= '0' && c <= '7'
+		})
+	}
+	if strings.HasPrefix(lbl, "0b") && len(lbl) > 2 {
+		return allBytesIn(lbl[2:], func(c byte) bool {
+			return c == '0' || c == '1'
+		})
+	}
+	return allBytesIn(lbl, func(c byte) bool {
+		return c >= '0' && c <= '9'
+	})
+}
+
+func allBytesIn(s string, pred func(byte) bool) bool {
+	for i := 0; i < len(s); i++ {
+		if !pred(s[i]) {
+			return false
+		}
+	}
+	return len(s) > 0
+}
+
+func isAgentDNSLabelChar(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'
+}
+
+func isRawAgentDNSHostChar(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '.'
+}
+
+func hasLowerASCIIAlpha(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 'a' && s[i] <= 'z' {
+			return true
+		}
+	}
+	return false
 }
 
 func parseStrictPort(raw string) (uint16, error) {
