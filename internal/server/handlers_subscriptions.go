@@ -457,21 +457,43 @@ func (s *Server) routeSubscriptionLinks(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	mirrors := make([]SubscriptionMirrorPreviewDTO, 0)
+	if mp, ok := s.subPreviewer.(SubMirrorPreviewer); ok {
+		for _, m := range mp.BuildSubMirrors(subRec.SubToken) {
+			mQR, mErr := s.subPreviewer.RenderQRSVG(m.SubURL)
+			if mErr != nil {
+				writeError(w, http.StatusInternalServerError, "internal_error", "failed to render mirror subscription QR")
+				return
+			}
+			mirrors = append(mirrors, SubscriptionMirrorPreviewDTO{
+				BaseURL: m.BaseURL,
+				SubURL:  m.SubURL,
+				Formats: buildSubscriptionFormatsDTO(m.SubURL),
+				QRSVG:   mQR,
+			})
+		}
+	}
+
+	writeJSON(w, http.StatusOK, SubscriptionPreviewDTO{
+		SubURL:  subURL,
+		Formats: buildSubscriptionFormatsDTO(subURL),
+		QRSVG:   qrSVG,
+		Mirrors: mirrors,
+	})
+}
+
+func buildSubscriptionFormatsDTO(subURL string) SubscriptionFormatsDTO {
 	sep := "?"
 	if strings.Contains(subURL, "?") {
 		sep = "&"
 	}
-	writeJSON(w, http.StatusOK, SubscriptionPreviewDTO{
-		SubURL: subURL,
-		Formats: SubscriptionFormatsDTO{
-			VLESS:   subURL + sep + "format=vless",
-			SingBox: subURL + sep + "format=singbox",
-			Clash:   subURL + sep + "format=clash",
-			HTML:    subURL + sep + "format=html",
-			JSON:    subURL + sep + "format=json",
-		},
-		QRSVG: qrSVG,
-	})
+	return SubscriptionFormatsDTO{
+		VLESS:   subURL + sep + "format=vless",
+		SingBox: subURL + sep + "format=singbox",
+		Clash:   subURL + sep + "format=clash",
+		HTML:    subURL + sep + "format=html",
+		JSON:    subURL + sep + "format=json",
+	}
 }
 
 func isEffectiveActiveSubscription(subRec *store.Subscription) bool {

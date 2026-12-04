@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -322,4 +323,83 @@ func TestHandler_DefaultRateLimitActiveOutOfTheBox(t *testing.T) {
 	h.ServeHTTP(recOver, reqOver)
 	require.Equal(t, http.StatusTooManyRequests, recOver.Code)
 	assert.Equal(t, int64(DefaultRateLimitBurst), prov.calls.Load())
+}
+
+func TestHandler_RateLimitTrustedProxiesMirrorCIDR(t *testing.T) {
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	p := sampleActiveProfile(now)
+	prov := &stubProvider{profiles: map[string]*Profile{p.SubToken: p}}
+
+	trusted := []netip.Prefix{
+		netip.MustParsePrefix("127.0.0.0/8"),
+		netip.MustParsePrefix("10.250.0.0/24"),
+	}
+
+	h, err := NewHandler("/sub", prov,
+		WithClock(func() time.Time { return now }),
+		WithRateLimit(60, 1),
+		WithTrustProxy(true),
+		WithTrustedProxies(trusted),
+	)
+	require.NoError(t, err)
+
+	// Client A via RU-relay overlay proxy (10.250.0.2) uses X-Real-IP bucket.
+	reqA1 := httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=vless", nil)
+	reqA1.RemoteAddr = "10.250.0.2:41001"
+	reqA1.Header.Set("X-Real-IP", "198.51.100.10")
+	recA1 := httptest.NewRecorder()
+	h.ServeHTTP(recA1, reqA1)
+	require.Equal(t, http.StatusOK, recA1.Code)
+
+	// Same client A via multi-hop X-Forwarded-For (skipping trusted 10.250.0.2 hop) hits the same bucket -> 429.
+	reqA2 := httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=vless", nil)
+	reqA2.RemoteAddr = "127.0.0.1:41002"
+	reqA2.Header.Set("X-Forwarded-For", "203.0.113.1, 198.51.100.10, 10.250.0.2")
+	recA2 := httptest.NewRecorder()
+	h.ServeHTTP(recA2, reqA2)
+	require.Equal(t, http.StatusTooManyRequests, recA2.Code)
+
+	// Client B via the same RU-relay proxy (10.250.0.2) gets an independent bucket -> 200.
+	reqB := httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=vless", nil)
+	reqB.RemoteAddr = "10.250.0.2:41003"
+	reqB.Header.Set("X-Real-IP", "198.51.100.20")
+	recB := httptest.NewRecorder()
+	h.ServeHTTP(recB, reqB)
+	require.Equal(t, http.StatusOK, recB.Code)
+
+	// Untrusted proxy outside 10.250.0.0/24 cannot spoof X-Real-IP to bypass rate limit.
+	reqUntrusted1 := httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=vless", nil)
+	reqUntrusted1.RemoteAddr = "10.250.1.2:41004"
+	reqUntrusted1.Header.Set("X-Real-IP", "198.51.100.30")
+	recUntrusted1 := httptest.NewRecorder()
+	h.ServeHTTP(recUntrusted1, reqUntrusted1)
+	require.Equal(t, http.StatusOK, recUntrusted1.Code)
+
+	reqUntrusted2 := httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=vless", nil)
+	reqUntrusted2.RemoteAddr = "10.250.1.2:41005"
+	reqUntrusted2.Header.Set("X-Real-IP", "198.51.100.31")
+	recUntrusted2 := httptest.NewRecorder()
+	h.ServeHTTP(recUntrusted2, reqUntrusted2)
+	require.Equal(t, http.StatusTooManyRequests, recUntrusted2.Code)
+
+	// Explicit empty non-nil trustedProxies trusts no peer even on loopback.
+	hNone, err := NewHandler("/sub", prov,
+		WithClock(func() time.Time { return now }),
+		WithRateLimit(60, 1),
+		WithTrustProxy(true),
+		WithTrustedProxies([]netip.Prefix{}),
+	)
+	require.NoError(t, err)
+	for i, spoof := range []string{"198.51.100.40", "198.51.100.41"} {
+		req := httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=vless", nil)
+		req.RemoteAddr = "127.0.0.1:42000"
+		req.Header.Set("X-Real-IP", spoof)
+		rec := httptest.NewRecorder()
+		hNone.ServeHTTP(rec, req)
+		if i == 0 {
+			require.Equal(t, http.StatusOK, rec.Code)
+		} else {
+			require.Equal(t, http.StatusTooManyRequests, rec.Code)
+		}
+	}
 }

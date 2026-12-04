@@ -187,23 +187,46 @@ func isBetterEvictionVictim(
 	return candKey < curKey
 }
 
+var defaultSubTrustedProxyPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("127.0.0.0/8"),
+	netip.MustParsePrefix("::1/128"),
+}
+
+func isTrustedSubProxy(ip netip.Addr, trustedProxies []netip.Prefix) bool {
+	if !ip.IsValid() || ip.Zone() != "" {
+		return false
+	}
+	ip = ip.Unmap()
+	prefixes := trustedProxies
+	if prefixes == nil {
+		prefixes = defaultSubTrustedProxyPrefixes
+	}
+	for _, pfx := range prefixes {
+		if pfx.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
 // clientRateKey extracts the normalized rate-limit key for r.
 // IPv4 addresses are keyed individually; IPv6 addresses are bucketed to /64 so
 // address rotation within a /64 allocation cannot bypass rate limits.
-// When trustProxy is true and r.RemoteAddr is loopback, X-Real-IP is preferred
-// first (rightmost valid entry), falling back to the rightmost valid IP in
+// When trustProxy is true and r.RemoteAddr matches trustedProxies (defaulting
+// to loopback 127.0.0.0/8 and ::1/128 when nil), X-Real-IP is preferred first
+// (rightmost valid entry), falling back to the rightmost untrusted valid IP in
 // X-Forwarded-For across all header lines. Proxy headers are ignored when
-// trustProxy is false or r.RemoteAddr is non-loopback.
-func clientRateKey(r *http.Request, trustProxy bool) string {
+// trustProxy is false or r.RemoteAddr is not in trustedProxies.
+func clientRateKey(r *http.Request, trustProxy bool, trustedProxies []netip.Prefix) string {
 	if r == nil {
 		return "unknown"
 	}
 	remoteIP := parseRemoteIP(r.RemoteAddr)
-	if trustProxy && remoteIP.IsValid() && remoteIP.IsLoopback() {
+	if trustProxy && isTrustedSubProxy(remoteIP, trustedProxies) {
 		if xri, ok := extractRightmostXRealIP(r.Header); ok {
 			return bucketClientIP(xri)
 		}
-		if xff, ok := extractRightmostXFF(r.Header); ok {
+		if xff, ok := extractRightmostUntrustedXFF(r.Header, trustedProxies); ok {
 			return bucketClientIP(xff)
 		}
 	}
@@ -223,17 +246,21 @@ func extractRightmostXRealIP(h http.Header) (netip.Addr, bool) {
 	return netip.Addr{}, false
 }
 
-func extractRightmostXFF(h http.Header) (netip.Addr, bool) {
+func extractRightmostUntrustedXFF(h http.Header, trustedProxies []netip.Prefix) (netip.Addr, bool) {
 	vals := h.Values("X-Forwarded-For")
+	var fallback netip.Addr
 	for i := len(vals) - 1; i >= 0; i-- {
 		parts := strings.Split(vals[i], ",")
 		for j := len(parts) - 1; j >= 0; j-- {
 			if ip, ok := parseHeaderIP(parts[j]); ok {
-				return ip, true
+				if !isTrustedSubProxy(ip, trustedProxies) {
+					return ip, true
+				}
+				fallback = ip
 			}
 		}
 	}
-	return netip.Addr{}, false
+	return fallback, fallback.IsValid()
 }
 
 func parseHeaderIP(raw string) (netip.Addr, bool) {

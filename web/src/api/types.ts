@@ -103,6 +103,7 @@ export type SubscriptionListResponse = Schemas['SubscriptionListResponse'];
 export type CreateSubscriptionRequest = Schemas['CreateSubscriptionRequest'];
 export type PatchSubscriptionRequest = Schemas['PatchSubscriptionRequest'];
 export type SubscriptionFormatsDTO = Schemas['SubscriptionFormatsDTO'];
+export type SubscriptionMirrorPreviewDTO = Schemas['SubscriptionMirrorPreviewDTO'];
 export type SubscriptionPreviewDTO = Schemas['SubscriptionPreviewDTO'];
 
 // Metrics & SSE (7)

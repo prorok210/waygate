@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -1012,4 +1013,102 @@ func TestHandler_FormatXrayClientJSON(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, recDis.Code)
 	assert.NotContains(t, recDis.Body.String(), pInactive.VLESSUUID)
 	assert.NotContains(t, recDis.Body.String(), "198.51.100.10")
+}
+
+func TestHandler_MirrorsHTMLJSONAndProxyPreselection(t *testing.T) {
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	p := sampleActiveProfile(now)
+	p.SubscriptionURL = ""
+	pInactive := sampleActiveProfile(now)
+	pInactive.SubToken = "inactive_mirror_tok_0001"
+	pInactive.Status = StatusDisabled
+
+	prov := &stubProvider{
+		profiles: map[string]*Profile{
+			p.SubToken:         p,
+			pInactive.SubToken: pInactive,
+		},
+	}
+
+	trusted := []netip.Prefix{netip.MustParsePrefix("10.250.0.0/24")}
+	h, err := NewHandler("/sub", prov,
+		WithClock(func() time.Time { return now }),
+		WithBaseURL("https://sub.example.com"),
+		WithMirrorURLs([]string{"https://sub-ru.example.com", "https://sub-backup.example.com"}),
+		WithTrustProxy(true),
+		WithTrustedProxies(trusted),
+	)
+	require.NoError(t, err)
+
+	// 1. HTML via primary host renders primary + mirror switcher, QR panels, and strict CSP.
+	reqPrimary := httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=html", nil)
+	reqPrimary.RemoteAddr = "198.51.100.50:12345"
+	reqPrimary.Host = "sub.example.com"
+	recPrimary := httptest.NewRecorder()
+	h.ServeHTTP(recPrimary, reqPrimary)
+	require.Equal(t, http.StatusOK, recPrimary.Code)
+	assert.Equal(t, HTMLContentSecurityPolicy(), recPrimary.Header().Get("Content-Security-Policy"))
+	body := recPrimary.Body.String()
+	assert.Contains(t, body, `data-initial-mirror-idx="0"`)
+	assert.Contains(t, body, `value="https://sub.example.com/sub/`+p.SubToken+`"`)
+	assert.Contains(t, body, `data-mirror-url="https://sub-ru.example.com/sub/`+p.SubToken+`"`)
+	assert.Contains(t, body, `data-mirror-url="https://sub-backup.example.com/sub/`+p.SubToken+`"`)
+	assert.Contains(t, body, `data-qr-panel="0"`)
+	assert.Contains(t, body, `data-qr-panel="1"`)
+	assert.Contains(t, body, `id="set-default-mirror-btn"`)
+
+	// 2. HTML arriving via trusted RU mirror reverse-proxy pre-selects that mirror (idx=1).
+	reqMirror := httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=html", nil)
+	reqMirror.RemoteAddr = "10.250.0.2:54321"
+	reqMirror.Host = "sub-ru.example.com"
+	reqMirror.Header.Set("X-Forwarded-Proto", "https")
+	recMirror := httptest.NewRecorder()
+	h.ServeHTTP(recMirror, reqMirror)
+	require.Equal(t, http.StatusOK, recMirror.Code)
+	mirrorBody := recMirror.Body.String()
+	assert.Contains(t, mirrorBody, `data-initial-mirror-idx="1"`)
+	assert.Contains(t, mirrorBody, `value="https://sub-ru.example.com/sub/`+p.SubToken+`"`)
+
+	// 3. Spoofed Host not in configured mirrors never becomes active or leaks into HTML.
+	reqSpoof := httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=html", nil)
+	reqSpoof.RemoteAddr = "10.250.0.2:54322"
+	reqSpoof.Host = "evil.example.com"
+	reqSpoof.Header.Set("X-Forwarded-Proto", "https")
+	recSpoof := httptest.NewRecorder()
+	h.ServeHTTP(recSpoof, reqSpoof)
+	require.Equal(t, http.StatusOK, recSpoof.Code)
+	assert.Contains(t, recSpoof.Body.String(), `data-initial-mirror-idx="0"`)
+	assert.NotContains(t, recSpoof.Body.String(), "evil.example.com")
+
+	// 4. ?format=json exposes mirror_urls and mirrors with deep_links for active profile.
+	recJSON := httptest.NewRecorder()
+	h.ServeHTTP(recJSON, httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=json", nil))
+	require.Equal(t, http.StatusOK, recJSON.Code)
+	var payload JSONPayload
+	require.NoError(t, json.Unmarshal(recJSON.Body.Bytes(), &payload))
+	assert.Equal(t, "https://sub.example.com/sub/"+p.SubToken, payload.SubscriptionURL)
+	assert.Equal(t, []string{
+		"https://sub-ru.example.com/sub/" + p.SubToken,
+		"https://sub-backup.example.com/sub/" + p.SubToken,
+	}, payload.MirrorURLs)
+	require.Len(t, payload.Mirrors, 2)
+	assert.Equal(t, "https://sub-ru.example.com/sub/"+p.SubToken, payload.Mirrors[0].URL)
+	assert.NotEmpty(t, payload.Mirrors[0].DeepLinks)
+
+	// 5. Inactive profile omits mirror_urls / mirrors in both HTML and JSON fail-closed.
+	recInactiveHTML := httptest.NewRecorder()
+	h.ServeHTTP(recInactiveHTML, httptest.NewRequest(http.MethodGet, "/sub/"+pInactive.SubToken+"?format=html", nil))
+	require.Equal(t, http.StatusOK, recInactiveHTML.Code)
+	assert.NotContains(t, recInactiveHTML.Body.String(), "sub-ru.example.com")
+	assert.NotContains(t, recInactiveHTML.Body.String(), `class="mirror-bar"`)
+	assert.NotContains(t, recInactiveHTML.Body.String(), `data-mirror-url="`)
+
+	recInactiveJSON := httptest.NewRecorder()
+	h.ServeHTTP(recInactiveJSON, httptest.NewRequest(http.MethodGet, "/sub/"+pInactive.SubToken+"?format=json", nil))
+	require.Equal(t, http.StatusOK, recInactiveJSON.Code)
+	var inactivePayload JSONPayload
+	require.NoError(t, json.Unmarshal(recInactiveJSON.Body.Bytes(), &inactivePayload))
+	assert.Empty(t, inactivePayload.SubscriptionURL)
+	assert.Empty(t, inactivePayload.MirrorURLs)
+	assert.Empty(t, inactivePayload.Mirrors)
 }

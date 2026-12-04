@@ -438,6 +438,7 @@ const coreHandlers = [
         singbox: `${sub.sub_url}?format=singbox`,
         json: `${sub.sub_url}?format=json`,
       },
+      mirrors: [],
     });
   }),
 ];

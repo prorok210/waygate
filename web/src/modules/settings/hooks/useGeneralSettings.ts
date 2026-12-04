@@ -22,6 +22,18 @@ function mapGeneralError(code: GeneralFieldErrorCode, t: ReturnType<typeof useI1
       return t('settings.general.validation.baseUrlOriginOnly');
     case 'baseUrlInvalid':
       return t('settings.general.validation.baseUrlInvalid');
+    case 'mirrorUrlsCount':
+      return t('settings.general.validation.mirrorUrlsCount');
+    case 'mirrorUrlLength':
+      return t('settings.general.validation.mirrorUrlLength');
+    case 'mirrorUrlProtocol':
+      return t('settings.general.validation.mirrorUrlProtocol');
+    case 'mirrorUrlOriginOnly':
+      return t('settings.general.validation.mirrorUrlOriginOnly');
+    case 'mirrorUrlInvalid':
+      return t('settings.general.validation.mirrorUrlInvalid');
+    case 'mirrorUrlDuplicate':
+      return t('settings.general.validation.mirrorUrlDuplicate');
     case 'subPrefix':
       return t('settings.general.validation.subPrefix');
   }
@@ -51,6 +63,7 @@ export function useGeneralSettings(onDirtyChange: (dirty: boolean) => void) {
     (draft.profile_title !== baseline.profile_title ||
       draft.profile_update_hours !== baseline.profile_update_hours ||
       draft.sub_base_url !== baseline.sub_base_url ||
+      draft.sub_mirror_urls !== baseline.sub_mirror_urls ||
       draft.sub_prefix !== baseline.sub_prefix),
   );
 
@@ -69,6 +82,7 @@ export function useGeneralSettings(onDirtyChange: (dirty: boolean) => void) {
     ...settingsMutations.updateGeneral(),
     onSuccess: (updated) => {
       queryClient.setQueryData(settingsKeys.general(), updated);
+      void queryClient.invalidateQueries({ queryKey: ['subscriptions'] });
       setDraft(null);
       setFieldErrors({});
       setApiError(null);

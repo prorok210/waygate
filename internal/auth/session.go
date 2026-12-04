@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -82,8 +83,11 @@ func SanitizeUserAgent(ua string) string {
 type CookieOptions struct {
 	// SecurePolicy is "auto" (default), "always", or "never".
 	SecurePolicy string
-	// TrustProxy enables inspecting X-Forwarded-Proto when RemoteAddr is loopback.
+	// TrustProxy enables inspecting X-Forwarded-Proto when RemoteAddr matches TrustedProxies.
 	TrustProxy bool
+	// TrustedProxies overrides the default loopback CIDR prefixes (127.0.0.0/8, ::1/128)
+	// when non-nil. An explicit non-nil empty slice trusts no proxy peers.
+	TrustedProxies []netip.Prefix
 }
 
 var (
@@ -101,17 +105,18 @@ func HashToken(token string) string {
 }
 
 // IsSecureRequest reports whether the incoming request arrived over HTTPS directly
-// or, when trustProxy is true and RemoteAddr is loopback, via a reverse proxy
+// or, when trustProxy is true and RemoteAddr matches trustedProxies (defaulting to
+// loopback 127.0.0.0/8 and ::1/128 when omitted/nil), via a reverse proxy
 // advertising X-Forwarded-Proto: https. Only the rightmost comma-separated token
 // from the last X-Forwarded-Proto header entry is inspected to prevent client spoofing.
-func IsSecureRequest(r *http.Request, trustProxy bool) bool {
+func IsSecureRequest(r *http.Request, trustProxy bool, trustedProxies ...netip.Prefix) bool {
 	if r == nil {
 		return false
 	}
 	if r.TLS != nil {
 		return true
 	}
-	if !trustProxy || !isLoopbackRemote(r.RemoteAddr) {
+	if !trustProxy || !isTrustedProxyRemote(r.RemoteAddr, trustedProxies) {
 		return false
 	}
 	vals := r.Header.Values("X-Forwarded-Proto")
@@ -136,7 +141,11 @@ func ResolveSecureCookie(r *http.Request, opts CookieOptions) bool {
 	case SecureCookiesNever:
 		return false
 	default:
-		return IsSecureRequest(r, opts.TrustProxy)
+		trustProxy := opts.TrustProxy
+		if opts.TrustedProxies != nil && len(opts.TrustedProxies) == 0 {
+			trustProxy = false
+		}
+		return IsSecureRequest(r, trustProxy, opts.TrustedProxies...)
 	}
 }
 

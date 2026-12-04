@@ -373,6 +373,7 @@ export const MOCK_GENERAL_SETTINGS: GeneralSettingsDTO = {
   profile_update_hours: 12,
   sub_base_url: 'https://sub.example.com',
   sub_base_url_placeholder: false,
+  sub_mirror_urls: [],
   sub_prefix: '/sub',
 };
 

@@ -86,6 +86,7 @@ export interface GeneralFormState {
   profile_title: string;
   profile_update_hours: string;
   sub_base_url: string;
+  sub_mirror_urls: string;
   sub_prefix: string;
 }
 
@@ -93,6 +94,7 @@ export const DEFAULT_GENERAL_FORM: GeneralFormState = {
   profile_title: '',
   profile_update_hours: '12',
   sub_base_url: '',
+  sub_mirror_urls: '',
   sub_prefix: '/sub',
 };
 
@@ -101,6 +103,7 @@ export function toGeneralFormState(dto: GeneralSettingsDTO): GeneralFormState {
     profile_title: dto.profile_title,
     profile_update_hours: String(dto.profile_update_hours),
     sub_base_url: dto.sub_base_url,
+    sub_mirror_urls: (dto.sub_mirror_urls ?? []).join('\n'),
     sub_prefix: dto.sub_prefix,
   };
 }
@@ -112,7 +115,19 @@ export type GeneralFieldErrorCode =
   | 'baseUrlProtocol'
   | 'baseUrlOriginOnly'
   | 'baseUrlInvalid'
+  | 'mirrorUrlsCount'
+  | 'mirrorUrlLength'
+  | 'mirrorUrlProtocol'
+  | 'mirrorUrlOriginOnly'
+  | 'mirrorUrlInvalid'
+  | 'mirrorUrlDuplicate'
   | 'subPrefix';
+
+const MAX_SUB_MIRROR_URLS = 16;
+
+function normalizeOriginForCompare(raw: string): string {
+  return raw.replace(/\/+$/, '').toLowerCase();
+}
 
 export function validateGeneralForm(form: GeneralFormState): {
   errors: Partial<Record<keyof GeneralFormState, GeneralFieldErrorCode>>;
@@ -153,6 +168,55 @@ export function validateGeneralForm(form: GeneralFormState): {
     }
   }
 
+  const mirrorLines = form.sub_mirror_urls
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+
+  const normalizedMirrors: string[] = [];
+  if (mirrorLines.length > MAX_SUB_MIRROR_URLS) {
+    errors.sub_mirror_urls = 'mirrorUrlsCount';
+  } else {
+    const seen = new Set<string>();
+    if (baseUrl.length > 0 && !errors.sub_base_url) {
+      seen.add(normalizeOriginForCompare(baseUrl));
+    }
+    for (const rawMirror of mirrorLines) {
+      if (rawMirror.length > 2048) {
+        errors.sub_mirror_urls = 'mirrorUrlLength';
+        break;
+      }
+      try {
+        const parsed = new URL(rawMirror);
+        if (parsed.protocol !== 'https:') {
+          errors.sub_mirror_urls = 'mirrorUrlProtocol';
+          break;
+        }
+        if (
+          (parsed.pathname && parsed.pathname !== '/') ||
+          parsed.search ||
+          parsed.hash ||
+          parsed.username ||
+          parsed.password
+        ) {
+          errors.sub_mirror_urls = 'mirrorUrlOriginOnly';
+          break;
+        }
+        const canonical = parsed.origin;
+        const key = normalizeOriginForCompare(canonical);
+        if (seen.has(key)) {
+          errors.sub_mirror_urls = 'mirrorUrlDuplicate';
+          break;
+        }
+        seen.add(key);
+        normalizedMirrors.push(canonical);
+      } catch {
+        errors.sub_mirror_urls = 'mirrorUrlInvalid';
+        break;
+      }
+    }
+  }
+
   const prefix = form.sub_prefix.trim();
   if (prefix.length < 1 || prefix.length > 128 || hasAsciiControlChars(prefix) || /\s/.test(prefix)) {
     errors.sub_prefix = 'subPrefix';
@@ -168,6 +232,7 @@ export function validateGeneralForm(form: GeneralFormState): {
       profile_title: title,
       profile_update_hours: parsedHours,
       sub_base_url: baseUrl,
+      sub_mirror_urls: normalizedMirrors,
       sub_prefix: prefix,
     },
   };

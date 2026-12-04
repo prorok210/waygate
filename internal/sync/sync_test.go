@@ -4737,14 +4737,16 @@ func TestThreeEntityModelAndDynamicSubProvider(t *testing.T) {
 
 	// Empty dynamic SubPrefix preserves static fallback prefix instead of emitting prefix-less URLs.
 	subProvFallback, err := NewSubProvider(SubProviderConfig{
-		Store:      st,
-		SubBaseURL: "https://sub-static.example.com",
-		SubPrefix:  "/sub",
-		Clock:      clock,
+		Store:         st,
+		SubBaseURL:    "https://sub-static.example.com",
+		SubMirrorURLs: []string{"https://sub-ru-static.example.com/"},
+		SubPrefix:     "/sub",
+		Clock:         clock,
 		GeneralSettingsFunc: func() GeneralSettings {
 			return GeneralSettings{
-				SubBaseURL: "https://sub-dyn.example.com",
-				SubPrefix:  "",
+				SubBaseURL:    "https://sub-dyn.example.com",
+				SubMirrorURLs: []string{"https://sub-ru.example.com/", "https://sub-backup.example.com"},
+				SubPrefix:     "",
 			}
 		},
 	})
@@ -4752,6 +4754,16 @@ func TestThreeEntityModelAndDynamicSubProvider(t *testing.T) {
 	profFallback, err := subProvFallback.GetProfileByToken(ctx, subPhone.SubToken)
 	require.NoError(t, err)
 	assert.Equal(t, "https://sub-dyn.example.com/sub/"+subPhone.SubToken, profFallback.SubscriptionURL)
+	assert.Equal(t, []string{
+		"https://sub-ru.example.com/sub/" + subPhone.SubToken,
+		"https://sub-backup.example.com/sub/" + subPhone.SubToken,
+	}, profFallback.MirrorURLs)
+
+	// Duplicate mirror URL or duplicate of SubBaseURL rejected fail-closed.
+	_, err = NormalizeSubMirrorURLs([]string{"https://sub.example.com"}, "https://sub.example.com")
+	require.ErrorIs(t, err, ErrInvalidConfig)
+	_, err = NormalizeSubMirrorURLs([]string{"https://m.example.com", "https://M.example.com/"}, "https://sub.example.com")
+	require.ErrorIs(t, err, ErrInvalidConfig)
 }
 
 func TestIsLiveClientInboundTag(t *testing.T) {

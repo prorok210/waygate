@@ -63,6 +63,7 @@ describe('SettingsPage (S17)', () => {
           profile_update_hours: 12,
           sub_base_url: '',
           sub_base_url_placeholder: false,
+          sub_mirror_urls: [],
           sub_prefix: '/sub',
         });
       }
@@ -130,6 +131,7 @@ describe('SettingsPage (S17)', () => {
           profile_update_hours: 12,
           sub_base_url: 'https://placeholder.example.com',
           sub_base_url_placeholder: true,
+          sub_mirror_urls: [],
           sub_prefix: '/sub',
         });
       }
@@ -139,6 +141,7 @@ describe('SettingsPage (S17)', () => {
           profile_update_hours: 24,
           sub_base_url: 'https://sub.example.com',
           sub_base_url_placeholder: false,
+          sub_mirror_urls: ['https://sub-ru.example.com'],
           sub_prefix: '/edge-sub',
         });
       }
@@ -165,6 +168,7 @@ describe('SettingsPage (S17)', () => {
     await user.type(screen.getByLabelText(/Subscription Base URL/i), 'https://sub.example.com');
     await user.clear(screen.getByLabelText(/Subscription Path Prefix/i));
     await user.type(screen.getByLabelText(/Subscription Path Prefix/i), '/edge-sub');
+    await user.type(screen.getByLabelText(/Subscription Mirror URLs/i), 'https://sub-ru.example.com');
 
     await user.click(screen.getByRole('button', { name: 'Save General Settings' }));
 
@@ -177,11 +181,53 @@ describe('SettingsPage (S17)', () => {
             profile_title: 'Waygate Edge',
             profile_update_hours: 24,
             sub_base_url: 'https://sub.example.com',
+            sub_mirror_urls: ['https://sub-ru.example.com'],
             sub_prefix: '/edge-sub',
           }),
         }),
       );
     });
+  });
+
+  it('validates sub_mirror_urls for https origin, path, and duplicates before API submission', async () => {
+    const user = userEvent.setup();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/api/v1/settings/general')) {
+        return jsonResponse({
+          profile_title: 'Waygate VPN',
+          profile_update_hours: 12,
+          sub_base_url: 'https://sub.example.com',
+          sub_base_url_placeholder: false,
+          sub_mirror_urls: [],
+          sub_prefix: '/sub',
+        });
+      }
+      return jsonResponse({});
+    });
+
+    renderSettingsPage('/settings?tab=general');
+
+    const mirrorsInput = await screen.findByLabelText(/Subscription Mirror URLs/i);
+    await user.type(mirrorsInput, 'http://insecure.example.com');
+    await user.click(screen.getByRole('button', { name: 'Save General Settings' }));
+    expect(await screen.findByText(/Every mirror URL must use https:\/\//i)).toBeInTheDocument();
+
+    await user.clear(mirrorsInput);
+    await user.type(mirrorsInput, 'https://sub-ru.example.com/extra');
+    await user.click(screen.getByRole('button', { name: 'Save General Settings' }));
+    expect(await screen.findByText(/must contain only scheme and host/i)).toBeInTheDocument();
+
+    await user.clear(mirrorsInput);
+    await user.type(mirrorsInput, 'https://sub.example.com');
+    await user.click(screen.getByRole('button', { name: 'Save General Settings' }));
+    expect(await screen.findByText(/must not duplicate the primary base URL/i)).toBeInTheDocument();
+
+    expect(
+      fetchSpy.mock.calls.some(
+        ([url, init]) => String(url).endsWith('/api/v1/settings/general') && init?.method === 'PUT',
+      ),
+    ).toBe(false);
   });
 
   it('enforces 256 KiB byte budget on all three core templates including xray_json_template before API call', async () => {
@@ -459,6 +505,7 @@ describe('SettingsPage (S17)', () => {
           profile_update_hours: 12,
           sub_base_url: '',
           sub_base_url_placeholder: false,
+          sub_mirror_urls: [],
           sub_prefix: '/sub',
         });
       }

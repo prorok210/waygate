@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -50,9 +51,16 @@ const (
 	MaxSecurityWebhookRateLimitPerMin = 600
 	MinSecurityWebhookSecretBytes     = 16
 	MaxSecurityWebhookSecretBytes     = 512
+	MaxSubMirrorURLs                  = 16
+	MaxTrustedProxies                 = 64
 
 	redactedValue = "[REDACTED]"
 )
+
+// DefaultTrustedProxies returns the safe default trusted proxy CIDR list (loopback only).
+func DefaultTrustedProxies() []string {
+	return []string{"127.0.0.0/8", "::1/128"}
+}
 
 // TelegramConfig holds Telegram bot alert and read-only command settings.
 // The loaded bot token is stored unexported and is strictly omitted from JSON,
@@ -202,11 +210,12 @@ type Config struct {
 	AdminListen string `json:"admin_listen"`
 	SubListen   string `json:"sub_listen"`
 
-	SubBaseURL          string `json:"sub_base_url"`
-	SubPrefix           string `json:"sub_prefix"`
-	ProfileTitle        string `json:"profile_title"`
-	ProfileUpdateHours  int    `json:"profile_update_hours"`
-	SubPageTemplateFile string `json:"sub_page_template_file"`
+	SubBaseURL          string   `json:"sub_base_url"`
+	SubMirrorURLs       []string `json:"sub_mirror_urls"`
+	SubPrefix           string   `json:"sub_prefix"`
+	ProfileTitle        string   `json:"profile_title"`
+	ProfileUpdateHours  int      `json:"profile_update_hours"`
+	SubPageTemplateFile string   `json:"sub_page_template_file"`
 
 	MetricsIntervalSec   int    `json:"metrics_interval_sec"`
 	MetricsRetentionDays int    `json:"metrics_retention_days"`
@@ -214,9 +223,10 @@ type Config struct {
 	AgentTimeoutSec      int    `json:"agent_timeout_sec"`
 	ProbeURL             string `json:"probe_url"`
 
-	SessionTTLHours  int    `json:"session_ttl_hours"`
-	SecureCookies    string `json:"secure_cookies"`
-	TrustProxyClient bool   `json:"trust_proxy_client"`
+	SessionTTLHours  int      `json:"session_ttl_hours"`
+	SecureCookies    string   `json:"secure_cookies"`
+	TrustProxyClient bool     `json:"trust_proxy_client"`
+	TrustedProxies   []string `json:"trusted_proxies"`
 
 	Telegram        TelegramConfig        `json:"telegram"`
 	SecurityWebhook SecurityWebhookConfig `json:"security_webhook"`
@@ -241,6 +251,7 @@ func Default() Config {
 		SessionTTLHours:      DefaultSessionTTLHours,
 		SecureCookies:        DefaultSecureCookies,
 		TrustProxyClient:     false,
+		TrustedProxies:       DefaultTrustedProxies(),
 		Telegram: TelegramConfig{
 			APIBaseURL: DefaultTelegramAPIBaseURL,
 		},
@@ -356,7 +367,18 @@ func (c *Config) validateSubscriptionAndProfile() error {
 		if err := validatePublicHTTPSOrigin(c.SubBaseURL); err != nil {
 			return fmt.Errorf("sub_base_url: %w", err)
 		}
-		c.SubBaseURL = strings.TrimRight(c.SubBaseURL, "/")
+		normBase, err := sub.ValidateBaseURL(c.SubBaseURL)
+		if err != nil {
+			return fmt.Errorf("sub_base_url: %w: %w", ErrInvalidConfig, err)
+		}
+		c.SubBaseURL = normBase
+	}
+	if len(c.SubMirrorURLs) > 0 {
+		mirrors, err := validateSubMirrorURLs(c.SubMirrorURLs, c.SubBaseURL)
+		if err != nil {
+			return err
+		}
+		c.SubMirrorURLs = mirrors
 	}
 	if c.SubPrefix != "" {
 		if err := validateSubPrefix(c.SubPrefix); err != nil {
@@ -430,10 +452,21 @@ func (c *Config) validateAuth() error {
 	c.SecureCookies = strings.ToLower(strings.TrimSpace(c.SecureCookies))
 	switch c.SecureCookies {
 	case "auto", "always", "never":
-		return nil
 	default:
 		return fmt.Errorf("%w: secure_cookies must be auto, always, or never", ErrInvalidConfig)
 	}
+	if _, err := ParseTrustedProxies(c.TrustedProxies); err != nil {
+		return err
+	}
+	return nil
+}
+
+// ParsedTrustedProxies parses Config.TrustedProxies into canonical masked netip.Prefix entries.
+func (c *Config) ParsedTrustedProxies() ([]netip.Prefix, error) {
+	if c == nil {
+		return nil, nil
+	}
+	return ParseTrustedProxies(c.TrustedProxies)
 }
 
 func (c *Config) validateTelegram() error {
@@ -521,13 +554,13 @@ func (c Config) String() string {
 		subPrefixDisplay = redactedValue
 	}
 	return fmt.Sprintf(
-		"Config{DataDir:%q, DBPath:%q, MasterKeyPath:%q, PKIDir:%q, ProvidersDir:%q, AdminListen:%q, SubListen:%q, SubBaseURL:%q, SubPrefix:%q, ProfileTitle:%q, ProfileUpdateHours:%d, SubPageTemplateFile:%q, MetricsIntervalSec:%d, MetricsRetentionDays:%d, IPCheckIntervalSec:%d, AgentTimeoutSec:%d, ProbeURL:%q, SessionTTLHours:%d, SecureCookies:%q, TrustProxyClient:%t, Telegram:%s, SecurityWebhook:%s}",
+		"Config{DataDir:%q, DBPath:%q, MasterKeyPath:%q, PKIDir:%q, ProvidersDir:%q, AdminListen:%q, SubListen:%q, SubBaseURL:%q, SubMirrorURLs:%q, SubPrefix:%q, ProfileTitle:%q, ProfileUpdateHours:%d, SubPageTemplateFile:%q, MetricsIntervalSec:%d, MetricsRetentionDays:%d, IPCheckIntervalSec:%d, AgentTimeoutSec:%d, ProbeURL:%q, SessionTTLHours:%d, SecureCookies:%q, TrustProxyClient:%t, TrustedProxies:%q, Telegram:%s, SecurityWebhook:%s}",
 		c.DataDir, c.DBPath, c.MasterKeyPath, c.PKIDir, c.ProvidersDir,
-		c.AdminListen, c.SubListen, c.SubBaseURL, subPrefixDisplay,
+		c.AdminListen, c.SubListen, c.SubBaseURL, c.SubMirrorURLs, subPrefixDisplay,
 		c.ProfileTitle, c.ProfileUpdateHours, c.SubPageTemplateFile,
 		c.MetricsIntervalSec, c.MetricsRetentionDays, c.IPCheckIntervalSec,
 		c.AgentTimeoutSec, c.ProbeURL,
-		c.SessionTTLHours, c.SecureCookies, c.TrustProxyClient,
+		c.SessionTTLHours, c.SecureCookies, c.TrustProxyClient, c.TrustedProxies,
 		c.Telegram.String(), c.SecurityWebhook.String(),
 	)
 }
@@ -549,6 +582,7 @@ func (c Config) LogValue() slog.Value {
 		slog.String("admin_listen", c.AdminListen),
 		slog.String("sub_listen", c.SubListen),
 		slog.String("sub_base_url", c.SubBaseURL),
+		slog.Any("sub_mirror_urls", c.SubMirrorURLs),
 		slog.String("sub_prefix", subPrefixDisplay),
 		slog.String("sub_page_template_file", c.SubPageTemplateFile),
 		slog.Int("metrics_interval_sec", c.MetricsIntervalSec),
@@ -559,6 +593,7 @@ func (c Config) LogValue() slog.Value {
 		slog.Int("session_ttl_hours", c.SessionTTLHours),
 		slog.String("secure_cookies", c.SecureCookies),
 		slog.Bool("trust_proxy_client", c.TrustProxyClient),
+		slog.Any("trusted_proxies", c.TrustedProxies),
 		slog.Any("telegram", c.Telegram),
 		slog.Any("security_webhook", c.SecurityWebhook),
 	)
@@ -612,6 +647,7 @@ type rawConfig struct {
 	AdminListen          *string                   `json:"admin_listen"`
 	SubListen            *string                   `json:"sub_listen"`
 	SubBaseURL           *string                   `json:"sub_base_url"`
+	SubMirrorURLs        *[]string                 `json:"sub_mirror_urls"`
 	SubPrefix            *string                   `json:"sub_prefix"`
 	ProfileTitle         *string                   `json:"profile_title"`
 	ProfileUpdateHours   *int                      `json:"profile_update_hours"`
@@ -624,6 +660,7 @@ type rawConfig struct {
 	SessionTTLHours      *int                      `json:"session_ttl_hours"`
 	SecureCookies        *string                   `json:"secure_cookies"`
 	TrustProxyClient     *bool                     `json:"trust_proxy_client"`
+	TrustedProxies       *[]string                 `json:"trusted_proxies"`
 	Telegram             *rawTelegramConfig        `json:"telegram"`
 	SecurityWebhook      *rawSecurityWebhookConfig `json:"security_webhook"`
 }
@@ -655,6 +692,20 @@ func applyEnvOverrides(raw *rawConfig, lookup func(string) (string, bool)) error
 	}
 	if err := applyBoolEnvOverride("WAYGATE_TRUST_PROXY_CLIENT", &raw.TrustProxyClient, lookup); err != nil {
 		return err
+	}
+	if v, ok := lookup("WAYGATE_SUB_MIRROR_URLS"); ok {
+		urls, err := parseStringCSVList(v, "sub_mirror_urls")
+		if err != nil {
+			return fmt.Errorf("%w: invalid WAYGATE_SUB_MIRROR_URLS: %w", ErrInvalidConfig, err)
+		}
+		raw.SubMirrorURLs = &urls
+	}
+	if v, ok := lookup("WAYGATE_TRUSTED_PROXIES"); ok {
+		cidrs, err := parseStringCSVList(v, "CIDR")
+		if err != nil {
+			return fmt.Errorf("%w: invalid WAYGATE_TRUSTED_PROXIES: %w", ErrInvalidConfig, err)
+		}
+		raw.TrustedProxies = &cidrs
 	}
 	if err := applyTelegramEnvOverrides(raw, lookup); err != nil {
 		return err
@@ -813,6 +864,23 @@ func parseChatIDList(raw string) ([]int64, error) {
 	return ids, nil
 }
 
+func parseStringCSVList(raw, label string) ([]string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return []string{}, nil
+	}
+	parts := strings.Split(trimmed, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		s := strings.TrimSpace(p)
+		if s == "" {
+			return nil, fmt.Errorf("empty %s entry", label)
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
 func applyOpt[T any](dst *T, src *T) {
 	if src != nil {
 		*dst = *src
@@ -836,6 +904,9 @@ func materializeConfig(raw rawConfig) Config {
 	applyOpt(&cfg.AdminListen, raw.AdminListen)
 	applyOpt(&cfg.SubListen, raw.SubListen)
 	applyOpt(&cfg.SubBaseURL, raw.SubBaseURL)
+	if raw.SubMirrorURLs != nil {
+		cfg.SubMirrorURLs = append([]string{}, (*raw.SubMirrorURLs)...)
+	}
 	applyOpt(&cfg.SubPrefix, raw.SubPrefix)
 	applyOpt(&cfg.ProfileTitle, raw.ProfileTitle)
 	applyOpt(&cfg.ProfileUpdateHours, raw.ProfileUpdateHours)
@@ -848,6 +919,9 @@ func materializeConfig(raw rawConfig) Config {
 	applyOpt(&cfg.SessionTTLHours, raw.SessionTTLHours)
 	applyOpt(&cfg.SecureCookies, raw.SecureCookies)
 	applyOpt(&cfg.TrustProxyClient, raw.TrustProxyClient)
+	if raw.TrustedProxies != nil {
+		cfg.TrustedProxies = append([]string{}, (*raw.TrustedProxies)...)
+	}
 
 	if raw.Telegram != nil {
 		applyTelegramRaw(&cfg.Telegram, raw.Telegram)

@@ -90,6 +90,7 @@ func (s *Server) routeSettingsGeneral(w http.ResponseWriter, r *http.Request) {
 			"profile_update_hours":     dto.ProfileUpdateHours,
 			"sub_base_url":             dto.SubBaseURL,
 			"sub_base_url_placeholder": dto.SubBaseURLPlaceholder,
+			"sub_mirror_urls":          dto.SubMirrorURLs,
 			"sub_prefix_configured":    dto.SubPrefix != "",
 		})
 		writeJSON(w, http.StatusOK, dto)

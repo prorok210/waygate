@@ -74,9 +74,15 @@ progress{width:100%;height:10px;margin-top:10px;accent-color:var(--accent)}
 .qr-card{display:grid;justify-items:center;gap:8px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
 .qr-card svg{display:block;width:132px;height:132px;background:#ffffff;padding:8px;border-radius:8px}
 .qr-card-label{font-size:0.82rem;font-weight:600;color:var(--text)}
+.mirror-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:14px}
+.mirror-btn{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--muted);font-size:0.82rem;font-weight:600;cursor:pointer}
+.mirror-btn:hover{border-color:var(--accent);color:var(--text)}
+.mirror-btn.is-active{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}
+.mirror-btn .mirror-host{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.78rem;font-weight:500;opacity:0.9}
+.qr-box[hidden],.btn-grid[hidden],.qr-grid[hidden]{display:none}
 `
 
-const htmlPageJS = `(function(){var root=document.documentElement;var themeBtn=document.getElementById("theme-toggle-btn");var langBtn=document.getElementById("lang-toggle-btn");var copyBtn=document.getElementById("copy-sub-btn");var subInp=document.getElementById("sub-url-input");function safeGet(k){try{return localStorage.getItem(k);}catch(e){return null;}}function safeSet(k,v){try{localStorage.setItem(k,v);}catch(e){}}function currentTheme(){var t=root.getAttribute("data-theme")||"system";if(t==="dark"||t==="light"){return t;}if(window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches){return "dark";}return "light";}function applyTheme(t){root.setAttribute("data-theme",t);if(!themeBtn){return;}var eff=currentTheme();var lang=root.getAttribute("lang")||"en";if(eff==="dark"){themeBtn.textContent=lang==="ru"?"Светлая тема":"Light theme";}else{themeBtn.textContent=lang==="ru"?"Тёмная тема":"Dark theme";}}function applyLang(lang){if(lang!=="ru"&&lang!=="en"){lang="en";}root.setAttribute("lang",lang);var nodes=document.querySelectorAll("[data-en][data-ru]");for(var i=0;i<nodes.length;i++){nodes[i].textContent=nodes[i].getAttribute("data-"+lang);}if(langBtn){langBtn.textContent=lang==="ru"?"EN / RU":"EN / RU";}applyTheme(root.getAttribute("data-theme")||"system");}var savedTheme=safeGet("wg_sub_theme");if(savedTheme==="dark"||savedTheme==="light"||savedTheme==="system"){applyTheme(savedTheme);}else{applyTheme(root.getAttribute("data-theme")||"system");}var savedLang=safeGet("wg_sub_lang");if(savedLang==="en"||savedLang==="ru"){applyLang(savedLang);}if(themeBtn){themeBtn.addEventListener("click",function(){var next=currentTheme()==="dark"?"light":"dark";safeSet("wg_sub_theme",next);applyTheme(next);});}if(langBtn){langBtn.addEventListener("click",function(){var cur=root.getAttribute("lang")==="ru"?"ru":"en";var next=cur==="ru"?"en":"ru";safeSet("wg_sub_lang",next);applyLang(next);});}if(copyBtn&&subInp){copyBtn.addEventListener("click",function(){var text=subInp.value;function mark(){var lang=root.getAttribute("lang")==="ru"?"ru":"en";copyBtn.textContent=lang==="ru"?"Скопировано":"Copied";setTimeout(function(){var cur=root.getAttribute("lang")==="ru"?"ru":"en";copyBtn.textContent=cur==="ru"?"Копировать":"Copy URL";},1800);}if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(mark,fallback);}else{fallback();}function fallback(){subInp.focus();subInp.select();try{document.execCommand("copy");mark();}catch(e){}}});}var tabs=document.querySelectorAll(".os-tab");var panels=document.querySelectorAll(".os-panel");if(tabs.length&&panels.length){function selectOS(os){for(var i=0;i<tabs.length;i++){var active=tabs[i].getAttribute("data-os")===os;tabs[i].classList.toggle("is-active",active);tabs[i].setAttribute("aria-selected",active?"true":"false");}for(var j=0;j<panels.length;j++){panels[j].hidden=panels[j].getAttribute("data-os-panel")!==os;}}var ua=(navigator.userAgent||"").toLowerCase();var detected="ios";if(ua.indexOf("android")>=0){detected="android";}else if(ua.indexOf("iphone")>=0||ua.indexOf("ipad")>=0||ua.indexOf("ipod")>=0){detected="ios";}else if(ua.indexOf("mac")>=0){detected="macos";}else if(ua.indexOf("win")>=0){detected="windows";}else if(ua.indexOf("linux")>=0){detected="linux";}selectOS(detected);for(var k=0;k<tabs.length;k++){tabs[k].addEventListener("click",function(){selectOS(this.getAttribute("data-os"));});}}})();`
+const htmlPageJS = `(function(){var root=document.documentElement;var themeBtn=document.getElementById("theme-toggle-btn");var langBtn=document.getElementById("lang-toggle-btn");var copyBtn=document.getElementById("copy-sub-btn");var subInp=document.getElementById("sub-url-input");var mirrorBtns=document.querySelectorAll(".mirror-btn");var defMirrorBtn=document.getElementById("set-default-mirror-btn");var activeMirrorIdx="0";function safeGet(k){try{return localStorage.getItem(k);}catch(e){return null;}}function safeSet(k,v){try{localStorage.setItem(k,v);}catch(e){}}function currentTheme(){var t=root.getAttribute("data-theme")||"system";if(t==="dark"||t==="light"){return t;}if(window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches){return "dark";}return "light";}function applyTheme(t){root.setAttribute("data-theme",t);if(!themeBtn){return;}var eff=currentTheme();var lang=root.getAttribute("lang")||"en";if(eff==="dark"){themeBtn.textContent=lang==="ru"?"Светлая тема":"Light theme";}else{themeBtn.textContent=lang==="ru"?"Тёмная тема":"Dark theme";}}function updateDefaultMirrorLabel(){if(!defMirrorBtn||!mirrorBtns.length){return;}var savedHost=safeGet("wg_sub_mirror_host")||"";var curHost="";for(var i=0;i<mirrorBtns.length;i++){if(mirrorBtns[i].getAttribute("data-mirror-idx")===activeMirrorIdx){curHost=mirrorBtns[i].getAttribute("data-mirror-host")||"";break;}}var lang=root.getAttribute("lang")==="ru"?"ru":"en";var isDef=savedHost!==""&&savedHost===curHost;defMirrorBtn.textContent=isDef?(lang==="ru"?"По умолчанию ✓":"Default ✓"):(lang==="ru"?"Сделать по умолчанию":"Set as default");}function applyLang(lang){if(lang!=="ru"&&lang!=="en"){lang="en";}root.setAttribute("lang",lang);var nodes=document.querySelectorAll("[data-en][data-ru]");for(var i=0;i<nodes.length;i++){nodes[i].textContent=nodes[i].getAttribute("data-"+lang);}if(langBtn){langBtn.textContent="EN / RU";}applyTheme(root.getAttribute("data-theme")||"system");updateDefaultMirrorLabel();}var savedTheme=safeGet("wg_sub_theme");if(savedTheme==="dark"||savedTheme==="light"||savedTheme==="system"){applyTheme(savedTheme);}else{applyTheme(root.getAttribute("data-theme")||"system");}var savedLang=safeGet("wg_sub_lang");if(savedLang==="en"||savedLang==="ru"){applyLang(savedLang);}if(themeBtn){themeBtn.addEventListener("click",function(){var next=currentTheme()==="dark"?"light":"dark";safeSet("wg_sub_theme",next);applyTheme(next);});}if(langBtn){langBtn.addEventListener("click",function(){var cur=root.getAttribute("lang")==="ru"?"ru":"en";var next=cur==="ru"?"en":"ru";safeSet("wg_sub_lang",next);applyLang(next);});}if(mirrorBtns.length){function selectMirror(idx){activeMirrorIdx=String(idx);var chosenUrl="";for(var i=0;i<mirrorBtns.length;i++){var active=mirrorBtns[i].getAttribute("data-mirror-idx")===activeMirrorIdx;mirrorBtns[i].classList.toggle("is-active",active);mirrorBtns[i].setAttribute("aria-pressed",active?"true":"false");if(active){chosenUrl=mirrorBtns[i].getAttribute("data-mirror-url")||"";}}if(subInp&&chosenUrl){subInp.value=chosenUrl;}var qrPanels=document.querySelectorAll("[data-qr-panel]");for(var q=0;q<qrPanels.length;q++){qrPanels[q].hidden=qrPanels[q].getAttribute("data-qr-panel")!==activeMirrorIdx;}var dlPanels=document.querySelectorAll("[data-deeplinks-panel]");for(var d=0;d<dlPanels.length;d++){dlPanels[d].hidden=dlPanels[d].getAttribute("data-deeplinks-panel")!==activeMirrorIdx;}var fqPanels=document.querySelectorAll("[data-format-qrs-panel]");for(var f=0;f<fqPanels.length;f++){fqPanels[f].hidden=fqPanels[f].getAttribute("data-format-qrs-panel")!==activeMirrorIdx;}updateDefaultMirrorLabel();}var mirrorBar=document.querySelector(".mirror-bar");var initIdx=(mirrorBar&&mirrorBar.getAttribute("data-initial-mirror-idx"))||"0";var savedMirrorHost=safeGet("wg_sub_mirror_host");if(savedMirrorHost){for(var m=0;m<mirrorBtns.length;m++){if(mirrorBtns[m].getAttribute("data-mirror-host")===savedMirrorHost){initIdx=mirrorBtns[m].getAttribute("data-mirror-idx")||initIdx;break;}}}selectMirror(initIdx);for(var mb=0;mb<mirrorBtns.length;mb++){mirrorBtns[mb].addEventListener("click",function(){selectMirror(this.getAttribute("data-mirror-idx")||"0");});}if(defMirrorBtn){defMirrorBtn.addEventListener("click",function(){for(var i=0;i<mirrorBtns.length;i++){if(mirrorBtns[i].getAttribute("data-mirror-idx")===activeMirrorIdx){safeSet("wg_sub_mirror_host",mirrorBtns[i].getAttribute("data-mirror-host")||"");break;}}updateDefaultMirrorLabel();});}}if(copyBtn&&subInp){copyBtn.addEventListener("click",function(){var text=subInp.value;function mark(){var lang=root.getAttribute("lang")==="ru"?"ru":"en";copyBtn.textContent=lang==="ru"?"Скопировано":"Copied";setTimeout(function(){var cur=root.getAttribute("lang")==="ru"?"ru":"en";copyBtn.textContent=cur==="ru"?"Копировать":"Copy URL";},1800);}if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(mark,fallback);}else{fallback();}function fallback(){subInp.focus();subInp.select();try{document.execCommand("copy");mark();}catch(e){}}});}var tabs=document.querySelectorAll(".os-tab");var panels=document.querySelectorAll(".os-panel");if(tabs.length&&panels.length){function selectOS(os){for(var i=0;i<tabs.length;i++){var active=tabs[i].getAttribute("data-os")===os;tabs[i].classList.toggle("is-active",active);tabs[i].setAttribute("aria-selected",active?"true":"false");}for(var j=0;j<panels.length;j++){panels[j].hidden=panels[j].getAttribute("data-os-panel")!==os;}}var ua=(navigator.userAgent||"").toLowerCase();var detected="ios";if(ua.indexOf("android")>=0){detected="android";}else if(ua.indexOf("iphone")>=0||ua.indexOf("ipad")>=0||ua.indexOf("ipod")>=0){detected="ios";}else if(ua.indexOf("mac")>=0){detected="macos";}else if(ua.indexOf("win")>=0){detected="windows";}else if(ua.indexOf("linux")>=0){detected="linux";}selectOS(detected);for(var k=0;k<tabs.length;k++){tabs[k].addEventListener("click",function(){selectOS(this.getAttribute("data-os"));});}}})();`
 
 const htmlPageTemplate = `<!DOCTYPE html>
 <html lang="{{.Lang}}" data-theme="{{.Theme}}">
@@ -144,16 +150,45 @@ const htmlPageTemplate = `<!DOCTYPE html>
   {{- if .SubscriptionURL}}
   <section class="card">
     <h2 data-en="Subscription Link" data-ru="Ссылка подписки">{{if eq .Lang "ru"}}Ссылка подписки{{else}}Subscription Link{{end}}</h2>
+    {{- if .HasMirrors}}
+    <div class="mirror-bar" role="group" aria-label="Subscription mirrors" data-initial-mirror-idx="{{.InitialSourceIdx}}">
+      {{- range .SourceOptions}}
+      <button class="mirror-btn{{if eq .Index $.InitialSourceIdx}} is-active{{end}}" type="button" data-mirror-idx="{{.Index}}" data-mirror-url="{{.URL}}" data-mirror-host="{{.Host}}" aria-pressed="{{if eq .Index $.InitialSourceIdx}}true{{else}}false{{end}}"><span data-en="{{.LabelEN}}" data-ru="{{.LabelRU}}">{{.Label}}</span><span class="mirror-host">{{.Host}}</span></button>
+      {{- end}}
+      <button id="set-default-mirror-btn" class="btn btn-sm" type="button" data-en="Set as default" data-ru="Сделать по умолчанию">{{if eq .Lang "ru"}}Сделать по умолчанию{{else}}Set as default{{end}}</button>
+    </div>
+    {{- end}}
     <div class="sub-grid">
-      {{- if .QRSVG}}
+      {{- if .HasMirrors}}
+      <div>
+        {{- range .SourceOptions}}
+        {{- if .QRSVG}}
+        <div class="qr-box" data-qr-panel="{{.Index}}"{{if ne .Index $.InitialSourceIdx}} hidden{{end}}>{{.QRSVG}}</div>
+        {{- end}}
+        {{- end}}
+      </div>
+      {{- else if .QRSVG}}
       <div class="qr-box">{{.QRSVG}}</div>
       {{- end}}
       <div class="sub-actions">
         <div class="copy-row">
-          <input id="sub-url-input" class="url-input" type="text" readonly value="{{.SubscriptionURL}}" aria-label="Subscription URL">
+          <input id="sub-url-input" class="url-input" type="text" readonly value="{{.InitialSubURL}}" aria-label="Subscription URL">
           <button id="copy-sub-btn" class="btn btn-primary" type="button" data-en="Copy URL" data-ru="Копировать">{{if eq .Lang "ru"}}Копировать{{else}}Copy URL{{end}}</button>
         </div>
+        {{- if .HasMirrors}}
         {{- if .DeepLinks}}
+        <div>
+          <div class="stat-label" data-en="Open in App" data-ru="Открыть в приложении">{{if eq .Lang "ru"}}Открыть в приложении{{else}}Open in App{{end}}</div>
+          {{- range .SourceOptions}}
+          <div class="btn-grid" data-deeplinks-panel="{{.Index}}"{{if ne .Index $.InitialSourceIdx}} hidden{{end}}>
+            {{- range .DeepLinks}}
+            <a class="btn" href="{{.URL}}">{{.Name}}</a>
+            {{- end}}
+          </div>
+          {{- end}}
+        </div>
+        {{- end}}
+        {{- else if .DeepLinks}}
         <div>
           <div class="stat-label" data-en="Open in App" data-ru="Открыть в приложении">{{if eq .Lang "ru"}}Открыть в приложении{{else}}Open in App{{end}}</div>
           <div class="btn-grid">
@@ -211,6 +246,18 @@ const htmlPageTemplate = `<!DOCTYPE html>
     {{- if .FormatQRs}}
     <details class="qr-formats">
       <summary data-en="Format QR Codes" data-ru="QR-коды форматов">{{if eq .Lang "ru"}}QR-коды форматов{{else}}Format QR Codes{{end}}</summary>
+      {{- if .HasMirrors}}
+      {{- range .SourceOptions}}
+      <div class="qr-grid" data-format-qrs-panel="{{.Index}}"{{if ne .Index $.InitialSourceIdx}} hidden{{end}}>
+        {{- range .FormatQRs}}
+        <div class="qr-card" data-qr-format="{{.ID}}">
+          {{.QRSVG}}
+          <span class="qr-card-label">{{.Label}}</span>
+        </div>
+        {{- end}}
+      </div>
+      {{- end}}
+      {{- else}}
       <div class="qr-grid">
         {{- range .FormatQRs}}
         <div class="qr-card" data-qr-format="{{.ID}}">
@@ -219,6 +266,7 @@ const htmlPageTemplate = `<!DOCTYPE html>
         </div>
         {{- end}}
       </div>
+      {{- end}}
     </details>
     {{- end}}
     {{- if .HasXHTTP}}
@@ -302,6 +350,19 @@ type htmlOSTab struct {
 	Step3RU string
 }
 
+type htmlSourceOption struct {
+	Index     int
+	IsPrimary bool
+	LabelEN   string
+	LabelRU   string
+	Label     string
+	Host      string
+	URL       string
+	QRSVG     template.HTML
+	DeepLinks []HTMLDeepLink
+	FormatQRs []HTMLFormatQR
+}
+
 type defaultHTMLViewData struct {
 	HTMLTemplateData
 	StatusLabel      string
@@ -315,6 +376,10 @@ type defaultHTMLViewData struct {
 	ExpirySummaryRU  string
 	InactiveNoticeEN string
 	InactiveNoticeRU string
+	SourceOptions    []htmlSourceOption
+	InitialSourceIdx int
+	InitialSubURL    string
+	HasMirrors       bool
 	OSTabs           []htmlOSTab
 	CSS              template.CSS
 	JS               template.JS
@@ -361,7 +426,7 @@ func RenderHTMLWithCSP(p *Profile, now time.Time, acceptLanguage string) (string
 		return renderCustomHTML(pageCfg.CustomTemplateHTML, data)
 	}
 
-	view := buildDefaultHTMLViewData(data, pageCfg, p.ExpireAt)
+	view := buildDefaultHTMLViewData(data, pageCfg, p.ExpireAt, p.ActiveSubscriptionURL)
 	var buf bytes.Buffer
 	if err := htmlTemplate.Execute(&buf, view); err != nil {
 		return "", "", err
@@ -407,7 +472,7 @@ func buildHTMLTemplateData(p *Profile, pageCfg PageConfig, lang string, now time
 	return data, nil
 }
 
-func buildDefaultHTMLViewData(data HTMLTemplateData, pageCfg PageConfig, expireAt *time.Time) defaultHTMLViewData {
+func buildDefaultHTMLViewData(data HTMLTemplateData, pageCfg PageConfig, expireAt *time.Time, activeSubURL string) defaultHTMLViewData {
 	trafficEN, _, _ := summarizeTrafficForLang(data.TrafficUsedBytes, data.TrafficLimitBytes, LangEN)
 	trafficRU, _, _ := summarizeTrafficForLang(data.TrafficUsedBytes, data.TrafficLimitBytes, LangRU)
 	expiryEN := formatExpirySummary(expireAt, LangEN)
@@ -423,9 +488,14 @@ func buildDefaultHTMLViewData(data HTMLTemplateData, pageCfg PageConfig, expireA
 		statusLabel = statusRU
 	}
 
+	sourceOptions, initialIdx, initialSubURL := buildHTMLSourceOptions(data, activeSubURL)
 	var osTabs []htmlOSTab
 	if data.IsActive {
-		osTabs = buildOSTabs(data.DeepLinks, pageCfg.EnabledApps, data.Lang)
+		activeDeepLinks := data.DeepLinks
+		if initialIdx >= 0 && initialIdx < len(sourceOptions) {
+			activeDeepLinks = sourceOptions[initialIdx].DeepLinks
+		}
+		osTabs = buildOSTabs(activeDeepLinks, pageCfg.EnabledApps, data.Lang)
 	}
 
 	return defaultHTMLViewData{
@@ -441,12 +511,79 @@ func buildDefaultHTMLViewData(data HTMLTemplateData, pageCfg PageConfig, expireA
 		ExpirySummaryRU:  expiryRU,
 		InactiveNoticeEN: inactiveStatusNotice(UserStatus(data.Status), LangEN),
 		InactiveNoticeRU: inactiveStatusNotice(UserStatus(data.Status), LangRU),
+		SourceOptions:    sourceOptions,
+		InitialSourceIdx: initialIdx,
+		InitialSubURL:    initialSubURL,
+		HasMirrors:       len(sourceOptions) > 1,
 		OSTabs:           osTabs,
 		//nolint:gosec // G203: compile-time constant CSS verified by CSP SHA-256 hash.
 		CSS: template.CSS(htmlPageCSS),
 		//nolint:gosec // G203: compile-time constant JS verified by CSP SHA-256 hash.
 		JS: template.JS(htmlPageJS),
 	}
+}
+
+func buildHTMLSourceOptions(data HTMLTemplateData, activeSubURL string) ([]htmlSourceOption, int, string) {
+	if data.SubscriptionURL == "" {
+		return nil, 0, ""
+	}
+	opts := make([]htmlSourceOption, 0, 1+len(data.Mirrors))
+	primaryLabelEN := "Primary"
+	primaryLabelRU := "Основной"
+	primaryLabel := primaryLabelEN
+	if data.Lang == LangRU {
+		primaryLabel = primaryLabelRU
+	}
+	opts = append(opts, htmlSourceOption{
+		Index:     0,
+		IsPrimary: true,
+		LabelEN:   primaryLabelEN,
+		LabelRU:   primaryLabelRU,
+		Label:     primaryLabel,
+		Host:      extractDisplayHost(data.SubscriptionURL),
+		URL:       data.SubscriptionURL,
+		QRSVG:     data.QRSVG,
+		DeepLinks: data.DeepLinks,
+		FormatQRs: data.FormatQRs,
+	})
+	for i, m := range data.Mirrors {
+		mLabelEN := fmt.Sprintf("Mirror %d", i+1)
+		mLabelRU := fmt.Sprintf("Зеркало %d", i+1)
+		mLabel := mLabelEN
+		if data.Lang == LangRU {
+			mLabel = mLabelRU
+		}
+		opts = append(opts, htmlSourceOption{
+			Index:     i + 1,
+			IsPrimary: false,
+			LabelEN:   mLabelEN,
+			LabelRU:   mLabelRU,
+			Label:     mLabel,
+			Host:      m.Host,
+			URL:       m.URL,
+			QRSVG:     m.QRSVG,
+			DeepLinks: m.DeepLinks,
+			FormatQRs: m.FormatQRs,
+		})
+	}
+	initialIdx := 0
+	if activeSubURL != "" {
+		for _, opt := range opts {
+			if strings.EqualFold(opt.URL, activeSubURL) {
+				initialIdx = opt.Index
+				break
+			}
+		}
+	}
+	return opts, initialIdx, opts[initialIdx].URL
+}
+
+func extractDisplayHost(rawURL string) string {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return ""
+	}
+	return u.Host
 }
 
 func defaultHTMLFormatLinks() HTMLFormatLinks {
@@ -479,6 +616,12 @@ func populateActiveHTMLData(data *HTMLTemplateData, p *Profile, title string, en
 		data.FormatQRs = buildFormatQRs(cleanURL)
 	}
 
+	if len(p.MirrorURLs) > 0 {
+		if err := populateHTMLMirrors(data, p.MirrorURLs, title, enabledApps); err != nil {
+			return err
+		}
+	}
+
 	if len(p.Endpoints) > 0 {
 		eps, err := normalizeProfileEndpoints(p, now)
 		if err != nil {
@@ -494,6 +637,60 @@ func populateActiveHTMLData(data *HTMLTemplateData, p *Profile, title string, en
 		data.EndpointSummaries = summaries
 		data.HasXHTTP = HasXHTTPEndpoints(p)
 	}
+	return nil
+}
+
+func populateHTMLMirrors(data *HTMLTemplateData, rawMirrors []string, title string, enabledApps []string) error {
+	seen := make(map[string]struct{}, len(rawMirrors)+1)
+	if data.SubscriptionURL != "" {
+		seen[strings.ToLower(data.SubscriptionURL)] = struct{}{}
+	}
+	mirrorURLs := make([]string, 0, len(rawMirrors))
+	mirrors := make([]HTMLMirrorLink, 0, len(rawMirrors))
+	for _, raw := range rawMirrors {
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		cleanMirror, err := validateSubscriptionURL(raw)
+		if err != nil {
+			return fmt.Errorf("%w: mirror url: %w", ErrInvalidProfile, err)
+		}
+		key := strings.ToLower(cleanMirror)
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		svg, err := RenderQRSVG(cleanMirror)
+		if err != nil {
+			return fmt.Errorf("%w: mirror qr: %w", ErrInvalidProfile, err)
+		}
+		mirrorURLs = append(mirrorURLs, cleanMirror)
+		mirrors = append(mirrors, HTMLMirrorLink{
+			Host: extractDisplayHost(cleanMirror),
+			URL:  cleanMirror,
+			//nolint:gosec // G203: svg is generated strictly from QR integer module geometry with no embedded user markup.
+			QRSVG:     template.HTML(svg),
+			DeepLinks: buildClientDeepLinks(cleanMirror, title, enabledApps),
+			FormatQRs: buildFormatQRs(cleanMirror),
+		})
+	}
+	if len(mirrors) == 0 {
+		return nil
+	}
+	if data.SubscriptionURL == "" {
+		// Fallback: promote first mirror if no primary SubscriptionURL was set.
+		data.SubscriptionURL = mirrors[0].URL
+		data.QRSVG = mirrors[0].QRSVG
+		data.DeepLinks = mirrors[0].DeepLinks
+		data.FormatQRs = mirrors[0].FormatQRs
+		if len(mirrors) > 1 {
+			data.MirrorURLs = mirrorURLs[1:]
+			data.Mirrors = mirrors[1:]
+		}
+		return nil
+	}
+	data.MirrorURLs = mirrorURLs
+	data.Mirrors = mirrors
 	return nil
 }
 

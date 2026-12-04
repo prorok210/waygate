@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -1971,4 +1972,55 @@ func TestConcurrentLoginAndTOTPCompletionVsPasswordRotationRace(t *testing.T) {
 		}
 		curPwdB = nextPwd
 	}
+}
+
+func TestTrustedProxiesCIDRClientIPAndSecureRequest(t *testing.T) {
+	t.Parallel()
+
+	trusted := []netip.Prefix{
+		netip.MustParsePrefix("127.0.0.0/8"),
+		netip.MustParsePrefix("::1/128"),
+		netip.MustParsePrefix("10.250.0.0/24"),
+	}
+
+	// Trusted overlay proxy (10.250.0.2) passes X-Real-IP and X-Forwarded-Proto.
+	reqRelay := httptest.NewRequest(http.MethodPost, "http://panel.example.com/api/v1/auth/login", nil)
+	reqRelay.RemoteAddr = "10.250.0.2:41234"
+	reqRelay.Header.Set("X-Real-IP", "198.51.100.42")
+	reqRelay.Header.Set("X-Forwarded-Proto", "https")
+	reqRelay.Header.Set("Origin", "https://panel.example.com")
+	assert.Equal(t, "198.51.100.42", ClientIP(reqRelay, true, trusted...))
+	assert.True(t, IsSecureRequest(reqRelay, true, trusted...))
+	require.NoError(t, ValidateSameOrigin(reqRelay, true, trusted...))
+	assert.True(t, ResolveSecureCookie(reqRelay, CookieOptions{
+		SecurePolicy:   SecureCookiesAuto,
+		TrustProxy:     true,
+		TrustedProxies: trusted,
+	}))
+
+	// Multi-hop trusted X-Forwarded-For skips trusted proxy hop (10.250.0.2) to resolve real client IP.
+	reqMultiHop := httptest.NewRequest(http.MethodPost, "http://panel.example.com/api/v1/auth/login", nil)
+	reqMultiHop.RemoteAddr = "127.0.0.1:50000"
+	reqMultiHop.Header.Set("X-Forwarded-For", "203.0.113.10, 198.51.100.77, 10.250.0.2")
+	assert.Equal(t, "198.51.100.77", ClientIP(reqMultiHop, true, trusted...))
+
+	// Untrusted peer outside trusted_proxies cannot spoof headers.
+	reqUntrusted := httptest.NewRequest(http.MethodPost, "http://panel.example.com/api/v1/auth/login", nil)
+	reqUntrusted.RemoteAddr = "10.250.1.2:41234"
+	reqUntrusted.Header.Set("X-Real-IP", "198.51.100.99")
+	reqUntrusted.Header.Set("X-Forwarded-Proto", "https")
+	reqUntrusted.Header.Set("Origin", "https://panel.example.com")
+	assert.Equal(t, "10.250.1.2", ClientIP(reqUntrusted, true, trusted...))
+	assert.False(t, IsSecureRequest(reqUntrusted, true, trusted...))
+	require.ErrorIs(t, ValidateSameOrigin(reqUntrusted, true, trusted...), ErrCrossSiteRequest)
+
+	// Explicit empty non-nil TrustedProxies trusts no peer (not even loopback).
+	reqLoopback := httptest.NewRequest(http.MethodPost, "http://panel.example.com/api/v1/auth/login", nil)
+	reqLoopback.RemoteAddr = "127.0.0.1:50001"
+	reqLoopback.Header.Set("X-Forwarded-Proto", "https")
+	assert.False(t, ResolveSecureCookie(reqLoopback, CookieOptions{
+		SecurePolicy:   SecureCookiesAuto,
+		TrustProxy:     true,
+		TrustedProxies: []netip.Prefix{},
+	}))
 }

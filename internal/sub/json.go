@@ -3,6 +3,7 @@ package sub
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -13,27 +14,35 @@ type JSONDeepLink struct {
 	URL  string `json:"url"`
 }
 
+// JSONMirrorEntry describes a single mirror subscription URL and its client deep links.
+type JSONMirrorEntry struct {
+	URL       string         `json:"url"`
+	DeepLinks []JSONDeepLink `json:"deep_links,omitempty"`
+}
+
 // JSONPayload represents the sanitized read-only ?format=json metadata response.
 type JSONPayload struct {
-	Title             string           `json:"title"`
-	Subtitle          string           `json:"subtitle"`
-	SupportURL        string           `json:"support_url"`
-	Announcement      string           `json:"announcement"`
-	Username          string           `json:"username"`
-	OwnerDisplayName  string           `json:"owner_display_name"`
-	SubscriptionName  string           `json:"subscription_name"`
-	Status            string           `json:"status"`
-	IsActive          bool             `json:"is_active"`
-	TrafficUsedBytes  int64            `json:"traffic_used_bytes"`
-	TrafficLimitBytes int64            `json:"traffic_limit_bytes"`
-	ExpireAt          *time.Time       `json:"expire_at"`
-	SubscriptionURL   string           `json:"subscription_url,omitempty"`
-	Formats           *HTMLFormatLinks `json:"formats,omitempty"`
-	DeepLinks         []JSONDeepLink   `json:"deep_links,omitempty"`
-	Endpoints         []string         `json:"endpoints,omitempty"`
-	DefaultLang       string           `json:"default_lang"`
-	DefaultTheme      string           `json:"default_theme"`
-	EnabledApps       []string         `json:"enabled_apps"`
+	Title             string            `json:"title"`
+	Subtitle          string            `json:"subtitle"`
+	SupportURL        string            `json:"support_url"`
+	Announcement      string            `json:"announcement"`
+	Username          string            `json:"username"`
+	OwnerDisplayName  string            `json:"owner_display_name"`
+	SubscriptionName  string            `json:"subscription_name"`
+	Status            string            `json:"status"`
+	IsActive          bool              `json:"is_active"`
+	TrafficUsedBytes  int64             `json:"traffic_used_bytes"`
+	TrafficLimitBytes int64             `json:"traffic_limit_bytes"`
+	ExpireAt          *time.Time        `json:"expire_at"`
+	SubscriptionURL   string            `json:"subscription_url,omitempty"`
+	MirrorURLs        []string          `json:"mirror_urls,omitempty"`
+	Mirrors           []JSONMirrorEntry `json:"mirrors,omitempty"`
+	Formats           *HTMLFormatLinks  `json:"formats,omitempty"`
+	DeepLinks         []JSONDeepLink    `json:"deep_links,omitempty"`
+	Endpoints         []string          `json:"endpoints,omitempty"`
+	DefaultLang       string            `json:"default_lang"`
+	DefaultTheme      string            `json:"default_theme"`
+	EnabledApps       []string          `json:"enabled_apps"`
 }
 
 // RenderJSON renders sanitized read-only subscription metadata as JSON at time.Now().
@@ -106,17 +115,38 @@ func populateActiveJSONPayload(payload *JSONPayload, p *Profile, title string, e
 			return fmt.Errorf("%w: %w", ErrInvalidProfile, err)
 		}
 		payload.SubscriptionURL = cleanURL
-		links := buildClientDeepLinks(cleanURL, title, enabledApps)
-		if len(links) > 0 {
-			jsonLinks := make([]JSONDeepLink, len(links))
-			for i, l := range links {
-				jsonLinks[i] = JSONDeepLink{
-					ID:   l.ID,
-					Name: l.Name,
-					URL:  string(l.URL),
-				}
+		payload.DeepLinks = toJSONDeepLinks(buildClientDeepLinks(cleanURL, title, enabledApps))
+	}
+
+	if len(p.MirrorURLs) > 0 {
+		seen := make(map[string]struct{}, len(p.MirrorURLs)+1)
+		if payload.SubscriptionURL != "" {
+			seen[strings.ToLower(payload.SubscriptionURL)] = struct{}{}
+		}
+		mirrorURLs := make([]string, 0, len(p.MirrorURLs))
+		mirrors := make([]JSONMirrorEntry, 0, len(p.MirrorURLs))
+		for _, raw := range p.MirrorURLs {
+			if strings.TrimSpace(raw) == "" {
+				continue
 			}
-			payload.DeepLinks = jsonLinks
+			cleanMirror, err := validateSubscriptionURL(raw)
+			if err != nil {
+				return fmt.Errorf("%w: mirror url: %w", ErrInvalidProfile, err)
+			}
+			key := strings.ToLower(cleanMirror)
+			if _, dup := seen[key]; dup {
+				continue
+			}
+			seen[key] = struct{}{}
+			mirrorURLs = append(mirrorURLs, cleanMirror)
+			mirrors = append(mirrors, JSONMirrorEntry{
+				URL:       cleanMirror,
+				DeepLinks: toJSONDeepLinks(buildClientDeepLinks(cleanMirror, title, enabledApps)),
+			})
+		}
+		if len(mirrorURLs) > 0 {
+			payload.MirrorURLs = mirrorURLs
+			payload.Mirrors = mirrors
 		}
 	}
 
@@ -132,6 +162,21 @@ func populateActiveJSONPayload(payload *JSONPayload, p *Profile, title string, e
 		payload.Endpoints = labels
 	}
 	return nil
+}
+
+func toJSONDeepLinks(links []HTMLDeepLink) []JSONDeepLink {
+	if len(links) == 0 {
+		return nil
+	}
+	out := make([]JSONDeepLink, len(links))
+	for i, l := range links {
+		out[i] = JSONDeepLink{
+			ID:   l.ID,
+			Name: l.Name,
+			URL:  string(l.URL),
+		}
+	}
+	return out
 }
 
 const (

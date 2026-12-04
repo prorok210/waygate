@@ -1220,6 +1220,7 @@ func testOpenAPIAdminsAndSettings(t *testing.T, h *contractHarness) {
 		"profile_title":        "Waygate Contract",
 		"profile_update_hours": 24,
 		"sub_base_url":         "https://vpn.example.com",
+		"sub_mirror_urls":      []string{"https://sub-ru.example.com"},
 		"sub_prefix":           "/connect",
 	}, sess, http.StatusOK)
 

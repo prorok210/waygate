@@ -43,6 +43,10 @@ export const settingsEn = {
     subPrefixLabel: 'Subscription Path Prefix',
     subPrefixHelper: 'Route prefix mounted by the subscription listener (e.g. /sub).',
     subPrefixPlaceholder: '/sub…',
+    subMirrorUrlsLabel: 'Subscription Mirror URLs',
+    subMirrorUrlsHelper:
+      'Optional mirror https:// origins (one per line, e.g. reverse proxy on a regional relay). Shown alongside the primary URL in delivery cards, QR codes, and the subscription page.',
+    subMirrorUrlsPlaceholder: 'https://sub-ru.example.com\nhttps://sub-backup.example.com',
     saveButton: 'Save General Settings',
     validation: {
       profileTitle: 'Profile title must be 1–128 printable characters.',
@@ -51,6 +55,12 @@ export const settingsEn = {
       baseUrlProtocol: 'Subscription base URL must use https:// (or leave blank to auto-detect).',
       baseUrlOriginOnly: 'Provide scheme and host only (no path, query string, or fragment).',
       baseUrlInvalid: 'Enter a valid https:// origin such as https://sub.example.com.',
+      mirrorUrlsCount: 'At most 16 mirror URLs are allowed.',
+      mirrorUrlLength: 'Each mirror URL must not exceed 2,048 characters.',
+      mirrorUrlProtocol: 'Every mirror URL must use https://.',
+      mirrorUrlOriginOnly: 'Each mirror URL must contain only scheme and host (no path, query, or fragment).',
+      mirrorUrlInvalid: 'Enter valid https:// origins (one per line), e.g. https://sub-ru.example.com.',
+      mirrorUrlDuplicate: 'Mirror URLs must be unique and must not duplicate the primary base URL.',
       subPrefix: 'Subscription prefix must be 1–128 non-whitespace characters (e.g. /sub).',
     },
   },

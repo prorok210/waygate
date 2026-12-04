@@ -59,6 +59,9 @@ const (
 	// MaxClientTemplateBytes bounds Clash/sing-box/Xray client template overrides to 256 KiB.
 	MaxClientTemplateBytes = 256 * 1024
 
+	// MaxMirrorURLs caps the number of configured subscription mirror origins.
+	MaxMirrorURLs = 16
+
 	// Default subscription page language and theme values.
 	LangEN      = "en"
 	LangRU      = "ru"
@@ -118,21 +121,23 @@ type RenderOptions struct {
 
 // Profile holds all subscription metadata and proxy endpoints for a user.
 type Profile struct {
-	Username            string
-	VLESSUUID           string
-	SubToken            string
-	Status              UserStatus
-	TrafficLimitBytes   int64
-	TrafficUsedBytes    int64
-	ExpireAt            *time.Time
-	ProfileTitle        string
-	SubscriptionName    string
-	OwnerDisplayName    string
-	PageConfig          *PageConfig
-	RenderOptions       *RenderOptions
-	UpdateIntervalHours int
-	SubscriptionURL     string
-	Endpoints           []Endpoint
+	Username              string
+	VLESSUUID             string
+	SubToken              string
+	Status                UserStatus
+	TrafficLimitBytes     int64
+	TrafficUsedBytes      int64
+	ExpireAt              *time.Time
+	ProfileTitle          string
+	SubscriptionName      string
+	OwnerDisplayName      string
+	PageConfig            *PageConfig
+	RenderOptions         *RenderOptions
+	UpdateIntervalHours   int
+	SubscriptionURL       string
+	MirrorURLs            []string
+	ActiveSubscriptionURL string
+	Endpoints             []Endpoint
 }
 
 // AllSupportedApps returns a copy of all supported client app identifiers.

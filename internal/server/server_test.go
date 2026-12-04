@@ -5062,3 +5062,150 @@ func TestDetachedSyncAndAuditOnCancelledRequestContext(t *testing.T) {
 		assert.Contains(t, logs[0].MetaJSON, `"live_sync_ok":true`)
 	})
 }
+
+func TestGeneralSettingsSubMirrorURLsAndTrustedProxies(t *testing.T) {
+	t.Run("sub_mirror_urls CRUD, validation, preview mirrors, and audit", func(t *testing.T) {
+		env := newTestEnv(t, func(cfg *Config) {
+			cfg.SubBaseURL = "https://198.51.100.10"
+			cfg.SubMirrorURLs = []string{"https://sub-ru.example.com"}
+			cfg.SubPrefix = "/sub"
+		})
+		sess := env.fastLogin(t)
+
+		// Initial GET reflects configured static mirrors.
+		getRec := env.doReq(http.MethodGet, "/api/v1/settings/general", nil, sess)
+		require.Equal(t, http.StatusOK, getRec.Code)
+		var genDTO GeneralSettingsDTO
+		require.NoError(t, json.Unmarshal(getRec.Body.Bytes(), &genDTO))
+		assert.Equal(t, []string{"https://sub-ru.example.com"}, genDTO.SubMirrorURLs)
+
+		// Create user + subscription and inspect preview mirrors + DTO mirror_urls.
+		uRec := env.doReq(http.MethodPost, "/api/v1/users", map[string]any{
+			"username": "mirror-user",
+			"status":   "active",
+			"initial_subscription": map[string]any{
+				"name":   "phone",
+				"status": "active",
+			},
+		}, sess)
+		require.Equal(t, http.StatusCreated, uRec.Code, uRec.Body.String())
+		var uDetail UserDetailDTO
+		require.NoError(t, json.Unmarshal(uRec.Body.Bytes(), &uDetail))
+		require.Len(t, uDetail.Subscriptions, 1)
+		subDTO := uDetail.Subscriptions[0]
+		assert.Equal(t, []string{"https://sub-ru.example.com/sub/" + subDTO.SubToken}, subDTO.MirrorURLs)
+
+		prevRec := env.doReq(http.MethodGet, "/api/v1/subscriptions/"+strconv.FormatInt(subDTO.ID, 10)+"/subscription", nil, sess)
+		require.Equal(t, http.StatusOK, prevRec.Code)
+		var prev SubscriptionPreviewDTO
+		require.NoError(t, json.Unmarshal(prevRec.Body.Bytes(), &prev))
+		require.Len(t, prev.Mirrors, 1)
+		assert.Equal(t, "https://sub-ru.example.com", prev.Mirrors[0].BaseURL)
+		assert.Equal(t, "https://sub-ru.example.com/sub/"+subDTO.SubToken, prev.Mirrors[0].SubURL)
+		assert.Equal(t, "https://sub-ru.example.com/sub/"+subDTO.SubToken+"?format=vless", prev.Mirrors[0].Formats.VLESS)
+		assert.Contains(t, prev.Mirrors[0].QRSVG, "<svg")
+
+		// Reject invalid mirrors (http, path, private IP, duplicate of primary, duplicate mirror).
+		for _, badMirrors := range [][]string{
+			{"http://sub-ru.example.com"},
+			{"https://sub-ru.example.com/extra"},
+			{"https://10.250.0.2"},
+			{"https://198.51.100.10"},
+			{"https://m1.example.com", "https://M1.example.com/"},
+		} {
+			badRec := env.doReq(http.MethodPut, "/api/v1/settings/general", map[string]any{
+				"profile_title":        "Waygate",
+				"profile_update_hours": 12,
+				"sub_base_url":         "https://198.51.100.10",
+				"sub_mirror_urls":      badMirrors,
+				"sub_prefix":           "/sub",
+			}, sess)
+			assert.Equalf(t, http.StatusBadRequest, badRec.Code, "expected 400 for mirrors=%v", badMirrors)
+		}
+
+		// Update mirrors live and verify preview + audit record update immediately.
+		updRec := env.doReq(http.MethodPut, "/api/v1/settings/general", map[string]any{
+			"profile_title":        "Waygate",
+			"profile_update_hours": 12,
+			"sub_base_url":         "https://198.51.100.10",
+			"sub_mirror_urls":      []string{"https://ru-1.example.com/", "https://ru-2.example.com:8443"},
+			"sub_prefix":           "/connect",
+		}, sess)
+		require.Equal(t, http.StatusOK, updRec.Code, updRec.Body.String())
+		require.NoError(t, json.Unmarshal(updRec.Body.Bytes(), &genDTO))
+		assert.Equal(t, []string{"https://ru-1.example.com", "https://ru-2.example.com:8443"}, genDTO.SubMirrorURLs)
+
+		prevRec2 := env.doReq(http.MethodGet, "/api/v1/subscriptions/"+strconv.FormatInt(subDTO.ID, 10)+"/subscription", nil, sess)
+		require.Equal(t, http.StatusOK, prevRec2.Code)
+		require.NoError(t, json.Unmarshal(prevRec2.Body.Bytes(), &prev))
+		require.Len(t, prev.Mirrors, 2)
+		assert.Equal(t, "https://ru-1.example.com/connect/"+subDTO.SubToken, prev.Mirrors[0].SubURL)
+		assert.Equal(t, "https://ru-2.example.com:8443/connect/"+subDTO.SubToken, prev.Mirrors[1].SubURL)
+
+		// Omitting sub_mirror_urls preserves existing mirrors.
+		omitRec := env.doReq(http.MethodPut, "/api/v1/settings/general", map[string]any{
+			"profile_title":        "Waygate Updated",
+			"profile_update_hours": 24,
+			"sub_base_url":         "https://198.51.100.10",
+			"sub_prefix":           "/connect",
+		}, sess)
+		require.Equal(t, http.StatusOK, omitRec.Code)
+		require.NoError(t, json.Unmarshal(omitRec.Body.Bytes(), &genDTO))
+		assert.Equal(t, []string{"https://ru-1.example.com", "https://ru-2.example.com:8443"}, genDTO.SubMirrorURLs)
+
+		// Explicit empty [] clears mirrors and persists across reload.
+		clearRec := env.doReq(http.MethodPut, "/api/v1/settings/general", map[string]any{
+			"profile_title":        "Waygate Updated",
+			"profile_update_hours": 24,
+			"sub_base_url":         "https://198.51.100.10",
+			"sub_mirror_urls":      []string{},
+			"sub_prefix":           "/connect",
+		}, sess)
+		require.Equal(t, http.StatusOK, clearRec.Code)
+		require.NoError(t, json.Unmarshal(clearRec.Body.Bytes(), &genDTO))
+		assert.Empty(t, genDTO.SubMirrorURLs)
+
+		logs, err := env.st.ListAuditLogs(context.Background(), store.AuditLogFilter{Action: "settings.general.update", Limit: 10})
+		require.NoError(t, err)
+		require.NotEmpty(t, logs)
+		assert.Contains(t, logs[len(logs)-1].MetaJSON, `"sub_mirror_urls"`)
+	})
+
+	t.Run("trusted_proxies CIDR enables audit client_ip, Secure cookies, and CSRF via overlay proxy", func(t *testing.T) {
+		env := newTestEnv(t, func(cfg *Config) {
+			cfg.TrustProxyClient = true
+			cfg.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("10.250.0.0/24")}
+			cfg.SecureCookies = auth.SecureCookiesAuto
+		})
+
+		bodyBytes, err := json.Marshal(map[string]string{
+			"username": "admin",
+			"password": env.adminPwd,
+		})
+		require.NoError(t, err)
+
+		// Login via trusted overlay proxy (10.250.0.2) with HTTPS Origin + X-Forwarded-Proto + X-Real-IP succeeds.
+		req := httptest.NewRequest(http.MethodPost, "http://panel.example.com/api/v1/auth/login", bytes.NewReader(bodyBytes))
+		req.RemoteAddr = "10.250.0.2:41234"
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", "https://panel.example.com")
+		req.Header.Set("X-Forwarded-Proto", "https")
+		req.Header.Set("X-Real-IP", "198.51.100.88")
+		rec := httptest.NewRecorder()
+		env.srv.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+		var sawSecureSession bool
+		for _, c := range rec.Result().Cookies() {
+			if c.Name == auth.SessionCookieName {
+				sawSecureSession = c.Secure
+			}
+		}
+		assert.True(t, sawSecureSession, "expected Secure session cookie via trusted proxy CIDR")
+
+		auditLogs, err := env.st.ListAuditLogs(context.Background(), store.AuditLogFilter{Action: "auth.login.success", Limit: 10})
+		require.NoError(t, err)
+		require.NotEmpty(t, auditLogs)
+		assert.Contains(t, auditLogs[0].MetaJSON, `"client_ip":"198.51.100.88"`)
+	})
+}

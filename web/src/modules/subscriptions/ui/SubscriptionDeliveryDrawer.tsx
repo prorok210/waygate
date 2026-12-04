@@ -94,6 +94,11 @@ export function SubscriptionDeliveryDrawer({
               linksLoading={delivery.linksLoading}
               copiedKey={delivery.copiedKey}
               rotating={delivery.rotating}
+              deliverySources={delivery.deliverySources}
+              activeSourceId={delivery.activeSourceId}
+              defaultSourceId={delivery.defaultSourceId}
+              onSelectSource={delivery.selectSource}
+              onSetDefaultSource={delivery.setAsDefaultSource}
               onCopy={(key, text, label) => void delivery.handleCopy(key, text, label)}
               onRotateClick={() => delivery.setRotateConfirmOpen(true)}
               onNavigateUser={() => onOpenChange(false)}
@@ -102,7 +107,7 @@ export function SubscriptionDeliveryDrawer({
             <SubscriptionFormatPreview
               activeTab={delivery.activeTab}
               onTabChange={delivery.setActiveTab}
-              formats={delivery.preview?.formats}
+              formats={delivery.activeFormats}
               loading={delivery.linksLoading}
               errorMessage={delivery.linksErrorMessage}
               onRetry={delivery.retryLinks}

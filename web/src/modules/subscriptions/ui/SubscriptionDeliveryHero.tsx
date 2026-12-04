@@ -1,6 +1,8 @@
 import type { SubscriptionDTO } from '@/api/types';
+import { cn } from '@/common/cn';
 import { BentoDrillButton, Button, Copy, Refresh, Skeleton, StatusBadge } from '@/common/ui';
 import { useI18n, useStatusLabel } from '@/i18n';
+import type { DeliverySourceOption } from '../hooks/useSubscriptionDelivery';
 import {
   extractSubscriptionOnlineIps,
   formatBytesGiBNumber,
@@ -19,6 +21,11 @@ export interface SubscriptionDeliveryHeroProps {
   linksLoading: boolean;
   copiedKey: string | null;
   rotating: boolean;
+  deliverySources?: readonly DeliverySourceOption[];
+  activeSourceId?: string;
+  defaultSourceId?: string;
+  onSelectSource?: (sourceId: string) => void;
+  onSetDefaultSource?: (sourceId: string) => void;
   onCopy: (key: string, text: string, label: string) => void;
   onRotateClick: () => void;
   onNavigateUser: () => void;
@@ -33,6 +40,11 @@ export function SubscriptionDeliveryHero({
   linksLoading,
   copiedKey,
   rotating,
+  deliverySources = [],
+  activeSourceId,
+  defaultSourceId,
+  onSelectSource,
+  onSetDefaultSource,
   onCopy,
   onRotateClick,
   onNavigateUser,
@@ -43,6 +55,8 @@ export function SubscriptionDeliveryHero({
   const resetText = t(`subscriptions.resetStrategies.${sub.traffic_reset_strategy}`);
   const expiryText = formatDateShortUTC(sub.expire_at, t('common.never'));
   const onlineIps = extractSubscriptionOnlineIps(sub);
+  const hasMirrors = deliverySources.length > 1;
+  const isCurrentDefault = Boolean(activeSourceId && defaultSourceId && activeSourceId === defaultSourceId);
 
   return (
     <section
@@ -136,6 +150,65 @@ export function SubscriptionDeliveryHero({
         </div>
 
         <div className="flex flex-col gap-2.5">
+          {hasMirrors ? (
+            <div className="flex flex-col gap-2">
+              <div
+                role="group"
+                aria-label={t('subscriptions.deliveryDrawer.mirrorsAria')}
+                className="flex flex-wrap items-center gap-1.5"
+              >
+                {deliverySources.map((src) => {
+                  const selected = src.id === activeSourceId;
+                  const isDefault = src.id === defaultSourceId;
+                  const roleLabel = src.isPrimary
+                    ? t('subscriptions.deliveryDrawer.primarySource')
+                    : t('subscriptions.deliveryDrawer.mirrorSource', { index: src.index });
+                  return (
+                    <button
+                      key={src.id}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => onSelectSource?.(src.id)}
+                      className={cn(
+                        'waygate-touch-target inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[0.75rem] font-medium transition-[background-color,border-color,color] duration-150 ease-out',
+                        selected
+                          ? 'waygate-pill-active border-accent-signal/50 text-fg'
+                          : 'border-line-hairline bg-input text-fg-secondary hover:text-fg',
+                      )}
+                    >
+                      <span>{roleLabel}</span>
+                      {src.host ? (
+                        <span translate="no" className="type-mono-sm text-fg-muted">
+                          {src.host}
+                        </span>
+                      ) : null}
+                      {isDefault ? (
+                        <span className="rounded-full bg-accent-signal/15 px-1.5 py-0.5 text-[0.6875rem] font-semibold text-accent-signal">
+                          {t('subscriptions.deliveryDrawer.defaultBadge')}
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+              {onSetDefaultSource && activeSourceId ? (
+                <div className="flex items-center justify-end">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={isCurrentDefault}
+                    aria-pressed={isCurrentDefault}
+                    onClick={() => onSetDefaultSource(activeSourceId)}
+                  >
+                    {isCurrentDefault
+                      ? t('subscriptions.deliveryDrawer.isDefaultMirror')
+                      : t('subscriptions.deliveryDrawer.setDefaultMirror')}
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
           <div className="rounded-md border border-line-hairline bg-input px-3 py-2">
             <p translate="no" title={subUrl} className="type-mono-sm truncate text-fg">
               {subUrl || t('subscriptions.deliveryDrawer.urlUnavailable')}

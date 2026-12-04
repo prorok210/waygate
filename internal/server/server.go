@@ -30,6 +30,7 @@ type Server struct {
 	cipher           auth.Cipher
 	rateLimiter      *auth.RateLimiter
 	trustProxyClient bool
+	trustedProxies   []netip.Prefix
 	secureCookies    string
 
 	nodes              NodeController
@@ -103,12 +104,15 @@ func New(cfg Config) (*Server, error) {
 		sseHub = NewSSEHub(SSEHubConfig{Now: nowFn})
 	}
 
+	trustProxyClient, trustedProxies := resolveTrustedProxyPolicy(cfg)
+
 	s := &Server{
 		store:              cfg.Store,
 		auth:               authMgr,
 		cipher:             cfg.Cipher,
 		rateLimiter:        rl,
-		trustProxyClient:   cfg.TrustProxyClient,
+		trustProxyClient:   trustProxyClient,
+		trustedProxies:     trustedProxies,
 		secureCookies:      secureCookies,
 		nodes:              cfg.Nodes,
 		gateways:           cfg.Gateways,
@@ -138,6 +142,16 @@ func New(cfg Config) (*Server, error) {
 
 	s.registerRoutes()
 	return s, nil
+}
+
+func resolveTrustedProxyPolicy(cfg Config) (bool, []netip.Prefix) {
+	if cfg.TrustedProxies == nil {
+		return cfg.TrustProxyClient, nil
+	}
+	if len(cfg.TrustedProxies) == 0 {
+		return false, []netip.Prefix{}
+	}
+	return cfg.TrustProxyClient, append([]netip.Prefix(nil), cfg.TrustedProxies...)
 }
 
 func normalizeSecureCookies(raw string) (string, error) {
@@ -203,6 +217,7 @@ func resolveServerSettingsAndPreviewer(cfg Config) (SettingsService, SubPreviewe
 			Cipher: cfg.Cipher,
 			General: clustersync.GeneralSettings{
 				SubBaseURL:         cfg.SubBaseURL,
+				SubMirrorURLs:      append([]string(nil), cfg.SubMirrorURLs...),
 				SubPrefix:          cfg.SubPrefix,
 				ProfileTitle:       cfg.ProfileTitle,
 				ProfileUpdateHours: cfg.ProfileUpdateHours,
@@ -220,8 +235,9 @@ func resolveServerSettingsAndPreviewer(cfg Config) (SettingsService, SubPreviewe
 			subPrev = defaultMgr
 		} else {
 			subPrev = DefaultSubPreviewer{
-				BaseURL: cfg.SubBaseURL,
-				Prefix:  cfg.SubPrefix,
+				BaseURL:    cfg.SubBaseURL,
+				MirrorURLs: append([]string(nil), cfg.SubMirrorURLs...),
+				Prefix:     cfg.SubPrefix,
 			}
 		}
 	}
@@ -392,7 +408,7 @@ func (s *Server) requireAuth(w http.ResponseWriter, r *http.Request) (*auth.Auth
 	}
 
 	if auth.IsUnsafeMethod(r.Method) {
-		if err := auth.ValidateCSRF(r, ac.Session.CSRFToken, s.trustProxyClient); err != nil {
+		if err := auth.ValidateCSRF(r, ac.Session.CSRFToken, s.trustProxyClient, s.trustedProxies...); err != nil {
 			if errors.Is(err, auth.ErrCrossSiteRequest) {
 				writeError(w, http.StatusForbidden, "csrf_failed", "cross-site request blocked")
 			} else {
@@ -405,13 +421,14 @@ func (s *Server) requireAuth(w http.ResponseWriter, r *http.Request) (*auth.Auth
 }
 
 func (s *Server) clientIP(r *http.Request) string {
-	return auth.ClientIP(r, s.trustProxyClient)
+	return auth.ClientIP(r, s.trustProxyClient, s.trustedProxies...)
 }
 
 func (s *Server) cookieOptions() auth.CookieOptions {
 	return auth.CookieOptions{
-		SecurePolicy: s.secureCookies,
-		TrustProxy:   s.trustProxyClient,
+		SecurePolicy:   s.secureCookies,
+		TrustProxy:     s.trustProxyClient,
+		TrustedProxies: s.trustedProxies,
 	}
 }
 
