@@ -3,6 +3,8 @@ import type { ChainDTO, NodeDTO, SubscriptionDTO } from '@/api/types';
 import { ArrowUpRight, Button, ConfirmDialog, Drawer, InlineAlertBanner, Skeleton } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useSubscriptionDelivery } from '../hooks/useSubscriptionDelivery';
+import { extractSubscriptionOnlineIps } from '../model/formatters';
+import { OnlineIpsList } from './OnlineIpsList';
 import { SubscriptionDeliveryHero } from './SubscriptionDeliveryHero';
 import { SubscriptionFormatPreview } from './SubscriptionFormatPreview';
 
@@ -88,12 +90,15 @@ export function SubscriptionDeliveryDrawer({
             <SubscriptionDeliveryHero
               sub={sub}
               subUrl={delivery.subUrl}
-              xrayUrl={delivery.xrayUrl}
-              xrayJsonUrl={delivery.xrayJsonUrl}
               safeQrUri={delivery.safeQrUri}
               linksLoading={delivery.linksLoading}
               copiedKey={delivery.copiedKey}
               rotating={delivery.rotating}
+              deliverySources={delivery.deliverySources}
+              activeSourceId={delivery.activeSourceId}
+              defaultSourceId={delivery.defaultSourceId}
+              onSelectSource={delivery.selectSource}
+              onSetDefaultSource={delivery.setAsDefaultSource}
               onCopy={(key, text, label) => void delivery.handleCopy(key, text, label)}
               onRotateClick={() => delivery.setRotateConfirmOpen(true)}
               onNavigateUser={() => onOpenChange(false)}
@@ -102,7 +107,9 @@ export function SubscriptionDeliveryDrawer({
             <SubscriptionFormatPreview
               activeTab={delivery.activeTab}
               onTabChange={delivery.setActiveTab}
-              formats={delivery.preview?.formats}
+              formats={delivery.activeFormats}
+              xrayUrl={delivery.xrayUrl}
+              xrayJsonUrl={delivery.xrayJsonUrl}
               loading={delivery.linksLoading}
               errorMessage={delivery.linksErrorMessage}
               onRetry={delivery.retryLinks}
@@ -164,6 +171,14 @@ export function SubscriptionDeliveryDrawer({
               <p className="type-meta mt-3 text-fg-muted">
                 {t('subscriptions.deliveryDrawer.sharedUuidHint')}
               </p>
+            </section>
+
+            <section
+              aria-label={t('subscriptions.columns.onlineIps')}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line-hairline bg-surface px-4 py-3"
+            >
+              <span className="type-meta text-fg-muted">{t('subscriptions.columns.onlineIps')}</span>
+              <OnlineIpsList ips={extractSubscriptionOnlineIps(sub)} />
             </section>
           </div>
         ) : null}

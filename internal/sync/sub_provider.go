@@ -19,6 +19,7 @@ var _ sub.Provider = (*SubProvider)(nil)
 // GeneralSettings holds runtime-updatable subscription metadata.
 type GeneralSettings struct {
 	SubBaseURL         string
+	SubMirrorURLs      []string
 	SubPrefix          string
 	ProfileTitle       string
 	ProfileUpdateHours int
@@ -28,6 +29,7 @@ type GeneralSettings struct {
 type SubProviderConfig struct {
 	Store               *store.Store
 	SubBaseURL          string
+	SubMirrorURLs       []string
 	SubPrefix           string
 	ProfileTitle        string
 	ProfileUpdateHours  int
@@ -45,6 +47,7 @@ type SubProviderConfig struct {
 type SubProvider struct {
 	store               *store.Store
 	baseURL             string
+	mirrorURLs          []string
 	prefix              string
 	profileTitle        string
 	profileUpdateHours  int
@@ -62,6 +65,10 @@ func NewSubProvider(cfg SubProviderConfig) (*SubProvider, error) {
 		return nil, fmt.Errorf("%w: store is required", ErrInvalidConfig)
 	}
 	baseURL, err := NormalizeSubBaseURL(cfg.SubBaseURL)
+	if err != nil {
+		return nil, err
+	}
+	mirrorURLs, err := NormalizeSubMirrorURLs(cfg.SubMirrorURLs, baseURL)
 	if err != nil {
 		return nil, err
 	}
@@ -84,6 +91,7 @@ func NewSubProvider(cfg SubProviderConfig) (*SubProvider, error) {
 	return &SubProvider{
 		store:               cfg.Store,
 		baseURL:             baseURL,
+		mirrorURLs:          mirrorURLs,
 		prefix:              prefix,
 		profileTitle:        title,
 		profileUpdateHours:  updateHours,
@@ -117,6 +125,39 @@ func NormalizeSubBaseURL(raw string) (string, error) {
 	return normalized, nil
 }
 
+// NormalizeSubMirrorURLs validates and normalizes optional mirror base URLs fail-closed,
+// rejecting invalid origins, empty entries, duplicates, duplicates of primaryBaseURL,
+// and lists exceeding sub.MaxMirrorURLs.
+func NormalizeSubMirrorURLs(raw []string, primaryBaseURL string) ([]string, error) {
+	if len(raw) > sub.MaxMirrorURLs {
+		return nil, fmt.Errorf("%w: sub_mirror_urls must not exceed %d entries", ErrInvalidConfig, sub.MaxMirrorURLs)
+	}
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	seen := make(map[string]struct{}, len(raw)+1)
+	if primaryBaseURL != "" {
+		seen[strings.ToLower(primaryBaseURL)] = struct{}{}
+	}
+	out := make([]string, 0, len(raw))
+	for i, entry := range raw {
+		norm, err := NormalizeSubBaseURL(entry)
+		if err != nil {
+			return nil, fmt.Errorf("%w: sub_mirror_urls[%d]: %w", ErrInvalidConfig, i, err)
+		}
+		if norm == "" {
+			return nil, fmt.Errorf("%w: sub_mirror_urls[%d] must not be empty", ErrInvalidConfig, i)
+		}
+		key := strings.ToLower(norm)
+		if _, dup := seen[key]; dup {
+			return nil, fmt.Errorf("%w: sub_mirror_urls[%d] duplicates sub_base_url or another mirror", ErrInvalidConfig, i)
+		}
+		seen[key] = struct{}{}
+		out = append(out, norm)
+	}
+	return out, nil
+}
+
 // NormalizeSubPrefix validates and normalizes a subscription URL prefix fail-closed,
 // rejecting reserved segments including "api" (allowing empty string).
 func NormalizeSubPrefix(raw string) (string, error) {
@@ -139,6 +180,7 @@ func NormalizeSubPrefix(raw string) (string, error) {
 func (p *SubProvider) resolveGeneralSettings() (GeneralSettings, error) {
 	gs := GeneralSettings{
 		SubBaseURL:         p.baseURL,
+		SubMirrorURLs:      append([]string(nil), p.mirrorURLs...),
 		SubPrefix:          p.prefix,
 		ProfileTitle:       p.profileTitle,
 		ProfileUpdateHours: p.profileUpdateHours,
@@ -151,11 +193,16 @@ func (p *SubProvider) resolveGeneralSettings() (GeneralSettings, error) {
 	if err != nil {
 		return GeneralSettings{}, err
 	}
+	mirrorURLs, err := NormalizeSubMirrorURLs(dyn.SubMirrorURLs, baseURL)
+	if err != nil {
+		return GeneralSettings{}, err
+	}
 	prefix, err := NormalizeSubPrefix(dyn.SubPrefix)
 	if err != nil {
 		return GeneralSettings{}, err
 	}
 	gs.SubBaseURL = baseURL
+	gs.SubMirrorURLs = mirrorURLs
 	if prefix != "" {
 		gs.SubPrefix = prefix
 	}
@@ -262,6 +309,7 @@ func (p *SubProvider) GetProfileByToken(ctx context.Context, subToken string) (*
 		RenderOptions:       p.resolveRenderOptions(),
 		UpdateIntervalHours: gs.ProfileUpdateHours,
 		SubscriptionURL:     buildSubscriptionURL(gs.SubBaseURL, gs.SubPrefix, s.SubToken),
+		MirrorURLs:          buildSubscriptionMirrorURLs(gs.SubMirrorURLs, gs.SubPrefix, s.SubToken),
 	}
 
 	effective := sub.EffectiveStatus(profile, p.now().UTC())
@@ -523,6 +571,22 @@ func buildSubscriptionURL(baseURL, prefix, subToken string) string {
 		return ""
 	}
 	return baseURL + "/" + prefix + "/" + subToken
+}
+
+func buildSubscriptionMirrorURLs(mirrorBaseURLs []string, prefix, subToken string) []string {
+	if len(mirrorBaseURLs) == 0 || prefix == "" {
+		return nil
+	}
+	out := make([]string, 0, len(mirrorBaseURLs))
+	for _, baseURL := range mirrorBaseURLs {
+		if u := buildSubscriptionURL(baseURL, prefix, subToken); u != "" {
+			out = append(out, u)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func mapStoreUserStatus(raw string) sub.UserStatus {

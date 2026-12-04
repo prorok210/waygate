@@ -46,6 +46,15 @@ type HTMLFormatQR struct {
 	QRSVG template.HTML
 }
 
+// HTMLMirrorLink pairs a mirror subscription URL with its display host, QR SVG, and client deep links.
+type HTMLMirrorLink struct {
+	Host      string
+	URL       string
+	QRSVG     template.HTML
+	DeepLinks []HTMLDeepLink
+	FormatQRs []HTMLFormatQR
+}
+
 // HTMLTemplateData is the sanitized view model exposed to custom HTML templates.
 type HTMLTemplateData struct {
 	Title             string
@@ -65,6 +74,8 @@ type HTMLTemplateData struct {
 	TrafficPercent    int
 	ExpirySummary     string
 	SubscriptionURL   string
+	MirrorURLs        []string
+	Mirrors           []HTMLMirrorLink
 	QRSVG             template.HTML
 	DeepLinks         []HTMLDeepLink
 	EndpointLabels    []string
@@ -149,8 +160,21 @@ func sampleTemplateData(active bool) HTMLTemplateData {
 	}
 
 	sampleURL := "https://sub.example.com/sub/preview-token-example"
+	sampleMirrorURL := "https://sub-mirror.example.com/sub/preview-token-example"
 	svg, _ := RenderQRSVG(sampleURL)
+	mirrorSVG, _ := RenderQRSVG(sampleMirrorURL)
 	data.SubscriptionURL = sampleURL
+	data.MirrorURLs = []string{sampleMirrorURL}
+	data.Mirrors = []HTMLMirrorLink{
+		{
+			Host: "sub-mirror.example.com",
+			URL:  sampleMirrorURL,
+			//nolint:gosec // G203: svg is generated strictly from QR integer module geometry with no embedded user markup.
+			QRSVG:     template.HTML(mirrorSVG),
+			DeepLinks: buildClientDeepLinks(sampleMirrorURL, data.Title, AllSupportedApps()),
+			FormatQRs: buildFormatQRs(sampleMirrorURL),
+		},
+	}
 	//nolint:gosec // G203: svg is generated strictly from QR integer module geometry with no embedded user markup.
 	data.QRSVG = template.HTML(svg)
 	data.DeepLinks = buildClientDeepLinks(sampleURL, data.Title, AllSupportedApps())
@@ -221,6 +245,12 @@ func collectCSPHashes(re *regexp.Regexp, html string) string {
 // RenderPreviewHTML renders a safe subscription page preview using strictly
 // RFC 5737 / example.com sample data and the provided PageConfig.
 func RenderPreviewHTML(cfg PageConfig, sampleURL string) (string, string, error) {
+	return RenderPreviewHTMLWithMirrors(cfg, sampleURL, nil)
+}
+
+// RenderPreviewHTMLWithMirrors renders a safe subscription page preview including
+// optional configured mirror subscription URLs.
+func RenderPreviewHTMLWithMirrors(cfg PageConfig, sampleURL string, mirrorURLs []string) (string, string, error) {
 	normalized, err := ValidatePageConfig(cfg)
 	if err != nil {
 		return "", "", err
@@ -234,6 +264,19 @@ func RenderPreviewHTML(cfg PageConfig, sampleURL string) (string, string, error)
 		if err != nil {
 			return "", "", fmt.Errorf("%w: %w", ErrInvalidPageConfig, err)
 		}
+	}
+
+	cleanMirrors := make([]string, 0, len(mirrorURLs))
+	for _, m := range mirrorURLs {
+		trimmed := strings.TrimSpace(m)
+		if trimmed == "" {
+			continue
+		}
+		validM, mErr := validateSubscriptionURL(trimmed)
+		if mErr != nil {
+			return "", "", fmt.Errorf("%w: %w", ErrInvalidPageConfig, mErr)
+		}
+		cleanMirrors = append(cleanMirrors, validM)
 	}
 
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
@@ -250,6 +293,7 @@ func RenderPreviewHTML(cfg PageConfig, sampleURL string) (string, string, error)
 		ProfileTitle:        defaultProfileTitle,
 		UpdateIntervalHours: defaultUpdateIntervalHours,
 		SubscriptionURL:     targetURL,
+		MirrorURLs:          cleanMirrors,
 		PageConfig:          &normalized,
 		Endpoints: []Endpoint{
 			{

@@ -17,6 +17,47 @@ import { buildDerivedFormatUrl, detectBoundChainUsesXhttp } from '../model/forma
 
 export type DeliveryFormatTab = keyof SubscriptionFormatsDTO;
 
+export const PRIMARY_DELIVERY_SOURCE_ID = 'primary';
+const DEFAULT_SUB_ORIGIN_STORAGE_KEY = 'waygate.sub_delivery.default_origin';
+
+export interface DeliverySourceOption {
+  id: string;
+  isPrimary: boolean;
+  index: number;
+  host: string;
+  subUrl: string;
+  formats?: SubscriptionFormatsDTO;
+  qrSvg?: string;
+}
+
+function readSavedDefaultOrigin(): string {
+  try {
+    const val =
+      typeof window !== 'undefined' ? window.localStorage.getItem(DEFAULT_SUB_ORIGIN_STORAGE_KEY) : null;
+    return val && val.trim().length > 0 ? val : PRIMARY_DELIVERY_SOURCE_ID;
+  } catch {
+    return PRIMARY_DELIVERY_SOURCE_ID;
+  }
+}
+
+function writeSavedDefaultOrigin(originId: string): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(DEFAULT_SUB_ORIGIN_STORAGE_KEY, originId);
+    }
+  } catch {
+    // Ignore storage quota/privacy mode errors cleanly.
+  }
+}
+
+function extractSourceHost(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).host;
+  } catch {
+    return '';
+  }
+}
+
 async function writeClipboardText(text: string): Promise<boolean> {
   if (
     typeof navigator !== 'undefined' &&
@@ -51,7 +92,12 @@ export function useSubscriptionDelivery({
   const [activeTab, setActiveTab] = useState<DeliveryFormatTab>('vless');
   const [rotateConfirmOpen, setRotateConfirmOpen] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [defaultSourceId, setDefaultSourceId] = useState<string>(() => readSavedDefaultOrigin());
+  const [sourceSelection, setSourceSelection] = useState<{ scopeKey: string; sourceId: string } | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const selectionScopeKey = `${open ? 'open' : 'closed'}:${subscriptionId ?? 'none'}`;
+  const selectedSourceOverride =
+    sourceSelection && sourceSelection.scopeKey === selectionScopeKey ? sourceSelection.sourceId : null;
 
   useEffect(() => {
     return () => {
@@ -80,16 +126,70 @@ export function useSubscriptionDelivery({
   const sub = subQuery.data ?? (initialSubscription?.id === subscriptionId ? initialSubscription : undefined);
   const preview = linksQuery.data;
 
-  const safeQrUri = useMemo(() => sanitizeSvgToDataUri(preview?.qr_svg), [preview?.qr_svg]);
+  const primarySubUrl = preview?.sub_url ?? sub?.sub_url ?? '';
+
+  const deliverySources = useMemo<DeliverySourceOption[]>(() => {
+    const primary: DeliverySourceOption = {
+      id: PRIMARY_DELIVERY_SOURCE_ID,
+      isPrimary: true,
+      index: 0,
+      host: extractSourceHost(primarySubUrl),
+      subUrl: primarySubUrl,
+      formats: preview?.formats,
+      qrSvg: preview?.qr_svg,
+    };
+    const mirrors = (preview?.mirrors ?? []).map((mirror, idx) => ({
+      id: mirror.base_url,
+      isPrimary: false,
+      index: idx + 1,
+      host: extractSourceHost(mirror.base_url || mirror.sub_url),
+      subUrl: mirror.sub_url,
+      formats: mirror.formats,
+      qrSvg: mirror.qr_svg,
+    }));
+    return [primary, ...mirrors];
+  }, [primarySubUrl, preview?.formats, preview?.mirrors, preview?.qr_svg]);
+
+  const effectiveDefaultSourceId = useMemo(() => {
+    if (deliverySources.some((src) => src.id === defaultSourceId)) {
+      return defaultSourceId;
+    }
+    return PRIMARY_DELIVERY_SOURCE_ID;
+  }, [defaultSourceId, deliverySources]);
+
+  const activeSource = useMemo(() => {
+    if (selectedSourceOverride !== null) {
+      const explicit = deliverySources.find((src) => src.id === selectedSourceOverride);
+      if (explicit) return explicit;
+    }
+    return deliverySources.find((src) => src.id === effectiveDefaultSourceId) ?? deliverySources[0];
+  }, [deliverySources, effectiveDefaultSourceId, selectedSourceOverride]);
+
+  const safeQrUri = useMemo(() => sanitizeSvgToDataUri(activeSource?.qrSvg), [activeSource?.qrSvg]);
 
   const hasXhttpNode = useMemo(() => detectBoundChainUsesXhttp(sub, chains, nodes), [sub, chains, nodes]);
 
   const singboxApiUnprocessable = linksQuery.error instanceof ApiError && linksQuery.error.status === 422;
 
   const isInactive = Boolean(sub && (sub.status !== 'active' || sub.user_status !== 'active'));
-  const subUrl = preview?.sub_url ?? sub?.sub_url ?? '';
+  const subUrl = activeSource?.subUrl ?? primarySubUrl;
+  const activeFormats = activeSource?.formats ?? preview?.formats;
   const xrayUrl = useMemo(() => buildDerivedFormatUrl(subUrl, 'xray'), [subUrl]);
   const xrayJsonUrl = useMemo(() => buildDerivedFormatUrl(subUrl, 'xray-json'), [subUrl]);
+
+  const selectSource = (sourceId: string) => {
+    setSourceSelection({ scopeKey: selectionScopeKey, sourceId });
+  };
+
+  const setAsDefaultSource = (sourceId: string) => {
+    writeSavedDefaultOrigin(sourceId);
+    setDefaultSourceId(sourceId);
+    setSourceSelection({ scopeKey: selectionScopeKey, sourceId });
+    toast({
+      severity: 'success',
+      title: t('subscriptions.deliveryDrawer.mirrorDefaultSaved'),
+    });
+  };
 
   const subErrorMessage = subQuery.isError
     ? subQuery.error instanceof ApiError
@@ -203,6 +303,12 @@ export function useSubscriptionDelivery({
   return {
     sub,
     preview,
+    deliverySources,
+    activeSourceId: activeSource?.id ?? PRIMARY_DELIVERY_SOURCE_ID,
+    defaultSourceId: effectiveDefaultSourceId,
+    selectSource,
+    setAsDefaultSource,
+    activeFormats,
     safeQrUri,
     hasXhttpNode,
     singboxApiUnprocessable,

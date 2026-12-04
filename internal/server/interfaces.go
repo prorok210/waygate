@@ -157,17 +157,29 @@ type AlertNotifier interface {
 	SendAlert(ctx context.Context, event metrics.AlertEvent) error
 }
 
+// SubMirrorLink pairs a configured mirror origin with its canonical subscription link.
+type SubMirrorLink struct {
+	BaseURL string
+	SubURL  string
+}
+
 // SubPreviewer builds canonical subscription URLs and SVG QR codes for user previews.
 type SubPreviewer interface {
 	BuildSubURL(subToken string) string
 	RenderQRSVG(subURL string) (string, error)
 }
 
+// SubMirrorPreviewer optionally builds mirror subscription links alongside the primary URL.
+type SubMirrorPreviewer interface {
+	BuildSubMirrors(subToken string) []SubMirrorLink
+}
+
 // DefaultSubPreviewer builds subscription URLs from baseURL/prefix and renders
 // ISO/IEC 18004 QR SVGs via internal/sub.RenderQRSVG.
 type DefaultSubPreviewer struct {
-	BaseURL string
-	Prefix  string
+	BaseURL    string
+	MirrorURLs []string
+	Prefix     string
 }
 
 // BuildSubURL constructs the canonical subscription link for subToken.
@@ -181,6 +193,33 @@ func (p DefaultSubPreviewer) BuildSubURL(subToken string) string {
 		return "/" + prefix + "/" + subToken
 	}
 	return base + "/" + prefix + "/" + subToken
+}
+
+// BuildSubMirrors constructs canonical mirror subscription links for subToken.
+func (p DefaultSubPreviewer) BuildSubMirrors(subToken string) []SubMirrorLink {
+	if len(p.MirrorURLs) == 0 {
+		return nil
+	}
+	prefix := strings.Trim(strings.TrimSpace(p.Prefix), "/")
+	if prefix == "" {
+		prefix = "sub"
+	}
+	primaryBase := strings.TrimRight(strings.TrimSpace(p.BaseURL), "/")
+	out := make([]SubMirrorLink, 0, len(p.MirrorURLs))
+	for _, rawBase := range p.MirrorURLs {
+		base := strings.TrimRight(strings.TrimSpace(rawBase), "/")
+		if base == "" || strings.EqualFold(base, primaryBase) {
+			continue
+		}
+		out = append(out, SubMirrorLink{
+			BaseURL: base,
+			SubURL:  base + "/" + prefix + "/" + subToken,
+		})
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // RenderQRSVG renders an inline SVG QR code for subURL.
@@ -256,6 +295,7 @@ type Config struct {
 	BackupDir string
 
 	SubBaseURL          string
+	SubMirrorURLs       []string
 	SubPrefix           string
 	ProfileTitle        string
 	ProfileUpdateHours  int

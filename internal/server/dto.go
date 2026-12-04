@@ -357,6 +357,7 @@ type SubscriptionDTO struct {
 	VLESSUUID            string                 `json:"vless_uuid"`
 	SubToken             string                 `json:"sub_token"`
 	SubURL               string                 `json:"sub_url"`
+	MirrorURLs           []string               `json:"mirror_urls,omitempty"`
 	Status               string                 `json:"status"`
 	TrafficLimitBytes    int64                  `json:"traffic_limit_bytes"`
 	TrafficUsedBytes     int64                  `json:"traffic_used_bytes"`
@@ -380,11 +381,20 @@ type SubscriptionFormatsDTO struct {
 	JSON    string `json:"json"`
 }
 
-// SubscriptionPreviewDTO is returned by GET /api/v1/subscriptions/{id}/subscription.
-type SubscriptionPreviewDTO struct {
+// SubscriptionMirrorPreviewDTO lists a single mirror subscription URL, its format links, and its QR code.
+type SubscriptionMirrorPreviewDTO struct {
+	BaseURL string                 `json:"base_url"`
 	SubURL  string                 `json:"sub_url"`
 	Formats SubscriptionFormatsDTO `json:"formats"`
 	QRSVG   string                 `json:"qr_svg"`
+}
+
+// SubscriptionPreviewDTO is returned by GET /api/v1/subscriptions/{id}/subscription.
+type SubscriptionPreviewDTO struct {
+	SubURL  string                         `json:"sub_url"`
+	Formats SubscriptionFormatsDTO         `json:"formats"`
+	QRSVG   string                         `json:"qr_svg"`
+	Mirrors []SubscriptionMirrorPreviewDTO `json:"mirrors"`
 }
 
 // AdminDTO represents an admin operator account without secrets or password hashes.
@@ -398,11 +408,12 @@ type AdminDTO struct {
 
 // GeneralSettingsDTO represents effective runtime general/profile/subscription settings.
 type GeneralSettingsDTO struct {
-	ProfileTitle          string `json:"profile_title"`
-	ProfileUpdateHours    int    `json:"profile_update_hours"`
-	SubBaseURL            string `json:"sub_base_url"`
-	SubBaseURLPlaceholder bool   `json:"sub_base_url_placeholder"`
-	SubPrefix             string `json:"sub_prefix"`
+	ProfileTitle          string   `json:"profile_title"`
+	ProfileUpdateHours    int      `json:"profile_update_hours"`
+	SubBaseURL            string   `json:"sub_base_url"`
+	SubBaseURLPlaceholder bool     `json:"sub_base_url_placeholder"`
+	SubMirrorURLs         []string `json:"sub_mirror_urls"`
+	SubPrefix             string   `json:"sub_prefix"`
 }
 
 // TelegramSettingsDTO represents Telegram runtime settings without exposing bot tokens.
@@ -928,8 +939,18 @@ func userSummaryToDTO(u store.UserSummary) UserDTO {
 
 func subscriptionToDTO(s store.Subscription, subPreviewer SubPreviewer) SubscriptionDTO {
 	subURL := ""
+	var mirrorURLs []string
 	if subPreviewer != nil && s.SubToken != "" {
 		subURL = subPreviewer.BuildSubURL(s.SubToken)
+		if mp, ok := subPreviewer.(SubMirrorPreviewer); ok {
+			mirrors := mp.BuildSubMirrors(s.SubToken)
+			if len(mirrors) > 0 {
+				mirrorURLs = make([]string, len(mirrors))
+				for i, m := range mirrors {
+					mirrorURLs[i] = m.SubURL
+				}
+			}
+		}
 	}
 	return SubscriptionDTO{
 		ID:                   s.ID,
@@ -942,6 +963,7 @@ func subscriptionToDTO(s store.Subscription, subPreviewer SubPreviewer) Subscrip
 		VLESSUUID:            s.VLESSUUID,
 		SubToken:             s.SubToken,
 		SubURL:               subURL,
+		MirrorURLs:           mirrorURLs,
 		Status:               s.Status,
 		TrafficLimitBytes:    s.TrafficLimitBytes,
 		TrafficUsedBytes:     s.TrafficUsedBytes,

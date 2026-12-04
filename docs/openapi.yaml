@@ -5421,6 +5421,13 @@ components:
         sub_url:
           type: string
           example: https://sub.example.com/sub/example-sub-token
+        mirror_urls:
+          type: array
+          description: Optional configured mirror subscription URLs for this subscription token.
+          items:
+            type: string
+          example:
+            - https://sub-ru.example.com/sub/example-sub-token
         status:
           $ref: "#/components/schemas/SubscriptionStatus"
         traffic_limit_bytes:
@@ -5682,6 +5689,22 @@ components:
           type: string
           example: https://sub.example.com/sub/example-sub-token?format=json
 
+    SubscriptionMirrorPreviewDTO:
+      type: object
+      required: [base_url, sub_url, formats, qr_svg]
+      properties:
+        base_url:
+          type: string
+          example: https://sub-ru.example.com
+        sub_url:
+          type: string
+          example: https://sub-ru.example.com/sub/example-sub-token
+        formats:
+          $ref: "#/components/schemas/SubscriptionFormatsDTO"
+        qr_svg:
+          type: string
+          description: Inline SVG QR code for the mirror `sub_url`.
+
     SubscriptionPreviewDTO:
       type: object
       required: [sub_url, formats, qr_svg]
@@ -5694,6 +5717,11 @@ components:
         qr_svg:
           type: string
           description: Inline SVG QR code for `sub_url`.
+        mirrors:
+          type: array
+          description: Optional configured mirror subscription URLs, format links, and QR codes.
+          items:
+            $ref: "#/components/schemas/SubscriptionMirrorPreviewDTO"
 
     # -------------------------------------------------------------------------
     # Metrics & Alerts
@@ -6854,6 +6882,7 @@ components:
         - profile_update_hours
         - sub_base_url
         - sub_base_url_placeholder
+        - sub_mirror_urls
         - sub_prefix
       properties:
         profile_title:
@@ -6870,6 +6899,15 @@ components:
         sub_base_url_placeholder:
           type: boolean
           example: false
+        sub_mirror_urls:
+          type: array
+          description: Optional list of mirror HTTPS base URLs served via reverse proxies alongside `sub_base_url`.
+          maxItems: 16
+          items:
+            type: string
+            maxLength: 2048
+          example:
+            - https://sub-ru.example.com
         sub_prefix:
           type: string
           example: /sub
@@ -6897,6 +6935,15 @@ components:
           type: string
           maxLength: 2048
           example: https://sub.example.com
+        sub_mirror_urls:
+          type: array
+          description: Optional list of mirror HTTPS origin base URLs (max 16, unique, must not duplicate `sub_base_url`).
+          maxItems: 16
+          items:
+            type: string
+            maxLength: 2048
+          example:
+            - https://sub-ru.example.com
         sub_prefix:
           type: string
           minLength: 1

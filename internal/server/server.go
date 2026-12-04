@@ -233,6 +233,7 @@ func resolveServerSettingsAndPreviewer(cfg Config) (SettingsService, SubPreviewe
 			Cipher: cfg.Cipher,
 			General: clustersync.GeneralSettings{
 				SubBaseURL:         cfg.SubBaseURL,
+				SubMirrorURLs:      append([]string(nil), cfg.SubMirrorURLs...),
 				SubPrefix:          cfg.SubPrefix,
 				ProfileTitle:       cfg.ProfileTitle,
 				ProfileUpdateHours: cfg.ProfileUpdateHours,
@@ -250,8 +251,9 @@ func resolveServerSettingsAndPreviewer(cfg Config) (SettingsService, SubPreviewe
 			subPrev = defaultMgr
 		} else {
 			subPrev = DefaultSubPreviewer{
-				BaseURL: cfg.SubBaseURL,
-				Prefix:  cfg.SubPrefix,
+				BaseURL:    cfg.SubBaseURL,
+				MirrorURLs: append([]string(nil), cfg.SubMirrorURLs...),
+				Prefix:     cfg.SubPrefix,
 			}
 		}
 	}

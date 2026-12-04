@@ -1,6 +1,6 @@
 import type { FormEvent } from 'react';
 import { formatApiError } from '@/common/formatApiError';
-import { Button, FormField, InlineAlertBanner, Skeleton, TextInput } from '@/common/ui';
+import { Button, FormField, InlineAlertBanner, Skeleton, TextInput, Textarea } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useCombinedDirty } from '../hooks/useCombinedDirty';
 import { useGeneralSettings } from '../hooks/useGeneralSettings';
@@ -162,6 +162,27 @@ export function GeneralSettingsTab({ onDirtyChange }: GeneralSettingsTabProps) {
                 placeholder={t('settings.general.subPrefixPlaceholder')}
                 monospace
                 hasError={Boolean(state.fieldErrors.sub_prefix)}
+              />
+            </FormField>
+
+            <FormField
+              id="general-sub-mirror-urls"
+              label={t('settings.general.subMirrorUrlsLabel')}
+              optional
+              error={state.fieldErrors.sub_mirror_urls}
+              helperText={t('settings.general.subMirrorUrlsHelper')}
+              className="md:col-span-2"
+            >
+              <Textarea
+                id="general-sub-mirror-urls"
+                name="sub_mirror_urls"
+                rows={3}
+                spellCheck={false}
+                value={state.form.sub_mirror_urls}
+                onChange={(event) => state.updateField('sub_mirror_urls', event.target.value)}
+                placeholder={t('settings.general.subMirrorUrlsPlaceholder')}
+                monospace
+                hasError={Boolean(state.fieldErrors.sub_mirror_urls)}
               />
             </FormField>
           </div>

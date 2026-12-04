@@ -333,4 +333,120 @@ describe('SubscriptionDeliveryDrawer', () => {
     renderDrawer(offlineSub);
     expect(await screen.findByText('Offline')).toBeInTheDocument();
   });
+
+  it('switches between primary and mirror URLs, updates QR/copy/formats, and persists default mirror selection', async () => {
+    window.localStorage.removeItem('waygate.sub_delivery.default_origin');
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    const sub = makeSub();
+    const mirrorQrSvg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8"/></svg>';
+    const preview = makePreview({
+      mirrors: [
+        {
+          base_url: 'https://sub-ru.example.com',
+          sub_url: 'https://sub-ru.example.com/sub/tok_example_01',
+          qr_svg: mirrorQrSvg,
+          formats: {
+            vless: 'https://sub-ru.example.com/sub/tok_example_01?format=vless',
+            singbox: 'https://sub-ru.example.com/sub/tok_example_01?format=singbox',
+            clash: 'https://sub-ru.example.com/sub/tok_example_01?format=clash',
+            html: 'https://sub-ru.example.com/sub/tok_example_01?format=html',
+            json: 'https://sub-ru.example.com/sub/tok_example_01?format=json',
+          },
+        },
+      ],
+    });
+    vi.spyOn(subscriptionsApi, 'get').mockResolvedValue(sub);
+    vi.spyOn(subscriptionsApi, 'links').mockResolvedValue(preview);
+
+    const { unmount } = renderDrawer(sub);
+
+    const mirrorsGroup = await screen.findByRole('group', {
+      name: 'Subscription URL sources and mirrors',
+    });
+    expect(mirrorsGroup).toBeInTheDocument();
+
+    // Initially primary URL is active
+    expect(screen.getByText('https://sub.example.com/sub/tok_example_01')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'vless://550e8400-e29b-41d4-a716-446655440000@192.0.2.10:443?type=xhttp#eu-xhttp-relay',
+      ),
+    ).toBeInTheDocument();
+
+    // Switch to mirror
+    const mirrorBtn = screen.getByRole('button', { name: /Mirror 1/i });
+    await user.click(mirrorBtn);
+
+    expect(screen.getByText('https://sub-ru.example.com/sub/tok_example_01')).toBeInTheDocument();
+    expect(
+      screen.getByText('https://sub-ru.example.com/sub/tok_example_01?format=vless'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('https://sub-ru.example.com/sub/tok_example_01?format=xray')).toBeInTheDocument();
+
+    const qrImg = screen.getByRole('img', {
+      name: 'Subscription QR code for alice.ops / laptop-main',
+    });
+    expect(decodeURIComponent(qrImg.getAttribute('src') ?? '')).toContain('viewBox="0 0 8 8"');
+
+    await user.click(screen.getByRole('button', { name: 'Copy URL' }));
+    expect(writeText).toHaveBeenCalledWith('https://sub-ru.example.com/sub/tok_example_01');
+
+    // Set mirror as default for copy & QR
+    await user.click(screen.getByRole('button', { name: 'Use as default for copy & QR' }));
+    expect(screen.getByRole('button', { name: 'Default for copy & QR' })).toBeDisabled();
+    expect(window.localStorage.getItem('waygate.sub_delivery.default_origin')).toBe(
+      'https://sub-ru.example.com',
+    );
+    unmount();
+
+    // Reopen drawer: saved default mirror is automatically selected
+    renderDrawer(sub);
+    expect(await screen.findByText('https://sub-ru.example.com/sub/tok_example_01')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Mirror 1/i })).toHaveAttribute('aria-pressed', 'true');
+    window.localStorage.removeItem('waygate.sub_delivery.default_origin');
+  });
+
+  it('does not expose relative path/token as host badge in Primary source pill when sub_base_url is unset', async () => {
+    window.localStorage.removeItem('waygate.sub_delivery.default_origin');
+    const relSub = makeSub({ sub_url: '/sub/tok_secret_rel_01' });
+    const relPreview = makePreview({
+      sub_url: '/sub/tok_secret_rel_01',
+      formats: {
+        vless: '/sub/tok_secret_rel_01?format=vless',
+        singbox: '/sub/tok_secret_rel_01?format=singbox',
+        clash: '/sub/tok_secret_rel_01?format=clash',
+        html: '/sub/tok_secret_rel_01?format=html',
+        json: '/sub/tok_secret_rel_01?format=json',
+      },
+      mirrors: [
+        {
+          base_url: 'https://sub-ru.example.com',
+          sub_url: 'https://sub-ru.example.com/sub/tok_secret_rel_01',
+          qr_svg:
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8"/></svg>',
+          formats: {
+            vless: 'https://sub-ru.example.com/sub/tok_secret_rel_01?format=vless',
+            singbox: 'https://sub-ru.example.com/sub/tok_secret_rel_01?format=singbox',
+            clash: 'https://sub-ru.example.com/sub/tok_secret_rel_01?format=clash',
+            html: 'https://sub-ru.example.com/sub/tok_secret_rel_01?format=html',
+            json: 'https://sub-ru.example.com/sub/tok_secret_rel_01?format=json',
+          },
+        },
+      ],
+    });
+    vi.spyOn(subscriptionsApi, 'get').mockResolvedValue(relSub);
+    vi.spyOn(subscriptionsApi, 'links').mockResolvedValue(relPreview);
+
+    renderDrawer(relSub);
+
+    const primaryBtn = await screen.findByRole('button', { name: /Primary/i });
+    expect(primaryBtn).not.toHaveTextContent('tok_secret_rel_01');
+  });
 });

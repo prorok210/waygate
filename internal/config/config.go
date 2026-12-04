@@ -51,6 +51,8 @@ const (
 	MaxSecurityWebhookRateLimitPerMin = 600
 	MinSecurityWebhookSecretBytes     = 16
 	MaxSecurityWebhookSecretBytes     = 512
+	MaxSubMirrorURLs                  = 16
+	MaxTrustedProxies                 = 64
 
 	redactedValue = "[REDACTED]"
 )
@@ -203,11 +205,12 @@ type Config struct {
 	AdminListen string `json:"admin_listen"`
 	SubListen   string `json:"sub_listen"`
 
-	SubBaseURL          string `json:"sub_base_url"`
-	SubPrefix           string `json:"sub_prefix"`
-	ProfileTitle        string `json:"profile_title"`
-	ProfileUpdateHours  int    `json:"profile_update_hours"`
-	SubPageTemplateFile string `json:"sub_page_template_file"`
+	SubBaseURL          string   `json:"sub_base_url"`
+	SubMirrorURLs       []string `json:"sub_mirror_urls"`
+	SubPrefix           string   `json:"sub_prefix"`
+	ProfileTitle        string   `json:"profile_title"`
+	ProfileUpdateHours  int      `json:"profile_update_hours"`
+	SubPageTemplateFile string   `json:"sub_page_template_file"`
 
 	MetricsIntervalSec   int    `json:"metrics_interval_sec"`
 	MetricsRetentionDays int    `json:"metrics_retention_days"`
@@ -365,7 +368,18 @@ func (c *Config) validateSubscriptionAndProfile() error {
 		if err := validatePublicHTTPSOrigin(c.SubBaseURL); err != nil {
 			return fmt.Errorf("sub_base_url: %w", err)
 		}
-		c.SubBaseURL = strings.TrimRight(c.SubBaseURL, "/")
+		normBase, err := sub.ValidateBaseURL(c.SubBaseURL)
+		if err != nil {
+			return fmt.Errorf("sub_base_url: %w: %w", ErrInvalidConfig, err)
+		}
+		c.SubBaseURL = normBase
+	}
+	if len(c.SubMirrorURLs) > 0 {
+		mirrors, err := validateSubMirrorURLs(c.SubMirrorURLs, c.SubBaseURL)
+		if err != nil {
+			return err
+		}
+		c.SubMirrorURLs = mirrors
 	}
 	if c.SubPrefix != "" {
 		if err := validateSubPrefix(c.SubPrefix); err != nil {
@@ -541,9 +555,9 @@ func (c Config) String() string {
 		subPrefixDisplay = redactedValue
 	}
 	return fmt.Sprintf(
-		"Config{DataDir:%q, DBPath:%q, MasterKeyPath:%q, PKIDir:%q, ProvidersDir:%q, AdminListen:%q, SubListen:%q, SubBaseURL:%q, SubPrefix:%q, ProfileTitle:%q, ProfileUpdateHours:%d, SubPageTemplateFile:%q, MetricsIntervalSec:%d, MetricsRetentionDays:%d, IPCheckIntervalSec:%d, AgentTimeoutSec:%d, ProbeURL:%q, SessionTTLHours:%d, SecureCookies:%q, TrustProxyClient:%t, TrustedProxies:%q, Telegram:%s, SecurityWebhook:%s}",
+		"Config{DataDir:%q, DBPath:%q, MasterKeyPath:%q, PKIDir:%q, ProvidersDir:%q, AdminListen:%q, SubListen:%q, SubBaseURL:%q, SubMirrorURLs:%q, SubPrefix:%q, ProfileTitle:%q, ProfileUpdateHours:%d, SubPageTemplateFile:%q, MetricsIntervalSec:%d, MetricsRetentionDays:%d, IPCheckIntervalSec:%d, AgentTimeoutSec:%d, ProbeURL:%q, SessionTTLHours:%d, SecureCookies:%q, TrustProxyClient:%t, TrustedProxies:%q, Telegram:%s, SecurityWebhook:%s}",
 		c.DataDir, c.DBPath, c.MasterKeyPath, c.PKIDir, c.ProvidersDir,
-		c.AdminListen, c.SubListen, c.SubBaseURL, subPrefixDisplay,
+		c.AdminListen, c.SubListen, c.SubBaseURL, c.SubMirrorURLs, subPrefixDisplay,
 		c.ProfileTitle, c.ProfileUpdateHours, c.SubPageTemplateFile,
 		c.MetricsIntervalSec, c.MetricsRetentionDays, c.IPCheckIntervalSec,
 		c.AgentTimeoutSec, c.ProbeURL,
@@ -569,6 +583,7 @@ func (c Config) LogValue() slog.Value {
 		slog.String("admin_listen", c.AdminListen),
 		slog.String("sub_listen", c.SubListen),
 		slog.String("sub_base_url", c.SubBaseURL),
+		slog.Any("sub_mirror_urls", c.SubMirrorURLs),
 		slog.String("sub_prefix", subPrefixDisplay),
 		slog.String("sub_page_template_file", c.SubPageTemplateFile),
 		slog.Int("metrics_interval_sec", c.MetricsIntervalSec),
@@ -633,6 +648,7 @@ type rawConfig struct {
 	AdminListen          *string                   `json:"admin_listen"`
 	SubListen            *string                   `json:"sub_listen"`
 	SubBaseURL           *string                   `json:"sub_base_url"`
+	SubMirrorURLs        *[]string                 `json:"sub_mirror_urls"`
 	SubPrefix            *string                   `json:"sub_prefix"`
 	ProfileTitle         *string                   `json:"profile_title"`
 	ProfileUpdateHours   *int                      `json:"profile_update_hours"`
@@ -677,6 +693,13 @@ func applyEnvOverrides(raw *rawConfig, lookup func(string) (string, bool)) error
 	}
 	if err := applyBoolEnvOverride("WAYGATE_TRUST_PROXY_CLIENT", &raw.TrustProxyClient, lookup); err != nil {
 		return err
+	}
+	if v, ok := lookup("WAYGATE_SUB_MIRROR_URLS"); ok {
+		urls, err := parseStringCSVList(v, "sub_mirror_urls")
+		if err != nil {
+			return fmt.Errorf("%w: invalid WAYGATE_SUB_MIRROR_URLS: %w", ErrInvalidConfig, err)
+		}
+		raw.SubMirrorURLs = &urls
 	}
 	if v, ok := lookup("WAYGATE_TRUSTED_PROXIES"); ok {
 		cidrs, err := parseCIDRList(v)
@@ -842,6 +865,26 @@ func parseChatIDList(raw string) ([]int64, error) {
 	return ids, nil
 }
 
+func parseStringCSVList(raw, label string) ([]string, error) {
+	if containsControl(raw) {
+		return nil, fmt.Errorf("%s list must not contain control characters", label)
+	}
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return []string{}, nil
+	}
+	parts := strings.Split(trimmed, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		s := strings.TrimSpace(p)
+		if s == "" {
+			return nil, fmt.Errorf("empty %s entry", label)
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
 func parseCIDRList(raw string) ([]string, error) {
 	if containsControl(raw) {
 		return nil, errors.New("CIDR list must not contain control characters")
@@ -885,6 +928,9 @@ func materializeConfig(raw rawConfig) Config {
 	applyOpt(&cfg.AdminListen, raw.AdminListen)
 	applyOpt(&cfg.SubListen, raw.SubListen)
 	applyOpt(&cfg.SubBaseURL, raw.SubBaseURL)
+	if raw.SubMirrorURLs != nil {
+		cfg.SubMirrorURLs = append([]string{}, (*raw.SubMirrorURLs)...)
+	}
 	applyOpt(&cfg.SubPrefix, raw.SubPrefix)
 	applyOpt(&cfg.ProfileTitle, raw.ProfileTitle)
 	applyOpt(&cfg.ProfileUpdateHours, raw.ProfileUpdateHours)

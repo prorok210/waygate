@@ -935,3 +935,104 @@ func TestSecurityWebhookConfigValidationAndRedaction(t *testing.T) {
 	})
 	require.ErrorIs(t, err, ErrInvalidConfig)
 }
+
+func TestSubMirrorURLsAndTrustedProxiesConfig(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "mirrors.json")
+	raw := `{
+		"sub_base_url": "https://Sub.Example.com/",
+		"sub_mirror_urls": ["https://Sub-RU.Example.com/", "https://sub-eu.example.com:8443/"],
+		"trust_proxy_client": true,
+		"trusted_proxies": ["127.0.0.0/8", "::1/128", "10.250.0.0/24"]
+	}`
+	require.NoError(t, os.WriteFile(cfgPath, []byte(raw), 0o600))
+
+	cfg, err := LoadWithEnv(cfgPath, nil)
+	require.NoError(t, err)
+	assert.Equal(t, "https://sub.example.com", cfg.SubBaseURL)
+	assert.Equal(t, []string{"https://sub-ru.example.com", "https://sub-eu.example.com:8443"}, cfg.SubMirrorURLs)
+	assert.Equal(t, []string{"127.0.0.0/8", "::1/128", "10.250.0.0/24"}, cfg.TrustedProxies)
+	prefixes, err := cfg.ParsedTrustedProxies()
+	require.NoError(t, err)
+	assert.Len(t, prefixes, 3)
+	assert.Contains(t, cfg.String(), "sub-ru.example.com")
+	assert.Contains(t, cfg.String(), "10.250.0.0/24")
+
+	// Env overrides for WAYGATE_SUB_MIRROR_URLS and WAYGATE_TRUSTED_PROXIES.
+	envCfg, err := LoadWithEnv(cfgPath, func(k string) (string, bool) {
+		switch k {
+		case "WAYGATE_SUB_MIRROR_URLS":
+			return "https://m1.example.com/, https://m2.example.com", true
+		case "WAYGATE_TRUSTED_PROXIES":
+			return "10.250.0.0/24,fd00:db8::/48", true
+		default:
+			return "", false
+		}
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"https://m1.example.com", "https://m2.example.com"}, envCfg.SubMirrorURLs)
+	assert.Equal(t, []string{"10.250.0.0/24", "fd00:db8::/48"}, envCfg.TrustedProxies)
+
+	// Empty env string clears both lists explicitly.
+	clearedCfg, err := LoadWithEnv(cfgPath, func(k string) (string, bool) {
+		if k == "WAYGATE_SUB_MIRROR_URLS" || k == "WAYGATE_TRUSTED_PROXIES" {
+			return "", true
+		}
+		return "", false
+	})
+	require.NoError(t, err)
+	assert.Empty(t, clearedCfg.SubMirrorURLs)
+	assert.Empty(t, clearedCfg.TrustedProxies)
+	clearedPfx, err := clearedCfg.ParsedTrustedProxies()
+	require.NoError(t, err)
+	assert.NotNil(t, clearedPfx)
+	assert.Empty(t, clearedPfx)
+
+	// Invalid sub_mirror_urls rejected fail-closed.
+	for _, badMirrors := range [][]string{
+		{"http://sub-ru.example.com"},
+		{"https://sub-ru.example.com/sub"},
+		{"https://127.0.0.1"},
+		{"https://10.250.0.2"},
+		{"https://sub.example.com"},
+		{"https://sub.example.com:443"},
+		{"https://m1.example.com", "https://M1.example.com/"},
+		{"https://m1.example.com", "https://m1.example.com:443"},
+		{""},
+	} {
+		c := Default()
+		c.SubBaseURL = "https://sub.example.com"
+		c.SubMirrorURLs = badMirrors
+		require.ErrorIsf(t, c.Validate(), ErrInvalidConfig, "bad mirrors %v", badMirrors)
+	}
+
+	// Default :443 port canonicalizes to bare HTTPS origin.
+	cPort443 := Default()
+	cPort443.SubBaseURL = "https://sub.example.com:443/"
+	cPort443.SubMirrorURLs = []string{"https://sub-ru.example.com:443/"}
+	require.NoError(t, cPort443.Validate())
+	assert.Equal(t, "https://sub.example.com", cPort443.SubBaseURL)
+	assert.Equal(t, []string{"https://sub-ru.example.com"}, cPort443.SubMirrorURLs)
+
+	// Exceeding MaxSubMirrorURLs rejected fail-closed.
+	tooMany := make([]string, MaxSubMirrorURLs+1)
+	for i := range tooMany {
+		tooMany[i] = "https://m" + string(rune('a'+i)) + ".example.com"
+	}
+	cTooMany := Default()
+	cTooMany.SubMirrorURLs = tooMany
+	require.ErrorIs(t, cTooMany.Validate(), ErrInvalidConfig)
+
+	// Invalid trusted_proxies rejected fail-closed.
+	for _, badCIDRs := range [][]string{
+		{"10.250.0.1"},
+		{"not-a-cidr"},
+		{" 10.250.0.0/24"},
+		{"::ffff:10.250.0.0/120"},
+		{"fe80::1%eth0/64"},
+	} {
+		c := Default()
+		c.TrustedProxies = badCIDRs
+		require.ErrorIsf(t, c.Validate(), ErrInvalidConfig, "bad trusted_proxies %v", badCIDRs)
+	}
+}

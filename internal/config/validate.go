@@ -139,6 +139,9 @@ func parseListenHostIP(rawAddr, host string, port uint16) (canonicalAddr, error)
 // non-nil empty slice returns a non-nil empty slice so callers can distinguish
 // "unset (use loopback default)" from "explicitly empty (trust no proxy)".
 func ParseTrustedProxies(cidrs []string) ([]netip.Prefix, error) {
+	if len(cidrs) > MaxTrustedProxies {
+		return nil, fmt.Errorf("%w: trusted_proxies must not exceed %d entries", ErrInvalidConfig, MaxTrustedProxies)
+	}
 	if cidrs == nil {
 		return nil, nil
 	}
@@ -174,9 +177,36 @@ func ValidatePublicURL(raw string) error {
 }
 
 // validatePublicHTTPSOrigin validates a canonical HTTPS origin (scheme + public host[:port],
-// optional empty or "/" path, no query/fragment/userinfo) used for SubBaseURL.
+// optional empty or "/" path, no query/fragment/userinfo) used for SubBaseURL and SubMirrorURLs.
 func validatePublicHTTPSOrigin(raw string) error {
 	return validateExternalURL(raw, true, true)
+}
+
+func validateSubMirrorURLs(raw []string, primaryBaseURL string) ([]string, error) {
+	if len(raw) > MaxSubMirrorURLs {
+		return nil, fmt.Errorf("%w: sub_mirror_urls must not exceed %d entries", ErrInvalidConfig, MaxSubMirrorURLs)
+	}
+	seen := make(map[string]struct{}, len(raw)+1)
+	if primaryBaseURL != "" {
+		seen[strings.ToLower(primaryBaseURL)] = struct{}{}
+	}
+	out := make([]string, 0, len(raw))
+	for i, entry := range raw {
+		if err := validatePublicHTTPSOrigin(entry); err != nil {
+			return nil, fmt.Errorf("sub_mirror_urls[%d]: %w", i, err)
+		}
+		norm, err := sub.ValidateBaseURL(entry)
+		if err != nil {
+			return nil, fmt.Errorf("sub_mirror_urls[%d]: %w: %w", i, ErrInvalidConfig, err)
+		}
+		key := strings.ToLower(norm)
+		if _, dup := seen[key]; dup {
+			return nil, fmt.Errorf("%w: sub_mirror_urls[%d] duplicates sub_base_url or another mirror", ErrInvalidConfig, i)
+		}
+		seen[key] = struct{}{}
+		out = append(out, norm)
+	}
+	return out, nil
 }
 
 // validatePublicHTTPSBaseURL validates a public HTTPS API base URL (such as Telegram.APIBaseURL),

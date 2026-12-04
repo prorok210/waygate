@@ -478,6 +478,7 @@ func (a *App) initSettingsAndTelegram(o *appOptions) error {
 		Cipher: a.box,
 		General: clustersync.GeneralSettings{
 			SubBaseURL:         a.cfg.SubBaseURL,
+			SubMirrorURLs:      append([]string(nil), a.cfg.SubMirrorURLs...),
 			SubPrefix:          subPrefix,
 			ProfileTitle:       a.cfg.ProfileTitle,
 			ProfileUpdateHours: a.cfg.ProfileUpdateHours,
@@ -627,12 +628,16 @@ func (a *App) initHTTPServers(o *appOptions, resolveIPs func(context.Context, st
 	if subPrefix == "" {
 		subPrefix = "sub"
 	}
+	trustedProxies, err := a.cfg.ParsedTrustedProxies()
+	if err != nil {
+		return fmt.Errorf("waygated: parse trusted_proxies: %w", err)
+	}
 
-	adminHTTPServer, err := a.initAdminHTTPServer(o, subPrefix, resolveIPs)
+	adminHTTPServer, err := a.initAdminHTTPServer(o, subPrefix, trustedProxies, resolveIPs)
 	if err != nil {
 		return err
 	}
-	subHTTPServer, err := a.initSubHTTPServer(o, subPrefix)
+	subHTTPServer, err := a.initSubHTTPServer(o, subPrefix, trustedProxies)
 	if err != nil {
 		return err
 	}
@@ -648,18 +653,13 @@ func (a *App) sharedReconcileMu() *sync.Mutex {
 	return a.reconcileMu
 }
 
-func (a *App) initAdminHTTPServer(o *appOptions, subPrefix string, resolveIPs func(context.Context, string) ([]netip.Addr, error)) (*http.Server, error) {
+func (a *App) initAdminHTTPServer(o *appOptions, subPrefix string, trustedProxies []netip.Prefix, resolveIPs func(context.Context, string) ([]netip.Addr, error)) (*http.Server, error) {
 	webFS, webEmbedded, err := resolveWebAssets(o)
 	if err != nil {
 		return nil, err
 	}
 
-	trustedProxies, err := a.cfg.ParsedTrustedProxies()
-	if err != nil {
-		return nil, fmt.Errorf("waygated: parse trusted_proxies: %w", err)
-	}
-
-	adminSrv, err := server.New(a.buildAdminServerConfig(subPrefix, webFS, webEmbedded, resolveIPs, trustedProxies))
+	adminSrv, err := server.New(a.buildAdminServerConfig(subPrefix, trustedProxies, webFS, webEmbedded, resolveIPs))
 	if err != nil {
 		return nil, fmt.Errorf("waygated: init admin server: %w", err)
 	}
@@ -678,7 +678,7 @@ func (a *App) initAdminHTTPServer(o *appOptions, subPrefix string, resolveIPs fu
 	return adminHTTPServer, nil
 }
 
-func (a *App) buildAdminServerConfig(subPrefix string, webFS fs.FS, webEmbedded bool, resolveIPs func(context.Context, string) ([]netip.Addr, error), trustedProxies []netip.Prefix) server.Config {
+func (a *App) buildAdminServerConfig(subPrefix string, trustedProxies []netip.Prefix, webFS fs.FS, webEmbedded bool, resolveIPs func(context.Context, string) ([]netip.Addr, error)) server.Config {
 	reconcileMu := a.sharedReconcileMu()
 	return server.Config{
 		Store:            a.store,
@@ -721,6 +721,7 @@ func (a *App) buildAdminServerConfig(subPrefix string, webFS fs.FS, webEmbedded 
 		ProviderResolver:   &serverProviderResolverAdapter{inner: a.providerResolver},
 		PKIDir:             a.cfg.PKIDir,
 		SubBaseURL:         a.cfg.SubBaseURL,
+		SubMirrorURLs:      append([]string(nil), a.cfg.SubMirrorURLs...),
 		SubPrefix:          subPrefix,
 		ProfileTitle:       a.cfg.ProfileTitle,
 		ProfileUpdateHours: a.cfg.ProfileUpdateHours,
@@ -759,10 +760,11 @@ func (a *App) newChainServiceAdapter(reconcileMu *sync.Mutex, resolveIPs func(co
 	}
 }
 
-func (a *App) initSubHTTPServer(o *appOptions, subPrefix string) (*http.Server, error) {
+func (a *App) initSubHTTPServer(o *appOptions, subPrefix string, trustedProxies []netip.Prefix) (*http.Server, error) {
 	subProvider, err := clustersync.NewSubProvider(clustersync.SubProviderConfig{
 		Store:               a.store,
 		SubBaseURL:          a.cfg.SubBaseURL,
+		SubMirrorURLs:       append([]string(nil), a.cfg.SubMirrorURLs...),
 		SubPrefix:           subPrefix,
 		ProfileTitle:        a.cfg.ProfileTitle,
 		ProfileUpdateHours:  a.cfg.ProfileUpdateHours,
@@ -774,11 +776,6 @@ func (a *App) initSubHTTPServer(o *appOptions, subPrefix string) (*http.Server, 
 	})
 	if err != nil {
 		return nil, fmt.Errorf("waygated: init subscription provider: %w", err)
-	}
-
-	trustedProxies, err := a.cfg.ParsedTrustedProxies()
-	if err != nil {
-		return nil, fmt.Errorf("waygated: parse trusted_proxies: %w", err)
 	}
 
 	subOpts := []sub.Option{
@@ -793,6 +790,9 @@ func (a *App) initSubHTTPServer(o *appOptions, subPrefix string) (*http.Server, 
 	}
 	if a.cfg.SubBaseURL != "" {
 		subOpts = append(subOpts, sub.WithBaseURL(a.cfg.SubBaseURL))
+	}
+	if len(a.cfg.SubMirrorURLs) > 0 {
+		subOpts = append(subOpts, sub.WithMirrorURLs(a.cfg.SubMirrorURLs))
 	}
 	subHandler, err := sub.NewHandler(subPrefix, subProvider, subOpts...)
 	if err != nil {

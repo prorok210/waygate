@@ -202,7 +202,7 @@ func DefaultTrustedProxyPrefixes() []netip.Prefix {
 	return append([]netip.Prefix(nil), defaultTrustedProxyPrefixes...)
 }
 
-// ClientIP extracts a normalized client IP key for rate limiting.
+// ClientIP extracts a normalized client IP key for rate limiting and audit logging.
 // IPv6 addresses are bucketed to their /64 prefix so /64 address rotation cannot bypass limits.
 // By default (trustProxy=false), X-Real-IP / X-Forwarded-For headers are ignored
 // so callers cannot spoof arbitrary IPs to bypass rate limiting.
@@ -280,7 +280,6 @@ func extractClientXFF(h http.Header, trustedProxies []netip.Prefix) (netip.Addr,
 	}
 	return netip.Addr{}, false
 }
-
 func formatClientIPKey(ip netip.Addr) string {
 	ip = ip.Unmap()
 	if !ip.IsValid() {

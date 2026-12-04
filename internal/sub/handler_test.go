@@ -1040,3 +1040,174 @@ func TestHandler_FormatXrayClientJSON(t *testing.T) {
 	assert.NotContains(t, recDis.Body.String(), pInactive.VLESSUUID)
 	assert.NotContains(t, recDis.Body.String(), "198.51.100.10")
 }
+
+func TestHandler_MirrorsHTMLJSONAndProxyPreselection(t *testing.T) {
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	p := sampleActiveProfile(now)
+	p.SubscriptionURL = ""
+	pInactive := sampleActiveProfile(now)
+	pInactive.SubToken = "inactive_mirror_tok_0001"
+	pInactive.Status = StatusDisabled
+
+	prov := &stubProvider{
+		profiles: map[string]*Profile{
+			p.SubToken:         p,
+			pInactive.SubToken: pInactive,
+		},
+	}
+
+	trusted := []netip.Prefix{netip.MustParsePrefix("10.250.0.0/24")}
+	h, err := NewHandler("/sub", prov,
+		WithClock(func() time.Time { return now }),
+		WithBaseURL("https://sub.example.com"),
+		WithMirrorURLs([]string{"https://sub-ru.example.com", "https://sub-backup.example.com"}),
+		WithTrustProxy(true),
+		WithTrustedProxies(trusted),
+	)
+	require.NoError(t, err)
+
+	// 1. HTML via primary host renders primary + mirror switcher, QR panels, and strict CSP.
+	reqPrimary := httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=html", nil)
+	reqPrimary.RemoteAddr = "198.51.100.50:12345"
+	reqPrimary.Host = "sub.example.com"
+	recPrimary := httptest.NewRecorder()
+	h.ServeHTTP(recPrimary, reqPrimary)
+	require.Equal(t, http.StatusOK, recPrimary.Code)
+	assert.Equal(t, HTMLContentSecurityPolicy(), recPrimary.Header().Get("Content-Security-Policy"))
+	body := recPrimary.Body.String()
+	assert.Contains(t, body, `data-initial-mirror-idx="0"`)
+	assert.Contains(t, body, `value="https://sub.example.com/sub/`+p.SubToken+`"`)
+	assert.Contains(t, body, `data-mirror-url="https://sub-ru.example.com/sub/`+p.SubToken+`"`)
+	assert.Contains(t, body, `data-mirror-url="https://sub-backup.example.com/sub/`+p.SubToken+`"`)
+	assert.Contains(t, body, `data-qr-panel="0"`)
+	assert.Contains(t, body, `data-qr-panel="1"`)
+	assert.Contains(t, body, `data-os-apps-panel="0"`)
+	assert.Contains(t, body, `data-os-apps-panel="1"`)
+	assert.Contains(t, body, `href="happ://add/https://sub.example.com/sub/`+p.SubToken+`"`)
+	assert.Contains(t, body, `href="happ://add/https://sub-ru.example.com/sub/`+p.SubToken+`"`)
+	assert.Contains(t, body, `id="set-default-mirror-btn"`)
+
+	// 2. HTML arriving via trusted RU mirror reverse-proxy pre-selects that mirror (idx=1),
+	// including when Host carries the default HTTPS :443 port or when upstream Host is internal
+	// and trusted proxy sends X-Forwarded-Host.
+	for _, tc := range []struct {
+		name string
+		host string
+		xfh  string
+	}{
+		{name: "bare_host", host: "sub-ru.example.com"},
+		{name: "default_port_443", host: "sub-ru.example.com:443"},
+		{name: "internal_host_with_trusted_xfh", host: "10.250.0.1:8091", xfh: "sub-ru.example.com"},
+	} {
+		reqMirror := httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=html", nil)
+		reqMirror.RemoteAddr = "10.250.0.2:54321"
+		reqMirror.Host = tc.host
+		reqMirror.Header.Set("X-Forwarded-Proto", "https")
+		if tc.xfh != "" {
+			reqMirror.Header.Set("X-Forwarded-Host", tc.xfh)
+		}
+		recMirror := httptest.NewRecorder()
+		h.ServeHTTP(recMirror, reqMirror)
+		require.Equalf(t, http.StatusOK, recMirror.Code, tc.name)
+		mirrorBody := recMirror.Body.String()
+		assert.Containsf(t, mirrorBody, `data-initial-mirror-idx="1"`, tc.name)
+		assert.Containsf(t, mirrorBody, `value="https://sub-ru.example.com/sub/`+p.SubToken+`"`, tc.name)
+	}
+
+	// 2b. Primary Host + spoofed X-Forwarded-Host stays on primary (idx=0); untrusted peer X-Forwarded-Host ignored.
+	reqPrimaryXFH := httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=html", nil)
+	reqPrimaryXFH.RemoteAddr = "10.250.0.2:54325"
+	reqPrimaryXFH.Host = "sub.example.com"
+	reqPrimaryXFH.Header.Set("X-Forwarded-Proto", "https")
+	reqPrimaryXFH.Header.Set("X-Forwarded-Host", "sub-ru.example.com")
+	recPrimaryXFH := httptest.NewRecorder()
+	h.ServeHTTP(recPrimaryXFH, reqPrimaryXFH)
+	require.Equal(t, http.StatusOK, recPrimaryXFH.Code)
+	assert.Contains(t, recPrimaryXFH.Body.String(), `data-initial-mirror-idx="0"`)
+
+	reqUntrustedXFH := httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=html", nil)
+	reqUntrustedXFH.RemoteAddr = "198.51.100.77:54326"
+	reqUntrustedXFH.Host = "10.250.0.1:8091"
+	reqUntrustedXFH.Header.Set("X-Forwarded-Proto", "https")
+	reqUntrustedXFH.Header.Set("X-Forwarded-Host", "sub-ru.example.com")
+	recUntrustedXFH := httptest.NewRecorder()
+	h.ServeHTTP(recUntrustedXFH, reqUntrustedXFH)
+	require.Equal(t, http.StatusOK, recUntrustedXFH.Code)
+	assert.Contains(t, recUntrustedXFH.Body.String(), `data-initial-mirror-idx="0"`)
+
+	// 3. Spoofed Host not in configured mirrors never becomes active or leaks into HTML.
+	reqSpoof := httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=html", nil)
+	reqSpoof.RemoteAddr = "10.250.0.2:54322"
+	reqSpoof.Host = "evil.example.com"
+	reqSpoof.Header.Set("X-Forwarded-Proto", "https")
+	recSpoof := httptest.NewRecorder()
+	h.ServeHTTP(recSpoof, reqSpoof)
+	require.Equal(t, http.StatusOK, recSpoof.Code)
+	assert.Contains(t, recSpoof.Body.String(), `data-initial-mirror-idx="0"`)
+	assert.NotContains(t, recSpoof.Body.String(), "evil.example.com")
+
+	// 4. ?format=json exposes mirror_urls and mirrors with deep_links for active profile.
+	recJSON := httptest.NewRecorder()
+	h.ServeHTTP(recJSON, httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=json", nil))
+	require.Equal(t, http.StatusOK, recJSON.Code)
+	var payload JSONPayload
+	require.NoError(t, json.Unmarshal(recJSON.Body.Bytes(), &payload))
+	assert.Equal(t, "https://sub.example.com/sub/"+p.SubToken, payload.SubscriptionURL)
+	assert.Equal(t, []string{
+		"https://sub-ru.example.com/sub/" + p.SubToken,
+		"https://sub-backup.example.com/sub/" + p.SubToken,
+	}, payload.MirrorURLs)
+	require.Len(t, payload.Mirrors, 2)
+	assert.Equal(t, "https://sub-ru.example.com/sub/"+p.SubToken, payload.Mirrors[0].URL)
+	assert.NotEmpty(t, payload.Mirrors[0].DeepLinks)
+
+	// 5. Inactive profile omits mirror_urls / mirrors in both HTML and JSON fail-closed.
+	recInactiveHTML := httptest.NewRecorder()
+	h.ServeHTTP(recInactiveHTML, httptest.NewRequest(http.MethodGet, "/sub/"+pInactive.SubToken+"?format=html", nil))
+	require.Equal(t, http.StatusOK, recInactiveHTML.Code)
+	assert.NotContains(t, recInactiveHTML.Body.String(), "sub-ru.example.com")
+	assert.NotContains(t, recInactiveHTML.Body.String(), `class="mirror-bar"`)
+	assert.NotContains(t, recInactiveHTML.Body.String(), `data-mirror-url="`)
+
+	recInactiveJSON := httptest.NewRecorder()
+	h.ServeHTTP(recInactiveJSON, httptest.NewRequest(http.MethodGet, "/sub/"+pInactive.SubToken+"?format=json", nil))
+	require.Equal(t, http.StatusOK, recInactiveJSON.Code)
+	var inactivePayload JSONPayload
+	require.NoError(t, json.Unmarshal(recInactiveJSON.Body.Bytes(), &inactivePayload))
+	assert.Empty(t, inactivePayload.SubscriptionURL)
+	assert.Empty(t, inactivePayload.MirrorURLs)
+	assert.Empty(t, inactivePayload.Mirrors)
+
+	// 6. Auto-detect base URL (empty sub_base_url) + configured mirrors when requested
+	// through one of the mirrors deduplicates that mirror cleanly in HTML and JSON.
+	hAuto, err := NewHandler("/sub", prov,
+		WithClock(func() time.Time { return now }),
+		WithMirrorURLs([]string{"https://sub-ru.example.com", "https://sub-backup.example.com"}),
+		WithTrustProxy(true),
+		WithTrustedProxies(trusted),
+	)
+	require.NoError(t, err)
+
+	reqAutoHTML := httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=html", nil)
+	reqAutoHTML.RemoteAddr = "10.250.0.2:54330"
+	reqAutoHTML.Host = "sub-ru.example.com"
+	reqAutoHTML.Header.Set("X-Forwarded-Proto", "https")
+	recAutoHTML := httptest.NewRecorder()
+	hAuto.ServeHTTP(recAutoHTML, reqAutoHTML)
+	require.Equal(t, http.StatusOK, recAutoHTML.Code)
+	autoBody := recAutoHTML.Body.String()
+	assert.Equal(t, 1, strings.Count(autoBody, `data-mirror-url="https://sub-ru.example.com/sub/`+p.SubToken+`"`))
+	assert.Equal(t, 1, strings.Count(autoBody, `data-mirror-url="https://sub-backup.example.com/sub/`+p.SubToken+`"`))
+
+	reqAutoJSON := httptest.NewRequest(http.MethodGet, "/sub/"+p.SubToken+"?format=json", nil)
+	reqAutoJSON.RemoteAddr = "10.250.0.2:54331"
+	reqAutoJSON.Host = "sub-ru.example.com"
+	reqAutoJSON.Header.Set("X-Forwarded-Proto", "https")
+	recAutoJSON := httptest.NewRecorder()
+	hAuto.ServeHTTP(recAutoJSON, reqAutoJSON)
+	require.Equal(t, http.StatusOK, recAutoJSON.Code)
+	var autoPayload JSONPayload
+	require.NoError(t, json.Unmarshal(recAutoJSON.Body.Bytes(), &autoPayload))
+	assert.Equal(t, "https://sub-ru.example.com/sub/"+p.SubToken, autoPayload.SubscriptionURL)
+	assert.Equal(t, []string{"https://sub-backup.example.com/sub/" + p.SubToken}, autoPayload.MirrorURLs)
+}

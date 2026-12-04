@@ -62,6 +62,7 @@ func TestWaygatedExampleConfig(t *testing.T) {
 	assert.Equal(t, "127.0.0.1:8090", cfg.AdminListen)
 	assert.Equal(t, "127.0.0.1:8091", cfg.SubListen)
 	assert.Equal(t, "https://sub.example.com", cfg.SubBaseURL)
+	assert.Empty(t, cfg.SubMirrorURLs)
 	assert.Equal(t, "sub", cfg.SubPrefix)
 	assert.Equal(t, "Waygate", cfg.ProfileTitle)
 	assert.Equal(t, 12, cfg.ProfileUpdateHours)

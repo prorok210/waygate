@@ -2931,5 +2931,110 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       expect(buf.subarray(0, 15).toString('utf8')).toBe('SQLite format 3');
       assertNoErrors();
     });
+
+    test('S17.7 Subscription mirror URLs flow across General settings, Delivery drawer, and public HTML page', async ({
+      page,
+      startIsolated,
+    }) => {
+      const isolated = await startIsolated();
+      const assertNoErrors = attachPageErrorGuards(page);
+      const api = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
+      await attachAuthenticatedSession(page, api);
+
+      // 1. Configure primary + mirror URLs in General settings and verify reload persistence.
+      await page.goto(`${isolated.baseURL}/settings?tab=general`);
+      await page.locator('#general-sub-base-url').fill('https://sub.example.com');
+      await page
+        .locator('#general-sub-mirror-urls')
+        .fill('https://sub-ru.example.com\nhttps://sub-backup.example.com');
+      await page.locator('#general-sub-prefix').fill('/sub');
+      await page.getByRole('button', { name: 'Save General Settings' }).click();
+      await expect(page.getByText('General settings saved')).toBeVisible();
+
+      await page.reload();
+      await expect(page.locator('#general-sub-mirror-urls')).toHaveValue(
+        'https://sub-ru.example.com\nhttps://sub-backup.example.com',
+      );
+
+      // 2. Seed an active user + subscription via API.
+      const createdUser = await api.post<{
+        id: number;
+        subscriptions: Array<{ id: number; sub_token: string; name: string }>;
+      }>('/api/v1/users', {
+        username: 'mirror_e2e_user',
+        status: 'active',
+        initial_subscription: { name: 'phone', status: 'active' },
+      });
+      const sub = createdUser.subscriptions[0];
+      if (!sub) {
+        throw new Error('Expected initial subscription to be created');
+      }
+
+      // 3. Open Delivery drawer on Subscriptions page, switch mirror, and save default mirror.
+      await page.goto(`${isolated.baseURL}/subscriptions`);
+      const row = page.locator('tbody tr', { hasText: 'mirror_e2e_user' });
+      await expect(row).toBeVisible();
+      await row.getByRole('button', { name: 'Delivery' }).click();
+
+      const drawer = page.getByRole('dialog');
+      await expect(drawer).toBeVisible();
+      const mirrorGroup = drawer.getByRole('group', { name: 'Subscription URL sources and mirrors' });
+      await expect(mirrorGroup).toBeVisible();
+      await expect(
+        drawer.getByText(`https://sub.example.com/sub/${sub.sub_token}`, { exact: true }),
+      ).toBeVisible();
+
+      await mirrorGroup.getByRole('button', { name: /Mirror 1/i }).click();
+      await expect(
+        drawer.getByText(`https://sub-ru.example.com/sub/${sub.sub_token}`, { exact: true }),
+      ).toBeVisible();
+      await drawer.getByRole('button', { name: 'Use as default for copy & QR' }).click();
+      await expect(drawer.getByRole('button', { name: 'Default for copy & QR' })).toBeDisabled();
+
+      // Close and reopen drawer: default mirror persists.
+      await drawer.getByRole('button', { name: 'Close' }).first().click();
+      await expect(drawer).toBeHidden();
+      await row.getByRole('button', { name: 'Delivery' }).click();
+      await expect(
+        drawer.getByText(`https://sub-ru.example.com/sub/${sub.sub_token}`, { exact: true }),
+      ).toBeVisible();
+
+      // 4. Verify live public HTML subscription page renders mirror switcher, updates Quick Setup links,
+      // and persists default mirror selection cleanly with strict CSP.
+      await page.goto(`${isolated.subUrl}/sub/${sub.sub_token}?format=html`);
+      await expect(page.locator('#sub-url-input')).toHaveValue(
+        `https://sub.example.com/sub/${sub.sub_token}`,
+      );
+      await expect(
+        page.locator(`.os-panel:not([hidden]) [data-os-apps-panel="0"] a[href*="sub.example.com"]`).first(),
+      ).toBeVisible();
+
+      await page.locator('.mirror-btn[data-mirror-idx="1"]').click();
+      await expect(page.locator('#sub-url-input')).toHaveValue(
+        `https://sub-ru.example.com/sub/${sub.sub_token}`,
+      );
+      await expect(
+        page
+          .locator(`.os-panel:not([hidden]) [data-os-apps-panel="1"] a[href*="sub-ru.example.com"]`)
+          .first(),
+      ).toBeVisible();
+      await expect(page.locator('.os-panel:not([hidden]) [data-os-apps-panel="0"]')).toBeHidden();
+
+      await page.locator('#set-default-mirror-btn').click();
+      await expect(page.locator('#set-default-mirror-btn')).toBeDisabled();
+
+      await page.reload();
+      await expect(page.locator('#sub-url-input')).toHaveValue(
+        `https://sub-ru.example.com/sub/${sub.sub_token}`,
+      );
+      await expect(
+        page
+          .locator(`.os-panel:not([hidden]) [data-os-apps-panel="1"] a[href*="sub-ru.example.com"]`)
+          .first(),
+      ).toBeVisible();
+      await expect(page.locator('#set-default-mirror-btn')).toBeDisabled();
+      assertNoErrors();
+    });
   });
 });

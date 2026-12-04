@@ -4,6 +4,7 @@
   "admin_listen": "127.0.0.1:8090",
   "sub_listen": "127.0.0.1:8091",
   "sub_base_url": "https://sub.example.com",
+  "sub_mirror_urls": [],
   "sub_prefix": "sub",
   "profile_title": "Waygate",
   "profile_update_hours": 12,

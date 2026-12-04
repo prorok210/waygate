@@ -51,10 +51,11 @@ func (c TelegramRuntimeConfig) String() string {
 
 // UpdateGeneralSettingsRequest updates runtime profile and subscription URL defaults.
 type UpdateGeneralSettingsRequest struct {
-	ProfileTitle       string `json:"profile_title"`
-	ProfileUpdateHours int    `json:"profile_update_hours"`
-	SubBaseURL         string `json:"sub_base_url"`
-	SubPrefix          string `json:"sub_prefix"`
+	ProfileTitle       string    `json:"profile_title"`
+	ProfileUpdateHours int       `json:"profile_update_hours"`
+	SubBaseURL         string    `json:"sub_base_url"`
+	SubMirrorURLs      *[]string `json:"sub_mirror_urls,omitempty"`
+	SubPrefix          string    `json:"sub_prefix"`
 }
 
 // UpdateTelegramSettingsRequest updates runtime Telegram notification and bot settings.
@@ -90,10 +91,11 @@ type RuntimeSettingsConfig struct {
 }
 
 type persistedGeneralSettings struct {
-	ProfileTitle       string `json:"profile_title"`
-	ProfileUpdateHours int    `json:"profile_update_hours"`
-	SubBaseURL         string `json:"sub_base_url"`
-	SubPrefix          string `json:"sub_prefix"`
+	ProfileTitle       string    `json:"profile_title"`
+	ProfileUpdateHours int       `json:"profile_update_hours"`
+	SubBaseURL         string    `json:"sub_base_url"`
+	SubMirrorURLs      *[]string `json:"sub_mirror_urls,omitempty"`
+	SubPrefix          string    `json:"sub_prefix"`
 }
 
 type persistedTelegramSettings struct {
@@ -157,6 +159,11 @@ func normalizeGeneralDefaults(in clustersync.GeneralSettings) clustersync.Genera
 	if normBase, err := clustersync.NormalizeSubBaseURL(out.SubBaseURL); err == nil {
 		out.SubBaseURL = normBase
 	}
+	if normMirrors, err := clustersync.NormalizeSubMirrorURLs(out.SubMirrorURLs, out.SubBaseURL); err == nil {
+		out.SubMirrorURLs = normMirrors
+	} else {
+		out.SubMirrorURLs = nil
+	}
 	if normPfx, err := clustersync.NormalizeSubPrefix(out.SubPrefix); err == nil {
 		out.SubPrefix = normPfx
 	}
@@ -205,10 +212,19 @@ func (m *RuntimeSettingsManager) loadPersistedGeneral(ctx context.Context) error
 	if strings.TrimSpace(subPrefix) == "" {
 		subPrefix = m.general.SubPrefix
 	}
+	var mirrorURLs []string
+	if saved.SubMirrorURLs != nil {
+		if normMirrors, normErr := clustersync.NormalizeSubMirrorURLs(*saved.SubMirrorURLs, saved.SubBaseURL); normErr == nil {
+			mirrorURLs = normMirrors
+		}
+	} else {
+		mirrorURLs = filterMirrorsExcludingPrimary(m.general.SubMirrorURLs, saved.SubBaseURL)
+	}
 	m.general = clustersync.GeneralSettings{
 		ProfileTitle:       saved.ProfileTitle,
 		ProfileUpdateHours: saved.ProfileUpdateHours,
 		SubBaseURL:         saved.SubBaseURL,
+		SubMirrorURLs:      mirrorURLs,
 		SubPrefix:          subPrefix,
 	}
 	return nil
@@ -278,7 +294,9 @@ func (m *RuntimeSettingsManager) loadPersistedPage(ctx context.Context) error {
 func (m *RuntimeSettingsManager) CurrentGeneralSettings() clustersync.GeneralSettings {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return m.general
+	out := m.general
+	out.SubMirrorURLs = append([]string(nil), m.general.SubMirrorURLs...)
+	return out
 }
 
 // CurrentTelegramConfig returns a copy of the active decrypted Telegram configuration.
@@ -311,6 +329,7 @@ func (m *RuntimeSettingsManager) CurrentDynamicHandlerConfig() sub.DynamicHandle
 	gs := m.CurrentGeneralSettings()
 	return sub.DynamicHandlerConfig{
 		BaseURL:    gs.SubBaseURL,
+		MirrorURLs: gs.SubMirrorURLs,
 		Prefix:     gs.SubPrefix,
 		PageConfig: m.CurrentPageConfig(),
 	}
@@ -320,9 +339,20 @@ func (m *RuntimeSettingsManager) CurrentDynamicHandlerConfig() sub.DynamicHandle
 func (m *RuntimeSettingsManager) BuildSubURL(subToken string) string {
 	gs := m.CurrentGeneralSettings()
 	return DefaultSubPreviewer{
-		BaseURL: gs.SubBaseURL,
-		Prefix:  gs.SubPrefix,
+		BaseURL:    gs.SubBaseURL,
+		MirrorURLs: gs.SubMirrorURLs,
+		Prefix:     gs.SubPrefix,
 	}.BuildSubURL(subToken)
+}
+
+// BuildSubMirrors constructs canonical mirror subscription links using live SubMirrorURLs and SubPrefix.
+func (m *RuntimeSettingsManager) BuildSubMirrors(subToken string) []SubMirrorLink {
+	gs := m.CurrentGeneralSettings()
+	return DefaultSubPreviewer{
+		BaseURL:    gs.SubBaseURL,
+		MirrorURLs: gs.SubMirrorURLs,
+		Prefix:     gs.SubPrefix,
+	}.BuildSubMirrors(subToken)
 }
 
 // RenderQRSVG renders an inline SVG QR code for subURL.
@@ -337,22 +367,28 @@ func (m *RuntimeSettingsManager) GetGeneralSettings(_ context.Context) (GeneralS
 
 // UpdateGeneralSettings validates, persists, and live-updates general profile/subscription settings.
 func (m *RuntimeSettingsManager) UpdateGeneralSettings(ctx context.Context, req UpdateGeneralSettingsRequest) (GeneralSettingsDTO, error) {
-	validated, err := validateGeneralSettingsRequest(req)
+	m.updateMu.Lock()
+	defer m.updateMu.Unlock()
+
+	m.mu.RLock()
+	currentMirrors := append([]string(nil), m.general.SubMirrorURLs...)
+	m.mu.RUnlock()
+
+	validated, err := validateGeneralSettingsRequest(req, currentMirrors)
 	if err != nil {
 		return GeneralSettingsDTO{}, fmt.Errorf("%w: %w", errSettingsValidation, err)
 	}
+	persistedMirrors := append([]string{}, validated.SubMirrorURLs...)
 	raw, err := json.Marshal(persistedGeneralSettings{
 		ProfileTitle:       validated.ProfileTitle,
 		ProfileUpdateHours: validated.ProfileUpdateHours,
 		SubBaseURL:         validated.SubBaseURL,
+		SubMirrorURLs:      &persistedMirrors,
 		SubPrefix:          validated.SubPrefix,
 	})
 	if err != nil {
 		return GeneralSettingsDTO{}, err
 	}
-
-	m.updateMu.Lock()
-	defer m.updateMu.Unlock()
 
 	if err := m.store.UpsertAppSetting(ctx, &store.AppSetting{
 		Key:       appSettingGeneralKey,
@@ -367,7 +403,7 @@ func (m *RuntimeSettingsManager) UpdateGeneralSettings(ctx context.Context, req 
 	return generalToDTO(validated), nil
 }
 
-func validateGeneralSettingsRequest(req UpdateGeneralSettingsRequest) (clustersync.GeneralSettings, error) {
+func validateGeneralSettingsRequest(req UpdateGeneralSettingsRequest, currentMirrors []string) (clustersync.GeneralSettings, error) {
 	title, err := validateSettingsText("profile_title", req.ProfileTitle, 128)
 	if err != nil {
 		return clustersync.GeneralSettings{}, err
@@ -385,6 +421,10 @@ func validateGeneralSettingsRequest(req UpdateGeneralSettingsRequest) (clustersy
 			return clustersync.GeneralSettings{}, fmt.Errorf("invalid sub_base_url: %w", err)
 		}
 	}
+	mirrorURLs, err := validateGeneralMirrorURLs(req.SubMirrorURLs, baseURL, currentMirrors)
+	if err != nil {
+		return clustersync.GeneralSettings{}, err
+	}
 	if strings.TrimSpace(req.SubPrefix) == "" {
 		return clustersync.GeneralSettings{}, errors.New("sub_prefix is required")
 	}
@@ -396,8 +436,49 @@ func validateGeneralSettingsRequest(req UpdateGeneralSettingsRequest) (clustersy
 		ProfileTitle:       title,
 		ProfileUpdateHours: req.ProfileUpdateHours,
 		SubBaseURL:         baseURL,
+		SubMirrorURLs:      mirrorURLs,
 		SubPrefix:          prefix,
 	}, nil
+}
+
+func validateGeneralMirrorURLs(raw *[]string, baseURL string, currentMirrors []string) ([]string, error) {
+	if raw == nil {
+		return filterMirrorsExcludingPrimary(currentMirrors, baseURL), nil
+	}
+	rawMirrors := *raw
+	if len(rawMirrors) == 0 {
+		return nil, nil
+	}
+	if len(rawMirrors) > config.MaxSubMirrorURLs {
+		return nil, fmt.Errorf("sub_mirror_urls must not exceed %d entries", config.MaxSubMirrorURLs)
+	}
+	for i, entry := range rawMirrors {
+		normEntry, normErr := clustersync.NormalizeSubBaseURL(entry)
+		if normErr != nil || normEntry == "" {
+			return nil, fmt.Errorf("invalid sub_mirror_urls[%d]: must be a valid https origin", i)
+		}
+		if err := validatePublicHTTPSOrigin(normEntry); err != nil {
+			return nil, fmt.Errorf("invalid sub_mirror_urls[%d]: %w", i, err)
+		}
+	}
+	return clustersync.NormalizeSubMirrorURLs(rawMirrors, baseURL)
+}
+
+func filterMirrorsExcludingPrimary(mirrors []string, primaryBaseURL string) []string {
+	if len(mirrors) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(mirrors))
+	for _, m := range mirrors {
+		if primaryBaseURL != "" && strings.EqualFold(m, primaryBaseURL) {
+			continue
+		}
+		out = append(out, m)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func validateSettingsText(field, raw string, maxRunes int) (string, error) {
@@ -418,11 +499,14 @@ func hasSettingsControlChars(s string) bool {
 }
 
 func generalToDTO(gs clustersync.GeneralSettings) GeneralSettingsDTO {
+	mirrors := make([]string, len(gs.SubMirrorURLs))
+	copy(mirrors, gs.SubMirrorURLs)
 	return GeneralSettingsDTO{
 		ProfileTitle:          gs.ProfileTitle,
 		ProfileUpdateHours:    gs.ProfileUpdateHours,
 		SubBaseURL:            gs.SubBaseURL,
 		SubBaseURLPlaceholder: IsPlaceholderSubBaseURL(gs.SubBaseURL),
+		SubMirrorURLs:         mirrors,
 		SubPrefix:             gs.SubPrefix,
 	}
 }
@@ -732,7 +816,12 @@ func (m *RuntimeSettingsManager) PreviewSubscriptionPage(_ context.Context, over
 	} else if prefix := strings.Trim(strings.TrimSpace(gs.SubPrefix), "/"); prefix != "" {
 		sampleURL = "https://sub.example.com/" + prefix + "/sample-preview-token"
 	}
-	html, csp, err := sub.RenderPreviewHTML(cfg, sampleURL)
+	mirrorLinks := m.BuildSubMirrors("sample-preview-token")
+	sampleMirrors := make([]string, 0, len(mirrorLinks))
+	for _, ml := range mirrorLinks {
+		sampleMirrors = append(sampleMirrors, ml.SubURL)
+	}
+	html, csp, err := sub.RenderPreviewHTMLWithMirrors(cfg, sampleURL, sampleMirrors)
 	if err != nil {
 		return SubscriptionPagePreviewResponse{}, fmt.Errorf("%w: %w", errSettingsValidation, err)
 	}

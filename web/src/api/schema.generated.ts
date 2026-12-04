@@ -2289,6 +2289,13 @@ export type components = {
             sub_base_url: string;
             /** @example false */
             sub_base_url_placeholder: boolean;
+            /**
+             * @description Optional list of mirror HTTPS base URLs served via reverse proxies alongside `sub_base_url`.
+             * @example [
+             *       "https://sub-ru.example.com"
+             *     ]
+             */
+            sub_mirror_urls: string[];
             /** @example /sub */
             sub_prefix: string;
         };
@@ -3622,6 +3629,13 @@ export type components = {
              * @example null
              */
             last_reset_at: string | null;
+            /**
+             * @description Optional configured mirror subscription URLs for this subscription token.
+             * @example [
+             *       "https://sub-ru.example.com/sub/example-sub-token"
+             *     ]
+             */
+            mirror_urls?: string[];
             /** @example default */
             name: string;
             /** @example  */
@@ -3677,6 +3691,15 @@ export type components = {
         SubscriptionListResponse: {
             items: components["schemas"]["SubscriptionDTO"][];
         };
+        SubscriptionMirrorPreviewDTO: {
+            /** @example https://sub-ru.example.com */
+            base_url: string;
+            formats: components["schemas"]["SubscriptionFormatsDTO"];
+            /** @description Inline SVG QR code for the mirror `sub_url`. */
+            qr_svg: string;
+            /** @example https://sub-ru.example.com/sub/example-sub-token */
+            sub_url: string;
+        };
         SubscriptionPagePreviewResponse: {
             csp: string;
             html: string;
@@ -3697,6 +3720,8 @@ export type components = {
         };
         SubscriptionPreviewDTO: {
             formats: components["schemas"]["SubscriptionFormatsDTO"];
+            /** @description Optional configured mirror subscription URLs, format links, and QR codes. */
+            mirrors?: components["schemas"]["SubscriptionMirrorPreviewDTO"][];
             /** @description Inline SVG QR code for `sub_url`. */
             qr_svg: string;
             /** @example https://sub.example.com/sub/example-sub-token */
@@ -3811,6 +3836,13 @@ export type components = {
             profile_update_hours: number;
             /** @example https://sub.example.com */
             sub_base_url: string;
+            /**
+             * @description Optional list of mirror HTTPS origin base URLs (max 16, unique, must not duplicate `sub_base_url`).
+             * @example [
+             *       "https://sub-ru.example.com"
+             *     ]
+             */
+            sub_mirror_urls?: string[];
             /** @example /sub */
             sub_prefix: string;
         };

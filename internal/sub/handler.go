@@ -40,6 +40,7 @@ var reservedPrefixSegments = map[string]struct{}{
 // HTTP handler without restarting the listener.
 type DynamicHandlerConfig struct {
 	BaseURL    string
+	MirrorURLs []string
 	Prefix     string
 	PageConfig *PageConfig
 }
@@ -50,6 +51,7 @@ type Option func(*handlerConfig) error
 type handlerConfig struct {
 	clock                  func() time.Time
 	baseURL                string
+	mirrorURLs             []string
 	logger                 *slog.Logger
 	rateLimitPerMin        int
 	rateLimitBurst         int
@@ -84,6 +86,43 @@ func WithBaseURL(baseURL string) Option {
 	}
 }
 
+// WithMirrorURLs sets optional mirror base URLs (e.g. ["https://sub-ru.example.com"])
+// used to derive Profile.MirrorURLs when a Provider leaves them empty.
+func WithMirrorURLs(mirrorURLs []string) Option {
+	return func(cfg *handlerConfig) error {
+		normalized, err := validateMirrorBaseURLs(mirrorURLs)
+		if err != nil {
+			return err
+		}
+		cfg.mirrorURLs = normalized
+		return nil
+	}
+}
+
+func validateMirrorBaseURLs(mirrorURLs []string) ([]string, error) {
+	if len(mirrorURLs) > MaxMirrorURLs {
+		return nil, fmt.Errorf("mirror_urls must not exceed %d entries", MaxMirrorURLs)
+	}
+	if len(mirrorURLs) == 0 {
+		return nil, nil
+	}
+	seen := make(map[string]struct{}, len(mirrorURLs))
+	out := make([]string, 0, len(mirrorURLs))
+	for _, raw := range mirrorURLs {
+		norm, err := validateBaseURL(raw)
+		if err != nil {
+			return nil, fmt.Errorf("invalid mirror url: %w", err)
+		}
+		key := strings.ToLower(norm)
+		if _, dup := seen[key]; dup {
+			return nil, errors.New("duplicate mirror url")
+		}
+		seen[key] = struct{}{}
+		out = append(out, norm)
+	}
+	return out, nil
+}
+
 // ValidateBaseURL validates and normalizes an external http(s)://host[:port] origin
 // fail-closed, rejecting control characters, whitespace, credentials, queries,
 // fragments, non-root paths, trailing empty ports, and invalid hostnames.
@@ -110,14 +149,14 @@ func validateBaseURL(baseURL string) (string, error) {
 	if u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
 		return "", errors.New("base url must contain only scheme and host")
 	}
-	cleanHost, err := parseCleanOriginHostPort(u.Host)
+	cleanHost, err := parseCleanOriginHostPort(u.Host, scheme)
 	if err != nil {
 		return "", errors.New("invalid base url host")
 	}
 	return scheme + "://" + cleanHost, nil
 }
 
-func parseCleanOriginHostPort(rawHost string) (string, error) {
+func parseCleanOriginHostPort(rawHost, scheme string) (string, error) {
 	if rawHost == "" {
 		return "", errors.New("empty origin host")
 	}
@@ -136,6 +175,9 @@ func parseCleanOriginHostPort(rawHost string) (string, error) {
 	if portPart != "" {
 		if err := validateOriginPort(portPart); err != nil {
 			return "", err
+		}
+		if isDefaultSchemePort(scheme, portPart) {
+			portPart = ""
 		}
 	}
 	cleanHost, isIPv6, err := parseCleanHost(hostPart)
@@ -192,8 +234,13 @@ func validateOriginPort(port string) error {
 	return nil
 }
 
+func isDefaultSchemePort(scheme, port string) bool {
+	return (scheme == "https" && port == "443") || (scheme == "http" && port == "80")
+}
+
 // deriveRequestBaseURL infers a validated http(s)://host[:port] origin from the
-// incoming subscription request's Host header when no explicit SubBaseURL is configured.
+// incoming subscription request's Host header when no explicit SubBaseURL is configured
+// (or to match an incoming request against configured mirror origins).
 // The scheme honors rightmost X-Forwarded-Proto strictly when trustProxy is enabled
 // and the immediate peer RemoteAddr matches trustedProxies (defaulting to loopback
 // 127.0.0.0/8 and ::1/128 when nil); X-Forwarded-Host is intentionally ignored to
@@ -218,7 +265,40 @@ func deriveRequestBaseURL(r *http.Request, trustProxy bool, trustedProxies ...ne
 		}
 	}
 
-	cleanHost, err := parseCleanOriginHostPort(host)
+	cleanHost, err := parseCleanOriginHostPort(host, scheme)
+	if err != nil {
+		return ""
+	}
+	return scheme + "://" + cleanHost
+}
+
+// deriveTrustedForwardedOrigin resolves an origin from rightmost X-Forwarded-Host
+// and X-Forwarded-Proto ONLY when trustProxy is enabled and r.RemoteAddr matches
+// trustedProxies. Used exclusively for allowlist matching against configured
+// mirror origins when the upstream proxy rewrites Host to an internal address.
+func deriveTrustedForwardedOrigin(r *http.Request, trustProxy bool, trustedProxies []netip.Prefix) string {
+	if r == nil || !trustProxy {
+		return ""
+	}
+	remoteIP := parseRemoteIP(r.RemoteAddr)
+	if !isTrustedProxyIP(remoteIP, trustedProxies) {
+		return ""
+	}
+	xfh := lastCSVToken(r.Header.Values("X-Forwarded-Host"))
+	if xfh == "" {
+		return ""
+	}
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	if proto := lastCSVToken(r.Header.Values("X-Forwarded-Proto")); proto != "" {
+		lowerProto := strings.ToLower(proto)
+		if lowerProto == "https" || lowerProto == "http" {
+			scheme = lowerProto
+		}
+	}
+	cleanHost, err := parseCleanOriginHostPort(xfh, scheme)
 	if err != nil {
 		return ""
 	}
@@ -273,11 +353,11 @@ func WithRateLimit(maxPerMin, burst int) Option {
 
 // WithTrustProxy enables trusting rightmost proxy headers ONLY when the immediate
 // peer RemoteAddr matches the configured trustedProxies CIDRs (defaulting to
-// loopback 127.0.0.0/8 and ::1/128): X-Real-IP (preferred) or rightmost
+// loopback 127.0.0.0/8 and ::1/128): X-Real-IP (preferred) or rightmost untrusted
 // X-Forwarded-For for rate-limiting, and rightmost X-Forwarded-Proto for request
-// scheme detection when SubBaseURL is unset (the host is always taken from the
-// HTTP Host header). Defaults to false so untrusted callers cannot spoof client
-// IPs or schemes.
+// scheme detection when SubBaseURL is unset (the host is taken from the HTTP Host
+// header; X-Forwarded-Host is only used for allowlisted mirror matching). Defaults
+// to false so untrusted callers cannot spoof client IPs or schemes.
 func WithTrustProxy(trust bool) Option {
 	return func(cfg *handlerConfig) error {
 		cfg.trustProxy = trust
@@ -384,6 +464,7 @@ type subHandler struct {
 	provider               Provider
 	clock                  func() time.Time
 	baseURL                string
+	mirrorURLs             []string
 	logger                 *slog.Logger
 	limiter                *subRateLimiter
 	trustProxy             bool
@@ -424,6 +505,7 @@ func NewHandler(prefix string, provider Provider, opts ...Option) (http.Handler,
 		provider:               provider,
 		clock:                  cfg.clock,
 		baseURL:                cfg.baseURL,
+		mirrorURLs:             append([]string(nil), cfg.mirrorURLs...),
 		logger:                 cfg.logger,
 		limiter:                newSubRateLimiter(cfg.rateLimitPerMin, cfg.rateLimitBurst, cfg.rateLimitMaxEntries, cfg.clock),
 		trustProxy:             cfg.trustProxy,
@@ -436,6 +518,7 @@ func NewHandler(prefix string, provider Provider, opts ...Option) (http.Handler,
 type resolvedRuntimeConfig struct {
 	routePrefix string
 	baseURL     string
+	mirrorURLs  []string
 	pageConfig  *PageConfig
 }
 
@@ -443,6 +526,7 @@ func (h *subHandler) resolveRuntimeConfig(w http.ResponseWriter, r *http.Request
 	resolved := resolvedRuntimeConfig{
 		routePrefix: h.routePrefix,
 		baseURL:     h.baseURL,
+		mirrorURLs:  append([]string(nil), h.mirrorURLs...),
 	}
 	if h.dynamicConfig == nil {
 		return resolved, true
@@ -471,6 +555,17 @@ func (h *subHandler) resolveRuntimeConfig(w http.ResponseWriter, r *http.Request
 		// static startup WithBaseURL so prepareProfileCopy derives from the request.
 		resolved.baseURL = ""
 	}
+	if len(dyn.MirrorURLs) > 0 {
+		normMirrors, err := validateMirrorBaseURLs(dyn.MirrorURLs)
+		if err != nil {
+			h.logEvent(r.Context(), slog.LevelError, "subscription_dynamic_mirror_urls_invalid")
+			writePlainError(w, r, http.StatusInternalServerError, "internal server error\n")
+			return resolvedRuntimeConfig{}, false
+		}
+		resolved.mirrorURLs = normMirrors
+	} else {
+		resolved.mirrorURLs = nil
+	}
 	if dyn.PageConfig != nil {
 		cp := *dyn.PageConfig
 		if len(dyn.PageConfig.EnabledApps) > 0 {
@@ -487,21 +582,77 @@ func (h *subHandler) prepareProfileCopy(
 	runtimeCfg resolvedRuntimeConfig,
 	token string,
 ) Profile {
-	// Copy the Profile struct by value to avoid mutating provider-owned memory.
+	// Copy the Profile struct and slices by value to avoid mutating provider-owned memory.
 	profileCopy := *profile
+	if len(profile.MirrorURLs) > 0 {
+		profileCopy.MirrorURLs = append([]string(nil), profile.MirrorURLs...)
+	}
+	reqBase := deriveRequestBaseURL(r, h.trustProxy, h.trustedProxies...)
 	if profileCopy.SubscriptionURL == "" {
 		effectiveBase := runtimeCfg.baseURL
 		if effectiveBase == "" {
-			effectiveBase = deriveRequestBaseURL(r, h.trustProxy, h.trustedProxies...)
+			effectiveBase = reqBase
 		}
 		if effectiveBase != "" {
 			profileCopy.SubscriptionURL = effectiveBase + runtimeCfg.routePrefix + token
 		}
 	}
+	if len(profileCopy.MirrorURLs) == 0 && len(runtimeCfg.mirrorURLs) > 0 {
+		profileCopy.MirrorURLs = buildRuntimeMirrorURLs(runtimeCfg.mirrorURLs, runtimeCfg.routePrefix, token, profileCopy.SubscriptionURL)
+	}
+	if profileCopy.ActiveSubscriptionURL == "" {
+		active := matchActiveMirrorURL(reqBase, profileCopy.MirrorURLs)
+		if active == "" {
+			primaryOrigin := extractOrigin(profileCopy.SubscriptionURL)
+			if primaryOrigin == "" || !strings.EqualFold(reqBase, primaryOrigin) {
+				if fwdOrigin := deriveTrustedForwardedOrigin(r, h.trustProxy, h.trustedProxies); fwdOrigin != "" {
+					active = matchActiveMirrorURL(fwdOrigin, profileCopy.MirrorURLs)
+				}
+			}
+		}
+		profileCopy.ActiveSubscriptionURL = active
+	}
 	if profileCopy.PageConfig == nil && runtimeCfg.pageConfig != nil {
 		profileCopy.PageConfig = runtimeCfg.pageConfig
 	}
 	return profileCopy
+}
+
+func buildRuntimeMirrorURLs(mirrorBases []string, routePrefix, token, primarySubURL string) []string {
+	mirrors := make([]string, 0, len(mirrorBases))
+	for _, mBase := range mirrorBases {
+		mURL := mBase + routePrefix + token
+		if strings.EqualFold(mURL, primarySubURL) {
+			continue
+		}
+		mirrors = append(mirrors, mURL)
+	}
+	return mirrors
+}
+
+func matchActiveMirrorURL(reqBase string, mirrorURLs []string) string {
+	if reqBase == "" || len(mirrorURLs) == 0 {
+		return ""
+	}
+	for _, mURL := range mirrorURLs {
+		if strings.EqualFold(extractOrigin(mURL), reqBase) {
+			return mURL
+		}
+	}
+	return ""
+}
+
+func extractOrigin(rawURL string) string {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return ""
+	}
+	scheme := strings.ToLower(u.Scheme)
+	cleanHost, err := parseCleanOriginHostPort(u.Host, scheme)
+	if err != nil {
+		return ""
+	}
+	return scheme + "://" + cleanHost
 }
 
 func (h *subHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -572,7 +723,7 @@ func (h *subHandler) allowRequest(w http.ResponseWriter, r *http.Request) bool {
 		secs = 1
 	}
 	w.Header().Set("Retry-After", strconv.Itoa(secs))
-	h.logEvent(r.Context(), slog.LevelWarn, "subscription_rate_limited")
+	h.logEvent(r.Context(), slog.LevelWarn, "subscription_rate_limited", "client_ip", key)
 	writePlainError(w, r, http.StatusTooManyRequests, "rate limit exceeded\n")
 	return false
 }

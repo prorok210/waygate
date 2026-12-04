@@ -1,24 +1,23 @@
 import type { SubscriptionDTO } from '@/api/types';
+import { cn } from '@/common/cn';
 import { BentoDrillButton, Button, Copy, Refresh, Skeleton, StatusBadge } from '@/common/ui';
 import { useI18n, useStatusLabel } from '@/i18n';
-import {
-  extractSubscriptionOnlineIps,
-  formatBytesGiBNumber,
-  formatDateShortUTC,
-  formatLimitDisplay,
-} from '../model/formatters';
-import { OnlineIpsList } from './OnlineIpsList';
+import type { DeliverySourceOption } from '../hooks/useSubscriptionDelivery';
+import { formatBytesGiBNumber, formatDateShortUTC, formatLimitDisplay } from '../model/formatters';
 import { QuotaDisplay } from './QuotaDisplay';
 
 export interface SubscriptionDeliveryHeroProps {
   sub: SubscriptionDTO;
   subUrl: string;
-  xrayUrl: string;
-  xrayJsonUrl: string;
   safeQrUri: string | null;
   linksLoading: boolean;
   copiedKey: string | null;
   rotating: boolean;
+  deliverySources?: readonly DeliverySourceOption[];
+  activeSourceId?: string;
+  defaultSourceId?: string;
+  onSelectSource?: (sourceId: string) => void;
+  onSetDefaultSource?: (sourceId: string) => void;
   onCopy: (key: string, text: string, label: string) => void;
   onRotateClick: () => void;
   onNavigateUser: () => void;
@@ -27,12 +26,15 @@ export interface SubscriptionDeliveryHeroProps {
 export function SubscriptionDeliveryHero({
   sub,
   subUrl,
-  xrayUrl,
-  xrayJsonUrl,
   safeQrUri,
   linksLoading,
   copiedKey,
   rotating,
+  deliverySources = [],
+  activeSourceId,
+  defaultSourceId,
+  onSelectSource,
+  onSetDefaultSource,
   onCopy,
   onRotateClick,
   onNavigateUser,
@@ -42,7 +44,8 @@ export function SubscriptionDeliveryHero({
   const isUnlimited = sub.traffic_limit_bytes <= 0;
   const resetText = t(`subscriptions.resetStrategies.${sub.traffic_reset_strategy}`);
   const expiryText = formatDateShortUTC(sub.expire_at, t('common.never'));
-  const onlineIps = extractSubscriptionOnlineIps(sub);
+  const hasMirrors = deliverySources.length > 1;
+  const isCurrentDefault = Boolean(activeSourceId && defaultSourceId && activeSourceId === defaultSourceId);
 
   return (
     <section
@@ -130,12 +133,87 @@ export function SubscriptionDeliveryHero({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line-hairline bg-input px-3 py-2">
-          <span className="type-meta text-fg-muted">{t('subscriptions.columns.onlineIps')}</span>
-          <OnlineIpsList ips={onlineIps} />
-        </div>
+        <div className="flex flex-col gap-2.5 border-t border-line-hairline pt-3">
+          {hasMirrors ? (
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="type-meta font-medium text-fg-secondary">
+                  {t('subscriptions.deliveryDrawer.subUrlLabel')}
+                </span>
+                {onSetDefaultSource && activeSourceId ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={isCurrentDefault}
+                    aria-pressed={isCurrentDefault}
+                    onClick={() => onSetDefaultSource(activeSourceId)}
+                  >
+                    {isCurrentDefault
+                      ? t('subscriptions.deliveryDrawer.isDefaultMirror')
+                      : t('subscriptions.deliveryDrawer.setDefaultMirror')}
+                  </Button>
+                ) : null}
+              </div>
 
-        <div className="flex flex-col gap-2.5">
+              <div
+                role="group"
+                aria-label={t('subscriptions.deliveryDrawer.mirrorsAria')}
+                className="flex flex-col gap-1.5"
+              >
+                {deliverySources.map((src) => {
+                  const selected = src.id === activeSourceId;
+                  const isDefault = src.id === defaultSourceId;
+                  const roleLabel = src.isPrimary
+                    ? t('subscriptions.deliveryDrawer.primarySource')
+                    : t('subscriptions.deliveryDrawer.mirrorSource', { index: src.index });
+                  return (
+                    <button
+                      key={src.id}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => onSelectSource?.(src.id)}
+                      className={cn(
+                        'waygate-touch-target flex w-full cursor-pointer items-center justify-between gap-2.5 rounded-md border px-3 py-2 text-left text-[0.8125rem] transition-[background-color,border-color,color] duration-150 ease-out',
+                        selected
+                          ? 'waygate-pill-active border-accent-signal/50 text-fg'
+                          : 'border-line-hairline bg-input text-fg-secondary hover:border-line-rim hover:bg-elevated-hover hover:text-fg',
+                      )}
+                    >
+                      <span className="flex min-w-0 items-center gap-2.5">
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            'grid size-3.5 shrink-0 place-items-center rounded-full border transition-[border-color] duration-150 ease-out',
+                            selected ? 'border-accent-signal' : 'border-line-rim',
+                          )}
+                        >
+                          {selected ? <span className="size-1.5 rounded-full bg-accent-signal" /> : null}
+                        </span>
+                        <span className="shrink-0 font-medium">{roleLabel}</span>
+                        {src.host ? (
+                          <span
+                            translate="no"
+                            className={cn(
+                              'type-mono-sm min-w-0 truncate',
+                              selected ? 'text-fg-secondary' : 'text-fg-muted',
+                            )}
+                          >
+                            {src.host}
+                          </span>
+                        ) : null}
+                      </span>
+                      {isDefault ? (
+                        <span className="shrink-0 rounded-full bg-accent-signal/15 px-2 py-0.5 text-[0.6875rem] font-semibold text-accent-signal">
+                          {t('subscriptions.deliveryDrawer.defaultBadge')}
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
           <div className="rounded-md border border-line-hairline bg-input px-3 py-2">
             <p translate="no" title={subUrl} className="type-mono-sm truncate text-fg">
               {subUrl || t('subscriptions.deliveryDrawer.urlUnavailable')}
@@ -164,43 +242,7 @@ export function SubscriptionDeliveryHero({
               {t('subscriptions.rotateToken')}
             </Button>
           </div>
-        </div>
-
-        <div className="flex flex-col gap-1.5 border-t border-line-hairline pt-3">
-          <p className="type-meta text-series-teal">{t('subscriptions.deliveryDrawer.directCoreNote')}</p>
           <p className="type-meta text-fg-muted">{t('subscriptions.deliveryDrawer.rotateHint')}</p>
-          {subUrl ? (
-            <div className="mt-1 flex flex-col gap-1.5">
-              <div className="flex items-center justify-between gap-2 rounded-md border border-line-hairline bg-input px-2.5 py-1.5">
-                <span translate="no" className="type-mono-sm min-w-0 flex-1 truncate text-fg-secondary">
-                  {xrayUrl}
-                </span>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-label={t('subscriptions.deliveryDrawer.copyXrayAria')}
-                  onClick={() => onCopy('xray', xrayUrl, t('subscriptions.deliveryDrawer.xrayLinkLabel'))}
-                >
-                  {copiedKey === 'xray' ? t('subscriptions.deliveryDrawer.copied') : t('common.copy')}
-                </Button>
-              </div>
-              <div className="flex items-center justify-between gap-2 rounded-md border border-line-hairline bg-input px-2.5 py-1.5">
-                <span translate="no" className="type-mono-sm min-w-0 flex-1 truncate text-fg-secondary">
-                  {xrayJsonUrl}
-                </span>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-label={t('subscriptions.deliveryDrawer.copyXrayJsonAria')}
-                  onClick={() =>
-                    onCopy('xray-json', xrayJsonUrl, t('subscriptions.deliveryDrawer.xrayJsonLinkLabel'))
-                  }
-                >
-                  {copiedKey === 'xray-json' ? t('subscriptions.deliveryDrawer.copied') : t('common.copy')}
-                </Button>
-              </div>
-            </div>
-          ) : null}
         </div>
       </div>
     </section>
