@@ -473,11 +473,9 @@ export const apiSeed = {
   async seedClusterBaseline(api: ApiTestClient, agentAddr: string): Promise<ClusterBaselineSeed> {
     const node = await apiSeed.createNode(api, agentAddr);
     const gateway = await apiSeed.createGateway(api, 'socks');
-    const chain = await apiSeed.createChain(
-      api,
-      [{ hop_order: 0, kind: 'node', node_id: node.id, transit_family: 'ipv4' }],
-      { egress_mode: 'direct' },
-    );
+    const chain = await apiSeed.createChain(api, [{ hop_order: 0, kind: 'node', node_id: node.id }], {
+      egress_mode: 'direct',
+    });
     const user = await apiSeed.createUser(api);
     const subscription = await apiSeed.createSubscription(api, user.id, {
       chain_ids: [chain.id],

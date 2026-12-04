@@ -30,6 +30,7 @@ type AgentConfig struct {
 	Role               string `json:"role"`
 	CoreType           string `json:"core_type"`
 	StatePath          string `json:"state_path"`
+	CoresDir           string `json:"cores_dir"`
 	CACertPath         string `json:"ca_cert_path"`
 	ServerCertPath     string `json:"server_cert_path"`
 	ServerKeyPath      string `json:"server_key_path"`
@@ -54,6 +55,7 @@ func defaultConfig() AgentConfig {
 		Role:               "node",
 		CoreType:           "",
 		StatePath:          agent.DefaultAgentStatePath,
+		CoresDir:           agent.DefaultCoresDir,
 		AllowedClientCN:    pki.DefaultClientCN,
 		XrayConfigPath:     "/etc/xray/config.json",
 		XrayBin:            "xray",
@@ -165,6 +167,7 @@ func parseServeFlags(args []string, stderr io.Writer) (AgentConfig, string, map[
 	fs.StringVar(&vals.Role, "role", "", "Node role (must be node)")
 	fs.StringVar(&vals.CoreType, "core-type", "", "Managed core type (none, xray, or haproxy)")
 	fs.StringVar(&vals.StatePath, "state-path", "", "Path to persisted agent core state JSON (0600)")
+	fs.StringVar(&vals.CoresDir, "cores-dir", "", "Directory for agent-managed core binaries (e.g. Xray)")
 	fs.StringVar(&vals.CACertPath, "ca-cert", "", "Path to internal CA certificate PEM")
 	fs.StringVar(&vals.ServerCertPath, "cert", "", "Path to agent server certificate PEM")
 	fs.StringVar(&vals.ServerKeyPath, "key", "", "Path to agent server private key PEM (0600)")
@@ -205,6 +208,7 @@ func applyServeEnv(cfg *AgentConfig, getenv func(string) string, explicit *expli
 		{"WAYGATE_AGENT_ROLE", &cfg.Role},
 		{"WAYGATE_AGENT_CORE_TYPE", &cfg.CoreType},
 		{"WAYGATE_AGENT_STATE_PATH", &cfg.StatePath},
+		{"WAYGATE_AGENT_CORES_DIR", &cfg.CoresDir},
 		{"WAYGATE_AGENT_CA_CERT", &cfg.CACertPath},
 		{"WAYGATE_AGENT_CERT", &cfg.ServerCertPath},
 		{"WAYGATE_AGENT_KEY", &cfg.ServerKeyPath},
@@ -254,6 +258,7 @@ func applyServeFlags(cfg *AgentConfig, vals AgentConfig, setFlags map[string]boo
 		{"role", &cfg.Role, vals.Role},
 		{"core-type", &cfg.CoreType, vals.CoreType},
 		{"state-path", &cfg.StatePath, vals.StatePath},
+		{"cores-dir", &cfg.CoresDir, vals.CoresDir},
 		{"ca-cert", &cfg.CACertPath, vals.CACertPath},
 		{"cert", &cfg.ServerCertPath, vals.ServerCertPath},
 		{"key", &cfg.ServerKeyPath, vals.ServerKeyPath},
@@ -319,6 +324,7 @@ func mergeConfig(dst *AgentConfig, src AgentConfig) {
 		{&dst.Role, src.Role},
 		{&dst.CoreType, src.CoreType},
 		{&dst.StatePath, src.StatePath},
+		{&dst.CoresDir, src.CoresDir},
 		{&dst.CACertPath, src.CACertPath},
 		{&dst.ServerCertPath, src.ServerCertPath},
 		{&dst.ServerKeyPath, src.ServerKeyPath},
@@ -366,6 +372,7 @@ func validateAgentConfig(cfg *AgentConfig) error {
 	}
 	if _, err := agent.NewExecXrayRunner(agent.ExecXrayRunnerConfig{
 		XrayBin:     cfg.XrayBin,
+		CoresDir:    cfg.CoresDir,
 		ServiceName: cfg.XrayService,
 	}); err != nil {
 		return err
@@ -391,35 +398,27 @@ func validateAgentConfig(cfg *AgentConfig) error {
 	return nil
 }
 
-func buildServerFromConfig(cfg AgentConfig, errLog *log.Logger) (*agent.Server, *pki.ServerTLSReloader, io.Closer, error) {
-	reloader, err := pki.NewServerTLSReloader(
-		cfg.CACertPath,
-		cfg.ServerCertPath,
-		cfg.ServerKeyPath,
-		cfg.AllowedClientCN,
-	)
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("load mTLS certificates: %w", err)
-	}
-
+func buildCoreRuntime(cfg AgentConfig, errLog *log.Logger) (*agent.CoreController, *agent.CoreInstaller, error) {
 	xrayRunner, err := agent.NewExecXrayRunner(agent.ExecXrayRunnerConfig{
 		XrayBin:     cfg.XrayBin,
+		CoresDir:    cfg.CoresDir,
 		ServiceName: cfg.XrayService,
 	})
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
 	hpRunner, err := agent.NewExecHAProxyRunner(agent.ExecHAProxyRunnerConfig{
 		HAProxyBin:  cfg.HAProxyBin,
 		ServiceName: cfg.HAProxyServiceName,
 	})
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
 
 	coreCtrl, err := agent.NewCoreController(agent.CoreControllerConfig{
 		InitialCoreType:    cfg.CoreType,
 		StatePath:          cfg.StatePath,
+		CoresDir:           cfg.CoresDir,
 		XrayRunner:         xrayRunner,
 		XrayBin:            cfg.XrayBin,
 		XrayConfigPath:     cfg.XrayConfigPath,
@@ -431,15 +430,45 @@ func buildServerFromConfig(cfg AgentConfig, errLog *log.Logger) (*agent.Server, 
 		HAProxyConfigPath:  cfg.HAProxyConfigPath,
 	})
 	if err != nil {
+		return nil, nil, err
+	}
+
+	coreInstaller, err := agent.NewCoreInstaller(agent.CoreInstallerConfig{
+		CoresDir:       cfg.CoresDir,
+		XrayConfigPath: cfg.XrayConfigPath,
+		SwapHooks:      coreCtrl,
+		ErrorLog:       errLog,
+	})
+	if err != nil {
+		_ = coreCtrl.Close()
+		return nil, nil, err
+	}
+	return coreCtrl, coreInstaller, nil
+}
+
+func buildServerFromConfig(cfg AgentConfig, errLog *log.Logger) (*agent.Server, *pki.ServerTLSReloader, io.Closer, error) {
+	reloader, err := pki.NewServerTLSReloader(
+		cfg.CACertPath,
+		cfg.ServerCertPath,
+		cfg.ServerKeyPath,
+		cfg.AllowedClientCN,
+	)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("load mTLS certificates: %w", err)
+	}
+
+	coreCtrl, coreInstaller, err := buildCoreRuntime(cfg, errLog)
+	if err != nil {
 		return nil, nil, nil, err
 	}
 
-	probeLauncher := &agent.ExecProbeLauncher{XrayBin: cfg.XrayBin}
+	probeLauncher := &agent.ExecProbeLauncher{XrayBin: cfg.XrayBin, CoresDir: cfg.CoresDir}
 	prober, err := agent.NewProber(agent.ProberConfig{
 		Launcher:        probeLauncher,
 		DefaultProbeURL: cfg.ProbeDefaultURL,
 	})
 	if err != nil {
+		_ = coreInstaller.Close()
 		_ = coreCtrl.Close()
 		return nil, nil, nil, err
 	}
@@ -456,6 +485,7 @@ func buildServerFromConfig(cfg AgentConfig, errLog *log.Logger) (*agent.Server, 
 		AgentVersion:  version.Version,
 		TLSConfig:     reloader.TLSConfig(),
 		CoreManager:   coreCtrl,
+		CoreInstaller: coreInstaller,
 		SysMetrics:    sysMetrics,
 		Prober:        prober,
 		TransitProber: transitProber,
@@ -466,10 +496,26 @@ func buildServerFromConfig(cfg AgentConfig, errLog *log.Logger) (*agent.Server, 
 		ErrorLog: errLog,
 	})
 	if err != nil {
+		_ = coreInstaller.Close()
 		_ = coreCtrl.Close()
 		return nil, nil, nil, err
 	}
-	return srv, reloader, coreCtrl, nil
+	return srv, reloader, multiCloser{coreInstaller, coreCtrl}, nil
+}
+
+type multiCloser []io.Closer
+
+func (mc multiCloser) Close() error {
+	var firstErr error
+	for _, c := range mc {
+		if c == nil {
+			continue
+		}
+		if err := c.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
 }
 
 func runServe(ctx context.Context, args []string, getenv func(string) string, stderr io.Writer) error {

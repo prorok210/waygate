@@ -546,6 +546,46 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /api/v1/nodes/probe-agent:
+    post:
+      tags: [Nodes]
+      operationId: probeNodeAgent
+      summary: Probe a remote waygate-agent over mTLS before adding a node
+      description: |
+        Validates `agent_addr` fail-closed (canonical literal IPv4/IPv6 or RFC 1123 DNS `host:port` verified against mTLS SAN),
+        queries `GET /agent/v1/health` and `GET /agent/v1/hostinfo` over mTLS without creating any database row,
+        and returns detected agent/core metadata plus auto-detected public IPv4, public IPv6, and WireGuard overlay addresses.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProbeAgentRequest"
+      responses:
+        "200":
+          description: Agent probe result.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentProbeResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
   /api/v1/nodes/reality-keygen:
     post:
       tags: [Nodes]
@@ -650,6 +690,137 @@ paths:
           $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalError"
+
+  /api/v1/nodes/{id}/core/switch:
+    post:
+      tags: [Nodes]
+      operationId: switchNodeCore
+      summary: Dynamically switch the active proxy core on a node
+      description: |
+        Validates chain compatibility fail-closed (`409 conflict` if switching breaks enabled chains), invokes
+        `POST /agent/v1/core/activate` on the node's mTLS agent (`409 core_unavailable` if binary/service is unavailable
+        without mutating DB), persists the switched `core_type` with reset `core_config` and `config_mode=managed`,
+        and returns switch metadata plus the updated `NodeDTO`.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/NodeId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SwitchNodeCoreRequest"
+      responses:
+        "200":
+          description: Active core switched.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NodeCoreSwitchResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/nodes/{id}/core/install:
+    post:
+      tags: [Nodes]
+      operationId: installNodeCore
+      summary: Install, upgrade, or reinstall a managed Xray core binary on a node
+      description: |
+        Validates installation parameters fail-closed (`core_type` must be `xray`, strict semver `version`,
+        mandatory 64-character hex `sha256`, optional allowlisted GitHub XTLS/Xray-core `source_url`),
+        derives the canonical release asset URL from node architecture (`amd64`/`arm64`) when `source_url`
+        is omitted, and launches an asynchronous non-root installation job on the node agent either directly
+        (`delivery: direct`) or by downloading, verifying SHA-256, and streaming the artifact from `waygated`
+        over mTLS (`delivery: proxy_via_cp`). Records `node.core.install` or `node.core.reinstall` in `audit_log`.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/NodeId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InstallNodeCoreRequest"
+      responses:
+        "202":
+          description: Core binary installation job accepted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InstallNodeCoreResponseDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/nodes/{id}/core/install/status:
+    get:
+      tags: [Nodes]
+      operationId: getNodeCoreInstallStatus
+      summary: Poll asynchronous core binary installation status on a node
+      description: |
+        Queries `GET /agent/v1/core/install/status` on the node's mTLS agent. When a terminal `succeeded`
+        state is observed, refreshes persisted node runtime metadata (`installed_cores`, `last_core_version`,
+        `core_running`) best-effort and emits an SSE `node_status` update.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/NodeId"
+      responses:
+        "200":
+          description: Current or most recent core binary installation status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoreInstallStatusDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /api/v1/nodes/{id}/hostinfo:
     get:
@@ -1010,6 +1181,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
         "500":
@@ -1023,7 +1196,7 @@ paths:
     post:
       tags: [Nodes]
       operationId: restartNode
-      summary: Restart Xray service on a node
+      summary: Restart active core service on a node
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -1037,7 +1210,7 @@ paths:
               $ref: "#/components/schemas/EmptyObject"
       responses:
         "200":
-          description: Node Xray service restarted.
+          description: Node core service restarted.
           content:
             application/json:
               schema:
@@ -1050,6 +1223,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
         "500":
@@ -3479,14 +3654,18 @@ components:
             code: internal_error
             error: internal server error
     BadGateway:
-      description: Upstream agent, cluster reconcile, notification, or cloud provider operation failed.
+      description: Upstream agent, cluster reconcile, notification, or cloud provider operation failed. Authenticated `reconcile_failed` responses include sanitized diagnostics (`node_id`, `node_name`, `stage`, `reason`).
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
           example:
-            code: bad_gateway
-            error: upstream operation failed
+            code: reconcile_failed
+            error: "cluster reconcile failed on node exit-eu (restart): xray service restart failed: address already in use"
+            node_id: 2
+            node_name: exit-eu
+            stage: restart
+            reason: "xray service restart failed: address already in use"
     ServiceUnavailable:
       description: Runtime service/encryption key is not configured, or Argon2id concurrency semaphore is saturated (`service_busy`).
       headers:
@@ -3644,6 +3823,11 @@ components:
         - rolled_back
         - failed
 
+    ReconcileStage:
+      type: string
+      enum: ["validate", "apply", "restart", "rollback"]
+      description: Cluster reconciliation phase where a failure occurred.
+
     # -------------------------------------------------------------------------
     # Common Envelopes
     # -------------------------------------------------------------------------
@@ -3659,6 +3843,22 @@ components:
           type: string
           description: Sanitized human-readable error message.
           example: invalid JSON request body
+        node_id:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Optional failed node ID included in authenticated 502 `reconcile_failed` diagnostics.
+          example: 2
+        node_name:
+          type: string
+          description: Optional failed node name included in authenticated 502 `reconcile_failed` diagnostics.
+          example: exit-eu
+        stage:
+          $ref: "#/components/schemas/ReconcileStage"
+        reason:
+          type: string
+          description: Optional sanitized concise failure reason from the node agent or transport layer for authenticated 502 `reconcile_failed` responses.
+          example: "xray service restart failed: address already in use"
 
     OKResponse:
       type: object
@@ -3981,8 +4181,25 @@ components:
           example: 10.250.0.1:9223
         core_type:
           type: string
-          description: Registered proxy/relay core driver identifier (`xray`, `haproxy`).
+          description: Active proxy/relay core identifier (`none`, `xray`, `haproxy`).
           example: xray
+        core_configured:
+          type: boolean
+          description: True when `core_type` is configured (i.e. not `none`).
+          example: true
+        core_running:
+          type: boolean
+          description: Latest reported running state of the active core on the node agent.
+          example: true
+        agent_version:
+          type: string
+          description: Latest reported `waygate-agent` version string.
+          example: "0.1.0"
+        installed_cores:
+          type: array
+          description: Proxy/relay cores detected on the node host by `waygate-agent`.
+          items:
+            $ref: "#/components/schemas/InstalledCoreInfoDTO"
         core_config:
           type: object
           additionalProperties: true
@@ -4133,7 +4350,7 @@ components:
           example: 10.250.0.1:9223
         core_type:
           type: string
-          description: Core driver type (`xray` default, or `haproxy`).
+          description: Core type (`xray` default when omitted, `none` for agent-first unconfigured nodes, or `haproxy`).
           example: xray
         core_config:
           type: object
@@ -4258,7 +4475,7 @@ components:
           description: Canonical `host:port` without scheme — literal IPv4/IPv6 or RFC 1123 DNS hostname verified against the agent mTLS certificate SAN.
         core_type:
           type: string
-          description: Optional new core driver type (`xray`, `haproxy`). Fails with `409` if switching breaks enabled chains.
+          description: Optional new core type (`none`, `xray`, `haproxy`). Coordinates with agent `ActivateCore` when wired and fails with `409` if switching breaks enabled chains.
         core_config:
           type: object
           additionalProperties: true
@@ -4377,6 +4594,314 @@ components:
         xray_version:
           type: string
           example: "25.1.1"
+
+    InstalledCoreInfoDTO:
+      type: object
+      required: [type, available, service_active, managed]
+      properties:
+        type:
+          type: string
+          example: xray
+        available:
+          type: boolean
+          example: true
+        version:
+          type: string
+          example: "25.5.1"
+        service_active:
+          type: boolean
+          example: false
+        binary_path:
+          type: string
+          example: /usr/local/bin/xray
+        managed:
+          type: boolean
+          example: false
+
+    AgentCapabilitiesDTO:
+      type: object
+      properties:
+        supports_client_termination:
+          type: boolean
+        supports_l4_passthrough:
+          type: boolean
+        supports_live_user_sync:
+          type: boolean
+        supports_traffic_stats:
+          type: boolean
+        supports_graceful_reload:
+          type: boolean
+        supports_raw_config:
+          type: boolean
+        supports_template_mode:
+          type: boolean
+        supports_upstream_probe:
+          type: boolean
+        supports_transit_probe:
+          type: boolean
+        supports_core_switch:
+          type: boolean
+        supports_core_install:
+          type: boolean
+
+    ProbeAgentRequest:
+      type: object
+      additionalProperties: false
+      required: [agent_addr]
+      properties:
+        agent_addr:
+          type: string
+          description: Canonical `host:port` without scheme — literal IPv4/IPv6 (loopback, RFC 1918, ULA, CGNAT, or public) or RFC 1123 DNS hostname verified against the agent mTLS certificate SAN.
+          example: 10.250.0.10:9223
+
+    AgentProbeResponse:
+      type: object
+      required:
+        - agent_addr
+        - reachable
+        - agent_version
+        - core_type
+        - core_running
+        - core_configured
+        - installed_cores
+        - hostname
+        - os
+        - distro
+        - arch
+        - detected_ipv4
+        - detected_ipv6
+        - detected_wg_ip
+      properties:
+        agent_addr:
+          type: string
+          example: 10.250.0.10:9223
+        reachable:
+          type: boolean
+          example: true
+        agent_version:
+          type: string
+          example: "0.1.0"
+        core_type:
+          type: string
+          example: none
+        core_version:
+          type: string
+          example: ""
+        core_running:
+          type: boolean
+          example: false
+        core_configured:
+          type: boolean
+          example: false
+        installed_cores:
+          type: array
+          items:
+            $ref: "#/components/schemas/InstalledCoreInfoDTO"
+        capabilities:
+          $ref: "#/components/schemas/AgentCapabilitiesDTO"
+        hostname:
+          type: string
+          example: node-1.example.com
+        os:
+          type: string
+          example: linux
+        distro:
+          type: string
+          example: Ubuntu 24.04 LTS
+        arch:
+          type: string
+          example: amd64
+        detected_ipv4:
+          type: string
+          example: 198.51.100.10
+        detected_ipv6:
+          type: string
+          example: "2001:db8::10"
+        detected_wg_ip:
+          type: string
+          example: 10.250.0.10
+
+    SwitchNodeCoreRequest:
+      type: object
+      additionalProperties: false
+      required: [core_type]
+      properties:
+        core_type:
+          type: string
+          description: Target core type (`none`, `xray`, `haproxy`).
+          example: xray
+
+    NodeCoreSwitchResponse:
+      type: object
+      required:
+        - ok
+        - node_id
+        - previous_core_type
+        - core_type
+        - stopped_previous
+        - active
+        - installed_cores
+        - node
+      properties:
+        ok:
+          type: boolean
+          example: true
+        node_id:
+          type: integer
+          format: int64
+          example: 1
+        previous_core_type:
+          type: string
+          example: none
+        core_type:
+          type: string
+          example: xray
+        stopped_previous:
+          type: boolean
+          example: false
+        active:
+          type: boolean
+          example: true
+        core_version:
+          type: string
+          example: "25.5.1"
+        installed_cores:
+          type: array
+          items:
+            $ref: "#/components/schemas/InstalledCoreInfoDTO"
+        node:
+          $ref: "#/components/schemas/NodeDTO"
+
+    InstallNodeCoreRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - core_type
+        - version
+        - sha256
+      properties:
+        core_type:
+          type: string
+          enum: [xray]
+          description: Core binary to install (strictly `xray`).
+          example: xray
+        version:
+          type: string
+          maxLength: 64
+          pattern: "^v?[0-9]+\\.[0-9]+\\.[0-9]+([.-][0-9A-Za-z]+)*$"
+          description: Target semver version (e.g. `v25.5.1`).
+          example: v25.5.1
+        sha256:
+          type: string
+          minLength: 64
+          maxLength: 64
+          pattern: "^[0-9a-fA-F]{64}$"
+          description: Mandatory 64-character hex SHA-256 digest of the release zip/binary artifact.
+          example: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+        delivery:
+          type: string
+          enum: [direct, proxy_via_cp]
+          default: direct
+          description: Artifact delivery mode (`direct` agent HTTPS download or `proxy_via_cp` control-plane download + mTLS upload).
+          example: direct
+        source_url:
+          type: string
+          maxLength: 2048
+          description: Optional release URL override strictly matching `https://github.com/XTLS/Xray-core/releases/download/...`. When omitted, derived from `version` and node architecture (`amd64`/`arm64`).
+          example: https://github.com/XTLS/Xray-core/releases/download/v25.5.1/Xray-linux-64.zip
+        reinstall:
+          type: boolean
+          default: false
+          description: When `true`, forces reinstallation even if `version` is already active.
+          example: false
+
+    InstallNodeCoreResponseDTO:
+      type: object
+      required:
+        - job_id
+        - core_type
+        - version
+        - state
+        - delivery
+      properties:
+        job_id:
+          type: string
+          example: inst-0123456789abcdef
+        core_type:
+          type: string
+          enum: [xray]
+          example: xray
+        version:
+          type: string
+          example: v25.5.1
+        state:
+          type: string
+          enum:
+            - idle
+            - downloading
+            - verifying
+            - testing
+            - switching
+            - restarting
+            - succeeded
+            - rolled_back
+            - failed
+          example: downloading
+        delivery:
+          type: string
+          enum: [direct, proxy_via_cp]
+          example: direct
+
+    CoreInstallStatusDTO:
+      type: object
+      required:
+        - state
+        - progress_pct
+      properties:
+        job_id:
+          type: string
+          example: inst-0123456789abcdef
+        core_type:
+          type: string
+          example: xray
+        state:
+          type: string
+          enum:
+            - idle
+            - downloading
+            - verifying
+            - testing
+            - switching
+            - restarting
+            - succeeded
+            - rolled_back
+            - failed
+          example: succeeded
+        version:
+          type: string
+          example: v25.5.1
+        previous_version:
+          type: string
+          example: v25.4.0
+        reinstall:
+          type: boolean
+          example: false
+        progress_pct:
+          type: integer
+          minimum: 0
+          maximum: 100
+          example: 100
+        error:
+          type: string
+          example: ""
+        started_at:
+          type: string
+          format: date-time
+          example: "2026-12-04T12:00:00Z"
+        finished_at:
+          type: string
+          format: date-time
+          example: "2026-12-04T12:00:12Z"
 
     HostCPUInfoDTO:
       type: object
@@ -6681,6 +7206,7 @@ components:
           minimum: 1
         transit_family:
           $ref: "#/components/schemas/ChainHopTransitFamily"
+          description: "Applies to the incoming transit edge from `hop_order - 1` to this hop; must be empty on `hop_order: 0`."
         transit_uuid:
           type: string
 
@@ -6712,6 +7238,7 @@ components:
           type: integer
           minimum: 0
           maximum: 65535
+          description: "Public client entry port on hop 0 (`0` = default port, `443` publicly or HAProxy `default_listen_port`). On an Xray entry node with `behind_sni_mux=true`, both `0` and `443` route via local `sni_mux` (`127.0.0.1:<direct_port>` / `[::1]:<direct_port>` with `acceptProxyProtocol: true`) and share a single listener group while advertising port `443` in subscriptions; `entry_port == direct_port` (when not `0`/`443`) is rejected with `400 bad_request`, while other non-zero ports bind a dedicated public listener bypassing `sni_mux`."
           example: 443
         egress_mode:
           $ref: "#/components/schemas/ChainEgressMode"
@@ -6761,6 +7288,7 @@ components:
           type: integer
           minimum: 0
           maximum: 65535
+          description: "Public client entry port on hop 0 (`0` = default port, `443` publicly or HAProxy `default_listen_port`). On an Xray entry node with `behind_sni_mux=true`, both `0` and `443` route through `sni_mux` (`127.0.0.1:<direct_port>` / `[::1]:<direct_port>`, `acceptProxyProtocol: true`) and share one listener group; `entry_port == direct_port` (other than `0`/`443`) is rejected with `400 bad_request`, while other non-zero ports open a dedicated public listener bypassing `sni_mux`."
         egress_mode:
           $ref: "#/components/schemas/ChainEgressMode"
         gateway_id:
@@ -6791,6 +7319,7 @@ components:
           type: integer
           minimum: 0
           maximum: 65535
+          description: "Public client entry port on hop 0 (`0` = default port, `443` publicly or HAProxy `default_listen_port`). On an Xray entry node with `behind_sni_mux=true`, both `0` and `443` route through `sni_mux` (`127.0.0.1:<direct_port>` / `[::1]:<direct_port>`, `acceptProxyProtocol: true`) and share one listener group; `entry_port == direct_port` (other than `0`/`443`) is rejected with `400 bad_request`, while other non-zero ports open a dedicated public listener bypassing `sni_mux`."
         egress_mode:
           $ref: "#/components/schemas/ChainEgressMode"
         gateway_id:

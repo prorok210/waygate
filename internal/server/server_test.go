@@ -2121,7 +2121,7 @@ func TestChainLabelCyrillicRuneValidation(t *testing.T) {
 		"name":        "cyrillic-route",
 		"label":       cyrillic64,
 		"egress_mode": "direct",
-		"hops":        []map[string]any{{"node_id": n.ID, "transit_family": "ipv4"}},
+		"hops":        []map[string]any{{"node_id": n.ID}},
 	}, sess)
 	require.Equal(t, http.StatusCreated, rec.Code, "expected 64-rune Cyrillic label to succeed: %s", rec.Body.String())
 	var chDTO ChainDTO

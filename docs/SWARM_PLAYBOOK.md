@@ -1,24 +1,13 @@
-# Регламент работы Swarm в `prorok210/waygate`
+# Parallel Development & Review Playbook (`SWARM_PLAYBOOK`)
 
-## Базовый цикл (для каждого PR)
+Supplement to [`AGENTS.md`](../AGENTS.md#workflow) for coordinating multiple parallel agents. Core rules for worktrees, PR templates, review waves (up to 3 waves until 0 findings), verification gates, and merges are defined in root [`AGENTS.md`](../AGENTS.md) and domain guides [`internal/AGENTS.md`](../internal/AGENTS.md) and [`web/AGENTS.md`](../web/AGENTS.md).
 
-1. **Изолированный кодер (`workspace: "share"`):**
-   - Стартует от свежего `origin/main` на новой feature-ветке (`feat/...`, `fix/...`).
-   - Редактирует **строго** файлы из своего списка владения (нулевое пересечение между параллельными кодерами!).
-   - Согласует общие интерфейсы на доске до кодирования, если есть стык между workstreams.
-   - Перед передачей на ревью запускает в своём worktree:
-     - `make test` (`gofmt`, `go vet`, `go test -race ./...`)
-     - `make web-check` (если трогал `web/` или `go:embed`)
-     - `make build-linux` (проверка статической кросс-сборки `CGO_ENABLED=0`, затем чистит `dist/` перед коммитом)
-     - `make gitleaks` (0 утечек по всей истории)
-   - Коммитит, пушит ветку в `origin`, открывает PR в `main` и передаёт `@r-spec` и `@r-security` (указывая номер PR, ветку, короткий SHA, список файлов и результаты проверок).
+## Parallel Execution Rules
 
-2. **Два независимых ревьювера (`workspace: "inherit"`, никогда не редактируют код!):**
-   - **`r-spec` (Spec & Correctness):** проверяет полное соответствие `docs/ARCHITECTURE.md`, `docs/ROADMAP.md` и брифу; прогоняет проверки в чистом detached worktree; убеждается, что тесты реальные и ни один существующий assert не ослаблен.
-   - **`r-security` (Security, Standards & Hygiene):** проверяет строгое соблюдение `AGENTS.md`, fail-closed валидацию, отсутствие секретов/приватных данных (только RFC 5737/3849/1918/ULA/`example.com`), права `0700`/`0600`, защиту от symlink/CSRF/инъекций, чистоту Go/TS-кода и `make gitleaks`.
-   - При любом замечании ревьювер отвечает напрямую автору `@<coder>` с точным файлом, строкой и требуемым фиксом.
-   - Формальный `APPROVE (0 remarks) for PR #<num> @ <short-sha>` выдаётся **только** на финальном commit SHA после перепроверки всех исправлений.
-
-3. **Мерж и следующая волна:**
-   - Примечание по GitHub Actions: на приватном аккаунте бесплатные минуты Actions могут быть исчерпаны биллингом; в этом случае источником истины служит независимый прогон `make check` (`web-check` + `test` + `gitleaks`) обоими ревьюверами в чистом detached worktree.
-   - После **0 замечаний от обоих ревьюверов** координатор выполняет `gh pr merge --squash --delete-branch`, обновляет `main` (`git merge --ff-only origin/main`), прогоняет `make check` на объединённом `main`, удаляет отработавших кодеров (`kill`) и запускает следующую волну/фазу от свежего `origin/main`.
+1. **Disjoint file ownership:**
+   - Each worker operates in its own isolated `git worktree` and modifies only files within its assigned ownership scope (zero overlap across concurrent workers).
+   - Shared contracts and interfaces (`docs/openapi.yaml`, `internal/proto`, exported module types) are agreed before implementation begins.
+2. **Independent review handoff:**
+   - After passing all required checks (including Storybook, `verify:ui`, and `make web-e2e` for any `web/` change), the worker opens a PR using [`.github/PULL_REQUEST_TEMPLATE.md`](../.github/PULL_REQUEST_TEMPLATE.md) and hands it off for independent two-axis review (Standards + Spec) to fresh-context reviewers who never edit code.
+3. **Merge coordination & next wave:**
+   - Once both review axes reach 0 findings with green checks, the coordinator follows the merge policy in [`AGENTS.md`](../AGENTS.md#workflow), updates from fresh `origin/main`, and launches the next wave of tasks.

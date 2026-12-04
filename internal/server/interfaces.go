@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"net/netip"
 	"strings"
 	"time"
@@ -41,6 +42,10 @@ type NodeController interface {
 	ValidateNodeConfig(ctx context.Context, nodeID int64, candidate clustersync.NodeConfigCandidate) (*clustersync.NodeConfigValidation, error)
 	UpdateNodeConfig(ctx context.Context, nodeID int64, candidate clustersync.NodeConfigCandidate) (*clustersync.NodeConfigApplyResult, error)
 	ResetNodeConfig(ctx context.Context, nodeID int64, apply bool) (*clustersync.NodeConfigApplyResult, error)
+	ProbeAgent(ctx context.Context, agentAddr string) (*clustersync.AgentProbeResult, error)
+	SwitchNodeCore(ctx context.Context, nodeID int64, targetCoreType string) (*clustersync.CoreSwitchResult, error)
+	InstallNodeCore(ctx context.Context, nodeID int64, req clustersync.CoreInstallRequest) (*clustersync.CoreInstallResult, error)
+	GetNodeCoreInstallStatus(ctx context.Context, nodeID int64) (*proto.InstallCoreStatusResponse, error)
 }
 
 // UpdateGatewayRequest carries optional mutable fields for GatewayService.UpdateGateway.
@@ -281,6 +286,9 @@ type Config struct {
 	// LatestNodeSnapshot is an optional live snapshot lookup (wired to metrics.Collector.LatestSnapshot)
 	// used by GET /api/v1/metrics/summary to include transit_degraded and transit_detail.
 	LatestNodeSnapshot func(nodeID int64) (metrics.NodeSnapshot, bool)
+
+	// Logger optionally receives structured server error/warning logs; defaults to slog.Default().
+	Logger *slog.Logger
 
 	Now func() time.Time
 }

@@ -304,10 +304,13 @@ func (s *Server) assembleNodeDetail(ctx context.Context, node *store.Node) (Node
 
 func (s *Server) buildNodeXrayAndMetrics(ctx context.Context, node *store.Node, now time.Time) (NodeXrayStatusDTO, *NodeLatestMetricsDTO) {
 	var latestMetrics *NodeLatestMetricsDTO
-	xrayUp := node.LastSeenAt != nil && strings.TrimSpace(node.LastError) == ""
+	isNone := normalizeCoreTypeForDiff(node.CoreType) == "none"
+	xrayUp := !isNone && node.LastSeenAt != nil && strings.TrimSpace(node.LastError) == ""
 	activeUsers := 0
 	if sample, hasSample := s.latestMetricSample(ctx, node.ID, now); hasSample {
-		xrayUp = sample.XrayUp
+		if !isNone {
+			xrayUp = sample.XrayUp
+		}
 		activeUsers = sample.ActiveUsers
 		latestMetrics = &NodeLatestMetricsDTO{
 			TS:            sample.TS,

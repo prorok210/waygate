@@ -435,6 +435,7 @@ func (a *App) initSyncAndUpstreams(o *appOptions, resolveIPs func(context.Contex
 		},
 		ResolveIPs:   resolveIPs,
 		OnNodeStatus: a.handleSyncerNodeStatus,
+		Logger:       a.logger,
 	})
 	if err != nil {
 		return fmt.Errorf("waygated: init cluster syncer: %w", err)
@@ -727,6 +728,7 @@ func (a *App) buildAdminServerConfig(subPrefix string, webFS fs.FS, webEmbedded 
 		WebEmbedded:        &webEmbedded,
 		ResolveIPs:         resolveIPs,
 		ResetMonitorTarget: a.ipMonitor.ResetTarget,
+		Logger:             a.logger,
 		SSEHub:             a.sseHub,
 		ConnectedIPs:       a.connectedIPs,
 		LatestNodeSnapshot: a.latestNodeSnapshot,

@@ -23,6 +23,7 @@ import (
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/store"
+	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/xray"
 )
 
@@ -576,7 +577,7 @@ func (s *Server) notifyNodePostUpdate(prevAgentAddr, prevIPv4, prevIPv6 string, 
 	if prevIPv6 != "" && prevIPv6 != curIPv6 {
 		s.maybeResetMonitorTarget(node.ID, prevIPv6)
 	}
-	if !node.Enabled {
+	if !node.Enabled || normalizeCoreTypeForDiff(node.CoreType) == core.CoreTypeNone {
 		s.maybeResetMonitorTarget(node.ID, curIPv4)
 		s.maybeResetMonitorTarget(node.ID, curIPv6)
 	}
@@ -621,6 +622,10 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *aut
 		node.RealityPrivateKeyEnc = enc
 	}
 
+	if !s.coordinatePatchCoreSwitch(w, r, prevNode, node, req.ConfigMode != nil) {
+		return
+	}
+
 	if err := s.store.UpdateNode(r.Context(), node); err != nil {
 		writeStoreError(w, err, "node not found", "node with this name already exists")
 		return
@@ -644,6 +649,52 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *aut
 		s.publishPatchedNodeStatus(postCtx, *node)
 	}
 	writeJSON(w, http.StatusOK, nodeToDTO(*node))
+}
+
+func (s *Server) coordinatePatchCoreSwitch(w http.ResponseWriter, r *http.Request, prevNode store.Node, node *store.Node, explicitConfigMode bool) bool {
+	prevCore := normalizeCoreTypeForDiff(prevNode.CoreType)
+	nextCore := normalizeCoreTypeForDiff(node.CoreType)
+	if prevCore == nextCore {
+		return true
+	}
+	if node.Name != prevNode.Name {
+		if conflict, err := s.store.GetNodeByName(r.Context(), node.Name); err == nil && conflict != nil && conflict.ID != node.ID {
+			writeError(w, http.StatusConflict, "conflict", "node with this name already exists")
+			return false
+		}
+	}
+	node.ConfigTemplateEnc = ""
+	if !explicitConfigMode {
+		node.ConfigMode = core.ConfigModeManaged
+	}
+	if nextCore == core.CoreTypeNone {
+		node.CoreConfigJSON = "{}"
+		node.ConfigMode = core.ConfigModeManaged
+		node.CoreRunning = false
+		node.LastCoreVersion = ""
+		node.LastXrayVersion = ""
+		node.LastConfigHash = ""
+	}
+	if s.nodes == nil {
+		return true
+	}
+	switchCtx, cancelSwitch := detachedTimeoutContext(r.Context(), postCommitSyncTimeout)
+	defer cancelSwitch()
+	res, err := s.nodes.SwitchNodeCore(switchCtx, node.ID, nextCore)
+	if err != nil {
+		s.writeCoreSwitchError(w, err)
+		return false
+	}
+	if res != nil && res.Node != nil {
+		node.CoreRunning = res.Node.CoreRunning
+		node.InstalledCoresJSON = res.Node.InstalledCoresJSON
+		node.LastSeenAt = res.Node.LastSeenAt
+		node.LastCoreVersion = res.Node.LastCoreVersion
+		node.LastXrayVersion = res.Node.LastXrayVersion
+		node.LastConfigHash = res.Node.LastConfigHash
+		node.LastError = res.Node.LastError
+	}
+	return true
 }
 
 func normalizeNodeTransportForDiff(raw string) string {
@@ -766,7 +817,7 @@ func (s *Server) maybeSyncNodeAfterPatch(
 	node *store.Node,
 	auditMeta map[string]any,
 ) (bool, error) {
-	if s.nodes == nil || node == nil || !node.Enabled {
+	if s.nodes == nil || node == nil || !node.Enabled || normalizeCoreTypeForDiff(node.CoreType) == core.CoreTypeNone {
 		return false, nil
 	}
 	changed, transitFacingChanged := nodeStructuralConfigChanged(prevNode, *node)
@@ -783,10 +834,20 @@ func (s *Server) maybeSyncNodeAfterPatch(
 		_, err = s.nodes.SyncNode(syncCtx, node.ID)
 	}
 	if err != nil {
-		slog.WarnContext(syncCtx, "node config sync failed after node update",
-			slog.Int64("node_id", node.ID),
-			slog.String("node_name", node.Name),
-			slog.String("error", err.Error()),
+		diag := extractReconcileDiagnostics(err, false)
+		logNodeID := node.ID
+		logNodeName := node.Name
+		if diag.NodeID > 0 {
+			logNodeID = diag.NodeID
+		}
+		if diag.NodeName != "" {
+			logNodeName = diag.NodeName
+		}
+		s.effectiveLogger().WarnContext(syncCtx, "node config sync failed after node update",
+			slog.Int64("node_id", logNodeID),
+			slog.String("node_name", logNodeName),
+			slog.String("stage", diag.Stage),
+			slog.String("err", diag.LogErr),
 		)
 		w.Header().Set("X-Waygate-Sync-Warning", "node config sync failed")
 		if auditMeta != nil {
@@ -1060,6 +1121,10 @@ func (s *Server) routeNodeSync(w http.ResponseWriter, r *http.Request) {
 	defer cancelAudit()
 	s.publishNodeActionStatusIfNeeded(auditCtx, id, err)
 	if err != nil {
+		if errors.Is(err, clustersync.ErrCoreNotConfigured) {
+			writeError(w, http.StatusConflict, "core_not_configured", "node core is not configured")
+			return
+		}
 		writeError(w, http.StatusBadGateway, "node_sync_failed", "failed to sync node configuration")
 		return
 	}
@@ -1109,6 +1174,10 @@ func (s *Server) routeNodeRestart(w http.ResponseWriter, r *http.Request) {
 	defer cancelAudit()
 	s.publishNodeActionStatusIfNeeded(auditCtx, id, err)
 	if err != nil {
+		if errors.Is(err, clustersync.ErrCoreNotConfigured) {
+			writeError(w, http.StatusConflict, "core_not_configured", "node core is not configured")
+			return
+		}
 		writeError(w, http.StatusBadGateway, "node_restart_failed", "failed to restart node xray")
 		return
 	}
@@ -1747,8 +1816,9 @@ func (s *Server) validateNodeBasics(n *store.Node) error {
 			return err
 		}
 	}
-	// When node is managed, also run driver ValidateNode check. (Raw/template payloads are managed via /config.)
-	if n.ConfigMode == core.ConfigModeManaged {
+	// When node is managed and has a configured core driver, run driver ValidateNode check.
+	// (Raw/template payloads are managed via /config; core_type=none has no driver.)
+	if drv != nil && n.ConfigMode == core.ConfigModeManaged {
 		return drv.ValidateNode(core.NodeContext{
 			Node:           storeNodeToGraphConfig(*n),
 			CoreType:       n.CoreType,
@@ -1767,6 +1837,16 @@ func (s *Server) validateNodeCoreAndMode(n *store.Node) (core.CoreDriver, error)
 	if configMode != core.ConfigModeManaged && configMode != core.ConfigModeTemplate && configMode != core.ConfigModeRaw {
 		return nil, errors.New("config_mode must be 'managed', 'template', or 'raw'")
 	}
+	if coreType == core.CoreTypeNone {
+		if configMode != core.ConfigModeManaged {
+			return nil, errors.New("config_mode must be 'managed' when core_type is 'none'")
+		}
+		if err := ensureEmptyCoreConfigForNone(n.CoreConfigJSON); err != nil {
+			return nil, err
+		}
+		n.CoreConfigJSON = "{}"
+		return nil, nil
+	}
 
 	reg := s.coreRegistry
 	if reg == nil {
@@ -1782,6 +1862,21 @@ func (s *Server) validateNodeCoreAndMode(n *store.Node) (core.CoreDriver, error)
 	}
 	n.CoreConfigJSON = normCoreJSON
 	return drv, nil
+}
+
+func ensureEmptyCoreConfigForNone(raw string) error {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "{}" || trimmed == "null" {
+		return nil
+	}
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(trimmed), &obj); err != nil || obj == nil {
+		return errors.New("core_config must be an empty JSON object when core_type is 'none'")
+	}
+	if len(obj) > 0 {
+		return errors.New("core_config must be empty when core_type is 'none'")
+	}
+	return nil
 }
 
 func validateNodeXrayTransports(n *store.Node) error {
@@ -2210,6 +2305,13 @@ func syncNodeCoreAndLegacy(reg *core.Registry, node *store.Node, coreConfigExpli
 	}
 	coreType := normalizeCoreTypeForDiff(node.CoreType)
 	node.CoreType = coreType
+	if coreType == core.CoreTypeNone {
+		if err := ensureEmptyCoreConfigForNone(node.CoreConfigJSON); err != nil {
+			return err
+		}
+		node.CoreConfigJSON = "{}"
+		return nil
+	}
 	drv, ok := reg.Get(coreType)
 	if !ok {
 		return fmt.Errorf("unsupported core_type %q", coreType)

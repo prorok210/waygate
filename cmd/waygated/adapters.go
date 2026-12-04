@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/prorok210/waygate/internal/auth"
+	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/metrics"
@@ -94,6 +95,22 @@ func (a *nodeControllerAdapter) UpdateNodeConfig(ctx context.Context, nodeID int
 
 func (a *nodeControllerAdapter) ResetNodeConfig(ctx context.Context, nodeID int64, apply bool) (*clustersync.NodeConfigApplyResult, error) {
 	return a.syncer.ResetNodeConfig(ctx, nodeID, apply)
+}
+
+func (a *nodeControllerAdapter) ProbeAgent(ctx context.Context, agentAddr string) (*clustersync.AgentProbeResult, error) {
+	return a.syncer.ProbeAgent(ctx, agentAddr)
+}
+
+func (a *nodeControllerAdapter) SwitchNodeCore(ctx context.Context, nodeID int64, targetCoreType string) (*clustersync.CoreSwitchResult, error) {
+	return a.syncer.SwitchNodeCore(ctx, nodeID, targetCoreType)
+}
+
+func (a *nodeControllerAdapter) InstallNodeCore(ctx context.Context, nodeID int64, req clustersync.CoreInstallRequest) (*clustersync.CoreInstallResult, error) {
+	return a.syncer.InstallNodeCore(ctx, nodeID, req)
+}
+
+func (a *nodeControllerAdapter) GetNodeCoreInstallStatus(ctx context.Context, nodeID int64) (*proto.InstallCoreStatusResponse, error) {
+	return a.syncer.GetNodeCoreInstallStatus(ctx, nodeID)
 }
 
 func (a *nodeControllerAdapter) SyncUsersLive(ctx context.Context) error {
@@ -1079,6 +1096,18 @@ func toMonitoredNodeWithChains(n store.Node, chains []store.Chain, forceEnabled 
 	if forceEnabled {
 		enabled = true
 	}
+	coreType := strings.ToLower(strings.TrimSpace(n.CoreType))
+	if coreType == core.CoreTypeNone {
+		return ipmgmt.MonitoredNode{
+			ID:         n.ID,
+			Name:       n.Name,
+			CoreType:   core.CoreTypeNone,
+			PublicIPv4: n.PublicIPv4,
+			PublicIPv6: n.PublicIPv6,
+			ChainAware: true,
+			Enabled:    enabled,
+		}
+	}
 	ports := ResolveNodeProbePorts(n.ID, chains)
 	primaryPort := 0
 	if len(ports) > 0 {
@@ -1087,6 +1116,7 @@ func toMonitoredNodeWithChains(n store.Node, chains []store.Chain, forceEnabled 
 	return ipmgmt.MonitoredNode{
 		ID:         n.ID,
 		Name:       n.Name,
+		CoreType:   coreType,
 		PublicIPv4: n.PublicIPv4,
 		PublicIPv6: n.PublicIPv6,
 		Port:       primaryPort,

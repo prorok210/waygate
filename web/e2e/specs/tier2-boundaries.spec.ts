@@ -652,7 +652,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await apiSeed.createChain(
         api,
         [
-          { hop_order: 0, kind: 'node', node_id: hop0.id, transit_family: 'ipv4' },
+          { hop_order: 0, kind: 'node', node_id: hop0.id },
           { hop_order: 1, kind: 'node', node_id: hop1.id, transit_family: 'ipv4' },
         ],
         { egress_mode: 'direct' },
@@ -1001,11 +1001,10 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
     }) => {
       const node = await apiSeed.createNode(api, harness.agentAddr);
       const gw = await apiSeed.createGateway(api, 'socks', { name: 'bound-chain-gw' });
-      const chain = await apiSeed.createChain(
-        api,
-        [{ hop_order: 0, kind: 'node', node_id: node.id, transit_family: 'ipv4' }],
-        { egress_mode: 'gateway', gateway_id: gw.id },
-      );
+      const chain = await apiSeed.createChain(api, [{ hop_order: 0, kind: 'node', node_id: node.id }], {
+        egress_mode: 'gateway',
+        gateway_id: gw.id,
+      });
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/gateways`);
@@ -1163,17 +1162,15 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       harness,
     }) => {
       const node = await apiSeed.createNode(api, harness.agentAddr);
-      const existing = await apiSeed.createChain(
-        api,
-        [{ hop_order: 0, kind: 'node', node_id: node.id, transit_family: 'ipv4' }],
-        { name: 'dup-chain-name' },
-      );
+      const existing = await apiSeed.createChain(api, [{ hop_order: 0, kind: 'node', node_id: node.id }], {
+        name: 'dup-chain-name',
+      });
       await attachAuthenticatedSession(page, api);
 
       const apiDup = await api.requestRaw(
         'POST',
         '/api/v1/chains',
-        buildCreateChainPayload([{ hop_order: 0, kind: 'node', node_id: node.id, transit_family: 'ipv4' }], {
+        buildCreateChainPayload([{ hop_order: 0, kind: 'node', node_id: node.id }], {
           name: existing.name,
           entry_port: 8445,
         }),
@@ -1241,11 +1238,10 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
     }) => {
       const node = await apiSeed.createNode(api, harness.agentAddr);
       const gw = await apiSeed.createGateway(api, 'socks');
-      const created = await apiSeed.createChain(
-        api,
-        [{ hop_order: 0, kind: 'node', node_id: node.id, transit_family: 'ipv4' }],
-        { egress_mode: 'gateway', gateway_id: gw.id },
-      );
+      const created = await apiSeed.createChain(api, [{ hop_order: 0, kind: 'node', node_id: node.id }], {
+        egress_mode: 'gateway',
+        gateway_id: gw.id,
+      });
       await mockAgent.setOptions({ failProbe: true });
       await attachAuthenticatedSession(page, api);
 
@@ -1270,7 +1266,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       const badPort = await api.requestRaw(
         'POST',
         '/api/v1/chains',
-        buildCreateChainPayload([{ hop_order: 0, kind: 'node', node_id: node.id, transit_family: 'ipv4' }], {
+        buildCreateChainPayload([{ hop_order: 0, kind: 'node', node_id: node.id }], {
           entry_port: 70000,
         }),
       );
@@ -1280,7 +1276,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
         name: uniqueSuffix('bad-mode'),
         entry_port: 8443,
         egress_mode: 'invalid_mode',
-        hops: [{ hop_order: 0, kind: 'node', node_id: node.id, transit_family: 'ipv4' }],
+        hops: [{ hop_order: 0, kind: 'node', node_id: node.id }],
       });
       expect(badMode.status).toBe(400);
 

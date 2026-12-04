@@ -696,9 +696,9 @@ describe('graphValidation', () => {
       hop_order: 0,
       kind: 'node',
       node_id: xray2.id,
-      transit_family: 'ipv4',
     });
     expect('gateway_id' in createPayload.hops[0]!).toBe(false);
+    expect('transit_family' in createPayload.hops[0]!).toBe(false);
     expect('transit_uuid' in createPayload.hops[0]!).toBe(false);
 
     expect(createPayload.hops[1]).toEqual({
@@ -709,6 +709,26 @@ describe('graphValidation', () => {
     });
     expect('node_id' in createPayload.hops[1]!).toBe(false);
     expect('transit_uuid' in createPayload.hops[1]!).toBe(false);
+
+    expect(createPayload.hops[2]).toEqual({
+      hop_order: 2,
+      kind: 'node',
+      node_id: xray3.id,
+      transit_family: 'ipv4',
+    });
+
+    // Even if hop 0 in draft carries a non-empty transitFamily (e.g. after dragging hop 1 to index 0),
+    // both create and patch payloads omit transit_family on hop_order 0 while preserving it on hop_order >= 1.
+    const reorderedDraft: ChainDraft = {
+      ...draft,
+      hops: [
+        { ...draft.hops[0]!, transitFamily: 'ipv6_prefer' },
+        { ...draft.hops[2]!, transitFamily: 'ipv6_prefer' },
+      ],
+    };
+    const reorderedCreate = buildCreateChainPayload(reorderedDraft);
+    expect('transit_family' in reorderedCreate.hops[0]!).toBe(false);
+    expect(reorderedCreate.hops[1]?.transit_family).toBe('ipv6_prefer');
 
     const existingGatewayChain: ChainDTO = {
       id: 55,
@@ -725,6 +745,13 @@ describe('graphValidation', () => {
     const patchPayload = buildPatchChainPayload(draft, existingGatewayChain);
     expect(patchPayload.gateway_id).toBeNull();
     expect(Object.prototype.hasOwnProperty.call(patchPayload, 'gateway_id')).toBe(true);
+    expect('transit_family' in patchPayload.hops![0]!).toBe(false);
+    expect(patchPayload.hops![1]?.transit_family).toBe('auto');
+    expect(patchPayload.hops![2]?.transit_family).toBe('ipv4');
+
+    const reorderedPatch = buildPatchChainPayload(reorderedDraft, existingGatewayChain);
+    expect('transit_family' in reorderedPatch.hops![0]!).toBe(false);
+    expect(reorderedPatch.hops![1]?.transit_family).toBe('ipv6_prefer');
   });
 
   it('createEmptyDraft selects an enabled xray node when available and leaves Hop 0 null in HAProxy-only or disabled clusters', () => {
@@ -892,5 +919,51 @@ describe('graphValidation', () => {
     expect(
       badSource.issues.some((i) => i.message.includes('ipv4_prefer transit also requires public_ipv6')),
     ).toBe(true);
+  });
+
+  it('allows entryPort 0, 443, and custom non-direct ports on behind_sni_mux Xray entry node, while rejecting direct_port collision', () => {
+    const muxNode = {
+      ...xray2,
+      id: 99,
+      name: 'xray-mux',
+      behind_sni_mux: true,
+      exit_sni_mux: true,
+      direct_port: 8443,
+    };
+    const makeDraft = (entryPort: number): ChainDraft => ({
+      name: `mux-port-${entryPort}`,
+      label: 'Mux Entry',
+      entryPort,
+      egressMode: 'direct',
+      gatewayId: null,
+      enabled: true,
+      hops: [
+        {
+          clientKey: 'h0',
+          kind: 'node',
+          nodeId: muxNode.id,
+          gatewayId: null,
+          transitFamily: 'ipv4',
+          transitUuid: '',
+        },
+      ],
+    });
+
+    for (const okPort of [0, 443, 4443]) {
+      const res = analyzeChainDraft(makeDraft(okPort), { nodes: [muxNode], gateways: allGateways });
+      expect(res.valid, `expected port ${okPort} to be valid`).toBe(true);
+    }
+
+    const collide = analyzeChainDraft(makeDraft(8443), { nodes: [muxNode], gateways: allGateways });
+    expect(collide.valid).toBe(false);
+    expect(
+      collide.issues.some(
+        (i) => i.field === 'entryPort' && i.message.includes('collides with direct_port (8443)'),
+      ),
+    ).toBe(true);
+
+    const plainNode = { ...muxNode, behind_sni_mux: false, exit_sni_mux: false };
+    const plainOk = analyzeChainDraft(makeDraft(8443), { nodes: [plainNode], gateways: allGateways });
+    expect(plainOk.valid).toBe(true);
   });
 });

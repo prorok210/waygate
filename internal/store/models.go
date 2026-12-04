@@ -39,10 +39,13 @@ type Node struct {
 	PublicDomain         string
 	PublishIPv6          bool
 	WGIP                 string
-	CoreType             string // e.g. "xray", "haproxy" (default "xray")
+	CoreType             string // e.g. "none", "xray", "haproxy" (default "xray")
 	CoreConfigJSON       string // core-specific JSON object (default "{}")
 	ConfigMode           string // "managed" | "template" | "raw" (default "managed")
 	ConfigTemplateEnc    string // opaque encrypted template/raw payload ("v1:<base64>")
+	AgentVersion         string // latest reported waygate-agent version
+	InstalledCoresJSON   string // JSON array of proto.InstalledCoreInfo (default "[]")
+	CoreRunning          bool   // latest reported active core running state
 	RealityMode          string // "self_steal" | "external"
 	RealitySNI           string
 	RealityDest          string
@@ -73,6 +76,19 @@ type Node struct {
 // NodeFilter restricts ListNodes results.
 type NodeFilter struct {
 	EnabledOnly bool
+}
+
+// NodeRuntimeStatus captures runtime telemetry fields reported by waygate-agent
+// without mutating administrative node configuration or last_error.
+type NodeRuntimeStatus struct {
+	LastSeenAt         time.Time
+	AgentVersion       string
+	LastXrayVersion    string
+	LastCoreVersion    string
+	LastConfigHash     string
+	InstalledCoresJSON string
+	HasInstalledCores  bool
+	CoreRunning        bool
 }
 
 // User represents a row in the users table (person/account).

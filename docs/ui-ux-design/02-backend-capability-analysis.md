@@ -8,7 +8,7 @@ This analysis synthesizes the `waygate` backend implementation (`cmd/waygated`, 
 
 ### 1.1 Dual HTTP Listeners & Agent mTLS Plane
 - **Admin / UI Listener (`admin_listen`, default `127.0.0.1:8090`)**:
-  - Serves **71 distinct `/api/v1/*` route patterns** (95 HTTP method+path operations), an `/api/*` JSON `404` catch-all (`{"code":"not_found","error":"endpoint not found"}`), and a non-`/api/` fallback handler for the embedded SPA (`-tags embedweb`).
+  - Serves **71 distinct `/api/v1/*` route patterns** (95 HTTP method+path operations), an `/api/*` JSON `404` catch-all (`{"code":"not_found","error":"endpoint not found"}`), and a non-`/api/` fallback handler for the bundled SPA.
   - Defaults to loopback `127.0.0.1:8090` (never binds publicly by default); startup listener validation permits explicit `:port`, `0.0.0.0:port`, `[::]:port`, and any valid literal private/public IPv4/IPv6 with strict port `1..65535` while failing closed on malformed/control-char/hostname/link-local/multicast inputs and `admin_listen`/`sub_listen` port collisions. When `trust_proxy_client` is enabled, `X-Forwarded-Proto`/`X-Real-IP`/`X-Forwarded-For` are honored only from peers matching configured `trusted_proxies` CIDRs (default `["127.0.0.0/8", "::1/128"]`).
   - Server timeouts: `ReadHeaderTimeout=10s`, `ReadTimeout=30s`, `WriteTimeout=60s`, `IdleTimeout=120s`, `MaxHeaderBytes=64 KiB`. (`GET /api/v1/events/stream` clears the HTTP write deadline per request via `http.NewResponseController`.)
 - **Subscription Listener (`sub_listen`, default `127.0.0.1:8091`)**:

@@ -14,7 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/store"
@@ -38,15 +37,27 @@ type loadedCluster struct {
 func (s *ClusterSyncer) loadClusterState(ctx context.Context, decryptSecrets bool, onlyNodeID int64) (*loadedCluster, error) {
 	allNodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
 	if err != nil {
-		return nil, fmt.Errorf("sync: list nodes: %w", err)
+		return nil, &ReconcileError{
+			Stage:  ReconcileStageValidate,
+			Reason: "failed to load cluster state",
+			Err:    fmt.Errorf("sync: list nodes: %w", err),
+		}
 	}
 	subs, err := s.store.ListSubscriptions(ctx, store.SubscriptionFilter{})
 	if err != nil {
-		return nil, fmt.Errorf("sync: list subscriptions: %w", err)
+		return nil, &ReconcileError{
+			Stage:  ReconcileStageValidate,
+			Reason: "failed to load cluster state",
+			Err:    fmt.Errorf("sync: list subscriptions: %w", err),
+		}
 	}
 	chains, err := s.store.ListChains(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("sync: list chains: %w", err)
+		return nil, &ReconcileError{
+			Stage:  ReconcileStageValidate,
+			Reason: "failed to load cluster state",
+			Err:    fmt.Errorf("sync: list chains: %w", err),
+		}
 	}
 
 	nodeConfigs, nodeContexts, err := s.buildClusterNodeConfigs(allNodes, decryptSecrets, onlyNodeID)
@@ -122,11 +133,19 @@ func (s *ClusterSyncer) loadGraphChainState(
 ) ([]xray.ChainConfig, []xray.SubscriptionBinding, error) {
 	gateways, err := s.store.ListExternalGateways(ctx)
 	if err != nil {
-		return nil, nil, fmt.Errorf("sync: list external gateways: %w", err)
+		return nil, nil, &ReconcileError{
+			Stage:  ReconcileStageValidate,
+			Reason: "failed to load cluster state",
+			Err:    fmt.Errorf("sync: list external gateways: %w", err),
+		}
 	}
 	subChains, err := s.store.ListAllSubscriptionChains(ctx)
 	if err != nil {
-		return nil, nil, fmt.Errorf("sync: list subscription chains: %w", err)
+		return nil, nil, &ReconcileError{
+			Stage:  ReconcileStageValidate,
+			Reason: "failed to load cluster state",
+			Err:    fmt.Errorf("sync: list subscription chains: %w", err),
+		}
 	}
 	chainConfigs, err := s.buildClusterChainConfigs(ctx, chains, gateways, clusterIPs, decryptSecrets)
 	if err != nil {
@@ -225,11 +244,19 @@ func (s *ClusterSyncer) resolveGatewayOutboundByID(
 	parsed, cached := parsedByGW[gw.ID]
 	if !cached {
 		if gw.ConfigEnc == "" {
-			return nil, fmt.Errorf("sync: gateway %d for chain %d missing encrypted config", gw.ID, chainID)
+			return nil, &ReconcileError{
+				Stage:  ReconcileStageValidate,
+				Reason: "gateway config decryption failed",
+				Err:    fmt.Errorf("sync: gateway %d for chain %d missing encrypted config", gw.ID, chainID),
+			}
 		}
 		plainCfg, err := s.box.DecryptString(gw.ConfigEnc)
 		if err != nil {
-			return nil, fmt.Errorf("sync: decrypt gateway %d config for chain %d failed", gw.ID, chainID)
+			return nil, &ReconcileError{
+				Stage:  ReconcileStageValidate,
+				Reason: "gateway config decryption failed",
+				Err:    fmt.Errorf("sync: decrypt gateway %d config for chain %d failed", gw.ID, chainID),
+			}
 		}
 		valOpts := upstream.ValidateOptions{ClusterIPs: clusterIPs}
 		if s.resolveIPs != nil {
@@ -287,11 +314,23 @@ func (s *ClusterSyncer) buildClusterNodeConfigs(allNodes []store.Node, decryptSe
 	for _, n := range allNodes {
 		privKey, err := s.maybeDecryptNodeKey(n, decryptSecrets, onlyNodeID)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, &ReconcileError{
+				NodeID:   n.ID,
+				NodeName: n.Name,
+				Stage:    ReconcileStageValidate,
+				Reason:   "node key decryption failed",
+				Err:      err,
+			}
 		}
 		tmpl, tmplDecrypted, err := s.maybeDecryptNodeTemplate(n, decryptSecrets, onlyNodeID)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, &ReconcileError{
+				NodeID:   n.ID,
+				NodeName: n.Name,
+				Stage:    ReconcileStageValidate,
+				Reason:   "node config template decryption failed",
+				Err:      err,
+			}
 		}
 
 		coreType := normalizeNodeCoreType(n.CoreType)
@@ -398,7 +437,14 @@ func (s *ClusterSyncer) validateExternalRealityDests(ctx context.Context, nodeCo
 			continue
 		}
 		if err := xray.ValidateExternalDestWithResolver(ctx, nc.RealityDest, clusterIPs, s.resolveIPs); err != nil {
-			return fmt.Errorf("sync: validate external reality_dest for node %q: %w", nc.Name, err)
+			wrapped := fmt.Errorf("sync: validate external reality_dest for node %q: %w", nc.Name, err)
+			return &ReconcileError{
+				NodeID:   nc.ID,
+				NodeName: nc.Name,
+				Stage:    ReconcileStageValidate,
+				Reason:   SanitizeReconcileText(err.Error()),
+				Err:      wrapped,
+			}
 		}
 	}
 	return nil
@@ -531,42 +577,7 @@ func sanitizeSyncError(err error) string {
 }
 
 func sanitizeSyncText(s string) string {
-	if s == "" {
-		return ""
-	}
-	upper := strings.ToUpper(s)
-	if strings.Contains(upper, "-----BEGIN ") ||
-		strings.Contains(upper, "PRIVATE KEY") ||
-		strings.Contains(upper, "PRIVATEKEY") ||
-		strings.Contains(upper, "BEARER ") {
-		return "[redacted]"
-	}
-	var b strings.Builder
-	prevSpace := false
-	for _, r := range s {
-		if r < 0x20 || r == 0x7f {
-			if !prevSpace {
-				b.WriteByte(' ')
-				prevSpace = true
-			}
-			continue
-		}
-		if r == ' ' {
-			if prevSpace {
-				continue
-			}
-			prevSpace = true
-		} else {
-			prevSpace = false
-		}
-		b.WriteRune(r)
-	}
-	cleaned := strings.TrimSpace(b.String())
-	if utf8.RuneCountInString(cleaned) > maxPersistedErrorRunes {
-		runes := []rune(cleaned)
-		cleaned = strings.TrimSpace(string(runes[:maxPersistedErrorRunes]))
-	}
-	return cleaned
+	return SanitizeReconcileTextMax(s, maxPersistedErrorRunes)
 }
 
 func firstNonEmpty(vals ...string) string {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"net/netip"
 	"strings"
@@ -53,6 +54,7 @@ type Server struct {
 
 	webEmbedded bool
 	now         func() time.Time
+	logger      *slog.Logger
 
 	sseHub               *SSEHub
 	connectedIPs         ConnectedIPProvider
@@ -135,6 +137,7 @@ func New(cfg Config) (*Server, error) {
 		resetMonitorTarget: cfg.ResetMonitorTarget,
 		webEmbedded:        embedded,
 		now:                nowFn,
+		logger:             cfg.Logger,
 		sseHub:             sseHub,
 		connectedIPs:       cfg.ConnectedIPs,
 		latestNodeSnapshot: cfg.LatestNodeSnapshot,
@@ -158,6 +161,13 @@ func normalizeTrustedProxies(prefixes []netip.Prefix) ([]netip.Prefix, error) {
 		cp = append(cp, pfx)
 	}
 	return cp, nil
+}
+
+func (s *Server) effectiveLogger() *slog.Logger {
+	if s != nil && s.logger != nil {
+		return s.logger
+	}
+	return slog.Default()
 }
 
 func normalizeSecureCookies(raw string) (string, error) {
@@ -328,8 +338,12 @@ func (s *Server) registerAuthRoutes(m *http.ServeMux) {
 func (s *Server) registerClusterRoutes(m *http.ServeMux) {
 	m.HandleFunc("/api/v1/cores", s.routeCores)
 	m.HandleFunc("/api/v1/nodes", s.routeNodes)
+	m.HandleFunc("/api/v1/nodes/probe-agent", s.routeNodesProbeAgent)
 	m.HandleFunc("/api/v1/nodes/reality-keygen", s.routeNodesRealityKeygen)
 	m.HandleFunc("/api/v1/nodes/{id}", s.routeNodeByID)
+	m.HandleFunc("/api/v1/nodes/{id}/core/switch", s.routeNodeCoreSwitch)
+	m.HandleFunc("/api/v1/nodes/{id}/core/install", s.routeNodeCoreInstall)
+	m.HandleFunc("/api/v1/nodes/{id}/core/install/status", s.routeNodeCoreInstallStatus)
 	m.HandleFunc("/api/v1/nodes/{id}/hostinfo", s.routeNodeHostInfo)
 	m.HandleFunc("/api/v1/nodes/{id}/detail", s.routeNodeDetail)
 	m.HandleFunc("/api/v1/nodes/{id}/config", s.routeNodeConfig)

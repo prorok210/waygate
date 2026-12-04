@@ -32,6 +32,7 @@ type agentExampleConfig struct {
 	Role               string `json:"role"`
 	CoreType           string `json:"core_type"`
 	StatePath          string `json:"state_path"`
+	CoresDir           string `json:"cores_dir"`
 	CACertPath         string `json:"ca_cert_path"`
 	ServerCertPath     string `json:"server_cert_path"`
 	ServerKeyPath      string `json:"server_key_path"`
@@ -144,6 +145,7 @@ func TestWaygateAgentExampleConfig(t *testing.T) {
 	assert.True(t, cfg.XrayGroupReadable, "XrayGroupReadable must be true to match waygate-agent.service Group=xray separation")
 	for name, val := range map[string]string{
 		"state_path":           cfg.StatePath,
+		"cores_dir":            cfg.CoresDir,
 		"ca_cert_path":         cfg.CACertPath,
 		"server_cert_path":     cfg.ServerCertPath,
 		"server_key_path":      cfg.ServerKeyPath,
@@ -238,6 +240,7 @@ func TestSystemdUnitTemplates(t *testing.T) {
 				path.Dir(agentCfg.XrayConfigPath),
 				path.Dir(agentCfg.XrayLastGoodPath),
 				path.Dir(agentCfg.StatePath),
+				agentCfg.CoresDir,
 			},
 			mustContainRO: []string{
 				"/etc/waygate-agent/agent.json",

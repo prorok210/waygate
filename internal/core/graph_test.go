@@ -241,3 +241,128 @@ func TestResolveChainGraphCustomTerminatingDriver(t *testing.T) {
 	assert.Equal(t, 1, graph.Chains[0].TerminatingHopIdx)
 	assert.Equal(t, "custom-term", graph.Chains[0].TerminatingNode.EffectiveCoreType())
 }
+
+func TestResolveChainGraphCoreTypeNoneInventoryAndFailClosed(t *testing.T) {
+	t.Parallel()
+
+	reg := DefaultRegistry()
+	xrayNode := testXrayNode(t, 1, "exit-1", "198.51.100.10", "", "")
+	noneNode := xray.NodeConfig{
+		ID:         2,
+		Name:       "unconfigured-1",
+		PublicIPv4: "198.51.100.20",
+		CoreType:   CoreTypeNone,
+		Enabled:    true,
+	}
+
+	// 1. A core_type="none" node is valid in cluster inventory when not referenced by enabled chains.
+	graph, err := ResolveChainGraph(reg, xray.ClusterState{
+		Nodes: []xray.NodeConfig{xrayNode, noneNode},
+		Chains: []xray.ChainConfig{
+			{
+				ID: 1, Name: "direct-exit", EgressMode: xray.ChainModeDirect, Enabled: true,
+				Hops: []xray.ChainHopConfig{
+					{HopOrder: 0, NodeID: xrayNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+				},
+			},
+		},
+	})
+	require.NoError(t, err)
+	require.Len(t, graph.Chains, 1)
+	assert.Contains(t, graph.NodesByID, noneNode.ID)
+	assert.Equal(t, CoreTypeNone, graph.NodesByID[noneNode.ID].EffectiveCoreType())
+
+	// 2. Enabled chain referencing core_type="none" node as hop 0 fails closed.
+	_, err = ResolveChainGraph(reg, xray.ClusterState{
+		Nodes: []xray.NodeConfig{xrayNode, noneNode},
+		Chains: []xray.ChainConfig{
+			{
+				ID: 2, Name: "bad-entry", EgressMode: xray.ChainModeDirect, Enabled: true,
+				Hops: []xray.ChainHopConfig{
+					{HopOrder: 0, NodeID: noneNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+				},
+			},
+		},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "core_type=none")
+
+	// 3. Enabled chain referencing core_type="none" node as hop 1 fails closed.
+	_, err = ResolveChainGraph(reg, xray.ClusterState{
+		Nodes: []xray.NodeConfig{xrayNode, noneNode},
+		Chains: []xray.ChainConfig{
+			{
+				ID: 3, Name: "bad-exit", EgressMode: xray.ChainModeDirect, Enabled: true,
+				Hops: []xray.ChainHopConfig{
+					{HopOrder: 0, NodeID: xrayNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+					{HopOrder: 1, NodeID: noneNode.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: "11111111-1111-4111-8111-111111111111"},
+				},
+			},
+		},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "core_type=none")
+
+	// 4. Registering a driver for reserved type "none" is rejected.
+	err = reg.Register(&stubDriver{spec: CoreSpec{Type: CoreTypeNone, DisplayName: "None", ConfigFormat: FormatJSON}})
+	require.ErrorIs(t, err, ErrInvalidCoreDriver)
+}
+
+func TestResolveChainGraphSNIMuxEntryPortValidation(t *testing.T) {
+	reg := DefaultRegistry()
+
+	muxNode := testXrayNode(t, 1, "xr-mux", "192.0.2.10", "2001:db8::10", "10.250.0.1")
+	muxNode.ExitSNIMux = true
+	muxNode.DirectPort = 8443
+
+	// entry_port 0, 443, and dedicated 4443 are valid on behind_sni_mux=true Xray entry node.
+	for _, port := range []int{0, 443, 4443} {
+		graph, err := ResolveChainGraph(reg, xray.ClusterState{
+			Nodes: []xray.NodeConfig{muxNode},
+			Chains: []xray.ChainConfig{{
+				ID: 1, Name: "c-valid", EntryPort: port, EgressMode: xray.ChainModeDirect, Enabled: true,
+				Hops: []xray.ChainHopConfig{{HopOrder: 0, NodeID: muxNode.ID}},
+			}},
+		})
+		require.NoErrorf(t, err, "expected entry_port %d to be valid on behind_sni_mux node", port)
+		require.Len(t, graph.Chains, 1)
+	}
+
+	// entry_port == direct_port on behind_sni_mux=true Xray entry node is rejected fail-closed.
+	_, err := ResolveChainGraph(reg, xray.ClusterState{
+		Nodes: []xray.NodeConfig{muxNode},
+		Chains: []xray.ChainConfig{{
+			ID: 2, Name: "c-collide", EntryPort: 8443, EgressMode: xray.ChainModeDirect, Enabled: true,
+			Hops: []xray.ChainHopConfig{{HopOrder: 0, NodeID: muxNode.ID}},
+		}},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "collides with direct_port (8443)")
+
+	// CoreConfigJSON exit_sni_mux + custom direct_port override is also enforced.
+	coreCfgNode := testXrayNode(t, 2, "xr-mux-cfg", "192.0.2.11", "", "10.250.0.2")
+	coreCfgNode.ExitSNIMux = false
+	coreCfgNode.CoreConfigJSON = `{"exit_sni_mux":true,"direct_port":9445}`
+	_, err = ResolveChainGraph(reg, xray.ClusterState{
+		Nodes: []xray.NodeConfig{coreCfgNode},
+		Chains: []xray.ChainConfig{{
+			ID: 3, Name: "c-collide-cfg", EntryPort: 9445, EgressMode: xray.ChainModeDirect, Enabled: true,
+			Hops: []xray.ChainHopConfig{{HopOrder: 0, NodeID: coreCfgNode.ID}},
+		}},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "collides with direct_port (9445)")
+
+	// Without behind_sni_mux, entry_port == direct_port is permitted.
+	plainNode := testXrayNode(t, 3, "xr-plain", "192.0.2.12", "", "10.250.0.3")
+	plainNode.ExitSNIMux = false
+	plainNode.DirectPort = 8443
+	_, err = ResolveChainGraph(reg, xray.ClusterState{
+		Nodes: []xray.NodeConfig{plainNode},
+		Chains: []xray.ChainConfig{{
+			ID: 4, Name: "c-plain-8443", EntryPort: 8443, EgressMode: xray.ChainModeDirect, Enabled: true,
+			Hops: []xray.ChainHopConfig{{HopOrder: 0, NodeID: plainNode.ID}},
+		}},
+	})
+	require.NoError(t, err)
+}

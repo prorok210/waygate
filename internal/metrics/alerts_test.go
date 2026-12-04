@@ -1047,4 +1047,74 @@ func TestAlertEngineMuteStoreWithMocksAndDefaultSevenMetrics(t *testing.T) {
 			assert.NotEqual(t, int64(7), ev.RuleID, "disabled rule 7 must never fire")
 		}
 	})
+
+	t.Run("core_unconfigured_skips_xray_down_but_fires_host_and_node_alerts", func(t *testing.T) {
+		t.Parallel()
+		certDays := 5.0
+		rules := []AlertRule{
+			{ID: 1, Name: "Node down", Metric: MetricNodeDown, Operator: OpEQ, Threshold: 1, Severity: SeverityCritical, Enabled: true},
+			{ID: 2, Name: "Xray down", Metric: MetricXrayDown, Operator: OpEQ, Threshold: 1, Severity: SeverityCritical, Enabled: true},
+			{ID: 3, Name: "CPU > 90%", Metric: MetricCPUPct, Operator: OpGT, Threshold: 90, Severity: SeverityWarning, Enabled: true},
+			{ID: 4, Name: "RAM > 90%", Metric: MetricMemUsedPct, Operator: OpGT, Threshold: 90, Severity: SeverityWarning, Enabled: true},
+			{ID: 5, Name: "Disk > 85%", Metric: MetricDiskUsedPct, Operator: OpGT, Threshold: 85, Severity: SeverityWarning, Enabled: true},
+			{ID: 6, Name: "Cert < 14d", Metric: MetricCertExpiryDays, Operator: OpLT, Threshold: 14, Severity: SeverityWarning, Enabled: true},
+		}
+		store := newMemAlertStore(rules...)
+		engine, err := NewAlertEngine(store, nil, WithClock(func() time.Time { return now }))
+		require.NoError(t, err)
+
+		// Online unconfigured node: XrayUp=false must NOT fire xray_down, while CPU/RAM/Disk/Cert alerts DO fire.
+		onlineUnconfigured := NodeSnapshot{
+			NodeID:           10,
+			NodeName:         "agent-only-1",
+			Reachable:        true,
+			XrayUp:           false,
+			CoreUnconfigured: true,
+			CPUPct:           95,
+			MemUsedBytes:     950,
+			MemTotalBytes:    1000,
+			DiskUsedPct:      90,
+			CertExpiryDays:   &certDays,
+		}
+		trans, err := engine.Evaluate(context.Background(), []NodeSnapshot{onlineUnconfigured})
+		require.NoError(t, err)
+		require.Len(t, trans, 4)
+		for _, ev := range trans {
+			assert.NotEqual(t, int64(1), ev.RuleID, "reachable node must not fire node_down")
+			assert.NotEqual(t, int64(2), ev.RuleID, "unconfigured node must never fire xray_down")
+		}
+
+		// Offline unconfigured node: node_down MUST fire, while xray_down still MUST NOT fire.
+		offlineUnconfigured := onlineUnconfigured
+		offlineUnconfigured.Reachable = false
+		trans2, err := engine.Evaluate(context.Background(), []NodeSnapshot{offlineUnconfigured})
+		require.NoError(t, err)
+		require.Len(t, trans2, 1)
+		assert.Equal(t, int64(1), trans2[0].RuleID)
+		assert.Equal(t, AlertStateFiring, trans2[0].State)
+	})
+
+	t.Run("switching_firing_xray_down_node_to_core_unconfigured_resolves_alert", func(t *testing.T) {
+		t.Parallel()
+		rule := AlertRule{ID: 2, Name: "Xray down", Metric: MetricXrayDown, Operator: OpEQ, Threshold: 1, Severity: SeverityCritical, Enabled: true}
+		store := newMemAlertStore(rule)
+		engine, err := NewAlertEngine(store, nil, WithClock(func() time.Time { return now }))
+		require.NoError(t, err)
+
+		// 1. Configured node with XrayUp=false fires xray_down.
+		trans1, err := engine.Evaluate(context.Background(), []NodeSnapshot{{
+			NodeID: 20, NodeName: "switch-node", Reachable: true, XrayUp: false, CoreUnconfigured: false,
+		}})
+		require.NoError(t, err)
+		require.Len(t, trans1, 1)
+		assert.Equal(t, AlertStateFiring, trans1[0].State)
+
+		// 2. Switching node to core_type="none" (CoreUnconfigured=true) resolves the open xray_down alert.
+		trans2, err := engine.Evaluate(context.Background(), []NodeSnapshot{{
+			NodeID: 20, NodeName: "switch-node", Reachable: true, XrayUp: false, CoreUnconfigured: true,
+		}})
+		require.NoError(t, err)
+		require.Len(t, trans2, 1)
+		assert.Equal(t, AlertStateResolved, trans2[0].State)
+	})
 }

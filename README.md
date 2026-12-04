@@ -6,24 +6,24 @@
 [![OpenAPI 3.0.3](https://img.shields.io/badge/OpenAPI-3.0.3-6BA539?logo=openapiinitiative&logoColor=white)](docs/openapi.yaml)
 ![Web UI React + TypeScript](https://img.shields.io/badge/Web%20UI-React%20%2B%20TypeScript-3178C6?logo=typescript&logoColor=white)
 ![gitleaks](https://img.shields.io/badge/gitleaks-enabled-1f6feb)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Лёгкий self-hosted control plane (`waygated`) и node-агент (`waygate-agent`) для управления универсальными Xray-узлами, многозвенными маршрутными цепочками (`1..4` хопа по IPv4 / IPv6 / `wg0`) и внешними шлюзами (`external_gateways`) со встроенной веб-панелью и локальным хранилищем SQLite (WAL).
+Lightweight self-hosted management system for Xray and HAProxy proxy infrastructure: control plane (`waygated`), node agent (`waygate-agent`), and administrative web console (`web/`) for managing universal nodes, multi-hop routing chains (`1..16` hops over IPv4 / IPv6 / `wg0`), and external gateways (`external_gateways`) backed by SQLite (WAL).
 
-## Основные возможности
+## Key Features
 
-- **Минимальные требования к ресурсам:** два статических бинарника (`waygated` и `waygate-agent`), SQLite WAL и нативный `xray` — без контейнерных оркестраторов и внешних СУБД в рантайме.
-- **Безопасность по умолчанию:**
-  - взаимный mTLS (TLS 1.3) между `waygated` и `waygate-agent` с проверкой SAN сертификата (по умолчанию `127.0.0.1:9223`; поддерживаются приватный оверлей `wg0`, loopback, публичные IP и DNS-имена);
-  - изолированный Admin/UI listener (по умолчанию `127.0.0.1:8090`, допускает явную настройку bind-адреса и `trusted_proxies`) с Argon2id, `HttpOnly`/`SameSite=Strict` сессиями, ротацией сессий при смене TOTP, CSRF-защитой (`Origin`/`Sec-Fetch-Site` + `X-Waygate-CSRF`), rate-limiting и TOTP 2FA;
-  - отдельный read-only Subscription listener без админских маршрутов;
-  - fail-closed валидация Xray-конфигов (`xray run -test`) с автооткатом на агенте, защита от SSRF/DNS-rebinding для внешних провайдеров и Telegram-интеграции, отказ следовать symlinks и строгие права `0700`/`0600` для секретов и БД.
-- **Единая консоль эксплуатации (EN / RU):**
-  - обзор кластера, телеметрия CPU/RAM/сети/диска, правила алертов и уведомления/команды в Telegram;
-  - модель пользователей и подписок 1:N (пользователь -> устройства/подписки) с квотами трафика, расписанием сброса и сроками действия;
-  - мультиформатные подписки (VLESS, Sing-box 1.12+, Clash/Mihomo, настраиваемая веб-страница с QR и JSON-метаданные), транспорт `xhttp` / `vision`, маршрутные цепочки (`1–4` хопа по IPv4 / IPv6 / `wg0`), внешние шлюзы (`external_gateways` с probe → attach), управление IP-ротацией (ручной режим + Hetzner / Sprintbox + Cloudflare DNS + внешние VM/DNS-плагины), управление администраторами, бэкап БД и журнал аудита.
-- **Инфраструктурный деплой:** системный hardening, WireGuard overlay, `cover_site`, `cp_proxy` и `sni_mux` на `:443` вынесены в `prorok210/vpn-stack`.
+- **Lightweight & self-contained:** static Go binaries (`waygated` and `waygate-agent`), local SQLite (WAL) persistence, and native management of Xray and HAProxy services.
+- **Secure by default:**
+  - mutual TLS (TLS 1.3) between `waygated` and `waygate-agent` with zero-downtime `SIGHUP` certificate hot-reload;
+  - isolated Admin/UI listener (default `127.0.0.1:8090`) with Argon2id password hashing, `HttpOnly`/`SameSite=Strict` sessions, session rotation on TOTP changes, CSRF protection (`Origin`/`Sec-Fetch-Site` + `X-Waygate-CSRF`), rate limiting, and TOTP 2FA;
+  - separate read-only Subscription listener exposing zero admin routes;
+  - fail-closed validation of Xray (`xray run -test`) and HAProxy (`haproxy -c -f`) configs with automatic rollback on the agent, SSRF/DNS-rebinding protection for external providers and Telegram integration, symlink refusal, and strict `0700`/`0600` permissions for secrets and databases.
+- **Unified operations console (EN / RU):**
+  - cluster overview, CPU/RAM/network/disk telemetry, alert rules, and Telegram notifications/commands;
+  - 1:N user-to-subscription model (user -> devices/subscriptions) with traffic quotas, reset schedules, and expiration dates;
+  - multi-format subscriptions (VLESS, Sing-box 1.12+, Clash/Mihomo, customizable HTML portal with QR, and JSON metadata), `xhttp` / `vision` transports, multi-hop chains (`1..16` hops over IPv4 / IPv6 / `wg0`), external gateways (`external_gateways` with probe -> attach), IP rotation (manual + Hetzner / Sprintbox + Cloudflare DNS + external VM/DNS plugins), admin management, DB backups, and audit logs.
 
-## CLI-команды
+## CLI Reference
 
 ### `waygated` (Control Plane)
 
@@ -40,17 +40,17 @@ waygated backup [--config <path>] [--db <path>] --out <path>
 waygated serve [--config <path>]
 ```
 
-- `version` (`--version`, `-v`) — версия, коммит и дата сборки.
-- `pki init` — создаёт внутренний ECDSA P-256 CA (`ca.crt`, `ca.key`) и клиентский mTLS-сертификат `waygated`.
-- `pki issue-node` — выпускает серверный mTLS-сертификат и ключ (`<name>.crt`, `<name>.key`, `0600`); требуется минимум один SAN (`--ip` и/или `--dns`, оба флага можно указывать через запятую или повторять). На хосте агента сертификат и ключ размещаются как `/etc/waygate-agent/pki/node.crt` и `/etc/waygate-agent/pki/node.key`.
-- `pki rotate-node` — атомарно перевыпускает сертификат узла; без `--ip`/`--dns` сохраняет существующие SAN, `--days` задаёт срок действия (`0` = 3 года по умолчанию, иначе `1..3650`).
-- `pki status` — проверяет `ca.crt`, `waygated.crt` и сертификаты узлов (`NotAfter`, serial, остаток дней, SAN).
-- `reality keygen` — генерирует пару ключей X25519 REALITY и 16-символьный hex `short_id`.
-- `admin init` / `admin reset-password` — создаёт администратора или сбрасывает пароль с отзывом всех активных сессий (TTY-ввод без эха либо `--password-stdin` / `--password-file` с правами `<= 0600`).
-- `backup` — создаёт атомарный снимок SQLite через `VACUUM INTO` (`0600`).
-- `serve` — запускает разделённые `admin_listen` и `sub_listen`, сбор метрик, проверку квот/алертов/IP, сверку дрейфа конфигов и Telegram-бота; по `SIGHUP` горячо перечитывает mTLS-сертификаты и CA.
+- `version` (`--version`, `-v`) — print version, commit, and build date.
+- `pki init` — initialize the internal ECDSA P-256 CA (`ca.crt`, `ca.key`) and `waygated` client mTLS certificate.
+- `pki issue-node` — issue a server mTLS certificate and key (`<name>.crt`, `<name>.key`, `0600`); requires at least one SAN (`--ip` and/or `--dns`, comma-separated or repeatable). Place on the agent host as `/etc/waygate-agent/pki/node.crt` and `/etc/waygate-agent/pki/node.key`.
+- `pki rotate-node` — atomically reissue a node certificate; omits `--ip`/`--dns` to preserve existing SANs; `--days` sets validity (`0` = default 3 years, otherwise `1..3650`).
+- `pki status` — inspect `ca.crt`, `waygated.crt`, and node certificates (`NotAfter`, serial, days remaining, SANs).
+- `reality keygen` — generate an X25519 REALITY keypair and 16-character hex `short_id`.
+- `admin init` / `admin reset-password` — create an admin account or reset a password while revoking all active sessions (no-echo TTY prompt, `--password-stdin`, or `--password-file` with mode `<= 0600`).
+- `backup` — create an atomic SQLite snapshot via `VACUUM INTO` (`0600`).
+- `serve` — run separated `admin_listen` and `sub_listen` servers, metrics polling, quota/alert/IP checks, config drift reconciliation, and the Telegram bot; hot-reloads mTLS certificates and CA on `SIGHUP`.
 
-Пример первичной инициализации (RFC 1918 / ULA / `example.com`):
+Initial bootstrap example (RFC 1918 / ULA / `example.com`):
 
 ```sh
 waygated pki init --config /etc/waygate/waygated.json
@@ -64,7 +64,7 @@ waygated admin init --config /etc/waygate/waygated.json --username admin --passw
 waygated serve --config /etc/waygate/waygated.json
 ```
 
-Ротация сертификата узла и горячая перезагрузка без простоя (`SIGHUP`):
+Zero-downtime node certificate rotation (`SIGHUP`):
 
 ```sh
 waygated pki rotate-node --config /etc/waygate/waygated.json --name node-1 --days 365
@@ -77,32 +77,36 @@ systemctl reload waygated
 ```sh
 waygate-agent version
 waygate-agent serve [--config <path>] [--listen <ip:port|:port>] [--role node] \
+  [--core-type none|xray|haproxy] [--state-path <path>] \
   --ca-cert <path> --cert <path> --key <path> \
   [--allowed-client-cn waygated] [--xray-config /etc/xray/config.json] \
   [--xray-last-good <path>] [--xray-group-readable] \
   [--xray-bin xray] [--xray-service xray] \
-  [--xray-grpc-addr 127.0.0.1:10085] [--proc-root /proc] [--disk-path /] \
+  [--xray-grpc-addr 127.0.0.1:10085] \
+  [--haproxy-bin /usr/sbin/haproxy] [--haproxy-config-path /etc/haproxy/haproxy.cfg] \
+  [--haproxy-service-name haproxy] \
+  [--proc-root /proc] [--disk-path /] \
   [--probe-default-url https://api.ipify.org]
 ```
 
-- Приоритет настроек агента: CLI-флаги > переменные `WAYGATE_AGENT_*` > JSON-файл (`--config` или `WAYGATE_AGENT_CONFIG`).
-- `--role` (`role`) принимает только `node` (по умолчанию `node`).
-- `listen_addr` по умолчанию `127.0.0.1:9223`; допускает `:port`, `0.0.0.0:port`, `[::]:port` и любые валидные приватные/публичные литеральные IPv4/IPv6 (хостнеймы, link-local, multicast, zoned-адреса и невалидные порты отклоняются; канал защищён строгим TLS 1.3 mTLS).
-- `xray_grpc_addr` принимает только loopback (по умолчанию `127.0.0.1:10085`, так как у Xray gRPC нет встроенной аутентификации).
-- `--xray-group-readable` (`xray_group_readable`) разрешает права `0750`/`0640` для каталога и файлов конфигурации Xray при разделении привилегий `root:xray` (по умолчанию `0700`/`0600`).
-- По сигналу `SIGHUP` агент горячо перезагружает серверные mTLS-сертификаты и CA.
+- Precedence: CLI flags > `WAYGATE_AGENT_*` env vars > JSON config (`--config` or `WAYGATE_AGENT_CONFIG`).
+- `--role` (`role`) accepts `node` (default `node`).
+- `listen_addr` defaults to `127.0.0.1:9223` and accepts `:port`, `0.0.0.0:port`, `[::]:port`, or any valid literal private/public IPv4/IPv6 address (protected by strict TLS 1.3 mTLS; hostnames, link-local, multicast, zoned IPs, and invalid ports are rejected).
+- `xray_grpc_addr` accepts loopback only (default `127.0.0.1:10085`, since Xray gRPC has no built-in authentication).
+- `--xray-group-readable` (`xray_group_readable`) enables `0750`/`0640` permissions for Xray config directories and files under `root:xray` privilege separation (default `0700`/`0600`).
+- `SIGHUP` hot-reloads server mTLS certificates and CA without dropping the listener.
 
-## Топологии и транспорт
+## Topologies & Transports
 
-- **Универсальные узлы и многозвенные цепочки (`1..4` хопа):** любой управляемый узел может выступать entry-, транзитным или egress-хопом одновременно в разных цепочках; на уровне цепочки настраиваются `entry_port`, `egress_mode` (`direct`, `gateway`, `blackhole`), ссылка на `external_gateways` и межузловой транспорт `transit_family` (`ipv4`, `ipv6`, `ipv6_prefer`, `ipv4_prefer`, `wg0` — с нативным fallback через HAProxy `backup` и Xray `balancer`/`fallbackTag` и честным статусом `DEGRADED` при отказе primary), а на уровне узла — `public_domain`, `publish_ipv6`, `wg_ip` и `behind_sni_mux` (`exit_sni_mux`). Подробнее — в [`docs/CHAINS_ARCHITECTURE.md`](docs/CHAINS_ARCHITECTURE.md).
-- **Клиентский и межузловой транспорт (`client_transport`, `transit_transport`):** на каждом узле независимо выбираются `client_transport` для клиентского входа и `transit_transport` для публичного REALITY-транзита (`ipv4`/`ipv6`) — `xhttp` (VLESS + XHTTP + REALITY, по умолчанию) или `vision` (VLESS + TCP + `xtls-rprx-vision` + REALITY). Транзит поверх WireGuard (`wg0`) всегда остаётся `xhttp` без `flow`.
+- **Universal nodes & multi-hop chains (`1..16` hops):** any managed node can act as an entry, transit, or egress hop simultaneously across chains. Chains configure `entry_port`, `egress_mode` (`direct`, `gateway`, `blackhole`), optional `external_gateways`, and inter-node `transit_family` (`ipv4`, `ipv6`, `ipv6_prefer`, `ipv4_prefer`, `wg0` — with native fallback via HAProxy `backup` and Xray `balancer`/`fallbackTag` and honest `DEGRADED` status on primary failure). Nodes configure `public_domain`, `publish_ipv6`, `wg_ip`, and `behind_sni_mux` (`exit_sni_mux`). See [`docs/CHAINS_ARCHITECTURE.md`](docs/CHAINS_ARCHITECTURE.md).
+- **Client & inter-node transports (`client_transport`, `transit_transport`):** each node independently selects `client_transport` for client entry and `transit_transport` for public REALITY transit (`ipv4`/`ipv6`) — `xhttp` (VLESS + XHTTP + REALITY, default) or `vision` (VLESS + TCP + `xtls-rprx-vision` + REALITY). WireGuard (`wg0`) transit always uses `xhttp` without `flow`.
 
-## Конфигурация и systemd-юниты
+## Configuration & Systemd Units
 
-- [`configs/waygated.example.json`](configs/waygated.example.json) — эталонная конфигурация `waygated`.
-- [`configs/waygate-agent.example.json`](configs/waygate-agent.example.json) — эталонная конфигурация `waygate-agent`.
-- [`deploy/systemd/waygated.service`](deploy/systemd/waygated.service) — unit-файл для `waygated`.
-- [`deploy/systemd/waygate-agent.service`](deploy/systemd/waygate-agent.service) — unit-файл для `waygate-agent`.
+- [`configs/waygated.example.json`](configs/waygated.example.json) — reference `waygated` configuration.
+- [`configs/waygate-agent.example.json`](configs/waygate-agent.example.json) — reference `waygate-agent` configuration.
+- [`deploy/systemd/waygated.service`](deploy/systemd/waygated.service) — systemd unit for `waygated`.
+- [`deploy/systemd/waygate-agent.service`](deploy/systemd/waygate-agent.service) — systemd unit for `waygate-agent`.
 
 ### `waygated` (JSON + `WAYGATE_*`)
 
@@ -138,13 +142,13 @@ waygate-agent serve [--config <path>] [--listen <ip:port|:port>] [--role node] \
 }
 ```
 
-Ключевые ограничения:
-- Если `db_path`, `master_key_path` и `pki_dir` не указаны явно, используются пути по умолчанию внутри `data_dir` (`waygate.db`, `master.key`, `pki/`).
-- `admin_listen` (по умолчанию `127.0.0.1:8090`) и `sub_listen` (по умолчанию `127.0.0.1:8091`) должны быть различны и не пересекаться по порту/wildcard; допускаются `:port`, `0.0.0.0:port`, `[::]:port` и любые валидные приватные/публичные литеральные IPv4/IPv6.
-- `metrics_interval_sec`: `5..300`; `agent_timeout_sec`: `1..60` и `<= metrics_interval_sec`.
-- `secure_cookies`: `auto`, `always` или `never`.
-- `trust_proxy_client` и `trusted_proxies` (`WAYGATE_TRUSTED_PROXIES`, по умолчанию `["127.0.0.0/8", "::1/128"]`): при `trust_proxy_client: true` доверяет заголовкам `X-Real-IP` / `X-Forwarded-For` и `X-Forwarded-Proto` только от пиров из указанных канонических CIDR (поддерживаются multi-hop цепочки прокси; `/0` и неканонические CIDR с host-битами отклоняются fail-closed; явный пустой `[]` отключает доверие ко всем прокси).
-- `providers_dir` (`WAYGATE_PROVIDERS_DIR`): необязательный каталог внешних VM- и DNS-провайдеров; при запуске `waygated` проверяет отсутствие symlinks и небезопасных прав (каталог и плагины не должны быть world-writable, например `0755`), опрашивает исполняемые плагины по JSON-over-stdio (`protocol_version: 1`) и динамически публикует их в разделе **IP & Providers** и мастере ротации (секреты передаются только через `stdin`). Подробнее — в [`docs/PROVIDER_PLUGINS.md`](docs/PROVIDER_PLUGINS.md) и эталонном примере [`cmd/waygate-provider-example`](cmd/waygate-provider-example/main.go).
+Key constraints:
+- When `db_path`, `master_key_path`, and `pki_dir` are omitted, defaults under `data_dir` are used (`waygate.db`, `master.key`, `pki/`).
+- `admin_listen` (default `127.0.0.1:8090`) and `sub_listen` (default `127.0.0.1:8091`) must be distinct and non-overlapping; `:port`, `0.0.0.0:port`, `[::]:port`, and any valid literal private/public IPv4/IPv6 addresses are permitted.
+- `metrics_interval_sec`: `5..300`; `agent_timeout_sec`: `1..60` and `<= metrics_interval_sec`.
+- `secure_cookies`: `auto`, `always`, or `never`.
+- `trust_proxy_client` & `trusted_proxies` (`WAYGATE_TRUSTED_PROXIES`, default `["127.0.0.0/8", "::1/128"]`): when `trust_proxy_client` is `true`, trusts `X-Real-IP` / `X-Forwarded-For` and `X-Forwarded-Proto` only from peers matching the configured canonical CIDRs (supports multi-hop proxy chains; `/0` and non-canonical CIDRs with host bits are rejected fail-closed; an explicit empty `[]` trusts no proxy).
+- `providers_dir` (`WAYGATE_PROVIDERS_DIR`): optional directory of external VM and DNS provider plugins; on startup `waygated` rejects symlinks and world-writable permissions (e.g., expects `0755`), discovers executables over JSON-over-stdio (`protocol_version: 1`), and surfaces them in **IP & Providers** and the IP rotation wizard (secrets are passed strictly via `stdin`). See [`docs/PROVIDER_PLUGINS.md`](docs/PROVIDER_PLUGINS.md) and [`cmd/waygate-provider-example`](cmd/waygate-provider-example/main.go).
 
 ### `waygate-agent` (JSON + `WAYGATE_AGENT_*`)
 
@@ -152,6 +156,8 @@ waygate-agent serve [--config <path>] [--listen <ip:port|:port>] [--role node] \
 {
   "listen_addr": "10.250.0.2:9223",
   "role": "node",
+  "core_type": "xray",
+  "state_path": "/var/lib/waygate-agent/state.json",
   "ca_cert_path": "/etc/waygate-agent/pki/ca.crt",
   "server_cert_path": "/etc/waygate-agent/pki/node.crt",
   "server_key_path": "/etc/waygate-agent/pki/node.key",
@@ -162,59 +168,60 @@ waygate-agent serve [--config <path>] [--listen <ip:port|:port>] [--role node] \
   "xray_bin": "/usr/local/bin/xray",
   "xray_service": "xray",
   "xray_grpc_addr": "127.0.0.1:10085",
+  "haproxy_bin": "/usr/sbin/haproxy",
+  "haproxy_config_path": "/etc/haproxy/haproxy.cfg",
+  "haproxy_service_name": "haproxy",
   "proc_root": "/proc",
   "disk_path": "/",
   "probe_default_url": "https://api.ipify.org"
 }
 ```
 
-Примечания к конфигурации агента:
-- В [`configs/waygate-agent.example.json`](configs/waygate-agent.example.json) и бинарнике `waygate-agent` используется `"role": "node"`.
-- Если `xray_last_good_path` не указан, резервный снимок сохраняется в `last-good.json` рядом с `xray_config_path`.
+Notes:
+- Both [`configs/waygate-agent.example.json`](configs/waygate-agent.example.json) and `waygate-agent` use `"role": "node"`.
+- If `xray_last_good_path` is omitted, the rollback backup is saved as `last-good.json` alongside `xray_config_path`.
 
-## Сборка и локальная проверка
+## Build & Local Verification
 
 ```sh
-make help                          # список всех команд
-make web-install                   # установить зависимости web/ (npm ci)
-make web-build                     # собрать production SPA в web/dist
-make web-check                     # ESLint + Prettier + OpenAPI drift + tsc + Vitest + vite build
-make web-e2e                       # Playwright Chromium E2E-тесты против собранного bin/waygated
-make lint                          # golangci-lint (default и --build-tags embedweb при наличии web/dist)
-make test                          # gofmt + go vet + go test -race (плюс -tags embedweb при наличии web/dist)
-make generate                      # перегенерировать тестовые моки через mockery
-make generate-check                # проверить отсутствие дрейфа сгенерированных моков
-make coverage                      # покрытие Go и Web UI
-make gitleaks                      # сканировать всю Git-историю на секреты
-make check                         # единый гейт: web-check + lint + test + gitleaks
-make build                         # собрать локальные bin/waygated и bin/waygate-agent
-make build-linux GOARCH=amd64      # статическая кросс-сборка Linux amd64 + dist/SHA256SUMS
-make build-linux GOARCH=arm64      # статическая кросс-сборка Linux arm64 + dist/SHA256SUMS
-make clean                         # удалить bin/, dist/, web/dist/, web/coverage/, web/test-results/, web/playwright-report/, coverage.out и coverage.html
-make hooks                         # установить локальный pre-commit hook
+make help                          # list all available commands
+make hooks                         # install local pre-commit hook
+make web-install                   # install web/ dependencies (npm ci)
+make web-build                     # build production SPA into web/dist
+make web-check                     # ESLint + Prettier + design tokens + OpenAPI drift + tsc + Vitest + vite build
+npm --prefix web run test:stories  # Storybook stories + axe-core a11y + layout invariants in Chromium
+npm --prefix web run build-storybook # build static Storybook bundle
+npm --prefix web run verify:ui -- --base origin/main # visual & geometry UI diff
+make web-e2e                       # Playwright Chromium E2E tests against built bin/waygated
+make lint                          # golangci-lint across Go packages
+make test                          # gofmt + go vet + go test -race
+make generate                      # regenerate Go test mocks via mockery
+make generate-check                # verify zero drift in generated mocks
+make coverage                      # Go and Web UI test coverage
+make gitleaks                      # scan full Git history for secrets
+make check                         # full baseline gate: web-check + lint + test + gitleaks
+make build                         # build local bin/waygated and bin/waygate-agent
+make build-linux GOARCH=amd64      # static Linux amd64 cross-build + dist/SHA256SUMS
+make build-linux GOARCH=arm64      # static Linux arm64 cross-build + dist/SHA256SUMS
+make clean                         # remove build outputs, verification caches, and coverage reports
 ```
 
-## Границы проверки: локальные тесты vs. живой Linux-стенд
+## Documentation
 
-Локальные тесты и статические проверки не заменяют проверку на живых Linux-хостах:
+- [AGENTS.md](AGENTS.md) — shared engineering rules, workflow, and skills.
+- [internal/AGENTS.md](internal/AGENTS.md) — Go backend conventions, rules, and skills (`cmd/`, `internal/`).
+- [web/AGENTS.md](web/AGENTS.md) — frontend architecture, design tokens, mandatory UI checks, and skills (`web/`).
+- [CONTRIBUTING.md](CONTRIBUTING.md) — contribution guide and PR workflow.
+- [SECURITY.md](SECURITY.md) — security policy and vulnerability reporting.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — system architecture, database schema, and security model.
+- [docs/CHAINS_ARCHITECTURE.md](docs/CHAINS_ARCHITECTURE.md) — universal nodes, external gateways, and multi-hop chains (`1..16` hops).
+- [docs/API_CONTRACT.md](docs/API_CONTRACT.md) — Admin REST API (`/api/v1/*`) and agent (`/agent/v1/*`) contracts.
+- [docs/openapi.yaml](docs/openapi.yaml) — OpenAPI 3.0.3 specification.
+- [docs/PROVIDER_PLUGINS.md](docs/PROVIDER_PLUGINS.md) — protocol and security requirements for external VM/DNS plugins (`providers_dir`).
+- [web/docs/VERIFY.md](web/docs/VERIFY.md) — Storybook and visual UI verifier guide.
+- [docs/ROADMAP.md](docs/ROADMAP.md) — project milestones and roadmap.
+- [docs/SWARM_PLAYBOOK.md](docs/SWARM_PLAYBOOK.md) — parallel multi-agent development and review playbook.
 
-- **Проверяется локально (`make check`, `make web-e2e`, `make generate-check`, `make coverage`, `make build-linux`):**
-  - Web UI: ESLint, Prettier, соответствие OpenAPI-типов (`api:check`), TypeScript `typecheck`, Vitest unit-тесты с покрытием, production-сборка и Playwright Chromium E2E (`make web-e2e`).
-  - Go: `golangci-lint`, `gofmt`, `go vet`, `go test -race ./...` (включая `-tags embedweb`), контрактные тесты OpenAPI, проверка моков `mockery`, встроенные SQL-миграции, чистота зависимостей production-бинарников, in-process E2E-тесты с mock-двойниками Xray/gRPC, кросс-сборка Linux `amd64`/`arm64` и `gitleaks`.
-- **Требует проверки на одноразовом 2-VM Linux-стенде (`prorok210/vpn-stack`):**
-  - установка и управление `systemd`-сервисами на живых VM-узлах;
-  - работа реального бинарника `xray`, живые gRPC-вызовы `HandlerService`/`StatsService` и счётчики трафика;
-  - сбор системных метрик с `/proc` и `/sys` на Linux;
-  - трафик поверх WireGuard `wg0`, интеграция с `cover_site`, `cp_proxy`, `sni_mux :443` и реальные клиентские подключения;
-  - живые вызовы внешних API (Hetzner Cloud, Sprintbox, Cloudflare, Telegram Bot API).
+## License
 
-## Документация
-
-- [AGENTS.md](AGENTS.md) — инженерные и security-правила репозитория.
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — архитектура, схема БД и модель безопасности.
-- [docs/CHAINS_ARCHITECTURE.md](docs/CHAINS_ARCHITECTURE.md) — архитектура универсальных узлов, внешних шлюзов и многозвенных цепочек (`1..4` хопа).
-- [docs/API_CONTRACT.md](docs/API_CONTRACT.md) — контракт Admin API (`/api/v1/*`).
-- [docs/openapi.yaml](docs/openapi.yaml) — спецификация OpenAPI 3.0.3.
-- [docs/PROVIDER_PLUGINS.md](docs/PROVIDER_PLUGINS.md) — протокол и требования безопасности для внешних VM/DNS-плагинов (`providers_dir`).
-- [docs/ROADMAP.md](docs/ROADMAP.md) — план реализации.
-- [docs/SWARM_PLAYBOOK.md](docs/SWARM_PLAYBOOK.md) — регламент разработки и ревью.
+Licensed under the [MIT License](LICENSE).

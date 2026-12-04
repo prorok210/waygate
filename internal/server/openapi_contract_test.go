@@ -366,6 +366,8 @@ func TestOpenAPISecurityRequirements(t *testing.T) {
 	requireSchemes("/api/v1/alerts/mutes", http.MethodPost, "sessionCookie", "csrfHeader")
 	requireSchemes("/api/v1/alerts/mutes/{id}", http.MethodDelete, "sessionCookie", "csrfHeader")
 	requireSchemes("/api/v1/events/stream", http.MethodGet, "sessionCookie")
+	requireSchemes("/api/v1/nodes/{id}/core/install", http.MethodPost, "sessionCookie", "csrfHeader")
+	requireSchemes("/api/v1/nodes/{id}/core/install/status", http.MethodGet, "sessionCookie")
 }
 
 func testOpenAPIHealthAndAuth(t *testing.T, h *contractHarness) {
@@ -514,6 +516,30 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 	}, sess, http.StatusCreated)
 	var dnsProv ProviderDTO
 	require.NoError(t, json.Unmarshal(dnsProvRec.Body.Bytes(), &dnsProv))
+
+	// POST /api/v1/nodes/probe-agent
+	nc.EXPECT().ProbeAgent(mock.Anything, "10.250.0.10:9223").Return(&clustersync.AgentProbeResult{
+		AgentAddr:      "10.250.0.10:9223",
+		Reachable:      true,
+		AgentVersion:   "0.2.0",
+		CoreType:       core.CoreTypeNone,
+		CoreRunning:    false,
+		CoreConfigured: false,
+		InstalledCores: []proto.InstalledCoreInfo{
+			{Type: proto.CoreTypeXray, Available: true, Version: "25.5.1"},
+		},
+		Capabilities: &proto.CoreCapabilities{SupportsCoreSwitch: true, SupportsCoreInstall: true, SupportsUpstreamProbe: true},
+		Hostname:     "edge1.example.com",
+		OS:           "linux",
+		Distro:       "Ubuntu 24.04",
+		Arch:         "amd64",
+		DetectedIPv4: "198.51.100.10",
+		DetectedIPv6: "2001:db8::10",
+		DetectedWGIP: "10.250.0.10",
+	}, nil).Once()
+	h.do(env, http.MethodPost, "/api/v1/nodes/probe-agent", map[string]any{
+		"agent_addr": "10.250.0.10:9223",
+	}, sess, http.StatusOK)
 
 	// POST /api/v1/nodes/reality-keygen
 	kgRec := h.do(env, http.MethodPost, "/api/v1/nodes/reality-keygen", nil, sess, http.StatusOK)
@@ -706,6 +732,67 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 	h.do(env, http.MethodPost, "/api/v1/nodes/"+node1IDStr+"/config/reset", map[string]any{
 		"apply": true,
 	}, sess, http.StatusOK)
+
+	// POST /api/v1/nodes/{id}/core/switch
+	switchedNode := store.Node{
+		ID:                 node2.ID,
+		Name:               node2.Name,
+		AgentAddr:          node2.AgentAddr,
+		CoreType:           core.CoreTypeNone,
+		CoreConfigJSON:     "{}",
+		ConfigMode:         core.ConfigModeManaged,
+		RealityMode:        xray.RealityModeSelfSteal,
+		ClientTransport:    xray.ClientTransportXHTTP,
+		TransitTransport:   xray.TransitTransportXHTTP,
+		InstalledCoresJSON: `[{"type":"xray","available":true,"version":"25.5.1"}]`,
+		Enabled:            true,
+		CreatedAt:          time.Now().UTC(),
+		UpdatedAt:          time.Now().UTC(),
+	}
+	nc.EXPECT().SwitchNodeCore(mock.Anything, node2.ID, core.CoreTypeNone).Return(&clustersync.CoreSwitchResult{
+		Node:             &switchedNode,
+		NodeID:           node2.ID,
+		PreviousCoreType: core.CoreTypeXray,
+		CoreType:         core.CoreTypeNone,
+		StoppedPrevious:  true,
+		Active:           false,
+		InstalledCores: []proto.InstalledCoreInfo{
+			{Type: proto.CoreTypeXray, Available: true, Version: "25.5.1"},
+		},
+	}, nil).Once()
+	h.do(env, http.MethodPost, "/api/v1/nodes/"+node2IDStr+"/core/switch", map[string]any{
+		"core_type": "none",
+	}, sess, http.StatusOK)
+
+	// POST /api/v1/nodes/{id}/core/install & GET /api/v1/nodes/{id}/core/install/status
+	contractSHA := strings.Repeat("a", 64)
+	nc.EXPECT().InstallNodeCore(mock.Anything, node2.ID, mock.AnythingOfType("sync.CoreInstallRequest")).Return(&clustersync.CoreInstallResult{
+		JobID:    "inst-contract-01",
+		CoreType: proto.CoreTypeXray,
+		Version:  "v25.5.1",
+		State:    proto.CoreInstallStateDownloading,
+		Delivery: clustersync.CoreInstallDeliveryDirect,
+	}, nil).Once()
+	h.do(env, http.MethodPost, "/api/v1/nodes/"+node2IDStr+"/core/install", map[string]any{
+		"core_type": "xray",
+		"version":   "v25.5.1",
+		"sha256":    contractSHA,
+		"delivery":  "direct",
+		"reinstall": false,
+	}, sess, http.StatusAccepted)
+
+	nc.EXPECT().GetNodeCoreInstallStatus(mock.Anything, node2.ID).Return(&proto.InstallCoreStatusResponse{
+		JobID:           "inst-contract-01",
+		CoreType:        proto.CoreTypeXray,
+		State:           proto.CoreInstallStateSucceeded,
+		Version:         "v25.5.1",
+		PreviousVersion: "v25.4.0",
+		Reinstall:       false,
+		ProgressPct:     100,
+		StartedAt:       "2026-12-04T12:00:00Z",
+		FinishedAt:      "2026-12-04T12:00:12Z",
+	}, nil).Once()
+	h.do(env, http.MethodGet, "/api/v1/nodes/"+node2IDStr+"/core/install/status", nil, sess, http.StatusOK)
 
 	// POST /api/v1/nodes/{id}/sync & /restart
 	nc.EXPECT().SyncNode(mock.Anything, node2.ID).Return("sha256:contract123", nil).Once()
@@ -1571,7 +1658,7 @@ func testOpenAPIGatewaysAndChains(t *testing.T, h *contractHarness) {
 		"egress_mode": "direct",
 		"enabled":     true,
 		"hops": []map[string]any{
-			{"hop_order": 0, "kind": "node", "node_id": n1.ID, "transit_family": "ipv4"},
+			{"hop_order": 0, "kind": "node", "node_id": n1.ID},
 			{"hop_order": 1, "kind": "gateway", "gateway_id": gwPoly1.ID, "transit_family": "auto"},
 			{"hop_order": 2, "kind": "gateway", "gateway_id": gwPoly2.ID, "transit_family": "auto"},
 			{"hop_order": 3, "kind": "node", "node_id": n2.ID, "transit_family": "ipv4"},

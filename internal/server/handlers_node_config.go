@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/prorok210/waygate/internal/core"
+	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/xray"
@@ -47,6 +48,14 @@ type nodeConfigUpdateRequest struct {
 
 type nodeConfigResetRequest struct {
 	Apply bool `json:"apply"`
+}
+
+type probeAgentRequest struct {
+	AgentAddr string `json:"agent_addr"`
+}
+
+type nodeCoreSwitchRequest struct {
+	CoreType string `json:"core_type"`
 }
 
 type nodeConfigUpdateResponse struct {
@@ -355,6 +364,8 @@ func (s *Server) writeNodeConfigError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "node not found")
+	case errors.Is(err, clustersync.ErrCoreNotConfigured):
+		writeError(w, http.StatusConflict, "core_not_configured", "node core is not configured")
 	case errors.Is(err, clustersync.ErrConfigConflict):
 		writeError(w, http.StatusConflict, "conflict", err.Error())
 	case errors.Is(err, clustersync.ErrConfigValidation),
@@ -367,6 +378,175 @@ func (s *Server) writeNodeConfigError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 	default:
 		writeError(w, http.StatusInternalServerError, "internal_error", "node configuration operation failed")
+	}
+}
+
+func (s *Server) routeNodesProbeAgent(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeMethodNotAllowed(w, http.MethodPost)
+		return
+	}
+	var req probeAgentRequest
+	if err := decodeStrictJSON(w, r, &req, false); err != nil {
+		handleDecodeError(w, err)
+		return
+	}
+	if hasStrictControlChars(req.AgentAddr) {
+		writeError(w, http.StatusBadRequest, "bad_request", "agent_addr contains control characters")
+		return
+	}
+	canonAddr, err := validateAgentAddr(strings.TrimSpace(req.AgentAddr))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	if s.nodes == nil {
+		writeServiceUnavailable(w, "node controller is not configured")
+		return
+	}
+
+	res, err := s.nodes.ProbeAgent(r.Context(), canonAddr)
+	if err != nil {
+		if errors.Is(err, clustersync.ErrInvalidConfig) || errors.Is(err, store.ErrInvalidInput) {
+			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+			return
+		}
+		writeError(w, http.StatusBadGateway, "agent_probe_failed", "failed to probe agent")
+		return
+	}
+	if res.InstalledCores == nil {
+		res.InstalledCores = []proto.InstalledCoreInfo{}
+	}
+
+	auditCtx, cancel := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
+	defer cancel()
+	_ = s.auth.Audit().Record(auditCtx, ac.Admin.Username, "node.probe_agent", "node", "", map[string]any{
+		"agent_addr":    canonAddr,
+		"agent_version": res.AgentVersion,
+		"core_type":     res.CoreType,
+		"hostname":      res.Hostname,
+	})
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) routeNodeCoreSwitch(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeMethodNotAllowed(w, http.MethodPost)
+		return
+	}
+	id, err := parsePositiveID(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid node id")
+		return
+	}
+	var req nodeCoreSwitchRequest
+	if err := decodeStrictJSON(w, r, &req, false); err != nil {
+		handleDecodeError(w, err)
+		return
+	}
+	targetCore, err := s.validateSwitchCoreType(req.CoreType)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	existing, err := s.store.GetNodeByID(r.Context(), id)
+	if err != nil {
+		writeStoreError(w, err, "node not found", "")
+		return
+	}
+	if s.nodes == nil {
+		writeServiceUnavailable(w, "node controller is not configured")
+		return
+	}
+
+	switchCtx, cancelSwitch := detachedTimeoutContext(r.Context(), postCommitSyncTimeout)
+	defer cancelSwitch()
+	res, err := s.nodes.SwitchNodeCore(switchCtx, id, targetCore)
+	if err != nil {
+		s.writeCoreSwitchError(w, err)
+		return
+	}
+	if targetCore == core.CoreTypeNone {
+		s.maybeResetMonitorTarget(existing.ID, existing.PublicIPv4)
+		s.maybeResetMonitorTarget(existing.ID, existing.PublicIPv6)
+	}
+
+	postCtx, cancelAudit := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
+	defer cancelAudit()
+	_ = s.auth.Audit().Record(postCtx, ac.Admin.Username, "node.core.switch", "node", strconv.FormatInt(id, 10), map[string]any{
+		"previous_core_type": res.PreviousCoreType,
+		"core_type":          res.CoreType,
+		"stopped_previous":   res.StoppedPrevious,
+		"active":             res.Active,
+	})
+	s.publishNodeActionStatusIfNeeded(postCtx, id, nil)
+
+	writeJSON(w, http.StatusOK, buildNodeCoreSwitchResponse(id, res))
+}
+
+func (s *Server) validateSwitchCoreType(raw string) (string, error) {
+	targetCore := strings.ToLower(strings.TrimSpace(raw))
+	if targetCore == "" {
+		return "", errors.New("core_type is required")
+	}
+	if targetCore == core.CoreTypeNone {
+		return core.CoreTypeNone, nil
+	}
+	reg := s.coreRegistry
+	if reg == nil {
+		reg = core.DefaultRegistry()
+	}
+	if _, ok := reg.Get(targetCore); !ok {
+		return "", fmt.Errorf("unsupported core_type %q", targetCore)
+	}
+	return targetCore, nil
+}
+
+func (s *Server) writeCoreSwitchError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "node not found")
+	case errors.Is(err, clustersync.ErrConfigConflict):
+		writeError(w, http.StatusConflict, "conflict", err.Error())
+	case errors.Is(err, clustersync.ErrCoreUnavailable):
+		writeError(w, http.StatusConflict, "core_unavailable", err.Error())
+	case errors.Is(err, clustersync.ErrConfigValidation),
+		errors.Is(err, clustersync.ErrInvalidConfig),
+		errors.Is(err, store.ErrInvalidInput),
+		errors.Is(err, core.ErrUnknownCoreType):
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+	default:
+		writeError(w, http.StatusBadGateway, "node_core_switch_failed", "failed to switch node core")
+	}
+}
+
+func buildNodeCoreSwitchResponse(nodeID int64, res *clustersync.CoreSwitchResult) NodeCoreSwitchResponse {
+	installed := []proto.InstalledCoreInfo{}
+	if res != nil && len(res.InstalledCores) > 0 {
+		installed = res.InstalledCores
+	}
+	var nodeDTO NodeDTO
+	if res != nil && res.Node != nil {
+		nodeDTO = nodeToDTO(*res.Node)
+	}
+	return NodeCoreSwitchResponse{
+		OK:               true,
+		NodeID:           nodeID,
+		PreviousCoreType: res.PreviousCoreType,
+		CoreType:         res.CoreType,
+		StoppedPrevious:  res.StoppedPrevious,
+		Active:           res.Active,
+		CoreVersion:      res.CoreVersion,
+		InstalledCores:   installed,
+		Node:             nodeDTO,
 	}
 }
 

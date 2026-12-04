@@ -81,6 +81,7 @@ type DegradationHandler func(ctx context.Context, event DegradationEvent)
 type MonitoredNode struct {
 	ID         int64
 	Name       string
+	CoreType   string // optional; "none" nodes skip public IP probing
 	PublicIPv4 string
 	PublicIPv6 string
 	Port       int    // defaults to DefaultProbePort (443) when 0 and !ChainAware
@@ -767,7 +768,7 @@ func resolveMonitoredPorts(n MonitoredNode) []int {
 func buildProbeTargets(nodes []MonitoredNode) []ProbeTarget {
 	var targets []ProbeTarget
 	for _, n := range nodes {
-		if !n.Enabled {
+		if !n.Enabled || strings.EqualFold(strings.TrimSpace(n.CoreType), "none") {
 			continue
 		}
 		ports := resolveMonitoredPorts(n)

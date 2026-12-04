@@ -1719,7 +1719,7 @@ func TestChainAwareIPMonitorAndRunChecksIntegration(t *testing.T) {
 	ch443, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
 		Name: "entry-443", EntryPort: 0, EgressMode: xray.ChainModeDirect, Enabled: true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nEntry.ID, TransitFamily: "ipv4"},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nEntry.ID},
 			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &nTransit.ID, TransitFamily: "ipv4"},
 		},
 	})
@@ -1727,7 +1727,7 @@ func TestChainAwareIPMonitorAndRunChecksIntegration(t *testing.T) {
 	ch4443, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
 		Name: "entry-4443", EntryPort: 4443, EgressMode: xray.ChainModeDirect, Enabled: true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nEntry.ID, TransitFamily: "ipv4"},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nEntry.ID},
 		},
 	})
 	require.NoError(t, err)
@@ -1776,7 +1776,7 @@ func TestChainAwareIPMonitorAndRunChecksIntegration(t *testing.T) {
 	// even with older :443 failures present in history.
 	ch443Again, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
 		Name: "entry-443-recovered", EntryPort: 0, EgressMode: xray.ChainModeDirect, Enabled: true,
-		Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nEntry.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nEntry.ID}},
 	})
 	require.NoError(t, err)
 	assert.False(t, tgProv.isNodeIPHealthy(ctx, *nEntry), "re-added :443 sees latest :443 failure until checked again")
@@ -1847,7 +1847,7 @@ func TestTelegramControlProvider_ToggleChainReconcilesIPMonitor(t *testing.T) {
 
 	ch, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
 		Name: "tg-entry-443", EntryPort: 0, EgressMode: xray.ChainModeDirect, Enabled: true,
-		Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nEntry.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nEntry.ID}},
 	})
 	require.NoError(t, err)
 

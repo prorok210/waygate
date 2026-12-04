@@ -153,6 +153,10 @@ func indexGraphNodes(reg *Registry, nodes []xray.NodeConfig) (map[int64]NodeCont
 			return nil, nil, fmt.Errorf("core: duplicate node id %d", raw.ID)
 		}
 		nc := NodeContextFromNode(raw)
+		if nc.EffectiveCoreType() == CoreTypeNone {
+			nodesByID[raw.ID] = nc
+			continue
+		}
 		drv, err := reg.Resolve(nc.EffectiveCoreType())
 		if err != nil {
 			return nil, nil, fmt.Errorf("core: node %q: %w", raw.Name, err)
@@ -228,6 +232,11 @@ func resolveSingleGraphChain(
 	}
 	if err := validateResolvedChainTopology(c.ID, resolvedHops, termIdx); err != nil {
 		return ResolvedChain{}, err
+	}
+	if termIdx == 0 && resolvedHops[0].Node != nil {
+		if err := validateGraphSNIMuxEntryPort(c.ID, c.EntryPort, *resolvedHops[0].Node); err != nil {
+			return ResolvedChain{}, err
+		}
 	}
 
 	return ResolvedChain{
@@ -310,7 +319,13 @@ func resolveSingleHop(
 	if !nc.Node.Enabled {
 		return ResolvedHop{}, fmt.Errorf("core: chain %d hop %d references disabled node %q", chainID, h.HopOrder, nc.Node.Name)
 	}
+	if nc.EffectiveCoreType() == CoreTypeNone {
+		return ResolvedHop{}, fmt.Errorf("core: chain %d hop %d references unconfigured node %q (core_type=%s)", chainID, h.HopOrder, nc.Node.Name, CoreTypeNone)
+	}
 	drv := driversByID[h.NodeID]
+	if drv == nil {
+		return ResolvedHop{}, fmt.Errorf("core: chain %d hop %d node %q has no resolved core driver", chainID, h.HopOrder, nc.Node.Name)
+	}
 	if h.TransitFamily == "" {
 		h.TransitFamily = xray.TransitFamilyIPv4
 	}
@@ -527,4 +542,34 @@ func edgeTargetPort(entryPort int, nextNC NodeContext) int {
 		return xray.DefaultDirectPort
 	}
 	return xray.DefaultPublicPort
+}
+
+func validateGraphSNIMuxEntryPort(chainID int64, entryPort int, entryNC NodeContext) error {
+	if entryPort == 0 || entryPort == xray.DefaultPublicPort {
+		return nil
+	}
+	entryNode := entryNC.NormalizedNode()
+	exitSNIMux := entryNode.ExitSNIMux
+	directPort := entryNode.DirectPort
+	if xCfg, err := XrayCoreConfigFromNode(entryNode); err == nil {
+		if xCfg.ExitSNIMux != nil {
+			exitSNIMux = *xCfg.ExitSNIMux
+		}
+		if xCfg.DirectPort > 0 {
+			directPort = xCfg.DirectPort
+		}
+	}
+	if !exitSNIMux {
+		return nil
+	}
+	if directPort == 0 {
+		directPort = xray.DefaultDirectPort
+	}
+	if entryPort == directPort {
+		return fmt.Errorf(
+			"core: chain %d entry_port %d collides with direct_port (%d) reserved for behind_sni_mux on node %q (use entry_port 0 or %d for sni_mux, or choose another dedicated port)",
+			chainID, entryPort, directPort, entryNode.Name, xray.DefaultPublicPort,
+		)
+	}
+	return nil
 }

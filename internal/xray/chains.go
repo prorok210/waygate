@@ -177,7 +177,7 @@ func ComputeNodeChainRoutingSig(state ClusterState, nodeName string) string {
 		return ""
 	}
 	vn := compiled.nodesByID[node.ID]
-	if vn.coreType == CoreTypeHAProxy {
+	if vn.coreType == CoreTypeHAProxy || vn.coreType == CoreTypeNone {
 		return ""
 	}
 
@@ -267,7 +267,7 @@ func validateNodeRecord(n NodeConfig) (validatedNode, error) {
 	if err != nil {
 		return validatedNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
 	}
-	if !n.Enabled {
+	if !n.Enabled || coreType == CoreTypeNone {
 		return validatedNode{cfg: n, coreType: coreType}, nil
 	}
 	hints, err := parseNodeCoreHints(n)
@@ -483,6 +483,11 @@ func validateActiveChain(c ChainConfig, nodesByID map[int64]validatedNode, requi
 	if err != nil {
 		return validatedChain{}, err
 	}
+	if terminatingIdx == 0 {
+		if err := validateSNIMuxEntryPort(c.ID, c.EntryPort, nodesByID[hops[0].NodeID].cfg); err != nil {
+			return validatedChain{}, err
+		}
+	}
 
 	if err := validateChainEgressConfig(c, seenGateways, requireGatewayOutbound); err != nil {
 		return validatedChain{}, err
@@ -681,6 +686,9 @@ func validateChainNodeHop(
 	}
 	if !vn.cfg.Enabled {
 		return fmt.Errorf("xray: chain %d hop %d references disabled node %q", chainID, h.HopOrder, vn.cfg.Name)
+	}
+	if vn.coreType == CoreTypeNone {
+		return fmt.Errorf("xray: chain %d hop %d references unconfigured node %q (core_type=%s)", chainID, h.HopOrder, vn.cfg.Name, CoreTypeNone)
 	}
 
 	tf, err := normalizeChainTransitFamily(h.TransitFamily)
@@ -934,6 +942,42 @@ func effectiveTransitPort(node NodeConfig) (int, error) {
 	return p, nil
 }
 
+func effectiveDirectPort(node NodeConfig) (int, error) {
+	p := node.DirectPort
+	if p == 0 {
+		p = DefaultDirectPort
+	}
+	if p < 1 || p > 65535 {
+		return 0, fmt.Errorf("xray: node %q has invalid direct_port %d", node.Name, p)
+	}
+	return p, nil
+}
+
+// isSNIMuxClientPort reports whether direct client entry portKey on node routes
+// through the local sni_mux backend (direct_port with acceptProxyProtocol: true).
+// Both entry_port == 0 (auto) and entry_port == 443 (DefaultPublicPort) map to
+// sni_mux when behind_sni_mux / exit_sni_mux is enabled.
+func isSNIMuxClientPort(node NodeConfig, portKey int) bool {
+	return node.ExitSNIMux && (portKey == 0 || portKey == DefaultPublicPort)
+}
+
+func validateSNIMuxEntryPort(chainID int64, entryPort int, entryNode NodeConfig) error {
+	if !entryNode.ExitSNIMux || entryPort == 0 || entryPort == DefaultPublicPort {
+		return nil
+	}
+	directPort, err := effectiveDirectPort(entryNode)
+	if err != nil {
+		return err
+	}
+	if entryPort == directPort {
+		return fmt.Errorf(
+			"xray: chain %d entry_port %d collides with direct_port (%d) reserved for behind_sni_mux on node %q (use entry_port 0 or %d for sni_mux, or choose another dedicated port)",
+			chainID, entryPort, directPort, entryNode.Name, DefaultPublicPort,
+		)
+	}
+	return nil
+}
+
 type inboundListenerSpec struct {
 	tag     string
 	listen  string
@@ -942,13 +986,10 @@ type inboundListenerSpec struct {
 }
 
 func resolveClientPortListeners(vn validatedNode, portKey int) ([]inboundListenerSpec, int, error) {
-	if portKey == 0 && vn.cfg.ExitSNIMux {
-		p := vn.cfg.DirectPort
-		if p == 0 {
-			p = DefaultDirectPort
-		}
-		if p < 1 || p > 65535 {
-			return nil, 0, fmt.Errorf("xray: node %q has invalid direct_port %d", vn.cfg.Name, p)
+	if isSNIMuxClientPort(vn.cfg, portKey) {
+		p, err := effectiveDirectPort(vn.cfg)
+		if err != nil {
+			return nil, 0, err
 		}
 		var specs []inboundListenerSpec
 		if vn.hasV4 {

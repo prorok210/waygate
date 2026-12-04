@@ -41,6 +41,7 @@ type ServerConfig struct {
 	AgentVersion  string
 	TLSConfig     *tls.Config
 	CoreManager   CoreManager
+	CoreInstaller *CoreInstaller
 	XrayManager   *XrayManager
 	GRPCClient    GRPCClient
 	UserSyncer    *UserSyncer
@@ -61,6 +62,7 @@ type Server struct {
 	agentVersion  string
 	tlsConfig     *tls.Config
 	core          CoreManager
+	coreInstaller *CoreInstaller
 	sysMetrics    *SysMetricsCollector
 	hostInfo      HostInfoCollector
 	prober        *Prober
@@ -125,6 +127,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		agentVersion:  agentVer,
 		tlsConfig:     cfg.TLSConfig.Clone(),
 		core:          coreMgr,
+		coreInstaller: cfg.CoreInstaller,
 		sysMetrics:    sysMetrics,
 		hostInfo:      hostInfo,
 		prober:        prober,
@@ -266,18 +269,21 @@ func (s *Server) buildHandler() http.Handler {
 		handler http.HandlerFunc
 	}
 	routes := map[string]routeSpec{
-		proto.PathHealth:        {http.MethodGet, s.handleHealth},
-		proto.PathMetrics:       {http.MethodGet, s.handleMetrics},
-		proto.PathHostInfo:      {http.MethodGet, s.handleHostInfo},
-		proto.PathCoreValidate:  {http.MethodPost, s.handleValidateCoreConfig},
-		proto.PathCoreRestart:   {http.MethodPost, s.handleRestartCore},
-		proto.PathCoreActivate:  {http.MethodPost, s.handleActivateCore},
-		proto.PathCoreStop:      {http.MethodPost, s.handleStopCore},
-		proto.PathXrayConfig:    {http.MethodPut, s.handleApplyXrayConfig},
-		proto.PathXrayUsersSync: {http.MethodPost, s.handleSyncUsers},
-		proto.PathProbeUpstream: {http.MethodPost, s.handleProbeUpstream},
-		proto.PathProbeTransit:  {http.MethodPost, s.handleProbeTransit},
-		proto.PathXrayRestart:   {http.MethodPost, s.handleRestartXray},
+		proto.PathHealth:            {http.MethodGet, s.handleHealth},
+		proto.PathMetrics:           {http.MethodGet, s.handleMetrics},
+		proto.PathHostInfo:          {http.MethodGet, s.handleHostInfo},
+		proto.PathCoreValidate:      {http.MethodPost, s.handleValidateCoreConfig},
+		proto.PathCoreRestart:       {http.MethodPost, s.handleRestartCore},
+		proto.PathCoreActivate:      {http.MethodPost, s.handleActivateCore},
+		proto.PathCoreStop:          {http.MethodPost, s.handleStopCore},
+		proto.PathCoreInstall:       {http.MethodPost, s.handleInstallCore},
+		proto.PathCoreInstallUpload: {http.MethodPost, s.handleInstallCoreUpload},
+		proto.PathCoreInstallStatus: {http.MethodGet, s.handleInstallCoreStatus},
+		proto.PathXrayConfig:        {http.MethodPut, s.handleApplyXrayConfig},
+		proto.PathXrayUsersSync:     {http.MethodPost, s.handleSyncUsers},
+		proto.PathProbeUpstream:     {http.MethodPost, s.handleProbeUpstream},
+		proto.PathProbeTransit:      {http.MethodPost, s.handleProbeTransit},
+		proto.PathXrayRestart:       {http.MethodPost, s.handleRestartXray},
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -323,6 +329,7 @@ func (s *Server) enrichCapabilities(caps proto.CoreCapabilities) proto.CoreCapab
 	caps.SupportsUpstreamProbe = s.prober != nil && s.prober.Available()
 	_, hasCtrl := s.core.(CoreLifecycleController)
 	caps.SupportsCoreSwitch = hasCtrl
+	caps.SupportsCoreInstall = s.coreInstaller != nil
 	return caps
 }
 
@@ -579,6 +586,83 @@ func (s *Server) handleStopCore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	proto.WriteError(w, http.StatusConflict, "unsupported_operation", "stopping active core is not supported by this agent")
+}
+
+func (s *Server) handleInstallCore(w http.ResponseWriter, r *http.Request) {
+	if s.coreInstaller == nil {
+		proto.WriteError(w, http.StatusConflict, "unsupported_operation", "core binary installation is not configured on this agent")
+		return
+	}
+	var req proto.InstallCoreRequest
+	if err := proto.DecodeStrict(r.Body, &req, s.maxBodyBytes); err != nil {
+		writeDecodeError(w, err)
+		return
+	}
+	resp, err := s.coreInstaller.StartURLInstall(req)
+	if err != nil {
+		writeCoreInstallError(w, err)
+		return
+	}
+	proto.WriteJSON(w, http.StatusAccepted, resp)
+}
+
+func (s *Server) handleInstallCoreUpload(w http.ResponseWriter, r *http.Request) {
+	if s.coreInstaller == nil {
+		proto.WriteError(w, http.StatusConflict, "unsupported_operation", "core binary installation is not configured on this agent")
+		return
+	}
+	// Extend per-request read/write deadlines beyond defaultReadTimeout/WriteTimeout
+	// so streaming up to 64 MiB over high-latency wg0 links succeeds reliably.
+	rc := http.NewResponseController(w)
+	deadline := time.Now().Add(defaultUploadReadTimeout)
+	_ = rc.SetReadDeadline(deadline)
+	_ = rc.SetWriteDeadline(deadline)
+
+	params, err := proto.ParseInstallCoreUploadHeaders(r.Header)
+	if err != nil {
+		proto.WriteError(w, http.StatusBadRequest, "invalid_request", SanitizeError(err))
+		return
+	}
+
+	limitedBody := http.MaxBytesReader(w, r.Body, maxCoreArtifactBytes)
+	resp, err := s.coreInstaller.StartUploadInstall(params, limitedBody)
+	if err != nil {
+		writeCoreInstallError(w, err)
+		return
+	}
+	proto.WriteJSON(w, http.StatusAccepted, resp)
+}
+
+func (s *Server) handleInstallCoreStatus(w http.ResponseWriter, _ *http.Request) {
+	if s.coreInstaller == nil {
+		proto.WriteError(w, http.StatusConflict, "unsupported_operation", "core binary installation is not configured on this agent")
+		return
+	}
+	proto.WriteJSON(w, http.StatusOK, s.coreInstaller.Status())
+}
+
+func writeCoreInstallError(w http.ResponseWriter, err error) {
+	var maxBytesErr *http.MaxBytesError
+	switch {
+	case errors.Is(err, ErrArtifactTooLarge), errors.As(err, &maxBytesErr):
+		proto.WriteError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "uploaded artifact exceeds 64 MiB limit")
+	case errors.Is(err, ErrInstallSHA256Mismatch):
+		proto.WriteError(w, http.StatusBadRequest, "sha256_mismatch", SanitizeError(err))
+	case errors.Is(err, ErrInvalidInstallRequest):
+		proto.WriteError(w, http.StatusBadRequest, "invalid_request", SanitizeError(err))
+	case errors.Is(err, ErrInstallInProgress):
+		proto.WriteError(w, http.StatusConflict, "install_in_progress", SanitizeError(err))
+	case errors.Is(err, ErrVersionAlreadyInstalled):
+		proto.WriteError(w, http.StatusConflict, "version_already_installed", SanitizeError(err))
+	case errors.Is(err, ErrUnsupportedCoreInstall):
+		proto.WriteError(w, http.StatusConflict, "unsupported_core", SanitizeError(err))
+	case errors.Is(err, ErrSymlink):
+		proto.WriteError(w, http.StatusInternalServerError, "fs_error", "refusing to follow symlink")
+	case errors.Is(err, ErrInsecurePermissions):
+		proto.WriteError(w, http.StatusInternalServerError, "fs_error", "insecure file or directory permissions")
+	default:
+		proto.WriteError(w, http.StatusInternalServerError, "install_error", SanitizeError(err))
+	}
 }
 
 func writeCoreActivateError(w http.ResponseWriter, err error) {
