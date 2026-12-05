@@ -701,7 +701,7 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     assertNoErrors();
   });
 
-  test('R3.5 Users page has single New User CTA, zero expand chevrons, and row click opens /users/:id', async ({
+  test('R3.5 Users page expands subscriptions on row click, opens /users/:id via username link, and keeps User Detail above the fold', async ({
     api,
     harness,
     mockAgent,
@@ -747,18 +747,27 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     await injectSessionCookies(page, api);
     await page.goto('/users');
 
-    // Only 1 create-user CTA visible, zero inline expand chevrons
+    // Only 1 create-user CTA visible, expandable rows enabled
     await expect(page.getByRole('button', { name: /New User|Add User/i })).toHaveCount(1);
     await expect(page.getByRole('button', { name: 'New User', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Expand details' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Collapse details' })).toHaveCount(0);
+
+    const activeRow = page.locator('tbody tr', { hasText: activeUser.username });
+    await activeRow.getByText('1 / 1 active').click();
+    await expect(page).toHaveURL(/\/users$/);
+    await expect(page.locator('table').getByTestId('user-expanded-subscriptions')).toContainText(
+      'macbook-pro',
+    );
 
     await maybeCaptureR3Screenshot(page, 'users-clean-1440.png');
 
-    // Row click navigates directly to /users/:id
-    await page.locator('tbody tr', { hasText: activeUser.username }).click();
+    // Username link navigates to /users/:id with compact summary keeping Owned Subscriptions above the fold
+    await page.getByRole('link', { name: activeUser.username, exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/users/${activeUser.id}$`));
     await expect(page.getByRole('heading', { level: 1, name: activeUser.username })).toBeVisible();
+    await expect(page.getByTestId('user-detail-summary')).toBeVisible();
+    const subsTableBox = await page.locator('table').boundingBox();
+    expect(subsTableBox).not.toBeNull();
+    expect(subsTableBox!.y).toBeLessThan(480);
     assertNoErrors();
   });
 
@@ -791,10 +800,22 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
       egress_mode: 'direct',
       entry_port: 10443,
     });
+    const chainC = await apiSeed.createChain(api, [{ hop_order: 0, kind: 'node', node_id: xrayNode.id }], {
+      name: 'us-backup-edge',
+      label: 'Backup US',
+      egress_mode: 'direct',
+      entry_port: 11443,
+    });
+    const chainD = await apiSeed.createChain(api, [{ hop_order: 0, kind: 'node', node_id: xrayNode.id }], {
+      name: 'sg-low-latency',
+      label: 'Edge SG',
+      egress_mode: 'direct',
+      entry_port: 12443,
+    });
     const user = await apiSeed.createUser(api, { username: 'elena_ops', display_name: 'Elena Ops' });
     await apiSeed.createSubscription(api, user.id, {
       name: 'macbook-pro',
-      chain_ids: [chainA.id, chainB.id],
+      chain_ids: [chainA.id, chainB.id, chainC.id, chainD.id],
       traffic_limit_bytes: 536_870_912_000,
     });
 
@@ -802,28 +823,38 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     await page.goto('/subscriptions');
 
     const subRow = page.locator('tbody tr', { hasText: 'macbook-pro' });
-    const chainsTrigger = subRow.getByTestId('subscription-chains-trigger');
-    await expect(chainsTrigger).toBeVisible();
-    await expect(chainsTrigger).toContainText('2 chains');
-    await expect(chainsTrigger).toHaveAttribute('aria-expanded', 'false');
-
-    // Hover over chains badge pill -> popover opens listing both chains with links
-    await chainsTrigger.hover();
-    const popover = page.getByTestId('subscription-chains-popover');
-    await expect(popover).toBeVisible();
-    await expect(chainsTrigger).toHaveAttribute('aria-expanded', 'true');
-    await expect(popover.getByRole('link', { name: new RegExp(chainA.name) })).toHaveAttribute(
+    await expect(subRow.getByRole('link', { name: chainA.name, exact: true })).toHaveAttribute(
       'href',
       `/chains/${chainA.id}`,
     );
-    await expect(popover.getByRole('link', { name: new RegExp(chainB.name) })).toHaveAttribute(
+    await expect(subRow.getByRole('link', { name: chainB.name, exact: true })).toHaveAttribute(
       'href',
       `/chains/${chainB.id}`,
     );
 
+    const chainsTrigger = subRow.getByTestId('subscription-chains-trigger');
+    await expect(chainsTrigger).toBeVisible();
+    await expect(chainsTrigger).toContainText('+2 more');
+    await expect(chainsTrigger).toHaveAttribute('aria-expanded', 'false');
+
+    // Hover over +N more pill -> popover opens listing remaining chains with links and no UUIDs
+    await chainsTrigger.hover();
+    const popover = page.getByTestId('subscription-chains-popover');
+    await expect(popover).toBeVisible();
+    await expect(chainsTrigger).toHaveAttribute('aria-expanded', 'true');
+    await expect(popover.getByRole('link')).toHaveCount(2);
+    await expect(popover.getByRole('link', { name: chainC.name, exact: true })).toHaveAttribute(
+      'href',
+      `/chains/${chainC.id}`,
+    );
+    await expect(popover.getByRole('link', { name: chainD.name, exact: true })).toHaveAttribute(
+      'href',
+      `/chains/${chainD.id}`,
+    );
+
     await maybeCaptureR3Screenshot(page, 'subscriptions-chains-hover-1440.png');
 
-    // Dismiss via Escape, then verify click toggle and keyboard Enter + Tab navigation to bound chain links
+    // Dismiss via Escape, then verify click toggle and keyboard Enter + Tab navigation to remaining chain links
     await page.keyboard.press('Escape');
     await expect(popover).toBeHidden();
     await expect(chainsTrigger).toHaveAttribute('aria-expanded', 'false');
@@ -838,16 +869,16 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     await page.keyboard.press('Enter');
     await expect(popover).toBeVisible();
     await expect(popover).toBeFocused();
-    const firstChainLink = popover.getByRole('link', { name: new RegExp(chainA.name) });
-    const secondChainLink = popover.getByRole('link', { name: new RegExp(chainB.name) });
+    const firstHiddenLink = popover.getByRole('link', { name: chainC.name, exact: true });
+    const secondHiddenLink = popover.getByRole('link', { name: chainD.name, exact: true });
     await page.keyboard.press('Tab');
-    await expect(firstChainLink).toBeFocused();
+    await expect(firstHiddenLink).toBeFocused();
     await page.keyboard.press('Tab');
-    await expect(secondChainLink).toBeFocused();
+    await expect(secondHiddenLink).toBeFocused();
 
     // Click bound chain link inside popover -> navigates to /chains/:id
-    await firstChainLink.click();
-    await expect(page).toHaveURL(new RegExp(`/chains/${chainA.id}$`));
+    await firstHiddenLink.click();
+    await expect(page).toHaveURL(new RegExp(`/chains/${chainC.id}$`));
     await expect(page.getByTestId('chain-canvas-section')).toBeVisible();
     assertNoErrors();
   });

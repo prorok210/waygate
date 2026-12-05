@@ -211,7 +211,7 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     await page.getByRole('button', { name: 'Create User' }).click();
     await expect(page.getByText('User created')).toBeVisible();
 
-    await page.locator('tr', { hasText: username }).click();
+    await page.getByRole('link', { name: username, exact: true }).click();
     await expect(page).toHaveURL(/\/users\/\d+$/);
     await page.locator('table').getByRole('button', { name: 'Delivery & QR' }).click();
     const qrImg = page.locator(`img[alt="Subscription QR code for ${username} / primary-device"]`);
@@ -389,8 +389,8 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     await page.getByRole('button', { name: 'Create User' }).click();
     await expect(page.getByText('User created')).toBeVisible();
 
-    // Open User Detail via row click and open Delivery Drawer
-    await page.locator('tr', { hasText: username }).click();
+    // Open User Detail via username link and open Delivery Drawer
+    await page.getByRole('link', { name: username, exact: true }).click();
     await expect(page).toHaveURL(/\/users\/\d+$/);
     await expect(page.locator('table').getByText('workstation', { exact: true })).toBeVisible();
     await page.locator('table').getByRole('button', { name: 'Delivery & QR' }).click();

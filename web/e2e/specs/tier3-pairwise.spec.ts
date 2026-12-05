@@ -201,7 +201,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await injectSessionCookies(page, api);
       await page.goto('/users');
 
-      await page.locator('tr', { hasText: seed.user.username }).click();
+      await page.getByRole('link', { name: seed.user.username, exact: true }).click();
       await expect(page).toHaveURL(new RegExp(`/users/${seed.user.id}$`));
       await expect(page.locator('table').getByText(seed.subscription.name, { exact: true })).toBeVisible();
 
