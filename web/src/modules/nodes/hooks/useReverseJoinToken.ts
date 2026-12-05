@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { CreateNodeJoinTokenResponse, NodeConnectionMode } from '@/api/types';
 import { ApiError } from '@/api/client';
 import { useI18n } from '@/i18n';
 import { nodesMutations } from '../api/nodes.mutations';
 import { nodesKeys, nodesQueries } from '../api/nodes.queries';
-import { buildCloudInitSnippet, type JoinOutputFormat } from '../model/cloudInitSnippet';
 
 export interface UseReverseJoinTokenOptions {
   open: boolean;
@@ -26,14 +25,12 @@ export function useReverseJoinToken({ open }: UseReverseJoinTokenOptions) {
   const { t } = useI18n();
 
   const [selectedMode, setSelectedMode] = useState<NodeConnectionMode | null>(null);
-  const [outputFormat, setOutputFormatState] = useState<JoinOutputFormat>('cli');
   const [nodeName, setNodeName] = useState('');
   const [ttlMinutes, setTtlMinutes] = useState('15');
   const [generated, setGenerated] = useState<CreateNodeJoinTokenResponse | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const copyRequestIdRef = useRef(0);
 
   const tokensQuery = useQuery({
     ...nodesQueries.joinTokens(),
@@ -85,7 +82,6 @@ export function useReverseJoinToken({ open }: UseReverseJoinTokenOptions) {
       },
       {
         onSuccess: (res) => {
-          copyRequestIdRef.current += 1;
           setNowMs(Date.now());
           setGenerated(res);
           setCopied(false);
@@ -109,7 +105,6 @@ export function useReverseJoinToken({ open }: UseReverseJoinTokenOptions) {
     setError(null);
     revokeMutation.mutate(generated.id, {
       onSuccess: () => {
-        copyRequestIdRef.current += 1;
         setGenerated(null);
         setCopied(false);
         void queryClient.invalidateQueries({ queryKey: nodesKeys.joinTokens() });
@@ -120,39 +115,19 @@ export function useReverseJoinToken({ open }: UseReverseJoinTokenOptions) {
     });
   };
 
-  const setOutputFormat = (next: JoinOutputFormat) => {
-    copyRequestIdRef.current += 1;
-    setOutputFormatState(next);
-    setCopied(false);
-    setError(null);
-  };
-
   const handleCopyCommand = () => {
-    if (!generated) return;
-    const textToCopy =
-      outputFormat === 'cloud-init'
-        ? buildCloudInitSnippet({
-            serverUrl: generated.server_url,
-            token: generated.token,
-            caSha256: generated.ca_sha256,
-            nodeName: generated.node_name,
-          })
-        : generated.join_command;
-    if (!textToCopy) return;
-    const reqId = ++copyRequestIdRef.current;
+    if (!generated?.join_command) return;
     if (typeof navigator === 'undefined' || typeof navigator.clipboard?.writeText !== 'function') {
       setCopied(false);
       setError(t('nodes.addDrawer.reverseCopyError'));
       return;
     }
-    void navigator.clipboard.writeText(textToCopy).then(
+    void navigator.clipboard.writeText(generated.join_command).then(
       () => {
-        if (copyRequestIdRef.current !== reqId) return;
         setError(null);
         setCopied(true);
       },
       () => {
-        if (copyRequestIdRef.current !== reqId) return;
         setCopied(false);
         setError(t('nodes.addDrawer.reverseCopyError'));
       },
@@ -160,9 +135,7 @@ export function useReverseJoinToken({ open }: UseReverseJoinTokenOptions) {
   };
 
   const reset = () => {
-    copyRequestIdRef.current += 1;
     setSelectedMode(null);
-    setOutputFormatState('cli');
     setNodeName('');
     setTtlMinutes('15');
     setGenerated(null);
@@ -173,8 +146,6 @@ export function useReverseJoinToken({ open }: UseReverseJoinTokenOptions) {
   return {
     connectionMode,
     setConnectionMode: setSelectedMode,
-    outputFormat,
-    setOutputFormat,
     tunnelEnabled,
     loadingStatus: tokensQuery.isLoading,
     serverUrl: tokensQuery.data?.server_url ?? '',

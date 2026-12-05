@@ -158,8 +158,6 @@ export function AddNodeDrawer({ open, onOpenChange, onCreated }: AddNodeDrawerPr
           onNodeNameChange={join.setNodeName}
           ttlMinutes={join.ttlMinutes}
           onTtlMinutesChange={join.setTtlMinutes}
-          outputFormat={join.outputFormat}
-          onOutputFormatChange={join.setOutputFormat}
           generated={join.generated}
           remainingSec={join.remainingSec}
           isExpired={join.isExpired}

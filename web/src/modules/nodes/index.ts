@@ -100,13 +100,6 @@ export type {
   VersionValidationError,
 } from './model/coreInstall';
 
-export {
-  DEFAULT_AGENT_RELEASE_BASE_URL,
-  buildCloudInitSnippet,
-  shellSingleQuote,
-} from './model/cloudInitSnippet';
-export type { CloudInitJoinInput, JoinOutputFormat } from './model/cloudInitSnippet';
-
 export { useNodesInventory } from './hooks/useNodesInventory';
 export type { NodeConflictDialogState, NodeCoreFilter, NodeEnabledFilter } from './hooks/useNodesInventory';
 export { useNodeDetail, parseNodeDetailTab } from './hooks/useNodeDetail';
