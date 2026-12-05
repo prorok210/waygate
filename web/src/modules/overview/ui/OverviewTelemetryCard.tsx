@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { NodeDTO, TimeseriesRange } from '@/api/types';
 import { Select, TelemetryChart } from '@/common/ui';
@@ -5,7 +6,7 @@ import type { TabItem, TelemetryPrimaryColor, TelemetrySecondaryColor } from '@/
 import { useI18n, useTelemetryChartLabels } from '@/i18n';
 import type { TelemetryTarget } from '../hooks/useOverviewTelemetry';
 import { getNodeCoreType } from '../model/fleetStatus';
-import { formatOverviewMetricValue } from '../model/telemetrySeries';
+import { formatOverviewMetricValue, resolveOverviewAxisScale } from '../model/telemetrySeries';
 import type { OverviewChartSeries, TelemetryMetricKey } from '../model/telemetrySeries';
 
 export interface OverviewTelemetryCardProps {
@@ -49,6 +50,11 @@ export function OverviewTelemetryCard({
   const primaryColor: TelemetryPrimaryColor =
     activeMetric === 'ram' || activeMetric === 'users' ? 'purple' : 'info';
   const secondaryColor: TelemetrySecondaryColor = 'ok';
+
+  const { yAxisMax, formatAxisTick, formatTotal } = useMemo(
+    () => resolveOverviewAxisScale(series, activeMetric, usersUnit),
+    [activeMetric, series, usersUnit],
+  );
 
   return (
     <TelemetryChart
@@ -104,8 +110,10 @@ export function OverviewTelemetryCard({
       primaryColor={primaryColor}
       secondaryColor={secondaryColor}
       unit={activeMetric === 'users' ? usersUnit : series.unit}
-      yAxisMax={series.yAxisMax}
+      yAxisMax={yAxisMax}
       formatValue={(val) => formatOverviewMetricValue(val, activeMetric, usersUnit)}
+      formatAxisTick={formatAxisTick}
+      formatTotal={formatTotal}
       tabs={tabs}
       activeTab={activeMetric}
       onTabChange={(next) => onMetricChange(next as TelemetryMetricKey)}
