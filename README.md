@@ -1,4 +1,14 @@
-# waygate
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/logo-light.svg" />
+  <img alt="waygate" src="docs/assets/logo-dark.svg" height="64" />
+</picture>
+
+<p>
+  <strong>Lightweight, self-hosted control plane and node agent for managing VPN and proxy infrastructure.</strong>
+</p>
 
 [![CI](https://github.com/prorok210/waygate/actions/workflows/ci.yml/badge.svg)](https://github.com/prorok210/waygate/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/prorok210/waygate?display_name=tag)](https://github.com/prorok210/waygate/releases)
@@ -8,6 +18,8 @@
 ![Web UI React + TypeScript](https://img.shields.io/badge/Web%20UI-React%20%2B%20TypeScript-3178C6?logo=typescript&logoColor=white)
 ![gitleaks](https://img.shields.io/badge/gitleaks-enabled-1f6feb)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+</div>
 
 Lightweight, self-hosted control plane (`waygated`), node agent (`waygate-agent`), and web console (`web/`) for managing VPN and proxy infrastructure — supporting modular proxy cores (`Xray`, `HAProxy`), universal nodes, multi-hop routing chains (`1..16` hops over IPv4 / IPv6 / `wg0`), external gateways, multi-format client subscriptions, telemetry, alerts, and IP rotation backed by SQLite (WAL).
 
