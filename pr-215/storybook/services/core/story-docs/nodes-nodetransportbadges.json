@@ -1,0 +1,181 @@
+{
+  "components": {
+    "nodes-nodetransportbadges": {
+      "id": "nodes-nodetransportbadges",
+      "name": "NodeTransportBadges",
+      "path": "./src/modules/nodes/ui/NodeTransportBadges.stories.tsx",
+      "import": "import { NodeTransportBadges } from './NodeTransportBadges';\nimport { MOCK_NODES } from '@/app/mocks/fixtures';",
+      "stories": {
+        "nodes-nodetransportbadges--xray-managed": {
+          "id": "nodes-nodetransportbadges--xray-managed",
+          "name": "Xray Managed",
+          "snippet": "const XrayManaged = () => <NodeTransportBadges node={MOCK_NODES[0]} />;",
+          "template": [
+            "const XrayManaged = () => <NodeTransportBadges",
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": " node={MOCK_NODES[0]}",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "node"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "nodes-nodetransportbadges--haproxy-l-4": {
+          "id": "nodes-nodetransportbadges--haproxy-l-4",
+          "name": "Haproxy L 4",
+          "snippet": "const HaproxyL4 = () => <NodeTransportBadges node={MOCK_NODES[1]} />;",
+          "template": [
+            "const HaproxyL4 = () => <NodeTransportBadges",
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": " node={MOCK_NODES[1]}",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "node"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "nodes-nodetransportbadges--vision-template-override": {
+          "id": "nodes-nodetransportbadges--vision-template-override",
+          "name": "Vision Template Override",
+          "snippet": "const VisionTemplateOverride = () => (\n  <NodeTransportBadges node={MOCK_NODES[2]} />\n);",
+          "template": [
+            "const VisionTemplateOverride = () => (\n  <NodeTransportBadges",
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": " node={MOCK_NODES[2]}",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "node"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />\n);"
+          ]
+        },
+        "nodes-nodetransportbadges--xray-extended-raw-override": {
+          "id": "nodes-nodetransportbadges--xray-extended-raw-override",
+          "name": "Xray Extended Raw Override",
+          "snippet": "const XrayExtendedRawOverride = () => (\n  <NodeTransportBadges\n    node={{\n      ...MOCK_NODES[0]!,\n      name: 'edge-ws-05',\n      client_transport: 'ws',\n      transit_transport: 'xhttp',\n      config_mode: 'raw',\n    }}\n  />\n);",
+          "template": [
+            "const XrayExtendedRawOverride = () => (\n  <NodeTransportBadges",
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": "\n    node={{\n      ...MOCK_NODES[0]!,\n      name: 'edge-ws-05',\n      client_transport: 'ws',\n      transit_transport: 'xhttp',\n      config_mode: 'raw',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "node"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...MOCK_NODES[0]!` could not be resolved statically."
+        },
+        "nodes-nodetransportbadges--haproxy-raw-override": {
+          "id": "nodes-nodetransportbadges--haproxy-raw-override",
+          "name": "Haproxy Raw Override",
+          "snippet": "const HaproxyRawOverride = () => (\n  <NodeTransportBadges\n    node={{\n      ...MOCK_NODES[1]!,\n      name: 'relay-raw-06',\n      config_mode: 'raw',\n    }}\n  />\n);",
+          "template": [
+            "const HaproxyRawOverride = () => (\n  <NodeTransportBadges",
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": "\n    node={{\n      ...MOCK_NODES[1]!,\n      name: 'relay-raw-06',\n      config_mode: 'raw',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "node"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...MOCK_NODES[1]!` could not be resolved statically."
+        },
+        "nodes-nodetransportbadges--agent-only-unconfigured": {
+          "id": "nodes-nodetransportbadges--agent-only-unconfigured",
+          "name": "Agent Only Unconfigured",
+          "snippet": "const AgentOnlyUnconfigured = () => (\n  <NodeTransportBadges node={MOCK_NODES[3]} />\n);",
+          "template": [
+            "const AgentOnlyUnconfigured = () => (\n  <NodeTransportBadges",
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": " node={MOCK_NODES[3]}",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "node"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />\n);"
+          ]
+        },
+        "nodes-nodetransportbadges--all-variants": {
+          "id": "nodes-nodetransportbadges--all-variants",
+          "name": "All Variants",
+          "snippet": "const AllVariants = () => (\n  <div className=\"flex flex-col gap-4\">\n    {allTransportSamples.map((node) => (\n      <div\n        key={node.name}\n        className=\"flex items-start gap-4 rounded-md border border-line-divider bg-elevated px-3 py-2.5\"\n      >\n        <span className=\"type-mono-sm w-32 shrink-0 pt-0.5 text-fg-secondary\">{node.name}</span>\n        <NodeTransportBadges node={node} />\n      </div>\n    ))}\n  </div>\n);",
+          "template": [
+            "const AllVariants = () => (\n  <div className=\"flex flex-col gap-4\">\n    {allTransportSamples.map((node) => (\n      <div\n        key={node.name}\n        className=\"flex items-start gap-4 rounded-md border border-line-divider bg-elevated px-3 py-2.5\"\n      >\n        <span className=\"type-mono-sm w-32 shrink-0 pt-0.5 text-fg-secondary\">{node.name}</span>\n        <NodeTransportBadges node={node} />\n      </div>\n    ))}\n  </div>\n);"
+          ]
+        },
+        "nodes-nodetransportbadges--russian-locale": {
+          "id": "nodes-nodetransportbadges--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <div className=\"flex flex-col gap-4\">\n    {allTransportSamples.map((node) => (\n      <div\n        key={node.name}\n        className=\"flex items-start gap-4 rounded-md border border-line-divider bg-elevated px-3 py-2.5\"\n      >\n        <span className=\"type-mono-sm w-32 shrink-0 pt-0.5 text-fg-secondary\">{node.name}</span>\n        <NodeTransportBadges node={node} />\n      </div>\n    ))}\n  </div>\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <div className=\"flex flex-col gap-4\">\n    {allTransportSamples.map((node) => (\n      <div\n        key={node.name}\n        className=\"flex items-start gap-4 rounded-md border border-line-divider bg-elevated px-3 py-2.5\"\n      >\n        <span className=\"type-mono-sm w-32 shrink-0 pt-0.5 text-fg-secondary\">{node.name}</span>\n        <NodeTransportBadges node={node} />\n      </div>\n    ))}\n  </div>\n);"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
