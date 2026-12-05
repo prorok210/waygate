@@ -1,3 +1,4 @@
+import { expect, fn, userEvent } from 'storybook/test';
 import preview from '../../../.storybook/preview';
 import { RingGauge } from './index';
 
@@ -24,5 +25,18 @@ export const MultiCoreSplit = meta.story({
       { id: 'xray', label: 'Xray VLESS', value: 17, color: 'teal' },
       { id: 'haproxy', label: 'HAProxy L4', value: 22, color: 'orchid' },
     ],
+  },
+});
+
+export const InteractiveSliceClick = meta.story({
+  args: {
+    onSliceClick: fn(),
+  },
+  play: async ({ args, canvas }) => {
+    const healthyBtn = canvas.getByRole('button', { name: /Healthy/i });
+    await userEvent.click(healthyBtn);
+    await expect(args.onSliceClick).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'up', label: 'Healthy', value: 2, color: 'ok' }),
+    );
   },
 });

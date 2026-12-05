@@ -232,10 +232,11 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
 
     await injectSessionCookies(page, api);
 
-    // Overview (seeded)
+    // Overview (seeded): header omits Add Node & Run IP Checks
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1, name: 'Cluster Overview' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Add Node', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add Node', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Run IP Checks', exact: true })).toHaveCount(0);
     await assertZeroDoublePlusButtons(page, '/ (seeded)');
 
     // Alerts: Events, Rules, Mutes

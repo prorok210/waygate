@@ -1,16 +1,16 @@
 import { Link, useNavigate } from '@tanstack/react-router';
 import { cn } from '@/common/cn';
 import {
-  CoreHaproxy,
-  CoreXray,
   GatewayHex,
-  InsetMiniTile,
   LiveDot,
   Pill,
   PillLabel,
-  ProportionalBar,
   RingGauge,
+  StatusCrit,
+  StatusInfo,
   StatusMuted,
+  StatusOk,
+  StatusWarn,
 } from '@/common/ui';
 import type { RingGaugeSlice } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -33,40 +33,51 @@ export function FleetHealthCard({
   const { t } = useI18n();
   const navigate = useNavigate();
 
-  // Managed nodes ONLY in donut so legend strictly equals donut center value
-  const nodeSlices: RingGaugeSlice[] = [
+  const healthSlices: RingGaugeSlice[] = [
     {
-      id: 'xray',
-      label: t('overview.fleetXraySlice'),
-      value: aggregates.xrayTotal,
-      color: 'info',
-      icon: <CoreXray size={14} />,
+      id: 'in_sync',
+      label: t('overview.fleetInSync'),
+      value: aggregates.onlineCount,
+      color: 'ok' as const,
+      icon: <StatusOk size={14} />,
     },
     {
-      id: 'haproxy',
-      label: t('overview.fleetHaproxySlice'),
-      value: aggregates.haproxyTotal,
-      color: 'ok',
-      icon: <CoreHaproxy size={14} />,
+      id: 'degraded',
+      label: t('overview.fleetDegraded'),
+      value: aggregates.degradedCount,
+      color: 'warn' as const,
+      icon: <StatusWarn size={14} />,
     },
-    ...(aggregates.unconfiguredTotal > 0
-      ? [
-          {
-            id: 'none',
-            label: t('overview.fleetAgentOnlySlice'),
-            value: aggregates.unconfiguredTotal,
-            color: 'muted' as const,
-            icon: <StatusMuted size={14} />,
-          },
-        ]
-      : []),
-  ];
+    {
+      id: 'unreachable',
+      label: t('overview.fleetUnreachable'),
+      value: aggregates.unreachableCount,
+      color: 'crit' as const,
+      icon: <StatusCrit size={14} />,
+    },
+    {
+      id: 'pending',
+      label: t('overview.fleetPending'),
+      value: aggregates.pendingCount,
+      color: 'info' as const,
+      icon: <StatusInfo size={14} />,
+    },
+    {
+      id: 'disabled',
+      label: t('overview.fleetDisabled'),
+      value: aggregates.disabledCount,
+      color: 'muted' as const,
+      icon: <StatusMuted size={14} />,
+    },
+  ].filter((slice) => slice.value > 0);
 
-  const hasIssue = aggregates.needsAttentionCount > 0 || unmutedFiringAlerts > 0;
+  const isEmpty = aggregates.totalNodes === 0;
+  const hasIssue = !isEmpty && (aggregates.needsAttentionCount > 0 || unmutedFiringAlerts > 0);
 
   // C1: never display "All monitored services operating normally" while any node needs attention or alert fires
-  const statusSubtitle =
-    aggregates.needsAttentionCount > 0 && unmutedFiringAlerts > 0
+  const statusSubtitle = isEmpty
+    ? t('overview.fleetEmptySubtitle')
+    : aggregates.needsAttentionCount > 0 && unmutedFiringAlerts > 0
       ? t('overview.fleetAttentionSummary', {
           nodes: aggregates.needsAttentionCount,
           alerts: unmutedFiringAlerts,
@@ -77,10 +88,7 @@ export function FleetHealthCard({
           ? t('overview.fleetAttentionAlertsOnly', { count: unmutedFiringAlerts })
           : t('overview.fleetAllClear');
 
-  const xrayPct = aggregates.totalNodes > 0 ? (aggregates.xrayTotal / aggregates.totalNodes) * 100 : 0;
-  const haproxyPct = aggregates.totalNodes > 0 ? (aggregates.haproxyTotal / aggregates.totalNodes) * 100 : 0;
-  const unconfiguredPct =
-    aggregates.totalNodes > 0 ? (aggregates.unconfiguredTotal / aggregates.totalNodes) * 100 : 0;
+  const statusTone = isEmpty ? 'muted' : hasIssue ? 'crit' : 'ok';
 
   return (
     <section
@@ -103,75 +111,50 @@ export function FleetHealthCard({
             {t('overview.fleetHealthTitle')}
           </Link>
         </h2>
-        <p className={cn('type-meta inline-flex items-center gap-2', hasIssue ? 'text-crit' : 'text-ok')}>
-          <LiveDot tone={hasIssue ? 'crit' : 'ok'} live={!hasIssue} />
+        <p
+          className={cn(
+            'type-meta inline-flex items-center gap-2',
+            isEmpty ? 'text-fg-muted' : hasIssue ? 'text-crit' : 'text-ok',
+          )}
+        >
+          <LiveDot tone={statusTone} live={!isEmpty && !hasIssue} />
           <span>{statusSubtitle}</span>
         </p>
       </div>
 
-      <RingGauge
-        centerValue={aggregates.totalNodes}
-        centerLabel={t('overview.fleetNodesLabel')}
-        slices={nodeSlices}
-      />
-
-      {/* Separate pill for External Gateways (not mixed into node donut count) */}
-      <Link
-        to="/gateways"
-        onClick={(event) => event.stopPropagation()}
-        className="waygate-touch-target waygate-pill flex items-center justify-between gap-2 rounded-full border border-line-hairline bg-elevated px-3 py-1.5 text-[0.75rem] leading-none text-fg-secondary transition-[border-color,color] duration-150 ease-out hover:border-accent-signal hover:text-fg"
-      >
-        <span className="flex items-center gap-2">
-          <GatewayHex size={14} className="shrink-0 text-series-orchid" />
-          <PillLabel className="font-medium text-fg">{t('overview.fleetExternalGateways')}</PillLabel>
-        </span>
-        <Pill size="sm" className="mono border-line-divider bg-input text-fg-secondary">
-          {t('overview.fleetSeparatePill', { count: gatewaysCount })}
-        </Pill>
-      </Link>
-
-      <div className="flex flex-col gap-2">
-        <ProportionalBar
-          label={t('overview.fleetXrayBar')}
-          percent={xrayPct}
-          countLabel={`${aggregates.xrayUp} / ${aggregates.xrayTotal}`}
-          color="info"
-          live={aggregates.xrayUp > 0}
-        />
-        <ProportionalBar
-          label={t('overview.fleetHaproxyBar')}
-          percent={haproxyPct}
-          countLabel={`${aggregates.haproxyUp} / ${aggregates.haproxyTotal}`}
-          color="ok"
-          live={aggregates.haproxyUp > 0}
-        />
-        {aggregates.unconfiguredTotal > 0 ? (
-          <ProportionalBar
-            label={t('overview.fleetAgentOnlyBar')}
-            percent={unconfiguredPct}
-            countLabel={`${aggregates.unconfiguredUp} / ${aggregates.unconfiguredTotal}`}
-            color="muted"
-            live={aggregates.unconfiguredUp > 0}
+      {isEmpty ? (
+        <div className="flex min-h-[128px] flex-col items-center justify-center rounded-md border border-line-divider bg-input px-4 py-5 text-center">
+          <p className="type-meta text-fg-secondary">{t('overview.fleetEmptyBody')}</p>
+        </div>
+      ) : (
+        <div className="my-auto py-1">
+          <RingGauge
+            centerValue={aggregates.totalNodes}
+            centerLabel={t('overview.fleetNodesLabel')}
+            slices={healthSlices}
+            size={140}
+            onSliceClick={() => void navigate({ to: '/nodes' })}
           />
-        ) : null}
-      </div>
+        </div>
+      )}
 
-      <div className="grid grid-cols-2 gap-2">
-        <InsetMiniTile
-          label={t('overview.fleetInSync')}
-          value={`${aggregates.inSyncCount} / ${aggregates.enabledCount}`}
-          tone={aggregates.enabledCount > 0 && aggregates.needsAttentionCount === 0 ? 'ok' : 'default'}
-        />
-        <InsetMiniTile
-          label={t('overview.fleetNeedsAttention')}
-          value={`${aggregates.needsAttentionCount}`}
-          secondary={
-            aggregates.needsAttentionCount === 1
-              ? t('overview.fleetNodeSingular')
-              : t('overview.fleetNodePlural')
-          }
-          tone={aggregates.needsAttentionCount > 0 ? 'crit' : 'ok'}
-        />
+      {/* External Gateways anchored cleanly in card footer */}
+      <div className="border-t border-line-divider pt-3">
+        <Link
+          to="/gateways"
+          onClick={(event) => event.stopPropagation()}
+          className="waygate-touch-target waygate-pill flex items-center justify-between gap-2 rounded-full border border-line-hairline bg-elevated px-3 py-1.5 text-[0.75rem] leading-none text-fg-secondary transition-[border-color,color] duration-150 ease-out hover:border-accent-signal hover:text-fg"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <GatewayHex size={14} className="shrink-0 text-series-orchid" />
+            <PillLabel truncate className="font-medium text-fg">
+              {t('overview.fleetExternalGateways')}
+            </PillLabel>
+          </span>
+          <Pill size="sm" className="mono border-line-divider bg-input text-fg-secondary">
+            {t('overview.fleetSeparatePill', { count: gatewaysCount })}
+          </Pill>
+        </Link>
       </div>
     </section>
   );

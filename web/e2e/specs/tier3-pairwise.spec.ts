@@ -377,7 +377,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await expect(page.locator('#node-ip-provider')).toContainText(newProvName);
     });
 
-    test('T3-07: IP Check on S12 -> S05 Node IP tab -> S03 Run IP Checks consistency', async ({
+    test('T3-07: IP Check on S12 -> S05 Node IP tab -> S03 clean header & Command Palette consistency', async ({
       api,
       harness,
       mockAgent,
@@ -404,8 +404,20 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await expect(page.locator('table').getByText('198.51.100.10:8443').first()).toBeVisible();
 
       await page.goto('/');
-      await page.getByRole('button', { name: 'Run IP Checks' }).click();
-      await expect(page.getByText('IP health checks completed')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Run IP Checks' })).toHaveCount(0);
+      await expect(
+        page.getByRole('region', { name: 'Live Fleet Health' }).getByText(node.name),
+      ).toBeVisible();
+
+      await page.keyboard.press('Control+k');
+      await page.getByRole('combobox').fill('Run IP Checks');
+      await page
+        .getByRole('option', { name: /Run IP Checks/i })
+        .first()
+        .click();
+      await expect(page).toHaveURL(/\/ip-lifecycle$/);
+      await page.getByRole('button', { name: 'Run IP Checks' }).first().click();
+      await expect(page.getByText('IP checks completed')).toBeVisible();
     });
 
     test('T3-08: Staged IP Rotation -> ActiveRotationChip -> offline 409 NetProber gate & rollback guard', async ({
