@@ -123,16 +123,12 @@ export interface SignedDeltaSummary {
   direction: 'up' | 'down' | 'flat';
 }
 
-export function formatSignedUnitDelta(
-  delta: number,
-  formatMagnitude: (absValue: number) => string,
-  zeroDisplay?: string,
-): string {
+export function formatSignedUnitDelta(delta: number, formatMagnitude: (absValue: number) => string): string {
   if (!Number.isFinite(delta)) {
     return '—';
   }
   const absFormatted = formatMagnitude(Math.abs(delta));
-  const zeroFormatted = zeroDisplay ?? formatMagnitude(0);
+  const zeroFormatted = formatMagnitude(0);
   if (delta === 0 || absFormatted === zeroFormatted) {
     return zeroFormatted;
   }

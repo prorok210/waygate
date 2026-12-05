@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildPlotSeries,
-  interpolateSeriesAtTs,
   niceBinaryBytesMax,
   niceDecimalMax,
   niceIntegerMax,
-  selectXAxisTickTimestamps,
-} from '../telemetryMath';
+  resolveTelemetryAxisScale,
+} from '@/common/telemetryScale';
+import { buildPlotSeries, interpolateSeriesAtTs, selectXAxisTickTimestamps } from '../telemetryMath';
 
 describe('telemetryMath: buildPlotSeries & gap detection', () => {
   it('sorts points ascending by ts, drops non-finite ts, and deduplicates identical timestamps', () => {
@@ -175,5 +174,33 @@ describe('telemetryMath: tick selection & nice axis bounds', () => {
     const gib = 1024 ** 3;
     expect(niceBinaryBytesMax(2.2 * gib, 4 * gib)).toBe(4 * gib);
     expect(niceBinaryBytesMax(256 * 1024 ** 2, 16 * gib)).toBe(512 * 1024 ** 2);
+  });
+
+  it('resolves consistent axis bounds and unit tick formatters across metric kinds', () => {
+    const gib = 1024 ** 3;
+    const ramScale = resolveTelemetryAxisScale('bytes', [{ ts: 1000, primary: 2.1 * gib, total: 4 * gib }], {
+      initialMaxTotal: 4 * gib,
+    });
+    expect(ramScale.yAxisMax).toBe(4 * gib);
+    expect(ramScale.formatAxisTick(2 * gib)).toBe('2.0 GiB');
+    expect(ramScale.formatTotal?.(4 * gib)).toBe('4.0 GiB');
+
+    const netScale = resolveTelemetryAxisScale('throughput', [{ ts: 1000, primary: 148_000_000 }]);
+    expect(netScale.yAxisMax).toBe(200_000_000);
+    expect(netScale.formatAxisTick(100_000_000)).toBe('100 Mbps');
+
+    const usersScale = resolveTelemetryAxisScale('users', [{ ts: 1000, primary: 17 }], {
+      usersUnit: 'польз.',
+    });
+    expect(usersScale.yAxisMax).toBe(20);
+    expect(usersScale.formatAxisTick(10)).toBe('10 польз.');
+
+    const loadScale = resolveTelemetryAxisScale('load1', [{ ts: 1000, primary: 0.42 }]);
+    expect(loadScale.yAxisMax).toBeCloseTo(0.5, 5);
+    expect(loadScale.formatAxisTick(0.25)).toBe('0.25 load1');
+
+    const cpuScale = resolveTelemetryAxisScale('percent', [{ ts: 1000, primary: 42 }]);
+    expect(cpuScale.yAxisMax).toBe(100);
+    expect(cpuScale.formatAxisTick(50)).toBe('50%');
   });
 });

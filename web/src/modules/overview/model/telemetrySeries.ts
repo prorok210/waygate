@@ -1,6 +1,7 @@
 import type { MetricPointDTO, TimeseriesRange } from '@/api/types';
 import { formatBytes, formatThroughputBitsPerSec } from '@/common/format';
 import { clampPercent, safeNonNegative } from '@/common/numbers';
+import { resolveTelemetryAxisScale, type TelemetryAxisScale } from '@/common/telemetryScale';
 
 export type TelemetryMetricKey = 'throughput' | 'cpu' | 'ram' | 'users';
 
@@ -268,4 +269,25 @@ export function formatOverviewMetricValue(
   if (metric === 'cpu') return `${safe.toFixed(1)}%`;
   if (metric === 'ram') return formatBytes(safe);
   return `${Math.round(safe)} ${usersUnit}`;
+}
+
+export function resolveOverviewAxisScale(
+  series: OverviewChartSeries,
+  metric: TelemetryMetricKey,
+  usersUnit: string,
+): TelemetryAxisScale {
+  if (metric === 'throughput') {
+    return resolveTelemetryAxisScale('throughput', series.points);
+  }
+  if (metric === 'ram') {
+    return resolveTelemetryAxisScale('bytes', series.points, {
+      initialMaxTotal: series.maxTotalBytes ?? 0,
+    });
+  }
+  if (metric === 'users') {
+    return resolveTelemetryAxisScale('users', series.points, { usersUnit });
+  }
+  return resolveTelemetryAxisScale('percent', series.points, {
+    fixedYAxisMax: series.yAxisMax ?? 100,
+  });
 }

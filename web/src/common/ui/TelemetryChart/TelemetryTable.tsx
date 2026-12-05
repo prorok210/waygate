@@ -1,5 +1,5 @@
 import { cn } from '@/common/cn';
-import { classifySignedDelta, formatSignedUnitDelta } from '@/common/format';
+import { classifySignedDelta } from '@/common/format';
 import { finiteOrNull } from '@/common/numbers';
 import { formatChartTooltipTimestamp } from './telemetryMath';
 import type { TelemetryRange, TelemetrySeriesPoint } from './telemetryMath';
@@ -15,7 +15,7 @@ export interface TelemetryTableProps {
   vsPrefix?: string;
   formatValue: (value: number) => string;
   formatTotal?: (total: number) => string;
-  formatDelta?: (delta: number) => string;
+  formatDelta: (delta: number) => string;
 }
 
 export function TelemetryTable({
@@ -31,10 +31,6 @@ export function TelemetryTable({
   formatTotal,
   formatDelta,
 }: TelemetryTableProps) {
-  const deltaFormatter =
-    formatDelta ?? ((delta: number) => formatSignedUnitDelta(delta, (absVal) => formatValue(absVal)));
-  const totalFormatter = formatTotal ?? formatValue;
-
   return (
     <div
       tabIndex={0}
@@ -67,7 +63,7 @@ export function TelemetryTable({
             const totalVal = rawTotal !== null && rawTotal > 0 ? rawTotal : null;
             const delta =
               primaryVal !== null && Number.isFinite(averageValue) ? primaryVal - averageValue : null;
-            const deltaSummary = classifySignedDelta(delta, deltaFormatter);
+            const deltaSummary = classifySignedDelta(delta, formatDelta);
 
             return (
               <tr key={`${pt.ts}-${idx}`} className="border-t border-line-divider">
@@ -79,7 +75,7 @@ export function TelemetryTable({
                     totalVal !== null && formatTotal ? (
                       <>
                         {formatValue(primaryVal)}{' '}
-                        <span className="text-fg-secondary">/ {totalFormatter(totalVal)}</span>
+                        <span className="text-fg-secondary">/ {formatTotal(totalVal)}</span>
                       </>
                     ) : (
                       formatValue(primaryVal)

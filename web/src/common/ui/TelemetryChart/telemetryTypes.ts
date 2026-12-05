@@ -49,7 +49,6 @@ export interface TelemetryChartProps {
   unit?: string;
   formatValue?: (val: number) => string;
   formatAxisTick?: (val: number) => string;
-  formatDelta?: (delta: number) => string;
   formatTotal?: (total: number) => string;
   yAxisMax?: number;
   range?: TelemetryRange;

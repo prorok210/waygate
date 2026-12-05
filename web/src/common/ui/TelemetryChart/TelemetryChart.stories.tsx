@@ -7,11 +7,9 @@ import {
   formatThroughputAxisTick,
   formatThroughputBitsPerSec,
 } from '@/common/format';
+import { niceBinaryBytesMax, niceDecimalMax, niceIntegerMax } from '@/common/telemetryScale';
 import {
   TelemetryChart,
-  niceBinaryBytesMax,
-  niceDecimalMax,
-  niceIntegerMax,
   type TelemetryChartProps,
   type TelemetryRange,
   type TelemetrySeriesPoint,
@@ -228,6 +226,21 @@ export const RussianLocale = meta.story({
       windowAvg: 'Среднее за окно',
     },
     tableToggleLabels: { showTable: 'Таблица', showChart: 'График' },
+    onRangeChange: fn(),
+  },
+});
+
+export const LongStringsOverflow = meta.story({
+  args: {
+    title: 'Cluster Inbound & Outbound Relay Telemetry Throughput Window',
+    badge: 'eu-frankfurt-high-capacity-relay-01.subdomain.example.com',
+    primaryLabel: 'Inbound Client Ingress (RX bps)',
+    secondaryLabel: 'Outbound Upstream Transit (TX bps)',
+    unit: 'bps',
+    yAxisMax: throughputYMax,
+    formatValue: formatThroughputBitsPerSec,
+    formatAxisTick: (v: number) => formatThroughputAxisTick(v, throughputYMax),
+    averageLabel: 'Rolling 60-minute Cluster Mean',
     onRangeChange: fn(),
   },
 });

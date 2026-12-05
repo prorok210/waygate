@@ -53,7 +53,6 @@ export function TelemetryChart({
   unit,
   formatValue,
   formatAxisTick,
-  formatDelta,
   formatTotal,
   yAxisMax,
   range = '1h',
@@ -102,9 +101,8 @@ export function TelemetryChart({
   );
 
   const deltaFormatter = useMemo(
-    () =>
-      formatDelta ?? ((delta: number) => formatSignedUnitDelta(delta, (absVal) => valueFormatter(absVal))),
-    [formatDelta, valueFormatter],
+    () => (delta: number) => formatSignedUnitDelta(delta, valueFormatter),
+    [valueFormatter],
   );
 
   const totalFormatter = useMemo(() => formatTotal ?? valueFormatter, [formatTotal, valueFormatter]);

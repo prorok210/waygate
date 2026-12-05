@@ -13,18 +13,12 @@ export {
   formatChartAxisTimestamp,
   formatChartTooltipTimestamp,
   interpolateSeriesAtTs,
-  measureSeriesExtent,
-  niceBinaryBytesMax,
-  niceDecimalMax,
-  niceIntegerMax,
-  selectXAxisTickIndices,
   selectXAxisTickTimestamps,
 } from './telemetryMath';
 export type {
   BuiltPlotSeries,
   InterpolatedTelemetrySample,
   PlotSeriesDatum,
-  SeriesExtent,
   SeriesStats,
   TelemetryRange,
   TelemetrySeriesPoint,

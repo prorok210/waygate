@@ -202,3 +202,19 @@ export const RussianLocale = meta.story({
     ],
   },
 });
+
+export const LongNodeNamesOverflow = meta.story({
+  args: {
+    nodes: MOCK_NODES.map((node, index) => ({
+      ...node,
+      name: `eu-west-frankfurt-high-density-gateway-relay-${index + 1}-production`,
+      public_domain: `edge-${index + 1}.cluster-relay.example.com`,
+    })),
+    selectedTarget: MOCK_NODES[0]!.id,
+    labels: {
+      primary: 'Inbound Client Ingress (RX bps)',
+      secondary: 'Outbound Upstream Transit (TX bps)',
+    },
+    series: extractOverviewTelemetrySeries(buildMockTimeseries(MOCK_NODES[0]!.id, '1h').points, 'throughput'),
+  },
+});

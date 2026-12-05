@@ -1,28 +1,9 @@
 import { useMemo } from 'react';
 import type { MetricPointDTO, NodeDetailDTO, TimeseriesRange } from '@/api/types';
-import {
-  formatBitsPerSec,
-  formatBps,
-  formatBytes,
-  formatBytesAxisTick,
-  formatBytesParts,
-  formatPercentAxisTick,
-  formatSignedUnitDelta,
-  formatThroughputAxisTick,
-  formatThroughputBitsPerSec,
-} from '@/common/format';
-import { finiteOrNull } from '@/common/numbers';
-import {
-  Button,
-  InsetMiniTile,
-  TelemetryChart,
-  measureSeriesExtent,
-  niceBinaryBytesMax,
-  niceDecimalMax,
-  niceIntegerMax,
-} from '@/common/ui';
+import { formatBps, formatBytes, formatThroughputBitsPerSec } from '@/common/format';
+import { Button, InsetMiniTile, TelemetryChart } from '@/common/ui';
 import { useI18n, useTelemetryChartLabels } from '@/i18n';
-import { buildNodeTelemetrySeries, classifyDiskUsage } from '../model/nodeTelemetry';
+import { buildNodeTelemetryViewModel, classifyDiskUsage } from '../model/nodeTelemetry';
 import { getNodeAgentStatus, getNodeCoreStatus, isNodeCoreConfigured } from '../model/nodeValidation';
 
 export interface NodeOverviewTabProps {
@@ -56,7 +37,10 @@ export function NodeOverviewTab({
   const coreStatus = getNodeCoreStatus(node, xray_status.xray_up);
   const showActiveUsers = coreConfigured && coreStatus.coreType === 'xray';
 
-  const series = useMemo(() => buildNodeTelemetrySeries(points), [points]);
+  const { series, scales, memParts, memTotalFormatted, netTotalParts, netHeadlineDelta } = useMemo(
+    () => buildNodeTelemetryViewModel(latest_metrics, points, usersUnit),
+    [latest_metrics, points, usersUnit],
+  );
   const diskSummary = classifyDiskUsage(latest_metrics);
 
   const memPct =
@@ -67,55 +51,9 @@ export function NodeOverviewTab({
       ? (latest_metrics.mem_used_bytes / latest_metrics.mem_total_bytes) * 100
       : null;
 
-  const hasNetworkMetrics =
-    Boolean(latest_metrics) &&
-    Number.isFinite(latest_metrics?.net_rx_bps) &&
-    Number.isFinite(latest_metrics?.net_tx_bps);
+  const hasNetworkMetrics = netTotalParts !== null;
   const netRxBps = hasNetworkMetrics ? Math.max(0, latest_metrics!.net_rx_bps) : 0;
   const netTxBps = hasNetworkMetrics ? Math.max(0, latest_metrics!.net_tx_bps) : 0;
-  const netTotalBitsPerSec = hasNetworkMetrics ? (netRxBps + netTxBps) * 8 : null;
-  const netTotalParts = netTotalBitsPerSec !== null ? formatBitsPerSec(netTotalBitsPerSec) : null;
-
-  const memParts = latest_metrics ? formatBytesParts(Math.max(0, latest_metrics.mem_used_bytes)) : null;
-  const memTotalFormatted =
-    latest_metrics && Number.isFinite(latest_metrics.mem_total_bytes) && latest_metrics.mem_total_bytes > 0
-      ? formatBytes(latest_metrics.mem_total_bytes)
-      : null;
-
-  const chartScale = useMemo(() => {
-    const memExtent = measureSeriesExtent(series.memory, latest_metrics?.mem_total_bytes ?? 0);
-    const memYMax = niceBinaryBytesMax(memExtent.maxVal, memExtent.maxTotal);
-
-    const netExtent = measureSeriesExtent(series.network);
-    const netYMax = niceDecimalMax(netExtent.maxVal);
-    let netTotalSum = 0;
-    let netFiniteCount = 0;
-    for (const p of series.network) {
-      const rx = finiteOrNull(p.primary);
-      const tx = finiteOrNull(p.secondary);
-      if (rx !== null || tx !== null) {
-        netTotalSum += (rx ?? 0) + (tx ?? 0);
-        netFiniteCount += 1;
-      }
-    }
-    const netTotalAvg = netFiniteCount > 0 ? netTotalSum / netFiniteCount : null;
-
-    const usersYMax = niceIntegerMax(measureSeriesExtent(series.activeUsers).maxVal);
-    const load1YMax = niceDecimalMax(measureSeriesExtent(series.load1).maxVal);
-
-    return { memYMax, netYMax, netTotalAvg, usersYMax, load1YMax };
-  }, [latest_metrics?.mem_total_bytes, series]);
-
-  const netHeadlineDelta =
-    netTotalBitsPerSec !== null && chartScale.netTotalAvg !== null
-      ? {
-          value: netTotalBitsPerSec - chartScale.netTotalAvg,
-          formatted: formatSignedUnitDelta(
-            netTotalBitsPerSec - chartScale.netTotalAvg,
-            formatThroughputBitsPerSec,
-          ),
-        }
-      : null;
 
   const diskSecondary =
     diskSummary.level === 'critical'
@@ -250,7 +188,7 @@ export function NodeOverviewTab({
             title={t('nodes.overview.cpuTitle')}
             headingLevel="h3"
             unit="%"
-            yAxisMax={100}
+            yAxisMax={scales.cpu.yAxisMax}
             points={series.cpu}
             range={range}
             onRangeChange={onRangeChange}
@@ -262,7 +200,7 @@ export function NodeOverviewTab({
             headlineValue={latest_metrics ? latest_metrics.cpu_pct.toFixed(1) : undefined}
             headlineUnit={latest_metrics ? '%' : undefined}
             formatValue={(v) => `${v.toFixed(1)}%`}
-            formatAxisTick={formatPercentAxisTick}
+            formatAxisTick={scales.cpu.formatAxisTick}
             loading={loading}
             error={error}
             onRetry={onRetry}
@@ -271,7 +209,7 @@ export function NodeOverviewTab({
             title={t('nodes.overview.memoryTitle')}
             headingLevel="h3"
             unit="bytes"
-            yAxisMax={chartScale.memYMax}
+            yAxisMax={scales.memory.yAxisMax}
             points={series.memory}
             range={range}
             onRangeChange={onRangeChange}
@@ -289,8 +227,8 @@ export function NodeOverviewTab({
                 : undefined
             }
             formatValue={formatBytes}
-            formatTotal={formatBytes}
-            formatAxisTick={(v) => formatBytesAxisTick(v, chartScale.memYMax)}
+            formatTotal={scales.memory.formatTotal}
+            formatAxisTick={scales.memory.formatAxisTick}
             loading={loading}
             error={error}
             onRetry={onRetry}
@@ -299,7 +237,7 @@ export function NodeOverviewTab({
             title={t('nodes.overview.networkTitle')}
             headingLevel="h3"
             unit="bps"
-            yAxisMax={chartScale.netYMax}
+            yAxisMax={scales.network.yAxisMax}
             points={series.network}
             range={range}
             onRangeChange={onRangeChange}
@@ -314,7 +252,7 @@ export function NodeOverviewTab({
             headlineUnit={netTotalParts?.unit}
             headlineDelta={netHeadlineDelta}
             formatValue={formatThroughputBitsPerSec}
-            formatAxisTick={(v) => formatThroughputAxisTick(v, chartScale.netYMax)}
+            formatAxisTick={scales.network.formatAxisTick}
             loading={loading}
             error={error}
             onRetry={onRetry}
@@ -323,7 +261,7 @@ export function NodeOverviewTab({
             title={t('nodes.overview.diskChartTitle')}
             headingLevel="h3"
             unit="%"
-            yAxisMax={100}
+            yAxisMax={scales.disk.yAxisMax}
             points={series.disk}
             range={range}
             onRangeChange={onRangeChange}
@@ -335,7 +273,7 @@ export function NodeOverviewTab({
             headlineValue={latest_metrics ? latest_metrics.disk_used_pct.toFixed(1) : undefined}
             headlineUnit={latest_metrics ? '%' : undefined}
             formatValue={(v) => `${v.toFixed(1)}%`}
-            formatAxisTick={formatPercentAxisTick}
+            formatAxisTick={scales.disk.formatAxisTick}
             loading={loading}
             error={error}
             onRetry={onRetry}
@@ -345,7 +283,7 @@ export function NodeOverviewTab({
               title={t('nodes.overview.activeUsersChartTitle')}
               headingLevel="h3"
               unit={usersUnit}
-              yAxisMax={chartScale.usersYMax}
+              yAxisMax={scales.activeUsers.yAxisMax}
               points={series.activeUsers}
               range={range}
               onRangeChange={onRangeChange}
@@ -357,7 +295,7 @@ export function NodeOverviewTab({
               headlineValue={latest_metrics ? String(latest_metrics.active_users) : undefined}
               headlineUnit={latest_metrics ? usersUnit : undefined}
               formatValue={(v) => `${Math.round(v)} ${usersUnit}`}
-              formatAxisTick={(v) => (v === 0 ? '0' : `${Math.round(v)} ${usersUnit}`)}
+              formatAxisTick={scales.activeUsers.formatAxisTick}
               loading={loading}
               error={error}
               onRetry={onRetry}
@@ -368,7 +306,7 @@ export function NodeOverviewTab({
               title={t('nodes.overview.load1ChartTitle')}
               headingLevel="h3"
               unit="load1"
-              yAxisMax={chartScale.load1YMax}
+              yAxisMax={scales.load1.yAxisMax}
               points={series.load1}
               range={range}
               onRangeChange={onRangeChange}
@@ -380,7 +318,7 @@ export function NodeOverviewTab({
               headlineValue={latest_metrics ? latest_metrics.load1.toFixed(2) : undefined}
               headlineUnit={latest_metrics ? 'load1' : undefined}
               formatValue={(v) => `${v.toFixed(2)} load1`}
-              formatAxisTick={(v) => (v === 0 ? '0' : `${v.toFixed(2)} load1`)}
+              formatAxisTick={scales.load1.formatAxisTick}
               loading={loading}
               error={error}
               onRetry={onRetry}
