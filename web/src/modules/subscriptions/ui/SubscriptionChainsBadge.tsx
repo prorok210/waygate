@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import type { SubscriptionChainDTO } from '@/api/types';
 import { cn } from '@/common/cn';
-import { HoverPopover, NavChains } from '@/common/ui';
+import { HoverPopover, NavChains, Pill, PillLabel } from '@/common/ui';
 import { useI18n } from '@/i18n';
 
 export interface SubscriptionChainsBadgeProps {
@@ -14,16 +14,15 @@ export function SubscriptionChainsBadge({ chains, maxVisible = 2, className }: S
   const { t } = useI18n();
 
   if (chains.length === 0) {
+    const zeroLabel = t('subscriptions.chainCountZero');
     return (
-      <span
+      <Pill
+        size="md"
         data-testid="subscription-chains-empty"
-        className={cn(
-          'waygate-pill inline-flex h-6 items-center rounded-full border border-line-hairline bg-muted-tint px-2.5 text-[0.75rem] font-medium whitespace-nowrap text-fg-muted',
-          className,
-        )}
+        className={cn('border-line-hairline bg-muted-tint text-fg-muted', className)}
       >
-        {t('subscriptions.chainCountZero')}
-      </span>
+        {zeroLabel}
+      </Pill>
     );
   }
 
@@ -40,12 +39,12 @@ export function SubscriptionChainsBadge({ chains, maxVisible = 2, className }: S
           params={{ id: String(chain.chain_id) }}
           data-testid="subscription-chain-link"
           onClick={(e) => e.stopPropagation()}
-          className="waygate-pill inline-flex h-6 max-w-full items-center gap-1.5 rounded-full border border-accent-signal/35 bg-violet-tint px-2.5 text-[0.75rem] font-medium whitespace-nowrap text-accent-signal transition-[background-color,border-color,color] duration-150 ease-out hover:border-accent-signal/60 hover:bg-accent-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+          className="waygate-pill inline-flex h-6 max-w-full items-center gap-1.5 rounded-full border border-accent-signal/35 bg-violet-tint px-2.5 text-[0.75rem] leading-none font-medium whitespace-nowrap text-accent-signal transition-[background-color,border-color,color] duration-150 ease-out hover:border-accent-signal/60 hover:bg-accent-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
         >
           <NavChains size={12} className="shrink-0 opacity-85" aria-hidden="true" />
-          <span translate="no" className="max-w-[160px] truncate">
+          <PillLabel translate="no" truncate className="max-w-[160px]">
             {chain.chain_name}
-          </span>
+          </PillLabel>
         </Link>
       ))}
 
@@ -60,10 +59,10 @@ export function SubscriptionChainsBadge({ chains, maxVisible = 2, className }: S
               type="button"
               data-testid="subscription-chains-trigger"
               onClick={(e) => e.stopPropagation()}
-              className="waygate-pill waygate-touch-target inline-flex h-6 cursor-pointer items-center rounded-full border border-line-hairline bg-input px-2.5 text-[0.75rem] font-medium whitespace-nowrap text-fg-secondary transition-[background-color,border-color,color] duration-150 ease-out hover:border-line-control hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+              className="waygate-pill waygate-touch-target inline-flex h-6 cursor-pointer items-center rounded-full border border-line-hairline bg-input px-2.5 text-[0.75rem] leading-none font-medium whitespace-nowrap text-fg-secondary transition-[background-color,border-color,color] duration-150 ease-out hover:border-line-control hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
             >
               <span className="sr-only">{t('subscriptions.columns.chains')}: </span>
-              <span>{t('subscriptions.chainsMore', { count: hidden.length })}</span>
+              <PillLabel>{t('subscriptions.chainsMore', { count: hidden.length })}</PillLabel>
             </button>
           }
         >

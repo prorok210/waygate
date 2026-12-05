@@ -1,6 +1,6 @@
 import type { UserDetailDTO } from '@/api/types';
 import { cn } from '@/common/cn';
-import { StatusBadge } from '@/common/ui';
+import { Pill, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { QuotaDisplay, formatDateTimeUTC } from '@/modules/subscriptions';
 import { buildUserIpActivity } from '../model/ipActivity';
@@ -72,12 +72,12 @@ export function UserOverviewCard({ user }: UserOverviewCardProps) {
         <div className="flex min-w-0 flex-col gap-2.5 border-b border-line-divider px-4 py-3.5 lg:border-r lg:border-b-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="type-header text-fg-muted">{t('users.detail.aggregateHeading')}</span>
-            <span className="type-mono-sm rounded-full border border-line-hairline bg-input px-2 py-0.5 whitespace-nowrap text-fg">
+            <Pill size="sm" className="mono border-line-hairline bg-input px-2 text-fg">
               {t('users.activeSubsRatio', {
                 active: user.active_subscriptions_count,
                 total: user.subscriptions_count,
               })}
-            </span>
+            </Pill>
           </div>
 
           <div className="flex flex-col gap-1.5 rounded-md border border-line-divider bg-input px-3 py-2.5">

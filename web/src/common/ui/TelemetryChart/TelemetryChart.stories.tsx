@@ -244,3 +244,17 @@ export const LongStringsOverflow = meta.story({
     onRangeChange: fn(),
   },
 });
+
+export const WithBadgeAndDeltaPill = meta.story({
+  args: {
+    badge: 'xray',
+    headlineValue: '148.4',
+    headlineUnit: 'Mbps',
+  },
+  render: (args) => <TelemetryChartDemo {...args} />,
+  play: async ({ canvasElement }) => {
+    const lowerBadge = canvasElement.querySelector('.waygate-pill .waygate-pill-label-lower');
+    await expect(lowerBadge).not.toBeNull();
+    await expect(canvasElement.querySelectorAll('.waygate-pill').length).toBeGreaterThanOrEqual(3);
+  },
+});

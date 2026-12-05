@@ -1,6 +1,6 @@
 import type { NodeDTO } from '@/api/types';
 import { formatUptime } from '@/common/format';
-import { StatusBadge } from '@/common/ui';
+import { PillLabel, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { isReverseTunnelNode } from '../model/nodeValidation';
 
@@ -17,9 +17,9 @@ export function NodeConnectionBadge({ node, compact = false }: NodeConnectionBad
     return (
       <span
         data-testid={`node-conn-mode-${node.id}`}
-        className="type-mono-sm inline-flex h-5 shrink-0 items-center rounded-sm border border-line-hairline bg-input px-1.5 text-[0.6875rem] leading-none text-fg-muted"
+        className="mono inline-flex h-5 shrink-0 items-center rounded-sm border border-line-hairline bg-input px-1.5 text-[0.6875rem] leading-none font-medium text-fg-muted"
       >
-        {t('nodes.tunnel.modeDirect')}
+        <PillLabel>{t('nodes.tunnel.modeDirect')}</PillLabel>
       </span>
     );
   }

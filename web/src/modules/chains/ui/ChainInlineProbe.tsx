@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react';
 import type { ChainDTO, ChainHopProbeResultDTO, ChainProbeResultDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { useReducedMotion } from '@/common/hooks/useReducedMotion';
-import { CloseIcon, StatusCrit, StatusOk, StatusWarn } from '@/common/ui';
+import { CloseIcon, Pill, StatusCrit, StatusOk, StatusWarn } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
   type InlineProbeState,
@@ -89,12 +89,9 @@ export function ChainInlineEdge({
       data-probe-detail={state}
       className={cn('inline-flex items-center gap-1.5', className)}
     >
-      <span
-        translate="no"
-        className="type-mono-sm rounded-full border border-line-hairline bg-capsule px-2 py-0.5 text-fg-secondary"
-      >
+      <Pill size="sm" translate="no" className="mono border-line-hairline bg-capsule text-fg-secondary">
         {hopProbe?.transit_family ?? transitFamily}
-      </span>
+      </Pill>
 
       <svg className="h-3.5 w-14 shrink-0" viewBox="0 0 64 14" aria-hidden="true">
         <line
@@ -130,14 +127,9 @@ export function ChainInlineEdge({
       </svg>
 
       {pillText ? (
-        <span
-          className={cn(
-            'type-mono-sm inline-flex items-center gap-1 rounded-full border px-2 py-0.5',
-            pillClasses,
-          )}
-        >
+        <Pill size="sm" className={cn('mono gap-1', pillClasses)}>
           {pillText}
-        </span>
+        </Pill>
       ) : null}
     </span>
   );
@@ -215,18 +207,29 @@ export function ChainInlineProbeBar({ chain, probing, probeResult, onClearProbe 
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line-hairline bg-surface px-3 py-2">
           <div className="flex flex-wrap items-center gap-2">
             {probing ? (
-              <span
+              <Pill
+                size="md"
                 data-probe-summary="probing"
-                className="type-mono-sm inline-flex items-center gap-1.5 rounded-full border border-series-teal/40 bg-teal-tint px-2.5 py-0.5 text-series-teal"
+                className="mono border-series-teal/40 bg-teal-tint text-series-teal"
               >
                 {t('chains.probingStatus')}
-              </span>
+              </Pill>
             ) : probeResult ? (
               <>
-                <span
+                <Pill
+                  size="md"
                   data-probe-summary={!probeResult.ok ? 'fail' : isDegraded ? 'degraded' : 'ok'}
+                  icon={
+                    !probeResult.ok ? (
+                      <StatusCrit size={12} />
+                    ) : isDegraded ? (
+                      <StatusWarn size={12} />
+                    ) : (
+                      <StatusOk size={12} />
+                    )
+                  }
                   className={cn(
-                    'type-mono-sm inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5',
+                    'mono',
                     !probeResult.ok
                       ? 'border-crit/45 bg-crit-tint text-crit'
                       : isDegraded
@@ -234,19 +237,12 @@ export function ChainInlineProbeBar({ chain, probing, probeResult, onClearProbe 
                         : 'border-ok/40 bg-ok-tint text-ok',
                   )}
                 >
-                  {!probeResult.ok ? (
-                    <StatusCrit size={12} />
-                  ) : isDegraded ? (
-                    <StatusWarn size={12} />
-                  ) : (
-                    <StatusOk size={12} />
-                  )}
                   {!probeResult.ok
                     ? t('chains.inlineProbeOverallFail')
                     : isDegraded
                       ? t('chains.inlineProbeOverallDegraded')
                       : t('chains.inlineProbeOverallOk')}
-                </span>
+                </Pill>
                 {probeResult.ok ? (
                   <span translate="no" className="type-mono-sm text-fg-secondary">
                     {computeTotalProbeRtt(probeResult)} ms

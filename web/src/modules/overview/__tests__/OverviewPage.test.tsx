@@ -1271,7 +1271,7 @@ describe('OverviewPage (S03)', () => {
     const activeNodesCard = screen.getByText('Active Nodes').closest('a') as HTMLElement;
     const badge = within(activeNodesCard).getByText('99% online');
     expect(badge).toBeInTheDocument();
-    expect(badge.className).toContain('text-warn');
+    expect(badge.closest('.waygate-pill')?.className).toContain('text-warn');
     expect(within(activeNodesCard).queryByText('100% online')).not.toBeInTheDocument();
   });
 

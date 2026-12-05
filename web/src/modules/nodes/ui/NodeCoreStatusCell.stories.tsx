@@ -1,3 +1,4 @@
+import { expect } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
 import { MOCK_NODES } from '@/app/mocks/fixtures';
 import type { NodeDTO } from '@/api/types';
@@ -109,6 +110,14 @@ const renderAllStatesComparison = () => (
 
 export const AllStatesComparison = meta.story({
   render: renderAllStatesComparison,
+  play: async ({ canvasElement }) => {
+    const labels = Array.from(
+      canvasElement.querySelectorAll('.waygate-pill-label, .waygate-pill-label-lower'),
+    );
+    await expect(labels.length).toBeGreaterThanOrEqual(12);
+    const pills = Array.from(canvasElement.querySelectorAll('.waygate-pill'));
+    await expect(pills.length).toBeGreaterThanOrEqual(12);
+  },
 });
 
 export const RussianLocale = meta.story({

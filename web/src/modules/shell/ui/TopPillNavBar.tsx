@@ -10,6 +10,8 @@ import {
   NavAccount,
   NavAdmins,
   NavAlerts,
+  Pill,
+  PillLabel,
   Refresh,
   Search,
 } from '@/common/ui';
@@ -163,12 +165,12 @@ export function TopPillNavBar({
             <Link
               to="/ip-lifecycle"
               search={{ tab: 'rotations', rotation: String(activeRotation.id) }}
-              className="waygate-pill-active hidden h-10 items-center gap-1.5 rounded-full border border-accent-signal/40 px-3 text-[0.75rem] font-medium text-accent-signal transition-[border-color] duration-150 ease-out hover:border-accent-signal xl:inline-flex"
+              className="waygate-pill waygate-pill-active hidden h-10 items-center gap-1.5 rounded-full border border-accent-signal/40 px-3 text-[0.75rem] leading-none font-medium text-accent-signal transition-[border-color] duration-150 ease-out hover:border-accent-signal xl:inline-flex"
             >
               <Refresh size={14} />
-              <span className="num">
+              <PillLabel className="num">
                 {t('nav.rotationChip', { id: activeRotation.id, state: rotationStateLabel })}
-              </span>
+              </PillLabel>
             </Link>
           ) : null}
 
@@ -228,13 +230,14 @@ export function TopPillNavBar({
           >
             <NavAlerts size={17} className={cn('shrink-0', activeAlertsCount > 0 && 'text-crit')} />
             {activeAlertsCount > 0 ? (
-              <span
+              <Pill
+                size="xs"
                 data-testid="topbar-alerts-count"
                 aria-hidden="true"
-                className="type-mono-sm inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1.5 text-[0.6875rem] leading-none font-semibold text-btn-primary-text"
+                className="mono min-w-5 justify-center border-0 bg-danger px-1.5 font-semibold text-btn-primary-text"
               >
                 {activeAlertsCount > 99 ? '99+' : activeAlertsCount}
-              </span>
+              </Pill>
             ) : null}
           </button>
 

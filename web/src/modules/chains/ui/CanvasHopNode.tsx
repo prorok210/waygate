@@ -4,12 +4,13 @@ import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import type { ChainHopKind, ChainHopTransitFamily, GatewayDTO, NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
-import { Chevron, CloseIcon, Select, StatusCrit } from '@/common/ui';
+import { Chevron, CloseIcon, Pill, Select, StatusCrit } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useCanvasScale } from '../hooks/useCanvasScale';
 import { CANVAS_HOP_WIDTH } from '../model/canvasLayout';
 import type { ChainDraft, ChainHopDraft, ChainHopRole, GraphValidationIssue } from '../model/chainDraft';
 import { getNodeCoreType, isHAProxySourceHop, isWg0ForbiddenAt } from '../model/chainDraft';
+import { formatHopMetadataLine } from '../model/chainEntryPort';
 import { type ChainDragItemData, scaleSortableTransform } from '../model/dragHelpers';
 import { getHopGatewayOptions, getHopNodeOptions } from '../model/graphValidation';
 import { type InlineProbeState, stateToDataAttr } from '../model/probeStates';
@@ -164,21 +165,13 @@ export function CanvasHopNode({
     event.stopPropagation();
   };
 
-  const metadataLine = selectedNode
-    ? `${coreType} · :${
-        coreType === 'haproxy'
-          ? draft.entryPort > 0
-            ? draft.entryPort
-            : 443
-          : index === 0
-            ? selectedNode.direct_port || 443
-            : selectedNode.transit_port || 8444
-      } · ${selectedNode.public_ipv4 || selectedNode.public_ipv6 || selectedNode.wg_ip || '—'}`
-    : selectedGateway
-      ? `${selectedGateway.protocol} · :${selectedGateway.summary?.port ?? 443} · ${
-          selectedGateway.summary?.host ?? '—'
-        }`
-      : '—';
+  const metadataLine = formatHopMetadataLine({
+    selectedNode,
+    selectedGateway,
+    hopIndex: index,
+    entryPort: draft.entryPort,
+    role,
+  });
 
   const cardBorderClass = dragging
     ? 'border-dashed border-accent-signal/60 bg-accent-tint/20 opacity-45'
@@ -272,18 +265,21 @@ export function CanvasHopNode({
           </div>
         </div>
 
-        <span
+        <Pill
+          size="xs"
           data-testid={`canvas-hop-role-${index}`}
+          icon={
+            isTerminating ? (
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-series-teal" />
+            ) : undefined
+          }
           className={cn(
-            'inline-flex w-fit max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[0.6875rem] font-medium whitespace-nowrap',
+            'w-fit max-w-full gap-1 border-transparent',
             isTerminating ? 'bg-teal-tint text-series-teal' : 'bg-muted-tint text-fg-secondary',
           )}
         >
-          {isTerminating ? (
-            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-series-teal" />
-          ) : null}
-          <span>{roleLabel}</span>
-        </span>
+          {roleLabel}
+        </Pill>
       </div>
 
       <CanvasHopTargetSelect
@@ -313,16 +309,13 @@ export function CanvasHopNode({
         </span>
 
         {index === 0 ? (
-          <span className="type-mono-sm rounded-full border border-line-hairline bg-input px-2 py-0.5 text-[0.6875rem] text-fg-muted">
+          <Pill size="xs" className="mono border-line-hairline bg-input text-fg-muted">
             {t('chains.entryHopBadge')}
-          </span>
+          </Pill>
         ) : hop.kind === 'gateway' ? (
-          <span
-            translate="no"
-            className="type-mono-sm rounded-full border border-line-hairline bg-input px-2 py-0.5 text-[0.6875rem] text-fg-muted"
-          >
+          <Pill size="xs" translate="no" className="mono border-line-hairline bg-input text-fg-muted">
             auto
-          </span>
+          </Pill>
         ) : (
           <div className="w-[132px]">
             <Select
@@ -350,9 +343,9 @@ export function CanvasHopNode({
       </div>
 
       {recommendIpv6 ? (
-        <span className="inline-flex w-fit items-center rounded-full border border-info/35 bg-info-tint px-2 py-0.5 text-[0.6875rem] font-medium text-info">
+        <Pill size="xs" className="w-fit border-info/35 bg-info-tint text-info">
           {t('chains.recommendedIpv6Badge')}
-        </span>
+        </Pill>
       ) : null}
 
       {probeState === 'fail' ? (

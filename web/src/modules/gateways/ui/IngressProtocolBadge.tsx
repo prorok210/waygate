@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 import type { UpstreamProtocol } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
+  Pill,
+  PillLabel,
   ProtocolHttpIcon,
   ProtocolShadowsocksIcon,
   ProtocolSocksIcon,
@@ -57,19 +59,8 @@ const PROTOCOL_CONFIG: Record<UpstreamProtocol, { label: string; classes: string
 export function IngressProtocolBadge({ protocol, className }: IngressProtocolBadgeProps) {
   const cfg = PROTOCOL_CONFIG[protocol];
   return (
-    <span
-      className={cn(
-        'waygate-pill inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[0.75rem] font-medium whitespace-nowrap',
-        cfg.classes,
-        className,
-      )}
-    >
-      <span className="inline-flex size-3.5 shrink-0 items-center justify-center" aria-hidden="true">
-        {cfg.icon}
-      </span>
-      <span translate="no" className="leading-none">
-        {cfg.label}
-      </span>
-    </span>
+    <Pill size="md" icon={cfg.icon} className={cn(cfg.classes, className)}>
+      <PillLabel translate="no">{cfg.label}</PillLabel>
+    </Pill>
   );
 }

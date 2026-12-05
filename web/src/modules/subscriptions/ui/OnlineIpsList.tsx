@@ -1,5 +1,5 @@
 import { cn } from '@/common/cn';
-import { HoverPopover } from '@/common/ui';
+import { HoverPopover, Pill, PillLabel } from '@/common/ui';
 import { useI18n } from '@/i18n';
 
 export interface OnlineIpsListProps {
@@ -11,15 +11,18 @@ export interface OnlineIpsListProps {
 
 function renderIpChip(ip: string) {
   return (
-    <span
+    <Pill
       key={ip}
-      translate="no"
+      size="md"
+      truncate
       data-testid="online-ip-chip"
-      className="type-mono-sm inline-flex max-w-full items-center gap-1.5 rounded-full border border-series-teal/30 bg-teal-tint px-2 py-0.5 whitespace-nowrap text-series-teal"
+      icon={<span className="size-1.5 rounded-full bg-series-teal" />}
+      className="border-series-teal/30 bg-teal-tint px-2 text-series-teal"
     >
-      <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-series-teal" />
-      <span className="max-w-[180px] truncate">{ip}</span>
-    </span>
+      <PillLabel translate="no" truncate className="mono max-w-[180px]">
+        {ip}
+      </PillLabel>
+    </Pill>
   );
 }
 
@@ -66,12 +69,13 @@ export function OnlineIpsList({ ips, maxVisible = 3, offlineLabel, className }: 
           >
             <span className="sr-only">{t('subscriptions.columns.onlineIps')}: </span>
             {visible.map(renderIpChip)}
-            <span
+            <Pill
+              size="md"
               data-testid="online-ips-overflow"
-              className="type-mono-sm inline-flex items-center rounded-full border border-line-hairline bg-input px-2 py-0.5 whitespace-nowrap text-fg-secondary transition-[border-color,color] duration-150 ease-out group-hover/online-ips:border-line-control group-hover/online-ips:text-fg"
+              className="mono border-line-hairline bg-input px-2 text-fg-secondary transition-[border-color,color] duration-150 ease-out group-hover/online-ips:border-line-control group-hover/online-ips:text-fg"
             >
-              +{hidden.length}
-            </span>
+              {`+${hidden.length}`}
+            </Pill>
           </button>
         }
       >

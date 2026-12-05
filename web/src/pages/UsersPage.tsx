@@ -9,6 +9,7 @@ import {
   EmptyState,
   InlineAlertBanner,
   NavUsers,
+  PillLabel,
   Plus,
   StatusBadge,
   SubHeaderStrip,
@@ -93,7 +94,7 @@ export function UsersPage() {
   });
   const nodesQuery = useQuery({
     ...nodesQueries.list(),
-    enabled: page.activeSubId !== null,
+    enabled: page.subFormState.open || page.activeSubId !== null,
     retry: false,
   });
 
@@ -206,13 +207,13 @@ export function UsersPage() {
                 aria-pressed={active}
                 onClick={() => page.setStatusFilter(tab.value)}
                 className={cn(
-                  'waygate-touch-target inline-flex h-8 items-center rounded-full border px-3 text-[0.75rem] font-medium whitespace-nowrap transition-[background-color,border-color,color] duration-150 ease-out',
+                  'waygate-touch-target waygate-pill inline-flex h-8 items-center justify-center rounded-full border px-3 text-[0.75rem] leading-none font-medium whitespace-nowrap transition-[background-color,border-color,color] duration-150 ease-out',
                   active
                     ? 'waygate-pill-active border-accent-signal/40 text-fg'
                     : 'border-line-hairline bg-input text-fg-secondary hover:text-fg',
                 )}
               >
-                {tab.label} ({tab.count})
+                <PillLabel>{`${tab.label} (${tab.count})`}</PillLabel>
               </button>
             );
           })}
@@ -354,6 +355,7 @@ export function UsersPage() {
         defaultUserId={page.subFormState.defaultUserId}
         users={page.allUsers}
         chains={chainsQuery.data?.items}
+        nodes={nodesQuery.data?.items}
         chainsLoading={chainsQuery.isLoading}
       />
 

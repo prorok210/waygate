@@ -2,8 +2,10 @@ import { useMemo } from 'react';
 import type { ChainEgressMode, ChainProbeResultDTO, GatewayDTO, NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { useReducedMotion } from '@/common/hooks/useReducedMotion';
+import { Pill, PillLabel } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { getNodeCoreType } from '../model/chainDraft';
+import { DEFAULT_PUBLIC_PORT, resolveChainEntryPort, resolveHopDisplayPort } from '../model/chainEntryPort';
 import { type PatchbayHopSpec, getEdgePillView } from '../model/edgePillView';
 import type { PatchbayMode } from '../model/patchbayGeometry';
 import { computePatchbayGeometry } from '../model/patchbayGeometry';
@@ -65,7 +67,11 @@ export function WrappingPatchbay({
           : t('chains.egressGatewayFull')
         : t('chains.egressDirectFull');
 
-  const entryLabel = t('chains.clientsEntry', { port: entryPort > 0 ? `:${entryPort}` : ':Auto' });
+  const entryPortInfo = resolveChainEntryPort({ entryPort, hops, nodesById });
+  const entryLabel = t('chains.clientsEntry', { port: `:${entryPortInfo.port}` });
+  const entryTooltip = entryPortInfo.isDefault
+    ? t('chains.entryPortDefaultTooltip', { port: String(entryPortInfo.port) })
+    : t('chains.entryPortCustomTooltip', { port: String(entryPortInfo.port) });
 
   const connectorViews = useMemo(() => {
     const labels = {
@@ -152,17 +158,27 @@ export function WrappingPatchbay({
             return (
               <div
                 key={layoutNode.id}
+                title={entryTooltip}
                 style={{
                   left: layoutNode.x,
                   top: layoutNode.y,
                   width: layoutNode.width,
                   height: layoutNode.height,
                 }}
-                className="absolute z-10 flex items-center justify-center rounded-full border border-line-rim bg-capsule px-3"
+                className="waygate-pill absolute z-10 flex flex-col items-center justify-center gap-0.5 rounded-full border border-line-rim bg-capsule px-3 text-center leading-none"
               >
-                <span translate="no" className="type-mono-sm truncate text-fg">
+                <PillLabel
+                  truncate
+                  translate="no"
+                  className="mono max-w-full text-[0.75rem] font-medium text-fg"
+                >
                   {entryLabel}
-                </span>
+                </PillLabel>
+                {entryPortInfo.isDefault ? (
+                  <PillLabel className="text-[0.625rem] text-fg-muted">
+                    {t('chains.entryPortDefaultTag')}
+                  </PillLabel>
+                ) : null}
               </div>
             );
           }
@@ -170,6 +186,7 @@ export function WrappingPatchbay({
           if (layoutNode.kind === 'egress') {
             const isBlackhole = egressMode === 'blackhole';
             const egressIp = !animatePulse ? probeResult?.gateway_probe?.egress_ip : '';
+            const egressText = egressIp ? `${egressLabel} · ${egressIp}` : egressLabel;
             return (
               <div
                 key={layoutNode.id}
@@ -180,15 +197,15 @@ export function WrappingPatchbay({
                   height: layoutNode.height,
                 }}
                 className={cn(
-                  'absolute z-10 flex items-center justify-center gap-1.5 rounded-full border px-3',
+                  'waygate-pill absolute z-10 flex items-center justify-center gap-1.5 rounded-full border px-3 text-[0.75rem] leading-none font-semibold',
                   isBlackhole
                     ? 'border-line-rim bg-muted-tint text-fg-secondary'
                     : 'border-ok/40 bg-ok-tint text-ok',
                 )}
               >
-                <span translate="no" className="type-meta truncate font-semibold">
-                  {egressIp ? `${egressLabel} · ${egressIp}` : egressLabel}
-                </span>
+                <PillLabel truncate translate="no" className="min-w-0">
+                  {egressText}
+                </PillLabel>
               </div>
             );
           }
@@ -199,7 +216,8 @@ export function WrappingPatchbay({
 
           let name = hop.fallbackName || `Hop ${hopIdx}`;
           let coreOrProtocol = 'xray';
-          let port: number | null = entryPort > 0 ? entryPort : 443;
+          let port: number | null = hopIdx === 0 ? entryPortInfo.port : null;
+          let isDefaultPort = hopIdx === 0 && entryPortInfo.isDefault;
           let address = '';
 
           if (hop.kind === 'node') {
@@ -207,14 +225,19 @@ export function WrappingPatchbay({
             if (node) {
               name = node.name;
               coreOrProtocol = getNodeCoreType(node);
+              const hopPort = resolveHopDisplayPort({
+                node,
+                hopIndex: hopIdx,
+                entryPort,
+                role: hop.role,
+              });
+              port = hopPort.port;
+              isDefaultPort = hopPort.isDefault;
               if (coreOrProtocol === 'haproxy') {
-                port = entryPort > 0 ? entryPort : 443;
                 address = node.public_ipv4 || node.public_ipv6 || node.wg_ip;
               } else if (hopIdx === 0) {
-                port = node.direct_port || 443;
                 address = node.public_ipv4 || node.public_ipv6;
               } else {
-                port = node.transit_port || 8444;
                 if (hop.transitFamily === 'wg0') {
                   address = node.wg_ip || node.public_ipv4;
                 } else if (hop.transitFamily === 'ipv6' || hop.transitFamily === 'ipv6_prefer') {
@@ -229,11 +252,13 @@ export function WrappingPatchbay({
             if (gw) {
               name = gw.name;
               coreOrProtocol = gw.protocol;
-              port = gw.summary?.port ?? 443;
+              port = gw.summary?.port ?? DEFAULT_PUBLIC_PORT;
+              isDefaultPort = false;
               address = gw.summary?.host ?? '';
             } else {
               coreOrProtocol = 'gateway';
               port = null;
+              isDefaultPort = false;
             }
           }
 
@@ -255,6 +280,7 @@ export function WrappingPatchbay({
                 name={name}
                 coreOrProtocol={coreOrProtocol}
                 port={port}
+                isDefaultPort={isDefaultPort}
                 address={address}
                 isBlackhole={egressMode === 'blackhole' && hopIdx === hops.length - 1}
                 isDragging={draggingHopIndex === hopIdx}
@@ -269,8 +295,9 @@ export function WrappingPatchbay({
           if (!view.label) return null;
 
           return (
-            <div
+            <Pill
               key={`pill-${conn.id}`}
+              size="md"
               data-testid={`patchbay-ping-pill-${conn.edgeIndex}`}
               data-probe-state={stateToDataAttr(view.probeState)}
               style={{
@@ -278,12 +305,12 @@ export function WrappingPatchbay({
                 top: conn.pillY,
               }}
               className={cn(
-                'type-mono-sm pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-1/2 rounded-full border bg-capsule px-2.5 py-0.5 whitespace-nowrap',
+                'mono pointer-events-none absolute z-20 h-[22px] -translate-x-1/2 -translate-y-1/2 bg-capsule',
                 view.pillClass,
               )}
             >
               {view.label}
-            </div>
+            </Pill>
           );
         })}
       </div>

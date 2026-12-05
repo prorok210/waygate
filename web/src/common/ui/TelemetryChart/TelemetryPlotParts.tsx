@@ -1,5 +1,6 @@
 import { cn } from '@/common/cn';
 import { classifySignedDelta } from '@/common/format';
+import { Pill } from '../Pill';
 import { formatChartAxisTimestamp, formatChartTooltipTimestamp } from './telemetryMath';
 import type { TelemetryRange } from './telemetryMath';
 
@@ -73,17 +74,17 @@ export function ObsidianReadoutCard({
         )}
       </div>
       {!showGap && deltaSummary !== null ? (
-        <span
+        <Pill
+          size="md"
           className={cn(
-            'type-mono-sm rounded-full border px-2 py-0.5',
+            'mono px-2',
             deltaSummary.direction === 'down'
               ? 'border-crit/35 bg-crit-tint text-crit'
               : 'border-ok/35 bg-ok-tint text-ok',
           )}
         >
-          {deltaSummary.direction === 'up' ? '↑ ' : deltaSummary.direction === 'down' ? '↓ ' : ''}
-          {deltaSummary.text} {vsAvgLabel}
-        </span>
+          {`${deltaSummary.direction === 'up' ? '↑ ' : deltaSummary.direction === 'down' ? '↓ ' : ''}${deltaSummary.text} ${vsAvgLabel}`}
+        </Pill>
       ) : null}
     </div>
   );

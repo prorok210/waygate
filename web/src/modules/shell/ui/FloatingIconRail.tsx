@@ -3,7 +3,7 @@ import { Link, useLocation } from '@tanstack/react-router';
 import type { SSEConnectionState } from '@/api/sseClient';
 import { cn } from '@/common/cn';
 import { parseRouterTarget } from '@/common/router';
-import { Drawer, MoreVertical } from '@/common/ui';
+import { Drawer, MoreVertical, Pill } from '@/common/ui';
 import { LangSwitcher, useI18n } from '@/i18n';
 import { LiveStatusPill } from '@/modules/live';
 import { useDrawerFocusRestore } from '../hooks/useDrawerFocusRestore';
@@ -134,18 +134,19 @@ export function FloatingIconRail({
                           ) : null}
                           {showAlertDot ? (
                             expanded ? (
-                              <span
+                              <Pill
+                                size="xs"
                                 data-testid="rail-alerts-dot"
                                 aria-hidden="true"
                                 className={cn(
-                                  'type-mono-sm ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[0.6875rem] leading-none font-semibold',
+                                  'mono ml-auto min-w-5 justify-center border-0 px-1.5 font-semibold',
                                   active
                                     ? 'bg-btn-primary-text text-accent-action'
                                     : 'bg-danger text-btn-primary-text',
                                 )}
                               >
                                 {activeAlertsCount > 99 ? '99+' : activeAlertsCount}
-                              </span>
+                              </Pill>
                             ) : (
                               <span
                                 data-testid="rail-alerts-dot"
@@ -261,18 +262,19 @@ export function FloatingIconRail({
                       <NavIcon id={item.iconId} size={20} />
                       <span>{label}</span>
                       {showAlertDot ? (
-                        <span
+                        <Pill
+                          size="xs"
                           data-testid="mobile-drawer-alerts-dot"
                           aria-hidden="true"
                           className={cn(
-                            'type-mono-sm ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[0.6875rem] leading-none font-semibold',
+                            'mono ml-auto min-w-5 justify-center border-0 px-1.5 font-semibold',
                             active
                               ? 'bg-btn-primary-text text-accent-action'
                               : 'bg-danger text-btn-primary-text',
                           )}
                         >
                           {activeAlertsCount > 99 ? '99+' : activeAlertsCount}
-                        </span>
+                        </Pill>
                       ) : null}
                     </Link>
                   );

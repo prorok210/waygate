@@ -49,6 +49,89 @@ async function maybeCaptureR3Screenshot(page: Page, filename: string): Promise<v
   await page.screenshot({ path: path.join(R3_SCREENSHOT_DIR, filename), fullPage: false });
 }
 
+async function assertVisiblePillsAligned(page: Page, routeLabel: string, minPills = 1): Promise<void> {
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
+
+  type PillMetric = {
+    text: string;
+    lineHeightPx: number;
+    fontSizePx: number;
+    height: number;
+    hasLabel: boolean;
+    deltaY: number;
+  };
+
+  let pillMetrics: PillMetric[] = [];
+  await expect
+    .poll(
+      async () => {
+        pillMetrics = await page.evaluate(() => {
+          const pills = Array.from(
+            document.querySelectorAll('header .waygate-pill, aside .waygate-pill, main .waygate-pill'),
+          ).filter((el) => {
+            const cs = getComputedStyle(el);
+            const rect = el.getBoundingClientRect();
+            return (
+              el.getClientRects().length > 0 &&
+              rect.width > 0 &&
+              rect.height > 0 &&
+              cs.visibility !== 'hidden'
+            );
+          });
+          return pills.map((el) => {
+            const cs = getComputedStyle(el);
+            const rect = el.getBoundingClientRect();
+            const labels = Array.from(el.querySelectorAll('.waygate-pill-label, .waygate-pill-label-lower'));
+            if (labels.length === 0) {
+              return {
+                text: (el.textContent ?? '').trim(),
+                lineHeightPx: Number.parseFloat(cs.lineHeight),
+                fontSizePx: Number.parseFloat(cs.fontSize),
+                height: Math.round(rect.height),
+                hasLabel: false,
+                deltaY: Number.POSITIVE_INFINITY,
+              };
+            }
+            const rects = labels.map((label) => label.getBoundingClientRect());
+            const top = Math.min(...rects.map((r) => r.top));
+            const bottom = Math.max(...rects.map((r) => r.bottom));
+            return {
+              text: (el.textContent ?? '').trim(),
+              lineHeightPx: Number.parseFloat(cs.lineHeight),
+              fontSizePx: Number.parseFloat(cs.fontSize),
+              height: Math.round(rect.height),
+              hasLabel: true,
+              deltaY: Math.abs(top - rect.top - (rect.bottom - bottom)),
+            };
+          });
+        });
+        return pillMetrics.length;
+      },
+      { timeout: 10_000, message: `Expected >= ${minPills} visible .waygate-pill on ${routeLabel}` },
+    )
+    .toBeGreaterThanOrEqual(minPills);
+  for (const metric of pillMetrics) {
+    expect(
+      metric.hasLabel,
+      `Pill "${metric.text}" on ${routeLabel} missing .waygate-pill-label* wrapper`,
+    ).toBe(true);
+    expect(
+      Math.abs(metric.lineHeightPx - metric.fontSizePx),
+      `Unexpected line-height (${metric.lineHeightPx}px vs ${metric.fontSizePx}px) for pill "${metric.text}" on ${routeLabel}`,
+    ).toBeLessThanOrEqual(0.5);
+    expect(
+      metric.height,
+      `Pill "${metric.text}" on ${routeLabel} unexpectedly tall (${metric.height}px)`,
+    ).toBeLessThanOrEqual(46);
+    expect(
+      metric.deltaY,
+      `Pill "${metric.text}" on ${routeLabel} off-center vertically (${metric.deltaY}px)`,
+    ).toBeLessThanOrEqual(2);
+  }
+}
+
 async function waitForNodeMetrics(api: ApiTestClient, nodeId: number): Promise<void> {
   await expect
     .poll(
@@ -952,6 +1035,172 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     await assertRightSideDrawer(page.getByRole('dialog'), viewportWidth, 'Subscription Delivery Drawer');
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toBeHidden();
+
+    assertNoErrors();
+  });
+
+  test('R3.10 Chains HOPS listing without ENTRY PORT or :Auto, detail port resolution, EN/RU, mobile, and pill alignment', async ({
+    api,
+    harness,
+    resetState,
+    page,
+  }) => {
+    await resetState();
+    const assertNoErrors = attachPageErrorGuards(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const xrayNode = await apiSeed.createNode(api, harness.agentAddr, {
+      name: 'us-xray-01',
+      public_domain: 'us-xray-01.example.com',
+      public_ipv4: '198.51.100.81',
+    });
+    const haproxyNode = await api.post<NodeDTO>(
+      '/api/v1/nodes',
+      buildHaproxyNodePayload(harness.secondaryAgentAddr, {
+        name: 'eu-ha-8443',
+        public_domain: 'eu-ha-8443.example.com',
+        public_ipv4: '198.51.100.82',
+        core_config: {
+          default_listen_port: 8443,
+          sni_routing_mode: 'auto',
+          tcpka: true,
+        },
+      }),
+    );
+
+    const chainAutoXray = await apiSeed.createChain(
+      api,
+      [{ hop_order: 0, kind: 'node', node_id: xrayNode.id }],
+      {
+        name: 'xray-default-chain',
+        label: 'Xray Auto Port',
+        egress_mode: 'direct',
+        entry_port: 0,
+        enabled: false,
+      },
+    );
+    const chainAutoHa = await apiSeed.createChain(
+      api,
+      [
+        { hop_order: 0, kind: 'node', node_id: haproxyNode.id },
+        { hop_order: 1, kind: 'node', node_id: xrayNode.id, transit_family: 'ipv4' },
+      ],
+      {
+        name: 'ha-custom-default-chain',
+        label: 'HAProxy Auto Port',
+        egress_mode: 'direct',
+        entry_port: 0,
+        enabled: true,
+      },
+    );
+    const chainCustom = await apiSeed.createChain(
+      api,
+      [{ hop_order: 0, kind: 'node', node_id: xrayNode.id }],
+      {
+        name: 'xray-explicit-10443',
+        label: 'Explicit 10443',
+        egress_mode: 'direct',
+        entry_port: 10443,
+        enabled: true,
+      },
+    );
+    const seedUser = await apiSeed.createUser(api, {
+      username: 'r38_ops',
+      display_name: 'R38 Ops',
+    });
+    await apiSeed.createSubscription(api, seedUser.id, {
+      name: 'r38-device',
+      chain_ids: [chainAutoHa.id],
+      status: 'active',
+    });
+
+    await injectSessionCookies(page, api);
+    await page.goto('/chains');
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
+
+    const table = page.getByRole('table');
+    await expect(table).toBeVisible();
+    await expect(table.getByRole('columnheader', { name: 'HOPS' })).toBeVisible();
+    await expect(table.getByRole('columnheader', { name: 'ENTRY PORT' })).toHaveCount(0);
+    await expect(page.locator('main')).not.toContainText(/:Auto\b/i);
+
+    const xrayRow = table.locator('tbody tr', { hasText: chainAutoXray.name });
+    await expect(xrayRow).toContainText('1 hop');
+    await expect(xrayRow).not.toContainText(':443');
+
+    const haRow = table.locator('tbody tr', { hasText: chainAutoHa.name });
+    await expect(haRow).toContainText('2 hops');
+    await expect(haRow).not.toContainText(':8443');
+
+    const customRow = table.locator('tbody tr', { hasText: chainCustom.name });
+    await expect(customRow).toContainText('1 hop');
+    await expect(customRow).not.toContainText(':10443');
+
+    // Verify pill typography, line-height, and vertical centering across /chains and audited routes
+    await assertVisiblePillsAligned(page, '/chains', 8);
+
+    // Verify Chain Detail canvas & header resolve HAProxy custom default listen port cleanly without :Auto
+    await haRow.click();
+    await expect(page).toHaveURL(new RegExp(`/chains/${chainAutoHa.id}$`));
+    const entryNode = page.getByTestId('canvas-entry-node');
+    await expect(entryNode).toContainText('Clients :8443');
+    await expect(entryNode).toContainText('(default)');
+    await expect(entryNode).toHaveAttribute('title', /\(8443;/);
+    await expect(page.locator('main')).not.toContainText(/:Auto\b/i);
+    await assertVisiblePillsAligned(page, `/chains/${chainAutoHa.id}`, 4);
+
+    // Verify explicit entry_port on Chain Detail without default tag
+    await page.goto(`/chains/${chainCustom.id}`);
+    const customEntryNode = page.getByTestId('canvas-entry-node');
+    await expect(customEntryNode).toContainText('Clients :10443');
+    await expect(customEntryNode).not.toContainText('(default)');
+    await expect(customEntryNode).toHaveAttribute('title', /port 10443/);
+
+    // Verify RU localization on /chains
+    await page.goto('/chains');
+    await page.getByRole('radio', { name: 'Русский' }).click();
+    await expect(page.getByRole('table').getByRole('columnheader', { name: 'ХОПЫ' })).toBeVisible();
+    await expect(page.getByRole('table').getByRole('columnheader', { name: 'ПОРТ ВХОДА' })).toHaveCount(0);
+    await expect(page.getByRole('table').locator('tbody tr', { hasText: chainAutoXray.name })).toContainText(
+      '1 хоп',
+    );
+    await page.getByRole('radio', { name: 'English' }).click();
+
+    // Verify mobile card layout at 390x844
+    await page.setViewportSize({ width: 390, height: 844 });
+    const mobileXrayCard = page.getByTestId(`chain-mobile-card-${chainAutoXray.id}`);
+    await expect(mobileXrayCard).toBeVisible();
+    await expect(mobileXrayCard).toContainText('1 hop');
+    await expect(mobileXrayCard).not.toContainText(/:Auto\b|:443/i);
+    const hasHorizontalOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+    );
+    expect(hasHorizontalOverflow).toBe(false);
+
+    // Verify HAProxy node with omitted default_listen_port falls back to :443 (default) on Chain Detail
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await api.patch<NodeDTO>(`/api/v1/nodes/${haproxyNode.id}`, {
+      core_config: { sni_routing_mode: 'auto', tcpka: true },
+    });
+    await page.goto(`/chains/${chainAutoHa.id}`);
+    await expect(page.getByTestId('canvas-entry-node')).toContainText('Clients :443');
+    await expect(page.getByTestId('canvas-entry-node')).toContainText('(default)');
+
+    // Verify visible .waygate-pill alignment across other primary routes (Overview, Nodes, Gateways, Users, Subscriptions, Alerts, Settings)
+    for (const [routePath, minCount] of [
+      ['/nodes', 4],
+      ['/gateways', 1],
+      ['/users', 2],
+      ['/subscriptions', 2],
+      ['/alerts', 4],
+      ['/settings', 4],
+      ['/', 2],
+    ] as const) {
+      await page.goto(routePath);
+      await assertVisiblePillsAligned(page, routePath, minCount);
+    }
 
     assertNoErrors();
   });

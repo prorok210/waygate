@@ -7,6 +7,7 @@ import {
   EmptyState,
   InlineAlertBanner,
   NavAdmins,
+  Pill,
   Plus,
   StatusBadge,
   SubHeaderStrip,
@@ -41,9 +42,9 @@ export function AdminsPage() {
               {row.username}
             </span>
             {isSelf ? (
-              <span className="type-meta rounded-full border border-accent-signal/40 bg-violet-tint px-2 py-0.5 text-accent-signal">
+              <Pill size="sm" className="border-accent-signal/40 bg-violet-tint text-accent-signal">
                 {t('admins.youBadge')}
-              </span>
+              </Pill>
             ) : null}
           </div>
         );
@@ -135,9 +136,9 @@ export function AdminsPage() {
               {row.username}
             </span>
             {isSelf ? (
-              <span className="type-meta rounded-full border border-accent-signal/40 bg-violet-tint px-2 py-0.5 text-accent-signal">
+              <Pill size="sm" className="border-accent-signal/40 bg-violet-tint text-accent-signal">
                 {t('admins.youBadge')}
-              </span>
+              </Pill>
             ) : null}
           </div>
           <StatusBadge

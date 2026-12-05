@@ -3,7 +3,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/api/client';
-import type { ChainDTO, SubscriptionDTO, UserDTO } from '@/api/types';
+import type { ChainDTO, NodeDTO, SubscriptionDTO, UserDTO } from '@/api/types';
 import { renderWithProviders } from '@/test/testUtils';
 import { subscriptionsApi } from '../api/subscriptions.queries';
 import { SubscriptionFormDrawer } from '../ui/SubscriptionFormDrawer';
@@ -239,5 +239,93 @@ describe('SubscriptionFormDrawer', () => {
     await waitFor(() => {
       expect(patchSpy).toHaveBeenCalledWith(5, { traffic_limit_bytes: 0 });
     });
+  });
+
+  it('resolves entry_port=0 to HAProxy default_listen_port and Xray 443 in the chain checklist', () => {
+    const haproxyNode = {
+      id: 91,
+      name: 'relay-ha-8443',
+      agent_addr: '10.250.0.91:9223',
+      behind_sni_mux: false,
+      exit_sni_mux: false,
+      client_transport: 'xhttp',
+      transit_transport: 'xhttp',
+      config_mode: 'managed',
+      core_type: 'haproxy',
+      core_config: { default_listen_port: 8443 },
+      cover_tls_port: 9443,
+      direct_port: 8443,
+      transit_port: 8444,
+      dns_provider_id: null,
+      dns_provider_meta: {},
+      ip_provider_id: null,
+      ip_provider_meta: {},
+      enabled: true,
+      host_label_base: '',
+      last_config_hash: '',
+      last_core_version: '',
+      last_xray_version: '',
+      last_error: '',
+      last_seen_at: null,
+      public_domain: '',
+      public_ipv4: '198.51.100.91',
+      public_ipv6: '',
+      publish_ipv6: false,
+      reality_dest: '',
+      reality_mode: 'self_steal',
+      reality_public_key: '',
+      reality_short_id: '',
+      reality_sni: '',
+      wg_ip: '10.250.0.91',
+      created_at: '2026-10-01T00:00:00Z',
+      updated_at: '2026-10-01T00:00:00Z',
+    } as NodeDTO;
+
+    const autoHaChain: ChainDTO = {
+      ...sampleChains[0]!,
+      id: 10,
+      name: 'ha-auto-chain',
+      entry_port: 0,
+      hops: [
+        {
+          id: 101,
+          hop_order: 0,
+          kind: 'node',
+          node_id: 91,
+          node_name: 'relay-ha-8443',
+          gateway_id: null,
+          gateway_name: '',
+          transit_family: 'ipv4',
+          transit_uuid: '',
+        },
+      ],
+    };
+
+    const autoXrayChain: ChainDTO = {
+      ...sampleChains[0]!,
+      id: 11,
+      name: 'xray-auto-chain',
+      entry_port: 0,
+      hops: [],
+    };
+
+    renderDrawer({
+      mode: 'create',
+      subscription: null,
+      chains: [autoHaChain, autoXrayChain, sampleChains[1]!],
+      nodes: [haproxyNode],
+    });
+
+    const haRow = screen.getByText('ha-auto-chain').closest('label')!;
+    expect(haRow).toHaveTextContent(':8443 (default)');
+    expect(haRow.textContent).not.toContain(':0');
+
+    const xrayRow = screen.getByText('xray-auto-chain').closest('label')!;
+    expect(xrayRow).toHaveTextContent(':443 (default)');
+    expect(xrayRow.textContent).not.toContain(':0');
+
+    const customRow = screen.getByText('us-direct').closest('label')!;
+    expect(customRow).toHaveTextContent(':8443');
+    expect(customRow.textContent).not.toContain('default');
   });
 });

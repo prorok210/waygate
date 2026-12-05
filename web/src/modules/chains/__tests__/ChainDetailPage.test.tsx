@@ -933,4 +933,21 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
     expect(noneOptRu?.disabled).toBe(true);
     expect(noneOptRu?.text).toContain('Сначала настройте ядро на ноде');
   });
+
+  it('displays resolved default entry port without :Auto on ChainDetailPage SubHeaderStrip and Canvas entry node', async () => {
+    const autoChain: ChainDTO = {
+      ...SAMPLE_CHAINS[0]!,
+      entry_port: 0,
+    };
+    vi.spyOn(chainsApi, 'get').mockResolvedValue(autoChain);
+
+    const { container } = renderChainDetail('/chains/1');
+    await screen.findByRole('heading', { name: 'eu-xhttp-relay' });
+
+    expect(container.textContent).not.toMatch(/:Auto\b/i);
+    expect(screen.getByText(/Entry :443 \(default\)/)).toBeInTheDocument();
+    const entryNode = screen.getByTestId('canvas-entry-node');
+    expect(entryNode).toHaveTextContent('Clients :443');
+    expect(entryNode).toHaveTextContent('default');
+  });
 });
