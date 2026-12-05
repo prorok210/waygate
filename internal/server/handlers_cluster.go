@@ -1865,6 +1865,9 @@ func validateNodeConnectionModeAndAddr(n *store.Node) error {
 	if n.ConnectionMode != store.NodeConnectionModeDirect && n.ConnectionMode != store.NodeConnectionModeReverse {
 		return errors.New("connection_mode must be 'direct' or 'reverse'")
 	}
+	if n.ConnectionMode == store.NodeConnectionModeReverse && strings.TrimSpace(n.AgentID) == "" {
+		return errors.New("reverse-tunnel nodes must be enrolled via join token")
+	}
 	if n.ConnectionMode == store.NodeConnectionModeDirect || strings.TrimSpace(n.AgentAddr) != "" {
 		canonAddr, err := validateAgentAddr(n.AgentAddr)
 		if err != nil {

@@ -16,6 +16,7 @@ import {
   type NodeAgentStatus,
   getMTLSCertBadgeSpec,
   getNodeAgentStatus,
+  getNodeAttentionMessage,
   getNodeCoreStatus,
   isReverseTunnelNode,
   nodeNeedsAttention,
@@ -313,7 +314,7 @@ export function NodeDetailHeader({
         <InlineAlertBanner
           severity="error"
           code={t('nodes.overview.nodeErrorTitle')}
-          message={(node.last_error ?? '').trim() || t('nodes.tunnel.disconnected')}
+          message={getNodeAttentionMessage(node, t('nodes.tunnel.disconnected'))}
         />
       ) : null}
     </div>

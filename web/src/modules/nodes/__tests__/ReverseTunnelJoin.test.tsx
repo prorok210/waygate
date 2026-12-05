@@ -8,6 +8,7 @@ import {
   NodeDetailHeader,
   NodesTable,
   getNodeAgentStatus,
+  getNodeAttentionMessage,
   getNodeHealthDisplay,
   nodeNeedsAttention,
   nodesApi,
@@ -254,7 +255,25 @@ describe('Reverse tunnel UI & onboarding', () => {
       <NodeDetailHeader detail={makeNodeDetail({ node: disconnectedNoErr })} />,
       { lang: 'ru' },
     );
-    render(ruHeaderWrapper);
+    const { unmount: unmountRuHeader } = render(ruHeaderWrapper);
     expect(screen.getByRole('alert')).toHaveTextContent('Туннель отключён');
+    unmountRuHeader();
+
+    // Direct node with whitespace-only last_error must NOT trigger attention or render "Tunnel Disconnected".
+    const directWhitespaceErr = makeNode({
+      id: 33,
+      name: 'direct-ws-err',
+      connection_mode: 'direct',
+      agent_addr: '10.250.0.33:9223',
+      last_seen_at: '2026-12-05T10:00:00Z',
+      last_error: '   ',
+    });
+    expect(nodeNeedsAttention(directWhitespaceErr)).toBe(false);
+    expect(getNodeAttentionMessage(directWhitespaceErr, 'Tunnel Disconnected')).toBe('');
+    const { wrapper: directHeaderWrapper } = renderWithProviders(
+      <NodeDetailHeader detail={makeNodeDetail({ node: directWhitespaceErr })} />,
+    );
+    render(directHeaderWrapper);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

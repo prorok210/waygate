@@ -23,6 +23,7 @@ import type { NodeCoreFilter, NodeEnabledFilter } from '../hooks/useNodesInvento
 import {
   type NodeAgentStatus,
   getNodeAgentStatus,
+  getNodeAttentionMessage,
   isNodeCoreConfigured,
   isReverseTunnelNode,
   nodeNeedsAttention,
@@ -130,7 +131,7 @@ export function NodesTable({
             />
             {nodeNeedsAttention(node) ? (
               <span className="type-mono-sm max-w-[240px] truncate rounded-sm border border-crit/30 bg-crit-tint px-1.5 py-0.5 text-crit">
-                {(node.last_error ?? '').trim() || t('nodes.tunnel.disconnected')}
+                {getNodeAttentionMessage(node, t('nodes.tunnel.disconnected'))}
               </span>
             ) : null}
           </div>
@@ -340,7 +341,7 @@ export function NodesTable({
                 role="status"
                 className="type-mono-sm rounded-sm border border-crit/35 bg-crit-tint px-2.5 py-1.5 break-words text-crit"
               >
-                {(node.last_error ?? '').trim() || t('nodes.tunnel.disconnected')}
+                {getNodeAttentionMessage(node, t('nodes.tunnel.disconnected'))}
               </div>
             ) : null}
           </div>

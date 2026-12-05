@@ -105,6 +105,20 @@ func TestCAFingerprintAndPinnedEnrollmentChain(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, pinned)
 
+	// Direct pinned verification succeeds for tunnel-only CN cert even when dialing by IP without IP SAN.
+	tunnelOnlyCK, err := IssueTunnelServerCert(ca, nil, nil)
+	require.NoError(t, err)
+	pinned, err = VerifyPinnedEnrollmentChain([][]byte{tunnelOnlyCK.Cert.Raw, ca.Cert.Raw}, "198.51.100.1", fp, time.Now().UTC())
+	require.NoError(t, err)
+	assert.True(t, pinned)
+
+	// A compromised legacy node cert signed by the same internal CA (neither serverName nor DefaultTunnelServerCN)
+	// MUST be rejected during pinned enrollment.
+	legacyNodeCK, err := IssueNodeCert(ca, "legacy-node-1", []netip.Addr{netip.MustParseAddr("198.51.100.5")}, nil)
+	require.NoError(t, err)
+	_, err = VerifyPinnedEnrollmentChain([][]byte{legacyNodeCK.Cert.Raw, ca.Cert.Raw}, "198.51.100.1", fp, time.Now().UTC())
+	require.ErrorIs(t, err, ErrUnauthorizedPeer)
+
 	// Wrong CA fingerprint fails closed.
 	_, err = VerifyPinnedEnrollmentChain([][]byte{srvCK.Cert.Raw, ca.Cert.Raw}, "tunnel.example.com", CertFingerprintSHA256(otherCA.Cert), time.Now().UTC())
 	require.ErrorIs(t, err, ErrUnauthorizedPeer)

@@ -367,7 +367,7 @@ func VerifyPinnedEnrollmentChainWithRoots(
 	leaf := certs[0]
 	pinnedCA, intermediates := splitPinnedCAAndIntermediates(certs, normFP)
 	if pinnedCA != nil {
-		if err := verifyLeafAgainstRoot(leaf, pinnedCA, intermediates, "", now); err != nil {
+		if err := verifyPinnedTunnelServerLeaf(leaf, pinnedCA, intermediates, serverName, now); err != nil {
 			return false, fmt.Errorf("%w: server certificate failed pinned CA verification", ErrUnauthorizedPeer)
 		}
 		return true, nil
@@ -409,6 +409,15 @@ func splitPinnedCAAndIntermediates(certs []*x509.Certificate, normFP string) (*x
 		pinnedCA = certs[0]
 	}
 	return pinnedCA, intermediates
+}
+
+func verifyPinnedTunnelServerLeaf(leaf, root *x509.Certificate, intermediates *x509.CertPool, serverName string, now time.Time) error {
+	if serverName != "" {
+		if err := verifyLeafAgainstRoot(leaf, root, intermediates, serverName, now); err == nil {
+			return nil
+		}
+	}
+	return verifyLeafAgainstRoot(leaf, root, intermediates, DefaultTunnelServerCN, now)
 }
 
 func verifyLeafAgainstRoot(leaf, root *x509.Certificate, intermediates *x509.CertPool, serverName string, now time.Time) error {

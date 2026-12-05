@@ -754,3 +754,47 @@ func TestExtractVerifiedAgentIdentityRejectsReservedControlPlaneCNs(t *testing.T
 	}
 	assert.Empty(t, reg.ListSessions(), "reserved DefaultTunnelServerCN cert must never register a tunnel session")
 }
+
+func TestServerShutdownRaceWithConcurrentWSSUpgrades(t *testing.T) {
+	ca, srvCK, agentCK := setupTunnelPKI(t)
+	agentSrv := newTestTunnelAgentServer(t)
+
+	for iter := range 10 {
+		reg := tunnel.NewRegistry(nil, nil)
+		addr, stopSrv, srvDone := startTunnelServer(t, ca, srvCK, reg, func(_ context.Context, _ string) (int64, error) {
+			return int64(200 + iter), nil
+		}, nil)
+
+		cliCtx, stopCli := context.WithCancel(context.Background())
+		var cliWG sync.WaitGroup
+		for range 4 {
+			cli, err := tunnel.NewClient(tunnel.ClientConfig{
+				ServerAddr: "wss://" + addr + "/agent/tunnel",
+				TLSProvider: func(serverName string) (*tls.Config, error) {
+					return pki.ClientTLSConfig(ca.CertPEM, agentCK.CertPEM, agentCK.KeyPEM, serverName)
+				},
+				KeepAliveInterval: 5 * time.Second,
+				InitialBackoff:    5 * time.Millisecond,
+			})
+			require.NoError(t, err)
+			cliWG.Add(1)
+			go func() {
+				defer cliWG.Done()
+				_ = cli.Run(cliCtx, agentSrv.ServeTunnel)
+			}()
+		}
+
+		// Cancel server right in the middle of concurrent WSS upgrade storms.
+		time.Sleep(time.Duration(5+iter*3) * time.Millisecond)
+		stopSrv()
+		select {
+		case <-srvDone:
+		case <-time.After(5 * time.Second):
+			stopCli()
+			t.Fatalf("iteration %d: tunnel server did not shut down cleanly", iter)
+		}
+		stopCli()
+		cliWG.Wait()
+		assert.Empty(t, reg.ListSessions())
+	}
+}

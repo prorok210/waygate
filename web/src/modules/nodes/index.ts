@@ -5,6 +5,7 @@ export {
   findBlockingChainsForNode,
   getMTLSCertBadgeSpec,
   getNodeAgentStatus,
+  getNodeAttentionMessage,
   getNodeCoreStatus,
   getNodeHealthDisplay,
   isNodeCoreConfigured,

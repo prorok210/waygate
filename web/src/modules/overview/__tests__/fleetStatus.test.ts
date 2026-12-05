@@ -226,6 +226,61 @@ describe('fleetStatus (C1 truth invariants)', () => {
     expect(agg.needsAttentionCount).toBe(1);
     expect(agg.attentionNodeNames).toEqual(['standby-err-05']);
   });
+
+  it('flags disconnected reverse-tunnel nodes as unreachable/needsAttention even when last_error is empty and treats connected reverse nodes as online', () => {
+    const revDisconnected = makeNode({
+      id: 20,
+      name: 'rev-offline-01',
+      connection_mode: 'reverse',
+      agent_addr: '',
+      core_type: 'none',
+      core_configured: false,
+      core_running: false,
+      last_seen_at: '2026-12-05T10:00:00Z',
+      last_error: '',
+      tunnel: { connected: false, transport: 'wss', uptime_sec: 0 },
+    });
+    const revPending = makeNode({
+      id: 21,
+      name: 'rev-pending-02',
+      connection_mode: 'reverse',
+      agent_addr: '',
+      core_type: 'none',
+      core_configured: false,
+      core_running: false,
+      last_seen_at: null,
+      last_error: '',
+      tunnel: { connected: false, uptime_sec: 0 },
+    });
+    const revConnected = makeNode({
+      id: 22,
+      name: 'rev-online-03',
+      connection_mode: 'reverse',
+      agent_addr: '',
+      core_type: 'none',
+      core_configured: false,
+      core_running: false,
+      last_seen_at: null,
+      last_error: '',
+      tunnel: { connected: true, transport: 'mtls', remote_addr: '198.51.100.22', uptime_sec: 120 },
+    });
+
+    const rows = buildSortedFleetRows([revConnected, revPending, revDisconnected], new Map());
+    expect(rows.map((r) => r.node.name)).toEqual(['rev-offline-01', 'rev-pending-02', 'rev-online-03']);
+
+    const [offlineRow, pendingRow, onlineRow] = rows;
+    expect(offlineRow?.healthState).toBe('unreachable');
+    expect(offlineRow?.needsAttention).toBe(true);
+    expect(offlineRow?.isHealthyOnline).toBe(false);
+
+    expect(pendingRow?.healthState).toBe('pending');
+    expect(pendingRow?.needsAttention).toBe(true);
+    expect(pendingRow?.isHealthyOnline).toBe(false);
+
+    expect(onlineRow?.healthState).toBe('up');
+    expect(onlineRow?.needsAttention).toBe(false);
+    expect(onlineRow?.isHealthyOnline).toBe(true);
+  });
 });
 
 describe('telemetrySeries', () => {

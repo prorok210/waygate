@@ -89,8 +89,9 @@ export function getNodeAgentStatus(node: NodeDTO): NodeAgentStatusDisplay {
   if (node.last_seen_at === null) {
     return { status: 'pending', tone: 'info', label: 'Pending' };
   }
-  if (node.last_error) {
-    const lower = node.last_error.toLowerCase();
+  const trimmedErr = (node.last_error ?? '').trim();
+  if (trimmedErr) {
+    const lower = trimmedErr.toLowerCase();
     if (OFFLINE_ERROR_FRAGMENTS.some((frag) => lower.includes(frag))) {
       return { status: 'offline', tone: 'crit', label: 'Offline' };
     }
@@ -156,8 +157,9 @@ export function getNodeHealthDisplay(node: NodeDTO, xrayUp?: boolean): NodeHealt
   if (isNodeCoreConfigured(node) && xrayUp === false) {
     return { status: 'unreachable', tone: 'crit', label: 'Unreachable' };
   }
-  if (node.last_error) {
-    const lower = node.last_error.toLowerCase();
+  const trimmedErr = (node.last_error ?? '').trim();
+  if (trimmedErr) {
+    const lower = trimmedErr.toLowerCase();
     if (lower.includes('timeout') || lower.includes('unreachable') || lower.includes('refused')) {
       return { status: 'unreachable', tone: 'crit', label: 'Unreachable' };
     }
@@ -171,7 +173,16 @@ export function nodeNeedsAttention(node: NodeDTO): boolean {
   if (isReverseTunnelNode(node) && !node.tunnel?.connected && node.last_seen_at !== null) {
     return true;
   }
-  return Boolean(node.last_error);
+  return Boolean((node.last_error ?? '').trim());
+}
+
+export function getNodeAttentionMessage(node: NodeDTO, tunnelDisconnectedLabel: string): string {
+  const trimmed = (node.last_error ?? '').trim();
+  if (trimmed) return trimmed;
+  if (isReverseTunnelNode(node) && !node.tunnel?.connected) {
+    return tunnelDisconnectedLabel;
+  }
+  return '';
 }
 
 export interface MTLSCertBadgeSpec {

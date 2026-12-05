@@ -87,6 +87,7 @@ type Server struct {
 	chanLn   *chanListener
 	listener net.Listener
 	cancel   context.CancelFunc
+	closing  bool
 	wg       sync.WaitGroup
 }
 
@@ -203,22 +204,29 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	s.chanLn = chanLn
 	s.httpSrv = httpSrv
 	s.cancel = cancel
+	s.closing = false
 	s.mu.Unlock()
 
-	s.wg.Add(1)
+	s.wg.Add(2)
 	go func() {
 		defer s.wg.Done()
 		_ = httpSrv.Serve(chanLn)
 	}()
 
 	go func() {
+		defer s.wg.Done()
 		<-runCtx.Done()
 		_ = ln.Close()
 		_ = chanLn.Close()
 		shutCtx, shutCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer shutCancel()
-		_ = httpSrv.Shutdown(shutCtx)
+		if err := httpSrv.Shutdown(shutCtx); err != nil {
+			_ = httpSrv.Close()
+		}
 		s.registry.CloseAll()
+		s.mu.Lock()
+		s.closing = true
+		s.mu.Unlock()
 	}()
 
 	var acceptErr error
@@ -367,20 +375,22 @@ func (s *Server) buildHTTPMux(runCtx context.Context) http.Handler {
 }
 
 func (s *Server) handleWebSocketTunnel(runCtx context.Context, w http.ResponseWriter, r *http.Request) {
-	// Register on s.wg BEFORE websocket.Accept hijacks the connection so Server.Serve
-	// drains active WSS tunnel sessions cleanly on shutdown.
-	s.wg.Add(1)
-	defer s.wg.Done()
-
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", http.MethodGet)
 		writeTunnelJSONError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
-	if runCtx.Err() != nil {
+	// Register on s.wg under s.mu BEFORE websocket.Accept hijacks the connection so
+	// Server.Serve drains active WSS tunnel sessions cleanly without racing s.wg.Wait().
+	s.mu.Lock()
+	if s.closing || runCtx.Err() != nil {
+		s.mu.Unlock()
 		writeTunnelJSONError(w, http.StatusServiceUnavailable, "tunnel_unavailable", "tunnel server is shutting down")
 		return
 	}
+	s.wg.Add(1)
+	s.mu.Unlock()
+	defer s.wg.Done()
 	snap := s.tlsSnap.Load()
 	if snap == nil {
 		writeTunnelJSONError(w, http.StatusServiceUnavailable, "tunnel_unavailable", "tunnel TLS credentials unavailable")

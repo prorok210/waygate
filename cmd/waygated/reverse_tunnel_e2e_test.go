@@ -403,6 +403,15 @@ func TestReverseTunnelPatchModeTransitionReloadPKIAndEnrollConflict(t *testing.T
 	})
 	defer func() { _ = badSwitch.Body.Close() }()
 	assert.Equal(t, http.StatusBadRequest, badSwitch.StatusCode)
+
+	// 7. Directly creating a reverse-mode node via POST /api/v1/nodes without enrollment MUST fail with 400.
+	badCreateRev := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/nodes", map[string]any{
+		"name":            "orphan-reverse-node",
+		"connection_mode": "reverse",
+		"core_type":       "none",
+	})
+	defer func() { _ = badCreateRev.Body.Close() }()
+	assert.Equal(t, http.StatusBadRequest, badCreateRev.StatusCode)
 }
 
 func createJoinTokenHelper(t *testing.T, hc *http.Client, csrf, baseURL, nodeName string) server.CreateNodeJoinTokenResponse {
