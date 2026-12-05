@@ -8,6 +8,7 @@ import type { ChainHopRole } from './chainDraft';
 import {
   findInterHopProbe,
   formatHopProbeFamily,
+  formatTransitFamilyLabel,
   type InlineProbeState,
   resolveEgressProbeState,
   resolveHopProbeState,
@@ -39,6 +40,7 @@ export interface EdgePillLabels {
   timeout: string;
   skipped: string;
   skippedFail: string;
+  privateOverlay: string;
 }
 
 export function getEdgePillView(
@@ -138,7 +140,8 @@ export function getEdgePillView(
 
   // Inter-hop edge: connects Hop (edgeIndex - 1) -> Hop (edgeIndex)
   const targetHop = hops[edgeIndex];
-  const family = targetHop?.transitFamily ?? 'ipv4';
+  const rawFamily = targetHop?.transitFamily ?? 'ipv4';
+  const family = formatTransitFamilyLabel(rawFamily, labels.privateOverlay);
   const hopProbe: ChainHopProbeResultDTO | undefined = findInterHopProbe(probeResult, edgeIndex);
   const hopState = resolveHopProbeState(probing, hopProbe);
 
@@ -198,7 +201,7 @@ export function getEdgePillView(
   }
 
   if (hopState === 'degraded') {
-    const famLabel = formatHopProbeFamily(family, hopProbe);
+    const famLabel = formatHopProbeFamily(rawFamily, hopProbe, labels.privateOverlay);
     return {
       label: `${famLabel} · ${hopProbe.rtt_ms} ms ⚠`,
       strokeColor: 'var(--color-warn)',

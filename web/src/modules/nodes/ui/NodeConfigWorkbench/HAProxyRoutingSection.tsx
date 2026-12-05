@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import type { ChainDTO, NodeDTO } from '@/api/types';
 import { FormField, Select, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { formatTransitFamilyLabel } from '@/modules/chains';
 import {
   computeActiveHAProxyRoutes,
   updateTopConfigField,
@@ -55,7 +56,11 @@ export function HAProxyActiveRoutesTable({ routes }: HAProxyActiveRoutesTablePro
                       <span translate="no" className="type-mono-sm text-series-teal">
                         {route.targetNodeName}
                       </span>
-                      <StatusBadge tone="info" label={route.transitFamily} size="sm" />
+                      <StatusBadge
+                        tone="info"
+                        label={formatTransitFamilyLabel(route.transitFamily, t('chains.transitPrivateShort'))}
+                        size="sm"
+                      />
                     </div>
                   </td>
                   <td className="px-3">

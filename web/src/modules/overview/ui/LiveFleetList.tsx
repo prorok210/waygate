@@ -129,7 +129,12 @@ export function LiveFleetList({
               node.agent_addr ||
               node.tunnel?.remote_addr ||
               '';
-            const subtitle = [displayIp, node.wg_ip ? `wg0 ${node.wg_ip}` : '', coreSubtitle]
+            const privateOverlayLabel = node.wg_ip ? `${t('nodes.header.wg0Label')} ${node.wg_ip}` : '';
+            const subtitle = [
+              displayIp && displayIp !== node.wg_ip ? displayIp : '',
+              privateOverlayLabel,
+              coreSubtitle,
+            ]
               .filter(Boolean)
               .join(' · ');
             const busyKind = busyActions[node.id] ?? null;

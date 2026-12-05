@@ -58,7 +58,8 @@ function CatalogNodeItem({ node, inUse, onInsert }: CatalogNodeItemProps) {
 
   const dotClass =
     unconfigured || !node.enabled ? 'bg-fg-muted' : (node.last_error ?? '').trim() ? 'bg-warn' : 'bg-ok';
-  const addr = node.wg_ip ? `wg0 ${node.wg_ip}` : node.public_ipv4 || node.public_domain || node.agent_addr;
+  const addr = node.wg_ip || node.public_ipv4 || node.public_domain || node.agent_addr;
+  const addrTitle = node.wg_ip ? `${t('nodes.addDrawer.wgIp')}: ${node.wg_ip}` : addr;
   const unconfiguredHint = t('chains.nodeCoreNotConfiguredHint');
 
   return (
@@ -118,7 +119,7 @@ function CatalogNodeItem({ node, inUse, onInsert }: CatalogNodeItemProps) {
               </>
             )}
           </span>
-          <span translate="no" className="mono truncate">
+          <span translate="no" title={addrTitle} className="mono truncate">
             · {addr}
           </span>
         </div>

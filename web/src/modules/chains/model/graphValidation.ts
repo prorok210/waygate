@@ -205,7 +205,7 @@ function validateHops(
       issues.push({
         hopIndex: i,
         severity: 'error',
-        message: `Hop ${i} (${node.name}): Node hop transit family must be ipv4, ipv6, ipv6_prefer, ipv4_prefer, or wg0.`,
+        message: `Hop ${i} (${node.name}): Node hop transit family must be ipv4, ipv6, ipv6_prefer, ipv4_prefer, or Private / Overlay (wg0).`,
       });
     }
 
@@ -214,7 +214,7 @@ function validateHops(
       issues.push({
         hopIndex: i,
         severity: 'error',
-        message: `Hop ${i} (${node.name}): wg0 transit cannot immediately follow a gateway hop.`,
+        message: `Hop ${i} (${node.name}): Private / Overlay transit cannot immediately follow a gateway hop.`,
       });
     }
 
@@ -270,7 +270,7 @@ function validateHops(
           issues.push({
             hopIndex: i,
             severity: 'error',
-            message: `Hop ${i} (${node.name}): wg0 transit requires wg_ip on ${node.name}.`,
+            message: `Hop ${i} (${node.name}): Private / Overlay transit requires a Private / Overlay IP on ${node.name}.`,
           });
         }
       }

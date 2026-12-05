@@ -8,7 +8,7 @@
 ![gitleaks](https://img.shields.io/badge/gitleaks-enabled-1f6feb)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Lightweight self-hosted management system for Xray and HAProxy proxy infrastructure: control plane (`waygated`), node agent (`waygate-agent`), and administrative web console (`web/`) for managing universal nodes, multi-hop routing chains (`1..16` hops over IPv4 / IPv6 / `wg0`), and external gateways (`external_gateways`) backed by SQLite (WAL).
+Lightweight self-hosted management system for Xray and HAProxy proxy infrastructure: control plane (`waygated`), node agent (`waygate-agent`), and administrative web console (`web/`) for managing universal nodes, multi-hop routing chains (`1..16` hops over IPv4 / IPv6 / Private & Overlay networks), and external gateways (`external_gateways`) backed by SQLite (WAL).
 
 ## Key Features
 
@@ -21,7 +21,7 @@ Lightweight self-hosted management system for Xray and HAProxy proxy infrastruct
 - **Unified operations console (EN / RU):**
   - cluster overview, CPU/RAM/network/disk telemetry, alert rules, and Telegram notifications/commands;
   - 1:N user-to-subscription model (user -> devices/subscriptions) with traffic quotas, reset schedules, and expiration dates;
-  - multi-format subscriptions (VLESS, Sing-box 1.12+, Clash/Mihomo, customizable HTML portal with QR, and JSON metadata), `xhttp` / `vision` transports, multi-hop chains (`1..16` hops over IPv4 / IPv6 / `wg0`), external gateways (`external_gateways` with probe -> attach), IP rotation (manual + Hetzner / Sprintbox + Cloudflare DNS + external VM/DNS plugins), admin management, DB backups, and audit logs.
+  - multi-format subscriptions (VLESS, Sing-box 1.12+, Clash/Mihomo, customizable HTML portal with QR, and JSON metadata), `xhttp` / `vision` transports, multi-hop chains (`1..16` hops over IPv4 / IPv6 / Private & Overlay IPs), external gateways (`external_gateways` with probe -> attach), IP rotation (manual + Hetzner / Sprintbox + Cloudflare DNS + external VM/DNS plugins), admin management, DB backups, and audit logs.
 
 ## CLI Reference
 
@@ -98,8 +98,8 @@ waygate-agent serve [--config <path>] [--listen <ip:port|:port>] [--role node] \
 
 ## Topologies & Transports
 
-- **Universal nodes & multi-hop chains (`1..16` hops):** any managed node can act as an entry, transit, or egress hop simultaneously across chains. Chains configure `entry_port`, `egress_mode` (`direct`, `gateway`, `blackhole`), optional `external_gateways`, and inter-node `transit_family` (`ipv4`, `ipv6`, `ipv6_prefer`, `ipv4_prefer`, `wg0` — with native fallback via HAProxy `backup` and Xray `balancer`/`fallbackTag` and honest `DEGRADED` status on primary failure). Nodes configure `public_domain`, `publish_ipv6`, `wg_ip`, and `behind_sni_mux` (`exit_sni_mux`). See [`docs/CHAINS_ARCHITECTURE.md`](docs/CHAINS_ARCHITECTURE.md).
-- **Client & inter-node transports (`client_transport`, `transit_transport`):** each node independently selects `client_transport` for client entry and `transit_transport` for public REALITY transit (`ipv4`/`ipv6`) — `xhttp` (VLESS + XHTTP + REALITY, default) or `vision` (VLESS + TCP + `xtls-rprx-vision` + REALITY). WireGuard (`wg0`) transit always uses `xhttp` without `flow`.
+- **Universal nodes & multi-hop chains (`1..16` hops):** any managed node can act as an entry, transit, or egress hop simultaneously across chains. Chains configure `entry_port`, `egress_mode` (`direct`, `gateway`, `blackhole`), optional `external_gateways`, and inter-node `transit_family` (`ipv4`, `ipv6`, `ipv6_prefer`, `ipv4_prefer`, or Private / Overlay via API value `wg0` — with native fallback via HAProxy `backup` and Xray `balancer`/`fallbackTag` and honest `DEGRADED` status on primary failure). Nodes configure `public_domain`, `publish_ipv6`, an optional Private / Overlay IP (`wg_ip` in the API/DB — works with WireGuard, AmneziaWG, Tailscale, ZeroTier, cloud VPCs, or any RFC 1918 / CGNAT / ULA address without requiring a `wg0` interface), and `behind_sni_mux` (`exit_sni_mux`). See [`docs/CHAINS_ARCHITECTURE.md`](docs/CHAINS_ARCHITECTURE.md).
+- **Client & inter-node transports (`client_transport`, `transit_transport`):** each node independently selects `client_transport` for client entry and `transit_transport` for public REALITY transit (`ipv4`/`ipv6`) — `xhttp` (VLESS + XHTTP + REALITY, default) or `vision` (VLESS + TCP + `xtls-rprx-vision` + REALITY). Private / Overlay transit (`transit_family: "wg0"`) always uses `xhttp` without `flow`.
 
 ## Configuration & Systemd Units
 

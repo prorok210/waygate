@@ -282,7 +282,9 @@ describe('graphValidation', () => {
     const wg0Res = analyzeChainDraft(wg0AfterGw, { nodes: allNodes, gateways: allGateways });
     expect(wg0Res.valid).toBe(false);
     expect(
-      wg0Res.issues.some((i) => i.message.includes('wg0 transit cannot immediately follow a gateway hop')),
+      wg0Res.issues.some((i) =>
+        i.message.includes('Private / Overlay transit cannot immediately follow a gateway hop'),
+      ),
     ).toBe(true);
   });
 

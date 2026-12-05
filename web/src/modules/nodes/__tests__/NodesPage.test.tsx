@@ -233,9 +233,15 @@ describe('NodesPage (S04)', () => {
     await user.click(await screen.findByRole('button', { name: /Add Node/i }));
 
     // Agent-first drawer must NOT expose core selector, Xray ports, or REALITY section
+    const addDialog = screen.getByRole('dialog');
     expect(screen.queryByRole('radiogroup', { name: /Core driver type/i })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Direct Port/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/REALITY SNI/i)).not.toBeInTheDocument();
+    expect(
+      within(addDialog).getByText(/Connect a waygate-agent host via reverse tunnel or direct mTLS/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/WireGuard mTLS/i)).not.toBeInTheDocument();
+    expect(within(addDialog).getByText(/WireGuard, AmneziaWG, Tailscale, cloud VPC/i)).toBeInTheDocument();
 
     await user.type(screen.getByLabelText(/Node Name/i), 'agent-eu-11');
 
@@ -274,7 +280,7 @@ describe('NodesPage (S04)', () => {
     // Empty fields auto-filled; pre-typed IPv4 preserved!
     expect(screen.getByLabelText(/Public IPv4/i)).toHaveValue('203.0.113.99');
     expect(screen.getByLabelText(/Public IPv6/i)).toHaveValue('2001:db8::11');
-    expect(screen.getByLabelText(/WireGuard IP \(wg0\)/i)).toHaveValue('10.250.0.11');
+    expect(screen.getByLabelText(/Private \/ Overlay IP/i)).toHaveValue('10.250.0.11');
 
     await selectRadixOption(user, screen.getByLabelText(/VM \/ IP Provider/i), '5');
     await user.type(screen.getByLabelText('IP Provider Metadata key'), 'api_token');

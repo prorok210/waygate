@@ -198,7 +198,7 @@ export function NodeDetailHeader({
             <span className="type-meta text-[0.6875rem] font-semibold tracking-wider text-fg-muted uppercase">
               {t('nodes.header.endpointsColumn')}
             </span>
-            <dl className="m-0 grid grid-cols-[2.75rem_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1">
+            <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1">
               <dt className="type-mono-sm text-fg-muted">{t('nodes.header.ipv4Label')}</dt>
               <dd className="m-0 min-w-0">
                 <span
@@ -244,7 +244,9 @@ export function NodeDetailHeader({
 
               {node.wg_ip ? (
                 <>
-                  <dt className="type-mono-sm text-fg-muted">{t('nodes.header.wg0Label')}</dt>
+                  <dt className="type-mono-sm text-fg-muted" title={t('nodes.addDrawer.wgIp')}>
+                    {t('nodes.header.wg0Label')}
+                  </dt>
                   <dd className="m-0 min-w-0">
                     <span
                       translate="no"

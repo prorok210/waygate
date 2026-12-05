@@ -302,7 +302,12 @@ export function AddNodeDrawer({ open, onOpenChange, onCreated }: AddNodeDrawerPr
             ) : null}
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <FormField id="add-node-wg-ip" label={t('nodes.addDrawer.wgIp')} optional>
+              <FormField
+                id="add-node-wg-ip"
+                label={t('nodes.addDrawer.wgIp')}
+                helperText={t('nodes.addDrawer.wgIpHelper')}
+                optional
+              >
                 <TextInput
                   id="add-node-wg-ip"
                   placeholder="10.250.0.11"

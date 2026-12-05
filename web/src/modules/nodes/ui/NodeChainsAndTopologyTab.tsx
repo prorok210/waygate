@@ -195,7 +195,11 @@ export function NodeChainsAndTopologyTab({ node, chains, onOpenCoreTab }: NodeCh
               onChange={(e) => fields.setPublicIpv6(e.target.value)}
             />
           </FormField>
-          <FormField id="topo-wg" label={t('nodes.addDrawer.wgIp')}>
+          <FormField
+            id="topo-wg"
+            label={t('nodes.addDrawer.wgIp')}
+            helperText={t('nodes.addDrawer.wgIpHelper')}
+          >
             <TextInput
               id="topo-wg"
               monospace

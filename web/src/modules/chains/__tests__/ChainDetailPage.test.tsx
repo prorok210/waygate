@@ -355,10 +355,12 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
     expect(document.querySelector('#hop-target-0')).toHaveAttribute('data-value', '2');
     expect(document.querySelector('#hop-target-1')).toHaveAttribute('data-value', '3');
 
-    // Inline transit family custom Select updates Hop 1 transit to wg0
+    // Inline transit family custom Select updates Hop 1 transit to Private / Overlay (API value: wg0)
     const transitSelect = document.querySelector('#hop-transit-1') as HTMLElement;
     await selectRadixOption(user, transitSelect, 'wg0');
     expect(transitSelect).toHaveAttribute('data-value', 'wg0');
+    expect(transitSelect).toHaveTextContent('Private / Overlay');
+    expect(screen.getByRole('button', { name: 'Private IP' })).toBeInTheDocument();
 
     // Drag gateway from Resource Catalog onto Slot 0 -> marked invalid and rejected
     fireEvent.change(screen.getByLabelText('Search resource catalog'), { target: { value: '' } });

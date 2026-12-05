@@ -42,7 +42,7 @@ export const nodesEn = {
   deleteNode: 'Delete Node',
   emptyTitle: 'No cluster nodes registered',
   emptyDescription:
-    'Register your first node agent over WireGuard mTLS, inspect host telemetry, and activate a proxy core.',
+    'Register your first node agent via reverse tunnel or direct mTLS, inspect host telemetry, and activate a proxy core.',
   filteredEmptyTitle: 'No matching nodes',
   filteredEmptyDescription: 'Adjust your search query or status filter to view registered nodes.',
   health: {
@@ -84,7 +84,7 @@ export const nodesEn = {
     transportColumn: 'Transport / Mode',
     ipv4Label: 'IPv4',
     ipv6Label: 'IPv6',
-    wg0Label: 'wg0',
+    wg0Label: 'Private',
     mtlsLabel: 'mTLS',
     ipv6Published: 'published',
     ipv6Transit: 'transit',
@@ -166,7 +166,8 @@ export const nodesEn = {
   },
   addDrawer: {
     title: 'Add Cluster Node',
-    subtitle: 'Connect a waygate-agent host over WireGuard mTLS; configure a proxy core afterwards',
+    subtitle:
+      'Connect a waygate-agent host via reverse tunnel or direct mTLS; configure a proxy core afterwards',
     createNode: 'Create Node',
     sectionIdentity: 'Node Identity',
     sectionCoreIdentity: 'Core Driver & Identity',
@@ -189,7 +190,8 @@ export const nodesEn = {
     probeAutoFilled: 'Auto-filled empty fields: {{fields}}',
     probeAutoFillPreserved: 'Existing address fields were preserved.',
     probeFailedFallback: 'Failed to reach node agent.',
-    wgIp: 'WireGuard IP (wg0)',
+    wgIp: 'Private / Overlay IP',
+    wgIpHelper: 'WireGuard, AmneziaWG, Tailscale, cloud VPC, or any RFC 1918 / CGNAT / ULA address',
     publicHostname: 'Public Hostname',
     publicIpv4: 'Public IPv4',
     publicIpv6: 'Public IPv6',
@@ -308,7 +310,7 @@ export const nodesEn = {
     retryHostInfo: 'Retry Host Info',
     refreshHostInfo: 'Refresh Host Info',
     degradedNotice:
-      'Live host diagnostics require an active WireGuard mTLS connection to the node agent. Other control-plane tabs (Overview, Core, Chains, and IP & Providers) remain available.',
+      'Live host diagnostics require an active mTLS connection to the node agent. Other control-plane tabs (Overview, Core, Chains, and IP & Providers) remain available.',
     hostnameOs: 'Hostname & OS',
     kernelTcp: 'Kernel & TCP',
     ccPrefix: 'CC: {{cc}}',
