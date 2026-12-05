@@ -29,7 +29,11 @@ export function OverviewKpiGrid({ aggregates, traffic, subscriptions, alerts }: 
   const activeSubPct =
     subscriptions.total > 0 ? Math.round((subscriptions.active / subscriptions.total) * 100) : 0;
   const onlineNodePct =
-    aggregates.enabledCount > 0 ? Math.round((aggregates.onlineCount / aggregates.enabledCount) * 100) : 0;
+    aggregates.enabledCount > 0
+      ? aggregates.onlineCount < aggregates.enabledCount
+        ? Math.min(99, Math.round((aggregates.onlineCount / aggregates.enabledCount) * 100))
+        : 100
+      : 0;
   const reportingNodePct =
     aggregates.enabledCount > 0
       ? Math.round((aggregates.reportingNodesCount / aggregates.enabledCount) * 100)
@@ -41,9 +45,9 @@ export function OverviewKpiGrid({ aggregates, traffic, subscriptions, alerts }: 
       : {
           label: t('overview.kpiOnlinePct', { pct: onlineNodePct }),
           tone:
-            onlineNodePct === 100
+            aggregates.onlineCount === aggregates.enabledCount
               ? ('ok' as const)
-              : onlineNodePct > 0
+              : aggregates.onlineCount > 0
                 ? ('warn' as const)
                 : ('crit' as const),
         };

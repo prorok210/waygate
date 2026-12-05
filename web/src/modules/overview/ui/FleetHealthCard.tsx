@@ -70,7 +70,7 @@ export function FleetHealthCard({
   ].filter((slice) => slice.value > 0);
 
   const isEmpty = aggregates.totalNodes === 0;
-  const hasIssue = aggregates.needsAttentionCount > 0 || unmutedFiringAlerts > 0;
+  const hasIssue = !isEmpty && (aggregates.needsAttentionCount > 0 || unmutedFiringAlerts > 0);
 
   // C1: never display "All monitored services operating normally" while any node needs attention or alert fires
   const statusSubtitle = isEmpty

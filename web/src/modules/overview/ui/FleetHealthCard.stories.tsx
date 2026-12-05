@@ -103,7 +103,7 @@ export const EmptyFleet = meta.story({
       reportingNodesCount: 0,
       totalRxBps: 0,
       totalTxBps: 0,
-      totalThroughput: { value: '0', unit: 'bps', formatted: '0 bps', numericMbps: 0 },
+      totalThroughput: { value: '0.0', unit: 'Mbps', formatted: '0.0 Mbps', numericMbps: 0 },
       attentionNodeNames: [],
     },
     gatewaysCount: 0,

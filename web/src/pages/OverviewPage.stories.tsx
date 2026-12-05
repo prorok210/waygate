@@ -53,7 +53,6 @@ export const EmptyCluster = meta.story({
       http.get('/api/v1/alerts/mutes', () => HttpResponse.json({ items: [] })),
       http.get('/api/v1/subscriptions', () => HttpResponse.json({ items: [] })),
       http.get('/api/v1/audit', () => HttpResponse.json({ items: [] })),
-      ...handlers,
     );
   },
   play: async ({ canvas }) => {
@@ -69,7 +68,6 @@ export const FetchError = meta.story({
       http.get('/api/v1/metrics/summary', () =>
         HttpResponse.json({ code: 'internal_error', error: 'Database read failed' }, { status: 500 }),
       ),
-      ...handlers,
     );
   },
   play: async ({ canvas }) => {

@@ -17,6 +17,7 @@ import type {
 import { ToastProvider } from '@/common/ui';
 import { I18nProvider } from '@/i18n';
 import { SSEProvider } from '@/modules/live';
+import { FleetHealthCard, OverviewKpiGrid } from '@/modules/overview';
 import { OverviewPage } from '@/pages/OverviewPage';
 import { TestMemoryRouter } from '@/test/TestMemoryRouter';
 import { selectRadixOption } from '@/test/testUtils';
@@ -1215,5 +1216,95 @@ describe('OverviewPage (S03)', () => {
     expect(within(fleetHealth).queryByText('Degraded')).not.toBeInTheDocument();
     expect(within(fleetHealth).getByRole('link', { name: /External Gateways/i })).toBeInTheDocument();
     expect(within(fleetHealth).getByText('2 separate')).toBeInTheDocument();
+  });
+
+  it('caps onlineNodePct at 99% with warn tone when 199/200 enabled nodes are online', () => {
+    render(
+      <I18nProvider initialLang="en">
+        <TestMemoryRouter>
+          <OverviewKpiGrid
+            aggregates={{
+              totalNodes: 200,
+              enabledCount: 200,
+              disabledCount: 0,
+              onlineCount: 199,
+              degradedCount: 1,
+              unreachableCount: 0,
+              pendingCount: 0,
+              needsAttentionCount: 1,
+              reportingNodesCount: 199,
+              totalRxBps: 0,
+              totalTxBps: 0,
+              totalThroughput: { value: '0.0', unit: 'Mbps', formatted: '0.0 Mbps', numericMbps: 0 },
+              attentionNodeNames: ['node-200'],
+            }}
+            traffic={{
+              totalUsedBytes: 0,
+              activeUsedBytes: 0,
+              inactiveUsedBytes: 0,
+              totalCount: 0,
+              usedValue: '0',
+              usedUnit: 'B',
+              usedFormatted: '0 B',
+              activeUsedFormatted: '0 B',
+              inactiveUsedFormatted: '0 B',
+            }}
+            subscriptions={{
+              total: 0,
+              active: 0,
+              limited: 0,
+              expiredOrDisabled: 0,
+              activeUsers: 0,
+              totalUsers: 0,
+            }}
+            alerts={{
+              unmutedFiringCount: 0,
+              critical: 0,
+              warning: 0,
+              resolvedCount: 0,
+            }}
+          />
+        </TestMemoryRouter>
+      </I18nProvider>,
+    );
+
+    const activeNodesCard = screen.getByText('Active Nodes').closest('a') as HTMLElement;
+    const badge = within(activeNodesCard).getByText('99% online');
+    expect(badge).toBeInTheDocument();
+    expect(badge.className).toContain('text-warn');
+    expect(within(activeNodesCard).queryByText('100% online')).not.toBeInTheDocument();
+  });
+
+  it('keeps neutral border and muted subtitle on empty FleetHealthCard even with unmuted alerts', () => {
+    render(
+      <I18nProvider initialLang="en">
+        <TestMemoryRouter>
+          <FleetHealthCard
+            aggregates={{
+              totalNodes: 0,
+              enabledCount: 0,
+              disabledCount: 0,
+              onlineCount: 0,
+              degradedCount: 0,
+              unreachableCount: 0,
+              pendingCount: 0,
+              needsAttentionCount: 0,
+              reportingNodesCount: 0,
+              totalRxBps: 0,
+              totalTxBps: 0,
+              totalThroughput: { value: '0.0', unit: 'Mbps', formatted: '0.0 Mbps', numericMbps: 0 },
+              attentionNodeNames: [],
+            }}
+            gatewaysCount={0}
+            unmutedFiringAlerts={2}
+          />
+        </TestMemoryRouter>
+      </I18nProvider>,
+    );
+
+    const card = screen.getByRole('region', { name: 'Fleet Distribution' });
+    expect(card.className).toContain('border-line-hairline');
+    expect(card.className).not.toContain('border-crit');
+    expect(within(card).getByText('No nodes registered yet')).toBeInTheDocument();
   });
 });

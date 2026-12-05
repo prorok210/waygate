@@ -199,18 +199,18 @@ export function KPICard({
   }
 
   return (
-    <div data-active={inChart ? 'true' : undefined} className={cn(surfaceClasses, className)}>
+    <div data-active={inChart ? 'true' : undefined} className={cn(surfaceClasses, 'h-full', className)}>
       {onSelectChart ? (
         <button
           type="button"
           aria-pressed={inChart}
           onClick={onSelectChart}
-          className="block w-full rounded-lg p-4 text-left"
+          className="block h-full w-full rounded-lg p-4 text-left"
         >
           {cardSurface}
         </button>
       ) : (
-        <div className="p-4">{cardSurface}</div>
+        <div className="h-full p-4">{cardSurface}</div>
       )}
 
       {showDrillButton ? (
