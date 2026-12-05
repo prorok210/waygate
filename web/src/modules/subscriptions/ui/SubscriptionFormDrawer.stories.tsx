@@ -17,7 +17,10 @@ const HAPROXY_CUSTOM_DEFAULT_NODE: NodeDTO = {
 
 const STORY_CHAINS: ChainDTO[] = [
   MOCK_CHAINS[0]!,
-  MOCK_CHAINS[2]!,
+  {
+    ...MOCK_CHAINS[2]!,
+    entry_port: 0,
+  },
   {
     ...MOCK_CHAINS[0]!,
     id: 4,
