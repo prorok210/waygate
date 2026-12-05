@@ -34,10 +34,9 @@ export const subscriptionsEn = {
     onlineIps: 'Online IPs',
     actions: 'Actions',
   },
-  chainCountOne: '1 chain',
-  chainCountMany: '{{count}} chains',
   chainCountZero: '0 chains',
-  boundChainsHeading: 'Bound Chains',
+  chainsMore: '+{{count}} more',
+  moreChainsHeading: 'More Chains',
   statuses: {
     all: 'All',
     active: 'Active',

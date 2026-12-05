@@ -38,10 +38,9 @@ export const subscriptionsRu = {
     onlineIps: 'IP онлайн',
     actions: 'Действия',
   },
-  chainCountOne: '1 цепочка',
-  chainCountMany: 'Цепочек: {{count}}',
   chainCountZero: '0 цепочек',
-  boundChainsHeading: 'Привязанные цепочки',
+  chainsMore: '+ещё {{count}}',
+  moreChainsHeading: 'Ещё цепочки',
   statuses: {
     all: 'Все',
     active: 'Активна',

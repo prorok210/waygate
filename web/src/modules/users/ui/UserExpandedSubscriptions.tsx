@@ -104,7 +104,7 @@ export function UserExpandedSubscriptions({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <SubscriptionChainsBadge chains={sub.chains} />
+              <SubscriptionChainsBadge chains={sub.chains} className="flex-row flex-wrap items-center" />
               {sub.expire_at ? (
                 <span className="type-mono-sm whitespace-nowrap text-fg-secondary">
                   {t('subscriptions.deliveryDrawer.expLabel', {
