@@ -1,5 +1,5 @@
 import { cn } from '@/common/cn';
-import { HoverPopover } from '@/common/ui';
+import { HoverPopover, Pill, PillLabel } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { UserIpActivityEntry } from '../model/ipActivity';
 import { UserIpActivityEntryItem } from './UserIpActivityEntryItem';
@@ -33,23 +33,26 @@ export function UserIpActivityCell({ entries, className }: UserIpActivityCellPro
             className="group/ip waygate-touch-target inline-flex max-w-full cursor-pointer flex-wrap items-center gap-1.5 rounded-full text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
           >
             <span className="sr-only">{t('users.columns.ipActivity')}: </span>
-            <span
+            <Pill
+              size="md"
+              truncate
               data-testid="user-ip-activity-primary"
-              className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-series-teal/30 bg-teal-tint px-2.5 py-0.5 whitespace-nowrap transition-[border-color,background-color] duration-150 ease-out group-hover/ip:border-series-teal/60"
+              icon={<span className="size-1.5 rounded-full bg-series-teal" />}
+              className="border-series-teal/30 bg-teal-tint px-2.5 text-series-teal transition-[border-color,background-color] duration-150 ease-out group-hover/ip:border-series-teal/60"
             >
-              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-series-teal" />
-              <span translate="no" className="type-mono-sm max-w-[190px] truncate text-series-teal">
+              <PillLabel translate="no" truncate className="mono max-w-[190px]">
                 {first.ip}
-              </span>
-            </span>
+              </PillLabel>
+            </Pill>
 
             {remaining.length > 0 ? (
-              <span
+              <Pill
+                size="md"
                 data-testid="user-ip-activity-more"
-                className="type-mono-sm inline-flex items-center rounded-full border border-line-hairline bg-input px-2 py-0.5 whitespace-nowrap text-fg-secondary transition-[border-color,color] duration-150 ease-out group-hover/ip:border-line-control group-hover/ip:text-fg"
+                className="mono border-line-hairline bg-input px-2 text-fg-secondary transition-[border-color,color] duration-150 ease-out group-hover/ip:border-line-control group-hover/ip:text-fg"
               >
                 {t('users.ipActivityMore', { count: remaining.length })}
-              </span>
+              </Pill>
             ) : null}
           </button>
         }

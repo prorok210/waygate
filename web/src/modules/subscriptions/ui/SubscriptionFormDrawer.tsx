@@ -1,5 +1,7 @@
+import { useMemo } from 'react';
 import type {
   ChainDTO,
+  NodeDTO,
   SubscriptionDTO,
   SubscriptionStatus,
   TrafficResetStrategy,
@@ -7,6 +9,7 @@ import type {
 } from '@/api/types';
 import { Button, Dialog, FormField, InlineAlertBanner, Select, TextInput, Textarea } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { formatChainEntryPortSummary, resolveChainEntryPort } from '@/modules/chains';
 import { useSubscriptionForm } from '../hooks/useSubscriptionForm';
 import { formatBytesCompact } from '../model/formatters';
 
@@ -18,6 +21,7 @@ export interface SubscriptionFormDrawerProps {
   defaultUserId?: number;
   users?: readonly UserDTO[];
   chains?: readonly ChainDTO[];
+  nodes?: readonly NodeDTO[];
   chainsLoading?: boolean;
   onSuccess?: (sub: SubscriptionDTO) => void;
 }
@@ -28,6 +32,7 @@ interface SubscriptionFormBodyProps {
   defaultUserId?: number;
   users: readonly UserDTO[];
   chains: readonly ChainDTO[];
+  nodes: readonly NodeDTO[];
   chainsLoading: boolean;
   onClose: () => void;
   onSuccess?: (sub: SubscriptionDTO) => void;
@@ -44,11 +49,13 @@ function SubscriptionFormBody({
   defaultUserId,
   users,
   chains,
+  nodes,
   chainsLoading,
   onClose,
   onSuccess,
 }: SubscriptionFormBodyProps) {
   const { t } = useI18n();
+  const nodesById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   const {
     form,
     initialStatus,
@@ -331,6 +338,14 @@ function SubscriptionFormBody({
             <div className="flex max-h-40 flex-col gap-1.5 overflow-y-auto">
               {chains.map((chain) => {
                 const checked = selectedChainIds.includes(chain.id);
+                const entryPortLabel = formatChainEntryPortSummary(
+                  resolveChainEntryPort({
+                    entryPort: chain.entry_port,
+                    hops: chain.hops,
+                    nodesById,
+                  }),
+                  t('chains.entryPortDefaultTag'),
+                );
                 return (
                   <label
                     key={chain.id}
@@ -350,7 +365,7 @@ function SubscriptionFormBody({
                         <span className="type-meta truncate text-fg-muted">· {chain.label}</span>
                       ) : null}
                     </span>
-                    <span className="type-mono-sm shrink-0 text-fg-muted">:{chain.entry_port}</span>
+                    <span className="type-mono-sm shrink-0 text-fg-muted">{entryPortLabel}</span>
                   </label>
                 );
               })}
@@ -394,6 +409,7 @@ export function SubscriptionFormDrawer({
   defaultUserId,
   users = [],
   chains = [],
+  nodes = [],
   chainsLoading = false,
   onSuccess,
 }: SubscriptionFormDrawerProps) {
@@ -407,6 +423,7 @@ export function SubscriptionFormDrawer({
       defaultUserId={defaultUserId}
       users={users}
       chains={chains}
+      nodes={nodes}
       chainsLoading={chainsLoading}
       onClose={() => onOpenChange(false)}
       onSuccess={onSuccess}

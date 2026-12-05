@@ -6,6 +6,7 @@ import {
   DataTable,
   EmptyState,
   NavProviders,
+  PillLabel,
   Plus,
   Rollback,
   StatusBadge,
@@ -259,13 +260,13 @@ export function ProvidersTable({
                   aria-pressed={active}
                   onClick={() => onCategoryFilterChange(pill.id)}
                   className={cn(
-                    'waygate-touch-target h-7 rounded-full border px-3 text-[0.75rem] font-medium whitespace-nowrap transition-[background-color,color,border-color] duration-150 ease-out',
+                    'waygate-touch-target waygate-pill inline-flex h-7 items-center justify-center rounded-full border px-3 text-[0.75rem] leading-none font-medium whitespace-nowrap transition-[background-color,color,border-color] duration-150 ease-out',
                     active
                       ? 'waygate-pill-active border-accent-signal/35 text-fg'
                       : 'border-transparent text-fg-secondary hover:text-fg',
                   )}
                 >
-                  {pill.label}
+                  <PillLabel>{pill.label}</PillLabel>
                 </button>
               );
             })}

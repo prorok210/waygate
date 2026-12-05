@@ -6,6 +6,7 @@ import {
   Button,
   DataTable,
   EmptyState,
+  PillLabel,
   Plus,
   StatusBadge,
   StatusMuted,
@@ -113,9 +114,9 @@ export function AlertMutesTab({
         <Link
           to="/audit"
           search={{ target_kind: 'alert_mute' }}
-          className="waygate-touch-target inline-flex h-8 items-center gap-1 rounded-full border border-info/40 bg-elevated px-3 text-[0.75rem] font-medium text-info transition-[border-color,color] duration-150 ease-out hover:border-accent-signal hover:text-fg"
+          className="waygate-touch-target waygate-pill inline-flex h-8 items-center gap-1 rounded-full border border-info/40 bg-elevated px-3 text-[0.75rem] leading-none font-medium text-info transition-[border-color,color] duration-150 ease-out hover:border-accent-signal hover:text-fg"
         >
-          <span>{t('alerts.mutes.openAuditLog')}</span>
+          <PillLabel>{t('alerts.mutes.openAuditLog')}</PillLabel>
           <ArrowUpRight size={13} aria-hidden="true" />
         </Link>
       </div>

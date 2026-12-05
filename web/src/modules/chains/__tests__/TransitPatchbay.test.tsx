@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ChainDTO, ChainProbeResultDTO } from '@/api/types';
 import { renderWithProviders } from '@/test/testUtils';
 import { ChainInlineEdge, ChainInlineProbeBar } from '../ui/ChainInlineProbe';
+import { HopCapsule } from '../ui/HopCapsule';
 import { TransitPatchbay } from '../ui/TransitPatchbay';
 import { SAMPLE_GATEWAYS, SAMPLE_NODES } from './fixtures';
 
@@ -322,5 +323,77 @@ describe('TransitPatchbay & ChainInlineProbe', () => {
     } finally {
       window.matchMedia = originalMatchMedia;
     }
+  });
+
+  it('displays resolved default entry port instead of :Auto / :auto in TransitPatchbay and HopCapsule', () => {
+    const haNodes = [
+      {
+        ...SAMPLE_NODES[0]!,
+        core_config: { default_listen_port: 8443, sni_routing_mode: 'auto' },
+      },
+      SAMPLE_NODES[1]!,
+    ];
+    const autoChain: ChainDTO = {
+      ...THREE_HOP_CHAIN,
+      entry_port: 0,
+    };
+
+    const { container } = renderWithProviders(
+      <TransitPatchbay chain={autoChain} nodes={haNodes} gateways={SAMPLE_GATEWAYS} modeOverride="desktop" />,
+    );
+
+    expect(container.textContent).not.toMatch(/:auto/i);
+    expect(screen.getByTestId('transit-patchbay')).toHaveTextContent('Clients :8443');
+    expect(screen.getByTestId('transit-patchbay')).toHaveTextContent('default');
+    expect(screen.getByTestId('transit-patchbay')).toHaveTextContent('Entry :8443 (default)');
+    expect(screen.getByTestId('hop-capsule-0')).toHaveTextContent('haproxy · :8443 (default)');
+
+    renderWithProviders(
+      <div>
+        <HopCapsule
+          hopIndex={0}
+          kind="node"
+          role="entry_relay"
+          name="ha-01"
+          coreOrProtocol="haproxy"
+          port={0}
+          address="192.0.2.10"
+        />
+        <HopCapsule
+          hopIndex={1}
+          kind="gateway"
+          role="egress"
+          name="gw-01"
+          coreOrProtocol="gateway"
+          port={null}
+          address="203.0.113.1"
+        />
+      </div>,
+    );
+
+    expect(screen.getByText('haproxy · :443 (default)')).toBeInTheDocument();
+    expect(screen.getByText('gateway')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/:auto/i);
+  });
+
+  it('omits port on unresolved downstream node hops instead of inheriting Hop 0 entry port', () => {
+    const chainWithMissingMiddleHop: ChainDTO = {
+      ...THREE_HOP_CHAIN,
+      entry_port: 9443,
+    };
+    const partialNodes = [SAMPLE_NODES[0]!];
+
+    renderWithProviders(
+      <TransitPatchbay
+        chain={chainWithMissingMiddleHop}
+        nodes={partialNodes}
+        gateways={SAMPLE_GATEWAYS}
+        modeOverride="desktop"
+      />,
+    );
+
+    expect(screen.getByTestId('hop-capsule-0')).toHaveTextContent(':9443');
+    expect(screen.getByTestId('hop-capsule-1')).toHaveTextContent('xray');
+    expect(screen.getByTestId('hop-capsule-1')).not.toHaveTextContent(':9443');
   });
 });

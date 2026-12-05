@@ -1,3 +1,4 @@
+import { expect } from 'storybook/test';
 import preview from '../../../.storybook/preview';
 import { StatusBadge, type StatusVariant } from './index';
 
@@ -35,13 +36,45 @@ export const AllStates = meta.story({
   ),
 });
 
-export const Compact = meta.story({
+export const CompactAndLowercaseCores = meta.story({
   render: () => (
     <div className="flex flex-wrap items-center gap-2">
       <StatusBadge variant="xray" size="sm" />
       <StatusBadge variant="haproxy" size="sm" />
+      <StatusBadge variant="info" label="gateway" size="sm" />
+      <StatusBadge variant="up" label="template" size="sm" />
       <StatusBadge variant="up" size="sm" />
       <StatusBadge variant="degraded" size="sm" />
+      <StatusBadge variant="disabled" size="sm" />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const badges = Array.from(canvasElement.querySelectorAll('.waygate-pill'));
+    await expect(badges.length).toBe(7);
+    for (const badge of badges) {
+      await expect(getComputedStyle(badge).lineHeight).toBe('12px');
+    }
+  },
+});
+
+export const EdgeCasesAndLongLabels = meta.story({
+  render: () => (
+    <div className="flex max-w-[260px] flex-wrap items-center gap-2">
+      <StatusBadge variant="up" label="Включена" />
+      <StatusBadge variant="disabled" label="Отключена" />
+      <StatusBadge variant="degraded" label="xhttp · vision" />
+      <StatusBadge variant="critical" label="Very Long Diagnostic Badge Status Text Without Wrapping" />
+    </div>
+  ),
+});
+
+export const RussianLocale = meta.story({
+  globals: { locale: 'ru' },
+  render: () => (
+    <div className="flex flex-wrap items-center gap-2">
+      {SHOWCASE_VARIANTS.map((variant) => (
+        <StatusBadge key={variant} variant={variant} />
+      ))}
     </div>
   ),
 });

@@ -1615,10 +1615,12 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.locator('#chain-entry-port-input').fill('2443');
       await page.getByRole('button', { name: 'Save & Apply' }).click();
       await expect(page.getByText(`Chain "${chain.name}" updated`)).toBeVisible();
+      await expect(page.getByTestId('canvas-entry-node')).toContainText('Clients :2443');
 
       await page.locator('nav[aria-label="Breadcrumb"]').getByRole('link', { name: 'Chains' }).click();
       await expect(page.locator('table').getByText('Updated Route Label')).toBeVisible();
-      await expect(page.locator('table').getByText(':2443')).toBeVisible();
+      const persisted = await api.get<{ entry_port: number }>(`/api/v1/chains/${chain.id}`);
+      expect(persisted.entry_port).toBe(2443);
       const reqs = await mockAgent.getRequests();
       expect(reqs.some((r) => r.path === '/agent/v1/core/config' && r.method === 'PUT')).toBe(true);
       assertNoErrors();

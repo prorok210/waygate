@@ -5,6 +5,7 @@ import {
   Dialog,
   FormField,
   InlineAlertBanner,
+  Pill,
   Rollback,
   StatusBadge,
   StatusOk,
@@ -122,10 +123,11 @@ function RotateProviderCredentialsBody({
             const active = wizard.step === item.n;
             const complete = wizard.step > item.n || (item.n === 3 && wizard.retired);
             return (
-              <div
+              <Pill
                 key={item.n}
+                size="md"
                 className={cn(
-                  'flex items-center justify-center rounded-full border px-2.5 py-1.5 text-[0.75rem] font-medium',
+                  'flex h-7 w-full justify-center',
                   active
                     ? 'waygate-pill-active border-accent-signal/45 text-fg'
                     : complete
@@ -134,7 +136,7 @@ function RotateProviderCredentialsBody({
                 )}
               >
                 {item.label}
-              </div>
+              </Pill>
             );
           })}
         </div>

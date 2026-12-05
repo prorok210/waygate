@@ -7,6 +7,7 @@ import { LiveDot } from './LiveDot';
 import type { LiveDotTone } from './LiveDot';
 import { LiveMeterBar } from './LiveMeterBar';
 import type { LiveMeterTone } from './LiveMeterBar';
+import { Pill } from './Pill';
 
 export interface KPIBreakdownRow {
   label: string;
@@ -96,9 +97,12 @@ export function KPICard({
           </span>
         </span>
         {inChart ? (
-          <span className="inline-flex h-6 shrink-0 items-center rounded-full border border-white/25 bg-badge-inchart px-2.5 text-[0.6875rem] font-semibold tracking-[0.04em] text-btn-primary-text uppercase">
+          <Pill
+            size="md"
+            className="border-white/25 bg-badge-inchart text-[0.6875rem] font-semibold tracking-[0.04em] text-btn-primary-text uppercase"
+          >
             IN CHART
-          </span>
+          </Pill>
         ) : null}
       </div>
 
@@ -111,14 +115,9 @@ export function KPICard({
             </span>
           ) : null}
           {delta ? (
-            <span
-              className={cn(
-                'inline-flex h-6 items-center rounded-full border px-2 text-[0.75rem] font-medium',
-                DELTA_CLASSES[delta.tone ?? 'ok'],
-              )}
-            >
+            <Pill size="md" className={cn('px-2', DELTA_CLASSES[delta.tone ?? 'ok'])}>
               {delta.label}
-            </span>
+            </Pill>
           ) : null}
         </div>
         {meter ? (

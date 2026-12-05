@@ -13,6 +13,7 @@ import { Button as PrimitiveButton } from '@ui-sdk/react/button';
 import { createToaster } from '@ui-sdk/react/toast';
 import { cn } from '@/common/cn';
 import { CloseButton } from './Button';
+import { PillLabel } from './Pill';
 import { StatusCrit, StatusInfo, StatusOk, StatusWarn } from './icons';
 
 export type ToastSeverity = 'success' | 'info' | 'warning' | 'error';
@@ -180,9 +181,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                         item.action?.onAction?.(undefined, { source: 'mouse' });
                         dismiss(item.id);
                       }}
-                      className="waygate-touch-target type-meta rounded-full border border-line-control bg-surface px-2.5 py-1 text-fg hover:border-focus-ring"
+                      className="waygate-touch-target waygate-pill inline-flex h-7 items-center rounded-full border border-line-control bg-surface px-2.5 text-[0.75rem] leading-none font-medium text-fg hover:border-focus-ring"
                     >
-                      {item.action.label}
+                      <PillLabel>{item.action.label}</PillLabel>
                     </PrimitiveButton>
                   </div>
                 ) : null}

@@ -98,4 +98,7 @@ export const RussianLocale = meta.story({
   globals: {
     locale: 'ru',
   },
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement.textContent).toContain('ещё 2');
+  },
 });

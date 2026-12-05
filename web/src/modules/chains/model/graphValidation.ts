@@ -36,7 +36,7 @@ export function computeHopRoles(
     }
     const node = hop.nodeId !== null ? nodesById.get(hop.nodeId) : undefined;
     if (getNodeCoreType(node) === 'haproxy') {
-      return 'entry_relay';
+      return terminatingHopIdx < 0 || idx < terminatingHopIdx ? 'entry_relay' : 'egress';
     }
     if (idx === terminatingHopIdx) {
       return 'client_termination';

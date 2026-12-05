@@ -35,6 +35,16 @@ export const ActiveInChart = meta.story({
   },
 });
 
+export const LowercaseDeltaBadge = meta.story({
+  args: {
+    title: 'Active Subscriptions',
+    valueInteger: '2',
+    valueSuffix: '/ 3',
+    delta: { label: '67% active', tone: 'warn' },
+    breakdownRows: [{ label: 'Limited', value: '1', tone: 'warn' }],
+  },
+});
+
 export const CompactWithoutBreakdown = meta.story({
   args: {
     title: 'Active Nodes',

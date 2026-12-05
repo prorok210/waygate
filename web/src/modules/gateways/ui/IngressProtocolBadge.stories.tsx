@@ -1,3 +1,4 @@
+import { expect } from 'storybook/test';
 import type { UpstreamProtocol } from '@/api/types';
 import {
   ProtocolHttpIcon,
@@ -80,6 +81,13 @@ export const AllProtocols = meta.story({
       </div>
     </div>
   ),
+  play: async ({ canvasElement }) => {
+    const badges = Array.from(canvasElement.querySelectorAll('.waygate-pill'));
+    await expect(badges.length).toBe(ALL_PROTOCOLS.length);
+    for (const badge of badges) {
+      await expect(getComputedStyle(badge).lineHeight).toBe('12px');
+    }
+  },
 });
 
 export const NarrowContainer = meta.story({

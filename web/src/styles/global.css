@@ -329,6 +329,50 @@
   border-color: var(--border-pill-active);
 }
 
+.waygate-pill {
+  line-height: 1;
+}
+
+.waygate-pill-label,
+.waygate-pill-label-lower {
+  display: inline-block;
+  line-height: 1;
+}
+
+@supports (text-box-trim: trim-both) {
+  .waygate-pill-label {
+    text-box-trim: trim-both;
+    text-box-edge: cap alphabetic;
+  }
+
+  .waygate-pill-label-lower {
+    text-box-trim: trim-both;
+    text-box-edge: ex alphabetic;
+  }
+
+  .waygate-pill-label.truncate {
+    display: inline-block;
+    min-width: 0;
+    padding-block: 4px;
+  }
+
+  .waygate-pill-label-lower.truncate {
+    display: inline-block;
+    min-width: 0;
+    padding-block: 5px;
+  }
+}
+
+@supports not (text-box-trim: trim-both) {
+  .waygate-pill-label {
+    transform: translateY(-0.5px);
+  }
+
+  .waygate-pill-label-lower {
+    transform: translateY(-1px);
+  }
+}
+
 @layer components {
   .waygate-touch-target {
     position: relative;

@@ -1,7 +1,8 @@
 import { cn } from '@/common/cn';
-import { CoreHaproxy, CoreXray, EgressBlackhole, GatewayHex } from '@/common/ui';
+import { CoreHaproxy, CoreXray, EgressBlackhole, GatewayHex, Pill } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { ChainHopRole } from '../model/chainDraft';
+import { DEFAULT_PUBLIC_PORT, formatChainEntryPortSummary } from '../model/chainEntryPort';
 
 export interface HopCapsuleProps {
   hopIndex: number;
@@ -10,6 +11,7 @@ export interface HopCapsuleProps {
   name: string;
   coreOrProtocol: string;
   port: number | null;
+  isDefaultPort?: boolean;
   address: string;
   isBlackhole?: boolean;
   isDragging?: boolean;
@@ -24,6 +26,7 @@ export function HopCapsule({
   name,
   coreOrProtocol,
   port,
+  isDefaultPort = false,
   address,
   isBlackhole = false,
   isDragging = false,
@@ -79,7 +82,13 @@ export function HopCapsule({
         ? 'text-fg-secondary'
         : 'text-series-teal';
 
-  const portLabel = port !== null && port > 0 ? `:${port}` : ':auto';
+  const defaultTag = t('chains.entryPortDefaultTag');
+  const portLabel =
+    port !== null && port > 0
+      ? formatChainEntryPortSummary({ port, isDefault: isDefaultPort }, defaultTag)
+      : port === 0
+        ? formatChainEntryPortSummary({ port: DEFAULT_PUBLIC_PORT, isDefault: true }, defaultTag)
+        : null;
 
   return (
     <div
@@ -103,17 +112,18 @@ export function HopCapsule({
       ) : null}
 
       <div className="flex items-center justify-between gap-1.5">
-        <span
-          className={cn(
-            'inline-flex max-w-full items-center gap-1.5 rounded-full px-2 py-0.5 text-[0.6875rem] font-medium whitespace-nowrap',
-            rolePillClass,
-          )}
+        <Pill
+          size="xs"
+          truncate
+          icon={
+            isTerminating ? (
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-series-teal" />
+            ) : undefined
+          }
+          className={cn('gap-1.5 border-transparent', rolePillClass)}
         >
-          {isTerminating ? (
-            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-series-teal" />
-          ) : null}
-          <span className="truncate">{roleLabel}</span>
-        </span>
+          {roleLabel}
+        </Pill>
       </div>
 
       <div className="flex min-w-0 items-center gap-1.5">
@@ -127,7 +137,7 @@ export function HopCapsule({
 
       <div className="flex min-w-0 flex-col gap-0.5 text-[0.75rem]">
         <span translate="no" className={cn('type-mono-sm truncate', metaColorClass)}>
-          {coreOrProtocol} · {portLabel}
+          {portLabel ? `${coreOrProtocol} · ${portLabel}` : coreOrProtocol}
         </span>
         <span translate="no" className="type-mono-sm truncate text-fg-muted">
           {address || '—'}

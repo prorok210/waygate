@@ -25,6 +25,8 @@ import {
   ChainProbeSection,
   ResourceCatalogPanel,
   chainsQueries,
+  formatChainEntryPortSummary,
+  resolveChainEntryPort,
   useChainBuilder,
   useChainDelete,
   useChainDetail,
@@ -109,6 +111,8 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
     return subscriptions.filter((sub) => (sub.chain_ids ?? []).includes(chain.id)).length;
   }, [chain, subscriptions]);
 
+  const nodesById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
+
   const handleRequestBack = () => {
     if (builder.isDirty) {
       setLeaveConfirmOpen(true);
@@ -187,11 +191,20 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
       ? t('chains.hopCountSingle')
       : t('chains.hopCountPlural', { count: builder.draft.hops.length });
 
+  const entryPortSummary = formatChainEntryPortSummary(
+    resolveChainEntryPort({
+      entryPort: builder.draft.entryPort,
+      hops: builder.draft.hops,
+      nodesById,
+    }),
+    t('chains.entryPortDefaultTag'),
+  );
+
   const freshness = chain
     ? t('chains.detailFreshness', {
         time: formatUtcTimestamp(chain.updated_at),
         hops: hopCountLabel,
-        port: builder.draft.entryPort > 0 ? `:${builder.draft.entryPort}` : ':Auto',
+        port: entryPortSummary,
       })
     : t('chains.createFreshness');
 

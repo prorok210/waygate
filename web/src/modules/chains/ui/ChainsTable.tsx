@@ -7,6 +7,7 @@ import {
   EmptyState,
   MoreVertical,
   NavChains,
+  PillLabel,
   Plus,
   Search,
   StatusBadge,
@@ -124,11 +125,10 @@ export function ChainsTable({
       key: 'hops',
       header: t('chains.colHops'),
       renderCell: (chain) => (
-        <span translate="no" className="type-mono-sm text-fg xl:whitespace-nowrap">
+        <span className="type-mono-sm text-fg xl:whitespace-nowrap">
           {chain.hops.length === 1
             ? t('chains.hopCountSingle')
-            : t('chains.hopCountPlural', { count: chain.hops.length })}{' '}
-          · {chain.entry_port > 0 ? `:${chain.entry_port}` : ':Auto'}
+            : t('chains.hopCountPlural', { count: chain.hops.length })}
         </span>
       ),
     },
@@ -197,60 +197,62 @@ export function ChainsTable({
     },
   ];
 
-  const renderMobileCard = (chain: ChainDTO) => (
-    <div className="flex flex-col gap-2" data-testid={`chain-mobile-card-${chain.id}`}>
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex min-w-0 flex-col gap-1">
-          <span translate="no" className="type-table truncate font-semibold text-fg">
-            {chain.name}
-          </span>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <StatusBadge
-              variant={chain.enabled ? 'active' : 'disabled'}
-              label={chain.enabled ? t('common.enabled') : t('common.disabled')}
-              size="sm"
-            />
-            <span translate="no" className="type-mono-sm text-fg-secondary">
-              {chain.hops.length === 1
-                ? t('chains.hopCountSingle')
-                : t('chains.hopCountPlural', { count: chain.hops.length })}{' '}
-              · {chain.entry_port > 0 ? `:${chain.entry_port}` : ':Auto'}
-            </span>
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <ChainLastProbeCell
-            chainId={chain.id}
-            probing={probingChainIds.has(chain.id)}
-            result={probeResultsByChainId[chain.id]}
-            requestError={probeErrorByChainId[chain.id]}
-          />
-          <div onClick={(e) => e.stopPropagation()}>
-            <DropdownMenu
-              trigger={
-                <Button
-                  variant="icon-only"
-                  size="sm"
-                  className="min-h-11 min-w-11"
-                  aria-label={t('chains.rowMoreActionsAria', { name: chain.name })}
-                >
-                  <MoreVertical size={16} />
-                </Button>
-              }
-              items={buildMenuItems(chain, 'mobile')}
-            />
-          </div>
-        </div>
-      </div>
+  const renderMobileCard = (chain: ChainDTO) => {
+    const hopCountLabel =
+      chain.hops.length === 1
+        ? t('chains.hopCountSingle')
+        : t('chains.hopCountPlural', { count: chain.hops.length });
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <ChainCoreBadges chain={chain} nodesById={nodesById} />
-        <span className="type-mono-sm text-fg-muted">
-          {formatLocalizedEgressLabel(chain, gatewaysById, t)}
-        </span>
+    return (
+      <div className="flex flex-col gap-2" data-testid={`chain-mobile-card-${chain.id}`}>
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 flex-col gap-1">
+            <span translate="no" className="type-table truncate font-semibold text-fg">
+              {chain.name}
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <StatusBadge
+                variant={chain.enabled ? 'active' : 'disabled'}
+                label={chain.enabled ? t('common.enabled') : t('common.disabled')}
+                size="sm"
+              />
+              <span className="type-mono-sm text-fg-secondary">{hopCountLabel}</span>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <ChainLastProbeCell
+              chainId={chain.id}
+              probing={probingChainIds.has(chain.id)}
+              result={probeResultsByChainId[chain.id]}
+              requestError={probeErrorByChainId[chain.id]}
+            />
+            <div onClick={(e) => e.stopPropagation()}>
+              <DropdownMenu
+                trigger={
+                  <Button
+                    variant="icon-only"
+                    size="sm"
+                    className="min-h-11 min-w-11"
+                    aria-label={t('chains.rowMoreActionsAria', { name: chain.name })}
+                  >
+                    <MoreVertical size={16} />
+                  </Button>
+                }
+                items={buildMenuItems(chain, 'mobile')}
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <ChainCoreBadges chain={chain} nodesById={nodesById} />
+          <span className="type-mono-sm text-fg-muted">
+            {formatLocalizedEgressLabel(chain, gatewaysById, t)}
+          </span>
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   const inventoryToolbar = (
     <div className="flex w-full flex-wrap items-center justify-between gap-2 md:w-auto">
@@ -290,13 +292,13 @@ export function ChainsTable({
               aria-pressed={active}
               onClick={() => onStatusFilterChange(pill.key)}
               className={cn(
-                'waygate-touch-target inline-flex h-7 items-center rounded-full border px-3 text-[0.75rem] font-medium whitespace-nowrap transition-[background-color,color,border-color] duration-150 ease-out',
+                'waygate-touch-target waygate-pill inline-flex h-7 items-center justify-center rounded-full border px-3 text-[0.75rem] leading-none font-medium whitespace-nowrap transition-[background-color,color,border-color] duration-150 ease-out',
                 active
                   ? 'waygate-pill-active border-accent-signal/35 text-fg'
                   : 'border-transparent text-fg-secondary hover:text-fg',
               )}
             >
-              {pill.label}
+              <PillLabel>{pill.label}</PillLabel>
             </button>
           );
         })}
