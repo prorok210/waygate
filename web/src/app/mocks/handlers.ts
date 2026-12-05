@@ -8,6 +8,7 @@ import type {
   CreateSubscriptionRequest,
   CreateUserRequest,
   GatewayDTO,
+  NodeConfigUpdateRequest,
   NodeDTO,
   ProviderDTO,
   SubscriptionDTO,
@@ -19,7 +20,6 @@ import {
   MOCK_GATEWAYS,
   MOCK_HEALTH,
   MOCK_ME,
-  MOCK_NODES,
   MOCK_PROVIDER_CATALOG,
   MOCK_PROVIDERS,
   MOCK_SESSIONS,
@@ -34,6 +34,14 @@ import {
   buildMockNodeHostInfo,
 } from './fixturesNodeDetail';
 import { opsHandlers } from './handlersOps';
+import {
+  createMockNode,
+  deleteMockNode,
+  getMockNode,
+  listMockNodes,
+  patchMockNode,
+  updateMockNodeConfig,
+} from './nodeStore';
 
 const encoder = new TextEncoder();
 
@@ -116,13 +124,7 @@ const coreHandlers = [
   http.get('/api/v1/cores', () => HttpResponse.json({ items: MOCK_CORES })),
   http.get('/api/v1/nodes', ({ request }) => {
     const enabledParam = new URL(request.url).searchParams.get('enabled');
-    const items =
-      enabledParam === 'true'
-        ? MOCK_NODES.filter((n) => n.enabled)
-        : enabledParam === 'false'
-          ? MOCK_NODES.filter((n) => !n.enabled)
-          : MOCK_NODES;
-    return HttpResponse.json({ items });
+    return HttpResponse.json({ items: listMockNodes(enabledParam) });
   }),
   http.post('/api/v1/nodes/reality-keygen', () =>
     HttpResponse.json({
@@ -133,25 +135,17 @@ const coreHandlers = [
   ),
   http.post('/api/v1/nodes', async ({ request }) => {
     const body = (await request.json().catch(() => ({}))) as Partial<CreateNodeRequest>;
-    const created: NodeDTO = {
-      ...MOCK_NODES[0]!,
-      id: 99,
-      name: body.name || 'new-node-01',
-      agent_addr: body.agent_addr || '10.250.0.9:9223',
-      core_type: body.core_type || 'xray',
-      public_ipv4: body.public_ipv4 ?? '192.0.2.99',
-      created_at: STORY_NOW,
-      updated_at: STORY_NOW,
-    };
-    return HttpResponse.json(created, { status: 201 });
+    return HttpResponse.json(createMockNode(body), { status: 201 });
   }),
   http.patch('/api/v1/nodes/:id', async ({ params, request }) => {
-    const node = MOCK_NODES.find((n) => n.id === parseId(params.id));
-    if (!node) return notFound('node');
     const patch = (await request.json().catch(() => ({}))) as Partial<NodeDTO>;
-    return HttpResponse.json({ ...node, ...patch, updated_at: STORY_NOW });
+    const updated = patchMockNode(parseId(params.id), patch);
+    return updated ? HttpResponse.json(updated) : notFound('node');
   }),
-  http.delete('/api/v1/nodes/:id', () => HttpResponse.json({ ok: true })),
+  http.delete('/api/v1/nodes/:id', ({ params }) => {
+    deleteMockNode(parseId(params.id));
+    return HttpResponse.json({ ok: true });
+  }),
   http.get('/api/v1/nodes/:id/detail', ({ params }) => {
     const detail = buildMockNodeDetail(parseId(params.id));
     return detail ? HttpResponse.json(detail) : notFound('node');
@@ -193,8 +187,9 @@ const coreHandlers = [
       warnings: [],
     });
   }),
-  http.put('/api/v1/nodes/:id/config', ({ params }) => {
-    const node = MOCK_NODES.find((n) => n.id === parseId(params.id));
+  http.put('/api/v1/nodes/:id/config', async ({ params, request }) => {
+    const body = (await request.json().catch(() => ({}))) as Partial<NodeConfigUpdateRequest>;
+    const node = updateMockNodeConfig(parseId(params.id), body);
     if (!node) return notFound('node');
     return HttpResponse.json({
       applied: true,
@@ -207,14 +202,14 @@ const coreHandlers = [
     });
   }),
   http.post('/api/v1/nodes/:id/config/reset', ({ params }) => {
-    const node = MOCK_NODES.find((n) => n.id === parseId(params.id));
+    const node = updateMockNodeConfig(parseId(params.id), { config_mode: 'managed', core_config: {} });
     if (!node) return notFound('node');
     return HttpResponse.json({
       applied: true,
       config_mode: 'managed',
       core_type: node.core_type ?? 'xray',
       core_config: {},
-      node: { ...node, config_mode: 'managed' },
+      node,
       rendered_hash: node.last_config_hash,
     });
   }),
@@ -234,18 +229,23 @@ const coreHandlers = [
     }),
   ),
   http.post('/api/v1/nodes/:id/rotate-ip', ({ params }) => {
-    const node = MOCK_NODES.find((n) => n.id === parseId(params.id)) ?? MOCK_NODES[0]!;
+    const nodeId = parseId(params.id);
+    const existing = getMockNode(nodeId) ?? listMockNodes()[0]!;
+    const updated = patchMockNode(existing.id, { public_ipv4: '203.0.113.99' }) ?? {
+      ...existing,
+      public_ipv4: '203.0.113.99',
+    };
     return HttpResponse.json({
       ok: true,
-      node_id: node.id,
+      node_id: updated.id,
       family: 'ipv4',
-      old_ip: node.public_ipv4,
+      old_ip: existing.public_ipv4,
       new_ip: '203.0.113.99',
       dns_updated: true,
-      dns_domain: node.public_domain,
+      dns_domain: updated.public_domain,
       reconciled: true,
       steps_completed: ['allocate', 'assign', 'dns', 'reconcile'],
-      node: { ...node, public_ipv4: '203.0.113.99' },
+      node: updated,
     });
   }),
 

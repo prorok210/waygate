@@ -1,11 +1,13 @@
 import type { NodeConfigSnapshotDTO, NodeDetailDTO, NodeHostInfoDTO } from '@/api/types';
-import { MOCK_CHAINS, MOCK_NODES, MOCK_PROVIDER_CATALOG, MOCK_PROVIDERS, STORY_NOW_UNIX } from './fixtures';
-import { MOCK_IP_CHECKS, MOCK_METRICS_SUMMARY } from './fixturesOps';
+import { MOCK_CHAINS, MOCK_PROVIDER_CATALOG, MOCK_PROVIDERS, STORY_NOW_UNIX } from './fixtures';
+import { MOCK_IP_CHECKS } from './fixturesOps';
+import { buildMockNodeMetricSummary, getMockNode } from './nodeStore';
 
 export function buildMockNodeDetail(nodeId: number): NodeDetailDTO | null {
-  const node = MOCK_NODES.find((n) => n.id === nodeId);
+  const node = getMockNode(nodeId);
   if (!node) return null;
-  const metric = MOCK_METRICS_SUMMARY.nodes.find((m) => m.node_id === nodeId);
+  const metric = buildMockNodeMetricSummary(node);
+  const configured = node.core_configured !== false && (node.core_type ?? 'xray') !== 'none';
   const ipProvider = MOCK_PROVIDERS.find((p) => p.id === node.ip_provider_id);
   const dnsProvider = MOCK_PROVIDERS.find((p) => p.id === node.dns_provider_id);
   const ipDesc = MOCK_PROVIDER_CATALOG.find((c) => c.kind === ipProvider?.kind);
@@ -39,44 +41,42 @@ export function buildMockNodeDetail(nodeId: number): NodeDetailDTO | null {
           }
         : null,
     latest_ip_checks: MOCK_IP_CHECKS.filter((c) => c.node_id === nodeId),
-    latest_metrics: metric
-      ? {
-          ts: STORY_NOW_UNIX,
-          active_users: metric.active_users,
-          cpu_pct: metric.cpu_pct,
-          disk_used_pct: metric.disk_used_pct,
-          load1: metric.load1,
-          mem_total_bytes: metric.mem_total_bytes,
-          mem_used_bytes: metric.mem_used_bytes,
-          net_rx_bps: metric.net_rx_bps,
-          net_tx_bps: metric.net_tx_bps,
-          xray_up: metric.xray_up,
-        }
-      : null,
+    latest_metrics: {
+      ts: STORY_NOW_UNIX,
+      active_users: metric.active_users,
+      cpu_pct: metric.cpu_pct,
+      disk_used_pct: metric.disk_used_pct,
+      load1: metric.load1,
+      mem_total_bytes: metric.mem_total_bytes,
+      mem_used_bytes: metric.mem_used_bytes,
+      net_rx_bps: metric.net_rx_bps,
+      net_tx_bps: metric.net_tx_bps,
+      xray_up: metric.xray_up,
+    },
     mtls_cert: {
       status: nodeId === 3 ? 'expiring_soon' : 'valid',
       subject_cn: `${node.name}.waygate.internal`,
-      serial: `04A1B20${nodeId}`,
+      serial: `04A1B2${String(nodeId).padStart(2, '0')}`,
       not_before: '2026-06-01T00:00:00Z',
       not_after: nodeId === 3 ? '2026-12-12T00:00:00Z' : '2027-06-01T00:00:00Z',
       days_left: nodeId === 3 ? 10 : 181,
     },
     xray_status: {
-      xray_up: metric?.xray_up ?? true,
-      active_users: metric?.active_users ?? 0,
-      last_config_hash: node.last_config_hash,
+      xray_up: configured ? metric.xray_up : false,
+      active_users: configured ? metric.active_users : 0,
+      last_config_hash: configured ? node.last_config_hash : '',
       last_error: node.last_error,
       last_seen_at: node.last_seen_at,
-      last_xray_version: node.last_xray_version || node.last_core_version || '25.1.1',
+      last_xray_version: configured ? node.last_xray_version || node.last_core_version || '' : '',
     },
   };
 }
 
 export function buildMockNodeHostInfo(nodeId: number): NodeHostInfoDTO | null {
-  const node = MOCK_NODES.find((n) => n.id === nodeId);
+  const node = getMockNode(nodeId);
   if (!node) return null;
-  const metric =
-    MOCK_METRICS_SUMMARY.nodes.find((m) => m.node_id === nodeId) ?? MOCK_METRICS_SUMMARY.nodes[0]!;
+  const metric = buildMockNodeMetricSummary(node);
+  const macSuffix = (nodeId % 254 || 1).toString(16).padStart(2, '0');
   return {
     node_id: node.id,
     hostname: `${node.name}.example.com`,
@@ -113,8 +113,8 @@ export function buildMockNodeHostInfo(nodeId: number): NodeHostInfoDTO | null {
         name: 'eth0',
         state: 'up',
         mtu: 1500,
-        mac: `02:00:00:00:00:0${nodeId}`,
-        ipv4: [node.public_ipv4],
+        mac: `02:00:00:00:00:${macSuffix}`,
+        ipv4: node.public_ipv4 ? [node.public_ipv4] : [],
         ipv6: node.public_ipv6 ? [node.public_ipv6] : [],
       },
       {
@@ -135,8 +135,23 @@ export function buildMockNodeHostInfo(nodeId: number): NodeHostInfoDTO | null {
 }
 
 export function buildMockNodeConfig(nodeId: number): NodeConfigSnapshotDTO | null {
-  const node = MOCK_NODES.find((n) => n.id === nodeId);
+  const node = getMockNode(nodeId);
   if (!node) return null;
+  if (node.core_type === 'none' || node.core_configured === false) {
+    return {
+      node_id: node.id,
+      core_type: 'none',
+      config_mode: node.config_mode ?? 'managed',
+      config_template: '',
+      core_config: {},
+      rendered_config: '',
+      rendered_hash: '',
+      deployed_config: '',
+      deployed_hash: '',
+      in_sync: true,
+      secrets_masked: true,
+    };
+  }
   const rendered =
     node.core_type === 'haproxy'
       ? `global\n  maxconn 4096\nfrontend sni_in\n  mode tcp\n  bind *:443\n  default_backend core_de_02\n`

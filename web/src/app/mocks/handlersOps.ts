@@ -13,7 +13,7 @@ import type {
   SwitchNodeCoreRequest,
   TimeseriesRange,
 } from '@/api/types';
-import { MOCK_NODES, STORY_NOW } from './fixtures';
+import { STORY_NOW } from './fixtures';
 import { MOCK_SUB_PAGE_PREVIEW_HTML } from './fixturesNodeDetail';
 import {
   MOCK_ADMINS,
@@ -25,12 +25,17 @@ import {
   MOCK_GENERAL_SETTINGS,
   MOCK_IP_CHECKS,
   MOCK_IP_ROTATIONS,
-  MOCK_METRICS_SUMMARY,
   MOCK_SUB_PAGE_SETTINGS,
   MOCK_TELEGRAM_SETTINGS,
   MOCK_WEBHOOK_STATUS,
   buildMockTimeseries,
 } from './fixturesOps';
+import {
+  buildMockMetricsSummary,
+  getMockNode,
+  markMockNodeXrayInstalled,
+  switchMockNodeCore,
+} from './nodeStore';
 
 function parseId(raw: string | readonly string[] | undefined): number {
   const value = Array.isArray(raw) ? raw[0] : raw;
@@ -54,9 +59,13 @@ interface MockInstallJob {
 
 const mockCoreInstallJobs = new Map<number, MockInstallJob>();
 
+export function resetMockCoreInstallJobs(): void {
+  mockCoreInstallJobs.clear();
+}
+
 export const opsHandlers = [
   // Metrics
-  http.get('/api/v1/metrics/summary', () => HttpResponse.json(MOCK_METRICS_SUMMARY)),
+  http.get('/api/v1/metrics/summary', () => HttpResponse.json(buildMockMetricsSummary())),
   http.get('/api/v1/metrics/timeseries', ({ request }) => {
     const url = new URL(request.url);
     const nodeId = parseId(url.searchParams.get('node_id') ?? '1') || 1;
@@ -107,7 +116,7 @@ export const opsHandlers = [
       rule_id: body.rule_id ?? null,
       rule_name: body.rule_id ? (MOCK_ALERT_RULES.find((r) => r.id === body.rule_id)?.name ?? '') : '',
       node_id: body.node_id ?? null,
-      node_name: body.node_id ? (MOCK_NODES.find((n) => n.id === body.node_id)?.name ?? '') : '',
+      node_name: body.node_id ? (getMockNode(body.node_id)?.name ?? '') : '',
       mode: body.preset === 'until_resolved' ? 'until_resolved' : 'duration',
       muted_until: body.preset === 'until_resolved' ? null : '2026-12-02T16:00:00Z',
       reason: body.reason || '',
@@ -224,49 +233,28 @@ export const opsHandlers = [
     });
   }),
   http.post('/api/v1/nodes/:id/core/switch', async ({ params, request }) => {
-    const node = MOCK_NODES.find((n) => n.id === parseId(params.id));
-    if (!node) {
-      return HttpResponse.json({ code: 'not_found', error: 'node not found' }, { status: 404 });
-    }
     const body = (await request.json().catch(() => ({}))) as Partial<SwitchNodeCoreRequest>;
     const target = body.core_type || 'none';
-    const configured = target !== 'none';
+    const switched = switchMockNodeCore(parseId(params.id), target);
+    if (!switched) {
+      return notFound('node');
+    }
+    const configured = switched.node.core_type !== 'none';
     return HttpResponse.json({
       ok: true,
-      node_id: node.id,
-      previous_core_type: node.core_type || 'none',
-      core_type: target,
-      stopped_previous: Boolean(node.core_type && node.core_type !== 'none'),
+      node_id: switched.node.id,
+      previous_core_type: switched.previousCoreType,
+      core_type: switched.node.core_type ?? 'none',
+      stopped_previous: switched.previousCoreType !== 'none',
       active: configured,
-      core_version: target === 'xray' ? '25.5.1' : target === 'haproxy' ? '2.8.5' : '',
-      installed_cores: [
-        {
-          type: 'xray',
-          available: true,
-          version: '25.5.1',
-          service_active: target === 'xray',
-          managed: true,
-        },
-        {
-          type: 'haproxy',
-          available: true,
-          version: '2.8.5',
-          service_active: target === 'haproxy',
-          managed: false,
-        },
-      ],
-      node: {
-        ...node,
-        core_type: target,
-        core_configured: configured,
-        core_running: configured,
-        updated_at: STORY_NOW,
-      },
+      core_version: switched.coreVersion,
+      installed_cores: switched.installedCores,
+      node: switched.node,
     });
   }),
   http.post('/api/v1/nodes/:id/core/install', async ({ params, request }) => {
     const nodeId = parseId(params.id);
-    const node = MOCK_NODES.find((n) => n.id === nodeId);
+    const node = getMockNode(nodeId);
     if (!node) {
       return notFound('node');
     }
@@ -287,7 +275,13 @@ export const opsHandlers = [
         { status: 400 },
       );
     }
-    const currentVersion = (node.last_xray_version || node.last_core_version || '').replace(/^v/i, '');
+    const installedXray = node.installed_cores?.find((c) => c.type === 'xray' && c.available);
+    const currentVersion = (
+      installedXray?.version ||
+      node.last_xray_version ||
+      (node.core_type === 'xray' ? node.last_core_version : '') ||
+      ''
+    ).replace(/^v/i, '');
     if (!reinstall && currentVersion && version.replace(/^v/i, '') === currentVersion) {
       return HttpResponse.json(
         {
@@ -324,7 +318,7 @@ export const opsHandlers = [
   }),
   http.get('/api/v1/nodes/:id/core/install/status', ({ params }) => {
     const nodeId = parseId(params.id);
-    const node = MOCK_NODES.find((n) => n.id === nodeId);
+    const node = getMockNode(nodeId);
     if (!node) {
       return notFound('node');
     }
@@ -337,6 +331,9 @@ export const opsHandlers = [
       job.status = { ...job.status, state: 'verifying', progress_pct: 60 };
     } else if (job.pollsRemaining === 1) {
       job.pollsRemaining = 0;
+      if (job.status.version) {
+        markMockNodeXrayInstalled(nodeId, job.status.version);
+      }
       job.status = {
         ...job.status,
         state: 'succeeded',

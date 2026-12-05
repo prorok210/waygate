@@ -11,6 +11,7 @@ import {
   SegmentedControl,
   StatusBadge,
   StatusCrit,
+  StatusMuted,
   TwoLineEntityCell,
 } from '@/common/ui';
 import type { LiveDotTone } from '@/common/ui';
@@ -119,17 +120,19 @@ export function LiveFleetList({
                 : null;
             const diskPct = metric && node.enabled ? metric.disk_used_pct : null;
             const dotSpec = resolveFleetDot(healthState);
+            const isAgentOnly = coreType === 'none';
+            const coreSubtitle = isAgentOnly ? t('overview.liveFleetAgentOnlyTag') : coreType;
             const displayIp = node.public_ipv4 || node.public_ipv6 || node.wg_ip || node.agent_addr;
             const subtitle = node.wg_ip
-              ? `${displayIp} · wg0 ${node.wg_ip} · ${coreType}`
-              : `${displayIp} · ${coreType}`;
+              ? `${displayIp} · wg0 ${node.wg_ip} · ${coreSubtitle}`
+              : `${displayIp} · ${coreSubtitle}`;
             const busyKind = busyActions[node.id] ?? null;
             const isBusy = busyKind !== null;
             const isSyncing = busyKind === 'sync';
             const isRestarting = busyKind === 'restart';
             const actionError = rowErrors[node.id];
             const configModeOverride =
-              node.config_mode && node.config_mode !== 'managed' ? node.config_mode : null;
+              !isAgentOnly && node.config_mode && node.config_mode !== 'managed' ? node.config_mode : null;
             const openNode = () => void navigate({ to: '/nodes/$id', params: { id: String(node.id) } });
 
             return (
@@ -156,6 +159,8 @@ export function LiveFleetList({
                   icon={
                     coreType === 'haproxy' ? (
                       <CoreHaproxy size={14} className="text-series-orchid" />
+                    ) : isAgentOnly ? (
+                      <StatusMuted size={14} className="text-fg-muted" />
                     ) : (
                       <CoreXray size={14} className="text-info" />
                     )
@@ -195,6 +200,8 @@ export function LiveFleetList({
                   <div className="flex flex-wrap items-center gap-1.5">
                     {effectiveError ? (
                       <StatusBadge variant="apply_error" label={statusLabel('apply_error')} size="sm" />
+                    ) : isAgentOnly ? (
+                      <StatusBadge tone="muted" label={t('overview.liveFleetNotConfigured')} size="sm" />
                     ) : configModeOverride ? (
                       <StatusBadge tone="muted" label={configModeOverride} size="sm" />
                     ) : null}
@@ -207,34 +214,53 @@ export function LiveFleetList({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      loading={isSyncing}
-                      disabled={isBusy}
-                      aria-label={t('overview.liveFleetSyncAria', { name: node.name })}
-                      leftIcon={!isSyncing ? <Refresh size={12} /> : undefined}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        onSyncNode(node.id);
-                      }}
-                    >
-                      {isSyncing ? t('overview.liveFleetSyncing') : t('overview.liveFleetSync')}
-                    </Button>
+                    {isAgentOnly ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          void navigate({
+                            to: '/nodes/$id',
+                            params: { id: String(node.id) },
+                            search: { tab: 'core' },
+                          });
+                        }}
+                      >
+                        {t('overview.liveFleetConfigureCore')}
+                      </Button>
+                    ) : (
+                      <>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          loading={isSyncing}
+                          disabled={isBusy}
+                          aria-label={t('overview.liveFleetSyncAria', { name: node.name })}
+                          leftIcon={!isSyncing ? <Refresh size={12} /> : undefined}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onSyncNode(node.id);
+                          }}
+                        >
+                          {isSyncing ? t('overview.liveFleetSyncing') : t('overview.liveFleetSync')}
+                        </Button>
 
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      loading={isRestarting}
-                      disabled={isBusy}
-                      aria-label={t('overview.liveFleetRestartAria', { name: node.name })}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        onRequestRestart(node);
-                      }}
-                    >
-                      {isRestarting ? t('overview.liveFleetRestarting') : t('overview.liveFleetRestart')}
-                    </Button>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          loading={isRestarting}
+                          disabled={isBusy}
+                          aria-label={t('overview.liveFleetRestartAria', { name: node.name })}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onRequestRestart(node);
+                          }}
+                        >
+                          {isRestarting ? t('overview.liveFleetRestarting') : t('overview.liveFleetRestart')}
+                        </Button>
+                      </>
+                    )}
                   </div>
                 </div>
 

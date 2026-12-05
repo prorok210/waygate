@@ -8,6 +8,7 @@ import {
   LiveDot,
   ProportionalBar,
   RingGauge,
+  StatusMuted,
 } from '@/common/ui';
 import type { RingGaugeSlice } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -46,6 +47,17 @@ export function FleetHealthCard({
       color: 'ok',
       icon: <CoreHaproxy size={14} />,
     },
+    ...(aggregates.unconfiguredTotal > 0
+      ? [
+          {
+            id: 'none',
+            label: t('overview.fleetAgentOnlySlice'),
+            value: aggregates.unconfiguredTotal,
+            color: 'muted' as const,
+            icon: <StatusMuted size={14} />,
+          },
+        ]
+      : []),
   ];
 
   const hasIssue = aggregates.needsAttentionCount > 0 || unmutedFiringAlerts > 0;
@@ -65,6 +77,8 @@ export function FleetHealthCard({
 
   const xrayPct = aggregates.totalNodes > 0 ? (aggregates.xrayTotal / aggregates.totalNodes) * 100 : 0;
   const haproxyPct = aggregates.totalNodes > 0 ? (aggregates.haproxyTotal / aggregates.totalNodes) * 100 : 0;
+  const unconfiguredPct =
+    aggregates.totalNodes > 0 ? (aggregates.unconfiguredTotal / aggregates.totalNodes) * 100 : 0;
 
   return (
     <section
@@ -130,6 +144,15 @@ export function FleetHealthCard({
           color="ok"
           live={aggregates.haproxyUp > 0}
         />
+        {aggregates.unconfiguredTotal > 0 ? (
+          <ProportionalBar
+            label={t('overview.fleetAgentOnlyBar')}
+            percent={unconfiguredPct}
+            countLabel={`${aggregates.unconfiguredUp} / ${aggregates.unconfiguredTotal}`}
+            color="muted"
+            live={aggregates.unconfiguredUp > 0}
+          />
+        ) : null}
       </div>
 
       <div className="grid grid-cols-2 gap-2">

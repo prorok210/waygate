@@ -76,6 +76,23 @@ export const MOCK_METRICS_SUMMARY: MetricsSummaryResponse = {
       last_seen_at: '2026-12-02T14:51:00Z',
       last_error: 'agent heartbeat delayed: dial tcp 10.250.0.3:9223: i/o timeout',
     },
+    {
+      node_id: 4,
+      name: 'standby-fi-04',
+      enabled: true,
+      xray_up: false,
+      active_users: 0,
+      cpu_pct: 6.4,
+      mem_used_bytes: 536_870_912,
+      mem_total_bytes: 2_147_483_648,
+      disk_used_pct: 14.2,
+      load1: 0.12,
+      net_rx_bps: 320_000,
+      net_tx_bps: 280_000,
+      last_xray_version: '',
+      last_seen_at: '2026-12-02T14:59:55Z',
+      last_error: '',
+    },
   ],
 };
 
