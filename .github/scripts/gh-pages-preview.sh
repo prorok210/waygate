@@ -28,8 +28,15 @@ workdir="$(mktemp -d)"
 trap 'rm -rf "${workdir}"' EXIT
 
 branch_exists=0
-if git ls-remote --exit-code --heads "${remote_url}" gh-pages >/dev/null 2>&1; then
+ls_rc=0
+git ls-remote --exit-code --heads "${remote_url}" gh-pages >/dev/null 2>&1 || ls_rc=$?
+if [ "${ls_rc}" -eq 0 ]; then
   branch_exists=1
+elif [ "${ls_rc}" -eq 2 ]; then
+  branch_exists=0
+else
+  echo "Failed to query gh-pages remote ref (exit code ${ls_rc})" >&2
+  exit "${ls_rc}"
 fi
 
 if [ "${mode}" = "cleanup" ] && [ "${branch_exists}" -eq 0 ]; then

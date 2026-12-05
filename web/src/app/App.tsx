@@ -8,13 +8,14 @@ import {
   createMemoryHistory,
   type RouterHistory,
 } from '@tanstack/react-router';
+import { isSubpathMockMode } from '@/common/router';
 import { createDefaultQueryClient } from './queryClient';
 import { createAppRouter } from './router';
 
 const defaultQueryClient = createDefaultQueryClient();
 
 function createDefaultHistory(): RouterHistory {
-  if (import.meta.env.VITE_API_MOCKS === 'on' && import.meta.env.BASE_URL !== '/') {
+  if (isSubpathMockMode()) {
     return createHashHistory();
   }
   return createBrowserHistory();
