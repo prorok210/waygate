@@ -233,7 +233,8 @@ function parseVmessUri(rest: string): ParsedIngressResult {
   }
   state.uuid = typeof obj.id === 'string' ? obj.id.trim() : '';
 
-  const net = typeof obj.net === 'string' ? obj.net.trim().toLowerCase() : 'tcp';
+  const rawNet = typeof obj.net === 'string' ? obj.net.trim().toLowerCase() : '';
+  const net = rawNet || 'tcp';
   let hasUnsupported = false;
   if (net === 'tcp' || net === 'ws' || net === 'grpc') {
     state.transport = net;

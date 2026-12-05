@@ -311,13 +311,43 @@ func (s *Server) handleDeleteGateway(w http.ResponseWriter, r *http.Request, ac 
 	writeJSON(w, http.StatusOK, OKResponse{OK: true})
 }
 
-func (s *Server) routeGatewayRawProbe(w http.ResponseWriter, r *http.Request) {
+func (s *Server) requirePostAuth(w http.ResponseWriter, r *http.Request) (*auth.AuthContext, bool) {
 	ac, ok := s.requireAuth(w, r)
 	if !ok {
-		return
+		return nil, false
 	}
 	if r.Method != http.MethodPost {
 		writeMethodNotAllowed(w, http.MethodPost)
+		return nil, false
+	}
+	return ac, true
+}
+
+func (s *Server) finishGatewayProbe(
+	w http.ResponseWriter,
+	nodeID int64,
+	probe func() (upstream.ProbeResult, error),
+) {
+	if nodeID < 0 {
+		writeError(w, http.StatusBadRequest, "bad_request", "node_id must be >= 0")
+		return
+	}
+	if s.gateways == nil {
+		writeServiceUnavailable(w, "gateway probe service is not configured")
+		return
+	}
+
+	res, err := probe()
+	if err != nil && !errors.Is(err, upstream.ErrProbeFailed) {
+		writeGatewayProbeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) routeGatewayRawProbe(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requirePostAuth(w, r)
+	if !ok {
 		return
 	}
 	var req probeRawGatewayRequest
@@ -329,30 +359,14 @@ func (s *Server) routeGatewayRawProbe(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "raw_config is required")
 		return
 	}
-	if req.NodeID < 0 {
-		writeError(w, http.StatusBadRequest, "bad_request", "node_id must be >= 0")
-		return
-	}
-	if s.gateways == nil {
-		writeServiceUnavailable(w, "gateway probe service is not configured")
-		return
-	}
-
-	res, err := s.gateways.ProbeRawGateway(r.Context(), ac.Admin.Username, req.RawConfig, req.NodeID, strings.TrimSpace(req.ProbeURL))
-	if err != nil && !errors.Is(err, upstream.ErrProbeFailed) {
-		writeGatewayProbeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
+	s.finishGatewayProbe(w, req.NodeID, func() (upstream.ProbeResult, error) {
+		return s.gateways.ProbeRawGateway(r.Context(), ac.Admin.Username, req.RawConfig, req.NodeID, strings.TrimSpace(req.ProbeURL))
+	})
 }
 
 func (s *Server) routeGatewayProbe(w http.ResponseWriter, r *http.Request) {
-	ac, ok := s.requireAuth(w, r)
+	ac, ok := s.requirePostAuth(w, r)
 	if !ok {
-		return
-	}
-	if r.Method != http.MethodPost {
-		writeMethodNotAllowed(w, http.MethodPost)
 		return
 	}
 	id, err := parsePositiveID(r.PathValue("id"))
@@ -365,21 +379,9 @@ func (s *Server) routeGatewayProbe(w http.ResponseWriter, r *http.Request) {
 		handleDecodeError(w, err)
 		return
 	}
-	if req.NodeID < 0 {
-		writeError(w, http.StatusBadRequest, "bad_request", "node_id must be >= 0")
-		return
-	}
-	if s.gateways == nil {
-		writeServiceUnavailable(w, "gateway probe service is not configured")
-		return
-	}
-
-	res, err := s.gateways.ProbeGateway(r.Context(), ac.Admin.Username, id, req.NodeID, strings.TrimSpace(req.ProbeURL))
-	if err != nil && !errors.Is(err, upstream.ErrProbeFailed) {
-		writeGatewayProbeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
+	s.finishGatewayProbe(w, req.NodeID, func() (upstream.ProbeResult, error) {
+		return s.gateways.ProbeGateway(r.Context(), ac.Admin.Username, id, req.NodeID, strings.TrimSpace(req.ProbeURL))
+	})
 }
 
 func writeGatewayError(w http.ResponseWriter, err error) {

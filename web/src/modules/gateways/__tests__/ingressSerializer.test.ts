@@ -328,5 +328,21 @@ describe('ingressSerializer', () => {
     const trojanNoTls = parseIngressConfig('trojan://secret@198.51.100.40:443?security=none');
     expect(trojanNoTls.ok).toBe(true);
     expect(trojanNoTls.hasUnsupportedParams).toBe(true);
+
+    const vmessEmptyNet = btoa(
+      JSON.stringify({
+        v: '2',
+        ps: 'vm-default-tcp',
+        add: '198.51.100.40',
+        port: '443',
+        id: '11111111-2222-4333-8444-555555555555',
+        net: '',
+        tls: 'tls',
+      }),
+    );
+    const parsedEmptyNet = parseIngressConfig(`vmess://${vmessEmptyNet}`);
+    expect(parsedEmptyNet.ok).toBe(true);
+    expect(parsedEmptyNet.state?.transport).toBe('tcp');
+    expect(parsedEmptyNet.hasUnsupportedParams).toBeUndefined();
   });
 });

@@ -285,57 +285,69 @@ export function useGatewayForm({
     });
   };
 
+  const isBusy = saveMutation.isPending || rawProbeMutation.isPending || savedProbeMutation.isPending;
+
+  const resolveActionTarget = ():
+    | { kind: 'invalid' }
+    | { kind: 'raw'; rawConfig: string; name: string }
+    | { kind: 'emptyEdit' }
+    | { kind: 'emptyCreate' } => {
+    const rawInForm = form.getFieldValue('rawConfig').trim();
+    if (mode === 'manual') {
+      if (builderModifiedSinceSwitch) {
+        const synced = serializeManualIntoRaw();
+        return synced ? { kind: 'raw', rawConfig: synced.raw, name: synced.name } : { kind: 'invalid' };
+      }
+      if (rawInForm) {
+        return { kind: 'raw', rawConfig: rawInForm, name: form.getFieldValue('name') };
+      }
+      if (isEdit && editingGateway) {
+        return { kind: 'emptyEdit' };
+      }
+      serializeManualIntoRaw();
+      return { kind: 'invalid' };
+    }
+    if (rawInForm) {
+      return { kind: 'raw', rawConfig: rawInForm, name: form.getFieldValue('name') };
+    }
+    return isEdit && editingGateway ? { kind: 'emptyEdit' } : { kind: 'emptyCreate' };
+  };
+
   const handleProbe = () => {
+    if (isBusy) return;
     setApiError(null);
     setBuilderError(null);
     clearProbeState();
     const probePrefsBody = buildProbeRequestBody(enabledNodes, nodesReady);
+    const target = resolveActionTarget();
 
-    if (mode === 'manual') {
-      const rawInForm = form.getFieldValue('rawConfig').trim();
-      if (builderModifiedSinceSwitch) {
-        const synced = serializeManualIntoRaw();
-        if (!synced) return;
-        rawProbeMutation.mutate({ raw_config: synced.raw, ...probePrefsBody });
-        return;
-      }
-      if (rawInForm) {
-        rawProbeMutation.mutate({ raw_config: rawInForm, ...probePrefsBody });
-        return;
-      }
-      if (isEdit && editingGateway) {
-        savedProbeMutation.mutate({ id: editingGateway.id, body: probePrefsBody });
-        return;
-      }
-      serializeManualIntoRaw();
+    if (target.kind === 'raw') {
+      rawProbeMutation.mutate({ raw_config: target.rawConfig, ...probePrefsBody });
       return;
     }
-
-    const raw = form.getFieldValue('rawConfig').trim();
-    if (!raw) {
-      if (isEdit && editingGateway) {
-        savedProbeMutation.mutate({ id: editingGateway.id, body: probePrefsBody });
-        return;
-      }
+    if (target.kind === 'emptyEdit' && editingGateway) {
+      savedProbeMutation.mutate({ id: editingGateway.id, body: probePrefsBody });
+      return;
+    }
+    if (target.kind === 'emptyCreate') {
       form.setFieldMeta('rawConfig', (prev) => ({
         ...prev,
         errorMap: { ...prev.errorMap, onSubmit: t('gateways.errRawRequired') },
       }));
-      return;
     }
-    rawProbeMutation.mutate({ raw_config: raw, ...probePrefsBody });
   };
 
   const handleSubmit = () => {
+    if (isBusy) return;
     setApiError(null);
     setBuilderError(null);
 
     if (mode === 'manual') {
-      const rawInForm = form.getFieldValue('rawConfig').trim();
-      if (builderModifiedSinceSwitch) {
-        const synced = serializeManualIntoRaw();
-        if (!synced) return;
-        const values = { name: synced.name, rawConfig: synced.raw };
+      const wasModified = builderModifiedSinceSwitch;
+      const target = resolveActionTarget();
+      if (target.kind === 'invalid') return;
+      if (wasModified && target.kind === 'raw') {
+        const values = { name: target.name, rawConfig: target.rawConfig };
         if (isEdit && editingGateway) {
           saveMutation.mutate({
             id: editingGateway.id,
@@ -348,12 +360,6 @@ export function useGatewayForm({
         }
         return;
       }
-      if (rawInForm || (isEdit && editingGateway)) {
-        void form.handleSubmit();
-        return;
-      }
-      serializeManualIntoRaw();
-      return;
     }
 
     void form.handleSubmit();
