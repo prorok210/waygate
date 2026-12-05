@@ -3,7 +3,7 @@ import { Link, useLocation } from '@tanstack/react-router';
 import type { SSEConnectionState } from '@/api/sseClient';
 import { cn } from '@/common/cn';
 import { parseRouterTarget } from '@/common/router';
-import { Drawer, MoreVertical } from '@/common/ui';
+import { Drawer, MoreVertical, PillLabel } from '@/common/ui';
 import { LangSwitcher, useI18n } from '@/i18n';
 import { LiveStatusPill } from '@/modules/live';
 import { useDrawerFocusRestore } from '../hooks/useDrawerFocusRestore';
@@ -138,13 +138,15 @@ export function FloatingIconRail({
                                 data-testid="rail-alerts-dot"
                                 aria-hidden="true"
                                 className={cn(
-                                  'type-mono-sm ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[0.6875rem] leading-none font-semibold',
+                                  'waygate-pill mono ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[0.6875rem] leading-none font-semibold',
                                   active
                                     ? 'bg-btn-primary-text text-accent-action'
                                     : 'bg-danger text-btn-primary-text',
                                 )}
                               >
-                                {activeAlertsCount > 99 ? '99+' : activeAlertsCount}
+                                <PillLabel>
+                                  {activeAlertsCount > 99 ? '99+' : String(activeAlertsCount)}
+                                </PillLabel>
                               </span>
                             ) : (
                               <span
@@ -265,13 +267,13 @@ export function FloatingIconRail({
                           data-testid="mobile-drawer-alerts-dot"
                           aria-hidden="true"
                           className={cn(
-                            'type-mono-sm ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[0.6875rem] leading-none font-semibold',
+                            'waygate-pill mono ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[0.6875rem] leading-none font-semibold',
                             active
                               ? 'bg-btn-primary-text text-accent-action'
                               : 'bg-danger text-btn-primary-text',
                           )}
                         >
-                          {activeAlertsCount > 99 ? '99+' : activeAlertsCount}
+                          <PillLabel>{activeAlertsCount > 99 ? '99+' : String(activeAlertsCount)}</PillLabel>
                         </span>
                       ) : null}
                     </Link>

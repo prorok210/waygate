@@ -9,12 +9,8 @@ import { useI18n } from '@/i18n';
 import { useCanvasScale } from '../hooks/useCanvasScale';
 import { CANVAS_HOP_WIDTH } from '../model/canvasLayout';
 import type { ChainDraft, ChainHopDraft, ChainHopRole, GraphValidationIssue } from '../model/chainDraft';
-import {
-  getNodeCoreType,
-  isHAProxySourceHop,
-  isWg0ForbiddenAt,
-  parseHAProxyCoreConfig,
-} from '../model/chainDraft';
+import { getNodeCoreType, isHAProxySourceHop, isWg0ForbiddenAt } from '../model/chainDraft';
+import { resolveHopDisplayPort } from '../model/chainEntryPort';
 import { type ChainDragItemData, scaleSortableTransform } from '../model/dragHelpers';
 import { getHopGatewayOptions, getHopNodeOptions } from '../model/graphValidation';
 import { type InlineProbeState, stateToDataAttr } from '../model/probeStates';
@@ -170,15 +166,9 @@ export function CanvasHopNode({
   };
 
   const metadataLine = selectedNode
-    ? `${coreType} · :${
-        coreType === 'haproxy'
-          ? draft.entryPort > 0
-            ? draft.entryPort
-            : parseHAProxyCoreConfig(selectedNode).defaultListenPort
-          : index === 0
-            ? selectedNode.direct_port || 443
-            : selectedNode.transit_port || 8444
-      } · ${selectedNode.public_ipv4 || selectedNode.public_ipv6 || selectedNode.wg_ip || '—'}`
+    ? `${coreType} · :${resolveHopDisplayPort({ node: selectedNode, hopIndex: index, entryPort: draft.entryPort }).port} · ${
+        selectedNode.public_ipv4 || selectedNode.public_ipv6 || selectedNode.wg_ip || '—'
+      }`
     : selectedGateway
       ? `${selectedGateway.protocol} · :${selectedGateway.summary?.port ?? 443} · ${
           selectedGateway.summary?.host ?? '—'

@@ -7,6 +7,7 @@ import {
   EmptyState,
   InlineAlertBanner,
   NavAdmins,
+  Pill,
   Plus,
   StatusBadge,
   SubHeaderStrip,
@@ -41,9 +42,9 @@ export function AdminsPage() {
               {row.username}
             </span>
             {isSelf ? (
-              <span className="waygate-pill inline-flex h-5 items-center rounded-full border border-accent-signal/40 bg-violet-tint px-2 text-[0.75rem] leading-none font-medium text-accent-signal">
-                <span className="waygate-pill-label">{t('admins.youBadge')}</span>
-              </span>
+              <Pill size="sm" className="border-accent-signal/40 bg-violet-tint text-accent-signal">
+                {t('admins.youBadge')}
+              </Pill>
             ) : null}
           </div>
         );
@@ -135,9 +136,9 @@ export function AdminsPage() {
               {row.username}
             </span>
             {isSelf ? (
-              <span className="waygate-pill inline-flex h-5 items-center rounded-full border border-accent-signal/40 bg-violet-tint px-2 text-[0.75rem] leading-none font-medium text-accent-signal">
-                <span className="waygate-pill-label">{t('admins.youBadge')}</span>
-              </span>
+              <Pill size="sm" className="border-accent-signal/40 bg-violet-tint text-accent-signal">
+                {t('admins.youBadge')}
+              </Pill>
             ) : null}
           </div>
           <StatusBadge

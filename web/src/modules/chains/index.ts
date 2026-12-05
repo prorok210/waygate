@@ -47,12 +47,18 @@ export {
 } from './model/canvasProbeView';
 export type { CanvasEdgeLabels, CanvasEdgeView, ProbeFailureSummary } from './model/canvasProbeView';
 
-export { formatChainEntryPortSummary, resolveChainEntryPort } from './model/chainEntryPort';
+export {
+  formatChainEntryPortSummary,
+  resolveChainEntryPort,
+  resolveHopDisplayPort,
+} from './model/chainEntryPort';
 export type {
   ChainEntryPortInfo,
   ChainEntryPortSource,
   EntryHopLike,
+  HopDisplayPortInfo,
   ResolveChainEntryPortInput,
+  ResolveHopDisplayPortInput,
 } from './model/chainEntryPort';
 
 export {

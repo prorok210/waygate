@@ -13,7 +13,7 @@ export interface EntryHopLike {
 export interface ResolveChainEntryPortInput {
   entryPort: number;
   hops: readonly EntryHopLike[];
-  nodesById?: ReadonlyMap<number, NodeDTO>;
+  nodesById: ReadonlyMap<number, NodeDTO>;
 }
 
 export interface ChainEntryPortInfo {
@@ -21,6 +21,17 @@ export interface ChainEntryPortInfo {
   isDefault: boolean;
   source: ChainEntryPortSource;
   entryNodeName: string | null;
+}
+
+export interface ResolveHopDisplayPortInput {
+  node: NodeDTO;
+  hopIndex: number;
+  entryPort: number;
+}
+
+export interface HopDisplayPortInfo {
+  port: number;
+  isDefault: boolean;
 }
 
 function findEntryHop(hops: readonly EntryHopLike[]): EntryHopLike | undefined {
@@ -50,7 +61,7 @@ export function resolveChainEntryPort({
 }: ResolveChainEntryPortInput): ChainEntryPortInfo {
   const entryHop = findEntryHop(hops);
   const entryNodeId = entryHop?.kind === 'node' ? (entryHop.node_id ?? entryHop.nodeId ?? null) : null;
-  const entryNode = entryNodeId !== null ? nodesById?.get(entryNodeId) : undefined;
+  const entryNode = entryNodeId !== null ? nodesById.get(entryNodeId) : undefined;
   const entryNodeName = entryNode?.name ?? null;
 
   if (Number.isFinite(entryPort) && entryPort > 0) {
@@ -78,6 +89,27 @@ export function resolveChainEntryPort({
     source: 'xray_default',
     entryNodeName,
   };
+}
+
+/**
+ * Resolves the effective display port for a node hop on the interactive canvas or patchbay,
+ * honoring HAProxy hop-0 `default_listen_port` overrides when `entryPort === 0`.
+ */
+export function resolveHopDisplayPort({
+  node,
+  hopIndex,
+  entryPort,
+}: ResolveHopDisplayPortInput): HopDisplayPortInfo {
+  if (getNodeCoreType(node) === 'haproxy') {
+    if (Number.isFinite(entryPort) && entryPort > 0) {
+      return { port: entryPort, isDefault: false };
+    }
+    return { port: parseHAProxyCoreConfig(node).defaultListenPort, isDefault: true };
+  }
+  if (hopIndex === 0) {
+    return { port: node.direct_port || 443, isDefault: false };
+  }
+  return { port: node.transit_port || 8444, isDefault: false };
 }
 
 /**

@@ -5,6 +5,7 @@ import {
   SegmentedControlItem,
 } from '@ui-sdk/react/segmented-control';
 import { cn } from '@/common/cn';
+import { PillLabel } from './Pill';
 
 export interface SegmentedOption<T extends string = string> {
   value: T;
@@ -88,11 +89,7 @@ export function SegmentedControl<T extends string = string>({
             'data-[checked]:waygate-pill-active data-[checked]:border-accent-signal/35 data-[checked]:text-fg',
           )}
         >
-          {typeof opt.label === 'string' ? (
-            <span className="waygate-pill-label">{opt.label}</span>
-          ) : (
-            opt.label
-          )}
+          {typeof opt.label === 'string' ? <PillLabel>{opt.label}</PillLabel> : opt.label}
         </SegmentedControlItem>
       ))}
     </SdkSegmentedControl>

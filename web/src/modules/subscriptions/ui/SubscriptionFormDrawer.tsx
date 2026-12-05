@@ -1,5 +1,7 @@
+import { useMemo } from 'react';
 import type {
   ChainDTO,
+  NodeDTO,
   SubscriptionDTO,
   SubscriptionStatus,
   TrafficResetStrategy,
@@ -7,8 +9,8 @@ import type {
 } from '@/api/types';
 import { Button, Dialog, FormField, InlineAlertBanner, Select, TextInput, Textarea } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import { useSubscriptionForm } from '../hooks/useSubscriptionForm';
 import { formatChainEntryPortSummary, resolveChainEntryPort } from '@/modules/chains';
+import { useSubscriptionForm } from '../hooks/useSubscriptionForm';
 import { formatBytesCompact } from '../model/formatters';
 
 export interface SubscriptionFormDrawerProps {
@@ -19,6 +21,7 @@ export interface SubscriptionFormDrawerProps {
   defaultUserId?: number;
   users?: readonly UserDTO[];
   chains?: readonly ChainDTO[];
+  nodes?: readonly NodeDTO[];
   chainsLoading?: boolean;
   onSuccess?: (sub: SubscriptionDTO) => void;
 }
@@ -29,6 +32,7 @@ interface SubscriptionFormBodyProps {
   defaultUserId?: number;
   users: readonly UserDTO[];
   chains: readonly ChainDTO[];
+  nodes: readonly NodeDTO[];
   chainsLoading: boolean;
   onClose: () => void;
   onSuccess?: (sub: SubscriptionDTO) => void;
@@ -45,11 +49,13 @@ function SubscriptionFormBody({
   defaultUserId,
   users,
   chains,
+  nodes,
   chainsLoading,
   onClose,
   onSuccess,
 }: SubscriptionFormBodyProps) {
   const { t } = useI18n();
+  const nodesById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   const {
     form,
     initialStatus,
@@ -336,6 +342,7 @@ function SubscriptionFormBody({
                   resolveChainEntryPort({
                     entryPort: chain.entry_port,
                     hops: chain.hops,
+                    nodesById,
                   }),
                   t('chains.entryPortDefaultTag'),
                 );
@@ -402,6 +409,7 @@ export function SubscriptionFormDrawer({
   defaultUserId,
   users = [],
   chains = [],
+  nodes = [],
   chainsLoading = false,
   onSuccess,
 }: SubscriptionFormDrawerProps) {
@@ -415,6 +423,7 @@ export function SubscriptionFormDrawer({
       defaultUserId={defaultUserId}
       users={users}
       chains={chains}
+      nodes={nodes}
       chainsLoading={chainsLoading}
       onClose={() => onOpenChange(false)}
       onSuccess={onSuccess}

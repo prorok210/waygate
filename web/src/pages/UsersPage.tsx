@@ -7,12 +7,12 @@ import {
   DataTable,
   EmptyState,
   NavUsers,
+  PillLabel,
   Plus,
   StatusBadge,
   SubHeaderStrip,
   TextInput,
   TwoLineEntityCell,
-  getPillLabelClass,
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
 import { useDataTableLabels, useI18n, useStatusLabel } from '@/i18n';
@@ -43,7 +43,7 @@ export function UsersPage() {
   });
   const nodesQuery = useQuery({
     ...nodesQueries.list(),
-    enabled: page.activeSubId !== null,
+    enabled: page.subFormState.open || page.activeSubId !== null,
     retry: false,
   });
 
@@ -192,9 +192,7 @@ export function UsersPage() {
                     : 'border-line-hairline bg-input text-fg-secondary hover:text-fg',
                 )}
               >
-                <span className={getPillLabelClass(tab.label)}>
-                  {tab.label} ({tab.count})
-                </span>
+                <PillLabel>{`${tab.label} (${tab.count})`}</PillLabel>
               </button>
             );
           })}
@@ -346,6 +344,7 @@ export function UsersPage() {
         defaultUserId={page.subFormState.defaultUserId}
         users={page.allUsers}
         chains={chainsQuery.data?.items}
+        nodes={nodesQuery.data?.items}
         chainsLoading={chainsQuery.isLoading}
       />
 

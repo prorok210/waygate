@@ -75,3 +75,32 @@ export const LongIpv6AndName = meta.story({
     ],
   },
 });
+
+export const RussianLocale = meta.story({
+  globals: { locale: 'ru' },
+  args: {
+    entries: [
+      {
+        ip: '198.51.100.42',
+        subscriptionId: 1,
+        subscriptionName: 'work-laptop',
+        subscriptionStatus: 'active',
+      },
+      {
+        ip: '203.0.113.77',
+        subscriptionId: 2,
+        subscriptionName: 'iphone-16',
+        subscriptionStatus: 'active',
+      },
+      {
+        ip: '192.0.2.10',
+        subscriptionId: 3,
+        subscriptionName: 'travel-router',
+        subscriptionStatus: 'limited',
+      },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement.textContent).toContain('ещё 2');
+  },
+});

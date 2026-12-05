@@ -1,3 +1,4 @@
+import { expect } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
 import { MOCK_NODES } from '@/app/mocks/fixtures';
 import { NodeTransportBadges } from './NodeTransportBadges';
@@ -39,4 +40,18 @@ export const AllVariants = meta.story({
       ))}
     </div>
   ),
+  play: async ({ canvasElement }) => {
+    const pills = Array.from(canvasElement.querySelectorAll('.waygate-pill'));
+    await expect(pills.length).toBeGreaterThanOrEqual(4);
+    for (const pill of pills) {
+      await expect(getComputedStyle(pill).lineHeight).toBe('12px');
+    }
+  },
+});
+
+export const RussianLocale = meta.story({
+  globals: { locale: 'ru' },
+  args: {
+    node: MOCK_NODES[0]!,
+  },
 });

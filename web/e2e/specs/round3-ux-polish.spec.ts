@@ -802,18 +802,28 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
         const cs = getComputedStyle(el);
         const rect = el.getBoundingClientRect();
         const label = el.querySelector('.waygate-pill-label, .waygate-pill-label-lower');
-        const labelRect = label?.getBoundingClientRect() ?? null;
-        const deltaY = labelRect ? Math.abs(labelRect.top - rect.top - (rect.bottom - labelRect.bottom)) : 0;
+        if (!label) {
+          return {
+            text: (el.textContent ?? '').trim(),
+            lineHeight: cs.lineHeight,
+            height: Math.round(rect.height),
+            hasLabel: false,
+            deltaY: Number.POSITIVE_INFINITY,
+          };
+        }
+        const labelRect = label.getBoundingClientRect();
         return {
           text: (el.textContent ?? '').trim(),
           lineHeight: cs.lineHeight,
           height: Math.round(rect.height),
-          deltaY,
+          hasLabel: true,
+          deltaY: Math.abs(labelRect.top - rect.top - (rect.bottom - labelRect.bottom)),
         };
       });
     });
     expect(pillMetrics.length).toBeGreaterThanOrEqual(8);
     for (const metric of pillMetrics) {
+      expect(metric.hasLabel, `Pill "${metric.text}" missing .waygate-pill-label* wrapper`).toBe(true);
       expect(metric.lineHeight, `Unexpected line-height for pill "${metric.text}"`).toBe('12px');
       expect(
         metric.height,

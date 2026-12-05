@@ -101,7 +101,7 @@ export function ZoomableCanvasViewport({
         <button
           type="button"
           aria-pressed={zoom.autoFit}
-          aria-label={t('chains.zoomAutoFitAria')}
+          title={t('chains.zoomAutoFitAria')}
           data-testid="canvas-zoom-fit-btn"
           onClick={zoom.resetAutoFit}
           className={cn(

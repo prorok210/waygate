@@ -48,7 +48,7 @@ export function SubscriptionsPage() {
   });
   const nodesQuery = useQuery({
     ...nodesQueries.list(),
-    enabled: page.parsedSubId !== null,
+    enabled: page.formState.open || page.parsedSubId !== null,
     retry: false,
   });
 
@@ -394,6 +394,7 @@ export function SubscriptionsPage() {
         defaultUserId={page.formState.mode === 'create' ? page.parsedUserId : undefined}
         users={usersQuery.data?.items}
         chains={chainsQuery.data?.items}
+        nodes={nodesQuery.data?.items}
         chainsLoading={chainsQuery.isLoading}
       />
 

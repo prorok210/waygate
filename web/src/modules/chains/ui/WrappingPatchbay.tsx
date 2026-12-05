@@ -2,9 +2,10 @@ import { useMemo } from 'react';
 import type { ChainEgressMode, ChainProbeResultDTO, GatewayDTO, NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { useReducedMotion } from '@/common/hooks/useReducedMotion';
+import { PillLabel } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import { getNodeCoreType, parseHAProxyCoreConfig } from '../model/chainDraft';
-import { resolveChainEntryPort } from '../model/chainEntryPort';
+import { getNodeCoreType } from '../model/chainDraft';
+import { resolveChainEntryPort, resolveHopDisplayPort } from '../model/chainEntryPort';
 import { type PatchbayHopSpec, getEdgePillView } from '../model/edgePillView';
 import type { PatchbayMode } from '../model/patchbayGeometry';
 import { computePatchbayGeometry } from '../model/patchbayGeometry';
@@ -219,17 +220,14 @@ export function WrappingPatchbay({
             if (node) {
               name = node.name;
               coreOrProtocol = getNodeCoreType(node);
+              const hopPort = resolveHopDisplayPort({ node, hopIndex: hopIdx, entryPort });
+              port = hopPort.port;
+              isDefaultPort = hopPort.isDefault;
               if (coreOrProtocol === 'haproxy') {
-                port = entryPort > 0 ? entryPort : parseHAProxyCoreConfig(node).defaultListenPort;
-                isDefaultPort = entryPort <= 0;
                 address = node.public_ipv4 || node.public_ipv6 || node.wg_ip;
               } else if (hopIdx === 0) {
-                port = node.direct_port || 443;
-                isDefaultPort = false;
                 address = node.public_ipv4 || node.public_ipv6;
               } else {
-                port = node.transit_port || 8444;
-                isDefaultPort = false;
                 if (hop.transitFamily === 'wg0') {
                   address = node.wg_ip || node.public_ipv4;
                 } else if (hop.transitFamily === 'ipv6' || hop.transitFamily === 'ipv6_prefer') {
@@ -300,7 +298,7 @@ export function WrappingPatchbay({
                 view.pillClass,
               )}
             >
-              <span className="waygate-pill-label">{view.label}</span>
+              <PillLabel>{view.label}</PillLabel>
             </div>
           );
         })}

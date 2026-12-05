@@ -1,6 +1,6 @@
 import type { SubscriptionDTO } from '@/api/types';
 import { cn } from '@/common/cn';
-import { BentoDrillButton, Button, Copy, Refresh, Skeleton, StatusBadge } from '@/common/ui';
+import { BentoDrillButton, Button, Copy, Pill, Refresh, Skeleton, StatusBadge } from '@/common/ui';
 import { useI18n, useStatusLabel } from '@/i18n';
 import type { DeliverySourceOption } from '../hooks/useSubscriptionDelivery';
 import { formatBytesGiBNumber, formatDateShortUTC, formatLimitDisplay } from '../model/formatters';
@@ -203,9 +203,12 @@ export function SubscriptionDeliveryHero({
                         ) : null}
                       </span>
                       {isDefault ? (
-                        <span className="shrink-0 rounded-full bg-accent-signal/15 px-2 py-0.5 text-[0.6875rem] font-semibold text-accent-signal">
+                        <Pill
+                          size="xs"
+                          className="border-transparent bg-accent-signal/15 font-semibold text-accent-signal"
+                        >
                           {t('subscriptions.deliveryDrawer.defaultBadge')}
-                        </span>
+                        </Pill>
                       ) : null}
                     </button>
                   );

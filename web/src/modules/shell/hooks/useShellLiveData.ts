@@ -247,6 +247,8 @@ export function useShellLiveData({
 
     for (const chain of chainsQuery.data?.items ?? []) {
       const hopCount = chain.hops.length;
+      const hopLabel =
+        hopCount === 1 ? t('chains.hopCountSingle') : t('chains.hopCountPlural', { count: hopCount });
       const entryPortLabel = formatChainEntryPortSummary(
         resolveChainEntryPort({
           entryPort: chain.entry_port,
@@ -259,7 +261,7 @@ export function useShellLiveData({
         id: `chain-${chain.id}`,
         group: 'Chains',
         title: chain.label ? `${chain.name} (${chain.label})` : chain.name,
-        subtitle: `${entryPortLabel} · ${hopCount} ${hopCount === 1 ? 'hop' : 'hops'}`,
+        subtitle: `${entryPortLabel} · ${hopLabel}`,
         to: `/chains?chain=${chain.id}`,
       });
     }

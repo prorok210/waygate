@@ -7,7 +7,8 @@ import { CoreHaproxy, CoreXray, EgressBlackhole, GatewayHex, getPillLabelClass }
 import { useI18n } from '@/i18n';
 import { CANVAS_HOP_WIDTH } from '../model/canvasLayout';
 import type { ChainDraft, GraphAnalysis } from '../model/chainDraft';
-import { getNodeCoreType, parseHAProxyCoreConfig } from '../model/chainDraft';
+import { getNodeCoreType } from '../model/chainDraft';
+import { resolveHopDisplayPort } from '../model/chainEntryPort';
 import type { ChainDragItemData } from '../model/dragHelpers';
 
 const TRACK_DROP_ANIMATION: DropAnimation = {
@@ -77,15 +78,9 @@ export function ChainDragOverlay({
             : t('chains.selectNodePlaceholder');
 
       const metadataLine = selectedNode
-        ? `${coreType} · :${
-            coreType === 'haproxy'
-              ? draft.entryPort > 0
-                ? draft.entryPort
-                : parseHAProxyCoreConfig(selectedNode).defaultListenPort
-              : idx === 0
-                ? selectedNode.direct_port || 443
-                : selectedNode.transit_port || 8444
-          } · ${selectedNode.public_ipv4 || selectedNode.public_ipv6 || selectedNode.wg_ip || '—'}`
+        ? `${coreType} · :${resolveHopDisplayPort({ node: selectedNode, hopIndex: idx, entryPort: draft.entryPort }).port} · ${
+            selectedNode.public_ipv4 || selectedNode.public_ipv6 || selectedNode.wg_ip || '—'
+          }`
         : selectedGateway
           ? `${selectedGateway.protocol} · :${selectedGateway.summary?.port ?? 443} · ${
               selectedGateway.summary?.host ?? '—'

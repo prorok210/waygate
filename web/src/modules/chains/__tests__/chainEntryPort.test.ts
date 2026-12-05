@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { NodeDTO } from '@/api/types';
-import { formatChainEntryPortSummary, resolveChainEntryPort } from '../model/chainEntryPort';
+import {
+  formatChainEntryPortSummary,
+  resolveChainEntryPort,
+  resolveHopDisplayPort,
+} from '../model/chainEntryPort';
 import { makeNode } from './fixtures';
 
 describe('chainEntryPort', () => {
@@ -121,5 +125,38 @@ describe('chainEntryPort', () => {
       ':8443 (по умолч.)',
     );
     expect(formatChainEntryPortSummary({ port: 8443, isDefault: false }, 'default')).toBe(':8443');
+  });
+
+  it('resolves per-hop display port for HAProxy default, explicit entry_port, and Xray entry/transit hops', () => {
+    const haproxyCustom = makeNode({
+      id: 10,
+      name: 'ha-custom-8443',
+      core_type: 'haproxy',
+      core_config: { default_listen_port: 8443 },
+    });
+    const xrayNode = makeNode({
+      id: 11,
+      name: 'xray-node',
+      core_type: 'xray',
+      direct_port: 9443,
+      transit_port: 8445,
+    });
+
+    expect(resolveHopDisplayPort({ node: haproxyCustom, hopIndex: 0, entryPort: 0 })).toEqual({
+      port: 8443,
+      isDefault: true,
+    });
+    expect(resolveHopDisplayPort({ node: haproxyCustom, hopIndex: 0, entryPort: 10443 })).toEqual({
+      port: 10443,
+      isDefault: false,
+    });
+    expect(resolveHopDisplayPort({ node: xrayNode, hopIndex: 0, entryPort: 0 })).toEqual({
+      port: 9443,
+      isDefault: false,
+    });
+    expect(resolveHopDisplayPort({ node: xrayNode, hopIndex: 1, entryPort: 0 })).toEqual({
+      port: 8445,
+      isDefault: false,
+    });
   });
 });

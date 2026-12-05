@@ -339,18 +339,6 @@
   line-height: 1;
 }
 
-.waygate-pill-label.truncate {
-  display: inline-block;
-  min-width: 0;
-  padding-block: 4px;
-}
-
-.waygate-pill-label-lower.truncate {
-  display: inline-block;
-  min-width: 0;
-  padding-block: 6px;
-}
-
 @supports (text-box-trim: trim-both) {
   .waygate-pill-label {
     text-box-trim: trim-both;
@@ -360,6 +348,18 @@
   .waygate-pill-label-lower {
     text-box-trim: trim-both;
     text-box-edge: ex alphabetic;
+  }
+
+  .waygate-pill-label.truncate {
+    display: inline-block;
+    min-width: 0;
+    padding-block: 4px;
+  }
+
+  .waygate-pill-label-lower.truncate {
+    display: inline-block;
+    min-width: 0;
+    padding-block: 6px;
   }
 }
 

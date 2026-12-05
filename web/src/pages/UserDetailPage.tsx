@@ -50,7 +50,7 @@ export function UserDetailPage() {
   });
   const nodesQuery = useQuery({
     ...nodesQueries.list(),
-    enabled: detail.deliverySub !== null,
+    enabled: needsChains,
     retry: false,
   });
 
@@ -406,6 +406,7 @@ export function UserDetailPage() {
         subscription={detail.subFormState.subscription}
         defaultUserId={user.id}
         chains={chainsQuery.data?.items}
+        nodes={nodesQuery.data?.items}
         chainsLoading={chainsQuery.isLoading}
         onSuccess={() => {
           void detail.invalidateUserAndSubs();

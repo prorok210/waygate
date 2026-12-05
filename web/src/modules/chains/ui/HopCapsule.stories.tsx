@@ -133,3 +133,21 @@ export const AllRolesAndEdgeCases = meta.story({
     </div>
   ),
 });
+
+export const RussianLocale = meta.story({
+  globals: { locale: 'ru' },
+  args: {
+    hopIndex: 0,
+    kind: 'node',
+    role: 'client_termination',
+    name: 'exit-us-03',
+    coreOrProtocol: 'xray',
+    port: 443,
+    isDefaultPort: true,
+    address: '203.0.113.77',
+  },
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement.textContent).toContain(':443 (по умолч.)');
+    await expect(canvasElement.textContent).not.toMatch(/:auto/i);
+  },
+});

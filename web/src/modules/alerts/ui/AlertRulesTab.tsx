@@ -1,6 +1,6 @@
 import type { AlertRuleDTO } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
-import { Button, DataTable, EmptyState, Lock, Plus, StatusBadge, StatusWarn } from '@/common/ui';
+import { Button, DataTable, EmptyState, Lock, Pill, Plus, StatusBadge, StatusWarn } from '@/common/ui';
 import type { DataTableColumn, StatusVariant } from '@/common/ui';
 import { useDataTableLabels, useI18n, useStatusLabel } from '@/i18n';
 
@@ -49,10 +49,13 @@ export function AlertRulesTab({
             {rule.name}
           </span>
           {rule.is_builtin ? (
-            <span className="waygate-pill inline-flex h-5 items-center gap-1 rounded-full border border-accent-signal/35 bg-violet-tint px-2 text-[0.6875rem] leading-none font-medium text-accent-signal">
-              <Lock size={11} aria-hidden="true" />
-              <span className="waygate-pill-label">{t('alerts.rules.builtinBadge')}</span>
-            </span>
+            <Pill
+              size="xs"
+              icon={<Lock size={11} />}
+              className="border-accent-signal/35 bg-violet-tint text-accent-signal"
+            >
+              {t('alerts.rules.builtinBadge')}
+            </Pill>
           ) : null}
         </div>
       ),
@@ -176,10 +179,13 @@ export function AlertRulesTab({
               size="sm"
             />
             {rule.is_builtin ? (
-              <span className="inline-flex items-center gap-1 rounded-full border border-accent-signal/35 bg-violet-tint px-2 py-0.5 text-[0.6875rem] font-medium text-accent-signal">
-                <Lock size={11} aria-hidden="true" />
-                <span>{t('alerts.rules.builtinBadge')}</span>
-              </span>
+              <Pill
+                size="xs"
+                icon={<Lock size={11} />}
+                className="border-accent-signal/35 bg-violet-tint text-accent-signal"
+              >
+                {t('alerts.rules.builtinBadge')}
+              </Pill>
             ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-1.5 pt-1">
