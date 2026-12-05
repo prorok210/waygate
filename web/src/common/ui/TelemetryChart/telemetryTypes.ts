@@ -9,6 +9,7 @@ export interface TelemetryChartLabels {
   peak?: string;
   vsAvg?: string;
   vsPrefix?: string;
+  noSample?: string;
   timestampUtc?: string;
   telemetryError?: string;
   retry?: string;
@@ -21,6 +22,7 @@ export const DEFAULT_TELEMETRY_CHART_LABELS: Required<TelemetryChartLabels> = {
   peak: 'Peak',
   vsAvg: 'vs avg',
   vsPrefix: 'vs',
+  noSample: 'No sample',
   timestampUtc: 'Timestamp (UTC)',
   telemetryError: 'TELEMETRY ERROR',
   retry: 'Retry',
@@ -28,6 +30,11 @@ export const DEFAULT_TELEMETRY_CHART_LABELS: Required<TelemetryChartLabels> = {
   timeRange: 'time range',
   metric: 'metric',
 };
+
+export interface TelemetryChartHeadlineDelta {
+  value: number;
+  formatted: string;
+}
 
 export interface TelemetryChartProps {
   title: string;
@@ -42,6 +49,7 @@ export interface TelemetryChartProps {
   unit?: string;
   formatValue?: (val: number) => string;
   formatAxisTick?: (val: number) => string;
+  formatTotal?: (total: number) => string;
   yAxisMax?: number;
   range?: TelemetryRange;
   onRangeChange?: (next: TelemetryRange) => void;
@@ -51,6 +59,7 @@ export interface TelemetryChartProps {
   onTabChange?: (next: string) => void;
   headlineValue?: string;
   headlineUnit?: string;
+  headlineDelta?: TelemetryChartHeadlineDelta | null;
   averageLabel?: string;
   labels?: TelemetryChartLabels;
   drillTo?: string;

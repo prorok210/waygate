@@ -59,6 +59,7 @@ export function useTelemetryChartLabels() {
       peak: t('common.chart.peak'),
       vsAvg: t('common.chart.vsAvg'),
       vsPrefix: t('common.chart.vsPrefix'),
+      noSample: t('common.chart.noSample'),
       timestampUtc: t('common.chart.timestampUtc'),
       telemetryError: t('common.chart.telemetryError'),
       retry: t('common.chart.retry'),

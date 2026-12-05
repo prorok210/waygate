@@ -260,7 +260,14 @@ test.describe('WP6 — Redesign Parity, /cores, i18n, SSE & Mobile', () => {
 
     await expect(page.getByRole('heading', { level: 1, name: xrayNode.name })).toBeVisible();
 
-    // C2: Dedicated Disk Utilization chart (% unit), separate Active Users chart, and separate System Load (Load1) chart
+    // C2: Dedicated Disk Utilization chart (% unit), Memory in MiB/GiB, separate Active Users chart, and separate System Load (Load1) chart
+    const memoryChart = page.locator('section', {
+      has: page.getByRole('heading', { level: 3, name: 'Memory Usage' }),
+    });
+    await expect(memoryChart).toBeVisible();
+    await expect(memoryChart.getByTestId('telemetry-chart-tooltip')).toContainText(/MiB|GiB/);
+    await expect(memoryChart.getByTestId('telemetry-chart-tooltip')).not.toContainText('% vs avg');
+
     const diskChart = page.locator('section', {
       has: page.getByRole('heading', { level: 3, name: 'Disk Utilization' }),
     });
@@ -272,11 +279,13 @@ test.describe('WP6 — Redesign Parity, /cores, i18n, SSE & Mobile', () => {
       has: page.getByRole('heading', { level: 3, name: 'Active Users' }),
     });
     await expect(activeUsersChart).toBeVisible();
+    await expect(activeUsersChart.getByTestId('telemetry-chart-tooltip')).toContainText(/users/);
 
     const load1Chart = page.locator('section', {
       has: page.getByRole('heading', { level: 3, name: 'System Load (Load1)' }),
     });
     await expect(load1Chart).toBeVisible();
+    await expect(load1Chart.getByTestId('telemetry-chart-tooltip')).toContainText(/load1/);
 
     await maybeCaptureScreenshot(page, 'node-detail-1440.png');
 

@@ -8,7 +8,7 @@ import type { TelemetryMetricKey } from '../model/telemetrySeries';
 
 export type TelemetryTarget = 'all' | number;
 
-export function useOverviewTelemetry(nodes: readonly NodeDTO[], defaultNodeId: number | null) {
+export function useOverviewTelemetry(nodes: readonly NodeDTO[]) {
   const { t } = useI18n();
   const [activeMetric, setActiveMetric] = useState<TelemetryMetricKey>('throughput');
   const [range, setRange] = useState<TimeseriesRange>('1h');
@@ -39,10 +39,10 @@ export function useOverviewTelemetry(nodes: readonly NodeDTO[], defaultNodeId: n
           series.push(query.data.points);
         }
       }
-      return aggregateClusterTimeseries(series);
+      return aggregateClusterTimeseries(series, range);
     }
     return timeseriesQueries[0]?.data?.points ?? [];
-  }, [effectiveTarget, timeseriesQueries]);
+  }, [effectiveTarget, range, timeseriesQueries]);
 
   const hasQueries = timeseriesQueries.length > 0;
   const anyPending = timeseriesQueries.some((q) => q.isPending);
@@ -71,20 +71,20 @@ export function useOverviewTelemetry(nodes: readonly NodeDTO[], defaultNodeId: n
     if (activeMetric === 'cpu') {
       return {
         primary: t('overview.telemetryPrimaryCpu'),
-        secondary: chartSeries.hasSecondary ? t('overview.telemetrySecondaryRam') : null,
+        secondary: null,
       };
     }
     if (activeMetric === 'ram') {
       return {
         primary: t('overview.telemetryPrimaryRam'),
-        secondary: t('overview.telemetrySecondaryDisk'),
+        secondary: null,
       };
     }
     return {
       primary: t('overview.telemetryPrimaryUsers'),
       secondary: null,
     };
-  }, [activeMetric, chartSeries.hasSecondary, t]);
+  }, [activeMetric, t]);
 
   const chartTabs = useMemo(
     () => [
@@ -96,8 +96,6 @@ export function useOverviewTelemetry(nodes: readonly NodeDTO[], defaultNodeId: n
     [t],
   );
 
-  const effectiveNodeId = typeof effectiveTarget === 'number' ? effectiveTarget : defaultNodeId;
-
   return {
     activeMetric,
     setActiveMetric,
@@ -105,7 +103,6 @@ export function useOverviewTelemetry(nodes: readonly NodeDTO[], defaultNodeId: n
     setRange,
     effectiveTarget,
     setSelectedTarget,
-    effectiveNodeId,
     chartSeries,
     chartLabels,
     chartTabs,

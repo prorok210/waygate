@@ -143,6 +143,28 @@ export const ReverseTunnelDisconnected = meta.story({
   },
 });
 
+export const VisionWithTemplateOverride = meta.story({
+  args: {
+    detail: {
+      ...xrayDetail,
+      node: {
+        ...xrayDetail.node,
+        name: 'exit-us-03',
+        client_transport: 'vision',
+        transit_transport: 'vision',
+        config_mode: 'template',
+        public_ipv4: '203.0.113.77',
+        public_ipv6: '2001:db8::77',
+        publish_ipv6: false,
+        wg_ip: '10.250.0.3',
+        agent_version: '0.5.0',
+        last_core_version: '25.5.1',
+        core_running: true,
+      },
+    },
+  },
+});
+
 export const RussianLocale = meta.story({
   globals: {
     locale: 'ru',

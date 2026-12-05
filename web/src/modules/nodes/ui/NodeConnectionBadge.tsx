@@ -5,7 +5,7 @@ import { useI18n } from '@/i18n';
 import { isReverseTunnelNode } from '../model/nodeValidation';
 
 export interface NodeConnectionBadgeProps {
-  node: NodeDTO;
+  node: Pick<NodeDTO, 'id' | 'connection_mode' | 'tunnel'>;
   compact?: boolean;
 }
 

@@ -15,7 +15,6 @@ import {
   Select,
   StatusBadge,
   TextInput,
-  TwoLineEntityCell,
 } from '@/common/ui';
 import type { DataTableColumn, LiveDotTone } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
@@ -25,11 +24,10 @@ import {
   getNodeAgentStatus,
   getNodeAttentionMessage,
   isNodeCoreConfigured,
-  isReverseTunnelNode,
   nodeNeedsAttention,
 } from '../model/nodeValidation';
-import { NodeConnectionBadge } from './NodeConnectionBadge';
 import { NodeCoreStatusCell } from './NodeCoreStatusCell';
+import { NodeEndpointsCell } from './NodeEndpointsCell';
 import { NodeTransportBadges } from './NodeTransportBadges';
 
 export interface NodesTableProps {
@@ -116,22 +114,29 @@ export function NodesTable({
       stickyFirst: true,
       renderCell: (node) => {
         const agent = resolveAgentDisplay(node);
+        const dotSpec = resolveAgentDot(agent.status);
+        const attentionMessage = getNodeAttentionMessage(node, t('nodes.tunnel.disconnected'));
         return (
-          <div className="flex min-w-0 flex-col gap-1">
-            <TwoLineEntityCell
-              title={node.name}
-              subtitle={
-                node.public_domain ||
-                node.public_ipv4 ||
-                node.agent_addr ||
-                (isReverseTunnelNode(node) ? node.tunnel?.remote_addr || t('nodes.tunnel.modeReverse') : '')
-              }
-              leadingDot={resolveAgentDot(agent.status)}
-              to={`/nodes/${node.id}`}
-            />
+          <div className="flex min-w-0 flex-col items-start gap-1">
+            <div className="flex min-h-5 max-w-[220px] min-w-0 items-center gap-2 xl:max-w-[260px]">
+              <LiveDot tone={dotSpec.tone} live={dotSpec.live} size="sm" />
+              <Link
+                to="/nodes/$id"
+                params={{ id: String(node.id) }}
+                translate="no"
+                title={node.name}
+                className="type-table truncate text-fg hover:text-accent-signal hover:underline"
+              >
+                {node.name}
+              </Link>
+            </div>
             {nodeNeedsAttention(node) ? (
-              <span className="type-mono-sm max-w-[240px] truncate rounded-sm border border-crit/30 bg-crit-tint px-1.5 py-0.5 text-crit">
-                {getNodeAttentionMessage(node, t('nodes.tunnel.disconnected'))}
+              <span
+                translate="no"
+                title={attentionMessage}
+                className="type-mono-sm max-w-[240px] truncate rounded-sm border border-crit/30 bg-crit-tint px-1.5 py-0.5 text-crit"
+              >
+                {attentionMessage}
               </span>
             ) : null}
           </div>
@@ -146,41 +151,7 @@ export function NodesTable({
     {
       key: 'endpoints',
       header: t('nodes.colEndpoints'),
-      renderCell: (node) => (
-        <div
-          data-testid={`node-endpoints-${node.id}`}
-          className="flex max-w-[240px] min-w-0 flex-col gap-0.5"
-        >
-          <span
-            translate="no"
-            className="type-mono-sm truncate text-fg"
-            title={node.public_ipv4 || undefined}
-          >
-            {node.public_ipv4 || '—'}
-          </span>
-          {node.public_ipv6 ? (
-            <span
-              translate="no"
-              data-testid={`node-endpoint-ipv6-${node.id}`}
-              className="type-mono-sm truncate text-fg-secondary"
-              title={node.public_ipv6}
-            >
-              {node.public_ipv6}
-            </span>
-          ) : null}
-          {isReverseTunnelNode(node) ? (
-            <NodeConnectionBadge node={node} compact />
-          ) : (
-            <span
-              translate="no"
-              className="type-mono-sm truncate text-fg-muted"
-              title={`mTLS ${node.agent_addr}`}
-            >
-              mTLS {node.agent_addr}
-            </span>
-          )}
-        </div>
-      ),
+      renderCell: (node) => <NodeEndpointsCell node={node} variant="table" />,
     },
     {
       key: 'health',
@@ -191,9 +162,13 @@ export function NodesTable({
           <div className="flex flex-col items-start gap-1">
             <StatusBadge tone={agent.tone} label={agent.label} size="sm" />
             {node.last_seen_at ? (
-              <span className="type-mono-sm text-fg-muted">{formatUtcTimestamp(node.last_seen_at)}</span>
+              <span className="type-mono-sm inline-flex min-h-5 items-center whitespace-nowrap text-fg-muted">
+                {formatUtcTimestamp(node.last_seen_at)}
+              </span>
             ) : agent.status === 'pending' ? (
-              <span className="type-mono-sm text-fg-muted">{t('nodes.health.pendingFirstPoll')}</span>
+              <span className="type-mono-sm inline-flex min-h-5 items-center whitespace-nowrap text-fg-muted">
+                {t('nodes.health.pendingFirstPoll')}
+              </span>
             ) : null}
           </div>
         );
@@ -215,7 +190,8 @@ export function NodesTable({
         const coreActionTitle = !coreConfigured ? t('nodes.coreNotConfiguredActionHint') : undefined;
         return (
           <div
-            className="inline-flex flex-nowrap items-center justify-end gap-1.5"
+            data-testid={`node-actions-${node.id}`}
+            className="flex w-full flex-nowrap items-center justify-end gap-1.5"
             onClick={(event) => event.stopPropagation()}
           >
             <Button
@@ -311,28 +287,7 @@ export function NodesTable({
                 <NodeCoreStatusCell node={node} layout="inline" />
                 <StatusBadge tone={agent.tone} label={agent.label} size="sm" />
               </div>
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <span translate="no" className="type-mono-sm truncate text-fg">
-                  {node.public_ipv4 || '—'}
-                  {node.wg_ip ? ` · wg0 ${node.wg_ip}` : ''}
-                </span>
-                {node.public_ipv6 ? (
-                  <span
-                    translate="no"
-                    data-testid={`mobile-node-endpoint-ipv6-${node.id}`}
-                    className="type-mono-sm truncate text-fg-secondary"
-                  >
-                    {node.public_ipv6}
-                  </span>
-                ) : null}
-                {isReverseTunnelNode(node) ? (
-                  <NodeConnectionBadge node={node} compact />
-                ) : (
-                  <span translate="no" className="type-mono-sm truncate text-fg-muted">
-                    mTLS {node.agent_addr}
-                  </span>
-                )}
-              </div>
+              <NodeEndpointsCell node={node} variant="mobile" />
               <NodeTransportBadges node={node} />
             </div>
 

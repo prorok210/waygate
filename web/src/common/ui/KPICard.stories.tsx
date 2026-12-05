@@ -34,3 +34,14 @@ export const ActiveInChart = meta.story({
     breakdownRows: [{ label: 'Peak node', value: 'exit-us-03 (84.6%)', tone: 'warn' }],
   },
 });
+
+export const CompactWithoutBreakdown = meta.story({
+  args: {
+    title: 'Active Nodes',
+    valueInteger: 3,
+    valueSuffix: '/ 4',
+    delta: { label: '75% online', tone: 'warn' },
+    meter: { percent: 75, tone: 'warn', live: true },
+    to: '/nodes',
+  },
+});
