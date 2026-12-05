@@ -1,8 +1,0 @@
-import{n as e}from"./rolldown-runtime-Dxh6kD9_.js";import{D as t,E as n}from"./emotion-EJbHKSKA.js";import{n as r,t as i}from"./preview-DLgyHq4X.js";import{t as a}from"./react-Dl6wxFMh.js";import{t as o}from"./jsx-runtime-DclU3Yl9.js";import{c as s,q as c}from"./i18n-B8mwG6dH.js";function l(e){let[t,n]=(0,u.useState)(`1h`);return(0,d.jsx)(c,{...e,value:t,onValueChange:t=>{n(t),e.onValueChange(t)}})}var u,d,f,p,m,h,g,_;function v(){return(v=e((()=>{n(),u=a(),i(),s(),d=o(),t(),{expect:f,fn:p}=__STORYBOOK_MODULE_TEST__,m=[{value:`1h`,label:`1h`},{value:`6h`,label:`6h`},{value:`24h`,label:`24h`},{value:`7d`,label:`7d`}],h=r.meta({title:`UI/SegmentedControl`,component:c,args:{value:`1h`,onValueChange:p(),options:m,"aria-label":`Telemetry range`}}),g=h.story({render:e=>(0,d.jsx)(l,{...e}),play:async({canvas:e,userEvent:t})=>{let n=e.getByRole(`radio`,{name:`24h`});await t.click(n),await f(n).toHaveAttribute(`aria-checked`,`true`)}}),_=[`Default`],g.input.parameters={...g.input.parameters,docs:{...g.input.parameters?.docs,source:{originalSource:`meta.story({
-  render: (args) => <SegmentedControlDemo {...args} />,
-  play: async ({ canvas, userEvent }) => {
-    const opt24h = canvas.getByRole('radio', { name: '24h' });
-    await userEvent.click(opt24h);
-    await expect(opt24h).toHaveAttribute('aria-checked', 'true');
-  },
-})`,...g.input.parameters?.docs?.source}}}})))()}v();export{g as Default,_ as __namedExportsOrder};
