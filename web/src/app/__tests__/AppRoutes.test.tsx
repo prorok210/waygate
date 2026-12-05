@@ -646,7 +646,7 @@ describe('AppRoot & routes integration', () => {
       expect(screen.getByTestId('location-spy')).toHaveTextContent('/nodes/5?tab=config#section');
     });
     expect(await screen.findByRole('heading', { name: 'edge-de-05' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Core Config' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Core' })).toHaveAttribute('aria-selected', 'true');
 
     // Visiting /login later in the same session redirects to / (returnUrl was cleared)
     await user.click(screen.getByTestId('go-login-btn'));
@@ -680,7 +680,7 @@ describe('AppRoot & routes integration', () => {
       expect(screen.getByTestId('location-spy')).toHaveTextContent('/nodes/5?tab=config#section');
     });
     expect(await screen.findByRole('heading', { name: 'edge-de-05' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Core Config' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Core' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('clears session and queryClient without unhandled rejection when POST /api/v1/auth/logout returns 500', async () => {

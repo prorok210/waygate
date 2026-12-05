@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import type { MetricPointDTO, NodeDetailDTO, TimeseriesRange } from '@/api/types';
+import { formatBps, formatBytes } from '@/common/format';
 import { Button, InsetMiniTile, TelemetryChart } from '@/common/ui';
 import { useI18n, useTelemetryChartLabels } from '@/i18n';
 import { buildNodeTelemetrySeries, classifyDiskUsage } from '../model/nodeTelemetry';
@@ -13,7 +14,7 @@ export interface NodeOverviewTabProps {
   loading: boolean;
   error?: string | null;
   onRetry?: () => void;
-  onOpenConfigTab?: () => void;
+  onOpenCoreTab?: () => void;
 }
 
 export function NodeOverviewTab({
@@ -24,7 +25,7 @@ export function NodeOverviewTab({
   loading,
   error = null,
   onRetry,
-  onOpenConfigTab,
+  onOpenCoreTab,
 }: NodeOverviewTabProps) {
   const { t } = useI18n();
   const chartLabels = useTelemetryChartLabels();
@@ -34,13 +35,26 @@ export function NodeOverviewTab({
   const coreConfigured = isNodeCoreConfigured(node);
   const agentStatus = getNodeAgentStatus(node);
   const coreStatus = getNodeCoreStatus(node, xray_status.xray_up);
+  const showActiveUsers = coreConfigured && coreStatus.coreType === 'xray';
 
   const series = useMemo(() => buildNodeTelemetrySeries(points), [points]);
   const diskSummary = classifyDiskUsage(latest_metrics);
-  const networkTotalMbps =
-    latest_metrics && Number.isFinite(latest_metrics.net_rx_bps) && Number.isFinite(latest_metrics.net_tx_bps)
-      ? ((Math.max(0, latest_metrics.net_rx_bps) + Math.max(0, latest_metrics.net_tx_bps)) * 8) / 1_000_000
+
+  const memPct =
+    latest_metrics &&
+    Number.isFinite(latest_metrics.mem_used_bytes) &&
+    Number.isFinite(latest_metrics.mem_total_bytes) &&
+    latest_metrics.mem_total_bytes > 0
+      ? (latest_metrics.mem_used_bytes / latest_metrics.mem_total_bytes) * 100
       : null;
+
+  const hasNetworkMetrics =
+    Boolean(latest_metrics) &&
+    Number.isFinite(latest_metrics?.net_rx_bps) &&
+    Number.isFinite(latest_metrics?.net_tx_bps);
+  const netRxBps = hasNetworkMetrics ? Math.max(0, latest_metrics!.net_rx_bps) : 0;
+  const netTxBps = hasNetworkMetrics ? Math.max(0, latest_metrics!.net_tx_bps) : 0;
+  const networkTotalMbps = hasNetworkMetrics ? ((netRxBps + netTxBps) * 8) / 1_000_000 : null;
 
   const diskSecondary =
     diskSummary.level === 'critical'
@@ -64,14 +78,6 @@ export function NodeOverviewTab({
   const isAgentLive = agentStatus.status === 'online';
   const isCoreLive = node.enabled && coreStatus.running;
 
-  const activeUsersSecondary = coreConfigured
-    ? t('nodes.overview.coreVersion', {
-        version: xray_status.last_xray_version || node.last_core_version || '—',
-      })
-    : node.agent_version
-      ? `${t('nodes.coreStatus.notConfigured')} · ${t('nodes.agentStatus.version', { version: node.agent_version })}`
-      : t('nodes.coreStatus.notConfigured');
-
   return (
     <div className="flex flex-col gap-5">
       {!coreConfigured ? (
@@ -87,27 +93,18 @@ export function NodeOverviewTab({
               {t('nodes.overview.agentOnlyBannerDescription')}
             </span>
           </div>
-          {onOpenConfigTab ? (
-            <Button variant="primary" size="sm" onClick={onOpenConfigTab}>
+          {onOpenCoreTab ? (
+            <Button variant="primary" size="sm" onClick={onOpenCoreTab}>
               {t('nodes.overview.configureCoreCta')}
             </Button>
           ) : null}
         </div>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <InsetMiniTile
-          label={t('nodes.overview.activeUsers')}
-          value={
-            !coreConfigured
-              ? '—'
-              : latest_metrics
-                ? String(latest_metrics.active_users)
-                : String(xray_status.active_users)
-          }
-          dot={{ tone: coreConfigured ? 'purple' : 'muted', live: isCoreLive }}
-          secondary={activeUsersSecondary}
-        />
+      <div
+        data-testid="node-overview-vitals"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+      >
         <InsetMiniTile
           label={t('nodes.overview.latestCpuLoad')}
           value={latest_metrics ? `${latest_metrics.cpu_pct.toFixed(1)}%` : '—'}
@@ -123,162 +120,197 @@ export function NodeOverviewTab({
               : t('nodes.overview.awaitingMetrics')
           }
         />
+
         <InsetMiniTile
-          label={t('nodes.overview.diskUtilization')}
-          value={diskSummary.value}
-          dot={{ tone: 'ok', live: isAgentLive }}
+          label={t('nodes.overview.memory')}
+          value={memPct !== null ? `${memPct.toFixed(1)}%` : '—'}
+          dot={{ tone: 'purple', live: isAgentLive }}
           meter={
-            diskMeterPct !== null
-              ? { percent: diskMeterPct, tone: 'ok', autoEscalate: true, live: isAgentLive }
+            memPct !== null
+              ? { percent: memPct, tone: 'purple', autoEscalate: true, live: isAgentLive }
               : undefined
-          }
-          secondary={diskSecondary}
-          tone={diskSummary.tone}
-        />
-        <InsetMiniTile
-          label={t('nodes.overview.configHash')}
-          dot={{ tone: coreConfigured ? 'accent' : 'muted', live: false }}
-          value={
-            !coreConfigured
-              ? t('nodes.coreStatus.notConfigured')
-              : node.last_config_hash
-                ? node.last_config_hash.slice(0, 8)
-                : t('nodes.overview.pending')
           }
           secondary={
-            coreConfigured && node.config_mode && node.config_mode !== 'managed'
-              ? node.config_mode
-              : undefined
+            memPct !== null && latest_metrics
+              ? t('nodes.overview.memoryRatio', {
+                  used: formatBytes(latest_metrics.mem_used_bytes),
+                  total: formatBytes(latest_metrics.mem_total_bytes),
+                })
+              : t('nodes.overview.awaitingMetrics')
           }
         />
+
+        <InsetMiniTile
+          label={t('nodes.overview.network')}
+          value={hasNetworkMetrics ? formatBps(netRxBps + netTxBps) : '—'}
+          dot={{ tone: 'ok', live: isAgentLive }}
+          secondary={
+            hasNetworkMetrics
+              ? t('nodes.overview.networkBreakdown', {
+                  rx: formatBps(netRxBps),
+                  tx: formatBps(netTxBps),
+                })
+              : t('nodes.overview.awaitingMetrics')
+          }
+        />
+
+        {showActiveUsers ? (
+          <InsetMiniTile
+            label={t('nodes.overview.activeUsers')}
+            value={latest_metrics ? String(latest_metrics.active_users) : String(xray_status.active_users)}
+            dot={{ tone: 'purple', live: isCoreLive }}
+            secondary={
+              isCoreLive ? t('nodes.overview.activeUsersLive') : t('nodes.overview.activeUsersCoreDown')
+            }
+          />
+        ) : (
+          <InsetMiniTile
+            label={t('nodes.overview.diskUtilization')}
+            value={diskSummary.value}
+            dot={{ tone: 'ok', live: isAgentLive }}
+            meter={
+              diskMeterPct !== null
+                ? { percent: diskMeterPct, tone: 'ok', autoEscalate: true, live: isAgentLive }
+                : undefined
+            }
+            secondary={diskSecondary}
+            tone={diskSummary.tone}
+          />
+        )}
       </div>
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <TelemetryChart
-          title={t('nodes.overview.cpuTitle')}
-          headingLevel="h3"
-          unit="%"
-          yAxisMax={100}
-          points={series.cpu}
-          range={range}
-          onRangeChange={onRangeChange}
-          primaryLabel={t('nodes.overview.cpuLabel')}
-          primaryColor="info"
-          averageLabel={avgLabel}
-          labels={chartLabels}
-          tableToggleLabels={tableToggleLabels}
-          headlineValue={latest_metrics ? latest_metrics.cpu_pct.toFixed(1) : undefined}
-          headlineUnit={latest_metrics ? '%' : undefined}
-          formatValue={(v) => `${v.toFixed(1)}%`}
-          loading={loading}
-          error={error}
-          onRetry={onRetry}
-        />
-        <TelemetryChart
-          title={t('nodes.overview.memoryTitle')}
-          headingLevel="h3"
-          unit="%"
-          yAxisMax={100}
-          points={series.memory}
-          range={range}
-          onRangeChange={onRangeChange}
-          primaryLabel={t('nodes.overview.memoryLabel')}
-          primaryColor="purple"
-          averageLabel={avgLabel}
-          labels={chartLabels}
-          tableToggleLabels={tableToggleLabels}
-          headlineValue={
-            latest_metrics && latest_metrics.mem_total_bytes > 0
-              ? ((latest_metrics.mem_used_bytes / latest_metrics.mem_total_bytes) * 100).toFixed(1)
-              : undefined
-          }
-          headlineUnit={latest_metrics && latest_metrics.mem_total_bytes > 0 ? '%' : undefined}
-          formatValue={(v) => `${v.toFixed(1)}%`}
-          loading={loading}
-          error={error}
-          onRetry={onRetry}
-        />
-        <TelemetryChart
-          title={t('nodes.overview.networkTitle')}
-          headingLevel="h3"
-          unit="Mbps"
-          points={series.network}
-          range={range}
-          onRangeChange={onRangeChange}
-          primaryLabel={t('nodes.overview.networkRxLabel')}
-          secondaryLabel={t('nodes.overview.networkTxLabel')}
-          primaryColor="info"
-          secondaryColor="ok"
-          averageLabel={avgLabel}
-          labels={chartLabels}
-          tableToggleLabels={tableToggleLabels}
-          headlineValue={networkTotalMbps !== null ? networkTotalMbps.toFixed(2) : undefined}
-          headlineUnit={networkTotalMbps !== null ? 'Mbps' : undefined}
-          formatValue={(v) => `${v.toFixed(2)} Mbps`}
-          loading={loading}
-          error={error}
-          onRetry={onRetry}
-        />
-        <TelemetryChart
-          title={t('nodes.overview.diskChartTitle')}
-          headingLevel="h3"
-          unit="%"
-          yAxisMax={100}
-          points={series.disk}
-          range={range}
-          onRangeChange={onRangeChange}
-          primaryLabel={t('nodes.overview.diskChartLabel')}
-          primaryColor="ok"
-          averageLabel={avgLabel}
-          labels={chartLabels}
-          tableToggleLabels={tableToggleLabels}
-          headlineValue={latest_metrics ? latest_metrics.disk_used_pct.toFixed(1) : undefined}
-          headlineUnit={latest_metrics ? '%' : undefined}
-          formatValue={(v) => `${v.toFixed(1)}%`}
-          loading={loading}
-          error={error}
-          onRetry={onRetry}
-        />
-        <TelemetryChart
-          title={t('nodes.overview.activeUsersChartTitle')}
-          headingLevel="h3"
-          unit={usersUnit}
-          points={series.activeUsers}
-          range={range}
-          onRangeChange={onRangeChange}
-          primaryLabel={t('nodes.overview.activeUsersChartLabel')}
-          primaryColor="purple"
-          averageLabel={avgLabel}
-          labels={chartLabels}
-          tableToggleLabels={tableToggleLabels}
-          headlineValue={latest_metrics ? String(latest_metrics.active_users) : undefined}
-          headlineUnit={latest_metrics ? usersUnit : undefined}
-          formatValue={(v) => `${Math.round(v)}`}
-          formatAxisTick={(v) => String(Math.round(v))}
-          loading={loading}
-          error={error}
-          onRetry={onRetry}
-        />
-        <TelemetryChart
-          title={t('nodes.overview.load1ChartTitle')}
-          headingLevel="h3"
-          unit="load1"
-          points={series.load1}
-          range={range}
-          onRangeChange={onRangeChange}
-          primaryLabel={t('nodes.overview.load1ChartLabel')}
-          primaryColor="info"
-          averageLabel={avgLabel}
-          labels={chartLabels}
-          tableToggleLabels={tableToggleLabels}
-          headlineValue={latest_metrics ? latest_metrics.load1.toFixed(2) : undefined}
-          headlineUnit={latest_metrics ? 'load1' : undefined}
-          formatValue={(v) => v.toFixed(2)}
-          formatAxisTick={(v) => v.toFixed(2)}
-          loading={loading}
-          error={error}
-          onRetry={onRetry}
-        />
+      <div className="flex flex-col gap-3">
+        <h2 id="node-telemetry-heading" className="type-heading text-fg">
+          {t('nodes.overview.telemetrySectionTitle')}
+        </h2>
+
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <TelemetryChart
+            title={t('nodes.overview.cpuTitle')}
+            headingLevel="h3"
+            unit="%"
+            yAxisMax={100}
+            points={series.cpu}
+            range={range}
+            onRangeChange={onRangeChange}
+            primaryLabel={t('nodes.overview.cpuLabel')}
+            primaryColor="info"
+            averageLabel={avgLabel}
+            labels={chartLabels}
+            tableToggleLabels={tableToggleLabels}
+            headlineValue={latest_metrics ? latest_metrics.cpu_pct.toFixed(1) : undefined}
+            headlineUnit={latest_metrics ? '%' : undefined}
+            formatValue={(v) => `${v.toFixed(1)}%`}
+            loading={loading}
+            error={error}
+            onRetry={onRetry}
+          />
+          <TelemetryChart
+            title={t('nodes.overview.memoryTitle')}
+            headingLevel="h3"
+            unit="%"
+            yAxisMax={100}
+            points={series.memory}
+            range={range}
+            onRangeChange={onRangeChange}
+            primaryLabel={t('nodes.overview.memoryLabel')}
+            primaryColor="purple"
+            averageLabel={avgLabel}
+            labels={chartLabels}
+            tableToggleLabels={tableToggleLabels}
+            headlineValue={memPct !== null ? memPct.toFixed(1) : undefined}
+            headlineUnit={memPct !== null ? '%' : undefined}
+            formatValue={(v) => `${v.toFixed(1)}%`}
+            loading={loading}
+            error={error}
+            onRetry={onRetry}
+          />
+          <TelemetryChart
+            title={t('nodes.overview.networkTitle')}
+            headingLevel="h3"
+            unit="Mbps"
+            points={series.network}
+            range={range}
+            onRangeChange={onRangeChange}
+            primaryLabel={t('nodes.overview.networkRxLabel')}
+            secondaryLabel={t('nodes.overview.networkTxLabel')}
+            primaryColor="info"
+            secondaryColor="ok"
+            averageLabel={avgLabel}
+            labels={chartLabels}
+            tableToggleLabels={tableToggleLabels}
+            headlineValue={networkTotalMbps !== null ? networkTotalMbps.toFixed(2) : undefined}
+            headlineUnit={networkTotalMbps !== null ? 'Mbps' : undefined}
+            formatValue={(v) => `${v.toFixed(2)} Mbps`}
+            loading={loading}
+            error={error}
+            onRetry={onRetry}
+          />
+          <TelemetryChart
+            title={t('nodes.overview.diskChartTitle')}
+            headingLevel="h3"
+            unit="%"
+            yAxisMax={100}
+            points={series.disk}
+            range={range}
+            onRangeChange={onRangeChange}
+            primaryLabel={t('nodes.overview.diskChartLabel')}
+            primaryColor="ok"
+            averageLabel={avgLabel}
+            labels={chartLabels}
+            tableToggleLabels={tableToggleLabels}
+            headlineValue={latest_metrics ? latest_metrics.disk_used_pct.toFixed(1) : undefined}
+            headlineUnit={latest_metrics ? '%' : undefined}
+            formatValue={(v) => `${v.toFixed(1)}%`}
+            loading={loading}
+            error={error}
+            onRetry={onRetry}
+          />
+          {showActiveUsers ? (
+            <TelemetryChart
+              title={t('nodes.overview.activeUsersChartTitle')}
+              headingLevel="h3"
+              unit={usersUnit}
+              points={series.activeUsers}
+              range={range}
+              onRangeChange={onRangeChange}
+              primaryLabel={t('nodes.overview.activeUsersChartLabel')}
+              primaryColor="purple"
+              averageLabel={avgLabel}
+              labels={chartLabels}
+              tableToggleLabels={tableToggleLabels}
+              headlineValue={latest_metrics ? String(latest_metrics.active_users) : undefined}
+              headlineUnit={latest_metrics ? usersUnit : undefined}
+              formatValue={(v) => `${Math.round(v)}`}
+              formatAxisTick={(v) => String(Math.round(v))}
+              loading={loading}
+              error={error}
+              onRetry={onRetry}
+            />
+          ) : null}
+          <div className={!showActiveUsers ? 'lg:col-span-2' : undefined}>
+            <TelemetryChart
+              title={t('nodes.overview.load1ChartTitle')}
+              headingLevel="h3"
+              unit="load1"
+              points={series.load1}
+              range={range}
+              onRangeChange={onRangeChange}
+              primaryLabel={t('nodes.overview.load1ChartLabel')}
+              primaryColor="info"
+              averageLabel={avgLabel}
+              labels={chartLabels}
+              tableToggleLabels={tableToggleLabels}
+              headlineValue={latest_metrics ? latest_metrics.load1.toFixed(2) : undefined}
+              headlineUnit={latest_metrics ? 'load1' : undefined}
+              formatValue={(v) => v.toFixed(2)}
+              formatAxisTick={(v) => v.toFixed(2)}
+              loading={loading}
+              error={error}
+              onRetry={onRetry}
+            />
+          </div>
+        </div>
       </div>
     </div>
   );

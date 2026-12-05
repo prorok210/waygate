@@ -9,10 +9,13 @@ import type { BlockingItemLink } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { nodesApi, nodesKeys, nodesQueries } from '../api/nodes.queries';
 
-export type NodeDetailTab = 'overview' | 'host' | 'config' | 'chains' | 'ip';
+export type NodeDetailTab = 'overview' | 'core' | 'host' | 'chains' | 'ip';
 
 export function parseNodeDetailTab(raw: string | null): NodeDetailTab {
-  if (raw === 'host' || raw === 'config' || raw === 'chains' || raw === 'ip') {
+  if (raw === 'core' || raw === 'config') {
+    return 'core';
+  }
+  if (raw === 'host' || raw === 'chains' || raw === 'ip') {
     return raw;
   }
   return 'overview';
@@ -20,7 +23,7 @@ export function parseNodeDetailTab(raw: string | null): NodeDetailTab {
 
 interface SwitchCoreMutationVars {
   coreType: string;
-  openConfigOnSuccess?: boolean;
+  openCoreOnSuccess?: boolean;
 }
 
 export function useNodeDetail(rawId: string | undefined) {
@@ -41,7 +44,7 @@ export function useNodeDetail(rawId: string | undefined) {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [restartOpen, setRestartOpen] = useState(false);
   const [rebootOpen, setRebootOpen] = useState(false);
-  const [pendingCoreType, setPendingCoreType] = useState<string | null>(null);
+  const [deactivateCoreOpen, setDeactivateCoreOpen] = useState(false);
   const [activatingCoreType, setActivatingCoreType] = useState<string | null>(null);
   const [conflictDialog, setConflictDialog] = useState<{
     title: string;
@@ -199,28 +202,39 @@ export function useNodeDetail(rawId: string | undefined) {
       }
       return res;
     },
-    onSuccess: (res, { coreType, openConfigOnSuccess }) => {
-      setPendingCoreType(null);
+    onSuccess: (res, { coreType, openCoreOnSuccess }) => {
+      setDeactivateCoreOpen(false);
       setActivatingCoreType(null);
       setConfigDirty(false);
       void queryClient.invalidateQueries({ queryKey: nodesKeys.detail(validNodeId!) });
       void queryClient.invalidateQueries({ queryKey: nodesKeys.config(validNodeId!, false) });
       void queryClient.invalidateQueries({ queryKey: nodesKeys.config(validNodeId!, true) });
       void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
-      toast({
-        severity: 'success',
-        title: t('nodes.coreDriver.switchedTitle'),
-        description: t('nodes.coreDriver.switchedDescription', {
-          name: res.node.name,
-          target: formatCoreDriverLabel(res.core_type || res.node.core_type || coreType),
-        }),
-      });
-      if (openConfigOnSuccess && activeTab !== 'config') {
-        commitTabChange('config');
+
+      const resolvedCore = res.core_type || res.node.core_type || coreType;
+      if (resolvedCore === 'none') {
+        toast({
+          severity: 'success',
+          title: t('nodes.coreTab.deactivatedTitle'),
+          description: t('nodes.coreTab.deactivatedDescription', { name: res.node.name }),
+        });
+      } else {
+        toast({
+          severity: 'success',
+          title: t('nodes.coreDriver.switchedTitle'),
+          description: t('nodes.coreDriver.switchedDescription', {
+            name: res.node.name,
+            target: formatCoreDriverLabel(resolvedCore),
+          }),
+        });
+      }
+
+      if (openCoreOnSuccess && activeTab !== 'core') {
+        commitTabChange('core');
       }
     },
     onError: (err, { coreType }) => {
-      setPendingCoreType(null);
+      setDeactivateCoreOpen(false);
       setActivatingCoreType(null);
       if (err instanceof ApiError && err.status === 409) {
         if (err.code === 'core_unavailable') {
@@ -239,6 +253,15 @@ export function useNodeDetail(rawId: string | undefined) {
           label: `${c.name} (${c.enabled ? t('common.enabled') : t('common.disabled')})`,
           to: `/chains?chain=${c.id}`,
         }));
+        if (coreType === 'none') {
+          setConflictDialog({
+            title: t('nodes.coreTab.cannotDeactivateTitle'),
+            description: t('nodes.coreTab.cannotDeactivateDescription', { reason: err.error }),
+            blockingItemsHeading: t('common.dialog.blockingCoreDeactivate'),
+            blockingItems,
+          });
+          return;
+        }
         setConflictDialog({
           title: t('nodes.coreDriver.conflictTitle'),
           description: t('nodes.coreDriver.conflictDescription', {
@@ -260,7 +283,7 @@ export function useNodeDetail(rawId: string | undefined) {
 
   const handleTabSelect = (next: NodeDetailTab) => {
     if (next === activeTab) return;
-    if (activeTab === 'config' && configDirty) {
+    if (activeTab === 'core' && configDirty) {
       setPendingTabSwitch(next);
       return;
     }
@@ -269,7 +292,11 @@ export function useNodeDetail(rawId: string | undefined) {
 
   const activateCoreAndConfigure = (coreType: 'xray' | 'haproxy') => {
     setActivatingCoreType(coreType);
-    switchCoreMutation.mutate({ coreType, openConfigOnSuccess: true });
+    switchCoreMutation.mutate({ coreType, openCoreOnSuccess: true });
+  };
+
+  const confirmDeactivateCore = () => {
+    switchCoreMutation.mutate({ coreType: 'none' });
   };
 
   return {
@@ -291,14 +318,12 @@ export function useNodeDetail(rawId: string | undefined) {
     setRestartOpen,
     rebootOpen,
     setRebootOpen,
-    pendingCoreType,
-    setPendingCoreType,
+    deactivateCoreOpen,
+    setDeactivateCoreOpen,
     activatingCoreType,
     activateCoreAndConfigure,
+    confirmDeactivateCore,
     formatCoreDriverLabel,
-    confirmCoreSwitch: () => {
-      if (pendingCoreType) switchCoreMutation.mutate({ coreType: pendingCoreType });
-    },
     switchCoreMutation,
     conflictDialog,
     setConflictDialog,

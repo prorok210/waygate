@@ -3,7 +3,6 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '@/api/client';
 import { NodeChainsAndTopologyTab, nodesApi } from '@/modules/nodes';
-import { selectRadixOption } from '@/test/testUtils';
 import { makeChain, makeNode, renderWithProviders } from './testHelpers';
 
 describe('NodeChainsAndTopologyTab', () => {
@@ -31,16 +30,39 @@ describe('NodeChainsAndTopologyTab', () => {
     expect(screen.getByText(/No routing chains currently reference this node/i)).toBeInTheDocument();
   });
 
-  it('validates name, agent_addr, and short_id before calling PATCH and handles keygen + 409 error', async () => {
+  it('renders streamlined Host & Network Settings without duplicated Core/Xray fields and links to Core tab', async () => {
     const user = userEvent.setup();
-    const keygenSpy = vi
-      .spyOn(nodesApi, 'realityKeygen')
-      .mockRejectedValueOnce(new Error('keygen unavailable'))
-      .mockResolvedValueOnce({
-        private_key: 'staged-private-key-test',
-        public_key: 'staged-public-key-test',
-        short_id: 'deadbeef',
-      });
+    const onOpenCoreTab = vi.fn();
+    const { wrapper } = renderWithProviders(
+      <NodeChainsAndTopologyTab node={makeNode()} chains={[]} onOpenCoreTab={onOpenCoreTab} />,
+    );
+    render(wrapper);
+
+    expect(screen.getByRole('heading', { name: 'Host & Network Settings' })).toBeInTheDocument();
+    expect(
+      screen.getByText(/Core transport, ports, and REALITY keys are configured in the Core tab/i),
+    ).toBeInTheDocument();
+
+    // All 13 duplicated Core/Xray fields must NOT appear in Host & Network Settings
+    expect(screen.queryByRole('button', { name: /Generate New Keypair/i })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Direct Port/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Transit Port/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Cover TLS Port/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Client Transport/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Transit Transport/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/REALITY Mode/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/REALITY SNI/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/REALITY Short ID/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/REALITY Public Key/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/REALITY Private Key/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Behind SNI Mux/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId('host-settings-open-core-btn'));
+    expect(onOpenCoreTab).toHaveBeenCalledTimes(1);
+  });
+
+  it('validates name and agent_addr, surfaces 409 errors, and patches ONLY host/network fields', async () => {
+    const user = userEvent.setup();
     const patchSpy = vi
       .spyOn(nodesApi, 'patch')
       .mockRejectedValueOnce(
@@ -50,146 +72,63 @@ describe('NodeChainsAndTopologyTab', () => {
           error: 'cannot clear public_ipv4 while referenced by ipv4 chain',
         }),
       )
-      .mockResolvedValueOnce(makeNode({ public_ipv4: '198.51.100.11' }));
+      .mockResolvedValueOnce(
+        makeNode({
+          host_label_base: 'DE Edge Updated',
+          public_ipv6: '2001:db8::99',
+          publish_ipv6: true,
+        }),
+      );
 
     const { wrapper } = renderWithProviders(<NodeChainsAndTopologyTab node={makeNode()} chains={[]} />);
     render(wrapper);
 
-    await user.click(screen.getByRole('button', { name: /Generate New Keypair/i }));
-    expect(await screen.findByText('keygen unavailable')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: /Generate New Keypair/i }));
-    await waitFor(() => expect(keygenSpy).toHaveBeenCalledTimes(2));
-    expect(screen.getByLabelText(/REALITY Public Key/i)).toHaveValue('staged-public-key-test');
-    expect(screen.getByLabelText(/REALITY Short ID/i)).toHaveValue('deadbeef');
-
-    const shortIdInput = screen.getByLabelText(/REALITY Short ID/i);
-    await user.clear(shortIdInput);
-    await user.type(shortIdInput, 'abc');
-    await user.click(screen.getByRole('button', { name: 'Save Topology' }));
-    expect(await screen.findByText(/even-length hex string/i)).toBeInTheDocument();
+    // Client-side validation rejects invalid agent_addr
+    const agentInput = screen.getByLabelText(/mTLS Agent Address/i);
+    await user.clear(agentInput);
+    await user.type(agentInput, 'not-valid-addr');
+    await user.click(screen.getByRole('button', { name: 'Save Settings' }));
+    expect(await screen.findByText(/Use host:port syntax/i)).toBeInTheDocument();
     expect(patchSpy).not.toHaveBeenCalled();
 
-    await user.clear(shortIdInput);
-    await user.type(shortIdInput, 'deadbeef');
-    await selectRadixOption(user, screen.getByLabelText(/REALITY Mode/i), 'external');
-    await user.type(screen.getByLabelText(/REALITY Dest/i), 'example.com:443');
-    await user.click(screen.getByRole('button', { name: 'Save Topology' }));
+    await user.clear(agentInput);
+    await user.type(agentInput, '10.250.0.11:9223');
 
+    const labelInput = screen.getByLabelText(/Host Label Base/i);
+    await user.clear(labelInput);
+    await user.type(labelInput, 'DE Edge Updated');
+
+    const ipv6Input = screen.getByLabelText(/Public IPv6/i);
+    await user.clear(ipv6Input);
+    await user.type(ipv6Input, '2001:db8::99');
+    await user.click(screen.getByLabelText(/Advertise IPv6 in subscriptions/i));
+
+    // First submit surfaces 409 Conflict inline
+    await user.click(screen.getByRole('button', { name: 'Save Settings' }));
     expect(
       await screen.findByText(/conflict \(409\): cannot clear public_ipv4 while referenced by ipv4 chain/i),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Save Topology' }));
+    // Second submit succeeds and sends strictly host/network fields
+    await user.click(screen.getByRole('button', { name: 'Save Settings' }));
     await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(2));
-    expect(patchSpy).toHaveBeenLastCalledWith(
-      1,
-      expect.objectContaining({
-        reality_mode: 'external',
-        reality_dest: 'example.com:443',
-        reality_private_key: 'staged-private-key-test',
-        reality_public_key: 'staged-public-key-test',
-      }),
-    );
-  });
-
-  it('omits Xray-only fields and hides keygen button for HAProxy nodes', async () => {
-    const user = userEvent.setup();
-    const patchSpy = vi.spyOn(nodesApi, 'patch').mockResolvedValue(makeNode({ core_type: 'haproxy' }));
-
-    const { wrapper } = renderWithProviders(
-      <NodeChainsAndTopologyTab node={makeNode({ core_type: 'haproxy' })} chains={[]} />,
-    );
-    render(wrapper);
-
-    expect(screen.queryByRole('button', { name: /Generate New Keypair/i })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/Client Transport/i)).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Save Topology' }));
-    await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(1));
-    const sentPatch = patchSpy.mock.calls[0]![1];
+    const sentPatch = patchSpy.mock.calls[1]![1];
+    expect(sentPatch).toEqual({
+      name: 'edge-eu-01',
+      host_label_base: 'DE Edge Updated',
+      enabled: true,
+      agent_addr: '10.250.0.11:9223',
+      wg_ip: '10.250.0.11',
+      public_ipv4: '198.51.100.11',
+      public_ipv6: '2001:db8::99',
+      publish_ipv6: true,
+      public_domain: 'edge-eu-01.example.com',
+    });
+    expect(sentPatch).not.toHaveProperty('direct_port');
+    expect(sentPatch).not.toHaveProperty('transit_port');
+    expect(sentPatch).not.toHaveProperty('cover_tls_port');
     expect(sentPatch).not.toHaveProperty('client_transport');
     expect(sentPatch).not.toHaveProperty('reality_mode');
-  });
-
-  it('preserves extended ws/grpc/httpupgrade client_transport and omits client_transport on unrelated PATCH edits', async () => {
-    const user = userEvent.setup();
-    const patchSpy = vi.spyOn(nodesApi, 'patch').mockResolvedValue(
-      makeNode({
-        host_label_base: 'WS Edge Updated',
-        client_transport: 'ws',
-        core_config: { client_transport: 'ws' },
-      }),
-    );
-
-    const { wrapper } = renderWithProviders(
-      <NodeChainsAndTopologyTab
-        node={makeNode({
-          client_transport: 'ws',
-          core_config: { client_transport: 'ws' },
-        })}
-        chains={[]}
-      />,
-    );
-    const { unmount } = render(wrapper);
-
-    const transportSelect = screen.getByLabelText(/Client Transport/i);
-    expect(transportSelect).toHaveAttribute('data-value', 'ws');
-    expect(transportSelect).toHaveTextContent(/ws \(extended · preserved\)/i);
-
-    const labelInput = screen.getByLabelText(/Host Label Base/i);
-    await user.clear(labelInput);
-    await user.type(labelInput, 'WS Edge Updated');
-    await user.click(screen.getByRole('button', { name: 'Save Topology' }));
-
-    await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(1));
-    const sentPatch = patchSpy.mock.calls[0]![1];
-    expect(sentPatch).toMatchObject({ host_label_base: 'WS Edge Updated' });
-    expect(sentPatch).not.toHaveProperty('client_transport');
-    unmount();
-
-    patchSpy.mockClear();
-    const { wrapper: coreCfgWrapper } = renderWithProviders(
-      <NodeChainsAndTopologyTab
-        node={makeNode({
-          client_transport: 'xhttp',
-          core_config: { client_transport: 'grpc' },
-        })}
-        chains={[]}
-      />,
-    );
-    render(coreCfgWrapper);
-
-    expect(screen.getByLabelText(/Client Transport/i)).toHaveAttribute('data-value', 'grpc');
-    await selectRadixOption(user, screen.getByLabelText(/Client Transport/i), 'vision');
-    await user.click(screen.getByRole('button', { name: 'Save Topology' }));
-
-    await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(1));
-    expect(patchSpy.mock.calls[0]![1]).toMatchObject({ client_transport: 'vision' });
-  });
-
-  it('rejects 1e3, decimals, 0, and empty port values on Direct Port with inline error and blocks PATCH', async () => {
-    const user = userEvent.setup();
-    const patchSpy = vi.spyOn(nodesApi, 'patch').mockResolvedValue(makeNode());
-
-    const { wrapper } = renderWithProviders(<NodeChainsAndTopologyTab node={makeNode()} chains={[]} />);
-    render(wrapper);
-
-    const directPortInput = screen.getByLabelText(/Direct Port/i);
-    await user.clear(directPortInput);
-    await user.type(directPortInput, '1e3');
-    expect(directPortInput).toHaveValue('1e3');
-    expect(
-      screen.getByText(/Direct Port must be a whole integer between 1 and 65535\./i),
-    ).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Save Topology' }));
-    expect(patchSpy).not.toHaveBeenCalled();
-
-    await user.clear(directPortInput);
-    await user.type(directPortInput, '8445');
-    await user.click(screen.getByRole('button', { name: 'Save Topology' }));
-    await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(1));
-    expect(patchSpy.mock.calls[0]![1]).toMatchObject({ direct_port: 8445 });
+    expect(sentPatch).not.toHaveProperty('behind_sni_mux');
   });
 });

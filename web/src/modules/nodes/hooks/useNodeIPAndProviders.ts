@@ -26,7 +26,6 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO) {
 
   const [rotateConfirmOpen, setRotateConfirmOpen] = useState(false);
   const [rotateFamily, setRotateFamily] = useState<IPFamily>('ipv4');
-  const [rebootConfirmOpen, setRebootConfirmOpen] = useState(false);
   const [bindingError, setBindingError] = useState<string | null>(null);
 
   const providersQuery = useQuery(providersQueries.list());
@@ -73,29 +72,6 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO) {
         severity: 'error',
         title: t('nodes.ipTab.rotateFailedTitle'),
         description: err instanceof Error ? err.message : t('nodes.ipTab.rotateFailedFallback'),
-      });
-    },
-  });
-
-  const rebootMutation = useMutation({
-    mutationFn: () => nodesApi.reboot(node.id),
-    onSuccess: (res) => {
-      setRebootConfirmOpen(false);
-      toast({
-        severity: 'success',
-        title: t('nodes.toasts.rebootTriggeredTitle'),
-        description: t('nodes.toasts.rebootTriggeredDescription', {
-          serverId: res.server_id,
-          status: res.status ?? 'accepted',
-        }),
-      });
-    },
-    onError: (err) => {
-      setRebootConfirmOpen(false);
-      toast({
-        severity: 'error',
-        title: t('nodes.toasts.rebootFailedTitle'),
-        description: err instanceof Error ? err.message : t('nodes.toasts.rebootFailedFallback'),
       });
     },
   });
@@ -147,12 +123,9 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO) {
     setRotateConfirmOpen,
     rotateFamily,
     setRotateFamily,
-    rebootConfirmOpen,
-    setRebootConfirmOpen,
     bindingError,
     runCheckMutation,
     rotateIpMutation,
-    rebootMutation,
     saveBindingsMutation,
   };
 }

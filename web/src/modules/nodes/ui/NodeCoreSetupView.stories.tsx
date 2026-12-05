@@ -42,8 +42,14 @@ export const XrayInstalledManaged = meta.story({
   },
 });
 
+export const ActivatingXray = meta.story({
+  args: {
+    activatingCore: 'xray',
+  },
+});
+
 export const RussianLocale = meta.story({
   globals: {
-    lang: 'ru',
+    locale: 'ru',
   },
 });

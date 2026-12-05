@@ -46,6 +46,27 @@ export function isNodeCoreConfigured(node: Pick<NodeDTO, 'core_type' | 'core_con
   return raw !== 'none';
 }
 
+export function resolveActiveCoreVersion(
+  node: Pick<
+    NodeDTO,
+    'core_type' | 'core_configured' | 'installed_cores' | 'last_core_version' | 'last_xray_version'
+  >,
+  lastXrayVersion?: string,
+): string | null {
+  if (!isNodeCoreConfigured(node)) return null;
+  const coreType = (node.core_type ?? 'xray').trim().toLowerCase() || 'xray';
+  const installedMatch = Array.isArray(node.installed_cores)
+    ? node.installed_cores.find((core) => core.type.trim().toLowerCase() === coreType && core.version?.trim())
+    : undefined;
+  const raw =
+    installedMatch?.version?.trim() ||
+    node.last_core_version?.trim() ||
+    (coreType === 'xray' ? lastXrayVersion?.trim() || node.last_xray_version?.trim() : '') ||
+    '';
+  if (!raw) return null;
+  return `v${raw.replace(/^v/i, '')}`;
+}
+
 export function isInstalledCoreUnavailable(
   node: Pick<NodeDTO, 'installed_cores' | 'last_seen_at'>,
   targetCoreType: string,

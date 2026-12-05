@@ -499,49 +499,48 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
 
     await injectSessionCookies(page, api);
 
-    // Clickable Nodes table row navigates directly to /nodes/:id
+    // Clickable Nodes table row shows IPv6 in Endpoints and navigates directly to /nodes/:id
     await page.goto('/nodes');
-    await page.locator('tr', { hasText: boundNode.name }).click();
+    const boundRow = page.locator('tr', { hasText: boundNode.name });
+    await expect(boundRow.getByTestId(`node-endpoint-ipv6-${boundNode.id}`)).toContainText('2001:db8::51');
+    await boundRow.click();
     await expect(page).toHaveURL(new RegExp(`/nodes/${boundNode.id}$`));
 
-    const driverGroup = page.getByRole('radiogroup', { name: 'Node core driver' });
-    await expect(driverGroup).toBeVisible();
-    await expect(driverGroup.getByRole('radio', { name: 'Xray (VLESS)' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
+    // Header is strictly read-only (NO Core Driver switcher) and shows IPv6 in Endpoints
+    await expect(page.getByRole('radiogroup', { name: /core driver/i })).toHaveCount(0);
+    await expect(page.getByTestId('node-core-status')).toContainText('Xray (VLESS)');
+    await expect(page.getByTestId('header-endpoint-ipv6')).toContainText('2001:db8::51');
     await maybeCaptureR2Screenshot(page, 'node-detail-1440.png');
 
-    // 1. Chain-referenced node -> Confirm switch to HAProxy -> 409 Conflict dialog with blocking chain link
-    await driverGroup.getByRole('radio', { name: 'HAProxy (L4)' }).click();
+    // 1. Chain-referenced node -> open Core tab -> Deactivate Core -> 409 Conflict dialog with blocking chain link
+    await page.locator('#node-tab-core').click();
+    await page.getByTestId('deactivate-core-btn').click();
     const confirmDialog = page.getByRole('alertdialog');
-    await expect(confirmDialog).toContainText(`Switch core driver on ${boundNode.name} to HAProxy (L4)?`);
-    await confirmDialog.getByRole('button', { name: 'Switch Core Driver' }).click();
+    await expect(confirmDialog).toContainText(`Deactivate core on ${boundNode.name}?`);
+    await confirmDialog.getByRole('button', { name: 'Deactivate Core' }).click();
 
     const conflictDialog = page.getByRole('alertdialog');
     await expect(
-      conflictDialog.getByRole('heading', { name: 'Cannot Switch Core Driver · 409 Conflict' }),
+      conflictDialog.getByRole('heading', { name: 'Cannot Deactivate Core · 409 Conflict' }),
     ).toBeVisible();
     const blockingLink = conflictDialog.getByRole('link', { name: new RegExp(blockingChain.name) });
     await expect(blockingLink).toBeVisible();
     await blockingLink.click();
     await expect(page).toHaveURL(new RegExp(`/chains/${blockingChain.id}$`));
 
-    // 2. Unreferenced node -> Confirm switch to HAProxy -> succeeds and remounts HAProxy Config Workbench
-    await page.goto(`/nodes/${freeNode.id}`);
-    const freeDriverGroup = page.getByRole('radiogroup', { name: 'Node core driver' });
-    await freeDriverGroup.getByRole('radio', { name: 'HAProxy (L4)' }).click();
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Switch Core Driver' }).click();
+    // 2. Unreferenced node -> Core tab -> Deactivate Core -> Core Setup -> Activate HAProxy -> remounts HAProxy Workbench
+    await page.goto(`/nodes/${freeNode.id}?tab=core`);
+    await page.getByTestId('deactivate-core-btn').click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Deactivate Core' }).click();
 
-    await expect(page.getByText('Core driver switched')).toBeVisible();
-    await expect(freeDriverGroup.getByRole('radio', { name: 'HAProxy (L4)' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
-    await page.locator('#node-tab-config').click();
+    await expect(page.getByText('Core deactivated')).toBeVisible();
+    await expect(page.getByTestId('node-core-setup-view')).toBeVisible();
+    await page.getByTestId('activate-core-haproxy').click();
+
     await expect(
       page.getByRole('heading', { level: 3, name: 'HAProxy · Specialized Core Form' }),
     ).toBeVisible();
+    await expect(page.getByTestId('node-core-status')).toContainText('HAProxy (L4)');
     assertNoErrors();
   });
 

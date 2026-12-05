@@ -116,7 +116,7 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
 
     // Activate HAProxy on relay node via Core Setup screen
     await page.getByRole('link', { name: relayName }).first().click();
-    await page.locator('#node-tab-config').click();
+    await page.locator('#node-tab-core').click();
     await expect(page.getByTestId('node-core-setup-view')).toBeVisible();
     await page.getByTestId('activate-core-haproxy').click();
     await expect(
@@ -133,7 +133,7 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     await expect(page.getByText('CC: bbr')).toBeVisible();
     await expect(page.getByText(/Debian GNU\/Linux 12/)).toBeVisible();
 
-    await page.locator('#node-tab-config').click();
+    await page.locator('#node-tab-core').click();
     await expect(page.getByTestId('node-core-setup-view')).toBeVisible();
     await page.getByTestId('activate-core-xray').click();
     await expect(
@@ -150,7 +150,8 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     await page.getByRole('button', { name: /Apply Keys/i }).click();
     await page.locator('#core-xray-reality-sni').fill(RFC_NODES.alpha.reality_sni);
     await page.getByRole('button', { name: 'Save & Apply' }).click();
-    await expect(page.getByTestId('node-core-status')).toContainText('Xray Running');
+    await expect(page.getByTestId('node-core-status')).toContainText('Xray (VLESS)');
+    await expect(page.getByTestId('node-core-status')).toContainText('Running');
 
     // 3. Create SOCKS5 External Gateway (S07)
     const gwName = uniqueSuffix('boot-socks');
@@ -861,10 +862,10 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     // 3. Operate Node Detail tablist strictly with ArrowRight + Enter
     await page.locator('#node-tab-overview').focus();
     await page.keyboard.press('ArrowRight');
-    await expect(page.locator('#node-tab-host')).toBeFocused();
+    await expect(page.locator('#node-tab-core')).toBeFocused();
+    await expect(page.locator('#node-tabpanel-core')).toBeVisible();
     await page.keyboard.press('ArrowRight');
-    await expect(page.locator('#node-tab-config')).toBeFocused();
-    await expect(page.locator('#node-tabpanel-config')).toBeVisible();
+    await expect(page.locator('#node-tab-host')).toBeFocused();
 
     // 4. Open AddNodeDrawer on /nodes via keyboard, dirty form, Escape -> Discard Changes
     await page.goto('/nodes');

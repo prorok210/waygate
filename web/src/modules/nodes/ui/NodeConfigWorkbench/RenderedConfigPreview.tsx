@@ -56,7 +56,7 @@ export function RenderedConfigPreview({
       <div className="max-h-[540px] flex-1 overflow-auto py-3 font-mono text-[0.8125rem] leading-6">
         {lines.map((line, idx) => (
           <div key={idx} className="flex min-w-max items-baseline px-3">
-            <span className="w-8 shrink-0 pr-3 text-right text-line-control select-none">
+            <span className="w-8 shrink-0 pr-3 text-right text-fg-muted select-none">
               {String(idx + 1).padStart(2, '0')}
             </span>
             <pre translate="no" className="m-0 whitespace-pre text-fg">

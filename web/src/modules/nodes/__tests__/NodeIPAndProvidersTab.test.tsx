@@ -68,7 +68,7 @@ describe('NodeIPAndProvidersTab', () => {
     vi.spyOn(providersApi, 'list').mockResolvedValue({ items: PROVIDERS });
   });
 
-  it('disables Quick Rotate IP and Reboot VM when no capable provider is bound and triggers Run IP Check', async () => {
+  it('disables Quick Rotate IP when no capable provider is bound, omits duplicated Reboot VM, and triggers Run IP Check', async () => {
     const user = userEvent.setup();
     const runChecksSpy = vi
       .spyOn(ipApi, 'runChecks')
@@ -81,7 +81,7 @@ describe('NodeIPAndProvidersTab', () => {
     expect(screen.getByText(/No VM \/ IP provider bound to this node/i)).toBeInTheDocument();
     expect(screen.getByText(/No IP health checks recorded yet/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Quick Rotate IP' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Reboot VM' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Reboot VM' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Run IP Check' }));
     expect(await screen.findByText('IP check failed')).toBeInTheDocument();
@@ -91,7 +91,7 @@ describe('NodeIPAndProvidersTab', () => {
     expect(await screen.findByText('IP health check completed')).toBeInTheDocument();
   });
 
-  it('supports Quick Rotate IP, Reboot VM, IP checks table, and tri-state null provider bindings', async () => {
+  it('supports Quick Rotate IP, IP checks table, and tri-state null provider bindings without duplicate Reboot VM', async () => {
     const user = userEvent.setup();
     const detailWithProvider = makeNodeDetail({
       node: makeNode({ ip_provider_id: 5, dns_provider_id: 8 }),
@@ -125,13 +125,6 @@ describe('NodeIPAndProvidersTab', () => {
       reconcile_error: 'pending agent sync',
       steps_completed: ['allocate'],
     });
-    const rebootSpy = vi.spyOn(nodesApi, 'reboot').mockResolvedValue({
-      ok: true,
-      node_id: 1,
-      rebooted: true,
-      server_id: 'srv-01',
-      status: 'rebooting',
-    });
     const patchSpy = vi
       .spyOn(nodesApi, 'patch')
       .mockRejectedValueOnce(new ApiError({ status: 400, code: 'bad_request', error: 'invalid meta' }))
@@ -139,6 +132,8 @@ describe('NodeIPAndProvidersTab', () => {
 
     const { wrapper } = renderWithProviders(<NodeIPAndProvidersTab detail={detailWithProvider} />);
     render(wrapper);
+
+    expect(screen.queryByRole('button', { name: 'Reboot VM' })).not.toBeInTheDocument();
 
     const checksTable = screen.getByRole('table');
     expect(within(checksTable).getByText('198.51.100.11:443')).toBeInTheDocument();
@@ -150,12 +145,6 @@ describe('NodeIPAndProvidersTab', () => {
     await user.click(within(rotateDialog).getByRole('button', { name: 'Rotate IP Now' }));
     await waitFor(() => expect(rotateSpy).toHaveBeenCalledWith(1, { family: 'ipv6' }));
     expect(await screen.findByText(/IP rotated \(IPV6\)/i)).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Reboot VM' }));
-    const rebootDialog = await screen.findByRole('alertdialog');
-    await user.click(within(rebootDialog).getByRole('button', { name: 'Reboot VM' }));
-    await waitFor(() => expect(rebootSpy).toHaveBeenCalledTimes(1));
-    expect(await screen.findByText(/VM reboot triggered/i)).toBeInTheDocument();
 
     await selectRadixOption(user, screen.getByLabelText('VM / IP Provider'), '');
     await selectRadixOption(user, screen.getByLabelText('DNS Provider'), '');

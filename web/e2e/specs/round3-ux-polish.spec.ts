@@ -352,10 +352,11 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
 
     await maybeCaptureR3Screenshot(page, 'nodes-transport-hover-1440.png');
 
-    // Also verify zero "managed" config-mode noise on Node Detail Overview (/nodes/:id?tab=overview)
+    // Also verify zero "managed" config-mode noise and clean live vitals on Node Detail Overview (/nodes/:id?tab=overview)
     await page.goto(`/nodes/${xrayNode.id}?tab=overview`);
     await expect(page.getByRole('heading', { level: 1, name: xrayNode.name })).toBeVisible();
-    await expect(page.getByText('Config Hash')).toBeVisible();
+    await expect(page.getByTestId('node-overview-vitals')).toBeVisible();
+    await expect(page.getByText('Config Hash')).toHaveCount(0);
     const nodeDetailText = await page.locator('main#main-content').innerText();
     expect(nodeDetailText).not.toMatch(/\bmanaged\b/i);
     assertNoErrors();

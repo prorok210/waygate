@@ -120,5 +120,6 @@ export const commonRu = {
     blockingDeletion: 'Активные ссылки, блокирующие удаление:',
     blockingDisable: 'Активные ссылки, блокирующие отключение:',
     blockingCoreSwitch: 'Активные цепочки, блокирующие смену драйвера ядра:',
+    blockingCoreDeactivate: 'Активные цепочки, блокирующие деактивацию ядра:',
   },
 } as const satisfies DeepStringify<typeof commonEn>;

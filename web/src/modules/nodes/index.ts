@@ -10,6 +10,7 @@ export {
   isInstalledCoreUnavailable,
   isNodeCoreConfigured,
   nodeNeedsAttention,
+  resolveActiveCoreVersion,
   validateAgentAddr,
   validateProviderMetaEntry,
   validateSafeName,
@@ -119,6 +120,8 @@ export { NodeDetailActions, NodeDetailHeader } from './ui/NodeDetailHeader';
 export type { NodeDetailActionsProps, NodeDetailHeaderProps } from './ui/NodeDetailHeader';
 export { NodeCoreSetupView } from './ui/NodeCoreSetupView';
 export type { NodeCoreSetupViewProps } from './ui/NodeCoreSetupView';
+export { NodeCoreTab } from './ui/NodeCoreTab';
+export type { NodeCoreTabProps } from './ui/NodeCoreTab';
 export { CoreInstallProgressBanner } from './ui/CoreInstallProgressBanner';
 export type { CoreInstallProgressBannerProps } from './ui/CoreInstallProgressBanner';
 export { XrayInstallDialog } from './ui/XrayInstallDialog';

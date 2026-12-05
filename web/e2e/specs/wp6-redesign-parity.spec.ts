@@ -281,7 +281,7 @@ test.describe('WP6 — Redesign Parity, /cores, i18n, SSE & Mobile', () => {
     await maybeCaptureScreenshot(page, 'node-detail-1440.png');
 
     // Specialized Xray NodeCoreForm
-    await page.locator('#node-tab-config').click();
+    await page.locator('#node-tab-core').click();
     await expect(
       page.getByRole('heading', { level: 3, name: 'Xray (VLESS) · Specialized Core Form' }),
     ).toBeVisible();

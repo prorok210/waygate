@@ -310,6 +310,7 @@ export {
   isInstalledCoreUnavailable,
   isNodeCoreConfigured,
   nodeNeedsAttention,
+  resolveActiveCoreVersion,
 } from './nodeStatus';
 export type {
   MTLSCertBadgeSpec,
