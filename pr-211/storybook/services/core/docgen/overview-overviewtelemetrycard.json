@@ -1,0 +1,535 @@
+{
+  "components": {
+    "overview-overviewtelemetrycard": {
+      "id": "overview-overviewtelemetrycard",
+      "path": "./src/modules/overview/ui/OverviewTelemetryCard.stories.tsx",
+      "name": "OverviewTelemetryCard",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "OverviewTelemetryCard",
+        "exportName": "OverviewTelemetryCard",
+        "filePath": "src/modules/overview/ui/OverviewTelemetryCard.tsx",
+        "props": {
+          "nodes": {
+            "name": "nodes",
+            "required": true,
+            "type": {
+              "name": "readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }[]",
+              "element": {
+                "name": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "OverviewTelemetryCardProps",
+              "fileName": "src/modules/overview/ui/OverviewTelemetryCard.tsx"
+            },
+            "declarations": [
+              {
+                "name": "OverviewTelemetryCardProps",
+                "fileName": "src/modules/overview/ui/OverviewTelemetryCard.tsx"
+              }
+            ]
+          },
+          "selectedTarget": {
+            "name": "selectedTarget",
+            "required": true,
+            "type": {
+              "name": "TelemetryTarget | null"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "OverviewTelemetryCardProps",
+              "fileName": "src/modules/overview/ui/OverviewTelemetryCard.tsx"
+            },
+            "declarations": [
+              {
+                "name": "OverviewTelemetryCardProps",
+                "fileName": "src/modules/overview/ui/OverviewTelemetryCard.tsx"
+              }
+            ]
+          },
+          "onSelectTarget": {
+            "name": "onSelectTarget",
+            "required": true,
+            "type": {
+              "name": "(target: TelemetryTarget) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "OverviewTelemetryCardProps",
+              "fileName": "src/modules/overview/ui/OverviewTelemetryCard.tsx"
+            },
+            "declarations": [
+              {
+                "name": "OverviewTelemetryCardProps",
+                "fileName": "src/modules/overview/ui/OverviewTelemetryCard.tsx"
+              }
+            ]
+          },
+          "activeMetric": {
+            "name": "activeMetric",
+            "required": true,
+            "type": {
+              "name": "enum",
+              "raw": "\"throughput\" | \"cpu\" | \"ram\" | \"users\"",
+              "value": [
+                {
+                  "value": "\"throughput\""
+                },
+                {
+                  "value": "\"cpu\""
+                },
+                {
+                  "value": "\"ram\""
+                },
+                {
+                  "value": "\"users\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "OverviewTelemetryCardProps",
+              "fileName": "src/modules/overview/ui/OverviewTelemetryCard.tsx"
+            },
+            "declarations": [
+              {
+                "name": "OverviewTelemetryCardProps",
+                "fileName": "src/modules/overview/ui/OverviewTelemetryCard.tsx"
+              }
+            ]
+          },
+          "onMetricChange": {
+            "name": "onMetricChange",
+            "required": true,
+            "type": {
+              "name": "(metric: TelemetryMetricKey) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "OverviewTelemetryCardProps",
+              "fileName": "src/modules/overview/ui/OverviewTelemetryCard.tsx"
+            },
+            "declarations": [
+              {
+                "name": "OverviewTelemetryCardProps",
+                "fileName": "src/modules/overview/ui/OverviewTelemetryCard.tsx"
+              }
+            ]
+          },
+          "range": {
+            "name": "range",
+            "required": true,
+            "type": {
+              "name": "enum",
+              "raw": "\"1h\" | \"24h\" | \"6h\" | \"7d\"",
+              "value": [
+                {
+                  "value": "\"1h\""
+                },
+                {
+                  "value": "\"24h\""
+                },
+                {
+                  "value": "\"6h\""
+                },
+                {
+                  "value": "\"7d\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "OverviewTelemetryCardProps",
+              "fileName": "src/modules/overview/ui/OverviewTelemetryCard.tsx"
+            },
+            "declarations": [
+              {
+                "name": "OverviewTelemetryCardProps",
+                "fileName": "src/modules/overview/ui/OverviewTelemetryCard.tsx"
+              }
+            ]
+          },
+          "onRangeChange": {
+            "name": "onRangeChange",
+            "required": true,
+            "type": {
+              "name": "(range: \"1h\" | \"6h\" | \"24h\" | \"7d\") => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "OverviewTelemetryCardProps",
+              "fileName": "src/modules/overview/ui/OverviewTelemetryCard.tsx"
+            },
+            "declarations": [
+              {
+                "name": "OverviewTelemetryCardProps",
+                "fileName": "src/modules/overview/ui/OverviewTelemetryCard.tsx"
+              }
+            ]
+          },
+          "series": {
+            "name": "series",
+            "required": true,
+            "type": {
+              "name": "OverviewChartSeries"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "OverviewTelemetryCardProps",
+              "fileName": "src/modules/overview/ui/OverviewTelemetryCard.tsx"
+            },
+            "declarations": [
+              {
+                "name": "OverviewTelemetryCardProps",
+                "fileName": "src/modules/overview/ui/OverviewTelemetryCard.tsx"
+              }
+            ]
+          },
+          "labels": {
+            "name": "labels",
+            "required": true,
+            "type": {
+              "name": "{ primary: string; secondary: string | null; }"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "OverviewTelemetryCardProps",
+              "fileName": "src/modules/overview/ui/OverviewTelemetryCard.tsx"
+            },
+            "declarations": [
+              {
+                "name": "OverviewTelemetryCardProps",
+                "fileName": "src/modules/overview/ui/OverviewTelemetryCard.tsx"
+              }
+            ]
+          },
+          "tabs": {
+            "name": "tabs",
+            "required": true,
+            "type": {
+              "name": "readonly TabItem<string>[]",
+              "element": {
+                "name": "TabItem<string>"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "OverviewTelemetryCardProps",
+              "fileName": "src/modules/overview/ui/OverviewTelemetryCard.tsx"
+            },
+            "declarations": [
+              {
+                "name": "OverviewTelemetryCardProps",
+                "fileName": "src/modules/overview/ui/OverviewTelemetryCard.tsx"
+              }
+            ]
+          },
+          "loading": {
+            "name": "loading",
+            "required": true,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "OverviewTelemetryCardProps",
+              "fileName": "src/modules/overview/ui/OverviewTelemetryCard.tsx"
+            },
+            "declarations": [
+              {
+                "name": "OverviewTelemetryCardProps",
+                "fileName": "src/modules/overview/ui/OverviewTelemetryCard.tsx"
+              }
+            ]
+          },
+          "error": {
+            "name": "error",
+            "required": true,
+            "type": {
+              "name": "string | null"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "OverviewTelemetryCardProps",
+              "fileName": "src/modules/overview/ui/OverviewTelemetryCard.tsx"
+            },
+            "declarations": [
+              {
+                "name": "OverviewTelemetryCardProps",
+                "fileName": "src/modules/overview/ui/OverviewTelemetryCard.tsx"
+              }
+            ]
+          },
+          "onRetry": {
+            "name": "onRetry",
+            "required": true,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "OverviewTelemetryCardProps",
+              "fileName": "src/modules/overview/ui/OverviewTelemetryCard.tsx"
+            },
+            "declarations": [
+              {
+                "name": "OverviewTelemetryCardProps",
+                "fileName": "src/modules/overview/ui/OverviewTelemetryCard.tsx"
+              }
+            ]
+          },
+          "className": {
+            "name": "className",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "OverviewTelemetryCardProps",
+              "fileName": "src/modules/overview/ui/OverviewTelemetryCard.tsx"
+            },
+            "declarations": [
+              {
+                "name": "OverviewTelemetryCardProps",
+                "fileName": "src/modules/overview/ui/OverviewTelemetryCard.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "nodes": {
+          "name": "nodes",
+          "description": "",
+          "type": {
+            "required": true,
+            "raw": "readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }[]"
+            }
+          }
+        },
+        "selectedTarget": {
+          "name": "selectedTarget",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "TelemetryTarget | null"
+          },
+          "table": {
+            "type": {
+              "summary": "TelemetryTarget | null"
+            }
+          }
+        },
+        "onSelectTarget": {
+          "name": "onSelectTarget",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(target: TelemetryTarget) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(target: TelemetryTarget) => void"
+            }
+          }
+        },
+        "activeMetric": {
+          "name": "activeMetric",
+          "description": "",
+          "type": {
+            "required": true,
+            "raw": "\"throughput\" | \"cpu\" | \"ram\" | \"users\"",
+            "name": "enum",
+            "value": [
+              "throughput",
+              "cpu",
+              "ram",
+              "users"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"throughput\" | \"cpu\" | \"ram\" | \"users\""
+            }
+          }
+        },
+        "onMetricChange": {
+          "name": "onMetricChange",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(metric: TelemetryMetricKey) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(metric: TelemetryMetricKey) => void"
+            }
+          }
+        },
+        "range": {
+          "name": "range",
+          "description": "",
+          "type": {
+            "required": true,
+            "raw": "\"1h\" | \"24h\" | \"6h\" | \"7d\"",
+            "name": "enum",
+            "value": [
+              "1h",
+              "24h",
+              "6h",
+              "7d"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"1h\" | \"24h\" | \"6h\" | \"7d\""
+            }
+          }
+        },
+        "onRangeChange": {
+          "name": "onRangeChange",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(range: \"1h\" | \"6h\" | \"24h\" | \"7d\") => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(range: \"1h\" | \"6h\" | \"24h\" | \"7d\") => void"
+            }
+          }
+        },
+        "series": {
+          "name": "series",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "OverviewChartSeries"
+          },
+          "table": {
+            "type": {
+              "summary": "OverviewChartSeries"
+            }
+          }
+        },
+        "labels": {
+          "name": "labels",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "{ primary: string; secondary: string | null; }"
+          },
+          "table": {
+            "type": {
+              "summary": "{ primary: string; secondary: string | null; }"
+            }
+          }
+        },
+        "tabs": {
+          "name": "tabs",
+          "description": "",
+          "type": {
+            "required": true,
+            "raw": "readonly TabItem<string>[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "TabItem<string>"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly TabItem<string>[]"
+            }
+          }
+        },
+        "loading": {
+          "name": "loading",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "error": {
+          "name": "error",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "string | null"
+          },
+          "table": {
+            "type": {
+              "summary": "string | null"
+            }
+          }
+        },
+        "onRetry": {
+          "name": "onRetry",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "className": {
+          "name": "className",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

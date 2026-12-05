@@ -1,0 +1,105 @@
+{
+  "components": {
+    "ui-tabs": {
+      "id": "ui-tabs",
+      "name": "Tabs",
+      "path": "./src/common/ui/Tabs.stories.tsx",
+      "import": "import { Tabs } from './index';\nimport { fn } from 'storybook/test';",
+      "stories": {
+        "ui-tabs--pill": {
+          "id": "ui-tabs--pill",
+          "name": "Pill",
+          "snippet": "const Pill = () => <TabsDemo\n  items={[\n    {\n      value: 'events',\n      label: 'Events',\n      badge: 1,\n      content: <p className=\"type-body text-fg-secondary\">Firing and resolved alert events.</p>,\n    },\n    {\n      value: 'rules',\n      label: 'Rules',\n      badge: 8,\n      content: <p className=\"type-body text-fg-secondary\">Threshold evaluation rules.</p>,\n    },\n    {\n      value: 'mutes',\n      label: 'Mutes',\n      badge: 1,\n      content: <p className=\"type-body text-fg-secondary\">Active alert silences.</p>,\n    },\n  ]}\n  aria-label=\"Alerts sections\"\n  onValueChange={fn()}\n/>;",
+          "template": [
+            "const Pill = () => <TabsDemo",
+            {
+              "kind": "attr",
+              "arg": "items",
+              "text": "\n  items={[\n    {\n      value: 'events',\n      label: 'Events',\n      badge: 1,\n      content: <p className=\"type-body text-fg-secondary\">Firing and resolved alert events.</p>,\n    },\n    {\n      value: 'rules',\n      label: 'Rules',\n      badge: 8,\n      content: <p className=\"type-body text-fg-secondary\">Threshold evaluation rules.</p>,\n    },\n    {\n      value: 'mutes',\n      label: 'Mutes',\n      badge: 1,\n      content: <p className=\"type-body text-fg-secondary\">Active alert silences.</p>,\n    },\n  ]}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "aria-label",
+              "text": "\n  aria-label=\"Alerts sections\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onValueChange",
+              "text": "\n  onValueChange={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "items",
+                "aria-label",
+                "onValueChange"
+              ],
+              "separator": "\n  ",
+              "text": "",
+              "space": "\n  "
+            },
+            "\n/>;"
+          ]
+        },
+        "ui-tabs--underline": {
+          "id": "ui-tabs--underline",
+          "name": "Underline",
+          "snippet": "const Underline = () => (\n  <Tabs\n    items={[\n      {\n        value: 'events',\n        label: 'Events',\n        badge: 1,\n        content: <p className=\"type-body text-fg-secondary\">Firing and resolved alert events.</p>,\n      },\n      {\n        value: 'rules',\n        label: 'Rules',\n        badge: 8,\n        content: <p className=\"type-body text-fg-secondary\">Threshold evaluation rules.</p>,\n      },\n      {\n        value: 'mutes',\n        label: 'Mutes',\n        badge: 1,\n        content: <p className=\"type-body text-fg-secondary\">Active alert silences.</p>,\n      },\n    ]}\n    aria-label=\"Alerts sections\"\n    onValueChange={fn()}\n    variant=\"underline\"\n    defaultValue=\"rules\"\n  />\n);",
+          "template": [
+            "const Underline = () => (\n  <Tabs",
+            {
+              "kind": "attr",
+              "arg": "items",
+              "text": "\n    items={[\n      {\n        value: 'events',\n        label: 'Events',\n        badge: 1,\n        content: <p className=\"type-body text-fg-secondary\">Firing and resolved alert events.</p>,\n      },\n      {\n        value: 'rules',\n        label: 'Rules',\n        badge: 8,\n        content: <p className=\"type-body text-fg-secondary\">Threshold evaluation rules.</p>,\n      },\n      {\n        value: 'mutes',\n        label: 'Mutes',\n        badge: 1,\n        content: <p className=\"type-body text-fg-secondary\">Active alert silences.</p>,\n      },\n    ]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "aria-label",
+              "text": "\n    aria-label=\"Alerts sections\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onValueChange",
+              "text": "\n    onValueChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "variant",
+              "text": "\n    variant=\"underline\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "defaultValue",
+              "text": "\n    defaultValue=\"rules\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "items",
+                "aria-label",
+                "onValueChange",
+                "variant",
+                "defaultValue"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

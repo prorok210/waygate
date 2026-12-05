@@ -1,0 +1,29 @@
+{
+  "components": {
+    "ui-statusbadge": {
+      "id": "ui-statusbadge",
+      "name": "StatusBadge",
+      "path": "./src/common/ui/StatusBadge.stories.tsx",
+      "import": "import { StatusBadge } from './index';",
+      "stories": {
+        "ui-statusbadge--all-states": {
+          "id": "ui-statusbadge--all-states",
+          "name": "All States",
+          "snippet": "const AllStates = () => (\n  <div className=\"flex flex-wrap items-center gap-2\">\n    {SHOWCASE_VARIANTS.map((variant) => (\n      <StatusBadge key={variant} variant={variant} />\n    ))}\n  </div>\n);",
+          "template": [
+            "const AllStates = () => (\n  <div className=\"flex flex-wrap items-center gap-2\">\n    {SHOWCASE_VARIANTS.map((variant) => (\n      <StatusBadge key={variant} variant={variant} />\n    ))}\n  </div>\n);"
+          ]
+        },
+        "ui-statusbadge--compact": {
+          "id": "ui-statusbadge--compact",
+          "name": "Compact",
+          "snippet": "const Compact = () => (\n  <div className=\"flex flex-wrap items-center gap-2\">\n    <StatusBadge variant=\"xray\" size=\"sm\" />\n    <StatusBadge variant=\"haproxy\" size=\"sm\" />\n    <StatusBadge variant=\"up\" size=\"sm\" />\n    <StatusBadge variant=\"degraded\" size=\"sm\" />\n  </div>\n);",
+          "template": [
+            "const Compact = () => (\n  <div className=\"flex flex-wrap items-center gap-2\">\n    <StatusBadge variant=\"xray\" size=\"sm\" />\n    <StatusBadge variant=\"haproxy\" size=\"sm\" />\n    <StatusBadge variant=\"up\" size=\"sm\" />\n    <StatusBadge variant=\"degraded\" size=\"sm\" />\n  </div>\n);"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

@@ -1,0 +1,229 @@
+{
+  "components": {
+    "nodes-nodecoresetupview": {
+      "id": "nodes-nodecoresetupview",
+      "name": "NodeCoreSetupView",
+      "path": "./src/modules/nodes/ui/NodeCoreSetupView.stories.tsx",
+      "import": "import { NodeCoreSetupView } from './NodeCoreSetupView';",
+      "stories": {
+        "nodes-nodecoresetupview--xray-not-installed": {
+          "id": "nodes-nodecoresetupview--xray-not-installed",
+          "name": "Xray Not Installed",
+          "snippet": "const XrayNotInstalled = () => (\n  <NodeCoreSetupView\n    node={{\n      ...baseNode,\n      core_type: 'none',\n      core_configured: false,\n      core_running: false,\n      installed_cores: [\n        { type: 'xray', available: false, service_active: false, managed: false },\n        { type: 'haproxy', available: true, version: '2.8.5', service_active: false, managed: false },\n      ],\n    }}\n    activatingCore={null}\n    installActive={false}\n    onActivateCore={() => {}}\n    onOpenXrayInstall={() => {}}\n  />\n);",
+          "template": [
+            "const XrayNotInstalled = () => (\n  <NodeCoreSetupView",
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": "\n    node={{\n      ...baseNode,\n      core_type: 'none',\n      core_configured: false,\n      core_running: false,\n      installed_cores: [\n        { type: 'xray', available: false, service_active: false, managed: false },\n        { type: 'haproxy', available: true, version: '2.8.5', service_active: false, managed: false },\n      ],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "activatingCore",
+              "text": "\n    activatingCore={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "installActive",
+              "text": "\n    installActive={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onActivateCore",
+              "text": "\n    onActivateCore={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenXrayInstall",
+              "text": "\n    onOpenXrayInstall={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "node",
+                "activatingCore",
+                "installActive",
+                "onActivateCore",
+                "onOpenXrayInstall"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...baseNode`, `baseNode` could not be resolved statically."
+        },
+        "nodes-nodecoresetupview--xray-installed-managed": {
+          "id": "nodes-nodecoresetupview--xray-installed-managed",
+          "name": "Xray Installed Managed",
+          "snippet": "const XrayInstalledManaged = () => (\n  <NodeCoreSetupView\n    node={{\n      ...baseNode,\n      core_type: 'none',\n      core_configured: false,\n      core_running: false,\n      installed_cores: [\n        { type: 'xray', available: true, version: '25.5.1', service_active: false, managed: true },\n        { type: 'haproxy', available: true, version: '2.8.5', service_active: false, managed: false },\n      ],\n    }}\n    activatingCore={null}\n    installActive={false}\n    onActivateCore={() => {}}\n    onOpenXrayInstall={() => {}}\n  />\n);",
+          "template": [
+            "const XrayInstalledManaged = () => (\n  <NodeCoreSetupView",
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": "\n    node={{\n      ...baseNode,\n      core_type: 'none',\n      core_configured: false,\n      core_running: false,\n      installed_cores: [\n        { type: 'xray', available: true, version: '25.5.1', service_active: false, managed: true },\n        { type: 'haproxy', available: true, version: '2.8.5', service_active: false, managed: false },\n      ],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "activatingCore",
+              "text": "\n    activatingCore={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "installActive",
+              "text": "\n    installActive={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onActivateCore",
+              "text": "\n    onActivateCore={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenXrayInstall",
+              "text": "\n    onOpenXrayInstall={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "node",
+                "activatingCore",
+                "installActive",
+                "onActivateCore",
+                "onOpenXrayInstall"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...baseNode`, `baseNode` could not be resolved statically."
+        },
+        "nodes-nodecoresetupview--activating-xray": {
+          "id": "nodes-nodecoresetupview--activating-xray",
+          "name": "Activating Xray",
+          "snippet": "const ActivatingXray = () => (\n  <NodeCoreSetupView\n    node={{\n      ...baseNode,\n      core_type: 'none',\n      core_configured: false,\n      core_running: false,\n      installed_cores: [\n        { type: 'xray', available: false, service_active: false, managed: false },\n        { type: 'haproxy', available: true, version: '2.8.5', service_active: false, managed: false },\n      ],\n    }}\n    activatingCore=\"xray\"\n    installActive={false}\n    onActivateCore={() => {}}\n    onOpenXrayInstall={() => {}}\n  />\n);",
+          "template": [
+            "const ActivatingXray = () => (\n  <NodeCoreSetupView",
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": "\n    node={{\n      ...baseNode,\n      core_type: 'none',\n      core_configured: false,\n      core_running: false,\n      installed_cores: [\n        { type: 'xray', available: false, service_active: false, managed: false },\n        { type: 'haproxy', available: true, version: '2.8.5', service_active: false, managed: false },\n      ],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "activatingCore",
+              "text": "\n    activatingCore=\"xray\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "installActive",
+              "text": "\n    installActive={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onActivateCore",
+              "text": "\n    onActivateCore={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenXrayInstall",
+              "text": "\n    onOpenXrayInstall={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "node",
+                "activatingCore",
+                "installActive",
+                "onActivateCore",
+                "onOpenXrayInstall"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...baseNode`, `baseNode` could not be resolved statically."
+        },
+        "nodes-nodecoresetupview--russian-locale": {
+          "id": "nodes-nodecoresetupview--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <NodeCoreSetupView\n    node={{\n      ...baseNode,\n      core_type: 'none',\n      core_configured: false,\n      core_running: false,\n      installed_cores: [\n        { type: 'xray', available: false, service_active: false, managed: false },\n        { type: 'haproxy', available: true, version: '2.8.5', service_active: false, managed: false },\n      ],\n    }}\n    activatingCore={null}\n    installActive={false}\n    onActivateCore={() => {}}\n    onOpenXrayInstall={() => {}}\n  />\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <NodeCoreSetupView",
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": "\n    node={{\n      ...baseNode,\n      core_type: 'none',\n      core_configured: false,\n      core_running: false,\n      installed_cores: [\n        { type: 'xray', available: false, service_active: false, managed: false },\n        { type: 'haproxy', available: true, version: '2.8.5', service_active: false, managed: false },\n      ],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "activatingCore",
+              "text": "\n    activatingCore={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "installActive",
+              "text": "\n    installActive={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onActivateCore",
+              "text": "\n    onActivateCore={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenXrayInstall",
+              "text": "\n    onOpenXrayInstall={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "node",
+                "activatingCore",
+                "installActive",
+                "onActivateCore",
+                "onOpenXrayInstall"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...baseNode`, `baseNode` could not be resolved statically."
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

@@ -1,0 +1,59 @@
+{
+  "components": {
+    "ui-segmentedcontrol": {
+      "id": "ui-segmentedcontrol",
+      "name": "SegmentedControl",
+      "path": "./src/common/ui/SegmentedControl.stories.tsx",
+      "import": "import { SegmentedControl } from './index';\nimport { fn } from 'storybook/test';",
+      "stories": {
+        "ui-segmentedcontrol--default": {
+          "id": "ui-segmentedcontrol--default",
+          "name": "Default",
+          "snippet": "const Default = () => <SegmentedControlDemo\n  value=\"1h\"\n  onValueChange={fn()}\n  options={[\n    { value: '1h', label: '1h' },\n    { value: '6h', label: '6h' },\n    { value: '24h', label: '24h' },\n    { value: '7d', label: '7d' },\n  ]}\n  aria-label=\"Telemetry range\"\n/>;",
+          "template": [
+            "const Default = () => <SegmentedControlDemo",
+            {
+              "kind": "attr",
+              "arg": "value",
+              "text": "\n  value=\"1h\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onValueChange",
+              "text": "\n  onValueChange={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "options",
+              "text": "\n  options={[\n    { value: '1h', label: '1h' },\n    { value: '6h', label: '6h' },\n    { value: '24h', label: '24h' },\n    { value: '7d', label: '7d' },\n  ]}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "aria-label",
+              "text": "\n  aria-label=\"Telemetry range\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "value",
+                "onValueChange",
+                "options",
+                "aria-label"
+              ],
+              "separator": "\n  ",
+              "text": "",
+              "space": "\n  "
+            },
+            "\n/>;"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

@@ -1,0 +1,88 @@
+{
+  "components": {
+    "subscriptions-subscriptionchainsbadge": {
+      "id": "subscriptions-subscriptionchainsbadge",
+      "name": "SubscriptionChainsBadge",
+      "path": "./src/modules/subscriptions/ui/SubscriptionChainsBadge.stories.tsx",
+      "import": "import { SubscriptionChainsBadge } from './SubscriptionChainsBadge';\nimport { MOCK_SUBSCRIPTIONS } from '@/app/mocks/fixtures';",
+      "stories": {
+        "subscriptions-subscriptionchainsbadge--multiple-chains": {
+          "id": "subscriptions-subscriptionchainsbadge--multiple-chains",
+          "name": "Multiple Chains",
+          "snippet": "const MultipleChains = () => (\n  <SubscriptionChainsBadge chains={MOCK_SUBSCRIPTIONS[0]!.chains} />\n);",
+          "template": [
+            "const MultipleChains = () => (\n  <SubscriptionChainsBadge",
+            {
+              "kind": "attr",
+              "arg": "chains",
+              "text": " chains={MOCK_SUBSCRIPTIONS[0]!.chains}",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "chains"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />\n);"
+          ]
+        },
+        "subscriptions-subscriptionchainsbadge--single-chain": {
+          "id": "subscriptions-subscriptionchainsbadge--single-chain",
+          "name": "Single Chain",
+          "snippet": "const SingleChain = () => (\n  <SubscriptionChainsBadge chains={MOCK_SUBSCRIPTIONS[1]!.chains} />\n);",
+          "template": [
+            "const SingleChain = () => (\n  <SubscriptionChainsBadge",
+            {
+              "kind": "attr",
+              "arg": "chains",
+              "text": " chains={MOCK_SUBSCRIPTIONS[1]!.chains}",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "chains"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />\n);"
+          ]
+        },
+        "subscriptions-subscriptionchainsbadge--unbound": {
+          "id": "subscriptions-subscriptionchainsbadge--unbound",
+          "name": "Unbound",
+          "snippet": "const Unbound = () => <SubscriptionChainsBadge chains={[]} />;",
+          "template": [
+            "const Unbound = () => <SubscriptionChainsBadge",
+            {
+              "kind": "attr",
+              "arg": "chains",
+              "text": " chains={[]}",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "chains"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
