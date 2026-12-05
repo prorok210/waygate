@@ -1,81 +1,38 @@
-import type { CoreInstallStatusDTO, InstalledCoreInfoDTO, NodeDetailDTO } from '@/api/types';
+import type { CoreInstallStatusDTO, NodeDetailDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
   Button,
   CoreHaproxy,
   CoreXray,
-  Download,
   InlineAlertBanner,
   LiveDot,
-  Refresh,
-  SegmentedControl,
   StatusBadge,
   StatusMuted,
 } from '@/common/ui';
 import type { LiveDotTone } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import { resolveInstalledXrayInfo } from '../model/coreInstall';
+import { isCoreInstallActive } from '../model/coreInstall';
 import {
   type NodeAgentStatus,
   getMTLSCertBadgeSpec,
   getNodeAgentStatus,
   getNodeCoreStatus,
-  isNodeCoreConfigured,
   nodeNeedsAttention,
+  resolveActiveCoreVersion,
 } from '../model/nodeValidation';
-import { CoreInstallProgressBanner } from './CoreInstallProgressBanner';
 import { NodeTransportBadges } from './NodeTransportBadges';
 
 export interface NodeDetailActionsProps {
-  enabled: boolean;
-  coreConfigured?: boolean;
   canRebootVm: boolean;
-  syncPending: boolean;
-  restartPending: boolean;
-  onSync: () => void;
-  onRestart: () => void;
   onReboot: () => void;
   onDelete: () => void;
 }
 
-export function NodeDetailActions({
-  enabled,
-  coreConfigured = true,
-  canRebootVm,
-  syncPending,
-  restartPending,
-  onSync,
-  onRestart,
-  onReboot,
-  onDelete,
-}: NodeDetailActionsProps) {
+export function NodeDetailActions({ canRebootVm, onReboot, onDelete }: NodeDetailActionsProps) {
   const { t } = useI18n();
-  const coreActionDisabled = !enabled || !coreConfigured;
-  const coreActionTooltip = !coreConfigured ? t('nodes.coreNotConfiguredActionHint') : undefined;
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Button
-        variant="secondary"
-        size="md"
-        leftIcon={<Refresh size={15} />}
-        loading={syncPending}
-        disabled={coreActionDisabled}
-        title={coreActionTooltip}
-        onClick={onSync}
-      >
-        {t('nodes.sync')}
-      </Button>
-      <Button
-        variant="secondary"
-        size="md"
-        loading={restartPending}
-        disabled={coreActionDisabled}
-        title={coreActionTooltip}
-        onClick={onRestart}
-      >
-        {t('nodes.restartCore')}
-      </Button>
       {canRebootVm ? (
         <Button variant="secondary" size="md" onClick={onReboot}>
           {t('nodes.rebootVm')}
@@ -84,78 +41,28 @@ export function NodeDetailActions({
       <Button variant="danger-outline" size="md" onClick={onDelete}>
         {t('nodes.delete')}
       </Button>
-      {!coreConfigured ? (
-        <span data-testid="core-actions-disabled-hint" className="type-meta w-full text-right text-fg-muted">
-          {t('nodes.coreNotConfiguredActionHint')}
-        </span>
-      ) : null}
     </div>
-  );
-}
-
-function InstalledCoreBadge({ core }: { core: InstalledCoreInfoDTO }) {
-  const { t } = useI18n();
-  const displayName = core.type === 'xray' ? 'Xray' : core.type === 'haproxy' ? 'HAProxy' : core.type;
-  const label = core.available
-    ? core.version
-      ? t('nodes.installedCores.installedWithVersion', { core: displayName, version: core.version })
-      : t('nodes.installedCores.installed', { core: displayName })
-    : t('nodes.installedCores.notInstalled', { core: displayName });
-
-  return (
-    <span
-      data-testid={`header-installed-core-${core.type}`}
-      className={cn(
-        'type-mono-sm inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[0.75rem]',
-        core.available
-          ? core.type === 'haproxy'
-            ? 'border-series-orchid/35 bg-orchid-tint text-series-orchid'
-            : 'border-series-teal/35 bg-teal-tint text-series-teal'
-          : 'border-line-hairline bg-input text-fg-muted',
-      )}
-    >
-      {core.type === 'haproxy' ? (
-        <CoreHaproxy size={12} aria-hidden="true" />
-      ) : (
-        <CoreXray size={12} aria-hidden="true" />
-      )}
-      <span>{label}</span>
-      {core.managed ? (
-        <span
-          data-testid={core.type === 'xray' ? 'header-xray-managed-badge' : undefined}
-          title={t('nodes.coreInstall.managedByAgent')}
-          className="rounded-sm bg-elevated px-1 text-[0.6875rem] text-fg-secondary"
-        >
-          {t('nodes.coreInstall.agentOwnedBadge')}
-        </span>
-      ) : null}
-    </span>
   );
 }
 
 export interface NodeDetailHeaderProps {
   detail: NodeDetailDTO;
-  coreSwitchPending?: boolean;
-  onRequestCoreSwitch?: (nextCoreType: string) => void;
   coreInstallStatus?: CoreInstallStatusDTO | null;
-  coreInstallActive?: boolean;
-  onOpenXrayInstall?: () => void;
-  onDismissCoreInstall?: () => void;
+  showInstallNotice?: boolean;
+  onOpenCoreTab?: () => void;
 }
 
 export function NodeDetailHeader({
   detail,
-  coreSwitchPending = false,
-  onRequestCoreSwitch,
   coreInstallStatus = null,
-  coreInstallActive = false,
-  onOpenXrayInstall,
-  onDismissCoreInstall,
+  showInstallNotice = false,
+  onOpenCoreTab,
 }: NodeDetailHeaderProps) {
   const { t } = useI18n();
   const { node, mtls_cert, xray_status } = detail;
   const agent = getNodeAgentStatus(node);
   const coreStatus = getNodeCoreStatus(node, xray_status.xray_up);
+  const coreVersion = resolveActiveCoreVersion(node, xray_status.last_xray_version);
   const mtlsSpec = getMTLSCertBadgeSpec(mtls_cert.status, mtls_cert.days_left);
 
   const agentLabelMap: Record<NodeAgentStatus, string> = {
@@ -165,29 +72,15 @@ export function NodeDetailHeader({
     online: t('nodes.agentStatus.online'),
   };
 
-  const coreLabel =
-    coreStatus.kind === 'none'
-      ? t('nodes.coreStatus.notConfigured')
-      : coreStatus.kind === 'xray_running'
-        ? t('nodes.coreStatus.xrayRunning')
-        : coreStatus.kind === 'xray_down'
-          ? t('nodes.coreStatus.xrayDown')
-          : coreStatus.kind === 'haproxy_running'
-            ? t('nodes.coreStatus.haproxyRunning')
-            : coreStatus.kind === 'haproxy_down'
-              ? t('nodes.coreStatus.haproxyDown')
-              : coreStatus.running
-                ? t('nodes.coreStatus.otherRunning', { core: coreStatus.coreType })
-                : t('nodes.coreStatus.otherDown', { core: coreStatus.coreType });
-
-  const coreIcon =
-    coreStatus.kind === 'none' ? (
-      <StatusMuted size={14} />
-    ) : coreStatus.coreType === 'haproxy' ? (
-      <CoreHaproxy size={14} />
-    ) : (
-      <CoreXray size={14} />
-    );
+  const agentDotTone: LiveDotTone =
+    agent.status === 'online'
+      ? 'ok'
+      : agent.status === 'pending'
+        ? 'info'
+        : agent.status === 'offline'
+          ? 'crit'
+          : 'muted';
+  const agentDotLive = agent.status === 'online' || agent.status === 'pending';
 
   const mtlsLabel =
     mtlsSpec.status === 'valid'
@@ -202,144 +95,205 @@ export function NodeDetailHeader({
           ? t('nodes.mtls.expired')
           : t('nodes.mtls.unavailable');
 
-  const currentCoreType = isNodeCoreConfigured(node) ? node.core_type || 'xray' : 'none';
-  const coreOptions = [
-    { value: 'none', label: t('nodes.coreDriver.noneOption') },
-    { value: 'xray', label: t('nodes.coreDriver.xrayOption') },
-    { value: 'haproxy', label: t('nodes.coreDriver.haproxyOption') },
-    ...(currentCoreType !== 'none' && currentCoreType !== 'xray' && currentCoreType !== 'haproxy'
-      ? [{ value: currentCoreType, label: currentCoreType }]
-      : []),
-  ];
+  const coreName = !coreStatus.configured
+    ? t('nodes.coreStatus.noneName')
+    : coreStatus.coreType === 'xray'
+      ? t('nodes.coreStatus.xrayName')
+      : coreStatus.coreType === 'haproxy'
+        ? t('nodes.coreStatus.haproxyName')
+        : coreStatus.coreType;
 
-  const agentDotTone: LiveDotTone =
-    agent.status === 'online'
-      ? 'ok'
-      : agent.status === 'pending'
-        ? 'info'
-        : agent.status === 'offline'
-          ? 'crit'
-          : 'muted';
-  const agentDotLive = agent.status === 'online' || agent.status === 'pending';
-  const installedCores = node.installed_cores ?? [];
-  const xrayInfo = resolveInstalledXrayInfo(node);
-  const showXrayInstallAction = currentCoreType === 'xray' && Boolean(onOpenXrayInstall);
-  const showHaproxySystemBadge = currentCoreType === 'haproxy';
-  const showBinaryStrip = installedCores.length > 0 || showXrayInstallAction || showHaproxySystemBadge;
+  const coreIcon = !coreStatus.configured ? (
+    <StatusMuted size={15} className="shrink-0 text-fg-muted" aria-hidden="true" />
+  ) : coreStatus.coreType === 'haproxy' ? (
+    <CoreHaproxy size={15} className="shrink-0 text-series-orchid" aria-hidden="true" />
+  ) : (
+    <CoreXray size={15} className="shrink-0 text-series-teal" aria-hidden="true" />
+  );
+
+  const coreStateBadgeTone = !coreStatus.configured ? 'muted' : coreStatus.running ? 'ok' : coreStatus.tone;
+  const coreStateBadgeLabel = !coreStatus.configured
+    ? t('nodes.coreStatus.notConfigured')
+    : coreStatus.running
+      ? t('nodes.coreStatus.running')
+      : t('nodes.coreStatus.down');
+
+  const activeInstallPct =
+    showInstallNotice && coreInstallStatus && isCoreInstallActive(coreInstallStatus.state)
+      ? Math.max(0, Math.min(100, Math.round(coreInstallStatus.progress_pct || 0)))
+      : null;
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="waygate-card flex flex-col gap-3 rounded-lg border border-line-hairline bg-surface px-4 py-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <div data-testid="node-agent-status" className="inline-flex items-center gap-2">
+      <div
+        data-testid="node-detail-header"
+        className="waygate-card overflow-hidden rounded-lg border border-line-hairline bg-surface"
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
+          {/* 1. Agent */}
+          <div
+            data-testid="node-agent-status"
+            className="flex min-w-0 flex-col gap-2 border-b border-line-divider px-4 py-3.5 sm:border-r lg:border-b-0"
+          >
+            <span className="type-meta text-[0.6875rem] font-semibold tracking-wider text-fg-muted uppercase">
+              {t('nodes.header.agentColumn')}
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
               <LiveDot tone={agentDotTone} live={agentDotLive} size="sm" />
-              <span className="type-meta text-fg-secondary">{t('nodes.agentStatus.label')}:</span>
-              <StatusBadge tone={agent.tone} label={agentLabelMap[agent.status]} />
+              <StatusBadge tone={agent.tone} label={agentLabelMap[agent.status]} size="sm" />
               {node.agent_version ? (
-                <span translate="no" className="type-mono-sm text-fg-muted">
-                  v{node.agent_version}
+                <span translate="no" className="type-mono-sm text-fg-secondary">
+                  v{node.agent_version.replace(/^v/i, '')}
                 </span>
               ) : null}
             </div>
-
-            <div data-testid="node-core-status" className="inline-flex items-center gap-2">
-              <span className="type-meta text-fg-secondary">{t('nodes.coreStatus.label')}:</span>
-              <StatusBadge tone={coreStatus.tone} icon={coreIcon} label={coreLabel} />
+            <div className="flex flex-wrap items-center gap-1.5">
+              <StatusBadge tone={mtlsSpec.tone} label={mtlsLabel} size="sm" />
             </div>
-
-            {node.public_ipv4 ? (
-              <span translate="no" className="type-mono-sm text-fg">
-                {node.public_ipv4}
-              </span>
-            ) : null}
-            {node.wg_ip ? (
-              <span translate="no" className="type-mono-sm text-fg-secondary">
-                wg0 {node.wg_ip}
-              </span>
-            ) : null}
-            <StatusBadge tone={mtlsSpec.tone} label={mtlsLabel} />
-            <NodeTransportBadges node={node} />
           </div>
 
-          {onRequestCoreSwitch ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="type-meta text-fg-secondary">{t('nodes.coreDriver.label')}</span>
-              <SegmentedControl
-                aria-label={t('nodes.coreDriver.ariaLabel')}
+          {/* 2. Core (read-only) */}
+          <div
+            data-testid="node-core-status"
+            className="flex min-w-0 flex-col gap-2 border-b border-line-divider px-4 py-3.5 lg:border-r lg:border-b-0"
+          >
+            <span className="type-meta text-[0.6875rem] font-semibold tracking-wider text-fg-muted uppercase">
+              {t('nodes.header.coreColumn')}
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {coreIcon}
+              <span
+                className={cn(
+                  'type-table font-semibold',
+                  coreStatus.configured ? 'text-fg' : 'text-fg-muted',
+                )}
+              >
+                {coreName}
+              </span>
+              {coreVersion ? (
+                <span translate="no" className="type-mono-sm text-fg-secondary">
+                  {coreVersion}
+                </span>
+              ) : null}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <StatusBadge
+                tone={coreStateBadgeTone}
+                icon={!coreStatus.configured ? <StatusMuted size={13} /> : undefined}
+                label={coreStateBadgeLabel}
                 size="sm"
-                value={currentCoreType}
-                disabled={coreSwitchPending || coreInstallActive}
-                onValueChange={(next) => {
-                  if (next !== currentCoreType) {
-                    onRequestCoreSwitch(next);
-                  }
-                }}
-                options={coreOptions}
               />
             </div>
-          ) : null}
-        </div>
-
-        {showBinaryStrip ? (
-          <div
-            data-testid="node-installed-cores"
-            className="flex flex-wrap items-center justify-between gap-2 border-t border-line-divider pt-2.5"
-          >
-            <div className="flex flex-wrap items-center gap-2">
-              {installedCores.length > 0 ? (
-                <>
-                  <span className="type-meta text-fg-secondary">{t('nodes.installedCores.label')}</span>
-                  {installedCores.map((core) => (
-                    <InstalledCoreBadge key={core.type} core={core} />
-                  ))}
-                </>
-              ) : currentCoreType === 'xray' && xrayInfo.version ? (
-                <span
-                  data-testid="header-xray-version"
-                  className="type-mono-sm inline-flex items-center gap-1.5 rounded-full border border-series-teal/35 bg-teal-tint px-2 py-0.5 text-[0.75rem] text-series-teal"
-                >
-                  <CoreXray size={12} aria-hidden="true" />
-                  <span>
-                    {t('nodes.installedCores.installedWithVersion', {
-                      core: 'Xray',
-                      version: xrayInfo.version,
-                    })}
-                  </span>
-                </span>
-              ) : null}
-
-              {showHaproxySystemBadge ? (
-                <span data-testid="header-haproxy-system-package-badge">
-                  <StatusBadge
-                    tone="muted"
-                    size="sm"
-                    label={t('nodes.coreInstall.haproxySystemPackageShort')}
-                  />
-                </span>
-              ) : null}
-            </div>
-
-            {showXrayInstallAction && onOpenXrayInstall ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                leftIcon={<Download size={14} />}
-                data-testid="header-xray-install-btn"
-                disabled={coreInstallActive || coreSwitchPending || !node.enabled}
-                onClick={onOpenXrayInstall}
-              >
-                {xrayInfo.state === 'not_installed'
-                  ? t('nodes.coreInstall.installXray')
-                  : t('nodes.coreInstall.upgradeReinstallXray')}
-              </Button>
-            ) : null}
           </div>
-        ) : null}
+
+          {/* 3. Endpoints */}
+          <div
+            data-testid="node-header-endpoints"
+            className="flex min-w-0 flex-col gap-1.5 border-b border-line-divider px-4 py-3.5 sm:border-r sm:border-b-0"
+          >
+            <span className="type-meta text-[0.6875rem] font-semibold tracking-wider text-fg-muted uppercase">
+              {t('nodes.header.endpointsColumn')}
+            </span>
+            <dl className="m-0 grid grid-cols-[2.75rem_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1">
+              <dt className="type-mono-sm text-fg-muted">{t('nodes.header.ipv4Label')}</dt>
+              <dd className="m-0 min-w-0">
+                <span
+                  translate="no"
+                  className={cn(
+                    'type-mono-sm block truncate',
+                    node.public_ipv4 ? 'text-fg' : 'text-fg-muted',
+                  )}
+                  title={node.public_ipv4 || undefined}
+                >
+                  {node.public_ipv4 || '—'}
+                </span>
+              </dd>
+
+              <dt className="type-mono-sm text-fg-muted">{t('nodes.header.ipv6Label')}</dt>
+              <dd className="m-0 min-w-0">
+                {node.public_ipv6 ? (
+                  <span className="inline-flex max-w-full min-w-0 items-center gap-1.5">
+                    <span
+                      translate="no"
+                      data-testid="header-endpoint-ipv6"
+                      className="type-mono-sm truncate text-fg"
+                      title={node.public_ipv6}
+                    >
+                      {node.public_ipv6}
+                    </span>
+                    <span
+                      data-testid="header-endpoint-ipv6-mode"
+                      className={cn(
+                        'shrink-0 rounded-sm border px-1 py-px text-[0.625rem] leading-tight font-medium whitespace-nowrap',
+                        node.publish_ipv6
+                          ? 'border-info/35 bg-info-tint text-info'
+                          : 'border-line-hairline bg-input text-fg-muted',
+                      )}
+                    >
+                      {node.publish_ipv6 ? t('nodes.header.ipv6Published') : t('nodes.header.ipv6Transit')}
+                    </span>
+                  </span>
+                ) : (
+                  <span className="type-mono-sm text-fg-muted">—</span>
+                )}
+              </dd>
+
+              {node.wg_ip ? (
+                <>
+                  <dt className="type-mono-sm text-fg-muted">{t('nodes.header.wg0Label')}</dt>
+                  <dd className="m-0 min-w-0">
+                    <span
+                      translate="no"
+                      className="type-mono-sm block truncate text-fg-secondary"
+                      title={node.wg_ip}
+                    >
+                      {node.wg_ip}
+                    </span>
+                  </dd>
+                </>
+              ) : null}
+
+              <dt className="type-mono-sm text-fg-muted">{t('nodes.header.mtlsLabel')}</dt>
+              <dd className="m-0 min-w-0">
+                <span
+                  translate="no"
+                  data-testid="header-endpoint-mtls"
+                  className="type-mono-sm block truncate text-fg-secondary"
+                  title={node.agent_addr}
+                >
+                  {node.agent_addr}
+                </span>
+              </dd>
+            </dl>
+          </div>
+
+          {/* 4. Transport / Mode */}
+          <div className="flex min-w-0 flex-col gap-2 px-4 py-3.5">
+            <span className="type-meta text-[0.6875rem] font-semibold tracking-wider text-fg-muted uppercase">
+              {t('nodes.header.transportColumn')}
+            </span>
+            <NodeTransportBadges node={node} />
+          </div>
+        </div>
       </div>
 
-      {coreInstallStatus && coreInstallStatus.state !== 'idle' ? (
-        <CoreInstallProgressBanner status={coreInstallStatus} onDismiss={onDismissCoreInstall} />
+      {activeInstallPct !== null && onOpenCoreTab ? (
+        <button
+          type="button"
+          data-testid="header-install-active-notice"
+          onClick={onOpenCoreTab}
+          className="flex w-full cursor-pointer flex-wrap items-center justify-between gap-2 rounded-lg border border-info/35 bg-info-tint/45 px-4 py-2.5 text-left transition-colors hover:bg-info-tint/65"
+        >
+          <span className="inline-flex items-center gap-2">
+            <LiveDot tone="info" live size="sm" />
+            <span className="type-table font-medium text-fg">
+              {t('nodes.header.installRunningNotice', { pct: activeInstallPct })}
+            </span>
+          </span>
+          <span className="type-meta font-semibold text-accent-signal">
+            {t('nodes.header.viewProgress')} →
+          </span>
+        </button>
       ) : null}
 
       {nodeNeedsAttention(node) ? (

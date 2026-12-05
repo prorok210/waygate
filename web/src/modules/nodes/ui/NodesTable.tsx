@@ -4,8 +4,6 @@ import { cn } from '@/common/cn';
 import { formatUtcTimestamp } from '@/common/format';
 import {
   Button,
-  CoreHaproxy,
-  CoreXray,
   DataTable,
   DropdownMenu,
   EmptyState,
@@ -16,7 +14,6 @@ import {
   Refresh,
   Select,
   StatusBadge,
-  StatusMuted,
   TextInput,
   TwoLineEntityCell,
 } from '@/common/ui';
@@ -26,10 +23,10 @@ import type { NodeCoreFilter, NodeEnabledFilter } from '../hooks/useNodesInvento
 import {
   type NodeAgentStatus,
   getNodeAgentStatus,
-  getNodeCoreStatus,
   isNodeCoreConfigured,
   nodeNeedsAttention,
 } from '../model/nodeValidation';
+import { NodeCoreStatusCell } from './NodeCoreStatusCell';
 import { NodeTransportBadges } from './NodeTransportBadges';
 
 export interface NodesTableProps {
@@ -109,35 +106,6 @@ export function NodesTable({
     }
   };
 
-  const renderCoreStatusBadge = (node: NodeDTO) => {
-    const coreStatus = getNodeCoreStatus(node);
-    const label =
-      coreStatus.kind === 'none'
-        ? t('nodes.coreStatus.notConfigured')
-        : coreStatus.kind === 'xray_running'
-          ? t('nodes.coreStatus.xrayRunning')
-          : coreStatus.kind === 'xray_down'
-            ? t('nodes.coreStatus.xrayDown')
-            : coreStatus.kind === 'haproxy_running'
-              ? t('nodes.coreStatus.haproxyRunning')
-              : coreStatus.kind === 'haproxy_down'
-                ? t('nodes.coreStatus.haproxyDown')
-                : coreStatus.running
-                  ? t('nodes.coreStatus.otherRunning', { core: coreStatus.coreType })
-                  : t('nodes.coreStatus.otherDown', { core: coreStatus.coreType });
-
-    const icon =
-      coreStatus.kind === 'none' ? (
-        <StatusMuted size={14} />
-      ) : coreStatus.coreType === 'haproxy' ? (
-        <CoreHaproxy size={14} />
-      ) : (
-        <CoreXray size={14} />
-      );
-
-    return <StatusBadge tone={coreStatus.tone} icon={icon} label={label} size="sm" />;
-  };
-
   const columns: DataTableColumn<NodeDTO>[] = [
     {
       key: 'name',
@@ -165,17 +133,38 @@ export function NodesTable({
     {
       key: 'core',
       header: t('nodes.colCore'),
-      renderCell: (node) => renderCoreStatusBadge(node),
+      renderCell: (node) => <NodeCoreStatusCell node={node} layout="cell" />,
     },
     {
       key: 'endpoints',
       header: t('nodes.colEndpoints'),
       renderCell: (node) => (
-        <div className="flex flex-col gap-0.5">
-          <span translate="no" className="type-mono-sm text-fg">
+        <div
+          data-testid={`node-endpoints-${node.id}`}
+          className="flex max-w-[240px] min-w-0 flex-col gap-0.5"
+        >
+          <span
+            translate="no"
+            className="type-mono-sm truncate text-fg"
+            title={node.public_ipv4 || undefined}
+          >
             {node.public_ipv4 || '—'}
           </span>
-          <span translate="no" className="type-mono-sm text-fg-muted">
+          {node.public_ipv6 ? (
+            <span
+              translate="no"
+              data-testid={`node-endpoint-ipv6-${node.id}`}
+              className="type-mono-sm truncate text-fg-secondary"
+              title={node.public_ipv6}
+            >
+              {node.public_ipv6}
+            </span>
+          ) : null}
+          <span
+            translate="no"
+            className="type-mono-sm truncate text-fg-muted"
+            title={`mTLS ${node.agent_addr}`}
+          >
             mTLS {node.agent_addr}
           </span>
         </div>
@@ -307,13 +296,27 @@ export function NodesTable({
                 >
                   {node.name}
                 </Link>
-                {renderCoreStatusBadge(node)}
+                <NodeCoreStatusCell node={node} layout="inline" />
                 <StatusBadge tone={agent.tone} label={agent.label} size="sm" />
               </div>
-              <span translate="no" className="type-mono-sm truncate text-fg-muted">
-                {node.public_ipv4 || node.agent_addr}
-                {node.wg_ip ? ` · wg0 ${node.wg_ip}` : ''}
-              </span>
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <span translate="no" className="type-mono-sm truncate text-fg">
+                  {node.public_ipv4 || '—'}
+                  {node.wg_ip ? ` · wg0 ${node.wg_ip}` : ''}
+                </span>
+                {node.public_ipv6 ? (
+                  <span
+                    translate="no"
+                    data-testid={`mobile-node-endpoint-ipv6-${node.id}`}
+                    className="type-mono-sm truncate text-fg-secondary"
+                  >
+                    {node.public_ipv6}
+                  </span>
+                ) : null}
+                <span translate="no" className="type-mono-sm truncate text-fg-muted">
+                  mTLS {node.agent_addr}
+                </span>
+              </div>
               <NodeTransportBadges node={node} />
             </div>
 

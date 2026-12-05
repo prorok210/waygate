@@ -22,12 +22,28 @@ import {
   renderWithProviders,
 } from './testHelpers';
 
+const DEFAULT_CONFIG_SNAPSHOT = {
+  node_id: 1,
+  core_type: 'xray',
+  config_mode: 'managed' as const,
+  config_template: '',
+  core_config: { client_transport: 'xhttp' },
+  rendered_config: '{"inbounds":[]}',
+  rendered_hash: 'e4b2c109deadbeef',
+  deployed_config: '{"inbounds":[]}',
+  deployed_hash: 'e4b2c109deadbeef',
+  in_sync: true,
+  secrets_masked: true,
+};
+
 describe('NodeDetailPage (S05)', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.spyOn(providersApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
+    vi.spyOn(nodesApi, 'listCores').mockResolvedValue({ items: SAMPLE_CORES });
+    vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(DEFAULT_CONFIG_SNAPSHOT);
     vi.spyOn(nodesApi, 'getCoreInstallStatus').mockResolvedValue({ state: 'idle', progress_pct: 0 });
     vi.spyOn(metricsApi, 'timeseries').mockResolvedValue({
       node_id: 1,
@@ -61,9 +77,17 @@ describe('NodeDetailPage (S05)', () => {
     });
   });
 
-  it('calls GET /nodes/{id}/detail, supports roving tab arrow navigation, and demotes header Sync to Secondary', async () => {
+  it('renders read-only 4-column header with IPv6 and single mTLS addr, host-only SubHeaderStrip actions, and roving tab order', async () => {
     const user = userEvent.setup();
-    const detailSpy = vi.spyOn(nodesApi, 'detail').mockResolvedValue(makeNodeDetail());
+    const detailSpy = vi.spyOn(nodesApi, 'detail').mockResolvedValue(
+      makeNodeDetail({
+        node: makeNode({
+          agent_version: '0.5.0',
+          public_ipv6: '2001:db8::11',
+          publish_ipv6: true,
+        }),
+      }),
+    );
 
     const { wrapper } = renderWithProviders(<NodeDetailPage />, {
       initialEntries: ['/nodes/1'],
@@ -74,29 +98,50 @@ describe('NodeDetailPage (S05)', () => {
     expect(await screen.findByRole('heading', { name: 'edge-eu-01' })).toBeInTheDocument();
     expect(detailSpy).toHaveBeenCalledWith(1, expect.objectContaining({ signal: expect.any(AbortSignal) }));
 
-    // Header and Overview KPI tile show transport/config hash without "Config Mode:" or "managed" noise
+    // Read-only header: NO Core Driver switcher, NO installed-cores strip, NO Xray install button
+    expect(screen.queryByRole('radiogroup', { name: /core driver/i })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('node-installed-cores')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('header-xray-install-btn')).not.toBeInTheDocument();
+
+    // 4-column summary strip shows Agent, read-only Core + Running + version, Endpoints (IPv4 + IPv6 + wg0 + mTLS once), Transport
+    expect(screen.getByTestId('node-agent-status')).toHaveTextContent('Online');
+    expect(screen.getByTestId('node-agent-status')).toHaveTextContent('v0.5.0');
+    expect(screen.getByTestId('node-core-status')).toHaveTextContent('Xray (VLESS)');
+    expect(screen.getByTestId('node-core-status')).toHaveTextContent('Running');
+    expect(screen.getByTestId('node-core-status')).toHaveTextContent('v25.1.1');
+    expect(screen.getByTestId('header-endpoint-ipv6')).toHaveTextContent('2001:db8::11');
+    expect(screen.getByTestId('header-endpoint-ipv6-mode')).toHaveTextContent('published');
+    expect(screen.getAllByText('10.250.0.11:9223')).toHaveLength(1);
     expect(screen.getByTestId('node-transport-client')).toHaveTextContent('xhttp');
     expect(screen.getByTestId('node-transport-transit')).toHaveTextContent('xhttp');
-    expect(screen.queryByText(/Config Mode:/i)).not.toBeInTheDocument();
-    expect(screen.queryByTestId('node-config-override')).not.toBeInTheDocument();
-    expect(screen.queryByText(/\bmanaged\b/i)).not.toBeInTheDocument();
 
-    // Header Sync must be Secondary (not Primary)
-    const syncBtn = screen.getByRole('button', { name: 'Sync' });
-    expect(syncBtn).toHaveAttribute('data-variant', 'secondary');
+    // SubHeaderStrip keeps ONLY host actions (no Sync/Restart Core on Overview)
+    expect(screen.queryByRole('button', { name: 'Sync' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Restart Core' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
+
+    // 5-tab IA order: Overview -> Core -> Host Diagnostics -> Chains (1) -> IP & Providers
+    const tabs = screen.getAllByRole('tab');
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      'Overview',
+      'Core',
+      'Host Diagnostics',
+      'Chains (1)',
+      'IP & Providers',
+    ]);
 
     const overviewTab = screen.getByRole('tab', { name: 'Overview' });
     overviewTab.focus();
     await user.keyboard('{ArrowRight}');
 
-    const hostTab = screen.getByRole('tab', { name: 'Host Diagnostics' });
+    const coreTab = screen.getByRole('tab', { name: 'Core' });
     await waitFor(() => {
-      expect(hostTab).toHaveFocus();
-      expect(hostTab).toHaveAttribute('aria-selected', 'true');
+      expect(coreTab).toHaveFocus();
+      expect(coreTab).toHaveAttribute('aria-selected', 'true');
     });
   });
 
-  it('fixes C2: Disk Utilization shows real disk metric (never rx/tx) and splits Active Users & System Load (Load1) into separate charts', async () => {
+  it('renders crisp 4-tile live vitals without Config Hash/Core version noise and hides Active Users chart on HAProxy/agent-only nodes', async () => {
     vi.spyOn(nodesApi, 'detail').mockResolvedValue(
       makeNodeDetail({
         latest_metrics: {
@@ -118,14 +163,17 @@ describe('NodeDetailPage (S05)', () => {
       initialEntries: ['/nodes/1'],
       routePath: '/nodes/:id',
     });
-    render(wrapper);
+    const { unmount } = render(wrapper);
 
     expect(await screen.findByRole('heading', { name: 'edge-eu-01' })).toBeInTheDocument();
 
-    // Disk Utilization summary tile displays real disk usage and NEVER network rx/tx
-    expect(screen.getByText('Root volume healthy')).toBeInTheDocument();
-    expect(screen.queryByText(/rx \/ .* tx/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/\bmanaged\b/i)).not.toBeInTheDocument();
+    const vitals = screen.getByTestId('node-overview-vitals');
+    expect(within(vitals).getByText('CPU & Load1')).toBeInTheDocument();
+    expect(within(vitals).getByText('Memory')).toBeInTheDocument();
+    expect(within(vitals).getByText('Network')).toBeInTheDocument();
+    expect(within(vitals).getByText('Active Users')).toBeInTheDocument();
+    expect(within(vitals).queryByText('Config Hash')).not.toBeInTheDocument();
+    expect(within(vitals).queryByText(/Core 25\.1\.1/i)).not.toBeInTheDocument();
 
     // Dedicated Disk Utilization chart plots real disk_used_pct
     const diskRegion = screen.getByRole('region', { name: 'Disk Utilization' });
@@ -137,17 +185,35 @@ describe('NodeDetailPage (S05)', () => {
     expect(within(netRegion).getByText('30.00')).toBeInTheDocument();
     expect(within(netRegion).getByText('Mbps')).toBeInTheDocument();
 
-    // Active Users and System Load (Load1) are TWO separate charts (never combined)
-    expect(screen.queryByRole('region', { name: 'Active Users & Load1' })).not.toBeInTheDocument();
+    // Active Users and System Load (Load1) are TWO separate charts for Xray (6 charts total)
     const usersRegion = screen.getByRole('region', { name: 'Active Users' });
     const loadRegion = screen.getByRole('region', { name: 'System Load (Load1)' });
     expect(within(usersRegion).getByText('14')).toBeInTheDocument();
     expect(within(loadRegion).getByText('0.42')).toBeInTheDocument();
-
-    // Consistent top-right range switcher across ALL 6 charts + honest Window avg (no fake "24h baseline")
     expect(screen.getAllByRole('radiogroup', { name: /time range$/i })).toHaveLength(6);
     expect(screen.getAllByText(/Window avg/i).length).toBeGreaterThanOrEqual(6);
     expect(screen.queryByText(/24h baseline/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\bmanaged\b/i)).not.toBeInTheDocument();
+    unmount();
+
+    // HAProxy node: 4th tile is Disk (not Active Users), and Active Users chart is hidden (5 charts total)
+    vi.spyOn(nodesApi, 'detail').mockResolvedValue(
+      makeNodeDetail({
+        node: makeNode({ id: 2, name: 'relay-ha-02', core_type: 'haproxy' }),
+      }),
+    );
+    render(
+      renderWithProviders(<NodeDetailPage />, {
+        initialEntries: ['/nodes/2'],
+        routePath: '/nodes/:id',
+      }).wrapper,
+    );
+    expect(await screen.findByRole('heading', { name: 'relay-ha-02' })).toBeInTheDocument();
+    const haVitals = screen.getByTestId('node-overview-vitals');
+    expect(within(haVitals).getByText('Disk')).toBeInTheDocument();
+    expect(within(haVitals).queryByText('Active Users')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Active Users' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('radiogroup', { name: /time range$/i })).toHaveLength(5);
   });
 
   it('renders 404 fallback when node does not exist', async () => {
@@ -185,12 +251,12 @@ describe('NodeDetailPage (S05)', () => {
     expect(await screen.findByText(/node_hostinfo_failed/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry Host Info' })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('tab', { name: /Referencing Chains/i }));
+    await user.click(screen.getByRole('tab', { name: /Chains \(1\)/i }));
     expect((await screen.findAllByText('eu-transit-01')).length).toBeGreaterThan(0);
     expect(hostSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('disables Reboot VM without capability and triggers IP check + rotate-ip on IP tab', async () => {
+  it('shows Reboot VM solely in SubHeaderStrip when provider supports it and triggers IP check + rotate-ip on IP tab', async () => {
     const user = userEvent.setup();
     vi.spyOn(nodesApi, 'detail').mockResolvedValue(
       makeNodeDetail({
@@ -231,8 +297,9 @@ describe('NodeDetailPage (S05)', () => {
     });
     render(wrapper);
 
-    const rebootBtn = await screen.findByRole('button', { name: 'Reboot VM' });
-    expect(rebootBtn).toBeDisabled();
+    // Without can_reboot_server capability, Reboot VM is not shown anywhere
+    expect(await screen.findByRole('button', { name: 'Run IP Check' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reboot VM' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Run IP Check' }));
     await waitFor(() => expect(runChecksSpy).toHaveBeenCalledWith({ node_id: 1 }));
@@ -243,7 +310,66 @@ describe('NodeDetailPage (S05)', () => {
     await waitFor(() => expect(rotateIpSpy).toHaveBeenCalledWith(1, { family: 'ipv4' }));
   });
 
-  it('uses /chains?chain= deep links in Referencing Chains tab and 409 delete conflict dialog', async () => {
+  it('renders a single Reboot VM button solely in SubHeaderStrip when can_reboot_server is true and gates reboot behind ConfirmDialog', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(nodesApi, 'detail').mockResolvedValue(
+      makeNodeDetail({
+        ip_provider: {
+          id: 5,
+          name: 'hetzner-eu',
+          kind: 'hetzner',
+          category: 'vm',
+          configured_keys: ['api_token'],
+          meta: {},
+          capabilities: {
+            can_allocate_ip: true,
+            can_manage_dns: false,
+            can_reboot_server: true,
+            can_rotate_ip: true,
+            requires_manual_ip: false,
+          },
+        },
+      }),
+    );
+    const rebootSpy = vi.spyOn(nodesApi, 'reboot').mockResolvedValue({
+      ok: true,
+      node_id: 1,
+      rebooted: true,
+      server_id: 'srv-01',
+      status: 'rebooting',
+    });
+
+    const { wrapper } = renderWithProviders(<NodeDetailPage />, {
+      initialEntries: ['/nodes/1?tab=ip'],
+      routePath: '/nodes/:id',
+    });
+    render(wrapper);
+
+    expect(await screen.findByRole('button', { name: 'Run IP Check' })).toBeInTheDocument();
+
+    // Exactly ONE Reboot VM button on the entire page, located in SubHeaderStrip (not inside the IP tabpanel)
+    const rebootButtons = screen.getAllByRole('button', { name: 'Reboot VM' });
+    expect(rebootButtons).toHaveLength(1);
+    const ipTabPanel = screen.getByRole('tabpanel');
+    expect(within(ipTabPanel).queryByRole('button', { name: 'Reboot VM' })).not.toBeInTheDocument();
+
+    // Opening and canceling ConfirmDialog must not call reboot API
+    await user.click(rebootButtons[0]!);
+    expect(rebootSpy).not.toHaveBeenCalled();
+    const cancelDialog = await screen.findByRole('alertdialog');
+    expect(within(cancelDialog).getByText('Reboot VM for edge-eu-01?')).toBeInTheDocument();
+    await user.click(within(cancelDialog).getByRole('button', { name: 'Cancel' }));
+    expect(rebootSpy).not.toHaveBeenCalled();
+
+    // Confirming calls nodesApi.reboot(1) and shows success toast
+    await user.click(rebootButtons[0]!);
+    const confirmDialog = await screen.findByRole('alertdialog');
+    await user.click(within(confirmDialog).getByRole('button', { name: 'Reboot VM' }));
+    await waitFor(() => expect(rebootSpy).toHaveBeenCalledWith(1));
+    expect(await screen.findByText('VM reboot triggered')).toBeInTheDocument();
+  });
+
+  it('uses /chains?chain= deep links in Chains tab and 409 delete conflict dialog', async () => {
     const user = userEvent.setup();
     vi.spyOn(nodesApi, 'detail').mockResolvedValue(makeNodeDetail());
     vi.spyOn(nodesApi, 'remove').mockRejectedValue(
@@ -271,9 +397,14 @@ describe('NodeDetailPage (S05)', () => {
     expect(conflictLink).toHaveAttribute('href', '/chains?chain=10');
   });
 
-  it('gates header Restart Core behind ConfirmDialog before calling nodesApi.restart', async () => {
+  it('hosts Sync and Restart Core inside the Core tab and gates Restart Core behind ConfirmDialog', async () => {
     const user = userEvent.setup();
     vi.spyOn(nodesApi, 'detail').mockResolvedValue(makeNodeDetail());
+    const syncSpy = vi.spyOn(nodesApi, 'sync').mockResolvedValue({
+      ok: true,
+      node_id: 1,
+      config_hash: 'e4b2c109deadbeef',
+    });
     const restartSpy = vi.spyOn(nodesApi, 'restart').mockResolvedValue({
       ok: true,
       node_id: 1,
@@ -281,12 +412,18 @@ describe('NodeDetailPage (S05)', () => {
     });
 
     const { wrapper } = renderWithProviders(<NodeDetailPage />, {
-      initialEntries: ['/nodes/1'],
+      initialEntries: ['/nodes/1?tab=core'],
       routePath: '/nodes/:id',
     });
     render(wrapper);
 
-    await user.click(await screen.findByRole('button', { name: 'Restart Core' }));
+    const runtimeCard = await screen.findByTestId('core-runtime-card');
+    const syncBtn = within(runtimeCard).getByRole('button', { name: 'Sync' });
+    expect(syncBtn).toHaveAttribute('data-variant', 'secondary');
+    await user.click(syncBtn);
+    await waitFor(() => expect(syncSpy).toHaveBeenCalledWith(1));
+
+    await user.click(within(runtimeCard).getByRole('button', { name: 'Restart Core' }));
     expect(restartSpy).not.toHaveBeenCalled();
 
     const dialog = await screen.findByRole('alertdialog');
@@ -295,7 +432,7 @@ describe('NodeDetailPage (S05)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(restartSpy).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('button', { name: 'Restart Core' }));
+    await user.click(within(runtimeCard).getByRole('button', { name: 'Restart Core' }));
     const confirmDialog = await screen.findByRole('alertdialog');
     await user.click(within(confirmDialog).getByRole('button', { name: 'Restart Core' }));
 
@@ -306,14 +443,13 @@ describe('NodeDetailPage (S05)', () => {
   it('re-initializes stateful node tab state when navigating directly between cached nodes', async () => {
     const user = userEvent.setup();
     const detail1 = makeNodeDetail({
-      node: makeNode({ id: 1, name: 'edge-eu-01', host_label_base: 'DE Edge', direct_port: 8443 }),
+      node: makeNode({ id: 1, name: 'edge-eu-01', host_label_base: 'DE Edge', public_ipv4: '198.51.100.11' }),
     });
     const detail2 = makeNodeDetail({
       node: makeNode({
         id: 2,
         name: 'edge-us-02',
         host_label_base: 'US Edge',
-        direct_port: 443,
         public_ipv4: '198.51.100.22',
       }),
     });
@@ -344,13 +480,13 @@ describe('NodeDetailPage (S05)', () => {
     );
 
     expect(await screen.findByLabelText(/Host Label Base/i)).toHaveValue('DE Edge');
-    expect(screen.getByLabelText(/Direct Port/i)).toHaveValue('8443');
+    expect(screen.getByLabelText(/Public IPv4/i)).toHaveValue('198.51.100.11');
 
     await user.click(screen.getByRole('link', { name: 'Switch to Node 2' }));
 
     expect(await screen.findByRole('heading', { name: 'edge-us-02' })).toBeInTheDocument();
     expect(screen.getByLabelText(/Host Label Base/i)).toHaveValue('US Edge');
-    expect(screen.getByLabelText(/Direct Port/i)).toHaveValue('443');
+    expect(screen.getByLabelText(/Public IPv4/i)).toHaveValue('198.51.100.22');
   });
 
   it('rejects non-numeric trailing route identifiers like /nodes/1abc without fetching node 1', () => {
@@ -411,117 +547,96 @@ describe('NodeDetailPage (S05)', () => {
     expect(screen.queryByRole('button', { name: 'View Chart' })).not.toBeInTheDocument();
   });
 
-  it('switches Core Driver via ConfirmDialog and POST /api/v1/nodes/{id}/core/switch', async () => {
-    const user = userEvent.setup();
-    vi.spyOn(nodesApi, 'detail')
-      .mockResolvedValueOnce(
-        makeNodeDetail({
-          node: makeNode({
-            id: 1,
-            core_type: 'xray',
-            installed_cores: [
-              { type: 'xray', available: true, version: '25.5.1', service_active: true, managed: false },
-              { type: 'haproxy', available: false, service_active: false, managed: false },
-            ],
-          }),
+  it('supports backward-compatible ?tab=config alias, shows zero core switchers, and displays Core Runtime & Lifecycle card', async () => {
+    vi.spyOn(nodesApi, 'detail').mockResolvedValue(
+      makeNodeDetail({
+        node: makeNode({
+          installed_cores: [
+            { type: 'xray', available: true, version: '25.5.1', service_active: true, managed: true },
+            { type: 'haproxy', available: false, service_active: false, managed: false },
+          ],
         }),
-      )
-      .mockResolvedValue(makeNodeDetail({ node: makeNode({ id: 1, core_type: 'haproxy' }) }));
-    const switchCoreSpy = vi.spyOn(nodesApi, 'switchCore').mockResolvedValue({
-      ok: true,
-      node_id: 1,
-      previous_core_type: 'xray',
-      core_type: 'haproxy',
-      stopped_previous: true,
-      active: true,
-      core_version: '2.8.5',
-      installed_cores: [
-        { type: 'xray', available: true, version: '25.5.1', service_active: false, managed: false },
-        { type: 'haproxy', available: true, version: '2.8.5', service_active: true, managed: false },
-      ],
-      node: makeNode({ id: 1, name: 'edge-eu-01', core_type: 'haproxy', core_running: true }),
-    });
-
-    const { wrapper } = renderWithProviders(<NodeDetailPage />, {
-      initialEntries: ['/nodes/1'],
-      routePath: '/nodes/:id',
-    });
-    render(wrapper);
-
-    const coreGroup = await screen.findByRole('radiogroup', { name: 'Node core driver' });
-    expect(within(coreGroup).getByRole('radio', { name: 'None' })).toHaveAttribute('aria-checked', 'false');
-    expect(within(coreGroup).getByRole('radio', { name: 'Xray (VLESS)' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
-    expect(screen.getByTestId('header-installed-core-xray')).toHaveTextContent('Xray 25.5.1');
-    expect(screen.getByTestId('header-installed-core-haproxy')).toHaveTextContent('HAProxy · not installed');
-
-    // Selecting HAProxy opens ConfirmDialog with warning because haproxy is reported not installed
-    await user.click(within(coreGroup).getByRole('radio', { name: 'HAProxy (L4)' }));
-    expect(switchCoreSpy).not.toHaveBeenCalled();
-
-    const confirmDialog = await screen.findByRole('alertdialog');
-    expect(
-      within(confirmDialog).getByText('Switch core driver on edge-eu-01 to HAProxy (L4)?'),
-    ).toBeInTheDocument();
-    expect(within(confirmDialog).getByText(/re-renders config for HAProxy \(L4\)/i)).toBeInTheDocument();
-    expect(
-      within(confirmDialog).getByText(/Warning: HAProxy \(L4\) is not reported as installed/i),
-    ).toBeInTheDocument();
-
-    // Cancel aborts switch cleanly
-    await user.click(within(confirmDialog).getByRole('button', { name: 'Cancel' }));
-    expect(switchCoreSpy).not.toHaveBeenCalled();
-
-    // Confirm triggers POST /api/v1/nodes/1/core/switch with coreType='haproxy'
-    await user.click(within(coreGroup).getByRole('radio', { name: 'HAProxy (L4)' }));
-    const confirmDialog2 = await screen.findByRole('alertdialog');
-    await user.click(within(confirmDialog2).getByRole('button', { name: 'Switch Core Driver' }));
-
-    await waitFor(() => expect(switchCoreSpy).toHaveBeenCalledWith(1, 'haproxy'));
-    expect(await screen.findByText('Core driver switched')).toBeInTheDocument();
-  });
-
-  it('surfaces localized 409 Conflict dialog with blocking chain links when core driver switch is rejected', async () => {
-    const user = userEvent.setup();
-    vi.spyOn(nodesApi, 'detail').mockResolvedValue(makeNodeDetail());
-    vi.spyOn(nodesApi, 'switchCore').mockRejectedValue(
-      new ApiError({
-        status: 409,
-        code: 'conflict',
-        error:
-          'cannot switch node core_type to haproxy while referenced as direct exit in chain eu-transit-01',
       }),
     );
 
     const { wrapper } = renderWithProviders(<NodeDetailPage />, {
-      initialEntries: ['/nodes/1'],
+      initialEntries: ['/nodes/1?tab=config'],
+      routePath: '/nodes/:id',
+    });
+    render(wrapper);
+
+    expect(await screen.findByRole('radiogroup', { name: 'Configuration mode' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Core' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('radiogroup', { name: /core driver/i })).not.toBeInTheDocument();
+
+    const runtimeCard = screen.getByTestId('core-runtime-card');
+    expect(within(runtimeCard).getByText('Xray (VLESS)')).toBeInTheDocument();
+    expect(within(runtimeCard).getByText('Running')).toBeInTheDocument();
+    expect(within(runtimeCard).getByTestId('core-xray-managed-badge')).toHaveTextContent('Managed by agent');
+    expect(within(runtimeCard).getByTestId('core-config-hash')).toHaveTextContent('e4b2c109');
+    expect(within(runtimeCard).getByTestId('core-installed-binary-xray')).toHaveTextContent('Xray 25.5.1');
+    expect(within(runtimeCard).getByTestId('core-installed-binary-haproxy')).toHaveTextContent(
+      'HAProxy · not installed',
+    );
+    expect(within(runtimeCard).getByTestId('core-xray-install-btn')).toBeInTheDocument();
+    expect(within(runtimeCard).getByTestId('deactivate-core-btn')).toBeInTheDocument();
+  });
+
+  it('deactivates active core via ConfirmDialog and surfaces localized 409 Conflict dialog with blocking chain links', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(nodesApi, 'detail').mockResolvedValue(makeNodeDetail());
+    const switchCoreSpy = vi
+      .spyOn(nodesApi, 'switchCore')
+      .mockRejectedValueOnce(
+        new ApiError({
+          status: 409,
+          code: 'conflict',
+          error: 'cannot deactivate core while referenced by chain eu-transit-01',
+        }),
+      )
+      .mockResolvedValueOnce({
+        ok: true,
+        node_id: 1,
+        previous_core_type: 'xray',
+        core_type: 'none',
+        stopped_previous: true,
+        active: false,
+        installed_cores: [],
+        node: makeNode({ id: 1, core_type: 'none', core_configured: false, core_running: false }),
+      });
+
+    const { wrapper } = renderWithProviders(<NodeDetailPage />, {
+      initialEntries: ['/nodes/1?tab=core'],
       routePath: '/nodes/:id',
       lang: 'ru',
     });
     render(wrapper);
 
-    const coreGroup = await screen.findByRole('radiogroup', { name: 'Драйвер ядра узла' });
-    await user.click(within(coreGroup).getByRole('radio', { name: 'HAProxy (L4)' }));
+    const deactivateBtn = await screen.findByTestId('deactivate-core-btn');
+    await user.click(deactivateBtn);
+    expect(switchCoreSpy).not.toHaveBeenCalled();
 
     const confirmDialog = await screen.findByRole('alertdialog');
-    await user.click(within(confirmDialog).getByRole('button', { name: 'Сменить драйвер ядра' }));
+    await user.click(within(confirmDialog).getByRole('button', { name: 'Деактивировать ядро' }));
 
     const conflictDialog = await screen.findByRole('alertdialog');
     expect(
-      within(conflictDialog).getByText('Невозможно сменить драйвер ядра · Конфликт 409'),
+      within(conflictDialog).getByText('Невозможно деактивировать ядро · Конфликт 409'),
     ).toBeInTheDocument();
     expect(
-      within(conflictDialog).getByText('Активные цепочки, блокирующие смену драйвера ядра:'),
+      within(conflictDialog).getByText('Активные цепочки, блокирующие деактивацию ядра:'),
     ).toBeInTheDocument();
-    expect(
-      within(conflictDialog).queryByText('Active references blocking deletion:'),
-    ).not.toBeInTheDocument();
-    expect(within(conflictDialog).getByRole('button', { name: 'Закрыть диалог' })).toBeInTheDocument();
-    expect(within(conflictDialog).getByText(/cannot switch node core_type to haproxy/i)).toBeInTheDocument();
     const chainLink = within(conflictDialog).getByRole('link', { name: /eu-transit-01 \(Включено\)/i });
     expect(chainLink).toHaveAttribute('href', '/chains?chain=10');
+    await user.click(within(conflictDialog).getByRole('button', { name: 'Закрыть' }));
+
+    // Second confirmation succeeds and switches to core_type="none"
+    await user.click(deactivateBtn);
+    const confirmDialog2 = await screen.findByRole('alertdialog');
+    await user.click(within(confirmDialog2).getByRole('button', { name: 'Деактивировать ядро' }));
+
+    await waitFor(() => expect(switchCoreSpy).toHaveBeenLastCalledWith(1, 'none'));
+    expect(await screen.findByText('Ядро деактивировано')).toBeInTheDocument();
   });
 
   it('uses distinct localized deletion heading, close label, and chain enabled/disabled labels in RU delete 409 dialog', async () => {
@@ -584,36 +699,7 @@ describe('NodeDetailPage (S05)', () => {
     );
   });
 
-  it('renders only a single Core Driver switcher on /nodes/:id?tab=config (header only, hidden in workbench)', async () => {
-    vi.spyOn(nodesApi, 'detail').mockResolvedValue(makeNodeDetail());
-    vi.spyOn(nodesApi, 'listCores').mockResolvedValue({ items: SAMPLE_CORES });
-    vi.spyOn(nodesApi, 'getConfig').mockResolvedValue({
-      node_id: 1,
-      core_type: 'xray',
-      config_mode: 'managed',
-      config_template: '',
-      core_config: { client_transport: 'xhttp' },
-      rendered_config: '{"inbounds":[]}',
-      rendered_hash: 'e4b2c109deadbeef',
-      deployed_config: '{"inbounds":[]}',
-      deployed_hash: 'e4b2c109deadbeef',
-      in_sync: true,
-      secrets_masked: true,
-    });
-
-    const { wrapper } = renderWithProviders(<NodeDetailPage />, {
-      initialEntries: ['/nodes/1?tab=config'],
-      routePath: '/nodes/:id',
-    });
-    render(wrapper);
-
-    expect(await screen.findByRole('radiogroup', { name: 'Configuration mode' })).toBeInTheDocument();
-    expect(screen.getAllByRole('radiogroup', { name: /core driver/i })).toHaveLength(1);
-    expect(screen.getByRole('radiogroup', { name: 'Node core driver' })).toBeInTheDocument();
-    expect(screen.queryByRole('radiogroup', { name: 'Core driver' })).not.toBeInTheDocument();
-  });
-
-  it('renders separate Agent/Core statuses, disables Sync/Restart, and shows Core Setup activating Xray into workbench for core_type="none"', async () => {
+  it('shows Core Setup on core_type="none" node and activates Xray into Core Runtime & Workbench', async () => {
     const user = userEvent.setup();
     const unconfiguredNode = makeNode({
       id: 1,
@@ -657,20 +743,6 @@ describe('NodeDetailPage (S05)', () => {
       )
       .mockResolvedValue(makeNodeDetail({ node: configuredXrayNode, chains: [] }));
 
-    vi.spyOn(nodesApi, 'listCores').mockResolvedValue({ items: SAMPLE_CORES });
-    vi.spyOn(nodesApi, 'getConfig').mockResolvedValue({
-      node_id: 1,
-      core_type: 'xray',
-      config_mode: 'managed',
-      config_template: '',
-      core_config: { client_transport: 'xhttp' },
-      rendered_config: '{"inbounds":[]}',
-      rendered_hash: 'e4b2c109deadbeef',
-      deployed_config: '',
-      deployed_hash: '',
-      in_sync: false,
-      secrets_masked: true,
-    });
     const switchCoreSpy = vi.spyOn(nodesApi, 'switchCore').mockResolvedValue({
       ok: true,
       node_id: 1,
@@ -693,12 +765,10 @@ describe('NodeDetailPage (S05)', () => {
     expect(screen.getByTestId('node-agent-status')).toHaveTextContent('Online');
     expect(screen.getByTestId('node-agent-status')).toHaveTextContent('v0.5.0');
     expect(screen.getByTestId('node-core-status')).toHaveTextContent('Not configured');
-    expect(screen.getByRole('button', { name: 'Sync' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Restart Core' })).toBeDisabled();
-    expect(screen.getByTestId('core-actions-disabled-hint')).toBeInTheDocument();
+    expect(screen.queryByTestId('core-actions-disabled-hint')).not.toBeInTheDocument();
     expect(screen.getByTestId('agent-only-overview-banner')).toBeInTheDocument();
 
-    // Jump from Overview banner to Core Config tab -> Core Setup screen renders instead of workbench
+    // Jump from Overview banner to Core tab -> Core Setup screen renders
     await user.click(screen.getByRole('button', { name: 'Configure Core' }));
     const setupView = await screen.findByTestId('node-core-setup-view');
     expect(within(setupView).getByTestId('core-setup-card-xray')).toHaveTextContent('Installed · 25.5.1');
@@ -706,37 +776,24 @@ describe('NodeDetailPage (S05)', () => {
       'Not installed on host',
     );
 
-    // Click Activate & Configure on Xray -> calls switchCore(1, 'xray') and renders NodeConfigWorkbench
+    // Click Activate & Configure on Xray -> calls switchCore(1, 'xray') and renders Core Runtime + Workbench
     await user.click(within(setupView).getByTestId('activate-core-xray'));
     await waitFor(() => expect(switchCoreSpy).toHaveBeenCalledWith(1, 'xray'));
+    expect(await screen.findByTestId('core-runtime-card')).toBeInTheDocument();
     expect(await screen.findByRole('radiogroup', { name: 'Configuration mode' })).toBeInTheDocument();
     expect(screen.queryByTestId('node-core-setup-view')).not.toBeInTheDocument();
   });
 
-  it('switches configured node back to None via ConfirmDialog and surfaces 409 core_unavailable cleanly', async () => {
+  it('shows clickable active install notice in header when viewing Overview and switches to Core tab on click', async () => {
     const user = userEvent.setup();
-    vi.spyOn(nodesApi, 'detail').mockResolvedValue(
-      makeNodeDetail({ node: makeNode({ id: 1, core_type: 'xray' }), chains: [] }),
-    );
-    const switchCoreSpy = vi
-      .spyOn(nodesApi, 'switchCore')
-      .mockRejectedValueOnce(
-        new ApiError({
-          status: 409,
-          code: 'core_unavailable',
-          error: 'haproxy binary not found on host',
-        }),
-      )
-      .mockResolvedValueOnce({
-        ok: true,
-        node_id: 1,
-        previous_core_type: 'xray',
-        core_type: 'none',
-        stopped_previous: true,
-        active: false,
-        installed_cores: [],
-        node: makeNode({ id: 1, core_type: 'none', core_configured: false, core_running: false }),
-      });
+    vi.spyOn(nodesApi, 'detail').mockResolvedValue(makeNodeDetail());
+    vi.spyOn(nodesApi, 'getCoreInstallStatus').mockResolvedValue({
+      job_id: 'inst-active-1',
+      core_type: 'xray',
+      state: 'downloading',
+      version: 'v25.6.0',
+      progress_pct: 42,
+    });
 
     const { wrapper } = renderWithProviders(<NodeDetailPage />, {
       initialEntries: ['/nodes/1'],
@@ -744,24 +801,13 @@ describe('NodeDetailPage (S05)', () => {
     });
     render(wrapper);
 
-    const coreGroup = await screen.findByRole('radiogroup', { name: 'Node core driver' });
+    const notice = await screen.findByTestId('header-install-active-notice');
+    expect(notice).toHaveTextContent('42%');
 
-    // 1. core_unavailable 409 surfaces clean dialog without fake blocking chain list
-    await user.click(within(coreGroup).getByRole('radio', { name: 'HAProxy (L4)' }));
-    await user.click(
-      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Switch Core Driver' }),
-    );
-    const conflictDialog = await screen.findByRole('alertdialog');
-    expect(within(conflictDialog).getByText(/Agent cannot activate HAProxy \(L4\)/i)).toBeInTheDocument();
-    expect(within(conflictDialog).getByText(/haproxy binary not found on host/i)).toBeInTheDocument();
-    await user.click(within(conflictDialog).getByRole('button', { name: 'Close' }));
-
-    // 2. Switching to None shows disable-core confirmation and calls switchCore(1, 'none')
-    await user.click(within(coreGroup).getByRole('radio', { name: 'None' }));
-    const noneDialog = await screen.findByRole('alertdialog');
-    expect(within(noneDialog).getByText(/switches this node to agent-only mode/i)).toBeInTheDocument();
-    await user.click(within(noneDialog).getByRole('button', { name: 'Switch Core Driver' }));
-    await waitFor(() => expect(switchCoreSpy).toHaveBeenCalledWith(1, 'none'));
+    await user.click(notice);
+    expect(screen.getByRole('tab', { name: 'Core' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByTestId('core-install-progress-banner')).toBeInTheDocument();
+    expect(screen.queryByTestId('header-install-active-notice')).not.toBeInTheDocument();
   });
 
   it('stays fail-closed on 409 core_unavailable when activating xray on core_type="none" node without mutating REALITY keys', async () => {
@@ -788,7 +834,7 @@ describe('NodeDetailPage (S05)', () => {
     const patchSpy = vi.spyOn(nodesApi, 'patch');
 
     const { wrapper } = renderWithProviders(<NodeDetailPage />, {
-      initialEntries: ['/nodes/1?tab=config'],
+      initialEntries: ['/nodes/1?tab=core'],
       routePath: '/nodes/:id',
     });
     render(wrapper);

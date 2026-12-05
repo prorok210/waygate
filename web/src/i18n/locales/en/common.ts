@@ -117,5 +117,6 @@ export const commonEn = {
     blockingDeletion: 'Active references blocking deletion:',
     blockingDisable: 'Active references blocking disable:',
     blockingCoreSwitch: 'Active chains blocking core driver switch:',
+    blockingCoreDeactivate: 'Active chains blocking core deactivation:',
   },
 } as const;

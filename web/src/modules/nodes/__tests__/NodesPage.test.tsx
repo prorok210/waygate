@@ -393,9 +393,16 @@ describe('NodesPage (S04)', () => {
     expect(within(noneRow).getByRole('button', { name: 'Sync' })).toBeDisabled();
 
     const xrayRow = within(table).getByText('xray-up-11').closest('tr') as HTMLElement;
-    expect(within(xrayRow).getByText('Xray Running')).toBeInTheDocument();
+    expect(within(xrayRow).getByText('Xray')).toBeInTheDocument();
+    expect(within(xrayRow).getByText('Running')).toBeInTheDocument();
     expect(within(xrayRow).getByText('Online')).toBeInTheDocument();
+    expect(within(xrayRow).getByTestId('node-endpoint-ipv6-11')).toHaveTextContent('2001:db8::11');
     expect(within(xrayRow).getByRole('button', { name: 'Sync' })).toBeEnabled();
+
+    const mobileXrayCard = screen.getByTestId('mobile-node-card-11');
+    expect(within(mobileXrayCard).getByTestId('mobile-node-endpoint-ipv6-11')).toHaveTextContent(
+      '2001:db8::11',
+    );
 
     await selectRadixOption(user, screen.getByLabelText('Filter nodes by core driver'), 'none');
     expect(within(table).getByText('agent-only-10')).toBeInTheDocument();

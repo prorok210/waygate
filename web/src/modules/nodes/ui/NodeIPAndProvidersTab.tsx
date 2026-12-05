@@ -7,7 +7,6 @@ import {
   FormField,
   InlineAlertBanner,
   Probe,
-  Refresh,
   Rollback,
   Select,
   StatusBadge,
@@ -28,7 +27,6 @@ export function NodeIPAndProvidersTab({ detail }: NodeIPAndProvidersTabProps) {
   const state = useNodeIPAndProviders(detail);
 
   const canRotateIp = Boolean(ip_provider?.capabilities.can_rotate_ip);
-  const canRebootVm = Boolean(ip_provider?.capabilities.can_reboot_server);
 
   const checkColumns: DataTableColumn<IPCheckDTO>[] = [
     {
@@ -41,7 +39,7 @@ export function NodeIPAndProvidersTab({ detail }: NodeIPAndProvidersTabProps) {
     {
       key: 'family',
       header: t('nodes.ipTab.colFamily'),
-      renderCell: (c) => <span className="type-mono-sm uppercase text-fg">{c.family}</span>,
+      renderCell: (c) => <span className="type-mono-sm text-fg uppercase">{c.family}</span>,
     },
     {
       key: 'endpoint',
@@ -109,16 +107,6 @@ export function NodeIPAndProvidersTab({ detail }: NodeIPAndProvidersTabProps) {
             onClick={() => state.setRotateConfirmOpen(true)}
           >
             {t('nodes.ipTab.quickRotateIp')}
-          </Button>
-          <Button
-            variant="danger-outline"
-            size="md"
-            leftIcon={<Refresh size={15} />}
-            disabled={!canRebootVm}
-            title={canRebootVm ? t('nodes.ipTab.rebootCapTooltip') : t('nodes.ipTab.rebootNoCapTooltip')}
-            onClick={() => state.setRebootConfirmOpen(true)}
-          >
-            {t('nodes.ipTab.rebootVm')}
           </Button>
         </div>
       </div>
@@ -239,17 +227,6 @@ export function NodeIPAndProvidersTab({ detail }: NodeIPAndProvidersTabProps) {
           </Select>
         </FormField>
       </ConfirmDialog>
-
-      <ConfirmDialog
-        open={state.rebootConfirmOpen}
-        onOpenChange={state.setRebootConfirmOpen}
-        variant="destructive"
-        title={t('nodes.dialogs.rebootTitle', { name: node.name })}
-        description={t('nodes.ipTab.rebootDialogDescription')}
-        confirmLabel={t('nodes.rebootVm')}
-        loading={state.rebootMutation.isPending}
-        onConfirm={() => state.rebootMutation.mutate()}
-      />
     </div>
   );
 }

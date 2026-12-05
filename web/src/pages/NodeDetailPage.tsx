@@ -9,16 +9,13 @@ import { useI18n } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
 import {
   NodeChainsAndTopologyTab,
-  NodeConfigWorkbench,
-  NodeCoreSetupView,
+  NodeCoreTab,
   NodeDetailActions,
   NodeDetailHeader,
   NodeHostDiagnosticsTab,
   NodeIPAndProvidersTab,
   NodeOverviewTab,
   XrayInstallDialog,
-  isInstalledCoreUnavailable,
-  isNodeCoreConfigured,
   nodesQueries,
   resolveInstalledXrayInfo,
   useNodeCoreInstall,
@@ -42,12 +39,12 @@ export function NodeDetailPage() {
 
   const allChainsQuery = useQuery({
     ...chainsQueries.list(),
-    enabled: state.validNodeId !== null && state.activeTab === 'config',
+    enabled: state.validNodeId !== null && state.activeTab === 'core',
   });
 
   const allNodesQuery = useQuery({
     ...nodesQueries.list(undefined),
-    enabled: state.validNodeId !== null && state.activeTab === 'config',
+    enabled: state.validNodeId !== null && state.activeTab === 'core',
   });
 
   if (state.validNodeId === null) {
@@ -111,8 +108,10 @@ export function NodeDetailPage() {
 
   const { node, chains, ip_provider } = detail;
   const canRebootVm = Boolean(ip_provider?.capabilities.can_reboot_server);
-  const coreConfigured = isNodeCoreConfigured(node);
   const xrayInfo = resolveInstalledXrayInfo(node);
+  const activeCoreLabel = state.formatCoreDriverLabel(node.core_type || 'none');
+
+  const openCoreTab = () => state.handleTabSelect('core');
 
   const openXrayInstallDialog = () => {
     coreInstall.installMutation.reset();
@@ -127,19 +126,6 @@ export function NodeDetailPage() {
       // Inline error state is rendered inside XrayInstallDialog from installMutation.error.
     }
   };
-
-  const pendingTargetCore = state.pendingCoreType ?? node.core_type ?? 'none';
-  const pendingTargetLabel = state.formatCoreDriverLabel(pendingTargetCore);
-  const targetCoreMissingOnAgent =
-    state.pendingCoreType !== null && isInstalledCoreUnavailable(node, state.pendingCoreType);
-
-  const baseSwitchDescription =
-    pendingTargetCore === 'none'
-      ? t('nodes.coreDriver.confirmDisableDescription')
-      : t('nodes.coreDriver.confirmDescription', { target: pendingTargetLabel });
-  const switchConfirmDescription = targetCoreMissingOnAgent
-    ? `${baseSwitchDescription} ${t('nodes.coreDriver.confirmNotInstalledWarning', { target: pendingTargetLabel })}`
-    : baseSwitchDescription;
 
   const tabItems: TabItem<NodeDetailTab>[] = [
     {
@@ -157,7 +143,34 @@ export function NodeDetailPage() {
           loading={timeseriesQuery.isLoading}
           error={timeseriesQuery.error instanceof Error ? timeseriesQuery.error.message : null}
           onRetry={() => void timeseriesQuery.refetch()}
-          onOpenConfigTab={() => state.handleTabSelect('config')}
+          onOpenCoreTab={openCoreTab}
+        />
+      ),
+    },
+    {
+      id: 'node-tab-core',
+      panelId: 'node-tabpanel-core',
+      value: 'core',
+      label: t('nodes.tabs.core'),
+      content: (
+        <NodeCoreTab
+          key={`${node.id}-${node.core_type}`}
+          detail={detail}
+          chains={allChainsQuery.data?.items ?? chains}
+          nodes={allNodesQuery.data?.items ?? [node]}
+          activatingCore={state.activatingCoreType}
+          coreSwitchPending={state.switchCoreMutation.isPending}
+          syncPending={state.syncMutation.isPending}
+          restartPending={state.restartMutation.isPending}
+          coreInstallStatus={coreInstall.visibleStatus}
+          coreInstallActive={coreInstall.isActive}
+          onActivateCore={state.activateCoreAndConfigure}
+          onDeactivateCore={() => state.setDeactivateCoreOpen(true)}
+          onSync={() => state.syncMutation.mutate()}
+          onRestart={() => state.setRestartOpen(true)}
+          onOpenXrayInstall={openXrayInstallDialog}
+          onDismissCoreInstall={coreInstall.dismissBanner}
+          onDirtyChange={state.setConfigDirty}
         />
       ),
     },
@@ -169,44 +182,13 @@ export function NodeDetailPage() {
       content: <NodeHostDiagnosticsTab key={node.id} nodeId={node.id} />,
     },
     {
-      id: 'node-tab-config',
-      panelId: 'node-tabpanel-config',
-      value: 'config',
-      label: t('nodes.tabs.config'),
-      content:
-        !coreConfigured || state.activatingCoreType !== null ? (
-          <NodeCoreSetupView
-            key={`${node.id}-setup`}
-            node={node}
-            activatingCore={state.activatingCoreType}
-            onActivateCore={state.activateCoreAndConfigure}
-            installActive={coreInstall.isActive}
-            onOpenXrayInstall={openXrayInstallDialog}
-          />
-        ) : state.switchCoreMutation.isPending ? (
-          <div className="flex flex-col gap-4">
-            <Skeleton variant="card" />
-            <Skeleton variant="card" />
-          </div>
-        ) : (
-          <NodeConfigWorkbench
-            key={`${node.id}-${node.core_type}`}
-            nodeId={node.id}
-            agentAddr={node.agent_addr}
-            node={node}
-            chains={allChainsQuery.data?.items ?? chains}
-            nodes={allNodesQuery.data?.items ?? [node]}
-            hideCoreSwitcher
-            onDirtyChange={state.setConfigDirty}
-          />
-        ),
-    },
-    {
       id: 'node-tab-chains',
       panelId: 'node-tabpanel-chains',
       value: 'chains',
       label: t('nodes.tabs.chainsWithCount', { count: chains.length }),
-      content: <NodeChainsAndTopologyTab key={node.id} node={node} chains={chains} />,
+      content: (
+        <NodeChainsAndTopologyTab key={node.id} node={node} chains={chains} onOpenCoreTab={openCoreTab} />
+      ),
     },
     {
       id: 'node-tab-ip',
@@ -231,17 +213,10 @@ export function NodeDetailPage() {
         title={node.name}
         freshness={t('nodes.detail.freshness', {
           updated: formatUtcTimestamp(node.updated_at),
-          addr: node.agent_addr,
         })}
         actions={
           <NodeDetailActions
-            enabled={node.enabled}
-            coreConfigured={coreConfigured}
             canRebootVm={canRebootVm}
-            syncPending={state.syncMutation.isPending}
-            restartPending={state.restartMutation.isPending}
-            onSync={() => state.syncMutation.mutate()}
-            onRestart={() => state.setRestartOpen(true)}
             onReboot={() => state.setRebootOpen(true)}
             onDelete={() => state.setDeleteOpen(true)}
           />
@@ -250,12 +225,9 @@ export function NodeDetailPage() {
 
       <NodeDetailHeader
         detail={detail}
-        coreSwitchPending={state.switchCoreMutation.isPending}
-        onRequestCoreSwitch={state.setPendingCoreType}
         coreInstallStatus={coreInstall.visibleStatus}
-        coreInstallActive={coreInstall.isActive}
-        onOpenXrayInstall={openXrayInstallDialog}
-        onDismissCoreInstall={coreInstall.dismissBanner}
+        showInstallNotice={coreInstall.isActive && state.activeTab !== 'core'}
+        onOpenCoreTab={openCoreTab}
       />
 
       <Tabs<NodeDetailTab>
@@ -313,20 +285,17 @@ export function NodeDetailPage() {
       />
 
       <ConfirmDialog
-        open={state.pendingCoreType !== null}
+        open={state.deactivateCoreOpen}
         onOpenChange={(next) => {
-          if (!next && !state.switchCoreMutation.isPending) state.setPendingCoreType(null);
+          if (!next && !state.switchCoreMutation.isPending) state.setDeactivateCoreOpen(false);
         }}
         variant="destructive"
-        title={t('nodes.coreDriver.confirmTitle', {
-          name: node.name,
-          target: pendingTargetLabel,
-        })}
-        description={switchConfirmDescription}
-        confirmLabel={t('nodes.coreDriver.confirmAction')}
+        title={t('nodes.coreTab.deactivateConfirmTitle', { name: node.name })}
+        description={t('nodes.coreTab.deactivateConfirmDescription', { core: activeCoreLabel })}
+        confirmLabel={t('nodes.coreTab.deactivateConfirmAction')}
         cancelLabel={t('nodes.dialogs.cancel')}
         loading={state.switchCoreMutation.isPending}
-        onConfirm={state.confirmCoreSwitch}
+        onConfirm={state.confirmDeactivateCore}
       />
 
       <XrayInstallDialog

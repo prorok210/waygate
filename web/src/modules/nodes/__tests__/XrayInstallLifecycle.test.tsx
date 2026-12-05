@@ -253,10 +253,24 @@ describe('XrayInstallDialog & CoreInstallProgressBanner', () => {
     expect(within(haproxyCard).queryByRole('button', { name: /Install/i })).not.toBeInTheDocument();
     unmount();
 
-    // NodeDetailPage with core_type="haproxy" -> shows System package badge and NO Xray install button
+    // NodeDetailPage with core_type="haproxy" on Core tab -> shows System package badge and NO Xray install button
     vi.spyOn(providersApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
+    vi.spyOn(nodesApi, 'listCores').mockResolvedValue({ items: [] });
+    vi.spyOn(nodesApi, 'getConfig').mockResolvedValue({
+      node_id: 2,
+      core_type: 'haproxy',
+      config_mode: 'managed',
+      config_template: '',
+      core_config: {},
+      rendered_config: 'global\n  maxconn 4096',
+      rendered_hash: 'deadbeef12345678',
+      deployed_config: 'global\n  maxconn 4096',
+      deployed_hash: 'deadbeef12345678',
+      in_sync: true,
+      secrets_masked: true,
+    });
     vi.spyOn(metricsApi, 'timeseries').mockResolvedValue({ node_id: 2, range: '24h', points: [] });
     vi.spyOn(nodesApi, 'getCoreInstallStatus').mockResolvedValue({ state: 'idle', progress_pct: 0 });
     vi.spyOn(nodesApi, 'detail').mockResolvedValue(
@@ -274,15 +288,16 @@ describe('XrayInstallDialog & CoreInstallProgressBanner', () => {
 
     render(
       renderWithProviders(<NodeDetailPage />, {
-        initialEntries: ['/nodes/2'],
+        initialEntries: ['/nodes/2?tab=core'],
         routePath: '/nodes/:id',
       }).wrapper,
     );
 
     expect(await screen.findByRole('heading', { name: 'relay-haproxy-01' })).toBeInTheDocument();
-    expect(screen.getByTestId('header-haproxy-system-package-badge')).toHaveTextContent(
+    expect(screen.getByTestId('core-haproxy-system-package-badge')).toHaveTextContent(
       'System package (vpn-stack)',
     );
+    expect(screen.queryByTestId('core-xray-install-btn')).not.toBeInTheDocument();
     expect(screen.queryByTestId('header-xray-install-btn')).not.toBeInTheDocument();
   });
 });

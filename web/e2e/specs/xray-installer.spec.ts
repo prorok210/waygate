@@ -104,8 +104,8 @@ test.describe('Xray Binary Installer Lifecycle (#180)', () => {
       enabled: true,
     });
 
-    // 1. Navigate to agent-only node Core Config -> NodeCoreSetupView
-    await page.goto(`${isolated.baseURL}/nodes/${agentOnlyNode.id}?tab=config`);
+    // 1. Navigate to agent-only node Core tab -> NodeCoreSetupView
+    await page.goto(`${isolated.baseURL}/nodes/${agentOnlyNode.id}?tab=core`);
     const setupView = page.getByTestId('node-core-setup-view');
     await expect(setupView).toBeVisible();
 
@@ -146,12 +146,12 @@ test.describe('Xray Binary Installer Lifecycle (#180)', () => {
     await expect(xrayCard).toContainText('25.6.0', { timeout: 15_000 });
     await expect(xrayCard.getByTestId('setup-xray-managed-badge')).toContainText('Managed by agent');
 
-    // 3. Activate Xray, then test 409 version_already_installed & Reinstall from header
+    // 3. Activate Xray, then test 409 version_already_installed & Reinstall from Core Runtime card
     await setupView.getByTestId('activate-core-xray').click();
-    await expect(page.getByTestId('header-xray-install-btn')).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByTestId('header-xray-managed-badge')).toContainText('waygate-agent');
+    await expect(page.getByTestId('core-xray-install-btn')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('core-xray-managed-badge')).toContainText('Managed by agent');
 
-    await page.getByTestId('header-xray-install-btn').click();
+    await page.getByTestId('core-xray-install-btn').click();
     const upgradeDialog = page.getByRole('dialog');
     await expect(upgradeDialog).toBeVisible();
     await upgradeDialog.locator('#xray-install-version').fill('v25.6.0');
@@ -179,7 +179,7 @@ test.describe('Xray Binary Installer Lifecycle (#180)', () => {
       installOutcome: 'rolled_back',
       installError: 'candidate xray -test failed with exit status 23',
     });
-    await page.getByTestId('header-xray-install-btn').click();
+    await page.getByTestId('core-xray-install-btn').click();
     const rollbackDialog = page.getByRole('dialog');
     await expect(rollbackDialog).toBeVisible();
     await rollbackDialog.locator('#xray-install-version').fill('v25.7.0');
@@ -192,11 +192,12 @@ test.describe('Xray Binary Installer Lifecycle (#180)', () => {
     await expect(rollbackBanner).toContainText('v25.6.0');
     await expect(rollbackBanner).toContainText('candidate xray -test failed with exit status 23');
 
-    // 5. Inspect HAProxy node -> System package badge and NO binary install button
-    await page.goto(`${isolated.baseURL}/nodes/${haproxyNode.id}`);
-    await expect(page.getByTestId('header-haproxy-system-package-badge')).toContainText(
+    // 5. Inspect HAProxy node Core tab -> System package badge and NO binary install button
+    await page.goto(`${isolated.baseURL}/nodes/${haproxyNode.id}?tab=core`);
+    await expect(page.getByTestId('core-haproxy-system-package-badge')).toContainText(
       'System package (vpn-stack)',
     );
+    await expect(page.getByTestId('core-xray-install-btn')).toHaveCount(0);
     await expect(page.getByTestId('header-xray-install-btn')).toHaveCount(0);
 
     expect(consoleErrors).toEqual([]);
