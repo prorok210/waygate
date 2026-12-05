@@ -37,7 +37,6 @@ export const usersRu = {
   },
   expanded: {
     heading: 'Подписки ({{count}})',
-    openProfile: 'Открыть профиль',
     emptyDesc: 'У пользователя {{username}} пока нет подписок.',
     loadError: 'Не удалось загрузить подписки.',
   },

@@ -1,4 +1,3 @@
-import { Link } from '@tanstack/react-router';
 import type { SubscriptionDTO, UserDTO } from '@/api/types';
 import { Button, InlineAlertBanner, Plus, Skeleton, StatusBadge } from '@/common/ui';
 import { useI18n, useStatusLabel } from '@/i18n';
@@ -70,17 +69,10 @@ export function UserExpandedSubscriptions({
 
   return (
     <div data-testid="user-expanded-subscriptions" className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2">
         <span className="type-header text-fg-secondary">
           {t('users.expanded.heading', { count: subscriptions.length })}
         </span>
-        <Link
-          to="/users/$id"
-          params={{ id: String(user.id) }}
-          className="type-meta text-accent-signal hover:underline"
-        >
-          {t('users.expanded.openProfile')}
-        </Link>
       </div>
 
       <ul className="flex flex-col gap-2">

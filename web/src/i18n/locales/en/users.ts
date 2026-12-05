@@ -33,7 +33,6 @@ export const usersEn = {
   },
   expanded: {
     heading: 'Subscriptions ({{count}})',
-    openProfile: 'Open profile',
     emptyDesc: 'No subscriptions configured for {{username}} yet.',
     loadError: 'Unable to load subscriptions.',
   },

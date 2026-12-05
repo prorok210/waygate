@@ -30,6 +30,55 @@ import {
 } from '@/modules/users';
 import type { UserStatusFilter } from '@/modules/users';
 
+interface UserRowActionsProps {
+  user: UserDTO;
+  layout: 'desktop' | 'mobile';
+  onAddSubscription: (userId: number) => void;
+  onEdit: (user: UserDTO) => void;
+  onDelete: (user: UserDTO) => void;
+}
+
+function UserRowActions({ user, layout, onAddSubscription, onEdit, onDelete }: UserRowActionsProps) {
+  const { t } = useI18n();
+  const isMobile = layout === 'mobile';
+  return (
+    <div
+      className={
+        isMobile
+          ? 'flex flex-wrap items-center gap-2 pt-1'
+          : 'flex flex-nowrap items-center justify-end gap-1.5'
+      }
+      onClick={(e) => e.stopPropagation()}
+    >
+      <Button
+        variant="secondary"
+        size="sm"
+        className={isMobile ? 'min-h-11 flex-1' : 'whitespace-nowrap'}
+        leftIcon={<Plus size={12} />}
+        onClick={() => onAddSubscription(user.id)}
+      >
+        {t('users.addSubscriptionRow')}
+      </Button>
+      <Button
+        variant="secondary"
+        size="sm"
+        className={isMobile ? 'min-h-11' : 'whitespace-nowrap'}
+        onClick={() => onEdit(user)}
+      >
+        {t('common.edit')}
+      </Button>
+      <Button
+        variant="danger-outline"
+        size="sm"
+        className={isMobile ? 'min-h-11' : 'whitespace-nowrap'}
+        onClick={() => onDelete(user)}
+      >
+        {t('common.delete')}
+      </Button>
+    </div>
+  );
+}
+
 export function UsersPage() {
   const { t } = useI18n();
   const statusLabel = useStatusLabel();
@@ -113,43 +162,13 @@ export function UsersPage() {
       header: t('users.columns.actions'),
       align: 'right',
       renderCell: (user) => (
-        <div
-          className="flex flex-nowrap items-center justify-end gap-1.5"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <Button
-            variant="secondary"
-            size="sm"
-            className="whitespace-nowrap"
-            leftIcon={<Plus size={12} />}
-            onClick={() =>
-              page.setSubFormState({
-                open: true,
-                mode: 'create',
-                defaultUserId: user.id,
-                subscription: null,
-              })
-            }
-          >
-            {t('users.addSubscriptionRow')}
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            className="whitespace-nowrap"
-            onClick={() => page.setUserFormState({ open: true, mode: 'edit', user })}
-          >
-            {t('common.edit')}
-          </Button>
-          <Button
-            variant="danger-outline"
-            size="sm"
-            className="whitespace-nowrap"
-            onClick={() => page.requestDeleteUser(user)}
-          >
-            {t('common.delete')}
-          </Button>
-        </div>
+        <UserRowActions
+          user={user}
+          layout="desktop"
+          onAddSubscription={page.openCreateSubscription}
+          onEdit={page.openEditUser}
+          onDelete={page.requestDeleteUser}
+        />
       ),
     },
   ];
@@ -208,12 +227,7 @@ export function UsersPage() {
         title={t('users.title')}
         freshness={t('users.freshness', { total: page.allUsers.length, active: page.activeCount })}
         actions={
-          <Button
-            variant="primary"
-            size="md"
-            leftIcon={<Plus size={16} />}
-            onClick={() => page.setUserFormState({ open: true, mode: 'create', user: null })}
-          >
+          <Button variant="primary" size="md" leftIcon={<Plus size={16} />} onClick={page.openCreateUser}>
             {t('users.newUser')}
           </Button>
         }
@@ -240,23 +254,9 @@ export function UsersPage() {
               loading={page.subsLoading}
               error={page.subsError}
               onRetry={page.retrySubs}
-              onAddSubscription={(target) =>
-                page.setSubFormState({
-                  open: true,
-                  mode: 'create',
-                  defaultUserId: target.id,
-                  subscription: null,
-                })
-              }
+              onAddSubscription={(target) => page.openCreateSubscription(target.id)}
               onOpenDelivery={(sub) => page.openDelivery(sub.id)}
-              onEditSubscription={(sub) =>
-                page.setSubFormState({
-                  open: true,
-                  mode: 'edit',
-                  defaultUserId: sub.user_id,
-                  subscription: sub,
-                })
-              }
+              onEditSubscription={page.openEditSubscription}
             />
           ),
         }}
@@ -301,40 +301,13 @@ export function UsersPage() {
                 limitBytes={user.total_traffic_limit_bytes}
               />
 
-              <div className="flex flex-wrap items-center gap-2 pt-1" onClick={(e) => e.stopPropagation()}>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  leftIcon={<Plus size={12} />}
-                  className="min-h-11 flex-1"
-                  onClick={() =>
-                    page.setSubFormState({
-                      open: true,
-                      mode: 'create',
-                      defaultUserId: user.id,
-                      subscription: null,
-                    })
-                  }
-                >
-                  {t('users.addSubscriptionRow')}
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="min-h-11"
-                  onClick={() => page.setUserFormState({ open: true, mode: 'edit', user })}
-                >
-                  {t('common.edit')}
-                </Button>
-                <Button
-                  variant="danger-outline"
-                  size="sm"
-                  className="min-h-11"
-                  onClick={() => page.requestDeleteUser(user)}
-                >
-                  {t('common.delete')}
-                </Button>
-              </div>
+              <UserRowActions
+                user={user}
+                layout="mobile"
+                onAddSubscription={page.openCreateSubscription}
+                onEdit={page.openEditUser}
+                onDelete={page.requestDeleteUser}
+              />
             </div>
           );
         }}
@@ -347,7 +320,7 @@ export function UsersPage() {
             primaryAction={{
               label: t('users.newUser'),
               leftIcon: <Plus size={16} />,
-              onClick: () => page.setUserFormState({ open: true, mode: 'create', user: null }),
+              onClick: page.openCreateUser,
             }}
           />
         }
@@ -367,7 +340,7 @@ export function UsersPage() {
 
       <UserFormDrawer
         open={page.userFormState.open}
-        onOpenChange={(next) => page.setUserFormState((prev) => ({ ...prev, open: next }))}
+        onOpenChange={page.setUserFormOpen}
         mode={page.userFormState.mode}
         user={page.userFormState.user}
         chains={chainsQuery.data?.items}
@@ -375,7 +348,7 @@ export function UsersPage() {
 
       <SubscriptionFormDrawer
         open={page.subFormState.open}
-        onOpenChange={(next) => page.setSubFormState((prev) => ({ ...prev, open: next }))}
+        onOpenChange={page.setSubFormOpen}
         mode={page.subFormState.mode}
         subscription={page.subFormState.subscription}
         defaultUserId={page.subFormState.defaultUserId}
@@ -393,14 +366,7 @@ export function UsersPage() {
         initialSubscription={page.activeSub}
         chains={chainsQuery.data?.items}
         nodes={nodesQuery.data?.items}
-        onEditSubscription={(sub) =>
-          page.setSubFormState({
-            open: true,
-            mode: 'edit',
-            defaultUserId: sub.user_id,
-            subscription: sub,
-          })
-        }
+        onEditSubscription={page.openEditSubscription}
       />
 
       <ConfirmDialog

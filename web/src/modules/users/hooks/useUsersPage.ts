@@ -111,6 +111,30 @@ export function useUsersPage() {
     },
   });
 
+  const openCreateUser = useCallback(() => {
+    setUserFormState({ open: true, mode: 'create', user: null });
+  }, []);
+
+  const openEditUser = useCallback((user: UserDTO) => {
+    setUserFormState({ open: true, mode: 'edit', user });
+  }, []);
+
+  const setUserFormOpen = useCallback((open: boolean) => {
+    setUserFormState((prev) => ({ ...prev, open }));
+  }, []);
+
+  const openCreateSubscription = useCallback((userId: number) => {
+    setSubFormState({ open: true, mode: 'create', defaultUserId: userId, subscription: null });
+  }, []);
+
+  const openEditSubscription = useCallback((subscription: SubscriptionDTO) => {
+    setSubFormState({ open: true, mode: 'edit', defaultUserId: subscription.user_id, subscription });
+  }, []);
+
+  const setSubFormOpen = useCallback((open: boolean) => {
+    setSubFormState((prev) => ({ ...prev, open }));
+  }, []);
+
   const requestDeleteUser = useCallback((user: UserDTO) => {
     setDeleteError(null);
     setDeleteTarget(user);
@@ -183,9 +207,13 @@ export function useUsersPage() {
     expandedUserIds,
     toggleExpandedUser,
     userFormState,
-    setUserFormState,
+    openCreateUser,
+    openEditUser,
+    setUserFormOpen,
     subFormState,
-    setSubFormState,
+    openCreateSubscription,
+    openEditSubscription,
+    setSubFormOpen,
     deleteTarget,
     deleteError,
     deletingUser: deleteUserMutation.isPending,

@@ -11,6 +11,7 @@ import {
   CoreHaproxy,
   CoreXray,
   DataTable,
+  EmptyState,
   InlineAlertBanner,
   KPICard,
   NavOverview,
@@ -609,5 +610,13 @@ describe('Icons & UI Primitives', () => {
     expect(listItems).toHaveLength(2);
     expect(listItems[0]).toHaveTextContent('Missing inbounds array');
     expect(listItems[1]).toHaveTextContent('Agent dry-run failed');
+  });
+
+  it('renders EmptyState with an h3 heading by default and supports headingLevel="h2"', () => {
+    const { rerender } = render(<EmptyState title="No items" description="Nothing here yet." />);
+    expect(screen.getByRole('heading', { level: 3, name: 'No items' })).toBeInTheDocument();
+
+    rerender(<EmptyState headingLevel="h2" title="No items" description="Nothing here yet." />);
+    expect(screen.getByRole('heading', { level: 2, name: 'No items' })).toBeInTheDocument();
   });
 });

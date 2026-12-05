@@ -1,7 +1,8 @@
 import { cn } from '@/common/cn';
-import { HoverPopover, StatusBadge } from '@/common/ui';
-import { useI18n, useStatusLabel } from '@/i18n';
+import { HoverPopover } from '@/common/ui';
+import { useI18n } from '@/i18n';
 import type { UserIpActivityEntry } from '../model/ipActivity';
+import { UserIpActivityEntryItem } from './UserIpActivityEntryItem';
 
 export interface UserIpActivityCellProps {
   entries: readonly UserIpActivityEntry[];
@@ -10,7 +11,6 @@ export interface UserIpActivityCellProps {
 
 export function UserIpActivityCell({ entries, className }: UserIpActivityCellProps) {
   const { t } = useI18n();
-  const statusLabel = useStatusLabel();
 
   if (entries.length === 0) {
     return <span className={cn('type-meta text-fg-muted', className)}>{t('users.offline')}</span>;
@@ -71,30 +71,12 @@ export function UserIpActivityCell({ entries, className }: UserIpActivityCellPro
           )}
         >
           {entries.map((entry) => (
-            <li
+            <UserIpActivityEntryItem
               key={`${entry.ip}-${entry.subscriptionId ?? 'user'}`}
-              data-testid="user-ip-activity-popover-item"
-              className="flex items-center justify-between gap-2.5 rounded-sm px-2 py-1.5 hover:bg-elevated-hover"
-            >
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="inline-flex items-center gap-1.5">
-                  <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-series-teal" />
-                  <span translate="no" className="type-mono-sm truncate text-series-teal">
-                    {entry.ip}
-                  </span>
-                </span>
-                <span translate="no" className="type-meta truncate pl-3 text-fg-secondary">
-                  {entry.subscriptionName ?? t('users.detail.ipActivityUnattributed')}
-                </span>
-              </div>
-              {entry.subscriptionStatus ? (
-                <StatusBadge
-                  variant={entry.subscriptionStatus}
-                  label={statusLabel(entry.subscriptionStatus)}
-                  size="sm"
-                />
-              ) : null}
-            </li>
+              entry={entry}
+              layout="stacked"
+              testId="user-ip-activity-popover-item"
+            />
           ))}
         </ul>
       </HoverPopover>

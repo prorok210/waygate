@@ -65,6 +65,39 @@ export const LoadError = meta.story({
   },
 });
 
+export const LongStringsAndManyChains = meta.story({
+  args: {
+    user: {
+      ...ALICE,
+      username: 'alexandra.bartholomew-kowalski-eu-ops',
+    },
+    subscriptions: [
+      {
+        ...MOCK_SUBSCRIPTIONS[0]!,
+        id: 201,
+        name: 'engineering-corporate-workstation-eu-central-primary-node',
+        traffic_limit_bytes: 0,
+        traffic_used_bytes: 42.5 * 1024 ** 3,
+        chains: [
+          {
+            chain_id: 1,
+            chain_name: 'eu-central-multi-hop-prod',
+            chain_label: 'EU Central Production Multi-Hop Relay',
+            client_uuid: '550e8400-e29b-41d4-a716-446655440001',
+          },
+          {
+            chain_id: 2,
+            chain_name: 'de-frankfurt-failover',
+            chain_label: 'Frankfurt Secondary Gateway',
+            client_uuid: '550e8400-e29b-41d4-a716-446655440002',
+          },
+        ],
+        chain_ids: [1, 2],
+      },
+    ],
+  },
+});
+
 export const NarrowMobileContainer = meta.story({
   render: (args) => (
     <div className="max-w-[340px]">

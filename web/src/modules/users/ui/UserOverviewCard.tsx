@@ -1,9 +1,10 @@
 import type { UserDetailDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { StatusBadge } from '@/common/ui';
-import { useI18n, useStatusLabel } from '@/i18n';
+import { useI18n } from '@/i18n';
 import { QuotaDisplay, formatDateTimeUTC } from '@/modules/subscriptions';
 import { buildUserIpActivity } from '../model/ipActivity';
+import { UserIpActivityEntryItem } from './UserIpActivityEntryItem';
 
 export interface UserOverviewCardProps {
   user: UserDetailDTO;
@@ -11,7 +12,6 @@ export interface UserOverviewCardProps {
 
 export function UserOverviewCard({ user }: UserOverviewCardProps) {
   const { t } = useI18n();
-  const statusLabel = useStatusLabel();
   const usedBytes = user.total_traffic_used_bytes ?? 0;
   const limitBytes = user.total_traffic_limit_bytes ?? 0;
   const displayName = (user.display_name ?? '').trim();
@@ -118,28 +118,12 @@ export function UserOverviewCard({ user }: UserOverviewCardProps) {
               )}
             >
               {ipEntries.map((entry) => (
-                <li
+                <UserIpActivityEntryItem
                   key={`${entry.ip}-${entry.subscriptionId ?? 'user'}`}
-                  data-testid="user-ip-activity-entry"
-                  className="flex items-center justify-between gap-2 rounded-sm border border-line-divider bg-input px-2.5 py-1.5"
-                >
-                  <div className="flex min-w-0 flex-1 items-center gap-2">
-                    <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-series-teal" />
-                    <span translate="no" className="type-mono-sm shrink-0 text-series-teal">
-                      {entry.ip}
-                    </span>
-                    <span translate="no" className="type-meta min-w-0 truncate text-fg-secondary">
-                      {entry.subscriptionName ?? t('users.detail.ipActivityUnattributed')}
-                    </span>
-                  </div>
-                  {entry.subscriptionStatus ? (
-                    <StatusBadge
-                      variant={entry.subscriptionStatus}
-                      label={statusLabel(entry.subscriptionStatus)}
-                      size="sm"
-                    />
-                  ) : null}
-                </li>
+                  entry={entry}
+                  layout="inline"
+                  testId="user-ip-activity-entry"
+                />
               ))}
             </ul>
           )}

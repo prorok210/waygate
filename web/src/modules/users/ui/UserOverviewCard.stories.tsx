@@ -92,6 +92,19 @@ export const LongValues = meta.story({
   },
 });
 
+export const MobileViewport = meta.story({
+  parameters: {
+    viewport: {
+      options: {
+        mobile390: { name: 'Mobile 390px', styles: { width: '390px', height: '844px' }, type: 'mobile' },
+      },
+    },
+  },
+  globals: {
+    viewport: { value: 'mobile390', isRotated: false },
+  },
+});
+
 export const RussianLocale = meta.story({
   globals: {
     locale: 'ru',
