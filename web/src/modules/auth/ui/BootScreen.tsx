@@ -179,8 +179,8 @@ function BootScreenContent({
           <p className="type-body text-fg-secondary" aria-live="polite">
             {phaseText}
           </p>
-          <span className="type-meta rounded-full border border-line-hairline bg-input px-4 py-1.5 text-fg-muted">
-            {stepDetail}
+          <span className="waygate-pill inline-flex h-7 items-center rounded-full border border-line-hairline bg-input px-4 text-[0.75rem] leading-none font-medium text-fg-muted">
+            <span className="waygate-pill-label">{stepDetail}</span>
           </span>
         </div>
       </div>
@@ -189,10 +189,10 @@ function BootScreenContent({
         {health ? (
           <div
             role="status"
-            className="type-mono-sm inline-flex items-center gap-2 rounded-full border border-ok/35 bg-ok-tint px-4 py-1.5 text-ok"
+            className="waygate-pill mono inline-flex h-7 items-center gap-2 rounded-full border border-ok/35 bg-ok-tint px-4 text-[0.75rem] leading-none font-medium text-ok"
           >
             <span className="size-1.5 shrink-0 rounded-full bg-ok" aria-hidden="true" />
-            <span>
+            <span className="waygate-pill-label">
               {t('auth.bootHealthStatus', {
                 version: formatVersion(health.version),
                 mode: health.web_embedded ? t('auth.bootModeEmbedded') : t('auth.bootModeStandalone'),

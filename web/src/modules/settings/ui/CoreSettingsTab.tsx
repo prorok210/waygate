@@ -50,11 +50,13 @@ function TemplateEditorCard({
         <span
           translate="no"
           className={cn(
-            'type-mono-sm rounded-full border border-line-hairline bg-input px-2.5 py-1',
+            'waygate-pill mono inline-flex h-6 items-center rounded-full border border-line-hairline bg-input px-2.5 text-[0.75rem] leading-none font-medium',
             counterColor,
           )}
         >
-          {t('settings.core.templateBudget', { used: formatKiB(bytes) })}
+          <span className="waygate-pill-label">
+            {t('settings.core.templateBudget', { used: formatKiB(bytes) })}
+          </span>
         </span>
       </div>
 

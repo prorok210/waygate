@@ -1,5 +1,5 @@
 import type { UserDetailDTO } from '@/api/types';
-import { StatusBadge } from '@/common/ui';
+import { StatusBadge, getPillLabelClass } from '@/common/ui';
 import { useI18n, useStatusLabel } from '@/i18n';
 import { buildUserIpActivity } from '../model/ipActivity';
 
@@ -58,9 +58,15 @@ export function UserIpActivityCard({ user }: UserIpActivityCardProps) {
                 </span>
                 <span
                   translate="no"
-                  className="type-mono-sm inline-flex items-center rounded-full border border-accent-signal/30 bg-violet-tint px-2.5 py-0.5 text-accent-signal"
+                  className="waygate-pill mono inline-flex h-6 items-center rounded-full border border-accent-signal/30 bg-violet-tint px-2.5 text-[0.75rem] leading-none font-medium text-accent-signal"
                 >
-                  {entry.subscriptionName ?? t('users.detail.ipActivityUnattributed')}
+                  <span
+                    className={getPillLabelClass(
+                      entry.subscriptionName ?? t('users.detail.ipActivityUnattributed'),
+                    )}
+                  >
+                    {entry.subscriptionName ?? t('users.detail.ipActivityUnattributed')}
+                  </span>
                 </span>
               </div>
 

@@ -9,6 +9,7 @@ import {
   ProportionalBar,
   RingGauge,
   StatusMuted,
+  getPillLabelClass,
 } from '@/common/ui';
 import type { RingGaugeSlice } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -117,14 +118,18 @@ export function FleetHealthCard({
       <Link
         to="/gateways"
         onClick={(event) => event.stopPropagation()}
-        className="waygate-touch-target flex items-center justify-between gap-2 rounded-full border border-line-hairline bg-elevated px-3 py-1.5 text-[0.75rem] text-fg-secondary transition-[border-color,color] duration-150 ease-out hover:border-accent-signal hover:text-fg"
+        className="waygate-touch-target waygate-pill flex items-center justify-between gap-2 rounded-full border border-line-hairline bg-elevated px-3 py-1.5 text-[0.75rem] leading-none text-fg-secondary transition-[border-color,color] duration-150 ease-out hover:border-accent-signal hover:text-fg"
       >
         <span className="flex items-center gap-2">
           <GatewayHex size={14} className="shrink-0 text-series-orchid" />
-          <span className="font-medium text-fg">{t('overview.fleetExternalGateways')}</span>
+          <span className={cn('font-medium text-fg', getPillLabelClass(t('overview.fleetExternalGateways')))}>
+            {t('overview.fleetExternalGateways')}
+          </span>
         </span>
-        <span className="type-mono-sm rounded-full border border-line-divider bg-input px-2 py-0.5 text-fg-secondary">
-          {t('overview.fleetSeparatePill', { count: gatewaysCount })}
+        <span className="waygate-pill mono inline-flex h-5 items-center rounded-full border border-line-divider bg-input px-2 text-[0.75rem] leading-none font-medium text-fg-secondary">
+          <span className={getPillLabelClass(t('overview.fleetSeparatePill', { count: gatewaysCount }))}>
+            {t('overview.fleetSeparatePill', { count: gatewaysCount })}
+          </span>
         </span>
       </Link>
 

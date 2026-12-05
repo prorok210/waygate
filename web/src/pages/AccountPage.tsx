@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
-import { ConfirmDialog, StatusBadge, SubHeaderStrip, Tabs } from '@/common/ui';
+import { ConfirmDialog, StatusBadge, SubHeaderStrip, Tabs, getPillLabelClass } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { ChangePasswordCard, SessionsTab, TotpSecurityCard, resolveAccountTab } from '@/modules/account';
 import type { AccountTabId } from '@/modules/account';
@@ -44,9 +44,9 @@ export function AccountPage() {
             {admin ? (
               <span
                 translate="no"
-                className="type-mono-sm inline-flex h-6 items-center rounded-full border border-line-hairline bg-elevated px-2.5 text-fg"
+                className="waygate-pill mono inline-flex h-6 items-center rounded-full border border-line-hairline bg-elevated px-2.5 text-[0.75rem] leading-none font-medium text-fg"
               >
-                {admin.username}
+                <span className={getPillLabelClass(admin.username)}>{admin.username}</span>
               </span>
             ) : null}
             <StatusBadge

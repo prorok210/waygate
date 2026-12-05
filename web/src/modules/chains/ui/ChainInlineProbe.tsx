@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react';
 import type { ChainDTO, ChainHopProbeResultDTO, ChainProbeResultDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { useReducedMotion } from '@/common/hooks/useReducedMotion';
-import { CloseIcon, StatusCrit, StatusOk, StatusWarn } from '@/common/ui';
+import { CloseIcon, StatusCrit, StatusOk, StatusWarn, getPillLabelClass } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
   type InlineProbeState,
@@ -91,9 +91,11 @@ export function ChainInlineEdge({
     >
       <span
         translate="no"
-        className="type-mono-sm rounded-full border border-line-hairline bg-capsule px-2 py-0.5 text-fg-secondary"
+        className="waygate-pill mono inline-flex h-5 items-center rounded-full border border-line-hairline bg-capsule px-2 text-[0.75rem] leading-none font-medium text-fg-secondary"
       >
-        {hopProbe?.transit_family ?? transitFamily}
+        <span className={getPillLabelClass(hopProbe?.transit_family ?? transitFamily)}>
+          {hopProbe?.transit_family ?? transitFamily}
+        </span>
       </span>
 
       <svg className="h-3.5 w-14 shrink-0" viewBox="0 0 64 14" aria-hidden="true">
@@ -132,11 +134,11 @@ export function ChainInlineEdge({
       {pillText ? (
         <span
           className={cn(
-            'type-mono-sm inline-flex items-center gap-1 rounded-full border px-2 py-0.5',
+            'waygate-pill mono inline-flex h-5 items-center gap-1 rounded-full border px-2 text-[0.75rem] leading-none font-medium',
             pillClasses,
           )}
         >
-          {pillText}
+          <span className={getPillLabelClass(pillText)}>{pillText}</span>
         </span>
       ) : null}
     </span>
@@ -217,16 +219,16 @@ export function ChainInlineProbeBar({ chain, probing, probeResult, onClearProbe 
             {probing ? (
               <span
                 data-probe-summary="probing"
-                className="type-mono-sm inline-flex items-center gap-1.5 rounded-full border border-series-teal/40 bg-teal-tint px-2.5 py-0.5 text-series-teal"
+                className="waygate-pill mono inline-flex h-6 items-center gap-1.5 rounded-full border border-series-teal/40 bg-teal-tint px-2.5 text-[0.75rem] leading-none font-medium text-series-teal"
               >
-                {t('chains.probingStatus')}
+                <span className="waygate-pill-label">{t('chains.probingStatus')}</span>
               </span>
             ) : probeResult ? (
               <>
                 <span
                   data-probe-summary={!probeResult.ok ? 'fail' : isDegraded ? 'degraded' : 'ok'}
                   className={cn(
-                    'type-mono-sm inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5',
+                    'waygate-pill mono inline-flex h-6 items-center gap-1.5 rounded-full border px-2.5 text-[0.75rem] leading-none font-medium',
                     !probeResult.ok
                       ? 'border-crit/45 bg-crit-tint text-crit'
                       : isDegraded
@@ -241,11 +243,13 @@ export function ChainInlineProbeBar({ chain, probing, probeResult, onClearProbe 
                   ) : (
                     <StatusOk size={12} />
                   )}
-                  {!probeResult.ok
-                    ? t('chains.inlineProbeOverallFail')
-                    : isDegraded
-                      ? t('chains.inlineProbeOverallDegraded')
-                      : t('chains.inlineProbeOverallOk')}
+                  <span className="waygate-pill-label">
+                    {!probeResult.ok
+                      ? t('chains.inlineProbeOverallFail')
+                      : isDegraded
+                        ? t('chains.inlineProbeOverallDegraded')
+                        : t('chains.inlineProbeOverallOk')}
+                  </span>
                 </span>
                 {probeResult.ok ? (
                   <span translate="no" className="type-mono-sm text-fg-secondary">

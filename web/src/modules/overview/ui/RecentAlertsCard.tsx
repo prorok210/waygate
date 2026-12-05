@@ -2,7 +2,7 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import type { AlertEventDTO, AlertMuteDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { formatRelativeTime, formatUtcTime } from '@/common/format';
-import { Button, StatusBadge, StatusCrit, StatusOk } from '@/common/ui';
+import { Button, PillLabel, StatusBadge, StatusCrit, StatusOk } from '@/common/ui';
 import { useI18n, useStatusLabel } from '@/i18n';
 import { findMatchingMute, formatMuteUntilShort } from '@/modules/alerts';
 import { handleCardSurfaceClick } from './cardInteraction';
@@ -191,9 +191,9 @@ export function RecentAlertsCard({
                       to="/alerts"
                       search={{ tab: 'events', event: String(ev.id) }}
                       onClick={(event) => event.stopPropagation()}
-                      className="waygate-touch-target inline-flex h-7 items-center rounded-full border border-line-control bg-input px-2.5 text-[0.75rem] font-medium text-fg-secondary transition-[border-color,color] duration-150 ease-out hover:border-accent-signal hover:text-fg"
+                      className="waygate-touch-target waygate-pill inline-flex h-7 items-center rounded-full border border-line-control bg-input px-2.5 text-[0.75rem] leading-none font-medium text-fg-secondary transition-[border-color,color] duration-150 ease-out hover:border-accent-signal hover:text-fg"
                     >
-                      {t('overview.recentAlerts.inspect')}
+                      <PillLabel>{t('overview.recentAlerts.inspect')}</PillLabel>
                     </Link>
                   )}
                 </div>

@@ -1,4 +1,14 @@
-import { BrandMark, Button, FormField, InlineAlertBanner, Lock, SecretInput, TextInput } from '@/common/ui';
+import { cn } from '@/common/cn';
+import {
+  BrandMark,
+  Button,
+  FormField,
+  InlineAlertBanner,
+  Lock,
+  SecretInput,
+  TextInput,
+  getPillLabelClass,
+} from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useSignIn } from '../hooks/useSignIn';
 
@@ -45,9 +55,9 @@ export function SignInCard({ className }: SignInCardProps = {}) {
           </div>
         </div>
 
-        <span className="type-mono-sm inline-flex max-w-[185px] items-center gap-1.5 rounded-full border border-line-hairline bg-input px-3 py-1.5 text-fg-secondary">
+        <span className="waygate-pill mono inline-flex h-7 max-w-[185px] items-center gap-1.5 rounded-full border border-line-hairline bg-input px-3 text-[0.75rem] leading-none font-medium text-fg-secondary">
           <Lock size={13} className="shrink-0 text-series-teal" />
-          <span translate="no" className="truncate">
+          <span translate="no" className={cn('truncate', getPillLabelClass(hostname))}>
             {hostname}
           </span>
         </span>

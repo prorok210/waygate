@@ -7,6 +7,7 @@ import { LiveDot } from './LiveDot';
 import type { LiveDotTone } from './LiveDot';
 import { LiveMeterBar } from './LiveMeterBar';
 import type { LiveMeterTone } from './LiveMeterBar';
+import { getPillLabelClass } from './pillTypography';
 
 export interface KPIBreakdownRow {
   label: string;
@@ -96,8 +97,8 @@ export function KPICard({
           </span>
         </span>
         {inChart ? (
-          <span className="inline-flex h-6 shrink-0 items-center rounded-full border border-white/25 bg-badge-inchart px-2.5 text-[0.6875rem] font-semibold tracking-[0.04em] text-btn-primary-text uppercase">
-            IN CHART
+          <span className="waygate-pill inline-flex h-6 shrink-0 items-center rounded-full border border-white/25 bg-badge-inchart px-2.5 text-[0.6875rem] leading-none font-semibold tracking-[0.04em] text-btn-primary-text uppercase">
+            <span className="waygate-pill-label">IN CHART</span>
           </span>
         ) : null}
       </div>
@@ -113,11 +114,11 @@ export function KPICard({
           {delta ? (
             <span
               className={cn(
-                'inline-flex h-6 items-center rounded-full border px-2 text-[0.75rem] font-medium',
+                'waygate-pill inline-flex h-6 items-center rounded-full border px-2 text-[0.75rem] leading-none font-medium whitespace-nowrap',
                 DELTA_CLASSES[delta.tone ?? 'ok'],
               )}
             >
-              {delta.label}
+              <span className={getPillLabelClass(delta.label)}>{delta.label}</span>
             </span>
           ) : null}
         </div>

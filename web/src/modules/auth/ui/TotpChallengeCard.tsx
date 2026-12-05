@@ -48,9 +48,9 @@ export function TotpChallengeCard({
           <h1 id="totp-title" className="type-display text-fg">
             {t('auth.totpTitle')}
           </h1>
-          <p className="type-meta inline-flex items-center gap-1.5 self-start rounded-full border border-line-hairline bg-input px-3 py-1 text-fg-secondary">
-            <span>{t('auth.verifyingSessionFor')}</span>
-            <span translate="no" className="mono text-fg">
+          <p className="waygate-pill inline-flex h-7 items-center gap-1.5 self-start rounded-full border border-line-hairline bg-input px-3 text-[0.75rem] leading-none font-medium text-fg-secondary">
+            <span className="waygate-pill-label">{t('auth.verifyingSessionFor')}</span>
+            <span translate="no" className="mono waygate-pill-label text-fg">
               {username}
             </span>
           </p>

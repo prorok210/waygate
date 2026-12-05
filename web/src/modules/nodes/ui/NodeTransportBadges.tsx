@@ -1,6 +1,6 @@
 import type { NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
-import { Terminal } from '@/common/ui';
+import { Terminal, getPillLabelClass } from '@/common/ui';
 import { useI18n } from '@/i18n';
 
 import { isNodeCoreConfigured } from '../model/nodeValidation';
@@ -86,6 +86,7 @@ export function NodeTransportBadges({ node, className }: NodeTransportBadgesProp
   const hasConfigOverride = coreConfigured && Boolean(node.config_mode && node.config_mode !== 'managed');
 
   if (!coreConfigured) {
+    const unconfiguredLabel = t('nodes.transport.unconfigured');
     return (
       <div
         data-testid="node-transport-badges"
@@ -93,9 +94,9 @@ export function NodeTransportBadges({ node, className }: NodeTransportBadgesProp
       >
         <span
           data-testid="node-transport-unconfigured"
-          className="waygate-pill type-mono-sm inline-flex h-6 items-center gap-1.5 rounded-full border border-line-hairline bg-input px-2.5 whitespace-nowrap text-fg-muted"
+          className="waygate-pill mono inline-flex h-6 items-center gap-1.5 rounded-full border border-line-hairline bg-input px-2.5 text-[0.75rem] leading-none font-medium whitespace-nowrap text-fg-muted"
         >
-          <span>{t('nodes.transport.unconfigured')}</span>
+          <span className={getPillLabelClass(unconfiguredLabel)}>{unconfiguredLabel}</span>
         </span>
       </div>
     );
@@ -113,6 +114,11 @@ export function NodeTransportBadges({ node, className }: NodeTransportBadgesProp
       ? 'border-series-orchid/35 bg-orchid-tint text-series-orchid'
       : 'border-line-hairline bg-input text-fg-secondary';
 
+  const l4Label = t('nodes.transport.l4Passthrough');
+  const clientLabel = t('nodes.transport.client');
+  const transitLabel = t('nodes.transport.transit');
+  const configMode = node.config_mode ?? '';
+
   return (
     <div
       data-testid="node-transport-badges"
@@ -122,10 +128,10 @@ export function NodeTransportBadges({ node, className }: NodeTransportBadgesProp
         <span
           data-testid="node-transport-l4"
           translate="no"
-          className="waygate-pill type-mono-sm inline-flex h-6 items-center gap-1.5 rounded-full border border-line-hairline bg-input px-2.5 whitespace-nowrap text-fg-secondary"
+          className="waygate-pill mono inline-flex h-6 items-center gap-1.5 rounded-full border border-line-hairline bg-input px-2.5 text-[0.75rem] leading-none font-medium whitespace-nowrap text-fg-secondary"
         >
           <L4PassthroughIcon />
-          <span className="text-fg">{t('nodes.transport.l4Passthrough')}</span>
+          <span className={cn('text-fg', getPillLabelClass(l4Label))}>{l4Label}</span>
         </span>
       ) : (
         <>
@@ -133,25 +139,32 @@ export function NodeTransportBadges({ node, className }: NodeTransportBadgesProp
             data-testid="node-transport-client"
             title={`${t('nodes.addDrawer.clientTransport')}: ${client}`}
             className={cn(
-              'waygate-pill type-mono-sm inline-flex h-6 items-center gap-1.5 rounded-full border px-2.5 whitespace-nowrap',
+              'waygate-pill mono inline-flex h-6 items-center gap-1.5 rounded-full border px-2.5 text-[0.75rem] leading-none font-medium whitespace-nowrap',
               clientToneClass,
             )}
           >
             <ClientIngressIcon />
-            <span className="font-sans font-medium">{t('nodes.transport.client')}</span>
-            <span translate="no">{client}</span>
+            <span className={cn('font-sans font-medium', getPillLabelClass(clientLabel))}>{clientLabel}</span>
+            <span translate="no" className={getPillLabelClass(client)}>
+              {client}
+            </span>
           </span>
           <span
             data-testid="node-transport-transit"
             title={`${t('nodes.addDrawer.transitTransport')}: ${transit}`}
             className={cn(
-              'waygate-pill type-mono-sm inline-flex h-6 items-center gap-1.5 rounded-full border px-2.5 whitespace-nowrap',
+              'waygate-pill mono inline-flex h-6 items-center gap-1.5 rounded-full border px-2.5 text-[0.75rem] leading-none font-medium whitespace-nowrap',
               transitToneClass,
             )}
           >
             <TransitRelayIcon />
-            <span className="font-sans font-medium">{t('nodes.transport.transit')}</span>
-            <span translate="no" className={transit === 'vision' ? undefined : 'text-fg'}>
+            <span className={cn('font-sans font-medium', getPillLabelClass(transitLabel))}>
+              {transitLabel}
+            </span>
+            <span
+              translate="no"
+              className={cn(transit === 'vision' ? undefined : 'text-fg', getPillLabelClass(transit))}
+            >
               {transit}
             </span>
           </span>
@@ -162,10 +175,12 @@ export function NodeTransportBadges({ node, className }: NodeTransportBadgesProp
         <span
           data-testid="node-config-override"
           title={`${t('nodes.configModes.ariaLabel')}: ${node.config_mode}`}
-          className="waygate-pill type-mono-sm inline-flex h-6 items-center gap-1 rounded-full border border-warn/35 bg-warn-tint px-2 whitespace-nowrap text-warn"
+          className="waygate-pill mono inline-flex h-6 items-center gap-1 rounded-full border border-warn/35 bg-warn-tint px-2 text-[0.75rem] leading-none font-medium whitespace-nowrap text-warn"
         >
           <Terminal size={11} className="shrink-0 opacity-80" aria-hidden="true" />
-          <span translate="no">{node.config_mode}</span>
+          <span translate="no" className={getPillLabelClass(configMode)}>
+            {node.config_mode}
+          </span>
         </span>
       ) : null}
     </div>

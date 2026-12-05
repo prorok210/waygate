@@ -14,6 +14,7 @@ import {
   InlineAlertBanner,
   KPICard,
   NavOverview,
+  Pill,
   SegmentedQuotaBar,
   StatusBadge,
   SubHeaderStrip,
@@ -218,18 +219,34 @@ describe('Icons & UI Primitives', () => {
     expect(screen.getByText(/Unlimited/)).toBeInTheDocument();
   });
 
-  it('renders triple-encoded StatusBadge and IngressProtocolBadge', () => {
+  it('renders triple-encoded StatusBadge and IngressProtocolBadge with leading-none optical label alignment', () => {
     render(
       <div>
         <StatusBadge variant="in_sync" />
         <StatusBadge variant="haproxy" />
+        <StatusBadge tone="teal" label="xray" size="sm" />
+        <StatusBadge tone="orchid" label="haproxy" size="sm" />
+        <StatusBadge tone="violet" label="gateway" size="sm" />
         <IngressProtocolBadge protocol="vless" />
       </div>,
     );
 
-    expect(screen.getByText('In Sync')).toBeInTheDocument();
+    const inSyncLabel = screen.getByText('In Sync');
+    const inSyncPill = inSyncLabel.closest('.waygate-pill');
+    expect(inSyncPill?.className).toContain('leading-none');
+    expect(inSyncLabel.className).toContain('waygate-pill-label');
+    expect(inSyncLabel.className).not.toContain('waygate-pill-label-lower');
+
+    for (const lowerLabel of ['xray', 'haproxy', 'gateway']) {
+      const el = screen.getByText(lowerLabel);
+      expect(el.closest('.waygate-pill')?.className).toContain('leading-none');
+      expect(el.className).toContain('waygate-pill-label-lower');
+    }
+
+    const vlessLabel = screen.getByText('VLESS');
+    expect(vlessLabel.closest('.waygate-pill')?.className).toContain('leading-none');
+    expect(vlessLabel.className).toContain('waygate-pill-label');
     expect(screen.getByText('HAProxy')).toBeInTheDocument();
-    expect(screen.getByText('VLESS')).toBeInTheDocument();
   });
 
   it('maps tone-only StatusBadge to matching default tone icons instead of info', () => {
@@ -609,5 +626,28 @@ describe('Icons & UI Primitives', () => {
     expect(listItems).toHaveLength(2);
     expect(listItems[0]).toHaveTextContent('Missing inbounds array');
     expect(listItems[1]).toHaveTextContent('Agent dry-run failed');
+  });
+
+  it('wraps numeric children in PillLabel and removes shrink-0 when Pill truncate is enabled', () => {
+    const { container } = render(
+      <div className="flex w-32 items-center gap-1">
+        <Pill size="sm">{7}</Pill>
+        <Pill size="sm" truncate>
+          very-long-gateway-identifier.example.com
+        </Pill>
+      </div>,
+    );
+
+    const pills = container.querySelectorAll('.waygate-pill');
+    expect(pills).toHaveLength(2);
+    expect(pills[0]!.className).toContain('shrink-0');
+    expect(screen.getByText('7').className).toContain('waygate-pill-label');
+
+    expect(pills[1]!.className).toContain('min-w-0');
+    expect(pills[1]!.className).toContain('max-w-full');
+    expect(pills[1]!.className).not.toContain('shrink-0');
+    const truncatedLabel = screen.getByText('very-long-gateway-identifier.example.com');
+    expect(truncatedLabel.className).toContain('truncate');
+    expect(truncatedLabel.className).toContain('waygate-pill-label-lower');
   });
 });

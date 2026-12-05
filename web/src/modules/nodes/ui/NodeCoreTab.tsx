@@ -46,7 +46,7 @@ function HostBinaryPill({ core }: { core: InstalledCoreInfoDTO }) {
     <span
       data-testid={`core-installed-binary-${core.type}`}
       className={cn(
-        'type-mono-sm inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[0.75rem]',
+        'waygate-pill mono inline-flex h-6 items-center gap-1.5 rounded-full border px-2.5 text-[0.75rem] leading-none font-medium',
         core.available
           ? core.type === 'haproxy'
             ? 'border-series-orchid/35 bg-orchid-tint text-series-orchid'
@@ -59,7 +59,7 @@ function HostBinaryPill({ core }: { core: InstalledCoreInfoDTO }) {
       ) : (
         <CoreXray size={12} aria-hidden="true" />
       )}
-      <span>{label}</span>
+      <span className="waygate-pill-label">{label}</span>
       {core.managed ? (
         <span
           data-testid={core.type === 'xray' ? 'core-xray-agent-owned-tag' : undefined}

@@ -5,6 +5,7 @@ import { useReducedMotion } from '@/common/hooks/useReducedMotion';
 import { BentoDrillButton } from '../BentoDrillButton';
 import { Button } from '../Button';
 import { InlineAlertBanner } from '../InlineAlertBanner';
+import { PillLabel } from '../Pill';
 import { SegmentedControl } from '../SegmentedControl';
 import { Skeleton } from '../Skeleton';
 import { Tabs } from '../Tabs';
@@ -245,9 +246,9 @@ export function TelemetryChart({
           {badge ? (
             <span
               translate="no"
-              className="type-mono-sm rounded-full border border-line-hairline bg-input px-2.5 py-0.5 text-fg-secondary"
+              className="waygate-pill mono inline-flex h-6 items-center rounded-full border border-line-hairline bg-input px-2.5 text-[0.75rem] leading-none font-medium text-fg-secondary"
             >
-              {badge}
+              <PillLabel>{badge}</PillLabel>
             </span>
           ) : null}
           {headerExtra}
@@ -285,14 +286,15 @@ export function TelemetryChart({
             {stats ? (
               <span
                 className={cn(
-                  'type-mono-sm rounded-full border px-2 py-0.5',
+                  'waygate-pill mono inline-flex h-6 items-center rounded-full border px-2 text-[0.75rem] leading-none font-medium',
                   stats.deltaVsAvgPct >= 0
                     ? 'border-ok/35 bg-ok-tint text-ok'
                     : 'border-info/35 bg-info-tint text-info',
                 )}
               >
-                {stats.deltaVsAvgPct >= 0 ? '+' : ''}
-                {stats.deltaVsAvgPct.toFixed(1)}% {resolvedLabels.vsAvg}
+                <PillLabel>
+                  {`${stats.deltaVsAvgPct >= 0 ? '+' : ''}${stats.deltaVsAvgPct.toFixed(1)}% ${resolvedLabels.vsAvg}`}
+                </PillLabel>
               </span>
             ) : null}
           </div>
@@ -318,7 +320,7 @@ export function TelemetryChart({
             aria-pressed={effectiveShowPrimary}
             onClick={() => handleToggleSeries('primary')}
             className={cn(
-              'waygate-touch-target inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[0.75rem] transition-[opacity,border-color] duration-150 ease-out',
+              'waygate-touch-target waygate-pill inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[0.75rem] leading-none transition-[opacity,border-color] duration-150 ease-out',
               effectiveShowPrimary
                 ? 'border-line-rim bg-elevated text-fg'
                 : 'border-line-divider bg-input text-fg-muted opacity-55',
@@ -328,7 +330,7 @@ export function TelemetryChart({
               className={cn('size-2 rounded-full', PRIMARY_LEGEND_DOT[primaryColor])}
               aria-hidden="true"
             />
-            <span>{primaryLabel}</span>
+            <PillLabel>{primaryLabel}</PillLabel>
           </button>
 
           {secondaryLabel && hasSecondaryData ? (
@@ -337,7 +339,7 @@ export function TelemetryChart({
               aria-pressed={effectiveShowSecondary}
               onClick={() => handleToggleSeries('secondary')}
               className={cn(
-                'waygate-touch-target inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[0.75rem] transition-[opacity,border-color] duration-150 ease-out',
+                'waygate-touch-target waygate-pill inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[0.75rem] leading-none transition-[opacity,border-color] duration-150 ease-out',
                 effectiveShowSecondary
                   ? 'border-line-rim bg-elevated text-fg'
                   : 'border-line-divider bg-input text-fg-muted opacity-55',
@@ -347,7 +349,7 @@ export function TelemetryChart({
                 className={cn('size-2 rounded-full', SECONDARY_LEGEND_DOT[secondaryColor])}
                 aria-hidden="true"
               />
-              <span>{secondaryLabel}</span>
+              <PillLabel>{secondaryLabel}</PillLabel>
             </button>
           ) : null}
         </div>

@@ -5,6 +5,7 @@ import {
   SegmentedControlItem,
 } from '@ui-sdk/react/segmented-control';
 import { cn } from '@/common/cn';
+import { PillLabel } from './Pill';
 
 export interface SegmentedOption<T extends string = string> {
   value: T;
@@ -79,15 +80,16 @@ export function SegmentedControl<T extends string = string>({
           aria-label={opt['aria-label']}
           onKeyDown={handleBoundaryKeyDown}
           className={cn(
-            'waygate-touch-target inline-flex items-center justify-center rounded-full border font-medium whitespace-nowrap select-none',
+            'waygate-touch-target waygate-pill inline-flex items-center justify-center rounded-full border font-medium whitespace-nowrap select-none',
             'transition-[background-color,color,border-color] duration-150 ease-out',
             'disabled:cursor-not-allowed disabled:opacity-45 data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45',
             size === 'sm' ? 'h-7 px-2.5 text-[0.75rem]' : 'h-8 px-3 text-[0.8125rem]',
+            'leading-none',
             'border-transparent text-fg-secondary hover:text-fg',
             'data-[checked]:waygate-pill-active data-[checked]:border-accent-signal/35 data-[checked]:text-fg',
           )}
         >
-          {opt.label}
+          {typeof opt.label === 'string' ? <PillLabel>{opt.label}</PillLabel> : opt.label}
         </SegmentedControlItem>
       ))}
     </SdkSegmentedControl>

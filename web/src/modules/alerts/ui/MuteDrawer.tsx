@@ -5,6 +5,7 @@ import {
   Dialog,
   FormField,
   InlineAlertBanner,
+  PillLabel,
   SegmentedControl,
   Select,
   TextInput,
@@ -149,13 +150,13 @@ function MuteDrawerForm({ rules, nodes, initialRuleId, initialNodeId, onClose }:
                   aria-checked={selected}
                   onClick={() => setPreset(item.value)}
                   className={cn(
-                    'waygate-touch-target min-h-11 rounded-full border px-3 text-[0.8125rem] font-medium transition-[background-color,border-color,color] duration-150 ease-out',
+                    'waygate-touch-target waygate-pill inline-flex min-h-11 items-center justify-center rounded-full border px-3 text-[0.8125rem] leading-none font-medium transition-[background-color,border-color,color] duration-150 ease-out',
                     selected
                       ? 'waygate-pill-active border-accent-signal/60 text-fg'
                       : 'border-line-control bg-input text-fg-secondary hover:border-line-control-hover hover:text-fg',
                   )}
                 >
-                  {item.label}
+                  <PillLabel>{item.label}</PillLabel>
                 </button>
               );
             })}

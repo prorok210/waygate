@@ -1,5 +1,5 @@
 import { cn } from '@/common/cn';
-import { FormField, Select } from '@/common/ui';
+import { FormField, PillLabel, Select } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
   setNestedConfigField,
@@ -91,7 +91,7 @@ export function XrayRoutingSniffingSection({
               <label
                 key={proto}
                 className={cn(
-                  'waygate-touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[0.75rem] font-medium transition-[background-color,border-color,color] duration-150',
+                  'waygate-touch-target waygate-pill inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-[0.75rem] leading-none font-medium transition-[background-color,border-color,color] duration-150',
                   checked
                     ? 'border-ok/40 bg-ok-tint text-ok'
                     : 'border-line-hairline bg-surface text-fg-secondary hover:text-fg',
@@ -104,8 +104,8 @@ export function XrayRoutingSniffingSection({
                   onChange={() => toggleDestOverride(proto)}
                   className="sr-only"
                 />
-                <span translate="no" className="font-mono">
-                  {proto}
+                <span translate="no" className="mono">
+                  <PillLabel>{proto}</PillLabel>
                 </span>
               </label>
             );
