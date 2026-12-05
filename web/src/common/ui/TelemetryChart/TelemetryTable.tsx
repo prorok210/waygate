@@ -1,4 +1,5 @@
 import { cn } from '@/common/cn';
+import { formatSignedUnitDelta } from '@/common/format';
 import { formatChartTooltipTimestamp } from './telemetryMath';
 import type { TelemetryRange, TelemetrySeriesPoint } from './telemetryMath';
 
@@ -12,6 +13,8 @@ export interface TelemetryTableProps {
   timestampLabel?: string;
   vsPrefix?: string;
   formatValue: (value: number) => string;
+  formatTotal?: (total: number) => string;
+  formatDelta?: (delta: number) => string;
 }
 
 export function TelemetryTable({
@@ -24,7 +27,13 @@ export function TelemetryTable({
   timestampLabel = 'Timestamp (UTC)',
   vsPrefix = 'vs',
   formatValue,
+  formatTotal,
+  formatDelta,
 }: TelemetryTableProps) {
+  const deltaFormatter =
+    formatDelta ?? ((delta: number) => formatSignedUnitDelta(delta, (absVal) => formatValue(absVal)));
+  const totalFormatter = formatTotal ?? formatValue;
+
   return (
     <div
       tabIndex={0}
@@ -54,8 +63,12 @@ export function TelemetryTable({
             const primaryFinite = Number.isFinite(pt.primary);
             const secondaryFinite =
               pt.secondary !== null && pt.secondary !== undefined && Number.isFinite(pt.secondary);
-            const delta =
-              primaryFinite && averageValue > 0 ? ((pt.primary - averageValue) / averageValue) * 100 : null;
+            const totalFinite =
+              pt.total !== null && pt.total !== undefined && Number.isFinite(pt.total) && pt.total > 0;
+            const delta = primaryFinite && Number.isFinite(averageValue) ? pt.primary - averageValue : null;
+            const deltaText = delta !== null ? deltaFormatter(delta) : null;
+            const isNegativeDelta =
+              delta !== null && delta < 0 && deltaText !== null && deltaText.startsWith('-');
 
             return (
               <tr key={`${pt.ts}-${idx}`} className="border-t border-line-divider">
@@ -63,7 +76,18 @@ export function TelemetryTable({
                   {formatChartTooltipTimestamp(pt.ts, range)}
                 </td>
                 <td className="type-mono-sm px-3 py-2 text-right text-fg">
-                  {primaryFinite ? formatValue(pt.primary) : '—'}
+                  {primaryFinite ? (
+                    totalFinite && formatTotal ? (
+                      <>
+                        {formatValue(pt.primary)}{' '}
+                        <span className="text-fg-secondary">/ {totalFormatter(pt.total!)}</span>
+                      </>
+                    ) : (
+                      formatValue(pt.primary)
+                    )
+                  ) : (
+                    '—'
+                  )}
                 </td>
                 {secondaryLabel ? (
                   <td className="type-mono-sm px-3 py-2 text-right text-series-teal">
@@ -73,10 +97,10 @@ export function TelemetryTable({
                 <td
                   className={cn(
                     'type-mono-sm px-3 py-2 text-right',
-                    delta === null ? 'text-fg-muted' : delta >= 0 ? 'text-ok' : 'text-crit',
+                    deltaText === null ? 'text-fg-muted' : isNegativeDelta ? 'text-crit' : 'text-ok',
                   )}
                 >
-                  {delta === null ? '—' : `${delta >= 0 ? '+' : ''}${delta.toFixed(1)}%`}
+                  {deltaText ?? '—'}
                 </td>
               </tr>
             );

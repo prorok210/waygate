@@ -1,6 +1,13 @@
+import { useMemo } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { NodeDTO, TimeseriesRange } from '@/api/types';
-import { Select, TelemetryChart } from '@/common/ui';
+import {
+  formatBytes,
+  formatBytesAxisTick,
+  formatThroughputAxisTick,
+  formatThroughputBitsPerSec,
+} from '@/common/format';
+import { Select, TelemetryChart, niceBinaryBytesMax, niceDecimalMax, niceIntegerMax } from '@/common/ui';
 import type { TabItem, TelemetryPrimaryColor, TelemetrySecondaryColor } from '@/common/ui';
 import { useI18n, useTelemetryChartLabels } from '@/i18n';
 import type { TelemetryTarget } from '../hooks/useOverviewTelemetry';
@@ -49,6 +56,55 @@ export function OverviewTelemetryCard({
   const primaryColor: TelemetryPrimaryColor =
     activeMetric === 'ram' || activeMetric === 'users' ? 'purple' : 'info';
   const secondaryColor: TelemetrySecondaryColor = 'ok';
+
+  const { resolvedYMax, formatAxisTick, formatTotal } = useMemo(() => {
+    let maxVal = 0;
+    let maxTotal = series.maxTotalBytes ?? 0;
+    for (const pt of series.points) {
+      if (Number.isFinite(pt.primary) && pt.primary > maxVal) maxVal = pt.primary;
+      if (
+        pt.secondary !== null &&
+        pt.secondary !== undefined &&
+        Number.isFinite(pt.secondary) &&
+        pt.secondary > maxVal
+      ) {
+        maxVal = pt.secondary;
+      }
+      if (pt.total !== null && pt.total !== undefined && Number.isFinite(pt.total) && pt.total > maxTotal) {
+        maxTotal = pt.total;
+      }
+    }
+
+    if (activeMetric === 'throughput') {
+      const yMax = niceDecimalMax(maxVal);
+      return {
+        resolvedYMax: yMax,
+        formatAxisTick: (v: number) => formatThroughputAxisTick(v, yMax),
+        formatTotal: undefined,
+      };
+    }
+    if (activeMetric === 'ram') {
+      const yMax = niceBinaryBytesMax(maxVal, maxTotal);
+      return {
+        resolvedYMax: yMax,
+        formatAxisTick: (v: number) => formatBytesAxisTick(v, yMax),
+        formatTotal: formatBytes,
+      };
+    }
+    if (activeMetric === 'users') {
+      const yMax = niceIntegerMax(maxVal);
+      return {
+        resolvedYMax: yMax,
+        formatAxisTick: (v: number) => (v === 0 ? '0' : `${Math.round(v)} ${usersUnit}`),
+        formatTotal: undefined,
+      };
+    }
+    return {
+      resolvedYMax: series.yAxisMax ?? 100,
+      formatAxisTick: (v: number) => (v === 0 ? '0' : `${Math.round(v)}%`),
+      formatTotal: undefined,
+    };
+  }, [activeMetric, series.maxTotalBytes, series.points, series.yAxisMax, usersUnit]);
 
   return (
     <TelemetryChart
@@ -104,8 +160,14 @@ export function OverviewTelemetryCard({
       primaryColor={primaryColor}
       secondaryColor={secondaryColor}
       unit={activeMetric === 'users' ? usersUnit : series.unit}
-      yAxisMax={series.yAxisMax}
-      formatValue={(val) => formatOverviewMetricValue(val, activeMetric, usersUnit)}
+      yAxisMax={resolvedYMax}
+      formatValue={(val) =>
+        activeMetric === 'throughput'
+          ? formatThroughputBitsPerSec(val)
+          : formatOverviewMetricValue(val, activeMetric, usersUnit)
+      }
+      formatAxisTick={formatAxisTick}
+      formatTotal={formatTotal}
       tabs={tabs}
       activeTab={activeMetric}
       onTabChange={(next) => onMetricChange(next as TelemetryMetricKey)}

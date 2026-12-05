@@ -33,17 +33,85 @@ export function formatBitsPerSec(bps: number): FormattedBitsPerSec {
   return { value: val, unit: 'Gbps', numericMbps, formatted: `${val} Gbps` };
 }
 
-export function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
-  if (bytes < 1024) return `${Math.round(bytes)} B`;
-  const units = ['KiB', 'MiB', 'GiB', 'TiB'];
+export function formatThroughputBitsPerSec(bps: number): string {
+  if (!Number.isFinite(bps) || bps <= 0) {
+    return '0 bps';
+  }
+  return formatBitsPerSec(bps).formatted;
+}
+
+export function formatThroughputAxisTick(bps: number, scaleMaxBps?: number): string {
+  if (!Number.isFinite(bps) || bps <= 0) {
+    return '0';
+  }
+  const ref =
+    scaleMaxBps !== undefined && Number.isFinite(scaleMaxBps) && scaleMaxBps > 0 ? scaleMaxBps : bps;
+  if (ref < 1_000) {
+    return `${Math.round(bps)} bps`;
+  }
+  if (ref < 1_000_000) {
+    const val = bps / 1_000;
+    return `${val >= 100 ? Math.round(val) : val.toFixed(1)} Kbps`;
+  }
+  if (ref < 1_000_000_000) {
+    const val = bps / 1_000_000;
+    return `${val >= 100 ? Math.round(val) : val.toFixed(1)} Mbps`;
+  }
+  const val = bps / 1_000_000_000;
+  return `${val >= 100 ? Math.round(val) : val.toFixed(2)} Gbps`;
+}
+
+export interface FormattedBytesParts {
+  value: string;
+  unit: 'B' | 'KiB' | 'MiB' | 'GiB' | 'TiB';
+  formatted: string;
+}
+
+export function formatBytesParts(bytes: number): FormattedBytesParts {
+  if (!Number.isFinite(bytes) || bytes < 0) {
+    return { value: '0', unit: 'B', formatted: '0 B' };
+  }
+  if (bytes < 1024) {
+    const val = `${Math.round(bytes)}`;
+    return { value: val, unit: 'B', formatted: `${val} B` };
+  }
+  const units: readonly ('KiB' | 'MiB' | 'GiB' | 'TiB')[] = ['KiB', 'MiB', 'GiB', 'TiB'];
   let val = bytes / 1024;
   let unitIdx = 0;
   while (val >= 1024 && unitIdx < units.length - 1) {
     val /= 1024;
     unitIdx += 1;
   }
-  return `${val.toFixed(val >= 100 ? 0 : 1)} ${units[unitIdx]}`;
+  const valueStr = val.toFixed(val >= 100 ? 0 : 1);
+  const unit = units[unitIdx]!;
+  return { value: valueStr, unit, formatted: `${valueStr} ${unit}` };
+}
+
+export function formatBytes(bytes: number): string {
+  return formatBytesParts(bytes).formatted;
+}
+
+export function formatBytesAxisTick(bytes: number, _scaleMaxBytes?: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) {
+    return '0';
+  }
+  return formatBytes(bytes);
+}
+
+export function formatSignedUnitDelta(
+  delta: number,
+  formatMagnitude: (absValue: number) => string,
+  zeroDisplay?: string,
+): string {
+  if (!Number.isFinite(delta)) {
+    return '—';
+  }
+  const absFormatted = formatMagnitude(Math.abs(delta));
+  const zeroFormatted = zeroDisplay ?? formatMagnitude(0);
+  if (delta === 0 || absFormatted === zeroFormatted) {
+    return zeroFormatted;
+  }
+  return delta > 0 ? `+${absFormatted}` : `-${absFormatted}`;
 }
 
 export function formatBytesGiB(

@@ -4,6 +4,7 @@ export interface NodeTelemetryPoint {
   ts: number;
   primary: number;
   secondary?: number | null;
+  total?: number | null;
 }
 
 export interface NodeTelemetrySeriesBundle {
@@ -15,7 +16,12 @@ export interface NodeTelemetrySeriesBundle {
   load1: NodeTelemetryPoint[];
 }
 
+function safeNonNegative(val: number): number {
+  return Number.isFinite(val) && val > 0 ? val : 0;
+}
+
 export function buildNodeTelemetrySeries(points: readonly MetricPointDTO[]): NodeTelemetrySeriesBundle {
+  const sorted = [...points].filter((p) => Number.isFinite(p.ts)).sort((a, b) => a.ts - b.ts);
   const cpu: NodeTelemetryPoint[] = [];
   const memory: NodeTelemetryPoint[] = [];
   const network: NodeTelemetryPoint[] = [];
@@ -23,20 +29,24 @@ export function buildNodeTelemetrySeries(points: readonly MetricPointDTO[]): Nod
   const activeUsers: NodeTelemetryPoint[] = [];
   const load1: NodeTelemetryPoint[] = [];
 
-  for (const p of points) {
-    cpu.push({ ts: p.ts, primary: p.cpu_pct });
+  for (const p of sorted) {
+    cpu.push({ ts: p.ts, primary: Number.isFinite(p.cpu_pct) ? Math.max(0, Math.min(100, p.cpu_pct)) : 0 });
     memory.push({
       ts: p.ts,
-      primary: p.mem_total_bytes > 0 ? (p.mem_used_bytes / p.mem_total_bytes) * 100 : 0,
+      primary: safeNonNegative(p.mem_used_bytes),
+      total: p.mem_total_bytes > 0 && Number.isFinite(p.mem_total_bytes) ? p.mem_total_bytes : null,
     });
     network.push({
       ts: p.ts,
-      primary: (p.net_rx_bps * 8) / 1_000_000,
-      secondary: (p.net_tx_bps * 8) / 1_000_000,
+      primary: safeNonNegative(p.net_rx_bps) * 8,
+      secondary: safeNonNegative(p.net_tx_bps) * 8,
     });
-    disk.push({ ts: p.ts, primary: p.disk_used_pct });
-    activeUsers.push({ ts: p.ts, primary: p.active_users });
-    load1.push({ ts: p.ts, primary: p.load1 });
+    disk.push({
+      ts: p.ts,
+      primary: Number.isFinite(p.disk_used_pct) ? Math.max(0, Math.min(100, p.disk_used_pct)) : 0,
+    });
+    activeUsers.push({ ts: p.ts, primary: safeNonNegative(p.active_users) });
+    load1.push({ ts: p.ts, primary: safeNonNegative(p.load1) });
   }
 
   return { cpu, memory, network, disk, activeUsers, load1 };

@@ -4,6 +4,33 @@ export interface TelemetrySeriesPoint {
   ts: number;
   primary: number;
   secondary?: number | null;
+  total?: number | null;
+}
+
+export interface PlotSeriesDatum {
+  ts: number;
+  primary: number | null;
+  secondary: number | null;
+  total: number | null;
+  isGap: boolean;
+  sourceIndex: number | null;
+}
+
+export interface BuiltPlotSeries {
+  sourcePoints: TelemetrySeriesPoint[];
+  plotPoints: PlotSeriesDatum[];
+  minTs: number;
+  maxTs: number;
+  gapThresholdSec: number;
+}
+
+export interface InterpolatedTelemetrySample {
+  ts: number;
+  val: number | null;
+  secVal: number | null;
+  total: number | null;
+  inGap: boolean;
+  nearestSourceIndex: number;
 }
 
 export interface SeriesStats {
@@ -56,6 +83,145 @@ export function selectXAxisTickIndices(length: number, maxTicks = 4): number[] {
   }
   return indices;
 }
+
+export function selectXAxisTickTimestamps(minTs: number, maxTs: number, maxTicks = 4): number[] {
+  if (!Number.isFinite(minTs) || !Number.isFinite(maxTs)) return [];
+  if (maxTs <= minTs) return [minTs];
+  const steps = Math.max(2, maxTicks) - 1;
+  const ticks: number[] = [];
+  for (let i = 0; i <= steps; i += 1) {
+    const tick = i === steps ? maxTs : Math.round(minTs + ((maxTs - minTs) * i) / steps);
+    if (ticks[ticks.length - 1] !== tick) {
+      ticks.push(tick);
+    }
+  }
+  return ticks;
+}
+
+export function niceIntegerMax(maxVal: number): number {
+  if (!Number.isFinite(maxVal) || maxVal <= 0) return 2;
+  const target = Math.ceil(maxVal * 1.15);
+  const minEven = Math.max(2, target % 2 === 0 ? target : target + 1);
+  if (minEven <= 10) return minEven;
+  const mag = 10 ** Math.floor(Math.log10(minEven));
+  const steps = [1, 1.2, 1.4, 1.6, 2, 2.5, 3, 4, 5, 6, 8, 10];
+  for (const step of steps) {
+    const candidate = Math.round(step * mag);
+    if (candidate >= minEven && candidate % 2 === 0) {
+      return candidate;
+    }
+  }
+  return minEven;
+}
+
+export function niceDecimalMax(maxVal: number): number {
+  if (!Number.isFinite(maxVal) || maxVal <= 0) return 1;
+  const padded = maxVal * 1.15;
+  const mag = 10 ** Math.floor(Math.log10(padded));
+  const norm = padded / mag;
+  const steps = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
+  for (const step of steps) {
+    if (norm <= step + 1e-9) {
+      return Number((step * mag).toPrecision(6));
+    }
+  }
+  return Number((10 * mag).toPrecision(6));
+}
+
+export function niceBinaryBytesMax(maxVal: number, totalBytes?: number | null): number {
+  const safeTotal =
+    totalBytes !== null && totalBytes !== undefined && Number.isFinite(totalBytes) ? totalBytes : 0;
+  const safeMax = Number.isFinite(maxVal) && maxVal > 0 ? maxVal : 0;
+  if (safeTotal > 0 && (safeMax === 0 || safeMax >= safeTotal * 0.12)) {
+    return Math.max(safeTotal, safeMax);
+  }
+  if (safeMax <= 0) return 1024 ** 2;
+  const padded = safeMax * 1.15;
+  const exp = Math.floor(Math.log(padded) / Math.log(1024));
+  const base = 1024 ** Math.max(0, exp);
+  const norm = padded / base;
+  const steps = [1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 256, 512, 768, 1024];
+  for (const step of steps) {
+    if (norm <= step + 1e-9) {
+      return Math.round(step * base);
+    }
+  }
+  return Math.round(1024 * base);
+}
+
+function finiteOrNull(val: number | null | undefined): number | null {
+  return val !== null && val !== undefined && Number.isFinite(val) ? val : null;
+}
+
+export function buildPlotSeries(points: readonly TelemetrySeriesPoint[]): BuiltPlotSeries {
+  const byTs = new Map<number, TelemetrySeriesPoint>();
+  for (const pt of points) {
+    if (!Number.isFinite(pt.ts)) continue;
+    byTs.set(pt.ts, {
+      ts: pt.ts,
+      primary: pt.primary,
+      secondary: pt.secondary ?? null,
+      total: pt.total ?? null,
+    });
+  }
+
+  const sourcePoints = [...byTs.values()].sort((a, b) => a.ts - b.ts);
+  if (sourcePoints.length === 0) {
+    return {
+      sourcePoints: [],
+      plotPoints: [],
+      minTs: 0,
+      maxTs: 0,
+      gapThresholdSec: Number.POSITIVE_INFINITY,
+    };
+  }
+
+  const positiveDeltas: number[] = [];
+  for (let i = 1; i < sourcePoints.length; i += 1) {
+    const dt = sourcePoints[i]!.ts - sourcePoints[i - 1]!.ts;
+    if (dt > 0) positiveDeltas.push(dt);
+  }
+  positiveDeltas.sort((a, b) => a - b);
+  const medianDt = positiveDeltas.length >= 2 ? positiveDeltas[Math.floor(positiveDeltas.length / 2)]! : 0;
+  const gapThresholdSec = medianDt > 0 ? medianDt * 2.5 : Number.POSITIVE_INFINITY;
+
+  const plotPoints: PlotSeriesDatum[] = [];
+  for (let i = 0; i < sourcePoints.length; i += 1) {
+    const curr = sourcePoints[i]!;
+    if (i > 0) {
+      const prev = sourcePoints[i - 1]!;
+      const dt = curr.ts - prev.ts;
+      if (dt > gapThresholdSec) {
+        plotPoints.push({
+          ts: Math.round((prev.ts + curr.ts) / 2),
+          primary: null,
+          secondary: null,
+          total: null,
+          isGap: true,
+          sourceIndex: null,
+        });
+      }
+    }
+    plotPoints.push({
+      ts: curr.ts,
+      primary: finiteOrNull(curr.primary),
+      secondary: finiteOrNull(curr.secondary),
+      total: finiteOrNull(curr.total),
+      isGap: false,
+      sourceIndex: i,
+    });
+  }
+
+  return {
+    sourcePoints,
+    plotPoints,
+    minTs: sourcePoints[0]!.ts,
+    maxTs: sourcePoints[sourcePoints.length - 1]!.ts,
+    gapThresholdSec,
+  };
+}
+
+export { interpolateSeriesAtTs } from './telemetryInterpolation';
 
 export function computeSeriesStats(values: readonly number[]): SeriesStats | null {
   const n = values.length;

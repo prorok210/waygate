@@ -1,26 +1,96 @@
-import { useState } from 'react';
-import { fn } from 'storybook/test';
+import { useMemo, useState } from 'react';
+import { expect, fn } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
-import type { TimeseriesRange } from '@/api/types';
+import type { MetricPointDTO, TimeseriesRange } from '@/api/types';
 import { MOCK_NODES, STORY_NOW_UNIX } from '@/app/mocks/fixtures';
+import { buildMockTimeseries } from '@/app/mocks/fixturesOps';
+import {
+  aggregateClusterTimeseries,
+  extractOverviewTelemetrySeries,
+  type TelemetryMetricKey,
+} from '../model/telemetrySeries';
 import { OverviewTelemetryCard, type OverviewTelemetryCardProps } from './OverviewTelemetryCard';
 
-const POINTS = Array.from({ length: 18 }, (_, i) => ({
-  ts: STORY_NOW_UNIX - (17 - i) * 180,
-  primary: Number((42 + Math.sin(i * 0.45) * 12).toFixed(1)),
-  secondary: Number((54 + Math.cos(i * 0.35) * 10).toFixed(1)),
-}));
+const CLUSTER_RAW_POINTS = aggregateClusterTimeseries(
+  MOCK_NODES.map((n) => buildMockTimeseries(n.id, '1h').points),
+  '1h',
+);
 
-function OverviewTelemetryCardDemo(args: OverviewTelemetryCardProps) {
-  const [target, setTarget] = useState<'all' | number>('all');
-  const [range, setRange] = useState<TimeseriesRange>('1h');
+const DEFAULT_TABS = [
+  { value: 'throughput', label: 'Throughput' },
+  { value: 'cpu', label: 'CPU %' },
+  { value: 'ram', label: 'RAM' },
+  { value: 'users', label: 'Active Users' },
+];
+
+function buildLowTrafficPoints(): MetricPointDTO[] {
+  return Array.from({ length: 16 }, (_, i) => ({
+    ts: STORY_NOW_UNIX - (15 - i) * 180,
+    cpu_pct: 12 + (i % 5),
+    mem_used_bytes: 512 * 1024 ** 2 + i * 16 * 1024 ** 2,
+    mem_total_bytes: 2 * 1024 ** 3,
+    net_rx_bps: 35_000 + Math.round(Math.sin(i * 0.5) * 15_000),
+    net_tx_bps: 22_000 + Math.round(Math.cos(i * 0.4) * 10_000),
+    disk_used_pct: 24,
+    load1: 0.18,
+    xray_up_ratio: 1,
+    active_users: 3 + (i % 4),
+  }));
+}
+
+function buildHighTrafficPoints(): MetricPointDTO[] {
+  return Array.from({ length: 16 }, (_, i) => ({
+    ts: STORY_NOW_UNIX - (15 - i) * 180,
+    cpu_pct: 64 + Math.sin(i * 0.4) * 12,
+    mem_used_bytes: Math.round((8.4 + Math.sin(i * 0.35) * 1.1) * 1024 ** 3),
+    mem_total_bytes: 12 * 1024 ** 3,
+    net_rx_bps: Math.round((180 + Math.sin(i * 0.5) * 45) * 1_000_000),
+    net_tx_bps: Math.round((140 + Math.cos(i * 0.4) * 32) * 1_000_000),
+    disk_used_pct: 42,
+    load1: 1.85,
+    xray_up_ratio: 1,
+    active_users: 145 + i * 3,
+  }));
+}
+
+function OverviewTelemetryCardDemo(
+  args: OverviewTelemetryCardProps & { rawPoints?: readonly MetricPointDTO[] },
+) {
+  const [target, setTarget] = useState<'all' | number>(args.selectedTarget ?? 'all');
+  const [metric, setMetric] = useState<TelemetryMetricKey>(args.activeMetric ?? 'throughput');
+  const [range, setRange] = useState<TimeseriesRange>(args.range ?? '1h');
+
+  const rawPoints = useMemo(() => {
+    if (args.rawPoints) return args.rawPoints;
+    if (target === 'all') {
+      return aggregateClusterTimeseries(
+        MOCK_NODES.map((n) => buildMockTimeseries(n.id, range).points),
+        range,
+      );
+    }
+    return buildMockTimeseries(target, range).points;
+  }, [args.rawPoints, range, target]);
+
+  const series = useMemo(() => extractOverviewTelemetrySeries(rawPoints, metric), [metric, rawPoints]);
+
+  const labels = useMemo(() => {
+    if (metric === 'throughput') return { primary: 'RX', secondary: 'TX (dashed)' };
+    if (metric === 'cpu') return { primary: 'CPU %', secondary: null };
+    if (metric === 'ram') return { primary: 'RAM', secondary: null };
+    return { primary: 'Active Users', secondary: null };
+  }, [metric]);
+
   return (
     <OverviewTelemetryCard
       {...args}
       selectedTarget={target}
       onSelectTarget={setTarget}
+      activeMetric={metric}
+      onMetricChange={setMetric}
       range={range}
       onRangeChange={setRange}
+      series={series}
+      labels={labels}
     />
   );
 }
@@ -36,34 +106,99 @@ const meta = preview.meta({
     onMetricChange: fn(),
     range: '1h' as TimeseriesRange,
     onRangeChange: fn(),
-    series: {
-      metric: 'throughput' as const,
-      unit: 'Mbps',
-      points: POINTS,
-      hasSecondary: true,
-    },
+    series: extractOverviewTelemetrySeries(CLUSTER_RAW_POINTS, 'throughput'),
     labels: {
-      primary: 'Inbound RX',
-      secondary: 'Outbound TX',
+      primary: 'RX',
+      secondary: 'TX (dashed)',
     },
-    tabs: [
-      { value: 'throughput', label: 'Throughput' },
-      { value: 'cpu', label: 'CPU' },
-      { value: 'ram', label: 'RAM' },
-      { value: 'users', label: 'Active Users' },
-    ],
+    tabs: DEFAULT_TABS,
     loading: false,
     error: null,
     onRetry: fn(),
   },
 });
 
-export const ClusterDefault = meta.story({
+export const ClusterInteractive = meta.story({
   render: (args) => <OverviewTelemetryCardDemo {...args} />,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole('tab', { name: 'RAM' }));
+    const tooltip = canvas.getByTestId('telemetry-chart-tooltip');
+    await expect(tooltip.textContent).toMatch(/GiB|MiB/);
+    await expect(tooltip.textContent).not.toContain('% vs avg');
+
+    await userEvent.click(canvas.getByRole('tab', { name: 'Active Users' }));
+    await expect(canvas.getByTestId('telemetry-chart-tooltip')).toHaveTextContent(/users/);
+  },
+});
+
+export const RamCapacityView = meta.story({
+  args: {
+    activeMetric: 'ram' as const,
+    series: extractOverviewTelemetrySeries(CLUSTER_RAW_POINTS, 'ram'),
+    labels: { primary: 'RAM', secondary: null },
+  },
 });
 
 export const SingleNodeSelected = meta.story({
   args: {
     selectedTarget: 1,
+    series: extractOverviewTelemetrySeries(buildMockTimeseries(1, '1h').points, 'throughput'),
+  },
+});
+
+export const HighTrafficGbps = meta.story({
+  args: {
+    series: extractOverviewTelemetrySeries(buildHighTrafficPoints(), 'throughput'),
+  },
+});
+
+export const LowTrafficKbps = meta.story({
+  args: {
+    series: extractOverviewTelemetrySeries(buildLowTrafficPoints(), 'throughput'),
+  },
+});
+
+export const LoadingState = meta.story({
+  args: {
+    loading: true,
+    series: extractOverviewTelemetrySeries([], 'throughput'),
+  },
+});
+
+export const ErrorState = meta.story({
+  args: {
+    error: 'Unable to aggregate timeseries from 2 unreachable agents.',
+    series: extractOverviewTelemetrySeries([], 'throughput'),
+  },
+});
+
+export const EmptyState = meta.story({
+  args: {
+    series: extractOverviewTelemetrySeries([], 'throughput'),
+  },
+});
+
+export const MobileViewport = meta.story({
+  render: (args) => (
+    <div className="max-w-[358px]">
+      <OverviewTelemetryCardDemo {...args} />
+    </div>
+  ),
+});
+
+export const RussianLocale = meta.story({
+  globals: {
+    locale: 'ru',
+  },
+  args: {
+    activeMetric: 'ram' as const,
+    series: extractOverviewTelemetrySeries(CLUSTER_RAW_POINTS, 'ram'),
+    labels: { primary: 'RAM', secondary: null },
+    tabs: [
+      { value: 'throughput', label: 'Трафик' },
+      { value: 'cpu', label: 'CPU %' },
+      { value: 'ram', label: 'RAM' },
+      { value: 'users', label: 'Активные пользователи' },
+    ],
   },
 });

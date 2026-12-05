@@ -1,4 +1,5 @@
-import type { MetricPointDTO } from '@/api/types';
+import type { MetricPointDTO, TimeseriesRange } from '@/api/types';
+import { formatBytes, formatThroughputBitsPerSec } from '@/common/format';
 
 export type TelemetryMetricKey = 'throughput' | 'cpu' | 'ram' | 'users';
 
@@ -6,15 +7,24 @@ export interface OverviewChartPoint {
   ts: number;
   primary: number;
   secondary?: number | null;
+  total?: number | null;
 }
 
 export interface OverviewChartSeries {
   metric: TelemetryMetricKey;
   unit: string;
   yAxisMax?: number;
+  maxTotalBytes?: number;
   points: OverviewChartPoint[];
   hasSecondary: boolean;
 }
+
+const BUCKET_SECONDS_BY_RANGE: Record<TimeseriesRange, number> = {
+  '1h': 60,
+  '6h': 300,
+  '24h': 900,
+  '7d': 3600,
+};
 
 function safeNonNegative(value: number): number {
   return Number.isFinite(value) && value > 0 ? value : 0;
@@ -25,12 +35,32 @@ function safePercent(value: number): number {
   return Math.max(0, Math.min(100, value));
 }
 
-function computeMemPct(used: number, total: number): number | null {
-  if (!Number.isFinite(used) || !Number.isFinite(total) || total <= 0) {
-    return null;
+function resolveBucketSeconds(rangeOrBucketSec?: TimeseriesRange | number): number {
+  if (typeof rangeOrBucketSec === 'number' && Number.isFinite(rangeOrBucketSec) && rangeOrBucketSec > 0) {
+    return Math.round(rangeOrBucketSec);
   }
-  const raw = (used / total) * 100;
-  return Number.isFinite(raw) ? Math.max(0, Math.min(100, raw)) : null;
+  if (typeof rangeOrBucketSec === 'string' && rangeOrBucketSec in BUCKET_SECONDS_BY_RANGE) {
+    return BUCKET_SECONDS_BY_RANGE[rangeOrBucketSec];
+  }
+  return 60;
+}
+
+interface NodeBucketAcc {
+  ts: number;
+  netRxSum: number;
+  netTxSum: number;
+  memUsedSum: number;
+  memTotalMax: number;
+  activeUsersMax: number;
+  sampleCount: number;
+  cpuSum: number;
+  cpuCount: number;
+  diskSum: number;
+  diskCount: number;
+  load1Sum: number;
+  load1Count: number;
+  xrayUpSum: number;
+  xrayUpCount: number;
 }
 
 interface ClusterBucketAcc {
@@ -50,18 +80,79 @@ interface ClusterBucketAcc {
   xrayUpCount: number;
 }
 
+function bucketSingleNodeSeries(
+  series: readonly MetricPointDTO[],
+  bucketSec: number,
+): Map<number, NodeBucketAcc> {
+  const nodeBuckets = new Map<number, NodeBucketAcc>();
+
+  for (const pt of series) {
+    if (!Number.isFinite(pt.ts)) continue;
+    const bucketTs = Math.floor(pt.ts / bucketSec) * bucketSec;
+    let acc = nodeBuckets.get(bucketTs);
+    if (!acc) {
+      acc = {
+        ts: bucketTs,
+        netRxSum: 0,
+        netTxSum: 0,
+        memUsedSum: 0,
+        memTotalMax: 0,
+        activeUsersMax: 0,
+        sampleCount: 0,
+        cpuSum: 0,
+        cpuCount: 0,
+        diskSum: 0,
+        diskCount: 0,
+        load1Sum: 0,
+        load1Count: 0,
+        xrayUpSum: 0,
+        xrayUpCount: 0,
+      };
+      nodeBuckets.set(bucketTs, acc);
+    }
+
+    acc.sampleCount += 1;
+    acc.netRxSum += safeNonNegative(pt.net_rx_bps);
+    acc.netTxSum += safeNonNegative(pt.net_tx_bps);
+    acc.memUsedSum += safeNonNegative(pt.mem_used_bytes);
+    acc.memTotalMax = Math.max(acc.memTotalMax, safeNonNegative(pt.mem_total_bytes));
+    acc.activeUsersMax = Math.max(acc.activeUsersMax, safeNonNegative(pt.active_users));
+
+    if (Number.isFinite(pt.cpu_pct)) {
+      acc.cpuSum += safePercent(pt.cpu_pct);
+      acc.cpuCount += 1;
+    }
+    if (Number.isFinite(pt.disk_used_pct)) {
+      acc.diskSum += safePercent(pt.disk_used_pct);
+      acc.diskCount += 1;
+    }
+    if (Number.isFinite(pt.load1)) {
+      acc.load1Sum += safeNonNegative(pt.load1);
+      acc.load1Count += 1;
+    }
+    if (Number.isFinite(pt.xray_up_ratio)) {
+      acc.xrayUpSum += Math.max(0, Math.min(1, pt.xray_up_ratio));
+      acc.xrayUpCount += 1;
+    }
+  }
+
+  return nodeBuckets;
+}
+
 export function aggregateClusterTimeseries(
   perNodeSeries: readonly (readonly MetricPointDTO[])[],
+  rangeOrBucketSec?: TimeseriesRange | number,
 ): MetricPointDTO[] {
+  const bucketSec = resolveBucketSeconds(rangeOrBucketSec);
   const buckets = new Map<number, ClusterBucketAcc>();
 
   for (const series of perNodeSeries) {
-    for (const pt of series) {
-      if (!Number.isFinite(pt.ts)) continue;
-      let acc = buckets.get(pt.ts);
+    const nodeBuckets = bucketSingleNodeSeries(series, bucketSec);
+    for (const nodeAcc of nodeBuckets.values()) {
+      let acc = buckets.get(nodeAcc.ts);
       if (!acc) {
         acc = {
-          ts: pt.ts,
+          ts: nodeAcc.ts,
           netRxBps: 0,
           netTxBps: 0,
           activeUsers: 0,
@@ -76,29 +167,30 @@ export function aggregateClusterTimeseries(
           xrayUpSum: 0,
           xrayUpCount: 0,
         };
-        buckets.set(pt.ts, acc);
+        buckets.set(nodeAcc.ts, acc);
       }
 
-      acc.netRxBps += safeNonNegative(pt.net_rx_bps);
-      acc.netTxBps += safeNonNegative(pt.net_tx_bps);
-      acc.activeUsers += safeNonNegative(pt.active_users);
-      acc.memUsedBytes += safeNonNegative(pt.mem_used_bytes);
-      acc.memTotalBytes += safeNonNegative(pt.mem_total_bytes);
+      const n = nodeAcc.sampleCount;
+      acc.netRxBps += nodeAcc.netRxSum / n;
+      acc.netTxBps += nodeAcc.netTxSum / n;
+      acc.memUsedBytes += nodeAcc.memUsedSum / n;
+      acc.memTotalBytes += nodeAcc.memTotalMax;
+      acc.activeUsers += nodeAcc.activeUsersMax;
 
-      if (Number.isFinite(pt.cpu_pct)) {
-        acc.cpuSum += safePercent(pt.cpu_pct);
+      if (nodeAcc.cpuCount > 0) {
+        acc.cpuSum += nodeAcc.cpuSum / nodeAcc.cpuCount;
         acc.cpuCount += 1;
       }
-      if (Number.isFinite(pt.disk_used_pct)) {
-        acc.diskSum += safePercent(pt.disk_used_pct);
+      if (nodeAcc.diskCount > 0) {
+        acc.diskSum += nodeAcc.diskSum / nodeAcc.diskCount;
         acc.diskCount += 1;
       }
-      if (Number.isFinite(pt.load1)) {
-        acc.load1Sum += safeNonNegative(pt.load1);
+      if (nodeAcc.load1Count > 0) {
+        acc.load1Sum += nodeAcc.load1Sum / nodeAcc.load1Count;
         acc.load1Count += 1;
       }
-      if (Number.isFinite(pt.xray_up_ratio)) {
-        acc.xrayUpSum += Math.max(0, Math.min(1, pt.xray_up_ratio));
+      if (nodeAcc.xrayUpCount > 0) {
+        acc.xrayUpSum += nodeAcc.xrayUpSum / nodeAcc.xrayUpCount;
         acc.xrayUpCount += 1;
       }
     }
@@ -124,29 +216,32 @@ export function extractOverviewTelemetrySeries(
   rawPoints: readonly MetricPointDTO[],
   metric: TelemetryMetricKey,
 ): OverviewChartSeries {
+  const sorted = [...rawPoints].filter((pt) => Number.isFinite(pt.ts)).sort((a, b) => a.ts - b.ts);
   const points: OverviewChartPoint[] = [];
   let hasSecondary = false;
+  let maxTotalBytes = 0;
 
-  for (const pt of rawPoints) {
-    if (!Number.isFinite(pt.ts)) continue;
-
+  for (const pt of sorted) {
     if (metric === 'throughput') {
-      const rxMbps = (safeNonNegative(pt.net_rx_bps) * 8) / 1_000_000;
-      const txMbps = (safeNonNegative(pt.net_tx_bps) * 8) / 1_000_000;
-      points.push({ ts: pt.ts, primary: rxMbps, secondary: txMbps });
+      const rxBps = safeNonNegative(pt.net_rx_bps) * 8;
+      const txBps = safeNonNegative(pt.net_tx_bps) * 8;
+      points.push({ ts: pt.ts, primary: rxBps, secondary: txBps });
       hasSecondary = true;
     } else if (metric === 'cpu') {
       const cpu = safePercent(pt.cpu_pct);
-      const memPct = computeMemPct(pt.mem_used_bytes, pt.mem_total_bytes);
-      if (memPct !== null) {
-        hasSecondary = true;
-      }
-      points.push({ ts: pt.ts, primary: cpu, secondary: memPct ?? 0 });
+      points.push({ ts: pt.ts, primary: cpu, secondary: null });
     } else if (metric === 'ram') {
-      const memPct = computeMemPct(pt.mem_used_bytes, pt.mem_total_bytes) ?? 0;
-      const diskPct = safePercent(pt.disk_used_pct);
-      points.push({ ts: pt.ts, primary: memPct, secondary: diskPct });
-      hasSecondary = true;
+      const usedBytes = safeNonNegative(pt.mem_used_bytes);
+      const totalBytes = safeNonNegative(pt.mem_total_bytes);
+      if (totalBytes > maxTotalBytes) {
+        maxTotalBytes = totalBytes;
+      }
+      points.push({
+        ts: pt.ts,
+        primary: usedBytes,
+        secondary: null,
+        total: totalBytes > 0 ? totalBytes : null,
+      });
     } else {
       const users = safeNonNegative(pt.active_users);
       points.push({ ts: pt.ts, primary: users, secondary: null });
@@ -154,10 +249,19 @@ export function extractOverviewTelemetrySeries(
   }
 
   if (metric === 'throughput') {
-    return { metric, unit: 'Mbps', points, hasSecondary };
+    return { metric, unit: 'bps', points, hasSecondary };
   }
-  if (metric === 'cpu' || metric === 'ram') {
-    return { metric, unit: '%', yAxisMax: 100, points, hasSecondary };
+  if (metric === 'cpu') {
+    return { metric, unit: '%', yAxisMax: 100, points, hasSecondary: false };
+  }
+  if (metric === 'ram') {
+    return {
+      metric,
+      unit: 'bytes',
+      maxTotalBytes: maxTotalBytes > 0 ? maxTotalBytes : undefined,
+      points,
+      hasSecondary: false,
+    };
   }
   return { metric, unit: 'users', points, hasSecondary: false };
 }
@@ -167,8 +271,9 @@ export function formatOverviewMetricValue(
   metric: TelemetryMetricKey,
   usersUnit = 'users',
 ): string {
-  const safe = Number.isFinite(value) ? value : 0;
-  if (metric === 'throughput') return `${safe.toFixed(1)} Mbps`;
-  if (metric === 'cpu' || metric === 'ram') return `${safe.toFixed(1)}%`;
+  const safe = Number.isFinite(value) ? Math.max(0, value) : 0;
+  if (metric === 'throughput') return formatThroughputBitsPerSec(safe);
+  if (metric === 'cpu') return `${safe.toFixed(1)}%`;
+  if (metric === 'ram') return formatBytes(safe);
   return `${Math.round(safe)} ${usersUnit}`;
 }

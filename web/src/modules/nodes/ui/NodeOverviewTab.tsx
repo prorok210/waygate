@@ -1,7 +1,23 @@
 import { useMemo } from 'react';
 import type { MetricPointDTO, NodeDetailDTO, TimeseriesRange } from '@/api/types';
-import { formatBps, formatBytes } from '@/common/format';
-import { Button, InsetMiniTile, TelemetryChart } from '@/common/ui';
+import {
+  formatBitsPerSec,
+  formatBps,
+  formatBytes,
+  formatBytesAxisTick,
+  formatBytesParts,
+  formatSignedUnitDelta,
+  formatThroughputAxisTick,
+  formatThroughputBitsPerSec,
+} from '@/common/format';
+import {
+  Button,
+  InsetMiniTile,
+  TelemetryChart,
+  niceBinaryBytesMax,
+  niceDecimalMax,
+  niceIntegerMax,
+} from '@/common/ui';
 import { useI18n, useTelemetryChartLabels } from '@/i18n';
 import { buildNodeTelemetrySeries, classifyDiskUsage } from '../model/nodeTelemetry';
 import { getNodeAgentStatus, getNodeCoreStatus, isNodeCoreConfigured } from '../model/nodeValidation';
@@ -54,7 +70,59 @@ export function NodeOverviewTab({
     Number.isFinite(latest_metrics?.net_tx_bps);
   const netRxBps = hasNetworkMetrics ? Math.max(0, latest_metrics!.net_rx_bps) : 0;
   const netTxBps = hasNetworkMetrics ? Math.max(0, latest_metrics!.net_tx_bps) : 0;
-  const networkTotalMbps = hasNetworkMetrics ? ((netRxBps + netTxBps) * 8) / 1_000_000 : null;
+  const netTotalBitsPerSec = hasNetworkMetrics ? (netRxBps + netTxBps) * 8 : null;
+  const netTotalParts = netTotalBitsPerSec !== null ? formatBitsPerSec(netTotalBitsPerSec) : null;
+
+  const memParts = latest_metrics ? formatBytesParts(Math.max(0, latest_metrics.mem_used_bytes)) : null;
+  const memTotalFormatted =
+    latest_metrics && Number.isFinite(latest_metrics.mem_total_bytes) && latest_metrics.mem_total_bytes > 0
+      ? formatBytes(latest_metrics.mem_total_bytes)
+      : null;
+
+  const chartScale = useMemo(() => {
+    let maxMemUsed = 0;
+    let maxMemTotal = latest_metrics?.mem_total_bytes ?? 0;
+    for (const p of series.memory) {
+      if (p.primary > maxMemUsed) maxMemUsed = p.primary;
+      if (p.total && p.total > maxMemTotal) maxMemTotal = p.total;
+    }
+    const memYMax = niceBinaryBytesMax(maxMemUsed, maxMemTotal);
+
+    let maxNet = 0;
+    let netTotalSum = 0;
+    for (const p of series.network) {
+      if (p.primary > maxNet) maxNet = p.primary;
+      if (p.secondary && p.secondary > maxNet) maxNet = p.secondary;
+      netTotalSum += p.primary + (p.secondary ?? 0);
+    }
+    const netYMax = niceDecimalMax(maxNet);
+    const netTotalAvg = series.network.length > 0 ? netTotalSum / series.network.length : null;
+
+    let maxUsers = 0;
+    for (const p of series.activeUsers) {
+      if (p.primary > maxUsers) maxUsers = p.primary;
+    }
+    const usersYMax = niceIntegerMax(maxUsers);
+
+    let maxLoad1 = 0;
+    for (const p of series.load1) {
+      if (p.primary > maxLoad1) maxLoad1 = p.primary;
+    }
+    const load1YMax = niceDecimalMax(maxLoad1);
+
+    return { memYMax, netYMax, netTotalAvg, usersYMax, load1YMax };
+  }, [latest_metrics?.mem_total_bytes, series]);
+
+  const netHeadlineDelta =
+    netTotalBitsPerSec !== null && chartScale.netTotalAvg !== null
+      ? {
+          value: netTotalBitsPerSec - chartScale.netTotalAvg,
+          formatted: formatSignedUnitDelta(
+            netTotalBitsPerSec - chartScale.netTotalAvg,
+            formatThroughputBitsPerSec,
+          ),
+        }
+      : null;
 
   const diskSecondary =
     diskSummary.level === 'critical'
@@ -201,6 +269,7 @@ export function NodeOverviewTab({
             headlineValue={latest_metrics ? latest_metrics.cpu_pct.toFixed(1) : undefined}
             headlineUnit={latest_metrics ? '%' : undefined}
             formatValue={(v) => `${v.toFixed(1)}%`}
+            formatAxisTick={(v) => (v === 0 ? '0' : `${Math.round(v)}%`)}
             loading={loading}
             error={error}
             onRetry={onRetry}
@@ -208,8 +277,8 @@ export function NodeOverviewTab({
           <TelemetryChart
             title={t('nodes.overview.memoryTitle')}
             headingLevel="h3"
-            unit="%"
-            yAxisMax={100}
+            unit="bytes"
+            yAxisMax={chartScale.memYMax}
             points={series.memory}
             range={range}
             onRangeChange={onRangeChange}
@@ -218,9 +287,17 @@ export function NodeOverviewTab({
             averageLabel={avgLabel}
             labels={chartLabels}
             tableToggleLabels={tableToggleLabels}
-            headlineValue={memPct !== null ? memPct.toFixed(1) : undefined}
-            headlineUnit={memPct !== null ? '%' : undefined}
-            formatValue={(v) => `${v.toFixed(1)}%`}
+            headlineValue={memParts?.value}
+            headlineUnit={
+              memParts
+                ? memTotalFormatted
+                  ? `${memParts.unit} / ${memTotalFormatted}`
+                  : memParts.unit
+                : undefined
+            }
+            formatValue={formatBytes}
+            formatTotal={formatBytes}
+            formatAxisTick={(v) => formatBytesAxisTick(v, chartScale.memYMax)}
             loading={loading}
             error={error}
             onRetry={onRetry}
@@ -228,7 +305,8 @@ export function NodeOverviewTab({
           <TelemetryChart
             title={t('nodes.overview.networkTitle')}
             headingLevel="h3"
-            unit="Mbps"
+            unit="bps"
+            yAxisMax={chartScale.netYMax}
             points={series.network}
             range={range}
             onRangeChange={onRangeChange}
@@ -239,9 +317,11 @@ export function NodeOverviewTab({
             averageLabel={avgLabel}
             labels={chartLabels}
             tableToggleLabels={tableToggleLabels}
-            headlineValue={networkTotalMbps !== null ? networkTotalMbps.toFixed(2) : undefined}
-            headlineUnit={networkTotalMbps !== null ? 'Mbps' : undefined}
-            formatValue={(v) => `${v.toFixed(2)} Mbps`}
+            headlineValue={netTotalParts?.value}
+            headlineUnit={netTotalParts?.unit}
+            headlineDelta={netHeadlineDelta}
+            formatValue={formatThroughputBitsPerSec}
+            formatAxisTick={(v) => formatThroughputAxisTick(v, chartScale.netYMax)}
             loading={loading}
             error={error}
             onRetry={onRetry}
@@ -262,6 +342,7 @@ export function NodeOverviewTab({
             headlineValue={latest_metrics ? latest_metrics.disk_used_pct.toFixed(1) : undefined}
             headlineUnit={latest_metrics ? '%' : undefined}
             formatValue={(v) => `${v.toFixed(1)}%`}
+            formatAxisTick={(v) => (v === 0 ? '0' : `${Math.round(v)}%`)}
             loading={loading}
             error={error}
             onRetry={onRetry}
@@ -271,6 +352,7 @@ export function NodeOverviewTab({
               title={t('nodes.overview.activeUsersChartTitle')}
               headingLevel="h3"
               unit={usersUnit}
+              yAxisMax={chartScale.usersYMax}
               points={series.activeUsers}
               range={range}
               onRangeChange={onRangeChange}
@@ -281,8 +363,8 @@ export function NodeOverviewTab({
               tableToggleLabels={tableToggleLabels}
               headlineValue={latest_metrics ? String(latest_metrics.active_users) : undefined}
               headlineUnit={latest_metrics ? usersUnit : undefined}
-              formatValue={(v) => `${Math.round(v)}`}
-              formatAxisTick={(v) => String(Math.round(v))}
+              formatValue={(v) => `${Math.round(v)} ${usersUnit}`}
+              formatAxisTick={(v) => (v === 0 ? '0' : `${Math.round(v)} ${usersUnit}`)}
               loading={loading}
               error={error}
               onRetry={onRetry}
@@ -293,6 +375,7 @@ export function NodeOverviewTab({
               title={t('nodes.overview.load1ChartTitle')}
               headingLevel="h3"
               unit="load1"
+              yAxisMax={chartScale.load1YMax}
               points={series.load1}
               range={range}
               onRangeChange={onRangeChange}
@@ -303,8 +386,8 @@ export function NodeOverviewTab({
               tableToggleLabels={tableToggleLabels}
               headlineValue={latest_metrics ? latest_metrics.load1.toFixed(2) : undefined}
               headlineUnit={latest_metrics ? 'load1' : undefined}
-              formatValue={(v) => v.toFixed(2)}
-              formatAxisTick={(v) => v.toFixed(2)}
+              formatValue={(v) => `${v.toFixed(2)} load1`}
+              formatAxisTick={(v) => (v === 0 ? '0' : `${v.toFixed(2)} load1`)}
               loading={loading}
               error={error}
               onRetry={onRetry}

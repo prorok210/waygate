@@ -113,9 +113,110 @@ describe('TelemetryChart & telemetryMath', () => {
     expect(telemetryTable.parentElement).toHaveAttribute('tabindex', '0');
     expect(screen.getByRole('columnheader', { name: 'vs Window avg' })).toBeInTheDocument();
     expect(screen.getByText('162.0 Mbps')).toBeInTheDocument();
+    // Delta column renders real unit differences instead of %
+    expect(screen.getByText('+48.0 Mbps')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Chart View' }));
     expect(screen.getByRole('img')).toBeInTheDocument();
+  });
+
+  it('tracks pointer continuously across intermediate timestamps without jumping the readout card', () => {
+    const smoothPoints: TelemetrySeriesPoint[] = [
+      { ts: 1733072400, primary: 100, secondary: 50, total: 4096 },
+      { ts: 1733072700, primary: 200, secondary: 100, total: 4096 },
+      { ts: 1733073000, primary: 140, secondary: 80, total: 4096 },
+    ];
+
+    const { container } = render(
+      <TestMemoryRouter>
+        <TelemetryChart
+          title="Smooth Scrubbing"
+          points={smoothPoints}
+          range="1h"
+          primaryLabel="RX"
+          secondaryLabel="TX"
+          formatValue={(v) => `${v.toFixed(0)} Mbps`}
+          formatTotal={(t) => `${t} MiB`}
+        />
+      </TestMemoryRouter>,
+    );
+
+    const tooltip = screen.getByTestId('telemetry-chart-tooltip');
+    // Peak initially active in stable readout slot with unit delta (never % vs avg) and total capacity
+    expect(tooltip).toHaveTextContent('17:05 UTC · Peak');
+    expect(tooltip).toHaveTextContent('200 Mbps');
+    expect(tooltip).toHaveTextContent('/ 4096 MiB');
+    expect(tooltip).not.toHaveTextContent('% vs avg');
+
+    const plotHost = screen.getByTestId('telemetry-plot-surface');
+    vi.spyOn(plotHost, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 640,
+      bottom: 220,
+      width: 640,
+      height: 220,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    // Plot area with default yAxisWidth=48, margin.right=16 => plotLeft=48, plotWidth=576.
+    // Pointer at 25% of plot width (48 + 0.25 * 576 = 192) => halfway between 17:00 and 17:05 (17:02:30 -> 17:02 UTC)
+    fireEvent.pointerMove(plotHost, { clientX: 192, clientY: 110 });
+    expect(screen.getByTestId('telemetry-chart-tooltip')).toBe(tooltip);
+    expect(tooltip).toHaveTextContent('17:02 UTC');
+    const matchMid = tooltip.textContent?.match(/(\d+) Mbps/);
+    expect(matchMid).not.toBeNull();
+    const interpolatedVal = Number(matchMid![1]);
+    expect(interpolatedVal).toBeGreaterThan(100);
+    expect(interpolatedVal).toBeLessThan(200);
+
+    // Leaving pointer restores peak readout smoothly in the exact same DOM node
+    fireEvent.pointerLeave(plotHost);
+    expect(screen.getByTestId('telemetry-chart-tooltip')).toBe(tooltip);
+    expect(tooltip).toHaveTextContent('17:05 UTC · Peak');
+    expect(container.querySelectorAll('[data-testid="telemetry-chart-tooltip"]')).toHaveLength(1);
+  });
+
+  it('breaks the curve at data gaps and displays No sample when scrubbing inside a gap', () => {
+    const gappedPoints: TelemetrySeriesPoint[] = [
+      { ts: 1733072400, primary: 20 },
+      { ts: 1733072460, primary: 30 },
+      { ts: 1733072520, primary: 40 },
+      { ts: 1733073120, primary: 50 },
+      { ts: 1733073180, primary: 60 },
+    ];
+
+    render(
+      <TestMemoryRouter>
+        <TelemetryChart
+          title="Gapped Series"
+          points={gappedPoints}
+          range="1h"
+          primaryLabel="CPU"
+          unit="%"
+          formatValue={(v) => `${v.toFixed(1)}%`}
+        />
+      </TestMemoryRouter>,
+    );
+
+    const plotHost = screen.getByTestId('telemetry-plot-surface');
+    vi.spyOn(plotHost, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 640,
+      bottom: 220,
+      width: 640,
+      height: 220,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    // Midpoint of [1733072400 .. 1733073180] is 1733072790, inside the missing gap
+    fireEvent.pointerMove(plotHost, { clientX: 48 + 576 * 0.5, clientY: 110 });
+    expect(screen.getByTestId('telemetry-chart-tooltip')).toHaveTextContent('No sample');
   });
 
   it('handles sparse/NaN series cleanly without NaN SVG attributes and aligns secondary points by index', () => {
