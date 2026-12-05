@@ -67,6 +67,7 @@ export function ChainProbeTable({
         detailFailed: t('chains.probeDetailFailed'),
         detailGatewayFailed: t('chains.probeDetailGatewayFailed'),
         egressGatewayFallback: t('chains.fieldEgressGateway'),
+        privateOverlay: t('chains.transitPrivateShort'),
       }),
     [chain, probeResult, nodesById, gatewaysById, t],
   );

@@ -7,6 +7,7 @@ import { useI18n } from '@/i18n';
 import {
   type InlineProbeState,
   computeTotalProbeRtt,
+  formatTransitFamilyLabel,
   isProbeHopDegraded,
   isProbeResultDegraded,
   resolveHopProbeState,
@@ -90,7 +91,7 @@ export function ChainInlineEdge({
       className={cn('inline-flex items-center gap-1.5', className)}
     >
       <Pill size="sm" translate="no" className="mono border-line-hairline bg-capsule text-fg-secondary">
-        {hopProbe?.transit_family ?? transitFamily}
+        {formatTransitFamilyLabel(hopProbe?.transit_family ?? transitFamily, t('chains.transitPrivateShort'))}
       </Pill>
 
       <svg className="h-3.5 w-14 shrink-0" viewBox="0 0 64 14" aria-hidden="true">

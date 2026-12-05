@@ -131,7 +131,7 @@ describe('TransitPatchbay & ChainInlineProbe', () => {
 
     const pill1 = screen.getByTestId('patchbay-ping-pill-1');
     expect(pill1.className).toContain('bg-capsule');
-    expect(pill1.textContent).toContain('wg0 · 4 ms ✓');
+    expect(pill1.textContent).toContain('Private · 4 ms ✓');
     expect(pill1).toHaveAttribute('data-probe-state', 'skipped');
 
     const pill2 = screen.getByTestId('patchbay-ping-pill-2');
@@ -244,7 +244,7 @@ describe('TransitPatchbay & ChainInlineProbe', () => {
     );
 
     expect(screen.getByTestId('patchbay-ping-pill-1')).toHaveAttribute('data-probe-state', 'degraded');
-    expect(screen.getByTestId('patchbay-ping-pill-1')).toHaveTextContent('wg0 · 310 ms ⚠');
+    expect(screen.getByTestId('patchbay-ping-pill-1')).toHaveTextContent('Private · 310 ms ⚠');
     expect(screen.getByTestId('patchbay-ping-pill-2')).toHaveAttribute('data-probe-state', 'fail');
     expect(screen.getByTestId('patchbay-ping-pill-3')).toHaveAttribute('data-probe-state', 'skipped');
 

@@ -109,6 +109,7 @@ export function ChainCanvas({
       failedShort: t('chains.probeFailedShort'),
       directOk: t('chains.edgeDirectOk'),
       dropLabel: t('chains.edgeDropLabel'),
+      privateOverlay: t('chains.transitPrivateShort'),
     }),
     [t],
   );

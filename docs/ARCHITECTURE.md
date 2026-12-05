@@ -14,8 +14,8 @@ Waygate ships as **two static Linux binaries** (`CGO_ENABLED=0`, `amd64` and `ar
      - **Admin/UI HTTP (`admin_listen`, default `127.0.0.1:8090`):** REST API `/api/v1/*` + bundled TypeScript SPA (`web/dist`); accepts explicit `:port`, `0.0.0.0:port`, `[::]:port`, or any valid literal private/public IP;
      - **Subscription HTTP (`sub_listen`, default `127.0.0.1:8091`):** strictly read-only subscription delivery under a configurable `sub_prefix` (can sit behind a reverse proxy / SNI multiplexer on `:443`, or bind any valid literal IP/wildcard distinct from `admin_listen`);
      - **Agent Reverse-Tunnel TLS (`agent_tunnel_listen`, optional, e.g. `0.0.0.0:9443` or `127.0.0.1:9443`):** isolated TLS 1.3 listener accepting outbound `waygate-agent` reverse tunnels (`ALPN "waygate-tunnel-v1"` direct mTLS + `yamux`, or `GET /agent/tunnel` WebSocket `wss://` with end-to-end inner mTLS 1.3 + `yamux` for L7 reverse proxy / CDN compatibility) and rate-limited one-time node enrollment (`POST /agent/enroll`), with `agent_tunnel_public_url` (`tls://...` or `wss://...`) rendered into one-command join instructions;
-   - hybrid agent client factory (`internal/sync`): routes `connection_mode = "reverse"` nodes over the in-memory `tunnel.Registry` (`yamux` streams) and legacy `connection_mode = "direct"` nodes over direct mTLS (`wg0`, loopback, public IP, or DNS hostname) simultaneously in mixed clusters;
-   - Xray configuration compiler for universal nodes and multi-hop chains (`1..16` hops over `ipv4` / `ipv6` / `wg0`, `sni_mux`, `self_steal`, and `external` SNI);
+   - hybrid agent client factory (`internal/sync`): routes `connection_mode = "reverse"` nodes over the in-memory `tunnel.Registry` (`yamux` streams) and legacy `connection_mode = "direct"` nodes over direct mTLS (private/overlay IP, loopback, public IP, or DNS hostname) simultaneously in mixed clusters;
+   - Xray configuration compiler for universal nodes and multi-hop chains (`1..16` hops over `ipv4` / `ipv6` / Private & Overlay via `wg0`, `sni_mux`, `self_steal`, and `external` SNI);
    - system/traffic metrics scheduler + threshold alert engine -> Telegram bot;
    - external gateway manager (`external_gateways`): URI/WireGuard parser, isolated probe via agent, and Xray outbound synthesis for chains;
    - IP and provider manager (IPv4/IPv6 health monitoring + resumable IP rotation + built-in `vm`/`dns` adapters and external JSON-over-stdio plugins from `providers_dir`; see [`docs/PROVIDER_PLUGINS.md`](PROVIDER_PLUGINS.md) and [`cmd/waygate-provider-example`](../cmd/waygate-provider-example/main.go)).
@@ -44,7 +44,7 @@ Waygate ships as **two static Linux binaries** (`CGO_ENABLED=0`, `amd64` and `ar
   Xray VLESS+(XHTTP|Vision)+REALITY      ├─ SNI=sub.example.com ──► reverse proxy ──► waygated sub (127.0.0.1:8091)
   (fallback -> cover HTTPS)              ├─ SNI=node.example.com ─► Xray direct (127.0.0.1:8443, acceptProxyProtocol)
         │                                └─ unknown/empty SNI ────► reject (ssl_reject_handshake)
-        │ 1..16 hops: VLESS+(XHTTP|Vision)+REALITY (ipv4/ipv6) | VLESS+XHTTP (wg0)
+        │ 1..16 hops: VLESS+(XHTTP|Vision)+REALITY (ipv4/ipv6) | VLESS+XHTTP (private/overlay)
         └──────────────────────────────► [next hop / egress node]
                                               ├─ direct (freedom)
                                               ├─ gateway (external_gateways)
@@ -52,9 +52,9 @@ Waygate ships as **two static Linux binaries** (`CGO_ENABLED=0`, `amd64` and `ar
 
   Management plane (mTLS / HTTP):
   waygated ◄── reverse tunnel (outbound TLS 1.3 / WSS + inner mTLS + yamux, 0 inbound ports) ◄── waygate-agent (mode=reverse)
-  waygated ◄── direct mTLS (:9223, wg0 / IP / DNS, legacy/mixed) ──────────────────────────────► waygate-agent (mode=listen)
+  waygated ◄── direct mTLS (:9223, private/overlay IP / public IP / DNS, legacy/mixed) ───────► waygate-agent (mode=listen)
   waygate-agent ◄── gRPC (127.0.0.1:10085, loopback only) ──► xray
-  Operator ◄── SSH tunnel / wg0 / reverse proxy ──► waygated Admin UI (default 127.0.0.1:8090)
+  Operator ◄── SSH tunnel / VPN overlay / reverse proxy ──► waygated Admin UI (default 127.0.0.1:8090)
 ```
 
 ---
@@ -147,14 +147,14 @@ Graph compilation for universal nodes and chains is detailed in [`docs/CHAINS_AR
 - **Client & inter-node transports (`client_transport`, `transit_transport`):**
   - `xhttp` (default): `VLESS + XHTTP (mode: stream-one, path: /xhttp, xPaddingBytes: 100-1000) + REALITY`.
   - `vision`: `VLESS + TCP + xtls-rprx-vision + REALITY`.
-  - Public REALITY transit (`transit_family` = `ipv4` | `ipv6`) uses the destination node's `transit_transport` (`xhttp` or `vision`); WireGuard transit (`wg0`, `transit-wg` with `security: "none"`) always uses `VLESS + XHTTP` without `flow`.
+  - Public REALITY transit (`transit_family` = `ipv4` | `ipv6`) uses the destination node's `transit_transport` (`xhttp` or `vision`); Private / Overlay transit (API/DB value `wg0`, `transit-wg` with `security: "none"`, supporting WireGuard, AmneziaWG, Tailscale, ZeroTier, cloud VPC, or any RFC 1918 / CGNAT / ULA IP without binding to an interface name) always uses `VLESS + XHTTP` without `flow`.
 - **Multi-hop chains (`1..16` hops, `internal/xray/chains.go`):**
   - Each transit/egress managed hop (`hop_order > 0`) authenticates the preceding hop via a unique `transit_uuid` (tags `transit-c<chainID>-h<hop_order>`), not per-user UUIDs; traffic accounting happens strictly on the entry hop (`hop_order = 0`, email `<xray_email>#c<chainID>`) with zero double-counting.
   - Cluster reconciliation pushes configs in reverse topological order (downstream hops before upstream hops).
   - Fail-closed routing without `geoip.dat`: explicit blocking of local domains (`blockedPrivateDomains`) and private/reserved IPv4/IPv6 CIDRs (`blockedPrivateCIDRs`) -> `block`, `bittorrent -> block`, chain rules (`direct` / `gateway` / `blackhole`), and catch-all `tcp,udp -> block`.
 - **Unified port `443` & published address:**
   - Entry with `entry_port = 0` publishes client port `443` (under `exit_sni_mux: true` listens on `127.0.0.1:8443` / `::1:8443` with `sockopt.acceptProxyProtocol: true`; otherwise binds `:443` directly); `entry_port > 0` binds a dedicated port.
-  - Subscription address prefers `public_domain` when set, falls back to `public_ipv4`, and publishes `public_ipv6` only when `publish_ipv6 = 1` (allowing IPv6-only transit). `wg_ip` is used solely for `wg0` transit.
+  - Subscription address prefers `public_domain` when set, falls back to `public_ipv4`, and publishes `public_ipv6` only when `publish_ipv6 = 1` (allowing IPv6-only transit). `wg_ip` (Private / Overlay IP) is used solely for private/overlay transit (`transit_family: "wg0"`).
 - **Per-host SNI modes:**
   - `self_steal` (default): `dest = 127.0.0.1:<cover_tls_port>`.
   - `external` (optional): `dest = <reality_dest>` (strict validation rejects loopback, RFC 1918, ULA, CGNAT, NAT64 `64:ff9b::/96`, and cluster IPs).

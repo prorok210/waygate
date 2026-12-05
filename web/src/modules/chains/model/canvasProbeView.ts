@@ -3,6 +3,7 @@ import type { ChainHopDraft } from './chainDraft';
 import {
   findInterHopProbe,
   formatHopProbeFamily,
+  formatTransitFamilyLabel,
   type InlineProbeState,
   resolveEgressProbeState,
   resolveHopProbeState,
@@ -54,6 +55,7 @@ export interface CanvasEdgeLabels {
   failedShort: string;
   directOk: string;
   dropLabel: string;
+  privateOverlay: string;
 }
 
 const EDGE_STYLE_BY_STATE: Record<InlineProbeState, { stroke: string; dashed: boolean; pillClass: string }> =
@@ -173,7 +175,8 @@ export function resolveCanvasEdgeView(params: {
     });
   }
 
-  const family = hops[edgeIndex]?.transitFamily ?? 'ipv4';
+  const rawFamily = hops[edgeIndex]?.transitFamily ?? 'ipv4';
+  const family = formatTransitFamilyLabel(rawFamily, labels.privateOverlay);
   const hopOrder = edgeIndex - 1;
   const hopProbe: ChainHopProbeResultDTO | undefined = findInterHopProbe(probeResult, edgeIndex);
   const hopState = resolveHopProbeState(probing, hopProbe);
@@ -198,7 +201,7 @@ export function resolveCanvasEdgeView(params: {
     return makeEdgeView(edgeIndex, 'skipped-wg0', attr, labels.skippedRelay);
   }
   if (hopState === 'degraded') {
-    const famLabel = formatHopProbeFamily(family, hopProbe);
+    const famLabel = formatHopProbeFamily(rawFamily, hopProbe, labels.privateOverlay);
     return makeEdgeView(edgeIndex, 'degraded', attr, `${famLabel} · ${hopProbe.rtt_ms} ms ⚠`, {
       errorText: hopProbe.error || null,
     });
