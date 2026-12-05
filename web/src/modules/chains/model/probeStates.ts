@@ -1,5 +1,6 @@
 import type { ChainDTO, ChainHopProbeResultDTO, ChainProbeResultDTO, GatewayDTO, NodeDTO } from '@/api/types';
 import { getNodeCoreType } from './chainDraft';
+import { DEFAULT_PUBLIC_PORT, resolveHopDisplayPort } from './chainEntryPort';
 import { resolveTerminatingHopIdx } from './graphValidation';
 
 export const CHAIN_HIGH_LATENCY_MS = 250;
@@ -215,7 +216,11 @@ export function buildProbeRows(
     const singleHop = sortedHops[0];
     const node = singleHop && singleHop.node_id !== null ? nodesById.get(singleHop.node_id) : undefined;
     const host = node ? node.public_ipv4 || node.public_ipv6 || '—' : '—';
-    const port = chain.entry_port > 0 ? chain.entry_port : node?.direct_port || 443;
+    const port = node
+      ? resolveHopDisplayPort({ node, hopIndex: 0, entryPort: chain.entry_port }).port
+      : chain.entry_port > 0
+        ? chain.entry_port
+        : DEFAULT_PUBLIC_PORT;
     items.push({
       id: 'hop-single-0',
       hopLabel: 'Hop 0',

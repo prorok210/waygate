@@ -1,8 +1,6 @@
 import type { NodeDTO } from '@/api/types';
 import type { ChainDraft, GraphValidationIssue } from './chainDraft';
-
-const DEFAULT_PUBLIC_PORT = 443;
-const DEFAULT_DIRECT_PORT = 8443;
+import { DEFAULT_DIRECT_PORT, DEFAULT_PUBLIC_PORT } from './chainEntryPort';
 
 export function validateSNIMuxEntryPort(
   draft: ChainDraft,

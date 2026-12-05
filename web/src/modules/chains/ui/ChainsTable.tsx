@@ -12,11 +12,13 @@ import {
   StatusBadge,
   TextInput,
   TwoLineEntityCell,
+  getPillLabelClass,
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
 import type { ChainProbeError } from '../hooks/useChainProbes';
 import { formatLocalizedEgressLabel } from '../model/chainDraft';
+import { formatChainEntryPortSummary, resolveChainEntryPort } from '../model/chainEntryPort';
 import { ChainCoreBadges, ChainLastProbeCell } from './ChainStatusCells';
 
 export type ChainStatusFilter = 'all' | 'enabled' | 'disabled';
@@ -124,13 +126,43 @@ export function ChainsTable({
       key: 'hops',
       header: t('chains.colHops'),
       renderCell: (chain) => (
-        <span translate="no" className="type-mono-sm text-fg xl:whitespace-nowrap">
+        <span className="type-mono-sm text-fg xl:whitespace-nowrap">
           {chain.hops.length === 1
             ? t('chains.hopCountSingle')
-            : t('chains.hopCountPlural', { count: chain.hops.length })}{' '}
-          · {chain.entry_port > 0 ? `:${chain.entry_port}` : ':Auto'}
+            : t('chains.hopCountPlural', { count: chain.hops.length })}
         </span>
       ),
+    },
+    {
+      key: 'entry_port',
+      header: t('chains.colEntryPort'),
+      renderCell: (chain) => {
+        const portInfo = resolveChainEntryPort({
+          entryPort: chain.entry_port,
+          hops: chain.hops,
+          nodesById,
+        });
+        const tooltip = portInfo.isDefault
+          ? t('chains.entryPortDefaultTooltip', { port: `:${portInfo.port}` })
+          : t('chains.entryPortCustomTooltip', { port: `:${portInfo.port}` });
+        return (
+          <span
+            data-testid={`chain-entry-port-${chain.id}`}
+            title={tooltip}
+            className="inline-flex items-baseline gap-1 whitespace-nowrap"
+          >
+            <span translate="no" className="type-mono-sm text-fg">
+              :{portInfo.port}
+            </span>
+            {portInfo.isDefault ? (
+              <>
+                {' '}
+                <span className="type-meta text-fg-muted">({t('chains.entryPortDefaultTag')})</span>
+              </>
+            ) : null}
+          </span>
+        );
+      },
     },
     {
       key: 'cores',
@@ -197,60 +229,70 @@ export function ChainsTable({
     },
   ];
 
-  const renderMobileCard = (chain: ChainDTO) => (
-    <div className="flex flex-col gap-2" data-testid={`chain-mobile-card-${chain.id}`}>
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex min-w-0 flex-col gap-1">
-          <span translate="no" className="type-table truncate font-semibold text-fg">
-            {chain.name}
-          </span>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <StatusBadge
-              variant={chain.enabled ? 'active' : 'disabled'}
-              label={chain.enabled ? t('common.enabled') : t('common.disabled')}
-              size="sm"
-            />
-            <span translate="no" className="type-mono-sm text-fg-secondary">
-              {chain.hops.length === 1
-                ? t('chains.hopCountSingle')
-                : t('chains.hopCountPlural', { count: chain.hops.length })}{' '}
-              · {chain.entry_port > 0 ? `:${chain.entry_port}` : ':Auto'}
-            </span>
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <ChainLastProbeCell
-            chainId={chain.id}
-            probing={probingChainIds.has(chain.id)}
-            result={probeResultsByChainId[chain.id]}
-            requestError={probeErrorByChainId[chain.id]}
-          />
-          <div onClick={(e) => e.stopPropagation()}>
-            <DropdownMenu
-              trigger={
-                <Button
-                  variant="icon-only"
-                  size="sm"
-                  className="min-h-11 min-w-11"
-                  aria-label={t('chains.rowMoreActionsAria', { name: chain.name })}
-                >
-                  <MoreVertical size={16} />
-                </Button>
-              }
-              items={buildMenuItems(chain, 'mobile')}
-            />
-          </div>
-        </div>
-      </div>
+  const renderMobileCard = (chain: ChainDTO) => {
+    const portInfo = resolveChainEntryPort({
+      entryPort: chain.entry_port,
+      hops: chain.hops,
+      nodesById,
+    });
+    const hopCountLabel =
+      chain.hops.length === 1
+        ? t('chains.hopCountSingle')
+        : t('chains.hopCountPlural', { count: chain.hops.length });
+    const entryPortSummary = formatChainEntryPortSummary(portInfo, t('chains.entryPortDefaultTag'));
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <ChainCoreBadges chain={chain} nodesById={nodesById} />
-        <span className="type-mono-sm text-fg-muted">
-          {formatLocalizedEgressLabel(chain, gatewaysById, t)}
-        </span>
+    return (
+      <div className="flex flex-col gap-2" data-testid={`chain-mobile-card-${chain.id}`}>
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 flex-col gap-1">
+            <span translate="no" className="type-table truncate font-semibold text-fg">
+              {chain.name}
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <StatusBadge
+                variant={chain.enabled ? 'active' : 'disabled'}
+                label={chain.enabled ? t('common.enabled') : t('common.disabled')}
+                size="sm"
+              />
+              <span className="type-mono-sm text-fg-secondary">
+                {hopCountLabel} · {t('chains.entryPortInline', { port: entryPortSummary })}
+              </span>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <ChainLastProbeCell
+              chainId={chain.id}
+              probing={probingChainIds.has(chain.id)}
+              result={probeResultsByChainId[chain.id]}
+              requestError={probeErrorByChainId[chain.id]}
+            />
+            <div onClick={(e) => e.stopPropagation()}>
+              <DropdownMenu
+                trigger={
+                  <Button
+                    variant="icon-only"
+                    size="sm"
+                    className="min-h-11 min-w-11"
+                    aria-label={t('chains.rowMoreActionsAria', { name: chain.name })}
+                  >
+                    <MoreVertical size={16} />
+                  </Button>
+                }
+                items={buildMenuItems(chain, 'mobile')}
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <ChainCoreBadges chain={chain} nodesById={nodesById} />
+          <span className="type-mono-sm text-fg-muted">
+            {formatLocalizedEgressLabel(chain, gatewaysById, t)}
+          </span>
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   const inventoryToolbar = (
     <div className="flex w-full flex-wrap items-center justify-between gap-2 md:w-auto">
@@ -290,13 +332,13 @@ export function ChainsTable({
               aria-pressed={active}
               onClick={() => onStatusFilterChange(pill.key)}
               className={cn(
-                'waygate-touch-target inline-flex h-7 items-center rounded-full border px-3 text-[0.75rem] font-medium whitespace-nowrap transition-[background-color,color,border-color] duration-150 ease-out',
+                'waygate-touch-target waygate-pill inline-flex h-7 items-center justify-center rounded-full border px-3 text-[0.75rem] leading-none font-medium whitespace-nowrap transition-[background-color,color,border-color] duration-150 ease-out',
                 active
                   ? 'waygate-pill-active border-accent-signal/35 text-fg'
                   : 'border-transparent text-fg-secondary hover:text-fg',
               )}
             >
-              {pill.label}
+              <span className={getPillLabelClass(pill.label)}>{pill.label}</span>
             </button>
           );
         })}

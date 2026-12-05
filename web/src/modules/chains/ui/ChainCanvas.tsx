@@ -12,6 +12,7 @@ import {
   StatusCrit,
   StatusOk,
   TextInput,
+  getPillLabelClass,
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
@@ -26,6 +27,7 @@ import {
   resolveCanvasHopProbeState,
 } from '../model/canvasProbeView';
 import { type ChainDraft, type ChainHopDraft, type GraphAnalysis, MAX_CHAIN_HOPS } from '../model/chainDraft';
+import { resolveChainEntryPort } from '../model/chainEntryPort';
 import { formatLocalizedGraphSummary } from '../model/graphSummary';
 import { stateToDataAttr } from '../model/probeStates';
 import { CanvasConnectorEdge } from './CanvasConnectorEdge';
@@ -88,7 +90,16 @@ export function ChainCanvas({
   const hopKeys = useMemo(() => draft.hops.map((h) => h.clientKey), [draft.hops]);
 
   const naturalWidth = computeNaturalCanvasWidth(draft.hops.length);
-  const entryDisplay = draft.entryPort > 0 ? `:${draft.entryPort}` : ':Auto';
+  const entryPortInfo = resolveChainEntryPort({
+    entryPort: draft.entryPort,
+    hops: draft.hops,
+    nodesById,
+  });
+  const entryDisplay = `:${entryPortInfo.port}`;
+  const entryTooltip = entryPortInfo.isDefault
+    ? t('chains.entryPortDefaultTooltip', { port: entryDisplay })
+    : t('chains.entryPortCustomTooltip', { port: entryDisplay });
+  const hopQuotaLabel = `${draft.hops.length} / ${MAX_CHAIN_HOPS}`;
 
   const edgeLabels = useMemo(
     () => ({
@@ -148,8 +159,8 @@ export function ChainCanvas({
         <div className="flex min-w-0 flex-col gap-0.5">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="type-heading-display text-fg">{t('chains.canvasTitle')}</h2>
-            <span className="type-mono-sm rounded-full border border-line-hairline bg-input px-2 py-0.5 text-fg-secondary">
-              {draft.hops.length} / {MAX_CHAIN_HOPS}
+            <span className="waygate-pill mono inline-flex h-5 items-center rounded-full border border-line-hairline bg-input px-2 text-[0.75rem] leading-none font-medium text-fg-secondary">
+              <span className={getPillLabelClass(hopQuotaLabel)}>{hopQuotaLabel}</span>
             </span>
           </div>
           <p className="type-meta text-fg-secondary">{t('chains.canvasSubtitle')}</p>
@@ -183,6 +194,7 @@ export function ChainCanvas({
           {/* Clients Entry Pill */}
           <div
             data-testid="canvas-entry-node"
+            title={entryTooltip}
             style={{ width: CANVAS_ENTRY_WIDTH }}
             className="flex shrink-0 flex-col items-center justify-center gap-1 rounded-md border border-line-rim bg-capsule px-3 py-3 text-center"
           >
@@ -190,6 +202,12 @@ export function ChainCanvas({
             <span translate="no" className="type-mono-sm font-semibold text-fg">
               {t('chains.clientsEntry', { port: entryDisplay })}
             </span>
+            {entryPortInfo.isDefault ? (
+              <>
+                {' '}
+                <span className="type-meta text-fg-muted">({t('chains.entryPortDefaultTag')})</span>
+              </>
+            ) : null}
           </div>
 
           {/* Alternating Connector/Drop-Slot & Sortable Hop Cards */}

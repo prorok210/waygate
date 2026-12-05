@@ -87,6 +87,30 @@ export const MOCK_CHAINS: ChainDTO[] = [
     created_at: '2026-11-17T09:00:00Z',
     updated_at: '2026-12-01T18:00:00Z',
   },
+  {
+    id: 3,
+    name: 'us-gateway-backup',
+    label: 'US Gateway Backup',
+    entry_port: 0,
+    enabled: false,
+    egress_mode: 'gateway',
+    gateway_id: 1,
+    hops: [
+      {
+        id: 31,
+        hop_order: 0,
+        kind: 'node',
+        node_id: 3,
+        node_name: 'exit-us-03',
+        gateway_id: null,
+        gateway_name: '',
+        transit_family: 'ipv4',
+        transit_uuid: '',
+      },
+    ],
+    created_at: '2026-11-24T11:20:00Z',
+    updated_at: '2026-12-02T12:15:00Z',
+  },
 ];
 
 export const MOCK_USERS: UserDTO[] = [
