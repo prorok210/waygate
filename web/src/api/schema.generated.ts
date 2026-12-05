@@ -605,6 +605,28 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/gateways/probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Probe an unsaved external gateway config from a cluster node (dry-run)
+         * @description Validates `raw_config` and optional `probe_url` fail-closed (including SSRF, cluster-IP loop,
+         *     nested proxy, and TLS checks), runs an isolated probe on an enabled Xray node without creating
+         *     or modifying any gateway record, and returns RTT / egress IP or a probe error.
+         */
+        post: operations["probeRawGateway"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -800,6 +822,46 @@ export type paths = {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/node-join-tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List one-time node reverse-tunnel enrollment tokens and tunnel listener metadata */
+        get: operations["listNodeJoinTokens"];
+        put?: never;
+        /**
+         * Generate a short-lived one-time join token for reverse-tunnel node onboarding
+         * @description Generates a single-use enrollment token (persisted only as SHA-256 hash) and returns the
+         *     ready-to-run `waygate-agent join` command including the control-plane CA SHA-256 fingerprint.
+         *     The plaintext token is returned once and cannot be retrieved again.
+         */
+        post: operations["createNodeJoinToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/node-join-tokens/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke an unused node join token */
+        delete: operations["revokeNodeJoinToken"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2038,12 +2100,42 @@ export type components = {
             /** @description Proxy URI (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `socks://`, `http://`, `https://`) or WireGuard INI configuration. */
             raw_config: string;
         };
+        CreateNodeJoinTokenRequest: {
+            /**
+             * @description Optional fixed node name assigned during enrollment.
+             * @example eu-edge-01
+             */
+            node_name?: string;
+            /**
+             * @description Token validity period in minutes (default 15, max 1440).
+             * @default 15
+             */
+            ttl_minutes: number;
+        };
+        CreateNodeJoinTokenResponse: {
+            /** @description Lowercase 64-character hex SHA-256 fingerprint of the internal CA certificate. */
+            ca_sha256: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: int64 */
+            id: number;
+            /** @description Ready-to-run `waygate-agent join` CLI command. */
+            join_command: string;
+            node_name: string;
+            /** @example tls://tunnel.example.com:9443 */
+            server_url: string;
+            /** @description Plaintext single-use join token (shown once on creation). */
+            token: string;
+            tunnel_enabled: boolean;
+        };
         CreateNodeRequest: {
             /**
              * @description Canonical `host:port` without scheme — literal IPv4/IPv6 (loopback, RFC 1918, ULA, CGNAT, or public) or RFC 1123 DNS hostname verified against the agent mTLS certificate SAN.
              * @example 10.250.0.1:9223
              */
-            agent_addr: string;
+            agent_addr?: string;
             /**
              * @description Whether client entry is fronted by `sni_mux` (`acceptProxyProtocol`); defaults to `false` and takes precedence over `exit_sni_mux` when values match (`400` on conflict).
              * @example false
@@ -2051,6 +2143,7 @@ export type components = {
             behind_sni_mux?: boolean;
             client_transport?: components["schemas"]["ClientTransport"];
             config_mode?: components["schemas"]["NodeConfigMode"];
+            connection_mode?: components["schemas"]["NodeConnectionMode"];
             /**
              * @description Optional per-core configuration object (`XrayCoreConfig` or `HAProxyCoreConfig`).
              * @example {}
@@ -2548,6 +2641,13 @@ export type components = {
         };
         /** @enum {string} */
         IPRotationState: "planned" | "gated" | "cutting_over" | "verifying" | "completed" | "rolling_back" | "rolled_back" | "failed";
+        ListNodeJoinTokensResponse: {
+            ca_sha256: string;
+            items: components["schemas"]["NodeJoinTokenDTO"][];
+            server_url: string;
+            total: number;
+            tunnel_enabled: boolean;
+        };
         LoginRequest: {
             /**
              * Format: password
@@ -2749,6 +2849,12 @@ export type components = {
             valid: boolean;
             warnings?: string[];
         };
+        /**
+         * @description Transport mode between `waygated` and `waygate-agent` (`direct` inbound mTLS to `agent_addr`, or `reverse` outbound yamux tunnel from agent).
+         * @example reverse
+         * @enum {string}
+         */
+        NodeConnectionMode: "direct" | "reverse";
         NodeCoreSwitchResponse: {
             /** @example true */
             active: boolean;
@@ -2787,6 +2893,11 @@ export type components = {
              */
             agent_addr: string;
             /**
+             * @description Immutable client certificate identity bound to reverse-tunnel nodes.
+             * @example agent-0123456789abcdef01234567
+             */
+            agent_id?: string;
+            /**
              * @description Latest reported `waygate-agent` version string.
              * @example 0.1.0
              */
@@ -2798,6 +2909,7 @@ export type components = {
             behind_sni_mux: boolean;
             client_transport: components["schemas"]["ClientTransport"];
             config_mode?: components["schemas"]["NodeConfigMode"];
+            connection_mode?: components["schemas"]["NodeConnectionMode"];
             /**
              * @description Structured per-core configuration object synchronized bidirectionally with legacy Xray fields on `xray` nodes.
              * @example {}
@@ -2913,6 +3025,7 @@ export type components = {
             /** @example 8444 */
             transit_port: number;
             transit_transport: components["schemas"]["TransitTransport"];
+            tunnel?: components["schemas"]["NodeTunnelStatusDTO"];
             /**
              * Format: date-time
              * @example 2026-01-01T00:00:00Z
@@ -2943,6 +3056,26 @@ export type components = {
             timestamp: number;
             /** Format: int64 */
             uptime_sec: number;
+        };
+        NodeJoinTokenDTO: {
+            /** Format: date-time */
+            created_at: string;
+            /** @example admin */
+            created_by: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: int64 */
+            id: number;
+            /** @example eu-edge-01 */
+            node_name: string;
+            /** Format: date-time */
+            revoked_at: string | null;
+            /** @enum {string} */
+            status: "active" | "used" | "revoked" | "expired";
+            /** Format: date-time */
+            used_at: string | null;
+            /** Format: int64 */
+            used_node_id: number | null;
         };
         NodeLatestMetricsDTO: {
             active_users: number;
@@ -3092,6 +3225,35 @@ export type components = {
             /** @example true */
             ok: boolean;
         };
+        NodeTunnelStatusDTO: {
+            /**
+             * @description Whether the reverse-tunnel yamux session is currently active.
+             * @example true
+             */
+            connected: boolean;
+            /**
+             * Format: date-time
+             * @description UTC timestamp when the current tunnel session connected.
+             */
+            connected_at?: string | null;
+            /**
+             * @description Source IP address of the connected agent peer.
+             * @example 198.51.100.25
+             */
+            remote_addr?: string;
+            /**
+             * @description Active outer tunnel transport (`mtls` direct TLS 1.3 or `wss` WebSocket with inner mTLS 1.3).
+             * @example mtls
+             * @enum {string}
+             */
+            transport?: "mtls" | "wss";
+            /**
+             * Format: int64
+             * @description Active session uptime in seconds (0 when disconnected).
+             * @example 3600
+             */
+            uptime_sec: number;
+        };
         NodeXrayStatusDTO: {
             active_users: number;
             last_config_hash: string;
@@ -3148,6 +3310,7 @@ export type components = {
             behind_sni_mux?: boolean;
             client_transport?: components["schemas"]["ClientTransport"];
             config_mode?: components["schemas"]["NodeConfigMode"];
+            connection_mode?: components["schemas"]["NodeConnectionMode"];
             /** @description Optional per-core configuration overrides. */
             core_config?: {
                 [key: string]: unknown;
@@ -3291,6 +3454,16 @@ export type components = {
              */
             node_id?: number;
             probe_url?: string;
+        };
+        ProbeRawGatewayRequest: {
+            /**
+             * Format: int64
+             * @description Optional enabled node ID to probe through (`0` picks the default enabled exit/node).
+             */
+            node_id?: number;
+            probe_url?: string;
+            /** @description Proxy URI (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `socks://`, `http://`, `https://`) or WireGuard INI configuration to probe without persisting. */
+            raw_config: string;
         };
         ProbeResultDTO: {
             /** @example 198.51.100.77 */
@@ -5345,6 +5518,39 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    probeRawGateway: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProbeRawGatewayRequest"];
+            };
+        };
+        responses: {
+            /** @description Isolated dry-run gateway probe outcome. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProbeResultDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     getHealth: {
         parameters: {
             query?: never;
@@ -5678,6 +5884,86 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listNodeJoinTokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Join token metadata list and tunnel configuration status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListNodeJoinTokensResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    createNodeJoinToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CreateNodeJoinTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description Join token created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateNodeJoinTokenResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    revokeNodeJoinToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Numeric join token ID. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Join token revoked. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OKResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             500: components["responses"]["InternalError"];
         };
     };

@@ -124,6 +124,52 @@ func NewAgentClient(baseURL string, tlsCfg *tls.Config, timeout time.Duration) (
 	}, nil
 }
 
+// NewTunnelAgentClient constructs an AgentClient that sends standard /agent/v1/*
+// HTTP/JSON requests over an already-authenticated mTLS 1.3 reverse-tunnel dialer
+// (e.g. yamux session DialContext). No direct TCP dial to agent_addr is performed.
+func NewTunnelAgentClient(
+	dialContext func(ctx context.Context, network, addr string) (net.Conn, error),
+	timeout time.Duration,
+) (*AgentClient, error) {
+	if dialContext == nil {
+		return nil, fmt.Errorf("%w: tunnel DialContext is required", ErrInvalidClientConfig)
+	}
+	if timeout <= 0 {
+		timeout = DefaultClientTimeout
+	}
+
+	transport := newTunnelAgentTransport(dialContext, timeout)
+	httpClient := newAgentHTTPClient(transport, timeout)
+
+	transferTimeout := max(DefaultTransferTimeout, timeout)
+	transferTransport := newTunnelAgentTransport(dialContext, transferTimeout)
+	transferClient := newAgentHTTPClient(transferTransport, transferTimeout)
+
+	return &AgentClient{
+		baseURL:           "http://waygate-tunnel.internal",
+		httpClient:        httpClient,
+		transport:         transport,
+		transferClient:    transferClient,
+		transferTransport: transferTransport,
+		maxResponseBytes:  DefaultMaxBodyBytes,
+	}, nil
+}
+
+func newTunnelAgentTransport(
+	dialContext func(ctx context.Context, network, addr string) (net.Conn, error),
+	responseHeaderTimeout time.Duration,
+) *http.Transport {
+	return &http.Transport{
+		Proxy:                 nil,
+		DialContext:           dialContext,
+		ResponseHeaderTimeout: responseHeaderTimeout,
+		IdleConnTimeout:       60 * time.Second,
+		MaxIdleConns:          16,
+		MaxIdleConnsPerHost:   8,
+		ForceAttemptHTTP2:     false,
+	}
+}
+
 func newAgentTransport(tlsCfg *tls.Config, dialTimeout, responseHeaderTimeout time.Duration) *http.Transport {
 	return &http.Transport{
 		Proxy: nil, // Never route wg0/loopback mTLS agent RPC through environment proxies.

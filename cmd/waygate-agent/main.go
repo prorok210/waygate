@@ -18,6 +18,7 @@ import (
 	"github.com/prorok210/waygate/internal/agent"
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/proto"
+	"github.com/prorok210/waygate/internal/tunnel"
 	"github.com/prorok210/waygate/internal/version"
 )
 
@@ -26,6 +27,9 @@ const maxConfigFileBytes = 256 << 10 // 256 KiB
 // AgentConfig defines the runtime configuration for `waygate-agent serve`.
 // Decoded strictly with DisallowUnknownFields when loaded from JSON.
 type AgentConfig struct {
+	Mode               string `json:"mode"`
+	ControlPlaneAddr   string `json:"control_plane_addr"`
+	TunnelKeepaliveSec int    `json:"tunnel_keepalive_sec"`
 	ListenAddr         string `json:"listen_addr"`
 	Role               string `json:"role"`
 	CoreType           string `json:"core_type"`
@@ -51,6 +55,7 @@ type AgentConfig struct {
 
 func defaultConfig() AgentConfig {
 	return AgentConfig{
+		Mode:               agentModeListen,
 		ListenAddr:         agent.DefaultListenAddr,
 		Role:               "node",
 		CoreType:           "",
@@ -76,7 +81,7 @@ func main() {
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		_, _ = fmt.Fprintln(stderr, "usage: waygate-agent <version|serve>")
+		_, _ = fmt.Fprintln(stderr, "usage: waygate-agent <version|serve|join>")
 		return 2
 	}
 
@@ -92,8 +97,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		return 0
+	case "join":
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		defer stop()
+		if err := runJoin(ctx, args[1:], os.Getenv, stdout, stderr); err != nil {
+			_, _ = fmt.Fprintf(stderr, "waygate-agent: %s\n", agent.SanitizeError(err))
+			return 1
+		}
+		return 0
 	default:
-		_, _ = fmt.Fprintln(stderr, "usage: waygate-agent <version|serve>")
+		_, _ = fmt.Fprintln(stderr, "usage: waygate-agent <version|serve|join>")
 		return 2
 	}
 }
@@ -163,6 +176,9 @@ func parseServeFlags(args []string, stderr io.Writer) (AgentConfig, string, map[
 	)
 
 	fs.StringVar(&configPath, "config", "", "Path to JSON config file")
+	fs.StringVar(&vals.Mode, "mode", "", "Agent transport mode: listen (default/legacy) or reverse (outbound tunnel)")
+	fs.StringVar(&vals.ControlPlaneAddr, "control-plane", "", "Control-plane reverse-tunnel URL (tls://host:port or wss://host/agent/tunnel)")
+	fs.IntVar(&vals.TunnelKeepaliveSec, "tunnel-keepalive-sec", 0, "Reverse-tunnel yamux keepalive interval in seconds (5..120)")
 	fs.StringVar(&vals.ListenAddr, "listen", "", "mTLS listen address (ip:port or :port; default 127.0.0.1:9223)")
 	fs.StringVar(&vals.Role, "role", "", "Node role (must be node)")
 	fs.StringVar(&vals.CoreType, "core-type", "", "Managed core type (none, xray, or haproxy)")
@@ -204,6 +220,8 @@ func applyServeEnv(cfg *AgentConfig, getenv func(string) string, explicit *expli
 		key string
 		dst *string
 	}{
+		{"WAYGATE_AGENT_MODE", &cfg.Mode},
+		{"WAYGATE_AGENT_CONTROL_PLANE_ADDR", &cfg.ControlPlaneAddr},
 		{"WAYGATE_AGENT_LISTEN_ADDR", &cfg.ListenAddr},
 		{"WAYGATE_AGENT_ROLE", &cfg.Role},
 		{"WAYGATE_AGENT_CORE_TYPE", &cfg.CoreType},
@@ -245,6 +263,13 @@ func applyServeEnv(cfg *AgentConfig, getenv func(string) string, explicit *expli
 		}
 		cfg.XrayGroupReadable = parsed
 	}
+	if v := strings.TrimSpace(getenv("WAYGATE_AGENT_TUNNEL_KEEPALIVE_SEC")); v != "" {
+		parsed, err := strconv.Atoi(v)
+		if err != nil {
+			return errors.New("WAYGATE_AGENT_TUNNEL_KEEPALIVE_SEC must be a valid integer")
+		}
+		cfg.TunnelKeepaliveSec = parsed
+	}
 	return nil
 }
 
@@ -254,6 +279,8 @@ func applyServeFlags(cfg *AgentConfig, vals AgentConfig, setFlags map[string]boo
 		dst  *string
 		val  string
 	}{
+		{"mode", &cfg.Mode, vals.Mode},
+		{"control-plane", &cfg.ControlPlaneAddr, vals.ControlPlaneAddr},
 		{"listen", &cfg.ListenAddr, vals.ListenAddr},
 		{"role", &cfg.Role, vals.Role},
 		{"core-type", &cfg.CoreType, vals.CoreType},
@@ -291,6 +318,9 @@ func applyServeFlags(cfg *AgentConfig, vals AgentConfig, setFlags map[string]boo
 	if setFlags["xray-group-readable"] {
 		cfg.XrayGroupReadable = vals.XrayGroupReadable
 	}
+	if setFlags["tunnel-keepalive-sec"] {
+		cfg.TunnelKeepaliveSec = vals.TunnelKeepaliveSec
+	}
 }
 
 func loadConfigFile(path string, dst *AgentConfig, explicit *explicitConfigFields) error {
@@ -320,6 +350,8 @@ func mergeConfig(dst *AgentConfig, src AgentConfig) {
 		dst *string
 		src string
 	}{
+		{&dst.Mode, src.Mode},
+		{&dst.ControlPlaneAddr, src.ControlPlaneAddr},
 		{&dst.ListenAddr, src.ListenAddr},
 		{&dst.Role, src.Role},
 		{&dst.CoreType, src.CoreType},
@@ -349,17 +381,19 @@ func mergeConfig(dst *AgentConfig, src AgentConfig) {
 	if src.XrayGroupReadable {
 		dst.XrayGroupReadable = true
 	}
+	if src.TunnelKeepaliveSec != 0 {
+		dst.TunnelKeepaliveSec = src.TunnelKeepaliveSec
+	}
 }
 
 func validateAgentConfig(cfg *AgentConfig) error {
-	if err := agent.ValidateListenAddr(cfg.ListenAddr); err != nil {
+	if err := validateAgentTransportConfig(cfg); err != nil {
 		return err
 	}
 	if strings.TrimSpace(cfg.CACertPath) == "" || strings.TrimSpace(cfg.ServerCertPath) == "" || strings.TrimSpace(cfg.ServerKeyPath) == "" {
 		return errors.New("ca_cert_path, server_cert_path, and server_key_path are required")
 	}
-	role := strings.ToLower(strings.TrimSpace(cfg.Role))
-	if role != "node" {
+	if strings.ToLower(strings.TrimSpace(cfg.Role)) != "node" {
 		return errors.New("role must be node")
 	}
 
@@ -383,7 +417,35 @@ func validateAgentConfig(cfg *AgentConfig) error {
 	}); err != nil {
 		return err
 	}
+	if err := validateAgentCoreConfigPath(cfg, coreType); err != nil {
+		return err
+	}
+	cfg.CoreType = coreType
+	return nil
+}
 
+func validateAgentTransportConfig(cfg *AgentConfig) error {
+	mode := strings.ToLower(strings.TrimSpace(cfg.Mode))
+	if mode == "" {
+		mode = agentModeListen
+	}
+	if mode != agentModeListen && mode != agentModeReverse {
+		return errors.New("mode must be listen or reverse")
+	}
+	cfg.Mode = mode
+	if mode == agentModeListen {
+		return agent.ValidateListenAddr(cfg.ListenAddr)
+	}
+	if _, err := tunnel.ParseServerEndpoint(cfg.ControlPlaneAddr); err != nil {
+		return fmt.Errorf("control_plane_addr: %w", err)
+	}
+	if cfg.TunnelKeepaliveSec < 0 || (cfg.TunnelKeepaliveSec > 0 && (cfg.TunnelKeepaliveSec < 5 || cfg.TunnelKeepaliveSec > 120)) {
+		return errors.New("tunnel_keepalive_sec must be between 5 and 120")
+	}
+	return nil
+}
+
+func validateAgentCoreConfigPath(cfg *AgentConfig, coreType string) error {
 	switch coreType {
 	case agent.CoreTypeXray:
 		if strings.TrimSpace(cfg.XrayConfigPath) == "" {
@@ -394,7 +456,6 @@ func validateAgentConfig(cfg *AgentConfig) error {
 			return errors.New("haproxy_config_path is required")
 		}
 	}
-	cfg.CoreType = coreType
 	return nil
 }
 
@@ -524,6 +585,9 @@ func runServe(ctx context.Context, args []string, getenv func(string) string, st
 		return err
 	}
 	errLog := log.New(stderr, "waygate-agent: ", log.LstdFlags|log.LUTC)
+	if cfg.Mode == agentModeReverse {
+		return runReverseServe(ctx, cfg, errLog, stderr)
+	}
 	srv, reloader, closer, err := buildServerFromConfig(cfg, errLog)
 	if err != nil {
 		return err

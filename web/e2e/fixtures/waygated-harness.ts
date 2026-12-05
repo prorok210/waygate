@@ -23,6 +23,7 @@ import {
   resolveScratchTmpDir,
   SCRATCH_TMP_DIR,
   SCREENSHOT_DIR,
+  WAYGATE_AGENT_BIN_PATH,
   WAYGATED_BIN_PATH,
   WEB_ROOT,
 } from './paths';
@@ -37,6 +38,7 @@ export {
   resolveScratchTmpDir,
   SCRATCH_TMP_DIR,
   SCREENSHOT_DIR,
+  WAYGATE_AGENT_BIN_PATH,
   WAYGATED_BIN_PATH,
   WEB_ROOT,
 };
@@ -55,6 +57,8 @@ export interface RuntimeMetadata {
   subUrl: string;
   adminPort: number;
   subPort: number;
+  tunnelPort?: number;
+  tunnelUrl?: string;
   vitePort: number;
   agentPort: number;
   agentAddr: string;
@@ -73,6 +77,7 @@ export interface StartHarnessOptions {
   cleanExisting?: boolean;
   unreachableApi?: boolean;
   withVite?: boolean;
+  withReverseTunnel?: boolean;
   withAgentControlServer?: boolean;
   keepRunDirOnStop?: boolean;
   certNames?: string[];
@@ -162,6 +167,25 @@ export async function ensureWaygatedBinary(forceRebuild = false): Promise<string
   });
 
   return WAYGATED_BIN_PATH;
+}
+
+export async function ensureWaygateAgentBinary(forceRebuild = false): Promise<string> {
+  fs.mkdirSync(SCRATCH_TMP_DIR, { recursive: true, mode: 0o700 });
+  assertNoSymlinksOnPath(SCRATCH_TMP_DIR);
+
+  if (!forceRebuild && fs.existsSync(WAYGATE_AGENT_BIN_PATH)) {
+    const stat = fs.statSync(WAYGATE_AGENT_BIN_PATH);
+    if (stat.isFile() && (stat.mode & 0o111) !== 0) {
+      return WAYGATE_AGENT_BIN_PATH;
+    }
+  }
+
+  await execFileAsync('go', ['build', '-trimpath', '-o', WAYGATE_AGENT_BIN_PATH, './cmd/waygate-agent'], {
+    cwd: REPO_ROOT,
+    timeout: 120_000,
+  });
+
+  return WAYGATE_AGENT_BIN_PATH;
 }
 
 async function runWaygatedCli(
@@ -340,12 +364,17 @@ export async function startHarness(options: StartHarnessOptions = {}): Promise<H
   assertNoSymlinksOnPath(runDir);
 
   const withVite = options.withVite ?? true;
-  const ports = await allocateDistinctPorts(withVite ? 5 : 4);
+  const withReverseTunnel = options.withReverseTunnel ?? false;
+  const portCount = 4 + (withVite ? 1 : 0) + (withReverseTunnel ? 1 : 0);
+  const ports = await allocateDistinctPorts(portCount);
   const adminPort = ports[0]!;
   const subPort = ports[1]!;
   const agentPort = ports[2]!;
   const secondaryAgentPort = ports[3]!;
-  const vitePort = withVite ? ports[4]! : 0;
+  let nextPortIdx = 4;
+  const vitePort = withVite ? ports[nextPortIdx++]! : 0;
+  const tunnelPort = withReverseTunnel ? ports[nextPortIdx++]! : undefined;
+  const tunnelUrl = tunnelPort ? `tls://127.0.0.1:${tunnelPort}` : undefined;
 
   const adminUsername = options.adminUsername ?? DEFAULT_ADMIN_USERNAME;
   const adminPassword = options.adminPassword ?? DEFAULT_ADMIN_PASSWORD;
@@ -443,6 +472,12 @@ export async function startHarness(options: StartHarnessOptions = {}): Promise<H
       WAYGATE_METRICS_INTERVAL_SEC: String(metricsIntervalSec),
       WAYGATE_AGENT_TIMEOUT_SEC: String(agentTimeoutSec),
       WAYGATE_PROBE_URL: RFC_PROBE_URL,
+      ...(tunnelPort && tunnelUrl
+        ? {
+            WAYGATE_AGENT_TUNNEL_LISTEN: `127.0.0.1:${tunnelPort}`,
+            WAYGATE_AGENT_TUNNEL_PUBLIC_URL: tunnelUrl,
+          }
+        : {}),
     };
 
     runtimeState.waygatedLog = '';
@@ -585,6 +620,8 @@ export async function startHarness(options: StartHarnessOptions = {}): Promise<H
     subUrl,
     adminPort,
     subPort,
+    tunnelPort,
+    tunnelUrl,
     vitePort,
     agentPort,
     agentAddr: `127.0.0.1:${agentPort}`,

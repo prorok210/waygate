@@ -28,6 +28,9 @@ import (
 // TestWaygateAgentExampleConfig cross-checks every field name, type, and JSON
 // tag against cmd/waygate-agent/main.go via go/ast so schema drift fails tests.
 type agentExampleConfig struct {
+	Mode               string `json:"mode"`
+	ControlPlaneAddr   string `json:"control_plane_addr"`
+	TunnelKeepaliveSec int    `json:"tunnel_keepalive_sec"`
 	ListenAddr         string `json:"listen_addr"`
 	Role               string `json:"role"`
 	CoreType           string `json:"core_type"`

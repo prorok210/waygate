@@ -214,6 +214,34 @@ func (g *gatewayServiceAdapter) ProbeGateway(ctx context.Context, actor string, 
 	return res, nil
 }
 
+func (g *gatewayServiceAdapter) ProbeRawGateway(ctx context.Context, actor, rawConfig string, nodeID int64, probeURL string) (upstream.ProbeResult, error) {
+	if g.syncer == nil {
+		return upstream.ProbeResult{}, errors.New("gateway probe syncer is not configured")
+	}
+	valOpts, err := buildGatewayValidateOpts(ctx, g.store, g.resolveIPs)
+	if err != nil {
+		return upstream.ProbeResult{}, err
+	}
+	parsed, err := upstream.ParseAndValidate(rawConfig, valOpts)
+	if err != nil {
+		return upstream.ProbeResult{}, err
+	}
+	res, validURL, err := probeParsedGatewayThroughNode(ctx, g.syncer, parsed, valOpts, nodeID, effectiveProbeURL(probeURL, g.defaultProbeURL), g.effectiveProbeTimeout(), "egress-gw-preview", g.currentTime())
+	if err != nil {
+		return upstream.ProbeResult{}, err
+	}
+	g.recordAuditTarget(ctx, actor, "gateway.probe_raw", "", map[string]any{
+		"protocol":  parsed.Summary.Protocol,
+		"host":      parsed.Summary.Host,
+		"port":      parsed.Summary.Port,
+		"node_id":   nodeID,
+		"probe_url": validURL,
+		"ok":        res.OK,
+		"rtt_ms":    res.RTTMs,
+	})
+	return res, nil
+}
+
 func (g *gatewayServiceAdapter) lockReconcile() func() {
 	if g.reconcileMu == nil {
 		return func() {}
@@ -244,12 +272,16 @@ func (g *gatewayServiceAdapter) effectiveRevertTimeout() time.Duration {
 }
 
 func (g *gatewayServiceAdapter) recordAudit(ctx context.Context, actor, action string, targetID int64, meta map[string]any) {
+	g.recordAuditTarget(ctx, actor, action, strconv.FormatInt(targetID, 10), meta)
+}
+
+func (g *gatewayServiceAdapter) recordAuditTarget(ctx context.Context, actor, action, target string, meta map[string]any) {
 	if g.audit == nil {
 		return
 	}
 	auditCtx, cancel := detachedTimeoutContext(ctx, postCommitAuditTimeout)
 	defer cancel()
-	_ = g.audit.Record(auditCtx, actor, action, "gateway", strconv.FormatInt(targetID, 10), meta)
+	_ = g.audit.Record(auditCtx, actor, action, "gateway", target, meta)
 }
 
 type chainServiceAdapter struct {
@@ -1791,15 +1823,29 @@ func probeGatewayThroughNode(
 	if err != nil {
 		return upstream.ProbeResult{}, "", err
 	}
-	validURL, err := upstream.ValidateProbeURL(probeURL, valOpts)
-	if err != nil {
-		return upstream.ProbeResult{}, "", err
-	}
 	plainCfg, err := cipher.DecryptString(gw.ConfigEnc)
 	if err != nil {
 		return upstream.ProbeResult{}, "", fmt.Errorf("decrypt external gateway %d: %w", gw.ID, err)
 	}
 	parsed, err := upstream.ParseNormalized(plainCfg, valOpts)
+	if err != nil {
+		return upstream.ProbeResult{}, "", err
+	}
+	return probeParsedGatewayThroughNode(ctx, syncer, parsed, valOpts, nodeID, probeURL, timeout, outboundTag, now)
+}
+
+func probeParsedGatewayThroughNode(
+	ctx context.Context,
+	syncer *clustersync.ClusterSyncer,
+	parsed *upstream.ParsedUpstream,
+	valOpts upstream.ValidateOptions,
+	nodeID int64,
+	probeURL string,
+	timeout time.Duration,
+	outboundTag string,
+	now time.Time,
+) (upstream.ProbeResult, string, error) {
+	validURL, err := upstream.ValidateProbeURL(probeURL, valOpts)
 	if err != nil {
 		return upstream.ProbeResult{}, "", err
 	}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { GatewayDTO, GatewayListResponse, NodeDTO } from '@/api/types';
-import { readProbePreferences } from '@/common/probePreferences';
+import { buildProbeRequestBody } from '@/common/probePreferences';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { gatewaysApi, gatewaysKeys } from '../api/gateways.queries';
@@ -36,14 +36,7 @@ export function useDirectGatewayProbe(enabledNodes?: readonly NodeDTO[], nodesRe
         return next;
       });
 
-      const prefs = readProbePreferences();
-      const canUseNodeId =
-        prefs.nodeId !== null &&
-        (!nodesReady || !enabledNodes || enabledNodes.some((node) => node.id === prefs.nodeId));
-      const body = {
-        node_id: canUseNodeId ? (prefs.nodeId ?? undefined) : undefined,
-        probe_url: prefs.probeUrl || undefined,
-      };
+      const body = buildProbeRequestBody(enabledNodes, nodesReady);
 
       try {
         const res = await gatewaysApi.probe(gw.id, body);

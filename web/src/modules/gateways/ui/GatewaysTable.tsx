@@ -278,6 +278,9 @@ export function GatewaysTable({
             to="/settings"
             search={{ tab: 'general' }}
             data-testid="gateways-probe-settings-link"
+            aria-label={`${t('gateways.probeSettingsChip', {
+              node: probeNodeLabel ?? t('gateways.probeSettingsAutoShort'),
+            })} — ${t('gateways.probeSettingsConfigureAria')}`}
             title={t('gateways.probeSettingsConfigureAria')}
             className="waygate-touch-target waygate-pill inline-flex h-8 items-center gap-1.5 rounded-full border border-line-hairline bg-elevated px-3 text-[0.75rem] leading-none font-medium text-fg-secondary transition-[border-color,color] duration-150 ease-out hover:border-accent-signal hover:text-fg"
           >

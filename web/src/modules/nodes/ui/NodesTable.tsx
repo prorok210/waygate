@@ -23,6 +23,7 @@ import type { NodeCoreFilter, NodeEnabledFilter } from '../hooks/useNodesInvento
 import {
   type NodeAgentStatus,
   getNodeAgentStatus,
+  getNodeAttentionMessage,
   isNodeCoreConfigured,
   nodeNeedsAttention,
 } from '../model/nodeValidation';
@@ -115,6 +116,7 @@ export function NodesTable({
       renderCell: (node) => {
         const agent = resolveAgentDisplay(node);
         const dotSpec = resolveAgentDot(agent.status);
+        const attentionMessage = getNodeAttentionMessage(node, t('nodes.tunnel.disconnected'));
         return (
           <div className="flex min-w-0 flex-col items-start gap-1">
             <div className="flex min-h-5 max-w-[220px] min-w-0 items-center gap-2 xl:max-w-[260px]">
@@ -132,10 +134,10 @@ export function NodesTable({
             {nodeNeedsAttention(node) ? (
               <span
                 translate="no"
-                title={node.last_error}
+                title={attentionMessage}
                 className="type-mono-sm max-w-[240px] truncate rounded-sm border border-crit/30 bg-crit-tint px-1.5 py-0.5 text-crit"
               >
-                {node.last_error}
+                {attentionMessage}
               </span>
             ) : null}
           </div>
@@ -295,7 +297,7 @@ export function NodesTable({
                 role="status"
                 className="type-mono-sm rounded-sm border border-crit/35 bg-crit-tint px-2.5 py-1.5 break-words text-crit"
               >
-                {node.last_error}
+                {getNodeAttentionMessage(node, t('nodes.tunnel.disconnected'))}
               </div>
             ) : null}
           </div>

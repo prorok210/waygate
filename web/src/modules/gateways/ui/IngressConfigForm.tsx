@@ -14,6 +14,10 @@ import { IngressProtocolFields } from './IngressProtocolFields';
 
 export interface IngressConfigFormProps {
   initialProtocol?: UpstreamProtocol;
+  value?: IngressBuilderState;
+  onChange?: (next: IngressBuilderState) => void;
+  externalError?: string | null;
+  onValidationError?: (error: string | null) => void;
   onGenerateRawConfig: (rawConfig: string, protocol: UpstreamProtocol) => void;
   className?: string;
 }
@@ -30,33 +34,53 @@ const ALL_PROTOCOLS: ReadonlyArray<UpstreamProtocol> = [
 
 export function IngressConfigForm({
   initialProtocol = 'vless',
+  value,
+  onChange,
+  externalError,
+  onValidationError,
   onGenerateRawConfig,
   className,
 }: IngressConfigFormProps) {
   const { t } = useI18n();
-  const [state, setState] = useState<IngressBuilderState>(() => createDefaultIngressState(initialProtocol));
-  const [buildError, setBuildError] = useState<string | null>(null);
+  const [internalState, setInternalState] = useState<IngressBuilderState>(() =>
+    createDefaultIngressState(initialProtocol),
+  );
+  const [localError, setLocalError] = useState<string | null>(null);
 
-  const selectProtocol = (protocol: UpstreamProtocol) => {
-    setBuildError(null);
-    setState((prev) => ({
-      ...createDefaultIngressState(protocol),
-      host: prev.host,
-    }));
+  const isControlled = value !== undefined && onChange !== undefined;
+  const state = isControlled ? value : internalState;
+  const buildError = onValidationError !== undefined ? (externalError ?? null) : localError;
+
+  const commitState = (next: IngressBuilderState) => {
+    setLocalError(null);
+    onValidationError?.(null);
+    if (isControlled) {
+      onChange(next);
+    } else {
+      setInternalState(next);
+    }
   };
 
-  const update = <K extends keyof IngressBuilderState>(key: K, value: IngressBuilderState[K]) => {
-    setBuildError(null);
-    setState((prev) => ({ ...prev, [key]: value }));
+  const selectProtocol = (protocol: UpstreamProtocol) => {
+    commitState({
+      ...createDefaultIngressState(protocol),
+      host: state.host,
+    });
+  };
+
+  const update = <K extends keyof IngressBuilderState>(key: K, fieldValue: IngressBuilderState[K]) => {
+    commitState({ ...state, [key]: fieldValue });
   };
 
   const handleBuild = () => {
     const { raw, error } = serializeIngressConfig(state);
     if (error) {
-      setBuildError(error);
+      setLocalError(error);
+      onValidationError?.(error);
       return;
     }
-    setBuildError(null);
+    setLocalError(null);
+    onValidationError?.(null);
     onGenerateRawConfig(raw, state.protocol);
   };
 
@@ -98,8 +122,8 @@ export function IngressConfigForm({
               aria-checked={active}
               onClick={() => selectProtocol(proto)}
               className={cn(
-                'waygate-touch-target rounded-full p-0.5 transition-[box-shadow,opacity] duration-150',
-                active ? 'ring-2 ring-focus-ring opacity-100' : 'opacity-75 hover:opacity-100',
+                'waygate-touch-target rounded-full p-0.5 transition-[box-shadow] duration-150',
+                active ? 'ring-2 ring-focus-ring' : 'hover:ring-1 hover:ring-line-control-hover',
               )}
             >
               <IngressProtocolBadge protocol={proto} />

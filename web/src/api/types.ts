@@ -11,6 +11,7 @@ export type ChainEgressMode = Schemas['ChainEgressMode'];
 export type RealityMode = Schemas['RealityMode'];
 export type ClientTransport = Schemas['ClientTransport'];
 export type NodeConfigMode = Schemas['NodeConfigMode'];
+export type NodeConnectionMode = Schemas['NodeConnectionMode'];
 export type TransitTransport = Schemas['TransitTransport'];
 export type UserStatus = Schemas['UserStatus'];
 export type SubscriptionStatus = Schemas['SubscriptionStatus'];
@@ -76,6 +77,11 @@ export type CoreFieldMetadataDTO = Schemas['CoreFieldMetadataDTO'];
 export type CoreSpecDTO = Schemas['CoreSpecDTO'];
 export type CoreSpecListResponse = Schemas['CoreSpecListResponse'];
 export type RealityKeypairDTO = Schemas['RealityKeypairDTO'];
+export type NodeTunnelStatusDTO = Schemas['NodeTunnelStatusDTO'];
+export type NodeJoinTokenDTO = Schemas['NodeJoinTokenDTO'];
+export type CreateNodeJoinTokenRequest = Schemas['CreateNodeJoinTokenRequest'];
+export type CreateNodeJoinTokenResponse = Schemas['CreateNodeJoinTokenResponse'];
+export type ListNodeJoinTokensResponse = Schemas['ListNodeJoinTokensResponse'];
 export type NodeDTO = Schemas['NodeDTO'];
 export type NodeListResponse = Schemas['NodeListResponse'];
 export type CreateNodeRequest = Schemas['CreateNodeRequest'];
@@ -145,7 +151,7 @@ export type SecurityWebhookEventRequest = Schemas['SecurityWebhookEventRequest']
 export type SecurityWebhookEventResponse = Schemas['SecurityWebhookEventResponse'];
 export type SecurityWebhookStatusDTO = Schemas['SecurityWebhookStatusDTO'];
 
-// Gateways & Chains (16)
+// Gateways & Chains (17)
 export type UpstreamSummaryDTO = Schemas['UpstreamSummaryDTO'];
 export type ProbeResultDTO = Schemas['ProbeResultDTO'];
 export type GatewayDTO = Schemas['GatewayDTO'];
@@ -153,6 +159,7 @@ export type GatewayListResponse = Schemas['GatewayListResponse'];
 export type CreateGatewayRequest = Schemas['CreateGatewayRequest'];
 export type PatchGatewayRequest = Schemas['PatchGatewayRequest'];
 export type ProbeGatewayRequest = Schemas['ProbeGatewayRequest'];
+export type ProbeRawGatewayRequest = Schemas['ProbeRawGatewayRequest'];
 export type ChainHopDTO = Schemas['ChainHopDTO'];
 export type ChainHopInput = Schemas['ChainHopInput'];
 export type ChainDTO = Schemas['ChainDTO'];

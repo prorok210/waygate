@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/proto"
+	"github.com/prorok210/waygate/internal/tunnel"
 )
 
 func TestRunVersionAndUsage(t *testing.T) {
@@ -843,4 +845,313 @@ func TestRunServeAgentFirstNoneModeOverMTLS(t *testing.T) {
 
 	cancel()
 	require.NoError(t, <-done)
+}
+
+func TestParseServeConfigReverseMode(t *testing.T) {
+	dir := t.TempDir()
+	var errBuf bytes.Buffer
+
+	revCfgFile := filepath.Join(dir, "agent-reverse.json")
+	revJSON := `{
+		"mode": "reverse",
+		"control_plane_addr": "tls://tunnel.example.com:9443",
+		"tunnel_keepalive_sec": 25,
+		"ca_cert_path": "/tmp/ca.crt",
+		"server_cert_path": "/tmp/node.crt",
+		"server_key_path": "/tmp/node.key"
+	}`
+	require.NoError(t, os.WriteFile(revCfgFile, []byte(revJSON), 0o600))
+
+	cfg, err := parseServeConfig([]string{"--config", revCfgFile}, func(string) string { return "" }, &errBuf)
+	require.NoError(t, err)
+	assert.Equal(t, "reverse", cfg.Mode)
+	assert.Equal(t, "tls://tunnel.example.com:9443", cfg.ControlPlaneAddr)
+	assert.Equal(t, 25, cfg.TunnelKeepaliveSec)
+
+	// Env overrides JSON; CLI flag overrides env.
+	envCfg, err := parseServeConfig(
+		[]string{"--config", revCfgFile, "--control-plane", "wss://cli.example.com/agent/tunnel"},
+		func(k string) string {
+			switch k {
+			case "WAYGATE_AGENT_CONTROL_PLANE_ADDR":
+				return "wss://env.example.com/agent/tunnel"
+			case "WAYGATE_AGENT_MODE":
+				return "reverse"
+			default:
+				return ""
+			}
+		},
+		&errBuf,
+	)
+	require.NoError(t, err)
+	assert.Equal(t, "wss://cli.example.com/agent/tunnel", envCfg.ControlPlaneAddr)
+
+	// Reverse mode without control_plane_addr fails closed.
+	missingCP := filepath.Join(dir, "missing-cp.json")
+	require.NoError(t, os.WriteFile(missingCP, []byte(`{
+		"mode": "reverse",
+		"ca_cert_path": "/tmp/ca.crt",
+		"server_cert_path": "/tmp/node.crt",
+		"server_key_path": "/tmp/node.key"
+	}`), 0o600))
+	_, err = parseServeConfig([]string{"--config", missingCP}, func(string) string { return "" }, &errBuf)
+	require.Error(t, err)
+
+	// Invalid mode fails closed.
+	_, err = parseServeConfig([]string{"--config", revCfgFile, "--mode", "bogus"}, func(string) string { return "" }, &errBuf)
+	require.Error(t, err)
+
+	// Invalid control_plane_addr fails closed.
+	_, err = parseServeConfig([]string{"--config", revCfgFile, "--control-plane", "http://bad.example.com:9443"}, func(string) string { return "" }, &errBuf)
+	require.Error(t, err)
+}
+
+func TestRunJoinAndReverseServeEndToEnd(t *testing.T) {
+	dir := t.TempDir()
+	ca, err := pki.InitCA()
+	require.NoError(t, err)
+	srvCert, err := pki.IssueTunnelServerCert(ca, []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil)
+	require.NoError(t, err)
+	caFP := pki.CertFingerprintSHA256(ca.Cert)
+
+	reg := tunnel.NewRegistry(nil, nil)
+	const (
+		oneTimeToken = "test-join-token-196-secret"
+		testNodeID   = int64(7)
+		testAgentID  = "agent-cli-join-1"
+	)
+	var used bool
+	enrollHandler := func(_ context.Context, req tunnel.EnrollRequest, _ string) (*tunnel.EnrollResponse, int, string, error) {
+		if req.Token != oneTimeToken || used {
+			return nil, http.StatusUnauthorized, "invalid_token", os.ErrPermission
+		}
+		used = true
+		nodeCertPEM, _, signErr := pki.SignNodeClientCSR(ca, []byte(req.CSRPEM), testAgentID)
+		if signErr != nil {
+			return nil, http.StatusBadRequest, "invalid_csr", signErr
+		}
+		return &tunnel.EnrollResponse{
+			NodeID:      testNodeID,
+			NodeName:    req.NodeName,
+			AgentID:     testAgentID,
+			CACertPEM:   string(ca.CertPEM),
+			NodeCertPEM: string(nodeCertPEM),
+		}, http.StatusOK, "", nil
+	}
+
+	srv, err := tunnel.NewServer(tunnel.ServerConfig{
+		Registry:      reg,
+		CACertPEM:     ca.CertPEM,
+		ServerCertPEM: srvCert.CertPEM,
+		ServerKeyPEM:  srvCert.KeyPEM,
+		ResolveNode: func(_ context.Context, identity string) (int64, error) {
+			if identity == testAgentID {
+				return testNodeID, nil
+			}
+			return 0, os.ErrNotExist
+		},
+		EnrollHandler: enrollHandler,
+	})
+	require.NoError(t, err)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	srvCtx, cancelSrv := context.WithCancel(context.Background())
+	srvErrCh := make(chan error, 1)
+	go func() { srvErrCh <- srv.Serve(srvCtx, ln) }()
+	defer func() {
+		cancelSrv()
+		assert.NoError(t, <-srvErrCh)
+	}()
+
+	serverURL := "tls://" + ln.Addr().String()
+	dataDir := filepath.Join(dir, "joined-agent")
+
+	// Wrong CA fingerprint must fail closed before writing files.
+	var outBuf, errBuf syncBuffer
+	err = runJoin(context.Background(), []string{
+		"--server", serverURL,
+		"--token", oneTimeToken,
+		"--ca-sha256", strings.Repeat("0", 64),
+		"--name", "edge-cli-01",
+		"--data-dir", dataDir,
+	}, func(string) string { return "" }, &outBuf, &errBuf)
+	require.Error(t, err)
+	_, statErr := os.Stat(filepath.Join(dataDir, "agent.json"))
+	require.Error(t, statErr)
+
+	// Valid join via WAYGATE_JOIN_TOKEN env creates 0700 dirs and 0600 key/cert/config files.
+	err = runJoin(context.Background(), []string{
+		"--server", serverURL,
+		"--ca-sha256", caFP,
+		"--name", "edge-cli-01",
+		"--data-dir", dataDir,
+	}, func(k string) string {
+		if k == "WAYGATE_JOIN_TOKEN" {
+			return oneTimeToken
+		}
+		return ""
+	}, &outBuf, &errBuf)
+	require.NoError(t, err)
+	assert.Contains(t, outBuf.String(), testAgentID)
+
+	for _, rel := range []string{"agent.json", filepath.Join("pki", "ca.crt"), filepath.Join("pki", "node.crt"), filepath.Join("pki", "node.key")} {
+		fi, fiErr := os.Stat(filepath.Join(dataDir, rel))
+		require.NoErrorf(t, fiErr, "missing joined file %s", rel)
+		assert.Equalf(t, os.FileMode(0o600), fi.Mode().Perm(), "file %s must be 0600", rel)
+	}
+
+	// Start waygate-agent serve with the generated reverse config and verify Health RPC over yamux.
+	serveCtx, cancelServe := context.WithCancel(context.Background())
+	defer cancelServe()
+	serveDone := make(chan error, 1)
+	go func() {
+		serveDone <- runServe(serveCtx, []string{"--config", filepath.Join(dataDir, "agent.json")}, func(string) string { return "" }, &errBuf)
+	}()
+
+	require.Eventually(t, func() bool {
+		info, ok := reg.GetSessionInfo(testNodeID)
+		return ok && info.Connected
+	}, 5*time.Second, 25*time.Millisecond, "reverse agent failed to connect (stderr=%s)", errBuf.String())
+
+	agentClient, err := proto.NewTunnelAgentClient(func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return reg.DialContext(ctx, testNodeID)
+	}, 3*time.Second)
+	require.NoError(t, err)
+	defer agentClient.CloseIdleConnections()
+
+	health, err := agentClient.Health(serveCtx)
+	require.NoError(t, err)
+	assert.Equal(t, "node", health.Role)
+	assert.Equal(t, "none", health.CoreType)
+	require.NotNil(t, health.CertExpiryDays)
+	assert.Positive(t, *health.CertExpiryDays)
+
+	cancelServe()
+	require.NoError(t, <-serveDone)
+}
+
+func TestJoinServeFlagAndReverseSIGHUPHotReload(t *testing.T) {
+	dir := t.TempDir()
+	ca, err := pki.InitCA()
+	require.NoError(t, err)
+	srvCert, err := pki.IssueTunnelServerCert(ca, []netip.Addr{netip.MustParseAddr("127.0.0.1")}, []string{"localhost"})
+	require.NoError(t, err)
+	caFP := pki.CertFingerprintSHA256(ca.Cert)
+
+	const (
+		testNodeID  = int64(88)
+		testAgentID = "agent-sighup-test"
+		token       = "wgj_sighup_join_token"
+	)
+
+	var connectCount atomic.Int32
+	reg := tunnel.NewRegistry(nil, func(_ int64, connected bool, _ tunnel.SessionInfo) {
+		if connected {
+			connectCount.Add(1)
+		}
+	})
+	srv, err := tunnel.NewServer(tunnel.ServerConfig{
+		Registry:      reg,
+		CACertPEM:     ca.CertPEM,
+		ServerCertPEM: srvCert.CertPEM,
+		ServerKeyPEM:  srvCert.KeyPEM,
+		ResolveNode: func(_ context.Context, identity string) (int64, error) {
+			if identity == testAgentID {
+				return testNodeID, nil
+			}
+			return 0, os.ErrNotExist
+		},
+		EnrollHandler: func(_ context.Context, req tunnel.EnrollRequest, _ string) (*tunnel.EnrollResponse, int, string, error) {
+			if req.Token != token {
+				return nil, http.StatusUnauthorized, "invalid_token", os.ErrPermission
+			}
+			certPEM, _, serr := pki.SignNodeClientCSR(ca, []byte(req.CSRPEM), testAgentID, pki.WithValidity(30*24*time.Hour))
+			if serr != nil {
+				return nil, http.StatusBadRequest, "invalid_csr", serr
+			}
+			return &tunnel.EnrollResponse{
+				NodeID:      testNodeID,
+				NodeName:    "edge-sighup",
+				AgentID:     testAgentID,
+				CACertPEM:   string(ca.CertPEM),
+				NodeCertPEM: string(certPEM),
+			}, http.StatusCreated, "", nil
+		},
+	})
+	require.NoError(t, err)
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	srvCtx, cancelSrv := context.WithCancel(context.Background())
+	srvErrCh := make(chan error, 1)
+	go func() { srvErrCh <- srv.Serve(srvCtx, ln) }()
+	defer func() {
+		cancelSrv()
+		assert.NoError(t, <-srvErrCh)
+	}()
+
+	dataDir := filepath.Join(dir, "agent-join-serve")
+	var outBuf, errBuf syncBuffer
+	runCtx, cancelRun := context.WithCancel(context.Background())
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- runJoin(runCtx, []string{
+			"--server", "tls://" + ln.Addr().String(),
+			"--token", token,
+			"--ca-sha256", caFP,
+			"--name", "edge-sighup",
+			"--data-dir", dataDir,
+			"--serve",
+		}, func(string) string { return "" }, &outBuf, &errBuf)
+	}()
+	defer func() {
+		cancelRun()
+		assert.NoError(t, <-runDone)
+	}()
+
+	require.Eventually(t, func() bool {
+		info, ok := reg.GetSessionInfo(testNodeID)
+		return ok && info.Connected
+	}, 5*time.Second, 25*time.Millisecond, "join --serve failed to connect (stderr=%s)", errBuf.String())
+
+	agentClient, err := proto.NewTunnelAgentClient(func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return reg.DialContext(ctx, testNodeID)
+	}, 3*time.Second)
+	require.NoError(t, err)
+	defer agentClient.CloseIdleConnections()
+
+	h1, err := agentClient.Health(runCtx)
+	require.NoError(t, err)
+	require.NotNil(t, h1.CertExpiryDays)
+	assert.Less(t, *h1.CertExpiryDays, 40.0)
+
+	// Rotate node.crt / node.key to a 365-day cert and send SIGHUP -> tunnel recycles immediately.
+	rotatedCK, err := pki.IssueNodeClientCert(ca, testAgentID, pki.WithValidity(365*24*time.Hour))
+	require.NoError(t, err)
+	certPath := filepath.Join(dataDir, "pki", "node.crt")
+	keyPath := filepath.Join(dataDir, "pki", "node.key")
+	require.NoError(t, pki.SaveCertKey(certPath, keyPath, rotatedCK))
+
+	beforeCount := connectCount.Load()
+	require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGHUP))
+	require.Eventually(t, func() bool {
+		return connectCount.Load() > beforeCount
+	}, 5*time.Second, 25*time.Millisecond, "expected SIGHUP to recycle reverse tunnel (stderr=%s)", errBuf.String())
+
+	agentClient.CloseIdleConnections()
+	require.Eventually(t, func() bool {
+		h2, herr := agentClient.Health(runCtx)
+		return herr == nil && h2.CertExpiryDays != nil && *h2.CertExpiryDays > 300.0
+	}, 5*time.Second, 50*time.Millisecond)
+
+	// Corrupt node.crt and send SIGHUP -> must fail closed and keep existing tunnel serving.
+	require.NoError(t, os.WriteFile(certPath, []byte("not-a-valid-pem"), 0o600))
+	require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGHUP))
+	require.Eventually(t, func() bool {
+		return strings.Contains(errBuf.String(), "pki reload failed")
+	}, 3*time.Second, 25*time.Millisecond)
+
+	h3, err := agentClient.Health(runCtx)
+	require.NoError(t, err)
+	assert.NotNil(t, h3.CertExpiryDays)
 }

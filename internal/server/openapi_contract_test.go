@@ -33,6 +33,7 @@ import (
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/metrics"
+	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
@@ -492,11 +493,33 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 	t.Helper()
 	nc := NewMockNodeController(t)
 	ipSvc := NewMockIPService(t)
+	pkiDir := filepath.Join(t.TempDir(), "pki")
+	require.NoError(t, pki.EnsureDir(pkiDir))
+	ca, caErr := pki.InitCA()
+	require.NoError(t, caErr)
+	require.NoError(t, pki.SaveCA(filepath.Join(pkiDir, "ca.crt"), filepath.Join(pkiDir, "ca.key"), ca))
+
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Nodes = nc
 		cfg.IP = ipSvc
+		cfg.PKIDir = pkiDir
+		cfg.AgentTunnelEnabled = true
+		cfg.AgentTunnelPublicURL = "tls://tunnel.example.com:9443"
 	})
 	sess := env.fastLogin(t)
+
+	// POST /api/v1/node-join-tokens, GET /api/v1/node-join-tokens, DELETE /api/v1/node-join-tokens/{id}
+	jtRec := h.do(env, http.MethodPost, "/api/v1/node-join-tokens", map[string]any{
+		"node_name":   "contract-rev-1",
+		"ttl_minutes": 15,
+	}, sess, http.StatusCreated)
+	var jtResp CreateNodeJoinTokenResponse
+	require.NoError(t, json.Unmarshal(jtRec.Body.Bytes(), &jtResp))
+	assert.True(t, jtResp.TunnelEnabled)
+	assert.NotEmpty(t, jtResp.Token)
+
+	h.do(env, http.MethodGet, "/api/v1/node-join-tokens", nil, sess, http.StatusOK)
+	h.do(env, http.MethodDelete, "/api/v1/node-join-tokens/"+strconv.FormatInt(jtResp.ID, 10), nil, sess, http.StatusOK)
 
 	// Create VM and DNS providers for node-binding contract validation.
 	vmProvRec := h.do(env, http.MethodPost, "/api/v1/providers", map[string]any{
@@ -1497,6 +1520,20 @@ func testOpenAPIGatewaysAndChains(t *testing.T, h *contractHarness) {
 		}).Once()
 	h.do(env, http.MethodPatch, "/api/v1/gateways/"+gwIDStr, map[string]any{
 		"name": "contract-gw-renamed",
+	}, sess, http.StatusOK)
+
+	// POST /api/v1/gateways/probe (dry-run before persistence)
+	mockGW.EXPECT().ProbeRawGateway(mock.Anything, "admin", "vless://11111111-2222-4333-8444-555555555555@198.51.100.55:443?type=tcp&security=tls&sni=up.example.com#preview", n1.ID, "https://probe.example.com/generate_204").
+		Return(upstream.ProbeResult{
+			OK:       true,
+			RTTMs:    19,
+			EgressIP: "198.51.100.55",
+			ProbedAt: env.currentTime(),
+		}, nil).Once()
+	h.do(env, http.MethodPost, "/api/v1/gateways/probe", map[string]any{
+		"raw_config": "vless://11111111-2222-4333-8444-555555555555@198.51.100.55:443?type=tcp&security=tls&sni=up.example.com#preview",
+		"node_id":    n1.ID,
+		"probe_url":  "https://probe.example.com/generate_204",
 	}, sess, http.StatusOK)
 
 	// POST /api/v1/gateways/{id}/probe

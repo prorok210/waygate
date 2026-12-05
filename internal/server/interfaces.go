@@ -62,6 +62,7 @@ type GatewayService interface {
 	UpdateGateway(ctx context.Context, actor string, id int64, req UpdateGatewayRequest) (*store.ExternalGateway, error)
 	DeleteGateway(ctx context.Context, actor string, id int64) error
 	ProbeGateway(ctx context.Context, actor string, id int64, nodeID int64, probeURL string) (upstream.ProbeResult, error)
+	ProbeRawGateway(ctx context.Context, actor string, rawConfig string, nodeID int64, probeURL string) (upstream.ProbeResult, error)
 }
 
 // ChainHopProbeResult captures the probe outcome for a single inter-hop transit edge.
@@ -261,6 +262,21 @@ type ConnectedIPProvider interface {
 	SnapshotConnectedIPs() map[string]string
 }
 
+// TunnelSessionSnapshot describes an active reverse-tunnel session for a node.
+type TunnelSessionSnapshot struct {
+	Connected   bool
+	Transport   string
+	RemoteAddr  string
+	ConnectedAt time.Time
+	UptimeSec   int64
+}
+
+// TunnelStatusProvider supplies live reverse-tunnel status and forced disconnect hooks.
+type TunnelStatusProvider interface {
+	GetTunnelSession(nodeID int64) (TunnelSessionSnapshot, bool)
+	CloseNodeTunnel(nodeID int64)
+}
+
 // Config configures the Admin/UI HTTP Server.
 type Config struct {
 	Store            *store.Store
@@ -289,6 +305,15 @@ type Config struct {
 
 	// PKIDir is the root directory containing node mTLS certificates (<pki_dir>/nodes/<name>.crt).
 	PKIDir string
+
+	// TunnelStatus supplies live reverse-tunnel session info and disconnect hooks.
+	TunnelStatus TunnelStatusProvider
+	// AgentTunnelEnabled reports whether waygated's reverse-tunnel listener is active.
+	AgentTunnelEnabled bool
+	// AgentTunnelListen is the configured tunnel listener bind address (fallback for server_url).
+	AgentTunnelListen string
+	// AgentTunnelPublicURL is the configured public tls:// or wss:// URL advertised in join commands.
+	AgentTunnelPublicURL string
 
 	// BackupDir is an optional base directory for atomic 0700 SQLite backup staging.
 	// When empty, os.TempDir() is used via os.MkdirTemp with 0700 permissions and cleanup.

@@ -4,6 +4,7 @@ import { Button, DataTable, FormField, InlineAlertBanner, StatusBadge, TextInput
 import type { DataTableColumn } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
 import { useNodeTopologyForm } from '../hooks/useNodeTopologyForm';
+import { isReverseTunnelNode } from '../model/nodeValidation';
 
 export interface NodeChainsAndTopologyTabProps {
   node: NodeDTO;
@@ -150,14 +151,26 @@ export function NodeChainsAndTopologyTab({ node, chains, onOpenCoreTab }: NodeCh
               onChange={(e) => fields.setHostLabelBase(e.target.value)}
             />
           </FormField>
-          <FormField id="topo-agent" label={t('nodes.addDrawer.agentAddr')} required>
-            <TextInput
-              id="topo-agent"
-              monospace
-              value={fields.agentAddr}
-              onChange={(e) => fields.setAgentAddr(e.target.value)}
-            />
-          </FormField>
+          {isReverseTunnelNode(node) ? (
+            <FormField id="topo-agent" label={t('nodes.tunnel.headerLabel')}>
+              <TextInput
+                id="topo-agent"
+                monospace
+                readOnly
+                disabled
+                value={node.agent_id || t('nodes.tunnel.modeReverse')}
+              />
+            </FormField>
+          ) : (
+            <FormField id="topo-agent" label={t('nodes.addDrawer.agentAddr')} required>
+              <TextInput
+                id="topo-agent"
+                monospace
+                value={fields.agentAddr}
+                onChange={(e) => fields.setAgentAddr(e.target.value)}
+              />
+            </FormField>
+          )}
           <FormField id="topo-domain" label={t('nodes.addDrawer.publicHostname')}>
             <TextInput
               id="topo-domain"

@@ -122,10 +122,16 @@ export function LiveFleetList({
             const dotSpec = resolveFleetDot(healthState);
             const isAgentOnly = coreType === 'none';
             const coreSubtitle = isAgentOnly ? t('overview.liveFleetAgentOnlyTag') : coreType;
-            const displayIp = node.public_ipv4 || node.public_ipv6 || node.wg_ip || node.agent_addr;
-            const subtitle = node.wg_ip
-              ? `${displayIp} · wg0 ${node.wg_ip} · ${coreSubtitle}`
-              : `${displayIp} · ${coreSubtitle}`;
+            const displayIp =
+              node.public_ipv4 ||
+              node.public_ipv6 ||
+              node.wg_ip ||
+              node.agent_addr ||
+              node.tunnel?.remote_addr ||
+              '';
+            const subtitle = [displayIp, node.wg_ip ? `wg0 ${node.wg_ip}` : '', coreSubtitle]
+              .filter(Boolean)
+              .join(' · ');
             const busyKind = busyActions[node.id] ?? null;
             const isBusy = busyKind !== null;
             const isSyncing = busyKind === 'sync';

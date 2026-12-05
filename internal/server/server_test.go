@@ -982,9 +982,13 @@ func TestMetricsAlertsGatewaysAndIPManagementAPI(t *testing.T) {
 	// Reject private IP gateway.
 	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/gateways", map[string]any{"raw_config": "socks5://127.0.0.1:1080"}, sess).Code)
 
-	// Probe fails closed with 503 when GatewayService is nil.
+	// Probe fails closed with 503 when GatewayService is nil (both saved and dry-run endpoints).
 	gwIDStr := strconv.FormatInt(createdGW.ID, 10)
 	require.Equal(t, http.StatusServiceUnavailable, env.doReq(http.MethodPost, "/api/v1/gateways/"+gwIDStr+"/probe", nil, sess).Code)
+	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/gateways/probe", map[string]any{"raw_config": "   "}, sess).Code)
+	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/gateways/probe", map[string]any{"raw_config": rawVLESS, "node_id": -1}, sess).Code)
+	require.Equal(t, http.StatusMethodNotAllowed, env.doReq(http.MethodGet, "/api/v1/gateways/probe", nil, sess).Code)
+	require.Equal(t, http.StatusServiceUnavailable, env.doReq(http.MethodPost, "/api/v1/gateways/probe", map[string]any{"raw_config": rawVLESS}, sess).Code)
 
 	// GET /api/v1/gateways must never expose config_enc or secret UUID.
 	gwsRec := env.doReq(http.MethodGet, "/api/v1/gateways", nil, sess)

@@ -34,23 +34,27 @@ type Server struct {
 	trustedProxies   []netip.Prefix
 	secureCookies    string
 
-	nodes              NodeController
-	gateways           GatewayService
-	chains             ChainService
-	ip                 IPService
-	notify             NotifyTester
-	alertNotifier      AlertNotifier
-	securityWebhook    config.SecurityWebhookConfig
-	webhookLimiter     *auth.RateLimiter
-	backupDir          string
-	subPreviewer       SubPreviewer
-	settings           SettingsService
-	catalog            ProviderCatalog
-	providerResolver   ProviderResolver
-	coreRegistry       *core.Registry
-	pkiDir             string
-	resolveIPs         func(ctx context.Context, host string) ([]netip.Addr, error)
-	resetMonitorTarget func(nodeID int64, ip string)
+	nodes                NodeController
+	gateways             GatewayService
+	chains               ChainService
+	ip                   IPService
+	notify               NotifyTester
+	alertNotifier        AlertNotifier
+	securityWebhook      config.SecurityWebhookConfig
+	webhookLimiter       *auth.RateLimiter
+	backupDir            string
+	subPreviewer         SubPreviewer
+	settings             SettingsService
+	catalog              ProviderCatalog
+	providerResolver     ProviderResolver
+	coreRegistry         *core.Registry
+	pkiDir               string
+	tunnelStatus         TunnelStatusProvider
+	agentTunnelEnabled   bool
+	agentTunnelListen    string
+	agentTunnelPublicURL string
+	resolveIPs           func(ctx context.Context, host string) ([]netip.Addr, error)
+	resetMonitorTarget   func(nodeID int64, ip string)
 
 	webEmbedded bool
 	now         func() time.Time
@@ -79,74 +83,88 @@ func New(cfg Config) (*Server, error) {
 		return nil, err
 	}
 
-	nowFn := cfg.Now
-	if nowFn == nil {
-		nowFn = func() time.Time { return time.Now().UTC() }
-	}
-
+	nowFn := resolveServerNowFn(cfg.Now)
 	authMgr, err := resolveAuthManager(cfg, nowFn)
 	if err != nil {
 		return nil, err
 	}
-
-	rl := cfg.RateLimiter
-	if rl == nil {
-		rl = auth.NewRateLimiter(auth.RateLimiterConfig{Now: nowFn})
-	}
-	webhookLimiter := newSecurityWebhookLimiter(cfg.SecurityWebhook, nowFn)
-
 	settingsSvc, subPrev, err := resolveServerSettingsAndPreviewer(cfg)
 	if err != nil {
 		return nil, err
 	}
 
 	fsys, embedded := resolveServerWebFS(cfg)
-	catalog := cfg.ProviderCatalog
-	if catalog == nil {
-		catalog = ipmgmt.DefaultCatalog()
-	}
-	sseHub := cfg.SSEHub
-	if sseHub == nil {
-		sseHub = NewSSEHub(SSEHubConfig{Now: nowFn})
-	}
+	catalog := resolveServerCatalog(cfg.ProviderCatalog)
 
 	s := &Server{
-		store:              cfg.Store,
-		auth:               authMgr,
-		cipher:             cfg.Cipher,
-		rateLimiter:        rl,
-		trustProxyClient:   cfg.TrustProxyClient,
-		trustedProxies:     trustedProxies,
-		secureCookies:      secureCookies,
-		nodes:              cfg.Nodes,
-		gateways:           cfg.Gateways,
-		chains:             cfg.Chains,
-		ip:                 cfg.IP,
-		notify:             cfg.Notify,
-		alertNotifier:      cfg.AlertNotifier,
-		securityWebhook:    cfg.SecurityWebhook,
-		webhookLimiter:     webhookLimiter,
-		backupDir:          strings.TrimSpace(cfg.BackupDir),
-		subPreviewer:       subPrev,
-		settings:           settingsSvc,
-		catalog:            catalog,
-		providerResolver:   resolveServerProviderResolver(cfg, catalog),
-		coreRegistry:       resolveCoreRegistry(cfg.CoreRegistry),
-		pkiDir:             strings.TrimSpace(cfg.PKIDir),
-		resolveIPs:         cfg.ResolveIPs,
-		resetMonitorTarget: cfg.ResetMonitorTarget,
-		webEmbedded:        embedded,
-		now:                nowFn,
-		logger:             cfg.Logger,
-		sseHub:             sseHub,
-		connectedIPs:       cfg.ConnectedIPs,
-		latestNodeSnapshot: cfg.LatestNodeSnapshot,
-		apiMux:             http.NewServeMux(),
-		spa:                newSPAHandler(fsys),
+		store:                cfg.Store,
+		auth:                 authMgr,
+		cipher:               cfg.Cipher,
+		rateLimiter:          resolveServerRateLimiter(cfg.RateLimiter, nowFn),
+		trustProxyClient:     cfg.TrustProxyClient,
+		trustedProxies:       trustedProxies,
+		secureCookies:        secureCookies,
+		nodes:                cfg.Nodes,
+		gateways:             cfg.Gateways,
+		chains:               cfg.Chains,
+		ip:                   cfg.IP,
+		notify:               cfg.Notify,
+		alertNotifier:        cfg.AlertNotifier,
+		securityWebhook:      cfg.SecurityWebhook,
+		webhookLimiter:       newSecurityWebhookLimiter(cfg.SecurityWebhook, nowFn),
+		backupDir:            strings.TrimSpace(cfg.BackupDir),
+		subPreviewer:         subPrev,
+		settings:             settingsSvc,
+		catalog:              catalog,
+		providerResolver:     resolveServerProviderResolver(cfg, catalog),
+		coreRegistry:         resolveCoreRegistry(cfg.CoreRegistry),
+		pkiDir:               strings.TrimSpace(cfg.PKIDir),
+		tunnelStatus:         cfg.TunnelStatus,
+		agentTunnelEnabled:   cfg.AgentTunnelEnabled,
+		agentTunnelListen:    strings.TrimSpace(cfg.AgentTunnelListen),
+		agentTunnelPublicURL: strings.TrimSpace(cfg.AgentTunnelPublicURL),
+		resolveIPs:           cfg.ResolveIPs,
+		resetMonitorTarget:   cfg.ResetMonitorTarget,
+		webEmbedded:          embedded,
+		now:                  nowFn,
+		logger:               cfg.Logger,
+		sseHub:               resolveServerSSEHub(cfg.SSEHub, nowFn),
+		connectedIPs:         cfg.ConnectedIPs,
+		latestNodeSnapshot:   cfg.LatestNodeSnapshot,
+		apiMux:               http.NewServeMux(),
+		spa:                  newSPAHandler(fsys),
 	}
 
 	s.registerRoutes()
 	return s, nil
+}
+
+func resolveServerNowFn(fn func() time.Time) func() time.Time {
+	if fn != nil {
+		return fn
+	}
+	return func() time.Time { return time.Now().UTC() }
+}
+
+func resolveServerRateLimiter(rl *auth.RateLimiter, nowFn func() time.Time) *auth.RateLimiter {
+	if rl != nil {
+		return rl
+	}
+	return auth.NewRateLimiter(auth.RateLimiterConfig{Now: nowFn})
+}
+
+func resolveServerCatalog(cat ProviderCatalog) ProviderCatalog {
+	if cat != nil {
+		return cat
+	}
+	return ipmgmt.DefaultCatalog()
+}
+
+func resolveServerSSEHub(hub *SSEHub, nowFn func() time.Time) *SSEHub {
+	if hub != nil {
+		return hub
+	}
+	return NewSSEHub(SSEHubConfig{Now: nowFn})
 }
 
 func normalizeTrustedProxies(prefixes []netip.Prefix) ([]netip.Prefix, error) {
@@ -340,6 +358,8 @@ func (s *Server) registerAuthRoutes(m *http.ServeMux) {
 func (s *Server) registerClusterRoutes(m *http.ServeMux) {
 	m.HandleFunc("/api/v1/cores", s.routeCores)
 	m.HandleFunc("/api/v1/nodes", s.routeNodes)
+	m.HandleFunc("/api/v1/node-join-tokens", s.routeNodeJoinTokens)
+	m.HandleFunc("/api/v1/node-join-tokens/{id}", s.routeNodeJoinTokenByID)
 	m.HandleFunc("/api/v1/nodes/probe-agent", s.routeNodesProbeAgent)
 	m.HandleFunc("/api/v1/nodes/reality-keygen", s.routeNodesRealityKeygen)
 	m.HandleFunc("/api/v1/nodes/{id}", s.routeNodeByID)
@@ -377,6 +397,7 @@ func (s *Server) registerClusterRoutes(m *http.ServeMux) {
 
 func (s *Server) registerOpsAndSettingsRoutes(m *http.ServeMux) {
 	m.HandleFunc("/api/v1/gateways", s.routeGateways)
+	m.HandleFunc("/api/v1/gateways/probe", s.routeGatewayRawProbe)
 	m.HandleFunc("/api/v1/gateways/{id}", s.routeGatewayByID)
 	m.HandleFunc("/api/v1/gateways/{id}/probe", s.routeGatewayProbe)
 	m.HandleFunc("/api/v1/chains", s.routeChains)

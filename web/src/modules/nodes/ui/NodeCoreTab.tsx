@@ -269,7 +269,7 @@ export function NodeCoreTab({
         <NodeConfigWorkbench
           key={`${node.id}-${node.core_type}`}
           nodeId={node.id}
-          agentAddr={node.agent_addr}
+          agentAddr={node.agent_addr || node.tunnel?.remote_addr || node.agent_id || node.name}
           node={node}
           chains={chains}
           nodes={nodes}

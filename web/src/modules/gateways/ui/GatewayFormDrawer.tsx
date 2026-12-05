@@ -1,7 +1,18 @@
-import type { GatewayDTO } from '@/api/types';
-import { Button, Dialog, FormField, InlineAlertBanner, TextInput, Textarea } from '@/common/ui';
+import type { GatewayDTO, NodeDTO } from '@/api/types';
+import {
+  Button,
+  Dialog,
+  FormField,
+  InlineAlertBanner,
+  Probe,
+  SegmentedControl,
+  StatusBadge,
+  TextInput,
+  Textarea,
+} from '@/common/ui';
+import type { SegmentedOption } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import { useGatewayForm } from '../hooks/useGatewayForm';
+import { type GatewayFormMode, useGatewayForm } from '../hooks/useGatewayForm';
 import { IngressConfigForm } from './IngressConfigForm';
 import { IngressProtocolBadge } from './IngressProtocolBadge';
 
@@ -9,32 +20,69 @@ export interface GatewayFormDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   editingGateway: GatewayDTO | null;
+  enabledNodes?: readonly NodeDTO[];
+  nodesReady?: boolean;
+  probeNodeLabel?: string;
 }
 
-interface GatewayFormDrawerBodyProps {
-  onOpenChange: (open: boolean) => void;
-  editingGateway: GatewayDTO | null;
-}
+type GatewayFormDrawerBodyProps = Omit<GatewayFormDrawerProps, 'open'>;
 
 function firstErrorString(errors: readonly unknown[]): string | undefined {
   const first = errors[0];
   return typeof first === 'string' && first.length > 0 ? first : undefined;
 }
 
-function GatewayFormDrawerBody({ onOpenChange, editingGateway }: GatewayFormDrawerBodyProps) {
+function GatewayFormDrawerBody({
+  onOpenChange,
+  editingGateway,
+  enabledNodes,
+  nodesReady,
+  probeNodeLabel,
+}: GatewayFormDrawerBodyProps) {
   const { t } = useI18n();
   const {
     form,
     isEdit,
     isDirty,
-    showBuilder,
-    toggleBuilder,
+    mode,
+    setMode,
+    builderState,
+    builderError,
+    setBuilderError,
+    syncNotice,
+    handleBuilderChange,
+    handleRawConfigChanged,
     formError,
     clearApiError,
     isPending,
+    isProbing,
+    probeResult,
+    probeError,
     handleGeneratedRaw,
+    handleProbe,
     handleSubmit,
-  } = useGatewayForm({ editingGateway, onOpenChange });
+  } = useGatewayForm({
+    editingGateway,
+    onOpenChange,
+    enabledNodes,
+    nodesReady,
+  });
+
+  const modeOptions: readonly SegmentedOption<GatewayFormMode>[] = [
+    { value: 'uri', label: t('gateways.modeUri') },
+    { value: 'manual', label: t('gateways.modeManual') },
+  ];
+
+  const probeFailureMessage =
+    probeError ??
+    (probeResult && !probeResult.ok
+      ? probeResult.rtt_ms > 0
+        ? t('gateways.probeFailedMeta', {
+            rtt: probeResult.rtt_ms,
+            error: probeResult.error || t('gateways.probeErrorFallback'),
+          })
+        : probeResult.error || t('gateways.probeErrorFallback')
+      : null);
 
   return (
     <Dialog
@@ -53,14 +101,33 @@ function GatewayFormDrawerBody({ onOpenChange, editingGateway }: GatewayFormDraw
       discardLabel={t('common.discardChanges')}
       closeLabel={t('common.close')}
       footer={({ requestClose }) => (
-        <>
-          <Button variant="secondary" size="md" onClick={requestClose}>
-            {t('common.cancel')}
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            size="md"
+            leftIcon={<Probe size={14} />}
+            loading={isProbing}
+            disabled={isPending}
+            onClick={handleProbe}
+          >
+            {isProbing ? t('gateways.probing') : t('gateways.probe')}
           </Button>
-          <Button variant="primary" size="md" loading={isPending} onClick={handleSubmit}>
-            {isEdit ? t('gateways.saveSubmit') : t('gateways.createSubmit')}
-          </Button>
-        </>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button variant="secondary" size="md" onClick={requestClose}>
+              {t('common.cancel')}
+            </Button>
+            <Button
+              variant="primary"
+              size="md"
+              loading={isPending}
+              disabled={isProbing}
+              onClick={handleSubmit}
+            >
+              {isEdit ? t('gateways.saveSubmit') : t('gateways.createSubmit')}
+            </Button>
+          </div>
+        </div>
       )}
     >
       <form
@@ -109,70 +176,121 @@ function GatewayFormDrawerBody({ onOpenChange, editingGateway }: GatewayFormDraw
           )}
         </form.Field>
 
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="type-header text-fg-muted">{t('gateways.ingressSectionTitle')}</span>
-          <Button variant="ghost" size="sm" onClick={toggleBuilder}>
-            {showBuilder ? t('gateways.hideBuilder') : t('gateways.openBuilder')}
-          </Button>
+          <SegmentedControl
+            size="sm"
+            aria-label={t('gateways.modeAria')}
+            value={mode}
+            onValueChange={setMode}
+            options={modeOptions}
+          />
         </div>
 
-        {showBuilder ? (
+        {syncNotice ? <InlineAlertBanner severity="info" message={syncNotice} /> : null}
+
+        {mode === 'manual' ? (
           <IngressConfigForm
             initialProtocol={editingGateway?.protocol ?? 'vless'}
+            value={builderState}
+            onChange={handleBuilderChange}
+            externalError={builderError}
+            onValidationError={setBuilderError}
             onGenerateRawConfig={handleGeneratedRaw}
           />
+        ) : (
+          <form.Field name="rawConfig">
+            {(field) => {
+              const error = firstErrorString(field.state.meta.errors);
+              return (
+                <FormField
+                  id="gw-raw-config"
+                  label={isEdit ? t('gateways.rawConfigEditLabel') : t('gateways.rawConfigLabel')}
+                  required={!isEdit}
+                  optional={isEdit}
+                  optionalLabel={t('common.optional')}
+                  helperText={t('gateways.rawConfigHelper')}
+                  error={error}
+                >
+                  <Textarea
+                    id="gw-raw-config"
+                    monospace
+                    rows={5}
+                    spellCheck={false}
+                    hasError={Boolean(error)}
+                    placeholder={
+                      isEdit ? t('gateways.rawConfigEditPlaceholder') : t('gateways.rawConfigPlaceholder')
+                    }
+                    value={field.state.value}
+                    onChange={(e) => {
+                      field.handleChange(e.target.value);
+                      handleRawConfigChanged();
+                    }}
+                  />
+                </FormField>
+              );
+            }}
+          </form.Field>
+        )}
+
+        {probeResult?.ok ? (
+          <div
+            data-testid="gateway-probe-result"
+            role="status"
+            className="flex flex-col gap-1.5 rounded-md border border-ok/35 bg-ok-tint/35 px-3.5 py-2.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusBadge variant="up" label={t('gateways.probeSucceeded')} size="sm" />
+                <span translate="no" className="type-mono-sm text-fg">
+                  {t('gateways.probeRttMs', { rtt: probeResult.rtt_ms })}
+                </span>
+              </div>
+              {probeResult.egress_ip ? (
+                <span translate="no" className="type-mono-sm text-fg-secondary">
+                  {t('gateways.egressIpLabel', { ip: probeResult.egress_ip })}
+                </span>
+              ) : null}
+            </div>
+            {probeNodeLabel ? (
+              <span className="type-meta text-fg-muted">
+                {t('gateways.probeResultNodeHint', { node: probeNodeLabel })}
+              </span>
+            ) : null}
+          </div>
         ) : null}
 
-        <form.Field name="rawConfig">
-          {(field) => {
-            const error = firstErrorString(field.state.meta.errors);
-            return (
-              <FormField
-                id="gw-raw-config"
-                label={isEdit ? t('gateways.rawConfigEditLabel') : t('gateways.rawConfigLabel')}
-                required={!isEdit}
-                optional={isEdit}
-                optionalLabel={t('common.optional')}
-                helperText={t('gateways.rawConfigHelper')}
-                error={error}
-              >
-                <Textarea
-                  id="gw-raw-config"
-                  monospace
-                  rows={5}
-                  spellCheck={false}
-                  hasError={Boolean(error)}
-                  placeholder={
-                    isEdit ? t('gateways.rawConfigEditPlaceholder') : t('gateways.rawConfigPlaceholder')
-                  }
-                  value={field.state.value}
-                  onChange={(e) => {
-                    field.handleChange(e.target.value);
-                    if (field.state.meta.errorMap.onSubmit) {
-                      field.setMeta((prev) => ({
-                        ...prev,
-                        errorMap: { ...prev.errorMap, onSubmit: undefined },
-                      }));
-                    }
-                    clearApiError();
-                  }}
-                />
-              </FormField>
-            );
-          }}
-        </form.Field>
+        {probeFailureMessage ? (
+          <div data-testid="gateway-probe-error">
+            <InlineAlertBanner
+              severity="error"
+              title={t('gateways.probeFailed')}
+              message={probeFailureMessage}
+            />
+          </div>
+        ) : null}
       </form>
     </Dialog>
   );
 }
 
-export function GatewayFormDrawer({ open, onOpenChange, editingGateway }: GatewayFormDrawerProps) {
+export function GatewayFormDrawer({
+  open,
+  onOpenChange,
+  editingGateway,
+  enabledNodes,
+  nodesReady,
+  probeNodeLabel,
+}: GatewayFormDrawerProps) {
   if (!open) return null;
   return (
     <GatewayFormDrawerBody
       key={editingGateway ? `edit-${editingGateway.id}` : 'create'}
       onOpenChange={onOpenChange}
       editingGateway={editingGateway}
+      enabledNodes={enabledNodes}
+      nodesReady={nodesReady}
+      probeNodeLabel={probeNodeLabel}
     />
   );
 }

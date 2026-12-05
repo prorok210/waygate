@@ -405,6 +405,90 @@ func (_c *MockGatewayService_ProbeGateway_Call) RunAndReturn(run func(ctx contex
 	return _c
 }
 
+// ProbeRawGateway provides a mock function for the type MockGatewayService
+func (_mock *MockGatewayService) ProbeRawGateway(ctx context.Context, actor string, rawConfig string, nodeID int64, probeURL string) (upstream.ProbeResult, error) {
+	ret := _mock.Called(ctx, actor, rawConfig, nodeID, probeURL)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ProbeRawGateway")
+	}
+
+	var r0 upstream.ProbeResult
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string, int64, string) (upstream.ProbeResult, error)); ok {
+		return returnFunc(ctx, actor, rawConfig, nodeID, probeURL)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string, int64, string) upstream.ProbeResult); ok {
+		r0 = returnFunc(ctx, actor, rawConfig, nodeID, probeURL)
+	} else {
+		r0 = ret.Get(0).(upstream.ProbeResult)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, string, int64, string) error); ok {
+		r1 = returnFunc(ctx, actor, rawConfig, nodeID, probeURL)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockGatewayService_ProbeRawGateway_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ProbeRawGateway'
+type MockGatewayService_ProbeRawGateway_Call struct {
+	*mock.Call
+}
+
+// ProbeRawGateway is a helper method to define mock.On call
+//   - ctx context.Context
+//   - actor string
+//   - rawConfig string
+//   - nodeID int64
+//   - probeURL string
+func (_e *MockGatewayService_Expecter) ProbeRawGateway(ctx any, actor any, rawConfig any, nodeID any, probeURL any) *MockGatewayService_ProbeRawGateway_Call {
+	return &MockGatewayService_ProbeRawGateway_Call{Call: _e.mock.On("ProbeRawGateway", ctx, actor, rawConfig, nodeID, probeURL)}
+}
+
+func (_c *MockGatewayService_ProbeRawGateway_Call) Run(run func(ctx context.Context, actor string, rawConfig string, nodeID int64, probeURL string)) *MockGatewayService_ProbeRawGateway_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		var arg3 int64
+		if args[3] != nil {
+			arg3 = args[3].(int64)
+		}
+		var arg4 string
+		if args[4] != nil {
+			arg4 = args[4].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *MockGatewayService_ProbeRawGateway_Call) Return(probeResult upstream.ProbeResult, err error) *MockGatewayService_ProbeRawGateway_Call {
+	_c.Call.Return(probeResult, err)
+	return _c
+}
+
+func (_c *MockGatewayService_ProbeRawGateway_Call) RunAndReturn(run func(ctx context.Context, actor string, rawConfig string, nodeID int64, probeURL string) (upstream.ProbeResult, error)) *MockGatewayService_ProbeRawGateway_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // UpdateGateway provides a mock function for the type MockGatewayService
 func (_mock *MockGatewayService) UpdateGateway(ctx context.Context, actor string, id int64, req UpdateGatewayRequest) (*store.ExternalGateway, error) {
 	ret := _mock.Called(ctx, actor, id, req)
