@@ -401,6 +401,7 @@ describe('graphValidation', () => {
       gateways: allGateways,
     });
     expect(afterRes.valid).toBe(false);
+    expect(afterRes.hopRoles).toEqual(['client_termination', 'egress']);
     expect(afterRes.issues.some((i) => i.message.includes('cannot be the egress/last hop'))).toBe(true);
     expect(afterRes.issues.some((i) => i.message.includes('cannot follow terminating hop'))).toBe(true);
 

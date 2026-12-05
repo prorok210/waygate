@@ -31,3 +31,10 @@ export const Unbound = meta.story({
     chains: [],
   },
 });
+
+export const RussianLocale = meta.story({
+  globals: { locale: 'ru' },
+  args: {
+    chains: MOCK_SUBSCRIPTIONS[0]!.chains,
+  },
+});
