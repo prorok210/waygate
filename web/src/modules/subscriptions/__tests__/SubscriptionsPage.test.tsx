@@ -159,7 +159,12 @@ describe('SubscriptionsPage', () => {
     expect(chips.map((c) => c.textContent)).toEqual(['192.0.2.10', '198.51.100.20', '203.0.113.30']);
     const overflow = within(multiRow).getByTestId('online-ips-overflow');
     expect(overflow).toHaveTextContent('+1');
-    expect(overflow).toHaveAttribute('title', '2001:db8::40');
+    expect(overflow).not.toHaveAttribute('title');
+
+    const user = userEvent.setup();
+    await user.hover(within(multiRow).getByTestId('online-ips-trigger'));
+    const popover = await screen.findByTestId('online-ips-popover');
+    expect(within(popover).getByText('2001:db8::40')).toBeInTheDocument();
   });
 
   it('resets traffic and confirms deletion via ConfirmDialog', async () => {

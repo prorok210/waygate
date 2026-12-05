@@ -852,6 +852,12 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
     const multiIpRow = page.locator('tr', { hasText: 'laptop' });
     await expect(multiIpRow.getByTestId('online-ip-chip')).toHaveCount(3);
     await expect(multiIpRow.getByTestId('online-ips-overflow')).toContainText('+1');
+    await multiIpRow.getByTestId('online-ips-trigger').hover();
+    const onlineIpsPopover = page.getByTestId('online-ips-popover');
+    await expect(onlineIpsPopover).toBeVisible();
+    await expect(onlineIpsPopover).toContainText('198.51.100.76');
+    await page.keyboard.press('Escape');
+    await expect(onlineIpsPopover).toBeHidden();
     await page.unroute('**/api/v1/subscriptions*');
 
     // Always-visible inline filters & zero toggleable "Filters" button across all 9 domains

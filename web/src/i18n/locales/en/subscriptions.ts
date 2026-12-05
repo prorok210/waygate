@@ -18,7 +18,6 @@ export const subscriptionsEn = {
   filteredEmptyDescription: 'Clear status, user, or search filters to view all configured subscriptions.',
   resetFilters: 'Reset Filters',
   offline: 'Offline',
-  onlineIpsOverflowAria: '+{{count}} more online IPs: {{ips}}',
   searchLabel: 'Search subscriptions',
   searchPlaceholder: 'Search name, username, IP…',
   userFilterLabel: 'Filter by user',

@@ -22,7 +22,6 @@ export const subscriptionsRu = {
     'Сбросьте фильтр по статусу, пользователю или поиску, чтобы увидеть все подписки.',
   resetFilters: 'Сбросить фильтры',
   offline: 'Офлайн',
-  onlineIpsOverflowAria: 'Ещё {{count}} активных IP: {{ips}}',
   searchLabel: 'Поиск подписок',
   searchPlaceholder: 'Имя, пользователь, IP…',
   userFilterLabel: 'Фильтр по пользователю',
