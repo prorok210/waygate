@@ -9,9 +9,11 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -368,10 +370,15 @@ func parseSystemdUnit(t *testing.T, unitPath string) map[string]map[string]strin
 
 	raw, err := os.ReadFile(unitPath)
 	require.NoError(t, err, "read %s", unitPath)
+	return parseSystemdUnitContent(t, unitPath, string(raw))
+}
+
+func parseSystemdUnitContent(t *testing.T, sourceName, content string) map[string]map[string]string {
+	t.Helper()
 
 	sections := make(map[string]map[string]string)
 	currentSection := ""
-	lines := strings.Split(string(raw), "\n")
+	lines := strings.Split(content, "\n")
 	for i, line := range lines {
 		lineNum := i + 1
 		trimmed := strings.TrimSpace(line)
@@ -380,20 +387,239 @@ func parseSystemdUnit(t *testing.T, unitPath string) map[string]map[string]strin
 		}
 		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
 			sec := strings.TrimSpace(trimmed[1 : len(trimmed)-1])
-			require.NotEmpty(t, sec, "%s:%d: empty section header", unitPath, lineNum)
-			require.NotContains(t, sections, sec, "%s:%d: duplicate section [%s]", unitPath, lineNum, sec)
+			require.NotEmpty(t, sec, "%s:%d: empty section header", sourceName, lineNum)
+			require.NotContains(t, sections, sec, "%s:%d: duplicate section [%s]", sourceName, lineNum, sec)
 			sections[sec] = make(map[string]string)
 			currentSection = sec
 			continue
 		}
-		require.NotEmpty(t, currentSection, "%s:%d: directive %q outside of section", unitPath, lineNum, trimmed)
+		require.NotEmpty(t, currentSection, "%s:%d: directive %q outside of section", sourceName, lineNum, trimmed)
 		k, v, ok := strings.Cut(trimmed, "=")
-		require.True(t, ok && strings.TrimSpace(k) != "", "%s:%d: malformed directive %q", unitPath, lineNum, trimmed)
+		require.True(t, ok && strings.TrimSpace(k) != "", "%s:%d: malformed directive %q", sourceName, lineNum, trimmed)
 		key := strings.TrimSpace(k)
-		require.NotContains(t, sections[currentSection], key, "%s:%d: duplicate directive %q in [%s]", unitPath, lineNum, key, currentSection)
+		require.NotContains(t, sections[currentSection], key, "%s:%d: duplicate directive %q in [%s]", sourceName, lineNum, key, currentSection)
 		sections[currentSection][key] = strings.TrimSpace(v)
 	}
 	return sections
+}
+
+type cloudInitWriteFile struct {
+	Path        string
+	Owner       string
+	Permissions string
+	Content     string
+}
+
+func TestCloudInitTemplate(t *testing.T) {
+	tmplPath := filepath.Join("..", "deploy", "cloud-init", "waygate-agent.yaml")
+	rawBytes, err := os.ReadFile(tmplPath)
+	require.NoError(t, err, "read %s", tmplPath)
+	raw := string(rawBytes)
+
+	lines := strings.Split(raw, "\n")
+	require.NotEmpty(t, lines)
+	assert.Equal(t, "#cloud-config", lines[0], "cloud-init template must start with #cloud-config")
+
+	// 1. No secrets, no real domains/IPs — placeholders and example.com/github.com only.
+	assert.Contains(t, raw, "tls://tunnel.example.com:9443")
+	assert.Contains(t, raw, "REPLACE_WITH_JOIN_TOKEN")
+	assert.Contains(t, raw, "REPLACE_WITH_64_HEX_CA_SHA256")
+	assert.NotContains(t, raw, "wgj_", "cloud-init template must not embed real-looking join tokens")
+
+	urlRe := regexp.MustCompile(`(?:https?|tls|wss)://[A-Za-z0-9._:/-]+`)
+	for _, u := range urlRe.FindAllString(raw, -1) {
+		assert.Truef(
+			t,
+			strings.HasPrefix(u, "https://github.com/prorok210/waygate") || strings.Contains(u, "example.com"),
+			"unexpected URL %q in cloud-init template",
+			u,
+		)
+	}
+	ipv4Re := regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}\b`)
+	for _, ipStr := range ipv4Re.FindAllString(raw, -1) {
+		addr, parseErr := netip.ParseAddr(ipStr)
+		if parseErr != nil {
+			continue
+		}
+		allowed := addr.IsLoopback() || addr.IsPrivate() ||
+			netip.MustParsePrefix("192.0.2.0/24").Contains(addr) ||
+			netip.MustParsePrefix("198.51.100.0/24").Contains(addr) ||
+			netip.MustParsePrefix("203.0.113.0/24").Contains(addr)
+		assert.Truef(t, allowed, "disallowed non-RFC5737/non-private IPv4 %q in cloud-init template", ipStr)
+	}
+
+	// 2. Verify write_files entries and zero drift with deploy/systemd/waygate-agent.service.
+	files := parseCloudInitWriteFiles(t, raw)
+	require.Contains(t, files, "/etc/systemd/system/waygate-agent.service")
+	require.Contains(t, files, "/etc/systemd/system/xray.service")
+	require.Contains(t, files, "/etc/polkit-1/rules.d/50-waygate-agent.rules")
+
+	for p, f := range files {
+		assert.Equalf(t, "root:root", f.Owner, "write_files[%s] owner", p)
+		assert.Equalf(t, "0644", f.Permissions, "write_files[%s] permissions", p)
+	}
+
+	canonicalUnit := parseSystemdUnit(t, filepath.Join("..", "deploy", "systemd", "waygate-agent.service"))
+	embeddedUnit := parseSystemdUnitContent(t, "cloud-init:waygate-agent.service", files["/etc/systemd/system/waygate-agent.service"].Content)
+	assert.Equal(t, canonicalUnit, embeddedUnit, "cloud-init waygate-agent.service drifted from deploy/systemd/waygate-agent.service")
+
+	xrayUnit := parseSystemdUnitContent(t, "cloud-init:xray.service", files["/etc/systemd/system/xray.service"].Content)
+	assert.Equal(t, "xray", xrayUnit["Service"]["User"])
+	assert.Equal(t, "xray", xrayUnit["Service"]["Group"])
+	assert.Equal(t, "/var/lib/waygate-agent/cores/xray/current run -c /etc/xray/config.json", xrayUnit["Service"]["ExecStart"])
+	assert.Equal(t, "yes", xrayUnit["Service"]["NoNewPrivileges"])
+	assert.Equal(t, "strict", xrayUnit["Service"]["ProtectSystem"])
+	assert.Equal(t, "CAP_NET_BIND_SERVICE", xrayUnit["Service"]["CapabilityBoundingSet"])
+	assert.Equal(t, "CAP_NET_BIND_SERVICE", xrayUnit["Service"]["AmbientCapabilities"])
+
+	polkit := files["/etc/polkit-1/rules.d/50-waygate-agent.rules"].Content
+	assert.Contains(t, polkit, `action.id == "org.freedesktop.systemd1.manage-units"`)
+	assert.Contains(t, polkit, `subject.user == "waygate-agent"`)
+	assert.Contains(t, polkit, `"xray.service"`)
+	assert.Contains(t, polkit, `"haproxy.service"`)
+	for _, verb := range []string{`"start"`, `"stop"`, `"restart"`, `"reload"`} {
+		assert.Contains(t, polkit, verb)
+	}
+
+	// 3. Verify packages, runcmd hardening, directory permissions, SHA256SUMS check, bash syntax, and non-root join.
+	assert.Contains(t, raw, "  - ca-certificates\n")
+	assert.Contains(t, raw, "  - curl\n")
+	assert.Contains(t, raw, "  - sudo\n")
+
+	runcmd := extractCloudInitRunCmdScript(t, raw)
+	assert.Contains(t, runcmd, "groupadd --system xray")
+	assert.Contains(t, runcmd, "groupadd --system waygate-agent")
+	assert.Contains(t, runcmd, "useradd --system --gid xray")
+	assert.Contains(t, runcmd, "useradd --system --gid waygate-agent")
+	assert.Contains(t, runcmd, "install -d -m 0700 -o waygate-agent -g waygate-agent /etc/waygate-agent")
+	assert.Contains(t, runcmd, "install -d -m 0750 -o waygate-agent -g xray /var/lib/waygate-agent /etc/xray")
+	assert.Contains(t, runcmd, "amd64")
+	assert.Contains(t, runcmd, "arm64")
+	assert.Contains(t, runcmd, "WORKDIR=\"$(mktemp -d)\"")
+	assert.NotContains(t, runcmd, "TMPDIR=", "cloud-init runcmd must not clobber POSIX TMPDIR")
+	assert.Contains(t, runcmd, "SHA256SUMS")
+	assert.Contains(t, runcmd, "sha256sum -c")
+	assert.Contains(t, runcmd, "sudo -u waygate-agent env WAYGATE_JOIN_TOKEN=")
+	assert.Contains(t, runcmd, "/usr/local/bin/waygate-agent join")
+	assert.Contains(t, runcmd, "--config-dir /etc/waygate-agent")
+	assert.Contains(t, runcmd, "--data-dir /var/lib/waygate-agent")
+	assert.NotContains(t, runcmd, "--token ", "cloud-init must pass join token via WAYGATE_JOIN_TOKEN env, never --token CLI arg")
+	assert.NotContains(t, runcmd, "--token=", "cloud-init must pass join token via WAYGATE_JOIN_TOKEN env, never --token CLI arg")
+	assert.Contains(t, runcmd, "systemctl enable --now waygate-agent")
+
+	if bashPath, lookErr := exec.LookPath("bash"); lookErr == nil {
+		cmd := exec.CommandContext(t.Context(), bashPath, "-n")
+		cmd.Stdin = strings.NewReader(runcmd)
+		out, bashErr := cmd.CombinedOutput()
+		require.NoErrorf(t, bashErr, "cloud-init runcmd bash -n failed: %s", string(out))
+	}
+}
+
+func parseCloudInitWriteFiles(t *testing.T, raw string) map[string]cloudInitWriteFile {
+	t.Helper()
+	out := make(map[string]cloudInitWriteFile)
+	lines := strings.Split(raw, "\n")
+
+	inWriteFiles := false
+	var current *cloudInitWriteFile
+	inContent := false
+	contentIndent := 0
+	var contentLines []string
+
+	flush := func() {
+		if current != nil {
+			current.Content = strings.Join(contentLines, "\n")
+			out[current.Path] = *current
+			current = nil
+			inContent = false
+			contentLines = nil
+		}
+	}
+
+	for _, line := range lines {
+		if !inWriteFiles {
+			if strings.TrimSpace(line) == "write_files:" {
+				inWriteFiles = true
+			}
+			continue
+		}
+		if line != "" && !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "#") {
+			flush()
+			break
+		}
+		if inContent {
+			if line == "" {
+				contentLines = append(contentLines, "")
+				continue
+			}
+			indent := len(line) - len(strings.TrimLeft(line, " "))
+			if indent >= contentIndent {
+				contentLines = append(contentLines, line[contentIndent:])
+				continue
+			}
+			inContent = false
+		}
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		if after, ok := strings.CutPrefix(trimmed, "- path:"); ok {
+			flush()
+			current = &cloudInitWriteFile{Path: strings.Trim(strings.TrimSpace(after), `"'`)}
+			continue
+		}
+		if current == nil {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(trimmed, "owner:"):
+			current.Owner = strings.Trim(strings.TrimSpace(strings.TrimPrefix(trimmed, "owner:")), `"'`)
+		case strings.HasPrefix(trimmed, "permissions:"):
+			current.Permissions = strings.Trim(strings.TrimSpace(strings.TrimPrefix(trimmed, "permissions:")), `"'`)
+		case trimmed == "content: |":
+			inContent = true
+			contentIndent = len(line) - len(strings.TrimLeft(line, " ")) + 2
+			contentLines = nil
+		}
+	}
+	flush()
+	return out
+}
+
+func extractCloudInitRunCmdScript(t *testing.T, raw string) string {
+	t.Helper()
+	lines := strings.Split(raw, "\n")
+	inRunCmd := false
+	inScript := false
+	scriptIndent := 0
+	var scriptLines []string
+
+	for _, line := range lines {
+		if !inRunCmd {
+			if strings.TrimSpace(line) == "runcmd:" {
+				inRunCmd = true
+			}
+			continue
+		}
+		if !inScript {
+			if strings.TrimSpace(line) == "- |" {
+				inScript = true
+				scriptIndent = len(line) - len(strings.TrimLeft(line, " ")) + 2
+			}
+			continue
+		}
+		if line == "" {
+			scriptLines = append(scriptLines, "")
+			continue
+		}
+		indent := len(line) - len(strings.TrimLeft(line, " "))
+		if indent < scriptIndent {
+			break
+		}
+		scriptLines = append(scriptLines, line[scriptIndent:])
+	}
+	require.NotEmpty(t, scriptLines, "runcmd script block not found in cloud-init template")
+	return strings.Join(scriptLines, "\n")
 }
 
 func pathCoveredByAny(target string, roots []string) bool {

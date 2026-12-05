@@ -97,7 +97,10 @@ test.describe('Reverse Tunnel Onboarding & Mixed Cluster (#196)', () => {
 
     // Open AddNodeDrawer: when agent_tunnel_listen is enabled, Reverse Tunnel mode is selected by default.
     await page.getByRole('button', { name: 'Add Node' }).click();
-    await expect(page.getByTestId('reverse-tunnel-join-section')).toBeVisible();
+    const joinSection = page.getByTestId('reverse-tunnel-join-section');
+    await expect(joinSection).toBeVisible();
+    await expect(joinSection).toContainText('encrypted reverse tunnel');
+    await expect(joinSection).not.toContainText(/yamux|mTLS 1\.3/i);
 
     const reverseNodeName = uniqueSuffix('rev-edge');
     await page.locator('#reverse-join-node-name').fill(reverseNodeName);
@@ -107,6 +110,8 @@ test.describe('Reverse Tunnel Onboarding & Mixed Cluster (#196)', () => {
     await expect(commandBox).toBeVisible();
     await expect(page.getByTestId('reverse-join-command-text')).toContainText('waygate-agent join');
     await expect(page.getByTestId('reverse-join-command-text')).toContainText('--ca-sha256');
+    await expect(commandBox).toContainText('Single-use token. The node generates its key locally');
+    await expect(commandBox).not.toContainText(/SHA-256|\bCSR\b/);
 
     // Revoke first token and verify command box clears cleanly.
     await page.getByTestId('revoke-join-token-btn').click();
@@ -210,11 +215,28 @@ test.describe('Reverse Tunnel Onboarding & Mixed Cluster (#196)', () => {
 
       await page.goto(`${isolated.baseURL}/nodes`);
       await page.getByRole('button', { name: /Добавить узел|Add Node/i }).click();
-      await expect(page.getByTestId('reverse-tunnel-join-section')).toBeVisible();
+      const ruJoinSection = page.getByTestId('reverse-tunnel-join-section');
+      await expect(ruJoinSection).toBeVisible();
+      await expect(ruJoinSection).toContainText('зашифрованному обратному туннелю');
+      await expect(ruJoinSection).not.toContainText(/yamux|mTLS 1\.3/i);
       const drawerOverflow = await page.evaluate(
         () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
       );
       expect(drawerOverflow).toBe(false);
+
+      // Generate token in RU mobile viewport to verify post-generation reverseOneTimeNote copy and layout.
+      await page.getByTestId('generate-join-command-btn').click();
+      const ruCommandBox = page.getByTestId('reverse-join-command-box');
+      await expect(ruCommandBox).toBeVisible();
+      await expect(ruCommandBox).toContainText('Одноразовый токен. Узел локально создаст ключ');
+      await expect(ruCommandBox).not.toContainText(/SHA-256|\bCSR\b/);
+      const drawerGeneratedOverflow = await page.evaluate(
+        () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      );
+      expect(drawerGeneratedOverflow).toBe(false);
+      await page.getByTestId('revoke-join-token-btn').click();
+      await expect(ruCommandBox).toBeHidden();
+
       await page.evaluate(() => {
         window.localStorage.setItem('waygate.lang', 'en');
       });

@@ -178,7 +178,7 @@ func parseServeFlags(args []string, stderr io.Writer) (AgentConfig, string, map[
 	fs.StringVar(&configPath, "config", "", "Path to JSON config file")
 	fs.StringVar(&vals.Mode, "mode", "", "Agent transport mode: listen (default/legacy) or reverse (outbound tunnel)")
 	fs.StringVar(&vals.ControlPlaneAddr, "control-plane", "", "Control-plane reverse-tunnel URL (tls://host:port or wss://host/agent/tunnel)")
-	fs.IntVar(&vals.TunnelKeepaliveSec, "tunnel-keepalive-sec", 0, "Reverse-tunnel yamux keepalive interval in seconds (5..120)")
+	fs.IntVar(&vals.TunnelKeepaliveSec, "tunnel-keepalive-sec", 0, "Reverse-tunnel keepalive interval in seconds (5..120)")
 	fs.StringVar(&vals.ListenAddr, "listen", "", "mTLS listen address (ip:port or :port; default 127.0.0.1:9223)")
 	fs.StringVar(&vals.Role, "role", "", "Node role (must be node)")
 	fs.StringVar(&vals.CoreType, "core-type", "", "Managed core type (none, xray, or haproxy)")
