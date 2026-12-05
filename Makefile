@@ -85,9 +85,9 @@ build-linux: web-build ## Cross-compile static Linux binaries (GOARCH=amd64|arm6
 		shasum -a 256 waygate*-linux-* > SHA256SUMS.tmp; \
 	fi && mv SHA256SUMS.tmp SHA256SUMS
 
-gitleaks: ## Scan full git history for secrets
+gitleaks: ## Scan full git history for secrets (excluding generated gh-pages bundles)
 	@command -v gitleaks >/dev/null 2>&1 || { echo "gitleaks is required in PATH" >&2; exit 1; }
-	gitleaks git --log-opts=--all --redact --no-banner .
+	gitleaks git --log-opts="--exclude=refs/heads/gh-pages --exclude=refs/remotes/*/gh-pages --all" --redact --no-banner .
 
 check: web-check lint test gitleaks ## Run the full local verification gate
 

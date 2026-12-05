@@ -1,27 +1,51 @@
-# waygate
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/logo-light.svg" />
+  <img alt="waygate" src="docs/assets/logo-dark.svg" height="64" />
+</picture>
+
+<p>
+  <strong>Lightweight, self-hosted control plane and node agent for managing VPN and proxy infrastructure.</strong>
+</p>
 
 [![CI](https://github.com/prorok210/waygate/actions/workflows/ci.yml/badge.svg)](https://github.com/prorok210/waygate/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/prorok210/waygate?display_name=tag)](https://github.com/prorok210/waygate/releases)
 ![Go 1.27](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)
 ![Static CGO_ENABLED=0](https://img.shields.io/badge/Static-CGO__ENABLED%3D0-2ea44f)
 [![OpenAPI 3.0.3](https://img.shields.io/badge/OpenAPI-3.0.3-6BA539?logo=openapiinitiative&logoColor=white)](docs/openapi.yaml)
 ![Web UI React + TypeScript](https://img.shields.io/badge/Web%20UI-React%20%2B%20TypeScript-3178C6?logo=typescript&logoColor=white)
 ![gitleaks](https://img.shields.io/badge/gitleaks-enabled-1f6feb)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: MPL-2.0](https://img.shields.io/badge/License-MPL__2.0-brightgreen.svg)](LICENSE)
 
-Lightweight self-hosted management system for Xray and HAProxy proxy infrastructure: control plane (`waygated`), node agent (`waygate-agent`), and administrative web console (`web/`) for managing universal nodes, multi-hop routing chains (`1..16` hops over IPv4 / IPv6 / Private & Overlay networks), and external gateways (`external_gateways`) backed by SQLite (WAL).
+</div>
+
+Lightweight, self-hosted control plane (`waygated`), node agent (`waygate-agent`), and web console (`web/`) for managing VPN and proxy infrastructure — supporting modular proxy cores (`Xray`, `HAProxy`), one-command node enrollment over reverse mTLS/WSS tunnels, universal nodes, multi-hop routing chains (`1..16` hops over IPv4 / IPv6 / Private & Overlay networks), external gateways, multi-format client subscriptions, telemetry, and alerts backed by SQLite (WAL).
 
 ## Key Features
 
-- **Lightweight & self-contained:** static Go binaries (`waygated` and `waygate-agent`), local SQLite (WAL) persistence, and native management of Xray and HAProxy services.
+- **Effortless cluster onboarding:**
+  - one-command node enrollment (`waygate-agent join`) with single-use, time-bounded tokens and CA SHA-256 fingerprint pinning — automatically provisions mTLS certificates and connects over an outbound reverse tunnel (`tls://` or `wss://`) with **zero inbound management ports** on the node;
+  - agent-first onboarding (`core_type: none`) with live host/IP discovery, dynamic core switching (`none` / `Xray` / `HAProxy`), and unprivileged Xray binary install/upgrade directly from the Web UI (direct download or proxied via the control plane for restricted hosts).
+- **Lightweight & self-contained:** static Go binaries (`waygated` and `waygate-agent`), local SQLite (WAL) persistence, and modular proxy core management (`Xray`, `HAProxy`).
 - **Secure by default:**
-  - mutual TLS (TLS 1.3) between `waygated` and `waygate-agent` with zero-downtime `SIGHUP` certificate hot-reload;
+  - mutual TLS (TLS 1.3) between `waygated` and `waygate-agent` (direct mTLS or outbound reverse tunnel) with zero-downtime `SIGHUP` certificate hot-reload;
   - isolated Admin/UI listener (default `127.0.0.1:8090`) with Argon2id password hashing, `HttpOnly`/`SameSite=Strict` sessions, session rotation on TOTP changes, CSRF protection (`Origin`/`Sec-Fetch-Site` + `X-Waygate-CSRF`), rate limiting, and TOTP 2FA;
   - separate read-only Subscription listener exposing zero admin routes;
-  - fail-closed validation of Xray (`xray run -test`) and HAProxy (`haproxy -c -f`) configs with automatic rollback on the agent, SSRF/DNS-rebinding protection for external providers and Telegram integration, symlink refusal, and strict `0700`/`0600` permissions for secrets and databases.
+  - fail-closed validation of Xray (`xray run -test`) and HAProxy (`haproxy -c -f`) configs with automatic rollback on the agent, SSRF/DNS-rebinding protection for outbound integrations and probes, symlink refusal, and strict `0700`/`0600` permissions for secrets and databases.
 - **Unified operations console (EN / RU):**
-  - cluster overview, CPU/RAM/network/disk telemetry, alert rules, and Telegram notifications/commands;
+  - cluster overview, real-time SSE CPU/RAM/network/disk telemetry, threshold alert rules with mutes, inbound security webhooks, and interactive Telegram bot notifications/commands;
   - 1:N user-to-subscription model (user -> devices/subscriptions) with traffic quotas, reset schedules, and expiration dates;
-  - multi-format subscriptions (VLESS, Sing-box 1.12+, Clash/Mihomo, customizable HTML portal with QR, and JSON metadata), `xhttp` / `vision` transports, multi-hop chains (`1..16` hops over IPv4 / IPv6 / Private & Overlay IPs), external gateways (`external_gateways` with probe -> attach), IP rotation (manual + Hetzner / Sprintbox + Cloudflare DNS + external VM/DNS plugins), admin management, DB backups, and audit logs.
+  - multi-format subscriptions (VLESS, Sing-box 1.12+, Clash/Mihomo, Xray JSON, customizable HTML portal with QR & mirror URLs, and JSON metadata), `xhttp` / `vision` transports, multi-hop chains (`1..16` hops over IPv4 / IPv6 / Private & Overlay IPs with interactive canvas & stepwise probing), external gateways (`external_gateways` with probe -> attach), admin management, DB backups, and audit logs.
+
+## Installation & Packages
+
+Pre-built artifacts are published on every tagged release (`v*`):
+
+- **Linux archives & binaries:** `.tar.gz` bundles (binary + example config + systemd unit) and `SHA256SUMS` for `linux/amd64` and `linux/arm64` on [GitHub Releases](https://github.com/prorok210/waygate/releases).
+- **Debian / Ubuntu (`.deb`) & RHEL / Fedora (`.rpm`):** ready-to-install packages for `waygated` and `waygate-agent` attached to each release.
+- **Container images (GHCR):** multi-arch (`linux/amd64`, `linux/arm64`) images published to `ghcr.io/prorok210/waygated` and `ghcr.io/prorok210/waygate-agent`.
 
 ## CLI Reference
 
@@ -76,6 +100,11 @@ systemctl reload waygated
 
 ```sh
 waygate-agent version
+waygate-agent join --server <tls://host:port|wss://host/path> \
+  [--token-file <0600-path> | --token <one-time-token>] --ca-sha256 <hex-fingerprint> \
+  [--name <node>] [--config-dir /etc/waygate-agent] \
+  [--data-dir /var/lib/waygate-agent] [--config-out <path>] \
+  [--xray-group-readable=true] [--serve]
 waygate-agent serve [--config <path>] [--listen <ip:port|:port>] [--role node] \
   [--core-type none|xray|haproxy] [--state-path <path>] \
   --ca-cert <path> --cert <path> --key <path> \
@@ -89,7 +118,8 @@ waygate-agent serve [--config <path>] [--listen <ip:port|:port>] [--role node] \
   [--probe-default-url https://api.ipify.org]
 ```
 
-- Precedence: CLI flags > `WAYGATE_AGENT_*` env vars > JSON config (`--config` or `WAYGATE_AGENT_CONFIG`).
+- `join` — enrolls a host into the cluster in a single command (generated from the Web UI under **Nodes → Add Node**): pins the control-plane CA fingerprint, exchanges the single-use token (`--token-file`, `WAYGATE_JOIN_TOKEN`, or `--token`) for a node mTLS certificate, writes `agent.json` and `pki/` under `--config-dir` (`0700`) with non-root systemd layout, and optionally starts the outbound reverse tunnel immediately with `--serve` (no inbound management ports required). For automated VPS provisioning, see [`deploy/cloud-init/waygate-agent.yaml`](deploy/cloud-init/waygate-agent.yaml).
+- Precedence for `serve`: CLI flags > `WAYGATE_AGENT_*` env vars > JSON config (`--config` or `WAYGATE_AGENT_CONFIG`).
 - `--role` (`role`) accepts `node` (default `node`).
 - `listen_addr` defaults to `127.0.0.1:9223` and accepts `:port`, `0.0.0.0:port`, `[::]:port`, or any valid literal private/public IPv4/IPv6 address (protected by strict TLS 1.3 mTLS; hostnames, link-local, multicast, zoned IPs, and invalid ports are rejected).
 - `xray_grpc_addr` accepts loopback only (default `127.0.0.1:10085`, since Xray gRPC has no built-in authentication).
@@ -107,6 +137,7 @@ waygate-agent serve [--config <path>] [--listen <ip:port|:port>] [--role node] \
 - [`configs/waygate-agent.example.json`](configs/waygate-agent.example.json) — reference `waygate-agent` configuration.
 - [`deploy/systemd/waygated.service`](deploy/systemd/waygated.service) — systemd unit for `waygated`.
 - [`deploy/systemd/waygate-agent.service`](deploy/systemd/waygate-agent.service) — systemd unit for `waygate-agent`.
+- [`deploy/cloud-init/waygate-agent.yaml`](deploy/cloud-init/waygate-agent.yaml) — cloud-init template for automated non-root node enrollment.
 
 ### `waygated` (JSON + `WAYGATE_*`)
 
@@ -208,9 +239,9 @@ make clean                         # remove build outputs, verification caches, 
 
 ## Documentation
 
-- [AGENTS.md](AGENTS.md) — shared engineering rules, workflow, and skills.
-- [internal/AGENTS.md](internal/AGENTS.md) — Go backend conventions, rules, and skills (`cmd/`, `internal/`).
-- [web/AGENTS.md](web/AGENTS.md) — frontend architecture, design tokens, mandatory UI checks, and skills (`web/`).
+- [AGENTS.md](AGENTS.md) — shared engineering rules, conventions, and verification guide (for contributors and AI coding agents).
+- [internal/AGENTS.md](internal/AGENTS.md) — Go backend architecture, conventions, and rules (`cmd/`, `internal/`).
+- [web/AGENTS.md](web/AGENTS.md) — frontend architecture, design tokens, and UI verification (`web/`).
 - [CONTRIBUTING.md](CONTRIBUTING.md) — contribution guide and PR workflow.
 - [SECURITY.md](SECURITY.md) — security policy and vulnerability reporting.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — system architecture, database schema, and security model.
@@ -219,9 +250,8 @@ make clean                         # remove build outputs, verification caches, 
 - [docs/openapi.yaml](docs/openapi.yaml) — OpenAPI 3.0.3 specification.
 - [docs/PROVIDER_PLUGINS.md](docs/PROVIDER_PLUGINS.md) — protocol and security requirements for external VM/DNS plugins (`providers_dir`).
 - [web/docs/VERIFY.md](web/docs/VERIFY.md) — Storybook and visual UI verifier guide.
-- [docs/ROADMAP.md](docs/ROADMAP.md) — project milestones and roadmap.
-- [docs/SWARM_PLAYBOOK.md](docs/SWARM_PLAYBOOK.md) — parallel multi-agent development and review playbook.
+- [docs/ROADMAP.md](docs/ROADMAP.md) — current capabilities and upcoming directions.
 
 ## License
 
-Licensed under the [MIT License](LICENSE).
+Licensed under the [Mozilla Public License 2.0 (MPL-2.0)](LICENSE).

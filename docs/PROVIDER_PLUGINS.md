@@ -2,7 +2,7 @@
 
 ## Context & Architectural Decision (ADR)
 
-`waygated` ships built-in adapters for `manual`, `hetzner`, `sprintbox`, and `cloudflare`. Operators using other VPS hosters or DNS providers need a way to integrate custom IP allocation and DNS record management without forking `waygated` or sacrificing static binary builds (`CGO_ENABLED=0`).
+`waygated` ships built-in adapters for `manual`, `cloudflare`, and experimental cloud VM adapters (`hetzner`, `sprintbox` — currently undergoing live testing). Operators using other VPS hosters or DNS providers need a way to integrate custom IP allocation and DNS record management without forking `waygated` or sacrificing static binary builds (`CGO_ENABLED=0`).
 
 ### Decision
 

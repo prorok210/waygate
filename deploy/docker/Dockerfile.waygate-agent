@@ -1,0 +1,26 @@
+# syntax=docker/dockerfile:1
+
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS go-builder
+ARG TARGETOS=linux
+ARG TARGETARCH=amd64
+ARG VERSION=dev
+ARG COMMIT=none
+ARG BUILD_DATE=unknown
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd/ ./cmd/
+COPY internal/ ./internal/
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
+    -trimpath \
+    -ldflags "-s -w -X github.com/prorok210/waygate/internal/version.Version=${VERSION} -X github.com/prorok210/waygate/internal/version.Commit=${COMMIT} -X github.com/prorok210/waygate/internal/version.BuildDate=${BUILD_DATE}" \
+    -o /out/waygate-agent ./cmd/waygate-agent
+
+FROM gcr.io/distroless/static-debian12:nonroot
+LABEL org.opencontainers.image.source="https://github.com/prorok210/waygate"
+LABEL org.opencontainers.image.description="Waygate node agent (waygate-agent) for managing VPN and proxy infrastructure"
+LABEL org.opencontainers.image.licenses="MPL-2.0"
+COPY --from=go-builder /out/waygate-agent /usr/local/bin/waygate-agent
+EXPOSE 9223
+ENTRYPOINT ["/usr/local/bin/waygate-agent"]
+CMD ["serve", "--config", "/etc/waygate-agent/agent.json"]

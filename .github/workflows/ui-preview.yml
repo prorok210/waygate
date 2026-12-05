@@ -1,0 +1,194 @@
+name: UI Preview (GitHub Pages)
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, closed]
+    paths:
+      - "web/**"
+      - "docs/openapi.yaml"
+      - ".github/workflows/ui-preview.yml"
+      - ".github/scripts/gh-pages-preview.sh"
+  push:
+    branches: [main]
+    paths:
+      - "web/**"
+      - "docs/openapi.yaml"
+      - ".github/workflows/ui-preview.yml"
+      - ".github/scripts/gh-pages-preview.sh"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gh-pages-ui-preview
+  cancel-in-progress: false
+
+jobs:
+  deploy-preview:
+    name: Build & Deploy Mock UI + Storybook Preview
+    if: >-
+      github.event.action != 'closed' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Resolve preview target paths
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          set -euo pipefail
+          owner_lc="$(printf '%s' "${REPO_OWNER}" | tr '[:upper:]' '[:lower:]')"
+          repo_lc="$(printf '%s' "${REPO_NAME}" | tr '[:upper:]' '[:lower:]')"
+          if [ "${EVENT_NAME}" = "pull_request" ]; then
+            if [[ ! "${PR_NUMBER}" =~ ^[0-9]+$ ]]; then
+              echo "Invalid PR number: ${PR_NUMBER}" >&2
+              exit 1
+            fi
+            preview_dir="pr-${PR_NUMBER}"
+          else
+            preview_dir="latest"
+          fi
+          base_url="https://${owner_lc}.github.io/${repo_lc}/${preview_dir}"
+          {
+            echo "preview_dir=${preview_dir}"
+            echo "app_base_path=/${repo_lc}/${preview_dir}/app/"
+            echo "app_url=${base_url}/app/"
+            echo "storybook_url=${base_url}/storybook/"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Install Web UI dependencies
+        run: make web-install
+
+      - name: Build interactive MSW Mock UI
+        env:
+          VITE_API_MOCKS: "on"
+          VITE_BASE_PATH: ${{ steps.meta.outputs.app_base_path }}
+        run: npm --prefix web run build
+
+      - name: Build static Storybook
+        run: npm --prefix web run build-storybook
+
+      - name: Publish preview to gh-pages branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PREVIEW_DIR: ${{ steps.meta.outputs.preview_dir }}
+          REPO_FULL: ${{ github.repository }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: bash .github/scripts/gh-pages-preview.sh deploy
+
+      - name: Post or update PR preview comment
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          APP_URL: ${{ steps.meta.outputs.app_url }}
+          STORYBOOK_URL: ${{ steps.meta.outputs.storybook_url }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        with:
+          script: |
+            const marker = '<!-- waygate-ui-preview -->';
+            const shortSha = process.env.HEAD_SHA.slice(0, 12);
+            const body = [
+              marker,
+              '### UI Preview Deployed (GitHub Pages)',
+              '',
+              '| Environment | Link |',
+              '| --- | --- |',
+              `| **Interactive Mock UI (MSW)** | [Open Live App](${process.env.APP_URL}) |`,
+              `| **Storybook Components** | [Open Storybook](${process.env.STORYBOOK_URL}) |`,
+              '',
+              `<sub>Built from commit \`${shortSha}\` using deterministic RFC 5737 MSW mocks (no backend required). Cleaned up automatically when this PR closes.</sub>`,
+            ].join('\n');
+
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              per_page: 100,
+            });
+            const existing = comments.find(
+              (c) => c.user?.login === 'github-actions[bot]' && c.body?.includes(marker),
+            );
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body,
+              });
+            }
+
+  cleanup-preview:
+    name: Clean up closed PR UI Preview
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.action == 'closed' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout cleanup script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Remove PR preview directory from gh-pages
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PREVIEW_DIR: pr-${{ github.event.pull_request.number }}
+          REPO_FULL: ${{ github.repository }}
+        run: bash .github/scripts/gh-pages-preview.sh cleanup
+
+      - name: Mark PR preview comment as cleaned up
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const marker = '<!-- waygate-ui-preview -->';
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              per_page: 100,
+            });
+            const existing = comments.find(
+              (c) => c.user?.login === 'github-actions[bot]' && c.body?.includes(marker),
+            );
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body: `${marker}\n### UI Preview Cleaned Up\n\nThis PR was closed and its preview deployment has been removed from GitHub Pages.`,
+              });
+            }

@@ -4,7 +4,7 @@ This document defines the architecture, data model invariants, Xray graph synthe
 
 ---
 
-## 1. Architecture Overview (Post-Cleanup)
+## 1. Architecture Overview
 
 - **Versioned SQLite Schema (`internal/store/migrations/0001_init.sql`..`0004_chain_transit_prefer.sql`):**
   - Base initialization plus incremental migrations across 17 active tables (`admins`, `sessions`, `nodes`, `users`, `subscriptions`, `app_settings`, `external_gateways`, `chains`, `chain_hops`, `subscription_chains`, `metric_samples`, `alert_rules`, `alert_events`, `ip_checks`, `providers`, `ip_rotations`, `audit_log`) plus `schema_migrations`.

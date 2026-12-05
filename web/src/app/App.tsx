@@ -4,13 +4,22 @@ import type { QueryClient } from '@tanstack/react-query';
 import {
   RouterProvider,
   createBrowserHistory,
+  createHashHistory,
   createMemoryHistory,
   type RouterHistory,
 } from '@tanstack/react-router';
+import { isSubpathMockMode } from '@/common/router';
 import { createDefaultQueryClient } from './queryClient';
 import { createAppRouter } from './router';
 
 const defaultQueryClient = createDefaultQueryClient();
+
+function createDefaultHistory(): RouterHistory {
+  if (isSubpathMockMode()) {
+    return createHashHistory();
+  }
+  return createBrowserHistory();
+}
 
 export interface AppRootProps {
   queryClient?: QueryClient;
@@ -30,7 +39,7 @@ export function AppRoot({
   const activeQueryClient = useMemo(() => queryClient ?? defaultQueryClient, [queryClient]);
   const router = useMemo(() => {
     const activeHistory =
-      history ?? (initialEntries ? createMemoryHistory({ initialEntries }) : createBrowserHistory());
+      history ?? (initialEntries ? createMemoryHistory({ initialEntries }) : createDefaultHistory());
     return createAppRouter({
       history: activeHistory,
       queryClient: activeQueryClient,

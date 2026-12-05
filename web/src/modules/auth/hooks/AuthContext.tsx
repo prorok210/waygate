@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react';
 import { ApiError, clearCsrfToken, configureApiClient, setCsrfToken } from '@/api/client';
 import type { AdminIdentity, HealthResponse } from '@/api/types';
+import { isSubpathMockMode } from '@/common/router';
 import { authApi } from '../api/auth.queries';
 import { isAuthPath } from '../model/returnUrl';
 
@@ -34,6 +35,18 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 function captureReturnUrl(): string | null {
   if (typeof window === 'undefined') return null;
+  if (isSubpathMockMode()) {
+    const rawHash = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : '';
+    if (rawHash === '' || rawHash === '/') {
+      return null;
+    }
+    const normalized = rawHash.startsWith('/') ? rawHash : `/${rawHash}`;
+    const hashPath = normalized.split(/[?#]/)[0] || '/';
+    if (isAuthPath(hashPath)) {
+      return null;
+    }
+    return normalized;
+  }
   const { pathname, search, hash } = window.location;
   if (isAuthPath(pathname)) {
     return null;

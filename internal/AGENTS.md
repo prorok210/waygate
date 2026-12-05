@@ -83,39 +83,9 @@ The Waygate backend implements:
 
 ## Workflow
 
-Follow the root [`AGENTS.md`](../AGENTS.md#workflow) process (mandatory worktree, PR template, up to 3 independent review waves until 0 findings).
+Follow the root [`AGENTS.md`](../AGENTS.md#workflow) PR workflow.
 
 Backend pre-PR checklist:
 1. If HTTP API changed: `docs/openapi.yaml`, `docs/API_CONTRACT.md`, and `web/src/api/schema.generated.ts` are synchronized.
 2. If mocked interfaces changed: `make generate` has been run and `make generate-check` is green.
 3. `make lint`, `make test`, and `make gitleaks` (or full `make check`) are green.
-
-## Skills
-
-Use these skills for Go backend, SQLite, gRPC, and REST API tasks:
-
-- **Go Style, Naming & Architecture:**
-  - `golang-how-to` — idiomatic Go solutions and general best-practice routing across Go topics.
-  - `golang-code-style` — line length, variable declarations, control-flow clarity, and comment discipline.
-  - `golang-naming` — idiomatic naming for packages, constructors, interfaces, enums, errors, booleans, and tests.
-  - `golang-structs-interfaces` — struct layout, embedding, method receivers, and consumer-side interface design.
-  - `golang-design-patterns` — constructors, functional options, avoiding `init()`/globals, graceful shutdown, timeouts, and retries.
-  - `golang-lint` — configuring and resolving `golangci-lint` findings cleanly without weakening rules.
-- **Reliability, Concurrency & Security:**
-  - `golang-error-handling` — error wrapping (`%w`), `errors.Is`/`As`, `errors.Join`, sentinel/custom errors, and structured logging.
-  - `golang-context` — `context.Context` propagation, cancellation, deadlines, and request-scoped values.
-  - `golang-concurrency` — goroutine lifecycles, channels, sync primitives, worker pools, and race-free coordination.
-  - `golang-security` — cryptography, TLS/mTLS, input validation, SSRF/injection prevention, and secure file handling.
-  - `golang-safety` — nil-safety, bounds checks, resource cleanup, and defensive Go practices.
-- **Databases, Protocols & APIs:**
-  - `golang-database` — `database/sql` patterns, parameterized queries, transactions, connection pooling, and SQLite access in Go.
-  - `sqlite-best-practices` — SQLite WAL tuning, indexing, schema design, migrations, and concurrency hygiene.
-  - `golang-grpc` — gRPC client/server design, timeouts, interceptors, and error handling for Xray gRPC integration.
-  - `rest-api-design` — REST resource modeling, HTTP status codes, pagination, and backward-compatible API design.
-  - `openapi-spec-generation` — maintaining accurate OpenAPI 3.0.3 contracts (`docs/openapi.yaml`).
-- **Testing, Observability & Troubleshooting:**
-  - `golang-testing` — table-driven tests, subtests, race detection, fuzzing, and deterministic test fixtures.
-  - `golang-stretchr-testify` — idiomatic `testify/require`, `testify/assert`, and `mockery` patterns matching `testifylint`.
-  - `golang-observability` — structured logging (`slog`), metrics, and diagnostic telemetry.
-  - `golang-troubleshooting` — diagnosing deadlocks, race conditions, memory/goroutine leaks, and runtime failures.
-- **Shared skills from root `AGENTS.md`:** `codebase-design`, `domain-modeling`, `tdd`, `diagnosing-bugs`, `code-review`, `pr`.
