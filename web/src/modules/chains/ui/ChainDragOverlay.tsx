@@ -10,6 +10,7 @@ import type { ChainDraft, GraphAnalysis } from '../model/chainDraft';
 import { getNodeCoreType } from '../model/chainDraft';
 import { formatHopMetadataLine } from '../model/chainEntryPort';
 import type { ChainDragItemData } from '../model/dragHelpers';
+import { formatTransitFamilyLabel } from '../model/probeStates';
 
 const TRACK_DROP_ANIMATION: DropAnimation = {
   duration: 150,
@@ -147,7 +148,11 @@ export function ChainDragOverlay({
           <div className="flex items-center justify-between gap-2 border-t border-line-divider pt-2">
             <span className="type-meta text-[0.6875rem] text-fg-secondary">{t('chains.transitLabel')}</span>
             <Pill size="xs" translate="no" className="mono border-line-hairline bg-input text-fg-secondary">
-              {idx === 0 ? t('chains.entryHopBadge') : hop.kind === 'gateway' ? 'auto' : hop.transitFamily}
+              {idx === 0
+                ? t('chains.entryHopBadge')
+                : hop.kind === 'gateway'
+                  ? 'auto'
+                  : formatTransitFamilyLabel(hop.transitFamily, t('chains.transitPrivateShort'))}
             </Pill>
           </div>
         </div>
@@ -158,9 +163,7 @@ export function ChainDragOverlay({
       const node = nodesById.get(activeDrag.id);
       if (!node) return null;
       const coreType = getNodeCoreType(node);
-      const addr = node.wg_ip
-        ? `wg0 ${node.wg_ip}`
-        : node.public_ipv4 || node.public_domain || node.agent_addr;
+      const addr = node.wg_ip || node.public_ipv4 || node.public_domain || node.agent_addr;
 
       return (
         <div

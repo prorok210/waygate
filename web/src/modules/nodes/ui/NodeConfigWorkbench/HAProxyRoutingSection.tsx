@@ -55,7 +55,15 @@ export function HAProxyActiveRoutesTable({ routes }: HAProxyActiveRoutesTablePro
                       <span translate="no" className="type-mono-sm text-series-teal">
                         {route.targetNodeName}
                       </span>
-                      <StatusBadge tone="info" label={route.transitFamily} size="sm" />
+                      <StatusBadge
+                        tone="info"
+                        label={
+                          route.transitFamily === 'wg0'
+                            ? t('chains.transitPrivateShort')
+                            : route.transitFamily
+                        }
+                        size="sm"
+                      />
                     </div>
                   </td>
                   <td className="px-3">

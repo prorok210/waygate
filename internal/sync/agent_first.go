@@ -425,29 +425,30 @@ func nodeHasInstalledCore(node store.Node, targetType string) bool {
 	return false
 }
 
-// detectHostInterfacesIPs deterministically extracts public IPv4, public IPv6, and WireGuard
-// overlay IP from hostinfo interfaces (preferring wg0/wg* for wg_ip and up public interfaces
-// for IPv4/IPv6 while ignoring loopback, link-local, and private addresses for public IPs).
+// detectHostInterfacesIPs deterministically extracts public IPv4, public IPv6, and private
+// overlay IP from hostinfo interfaces (preferring up overlay interfaces such as wg0/wg*, awg*,
+// tailscale*, and zt* for wg_ip, and up public interfaces for IPv4/IPv6 while ignoring
+// loopback, link-local, and private addresses for public IPs).
 func detectHostInterfacesIPs(ifaces []proto.HostInterfaceInfo) (ipv4, ipv6, wgIP string) {
 	if len(ifaces) == 0 {
 		return "", "", ""
 	}
-	wgIfaces := make([]proto.HostInterfaceInfo, 0)
+	overlayIfaces := make([]proto.HostInterfaceInfo, 0)
 	pubIfaces := make([]proto.HostInterfaceInfo, 0, len(ifaces))
 	for _, iface := range ifaces {
 		lowerName := strings.ToLower(strings.TrimSpace(iface.Name))
 		if lowerName == "" || lowerName == "lo" {
 			continue
 		}
-		if strings.HasPrefix(lowerName, "wg") {
-			wgIfaces = append(wgIfaces, iface)
+		if isOverlayInterface(lowerName) {
+			overlayIfaces = append(overlayIfaces, iface)
 			continue
 		}
 		pubIfaces = append(pubIfaces, iface)
 	}
 
-	sortWGInterfaces(wgIfaces)
-	wgIP = firstValidWGIP(wgIfaces)
+	sortOverlayInterfaces(overlayIfaces)
+	wgIP = firstValidWGIP(overlayIfaces)
 
 	sortPublicInterfaces(pubIfaces)
 	ipv4 = firstPublicInterfaceIP(pubIfaces, ipmgmt.FamilyIPv4)
@@ -455,17 +456,40 @@ func detectHostInterfacesIPs(ifaces []proto.HostInterfaceInfo) (ipv4, ipv6, wgIP
 	return ipv4, ipv6, wgIP
 }
 
-func sortWGInterfaces(ifaces []proto.HostInterfaceInfo) {
+func isOverlayInterface(lowerName string) bool {
+	return overlayInterfaceRank(lowerName) >= 0
+}
+
+func overlayInterfaceRank(lowerName string) int {
+	switch {
+	case lowerName == "wg0":
+		return 0
+	case strings.HasPrefix(lowerName, "wg"):
+		return 1
+	case strings.HasPrefix(lowerName, "awg"):
+		return 2
+	case strings.HasPrefix(lowerName, "tailscale"):
+		return 3
+	case strings.HasPrefix(lowerName, "zt"):
+		return 4
+	default:
+		return -1
+	}
+}
+
+func sortOverlayInterfaces(ifaces []proto.HostInterfaceInfo) {
 	sort.Slice(ifaces, func(i, j int) bool {
-		ni := strings.ToLower(strings.TrimSpace(ifaces[i].Name))
-		nj := strings.ToLower(strings.TrimSpace(ifaces[j].Name))
-		if (ni == "wg0") != (nj == "wg0") {
-			return ni == "wg0"
-		}
 		upI := strings.EqualFold(strings.TrimSpace(ifaces[i].State), "up")
 		upJ := strings.EqualFold(strings.TrimSpace(ifaces[j].State), "up")
 		if upI != upJ {
 			return upI
+		}
+		ni := strings.ToLower(strings.TrimSpace(ifaces[i].Name))
+		nj := strings.ToLower(strings.TrimSpace(ifaces[j].Name))
+		ri := overlayInterfaceRank(ni)
+		rj := overlayInterfaceRank(nj)
+		if ri != rj {
+			return ri < rj
 		}
 		return ni < nj
 	})

@@ -427,7 +427,7 @@ describe('canvasProbeView & summarizeProbeFailure', () => {
       labels: EDGE_LABELS,
     });
     expect(edge1.state).toBe('ok');
-    expect(edge1.label).toBe('wg0 · 14 ms ✓');
+    expect(edge1.label).toBe('Private · 14 ms ✓');
 
     const egressEdge = resolveCanvasEdgeView({
       edgeIndex: 2,
@@ -551,7 +551,7 @@ describe('canvasProbeView & summarizeProbeFailure', () => {
       labels: EDGE_LABELS,
     });
     expect(edge1.state).toBe('ok');
-    expect(edge1.label).toBe('wg0 · 19 ms ✓');
+    expect(edge1.label).toBe('Private · 19 ms ✓');
 
     const edge2 = resolveCanvasEdgeView({
       edgeIndex: 2,

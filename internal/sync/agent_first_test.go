@@ -314,6 +314,81 @@ func TestProbeAgentAndInterfaceIPDetection(t *testing.T) {
 	assert.Contains(t, factory.evicted, "10.250.0.2:9223")
 }
 
+func TestDetectHostInterfacesIPsOverlay(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name     string
+		ifaces   []proto.HostInterfaceInfo
+		wantIPv4 string
+		wantIPv6 string
+		wantWGIP string
+	}{
+		{
+			name: "prefers_amneziawg_when_no_wg",
+			ifaces: []proto.HostInterfaceInfo{
+				{Name: "eth0", State: "up", IPv4: []string{"198.51.100.10/24"}},
+				{Name: "awg0", State: "up", IPv4: []string{"10.250.2.5/24"}},
+				{Name: "tailscale0", State: "up", IPv4: []string{"100.64.0.12/32"}},
+			},
+			wantIPv4: "198.51.100.10",
+			wantWGIP: "10.250.2.5",
+		},
+		{
+			name: "detects_tailscale_cgnat",
+			ifaces: []proto.HostInterfaceInfo{
+				{Name: "eth0", State: "up", IPv4: []string{"203.0.113.15/24"}, IPv6: []string{"2001:db8::15/64"}},
+				{Name: "tailscale0", State: "up", IPv4: []string{"100.64.10.20/32"}, IPv6: []string{"fd00:db8::20/128"}},
+			},
+			wantIPv4: "203.0.113.15",
+			wantIPv6: "2001:db8::15",
+			wantWGIP: "100.64.10.20",
+		},
+		{
+			name: "detects_zerotier_ula_ipv6",
+			ifaces: []proto.HostInterfaceInfo{
+				{Name: "ztabc123", State: "up", IPv6: []string{"fe80::1/64", "fd00:db8::77/64"}},
+			},
+			wantWGIP: "fd00:db8::77",
+		},
+		{
+			name: "prefers_up_overlay_over_down_wg0",
+			ifaces: []proto.HostInterfaceInfo{
+				{Name: "wg0", State: "down", IPv4: []string{"10.250.0.1/24"}},
+				{Name: "tailscale0", State: "up", IPv4: []string{"100.64.0.99/32"}},
+			},
+			wantWGIP: "100.64.0.99",
+		},
+		{
+			name: "prefers_wg0_when_multiple_overlay_interfaces_up",
+			ifaces: []proto.HostInterfaceInfo{
+				{Name: "zt0", State: "up", IPv4: []string{"172.28.240.3/28"}},
+				{Name: "awg0", State: "up", IPv4: []string{"10.250.3.3/24"}},
+				{Name: "wg0", State: "up", IPv4: []string{"10.250.0.3/24"}},
+			},
+			wantWGIP: "10.250.0.3",
+		},
+		{
+			name: "ignores_public_or_link_local_on_overlay_interface",
+			ifaces: []proto.HostInterfaceInfo{
+				{Name: "awg0", State: "up", IPv4: []string{"169.254.1.5/16", "198.51.100.99/24"}},
+				{Name: "zt1", State: "up", IPv4: []string{"172.28.240.5/28"}},
+			},
+			wantWGIP: "172.28.240.5",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			gotV4, gotV6, gotWG := detectHostInterfacesIPs(tc.ifaces)
+			assert.Equal(t, tc.wantIPv4, gotV4)
+			assert.Equal(t, tc.wantIPv6, gotV6)
+			assert.Equal(t, tc.wantWGIP, gotWG)
+		})
+	}
+}
+
 func TestSwitchNodeCoreFailClosedAndPersistence(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

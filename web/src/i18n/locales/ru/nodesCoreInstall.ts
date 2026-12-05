@@ -26,8 +26,7 @@ export const nodesCoreInstallRu = {
     deliveryDirect: 'Напрямую на узле',
     deliveryProxyViaCp: 'Через Control Plane',
     deliveryDirectHelper: 'Агент узла напрямую скачивает релиз с GitHub по HTTPS из allowlist.',
-    deliveryProxyHelper:
-      'Control Plane скачивает архив, проверяет SHA-256 и передаёт его агенту через WireGuard mTLS.',
+    deliveryProxyHelper: 'Control Plane скачивает архив, проверяет SHA-256 и передаёт его агенту по mTLS.',
     sourceUrlLabel: 'Переопределение URL релиза',
     sourceUrlOptional: 'Необязательно',
     sourceUrlPlaceholder: 'https://github.com/XTLS/Xray-core/releases/download/v25.5.1/Xray-linux-64.zip',

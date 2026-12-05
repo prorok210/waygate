@@ -103,7 +103,7 @@ describe('NodeDetailPage (S05)', () => {
     expect(screen.queryByTestId('node-installed-cores')).not.toBeInTheDocument();
     expect(screen.queryByTestId('header-xray-install-btn')).not.toBeInTheDocument();
 
-    // 4-column summary strip shows Agent, read-only Core + Running + version, Endpoints (IPv4 + IPv6 + wg0 + mTLS once), Transport
+    // 4-column summary strip shows Agent, read-only Core + Running + version, Endpoints (IPv4 + IPv6 + Private + mTLS once), Transport
     expect(screen.getByTestId('node-agent-status')).toHaveTextContent('Online');
     expect(screen.getByTestId('node-agent-status')).toHaveTextContent('v0.5.0');
     expect(screen.getByTestId('node-core-status')).toHaveTextContent('Xray (VLESS)');
@@ -111,6 +111,8 @@ describe('NodeDetailPage (S05)', () => {
     expect(screen.getByTestId('node-core-status')).toHaveTextContent('v25.1.1');
     expect(screen.getByTestId('header-endpoint-ipv6')).toHaveTextContent('2001:db8::11');
     expect(screen.getByTestId('header-endpoint-ipv6-mode')).toHaveTextContent('published');
+    expect(screen.getByTestId('node-header-endpoints')).toHaveTextContent('Private');
+    expect(screen.getByTestId('node-header-endpoints')).not.toHaveTextContent('wg0');
     expect(screen.getAllByText('10.250.0.11:9223')).toHaveLength(1);
     expect(screen.getByTestId('node-transport-client')).toHaveTextContent('xhttp');
     expect(screen.getByTestId('node-transport-transit')).toHaveTextContent('xhttp');

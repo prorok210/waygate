@@ -27,11 +27,20 @@ export function isProbeHopDegraded(probe?: ChainHopProbeResultDTO | null): boole
   return Boolean(probe && probe.ok && (probe.degraded || probe.status === 'degraded'));
 }
 
-export function formatHopProbeFamily(family: string, probe?: ChainHopProbeResultDTO | null): string {
+export function formatTransitFamilyLabel(family: string, privateLabel = 'Private'): string {
+  return family === 'wg0' ? privateLabel : family;
+}
+
+export function formatHopProbeFamily(
+  family: string,
+  probe?: ChainHopProbeResultDTO | null,
+  privateLabel = 'Private',
+): string {
+  const baseLabel = formatTransitFamilyLabel(family, privateLabel);
   if (isProbeHopDegraded(probe) && probe?.active_family) {
-    return `${family} → ${probe.active_family}`;
+    return `${baseLabel} → ${formatTransitFamilyLabel(probe.active_family, privateLabel)}`;
   }
-  return family;
+  return baseLabel;
 }
 
 export function isProbeResultDegraded(result?: ChainProbeResultDTO | null): boolean {
@@ -110,6 +119,7 @@ export interface ProbeRowLabels {
   detailFailed: string;
   detailGatewayFailed: string;
   egressGatewayFallback: string;
+  privateOverlay?: string;
 }
 
 export function buildProbeRows(
@@ -151,7 +161,7 @@ export function buildProbeRows(
         `Hop ${fromHopIdx}`;
 
       const isDegraded = isProbeHopDegraded(edge);
-      const familyDisplay = formatHopProbeFamily(edge.transit_family, edge);
+      const familyDisplay = formatHopProbeFamily(edge.transit_family, edge, labels.privateOverlay);
       const entitySubtitle = `${edge.target || '—'} · ${fromCore}`;
       const roleAndTransit = isRelay
         ? labels.roleRelay(familyDisplay)

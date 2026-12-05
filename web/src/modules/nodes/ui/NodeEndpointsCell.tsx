@@ -1,5 +1,6 @@
 import type { NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
+import { useI18n } from '@/i18n';
 import { isReverseTunnelNode } from '../model/nodeValidation';
 import { NodeConnectionBadge } from './NodeConnectionBadge';
 
@@ -19,11 +20,13 @@ export interface NodeEndpointsCellProps {
 }
 
 export function NodeEndpointsCell({ node, variant = 'table' }: NodeEndpointsCellProps) {
+  const { t } = useI18n();
   const isMobile = variant === 'mobile';
   const prefix = isMobile ? 'mobile-node-endpoint' : 'node-endpoint';
   const publicDomain = node.public_domain?.trim();
+  const privateLabel = t('nodes.header.wg0Label');
   const primaryLine = isMobile
-    ? `${node.public_ipv4 || '—'}${node.wg_ip ? ` · wg0 ${node.wg_ip}` : ''}`
+    ? `${node.public_ipv4 || '—'}${node.wg_ip ? ` · ${privateLabel} ${node.wg_ip}` : ''}`
     : node.public_ipv4 || '—';
   const hasPrimaryValue = Boolean(node.public_ipv4 || (isMobile && node.wg_ip));
 

@@ -44,7 +44,7 @@ export const nodesRu = {
   deleteNode: 'Удалить узел',
   emptyTitle: 'Узлы кластера не зарегистрированы',
   emptyDescription:
-    'Зарегистрируйте первый агент узла через WireGuard mTLS, проверьте телеметрию хоста и активируйте прокси-ядро.',
+    'Зарегистрируйте первый агент узла через обратный туннель или прямое mTLS-подключение, проверьте телеметрию хоста и активируйте прокси-ядро.',
   filteredEmptyTitle: 'Подходящие узлы не найдены',
   filteredEmptyDescription: 'Измените поисковый запрос или фильтр состояния.',
   health: {
@@ -86,7 +86,7 @@ export const nodesRu = {
     transportColumn: 'Транспорт / Режим',
     ipv4Label: 'IPv4',
     ipv6Label: 'IPv6',
-    wg0Label: 'wg0',
+    wg0Label: 'Приват.',
     mtlsLabel: 'mTLS',
     ipv6Published: 'в подписках',
     ipv6Transit: 'транзит',
@@ -167,7 +167,8 @@ export const nodesRu = {
   },
   addDrawer: {
     title: 'Добавить узел кластера',
-    subtitle: 'Подключите хост с waygate-agent через WireGuard mTLS; ядро можно настроить после добавления',
+    subtitle:
+      'Подключите хост с waygate-agent через обратный туннель или прямое mTLS-подключение; ядро можно настроить после добавления',
     createNode: 'Создать узел',
     sectionIdentity: 'Идентификация узла',
     sectionCoreIdentity: 'Драйвер ядра и идентификация',
@@ -191,7 +192,8 @@ export const nodesRu = {
     probeAutoFilled: 'Автозаполнены пустые поля: {{fields}}',
     probeAutoFillPreserved: 'Ранее введённые адреса сохранены.',
     probeFailedFallback: 'Не удалось подключиться к агенту узла.',
-    wgIp: 'WireGuard IP (wg0)',
+    wgIp: 'Приватный / Overlay IP',
+    wgIpHelper: 'WireGuard, AmneziaWG, Tailscale, облачная VPC или любой RFC 1918 / CGNAT / ULA адрес',
     publicHostname: 'Публичный домен',
     publicIpv4: 'Публичный IPv4',
     publicIpv6: 'Публичный IPv6',
@@ -309,7 +311,7 @@ export const nodesRu = {
     retryHostInfo: 'Повторить запрос',
     refreshHostInfo: 'Обновить данные хоста',
     degradedNotice:
-      'Живая диагностика хоста требует активного WireGuard mTLS-подключения к агенту. Остальные вкладки (Обзор, Ядро, Цепочки, IP и провайдеры) остаются доступны.',
+      'Живая диагностика хоста требует активного mTLS-подключения к агенту. Остальные вкладки (Обзор, Ядро, Цепочки, IP и провайдеры) остаются доступны.',
     hostnameOs: 'Хост и ОС',
     kernelTcp: 'Ядро и TCP',
     ccPrefix: 'CC: {{cc}}',
