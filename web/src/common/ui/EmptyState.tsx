@@ -11,6 +11,7 @@ export interface EmptyStateAction {
 export interface EmptyStateProps {
   icon?: ReactNode;
   title: string;
+  headingLevel?: 'h2' | 'h3';
   description?: string;
   primaryAction?: EmptyStateAction;
   secondaryAction?: EmptyStateAction;
@@ -20,11 +21,13 @@ export interface EmptyStateProps {
 export function EmptyState({
   icon,
   title,
+  headingLevel = 'h3',
   description,
   primaryAction,
   secondaryAction,
   className,
 }: EmptyStateProps) {
+  const HeadingTag = headingLevel;
   return (
     <div
       className={cn(
@@ -41,7 +44,7 @@ export function EmptyState({
         </div>
       ) : null}
       <div className="flex max-w-[48ch] flex-col gap-1">
-        <h3 className="type-heading text-fg">{title}</h3>
+        <HeadingTag className="type-heading text-fg">{title}</HeadingTag>
         {description ? <p className="type-body text-fg-secondary">{description}</p> : null}
       </div>
       {primaryAction || secondaryAction ? (
