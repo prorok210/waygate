@@ -40,7 +40,7 @@ export interface EdgePillLabels {
   timeout: string;
   skipped: string;
   skippedFail: string;
-  privateOverlay?: string;
+  privateOverlay: string;
 }
 
 export function getEdgePillView(

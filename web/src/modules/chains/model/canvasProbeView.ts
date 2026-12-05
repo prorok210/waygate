@@ -55,7 +55,7 @@ export interface CanvasEdgeLabels {
   failedShort: string;
   directOk: string;
   dropLabel: string;
-  privateOverlay?: string;
+  privateOverlay: string;
 }
 
 const EDGE_STYLE_BY_STATE: Record<InlineProbeState, { stroke: string; dashed: boolean; pillClass: string }> =

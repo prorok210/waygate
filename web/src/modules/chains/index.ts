@@ -135,6 +135,7 @@ export {
   CHAIN_HIGH_LATENCY_MS,
   buildProbeRows,
   computeTotalProbeRtt,
+  formatTransitFamilyLabel,
   resolveEgressProbeState,
   resolveHopProbeState,
   stateToDataAttr,

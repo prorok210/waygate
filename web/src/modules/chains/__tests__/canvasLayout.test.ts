@@ -43,6 +43,7 @@ const EDGE_LABELS: CanvasEdgeLabels = {
   failedShort: 'Failed ✗',
   directOk: 'Direct ✓',
   dropLabel: 'Drop',
+  privateOverlay: 'Private',
 };
 
 const THREE_HOPS: ChainHopDraft[] = [

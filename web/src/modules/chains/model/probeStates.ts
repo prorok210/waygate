@@ -27,14 +27,14 @@ export function isProbeHopDegraded(probe?: ChainHopProbeResultDTO | null): boole
   return Boolean(probe && probe.ok && (probe.degraded || probe.status === 'degraded'));
 }
 
-export function formatTransitFamilyLabel(family: string, privateLabel = 'Private'): string {
+export function formatTransitFamilyLabel(family: string, privateLabel: string): string {
   return family === 'wg0' ? privateLabel : family;
 }
 
 export function formatHopProbeFamily(
   family: string,
-  probe?: ChainHopProbeResultDTO | null,
-  privateLabel = 'Private',
+  probe: ChainHopProbeResultDTO | null | undefined,
+  privateLabel: string,
 ): string {
   const baseLabel = formatTransitFamilyLabel(family, privateLabel);
   if (isProbeHopDegraded(probe) && probe?.active_family) {
@@ -119,7 +119,7 @@ export interface ProbeRowLabels {
   detailFailed: string;
   detailGatewayFailed: string;
   egressGatewayFallback: string;
-  privateOverlay?: string;
+  privateOverlay: string;
 }
 
 export function buildProbeRows(
