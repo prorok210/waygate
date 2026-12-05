@@ -34,18 +34,9 @@ export const nodesCoreRu = {
     notInstalledHint: 'Бинарный файл не обнаружен агентом. Активация может завершиться ошибкой до установки.',
   },
   coreDriver: {
-    label: 'Драйвер ядра:',
-    ariaLabel: 'Драйвер ядра узла',
     noneOption: 'Нет',
     xrayOption: 'Xray (VLESS)',
     haproxyOption: 'HAProxy (L4)',
-    confirmTitle: 'Сменить драйвер ядра на {{name}} ({{target}})?',
-    confirmDescription: 'Сбросит старые настройки ядра, пересоберёт конфиг ({{target}}) и применит на узле.',
-    confirmDisableDescription:
-      'Остановит активное прокси-ядро на агенте и переведёт узел в режим агента (core_type: none). Сбор телеметрии хоста продолжится.',
-    confirmNotInstalledWarning:
-      'Предупреждение: {{target}} не обнаружен среди установленных ядер агента. Переключение может завершиться ошибкой конфликта до установки.',
-    confirmAction: 'Сменить драйвер ядра',
     switchedTitle: 'Драйвер ядра изменён',
     switchedDescription: 'Узел {{name}} переключён на {{target}}.',
     conflictTitle: 'Невозможно сменить драйвер ядра · Конфликт 409',

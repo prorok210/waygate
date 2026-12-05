@@ -191,6 +191,9 @@ describe('NodeDetailPage (S05)', () => {
     expect(within(usersRegion).getByText('14')).toBeInTheDocument();
     expect(within(loadRegion).getByText('0.42')).toBeInTheDocument();
     expect(screen.getAllByRole('radiogroup', { name: /time range$/i })).toHaveLength(6);
+    expect(screen.getAllByText(/Window avg/i).length).toBeGreaterThanOrEqual(6);
+    expect(screen.queryByText(/24h baseline/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\bmanaged\b/i)).not.toBeInTheDocument();
     unmount();
 
     // HAProxy node: 4th tile is Disk (not Active Users), and Active Users chart is hidden (5 charts total)
@@ -305,6 +308,65 @@ describe('NodeDetailPage (S05)', () => {
     const dialog = await screen.findByRole('alertdialog');
     await user.click(within(dialog).getByRole('button', { name: 'Rotate IP Now' }));
     await waitFor(() => expect(rotateIpSpy).toHaveBeenCalledWith(1, { family: 'ipv4' }));
+  });
+
+  it('renders a single Reboot VM button solely in SubHeaderStrip when can_reboot_server is true and gates reboot behind ConfirmDialog', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(nodesApi, 'detail').mockResolvedValue(
+      makeNodeDetail({
+        ip_provider: {
+          id: 5,
+          name: 'hetzner-eu',
+          kind: 'hetzner',
+          category: 'vm',
+          configured_keys: ['api_token'],
+          meta: {},
+          capabilities: {
+            can_allocate_ip: true,
+            can_manage_dns: false,
+            can_reboot_server: true,
+            can_rotate_ip: true,
+            requires_manual_ip: false,
+          },
+        },
+      }),
+    );
+    const rebootSpy = vi.spyOn(nodesApi, 'reboot').mockResolvedValue({
+      ok: true,
+      node_id: 1,
+      rebooted: true,
+      server_id: 'srv-01',
+      status: 'rebooting',
+    });
+
+    const { wrapper } = renderWithProviders(<NodeDetailPage />, {
+      initialEntries: ['/nodes/1?tab=ip'],
+      routePath: '/nodes/:id',
+    });
+    render(wrapper);
+
+    expect(await screen.findByRole('button', { name: 'Run IP Check' })).toBeInTheDocument();
+
+    // Exactly ONE Reboot VM button on the entire page, located in SubHeaderStrip (not inside the IP tabpanel)
+    const rebootButtons = screen.getAllByRole('button', { name: 'Reboot VM' });
+    expect(rebootButtons).toHaveLength(1);
+    const ipTabPanel = screen.getByRole('tabpanel');
+    expect(within(ipTabPanel).queryByRole('button', { name: 'Reboot VM' })).not.toBeInTheDocument();
+
+    // Opening and canceling ConfirmDialog must not call reboot API
+    await user.click(rebootButtons[0]!);
+    expect(rebootSpy).not.toHaveBeenCalled();
+    const cancelDialog = await screen.findByRole('alertdialog');
+    expect(within(cancelDialog).getByText('Reboot VM for edge-eu-01?')).toBeInTheDocument();
+    await user.click(within(cancelDialog).getByRole('button', { name: 'Cancel' }));
+    expect(rebootSpy).not.toHaveBeenCalled();
+
+    // Confirming calls nodesApi.reboot(1) and shows success toast
+    await user.click(rebootButtons[0]!);
+    const confirmDialog = await screen.findByRole('alertdialog');
+    await user.click(within(confirmDialog).getByRole('button', { name: 'Reboot VM' }));
+    await waitFor(() => expect(rebootSpy).toHaveBeenCalledWith(1));
+    expect(await screen.findByText('VM reboot triggered')).toBeInTheDocument();
   });
 
   it('uses /chains?chain= deep links in Chains tab and 409 delete conflict dialog', async () => {

@@ -307,7 +307,6 @@ export {
   getNodeAgentStatus,
   getNodeCoreStatus,
   getNodeHealthDisplay,
-  isInstalledCoreUnavailable,
   isNodeCoreConfigured,
   nodeNeedsAttention,
   resolveActiveCoreVersion,

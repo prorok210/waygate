@@ -56,7 +56,9 @@ export function resolveActiveCoreVersion(
   if (!isNodeCoreConfigured(node)) return null;
   const coreType = (node.core_type ?? 'xray').trim().toLowerCase() || 'xray';
   const installedMatch = Array.isArray(node.installed_cores)
-    ? node.installed_cores.find((core) => core.type.trim().toLowerCase() === coreType && core.version?.trim())
+    ? node.installed_cores.find(
+        (core) => core.available && core.type.trim().toLowerCase() === coreType && core.version?.trim(),
+      )
     : undefined;
   const raw =
     installedMatch?.version?.trim() ||
@@ -65,20 +67,6 @@ export function resolveActiveCoreVersion(
     '';
   if (!raw) return null;
   return `v${raw.replace(/^v/i, '')}`;
-}
-
-export function isInstalledCoreUnavailable(
-  node: Pick<NodeDTO, 'installed_cores' | 'last_seen_at'>,
-  targetCoreType: string,
-): boolean {
-  const normalized = targetCoreType.trim().toLowerCase();
-  if (!normalized || normalized === 'none') return false;
-  if (!Array.isArray(node.installed_cores)) return false;
-  if (node.installed_cores.length === 0) {
-    return node.last_seen_at !== null;
-  }
-  const match = node.installed_cores.find((core) => core.type.trim().toLowerCase() === normalized);
-  return !match || !match.available;
 }
 
 export function getNodeAgentStatus(node: NodeDTO): NodeAgentStatusDisplay {

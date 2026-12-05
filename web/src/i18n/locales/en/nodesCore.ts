@@ -32,19 +32,9 @@ export const nodesCoreEn = {
       'Binary was not reported on this agent. Activation may fail until installed on the host.',
   },
   coreDriver: {
-    label: 'Core Driver:',
-    ariaLabel: 'Node core driver',
     noneOption: 'None',
     xrayOption: 'Xray (VLESS)',
     haproxyOption: 'HAProxy (L4)',
-    confirmTitle: 'Switch core driver on {{name}} to {{target}}?',
-    confirmDescription:
-      'Resets old core settings, re-renders config for {{target}}, and applies to the node.',
-    confirmDisableDescription:
-      'Stops the active proxy core on the agent and switches this node to agent-only mode (core_type: none). Host telemetry will continue.',
-    confirmNotInstalledWarning:
-      'Warning: {{target}} is not reported as installed on this agent. Switching may fail with a conflict error until the core binary is installed.',
-    confirmAction: 'Switch Core Driver',
     switchedTitle: 'Core driver switched',
     switchedDescription: 'Node {{name}} now uses {{target}}.',
     conflictTitle: 'Cannot Switch Core Driver · 409 Conflict',
