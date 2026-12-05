@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react';
 import type { ChainDTO, ChainHopProbeResultDTO, ChainProbeResultDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { useReducedMotion } from '@/common/hooks/useReducedMotion';
-import { CloseIcon, StatusCrit, StatusOk, StatusWarn, getPillLabelClass } from '@/common/ui';
+import { CloseIcon, Pill, StatusCrit, StatusOk, StatusWarn } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
   type InlineProbeState,
@@ -89,14 +89,9 @@ export function ChainInlineEdge({
       data-probe-detail={state}
       className={cn('inline-flex items-center gap-1.5', className)}
     >
-      <span
-        translate="no"
-        className="waygate-pill mono inline-flex h-5 items-center rounded-full border border-line-hairline bg-capsule px-2 text-[0.75rem] leading-none font-medium text-fg-secondary"
-      >
-        <span className={getPillLabelClass(hopProbe?.transit_family ?? transitFamily)}>
-          {hopProbe?.transit_family ?? transitFamily}
-        </span>
-      </span>
+      <Pill size="sm" translate="no" className="mono border-line-hairline bg-capsule text-fg-secondary">
+        {hopProbe?.transit_family ?? transitFamily}
+      </Pill>
 
       <svg className="h-3.5 w-14 shrink-0" viewBox="0 0 64 14" aria-hidden="true">
         <line
@@ -132,14 +127,9 @@ export function ChainInlineEdge({
       </svg>
 
       {pillText ? (
-        <span
-          className={cn(
-            'waygate-pill mono inline-flex h-5 items-center gap-1 rounded-full border px-2 text-[0.75rem] leading-none font-medium',
-            pillClasses,
-          )}
-        >
-          <span className={getPillLabelClass(pillText)}>{pillText}</span>
-        </span>
+        <Pill size="sm" className={cn('mono gap-1', pillClasses)}>
+          {pillText}
+        </Pill>
       ) : null}
     </span>
   );
@@ -217,18 +207,29 @@ export function ChainInlineProbeBar({ chain, probing, probeResult, onClearProbe 
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line-hairline bg-surface px-3 py-2">
           <div className="flex flex-wrap items-center gap-2">
             {probing ? (
-              <span
+              <Pill
+                size="md"
                 data-probe-summary="probing"
-                className="waygate-pill mono inline-flex h-6 items-center gap-1.5 rounded-full border border-series-teal/40 bg-teal-tint px-2.5 text-[0.75rem] leading-none font-medium text-series-teal"
+                className="mono border-series-teal/40 bg-teal-tint text-series-teal"
               >
-                <span className="waygate-pill-label">{t('chains.probingStatus')}</span>
-              </span>
+                {t('chains.probingStatus')}
+              </Pill>
             ) : probeResult ? (
               <>
-                <span
+                <Pill
+                  size="md"
                   data-probe-summary={!probeResult.ok ? 'fail' : isDegraded ? 'degraded' : 'ok'}
+                  icon={
+                    !probeResult.ok ? (
+                      <StatusCrit size={12} />
+                    ) : isDegraded ? (
+                      <StatusWarn size={12} />
+                    ) : (
+                      <StatusOk size={12} />
+                    )
+                  }
                   className={cn(
-                    'waygate-pill mono inline-flex h-6 items-center gap-1.5 rounded-full border px-2.5 text-[0.75rem] leading-none font-medium',
+                    'mono',
                     !probeResult.ok
                       ? 'border-crit/45 bg-crit-tint text-crit'
                       : isDegraded
@@ -236,21 +237,12 @@ export function ChainInlineProbeBar({ chain, probing, probeResult, onClearProbe 
                         : 'border-ok/40 bg-ok-tint text-ok',
                   )}
                 >
-                  {!probeResult.ok ? (
-                    <StatusCrit size={12} />
-                  ) : isDegraded ? (
-                    <StatusWarn size={12} />
-                  ) : (
-                    <StatusOk size={12} />
-                  )}
-                  <span className="waygate-pill-label">
-                    {!probeResult.ok
-                      ? t('chains.inlineProbeOverallFail')
-                      : isDegraded
-                        ? t('chains.inlineProbeOverallDegraded')
-                        : t('chains.inlineProbeOverallOk')}
-                  </span>
-                </span>
+                  {!probeResult.ok
+                    ? t('chains.inlineProbeOverallFail')
+                    : isDegraded
+                      ? t('chains.inlineProbeOverallDegraded')
+                      : t('chains.inlineProbeOverallOk')}
+                </Pill>
                 {probeResult.ok ? (
                   <span translate="no" className="type-mono-sm text-fg-secondary">
                     {computeTotalProbeRtt(probeResult)} ms

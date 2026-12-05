@@ -1,5 +1,5 @@
 import { cn } from '@/common/cn';
-import { CoreHaproxy, CoreXray, EgressBlackhole, GatewayHex, getPillLabelClass } from '@/common/ui';
+import { CoreHaproxy, CoreXray, EgressBlackhole, GatewayHex, PillLabel } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { ChainHopRole } from '../model/chainDraft';
 import { DEFAULT_PUBLIC_PORT, formatChainEntryPortSummary } from '../model/chainEntryPort';
@@ -121,7 +121,7 @@ export function HopCapsule({
           {isTerminating ? (
             <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-series-teal" />
           ) : null}
-          <span className={cn('truncate', getPillLabelClass(roleLabel))}>{roleLabel}</span>
+          <PillLabel truncate>{roleLabel}</PillLabel>
         </span>
       </div>
 

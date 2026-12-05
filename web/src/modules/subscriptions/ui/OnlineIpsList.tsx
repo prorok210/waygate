@@ -1,5 +1,5 @@
 import { cn } from '@/common/cn';
-import { getPillLabelClass } from '@/common/ui';
+import { Pill } from '@/common/ui';
 import { useI18n } from '@/i18n';
 
 export interface OnlineIpsListProps {
@@ -27,28 +27,30 @@ export function OnlineIpsList({ ips, maxVisible = 3, offlineLabel, className }: 
   return (
     <div data-testid="online-ips-list" className={cn('flex flex-wrap items-center gap-1.5', className)}>
       {visible.map((ip) => (
-        <span
+        <Pill
           key={ip}
+          size="md"
           translate="no"
           data-testid="online-ip-chip"
-          className="waygate-pill mono inline-flex h-6 items-center gap-1.5 rounded-full border border-series-teal/30 bg-teal-tint px-2 text-[0.75rem] leading-none font-medium whitespace-nowrap text-series-teal"
+          icon={<span className="size-1.5 rounded-full bg-series-teal" />}
+          className="mono border-series-teal/30 bg-teal-tint px-2 text-series-teal"
         >
-          <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-series-teal" />
-          <span className={getPillLabelClass(ip)}>{ip}</span>
-        </span>
+          {ip}
+        </Pill>
       ))}
       {hidden.length > 0 ? (
-        <span
+        <Pill
+          size="md"
           data-testid="online-ips-overflow"
           title={hidden.join(', ')}
           aria-label={t('subscriptions.onlineIpsOverflowAria', {
             count: hidden.length,
             ips: hidden.join(', '),
           })}
-          className="waygate-pill mono inline-flex h-6 items-center rounded-full border border-line-hairline bg-input px-2 text-[0.75rem] leading-none font-medium whitespace-nowrap text-fg-secondary"
+          className="mono border-line-hairline bg-input px-2 text-fg-secondary"
         >
-          <span className="waygate-pill-label">+{hidden.length}</span>
-        </span>
+          {`+${hidden.length}`}
+        </Pill>
       ) : null}
     </div>
   );

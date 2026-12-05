@@ -635,11 +635,14 @@ describe('Icons & UI Primitives', () => {
         <Pill size="sm" truncate>
           very-long-gateway-identifier.example.com
         </Pill>
+        <Pill size="sm" icon={<span className="size-1.5" />}>
+          <PillLabel translate="no">@channel</PillLabel>
+        </Pill>
       </div>,
     );
 
     const pills = container.querySelectorAll('.waygate-pill');
-    expect(pills).toHaveLength(2);
+    expect(pills).toHaveLength(3);
     expect(pills[0]!.className).toContain('shrink-0');
     expect(screen.getByText('7').className).toContain('waygate-pill-label');
 
@@ -649,5 +652,9 @@ describe('Icons & UI Primitives', () => {
     const truncatedLabel = screen.getByText('very-long-gateway-identifier.example.com');
     expect(truncatedLabel.className).toContain('truncate');
     expect(truncatedLabel.className).toContain('waygate-pill-label-lower');
+
+    const handleLabel = screen.getByText('@channel');
+    expect(handleLabel).toHaveAttribute('translate', 'no');
+    expect(handleLabel.className).toContain('waygate-pill-label-lower');
   });
 });

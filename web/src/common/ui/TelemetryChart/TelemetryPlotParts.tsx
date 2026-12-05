@@ -1,5 +1,5 @@
 import { cn } from '@/common/cn';
-import { PillLabel } from '../Pill';
+import { Pill } from '../Pill';
 import { formatChartAxisTimestamp, formatChartTooltipTimestamp } from './telemetryMath';
 import type { TelemetryRange, TelemetrySeriesPoint } from './telemetryMath';
 
@@ -65,14 +65,15 @@ export function ObsidianReadoutCard({
           <span className="type-mono-sm text-series-teal">/ {valueFormatter(secVal)}</span>
         ) : null}
       </div>
-      <span
+      <Pill
+        size="md"
         className={cn(
-          'waygate-pill mono inline-flex h-6 items-center rounded-full border px-2 text-[0.75rem] leading-none font-medium',
+          'mono px-2',
           deltaPct >= 0 ? 'border-ok/35 bg-ok-tint text-ok' : 'border-crit/35 bg-crit-tint text-crit',
         )}
       >
-        <PillLabel>{`${deltaPct >= 0 ? '↑ +' : '↓ '}${deltaPct.toFixed(1)}% ${vsAvgLabel}`}</PillLabel>
-      </span>
+        {`${deltaPct >= 0 ? '↑ +' : '↓ '}${deltaPct.toFixed(1)}% ${vsAvgLabel}`}
+      </Pill>
     </div>
   );
 }

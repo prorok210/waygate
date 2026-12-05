@@ -10,12 +10,12 @@ import {
   EmptyState,
   MoreVertical,
   NavSubs,
+  PillLabel,
   Plus,
   Select,
   StatusBadge,
   SubHeaderStrip,
   TextInput,
-  getPillLabelClass,
 } from '@/common/ui';
 import type { DataTableColumn, SelectOption } from '@/common/ui';
 import { useDataTableLabels, useI18n, useStatusLabel } from '@/i18n';
@@ -229,7 +229,7 @@ export function SubscriptionsPage() {
                     : 'border-line-hairline bg-input text-fg-secondary hover:text-fg',
                 )}
               >
-                <span className={getPillLabelClass(f.label)}>{f.label}</span>
+                <PillLabel>{f.label}</PillLabel>
               </button>
             );
           })}

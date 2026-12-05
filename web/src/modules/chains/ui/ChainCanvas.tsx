@@ -8,11 +8,11 @@ import {
   EgressBlackhole,
   GatewayHex,
   InlineAlertBanner,
+  Pill,
   Plus,
   StatusCrit,
   StatusOk,
   TextInput,
-  getPillLabelClass,
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
@@ -159,9 +159,9 @@ export function ChainCanvas({
         <div className="flex min-w-0 flex-col gap-0.5">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="type-heading-display text-fg">{t('chains.canvasTitle')}</h2>
-            <span className="waygate-pill mono inline-flex h-5 items-center rounded-full border border-line-hairline bg-input px-2 text-[0.75rem] leading-none font-medium text-fg-secondary">
-              <span className={getPillLabelClass(hopQuotaLabel)}>{hopQuotaLabel}</span>
-            </span>
+            <Pill size="sm" className="mono border-line-hairline bg-input text-fg-secondary">
+              {hopQuotaLabel}
+            </Pill>
           </div>
           <p className="type-meta text-fg-secondary">{t('chains.canvasSubtitle')}</p>
         </div>
@@ -203,10 +203,7 @@ export function ChainCanvas({
               {t('chains.clientsEntry', { port: entryDisplay })}
             </span>
             {entryPortInfo.isDefault ? (
-              <>
-                {' '}
-                <span className="type-meta text-fg-muted">({t('chains.entryPortDefaultTag')})</span>
-              </>
+              <span className="type-meta text-fg-muted">({t('chains.entryPortDefaultTag')})</span>
             ) : null}
           </div>
 

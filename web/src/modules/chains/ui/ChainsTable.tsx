@@ -7,12 +7,12 @@ import {
   EmptyState,
   MoreVertical,
   NavChains,
+  PillLabel,
   Plus,
   Search,
   StatusBadge,
   TextInput,
   TwoLineEntityCell,
-  getPillLabelClass,
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
@@ -155,10 +155,7 @@ export function ChainsTable({
               :{portInfo.port}
             </span>
             {portInfo.isDefault ? (
-              <>
-                {' '}
-                <span className="type-meta text-fg-muted">({t('chains.entryPortDefaultTag')})</span>
-              </>
+              <span className="type-meta text-fg-muted">({t('chains.entryPortDefaultTag')})</span>
             ) : null}
           </span>
         );
@@ -338,7 +335,7 @@ export function ChainsTable({
                   : 'border-transparent text-fg-secondary hover:text-fg',
               )}
             >
-              <span className={getPillLabelClass(pill.label)}>{pill.label}</span>
+              <PillLabel>{pill.label}</PillLabel>
             </button>
           );
         })}

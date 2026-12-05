@@ -5,9 +5,9 @@ import {
   FormField,
   InlineAlertBanner,
   Lock,
+  PillLabel,
   SecretInput,
   TextInput,
-  getPillLabelClass,
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useSignIn } from '../hooks/useSignIn';
@@ -57,9 +57,9 @@ export function SignInCard({ className }: SignInCardProps = {}) {
 
         <span className="waygate-pill mono inline-flex h-7 max-w-[185px] items-center gap-1.5 rounded-full border border-line-hairline bg-input px-3 text-[0.75rem] leading-none font-medium text-fg-secondary">
           <Lock size={13} className="shrink-0 text-series-teal" />
-          <span translate="no" className={cn('truncate', getPillLabelClass(hostname))}>
+          <PillLabel translate="no" truncate>
             {hostname}
-          </span>
+          </PillLabel>
         </span>
       </header>
 

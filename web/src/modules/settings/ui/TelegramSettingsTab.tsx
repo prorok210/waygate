@@ -4,6 +4,7 @@ import {
   CloseIcon,
   FormField,
   InlineAlertBanner,
+  PillLabel,
   Plus,
   SecretInput,
   Skeleton,
@@ -203,12 +204,9 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
                   key={chatId}
                   className="waygate-pill inline-flex h-7 items-center gap-1.5 rounded-full border border-line-control bg-elevated pr-1 pl-3 leading-none text-fg"
                 >
-                  <span
-                    translate="no"
-                    className="mono waygate-pill-label text-[0.75rem] leading-none font-medium"
-                  >
+                  <PillLabel translate="no" className="mono text-[0.75rem] leading-none font-medium">
                     {chatId}
-                  </span>
+                  </PillLabel>
                   <button
                     type="button"
                     aria-label={t('settings.telegram.removeChatIdAria', { id: chatId })}

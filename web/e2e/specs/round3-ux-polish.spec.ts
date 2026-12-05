@@ -107,10 +107,6 @@ async function assertVisiblePillsAligned(page: Page, routeLabel: string, minPill
       { timeout: 10_000, message: `Expected >= ${minPills} visible .waygate-pill on ${routeLabel}` },
     )
     .toBeGreaterThanOrEqual(minPills);
-  expect(
-    pillMetrics.length,
-    `Expected at least ${minPills} visible .waygate-pill elements on ${routeLabel}`,
-  ).toBeGreaterThanOrEqual(minPills);
   for (const metric of pillMetrics) {
     expect(
       metric.hasLabel,

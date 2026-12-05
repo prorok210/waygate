@@ -375,4 +375,25 @@ describe('TransitPatchbay & ChainInlineProbe', () => {
     expect(screen.getByText('gateway')).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/:auto/i);
   });
+
+  it('omits port on unresolved downstream node hops instead of inheriting Hop 0 entry port', () => {
+    const chainWithMissingMiddleHop: ChainDTO = {
+      ...THREE_HOP_CHAIN,
+      entry_port: 9443,
+    };
+    const partialNodes = [SAMPLE_NODES[0]!];
+
+    renderWithProviders(
+      <TransitPatchbay
+        chain={chainWithMissingMiddleHop}
+        nodes={partialNodes}
+        gateways={SAMPLE_GATEWAYS}
+        modeOverride="desktop"
+      />,
+    );
+
+    expect(screen.getByTestId('hop-capsule-0')).toHaveTextContent(':9443');
+    expect(screen.getByTestId('hop-capsule-1')).toHaveTextContent('xray');
+    expect(screen.getByTestId('hop-capsule-1')).not.toHaveTextContent(':9443');
+  });
 });

@@ -2,19 +2,22 @@ import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 import { cn } from '@/common/cn';
 import { getPillLabelClass } from './pillTypography';
 
-export interface PillLabelProps {
+export interface PillLabelProps extends Omit<ComponentPropsWithoutRef<'span'>, 'children'> {
   children: string | number;
   truncate?: boolean;
-  className?: string;
 }
 
 /**
  * Wraps pill label text with cap- or ex-trimmed typography classes so mixed-case
  * and lowercase-only labels optically align vertically inside badges and tabs.
  */
-export function PillLabel({ children, truncate = false, className }: PillLabelProps) {
+export function PillLabel({ children, truncate = false, className, ...rest }: PillLabelProps) {
   const text = String(children);
-  return <span className={cn(truncate && 'truncate', getPillLabelClass(text), className)}>{text}</span>;
+  return (
+    <span className={cn(truncate && 'truncate', getPillLabelClass(text), className)} {...rest}>
+      {text}
+    </span>
+  );
 }
 
 export type PillSize = 'xs' | 'sm' | 'md';

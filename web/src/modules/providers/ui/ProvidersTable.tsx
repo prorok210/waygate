@@ -6,12 +6,12 @@ import {
   DataTable,
   EmptyState,
   NavProviders,
+  PillLabel,
   Plus,
   Rollback,
   StatusBadge,
   TextInput,
   TwoLineEntityCell,
-  getPillLabelClass,
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
@@ -266,7 +266,7 @@ export function ProvidersTable({
                       : 'border-transparent text-fg-secondary hover:text-fg',
                   )}
                 >
-                  <span className={getPillLabelClass(pill.label)}>{pill.label}</span>
+                  <PillLabel>{pill.label}</PillLabel>
                 </button>
               );
             })}

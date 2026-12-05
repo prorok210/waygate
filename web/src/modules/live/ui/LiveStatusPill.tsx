@@ -1,6 +1,6 @@
 import type { SSEConnectionState } from '@/api/sseClient';
 import { cn } from '@/common/cn';
-import { LiveDot, getPillLabelClass } from '@/common/ui';
+import { LiveDot, PillLabel } from '@/common/ui';
 import type { LiveDotTone } from '@/common/ui';
 import { PauseIcon, PlayIcon, Refresh } from '@/common/ui/icons';
 import { useI18n } from '@/i18n';
@@ -92,7 +92,7 @@ export function LiveStatusPill({
         }
         size="sm"
       />
-      <span className={cn('whitespace-nowrap', getPillLabelClass(statusLabel))}>{statusLabel}</span>
+      <PillLabel className="whitespace-nowrap">{statusLabel}</PillLabel>
 
       {onTogglePaused ? (
         <button

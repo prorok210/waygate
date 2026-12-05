@@ -215,7 +215,7 @@ export function WrappingPatchbay({
 
           let name = hop.fallbackName || `Hop ${hopIdx}`;
           let coreOrProtocol = 'xray';
-          let port: number | null = entryPortInfo.port;
+          let port: number | null = hopIdx === 0 ? entryPortInfo.port : null;
           let isDefaultPort = hopIdx === 0 && entryPortInfo.isDefault;
           let address = '';
 

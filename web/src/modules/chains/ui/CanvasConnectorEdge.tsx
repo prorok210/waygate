@@ -1,7 +1,7 @@
 import { useDroppable } from '@dnd-kit/core';
 import { cn } from '@/common/cn';
 import { useReducedMotion } from '@/common/hooks/useReducedMotion';
-import { CloseIcon, getPillLabelClass } from '@/common/ui';
+import { CloseIcon, PillLabel } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { CANVAS_EDGE_WIDTH } from '../model/canvasLayout';
 import type { CanvasEdgeView } from '../model/canvasProbeView';
@@ -79,7 +79,7 @@ export function CanvasConnectorEdge({
               )}
               title={edgeView.label}
             >
-              <span className={cn('truncate', getPillLabelClass(edgeView.label))}>{edgeView.label}</span>
+              <PillLabel truncate>{edgeView.label}</PillLabel>
             </span>
           ) : (
             <span aria-hidden="true" className="h-[22px]" />

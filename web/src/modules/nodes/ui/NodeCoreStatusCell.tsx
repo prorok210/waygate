@@ -1,5 +1,5 @@
 import type { NodeDTO } from '@/api/types';
-import { CoreHaproxy, CoreXray, StatusBadge, StatusMuted, getPillLabelClass } from '@/common/ui';
+import { CoreHaproxy, CoreXray, PillLabel, StatusBadge, StatusMuted } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { getNodeCoreStatus } from '../model/nodeValidation';
 
@@ -58,7 +58,7 @@ export function NodeCoreStatusCell({ node, layout = 'cell' }: NodeCoreStatusCell
         >
           {icon}
         </span>
-        <span className={getPillLabelClass(coreShortName)}>{coreShortName}</span>
+        <PillLabel>{coreShortName}</PillLabel>
       </span>
       <StatusBadge
         tone={coreStatus.running ? 'ok' : coreStatus.tone}

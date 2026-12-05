@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import type { SubscriptionChainDTO } from '@/api/types';
 import { cn } from '@/common/cn';
-import { HoverPopover, NavChains, getPillLabelClass } from '@/common/ui';
+import { HoverPopover, NavChains, Pill, PillLabel } from '@/common/ui';
 import { useI18n } from '@/i18n';
 
 export interface SubscriptionChainsBadgeProps {
@@ -15,15 +15,13 @@ export function SubscriptionChainsBadge({ chains, className }: SubscriptionChain
   if (chains.length === 0) {
     const zeroLabel = t('subscriptions.chainCountZero');
     return (
-      <span
+      <Pill
+        size="md"
         data-testid="subscription-chains-empty"
-        className={cn(
-          'waygate-pill inline-flex h-6 items-center rounded-full border border-line-hairline bg-muted-tint px-2.5 text-[0.75rem] leading-none font-medium whitespace-nowrap text-fg-muted',
-          className,
-        )}
+        className={cn('border-line-hairline bg-muted-tint text-fg-muted', className)}
       >
-        <span className={getPillLabelClass(zeroLabel)}>{zeroLabel}</span>
-      </span>
+        {zeroLabel}
+      </Pill>
     );
   }
 
@@ -49,7 +47,7 @@ export function SubscriptionChainsBadge({ chains, className }: SubscriptionChain
           )}
         >
           <NavChains size={12} className="shrink-0 opacity-85" aria-hidden="true" />
-          <span className={getPillLabelClass(countLabel)}>{countLabel}</span>
+          <PillLabel>{countLabel}</PillLabel>
         </button>
       }
     >

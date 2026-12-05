@@ -5,7 +5,7 @@ import { useReducedMotion } from '@/common/hooks/useReducedMotion';
 import { BentoDrillButton } from '../BentoDrillButton';
 import { Button } from '../Button';
 import { InlineAlertBanner } from '../InlineAlertBanner';
-import { PillLabel } from '../Pill';
+import { Pill } from '../Pill';
 import { SegmentedControl } from '../SegmentedControl';
 import { Skeleton } from '../Skeleton';
 import { Tabs } from '../Tabs';
@@ -244,12 +244,9 @@ export function TelemetryChart({
         <div className="flex min-w-0 flex-wrap items-center gap-2.5">
           <HeadingTag className="type-heading text-fg">{title}</HeadingTag>
           {badge ? (
-            <span
-              translate="no"
-              className="waygate-pill mono inline-flex h-6 items-center rounded-full border border-line-hairline bg-input px-2.5 text-[0.75rem] leading-none font-medium text-fg-secondary"
-            >
-              <PillLabel>{badge}</PillLabel>
-            </span>
+            <Pill size="md" translate="no" className="mono border-line-hairline bg-input text-fg-secondary">
+              {badge}
+            </Pill>
           ) : null}
           {headerExtra}
         </div>
@@ -284,18 +281,17 @@ export function TelemetryChart({
             <span className="type-kpi num text-fg">{headlineValue}</span>
             {headlineUnit ? <span className="type-kpi-unit text-fg-muted">{headlineUnit}</span> : null}
             {stats ? (
-              <span
+              <Pill
+                size="md"
                 className={cn(
-                  'waygate-pill mono inline-flex h-6 items-center rounded-full border px-2 text-[0.75rem] leading-none font-medium',
+                  'mono px-2',
                   stats.deltaVsAvgPct >= 0
                     ? 'border-ok/35 bg-ok-tint text-ok'
                     : 'border-info/35 bg-info-tint text-info',
                 )}
               >
-                <PillLabel>
-                  {`${stats.deltaVsAvgPct >= 0 ? '+' : ''}${stats.deltaVsAvgPct.toFixed(1)}% ${resolvedLabels.vsAvg}`}
-                </PillLabel>
-              </span>
+                {`${stats.deltaVsAvgPct >= 0 ? '+' : ''}${stats.deltaVsAvgPct.toFixed(1)}% ${resolvedLabels.vsAvg}`}
+              </Pill>
             ) : null}
           </div>
         ) : tabs && tabs.length > 1 && onTabChange ? (

@@ -1,5 +1,5 @@
 import { cn } from '@/common/cn';
-import { getPillLabelClass } from '@/common/ui';
+import { Pill, PillLabel } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { UserIpActivityEntry } from '../model/ipActivity';
 
@@ -28,46 +28,37 @@ export function UserIpActivityCell({ entries, className }: UserIpActivityCellPro
 
   return (
     <div data-testid="user-ip-activity" className={cn('flex flex-wrap items-center gap-1.5', className)}>
-      <span
+      <Pill
+        size="md"
         data-testid="user-ip-activity-primary"
-        className="waygate-pill inline-flex h-6 max-w-[260px] items-center gap-1.5 rounded-full border border-series-teal/30 bg-teal-tint px-2.5 leading-none whitespace-nowrap"
+        truncate
+        icon={<span className="size-1.5 rounded-full bg-series-teal" />}
+        className="max-w-[260px] border-series-teal/30 bg-teal-tint"
       >
-        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-series-teal" />
-        <span
-          translate="no"
-          className={cn(
-            'mono text-[0.75rem] leading-none font-medium text-series-teal',
-            getPillLabelClass(first.ip),
-          )}
-        >
+        <PillLabel translate="no" className="mono text-series-teal">
           {first.ip}
-        </span>
+        </PillLabel>
         {first.subscriptionName ? (
           <>
-            <span aria-hidden="true" className="text-[0.75rem] leading-none font-medium text-fg-muted">
+            <span aria-hidden="true" className="text-fg-muted">
               —
             </span>
-            <span
-              translate="no"
-              className={cn(
-                'truncate text-[0.75rem] leading-none font-medium text-fg',
-                getPillLabelClass(first.subscriptionName),
-              )}
-            >
+            <PillLabel translate="no" truncate className="text-fg">
               {first.subscriptionName}
-            </span>
+            </PillLabel>
           </>
         ) : null}
-      </span>
+      </Pill>
 
       {remaining.length > 0 ? (
-        <span
+        <Pill
+          size="md"
           data-testid="user-ip-activity-more"
           title={remainingSummary}
-          className="waygate-pill mono inline-flex h-6 items-center rounded-full border border-line-hairline bg-input px-2 text-[0.75rem] leading-none font-medium whitespace-nowrap text-fg-secondary"
+          className="mono border-line-hairline bg-input px-2 text-fg-secondary"
         >
-          <span className={getPillLabelClass(moreLabel)}>{moreLabel}</span>
-        </span>
+          {moreLabel}
+        </Pill>
       ) : null}
     </div>
   );

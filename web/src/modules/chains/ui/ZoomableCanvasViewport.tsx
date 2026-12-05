@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import type { ReactNode } from 'react';
 import { useDroppable } from '@dnd-kit/core';
 import { cn } from '@/common/cn';
+import { PillLabel } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { CanvasScaleContext } from '../hooks/useCanvasScale';
 import { useCanvasZoom } from '../hooks/useCanvasZoom';
@@ -112,9 +113,9 @@ export function ZoomableCanvasViewport({
           )}
         >
           {zoom.autoFit ? <span aria-hidden="true" className="size-1.5 rounded-full bg-series-teal" /> : null}
-          <span className="waygate-pill-label">
+          <PillLabel>
             {zoom.autoFit ? `${t('chains.zoomFit')} · ${t('chains.zoomAuto')}` : t('chains.zoomFit')}
-          </span>
+          </PillLabel>
         </button>
       </div>
 
