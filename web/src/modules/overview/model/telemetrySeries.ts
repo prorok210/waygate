@@ -1,5 +1,6 @@
 import type { MetricPointDTO, TimeseriesRange } from '@/api/types';
 import { formatBytes, formatThroughputBitsPerSec } from '@/common/format';
+import { clampPercent, safeNonNegative } from '@/common/numbers';
 
 export type TelemetryMetricKey = 'throughput' | 'cpu' | 'ram' | 'users';
 
@@ -25,15 +26,6 @@ const BUCKET_SECONDS_BY_RANGE: Record<TimeseriesRange, number> = {
   '24h': 900,
   '7d': 3600,
 };
-
-function safeNonNegative(value: number): number {
-  return Number.isFinite(value) && value > 0 ? value : 0;
-}
-
-function safePercent(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  return Math.max(0, Math.min(100, value));
-}
 
 function resolveBucketSeconds(rangeOrBucketSec?: TimeseriesRange | number): number {
   if (typeof rangeOrBucketSec === 'number' && Number.isFinite(rangeOrBucketSec) && rangeOrBucketSec > 0) {
@@ -119,11 +111,11 @@ function bucketSingleNodeSeries(
     acc.activeUsersMax = Math.max(acc.activeUsersMax, safeNonNegative(pt.active_users));
 
     if (Number.isFinite(pt.cpu_pct)) {
-      acc.cpuSum += safePercent(pt.cpu_pct);
+      acc.cpuSum += clampPercent(pt.cpu_pct);
       acc.cpuCount += 1;
     }
     if (Number.isFinite(pt.disk_used_pct)) {
-      acc.diskSum += safePercent(pt.disk_used_pct);
+      acc.diskSum += clampPercent(pt.disk_used_pct);
       acc.diskCount += 1;
     }
     if (Number.isFinite(pt.load1)) {
@@ -228,7 +220,7 @@ export function extractOverviewTelemetrySeries(
       points.push({ ts: pt.ts, primary: rxBps, secondary: txBps });
       hasSecondary = true;
     } else if (metric === 'cpu') {
-      const cpu = safePercent(pt.cpu_pct);
+      const cpu = clampPercent(pt.cpu_pct);
       points.push({ ts: pt.ts, primary: cpu, secondary: null });
     } else if (metric === 'ram') {
       const usedBytes = safeNonNegative(pt.mem_used_bytes);

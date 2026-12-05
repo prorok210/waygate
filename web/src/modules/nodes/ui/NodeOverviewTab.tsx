@@ -6,14 +6,17 @@ import {
   formatBytes,
   formatBytesAxisTick,
   formatBytesParts,
+  formatPercentAxisTick,
   formatSignedUnitDelta,
   formatThroughputAxisTick,
   formatThroughputBitsPerSec,
 } from '@/common/format';
+import { finiteOrNull } from '@/common/numbers';
 import {
   Button,
   InsetMiniTile,
   TelemetryChart,
+  measureSeriesExtent,
   niceBinaryBytesMax,
   niceDecimalMax,
   niceIntegerMax,
@@ -80,35 +83,25 @@ export function NodeOverviewTab({
       : null;
 
   const chartScale = useMemo(() => {
-    let maxMemUsed = 0;
-    let maxMemTotal = latest_metrics?.mem_total_bytes ?? 0;
-    for (const p of series.memory) {
-      if (p.primary > maxMemUsed) maxMemUsed = p.primary;
-      if (p.total && p.total > maxMemTotal) maxMemTotal = p.total;
-    }
-    const memYMax = niceBinaryBytesMax(maxMemUsed, maxMemTotal);
+    const memExtent = measureSeriesExtent(series.memory, latest_metrics?.mem_total_bytes ?? 0);
+    const memYMax = niceBinaryBytesMax(memExtent.maxVal, memExtent.maxTotal);
 
-    let maxNet = 0;
+    const netExtent = measureSeriesExtent(series.network);
+    const netYMax = niceDecimalMax(netExtent.maxVal);
     let netTotalSum = 0;
+    let netFiniteCount = 0;
     for (const p of series.network) {
-      if (p.primary > maxNet) maxNet = p.primary;
-      if (p.secondary && p.secondary > maxNet) maxNet = p.secondary;
-      netTotalSum += p.primary + (p.secondary ?? 0);
+      const rx = finiteOrNull(p.primary);
+      const tx = finiteOrNull(p.secondary);
+      if (rx !== null || tx !== null) {
+        netTotalSum += (rx ?? 0) + (tx ?? 0);
+        netFiniteCount += 1;
+      }
     }
-    const netYMax = niceDecimalMax(maxNet);
-    const netTotalAvg = series.network.length > 0 ? netTotalSum / series.network.length : null;
+    const netTotalAvg = netFiniteCount > 0 ? netTotalSum / netFiniteCount : null;
 
-    let maxUsers = 0;
-    for (const p of series.activeUsers) {
-      if (p.primary > maxUsers) maxUsers = p.primary;
-    }
-    const usersYMax = niceIntegerMax(maxUsers);
-
-    let maxLoad1 = 0;
-    for (const p of series.load1) {
-      if (p.primary > maxLoad1) maxLoad1 = p.primary;
-    }
-    const load1YMax = niceDecimalMax(maxLoad1);
+    const usersYMax = niceIntegerMax(measureSeriesExtent(series.activeUsers).maxVal);
+    const load1YMax = niceDecimalMax(measureSeriesExtent(series.load1).maxVal);
 
     return { memYMax, netYMax, netTotalAvg, usersYMax, load1YMax };
   }, [latest_metrics?.mem_total_bytes, series]);
@@ -269,7 +262,7 @@ export function NodeOverviewTab({
             headlineValue={latest_metrics ? latest_metrics.cpu_pct.toFixed(1) : undefined}
             headlineUnit={latest_metrics ? '%' : undefined}
             formatValue={(v) => `${v.toFixed(1)}%`}
-            formatAxisTick={(v) => (v === 0 ? '0' : `${Math.round(v)}%`)}
+            formatAxisTick={formatPercentAxisTick}
             loading={loading}
             error={error}
             onRetry={onRetry}
@@ -342,7 +335,7 @@ export function NodeOverviewTab({
             headlineValue={latest_metrics ? latest_metrics.disk_used_pct.toFixed(1) : undefined}
             headlineUnit={latest_metrics ? '%' : undefined}
             formatValue={(v) => `${v.toFixed(1)}%`}
-            formatAxisTick={(v) => (v === 0 ? '0' : `${Math.round(v)}%`)}
+            formatAxisTick={formatPercentAxisTick}
             loading={loading}
             error={error}
             onRetry={onRetry}

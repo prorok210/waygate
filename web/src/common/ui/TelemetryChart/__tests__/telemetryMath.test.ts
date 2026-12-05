@@ -48,6 +48,19 @@ describe('telemetryMath: buildPlotSeries & gap detection', () => {
     });
   });
 
+  it('detects gaps in 3-point series where delta array has even length', () => {
+    const built = buildPlotSeries([
+      { ts: 1000, primary: 15 },
+      { ts: 1060, primary: 35 },
+      { ts: 1660, primary: 55 },
+    ]);
+
+    expect(built.plotPoints).toHaveLength(4);
+    expect(built.plotPoints.some((p) => p.isGap)).toBe(true);
+    const inGap = interpolateSeriesAtTs(built, 1360);
+    expect(inGap).toMatchObject({ inGap: true, val: null, snappedSourceIndex: null });
+  });
+
   it('does not insert gap breaks for 2-point sparse fixtures', () => {
     const built = buildPlotSeries([
       { ts: 1733072400, primary: 40 },
@@ -110,6 +123,34 @@ describe('telemetryMath: monotoneX interpolation', () => {
     const rightSegment = interpolateSeriesAtTs(built, 1750);
     expect(rightSegment?.inGap).toBe(false);
     expect(rightSegment?.val).toBeCloseTo(45, 5);
+  });
+
+  it('keeps continuous interpolation across dense 7d hourly series without snapping segments flat', () => {
+    const startTs = 1_733_000_000;
+    const sevenDayPoints = Array.from({ length: 169 }, (_, idx) => ({
+      ts: startTs + idx * 3600,
+      primary: idx % 2 === 0 ? 100 : 200,
+    }));
+    const built = buildPlotSeries(sevenDayPoints);
+
+    // 10 minutes into a 1h step on a 7d window (would previously snap to startTs because span*0.004 > 2400s)
+    const sample10m = interpolateSeriesAtTs(built, startTs + 600);
+    expect(sample10m).not.toBeNull();
+    expect(sample10m!.inGap).toBe(false);
+    expect(sample10m!.snappedSourceIndex).toBeNull();
+    expect(sample10m!.val!).toBeGreaterThan(100);
+    expect(sample10m!.val!).toBeLessThan(150);
+
+    // Midpoint between idx 0 (100) and idx 1 (200) progresses strictly smoothly
+    const sampleMid = interpolateSeriesAtTs(built, startTs + 1800);
+    expect(sampleMid?.val).toBeGreaterThan(sample10m!.val!);
+    expect(sampleMid?.val).toBeLessThan(200);
+    expect(sampleMid?.snappedSourceIndex).toBeNull();
+
+    // Hovering right on vertex sets snappedSourceIndex cleanly
+    const sampleAtPeak = interpolateSeriesAtTs(built, startTs + 3600);
+    expect(sampleAtPeak?.snappedSourceIndex).toBe(1);
+    expect(sampleAtPeak?.val).toBeCloseTo(200, 6);
   });
 });
 

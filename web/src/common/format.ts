@@ -91,11 +91,36 @@ export function formatBytes(bytes: number): string {
   return formatBytesParts(bytes).formatted;
 }
 
-export function formatBytesAxisTick(bytes: number, _scaleMaxBytes?: number): string {
+export function formatBytesAxisTick(bytes: number, scaleMaxBytes?: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) {
     return '0';
   }
-  return formatBytes(bytes);
+  const ref =
+    scaleMaxBytes !== undefined && Number.isFinite(scaleMaxBytes) && scaleMaxBytes > 0
+      ? scaleMaxBytes
+      : bytes;
+  const k = 1024;
+  if (ref < k) {
+    return `${Math.round(bytes)} B`;
+  }
+  const tiers: readonly { unit: 'KiB' | 'MiB' | 'GiB' | 'TiB'; base: number; next: number }[] = [
+    { unit: 'KiB', base: k, next: k ** 2 },
+    { unit: 'MiB', base: k ** 2, next: k ** 3 },
+    { unit: 'GiB', base: k ** 3, next: k ** 4 },
+    { unit: 'TiB', base: k ** 4, next: Number.POSITIVE_INFINITY },
+  ];
+  const tier = tiers.find((entry) => ref < entry.next) ?? tiers[tiers.length - 1]!;
+  const val = bytes / tier.base;
+  return `${val >= 100 ? Math.round(val) : val.toFixed(1)} ${tier.unit}`;
+}
+
+export function formatPercentAxisTick(value: number): string {
+  return !Number.isFinite(value) || value === 0 ? '0' : `${Math.round(value)}%`;
+}
+
+export interface SignedDeltaSummary {
+  text: string;
+  direction: 'up' | 'down' | 'flat';
 }
 
 export function formatSignedUnitDelta(
@@ -112,6 +137,23 @@ export function formatSignedUnitDelta(
     return zeroFormatted;
   }
   return delta > 0 ? `+${absFormatted}` : `-${absFormatted}`;
+}
+
+export function classifySignedDelta(
+  delta: number | null | undefined,
+  deltaFormatter: (delta: number) => string,
+): SignedDeltaSummary | null {
+  if (delta === null || delta === undefined || !Number.isFinite(delta)) {
+    return null;
+  }
+  const text = deltaFormatter(delta);
+  if (delta > 0 && text.startsWith('+')) {
+    return { text, direction: 'up' };
+  }
+  if (delta < 0 && text.startsWith('-')) {
+    return { text, direction: 'down' };
+  }
+  return { text, direction: 'flat' };
 }
 
 export function formatBytesGiB(

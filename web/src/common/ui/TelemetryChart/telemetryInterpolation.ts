@@ -1,8 +1,5 @@
+import { finiteOrNull } from '@/common/numbers';
 import type { BuiltPlotSeries, InterpolatedTelemetrySample, PlotSeriesDatum } from './telemetryMath';
-
-function finiteOrNull(val: number | null | undefined): number | null {
-  return val !== null && val !== undefined && Number.isFinite(val) ? val : null;
-}
 
 function steffenSlope3(x0: number, y0: number, x1: number, y1: number, x2: number, y2: number): number {
   const h0 = x1 - x0;
@@ -82,6 +79,11 @@ function evalMonotoneSegment(segment: readonly { ts: number; val: number }[], ta
   return Math.max(minVal, Math.min(maxVal, raw));
 }
 
+function localSegmentSnapTolerance(leftTs: number, rightTs: number): number {
+  const segSpan = Math.max(0, rightTs - leftTs);
+  return segSpan > 0 ? Math.min(segSpan * 0.02, 1.5) : 0;
+}
+
 function interpolateFieldAtTs(
   plotPoints: readonly PlotSeriesDatum[],
   field: 'primary' | 'secondary',
@@ -155,15 +157,25 @@ export function interpolateSeriesAtTs(
       total: finiteOrNull(only.total),
       inGap: val === null && secVal === null,
       nearestSourceIndex: 0,
+      snappedSourceIndex: 0,
     };
   }
 
-  const span = Math.max(1, maxTs - minTs);
-  const snapTolerance = span * 0.004;
+  let leftSourceIdx = 0;
+  for (let i = 0; i < sourcePoints.length; i += 1) {
+    if (sourcePoints[i]!.ts <= ts) leftSourceIdx = i;
+    else break;
+  }
+  const rightSourceIdx = Math.min(sourcePoints.length - 1, leftSourceIdx + 1);
+  const snapTolerance = localSegmentSnapTolerance(
+    sourcePoints[leftSourceIdx]!.ts,
+    sourcePoints[rightSourceIdx]!.ts,
+  );
   const val = interpolateFieldAtTs(plotPoints, 'primary', ts, snapTolerance);
   const secVal = interpolateFieldAtTs(plotPoints, 'secondary', ts, snapTolerance);
   const inGap = val === null && secVal === null;
   const nearestTotal = inGap ? null : finiteOrNull(sourcePoints[nearestSourceIndex]!.total);
+  const snappedSourceIndex = !inGap && nearestDist <= snapTolerance ? nearestSourceIndex : null;
 
   return {
     ts,
@@ -172,5 +184,6 @@ export function interpolateSeriesAtTs(
     total: nearestTotal,
     inGap,
     nearestSourceIndex,
+    snappedSourceIndex,
   };
 }

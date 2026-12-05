@@ -1,4 +1,5 @@
 import { cn } from '@/common/cn';
+import { classifySignedDelta } from '@/common/format';
 import { formatChartAxisTimestamp, formatChartTooltipTimestamp } from './telemetryMath';
 import type { TelemetryRange } from './telemetryMath';
 
@@ -13,13 +14,7 @@ export interface ActiveTelemetryPoint {
 }
 
 export interface ObsidianReadoutCardProps {
-  ts: number;
-  val: number | null;
-  secVal: number | null;
-  total: number | null;
-  delta: number | null;
-  isPeak: boolean;
-  inGap: boolean;
+  point: ActiveTelemetryPoint;
   range: TelemetryRange;
   peakLabel: string;
   vsAvgLabel: string;
@@ -32,13 +27,7 @@ export interface ObsidianReadoutCardProps {
 }
 
 export function ObsidianReadoutCard({
-  ts,
-  val,
-  secVal,
-  total,
-  delta,
-  isPeak,
-  inGap,
+  point,
   range,
   peakLabel,
   vsAvgLabel,
@@ -49,10 +38,9 @@ export function ObsidianReadoutCard({
   deltaFormatter,
   className,
 }: ObsidianReadoutCardProps) {
+  const { ts, val, secVal, total, delta, isPeak, inGap } = point;
   const showGap = inGap || (val === null && (!effectiveShowSecondary || secVal === null));
-  const deltaText = delta !== null && Number.isFinite(delta) ? deltaFormatter(delta) : null;
-  const deltaPositive = delta !== null && delta > 0 && deltaText !== null && deltaText.startsWith('+');
-  const deltaNegative = delta !== null && delta < 0 && deltaText !== null && deltaText.startsWith('-');
+  const deltaSummary = classifySignedDelta(delta, deltaFormatter);
 
   return (
     <div
@@ -84,15 +72,17 @@ export function ObsidianReadoutCard({
           </>
         )}
       </div>
-      {!showGap && deltaText !== null ? (
+      {!showGap && deltaSummary !== null ? (
         <span
           className={cn(
             'type-mono-sm rounded-full border px-2 py-0.5',
-            deltaNegative ? 'border-crit/35 bg-crit-tint text-crit' : 'border-ok/35 bg-ok-tint text-ok',
+            deltaSummary.direction === 'down'
+              ? 'border-crit/35 bg-crit-tint text-crit'
+              : 'border-ok/35 bg-ok-tint text-ok',
           )}
         >
-          {deltaPositive ? '↑ ' : deltaNegative ? '↓ ' : ''}
-          {deltaText} {vsAvgLabel}
+          {deltaSummary.direction === 'up' ? '↑ ' : deltaSummary.direction === 'down' ? '↓ ' : ''}
+          {deltaSummary.text} {vsAvgLabel}
         </span>
       ) : null}
     </div>

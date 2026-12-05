@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { cn } from '@/common/cn';
-import { formatSignedUnitDelta } from '@/common/format';
+import { formatPercentAxisTick, formatSignedUnitDelta } from '@/common/format';
 import { useReducedMotion } from '@/common/hooks/useReducedMotion';
+import { finiteOrNull } from '@/common/numbers';
 import { BentoDrillButton } from '../BentoDrillButton';
 import { Button } from '../Button';
 import { InlineAlertBanner } from '../InlineAlertBanner';
@@ -127,18 +128,10 @@ export function TelemetryChart({
   const yMax = useMemo(() => {
     let maxVal = 0;
     for (const pt of sourcePoints) {
-      if (effectiveShowPrimary && Number.isFinite(pt.primary) && pt.primary > maxVal) {
-        maxVal = pt.primary;
-      }
-      if (
-        effectiveShowSecondary &&
-        pt.secondary !== null &&
-        pt.secondary !== undefined &&
-        Number.isFinite(pt.secondary) &&
-        pt.secondary > maxVal
-      ) {
-        maxVal = pt.secondary;
-      }
+      const p = effectiveShowPrimary ? finiteOrNull(pt.primary) : null;
+      if (p !== null && p > maxVal) maxVal = p;
+      const s = effectiveShowSecondary ? finiteOrNull(pt.secondary) : null;
+      if (s !== null && s > maxVal) maxVal = s;
     }
     if (windowAvg > maxVal) {
       maxVal = windowAvg;
@@ -147,7 +140,7 @@ export function TelemetryChart({
       if (yAxisMax === 100) {
         return Math.max(100, Math.ceil(maxVal / 25) * 25);
       }
-      return Math.max(yAxisMax, maxVal * 1.05);
+      return Math.max(yAxisMax, maxVal);
     }
     if (maxVal <= 0) return 10;
     return maxVal * 1.18;
@@ -158,9 +151,9 @@ export function TelemetryChart({
       formatAxisTick ??
       ((val: number) => {
         if (!Number.isFinite(val) || val === 0) return '0';
+        if (unit === '%') return formatPercentAxisTick(val);
         const formatted = yMax < 1 ? val.toFixed(2) : yMax < 10 ? val.toFixed(1) : String(Math.round(val));
-        if (!unit) return formatted;
-        return unit === '%' ? `${formatted}%` : `${formatted} ${unit}`;
+        return unit ? `${formatted} ${unit}` : formatted;
       }),
     [formatAxisTick, unit, yMax],
   );
@@ -177,15 +170,10 @@ export function TelemetryChart({
   const activePoint = useMemo<ActiveTelemetryPoint | null>(() => {
     if (activeIndex === null || !stats) return null;
     const pt = sourcePoints[activeIndex];
-    if (!pt || !Number.isFinite(pt.primary)) return null;
-    const secVal =
-      pt.secondary !== null && pt.secondary !== undefined && Number.isFinite(pt.secondary)
-        ? pt.secondary
-        : null;
-    const total =
-      pt.total !== null && pt.total !== undefined && Number.isFinite(pt.total) && pt.total > 0
-        ? pt.total
-        : null;
+    if (!pt || finiteOrNull(pt.primary) === null) return null;
+    const secVal = finiteOrNull(pt.secondary);
+    const rawTotal = finiteOrNull(pt.total);
+    const total = rawTotal !== null && rawTotal > 0 ? rawTotal : null;
     return {
       ts: pt.ts,
       val: pt.primary,

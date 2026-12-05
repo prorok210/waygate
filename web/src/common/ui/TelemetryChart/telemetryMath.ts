@@ -1,3 +1,5 @@
+import { finiteOrNull } from '@/common/numbers';
+
 export type TelemetryRange = '1h' | '6h' | '24h' | '7d';
 
 export interface TelemetrySeriesPoint {
@@ -31,6 +33,12 @@ export interface InterpolatedTelemetrySample {
   total: number | null;
   inGap: boolean;
   nearestSourceIndex: number;
+  snappedSourceIndex: number | null;
+}
+
+export interface SeriesExtent {
+  maxVal: number;
+  maxTotal: number;
 }
 
 export interface SeriesStats {
@@ -149,8 +157,21 @@ export function niceBinaryBytesMax(maxVal: number, totalBytes?: number | null): 
   return Math.round(1024 * base);
 }
 
-function finiteOrNull(val: number | null | undefined): number | null {
-  return val !== null && val !== undefined && Number.isFinite(val) ? val : null;
+export function measureSeriesExtent(
+  points: readonly TelemetrySeriesPoint[],
+  initialMaxTotal = 0,
+): SeriesExtent {
+  let maxVal = 0;
+  let maxTotal = Number.isFinite(initialMaxTotal) && initialMaxTotal > 0 ? initialMaxTotal : 0;
+  for (const pt of points) {
+    const p = finiteOrNull(pt.primary);
+    if (p !== null && p > maxVal) maxVal = p;
+    const s = finiteOrNull(pt.secondary);
+    if (s !== null && s > maxVal) maxVal = s;
+    const total = finiteOrNull(pt.total);
+    if (total !== null && total > maxTotal) maxTotal = total;
+  }
+  return { maxVal, maxTotal };
 }
 
 export function buildPlotSeries(points: readonly TelemetrySeriesPoint[]): BuiltPlotSeries {
@@ -182,7 +203,9 @@ export function buildPlotSeries(points: readonly TelemetrySeriesPoint[]): BuiltP
     if (dt > 0) positiveDeltas.push(dt);
   }
   positiveDeltas.sort((a, b) => a - b);
-  const medianDt = positiveDeltas.length >= 2 ? positiveDeltas[Math.floor(positiveDeltas.length / 2)]! : 0;
+  // Lower middle handles 3-point gap series (e.g. [60, 600]) where length is even.
+  const medianDt =
+    positiveDeltas.length >= 2 ? positiveDeltas[Math.floor((positiveDeltas.length - 1) / 2)]! : 0;
   const gapThresholdSec = medianDt > 0 ? medianDt * 2.5 : Number.POSITIVE_INFINITY;
 
   const plotPoints: PlotSeriesDatum[] = [];

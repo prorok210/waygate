@@ -63,6 +63,29 @@ export const TelemetryError = meta.story({
   },
 });
 
+export const EmptyMetrics = meta.story({
+  args: {
+    detail: {
+      ...xrayDetail,
+      latest_metrics: null,
+    },
+    points: [],
+  },
+});
+
+export const LongNodeNamesOverflow = meta.story({
+  args: {
+    detail: {
+      ...xrayDetail,
+      node: {
+        ...xrayDetail.node,
+        name: 'eu-west-frankfurt-very-long-edge-gateway-node-identifier-01',
+        public_domain: 'edge-gateway-frankfurt-cluster-primary-ingress.subdomain.example.com',
+      },
+    },
+  },
+});
+
 export const MobileViewport = meta.story({
   render: (args) => (
     <div className="max-w-[358px]">

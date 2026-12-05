@@ -1,4 +1,5 @@
 import type { MetricPointDTO, NodeLatestMetricsDTO } from '@/api/types';
+import { clampPercent, safeNonNegative } from '@/common/numbers';
 
 export interface NodeTelemetryPoint {
   ts: number;
@@ -16,10 +17,6 @@ export interface NodeTelemetrySeriesBundle {
   load1: NodeTelemetryPoint[];
 }
 
-function safeNonNegative(val: number): number {
-  return Number.isFinite(val) && val > 0 ? val : 0;
-}
-
 export function buildNodeTelemetrySeries(points: readonly MetricPointDTO[]): NodeTelemetrySeriesBundle {
   const sorted = [...points].filter((p) => Number.isFinite(p.ts)).sort((a, b) => a.ts - b.ts);
   const cpu: NodeTelemetryPoint[] = [];
@@ -30,7 +27,7 @@ export function buildNodeTelemetrySeries(points: readonly MetricPointDTO[]): Nod
   const load1: NodeTelemetryPoint[] = [];
 
   for (const p of sorted) {
-    cpu.push({ ts: p.ts, primary: Number.isFinite(p.cpu_pct) ? Math.max(0, Math.min(100, p.cpu_pct)) : 0 });
+    cpu.push({ ts: p.ts, primary: clampPercent(p.cpu_pct) });
     memory.push({
       ts: p.ts,
       primary: safeNonNegative(p.mem_used_bytes),
@@ -43,7 +40,7 @@ export function buildNodeTelemetrySeries(points: readonly MetricPointDTO[]): Nod
     });
     disk.push({
       ts: p.ts,
-      primary: Number.isFinite(p.disk_used_pct) ? Math.max(0, Math.min(100, p.disk_used_pct)) : 0,
+      primary: clampPercent(p.disk_used_pct),
     });
     activeUsers.push({ ts: p.ts, primary: safeNonNegative(p.active_users) });
     load1.push({ ts: p.ts, primary: safeNonNegative(p.load1) });

@@ -207,13 +207,11 @@ export function TelemetryRechartsPlot({
     if (hoverTs === null) return activePoint;
     const sample = interpolateSeriesAtTs(builtSeries, hoverTs);
     if (!sample) return activePoint;
-    const peakPoint = stats ? sourcePoints[stats.peakIndex] : undefined;
-    const span = Math.max(1, maxTs - minTs);
     const nearPeak =
-      Boolean(peakPoint) &&
+      Boolean(stats) &&
       !sample.inGap &&
-      Math.abs(sample.ts - peakPoint!.ts) <= span * 0.004 &&
-      sample.nearestSourceIndex === stats!.peakIndex;
+      sample.snappedSourceIndex !== null &&
+      sample.snappedSourceIndex === stats!.peakIndex;
     return {
       ts: sample.ts,
       val: sample.val,
@@ -223,7 +221,7 @@ export function TelemetryRechartsPlot({
       isPeak: nearPeak,
       inGap: sample.inGap,
     };
-  }, [activePoint, builtSeries, hoverTs, maxTs, minTs, sourcePoints, stats, windowAvg]);
+  }, [activePoint, builtSeries, hoverTs, stats, windowAvg]);
 
   const alignAverageRight = Boolean(
     displayedPoint && maxTs > minTs && displayedPoint.ts < minTs + (maxTs - minTs) * 0.45,
@@ -252,13 +250,7 @@ export function TelemetryRechartsPlot({
       {displayedPoint ? (
         <div className="mb-2 flex min-h-[36px] items-center justify-end">
           <ObsidianReadoutCard
-            ts={displayedPoint.ts}
-            val={displayedPoint.val}
-            secVal={displayedPoint.secVal}
-            total={displayedPoint.total}
-            delta={displayedPoint.delta}
-            isPeak={displayedPoint.isPeak}
-            inGap={displayedPoint.inGap}
+            point={displayedPoint}
             range={range}
             peakLabel={peakLabel}
             vsAvgLabel={vsAvgLabel}

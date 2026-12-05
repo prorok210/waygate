@@ -4,10 +4,17 @@ import type { NodeDTO, TimeseriesRange } from '@/api/types';
 import {
   formatBytes,
   formatBytesAxisTick,
+  formatPercentAxisTick,
   formatThroughputAxisTick,
-  formatThroughputBitsPerSec,
 } from '@/common/format';
-import { Select, TelemetryChart, niceBinaryBytesMax, niceDecimalMax, niceIntegerMax } from '@/common/ui';
+import {
+  Select,
+  TelemetryChart,
+  measureSeriesExtent,
+  niceBinaryBytesMax,
+  niceDecimalMax,
+  niceIntegerMax,
+} from '@/common/ui';
 import type { TabItem, TelemetryPrimaryColor, TelemetrySecondaryColor } from '@/common/ui';
 import { useI18n, useTelemetryChartLabels } from '@/i18n';
 import type { TelemetryTarget } from '../hooks/useOverviewTelemetry';
@@ -58,22 +65,7 @@ export function OverviewTelemetryCard({
   const secondaryColor: TelemetrySecondaryColor = 'ok';
 
   const { resolvedYMax, formatAxisTick, formatTotal } = useMemo(() => {
-    let maxVal = 0;
-    let maxTotal = series.maxTotalBytes ?? 0;
-    for (const pt of series.points) {
-      if (Number.isFinite(pt.primary) && pt.primary > maxVal) maxVal = pt.primary;
-      if (
-        pt.secondary !== null &&
-        pt.secondary !== undefined &&
-        Number.isFinite(pt.secondary) &&
-        pt.secondary > maxVal
-      ) {
-        maxVal = pt.secondary;
-      }
-      if (pt.total !== null && pt.total !== undefined && Number.isFinite(pt.total) && pt.total > maxTotal) {
-        maxTotal = pt.total;
-      }
-    }
+    const { maxVal, maxTotal } = measureSeriesExtent(series.points, series.maxTotalBytes ?? 0);
 
     if (activeMetric === 'throughput') {
       const yMax = niceDecimalMax(maxVal);
@@ -101,7 +93,7 @@ export function OverviewTelemetryCard({
     }
     return {
       resolvedYMax: series.yAxisMax ?? 100,
-      formatAxisTick: (v: number) => (v === 0 ? '0' : `${Math.round(v)}%`),
+      formatAxisTick: formatPercentAxisTick,
       formatTotal: undefined,
     };
   }, [activeMetric, series.maxTotalBytes, series.points, series.yAxisMax, usersUnit]);
@@ -161,11 +153,7 @@ export function OverviewTelemetryCard({
       secondaryColor={secondaryColor}
       unit={activeMetric === 'users' ? usersUnit : series.unit}
       yAxisMax={resolvedYMax}
-      formatValue={(val) =>
-        activeMetric === 'throughput'
-          ? formatThroughputBitsPerSec(val)
-          : formatOverviewMetricValue(val, activeMetric, usersUnit)
-      }
+      formatValue={(val) => formatOverviewMetricValue(val, activeMetric, usersUnit)}
       formatAxisTick={formatAxisTick}
       formatTotal={formatTotal}
       tabs={tabs}

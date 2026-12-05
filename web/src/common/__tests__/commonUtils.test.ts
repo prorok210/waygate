@@ -65,7 +65,8 @@ describe('common/format', () => {
     expect(formatBytesAxisTick(0, 4 * 1024 ** 3)).toBe('0');
     expect(formatBytesAxisTick(2 * 1024 ** 3, 4 * 1024 ** 3)).toBe('2.0 GiB');
     expect(formatBytesAxisTick(4 * 1024 ** 3, 4 * 1024 ** 3)).toBe('4.0 GiB');
-    expect(formatBytesAxisTick(512 * 1024 ** 2, 1024 * 1024 ** 2)).toBe('512 MiB');
+    expect(formatBytesAxisTick(512 * 1024 ** 2, 2 * 1024 ** 3)).toBe('0.5 GiB');
+    expect(formatBytesAxisTick(512 * 1024 ** 2, 768 * 1024 ** 2)).toBe('512 MiB');
 
     expect(formatSignedUnitDelta(32_200_000, formatThroughputBitsPerSec)).toBe('+32.2 Mbps');
     expect(formatSignedUnitDelta(-14_800_000, formatThroughputBitsPerSec)).toBe('-14.8 Mbps');

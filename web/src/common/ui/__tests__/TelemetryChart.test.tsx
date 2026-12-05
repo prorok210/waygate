@@ -332,4 +332,30 @@ describe('TelemetryChart & telemetryMath', () => {
     const subTenTicks = screen.getAllByTestId('telemetry-chart-ytick').map((el) => el.textContent);
     expect(subTenTicks).toEqual(['4.7', '2.4', '0']);
   });
+
+  it('caps explicit yAxisMax at capacity (4.0 GiB) even when RAM usage exceeds 95%', () => {
+    const gib = 1024 ** 3;
+    const totalRam = 4 * gib;
+    const highRamPoints: TelemetrySeriesPoint[] = [
+      { ts: 1733072400, primary: 3.6 * gib, total: totalRam },
+      { ts: 1733072460, primary: 3.92 * gib, total: totalRam },
+    ];
+
+    render(
+      <TestMemoryRouter>
+        <TelemetryChart
+          title="Memory Usage"
+          points={highRamPoints}
+          range="1h"
+          primaryLabel="RAM"
+          yAxisMax={totalRam}
+          formatValue={(v) => `${(v / gib).toFixed(1)} GiB`}
+          formatAxisTick={(v) => (v === 0 ? '0' : `${(v / gib).toFixed(1)} GiB`)}
+        />
+      </TestMemoryRouter>,
+    );
+
+    const ticks = screen.getAllByTestId('telemetry-chart-ytick').map((el) => el.textContent);
+    expect(ticks).toEqual(['4.0 GiB', '2.0 GiB', '0']);
+  });
 });
