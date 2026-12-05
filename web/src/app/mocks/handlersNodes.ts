@@ -2,6 +2,7 @@ import { HttpResponse, http } from 'msw';
 import type { CreateNodeRequest, NodeConfigUpdateRequest, NodeDTO } from '@/api/types';
 import { MOCK_CORES } from './fixtures';
 import { buildMockNodeConfig, buildMockNodeDetail, buildMockNodeHostInfo } from './fixturesNodeDetail';
+import { mockNotFound as notFound, parseMockId as parseId } from './handlerUtils';
 import { clearMockCoreInstallJob } from './handlersOps';
 import {
   createMockNode,
@@ -11,16 +12,6 @@ import {
   patchMockNode,
   updateMockNodeConfig,
 } from './nodeStore';
-
-function parseId(raw: string | readonly string[] | undefined): number {
-  const value = Array.isArray(raw) ? raw[0] : raw;
-  const parsed = Number.parseInt(value ?? '', 10);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
-function notFound(label: string) {
-  return HttpResponse.json({ code: 'not_found', error: `${label} not found` }, { status: 404 });
-}
 
 export const nodeHandlers = [
   http.get('/api/v1/cores', () => HttpResponse.json({ items: MOCK_CORES })),

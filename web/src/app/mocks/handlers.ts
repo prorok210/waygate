@@ -24,6 +24,7 @@ import {
   STORY_NOW,
 } from './fixtures';
 import { MOCK_QR_SVG } from './fixturesNodeDetail';
+import { mockNotFound as notFound, parseMockId as parseId } from './handlerUtils';
 import { nodeHandlers } from './handlersNodes';
 import { opsHandlers, resetMockCoreInstallJobs } from './handlersOps';
 import { resetMockNodeStore } from './nodeStore';
@@ -34,16 +35,6 @@ export function resetMockState(): void {
 }
 
 const encoder = new TextEncoder();
-
-function parseId(raw: string | readonly string[] | undefined): number {
-  const value = Array.isArray(raw) ? raw[0] : raw;
-  const parsed = Number.parseInt(value ?? '', 10);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
-function notFound(label: string) {
-  return HttpResponse.json({ code: 'not_found', error: `${label} not found` }, { status: 404 });
-}
 
 const coreHandlers = [
   // Health & Auth

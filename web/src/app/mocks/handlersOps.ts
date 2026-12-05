@@ -40,20 +40,11 @@ import {
   normalizeMockVersion,
   switchMockNodeCore,
 } from './nodeStore';
-
-function parseId(raw: string | readonly string[] | undefined): number {
-  const value = Array.isArray(raw) ? raw[0] : raw;
-  const parsed = Number.parseInt(value ?? '', 10);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
+import { mockNotFound as notFound, parseMockId as parseId } from './handlerUtils';
 
 function parseRange(raw: string | null): TimeseriesRange {
   if (raw === '1h' || raw === '6h' || raw === '24h' || raw === '7d') return raw;
   return '1h';
-}
-
-function notFound(label: string) {
-  return HttpResponse.json({ code: 'not_found', error: `${label} not found` }, { status: 404 });
 }
 
 interface MockInstallJob {
