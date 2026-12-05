@@ -244,23 +244,29 @@ describe('telemetrySeries', () => {
     },
   ];
 
-  it('extracts throughput (converting bytes/sec to Mbps via *8), cpu, ram (guarding zero mem_total_bytes), and users cleanly', () => {
+  it('extracts throughput (converting bytes/sec to bps via *8), cpu, ram (bytes + capacity), and users cleanly', () => {
     const tp = extractOverviewTelemetrySeries(SAMPLE_POINTS, 'throughput');
-    expect(tp.unit).toBe('Mbps');
+    expect(tp.unit).toBe('bps');
     expect(tp.points.map((p) => [p.primary, p.secondary])).toEqual([
-      [384, 256],
-      [1185.6, 899.2],
+      [384_000_000, 256_000_000],
+      [1_185_600_000, 899_200_000],
     ]);
 
     const ram = extractOverviewTelemetrySeries(SAMPLE_POINTS, 'ram');
-    expect(ram.points.map((p) => p.primary)).toEqual([25, 0]);
-    expect(ram.yAxisMax).toBe(100);
+    expect(ram.unit).toBe('bytes');
+    expect(ram.hasSecondary).toBe(false);
+    expect(ram.points.map((p) => [p.primary, p.total])).toEqual([
+      [1024 ** 3, 4 * 1024 ** 3],
+      [2 * 1024 ** 3, null],
+    ]);
 
     const users = extractOverviewTelemetrySeries(SAMPLE_POINTS, 'users');
     expect(users.hasSecondary).toBe(false);
     expect(users.points.map((p) => p.primary)).toEqual([18, 48]);
 
-    expect(formatOverviewMetricValue(148.24, 'throughput')).toBe('148.2 Mbps');
+    expect(formatOverviewMetricValue(148_240_000, 'throughput')).toBe('148.2 Mbps');
+    expect(formatOverviewMetricValue(1_482_400_000, 'throughput')).toBe('1.48 Gbps');
+    expect(formatOverviewMetricValue(2 * 1024 ** 3, 'ram')).toBe('2.0 GiB');
     expect(formatOverviewMetricValue(26.44, 'cpu')).toBe('26.4%');
     expect(formatOverviewMetricValue(48.2, 'users')).toBe('48 users');
   });

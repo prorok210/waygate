@@ -1,9 +1,33 @@
+import { finiteOrNull } from '@/common/numbers';
+import type { TelemetryPoint } from '@/common/telemetryScale';
+
 export type TelemetryRange = '1h' | '6h' | '24h' | '7d';
 
-export interface TelemetrySeriesPoint {
+export type TelemetrySeriesPoint = TelemetryPoint;
+
+export interface PlotSeriesDatum {
   ts: number;
-  primary: number;
-  secondary?: number | null;
+  primary: number | null;
+  secondary: number | null;
+  total: number | null;
+  isGap: boolean;
+  sourceIndex: number | null;
+}
+
+export interface BuiltPlotSeries {
+  sourcePoints: TelemetrySeriesPoint[];
+  plotPoints: PlotSeriesDatum[];
+  minTs: number;
+  maxTs: number;
+}
+
+export interface InterpolatedTelemetrySample {
+  ts: number;
+  val: number | null;
+  secVal: number | null;
+  total: number | null;
+  inGap: boolean;
+  snappedSourceIndex: number | null;
 }
 
 export interface SeriesStats {
@@ -12,8 +36,6 @@ export interface SeriesStats {
   avg: number;
   latest: number;
   peakIndex: number;
-  peakWindowStartIdx: number;
-  peakWindowEndIdx: number;
   deltaVsAvgPct: number;
 }
 
@@ -42,20 +64,89 @@ export function formatChartTooltipTimestamp(tsSec: number, range: TelemetryRange
   return label === '--:--' ? '--:-- UTC' : `${label} UTC`;
 }
 
-export function selectXAxisTickIndices(length: number, maxTicks = 4): number[] {
-  if (length <= 0) return [];
-  if (length === 1) return [0];
-  if (length <= maxTicks) return Array.from({ length }, (_, idx) => idx);
+export function selectXAxisTickTimestamps(minTs: number, maxTs: number, maxTicks = 4): number[] {
+  if (!Number.isFinite(minTs) || !Number.isFinite(maxTs)) return [];
+  if (maxTs <= minTs) return [minTs];
   const steps = Math.max(2, maxTicks) - 1;
-  const indices: number[] = [];
+  const ticks: number[] = [];
   for (let i = 0; i <= steps; i += 1) {
-    const idx = i === steps ? length - 1 : Math.floor(((length - 1) * i) / steps);
-    if (indices[indices.length - 1] !== idx) {
-      indices.push(idx);
+    const tick = i === steps ? maxTs : Math.round(minTs + ((maxTs - minTs) * i) / steps);
+    if (ticks[ticks.length - 1] !== tick) {
+      ticks.push(tick);
     }
   }
-  return indices;
+  return ticks;
 }
+
+export function buildPlotSeries(points: readonly TelemetrySeriesPoint[]): BuiltPlotSeries {
+  const byTs = new Map<number, TelemetrySeriesPoint>();
+  for (const pt of points) {
+    if (!Number.isFinite(pt.ts)) continue;
+    byTs.set(pt.ts, {
+      ts: pt.ts,
+      primary: pt.primary,
+      secondary: pt.secondary ?? null,
+      total: pt.total ?? null,
+    });
+  }
+
+  const sourcePoints = [...byTs.values()].sort((a, b) => a.ts - b.ts);
+  if (sourcePoints.length === 0) {
+    return {
+      sourcePoints: [],
+      plotPoints: [],
+      minTs: 0,
+      maxTs: 0,
+    };
+  }
+
+  const positiveDeltas: number[] = [];
+  for (let i = 1; i < sourcePoints.length; i += 1) {
+    const dt = sourcePoints[i]!.ts - sourcePoints[i - 1]!.ts;
+    if (dt > 0) positiveDeltas.push(dt);
+  }
+  positiveDeltas.sort((a, b) => a - b);
+  // Lower middle handles 3-point gap series (e.g. [60, 600]) where length is even.
+  const medianDt =
+    positiveDeltas.length >= 2 ? positiveDeltas[Math.floor((positiveDeltas.length - 1) / 2)]! : 0;
+  const gapThresholdSec = medianDt > 0 ? medianDt * 2.5 : Number.POSITIVE_INFINITY;
+
+  const plotPoints: PlotSeriesDatum[] = [];
+  for (let i = 0; i < sourcePoints.length; i += 1) {
+    const curr = sourcePoints[i]!;
+    if (i > 0) {
+      const prev = sourcePoints[i - 1]!;
+      const dt = curr.ts - prev.ts;
+      if (dt > gapThresholdSec) {
+        plotPoints.push({
+          ts: Math.round((prev.ts + curr.ts) / 2),
+          primary: null,
+          secondary: null,
+          total: null,
+          isGap: true,
+          sourceIndex: null,
+        });
+      }
+    }
+    plotPoints.push({
+      ts: curr.ts,
+      primary: finiteOrNull(curr.primary),
+      secondary: finiteOrNull(curr.secondary),
+      total: finiteOrNull(curr.total),
+      isGap: false,
+      sourceIndex: i,
+    });
+  }
+
+  return {
+    sourcePoints,
+    plotPoints,
+    minTs: sourcePoints[0]!.ts,
+    maxTs: sourcePoints[sourcePoints.length - 1]!.ts,
+  };
+}
+
+export { interpolateSeriesAtTs } from './telemetryInterpolation';
 
 export function computeSeriesStats(values: readonly number[]): SeriesStats | null {
   const n = values.length;
@@ -88,29 +179,12 @@ export function computeSeriesStats(values: readonly number[]): SeriesStats | nul
   const avg = sum / finiteCount;
   const deltaVsAvgPct = avg > 0 ? ((latest - avg) / avg) * 100 : 0;
 
-  let peakWindowStartIdx = peakIndex;
-  let peakWindowEndIdx = peakIndex;
-  if (n >= 2) {
-    const halfSpan = Math.max(1, Math.floor(n * 0.14));
-    peakWindowStartIdx = Math.max(0, peakIndex - halfSpan);
-    peakWindowEndIdx = Math.min(n - 1, peakIndex + halfSpan);
-    if (peakWindowEndIdx === peakWindowStartIdx) {
-      if (peakWindowEndIdx < n - 1) {
-        peakWindowEndIdx += 1;
-      } else {
-        peakWindowStartIdx = Math.max(0, peakWindowStartIdx - 1);
-      }
-    }
-  }
-
   return {
     min,
     max,
     avg,
     latest,
     peakIndex,
-    peakWindowStartIdx,
-    peakWindowEndIdx,
     deltaVsAvgPct,
   };
 }

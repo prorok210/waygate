@@ -175,21 +175,29 @@ describe('NodeDetailPage (S05)', () => {
     expect(within(vitals).queryByText('Config Hash')).not.toBeInTheDocument();
     expect(within(vitals).queryByText(/Core 25\.1\.1/i)).not.toBeInTheDocument();
 
+    // Memory Usage chart renders real bytes + capacity (MiB / GiB) instead of %
+    const memRegion = screen.getByRole('region', { name: 'Memory Usage' });
+    expect(within(memRegion).getByText('512')).toBeInTheDocument();
+    expect(within(memRegion).getByText('MiB / 2.0 GiB')).toBeInTheDocument();
+    expect(within(memRegion).getByTestId('telemetry-chart-tooltip')).not.toHaveTextContent('% vs avg');
+
     // Dedicated Disk Utilization chart plots real disk_used_pct
     const diskRegion = screen.getByRole('region', { name: 'Disk Utilization' });
     expect(within(diskRegion).getByText('31.2')).toBeInTheDocument();
     expect(within(diskRegion).getByText('Disk %')).toBeInTheDocument();
 
-    // Network Throughput chart renders headline Mbps from latest_metrics ((1.25M + 2.5M) * 8 / 1e6 = 30.00 Mbps)
+    // Network Throughput chart renders auto-scaled headline from latest_metrics ((1.25M + 2.5M) * 8 / 1e6 = 30.0 Mbps)
     const netRegion = screen.getByRole('region', { name: 'Network Throughput' });
-    expect(within(netRegion).getByText('30.00')).toBeInTheDocument();
+    expect(within(netRegion).getByText('30.0')).toBeInTheDocument();
     expect(within(netRegion).getByText('Mbps')).toBeInTheDocument();
 
-    // Active Users and System Load (Load1) are TWO separate charts for Xray (6 charts total)
+    // Active Users and System Load (Load1) are TWO separate charts for Xray (6 charts total) with explicit units and zero % vs avg
     const usersRegion = screen.getByRole('region', { name: 'Active Users' });
     const loadRegion = screen.getByRole('region', { name: 'System Load (Load1)' });
     expect(within(usersRegion).getByText('14')).toBeInTheDocument();
+    expect(within(usersRegion).getByTestId('telemetry-chart-tooltip')).not.toHaveTextContent('% vs avg');
     expect(within(loadRegion).getByText('0.42')).toBeInTheDocument();
+    expect(within(loadRegion).getByTestId('telemetry-chart-tooltip')).not.toHaveTextContent('% vs avg');
     expect(screen.getAllByRole('radiogroup', { name: /time range$/i })).toHaveLength(6);
     expect(screen.getAllByText(/Window avg/i).length).toBeGreaterThanOrEqual(6);
     expect(screen.queryByText(/24h baseline/i)).not.toBeInTheDocument();

@@ -450,6 +450,32 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     const viewBoxWidth = Number.parseFloat((viewBoxAttr ?? '0 0 0 0').split(/\s+/)[2] ?? '0');
     expect(viewBoxWidth).toBeGreaterThan(680);
 
+    // Verify stable readout position (no jump on hover) and real units on Overview tabs
+    const clusterReadout = clusterSection.getByTestId('telemetry-chart-tooltip');
+    await expect(clusterReadout).toBeVisible();
+    const readoutBeforeHover = await clusterReadout.boundingBox();
+    const plotSurface = clusterSection.getByTestId('telemetry-plot-surface');
+    const plotBox = await plotSurface.boundingBox();
+    expect(readoutBeforeHover).not.toBeNull();
+    expect(plotBox).not.toBeNull();
+    if (readoutBeforeHover && plotBox) {
+      await page.mouse.move(plotBox.x + plotBox.width * 0.35, plotBox.y + plotBox.height * 0.5);
+      const readoutDuringHover = await clusterReadout.boundingBox();
+      expect(readoutDuringHover).not.toBeNull();
+      expect(Math.abs(readoutDuringHover!.y - readoutBeforeHover.y)).toBeLessThanOrEqual(4);
+      await expect(clusterReadout).not.toContainText('% vs avg');
+      await page.mouse.move(plotBox.x - 12, plotBox.y - 12);
+    }
+
+    await clusterSection.getByRole('tab', { name: 'RAM' }).click();
+    await expect(clusterReadout).toContainText(/MiB|GiB/);
+    await expect(clusterReadout).not.toContainText('% vs avg');
+
+    await clusterSection.getByRole('tab', { name: 'Active Users' }).click();
+    await expect(clusterReadout).toContainText(/users/);
+    await expect(clusterReadout).not.toContainText('% vs avg');
+    await clusterSection.getByRole('tab', { name: 'Throughput' }).click();
+
     await maybeCaptureR3Screenshot(page, 'overview-cluster-1440.png');
 
     // Switch to specific single node -> updates heading to Node Telemetry & shows Open node link
@@ -480,6 +506,198 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     await expect(page.getByTestId(`fleet-node-row-${xrayNode.id}`)).toBeVisible();
     const overviewText = await page.locator('main#main-content').innerText();
     expect(overviewText).not.toMatch(/\bmanaged\b/i);
+    assertNoErrors();
+  });
+
+  test('R3.9 Smooth TelemetryChart scrubbing, gap handling, real units, keyboard & Table View on Overview and Node Detail', async ({
+    api,
+    harness,
+    resetState,
+    page,
+  }) => {
+    await resetState();
+    const assertNoErrors = attachPageErrorGuards(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const node1 = await apiSeed.createNode(api, harness.agentAddr, {
+      name: 'eu-smooth-01',
+      public_domain: 'eu-smooth-01.example.com',
+      public_ipv4: '198.51.100.41',
+    });
+    const node2 = await api.post<NodeDTO>(
+      '/api/v1/nodes',
+      buildHaproxyNodePayload(harness.secondaryAgentAddr, {
+        name: 'de-smooth-02',
+        public_domain: 'de-smooth-02.example.com',
+        public_ipv4: '198.51.100.42',
+      }),
+    );
+
+    const baseTs = 1_733_072_400; // 2024-12-01 17:00 UTC
+    const node1Points = [
+      {
+        ts: baseTs + 6,
+        cpu_pct: 18,
+        mem_used_bytes: 1.2 * 1024 ** 3,
+        mem_total_bytes: 4 * 1024 ** 3,
+        net_rx_bps: 20_000_000,
+        net_tx_bps: 12_000_000,
+        disk_used_pct: 32,
+        load1: 0.35,
+        xray_up_ratio: 1,
+        active_users: 10,
+      },
+      {
+        ts: baseTs + 60,
+        cpu_pct: 28,
+        mem_used_bytes: 1.6 * 1024 ** 3,
+        mem_total_bytes: 4 * 1024 ** 3,
+        net_rx_bps: 50_000_000,
+        net_tx_bps: 35_000_000,
+        disk_used_pct: 32.4,
+        load1: 0.62,
+        xray_up_ratio: 1,
+        active_users: 16,
+      },
+      {
+        ts: baseTs + 120,
+        cpu_pct: 24,
+        mem_used_bytes: 1.5 * 1024 ** 3,
+        mem_total_bytes: 4 * 1024 ** 3,
+        net_rx_bps: 42_000_000,
+        net_tx_bps: 28_000_000,
+        disk_used_pct: 32.6,
+        load1: 0.54,
+        xray_up_ratio: 1,
+        active_users: 14,
+      },
+      // Gap from +120s to +720s (10 minutes)
+      {
+        ts: baseTs + 720,
+        cpu_pct: 46,
+        mem_used_bytes: 2.3 * 1024 ** 3,
+        mem_total_bytes: 4 * 1024 ** 3,
+        net_rx_bps: 95_000_000,
+        net_tx_bps: 64_000_000,
+        disk_used_pct: 33.1,
+        load1: 1.12,
+        xray_up_ratio: 1,
+        active_users: 28,
+      },
+      {
+        ts: baseTs + 780,
+        cpu_pct: 38,
+        mem_used_bytes: 2.1 * 1024 ** 3,
+        mem_total_bytes: 4 * 1024 ** 3,
+        net_rx_bps: 75_000_000,
+        net_tx_bps: 48_000_000,
+        disk_used_pct: 33.2,
+        load1: 0.88,
+        xray_up_ratio: 1,
+        active_users: 22,
+      },
+    ];
+    const node2Points = node1Points.map((pt) => ({
+      ...pt,
+      // Staggered timestamp (+45s within the same 60s bucket)
+      ts: pt.ts + 39,
+      net_rx_bps: Math.round(pt.net_rx_bps * 0.5),
+      net_tx_bps: Math.round(pt.net_tx_bps * 0.5),
+      active_users: 0,
+    }));
+
+    await page.route('**/api/v1/metrics/timeseries*', async (route) => {
+      const url = new URL(route.request().url());
+      const reqNodeId = Number(url.searchParams.get('node_id'));
+      const reqRange = url.searchParams.get('range') || '1h';
+      const points = reqNodeId === node2.id ? node2Points : node1Points;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ node_id: reqNodeId, range: reqRange, points }),
+      });
+    });
+
+    await injectSessionCookies(page, api);
+    await page.goto('/');
+
+    const clusterSection = page.locator('section[aria-label="Cluster Telemetry"]');
+    const readout = clusterSection.getByTestId('telemetry-chart-tooltip');
+    const plotSurface = clusterSection.getByTestId('telemetry-plot-surface');
+    await expect(readout).toBeVisible();
+    await expect(readout).toContainText(/Mbps|Gbps/);
+    await expect(readout).not.toContainText('% vs avg');
+
+    // Verify Y-axis ticks carry units on Throughput
+    const yTicksText = await clusterSection.getByTestId('telemetry-chart-ytick').allTextContents();
+    expect(yTicksText.some((txt) => /(?:bps|Kbps|Mbps|Gbps)/.test(txt))).toBe(true);
+
+    // Smooth pointer scrub at multiple positions: readout box stays anchored (no jump) and updates intermediate timestamp
+    const initialReadoutBox = await readout.boundingBox();
+    const gridBox = await plotSurface.locator('.recharts-cartesian-grid').boundingBox();
+    expect(initialReadoutBox).not.toBeNull();
+    expect(gridBox).not.toBeNull();
+    if (initialReadoutBox && gridBox) {
+      await page.mouse.move(gridBox.x + gridBox.width * 0.08, gridBox.y + gridBox.height * 0.5);
+      await expect(readout).toContainText('17:01 UTC');
+      const hoverBox = await readout.boundingBox();
+      expect(hoverBox).not.toBeNull();
+      expect(Math.abs(hoverBox!.y - initialReadoutBox.y)).toBeLessThanOrEqual(2);
+      expect(
+        Math.abs(hoverBox!.x + hoverBox!.width - (initialReadoutBox.x + initialReadoutBox.width)),
+      ).toBeLessThanOrEqual(8);
+
+      // Scrubbing inside the 10-minute collector gap displays No sample
+      await page.mouse.move(gridBox.x + gridBox.width * 0.5, gridBox.y + gridBox.height * 0.5);
+      await expect(readout).toContainText('No sample');
+
+      await page.mouse.move(gridBox.x + gridBox.width * 0.96, gridBox.y + gridBox.height * 0.5);
+      await expect(readout).toContainText('17:12 UTC');
+    }
+
+    // Keyboard scrubbing & Table View remain functional
+    const chartImg = clusterSection.locator('[role="img"]');
+    await chartImg.focus();
+    await page.keyboard.press('Home');
+    await expect(readout).toContainText('17:00 UTC');
+    await page.keyboard.press('ArrowRight');
+    await expect(readout).toContainText('17:01 UTC');
+
+    await clusterSection.getByRole('button', { name: 'Table View' }).click();
+    await expect(clusterSection.getByRole('table')).toBeVisible();
+    await expect(clusterSection.getByRole('table')).not.toContainText('%');
+    await clusterSection.getByRole('button', { name: 'Chart View' }).click();
+
+    // Switch to RAM tab -> displays GiB + total capacity, zero % vs avg
+    await clusterSection.getByRole('tab', { name: 'RAM' }).click();
+    await expect(readout).toContainText(/GiB.*\/.*GiB/);
+    await expect(readout).not.toContainText('% vs avg');
+
+    // Navigate to Node Detail Overview and verify real units across Memory, Network, Active Users, Load1
+    await page.goto(`/nodes/${node1.id}`);
+    const memoryChart = page.locator('section', {
+      has: page.getByRole('heading', { level: 3, name: 'Memory Usage' }),
+    });
+    await expect(memoryChart.getByTestId('telemetry-chart-tooltip')).toContainText(/GiB\s*\/\s*4\.0 GiB/);
+    await expect(memoryChart.getByTestId('telemetry-chart-tooltip')).not.toContainText('% vs avg');
+
+    const networkChart = page.locator('section', {
+      has: page.getByRole('heading', { level: 3, name: 'Network Throughput' }),
+    });
+    await expect(networkChart.getByTestId('telemetry-chart-tooltip')).toContainText(/Mbps/);
+
+    const usersChart = page.locator('section', {
+      has: page.getByRole('heading', { level: 3, name: 'Active Users' }),
+    });
+    await expect(usersChart.getByTestId('telemetry-chart-tooltip')).toContainText(/users/);
+    await expect(usersChart.getByTestId('telemetry-chart-tooltip')).not.toContainText('% vs avg');
+
+    const load1Chart = page.locator('section', {
+      has: page.getByRole('heading', { level: 3, name: 'System Load (Load1)' }),
+    });
+    await expect(load1Chart.getByTestId('telemetry-chart-tooltip')).toContainText(/load1/);
+    await expect(load1Chart.getByTestId('telemetry-chart-tooltip')).not.toContainText('% vs avg');
+
     assertNoErrors();
   });
 

@@ -105,6 +105,7 @@ export const commonEn = {
     peak: 'Peak',
     vsAvg: 'vs avg',
     vsPrefix: 'vs',
+    noSample: 'No sample',
     timestampUtc: 'Timestamp (UTC)',
     telemetryError: 'TELEMETRY ERROR',
     retry: 'Retry',

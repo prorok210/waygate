@@ -8,9 +8,18 @@ export type {
 export { TelemetryTable } from './TelemetryTable';
 export type { TelemetryTableProps } from './TelemetryTable';
 export {
+  buildPlotSeries,
   computeSeriesStats,
   formatChartAxisTimestamp,
   formatChartTooltipTimestamp,
-  selectXAxisTickIndices,
+  interpolateSeriesAtTs,
+  selectXAxisTickTimestamps,
 } from './telemetryMath';
-export type { SeriesStats, TelemetryRange, TelemetrySeriesPoint } from './telemetryMath';
+export type {
+  BuiltPlotSeries,
+  InterpolatedTelemetrySample,
+  PlotSeriesDatum,
+  SeriesStats,
+  TelemetryRange,
+  TelemetrySeriesPoint,
+} from './telemetryMath';
