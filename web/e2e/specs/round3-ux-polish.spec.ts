@@ -509,7 +509,7 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     assertNoErrors();
   });
 
-  test('R3.8 Smooth TelemetryChart scrubbing, gap handling, real units, keyboard & Table View on Overview and Node Detail', async ({
+  test('R3.9 Smooth TelemetryChart scrubbing, gap handling, real units, keyboard & Table View on Overview and Node Detail', async ({
     api,
     harness,
     resetState,
