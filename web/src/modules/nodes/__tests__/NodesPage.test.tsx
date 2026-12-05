@@ -409,7 +409,7 @@ describe('NodesPage (S04)', () => {
     expect(within(table).queryByText('xray-up-11')).not.toBeInTheDocument();
   });
 
-  it('omits FQDN/IP/agent_addr under node name, displays public_domain only in Endpoints when set, aligns columns top, and right-aligns Actions', async () => {
+  it('omits FQDN/IP/agent_addr under node name, displays public_domain only in Endpoints when set, keeps cells vertically centered, and right-aligns Actions', async () => {
     const nodes = [
       makeNode({
         id: 21,
