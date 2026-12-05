@@ -388,15 +388,19 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
     await injectSessionCookies(page, api);
     await page.goto('/');
 
-    // 5 clickable KPI cards including Total Traffic with real polled usage + quota percentage
+    // 5 clickable KPI cards including Total Traffic with factual usage (no Quota Pool / Unlimited / % quota)
     const kpiGrid = page.getByTestId('overview-kpi-grid');
     await expect(kpiGrid.locator('a')).toHaveCount(5);
+    const throughputCard = kpiGrid.locator('a', { hasText: 'Cluster Throughput' });
+    await expect(throughputCard).toHaveAttribute('href', '/nodes');
     const totalTrafficCard = kpiGrid.locator('a', { hasText: 'Total Traffic' });
     await expect(totalTrafficCard).toBeVisible();
     await expect(totalTrafficCard).toContainText(/GiB|TiB/);
-    await expect(totalTrafficCard).toContainText(/% quota/);
-    await expect(totalTrafficCard).toContainText('Quota Pool');
-    await expect(totalTrafficCard).toContainText('Unlimited');
+    await expect(totalTrafficCard).toContainText('Active Subs');
+    await expect(totalTrafficCard).toContainText('Limited / Inactive');
+    await expect(totalTrafficCard).not.toContainText('Quota Pool');
+    await expect(totalTrafficCard).not.toContainText('Unlimited');
+    await expect(totalTrafficCard).not.toContainText('% quota');
 
     // Zero standalone ↗ BentoDrillButton controls on Overview
     await expect(page.locator('main#main-content').getByText('↗')).toHaveCount(0);
@@ -429,6 +433,10 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
     await expect(page).toHaveURL(/\/subscriptions$/);
 
     await page.goto('/');
+    await page.getByTestId('overview-kpi-grid').locator('a', { hasText: 'Cluster Throughput' }).click();
+    await expect(page).toHaveURL(/\/nodes$/);
+
+    await page.goto('/');
     await page.getByTestId('overview-kpi-grid').locator('a', { hasText: 'Active Nodes' }).click();
     await expect(page).toHaveURL(/\/nodes$/);
 
@@ -436,10 +444,17 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
     await page.getByTestId('overview-kpi-grid').locator('a', { hasText: 'Alerts & Attention' }).click();
     await expect(page).toHaveURL(/\/alerts\?tab=events$/);
 
-    // Clickable Fleet Distribution panel surface -> /nodes; External Gateways pill -> /gateways independently
+    // Clickable Fleet Distribution panel surface -> /nodes; External Gateways pill anchored at bottom -> /gateways independently
     await page.goto('/');
     const fleetHealthCard = page.locator('section[aria-label="Fleet Distribution"]');
-    await fleetHealthCard.locator('a[href="/gateways"]').click();
+    await expect(fleetHealthCard).not.toContainText(/Xray \(VLESS|HAProxy \(SNI/);
+    const gatewaysLink = fleetHealthCard.locator('a[href="/gateways"]');
+    const ringImg = fleetHealthCard.getByRole('img');
+    const [ringBox, gwBox] = await Promise.all([ringImg.boundingBox(), gatewaysLink.boundingBox()]);
+    expect(ringBox).not.toBeNull();
+    expect(gwBox).not.toBeNull();
+    expect(gwBox!.y).toBeGreaterThanOrEqual(ringBox!.y + ringBox!.height);
+    await gatewaysLink.click();
     await expect(page).toHaveURL(/\/gateways$/);
 
     await page.goto('/');

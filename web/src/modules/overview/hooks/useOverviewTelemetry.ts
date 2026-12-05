@@ -8,7 +8,7 @@ import type { TelemetryMetricKey } from '../model/telemetrySeries';
 
 export type TelemetryTarget = 'all' | number;
 
-export function useOverviewTelemetry(nodes: readonly NodeDTO[], defaultNodeId: number | null) {
+export function useOverviewTelemetry(nodes: readonly NodeDTO[]) {
   const { t } = useI18n();
   const [activeMetric, setActiveMetric] = useState<TelemetryMetricKey>('throughput');
   const [range, setRange] = useState<TimeseriesRange>('1h');
@@ -96,8 +96,6 @@ export function useOverviewTelemetry(nodes: readonly NodeDTO[], defaultNodeId: n
     [t],
   );
 
-  const effectiveNodeId = typeof effectiveTarget === 'number' ? effectiveTarget : defaultNodeId;
-
   return {
     activeMetric,
     setActiveMetric,
@@ -105,7 +103,6 @@ export function useOverviewTelemetry(nodes: readonly NodeDTO[], defaultNodeId: n
     setRange,
     effectiveTarget,
     setSelectedTarget,
-    effectiveNodeId,
     chartSeries,
     chartLabels,
     chartTabs,

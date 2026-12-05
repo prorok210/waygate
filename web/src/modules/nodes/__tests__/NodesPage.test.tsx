@@ -408,4 +408,74 @@ describe('NodesPage (S04)', () => {
     expect(within(table).getByText('agent-only-10')).toBeInTheDocument();
     expect(within(table).queryByText('xray-up-11')).not.toBeInTheDocument();
   });
+
+  it('omits FQDN/IP/agent_addr under node name, displays public_domain only in Endpoints when set, keeps cells vertically centered, and right-aligns Actions', async () => {
+    const nodes = [
+      makeNode({
+        id: 21,
+        name: 'fqdn-edge-21',
+        public_domain: 'fqdn-edge-21.example.com',
+        public_ipv4: '198.51.100.21',
+        public_ipv6: '2001:db8::21',
+        agent_addr: '10.250.0.21:9223',
+        core_type: 'xray',
+        core_configured: true,
+        core_running: true,
+      }),
+      makeNode({
+        id: 22,
+        name: 'ip-only-22',
+        public_domain: '',
+        public_ipv4: '203.0.113.22',
+        public_ipv6: '',
+        agent_addr: '10.250.0.22:9223',
+        core_type: 'haproxy',
+        core_configured: true,
+        core_running: true,
+      }),
+    ];
+    vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: nodes });
+
+    const { wrapper } = renderWithProviders(<NodesPage />);
+    render(wrapper);
+
+    const table = await screen.findByRole('table');
+    const row21 = within(table).getByText('fqdn-edge-21').closest('tr') as HTMLElement;
+    const cells21 = within(row21).getAllByRole('cell');
+    expect(within(cells21[0]!).queryByText('fqdn-edge-21.example.com')).not.toBeInTheDocument();
+    expect(within(cells21[0]!).queryByText('198.51.100.21')).not.toBeInTheDocument();
+    expect(within(cells21[0]!).queryByText(/10\.250\.0\.21:9223/)).not.toBeInTheDocument();
+    for (const cell of cells21) {
+      expect(cell.className).not.toContain('align-top');
+    }
+
+    const endpoints21 = within(row21).getByTestId('node-endpoints-21');
+    expect(within(endpoints21).getByTestId('node-endpoint-domain-21')).toHaveTextContent(
+      'fqdn-edge-21.example.com',
+    );
+    expect(within(endpoints21).getByText('198.51.100.21')).toBeInTheDocument();
+    expect(within(endpoints21).getByTestId('node-endpoint-ipv6-21')).toHaveTextContent('2001:db8::21');
+    expect(within(endpoints21).getByText('mTLS 10.250.0.21:9223')).toBeInTheDocument();
+
+    const actions21 = within(row21).getByTestId('node-actions-21');
+    expect(actions21).toHaveClass('flex', 'w-full', 'flex-nowrap', 'items-center', 'justify-end');
+    expect(actions21.className).not.toContain('inline-flex');
+
+    const row22 = within(table).getByText('ip-only-22').closest('tr') as HTMLElement;
+    const cells22 = within(row22).getAllByRole('cell');
+    expect(within(cells22[0]!).queryByText('203.0.113.22')).not.toBeInTheDocument();
+    expect(within(cells22[0]!).queryByText(/10\.250\.0\.22:9223/)).not.toBeInTheDocument();
+    const endpoints22 = within(row22).getByTestId('node-endpoints-22');
+    expect(within(endpoints22).queryByTestId('node-endpoint-domain-22')).not.toBeInTheDocument();
+    expect(within(endpoints22).queryByTestId('node-endpoint-ipv6-22')).not.toBeInTheDocument();
+    expect(within(endpoints22).getByText('203.0.113.22')).toBeInTheDocument();
+    expect(within(endpoints22).getByText('mTLS 10.250.0.22:9223')).toBeInTheDocument();
+
+    const mobileCard21 = screen.getByTestId('mobile-node-card-21');
+    expect(within(mobileCard21).getByTestId('mobile-node-endpoint-domain-21')).toHaveTextContent(
+      'fqdn-edge-21.example.com',
+    );
+    const mobileCard22 = screen.getByTestId('mobile-node-card-22');
+    expect(within(mobileCard22).queryByTestId('mobile-node-endpoint-domain-22')).not.toBeInTheDocument();
+  });
 });

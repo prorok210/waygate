@@ -7,7 +7,6 @@ import {
   evaluateFleetNodeStatus,
   extractOverviewTelemetrySeries,
   formatOverviewMetricValue,
-  pickDefaultNodeId,
 } from '../index';
 import type { NodeWithOptionalApplyError } from '../index';
 
@@ -158,30 +157,21 @@ describe('fleetStatus (C1 truth invariants)', () => {
     expect(agg.enabledCount).toBe(4);
     expect(agg.disabledCount).toBe(1);
     expect(agg.onlineCount).toBe(1);
+    expect(agg.degradedCount).toBe(1);
+    expect(agg.unreachableCount).toBe(1);
+    expect(agg.pendingCount).toBe(1);
     expect(agg.needsAttentionCount).toBe(3);
     expect(agg.attentionNodeNames).toEqual(['omega-down', 'zeta-degraded', 'delta-pending']);
-    expect(agg.xrayTotal + agg.haproxyTotal).toBe(agg.totalNodes);
+    expect('xrayTotal' in agg).toBe(false);
+    expect('haproxyTotal' in agg).toBe(false);
+    expect('unconfiguredTotal' in agg).toBe(false);
     // 3 metrics each with 40MB/s rx + 30MB/s tx = 210MB/s = 1.68 Gbps
     expect(agg.totalRxBps).toBe(120_000_000);
     expect(agg.totalTxBps).toBe(90_000_000);
     expect(agg.totalThroughput.formatted).toBe('1.68 Gbps');
   });
 
-  it('picks first healthy enabled xray node as default telemetry node', () => {
-    const nodes = [
-      makeNode({ id: 1, name: 'edge-haproxy', core_type: 'haproxy' }),
-      makeNode({ id: 2, name: 'broken-xray', core_type: 'xray', last_error: 'timeout' }),
-      makeNode({ id: 3, name: 'healthy-xray', core_type: 'xray' }),
-    ];
-    const metrics = new Map<number, NodeMetricSummaryDTO>([
-      [1, makeMetric({ node_id: 1, xray_up: true })],
-      [2, makeMetric({ node_id: 2, xray_up: true })],
-      [3, makeMetric({ node_id: 3, xray_up: true })],
-    ]);
-    expect(pickDefaultNodeId(nodes, metrics)).toBe(3);
-  });
-
-  it('treats healthy agent-only (core_type=none) nodes as online without needsAttention and separates them from xray/haproxy counts', () => {
+  it('treats healthy agent-only (core_type=none) nodes as online without needsAttention and skips core breakdowns', () => {
     const standby = makeNode({
       id: 10,
       name: 'standby-fi-04',
@@ -218,11 +208,9 @@ describe('fleetStatus (C1 truth invariants)', () => {
     expect(brokenRow.isHealthyOnline).toBe(false);
 
     const agg = computeFleetAggregates(rows);
-    expect(agg.xrayTotal).toBe(0);
-    expect(agg.haproxyTotal).toBe(0);
-    expect(agg.unconfiguredTotal).toBe(2);
-    expect(agg.unconfiguredUp).toBe(1);
+    expect(agg.totalNodes).toBe(2);
     expect(agg.onlineCount).toBe(1);
+    expect(agg.degradedCount).toBe(1);
     expect(agg.needsAttentionCount).toBe(1);
     expect(agg.attentionNodeNames).toEqual(['standby-err-05']);
   });
@@ -312,39 +300,45 @@ function makeSub(overrides: Partial<SubscriptionDTO> = {}): SubscriptionDTO {
 }
 
 describe('computeTrafficSummary', () => {
-  it('sums cumulative and active traffic, quota pool, and metered/unlimited counts', () => {
+  it('sums cumulative, active, and inactive subscription traffic without quota or unlimited fields', () => {
     const gib = 1024 ** 3;
     const summary = computeTrafficSummary([
       makeSub({ id: 1, status: 'active', traffic_used_bytes: 30 * gib, traffic_limit_bytes: 100 * gib }),
       makeSub({ id: 2, status: 'limited', traffic_used_bytes: 50 * gib, traffic_limit_bytes: 50 * gib }),
       makeSub({ id: 3, status: 'active', traffic_used_bytes: 12 * gib, traffic_limit_bytes: 0 }),
+      makeSub({ id: 4, status: 'expired', traffic_used_bytes: 8 * gib, traffic_limit_bytes: 0 }),
     ]);
 
-    expect(summary.totalUsedBytes).toBe(92 * gib);
+    expect(summary.totalUsedBytes).toBe(100 * gib);
     expect(summary.activeUsedBytes).toBe(42 * gib);
-    expect(summary.totalLimitBytes).toBe(150 * gib);
-    expect(summary.meteredCount).toBe(2);
-    expect(summary.unlimitedCount).toBe(1);
-    expect(summary.quotaPct).toBe(53);
-    expect(summary.usedValue).toBe('92.0');
+    expect(summary.inactiveUsedBytes).toBe(58 * gib);
+    expect(summary.totalCount).toBe(4);
+    expect(summary.usedValue).toBe('100');
     expect(summary.usedUnit).toBe('GiB');
+    expect(summary.usedFormatted).toBe('100 GiB');
     expect(summary.activeUsedFormatted).toBe('42.0 GiB');
-    expect(summary.totalLimitFormatted).toBe('150 GiB');
+    expect(summary.inactiveUsedFormatted).toBe('58.0 GiB');
+    expect('activeCount' in summary).toBe(false);
+    expect('quotaPct' in summary).toBe(false);
+    expect('totalLimitBytes' in summary).toBe(false);
+    expect('unlimitedCount' in summary).toBe(false);
   });
 
-  it('handles empty and unlimited-only subscriptions safely', () => {
+  it('handles empty and non-finite subscription traffic safely', () => {
     const empty = computeTrafficSummary([]);
     expect(empty.usedFormatted).toBe('0 B');
     expect(empty.usedValue).toBe('0');
     expect(empty.usedUnit).toBe('B');
-    expect(empty.quotaPct).toBeNull();
-    expect(empty.totalLimitFormatted).toBeNull();
+    expect(empty.activeUsedFormatted).toBe('0 B');
+    expect(empty.inactiveUsedFormatted).toBe('0 B');
+    expect(empty.totalCount).toBe(0);
 
-    const unlimitedOnly = computeTrafficSummary([
+    const activeOnly = computeTrafficSummary([
       makeSub({ id: 1, status: 'active', traffic_used_bytes: 5 * 1024 ** 3, traffic_limit_bytes: 0 }),
+      makeSub({ id: 2, status: 'disabled', traffic_used_bytes: -100, traffic_limit_bytes: 0 }),
     ]);
-    expect(unlimitedOnly.quotaPct).toBeNull();
-    expect(unlimitedOnly.unlimitedCount).toBe(1);
-    expect(unlimitedOnly.usedFormatted).toBe('5.0 GiB');
+    expect(activeOnly.usedFormatted).toBe('5.0 GiB');
+    expect(activeOnly.activeUsedFormatted).toBe('5.0 GiB');
+    expect(activeOnly.inactiveUsedFormatted).toBe('0 B');
   });
 });
