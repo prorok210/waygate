@@ -405,7 +405,7 @@ describe('GatewaysPage (S07)', () => {
     expect(await within(editDialog).findByTestId('gateway-probe-result')).toHaveTextContent('198.51.100.15');
   });
 
-  it('preserves raw URI params/fragment when inspecting Manual Config unedited, validates switch-back, and resets dirty on clear', async () => {
+  it('allows switching Manual Config -> From URI freely across protocols/transports, preserves raw URI unedited, and resets dirty on clear', async () => {
     const user = userEvent.setup();
     vi.spyOn(gatewaysApi, 'list').mockResolvedValue({ items: [] });
     const rawWithExtras =
@@ -423,6 +423,17 @@ describe('GatewaysPage (S07)', () => {
     const addButtons = await screen.findAllByRole('button', { name: /Add Gateway/i });
     await user.click(addButtons[0]!);
     const dialog = await screen.findByRole('dialog');
+
+    // Switching protocols / transport in Manual Config without filling Host/Port must switch back to From URI cleanly without error
+    await user.click(within(dialog).getByRole('radio', { name: 'Manual Config' }));
+    await user.click(within(dialog).getByRole('radio', { name: 'WireGuard' }));
+    await user.click(within(dialog).getByRole('radio', { name: 'VLESS' }));
+    await selectRadixOption(user, within(dialog).getByLabelText('Transport'), 'ws');
+    await user.click(within(dialog).getByRole('radio', { name: 'From URI' }));
+    expect(within(dialog).getByRole('radio', { name: 'From URI' })).toHaveAttribute('aria-checked', 'true');
+    expect(within(dialog).queryByText('Target host is required.')).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/Incomplete manual fields/i)).not.toBeInTheDocument();
+
     const rawBox = within(dialog).getByLabelText(/Raw Proxy URI or WireGuard INI/i);
     await user.click(rawBox);
     await user.paste(rawWithExtras);
@@ -434,20 +445,18 @@ describe('GatewaysPage (S07)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Probe' }));
     await waitFor(() => expect(probeRawSpy).toHaveBeenCalledWith({ raw_config: rawWithExtras }));
 
-    // Clear Host field and try switching back to From URI -> stays in Manual Config with error instead of dropping edits
+    // Clear Host field: Probe validates inline, while switching back to From URI never traps the user
     const hostInput = within(dialog).getByLabelText(/Host \/ IP/i);
     await user.clear(hostInput);
-    await user.click(within(dialog).getByRole('radio', { name: 'From URI' }));
-    expect(within(dialog).getByRole('radio', { name: 'Manual Config' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
+    await user.click(within(dialog).getByRole('button', { name: 'Probe' }));
     expect(within(dialog).getByText('Target host is required.')).toBeInTheDocument();
 
-    // Restore valid host, switch back to URI, clear URI & name, and verify Cancel closes cleanly without dirty confirm
-    await user.type(hostInput, '198.51.100.40');
     await user.click(within(dialog).getByRole('radio', { name: 'From URI' }));
     expect(within(dialog).getByRole('radio', { name: 'From URI' })).toHaveAttribute('aria-checked', 'true');
+    expect(within(dialog).getByText(/Incomplete manual fields were not converted/i)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/Raw Proxy URI or WireGuard INI/i)).toHaveValue(rawWithExtras);
+
+    // Clear URI & name -> Cancel closes cleanly without dirty confirm
     await user.clear(within(dialog).getByLabelText(/Raw Proxy URI or WireGuard INI/i));
     await user.clear(within(dialog).getByLabelText(/Display Name/i));
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));

@@ -49,6 +49,8 @@ export const gatewaysEn = {
     'Current raw payload could not be parsed into form fields. Switching back keeps it unchanged unless you apply new parameters here.',
   manualEditKeepNotice:
     'Fill parameters below only if you want to replace the saved encrypted upstream credentials.',
+  uriIncompleteManualNotice:
+    'Incomplete manual fields were not converted to a URI. Paste a link here or switch back to finish them.',
   rawConfigLabel: 'Raw Proxy URI or WireGuard INI',
   rawConfigEditLabel: 'Replacement Raw Proxy URI or WireGuard INI',
   rawConfigHelper:

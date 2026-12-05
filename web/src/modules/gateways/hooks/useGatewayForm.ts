@@ -216,12 +216,15 @@ export function useGatewayForm({
     if (nextMode === 'manual') {
       const currentRaw = form.getFieldValue('rawConfig').trim();
       if (!currentRaw) {
-        setBuilderState(defaultBuilder());
-        setParsedFragmentName(null);
-        if (isEdit) {
+        const hasDraft = builderModifiedSinceSwitch && hasManualUserInput(builderState);
+        if (!hasDraft) {
+          setBuilderState(defaultBuilder());
+          setParsedFragmentName(null);
+          setBuilderModifiedSinceSwitch(false);
+        }
+        if (isEdit && !hasDraft) {
           setSyncNotice(t('gateways.manualEditKeepNotice'));
         }
-        setBuilderModifiedSinceSwitch(false);
         setMode('manual');
         return;
       }
@@ -243,8 +246,18 @@ export function useGatewayForm({
       return;
     }
 
-    if (builderModifiedSinceSwitch && !serializeManualIntoRaw()) {
-      return;
+    if (builderModifiedSinceSwitch && hasManualUserInput(builderState)) {
+      const { raw, error } = serializeIngressConfig(builderState);
+      if (!error && raw) {
+        applyParsedFragmentName();
+        form.setFieldValue('rawConfig', raw);
+        setBuilderModifiedSinceSwitch(false);
+        clearRawSubmitError();
+      } else {
+        setSyncNotice(t('gateways.uriIncompleteManualNotice'));
+      }
+    } else if (builderModifiedSinceSwitch) {
+      setBuilderModifiedSinceSwitch(false);
     }
     setMode('uri');
   };
@@ -263,6 +276,7 @@ export function useGatewayForm({
   const handleRawConfigChanged = () => {
     setParsedFragmentName(null);
     setBuilderModifiedSinceSwitch(false);
+    setSyncNotice(null);
     clearRawSubmitError();
     setApiError(null);
     clearProbeState();

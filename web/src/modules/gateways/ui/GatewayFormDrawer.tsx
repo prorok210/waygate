@@ -187,18 +187,17 @@ function GatewayFormDrawerBody({
           />
         </div>
 
+        {syncNotice ? <InlineAlertBanner severity="info" message={syncNotice} /> : null}
+
         {mode === 'manual' ? (
-          <div className="flex flex-col gap-3">
-            {syncNotice ? <InlineAlertBanner severity="info" message={syncNotice} /> : null}
-            <IngressConfigForm
-              initialProtocol={editingGateway?.protocol ?? 'vless'}
-              value={builderState}
-              onChange={handleBuilderChange}
-              externalError={builderError}
-              onValidationError={setBuilderError}
-              onGenerateRawConfig={handleGeneratedRaw}
-            />
-          </div>
+          <IngressConfigForm
+            initialProtocol={editingGateway?.protocol ?? 'vless'}
+            value={builderState}
+            onChange={handleBuilderChange}
+            externalError={builderError}
+            onValidationError={setBuilderError}
+            onGenerateRawConfig={handleGeneratedRaw}
+          />
         ) : (
           <form.Field name="rawConfig">
             {(field) => {
