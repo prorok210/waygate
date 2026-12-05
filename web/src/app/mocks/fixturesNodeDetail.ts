@@ -1,13 +1,13 @@
 import type { NodeConfigSnapshotDTO, NodeDetailDTO, NodeHostInfoDTO } from '@/api/types';
 import { MOCK_CHAINS, MOCK_PROVIDER_CATALOG, MOCK_PROVIDERS, STORY_NOW_UNIX } from './fixtures';
 import { MOCK_IP_CHECKS } from './fixturesOps';
-import { buildMockNodeMetricSummary, getMockNode } from './nodeStore';
+import { buildMockNodeMetricSummary, getMockNode, isMockNodeConfigured } from './nodeStore';
 
 export function buildMockNodeDetail(nodeId: number): NodeDetailDTO | null {
   const node = getMockNode(nodeId);
   if (!node) return null;
   const metric = buildMockNodeMetricSummary(node);
-  const configured = node.core_configured !== false && (node.core_type ?? 'xray') !== 'none';
+  const configured = isMockNodeConfigured(node);
   const ipProvider = MOCK_PROVIDERS.find((p) => p.id === node.ip_provider_id);
   const dnsProvider = MOCK_PROVIDERS.find((p) => p.id === node.dns_provider_id);
   const ipDesc = MOCK_PROVIDER_CATALOG.find((c) => c.kind === ipProvider?.kind);
@@ -137,7 +137,7 @@ export function buildMockNodeHostInfo(nodeId: number): NodeHostInfoDTO | null {
 export function buildMockNodeConfig(nodeId: number): NodeConfigSnapshotDTO | null {
   const node = getMockNode(nodeId);
   if (!node) return null;
-  if (node.core_type === 'none' || node.core_configured === false) {
+  if (!isMockNodeConfigured(node)) {
     return {
       node_id: node.id,
       core_type: 'none',

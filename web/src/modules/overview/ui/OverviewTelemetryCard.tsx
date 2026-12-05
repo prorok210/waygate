@@ -73,10 +73,14 @@ export function OverviewTelemetryCard({
               }}
               options={[
                 { value: 'all', label: t('overview.telemetryAllNodes', { count: nodes.length }) },
-                ...nodes.map((node) => ({
-                  value: String(node.id),
-                  label: `${node.name} (${getNodeCoreType(node)})`,
-                })),
+                ...nodes.map((node) => {
+                  const coreType = getNodeCoreType(node);
+                  const coreLabel = coreType === 'none' ? t('overview.liveFleetAgentOnlyTag') : coreType;
+                  return {
+                    value: String(node.id),
+                    label: `${node.name} (${coreLabel})`,
+                  };
+                }),
               ]}
               className="type-mono-sm w-auto min-w-[168px] rounded-full"
             />

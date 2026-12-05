@@ -32,8 +32,12 @@ import {
 } from './fixturesOps';
 import {
   buildMockMetricsSummary,
+  buildMockNodeMetricSummary,
   getMockNode,
+  isMockNodeConfigured,
   markMockNodeXrayInstalled,
+  normalizeMockCoreType,
+  normalizeMockVersion,
   switchMockNodeCore,
 } from './nodeStore';
 
@@ -59,6 +63,10 @@ interface MockInstallJob {
 
 const mockCoreInstallJobs = new Map<number, MockInstallJob>();
 
+export function clearMockCoreInstallJob(nodeId: number): void {
+  mockCoreInstallJobs.delete(nodeId);
+}
+
 export function resetMockCoreInstallJobs(): void {
   mockCoreInstallJobs.clear();
 }
@@ -70,7 +78,16 @@ export const opsHandlers = [
     const url = new URL(request.url);
     const nodeId = parseId(url.searchParams.get('node_id') ?? '1') || 1;
     const range = parseRange(url.searchParams.get('range'));
-    return HttpResponse.json(buildMockTimeseries(nodeId, range));
+    const node = getMockNode(nodeId);
+    return HttpResponse.json(
+      buildMockTimeseries(
+        nodeId,
+        range,
+        node
+          ? { baseNode: buildMockNodeMetricSummary(node), coreConfigured: isMockNodeConfigured(node) }
+          : undefined,
+      ),
+    );
   }),
 
   // Alerts, Mutes & Webhook
@@ -234,7 +251,7 @@ export const opsHandlers = [
   }),
   http.post('/api/v1/nodes/:id/core/switch', async ({ params, request }) => {
     const body = (await request.json().catch(() => ({}))) as Partial<SwitchNodeCoreRequest>;
-    const target = body.core_type || 'none';
+    const target = normalizeMockCoreType(body.core_type || 'none');
     const switched = switchMockNodeCore(parseId(params.id), target);
     if (!switched) {
       return notFound('node');
@@ -276,13 +293,12 @@ export const opsHandlers = [
       );
     }
     const installedXray = node.installed_cores?.find((c) => c.type === 'xray' && c.available);
-    const currentVersion = (
+    const currentVersion = normalizeMockVersion(
       installedXray?.version ||
-      node.last_xray_version ||
-      (node.core_type === 'xray' ? node.last_core_version : '') ||
-      ''
-    ).replace(/^v/i, '');
-    if (!reinstall && currentVersion && version.replace(/^v/i, '') === currentVersion) {
+        node.last_xray_version ||
+        (node.core_type === 'xray' ? node.last_core_version : ''),
+    );
+    if (!reinstall && currentVersion && normalizeMockVersion(version) === currentVersion) {
       return HttpResponse.json(
         {
           code: 'version_already_installed',

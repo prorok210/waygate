@@ -1,23 +1,24 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildMockNodeConfig, buildMockNodeDetail, buildMockNodeHostInfo } from '../fixturesNodeDetail';
-import { resetMockCoreInstallJobs } from '../handlersOps';
+import { buildMockTimeseries } from '../fixturesOps';
+import { resetMockState } from '../handlers';
 import {
   buildMockMetricsSummary,
+  buildMockNodeMetricSummary,
   createMockNode,
   deleteMockNode,
   getMockNode,
+  isMockNodeConfigured,
   listMockNodes,
   markMockNodeXrayInstalled,
   patchMockNode,
-  resetMockNodeStore,
   switchMockNodeCore,
   updateMockNodeConfig,
 } from '../nodeStore';
 
 describe('MSW nodeStore', () => {
   afterEach(() => {
-    resetMockNodeStore();
-    resetMockCoreInstallJobs();
+    resetMockState();
   });
 
   it('seeds a 4th agent-only node (standby-fi-04) alongside configured nodes', () => {
@@ -108,7 +109,35 @@ describe('MSW nodeStore', () => {
     expect(patched?.host_label_base).toBe('FI Renamed');
 
     expect(deleteMockNode(4)).toBe(true);
+    expect(deleteMockNode(4)).toBe(false);
     expect(getMockNode(4)).toBeUndefined();
     expect(listMockNodes()).toHaveLength(3);
+  });
+
+  it('reconciles enabled and core_type patches and keeps agent-only timeseries zero-user / zero-xray-up', () => {
+    const disabledCreated = createMockNode({
+      name: 'disabled-xray-05',
+      core_type: 'xray',
+      enabled: false,
+    });
+    expect(disabledCreated.core_running).toBe(false);
+    expect(buildMockNodeMetricSummary(disabledCreated).xray_up).toBe(false);
+    expect(listMockNodes(false).map((n) => n.name)).toEqual(['disabled-xray-05']);
+
+    const disabledNode1 = patchMockNode(1, { enabled: false });
+    expect(disabledNode1?.core_running).toBe(false);
+    expect(buildMockNodeMetricSummary(disabledNode1!).xray_up).toBe(false);
+
+    const patchedToHaproxy = patchMockNode(4, { core_type: 'haproxy' });
+    expect(patchedToHaproxy?.core_configured).toBe(true);
+    expect(patchedToHaproxy?.core_running).toBe(true);
+    expect(patchedToHaproxy?.installed_cores?.find((c) => c.type === 'haproxy')?.service_active).toBe(true);
+
+    const standbyAfterReset = createMockNode({ name: 'agent-only-06', core_type: 'none' });
+    const ts = buildMockTimeseries(standbyAfterReset.id, '1h', {
+      baseNode: buildMockNodeMetricSummary(standbyAfterReset),
+      coreConfigured: isMockNodeConfigured(standbyAfterReset),
+    });
+    expect(ts.points.every((p) => p.active_users === 0 && p.xray_up_ratio === 0)).toBe(true);
   });
 });

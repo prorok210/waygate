@@ -1,9 +1,11 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
+import { resetMockState } from '@/app/mocks/handlers';
 
 afterEach(() => {
   cleanup();
+  resetMockState();
 });
 
 if (typeof window !== 'undefined' && typeof window.matchMedia !== 'function') {

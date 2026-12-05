@@ -116,7 +116,6 @@ export function FleetHealthCard({
       {/* Separate pill for External Gateways (not mixed into node donut count) */}
       <Link
         to="/gateways"
-        aria-label={t('overview.drillGateways')}
         onClick={(event) => event.stopPropagation()}
         className="waygate-touch-target flex items-center justify-between gap-2 rounded-full border border-line-hairline bg-elevated px-3 py-1.5 text-[0.75rem] text-fg-secondary transition-[border-color,color] duration-150 ease-out hover:border-accent-signal hover:text-fg"
       >

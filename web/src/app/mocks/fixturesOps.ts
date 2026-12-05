@@ -110,11 +110,23 @@ const RANGE_POINTS: Record<TimeseriesRange, number> = {
   '7d': 28,
 };
 
-export function buildMockTimeseries(nodeId: number, range: TimeseriesRange): MetricsTimeseriesResponse {
+export interface MockTimeseriesOptions {
+  baseNode?: MetricsSummaryResponse['nodes'][number];
+  coreConfigured?: boolean;
+}
+
+export function buildMockTimeseries(
+  nodeId: number,
+  range: TimeseriesRange,
+  options?: MockTimeseriesOptions,
+): MetricsTimeseriesResponse {
   const step = RANGE_STEP_SEC[range];
   const count = RANGE_POINTS[range];
   const baseNode =
-    MOCK_METRICS_SUMMARY.nodes.find((n) => n.node_id === nodeId) ?? MOCK_METRICS_SUMMARY.nodes[0]!;
+    options?.baseNode ??
+    MOCK_METRICS_SUMMARY.nodes.find((n) => n.node_id === nodeId) ??
+    MOCK_METRICS_SUMMARY.nodes[0]!;
+  const coreConfigured = options?.coreConfigured ?? true;
   const phase = nodeId * 1.15;
   const points: MetricPointDTO[] = [];
 
@@ -127,6 +139,14 @@ export function buildMockTimeseries(nodeId: number, range: TimeseriesRange): Met
       0.2,
       Math.min(0.92, baseNode.mem_used_bytes / baseNode.mem_total_bytes + waveAlt * 0.05),
     );
+    const activeUsers =
+      !coreConfigured || !baseNode.enabled
+        ? 0
+        : baseNode.xray_up
+          ? Math.max(1, Math.round(baseNode.active_users + wave * 3))
+          : Math.max(0, Math.round(baseNode.active_users + wave * 2));
+    const xrayUpRatio =
+      !coreConfigured || !baseNode.enabled ? 0 : baseNode.xray_up ? 1 : i < count - 3 ? 1 : 0;
     points.push({
       ts: STORY_NOW_UNIX - offset,
       cpu_pct: cpu,
@@ -134,10 +154,10 @@ export function buildMockTimeseries(nodeId: number, range: TimeseriesRange): Met
       mem_total_bytes: baseNode.mem_total_bytes,
       disk_used_pct: Number((baseNode.disk_used_pct + waveAlt * 0.6).toFixed(1)),
       load1: Number(Math.max(0.1, baseNode.load1 + wave * 0.25).toFixed(2)),
-      net_rx_bps: Math.max(500_000, Math.round(baseNode.net_rx_bps * (1 + wave * 0.22))),
-      net_tx_bps: Math.max(500_000, Math.round(baseNode.net_tx_bps * (1 + waveAlt * 0.18))),
-      active_users: Math.max(1, Math.round(baseNode.active_users + wave * 3)),
-      xray_up_ratio: baseNode.xray_up ? 1 : i < count - 3 ? 1 : 0,
+      net_rx_bps: Math.max(100_000, Math.round(baseNode.net_rx_bps * (1 + wave * 0.22))),
+      net_tx_bps: Math.max(100_000, Math.round(baseNode.net_tx_bps * (1 + waveAlt * 0.18))),
+      active_users: activeUsers,
+      xray_up_ratio: xrayUpRatio,
     });
   }
 

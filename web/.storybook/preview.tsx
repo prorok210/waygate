@@ -13,6 +13,7 @@ import {
   createRouter,
 } from '@tanstack/react-router';
 import addonMsw from 'msw-storybook-addon';
+import { resetMockState } from '@/app/mocks/handlers';
 import { parseStandardSearch, stringifyStandardSearch } from '@/common/router';
 import { ToastProvider } from '@/common/ui';
 import { I18nProvider, type Lang } from '@/i18n';
@@ -51,6 +52,9 @@ export default definePreview({
   },
   initialGlobals: {
     locale: 'en',
+  },
+  beforeEach: () => {
+    resetMockState();
   },
   afterEach: async () => {
     await document.fonts.ready;
