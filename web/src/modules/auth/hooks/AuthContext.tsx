@@ -34,6 +34,14 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 function captureReturnUrl(): string | null {
   if (typeof window === 'undefined') return null;
+  if (import.meta.env.VITE_API_MOCKS === 'on' && import.meta.env.BASE_URL !== '/') {
+    const rawHash = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : '';
+    const hashPath = rawHash.split('?')[0] || '/';
+    if (isAuthPath(hashPath) || rawHash === '' || rawHash === '/') {
+      return null;
+    }
+    return rawHash.startsWith('/') ? rawHash : `/${rawHash}`;
+  }
   const { pathname, search, hash } = window.location;
   if (isAuthPath(pathname)) {
     return null;
