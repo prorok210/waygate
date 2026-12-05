@@ -100,7 +100,7 @@ func parseJoinFlags(args []string, getenv func(string) string, stderr io.Writer)
 	var jf joinFlags
 	fs.StringVar(&jf.serverURL, "server", "", "Control-plane tunnel URL (e.g. tls://tunnel.example.com:9443 or wss://tunnel.example.com/agent/tunnel)")
 	fs.StringVar(&jf.token, "token", "", "One-time join token (prefer --token-file or WAYGATE_JOIN_TOKEN env)")
-	fs.StringVar(&jf.tokenFile, "token-file", "", "Path to regular file containing one-time join token (symlinks refused)")
+	fs.StringVar(&jf.tokenFile, "token-file", "", "Path to regular secret file containing one-time join token (mode <= 0600, symlinks refused)")
 	fs.StringVar(&jf.caSHA256, "ca-sha256", "", "Expected SHA-256 hex fingerprint of waygated internal CA")
 	fs.StringVar(&jf.nodeName, "name", "", "Optional node name (defaults to host name unless fixed by token)")
 	fs.StringVar(&jf.configDir, "config-dir", defaultJoinConfigDir, "Directory for generated agent.json and pki/ (0700)")
@@ -152,7 +152,7 @@ func resolveJoinToken(token, tokenFile string, getenv func(string) string) (stri
 		return "", errors.New("cannot specify both --token and --token-file")
 	}
 	if tokenFile != "" {
-		raw, err := agent.ReadRegularFileNoSymlink(tokenFile, maxJoinTokenFileBytes)
+		raw, err := agent.ReadSecretFileNoSymlink(tokenFile, maxJoinTokenFileBytes)
 		if err != nil {
 			return "", fmt.Errorf("read --token-file: %w", err)
 		}
@@ -182,15 +182,28 @@ func resolveJoinPaths(jf *joinFlags, setFlags map[string]bool) error {
 	if jf.dataDir == "" {
 		return errors.New("--data-dir must not be empty")
 	}
-	jf.configDir = filepath.Clean(jf.configDir)
-	jf.dataDir = filepath.Clean(jf.dataDir)
+	absDataDir, err := filepath.Abs(jf.dataDir)
+	if err != nil {
+		return fmt.Errorf("resolve --data-dir: %w", err)
+	}
+	jf.dataDir = absDataDir
 	// Preserve isolated single-directory behavior when a caller passes only a
 	// custom --data-dir (without explicitly setting --config-dir or --config-out).
 	if !setFlags["config-dir"] && !setFlags["config-out"] && setFlags["data-dir"] && jf.dataDir != defaultJoinDataDir {
 		jf.configDir = jf.dataDir
+	} else {
+		absConfigDir, err := filepath.Abs(jf.configDir)
+		if err != nil {
+			return fmt.Errorf("resolve --config-dir: %w", err)
+		}
+		jf.configDir = absConfigDir
 	}
 	if jf.configOut != "" {
-		jf.configOut = filepath.Clean(jf.configOut)
+		absConfigOut, err := filepath.Abs(jf.configOut)
+		if err != nil {
+			return fmt.Errorf("resolve --config-out: %w", err)
+		}
+		jf.configOut = absConfigOut
 	}
 	return nil
 }

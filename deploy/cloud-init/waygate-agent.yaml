@@ -21,6 +21,7 @@ package_update: true
 packages:
   - ca-certificates
   - curl
+  - sudo
 
 write_files:
   - path: /etc/systemd/system/waygate-agent.service
@@ -144,17 +145,17 @@ runcmd:
         *) echo "unsupported architecture: $ARCH" >&2; exit 1 ;;
       esac
 
-      TMPDIR="$(mktemp -d)"
-      trap 'rm -rf "$TMPDIR"' EXIT
-      curl -fsSL --proto '=https' --tlsv1.2 "${RELEASE_BASE_URL}/waygate-agent-linux-${ARCH}" -o "${TMPDIR}/waygate-agent-linux-${ARCH}"
-      curl -fsSL --proto '=https' --tlsv1.2 "${RELEASE_BASE_URL}/SHA256SUMS" -o "${TMPDIR}/SHA256SUMS"
+      WORKDIR="$(mktemp -d)"
+      trap 'rm -rf "$WORKDIR"' EXIT
+      curl -fsSL --retry 3 --retry-delay 2 --proto '=https' --tlsv1.2 "${RELEASE_BASE_URL}/waygate-agent-linux-${ARCH}" -o "${WORKDIR}/waygate-agent-linux-${ARCH}"
+      curl -fsSL --retry 3 --retry-delay 2 --proto '=https' --tlsv1.2 "${RELEASE_BASE_URL}/SHA256SUMS" -o "${WORKDIR}/SHA256SUMS"
       (
-        cd "$TMPDIR"
+        cd "$WORKDIR"
         grep -E "^[0-9a-f]{64}  waygate-agent-linux-${ARCH}$" SHA256SUMS > SHA256SUMS.target
         test -s SHA256SUMS.target
         sha256sum -c SHA256SUMS.target
       )
-      install -m 0755 -o root -g root "${TMPDIR}/waygate-agent-linux-${ARCH}" /usr/local/bin/waygate-agent
+      install -m 0755 -o root -g root "${WORKDIR}/waygate-agent-linux-${ARCH}" /usr/local/bin/waygate-agent
 
       sudo -u waygate-agent env WAYGATE_JOIN_TOKEN='REPLACE_WITH_JOIN_TOKEN' \
         /usr/local/bin/waygate-agent join \

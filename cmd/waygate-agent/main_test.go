@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/prorok210/waygate/internal/agent"
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/tunnel"
@@ -1229,7 +1230,8 @@ func TestParseJoinFlagsSplitDirsAndTokenFile(t *testing.T) {
 	assert.Equal(t, defaultJoinConfigDir, jfCfgOut.configDir)
 	assert.Equal(t, customCfgOut, jfCfgOut.configOut)
 
-	// 6. --token-file reads token cleanly (stripping surrounding whitespace/newline) and refuses symlinks/conflicts.
+	// 6. --token-file reads token cleanly (stripping surrounding whitespace/newline),
+	// permits 0400/0600 (incl. systemd LoadCredential), and refuses loose perms/symlinks/conflicts.
 	tokenFile := filepath.Join(dir, "join.token")
 	require.NoError(t, os.WriteFile(tokenFile, []byte("  wgj_from_token_file  \n"), 0o600))
 	jfTokenFile, err := parseJoinFlags([]string{
@@ -1239,6 +1241,42 @@ func TestParseJoinFlagsSplitDirsAndTokenFile(t *testing.T) {
 	}, noEnv, &errBuf)
 	require.NoError(t, err)
 	assert.Equal(t, "wgj_from_token_file", jfTokenFile.token)
+
+	// 0400 read-only token file (e.g. systemd LoadCredential) is allowed.
+	roTokenFile := filepath.Join(dir, "ro.token")
+	require.NoError(t, os.WriteFile(roTokenFile, []byte("wgj_ro_token\n"), 0o400))
+	t.Cleanup(func() { _ = os.Chmod(roTokenFile, 0o600) })
+	jfROTokenFile, err := parseJoinFlags([]string{
+		"--server", "tls://tunnel.example.com:9443",
+		"--token-file", roTokenFile,
+		"--ca-sha256", caFP,
+	}, noEnv, &errBuf)
+	require.NoError(t, err)
+	assert.Equal(t, "wgj_ro_token", jfROTokenFile.token)
+
+	// Group/world-readable --token-file (0640, 0644) fails closed with ErrInsecurePermissions.
+	for _, perm := range []os.FileMode{0o640, 0o644} {
+		looseTokenFile := filepath.Join(dir, "loose.token")
+		require.NoError(t, os.WriteFile(looseTokenFile, []byte("wgj_loose_token\n"), 0o600))
+		require.NoError(t, os.Chmod(looseTokenFile, perm))
+		_, err = parseJoinFlags([]string{
+			"--server", "tls://tunnel.example.com:9443",
+			"--token-file", looseTokenFile,
+			"--ca-sha256", caFP,
+		}, noEnv, &errBuf)
+		require.ErrorIs(t, err, agent.ErrInsecurePermissions)
+	}
+
+	// Relative --data-dir / --config-dir / --config-out are normalized to absolute paths.
+	jfRel, err := parseJoinFlags([]string{
+		"--server", "tls://tunnel.example.com:9443",
+		"--token", "wgj_cli_token",
+		"--ca-sha256", caFP,
+		"--data-dir", filepath.Join(".", "rel-agent-data"),
+	}, noEnv, &errBuf)
+	require.NoError(t, err)
+	assert.True(t, filepath.IsAbs(jfRel.dataDir), "relative --data-dir must resolve to absolute path")
+	assert.Equal(t, jfRel.dataDir, jfRel.configDir)
 
 	// Symlink --token-file fails closed.
 	symTokenFile := filepath.Join(dir, "sym.token")

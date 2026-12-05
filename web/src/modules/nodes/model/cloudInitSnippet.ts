@@ -10,12 +10,16 @@ export interface CloudInitJoinInput {
 
 export const DEFAULT_AGENT_RELEASE_BASE_URL = 'https://github.com/prorok210/waygate/releases/latest/download';
 
+function sanitizeSingleLine(value: string): string {
+  return value.replace(/[\r\n\0\u0085\u2028\u2029]+/g, ' ').trim();
+}
+
 /**
- * Strips CR/LF control characters and wraps a value in POSIX single quotes so
- * it cannot break YAML block indentation or inject shell commands/expansions.
+ * Strips CR/LF/NUL and Unicode line separators and wraps a value in POSIX single
+ * quotes so it cannot break YAML block indentation or inject shell commands/expansions.
  */
 export function shellSingleQuote(value: string): string {
-  const singleLine = value.replace(/[\r\n\0]+/g, ' ').trim();
+  const singleLine = sanitizeSingleLine(value);
   return `'${singleLine.replace(/'/g, "'\\''")}'`;
 }
 
@@ -24,7 +28,7 @@ export function buildCloudInitSnippet(input: CloudInitJoinInput): string {
   const serverArg = shellSingleQuote(input.serverUrl);
   const tokenArg = shellSingleQuote(input.token);
   const caShaArg = shellSingleQuote(input.caSha256);
-  const trimmedName = (input.nodeName ?? '').replace(/[\r\n\0]+/g, '').trim();
+  const trimmedName = sanitizeSingleLine(input.nodeName ?? '');
 
   const joinLines = [
     `      sudo -u waygate-agent env WAYGATE_JOIN_TOKEN=${tokenArg} \\`,
@@ -44,6 +48,7 @@ export function buildCloudInitSnippet(input: CloudInitJoinInput): string {
     'packages:',
     '  - ca-certificates',
     '  - curl',
+    '  - sudo',
     '',
     'write_files:',
     '  - path: /etc/systemd/system/waygate-agent.service',
@@ -167,17 +172,17 @@ export function buildCloudInitSnippet(input: CloudInitJoinInput): string {
     '        *) echo "unsupported architecture: $ARCH" >&2; exit 1 ;;',
     '      esac',
     '',
-    '      TMPDIR="$(mktemp -d)"',
-    '      trap \'rm -rf "$TMPDIR"\' EXIT',
-    '      curl -fsSL --proto \'=https\' --tlsv1.2 "${RELEASE_BASE_URL}/waygate-agent-linux-${ARCH}" -o "${TMPDIR}/waygate-agent-linux-${ARCH}"',
-    '      curl -fsSL --proto \'=https\' --tlsv1.2 "${RELEASE_BASE_URL}/SHA256SUMS" -o "${TMPDIR}/SHA256SUMS"',
+    '      WORKDIR="$(mktemp -d)"',
+    '      trap \'rm -rf "$WORKDIR"\' EXIT',
+    '      curl -fsSL --retry 3 --retry-delay 2 --proto \'=https\' --tlsv1.2 "${RELEASE_BASE_URL}/waygate-agent-linux-${ARCH}" -o "${WORKDIR}/waygate-agent-linux-${ARCH}"',
+    '      curl -fsSL --retry 3 --retry-delay 2 --proto \'=https\' --tlsv1.2 "${RELEASE_BASE_URL}/SHA256SUMS" -o "${WORKDIR}/SHA256SUMS"',
     '      (',
-    '        cd "$TMPDIR"',
+    '        cd "$WORKDIR"',
     '        grep -E "^[0-9a-f]{64}  waygate-agent-linux-${ARCH}$" SHA256SUMS > SHA256SUMS.target',
     '        test -s SHA256SUMS.target',
     '        sha256sum -c SHA256SUMS.target',
     '      )',
-    '      install -m 0755 -o root -g root "${TMPDIR}/waygate-agent-linux-${ARCH}" /usr/local/bin/waygate-agent',
+    '      install -m 0755 -o root -g root "${WORKDIR}/waygate-agent-linux-${ARCH}" /usr/local/bin/waygate-agent',
     '',
     ...joinLines,
     '',

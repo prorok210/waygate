@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { CreateNodeJoinTokenResponse, NodeConnectionMode } from '@/api/types';
 import { ApiError } from '@/api/client';
@@ -33,6 +33,7 @@ export function useReverseJoinToken({ open }: UseReverseJoinTokenOptions) {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const copyRequestIdRef = useRef(0);
 
   const tokensQuery = useQuery({
     ...nodesQueries.joinTokens(),
@@ -84,6 +85,7 @@ export function useReverseJoinToken({ open }: UseReverseJoinTokenOptions) {
       },
       {
         onSuccess: (res) => {
+          copyRequestIdRef.current += 1;
           setNowMs(Date.now());
           setGenerated(res);
           setCopied(false);
@@ -107,6 +109,7 @@ export function useReverseJoinToken({ open }: UseReverseJoinTokenOptions) {
     setError(null);
     revokeMutation.mutate(generated.id, {
       onSuccess: () => {
+        copyRequestIdRef.current += 1;
         setGenerated(null);
         setCopied(false);
         void queryClient.invalidateQueries({ queryKey: nodesKeys.joinTokens() });
@@ -118,6 +121,7 @@ export function useReverseJoinToken({ open }: UseReverseJoinTokenOptions) {
   };
 
   const setOutputFormat = (next: JoinOutputFormat) => {
+    copyRequestIdRef.current += 1;
     setOutputFormatState(next);
     setCopied(false);
     setError(null);
@@ -135,6 +139,7 @@ export function useReverseJoinToken({ open }: UseReverseJoinTokenOptions) {
           })
         : generated.join_command;
     if (!textToCopy) return;
+    const reqId = ++copyRequestIdRef.current;
     if (typeof navigator === 'undefined' || typeof navigator.clipboard?.writeText !== 'function') {
       setCopied(false);
       setError(t('nodes.addDrawer.reverseCopyError'));
@@ -142,10 +147,12 @@ export function useReverseJoinToken({ open }: UseReverseJoinTokenOptions) {
     }
     void navigator.clipboard.writeText(textToCopy).then(
       () => {
+        if (copyRequestIdRef.current !== reqId) return;
         setError(null);
         setCopied(true);
       },
       () => {
+        if (copyRequestIdRef.current !== reqId) return;
         setCopied(false);
         setError(t('nodes.addDrawer.reverseCopyError'));
       },
@@ -153,6 +160,7 @@ export function useReverseJoinToken({ open }: UseReverseJoinTokenOptions) {
   };
 
   const reset = () => {
+    copyRequestIdRef.current += 1;
     setSelectedMode(null);
     setOutputFormatState('cli');
     setNodeName('');

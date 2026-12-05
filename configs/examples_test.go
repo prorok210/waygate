@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"reflect"
@@ -425,7 +426,7 @@ func TestCloudInitTemplate(t *testing.T) {
 	assert.Contains(t, raw, "REPLACE_WITH_64_HEX_CA_SHA256")
 	assert.NotContains(t, raw, "wgj_", "cloud-init template must not embed real-looking join tokens")
 
-	urlRe := regexp.MustCompile(`https?://[A-Za-z0-9._:/-]+`)
+	urlRe := regexp.MustCompile(`(?:https?|tls|wss)://[A-Za-z0-9._:/-]+`)
 	for _, u := range urlRe.FindAllString(raw, -1) {
 		assert.Truef(
 			t,
@@ -480,7 +481,11 @@ func TestCloudInitTemplate(t *testing.T) {
 		assert.Contains(t, polkit, verb)
 	}
 
-	// 3. Verify runcmd hardening, directory permissions, SHA256SUMS check, and non-root join.
+	// 3. Verify packages, runcmd hardening, directory permissions, SHA256SUMS check, bash syntax, and non-root join.
+	assert.Contains(t, raw, "  - ca-certificates\n")
+	assert.Contains(t, raw, "  - curl\n")
+	assert.Contains(t, raw, "  - sudo\n")
+
 	runcmd := extractCloudInitRunCmdScript(t, raw)
 	assert.Contains(t, runcmd, "groupadd --system xray")
 	assert.Contains(t, runcmd, "groupadd --system waygate-agent")
@@ -490,6 +495,8 @@ func TestCloudInitTemplate(t *testing.T) {
 	assert.Contains(t, runcmd, "install -d -m 0750 -o waygate-agent -g xray /var/lib/waygate-agent /etc/xray")
 	assert.Contains(t, runcmd, "amd64")
 	assert.Contains(t, runcmd, "arm64")
+	assert.Contains(t, runcmd, "WORKDIR=\"$(mktemp -d)\"")
+	assert.NotContains(t, runcmd, "TMPDIR=", "cloud-init runcmd must not clobber POSIX TMPDIR")
 	assert.Contains(t, runcmd, "SHA256SUMS")
 	assert.Contains(t, runcmd, "sha256sum -c")
 	assert.Contains(t, runcmd, "sudo -u waygate-agent env WAYGATE_JOIN_TOKEN=")
@@ -499,6 +506,13 @@ func TestCloudInitTemplate(t *testing.T) {
 	assert.NotContains(t, runcmd, "--token ", "cloud-init must pass join token via WAYGATE_JOIN_TOKEN env, never --token CLI arg")
 	assert.NotContains(t, runcmd, "--token=", "cloud-init must pass join token via WAYGATE_JOIN_TOKEN env, never --token CLI arg")
 	assert.Contains(t, runcmd, "systemctl enable --now waygate-agent")
+
+	if bashPath, lookErr := exec.LookPath("bash"); lookErr == nil {
+		cmd := exec.CommandContext(t.Context(), bashPath, "-n")
+		cmd.Stdin = strings.NewReader(runcmd)
+		out, bashErr := cmd.CombinedOutput()
+		require.NoErrorf(t, bashErr, "cloud-init runcmd bash -n failed: %s", string(out))
+	}
 }
 
 func parseCloudInitWriteFiles(t *testing.T, raw string) map[string]cloudInitWriteFile {

@@ -142,6 +142,63 @@ describe('Reverse tunnel UI & onboarding', () => {
     }
   });
 
+  it('ignores stale clipboard resolution when switching from CLI to Cloud-Init mid-copy', async () => {
+    const user = userEvent.setup();
+    const caSha = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+    vi.spyOn(nodesApi, 'listJoinTokens').mockResolvedValue({
+      items: [],
+      total: 0,
+      tunnel_enabled: true,
+      server_url: 'tls://tunnel.example.com:9443',
+      ca_sha256: caSha,
+    });
+    vi.spyOn(nodesApi, 'createJoinToken').mockResolvedValue({
+      id: 101,
+      token: 'wgj_stale_copy_test',
+      node_name: 'edge-race-01',
+      server_url: 'tls://tunnel.example.com:9443',
+      ca_sha256: caSha,
+      join_command: `waygate-agent join --server tls://tunnel.example.com:9443 --token wgj_stale_copy_test --ca-sha256 ${caSha}`,
+      tunnel_enabled: true,
+      expires_at: new Date(Date.now() + 15 * 60_000).toISOString(),
+      created_at: new Date().toISOString(),
+    });
+
+    let resolveCopy!: () => void;
+    const writeText = vi.fn().mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveCopy = resolve;
+        }),
+    );
+    const origClipboard = navigator.clipboard;
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    try {
+      const { wrapper } = renderWithProviders(<AddNodeDrawer open onOpenChange={() => {}} />);
+      render(wrapper);
+
+      await screen.findByTestId('reverse-tunnel-join-section');
+      await user.click(screen.getByTestId('generate-join-command-btn'));
+      await screen.findByTestId('reverse-join-command-box');
+
+      // Start CLI copy (remains pending), then switch to Cloud-Init before it resolves.
+      await user.click(screen.getByTestId('copy-join-command-btn'));
+      await user.click(screen.getByRole('radio', { name: 'Cloud-Init' }));
+      expect(screen.getByTestId('copy-join-command-btn')).toHaveTextContent('Copy cloud-init');
+
+      resolveCopy();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(screen.getByTestId('copy-join-command-btn')).toHaveTextContent('Copy cloud-init');
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: origClipboard });
+    }
+  });
+
   it('computes agent status and renders NodeConnectionBadge for reverse connected/disconnected and direct nodes', () => {
     const connectedRev = makeNode({
       id: 10,
