@@ -158,30 +158,30 @@ export function TelemetryChart({
 
   const activeIndex = useMemo(() => {
     const n = sourcePoints.length;
-    if (n === 0 || !stats) return null;
+    if (n === 0) return null;
     if (scrubIndex !== null && scrubIndex >= 0 && scrubIndex < n) {
       return scrubIndex;
     }
-    return stats.peakIndex;
+    return stats ? stats.peakIndex : n - 1;
   }, [scrubIndex, sourcePoints.length, stats]);
 
   const activePoint = useMemo<ActiveTelemetryPoint | null>(() => {
-    if (activeIndex === null || !stats) return null;
+    if (activeIndex === null) return null;
     const pt = sourcePoints[activeIndex];
     if (!pt) return null;
     const primaryVal = finiteOrNull(pt.primary);
     const secVal = finiteOrNull(pt.secondary);
-    if (primaryVal === null && (!effectiveShowSecondary || secVal === null)) return null;
-    const rawTotal = finiteOrNull(pt.total);
+    const inGap = primaryVal === null && (!effectiveShowSecondary || secVal === null);
+    const rawTotal = inGap ? null : finiteOrNull(pt.total);
     const total = rawTotal !== null && rawTotal > 0 ? rawTotal : null;
     return {
       ts: pt.ts,
       val: primaryVal,
       secVal,
       total,
-      delta: primaryVal !== null ? primaryVal - windowAvg : null,
-      isPeak: activeIndex === stats.peakIndex,
-      inGap: false,
+      delta: !inGap && primaryVal !== null && stats ? primaryVal - windowAvg : null,
+      isPeak: !inGap && stats !== null && activeIndex === stats.peakIndex,
+      inGap,
     };
   }, [activeIndex, effectiveShowSecondary, sourcePoints, stats, windowAvg]);
 

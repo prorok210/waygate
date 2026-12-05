@@ -251,6 +251,10 @@ describe('TelemetryChart & telemetryMath', () => {
     fireEvent.keyDown(screen.getByRole('img'), { key: 'Home' });
     fireEvent.keyDown(screen.getByRole('img'), { key: 'ArrowRight' });
     expect(screen.getByTestId('telemetry-chart-tooltip')).toHaveTextContent('25.0');
+
+    // Hiding the TX series keeps the anchored readout mounted with No sample rather than collapsing it
+    fireEvent.click(screen.getByRole('button', { name: 'TX' }));
+    expect(screen.getByTestId('telemetry-chart-tooltip')).toHaveTextContent('No sample');
   });
 
   it('computes honest stats and formats timestamps per range', () => {
