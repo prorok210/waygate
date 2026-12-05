@@ -29,7 +29,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
 FROM gcr.io/distroless/static-debian12:nonroot
 LABEL org.opencontainers.image.source="https://github.com/prorok210/waygate"
 LABEL org.opencontainers.image.description="Waygate control plane (waygated) for managing VPN and proxy infrastructure"
-LABEL org.opencontainers.image.licenses="MIT"
+LABEL org.opencontainers.image.licenses="MPL-2.0"
 COPY --from=go-builder /out/waygated /usr/local/bin/waygated
 EXPOSE 8090 8091
 ENTRYPOINT ["/usr/local/bin/waygated"]

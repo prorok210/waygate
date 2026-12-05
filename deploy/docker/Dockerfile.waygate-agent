@@ -19,7 +19,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
 FROM gcr.io/distroless/static-debian12:nonroot
 LABEL org.opencontainers.image.source="https://github.com/prorok210/waygate"
 LABEL org.opencontainers.image.description="Waygate node agent (waygate-agent) for managing VPN and proxy infrastructure"
-LABEL org.opencontainers.image.licenses="MIT"
+LABEL org.opencontainers.image.licenses="MPL-2.0"
 COPY --from=go-builder /out/waygate-agent /usr/local/bin/waygate-agent
 EXPOSE 9223
 ENTRYPOINT ["/usr/local/bin/waygate-agent"]

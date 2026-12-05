@@ -17,7 +17,7 @@
 [![OpenAPI 3.0.3](https://img.shields.io/badge/OpenAPI-3.0.3-6BA539?logo=openapiinitiative&logoColor=white)](docs/openapi.yaml)
 ![Web UI React + TypeScript](https://img.shields.io/badge/Web%20UI-React%20%2B%20TypeScript-3178C6?logo=typescript&logoColor=white)
 ![gitleaks](https://img.shields.io/badge/gitleaks-enabled-1f6feb)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: MPL-2.0](https://img.shields.io/badge/License-MPL__2.0-brightgreen.svg)](LICENSE)
 
 </div>
 
@@ -254,4 +254,4 @@ make clean                         # remove build outputs, verification caches, 
 
 ## License
 
-Licensed under the [MIT License](LICENSE).
+Licensed under the [Mozilla Public License 2.0 (MPL-2.0)](LICENSE).

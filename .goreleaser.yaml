@@ -73,7 +73,7 @@ nfpms:
     homepage: https://github.com/prorok210/waygate
     maintainer: Waygate Maintainers
     description: Self-hosted control plane for managing VPN and proxy infrastructure
-    license: MIT
+    license: MPL-2.0
     formats:
       - deb
       - rpm
@@ -93,7 +93,7 @@ nfpms:
     homepage: https://github.com/prorok210/waygate
     maintainer: Waygate Maintainers
     description: Lightweight node agent for Waygate VPN and proxy infrastructure
-    license: MIT
+    license: MPL-2.0
     formats:
       - deb
       - rpm
