@@ -26,8 +26,10 @@ export interface FleetAggregates {
   enabledCount: number;
   disabledCount: number;
   onlineCount: number;
+  degradedCount: number;
+  unreachableCount: number;
+  pendingCount: number;
   needsAttentionCount: number;
-  inSyncCount: number;
   xrayTotal: number;
   xrayUp: number;
   haproxyTotal: number;
@@ -162,8 +164,10 @@ export function computeFleetAggregates(rows: readonly FleetNodeStatus[]): FleetA
   let enabledCount = 0;
   let disabledCount = 0;
   let onlineCount = 0;
+  let degradedCount = 0;
+  let unreachableCount = 0;
+  let pendingCount = 0;
   let needsAttentionCount = 0;
-  let inSyncCount = 0;
   let xrayTotal = 0;
   let xrayUp = 0;
   let haproxyTotal = 0;
@@ -191,10 +195,16 @@ export function computeFleetAggregates(rows: readonly FleetNodeStatus[]): FleetA
       disabledCount += 1;
     } else {
       enabledCount += 1;
-      if (row.isHealthyOnline) {
+      if (row.healthState === 'up') {
         onlineCount += 1;
-        inSyncCount += 1;
+      } else if (row.healthState === 'degraded') {
+        degradedCount += 1;
+      } else if (row.healthState === 'unreachable') {
+        unreachableCount += 1;
+      } else if (row.healthState === 'pending') {
+        pendingCount += 1;
       }
+
       if (row.needsAttention) {
         needsAttentionCount += 1;
         attentionNodeNames.push(row.node.name);
@@ -215,8 +225,10 @@ export function computeFleetAggregates(rows: readonly FleetNodeStatus[]): FleetA
     enabledCount,
     disabledCount,
     onlineCount,
+    degradedCount,
+    unreachableCount,
+    pendingCount,
     needsAttentionCount,
-    inSyncCount,
     xrayTotal,
     xrayUp,
     haproxyTotal,
@@ -229,27 +241,4 @@ export function computeFleetAggregates(rows: readonly FleetNodeStatus[]): FleetA
     totalThroughput: formatBitsPerSec((totalRxBps + totalTxBps) * 8),
     attentionNodeNames,
   };
-}
-
-export function pickDefaultNodeId(
-  nodes: readonly NodeWithOptionalApplyError[],
-  metricsById: ReadonlyMap<number, NodeMetricSummaryDTO>,
-): number | null {
-  if (nodes.length === 0) return null;
-
-  const statuses = nodes.map((n) => evaluateFleetNodeStatus(n, metricsById.get(n.id)));
-
-  const healthyEnabledXray = statuses.find((s) => s.isHealthyOnline && s.coreType === 'xray');
-  if (healthyEnabledXray) return healthyEnabledXray.node.id;
-
-  const healthyEnabled = statuses.find((s) => s.isHealthyOnline);
-  if (healthyEnabled) return healthyEnabled.node.id;
-
-  const enabledXray = statuses.find((s) => s.node.enabled && s.coreType === 'xray');
-  if (enabledXray) return enabledXray.node.id;
-
-  const anyEnabled = statuses.find((s) => s.node.enabled);
-  if (anyEnabled) return anyEnabled.node.id;
-
-  return nodes[0]?.id ?? null;
 }

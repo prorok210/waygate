@@ -1,13 +1,11 @@
 import { useNavigate } from '@tanstack/react-router';
 import { formatUtcTime } from '@/common/format';
 import {
-  Button,
   ConfirmDialog,
   EmptyState,
   InlineAlertBanner,
   NavNodes,
   Plus,
-  Probe,
   Skeleton,
   SubHeaderStrip,
 } from '@/common/ui';
@@ -34,6 +32,10 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
   const handleAddNode = () =>
     onAddNode ? onAddNode() : void navigate({ to: '/nodes', search: { action: 'new' } });
 
+  const failingGatewaysCount = state.gateways.filter(
+    (gateway) => gateway.last_probe_at !== null && !gateway.last_probe_ok,
+  ).length;
+
   return (
     <div className="flex flex-col gap-5">
       <SubHeaderStrip
@@ -42,23 +44,6 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
           time: formatUtcTime(state.freshTs, true),
           sse: state.sseStatusLabel,
         })}
-        actions={
-          <>
-            <Button
-              variant="secondary"
-              size="sm"
-              loading={state.runningIpChecks}
-              leftIcon={<Probe size={14} />}
-              onClick={state.runIpChecks}
-            >
-              {t('overview.runIpChecks')}
-            </Button>
-
-            <Button variant="primary" size="sm" leftIcon={<Plus size={14} />} onClick={handleAddNode}>
-              {t('overview.addNode')}
-            </Button>
-          </>
-        }
       />
 
       {state.overviewError ? (
@@ -99,13 +84,13 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
             traffic={state.trafficSummary}
             subscriptions={state.subCounts}
             alerts={state.alertSummary}
-            selectedNodeId={state.effectiveNodeId}
           />
 
           {state.nodes.length === 0 ? (
             <EmptyState
               className="col-span-1 md:col-span-8 xl:col-span-12"
               icon={<NavNodes size={20} />}
+              headingLevel="h2"
               title={t('overview.emptyClusterTitle')}
               description={t('overview.emptyClusterDesc')}
               primaryAction={{
@@ -141,6 +126,7 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
             className="col-span-1 md:col-span-4 xl:col-span-4"
             aggregates={state.fleetAggregates}
             gatewaysCount={state.gateways.length}
+            failingGatewaysCount={failingGatewaysCount}
             unmutedFiringAlerts={state.alertSummary.unmutedFiringCount}
           />
 

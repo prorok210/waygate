@@ -18,6 +18,7 @@ export interface RingGaugeProps {
   slices: RingGaugeSlice[];
   size?: number;
   strokeWidth?: number;
+  onSliceClick?: (slice: RingGaugeSlice) => void;
   className?: string;
 }
 
@@ -76,6 +77,7 @@ export function RingGauge({
   slices,
   size = 128,
   strokeWidth = 15,
+  onSliceClick,
   className,
 }: RingGaugeProps) {
   const [hoveredId, setHoveredId] = useState<string | null>(null);
@@ -165,12 +167,14 @@ export function RingGauge({
             <li key={slice.id}>
               <button
                 type="button"
+                onClick={onSliceClick ? () => onSliceClick(slice) : undefined}
                 onMouseEnter={() => setHoveredId(slice.id)}
                 onMouseLeave={() => setHoveredId(null)}
                 onFocus={() => setHoveredId(slice.id)}
                 onBlur={() => setHoveredId(null)}
                 className={cn(
                   'waygate-touch-target flex w-full items-center justify-between gap-2 rounded-sm px-2 py-1 text-left transition-[background-color] duration-150 ease-out',
+                  onSliceClick && 'cursor-pointer',
                   isHighlighted ? 'bg-white/6' : 'hover:bg-white/4',
                 )}
               >

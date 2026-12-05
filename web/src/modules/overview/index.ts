@@ -7,7 +7,6 @@ export {
   evaluateFleetNodeStatus,
   getNodeCoreType,
   getNodeEffectiveError,
-  pickDefaultNodeId,
 } from './model/fleetStatus';
 export type {
   FleetAggregates,

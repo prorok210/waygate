@@ -21,16 +21,9 @@ export interface OverviewKpiGridProps {
     warning: number;
     resolvedCount: number;
   };
-  selectedNodeId: number | null;
 }
 
-export function OverviewKpiGrid({
-  aggregates,
-  traffic,
-  subscriptions,
-  alerts,
-  selectedNodeId,
-}: OverviewKpiGridProps) {
+export function OverviewKpiGrid({ aggregates, traffic, subscriptions, alerts }: OverviewKpiGridProps) {
   const { t } = useI18n();
 
   const activeSubPct =
@@ -43,29 +36,17 @@ export function OverviewKpiGrid({
       : 0;
 
   const nodesDelta =
-    aggregates.needsAttentionCount > 0
-      ? {
-          label: t('overview.kpiAttentionCount', { count: aggregates.needsAttentionCount }),
-          tone: 'crit' as const,
-        }
-      : aggregates.enabledCount === 0
-        ? { label: t('overview.kpiZeroNodes'), tone: 'muted' as const }
-        : { label: t('overview.kpiAllHealthy'), tone: 'ok' as const };
-
-  const trafficDelta =
-    traffic.quotaPct !== null
-      ? {
-          label: t('overview.kpiQuotaPct', { pct: traffic.quotaPct }),
+    aggregates.enabledCount === 0
+      ? { label: t('overview.kpiZeroNodes'), tone: 'muted' as const }
+      : {
+          label: t('overview.kpiOnlinePct', { pct: onlineNodePct }),
           tone:
-            traffic.quotaPct >= 90
-              ? ('crit' as const)
-              : traffic.quotaPct >= 75
+            onlineNodePct === 100
+              ? ('ok' as const)
+              : onlineNodePct > 0
                 ? ('warn' as const)
-                : ('ok' as const),
-        }
-      : traffic.totalCount > 0
-        ? { label: t('overview.kpiUnlimited'), tone: 'muted' as const }
-        : { label: t('overview.kpiZeroTotal'), tone: 'muted' as const };
+                : ('crit' as const),
+        };
 
   const alertsDelta =
     alerts.unmutedFiringCount > 0
@@ -108,14 +89,8 @@ export function OverviewKpiGrid({
         delta={nodesDelta}
         breakdownRows={[
           {
-            label: t('overview.kpiHealthy'),
-            value: `${aggregates.onlineCount}`,
-            tone: aggregates.onlineCount > 0 ? 'ok' : 'default',
-          },
-          {
-            label: t('overview.kpiNeedsAttention'),
-            value: `${aggregates.needsAttentionCount}`,
-            tone: aggregates.needsAttentionCount > 0 ? 'crit' : 'default',
+            label: t('overview.kpiRegisteredNodes'),
+            value: `${aggregates.totalNodes}`,
           },
           {
             label: t('overview.kpiDisabled'),
@@ -154,7 +129,7 @@ export function OverviewKpiGrid({
             value: `${aggregates.reportingNodesCount} / ${aggregates.enabledCount}`,
           },
         ]}
-        to={selectedNodeId !== null ? `/nodes/${selectedNodeId}?tab=overview` : '/nodes'}
+        to="/nodes"
       />
 
       <KPICard
@@ -163,29 +138,14 @@ export function OverviewKpiGrid({
         valueInteger={traffic.usedValue}
         valueSuffix={traffic.usedUnit}
         dot={{ tone: 'ok', live: traffic.totalCount > 0 }}
-        meter={
-          traffic.quotaPct !== null
-            ? {
-                percent: traffic.quotaPct,
-                tone: 'ok',
-                live: traffic.totalCount > 0,
-                autoEscalate: true,
-              }
-            : undefined
-        }
-        delta={trafficDelta}
         breakdownRows={[
           {
             label: t('overview.kpiActiveTraffic'),
             value: traffic.activeUsedFormatted,
           },
           {
-            label: t('overview.kpiQuotaPool'),
-            value: traffic.totalLimitFormatted ?? t('overview.kpiUnlimited'),
-          },
-          {
-            label: t('overview.kpiUnlimitedSubs'),
-            value: `${traffic.unlimitedCount}`,
+            label: t('overview.kpiInactiveTraffic'),
+            value: traffic.inactiveUsedFormatted,
           },
         ]}
         to="/subscriptions"
