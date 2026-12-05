@@ -472,6 +472,11 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(page.getByText('Total Traffic', { exact: true })).toBeVisible();
       await expect(page.getByText('Active Subscriptions', { exact: true })).toBeVisible();
       await expect(page.getByText('Alerts & Attention', { exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Run IP Checks', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Add Node', exact: true })).toHaveCount(0);
+      await expect(
+        page.getByTestId('overview-kpi-grid').locator('a', { hasText: 'Cluster Throughput' }),
+      ).toHaveAttribute('href', '/nodes');
       await expect(
         page.getByRole('region', { name: 'Live Fleet Health' }).getByText('mock-node-1'),
       ).toBeVisible();
@@ -554,7 +559,9 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.goto(`${harness.baseURL}/`);
       const fleetRow = page.getByTestId(`fleet-node-row-${seeded.node.id}`);
       await expect(fleetRow).toBeVisible();
-      await expect(page.getByTestId('ring-slice-xray')).toBeVisible();
+      await expect(page.getByTestId('ring-slice-in_sync')).toBeVisible();
+      await expect(page.getByTestId('ring-slice-xray')).toHaveCount(0);
+      await expect(page.getByTestId('ring-slice-haproxy')).toHaveCount(0);
 
       await fleetRow.getByRole('button', { name: `Sync ${seeded.node.name}` }).click();
       await expect(page.getByText('Node synced')).toBeVisible();

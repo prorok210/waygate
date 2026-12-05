@@ -17,6 +17,7 @@ import type {
 import { ToastProvider } from '@/common/ui';
 import { I18nProvider } from '@/i18n';
 import { SSEProvider } from '@/modules/live';
+import { FleetHealthCard, OverviewKpiGrid } from '@/modules/overview';
 import { OverviewPage } from '@/pages/OverviewPage';
 import { TestMemoryRouter } from '@/test/TestMemoryRouter';
 import { selectRadixOption } from '@/test/testUtils';
@@ -460,13 +461,18 @@ describe('OverviewPage (S03)', () => {
     renderOverview({ onAddNode });
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'No nodes registered yet' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: 'No nodes registered yet' })).toBeInTheDocument();
     });
     expect(screen.queryByRole('button', { name: /Filters/i })).not.toBeInTheDocument();
     expect(screen.getByText('No telemetry points recorded for this window')).toBeInTheDocument();
     expect(screen.getByText('All clear · No alerts firing')).toBeInTheDocument();
 
     expect(screen.queryByRole('button', { name: /\+ Add Node/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Run IP Checks/i })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Add Node' })).toHaveLength(1);
+    const fleetHealthEmpty = screen.getByRole('region', { name: 'Fleet Distribution' });
+    expect(within(fleetHealthEmpty).queryByRole('img')).not.toBeInTheDocument();
+    expect(within(fleetHealthEmpty).getByText('0 separate')).toBeInTheDocument();
     const emptyCard = screen
       .getByRole('heading', { name: 'No nodes registered yet' })
       .closest('.waygate-card');
@@ -519,11 +525,35 @@ describe('OverviewPage (S03)', () => {
     // C1: "All monitored services operating normally" is suppressed
     expect(screen.queryByText('All monitored services operating normally')).not.toBeInTheDocument();
 
-    // Fleet Distribution donut counts managed nodes ONLY (3 Nodes, NOT 4) with separate External Gateways pill
+    // Header must not render Run IP Checks or Add Node buttons when nodes exist
+    expect(screen.queryByRole('button', { name: /Run IP Checks/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Add Node/i })).not.toBeInTheDocument();
+
+    // Fleet Distribution shows health/sync distribution (non-zero only, zero core breakdown) with External Gateways at bottom
     const fleetHealth = screen.getByRole('region', { name: 'Fleet Distribution' });
-    expect(within(fleetHealth).getByRole('img', { name: /^3 Nodes:/ })).toBeInTheDocument();
-    expect(within(fleetHealth).getByText('External Gateways')).toBeInTheDocument();
+    const fleetDonut = within(fleetHealth).getByRole('img', { name: /^3 Nodes: In Sync 2, Degraded 1$/ });
+    expect(fleetDonut).toBeInTheDocument();
+    expect(within(fleetHealth).queryByText(/Xray/i)).not.toBeInTheDocument();
+    expect(within(fleetHealth).queryByText(/HAProxy/i)).not.toBeInTheDocument();
+    expect(within(fleetHealth).queryByText('Unreachable')).not.toBeInTheDocument();
+    expect(within(fleetHealth).queryByText('Pending Poll')).not.toBeInTheDocument();
+    expect(within(fleetHealth).queryByText('Disabled')).not.toBeInTheDocument();
+    const gatewaysLink = within(fleetHealth).getByRole('link', { name: /External Gateways/i });
+    expect(gatewaysLink).toBeInTheDocument();
     expect(within(fleetHealth).getByText('1 separate')).toBeInTheDocument();
+    expect(fleetDonut.compareDocumentPosition(gatewaysLink) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // Active Nodes is a concise KPI without duplicating Fleet Distribution counts or health breakdown
+    const activeNodesCard = screen.getByText('Active Nodes').closest('a') as HTMLElement;
+    expect(activeNodesCard).toHaveAttribute('href', '/nodes');
+    expect(within(activeNodesCard).getByText('67% online')).toBeInTheDocument();
+    expect(within(activeNodesCard).queryByText('Total Nodes')).not.toBeInTheDocument();
+    expect(within(activeNodesCard).queryByText('Disabled')).not.toBeInTheDocument();
+    expect(within(activeNodesCard).queryByText('Needs Attention')).not.toBeInTheDocument();
+
+    // Cluster Throughput links to /nodes (never a fallback first node)
+    const throughputCard = screen.getByText('Cluster Throughput').closest('a') as HTMLElement;
+    expect(throughputCard).toHaveAttribute('href', '/nodes');
 
     // C2: TelemetryChart uses honest Window avg and is decoupled from top KPI cards (no IN CHART badge)
     expect(screen.queryByText('IN CHART')).not.toBeInTheDocument();
@@ -581,6 +611,7 @@ describe('OverviewPage (S03)', () => {
       'href',
       '/nodes/1?tab=overview',
     );
+    expect(screen.getByText('Cluster Throughput').closest('a')).toHaveAttribute('href', '/nodes');
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith(
         '/api/v1/metrics/timeseries?node_id=1&range=24h',
@@ -889,9 +920,14 @@ describe('OverviewPage (S03)', () => {
     expect(trafficCard).toHaveAttribute('href', '/subscriptions');
     expect(within(trafficCard).getByText('82.5')).toBeInTheDocument();
     expect(within(trafficCard).getByText('GiB')).toBeInTheDocument();
-    expect(within(trafficCard).getByText('55% quota')).toBeInTheDocument();
+    expect(within(trafficCard).getByText('Active Subs')).toBeInTheDocument();
     expect(within(trafficCard).getByText('32.5 GiB')).toBeInTheDocument();
-    expect(within(trafficCard).getByText('150 GiB')).toBeInTheDocument();
+    expect(within(trafficCard).getByText('Limited / Inactive')).toBeInTheDocument();
+    expect(within(trafficCard).getByText('50.0 GiB')).toBeInTheDocument();
+    expect(within(trafficCard).queryByText(/Quota Pool/i)).not.toBeInTheDocument();
+    expect(within(trafficCard).queryByText(/Unlimited/i)).not.toBeInTheDocument();
+    expect(within(trafficCard).queryByText(/% quota/i)).not.toBeInTheDocument();
+    expect(trafficCard.querySelector('.wg-live-bar-track')).toBeNull();
 
     // No tiny inspect arrow button on LiveFleetList node cards
     expect(screen.queryByRole('link', { name: 'Inspect core-de-02' })).not.toBeInTheDocument();
@@ -922,13 +958,16 @@ describe('OverviewPage (S03)', () => {
     await user.keyboard('{Enter}');
     expect(screen.getByTestId('location-probe')).toHaveTextContent('/nodes/1');
 
-    // Clicking FleetHealthCard body navigates to /nodes while inner External Gateways pill goes to /gateways
+    // Clicking FleetHealthCard body or RingGauge slice navigates to /nodes while inner External Gateways pill goes to /gateways
     const fleetHealth = screen.getByRole('region', { name: 'Fleet Distribution' });
     await user.click(fleetHealth);
     expect(screen.getByTestId('location-probe')).toHaveTextContent('/nodes');
 
     await user.click(within(fleetHealth).getByRole('link', { name: /External Gateways/i }));
     expect(screen.getByTestId('location-probe')).toHaveTextContent('/gateways');
+
+    await user.click(within(fleetHealth).getByRole('button', { name: /In Sync/i }));
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('/nodes');
 
     // Clicking RecentAlertsCard body navigates to /alerts?tab=events
     const alertsRegion = screen.getByRole('region', { name: 'Recent Alert Transitions' });
@@ -1099,8 +1138,11 @@ describe('OverviewPage (S03)', () => {
     renderOverview();
 
     const fleetHealth = await screen.findByRole('region', { name: 'Fleet Distribution' });
-    expect(within(fleetHealth).getByText('Agent Only')).toBeInTheDocument();
-    expect(within(fleetHealth).getByText('Agent Only (No Core)')).toBeInTheDocument();
+    expect(
+      within(fleetHealth).getByRole('img', { name: /^4 Nodes: In Sync 3, Degraded 1$/ }),
+    ).toBeInTheDocument();
+    expect(within(fleetHealth).queryByText('Agent Only')).not.toBeInTheDocument();
+    expect(within(fleetHealth).queryByText('Agent Only (No Core)')).not.toBeInTheDocument();
 
     const standbyRow = await screen.findByTestId('fleet-node-row-4');
     expect(standbyRow).not.toHaveAttribute('data-attention', 'true');
@@ -1116,5 +1158,153 @@ describe('OverviewPage (S03)', () => {
     const chartRegion = screen.getByRole('region', { name: 'Cluster Telemetry' });
     await user.click(within(chartRegion).getByRole('combobox', { name: 'Telemetry node' }));
     expect(await screen.findByRole('option', { name: 'standby-fi-04 (agent only)' })).toBeInTheDocument();
+  });
+
+  it('renders Fleet Distribution with non-zero health slices only and External Gateways footer at bottom', async () => {
+    const mixedNodes: NodeListResponse = {
+      items: [
+        makeNode({ id: 1, name: 'healthy-01' }),
+        makeNode({ id: 2, name: 'down-02' }),
+        makeNode({ id: 3, name: 'pending-03', last_seen_at: null }),
+        makeNode({ id: 4, name: 'disabled-04', enabled: false }),
+      ],
+    };
+    const mixedSummary: MetricsSummaryResponse = {
+      ...SAMPLE_SUMMARY,
+      nodes: [
+        { ...SAMPLE_SUMMARY.nodes[0]!, node_id: 1, name: 'healthy-01', xray_up: true, last_error: '' },
+        { ...SAMPLE_SUMMARY.nodes[1]!, node_id: 2, name: 'down-02', xray_up: false, last_error: '' },
+      ],
+    };
+    const mixedGateways: GatewayListResponse = {
+      items: [
+        { ...SAMPLE_GATEWAYS.items[0]!, id: 11, name: 'gw-ok', last_probe_ok: true },
+        {
+          ...SAMPLE_GATEWAYS.items[0]!,
+          id: 12,
+          name: 'gw-fail',
+          last_probe_ok: false,
+          last_probe_error: 'dial timeout',
+        },
+      ],
+    };
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/api/v1/metrics/summary') return jsonResponse(mixedSummary);
+      if (url === '/api/v1/nodes') return jsonResponse(mixedNodes);
+      if (url === '/api/v1/gateways') return jsonResponse(mixedGateways);
+      if (url.startsWith('/api/v1/alerts/events'))
+        return jsonResponse({ items: [] } satisfies AlertEventListResponse);
+      if (url.startsWith('/api/v1/alerts/mutes'))
+        return jsonResponse({ items: [] } satisfies AlertMuteListResponse);
+      if (url.startsWith('/api/v1/subscriptions'))
+        return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
+      if (url.startsWith('/api/v1/audit')) return jsonResponse({ items: [] } satisfies AuditListResponse);
+      if (url.startsWith('/api/v1/metrics/timeseries')) return jsonResponse(SAMPLE_TIMESERIES);
+      return jsonResponse({}, 404);
+    });
+
+    renderOverview();
+
+    const fleetHealth = await screen.findByRole('region', { name: 'Fleet Distribution' });
+    expect(
+      within(fleetHealth).getByRole('img', {
+        name: /^4 Nodes: In Sync 1, Unreachable 1, Pending Poll 1, Disabled 1$/,
+      }),
+    ).toBeInTheDocument();
+    expect(within(fleetHealth).queryByText('Degraded')).not.toBeInTheDocument();
+    expect(within(fleetHealth).getByRole('link', { name: /External Gateways/i })).toBeInTheDocument();
+    expect(within(fleetHealth).getByText('2 separate')).toBeInTheDocument();
+  });
+
+  it('caps onlineNodePct at 99% with warn tone when 199/200 enabled nodes are online', () => {
+    render(
+      <I18nProvider initialLang="en">
+        <TestMemoryRouter>
+          <OverviewKpiGrid
+            aggregates={{
+              totalNodes: 200,
+              enabledCount: 200,
+              disabledCount: 0,
+              onlineCount: 199,
+              degradedCount: 1,
+              unreachableCount: 0,
+              pendingCount: 0,
+              needsAttentionCount: 1,
+              reportingNodesCount: 199,
+              totalRxBps: 0,
+              totalTxBps: 0,
+              totalThroughput: { value: '0.0', unit: 'Mbps', formatted: '0.0 Mbps', numericMbps: 0 },
+              attentionNodeNames: ['node-200'],
+            }}
+            traffic={{
+              totalUsedBytes: 0,
+              activeUsedBytes: 0,
+              inactiveUsedBytes: 0,
+              totalCount: 0,
+              usedValue: '0',
+              usedUnit: 'B',
+              usedFormatted: '0 B',
+              activeUsedFormatted: '0 B',
+              inactiveUsedFormatted: '0 B',
+            }}
+            subscriptions={{
+              total: 0,
+              active: 0,
+              limited: 0,
+              expiredOrDisabled: 0,
+              activeUsers: 0,
+              totalUsers: 0,
+            }}
+            alerts={{
+              unmutedFiringCount: 0,
+              critical: 0,
+              warning: 0,
+              resolvedCount: 0,
+            }}
+          />
+        </TestMemoryRouter>
+      </I18nProvider>,
+    );
+
+    const activeNodesCard = screen.getByText('Active Nodes').closest('a') as HTMLElement;
+    const badge = within(activeNodesCard).getByText('99% online');
+    expect(badge).toBeInTheDocument();
+    expect(badge.className).toContain('text-warn');
+    expect(within(activeNodesCard).queryByText('100% online')).not.toBeInTheDocument();
+  });
+
+  it('keeps neutral border and muted subtitle on empty FleetHealthCard even with unmuted alerts', () => {
+    render(
+      <I18nProvider initialLang="en">
+        <TestMemoryRouter>
+          <FleetHealthCard
+            aggregates={{
+              totalNodes: 0,
+              enabledCount: 0,
+              disabledCount: 0,
+              onlineCount: 0,
+              degradedCount: 0,
+              unreachableCount: 0,
+              pendingCount: 0,
+              needsAttentionCount: 0,
+              reportingNodesCount: 0,
+              totalRxBps: 0,
+              totalTxBps: 0,
+              totalThroughput: { value: '0.0', unit: 'Mbps', formatted: '0.0 Mbps', numericMbps: 0 },
+              attentionNodeNames: [],
+            }}
+            gatewaysCount={0}
+            unmutedFiringAlerts={2}
+          />
+        </TestMemoryRouter>
+      </I18nProvider>,
+    );
+
+    const card = screen.getByRole('region', { name: 'Fleet Distribution' });
+    expect(card.className).toContain('border-line-hairline');
+    expect(card.className).not.toContain('border-crit');
+    expect(within(card).getByText('No nodes registered yet')).toBeInTheDocument();
   });
 });
