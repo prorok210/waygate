@@ -823,11 +823,11 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     await page.goto('/subscriptions');
 
     const subRow = page.locator('tbody tr', { hasText: 'macbook-pro' });
-    await expect(subRow.getByRole('link', { name: chainA.name })).toHaveAttribute(
+    await expect(subRow.getByRole('link', { name: chainA.name, exact: true })).toHaveAttribute(
       'href',
       `/chains/${chainA.id}`,
     );
-    await expect(subRow.getByRole('link', { name: chainB.name })).toHaveAttribute(
+    await expect(subRow.getByRole('link', { name: chainB.name, exact: true })).toHaveAttribute(
       'href',
       `/chains/${chainB.id}`,
     );
@@ -842,11 +842,12 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     const popover = page.getByTestId('subscription-chains-popover');
     await expect(popover).toBeVisible();
     await expect(chainsTrigger).toHaveAttribute('aria-expanded', 'true');
-    await expect(popover.getByRole('link', { name: chainC.name })).toHaveAttribute(
+    await expect(popover.getByRole('link')).toHaveCount(2);
+    await expect(popover.getByRole('link', { name: chainC.name, exact: true })).toHaveAttribute(
       'href',
       `/chains/${chainC.id}`,
     );
-    await expect(popover.getByRole('link', { name: chainD.name })).toHaveAttribute(
+    await expect(popover.getByRole('link', { name: chainD.name, exact: true })).toHaveAttribute(
       'href',
       `/chains/${chainD.id}`,
     );
@@ -868,8 +869,8 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     await page.keyboard.press('Enter');
     await expect(popover).toBeVisible();
     await expect(popover).toBeFocused();
-    const firstHiddenLink = popover.getByRole('link', { name: chainC.name });
-    const secondHiddenLink = popover.getByRole('link', { name: chainD.name });
+    const firstHiddenLink = popover.getByRole('link', { name: chainC.name, exact: true });
+    const secondHiddenLink = popover.getByRole('link', { name: chainD.name, exact: true });
     await page.keyboard.press('Tab');
     await expect(firstHiddenLink).toBeFocused();
     await page.keyboard.press('Tab');
