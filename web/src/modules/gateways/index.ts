@@ -5,9 +5,13 @@ export {
   isGatewayConflictError,
   useDeleteGatewayMutation,
   useProbeGatewayMutation,
+  useProbeRawGatewayMutation,
   useSaveGatewayMutation,
 } from './hooks/useGatewayMutations';
+export type { GatewayFormMode } from './hooks/useGatewayForm';
 export { useDirectGatewayProbe } from './hooks/useDirectGatewayProbe';
+export { parseIngressConfig } from './model/ingressParser';
+export type { ParsedIngressResult } from './model/ingressParser';
 export {
   createDefaultIngressState,
   getDefaultPortPlaceholder,

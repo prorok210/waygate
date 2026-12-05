@@ -32,6 +32,12 @@ type probeGatewayRequest struct {
 	ProbeURL string `json:"probe_url"`
 }
 
+type probeRawGatewayRequest struct {
+	RawConfig string `json:"raw_config"`
+	NodeID    int64  `json:"node_id"`
+	ProbeURL  string `json:"probe_url"`
+}
+
 func (s *Server) routeGateways(w http.ResponseWriter, r *http.Request) {
 	ac, ok := s.requireAuth(w, r)
 	if !ok {
@@ -305,6 +311,41 @@ func (s *Server) handleDeleteGateway(w http.ResponseWriter, r *http.Request, ac 
 	writeJSON(w, http.StatusOK, OKResponse{OK: true})
 }
 
+func (s *Server) routeGatewayRawProbe(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeMethodNotAllowed(w, http.MethodPost)
+		return
+	}
+	var req probeRawGatewayRequest
+	if err := decodeStrictJSON(w, r, &req, false); err != nil {
+		handleDecodeError(w, err)
+		return
+	}
+	if strings.TrimSpace(req.RawConfig) == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "raw_config is required")
+		return
+	}
+	if req.NodeID < 0 {
+		writeError(w, http.StatusBadRequest, "bad_request", "node_id must be >= 0")
+		return
+	}
+	if s.gateways == nil {
+		writeServiceUnavailable(w, "gateway probe service is not configured")
+		return
+	}
+
+	res, err := s.gateways.ProbeRawGateway(r.Context(), ac.Admin.Username, req.RawConfig, req.NodeID, strings.TrimSpace(req.ProbeURL))
+	if err != nil && !errors.Is(err, upstream.ErrProbeFailed) {
+		writeGatewayProbeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
 func (s *Server) routeGatewayProbe(w http.ResponseWriter, r *http.Request) {
 	ac, ok := s.requireAuth(w, r)
 	if !ok {
@@ -377,6 +418,8 @@ func writeGatewayProbeError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "conflict", "selected probe node is disabled")
 	case errors.Is(err, clustersync.ErrNoEnabledNode):
 		writeError(w, http.StatusConflict, "conflict", "no enabled node available for probing")
+	case errors.Is(err, clustersync.ErrCoreNotConfigured):
+		writeError(w, http.StatusConflict, "core_not_configured", "selected probe node does not have xray core configured")
 	case isUpstreamValidationError(err):
 		writeUpstreamError(w, err)
 	default:

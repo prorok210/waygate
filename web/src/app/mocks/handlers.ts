@@ -6,14 +6,15 @@ import type {
   CreateProviderRequest,
   CreateSubscriptionRequest,
   CreateUserRequest,
-  GatewayDTO,
+  PatchGatewayRequest,
+  ProbeGatewayRequest,
+  ProbeRawGatewayRequest,
   ProviderDTO,
   SubscriptionDTO,
   UserDetailDTO,
 } from '@/api/types';
 import {
   MOCK_CHAINS,
-  MOCK_GATEWAYS,
   MOCK_HEALTH,
   MOCK_ME,
   MOCK_PROVIDER_CATALOG,
@@ -24,6 +25,16 @@ import {
   STORY_NOW,
 } from './fixtures';
 import { MOCK_QR_SVG } from './fixturesNodeDetail';
+import {
+  createMockGateway,
+  deleteMockGateway,
+  getMockGateway,
+  listMockGateways,
+  patchMockGateway,
+  probeMockRawGateway,
+  probeMockSavedGateway,
+  resetMockGatewayStore,
+} from './gatewayStore';
 import { mockNotFound as notFound, parseMockId as parseId } from './handlerUtils';
 import { nodeHandlers } from './handlersNodes';
 import { opsHandlers, resetMockCoreInstallJobs } from './handlersOps';
@@ -32,6 +43,7 @@ import { resetMockNodeStore } from './nodeStore';
 export function resetMockState(): void {
   resetMockNodeStore();
   resetMockCoreInstallJobs();
+  resetMockGatewayStore();
 }
 
 const encoder = new TextEncoder();
@@ -102,32 +114,34 @@ const coreHandlers = [
   }),
 
   // Gateways, Providers & Chains
-  http.get('/api/v1/gateways', () => HttpResponse.json({ items: MOCK_GATEWAYS })),
+  http.get('/api/v1/gateways', () => HttpResponse.json({ items: listMockGateways() })),
+  http.post('/api/v1/gateways/probe', async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as Partial<ProbeRawGatewayRequest>;
+    const res = probeMockRawGateway(body);
+    return HttpResponse.json(res.data, { status: res.status });
+  }),
   http.get('/api/v1/gateways/:id', ({ params }) => {
-    const gw = MOCK_GATEWAYS.find((g) => g.id === parseId(params.id));
+    const gw = getMockGateway(parseId(params.id));
     return gw ? HttpResponse.json(gw) : notFound('gateway');
   }),
   http.post('/api/v1/gateways', async ({ request }) => {
     const body = (await request.json().catch(() => ({}))) as Partial<CreateGatewayRequest>;
-    const created: GatewayDTO = {
-      ...MOCK_GATEWAYS[0]!,
-      id: 99,
-      name: body.name || 'gw-new',
-      created_at: STORY_NOW,
-      updated_at: STORY_NOW,
-    };
-    return HttpResponse.json(created, { status: 201 });
+    const res = createMockGateway(body);
+    return HttpResponse.json(res.data, { status: res.status });
   }),
   http.patch('/api/v1/gateways/:id', async ({ params, request }) => {
-    const gw = MOCK_GATEWAYS.find((g) => g.id === parseId(params.id));
-    if (!gw) return notFound('gateway');
-    const patch = (await request.json().catch(() => ({}))) as Partial<GatewayDTO>;
-    return HttpResponse.json({ ...gw, ...patch, updated_at: STORY_NOW });
+    const body = (await request.json().catch(() => ({}))) as Partial<PatchGatewayRequest>;
+    const res = patchMockGateway(parseId(params.id), body);
+    return HttpResponse.json(res.data, { status: res.status });
   }),
-  http.delete('/api/v1/gateways/:id', () => HttpResponse.json({ ok: true })),
-  http.post('/api/v1/gateways/:id/probe', () =>
-    HttpResponse.json({ ok: true, rtt_ms: 26, egress_ip: '203.0.113.55', probed_at: STORY_NOW }),
+  http.delete('/api/v1/gateways/:id', ({ params }) =>
+    deleteMockGateway(parseId(params.id)) ? HttpResponse.json({ ok: true }) : notFound('gateway'),
   ),
+  http.post('/api/v1/gateways/:id/probe', async ({ params, request }) => {
+    const body = (await request.json().catch(() => ({}))) as Partial<ProbeGatewayRequest>;
+    const res = probeMockSavedGateway(parseId(params.id), body);
+    return HttpResponse.json(res.data, { status: res.status });
+  }),
   http.get('/api/v1/providers/catalog', ({ request }) => {
     const category = new URL(request.url).searchParams.get('category');
     const items = category

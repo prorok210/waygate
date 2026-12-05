@@ -1,7 +1,15 @@
 import type { ReactNode } from 'react';
 import type { UpstreamProtocol } from '@/api/types';
 import { cn } from '@/common/cn';
-import { CoreXray, GatewayHex, Lock, Probe, StatusInfo } from '@/common/ui';
+import {
+  ProtocolHttpIcon,
+  ProtocolShadowsocksIcon,
+  ProtocolSocksIcon,
+  ProtocolTrojanIcon,
+  ProtocolVlessIcon,
+  ProtocolVmessIcon,
+  ProtocolWireguardIcon,
+} from '@/common/ui';
 
 export interface IngressProtocolBadgeProps {
   protocol: UpstreamProtocol;
@@ -12,37 +20,37 @@ const PROTOCOL_CONFIG: Record<UpstreamProtocol, { label: string; classes: string
   vless: {
     label: 'VLESS',
     classes: 'bg-teal-tint text-series-teal border-series-teal/35',
-    icon: <CoreXray size={14} />,
+    icon: <ProtocolVlessIcon size={14} />,
   },
   shadowsocks: {
     label: 'Shadowsocks (SS)',
     classes: 'bg-violet-tint text-accent-signal border-accent-signal/35',
-    icon: <Lock size={14} />,
+    icon: <ProtocolShadowsocksIcon size={14} />,
   },
   vmess: {
     label: 'VMess',
     classes: 'bg-info-tint text-info border-info/35',
-    icon: <GatewayHex size={14} />,
+    icon: <ProtocolVmessIcon size={14} />,
   },
   trojan: {
     label: 'Trojan',
     classes: 'bg-orchid-tint text-series-orchid border-series-orchid/35',
-    icon: <Lock size={14} />,
+    icon: <ProtocolTrojanIcon size={14} />,
   },
   wireguard: {
     label: 'WireGuard',
     classes: 'bg-ok-tint text-ok border-ok/35',
-    icon: <Probe size={14} />,
+    icon: <ProtocolWireguardIcon size={14} />,
   },
   socks: {
     label: 'SOCKS5',
     classes: 'bg-warn-tint text-warn border-warn/35',
-    icon: <GatewayHex size={14} />,
+    icon: <ProtocolSocksIcon size={14} />,
   },
   http: {
     label: 'HTTP',
     classes: 'bg-muted-tint text-fg-secondary border-fg-secondary/30',
-    icon: <StatusInfo size={14} />,
+    icon: <ProtocolHttpIcon size={14} />,
   },
 };
 
@@ -56,10 +64,12 @@ export function IngressProtocolBadge({ protocol, className }: IngressProtocolBad
         className,
       )}
     >
-      <span className="inline-flex shrink-0 items-center" aria-hidden="true">
+      <span className="inline-flex size-3.5 shrink-0 items-center justify-center" aria-hidden="true">
         {cfg.icon}
       </span>
-      <span translate="no">{cfg.label}</span>
+      <span translate="no" className="leading-none">
+        {cfg.label}
+      </span>
     </span>
   );
 }

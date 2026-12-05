@@ -1320,8 +1320,28 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 	}
 
 	// =========================================================================
-	// 7. External Gateway + Chain lifecycle: create -> probe (via node agent) -> attach -> revert
+	// 7. External Gateway + Chain lifecycle: dry-run probe -> create -> probe -> attach -> revert
 	// =========================================================================
+	var dryProbeRes struct {
+		OK       bool   `json:"ok"`
+		RTTMs    int64  `json:"rtt_ms"`
+		EgressIP string `json:"egress_ip"`
+		Error    string `json:"error"`
+	}
+	api.mustJSON(http.MethodPost, "/api/v1/gateways/probe", map[string]any{
+		"raw_config": "socks5://203.0.113.50:1080#edge-socks-preview",
+		"node_id":    exitNode.ID,
+		"probe_url":  "http://198.51.100.99/ip",
+	}, http.StatusOK, &dryProbeRes)
+	require.True(t, dryProbeRes.OK)
+	assert.Equal(t, "203.0.113.50", dryProbeRes.EgressIP)
+
+	var gwListAfterDryRun struct {
+		Items []server.GatewayDTO `json:"items"`
+	}
+	api.mustJSON(http.MethodGet, "/api/v1/gateways", nil, http.StatusOK, &gwListAfterDryRun)
+	assert.Empty(t, gwListAfterDryRun.Items, "dry-run probe must not create any gateway row")
+
 	var createdGW server.GatewayDTO
 	api.mustJSON(http.MethodPost, "/api/v1/gateways", map[string]string{
 		"name":       "edge-socks",
@@ -2400,12 +2420,18 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 		"enabled":             true,
 	}, http.StatusCreated, &relayNode)
 
-	// DNS-rebinding gateway hostname resolving to 127.0.0.1 MUST be blocked end-to-end!
+	// DNS-rebinding gateway hostname resolving to 127.0.0.1 MUST be blocked end-to-end (both create and dry-run probe)!
 	rebindGWResp, rebindGWRaw := doProxy(http.MethodPost, "/api/v1/gateways", map[string]string{
 		"name":       "rebind-socks",
 		"raw_config": "socks5://rebind.example.com:1080#rebind-socks",
 	}, sessCookieVal, loginRes.CSRFToken, "https://admin.example.com", "https", "198.51.100.77")
 	require.Equal(t, http.StatusBadRequest, rebindGWResp.StatusCode, "body=%s", string(rebindGWRaw))
+
+	rebindProbeResp, rebindProbeRaw := doProxy(http.MethodPost, "/api/v1/gateways/probe", map[string]any{
+		"raw_config": "socks5://rebind.example.com:1080#rebind-socks",
+		"node_id":    exitNode.ID,
+	}, sessCookieVal, loginRes.CSRFToken, "https://admin.example.com", "https", "198.51.100.77")
+	require.Equal(t, http.StatusBadRequest, rebindProbeResp.StatusCode, "body=%s", string(rebindProbeRaw))
 
 	// Gateway resolving to public RFC 5737 IP via WithResolveIPs succeeds!
 	var publicGW server.GatewayDTO

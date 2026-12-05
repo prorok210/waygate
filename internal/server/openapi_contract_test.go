@@ -1499,6 +1499,20 @@ func testOpenAPIGatewaysAndChains(t *testing.T, h *contractHarness) {
 		"name": "contract-gw-renamed",
 	}, sess, http.StatusOK)
 
+	// POST /api/v1/gateways/probe (dry-run before persistence)
+	mockGW.EXPECT().ProbeRawGateway(mock.Anything, "admin", "vless://11111111-2222-4333-8444-555555555555@198.51.100.55:443?type=tcp&security=tls&sni=up.example.com#preview", n1.ID, "https://probe.example.com/generate_204").
+		Return(upstream.ProbeResult{
+			OK:       true,
+			RTTMs:    19,
+			EgressIP: "198.51.100.55",
+			ProbedAt: env.currentTime(),
+		}, nil).Once()
+	h.do(env, http.MethodPost, "/api/v1/gateways/probe", map[string]any{
+		"raw_config": "vless://11111111-2222-4333-8444-555555555555@198.51.100.55:443?type=tcp&security=tls&sni=up.example.com#preview",
+		"node_id":    n1.ID,
+		"probe_url":  "https://probe.example.com/generate_204",
+	}, sess, http.StatusOK)
+
 	// POST /api/v1/gateways/{id}/probe
 	mockGW.EXPECT().ProbeGateway(mock.Anything, "admin", gwDTO.ID, n1.ID, "https://probe.example.com/generate_204").
 		Return(upstream.ProbeResult{

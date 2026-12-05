@@ -605,6 +605,28 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/gateways/probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Probe an unsaved external gateway config from a cluster node (dry-run)
+         * @description Validates `raw_config` and optional `probe_url` fail-closed (including SSRF, cluster-IP loop,
+         *     nested proxy, and TLS checks), runs an isolated probe on an enabled Xray node without creating
+         *     or modifying any gateway record, and returns RTT / egress IP or a probe error.
+         */
+        post: operations["probeRawGateway"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -3292,6 +3314,16 @@ export type components = {
             node_id?: number;
             probe_url?: string;
         };
+        ProbeRawGatewayRequest: {
+            /**
+             * Format: int64
+             * @description Optional enabled node ID to probe through (`0` picks the default enabled exit/node).
+             */
+            node_id?: number;
+            probe_url?: string;
+            /** @description Proxy URI (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `socks://`, `http://`, `https://`) or WireGuard INI configuration to probe without persisting. */
+            raw_config: string;
+        };
         ProbeResultDTO: {
             /** @example 198.51.100.77 */
             egress_ip?: string;
@@ -5326,6 +5358,39 @@ export interface operations {
         };
         responses: {
             /** @description Isolated gateway probe outcome. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProbeResultDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    probeRawGateway: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProbeRawGatewayRequest"];
+            };
+        };
+        responses: {
+            /** @description Isolated dry-run gateway probe outcome. */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -145,7 +145,7 @@ export type SecurityWebhookEventRequest = Schemas['SecurityWebhookEventRequest']
 export type SecurityWebhookEventResponse = Schemas['SecurityWebhookEventResponse'];
 export type SecurityWebhookStatusDTO = Schemas['SecurityWebhookStatusDTO'];
 
-// Gateways & Chains (16)
+// Gateways & Chains (17)
 export type UpstreamSummaryDTO = Schemas['UpstreamSummaryDTO'];
 export type ProbeResultDTO = Schemas['ProbeResultDTO'];
 export type GatewayDTO = Schemas['GatewayDTO'];
@@ -153,6 +153,7 @@ export type GatewayListResponse = Schemas['GatewayListResponse'];
 export type CreateGatewayRequest = Schemas['CreateGatewayRequest'];
 export type PatchGatewayRequest = Schemas['PatchGatewayRequest'];
 export type ProbeGatewayRequest = Schemas['ProbeGatewayRequest'];
+export type ProbeRawGatewayRequest = Schemas['ProbeRawGatewayRequest'];
 export type ChainHopDTO = Schemas['ChainHopDTO'];
 export type ChainHopInput = Schemas['ChainHopInput'];
 export type ChainDTO = Schemas['ChainDTO'];

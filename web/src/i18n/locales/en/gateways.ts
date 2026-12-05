@@ -27,6 +27,8 @@ export const gatewaysEn = {
   healthy: 'Healthy',
   probeFailed: 'Probe Failed',
   probeSucceeded: 'Probe Succeeded',
+  probing: 'Probing…',
+  probeResultNodeHint: 'Checked via probe node: {{node}}',
   sniPrefix: 'SNI {{sni}}',
   formCreateTitle: 'Add External Gateway',
   formEditTitle: 'Edit Gateway · {{name}}',
@@ -36,8 +38,17 @@ export const gatewaysEn = {
   displayNameHelper: 'Derived from URI fragment or protocol/host if omitted.',
   displayNamePlaceholder: 'eu-upstream-01',
   ingressSectionTitle: 'Ingress Configuration',
+  modeAria: 'Configuration input mode',
+  modeUri: 'From URI',
+  modeManual: 'Manual Config',
   hideBuilder: 'Hide Guided Builder',
   openBuilder: 'Open Guided Builder',
+  manualPartialSyncNotice:
+    'Some advanced URI parameters are not shown in the form and will be omitted if you edit fields here.',
+  manualUnparsedNotice:
+    'Current raw payload could not be parsed into form fields. Switching back keeps it unchanged unless you apply new parameters here.',
+  manualEditKeepNotice:
+    'Fill parameters below only if you want to replace the saved encrypted upstream credentials.',
   rawConfigLabel: 'Raw Proxy URI or WireGuard INI',
   rawConfigEditLabel: 'Replacement Raw Proxy URI or WireGuard INI',
   rawConfigHelper:

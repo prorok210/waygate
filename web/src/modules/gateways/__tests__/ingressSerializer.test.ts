@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { UpstreamProtocol } from '@/api/types';
+import { parseIngressConfig } from '../model/ingressParser';
 import {
   createDefaultIngressState,
   getDefaultPortPlaceholder,
@@ -166,5 +167,156 @@ describe('ingressSerializer', () => {
     const httpOnlyUser = validBase('http');
     httpOnlyUser.username = 'op';
     expect(serializeIngressConfig(httpOnlyUser).error).toMatch(/requires a non-empty password/i);
+  });
+
+  it('parses all 7 gateway protocols back into IngressBuilderState for mode synchronization', () => {
+    // 1. VLESS REALITY + IPv6 + fragment
+    const vless = validBase('vless');
+    vless.host = '2001:db8::50';
+    vless.security = 'reality';
+    vless.transport = 'grpc';
+    vless.serviceName = 'tun';
+    vless.pbk = 'test-pbk';
+    vless.sid = 'a1b2';
+    vless.flow = 'xtls-rprx-vision';
+    const vlessRaw = `${serializeIngressConfig(vless).raw}#eu-vless`;
+    const parsedVless = parseIngressConfig(vlessRaw);
+    expect(parsedVless.ok).toBe(true);
+    expect(parsedVless.fragmentName).toBe('eu-vless');
+    expect(parsedVless.state).toMatchObject({
+      protocol: 'vless',
+      host: '2001:db8::50',
+      port: '443',
+      uuid: vless.uuid,
+      security: 'reality',
+      transport: 'grpc',
+      serviceName: 'tun',
+      pbk: 'test-pbk',
+      sid: 'a1b2',
+      flow: 'xtls-rprx-vision',
+    });
+
+    // 2. Shadowsocks SIP002, SIP022, and legacy base64
+    const ss = validBase('shadowsocks', '8388');
+    ss.password = 'ss:pass@word';
+    const parsedSs = parseIngressConfig(`${serializeIngressConfig(ss).raw}#ss-node`);
+    expect(parsedSs.ok).toBe(true);
+    expect(parsedSs.fragmentName).toBe('ss-node');
+    expect(parsedSs.state).toMatchObject({
+      protocol: 'shadowsocks',
+      cipher: '2022-blake3-aes-256-gcm',
+      password: 'ss:pass@word',
+      host: '198.51.100.40',
+      port: '8388',
+    });
+
+    const sip022 = parseIngressConfig('ss://aes-256-gcm:my-secret@198.51.100.41:8388#sip022');
+    expect(sip022.ok).toBe(true);
+    expect(sip022.state).toMatchObject({
+      protocol: 'shadowsocks',
+      cipher: 'aes-256-gcm',
+      password: 'my-secret',
+      host: '198.51.100.41',
+      port: '8388',
+    });
+
+    const legacyPayload = btoa('aes-128-gcm:legacy-pw@198.51.100.42:8388');
+    const parsedLegacy = parseIngressConfig(`ss://${legacyPayload}#legacy-ss`);
+    expect(parsedLegacy.ok).toBe(true);
+    expect(parsedLegacy.state).toMatchObject({
+      protocol: 'shadowsocks',
+      cipher: 'aes-128-gcm',
+      password: 'legacy-pw',
+      host: '198.51.100.42',
+      port: '8388',
+    });
+
+    // 3. VMess
+    const vmess = validBase('vmess');
+    vmess.transport = 'ws';
+    const parsedVmess = parseIngressConfig(serializeIngressConfig(vmess).raw);
+    expect(parsedVmess.ok).toBe(true);
+    expect(parsedVmess.state).toMatchObject({
+      protocol: 'vmess',
+      host: '198.51.100.40',
+      port: '443',
+      uuid: vmess.uuid,
+      transport: 'ws',
+      security: 'tls',
+      sni: 'up.example.com',
+    });
+
+    // 4. Trojan
+    const trojan = validBase('trojan');
+    trojan.password = 'tr-secret';
+    const parsedTrojan = parseIngressConfig(`${serializeIngressConfig(trojan).raw}#tr-gw`);
+    expect(parsedTrojan.ok).toBe(true);
+    expect(parsedTrojan.fragmentName).toBe('tr-gw');
+    expect(parsedTrojan.state).toMatchObject({
+      protocol: 'trojan',
+      host: '198.51.100.40',
+      port: '443',
+      password: 'tr-secret',
+      sni: 'up.example.com',
+      alpn: 'h2,http/1.1',
+    });
+
+    // 5. WireGuard INI
+    const wg = validBase('wireguard', '51820');
+    wg.wgPrivateKey = 'wg-priv';
+    wg.wgPublicKey = 'wg-pub';
+    wg.wgPresharedKey = 'wg-psk';
+    const parsedWg = parseIngressConfig(serializeIngressConfig(wg).raw);
+    expect(parsedWg.ok).toBe(true);
+    expect(parsedWg.state).toMatchObject({
+      protocol: 'wireguard',
+      host: '198.51.100.40',
+      port: '51820',
+      wgPrivateKey: 'wg-priv',
+      wgPublicKey: 'wg-pub',
+      wgPresharedKey: 'wg-psk',
+      wgAddress: '10.250.0.2/32',
+      wgMtu: '1420',
+    });
+
+    // 6. SOCKS5
+    const socks = validBase('socks', '1080');
+    socks.username = 'op';
+    socks.password = 'pw';
+    const parsedSocks = parseIngressConfig(serializeIngressConfig(socks).raw);
+    expect(parsedSocks.ok).toBe(true);
+    expect(parsedSocks.state).toMatchObject({
+      protocol: 'socks',
+      host: '198.51.100.40',
+      port: '1080',
+      username: 'op',
+      password: 'pw',
+    });
+
+    // 7. HTTPS proxy
+    const http = validBase('http', '8443');
+    http.httpScheme = 'https';
+    const parsedHttp = parseIngressConfig(serializeIngressConfig(http).raw);
+    expect(parsedHttp.ok).toBe(true);
+    expect(parsedHttp.state).toMatchObject({
+      protocol: 'http',
+      httpScheme: 'https',
+      host: '198.51.100.40',
+      port: '8443',
+      sni: 'up.example.com',
+      fp: 'firefox',
+    });
+  });
+
+  it('handles unsupported params and malformed inputs gracefully during parsing', () => {
+    expect(parseIngressConfig('   ')).toEqual({ ok: false, error: 'empty' });
+    expect(parseIngressConfig('not-a-valid-uri')).toEqual({ ok: false, error: 'unsupportedFormat' });
+    expect(parseIngressConfig('ftp://example.com:21')).toEqual({ ok: false, error: 'unsupportedFormat' });
+
+    const withExtra = parseIngressConfig(
+      'vless://11111111-2222-4333-8444-555555555555@198.51.100.40:443?type=xhttp&security=tls&sni=up.example.com&mode=packet-up',
+    );
+    expect(withExtra.ok).toBe(true);
+    expect(withExtra.hasUnsupportedParams).toBe(true);
   });
 });

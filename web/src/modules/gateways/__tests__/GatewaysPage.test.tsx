@@ -133,6 +133,16 @@ describe('GatewaysPage (S07)', () => {
     expect(screen.getAllByText('SOCKS5').length).toBeGreaterThan(0);
     expect(screen.getAllByText('HTTP').length).toBeGreaterThan(0);
     expect(screen.getByTestId('gateway-mobile-card-1')).toBeInTheDocument();
+
+    // Every protocol badge renders its own distinct inline SVG icon (no generic fallback Lucide classes)
+    const table = screen.getByRole('table');
+    const protocolSvgs = Array.from(table.querySelectorAll('tbody tr td:nth-child(2) svg'));
+    expect(protocolSvgs).toHaveLength(7);
+    const pathsSignature = protocolSvgs.map((svg) => svg.innerHTML);
+    expect(new Set(pathsSignature).size).toBe(7);
+    for (const svg of protocolSvgs) {
+      expect(svg.getAttribute('class') ?? '').not.toContain('lucide-');
+    }
   });
 
   it('maps 400 SSRF / insecure TLS validation errors inline and handles 409 delete guard', async () => {
@@ -276,5 +286,122 @@ describe('GatewaysPage (S07)', () => {
 
     await selectRadixOption(user, screen.getByLabelText('Filter by protocol'), 'all');
     expect(within(table).getByText('gw-vless-1')).toBeInTheDocument();
+  });
+
+  it('opens Add Gateway in From URI mode by default, syncs bidirectionally with Manual Config, and supports direct manual submit', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(gatewaysApi, 'list').mockResolvedValue({ items: [] });
+    const createSpy = vi.spyOn(gatewaysApi, 'create').mockResolvedValue(makeGateway(10, 'socks'));
+
+    renderWithProviders(<GatewaysPage />, { initialEntries: ['/gateways'] });
+
+    await user.click(await screen.findByRole('button', { name: /Add Gateway/i }));
+    const dialog = await screen.findByRole('dialog');
+
+    // Default mode is From URI: raw config textarea is visible immediately and IngressConfigForm is hidden
+    expect(within(dialog).getByRole('radio', { name: 'From URI' })).toHaveAttribute('aria-checked', 'true');
+    expect(within(dialog).getByLabelText(/Raw Proxy URI or WireGuard INI/i)).toBeVisible();
+    expect(within(dialog).queryByLabelText(/Host \/ IP/i)).not.toBeInTheDocument();
+
+    // Paste a SOCKS5 URI with fragment and switch to Manual Config -> fields are populated
+    await user.type(
+      within(dialog).getByLabelText(/Raw Proxy URI or WireGuard INI/i),
+      'socks5://198.51.100.40:1080#my-socks-gw',
+    );
+    await user.click(within(dialog).getByRole('radio', { name: 'Manual Config' }));
+    expect(within(dialog).getByLabelText(/Host \/ IP/i)).toHaveValue('198.51.100.40');
+    expect(within(dialog).getByLabelText(/^Port/i)).toHaveValue('1080');
+
+    // Edit port in Manual Config and submit directly without needing an intermediate Apply click
+    const portInput = within(dialog).getByLabelText(/^Port/i);
+    await user.clear(portInput);
+    await user.type(portInput, '1081');
+    await user.click(within(dialog).getByRole('button', { name: 'Create Gateway' }));
+
+    await waitFor(() =>
+      expect(createSpy).toHaveBeenCalledWith({
+        name: 'my-socks-gw',
+        raw_config: 'socks5://198.51.100.40:1081',
+      }),
+    );
+  });
+
+  it('runs pre-save Probe inside GatewayFormDrawer for create (dry-run) and edit (saved vs replacement) modes', async () => {
+    const user = userEvent.setup();
+    writeProbePreferences({ nodeId: 1, probeUrl: 'https://probe.example.com/ip' });
+    const existingGw = makeGateway(5, 'vless');
+    vi.spyOn(gatewaysApi, 'list').mockResolvedValue({ items: [existingGw] });
+
+    const probeRawSpy = vi
+      .spyOn(gatewaysApi, 'probeRaw')
+      .mockResolvedValueOnce({
+        ok: true,
+        rtt_ms: 33,
+        egress_ip: '203.0.113.88',
+        probed_at: '2026-12-01T00:10:00Z',
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        rtt_ms: 1400,
+        error: 'tls handshake timeout',
+        probed_at: '2026-12-01T00:11:00Z',
+      });
+    const probeSavedSpy = vi.spyOn(gatewaysApi, 'probe').mockResolvedValue({
+      ok: true,
+      rtt_ms: 19,
+      egress_ip: '198.51.100.15',
+      probed_at: '2026-12-01T00:12:00Z',
+    });
+
+    renderWithProviders(<GatewaysPage />, { initialEntries: ['/gateways'] });
+
+    // 1. Create mode: empty probe shows validation error; valid URI calls probeRaw
+    await user.click(await screen.findByRole('button', { name: /Add Gateway/i }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Probe' }));
+    expect(
+      within(dialog).getByText('Proxy URI or WireGuard INI configuration is required.'),
+    ).toBeInTheDocument();
+    expect(probeRawSpy).not.toHaveBeenCalled();
+
+    const rawBox = within(dialog).getByLabelText(/Raw Proxy URI or WireGuard INI/i);
+    await user.type(rawBox, 'socks5://203.0.113.88:1080');
+    await user.click(within(dialog).getByRole('button', { name: 'Probe' }));
+
+    await waitFor(() =>
+      expect(probeRawSpy).toHaveBeenCalledWith({
+        raw_config: 'socks5://203.0.113.88:1080',
+        node_id: 1,
+        probe_url: 'https://probe.example.com/ip',
+      }),
+    );
+    const resultCard = await within(dialog).findByTestId('gateway-probe-result');
+    expect(resultCard).toHaveTextContent('Probe Succeeded');
+    expect(resultCard).toHaveTextContent('33 ms');
+    expect(resultCard).toHaveTextContent('203.0.113.88');
+
+    // Editing raw config clears stale probe result; next probe can report ok:false inline
+    await user.type(rawBox, '#edited');
+    expect(within(dialog).queryByTestId('gateway-probe-result')).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Probe' }));
+    const failCard = await within(dialog).findByTestId('gateway-probe-error');
+    expect(failCard).toHaveTextContent('tls handshake timeout');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Discard Changes' }));
+
+    // 2. Edit mode: Probe with blank replacement config probes saved gateway ID
+    const table = await screen.findByRole('table');
+    await user.click(within(table).getByRole('button', { name: 'Edit' }));
+    const editDialog = await screen.findByRole('dialog');
+    await user.click(within(editDialog).getByRole('button', { name: 'Probe' }));
+
+    await waitFor(() =>
+      expect(probeSavedSpy).toHaveBeenCalledWith(5, {
+        node_id: 1,
+        probe_url: 'https://probe.example.com/ip',
+      }),
+    );
+    expect(await within(editDialog).findByTestId('gateway-probe-result')).toHaveTextContent('198.51.100.15');
   });
 });

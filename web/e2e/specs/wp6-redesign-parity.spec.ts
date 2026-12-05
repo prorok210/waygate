@@ -331,6 +331,8 @@ test.describe('WP6 — Redesign Parity, /cores, i18n, SSE & Mobile', () => {
     await injectSessionCookies(page, api);
     await page.goto('/gateways');
     await page.getByRole('button', { name: 'Add Gateway' }).first().click();
+    await expect(page.getByRole('radio', { name: 'From URI' })).toHaveAttribute('aria-checked', 'true');
+    await page.getByRole('radio', { name: 'Manual Config' }).click();
 
     // Initial VLESS defaults must be strictly empty (RFC 5737 / example.com in placeholder only)
     await expect(page.locator('#ing-host')).toHaveValue('');

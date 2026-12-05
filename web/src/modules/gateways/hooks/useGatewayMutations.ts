@@ -5,6 +5,7 @@ import type {
   GatewayDTO,
   PatchGatewayRequest,
   ProbeGatewayRequest,
+  ProbeRawGatewayRequest,
   ProbeResultDTO,
 } from '@/api/types';
 import { gatewaysApi, gatewaysKeys } from '../api/gateways.queries';
@@ -76,6 +77,21 @@ export function useProbeGatewayMutation(options: {
     mutationFn: ({ id, body }: { id: number; body?: ProbeGatewayRequest }) => gatewaysApi.probe(id, body),
     onSuccess: (res) => {
       void queryClient.invalidateQueries({ queryKey: gatewaysKeys.all() });
+      options.onSuccess(res);
+    },
+    onError: (err) => {
+      options.onError(formatGatewayApiError(err, 'Probe request failed.'));
+    },
+  });
+}
+
+export function useProbeRawGatewayMutation(options: {
+  onSuccess: (res: ProbeResultDTO) => void;
+  onError: (message: string) => void;
+}) {
+  return useMutation({
+    mutationFn: (body: ProbeRawGatewayRequest) => gatewaysApi.probeRaw(body),
+    onSuccess: (res) => {
       options.onSuccess(res);
     },
     onError: (err) => {
