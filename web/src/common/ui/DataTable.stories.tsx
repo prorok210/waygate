@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { expect, fn, within } from 'storybook/test';
 import preview from '../../../.storybook/preview';
 import { DataTable, StatusBadge, type DataTableColumn } from './index';
@@ -69,5 +70,50 @@ export const Dense = meta.story({
     const table = canvas.getByRole('table');
     await expect(within(table).getByText('core-de-02')).toBeVisible();
     await expect(within(table).getByText('edge-eu-01')).toBeVisible();
+  },
+});
+
+function ExpandableDataTableStory() {
+  const [expandedKeys, setExpandedKeys] = useState<Set<string | number>>(() => new Set([1]));
+  const toggleKey = (key: string | number) => {
+    setExpandedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  return (
+    <DataTable
+      variant="pill-list"
+      columns={COLUMNS}
+      rows={ROWS}
+      getRowKey={(row) => row.id}
+      onRowClick={(row) => toggleKey(row.id)}
+      expandable={{
+        expandedKeys,
+        onToggle: toggleKey,
+        renderExpanded: (row) => (
+          <div className="type-meta text-fg-secondary">
+            Expanded node details for {row.name} ({row.ipv4})
+          </div>
+        ),
+      }}
+    />
+  );
+}
+
+export const Expandable = meta.story({
+  render: () => <ExpandableDataTableStory />,
+  play: async ({ canvas, userEvent }) => {
+    const table = canvas.getByRole('table');
+    await expect(within(table).getByRole('columnheader', { name: 'Expand row' })).toBeInTheDocument();
+    await expect(within(table).getByText('Expanded node details for core-de-02 (192.0.2.10)')).toBeVisible();
+    const edgeRow = within(table).getByText('edge-eu-01').closest('tr')!;
+    await userEvent.click(within(edgeRow).getByRole('button', { name: 'Expand details' }));
+    await expect(
+      within(table).getByText('Expanded node details for edge-eu-01 (198.51.100.42)'),
+    ).toBeVisible();
   },
 });

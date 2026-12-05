@@ -361,6 +361,7 @@ describe('Icons & UI Primitives', () => {
       />,
     );
 
+    expect(screen.getByRole('columnheader', { name: 'Expand row' })).toBeInTheDocument();
     const expandTd = screen.getByRole('button', { name: 'Expand details' }).closest('td');
     expect(expandTd?.className).toContain('rounded-l-md');
     const firstDataTd = screen.getByRole('cell', { name: 'edge-eu-01' });
