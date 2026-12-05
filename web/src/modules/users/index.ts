@@ -12,10 +12,10 @@ export { formatUserSubtitle, validateVPNUsername } from './model/validateVPNUser
 export type { VPNUsernameValidationResult } from './model/validateVPNUsername';
 export { UserDetailDialogs } from './ui/UserDetailDialogs';
 export type { UserDetailDialogsProps } from './ui/UserDetailDialogs';
+export { UserExpandedSubscriptions } from './ui/UserExpandedSubscriptions';
+export type { UserExpandedSubscriptionsProps } from './ui/UserExpandedSubscriptions';
 export { UserFormDrawer } from './ui/UserFormDrawer';
 export type { UserFormDrawerProps } from './ui/UserFormDrawer';
-export { UserIpActivityCard } from './ui/UserIpActivityCard';
-export type { UserIpActivityCardProps } from './ui/UserIpActivityCard';
 export { UserIpActivityCell } from './ui/UserIpActivityCell';
 export type { UserIpActivityCellProps } from './ui/UserIpActivityCell';
 export { UserOverviewCard } from './ui/UserOverviewCard';

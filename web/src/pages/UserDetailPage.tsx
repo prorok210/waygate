@@ -1,5 +1,4 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
 import type { SubscriptionDTO } from '@/api/types';
 import {
   Button,
@@ -28,13 +27,7 @@ import {
   extractSubscriptionOnlineIps,
   formatDateShortUTC,
 } from '@/modules/subscriptions';
-import {
-  UserDetailDialogs,
-  UserFormDrawer,
-  UserIpActivityCard,
-  UserOverviewCard,
-  useUserDetail,
-} from '@/modules/users';
+import { UserDetailDialogs, UserFormDrawer, UserOverviewCard, useUserDetail } from '@/modules/users';
 
 export function UserDetailPage() {
   const { t } = useI18n();
@@ -73,10 +66,7 @@ export function UserDetailPage() {
     return (
       <div className="flex flex-col gap-5">
         <Skeleton variant="card" height="84px" />
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <Skeleton variant="card" />
-          <Skeleton variant="card" />
-        </div>
+        <Skeleton variant="card" height="148px" />
         <Skeleton variant="card" height="240px" />
       </div>
     );
@@ -102,7 +92,7 @@ export function UserDetailPage() {
   const onlineSummary = user.connected_ip
     ? t('users.onlineWithIp', { ip: user.connected_ip })
     : t('users.offline');
-  const trimmedDisplayName = user.display_name.trim();
+  const trimmedDisplayName = (user.display_name ?? '').trim();
   const freshnessText = trimmedDisplayName ? `${trimmedDisplayName} · ${onlineSummary}` : onlineSummary;
 
   const columns: DataTableColumn<SubscriptionDTO>[] = [
@@ -130,29 +120,8 @@ export function UserDetailPage() {
     },
     {
       key: 'chains',
-      header: t('users.columns.chainsUuids'),
-      renderCell: (sub) =>
-        sub.chains.length === 0 ? (
-          <span className="type-meta text-fg-muted">{t('common.none')}</span>
-        ) : (
-          <div className="flex max-w-[135px] flex-col gap-1 xl:max-w-none">
-            {sub.chains.map((c) => (
-              <div key={c.chain_id} className="flex flex-wrap items-center gap-1.5">
-                <Link
-                  to="/chains/$id"
-                  params={{ id: String(c.chain_id) }}
-                  translate="no"
-                  className="type-meta truncate text-accent-signal hover:underline"
-                >
-                  {c.chain_name}
-                </Link>
-                <span translate="no" className="type-mono-sm text-fg-muted">
-                  {c.client_uuid.slice(0, 8)}…
-                </span>
-              </div>
-            ))}
-          </div>
-        ),
+      header: t('subscriptions.columns.chains'),
+      renderCell: (sub) => <SubscriptionChainsBadge chains={sub.chains} />,
     },
     {
       key: 'traffic',
@@ -281,8 +250,6 @@ export function UserDetailPage() {
       ) : null}
 
       <UserOverviewCard user={user} />
-
-      <UserIpActivityCard user={user} />
 
       <DataTable
         title={t('users.detail.ownedSubscriptions')}

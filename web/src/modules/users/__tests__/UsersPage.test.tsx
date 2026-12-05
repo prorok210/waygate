@@ -165,17 +165,17 @@ describe('UsersPage', () => {
     expect(within(table).queryByRole('button', { name: /^\+ / })).not.toBeInTheDocument();
     expect(within(table).getByRole('button', { name: 'Add Subscription' })).toBeInTheDocument();
 
-    // No inline accordion expand controls; freshness hints row click to open details
-    expect(screen.queryByRole('button', { name: 'Expand details' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Show Details' })).not.toBeInTheDocument();
-    expect(screen.getByText(/Click a row to open user details/i)).toBeInTheDocument();
+    // Expand chevron is present and freshness hints row click to expand subscriptions
+    expect(within(table).getByRole('button', { name: 'Expand details' })).toBeInTheDocument();
+    expect(screen.getByText(/Click a row to expand subscriptions/i)).toBeInTheDocument();
 
     expect(screen.queryByRole('button', { name: /^Filters/i })).not.toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Search users' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
   });
 
-  it('displays IP Activity (IP — subscription) column with +N more pill and Offline state', async () => {
+  it('displays compact IP Activity (1 IP + +N more) and opens HoverPopover listing all active IPs', async () => {
+    const user = userEvent.setup();
     vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: aliceMultiSubs });
 
     renderUsersPage('/users');
@@ -185,10 +185,17 @@ describe('UsersPage', () => {
     expect(within(table).queryByRole('columnheader', { name: 'Online IP' })).not.toBeInTheDocument();
 
     const aliceRow = within(table).getByRole('link', { name: 'alice.ops' }).closest('tr')!;
-    expect(within(aliceRow).getByTestId('user-ip-activity-primary')).toHaveTextContent(
-      '192.0.2.84—alice-laptop',
-    );
+    const primaryChip = within(aliceRow).getByTestId('user-ip-activity-primary');
+    expect(primaryChip).toHaveTextContent('192.0.2.84');
+    expect(primaryChip).not.toHaveTextContent('alice-laptop');
     expect(within(aliceRow).getByTestId('user-ip-activity-more')).toHaveTextContent('+1 more');
+
+    await user.hover(within(aliceRow).getByTestId('user-ip-activity-trigger'));
+    const popover = await screen.findByTestId('user-ip-activity-popover');
+    expect(within(popover).getByText('192.0.2.84')).toBeInTheDocument();
+    expect(within(popover).getByText('alice-laptop')).toBeInTheDocument();
+    expect(within(popover).getByText('198.51.100.12')).toBeInTheDocument();
+    expect(within(popover).getByText('alice-phone')).toBeInTheDocument();
 
     const daveRow = within(table).getByRole('link', { name: 'dave.qa' }).closest('tr')!;
     expect(within(daveRow).getByText('Offline')).toBeInTheDocument();
@@ -341,24 +348,111 @@ describe('UsersPage', () => {
     expect(subsSpy).not.toHaveBeenCalledWith({ user_id: 1 });
   });
 
-  it('navigates to /users/:id when clicking user row while Edit and Add Subscription action buttons stop propagation', async () => {
+  it('expands and collapses subscriptions on row click / chevron while username link opens /users/:id and inline Delivery/Edit open drawers', async () => {
     const user = userEvent.setup();
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: aliceMultiSubs });
+    vi.spyOn(subscriptionsApi, 'get').mockResolvedValue(aliceMultiSubs[0]!);
+    vi.spyOn(subscriptionsApi, 'links').mockResolvedValue({
+      sub_url: 'https://sub.example.com/sub/tok_example_101',
+      qr_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><rect width="4" height="4"/></svg>',
+      formats: {
+        vless: 'vless://example',
+        singbox: 'https://sub.example.com/sub/tok_example_101?format=singbox',
+        clash: 'https://sub.example.com/sub/tok_example_101?format=clash',
+        html: 'https://sub.example.com/sub/tok_example_101?format=html',
+        json: 'https://sub.example.com/sub/tok_example_101?format=json',
+      },
+    });
 
-    const { unmount } = renderUsersPage('/users');
+    renderUsersPage('/users');
     const table = await screen.findByRole('table');
 
-    // Edit button opens drawer without navigating away
+    // Edit button opens user edit drawer without navigating or expanding
     const aliceRow = within(table).getByRole('link', { name: 'alice.ops' }).closest('tr')!;
     await user.click(within(aliceRow).getByRole('button', { name: 'Edit' }));
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
     expect(screen.queryByTestId('user-detail-route')).not.toBeInTheDocument();
-    unmount();
+    expect(screen.queryByTestId('user-expanded-subscriptions')).not.toBeInTheDocument();
 
-    // Clicking non-interactive row cell navigates directly to /users/:id
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    // Clicking non-interactive cell in user row expands inline subscriptions instead of navigating
+    await user.click(within(aliceRow).getByText('2 / 2 active'));
+    expect(screen.queryByTestId('user-detail-route')).not.toBeInTheDocument();
+    const expanded = within(table).getByTestId('user-expanded-subscriptions');
+    expect(within(expanded).getByText('alice-laptop')).toBeInTheDocument();
+    expect(within(expanded).getByText('alice-phone')).toBeInTheDocument();
+
+    // Quick Edit button inside expanded row opens SubscriptionFormDrawer
+    const laptopRow = within(expanded).getByTestId('user-expanded-sub-101');
+    await user.click(within(laptopRow).getByRole('button', { name: 'Edit' }));
+    expect(await screen.findByText('Edit Subscription · alice-laptop')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    // Quick Delivery & QR button inside expanded row opens SubscriptionDeliveryDrawer
+    await user.click(within(laptopRow).getByRole('button', { name: 'Delivery & QR' }));
+    expect(await screen.findByText('Delivery & QR · alice-laptop')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+
+    // Clicking expand/collapse chevron collapses the expanded panel
+    await user.click(within(aliceRow).getByRole('button', { name: 'Collapse details' }));
+    expect(within(table).queryByTestId('user-expanded-subscriptions')).not.toBeInTheDocument();
+
+    // Expanding user without subscriptions shows compact empty prompt
+    const daveRow = within(table).getByRole('link', { name: 'dave.qa' }).closest('tr')!;
+    await user.click(within(daveRow).getByRole('button', { name: 'Expand details' }));
+    expect(within(table).getByTestId('user-expanded-subs-empty')).toHaveTextContent(
+      'No subscriptions configured for dave.qa yet.',
+    );
+  });
+
+  it('deletes user from desktop and mobile row actions via ConfirmDialog and surfaces API errors inline', async () => {
+    const user = userEvent.setup();
+    const removeSpy = vi
+      .spyOn(usersApi, 'remove')
+      .mockRejectedValueOnce(
+        new ApiError({ status: 500, code: 'internal_error', error: 'delete failed on backend' }),
+      )
+      .mockResolvedValue({ ok: true });
+
     renderUsersPage('/users');
-    const freshTable = await screen.findByRole('table');
-    await user.click(within(freshTable).getByText('192.0.2.84'));
-    expect(await screen.findByTestId('user-detail-route')).toHaveTextContent('User Detail 1 (/users/1)');
+    const table = await screen.findByRole('table');
+
+    // Desktop row Delete -> Cancel closes without calling API
+    const aliceRow = within(table).getByRole('link', { name: 'alice.ops' }).closest('tr')!;
+    await user.click(within(aliceRow).getByRole('button', { name: 'Delete' }));
+    const cancelDialog = await screen.findByRole('alertdialog');
+    expect(within(cancelDialog).getByText('Delete user alice.ops?')).toBeInTheDocument();
+    await user.click(within(cancelDialog).getByRole('button', { name: 'Cancel' }));
+    expect(removeSpy).not.toHaveBeenCalled();
+
+    // Confirm Delete when API fails keeps dialog open with inline alert, then retry succeeds
+    await user.click(within(aliceRow).getByRole('button', { name: 'Delete' }));
+    const failDialog = await screen.findByRole('alertdialog');
+    await user.click(within(failDialog).getByRole('button', { name: 'Delete User' }));
+    expect(await within(failDialog).findByRole('alert')).toHaveTextContent('delete failed on backend');
+
+    await user.click(within(failDialog).getByRole('button', { name: 'Delete User' }));
+    await waitFor(() => {
+      expect(removeSpy).toHaveBeenCalledWith(1);
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    });
+
+    // Mobile card Delete button also opens ConfirmDialog without expanding/navigating
+    const mobileCards = screen.getByTestId('datatable-mobile-cards');
+    const daveCard = within(mobileCards).getByRole('link', { name: 'dave.qa' }).closest('[tabindex]')!;
+    await user.click(within(daveCard as HTMLElement).getByRole('button', { name: 'Delete' }));
+    const mobileDialog = await screen.findByRole('alertdialog');
+    expect(within(mobileDialog).getByText('Delete user dave.qa?')).toBeInTheDocument();
+    await user.click(within(mobileDialog).getByRole('button', { name: 'Delete User' }));
+    await waitFor(() => {
+      expect(removeSpy).toHaveBeenCalledWith(2);
+    });
   });
 
   it('shows inline validation error and blocks submit when initial subscription Limit (GiB) is negative', async () => {
