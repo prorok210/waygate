@@ -1,6 +1,8 @@
 # Build outputs
 /bin/
 /dist/
+/node_modules/
+/test-results/
 /web/dist/
 /web/node_modules/
 
@@ -13,6 +15,11 @@ web/test-results/
 web/playwright-report/
 web/.verify/
 web/storybook-static/
+
+# Local private workflow & agent caches (never commit)
+.local/
+AGENTS.local.md
+.impeccable/
 
 # Local runtime state & secrets (never commit)
 *.db

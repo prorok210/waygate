@@ -28,7 +28,7 @@ Strict layered modular architecture under `web/src/`:
 - `e2e/` — Playwright E2E specs (`e2e/specs/`) and fixtures running against live `waygated`.
 - `scripts/` — token linter (`token-lint.mjs`, `build-tokens.mjs`), architecture checker (`arch-check.mjs`), OpenAPI drift checker (`api-check.mjs`), and visual UI verifier (`verify/`).
 
-UI/UX specs and verification docs live in `docs/ui-ux-design/` and `web/docs/VERIFY.md`.
+UI verification documentation lives in [`web/docs/VERIFY.md`](docs/VERIFY.md).
 
 ## Development
 
@@ -96,7 +96,7 @@ Frontend changes must pass **all four verification layers**:
 
 ## Workflow
 
-Follow the root [`AGENTS.md`](../AGENTS.md#workflow) process (mandatory worktree, PR template, up to 3 independent review waves until 0 findings).
+Follow the root [`AGENTS.md`](../AGENTS.md#workflow) PR workflow.
 
 Frontend pre-PR checklist:
 
@@ -105,21 +105,3 @@ Frontend pre-PR checklist:
 3. `npm --prefix web run verify:ui -- --base origin/main` passes with all unintended diffs resolved.
 4. `make web-e2e` passes with coverage of realistic scenarios and edge cases.
 5. Attach verification outputs and visual evidence (screenshots/diffs) in the PR `Evidence` section.
-
-## Skills
-
-Use these skills for frontend, UI/UX, and browser verification tasks:
-
-- **Design, UX & UI Quality:**
-  - `frontend-design` — visual design direction, layout composition, and typography.
-  - `impeccable` — UI critique, polish, simplification, animation, UX copy, accessibility, and design-token hygiene.
-  - `ui-ux-pro-max` — design systems, accessibility, responsive layout, charts, and interaction patterns.
-  - `web-design-guidelines` — auditing UI code against Web Interface Guidelines and accessibility standards.
-- **React & API Integration:**
-  - `vercel-react-best-practices` — React/TypeScript rendering performance, bundle optimization, and data-fetching patterns.
-  - `openapi-spec-generation` & `rest-api-design` — when coordinating OpenAPI schema or REST contract changes with the backend.
-- **UI Testing & Browser Verification:**
-  - `webapp-testing` — testing and debugging local web apps with Playwright, screenshots, and browser console logs.
-  - `playwright-cli` — automating browser flows and writing/debugging Playwright E2E specs.
-  - `agent-browser` — interactive exploratory QA, live UI inspection, and screenshot capture.
-- **Shared skills from root `AGENTS.md`:** `brainstorming`, `prototype`, `tdd`, `diagnosing-bugs`, `code-review`, `pr`.

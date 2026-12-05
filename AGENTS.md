@@ -7,10 +7,10 @@ Shared guidelines for working on Waygate. Before modifying domain-specific code,
 
 ## Project Overview
 
-Waygate is a lightweight, self-hosted management system for Xray and HAProxy proxy infrastructure. It consists of three main components:
+Waygate is a lightweight, self-hosted management system for VPN and proxy infrastructure. It consists of three main components:
 
 - **Control Plane (`waygated`)** — central service managing nodes, multi-hop routing chains (`1..16` hops), users, multi-format subscriptions (VLESS, Sing-box, Clash/Mihomo, customizable HTML portal with QR), external gateways, telemetry, alerts, Telegram notifications, and IP rotation.
-- **Node Agent (`waygate-agent`)** — lightweight per-node daemon accepting commands over mTLS, validating and applying Xray/HAProxy configurations, running route probes, and collecting host metrics.
+- **Node Agent (`waygate-agent`)** — lightweight per-node daemon accepting commands over mTLS or reverse-tunnel enrollment, validating and applying modular proxy core configurations (Xray, HAProxy), running route probes, and collecting host metrics.
 - **Web UI (`web/`)** — administrative SPA console (EN / RU) for cluster operations, users, chains, gateways, providers, alerts, settings, and audit logging.
 
 **Tech Stack:** Go 1.27, SQLite (WAL), gRPC/Protobuf, OpenAPI 3.0.3, React 19, TypeScript 5.9, Vite, Tailwind CSS v4, TanStack (Router, Query, Table, Form), Vitest, Storybook 11, Playwright.
@@ -20,8 +20,9 @@ Waygate is a lightweight, self-hosted management system for Xray and HAProxy pro
 - `cmd/` — binary entrypoints (`waygated`, `waygate-agent`, and `waygate-provider-example`) and dependency wiring (composition root).
 - `internal/` — Go backend domain logic and services. See [`internal/AGENTS.md`](internal/AGENTS.md).
 - `web/` — React + TypeScript SPA, design tokens, Storybook, MSW mocks, visual UI verifier, and Playwright E2E suite. See [`web/AGENTS.md`](web/AGENTS.md).
-- `docs/` — architecture docs (`ARCHITECTURE.md`, `CHAINS_ARCHITECTURE.md`, `PROVIDER_PLUGINS.md`), API contract (`API_CONTRACT.md`, `openapi.yaml`), and UI/UX specifications (`ui-ux-design/`).
+- `docs/` — architecture docs (`ARCHITECTURE.md`, `CHAINS_ARCHITECTURE.md`, `PROVIDER_PLUGINS.md`, `ROADMAP.md`) and API contract (`API_CONTRACT.md`, `openapi.yaml`).
 - `configs/` — reference configuration examples and validation tests.
+- `deploy/` — hardened systemd unit templates.
 - `scripts/` — helper scripts (including `pre-commit.sh`).
 - `tools/` — isolated `go.mod` for dev tools (`golangci-lint`, `mockery`).
 
@@ -75,40 +76,10 @@ Core local verification gate and domain checks:
 
 ## Workflow
 
-1. **Isolated worktree (mandatory):** execute every task strictly inside a dedicated `git worktree` (or Orca worktree) on a new feature branch created from the latest `origin/main`. Never work directly on `main`.
-2. **PR-only changes:** direct commits or pushes to `main`, `force push`, deleting `main`, bypassing hooks (`--no-verify`), and administrative bypasses are forbidden. Update feature branches using `git merge origin/main`.
-3. **Design & implementation:** for new features and non-trivial changes, establish the design first (`brainstorming`), implement (preferring test-first via `tdd`), and run all relevant verification suites (`make check`, `make generate-check`, plus Storybook, `verify:ui`, and `make web-e2e` for UI changes).
-4. **Open PR from template:** after code and checks are green, push the feature branch and open a PR against `main` using the `pr` skill template (`.github/PULL_REQUEST_TEMPLATE.md`: `Summary`, `Evidence`, `Merge Danger`).
-5. **Independent review in waves (until 0 findings, max 3 waves):**
-   - Run an independent two-axis review (`code-review`: Standards + Spec in separate subagents with fresh context).
-   - Fix every finding, re-run checks, and start the next review wave.
-   - Repeat until **0 findings**, up to a maximum of **3 waves**.
-   - If findings remain after wave 3, stop patching incrementally, rethink the approach, and redo the PR cleanly.
-6. **Merging PRs:**
-   - By default, once review reaches 0 findings and checks are green, **ask the user** before merging.
-   - **Exception:** small bugfixes and minor local features that do not require manual user review may be merged immediately after 0 review findings and green checks.
-7. **Reverts:** roll back merged changes only via a separate revert PR without rewriting `main` history.
+1. **Feature branch / isolated worktree:** develop on a dedicated branch created from the latest `origin/main` (preferring an isolated `git worktree`). Never commit directly to `main`.
+2. **PR-only changes:** direct pushes to `main`, force pushes, bypassing hooks (`--no-verify`), and history rewrites on `main` are forbidden. Update feature branches using `git merge origin/main`.
+3. **Design & verification:** for non-trivial changes, agree on architecture/API contract first (`docs/openapi.yaml` for HTTP changes), implement with test coverage, and run all required verification suites (`make check`, `make generate-check`, plus Storybook, `verify:ui`, and `make web-e2e` for UI changes).
+4. **Open PR from template:** after code and checks are green, push the feature branch and open a PR against `main` using [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md) (`Summary`, `Evidence`, `Merge Danger`).
+5. **Review & merge:** address all review findings, re-verify checks, and merge only via PR. Roll back merged changes via a separate revert PR without rewriting `main` history.
 
-## Skills
-
-Use installed skills at the appropriate stage (always read the skill's `SKILL.md` before applying it):
-
-- **Design, Architecture & API Contracts:**
-  - `brainstorming` — explore requirements and design options before building new features or changing behavior.
-  - `codebase-design` — design deep modules, clean boundaries, interfaces, and testability.
-  - `domain-modeling` — sharpen domain terminology, `GLOSSARY.md`, and ADRs.
-  - `rest-api-design` — RESTful endpoint design, HTTP semantics, status codes, pagination, and versioning.
-  - `openapi-spec-generation` — authoring and maintaining clean OpenAPI 3.0.3 specifications (`docs/openapi.yaml`).
-  - `prototype` — build a throwaway prototype to validate state models or UI concepts.
-  - `research` — investigate technical topics, docs, and APIs against primary sources.
-- **Development & Debugging:**
-  - `tdd` — test-first feature development and bug fixing (red-green-refactor) and integration testing.
-  - `diagnosing-bugs` — structured root-cause diagnosis for hard bugs and performance regressions.
-- **PRs, Review & Orchestration:**
-  - `pr` — format Pull Request descriptions (`Summary`, `Evidence`, `Merge Danger`).
-  - `code-review` — independent two-axis review (Standards + Spec) via parallel subagents.
-  - `orca-cli` — manage Orca worktrees, terminals, and embedded browser when working in Orca.
-  - `orchestration` — coordinate separate Orca worker agents when cross-agent review or isolated workspaces are needed.
-- **Domain-specific skills:**
-  - Go backend, SQLite & gRPC — see [`internal/AGENTS.md`](internal/AGENTS.md#skills).
-  - Frontend, UI/UX & Playwright — see [`web/AGENTS.md`](web/AGENTS.md#skills).
+> Local/private agent workflow overrides (not tracked in Git) may be stored in gitignored `AGENTS.local.md` or `.local/`.

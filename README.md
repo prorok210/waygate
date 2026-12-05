@@ -1,6 +1,7 @@
 # waygate
 
 [![CI](https://github.com/prorok210/waygate/actions/workflows/ci.yml/badge.svg)](https://github.com/prorok210/waygate/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/prorok210/waygate?display_name=tag)](https://github.com/prorok210/waygate/releases)
 ![Go 1.27](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)
 ![Static CGO_ENABLED=0](https://img.shields.io/badge/Static-CGO__ENABLED%3D0-2ea44f)
 [![OpenAPI 3.0.3](https://img.shields.io/badge/OpenAPI-3.0.3-6BA539?logo=openapiinitiative&logoColor=white)](docs/openapi.yaml)
@@ -8,20 +9,28 @@
 ![gitleaks](https://img.shields.io/badge/gitleaks-enabled-1f6feb)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Lightweight self-hosted management system for Xray and HAProxy proxy infrastructure: control plane (`waygated`), node agent (`waygate-agent`), and administrative web console (`web/`) for managing universal nodes, multi-hop routing chains (`1..16` hops over IPv4 / IPv6 / `wg0`), and external gateways (`external_gateways`) backed by SQLite (WAL).
+Lightweight, self-hosted control plane (`waygated`), node agent (`waygate-agent`), and web console (`web/`) for managing VPN and proxy infrastructure — supporting modular proxy cores (`Xray`, `HAProxy`), universal nodes, multi-hop routing chains (`1..16` hops over IPv4 / IPv6 / `wg0`), external gateways, multi-format client subscriptions, telemetry, alerts, and IP rotation backed by SQLite (WAL).
 
 ## Key Features
 
-- **Lightweight & self-contained:** static Go binaries (`waygated` and `waygate-agent`), local SQLite (WAL) persistence, and native management of Xray and HAProxy services.
+- **Lightweight & self-contained:** static Go binaries (`waygated` and `waygate-agent`), local SQLite (WAL) persistence, and modular proxy core management (`Xray`, `HAProxy`, plus agent-first `none` onboarding).
 - **Secure by default:**
-  - mutual TLS (TLS 1.3) between `waygated` and `waygate-agent` with zero-downtime `SIGHUP` certificate hot-reload;
+  - mutual TLS (TLS 1.3) between `waygated` and `waygate-agent` (direct mTLS or outbound reverse-tunnel enrollment) with zero-downtime `SIGHUP` certificate hot-reload;
   - isolated Admin/UI listener (default `127.0.0.1:8090`) with Argon2id password hashing, `HttpOnly`/`SameSite=Strict` sessions, session rotation on TOTP changes, CSRF protection (`Origin`/`Sec-Fetch-Site` + `X-Waygate-CSRF`), rate limiting, and TOTP 2FA;
   - separate read-only Subscription listener exposing zero admin routes;
   - fail-closed validation of Xray (`xray run -test`) and HAProxy (`haproxy -c -f`) configs with automatic rollback on the agent, SSRF/DNS-rebinding protection for external providers and Telegram integration, symlink refusal, and strict `0700`/`0600` permissions for secrets and databases.
 - **Unified operations console (EN / RU):**
   - cluster overview, CPU/RAM/network/disk telemetry, alert rules, and Telegram notifications/commands;
   - 1:N user-to-subscription model (user -> devices/subscriptions) with traffic quotas, reset schedules, and expiration dates;
-  - multi-format subscriptions (VLESS, Sing-box 1.12+, Clash/Mihomo, customizable HTML portal with QR, and JSON metadata), `xhttp` / `vision` transports, multi-hop chains (`1..16` hops over IPv4 / IPv6 / `wg0`), external gateways (`external_gateways` with probe -> attach), IP rotation (manual + Hetzner / Sprintbox + Cloudflare DNS + external VM/DNS plugins), admin management, DB backups, and audit logs.
+  - multi-format subscriptions (VLESS, Sing-box 1.12+, Clash/Mihomo, Xray JSON, customizable HTML portal with QR, and JSON metadata), `xhttp` / `vision` transports, multi-hop chains (`1..16` hops over IPv4 / IPv6 / `wg0`), external gateways (`external_gateways` with probe -> attach), IP health monitoring & rotation (`manual`, Cloudflare DNS, external VM/DNS plugins via `providers_dir`, plus experimental built-in `hetzner`/`sprintbox` adapters), admin management, DB backups, and audit logs.
+
+## Installation & Packages
+
+Pre-built artifacts are published on every tagged release (`v*`):
+
+- **Linux archives & binaries:** `.tar.gz` bundles (binary + example config + systemd unit) and `SHA256SUMS` for `linux/amd64` and `linux/arm64` on [GitHub Releases](https://github.com/prorok210/waygate/releases).
+- **Debian / Ubuntu (`.deb`) & RHEL / Fedora (`.rpm`):** ready-to-install packages for `waygated` and `waygate-agent` attached to each release.
+- **Container images (GHCR):** multi-arch (`linux/amd64`, `linux/arm64`) images published to `ghcr.io/prorok210/waygated` and `ghcr.io/prorok210/waygate-agent`.
 
 ## CLI Reference
 
@@ -208,9 +217,9 @@ make clean                         # remove build outputs, verification caches, 
 
 ## Documentation
 
-- [AGENTS.md](AGENTS.md) — shared engineering rules, workflow, and skills.
-- [internal/AGENTS.md](internal/AGENTS.md) — Go backend conventions, rules, and skills (`cmd/`, `internal/`).
-- [web/AGENTS.md](web/AGENTS.md) — frontend architecture, design tokens, mandatory UI checks, and skills (`web/`).
+- [AGENTS.md](AGENTS.md) — shared engineering rules, conventions, and verification guide (for contributors and AI coding agents).
+- [internal/AGENTS.md](internal/AGENTS.md) — Go backend architecture, conventions, and rules (`cmd/`, `internal/`).
+- [web/AGENTS.md](web/AGENTS.md) — frontend architecture, design tokens, and UI verification (`web/`).
 - [CONTRIBUTING.md](CONTRIBUTING.md) — contribution guide and PR workflow.
 - [SECURITY.md](SECURITY.md) — security policy and vulnerability reporting.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — system architecture, database schema, and security model.
@@ -219,8 +228,7 @@ make clean                         # remove build outputs, verification caches, 
 - [docs/openapi.yaml](docs/openapi.yaml) — OpenAPI 3.0.3 specification.
 - [docs/PROVIDER_PLUGINS.md](docs/PROVIDER_PLUGINS.md) — protocol and security requirements for external VM/DNS plugins (`providers_dir`).
 - [web/docs/VERIFY.md](web/docs/VERIFY.md) — Storybook and visual UI verifier guide.
-- [docs/ROADMAP.md](docs/ROADMAP.md) — project milestones and roadmap.
-- [docs/SWARM_PLAYBOOK.md](docs/SWARM_PLAYBOOK.md) — parallel multi-agent development and review playbook.
+- [docs/ROADMAP.md](docs/ROADMAP.md) — current capabilities and upcoming directions.
 
 ## License
 

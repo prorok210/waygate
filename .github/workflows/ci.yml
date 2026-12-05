@@ -5,7 +5,6 @@ on:
     branches: [main]
   push:
     branches: [main]
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -99,8 +98,6 @@ jobs:
           fi
 
       - name: Run coverage and write step summary
-        # Once the repository becomes public, wire Codecov upload (pinned by full commit SHA)
-        # for coverage.out and web/coverage/lcov.info and enable a dynamic coverage badge in README.md.
         run: |
           set -euo pipefail
           make coverage
@@ -123,6 +120,36 @@ jobs:
             echo "| Go (Statements) | ${go_total} |"
             echo "${web_rows}"
           } >> "${GITHUB_STEP_SUMMARY}"
+
+  web-storybook:
+    name: Web UI Storybook & A11y
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install Web UI dependencies
+        run: make web-install
+
+      - name: Install Playwright Chromium
+        run: npx --prefix web playwright install --with-deps chromium
+
+      - name: Run Storybook stories and a11y checks
+        run: npm --prefix web run test:stories
+
+      - name: Build static Storybook bundle
+        run: npm --prefix web run build-storybook
 
   web-e2e:
     name: Web UI E2E (Playwright Chromium)
@@ -172,11 +199,11 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  build-linux:
-    name: Build static Linux binaries
+  build-packages:
+    name: Build Linux Binaries, Packages & Containers
     needs: check
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -200,70 +227,57 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      - name: Install Web UI dependencies
-        run: make web-install
+      - name: Install Web UI dependencies and build SPA
+        run: |
+          make web-install
+          make web-build
 
-      - name: Cross-compile static Linux binaries and verify checksums
+      - name: Build snapshot archives and Linux packages (GoReleaser)
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: "~> v2"
+          args: release --snapshot --clean
+
+      - name: Verify snapshot checksums
         run: |
           set -euo pipefail
-          make build-linux GOARCH=amd64
-          make build-linux GOARCH=arm64
           (cd dist && sha256sum -c SHA256SUMS)
           ls -la dist
 
-      - name: Upload Linux build artifacts
+      - name: Upload snapshot build artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: waygate-linux-dist
+          name: waygate-snapshot-packages
           path: |
-            dist/waygate*-linux-*
+            dist/*.tar.gz
+            dist/*.deb
+            dist/*.rpm
             dist/SHA256SUMS
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7
           overwrite: true
 
-  release:
-    name: Publish GitHub Release
-    needs: build-linux
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - name: Download Linux build artifacts
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: waygate-linux-dist
-          path: dist
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - name: Verify checksums and publish GitHub Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG_NAME: ${{ github.ref_name }}
-          REPO_NAME: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          if [[ ! "${TAG_NAME}" =~ ^v[0-9A-Za-z._+-]+$ ]]; then
-            echo "Invalid release tag name: ${TAG_NAME}" >&2
-            exit 1
-          fi
-          (cd dist && sha256sum -c SHA256SUMS)
-          if gh release view "${TAG_NAME}" --repo "${REPO_NAME}" >/dev/null 2>&1; then
-            gh release upload "${TAG_NAME}" --repo "${REPO_NAME}" --clobber \
-              dist/waygated-linux-amd64 \
-              dist/waygated-linux-arm64 \
-              dist/waygate-agent-linux-amd64 \
-              dist/waygate-agent-linux-arm64 \
-              dist/SHA256SUMS
-          else
-            gh release create "${TAG_NAME}" --repo "${REPO_NAME}" \
-              --verify-tag \
-              --generate-notes \
-              --title "waygate ${TAG_NAME}" \
-              dist/waygated-linux-amd64 \
-              dist/waygated-linux-arm64 \
-              dist/waygate-agent-linux-amd64 \
-              dist/waygate-agent-linux-arm64 \
-              dist/SHA256SUMS
-          fi
+      - name: Validate waygated Docker image build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d1b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/docker/Dockerfile.waygated
+          platforms: linux/amd64
+          push: false
+          build-args: |
+            VERSION=ci-snapshot
+            COMMIT=${{ github.sha }}
+
+      - name: Validate waygate-agent Docker image build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d1b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/docker/Dockerfile.waygate-agent
+          platforms: linux/amd64
+          push: false
+          build-args: |
+            VERSION=ci-snapshot
+            COMMIT=${{ github.sha }}

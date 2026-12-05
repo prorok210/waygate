@@ -17,11 +17,9 @@ make web-install
 
 ## Workflow (Git & PRs)
 
-The full workflow (working strictly inside an isolated `git worktree` from `origin/main`, PR-only changes, independent review waves up to 0 findings, merge rules, and reverts) is defined in [`AGENTS.md`](AGENTS.md#workflow).
-
-Quick summary:
-- Work on a dedicated feature branch (`feat/<name>`, `fix/<name>`, `docs/<name>`) and open a PR into `main` using [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md).
+- Work on a dedicated feature branch (`feat/<name>`, `fix/<name>`, `docs/<name>`) created from the latest `origin/main` (an isolated `git worktree` is recommended) and open a PR into `main` using [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md).
 - Never push directly to `main` or use `force push` / `--no-verify`; update branches via `git merge origin/main`.
+- Additional engineering guidelines for contributors and AI coding agents live in [`AGENTS.md`](AGENTS.md#workflow).
 
 ## Code & Contract Conventions
 

@@ -1,0 +1,124 @@
+version: 2
+
+project_name: waygate
+
+builds:
+  - id: waygated
+    main: ./cmd/waygated
+    binary: waygated
+    env:
+      - CGO_ENABLED=0
+    tags:
+      - embedweb
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X github.com/prorok210/waygate/internal/version.Version={{ .Version }} -X github.com/prorok210/waygate/internal/version.Commit={{ .ShortCommit }} -X github.com/prorok210/waygate/internal/version.BuildDate={{ .Date }}
+    goos:
+      - linux
+    goarch:
+      - amd64
+      - arm64
+
+  - id: waygate-agent
+    main: ./cmd/waygate-agent
+    binary: waygate-agent
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X github.com/prorok210/waygate/internal/version.Version={{ .Version }} -X github.com/prorok210/waygate/internal/version.Commit={{ .ShortCommit }} -X github.com/prorok210/waygate/internal/version.BuildDate={{ .Date }}
+    goos:
+      - linux
+    goarch:
+      - amd64
+      - arm64
+
+archives:
+  - id: waygated
+    ids:
+      - waygated
+    formats:
+      - tar.gz
+    name_template: "waygated_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+      - src: configs/waygated.example.json
+        dst: configs
+      - src: deploy/systemd/waygated.service
+        dst: systemd
+
+  - id: waygate-agent
+    ids:
+      - waygate-agent
+    formats:
+      - tar.gz
+    name_template: "waygate-agent_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+      - src: configs/waygate-agent.example.json
+        dst: configs
+      - src: deploy/systemd/waygate-agent.service
+        dst: systemd
+
+nfpms:
+  - id: waygated
+    ids:
+      - waygated
+    package_name: waygated
+    vendor: Waygate
+    homepage: https://github.com/prorok210/waygate
+    maintainer: Waygate Maintainers
+    description: Self-hosted control plane for managing VPN and proxy infrastructure
+    license: MIT
+    formats:
+      - deb
+      - rpm
+    bindir: /usr/local/bin
+    contents:
+      - src: deploy/systemd/waygated.service
+        dst: /lib/systemd/system/waygated.service
+      - src: configs/waygated.example.json
+        dst: /etc/waygate/waygated.example.json
+        type: config|noreplace
+
+  - id: waygate-agent
+    ids:
+      - waygate-agent
+    package_name: waygate-agent
+    vendor: Waygate
+    homepage: https://github.com/prorok210/waygate
+    maintainer: Waygate Maintainers
+    description: Lightweight node agent for Waygate VPN and proxy infrastructure
+    license: MIT
+    formats:
+      - deb
+      - rpm
+    bindir: /usr/local/bin
+    contents:
+      - src: deploy/systemd/waygate-agent.service
+        dst: /lib/systemd/system/waygate-agent.service
+      - src: configs/waygate-agent.example.json
+        dst: /etc/waygate-agent/agent.example.json
+        type: config|noreplace
+
+checksum:
+  name_template: SHA256SUMS
+  algorithm: sha256
+
+changelog:
+  sort: asc
+  use: github
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"
+      - Merge pull request
+      - Merge branch
+
+release:
+  name_template: "waygate {{ .Tag }}"
