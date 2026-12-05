@@ -87,6 +87,30 @@ export const MOCK_CHAINS: ChainDTO[] = [
     created_at: '2026-11-17T09:00:00Z',
     updated_at: '2026-12-01T18:00:00Z',
   },
+  {
+    id: 3,
+    name: 'us-backup-vision',
+    label: 'US Backup Vision',
+    entry_port: 8443,
+    enabled: true,
+    egress_mode: 'direct',
+    gateway_id: null,
+    hops: [
+      {
+        id: 31,
+        hop_order: 0,
+        kind: 'node',
+        node_id: 3,
+        node_name: 'exit-us-03',
+        gateway_id: null,
+        gateway_name: '',
+        transit_family: 'ipv4',
+        transit_uuid: '',
+      },
+    ],
+    created_at: '2026-11-19T12:00:00Z',
+    updated_at: '2026-12-01T19:00:00Z',
+  },
 ];
 
 export const MOCK_USERS: UserDTO[] = [
@@ -151,7 +175,7 @@ export const MOCK_SUBSCRIPTIONS: MockSubscriptionDTO[] = [
     xray_email: 'alice/macbook-pro',
     sub_token: 'example-sub-token-alice-01',
     sub_url: 'https://sub.example.com/sub/example-sub-token-alice-01',
-    chain_ids: [1, 2],
+    chain_ids: [1, 2, 3],
     chains: [
       {
         chain_id: 1,
@@ -164,6 +188,12 @@ export const MOCK_SUBSCRIPTIONS: MockSubscriptionDTO[] = [
         chain_name: 'de-direct-vision',
         chain_label: 'DE Direct Vision',
         client_uuid: '11111111-2222-4333-8444-555555555502',
+      },
+      {
+        chain_id: 3,
+        chain_name: 'us-backup-vision',
+        chain_label: 'US Backup Vision',
+        client_uuid: '11111111-2222-4333-8444-555555555509',
       },
     ],
     connected_ip: '198.51.100.42',

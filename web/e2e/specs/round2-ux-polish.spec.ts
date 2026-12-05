@@ -798,17 +798,34 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
     await injectSessionCookies(page, api);
     await page.goto('/users');
 
-    // Users IP Activity column shows paired "IP — subscription" + "+1 more" chip
+    // Users IP Activity column shows compact 1 IP + "+1 more" pill and HoverPopover with full list
     await expect(page.getByRole('columnheader', { name: 'IP Activity' })).toBeVisible();
     const userRow = page.locator('tr', { hasText: activeUser.username });
     await expect(userRow.getByTestId('user-ip-activity-primary')).toContainText(/198\.51\.100\.7[23]/);
-    await expect(userRow.getByTestId('user-ip-activity-primary')).toContainText(/laptop|phone/);
+    await expect(userRow.getByTestId('user-ip-activity-primary')).not.toContainText(/laptop|phone/);
     await expect(userRow.getByTestId('user-ip-activity-more')).toContainText('+1 more');
+
+    const ipTrigger = userRow.getByTestId('user-ip-activity-trigger');
+    await ipTrigger.hover();
+    const ipPopover = page.getByTestId('user-ip-activity-popover');
+    await expect(ipPopover).toBeVisible();
+    await expect(ipPopover).toContainText('198.51.100.72');
+    await expect(ipPopover).toContainText('laptop');
+    await expect(ipPopover).toContainText('198.51.100.73');
+    await expect(ipPopover).toContainText('phone');
+
+    // Keyboard accessibility: Escape closes, Enter reopens
+    await page.keyboard.press('Escape');
+    await expect(ipPopover).toBeHidden();
+    await ipTrigger.focus();
+    await page.keyboard.press('Enter');
+    await expect(ipPopover).toBeVisible();
+    await page.keyboard.press('Escape');
 
     await maybeCaptureR2Screenshot(page, 'users-1440.png');
 
-    // Clicking user row navigates to User Detail with dedicated IP Activity Log (IP — Subscription)
-    await userRow.click();
+    // Clicking username link navigates to User Detail with compact summary & IP Activity
+    await page.getByRole('link', { name: activeUser.username, exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/users/${activeUser.id}$`));
     const ipLog = page.getByTestId('user-ip-activity-log');
     await expect(ipLog).toBeVisible();
@@ -850,6 +867,12 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
     const multiIpRow = page.locator('tr', { hasText: 'laptop' });
     await expect(multiIpRow.getByTestId('online-ip-chip')).toHaveCount(3);
     await expect(multiIpRow.getByTestId('online-ips-overflow')).toContainText('+1');
+    await multiIpRow.getByTestId('online-ips-trigger').hover();
+    const onlineIpsPopover = page.getByTestId('online-ips-popover');
+    await expect(onlineIpsPopover).toBeVisible();
+    await expect(onlineIpsPopover).toContainText('198.51.100.76');
+    await page.keyboard.press('Escape');
+    await expect(onlineIpsPopover).toBeHidden();
     await page.unroute('**/api/v1/subscriptions*');
 
     // Always-visible inline filters & zero toggleable "Filters" button across all 9 domains

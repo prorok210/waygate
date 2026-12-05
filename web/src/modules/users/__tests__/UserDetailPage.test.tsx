@@ -83,9 +83,11 @@ describe('UserDetailPage', () => {
     vi.restoreAllMocks();
   });
 
-  it('omits empty display_name cleanly and renders Unlimited pill for zero-limit traffic', async () => {
+  it('omits empty optional metadata (display_name, telegram_id, note) cleanly and renders Unlimited pill for zero-limit traffic', async () => {
     const unlimitedDetail = makeUserDetail({
       display_name: '',
+      telegram_id: '',
+      note: '',
       total_traffic_limit_bytes: 0,
       subscriptions: [{ ...sampleSub, traffic_limit_bytes: 0 }],
     });
@@ -94,10 +96,20 @@ describe('UserDetailPage', () => {
     renderDetail('/users/1');
 
     expect(await screen.findByRole('heading', { name: 'alice.ops' })).toBeInTheDocument();
+    const summary = screen.getByTestId('user-detail-summary');
+    expect(within(summary).queryByText('Display Name')).not.toBeInTheDocument();
+    expect(within(summary).queryByText('Telegram ID')).not.toBeInTheDocument();
+    expect(within(summary).queryByText('Note')).not.toBeInTheDocument();
+    expect(within(summary).queryByText('—')).not.toBeInTheDocument();
     expect(screen.queryByText(/No display name/i)).not.toBeInTheDocument();
     expect(screen.getAllByTestId('unlimited-quota-pill').length).toBeGreaterThanOrEqual(2);
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'eu-relay-exit' })).toHaveAttribute('href', '/chains/1');
+
+    const table = screen.getByRole('table');
+    expect(within(table).getByRole('columnheader', { name: 'Chains' })).toBeInTheDocument();
+    const chainLink = within(table).getByRole('link', { name: 'eu-relay-exit' });
+    expect(chainLink).toHaveAttribute('href', '/chains/1');
+    expect(within(table).queryByText(/11111111/i)).not.toBeInTheDocument();
   });
 
   it('shows disabled-user warning banner and allows re-enabling user', async () => {
@@ -210,7 +222,7 @@ describe('UserDetailPage', () => {
     expect(queryClient.getQueryState(usersKeys.all())?.isInvalidated).toBe(true);
   });
 
-  it('renders IP Activity Log (IP — Subscription) card with paired entries, history note, and Online IPs multi-chips', async () => {
+  it('renders unified compact summary with profile metadata, traffic KPI, paired IP activity entries, and Online IPs multi-chips without duplicate cards', async () => {
     const secondSub: SubscriptionDTO = {
       ...sampleSub,
       id: 22,
@@ -227,19 +239,22 @@ describe('UserDetailPage', () => {
 
     renderDetail('/users/1');
 
-    const logCard = await screen.findByTestId('user-ip-activity-log');
-    expect(within(logCard).getByText('IP Activity Log (IP — Subscription)')).toBeInTheDocument();
-    expect(within(logCard).getByText('5 active')).toBeInTheDocument();
+    const summary = await screen.findByTestId('user-detail-summary');
+    expect(within(summary).getByText('Alice Vance')).toBeInTheDocument();
+    expect(within(summary).getByText('@100020003')).toBeInTheDocument();
+    expect(within(summary).getByText('Primary SRE account')).toBeInTheDocument();
+    expect(within(summary).getByText('2 / 2 active')).toBeInTheDocument();
+    expect(within(summary).queryByTestId('user-ip-activity-trigger')).not.toBeInTheDocument();
 
-    const entries = within(logCard).getAllByTestId('user-ip-activity-entry');
+    const ipLog = within(summary).getByTestId('user-ip-activity-log');
+    expect(within(ipLog).getByText('5 active')).toBeInTheDocument();
+
+    const entries = within(ipLog).getAllByTestId('user-ip-activity-entry');
     expect(entries).toHaveLength(5);
     expect(entries[0]).toHaveTextContent('192.0.2.84');
     expect(entries[0]).toHaveTextContent('laptop-main');
     expect(entries[1]).toHaveTextContent('198.51.100.12');
     expect(entries[1]).toHaveTextContent('phone-travel');
-    expect(
-      within(logCard).getByText(/Persistent historical IP log storage will expand automatically/i),
-    ).toBeInTheDocument();
 
     const table = screen.getByRole('table');
     expect(within(table).getByRole('columnheader', { name: 'Online IPs' })).toBeInTheDocument();
@@ -248,7 +263,7 @@ describe('UserDetailPage', () => {
     expect(within(phoneRow).getByTestId('online-ips-overflow')).toHaveTextContent('+1');
   });
 
-  it('renders clean Offline empty state in IP Activity Log when user has no active IPs', async () => {
+  it('renders clean Offline empty state in summary IP Activity when user has no active IPs', async () => {
     const offlineDetail = makeUserDetail({
       connected_ip: null,
       subscriptions: [{ ...sampleSub, connected_ip: null }],
@@ -257,11 +272,9 @@ describe('UserDetailPage', () => {
 
     renderDetail('/users/1');
 
-    const logCard = await screen.findByTestId('user-ip-activity-log');
-    expect(within(logCard).getByText('Offline')).toBeInTheDocument();
-    expect(
-      within(logCard).getByText(/No active IP connections observed across this user/i),
-    ).toBeInTheDocument();
+    const ipLog = await screen.findByTestId('user-ip-activity-log');
+    expect(within(ipLog).getByText('Offline')).toBeInTheDocument();
+    expect(within(ipLog).getByText('No active IP connections observed.')).toBeInTheDocument();
   });
 
   it('opens Delivery Drawer when clicking an owned subscription row', async () => {

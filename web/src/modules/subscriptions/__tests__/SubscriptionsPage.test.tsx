@@ -159,7 +159,12 @@ describe('SubscriptionsPage', () => {
     expect(chips.map((c) => c.textContent)).toEqual(['192.0.2.10', '198.51.100.20', '203.0.113.30']);
     const overflow = within(multiRow).getByTestId('online-ips-overflow');
     expect(overflow).toHaveTextContent('+1');
-    expect(overflow).toHaveAttribute('title', '2001:db8::40');
+    expect(overflow).not.toHaveAttribute('title');
+
+    const user = userEvent.setup();
+    await user.hover(within(multiRow).getByTestId('online-ips-trigger'));
+    const popover = await screen.findByTestId('online-ips-popover');
+    expect(within(popover).getByText('2001:db8::40')).toBeInTheDocument();
   });
 
   it('resets traffic and confirms deletion via ConfirmDialog', async () => {
@@ -241,7 +246,7 @@ describe('SubscriptionsPage', () => {
     expect(within(table).getByText('mobile-edge')).toBeInTheDocument();
   });
 
-  it('renders SubscriptionChainsBadge with 0-chain muted pill and hover popover linking to /chains/:id', async () => {
+  it('renders SubscriptionChainsBadge with 0-chain pill, direct chain links, and +more overflow popover', async () => {
     const user = userEvent.setup();
     const subsWithChains: SubscriptionDTO[] = [
       { ...sampleSubs[0]!, id: 201, name: 'sub-unbound', chain_ids: [], chains: [] },
@@ -249,7 +254,7 @@ describe('SubscriptionsPage', () => {
         ...sampleSubs[0]!,
         id: 202,
         name: 'sub-bound',
-        chain_ids: [4, 9],
+        chain_ids: [4, 9, 15],
         chains: [
           {
             chain_id: 4,
@@ -263,6 +268,12 @@ describe('SubscriptionsPage', () => {
             chain_label: 'US',
             client_uuid: '87654321-bbbb-4ccc-8ddd-eeeeeeeeeeee',
           },
+          {
+            chain_id: 15,
+            chain_name: 'sg-backup-03',
+            chain_label: 'SG',
+            client_uuid: '11223344-cccc-4ddd-8eee-ffffffffffff',
+          },
         ],
       },
     ];
@@ -275,13 +286,18 @@ describe('SubscriptionsPage', () => {
     expect(within(unboundRow).getByTestId('subscription-chains-empty')).toHaveTextContent('0 chains');
 
     const boundRow = within(table).getByText('sub-bound').closest('tr')!;
-    const trigger = within(boundRow).getByRole('button', { name: '2 chains' });
+    expect(within(boundRow).getByRole('link', { name: 'eu-direct-01' })).toHaveAttribute('href', '/chains/4');
+    expect(within(boundRow).getByRole('link', { name: 'us-relay-02' })).toHaveAttribute('href', '/chains/9');
+    expect(within(boundRow).queryByText(/12345678/i)).not.toBeInTheDocument();
+
+    const trigger = within(boundRow).getByTestId('subscription-chains-trigger');
+    expect(trigger).toHaveTextContent('+1 more');
     await user.hover(trigger);
 
     const popover = await screen.findByTestId('subscription-chains-popover');
-    expect(within(popover).getByText('Bound Chains')).toBeInTheDocument();
-    expect(within(popover).getByRole('link', { name: /eu-direct-01/i })).toHaveAttribute('href', '/chains/4');
-    expect(within(popover).getByRole('link', { name: /us-relay-02/i })).toHaveAttribute('href', '/chains/9');
+    expect(within(popover).getByText('More Chains')).toBeInTheDocument();
+    expect(within(popover).getByRole('link', { name: 'sg-backup-03' })).toHaveAttribute('href', '/chains/15');
+    expect(popover.textContent).not.toContain('11223344');
   });
 
   it('opens Delivery Drawer on row click while preserving username link and row action buttons', async () => {
