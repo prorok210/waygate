@@ -610,4 +610,23 @@ describe('Icons & UI Primitives', () => {
     expect(listItems[0]).toHaveTextContent('Missing inbounds array');
     expect(listItems[1]).toHaveTextContent('Agent dry-run failed');
   });
+
+  it('applies cellClassName only to body cells while keeping headers centered', () => {
+    const rows = [{ id: 1, name: 'edge-eu-01' }];
+    const columns = [
+      {
+        key: 'name',
+        header: 'Node',
+        cellClassName: 'align-top',
+        renderCell: (r: (typeof rows)[0]) => r.name,
+      },
+    ];
+
+    render(<DataTable rows={rows} columns={columns} getRowKey={(r) => r.id} />);
+
+    const header = screen.getByRole('columnheader', { name: 'Node' });
+    const cell = screen.getByRole('cell', { name: 'edge-eu-01' });
+    expect(header.className).not.toContain('align-top');
+    expect(cell.className).toContain('align-top');
+  });
 });

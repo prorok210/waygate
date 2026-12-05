@@ -1,0 +1,267 @@
+import { expect, fn, within } from 'storybook/test';
+import preview from '../../../../.storybook/preview';
+import type { NodeDTO } from '@/api/types';
+import { MOCK_NODES } from '@/app/mocks/fixtures';
+import { NodesTable } from './NodesTable';
+
+const MIXED_CLUSTER_NODES: NodeDTO[] = [
+  {
+    ...MOCK_NODES[0]!,
+    core_running: true,
+  },
+  {
+    ...MOCK_NODES[1]!,
+    public_domain: '',
+    public_ipv6: '',
+    core_running: true,
+  },
+  {
+    ...MOCK_NODES[2]!,
+    core_running: false,
+  },
+  {
+    ...MOCK_NODES[3]!,
+    public_domain: '',
+    last_seen_at: null,
+  },
+];
+
+const NO_DOMAIN_NODES: NodeDTO[] = [
+  {
+    ...MOCK_NODES[0]!,
+    id: 11,
+    name: 'edge-ip-only-01',
+    public_domain: '',
+    public_ipv4: '192.0.2.11',
+    public_ipv6: '2001:db8::11',
+    agent_addr: '10.250.0.11:9223',
+    core_running: true,
+  },
+  {
+    ...MOCK_NODES[1]!,
+    id: 12,
+    name: 'relay-v4-only-02',
+    public_domain: '',
+    public_ipv4: '198.51.100.12',
+    public_ipv6: '',
+    agent_addr: '10.250.0.12:9223',
+    core_running: true,
+  },
+  {
+    ...MOCK_NODES[3]!,
+    id: 13,
+    name: 'agent-no-public-ip-03',
+    public_domain: '',
+    public_ipv4: '',
+    public_ipv6: '',
+    agent_addr: '10.250.0.13:9223',
+  },
+];
+
+const LONG_STRINGS_NODES: NodeDTO[] = [
+  {
+    ...MOCK_NODES[0]!,
+    id: 31,
+    name: 'eu-central-frankfurt-primary-edge-gateway-node-alpha-01',
+    public_domain: 'very-long-edge-gateway-subdomain.eu-central.example.com',
+    public_ipv4: '192.0.2.31',
+    public_ipv6: '2001:0db8:85a3:0000:0000:8a2e:0370:7334',
+    agent_addr: '10.250.0.31:9223',
+    core_running: true,
+  },
+  {
+    ...MOCK_NODES[2]!,
+    id: 32,
+    name: 'us-east-ashburn-egress-relay-with-extended-diagnostic-name-02',
+    public_domain: 'us-east-ashburn-egress-relay.internal-cluster.example.com',
+    public_ipv4: '203.0.113.32',
+    public_ipv6: '2001:0db8:0001:0002:0003:0004:0005:0006',
+    agent_addr: '10.250.0.32:9223',
+    core_running: false,
+    last_error:
+      'agent heartbeat delayed: dial tcp [2001:0db8:0001:0002:0003:0004:0005:0006]:9223: context deadline exceeded',
+  },
+];
+
+const PENDING_DISABLED_RAW_NODES: NodeDTO[] = [
+  {
+    ...MOCK_NODES[0]!,
+    id: 41,
+    name: 'pending-xray-41',
+    core_running: false,
+    last_seen_at: null,
+    config_mode: 'raw',
+    client_transport: 'ws',
+    transit_transport: 'xhttp',
+    public_domain: 'pending-41.example.com',
+  },
+  {
+    ...MOCK_NODES[1]!,
+    id: 42,
+    name: 'disabled-haproxy-42',
+    enabled: false,
+    core_running: false,
+    config_mode: 'raw',
+    public_domain: '',
+  },
+];
+
+function computeCounts(nodes: NodeDTO[]) {
+  return {
+    total: nodes.length,
+    online: nodes.filter((n) => n.enabled && n.last_seen_at !== null && !n.last_error).length,
+    enabled: nodes.filter((n) => n.enabled).length,
+    disabled: nodes.filter((n) => !n.enabled).length,
+    attention: nodes.filter((n) => n.enabled && Boolean(n.last_error)).length,
+  };
+}
+
+async function assertTableAlignmentAndCleanColumns(canvasElement: HTMLElement) {
+  const table = within(canvasElement).getByRole('table');
+  const headers = within(table).getAllByRole('columnheader');
+  const actionsHeader = headers[headers.length - 1]!;
+  const rows = within(table).getAllByRole('row').slice(1);
+
+  const actionsHeaderRect = actionsHeader.getBoundingClientRect();
+  for (const row of rows) {
+    const cells = within(row).getAllByRole('cell');
+    const firstCell = cells[0]!;
+    const lastCell = cells[cells.length - 1]!;
+    const actionBtn = within(lastCell).getAllByRole('button').slice(-1)[0]!;
+    const lastCellStyle = getComputedStyle(lastCell);
+    const headerStyle = getComputedStyle(actionsHeader);
+    const headerContentRight = actionsHeaderRect.right - Number.parseFloat(headerStyle.paddingRight || '0');
+    const cellContentRight =
+      lastCell.getBoundingClientRect().right - Number.parseFloat(lastCellStyle.paddingRight || '0');
+    const actionBtnRect = actionBtn.getBoundingClientRect();
+
+    expect(Math.abs(headerContentRight - cellContentRight)).toBeLessThanOrEqual(2);
+    expect(Math.abs(cellContentRight - actionBtnRect.right)).toBeLessThanOrEqual(2);
+    expect(within(firstCell).queryByText(/\.example\.com/)).toBeNull();
+  }
+}
+
+const meta = preview.meta({
+  title: 'Nodes/NodesTable',
+  component: NodesTable,
+  args: {
+    nodes: MIXED_CLUSTER_NODES,
+    loading: false,
+    error: null,
+    onRetry: fn(),
+    counts: computeCounts(MIXED_CLUSTER_NODES),
+    filter: 'all' as const,
+    onFilterChange: fn(),
+    coreFilter: 'all' as const,
+    onCoreFilterChange: fn(),
+    search: '',
+    onSearchChange: fn(),
+    isFiltered: false,
+    onClearFilters: fn(),
+    onAddNode: fn(),
+    pendingActionNodeId: null,
+    onSync: fn(),
+    onRestart: fn(),
+    onToggleEnabled: fn(),
+    onDelete: fn(),
+  },
+});
+
+export const DefaultCluster = meta.story({
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const table = canvas.getByRole('table');
+    const row1 = within(table).getByText('core-de-02').closest('tr')!;
+    const firstCell1 = within(row1).getAllByRole('cell')[0]!;
+    expect(within(firstCell1).queryByText('core-de-02.example.com')).toBeNull();
+    expect(within(row1).getByTestId('node-endpoint-domain-1')).toHaveTextContent('core-de-02.example.com');
+
+    const row2 = within(table).getByText('edge-eu-01').closest('tr')!;
+    expect(within(row2).queryByTestId('node-endpoint-domain-2')).toBeNull();
+
+    await assertTableAlignmentAndCleanColumns(canvasElement);
+  },
+});
+
+export const WithoutPublicDomains = meta.story({
+  args: {
+    nodes: NO_DOMAIN_NODES,
+    counts: computeCounts(NO_DOMAIN_NODES),
+  },
+  play: async ({ canvasElement }) => {
+    const table = within(canvasElement).getByRole('table');
+    const row11 = within(table).getByText('edge-ip-only-01').closest('tr')!;
+    const firstCell11 = within(row11).getAllByRole('cell')[0]!;
+    expect(within(firstCell11).queryByText('192.0.2.11')).toBeNull();
+    expect(within(firstCell11).queryByText(/10\.250\.0\.11:9223/)).toBeNull();
+    expect(within(row11).queryByTestId('node-endpoint-domain-11')).toBeNull();
+    await assertTableAlignmentAndCleanColumns(canvasElement);
+  },
+});
+
+export const LongNamesAndDomains = meta.story({
+  args: {
+    nodes: LONG_STRINGS_NODES,
+    counts: computeCounts(LONG_STRINGS_NODES),
+  },
+});
+
+export const PendingDisabledAndRawOverride = meta.story({
+  args: {
+    nodes: PENDING_DISABLED_RAW_NODES,
+    counts: computeCounts(PENDING_DISABLED_RAW_NODES),
+  },
+});
+
+export const NarrowDesktopScroll = meta.story({
+  render: (args) => (
+    <div className="mx-auto w-[840px] max-w-full">
+      <NodesTable {...args} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await assertTableAlignmentAndCleanColumns(canvasElement);
+  },
+});
+
+export const LoadingState = meta.story({
+  args: {
+    nodes: [],
+    loading: true,
+    counts: computeCounts([]),
+  },
+});
+
+export const ErrorState = meta.story({
+  args: {
+    nodes: [],
+    error: 'Failed to reach control plane API (502 Bad Gateway)',
+    counts: computeCounts([]),
+  },
+});
+
+export const EmptyState = meta.story({
+  args: {
+    nodes: [],
+    isFiltered: false,
+    counts: computeCounts([]),
+  },
+});
+
+export const FilteredEmptyState = meta.story({
+  args: {
+    nodes: [],
+    isFiltered: true,
+    search: 'nonexistent-node',
+    counts: computeCounts(MIXED_CLUSTER_NODES),
+  },
+});
+
+export const RussianLocale = meta.story({
+  globals: {
+    locale: 'ru',
+  },
+  play: async ({ canvasElement }) => {
+    await assertTableAlignmentAndCleanColumns(canvasElement);
+  },
+});

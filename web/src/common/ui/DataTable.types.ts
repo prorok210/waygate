@@ -10,6 +10,7 @@ export interface DataTableColumn<T> {
   stickyLast?: boolean;
   renderCell: (row: T) => ReactNode;
   className?: string;
+  cellClassName?: string;
 }
 
 export interface DataTableSort {
@@ -161,6 +162,7 @@ export function getDataCellClassParts<T>({
     isSticky && !hasRowClick && 'transition-[background-color] duration-150 ease-out',
     hasRowClick && 'transition-[background-color] duration-150 ease-out group-hover:bg-elevated-hover',
     col.className,
+    col.cellClassName,
   ];
 }
 
