@@ -21,20 +21,23 @@
 
 </div>
 
-Lightweight, self-hosted control plane (`waygated`), node agent (`waygate-agent`), and web console (`web/`) for managing VPN and proxy infrastructure — supporting modular proxy cores (`Xray`, `HAProxy`), universal nodes, multi-hop routing chains (`1..16` hops over IPv4 / IPv6 / `wg0`), external gateways, multi-format client subscriptions, telemetry, alerts, and IP rotation backed by SQLite (WAL).
+Lightweight, self-hosted control plane (`waygated`), node agent (`waygate-agent`), and web console (`web/`) for managing VPN and proxy infrastructure — supporting modular proxy cores (`Xray`, `HAProxy`), one-command node enrollment over reverse mTLS/WSS tunnels, universal nodes, multi-hop routing chains (`1..16` hops over IPv4 / IPv6 / `wg0`), external gateways, multi-format client subscriptions, telemetry, and alerts backed by SQLite (WAL).
 
 ## Key Features
 
-- **Lightweight & self-contained:** static Go binaries (`waygated` and `waygate-agent`), local SQLite (WAL) persistence, and modular proxy core management (`Xray`, `HAProxy`, plus agent-first `none` onboarding).
+- **Effortless cluster onboarding:**
+  - one-command node enrollment (`waygate-agent join`) with single-use, time-bounded tokens and CA SHA-256 fingerprint pinning — automatically provisions mTLS certificates and connects over an outbound reverse tunnel (`tls://` or `wss://`) with **zero inbound management ports** on the node;
+  - agent-first onboarding (`core_type: none`) with live host/IP discovery, dynamic core switching (`none` / `Xray` / `HAProxy`), and unprivileged Xray binary install/upgrade directly from the Web UI (direct download or proxied via the control plane for restricted hosts).
+- **Lightweight & self-contained:** static Go binaries (`waygated` and `waygate-agent`), local SQLite (WAL) persistence, and modular proxy core management (`Xray`, `HAProxy`).
 - **Secure by default:**
-  - mutual TLS (TLS 1.3) between `waygated` and `waygate-agent` (direct mTLS or outbound reverse-tunnel enrollment) with zero-downtime `SIGHUP` certificate hot-reload;
+  - mutual TLS (TLS 1.3) between `waygated` and `waygate-agent` (direct mTLS or outbound reverse tunnel) with zero-downtime `SIGHUP` certificate hot-reload;
   - isolated Admin/UI listener (default `127.0.0.1:8090`) with Argon2id password hashing, `HttpOnly`/`SameSite=Strict` sessions, session rotation on TOTP changes, CSRF protection (`Origin`/`Sec-Fetch-Site` + `X-Waygate-CSRF`), rate limiting, and TOTP 2FA;
   - separate read-only Subscription listener exposing zero admin routes;
-  - fail-closed validation of Xray (`xray run -test`) and HAProxy (`haproxy -c -f`) configs with automatic rollback on the agent, SSRF/DNS-rebinding protection for external providers and Telegram integration, symlink refusal, and strict `0700`/`0600` permissions for secrets and databases.
+  - fail-closed validation of Xray (`xray run -test`) and HAProxy (`haproxy -c -f`) configs with automatic rollback on the agent, SSRF/DNS-rebinding protection for outbound integrations and probes, symlink refusal, and strict `0700`/`0600` permissions for secrets and databases.
 - **Unified operations console (EN / RU):**
-  - cluster overview, CPU/RAM/network/disk telemetry, alert rules, and Telegram notifications/commands;
+  - cluster overview, real-time SSE CPU/RAM/network/disk telemetry, threshold alert rules with mutes, inbound security webhooks, and interactive Telegram bot notifications/commands;
   - 1:N user-to-subscription model (user -> devices/subscriptions) with traffic quotas, reset schedules, and expiration dates;
-  - multi-format subscriptions (VLESS, Sing-box 1.12+, Clash/Mihomo, Xray JSON, customizable HTML portal with QR, and JSON metadata), `xhttp` / `vision` transports, multi-hop chains (`1..16` hops over IPv4 / IPv6 / `wg0`), external gateways (`external_gateways` with probe -> attach), IP health monitoring & rotation (`manual`, Cloudflare DNS, external VM/DNS plugins via `providers_dir`, plus experimental built-in `hetzner`/`sprintbox` adapters), admin management, DB backups, and audit logs.
+  - multi-format subscriptions (VLESS, Sing-box 1.12+, Clash/Mihomo, Xray JSON, customizable HTML portal with QR & mirror URLs, and JSON metadata), `xhttp` / `vision` transports, multi-hop chains (`1..16` hops over IPv4 / IPv6 / `wg0` with interactive canvas & stepwise probing), external gateways (`external_gateways` with probe -> attach), admin management, DB backups, and audit logs.
 
 ## Installation & Packages
 
@@ -97,6 +100,10 @@ systemctl reload waygated
 
 ```sh
 waygate-agent version
+waygate-agent join --server <tls://host:port|wss://host/path> \
+  --token <one-time-token> --ca-sha256 <hex-fingerprint> \
+  [--name <node>] [--data-dir /var/lib/waygate-agent] \
+  [--config-out <path>] [--serve]
 waygate-agent serve [--config <path>] [--listen <ip:port|:port>] [--role node] \
   [--core-type none|xray|haproxy] [--state-path <path>] \
   --ca-cert <path> --cert <path> --key <path> \
@@ -110,7 +117,8 @@ waygate-agent serve [--config <path>] [--listen <ip:port|:port>] [--role node] \
   [--probe-default-url https://api.ipify.org]
 ```
 
-- Precedence: CLI flags > `WAYGATE_AGENT_*` env vars > JSON config (`--config` or `WAYGATE_AGENT_CONFIG`).
+- `join` — enrolls a host into the cluster in a single command (generated from the Web UI under **Nodes → Add Node**): pins the control-plane CA fingerprint, exchanges the single-use token (or `WAYGATE_JOIN_TOKEN`) for a node mTLS certificate, writes the agent config under `--data-dir` (`0700`), and optionally starts the outbound reverse tunnel immediately with `--serve` (no inbound management ports required).
+- Precedence for `serve`: CLI flags > `WAYGATE_AGENT_*` env vars > JSON config (`--config` or `WAYGATE_AGENT_CONFIG`).
 - `--role` (`role`) accepts `node` (default `node`).
 - `listen_addr` defaults to `127.0.0.1:9223` and accepts `:port`, `0.0.0.0:port`, `[::]:port`, or any valid literal private/public IPv4/IPv6 address (protected by strict TLS 1.3 mTLS; hostnames, link-local, multicast, zoned IPs, and invalid ports are rejected).
 - `xray_grpc_addr` accepts loopback only (default `127.0.0.1:10085`, since Xray gRPC has no built-in authentication).
