@@ -12,12 +12,6 @@ const mixedAggregates: FleetAggregates = {
   unreachableCount: 1,
   pendingCount: 0,
   needsAttentionCount: 2,
-  xrayTotal: 3,
-  xrayUp: 1,
-  haproxyTotal: 1,
-  haproxyUp: 1,
-  unconfiguredTotal: 0,
-  unconfiguredUp: 0,
   reportingNodesCount: 2,
   totalRxBps: 48_700_000,
   totalTxBps: 57_600_000,
@@ -31,7 +25,6 @@ const meta = preview.meta({
   args: {
     aggregates: mixedAggregates,
     gatewaysCount: 2,
-    failingGatewaysCount: 0,
     unmutedFiringAlerts: 1,
   },
 });
@@ -59,12 +52,10 @@ export const AllInSync = meta.story({
       unreachableCount: 0,
       pendingCount: 0,
       needsAttentionCount: 0,
-      xrayUp: 3,
       reportingNodesCount: 4,
       attentionNodeNames: [],
     },
     gatewaysCount: 1,
-    failingGatewaysCount: 0,
     unmutedFiringAlerts: 0,
   },
   play: async ({ canvas }) => {
@@ -75,7 +66,7 @@ export const AllInSync = meta.story({
   },
 });
 
-export const WithPendingDisabledAndFailingGateway = meta.story({
+export const WithPendingAndDisabledNodes = meta.story({
   args: {
     aggregates: {
       ...mixedAggregates,
@@ -89,13 +80,12 @@ export const WithPendingDisabledAndFailingGateway = meta.story({
       needsAttentionCount: 2,
     },
     gatewaysCount: 3,
-    failingGatewaysCount: 1,
     unmutedFiringAlerts: 2,
   },
   play: async ({ canvas }) => {
     await expect(canvas.getByText('Pending Poll')).toBeVisible();
     await expect(canvas.getByText('Disabled')).toBeVisible();
-    await expect(canvas.getByText('1/3 failing')).toBeVisible();
+    await expect(canvas.getByText('3 separate')).toBeVisible();
   },
 });
 
@@ -110,12 +100,6 @@ export const EmptyFleet = meta.story({
       unreachableCount: 0,
       pendingCount: 0,
       needsAttentionCount: 0,
-      xrayTotal: 0,
-      xrayUp: 0,
-      haproxyTotal: 0,
-      haproxyUp: 0,
-      unconfiguredTotal: 0,
-      unconfiguredUp: 0,
       reportingNodesCount: 0,
       totalRxBps: 0,
       totalTxBps: 0,
@@ -123,12 +107,11 @@ export const EmptyFleet = meta.story({
       attentionNodeNames: [],
     },
     gatewaysCount: 0,
-    failingGatewaysCount: 0,
     unmutedFiringAlerts: 0,
   },
   play: async ({ canvas }) => {
     await expect(canvas.getByText('No nodes registered yet')).toBeVisible();
-    await expect(canvas.getByText('None')).toBeVisible();
+    await expect(canvas.getByText('0 separate')).toBeVisible();
     await expect(canvas.queryByRole('img')).not.toBeInTheDocument();
   },
 });

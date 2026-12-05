@@ -460,7 +460,7 @@ describe('OverviewPage (S03)', () => {
     renderOverview({ onAddNode });
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'No nodes registered yet' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: 'No nodes registered yet' })).toBeInTheDocument();
     });
     expect(screen.queryByRole('button', { name: /Filters/i })).not.toBeInTheDocument();
     expect(screen.getByText('No telemetry points recorded for this window')).toBeInTheDocument();
@@ -471,7 +471,7 @@ describe('OverviewPage (S03)', () => {
     expect(screen.getAllByRole('button', { name: 'Add Node' })).toHaveLength(1);
     const fleetHealthEmpty = screen.getByRole('region', { name: 'Fleet Distribution' });
     expect(within(fleetHealthEmpty).queryByRole('img')).not.toBeInTheDocument();
-    expect(within(fleetHealthEmpty).getByText('None')).toBeInTheDocument();
+    expect(within(fleetHealthEmpty).getByText('0 separate')).toBeInTheDocument();
     const emptyCard = screen
       .getByRole('heading', { name: 'No nodes registered yet' })
       .closest('.waygate-card');
@@ -542,11 +542,12 @@ describe('OverviewPage (S03)', () => {
     expect(within(fleetHealth).getByText('1 separate')).toBeInTheDocument();
     expect(fleetDonut.compareDocumentPosition(gatewaysLink) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
-    // Active Nodes is a concise KPI without duplicating health/attention breakdown
+    // Active Nodes is a concise KPI without duplicating Fleet Distribution counts or health breakdown
     const activeNodesCard = screen.getByText('Active Nodes').closest('a') as HTMLElement;
     expect(activeNodesCard).toHaveAttribute('href', '/nodes');
     expect(within(activeNodesCard).getByText('67% online')).toBeInTheDocument();
-    expect(within(activeNodesCard).getByText('Total Nodes')).toBeInTheDocument();
+    expect(within(activeNodesCard).queryByText('Total Nodes')).not.toBeInTheDocument();
+    expect(within(activeNodesCard).queryByText('Disabled')).not.toBeInTheDocument();
     expect(within(activeNodesCard).queryByText('Needs Attention')).not.toBeInTheDocument();
 
     // Cluster Throughput links to /nodes (never a fallback first node)
@@ -1158,7 +1159,7 @@ describe('OverviewPage (S03)', () => {
     expect(await screen.findByRole('option', { name: 'standby-fi-04 (agent only)' })).toBeInTheDocument();
   });
 
-  it('renders Fleet Distribution with non-zero health slices only and failing gateway probe status at bottom', async () => {
+  it('renders Fleet Distribution with non-zero health slices only and External Gateways footer at bottom', async () => {
     const mixedNodes: NodeListResponse = {
       items: [
         makeNode({ id: 1, name: 'healthy-01' }),
@@ -1212,6 +1213,7 @@ describe('OverviewPage (S03)', () => {
       }),
     ).toBeInTheDocument();
     expect(within(fleetHealth).queryByText('Degraded')).not.toBeInTheDocument();
-    expect(within(fleetHealth).getByText('1/2 failing')).toBeInTheDocument();
+    expect(within(fleetHealth).getByRole('link', { name: /External Gateways/i })).toBeInTheDocument();
+    expect(within(fleetHealth).getByText('2 separate')).toBeInTheDocument();
   });
 });

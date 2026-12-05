@@ -18,7 +18,6 @@ import { handleCardSurfaceClick } from './cardInteraction';
 export interface FleetHealthCardProps {
   aggregates: FleetAggregates;
   gatewaysCount: number;
-  failingGatewaysCount?: number;
   unmutedFiringAlerts: number;
   className?: string;
 }
@@ -26,7 +25,6 @@ export interface FleetHealthCardProps {
 export function FleetHealthCard({
   aggregates,
   gatewaysCount,
-  failingGatewaysCount = 0,
   unmutedFiringAlerts,
   className,
 }: FleetHealthCardProps) {
@@ -143,31 +141,14 @@ export function FleetHealthCard({
         <Link
           to="/gateways"
           onClick={(event) => event.stopPropagation()}
-          className={cn(
-            'waygate-touch-target flex items-center justify-between gap-2 rounded-full border bg-elevated px-3 py-1.5 text-[0.75rem] text-fg-secondary transition-[border-color,color] duration-150 ease-out hover:border-accent-signal hover:text-fg',
-            failingGatewaysCount > 0 ? 'border-crit/40' : 'border-line-hairline',
-          )}
+          className="waygate-touch-target flex items-center justify-between gap-2 rounded-full border border-line-hairline bg-elevated px-3 py-1.5 text-[0.75rem] text-fg-secondary transition-[border-color,color] duration-150 ease-out hover:border-accent-signal hover:text-fg"
         >
           <span className="flex min-w-0 items-center gap-2">
             <GatewayHex size={14} className="shrink-0 text-series-orchid" />
             <span className="truncate font-medium text-fg">{t('overview.fleetExternalGateways')}</span>
           </span>
-          <span
-            className={cn(
-              'type-mono-sm shrink-0 rounded-full border px-2 py-0.5',
-              failingGatewaysCount > 0
-                ? 'border-crit/35 bg-crit-tint text-crit'
-                : 'border-line-divider bg-input text-fg-secondary',
-            )}
-          >
-            {gatewaysCount === 0
-              ? t('overview.fleetNoGateways')
-              : failingGatewaysCount > 0
-                ? t('overview.fleetGatewaysFailing', {
-                    failing: failingGatewaysCount,
-                    total: gatewaysCount,
-                  })
-                : t('overview.fleetSeparatePill', { count: gatewaysCount })}
+          <span className="type-mono-sm shrink-0 rounded-full border border-line-divider bg-input px-2 py-0.5 text-fg-secondary">
+            {t('overview.fleetSeparatePill', { count: gatewaysCount })}
           </span>
         </Link>
       </div>

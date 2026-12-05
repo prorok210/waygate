@@ -162,14 +162,16 @@ describe('fleetStatus (C1 truth invariants)', () => {
     expect(agg.pendingCount).toBe(1);
     expect(agg.needsAttentionCount).toBe(3);
     expect(agg.attentionNodeNames).toEqual(['omega-down', 'zeta-degraded', 'delta-pending']);
-    expect(agg.xrayTotal + agg.haproxyTotal).toBe(agg.totalNodes);
+    expect('xrayTotal' in agg).toBe(false);
+    expect('haproxyTotal' in agg).toBe(false);
+    expect('unconfiguredTotal' in agg).toBe(false);
     // 3 metrics each with 40MB/s rx + 30MB/s tx = 210MB/s = 1.68 Gbps
     expect(agg.totalRxBps).toBe(120_000_000);
     expect(agg.totalTxBps).toBe(90_000_000);
     expect(agg.totalThroughput.formatted).toBe('1.68 Gbps');
   });
 
-  it('treats healthy agent-only (core_type=none) nodes as online without needsAttention and separates them from xray/haproxy counts', () => {
+  it('treats healthy agent-only (core_type=none) nodes as online without needsAttention and skips core breakdowns', () => {
     const standby = makeNode({
       id: 10,
       name: 'standby-fi-04',
@@ -206,11 +208,9 @@ describe('fleetStatus (C1 truth invariants)', () => {
     expect(brokenRow.isHealthyOnline).toBe(false);
 
     const agg = computeFleetAggregates(rows);
-    expect(agg.xrayTotal).toBe(0);
-    expect(agg.haproxyTotal).toBe(0);
-    expect(agg.unconfiguredTotal).toBe(2);
-    expect(agg.unconfiguredUp).toBe(1);
+    expect(agg.totalNodes).toBe(2);
     expect(agg.onlineCount).toBe(1);
+    expect(agg.degradedCount).toBe(1);
     expect(agg.needsAttentionCount).toBe(1);
     expect(agg.attentionNodeNames).toEqual(['standby-err-05']);
   });
@@ -307,12 +307,12 @@ describe('computeTrafficSummary', () => {
     expect(summary.activeUsedBytes).toBe(42 * gib);
     expect(summary.inactiveUsedBytes).toBe(58 * gib);
     expect(summary.totalCount).toBe(4);
-    expect(summary.activeCount).toBe(2);
     expect(summary.usedValue).toBe('100');
     expect(summary.usedUnit).toBe('GiB');
     expect(summary.usedFormatted).toBe('100 GiB');
     expect(summary.activeUsedFormatted).toBe('42.0 GiB');
     expect(summary.inactiveUsedFormatted).toBe('58.0 GiB');
+    expect('activeCount' in summary).toBe(false);
     expect('quotaPct' in summary).toBe(false);
     expect('totalLimitBytes' in summary).toBe(false);
     expect('unlimitedCount' in summary).toBe(false);
@@ -326,7 +326,6 @@ describe('computeTrafficSummary', () => {
     expect(empty.activeUsedFormatted).toBe('0 B');
     expect(empty.inactiveUsedFormatted).toBe('0 B');
     expect(empty.totalCount).toBe(0);
-    expect(empty.activeCount).toBe(0);
 
     const activeOnly = computeTrafficSummary([
       makeSub({ id: 1, status: 'active', traffic_used_bytes: 5 * 1024 ** 3, traffic_limit_bytes: 0 }),

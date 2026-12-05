@@ -87,16 +87,6 @@ export function OverviewKpiGrid({ aggregates, traffic, subscriptions, alerts }: 
             : undefined
         }
         delta={nodesDelta}
-        breakdownRows={[
-          {
-            label: t('overview.kpiRegisteredNodes'),
-            value: `${aggregates.totalNodes}`,
-          },
-          {
-            label: t('overview.kpiDisabled'),
-            value: `${aggregates.disabledCount}`,
-          },
-        ]}
         to="/nodes"
       />
 

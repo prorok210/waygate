@@ -82,7 +82,7 @@ export function KPICard({
   const showDrillButton = !isWholeCardInteractive && Boolean(drillTo || onDrill);
 
   const cardSurface = (
-    <div className="flex h-full flex-col justify-between gap-3 text-left">
+    <div className="flex h-full flex-col gap-3 text-left">
       <div className={cn('flex items-start justify-between gap-2', showDrillButton && 'pr-10')}>
         <span className="inline-flex min-w-0 items-center gap-2">
           {dot ? <LiveDot tone={dot.tone} live={dot.live} size="sm" /> : null}
@@ -134,7 +134,7 @@ export function KPICard({
       {breakdownRows.length > 0 || footerExtra ? (
         <div
           className={cn(
-            'flex flex-col gap-1.5 border-t pt-2.5',
+            'mt-auto flex flex-col gap-1.5 border-t pt-2.5',
             inChart ? 'border-white/15' : 'border-line-divider',
           )}
         >

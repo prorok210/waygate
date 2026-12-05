@@ -32,10 +32,6 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
   const handleAddNode = () =>
     onAddNode ? onAddNode() : void navigate({ to: '/nodes', search: { action: 'new' } });
 
-  const failingGatewaysCount = state.gateways.filter(
-    (gateway) => gateway.last_probe_at !== null && !gateway.last_probe_ok,
-  ).length;
-
   return (
     <div className="flex flex-col gap-5">
       <SubHeaderStrip
@@ -126,7 +122,6 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
             className="col-span-1 md:col-span-4 xl:col-span-4"
             aggregates={state.fleetAggregates}
             gatewaysCount={state.gateways.length}
-            failingGatewaysCount={failingGatewaysCount}
             unmutedFiringAlerts={state.alertSummary.unmutedFiringCount}
           />
 

@@ -30,12 +30,6 @@ export interface FleetAggregates {
   unreachableCount: number;
   pendingCount: number;
   needsAttentionCount: number;
-  xrayTotal: number;
-  xrayUp: number;
-  haproxyTotal: number;
-  haproxyUp: number;
-  unconfiguredTotal: number;
-  unconfiguredUp: number;
   reportingNodesCount: number;
   /** Raw sum of agent `net_rx_bps` (bytes/sec). Multiply by 8 for bits/sec. */
   totalRxBps: number;
@@ -168,29 +162,12 @@ export function computeFleetAggregates(rows: readonly FleetNodeStatus[]): FleetA
   let unreachableCount = 0;
   let pendingCount = 0;
   let needsAttentionCount = 0;
-  let xrayTotal = 0;
-  let xrayUp = 0;
-  let haproxyTotal = 0;
-  let haproxyUp = 0;
-  let unconfiguredTotal = 0;
-  let unconfiguredUp = 0;
   let reportingNodesCount = 0;
   let totalRxBps = 0;
   let totalTxBps = 0;
   const attentionNodeNames: string[] = [];
 
   for (const row of rows) {
-    if (row.coreType === 'xray') {
-      xrayTotal += 1;
-      if (row.isHealthyOnline) xrayUp += 1;
-    } else if (row.coreType === 'haproxy') {
-      haproxyTotal += 1;
-      if (row.isHealthyOnline) haproxyUp += 1;
-    } else {
-      unconfiguredTotal += 1;
-      if (row.isHealthyOnline) unconfiguredUp += 1;
-    }
-
     if (!row.node.enabled) {
       disabledCount += 1;
     } else {
@@ -229,12 +206,6 @@ export function computeFleetAggregates(rows: readonly FleetNodeStatus[]): FleetA
     unreachableCount,
     pendingCount,
     needsAttentionCount,
-    xrayTotal,
-    xrayUp,
-    haproxyTotal,
-    haproxyUp,
-    unconfiguredTotal,
-    unconfiguredUp,
     reportingNodesCount,
     totalRxBps,
     totalTxBps,

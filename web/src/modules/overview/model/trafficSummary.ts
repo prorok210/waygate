@@ -6,7 +6,6 @@ export interface OverviewTrafficSummary {
   activeUsedBytes: number;
   inactiveUsedBytes: number;
   totalCount: number;
-  activeCount: number;
   usedValue: string;
   usedUnit: string;
   usedFormatted: string;
@@ -33,7 +32,6 @@ export function computeTrafficSummary(subscriptions: readonly SubscriptionDTO[])
   let totalUsedBytes = 0;
   let activeUsedBytes = 0;
   let inactiveUsedBytes = 0;
-  let activeCount = 0;
 
   for (const sub of subscriptions) {
     const used = sanitizeBytes(sub.traffic_used_bytes);
@@ -41,7 +39,6 @@ export function computeTrafficSummary(subscriptions: readonly SubscriptionDTO[])
 
     if (sub.status === 'active') {
       activeUsedBytes += used;
-      activeCount += 1;
     } else {
       inactiveUsedBytes += used;
     }
@@ -55,7 +52,6 @@ export function computeTrafficSummary(subscriptions: readonly SubscriptionDTO[])
     activeUsedBytes,
     inactiveUsedBytes,
     totalCount: subscriptions.length,
-    activeCount,
     usedValue,
     usedUnit,
     usedFormatted,

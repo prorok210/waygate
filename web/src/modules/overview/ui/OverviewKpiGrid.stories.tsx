@@ -13,12 +13,6 @@ const defaultAggregates: FleetAggregates = {
   unreachableCount: 0,
   pendingCount: 0,
   needsAttentionCount: 1,
-  xrayTotal: 2,
-  xrayUp: 1,
-  haproxyTotal: 1,
-  haproxyUp: 1,
-  unconfiguredTotal: 1,
-  unconfiguredUp: 1,
   reportingNodesCount: 3,
   totalRxBps: 49_020_000,
   totalTxBps: 57_880_000,
@@ -31,7 +25,6 @@ const defaultTraffic: OverviewTrafficSummary = {
   activeUsedBytes: 91_268_055_040,
   inactiveUsedBytes: 53_687_091_200,
   totalCount: 3,
-  activeCount: 2,
   usedValue: '135',
   usedUnit: 'GiB',
   usedFormatted: '135 GiB',
@@ -69,6 +62,7 @@ export const DefaultCluster = meta.story({
     await expect(canvas.getByText('75% online')).toBeVisible();
     await expect(canvas.getByText('85.0 GiB')).toBeVisible();
     await expect(canvas.getByText('50.0 GiB')).toBeVisible();
+    await expect(canvas.queryByText(/Total Nodes/i)).not.toBeInTheDocument();
     await expect(canvas.queryByText(/Quota Pool/i)).not.toBeInTheDocument();
     await expect(canvas.queryByText(/Unlimited/i)).not.toBeInTheDocument();
   },
@@ -89,7 +83,6 @@ export const AllHealthyUnlimitedTraffic = meta.story({
       activeUsedBytes: 2_319_282_339_840,
       inactiveUsedBytes: 0,
       totalCount: 12,
-      activeCount: 12,
       usedValue: '2.11',
       usedUnit: 'TiB',
       usedFormatted: '2.11 TiB',
@@ -140,7 +133,6 @@ export const EmptyCluster = meta.story({
       activeUsedBytes: 0,
       inactiveUsedBytes: 0,
       totalCount: 0,
-      activeCount: 0,
       usedValue: '0',
       usedUnit: 'B',
       usedFormatted: '0 B',
