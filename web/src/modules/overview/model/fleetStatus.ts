@@ -6,7 +6,7 @@ export type NodeWithOptionalApplyError = NodeDTO & {
   apply_error?: string | null;
 };
 
-export type NodeCoreType = 'xray' | 'haproxy';
+export type NodeCoreType = 'xray' | 'haproxy' | 'none';
 export type NodeHealthState = 'up' | 'degraded' | 'unreachable' | 'pending' | 'disabled';
 
 export interface FleetNodeStatus {
@@ -32,6 +32,8 @@ export interface FleetAggregates {
   xrayUp: number;
   haproxyTotal: number;
   haproxyUp: number;
+  unconfiguredTotal: number;
+  unconfiguredUp: number;
   reportingNodesCount: number;
   /** Raw sum of agent `net_rx_bps` (bytes/sec). Multiply by 8 for bits/sec. */
   totalRxBps: number;
@@ -41,8 +43,12 @@ export interface FleetAggregates {
   attentionNodeNames: string[];
 }
 
-export function getNodeCoreType(node: Pick<NodeDTO, 'core_type'>): NodeCoreType {
-  return node.core_type === 'haproxy' ? 'haproxy' : 'xray';
+export function getNodeCoreType(node: Pick<NodeDTO, 'core_type' | 'core_configured'>): NodeCoreType {
+  if (node.core_configured === false) return 'none';
+  const raw = (node.core_type ?? '').trim().toLowerCase();
+  if (raw === 'none') return 'none';
+  if (raw === 'haproxy') return 'haproxy';
+  return 'xray';
 }
 
 export function getNodeEffectiveError(
@@ -87,7 +93,7 @@ export function evaluateFleetNodeStatus(
   const lastSeen = metric?.last_seen_at ?? node.last_seen_at;
   const xrayUp = metric ? metric.xray_up : true;
 
-  if (!xrayUp) {
+  if (coreType !== 'none' && !xrayUp) {
     return {
       node,
       metric,
@@ -162,6 +168,8 @@ export function computeFleetAggregates(rows: readonly FleetNodeStatus[]): FleetA
   let xrayUp = 0;
   let haproxyTotal = 0;
   let haproxyUp = 0;
+  let unconfiguredTotal = 0;
+  let unconfiguredUp = 0;
   let reportingNodesCount = 0;
   let totalRxBps = 0;
   let totalTxBps = 0;
@@ -171,9 +179,12 @@ export function computeFleetAggregates(rows: readonly FleetNodeStatus[]): FleetA
     if (row.coreType === 'xray') {
       xrayTotal += 1;
       if (row.isHealthyOnline) xrayUp += 1;
-    } else {
+    } else if (row.coreType === 'haproxy') {
       haproxyTotal += 1;
       if (row.isHealthyOnline) haproxyUp += 1;
+    } else {
+      unconfiguredTotal += 1;
+      if (row.isHealthyOnline) unconfiguredUp += 1;
     }
 
     if (!row.node.enabled) {
@@ -191,7 +202,7 @@ export function computeFleetAggregates(rows: readonly FleetNodeStatus[]): FleetA
     }
 
     if (row.metric) {
-      if (row.node.enabled && row.metric.xray_up) {
+      if (row.node.enabled && (row.coreType === 'none' ? row.isHealthyOnline : row.metric.xray_up)) {
         reportingNodesCount += 1;
       }
       totalRxBps += Number.isFinite(row.metric.net_rx_bps) ? Math.max(0, row.metric.net_rx_bps) : 0;
@@ -210,6 +221,8 @@ export function computeFleetAggregates(rows: readonly FleetNodeStatus[]): FleetA
     xrayUp,
     haproxyTotal,
     haproxyUp,
+    unconfiguredTotal,
+    unconfiguredUp,
     reportingNodesCount,
     totalRxBps,
     totalTxBps,

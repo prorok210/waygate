@@ -180,6 +180,52 @@ describe('fleetStatus (C1 truth invariants)', () => {
     ]);
     expect(pickDefaultNodeId(nodes, metrics)).toBe(3);
   });
+
+  it('treats healthy agent-only (core_type=none) nodes as online without needsAttention and separates them from xray/haproxy counts', () => {
+    const standby = makeNode({
+      id: 10,
+      name: 'standby-fi-04',
+      core_type: 'none',
+      core_configured: false,
+      core_running: false,
+      last_error: '',
+    });
+    const brokenAgent = makeNode({
+      id: 11,
+      name: 'standby-err-05',
+      core_type: 'none',
+      core_configured: false,
+      core_running: false,
+      last_error: 'agent heartbeat timeout',
+    });
+    const metrics = new Map<number, NodeMetricSummaryDTO>([
+      [10, makeMetric({ node_id: 10, name: 'standby-fi-04', xray_up: false, last_error: '' })],
+      [11, makeMetric({ node_id: 11, name: 'standby-err-05', xray_up: false, last_error: '' })],
+    ]);
+
+    const rows = buildSortedFleetRows([standby, brokenAgent], metrics);
+    const standbyRow = rows.find((r) => r.node.id === 10)!;
+    const brokenRow = rows.find((r) => r.node.id === 11)!;
+
+    expect(standbyRow.coreType).toBe('none');
+    expect(standbyRow.healthState).toBe('up');
+    expect(standbyRow.needsAttention).toBe(false);
+    expect(standbyRow.isHealthyOnline).toBe(true);
+
+    expect(brokenRow.coreType).toBe('none');
+    expect(brokenRow.healthState).toBe('degraded');
+    expect(brokenRow.needsAttention).toBe(true);
+    expect(brokenRow.isHealthyOnline).toBe(false);
+
+    const agg = computeFleetAggregates(rows);
+    expect(agg.xrayTotal).toBe(0);
+    expect(agg.haproxyTotal).toBe(0);
+    expect(agg.unconfiguredTotal).toBe(2);
+    expect(agg.unconfiguredUp).toBe(1);
+    expect(agg.onlineCount).toBe(1);
+    expect(agg.needsAttentionCount).toBe(1);
+    expect(agg.attentionNodeNames).toEqual(['standby-err-05']);
+  });
 });
 
 describe('telemetrySeries', () => {

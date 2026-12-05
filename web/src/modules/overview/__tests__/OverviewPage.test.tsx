@@ -927,7 +927,7 @@ describe('OverviewPage (S03)', () => {
     await user.click(fleetHealth);
     expect(screen.getByTestId('location-probe')).toHaveTextContent('/nodes');
 
-    await user.click(within(fleetHealth).getByRole('link', { name: 'Open External Gateways' }));
+    await user.click(within(fleetHealth).getByRole('link', { name: /External Gateways/i }));
     expect(screen.getByTestId('location-probe')).toHaveTextContent('/gateways');
 
     // Clicking RecentAlertsCard body navigates to /alerts?tab=events
@@ -1040,5 +1040,81 @@ describe('OverviewPage (S03)', () => {
     await waitFor(() => {
       expect(within(chartRegion).getByText('metrics store unavailable')).toBeInTheDocument();
     });
+  });
+
+  it('renders agent-only (core_type=none) node as healthy with Agent Only slice, Configure Core CTA, and localized selector label', async () => {
+    const standbyNode = makeNode({
+      id: 4,
+      name: 'standby-fi-04',
+      core_type: 'none',
+      core_configured: false,
+      core_running: false,
+      public_ipv4: '198.51.100.84',
+      wg_ip: '10.250.0.4',
+      last_error: '',
+    });
+    const standbyMetric: MetricsSummaryResponse['nodes'][number] = {
+      node_id: 4,
+      name: 'standby-fi-04',
+      enabled: true,
+      xray_up: false,
+      active_users: 0,
+      cpu_pct: 6.4,
+      mem_used_bytes: 536_870_912,
+      mem_total_bytes: 2_147_483_648,
+      disk_used_pct: 14.2,
+      load1: 0.12,
+      net_rx_bps: 320_000,
+      net_tx_bps: 280_000,
+      last_xray_version: '',
+      last_seen_at: '2026-12-02T14:59:55Z',
+      last_error: '',
+    };
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/api/v1/metrics/summary') {
+        return jsonResponse({
+          ...SAMPLE_SUMMARY,
+          nodes: [...SAMPLE_SUMMARY.nodes, standbyMetric],
+        } satisfies MetricsSummaryResponse);
+      }
+      if (url === '/api/v1/nodes') {
+        return jsonResponse({ items: [...SAMPLE_NODES.items, standbyNode] } satisfies NodeListResponse);
+      }
+      if (url === '/api/v1/gateways') return jsonResponse({ items: [] } satisfies GatewayListResponse);
+      if (url.startsWith('/api/v1/alerts/events'))
+        return jsonResponse({ items: [] } satisfies AlertEventListResponse);
+      if (url.startsWith('/api/v1/alerts/mutes'))
+        return jsonResponse({ items: [] } satisfies AlertMuteListResponse);
+      if (url.startsWith('/api/v1/subscriptions'))
+        return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
+      if (url.startsWith('/api/v1/audit')) return jsonResponse({ items: [] } satisfies AuditListResponse);
+      if (url.startsWith('/api/v1/metrics/timeseries')) {
+        return jsonResponse({ node_id: 1, range: '1h', points: [] } satisfies MetricsTimeseriesResponse);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderOverview();
+
+    const fleetHealth = await screen.findByRole('region', { name: 'Fleet Distribution' });
+    expect(within(fleetHealth).getByText('Agent Only')).toBeInTheDocument();
+    expect(within(fleetHealth).getByText('Agent Only (No Core)')).toBeInTheDocument();
+
+    const standbyRow = await screen.findByTestId('fleet-node-row-4');
+    expect(standbyRow).not.toHaveAttribute('data-attention', 'true');
+    expect(within(standbyRow).getByText(/agent only/i)).toBeInTheDocument();
+    expect(within(standbyRow).getByText('Not configured')).toBeInTheDocument();
+    expect(within(standbyRow).getByRole('button', { name: 'Configure Core' })).toBeInTheDocument();
+    expect(within(standbyRow).queryByRole('button', { name: /Sync standby-fi-04/i })).not.toBeInTheDocument();
+    expect(
+      within(standbyRow).queryByRole('button', { name: /Restart standby-fi-04/i }),
+    ).not.toBeInTheDocument();
+
+    const user = userEvent.setup();
+    const chartRegion = screen.getByRole('region', { name: 'Cluster Telemetry' });
+    await user.click(within(chartRegion).getByRole('combobox', { name: 'Telemetry node' }));
+    expect(await screen.findByRole('option', { name: 'standby-fi-04 (agent only)' })).toBeInTheDocument();
   });
 });
