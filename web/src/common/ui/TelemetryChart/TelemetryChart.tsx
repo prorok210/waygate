@@ -5,7 +5,7 @@ import { useReducedMotion } from '@/common/hooks/useReducedMotion';
 import { BentoDrillButton } from '../BentoDrillButton';
 import { Button } from '../Button';
 import { InlineAlertBanner } from '../InlineAlertBanner';
-import { Pill } from '../Pill';
+import { Pill, PillLabel } from '../Pill';
 import { SegmentedControl } from '../SegmentedControl';
 import { Skeleton } from '../Skeleton';
 import { Tabs } from '../Tabs';

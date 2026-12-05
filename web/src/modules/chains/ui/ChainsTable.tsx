@@ -155,7 +155,7 @@ export function ChainsTable({
               :{portInfo.port}
             </span>
             {portInfo.isDefault ? (
-              <span className="type-meta text-fg-muted">({t('chains.entryPortDefaultTag')})</span>
+              <span className="type-meta text-fg-muted">{` (${t('chains.entryPortDefaultTag')})`}</span>
             ) : null}
           </span>
         );

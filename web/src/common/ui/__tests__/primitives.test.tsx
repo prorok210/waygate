@@ -16,6 +16,7 @@ import {
   KPICard,
   NavOverview,
   Pill,
+  PillLabel,
   SegmentedQuotaBar,
   StatusBadge,
   SubHeaderStrip,
