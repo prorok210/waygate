@@ -6,6 +6,7 @@ import {
   ConfirmDialog,
   FormField,
   InlineAlertBanner,
+  Pill,
   Select,
   Skeleton,
   TextInput,
@@ -229,17 +230,13 @@ export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
               <span className="type-table text-fg">{t('settings.subPage.customHtmlToggle')}</span>
             </label>
 
-            <span
+            <Pill
+              size="md"
               translate="no"
-              className={cn(
-                'waygate-pill mono inline-flex h-6 items-center rounded-full border border-line-hairline bg-surface px-2.5 text-[0.75rem] leading-none font-medium',
-                counterColor,
-              )}
+              className={cn('mono border-line-hairline bg-surface', counterColor)}
             >
-              <span className="waygate-pill-label">
-                {t('settings.core.templateBudget', { used: formatKiB(state.templateBytes) })}
-              </span>
-            </span>
+              {t('settings.core.templateBudget', { used: formatKiB(state.templateBytes) })}
+            </Pill>
           </div>
 
           <FormField

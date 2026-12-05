@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { NodeDTO } from '@/api/types';
 import {
   formatChainEntryPortSummary,
+  formatHopMetadataLine,
   resolveChainEntryPort,
   resolveHopDisplayPort,
 } from '../model/chainEntryPort';
-import { makeNode } from './fixtures';
+import { makeGateway, makeNode } from './fixtures';
 
 describe('chainEntryPort', () => {
   it('resolves entry_port=0 to 443 default for Xray entry node', () => {
@@ -250,5 +251,32 @@ describe('chainEntryPort', () => {
       port: 8445,
       isDefault: false,
     });
+  });
+
+  it('formats shared hop metadata line for node, gateway with fallback port, and empty target', () => {
+    const node = makeNode({ id: 1, name: 'edge-xray', core_type: 'xray', exit_sni_mux: false });
+    const gwDefaultPort = makeGateway({
+      id: 2,
+      name: 'gw-fallback',
+      protocol: 'vless',
+      summary: { host: '203.0.113.60', port: undefined as unknown as number, protocol: 'vless' },
+    });
+
+    expect(
+      formatHopMetadataLine({
+        selectedNode: node,
+        hopIndex: 0,
+        entryPort: 0,
+        role: 'client_termination',
+      }),
+    ).toBe('xray · :443 · 192.0.2.11');
+    expect(
+      formatHopMetadataLine({
+        selectedGateway: gwDefaultPort,
+        hopIndex: 1,
+        entryPort: 0,
+      }),
+    ).toBe('vless · :443 · 203.0.113.60');
+    expect(formatHopMetadataLine({ hopIndex: 0, entryPort: 0 })).toBe('—');
   });
 });

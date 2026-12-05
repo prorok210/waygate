@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
-import { ConfirmDialog, StatusBadge, SubHeaderStrip, Tabs, getPillLabelClass } from '@/common/ui';
+import { ConfirmDialog, Pill, StatusBadge, SubHeaderStrip, Tabs } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { ChangePasswordCard, SessionsTab, TotpSecurityCard, resolveAccountTab } from '@/modules/account';
 import type { AccountTabId } from '@/modules/account';
@@ -42,12 +42,9 @@ export function AccountPage() {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {admin ? (
-              <span
-                translate="no"
-                className="waygate-pill mono inline-flex h-6 items-center rounded-full border border-line-hairline bg-elevated px-2.5 text-[0.75rem] leading-none font-medium text-fg"
-              >
-                <span className={getPillLabelClass(admin.username)}>{admin.username}</span>
-              </span>
+              <Pill size="md" translate="no" className="mono border-line-hairline bg-elevated text-fg">
+                {admin.username}
+              </Pill>
             ) : null}
             <StatusBadge
               variant={admin?.totp_enabled ? 'active' : 'muted'}

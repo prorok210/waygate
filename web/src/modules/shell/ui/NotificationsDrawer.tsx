@@ -297,9 +297,7 @@ export function NotificationsDrawer({
                 : 'border-fg-secondary/30 bg-muted-tint text-fg-secondary',
             )}
           >
-            <span className="waygate-pill-label">
-              {t('nav.notificationsActiveCount', { count: activeCount })}
-            </span>
+            <PillLabel>{t('nav.notificationsActiveCount', { count: activeCount })}</PillLabel>
           </span>
           <span
             className={cn(
@@ -312,7 +310,7 @@ export function NotificationsDrawer({
             )}
           >
             <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
-            <span className="waygate-pill-label">{sseLabel}</span>
+            <PillLabel>{sseLabel}</PillLabel>
           </span>
         </div>
 

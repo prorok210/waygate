@@ -1,4 +1,4 @@
-import type { ChainHopKind, NodeDTO } from '@/api/types';
+import type { ChainHopKind, GatewayDTO, NodeDTO } from '@/api/types';
 import { getNodeCoreType, parseHAProxyCoreConfig } from './chainDraft';
 
 export const DEFAULT_PUBLIC_PORT = 443;
@@ -107,14 +107,10 @@ export function resolveHopDisplayPort({
   role,
 }: ResolveHopDisplayPortInput): HopDisplayPortInfo {
   if (getNodeCoreType(node) === 'haproxy') {
-    const haCfg = parseHAProxyCoreConfig(node);
-    if (hopIndex === 0 || role === 'entry_relay') {
-      if (Number.isFinite(entryPort) && entryPort > 0) {
-        return { port: entryPort, isDefault: false };
-      }
-      return { port: haCfg.defaultListenPort, isDefault: true };
+    if ((hopIndex === 0 || role === 'entry_relay') && Number.isFinite(entryPort) && entryPort > 0) {
+      return { port: entryPort, isDefault: false };
     }
-    return { port: haCfg.defaultListenPort, isDefault: true };
+    return { port: parseHAProxyCoreConfig(node).defaultListenPort, isDefault: true };
   }
 
   if (hopIndex === 0 || role === 'client_termination') {
@@ -129,6 +125,38 @@ export function resolveHopDisplayPort({
   }
 
   return { port: node.transit_port || DEFAULT_TRANSIT_PORT, isDefault: false };
+}
+
+export interface FormatHopMetadataLineInput {
+  selectedNode?: NodeDTO;
+  selectedGateway?: GatewayDTO;
+  hopIndex: number;
+  entryPort: number;
+  role?: 'entry_relay' | 'client_termination' | 'egress';
+}
+
+/**
+ * Formats the single-line technical subtitle (`core · :port · host`) displayed on canvas hop cards and drag overlays.
+ */
+export function formatHopMetadataLine({
+  selectedNode,
+  selectedGateway,
+  hopIndex,
+  entryPort,
+  role,
+}: FormatHopMetadataLineInput): string {
+  if (selectedNode) {
+    const coreType = getNodeCoreType(selectedNode);
+    const { port } = resolveHopDisplayPort({ node: selectedNode, hopIndex, entryPort, role });
+    const host = selectedNode.public_ipv4 || selectedNode.public_ipv6 || selectedNode.wg_ip || '—';
+    return `${coreType} · :${port} · ${host}`;
+  }
+  if (selectedGateway) {
+    const gwPort = selectedGateway.summary?.port ?? DEFAULT_PUBLIC_PORT;
+    const gwHost = selectedGateway.summary?.host ?? '—';
+    return `${selectedGateway.protocol} · :${gwPort} · ${gwHost}`;
+  }
+  return '—';
 }
 
 /**

@@ -239,7 +239,7 @@ export function buildProbeRows(
     const gwProbe = probeResult.gateway_probe;
     const gw = chain.gateway_id !== null ? gatewaysById.get(chain.gateway_id) : undefined;
     const gwHost = gw?.summary?.host ?? gwProbe.egress_ip ?? '—';
-    const gwPort = gw?.summary?.port ?? 443;
+    const gwPort = gw?.summary?.port ?? DEFAULT_PUBLIC_PORT;
     const gwProto = gw?.protocol ?? 'gateway';
     const hopIdx = Math.max(0, sortedHops.length - 1);
 

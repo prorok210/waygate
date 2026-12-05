@@ -1,4 +1,11 @@
-import { BrandLockupHorizontal, Button, FormField, InlineAlertBanner, TextInput } from '@/common/ui';
+import {
+  BrandLockupHorizontal,
+  Button,
+  FormField,
+  InlineAlertBanner,
+  PillLabel,
+  TextInput,
+} from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { FormEvent, RefObject } from 'react';
 import type { AuthFormErrorState } from '../hooks/useSignIn';
@@ -49,9 +56,9 @@ export function TotpChallengeCard({
             {t('auth.totpTitle')}
           </h1>
           <p className="waygate-pill inline-flex h-7 items-center gap-1.5 self-start rounded-full border border-line-hairline bg-input px-3 text-[0.75rem] leading-none font-medium text-fg-secondary">
-            <span className="waygate-pill-label">{t('auth.verifyingSessionFor')}</span>
-            <span translate="no" className="mono waygate-pill-label text-fg">
-              {username}
+            <PillLabel>{t('auth.verifyingSessionFor')}</PillLabel>
+            <span translate="no" className="mono inline-flex items-center text-fg">
+              <PillLabel>{username}</PillLabel>
             </span>
           </p>
         </div>

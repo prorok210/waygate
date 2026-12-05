@@ -1,7 +1,16 @@
 import type { FormEvent } from 'react';
 import { cn } from '@/common/cn';
 import { formatApiError } from '@/common/formatApiError';
-import { Button, FormField, InlineAlertBanner, Select, Skeleton, TextInput, Textarea } from '@/common/ui';
+import {
+  Button,
+  FormField,
+  InlineAlertBanner,
+  Pill,
+  Select,
+  Skeleton,
+  TextInput,
+  Textarea,
+} from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useCoreSettings } from '../hooks/useCoreSettings';
 import {
@@ -47,17 +56,9 @@ function TemplateEditorCard({
           <h3 className="type-heading text-fg">{title}</h3>
           <p className="type-meta text-fg-secondary">{description}</p>
         </div>
-        <span
-          translate="no"
-          className={cn(
-            'waygate-pill mono inline-flex h-6 items-center rounded-full border border-line-hairline bg-input px-2.5 text-[0.75rem] leading-none font-medium',
-            counterColor,
-          )}
-        >
-          <span className="waygate-pill-label">
-            {t('settings.core.templateBudget', { used: formatKiB(bytes) })}
-          </span>
-        </span>
+        <Pill size="md" translate="no" className={cn('mono border-line-hairline bg-input', counterColor)}>
+          {t('settings.core.templateBudget', { used: formatKiB(bytes) })}
+        </Pill>
       </div>
 
       <FormField id={id} label={t('settings.core.templateSourceLabel', { title })} optional error={error}>

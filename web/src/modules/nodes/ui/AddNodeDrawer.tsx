@@ -7,6 +7,7 @@ import {
   Dialog,
   FormField,
   InlineAlertBanner,
+  PillLabel,
   Select,
   StatusBadge,
   TextInput,
@@ -53,7 +54,7 @@ function InstalledCoreChip({ core }: { core: InstalledCoreInfoDTO }) {
       ) : (
         <CoreXray size={12} aria-hidden="true" />
       )}
-      <span className="waygate-pill-label">{label}</span>
+      <PillLabel>{label}</PillLabel>
       {core.managed ? (
         <span className="rounded-sm bg-elevated px-1 text-[0.6875rem] text-fg-secondary">
           {t('nodes.installedCores.managedTag')}

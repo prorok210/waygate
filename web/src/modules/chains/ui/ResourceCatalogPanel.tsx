@@ -7,13 +7,14 @@ import {
   CoreXray,
   GatewayHex,
   NavNodes,
+  Pill,
+  PillLabel,
   Plus,
   Search,
   StatusMuted,
   StatusOk,
   Tabs,
   TextInput,
-  getPillLabelClass,
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
@@ -125,16 +126,17 @@ function CatalogNodeItem({ node, inUse, onInsert }: CatalogNodeItemProps) {
       </div>
 
       {unconfigured ? (
-        <span className="waygate-pill inline-flex h-5 shrink-0 items-center rounded-full border border-line-hairline bg-surface px-2 text-[0.6875rem] leading-none font-medium text-fg-muted">
-          <span className={getPillLabelClass(t('chains.catalogCoreNotConfigured'))}>
-            {t('chains.catalogCoreNotConfigured')}
-          </span>
-        </span>
+        <Pill size="xs" className="border-line-hairline bg-surface text-fg-muted">
+          {t('chains.catalogCoreNotConfigured')}
+        </Pill>
       ) : inUse ? (
-        <span className="waygate-pill inline-flex h-5 shrink-0 items-center gap-1 rounded-full border border-accent-signal/35 bg-violet-tint px-2 text-[0.6875rem] leading-none font-medium text-accent-signal">
-          <StatusOk size={11} />
-          <span className={getPillLabelClass(t('chains.catalogAdded'))}>{t('chains.catalogAdded')}</span>
-        </span>
+        <Pill
+          size="xs"
+          icon={<StatusOk size={11} />}
+          className="gap-1 border-accent-signal/35 bg-violet-tint text-accent-signal"
+        >
+          {t('chains.catalogAdded')}
+        </Pill>
       ) : (
         <span
           aria-hidden="true"
@@ -198,16 +200,17 @@ function CatalogGatewayItem({ gw, inHops, isEgress, onInsert }: CatalogGatewayIt
       </div>
 
       {inHops ? (
-        <span className="waygate-pill inline-flex h-5 shrink-0 items-center gap-1 rounded-full border border-series-orchid/35 bg-orchid-tint px-2 text-[0.6875rem] leading-none font-medium text-series-orchid">
-          <StatusOk size={11} />
-          <span className={getPillLabelClass(t('chains.catalogAdded'))}>{t('chains.catalogAdded')}</span>
-        </span>
+        <Pill
+          size="xs"
+          icon={<StatusOk size={11} />}
+          className="gap-1 border-series-orchid/35 bg-orchid-tint text-series-orchid"
+        >
+          {t('chains.catalogAdded')}
+        </Pill>
       ) : isEgress ? (
-        <span className="waygate-pill inline-flex h-5 shrink-0 items-center rounded-full border border-warn/40 bg-warn-tint px-2 text-[0.6875rem] leading-none font-medium text-warn">
-          <span className={getPillLabelClass(t('chains.catalogEgressBadge'))}>
-            {t('chains.catalogEgressBadge')}
-          </span>
-        </span>
+        <Pill size="xs" className="border-warn/40 bg-warn-tint text-warn">
+          {t('chains.catalogEgressBadge')}
+        </Pill>
       ) : (
         <span
           aria-hidden="true"
@@ -295,9 +298,9 @@ export function ResourceCatalogPanel({
     >
       <div className="flex items-center justify-between gap-2">
         <span className="type-table font-semibold text-fg">{t('chains.catalogTitle')}</span>
-        <span className="waygate-pill mono inline-flex h-5 items-center rounded-full border border-line-hairline bg-input px-2 text-[0.75rem] leading-none font-medium text-fg-secondary">
-          <span className="waygate-pill-label">{nodes.length + gateways.length}</span>
-        </span>
+        <Pill size="sm" className="mono border-line-hairline bg-input text-fg-secondary">
+          {nodes.length + gateways.length}
+        </Pill>
       </div>
 
       <p className="type-meta text-fg-muted">{t('chains.catalogDragHint')}</p>
@@ -338,7 +341,7 @@ export function ResourceCatalogPanel({
                   : 'border-line-hairline bg-input text-fg-secondary hover:text-fg',
               )}
             >
-              <span className={getPillLabelClass(pill.label)}>{pill.label}</span>
+              <PillLabel>{pill.label}</PillLabel>
             </button>
           );
         })}

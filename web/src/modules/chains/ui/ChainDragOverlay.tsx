@@ -3,12 +3,12 @@ import { DragOverlay, type DropAnimation } from '@dnd-kit/core';
 import type { GatewayDTO, NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { useReducedMotion } from '@/common/hooks/useReducedMotion';
-import { CoreHaproxy, CoreXray, EgressBlackhole, GatewayHex, getPillLabelClass } from '@/common/ui';
+import { CoreHaproxy, CoreXray, EgressBlackhole, GatewayHex, Pill } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { CANVAS_HOP_WIDTH } from '../model/canvasLayout';
 import type { ChainDraft, GraphAnalysis } from '../model/chainDraft';
 import { getNodeCoreType } from '../model/chainDraft';
-import { resolveHopDisplayPort } from '../model/chainEntryPort';
+import { formatHopMetadataLine } from '../model/chainEntryPort';
 import type { ChainDragItemData } from '../model/dragHelpers';
 
 const TRACK_DROP_ANIMATION: DropAnimation = {
@@ -77,15 +77,13 @@ export function ChainDragOverlay({
             ? t('chains.selectGatewayPlaceholder')
             : t('chains.selectNodePlaceholder');
 
-      const metadataLine = selectedNode
-        ? `${coreType} · :${resolveHopDisplayPort({ node: selectedNode, hopIndex: idx, entryPort: draft.entryPort, role }).port} · ${
-            selectedNode.public_ipv4 || selectedNode.public_ipv6 || selectedNode.wg_ip || '—'
-          }`
-        : selectedGateway
-          ? `${selectedGateway.protocol} · :${selectedGateway.summary?.port ?? 443} · ${
-              selectedGateway.summary?.host ?? '—'
-            }`
-          : '—';
+      const metadataLine = formatHopMetadataLine({
+        selectedNode,
+        selectedGateway,
+        hopIndex: idx,
+        entryPort: draft.entryPort,
+        role,
+      });
 
       const safeScale = Number.isFinite(canvasScale) && canvasScale > 0 ? canvasScale : 1;
       const scaleStyle =
@@ -111,17 +109,20 @@ export function ChainDragOverlay({
             >
               Hop {idx}
             </span>
-            <span
+            <Pill
+              size="xs"
+              icon={
+                isTerminating ? (
+                  <span aria-hidden="true" className="size-1.5 rounded-full bg-series-teal" />
+                ) : undefined
+              }
               className={cn(
-                'waygate-pill inline-flex h-5 items-center gap-1 rounded-full px-2 text-[0.6875rem] leading-none font-medium whitespace-nowrap',
+                'gap-1 border-transparent',
                 isTerminating ? 'bg-teal-tint text-series-teal' : 'bg-muted-tint text-fg-secondary',
               )}
             >
-              {isTerminating ? (
-                <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-series-teal" />
-              ) : null}
-              <span className={getPillLabelClass(roleLabel)}>{roleLabel}</span>
-            </span>
+              {roleLabel}
+            </Pill>
           </div>
 
           <div className="flex items-center gap-1.5 rounded-sm border border-line-hairline bg-input px-2.5 py-1.5">
@@ -145,18 +146,9 @@ export function ChainDragOverlay({
 
           <div className="flex items-center justify-between gap-2 border-t border-line-divider pt-2">
             <span className="type-meta text-[0.6875rem] text-fg-secondary">{t('chains.transitLabel')}</span>
-            <span
-              translate="no"
-              className="waygate-pill mono inline-flex h-5 items-center rounded-full border border-line-hairline bg-input px-2 text-[0.6875rem] leading-none font-medium text-fg-secondary"
-            >
-              <span
-                className={getPillLabelClass(
-                  idx === 0 ? t('chains.entryHopBadge') : hop.kind === 'gateway' ? 'auto' : hop.transitFamily,
-                )}
-              >
-                {idx === 0 ? t('chains.entryHopBadge') : hop.kind === 'gateway' ? 'auto' : hop.transitFamily}
-              </span>
-            </span>
+            <Pill size="xs" translate="no" className="mono border-line-hairline bg-input text-fg-secondary">
+              {idx === 0 ? t('chains.entryHopBadge') : hop.kind === 'gateway' ? 'auto' : hop.transitFamily}
+            </Pill>
           </div>
         </div>
       );

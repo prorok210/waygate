@@ -5,7 +5,7 @@ import { useReducedMotion } from '@/common/hooks/useReducedMotion';
 import { PillLabel } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { getNodeCoreType } from '../model/chainDraft';
-import { resolveChainEntryPort, resolveHopDisplayPort } from '../model/chainEntryPort';
+import { DEFAULT_PUBLIC_PORT, resolveChainEntryPort, resolveHopDisplayPort } from '../model/chainEntryPort';
 import { type PatchbayHopSpec, getEdgePillView } from '../model/edgePillView';
 import type { PatchbayMode } from '../model/patchbayGeometry';
 import { computePatchbayGeometry } from '../model/patchbayGeometry';
@@ -169,7 +169,7 @@ export function WrappingPatchbay({
               >
                 <span
                   translate="no"
-                  className="mono truncate text-[0.75rem] leading-none font-medium text-fg"
+                  className="mono flex max-w-full min-w-0 items-center justify-center text-[0.75rem] leading-none font-medium text-fg"
                 >
                   <PillLabel truncate>{entryLabel}</PillLabel>
                 </span>
@@ -251,7 +251,7 @@ export function WrappingPatchbay({
             if (gw) {
               name = gw.name;
               coreOrProtocol = gw.protocol;
-              port = gw.summary?.port ?? 443;
+              port = gw.summary?.port ?? DEFAULT_PUBLIC_PORT;
               isDefaultPort = false;
               address = gw.summary?.host ?? '';
             } else {

@@ -6,7 +6,16 @@ import type {
   NodeDetailDTO,
 } from '@/api/types';
 import { cn } from '@/common/cn';
-import { Button, CoreHaproxy, CoreXray, Download, Refresh, Skeleton, StatusBadge } from '@/common/ui';
+import {
+  Button,
+  CoreHaproxy,
+  CoreXray,
+  Download,
+  PillLabel,
+  Refresh,
+  Skeleton,
+  StatusBadge,
+} from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { resolveInstalledXrayInfo } from '../model/coreInstall';
 import { getNodeCoreStatus, isNodeCoreConfigured, resolveActiveCoreVersion } from '../model/nodeValidation';
@@ -59,7 +68,7 @@ function HostBinaryPill({ core }: { core: InstalledCoreInfoDTO }) {
       ) : (
         <CoreXray size={12} aria-hidden="true" />
       )}
-      <span className="waygate-pill-label">{label}</span>
+      <PillLabel>{label}</PillLabel>
       {core.managed ? (
         <span
           data-testid={core.type === 'xray' ? 'core-xray-agent-owned-tag' : undefined}

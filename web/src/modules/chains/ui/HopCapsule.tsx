@@ -2,6 +2,7 @@ import { cn } from '@/common/cn';
 import { CoreHaproxy, CoreXray, EgressBlackhole, GatewayHex, getPillLabelClass } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { ChainHopRole } from '../model/chainDraft';
+import { DEFAULT_PUBLIC_PORT, formatChainEntryPortSummary } from '../model/chainEntryPort';
 
 export interface HopCapsuleProps {
   hopIndex: number;
@@ -84,11 +85,9 @@ export function HopCapsule({
   const defaultTag = t('chains.entryPortDefaultTag');
   const portLabel =
     port !== null && port > 0
-      ? isDefaultPort
-        ? `:${port} (${defaultTag})`
-        : `:${port}`
+      ? formatChainEntryPortSummary({ port, isDefault: isDefaultPort }, defaultTag)
       : port === 0
-        ? `:443 (${defaultTag})`
+        ? formatChainEntryPortSummary({ port: DEFAULT_PUBLIC_PORT, isDefault: true }, defaultTag)
         : null;
 
   return (

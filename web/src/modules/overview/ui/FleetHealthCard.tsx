@@ -6,10 +6,11 @@ import {
   GatewayHex,
   InsetMiniTile,
   LiveDot,
+  Pill,
+  PillLabel,
   ProportionalBar,
   RingGauge,
   StatusMuted,
-  getPillLabelClass,
 } from '@/common/ui';
 import type { RingGaugeSlice } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -122,15 +123,11 @@ export function FleetHealthCard({
       >
         <span className="flex items-center gap-2">
           <GatewayHex size={14} className="shrink-0 text-series-orchid" />
-          <span className={cn('font-medium text-fg', getPillLabelClass(t('overview.fleetExternalGateways')))}>
-            {t('overview.fleetExternalGateways')}
-          </span>
+          <PillLabel className="font-medium text-fg">{t('overview.fleetExternalGateways')}</PillLabel>
         </span>
-        <span className="waygate-pill mono inline-flex h-5 items-center rounded-full border border-line-divider bg-input px-2 text-[0.75rem] leading-none font-medium text-fg-secondary">
-          <span className={getPillLabelClass(t('overview.fleetSeparatePill', { count: gatewaysCount }))}>
-            {t('overview.fleetSeparatePill', { count: gatewaysCount })}
-          </span>
-        </span>
+        <Pill size="sm" className="mono border-line-divider bg-input text-fg-secondary">
+          {t('overview.fleetSeparatePill', { count: gatewaysCount })}
+        </Pill>
       </Link>
 
       <div className="flex flex-col gap-2">
