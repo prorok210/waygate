@@ -1,7 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ConsoleMessage, Locator, Page } from '@playwright/test';
-import type { NodeDetailDTO, NodeDTO, SubscriptionListResponse } from '../../src/api/types';
+import type {
+  NodeConfigSnapshotDTO,
+  NodeDetailDTO,
+  NodeDTO,
+  SubscriptionListResponse,
+} from '../../src/api/types';
 import { expectRadixSelectValue, selectRadixOption } from '../fixtures/radix-select';
 import { buildHaproxyNodePayload } from '../fixtures/test-data';
 import {
@@ -698,6 +703,180 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     await assertRightSideDrawer(page.getByRole('dialog'), viewportWidth, 'Subscription Delivery Drawer');
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toBeHidden();
+
+    assertNoErrors();
+  });
+
+  test('R3.8 Nodes table places FQDN in Endpoints, aligns Core/Agent/Transport grid, and right-aligns Actions across breakpoints', async ({
+    api,
+    harness,
+    resetState,
+    page,
+  }) => {
+    await resetState();
+    const assertNoErrors = attachPageErrorGuards(page);
+
+    const fqdnNode = await apiSeed.createNode(api, harness.agentAddr, {
+      name: 'eu-fqdn-01',
+      public_domain: 'eu-fqdn-01.example.com',
+      public_ipv4: '198.51.100.91',
+      public_ipv6: '2001:db8::91',
+      client_transport: 'vision',
+      transit_transport: 'xhttp',
+    });
+    const unmasked = await api.get<NodeConfigSnapshotDTO>(
+      `/api/v1/nodes/${fqdnNode.id}/config?reveal_secrets=true`,
+    );
+    await api.put(`/api/v1/nodes/${fqdnNode.id}/config`, {
+      config_mode: 'template',
+      core_type: 'xray',
+      core_config: fqdnNode.core_config,
+      config_template: unmasked.rendered_config,
+      apply: false,
+    });
+
+    const noDomainNode = await api.post<NodeDTO>(
+      '/api/v1/nodes',
+      buildHaproxyNodePayload(harness.secondaryAgentAddr, {
+        name: 'de-nodomain-02',
+        public_domain: '',
+        public_ipv4: '203.0.113.92',
+        public_ipv6: '',
+      }),
+    );
+
+    await waitForNodeMetrics(api, fqdnNode.id);
+    await waitForNodeMetrics(api, noDomainNode.id);
+
+    await injectSessionCookies(page, api);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/nodes');
+
+    const fqdnRow = page.locator('tbody tr', { hasText: fqdnNode.name });
+    const noDomainRow = page.locator('tbody tr', { hasText: noDomainNode.name });
+    await expect(fqdnRow).toBeVisible();
+    await expect(noDomainRow).toBeVisible();
+
+    // 1. No FQDN/IP/mTLS duplication under node name; FQDN lives solely in Endpoints when present
+    const fqdnNodeCell = fqdnRow.locator('td').first();
+    await expect(fqdnNodeCell).not.toContainText('eu-fqdn-01.example.com');
+    await expect(fqdnNodeCell).not.toContainText('198.51.100.91');
+    await expect(fqdnNodeCell).not.toContainText(harness.agentAddr);
+    await expect(fqdnRow.getByTestId(`node-endpoint-domain-${fqdnNode.id}`)).toHaveText(
+      'eu-fqdn-01.example.com',
+    );
+
+    const noDomainNodeCell = noDomainRow.locator('td').first();
+    await expect(noDomainNodeCell).not.toContainText('203.0.113.92');
+    await expect(noDomainNodeCell).not.toContainText(harness.secondaryAgentAddr);
+    await expect(noDomainRow.getByTestId(`node-endpoint-domain-${noDomainNode.id}`)).toHaveCount(0);
+
+    // 2. Vertically centered row cells, aligned Core/Agent stacks & compact stacked Transport
+    const alignment = await fqdnRow.evaluate((row) => {
+      const cells = Array.from(row.querySelectorAll('td'));
+      const rowRect = row.getBoundingClientRect();
+      const rowCenterY = (rowRect.top + rowRect.bottom) / 2;
+      const centerOf = (el: Element | null | undefined) => {
+        if (!el) return Number.NaN;
+        const r = el.getBoundingClientRect();
+        return (r.top + r.bottom) / 2;
+      };
+      const nodeContent = cells[0]?.firstElementChild;
+      const coreStack = cells[1]?.firstElementChild;
+      const corePills = Array.from(cells[1]?.querySelectorAll('.waygate-pill') ?? []).map((el) =>
+        el.getBoundingClientRect(),
+      );
+      const endpointsStack = cells[2]?.firstElementChild;
+      const agentStack = cells[3]?.firstElementChild;
+      const agentPill = cells[3]?.querySelector('.waygate-pill')?.getBoundingClientRect();
+      const transportStack = cells[4]?.firstElementChild;
+      const actionsStack = cells[5]?.firstElementChild;
+      const clientRow = cells[4]
+        ?.querySelector('[data-testid="node-transport-client"]')
+        ?.getBoundingClientRect();
+      const transitRow = cells[4]
+        ?.querySelector('[data-testid="node-transport-transit"]')
+        ?.getBoundingClientRect();
+      const overrideTag = cells[4]
+        ?.querySelector('[data-testid="node-config-override"]')
+        ?.getBoundingClientRect();
+      return {
+        rowCenterY,
+        nodeCenterY: centerOf(nodeContent),
+        coreCenterY: centerOf(coreStack),
+        endpointsCenterY: centerOf(endpointsStack),
+        agentCenterY: centerOf(agentStack),
+        transportCenterY: centerOf(transportStack),
+        actionsCenterY: centerOf(actionsStack),
+        coreTop: corePills[0]?.top ?? 0,
+        corePillLeftDiff:
+          corePills.length === 2 ? Math.abs(corePills[0]!.left - corePills[1]!.left) : Number.NaN,
+        agentTop: agentPill?.top ?? 0,
+        clientBottom: clientRow?.bottom ?? 0,
+        transitTop: transitRow?.top ?? 0,
+        transitBottom: transitRow?.bottom ?? 0,
+        overrideTop: overrideTag?.top ?? 0,
+      };
+    });
+
+    expect(Math.abs(alignment.nodeCenterY - alignment.rowCenterY)).toBeLessThanOrEqual(2);
+    expect(Math.abs(alignment.coreCenterY - alignment.rowCenterY)).toBeLessThanOrEqual(2);
+    expect(Math.abs(alignment.endpointsCenterY - alignment.rowCenterY)).toBeLessThanOrEqual(2);
+    expect(Math.abs(alignment.agentCenterY - alignment.rowCenterY)).toBeLessThanOrEqual(2);
+    expect(Math.abs(alignment.transportCenterY - alignment.rowCenterY)).toBeLessThanOrEqual(2);
+    expect(Math.abs(alignment.actionsCenterY - alignment.rowCenterY)).toBeLessThanOrEqual(2);
+    expect(Math.abs(alignment.coreTop - alignment.agentTop)).toBeLessThanOrEqual(2);
+    expect(alignment.corePillLeftDiff).toBeLessThanOrEqual(1);
+    expect(alignment.transitTop).toBeGreaterThanOrEqual(alignment.clientBottom - 1);
+    expect(alignment.overrideTop).toBeGreaterThanOrEqual(alignment.transitBottom - 1);
+
+    // 3. Actions header & row buttons strictly right-aligned at 1440px and narrow 900px desktop
+    const assertActionsRightAligned = async () => {
+      const metrics = await page.evaluate((nodeId) => {
+        const th = document.querySelector('table thead th:last-child') as HTMLElement | null;
+        const container = document.querySelector(
+          `[data-testid="node-actions-${nodeId}"]`,
+        ) as HTMLElement | null;
+        const buttons = container ? Array.from(container.querySelectorAll('button')) : [];
+        const lastBtn = buttons[buttons.length - 1] as HTMLElement | undefined;
+        if (!th || !container || !lastBtn) return null;
+        const thStyle = getComputedStyle(th);
+        const td = container.closest('td') as HTMLElement | null;
+        const tdStyle = td ? getComputedStyle(td) : null;
+        const thContentRight =
+          th.getBoundingClientRect().right - Number.parseFloat(thStyle.paddingRight || '0');
+        const tdContentRight =
+          (td?.getBoundingClientRect().right ?? 0) - Number.parseFloat(tdStyle?.paddingRight || '0');
+        return {
+          thContentRight,
+          tdContentRight,
+          lastBtnRight: lastBtn.getBoundingClientRect().right,
+        };
+      }, fqdnNode.id);
+
+      expect(metrics).not.toBeNull();
+      expect(Math.abs(metrics!.thContentRight - metrics!.tdContentRight)).toBeLessThanOrEqual(2);
+      expect(Math.abs(metrics!.tdContentRight - metrics!.lastBtnRight)).toBeLessThanOrEqual(2);
+    };
+
+    await assertActionsRightAligned();
+
+    await page.setViewportSize({ width: 900, height: 800 });
+    await assertActionsRightAligned();
+
+    // 4. Mobile 390x844: domain appears in mobile endpoints when set, omitted otherwise, zero overflow
+    await page.setViewportSize({ width: 390, height: 844 });
+    const fqdnMobileCard = page.getByTestId(`mobile-node-card-${fqdnNode.id}`);
+    const noDomainMobileCard = page.getByTestId(`mobile-node-card-${noDomainNode.id}`);
+    await expect(fqdnMobileCard).toBeVisible();
+    await expect(fqdnMobileCard.getByTestId(`mobile-node-endpoint-domain-${fqdnNode.id}`)).toHaveText(
+      'eu-fqdn-01.example.com',
+    );
+    await expect(
+      noDomainMobileCard.getByTestId(`mobile-node-endpoint-domain-${noDomainNode.id}`),
+    ).toHaveCount(0);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
 
     assertNoErrors();
   });
