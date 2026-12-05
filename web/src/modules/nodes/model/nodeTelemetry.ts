@@ -113,8 +113,8 @@ export function buildNodeTelemetryViewModel(
     }),
     network: resolveTelemetryAxisScale('throughput', series.network),
     disk: resolveTelemetryAxisScale('percent', series.disk, { fixedYAxisMax: 100 }),
-    activeUsers: resolveTelemetryAxisScale('users', series.activeUsers, { usersUnit }),
-    load1: resolveTelemetryAxisScale('load1', series.load1),
+    activeUsers: resolveTelemetryAxisScale('integer', series.activeUsers, { unitLabel: usersUnit }),
+    load1: resolveTelemetryAxisScale('decimal', series.load1, { unitLabel: 'load1', decimals: 2 }),
   };
 
   const memParts = latestMetrics ? formatBytesParts(safeNonNegative(latestMetrics.mem_used_bytes)) : null;

@@ -246,6 +246,11 @@ describe('TelemetryChart & telemetryMath', () => {
     expect(secondaryCurve).not.toBeNull();
     // Index 1 of 3 points maps to YAxis width (48) + 0.5 * plot width (576) = 336
     expect(secondaryCurve!.getAttribute('d')).toMatch(/^M336(?:\.0)?,/);
+
+    // Keyboard scrubbing onto index 1 (primary=NaN, secondary=25) keeps readout visible with secondary value
+    fireEvent.keyDown(screen.getByRole('img'), { key: 'Home' });
+    fireEvent.keyDown(screen.getByRole('img'), { key: 'ArrowRight' });
+    expect(screen.getByTestId('telemetry-chart-tooltip')).toHaveTextContent('25.0');
   });
 
   it('computes honest stats and formats timestamps per range', () => {

@@ -63,24 +63,37 @@ export interface FormattedBytesParts {
   formatted: string;
 }
 
+const BYTES_TIERS: readonly {
+  unit: FormattedBytesParts['unit'];
+  base: number;
+  nextMin: number;
+}[] = [
+  { unit: 'B', base: 1, nextMin: 1024 },
+  { unit: 'KiB', base: 1024, nextMin: 1024 ** 2 },
+  { unit: 'MiB', base: 1024 ** 2, nextMin: 1024 ** 3 },
+  { unit: 'GiB', base: 1024 ** 3, nextMin: 1024 ** 4 },
+  { unit: 'TiB', base: 1024 ** 4, nextMin: Number.POSITIVE_INFINITY },
+];
+
+function selectBinaryBytesTier(bytesRef: number) {
+  return BYTES_TIERS.find((tier) => bytesRef < tier.nextMin) ?? BYTES_TIERS[BYTES_TIERS.length - 1]!;
+}
+
+function formatScaledBinaryValue(bytes: number, tier: (typeof BYTES_TIERS)[number]): string {
+  if (tier.base === 1) {
+    return `${Math.round(bytes)}`;
+  }
+  const val = bytes / tier.base;
+  return val >= 100 ? `${Math.round(val)}` : val.toFixed(1);
+}
+
 export function formatBytesParts(bytes: number): FormattedBytesParts {
   if (!Number.isFinite(bytes) || bytes < 0) {
     return { value: '0', unit: 'B', formatted: '0 B' };
   }
-  if (bytes < 1024) {
-    const val = `${Math.round(bytes)}`;
-    return { value: val, unit: 'B', formatted: `${val} B` };
-  }
-  const units: readonly ('KiB' | 'MiB' | 'GiB' | 'TiB')[] = ['KiB', 'MiB', 'GiB', 'TiB'];
-  let val = bytes / 1024;
-  let unitIdx = 0;
-  while (val >= 1024 && unitIdx < units.length - 1) {
-    val /= 1024;
-    unitIdx += 1;
-  }
-  const valueStr = val.toFixed(val >= 100 ? 0 : 1);
-  const unit = units[unitIdx]!;
-  return { value: valueStr, unit, formatted: `${valueStr} ${unit}` };
+  const tier = selectBinaryBytesTier(bytes);
+  const value = formatScaledBinaryValue(bytes, tier);
+  return { value, unit: tier.unit, formatted: `${value} ${tier.unit}` };
 }
 
 export function formatBytes(bytes: number): string {
@@ -95,19 +108,8 @@ export function formatBytesAxisTick(bytes: number, scaleMaxBytes?: number): stri
     scaleMaxBytes !== undefined && Number.isFinite(scaleMaxBytes) && scaleMaxBytes > 0
       ? scaleMaxBytes
       : bytes;
-  const k = 1024;
-  if (ref < k) {
-    return `${Math.round(bytes)} B`;
-  }
-  const tiers: readonly { unit: 'KiB' | 'MiB' | 'GiB' | 'TiB'; base: number; next: number }[] = [
-    { unit: 'KiB', base: k, next: k ** 2 },
-    { unit: 'MiB', base: k ** 2, next: k ** 3 },
-    { unit: 'GiB', base: k ** 3, next: k ** 4 },
-    { unit: 'TiB', base: k ** 4, next: Number.POSITIVE_INFINITY },
-  ];
-  const tier = tiers.find((entry) => ref < entry.next) ?? tiers[tiers.length - 1]!;
-  const val = bytes / tier.base;
-  return `${val >= 100 ? Math.round(val) : val.toFixed(1)} ${tier.unit}`;
+  const tier = selectBinaryBytesTier(ref);
+  return `${formatScaledBinaryValue(bytes, tier)} ${tier.unit}`;
 }
 
 export function formatPercentAxisTick(value: number): string {

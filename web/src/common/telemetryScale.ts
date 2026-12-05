@@ -13,7 +13,7 @@ export interface SeriesExtent {
   maxTotal: number;
 }
 
-export type TelemetryAxisKind = 'throughput' | 'bytes' | 'percent' | 'users' | 'load1';
+export type TelemetryAxisKind = 'throughput' | 'bytes' | 'percent' | 'integer' | 'decimal';
 
 export interface TelemetryAxisScale {
   yAxisMax: number;
@@ -92,7 +92,8 @@ export function resolveTelemetryAxisScale(
   options?: {
     initialMaxTotal?: number;
     fixedYAxisMax?: number;
-    usersUnit?: string;
+    unitLabel?: string;
+    decimals?: number;
   },
 ): TelemetryAxisScale {
   if (kind === 'percent') {
@@ -105,7 +106,8 @@ export function resolveTelemetryAxisScale(
   const { maxVal, maxTotal } = measureSeriesExtent(points, options?.initialMaxTotal ?? 0);
 
   if (kind === 'throughput') {
-    const yAxisMax = niceDecimalMax(maxVal);
+    // Sub-Kbps ticks format as integer bps, so enforce an even >= 2 ceiling to prevent [1, 0.5, 0] -> "1 bps / 1 bps / 0".
+    const yAxisMax = maxVal < 1_000 ? niceIntegerMax(maxVal) : niceDecimalMax(maxVal);
     return {
       yAxisMax,
       formatAxisTick: (v) => formatThroughputAxisTick(v, yAxisMax),
@@ -119,17 +121,18 @@ export function resolveTelemetryAxisScale(
       formatTotal: formatBytes,
     };
   }
-  if (kind === 'users') {
-    const usersUnit = options?.usersUnit ?? 'users';
+  const unitSuffix = options?.unitLabel ? ` ${options.unitLabel}` : '';
+  if (kind === 'integer') {
     const yAxisMax = niceIntegerMax(maxVal);
     return {
       yAxisMax,
-      formatAxisTick: (v) => (v === 0 ? '0' : `${Math.round(v)} ${usersUnit}`),
+      formatAxisTick: (v) => (v === 0 ? '0' : `${Math.round(v)}${unitSuffix}`),
     };
   }
+  const decimals = options?.decimals ?? 2;
   const yAxisMax = niceDecimalMax(maxVal);
   return {
     yAxisMax,
-    formatAxisTick: (v) => (v === 0 ? '0' : `${v.toFixed(2)} load1`),
+    formatAxisTick: (v) => (v === 0 ? '0' : `${v.toFixed(decimals)}${unitSuffix}`),
   };
 }

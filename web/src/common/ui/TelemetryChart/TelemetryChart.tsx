@@ -168,20 +168,22 @@ export function TelemetryChart({
   const activePoint = useMemo<ActiveTelemetryPoint | null>(() => {
     if (activeIndex === null || !stats) return null;
     const pt = sourcePoints[activeIndex];
-    if (!pt || finiteOrNull(pt.primary) === null) return null;
+    if (!pt) return null;
+    const primaryVal = finiteOrNull(pt.primary);
     const secVal = finiteOrNull(pt.secondary);
+    if (primaryVal === null && (!effectiveShowSecondary || secVal === null)) return null;
     const rawTotal = finiteOrNull(pt.total);
     const total = rawTotal !== null && rawTotal > 0 ? rawTotal : null;
     return {
       ts: pt.ts,
-      val: pt.primary,
+      val: primaryVal,
       secVal,
       total,
-      delta: pt.primary - windowAvg,
+      delta: primaryVal !== null ? primaryVal - windowAvg : null,
       isPeak: activeIndex === stats.peakIndex,
       inGap: false,
     };
-  }, [activeIndex, sourcePoints, stats, windowAvg]);
+  }, [activeIndex, effectiveShowSecondary, sourcePoints, stats, windowAvg]);
 
   const handleToggleSeries = (which: 'primary' | 'secondary') => {
     if (!hasSecondaryData) return;

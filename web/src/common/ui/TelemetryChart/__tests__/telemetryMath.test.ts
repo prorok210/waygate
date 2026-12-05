@@ -190,15 +190,29 @@ describe('telemetryMath: tick selection & nice axis bounds', () => {
     expect(netScale.yAxisMax).toBe(200_000_000);
     expect(netScale.formatAxisTick(100_000_000)).toBe('100 Mbps');
 
-    const usersScale = resolveTelemetryAxisScale('users', [{ ts: 1000, primary: 17 }], {
-      usersUnit: 'польз.',
+    const usersScale = resolveTelemetryAxisScale('integer', [{ ts: 1000, primary: 17 }], {
+      unitLabel: 'польз.',
     });
     expect(usersScale.yAxisMax).toBe(20);
     expect(usersScale.formatAxisTick(10)).toBe('10 польз.');
 
-    const loadScale = resolveTelemetryAxisScale('load1', [{ ts: 1000, primary: 0.42 }]);
+    const loadScale = resolveTelemetryAxisScale('decimal', [{ ts: 1000, primary: 0.42 }], {
+      unitLabel: 'load1',
+      decimals: 2,
+    });
     expect(loadScale.yAxisMax).toBeCloseTo(0.5, 5);
     expect(loadScale.formatAxisTick(0.25)).toBe('0.25 load1');
+
+    const idleNetScale = resolveTelemetryAxisScale('throughput', [
+      { ts: 1000, primary: 0, secondary: 0 },
+      { ts: 1060, primary: 0, secondary: 0 },
+    ]);
+    expect(idleNetScale.yAxisMax).toBe(2);
+    expect([
+      idleNetScale.formatAxisTick(2),
+      idleNetScale.formatAxisTick(1),
+      idleNetScale.formatAxisTick(0),
+    ]).toEqual(['2 bps', '1 bps', '0']);
 
     const cpuScale = resolveTelemetryAxisScale('percent', [{ ts: 1000, primary: 42 }]);
     expect(cpuScale.yAxisMax).toBe(100);

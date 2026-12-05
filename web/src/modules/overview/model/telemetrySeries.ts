@@ -204,58 +204,91 @@ export function aggregateClusterTimeseries(
     }));
 }
 
+interface OverviewMetricDescriptor {
+  unit: string;
+  fixedYAxisMax?: number;
+  hasSecondary: boolean;
+  mapPoint: (pt: MetricPointDTO) => OverviewChartPoint;
+  formatValue: (safeValue: number, usersUnit: string) => string;
+  resolveAxisScale: (series: OverviewChartSeries, usersUnit: string) => TelemetryAxisScale;
+}
+
+const OVERVIEW_METRIC_DESCRIPTORS: Record<TelemetryMetricKey, OverviewMetricDescriptor> = {
+  throughput: {
+    unit: 'bps',
+    hasSecondary: true,
+    mapPoint: (pt) => ({
+      ts: pt.ts,
+      primary: safeNonNegative(pt.net_rx_bps) * 8,
+      secondary: safeNonNegative(pt.net_tx_bps) * 8,
+    }),
+    formatValue: (safeValue) => formatThroughputBitsPerSec(safeValue),
+    resolveAxisScale: (series) => resolveTelemetryAxisScale('throughput', series.points),
+  },
+  cpu: {
+    unit: '%',
+    fixedYAxisMax: 100,
+    hasSecondary: false,
+    mapPoint: (pt) => ({ ts: pt.ts, primary: clampPercent(pt.cpu_pct), secondary: null }),
+    formatValue: (safeValue) => `${safeValue.toFixed(1)}%`,
+    resolveAxisScale: (series) =>
+      resolveTelemetryAxisScale('percent', series.points, {
+        fixedYAxisMax: series.yAxisMax ?? 100,
+      }),
+  },
+  ram: {
+    unit: 'bytes',
+    hasSecondary: false,
+    mapPoint: (pt) => {
+      const totalBytes = safeNonNegative(pt.mem_total_bytes);
+      return {
+        ts: pt.ts,
+        primary: safeNonNegative(pt.mem_used_bytes),
+        secondary: null,
+        total: totalBytes > 0 ? totalBytes : null,
+      };
+    },
+    formatValue: (safeValue) => formatBytes(safeValue),
+    resolveAxisScale: (series) =>
+      resolveTelemetryAxisScale('bytes', series.points, {
+        initialMaxTotal: series.maxTotalBytes ?? 0,
+      }),
+  },
+  users: {
+    unit: 'users',
+    hasSecondary: false,
+    mapPoint: (pt) => ({ ts: pt.ts, primary: safeNonNegative(pt.active_users), secondary: null }),
+    formatValue: (safeValue, usersUnit) => `${Math.round(safeValue)} ${usersUnit}`,
+    resolveAxisScale: (series, usersUnit) =>
+      resolveTelemetryAxisScale('integer', series.points, { unitLabel: usersUnit }),
+  },
+};
+
 export function extractOverviewTelemetrySeries(
   rawPoints: readonly MetricPointDTO[],
   metric: TelemetryMetricKey,
 ): OverviewChartSeries {
+  const descriptor = OVERVIEW_METRIC_DESCRIPTORS[metric];
   const sorted = [...rawPoints].filter((pt) => Number.isFinite(pt.ts)).sort((a, b) => a.ts - b.ts);
   const points: OverviewChartPoint[] = [];
-  let hasSecondary = false;
   let maxTotalBytes = 0;
 
   for (const pt of sorted) {
-    if (metric === 'throughput') {
-      const rxBps = safeNonNegative(pt.net_rx_bps) * 8;
-      const txBps = safeNonNegative(pt.net_tx_bps) * 8;
-      points.push({ ts: pt.ts, primary: rxBps, secondary: txBps });
-      hasSecondary = true;
-    } else if (metric === 'cpu') {
-      const cpu = clampPercent(pt.cpu_pct);
-      points.push({ ts: pt.ts, primary: cpu, secondary: null });
-    } else if (metric === 'ram') {
-      const usedBytes = safeNonNegative(pt.mem_used_bytes);
-      const totalBytes = safeNonNegative(pt.mem_total_bytes);
-      if (totalBytes > maxTotalBytes) {
-        maxTotalBytes = totalBytes;
-      }
-      points.push({
-        ts: pt.ts,
-        primary: usedBytes,
-        secondary: null,
-        total: totalBytes > 0 ? totalBytes : null,
-      });
-    } else {
-      const users = safeNonNegative(pt.active_users);
-      points.push({ ts: pt.ts, primary: users, secondary: null });
+    const mapped = descriptor.mapPoint(pt);
+    if (mapped.total && mapped.total > maxTotalBytes) {
+      maxTotalBytes = mapped.total;
     }
+    points.push(mapped);
   }
 
-  if (metric === 'throughput') {
-    return { metric, unit: 'bps', points, hasSecondary };
-  }
-  if (metric === 'cpu') {
-    return { metric, unit: '%', yAxisMax: 100, points, hasSecondary: false };
-  }
-  if (metric === 'ram') {
-    return {
-      metric,
-      unit: 'bytes',
-      maxTotalBytes: maxTotalBytes > 0 ? maxTotalBytes : undefined,
-      points,
-      hasSecondary: false,
-    };
-  }
-  return { metric, unit: 'users', points, hasSecondary: false };
+  return {
+    metric,
+    unit: descriptor.unit,
+    ...(descriptor.fixedYAxisMax !== undefined ? { yAxisMax: descriptor.fixedYAxisMax } : {}),
+    ...(metric === 'ram' && maxTotalBytes > 0 ? { maxTotalBytes } : {}),
+    points,
+    hasSecondary: descriptor.hasSecondary && points.length > 0,
+  };
 }
 
 export function formatOverviewMetricValue(
@@ -264,10 +297,7 @@ export function formatOverviewMetricValue(
   usersUnit = 'users',
 ): string {
   const safe = Number.isFinite(value) ? Math.max(0, value) : 0;
-  if (metric === 'throughput') return formatThroughputBitsPerSec(safe);
-  if (metric === 'cpu') return `${safe.toFixed(1)}%`;
-  if (metric === 'ram') return formatBytes(safe);
-  return `${Math.round(safe)} ${usersUnit}`;
+  return OVERVIEW_METRIC_DESCRIPTORS[metric].formatValue(safe, usersUnit);
 }
 
 export function resolveOverviewAxisScale(
@@ -275,18 +305,5 @@ export function resolveOverviewAxisScale(
   metric: TelemetryMetricKey,
   usersUnit: string,
 ): TelemetryAxisScale {
-  if (metric === 'throughput') {
-    return resolveTelemetryAxisScale('throughput', series.points);
-  }
-  if (metric === 'ram') {
-    return resolveTelemetryAxisScale('bytes', series.points, {
-      initialMaxTotal: series.maxTotalBytes ?? 0,
-    });
-  }
-  if (metric === 'users') {
-    return resolveTelemetryAxisScale('users', series.points, { usersUnit });
-  }
-  return resolveTelemetryAxisScale('percent', series.points, {
-    fixedYAxisMax: series.yAxisMax ?? 100,
-  });
+  return OVERVIEW_METRIC_DESCRIPTORS[metric].resolveAxisScale(series, usersUnit);
 }
