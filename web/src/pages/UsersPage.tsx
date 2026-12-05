@@ -1,11 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate } from '@tanstack/react-router';
+import { Link } from '@tanstack/react-router';
 import type { UserDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
   Button,
+  ConfirmDialog,
   DataTable,
   EmptyState,
+  InlineAlertBanner,
   NavUsers,
   Plus,
   StatusBadge,
@@ -19,6 +21,7 @@ import { chainsQueries } from '@/modules/chains';
 import { nodesQueries } from '@/modules/nodes';
 import { QuotaDisplay, SubscriptionDeliveryDrawer, SubscriptionFormDrawer } from '@/modules/subscriptions';
 import {
+  UserExpandedSubscriptions,
   UserFormDrawer,
   UserIpActivityCell,
   buildUserIpActivity,
@@ -29,7 +32,6 @@ import type { UserStatusFilter } from '@/modules/users';
 
 export function UsersPage() {
   const { t } = useI18n();
-  const navigate = useNavigate();
   const statusLabel = useStatusLabel();
   const tableLabels = useDataTableLabels();
   const page = useUsersPage();
@@ -53,14 +55,7 @@ export function UsersPage() {
       renderCell: (user) => {
         const subtitle = formatUserSubtitle(user.display_name, user.telegram_id);
         return (
-          <div
-            className="min-w-0"
-            onClick={(e) => {
-              if (e.target instanceof Element && e.target.closest('a,button,input,select,textarea')) {
-                e.stopPropagation();
-              }
-            }}
-          >
+          <div className="min-w-0">
             {subtitle ? (
               <TwoLineEntityCell title={user.username} subtitle={subtitle} to={`/users/${user.id}`} />
             ) : (
@@ -118,21 +113,23 @@ export function UsersPage() {
       header: t('users.columns.actions'),
       align: 'right',
       renderCell: (user) => (
-        <div className="flex flex-nowrap items-center justify-end gap-1.5">
+        <div
+          className="flex flex-nowrap items-center justify-end gap-1.5"
+          onClick={(e) => e.stopPropagation()}
+        >
           <Button
             variant="secondary"
             size="sm"
             className="whitespace-nowrap"
             leftIcon={<Plus size={12} />}
-            onClick={(e) => {
-              e.stopPropagation();
+            onClick={() =>
               page.setSubFormState({
                 open: true,
                 mode: 'create',
                 defaultUserId: user.id,
                 subscription: null,
-              });
-            }}
+              })
+            }
           >
             {t('users.addSubscriptionRow')}
           </Button>
@@ -140,12 +137,17 @@ export function UsersPage() {
             variant="secondary"
             size="sm"
             className="whitespace-nowrap"
-            onClick={(e) => {
-              e.stopPropagation();
-              page.setUserFormState({ open: true, mode: 'edit', user });
-            }}
+            onClick={() => page.setUserFormState({ open: true, mode: 'edit', user })}
           >
             {t('common.edit')}
+          </Button>
+          <Button
+            variant="danger-outline"
+            size="sm"
+            className="whitespace-nowrap"
+            onClick={() => page.requestDeleteUser(user)}
+          >
+            {t('common.delete')}
           </Button>
         </div>
       ),
@@ -166,7 +168,7 @@ export function UsersPage() {
         spellCheck={false}
         value={page.searchQueryParam}
         placeholder={t('users.searchPlaceholder')}
-        className="h-9 w-full text-[0.8125rem] md:h-9 md:text-[0.8125rem] sm:w-64"
+        className="h-9 w-full text-[0.8125rem] md:h-9 md:text-[0.8125rem] sm:w-80"
         onChange={(e) => page.setSearch(e.target.value)}
       />
 
@@ -228,7 +230,37 @@ export function UsersPage() {
         onRetry={page.retryList}
         isFiltered={page.isFiltered}
         toolbar={toolbar}
-        onRowClick={(u) => void navigate({ to: '/users/$id', params: { id: String(u.id) } })}
+        expandable={{
+          expandedKeys: page.expandedUserIds,
+          onToggle: page.toggleExpandedUser,
+          renderExpanded: (user) => (
+            <UserExpandedSubscriptions
+              user={user}
+              subscriptions={page.subsByUserId.get(user.id) ?? []}
+              loading={page.subsLoading}
+              error={page.subsError}
+              onRetry={page.retrySubs}
+              onAddSubscription={(target) =>
+                page.setSubFormState({
+                  open: true,
+                  mode: 'create',
+                  defaultUserId: target.id,
+                  subscription: null,
+                })
+              }
+              onOpenDelivery={(sub) => page.openDelivery(sub.id)}
+              onEditSubscription={(sub) =>
+                page.setSubFormState({
+                  open: true,
+                  mode: 'edit',
+                  defaultUserId: sub.user_id,
+                  subscription: sub,
+                })
+              }
+            />
+          ),
+        }}
+        onRowClick={(u) => page.toggleExpandedUser(u.id)}
         renderMobileCard={(user) => {
           const subtitle = formatUserSubtitle(user.display_name, user.telegram_id);
           const ipEntries = buildUserIpActivity(user, page.subsByUserId.get(user.id));
@@ -269,21 +301,20 @@ export function UsersPage() {
                 limitBytes={user.total_traffic_limit_bytes}
               />
 
-              <div className="flex flex-wrap items-center gap-2 pt-1">
+              <div className="flex flex-wrap items-center gap-2 pt-1" onClick={(e) => e.stopPropagation()}>
                 <Button
                   variant="secondary"
                   size="sm"
                   leftIcon={<Plus size={12} />}
                   className="min-h-11 flex-1"
-                  onClick={(e) => {
-                    e.stopPropagation();
+                  onClick={() =>
                     page.setSubFormState({
                       open: true,
                       mode: 'create',
                       defaultUserId: user.id,
                       subscription: null,
-                    });
-                  }}
+                    })
+                  }
                 >
                   {t('users.addSubscriptionRow')}
                 </Button>
@@ -291,12 +322,17 @@ export function UsersPage() {
                   variant="secondary"
                   size="sm"
                   className="min-h-11"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    page.setUserFormState({ open: true, mode: 'edit', user });
-                  }}
+                  onClick={() => page.setUserFormState({ open: true, mode: 'edit', user })}
                 >
                   {t('common.edit')}
+                </Button>
+                <Button
+                  variant="danger-outline"
+                  size="sm"
+                  className="min-h-11"
+                  onClick={() => page.requestDeleteUser(user)}
+                >
+                  {t('common.delete')}
                 </Button>
               </div>
             </div>
@@ -305,6 +341,7 @@ export function UsersPage() {
         emptyState={
           <EmptyState
             icon={<NavUsers size={20} />}
+            headingLevel="h2"
             title={t('users.emptyTitle')}
             description={t('users.emptyDescription')}
             primaryAction={{
@@ -317,6 +354,7 @@ export function UsersPage() {
         filteredEmptyState={
           <EmptyState
             icon={<NavUsers size={20} />}
+            headingLevel="h2"
             title={t('users.filteredEmptyTitle')}
             description={t('users.filteredEmptyDescription')}
             primaryAction={{
@@ -352,6 +390,7 @@ export function UsersPage() {
           if (!next) page.closeDelivery();
         }}
         subscriptionId={page.activeSubId}
+        initialSubscription={page.activeSub}
         chains={chainsQuery.data?.items}
         nodes={nodesQuery.data?.items}
         onEditSubscription={(sub) =>
@@ -363,6 +402,34 @@ export function UsersPage() {
           })
         }
       />
+
+      <ConfirmDialog
+        open={page.deleteTarget !== null}
+        onOpenChange={(next) => {
+          if (!next) page.closeDeleteDialog();
+        }}
+        variant="destructive"
+        title={
+          page.deleteTarget
+            ? t('users.detail.deleteDialogTitle', { username: page.deleteTarget.username })
+            : t('users.deleteDialogTitleFallback')
+        }
+        description={
+          page.deleteTarget
+            ? t('users.detail.deleteDialogDesc', {
+                username: page.deleteTarget.username,
+                count: page.deleteTarget.subscriptions_count,
+              })
+            : ''
+        }
+        confirmLabel={t('users.detail.deleteUser')}
+        cancelLabel={t('common.cancel')}
+        closeLabel={t('common.dialog.closeAria')}
+        loading={page.deletingUser}
+        onConfirm={page.confirmDeleteUser}
+      >
+        {page.deleteError ? <InlineAlertBanner severity="error" message={page.deleteError} /> : null}
+      </ConfirmDialog>
     </div>
   );
 }

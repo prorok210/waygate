@@ -28,13 +28,7 @@ import {
   extractSubscriptionOnlineIps,
   formatDateShortUTC,
 } from '@/modules/subscriptions';
-import {
-  UserDetailDialogs,
-  UserFormDrawer,
-  UserIpActivityCard,
-  UserOverviewCard,
-  useUserDetail,
-} from '@/modules/users';
+import { UserDetailDialogs, UserFormDrawer, UserOverviewCard, useUserDetail } from '@/modules/users';
 
 export function UserDetailPage() {
   const { t } = useI18n();
@@ -73,10 +67,7 @@ export function UserDetailPage() {
     return (
       <div className="flex flex-col gap-5">
         <Skeleton variant="card" height="84px" />
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <Skeleton variant="card" />
-          <Skeleton variant="card" />
-        </div>
+        <Skeleton variant="card" height="148px" />
         <Skeleton variant="card" height="240px" />
       </div>
     );
@@ -102,7 +93,7 @@ export function UserDetailPage() {
   const onlineSummary = user.connected_ip
     ? t('users.onlineWithIp', { ip: user.connected_ip })
     : t('users.offline');
-  const trimmedDisplayName = user.display_name.trim();
+  const trimmedDisplayName = (user.display_name ?? '').trim();
   const freshnessText = trimmedDisplayName ? `${trimmedDisplayName} · ${onlineSummary}` : onlineSummary;
 
   const columns: DataTableColumn<SubscriptionDTO>[] = [
@@ -281,8 +272,6 @@ export function UserDetailPage() {
       ) : null}
 
       <UserOverviewCard user={user} />
-
-      <UserIpActivityCard user={user} />
 
       <DataTable
         title={t('users.detail.ownedSubscriptions')}

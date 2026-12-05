@@ -1572,9 +1572,10 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/users`);
-      await expect(page.getByRole('button', { name: 'Expand details' })).toHaveCount(0);
       await expect(page.locator('tr', { hasText: user.username })).toContainText('0 / 0 active');
-      await page.locator('tr', { hasText: user.username }).click();
+      await page.locator('tr', { hasText: user.username }).getByText('0 / 0 active').click();
+      await expect(page.locator('table').getByTestId('user-expanded-subs-empty')).toBeVisible();
+      await page.getByRole('link', { name: user.username, exact: true }).click();
       await expect(page).toHaveURL(new RegExp(`/users/${user.id}$`));
       await expect(page.getByRole('heading', { name: 'No subscriptions for this user' })).toBeVisible();
     });

@@ -71,8 +71,54 @@ export const scenarios: Scenario[] = [
   },
   { name: 'chains', path: '/chains', viewports: ['desktop'] },
   { name: 'chain-detail', path: '/chains/1', viewports: ['desktop'] },
-  { name: 'users', path: '/users', viewports: ['desktop'] },
-  { name: 'user-detail', path: '/users/1', viewports: ['desktop'] },
+  { name: 'users', path: '/users', viewports: ['desktop', 'mobile'] },
+  {
+    name: 'users-expanded',
+    path: '/users',
+    viewports: ['desktop', 'mobile'],
+    steps: async (page) => {
+      const desktopBtn = page.getByRole('button', { name: 'Expand details' }).first();
+      if (await desktopBtn.isVisible().catch(() => false)) {
+        await desktopBtn.click();
+        await page
+          .locator('table [data-testid="user-expanded-subscriptions"]')
+          .first()
+          .waitFor({ state: 'visible' });
+      } else {
+        const mobileBtn = page.getByRole('button', { name: 'Show Details' }).first();
+        await mobileBtn.waitFor({ state: 'visible' });
+        await mobileBtn.click();
+        await page
+          .getByTestId('datatable-mobile-cards')
+          .getByTestId('user-expanded-subscriptions')
+          .first()
+          .waitFor({ state: 'visible' });
+      }
+    },
+  },
+  {
+    name: 'users-ip-popover',
+    path: '/users',
+    viewports: ['desktop'],
+    steps: async (page) => {
+      const trigger = page.getByTestId('user-ip-activity-trigger').first();
+      await trigger.waitFor({ state: 'visible' });
+      await trigger.click();
+      await page.getByTestId('user-ip-activity-popover').waitFor({ state: 'visible' });
+    },
+  },
+  {
+    name: 'users-delete-dialog',
+    path: '/users',
+    viewports: ['desktop'],
+    steps: async (page) => {
+      const delBtn = page.locator('tbody tr').first().getByRole('button', { name: 'Delete' });
+      await delBtn.waitFor({ state: 'visible' });
+      await delBtn.click();
+      await page.getByRole('alertdialog').waitFor({ state: 'visible' });
+    },
+  },
+  { name: 'user-detail', path: '/users/1', viewports: ['desktop', 'mobile'] },
   {
     name: 'subscriptions-chains-popover',
     path: '/subscriptions',

@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useCallback, useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
 import type { SubscriptionDTO, UserDTO, UserStatus } from '@/api/types';
 import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
+import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { extractSubscriptionOnlineIps, subscriptionsApi, subscriptionsKeys } from '@/modules/subscriptions';
 import { usersApi, usersKeys } from '../api/users.queries';
@@ -12,6 +13,8 @@ export type UserStatusFilter = '' | UserStatus;
 
 export function useUsersPage() {
   const { t } = useI18n();
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
   const [searchParams, updateParams] = useSyncedSearchParams();
 
   const rawStatus = searchParams.get('status') ?? '';
@@ -19,6 +22,8 @@ export function useUsersPage() {
   const searchQueryParam = searchParams.get('search') ?? '';
   const subParam = searchParams.get('sub') ?? '';
   const activeSubId = /^\d+$/.test(subParam) ? Number.parseInt(subParam, 10) : null;
+
+  const [expandedUserIds, setExpandedUserIds] = useState<Set<string | number>>(() => new Set());
 
   const [userFormState, setUserFormState] = useState<{
     open: boolean;
@@ -32,6 +37,9 @@ export function useUsersPage() {
     defaultUserId?: number;
     subscription: SubscriptionDTO | null;
   }>({ open: false, mode: 'create', subscription: null });
+
+  const [deleteTarget, setDeleteTarget] = useState<UserDTO | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const usersQuery = useQuery({
     queryKey: usersKeys.all(),
@@ -48,6 +56,80 @@ export function useUsersPage() {
     () => groupSubscriptionsByUserId(allSubsQuery.data?.items ?? []),
     [allSubsQuery.data?.items],
   );
+
+  const activeSub = useMemo(() => {
+    if (activeSubId === null) return null;
+    return (allSubsQuery.data?.items ?? []).find((s) => s.id === activeSubId) ?? null;
+  }, [activeSubId, allSubsQuery.data?.items]);
+
+  const toggleExpandedUser = useCallback((key: string | number) => {
+    setExpandedUserIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
+  }, []);
+
+  const deleteUserMutation = useMutation({
+    mutationFn: (target: UserDTO) => usersApi.remove(target.id),
+    onSuccess: async (_res, target) => {
+      const deletedSubIds = new Set((subsByUserId.get(target.id) ?? []).map((s) => s.id));
+      if (activeSubId !== null && deletedSubIds.has(activeSubId)) {
+        updateParams({ sub: null });
+      }
+      setExpandedUserIds((prev) => {
+        if (!prev.has(target.id)) return prev;
+        const next = new Set(prev);
+        next.delete(target.id);
+        return next;
+      });
+      setDeleteTarget(null);
+      setDeleteError(null);
+      queryClient.removeQueries({ queryKey: usersKeys.detail(target.id), exact: true });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['users'] }),
+        queryClient.invalidateQueries({ queryKey: subscriptionsKeys.all() }),
+      ]);
+      toast({
+        severity: 'success',
+        title: t('users.detail.toasts.userDeletedTitle'),
+        description: t('users.detail.toasts.userDeletedDesc', { username: target.username }),
+      });
+    },
+    onError: (err) => {
+      const msg = err instanceof ApiError ? err.error : t('users.detail.toasts.deleteUserFailedDesc');
+      setDeleteError(msg);
+      toast({
+        severity: 'error',
+        title: t('users.detail.toasts.deleteFailedTitle'),
+        description: msg,
+      });
+    },
+  });
+
+  const requestDeleteUser = useCallback((user: UserDTO) => {
+    setDeleteError(null);
+    setDeleteTarget(user);
+  }, []);
+
+  const closeDeleteDialog = useCallback(() => {
+    setDeleteTarget(null);
+    setDeleteError(null);
+  }, []);
+
+  const confirmDeleteUser = useCallback(async () => {
+    if (!deleteTarget) return;
+    setDeleteError(null);
+    try {
+      await deleteUserMutation.mutateAsync(deleteTarget);
+    } catch {
+      // Handled via deleteUserMutation.onError
+    }
+  }, [deleteTarget, deleteUserMutation]);
 
   const allUsers = useMemo(() => usersQuery.data?.items ?? [], [usersQuery.data?.items]);
   const activeCount = useMemo(() => allUsers.filter((u) => u.status === 'active').length, [allUsers]);
@@ -83,15 +165,33 @@ export function useUsersPage() {
       : t('users.loadError')
     : null;
 
+  const subsError = allSubsQuery.isError
+    ? allSubsQuery.error instanceof ApiError
+      ? allSubsQuery.error.error
+      : t('users.expanded.loadError')
+    : null;
+
   return {
     statusFilter,
     searchQueryParam,
     activeSubId,
+    activeSub,
     subsByUserId,
+    subsLoading: allSubsQuery.isLoading,
+    subsError,
+    retrySubs: () => void allSubsQuery.refetch(),
+    expandedUserIds,
+    toggleExpandedUser,
     userFormState,
     setUserFormState,
     subFormState,
     setSubFormState,
+    deleteTarget,
+    deleteError,
+    deletingUser: deleteUserMutation.isPending,
+    requestDeleteUser,
+    closeDeleteDialog,
+    confirmDeleteUser,
     allUsers,
     activeCount,
     disabledCount,
@@ -104,6 +204,7 @@ export function useUsersPage() {
     setSearch: (val: string) => updateParams({ search: val || null }),
     setStatusFilter: (val: UserStatusFilter) => updateParams({ status: val || null }),
     resetFilters: () => updateParams({ status: null, search: null }),
+    openDelivery: (subId: number) => updateParams({ sub: String(subId) }),
     closeDelivery: () => updateParams({ sub: null }),
   };
 }

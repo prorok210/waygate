@@ -7,9 +7,9 @@ import type {
   CreateSubscriptionRequest,
   CreateUserRequest,
   GatewayDTO,
+  PatchSubscriptionRequest,
+  PatchUserRequest,
   ProviderDTO,
-  SubscriptionDTO,
-  UserDetailDTO,
 } from '@/api/types';
 import {
   MOCK_CHAINS,
@@ -19,8 +19,6 @@ import {
   MOCK_PROVIDER_CATALOG,
   MOCK_PROVIDERS,
   MOCK_SESSIONS,
-  MOCK_SUBSCRIPTIONS,
-  MOCK_USERS,
   STORY_NOW,
 } from './fixtures';
 import { MOCK_QR_SVG } from './fixturesNodeDetail';
@@ -28,10 +26,25 @@ import { mockNotFound as notFound, parseMockId as parseId } from './handlerUtils
 import { nodeHandlers } from './handlersNodes';
 import { opsHandlers, resetMockCoreInstallJobs } from './handlersOps';
 import { resetMockNodeStore } from './nodeStore';
+import {
+  createMockSubscription,
+  createMockUser,
+  deleteMockSubscription,
+  deleteMockUser,
+  getMockSubscription,
+  getMockUserDetail,
+  listMockSubscriptions,
+  listMockUsers,
+  patchMockSubscription,
+  patchMockUser,
+  resetMockUserStore,
+  rotateMockSubscriptionToken,
+} from './userStore';
 
 export function resetMockState(): void {
   resetMockNodeStore();
   resetMockCoreInstallJobs();
+  resetMockUserStore();
 }
 
 const encoder = new TextEncoder();
@@ -207,78 +220,65 @@ const coreHandlers = [
   // Users & Subscriptions
   http.get('/api/v1/users', ({ request }) => {
     const status = new URL(request.url).searchParams.get('status');
-    const items = status ? MOCK_USERS.filter((u) => u.status === status) : MOCK_USERS;
-    return HttpResponse.json({ items });
+    return HttpResponse.json({ items: listMockUsers(status) });
   }),
   http.get('/api/v1/users/:id', ({ params }) => {
-    const user = MOCK_USERS.find((u) => u.id === parseId(params.id));
-    if (!user) return notFound('user');
-    const detail: UserDetailDTO = {
-      ...user,
-      subscriptions: MOCK_SUBSCRIPTIONS.filter((s) => s.user_id === user.id),
-    };
-    return HttpResponse.json(detail);
+    const detail = getMockUserDetail(parseId(params.id));
+    return detail ? HttpResponse.json(detail) : notFound('user');
   }),
   http.post('/api/v1/users', async ({ request }) => {
     const body = (await request.json().catch(() => ({}))) as Partial<CreateUserRequest>;
-    return HttpResponse.json(
-      {
-        ...MOCK_USERS[0]!,
-        id: 99,
-        username: body.username || 'new-user',
-        display_name: body.display_name || 'New User',
-        created_at: STORY_NOW,
-        updated_at: STORY_NOW,
-      },
-      { status: 201 },
-    );
+    const result = createMockUser(body);
+    if (result.conflict) {
+      return HttpResponse.json({ code: 'conflict', error: result.conflict }, { status: 409 });
+    }
+    return HttpResponse.json(result.user, { status: 201 });
   }),
   http.patch('/api/v1/users/:id', async ({ params, request }) => {
-    const user = MOCK_USERS.find((u) => u.id === parseId(params.id));
-    if (!user) return notFound('user');
-    const patch = (await request.json().catch(() => ({}))) as Record<string, unknown>;
-    return HttpResponse.json({ ...user, ...patch, updated_at: STORY_NOW });
+    const patch = (await request.json().catch(() => ({}))) as Partial<PatchUserRequest>;
+    const result = patchMockUser(parseId(params.id), patch);
+    if (result.notFound) return notFound('user');
+    if (result.conflict) {
+      return HttpResponse.json({ code: 'conflict', error: result.conflict }, { status: 409 });
+    }
+    return HttpResponse.json(result.user);
   }),
-  http.delete('/api/v1/users/:id', () => HttpResponse.json({ ok: true })),
+  http.delete('/api/v1/users/:id', ({ params }) =>
+    deleteMockUser(parseId(params.id)) ? HttpResponse.json({ ok: true }) : notFound('user'),
+  ),
   http.get('/api/v1/subscriptions', ({ request }) => {
     const url = new URL(request.url);
-    const userId = url.searchParams.get('user_id');
+    const userIdParam = url.searchParams.get('user_id');
     const status = url.searchParams.get('status');
-    let items = MOCK_SUBSCRIPTIONS;
-    if (userId) items = items.filter((s) => s.user_id === parseId(userId));
-    if (status) items = items.filter((s) => s.status === status);
-    return HttpResponse.json({ items });
+    return HttpResponse.json({
+      items: listMockSubscriptions({
+        userId: userIdParam ? parseId(userIdParam) : null,
+        status,
+      }),
+    });
   }),
   http.get('/api/v1/subscriptions/:id', ({ params }) => {
-    const sub = MOCK_SUBSCRIPTIONS.find((s) => s.id === parseId(params.id));
+    const sub = getMockSubscription(parseId(params.id));
     return sub ? HttpResponse.json(sub) : notFound('subscription');
   }),
   http.post('/api/v1/subscriptions', async ({ request }) => {
     const body = (await request.json().catch(() => ({}))) as Partial<CreateSubscriptionRequest>;
-    const created: SubscriptionDTO = {
-      ...MOCK_SUBSCRIPTIONS[0]!,
-      id: 99,
-      name: body.name || 'default',
-      user_id: body.user_id ?? 1,
-      created_at: STORY_NOW,
-      updated_at: STORY_NOW,
-    };
-    return HttpResponse.json(created, { status: 201 });
+    return HttpResponse.json(createMockSubscription(body), { status: 201 });
   }),
   http.patch('/api/v1/subscriptions/:id', async ({ params, request }) => {
-    const sub = MOCK_SUBSCRIPTIONS.find((s) => s.id === parseId(params.id));
-    if (!sub) return notFound('subscription');
-    const patch = (await request.json().catch(() => ({}))) as Record<string, unknown>;
-    return HttpResponse.json({ ...sub, ...patch, updated_at: STORY_NOW });
+    const patch = (await request.json().catch(() => ({}))) as Partial<PatchSubscriptionRequest>;
+    const updated = patchMockSubscription(parseId(params.id), patch);
+    return updated ? HttpResponse.json(updated) : notFound('subscription');
   }),
-  http.delete('/api/v1/subscriptions/:id', () => HttpResponse.json({ ok: true })),
+  http.delete('/api/v1/subscriptions/:id', ({ params }) =>
+    deleteMockSubscription(parseId(params.id)) ? HttpResponse.json({ ok: true }) : notFound('subscription'),
+  ),
   http.post('/api/v1/subscriptions/:id/rotate-token', ({ params }) => {
-    const sub = MOCK_SUBSCRIPTIONS.find((s) => s.id === parseId(params.id));
-    if (!sub) return notFound('subscription');
-    return HttpResponse.json({ ...sub, sub_token: 'example-sub-token-rotated', updated_at: STORY_NOW });
+    const rotated = rotateMockSubscriptionToken(parseId(params.id));
+    return rotated ? HttpResponse.json(rotated) : notFound('subscription');
   }),
   http.get('/api/v1/subscriptions/:id/subscription', ({ params }) => {
-    const sub = MOCK_SUBSCRIPTIONS.find((s) => s.id === parseId(params.id));
+    const sub = getMockSubscription(parseId(params.id));
     if (!sub) return notFound('subscription');
     return HttpResponse.json({
       sub_url: sub.sub_url,

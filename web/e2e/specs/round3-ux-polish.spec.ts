@@ -477,7 +477,7 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     assertNoErrors();
   });
 
-  test('R3.5 Users page has single New User CTA, zero expand chevrons, and row click opens /users/:id', async ({
+  test('R3.5 Users page expands subscriptions on row click, opens /users/:id via username link, and keeps User Detail above the fold', async ({
     api,
     harness,
     mockAgent,
@@ -523,18 +523,27 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     await injectSessionCookies(page, api);
     await page.goto('/users');
 
-    // Only 1 create-user CTA visible, zero inline expand chevrons
+    // Only 1 create-user CTA visible, expandable rows enabled
     await expect(page.getByRole('button', { name: /New User|Add User/i })).toHaveCount(1);
     await expect(page.getByRole('button', { name: 'New User', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Expand details' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Collapse details' })).toHaveCount(0);
+
+    const activeRow = page.locator('tbody tr', { hasText: activeUser.username });
+    await activeRow.getByText('1 / 1 active').click();
+    await expect(page).toHaveURL(/\/users$/);
+    await expect(page.locator('table').getByTestId('user-expanded-subscriptions')).toContainText(
+      'macbook-pro',
+    );
 
     await maybeCaptureR3Screenshot(page, 'users-clean-1440.png');
 
-    // Row click navigates directly to /users/:id
-    await page.locator('tbody tr', { hasText: activeUser.username }).click();
+    // Username link navigates to /users/:id with compact summary keeping Owned Subscriptions above the fold
+    await page.getByRole('link', { name: activeUser.username, exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/users/${activeUser.id}$`));
     await expect(page.getByRole('heading', { level: 1, name: activeUser.username })).toBeVisible();
+    await expect(page.getByTestId('user-detail-summary')).toBeVisible();
+    const subsTableBox = await page.locator('table').boundingBox();
+    expect(subsTableBox).not.toBeNull();
+    expect(subsTableBox!.y).toBeLessThan(480);
     assertNoErrors();
   });
 

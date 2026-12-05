@@ -1,0 +1,80 @@
+import { expect, fn, within } from 'storybook/test';
+import preview from '../../../../.storybook/preview';
+import type { SubscriptionDTO } from '@/api/types';
+import { MOCK_SUBSCRIPTIONS, MOCK_USERS } from '@/app/mocks/fixtures';
+import { UserExpandedSubscriptions } from './UserExpandedSubscriptions';
+
+const ALICE = MOCK_USERS[0]!;
+const MULTI_SUBS: SubscriptionDTO[] = [
+  MOCK_SUBSCRIPTIONS[0]!,
+  {
+    ...MOCK_SUBSCRIPTIONS[2]!,
+    id: 102,
+    user_id: ALICE.id,
+    username: ALICE.username,
+    name: 'iphone-travel',
+    xray_email: 'alice/iphone-travel',
+    status: 'limited',
+    traffic_limit_bytes: 50 * 1024 ** 3,
+    traffic_used_bytes: 50 * 1024 ** 3,
+  },
+];
+
+const meta = preview.meta({
+  title: 'Users/UserExpandedSubscriptions',
+  component: UserExpandedSubscriptions,
+  args: {
+    user: ALICE,
+    subscriptions: MULTI_SUBS,
+    loading: false,
+    error: null,
+    onRetry: fn(),
+    onAddSubscription: fn(),
+    onOpenDelivery: fn(),
+    onEditSubscription: fn(),
+  },
+});
+
+export const MultipleSubscriptions = meta.story({
+  play: async ({ canvas, userEvent, args }) => {
+    const firstRow = canvas.getByTestId('user-expanded-sub-1');
+    await expect(firstRow).toBeVisible();
+    await userEvent.click(within(firstRow).getByRole('button', { name: 'Delivery & QR' }));
+    await expect(args.onOpenDelivery).toHaveBeenCalledWith(MULTI_SUBS[0]);
+  },
+});
+
+export const Empty = meta.story({
+  args: {
+    user: { ...ALICE, subscriptions_count: 0, active_subscriptions_count: 0 },
+    subscriptions: [],
+  },
+});
+
+export const Loading = meta.story({
+  args: {
+    loading: true,
+    subscriptions: [],
+  },
+});
+
+export const LoadError = meta.story({
+  args: {
+    error: 'Unable to load subscriptions.',
+    subscriptions: [],
+  },
+});
+
+export const NarrowMobileContainer = meta.story({
+  render: (args) => (
+    <div className="max-w-[340px]">
+      <UserExpandedSubscriptions {...args} />
+    </div>
+  ),
+});
+
+export const RussianLocale = meta.story({
+  globals: {
+    locale: 'ru',
+  },
+});
