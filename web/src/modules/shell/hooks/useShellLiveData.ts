@@ -5,7 +5,7 @@ import type { AlertEventDTO, AlertMuteDTO, IPRotationDTO, IPRotationState } from
 import type { ToastInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { alertsApi, alertsKeys, alertsQueries } from '@/modules/alerts';
-import { chainsQueries } from '@/modules/chains';
+import { chainsQueries, formatChainEntryPortSummary, resolveChainEntryPort } from '@/modules/chains';
 import { gatewaysQueries } from '@/modules/gateways';
 import { ipQueries } from '@/modules/ip';
 import { nodesQueries } from '@/modules/nodes';
@@ -243,13 +243,23 @@ export function useShellLiveData({
       });
     }
 
+    const nodesById = new Map((nodesQuery.data?.items ?? []).map((n) => [n.id, n]));
+
     for (const chain of chainsQuery.data?.items ?? []) {
       const hopCount = chain.hops.length;
+      const entryPortLabel = formatChainEntryPortSummary(
+        resolveChainEntryPort({
+          entryPort: chain.entry_port,
+          hops: chain.hops,
+          nodesById,
+        }),
+        t('chains.entryPortDefaultTag'),
+      );
       entities.push({
         id: `chain-${chain.id}`,
         group: 'Chains',
         title: chain.label ? `${chain.name} (${chain.label})` : chain.name,
-        subtitle: `:${chain.entry_port} · ${hopCount} ${hopCount === 1 ? 'hop' : 'hops'}`,
+        subtitle: `${entryPortLabel} · ${hopCount} ${hopCount === 1 ? 'hop' : 'hops'}`,
         to: `/chains?chain=${chain.id}`,
       });
     }
@@ -293,6 +303,7 @@ export function useShellLiveData({
     usersQuery.data,
     subscriptionsQuery.data,
     firingAlerts,
+    t,
   ]);
 
   const muteMutation = useMutation({

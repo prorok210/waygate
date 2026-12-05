@@ -1,5 +1,5 @@
 import type { NodeDTO } from '@/api/types';
-import { CoreHaproxy, CoreXray, StatusBadge, StatusMuted } from '@/common/ui';
+import { CoreHaproxy, CoreXray, StatusBadge, StatusMuted, getPillLabelClass } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { getNodeCoreStatus } from '../model/nodeValidation';
 
@@ -51,14 +51,14 @@ export function NodeCoreStatusCell({ node, layout = 'cell' }: NodeCoreStatusCell
 
   return (
     <div className="flex flex-col items-start gap-1">
-      <span className="inline-flex items-center gap-1.5 text-[0.8125rem] font-medium whitespace-nowrap text-fg">
+      <span className="inline-flex items-center gap-1.5 text-[0.8125rem] leading-none font-medium whitespace-nowrap text-fg">
         <span
           className={coreStatus.coreType === 'haproxy' ? 'text-series-orchid' : 'text-series-teal'}
           aria-hidden="true"
         >
           {icon}
         </span>
-        <span>{coreShortName}</span>
+        <span className={getPillLabelClass(coreShortName)}>{coreShortName}</span>
       </span>
       <StatusBadge
         tone={coreStatus.running ? 'ok' : coreStatus.tone}

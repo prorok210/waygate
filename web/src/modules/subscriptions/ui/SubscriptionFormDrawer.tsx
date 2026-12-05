@@ -8,6 +8,7 @@ import type {
 import { Button, Dialog, FormField, InlineAlertBanner, Select, TextInput, Textarea } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useSubscriptionForm } from '../hooks/useSubscriptionForm';
+import { formatChainEntryPortSummary, resolveChainEntryPort } from '@/modules/chains';
 import { formatBytesCompact } from '../model/formatters';
 
 export interface SubscriptionFormDrawerProps {
@@ -331,6 +332,13 @@ function SubscriptionFormBody({
             <div className="flex max-h-40 flex-col gap-1.5 overflow-y-auto">
               {chains.map((chain) => {
                 const checked = selectedChainIds.includes(chain.id);
+                const entryPortLabel = formatChainEntryPortSummary(
+                  resolveChainEntryPort({
+                    entryPort: chain.entry_port,
+                    hops: chain.hops,
+                  }),
+                  t('chains.entryPortDefaultTag'),
+                );
                 return (
                   <label
                     key={chain.id}
@@ -350,7 +358,7 @@ function SubscriptionFormBody({
                         <span className="type-meta truncate text-fg-muted">· {chain.label}</span>
                       ) : null}
                     </span>
-                    <span className="type-mono-sm shrink-0 text-fg-muted">:{chain.entry_port}</span>
+                    <span className="type-mono-sm shrink-0 text-fg-muted">{entryPortLabel}</span>
                   </label>
                 );
               })}

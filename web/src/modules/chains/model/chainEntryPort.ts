@@ -1,0 +1,91 @@
+import type { ChainHopKind, NodeDTO } from '@/api/types';
+import { getNodeCoreType, parseHAProxyCoreConfig } from './chainDraft';
+
+export type ChainEntryPortSource = 'custom' | 'xray_default' | 'haproxy_default';
+
+export interface EntryHopLike {
+  hop_order?: number;
+  kind: ChainHopKind;
+  node_id?: number | null;
+  nodeId?: number | null;
+}
+
+export interface ResolveChainEntryPortInput {
+  entryPort: number;
+  hops: readonly EntryHopLike[];
+  nodesById?: ReadonlyMap<number, NodeDTO>;
+}
+
+export interface ChainEntryPortInfo {
+  port: number;
+  isDefault: boolean;
+  source: ChainEntryPortSource;
+  entryNodeName: string | null;
+}
+
+function findEntryHop(hops: readonly EntryHopLike[]): EntryHopLike | undefined {
+  if (hops.length === 0) return undefined;
+  let first = hops[0];
+  let bestOrder = first?.hop_order ?? 0;
+  for (let i = 1; i < hops.length; i += 1) {
+    const candidate = hops[i];
+    if (!candidate) continue;
+    const order = candidate.hop_order ?? i;
+    if (order < bestOrder) {
+      bestOrder = order;
+      first = candidate;
+    }
+  }
+  return first;
+}
+
+/**
+ * Resolves the effective client entry port and whether it relies on hop-0 defaults (`entry_port === 0`).
+ * For `0`, Xray defaults to `443` and HAProxy defaults to its configured `default_listen_port` (443 fallback).
+ */
+export function resolveChainEntryPort({
+  entryPort,
+  hops,
+  nodesById,
+}: ResolveChainEntryPortInput): ChainEntryPortInfo {
+  const entryHop = findEntryHop(hops);
+  const entryNodeId = entryHop?.kind === 'node' ? (entryHop.node_id ?? entryHop.nodeId ?? null) : null;
+  const entryNode = entryNodeId !== null ? nodesById?.get(entryNodeId) : undefined;
+  const entryNodeName = entryNode?.name ?? null;
+
+  if (Number.isFinite(entryPort) && entryPort > 0) {
+    return {
+      port: entryPort,
+      isDefault: false,
+      source: 'custom',
+      entryNodeName,
+    };
+  }
+
+  if (entryNode && getNodeCoreType(entryNode) === 'haproxy') {
+    const haCfg = parseHAProxyCoreConfig(entryNode);
+    return {
+      port: haCfg.defaultListenPort,
+      isDefault: true,
+      source: 'haproxy_default',
+      entryNodeName,
+    };
+  }
+
+  return {
+    port: 443,
+    isDefault: true,
+    source: 'xray_default',
+    entryNodeName,
+  };
+}
+
+/**
+ * Formats an entry port summary label (e.g. `:443 (default)` or `:8443`) for subtitles and cards.
+ */
+export function formatChainEntryPortSummary(
+  info: Pick<ChainEntryPortInfo, 'port' | 'isDefault'>,
+  defaultTag: string,
+): string {
+  return info.isDefault ? `:${info.port} (${defaultTag})` : `:${info.port}`;
+}

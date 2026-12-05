@@ -218,18 +218,34 @@ describe('Icons & UI Primitives', () => {
     expect(screen.getByText(/Unlimited/)).toBeInTheDocument();
   });
 
-  it('renders triple-encoded StatusBadge and IngressProtocolBadge', () => {
+  it('renders triple-encoded StatusBadge and IngressProtocolBadge with leading-none optical label alignment', () => {
     render(
       <div>
         <StatusBadge variant="in_sync" />
         <StatusBadge variant="haproxy" />
+        <StatusBadge tone="teal" label="xray" size="sm" />
+        <StatusBadge tone="orchid" label="haproxy" size="sm" />
+        <StatusBadge tone="violet" label="gateway" size="sm" />
         <IngressProtocolBadge protocol="vless" />
       </div>,
     );
 
-    expect(screen.getByText('In Sync')).toBeInTheDocument();
+    const inSyncLabel = screen.getByText('In Sync');
+    const inSyncPill = inSyncLabel.closest('.waygate-pill');
+    expect(inSyncPill?.className).toContain('leading-none');
+    expect(inSyncLabel.className).toContain('waygate-pill-label');
+    expect(inSyncLabel.className).not.toContain('waygate-pill-label-lower');
+
+    for (const lowerLabel of ['xray', 'haproxy', 'gateway']) {
+      const el = screen.getByText(lowerLabel);
+      expect(el.closest('.waygate-pill')?.className).toContain('leading-none');
+      expect(el.className).toContain('waygate-pill-label-lower');
+    }
+
+    const vlessLabel = screen.getByText('VLESS');
+    expect(vlessLabel.closest('.waygate-pill')?.className).toContain('leading-none');
+    expect(vlessLabel.className).toContain('waygate-pill-label');
     expect(screen.getByText('HAProxy')).toBeInTheDocument();
-    expect(screen.getByText('VLESS')).toBeInTheDocument();
   });
 
   it('maps tone-only StatusBadge to matching default tone icons instead of info', () => {

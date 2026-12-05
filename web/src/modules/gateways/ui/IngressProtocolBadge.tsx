@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { UpstreamProtocol } from '@/api/types';
 import { cn } from '@/common/cn';
-import { CoreXray, GatewayHex, Lock, Probe, StatusInfo } from '@/common/ui';
+import { CoreXray, GatewayHex, Lock, Probe, StatusInfo, getPillLabelClass } from '@/common/ui';
 
 export interface IngressProtocolBadgeProps {
   protocol: UpstreamProtocol;
@@ -51,15 +51,17 @@ export function IngressProtocolBadge({ protocol, className }: IngressProtocolBad
   return (
     <span
       className={cn(
-        'waygate-pill inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[0.75rem] font-medium whitespace-nowrap',
+        'waygate-pill inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[0.75rem] leading-none font-medium whitespace-nowrap',
         cfg.classes,
         className,
       )}
     >
-      <span className="inline-flex shrink-0 items-center" aria-hidden="true">
+      <span className="inline-flex shrink-0 items-center justify-center" aria-hidden="true">
         {cfg.icon}
       </span>
-      <span translate="no">{cfg.label}</span>
+      <span translate="no" className={getPillLabelClass(cfg.label)}>
+        {cfg.label}
+      </span>
     </span>
   );
 }

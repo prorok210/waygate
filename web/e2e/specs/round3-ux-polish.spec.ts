@@ -700,4 +700,158 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
 
     assertNoErrors();
   });
+
+  test('R3.8 Chains HOPS vs ENTRY PORT separation, default port resolution, EN/RU, mobile, and pill alignment', async ({
+    api,
+    harness,
+    resetState,
+    page,
+  }) => {
+    await resetState();
+    const assertNoErrors = attachPageErrorGuards(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const xrayNode = await apiSeed.createNode(api, harness.agentAddr, {
+      name: 'us-xray-01',
+      public_domain: 'us-xray-01.example.com',
+      public_ipv4: '198.51.100.81',
+    });
+    const haproxyNode = await api.post<NodeDTO>(
+      '/api/v1/nodes',
+      buildHaproxyNodePayload(harness.secondaryAgentAddr, {
+        name: 'eu-ha-8443',
+        public_domain: 'eu-ha-8443.example.com',
+        public_ipv4: '198.51.100.82',
+        core_config: {
+          default_listen_port: 8443,
+          sni_routing_mode: 'auto',
+          tcpka: true,
+        },
+      }),
+    );
+
+    const chainAutoXray = await apiSeed.createChain(
+      api,
+      [{ hop_order: 0, kind: 'node', node_id: xrayNode.id }],
+      {
+        name: 'xray-default-chain',
+        label: 'Xray Auto Port',
+        egress_mode: 'direct',
+        entry_port: 0,
+        enabled: false,
+      },
+    );
+    const chainAutoHa = await apiSeed.createChain(
+      api,
+      [
+        { hop_order: 0, kind: 'node', node_id: haproxyNode.id },
+        { hop_order: 1, kind: 'node', node_id: xrayNode.id, transit_family: 'ipv4' },
+      ],
+      {
+        name: 'ha-custom-default-chain',
+        label: 'HAProxy Auto Port',
+        egress_mode: 'direct',
+        entry_port: 0,
+        enabled: true,
+      },
+    );
+    const chainCustom = await apiSeed.createChain(
+      api,
+      [{ hop_order: 0, kind: 'node', node_id: xrayNode.id }],
+      {
+        name: 'xray-explicit-10443',
+        label: 'Explicit 10443',
+        egress_mode: 'direct',
+        entry_port: 10443,
+        enabled: true,
+      },
+    );
+
+    await injectSessionCookies(page, api);
+    await page.goto('/chains');
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
+
+    const table = page.getByRole('table');
+    await expect(table).toBeVisible();
+    await expect(table.getByRole('columnheader', { name: 'HOPS' })).toBeVisible();
+    await expect(table.getByRole('columnheader', { name: 'ENTRY PORT' })).toBeVisible();
+    await expect(page.locator('main')).not.toContainText(/:Auto\b/i);
+
+    const xrayRow = table.locator('tbody tr', { hasText: chainAutoXray.name });
+    await expect(xrayRow).toContainText('1 hop');
+    const xrayPortCell = xrayRow.getByTestId(`chain-entry-port-${chainAutoXray.id}`);
+    await expect(xrayPortCell).toHaveText(':443 (default)');
+    await expect(xrayPortCell).toHaveAttribute('title', /:443/);
+
+    const haRow = table.locator('tbody tr', { hasText: chainAutoHa.name });
+    await expect(haRow).toContainText('2 hops');
+    const haPortCell = haRow.getByTestId(`chain-entry-port-${chainAutoHa.id}`);
+    await expect(haPortCell).toHaveText(':8443 (default)');
+    await expect(haPortCell).toHaveAttribute('title', /:8443/);
+
+    const customRow = table.locator('tbody tr', { hasText: chainCustom.name });
+    await expect(customRow).toContainText('1 hop');
+    await expect(customRow.getByTestId(`chain-entry-port-${chainCustom.id}`)).toHaveText(':10443');
+
+    // Verify pill typography, line-height, and vertical centering inside main pills (StatusBadge, CoreBadges, Filters)
+    const pillMetrics = await page.evaluate(() => {
+      const pills = Array.from(document.querySelectorAll('main .waygate-pill'));
+      return pills.map((el) => {
+        const cs = getComputedStyle(el);
+        const rect = el.getBoundingClientRect();
+        const label = el.querySelector('.waygate-pill-label, .waygate-pill-label-lower');
+        const labelRect = label?.getBoundingClientRect() ?? null;
+        const deltaY = labelRect ? Math.abs(labelRect.top - rect.top - (rect.bottom - labelRect.bottom)) : 0;
+        return {
+          text: (el.textContent ?? '').trim(),
+          lineHeight: cs.lineHeight,
+          height: Math.round(rect.height),
+          deltaY,
+        };
+      });
+    });
+    expect(pillMetrics.length).toBeGreaterThanOrEqual(8);
+    for (const metric of pillMetrics) {
+      expect(metric.lineHeight, `Unexpected line-height for pill "${metric.text}"`).toBe('12px');
+      expect(
+        metric.height,
+        `Pill "${metric.text}" unexpectedly tall (${metric.height}px)`,
+      ).toBeLessThanOrEqual(29);
+      expect(
+        metric.deltaY,
+        `Pill "${metric.text}" off-center vertically (${metric.deltaY}px)`,
+      ).toBeLessThanOrEqual(2);
+    }
+
+    // Verify Chain Detail canvas & header resolve HAProxy custom default listen port cleanly without :Auto
+    await haRow.click();
+    await expect(page).toHaveURL(new RegExp(`/chains/${chainAutoHa.id}$`));
+    await expect(page.getByTestId('canvas-entry-node')).toContainText('Clients :8443');
+    await expect(page.getByTestId('canvas-entry-node')).toContainText('(default)');
+    await expect(page.locator('main')).not.toContainText(/:Auto\b/i);
+
+    // Return to /chains, verify RU localization, then reset to EN
+    await page.goto('/chains');
+    await page.getByRole('radio', { name: 'Русский' }).click();
+    await expect(page.getByRole('table').getByRole('columnheader', { name: 'ХОПЫ' })).toBeVisible();
+    await expect(page.getByRole('table').getByRole('columnheader', { name: 'ПОРТ ВХОДА' })).toBeVisible();
+    await expect(page.getByTestId(`chain-entry-port-${chainAutoXray.id}`)).toHaveText(':443 (по умолч.)');
+    await expect(page.getByTestId(`chain-entry-port-${chainAutoHa.id}`)).toHaveText(':8443 (по умолч.)');
+    await page.getByRole('radio', { name: 'English' }).click();
+
+    // Verify mobile card layout at 390x844
+    await page.setViewportSize({ width: 390, height: 844 });
+    const mobileXrayCard = page.getByTestId(`chain-mobile-card-${chainAutoXray.id}`);
+    await expect(mobileXrayCard).toBeVisible();
+    await expect(mobileXrayCard).toContainText('1 hop · Entry :443 (default)');
+    await expect(mobileXrayCard).not.toContainText(/:Auto\b/i);
+    const hasHorizontalOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+    );
+    expect(hasHorizontalOverflow).toBe(false);
+
+    assertNoErrors();
+  });
 });

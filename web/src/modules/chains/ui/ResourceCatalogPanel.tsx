@@ -13,6 +13,7 @@ import {
   StatusOk,
   Tabs,
   TextInput,
+  getPillLabelClass,
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
@@ -124,13 +125,15 @@ function CatalogNodeItem({ node, inUse, onInsert }: CatalogNodeItemProps) {
       </div>
 
       {unconfigured ? (
-        <span className="inline-flex shrink-0 items-center rounded-full border border-line-hairline bg-surface px-2 py-0.5 text-[0.6875rem] font-medium text-fg-muted">
-          {t('chains.catalogCoreNotConfigured')}
+        <span className="waygate-pill inline-flex h-5 shrink-0 items-center rounded-full border border-line-hairline bg-surface px-2 text-[0.6875rem] leading-none font-medium text-fg-muted">
+          <span className={getPillLabelClass(t('chains.catalogCoreNotConfigured'))}>
+            {t('chains.catalogCoreNotConfigured')}
+          </span>
         </span>
       ) : inUse ? (
-        <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-accent-signal/35 bg-violet-tint px-2 py-0.5 text-[0.6875rem] font-medium text-accent-signal">
+        <span className="waygate-pill inline-flex h-5 shrink-0 items-center gap-1 rounded-full border border-accent-signal/35 bg-violet-tint px-2 text-[0.6875rem] leading-none font-medium text-accent-signal">
           <StatusOk size={11} />
-          {t('chains.catalogAdded')}
+          <span className={getPillLabelClass(t('chains.catalogAdded'))}>{t('chains.catalogAdded')}</span>
         </span>
       ) : (
         <span
@@ -195,13 +198,15 @@ function CatalogGatewayItem({ gw, inHops, isEgress, onInsert }: CatalogGatewayIt
       </div>
 
       {inHops ? (
-        <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-series-orchid/35 bg-orchid-tint px-2 py-0.5 text-[0.6875rem] font-medium text-series-orchid">
+        <span className="waygate-pill inline-flex h-5 shrink-0 items-center gap-1 rounded-full border border-series-orchid/35 bg-orchid-tint px-2 text-[0.6875rem] leading-none font-medium text-series-orchid">
           <StatusOk size={11} />
-          {t('chains.catalogAdded')}
+          <span className={getPillLabelClass(t('chains.catalogAdded'))}>{t('chains.catalogAdded')}</span>
         </span>
       ) : isEgress ? (
-        <span className="inline-flex shrink-0 items-center rounded-full border border-warn/40 bg-warn-tint px-2 py-0.5 text-[0.6875rem] font-medium text-warn">
-          {t('chains.catalogEgressBadge')}
+        <span className="waygate-pill inline-flex h-5 shrink-0 items-center rounded-full border border-warn/40 bg-warn-tint px-2 text-[0.6875rem] leading-none font-medium text-warn">
+          <span className={getPillLabelClass(t('chains.catalogEgressBadge'))}>
+            {t('chains.catalogEgressBadge')}
+          </span>
         </span>
       ) : (
         <span
@@ -290,8 +295,8 @@ export function ResourceCatalogPanel({
     >
       <div className="flex items-center justify-between gap-2">
         <span className="type-table font-semibold text-fg">{t('chains.catalogTitle')}</span>
-        <span className="type-mono-sm rounded-full border border-line-hairline bg-input px-2 py-0.5 text-fg-secondary">
-          {nodes.length + gateways.length}
+        <span className="waygate-pill mono inline-flex h-5 items-center rounded-full border border-line-hairline bg-input px-2 text-[0.75rem] leading-none font-medium text-fg-secondary">
+          <span className="waygate-pill-label">{nodes.length + gateways.length}</span>
         </span>
       </div>
 
@@ -327,13 +332,13 @@ export function ResourceCatalogPanel({
               aria-pressed={active}
               onClick={() => setQuickFilter(pill.value)}
               className={cn(
-                'waygate-touch-target h-7 rounded-full border px-2.5 text-[0.75rem] font-medium transition-[background-color,color,border-color] duration-150',
+                'waygate-touch-target waygate-pill inline-flex h-7 items-center justify-center rounded-full border px-2.5 text-[0.75rem] leading-none font-medium transition-[background-color,color,border-color] duration-150',
                 active
                   ? 'waygate-pill-active border-accent-signal/35 text-fg'
                   : 'border-line-hairline bg-input text-fg-secondary hover:text-fg',
               )}
             >
-              {pill.label}
+              <span className={getPillLabelClass(pill.label)}>{pill.label}</span>
             </button>
           );
         })}

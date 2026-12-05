@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import type { SubscriptionChainDTO } from '@/api/types';
 import { cn } from '@/common/cn';
-import { HoverPopover, NavChains } from '@/common/ui';
+import { HoverPopover, NavChains, getPillLabelClass } from '@/common/ui';
 import { useI18n } from '@/i18n';
 
 export interface SubscriptionChainsBadgeProps {
@@ -13,15 +13,16 @@ export function SubscriptionChainsBadge({ chains, className }: SubscriptionChain
   const { t } = useI18n();
 
   if (chains.length === 0) {
+    const zeroLabel = t('subscriptions.chainCountZero');
     return (
       <span
         data-testid="subscription-chains-empty"
         className={cn(
-          'waygate-pill inline-flex h-6 items-center rounded-full border border-line-hairline bg-muted-tint px-2.5 text-[0.75rem] font-medium whitespace-nowrap text-fg-muted',
+          'waygate-pill inline-flex h-6 items-center rounded-full border border-line-hairline bg-muted-tint px-2.5 text-[0.75rem] leading-none font-medium whitespace-nowrap text-fg-muted',
           className,
         )}
       >
-        {t('subscriptions.chainCountZero')}
+        <span className={getPillLabelClass(zeroLabel)}>{zeroLabel}</span>
       </span>
     );
   }
@@ -43,12 +44,12 @@ export function SubscriptionChainsBadge({ chains, className }: SubscriptionChain
           data-testid="subscription-chains-trigger"
           onClick={(e) => e.stopPropagation()}
           className={cn(
-            'waygate-pill waygate-touch-target inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-full border border-accent-signal/35 bg-violet-tint px-2.5 text-[0.75rem] font-medium whitespace-nowrap text-accent-signal transition-[background-color,border-color,color] duration-150 ease-out hover:border-accent-signal/60 hover:bg-accent-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+            'waygate-pill waygate-touch-target inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-full border border-accent-signal/35 bg-violet-tint px-2.5 text-[0.75rem] leading-none font-medium whitespace-nowrap text-accent-signal transition-[background-color,border-color,color] duration-150 ease-out hover:border-accent-signal/60 hover:bg-accent-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
             className,
           )}
         >
           <NavChains size={12} className="shrink-0 opacity-85" aria-hidden="true" />
-          <span>{countLabel}</span>
+          <span className={getPillLabelClass(countLabel)}>{countLabel}</span>
         </button>
       }
     >

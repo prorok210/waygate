@@ -12,6 +12,7 @@ import {
   SubHeaderStrip,
   TextInput,
   TwoLineEntityCell,
+  getPillLabelClass,
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
 import { useDataTableLabels, useI18n, useStatusLabel } from '@/i18n';
@@ -185,13 +186,15 @@ export function UsersPage() {
                 aria-pressed={active}
                 onClick={() => page.setStatusFilter(tab.value)}
                 className={cn(
-                  'waygate-touch-target inline-flex h-8 items-center rounded-full border px-3 text-[0.75rem] font-medium whitespace-nowrap transition-[background-color,border-color,color] duration-150 ease-out',
+                  'waygate-touch-target waygate-pill inline-flex h-8 items-center justify-center rounded-full border px-3 text-[0.75rem] leading-none font-medium whitespace-nowrap transition-[background-color,border-color,color] duration-150 ease-out',
                   active
                     ? 'waygate-pill-active border-accent-signal/40 text-fg'
                     : 'border-line-hairline bg-input text-fg-secondary hover:text-fg',
                 )}
               >
-                {tab.label} ({tab.count})
+                <span className={getPillLabelClass(tab.label)}>
+                  {tab.label} ({tab.count})
+                </span>
               </button>
             );
           })}

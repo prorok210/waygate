@@ -201,9 +201,12 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
               {state.activeForm.allowed_chat_ids.map((chatId) => (
                 <span
                   key={chatId}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-line-control bg-elevated py-1 pr-1.5 pl-3 text-fg"
+                  className="waygate-pill inline-flex h-7 items-center gap-1.5 rounded-full border border-line-control bg-elevated pr-1 pl-3 leading-none text-fg"
                 >
-                  <span translate="no" className="type-mono-sm">
+                  <span
+                    translate="no"
+                    className="mono waygate-pill-label text-[0.75rem] leading-none font-medium"
+                  >
                     {chatId}
                   </span>
                   <button

@@ -232,11 +232,13 @@ export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
             <span
               translate="no"
               className={cn(
-                'type-mono-sm rounded-full border border-line-hairline bg-surface px-2.5 py-0.5',
+                'waygate-pill mono inline-flex h-6 items-center rounded-full border border-line-hairline bg-surface px-2.5 text-[0.75rem] leading-none font-medium',
                 counterColor,
               )}
             >
-              {t('settings.core.templateBudget', { used: formatKiB(state.templateBytes) })}
+              <span className="waygate-pill-label">
+                {t('settings.core.templateBudget', { used: formatKiB(state.templateBytes) })}
+              </span>
             </span>
           </div>
 

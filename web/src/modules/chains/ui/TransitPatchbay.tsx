@@ -7,6 +7,7 @@ import { useI18n } from '@/i18n';
 import { useContainerWidth } from '../hooks/useContainerWidth';
 import type { ChainDraft, GraphAnalysis } from '../model/chainDraft';
 import { draftFromChain } from '../model/chainDraft';
+import { formatChainEntryPortSummary, resolveChainEntryPort } from '../model/chainEntryPort';
 import { analyzeChainDraft } from '../model/graphValidation';
 import type { PatchbayMode } from '../model/patchbayGeometry';
 import { resolvePatchbayMode } from '../model/patchbayGeometry';
@@ -110,6 +111,13 @@ export function TransitPatchbay({
           : t('chains.egressGatewayFull')
         : t('chains.egressDirectFull');
 
+  const entryPortInfo = resolveChainEntryPort({
+    entryPort: effectiveDraft.entryPort,
+    hops: effectiveDraft.hops,
+    nodesById,
+  });
+  const entrySummary = formatChainEntryPortSummary(entryPortInfo, t('chains.entryPortDefaultTag'));
+
   const termSummary =
     analysis.terminatingHopIdx >= 0
       ? t('chains.terminationSummaryNamed', {
@@ -166,7 +174,7 @@ export function TransitPatchbay({
       <p translate="no" className="type-mono-sm text-fg-muted">
         {t('chains.topologySummarySelected', {
           name: effectiveDraft.name || 'draft',
-          entry: effectiveDraft.entryPort > 0 ? `:${effectiveDraft.entryPort}` : ':Auto',
+          entry: entrySummary,
           termination: termSummary,
           egress: egressSummary,
         })}

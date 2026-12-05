@@ -49,9 +49,9 @@ export function AlertRulesTab({
             {rule.name}
           </span>
           {rule.is_builtin ? (
-            <span className="inline-flex items-center gap-1 rounded-full border border-accent-signal/35 bg-violet-tint px-2 py-0.5 text-[0.6875rem] font-medium text-accent-signal">
+            <span className="waygate-pill inline-flex h-5 items-center gap-1 rounded-full border border-accent-signal/35 bg-violet-tint px-2 text-[0.6875rem] leading-none font-medium text-accent-signal">
               <Lock size={11} aria-hidden="true" />
-              <span>{t('alerts.rules.builtinBadge')}</span>
+              <span className="waygate-pill-label">{t('alerts.rules.builtinBadge')}</span>
             </span>
           ) : null}
         </div>

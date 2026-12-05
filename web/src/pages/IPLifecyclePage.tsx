@@ -228,8 +228,8 @@ export function IPLifecyclePage() {
           <TabsTrigger value="rotations" id="ip-tab-rotations" aria-controls="ip-panel-rotations">
             <span>{t('ip.tabs.rotations')}</span>
             {activeRotationsCount > 0 ? (
-              <span className="type-mono-sm inline-flex h-5 min-w-5 items-center justify-center rounded-full border border-accent-signal/40 bg-violet-tint px-1.5 text-accent-signal">
-                {activeRotationsCount}
+              <span className="waygate-pill mono inline-flex h-5 min-w-5 items-center justify-center rounded-full border border-accent-signal/40 bg-violet-tint px-1.5 text-[0.75rem] leading-none font-medium text-accent-signal">
+                <span className="waygate-pill-label">{activeRotationsCount}</span>
               </span>
             ) : null}
           </TabsTrigger>

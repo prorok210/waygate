@@ -1,7 +1,7 @@
 import { useDroppable } from '@dnd-kit/core';
 import { cn } from '@/common/cn';
 import { useReducedMotion } from '@/common/hooks/useReducedMotion';
-import { CloseIcon } from '@/common/ui';
+import { CloseIcon, getPillLabelClass } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { CANVAS_EDGE_WIDTH } from '../model/canvasLayout';
 import type { CanvasEdgeView } from '../model/canvasProbeView';
@@ -74,12 +74,12 @@ export function CanvasConnectorEdge({
               data-testid={`canvas-edge-pill-${edgeView.edgeIndex}`}
               data-probe-state={stateToDataAttr(edgeView.state)}
               className={cn(
-                'type-mono-sm max-w-full truncate rounded-full border px-2 py-0.5 text-[0.6875rem] whitespace-nowrap',
+                'waygate-pill mono inline-flex h-[22px] max-w-full items-center rounded-full border px-2 text-[0.6875rem] leading-none font-medium whitespace-nowrap',
                 edgeView.pillClass,
               )}
               title={edgeView.label}
             >
-              {edgeView.label}
+              <span className={cn('truncate', getPillLabelClass(edgeView.label))}>{edgeView.label}</span>
             </span>
           ) : (
             <span aria-hidden="true" className="h-[22px]" />

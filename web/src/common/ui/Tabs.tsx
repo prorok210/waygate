@@ -83,7 +83,7 @@ export const TabsTrigger = forwardRef<HTMLButtonElement, TabsTriggerProps>(
       value={value}
       disabled={disabled}
       className={cn(
-        'waygate-touch-target inline-flex items-center justify-center gap-1.5 text-[0.75rem] font-medium whitespace-nowrap select-none',
+        'waygate-touch-target inline-flex items-center justify-center gap-1.5 text-[0.75rem] leading-none font-medium whitespace-nowrap select-none',
         'transition-[background-color,color,border-color] duration-150 ease-out',
         'disabled:cursor-not-allowed disabled:opacity-45 data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45',
         variant === 'pill'
@@ -98,10 +98,10 @@ export const TabsTrigger = forwardRef<HTMLButtonElement, TabsTriggerProps>(
           {icon}
         </span>
       ) : null}
-      {children}
+      {typeof children === 'string' ? <span className="waygate-pill-label">{children}</span> : children}
       {badge !== undefined && badge !== null ? (
-        <span className="type-mono-sm rounded-full bg-elevated px-1.5 py-0.5 text-[0.6875rem] text-fg-secondary">
-          {badge}
+        <span className="mono inline-flex h-5 items-center rounded-full bg-elevated px-1.5 text-[0.6875rem] leading-none font-medium text-fg-secondary">
+          <span className="waygate-pill-label">{badge}</span>
         </span>
       ) : null}
     </SdkTabsTab>

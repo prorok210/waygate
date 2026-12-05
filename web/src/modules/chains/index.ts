@@ -47,6 +47,14 @@ export {
 } from './model/canvasProbeView';
 export type { CanvasEdgeLabels, CanvasEdgeView, ProbeFailureSummary } from './model/canvasProbeView';
 
+export { formatChainEntryPortSummary, resolveChainEntryPort } from './model/chainEntryPort';
+export type {
+  ChainEntryPortInfo,
+  ChainEntryPortSource,
+  EntryHopLike,
+  ResolveChainEntryPortInput,
+} from './model/chainEntryPort';
+
 export {
   MAX_CHAIN_HOPS,
   buildCreateChainPayload,

@@ -41,8 +41,8 @@ export function AdminsPage() {
               {row.username}
             </span>
             {isSelf ? (
-              <span className="type-meta rounded-full border border-accent-signal/40 bg-violet-tint px-2 py-0.5 text-accent-signal">
-                {t('admins.youBadge')}
+              <span className="waygate-pill inline-flex h-5 items-center rounded-full border border-accent-signal/40 bg-violet-tint px-2 text-[0.75rem] leading-none font-medium text-accent-signal">
+                <span className="waygate-pill-label">{t('admins.youBadge')}</span>
               </span>
             ) : null}
           </div>
@@ -135,8 +135,8 @@ export function AdminsPage() {
               {row.username}
             </span>
             {isSelf ? (
-              <span className="type-meta rounded-full border border-accent-signal/40 bg-violet-tint px-2 py-0.5 text-accent-signal">
-                {t('admins.youBadge')}
+              <span className="waygate-pill inline-flex h-5 items-center rounded-full border border-accent-signal/40 bg-violet-tint px-2 text-[0.75rem] leading-none font-medium text-accent-signal">
+                <span className="waygate-pill-label">{t('admins.youBadge')}</span>
               </span>
             ) : null}
           </div>

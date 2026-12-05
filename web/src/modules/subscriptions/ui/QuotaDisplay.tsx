@@ -1,5 +1,5 @@
 import { cn } from '@/common/cn';
-import { SegmentedQuotaBar } from '@/common/ui';
+import { SegmentedQuotaBar, getPillLabelClass } from '@/common/ui';
 import type { QuotaStatus } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { formatBytesCompact } from '../model/formatters';
@@ -22,9 +22,11 @@ export function QuotaDisplay({ usedBytes, limitBytes, status, resetPeriod, class
         <span className="type-mono-sm text-fg-secondary">{usedLabel}</span>
         <span
           data-testid="unlimited-quota-pill"
-          className="waygate-pill inline-flex h-5 shrink-0 items-center rounded-full border border-ok/35 bg-ok-tint px-2 text-[0.75rem] font-medium whitespace-nowrap text-ok"
+          className="waygate-pill inline-flex h-5 shrink-0 items-center rounded-full border border-ok/35 bg-ok-tint px-2 text-[0.75rem] leading-none font-medium whitespace-nowrap text-ok"
         >
-          {t('subscriptions.unlimited')}
+          <span className={getPillLabelClass(t('subscriptions.unlimited'))}>
+            {t('subscriptions.unlimited')}
+          </span>
         </span>
         {resetPeriod ? <span className="type-meta text-fg-muted">{resetPeriod}</span> : null}
       </div>

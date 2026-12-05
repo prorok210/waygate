@@ -203,8 +203,8 @@ export function AlertsPage() {
           <TabsTrigger value="events" id="alerts-tab-events" aria-controls="alerts-panel-events">
             <span>{t('alerts.tabs.events')}</span>
             {unmutedFiringCount > 0 ? (
-              <span className="type-mono-sm inline-flex h-5 min-w-5 items-center justify-center rounded-full border border-crit/40 bg-crit-tint px-1.5 text-crit">
-                {unmutedFiringCount}
+              <span className="waygate-pill mono inline-flex h-5 min-w-5 items-center justify-center rounded-full border border-crit/40 bg-crit-tint px-1.5 text-[0.75rem] leading-none font-medium text-crit">
+                <span className="waygate-pill-label">{unmutedFiringCount}</span>
               </span>
             ) : null}
           </TabsTrigger>

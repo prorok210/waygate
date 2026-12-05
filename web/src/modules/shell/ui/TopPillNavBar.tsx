@@ -163,10 +163,10 @@ export function TopPillNavBar({
             <Link
               to="/ip-lifecycle"
               search={{ tab: 'rotations', rotation: String(activeRotation.id) }}
-              className="waygate-pill-active hidden h-10 items-center gap-1.5 rounded-full border border-accent-signal/40 px-3 text-[0.75rem] font-medium text-accent-signal transition-[border-color] duration-150 ease-out hover:border-accent-signal xl:inline-flex"
+              className="waygate-pill waygate-pill-active hidden h-10 items-center gap-1.5 rounded-full border border-accent-signal/40 px-3 text-[0.75rem] leading-none font-medium text-accent-signal transition-[border-color] duration-150 ease-out hover:border-accent-signal xl:inline-flex"
             >
               <Refresh size={14} />
-              <span className="num">
+              <span className="num waygate-pill-label">
                 {t('nav.rotationChip', { id: activeRotation.id, state: rotationStateLabel })}
               </span>
             </Link>

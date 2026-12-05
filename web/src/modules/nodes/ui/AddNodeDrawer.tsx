@@ -40,7 +40,7 @@ function InstalledCoreChip({ core }: { core: InstalledCoreInfoDTO }) {
     <span
       data-testid={`probe-core-chip-${core.type}`}
       className={cn(
-        'type-mono-sm inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[0.75rem]',
+        'waygate-pill mono inline-flex h-6 items-center gap-1.5 rounded-full border px-2.5 text-[0.75rem] leading-none font-medium',
         core.available
           ? core.type === 'haproxy'
             ? 'border-series-orchid/35 bg-orchid-tint text-series-orchid'
@@ -53,7 +53,7 @@ function InstalledCoreChip({ core }: { core: InstalledCoreInfoDTO }) {
       ) : (
         <CoreXray size={12} aria-hidden="true" />
       )}
-      <span>{label}</span>
+      <span className="waygate-pill-label">{label}</span>
       {core.managed ? (
         <span className="rounded-sm bg-elevated px-1 text-[0.6875rem] text-fg-secondary">
           {t('nodes.installedCores.managedTag')}

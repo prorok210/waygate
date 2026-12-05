@@ -1,4 +1,5 @@
 import { cn } from '@/common/cn';
+import { getPillLabelClass } from '@/common/ui';
 import { useI18n } from '@/i18n';
 
 export interface OnlineIpsListProps {
@@ -30,10 +31,10 @@ export function OnlineIpsList({ ips, maxVisible = 3, offlineLabel, className }: 
           key={ip}
           translate="no"
           data-testid="online-ip-chip"
-          className="type-mono-sm inline-flex items-center gap-1.5 rounded-full border border-series-teal/30 bg-teal-tint px-2 py-0.5 whitespace-nowrap text-series-teal"
+          className="waygate-pill mono inline-flex h-6 items-center gap-1.5 rounded-full border border-series-teal/30 bg-teal-tint px-2 text-[0.75rem] leading-none font-medium whitespace-nowrap text-series-teal"
         >
           <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-series-teal" />
-          {ip}
+          <span className={getPillLabelClass(ip)}>{ip}</span>
         </span>
       ))}
       {hidden.length > 0 ? (
@@ -44,9 +45,9 @@ export function OnlineIpsList({ ips, maxVisible = 3, offlineLabel, className }: 
             count: hidden.length,
             ips: hidden.join(', '),
           })}
-          className="type-mono-sm inline-flex items-center rounded-full border border-line-hairline bg-input px-2 py-0.5 whitespace-nowrap text-fg-secondary"
+          className="waygate-pill mono inline-flex h-6 items-center rounded-full border border-line-hairline bg-input px-2 text-[0.75rem] leading-none font-medium whitespace-nowrap text-fg-secondary"
         >
-          +{hidden.length}
+          <span className="waygate-pill-label">+{hidden.length}</span>
         </span>
       ) : null}
     </div>
