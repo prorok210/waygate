@@ -159,11 +159,11 @@ export function NodeTransportBadges({ node, className }: NodeTransportBadgesProp
               translate="no"
               title={row.value}
               className={cn(
-                'type-mono-sm inline-flex h-5 max-w-[8rem] items-center truncate rounded-sm border px-1.5 leading-none whitespace-nowrap',
+                'type-mono-sm inline-flex h-5 max-w-[8rem] items-center rounded-sm border px-1.5 leading-none whitespace-nowrap',
                 row.toneClass,
               )}
             >
-              {row.value}
+              <span className="min-w-0 truncate">{row.value}</span>
             </span>
           </span>
         ))

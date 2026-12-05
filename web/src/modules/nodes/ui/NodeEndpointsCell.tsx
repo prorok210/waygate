@@ -13,6 +13,7 @@ export function NodeEndpointsCell({ node, variant = 'table' }: NodeEndpointsCell
   const primaryLine = isMobile
     ? `${node.public_ipv4 || '—'}${node.wg_ip ? ` · wg0 ${node.wg_ip}` : ''}`
     : node.public_ipv4 || '—';
+  const hasPrimaryValue = Boolean(node.public_ipv4 || (isMobile && node.wg_ip));
 
   const secondaryEndpoints = [
     { key: 'ipv6', value: node.public_ipv6?.trim() },
@@ -27,8 +28,8 @@ export function NodeEndpointsCell({ node, variant = 'table' }: NodeEndpointsCell
       <div className={cn('flex min-w-0 items-center', !isMobile && 'min-h-5')}>
         <span
           translate="no"
-          className={cn('type-mono-sm truncate', node.public_ipv4 || isMobile ? 'text-fg' : 'text-fg-muted')}
-          title={node.public_ipv4 || undefined}
+          className={cn('type-mono-sm truncate', hasPrimaryValue ? 'text-fg' : 'text-fg-muted')}
+          title={hasPrimaryValue ? primaryLine : undefined}
         >
           {primaryLine}
         </span>

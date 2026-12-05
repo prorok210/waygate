@@ -60,43 +60,29 @@ export const AgentOnlyUnconfigured = meta.story({
   },
 });
 
-export const AllVariants = meta.story({
-  render: () => {
-    const samples = [...MOCK_NODES, xrayExtendedRawNode, haproxyRawNode];
-    return (
-      <div className="flex flex-col gap-4">
-        {samples.map((node) => (
-          <div
-            key={node.name}
-            className="flex items-start gap-4 rounded-md border border-line-divider bg-elevated px-3 py-2.5"
-          >
-            <span className="type-mono-sm w-32 shrink-0 pt-0.5 text-fg-secondary">{node.name}</span>
-            <NodeTransportBadges node={node} />
-          </div>
-        ))}
+const allTransportSamples = [...MOCK_NODES, xrayExtendedRawNode, haproxyRawNode];
+
+const renderAllVariants = () => (
+  <div className="flex flex-col gap-4">
+    {allTransportSamples.map((node) => (
+      <div
+        key={node.name}
+        className="flex items-start gap-4 rounded-md border border-line-divider bg-elevated px-3 py-2.5"
+      >
+        <span className="type-mono-sm w-32 shrink-0 pt-0.5 text-fg-secondary">{node.name}</span>
+        <NodeTransportBadges node={node} />
       </div>
-    );
-  },
+    ))}
+  </div>
+);
+
+export const AllVariants = meta.story({
+  render: renderAllVariants,
 });
 
 export const RussianLocale = meta.story({
   globals: {
     locale: 'ru',
   },
-  render: () => {
-    const samples = [...MOCK_NODES, xrayExtendedRawNode, haproxyRawNode];
-    return (
-      <div className="flex flex-col gap-4">
-        {samples.map((node) => (
-          <div
-            key={node.name}
-            className="flex items-start gap-4 rounded-md border border-line-divider bg-elevated px-3 py-2.5"
-          >
-            <span className="type-mono-sm w-32 shrink-0 pt-0.5 text-fg-secondary">{node.name}</span>
-            <NodeTransportBadges node={node} />
-          </div>
-        ))}
-      </div>
-    );
-  },
+  render: renderAllVariants,
 });

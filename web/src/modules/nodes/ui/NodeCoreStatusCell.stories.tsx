@@ -84,57 +84,36 @@ export const InlineLayout = meta.story({
   },
 });
 
-export const AllStatesComparison = meta.story({
-  render: () => {
-    const cases: Array<{ label: string; node: NodeDTO }> = [
-      { label: 'Xray Running', node: xrayRunning },
-      { label: 'HAProxy Running', node: haproxyRunning },
-      { label: 'Xray Down (crit)', node: xrayDownError },
-      { label: 'HAProxy Disabled (muted)', node: haproxyDisabled },
-      { label: 'Agent only (none)', node: agentOnly },
-    ];
-    return (
-      <div className="flex flex-col gap-3">
-        {cases.map((item) => (
-          <div
-            key={item.label}
-            className="grid grid-cols-[13rem_10rem_1fr] items-start gap-4 rounded-md border border-line-divider bg-elevated px-3 py-2.5"
-          >
-            <span className="type-mono-sm pt-0.5 text-fg-secondary">{item.label}</span>
-            <NodeCoreStatusCell node={item.node} layout="cell" />
-            <NodeCoreStatusCell node={item.node} layout="inline" />
-          </div>
-        ))}
+const comparisonCases: Array<{ label: string; node: NodeDTO }> = [
+  { label: 'Xray Running', node: xrayRunning },
+  { label: 'HAProxy Running', node: haproxyRunning },
+  { label: 'Xray Down (crit)', node: xrayDownError },
+  { label: 'HAProxy Disabled (muted)', node: haproxyDisabled },
+  { label: 'Agent only (none)', node: agentOnly },
+];
+
+const renderAllStatesComparison = () => (
+  <div className="flex flex-col gap-3">
+    {comparisonCases.map((item) => (
+      <div
+        key={item.label}
+        className="grid grid-cols-[13rem_10rem_1fr] items-start gap-4 rounded-md border border-line-divider bg-elevated px-3 py-2.5"
+      >
+        <span className="type-mono-sm pt-0.5 text-fg-secondary">{item.label}</span>
+        <NodeCoreStatusCell node={item.node} layout="cell" />
+        <NodeCoreStatusCell node={item.node} layout="inline" />
       </div>
-    );
-  },
+    ))}
+  </div>
+);
+
+export const AllStatesComparison = meta.story({
+  render: renderAllStatesComparison,
 });
 
 export const RussianLocale = meta.story({
   globals: {
     locale: 'ru',
   },
-  render: () => {
-    const cases: Array<{ label: string; node: NodeDTO }> = [
-      { label: 'Xray Running', node: xrayRunning },
-      { label: 'HAProxy Running', node: haproxyRunning },
-      { label: 'Xray Down', node: xrayDownError },
-      { label: 'HAProxy Disabled', node: haproxyDisabled },
-      { label: 'Agent only', node: agentOnly },
-    ];
-    return (
-      <div className="flex flex-col gap-3">
-        {cases.map((item) => (
-          <div
-            key={item.label}
-            className="grid grid-cols-[11rem_10rem_1fr] items-start gap-4 rounded-md border border-line-divider bg-elevated px-3 py-2.5"
-          >
-            <span className="type-mono-sm pt-0.5 text-fg-secondary">{item.label}</span>
-            <NodeCoreStatusCell node={item.node} layout="cell" />
-            <NodeCoreStatusCell node={item.node} layout="inline" />
-          </div>
-        ))}
-      </div>
-    );
-  },
+  render: renderAllStatesComparison,
 });

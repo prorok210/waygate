@@ -26,6 +26,8 @@ describe('NodeTransportBadges', () => {
     expect(clientRow).toHaveTextContent('xhttp');
     expect(clientValue).toHaveTextContent('xhttp');
     expect(clientValue).toHaveClass('bg-violet-tint', 'text-accent-signal');
+    expect(clientValue).not.toHaveClass('truncate');
+    expect(clientValue.querySelector('.truncate')).toHaveTextContent('xhttp');
     expect(screen.getByText('client').className).not.toContain('opacity-75');
 
     expect(transitRow).toHaveTextContent('transit');
