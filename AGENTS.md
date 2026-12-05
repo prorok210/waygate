@@ -22,7 +22,7 @@ Waygate is a lightweight, self-hosted management system for VPN and proxy infras
 - `web/` — React + TypeScript SPA, design tokens, Storybook, MSW mocks, visual UI verifier, and Playwright E2E suite. See [`web/AGENTS.md`](web/AGENTS.md).
 - `docs/` — architecture docs (`ARCHITECTURE.md`, `CHAINS_ARCHITECTURE.md`, `PROVIDER_PLUGINS.md`, `ROADMAP.md`) and API contract (`API_CONTRACT.md`, `openapi.yaml`).
 - `configs/` — reference configuration examples and validation tests.
-- `deploy/` — hardened systemd unit templates (`systemd/`) and multi-arch Dockerfiles (`docker/`).
+- `deploy/` — hardened systemd units (`systemd/`), cloud-init node template (`cloud-init/`), and multi-arch Dockerfiles (`docker/`).
 - `scripts/` — helper scripts (including `pre-commit.sh`).
 - `tools/` — isolated `go.mod` for dev tools (`golangci-lint`, `mockery`).
 

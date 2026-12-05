@@ -101,9 +101,10 @@ systemctl reload waygated
 ```sh
 waygate-agent version
 waygate-agent join --server <tls://host:port|wss://host/path> \
-  --token <one-time-token> --ca-sha256 <hex-fingerprint> \
-  [--name <node>] [--data-dir /var/lib/waygate-agent] \
-  [--config-out <path>] [--serve]
+  [--token-file <0600-path> | --token <one-time-token>] --ca-sha256 <hex-fingerprint> \
+  [--name <node>] [--config-dir /etc/waygate-agent] \
+  [--data-dir /var/lib/waygate-agent] [--config-out <path>] \
+  [--xray-group-readable=true] [--serve]
 waygate-agent serve [--config <path>] [--listen <ip:port|:port>] [--role node] \
   [--core-type none|xray|haproxy] [--state-path <path>] \
   --ca-cert <path> --cert <path> --key <path> \
@@ -117,7 +118,7 @@ waygate-agent serve [--config <path>] [--listen <ip:port|:port>] [--role node] \
   [--probe-default-url https://api.ipify.org]
 ```
 
-- `join` — enrolls a host into the cluster in a single command (generated from the Web UI under **Nodes → Add Node**): pins the control-plane CA fingerprint, exchanges the single-use token (or `WAYGATE_JOIN_TOKEN`) for a node mTLS certificate, writes the agent config under `--data-dir` (`0700`), and optionally starts the outbound reverse tunnel immediately with `--serve` (no inbound management ports required).
+- `join` — enrolls a host into the cluster in a single command (generated from the Web UI under **Nodes → Add Node**): pins the control-plane CA fingerprint, exchanges the single-use token (`--token-file`, `WAYGATE_JOIN_TOKEN`, or `--token`) for a node mTLS certificate, writes `agent.json` and `pki/` under `--config-dir` (`0700`) with non-root systemd layout, and optionally starts the outbound reverse tunnel immediately with `--serve` (no inbound management ports required). For automated VPS provisioning, see [`deploy/cloud-init/waygate-agent.yaml`](deploy/cloud-init/waygate-agent.yaml).
 - Precedence for `serve`: CLI flags > `WAYGATE_AGENT_*` env vars > JSON config (`--config` or `WAYGATE_AGENT_CONFIG`).
 - `--role` (`role`) accepts `node` (default `node`).
 - `listen_addr` defaults to `127.0.0.1:9223` and accepts `:port`, `0.0.0.0:port`, `[::]:port`, or any valid literal private/public IPv4/IPv6 address (protected by strict TLS 1.3 mTLS; hostnames, link-local, multicast, zoned IPs, and invalid ports are rejected).
@@ -136,6 +137,7 @@ waygate-agent serve [--config <path>] [--listen <ip:port|:port>] [--role node] \
 - [`configs/waygate-agent.example.json`](configs/waygate-agent.example.json) — reference `waygate-agent` configuration.
 - [`deploy/systemd/waygated.service`](deploy/systemd/waygated.service) — systemd unit for `waygated`.
 - [`deploy/systemd/waygate-agent.service`](deploy/systemd/waygate-agent.service) — systemd unit for `waygate-agent`.
+- [`deploy/cloud-init/waygate-agent.yaml`](deploy/cloud-init/waygate-agent.yaml) — cloud-init template for automated non-root node enrollment.
 
 ### `waygated` (JSON + `WAYGATE_*`)
 
