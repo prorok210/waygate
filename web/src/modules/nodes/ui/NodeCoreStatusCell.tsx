@@ -1,5 +1,5 @@
 import type { NodeDTO } from '@/api/types';
-import { CoreHaproxy, CoreXray, PillLabel, StatusBadge, StatusMuted } from '@/common/ui';
+import { CoreHaproxy, CoreXray, StatusBadge, StatusMuted } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { getNodeCoreStatus } from '../model/nodeValidation';
 
@@ -49,17 +49,12 @@ export function NodeCoreStatusCell({ node, layout = 'cell' }: NodeCoreStatusCell
     return <StatusBadge tone={coreStatus.tone} icon={icon} label={label} size="sm" />;
   }
 
+  const coreTone =
+    coreStatus.coreType === 'haproxy' ? 'orchid' : coreStatus.coreType === 'xray' ? 'teal' : 'info';
+
   return (
-    <div className="flex flex-col items-start gap-1">
-      <span className="inline-flex items-center gap-1.5 text-[0.8125rem] leading-none font-medium whitespace-nowrap text-fg">
-        <span
-          className={coreStatus.coreType === 'haproxy' ? 'text-series-orchid' : 'text-series-teal'}
-          aria-hidden="true"
-        >
-          {icon}
-        </span>
-        <PillLabel>{coreShortName}</PillLabel>
-      </span>
+    <div data-testid={`node-core-cell-${node.id}`} className="flex flex-col items-start gap-1">
+      <StatusBadge tone={coreTone} icon={icon} label={coreShortName} size="sm" />
       <StatusBadge
         tone={coreStatus.running ? 'ok' : coreStatus.tone}
         label={coreStatus.running ? t('nodes.coreStatus.running') : t('nodes.coreStatus.down')}
