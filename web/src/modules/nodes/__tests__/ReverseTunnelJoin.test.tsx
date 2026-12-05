@@ -7,6 +7,7 @@ import {
   NodeConnectionBadge,
   NodeDetailHeader,
   NodesTable,
+  ReverseTunnelJoinSection,
   getNodeAgentStatus,
   getNodeAttentionMessage,
   getNodeHealthDisplay,
@@ -275,5 +276,59 @@ describe('Reverse tunnel UI & onboarding', () => {
     );
     render(directHeaderWrapper);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('renders plain user-facing reverse-tunnel onboarding copy without internal implementation jargon in EN and RU', () => {
+    const generated = {
+      id: 91,
+      token: 'wgj_copy_check',
+      node_name: 'edge-eu-01',
+      server_url: 'tls://tunnel.example.com:9443',
+      ca_sha256: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+      join_command: 'waygate-agent join --server tls://tunnel.example.com:9443 --token wgj_copy_check',
+      tunnel_enabled: true,
+      expires_at: new Date(Date.now() + 15 * 60_000).toISOString(),
+      created_at: new Date().toISOString(),
+    };
+
+    const props = {
+      tunnelEnabled: true,
+      loadingStatus: false,
+      nodeName: 'edge-eu-01',
+      onNodeNameChange: () => {},
+      ttlMinutes: '15',
+      onTtlMinutesChange: () => {},
+      generated,
+      remainingSec: 600,
+      isExpired: false,
+      copied: false,
+      error: null,
+      isGenerating: false,
+      isRevoking: false,
+      onGenerate: () => {},
+      onRevoke: () => {},
+      onCopy: () => {},
+    };
+
+    for (const lang of ['en', 'ru'] as const) {
+      const { wrapper } = renderWithProviders(<ReverseTunnelJoinSection {...props} />, { lang });
+      const { unmount } = render(wrapper);
+      const section = screen.getByTestId('reverse-tunnel-join-section');
+      const text = section.textContent ?? '';
+
+      expect(text).not.toMatch(/yamux/i);
+      expect(text).not.toMatch(/mTLS 1\.3/i);
+      expect(text).not.toMatch(/SHA-256/i);
+      expect(text).not.toMatch(/\bCSR\b/);
+
+      if (lang === 'en') {
+        expect(text).toContain('encrypted reverse tunnel');
+        expect(text).toContain('Single-use token. The node generates its key locally');
+      } else {
+        expect(text).toContain('зашифрованному обратному туннелю');
+        expect(text).toContain('Одноразовый токен. Узел локально создаст ключ');
+      }
+      unmount();
+    }
   });
 });

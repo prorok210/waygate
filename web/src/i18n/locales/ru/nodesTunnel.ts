@@ -17,7 +17,7 @@ export const nodesAddDrawerReverseRu = {
   modeReverseTab: 'Подключить одной командой (Reverse Tunnel)',
   modeDirectTab: 'Прямое подключение (agent_addr)',
   reverseIntro:
-    'Агент сам устанавливает исходящий mTLS 1.3 / yamux reverse-туннель к waygated — без открытых входящих портов управления и без WireGuard.',
+    'Агент сам подключается к waygated по зашифрованному обратному туннелю — без открытых входящих портов управления и без WireGuard.',
   reverseDisabledTitle: 'Reverse-туннель не включён на waygated',
   reverseDisabledBody:
     'Укажите agent_tunnel_listen (например, "0.0.0.0:9443") и при необходимости agent_tunnel_public_url в waygated.json, затем перезапустите waygated.',
@@ -38,7 +38,7 @@ export const nodesAddDrawerReverseRu = {
   reverseExpiresIn: 'Истекает через {{remaining}}',
   reverseExpired: 'Истёк',
   reverseOneTimeNote:
-    'Одноразовый токен (в БД хранится только SHA-256 хэш). Приватный ключ создаётся локально на узле, узел отправляет CSR и автоматически появляется в сети.',
+    'Одноразовый токен. Узел локально создаст ключ и автоматически появится в сети после подключения.',
   reverseErrorFallback: 'Не удалось сгенерировать join-токен.',
   reverseRevokeErrorFallback: 'Не удалось отозвать join-токен.',
   reverseCopyError: 'Буфер обмена недоступен. Выделите и скопируйте команду вручную.',
