@@ -1,0 +1,631 @@
+package tunnel
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"log/slog"
+	"net"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/hashicorp/yamux"
+
+	"github.com/prorok210/waygate/internal/auth"
+	"github.com/prorok210/waygate/internal/crypto"
+	"github.com/prorok210/waygate/internal/pki"
+)
+
+const (
+	maxEnrollBodyBytes       = 64 << 10 // 64 KiB
+	defaultEnrollRatePerMin  = 10
+	defaultMaxPendingHandshk = 64
+	defaultHTTPReadHeader    = 5 * time.Second
+	defaultHTTPIdleTimeout   = 60 * time.Second
+	defaultEnrollDeadline    = 15 * time.Second
+)
+
+// NodeResolver resolves a verified mTLS client certificate identity (e.g. agent_id)
+// to a persisted reverse-mode node_id. Returning an error rejects the tunnel fail-closed.
+type NodeResolver func(ctx context.Context, agentIdentity string) (int64, error)
+
+// EnrollHandler validates a one-time join token, signs the CSR, creates the reverse node,
+// and returns the signed certificate bundle.
+type EnrollHandler func(ctx context.Context, req EnrollRequest, remoteIP string) (*EnrollResponse, int, string, error)
+
+// ServerConfig configures the isolated reverse-tunnel and enrollment TLS 1.3 listener.
+type ServerConfig struct {
+	ListenAddr         string
+	CACertPEM          []byte
+	ServerCertPEM      []byte
+	ServerKeyPEM       []byte
+	Registry           *Registry
+	ResolveNode        NodeResolver
+	EnrollHandler      EnrollHandler
+	KeepAliveInterval  time.Duration
+	HandshakeTimeout   time.Duration
+	MaxStreamsPerNode  int
+	EnrollRateLimitMin int
+	Clock              func() time.Time
+	Logger             *slog.Logger
+}
+
+type serverTLSSnapshot struct {
+	caPool     *x509.CertPool
+	serverCert tls.Certificate
+}
+
+// Server serves authenticated reverse-tunnel agent connections (both direct mTLS+yamux
+// and WebSocket wss:// with end-to-end inner mTLS+yamux) plus rate-limited enrollment.
+type Server struct {
+	listenAddr        string
+	registry          *Registry
+	resolveNode       NodeResolver
+	enrollHandler     EnrollHandler
+	keepAliveInterval time.Duration
+	handshakeTimeout  time.Duration
+	maxStreamsPerNode int
+	enrollLimiter     *auth.RateLimiter
+	logger            *slog.Logger
+	handshakeSem      chan struct{}
+
+	tlsSnap atomic.Pointer[serverTLSSnapshot]
+
+	mu       sync.Mutex
+	httpSrv  *http.Server
+	chanLn   *chanListener
+	listener net.Listener
+	cancel   context.CancelFunc
+	closing  bool
+	wg       sync.WaitGroup
+}
+
+// NewServer validates cfg fail-closed and constructs a reverse-tunnel Server.
+func NewServer(cfg ServerConfig) (*Server, error) {
+	if cfg.Registry == nil {
+		return nil, fmt.Errorf("%w: tunnel registry is required", ErrInvalidConfig)
+	}
+	if cfg.ResolveNode == nil {
+		return nil, fmt.Errorf("%w: node resolver is required", ErrInvalidConfig)
+	}
+	snap, err := buildServerTLSSnapshot(cfg.CACertPEM, cfg.ServerCertPEM, cfg.ServerKeyPEM)
+	if err != nil {
+		return nil, err
+	}
+	handshakeTimeout := cfg.HandshakeTimeout
+	if handshakeTimeout <= 0 {
+		handshakeTimeout = DefaultHandshakeTimeout
+	}
+	maxStreams := cfg.MaxStreamsPerNode
+	if maxStreams <= 0 {
+		maxStreams = DefaultMaxConcurrentStreams
+	}
+	rateLimit := cfg.EnrollRateLimitMin
+	if rateLimit <= 0 {
+		rateLimit = defaultEnrollRatePerMin
+	}
+	clock := cfg.Clock
+	if clock == nil {
+		clock = func() time.Time { return time.Now().UTC() }
+	}
+	logger := cfg.Logger
+	if logger == nil {
+		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+
+	s := &Server{
+		listenAddr:        strings.TrimSpace(cfg.ListenAddr),
+		registry:          cfg.Registry,
+		resolveNode:       cfg.ResolveNode,
+		enrollHandler:     cfg.EnrollHandler,
+		keepAliveInterval: cfg.KeepAliveInterval,
+		handshakeTimeout:  handshakeTimeout,
+		maxStreamsPerNode: maxStreams,
+		enrollLimiter: auth.NewRateLimiter(auth.RateLimiterConfig{
+			Limit:  rateLimit,
+			Window: time.Minute,
+			Now:    clock,
+		}),
+		logger:       logger,
+		handshakeSem: make(chan struct{}, defaultMaxPendingHandshk),
+	}
+	s.tlsSnap.Store(snap)
+	return s, nil
+}
+
+// ReloadCredentials validates and atomically swaps CA and tunnel server TLS credentials.
+// Existing active yamux sessions remain connected; new handshakes immediately use the rotated certs.
+func (s *Server) ReloadCredentials(caCertPEM, serverCertPEM, serverKeyPEM []byte) error {
+	snap, err := buildServerTLSSnapshot(caCertPEM, serverCertPEM, serverKeyPEM)
+	if err != nil {
+		return err
+	}
+	s.tlsSnap.Store(snap)
+	return nil
+}
+
+// ReloadCredentialsFromFiles safely reads CA and tunnel server cert/key PEM files from disk,
+// zeroes key PEM bytes, and atomically swaps the active TLS snapshot.
+func (s *Server) ReloadCredentialsFromFiles(caCertPath, serverCertPath, serverKeyPath string) error {
+	caPEM, err := pki.LoadCertPEM(caCertPath)
+	if err != nil {
+		return fmt.Errorf("tunnel: load CA cert: %w", err)
+	}
+	certPEM, err := pki.LoadCertPEM(serverCertPath)
+	if err != nil {
+		return fmt.Errorf("tunnel: load server cert: %w", err)
+	}
+	keyPEM, err := pki.LoadKeyPEM(serverKeyPath)
+	if err != nil {
+		return fmt.Errorf("tunnel: load server key: %w", err)
+	}
+	defer crypto.SecureZero(keyPEM)
+	return s.ReloadCredentials(caPEM, certPEM, keyPEM)
+}
+
+// ListenAndServe binds ListenAddr and serves until ctx is canceled.
+func (s *Server) ListenAndServe(ctx context.Context) error {
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", s.listenAddr)
+	if err != nil {
+		return fmt.Errorf("tunnel: listen %s: %w", s.listenAddr, err)
+	}
+	return s.Serve(ctx, ln)
+}
+
+// Serve accepts connections on ln until ctx is canceled, then drains gracefully.
+func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
+	if ln == nil {
+		return fmt.Errorf("%w: listener is nil", ErrInvalidConfig)
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	chanLn := newChanListener(ln.Addr())
+	httpSrv := &http.Server{
+		Handler:           s.buildHTTPMux(runCtx),
+		ReadHeaderTimeout: defaultHTTPReadHeader,
+		IdleTimeout:       defaultHTTPIdleTimeout,
+		MaxHeaderBytes:    16 << 10,
+		ErrorLog:          log.New(io.Discard, "", 0),
+	}
+
+	s.mu.Lock()
+	s.listener = ln
+	s.chanLn = chanLn
+	s.httpSrv = httpSrv
+	s.cancel = cancel
+	s.closing = false
+	s.mu.Unlock()
+
+	s.wg.Add(2)
+	go func() {
+		defer s.wg.Done()
+		_ = httpSrv.Serve(chanLn)
+	}()
+
+	go func() {
+		defer s.wg.Done()
+		<-runCtx.Done()
+		_ = ln.Close()
+		_ = chanLn.Close()
+		shutCtx, shutCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer shutCancel()
+		if err := httpSrv.Shutdown(shutCtx); err != nil {
+			_ = httpSrv.Close()
+		}
+		s.registry.CloseAll()
+		s.mu.Lock()
+		s.closing = true
+		s.mu.Unlock()
+	}()
+
+	var acceptErr error
+	for {
+		rawConn, err := ln.Accept()
+		if err != nil {
+			if runCtx.Err() == nil && !errors.Is(err, net.ErrClosed) {
+				acceptErr = err
+			}
+			break
+		}
+		s.wg.Add(1)
+		go func(c net.Conn) {
+			defer s.wg.Done()
+			s.handleRawConn(runCtx, c, chanLn)
+		}(rawConn)
+	}
+
+	cancel()
+	s.wg.Wait()
+	return acceptErr
+}
+
+func (s *Server) handleRawConn(ctx context.Context, rawConn net.Conn, chanLn *chanListener) {
+	select {
+	case s.handshakeSem <- struct{}{}:
+	default:
+		_ = rawConn.Close()
+		return
+	}
+
+	tlsConn := tls.Server(rawConn, s.outerTLSConfig())
+	hsCtx, hsCancel := context.WithTimeout(ctx, s.handshakeTimeout)
+	err := tlsConn.HandshakeContext(hsCtx)
+	hsCancel()
+	<-s.handshakeSem
+
+	if err != nil {
+		_ = tlsConn.Close()
+		return
+	}
+
+	cs := tlsConn.ConnectionState()
+	if cs.NegotiatedProtocol == ALPNTunnel {
+		s.serveVerifiedTunnelConn(ctx, tlsConn, cs, TransportMTLS, remoteIPString(rawConn.RemoteAddr()))
+		return
+	}
+
+	if err := chanLn.Enqueue(tlsConn); err != nil {
+		_ = tlsConn.Close()
+	}
+}
+
+func (s *Server) serveVerifiedTunnelConn(
+	ctx context.Context,
+	conn net.Conn,
+	cs tls.ConnectionState,
+	transport string,
+	remoteIP string,
+) {
+	defer func() { _ = conn.Close() }()
+
+	agentIdentity, err := ExtractVerifiedAgentIdentity(cs)
+	if err != nil {
+		s.logger.Warn("tunnel peer rejected", "transport", transport, "remote_ip", remoteIP, "error", err.Error())
+		return
+	}
+
+	resolveCtx, cancel := context.WithTimeout(ctx, s.handshakeTimeout)
+	nodeID, err := s.resolveNode(resolveCtx, agentIdentity)
+	cancel()
+	if err != nil || nodeID <= 0 {
+		s.logger.Warn("tunnel node resolution failed", "transport", transport, "remote_ip", remoteIP, "agent_id", agentIdentity)
+		return
+	}
+
+	yamuxSess, err := yamux.Client(conn, NewYamuxConfig(s.keepAliveInterval))
+	if err != nil {
+		s.logger.Warn("tunnel yamux init failed", "node_id", nodeID, "transport", transport, "error", err.Error())
+		return
+	}
+	bounded := NewSession(yamuxSess, s.maxStreamsPerNode)
+	token := s.registry.Register(nodeID, agentIdentity, transport, remoteIP, bounded)
+	s.logger.Info("reverse tunnel connected", "node_id", nodeID, "agent_id", agentIdentity, "transport", transport, "remote_ip", remoteIP)
+
+	defer func() {
+		if s.registry.Unregister(nodeID, token) {
+			s.logger.Info("reverse tunnel disconnected", "node_id", nodeID, "agent_id", agentIdentity, "transport", transport)
+		}
+		_ = bounded.Close()
+	}()
+
+	select {
+	case <-bounded.CloseChan():
+	case <-ctx.Done():
+	}
+}
+
+func (s *Server) outerTLSConfig() *tls.Config {
+	return &tls.Config{
+		MinVersion: tls.VersionTLS13,
+		GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+			snap := s.tlsSnap.Load()
+			if snap == nil {
+				return nil, fmt.Errorf("%w: tunnel TLS credentials not loaded", ErrInvalidConfig)
+			}
+			if slices.Contains(hello.SupportedProtos, ALPNTunnel) {
+				return s.strictMTLSConfig(snap, []string{ALPNTunnel}), nil
+			}
+			return &tls.Config{
+				MinVersion:             tls.VersionTLS13,
+				Certificates:           []tls.Certificate{snap.serverCert},
+				ClientAuth:             tls.NoClientCert,
+				NextProtos:             []string{"http/1.1"},
+				SessionTicketsDisabled: true,
+			}, nil
+		},
+	}
+}
+
+func (s *Server) strictMTLSConfig(snap *serverTLSSnapshot, nextProtos []string) *tls.Config {
+	return &tls.Config{
+		MinVersion:             tls.VersionTLS13,
+		Certificates:           []tls.Certificate{snap.serverCert},
+		ClientCAs:              snap.caPool,
+		ClientAuth:             tls.RequireAndVerifyClientCert,
+		NextProtos:             nextProtos,
+		SessionTicketsDisabled: true,
+		VerifyConnection: func(cs tls.ConnectionState) error {
+			_, err := ExtractVerifiedAgentIdentity(cs)
+			return err
+		},
+	}
+}
+
+func (s *Server) buildHTTPMux(runCtx context.Context) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc(PathTunnelWS, func(w http.ResponseWriter, r *http.Request) {
+		s.handleWebSocketTunnel(runCtx, w, r)
+	})
+	mux.HandleFunc(PathEnroll, s.handleEnrollHTTP)
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+		writeTunnelJSONError(w, http.StatusNotFound, "not_found", "endpoint not found")
+	})
+	return mux
+}
+
+func (s *Server) handleWebSocketTunnel(runCtx context.Context, w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeTunnelJSONError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
+		return
+	}
+	// Register on s.wg under s.mu BEFORE websocket.Accept hijacks the connection so
+	// Server.Serve drains active WSS tunnel sessions cleanly without racing s.wg.Wait().
+	s.mu.Lock()
+	if s.closing || runCtx.Err() != nil {
+		s.mu.Unlock()
+		writeTunnelJSONError(w, http.StatusServiceUnavailable, "tunnel_unavailable", "tunnel server is shutting down")
+		return
+	}
+	s.wg.Add(1)
+	s.mu.Unlock()
+	defer s.wg.Done()
+	snap := s.tlsSnap.Load()
+	if snap == nil {
+		writeTunnelJSONError(w, http.StatusServiceUnavailable, "tunnel_unavailable", "tunnel TLS credentials unavailable")
+		return
+	}
+
+	select {
+	case s.handshakeSem <- struct{}{}:
+	default:
+		writeTunnelJSONError(w, http.StatusServiceUnavailable, "tunnel_busy", "too many concurrent tunnel handshakes")
+		return
+	}
+	hsReleased := false
+	releaseHS := func() {
+		if !hsReleased {
+			hsReleased = true
+			<-s.handshakeSem
+		}
+	}
+	defer releaseHS()
+
+	wsConn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+		CompressionMode: websocket.CompressionDisabled,
+	})
+	if err != nil {
+		return
+	}
+	wsConn.SetReadLimit(-1)
+
+	sessCtx, cancelSess := context.WithCancel(runCtx)
+	defer cancelSess()
+	wsNetConn := websocket.NetConn(sessCtx, wsConn, websocket.MessageBinary)
+	defer func() { _ = wsNetConn.Close() }()
+
+	// Run end-to-end TLS 1.3 mTLS inside the WebSocket stream so intermediate L7
+	// proxies (nginx/CDN) cannot inspect traffic or forge agent identities.
+	innerTLS := tls.Server(wsNetConn, s.strictMTLSConfig(snap, nil))
+	hsCtx, hsCancel := context.WithTimeout(sessCtx, s.handshakeTimeout)
+	err = innerTLS.HandshakeContext(hsCtx)
+	hsCancel()
+	releaseHS()
+	if err != nil {
+		s.logger.Warn("wss inner mTLS handshake failed", "remote_ip", remoteIPFromRequest(r), "error", err.Error())
+		return
+	}
+	s.serveVerifiedTunnelConn(sessCtx, innerTLS, innerTLS.ConnectionState(), TransportWSS, remoteIPFromRequest(r))
+}
+
+func (s *Server) handleEnrollHTTP(w http.ResponseWriter, r *http.Request) {
+	setTunnelSecurityHeaders(w)
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		writeTunnelJSONError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
+		return
+	}
+	if s.enrollHandler == nil {
+		writeTunnelJSONError(w, http.StatusServiceUnavailable, "enrollment_unavailable", "agent enrollment is not enabled")
+		return
+	}
+	rc := http.NewResponseController(w)
+	deadline := time.Now().Add(defaultEnrollDeadline)
+	_ = rc.SetReadDeadline(deadline)
+	_ = rc.SetWriteDeadline(deadline)
+
+	remoteIP := remoteIPFromRequest(r)
+	if allowed, _ := s.enrollLimiter.Allow("enroll:" + remoteIP); !allowed {
+		writeTunnelJSONError(w, http.StatusTooManyRequests, "rate_limited", "too many enrollment attempts")
+		return
+	}
+
+	req, err := decodeEnrollRequest(w, r)
+	if err != nil {
+		writeTunnelJSONError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+
+	resp, statusCode, errCode, err := s.enrollHandler(r.Context(), req, remoteIP)
+	if err != nil {
+		if statusCode == 0 {
+			statusCode = http.StatusUnauthorized
+		}
+		if errCode == "" {
+			errCode = "unauthorized"
+		}
+		writeTunnelJSONError(w, statusCode, errCode, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(resp)
+}
+
+func decodeEnrollRequest(w http.ResponseWriter, r *http.Request) (EnrollRequest, error) {
+	limited := http.MaxBytesReader(w, r.Body, maxEnrollBodyBytes)
+	raw, err := io.ReadAll(limited)
+	if err != nil {
+		return EnrollRequest{}, errors.New("request body unreadable or exceeds limit")
+	}
+	var req EnrollRequest
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		return EnrollRequest{}, errors.New("malformed JSON request body")
+	}
+	var trailing any
+	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
+		return EnrollRequest{}, errors.New("unexpected trailing JSON data")
+	}
+	return req, nil
+}
+
+func buildServerTLSSnapshot(caCertPEM, serverCertPEM, serverKeyPEM []byte) (*serverTLSSnapshot, error) {
+	keyCopy := append([]byte(nil), serverKeyPEM...)
+	defer crypto.SecureZero(keyCopy)
+
+	caPool := x509.NewCertPool()
+	var caDERs [][]byte
+	rest := caCertPEM
+	for len(bytes.TrimSpace(rest)) > 0 {
+		block, next := parseNextCertBlock(rest)
+		if block == nil {
+			return nil, fmt.Errorf("%w: invalid CA PEM", pki.ErrInvalidPEM)
+		}
+		rest = next
+		cert, err := x509.ParseCertificate(block)
+		if err != nil || !cert.IsCA {
+			return nil, fmt.Errorf("%w: invalid CA certificate", pki.ErrInvalidConfig)
+		}
+		caPool.AddCert(cert)
+		caDERs = append(caDERs, block)
+	}
+	if len(caDERs) == 0 {
+		return nil, fmt.Errorf("%w: empty CA bundle", pki.ErrInvalidPEM)
+	}
+
+	certPair, err := tls.X509KeyPair(serverCertPEM, keyCopy)
+	if err != nil {
+		return nil, fmt.Errorf("%w: invalid tunnel server cert/key pair", pki.ErrInvalidPEM)
+	}
+	// Append CA certificate(s) to the presented server chain so direct enrollment
+	// clients can cryptographically verify the pinned CA SHA-256 fingerprint.
+	certPair.Certificate = append(certPair.Certificate, caDERs...)
+	return &serverTLSSnapshot{
+		caPool:     caPool,
+		serverCert: certPair,
+	}, nil
+}
+
+func setTunnelSecurityHeaders(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+}
+
+func writeTunnelJSONError(w http.ResponseWriter, status int, code, msg string) {
+	setTunnelSecurityHeaders(w)
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{
+		"code":  code,
+		"error": msg,
+	})
+}
+
+func remoteIPString(addr net.Addr) string {
+	if addr == nil {
+		return ""
+	}
+	host, _, err := net.SplitHostPort(addr.String())
+	if err != nil {
+		return addr.String()
+	}
+	return host
+}
+
+func remoteIPFromRequest(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
+	if err != nil {
+		return strings.TrimSpace(r.RemoteAddr)
+	}
+	return host
+}
+
+type chanListener struct {
+	addr   net.Addr
+	conns  chan net.Conn
+	closed chan struct{}
+	once   sync.Once
+}
+
+func newChanListener(addr net.Addr) *chanListener {
+	return &chanListener{
+		addr:   addr,
+		conns:  make(chan net.Conn, 64),
+		closed: make(chan struct{}),
+	}
+}
+
+func (l *chanListener) Enqueue(c net.Conn) error {
+	select {
+	case <-l.closed:
+		return net.ErrClosed
+	case l.conns <- c:
+		return nil
+	default:
+		return errors.New("tunnel http accept queue full")
+	}
+}
+
+func (l *chanListener) Accept() (net.Conn, error) {
+	select {
+	case <-l.closed:
+		return nil, net.ErrClosed
+	case c := <-l.conns:
+		return c, nil
+	}
+}
+
+func (l *chanListener) Close() error {
+	l.once.Do(func() {
+		close(l.closed)
+		for {
+			select {
+			case c := <-l.conns:
+				_ = c.Close()
+			default:
+				return
+			}
+		}
+	})
+	return nil
+}
+
+func (l *chanListener) Addr() net.Addr {
+	return l.addr
+}

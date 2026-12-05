@@ -202,8 +202,10 @@ type Config struct {
 	PKIDir        string `json:"pki_dir"`
 	ProvidersDir  string `json:"providers_dir"`
 
-	AdminListen string `json:"admin_listen"`
-	SubListen   string `json:"sub_listen"`
+	AdminListen          string `json:"admin_listen"`
+	SubListen            string `json:"sub_listen"`
+	AgentTunnelListen    string `json:"agent_tunnel_listen"`
+	AgentTunnelPublicURL string `json:"agent_tunnel_public_url"`
 
 	SubBaseURL          string   `json:"sub_base_url"`
 	SubMirrorURLs       []string `json:"sub_mirror_urls"`
@@ -359,6 +361,22 @@ func (c *Config) validateListeners() error {
 	}
 	if adminAddr.conflictsWith(subAddr) {
 		return fmt.Errorf("%w: admin_listen and sub_listen must be distinct listeners", ErrInvalidListenAddr)
+	}
+	if strings.TrimSpace(c.AgentTunnelListen) != "" {
+		tunnelAddr, terr := parseListenAddr(c.AgentTunnelListen)
+		if terr != nil {
+			return fmt.Errorf("agent_tunnel_listen: %w", terr)
+		}
+		if adminAddr.conflictsWith(tunnelAddr) || subAddr.conflictsWith(tunnelAddr) {
+			return fmt.Errorf("%w: agent_tunnel_listen must be distinct from admin_listen and sub_listen", ErrInvalidListenAddr)
+		}
+	}
+	if strings.TrimSpace(c.AgentTunnelPublicURL) != "" {
+		norm, uerr := validateTunnelPublicURL(c.AgentTunnelPublicURL)
+		if uerr != nil {
+			return fmt.Errorf("agent_tunnel_public_url: %w", uerr)
+		}
+		c.AgentTunnelPublicURL = norm
 	}
 	return nil
 }
@@ -555,9 +573,10 @@ func (c Config) String() string {
 		subPrefixDisplay = redactedValue
 	}
 	return fmt.Sprintf(
-		"Config{DataDir:%q, DBPath:%q, MasterKeyPath:%q, PKIDir:%q, ProvidersDir:%q, AdminListen:%q, SubListen:%q, SubBaseURL:%q, SubMirrorURLs:%q, SubPrefix:%q, ProfileTitle:%q, ProfileUpdateHours:%d, SubPageTemplateFile:%q, MetricsIntervalSec:%d, MetricsRetentionDays:%d, IPCheckIntervalSec:%d, AgentTimeoutSec:%d, ProbeURL:%q, SessionTTLHours:%d, SecureCookies:%q, TrustProxyClient:%t, TrustedProxies:%q, Telegram:%s, SecurityWebhook:%s}",
+		"Config{DataDir:%q, DBPath:%q, MasterKeyPath:%q, PKIDir:%q, ProvidersDir:%q, AdminListen:%q, SubListen:%q, AgentTunnelListen:%q, AgentTunnelPublicURL:%q, SubBaseURL:%q, SubMirrorURLs:%q, SubPrefix:%q, ProfileTitle:%q, ProfileUpdateHours:%d, SubPageTemplateFile:%q, MetricsIntervalSec:%d, MetricsRetentionDays:%d, IPCheckIntervalSec:%d, AgentTimeoutSec:%d, ProbeURL:%q, SessionTTLHours:%d, SecureCookies:%q, TrustProxyClient:%t, TrustedProxies:%q, Telegram:%s, SecurityWebhook:%s}",
 		c.DataDir, c.DBPath, c.MasterKeyPath, c.PKIDir, c.ProvidersDir,
-		c.AdminListen, c.SubListen, c.SubBaseURL, c.SubMirrorURLs, subPrefixDisplay,
+		c.AdminListen, c.SubListen, c.AgentTunnelListen, c.AgentTunnelPublicURL,
+		c.SubBaseURL, c.SubMirrorURLs, subPrefixDisplay,
 		c.ProfileTitle, c.ProfileUpdateHours, c.SubPageTemplateFile,
 		c.MetricsIntervalSec, c.MetricsRetentionDays, c.IPCheckIntervalSec,
 		c.AgentTimeoutSec, c.ProbeURL,
@@ -582,6 +601,8 @@ func (c Config) LogValue() slog.Value {
 		slog.String("providers_dir", c.ProvidersDir),
 		slog.String("admin_listen", c.AdminListen),
 		slog.String("sub_listen", c.SubListen),
+		slog.String("agent_tunnel_listen", c.AgentTunnelListen),
+		slog.String("agent_tunnel_public_url", c.AgentTunnelPublicURL),
 		slog.String("sub_base_url", c.SubBaseURL),
 		slog.Any("sub_mirror_urls", c.SubMirrorURLs),
 		slog.String("sub_prefix", subPrefixDisplay),
@@ -647,6 +668,8 @@ type rawConfig struct {
 	ProvidersDir         *string                   `json:"providers_dir"`
 	AdminListen          *string                   `json:"admin_listen"`
 	SubListen            *string                   `json:"sub_listen"`
+	AgentTunnelListen    *string                   `json:"agent_tunnel_listen"`
+	AgentTunnelPublicURL *string                   `json:"agent_tunnel_public_url"`
 	SubBaseURL           *string                   `json:"sub_base_url"`
 	SubMirrorURLs        *[]string                 `json:"sub_mirror_urls"`
 	SubPrefix            *string                   `json:"sub_prefix"`
@@ -726,6 +749,8 @@ func applyStringEnvOverrides(raw *rawConfig, lookup func(string) (string, bool))
 		{"WAYGATE_PROVIDERS_DIR", &raw.ProvidersDir},
 		{"WAYGATE_ADMIN_LISTEN", &raw.AdminListen},
 		{"WAYGATE_SUB_LISTEN", &raw.SubListen},
+		{"WAYGATE_AGENT_TUNNEL_LISTEN", &raw.AgentTunnelListen},
+		{"WAYGATE_AGENT_TUNNEL_PUBLIC_URL", &raw.AgentTunnelPublicURL},
 		{"WAYGATE_SUB_BASE_URL", &raw.SubBaseURL},
 		{"WAYGATE_SUB_PREFIX", &raw.SubPrefix},
 		{"WAYGATE_PROFILE_TITLE", &raw.ProfileTitle},
@@ -927,6 +952,8 @@ func materializeConfig(raw rawConfig) Config {
 	applyOpt(&cfg.ProvidersDir, raw.ProvidersDir)
 	applyOpt(&cfg.AdminListen, raw.AdminListen)
 	applyOpt(&cfg.SubListen, raw.SubListen)
+	applyOpt(&cfg.AgentTunnelListen, raw.AgentTunnelListen)
+	applyOpt(&cfg.AgentTunnelPublicURL, raw.AgentTunnelPublicURL)
 	applyOpt(&cfg.SubBaseURL, raw.SubBaseURL)
 	if raw.SubMirrorURLs != nil {
 		cfg.SubMirrorURLs = append([]string{}, (*raw.SubMirrorURLs)...)

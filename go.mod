@@ -5,7 +5,9 @@ go 1.27.0
 ignore ./web/node_modules
 
 require (
+	github.com/coder/websocket v1.8.15
 	github.com/getkin/kin-openapi v0.153.0
+	github.com/hashicorp/yamux v0.1.2
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/crypto v0.59.0
 	google.golang.org/grpc v1.85.0

@@ -16,10 +16,13 @@ export function ProbeSettingsCard({ onDirtyChange }: ProbeSettingsCardProps) {
   const nodeOptions = useMemo<SelectOption[]>(() => {
     const base: SelectOption[] = [
       { value: '0', label: t('settings.probe.nodeAuto') },
-      ...state.nodes.map((node) => ({
-        value: String(node.id),
-        label: `${node.name} (${node.public_ipv4 || node.agent_addr})`,
-      })),
+      ...state.nodes.map((node) => {
+        const addr = node.public_ipv4 || node.agent_addr || node.tunnel?.remote_addr || '';
+        return {
+          value: String(node.id),
+          label: addr ? `${node.name} (${addr})` : node.name,
+        };
+      }),
     ];
     if (state.form.nodeId !== '0' && !state.nodes.some((n) => String(n.id) === state.form.nodeId)) {
       base.push({

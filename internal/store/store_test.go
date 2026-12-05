@@ -185,13 +185,14 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 
 	ver, err := s1.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 5, ver)
+	require.Equal(t, 6, ver)
 
 	expectedTables := []string{
 		"schema_migrations",
 		"admins",
 		"sessions",
 		"nodes",
+		"node_join_tokens",
 		"users",
 		"subscriptions",
 		"app_settings",
@@ -286,7 +287,7 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 	require.NoError(t, err)
 	gotVer, err := s2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 5, gotVer)
+	require.Equal(t, 6, gotVer)
 	gotAdmin, err := s2.GetAdminByUsername(ctx, "operator")
 	require.NoError(t, err)
 	require.Equal(t, admin.ID, gotAdmin.ID)
@@ -1926,6 +1927,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 		{3, "0003_node_multicore.sql"},
 		{4, "0004_chain_transit_prefer.sql"},
 		{5, "0005_agent_first_nodes.sql"},
+		{6, "0006_reverse_tunnel_enrollment.sql"},
 	}
 	require.Len(t, migs, len(wantFiles))
 	for i, want := range wantFiles {
@@ -1940,7 +1942,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 	require.NoError(t, err)
 	latest := migs[len(migs)-1].version
 	require.Equal(t, latest, ver)
-	require.Equal(t, 5, ver)
+	require.Equal(t, 6, ver)
 
 	// Verify deterministic sorting on synthetic FS.
 	validFS := fstest.MapFS{
@@ -2064,7 +2066,7 @@ func TestMigration0002UpgradeFromV1(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 5, ver)
+	require.Equal(t, 6, ver)
 
 	legacy, err := st.GetNodeByName(ctx, "legacy-node")
 	require.NoError(t, err)
@@ -2088,7 +2090,7 @@ func TestMigration0002UpgradeFromV1(t *testing.T) {
 	defer func() { _ = st2.Close() }()
 	ver2, err := st2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 5, ver2)
+	require.Equal(t, 6, ver2)
 	reloaded, err := st2.GetNodeByName(ctx, "legacy-node")
 	require.NoError(t, err)
 	require.Equal(t, "vision", reloaded.TransitTransport)
@@ -2134,7 +2136,7 @@ func TestMigration0003UpgradeFromV2(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 5, ver)
+	require.Equal(t, 6, ver)
 
 	withVer, err := st.GetNodeByName(ctx, "v2-with-ver")
 	require.NoError(t, err)
@@ -2176,7 +2178,7 @@ func TestMigration0003UpgradeFromV2(t *testing.T) {
 	defer func() { _ = st2.Close() }()
 	ver2, err := st2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 5, ver2)
+	require.Equal(t, 6, ver2)
 
 	reloaded, err := st2.GetNodeByName(ctx, "v2-with-ver")
 	require.NoError(t, err)
@@ -2242,7 +2244,7 @@ func TestMigration0004UpgradeFromV3(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 5, ver)
+	require.Equal(t, 6, ver)
 
 	existing, err := st.GetChainByID(ctx, 1)
 	require.NoError(t, err)
@@ -2325,7 +2327,7 @@ func TestMigration0005UpgradeFromV4(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 5, ver)
+	require.Equal(t, 6, ver)
 
 	existing, err := st.GetNodeByName(ctx, "v4-node")
 	require.NoError(t, err)
@@ -2388,8 +2390,8 @@ func TestMigration0005UpgradeFromV4(t *testing.T) {
 
 func (s *StoreSuite) TestApplyMigrationTransactionAtomicity() {
 	badMig := migration{
-		version: 6,
-		name:    "0006_broken.sql",
+		version: 7,
+		name:    "0007_broken.sql",
 		sql:     "CREATE TABLE tmp_atomic_rollback (id INTEGER PRIMARY KEY);\nNOT VALID SQLITE SYNTAX;",
 	}
 	s.Require().Error(s.store.applyMigration(badMig))
@@ -2399,10 +2401,10 @@ func (s *StoreSuite) TestApplyMigrationTransactionAtomicity() {
 	s.Require().NoError(s.store.db.QueryRowContext(s.ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'tmp_atomic_rollback'`).Scan(&tblCount))
 	s.Zero(tblCount)
 
-	// SchemaVersion must remain at 5.
+	// SchemaVersion must remain at 6.
 	ver, err := s.store.SchemaVersion(s.ctx)
 	s.Require().NoError(err)
-	s.Equal(5, ver)
+	s.Equal(6, ver)
 }
 
 func (s *StoreSuite) TestUsersSubscriptionsAggregatesSettingsAndLastAdmin() {

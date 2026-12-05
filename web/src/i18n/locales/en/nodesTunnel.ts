@@ -1,0 +1,46 @@
+export const nodesTunnelEn = {
+  modeReverse: 'Reverse',
+  modeDirect: 'Direct',
+  connected: 'Tunnel Connected',
+  disconnected: 'Tunnel Disconnected',
+  uptime: 'Up {{duration}}',
+  transportMtls: 'mTLS',
+  transportWss: 'WSS',
+  peerLabel: 'Reverse · {{transport}}',
+  peerDisconnected: 'Reverse tunnel · offline',
+  headerLabel: 'Tunnel',
+  modeLabel: 'Mode',
+} as const;
+
+export const nodesAddDrawerReverseEn = {
+  connectionModeAria: 'Node connection method',
+  modeReverseTab: 'One-command join (Reverse Tunnel)',
+  modeDirectTab: 'Direct connection (agent_addr)',
+  reverseIntro:
+    'The agent initiates an outbound mTLS 1.3 / yamux reverse tunnel to waygated — zero open inbound management ports and no WireGuard required.',
+  reverseDisabledTitle: 'Reverse tunnel listener is not enabled',
+  reverseDisabledBody:
+    'Set agent_tunnel_listen (e.g. "0.0.0.0:9443") and optional agent_tunnel_public_url in waygated.json, then restart waygated to enable one-command onboarding.',
+  reverseNodeNameLabel: 'Node Name (Optional)',
+  reverseNodeNameHelper: 'Leave blank to use the host name reported by the node during enrollment.',
+  reverseTtlLabel: 'Token Validity',
+  reverseTtl15m: '15 minutes',
+  reverseTtl1h: '1 hour',
+  reverseTtl6h: '6 hours',
+  reverseTtl24h: '24 hours',
+  reverseGenerateBtn: 'Generate join command',
+  reverseRegenerateBtn: 'Generate new token',
+  reverseGenerating: 'Generating…',
+  reverseCommandLabel: 'Run on the target node',
+  reverseCopyBtn: 'Copy command',
+  reverseCopiedBtn: 'Copied',
+  reverseRevokeBtn: 'Revoke token',
+  reverseExpiresIn: 'Expires in {{remaining}}',
+  reverseExpired: 'Expired',
+  reverseOneTimeNote:
+    'Single-use token (stored as SHA-256 hash only). The node generates its private key locally, submits a CSR, and appears online automatically.',
+  reverseErrorFallback: 'Failed to generate join token.',
+  reverseRevokeErrorFallback: 'Failed to revoke join token.',
+  reverseCopyError: 'Clipboard is unavailable. Select and copy the command manually.',
+  done: 'Done',
+} as const;

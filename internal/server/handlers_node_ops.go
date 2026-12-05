@@ -291,7 +291,7 @@ func (s *Server) assembleNodeDetail(ctx context.Context, node *store.Node) (Node
 	xrayStatus, latestMetrics := s.buildNodeXrayAndMetrics(ctx, node, now)
 
 	return NodeDetailDTO{
-		Node:           nodeToDTO(*node),
+		Node:           s.enrichNodeDTO(*node),
 		IPProvider:     ipProvider,
 		DNSProvider:    dnsProvider,
 		XrayStatus:     xrayStatus,

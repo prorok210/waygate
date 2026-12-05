@@ -80,10 +80,58 @@ type NotifyTestResponse struct {
 // RealityKeypairDTO is returned by POST /api/v1/nodes/reality-keygen.
 type RealityKeypairDTO = xray.RealityKeypair
 
+// NodeTunnelStatusDTO summarizes the live reverse-tunnel connection state for a reverse-mode node.
+type NodeTunnelStatusDTO struct {
+	Connected   bool       `json:"connected"`
+	Transport   string     `json:"transport,omitempty"`
+	RemoteAddr  string     `json:"remote_addr,omitempty"`
+	ConnectedAt *time.Time `json:"connected_at,omitempty"`
+	UptimeSec   int64      `json:"uptime_sec"`
+}
+
+// NodeJoinTokenDTO describes a persisted one-time enrollment token without exposing the secret.
+type NodeJoinTokenDTO struct {
+	ID         int64      `json:"id"`
+	NodeName   string     `json:"node_name"`
+	CreatedBy  string     `json:"created_by"`
+	Status     string     `json:"status"`
+	ExpiresAt  time.Time  `json:"expires_at"`
+	UsedAt     *time.Time `json:"used_at"`
+	UsedNodeID *int64     `json:"used_node_id"`
+	RevokedAt  *time.Time `json:"revoked_at"`
+	CreatedAt  time.Time  `json:"created_at"`
+}
+
+// CreateNodeJoinTokenResponse is returned (201 Created) by POST /api/v1/node-join-tokens.
+// Token and JoinCommand are returned once on creation and never retrievable afterwards.
+type CreateNodeJoinTokenResponse struct {
+	ID            int64     `json:"id"`
+	Token         string    `json:"token"`
+	NodeName      string    `json:"node_name"`
+	ServerURL     string    `json:"server_url"`
+	CASHA256      string    `json:"ca_sha256"`
+	JoinCommand   string    `json:"join_command"`
+	TunnelEnabled bool      `json:"tunnel_enabled"`
+	ExpiresAt     time.Time `json:"expires_at"`
+	CreatedAt     time.Time `json:"created_at"`
+}
+
+// ListNodeJoinTokensResponse is returned by GET /api/v1/node-join-tokens.
+type ListNodeJoinTokensResponse struct {
+	Items         []NodeJoinTokenDTO `json:"items"`
+	Total         int                `json:"total"`
+	TunnelEnabled bool               `json:"tunnel_enabled"`
+	ServerURL     string             `json:"server_url"`
+	CASHA256      string             `json:"ca_sha256"`
+}
+
 // NodeDTO represents a cluster node without any encrypted private keys.
 type NodeDTO struct {
 	ID               int64                     `json:"id"`
 	Name             string                    `json:"name"`
+	ConnectionMode   string                    `json:"connection_mode"`
+	AgentID          string                    `json:"agent_id,omitempty"`
+	Tunnel           *NodeTunnelStatusDTO      `json:"tunnel,omitempty"`
 	AgentAddr        string                    `json:"agent_addr"`
 	CoreType         string                    `json:"core_type"`
 	CoreConfigured   bool                      `json:"core_configured"`
@@ -727,50 +775,22 @@ func nodeToDTO(n store.Node) NodeDTO {
 
 // NodeToDTO maps a store.Node into its public API NodeDTO representation.
 func NodeToDTO(n store.Node) NodeDTO {
-	coreType := strings.ToLower(strings.TrimSpace(n.CoreType))
-	if coreType == "" {
-		coreType = core.CoreTypeXray
-	}
-	configMode := strings.ToLower(strings.TrimSpace(n.ConfigMode))
-	if configMode == "" {
-		configMode = core.ConfigModeManaged
-	}
-	clientTransport := n.ClientTransport
-	if clientTransport == "" {
-		clientTransport = xray.ClientTransportXHTTP
-	}
-	transitTransport := n.TransitTransport
-	if transitTransport == "" {
-		transitTransport = xray.TransitTransportXHTTP
-	}
-	lastCoreVersion := strings.TrimSpace(n.LastCoreVersion)
-	if lastCoreVersion == "" {
-		lastCoreVersion = strings.TrimSpace(n.LastXrayVersion)
-	}
-	lastXrayVersion := strings.TrimSpace(n.LastXrayVersion)
-	if lastXrayVersion == "" && coreType == core.CoreTypeXray {
-		lastXrayVersion = lastCoreVersion
-	}
-	if coreType == core.CoreTypeNone {
-		lastCoreVersion = ""
-		lastXrayVersion = ""
-	}
-
+	coreType, configMode, clientTransport, transitTransport, connMode := normalizeNodeDTODefaults(n)
+	lastCoreVersion, lastXrayVersion := resolveNodeDTOVersions(n, coreType)
 	coreConfigured := coreType != core.CoreTypeNone
-	coreRunning := coreConfigured && n.CoreRunning
-	coreConfigRaw := normalizeNodeCoreConfigDTO(n, coreType, clientTransport, transitTransport)
-	installedCores := parseInstalledCoresOrEmpty(n.InstalledCoresJSON)
 
-	return NodeDTO{
+	dto := NodeDTO{
 		ID:               n.ID,
 		Name:             n.Name,
+		ConnectionMode:   connMode,
+		AgentID:          strings.TrimSpace(n.AgentID),
 		AgentAddr:        n.AgentAddr,
 		CoreType:         coreType,
 		CoreConfigured:   coreConfigured,
-		CoreRunning:      coreRunning,
+		CoreRunning:      coreConfigured && n.CoreRunning,
 		AgentVersion:     strings.TrimSpace(n.AgentVersion),
-		InstalledCores:   installedCores,
-		CoreConfig:       coreConfigRaw,
+		InstalledCores:   parseInstalledCoresOrEmpty(n.InstalledCoresJSON),
+		CoreConfig:       normalizeNodeCoreConfigDTO(n, coreType, clientTransport, transitTransport),
 		ConfigMode:       configMode,
 		PublicIPv4:       n.PublicIPv4,
 		PublicIPv6:       n.PublicIPv6,
@@ -803,6 +823,69 @@ func NodeToDTO(n store.Node) NodeDTO {
 		CreatedAt:        n.CreatedAt,
 		UpdatedAt:        n.UpdatedAt,
 	}
+	if connMode == store.NodeConnectionModeReverse {
+		dto.Tunnel = &NodeTunnelStatusDTO{Connected: false}
+	}
+	return dto
+}
+
+func normalizeNodeDTODefaults(n store.Node) (coreType, configMode, clientTransport, transitTransport, connMode string) {
+	coreType = strings.ToLower(strings.TrimSpace(n.CoreType))
+	if coreType == "" {
+		coreType = core.CoreTypeXray
+	}
+	configMode = strings.ToLower(strings.TrimSpace(n.ConfigMode))
+	if configMode == "" {
+		configMode = core.ConfigModeManaged
+	}
+	clientTransport = n.ClientTransport
+	if clientTransport == "" {
+		clientTransport = xray.ClientTransportXHTTP
+	}
+	transitTransport = n.TransitTransport
+	if transitTransport == "" {
+		transitTransport = xray.TransitTransportXHTTP
+	}
+	connMode = strings.ToLower(strings.TrimSpace(n.ConnectionMode))
+	if connMode == "" {
+		connMode = store.NodeConnectionModeDirect
+	}
+	return coreType, configMode, clientTransport, transitTransport, connMode
+}
+
+func resolveNodeDTOVersions(n store.Node, coreType string) (lastCoreVersion, lastXrayVersion string) {
+	if coreType == core.CoreTypeNone {
+		return "", ""
+	}
+	lastCoreVersion = strings.TrimSpace(n.LastCoreVersion)
+	if lastCoreVersion == "" {
+		lastCoreVersion = strings.TrimSpace(n.LastXrayVersion)
+	}
+	lastXrayVersion = strings.TrimSpace(n.LastXrayVersion)
+	if lastXrayVersion == "" && coreType == core.CoreTypeXray {
+		lastXrayVersion = lastCoreVersion
+	}
+	return lastCoreVersion, lastXrayVersion
+}
+
+func (s *Server) enrichNodeDTO(n store.Node) NodeDTO {
+	dto := nodeToDTO(n)
+	if dto.ConnectionMode != store.NodeConnectionModeReverse {
+		return dto
+	}
+	if s != nil && s.tunnelStatus != nil {
+		if snap, ok := s.tunnelStatus.GetTunnelSession(n.ID); ok && snap.Connected {
+			connectedAt := snap.ConnectedAt.UTC()
+			dto.Tunnel = &NodeTunnelStatusDTO{
+				Connected:   true,
+				Transport:   snap.Transport,
+				RemoteAddr:  snap.RemoteAddr,
+				ConnectedAt: &connectedAt,
+				UptimeSec:   snap.UptimeSec,
+			}
+		}
+	}
+	return dto
 }
 
 func normalizeNodeCoreConfigDTO(n store.Node, coreType, clientTransport, transitTransport string) json.RawMessage {

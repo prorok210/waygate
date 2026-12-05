@@ -601,7 +601,7 @@ const (
 
 func (s *ClusterSyncer) classifyTopoNodeMatch(item renderedNodeConfig) (topoMatchKind, string) {
 	prev, hasApplied := s.getAppliedConfig(item.node.ID)
-	hasBaseline := hasApplied && prev.agentAddr == strings.TrimSpace(item.node.AgentAddr)
+	hasBaseline := hasApplied && prev.agentAddr == nodeEndpointKey(item.node)
 
 	if hasBaseline {
 		if hashMatchesItem(prev.fullHash, item) {
@@ -677,7 +677,7 @@ func (s *ClusterSyncer) reconcileHealthyTopoNodeLocked(
 
 func (s *ClusterSyncer) markNodeConverged(ctx context.Context, item renderedNodeConfig, health *proto.HealthResponse, matchedHash string) {
 	effectiveHash := firstNonEmpty(matchedHash, item.hash)
-	s.recordAppliedConfigWithChains(item.node.ID, item.node.AgentAddr, effectiveHash, item.structuralHash, item.chainRoutingSig, item.nodeStructSig)
+	s.recordAppliedConfigWithChains(item.node.ID, nodeEndpointKey(item.node), effectiveHash, item.structuralHash, item.chainRoutingSig, item.nodeStructSig)
 	now := s.now().UTC()
 	ver := firstNonEmpty(healthCoreVersion(health), item.node.LastCoreVersion, item.node.LastXrayVersion)
 	_ = s.store.UpdateNodeRuntimeStatus(ctx, item.node.ID, now, ver, effectiveHash)
@@ -830,7 +830,7 @@ func (s *ClusterSyncer) SyncUsersLive(ctx context.Context) error {
 }
 
 func (s *ClusterSyncer) maybeApplyDriftedConfigOnRestartLocked(ctx context.Context, node store.Node) (bool, string, error) {
-	if !node.Enabled || !s.hasAppliedBaseline(node.ID, node.AgentAddr) {
+	if !node.Enabled || !s.hasAppliedBaseline(node.ID, nodeEndpointKey(node)) {
 		return false, "", nil
 	}
 	loaded, err := s.loadClusterState(ctx, false, 0)
@@ -848,7 +848,7 @@ func (s *ClusterSyncer) maybeApplyDriftedConfigOnRestartLocked(ctx context.Conte
 
 func (s *ClusterSyncer) nodeHasStructuralDrift(node store.Node, desiredChainRoutingSig, desiredNodeStructSig string) bool {
 	prev, ok := s.getAppliedConfig(node.ID)
-	if !ok || prev.agentAddr != strings.TrimSpace(node.AgentAddr) {
+	if !ok || prev.agentAddr != nodeEndpointKey(node) {
 		return false
 	}
 	if prev.chainRoutingSig != desiredChainRoutingSig {
@@ -859,7 +859,7 @@ func (s *ClusterSyncer) nodeHasStructuralDrift(node store.Node, desiredChainRout
 
 func (s *ClusterSyncer) nodeNeedsFullConfigForRouting(node store.Node, desiredChainRoutingSig, desiredNodeStructSig string) bool {
 	prev, ok := s.getAppliedConfig(node.ID)
-	hasBaseline := ok && prev.agentAddr == strings.TrimSpace(node.AgentAddr)
+	hasBaseline := ok && prev.agentAddr == nodeEndpointKey(node)
 
 	if !hasBaseline {
 		return desiredChainRoutingSig != ""
@@ -1075,7 +1075,7 @@ func (s *ClusterSyncer) reconcileNodeDriftLocked(ctx context.Context, loaded *lo
 	// client lists drifted since the last known disk hash), reconcile live users via gRPC
 	// and persist the updated config on disk with NoRestart: true so user CRUD and
 	// quota transitions never trigger disruptive restarts.
-	if !coreDown && hashDrifted && item.caps.SupportsLiveUserSync && s.isUserOnlyDrift(item.node.ID, item.node.AgentAddr, healthHash, item.structuralHash) {
+	if !coreDown && hashDrifted && item.caps.SupportsLiveUserSync && s.isUserOnlyDrift(item.node.ID, nodeEndpointKey(item.node), healthHash, item.structuralHash) {
 		if err := s.pushNodeUsersLiveLocked(ctx, loaded, item.node, false); err != nil {
 			return err
 		}
@@ -1791,7 +1791,7 @@ func (s *ClusterSyncer) pushItemWithClient(ctx context.Context, client AgentClie
 		}
 	}
 
-	s.recordAppliedConfigWithChains(item.node.ID, item.node.AgentAddr, expectedHash, item.structuralHash, item.chainRoutingSig, item.nodeStructSig)
+	s.recordAppliedConfigWithChains(item.node.ID, nodeEndpointKey(item.node), expectedHash, item.structuralHash, item.chainRoutingSig, item.nodeStructSig)
 
 	warnErr := sanitizeSyncText(respErr)
 	if err := s.store.UpdateNodeStatus(ctx, item.node.ID, now, ver, expectedHash, warnErr); err != nil {

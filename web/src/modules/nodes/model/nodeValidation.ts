@@ -305,9 +305,11 @@ export {
   findBlockingChainsForNode,
   getMTLSCertBadgeSpec,
   getNodeAgentStatus,
+  getNodeAttentionMessage,
   getNodeCoreStatus,
   getNodeHealthDisplay,
   isNodeCoreConfigured,
+  isReverseTunnelNode,
   nodeNeedsAttention,
   resolveActiveCoreVersion,
 } from './nodeStatus';

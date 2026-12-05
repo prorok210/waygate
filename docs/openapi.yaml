@@ -546,6 +546,96 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /api/v1/node-join-tokens:
+    get:
+      tags: [Nodes]
+      operationId: listNodeJoinTokens
+      summary: List one-time node reverse-tunnel enrollment tokens and tunnel listener metadata
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Join token metadata list and tunnel configuration status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListNodeJoinTokensResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [Nodes]
+      operationId: createNodeJoinToken
+      summary: Generate a short-lived one-time join token for reverse-tunnel node onboarding
+      description: |
+        Generates a single-use enrollment token (persisted only as SHA-256 hash) and returns the
+        ready-to-run `waygate-agent join` command including the control-plane CA SHA-256 fingerprint.
+        The plaintext token is returned once and cannot be retrieved again.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateNodeJoinTokenRequest"
+      responses:
+        "201":
+          description: Join token created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateNodeJoinTokenResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/node-join-tokens/{id}:
+    delete:
+      tags: [Nodes]
+      operationId: revokeNodeJoinToken
+      summary: Revoke an unused node join token
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Numeric join token ID.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        "200":
+          description: Join token revoked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OKResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/v1/nodes/probe-agent:
     post:
       tags: [Nodes]
@@ -4132,6 +4222,139 @@ components:
           description: 16-character (8-byte) hex REALITY short ID.
           example: 0123456789abcdef
 
+    NodeConnectionMode:
+      type: string
+      enum: [direct, reverse]
+      description: Transport mode between `waygated` and `waygate-agent` (`direct` inbound mTLS to `agent_addr`, or `reverse` outbound yamux tunnel from agent).
+      example: reverse
+
+    NodeTunnelStatusDTO:
+      type: object
+      required: [connected, uptime_sec]
+      properties:
+        connected:
+          type: boolean
+          description: Whether the reverse-tunnel yamux session is currently active.
+          example: true
+        transport:
+          type: string
+          enum: [mtls, wss]
+          description: Active outer tunnel transport (`mtls` direct TLS 1.3 or `wss` WebSocket with inner mTLS 1.3).
+          example: mtls
+        remote_addr:
+          type: string
+          description: Source IP address of the connected agent peer.
+          example: 198.51.100.25
+        connected_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: UTC timestamp when the current tunnel session connected.
+        uptime_sec:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Active session uptime in seconds (0 when disconnected).
+          example: 3600
+
+    NodeJoinTokenDTO:
+      type: object
+      required: [id, node_name, created_by, status, expires_at, used_at, used_node_id, revoked_at, created_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        node_name:
+          type: string
+          example: eu-edge-01
+        created_by:
+          type: string
+          example: admin
+        status:
+          type: string
+          enum: [active, used, revoked, expired]
+        expires_at:
+          type: string
+          format: date-time
+        used_at:
+          type: string
+          format: date-time
+          nullable: true
+        used_node_id:
+          type: integer
+          format: int64
+          nullable: true
+        revoked_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+
+    CreateNodeJoinTokenRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        node_name:
+          type: string
+          maxLength: 128
+          description: Optional fixed node name assigned during enrollment.
+          example: eu-edge-01
+        ttl_minutes:
+          type: integer
+          minimum: 1
+          maximum: 1440
+          default: 15
+          description: Token validity period in minutes (default 15, max 1440).
+
+    CreateNodeJoinTokenResponse:
+      type: object
+      required: [id, token, node_name, server_url, ca_sha256, join_command, tunnel_enabled, expires_at, created_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        token:
+          type: string
+          description: Plaintext single-use join token (shown once on creation).
+        node_name:
+          type: string
+        server_url:
+          type: string
+          example: tls://tunnel.example.com:9443
+        ca_sha256:
+          type: string
+          description: Lowercase 64-character hex SHA-256 fingerprint of the internal CA certificate.
+        join_command:
+          type: string
+          description: Ready-to-run `waygate-agent join` CLI command.
+        tunnel_enabled:
+          type: boolean
+        expires_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+
+    ListNodeJoinTokensResponse:
+      type: object
+      required: [items, total, tunnel_enabled, server_url, ca_sha256]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/NodeJoinTokenDTO"
+        total:
+          type: integer
+        tunnel_enabled:
+          type: boolean
+        server_url:
+          type: string
+        ca_sha256:
+          type: string
+
     NodeDTO:
       type: object
       required:
@@ -4175,6 +4398,14 @@ components:
         name:
           type: string
           example: exit-1
+        connection_mode:
+          $ref: "#/components/schemas/NodeConnectionMode"
+        agent_id:
+          type: string
+          description: Immutable client certificate identity bound to reverse-tunnel nodes.
+          example: agent-0123456789abcdef01234567
+        tunnel:
+          $ref: "#/components/schemas/NodeTunnelStatusDTO"
         agent_addr:
           type: string
           description: Canonical `host:port` without scheme — literal IPv4/IPv6 (loopback, RFC 1918, ULA, CGNAT, or public; excluding wildcards, link-local, multicast, and zoned IPs) or RFC 1123 DNS hostname verified against the agent mTLS certificate SAN.
@@ -4337,13 +4568,15 @@ components:
     CreateNodeRequest:
       type: object
       additionalProperties: false
-      required: [name, agent_addr]
+      required: [name]
       properties:
         name:
           type: string
           minLength: 1
           maxLength: 128
           example: exit-1
+        connection_mode:
+          $ref: "#/components/schemas/NodeConnectionMode"
         agent_addr:
           type: string
           description: Canonical `host:port` without scheme — literal IPv4/IPv6 (loopback, RFC 1918, ULA, CGNAT, or public) or RFC 1123 DNS hostname verified against the agent mTLS certificate SAN.
@@ -4470,6 +4703,8 @@ components:
           type: string
           minLength: 1
           maxLength: 128
+        connection_mode:
+          $ref: "#/components/schemas/NodeConnectionMode"
         agent_addr:
           type: string
           description: Canonical `host:port` without scheme — literal IPv4/IPv6 or RFC 1123 DNS hostname verified against the agent mTLS certificate SAN.
