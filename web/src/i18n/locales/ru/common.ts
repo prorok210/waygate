@@ -108,6 +108,7 @@ export const commonRu = {
     peak: 'Пик',
     vsAvg: 'к сред.',
     vsPrefix: 'к',
+    noSample: 'Нет данных',
     timestampUtc: 'Время (UTC)',
     telemetryError: 'ОШИБКА ТЕЛЕМЕТРИИ',
     retry: 'Повторить',

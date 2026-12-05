@@ -3,8 +3,13 @@ import {
   formatBitsPerSec,
   formatBps,
   formatBytes,
+  formatBytesAxisTick,
   formatBytesGiB,
+  formatBytesParts,
   formatRelativeTime,
+  formatSignedUnitDelta,
+  formatThroughputAxisTick,
+  formatThroughputBitsPerSec,
   formatUptime,
   formatUtcTime,
   formatUtcTimestamp,
@@ -40,6 +45,33 @@ describe('common/format', () => {
 
     expect(formatBps(0)).toBe('0 Kbps');
     expect(formatBps(250_000)).toBe('2.0 Mbps');
+
+    expect(formatThroughputBitsPerSec(0)).toBe('0 bps');
+    expect(formatThroughputBitsPerSec(750)).toBe('750 bps');
+    expect(formatThroughputBitsPerSec(320_000)).toBe('320.0 Kbps');
+    expect(formatThroughputBitsPerSec(148_200_000)).toBe('148.2 Mbps');
+    expect(formatThroughputBitsPerSec(1_500_000_000)).toBe('1.50 Gbps');
+
+    expect(formatThroughputAxisTick(0, 1_000_000)).toBe('0');
+    expect(formatThroughputAxisTick(500_000, 1_000_000)).toBe('0.5 Mbps');
+    expect(formatThroughputAxisTick(500_000, 800_000)).toBe('500 Kbps');
+    expect(formatThroughputAxisTick(800_000_000, 1_600_000_000)).toBe('0.80 Gbps');
+    expect(formatThroughputAxisTick(1_600_000_000, 1_600_000_000)).toBe('1.60 Gbps');
+
+    expect(formatBytesParts(512)).toEqual({ value: '512', unit: 'B', formatted: '512 B' });
+    expect(formatBytesParts(512 * 1024 ** 2)).toEqual({ value: '512', unit: 'MiB', formatted: '512 MiB' });
+    expect(formatBytesParts(2 * 1024 ** 3)).toEqual({ value: '2.0', unit: 'GiB', formatted: '2.0 GiB' });
+
+    expect(formatBytesAxisTick(0, 4 * 1024 ** 3)).toBe('0');
+    expect(formatBytesAxisTick(2 * 1024 ** 3, 4 * 1024 ** 3)).toBe('2.0 GiB');
+    expect(formatBytesAxisTick(4 * 1024 ** 3, 4 * 1024 ** 3)).toBe('4.0 GiB');
+    expect(formatBytesAxisTick(512 * 1024 ** 2, 2 * 1024 ** 3)).toBe('0.5 GiB');
+    expect(formatBytesAxisTick(512 * 1024 ** 2, 768 * 1024 ** 2)).toBe('512 MiB');
+
+    expect(formatSignedUnitDelta(32_200_000, formatThroughputBitsPerSec)).toBe('+32.2 Mbps');
+    expect(formatSignedUnitDelta(-14_800_000, formatThroughputBitsPerSec)).toBe('-14.8 Mbps');
+    expect(formatSignedUnitDelta(-0.0001, (v) => `${v.toFixed(1)}%`)).toBe('0.0%');
+    expect(formatSignedUnitDelta(0, formatThroughputBitsPerSec)).toBe('0 bps');
 
     expect(formatUptime(-1)).toBe('—');
     expect(formatUptime(180)).toBe('3m');

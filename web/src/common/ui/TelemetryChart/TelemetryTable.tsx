@@ -1,4 +1,6 @@
 import { cn } from '@/common/cn';
+import { classifySignedDelta } from '@/common/format';
+import { finiteOrNull } from '@/common/numbers';
 import { formatChartTooltipTimestamp } from './telemetryMath';
 import type { TelemetryRange, TelemetrySeriesPoint } from './telemetryMath';
 
@@ -12,6 +14,8 @@ export interface TelemetryTableProps {
   timestampLabel?: string;
   vsPrefix?: string;
   formatValue: (value: number) => string;
+  formatTotal?: (total: number) => string;
+  formatDelta: (delta: number) => string;
 }
 
 export function TelemetryTable({
@@ -24,6 +28,8 @@ export function TelemetryTable({
   timestampLabel = 'Timestamp (UTC)',
   vsPrefix = 'vs',
   formatValue,
+  formatTotal,
+  formatDelta,
 }: TelemetryTableProps) {
   return (
     <div
@@ -51,11 +57,13 @@ export function TelemetryTable({
         </thead>
         <tbody>
           {points.map((pt, idx) => {
-            const primaryFinite = Number.isFinite(pt.primary);
-            const secondaryFinite =
-              pt.secondary !== null && pt.secondary !== undefined && Number.isFinite(pt.secondary);
+            const primaryVal = finiteOrNull(pt.primary);
+            const secondaryVal = finiteOrNull(pt.secondary);
+            const rawTotal = finiteOrNull(pt.total);
+            const totalVal = rawTotal !== null && rawTotal > 0 ? rawTotal : null;
             const delta =
-              primaryFinite && averageValue > 0 ? ((pt.primary - averageValue) / averageValue) * 100 : null;
+              primaryVal !== null && Number.isFinite(averageValue) ? primaryVal - averageValue : null;
+            const deltaSummary = classifySignedDelta(delta, formatDelta);
 
             return (
               <tr key={`${pt.ts}-${idx}`} className="border-t border-line-divider">
@@ -63,20 +71,35 @@ export function TelemetryTable({
                   {formatChartTooltipTimestamp(pt.ts, range)}
                 </td>
                 <td className="type-mono-sm px-3 py-2 text-right text-fg">
-                  {primaryFinite ? formatValue(pt.primary) : '—'}
+                  {primaryVal !== null ? (
+                    totalVal !== null && formatTotal ? (
+                      <>
+                        {formatValue(primaryVal)}{' '}
+                        <span className="text-fg-secondary">/ {formatTotal(totalVal)}</span>
+                      </>
+                    ) : (
+                      formatValue(primaryVal)
+                    )
+                  ) : (
+                    '—'
+                  )}
                 </td>
                 {secondaryLabel ? (
                   <td className="type-mono-sm px-3 py-2 text-right text-series-teal">
-                    {secondaryFinite ? formatValue(pt.secondary!) : '—'}
+                    {secondaryVal !== null ? formatValue(secondaryVal) : '—'}
                   </td>
                 ) : null}
                 <td
                   className={cn(
                     'type-mono-sm px-3 py-2 text-right',
-                    delta === null ? 'text-fg-muted' : delta >= 0 ? 'text-ok' : 'text-crit',
+                    deltaSummary === null
+                      ? 'text-fg-muted'
+                      : deltaSummary.direction === 'down'
+                        ? 'text-crit'
+                        : 'text-ok',
                   )}
                 >
-                  {delta === null ? '—' : `${delta >= 0 ? '+' : ''}${delta.toFixed(1)}%`}
+                  {deltaSummary?.text ?? '—'}
                 </td>
               </tr>
             );

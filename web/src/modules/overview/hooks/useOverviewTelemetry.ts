@@ -39,10 +39,10 @@ export function useOverviewTelemetry(nodes: readonly NodeDTO[]) {
           series.push(query.data.points);
         }
       }
-      return aggregateClusterTimeseries(series);
+      return aggregateClusterTimeseries(series, range);
     }
     return timeseriesQueries[0]?.data?.points ?? [];
-  }, [effectiveTarget, timeseriesQueries]);
+  }, [effectiveTarget, range, timeseriesQueries]);
 
   const hasQueries = timeseriesQueries.length > 0;
   const anyPending = timeseriesQueries.some((q) => q.isPending);
@@ -71,20 +71,20 @@ export function useOverviewTelemetry(nodes: readonly NodeDTO[]) {
     if (activeMetric === 'cpu') {
       return {
         primary: t('overview.telemetryPrimaryCpu'),
-        secondary: chartSeries.hasSecondary ? t('overview.telemetrySecondaryRam') : null,
+        secondary: null,
       };
     }
     if (activeMetric === 'ram') {
       return {
         primary: t('overview.telemetryPrimaryRam'),
-        secondary: t('overview.telemetrySecondaryDisk'),
+        secondary: null,
       };
     }
     return {
       primary: t('overview.telemetryPrimaryUsers'),
       secondary: null,
     };
-  }, [activeMetric, chartSeries.hasSecondary, t]);
+  }, [activeMetric, t]);
 
   const chartTabs = useMemo(
     () => [

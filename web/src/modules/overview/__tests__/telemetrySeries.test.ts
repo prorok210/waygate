@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { MetricPointDTO } from '@/api/types';
-import { aggregateClusterTimeseries, extractOverviewTelemetrySeries } from '../index';
+import {
+  aggregateClusterTimeseries,
+  extractOverviewTelemetrySeries,
+  formatOverviewMetricValue,
+} from '../index';
 
 function makePoint(overrides: Partial<MetricPointDTO> = {}): MetricPointDTO {
   return {
@@ -124,12 +128,63 @@ describe('aggregateClusterTimeseries', () => {
       xray_up_ratio: 1,
     });
 
-    // Verify downstream extraction computes cluster Mbps and cluster RAM % accurately
+    // Verify downstream extraction outputs auto-scaled bps for throughput, real bytes + capacity for RAM, and pure % for CPU
     const throughput = extractOverviewTelemetrySeries(aggregated, 'throughput');
-    expect(throughput.points[1]).toEqual({ ts: 1733073000, primary: 400, secondary: 200 });
+    expect(throughput.unit).toBe('bps');
+    expect(throughput.points[1]).toEqual({
+      ts: 1733073000,
+      primary: 400_000_000,
+      secondary: 200_000_000,
+    });
 
     const ram = extractOverviewTelemetrySeries(aggregated, 'ram');
-    expect(ram.points[1]).toEqual({ ts: 1733073000, primary: 50, secondary: 40 });
+    expect(ram.unit).toBe('bytes');
+    expect(ram.hasSecondary).toBe(false);
+    expect(ram.points[1]).toEqual({
+      ts: 1733073000,
+      primary: 4_000_000_000,
+      secondary: null,
+      total: 8_000_000_000,
+    });
+
+    const cpu = extractOverviewTelemetrySeries(aggregated, 'cpu');
+    expect(cpu.unit).toBe('%');
+    expect(cpu.hasSecondary).toBe(false);
+    expect(cpu.points[1]).toEqual({ ts: 1733073000, primary: 30, secondary: null });
+  });
+
+  it('merges staggered per-node timestamps into aligned range buckets without double-counting intra-bucket samples', () => {
+    const node1: MetricPointDTO[] = [
+      makePoint({ ts: 1733072408, net_rx_bps: 10_000_000, mem_used_bytes: 1_000_000_000, active_users: 5 }),
+      makePoint({ ts: 1733072442, net_rx_bps: 20_000_000, mem_used_bytes: 2_000_000_000, active_users: 7 }),
+    ];
+    const node2: MetricPointDTO[] = [
+      makePoint({ ts: 1733072451, net_rx_bps: 5_000_000, mem_used_bytes: 1_000_000_000, active_users: 3 }),
+    ];
+
+    const merged = aggregateClusterTimeseries([node1, node2], '1h');
+    expect(merged).toHaveLength(1);
+    expect(merged[0]!.ts).toBe(1733072400);
+    expect(merged[0]!.net_rx_bps).toBe(20_000_000);
+    expect(merged[0]!.mem_used_bytes).toBe(2_500_000_000);
+    expect(merged[0]!.active_users).toBe(10);
+
+    const merged6h = aggregateClusterTimeseries(
+      [[makePoint({ ts: 1733072410 })], [makePoint({ ts: 1733072680 })]],
+      '6h',
+    );
+    expect(merged6h).toHaveLength(1);
+    expect(merged6h[0]!.ts).toBe(1733072400);
+  });
+
+  it('formats overview metrics in real units (Kbps/Mbps/Gbps, MiB/GiB, %, users)', () => {
+    expect(formatOverviewMetricValue(400_000, 'throughput')).toBe('400.0 Kbps');
+    expect(formatOverviewMetricValue(148_200_000, 'throughput')).toBe('148.2 Mbps');
+    expect(formatOverviewMetricValue(1_500_000_000, 'throughput')).toBe('1.50 Gbps');
+    expect(formatOverviewMetricValue(512 * 1024 ** 2, 'ram')).toBe('512 MiB');
+    expect(formatOverviewMetricValue(2.5 * 1024 ** 3, 'ram')).toBe('2.5 GiB');
+    expect(formatOverviewMetricValue(28.4, 'cpu')).toBe('28.4%');
+    expect(formatOverviewMetricValue(14, 'users', 'польз.')).toBe('14 польз.');
   });
 
   it('skips non-finite timestamps and clamps negative/NaN fields safely', () => {

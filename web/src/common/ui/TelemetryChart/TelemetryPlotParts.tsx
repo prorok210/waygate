@@ -1,50 +1,47 @@
 import { cn } from '@/common/cn';
+import { classifySignedDelta } from '@/common/format';
 import { formatChartAxisTimestamp, formatChartTooltipTimestamp } from './telemetryMath';
-import type { TelemetryRange, TelemetrySeriesPoint } from './telemetryMath';
-
-export interface TelemetryChartDatum {
-  index: number;
-  ts: number;
-  primary: number | null;
-  secondary: number | null;
-}
+import type { TelemetryRange } from './telemetryMath';
 
 export interface ActiveTelemetryPoint {
-  index: number;
   ts: number;
-  val: number;
+  val: number | null;
   secVal: number | null;
-  deltaPct: number;
+  total: number | null;
+  delta: number | null;
   isPeak: boolean;
+  inGap: boolean;
 }
 
 export interface ObsidianReadoutCardProps {
-  ts: number;
-  val: number;
-  secVal: number | null;
-  deltaPct: number;
-  isPeak: boolean;
+  point: ActiveTelemetryPoint;
   range: TelemetryRange;
   peakLabel: string;
   vsAvgLabel: string;
+  noSampleLabel: string;
   effectiveShowSecondary: boolean;
   valueFormatter: (val: number) => string;
+  totalFormatter: (total: number) => string;
+  deltaFormatter: (delta: number) => string;
   className?: string;
 }
 
 export function ObsidianReadoutCard({
-  ts,
-  val,
-  secVal,
-  deltaPct,
-  isPeak,
+  point,
   range,
   peakLabel,
   vsAvgLabel,
+  noSampleLabel,
   effectiveShowSecondary,
   valueFormatter,
+  totalFormatter,
+  deltaFormatter,
   className,
 }: ObsidianReadoutCardProps) {
+  const { ts, val, secVal, total, delta, isPeak, inGap } = point;
+  const showGap = inGap || (val === null && (!effectiveShowSecondary || secVal === null));
+  const deltaSummary = classifySignedDelta(delta, deltaFormatter);
+
   return (
     <div
       data-testid="telemetry-chart-tooltip"
@@ -54,25 +51,40 @@ export function ObsidianReadoutCard({
         className,
       )}
     >
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <span className="type-mono-sm text-fg-secondary">
           {formatChartTooltipTimestamp(ts, range)}
-          {isPeak ? ` · ${peakLabel}` : ''}
+          {!showGap && isPeak ? ` · ${peakLabel}` : ''}
         </span>
-        <span className="type-mono-sm font-semibold text-fg">{valueFormatter(val)}</span>
-        {effectiveShowSecondary && secVal !== null ? (
-          <span className="type-mono-sm text-series-teal">/ {valueFormatter(secVal)}</span>
-        ) : null}
-      </div>
-      <span
-        className={cn(
-          'type-mono-sm rounded-full border px-2 py-0.5',
-          deltaPct >= 0 ? 'border-ok/35 bg-ok-tint text-ok' : 'border-crit/35 bg-crit-tint text-crit',
+        {showGap ? (
+          <span className="type-mono-sm text-fg-muted">{noSampleLabel}</span>
+        ) : (
+          <>
+            {val !== null ? (
+              <span className="type-mono-sm font-semibold text-fg">{valueFormatter(val)}</span>
+            ) : null}
+            {total !== null && Number.isFinite(total) && total > 0 ? (
+              <span className="type-mono-sm text-fg-secondary">/ {totalFormatter(total)}</span>
+            ) : null}
+            {effectiveShowSecondary && secVal !== null ? (
+              <span className="type-mono-sm text-series-teal">/ {valueFormatter(secVal)}</span>
+            ) : null}
+          </>
         )}
-      >
-        {deltaPct >= 0 ? '↑ +' : '↓ '}
-        {deltaPct.toFixed(1)}% {vsAvgLabel}
-      </span>
+      </div>
+      {!showGap && deltaSummary !== null ? (
+        <span
+          className={cn(
+            'type-mono-sm rounded-full border px-2 py-0.5',
+            deltaSummary.direction === 'down'
+              ? 'border-crit/35 bg-crit-tint text-crit'
+              : 'border-ok/35 bg-ok-tint text-ok',
+          )}
+        >
+          {deltaSummary.direction === 'up' ? '↑ ' : deltaSummary.direction === 'down' ? '↓ ' : ''}
+          {deltaSummary.text} {vsAvgLabel}
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -87,25 +99,22 @@ export function XAxisTick({
   x = 0,
   y = 0,
   payload,
-  points,
-  xTickIndices,
+  xAxisTicks,
   range,
 }: SvgTickProps & {
-  points: readonly TelemetrySeriesPoint[];
-  xTickIndices: readonly number[];
+  xAxisTicks: readonly number[];
   range: TelemetryRange;
 }) {
-  const idx = Number(payload?.value ?? 0);
-  const pos = xTickIndices.indexOf(idx);
+  const ts = Number(payload?.value ?? 0);
+  const pos = xAxisTicks.indexOf(ts);
   const anchor =
-    xTickIndices.length <= 1
+    xAxisTicks.length <= 1
       ? 'middle'
       : pos === 0
         ? 'start'
-        : pos === xTickIndices.length - 1
+        : pos === xAxisTicks.length - 1
           ? 'end'
           : 'middle';
-  const ts = points[idx]?.ts ?? 0;
   return (
     <text
       data-testid="telemetry-chart-xtick"

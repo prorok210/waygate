@@ -7,43 +7,147 @@ export interface FormattedBitsPerSec {
   formatted: string;
 }
 
+const THROUGHPUT_TIERS: readonly {
+  unit: 'bps' | 'Kbps' | 'Mbps' | 'Gbps';
+  divisor: number;
+  nextMin: number;
+  decimals: number;
+}[] = [
+  { unit: 'bps', divisor: 1, nextMin: 1_000, decimals: 0 },
+  { unit: 'Kbps', divisor: 1_000, nextMin: 1_000_000, decimals: 1 },
+  { unit: 'Mbps', divisor: 1_000_000, nextMin: 1_000_000_000, decimals: 1 },
+  { unit: 'Gbps', divisor: 1_000_000_000, nextMin: Number.POSITIVE_INFINITY, decimals: 2 },
+];
+
+function selectThroughputTier(bpsRef: number) {
+  return (
+    THROUGHPUT_TIERS.find((tier) => bpsRef < tier.nextMin) ?? THROUGHPUT_TIERS[THROUGHPUT_TIERS.length - 1]!
+  );
+}
+
 export function formatBitsPerSec(bps: number): FormattedBitsPerSec {
   if (!Number.isFinite(bps) || bps <= 0) {
     return { value: '0.0', unit: 'Mbps', numericMbps: 0, formatted: '0.0 Mbps' };
   }
 
   const numericMbps = bps / 1_000_000;
+  const tier = selectThroughputTier(bps);
+  const val = tier.decimals === 0 ? `${Math.round(bps)}` : (bps / tier.divisor).toFixed(tier.decimals);
+  return { value: val, unit: tier.unit, numericMbps, formatted: `${val} ${tier.unit}` };
+}
 
-  if (bps < 1_000) {
-    const val = `${Math.round(bps)}`;
-    return { value: val, unit: 'bps', numericMbps, formatted: `${val} bps` };
+export function formatThroughputBitsPerSec(bps: number): string {
+  if (!Number.isFinite(bps) || bps <= 0) {
+    return '0 bps';
   }
+  return formatBitsPerSec(bps).formatted;
+}
 
-  if (bps < 1_000_000) {
-    const val = (bps / 1_000).toFixed(1);
-    return { value: val, unit: 'Kbps', numericMbps, formatted: `${val} Kbps` };
+export function formatThroughputAxisTick(bps: number, scaleMaxBps?: number): string {
+  if (!Number.isFinite(bps) || bps <= 0) {
+    return '0';
   }
-
-  if (bps < 1_000_000_000) {
-    const val = (bps / 1_000_000).toFixed(1);
-    return { value: val, unit: 'Mbps', numericMbps, formatted: `${val} Mbps` };
+  const ref =
+    scaleMaxBps !== undefined && Number.isFinite(scaleMaxBps) && scaleMaxBps > 0 ? scaleMaxBps : bps;
+  const tier = selectThroughputTier(ref);
+  if (tier.decimals === 0) {
+    return `${Math.round(bps)} bps`;
   }
+  const val = bps / tier.divisor;
+  return `${val >= 100 ? Math.round(val) : val.toFixed(tier.decimals)} ${tier.unit}`;
+}
 
-  const val = (bps / 1_000_000_000).toFixed(2);
-  return { value: val, unit: 'Gbps', numericMbps, formatted: `${val} Gbps` };
+export interface FormattedBytesParts {
+  value: string;
+  unit: 'B' | 'KiB' | 'MiB' | 'GiB' | 'TiB';
+  formatted: string;
+}
+
+const BYTES_TIERS: readonly {
+  unit: FormattedBytesParts['unit'];
+  base: number;
+  nextMin: number;
+}[] = [
+  { unit: 'B', base: 1, nextMin: 1024 },
+  { unit: 'KiB', base: 1024, nextMin: 1024 ** 2 },
+  { unit: 'MiB', base: 1024 ** 2, nextMin: 1024 ** 3 },
+  { unit: 'GiB', base: 1024 ** 3, nextMin: 1024 ** 4 },
+  { unit: 'TiB', base: 1024 ** 4, nextMin: Number.POSITIVE_INFINITY },
+];
+
+function selectBinaryBytesTier(bytesRef: number) {
+  return BYTES_TIERS.find((tier) => bytesRef < tier.nextMin) ?? BYTES_TIERS[BYTES_TIERS.length - 1]!;
+}
+
+function formatScaledBinaryValue(bytes: number, tier: (typeof BYTES_TIERS)[number]): string {
+  if (tier.base === 1) {
+    return `${Math.round(bytes)}`;
+  }
+  const val = bytes / tier.base;
+  return val >= 100 ? `${Math.round(val)}` : val.toFixed(1);
+}
+
+export function formatBytesParts(bytes: number): FormattedBytesParts {
+  if (!Number.isFinite(bytes) || bytes < 0) {
+    return { value: '0', unit: 'B', formatted: '0 B' };
+  }
+  const tier = selectBinaryBytesTier(bytes);
+  const value = formatScaledBinaryValue(bytes, tier);
+  return { value, unit: tier.unit, formatted: `${value} ${tier.unit}` };
 }
 
 export function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
-  if (bytes < 1024) return `${Math.round(bytes)} B`;
-  const units = ['KiB', 'MiB', 'GiB', 'TiB'];
-  let val = bytes / 1024;
-  let unitIdx = 0;
-  while (val >= 1024 && unitIdx < units.length - 1) {
-    val /= 1024;
-    unitIdx += 1;
+  return formatBytesParts(bytes).formatted;
+}
+
+export function formatBytesAxisTick(bytes: number, scaleMaxBytes?: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) {
+    return '0';
   }
-  return `${val.toFixed(val >= 100 ? 0 : 1)} ${units[unitIdx]}`;
+  const ref =
+    scaleMaxBytes !== undefined && Number.isFinite(scaleMaxBytes) && scaleMaxBytes > 0
+      ? scaleMaxBytes
+      : bytes;
+  const tier = selectBinaryBytesTier(ref);
+  return `${formatScaledBinaryValue(bytes, tier)} ${tier.unit}`;
+}
+
+export function formatPercentAxisTick(value: number): string {
+  return !Number.isFinite(value) || value === 0 ? '0' : `${Math.round(value)}%`;
+}
+
+export interface SignedDeltaSummary {
+  text: string;
+  direction: 'up' | 'down' | 'flat';
+}
+
+export function formatSignedUnitDelta(delta: number, formatMagnitude: (absValue: number) => string): string {
+  if (!Number.isFinite(delta)) {
+    return '—';
+  }
+  const absFormatted = formatMagnitude(Math.abs(delta));
+  const zeroFormatted = formatMagnitude(0);
+  if (delta === 0 || absFormatted === zeroFormatted) {
+    return zeroFormatted;
+  }
+  return delta > 0 ? `+${absFormatted}` : `-${absFormatted}`;
+}
+
+export function classifySignedDelta(
+  delta: number | null | undefined,
+  deltaFormatter: (delta: number) => string,
+): SignedDeltaSummary | null {
+  if (delta === null || delta === undefined || !Number.isFinite(delta)) {
+    return null;
+  }
+  const text = deltaFormatter(delta);
+  if (delta > 0 && text.startsWith('+')) {
+    return { text, direction: 'up' };
+  }
+  if (delta < 0 && text.startsWith('-')) {
+    return { text, direction: 'down' };
+  }
+  return { text, direction: 'flat' };
 }
 
 export function formatBytesGiB(

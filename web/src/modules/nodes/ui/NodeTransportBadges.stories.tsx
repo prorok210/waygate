@@ -2,6 +2,20 @@ import preview from '../../../../.storybook/preview';
 import { MOCK_NODES } from '@/app/mocks/fixtures';
 import { NodeTransportBadges } from './NodeTransportBadges';
 
+const xrayExtendedRawNode = {
+  ...MOCK_NODES[0]!,
+  name: 'edge-ws-05',
+  client_transport: 'ws',
+  transit_transport: 'xhttp',
+  config_mode: 'raw',
+} as const;
+
+const haproxyRawNode = {
+  ...MOCK_NODES[1]!,
+  name: 'relay-raw-06',
+  config_mode: 'raw',
+} as const;
+
 const meta = preview.meta({
   title: 'Nodes/NodeTransportBadges',
   component: NodeTransportBadges,
@@ -28,15 +42,47 @@ export const VisionTemplateOverride = meta.story({
   },
 });
 
+export const XrayExtendedRawOverride = meta.story({
+  args: {
+    node: xrayExtendedRawNode,
+  },
+});
+
+export const HaproxyRawOverride = meta.story({
+  args: {
+    node: haproxyRawNode,
+  },
+});
+
+export const AgentOnlyUnconfigured = meta.story({
+  args: {
+    node: MOCK_NODES[3]!,
+  },
+});
+
+const allTransportSamples = [...MOCK_NODES, xrayExtendedRawNode, haproxyRawNode];
+
+const renderAllVariants = () => (
+  <div className="flex flex-col gap-4">
+    {allTransportSamples.map((node) => (
+      <div
+        key={node.name}
+        className="flex items-start gap-4 rounded-md border border-line-divider bg-elevated px-3 py-2.5"
+      >
+        <span className="type-mono-sm w-32 shrink-0 pt-0.5 text-fg-secondary">{node.name}</span>
+        <NodeTransportBadges node={node} />
+      </div>
+    ))}
+  </div>
+);
+
 export const AllVariants = meta.story({
-  render: () => (
-    <div className="flex flex-col gap-3">
-      {MOCK_NODES.map((node) => (
-        <div key={node.id} className="flex items-center gap-3">
-          <span className="type-mono-sm w-28 text-fg-secondary">{node.name}</span>
-          <NodeTransportBadges node={node} />
-        </div>
-      ))}
-    </div>
-  ),
+  render: renderAllVariants,
+});
+
+export const RussianLocale = meta.story({
+  globals: {
+    locale: 'ru',
+  },
+  render: renderAllVariants,
 });
