@@ -347,7 +347,7 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
     expect(await screen.findByText('Не удалось выполнить проверку цепочки.')).toBeInTheDocument();
   });
 
-  it('separates HOPS from ENTRY PORT, resolves entry_port=0 to node default port without :Auto, and formats mobile cards in EN/RU', async () => {
+  it('renders hop counts cleanly in HOPS without ENTRY PORT or :Auto across desktop and mobile cards in EN/RU', async () => {
     const customDefaultHaNode = {
       ...SAMPLE_NODES[0]!,
       id: 3,
@@ -391,24 +391,24 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
     const enTable = screen.getByRole('table');
     expect(enTable.textContent).not.toMatch(/:Auto\b/i);
     expect(within(enTable).getByRole('columnheader', { name: 'HOPS' })).toBeInTheDocument();
-    expect(within(enTable).getByRole('columnheader', { name: 'ENTRY PORT' })).toBeInTheDocument();
+    expect(within(enTable).queryByRole('columnheader', { name: 'ENTRY PORT' })).not.toBeInTheDocument();
 
     const rowAutoXray = within(enTable).getByText('xray-default-entry').closest('tr')!;
     expect(within(rowAutoXray).getByText('1 hop')).toBeInTheDocument();
-    expect(within(rowAutoXray).getByTestId('chain-entry-port-10')).toHaveTextContent(':443 (default)');
+    expect(rowAutoXray.textContent).not.toContain(':443');
 
     const rowAutoHa = within(enTable).getByText('ha-default-8443').closest('tr')!;
     expect(within(rowAutoHa).getByText('2 hops')).toBeInTheDocument();
-    expect(within(rowAutoHa).getByTestId('chain-entry-port-11')).toHaveTextContent(':8443 (default)');
+    expect(rowAutoHa.textContent).not.toContain(':8443');
 
     const rowCustom = within(enTable).getByText('custom-9443').closest('tr')!;
-    expect(within(rowCustom).getByTestId('chain-entry-port-12')).toHaveTextContent(':9443');
-    expect(within(rowCustom).getByTestId('chain-entry-port-12').textContent).not.toContain('default');
+    expect(within(rowCustom).getByText('1 hop')).toBeInTheDocument();
+    expect(rowCustom.textContent).not.toContain(':9443');
 
-    // Mobile cards also avoid :Auto
+    // Mobile cards show clean hop counts without port clutter or :Auto
     const mobileAuto = screen.getByTestId('chain-mobile-card-10');
-    expect(mobileAuto).toHaveTextContent('1 hop · Entry :443 (default)');
-    expect(mobileAuto.textContent).not.toMatch(/:Auto\b/i);
+    expect(mobileAuto).toHaveTextContent('1 hop');
+    expect(mobileAuto.textContent).not.toMatch(/:Auto\b|:443/i);
     enView.unmount();
 
     // RU localization check
@@ -416,8 +416,8 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
     expect(await screen.findByText('Настроенные цепочки (3)')).toBeInTheDocument();
     const ruTable = screen.getByRole('table');
     expect(within(ruTable).getByRole('columnheader', { name: 'ХОПЫ' })).toBeInTheDocument();
-    expect(within(ruTable).getByRole('columnheader', { name: 'ПОРТ ВХОДА' })).toBeInTheDocument();
-    expect(within(ruTable).getByTestId('chain-entry-port-10')).toHaveTextContent(':443 (по умолч.)');
-    expect(screen.getByTestId('chain-mobile-card-10')).toHaveTextContent('1 хоп · Вход :443 (по умолч.)');
+    expect(within(ruTable).queryByRole('columnheader', { name: 'ПОРТ ВХОДА' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('chain-mobile-card-10')).toHaveTextContent('1 хоп');
+    expect(screen.getByTestId('chain-mobile-card-10').textContent).not.toContain(':443');
   });
 });

@@ -53,7 +53,6 @@ export const chainsRu = {
   colName: 'ЦЕПОЧКА',
   colStatus: 'СТАТУС',
   colHops: 'ХОПЫ',
-  colEntryPort: 'ПОРТ ВХОДА',
   colCores: 'ЯДРА',
   colEgress: 'ВЫХОД',
   colLastProbe: 'ПОСЛЕДНЯЯ ПРОБА',
@@ -63,7 +62,6 @@ export const chainsRu = {
   hopCountSingle: '1 хоп',
   hopCountPlural: '{{count}} хоп.',
   entryPortDefaultTag: 'по умолч.',
-  entryPortInline: 'Вход {{port}}',
   entryPortDefaultTooltip:
     'Порт по умолчанию входного узла ({{port}}; 0 = 443 для Xray или порт по умолчанию для HAProxy)',
   entryPortCustomTooltip: 'Явный входной порт {{port}} на первом хопе (hop 0)',

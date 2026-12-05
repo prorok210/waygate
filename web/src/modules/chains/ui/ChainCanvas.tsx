@@ -97,8 +97,8 @@ export function ChainCanvas({
   });
   const entryDisplay = `:${entryPortInfo.port}`;
   const entryTooltip = entryPortInfo.isDefault
-    ? t('chains.entryPortDefaultTooltip', { port: entryDisplay })
-    : t('chains.entryPortCustomTooltip', { port: entryDisplay });
+    ? t('chains.entryPortDefaultTooltip', { port: String(entryPortInfo.port) })
+    : t('chains.entryPortCustomTooltip', { port: String(entryPortInfo.port) });
   const hopQuotaLabel = `${draft.hops.length} / ${MAX_CHAIN_HOPS}`;
 
   const edgeLabels = useMemo(

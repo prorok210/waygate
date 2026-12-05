@@ -18,7 +18,6 @@ import type { DataTableColumn } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
 import type { ChainProbeError } from '../hooks/useChainProbes';
 import { formatLocalizedEgressLabel } from '../model/chainDraft';
-import { formatChainEntryPortSummary, resolveChainEntryPort } from '../model/chainEntryPort';
 import { ChainCoreBadges, ChainLastProbeCell } from './ChainStatusCells';
 
 export type ChainStatusFilter = 'all' | 'enabled' | 'disabled';
@@ -134,34 +133,6 @@ export function ChainsTable({
       ),
     },
     {
-      key: 'entry_port',
-      header: t('chains.colEntryPort'),
-      renderCell: (chain) => {
-        const portInfo = resolveChainEntryPort({
-          entryPort: chain.entry_port,
-          hops: chain.hops,
-          nodesById,
-        });
-        const tooltip = portInfo.isDefault
-          ? t('chains.entryPortDefaultTooltip', { port: `:${portInfo.port}` })
-          : t('chains.entryPortCustomTooltip', { port: `:${portInfo.port}` });
-        return (
-          <span
-            data-testid={`chain-entry-port-${chain.id}`}
-            title={tooltip}
-            className="inline-flex items-baseline gap-1 whitespace-nowrap"
-          >
-            <span translate="no" className="type-mono-sm text-fg">
-              :{portInfo.port}
-            </span>
-            {portInfo.isDefault ? (
-              <span className="type-meta text-fg-muted">{` (${t('chains.entryPortDefaultTag')})`}</span>
-            ) : null}
-          </span>
-        );
-      },
-    },
-    {
       key: 'cores',
       header: t('chains.colCores'),
       renderCell: (chain) => <ChainCoreBadges chain={chain} nodesById={nodesById} />,
@@ -227,16 +198,10 @@ export function ChainsTable({
   ];
 
   const renderMobileCard = (chain: ChainDTO) => {
-    const portInfo = resolveChainEntryPort({
-      entryPort: chain.entry_port,
-      hops: chain.hops,
-      nodesById,
-    });
     const hopCountLabel =
       chain.hops.length === 1
         ? t('chains.hopCountSingle')
         : t('chains.hopCountPlural', { count: chain.hops.length });
-    const entryPortSummary = formatChainEntryPortSummary(portInfo, t('chains.entryPortDefaultTag'));
 
     return (
       <div className="flex flex-col gap-2" data-testid={`chain-mobile-card-${chain.id}`}>
@@ -251,9 +216,7 @@ export function ChainsTable({
                 label={chain.enabled ? t('common.enabled') : t('common.disabled')}
                 size="sm"
               />
-              <span className="type-mono-sm text-fg-secondary">
-                {hopCountLabel} · {t('chains.entryPortInline', { port: entryPortSummary })}
-              </span>
+              <span className="type-mono-sm text-fg-secondary">{hopCountLabel}</span>
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">

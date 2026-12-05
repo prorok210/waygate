@@ -70,8 +70,8 @@ export function WrappingPatchbay({
   const entryPortInfo = resolveChainEntryPort({ entryPort, hops, nodesById });
   const entryLabel = t('chains.clientsEntry', { port: `:${entryPortInfo.port}` });
   const entryTooltip = entryPortInfo.isDefault
-    ? t('chains.entryPortDefaultTooltip', { port: `:${entryPortInfo.port}` })
-    : t('chains.entryPortCustomTooltip', { port: `:${entryPortInfo.port}` });
+    ? t('chains.entryPortDefaultTooltip', { port: String(entryPortInfo.port) })
+    : t('chains.entryPortCustomTooltip', { port: String(entryPortInfo.port) });
 
   const connectorViews = useMemo(() => {
     const labels = {

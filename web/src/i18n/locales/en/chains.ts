@@ -50,7 +50,6 @@ export const chainsEn = {
   colName: 'CHAIN NAME',
   colStatus: 'STATUS',
   colHops: 'HOPS',
-  colEntryPort: 'ENTRY PORT',
   colCores: 'CORES',
   colEgress: 'EGRESS',
   colLastProbe: 'LAST PROBE',
@@ -60,7 +59,6 @@ export const chainsEn = {
   hopCountSingle: '1 hop',
   hopCountPlural: '{{count}} hops',
   entryPortDefaultTag: 'default',
-  entryPortInline: 'Entry {{port}}',
   entryPortDefaultTooltip:
     'Uses the entry node default port ({{port}}; 0 = 443 for Xray or HAProxy Default Listen Port)',
   entryPortCustomTooltip: 'Explicit client entry port {{port}} configured on hop 0',

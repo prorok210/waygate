@@ -1008,7 +1008,7 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     assertNoErrors();
   });
 
-  test('R3.10 Chains HOPS vs ENTRY PORT separation, default port resolution, EN/RU, mobile, and pill alignment', async ({
+  test('R3.10 Chains HOPS listing without ENTRY PORT or :Auto, detail port resolution, EN/RU, mobile, and pill alignment', async ({
     api,
     harness,
     resetState,
@@ -1092,24 +1092,20 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     const table = page.getByRole('table');
     await expect(table).toBeVisible();
     await expect(table.getByRole('columnheader', { name: 'HOPS' })).toBeVisible();
-    await expect(table.getByRole('columnheader', { name: 'ENTRY PORT' })).toBeVisible();
+    await expect(table.getByRole('columnheader', { name: 'ENTRY PORT' })).toHaveCount(0);
     await expect(page.locator('main')).not.toContainText(/:Auto\b/i);
 
     const xrayRow = table.locator('tbody tr', { hasText: chainAutoXray.name });
     await expect(xrayRow).toContainText('1 hop');
-    const xrayPortCell = xrayRow.getByTestId(`chain-entry-port-${chainAutoXray.id}`);
-    await expect(xrayPortCell).toHaveText(':443 (default)');
-    await expect(xrayPortCell).toHaveAttribute('title', /:443/);
+    await expect(xrayRow).not.toContainText(':443');
 
     const haRow = table.locator('tbody tr', { hasText: chainAutoHa.name });
     await expect(haRow).toContainText('2 hops');
-    const haPortCell = haRow.getByTestId(`chain-entry-port-${chainAutoHa.id}`);
-    await expect(haPortCell).toHaveText(':8443 (default)');
-    await expect(haPortCell).toHaveAttribute('title', /:8443/);
+    await expect(haRow).not.toContainText(':8443');
 
     const customRow = table.locator('tbody tr', { hasText: chainCustom.name });
     await expect(customRow).toContainText('1 hop');
-    await expect(customRow.getByTestId(`chain-entry-port-${chainCustom.id}`)).toHaveText(':10443');
+    await expect(customRow).not.toContainText(':10443');
 
     // Verify pill typography, line-height, and vertical centering across /chains and audited routes
     await assertVisiblePillsAligned(page, '/chains', 8);
@@ -1117,38 +1113,49 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     // Verify Chain Detail canvas & header resolve HAProxy custom default listen port cleanly without :Auto
     await haRow.click();
     await expect(page).toHaveURL(new RegExp(`/chains/${chainAutoHa.id}$`));
-    await expect(page.getByTestId('canvas-entry-node')).toContainText('Clients :8443');
-    await expect(page.getByTestId('canvas-entry-node')).toContainText('(default)');
+    const entryNode = page.getByTestId('canvas-entry-node');
+    await expect(entryNode).toContainText('Clients :8443');
+    await expect(entryNode).toContainText('(default)');
+    await expect(entryNode).toHaveAttribute('title', /\(8443;/);
     await expect(page.locator('main')).not.toContainText(/:Auto\b/i);
     await assertVisiblePillsAligned(page, `/chains/${chainAutoHa.id}`, 4);
+
+    // Verify explicit entry_port on Chain Detail without default tag
+    await page.goto(`/chains/${chainCustom.id}`);
+    const customEntryNode = page.getByTestId('canvas-entry-node');
+    await expect(customEntryNode).toContainText('Clients :10443');
+    await expect(customEntryNode).not.toContainText('(default)');
+    await expect(customEntryNode).toHaveAttribute('title', /port 10443/);
 
     // Verify RU localization on /chains
     await page.goto('/chains');
     await page.getByRole('radio', { name: 'Русский' }).click();
     await expect(page.getByRole('table').getByRole('columnheader', { name: 'ХОПЫ' })).toBeVisible();
-    await expect(page.getByRole('table').getByRole('columnheader', { name: 'ПОРТ ВХОДА' })).toBeVisible();
-    await expect(page.getByTestId(`chain-entry-port-${chainAutoXray.id}`)).toHaveText(':443 (по умолч.)');
-    await expect(page.getByTestId(`chain-entry-port-${chainAutoHa.id}`)).toHaveText(':8443 (по умолч.)');
+    await expect(page.getByRole('table').getByRole('columnheader', { name: 'ПОРТ ВХОДА' })).toHaveCount(0);
+    await expect(page.getByRole('table').locator('tbody tr', { hasText: chainAutoXray.name })).toContainText(
+      '1 хоп',
+    );
     await page.getByRole('radio', { name: 'English' }).click();
 
     // Verify mobile card layout at 390x844
     await page.setViewportSize({ width: 390, height: 844 });
     const mobileXrayCard = page.getByTestId(`chain-mobile-card-${chainAutoXray.id}`);
     await expect(mobileXrayCard).toBeVisible();
-    await expect(mobileXrayCard).toContainText('1 hop · Entry :443 (default)');
-    await expect(mobileXrayCard).not.toContainText(/:Auto\b/i);
+    await expect(mobileXrayCard).toContainText('1 hop');
+    await expect(mobileXrayCard).not.toContainText(/:Auto\b|:443/i);
     const hasHorizontalOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
     );
     expect(hasHorizontalOverflow).toBe(false);
 
-    // Verify HAProxy node with omitted default_listen_port falls back to :443 (default)
+    // Verify HAProxy node with omitted default_listen_port falls back to :443 (default) on Chain Detail
     await page.setViewportSize({ width: 1440, height: 900 });
     await api.patch<NodeDTO>(`/api/v1/nodes/${haproxyNode.id}`, {
       core_config: { sni_routing_mode: 'auto', tcpka: true },
     });
-    await page.reload();
-    await expect(page.getByTestId(`chain-entry-port-${chainAutoHa.id}`)).toHaveText(':443 (default)');
+    await page.goto(`/chains/${chainAutoHa.id}`);
+    await expect(page.getByTestId('canvas-entry-node')).toContainText('Clients :443');
+    await expect(page.getByTestId('canvas-entry-node')).toContainText('(default)');
 
     // Verify visible .waygate-pill alignment across other primary routes (Overview, Nodes, Gateways, Users, Subscriptions, Alerts, Settings)
     for (const [routePath, minCount] of [

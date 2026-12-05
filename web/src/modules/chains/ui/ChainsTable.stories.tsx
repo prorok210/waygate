@@ -198,8 +198,10 @@ export const Default = meta.story({
   render: () => <InteractiveChainsTableStory />,
   play: async ({ canvasElement }) => {
     await expect(canvasElement.textContent).not.toMatch(/:Auto\b/i);
-    await expect(canvasElement.textContent).toContain(':443 (default)');
-    await expect(canvasElement.textContent).toContain(':8443 (default)');
+    await expect(canvasElement.textContent).toContain('HOPS');
+    await expect(canvasElement.textContent).not.toContain('ENTRY PORT');
+    await expect(canvasElement.textContent).toContain('1 hop');
+    await expect(canvasElement.textContent).toContain('2 hops');
   },
 });
 
@@ -208,8 +210,10 @@ export const RussianLocale = meta.story({
   render: () => <InteractiveChainsTableStory />,
   play: async ({ canvasElement }) => {
     await expect(canvasElement.textContent).not.toMatch(/:Auto\b/i);
-    await expect(canvasElement.textContent).toContain(':443 (по умолч.)');
-    await expect(canvasElement.textContent).toContain(':8443 (по умолч.)');
+    await expect(canvasElement.textContent).toContain('ХОПЫ');
+    await expect(canvasElement.textContent).not.toContain('ПОРТ ВХОДА');
+    await expect(canvasElement.textContent).toContain('1 хоп');
+    await expect(canvasElement.textContent).toContain('2 хоп.');
   },
 });
 
