@@ -4,17 +4,13 @@ import { formatBytes } from '@/common/format';
 export interface OverviewTrafficSummary {
   totalUsedBytes: number;
   activeUsedBytes: number;
-  meteredUsedBytes: number;
-  totalLimitBytes: number;
+  inactiveUsedBytes: number;
   totalCount: number;
-  meteredCount: number;
-  unlimitedCount: number;
-  quotaPct: number | null;
   usedValue: string;
   usedUnit: string;
   usedFormatted: string;
   activeUsedFormatted: string;
-  totalLimitFormatted: string | null;
+  inactiveUsedFormatted: string;
 }
 
 function splitFormattedBytes(formatted: string): { value: string; unit: string } {
@@ -35,47 +31,31 @@ function sanitizeBytes(raw: number): number {
 export function computeTrafficSummary(subscriptions: readonly SubscriptionDTO[]): OverviewTrafficSummary {
   let totalUsedBytes = 0;
   let activeUsedBytes = 0;
-  let meteredUsedBytes = 0;
-  let totalLimitBytes = 0;
-  let meteredCount = 0;
-  let unlimitedCount = 0;
+  let inactiveUsedBytes = 0;
 
   for (const sub of subscriptions) {
     const used = sanitizeBytes(sub.traffic_used_bytes);
-    const limit = sanitizeBytes(sub.traffic_limit_bytes);
-
     totalUsedBytes += used;
+
     if (sub.status === 'active') {
       activeUsedBytes += used;
-    }
-
-    if (limit > 0) {
-      meteredCount += 1;
-      totalLimitBytes += limit;
-      meteredUsedBytes += used;
     } else {
-      unlimitedCount += 1;
+      inactiveUsedBytes += used;
     }
   }
 
   const usedFormatted = formatBytes(totalUsedBytes);
   const { value: usedValue, unit: usedUnit } = splitFormattedBytes(usedFormatted);
-  const quotaPct =
-    totalLimitBytes > 0 ? Math.min(999, Math.round((meteredUsedBytes / totalLimitBytes) * 100)) : null;
 
   return {
     totalUsedBytes,
     activeUsedBytes,
-    meteredUsedBytes,
-    totalLimitBytes,
+    inactiveUsedBytes,
     totalCount: subscriptions.length,
-    meteredCount,
-    unlimitedCount,
-    quotaPct,
     usedValue,
     usedUnit,
     usedFormatted,
     activeUsedFormatted: formatBytes(activeUsedBytes),
-    totalLimitFormatted: totalLimitBytes > 0 ? formatBytes(totalLimitBytes) : null,
+    inactiveUsedFormatted: formatBytes(inactiveUsedBytes),
   };
 }
