@@ -11,8 +11,8 @@ export interface EmptyStateAction {
 export interface EmptyStateProps {
   icon?: ReactNode;
   title: string;
-  description?: string;
   headingLevel?: 'h2' | 'h3';
+  description?: string;
   primaryAction?: EmptyStateAction;
   secondaryAction?: EmptyStateAction;
   className?: string;
@@ -21,8 +21,8 @@ export interface EmptyStateProps {
 export function EmptyState({
   icon,
   title,
-  description,
   headingLevel = 'h3',
+  description,
   primaryAction,
   secondaryAction,
   className,

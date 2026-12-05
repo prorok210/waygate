@@ -14,11 +14,10 @@ import {
 } from '@/modules/alerts';
 import { auditKeys, auditQueries } from '@/modules/audit';
 import { gatewaysQueries } from '@/modules/gateways';
-import { ipApi } from '@/modules/ip';
 import { nodesApi, nodesKeys, nodesQueries } from '@/modules/nodes';
 import { subscriptionsQueries } from '@/modules/subscriptions';
 import { metricsKeys, metricsQueries } from '../api/metrics.queries';
-import { buildSortedFleetRows, computeFleetAggregates, pickDefaultNodeId } from '../model/fleetStatus';
+import { buildSortedFleetRows, computeFleetAggregates } from '../model/fleetStatus';
 import { computeTrafficSummary } from '../model/trafficSummary';
 import { useOverviewLiveWash } from './useOverviewLiveWash';
 import { useOverviewTelemetry } from './useOverviewTelemetry';
@@ -75,8 +74,7 @@ export function useClusterOverview() {
     return map;
   }, [summary?.nodes]);
 
-  const defaultNodeId = useMemo(() => pickDefaultNodeId(nodes, metricsById), [nodes, metricsById]);
-  const telemetry = useOverviewTelemetry(nodes, defaultNodeId);
+  const telemetry = useOverviewTelemetry(nodes);
 
   const sortedFleetRows = useMemo(() => buildSortedFleetRows(nodes, metricsById), [metricsById, nodes]);
   const fleetAggregates = useMemo(() => computeFleetAggregates(sortedFleetRows), [sortedFleetRows]);
@@ -262,25 +260,6 @@ export function useClusterOverview() {
     },
   });
 
-  const ipCheckMutation = useMutation({
-    mutationFn: () => ipApi.runChecks(),
-    onSuccess: (res) => {
-      toast({
-        severity: 'success',
-        title: t('overview.toastIpChecksTitle'),
-        description: t('overview.toastIpChecksDesc', { count: res.items.length }),
-      });
-      void queryClient.invalidateQueries({ queryKey: auditKeys.all() });
-    },
-    onError: (err) => {
-      toast({
-        severity: 'error',
-        title: t('overview.toastIpChecksFailedTitle'),
-        description: err instanceof ApiError ? err.error : t('overview.toastIpChecksFailedDesc'),
-      });
-    },
-  });
-
   const sseStatusLabel =
     effectiveSseState === 'live'
       ? t('overview.sseLive')
@@ -347,7 +326,5 @@ export function useClusterOverview() {
     },
     restarting: restartMutation.isPending,
     muteAlert1h: (ev: AlertEventDTO) => muteAlertMutation.mutate(ev),
-    runIpChecks: () => ipCheckMutation.mutate(),
-    runningIpChecks: ipCheckMutation.isPending,
   };
 }

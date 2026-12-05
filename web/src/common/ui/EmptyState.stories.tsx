@@ -21,7 +21,13 @@ const meta = preview.meta({
   },
 });
 
-export const Default = meta.story({});
+export const Default = meta.story({
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole('heading', { level: 3, name: 'No cluster nodes registered' }),
+    ).toBeVisible();
+  },
+});
 
 export const HeadingLevelH2 = meta.story({
   args: {

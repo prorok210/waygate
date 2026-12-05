@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { RingGauge } from '../RingGauge';
 
 describe('RingGauge', () => {
@@ -76,5 +76,23 @@ describe('RingGauge', () => {
     fireEvent.focus(haproxyBtn);
     expect(screen.getByTestId('ring-slice-haproxy')).toHaveAttribute('opacity', '1');
     expect(screen.getByTestId('ring-slice-xray')).toHaveAttribute('opacity', '0.35');
+  });
+
+  it('invokes onSliceClick when a legend slice button is clicked', () => {
+    const onSliceClick = vi.fn();
+    render(
+      <RingGauge
+        centerValue={3}
+        centerLabel="Nodes"
+        slices={[
+          { id: 'in_sync', label: 'In Sync', value: 2, color: 'ok' },
+          { id: 'unreachable', label: 'Unreachable', value: 1, color: 'crit' },
+        ]}
+        onSliceClick={onSliceClick}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /In Sync/i }));
+    expect(onSliceClick).toHaveBeenCalledWith(expect.objectContaining({ id: 'in_sync', value: 2 }));
   });
 });

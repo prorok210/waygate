@@ -613,11 +613,15 @@ describe('Icons & UI Primitives', () => {
     expect(listItems[1]).toHaveTextContent('Agent dry-run failed');
   });
 
-  it('renders EmptyState with an h3 heading by default and supports headingLevel="h2"', () => {
-    const { rerender } = render(<EmptyState title="No items" description="Nothing here yet." />);
-    expect(screen.getByRole('heading', { level: 3, name: 'No items' })).toBeInTheDocument();
+  it('renders EmptyState with h3 heading by default and supports headingLevel="h2"', () => {
+    const { rerender } = render(
+      <EmptyState title="No items found" description="Try adjusting the active filter." />,
+    );
+    expect(screen.getByRole('heading', { level: 3, name: 'No items found' })).toBeInTheDocument();
 
-    rerender(<EmptyState headingLevel="h2" title="No items" description="Nothing here yet." />);
-    expect(screen.getByRole('heading', { level: 2, name: 'No items' })).toBeInTheDocument();
+    rerender(
+      <EmptyState title="No nodes registered" headingLevel="h2" description="Add a node to start routing." />,
+    );
+    expect(screen.getByRole('heading', { level: 2, name: 'No nodes registered' })).toBeInTheDocument();
   });
 });
