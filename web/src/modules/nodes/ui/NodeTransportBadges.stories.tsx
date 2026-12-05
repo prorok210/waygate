@@ -1,3 +1,4 @@
+import { expect } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
 import { MOCK_NODES } from '@/app/mocks/fixtures';
 import { NodeTransportBadges } from './NodeTransportBadges';
@@ -78,6 +79,15 @@ const renderAllVariants = () => (
 
 export const AllVariants = meta.story({
   render: renderAllVariants,
+  play: async ({ canvasElement }) => {
+    const lowerLabels = Array.from(canvasElement.querySelectorAll('.waygate-pill-label-lower'));
+    const capLabels = Array.from(canvasElement.querySelectorAll('.waygate-pill-label'));
+    await expect(lowerLabels.length).toBeGreaterThanOrEqual(4);
+    await expect(capLabels.length).toBeGreaterThanOrEqual(2);
+    for (const label of [...lowerLabels, ...capLabels]) {
+      await expect(getComputedStyle(label).lineHeight).toBe('12px');
+    }
+  },
 });
 
 export const RussianLocale = meta.story({

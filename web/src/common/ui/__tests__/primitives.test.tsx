@@ -15,9 +15,14 @@ import {
   InlineAlertBanner,
   KPICard,
   NavOverview,
+  Pill,
+  PillLabel,
   SegmentedQuotaBar,
   StatusBadge,
   SubHeaderStrip,
+  TabsList,
+  TabsRoot,
+  TabsTrigger,
   ToastProvider,
   useToast,
 } from '..';
@@ -219,18 +224,34 @@ describe('Icons & UI Primitives', () => {
     expect(screen.getByText(/Unlimited/)).toBeInTheDocument();
   });
 
-  it('renders triple-encoded StatusBadge and IngressProtocolBadge', () => {
+  it('renders triple-encoded StatusBadge and IngressProtocolBadge with leading-none optical label alignment', () => {
     render(
       <div>
         <StatusBadge variant="in_sync" />
         <StatusBadge variant="haproxy" />
+        <StatusBadge tone="teal" label="xray" size="sm" />
+        <StatusBadge tone="orchid" label="haproxy" size="sm" />
+        <StatusBadge tone="violet" label="gateway" size="sm" />
         <IngressProtocolBadge protocol="vless" />
       </div>,
     );
 
-    expect(screen.getByText('In Sync')).toBeInTheDocument();
+    const inSyncLabel = screen.getByText('In Sync');
+    const inSyncPill = inSyncLabel.closest('.waygate-pill');
+    expect(inSyncPill?.className).toContain('leading-none');
+    expect(inSyncLabel.className).toContain('waygate-pill-label');
+    expect(inSyncLabel.className).not.toContain('waygate-pill-label-lower');
+
+    for (const lowerLabel of ['xray', 'haproxy', 'gateway']) {
+      const el = screen.getByText(lowerLabel);
+      expect(el.closest('.waygate-pill')?.className).toContain('leading-none');
+      expect(el.className).toContain('waygate-pill-label-lower');
+    }
+
+    const vlessLabel = screen.getByText('VLESS');
+    expect(vlessLabel.closest('.waygate-pill')?.className).toContain('leading-none');
+    expect(vlessLabel.className).toContain('waygate-pill-label');
     expect(screen.getByText('HAProxy')).toBeInTheDocument();
-    expect(screen.getByText('VLESS')).toBeInTheDocument();
   });
 
   it('maps tone-only StatusBadge to matching default tone icons instead of info', () => {
@@ -361,6 +382,7 @@ describe('Icons & UI Primitives', () => {
       />,
     );
 
+    expect(screen.getByRole('columnheader', { name: 'Expand row' })).toBeInTheDocument();
     const expandTd = screen.getByRole('button', { name: 'Expand details' }).closest('td');
     expect(expandTd?.className).toContain('rounded-l-md');
     const firstDataTd = screen.getByRole('cell', { name: 'edge-eu-01' });
@@ -612,6 +634,36 @@ describe('Icons & UI Primitives', () => {
     expect(listItems[1]).toHaveTextContent('Agent dry-run failed');
   });
 
+  it('wraps numeric children in PillLabel and removes shrink-0 when Pill truncate is enabled', () => {
+    const { container } = render(
+      <div className="flex w-32 items-center gap-1">
+        <Pill size="sm">{7}</Pill>
+        <Pill size="sm" truncate>
+          very-long-gateway-identifier.example.com
+        </Pill>
+        <Pill size="sm" icon={<span className="size-1.5" />}>
+          <PillLabel translate="no">@channel</PillLabel>
+        </Pill>
+      </div>,
+    );
+
+    const pills = container.querySelectorAll('.waygate-pill');
+    expect(pills).toHaveLength(3);
+    expect(pills[0]!.className).toContain('shrink-0');
+    expect(screen.getByText('7').className).toContain('waygate-pill-label');
+
+    expect(pills[1]!.className).toContain('min-w-0');
+    expect(pills[1]!.className).toContain('max-w-full');
+    expect(pills[1]!.className).not.toContain('shrink-0');
+    const truncatedLabel = screen.getByText('very-long-gateway-identifier.example.com');
+    expect(truncatedLabel.className).toContain('truncate');
+    expect(truncatedLabel.className).toContain('waygate-pill-label-lower');
+
+    const handleLabel = screen.getByText('@channel');
+    expect(handleLabel).toHaveAttribute('translate', 'no');
+    expect(handleLabel.className).toContain('waygate-pill-label-lower');
+  });
+
   it('renders EmptyState with h3 heading by default and supports headingLevel="h2"', () => {
     const { rerender } = render(
       <EmptyState title="No items found" description="Try adjusting the active filter." />,
@@ -622,5 +674,29 @@ describe('Icons & UI Primitives', () => {
       <EmptyState title="No nodes registered" headingLevel="h2" description="Add a node to start routing." />,
     );
     expect(screen.getByRole('heading', { level: 2, name: 'No nodes registered' })).toBeInTheDocument();
+  });
+
+  it('renders TabsTrigger numeric and ReactNode badges inside Pill without [object Object] coercion', () => {
+    render(
+      <TabsRoot defaultValue="events">
+        <TabsList aria-label="Test tabs">
+          <TabsTrigger value="events" badge={3}>
+            Events
+          </TabsTrigger>
+          <TabsTrigger value="live" badge={<span data-testid="custom-tab-badge">live</span>}>
+            Stream
+          </TabsTrigger>
+        </TabsList>
+      </TabsRoot>,
+    );
+
+    const numBadge = screen.getByText('3');
+    expect(numBadge.className).toContain('waygate-pill-label');
+    expect(numBadge.closest('.waygate-pill')).not.toBeNull();
+
+    const customBadge = screen.getByTestId('custom-tab-badge');
+    expect(customBadge).toHaveTextContent('live');
+    expect(customBadge.closest('.waygate-pill')).not.toBeNull();
+    expect(document.body.textContent).not.toContain('[object Object]');
   });
 });

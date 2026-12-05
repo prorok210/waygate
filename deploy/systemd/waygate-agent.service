@@ -47,6 +47,20 @@
 #   extending ReadWritePaths (e.g. ReadWritePaths=-/etc/xray -/etc/haproxy /var/lib/waygate-agent)
 #   so systemd allows agent-first startup even before a core's /etc/<core> directory exists.
 #
+# Non-root reverse-tunnel enrollment (waygate-agent join):
+#   Pre-create /etc/waygate-agent (0700 waygate-agent:waygate-agent) and
+#   /var/lib/waygate-agent (0750 waygate-agent:xray), then run join as waygate-agent
+#   (passing the one-time token via WAYGATE_JOIN_TOKEN or --token-file, not --token):
+#     sudo -u waygate-agent env WAYGATE_JOIN_TOKEN='<token>' \
+#       /usr/local/bin/waygate-agent join \
+#       --server 'tls://tunnel.example.com:9443' \
+#       --ca-sha256 '<64-hex-sha256>'
+#   By default, `waygate-agent join` writes agent.json and pki/{ca.crt,node.crt,node.key}
+#   under --config-dir (/etc/waygate-agent, 0700/0600, matching ReadOnlyPaths below)
+#   and points state_path, cores_dir, and xray_last_good_path under --data-dir
+#   (/var/lib/waygate-agent, matching ReadWritePaths below) with xray_group_readable=true.
+#   For automated VPS provisioning, see deploy/cloud-init/waygate-agent.yaml.
+#
 # SIGHUP (ExecReload) triggers a hot-reload of mTLS PKI certificates without dropping listeners.
 
 [Unit]

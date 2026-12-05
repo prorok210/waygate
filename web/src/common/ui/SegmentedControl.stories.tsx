@@ -43,3 +43,23 @@ export const Default = meta.story({
     await expect(opt24h).toHaveAttribute('aria-checked', 'true');
   },
 });
+
+export const MixedCaseAndLowercase = meta.story({
+  render: () => (
+    <SegmentedControlDemo
+      aria-label="Sniffing protocol"
+      value="http"
+      onValueChange={fn()}
+      size="sm"
+      options={[
+        { value: 'http', label: 'http' },
+        { value: 'tls', label: 'tls' },
+        { value: 'Auto', label: 'Auto' },
+      ]}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const httpRadio = canvasElement.querySelector('.waygate-pill-label-lower');
+    await expect(httpRadio).not.toBeNull();
+  },
+});

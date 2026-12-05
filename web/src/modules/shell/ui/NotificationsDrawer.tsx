@@ -9,6 +9,8 @@ import {
   Button,
   Drawer,
   InlineAlertBanner,
+  Pill,
+  PillLabel,
   StatusBadge,
   StatusOk,
   TabsContent,
@@ -199,9 +201,9 @@ export function NotificationsDrawer({
                     to="/alerts"
                     search={{ tab: 'events', event: String(alert.id) }}
                     onClick={onClose}
-                    className="waygate-touch-target inline-flex h-8 items-center rounded-full border border-accent-signal/35 bg-violet-tint px-3 text-[0.75rem] font-medium text-accent-signal hover:border-accent-signal"
+                    className="waygate-touch-target waygate-pill inline-flex h-8 items-center rounded-full border border-accent-signal/35 bg-violet-tint px-3 text-[0.75rem] leading-none font-medium text-accent-signal hover:border-accent-signal"
                   >
-                    {t('nav.notificationsInspect')}
+                    <PillLabel>{t('nav.notificationsInspect')}</PillLabel>
                   </Link>
                 )}
               </div>
@@ -241,9 +243,9 @@ export function NotificationsDrawer({
                 to="/ip-lifecycle"
                 search={{ tab: 'rotations', rotation: String(rot.id) }}
                 onClick={onClose}
-                className="waygate-touch-target inline-flex h-8 items-center rounded-full border border-line-control bg-elevated px-3 text-[0.75rem] font-medium text-fg hover:border-accent-signal"
+                className="waygate-touch-target waygate-pill inline-flex h-8 items-center rounded-full border border-line-control bg-elevated px-3 text-[0.75rem] leading-none font-medium text-fg hover:border-accent-signal"
               >
-                {t('nav.notificationsOpenRotation')}
+                <PillLabel>{t('nav.notificationsOpenRotation')}</PillLabel>
               </Link>
             </div>
           </article>
@@ -288,19 +290,20 @@ export function NotificationsDrawer({
       <div id="notifications-center" className="flex flex-col gap-3.5">
         {/* Status strip */}
         <div className="flex flex-wrap items-center gap-2">
-          <span
+          <Pill
+            size="md"
             className={cn(
-              'inline-flex h-6 items-center rounded-full border px-2.5 text-[0.75rem] font-medium',
               activeCount > 0
                 ? 'border-crit/35 bg-crit-tint text-crit'
                 : 'border-fg-secondary/30 bg-muted-tint text-fg-secondary',
             )}
           >
             {t('nav.notificationsActiveCount', { count: activeCount })}
-          </span>
-          <span
+          </Pill>
+          <Pill
+            size="md"
+            icon={<span className="size-1.5 rounded-full bg-current" />}
             className={cn(
-              'inline-flex h-6 items-center gap-1.5 rounded-full border px-2.5 text-[0.75rem] font-medium',
               effectiveState === 'live'
                 ? 'border-ok/35 bg-ok-tint text-ok'
                 : effectiveState === 'paused'
@@ -308,9 +311,8 @@ export function NotificationsDrawer({
                   : 'border-warn/35 bg-warn-tint text-warn',
             )}
           >
-            <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
-            <span>{sseLabel}</span>
-          </span>
+            {sseLabel}
+          </Pill>
         </div>
 
         {muteError ? (

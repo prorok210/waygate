@@ -1,5 +1,6 @@
 import type { ChainDTO, ChainHopProbeResultDTO, ChainProbeResultDTO, GatewayDTO, NodeDTO } from '@/api/types';
 import { getNodeCoreType } from './chainDraft';
+import { DEFAULT_PUBLIC_PORT, resolveHopDisplayPort } from './chainEntryPort';
 import { resolveTerminatingHopIdx } from './graphValidation';
 
 export const CHAIN_HIGH_LATENCY_MS = 250;
@@ -215,7 +216,11 @@ export function buildProbeRows(
     const singleHop = sortedHops[0];
     const node = singleHop && singleHop.node_id !== null ? nodesById.get(singleHop.node_id) : undefined;
     const host = node ? node.public_ipv4 || node.public_ipv6 || '—' : '—';
-    const port = chain.entry_port > 0 ? chain.entry_port : node?.direct_port || 443;
+    const port = node
+      ? resolveHopDisplayPort({ node, hopIndex: 0, entryPort: chain.entry_port }).port
+      : chain.entry_port > 0
+        ? chain.entry_port
+        : DEFAULT_PUBLIC_PORT;
     items.push({
       id: 'hop-single-0',
       hopLabel: 'Hop 0',
@@ -234,7 +239,7 @@ export function buildProbeRows(
     const gwProbe = probeResult.gateway_probe;
     const gw = chain.gateway_id !== null ? gatewaysById.get(chain.gateway_id) : undefined;
     const gwHost = gw?.summary?.host ?? gwProbe.egress_ip ?? '—';
-    const gwPort = gw?.summary?.port ?? 443;
+    const gwPort = gw?.summary?.port ?? DEFAULT_PUBLIC_PORT;
     const gwProto = gw?.protocol ?? 'gateway';
     const hopIdx = Math.max(0, sortedHops.length - 1);
 

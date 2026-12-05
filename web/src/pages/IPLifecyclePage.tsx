@@ -5,6 +5,8 @@ import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import type { SearchParamUpdates } from '@/common/hooks/useSyncedSearchParams';
 import {
   Button,
+  Pill,
+  PillLabel,
   Plus,
   Probe,
   Refresh,
@@ -226,11 +228,14 @@ export function IPLifecyclePage() {
             {t('ip.tabs.checks')}
           </TabsTrigger>
           <TabsTrigger value="rotations" id="ip-tab-rotations" aria-controls="ip-panel-rotations">
-            <span>{t('ip.tabs.rotations')}</span>
+            <PillLabel>{t('ip.tabs.rotations')}</PillLabel>
             {activeRotationsCount > 0 ? (
-              <span className="type-mono-sm inline-flex h-5 min-w-5 items-center justify-center rounded-full border border-accent-signal/40 bg-violet-tint px-1.5 text-accent-signal">
+              <Pill
+                size="sm"
+                className="mono min-w-5 justify-center border-accent-signal/40 bg-violet-tint px-1.5 text-accent-signal"
+              >
                 {activeRotationsCount}
-              </span>
+              </Pill>
             ) : null}
           </TabsTrigger>
         </TabsList>

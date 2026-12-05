@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { HealthResponse } from '@/api/types';
 import { cn } from '@/common/cn';
 import { useReducedMotion } from '@/common/hooks/useReducedMotion';
-import { BrandLockupHorizontal, BrandMark, Button, Refresh, StatusBadge } from '@/common/ui';
+import { BrandLockupHorizontal, BrandMark, Button, Pill, Refresh, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useAuth } from '../hooks/AuthContext';
 
@@ -179,26 +179,25 @@ function BootScreenContent({
           <p className="type-body text-fg-secondary" aria-live="polite">
             {phaseText}
           </p>
-          <span className="type-meta rounded-full border border-line-hairline bg-input px-4 py-1.5 text-fg-muted">
+          <Pill size="md" className="h-7 border-line-hairline bg-input px-4 text-fg-muted">
             {stepDetail}
-          </span>
+          </Pill>
         </div>
       </div>
 
       <div className="flex h-9 items-center justify-center">
         {health ? (
-          <div
+          <Pill
+            size="md"
             role="status"
-            className="type-mono-sm inline-flex items-center gap-2 rounded-full border border-ok/35 bg-ok-tint px-4 py-1.5 text-ok"
+            icon={<span className="size-1.5 rounded-full bg-ok" />}
+            className="mono h-7 gap-2 border-ok/35 bg-ok-tint px-4 text-ok"
           >
-            <span className="size-1.5 shrink-0 rounded-full bg-ok" aria-hidden="true" />
-            <span>
-              {t('auth.bootHealthStatus', {
-                version: formatVersion(health.version),
-                mode: health.web_embedded ? t('auth.bootModeEmbedded') : t('auth.bootModeStandalone'),
-              })}
-            </span>
-          </div>
+            {t('auth.bootHealthStatus', {
+              version: formatVersion(health.version),
+              mode: health.web_embedded ? t('auth.bootModeEmbedded') : t('auth.bootModeStandalone'),
+            })}
+          </Pill>
         ) : null}
       </div>
     </main>

@@ -3,6 +3,8 @@ import { cn } from '@/common/cn';
 import {
   GatewayHex,
   LiveDot,
+  Pill,
+  PillLabel,
   RingGauge,
   StatusCrit,
   StatusInfo,
@@ -141,15 +143,17 @@ export function FleetHealthCard({
         <Link
           to="/gateways"
           onClick={(event) => event.stopPropagation()}
-          className="waygate-touch-target flex items-center justify-between gap-2 rounded-full border border-line-hairline bg-elevated px-3 py-1.5 text-[0.75rem] text-fg-secondary transition-[border-color,color] duration-150 ease-out hover:border-accent-signal hover:text-fg"
+          className="waygate-touch-target waygate-pill flex items-center justify-between gap-2 rounded-full border border-line-hairline bg-elevated px-3 py-1.5 text-[0.75rem] leading-none text-fg-secondary transition-[border-color,color] duration-150 ease-out hover:border-accent-signal hover:text-fg"
         >
           <span className="flex min-w-0 items-center gap-2">
             <GatewayHex size={14} className="shrink-0 text-series-orchid" />
-            <span className="truncate font-medium text-fg">{t('overview.fleetExternalGateways')}</span>
+            <PillLabel truncate className="font-medium text-fg">
+              {t('overview.fleetExternalGateways')}
+            </PillLabel>
           </span>
-          <span className="type-mono-sm shrink-0 rounded-full border border-line-divider bg-input px-2 py-0.5 text-fg-secondary">
+          <Pill size="sm" className="mono border-line-divider bg-input text-fg-secondary">
             {t('overview.fleetSeparatePill', { count: gatewaysCount })}
-          </span>
+          </Pill>
         </Link>
       </div>
     </section>

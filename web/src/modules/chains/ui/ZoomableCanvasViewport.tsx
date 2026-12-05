@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import type { ReactNode } from 'react';
 import { useDroppable } from '@dnd-kit/core';
 import { cn } from '@/common/cn';
+import { PillLabel } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { CanvasScaleContext } from '../hooks/useCanvasScale';
 import { useCanvasZoom } from '../hooks/useCanvasZoom';
@@ -101,20 +102,20 @@ export function ZoomableCanvasViewport({
         <button
           type="button"
           aria-pressed={zoom.autoFit}
-          aria-label={t('chains.zoomAutoFitAria')}
+          title={t('chains.zoomAutoFitAria')}
           data-testid="canvas-zoom-fit-btn"
           onClick={zoom.resetAutoFit}
           className={cn(
-            'waygate-touch-target inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[0.75rem] font-medium whitespace-nowrap transition-[background-color,color,border-color] duration-150',
+            'waygate-touch-target waygate-pill inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[0.75rem] leading-none font-medium whitespace-nowrap transition-[background-color,color,border-color] duration-150',
             zoom.autoFit
               ? 'waygate-pill-active border-accent-signal/40 text-fg'
               : 'border-transparent text-fg-secondary hover:bg-elevated-hover hover:text-fg',
           )}
         >
           {zoom.autoFit ? <span aria-hidden="true" className="size-1.5 rounded-full bg-series-teal" /> : null}
-          <span>
+          <PillLabel>
             {zoom.autoFit ? `${t('chains.zoomFit')} · ${t('chains.zoomAuto')}` : t('chains.zoomFit')}
-          </span>
+          </PillLabel>
         </button>
       </div>
 

@@ -254,7 +254,9 @@ export function DataTable<T>({
                       const meta = header.column.columnDef.meta as DataTableColumnMeta<T> | undefined;
                       if (meta?.isExpand) {
                         return (
-                          <th key={header.id} className="w-9 px-2" aria-label={resolvedLabels.expandRow} />
+                          <th key={header.id} className="w-9 px-2">
+                            <span className="sr-only">{resolvedLabels.expandRow}</span>
+                          </th>
                         );
                       }
                       const col = meta?.column;

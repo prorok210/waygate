@@ -1,4 +1,12 @@
-import { BrandLockupHorizontal, Button, FormField, InlineAlertBanner, TextInput } from '@/common/ui';
+import {
+  BrandLockupHorizontal,
+  Button,
+  FormField,
+  InlineAlertBanner,
+  Pill,
+  PillLabel,
+  TextInput,
+} from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { FormEvent, RefObject } from 'react';
 import type { AuthFormErrorState } from '../hooks/useSignIn';
@@ -48,12 +56,12 @@ export function TotpChallengeCard({
           <h1 id="totp-title" className="type-display text-fg">
             {t('auth.totpTitle')}
           </h1>
-          <p className="type-meta inline-flex items-center gap-1.5 self-start rounded-full border border-line-hairline bg-input px-3 py-1 text-fg-secondary">
-            <span>{t('auth.verifyingSessionFor')}</span>
-            <span translate="no" className="mono text-fg">
+          <Pill size="md" className="h-7 self-start border-line-hairline bg-input px-3 text-fg-secondary">
+            <PillLabel>{t('auth.verifyingSessionFor')}</PillLabel>
+            <PillLabel translate="no" className="mono text-fg">
               {username}
-            </span>
-          </p>
+            </PillLabel>
+          </Pill>
         </div>
       </header>
 

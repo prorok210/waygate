@@ -3,11 +3,12 @@ import { DragOverlay, type DropAnimation } from '@dnd-kit/core';
 import type { GatewayDTO, NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { useReducedMotion } from '@/common/hooks/useReducedMotion';
-import { CoreHaproxy, CoreXray, EgressBlackhole, GatewayHex } from '@/common/ui';
+import { CoreHaproxy, CoreXray, EgressBlackhole, GatewayHex, Pill } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { CANVAS_HOP_WIDTH } from '../model/canvasLayout';
 import type { ChainDraft, GraphAnalysis } from '../model/chainDraft';
 import { getNodeCoreType } from '../model/chainDraft';
+import { formatHopMetadataLine } from '../model/chainEntryPort';
 import type { ChainDragItemData } from '../model/dragHelpers';
 
 const TRACK_DROP_ANIMATION: DropAnimation = {
@@ -76,21 +77,13 @@ export function ChainDragOverlay({
             ? t('chains.selectGatewayPlaceholder')
             : t('chains.selectNodePlaceholder');
 
-      const metadataLine = selectedNode
-        ? `${coreType} · :${
-            coreType === 'haproxy'
-              ? draft.entryPort > 0
-                ? draft.entryPort
-                : 443
-              : idx === 0
-                ? selectedNode.direct_port || 443
-                : selectedNode.transit_port || 8444
-          } · ${selectedNode.public_ipv4 || selectedNode.public_ipv6 || selectedNode.wg_ip || '—'}`
-        : selectedGateway
-          ? `${selectedGateway.protocol} · :${selectedGateway.summary?.port ?? 443} · ${
-              selectedGateway.summary?.host ?? '—'
-            }`
-          : '—';
+      const metadataLine = formatHopMetadataLine({
+        selectedNode,
+        selectedGateway,
+        hopIndex: idx,
+        entryPort: draft.entryPort,
+        role,
+      });
 
       const safeScale = Number.isFinite(canvasScale) && canvasScale > 0 ? canvasScale : 1;
       const scaleStyle =
@@ -116,17 +109,20 @@ export function ChainDragOverlay({
             >
               Hop {idx}
             </span>
-            <span
+            <Pill
+              size="xs"
+              icon={
+                isTerminating ? (
+                  <span aria-hidden="true" className="size-1.5 rounded-full bg-series-teal" />
+                ) : undefined
+              }
               className={cn(
-                'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[0.6875rem] font-medium whitespace-nowrap',
+                'gap-1 border-transparent',
                 isTerminating ? 'bg-teal-tint text-series-teal' : 'bg-muted-tint text-fg-secondary',
               )}
             >
-              {isTerminating ? (
-                <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-series-teal" />
-              ) : null}
-              <span>{roleLabel}</span>
-            </span>
+              {roleLabel}
+            </Pill>
           </div>
 
           <div className="flex items-center gap-1.5 rounded-sm border border-line-hairline bg-input px-2.5 py-1.5">
@@ -150,12 +146,9 @@ export function ChainDragOverlay({
 
           <div className="flex items-center justify-between gap-2 border-t border-line-divider pt-2">
             <span className="type-meta text-[0.6875rem] text-fg-secondary">{t('chains.transitLabel')}</span>
-            <span
-              translate="no"
-              className="type-mono-sm rounded-full border border-line-hairline bg-input px-2 py-0.5 text-[0.6875rem] text-fg-secondary"
-            >
+            <Pill size="xs" translate="no" className="mono border-line-hairline bg-input text-fg-secondary">
               {idx === 0 ? t('chains.entryHopBadge') : hop.kind === 'gateway' ? 'auto' : hop.transitFamily}
-            </span>
+            </Pill>
           </div>
         </div>
       );

@@ -7,6 +7,7 @@ import {
   EyeOff,
   EyeOpen,
   InlineAlertBanner,
+  Pill,
   Rollback,
   SegmentedControl,
   Skeleton,
@@ -350,9 +351,9 @@ export function NodeConfigWorkbench({
               })}
             </span>
             {wb.isDirty ? (
-              <span className="type-mono-sm rounded-full bg-warn-tint px-2 py-0.5 text-warn">
+              <Pill size="sm" className="mono border-transparent bg-warn-tint text-warn">
                 {t('nodes.workbench.unsavedDraft')}
-              </span>
+              </Pill>
             ) : null}
           </div>
 

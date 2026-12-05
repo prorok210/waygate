@@ -37,6 +37,12 @@ func ReadRegularFileNoSymlink(path string, maxBytes int64) ([]byte, error) {
 	return readFileNoSymlinkWithMaxPerm(path, maxBytes, 0)
 }
 
+// ReadSecretFileNoSymlink safely reads up to maxBytes from a secret regular file
+// while refusing any symlink component and rejecting permissions looser than 0600.
+func ReadSecretFileNoSymlink(path string, maxBytes int64) ([]byte, error) {
+	return readFileNoSymlinkWithMaxPerm(path, maxBytes, fileMode)
+}
+
 func readFileNoSymlinkWithMaxPerm(path string, maxBytes int64, maxPerm os.FileMode) ([]byte, error) {
 	clean, err := validateReadFileArgs(path, maxBytes, maxPerm)
 	if err != nil {

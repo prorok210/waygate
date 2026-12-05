@@ -7,6 +7,8 @@ import {
   Dialog,
   FormField,
   InlineAlertBanner,
+  Pill,
+  PillLabel,
   SegmentedControl,
   Select,
   StatusBadge,
@@ -40,10 +42,12 @@ function InstalledCoreChip({ core }: { core: InstalledCoreInfoDTO }) {
     : t('nodes.installedCores.notInstalled', { core: displayName });
 
   return (
-    <span
+    <Pill
+      size="md"
       data-testid={`probe-core-chip-${core.type}`}
+      icon={core.type === 'haproxy' ? <CoreHaproxy size={12} /> : <CoreXray size={12} />}
       className={cn(
-        'type-mono-sm inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[0.75rem]',
+        'mono',
         core.available
           ? core.type === 'haproxy'
             ? 'border-series-orchid/35 bg-orchid-tint text-series-orchid'
@@ -51,18 +55,13 @@ function InstalledCoreChip({ core }: { core: InstalledCoreInfoDTO }) {
           : 'border-line-hairline bg-input text-fg-muted',
       )}
     >
-      {core.type === 'haproxy' ? (
-        <CoreHaproxy size={12} aria-hidden="true" />
-      ) : (
-        <CoreXray size={12} aria-hidden="true" />
-      )}
-      <span>{label}</span>
+      <PillLabel>{label}</PillLabel>
       {core.managed ? (
         <span className="rounded-sm bg-elevated px-1 text-[0.6875rem] text-fg-secondary">
           {t('nodes.installedCores.managedTag')}
         </span>
       ) : null}
-    </span>
+    </Pill>
   );
 }
 

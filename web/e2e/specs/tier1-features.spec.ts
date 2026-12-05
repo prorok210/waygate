@@ -1615,10 +1615,12 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.locator('#chain-entry-port-input').fill('2443');
       await page.getByRole('button', { name: 'Save & Apply' }).click();
       await expect(page.getByText(`Chain "${chain.name}" updated`)).toBeVisible();
+      await expect(page.getByTestId('canvas-entry-node')).toContainText('Clients :2443');
 
       await page.locator('nav[aria-label="Breadcrumb"]').getByRole('link', { name: 'Chains' }).click();
       await expect(page.locator('table').getByText('Updated Route Label')).toBeVisible();
-      await expect(page.locator('table').getByText(':2443')).toBeVisible();
+      const persisted = await api.get<{ entry_port: number }>(`/api/v1/chains/${chain.id}`);
+      expect(persisted.entry_port).toBe(2443);
       const reqs = await mockAgent.getRequests();
       expect(reqs.some((r) => r.path === '/agent/v1/core/config' && r.method === 'PUT')).toBe(true);
       assertNoErrors();
@@ -1899,7 +1901,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S08.3 clicking user row navigates directly to /users/:id with zero inline expand chevrons', async ({
+    test('S08.3 clicking user row expands inline subscriptions with Delivery/Edit while username link opens /users/:id', async ({
       page,
       api,
       harness,
@@ -1909,8 +1911,30 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/users`);
-      await expect(page.getByRole('button', { name: 'Expand details' })).toHaveCount(0);
-      await page.locator('tr', { hasText: seeded.user.username }).click();
+      const userRow = page.locator('tbody tr', { hasText: seeded.user.username });
+      await expect(userRow.getByRole('button', { name: 'Expand details' })).toBeVisible();
+
+      // Clicking non-interactive cell in user row expands inline subscriptions instead of navigating
+      await userRow.getByText('1 / 1 active').click();
+      await expect(page).toHaveURL(/\/users$/);
+      const expanded = page.locator('table').getByTestId('user-expanded-subscriptions');
+      await expect(expanded).toBeVisible();
+      await expect(expanded.getByText(seeded.subscription.name, { exact: true })).toBeVisible();
+
+      // Inline Delivery & QR works right from the expanded tray
+      await expanded.getByRole('button', { name: 'Delivery & QR' }).click();
+      await expect(
+        page.getByRole('heading', { name: `Delivery & QR · ${seeded.subscription.name}` }),
+      ).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(
+        page.getByRole('heading', { name: `Delivery & QR · ${seeded.subscription.name}` }),
+      ).toBeHidden();
+
+      // Collapse via chevron, then click username link to navigate to /users/:id
+      await userRow.getByRole('button', { name: 'Collapse details' }).click();
+      await expect(expanded).toBeHidden();
+      await page.getByRole('link', { name: seeded.user.username, exact: true }).click();
       await expect(page).toHaveURL(new RegExp(`/users/${seeded.user.id}$`));
       await expect(page.locator('table').getByText(seeded.subscription.name, { exact: true })).toBeVisible();
       assertNoErrors();
@@ -1935,7 +1959,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.getByRole('button', { name: 'Create Subscription' }).click();
       await expect(page.locator('tr', { hasText: user.username })).toContainText('1 / 1 active');
 
-      await page.locator('tr', { hasText: user.username }).click();
+      await page.getByRole('link', { name: user.username, exact: true }).click();
       await expect(page).toHaveURL(new RegExp(`/users/${user.id}$`));
       await expect(page.locator('table').getByText('tablet', { exact: true })).toBeVisible();
       assertNoErrors();
@@ -1951,7 +1975,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/users`);
-      await page.locator('tr', { hasText: seeded.user.username }).click();
+      await page.getByRole('link', { name: seeded.user.username, exact: true }).click();
       await expect(page).toHaveURL(new RegExp(`/users/${seeded.user.id}$`));
       await page
         .locator('table')
@@ -1968,7 +1992,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S08.6 direct /users/:id deep-link loads owned subscriptions cleanly while /users renders single New User CTA', async ({
+    test('S08.6 direct /users/:id deep-link loads compact summary & owned subscriptions cleanly while /users renders single New User CTA', async ({
       page,
       api,
       harness,
@@ -1979,11 +2003,50 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.goto(`${harness.baseURL}/users`);
       await expect(page.getByRole('button', { name: /New User|Add User/ })).toHaveCount(1);
-      await expect(page.getByRole('button', { name: 'Expand details' })).toHaveCount(0);
+      await expect(page.locator('tbody tr', { hasText: seeded.user.username })).toBeVisible();
 
       await page.goto(`${harness.baseURL}/users/${seeded.user.id}`);
       await expect(page.getByRole('heading', { level: 1, name: seeded.user.username })).toBeVisible();
+      await expect(page.getByTestId('user-detail-summary')).toBeVisible();
       await expect(page.locator('table').getByText(seeded.subscription.name, { exact: true })).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S08.7 deletes user from UsersPage (desktop and mobile) with ConfirmDialog and persists across reload', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const desktopTarget = await apiSeed.createUser(api, { username: 'delete-desktop-user' });
+      const mobileTarget = await apiSeed.createUser(api, { username: 'delete-mobile-user' });
+      await attachAuthenticatedSession(page, api);
+
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto(`${harness.baseURL}/users`);
+
+      const desktopRow = page.locator('tbody tr', { hasText: desktopTarget.username });
+      await desktopRow.getByRole('button', { name: 'Delete' }).click();
+      const desktopDialog = page.getByRole('alertdialog');
+      await expect(desktopDialog).toContainText(`Delete user ${desktopTarget.username}?`);
+      await desktopDialog.getByRole('button', { name: 'Cancel' }).click();
+      await expect(desktopRow).toBeVisible();
+
+      await desktopRow.getByRole('button', { name: 'Delete' }).click();
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Delete User' }).click();
+      await expect(page.getByText('User deleted')).toBeVisible();
+      await expect(page.getByRole('link', { name: desktopTarget.username })).toHaveCount(0);
+
+      await page.reload();
+      await expect(page.getByRole('link', { name: desktopTarget.username })).toHaveCount(0);
+
+      // Mobile viewport deletion
+      await page.setViewportSize({ width: 390, height: 844 });
+      const mobileCards = page.getByTestId('datatable-mobile-cards');
+      const mobileCard = mobileCards.locator('[tabindex]', { hasText: mobileTarget.username });
+      await mobileCard.getByRole('button', { name: 'Delete' }).click();
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Delete User' }).click();
+      await expect(page.getByRole('link', { name: mobileTarget.username })).toHaveCount(0);
       assertNoErrors();
     });
   });

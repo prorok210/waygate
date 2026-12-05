@@ -1,4 +1,14 @@
-import { BrandMark, Button, FormField, InlineAlertBanner, Lock, SecretInput, TextInput } from '@/common/ui';
+import {
+  BrandMark,
+  Button,
+  FormField,
+  InlineAlertBanner,
+  Lock,
+  Pill,
+  PillLabel,
+  SecretInput,
+  TextInput,
+} from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useSignIn } from '../hooks/useSignIn';
 
@@ -45,12 +55,16 @@ export function SignInCard({ className }: SignInCardProps = {}) {
           </div>
         </div>
 
-        <span className="type-mono-sm inline-flex max-w-[185px] items-center gap-1.5 rounded-full border border-line-hairline bg-input px-3 py-1.5 text-fg-secondary">
-          <Lock size={13} className="shrink-0 text-series-teal" />
-          <span translate="no" className="truncate">
+        <Pill
+          size="md"
+          truncate
+          icon={<Lock size={13} className="text-series-teal" />}
+          className="mono h-7 max-w-[185px] border-line-hairline bg-input px-3 text-fg-secondary"
+        >
+          <PillLabel translate="no" truncate>
             {hostname}
-          </span>
-        </span>
+          </PillLabel>
+        </Pill>
       </header>
 
       <p className="type-body text-fg-secondary">{t('auth.signInSubtitle')}</p>

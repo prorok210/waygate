@@ -17,7 +17,7 @@ export const nodesAddDrawerReverseEn = {
   modeReverseTab: 'One-command join (Reverse Tunnel)',
   modeDirectTab: 'Direct connection (agent_addr)',
   reverseIntro:
-    'The agent initiates an outbound mTLS 1.3 / yamux reverse tunnel to waygated — zero open inbound management ports and no WireGuard required.',
+    'The agent connects out to waygated over an encrypted reverse tunnel — no open inbound management ports or WireGuard required.',
   reverseDisabledTitle: 'Reverse tunnel listener is not enabled',
   reverseDisabledBody:
     'Set agent_tunnel_listen (e.g. "0.0.0.0:9443") and optional agent_tunnel_public_url in waygated.json, then restart waygated to enable one-command onboarding.',
@@ -38,7 +38,7 @@ export const nodesAddDrawerReverseEn = {
   reverseExpiresIn: 'Expires in {{remaining}}',
   reverseExpired: 'Expired',
   reverseOneTimeNote:
-    'Single-use token (stored as SHA-256 hash only). The node generates its private key locally, submits a CSR, and appears online automatically.',
+    'Single-use token. The node generates its key locally and appears online automatically once connected.',
   reverseErrorFallback: 'Failed to generate join token.',
   reverseRevokeErrorFallback: 'Failed to revoke join token.',
   reverseCopyError: 'Clipboard is unavailable. Select and copy the command manually.',

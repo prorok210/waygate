@@ -6,7 +6,17 @@ import type {
   NodeDetailDTO,
 } from '@/api/types';
 import { cn } from '@/common/cn';
-import { Button, CoreHaproxy, CoreXray, Download, Refresh, Skeleton, StatusBadge } from '@/common/ui';
+import {
+  Button,
+  CoreHaproxy,
+  CoreXray,
+  Download,
+  Pill,
+  PillLabel,
+  Refresh,
+  Skeleton,
+  StatusBadge,
+} from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { resolveInstalledXrayInfo } from '../model/coreInstall';
 import { getNodeCoreStatus, isNodeCoreConfigured, resolveActiveCoreVersion } from '../model/nodeValidation';
@@ -43,10 +53,12 @@ function HostBinaryPill({ core }: { core: InstalledCoreInfoDTO }) {
     : t('nodes.installedCores.notInstalled', { core: displayName });
 
   return (
-    <span
+    <Pill
+      size="md"
       data-testid={`core-installed-binary-${core.type}`}
+      icon={core.type === 'haproxy' ? <CoreHaproxy size={12} /> : <CoreXray size={12} />}
       className={cn(
-        'type-mono-sm inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[0.75rem]',
+        'mono',
         core.available
           ? core.type === 'haproxy'
             ? 'border-series-orchid/35 bg-orchid-tint text-series-orchid'
@@ -54,12 +66,7 @@ function HostBinaryPill({ core }: { core: InstalledCoreInfoDTO }) {
           : 'border-line-hairline bg-input text-fg-muted',
       )}
     >
-      {core.type === 'haproxy' ? (
-        <CoreHaproxy size={12} aria-hidden="true" />
-      ) : (
-        <CoreXray size={12} aria-hidden="true" />
-      )}
-      <span>{label}</span>
+      <PillLabel>{label}</PillLabel>
       {core.managed ? (
         <span
           data-testid={core.type === 'xray' ? 'core-xray-agent-owned-tag' : undefined}
@@ -69,7 +76,7 @@ function HostBinaryPill({ core }: { core: InstalledCoreInfoDTO }) {
           {t('nodes.coreInstall.agentOwnedBadge')}
         </span>
       ) : null}
-    </span>
+    </Pill>
   );
 }
 

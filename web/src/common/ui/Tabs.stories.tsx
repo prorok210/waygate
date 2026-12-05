@@ -63,3 +63,28 @@ export const Underline = meta.story({
     defaultValue: 'rules',
   },
 });
+
+export const PillWithLowercaseAndRussian = meta.story({
+  globals: { locale: 'ru' },
+  render: () => (
+    <TabsDemo
+      aria-label="Режимы конфигурации"
+      value="xhttp"
+      onValueChange={fn()}
+      items={[
+        {
+          value: 'xhttp',
+          label: 'xhttp',
+          badge: 2,
+          content: <p className="type-body text-fg-secondary">Транспорт xhttp</p>,
+        },
+        {
+          value: 'events',
+          label: 'События',
+          badge: 1,
+          content: <p className="type-body text-fg-secondary">События тревог</p>,
+        },
+      ]}
+    />
+  ),
+});

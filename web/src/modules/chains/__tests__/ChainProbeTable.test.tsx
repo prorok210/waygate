@@ -236,4 +236,56 @@ describe('ChainProbeTable', () => {
     expect(within(table).getByText(/using fallback ipv4/)).toBeInTheDocument();
     expect(screen.getByText(/DEGRADED · 28 ms/)).toBeInTheDocument();
   });
+
+  it('resolves single-hop probe fallback port via resolveHopDisplayPort (443 vs SNI-mux direct_port)', () => {
+    const directOnlyNode = makeNode({
+      id: 21,
+      name: 'exit-direct-only',
+      core_type: 'xray',
+      direct_port: 8443,
+      exit_sni_mux: false,
+      behind_sni_mux: false,
+    });
+    const sniMuxNode = makeNode({
+      id: 22,
+      name: 'exit-snimux',
+      core_type: 'xray',
+      direct_port: 9443,
+      exit_sni_mux: true,
+      behind_sni_mux: true,
+    });
+    const directSingleChain: ChainDTO = {
+      ...MULTI_CHAIN,
+      id: 21,
+      entry_port: 0,
+      egress_mode: 'direct',
+      gateway_id: null,
+      hops: [{ ...MULTI_CHAIN.hops[0]!, node_id: 21, node_name: 'exit-direct-only' }],
+    };
+    const sniMuxSingleChain: ChainDTO = {
+      ...directSingleChain,
+      id: 22,
+      hops: [{ ...MULTI_CHAIN.hops[0]!, node_id: 22, node_name: 'exit-snimux' }],
+    };
+
+    const { rerender } = renderWithProviders(
+      <ChainProbeTable
+        chain={directSingleChain}
+        nodes={[directOnlyNode, sniMuxNode]}
+        gateways={GATEWAYS}
+        probeResult={{ chain_id: 21, ok: true, hops: [] }}
+      />,
+    );
+    expect(screen.getByText('192.0.2.31:443 · xray')).toBeInTheDocument();
+
+    rerender(
+      <ChainProbeTable
+        chain={sniMuxSingleChain}
+        nodes={[directOnlyNode, sniMuxNode]}
+        gateways={GATEWAYS}
+        probeResult={{ chain_id: 22, ok: true, hops: [] }}
+      />,
+    );
+    expect(screen.getByText('192.0.2.32:9443 · xray')).toBeInTheDocument();
+  });
 });

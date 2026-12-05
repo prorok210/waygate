@@ -1,6 +1,8 @@
 import { cn } from '@/common/cn';
+import { HoverPopover, Pill, PillLabel } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { UserIpActivityEntry } from '../model/ipActivity';
+import { UserIpActivityEntryItem } from './UserIpActivityEntryItem';
 
 export interface UserIpActivityCellProps {
   entries: readonly UserIpActivityEntry[];
@@ -10,50 +12,73 @@ export interface UserIpActivityCellProps {
 export function UserIpActivityCell({ entries, className }: UserIpActivityCellProps) {
   const { t } = useI18n();
 
-  if (entries.length === 0) {
-    return <span className={cn('type-meta text-fg-muted', className)}>{t('users.offline')}</span>;
-  }
-
   const [first, ...remaining] = entries;
   if (!first) {
     return <span className={cn('type-meta text-fg-muted', className)}>{t('users.offline')}</span>;
   }
 
-  const remainingSummary = remaining
-    .map((entry) => (entry.subscriptionName ? `${entry.ip} — ${entry.subscriptionName}` : entry.ip))
-    .join(', ');
-
   return (
-    <div data-testid="user-ip-activity" className={cn('flex flex-wrap items-center gap-1.5', className)}>
-      <span
-        data-testid="user-ip-activity-primary"
-        className="inline-flex max-w-[260px] items-center gap-1.5 rounded-full border border-series-teal/30 bg-teal-tint px-2.5 py-0.5 whitespace-nowrap"
-      >
-        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-series-teal" />
-        <span translate="no" className="type-mono-sm text-series-teal">
-          {first.ip}
-        </span>
-        {first.subscriptionName ? (
-          <>
-            <span aria-hidden="true" className="type-meta text-fg-muted">
-              —
-            </span>
-            <span translate="no" className="type-meta truncate text-fg">
-              {first.subscriptionName}
-            </span>
-          </>
-        ) : null}
-      </span>
+    <div data-testid="user-ip-activity" className={cn('inline-flex max-w-full items-center', className)}>
+      <HoverPopover
+        openDelay={120}
+        closeDelay={150}
+        contentTestId="user-ip-activity-popover"
+        contentClassName="w-[340px] max-w-[calc(100vw-24px)]"
+        onContentClick={(e) => e.stopPropagation()}
+        trigger={
+          <button
+            type="button"
+            data-testid="user-ip-activity-trigger"
+            onClick={(e) => e.stopPropagation()}
+            className="group/ip waygate-touch-target inline-flex max-w-full cursor-pointer flex-wrap items-center gap-1.5 rounded-full text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+          >
+            <span className="sr-only">{t('users.columns.ipActivity')}: </span>
+            <Pill
+              size="md"
+              truncate
+              data-testid="user-ip-activity-primary"
+              icon={<span className="size-1.5 rounded-full bg-series-teal" />}
+              className="border-series-teal/30 bg-teal-tint px-2.5 text-series-teal transition-[border-color,background-color] duration-150 ease-out group-hover/ip:border-series-teal/60"
+            >
+              <PillLabel translate="no" truncate className="mono max-w-[190px]">
+                {first.ip}
+              </PillLabel>
+            </Pill>
 
-      {remaining.length > 0 ? (
-        <span
-          data-testid="user-ip-activity-more"
-          title={remainingSummary}
-          className="type-mono-sm inline-flex items-center rounded-full border border-line-hairline bg-input px-2 py-0.5 whitespace-nowrap text-fg-secondary"
+            {remaining.length > 0 ? (
+              <Pill
+                size="md"
+                data-testid="user-ip-activity-more"
+                className="mono border-line-hairline bg-input px-2 text-fg-secondary transition-[border-color,color] duration-150 ease-out group-hover/ip:border-line-control group-hover/ip:text-fg"
+              >
+                {t('users.ipActivityMore', { count: remaining.length })}
+              </Pill>
+            ) : null}
+          </button>
+        }
+      >
+        <div className="mb-1.5 flex items-center justify-between gap-2 border-b border-line-divider pb-1.5">
+          <span className="type-header text-fg-secondary">{t('users.ipActivityPopoverHeading')}</span>
+          <span className="type-mono-sm text-fg-muted">{entries.length}</span>
+        </div>
+        <ul
+          tabIndex={entries.length > 4 ? 0 : undefined}
+          className={cn(
+            'flex flex-col gap-1',
+            entries.length > 4 &&
+              'max-h-60 overflow-y-auto rounded-sm focus-visible:outline-2 focus-visible:outline-focus-ring',
+          )}
         >
-          {t('users.ipActivityMore', { count: remaining.length })}
-        </span>
-      ) : null}
+          {entries.map((entry) => (
+            <UserIpActivityEntryItem
+              key={`${entry.ip}-${entry.subscriptionId ?? 'user'}`}
+              entry={entry}
+              layout="stacked"
+              testId="user-ip-activity-popover-item"
+            />
+          ))}
+        </ul>
+      </HoverPopover>
     </div>
   );
 }

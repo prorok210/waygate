@@ -10,6 +10,7 @@ import {
   LiveDot,
   MoreVertical,
   NavNodes,
+  PillLabel,
   Plus,
   Refresh,
   Select,
@@ -324,15 +325,15 @@ export function NodesTable({
                 aria-pressed={filter === pill.id}
                 onClick={() => onFilterChange(pill.id)}
                 className={cn(
-                  'waygate-touch-target h-8 rounded-full px-3 text-[0.75rem] font-medium whitespace-nowrap transition-[background-color,color] duration-150',
+                  'waygate-touch-target waygate-pill inline-flex h-8 items-center justify-center rounded-full border px-3 text-[0.75rem] leading-none font-medium whitespace-nowrap transition-[background-color,color,border-color] duration-150',
                   filter === pill.id
-                    ? 'waygate-pill-active border border-accent-signal/35 text-fg'
+                    ? 'waygate-pill-active border-accent-signal/35 text-fg'
                     : pill.id === 'attention' && counts.attention > 0
-                      ? 'text-crit hover:text-fg'
-                      : 'text-fg-secondary hover:text-fg',
+                      ? 'border-transparent text-crit hover:text-fg'
+                      : 'border-transparent text-fg-secondary hover:text-fg',
                 )}
               >
-                {pill.label}
+                <PillLabel>{pill.label}</PillLabel>
               </button>
             ))}
           </div>
