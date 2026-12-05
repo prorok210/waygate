@@ -111,7 +111,6 @@ export function NodesTable({
       key: 'name',
       header: t('nodes.colNode'),
       stickyFirst: true,
-      cellClassName: 'align-top',
       renderCell: (node) => {
         const agent = resolveAgentDisplay(node);
         const dotSpec = resolveAgentDot(agent.status);
@@ -145,19 +144,16 @@ export function NodesTable({
     {
       key: 'core',
       header: t('nodes.colCore'),
-      cellClassName: 'align-top',
       renderCell: (node) => <NodeCoreStatusCell node={node} layout="cell" />,
     },
     {
       key: 'endpoints',
       header: t('nodes.colEndpoints'),
-      cellClassName: 'align-top',
       renderCell: (node) => <NodeEndpointsCell node={node} variant="table" />,
     },
     {
       key: 'health',
       header: t('nodes.colHealth'),
-      cellClassName: 'align-top',
       renderCell: (node) => {
         const agent = resolveAgentDisplay(node);
         return (
@@ -179,7 +175,6 @@ export function NodesTable({
     {
       key: 'transport',
       header: t('nodes.colMode'),
-      cellClassName: 'align-top',
       renderCell: (node) => <NodeTransportBadges node={node} />,
     },
     {

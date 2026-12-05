@@ -440,18 +440,13 @@ describe('NodesPage (S04)', () => {
     render(wrapper);
 
     const table = await screen.findByRole('table');
-    const headers = within(table).getAllByRole('columnheader');
-    for (const th of headers) {
-      expect(th.className).not.toContain('align-top');
-    }
-
     const row21 = within(table).getByText('fqdn-edge-21').closest('tr') as HTMLElement;
     const cells21 = within(row21).getAllByRole('cell');
     expect(within(cells21[0]!).queryByText('fqdn-edge-21.example.com')).not.toBeInTheDocument();
     expect(within(cells21[0]!).queryByText('198.51.100.21')).not.toBeInTheDocument();
     expect(within(cells21[0]!).queryByText(/10\.250\.0\.21:9223/)).not.toBeInTheDocument();
-    for (let idx = 0; idx < 5; idx += 1) {
-      expect(cells21[idx]!.className).toContain('align-top');
+    for (const cell of cells21) {
+      expect(cell.className).not.toContain('align-top');
     }
 
     const endpoints21 = within(row21).getByTestId('node-endpoints-21');

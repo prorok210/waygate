@@ -770,15 +770,26 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     await expect(noDomainNodeCell).not.toContainText(harness.secondaryAgentAddr);
     await expect(noDomainRow.getByTestId(`node-endpoint-domain-${noDomainNode.id}`)).toHaveCount(0);
 
-    // 2. Core/Health/Node/Endpoints/Transport top-line alignment & compact stacked Transport
+    // 2. Vertically centered row cells, aligned Core/Agent stacks & compact stacked Transport
     const alignment = await fqdnRow.evaluate((row) => {
       const cells = Array.from(row.querySelectorAll('td'));
-      const nodeLink = cells[0]?.querySelector('a')?.getBoundingClientRect();
+      const rowRect = row.getBoundingClientRect();
+      const rowCenterY = (rowRect.top + rowRect.bottom) / 2;
+      const centerOf = (el: Element | null | undefined) => {
+        if (!el) return Number.NaN;
+        const r = el.getBoundingClientRect();
+        return (r.top + r.bottom) / 2;
+      };
+      const nodeContent = cells[0]?.firstElementChild;
+      const coreStack = cells[1]?.firstElementChild;
       const corePills = Array.from(cells[1]?.querySelectorAll('.waygate-pill') ?? []).map((el) =>
         el.getBoundingClientRect(),
       );
-      const endpointFirstLine = cells[2]?.querySelector('div > div')?.getBoundingClientRect();
+      const endpointsStack = cells[2]?.firstElementChild;
+      const agentStack = cells[3]?.firstElementChild;
       const agentPill = cells[3]?.querySelector('.waygate-pill')?.getBoundingClientRect();
+      const transportStack = cells[4]?.firstElementChild;
+      const actionsStack = cells[5]?.firstElementChild;
       const clientRow = cells[4]
         ?.querySelector('[data-testid="node-transport-client"]')
         ?.getBoundingClientRect();
@@ -789,13 +800,17 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
         ?.querySelector('[data-testid="node-config-override"]')
         ?.getBoundingClientRect();
       return {
-        nodeTop: nodeLink?.top ?? 0,
+        rowCenterY,
+        nodeCenterY: centerOf(nodeContent),
+        coreCenterY: centerOf(coreStack),
+        endpointsCenterY: centerOf(endpointsStack),
+        agentCenterY: centerOf(agentStack),
+        transportCenterY: centerOf(transportStack),
+        actionsCenterY: centerOf(actionsStack),
         coreTop: corePills[0]?.top ?? 0,
         corePillLeftDiff:
           corePills.length === 2 ? Math.abs(corePills[0]!.left - corePills[1]!.left) : Number.NaN,
-        endpointTop: endpointFirstLine?.top ?? 0,
         agentTop: agentPill?.top ?? 0,
-        clientTop: clientRow?.top ?? 0,
         clientBottom: clientRow?.bottom ?? 0,
         transitTop: transitRow?.top ?? 0,
         transitBottom: transitRow?.bottom ?? 0,
@@ -803,10 +818,13 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
       };
     });
 
+    expect(Math.abs(alignment.nodeCenterY - alignment.rowCenterY)).toBeLessThanOrEqual(2);
+    expect(Math.abs(alignment.coreCenterY - alignment.rowCenterY)).toBeLessThanOrEqual(2);
+    expect(Math.abs(alignment.endpointsCenterY - alignment.rowCenterY)).toBeLessThanOrEqual(2);
+    expect(Math.abs(alignment.agentCenterY - alignment.rowCenterY)).toBeLessThanOrEqual(2);
+    expect(Math.abs(alignment.transportCenterY - alignment.rowCenterY)).toBeLessThanOrEqual(2);
+    expect(Math.abs(alignment.actionsCenterY - alignment.rowCenterY)).toBeLessThanOrEqual(2);
     expect(Math.abs(alignment.coreTop - alignment.agentTop)).toBeLessThanOrEqual(2);
-    expect(Math.abs(alignment.nodeTop - alignment.coreTop)).toBeLessThanOrEqual(2);
-    expect(Math.abs(alignment.endpointTop - alignment.coreTop)).toBeLessThanOrEqual(2);
-    expect(Math.abs(alignment.clientTop - alignment.coreTop)).toBeLessThanOrEqual(2);
     expect(alignment.corePillLeftDiff).toBeLessThanOrEqual(1);
     expect(alignment.transitTop).toBeGreaterThanOrEqual(alignment.clientBottom - 1);
     expect(alignment.overrideTop).toBeGreaterThanOrEqual(alignment.transitBottom - 1);

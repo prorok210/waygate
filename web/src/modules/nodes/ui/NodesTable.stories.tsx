@@ -138,6 +138,15 @@ async function assertTableAlignmentAndCleanColumns(canvasElement: HTMLElement) {
     expect(Math.abs(headerContentRight - cellContentRight)).toBeLessThanOrEqual(2);
     expect(Math.abs(cellContentRight - actionBtnRect.right)).toBeLessThanOrEqual(2);
     expect(within(firstCell).queryByText(/\.example\.com/)).toBeNull();
+    const rowRect = row.getBoundingClientRect();
+    const rowCenterY = (rowRect.top + rowRect.bottom) / 2;
+    for (const cell of cells) {
+      const content = cell.firstElementChild;
+      if (content) {
+        const contentRect = content.getBoundingClientRect();
+        expect(Math.abs((contentRect.top + contentRect.bottom) / 2 - rowCenterY)).toBeLessThanOrEqual(2);
+      }
+    }
   }
 }
 
