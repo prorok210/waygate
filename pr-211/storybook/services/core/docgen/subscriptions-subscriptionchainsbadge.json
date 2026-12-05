@@ -32,6 +32,27 @@
               }
             ]
           },
+          "maxVisible": {
+            "name": "maxVisible",
+            "required": false,
+            "type": {
+              "name": "number"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "2"
+            },
+            "parent": {
+              "name": "SubscriptionChainsBadgeProps",
+              "fileName": "src/modules/subscriptions/ui/SubscriptionChainsBadge.tsx"
+            },
+            "declarations": [
+              {
+                "name": "SubscriptionChainsBadgeProps",
+                "fileName": "src/modules/subscriptions/ui/SubscriptionChainsBadge.tsx"
+              }
+            ]
+          },
           "className": {
             "name": "className",
             "required": false,
@@ -69,6 +90,22 @@
           "table": {
             "type": {
               "summary": "readonly { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]"
+            }
+          }
+        },
+        "maxVisible": {
+          "name": "maxVisible",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "number"
+          },
+          "table": {
+            "type": {
+              "summary": "number"
+            },
+            "defaultValue": {
+              "summary": "2"
             }
           }
         },

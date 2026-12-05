@@ -620,7 +620,7 @@
 <header>
   <div class="wrap">
     <h1>Manifest Debugger</h1>
-    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><span class="filter-pill ok" aria-disabled="true">41 components ok</span><a class="filter-pill info" data-k="infos" href="#filter-infos">40/41 infos</a><span class="filter-pill ok" aria-disabled="true">180 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">73/180 incomplete snippets</a></div>
+    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/47 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">46/47 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">1/47 without API description</a><span class="filter-pill ok" aria-disabled="true">229 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">88/229 incomplete snippets</a></div>
   </div>
 </header>
 <main>
@@ -1336,7 +1336,7 @@ status: { core_type?: string | undefined; error?: string | undefined; finished_a
       <div class="badges">
         <label for="c-4-ui-datatable-props" class="badge ok as-toggle">21 prop types</label>
         <label for="c-4-ui-datatable-info" class="badge info as-toggle">1 info</label>
-        <label for="c-4-ui-datatable-stories" class="badge ok as-toggle">1 story</label>
+        <label for="c-4-ui-datatable-stories" class="badge ok as-toggle">2 stories</label>
         
         
       </div>
@@ -1447,6 +1447,16 @@ import { fn } from 'storybook/test';</code></pre>
   sort={{ key: &#39;name&#39;, direction: &#39;asc&#39; }}
   onSort={fn()}
 /&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Expandable</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const Expandable = () =&gt; &lt;ExpandableDataTableStory /&gt;;</code></pre>
               
             </div>
         </div>
@@ -6184,6 +6194,179 @@ import { MOCK_NODES } from '@/app/mocks/fixtures';</code></pre>
   </div>
 </article>
 <article
+  id="subscriptions-onlineipslist"
+  class="card 
+  no-error
+  has-info
+  no-story-error
+  no-story-warning
+  
+  no-doc-error"
+  role="listitem"
+  aria-label="OnlineIpsList">
+  <div class="head">
+    <div class="title">
+      <h2><span class="status-dot dot-ok"></span> OnlineIpsList</h2>
+      <div class="badges">
+        <label for="c-27-subscriptions-onlineipslist-props" class="badge ok as-toggle">4 prop types</label>
+        <label for="c-27-subscriptions-onlineipslist-info" class="badge info as-toggle">1 info</label>
+        <label for="c-27-subscriptions-onlineipslist-stories" class="badge ok as-toggle">7 stories</label>
+        
+        
+      </div>
+    </div>
+    <div class="meta" title="./src/modules/subscriptions/ui/OnlineIpsList.stories.tsx">subscriptions-onlineipslist · ./src/modules/subscriptions/ui/OnlineIpsList.stories.tsx</div>
+    
+    
+    
+  </div>
+
+  <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
+  
+  <input id="c-27-subscriptions-onlineipslist-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-27-subscriptions-onlineipslist-stories" class="tg tg-stories" type="checkbox" hidden />
+  
+  
+  <input id="c-27-subscriptions-onlineipslist-props" class="tg tg-props" type="checkbox" hidden />
+
+  <div class="panels">
+    
+    
+        <div class="panel panel-info">
+          
+    <div class="note info">
+      <div class="note-title">Info</div>
+      <div class="note-body">No description found. Write a jsdoc comment such as /** Component description */.</div>
+    </div>
+        </div>
+    
+        <div class="panel panel-props">
+          <div class="note ok">
+            <div class="row">
+              <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
+              <span class="badge ok">4 prop types</span>
+            </div>
+            <pre><code>Component: src/modules/subscriptions/ui/OnlineIpsList.tsx::OnlineIpsList</code></pre>
+            <pre><code>Props:</code></pre>
+            <pre><code>className?: string
+
+ips: readonly string[]
+
+maxVisible?: number = 3
+
+offlineLabel?: string</code></pre>
+          </div>
+        </div>
+    
+        <div class="panel panel-stories">
+          
+          
+          
+          <div class="note ok">
+                <div class="row">
+                  <span class="ex-name">Imports</span>
+                </div>
+                <pre><code>import { OnlineIpsList } from './OnlineIpsList';</code></pre>
+              </div>
+          
+          
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Overflow With Hover Popover</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const OverflowWithHoverPopover = () =&gt; (
+  &lt;OnlineIpsList ips={[&#39;192.0.2.10&#39;, &#39;198.51.100.20&#39;, &#39;203.0.113.30&#39;, &#39;2001:db8::40&#39;]} /&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Column Up To Three</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const ColumnUpToThree = () =&gt; (
+  &lt;OnlineIpsList ips={[&#39;198.51.100.42&#39;, &#39;203.0.113.77&#39;, &#39;192.0.2.10&#39;]} /&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Single Ip</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const SingleIp = () =&gt; &lt;OnlineIpsList ips={[&#39;198.51.100.42&#39;]} /&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Offline</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const Offline = () =&gt; &lt;OnlineIpsList ips={[]} /&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Many Ips Scrollable</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const ManyIpsScrollable = () =&gt; (
+  &lt;OnlineIpsList
+    ips={[
+      &#39;192.0.2.10&#39;,
+      &#39;192.0.2.11&#39;,
+      &#39;198.51.100.20&#39;,
+      &#39;198.51.100.21&#39;,
+      &#39;203.0.113.30&#39;,
+      &#39;203.0.113.31&#39;,
+      &#39;2001:db8:85a3:0:0:8a2e:370:7334&#39;,
+      &#39;2001:db8:cafe:11::99&#39;,
+    ]}
+  /&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Mobile Viewport</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const MobileViewport = () =&gt; (
+  &lt;OnlineIpsList ips={[&#39;192.0.2.10&#39;, &#39;198.51.100.20&#39;, &#39;203.0.113.30&#39;, &#39;2001:db8::40&#39;]} /&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Russian Locale</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const RussianLocale = () =&gt; (
+  &lt;OnlineIpsList ips={[&#39;192.0.2.10&#39;, &#39;198.51.100.20&#39;, &#39;203.0.113.30&#39;, &#39;2001:db8::40&#39;]} /&gt;
+);</code></pre>
+              
+            </div>
+        </div>
+    
+    
+  </div>
+</article>
+<article
   id="overview-overviewkpigrid"
   class="card 
   no-error
@@ -6198,9 +6381,9 @@ import { MOCK_NODES } from '@/app/mocks/fixtures';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> OverviewKpiGrid</h2>
       <div class="badges">
-        <label for="c-27-overview-overviewkpigrid-props" class="badge ok as-toggle">4 prop types</label>
-        <label for="c-27-overview-overviewkpigrid-info" class="badge info as-toggle">1 info</label>
-        <label for="c-27-overview-overviewkpigrid-stories" class="badge ok as-toggle">5 stories</label>
+        <label for="c-28-overview-overviewkpigrid-props" class="badge ok as-toggle">4 prop types</label>
+        <label for="c-28-overview-overviewkpigrid-info" class="badge info as-toggle">1 info</label>
+        <label for="c-28-overview-overviewkpigrid-stories" class="badge ok as-toggle">5 stories</label>
         
         
       </div>
@@ -6213,11 +6396,11 @@ import { MOCK_NODES } from '@/app/mocks/fixtures';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-27-overview-overviewkpigrid-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-27-overview-overviewkpigrid-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-28-overview-overviewkpigrid-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-28-overview-overviewkpigrid-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-27-overview-overviewkpigrid-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-28-overview-overviewkpigrid-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -6545,9 +6728,9 @@ traffic: OverviewTrafficSummary</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> OverviewPage</h2>
       <div class="badges">
-        <label for="c-28-pages-overviewpage-props" class="badge ok as-toggle">1 prop type</label>
-        <label for="c-28-pages-overviewpage-info" class="badge info as-toggle">1 info</label>
-        <label for="c-28-pages-overviewpage-stories" class="badge ok as-toggle">4 stories</label>
+        <label for="c-29-pages-overviewpage-props" class="badge ok as-toggle">1 prop type</label>
+        <label for="c-29-pages-overviewpage-info" class="badge info as-toggle">1 info</label>
+        <label for="c-29-pages-overviewpage-stories" class="badge ok as-toggle">4 stories</label>
         
         
       </div>
@@ -6560,11 +6743,11 @@ traffic: OverviewTrafficSummary</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-28-pages-overviewpage-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-28-pages-overviewpage-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-29-pages-overviewpage-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-29-pages-overviewpage-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-28-pages-overviewpage-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-29-pages-overviewpage-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -6662,9 +6845,9 @@ import { SSEProvider } from '@/modules/live';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> OverviewTelemetryCard</h2>
       <div class="badges">
-        <label for="c-29-overview-overviewtelemetrycard-props" class="badge ok as-toggle">14 prop types</label>
-        <label for="c-29-overview-overviewtelemetrycard-info" class="badge info as-toggle">1 info</label>
-        <label for="c-29-overview-overviewtelemetrycard-stories" class="badge ok as-toggle">11 stories · 6 incomplete</label>
+        <label for="c-30-overview-overviewtelemetrycard-props" class="badge ok as-toggle">14 prop types</label>
+        <label for="c-30-overview-overviewtelemetrycard-info" class="badge info as-toggle">1 info</label>
+        <label for="c-30-overview-overviewtelemetrycard-stories" class="badge ok as-toggle">11 stories · 6 incomplete</label>
         
         
       </div>
@@ -6677,11 +6860,11 @@ import { SSEProvider } from '@/modules/live';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-29-overview-overviewtelemetrycard-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-29-overview-overviewtelemetrycard-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-30-overview-overviewtelemetrycard-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-30-overview-overviewtelemetrycard-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-29-overview-overviewtelemetrycard-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-30-overview-overviewtelemetrycard-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -7138,9 +7321,9 @@ import { buildMockTimeseries } from '@/app/mocks/fixturesOps';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> ReverseTunnelJoinSection</h2>
       <div class="badges">
-        <label for="c-30-modules-nodes-reversetunneljoinsection-props" class="badge ok as-toggle">16 prop types</label>
-        <label for="c-30-modules-nodes-reversetunneljoinsection-info" class="badge info as-toggle">1 info</label>
-        <label for="c-30-modules-nodes-reversetunneljoinsection-stories" class="badge ok as-toggle">5 stories · 2 incomplete</label>
+        <label for="c-31-modules-nodes-reversetunneljoinsection-props" class="badge ok as-toggle">16 prop types</label>
+        <label for="c-31-modules-nodes-reversetunneljoinsection-info" class="badge info as-toggle">1 info</label>
+        <label for="c-31-modules-nodes-reversetunneljoinsection-stories" class="badge ok as-toggle">5 stories · 2 incomplete</label>
         
         
       </div>
@@ -7153,11 +7336,11 @@ import { buildMockTimeseries } from '@/app/mocks/fixturesOps';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-30-modules-nodes-reversetunneljoinsection-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-30-modules-nodes-reversetunneljoinsection-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-31-modules-nodes-reversetunneljoinsection-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-31-modules-nodes-reversetunneljoinsection-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-30-modules-nodes-reversetunneljoinsection-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-31-modules-nodes-reversetunneljoinsection-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -7409,9 +7592,9 @@ tunnelEnabled: boolean</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> RingGauge</h2>
       <div class="badges">
-        <label for="c-31-ui-ringgauge-props" class="badge ok as-toggle">7 prop types</label>
-        <label for="c-31-ui-ringgauge-info" class="badge info as-toggle">1 info</label>
-        <label for="c-31-ui-ringgauge-stories" class="badge ok as-toggle">3 stories</label>
+        <label for="c-32-ui-ringgauge-props" class="badge ok as-toggle">7 prop types</label>
+        <label for="c-32-ui-ringgauge-info" class="badge info as-toggle">1 info</label>
+        <label for="c-32-ui-ringgauge-stories" class="badge ok as-toggle">3 stories</label>
         
         
       </div>
@@ -7424,11 +7607,11 @@ tunnelEnabled: boolean</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-31-ui-ringgauge-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-31-ui-ringgauge-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-32-ui-ringgauge-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-32-ui-ringgauge-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-31-ui-ringgauge-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-32-ui-ringgauge-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -7556,9 +7739,9 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> SegmentedControl</h2>
       <div class="badges">
-        <label for="c-32-ui-segmentedcontrol-props" class="badge ok as-toggle">7 prop types</label>
-        <label for="c-32-ui-segmentedcontrol-info" class="badge info as-toggle">1 info</label>
-        <label for="c-32-ui-segmentedcontrol-stories" class="badge ok as-toggle">1 story</label>
+        <label for="c-33-ui-segmentedcontrol-props" class="badge ok as-toggle">7 prop types</label>
+        <label for="c-33-ui-segmentedcontrol-info" class="badge info as-toggle">1 info</label>
+        <label for="c-33-ui-segmentedcontrol-stories" class="badge ok as-toggle">1 story</label>
         
         
       </div>
@@ -7571,11 +7754,11 @@ import { fn } from 'storybook/test';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-32-ui-segmentedcontrol-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-32-ui-segmentedcontrol-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-33-ui-segmentedcontrol-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-33-ui-segmentedcontrol-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-32-ui-segmentedcontrol-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-33-ui-segmentedcontrol-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -7665,9 +7848,9 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> SegmentedQuotaBar</h2>
       <div class="badges">
-        <label for="c-33-ui-segmentedquotabar-props" class="badge ok as-toggle">7 prop types</label>
-        <label for="c-33-ui-segmentedquotabar-info" class="badge info as-toggle">1 info</label>
-        <label for="c-33-ui-segmentedquotabar-stories" class="badge ok as-toggle">2 stories · 2 incomplete</label>
+        <label for="c-34-ui-segmentedquotabar-props" class="badge ok as-toggle">7 prop types</label>
+        <label for="c-34-ui-segmentedquotabar-info" class="badge info as-toggle">1 info</label>
+        <label for="c-34-ui-segmentedquotabar-stories" class="badge ok as-toggle">2 stories · 2 incomplete</label>
         
         
       </div>
@@ -7680,11 +7863,11 @@ import { fn } from 'storybook/test';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-33-ui-segmentedquotabar-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-33-ui-segmentedquotabar-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-34-ui-segmentedquotabar-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-34-ui-segmentedquotabar-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-33-ui-segmentedquotabar-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-34-ui-segmentedquotabar-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -7786,9 +7969,9 @@ usedBytes: number</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> Select</h2>
       <div class="badges">
-        <label for="c-34-ui-select-props" class="badge ok as-toggle">23 prop types</label>
-        <label for="c-34-ui-select-info" class="badge info as-toggle">1 info</label>
-        <label for="c-34-ui-select-stories" class="badge ok as-toggle">2 stories</label>
+        <label for="c-35-ui-select-props" class="badge ok as-toggle">23 prop types</label>
+        <label for="c-35-ui-select-info" class="badge info as-toggle">1 info</label>
+        <label for="c-35-ui-select-stories" class="badge ok as-toggle">2 stories</label>
         
         
       </div>
@@ -7801,11 +7984,11 @@ usedBytes: number</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-34-ui-select-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-34-ui-select-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-35-ui-select-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-35-ui-select-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-34-ui-select-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-35-ui-select-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -7955,9 +8138,9 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> StatusBadge</h2>
       <div class="badges">
-        <label for="c-35-ui-statusbadge-props" class="badge ok as-toggle">6 prop types</label>
-        <label for="c-35-ui-statusbadge-info" class="badge info as-toggle">1 info</label>
-        <label for="c-35-ui-statusbadge-stories" class="badge ok as-toggle">2 stories</label>
+        <label for="c-36-ui-statusbadge-props" class="badge ok as-toggle">6 prop types</label>
+        <label for="c-36-ui-statusbadge-info" class="badge info as-toggle">1 info</label>
+        <label for="c-36-ui-statusbadge-stories" class="badge ok as-toggle">2 stories</label>
         
         
       </div>
@@ -7970,11 +8153,11 @@ import { fn } from 'storybook/test';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-35-ui-statusbadge-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-35-ui-statusbadge-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-36-ui-statusbadge-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-36-ui-statusbadge-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-35-ui-statusbadge-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-36-ui-statusbadge-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -8065,7 +8248,7 @@ variant?: &quot;up&quot; | &quot;degraded&quot; | &quot;unreachable&quot; | &quo
   no-error
   has-info
   no-story-error
-  no-story-warning
+  has-story-warning
   
   no-doc-error"
   role="listitem"
@@ -8074,9 +8257,9 @@ variant?: &quot;up&quot; | &quot;degraded&quot; | &quot;unreachable&quot; | &quo
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> SubscriptionChainsBadge</h2>
       <div class="badges">
-        <label for="c-36-subscriptions-subscriptionchainsbadge-props" class="badge ok as-toggle">2 prop types</label>
-        <label for="c-36-subscriptions-subscriptionchainsbadge-info" class="badge info as-toggle">1 info</label>
-        <label for="c-36-subscriptions-subscriptionchainsbadge-stories" class="badge ok as-toggle">3 stories</label>
+        <label for="c-37-subscriptions-subscriptionchainsbadge-props" class="badge ok as-toggle">3 prop types</label>
+        <label for="c-37-subscriptions-subscriptionchainsbadge-info" class="badge info as-toggle">1 info</label>
+        <label for="c-37-subscriptions-subscriptionchainsbadge-stories" class="badge ok as-toggle">8 stories · 3 incomplete</label>
         
         
       </div>
@@ -8089,11 +8272,11 @@ variant?: &quot;up&quot; | &quot;degraded&quot; | &quot;unreachable&quot; | &quo
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-36-subscriptions-subscriptionchainsbadge-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-36-subscriptions-subscriptionchainsbadge-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-37-subscriptions-subscriptionchainsbadge-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-37-subscriptions-subscriptionchainsbadge-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-36-subscriptions-subscriptionchainsbadge-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-37-subscriptions-subscriptionchainsbadge-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -8110,13 +8293,15 @@ variant?: &quot;up&quot; | &quot;degraded&quot; | &quot;unreachable&quot; | &quo
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">2 prop types</span>
+              <span class="badge ok">3 prop types</span>
             </div>
             <pre><code>Component: src/modules/subscriptions/ui/SubscriptionChainsBadge.tsx::SubscriptionChainsBadge</code></pre>
             <pre><code>Props:</code></pre>
             <pre><code>chains: readonly { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]
 
-className?: string</code></pre>
+className?: string
+
+maxVisible?: number = 2</code></pre>
           </div>
         </div>
     
@@ -8135,13 +8320,25 @@ import { MOCK_SUBSCRIPTIONS } from '@/app/mocks/fixtures';</code></pre>
           
             <div class="note ok">
               <div class="row">
-                <span class="ex-name">Multiple Chains</span>
+                <span class="ex-name">Overflow More Popover</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const OverflowMorePopover = () =&gt; (
+  &lt;SubscriptionChainsBadge chains={MANY_CHAINS.slice(0, 4)} /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `MANY_CHAINS` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Two Chains</span>
                 <span class="badge ok">story ok</span>
               </div>
               
               
-              <pre><code>const MultipleChains = () =&gt; (
-  &lt;SubscriptionChainsBadge chains={MOCK_SUBSCRIPTIONS[0]!.chains} /&gt;
+              <pre><code>const TwoChains = () =&gt; (
+  &lt;SubscriptionChainsBadge chains={MOCK_SUBSCRIPTIONS[0]!.chains.slice(0, 2)} /&gt;
 );</code></pre>
               
             </div>
@@ -8167,6 +8364,121 @@ import { MOCK_SUBSCRIPTIONS } from '@/app/mocks/fixtures';</code></pre>
               <pre><code>const Unbound = () =&gt; &lt;SubscriptionChainsBadge chains={[]} /&gt;;</code></pre>
               
             </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Long Chain Names</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const LongChainNames = () =&gt; (
+  &lt;SubscriptionChainsBadge
+    chains={[
+      {
+        chain_id: 21,
+        chain_name: &#39;eu-frankfurt-primary-multihop-xhttp-relay-01&#39;,
+        chain_label: &#39;Long EU Relay&#39;,
+        client_uuid: &#39;11111111-2222-4333-8444-555555555521&#39;,
+      },
+      {
+        chain_id: 22,
+        chain_name: &#39;us-virginia-secondary-vision-egress-02&#39;,
+        chain_label: &#39;Long US Exit&#39;,
+        client_uuid: &#39;11111111-2222-4333-8444-555555555522&#39;,
+      },
+      {
+        chain_id: 23,
+        chain_name: &#39;ap-singapore-failover-multihop-exit-03&#39;,
+        chain_label: &#39;Long SG Exit&#39;,
+        client_uuid: &#39;11111111-2222-4333-8444-555555555523&#39;,
+      },
+    ]}
+  /&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Many Chains Scrollable</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const ManyChainsScrollable = () =&gt; (
+  &lt;SubscriptionChainsBadge
+    chains={[
+      ...MOCK_SUBSCRIPTIONS[0]!.chains,
+      {
+        chain_id: 4,
+        chain_name: &#39;sg-low-latency&#39;,
+        chain_label: &#39;SG Low Latency&#39;,
+        client_uuid: &#39;11111111-2222-4333-8444-555555555510&#39;,
+      },
+      {
+        chain_id: 5,
+        chain_name: &#39;jp-edge-xhttp&#39;,
+        chain_label: &#39;JP Edge XHTTP&#39;,
+        client_uuid: &#39;11111111-2222-4333-8444-555555555511&#39;,
+      },
+      {
+        chain_id: 6,
+        chain_name: &#39;nl-mesh-primary&#39;,
+        chain_label: &#39;NL Mesh Primary&#39;,
+        client_uuid: &#39;11111111-2222-4333-8444-555555555512&#39;,
+      },
+      {
+        chain_id: 7,
+        chain_name: &#39;fi-direct-exit&#39;,
+        chain_label: &#39;FI Direct Exit&#39;,
+        client_uuid: &#39;11111111-2222-4333-8444-555555555513&#39;,
+      },
+      {
+        chain_id: 8,
+        chain_name: &#39;uk-vision-edge&#39;,
+        chain_label: &#39;UK Vision Edge&#39;,
+        client_uuid: &#39;11111111-2222-4333-8444-555555555514&#39;,
+      },
+      {
+        chain_id: 9,
+        chain_name: &#39;ch-privacy-relay&#39;,
+        chain_label: &#39;CH Privacy Relay&#39;,
+        client_uuid: &#39;11111111-2222-4333-8444-555555555515&#39;,
+      },
+      {
+        chain_id: 10,
+        chain_name: &#39;ca-fallback-exit&#39;,
+        chain_label: &#39;CA Fallback Exit&#39;,
+        client_uuid: &#39;11111111-2222-4333-8444-555555555516&#39;,
+      },
+    ]}
+  /&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Russian Locale</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const RussianLocale = () =&gt; (
+  &lt;SubscriptionChainsBadge chains={MANY_CHAINS.slice(0, 4)} /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `MANY_CHAINS` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Mobile Viewport</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const MobileViewport = () =&gt; (
+  &lt;SubscriptionChainsBadge chains={MANY_CHAINS.slice(0, 4)} /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `MANY_CHAINS` could not be resolved statically.</div>
+            </div>
         </div>
     
     
@@ -8187,9 +8499,9 @@ import { MOCK_SUBSCRIPTIONS } from '@/app/mocks/fixtures';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> SubscriptionDeliveryHero</h2>
       <div class="badges">
-        <label for="c-37-subscriptions-subscriptiondeliveryhero-props" class="badge ok as-toggle">14 prop types</label>
-        <label for="c-37-subscriptions-subscriptiondeliveryhero-info" class="badge info as-toggle">1 info</label>
-        <label for="c-37-subscriptions-subscriptiondeliveryhero-stories" class="badge ok as-toggle">5 stories · 5 incomplete</label>
+        <label for="c-38-subscriptions-subscriptiondeliveryhero-props" class="badge ok as-toggle">14 prop types</label>
+        <label for="c-38-subscriptions-subscriptiondeliveryhero-info" class="badge info as-toggle">1 info</label>
+        <label for="c-38-subscriptions-subscriptiondeliveryhero-stories" class="badge ok as-toggle">5 stories · 5 incomplete</label>
         
         
       </div>
@@ -8202,11 +8514,11 @@ import { MOCK_SUBSCRIPTIONS } from '@/app/mocks/fixtures';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-37-subscriptions-subscriptiondeliveryhero-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-37-subscriptions-subscriptiondeliveryhero-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-38-subscriptions-subscriptiondeliveryhero-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-38-subscriptions-subscriptiondeliveryhero-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-37-subscriptions-subscriptiondeliveryhero-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-38-subscriptions-subscriptiondeliveryhero-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -8345,9 +8657,9 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> Tabs</h2>
       <div class="badges">
-        <label for="c-38-ui-tabs-props" class="badge ok as-toggle">9 prop types</label>
-        <label for="c-38-ui-tabs-info" class="badge info as-toggle">1 info</label>
-        <label for="c-38-ui-tabs-stories" class="badge ok as-toggle">2 stories</label>
+        <label for="c-39-ui-tabs-props" class="badge ok as-toggle">9 prop types</label>
+        <label for="c-39-ui-tabs-info" class="badge info as-toggle">1 info</label>
+        <label for="c-39-ui-tabs-stories" class="badge ok as-toggle">2 stories</label>
         
         
       </div>
@@ -8360,11 +8672,11 @@ import { fn } from 'storybook/test';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-38-ui-tabs-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-38-ui-tabs-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-39-ui-tabs-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-39-ui-tabs-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-38-ui-tabs-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-39-ui-tabs-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -8508,9 +8820,9 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> TelemetryChart</h2>
       <div class="badges">
-        <label for="c-39-ui-telemetrychart-props" class="badge ok as-toggle">35 prop types</label>
-        <label for="c-39-ui-telemetrychart-info" class="badge info as-toggle">1 info</label>
-        <label for="c-39-ui-telemetrychart-stories" class="badge ok as-toggle">11 stories · 11 incomplete</label>
+        <label for="c-40-ui-telemetrychart-props" class="badge ok as-toggle">35 prop types</label>
+        <label for="c-40-ui-telemetrychart-info" class="badge info as-toggle">1 info</label>
+        <label for="c-40-ui-telemetrychart-stories" class="badge ok as-toggle">11 stories · 11 incomplete</label>
         
         
       </div>
@@ -8523,11 +8835,11 @@ import { fn } from 'storybook/test';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-39-ui-telemetrychart-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-39-ui-telemetrychart-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-40-ui-telemetrychart-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-40-ui-telemetrychart-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-39-ui-telemetrychart-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-40-ui-telemetrychart-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -8939,6 +9251,1248 @@ import { fn } from 'storybook/test';</code></pre>
   </div>
 </article>
 <article
+  id="pages-userdetailpage"
+  class="card 
+  has-error
+  has-info
+  no-story-error
+  no-story-warning
+  
+  no-doc-error"
+  role="listitem"
+  aria-label="UserDetailRouteHarness">
+  <div class="head">
+    <div class="title">
+      <h2><span class="status-dot dot-err"></span> UserDetailRouteHarness</h2>
+      <div class="badges">
+        <label for="c-41-pages-userdetailpage-err" class="badge err as-toggle">API error</label>
+        <label for="c-41-pages-userdetailpage-info" class="badge info as-toggle">1 info</label>
+        <label for="c-41-pages-userdetailpage-stories" class="badge ok as-toggle">8 stories</label>
+        
+        
+      </div>
+    </div>
+    <div class="meta" title="./src/pages/UserDetailPage.stories.tsx">pages-userdetailpage · ./src/pages/UserDetailPage.stories.tsx</div>
+    
+    
+    
+  </div>
+
+  <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
+  <input id="c-41-pages-userdetailpage-err" class="tg tg-err" type="checkbox" hidden />
+  <input id="c-41-pages-userdetailpage-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-41-pages-userdetailpage-stories" class="tg tg-stories" type="checkbox" hidden />
+  
+  
+  
+
+  <div class="panels">
+    
+        <div class="panel panel-err">
+          
+    <div class="note err">
+      <div class="note-title">API error</div>
+      <div class="note-body"><pre><code>No component file found for the &quot;UserDetailRouteHarness&quot; component.
+
+./src/pages/UserDetailPage.stories.tsx:
+import {
+  RouterProvider,
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+} from &#39;@tanstack/react-router&#39;;
+import { HttpResponse, http } from &#39;msw&#39;;
+import { expect } from &#39;storybook/test&#39;;
+import preview from &#39;../../.storybook/preview&#39;;
+import type { UserDetailDTO } from &#39;@/api/types&#39;;
+import { MOCK_SUBSCRIPTIONS, MOCK_USERS } from &#39;@/app/mocks/fixtures&#39;;
+import { handlers } from &#39;@/app/mocks/handlers&#39;;
+import { UserDetailPage } from &#39;./UserDetailPage&#39;;
+
+function UserDetailRouteHarness({ path }: { path: string }) {
+  const rootRoute = createRootRoute();
+  const detailRoute = createRoute({
+    getParentRoute: () =&gt; rootRoute,
+    path: &#39;/users/$id&#39;,
+    component: UserDetailPage,
+  });
+  const usersRoute = createRoute({
+    getParentRoute: () =&gt; rootRoute,
+    path: &#39;/users&#39;,
+    component: () =&gt; null,
+  });
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([detailRoute, usersRoute]),
+    history: createMemoryHistory({ initialEntries: [path] }),
+  });
+  return &lt;RouterProvider router={router} /&gt;;
+}
+
+const SPARSE_USER_DETAIL: UserDetailDTO = {
+  ...MOCK_USERS[1]!,
+  display_name: &#39;&#39;,
+  telegram_id: &#39;&#39;,
+  note: &#39;&#39;,
+  connected_ip: null,
+  total_traffic_limit_bytes: 0,
+  total_traffic_used_bytes: 1.5 * 1024 ** 3,
+  subscriptions_count: 0,
+  active_subscriptions_count: 0,
+  subscriptions: [],
+};
+
+const MANY_IPS_LONG_USER: UserDetailDTO = {
+  ...MOCK_USERS[0]!,
+  display_name: &#39;Alexandra Bartholomew-Kowalski (Platform SRE Lead)&#39;,
+  telegram_id: &#39;@alexandra_platform_sre_ops&#39;,
+  note: &#39;Primary corporate workstation + travel failover devices across EU and APAC gateways.&#39;,
+  subscriptions: [
+    {
+      ...MOCK_SUBSCRIPTIONS[0]!,
+      name: &#39;engineering-corporate-workstation-eu-central-primary&#39;,
+      connected_ip: &#39;2001:db8:85a3:0:0:8a2e:370:7334, 198.51.100.11, 198.51.100.12&#39;,
+    },
+    {
+      ...MOCK_SUBSCRIPTIONS[1]!,
+      id: 102,
+      user_id: 1,
+      name: &#39;iphone-travel-relay&#39;,
+      xray_email: &#39;alice/iphone-travel-relay&#39;,
+      connected_ip: &#39;192.0.2.10, 203.0.113.44, 203.0.113.77&#39;,
+    },
+  ],
+};
+
+const meta = preview.meta({
+  title: &#39;Pages/UserDetailPage&#39;,
+  component: UserDetailRouteHarness,
+  parameters: {
+    layout: &#39;padded&#39;,
+  },
+  args: {
+    path: &#39;/users/1&#39;,
+  },
+  beforeEach({ msw }) {
+    msw.use(...handlers);
+  },
+});
+
+export const Default = meta.story({
+  play: async ({ canvas }) =&gt; {
+    await expect(await canvas.findByTestId(&#39;user-detail-summary&#39;)).toBeVisible();
+    await expect(await canvas.findByRole(&#39;heading&#39;, { name: &#39;Owned Subscriptions&#39; })).toBeVisible();
+  },
+});
+
+export const Loading = meta.story({
+  beforeEach({ msw }) {
+    msw.use(
+      http.get(&#39;/api/v1/users/1&#39;, () =&gt; new Promise(() =&gt; {})),
+      ...handlers,
+    );
+  },
+  play: async ({ canvas }) =&gt; {
+    await expect(canvas.queryByTestId(&#39;user-detail-summary&#39;)).not.toBeInTheDocument();
+  },
+});
+
+export const SparseNoSubscriptions = meta.story({
+  args: {
+    path: &#39;/users/2&#39;,
+  },
+  beforeEach({ msw }) {
+    msw.use(
+      http.get(&#39;/api/v1/users/2&#39;, () =&gt; HttpResponse.json(SPARSE_USER_DETAIL)),
+      ...handlers,
+    );
+  },
+});
+
+export const LongStringsAndManyIps = meta.story({
+  beforeEach({ msw }) {
+    msw.use(
+      http.get(&#39;/api/v1/users/1&#39;, () =&gt; HttpResponse.json(MANY_IPS_LONG_USER)),
+      ...handlers,
+    );
+  },
+});
+
+export const MobileViewport = meta.story({
+  globals: {
+    viewport: { value: &#39;mobile2&#39;, isRotated: false },
+  },
+  play: async ({ canvas }) =&gt; {
+    await expect(await canvas.findByTestId(&#39;user-detail-summary&#39;)).toBeVisible();
+  },
+});
+
+export const LoadError = meta.story({
+  beforeEach({ msw }) {
+    msw.use(
+      http.get(&#39;/api/v1/users/1&#39;, () =&gt;
+        HttpResponse.json({ code: &#39;unavailable&#39;, error: &#39;Unable to load user.&#39; }, { status: 500 }),
+      ),
+      ...handlers,
+    );
+  },
+});
+
+export const NotFound = meta.story({
+  args: {
+    path: &#39;/users/999&#39;,
+  },
+});
+
+export const RussianLocale = meta.story({
+  globals: {
+    locale: &#39;ru&#39;,
+  },
+});
+</code></pre></div>
+    </div>
+        </div>
+    
+        <div class="panel panel-info">
+          
+    <div class="note info">
+      <div class="note-title">Info</div>
+      <div class="note-body">No description found. Write a jsdoc comment such as /** Component description */.</div>
+    </div>
+        </div>
+    
+    
+        <div class="panel panel-stories">
+          
+          
+          
+          <div class="note ok">
+                <div class="row">
+                  <span class="ex-name">Imports</span>
+                </div>
+                <pre><code>import { RouterProvider } from '@tanstack/react-router';</code></pre>
+              </div>
+          
+          
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Default</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const Default = () =&gt; &lt;UserDetailRouteHarness path=&quot;/users/1&quot; /&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Loading</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const Loading = () =&gt; &lt;UserDetailRouteHarness path=&quot;/users/1&quot; /&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Sparse No Subscriptions</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const SparseNoSubscriptions = () =&gt; &lt;UserDetailRouteHarness path=&quot;/users/2&quot; /&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Long Strings And Many Ips</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const LongStringsAndManyIps = () =&gt; &lt;UserDetailRouteHarness path=&quot;/users/1&quot; /&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Mobile Viewport</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const MobileViewport = () =&gt; &lt;UserDetailRouteHarness path=&quot;/users/1&quot; /&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Load Error</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const LoadError = () =&gt; &lt;UserDetailRouteHarness path=&quot;/users/1&quot; /&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Not Found</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const NotFound = () =&gt; &lt;UserDetailRouteHarness path=&quot;/users/999&quot; /&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Russian Locale</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const RussianLocale = () =&gt; &lt;UserDetailRouteHarness path=&quot;/users/1&quot; /&gt;;</code></pre>
+              
+            </div>
+        </div>
+    
+    
+  </div>
+</article>
+<article
+  id="users-userexpandedsubscriptions"
+  class="card 
+  no-error
+  has-info
+  no-story-error
+  has-story-warning
+  
+  no-doc-error"
+  role="listitem"
+  aria-label="UserExpandedSubscriptions">
+  <div class="head">
+    <div class="title">
+      <h2><span class="status-dot dot-ok"></span> UserExpandedSubscriptions</h2>
+      <div class="badges">
+        <label for="c-42-users-userexpandedsubscriptions-props" class="badge ok as-toggle">8 prop types</label>
+        <label for="c-42-users-userexpandedsubscriptions-info" class="badge info as-toggle">1 info</label>
+        <label for="c-42-users-userexpandedsubscriptions-stories" class="badge ok as-toggle">7 stories · 5 incomplete</label>
+        
+        
+      </div>
+    </div>
+    <div class="meta" title="./src/modules/users/ui/UserExpandedSubscriptions.stories.tsx">users-userexpandedsubscriptions · ./src/modules/users/ui/UserExpandedSubscriptions.stories.tsx</div>
+    
+    
+    
+  </div>
+
+  <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
+  
+  <input id="c-42-users-userexpandedsubscriptions-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-42-users-userexpandedsubscriptions-stories" class="tg tg-stories" type="checkbox" hidden />
+  
+  
+  <input id="c-42-users-userexpandedsubscriptions-props" class="tg tg-props" type="checkbox" hidden />
+
+  <div class="panels">
+    
+    
+        <div class="panel panel-info">
+          
+    <div class="note info">
+      <div class="note-title">Info</div>
+      <div class="note-body">No description found. Write a jsdoc comment such as /** Component description */.</div>
+    </div>
+        </div>
+    
+        <div class="panel panel-props">
+          <div class="note ok">
+            <div class="row">
+              <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
+              <span class="badge ok">8 prop types</span>
+            </div>
+            <pre><code>Component: src/modules/users/ui/UserExpandedSubscriptions.tsx::UserExpandedSubscriptions</code></pre>
+            <pre><code>Props:</code></pre>
+            <pre><code>error?: string | null | undefined = null
+
+loading?: boolean = false
+
+onAddSubscription: (user: { active_subscriptions_count: number; connected_ip?: string | null | undefined; created_at: string; display_name: string; id: number; note: string; status: &quot;disabled&quot; | &quot;active&quot;; subscriptions_count: number; ... 4 more ...; username: string; }) =&gt; void
+
+onEditSubscription: (sub: { chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; connected_ip?: string | null | undefined; created_at: string; expire_at: string | null; ... 17 more ...; xray_email: string; }) =&gt; void
+
+onOpenDelivery: (sub: { chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; connected_ip?: string | null | undefined; created_at: string; expire_at: string | null; ... 17 more ...; xray_email: string; }) =&gt; void
+
+onRetry?: () =&gt; void
+
+subscriptions: readonly { chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; connected_ip?: string | null | undefined; created_at: string; expire_at: string | null; ... 17 more ...; xray_email: string; }[]
+
+user: { active_subscriptions_count: number; connected_ip?: string | null | undefined; created_at: string; display_name: string; id: number; note: string; status: &quot;disabled&quot; | &quot;active&quot;; subscriptions_count: number; ... 4 more ...; username: string; }</code></pre>
+          </div>
+        </div>
+    
+        <div class="panel panel-stories">
+          
+          
+          
+          <div class="note ok">
+                <div class="row">
+                  <span class="ex-name">Imports</span>
+                </div>
+                <pre><code>import { UserExpandedSubscriptions } from './UserExpandedSubscriptions';
+import { MOCK_USERS, MOCK_SUBSCRIPTIONS } from '@/app/mocks/fixtures';
+import { fn } from 'storybook/test';</code></pre>
+              </div>
+          
+          
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Multiple Subscriptions</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const MultipleSubscriptions = () =&gt; (
+  &lt;UserExpandedSubscriptions
+    user={MOCK_USERS[0]}
+    subscriptions={[MOCK_SUBSCRIPTIONS[0]!, {
+      ...MOCK_SUBSCRIPTIONS[2]!,
+      id: 102,
+      user_id: ALICE.id,
+      username: ALICE.username,
+      name: &#39;iphone-travel&#39;,
+      xray_email: &#39;alice/iphone-travel&#39;,
+      status: &#39;limited&#39;,
+      traffic_limit_bytes: 50 * 1024 ** 3,
+      traffic_used_bytes: 50 * 1024 ** 3,
+    }]}
+    loading={false}
+    error={null}
+    onRetry={fn()}
+    onAddSubscription={fn()}
+    onOpenDelivery={fn()}
+    onEditSubscription={fn()}
+  /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `...MOCK_SUBSCRIPTIONS[2]!`, `ALICE` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Empty</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const Empty = () =&gt; (
+  &lt;UserExpandedSubscriptions
+    user={{ ...ALICE, subscriptions_count: 0, active_subscriptions_count: 0 }}
+    subscriptions={[]}
+    loading={false}
+    error={null}
+    onRetry={fn()}
+    onAddSubscription={fn()}
+    onOpenDelivery={fn()}
+    onEditSubscription={fn()}
+  /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `...ALICE`, `ALICE` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Loading</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const Loading = () =&gt; (
+  &lt;UserExpandedSubscriptions
+    user={MOCK_USERS[0]}
+    subscriptions={[]}
+    loading
+    error={null}
+    onRetry={fn()}
+    onAddSubscription={fn()}
+    onOpenDelivery={fn()}
+    onEditSubscription={fn()}
+  /&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Load Error</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const LoadError = () =&gt; (
+  &lt;UserExpandedSubscriptions
+    user={MOCK_USERS[0]}
+    subscriptions={[]}
+    loading={false}
+    error=&quot;Unable to load subscriptions.&quot;
+    onRetry={fn()}
+    onAddSubscription={fn()}
+    onOpenDelivery={fn()}
+    onEditSubscription={fn()}
+  /&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Long Strings And Many Chains</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const LongStringsAndManyChains = () =&gt; (
+  &lt;UserExpandedSubscriptions
+    user={{
+      ...ALICE,
+      username: &#39;alexandra.bartholomew-kowalski-eu-ops&#39;,
+    }}
+    subscriptions={[{
+      ...MOCK_SUBSCRIPTIONS[0]!,
+      id: 201,
+      name: &#39;engineering-corporate-workstation-eu-central-primary-node&#39;,
+      traffic_limit_bytes: 0,
+      traffic_used_bytes: 42.5 * 1024 ** 3,
+      chains: [
+        {
+          chain_id: 1,
+          chain_name: &#39;eu-central-multi-hop-prod&#39;,
+          chain_label: &#39;EU Central Production Multi-Hop Relay&#39;,
+          client_uuid: &#39;550e8400-e29b-41d4-a716-446655440001&#39;,
+        },
+        {
+          chain_id: 2,
+          chain_name: &#39;de-frankfurt-failover&#39;,
+          chain_label: &#39;Frankfurt Secondary Gateway&#39;,
+          client_uuid: &#39;550e8400-e29b-41d4-a716-446655440002&#39;,
+        },
+      ],
+      chain_ids: [1, 2],
+    }]}
+    loading={false}
+    error={null}
+    onRetry={fn()}
+    onAddSubscription={fn()}
+    onOpenDelivery={fn()}
+    onEditSubscription={fn()}
+  /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `...ALICE`, `ALICE`, `...MOCK_SUBSCRIPTIONS[0]!` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Narrow Mobile Container</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const NarrowMobileContainer = () =&gt; &lt;div className=&quot;max-w-[340px]&quot;&gt;
+  &lt;UserExpandedSubscriptions
+    user={MOCK_USERS[0]}
+    subscriptions={[MOCK_SUBSCRIPTIONS[0]!, {
+      ...MOCK_SUBSCRIPTIONS[2]!,
+      id: 102,
+      user_id: ALICE.id,
+      username: ALICE.username,
+      name: &#39;iphone-travel&#39;,
+      xray_email: &#39;alice/iphone-travel&#39;,
+      status: &#39;limited&#39;,
+      traffic_limit_bytes: 50 * 1024 ** 3,
+      traffic_used_bytes: 50 * 1024 ** 3,
+    }]}
+    loading={false}
+    error={null}
+    onRetry={fn()}
+    onAddSubscription={fn()}
+    onOpenDelivery={fn()}
+    onEditSubscription={fn()}
+  /&gt;
+&lt;/div&gt;;</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `...MOCK_SUBSCRIPTIONS[2]!`, `ALICE` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Russian Locale</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const RussianLocale = () =&gt; (
+  &lt;UserExpandedSubscriptions
+    user={MOCK_USERS[0]}
+    subscriptions={[MOCK_SUBSCRIPTIONS[0]!, {
+      ...MOCK_SUBSCRIPTIONS[2]!,
+      id: 102,
+      user_id: ALICE.id,
+      username: ALICE.username,
+      name: &#39;iphone-travel&#39;,
+      xray_email: &#39;alice/iphone-travel&#39;,
+      status: &#39;limited&#39;,
+      traffic_limit_bytes: 50 * 1024 ** 3,
+      traffic_used_bytes: 50 * 1024 ** 3,
+    }]}
+    loading={false}
+    error={null}
+    onRetry={fn()}
+    onAddSubscription={fn()}
+    onOpenDelivery={fn()}
+    onEditSubscription={fn()}
+  /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `...MOCK_SUBSCRIPTIONS[2]!`, `ALICE` could not be resolved statically.</div>
+            </div>
+        </div>
+    
+    
+  </div>
+</article>
+<article
+  id="users-useripactivitycell"
+  class="card 
+  no-error
+  has-info
+  no-story-error
+  has-story-warning
+  
+  no-doc-error"
+  role="listitem"
+  aria-label="UserIpActivityCell">
+  <div class="head">
+    <div class="title">
+      <h2><span class="status-dot dot-ok"></span> UserIpActivityCell</h2>
+      <div class="badges">
+        <label for="c-43-users-useripactivitycell-props" class="badge ok as-toggle">2 prop types</label>
+        <label for="c-43-users-useripactivitycell-info" class="badge info as-toggle">1 info</label>
+        <label for="c-43-users-useripactivitycell-stories" class="badge ok as-toggle">7 stories · 1 incomplete</label>
+        
+        
+      </div>
+    </div>
+    <div class="meta" title="./src/modules/users/ui/UserIpActivityCell.stories.tsx">users-useripactivitycell · ./src/modules/users/ui/UserIpActivityCell.stories.tsx</div>
+    
+    
+    
+  </div>
+
+  <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
+  
+  <input id="c-43-users-useripactivitycell-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-43-users-useripactivitycell-stories" class="tg tg-stories" type="checkbox" hidden />
+  
+  
+  <input id="c-43-users-useripactivitycell-props" class="tg tg-props" type="checkbox" hidden />
+
+  <div class="panels">
+    
+    
+        <div class="panel panel-info">
+          
+    <div class="note info">
+      <div class="note-title">Info</div>
+      <div class="note-body">No description found. Write a jsdoc comment such as /** Component description */.</div>
+    </div>
+        </div>
+    
+        <div class="panel panel-props">
+          <div class="note ok">
+            <div class="row">
+              <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
+              <span class="badge ok">2 prop types</span>
+            </div>
+            <pre><code>Component: src/modules/users/ui/UserIpActivityCell.tsx::UserIpActivityCell</code></pre>
+            <pre><code>Props:</code></pre>
+            <pre><code>className?: string
+
+entries: readonly UserIpActivityEntry[]</code></pre>
+          </div>
+        </div>
+    
+        <div class="panel panel-stories">
+          
+          
+          
+          <div class="note ok">
+                <div class="row">
+                  <span class="ex-name">Imports</span>
+                </div>
+                <pre><code>import { UserIpActivityCell } from './UserIpActivityCell';</code></pre>
+              </div>
+          
+          
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Multiple Ips</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const MultipleIps = () =&gt; (
+  &lt;UserIpActivityCell
+    entries={[
+      {
+        ip: &#39;198.51.100.42&#39;,
+        subscriptionId: 1,
+        subscriptionName: &#39;macbook-pro&#39;,
+        subscriptionStatus: &#39;active&#39;,
+      },
+      {
+        ip: &#39;203.0.113.77&#39;,
+        subscriptionId: 1,
+        subscriptionName: &#39;macbook-pro&#39;,
+        subscriptionStatus: &#39;active&#39;,
+      },
+      {
+        ip: &#39;192.0.2.10&#39;,
+        subscriptionId: 2,
+        subscriptionName: &#39;travel-router&#39;,
+        subscriptionStatus: &#39;limited&#39;,
+      },
+    ]}
+  /&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Single Ip</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const SingleIp = () =&gt; &lt;UserIpActivityCell entries={[MULTI_ENTRIES[0]!]} /&gt;;</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `MULTI_ENTRIES` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Offline</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const Offline = () =&gt; &lt;UserIpActivityCell entries={[]} /&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Unattributed User Fallback</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const UnattributedUserFallback = () =&gt; (
+  &lt;UserIpActivityCell
+    entries={[
+      {
+        ip: &#39;192.0.2.84&#39;,
+        subscriptionId: null,
+        subscriptionName: null,
+        subscriptionStatus: null,
+      },
+    ]}
+  /&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Long I Pv 6 And Long Subscription Name</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const LongIPv6AndLongSubscriptionName = () =&gt; (
+  &lt;UserIpActivityCell
+    entries={[
+      {
+        ip: &#39;2001:db8:85a3:0:0:8a2e:370:7334&#39;,
+        subscriptionId: 42,
+        subscriptionName: &#39;engineering-corporate-workstation-eu-central-primary&#39;,
+        subscriptionStatus: &#39;active&#39;,
+      },
+      {
+        ip: &#39;2001:db8:cafe:11::99&#39;,
+        subscriptionId: 43,
+        subscriptionName: &#39;mobile-backup-relay-profile&#39;,
+        subscriptionStatus: &#39;disabled&#39;,
+      },
+    ]}
+  /&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Mobile Viewport</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const MobileViewport = () =&gt; (
+  &lt;UserIpActivityCell
+    entries={[
+      {
+        ip: &#39;198.51.100.42&#39;,
+        subscriptionId: 1,
+        subscriptionName: &#39;macbook-pro&#39;,
+        subscriptionStatus: &#39;active&#39;,
+      },
+      {
+        ip: &#39;203.0.113.77&#39;,
+        subscriptionId: 1,
+        subscriptionName: &#39;macbook-pro&#39;,
+        subscriptionStatus: &#39;active&#39;,
+      },
+      {
+        ip: &#39;192.0.2.10&#39;,
+        subscriptionId: 2,
+        subscriptionName: &#39;travel-router&#39;,
+        subscriptionStatus: &#39;limited&#39;,
+      },
+    ]}
+  /&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Russian Locale</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const RussianLocale = () =&gt; (
+  &lt;UserIpActivityCell
+    entries={[
+      {
+        ip: &#39;198.51.100.42&#39;,
+        subscriptionId: 1,
+        subscriptionName: &#39;macbook-pro&#39;,
+        subscriptionStatus: &#39;active&#39;,
+      },
+      {
+        ip: &#39;203.0.113.77&#39;,
+        subscriptionId: 1,
+        subscriptionName: &#39;macbook-pro&#39;,
+        subscriptionStatus: &#39;active&#39;,
+      },
+      {
+        ip: &#39;192.0.2.10&#39;,
+        subscriptionId: 2,
+        subscriptionName: &#39;travel-router&#39;,
+        subscriptionStatus: &#39;limited&#39;,
+      },
+    ]}
+  /&gt;
+);</code></pre>
+              
+            </div>
+        </div>
+    
+    
+  </div>
+</article>
+<article
+  id="users-useroverviewcard"
+  class="card 
+  no-error
+  has-info
+  no-story-error
+  has-story-warning
+  
+  no-doc-error"
+  role="listitem"
+  aria-label="UserOverviewCard">
+  <div class="head">
+    <div class="title">
+      <h2><span class="status-dot dot-ok"></span> UserOverviewCard</h2>
+      <div class="badges">
+        <label for="c-44-users-useroverviewcard-props" class="badge ok as-toggle">1 prop type</label>
+        <label for="c-44-users-useroverviewcard-info" class="badge info as-toggle">1 info</label>
+        <label for="c-44-users-useroverviewcard-stories" class="badge ok as-toggle">6 stories · 6 incomplete</label>
+        
+        
+      </div>
+    </div>
+    <div class="meta" title="./src/modules/users/ui/UserOverviewCard.stories.tsx">users-useroverviewcard · ./src/modules/users/ui/UserOverviewCard.stories.tsx</div>
+    
+    
+    
+  </div>
+
+  <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
+  
+  <input id="c-44-users-useroverviewcard-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-44-users-useroverviewcard-stories" class="tg tg-stories" type="checkbox" hidden />
+  
+  
+  <input id="c-44-users-useroverviewcard-props" class="tg tg-props" type="checkbox" hidden />
+
+  <div class="panels">
+    
+    
+        <div class="panel panel-info">
+          
+    <div class="note info">
+      <div class="note-title">Info</div>
+      <div class="note-body">No description found. Write a jsdoc comment such as /** Component description */.</div>
+    </div>
+        </div>
+    
+        <div class="panel panel-props">
+          <div class="note ok">
+            <div class="row">
+              <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
+              <span class="badge ok">1 prop type</span>
+            </div>
+            <pre><code>Component: src/modules/users/ui/UserOverviewCard.tsx::UserOverviewCard</code></pre>
+            <pre><code>Props:</code></pre>
+            <pre><code>user: { active_subscriptions_count: number; connected_ip?: string | null | undefined; created_at: string; display_name: string; id: number; note: string; status: &quot;disabled&quot; | &quot;active&quot;; subscriptions_count: number; ... 4 more ...; username: string; } &amp; { ...; }</code></pre>
+          </div>
+        </div>
+    
+        <div class="panel panel-stories">
+          
+          
+          
+          <div class="note ok">
+                <div class="row">
+                  <span class="ex-name">Imports</span>
+                </div>
+                <pre><code>import { UserOverviewCard } from './UserOverviewCard';
+import { MOCK_USERS, MOCK_SUBSCRIPTIONS } from '@/app/mocks/fixtures';</code></pre>
+              </div>
+          
+          
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Full Profile Multi Ip</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const FullProfileMultiIp = () =&gt; (
+  &lt;UserOverviewCard
+    user={{
+      ...MOCK_USERS[0]!,
+      subscriptions_count: 2,
+      active_subscriptions_count: 2,
+      subscriptions: [
+        {
+          ...MOCK_SUBSCRIPTIONS[0]!,
+          connected_ip: &#39;198.51.100.42, 203.0.113.77&#39;,
+        },
+        {
+          ...MOCK_SUBSCRIPTIONS[1]!,
+          id: 102,
+          user_id: 1,
+          name: &#39;iphone-travel&#39;,
+          xray_email: &#39;alice/iphone-travel&#39;,
+          connected_ip: &#39;192.0.2.10&#39;,
+        },
+      ],
+    }}
+  /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `...MOCK_USERS[0]!` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Sparse Minimal Profile</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const SparseMinimalProfile = () =&gt; (
+  &lt;UserOverviewCard
+    user={{
+      ...MOCK_USERS[1]!,
+      display_name: &#39;&#39;,
+      telegram_id: &#39;&#39;,
+      note: &#39;&#39;,
+      connected_ip: null,
+      total_traffic_limit_bytes: 0,
+      total_traffic_used_bytes: 1.5 * 1024 ** 3,
+      subscriptions: [],
+      subscriptions_count: 0,
+      active_subscriptions_count: 0,
+    }}
+  /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `...MOCK_USERS[1]!` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Disabled Many Ips</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const DisabledManyIps = () =&gt; (
+  &lt;UserOverviewCard
+    user={{
+      ...MOCK_USERS[2]!,
+      status: &#39;disabled&#39;,
+      subscriptions_count: 2,
+      active_subscriptions_count: 0,
+      subscriptions: [
+        {
+          ...MOCK_SUBSCRIPTIONS[2]!,
+          status: &#39;disabled&#39;,
+          connected_ip: &#39;198.51.100.11, 198.51.100.12, 198.51.100.13, 203.0.113.44, 2001:db8::99&#39;,
+        },
+      ],
+    }}
+  /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `...MOCK_USERS[2]!` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Long Values</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const LongValues = () =&gt; (
+  &lt;UserOverviewCard
+    user={{
+      ...FULL_USER,
+      display_name: &#39;Alexandra Bartholomew-Kowalski (Platform SRE Lead EU-Central)&#39;,
+      telegram_id: &#39;@alexandra_platform_sre_ops&#39;,
+      note: &#39;Primary corporate workstation + travel failover devices across EU and APAC gateways; do not auto-suspend during maintenance windows.&#39;,
+      subscriptions: [
+        {
+          ...MOCK_SUBSCRIPTIONS[0]!,
+          name: &#39;corporate-workstation-eu-primary&#39;,
+          connected_ip: &#39;2001:db8:85a3:0:0:8a2e:370:7334&#39;,
+        },
+      ],
+    }}
+  /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `...FULL_USER`, `FULL_USER` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Mobile Viewport</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const MobileViewport = () =&gt; (
+  &lt;UserOverviewCard
+    user={{
+      ...MOCK_USERS[0]!,
+      subscriptions_count: 2,
+      active_subscriptions_count: 2,
+      subscriptions: [
+        {
+          ...MOCK_SUBSCRIPTIONS[0]!,
+          connected_ip: &#39;198.51.100.42, 203.0.113.77&#39;,
+        },
+        {
+          ...MOCK_SUBSCRIPTIONS[1]!,
+          id: 102,
+          user_id: 1,
+          name: &#39;iphone-travel&#39;,
+          xray_email: &#39;alice/iphone-travel&#39;,
+          connected_ip: &#39;192.0.2.10&#39;,
+        },
+      ],
+    }}
+  /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `...MOCK_USERS[0]!` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Russian Locale</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const RussianLocale = () =&gt; (
+  &lt;UserOverviewCard
+    user={{
+      ...MOCK_USERS[0]!,
+      subscriptions_count: 2,
+      active_subscriptions_count: 2,
+      subscriptions: [
+        {
+          ...MOCK_SUBSCRIPTIONS[0]!,
+          connected_ip: &#39;198.51.100.42, 203.0.113.77&#39;,
+        },
+        {
+          ...MOCK_SUBSCRIPTIONS[1]!,
+          id: 102,
+          user_id: 1,
+          name: &#39;iphone-travel&#39;,
+          xray_email: &#39;alice/iphone-travel&#39;,
+          connected_ip: &#39;192.0.2.10&#39;,
+        },
+      ],
+    }}
+  /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `...MOCK_USERS[0]!` could not be resolved statically.</div>
+            </div>
+        </div>
+    
+    
+  </div>
+</article>
+<article
+  id="pages-userspage"
+  class="card 
+  no-error
+  has-info
+  no-story-error
+  no-story-warning
+  missing-api
+  no-doc-error"
+  role="listitem"
+  aria-label="UsersPage">
+  <div class="head">
+    <div class="title">
+      <h2><span class="status-dot dot-ok"></span> UsersPage</h2>
+      <div class="badges">
+        <span class="badge">no API description</span>
+        <label for="c-45-pages-userspage-info" class="badge info as-toggle">1 info</label>
+        <label for="c-45-pages-userspage-stories" class="badge ok as-toggle">8 stories</label>
+        
+        
+      </div>
+    </div>
+    <div class="meta" title="./src/pages/UsersPage.stories.tsx">pages-userspage · ./src/pages/UsersPage.stories.tsx</div>
+    
+    
+    
+  </div>
+
+  <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
+  
+  <input id="c-45-pages-userspage-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-45-pages-userspage-stories" class="tg tg-stories" type="checkbox" hidden />
+  
+  
+  
+
+  <div class="panels">
+    
+    
+        <div class="panel panel-info">
+          
+    <div class="note info">
+      <div class="note-title">Info</div>
+      <div class="note-body">No description found. Write a jsdoc comment such as /** Component description */.</div>
+    </div>
+        </div>
+    
+    
+        <div class="panel panel-stories">
+          
+          
+          
+          <div class="note ok">
+                <div class="row">
+                  <span class="ex-name">Imports</span>
+                </div>
+                <pre><code>import { UsersPage } from './UsersPage';</code></pre>
+              </div>
+          
+          
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Default</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const Default = () =&gt; &lt;UsersPage /&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Loading</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const Loading = () =&gt; &lt;UsersPage /&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Empty Users</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const EmptyUsers = () =&gt; &lt;UsersPage /&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Load Error</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const LoadError = () =&gt; &lt;UsersPage /&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Delete User Error</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const DeleteUserError = () =&gt; &lt;UsersPage /&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Long Strings And Many Ips</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const LongStringsAndManyIps = () =&gt; &lt;UsersPage /&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Mobile Viewport</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const MobileViewport = () =&gt; &lt;UsersPage /&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Russian Locale</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const RussianLocale = () =&gt; &lt;UsersPage /&gt;;</code></pre>
+              
+            </div>
+        </div>
+    
+    
+  </div>
+</article>
+<article
   id="nodes-xrayinstalldialog"
   class="card 
   no-error
@@ -8953,9 +10507,9 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> XrayInstallDialog</h2>
       <div class="badges">
-        <label for="c-40-nodes-xrayinstalldialog-props" class="badge ok as-toggle">9 prop types</label>
-        <label for="c-40-nodes-xrayinstalldialog-info" class="badge info as-toggle">1 info</label>
-        <label for="c-40-nodes-xrayinstalldialog-stories" class="badge ok as-toggle">5 stories</label>
+        <label for="c-46-nodes-xrayinstalldialog-props" class="badge ok as-toggle">9 prop types</label>
+        <label for="c-46-nodes-xrayinstalldialog-info" class="badge info as-toggle">1 info</label>
+        <label for="c-46-nodes-xrayinstalldialog-stories" class="badge ok as-toggle">5 stories</label>
         
         
       </div>
@@ -8968,11 +10522,11 @@ import { fn } from 'storybook/test';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-40-nodes-xrayinstalldialog-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-40-nodes-xrayinstalldialog-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-46-nodes-xrayinstalldialog-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-46-nodes-xrayinstalldialog-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-40-nodes-xrayinstalldialog-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-46-nodes-xrayinstalldialog-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -9142,7 +10696,326 @@ import { ApiError } from '@/api/client';</code></pre>
   </div>
 </article>
     </div>
+    <div class="error-groups" role="region" aria-label="API error groups">
+        <section class="group">
+          <input id="no-component-import-found-toggle" class="group-tg" type="checkbox" hidden />
+          <label for="no-component-import-found-toggle" class="group-header">
+            <span class="caret">▸</span>
+            <span class="group-title">No component import found</span>
+            <span class="group-count">1</span>
+          </label>
+          <div class="group-cards">
+<article
+  
+  class="card 
+  has-error
+  has-info
+  no-story-error
+  no-story-warning
+  
+  no-doc-error"
+  role="listitem"
+  aria-label="UserDetailRouteHarness">
+  <div class="head">
+    <div class="title">
+      <h2><span class="status-dot dot-err"></span> UserDetailRouteHarness</h2>
+      <div class="badges">
+        <label for="c-error-0-pages-userdetailpage-err" class="badge err as-toggle">API error</label>
+        <label for="c-error-0-pages-userdetailpage-info" class="badge info as-toggle">1 info</label>
+        <label for="c-error-0-pages-userdetailpage-stories" class="badge ok as-toggle">8 stories</label>
+        
+        
+      </div>
+    </div>
+    <div class="meta" title="./src/pages/UserDetailPage.stories.tsx">pages-userdetailpage · ./src/pages/UserDetailPage.stories.tsx</div>
     
+    
+    
+  </div>
+
+  <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
+  <input id="c-error-0-pages-userdetailpage-err" class="tg tg-err" type="checkbox" hidden />
+  <input id="c-error-0-pages-userdetailpage-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-error-0-pages-userdetailpage-stories" class="tg tg-stories" type="checkbox" hidden />
+  
+  
+  
+
+  <div class="panels">
+    
+        <div class="panel panel-err">
+          
+    <div class="note err">
+      <div class="note-title">API error</div>
+      <div class="note-body"><pre><code>No component file found for the &quot;UserDetailRouteHarness&quot; component.
+
+./src/pages/UserDetailPage.stories.tsx:
+import {
+  RouterProvider,
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+} from &#39;@tanstack/react-router&#39;;
+import { HttpResponse, http } from &#39;msw&#39;;
+import { expect } from &#39;storybook/test&#39;;
+import preview from &#39;../../.storybook/preview&#39;;
+import type { UserDetailDTO } from &#39;@/api/types&#39;;
+import { MOCK_SUBSCRIPTIONS, MOCK_USERS } from &#39;@/app/mocks/fixtures&#39;;
+import { handlers } from &#39;@/app/mocks/handlers&#39;;
+import { UserDetailPage } from &#39;./UserDetailPage&#39;;
+
+function UserDetailRouteHarness({ path }: { path: string }) {
+  const rootRoute = createRootRoute();
+  const detailRoute = createRoute({
+    getParentRoute: () =&gt; rootRoute,
+    path: &#39;/users/$id&#39;,
+    component: UserDetailPage,
+  });
+  const usersRoute = createRoute({
+    getParentRoute: () =&gt; rootRoute,
+    path: &#39;/users&#39;,
+    component: () =&gt; null,
+  });
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([detailRoute, usersRoute]),
+    history: createMemoryHistory({ initialEntries: [path] }),
+  });
+  return &lt;RouterProvider router={router} /&gt;;
+}
+
+const SPARSE_USER_DETAIL: UserDetailDTO = {
+  ...MOCK_USERS[1]!,
+  display_name: &#39;&#39;,
+  telegram_id: &#39;&#39;,
+  note: &#39;&#39;,
+  connected_ip: null,
+  total_traffic_limit_bytes: 0,
+  total_traffic_used_bytes: 1.5 * 1024 ** 3,
+  subscriptions_count: 0,
+  active_subscriptions_count: 0,
+  subscriptions: [],
+};
+
+const MANY_IPS_LONG_USER: UserDetailDTO = {
+  ...MOCK_USERS[0]!,
+  display_name: &#39;Alexandra Bartholomew-Kowalski (Platform SRE Lead)&#39;,
+  telegram_id: &#39;@alexandra_platform_sre_ops&#39;,
+  note: &#39;Primary corporate workstation + travel failover devices across EU and APAC gateways.&#39;,
+  subscriptions: [
+    {
+      ...MOCK_SUBSCRIPTIONS[0]!,
+      name: &#39;engineering-corporate-workstation-eu-central-primary&#39;,
+      connected_ip: &#39;2001:db8:85a3:0:0:8a2e:370:7334, 198.51.100.11, 198.51.100.12&#39;,
+    },
+    {
+      ...MOCK_SUBSCRIPTIONS[1]!,
+      id: 102,
+      user_id: 1,
+      name: &#39;iphone-travel-relay&#39;,
+      xray_email: &#39;alice/iphone-travel-relay&#39;,
+      connected_ip: &#39;192.0.2.10, 203.0.113.44, 203.0.113.77&#39;,
+    },
+  ],
+};
+
+const meta = preview.meta({
+  title: &#39;Pages/UserDetailPage&#39;,
+  component: UserDetailRouteHarness,
+  parameters: {
+    layout: &#39;padded&#39;,
+  },
+  args: {
+    path: &#39;/users/1&#39;,
+  },
+  beforeEach({ msw }) {
+    msw.use(...handlers);
+  },
+});
+
+export const Default = meta.story({
+  play: async ({ canvas }) =&gt; {
+    await expect(await canvas.findByTestId(&#39;user-detail-summary&#39;)).toBeVisible();
+    await expect(await canvas.findByRole(&#39;heading&#39;, { name: &#39;Owned Subscriptions&#39; })).toBeVisible();
+  },
+});
+
+export const Loading = meta.story({
+  beforeEach({ msw }) {
+    msw.use(
+      http.get(&#39;/api/v1/users/1&#39;, () =&gt; new Promise(() =&gt; {})),
+      ...handlers,
+    );
+  },
+  play: async ({ canvas }) =&gt; {
+    await expect(canvas.queryByTestId(&#39;user-detail-summary&#39;)).not.toBeInTheDocument();
+  },
+});
+
+export const SparseNoSubscriptions = meta.story({
+  args: {
+    path: &#39;/users/2&#39;,
+  },
+  beforeEach({ msw }) {
+    msw.use(
+      http.get(&#39;/api/v1/users/2&#39;, () =&gt; HttpResponse.json(SPARSE_USER_DETAIL)),
+      ...handlers,
+    );
+  },
+});
+
+export const LongStringsAndManyIps = meta.story({
+  beforeEach({ msw }) {
+    msw.use(
+      http.get(&#39;/api/v1/users/1&#39;, () =&gt; HttpResponse.json(MANY_IPS_LONG_USER)),
+      ...handlers,
+    );
+  },
+});
+
+export const MobileViewport = meta.story({
+  globals: {
+    viewport: { value: &#39;mobile2&#39;, isRotated: false },
+  },
+  play: async ({ canvas }) =&gt; {
+    await expect(await canvas.findByTestId(&#39;user-detail-summary&#39;)).toBeVisible();
+  },
+});
+
+export const LoadError = meta.story({
+  beforeEach({ msw }) {
+    msw.use(
+      http.get(&#39;/api/v1/users/1&#39;, () =&gt;
+        HttpResponse.json({ code: &#39;unavailable&#39;, error: &#39;Unable to load user.&#39; }, { status: 500 }),
+      ),
+      ...handlers,
+    );
+  },
+});
+
+export const NotFound = meta.story({
+  args: {
+    path: &#39;/users/999&#39;,
+  },
+});
+
+export const RussianLocale = meta.story({
+  globals: {
+    locale: &#39;ru&#39;,
+  },
+});
+</code></pre></div>
+    </div>
+        </div>
+    
+        <div class="panel panel-info">
+          
+    <div class="note info">
+      <div class="note-title">Info</div>
+      <div class="note-body">No description found. Write a jsdoc comment such as /** Component description */.</div>
+    </div>
+        </div>
+    
+    
+        <div class="panel panel-stories">
+          
+          
+          
+          <div class="note ok">
+                <div class="row">
+                  <span class="ex-name">Imports</span>
+                </div>
+                <pre><code>import { RouterProvider } from '@tanstack/react-router';</code></pre>
+              </div>
+          
+          
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Default</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const Default = () =&gt; &lt;UserDetailRouteHarness path=&quot;/users/1&quot; /&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Loading</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const Loading = () =&gt; &lt;UserDetailRouteHarness path=&quot;/users/1&quot; /&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Sparse No Subscriptions</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const SparseNoSubscriptions = () =&gt; &lt;UserDetailRouteHarness path=&quot;/users/2&quot; /&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Long Strings And Many Ips</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const LongStringsAndManyIps = () =&gt; &lt;UserDetailRouteHarness path=&quot;/users/1&quot; /&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Mobile Viewport</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const MobileViewport = () =&gt; &lt;UserDetailRouteHarness path=&quot;/users/1&quot; /&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Load Error</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const LoadError = () =&gt; &lt;UserDetailRouteHarness path=&quot;/users/1&quot; /&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Not Found</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const NotFound = () =&gt; &lt;UserDetailRouteHarness path=&quot;/users/999&quot; /&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Russian Locale</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const RussianLocale = () =&gt; &lt;UserDetailRouteHarness path=&quot;/users/1&quot; /&gt;;</code></pre>
+              
+            </div>
+        </div>
+    
+    
+  </div>
+</article></div>
+        </section>
+      </div>
     
     
   </div>

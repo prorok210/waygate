@@ -382,6 +382,16 @@
         "$ref": "../services/core/story-docs/shell-appshell.json#/components/shell-appshell"
       }
     },
+    "subscriptions-onlineipslist": {
+      "id": "subscriptions-onlineipslist",
+      "name": "OnlineIpsList",
+      "docgen": {
+        "$ref": "../services/core/docgen/subscriptions-onlineipslist.json#/components/subscriptions-onlineipslist"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/subscriptions-onlineipslist.json#/components/subscriptions-onlineipslist"
+      }
+    },
     "subscriptions-subscriptionchainsbadge": {
       "id": "subscriptions-subscriptionchainsbadge",
       "name": "SubscriptionChainsBadge",
@@ -402,6 +412,36 @@
         "$ref": "../services/core/story-docs/subscriptions-subscriptiondeliveryhero.json#/components/subscriptions-subscriptiondeliveryhero"
       }
     },
+    "users-userexpandedsubscriptions": {
+      "id": "users-userexpandedsubscriptions",
+      "name": "UserExpandedSubscriptions",
+      "docgen": {
+        "$ref": "../services/core/docgen/users-userexpandedsubscriptions.json#/components/users-userexpandedsubscriptions"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/users-userexpandedsubscriptions.json#/components/users-userexpandedsubscriptions"
+      }
+    },
+    "users-useripactivitycell": {
+      "id": "users-useripactivitycell",
+      "name": "UserIpActivityCell",
+      "docgen": {
+        "$ref": "../services/core/docgen/users-useripactivitycell.json#/components/users-useripactivitycell"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/users-useripactivitycell.json#/components/users-useripactivitycell"
+      }
+    },
+    "users-useroverviewcard": {
+      "id": "users-useroverviewcard",
+      "name": "UserOverviewCard",
+      "docgen": {
+        "$ref": "../services/core/docgen/users-useroverviewcard.json#/components/users-useroverviewcard"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/users-useroverviewcard.json#/components/users-useroverviewcard"
+      }
+    },
     "pages-overviewpage": {
       "id": "pages-overviewpage",
       "name": "OverviewPage",
@@ -410,6 +450,26 @@
       },
       "stories": {
         "$ref": "../services/core/story-docs/pages-overviewpage.json#/components/pages-overviewpage"
+      }
+    },
+    "pages-userdetailpage": {
+      "id": "pages-userdetailpage",
+      "name": "UserDetailRouteHarness",
+      "docgen": {
+        "$ref": "../services/core/docgen/pages-userdetailpage.json#/components/pages-userdetailpage"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/pages-userdetailpage.json#/components/pages-userdetailpage"
+      }
+    },
+    "pages-userspage": {
+      "id": "pages-userspage",
+      "name": "UsersPage",
+      "docgen": {
+        "$ref": "../services/core/docgen/pages-userspage.json#/components/pages-userspage"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/pages-userspage.json#/components/pages-userspage"
       }
     }
   },

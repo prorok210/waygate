@@ -20,6 +20,14 @@
             },
             "\n  sort={{ key: 'name', direction: 'asc' }}\n  onSort={fn()}\n/>;"
           ]
+        },
+        "ui-datatable--expandable": {
+          "id": "ui-datatable--expandable",
+          "name": "Expandable",
+          "snippet": "const Expandable = () => <ExpandableDataTableStory />;",
+          "template": [
+            "const Expandable = () => <ExpandableDataTableStory />;"
+          ]
         }
       }
     }
