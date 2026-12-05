@@ -28,20 +28,30 @@ const (
 	agentModeListen  = "listen"
 	agentModeReverse = "reverse"
 
-	defaultJoinDataDir = "/var/lib/waygate-agent"
+	defaultJoinConfigDir          = "/etc/waygate-agent"
+	defaultJoinDataDir            = "/var/lib/waygate-agent"
+	defaultJoinTunnelKeepaliveSec = 20
+	maxJoinTokenFileBytes         = 4 << 10 // 4 KiB
 )
 
 type joinFlags struct {
-	serverURL string
-	token     string
-	caSHA256  string
-	nodeName  string
-	dataDir   string
-	configOut string
-	serve     bool
+	serverURL         string
+	token             string
+	tokenFile         string
+	caSHA256          string
+	nodeName          string
+	configDir         string
+	dataDir           string
+	configOut         string
+	xrayGroupReadable bool
+	serve             bool
 }
 
 func runJoin(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) error {
+	return runJoinWithEUID(ctx, args, getenv, os.Geteuid, stdout, stderr)
+}
+
+func runJoinWithEUID(ctx context.Context, args []string, getenv func(string) string, geteuid func() int, stdout, stderr io.Writer) error {
 	jf, err := parseJoinFlags(args, getenv, stderr)
 	if err != nil {
 		return err
@@ -64,17 +74,22 @@ func runJoin(ctx context.Context, args []string, getenv func(string) string, std
 	}
 	defer crypto.SecureZero(res.NodeKeyPEM)
 
-	cfgPath, err := persistJoinedAgentFiles(jf, res)
+	cfgPath, pkiDir, err := persistJoinedAgentFiles(jf, res)
 	if err != nil {
 		return err
 	}
 
-	_, _ = fmt.Fprintf(stdout, "enrolled node %q (id=%d, agent_id=%s)\nconfig written to %s\n",
-		res.NodeName, res.NodeID, res.AgentID, cfgPath)
+	_, _ = fmt.Fprintf(stdout, "enrolled node %q (id=%d, agent_id=%s)\nconfig written to %s\npki written to %s\n",
+		res.NodeName, res.NodeID, res.AgentID, cfgPath, pkiDir)
 
 	if jf.serve {
 		return runServe(ctx, []string{"--config", cfgPath}, getenv, stderr)
 	}
+	euid := -1
+	if geteuid != nil {
+		euid = geteuid()
+	}
+	writeJoinNextSteps(stdout, cfgPath, jf.configDir, euid)
 	return nil
 }
 
@@ -84,11 +99,14 @@ func parseJoinFlags(args []string, getenv func(string) string, stderr io.Writer)
 
 	var jf joinFlags
 	fs.StringVar(&jf.serverURL, "server", "", "Control-plane tunnel URL (e.g. tls://tunnel.example.com:9443 or wss://tunnel.example.com/agent/tunnel)")
-	fs.StringVar(&jf.token, "token", "", "One-time join token (or WAYGATE_JOIN_TOKEN env)")
+	fs.StringVar(&jf.token, "token", "", "One-time join token (prefer --token-file or WAYGATE_JOIN_TOKEN env)")
+	fs.StringVar(&jf.tokenFile, "token-file", "", "Path to regular file containing one-time join token (symlinks refused)")
 	fs.StringVar(&jf.caSHA256, "ca-sha256", "", "Expected SHA-256 hex fingerprint of waygated internal CA")
 	fs.StringVar(&jf.nodeName, "name", "", "Optional node name (defaults to host name unless fixed by token)")
-	fs.StringVar(&jf.dataDir, "data-dir", defaultJoinDataDir, "Directory for agent PKI, state, and config (0700)")
-	fs.StringVar(&jf.configOut, "config-out", "", "Output path for generated agent JSON config (default <data-dir>/agent.json)")
+	fs.StringVar(&jf.configDir, "config-dir", defaultJoinConfigDir, "Directory for generated agent.json and pki/ (0700)")
+	fs.StringVar(&jf.dataDir, "data-dir", defaultJoinDataDir, "Directory for runtime state (state.json, cores/, xray-last-good.json)")
+	fs.StringVar(&jf.configOut, "config-out", "", "Output path for generated agent JSON config (default <config-dir>/agent.json)")
+	fs.BoolVar(&jf.xrayGroupReadable, "xray-group-readable", true, "Enable 0750/0640 group-readable permissions for Xray config paths (matches waygate-agent.service Group=xray)")
 	fs.BoolVar(&jf.serve, "serve", false, "Immediately start waygate-agent reverse tunnel after joining")
 
 	if err := fs.Parse(args); err != nil {
@@ -98,39 +116,112 @@ func parseJoinFlags(args []string, getenv func(string) string, stderr io.Writer)
 		return joinFlags{}, fmt.Errorf("unexpected positional arguments: %v", fs.Args())
 	}
 
+	setFlags := make(map[string]bool)
+	fs.Visit(func(f *flag.Flag) {
+		setFlags[f.Name] = true
+	})
+
 	jf.serverURL = strings.TrimSpace(jf.serverURL)
 	jf.token = strings.TrimSpace(jf.token)
-	if jf.token == "" && getenv != nil {
-		jf.token = strings.TrimSpace(getenv("WAYGATE_JOIN_TOKEN"))
-	}
+	jf.tokenFile = strings.TrimSpace(jf.tokenFile)
 	jf.caSHA256 = strings.TrimSpace(jf.caSHA256)
 	jf.nodeName = strings.TrimSpace(jf.nodeName)
+	jf.configDir = strings.TrimSpace(jf.configDir)
 	jf.dataDir = strings.TrimSpace(jf.dataDir)
 	jf.configOut = strings.TrimSpace(jf.configOut)
 
 	if jf.serverURL == "" {
 		return joinFlags{}, errors.New("--server is required")
 	}
-	if jf.token == "" {
-		return joinFlags{}, errors.New("--token (or WAYGATE_JOIN_TOKEN) is required")
+	tok, err := resolveJoinToken(jf.token, jf.tokenFile, getenv)
+	if err != nil {
+		return joinFlags{}, err
 	}
+	jf.token = tok
 	if jf.caSHA256 == "" {
 		return joinFlags{}, errors.New("--ca-sha256 is required")
 	}
-	if jf.dataDir == "" {
-		return joinFlags{}, errors.New("--data-dir must not be empty")
+	if err := resolveJoinPaths(&jf, setFlags); err != nil {
+		return joinFlags{}, err
 	}
 	return jf, nil
 }
 
-func persistJoinedAgentFiles(jf joinFlags, res *tunnel.EnrollResult) (string, error) {
-	cleanDataDir := filepath.Clean(jf.dataDir)
-	if err := pki.EnsureDir(cleanDataDir); err != nil {
-		return "", fmt.Errorf("prepare data dir: %w", err)
+func resolveJoinToken(token, tokenFile string, getenv func(string) string) (string, error) {
+	if token != "" && tokenFile != "" {
+		return "", errors.New("cannot specify both --token and --token-file")
 	}
-	pkiDir := filepath.Join(cleanDataDir, "pki")
+	if tokenFile != "" {
+		raw, err := agent.ReadRegularFileNoSymlink(tokenFile, maxJoinTokenFileBytes)
+		if err != nil {
+			return "", fmt.Errorf("read --token-file: %w", err)
+		}
+		tok := strings.TrimSpace(string(raw))
+		crypto.SecureZero(raw)
+		if tok == "" {
+			return "", errors.New("--token-file is empty")
+		}
+		if strings.ContainsAny(tok, "\r\n") {
+			return "", errors.New("--token-file must contain a single-line token")
+		}
+		return tok, nil
+	}
+	if token == "" && getenv != nil {
+		token = strings.TrimSpace(getenv("WAYGATE_JOIN_TOKEN"))
+	}
+	if token == "" {
+		return "", errors.New("--token, --token-file, or WAYGATE_JOIN_TOKEN is required")
+	}
+	return token, nil
+}
+
+func resolveJoinPaths(jf *joinFlags, setFlags map[string]bool) error {
+	if jf.configDir == "" {
+		return errors.New("--config-dir must not be empty")
+	}
+	if jf.dataDir == "" {
+		return errors.New("--data-dir must not be empty")
+	}
+	jf.configDir = filepath.Clean(jf.configDir)
+	jf.dataDir = filepath.Clean(jf.dataDir)
+	// Preserve isolated single-directory behavior when a caller passes only a
+	// custom --data-dir (without explicitly setting --config-dir or --config-out).
+	if !setFlags["config-dir"] && !setFlags["config-out"] && setFlags["data-dir"] && jf.dataDir != defaultJoinDataDir {
+		jf.configDir = jf.dataDir
+	}
+	if jf.configOut != "" {
+		jf.configOut = filepath.Clean(jf.configOut)
+	}
+	return nil
+}
+
+func writeJoinNextSteps(stdout io.Writer, cfgPath, configDir string, euid int) {
+	if euid == 0 {
+		_, _ = fmt.Fprintf(stdout, "warning: join ran as root; ensure non-root ownership before starting waygate-agent.service:\n  chown -R waygate-agent:waygate-agent %s\n", configDir)
+		if filepath.Dir(cfgPath) != configDir {
+			_, _ = fmt.Fprintf(stdout, "  chown waygate-agent:waygate-agent %s\n", cfgPath)
+		}
+	}
+	if cfgPath == filepath.Join(defaultJoinConfigDir, "agent.json") {
+		if euid == 0 {
+			_, _ = fmt.Fprintln(stdout, "next steps:\n  systemctl enable --now waygate-agent")
+		} else {
+			_, _ = fmt.Fprintln(stdout, "next steps:\n  sudo systemctl enable --now waygate-agent")
+		}
+		return
+	}
+	_, _ = fmt.Fprintf(stdout, "next steps:\n  waygate-agent serve --config %s\n", cfgPath)
+}
+
+func persistJoinedAgentFiles(jf joinFlags, res *tunnel.EnrollResult) (cfgPath, pkiDir string, err error) {
+	cleanConfigDir := filepath.Clean(jf.configDir)
+	cleanDataDir := filepath.Clean(jf.dataDir)
+	if err := pki.EnsureDir(cleanConfigDir); err != nil {
+		return "", "", fmt.Errorf("prepare config dir: %w", err)
+	}
+	pkiDir = filepath.Join(cleanConfigDir, "pki")
 	if err := pki.EnsureDir(pkiDir); err != nil {
-		return "", fmt.Errorf("prepare pki dir: %w", err)
+		return "", "", fmt.Errorf("prepare pki dir: %w", err)
 	}
 
 	caPath := filepath.Join(pkiDir, "ca.crt")
@@ -138,24 +229,25 @@ func persistJoinedAgentFiles(jf joinFlags, res *tunnel.EnrollResult) (string, er
 	keyPath := filepath.Join(pkiDir, "node.key")
 
 	if err := pki.WriteSecretFile(caPath, res.CACertPEM); err != nil {
-		return "", fmt.Errorf("write ca.crt: %w", err)
+		return "", "", fmt.Errorf("write ca.crt: %w", err)
 	}
 	if err := pki.WriteSecretFile(keyPath, res.NodeKeyPEM); err != nil {
-		return "", fmt.Errorf("write node.key: %w", err)
+		return "", "", fmt.Errorf("write node.key: %w", err)
 	}
 	if err := pki.WriteSecretFile(certPath, res.NodeCertPEM); err != nil {
-		return "", fmt.Errorf("write node.crt: %w", err)
+		return "", "", fmt.Errorf("write node.crt: %w", err)
 	}
 
-	cfgPath := jf.configOut
+	cfgPath = jf.configOut
 	if cfgPath == "" {
-		cfgPath = filepath.Join(cleanDataDir, "agent.json")
+		cfgPath = filepath.Join(cleanConfigDir, "agent.json")
 	}
 	cfgPath = filepath.Clean(cfgPath)
 
 	agentCfg := AgentConfig{
 		Mode:               agentModeReverse,
 		ControlPlaneAddr:   jf.serverURL,
+		TunnelKeepaliveSec: defaultJoinTunnelKeepaliveSec,
 		Role:               "node",
 		CoreType:           agent.CoreTypeNone,
 		StatePath:          filepath.Join(cleanDataDir, "state.json"),
@@ -164,6 +256,8 @@ func persistJoinedAgentFiles(jf joinFlags, res *tunnel.EnrollResult) (string, er
 		ServerCertPath:     certPath,
 		ServerKeyPath:      keyPath,
 		XrayConfigPath:     "/etc/xray/config.json",
+		XrayLastGoodPath:   filepath.Join(cleanDataDir, "xray-last-good.json"),
+		XrayGroupReadable:  jf.xrayGroupReadable,
 		XrayBin:            "xray",
 		XrayService:        "xray",
 		XrayGRPCAddr:       agent.DefaultXrayGRPCAddr,
@@ -176,13 +270,13 @@ func persistJoinedAgentFiles(jf joinFlags, res *tunnel.EnrollResult) (string, er
 	}
 	rawCfg, err := json.MarshalIndent(agentCfg, "", "  ")
 	if err != nil {
-		return "", fmt.Errorf("marshal agent config: %w", err)
+		return "", "", fmt.Errorf("marshal agent config: %w", err)
 	}
 	rawCfg = append(rawCfg, '\n')
 	if err := pki.WriteSecretFile(cfgPath, rawCfg); err != nil {
-		return "", fmt.Errorf("write agent config: %w", err)
+		return "", "", fmt.Errorf("write agent config: %w", err)
 	}
-	return cfgPath, nil
+	return cfgPath, pkiDir, nil
 }
 
 func runReverseServe(ctx context.Context, cfg AgentConfig, errLog *log.Logger, stderr io.Writer) error {

@@ -5,6 +5,7 @@ import { ApiError } from '@/api/client';
 import { useI18n } from '@/i18n';
 import { nodesMutations } from '../api/nodes.mutations';
 import { nodesKeys, nodesQueries } from '../api/nodes.queries';
+import { buildCloudInitSnippet, type JoinOutputFormat } from '../model/cloudInitSnippet';
 
 export interface UseReverseJoinTokenOptions {
   open: boolean;
@@ -25,6 +26,7 @@ export function useReverseJoinToken({ open }: UseReverseJoinTokenOptions) {
   const { t } = useI18n();
 
   const [selectedMode, setSelectedMode] = useState<NodeConnectionMode | null>(null);
+  const [outputFormat, setOutputFormatState] = useState<JoinOutputFormat>('cli');
   const [nodeName, setNodeName] = useState('');
   const [ttlMinutes, setTtlMinutes] = useState('15');
   const [generated, setGenerated] = useState<CreateNodeJoinTokenResponse | null>(null);
@@ -115,14 +117,30 @@ export function useReverseJoinToken({ open }: UseReverseJoinTokenOptions) {
     });
   };
 
+  const setOutputFormat = (next: JoinOutputFormat) => {
+    setOutputFormatState(next);
+    setCopied(false);
+    setError(null);
+  };
+
   const handleCopyCommand = () => {
-    if (!generated?.join_command) return;
+    if (!generated) return;
+    const textToCopy =
+      outputFormat === 'cloud-init'
+        ? buildCloudInitSnippet({
+            serverUrl: generated.server_url,
+            token: generated.token,
+            caSha256: generated.ca_sha256,
+            nodeName: generated.node_name,
+          })
+        : generated.join_command;
+    if (!textToCopy) return;
     if (typeof navigator === 'undefined' || typeof navigator.clipboard?.writeText !== 'function') {
       setCopied(false);
       setError(t('nodes.addDrawer.reverseCopyError'));
       return;
     }
-    void navigator.clipboard.writeText(generated.join_command).then(
+    void navigator.clipboard.writeText(textToCopy).then(
       () => {
         setError(null);
         setCopied(true);
@@ -136,6 +154,7 @@ export function useReverseJoinToken({ open }: UseReverseJoinTokenOptions) {
 
   const reset = () => {
     setSelectedMode(null);
+    setOutputFormatState('cli');
     setNodeName('');
     setTtlMinutes('15');
     setGenerated(null);
@@ -146,6 +165,8 @@ export function useReverseJoinToken({ open }: UseReverseJoinTokenOptions) {
   return {
     connectionMode,
     setConnectionMode: setSelectedMode,
+    outputFormat,
+    setOutputFormat,
     tunnelEnabled,
     loadingStatus: tokensQuery.isLoading,
     serverUrl: tokensQuery.data?.server_url ?? '',

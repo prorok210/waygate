@@ -1155,3 +1155,284 @@ func TestJoinServeFlagAndReverseSIGHUPHotReload(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, h3.CertExpiryDays)
 }
+
+func TestParseJoinFlagsSplitDirsAndTokenFile(t *testing.T) {
+	dir := t.TempDir()
+	caFP := strings.Repeat("a", 64)
+	var errBuf bytes.Buffer
+	noEnv := func(string) string { return "" }
+
+	// 1. Default flags match systemd layout (/etc/waygate-agent + /var/lib/waygate-agent, xray_group_readable=true).
+	jfDefault, err := parseJoinFlags([]string{
+		"--server", "tls://tunnel.example.com:9443",
+		"--ca-sha256", caFP,
+	}, func(k string) string {
+		if k == "WAYGATE_JOIN_TOKEN" {
+			return "wgj_env_token_example"
+		}
+		return ""
+	}, &errBuf)
+	require.NoError(t, err)
+	assert.Equal(t, defaultJoinConfigDir, jfDefault.configDir)
+	assert.Equal(t, defaultJoinDataDir, jfDefault.dataDir)
+	assert.True(t, jfDefault.xrayGroupReadable)
+	assert.Equal(t, "wgj_env_token_example", jfDefault.token)
+
+	// 2. Custom --data-dir alone falls back configDir to dataDir for isolated runs.
+	customDataDir := filepath.Join(dir, "isolated")
+	jfFallback, err := parseJoinFlags([]string{
+		"--server", "tls://tunnel.example.com:9443",
+		"--token", "wgj_cli_token",
+		"--ca-sha256", caFP,
+		"--data-dir", customDataDir,
+	}, noEnv, &errBuf)
+	require.NoError(t, err)
+	assert.Equal(t, customDataDir, jfFallback.configDir)
+	assert.Equal(t, customDataDir, jfFallback.dataDir)
+
+	// 3. Explicit default --data-dir preserves /etc/waygate-agent as --config-dir.
+	jfExplicitDefaultData, err := parseJoinFlags([]string{
+		"--server", "tls://tunnel.example.com:9443",
+		"--token", "wgj_cli_token",
+		"--ca-sha256", caFP,
+		"--data-dir", defaultJoinDataDir,
+	}, noEnv, &errBuf)
+	require.NoError(t, err)
+	assert.Equal(t, defaultJoinConfigDir, jfExplicitDefaultData.configDir)
+	assert.Equal(t, defaultJoinDataDir, jfExplicitDefaultData.dataDir)
+
+	// 4. Explicit --config-dir + --data-dir + --xray-group-readable=false keeps directories split.
+	customCfgDir := filepath.Join(dir, "etc-agent")
+	jfSplit, err := parseJoinFlags([]string{
+		"--server", "tls://tunnel.example.com:9443",
+		"--token", "wgj_cli_token",
+		"--ca-sha256", caFP,
+		"--config-dir", customCfgDir,
+		"--data-dir", customDataDir,
+		"--xray-group-readable=false",
+	}, noEnv, &errBuf)
+	require.NoError(t, err)
+	assert.Equal(t, customCfgDir, jfSplit.configDir)
+	assert.Equal(t, customDataDir, jfSplit.dataDir)
+	assert.False(t, jfSplit.xrayGroupReadable)
+
+	// 5. Explicit --config-out with custom --data-dir keeps default --config-dir.
+	customCfgOut := filepath.Join(dir, "out", "agent.json")
+	jfCfgOut, err := parseJoinFlags([]string{
+		"--server", "tls://tunnel.example.com:9443",
+		"--token", "wgj_cli_token",
+		"--ca-sha256", caFP,
+		"--data-dir", customDataDir,
+		"--config-out", customCfgOut,
+	}, noEnv, &errBuf)
+	require.NoError(t, err)
+	assert.Equal(t, defaultJoinConfigDir, jfCfgOut.configDir)
+	assert.Equal(t, customCfgOut, jfCfgOut.configOut)
+
+	// 6. --token-file reads token cleanly (stripping surrounding whitespace/newline) and refuses symlinks/conflicts.
+	tokenFile := filepath.Join(dir, "join.token")
+	require.NoError(t, os.WriteFile(tokenFile, []byte("  wgj_from_token_file  \n"), 0o600))
+	jfTokenFile, err := parseJoinFlags([]string{
+		"--server", "tls://tunnel.example.com:9443",
+		"--token-file", tokenFile,
+		"--ca-sha256", caFP,
+	}, noEnv, &errBuf)
+	require.NoError(t, err)
+	assert.Equal(t, "wgj_from_token_file", jfTokenFile.token)
+
+	// Symlink --token-file fails closed.
+	symTokenFile := filepath.Join(dir, "sym.token")
+	require.NoError(t, os.Symlink(tokenFile, symTokenFile))
+	_, err = parseJoinFlags([]string{
+		"--server", "tls://tunnel.example.com:9443",
+		"--token-file", symTokenFile,
+		"--ca-sha256", caFP,
+	}, noEnv, &errBuf)
+	require.Error(t, err)
+
+	// Both --token and --token-file fails closed.
+	_, err = parseJoinFlags([]string{
+		"--server", "tls://tunnel.example.com:9443",
+		"--token", "wgj_cli_token",
+		"--token-file", tokenFile,
+		"--ca-sha256", caFP,
+	}, noEnv, &errBuf)
+	require.Error(t, err)
+
+	// Empty and multi-line --token-file fail closed.
+	emptyTokenFile := filepath.Join(dir, "empty.token")
+	require.NoError(t, os.WriteFile(emptyTokenFile, []byte("  \n"), 0o600))
+	_, err = parseJoinFlags([]string{
+		"--server", "tls://tunnel.example.com:9443",
+		"--token-file", emptyTokenFile,
+		"--ca-sha256", caFP,
+	}, noEnv, &errBuf)
+	require.Error(t, err)
+
+	multiLineTokenFile := filepath.Join(dir, "multi.token")
+	require.NoError(t, os.WriteFile(multiLineTokenFile, []byte("wgj_line1\nwgj_line2\n"), 0o600))
+	_, err = parseJoinFlags([]string{
+		"--server", "tls://tunnel.example.com:9443",
+		"--token-file", multiLineTokenFile,
+		"--ca-sha256", caFP,
+	}, noEnv, &errBuf)
+	require.Error(t, err)
+
+	// Empty --config-dir or --data-dir fails closed.
+	_, err = parseJoinFlags([]string{
+		"--server", "tls://tunnel.example.com:9443",
+		"--token", "wgj_cli_token",
+		"--ca-sha256", caFP,
+		"--config-dir", "   ",
+	}, noEnv, &errBuf)
+	require.Error(t, err)
+	_, err = parseJoinFlags([]string{
+		"--server", "tls://tunnel.example.com:9443",
+		"--token", "wgj_cli_token",
+		"--ca-sha256", caFP,
+		"--data-dir", "",
+	}, noEnv, &errBuf)
+	require.Error(t, err)
+}
+
+func TestRunJoinSplitConfigAndDataDirsAndNextSteps(t *testing.T) {
+	dir := t.TempDir()
+	ca, err := pki.InitCA()
+	require.NoError(t, err)
+	srvCert, err := pki.IssueTunnelServerCert(ca, []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil)
+	require.NoError(t, err)
+	caFP := pki.CertFingerprintSHA256(ca.Cert)
+
+	const (
+		token1 = "wgj_split_layout_token_1"
+		token2 = "wgj_split_layout_token_2"
+	)
+	reg := tunnel.NewRegistry(nil, nil)
+	srv, err := tunnel.NewServer(tunnel.ServerConfig{
+		Registry:      reg,
+		CACertPEM:     ca.CertPEM,
+		ServerCertPEM: srvCert.CertPEM,
+		ServerKeyPEM:  srvCert.KeyPEM,
+		ResolveNode: func(context.Context, string) (int64, error) {
+			return 0, os.ErrNotExist
+		},
+		EnrollHandler: func(_ context.Context, req tunnel.EnrollRequest, _ string) (*tunnel.EnrollResponse, int, string, error) {
+			if req.Token != token1 && req.Token != token2 {
+				return nil, http.StatusUnauthorized, "invalid_token", os.ErrPermission
+			}
+			certPEM, _, serr := pki.SignNodeClientCSR(ca, []byte(req.CSRPEM), "agent-split-1")
+			if serr != nil {
+				return nil, http.StatusBadRequest, "invalid_csr", serr
+			}
+			return &tunnel.EnrollResponse{
+				NodeID:      42,
+				NodeName:    req.NodeName,
+				AgentID:     "agent-split-1",
+				CACertPEM:   string(ca.CertPEM),
+				NodeCertPEM: string(certPEM),
+			}, http.StatusCreated, "", nil
+		},
+	})
+	require.NoError(t, err)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	srvCtx, cancelSrv := context.WithCancel(context.Background())
+	srvErrCh := make(chan error, 1)
+	go func() { srvErrCh <- srv.Serve(srvCtx, ln) }()
+	defer func() {
+		cancelSrv()
+		assert.NoError(t, <-srvErrCh)
+	}()
+
+	// Pre-create configDir as 0700 and dataDir as 0750 (matching systemd waygate-agent:xray layout).
+	configDir := filepath.Join(dir, "etc-waygate-agent")
+	dataDir := filepath.Join(dir, "var-lib-waygate-agent")
+	require.NoError(t, os.MkdirAll(configDir, 0o700))
+	require.NoError(t, os.Chmod(configDir, 0o700))
+	require.NoError(t, os.MkdirAll(dataDir, 0o750))
+	require.NoError(t, os.Chmod(dataDir, 0o750))
+
+	tokenFile := filepath.Join(dir, "join-token.txt")
+	require.NoError(t, os.WriteFile(tokenFile, []byte(token1+"\n"), 0o600))
+
+	var outBuf, errBuf bytes.Buffer
+	err = runJoinWithEUID(context.Background(), []string{
+		"--server", "tls://" + ln.Addr().String(),
+		"--token-file", tokenFile,
+		"--ca-sha256", caFP,
+		"--name", "edge-split-01",
+		"--config-dir", configDir,
+		"--data-dir", dataDir,
+	}, func(string) string { return "" }, func() int { return 1000 }, &outBuf, &errBuf)
+	require.NoError(t, err)
+
+	// Non-root join prints next steps without root ownership warning.
+	assert.Contains(t, outBuf.String(), "enrolled node \"edge-split-01\"")
+	assert.Contains(t, outBuf.String(), filepath.Join(configDir, "agent.json"))
+	assert.Contains(t, outBuf.String(), filepath.Join(configDir, "pki"))
+	assert.Contains(t, outBuf.String(), "next steps:")
+	assert.NotContains(t, outBuf.String(), "chown -R waygate-agent:waygate-agent")
+
+	// Config and PKI live exclusively under configDir (0600); dataDir remains clean of config/PKI.
+	cfgPath := filepath.Join(configDir, "agent.json")
+	for _, p := range []string{
+		cfgPath,
+		filepath.Join(configDir, "pki", "ca.crt"),
+		filepath.Join(configDir, "pki", "node.crt"),
+		filepath.Join(configDir, "pki", "node.key"),
+	} {
+		fi, statErr := os.Stat(p)
+		require.NoErrorf(t, statErr, "missing joined file %s", p)
+		assert.Equal(t, os.FileMode(0o600), fi.Mode().Perm())
+	}
+	_, statErr := os.Stat(filepath.Join(dataDir, "agent.json"))
+	require.Error(t, statErr, "agent.json must not be written into dataDir when split")
+
+	parsed, err := parseServeConfig([]string{"--config", cfgPath}, func(string) string { return "" }, &errBuf)
+	require.NoError(t, err)
+	assert.Equal(t, "reverse", parsed.Mode)
+	assert.Equal(t, 20, parsed.TunnelKeepaliveSec)
+	assert.True(t, parsed.XrayGroupReadable)
+	assert.Equal(t, filepath.Join(dataDir, "state.json"), parsed.StatePath)
+	assert.Equal(t, filepath.Join(dataDir, "cores"), parsed.CoresDir)
+	assert.Equal(t, filepath.Join(dataDir, "xray-last-good.json"), parsed.XrayLastGoodPath)
+	assert.Equal(t, filepath.Join(configDir, "pki", "ca.crt"), parsed.CACertPath)
+	assert.Equal(t, filepath.Join(configDir, "pki", "node.crt"), parsed.ServerCertPath)
+	assert.Equal(t, filepath.Join(configDir, "pki", "node.key"), parsed.ServerKeyPath)
+
+	// Root join with --xray-group-readable=false prints chown warning and persists false.
+	configDir2 := filepath.Join(dir, "etc-waygate-agent-2")
+	var rootOut bytes.Buffer
+	err = runJoinWithEUID(context.Background(), []string{
+		"--server", "tls://" + ln.Addr().String(),
+		"--token", token2,
+		"--ca-sha256", caFP,
+		"--name", "edge-split-02",
+		"--config-dir", configDir2,
+		"--data-dir", dataDir,
+		"--xray-group-readable=false",
+	}, func(string) string { return "" }, func() int { return 0 }, &rootOut, &errBuf)
+	require.NoError(t, err)
+	assert.Contains(t, rootOut.String(), "warning: join ran as root")
+	assert.Contains(t, rootOut.String(), "chown -R waygate-agent:waygate-agent "+configDir2)
+
+	parsed2, err := parseServeConfig([]string{"--config", filepath.Join(configDir2, "agent.json")}, func(string) string { return "" }, &errBuf)
+	require.NoError(t, err)
+	assert.False(t, parsed2.XrayGroupReadable)
+
+	// Verify writeJoinNextSteps for default systemd path (root vs non-root) and custom --config-out.
+	var defRoot, defUser, customOut bytes.Buffer
+	writeJoinNextSteps(&defRoot, filepath.Join(defaultJoinConfigDir, "agent.json"), defaultJoinConfigDir, 0)
+	assert.Contains(t, defRoot.String(), "chown -R waygate-agent:waygate-agent "+defaultJoinConfigDir)
+	assert.Contains(t, defRoot.String(), "systemctl enable --now waygate-agent")
+	assert.NotContains(t, defRoot.String(), "sudo systemctl")
+
+	writeJoinNextSteps(&defUser, filepath.Join(defaultJoinConfigDir, "agent.json"), defaultJoinConfigDir, 1000)
+	assert.NotContains(t, defUser.String(), "chown")
+	assert.Contains(t, defUser.String(), "sudo systemctl enable --now waygate-agent")
+
+	writeJoinNextSteps(&customOut, "/tmp/other/agent.json", "/tmp/cfg", 0)
+	assert.Contains(t, customOut.String(), "chown -R waygate-agent:waygate-agent /tmp/cfg")
+	assert.Contains(t, customOut.String(), "chown waygate-agent:waygate-agent /tmp/other/agent.json")
+	assert.Contains(t, customOut.String(), "waygate-agent serve --config /tmp/other/agent.json")
+}

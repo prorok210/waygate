@@ -108,6 +108,25 @@ test.describe('Reverse Tunnel Onboarding & Mixed Cluster (#196)', () => {
     await expect(page.getByTestId('reverse-join-command-text')).toContainText('waygate-agent join');
     await expect(page.getByTestId('reverse-join-command-text')).toContainText('--ca-sha256');
 
+    // Toggle to Cloud-Init output and verify pre-filled #cloud-config snippet (non-root, no --token CLI arg).
+    await commandBox.getByRole('radio', { name: 'Cloud-Init' }).click();
+    const cloudInitPre = page.getByTestId('reverse-join-command-text');
+    await expect(cloudInitPre).toHaveAttribute('data-format', 'cloud-init');
+    await expect(cloudInitPre).toContainText('#cloud-config');
+    await expect(cloudInitPre).toContainText('WAYGATE_JOIN_TOKEN=');
+    await expect(cloudInitPre).toContainText('sudo -u waygate-agent');
+    await expect(cloudInitPre).toContainText(`--name '${reverseNodeName}'`);
+    await expect(cloudInitPre).toContainText('ReadOnlyPaths=/etc/waygate-agent');
+    await expect(cloudInitPre).toContainText('SHA256SUMS');
+    const cloudInitRaw = (await cloudInitPre.textContent()) ?? '';
+    expect(cloudInitRaw).not.toContain('--token ');
+    await expect(page.getByTestId('copy-join-command-btn')).toContainText('Copy cloud-init');
+
+    // Switch back to CLI output before revoking.
+    await commandBox.getByRole('radio', { name: 'CLI' }).click();
+    await expect(cloudInitPre).toHaveAttribute('data-format', 'cli');
+    await expect(cloudInitPre).toContainText('waygate-agent join');
+
     // Revoke first token and verify command box clears cleanly.
     await page.getByTestId('revoke-join-token-btn').click();
     await expect(commandBox).toBeHidden();
@@ -211,10 +230,16 @@ test.describe('Reverse Tunnel Onboarding & Mixed Cluster (#196)', () => {
       await page.goto(`${isolated.baseURL}/nodes`);
       await page.getByRole('button', { name: /Добавить узел|Add Node/i }).click();
       await expect(page.getByTestId('reverse-tunnel-join-section')).toBeVisible();
+      await page.getByTestId('generate-join-command-btn').click();
+      await expect(page.getByTestId('reverse-join-command-box')).toBeVisible();
+      await page.getByTestId('reverse-join-command-box').getByRole('radio', { name: 'Cloud-Init' }).click();
+      await expect(page.getByTestId('reverse-join-command-text')).toContainText('#cloud-config');
+      await expect(page.getByTestId('copy-join-command-btn')).toContainText('Копировать cloud-init');
       const drawerOverflow = await page.evaluate(
         () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
       );
       expect(drawerOverflow).toBe(false);
+      await page.getByTestId('revoke-join-token-btn').click();
       await page.evaluate(() => {
         window.localStorage.setItem('waygate.lang', 'en');
       });

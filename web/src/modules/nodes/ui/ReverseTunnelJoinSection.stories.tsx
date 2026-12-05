@@ -14,6 +14,8 @@ const meta = {
     onNodeNameChange: () => {},
     ttlMinutes: '15',
     onTtlMinutesChange: () => {},
+    outputFormat: 'cli',
+    onOutputFormatChange: () => {},
     generated: null,
     remainingSec: 0,
     isExpired: false,
@@ -54,6 +56,48 @@ export const GeneratedCommandCopied: Story = {
   args: {
     ...GeneratedCommandActive.args,
     copied: true,
+  },
+};
+
+export const GeneratedCloudInitActive: Story = {
+  args: {
+    ...GeneratedCommandActive.args,
+    outputFormat: 'cloud-init',
+  },
+};
+
+export const GeneratedCloudInitNoNodeName: Story = {
+  args: {
+    ...GeneratedCommandActive.args,
+    nodeName: '',
+    outputFormat: 'cloud-init',
+    generated: {
+      id: 2,
+      token: 'wgj_example_token_placeholder',
+      node_name: '',
+      server_url: 'wss://tunnel.example.com/agent/tunnel',
+      ca_sha256: SAMPLE_CA,
+      join_command: `waygate-agent join --server wss://tunnel.example.com/agent/tunnel --token wgj_example_token_placeholder --ca-sha256 ${SAMPLE_CA}`,
+      tunnel_enabled: true,
+      expires_at: '2026-12-05T13:00:00Z',
+      created_at: '2026-12-05T12:45:00Z',
+    },
+  },
+};
+
+export const GeneratedCloudInitCopied: Story = {
+  args: {
+    ...GeneratedCloudInitActive.args,
+    copied: true,
+  },
+};
+
+export const GeneratedCloudInitRussian: Story = {
+  args: {
+    ...GeneratedCloudInitActive.args,
+  },
+  globals: {
+    locale: 'ru',
   },
 };
 

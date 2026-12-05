@@ -1,10 +1,12 @@
 import type { CreateNodeJoinTokenResponse } from '@/api/types';
+import { cn } from '@/common/cn';
 import {
   Button,
   Check,
   Copy,
   FormField,
   InlineAlertBanner,
+  SegmentedControl,
   Select,
   StatusBadge,
   Terminal,
@@ -12,6 +14,7 @@ import {
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { formatCountdown } from '../hooks/useReverseJoinToken';
+import { buildCloudInitSnippet, type JoinOutputFormat } from '../model/cloudInitSnippet';
 
 export interface ReverseTunnelJoinSectionProps {
   tunnelEnabled: boolean;
@@ -20,6 +23,8 @@ export interface ReverseTunnelJoinSectionProps {
   onNodeNameChange: (val: string) => void;
   ttlMinutes: string;
   onTtlMinutesChange: (val: string) => void;
+  outputFormat?: JoinOutputFormat;
+  onOutputFormatChange?: (val: JoinOutputFormat) => void;
   generated: CreateNodeJoinTokenResponse | null;
   remainingSec: number;
   isExpired: boolean;
@@ -39,6 +44,8 @@ export function ReverseTunnelJoinSection({
   onNodeNameChange,
   ttlMinutes,
   onTtlMinutesChange,
+  outputFormat = 'cli',
+  onOutputFormatChange,
   generated,
   remainingSec,
   isExpired,
@@ -51,6 +58,26 @@ export function ReverseTunnelJoinSection({
   onCopy,
 }: ReverseTunnelJoinSectionProps) {
   const { t } = useI18n();
+
+  const isCloudInit = outputFormat === 'cloud-init';
+  const snippetText = generated
+    ? isCloudInit
+      ? buildCloudInitSnippet({
+          serverUrl: generated.server_url,
+          token: generated.token,
+          caSha256: generated.ca_sha256,
+          nodeName: generated.node_name,
+        })
+      : generated.join_command
+    : '';
+  const snippetLabel = isCloudInit
+    ? t('nodes.addDrawer.reverseCloudInitLabel')
+    : t('nodes.addDrawer.reverseCommandLabel');
+  const copyButtonLabel = copied
+    ? t('nodes.addDrawer.reverseCopiedBtn')
+    : isCloudInit
+      ? t('nodes.addDrawer.reverseCopyCloudInitBtn')
+      : t('nodes.addDrawer.reverseCopyBtn');
 
   const ttlOptions = [
     { value: '15', label: t('nodes.addDrawer.reverseTtl15m') },
@@ -141,9 +168,19 @@ export function ReverseTunnelJoinSection({
           className="flex flex-col gap-3 rounded-lg border border-info/35 bg-surface p-3.5"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="type-meta font-semibold text-fg">
-              {t('nodes.addDrawer.reverseCommandLabel')}
-            </span>
+            <div data-testid="reverse-join-format-toggle" className="flex flex-wrap items-center gap-2.5">
+              <SegmentedControl
+                value={outputFormat}
+                onValueChange={(next) => onOutputFormatChange?.(next)}
+                aria-label={t('nodes.addDrawer.reverseOutputFormatAria')}
+                size="sm"
+                options={[
+                  { value: 'cli', label: t('nodes.addDrawer.reverseFormatCli') },
+                  { value: 'cloud-init', label: t('nodes.addDrawer.reverseFormatCloudInit') },
+                ]}
+              />
+              <span className="type-meta font-semibold text-fg">{snippetLabel}</span>
+            </div>
             <StatusBadge
               tone={isExpired ? 'crit' : 'info'}
               size="sm"
@@ -158,15 +195,23 @@ export function ReverseTunnelJoinSection({
           <pre
             translate="no"
             tabIndex={0}
-            aria-label={t('nodes.addDrawer.reverseCommandLabel')}
+            aria-label={snippetLabel}
             data-testid="reverse-join-command-text"
-            className="type-mono-sm m-0 overflow-x-auto rounded-md border border-line-hairline bg-input px-3 py-2.5 text-fg select-all"
+            data-format={outputFormat}
+            className={cn(
+              'type-mono-sm m-0 rounded-md border border-line-hairline bg-input px-3 py-2.5 text-fg select-all',
+              isCloudInit ? 'max-h-72 overflow-auto' : 'overflow-x-auto',
+            )}
           >
-            <code>{generated.join_command}</code>
+            <code>{snippetText}</code>
           </pre>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="type-meta text-fg-secondary">{t('nodes.addDrawer.reverseOneTimeNote')}</span>
+            <span className="type-meta text-fg-secondary">
+              {isCloudInit
+                ? t('nodes.addDrawer.reverseCloudInitNote')
+                : t('nodes.addDrawer.reverseOneTimeNote')}
+            </span>
             <Button
               type="button"
               variant="secondary"
@@ -175,7 +220,7 @@ export function ReverseTunnelJoinSection({
               leftIcon={copied ? <Check size={14} /> : <Copy size={14} />}
               onClick={onCopy}
             >
-              {copied ? t('nodes.addDrawer.reverseCopiedBtn') : t('nodes.addDrawer.reverseCopyBtn')}
+              {copyButtonLabel}
             </Button>
           </div>
         </div>

@@ -66,6 +66,82 @@ describe('Reverse tunnel UI & onboarding', () => {
     expect(screen.getByLabelText(/mTLS Agent Address/i)).toBeInTheDocument();
   });
 
+  it('toggles between CLI and Cloud-Init output in AddNodeDrawer and copies the active snippet', async () => {
+    const user = userEvent.setup();
+    const caSha = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+    vi.spyOn(nodesApi, 'listJoinTokens').mockResolvedValue({
+      items: [],
+      total: 0,
+      tunnel_enabled: true,
+      server_url: 'tls://tunnel.example.com:9443',
+      ca_sha256: caSha,
+    });
+    vi.spyOn(nodesApi, 'createJoinToken').mockResolvedValue({
+      id: 99,
+      token: 'wgj_cloud_init_test_token',
+      node_name: 'edge-ci-01',
+      server_url: 'tls://tunnel.example.com:9443',
+      ca_sha256: caSha,
+      join_command: `waygate-agent join --server tls://tunnel.example.com:9443 --token wgj_cloud_init_test_token --ca-sha256 ${caSha} --name edge-ci-01`,
+      tunnel_enabled: true,
+      expires_at: new Date(Date.now() + 15 * 60_000).toISOString(),
+      created_at: new Date().toISOString(),
+    });
+
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const origClipboard = navigator.clipboard;
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    try {
+      const { wrapper } = renderWithProviders(<AddNodeDrawer open onOpenChange={() => {}} />);
+      render(wrapper);
+
+      expect(await screen.findByTestId('reverse-tunnel-join-section')).toBeInTheDocument();
+      await user.type(screen.getByLabelText(/Node Name/i), 'edge-ci-01');
+      await user.click(screen.getByTestId('generate-join-command-btn'));
+
+      await screen.findByTestId('reverse-join-command-box');
+      expect(screen.getByTestId('reverse-join-command-text')).toHaveAttribute('data-format', 'cli');
+      expect(screen.getByTestId('reverse-join-command-text')).toHaveTextContent('waygate-agent join');
+
+      // Copy in CLI mode writes CLI command.
+      await user.click(screen.getByTestId('copy-join-command-btn'));
+      expect(writeText).toHaveBeenLastCalledWith(
+        `waygate-agent join --server tls://tunnel.example.com:9443 --token wgj_cloud_init_test_token --ca-sha256 ${caSha} --name edge-ci-01`,
+      );
+      expect(await screen.findByTestId('copy-join-command-btn')).toHaveTextContent('Copied');
+
+      // Switch to Cloud-Init: resets Copied state, renders pre-filled #cloud-config without --token CLI arg.
+      await user.click(screen.getByRole('radio', { name: 'Cloud-Init' }));
+      const codeEl = screen.getByTestId('reverse-join-command-text');
+      expect(codeEl).toHaveAttribute('data-format', 'cloud-init');
+      expect(codeEl.textContent).toMatch(/^#cloud-config\n/);
+      expect(codeEl.textContent).toContain("WAYGATE_JOIN_TOKEN='wgj_cloud_init_test_token'");
+      expect(codeEl.textContent).toContain("--server 'tls://tunnel.example.com:9443'");
+      expect(codeEl.textContent).toContain(`--ca-sha256 '${caSha}'`);
+      expect(codeEl.textContent).toContain("--name 'edge-ci-01'");
+      expect(codeEl.textContent).not.toContain('--token ');
+      expect(screen.getByTestId('copy-join-command-btn')).toHaveTextContent('Copy cloud-init');
+
+      // Copy in Cloud-Init mode writes the #cloud-config YAML.
+      await user.click(screen.getByTestId('copy-join-command-btn'));
+      const copiedYaml = writeText.mock.calls.at(-1)?.[0] as string;
+      expect(copiedYaml).toMatch(/^#cloud-config\n/);
+      expect(copiedYaml).toContain("WAYGATE_JOIN_TOKEN='wgj_cloud_init_test_token'");
+      expect(await screen.findByTestId('copy-join-command-btn')).toHaveTextContent('Copied');
+
+      // Switching back to CLI restores CLI command and copy label.
+      await user.click(screen.getByRole('radio', { name: 'CLI' }));
+      expect(screen.getByTestId('reverse-join-command-text')).toHaveAttribute('data-format', 'cli');
+      expect(screen.getByTestId('copy-join-command-btn')).toHaveTextContent('Copy command');
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: origClipboard });
+    }
+  });
+
   it('computes agent status and renders NodeConnectionBadge for reverse connected/disconnected and direct nodes', () => {
     const connectedRev = makeNode({
       id: 10,
