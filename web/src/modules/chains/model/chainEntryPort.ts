@@ -27,6 +27,7 @@ export interface ResolveHopDisplayPortInput {
   node: NodeDTO;
   hopIndex: number;
   entryPort: number;
+  role?: 'entry_relay' | 'client_termination' | 'egress';
 }
 
 export interface HopDisplayPortInfo {
@@ -93,22 +94,36 @@ export function resolveChainEntryPort({
 
 /**
  * Resolves the effective display port for a node hop on the interactive canvas or patchbay,
- * honoring HAProxy hop-0 `default_listen_port` overrides when `entryPort === 0`.
+ * honoring HAProxy hop-0 `default_listen_port`, SNI-mux `direct_port` routing, and transit ports.
  */
 export function resolveHopDisplayPort({
   node,
   hopIndex,
   entryPort,
+  role,
 }: ResolveHopDisplayPortInput): HopDisplayPortInfo {
   if (getNodeCoreType(node) === 'haproxy') {
+    const haCfg = parseHAProxyCoreConfig(node);
+    if (hopIndex === 0) {
+      if (Number.isFinite(entryPort) && entryPort > 0) {
+        return { port: entryPort, isDefault: false };
+      }
+      return { port: haCfg.defaultListenPort, isDefault: true };
+    }
+    return { port: haCfg.defaultListenPort, isDefault: true };
+  }
+
+  if (hopIndex === 0 || role === 'client_termination') {
+    const usesSniMux = Boolean(node.exit_sni_mux || node.behind_sni_mux);
+    if (usesSniMux && (entryPort === 0 || entryPort === 443)) {
+      return { port: node.direct_port || 443, isDefault: false };
+    }
     if (Number.isFinite(entryPort) && entryPort > 0) {
       return { port: entryPort, isDefault: false };
     }
-    return { port: parseHAProxyCoreConfig(node).defaultListenPort, isDefault: true };
+    return { port: 443, isDefault: hopIndex === 0 };
   }
-  if (hopIndex === 0) {
-    return { port: node.direct_port || 443, isDefault: false };
-  }
+
   return { port: node.transit_port || 8444, isDefault: false };
 }
 

@@ -166,7 +166,7 @@ export function CanvasHopNode({
   };
 
   const metadataLine = selectedNode
-    ? `${coreType} · :${resolveHopDisplayPort({ node: selectedNode, hopIndex: index, entryPort: draft.entryPort }).port} · ${
+    ? `${coreType} · :${resolveHopDisplayPort({ node: selectedNode, hopIndex: index, entryPort: draft.entryPort, role }).port} · ${
         selectedNode.public_ipv4 || selectedNode.public_ipv6 || selectedNode.wg_ip || '—'
       }`
     : selectedGateway

@@ -88,7 +88,7 @@ export const TabsTrigger = forwardRef<HTMLButtonElement, TabsTriggerProps>(
         'transition-[background-color,color,border-color] duration-150 ease-out',
         'disabled:cursor-not-allowed disabled:opacity-45 data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45',
         variant === 'pill'
-          ? 'h-8 rounded-full border border-transparent px-3 text-fg-secondary hover:text-fg data-[selected]:waygate-pill-active data-[selected]:border-accent-signal/35 data-[selected]:text-fg'
+          ? 'waygate-pill h-8 rounded-full border border-transparent px-3 text-fg-secondary hover:text-fg data-[selected]:waygate-pill-active data-[selected]:border-accent-signal/35 data-[selected]:text-fg'
           : 'h-10 border-b-2 border-transparent px-3.5 text-fg-secondary hover:text-fg data-[selected]:border-accent-signal data-[selected]:text-fg',
         className,
       )}
@@ -99,9 +99,13 @@ export const TabsTrigger = forwardRef<HTMLButtonElement, TabsTriggerProps>(
           {icon}
         </span>
       ) : null}
-      {typeof children === 'string' ? <PillLabel>{children}</PillLabel> : children}
+      {typeof children === 'string' || typeof children === 'number' ? (
+        <PillLabel>{children}</PillLabel>
+      ) : (
+        children
+      )}
       {badge !== undefined && badge !== null ? (
-        <span className="mono inline-flex h-5 items-center rounded-full bg-elevated px-1.5 text-[0.6875rem] leading-none font-medium text-fg-secondary">
+        <span className="waygate-pill mono inline-flex h-5 items-center rounded-full border border-transparent bg-elevated px-1.5 text-[0.6875rem] leading-none font-medium text-fg-secondary">
           <PillLabel>{String(badge)}</PillLabel>
         </span>
       ) : null}

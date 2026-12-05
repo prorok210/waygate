@@ -165,15 +165,18 @@ export function WrappingPatchbay({
                   width: layoutNode.width,
                   height: layoutNode.height,
                 }}
-                className="absolute z-10 flex flex-col items-center justify-center gap-0.5 rounded-full border border-line-rim bg-capsule px-3 text-center"
+                className="waygate-pill absolute z-10 flex flex-col items-center justify-center gap-0.5 rounded-full border border-line-rim bg-capsule px-3 text-center leading-none"
               >
-                <span translate="no" className="type-mono-sm truncate py-1 leading-none text-fg">
-                  {entryLabel}
+                <span
+                  translate="no"
+                  className="mono truncate text-[0.75rem] leading-none font-medium text-fg"
+                >
+                  <PillLabel truncate>{entryLabel}</PillLabel>
                 </span>
                 {entryPortInfo.isDefault ? (
-                  <span className="text-[0.625rem] leading-none text-fg-muted">
+                  <PillLabel className="text-[0.625rem] text-fg-muted">
                     {t('chains.entryPortDefaultTag')}
-                  </span>
+                  </PillLabel>
                 ) : null}
               </div>
             );
@@ -182,6 +185,7 @@ export function WrappingPatchbay({
           if (layoutNode.kind === 'egress') {
             const isBlackhole = egressMode === 'blackhole';
             const egressIp = !animatePulse ? probeResult?.gateway_probe?.egress_ip : '';
+            const egressText = egressIp ? `${egressLabel} · ${egressIp}` : egressLabel;
             return (
               <div
                 key={layoutNode.id}
@@ -192,14 +196,14 @@ export function WrappingPatchbay({
                   height: layoutNode.height,
                 }}
                 className={cn(
-                  'absolute z-10 flex items-center justify-center gap-1.5 rounded-full border px-3',
+                  'waygate-pill absolute z-10 flex items-center justify-center gap-1.5 rounded-full border px-3 text-[0.75rem] leading-none font-semibold',
                   isBlackhole
                     ? 'border-line-rim bg-muted-tint text-fg-secondary'
                     : 'border-ok/40 bg-ok-tint text-ok',
                 )}
               >
-                <span translate="no" className="type-meta truncate font-semibold">
-                  {egressIp ? `${egressLabel} · ${egressIp}` : egressLabel}
+                <span translate="no" className="flex min-w-0 items-center leading-none">
+                  <PillLabel truncate>{egressText}</PillLabel>
                 </span>
               </div>
             );
@@ -220,7 +224,12 @@ export function WrappingPatchbay({
             if (node) {
               name = node.name;
               coreOrProtocol = getNodeCoreType(node);
-              const hopPort = resolveHopDisplayPort({ node, hopIndex: hopIdx, entryPort });
+              const hopPort = resolveHopDisplayPort({
+                node,
+                hopIndex: hopIdx,
+                entryPort,
+                role: hop.role,
+              });
               port = hopPort.port;
               isDefaultPort = hopPort.isDefault;
               if (coreOrProtocol === 'haproxy') {

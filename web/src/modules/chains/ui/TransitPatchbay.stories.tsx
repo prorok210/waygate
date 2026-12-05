@@ -94,12 +94,36 @@ const PROBE_RESULT: ChainProbeResultDTO = {
   },
 };
 
+const XRAY_SNI_MUX_NODE: NodeDTO = {
+  ...MOCK_NODES[2]!,
+  id: 21,
+  name: 'exit-us-sni-04',
+  core_type: 'xray',
+  direct_port: 8443,
+  exit_sni_mux: true,
+  behind_sni_mux: true,
+};
+
+const XRAY_SNI_MUX_CHAIN: ChainDTO = {
+  ...XRAY_DEFAULT_CHAIN,
+  id: 12,
+  name: 'us-xray-snimux',
+  entry_port: 0,
+  hops: [
+    {
+      ...MOCK_CHAINS[1]!.hops[0]!,
+      node_id: 21,
+      node_name: 'exit-us-sni-04',
+    },
+  ],
+};
+
 const meta = preview.meta({
   title: 'Chains/TransitPatchbay',
   component: TransitPatchbay,
   args: {
     chain: MOCK_CHAINS[0]!,
-    nodes: [...MOCK_NODES, HAPROXY_CUSTOM_DEFAULT_NODE],
+    nodes: [...MOCK_NODES, HAPROXY_CUSTOM_DEFAULT_NODE, XRAY_SNI_MUX_NODE],
     gateways: MOCK_GATEWAYS,
     onInspect: fn(),
   },
@@ -109,9 +133,20 @@ export const XrayEntryDefaultPortZero = meta.story({
   args: {
     chain: XRAY_DEFAULT_CHAIN,
   },
-  play: async ({ canvasElement }) => {
+  play: async ({ canvas, canvasElement }) => {
     await expect(canvasElement.textContent).not.toMatch(/:Auto\b/i);
     await expect(canvasElement.textContent).toContain(':443 (default)');
+    await expect(canvas.getByTestId('hop-capsule-0').textContent).toContain(':443 (default)');
+  },
+});
+
+export const XraySniMuxEntry = meta.story({
+  args: {
+    chain: XRAY_SNI_MUX_CHAIN,
+  },
+  play: async ({ canvas, canvasElement }) => {
+    await expect(canvasElement.textContent).toContain(':443 (default)');
+    await expect(canvas.getByTestId('hop-capsule-0').textContent).toContain(':8443');
   },
 });
 

@@ -5,6 +5,7 @@ import { useReducedMotion } from '@/common/hooks/useReducedMotion';
 import { BentoDrillButton } from '../BentoDrillButton';
 import { Button } from '../Button';
 import { InlineAlertBanner } from '../InlineAlertBanner';
+import { PillLabel } from '../Pill';
 import { SegmentedControl } from '../SegmentedControl';
 import { Skeleton } from '../Skeleton';
 import { Tabs } from '../Tabs';
@@ -247,7 +248,7 @@ export function TelemetryChart({
               translate="no"
               className="waygate-pill mono inline-flex h-6 items-center rounded-full border border-line-hairline bg-input px-2.5 text-[0.75rem] leading-none font-medium text-fg-secondary"
             >
-              <span className="waygate-pill-label">{badge}</span>
+              <PillLabel>{badge}</PillLabel>
             </span>
           ) : null}
           {headerExtra}
@@ -291,10 +292,9 @@ export function TelemetryChart({
                     : 'border-info/35 bg-info-tint text-info',
                 )}
               >
-                <span className="waygate-pill-label">
-                  {stats.deltaVsAvgPct >= 0 ? '+' : ''}
-                  {stats.deltaVsAvgPct.toFixed(1)}% {resolvedLabels.vsAvg}
-                </span>
+                <PillLabel>
+                  {`${stats.deltaVsAvgPct >= 0 ? '+' : ''}${stats.deltaVsAvgPct.toFixed(1)}% ${resolvedLabels.vsAvg}`}
+                </PillLabel>
               </span>
             ) : null}
           </div>
@@ -330,7 +330,7 @@ export function TelemetryChart({
               className={cn('size-2 rounded-full', PRIMARY_LEGEND_DOT[primaryColor])}
               aria-hidden="true"
             />
-            <span className="waygate-pill-label">{primaryLabel}</span>
+            <PillLabel>{primaryLabel}</PillLabel>
           </button>
 
           {secondaryLabel && hasSecondaryData ? (
@@ -349,7 +349,7 @@ export function TelemetryChart({
                 className={cn('size-2 rounded-full', SECONDARY_LEGEND_DOT[secondaryColor])}
                 aria-hidden="true"
               />
-              <span className="waygate-pill-label">{secondaryLabel}</span>
+              <PillLabel>{secondaryLabel}</PillLabel>
             </button>
           ) : null}
         </div>

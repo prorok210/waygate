@@ -3,7 +3,7 @@ import { cn } from '@/common/cn';
 import { getPillLabelClass } from './pillTypography';
 
 export interface PillLabelProps {
-  children: string;
+  children: string | number;
   truncate?: boolean;
   className?: string;
 }
@@ -13,9 +13,8 @@ export interface PillLabelProps {
  * and lowercase-only labels optically align vertically inside badges and tabs.
  */
 export function PillLabel({ children, truncate = false, className }: PillLabelProps) {
-  return (
-    <span className={cn(truncate && 'truncate', getPillLabelClass(children), className)}>{children}</span>
-  );
+  const text = String(children);
+  return <span className={cn(truncate && 'truncate', getPillLabelClass(text), className)}>{text}</span>;
 }
 
 export type PillSize = 'xs' | 'sm' | 'md';
@@ -40,7 +39,8 @@ export function Pill({ size = 'sm', icon, truncate = false, className, children,
   return (
     <span
       className={cn(
-        'waygate-pill inline-flex shrink-0 items-center rounded-full border font-medium whitespace-nowrap',
+        'waygate-pill inline-flex items-center rounded-full border font-medium whitespace-nowrap',
+        truncate ? 'min-w-0 max-w-full' : 'shrink-0',
         SIZE_CLASSES[size],
         'leading-none',
         className,
@@ -52,7 +52,11 @@ export function Pill({ size = 'sm', icon, truncate = false, className, children,
           {icon}
         </span>
       ) : null}
-      {typeof children === 'string' ? <PillLabel truncate={truncate}>{children}</PillLabel> : children}
+      {typeof children === 'string' || typeof children === 'number' ? (
+        <PillLabel truncate={truncate}>{children}</PillLabel>
+      ) : (
+        children
+      )}
     </span>
   );
 }

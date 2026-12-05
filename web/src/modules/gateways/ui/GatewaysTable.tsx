@@ -7,6 +7,7 @@ import {
   EmptyState,
   GatewayHex,
   NavSettings,
+  PillLabel,
   Plus,
   Probe,
   Select,
@@ -279,14 +280,14 @@ export function GatewaysTable({
             data-testid="gateways-probe-settings-link"
             aria-label={t('gateways.probeSettingsConfigureAria')}
             title={t('gateways.probeSettingsConfigureAria')}
-            className="waygate-touch-target inline-flex h-8 items-center gap-1.5 rounded-full border border-line-hairline bg-elevated px-3 text-[0.75rem] font-medium text-fg-secondary transition-[border-color,color] duration-150 ease-out hover:border-accent-signal hover:text-fg"
+            className="waygate-touch-target waygate-pill inline-flex h-8 items-center gap-1.5 rounded-full border border-line-hairline bg-elevated px-3 text-[0.75rem] leading-none font-medium text-fg-secondary transition-[border-color,color] duration-150 ease-out hover:border-accent-signal hover:text-fg"
           >
             <NavSettings size={13} className="shrink-0 text-fg-muted" />
-            <span>
+            <PillLabel>
               {t('gateways.probeSettingsChip', {
                 node: probeNodeLabel ?? t('gateways.probeSettingsAutoShort'),
               })}
-            </span>
+            </PillLabel>
           </Link>
         </div>
       }

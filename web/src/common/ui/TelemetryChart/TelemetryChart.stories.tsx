@@ -55,3 +55,37 @@ export const Interactive = meta.story({
     await expect(canvas.getByRole('table')).toBeVisible();
   },
 });
+
+export const WithBadgeAndDeltaPill = meta.story({
+  args: {
+    badge: 'xray',
+    headlineValue: '148.4',
+    headlineUnit: 'Mbps',
+  },
+  render: (args) => <TelemetryChartDemo {...args} />,
+  play: async ({ canvasElement }) => {
+    const lowerBadge = canvasElement.querySelector('.waygate-pill .waygate-pill-label-lower');
+    await expect(lowerBadge).not.toBeNull();
+    await expect(canvasElement.querySelectorAll('.waygate-pill').length).toBeGreaterThanOrEqual(3);
+  },
+});
+
+export const Loading = meta.story({
+  args: {
+    loading: true,
+    badge: 'haproxy',
+  },
+});
+
+export const ErrorState = meta.story({
+  args: {
+    error: 'Telemetry stream timed out (504)',
+    onRetry: () => undefined,
+  },
+});
+
+export const Empty = meta.story({
+  args: {
+    points: [],
+  },
+});

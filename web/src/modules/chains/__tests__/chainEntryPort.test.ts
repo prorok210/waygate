@@ -127,21 +127,33 @@ describe('chainEntryPort', () => {
     expect(formatChainEntryPortSummary({ port: 8443, isDefault: false }, 'default')).toBe(':8443');
   });
 
-  it('resolves per-hop display port for HAProxy default, explicit entry_port, and Xray entry/transit hops', () => {
+  it('resolves per-hop display port for HAProxy, SNI-mux/direct Xray entry hops, and transit hops', () => {
     const haproxyCustom = makeNode({
       id: 10,
       name: 'ha-custom-8443',
       core_type: 'haproxy',
       core_config: { default_listen_port: 8443 },
     });
-    const xrayNode = makeNode({
+    const xrayDirectNode = makeNode({
       id: 11,
-      name: 'xray-node',
+      name: 'xray-direct-node',
       core_type: 'xray',
       direct_port: 9443,
       transit_port: 8445,
+      exit_sni_mux: false,
+      behind_sni_mux: false,
+    });
+    const xraySniMuxNode = makeNode({
+      id: 12,
+      name: 'xray-snimux-node',
+      core_type: 'xray',
+      direct_port: 9443,
+      transit_port: 8445,
+      exit_sni_mux: true,
+      behind_sni_mux: true,
     });
 
+    // HAProxy at hop 0 follows entryPort or its own default_listen_port; misplaced hop > 0 never hijacks entryPort
     expect(resolveHopDisplayPort({ node: haproxyCustom, hopIndex: 0, entryPort: 0 })).toEqual({
       port: 8443,
       isDefault: true,
@@ -150,11 +162,48 @@ describe('chainEntryPort', () => {
       port: 10443,
       isDefault: false,
     });
-    expect(resolveHopDisplayPort({ node: xrayNode, hopIndex: 0, entryPort: 0 })).toEqual({
+    expect(resolveHopDisplayPort({ node: haproxyCustom, hopIndex: 1, entryPort: 10443 })).toEqual({
+      port: 8443,
+      isDefault: true,
+    });
+
+    // Non-SNI-mux Xray hop 0 ignores direct_port and listens directly on entryPort (or 443 default)
+    expect(resolveHopDisplayPort({ node: xrayDirectNode, hopIndex: 0, entryPort: 0 })).toEqual({
+      port: 443,
+      isDefault: true,
+    });
+    expect(resolveHopDisplayPort({ node: xrayDirectNode, hopIndex: 0, entryPort: 10443 })).toEqual({
+      port: 10443,
+      isDefault: false,
+    });
+
+    // SNI-mux Xray hop 0 routes entryPort 0 or 443 to direct_port, while custom entryPort bypasses SNI mux
+    expect(resolveHopDisplayPort({ node: xraySniMuxNode, hopIndex: 0, entryPort: 0 })).toEqual({
       port: 9443,
       isDefault: false,
     });
-    expect(resolveHopDisplayPort({ node: xrayNode, hopIndex: 1, entryPort: 0 })).toEqual({
+    expect(resolveHopDisplayPort({ node: xraySniMuxNode, hopIndex: 0, entryPort: 443 })).toEqual({
+      port: 9443,
+      isDefault: false,
+    });
+    expect(resolveHopDisplayPort({ node: xraySniMuxNode, hopIndex: 0, entryPort: 10443 })).toEqual({
+      port: 10443,
+      isDefault: false,
+    });
+
+    // Xray client termination behind HAProxy vs downstream transit hop
+    expect(
+      resolveHopDisplayPort({
+        node: xrayDirectNode,
+        hopIndex: 1,
+        entryPort: 0,
+        role: 'client_termination',
+      }),
+    ).toEqual({
+      port: 443,
+      isDefault: false,
+    });
+    expect(resolveHopDisplayPort({ node: xrayDirectNode, hopIndex: 1, entryPort: 0 })).toEqual({
       port: 8445,
       isDefault: false,
     });

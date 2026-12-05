@@ -44,6 +44,85 @@ async function maybeCaptureR3Screenshot(page: Page, filename: string): Promise<v
   await page.screenshot({ path: path.join(R3_SCREENSHOT_DIR, filename), fullPage: false });
 }
 
+async function assertVisiblePillsAligned(page: Page, routeLabel: string, minPills = 1): Promise<void> {
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
+
+  type PillMetric = {
+    text: string;
+    lineHeightPx: number;
+    fontSizePx: number;
+    height: number;
+    hasLabel: boolean;
+    deltaY: number;
+  };
+
+  let pillMetrics: PillMetric[] = [];
+  await expect
+    .poll(
+      async () => {
+        pillMetrics = await page.evaluate(() => {
+          const pills = Array.from(document.querySelectorAll('main .waygate-pill')).filter((el) => {
+            const rect = el.getBoundingClientRect();
+            return (el as HTMLElement).offsetParent !== null && rect.width > 0 && rect.height > 0;
+          });
+          return pills.map((el) => {
+            const cs = getComputedStyle(el);
+            const rect = el.getBoundingClientRect();
+            const labels = Array.from(el.querySelectorAll('.waygate-pill-label, .waygate-pill-label-lower'));
+            if (labels.length === 0) {
+              return {
+                text: (el.textContent ?? '').trim(),
+                lineHeightPx: Number.parseFloat(cs.lineHeight),
+                fontSizePx: Number.parseFloat(cs.fontSize),
+                height: Math.round(rect.height),
+                hasLabel: false,
+                deltaY: Number.POSITIVE_INFINITY,
+              };
+            }
+            const rects = labels.map((label) => label.getBoundingClientRect());
+            const top = Math.min(...rects.map((r) => r.top));
+            const bottom = Math.max(...rects.map((r) => r.bottom));
+            return {
+              text: (el.textContent ?? '').trim(),
+              lineHeightPx: Number.parseFloat(cs.lineHeight),
+              fontSizePx: Number.parseFloat(cs.fontSize),
+              height: Math.round(rect.height),
+              hasLabel: true,
+              deltaY: Math.abs(top - rect.top - (rect.bottom - bottom)),
+            };
+          });
+        });
+        return pillMetrics.length;
+      },
+      { timeout: 10_000, message: `Expected >= ${minPills} visible .waygate-pill on ${routeLabel}` },
+    )
+    .toBeGreaterThanOrEqual(minPills);
+  expect(
+    pillMetrics.length,
+    `Expected at least ${minPills} visible .waygate-pill elements on ${routeLabel}`,
+  ).toBeGreaterThanOrEqual(minPills);
+  for (const metric of pillMetrics) {
+    expect(
+      metric.hasLabel,
+      `Pill "${metric.text}" on ${routeLabel} missing .waygate-pill-label* wrapper`,
+    ).toBe(true);
+    expect(
+      Math.abs(metric.lineHeightPx - metric.fontSizePx),
+      `Unexpected line-height (${metric.lineHeightPx}px vs ${metric.fontSizePx}px) for pill "${metric.text}" on ${routeLabel}`,
+    ).toBeLessThanOrEqual(0.5);
+    expect(
+      metric.height,
+      `Pill "${metric.text}" on ${routeLabel} unexpectedly tall (${metric.height}px)`,
+    ).toBeLessThanOrEqual(46);
+    expect(
+      metric.deltaY,
+      `Pill "${metric.text}" on ${routeLabel} off-center vertically (${metric.deltaY}px)`,
+    ).toBeLessThanOrEqual(2);
+  }
+}
+
 async function waitForNodeMetrics(api: ApiTestClient, nodeId: number): Promise<void> {
   await expect
     .poll(
@@ -766,6 +845,15 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
         enabled: true,
       },
     );
+    const seedUser = await apiSeed.createUser(api, {
+      username: 'r38_ops',
+      display_name: 'R38 Ops',
+    });
+    await apiSeed.createSubscription(api, seedUser.id, {
+      name: 'r38-device',
+      chain_ids: [chainAutoHa.id],
+      status: 'active',
+    });
 
     await injectSessionCookies(page, api);
     await page.goto('/chains');
@@ -795,45 +883,8 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     await expect(customRow).toContainText('1 hop');
     await expect(customRow.getByTestId(`chain-entry-port-${chainCustom.id}`)).toHaveText(':10443');
 
-    // Verify pill typography, line-height, and vertical centering inside main pills (StatusBadge, CoreBadges, Filters)
-    const pillMetrics = await page.evaluate(() => {
-      const pills = Array.from(document.querySelectorAll('main .waygate-pill'));
-      return pills.map((el) => {
-        const cs = getComputedStyle(el);
-        const rect = el.getBoundingClientRect();
-        const label = el.querySelector('.waygate-pill-label, .waygate-pill-label-lower');
-        if (!label) {
-          return {
-            text: (el.textContent ?? '').trim(),
-            lineHeight: cs.lineHeight,
-            height: Math.round(rect.height),
-            hasLabel: false,
-            deltaY: Number.POSITIVE_INFINITY,
-          };
-        }
-        const labelRect = label.getBoundingClientRect();
-        return {
-          text: (el.textContent ?? '').trim(),
-          lineHeight: cs.lineHeight,
-          height: Math.round(rect.height),
-          hasLabel: true,
-          deltaY: Math.abs(labelRect.top - rect.top - (rect.bottom - labelRect.bottom)),
-        };
-      });
-    });
-    expect(pillMetrics.length).toBeGreaterThanOrEqual(8);
-    for (const metric of pillMetrics) {
-      expect(metric.hasLabel, `Pill "${metric.text}" missing .waygate-pill-label* wrapper`).toBe(true);
-      expect(metric.lineHeight, `Unexpected line-height for pill "${metric.text}"`).toBe('12px');
-      expect(
-        metric.height,
-        `Pill "${metric.text}" unexpectedly tall (${metric.height}px)`,
-      ).toBeLessThanOrEqual(29);
-      expect(
-        metric.deltaY,
-        `Pill "${metric.text}" off-center vertically (${metric.deltaY}px)`,
-      ).toBeLessThanOrEqual(2);
-    }
+    // Verify pill typography, line-height, and vertical centering across /chains and audited routes
+    await assertVisiblePillsAligned(page, '/chains', 8);
 
     // Verify Chain Detail canvas & header resolve HAProxy custom default listen port cleanly without :Auto
     await haRow.click();
@@ -841,8 +892,9 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     await expect(page.getByTestId('canvas-entry-node')).toContainText('Clients :8443');
     await expect(page.getByTestId('canvas-entry-node')).toContainText('(default)');
     await expect(page.locator('main')).not.toContainText(/:Auto\b/i);
+    await assertVisiblePillsAligned(page, `/chains/${chainAutoHa.id}`, 4);
 
-    // Return to /chains, verify RU localization, then reset to EN
+    // Verify RU localization on /chains
     await page.goto('/chains');
     await page.getByRole('radio', { name: 'Русский' }).click();
     await expect(page.getByRole('table').getByRole('columnheader', { name: 'ХОПЫ' })).toBeVisible();
@@ -861,6 +913,28 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
     );
     expect(hasHorizontalOverflow).toBe(false);
+
+    // Verify HAProxy node with omitted default_listen_port falls back to :443 (default)
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await api.patch<NodeDTO>(`/api/v1/nodes/${haproxyNode.id}`, {
+      core_config: { sni_routing_mode: 'auto', tcpka: true },
+    });
+    await page.reload();
+    await expect(page.getByTestId(`chain-entry-port-${chainAutoHa.id}`)).toHaveText(':443 (default)');
+
+    // Verify visible .waygate-pill alignment across other primary routes (Overview, Nodes, Gateways, Users, Subscriptions, Alerts, Settings)
+    for (const [routePath, minCount] of [
+      ['/nodes', 4],
+      ['/gateways', 1],
+      ['/users', 2],
+      ['/subscriptions', 2],
+      ['/alerts', 4],
+      ['/settings', 4],
+      ['/', 2],
+    ] as const) {
+      await page.goto(routePath);
+      await assertVisiblePillsAligned(page, routePath, minCount);
+    }
 
     assertNoErrors();
   });

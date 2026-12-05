@@ -9,6 +9,7 @@ import {
   Button,
   Drawer,
   InlineAlertBanner,
+  PillLabel,
   StatusBadge,
   StatusOk,
   TabsContent,
@@ -199,9 +200,9 @@ export function NotificationsDrawer({
                     to="/alerts"
                     search={{ tab: 'events', event: String(alert.id) }}
                     onClick={onClose}
-                    className="waygate-touch-target inline-flex h-8 items-center rounded-full border border-accent-signal/35 bg-violet-tint px-3 text-[0.75rem] font-medium text-accent-signal hover:border-accent-signal"
+                    className="waygate-touch-target waygate-pill inline-flex h-8 items-center rounded-full border border-accent-signal/35 bg-violet-tint px-3 text-[0.75rem] leading-none font-medium text-accent-signal hover:border-accent-signal"
                   >
-                    {t('nav.notificationsInspect')}
+                    <PillLabel>{t('nav.notificationsInspect')}</PillLabel>
                   </Link>
                 )}
               </div>
@@ -241,9 +242,9 @@ export function NotificationsDrawer({
                 to="/ip-lifecycle"
                 search={{ tab: 'rotations', rotation: String(rot.id) }}
                 onClick={onClose}
-                className="waygate-touch-target inline-flex h-8 items-center rounded-full border border-line-control bg-elevated px-3 text-[0.75rem] font-medium text-fg hover:border-accent-signal"
+                className="waygate-touch-target waygate-pill inline-flex h-8 items-center rounded-full border border-line-control bg-elevated px-3 text-[0.75rem] leading-none font-medium text-fg hover:border-accent-signal"
               >
-                {t('nav.notificationsOpenRotation')}
+                <PillLabel>{t('nav.notificationsOpenRotation')}</PillLabel>
               </Link>
             </div>
           </article>

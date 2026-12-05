@@ -78,7 +78,7 @@ export function ChainDragOverlay({
             : t('chains.selectNodePlaceholder');
 
       const metadataLine = selectedNode
-        ? `${coreType} · :${resolveHopDisplayPort({ node: selectedNode, hopIndex: idx, entryPort: draft.entryPort }).port} · ${
+        ? `${coreType} · :${resolveHopDisplayPort({ node: selectedNode, hopIndex: idx, entryPort: draft.entryPort, role }).port} · ${
             selectedNode.public_ipv4 || selectedNode.public_ipv6 || selectedNode.wg_ip || '—'
           }`
         : selectedGateway

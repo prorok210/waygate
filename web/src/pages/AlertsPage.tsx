@@ -6,6 +6,7 @@ import type { SearchParamUpdates } from '@/common/hooks/useSyncedSearchParams';
 import {
   Button,
   ConfirmDialog,
+  PillLabel,
   Plus,
   StatusMuted,
   SubHeaderStrip,
@@ -201,10 +202,10 @@ export function AlertsPage() {
       >
         <TabsList aria-label={t('alerts.tabsAriaLabel')} className="w-full md:w-fit">
           <TabsTrigger value="events" id="alerts-tab-events" aria-controls="alerts-panel-events">
-            <span>{t('alerts.tabs.events')}</span>
+            <PillLabel>{t('alerts.tabs.events')}</PillLabel>
             {unmutedFiringCount > 0 ? (
               <span className="waygate-pill mono inline-flex h-5 min-w-5 items-center justify-center rounded-full border border-crit/40 bg-crit-tint px-1.5 text-[0.75rem] leading-none font-medium text-crit">
-                <span className="waygate-pill-label">{unmutedFiringCount}</span>
+                <PillLabel>{unmutedFiringCount}</PillLabel>
               </span>
             ) : null}
           </TabsTrigger>

@@ -14,6 +14,7 @@ import {
   InlineAlertBanner,
   KPICard,
   NavOverview,
+  Pill,
   SegmentedQuotaBar,
   StatusBadge,
   SubHeaderStrip,
@@ -625,5 +626,28 @@ describe('Icons & UI Primitives', () => {
     expect(listItems).toHaveLength(2);
     expect(listItems[0]).toHaveTextContent('Missing inbounds array');
     expect(listItems[1]).toHaveTextContent('Agent dry-run failed');
+  });
+
+  it('wraps numeric children in PillLabel and removes shrink-0 when Pill truncate is enabled', () => {
+    const { container } = render(
+      <div className="flex w-32 items-center gap-1">
+        <Pill size="sm">{7}</Pill>
+        <Pill size="sm" truncate>
+          very-long-gateway-identifier.example.com
+        </Pill>
+      </div>,
+    );
+
+    const pills = container.querySelectorAll('.waygate-pill');
+    expect(pills).toHaveLength(2);
+    expect(pills[0]!.className).toContain('shrink-0');
+    expect(screen.getByText('7').className).toContain('waygate-pill-label');
+
+    expect(pills[1]!.className).toContain('min-w-0');
+    expect(pills[1]!.className).toContain('max-w-full');
+    expect(pills[1]!.className).not.toContain('shrink-0');
+    const truncatedLabel = screen.getByText('very-long-gateway-identifier.example.com');
+    expect(truncatedLabel.className).toContain('truncate');
+    expect(truncatedLabel.className).toContain('waygate-pill-label-lower');
   });
 });
