@@ -88,6 +88,18 @@ export const Default = meta.story({
   },
 });
 
+export const Loading = meta.story({
+  beforeEach({ msw }) {
+    msw.use(
+      http.get('/api/v1/users/1', () => new Promise(() => {})),
+      ...handlers,
+    );
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.queryByTestId('user-detail-summary')).not.toBeInTheDocument();
+  },
+});
+
 export const SparseNoSubscriptions = meta.story({
   args: {
     path: '/users/2',
@@ -110,15 +122,8 @@ export const LongStringsAndManyIps = meta.story({
 });
 
 export const MobileViewport = meta.story({
-  parameters: {
-    viewport: {
-      options: {
-        mobile390: { name: 'Mobile 390px', styles: { width: '390px', height: '844px' }, type: 'mobile' },
-      },
-    },
-  },
   globals: {
-    viewport: { value: 'mobile390', isRotated: false },
+    viewport: { value: 'mobile2', isRotated: false },
   },
   play: async ({ canvas }) => {
     await expect(await canvas.findByTestId('user-detail-summary')).toBeVisible();

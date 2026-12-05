@@ -12,10 +12,6 @@ export interface UserIpActivityCellProps {
 export function UserIpActivityCell({ entries, className }: UserIpActivityCellProps) {
   const { t } = useI18n();
 
-  if (entries.length === 0) {
-    return <span className={cn('type-meta text-fg-muted', className)}>{t('users.offline')}</span>;
-  }
-
   const [first, ...remaining] = entries;
   if (!first) {
     return <span className={cn('type-meta text-fg-muted', className)}>{t('users.offline')}</span>;

@@ -67,6 +67,19 @@ export const Default = meta.story({
   },
 });
 
+export const Loading = meta.story({
+  beforeEach({ msw }) {
+    msw.use(
+      http.get('/api/v1/users', () => new Promise(() => {})),
+      http.get('/api/v1/subscriptions', () => new Promise(() => {})),
+      ...handlers,
+    );
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.queryByRole('table')).not.toBeInTheDocument();
+  },
+});
+
 export const EmptyUsers = meta.story({
   beforeEach({ msw }) {
     msw.use(
@@ -131,15 +144,8 @@ export const LongStringsAndManyIps = meta.story({
 });
 
 export const MobileViewport = meta.story({
-  parameters: {
-    viewport: {
-      options: {
-        mobile390: { name: 'Mobile 390px', styles: { width: '390px', height: '844px' }, type: 'mobile' },
-      },
-    },
-  },
   globals: {
-    viewport: { value: 'mobile390', isRotated: false },
+    viewport: { value: 'mobile2', isRotated: false },
   },
   play: async ({ canvas, userEvent }) => {
     const mobileCards = await canvas.findByTestId('datatable-mobile-cards');

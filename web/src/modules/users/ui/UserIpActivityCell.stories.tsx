@@ -88,6 +88,12 @@ export const LongIPv6AndLongSubscriptionName = meta.story({
   },
 });
 
+export const MobileViewport = meta.story({
+  globals: {
+    viewport: { value: 'mobile2', isRotated: false },
+  },
+});
+
 export const RussianLocale = meta.story({
   globals: {
     locale: 'ru',

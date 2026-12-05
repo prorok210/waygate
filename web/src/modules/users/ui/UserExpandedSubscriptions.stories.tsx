@@ -44,10 +44,16 @@ export const MultipleSubscriptions = meta.story({
   },
 });
 
+const EMPTY_USER = { ...ALICE, subscriptions_count: 0, active_subscriptions_count: 0 };
+
 export const Empty = meta.story({
   args: {
-    user: { ...ALICE, subscriptions_count: 0, active_subscriptions_count: 0 },
+    user: EMPTY_USER,
     subscriptions: [],
+  },
+  play: async ({ canvas, userEvent, args }) => {
+    await userEvent.click(canvas.getByRole('button', { name: 'Add Subscription' }));
+    await expect(args.onAddSubscription).toHaveBeenCalledWith(EMPTY_USER);
   },
 });
 
@@ -62,6 +68,10 @@ export const LoadError = meta.story({
   args: {
     error: 'Unable to load subscriptions.',
     subscriptions: [],
+  },
+  play: async ({ canvas, userEvent, args }) => {
+    await userEvent.click(canvas.getByRole('button', { name: 'Retry' }));
+    await expect(args.onRetry).toHaveBeenCalled();
   },
 });
 
