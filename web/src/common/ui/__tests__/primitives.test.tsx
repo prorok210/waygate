@@ -20,6 +20,9 @@ import {
   SegmentedQuotaBar,
   StatusBadge,
   SubHeaderStrip,
+  TabsList,
+  TabsRoot,
+  TabsTrigger,
   ToastProvider,
   useToast,
 } from '..';
@@ -670,5 +673,29 @@ describe('Icons & UI Primitives', () => {
       <EmptyState title="No nodes registered" headingLevel="h2" description="Add a node to start routing." />,
     );
     expect(screen.getByRole('heading', { level: 2, name: 'No nodes registered' })).toBeInTheDocument();
+  });
+
+  it('renders TabsTrigger numeric and ReactNode badges inside Pill without [object Object] coercion', () => {
+    render(
+      <TabsRoot defaultValue="events">
+        <TabsList aria-label="Test tabs">
+          <TabsTrigger value="events" badge={3}>
+            Events
+          </TabsTrigger>
+          <TabsTrigger value="live" badge={<span data-testid="custom-tab-badge">live</span>}>
+            Stream
+          </TabsTrigger>
+        </TabsList>
+      </TabsRoot>,
+    );
+
+    const numBadge = screen.getByText('3');
+    expect(numBadge.className).toContain('waygate-pill-label');
+    expect(numBadge.closest('.waygate-pill')).not.toBeNull();
+
+    const customBadge = screen.getByTestId('custom-tab-badge');
+    expect(customBadge).toHaveTextContent('live');
+    expect(customBadge.closest('.waygate-pill')).not.toBeNull();
+    expect(document.body.textContent).not.toContain('[object Object]');
   });
 });

@@ -10,6 +10,7 @@ import {
   NavAccount,
   NavAdmins,
   NavAlerts,
+  Pill,
   PillLabel,
   Refresh,
   Search,
@@ -229,13 +230,14 @@ export function TopPillNavBar({
           >
             <NavAlerts size={17} className={cn('shrink-0', activeAlertsCount > 0 && 'text-crit')} />
             {activeAlertsCount > 0 ? (
-              <span
+              <Pill
+                size="xs"
                 data-testid="topbar-alerts-count"
                 aria-hidden="true"
-                className="waygate-pill mono inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1.5 text-[0.6875rem] leading-none font-semibold text-btn-primary-text"
+                className="mono min-w-5 justify-center border-0 bg-danger px-1.5 font-semibold text-btn-primary-text"
               >
-                <PillLabel>{activeAlertsCount > 99 ? '99+' : String(activeAlertsCount)}</PillLabel>
-              </span>
+                {activeAlertsCount > 99 ? '99+' : activeAlertsCount}
+              </Pill>
             ) : null}
           </button>
 

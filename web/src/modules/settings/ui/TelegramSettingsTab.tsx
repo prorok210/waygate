@@ -204,7 +204,7 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
                   key={chatId}
                   className="waygate-pill inline-flex h-7 items-center gap-1.5 rounded-full border border-line-control bg-elevated pr-1 pl-3 leading-none text-fg"
                 >
-                  <PillLabel translate="no" className="mono text-[0.75rem] leading-none font-medium">
+                  <PillLabel translate="no" className="mono text-[0.75rem] font-medium">
                     {chatId}
                   </PillLabel>
                   <button

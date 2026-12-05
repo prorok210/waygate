@@ -11,7 +11,7 @@ import {
   StatusOk,
   StatusWarn,
 } from './icons';
-import { getPillLabelClass } from './pillTypography';
+import { Pill } from './Pill';
 
 export type StatusTone = 'ok' | 'warn' | 'crit' | 'info' | 'violet' | 'teal' | 'orchid' | 'muted';
 
@@ -120,19 +120,8 @@ export function StatusBadge({ variant, tone, icon, label, size = 'md', className
   const resolvedIcon = icon ?? spec?.icon ?? defaultIconForTone(resolvedTone);
 
   return (
-    <span
-      className={cn(
-        'waygate-pill inline-flex shrink-0 items-center gap-1.5 rounded-full border font-medium whitespace-nowrap',
-        size === 'sm' ? 'h-5 px-2 text-[0.75rem]' : 'h-6 px-2.5 text-[0.75rem]',
-        'leading-none',
-        TONE_CLASSES[resolvedTone],
-        className,
-      )}
-    >
-      <span className="inline-flex shrink-0 items-center justify-center" aria-hidden="true">
-        {resolvedIcon}
-      </span>
-      <span className={getPillLabelClass(resolvedLabel)}>{resolvedLabel}</span>
-    </span>
+    <Pill size={size} icon={resolvedIcon} className={cn(TONE_CLASSES[resolvedTone], className)}>
+      {resolvedLabel}
+    </Pill>
   );
 }

@@ -11,6 +11,7 @@ import {
   CoreHaproxy,
   CoreXray,
   Download,
+  Pill,
   PillLabel,
   Refresh,
   Skeleton,
@@ -52,10 +53,12 @@ function HostBinaryPill({ core }: { core: InstalledCoreInfoDTO }) {
     : t('nodes.installedCores.notInstalled', { core: displayName });
 
   return (
-    <span
+    <Pill
+      size="md"
       data-testid={`core-installed-binary-${core.type}`}
+      icon={core.type === 'haproxy' ? <CoreHaproxy size={12} /> : <CoreXray size={12} />}
       className={cn(
-        'waygate-pill mono inline-flex h-6 items-center gap-1.5 rounded-full border px-2.5 text-[0.75rem] leading-none font-medium',
+        'mono',
         core.available
           ? core.type === 'haproxy'
             ? 'border-series-orchid/35 bg-orchid-tint text-series-orchid'
@@ -63,11 +66,6 @@ function HostBinaryPill({ core }: { core: InstalledCoreInfoDTO }) {
           : 'border-line-hairline bg-input text-fg-muted',
       )}
     >
-      {core.type === 'haproxy' ? (
-        <CoreHaproxy size={12} aria-hidden="true" />
-      ) : (
-        <CoreXray size={12} aria-hidden="true" />
-      )}
       <PillLabel>{label}</PillLabel>
       {core.managed ? (
         <span
@@ -78,7 +76,7 @@ function HostBinaryPill({ core }: { core: InstalledCoreInfoDTO }) {
           {t('nodes.coreInstall.agentOwnedBadge')}
         </span>
       ) : null}
-    </span>
+    </Pill>
   );
 }
 

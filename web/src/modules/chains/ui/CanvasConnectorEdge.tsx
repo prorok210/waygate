@@ -1,7 +1,7 @@
 import { useDroppable } from '@dnd-kit/core';
 import { cn } from '@/common/cn';
 import { useReducedMotion } from '@/common/hooks/useReducedMotion';
-import { CloseIcon, PillLabel } from '@/common/ui';
+import { CloseIcon, Pill } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { CANVAS_EDGE_WIDTH } from '../model/canvasLayout';
 import type { CanvasEdgeView } from '../model/canvasProbeView';
@@ -69,18 +69,17 @@ export function CanvasConnectorEdge({
         <div className="flex w-full flex-col items-center justify-center gap-1.5">
           {/* Status / Transit / RTT Pill */}
           {edgeView.label ? (
-            <span
+            <Pill
+              size="xs"
+              truncate
               translate="no"
               data-testid={`canvas-edge-pill-${edgeView.edgeIndex}`}
               data-probe-state={stateToDataAttr(edgeView.state)}
-              className={cn(
-                'waygate-pill mono inline-flex h-[22px] max-w-full items-center rounded-full border px-2 text-[0.6875rem] leading-none font-medium whitespace-nowrap',
-                edgeView.pillClass,
-              )}
               title={edgeView.label}
+              className={cn('mono h-[22px]', edgeView.pillClass)}
             >
-              <PillLabel truncate>{edgeView.label}</PillLabel>
-            </span>
+              {edgeView.label}
+            </Pill>
           ) : (
             <span aria-hidden="true" className="h-[22px]" />
           )}

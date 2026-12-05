@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import type { ChainEgressMode, ChainProbeResultDTO, GatewayDTO, NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { useReducedMotion } from '@/common/hooks/useReducedMotion';
-import { PillLabel } from '@/common/ui';
+import { Pill, PillLabel } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { getNodeCoreType } from '../model/chainDraft';
 import { DEFAULT_PUBLIC_PORT, resolveChainEntryPort, resolveHopDisplayPort } from '../model/chainEntryPort';
@@ -167,12 +167,13 @@ export function WrappingPatchbay({
                 }}
                 className="waygate-pill absolute z-10 flex flex-col items-center justify-center gap-0.5 rounded-full border border-line-rim bg-capsule px-3 text-center leading-none"
               >
-                <span
+                <PillLabel
+                  truncate
                   translate="no"
-                  className="mono flex max-w-full min-w-0 items-center justify-center text-[0.75rem] leading-none font-medium text-fg"
+                  className="mono max-w-full text-[0.75rem] font-medium text-fg"
                 >
-                  <PillLabel truncate>{entryLabel}</PillLabel>
-                </span>
+                  {entryLabel}
+                </PillLabel>
                 {entryPortInfo.isDefault ? (
                   <PillLabel className="text-[0.625rem] text-fg-muted">
                     {t('chains.entryPortDefaultTag')}
@@ -202,9 +203,9 @@ export function WrappingPatchbay({
                     : 'border-ok/40 bg-ok-tint text-ok',
                 )}
               >
-                <span translate="no" className="flex min-w-0 items-center leading-none">
-                  <PillLabel truncate>{egressText}</PillLabel>
-                </span>
+                <PillLabel truncate translate="no" className="min-w-0">
+                  {egressText}
+                </PillLabel>
               </div>
             );
           }
@@ -294,8 +295,9 @@ export function WrappingPatchbay({
           if (!view.label) return null;
 
           return (
-            <div
+            <Pill
               key={`pill-${conn.id}`}
+              size="md"
               data-testid={`patchbay-ping-pill-${conn.edgeIndex}`}
               data-probe-state={stateToDataAttr(view.probeState)}
               style={{
@@ -303,12 +305,12 @@ export function WrappingPatchbay({
                 top: conn.pillY,
               }}
               className={cn(
-                'waygate-pill mono pointer-events-none absolute z-20 inline-flex h-[22px] -translate-x-1/2 -translate-y-1/2 items-center rounded-full border bg-capsule px-2.5 text-[0.75rem] leading-none font-medium whitespace-nowrap',
+                'mono pointer-events-none absolute z-20 h-[22px] -translate-x-1/2 -translate-y-1/2 bg-capsule',
                 view.pillClass,
               )}
             >
-              <PillLabel>{view.label}</PillLabel>
-            </div>
+              {view.label}
+            </Pill>
           );
         })}
       </div>

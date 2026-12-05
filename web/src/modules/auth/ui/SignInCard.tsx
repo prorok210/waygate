@@ -4,6 +4,7 @@ import {
   FormField,
   InlineAlertBanner,
   Lock,
+  Pill,
   PillLabel,
   SecretInput,
   TextInput,
@@ -54,12 +55,16 @@ export function SignInCard({ className }: SignInCardProps = {}) {
           </div>
         </div>
 
-        <span className="waygate-pill mono inline-flex h-7 max-w-[185px] items-center gap-1.5 rounded-full border border-line-hairline bg-input px-3 text-[0.75rem] leading-none font-medium text-fg-secondary">
-          <Lock size={13} className="shrink-0 text-series-teal" />
+        <Pill
+          size="md"
+          truncate
+          icon={<Lock size={13} className="text-series-teal" />}
+          className="mono h-7 max-w-[185px] border-line-hairline bg-input px-3 text-fg-secondary"
+        >
           <PillLabel translate="no" truncate>
             {hostname}
           </PillLabel>
-        </span>
+        </Pill>
       </header>
 
       <p className="type-body text-fg-secondary">{t('auth.signInSubtitle')}</p>

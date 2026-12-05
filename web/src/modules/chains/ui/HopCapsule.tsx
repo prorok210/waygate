@@ -1,5 +1,5 @@
 import { cn } from '@/common/cn';
-import { CoreHaproxy, CoreXray, EgressBlackhole, GatewayHex, PillLabel } from '@/common/ui';
+import { CoreHaproxy, CoreXray, EgressBlackhole, GatewayHex, Pill } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { ChainHopRole } from '../model/chainDraft';
 import { DEFAULT_PUBLIC_PORT, formatChainEntryPortSummary } from '../model/chainEntryPort';
@@ -112,17 +112,18 @@ export function HopCapsule({
       ) : null}
 
       <div className="flex items-center justify-between gap-1.5">
-        <span
-          className={cn(
-            'waygate-pill inline-flex h-5 max-w-full items-center gap-1.5 rounded-full px-2 text-[0.6875rem] leading-none font-medium whitespace-nowrap',
-            rolePillClass,
-          )}
+        <Pill
+          size="xs"
+          truncate
+          icon={
+            isTerminating ? (
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-series-teal" />
+            ) : undefined
+          }
+          className={cn('gap-1.5 border-transparent', rolePillClass)}
         >
-          {isTerminating ? (
-            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-series-teal" />
-          ) : null}
-          <PillLabel truncate>{roleLabel}</PillLabel>
-        </span>
+          {roleLabel}
+        </Pill>
       </div>
 
       <div className="flex min-w-0 items-center gap-1.5">

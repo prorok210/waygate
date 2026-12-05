@@ -7,7 +7,7 @@ import {
   TabsTab as SdkTabsTab,
 } from '@ui-sdk/react/tabs';
 import { cn } from '@/common/cn';
-import { PillLabel } from './Pill';
+import { Pill, PillLabel } from './Pill';
 
 export type TabsVariant = 'pill' | 'underline';
 
@@ -105,9 +105,9 @@ export const TabsTrigger = forwardRef<HTMLButtonElement, TabsTriggerProps>(
         children
       )}
       {badge !== undefined && badge !== null ? (
-        <span className="waygate-pill mono inline-flex h-5 items-center rounded-full border border-transparent bg-elevated px-1.5 text-[0.6875rem] leading-none font-medium text-fg-secondary">
-          <PillLabel>{String(badge)}</PillLabel>
-        </span>
+        <Pill size="xs" className="mono border-transparent bg-elevated px-1.5 text-fg-secondary">
+          {badge}
+        </Pill>
       ) : null}
     </SdkTabsTab>
   ),

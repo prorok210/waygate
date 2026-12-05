@@ -15,7 +15,6 @@ export * from './LiveDot';
 export * from './LiveMeterBar';
 export * from './liveMeterTone';
 export * from './Pill';
-export * from './pillTypography';
 export * from './ProportionalBar';
 export * from './RingGauge';
 export * from './RouterRedirect';

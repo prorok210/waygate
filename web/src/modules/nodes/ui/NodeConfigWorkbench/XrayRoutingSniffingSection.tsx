@@ -104,9 +104,9 @@ export function XrayRoutingSniffingSection({
                   onChange={() => toggleDestOverride(proto)}
                   className="sr-only"
                 />
-                <span translate="no" className="mono">
-                  <PillLabel>{proto}</PillLabel>
-                </span>
+                <PillLabel translate="no" className="mono">
+                  {proto}
+                </PillLabel>
               </label>
             );
           })}

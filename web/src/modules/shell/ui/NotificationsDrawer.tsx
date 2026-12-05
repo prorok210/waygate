@@ -9,6 +9,7 @@ import {
   Button,
   Drawer,
   InlineAlertBanner,
+  Pill,
   PillLabel,
   StatusBadge,
   StatusOk,
@@ -289,19 +290,20 @@ export function NotificationsDrawer({
       <div id="notifications-center" className="flex flex-col gap-3.5">
         {/* Status strip */}
         <div className="flex flex-wrap items-center gap-2">
-          <span
+          <Pill
+            size="md"
             className={cn(
-              'waygate-pill inline-flex h-6 items-center rounded-full border px-2.5 text-[0.75rem] leading-none font-medium',
               activeCount > 0
                 ? 'border-crit/35 bg-crit-tint text-crit'
                 : 'border-fg-secondary/30 bg-muted-tint text-fg-secondary',
             )}
           >
-            <PillLabel>{t('nav.notificationsActiveCount', { count: activeCount })}</PillLabel>
-          </span>
-          <span
+            {t('nav.notificationsActiveCount', { count: activeCount })}
+          </Pill>
+          <Pill
+            size="md"
+            icon={<span className="size-1.5 rounded-full bg-current" />}
             className={cn(
-              'waygate-pill inline-flex h-6 items-center gap-1.5 rounded-full border px-2.5 text-[0.75rem] leading-none font-medium',
               effectiveState === 'live'
                 ? 'border-ok/35 bg-ok-tint text-ok'
                 : effectiveState === 'paused'
@@ -309,9 +311,8 @@ export function NotificationsDrawer({
                   : 'border-warn/35 bg-warn-tint text-warn',
             )}
           >
-            <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
-            <PillLabel>{sseLabel}</PillLabel>
-          </span>
+            {sseLabel}
+          </Pill>
         </div>
 
         {muteError ? (
