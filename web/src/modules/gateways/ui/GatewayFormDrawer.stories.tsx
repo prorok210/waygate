@@ -110,7 +110,7 @@ export const CreateSaveApiError = meta.story({
     await userEvent.type(within(dialog).getByLabelText(/Display Name/i), 'dup-gateway');
     await userEvent.type(within(dialog).getByLabelText(/Raw Proxy URI or WireGuard INI/i), SAMPLE_VLESS_URI);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create Gateway' }));
-    await expect(within(dialog).getByText(/gateway name already exists/i)).toBeVisible();
+    await expect(await within(dialog).findByText(/gateway name already exists/i)).toBeVisible();
   },
 });
 
