@@ -1474,3 +1474,12 @@ func TestRunJoinSplitConfigAndDataDirsAndNextSteps(t *testing.T) {
 	assert.Contains(t, customOut.String(), "chown waygate-agent:waygate-agent /tmp/other/agent.json")
 	assert.Contains(t, customOut.String(), "waygate-agent serve --config /tmp/other/agent.json")
 }
+
+func TestServeHelpOmitsYamuxJargon(t *testing.T) {
+	var out, errBuf bytes.Buffer
+	_ = run([]string{"serve", "--help"}, &out, &errBuf)
+	help := errBuf.String()
+	assert.Contains(t, help, "-tunnel-keepalive-sec")
+	assert.Contains(t, help, "Reverse-tunnel keepalive interval in seconds (5..120)")
+	assert.NotContains(t, strings.ToLower(help), "yamux")
+}
