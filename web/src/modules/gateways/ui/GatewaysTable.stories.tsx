@@ -70,6 +70,14 @@ const meta = preview.meta({
 
 export const AllSevenProtocols = meta.story({});
 
+export const Loading = meta.story({
+  args: {
+    gateways: [],
+    totalCount: 0,
+    loading: true,
+  },
+});
+
 export const Empty = meta.story({
   args: {
     gateways: [],
@@ -90,6 +98,43 @@ export const ErrorState = meta.story({
     gateways: [],
     totalCount: 0,
     error: 'Failed to load external gateways.',
+  },
+});
+
+export const LongGatewayAndHostOverflow = meta.story({
+  args: {
+    gateways: [
+      {
+        ...makeStoryGateway(8, 'vless', 'healthy'),
+        name: 'eu-central-frankfurt-primary-upstream-ingress-redundancy-pair-01',
+        summary: {
+          protocol: 'vless',
+          host: 'very-long-external-upstream-endpoint-gateway.eu-central.example.com',
+          port: 443,
+          transport: 'xhttp',
+          security: 'reality',
+          sni: 'cdn-assets-very-long-sni-hostname.eu-central.example.com',
+        },
+      },
+    ],
+    totalCount: 1,
+  },
+});
+
+export const MobileViewport = meta.story({
+  parameters: {
+    viewport: {
+      options: {
+        mobile390: {
+          name: 'Mobile 390×844',
+          styles: { width: '390px', height: '844px' },
+          type: 'mobile',
+        },
+      },
+    },
+  },
+  globals: {
+    viewport: { value: 'mobile390', isRotated: false },
   },
 });
 

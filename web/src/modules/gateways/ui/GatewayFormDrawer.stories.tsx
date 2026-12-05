@@ -1,3 +1,4 @@
+import { HttpResponse, delay, http } from 'msw';
 import { expect, fn, screen, within } from 'storybook/test';
 import { MOCK_GATEWAYS, MOCK_NODES } from '@/app/mocks/fixtures';
 import { handlers } from '@/app/mocks/handlers';
@@ -35,11 +36,9 @@ export const CreateDefaultUriMode = meta.story({
 });
 
 export const CreateProbeSucceeded = meta.story({
-  args: {
-    initialRawConfig: SAMPLE_VLESS_URI,
-  },
   play: async ({ userEvent }) => {
     const dialog = await screen.findByRole('dialog');
+    await userEvent.type(within(dialog).getByLabelText(/Raw Proxy URI or WireGuard INI/i), SAMPLE_VLESS_URI);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Probe' }));
     const result = await screen.findByTestId('gateway-probe-result');
     await expect(result).toHaveTextContent('Probe Succeeded');
@@ -48,12 +47,36 @@ export const CreateProbeSucceeded = meta.story({
   },
 });
 
-export const CreateProbeFailed = meta.story({
-  args: {
-    initialRawConfig: 'socks5://fail.example.com:1080#failing-gw',
+export const CreateProbingLoading = meta.story({
+  beforeEach({ msw }) {
+    msw.use(
+      http.post('/api/v1/gateways/probe', async () => {
+        await delay(250);
+        return HttpResponse.json({
+          ok: true,
+          rtt_ms: 21,
+          egress_ip: '198.51.100.40',
+          probed_at: '2026-12-02T15:00:00Z',
+        });
+      }),
+    );
   },
   play: async ({ userEvent }) => {
     const dialog = await screen.findByRole('dialog');
+    await userEvent.type(within(dialog).getByLabelText(/Raw Proxy URI or WireGuard INI/i), SAMPLE_VLESS_URI);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Probe' }));
+    await expect(within(dialog).getByRole('button', { name: /Probing/i })).toBeDisabled();
+    await expect(await screen.findByTestId('gateway-probe-result')).toHaveTextContent('21 ms');
+  },
+});
+
+export const CreateProbeFailed = meta.story({
+  play: async ({ userEvent }) => {
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.type(
+      within(dialog).getByLabelText(/Raw Proxy URI or WireGuard INI/i),
+      'socks5://fail.example.com:1080#failing-gw',
+    );
     await userEvent.click(within(dialog).getByRole('button', { name: 'Probe' }));
     const errBox = await screen.findByTestId('gateway-probe-error');
     await expect(errBox).toHaveTextContent('Probe Failed');
@@ -62,24 +85,40 @@ export const CreateProbeFailed = meta.story({
 });
 
 export const CreateProbeValidationError = meta.story({
-  args: {
-    initialRawConfig: 'socks5://127.0.0.1:1080#loopback',
-  },
   play: async ({ userEvent }) => {
     const dialog = await screen.findByRole('dialog');
+    await userEvent.type(
+      within(dialog).getByLabelText(/Raw Proxy URI or WireGuard INI/i),
+      'socks5://127.0.0.1:1080#loopback',
+    );
     await userEvent.click(within(dialog).getByRole('button', { name: 'Probe' }));
     const errBox = await screen.findByTestId('gateway-probe-error');
     await expect(errBox).toHaveTextContent(/forbidden/i);
   },
 });
 
-export const CreateManualConfigMode = meta.story({
-  args: {
-    initialMode: 'manual',
-    initialRawConfig: SAMPLE_VLESS_URI,
+export const CreateSaveApiError = meta.story({
+  beforeEach({ msw }) {
+    msw.use(
+      http.post('/api/v1/gateways', () =>
+        HttpResponse.json({ error: 'gateway name already exists', code: 'conflict' }, { status: 409 }),
+      ),
+    );
   },
-  play: async () => {
+  play: async ({ userEvent }) => {
     const dialog = await screen.findByRole('dialog');
+    await userEvent.type(within(dialog).getByLabelText(/Display Name/i), 'dup-gateway');
+    await userEvent.type(within(dialog).getByLabelText(/Raw Proxy URI or WireGuard INI/i), SAMPLE_VLESS_URI);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create Gateway' }));
+    await expect(within(dialog).getByText(/gateway name already exists/i)).toBeVisible();
+  },
+});
+
+export const CreateManualConfigMode = meta.story({
+  play: async ({ userEvent }) => {
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.type(within(dialog).getByLabelText(/Raw Proxy URI or WireGuard INI/i), SAMPLE_VLESS_URI);
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Manual Config' }));
     await expect(within(dialog).getByRole('radio', { name: 'Manual Config' })).toHaveAttribute(
       'aria-checked',
       'true',
@@ -101,6 +140,23 @@ export const EditGatewayWithProbe = meta.story({
   },
 });
 
+export const MobileViewport = meta.story({
+  parameters: {
+    viewport: {
+      options: {
+        mobile390: {
+          name: 'Mobile 390×844',
+          styles: { width: '390px', height: '844px' },
+          type: 'mobile',
+        },
+      },
+    },
+  },
+  globals: {
+    viewport: { value: 'mobile390', isRotated: false },
+  },
+});
+
 export const LongNameAndUriOverflow = meta.story({
   args: {
     editingGateway: {
@@ -111,8 +167,13 @@ export const LongNameAndUriOverflow = meta.story({
         sni: 'very-long-upstream-origin-subdomain.eu-central.example.com',
       },
     },
-    initialRawConfig:
+  },
+  play: async ({ userEvent }) => {
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.type(
+      within(dialog).getByLabelText(/Replacement Raw Proxy URI or WireGuard INI/i),
       'vless://11111111-2222-4333-8444-555555555555@198.51.100.40:443?type=xhttp&security=reality&sni=very-long-upstream-origin-subdomain.eu-central.example.com&fp=chrome&pbk=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&sid=0123456789abcdef&path=%2Fvery%2Flong%2Fxhttp%2Fendpoint#very-long-external-upstream-gateway-identifier',
+    );
   },
 });
 
@@ -120,13 +181,11 @@ export const RussianLocale = meta.story({
   globals: {
     locale: 'ru',
   },
-  args: {
-    initialRawConfig: SAMPLE_VLESS_URI,
-    initialProbeResult: {
-      ok: true,
-      rtt_ms: 28,
-      egress_ip: '203.0.113.55',
-      probed_at: '2026-12-02T15:00:00Z',
-    },
+  play: async ({ userEvent }) => {
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.type(within(dialog).getByLabelText(/Прокси URI или WireGuard INI/i), SAMPLE_VLESS_URI);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Проверить' }));
+    const result = await screen.findByTestId('gateway-probe-result');
+    await expect(result).toHaveTextContent('24 мс');
   },
 });

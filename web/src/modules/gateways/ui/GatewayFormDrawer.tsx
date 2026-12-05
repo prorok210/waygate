@@ -1,4 +1,4 @@
-import type { GatewayDTO, NodeDTO, ProbeResultDTO } from '@/api/types';
+import type { GatewayDTO, NodeDTO } from '@/api/types';
 import {
   Button,
   Dialog,
@@ -23,23 +23,9 @@ export interface GatewayFormDrawerProps {
   enabledNodes?: readonly NodeDTO[];
   nodesReady?: boolean;
   probeNodeLabel?: string;
-  initialMode?: GatewayFormMode;
-  initialRawConfig?: string;
-  initialProbeResult?: ProbeResultDTO | null;
-  initialProbeError?: string | null;
 }
 
-interface GatewayFormDrawerBodyProps {
-  onOpenChange: (open: boolean) => void;
-  editingGateway: GatewayDTO | null;
-  enabledNodes?: readonly NodeDTO[];
-  nodesReady?: boolean;
-  probeNodeLabel?: string;
-  initialMode?: GatewayFormMode;
-  initialRawConfig?: string;
-  initialProbeResult?: ProbeResultDTO | null;
-  initialProbeError?: string | null;
-}
+type GatewayFormDrawerBodyProps = Omit<GatewayFormDrawerProps, 'open'>;
 
 function firstErrorString(errors: readonly unknown[]): string | undefined {
   const first = errors[0];
@@ -52,10 +38,6 @@ function GatewayFormDrawerBody({
   enabledNodes,
   nodesReady,
   probeNodeLabel,
-  initialMode,
-  initialRawConfig,
-  initialProbeResult,
-  initialProbeError,
 }: GatewayFormDrawerBodyProps) {
   const { t } = useI18n();
   const {
@@ -84,10 +66,6 @@ function GatewayFormDrawerBody({
     onOpenChange,
     enabledNodes,
     nodesReady,
-    initialMode,
-    initialRawConfig,
-    initialProbeResult,
-    initialProbeError,
   });
 
   const modeOptions: readonly SegmentedOption<GatewayFormMode>[] = [
@@ -266,7 +244,7 @@ function GatewayFormDrawerBody({
               <div className="flex flex-wrap items-center gap-2">
                 <StatusBadge variant="up" label={t('gateways.probeSucceeded')} size="sm" />
                 <span translate="no" className="type-mono-sm text-fg">
-                  {probeResult.rtt_ms} ms
+                  {t('gateways.probeRttMs', { rtt: probeResult.rtt_ms })}
                 </span>
               </div>
               {probeResult.egress_ip ? (
@@ -304,24 +282,16 @@ export function GatewayFormDrawer({
   enabledNodes,
   nodesReady,
   probeNodeLabel,
-  initialMode,
-  initialRawConfig,
-  initialProbeResult,
-  initialProbeError,
 }: GatewayFormDrawerProps) {
   if (!open) return null;
   return (
     <GatewayFormDrawerBody
-      key={editingGateway ? `edit-${editingGateway.id}` : `create-${initialMode ?? 'uri'}`}
+      key={editingGateway ? `edit-${editingGateway.id}` : 'create'}
       onOpenChange={onOpenChange}
       editingGateway={editingGateway}
       enabledNodes={enabledNodes}
       nodesReady={nodesReady}
       probeNodeLabel={probeNodeLabel}
-      initialMode={initialMode}
-      initialRawConfig={initialRawConfig}
-      initialProbeResult={initialProbeResult}
-      initialProbeError={initialProbeError}
     />
   );
 }

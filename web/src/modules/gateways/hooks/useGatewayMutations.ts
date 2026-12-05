@@ -9,6 +9,7 @@ import type {
   ProbeResultDTO,
 } from '@/api/types';
 import { gatewaysApi, gatewaysKeys } from '../api/gateways.queries';
+import { useI18n } from '@/i18n';
 
 export function formatGatewayApiError(err: unknown, fallback: string): string {
   if (err instanceof ApiError) {
@@ -26,6 +27,7 @@ export function useSaveGatewayMutation(options: {
   onError: (message: string) => void;
 }) {
   const queryClient = useQueryClient();
+  const { t } = useI18n();
 
   return useMutation({
     mutationFn: (vars: { id?: number; create?: CreateGatewayRequest; patch?: PatchGatewayRequest }) => {
@@ -39,7 +41,7 @@ export function useSaveGatewayMutation(options: {
       options.onSuccess(gw);
     },
     onError: (err) => {
-      options.onError(formatGatewayApiError(err, 'Failed to save gateway.'));
+      options.onError(formatGatewayApiError(err, t('gateways.saveErrorFallback')));
     },
   });
 }
@@ -50,6 +52,7 @@ export function useDeleteGatewayMutation(options: {
   onError: (message: string) => void;
 }) {
   const queryClient = useQueryClient();
+  const { t } = useI18n();
 
   return useMutation({
     mutationFn: (gw: GatewayDTO) => gatewaysApi.remove(gw.id),
@@ -62,7 +65,7 @@ export function useDeleteGatewayMutation(options: {
         options.onConflict(gw, err.error);
         return;
       }
-      options.onError(err instanceof Error ? err.message : 'Unable to delete gateway.');
+      options.onError(err instanceof Error ? err.message : t('gateways.deleteErrorFallback'));
     },
   });
 }
@@ -72,6 +75,7 @@ export function useProbeGatewayMutation(options: {
   onError: (message: string) => void;
 }) {
   const queryClient = useQueryClient();
+  const { t } = useI18n();
 
   return useMutation({
     mutationFn: ({ id, body }: { id: number; body?: ProbeGatewayRequest }) => gatewaysApi.probe(id, body),
@@ -80,7 +84,7 @@ export function useProbeGatewayMutation(options: {
       options.onSuccess(res);
     },
     onError: (err) => {
-      options.onError(formatGatewayApiError(err, 'Probe request failed.'));
+      options.onError(formatGatewayApiError(err, t('gateways.probeErrorFallback')));
     },
   });
 }
@@ -89,13 +93,15 @@ export function useProbeRawGatewayMutation(options: {
   onSuccess: (res: ProbeResultDTO) => void;
   onError: (message: string) => void;
 }) {
+  const { t } = useI18n();
+
   return useMutation({
     mutationFn: (body: ProbeRawGatewayRequest) => gatewaysApi.probeRaw(body),
     onSuccess: (res) => {
       options.onSuccess(res);
     },
     onError: (err) => {
-      options.onError(formatGatewayApiError(err, 'Probe request failed.'));
+      options.onError(formatGatewayApiError(err, t('gateways.probeErrorFallback')));
     },
   });
 }

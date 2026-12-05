@@ -404,4 +404,69 @@ describe('GatewaysPage (S07)', () => {
     );
     expect(await within(editDialog).findByTestId('gateway-probe-result')).toHaveTextContent('198.51.100.15');
   });
+
+  it('preserves raw URI params/fragment when inspecting Manual Config unedited, validates switch-back, and resets dirty on clear', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(gatewaysApi, 'list').mockResolvedValue({ items: [] });
+    const rawWithExtras =
+      'vless://11111111-2222-4333-8444-555555555555@198.51.100.40:443?type=xhttp&security=tls&sni=up.example.com&mode=packet-up#edge-raw';
+    const probeRawSpy = vi.spyOn(gatewaysApi, 'probeRaw').mockResolvedValue({
+      ok: true,
+      rtt_ms: 22,
+      egress_ip: '198.51.100.40',
+      probed_at: '2026-12-01T00:15:00Z',
+    });
+    const createSpy = vi.spyOn(gatewaysApi, 'create').mockResolvedValue(makeGateway(22, 'vless'));
+
+    renderWithProviders(<GatewaysPage />, { initialEntries: ['/gateways'] });
+
+    const addButtons = await screen.findAllByRole('button', { name: /Add Gateway/i });
+    await user.click(addButtons[0]!);
+    const dialog = await screen.findByRole('dialog');
+    const rawBox = within(dialog).getByLabelText(/Raw Proxy URI or WireGuard INI/i);
+    await user.click(rawBox);
+    await user.paste(rawWithExtras);
+
+    // Switch to Manual Config without editing fields -> partial sync notice shown, Probe still uses exact rawWithExtras
+    await user.click(within(dialog).getByRole('radio', { name: 'Manual Config' }));
+    expect(within(dialog).getByText(/will be omitted if you edit fields here/i)).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Probe' }));
+    await waitFor(() => expect(probeRawSpy).toHaveBeenCalledWith({ raw_config: rawWithExtras }));
+
+    // Clear Host field and try switching back to From URI -> stays in Manual Config with error instead of dropping edits
+    const hostInput = within(dialog).getByLabelText(/Host \/ IP/i);
+    await user.clear(hostInput);
+    await user.click(within(dialog).getByRole('radio', { name: 'From URI' }));
+    expect(within(dialog).getByRole('radio', { name: 'Manual Config' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(within(dialog).getByText('Target host is required.')).toBeInTheDocument();
+
+    // Restore valid host, switch back to URI, clear URI & name, and verify Cancel closes cleanly without dirty confirm
+    await user.type(hostInput, '198.51.100.40');
+    await user.click(within(dialog).getByRole('radio', { name: 'From URI' }));
+    expect(within(dialog).getByRole('radio', { name: 'From URI' })).toHaveAttribute('aria-checked', 'true');
+    await user.clear(within(dialog).getByLabelText(/Raw Proxy URI or WireGuard INI/i));
+    await user.clear(within(dialog).getByLabelText(/Display Name/i));
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByText(/You have unsaved changes/i)).not.toBeInTheDocument();
+
+    // Open again, verify unedited Manual submit preserves rawWithExtras verbatim
+    const addButtons2 = await screen.findAllByRole('button', { name: /Add Gateway/i });
+    await user.click(addButtons2[0]!);
+    const dialog2 = await screen.findByRole('dialog');
+    const rawBox2 = within(dialog2).getByLabelText(/Raw Proxy URI or WireGuard INI/i);
+    await user.click(rawBox2);
+    await user.paste(rawWithExtras);
+    await user.click(within(dialog2).getByRole('radio', { name: 'Manual Config' }));
+    await user.click(within(dialog2).getByRole('button', { name: 'Create Gateway' }));
+    await waitFor(() =>
+      expect(createSpy).toHaveBeenCalledWith({
+        name: undefined,
+        raw_config: rawWithExtras,
+      }),
+    );
+  });
 });

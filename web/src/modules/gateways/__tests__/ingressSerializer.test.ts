@@ -318,5 +318,15 @@ describe('ingressSerializer', () => {
     );
     expect(withExtra.ok).toBe(true);
     expect(withExtra.hasUnsupportedParams).toBe(true);
+
+    const vlessWithAlpn = parseIngressConfig(
+      'vless://11111111-2222-4333-8444-555555555555@198.51.100.40:443?type=tcp&security=tls&sni=up.example.com&alpn=h2',
+    );
+    expect(vlessWithAlpn.ok).toBe(true);
+    expect(vlessWithAlpn.hasUnsupportedParams).toBe(true);
+
+    const trojanNoTls = parseIngressConfig('trojan://secret@198.51.100.40:443?security=none');
+    expect(trojanNoTls.ok).toBe(true);
+    expect(trojanNoTls.hasUnsupportedParams).toBe(true);
   });
 });

@@ -1,4 +1,3 @@
-import type { UpstreamProtocol } from '@/api/types';
 import {
   decodeBase64Utf8,
   hasExtraQueryKeys,
@@ -32,28 +31,16 @@ const VLESS_ALLOWED_KEYS = new Set([
   'security',
   'sni',
   'fp',
-  'alpn',
   'pbk',
   'sid',
   'flow',
   'path',
-  'host',
   'serviceName',
   'encryption',
   'headerType',
 ]);
 
-const TROJAN_ALLOWED_KEYS = new Set([
-  'security',
-  'type',
-  'sni',
-  'fp',
-  'alpn',
-  'path',
-  'host',
-  'serviceName',
-  'headerType',
-]);
+const TROJAN_ALLOWED_KEYS = new Set(['security', 'type', 'sni', 'alpn']);
 
 function parseVlessUri(rest: string): ParsedIngressResult {
   const parts = splitUriParts(rest);
@@ -86,19 +73,23 @@ function parseVlessUri(rest: string): ParsedIngressResult {
 
   state.sni = q.get('sni') ?? '';
   state.fp = q.get('fp') ?? '';
-  state.alpn = q.get('alpn') ?? '';
   state.pbk = q.get('pbk') ?? '';
   state.sid = q.get('sid') ?? '';
   const flow = q.get('flow') ?? '';
   if (flow && flow !== 'xtls-rprx-vision') hasUnsupported = true;
   state.flow = flow === 'xtls-rprx-vision' ? flow : '';
   state.path = q.get('path') ?? '';
-  state.hostHeader = q.get('host') ?? '';
   state.serviceName = q.get('serviceName') ?? '';
 
   const enc = (q.get('encryption') ?? '').toLowerCase();
   const ht = (q.get('headerType') ?? '').toLowerCase();
   if ((enc && enc !== 'none') || (ht && ht !== 'none')) hasUnsupported = true;
+
+  if (state.security === 'none' && (state.sni || state.fp)) hasUnsupported = true;
+  if (state.security !== 'reality' && (state.pbk || state.sid)) hasUnsupported = true;
+  if (state.transport !== 'ws' && state.transport !== 'xhttp' && state.path) hasUnsupported = true;
+  if (state.transport !== 'grpc' && state.serviceName) hasUnsupported = true;
+  if (state.flow && (state.transport !== 'tcp' || state.security === 'none')) hasUnsupported = true;
 
   return {
     ok: true,
@@ -124,25 +115,26 @@ function parseTrojanUri(rest: string): ParsedIngressResult {
   const rawSec = (q.get('security') ?? 'tls').toLowerCase();
   let hasUnsupported = hasExtraQueryKeys(q, TROJAN_ALLOWED_KEYS);
 
-  if (rawType === 'tcp' || rawType === 'ws' || rawType === 'grpc') {
+  if (rawType === 'tcp') {
     state.transport = rawType;
+  } else if (rawType === 'ws' || rawType === 'grpc') {
+    state.transport = rawType;
+    hasUnsupported = true;
   } else {
     hasUnsupported = true;
   }
-  if (rawSec === 'none' || rawSec === 'tls') {
-    state.security = rawSec;
+  if (rawSec === 'tls') {
+    state.security = 'tls';
+  } else if (rawSec === 'none') {
+    state.security = 'none';
+    hasUnsupported = true;
   } else {
     hasUnsupported = true;
   }
 
   state.sni = q.get('sni') ?? '';
-  state.fp = q.get('fp') ?? '';
   state.alpn = q.get('alpn') ?? '';
-  state.path = q.get('path') ?? '';
-  state.hostHeader = q.get('host') ?? '';
-  state.serviceName = q.get('serviceName') ?? '';
-
-  if (state.fp || state.path || state.hostHeader || state.serviceName || state.transport !== 'tcp') {
+  if (state.security === 'none' && (state.sni || state.alpn)) {
     hasUnsupported = true;
   }
 
@@ -397,16 +389,4 @@ export function parseIngressConfig(rawConfig: string): ParsedIngressResult {
     default:
       return { ok: false, error: 'unsupportedFormat' };
   }
-}
-
-export function isSupportedProtocol(value: string): value is UpstreamProtocol {
-  return (
-    value === 'vless' ||
-    value === 'shadowsocks' ||
-    value === 'vmess' ||
-    value === 'trojan' ||
-    value === 'wireguard' ||
-    value === 'socks' ||
-    value === 'http'
-  );
 }

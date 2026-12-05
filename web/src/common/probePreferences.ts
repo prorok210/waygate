@@ -142,3 +142,17 @@ export function validateProbeUrl(raw: string): ProbeUrlValidationError | null {
   }
   return null;
 }
+
+export function buildProbeRequestBody(
+  enabledNodes?: readonly { readonly id: number }[],
+  nodesReady = true,
+): { node_id?: number; probe_url?: string } {
+  const prefs = readProbePreferences();
+  const canUseNodeId =
+    prefs.nodeId !== null &&
+    (!nodesReady || !enabledNodes || enabledNodes.some((node) => node.id === prefs.nodeId));
+  return {
+    node_id: canUseNodeId ? (prefs.nodeId ?? undefined) : undefined,
+    probe_url: prefs.probeUrl || undefined,
+  };
+}

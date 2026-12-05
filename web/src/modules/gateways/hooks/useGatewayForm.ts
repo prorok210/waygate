@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useForm, useStore } from '@tanstack/react-form';
 import type { GatewayDTO, NodeDTO, ProbeResultDTO, UpstreamProtocol } from '@/api/types';
-import { readProbePreferences } from '@/common/probePreferences';
+import { buildProbeRequestBody } from '@/common/probePreferences';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
@@ -27,10 +27,6 @@ export interface UseGatewayFormOptions {
   onOpenChange: (open: boolean) => void;
   enabledNodes?: readonly NodeDTO[];
   nodesReady?: boolean;
-  initialMode?: GatewayFormMode;
-  initialRawConfig?: string;
-  initialProbeResult?: ProbeResultDTO | null;
-  initialProbeError?: string | null;
 }
 
 function hasManualUserInput(state: IngressBuilderState): boolean {
@@ -57,69 +53,27 @@ function hasManualUserInput(state: IngressBuilderState): boolean {
   );
 }
 
-function createInitialBuilderState(
-  editingGateway: GatewayDTO | null,
-  initialMode: GatewayFormMode,
-  initialRawConfig: string,
-): {
-  state: IngressBuilderState;
-  fragmentName: string | null;
-  syncNoticeKey: 'manualPartialSyncNotice' | 'manualUnparsedNotice' | 'manualEditKeepNotice' | null;
-} {
-  const defaultState = createDefaultIngressState(editingGateway?.protocol ?? 'vless');
-  if (initialMode !== 'manual') {
-    return { state: defaultState, fragmentName: null, syncNoticeKey: null };
-  }
-  const trimmed = initialRawConfig.trim();
-  if (!trimmed) {
-    return {
-      state: defaultState,
-      fragmentName: null,
-      syncNoticeKey: editingGateway ? 'manualEditKeepNotice' : null,
-    };
-  }
-  const parsed = parseIngressConfig(trimmed);
-  if (parsed.ok && parsed.state) {
-    return {
-      state: parsed.state,
-      fragmentName: parsed.fragmentName ?? null,
-      syncNoticeKey: parsed.hasUnsupportedParams ? 'manualPartialSyncNotice' : null,
-    };
-  }
-  return {
-    state: defaultState,
-    fragmentName: null,
-    syncNoticeKey: 'manualUnparsedNotice',
-  };
-}
-
 export function useGatewayForm({
   editingGateway,
   onOpenChange,
   enabledNodes,
   nodesReady = true,
-  initialMode = 'uri',
-  initialRawConfig = '',
-  initialProbeResult = null,
-  initialProbeError = null,
 }: UseGatewayFormOptions) {
   const { t } = useI18n();
   const { toast } = useToast();
 
   const isEdit = editingGateway !== null;
-  const initialBuilder = createInitialBuilderState(editingGateway, initialMode, initialRawConfig);
+  const defaultBuilder = () => createDefaultIngressState(editingGateway?.protocol ?? 'vless');
 
-  const [mode, setMode] = useState<GatewayFormMode>(initialMode);
-  const [builderState, setBuilderState] = useState<IngressBuilderState>(initialBuilder.state);
+  const [mode, setMode] = useState<GatewayFormMode>('uri');
+  const [builderState, setBuilderState] = useState<IngressBuilderState>(defaultBuilder);
   const [builderModifiedSinceSwitch, setBuilderModifiedSinceSwitch] = useState(false);
   const [builderError, setBuilderError] = useState<string | null>(null);
-  const [parsedFragmentName, setParsedFragmentName] = useState<string | null>(initialBuilder.fragmentName);
-  const [syncNotice, setSyncNotice] = useState<string | null>(
-    initialBuilder.syncNoticeKey ? t(`gateways.${initialBuilder.syncNoticeKey}`) : null,
-  );
+  const [parsedFragmentName, setParsedFragmentName] = useState<string | null>(null);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
-  const [probeResult, setProbeResult] = useState<ProbeResultDTO | null>(initialProbeResult);
-  const [probeError, setProbeError] = useState<string | null>(initialProbeError);
+  const [probeResult, setProbeResult] = useState<ProbeResultDTO | null>(null);
+  const [probeError, setProbeError] = useState<string | null>(null);
 
   const saveMutation = useSaveGatewayMutation({
     onSuccess: (gw) => {
@@ -169,10 +123,7 @@ export function useGatewayForm({
   };
 
   const form = useForm({
-    defaultValues: {
-      ...createGatewayFormDefaultValues(editingGateway),
-      rawConfig: initialRawConfig,
-    },
+    defaultValues: createGatewayFormDefaultValues(editingGateway),
     validators: {
       onSubmit: ({ value }) => {
         const parsed = createGatewayFormSchema(isEdit).safeParse(value);
@@ -211,7 +162,8 @@ export function useGatewayForm({
       ? state.values.name.trim() !== (editingGateway?.name ?? '') || state.values.rawConfig.trim().length > 0
       : state.values.name.trim().length > 0 || state.values.rawConfig.trim().length > 0,
   );
-  const isDirty = formDirty || builderModifiedSinceSwitch || hasManualUserInput(builderState);
+  const isDirty =
+    formDirty || (mode === 'manual' && builderModifiedSinceSwitch && hasManualUserInput(builderState));
 
   const formValidationError = useStore(form.store, (state) => {
     const first = state.errors[0];
@@ -232,6 +184,29 @@ export function useGatewayForm({
     setProbeError(null);
   };
 
+  const applyParsedFragmentName = (): string => {
+    const currentName = form.getFieldValue('name');
+    if (parsedFragmentName && !currentName.trim()) {
+      form.setFieldValue('name', parsedFragmentName);
+      setParsedFragmentName(null);
+      return parsedFragmentName;
+    }
+    return currentName;
+  };
+
+  const serializeManualIntoRaw = (): { raw: string; name: string } | null => {
+    const { raw, error } = serializeIngressConfig(builderState);
+    if (error || !raw) {
+      setBuilderError(error ?? t('gateways.errRawRequired'));
+      return null;
+    }
+    const name = applyParsedFragmentName();
+    form.setFieldValue('rawConfig', raw);
+    setBuilderModifiedSinceSwitch(false);
+    clearRawSubmitError();
+    return { raw, name };
+  };
+
   const handleModeChange = (nextMode: GatewayFormMode) => {
     if (nextMode === mode) return;
     setBuilderError(null);
@@ -241,7 +216,9 @@ export function useGatewayForm({
     if (nextMode === 'manual') {
       const currentRaw = form.getFieldValue('rawConfig').trim();
       if (!currentRaw) {
-        if (isEdit && !hasManualUserInput(builderState)) {
+        setBuilderState(defaultBuilder());
+        setParsedFragmentName(null);
+        if (isEdit) {
           setSyncNotice(t('gateways.manualEditKeepNotice'));
         }
         setBuilderModifiedSinceSwitch(false);
@@ -257,6 +234,8 @@ export function useGatewayForm({
           setSyncNotice(t('gateways.manualPartialSyncNotice'));
         }
       } else {
+        setBuilderState(defaultBuilder());
+        setParsedFragmentName(null);
         setBuilderModifiedSinceSwitch(false);
         setSyncNotice(t('gateways.manualUnparsedNotice'));
       }
@@ -264,13 +243,8 @@ export function useGatewayForm({
       return;
     }
 
-    if (builderModifiedSinceSwitch) {
-      const { raw, error } = serializeIngressConfig(builderState);
-      if (!error && raw) {
-        form.setFieldValue('rawConfig', raw);
-        clearRawSubmitError();
-        setBuilderModifiedSinceSwitch(false);
-      }
+    if (builderModifiedSinceSwitch && !serializeManualIntoRaw()) {
+      return;
     }
     setMode('uri');
   };
@@ -283,20 +257,19 @@ export function useGatewayForm({
     setApiError(null);
     clearRawSubmitError();
     clearProbeState();
-    if (parsedFragmentName && !form.getFieldValue('name').trim()) {
-      form.setFieldValue('name', parsedFragmentName);
-      setParsedFragmentName(null);
-    }
+    applyParsedFragmentName();
   };
 
   const handleRawConfigChanged = () => {
     setParsedFragmentName(null);
+    setBuilderModifiedSinceSwitch(false);
     clearRawSubmitError();
     setApiError(null);
     clearProbeState();
   };
 
   const handleGeneratedRaw = (raw: string, protocol: UpstreamProtocol) => {
+    applyParsedFragmentName();
     form.setFieldValue('rawConfig', raw);
     setBuilderModifiedSinceSwitch(false);
     setBuilderError(null);
@@ -312,44 +285,29 @@ export function useGatewayForm({
     });
   };
 
-  const resolveProbePayload = () => {
-    const prefs = readProbePreferences();
-    const canUseNodeId =
-      prefs.nodeId !== null &&
-      (!nodesReady || !enabledNodes || enabledNodes.some((node) => node.id === prefs.nodeId));
-    return {
-      node_id: canUseNodeId ? (prefs.nodeId ?? undefined) : undefined,
-      probe_url: prefs.probeUrl || undefined,
-    };
-  };
-
   const handleProbe = () => {
     setApiError(null);
     setBuilderError(null);
     clearProbeState();
-    const probePrefsBody = resolveProbePayload();
+    const probePrefsBody = buildProbeRequestBody(enabledNodes, nodesReady);
 
     if (mode === 'manual') {
       const rawInForm = form.getFieldValue('rawConfig').trim();
-      const manualUntouchedInEdit =
-        isEdit && !builderModifiedSinceSwitch && !hasManualUserInput(builderState) && !rawInForm;
-      if (manualUntouchedInEdit && editingGateway) {
-        savedProbeMutation.mutate({ id: editingGateway.id, body: probePrefsBody });
+      if (builderModifiedSinceSwitch) {
+        const synced = serializeManualIntoRaw();
+        if (!synced) return;
+        rawProbeMutation.mutate({ raw_config: synced.raw, ...probePrefsBody });
         return;
       }
-      if (rawInForm && !builderModifiedSinceSwitch && !hasManualUserInput(builderState)) {
+      if (rawInForm) {
         rawProbeMutation.mutate({ raw_config: rawInForm, ...probePrefsBody });
         return;
       }
-      const { raw, error } = serializeIngressConfig(builderState);
-      if (error) {
-        setBuilderError(error);
+      if (isEdit && editingGateway) {
+        savedProbeMutation.mutate({ id: editingGateway.id, body: probePrefsBody });
         return;
       }
-      form.setFieldValue('rawConfig', raw);
-      setBuilderModifiedSinceSwitch(false);
-      clearRawSubmitError();
-      rawProbeMutation.mutate({ raw_config: raw, ...probePrefsBody });
+      serializeManualIntoRaw();
       return;
     }
 
@@ -373,17 +331,11 @@ export function useGatewayForm({
     setBuilderError(null);
 
     if (mode === 'manual') {
-      const shouldSerializeManual = !isEdit || builderModifiedSinceSwitch || hasManualUserInput(builderState);
-      if (shouldSerializeManual) {
-        const { raw, error } = serializeIngressConfig(builderState);
-        if (error) {
-          setBuilderError(error);
-          return;
-        }
-        form.setFieldValue('rawConfig', raw);
-        setBuilderModifiedSinceSwitch(false);
-        clearRawSubmitError();
-        const values = { name: form.getFieldValue('name'), rawConfig: raw };
+      const rawInForm = form.getFieldValue('rawConfig').trim();
+      if (builderModifiedSinceSwitch) {
+        const synced = serializeManualIntoRaw();
+        if (!synced) return;
+        const values = { name: synced.name, rawConfig: synced.raw };
         if (isEdit && editingGateway) {
           saveMutation.mutate({
             id: editingGateway.id,
@@ -396,6 +348,12 @@ export function useGatewayForm({
         }
         return;
       }
+      if (rawInForm || (isEdit && editingGateway)) {
+        void form.handleSubmit();
+        return;
+      }
+      serializeManualIntoRaw();
+      return;
     }
 
     void form.handleSubmit();
