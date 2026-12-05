@@ -9,14 +9,13 @@ import {
   type FormattedBytesParts,
 } from '@/common/format';
 import { clampPercent, finiteOrNull, safeNonNegative } from '@/common/numbers';
-import { resolveTelemetryAxisScale, type TelemetryAxisScale } from '@/common/telemetryScale';
+import {
+  resolveTelemetryAxisScale,
+  type TelemetryAxisScale,
+  type TelemetryPoint,
+} from '@/common/telemetryScale';
 
-export interface NodeTelemetryPoint {
-  ts: number;
-  primary: number;
-  secondary?: number | null;
-  total?: number | null;
-}
+export type NodeTelemetryPoint = TelemetryPoint;
 
 export interface NodeTelemetrySeriesBundle {
   cpu: NodeTelemetryPoint[];
@@ -94,6 +93,8 @@ export interface NodeTelemetryViewModel {
   scales: NodeTelemetryScales;
   memParts: FormattedBytesParts | null;
   memTotalFormatted: string | null;
+  netRxBps: number | null;
+  netTxBps: number | null;
   netTotalParts: FormattedBitsPerSec | null;
   netHeadlineDelta: { value: number; formatted: string } | null;
 }
@@ -155,6 +156,8 @@ export function buildNodeTelemetryViewModel(
     scales,
     memParts,
     memTotalFormatted,
+    netRxBps: hasNetworkMetrics ? netRxBps : null,
+    netTxBps: hasNetworkMetrics ? netTxBps : null,
     netTotalParts,
     netHeadlineDelta,
   };

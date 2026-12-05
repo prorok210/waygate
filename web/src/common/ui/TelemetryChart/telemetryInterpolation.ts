@@ -156,7 +156,6 @@ export function interpolateSeriesAtTs(
       secVal,
       total: finiteOrNull(only.total),
       inGap: val === null && secVal === null,
-      nearestSourceIndex: 0,
       snappedSourceIndex: 0,
     };
   }
@@ -183,7 +182,6 @@ export function interpolateSeriesAtTs(
     secVal,
     total: nearestTotal,
     inGap,
-    nearestSourceIndex,
     snappedSourceIndex,
   };
 }

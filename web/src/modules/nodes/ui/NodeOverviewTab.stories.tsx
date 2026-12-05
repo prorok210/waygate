@@ -73,16 +73,52 @@ export const EmptyMetrics = meta.story({
   },
 });
 
-export const LongNodeNamesOverflow = meta.story({
+export const LargeValuesAndLongStringsOverflow = meta.story({
+  render: (args) => (
+    <div className="max-w-[780px]">
+      <NodeOverviewTab {...args} />
+    </div>
+  ),
   args: {
     detail: {
       ...xrayDetail,
-      node: {
-        ...xrayDetail.node,
-        name: 'eu-west-frankfurt-very-long-edge-gateway-node-identifier-01',
-        public_domain: 'edge-gateway-frankfurt-cluster-primary-ingress.subdomain.example.com',
+      latest_metrics: {
+        ts: buildMockTimeseries(1, '1h').points.at(-1)!.ts,
+        cpu_pct: 99.4,
+        mem_used_bytes: Math.round(984.6 * 1024 ** 3),
+        mem_total_bytes: Math.round(1.25 * 1024 ** 4),
+        net_rx_bps: 785_000_000,
+        net_tx_bps: 446_250_000,
+        disk_used_pct: 94.8,
+        load1: 128.45,
+        xray_up: true,
+        active_users: 124_800,
       },
     },
+    points: buildMockTimeseries(1, '1h').points.map((pt, idx) => ({
+      ...pt,
+      cpu_pct: 88 + (idx % 11),
+      mem_used_bytes: Math.round((860 + idx * 5.5) * 1024 ** 3),
+      mem_total_bytes: Math.round(1.25 * 1024 ** 4),
+      net_rx_bps: Math.round((620 + idx * 8) * 1_000_000),
+      net_tx_bps: Math.round((390 + idx * 4) * 1_000_000),
+      disk_used_pct: 91.2 + idx * 0.15,
+      load1: 112.4 + idx * 0.75,
+      active_users: 118_500 + idx * 320,
+    })),
+  },
+});
+
+export const LongErrorMessageOverflow = meta.story({
+  render: (args) => (
+    <div className="max-w-[420px]">
+      <NodeOverviewTab {...args} />
+    </div>
+  ),
+  args: {
+    error:
+      'rpc error: code = Unavailable desc = connection error: desc = transport: Error while dialing tcp [2001:db8::10]:9443: tls: server_certificate_chain_verification_failed_against_control_plane_root_ca_authority',
+    points: [],
   },
 });
 

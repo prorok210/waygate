@@ -37,10 +37,11 @@ export function NodeOverviewTab({
   const coreStatus = getNodeCoreStatus(node, xray_status.xray_up);
   const showActiveUsers = coreConfigured && coreStatus.coreType === 'xray';
 
-  const { series, scales, memParts, memTotalFormatted, netTotalParts, netHeadlineDelta } = useMemo(
-    () => buildNodeTelemetryViewModel(latest_metrics, points, usersUnit),
-    [latest_metrics, points, usersUnit],
-  );
+  const { series, scales, memParts, memTotalFormatted, netRxBps, netTxBps, netTotalParts, netHeadlineDelta } =
+    useMemo(
+      () => buildNodeTelemetryViewModel(latest_metrics, points, usersUnit),
+      [latest_metrics, points, usersUnit],
+    );
   const diskSummary = classifyDiskUsage(latest_metrics);
 
   const memPct =
@@ -51,9 +52,7 @@ export function NodeOverviewTab({
       ? (latest_metrics.mem_used_bytes / latest_metrics.mem_total_bytes) * 100
       : null;
 
-  const hasNetworkMetrics = netTotalParts !== null;
-  const netRxBps = hasNetworkMetrics ? Math.max(0, latest_metrics!.net_rx_bps) : 0;
-  const netTxBps = hasNetworkMetrics ? Math.max(0, latest_metrics!.net_tx_bps) : 0;
+  const hasNetworkMetrics = netRxBps !== null && netTxBps !== null;
 
   const diskSecondary =
     diskSummary.level === 'critical'

@@ -7,30 +7,33 @@ export interface FormattedBitsPerSec {
   formatted: string;
 }
 
+const THROUGHPUT_TIERS: readonly {
+  unit: 'bps' | 'Kbps' | 'Mbps' | 'Gbps';
+  divisor: number;
+  nextMin: number;
+  decimals: number;
+}[] = [
+  { unit: 'bps', divisor: 1, nextMin: 1_000, decimals: 0 },
+  { unit: 'Kbps', divisor: 1_000, nextMin: 1_000_000, decimals: 1 },
+  { unit: 'Mbps', divisor: 1_000_000, nextMin: 1_000_000_000, decimals: 1 },
+  { unit: 'Gbps', divisor: 1_000_000_000, nextMin: Number.POSITIVE_INFINITY, decimals: 2 },
+];
+
+function selectThroughputTier(bpsRef: number) {
+  return (
+    THROUGHPUT_TIERS.find((tier) => bpsRef < tier.nextMin) ?? THROUGHPUT_TIERS[THROUGHPUT_TIERS.length - 1]!
+  );
+}
+
 export function formatBitsPerSec(bps: number): FormattedBitsPerSec {
   if (!Number.isFinite(bps) || bps <= 0) {
     return { value: '0.0', unit: 'Mbps', numericMbps: 0, formatted: '0.0 Mbps' };
   }
 
   const numericMbps = bps / 1_000_000;
-
-  if (bps < 1_000) {
-    const val = `${Math.round(bps)}`;
-    return { value: val, unit: 'bps', numericMbps, formatted: `${val} bps` };
-  }
-
-  if (bps < 1_000_000) {
-    const val = (bps / 1_000).toFixed(1);
-    return { value: val, unit: 'Kbps', numericMbps, formatted: `${val} Kbps` };
-  }
-
-  if (bps < 1_000_000_000) {
-    const val = (bps / 1_000_000).toFixed(1);
-    return { value: val, unit: 'Mbps', numericMbps, formatted: `${val} Mbps` };
-  }
-
-  const val = (bps / 1_000_000_000).toFixed(2);
-  return { value: val, unit: 'Gbps', numericMbps, formatted: `${val} Gbps` };
+  const tier = selectThroughputTier(bps);
+  const val = tier.decimals === 0 ? `${Math.round(bps)}` : (bps / tier.divisor).toFixed(tier.decimals);
+  return { value: val, unit: tier.unit, numericMbps, formatted: `${val} ${tier.unit}` };
 }
 
 export function formatThroughputBitsPerSec(bps: number): string {
@@ -46,19 +49,12 @@ export function formatThroughputAxisTick(bps: number, scaleMaxBps?: number): str
   }
   const ref =
     scaleMaxBps !== undefined && Number.isFinite(scaleMaxBps) && scaleMaxBps > 0 ? scaleMaxBps : bps;
-  if (ref < 1_000) {
+  const tier = selectThroughputTier(ref);
+  if (tier.decimals === 0) {
     return `${Math.round(bps)} bps`;
   }
-  if (ref < 1_000_000) {
-    const val = bps / 1_000;
-    return `${val >= 100 ? Math.round(val) : val.toFixed(1)} Kbps`;
-  }
-  if (ref < 1_000_000_000) {
-    const val = bps / 1_000_000;
-    return `${val >= 100 ? Math.round(val) : val.toFixed(1)} Mbps`;
-  }
-  const val = bps / 1_000_000_000;
-  return `${val >= 100 ? Math.round(val) : val.toFixed(2)} Gbps`;
+  const val = bps / tier.divisor;
+  return `${val >= 100 ? Math.round(val) : val.toFixed(tier.decimals)} ${tier.unit}`;
 }
 
 export interface FormattedBytesParts {

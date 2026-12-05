@@ -86,12 +86,13 @@ describe('telemetryMath: monotoneX interpolation', () => {
       secVal: 20,
       total: 4096,
       inGap: false,
-      nearestSourceIndex: 0,
+      snappedSourceIndex: 0,
     });
 
     const atMidFirst = interpolateSeriesAtTs(built, 1030);
     expect(atMidFirst).not.toBeNull();
     expect(atMidFirst!.inGap).toBe(false);
+    expect(atMidFirst!.snappedSourceIndex).toBeNull();
     expect(atMidFirst!.val).toBeGreaterThan(10);
     expect(atMidFirst!.val).toBeLessThan(50);
     expect(atMidFirst!.secVal).toBeCloseTo(30, 5);
@@ -99,7 +100,7 @@ describe('telemetryMath: monotoneX interpolation', () => {
 
     const atPeak = interpolateSeriesAtTs(built, 1060);
     expect(atPeak?.val).toBeCloseTo(50, 6);
-    expect(atPeak?.nearestSourceIndex).toBe(1);
+    expect(atPeak?.snappedSourceIndex).toBe(1);
   });
 
   it('reports inGap=true inside missing telemetry windows without fabricating values', () => {

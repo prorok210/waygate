@@ -1,16 +1,15 @@
 import type { MetricPointDTO, TimeseriesRange } from '@/api/types';
 import { formatBytes, formatThroughputBitsPerSec } from '@/common/format';
 import { clampPercent, safeNonNegative } from '@/common/numbers';
-import { resolveTelemetryAxisScale, type TelemetryAxisScale } from '@/common/telemetryScale';
+import {
+  resolveTelemetryAxisScale,
+  type TelemetryAxisScale,
+  type TelemetryPoint,
+} from '@/common/telemetryScale';
 
 export type TelemetryMetricKey = 'throughput' | 'cpu' | 'ram' | 'users';
 
-export interface OverviewChartPoint {
-  ts: number;
-  primary: number;
-  secondary?: number | null;
-  total?: number | null;
-}
+export type OverviewChartPoint = TelemetryPoint;
 
 export interface OverviewChartSeries {
   metric: TelemetryMetricKey;

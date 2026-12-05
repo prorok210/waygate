@@ -1,13 +1,9 @@
 import { finiteOrNull } from '@/common/numbers';
+import type { TelemetryPoint } from '@/common/telemetryScale';
 
 export type TelemetryRange = '1h' | '6h' | '24h' | '7d';
 
-export interface TelemetrySeriesPoint {
-  ts: number;
-  primary: number;
-  secondary?: number | null;
-  total?: number | null;
-}
+export type TelemetrySeriesPoint = TelemetryPoint;
 
 export interface PlotSeriesDatum {
   ts: number;
@@ -23,7 +19,6 @@ export interface BuiltPlotSeries {
   plotPoints: PlotSeriesDatum[];
   minTs: number;
   maxTs: number;
-  gapThresholdSec: number;
 }
 
 export interface InterpolatedTelemetrySample {
@@ -32,7 +27,6 @@ export interface InterpolatedTelemetrySample {
   secVal: number | null;
   total: number | null;
   inGap: boolean;
-  nearestSourceIndex: number;
   snappedSourceIndex: number | null;
 }
 
@@ -103,7 +97,6 @@ export function buildPlotSeries(points: readonly TelemetrySeriesPoint[]): BuiltP
       plotPoints: [],
       minTs: 0,
       maxTs: 0,
-      gapThresholdSec: Number.POSITIVE_INFINITY,
     };
   }
 
@@ -150,7 +143,6 @@ export function buildPlotSeries(points: readonly TelemetrySeriesPoint[]): BuiltP
     plotPoints,
     minTs: sourcePoints[0]!.ts,
     maxTs: sourcePoints[sourcePoints.length - 1]!.ts,
-    gapThresholdSec,
   };
 }
 

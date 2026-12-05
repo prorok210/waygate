@@ -1,7 +1,7 @@
 import { formatBytes, formatBytesAxisTick, formatPercentAxisTick, formatThroughputAxisTick } from './format';
 import { finiteOrNull } from './numbers';
 
-export interface TelemetryScalePoint {
+export interface TelemetryPoint {
   ts: number;
   primary: number;
   secondary?: number | null;
@@ -72,10 +72,7 @@ export function niceBinaryBytesMax(maxVal: number, totalBytes?: number | null): 
   return Math.round(1024 * base);
 }
 
-export function measureSeriesExtent(
-  points: readonly TelemetryScalePoint[],
-  initialMaxTotal = 0,
-): SeriesExtent {
+export function measureSeriesExtent(points: readonly TelemetryPoint[], initialMaxTotal = 0): SeriesExtent {
   let maxVal = 0;
   let maxTotal = Number.isFinite(initialMaxTotal) && initialMaxTotal > 0 ? initialMaxTotal : 0;
   for (const pt of points) {
@@ -91,7 +88,7 @@ export function measureSeriesExtent(
 
 export function resolveTelemetryAxisScale(
   kind: TelemetryAxisKind,
-  points: readonly TelemetryScalePoint[],
+  points: readonly TelemetryPoint[],
   options?: {
     initialMaxTotal?: number;
     fixedYAxisMax?: number;
