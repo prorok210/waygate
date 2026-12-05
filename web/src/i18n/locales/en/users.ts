@@ -27,7 +27,6 @@ export const usersEn = {
     totalTraffic: 'Total Traffic',
     ipActivity: 'IP Activity',
     actions: 'Actions',
-    chainsUuids: 'Chains & Client UUIDs',
     traffic: 'Traffic',
     expiry: 'Expiry',
   },

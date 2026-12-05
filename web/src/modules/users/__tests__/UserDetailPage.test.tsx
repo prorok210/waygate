@@ -84,6 +84,7 @@ describe('UserDetailPage', () => {
   });
 
   it('omits empty optional metadata (display_name, telegram_id, note) cleanly and renders Unlimited pill for zero-limit traffic', async () => {
+    const user = userEvent.setup();
     const unlimitedDetail = makeUserDetail({
       display_name: '',
       telegram_id: '',
@@ -104,7 +105,14 @@ describe('UserDetailPage', () => {
     expect(screen.queryByText(/No display name/i)).not.toBeInTheDocument();
     expect(screen.getAllByTestId('unlimited-quota-pill').length).toBeGreaterThanOrEqual(2);
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'eu-relay-exit' })).toHaveAttribute('href', '/chains/1');
+
+    const table = screen.getByRole('table');
+    expect(within(table).getByRole('columnheader', { name: 'Chains' })).toBeInTheDocument();
+    await user.hover(within(table).getByTestId('subscription-chains-trigger'));
+    const chainsPopover = await screen.findByTestId('subscription-chains-popover');
+    const chainLink = within(chainsPopover).getByRole('link', { name: /eu-relay-exit/ });
+    expect(chainLink).toHaveAttribute('href', '/chains/1');
+    expect(chainLink).toHaveTextContent('11111111…');
   });
 
   it('shows disabled-user warning banner and allows re-enabling user', async () => {

@@ -31,7 +31,6 @@ export const usersRu = {
     totalTraffic: 'Общий трафик',
     ipActivity: 'IP-активность',
     actions: 'Действия',
-    chainsUuids: 'Цепочки и Client UUID',
     traffic: 'Трафик',
     expiry: 'Срок действия',
   },
