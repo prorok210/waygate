@@ -397,6 +397,7 @@ func (s *Server) registerClusterRoutes(m *http.ServeMux) {
 
 func (s *Server) registerOpsAndSettingsRoutes(m *http.ServeMux) {
 	m.HandleFunc("/api/v1/gateways", s.routeGateways)
+	m.HandleFunc("/api/v1/gateways/probe", s.routeGatewayRawProbe)
 	m.HandleFunc("/api/v1/gateways/{id}", s.routeGatewayByID)
 	m.HandleFunc("/api/v1/gateways/{id}/probe", s.routeGatewayProbe)
 	m.HandleFunc("/api/v1/chains", s.routeChains)

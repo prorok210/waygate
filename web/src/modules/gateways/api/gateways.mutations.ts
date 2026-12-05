@@ -1,5 +1,10 @@
 import { mutationOptions } from '@tanstack/react-query';
-import type { CreateGatewayRequest, PatchGatewayRequest, ProbeGatewayRequest } from '@/api/types';
+import type {
+  CreateGatewayRequest,
+  PatchGatewayRequest,
+  ProbeGatewayRequest,
+  ProbeRawGatewayRequest,
+} from '@/api/types';
 import { gatewaysApi } from './gateways.queries';
 
 export const gatewaysMutations = {
@@ -18,5 +23,9 @@ export const gatewaysMutations = {
   probe: () =>
     mutationOptions({
       mutationFn: ({ id, body }: { id: number; body?: ProbeGatewayRequest }) => gatewaysApi.probe(id, body),
+    }),
+  probeRaw: () =>
+    mutationOptions({
+      mutationFn: (body: ProbeRawGatewayRequest) => gatewaysApi.probeRaw(body),
     }),
 };

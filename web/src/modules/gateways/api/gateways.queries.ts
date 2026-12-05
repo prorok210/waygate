@@ -8,6 +8,7 @@ import type {
   OKResponse,
   PatchGatewayRequest,
   ProbeGatewayRequest,
+  ProbeRawGatewayRequest,
   ProbeResultDTO,
 } from '@/api/types';
 import { createQueryKeys } from '@/common/queryKeys';
@@ -28,6 +29,7 @@ export const gatewaysApi = {
   remove: (id: number) => apiClient.delete<OKResponse>(`/api/v1/gateways/${id}`),
   probe: (id: number, body?: ProbeGatewayRequest) =>
     apiClient.post<ProbeResultDTO>(`/api/v1/gateways/${id}/probe`, body ?? {}),
+  probeRaw: (body: ProbeRawGatewayRequest) => apiClient.post<ProbeResultDTO>('/api/v1/gateways/probe', body),
 };
 
 export const gatewaysQueries = {

@@ -30,6 +30,8 @@ export const gatewaysRu = {
   healthy: 'Исправен',
   probeFailed: 'Ошибка проверки',
   probeSucceeded: 'Проверка успешна',
+  probing: 'Проверка…',
+  probeResultNodeHint: 'Проверено через узел: {{node}}',
   sniPrefix: 'SNI {{sni}}',
   formCreateTitle: 'Добавить внешний шлюз',
   formEditTitle: 'Изменить шлюз · {{name}}',
@@ -39,8 +41,19 @@ export const gatewaysRu = {
   displayNameHelper: 'Если не указано, формируется из фрагмента URI или протокола/хоста.',
   displayNamePlaceholder: 'eu-upstream-01',
   ingressSectionTitle: 'Конфигурация подключения',
+  modeAria: 'Режим ввода конфигурации',
+  modeUri: 'По ссылке',
+  modeManual: 'Параметры вручную',
   hideBuilder: 'Скрыть конструктор',
   openBuilder: 'Открыть конструктор',
+  manualPartialSyncNotice:
+    'Часть расширенных параметров URI не отображается в форме и будет опущена при редактировании полей здесь.',
+  manualUnparsedNotice:
+    'Текущую конфигурацию не удалось разобрать по полям. При возврате исходная строка сохранится, пока вы не примените новые параметры.',
+  manualEditKeepNotice:
+    'Заполняйте поля ниже только если хотите полностью заменить сохранённые зашифрованные учётные данные.',
+  uriIncompleteManualNotice:
+    'Незавершённые параметры ручной формы не перенесены в URI. Вставьте ссылку здесь или вернитесь в ручной режим.',
   rawConfigLabel: 'Прокси URI или WireGuard INI',
   rawConfigEditLabel: 'Новый прокси URI или WireGuard INI',
   rawConfigHelper:
@@ -71,8 +84,11 @@ export const gatewaysRu = {
   probeFailedToast: 'Ошибка проверки · {{name}}',
   probeSucceededMeta: '{{rtt}} мс · Выходной IP: {{ip}}',
   probeFailedMeta: '{{rtt}} мс · {{error}}',
+  probeRttMs: '{{rtt}} мс',
   egressIpLabel: 'Выходной IP: {{ip}}',
   probeErrorFallback: 'Проверка шлюза завершилась с ошибкой.',
+  saveErrorFallback: 'Не удалось сохранить шлюз.',
+  deleteErrorFallback: 'Не удалось удалить шлюз.',
   protocolGroupAria: 'Протокол шлюза',
   scopeConfirmedNode: 'Подтверждённый вход узла',
   scopeGatewayRaw: 'Шлюз / Raw-конфиг',

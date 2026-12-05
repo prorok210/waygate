@@ -62,6 +62,7 @@ type GatewayService interface {
 	UpdateGateway(ctx context.Context, actor string, id int64, req UpdateGatewayRequest) (*store.ExternalGateway, error)
 	DeleteGateway(ctx context.Context, actor string, id int64) error
 	ProbeGateway(ctx context.Context, actor string, id int64, nodeID int64, probeURL string) (upstream.ProbeResult, error)
+	ProbeRawGateway(ctx context.Context, actor string, rawConfig string, nodeID int64, probeURL string) (upstream.ProbeResult, error)
 }
 
 // ChainHopProbeResult captures the probe outcome for a single inter-hop transit edge.

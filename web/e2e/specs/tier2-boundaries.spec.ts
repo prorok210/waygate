@@ -1027,6 +1027,55 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await expect(page.getByRole('heading', { name: 'Cannot Delete Gateway · 409 Conflict' })).toBeVisible();
       await expect(page.getByRole('alertdialog').getByText(chain.name)).toBeVisible();
     });
+
+    test('S07.B7 dry-run /api/v1/gateways/probe enforces SSRF/400/409 boundaries and shows pre-save errors in modal', async ({
+      page,
+      api,
+      harness,
+      mockAgent,
+    }) => {
+      const node = await apiSeed.createNode(api, harness.agentAddr);
+      const disabledNode = await api.post<NodeDTO>(
+        '/api/v1/nodes',
+        buildHaproxyNodePayload(harness.secondaryAgentAddr, { enabled: false }),
+      );
+
+      for (const badRaw of [
+        'socks5://127.0.0.1:1080',
+        'socks5://10.250.0.5:1080',
+        'vless://11111111-2222-4333-8444-555555555555@198.51.100.40:443?security=tls&allowInsecure=1',
+        'not-a-valid-uri',
+      ]) {
+        const res = await api.requestRaw('POST', '/api/v1/gateways/probe', {
+          raw_config: badRaw,
+          node_id: node.id,
+        });
+        expect(res.status).toBe(400);
+      }
+
+      const disabledNodeRes = await api.requestRaw('POST', '/api/v1/gateways/probe', {
+        raw_config: `socks5://${RFC_GATEWAY_IPS.primary}:1080`,
+        node_id: disabledNode.id,
+      });
+      expect(disabledNodeRes.status).toBe(409);
+
+      await mockAgent.setOptions({ failProbe: true });
+      await attachAuthenticatedSession(page, api);
+      await page.goto(`${harness.baseURL}/gateways`);
+      await page.getByRole('button', { name: 'Add Gateway' }).first().click();
+
+      const dialog = page.getByRole('dialog');
+      await dialog.locator('#gw-raw-config').fill('socks5://127.0.0.1:1080');
+      await dialog.getByRole('button', { name: 'Probe', exact: true }).click();
+      await expect(dialog.getByTestId('gateway-probe-error')).toBeVisible();
+      await expect(dialog.getByTestId('gateway-probe-error')).toContainText(/forbidden/i);
+
+      await dialog.locator('#gw-raw-config').fill(`socks5://${RFC_GATEWAY_IPS.primary}:1080`);
+      await dialog.getByRole('button', { name: 'Probe', exact: true }).click();
+      await expect(dialog.getByTestId('gateway-probe-error')).toContainText(
+        /simulated upstream probe timeout/i,
+      );
+    });
   });
 
   test.describe.serial('S13 — Providers Unbind-on-Delete, Validation, 409 Name & Step 2 Failure', () => {

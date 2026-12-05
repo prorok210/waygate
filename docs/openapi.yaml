@@ -2203,6 +2203,50 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /api/v1/gateways/probe:
+    post:
+      tags: [Gateways]
+      operationId: probeRawGateway
+      summary: Probe an unsaved external gateway config from a cluster node (dry-run)
+      description: |
+        Validates `raw_config` and optional `probe_url` fail-closed (including SSRF, cluster-IP loop,
+        nested proxy, and TLS checks), runs an isolated probe on an enabled Xray node without creating
+        or modifying any gateway record, and returns RTT / egress IP or a probe error.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProbeRawGatewayRequest"
+      responses:
+        "200":
+          description: Isolated dry-run gateway probe outcome.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProbeResultDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
   /api/v1/gateways/{id}:
     get:
       tags: [Gateways]
@@ -7412,6 +7456,23 @@ components:
       type: object
       additionalProperties: false
       properties:
+        node_id:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Optional enabled node ID to probe through (`0` picks the default enabled exit/node).
+        probe_url:
+          type: string
+
+    ProbeRawGatewayRequest:
+      type: object
+      additionalProperties: false
+      required: [raw_config]
+      properties:
+        raw_config:
+          type: string
+          minLength: 1
+          description: Proxy URI (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `socks://`, `http://`, `https://`) or WireGuard INI configuration to probe without persisting.
         node_id:
           type: integer
           format: int64

@@ -86,6 +86,16 @@ export const scenarios: Scenario[] = [
   },
   { name: 'alerts', path: '/alerts', viewports: ['desktop'] },
   { name: 'gateways', path: '/gateways', viewports: ['desktop'] },
+  {
+    name: 'gateway-form-dialog',
+    path: '/gateways',
+    steps: async (page) => {
+      const addBtn = page.getByRole('button', { name: /Add Gateway/i }).first();
+      await addBtn.waitFor({ state: 'visible' });
+      await addBtn.click();
+      await page.getByRole('dialog').waitFor({ state: 'visible' });
+    },
+  },
   { name: 'providers', path: '/providers', viewports: ['desktop'] },
   { name: 'ip-lifecycle', path: '/ip-lifecycle', viewports: ['desktop'] },
   { name: 'audit', path: '/audit', viewports: ['desktop'] },
