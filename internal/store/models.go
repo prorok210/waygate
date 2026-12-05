@@ -28,11 +28,20 @@ type Session struct {
 	CreatedAt  time.Time
 }
 
+const (
+	// NodeConnectionModeDirect identifies legacy inbound CP -> agent mTLS nodes.
+	NodeConnectionModeDirect = "direct"
+	// NodeConnectionModeReverse identifies outbound agent -> CP reverse-tunnel nodes.
+	NodeConnectionModeReverse = "reverse"
+)
+
 // Node represents a row in the nodes table.
 // RealityPrivateKeyEnc and ConfigTemplateEnc are stored as opaque encrypted strings ("v1:<base64>").
 type Node struct {
 	ID                   int64
 	Name                 string
+	ConnectionMode       string // "direct" | "reverse" (default "direct")
+	AgentID              string // immutable client certificate identity for reverse-tunnel nodes
 	AgentAddr            string
 	PublicIPv4           string
 	PublicIPv6           string
@@ -399,4 +408,32 @@ type SubscriptionChain struct {
 	ChainID        int64
 	ClientUUID     string
 	CreatedAt      time.Time
+}
+
+// NodeJoinToken represents a row in the node_join_tokens table.
+// Only the SHA-256 hex digest of the join token is persisted.
+type NodeJoinToken struct {
+	ID         int64
+	TokenHash  string
+	NodeName   string
+	CreatedBy  string
+	ExpiresAt  time.Time
+	UsedAt     *time.Time
+	UsedNodeID *int64
+	RevokedAt  *time.Time
+	CreatedAt  time.Time
+}
+
+// Status derives the lifecycle state ("active", "used", "revoked", or "expired") at now.
+func (t NodeJoinToken) Status(now time.Time) string {
+	if t.UsedAt != nil {
+		return "used"
+	}
+	if t.RevokedAt != nil {
+		return "revoked"
+	}
+	if !now.Before(t.ExpiresAt) {
+		return "expired"
+	}
+	return "active"
 }

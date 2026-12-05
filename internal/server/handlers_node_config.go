@@ -173,7 +173,7 @@ func (s *Server) handlePutNodeConfig(w http.ResponseWriter, r *http.Request, use
 	s.publishNodeConfigUpdateEvents(postCtx, res, req.Apply)
 	var nodeDTO NodeDTO
 	if res.Node != nil {
-		nodeDTO = nodeToDTO(*res.Node)
+		nodeDTO = s.enrichNodeDTO(*res.Node)
 	}
 	writeJSON(w, http.StatusOK, nodeConfigUpdateResponse{
 		CoreType:     res.CoreType,
@@ -346,7 +346,7 @@ func (s *Server) routeNodeConfigReset(w http.ResponseWriter, r *http.Request) {
 	}
 	var nodeDTO NodeDTO
 	if res.Node != nil {
-		nodeDTO = nodeToDTO(*res.Node)
+		nodeDTO = s.enrichNodeDTO(*res.Node)
 	}
 	writeJSON(w, http.StatusOK, nodeConfigUpdateResponse{
 		CoreType:     res.CoreType,

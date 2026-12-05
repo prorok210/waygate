@@ -37,6 +37,7 @@ var (
 // ServerConfig configures the waygate-agent mTLS HTTP/JSON server.
 type ServerConfig struct {
 	ListenAddr    string
+	TunnelOnly    bool
 	Role          string
 	AgentVersion  string
 	TLSConfig     *tls.Config
@@ -58,6 +59,7 @@ type ServerConfig struct {
 // Server serves the /agent/v1/* mTLS HTTPS API for waygated.
 type Server struct {
 	listenAddr    string
+	tunnelOnly    bool
 	role          string
 	agentVersion  string
 	tlsConfig     *tls.Config
@@ -82,14 +84,8 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	if xm, ok := coreMgr.(*XrayManager); ok {
-		if lerr := xm.ConfigureLiveTelemetry(cfg.GRPCClient, cfg.UserSyncer); lerr != nil {
-			return nil, fmt.Errorf("%w: %w", ErrInvalidServerConfig, lerr)
-		}
-	} else if ctrl, ok := coreMgr.(*CoreController); ok && (cfg.GRPCClient != nil || cfg.UserSyncer != nil) {
-		if lerr := ctrl.ConfigureLiveTelemetry(cfg.GRPCClient, cfg.UserSyncer); lerr != nil {
-			return nil, fmt.Errorf("%w: %w", ErrInvalidServerConfig, lerr)
-		}
+	if err := configureCoreLiveTelemetry(coreMgr, cfg); err != nil {
+		return nil, err
 	}
 	prober, err := initServerProber(cfg)
 	if err != nil {
@@ -121,11 +117,17 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		errLog = log.New(io.Discard, "", 0)
 	}
 
+	var tlsCfg *tls.Config
+	if cfg.TLSConfig != nil {
+		tlsCfg = cfg.TLSConfig.Clone()
+	}
+
 	s := &Server{
 		listenAddr:    listenAddr,
+		tunnelOnly:    cfg.TunnelOnly,
 		role:          role,
 		agentVersion:  agentVer,
-		tlsConfig:     cfg.TLSConfig.Clone(),
+		tlsConfig:     tlsCfg,
 		core:          coreMgr,
 		coreInstaller: cfg.CoreInstaller,
 		sysMetrics:    sysMetrics,
@@ -142,16 +144,34 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	return s, nil
 }
 
+func configureCoreLiveTelemetry(coreMgr CoreManager, cfg ServerConfig) error {
+	if xm, ok := coreMgr.(*XrayManager); ok {
+		if err := xm.ConfigureLiveTelemetry(cfg.GRPCClient, cfg.UserSyncer); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidServerConfig, err)
+		}
+		return nil
+	}
+	if ctrl, ok := coreMgr.(*CoreController); ok && (cfg.GRPCClient != nil || cfg.UserSyncer != nil) {
+		if err := ctrl.ConfigureLiveTelemetry(cfg.GRPCClient, cfg.UserSyncer); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidServerConfig, err)
+		}
+	}
+	return nil
+}
+
 func validateServerBasics(cfg ServerConfig) (string, string, CoreManager, error) {
-	if containsControl(cfg.ListenAddr) {
-		return "", "", nil, fmt.Errorf("%w: %w: listen address must not contain control characters", ErrInvalidServerConfig, ErrInvalidListenAddr)
-	}
-	listenAddr := strings.Trim(cfg.ListenAddr, " ")
-	if listenAddr == "" {
-		listenAddr = DefaultListenAddr
-	}
-	if err := ValidateListenAddr(listenAddr); err != nil {
-		return "", "", nil, fmt.Errorf("%w: %w", ErrInvalidServerConfig, err)
+	var listenAddr string
+	if !cfg.TunnelOnly {
+		if containsControl(cfg.ListenAddr) {
+			return "", "", nil, fmt.Errorf("%w: %w: listen address must not contain control characters", ErrInvalidServerConfig, ErrInvalidListenAddr)
+		}
+		listenAddr = strings.Trim(cfg.ListenAddr, " ")
+		if listenAddr == "" {
+			listenAddr = DefaultListenAddr
+		}
+		if err := ValidateListenAddr(listenAddr); err != nil {
+			return "", "", nil, fmt.Errorf("%w: %w", ErrInvalidServerConfig, err)
+		}
 	}
 
 	role := strings.ToLower(strings.TrimSpace(cfg.Role))
@@ -162,8 +182,10 @@ func validateServerBasics(cfg ServerConfig) (string, string, CoreManager, error)
 		return "", "", nil, fmt.Errorf("%w: role must be node, exit, or relay", ErrInvalidServerConfig)
 	}
 
-	if err := validateServerTLSConfig(cfg.TLSConfig); err != nil {
-		return "", "", nil, fmt.Errorf("%w: %w", ErrInvalidServerConfig, err)
+	if !cfg.TunnelOnly {
+		if err := validateServerTLSConfig(cfg.TLSConfig); err != nil {
+			return "", "", nil, fmt.Errorf("%w: %w", ErrInvalidServerConfig, err)
+		}
 	}
 
 	coreMgr := cfg.CoreManager
@@ -199,6 +221,9 @@ func (s *Server) Handler() http.Handler {
 
 // ListenAndServe binds the validated listen address and serves mTLS HTTPS until ctx is canceled.
 func (s *Server) ListenAndServe(ctx context.Context) error {
+	if s.tunnelOnly {
+		return fmt.Errorf("%w: ListenAndServe is disabled in tunnel-only reverse mode", ErrInvalidServerConfig)
+	}
 	if err := ValidateListenAddr(s.listenAddr); err != nil {
 		return err
 	}
@@ -213,6 +238,12 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 // Serve validates the bound listener address, wraps it in TLS 1.3 mTLS, and serves
 // until ctx is canceled or the server fails.
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
+	if s.tunnelOnly || s.tlsConfig == nil {
+		if ln != nil {
+			_ = ln.Close()
+		}
+		return fmt.Errorf("%w: Serve requires mTLS listener configuration", ErrInvalidServerConfig)
+	}
 	if ln == nil {
 		return fmt.Errorf("%w: listener is nil", ErrInvalidServerConfig)
 	}
@@ -222,11 +253,32 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	}
 
 	tlsLn := tls.NewListener(ln, s.tlsConfig.Clone())
-	httpSrv := s.newHTTPServer()
+	return s.serveHTTP(ctx, tlsLn, s.newHTTPServer())
+}
 
+// ServeTunnel serves the /agent/v1/* HTTP/JSON API over an already-authenticated
+// mTLS 1.3 reverse-tunnel listener (e.g. a yamux.Session net.Listener) until ctx
+// is canceled or the tunnel session closes.
+func (s *Server) ServeTunnel(ctx context.Context, ln net.Listener) error {
+	if ln == nil {
+		return fmt.Errorf("%w: tunnel listener is nil", ErrInvalidServerConfig)
+	}
+	httpSrv := &http.Server{
+		Handler:           s.handler,
+		ReadHeaderTimeout: defaultReadHeaderTimeout,
+		ReadTimeout:       defaultReadTimeout,
+		WriteTimeout:      defaultWriteTimeout,
+		IdleTimeout:       defaultIdleTimeout,
+		MaxHeaderBytes:    defaultMaxHeaderBytes,
+		ErrorLog:          s.errorLog,
+	}
+	return s.serveHTTP(ctx, ln, httpSrv)
+}
+
+func (s *Server) serveHTTP(ctx context.Context, ln net.Listener, httpSrv *http.Server) error {
 	serveErrCh := make(chan error, 1)
 	go func() {
-		err := httpSrv.Serve(tlsLn)
+		err := httpSrv.Serve(ln)
 		if errors.Is(err, http.ErrServerClosed) {
 			serveErrCh <- nil
 			return

@@ -5,9 +5,11 @@ export {
   findBlockingChainsForNode,
   getMTLSCertBadgeSpec,
   getNodeAgentStatus,
+  getNodeAttentionMessage,
   getNodeCoreStatus,
   getNodeHealthDisplay,
   isNodeCoreConfigured,
+  isReverseTunnelNode,
   nodeNeedsAttention,
   resolveActiveCoreVersion,
   validateAgentAddr,
@@ -104,6 +106,7 @@ export { useNodeDetail, parseNodeDetailTab } from './hooks/useNodeDetail';
 export type { NodeDetailTab } from './hooks/useNodeDetail';
 export { useNodeCoreInstall } from './hooks/useNodeCoreInstall';
 export { useAddNodeForm } from './hooks/useAddNodeForm';
+export { useReverseJoinToken, formatCountdown } from './hooks/useReverseJoinToken';
 export { useNodeConfigWorkbench } from './hooks/useNodeConfigWorkbench';
 export type { WorkbenchActionAlert, WorkbenchViewTab } from './hooks/useNodeConfigWorkbench';
 
@@ -113,6 +116,10 @@ export { NodeTransportBadges } from './ui/NodeTransportBadges';
 export type { NodeTransportBadgesProps } from './ui/NodeTransportBadges';
 export { AddNodeDrawer } from './ui/AddNodeDrawer';
 export type { AddNodeDrawerProps } from './ui/AddNodeDrawer';
+export { ReverseTunnelJoinSection } from './ui/ReverseTunnelJoinSection';
+export type { ReverseTunnelJoinSectionProps } from './ui/ReverseTunnelJoinSection';
+export { NodeConnectionBadge } from './ui/NodeConnectionBadge';
+export type { NodeConnectionBadgeProps } from './ui/NodeConnectionBadge';
 export { KeyValueMetaEditor } from './ui/KeyValueMetaEditor';
 export type { KeyValueMetaEditorProps } from './ui/KeyValueMetaEditor';
 export { NodeDetailActions, NodeDetailHeader } from './ui/NodeDetailHeader';

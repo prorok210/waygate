@@ -1,5 +1,6 @@
 import { mutationOptions } from '@tanstack/react-query';
 import type {
+  CreateNodeJoinTokenRequest,
   CreateNodeRequest,
   InstallNodeCoreRequest,
   NodeConfigPreviewRequest,
@@ -83,5 +84,13 @@ export const nodesMutations = {
     mutationOptions({
       mutationFn: ({ id, body }: { id: number; body?: NodeConfigResetRequest }) =>
         nodesApi.resetConfig(id, body),
+    }),
+  createJoinToken: () =>
+    mutationOptions({
+      mutationFn: (body?: CreateNodeJoinTokenRequest) => nodesApi.createJoinToken(body),
+    }),
+  revokeJoinToken: () =>
+    mutationOptions({
+      mutationFn: (id: number) => nodesApi.revokeJoinToken(id),
     }),
 };

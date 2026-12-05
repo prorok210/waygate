@@ -88,6 +88,33 @@ export function evaluateFleetNodeStatus(
   const effectiveError = getNodeEffectiveError(node, metric);
   const lastSeen = metric?.last_seen_at ?? node.last_seen_at;
   const xrayUp = metric ? metric.xray_up : true;
+  const isReverse = (node.connection_mode ?? 'direct').trim().toLowerCase() === 'reverse';
+  const tunnelConnected = Boolean(node.tunnel?.connected);
+
+  if (isReverse && !tunnelConnected) {
+    if (lastSeen === null && effectiveError.length === 0) {
+      return {
+        node,
+        metric,
+        coreType,
+        healthState: 'pending',
+        needsAttention: true,
+        isHealthyOnline: false,
+        effectiveError: '',
+        severityRank: 2,
+      };
+    }
+    return {
+      node,
+      metric,
+      coreType,
+      healthState: 'unreachable',
+      needsAttention: true,
+      isHealthyOnline: false,
+      effectiveError,
+      severityRank: 0,
+    };
+  }
 
   if (coreType !== 'none' && !xrayUp) {
     return {
@@ -115,7 +142,7 @@ export function evaluateFleetNodeStatus(
     };
   }
 
-  if (lastSeen === null) {
+  if (lastSeen === null && !(isReverse && tunnelConnected)) {
     return {
       node,
       metric,

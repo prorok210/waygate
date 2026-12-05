@@ -1036,3 +1036,96 @@ func TestSubMirrorURLsAndTrustedProxiesConfig(t *testing.T) {
 		require.ErrorIsf(t, c.Validate(), ErrInvalidConfig, "bad trusted_proxies %v", badCIDRs)
 	}
 }
+
+func TestAgentTunnelConfigValidationAndEnv(t *testing.T) {
+	dir := t.TempDir()
+
+	// Valid JSON with agent_tunnel_listen + agent_tunnel_public_url (tls:// and wss://).
+	for _, tc := range []struct {
+		name      string
+		listen    string
+		publicURL string
+		wantURL   string
+	}{
+		{"tls_fqdn", "0.0.0.0:9443", "tls://tunnel.example.com:9443/", "tls://tunnel.example.com:9443"},
+		{"tls_ip", "198.51.100.10:9443", "tls://198.51.100.10:9443", "tls://198.51.100.10:9443"},
+		{"wss_fqdn_path", "127.0.0.1:9443", "wss://tunnel.example.com/agent/tunnel/", "wss://tunnel.example.com/agent/tunnel"},
+		{"wss_port", "[::1]:9443", "wss://tunnel.example.com:8443/agent/tunnel", "wss://tunnel.example.com:8443/agent/tunnel"},
+		{"listen_without_public_url", "0.0.0.0:9443", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := Default()
+			c.AgentTunnelListen = tc.listen
+			c.AgentTunnelPublicURL = tc.publicURL
+			require.NoError(t, c.Validate())
+			assert.Equal(t, tc.wantURL, c.AgentTunnelPublicURL)
+		})
+	}
+
+	// Env overrides for WAYGATE_AGENT_TUNNEL_LISTEN and WAYGATE_AGENT_TUNNEL_PUBLIC_URL.
+	cfgPath := filepath.Join(dir, "tunnel.json")
+	require.NoError(t, os.WriteFile(cfgPath, []byte(`{
+		"agent_tunnel_listen": "127.0.0.1:9443",
+		"agent_tunnel_public_url": "tls://old.example.com:9443"
+	}`), 0o600))
+	envCfg, err := LoadWithEnv(cfgPath, func(k string) (string, bool) {
+		switch k {
+		case "WAYGATE_AGENT_TUNNEL_LISTEN":
+			return "0.0.0.0:9444", true
+		case "WAYGATE_AGENT_TUNNEL_PUBLIC_URL":
+			return "wss://new.example.com/agent/tunnel", true
+		default:
+			return "", false
+		}
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "0.0.0.0:9444", envCfg.AgentTunnelListen)
+	assert.Equal(t, "wss://new.example.com/agent/tunnel", envCfg.AgentTunnelPublicURL)
+	assert.Contains(t, envCfg.String(), `AgentTunnelListen:"0.0.0.0:9444"`)
+
+	// Listener collisions with admin_listen and sub_listen fail closed.
+	for _, collide := range []struct {
+		admin  string
+		sub    string
+		tunnel string
+	}{
+		{"127.0.0.1:8090", "127.0.0.1:8091", "127.0.0.1:8090"},
+		{"127.0.0.1:8090", "127.0.0.1:8091", "0.0.0.0:8090"},
+		{"127.0.0.1:8090", "127.0.0.1:8091", "127.0.0.1:8091"},
+		{"127.0.0.1:8090", "127.0.0.1:8091", ":8091"},
+	} {
+		c := Default()
+		c.AdminListen = collide.admin
+		c.SubListen = collide.sub
+		c.AgentTunnelListen = collide.tunnel
+		require.ErrorIsf(t, c.Validate(), ErrInvalidListenAddr, "collision (%s, %s, %s)", collide.admin, collide.sub, collide.tunnel)
+	}
+
+	// Malformed agent_tunnel_listen fails closed.
+	for _, badListen := range []string{"example.com:9443", "169.254.169.254:9443", "127.0.0.1:0"} {
+		c := Default()
+		c.AgentTunnelListen = badListen
+		require.ErrorIsf(t, c.Validate(), ErrInvalidListenAddr, "bad AgentTunnelListen=%q", badListen)
+	}
+
+	// Invalid agent_tunnel_public_url values fail closed.
+	for _, badURL := range []string{
+		"http://tunnel.example.com:9443",
+		"https://tunnel.example.com:9443",
+		"ws://tunnel.example.com/agent/tunnel",
+		"tls://tunnel.example.com",
+		"tls://tunnel.example.com:9443/extra",
+		"tls://user:pass@tunnel.example.com:9443",
+		"wss://tunnel.example.com/agent/tunnel?token=secret",
+		"wss://tunnel.example.com/agent/../secret",
+		"tls://0.0.0.0:9443",
+		"tls://169.254.169.254:9443",
+		"tls://localhost:9443",
+		" tls://tunnel.example.com:9443",
+	} {
+		c := Default()
+		c.AgentTunnelListen = "0.0.0.0:9443"
+		c.AgentTunnelPublicURL = badURL
+		require.ErrorIsf(t, c.Validate(), ErrInvalidConfig, "bad AgentTunnelPublicURL=%q", badURL)
+	}
+}

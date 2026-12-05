@@ -41,6 +41,7 @@ func detachedTimeoutContext(ctx context.Context, timeout time.Duration) (context
 
 type createNodeRequest struct {
 	Name              string            `json:"name"`
+	ConnectionMode    string            `json:"connection_mode"`
 	AgentAddr         string            `json:"agent_addr"`
 	CoreType          string            `json:"core_type"`
 	CoreConfig        *json.RawMessage  `json:"core_config"`
@@ -73,6 +74,7 @@ type createNodeRequest struct {
 
 type patchNodeRequest struct {
 	Name              *string           `json:"name"`
+	ConnectionMode    *string           `json:"connection_mode"`
 	AgentAddr         *string           `json:"agent_addr"`
 	CoreType          *string           `json:"core_type"`
 	CoreConfig        *json.RawMessage  `json:"core_config"`
@@ -169,7 +171,7 @@ func (s *Server) handleListNodes(w http.ResponseWriter, r *http.Request) {
 		if enabledFilter != nil && !*enabledFilter && n.Enabled {
 			continue
 		}
-		items = append(items, nodeToDTO(n))
+		items = append(items, s.enrichNodeDTO(n))
 	}
 	writeList(w, items)
 }
@@ -235,8 +237,13 @@ func buildNodeFromCreateRequest(req createNodeRequest) (*store.Node, error) {
 	if hasStrictControlChars(req.AgentAddr) {
 		return nil, errors.New("agent_addr contains control characters")
 	}
+	connMode := defaultTrimmedString(strings.ToLower(strings.TrimSpace(req.ConnectionMode)), store.NodeConnectionModeDirect)
+	if connMode != store.NodeConnectionModeDirect && connMode != store.NodeConnectionModeReverse {
+		return nil, errors.New("connection_mode must be 'direct' or 'reverse'")
+	}
 	n := &store.Node{
 		Name:                strings.TrimSpace(req.Name),
+		ConnectionMode:      connMode,
 		AgentAddr:           strings.TrimSpace(req.AgentAddr),
 		CoreType:            coreType,
 		CoreConfigJSON:      coreConfigJSON,
@@ -372,7 +379,7 @@ func (s *Server) handleCreateNode(w http.ResponseWriter, r *http.Request, ac *au
 	defer cancelAudit()
 	_ = s.auth.Audit().Record(auditCtx, ac.Admin.Username, "node.create", "node", strconv.FormatInt(node.ID, 10), nodeAuditMeta(node))
 	s.publishNodeStatusFromModel("created", *node, false, "")
-	writeJSON(w, http.StatusCreated, nodeToDTO(*node))
+	writeJSON(w, http.StatusCreated, s.enrichNodeDTO(*node))
 }
 
 func (s *Server) routeNodesRealityKeygen(w http.ResponseWriter, r *http.Request) {
@@ -435,6 +442,9 @@ func applyPatchNodeFields(node *store.Node, req patchNodeRequest) error {
 	if req.AgentAddr != nil && hasStrictControlChars(*req.AgentAddr) {
 		return errors.New("agent_addr contains control characters")
 	}
+	if err := applyPatchNodeConnectionMode(node, req.ConnectionMode); err != nil {
+		return err
+	}
 	applyTrimmedString(&node.Name, req.Name)
 	applyTrimmedString(&node.AgentAddr, req.AgentAddr)
 	applyTrimmedString(&node.PublicIPv4, req.PublicIPv4)
@@ -460,6 +470,21 @@ func applyPatchNodeFields(node *store.Node, req patchNodeRequest) error {
 	}
 	legacyMask := legacyNodeMaskFromPatch(req)
 	return syncNodeCoreAndLegacy(core.DefaultRegistry(), node, req.CoreConfig != nil, legacyMask)
+}
+
+func applyPatchNodeConnectionMode(node *store.Node, raw *string) error {
+	if raw == nil {
+		return nil
+	}
+	mode := strings.ToLower(strings.TrimSpace(*raw))
+	if mode != store.NodeConnectionModeDirect && mode != store.NodeConnectionModeReverse {
+		return errors.New("connection_mode must be 'direct' or 'reverse'")
+	}
+	if mode == store.NodeConnectionModeReverse && strings.TrimSpace(node.AgentID) == "" {
+		return errors.New("cannot switch node without enrolled agent_id to reverse mode; enroll via join token")
+	}
+	node.ConnectionMode = mode
+	return nil
 }
 
 func applyPatchNodeCoreFields(node *store.Node, req patchNodeRequest) error {
@@ -562,7 +587,10 @@ func (s *Server) resolvePatchRealityKey(w http.ResponseWriter, node *store.Node,
 	return "", true
 }
 
-func (s *Server) notifyNodePostUpdate(prevAgentAddr, prevIPv4, prevIPv6 string, node *store.Node) {
+func (s *Server) notifyNodePostUpdate(prevConnMode, prevAgentAddr, prevIPv4, prevIPv6 string, node *store.Node) {
+	if prevConnMode == store.NodeConnectionModeReverse && node.ConnectionMode != store.NodeConnectionModeReverse && s.tunnelStatus != nil {
+		s.tunnelStatus.CloseNodeTunnel(node.ID)
+	}
 	if prevAgentAddr != node.AgentAddr {
 		s.maybeEvictNodeClient(prevAgentAddr)
 	}
@@ -630,7 +658,7 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *aut
 		writeStoreError(w, err, "node not found", "node with this name already exists")
 		return
 	}
-	s.notifyNodePostUpdate(prevAgentAddr, prevIPv4, prevIPv6, node)
+	s.notifyNodePostUpdate(prevNode.ConnectionMode, prevAgentAddr, prevIPv4, prevIPv6, node)
 
 	auditMeta := nodeAuditMeta(node)
 	synced, syncErr := s.maybeSyncNodeAfterPatch(w, r, prevNode, node, auditMeta)
@@ -648,7 +676,7 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *aut
 	} else {
 		s.publishPatchedNodeStatus(postCtx, *node)
 	}
-	writeJSON(w, http.StatusOK, nodeToDTO(*node))
+	writeJSON(w, http.StatusOK, s.enrichNodeDTO(*node))
 }
 
 func (s *Server) coordinatePatchCoreSwitch(w http.ResponseWriter, r *http.Request, prevNode store.Node, node *store.Node, explicitConfigMode bool) bool {
@@ -1074,6 +1102,9 @@ func (s *Server) handleDeleteNode(w http.ResponseWriter, r *http.Request, ac *au
 		return
 	}
 	s.maybeEvictNodeClient(existing.AgentAddr)
+	if s.tunnelStatus != nil {
+		s.tunnelStatus.CloseNodeTunnel(existing.ID)
+	}
 	s.maybeResetMonitorTarget(existing.ID, existing.PublicIPv4)
 	s.maybeResetMonitorTarget(existing.ID, existing.PublicIPv6)
 	auditCtx, cancelAudit := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
@@ -1795,11 +1826,9 @@ func (s *Server) validateNodeBasics(n *store.Node) error {
 	if _, err := validateSafeName(n.Name, 128, "name"); err != nil {
 		return err
 	}
-	canonAddr, err := validateAgentAddr(n.AgentAddr)
-	if err != nil {
+	if err := validateNodeConnectionModeAndAddr(n); err != nil {
 		return err
 	}
-	n.AgentAddr = canonAddr
 
 	drv, err := s.validateNodeCoreAndMode(n)
 	if err != nil {
@@ -1825,6 +1854,26 @@ func (s *Server) validateNodeBasics(n *store.Node) error {
 			CoreConfigJSON: n.CoreConfigJSON,
 			ConfigMode:     n.ConfigMode,
 		})
+	}
+	return nil
+}
+
+func validateNodeConnectionModeAndAddr(n *store.Node) error {
+	if n.ConnectionMode == "" {
+		n.ConnectionMode = store.NodeConnectionModeDirect
+	}
+	if n.ConnectionMode != store.NodeConnectionModeDirect && n.ConnectionMode != store.NodeConnectionModeReverse {
+		return errors.New("connection_mode must be 'direct' or 'reverse'")
+	}
+	if n.ConnectionMode == store.NodeConnectionModeReverse && strings.TrimSpace(n.AgentID) == "" {
+		return errors.New("reverse-tunnel nodes must be enrolled via join token")
+	}
+	if n.ConnectionMode == store.NodeConnectionModeDirect || strings.TrimSpace(n.AgentAddr) != "" {
+		canonAddr, err := validateAgentAddr(n.AgentAddr)
+		if err != nil {
+			return err
+		}
+		n.AgentAddr = canonAddr
 	}
 	return nil
 }

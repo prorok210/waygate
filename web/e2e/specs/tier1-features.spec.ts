@@ -1147,7 +1147,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S07.2 guided IngressConfigForm builds vmess and trojan raw configs', async ({
+    test('S07.2 guided IngressConfigForm builds vmess and trojan raw configs via mode switcher', async ({
       page,
       api,
       harness,
@@ -1158,7 +1158,11 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.goto(`${harness.baseURL}/gateways`);
       await page.getByRole('button', { name: 'Add Gateway' }).first().click();
 
-      const protoGroup = page.getByRole('radiogroup', { name: 'Ingress protocol' });
+      const dialog = page.getByRole('dialog');
+      await expect(dialog.getByRole('radio', { name: 'From URI' })).toHaveAttribute('aria-checked', 'true');
+      await dialog.getByRole('radio', { name: 'Manual Config' }).click();
+
+      const protoGroup = dialog.getByRole('radiogroup', { name: 'Ingress protocol' });
       await protoGroup.getByRole('radio', { name: /vmess/i }).click();
       await expect(page.locator('#ing-host')).toHaveValue('');
       await expect(page.locator('#ing-port')).toHaveValue('');
@@ -1175,6 +1179,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(page.locator('table').getByText(gwVmess)).toBeVisible();
 
       await page.getByRole('button', { name: 'Add Gateway' }).first().click();
+      await dialog.getByRole('radio', { name: 'Manual Config' }).click();
       await protoGroup.getByRole('radio', { name: /trojan/i }).click();
       await expect(page.locator('#ing-port')).toHaveValue('');
       await page.locator('#ing-host').fill(RFC_GATEWAY_IPS.secondary);
@@ -1289,6 +1294,58 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await row.getByRole('button', { name: 'Delete', exact: true }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Delete Gateway' }).click();
       await expect(page.locator('table').getByText(gw.name)).toHaveCount(0);
+      assertNoErrors();
+    });
+
+    test('S07.7 pre-save Probe inside GatewayFormDrawer tests unsaved config without persisting and syncs URI <-> Manual modes', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      await apiSeed.createNode(api, harness.agentAddr);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/gateways`);
+      await page.getByRole('button', { name: 'Add Gateway' }).first().click();
+
+      const dialog = page.getByRole('dialog');
+      const gwName = uniqueSuffix('presave-probe');
+      await dialog.locator('#gw-name').fill(gwName);
+      await dialog.locator('#gw-raw-config').fill(`socks5://${RFC_GATEWAY_IPS.primary}:1080`);
+
+      // Probe directly from Create modal before saving
+      await dialog.getByRole('button', { name: 'Probe', exact: true }).click();
+      const probeResult = dialog.getByTestId('gateway-probe-result');
+      await expect(probeResult).toBeVisible();
+      await expect(probeResult).toContainText('Probe Succeeded');
+      await expect(probeResult).toContainText('203.0.113.77');
+
+      // Nothing persisted yet in the gateways table
+      await expect(page.locator('table').getByText(gwName)).toHaveCount(0);
+
+      // Switch to Manual Config -> host/port are synced from URI; edit port and switch back -> URI updated
+      await dialog.getByRole('radio', { name: 'Manual Config' }).click();
+      await expect(dialog.locator('#ing-host')).toHaveValue(RFC_GATEWAY_IPS.primary);
+      await expect(dialog.locator('#ing-port')).toHaveValue('1080');
+      await dialog.locator('#ing-port').fill('1088');
+      await dialog.getByRole('radio', { name: 'From URI' }).click();
+      await expect(dialog.locator('#gw-raw-config')).toHaveValue(`socks5://${RFC_GATEWAY_IPS.primary}:1088`);
+
+      // Save and verify persisted gateway
+      await dialog.getByRole('button', { name: 'Create Gateway' }).click();
+      await expect(page.locator('table').getByText(gwName)).toBeVisible();
+      await expect(page.locator('tr', { hasText: gwName })).toContainText(':1088');
+
+      // Edit mode: Probe without entering replacement config tests saved gateway
+      await page
+        .locator('tr', { hasText: gwName })
+        .getByRole('button', { name: 'Edit', exact: true })
+        .click();
+      const editDialog = page.getByRole('dialog');
+      await editDialog.getByRole('button', { name: 'Probe', exact: true }).click();
+      await expect(editDialog.getByTestId('gateway-probe-result')).toContainText('203.0.113.77');
+      await editDialog.getByRole('button', { name: 'Cancel' }).click();
       assertNoErrors();
     });
   });

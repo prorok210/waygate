@@ -1,0 +1,493 @@
+package tunnel
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/binary"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"sync/atomic"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/hashicorp/yamux"
+
+	"github.com/prorok210/waygate/internal/pki"
+)
+
+var errIntentionalReconnect = errors.New("tunnel: intentional reconnect")
+
+const (
+	defaultInitialBackoff = 1 * time.Second
+	defaultMaxBackoff     = 30 * time.Second
+	defaultStableSession  = 30 * time.Second
+)
+
+// ClientTLSProvider returns a fresh strict TLS 1.3 mTLS client config for connecting
+// to waygated (satisfied by *pki.ClientTLSReloader or a static wrapper).
+type ClientTLSProvider func(serverName string) (*tls.Config, error)
+
+// ClientConfig configures the agent-side outbound reverse-tunnel connector.
+type ClientConfig struct {
+	ServerAddr        string
+	TLSProvider       ClientTLSProvider
+	OuterRootCAs      *x509.CertPool
+	KeepAliveInterval time.Duration
+	HandshakeTimeout  time.Duration
+	MaxStreams        int
+	InitialBackoff    time.Duration
+	MaxBackoff        time.Duration
+	StableSession     time.Duration
+	Logger            *slog.Logger
+	OnConnected       func(transport string)
+	OnDisconnected    func(err error)
+}
+
+// Client maintains a persistent outbound mTLS (or WSS+inner-mTLS) yamux reverse tunnel
+// from waygate-agent to waygated with exponential backoff + jitter reconnection.
+type Client struct {
+	endpoint          ServerEndpoint
+	tlsProvider       ClientTLSProvider
+	outerRootCAs      *x509.CertPool
+	keepAliveInterval time.Duration
+	handshakeTimeout  time.Duration
+	maxStreams        int
+	initialBackoff    time.Duration
+	maxBackoff        time.Duration
+	stableSession     time.Duration
+	logger            *slog.Logger
+	onConnected       func(transport string)
+	onDisconnected    func(err error)
+	reconnectCh       chan struct{}
+}
+
+// NewClient validates cfg fail-closed and constructs a reverse-tunnel Client.
+func NewClient(cfg ClientConfig) (*Client, error) {
+	ep, err := ParseServerEndpoint(cfg.ServerAddr)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.TLSProvider == nil {
+		return nil, fmt.Errorf("%w: TLS provider is required", ErrInvalidConfig)
+	}
+	hsTimeout := cfg.HandshakeTimeout
+	if hsTimeout <= 0 {
+		hsTimeout = DefaultHandshakeTimeout
+	}
+	maxStreams := cfg.MaxStreams
+	if maxStreams <= 0 {
+		maxStreams = DefaultMaxConcurrentStreams
+	}
+	initBackoff := cfg.InitialBackoff
+	if initBackoff <= 0 {
+		initBackoff = defaultInitialBackoff
+	}
+	maxBackoff := cfg.MaxBackoff
+	if maxBackoff <= 0 {
+		maxBackoff = defaultMaxBackoff
+	}
+	if maxBackoff < initBackoff {
+		maxBackoff = initBackoff
+	}
+	stable := cfg.StableSession
+	if stable <= 0 {
+		stable = defaultStableSession
+	}
+	logger := cfg.Logger
+	if logger == nil {
+		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+
+	return &Client{
+		endpoint:          ep,
+		tlsProvider:       cfg.TLSProvider,
+		outerRootCAs:      cfg.OuterRootCAs,
+		keepAliveInterval: cfg.KeepAliveInterval,
+		handshakeTimeout:  hsTimeout,
+		maxStreams:        maxStreams,
+		initialBackoff:    initBackoff,
+		maxBackoff:        maxBackoff,
+		stableSession:     stable,
+		logger:            logger,
+		onConnected:       cfg.OnConnected,
+		onDisconnected:    cfg.OnDisconnected,
+		reconnectCh:       make(chan struct{}, 1),
+	}, nil
+}
+
+// TriggerReconnect signals the active tunnel session to recycle cleanly (e.g. after SIGHUP PKI reload).
+func (c *Client) TriggerReconnect() {
+	if c == nil {
+		return
+	}
+	select {
+	case c.reconnectCh <- struct{}{}:
+	default:
+	}
+}
+
+// Run maintains the reverse tunnel until ctx is canceled. For each connected session it
+// invokes serveFn(sessionCtx, listener), where listener is a stream-bounded yamux net.Listener.
+// Disconnects never interrupt the caller's running proxy core; Run reconnects with backoff + jitter.
+func (c *Client) Run(ctx context.Context, serveFn func(ctx context.Context, ln net.Listener) error) error {
+	if serveFn == nil {
+		return fmt.Errorf("%w: serve function is required", ErrInvalidConfig)
+	}
+	backoff := c.initialBackoff
+
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		default:
+		}
+
+		started := time.Now()
+		err := c.runOnce(ctx, serveFn)
+		select {
+		case <-ctx.Done():
+			return nil
+		default:
+		}
+		if errors.Is(err, errIntentionalReconnect) {
+			backoff = c.initialBackoff
+			c.logger.Info("reverse tunnel recycling immediately on reload", "server", c.endpoint.DialAddr)
+			continue
+		}
+		if c.onDisconnected != nil {
+			c.onDisconnected(err)
+		}
+
+		if time.Since(started) >= c.stableSession {
+			backoff = c.initialBackoff
+		}
+
+		wait := jitteredBackoff(backoff)
+		c.logger.Warn("reverse tunnel disconnected; scheduling reconnect",
+			"server", c.endpoint.DialAddr,
+			"backoff", wait.Round(time.Millisecond).String(),
+			"error", errString(err),
+		)
+
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil
+		case <-c.reconnectCh:
+			timer.Stop()
+			backoff = c.initialBackoff
+		case <-timer.C:
+			backoff = min(backoff*2, c.maxBackoff)
+		}
+	}
+}
+
+func (c *Client) runOnce(ctx context.Context, serveFn func(ctx context.Context, ln net.Listener) error) error {
+	sessCtx, cancelSess := context.WithCancel(ctx)
+	defer cancelSess()
+
+	yamuxSess, transport, cleanup, err := c.dialSession(sessCtx)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	defer func() { _ = yamuxSess.Close() }()
+
+	if c.onConnected != nil {
+		c.onConnected(transport)
+	}
+	c.logger.Info("reverse tunnel connected", "server", c.endpoint.DialAddr, "transport", transport)
+
+	// Watch for SIGHUP-triggered reconnects or underlying yamux closure.
+	var triggered atomic.Bool
+	go func() {
+		select {
+		case <-sessCtx.Done():
+		case <-yamuxSess.CloseChan():
+			cancelSess()
+		case <-c.reconnectCh:
+			triggered.Store(true)
+			cancelSess()
+		}
+	}()
+
+	ln := NewBoundedListener(yamuxSess, c.maxStreams)
+	err = serveFn(sessCtx, ln)
+	if triggered.Load() && ctx.Err() == nil {
+		return errIntentionalReconnect
+	}
+	return err
+}
+
+func (c *Client) dialSession(ctx context.Context) (*yamux.Session, string, func(), error) {
+	if c.endpoint.Scheme == "wss" {
+		return c.dialWSSSession(ctx)
+	}
+	return c.dialMTLSSession(ctx)
+}
+
+func (c *Client) dialMTLSSession(ctx context.Context) (*yamux.Session, string, func(), error) {
+	tlsCfg, err := c.tlsProvider(c.endpoint.ServerName)
+	if err != nil {
+		return nil, "", nil, fmt.Errorf("tunnel: load mTLS config: %w", err)
+	}
+	if tlsCfg == nil || tlsCfg.RootCAs == nil {
+		return nil, "", nil, fmt.Errorf("%w: internal CA roots are required for mTLS dial", ErrInvalidConfig)
+	}
+	cloned := buildDirectTunnelTLSConfig(tlsCfg, c.endpoint.ServerName)
+
+	dialCtx, cancel := context.WithTimeout(ctx, c.handshakeTimeout)
+	defer cancel()
+
+	dialer := &tls.Dialer{
+		NetDialer: &net.Dialer{
+			Timeout:   c.handshakeTimeout,
+			KeepAlive: 30 * time.Second,
+		},
+		Config: cloned,
+	}
+	conn, err := dialer.DialContext(dialCtx, "tcp", c.endpoint.DialAddr)
+	if err != nil {
+		return nil, "", nil, fmt.Errorf("tunnel: mTLS dial %s: %w", c.endpoint.DialAddr, err)
+	}
+
+	sess, err := yamux.Server(conn, NewYamuxConfig(c.keepAliveInterval))
+	if err != nil {
+		_ = conn.Close()
+		return nil, "", nil, fmt.Errorf("tunnel: start yamux server: %w", err)
+	}
+	return sess, TransportMTLS, func() { _ = conn.Close() }, nil
+}
+
+func buildDirectTunnelTLSConfig(base *tls.Config, serverName string) *tls.Config {
+	cloned := base.Clone()
+	roots := cloned.RootCAs
+	origVerify := cloned.VerifyConnection
+	cloned.MinVersion = tls.VersionTLS13
+	cloned.ServerName = serverName
+	cloned.SessionTicketsDisabled = true
+	cloned.NextProtos = []string{ALPNTunnel}
+	//nolint:gosec // G402: VerifyConnection enforces full X.509 verification against internal CA with SAN/DefaultTunnelServerCN check.
+	cloned.InsecureSkipVerify = true
+	cloned.VerifyConnection = func(cs tls.ConnectionState) error {
+		if err := verifyDirectTunnelServerChain(cs, roots, serverName); err != nil {
+			return err
+		}
+		if origVerify != nil {
+			return origVerify(cs)
+		}
+		return nil
+	}
+	return cloned
+}
+
+func verifyDirectTunnelServerChain(cs tls.ConnectionState, roots *x509.CertPool, serverName string) error {
+	if cs.Version < tls.VersionTLS13 {
+		return fmt.Errorf("%w: TLS version below 1.3", pki.ErrUnauthorizedPeer)
+	}
+	if roots == nil || len(cs.PeerCertificates) == 0 {
+		return fmt.Errorf("%w: missing server certificate or internal CA roots", pki.ErrUnauthorizedPeer)
+	}
+	leaf := cs.PeerCertificates[0]
+	inter := x509.NewCertPool()
+	for _, c := range cs.PeerCertificates[1:] {
+		inter.AddCert(c)
+	}
+	if !verifyInternalTunnelServerLeaf(leaf, inter, roots, serverName, time.Now().UTC()) {
+		return fmt.Errorf("%w: server certificate failed internal CA tunnel verification", pki.ErrUnauthorizedPeer)
+	}
+	return nil
+}
+
+func verifyInternalTunnelServerLeaf(leaf *x509.Certificate, inter, roots *x509.CertPool, serverName string, now time.Time) bool {
+	if roots == nil || leaf == nil {
+		return false
+	}
+	if serverName != "" {
+		if _, err := leaf.Verify(x509.VerifyOptions{
+			Roots:         roots,
+			Intermediates: inter,
+			DNSName:       serverName,
+			CurrentTime:   now,
+			KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		}); err == nil {
+			return true
+		}
+	}
+	_, err := leaf.Verify(x509.VerifyOptions{
+		Roots:         roots,
+		Intermediates: inter,
+		DNSName:       pki.DefaultTunnelServerCN,
+		CurrentTime:   now,
+		KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	})
+	return err == nil
+}
+
+func (c *Client) dialWSSSession(ctx context.Context) (*yamux.Session, string, func(), error) {
+	// Inner mTLS config verifies waygated's internal tunnel certificate strictly against internal CA.
+	innerTLS, err := c.tlsProvider(pki.DefaultTunnelServerCN)
+	if err != nil {
+		return nil, "", nil, fmt.Errorf("tunnel: load inner mTLS config: %w", err)
+	}
+	innerClone := innerTLS.Clone()
+	innerClone.MinVersion = tls.VersionTLS13
+	innerClone.InsecureSkipVerify = false
+
+	// Outer TLS verifies either system WebPKI (behind nginx/CDN) or internal CA (direct WSS).
+	outerTLS := buildOuterWSSTLSConfig(c.endpoint.ServerName, innerClone.RootCAs, c.outerRootCAs)
+	outerTransport := &http.Transport{
+		TLSClientConfig:     outerTLS,
+		TLSHandshakeTimeout: c.handshakeTimeout,
+		DialContext: (&net.Dialer{
+			Timeout:   c.handshakeTimeout,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+	}
+	outerClient := &http.Client{Transport: outerTransport}
+
+	wsURL := c.endpoint.WSURL
+	if wsURL == "" {
+		wsURL = "wss://" + c.endpoint.DialAddr + c.endpoint.WSPath
+	}
+	dialCtx, cancelDial := context.WithTimeout(ctx, c.handshakeTimeout)
+	defer cancelDial()
+
+	//nolint:bodyclose // websocket.Dial closes the HTTP upgrade response body internally on completion.
+	wsConn, _, err := websocket.Dial(dialCtx, wsURL, &websocket.DialOptions{
+		HTTPClient:      outerClient,
+		CompressionMode: websocket.CompressionDisabled,
+	})
+	if err != nil {
+		outerTransport.CloseIdleConnections()
+		return nil, "", nil, fmt.Errorf("tunnel: wss dial %s: %w", c.endpoint.DialAddr, err)
+	}
+	wsConn.SetReadLimit(-1)
+
+	wsNetConn := websocket.NetConn(ctx, wsConn, websocket.MessageBinary)
+	tlsConn := tls.Client(wsNetConn, innerClone)
+
+	hsCtx, hsCancel := context.WithTimeout(ctx, c.handshakeTimeout)
+	err = tlsConn.HandshakeContext(hsCtx)
+	hsCancel()
+	if err != nil {
+		_ = tlsConn.Close()
+		outerTransport.CloseIdleConnections()
+		return nil, "", nil, fmt.Errorf("tunnel: wss inner mTLS handshake: %w", err)
+	}
+
+	sess, err := yamux.Server(tlsConn, NewYamuxConfig(c.keepAliveInterval))
+	if err != nil {
+		_ = tlsConn.Close()
+		outerTransport.CloseIdleConnections()
+		return nil, "", nil, fmt.Errorf("tunnel: start yamux over wss: %w", err)
+	}
+
+	cleanup := func() {
+		_ = tlsConn.Close()
+		outerTransport.CloseIdleConnections()
+	}
+	return sess, TransportWSS, cleanup, nil
+}
+
+func buildOuterWSSTLSConfig(serverName string, internalRoots, outerRoots *x509.CertPool) *tls.Config {
+	// Combine system (or configured) root pool (for L7 proxy / Let's Encrypt) with internal CA fallback
+	// via VerifyConnection, keeping strict TLS 1.3 and disabling session ticket bypasses.
+	return &tls.Config{
+		MinVersion:             tls.VersionTLS13,
+		ServerName:             serverName,
+		SessionTicketsDisabled: true,
+		//nolint:gosec // G402: VerifyConnection enforces full X.509 verification against internal CA or system root CAs.
+		InsecureSkipVerify: true,
+		VerifyConnection: func(cs tls.ConnectionState) error {
+			rawCerts := make([][]byte, len(cs.PeerCertificates))
+			for i, c := range cs.PeerCertificates {
+				rawCerts[i] = c.Raw
+			}
+			return verifyCertChainWithInternalOrSystem(rawCerts, serverName, internalRoots, outerRoots)
+		},
+	}
+}
+
+func verifyCertChainWithInternalOrSystem(rawCerts [][]byte, serverName string, internalRoots, outerRoots *x509.CertPool) error {
+	if len(rawCerts) == 0 {
+		return errors.New("server presented no certificates")
+	}
+	certs := make([]*x509.Certificate, 0, len(rawCerts))
+	for _, raw := range rawCerts {
+		c, err := x509.ParseCertificate(raw)
+		if err != nil {
+			return fmt.Errorf("malformed server certificate: %w", err)
+		}
+		certs = append(certs, c)
+	}
+	leaf := certs[0]
+	inter := x509.NewCertPool()
+	for _, c := range certs[1:] {
+		inter.AddCert(c)
+	}
+	now := time.Now().UTC()
+	if verifyInternalTunnelServerLeaf(leaf, inter, internalRoots, serverName, now) {
+		return nil
+	}
+	if serverName == "" {
+		return errors.New("server certificate failed verification: missing server name")
+	}
+	fallbackRoots := outerRoots
+	if fallbackRoots == nil {
+		var err error
+		fallbackRoots, err = x509.SystemCertPool()
+		if err != nil || fallbackRoots == nil {
+			return errors.New("server certificate failed internal CA verification")
+		}
+	}
+	if _, err := leaf.Verify(x509.VerifyOptions{
+		Roots:         fallbackRoots,
+		Intermediates: inter,
+		DNSName:       serverName,
+		CurrentTime:   now,
+		KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}); err != nil {
+		return fmt.Errorf("server certificate failed verification: %w", err)
+	}
+	return nil
+}
+
+// jitteredBackoff applies +/- 25% uniform jitter using crypto/rand so reconnecting
+// fleets do not thundering-herd waygated after a restart.
+func jitteredBackoff(base time.Duration) time.Duration {
+	if base <= 0 {
+		return defaultInitialBackoff
+	}
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return base
+	}
+	// Map uint64 to [0.75, 1.25].
+	unit := float64(binary.BigEndian.Uint64(b[:])>>11) / float64(1<<53)
+	factor := 0.75 + 0.5*unit
+	return time.Duration(float64(base) * factor)
+}
+
+func parseNextCertBlock(data []byte) ([]byte, []byte) {
+	block, rest := pem.Decode(data)
+	if block == nil || block.Type != "CERTIFICATE" {
+		return nil, nil
+	}
+	return block.Bytes, rest
+}
+
+func errString(err error) string {
+	if err == nil {
+		return "session closed"
+	}
+	return err.Error()
+}

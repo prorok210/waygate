@@ -311,7 +311,14 @@ export function filterCatalogNodes(
 ): NodeDTO[] {
   const q = filterText.trim().toLowerCase();
   return nodes.filter((node) => {
-    if (quickFilter === 'online' && (!node.enabled || (node.last_error ?? '').trim().length > 0)) {
+    if (
+      quickFilter === 'online' &&
+      (!node.enabled ||
+        (node.last_error ?? '').trim().length > 0 ||
+        ((node.connection_mode ?? 'direct').trim().toLowerCase() === 'reverse' &&
+          !node.tunnel?.connected &&
+          node.last_seen_at !== null))
+    ) {
       return false;
     }
     if (quickFilter === 'wg0' && !(node.wg_ip ?? '').trim()) {

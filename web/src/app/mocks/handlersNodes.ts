@@ -1,5 +1,10 @@
 import { HttpResponse, http } from 'msw';
-import type { CreateNodeRequest, NodeConfigUpdateRequest, NodeDTO } from '@/api/types';
+import type {
+  CreateNodeJoinTokenRequest,
+  CreateNodeRequest,
+  NodeConfigUpdateRequest,
+  NodeDTO,
+} from '@/api/types';
 import { MOCK_CORES } from './fixtures';
 import { buildMockNodeConfig, buildMockNodeDetail, buildMockNodeHostInfo } from './fixturesNodeDetail';
 import { mockNotFound as notFound, parseMockId as parseId } from './handlerUtils';
@@ -13,8 +18,46 @@ import {
   updateMockNodeConfig,
 } from './nodeStore';
 
+const MOCK_CA_SHA256 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+const MOCK_TUNNEL_URL = 'tls://tunnel.example.com:9443';
+let mockJoinTokenNextId = 100;
+
 export const nodeHandlers = [
   http.get('/api/v1/cores', () => HttpResponse.json({ items: MOCK_CORES })),
+  http.get('/api/v1/node-join-tokens', () =>
+    HttpResponse.json({
+      items: [],
+      total: 0,
+      tunnel_enabled: true,
+      server_url: MOCK_TUNNEL_URL,
+      ca_sha256: MOCK_CA_SHA256,
+    }),
+  ),
+  http.post('/api/v1/node-join-tokens', async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as Partial<CreateNodeJoinTokenRequest>;
+    const id = mockJoinTokenNextId++;
+    const ttlMin = typeof body.ttl_minutes === 'number' && body.ttl_minutes > 0 ? body.ttl_minutes : 15;
+    const nodeName = (body.node_name ?? '').trim();
+    const now = new Date();
+    const expires = new Date(now.getTime() + ttlMin * 60_000);
+    const token = `wgj_mocktoken_${id}_example`;
+    const nameArg = nodeName ? ` --name ${nodeName}` : '';
+    return HttpResponse.json(
+      {
+        id,
+        token,
+        node_name: nodeName,
+        server_url: MOCK_TUNNEL_URL,
+        ca_sha256: MOCK_CA_SHA256,
+        join_command: `waygate-agent join --server ${MOCK_TUNNEL_URL} --token ${token} --ca-sha256 ${MOCK_CA_SHA256}${nameArg}`,
+        tunnel_enabled: true,
+        expires_at: expires.toISOString(),
+        created_at: now.toISOString(),
+      },
+      { status: 201 },
+    );
+  }),
+  http.delete('/api/v1/node-join-tokens/:id', () => HttpResponse.json({ ok: true })),
   http.get('/api/v1/nodes', ({ request }) => {
     const enabledParam = new URL(request.url).searchParams.get('enabled');
     const enabledFilter = enabledParam === 'true' ? true : enabledParam === 'false' ? false : undefined;

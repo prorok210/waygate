@@ -12,9 +12,12 @@ import type {
   AgentProbeResponse,
   CoreInstallStatusDTO,
   CoreSpecListResponse,
+  CreateNodeJoinTokenRequest,
+  CreateNodeJoinTokenResponse,
   CreateNodeRequest,
   InstallNodeCoreRequest,
   InstallNodeCoreResponseDTO,
+  ListNodeJoinTokensResponse,
   NodeConfigPreviewDTO,
   NodeConfigPreviewRequest,
   NodeConfigResetRequest,
@@ -51,10 +54,16 @@ export const nodesKeys = {
   hostinfo: (id: number) => keys.of('hostinfo', id),
   config: (id: number, revealSecrets: boolean) => keys.of('config', id, { revealSecrets }),
   coreInstallStatus: (id: number) => keys.of('coreInstallStatus', id),
+  joinTokens: () => keys.of('joinTokens'),
 };
 
 export const nodesApi = {
   listCores: (options?: RequestOptions): Promise<CoreSpecListResponse> => coresApi.list(options),
+  listJoinTokens: (options?: RequestOptions) =>
+    apiClient.get<ListNodeJoinTokensResponse>('/api/v1/node-join-tokens', options),
+  createJoinToken: (body?: CreateNodeJoinTokenRequest) =>
+    apiClient.post<CreateNodeJoinTokenResponse>('/api/v1/node-join-tokens', body ?? {}),
+  revokeJoinToken: (id: number) => apiClient.delete<OKResponse>(`/api/v1/node-join-tokens/${id}`),
   realityKeygen: () => apiClient.post<RealityKeypairDTO>('/api/v1/nodes/reality-keygen'),
   probeAgent: (agentAddr: string) =>
     apiClient.post<AgentProbeResponse>('/api/v1/nodes/probe-agent', {
@@ -153,5 +162,10 @@ export const nodesQueries = {
     queryOptions({
       queryKey: nodesKeys.coreInstallStatus(id),
       queryFn: ({ signal }) => nodesApi.getCoreInstallStatus(id, { signal }),
+    }),
+  joinTokens: () =>
+    queryOptions({
+      queryKey: nodesKeys.joinTokens(),
+      queryFn: ({ signal }) => nodesApi.listJoinTokens({ signal }),
     }),
 };

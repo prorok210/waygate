@@ -147,7 +147,14 @@ export function GatewaysPage() {
         onDelete={setDeleteTarget}
       />
 
-      <GatewayFormDrawer open={formOpen} onOpenChange={setFormOpen} editingGateway={editingGateway} />
+      <GatewayFormDrawer
+        open={formOpen}
+        onOpenChange={setFormOpen}
+        editingGateway={editingGateway}
+        enabledNodes={enabledNodes}
+        nodesReady={!enabledNodesQuery.isPending}
+        probeNodeLabel={activeProbeNodeLabel}
+      />
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}

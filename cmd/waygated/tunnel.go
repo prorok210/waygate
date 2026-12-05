@@ -1,0 +1,327 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/prorok210/waygate/internal/core"
+	"github.com/prorok210/waygate/internal/crypto"
+	"github.com/prorok210/waygate/internal/pki"
+	"github.com/prorok210/waygate/internal/server"
+	"github.com/prorok210/waygate/internal/store"
+	"github.com/prorok210/waygate/internal/tunnel"
+)
+
+type tunnelStatusAdapter struct {
+	reg *tunnel.Registry
+}
+
+func (t tunnelStatusAdapter) GetTunnelSession(nodeID int64) (server.TunnelSessionSnapshot, bool) {
+	if t.reg == nil {
+		return server.TunnelSessionSnapshot{}, false
+	}
+	info, ok := t.reg.GetSessionInfo(nodeID)
+	if !ok {
+		return server.TunnelSessionSnapshot{}, false
+	}
+	return server.TunnelSessionSnapshot{
+		Connected:   info.Connected,
+		Transport:   info.Transport,
+		RemoteAddr:  info.RemoteAddr,
+		ConnectedAt: info.ConnectedAt,
+		UptimeSec:   info.UptimeSec,
+	}, true
+}
+
+func (t tunnelStatusAdapter) CloseNodeTunnel(nodeID int64) {
+	if t.reg != nil {
+		t.reg.CloseNode(nodeID)
+	}
+}
+
+func (a *App) initReverseTunnel(o *appOptions) error {
+	a.tunnelRegistry = tunnel.NewRegistry(a.clock, a.handleTunnelSessionChange)
+
+	listenAddr := strings.TrimSpace(a.cfg.AgentTunnelListen)
+	if o.tunnelLn != nil {
+		listenAddr = o.tunnelLn.Addr().String()
+	}
+	if listenAddr == "" {
+		return nil
+	}
+
+	caPath := filepath.Join(a.cfg.PKIDir, "ca.crt")
+	if _, err := os.Lstat(caPath); errors.Is(err, os.ErrNotExist) {
+		a.logger.Warn("mTLS PKI not initialized; reverse tunnel listener disabled until 'waygated pki init' is run", "pki_dir", a.cfg.PKIDir)
+		return nil
+	}
+
+	ipSANs, dnsSANs := deriveTunnelCertSANs(listenAddr, a.cfg.AgentTunnelPublicURL)
+	certPath, keyPath, err := pki.EnsureTunnelServerCert(a.cfg.PKIDir, ipSANs, dnsSANs)
+	if err != nil {
+		return fmt.Errorf("waygated: ensure reverse-tunnel server cert: %w", err)
+	}
+
+	caPEM, err := pki.LoadCertPEM(caPath)
+	if err != nil {
+		return fmt.Errorf("waygated: load CA cert for tunnel listener: %w", err)
+	}
+	certPEM, err := pki.LoadCertPEM(certPath)
+	if err != nil {
+		return fmt.Errorf("waygated: load tunnel server cert: %w", err)
+	}
+	keyPEM, err := pki.LoadKeyPEM(keyPath)
+	if err != nil {
+		return fmt.Errorf("waygated: load tunnel server key: %w", err)
+	}
+	defer crypto.SecureZero(keyPEM)
+
+	srv, err := tunnel.NewServer(tunnel.ServerConfig{
+		ListenAddr:    listenAddr,
+		CACertPEM:     caPEM,
+		ServerCertPEM: certPEM,
+		ServerKeyPEM:  keyPEM,
+		Registry:      a.tunnelRegistry,
+		ResolveNode:   a.resolveTunnelNode,
+		EnrollHandler: a.handleAgentEnroll,
+		Clock:         a.clock,
+		Logger:        a.logger,
+	})
+	if err != nil {
+		return fmt.Errorf("waygated: init reverse-tunnel server: %w", err)
+	}
+	a.tunnelServer = srv
+	a.preTunnelLn = o.tunnelLn
+	return nil
+}
+
+func deriveTunnelCertSANs(listenAddr, publicURL string) ([]netip.Addr, []string) {
+	ipSANs := []netip.Addr{
+		netip.MustParseAddr("127.0.0.1"),
+		netip.MustParseAddr("::1"),
+	}
+	dnsSANs := []string{pki.DefaultTunnelServerCN, "localhost"}
+
+	if host, _, err := net.SplitHostPort(listenAddr); err == nil && host != "" {
+		if ip, perr := netip.ParseAddr(host); perr == nil && !ip.IsUnspecified() {
+			ipSANs = append(ipSANs, ip.Unmap())
+		}
+	}
+	if strings.TrimSpace(publicURL) != "" {
+		if u, err := url.Parse(publicURL); err == nil {
+			h := u.Hostname()
+			if ip, perr := netip.ParseAddr(h); perr == nil && !ip.IsUnspecified() {
+				ipSANs = append(ipSANs, ip.Unmap())
+			} else if h != "" {
+				dnsSANs = append(dnsSANs, strings.ToLower(h))
+			}
+		}
+	}
+	return ipSANs, dnsSANs
+}
+
+func (a *App) resolveTunnelNode(ctx context.Context, agentIdentity string) (int64, error) {
+	node, err := a.store.GetNodeByAgentID(ctx, agentIdentity)
+	if err != nil {
+		return 0, err
+	}
+	if node.ConnectionMode != store.NodeConnectionModeReverse {
+		return 0, errors.New("node is not configured for reverse tunnel")
+	}
+	return node.ID, nil
+}
+
+func (a *App) handleTunnelSessionChange(nodeID int64, connected bool, _ tunnel.SessionInfo) {
+	if a.hybridFactory != nil {
+		a.hybridFactory.EvictNode(nodeID)
+	}
+	if a.store == nil || a.sseHub == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	node, err := a.store.GetNodeByID(ctx, nodeID)
+	if err != nil || node == nil {
+		return
+	}
+	now := a.clock().UTC()
+	var lastSeen *time.Time
+	if connected {
+		lastSeen = &now
+		_ = a.store.UpdateNodeAgentRuntimeStatus(ctx, nodeID, store.NodeRuntimeStatus{
+			LastSeenAt:      now,
+			AgentVersion:    node.AgentVersion,
+			LastXrayVersion: node.LastXrayVersion,
+			LastCoreVersion: node.LastCoreVersion,
+			LastConfigHash:  node.LastConfigHash,
+			CoreRunning:     node.CoreRunning,
+		})
+	} else {
+		lastSeen = node.LastSeenAt
+	}
+	a.sseHub.PublishNodeStatus(server.SSENodeStatusEvent{
+		TS:              now.Unix(),
+		Action:          "updated",
+		NodeID:          node.ID,
+		Name:            node.Name,
+		Enabled:         node.Enabled,
+		XrayUp:          node.CoreRunning,
+		LastSeenAt:      lastSeen,
+		LastXrayVersion: node.LastXrayVersion,
+		LastError:       server.SanitizeSSEText(node.LastError, 256),
+	})
+}
+
+var errEnrollPKIUnavailable = errors.New("internal CA is not available")
+
+func (a *App) handleAgentEnroll(ctx context.Context, req tunnel.EnrollRequest, remoteIP string) (*tunnel.EnrollResponse, int, string, error) {
+	rawToken := strings.TrimSpace(req.Token)
+	csrPEM := []byte(req.CSRPEM)
+	if rawToken == "" || len(csrPEM) == 0 {
+		return nil, http.StatusBadRequest, "bad_request", errors.New("token and csr_pem are required")
+	}
+
+	// Validate CSR syntax, signature, and P-256 curve BEFORE touching SQLite or loading ca.key.
+	if err := pki.ValidateECDSACSR(csrPEM); err != nil {
+		return nil, http.StatusBadRequest, "invalid_csr", errors.New("invalid ECDSA P-256 CSR")
+	}
+
+	agentID, err := generateAgentID()
+	if err != nil {
+		return nil, http.StatusInternalServerError, "internal_error", errors.New("failed to generate agent identity")
+	}
+
+	tokenHash := server.HashJoinToken(rawToken)
+	now := a.clock().UTC()
+	reqName := sanitizeEnrolledNodeName(req.NodeName)
+	agentVer := strings.TrimSpace(req.AgentVersion)
+
+	var (
+		caCertPEM   []byte
+		nodeCertPEM []byte
+	)
+	node, err := a.store.ConsumeNodeJoinTokenAndCreateNode(ctx, tokenHash, now, func(tok store.NodeJoinToken) (*store.Node, error) {
+		ca, caErr := pki.LoadCA(filepath.Join(a.cfg.PKIDir, "ca.crt"), filepath.Join(a.cfg.PKIDir, "ca.key"))
+		if caErr != nil {
+			return nil, errEnrollPKIUnavailable
+		}
+		defer crypto.SecureZero(ca.KeyPEM)
+
+		signedPEM, _, signErr := pki.SignNodeClientCSR(ca, csrPEM, agentID)
+		if signErr != nil {
+			return nil, signErr
+		}
+		caCertPEM = append([]byte(nil), ca.CertPEM...)
+		nodeCertPEM = signedPEM
+
+		nodeName := resolveEnrolledNodeName(tok.NodeName, reqName, agentID)
+		return &store.Node{
+			Name:               nodeName,
+			ConnectionMode:     store.NodeConnectionModeReverse,
+			AgentID:            agentID,
+			AgentAddr:          "",
+			CoreType:           core.CoreTypeNone,
+			CoreConfigJSON:     "{}",
+			ConfigMode:         core.ConfigModeManaged,
+			AgentVersion:       agentVer,
+			InstalledCoresJSON: "[]",
+			CoreRunning:        false,
+			Enabled:            true,
+		}, nil
+	})
+	if err != nil {
+		return mapEnrollError(err)
+	}
+
+	_ = a.authMgr.Audit().Record(ctx, "agent-enroll", "node.enroll", "node", strconv.FormatInt(node.ID, 10), map[string]any{
+		"name":            node.Name,
+		"agent_id":        node.AgentID,
+		"connection_mode": node.ConnectionMode,
+		"remote_ip":       remoteIP,
+	})
+	a.publishEnrolledNodeEvent(node, now)
+
+	return &tunnel.EnrollResponse{
+		NodeID:      node.ID,
+		NodeName:    node.Name,
+		AgentID:     node.AgentID,
+		CACertPEM:   string(caCertPEM),
+		NodeCertPEM: string(nodeCertPEM),
+	}, http.StatusCreated, "", nil
+}
+
+func (a *App) publishEnrolledNodeEvent(node *store.Node, now time.Time) {
+	if a.sseHub == nil || node == nil {
+		return
+	}
+	a.sseHub.PublishNodeStatus(server.SSENodeStatusEvent{
+		TS:      now.Unix(),
+		Action:  "created",
+		NodeID:  node.ID,
+		Name:    node.Name,
+		Enabled: node.Enabled,
+		XrayUp:  false,
+	})
+}
+
+func mapEnrollError(err error) (*tunnel.EnrollResponse, int, string, error) {
+	switch {
+	case errors.Is(err, store.ErrInvalidJoinToken):
+		return nil, http.StatusUnauthorized, "invalid_token", errors.New("invalid or expired join token")
+	case errors.Is(err, store.ErrConflict):
+		return nil, http.StatusConflict, "conflict", errors.New("a node with this name already exists")
+	case errors.Is(err, errEnrollPKIUnavailable):
+		return nil, http.StatusServiceUnavailable, "pki_unavailable", errors.New("internal CA is not available")
+	default:
+		return nil, http.StatusInternalServerError, "enroll_failed", errors.New("failed to enroll node")
+	}
+}
+
+func generateAgentID() (string, error) {
+	var buf [12]byte
+	if _, err := rand.Read(buf[:]); err != nil {
+		return "", err
+	}
+	return "agent-" + hex.EncodeToString(buf[:]), nil
+}
+
+func resolveEnrolledNodeName(tokenName, reqName, agentID string) string {
+	if s := strings.TrimSpace(tokenName); s != "" {
+		return s
+	}
+	if reqName != "" {
+		return reqName
+	}
+	return "node-" + strings.TrimPrefix(agentID, "agent-")[:8]
+}
+
+func sanitizeEnrolledNodeName(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	var b strings.Builder
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') ||
+			r == '-' || r == '_' || r == '.' {
+			b.WriteRune(r)
+		}
+		if b.Len() >= 64 {
+			break
+		}
+	}
+	return strings.Trim(b.String(), ".-_")
+}

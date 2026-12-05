@@ -29,6 +29,7 @@ import (
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
+	"github.com/prorok210/waygate/internal/upstream"
 	"github.com/prorok210/waygate/internal/xray"
 )
 
@@ -1686,4 +1687,85 @@ func TestChainServiceAdapterBehindSNIMuxEntryPortValidationAndReconcile(t *testi
 	require.ErrorIs(t, err, store.ErrInvalidInput)
 	assert.Contains(t, err.Error(), "collides with direct_port (8443)")
 	assert.Len(t, factory.snapshotCalls(), callsBefore)
+}
+
+func TestGatewayServiceAdapterProbeRawGatewayDryRun(t *testing.T) {
+	ctx := context.Background()
+	factory := &scriptedAgentFactory{}
+	st, box, gwSvc, _ := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
+
+	nXray := seedTestAdapterNode(t, st, box, "probe-xray", "127.0.0.1:19501", "198.51.100.51", "10.250.0.51")
+
+	nDisabled := seedTestAdapterNode(t, st, box, "probe-disabled", "127.0.0.1:19502", "198.51.100.52", "10.250.0.52")
+	nDisabled.Enabled = false
+	require.NoError(t, st.UpdateNode(ctx, nDisabled))
+
+	nNone := seedTestAdapterNode(t, st, box, "probe-none", "127.0.0.1:19503", "198.51.100.53", "10.250.0.53")
+	nNone.CoreType = "none"
+	require.NoError(t, st.UpdateNode(ctx, nNone))
+
+	secretUUID := "11111111-2222-4333-8444-555555555599"
+	rawVLESS := "vless://" + secretUUID + "@203.0.113.88:443?type=tcp&security=tls&sni=up.example.com#dryrun-gw"
+
+	var lastOutbound string
+	factory.probeUpstreamFn = func(_ context.Context, _ store.Node, req *proto.ProbeUpstreamRequest) (*proto.ProbeUpstreamResponse, error) {
+		lastOutbound = string(req.OutboundJSON)
+		return &proto.ProbeUpstreamResponse{
+			OK:       true,
+			RTTMs:    37,
+			EgressIP: "203.0.113.88",
+		}, nil
+	}
+
+	// 1. Successful dry-run probe returns RTT + EgressIP without creating any DB row.
+	res, err := gwSvc.ProbeRawGateway(ctx, "admin", rawVLESS, nXray.ID, "http://198.51.100.99/ip")
+	require.NoError(t, err)
+	assert.True(t, res.OK)
+	assert.Equal(t, int64(37), res.RTTMs)
+	assert.Equal(t, "203.0.113.88", res.EgressIP)
+	assert.Contains(t, lastOutbound, `"tag":"egress-gw-preview"`)
+	assert.Contains(t, lastOutbound, `"address":"203.0.113.88"`)
+
+	gws, err := st.ListExternalGateways(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, gws, "dry-run probe must not persist any external gateway")
+
+	audits, err := st.ListAuditLogs(ctx, store.AuditLogFilter{Action: "gateway.probe_raw", Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, audits, 1)
+	assert.NotContains(t, audits[0].MetaJSON, secretUUID)
+	assert.Contains(t, audits[0].MetaJSON, `"protocol":"vless"`)
+
+	// 2. Failed upstream probe (ok:false) returns ProbeResult with sanitized error and no DB write.
+	factory.probeUpstreamFn = func(_ context.Context, _ store.Node, _ *proto.ProbeUpstreamRequest) (*proto.ProbeUpstreamResponse, error) {
+		return &proto.ProbeUpstreamResponse{
+			OK:    false,
+			RTTMs: 1200,
+			Error: "tls handshake timeout\nline2",
+		}, nil
+	}
+	failRes, err := gwSvc.ProbeRawGateway(ctx, "admin", rawVLESS, 0, "")
+	require.NoError(t, err)
+	assert.False(t, failRes.OK)
+	assert.Equal(t, int64(1200), failRes.RTTMs)
+	assert.Equal(t, "tls handshake timeout line2", failRes.Error)
+
+	// 3. Fail-closed validation checks: loopback, cluster IP, insecure TLS, forbidden probe URL, disabled node, none core.
+	_, err = gwSvc.ProbeRawGateway(ctx, "admin", "socks5://127.0.0.1:1080", nXray.ID, "")
+	require.ErrorIs(t, err, upstream.ErrForbiddenAddress)
+
+	_, err = gwSvc.ProbeRawGateway(ctx, "admin", "socks5://198.51.100.51:1080", nXray.ID, "")
+	require.ErrorIs(t, err, upstream.ErrClusterIPForbidden)
+
+	_, err = gwSvc.ProbeRawGateway(ctx, "admin", "vless://"+secretUUID+"@203.0.113.88:443?security=tls&allowInsecure=1", nXray.ID, "")
+	require.ErrorIs(t, err, upstream.ErrInsecureTLS)
+
+	_, err = gwSvc.ProbeRawGateway(ctx, "admin", rawVLESS, nXray.ID, "http://127.0.0.1/ip")
+	require.ErrorIs(t, err, upstream.ErrForbiddenAddress)
+
+	_, err = gwSvc.ProbeRawGateway(ctx, "admin", rawVLESS, nDisabled.ID, "")
+	require.ErrorIs(t, err, clustersync.ErrNodeDisabled)
+
+	_, err = gwSvc.ProbeRawGateway(ctx, "admin", rawVLESS, nNone.ID, "")
+	require.ErrorIs(t, err, clustersync.ErrCoreNotConfigured)
 }

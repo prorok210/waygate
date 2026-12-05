@@ -83,7 +83,22 @@ func syncNodeCoreVersionFields(n *Node) {
 	}
 }
 
+func normalizeAndValidateNodeConnectionMode(mode string) (string, error) {
+	trimmed := strings.ToLower(strings.TrimSpace(mode))
+	if trimmed == "" {
+		return NodeConnectionModeDirect, nil
+	}
+	if trimmed != NodeConnectionModeDirect && trimmed != NodeConnectionModeReverse {
+		return "", fmt.Errorf("%w: connection_mode must be 'direct' or 'reverse'", ErrInvalidInput)
+	}
+	return trimmed, nil
+}
+
 func prepareNodeMutableFields(n *Node) error {
+	connMode, err := normalizeAndValidateNodeConnectionMode(n.ConnectionMode)
+	if err != nil {
+		return err
+	}
 	coreType, err := normalizeAndValidateNodeCoreType(n.CoreType)
 	if err != nil {
 		return err
@@ -116,6 +131,8 @@ func prepareNodeMutableFields(n *Node) error {
 	if err != nil {
 		return err
 	}
+	n.ConnectionMode = connMode
+	n.AgentID = strings.TrimSpace(n.AgentID)
 	n.CoreType = coreType
 	n.CoreConfigJSON = coreConfigJSON
 	n.ConfigMode = configMode
@@ -157,12 +174,15 @@ func validateNodeProviderBindingsTx(ctx context.Context, tx *sql.Tx, n *Node) er
 }
 
 func prepareNewNode(n *Node) error {
-	if n == nil || n.Name == "" || n.AgentAddr == "" {
-		return fmt.Errorf("%w: node name and agent_addr are required", ErrInvalidInput)
+	if n == nil || n.Name == "" {
+		return fmt.Errorf("%w: node name is required", ErrInvalidInput)
 	}
 
 	if err := prepareNodeMutableFields(n); err != nil {
 		return err
+	}
+	if n.ConnectionMode == NodeConnectionModeDirect && n.AgentAddr == "" {
+		return fmt.Errorf("%w: node agent_addr is required in direct mode", ErrInvalidInput)
 	}
 
 	now := nowUTC()
@@ -187,7 +207,7 @@ func prepareNewNode(n *Node) error {
 func insertNodeTx(ctx context.Context, tx *sql.Tx, n *Node) (int64, error) {
 	res, err := tx.ExecContext(ctx, `
 		INSERT INTO nodes(
-			name, agent_addr, public_ipv4, public_ipv6, public_domain,
+			name, connection_mode, agent_id, agent_addr, public_ipv4, public_ipv6, public_domain,
 			publish_ipv6, wg_ip,
 			core_type, core_config_json, config_mode, config_template_enc,
 			agent_version, installed_cores_json, core_running,
@@ -199,8 +219,8 @@ func insertNodeTx(ctx context.Context, tx *sql.Tx, n *Node) (int64, error) {
 			dns_provider_id, dns_provider_meta_json,
 			enabled, last_seen_at, last_xray_version, last_core_version,
 			last_config_hash, last_error, created_at, updated_at
-		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		n.Name, n.AgentAddr, n.PublicIPv4, n.PublicIPv6, n.PublicDomain,
+		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		n.Name, n.ConnectionMode, n.AgentID, n.AgentAddr, n.PublicIPv4, n.PublicIPv6, n.PublicDomain,
 		boolToInt(n.PublishIPv6), n.WGIP,
 		n.CoreType, n.CoreConfigJSON, n.ConfigMode, n.ConfigTemplateEnc,
 		n.AgentVersion, n.InstalledCoresJSON, boolToInt(n.CoreRunning),
@@ -257,7 +277,7 @@ func (s *Store) CreateNode(ctx context.Context, n *Node) error {
 }
 
 const nodeSelectColumns = `
-	id, name, agent_addr, public_ipv4, public_ipv6, public_domain,
+	id, name, connection_mode, agent_id, agent_addr, public_ipv4, public_ipv6, public_domain,
 	publish_ipv6, wg_ip,
 	core_type, core_config_json, config_mode, config_template_enc,
 	agent_version, installed_cores_json, core_running,
@@ -284,7 +304,7 @@ func scanNode(scanner interface{ Scan(...any) error }) (*Node, error) {
 		updatedRaw     string
 	)
 	if err := scanner.Scan(
-		&n.ID, &n.Name, &n.AgentAddr, &n.PublicIPv4, &n.PublicIPv6, &n.PublicDomain,
+		&n.ID, &n.Name, &n.ConnectionMode, &n.AgentID, &n.AgentAddr, &n.PublicIPv4, &n.PublicIPv6, &n.PublicDomain,
 		&pubV6Int, &n.WGIP,
 		&n.CoreType, &n.CoreConfigJSON, &n.ConfigMode, &n.ConfigTemplateEnc,
 		&n.AgentVersion, &n.InstalledCoresJSON, &coreRunningInt,
@@ -300,6 +320,9 @@ func scanNode(scanner interface{ Scan(...any) error }) (*Node, error) {
 		return nil, err
 	}
 	var err error
+	if strings.TrimSpace(n.ConnectionMode) == "" {
+		n.ConnectionMode = NodeConnectionModeDirect
+	}
 	n.IPProviderID = ptrInt64(ipProviderID)
 	n.DNSProviderID = ptrInt64(dnsProviderID)
 	n.PublishIPv6 = intToBool(pubV6Int)
@@ -338,6 +361,20 @@ func (s *Store) GetNodeByName(ctx context.Context, name string) (*Node, error) {
 	n, err := scanNode(row)
 	if err != nil {
 		return nil, mapDBError("store: get node by name", err)
+	}
+	return n, nil
+}
+
+// GetNodeByAgentID fetches a reverse-tunnel node by its immutable certificate agent_id.
+func (s *Store) GetNodeByAgentID(ctx context.Context, agentID string) (*Node, error) {
+	trimmed := strings.TrimSpace(agentID)
+	if trimmed == "" {
+		return nil, ErrNotFound
+	}
+	row := s.db.QueryRowContext(ctx, `SELECT `+nodeSelectColumns+` FROM nodes WHERE agent_id = ?`, trimmed)
+	n, err := scanNode(row)
+	if err != nil {
+		return nil, mapDBError("store: get node by agent_id", err)
 	}
 	return n, nil
 }
@@ -404,7 +441,7 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 
 	res, err := tx.ExecContext(ctx, `
 		UPDATE nodes SET
-			name = ?, agent_addr = ?, public_ipv4 = ?, public_ipv6 = ?, public_domain = ?,
+			name = ?, connection_mode = ?, agent_id = ?, agent_addr = ?, public_ipv4 = ?, public_ipv6 = ?, public_domain = ?,
 			publish_ipv6 = ?, wg_ip = ?,
 			core_type = ?, core_config_json = ?, config_mode = ?, config_template_enc = ?,
 			agent_version = ?, installed_cores_json = ?, core_running = ?,
@@ -417,7 +454,7 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 			enabled = ?, last_seen_at = ?, last_xray_version = ?, last_core_version = ?,
 			last_config_hash = ?, last_error = ?, updated_at = ?
 		WHERE id = ?`,
-		n.Name, n.AgentAddr, n.PublicIPv4, n.PublicIPv6, n.PublicDomain,
+		n.Name, n.ConnectionMode, n.AgentID, n.AgentAddr, n.PublicIPv4, n.PublicIPv6, n.PublicDomain,
 		boolToInt(n.PublishIPv6), n.WGIP,
 		n.CoreType, n.CoreConfigJSON, n.ConfigMode, n.ConfigTemplateEnc,
 		n.AgentVersion, n.InstalledCoresJSON, boolToInt(n.CoreRunning),

@@ -1,8 +1,20 @@
 import type { NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
+import { isReverseTunnelNode } from '../model/nodeValidation';
+import { NodeConnectionBadge } from './NodeConnectionBadge';
 
 export interface NodeEndpointsCellProps {
-  node: Pick<NodeDTO, 'id' | 'public_ipv4' | 'public_ipv6' | 'public_domain' | 'wg_ip' | 'agent_addr'>;
+  node: Pick<
+    NodeDTO,
+    | 'id'
+    | 'public_ipv4'
+    | 'public_ipv6'
+    | 'public_domain'
+    | 'wg_ip'
+    | 'agent_addr'
+    | 'connection_mode'
+    | 'tunnel'
+  >;
   variant?: 'table' | 'mobile';
 }
 
@@ -45,9 +57,17 @@ export function NodeEndpointsCell({ node, variant = 'table' }: NodeEndpointsCell
           {entry.value}
         </span>
       ))}
-      <span translate="no" className="type-mono-sm truncate text-fg-muted" title={`mTLS ${node.agent_addr}`}>
-        mTLS {node.agent_addr}
-      </span>
+      {isReverseTunnelNode(node) ? (
+        <NodeConnectionBadge node={node} compact />
+      ) : (
+        <span
+          translate="no"
+          className="type-mono-sm truncate text-fg-muted"
+          title={`mTLS ${node.agent_addr}`}
+        >
+          mTLS {node.agent_addr}
+        </span>
+      )}
     </div>
   );
 }
