@@ -17,9 +17,11 @@ import {
   getMTLSCertBadgeSpec,
   getNodeAgentStatus,
   getNodeCoreStatus,
+  isReverseTunnelNode,
   nodeNeedsAttention,
   resolveActiveCoreVersion,
 } from '../model/nodeValidation';
+import { NodeConnectionBadge } from './NodeConnectionBadge';
 import { NodeTransportBadges } from './NodeTransportBadges';
 
 export interface NodeDetailActionsProps {
@@ -148,6 +150,7 @@ export function NodeDetailHeader({
               ) : null}
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
+              <NodeConnectionBadge node={node} />
               <StatusBadge tone={mtlsSpec.tone} label={mtlsLabel} size="sm" />
             </div>
           </div>
@@ -253,15 +256,25 @@ export function NodeDetailHeader({
                 </>
               ) : null}
 
-              <dt className="type-mono-sm text-fg-muted">{t('nodes.header.mtlsLabel')}</dt>
+              <dt className="type-mono-sm text-fg-muted">
+                {isReverseTunnelNode(node) ? t('nodes.tunnel.headerLabel') : t('nodes.header.mtlsLabel')}
+              </dt>
               <dd className="m-0 min-w-0">
                 <span
                   translate="no"
                   data-testid="header-endpoint-mtls"
                   className="type-mono-sm block truncate text-fg-secondary"
-                  title={node.agent_addr}
+                  title={
+                    isReverseTunnelNode(node)
+                      ? node.tunnel?.remote_addr || t('nodes.tunnel.peerDisconnected')
+                      : node.agent_addr
+                  }
                 >
-                  {node.agent_addr}
+                  {isReverseTunnelNode(node)
+                    ? node.tunnel?.connected
+                      ? `${node.tunnel.transport === 'wss' ? 'WSS' : 'mTLS'} · ${node.tunnel.remote_addr || 'connected'}`
+                      : t('nodes.tunnel.peerDisconnected')
+                    : node.agent_addr}
                 </span>
               </dd>
             </dl>
@@ -300,7 +313,7 @@ export function NodeDetailHeader({
         <InlineAlertBanner
           severity="error"
           code={t('nodes.overview.nodeErrorTitle')}
-          message={node.last_error}
+          message={(node.last_error ?? '').trim() || t('nodes.tunnel.disconnected')}
         />
       ) : null}
     </div>

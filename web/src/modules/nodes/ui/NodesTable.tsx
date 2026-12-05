@@ -24,8 +24,10 @@ import {
   type NodeAgentStatus,
   getNodeAgentStatus,
   isNodeCoreConfigured,
+  isReverseTunnelNode,
   nodeNeedsAttention,
 } from '../model/nodeValidation';
+import { NodeConnectionBadge } from './NodeConnectionBadge';
 import { NodeCoreStatusCell } from './NodeCoreStatusCell';
 import { NodeTransportBadges } from './NodeTransportBadges';
 
@@ -117,13 +119,18 @@ export function NodesTable({
           <div className="flex min-w-0 flex-col gap-1">
             <TwoLineEntityCell
               title={node.name}
-              subtitle={node.public_domain || node.public_ipv4 || node.agent_addr}
+              subtitle={
+                node.public_domain ||
+                node.public_ipv4 ||
+                node.agent_addr ||
+                (isReverseTunnelNode(node) ? node.tunnel?.remote_addr || t('nodes.tunnel.modeReverse') : '')
+              }
               leadingDot={resolveAgentDot(agent.status)}
               to={`/nodes/${node.id}`}
             />
             {nodeNeedsAttention(node) ? (
               <span className="type-mono-sm max-w-[240px] truncate rounded-sm border border-crit/30 bg-crit-tint px-1.5 py-0.5 text-crit">
-                {node.last_error}
+                {(node.last_error ?? '').trim() || t('nodes.tunnel.disconnected')}
               </span>
             ) : null}
           </div>
@@ -160,13 +167,17 @@ export function NodesTable({
               {node.public_ipv6}
             </span>
           ) : null}
-          <span
-            translate="no"
-            className="type-mono-sm truncate text-fg-muted"
-            title={`mTLS ${node.agent_addr}`}
-          >
-            mTLS {node.agent_addr}
-          </span>
+          {isReverseTunnelNode(node) ? (
+            <NodeConnectionBadge node={node} compact />
+          ) : (
+            <span
+              translate="no"
+              className="type-mono-sm truncate text-fg-muted"
+              title={`mTLS ${node.agent_addr}`}
+            >
+              mTLS {node.agent_addr}
+            </span>
+          )}
         </div>
       ),
     },
@@ -313,9 +324,13 @@ export function NodesTable({
                     {node.public_ipv6}
                   </span>
                 ) : null}
-                <span translate="no" className="type-mono-sm truncate text-fg-muted">
-                  mTLS {node.agent_addr}
-                </span>
+                {isReverseTunnelNode(node) ? (
+                  <NodeConnectionBadge node={node} compact />
+                ) : (
+                  <span translate="no" className="type-mono-sm truncate text-fg-muted">
+                    mTLS {node.agent_addr}
+                  </span>
+                )}
               </div>
               <NodeTransportBadges node={node} />
             </div>
@@ -325,7 +340,7 @@ export function NodesTable({
                 role="status"
                 className="type-mono-sm rounded-sm border border-crit/35 bg-crit-tint px-2.5 py-1.5 break-words text-crit"
               >
-                {node.last_error}
+                {(node.last_error ?? '').trim() || t('nodes.tunnel.disconnected')}
               </div>
             ) : null}
           </div>

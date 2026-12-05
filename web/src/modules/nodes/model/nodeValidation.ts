@@ -308,6 +308,7 @@ export {
   getNodeCoreStatus,
   getNodeHealthDisplay,
   isNodeCoreConfigured,
+  isReverseTunnelNode,
   nodeNeedsAttention,
   resolveActiveCoreVersion,
 } from './nodeStatus';

@@ -1,0 +1,46 @@
+export const nodesTunnelRu = {
+  modeReverse: 'Reverse',
+  modeDirect: 'Direct',
+  connected: 'Туннель активен',
+  disconnected: 'Туннель отключён',
+  uptime: 'Аптайм {{duration}}',
+  transportMtls: 'mTLS',
+  transportWss: 'WSS',
+  peerLabel: 'Reverse · {{transport}}',
+  peerDisconnected: 'Reverse-туннель · офлайн',
+  headerLabel: 'Туннель',
+  modeLabel: 'Режим',
+} as const;
+
+export const nodesAddDrawerReverseRu = {
+  connectionModeAria: 'Способ подключения узла',
+  modeReverseTab: 'Подключить одной командой (Reverse Tunnel)',
+  modeDirectTab: 'Прямое подключение (agent_addr)',
+  reverseIntro:
+    'Агент сам устанавливает исходящий mTLS 1.3 / yamux reverse-туннель к waygated — без открытых входящих портов управления и без WireGuard.',
+  reverseDisabledTitle: 'Reverse-туннель не включён на waygated',
+  reverseDisabledBody:
+    'Укажите agent_tunnel_listen (например, "0.0.0.0:9443") и при необходимости agent_tunnel_public_url в waygated.json, затем перезапустите waygated.',
+  reverseNodeNameLabel: 'Имя узла (необязательно)',
+  reverseNodeNameHelper: 'Оставьте пустым, чтобы использовать hostname узла при подключении.',
+  reverseTtlLabel: 'Срок действия токена',
+  reverseTtl15m: '15 минут',
+  reverseTtl1h: '1 час',
+  reverseTtl6h: '6 часов',
+  reverseTtl24h: '24 часа',
+  reverseGenerateBtn: 'Сгенерировать команду подключения',
+  reverseRegenerateBtn: 'Сгенерировать новый токен',
+  reverseGenerating: 'Генерация…',
+  reverseCommandLabel: 'Выполните на подключаемом узле',
+  reverseCopyBtn: 'Копировать команду',
+  reverseCopiedBtn: 'Скопировано',
+  reverseRevokeBtn: 'Отозвать токен',
+  reverseExpiresIn: 'Истекает через {{remaining}}',
+  reverseExpired: 'Истёк',
+  reverseOneTimeNote:
+    'Одноразовый токен (в БД хранится только SHA-256 хэш). Приватный ключ создаётся локально на узле, узел отправляет CSR и автоматически появляется в сети.',
+  reverseErrorFallback: 'Не удалось сгенерировать join-токен.',
+  reverseRevokeErrorFallback: 'Не удалось отозвать join-токен.',
+  reverseCopyError: 'Буфер обмена недоступен. Выделите и скопируйте команду вручную.',
+  done: 'Готово',
+} as const;

@@ -28,6 +28,7 @@ import (
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/sub"
 	clustersync "github.com/prorok210/waygate/internal/sync"
+	"github.com/prorok210/waygate/internal/tunnel"
 	"github.com/prorok210/waygate/internal/upstream"
 	"github.com/prorok210/waygate/web"
 )
@@ -49,6 +50,7 @@ type appOptions struct {
 	clock                  func() time.Time
 	adminLn                net.Listener
 	subLn                  net.Listener
+	tunnelLn               net.Listener
 	agentClientFactory     clustersync.AgentClientFactory
 	ipProber               ipmgmt.Prober
 	providerOpts           []ipmgmt.ProviderOption
@@ -85,6 +87,13 @@ func WithListeners(adminLn, subLn net.Listener) AppOption {
 	return func(o *appOptions) {
 		o.adminLn = adminLn
 		o.subLn = subLn
+	}
+}
+
+// WithTunnelListener supplies a pre-bound TCP listener for the reverse-tunnel server in tests.
+func WithTunnelListener(tunnelLn net.Listener) AppOption {
+	return func(o *appOptions) {
+		o.tunnelLn = tunnelLn
 	}
 }
 
@@ -176,7 +185,10 @@ type App struct {
 	box                *crypto.Box
 	authMgr            *auth.Manager
 	pkiFactory         *reloadableAgentClientFactory
+	hybridFactory      *clustersync.HybridClientFactory
 	agentClientFactory clustersync.AgentClientFactory
+	tunnelRegistry     *tunnel.Registry
+	tunnelServer       *tunnel.Server
 	syncer             *clustersync.ClusterSyncer
 	settingsMgr        *server.RuntimeSettingsManager
 	telegramMgr        *reloadableTelegramManager
@@ -195,6 +207,7 @@ type App struct {
 	subServer   *http.Server
 	preAdminLn  net.Listener
 	preSubLn    net.Listener
+	preTunnelLn net.Listener
 
 	sessionCleanupInterval time.Duration
 	driftReconcileInterval time.Duration
@@ -207,6 +220,7 @@ type App struct {
 	closed          bool
 	adminAddr       string
 	subAddr         string
+	tunnelAddr      string
 	cancel          context.CancelFunc
 	wg              sync.WaitGroup
 	errCh           chan error
@@ -265,6 +279,11 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 		return nil, err
 	}
 	cleanups = append(cleanups, func() { a.telegramMgr.Stop() })
+
+	if err := a.initReverseTunnel(&o); err != nil {
+		return nil, err
+	}
+	cleanups = append(cleanups, func() { a.tunnelRegistry.CloseAll() })
 
 	if err := a.initSyncAndUpstreams(&o, defaults.resolveIPs); err != nil {
 		return nil, err
@@ -416,7 +435,12 @@ func (a *App) initSyncAndUpstreams(o *appOptions, resolveIPs func(context.Contex
 			return err
 		}
 		a.pkiFactory = f
-		clientFactory = f
+		if a.tunnelRegistry != nil {
+			a.hybridFactory = clustersync.NewHybridClientFactory(f, a.tunnelRegistry, a.cfg.AgentTimeout())
+			clientFactory = a.hybridFactory
+		} else {
+			clientFactory = f
+		}
 	}
 	a.agentClientFactory = clientFactory
 
@@ -711,29 +735,33 @@ func (a *App) buildAdminServerConfig(subPrefix string, trustedProxies []netip.Pr
 			syncer:    a.syncer,
 			audit:     a.authMgr.Audit(),
 		},
-		Notify:             a.telegramMgr,
-		AlertNotifier:      a.telegramMgr,
-		SecurityWebhook:    a.cfg.SecurityWebhook,
-		BackupDir:          filepath.Join(a.cfg.DataDir, "backups"),
-		SubPreviewer:       a.settingsMgr,
-		Settings:           a.settingsMgr,
-		ProviderCatalog:    a.providerRegistry,
-		ProviderResolver:   &serverProviderResolverAdapter{inner: a.providerResolver},
-		PKIDir:             a.cfg.PKIDir,
-		SubBaseURL:         a.cfg.SubBaseURL,
-		SubMirrorURLs:      append([]string(nil), a.cfg.SubMirrorURLs...),
-		SubPrefix:          subPrefix,
-		ProfileTitle:       a.cfg.ProfileTitle,
-		ProfileUpdateHours: a.cfg.ProfileUpdateHours,
-		WebFS:              webFS,
-		WebEmbedded:        &webEmbedded,
-		ResolveIPs:         resolveIPs,
-		ResetMonitorTarget: a.ipMonitor.ResetTarget,
-		Logger:             a.logger,
-		SSEHub:             a.sseHub,
-		ConnectedIPs:       a.connectedIPs,
-		LatestNodeSnapshot: a.latestNodeSnapshot,
-		Now:                a.clock,
+		Notify:               a.telegramMgr,
+		AlertNotifier:        a.telegramMgr,
+		SecurityWebhook:      a.cfg.SecurityWebhook,
+		BackupDir:            filepath.Join(a.cfg.DataDir, "backups"),
+		SubPreviewer:         a.settingsMgr,
+		Settings:             a.settingsMgr,
+		ProviderCatalog:      a.providerRegistry,
+		ProviderResolver:     &serverProviderResolverAdapter{inner: a.providerResolver},
+		PKIDir:               a.cfg.PKIDir,
+		TunnelStatus:         tunnelStatusAdapter{reg: a.tunnelRegistry},
+		AgentTunnelEnabled:   a.tunnelServer != nil,
+		AgentTunnelListen:    a.effectiveTunnelListenAddr(),
+		AgentTunnelPublicURL: a.cfg.AgentTunnelPublicURL,
+		SubBaseURL:           a.cfg.SubBaseURL,
+		SubMirrorURLs:        append([]string(nil), a.cfg.SubMirrorURLs...),
+		SubPrefix:            subPrefix,
+		ProfileTitle:         a.cfg.ProfileTitle,
+		ProfileUpdateHours:   a.cfg.ProfileUpdateHours,
+		WebFS:                webFS,
+		WebEmbedded:          &webEmbedded,
+		ResolveIPs:           resolveIPs,
+		ResetMonitorTarget:   a.ipMonitor.ResetTarget,
+		Logger:               a.logger,
+		SSEHub:               a.sseHub,
+		ConnectedIPs:         a.connectedIPs,
+		LatestNodeSnapshot:   a.latestNodeSnapshot,
+		Now:                  a.clock,
 	}
 }
 
@@ -833,21 +861,60 @@ func (a *App) Start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	tunnelLn, err := a.bindTunnelListener(ctx, adminLn, subLn)
+	if err != nil {
+		_ = adminLn.Close()
+		_ = subLn.Close()
+		return err
+	}
 
 	a.adminAddr = adminLn.Addr().String()
 	a.subAddr = subLn.Addr().String()
+	if tunnelLn != nil {
+		a.tunnelAddr = tunnelLn.Addr().String()
+	}
 
 	runCtx, cancel := context.WithCancel(ctx)
 	a.cancel = cancel
 	a.started = true
-	a.launchBackgroundLoops(runCtx, adminLn, subLn)
+	a.launchBackgroundLoops(runCtx, adminLn, subLn, tunnelLn)
 
 	a.logger.Info("waygated started",
 		"admin_addr", a.adminAddr,
 		"sub_addr", a.subAddr,
+		"agent_tunnel_addr", a.tunnelAddr,
 		"telegram_enabled", a.TelegramBot() != nil,
 	)
 	return nil
+}
+
+func (a *App) bindTunnelListener(ctx context.Context, adminLn, subLn net.Listener) (net.Listener, error) {
+	if a.tunnelServer == nil {
+		return nil, nil
+	}
+	if a.preTunnelLn != nil {
+		ln := a.preTunnelLn
+		a.preTunnelLn = nil
+		return ln, nil
+	}
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", a.cfg.AgentTunnelListen)
+	if err != nil {
+		return nil, fmt.Errorf("waygated: listen agent_tunnel %s: %w", a.cfg.AgentTunnelListen, err)
+	}
+	addr := ln.Addr().String()
+	if addr == adminLn.Addr().String() || addr == subLn.Addr().String() {
+		_ = ln.Close()
+		return nil, errors.New("waygated: agent_tunnel listener must be distinct from admin and subscription listeners")
+	}
+	return ln, nil
+}
+
+func (a *App) effectiveTunnelListenAddr() string {
+	if a.preTunnelLn != nil {
+		return a.preTunnelLn.Addr().String()
+	}
+	return strings.TrimSpace(a.cfg.AgentTunnelListen)
 }
 
 func (a *App) bindListeners(ctx context.Context) (net.Listener, net.Listener, error) {
@@ -894,7 +961,7 @@ func (a *App) spawnLoop(fn func()) {
 	}()
 }
 
-func (a *App) launchBackgroundLoops(runCtx context.Context, adminLn, subLn net.Listener) {
+func (a *App) launchBackgroundLoops(runCtx context.Context, adminLn, subLn, tunnelLn net.Listener) {
 	a.spawnLoop(func() {
 		if sErr := a.adminServer.Serve(adminLn); sErr != nil && !errors.Is(sErr, http.ErrServerClosed) {
 			a.reportFatal(fmt.Errorf("admin server: %w", sErr))
@@ -905,6 +972,13 @@ func (a *App) launchBackgroundLoops(runCtx context.Context, adminLn, subLn net.L
 			a.reportFatal(fmt.Errorf("subscription server: %w", sErr))
 		}
 	})
+	if a.tunnelServer != nil && tunnelLn != nil {
+		a.spawnLoop(func() {
+			if tErr := a.tunnelServer.Serve(runCtx, tunnelLn); tErr != nil && runCtx.Err() == nil {
+				a.reportFatal(fmt.Errorf("reverse tunnel server: %w", tErr))
+			}
+		})
+	}
 	a.spawnLoop(func() { _ = a.collector.Run(runCtx) })
 	a.spawnLoop(func() { _ = a.ipMonitor.Run(runCtx, a.listMonitoredNodes) })
 	a.spawnLoop(func() { a.runSessionCleanupLoop(runCtx) })
@@ -925,8 +999,10 @@ func (a *App) Close(ctx context.Context) error {
 	cancel := a.cancel
 	preAdminLn := a.preAdminLn
 	preSubLn := a.preSubLn
+	preTunnelLn := a.preTunnelLn
 	a.preAdminLn = nil
 	a.preSubLn = nil
+	a.preTunnelLn = nil
 	a.mu.Unlock()
 
 	if cancel != nil {
@@ -935,8 +1011,12 @@ func (a *App) Close(ctx context.Context) error {
 	if a.sseHub != nil {
 		a.sseHub.Close()
 	}
+	if a.tunnelRegistry != nil {
+		a.tunnelRegistry.CloseAll()
+	}
 	closeIfNonNil(preAdminLn)
 	closeIfNonNil(preSubLn)
+	closeIfNonNil(preTunnelLn)
 
 	var errs []error
 	if started {
@@ -1007,6 +1087,16 @@ func (a *App) SubAddr() string {
 	return a.subAddr
 }
 
+// TunnelAddr returns the bound isolated reverse-tunnel TCP listener address once started.
+func (a *App) TunnelAddr() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.tunnelAddr
+}
+
+// TunnelRegistry returns the active reverse-tunnel session registry.
+func (a *App) TunnelRegistry() *tunnel.Registry { return a.tunnelRegistry }
+
 // Err returns a channel receiving fatal HTTP server errors while running.
 func (a *App) Err() <-chan error {
 	return a.errCh
@@ -1056,7 +1146,18 @@ func (a *App) ReloadPKI() error {
 		return errors.New("waygated: app is closed")
 	}
 	if a.pkiFactory != nil {
-		return a.pkiFactory.Reload()
+		if err := a.pkiFactory.Reload(); err != nil {
+			return err
+		}
+		if a.tunnelServer != nil {
+			caPath := filepath.Join(a.cfg.PKIDir, "ca.crt")
+			certPath := filepath.Join(a.cfg.PKIDir, "tunnel.crt")
+			keyPath := filepath.Join(a.cfg.PKIDir, "tunnel.key")
+			if err := a.tunnelServer.ReloadCredentialsFromFiles(caPath, certPath, keyPath); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
 	if reloader, ok := a.agentClientFactory.(interface{ ReloadReloader() error }); ok {
 		return reloader.ReloadReloader()
@@ -1113,6 +1214,10 @@ func (a *App) runSessionCleanupLoop(ctx context.Context) {
 		cutoff := a.clock().UTC().Add(-retention)
 		if _, err := a.store.PruneIPChecks(ctx, cutoff); err != nil && ctx.Err() == nil {
 			a.logger.Warn("ip checks retention cleanup failed", "error", err.Error())
+		}
+		tokenCutoff := a.clock().UTC().Add(-24 * time.Hour)
+		if _, err := a.store.PruneExpiredNodeJoinTokens(ctx, tokenCutoff); err != nil && ctx.Err() == nil {
+			a.logger.Warn("expired join tokens cleanup failed", "error", err.Error())
 		}
 	}
 	cleanup()

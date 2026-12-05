@@ -9,18 +9,21 @@ This document defines the architecture, protocol contracts, storage schema, and 
 Waygate ships as **two static Linux binaries** (`CGO_ENABLED=0`, `amd64` and `arm64`):
 
 1. **`waygated`** (lightweight Control Plane, runs on a dedicated host or alongside a node):
-   - local **SQLite WAL** database (`modernc.org/sqlite`, zero CGO) + versioned SQL migrations (`0001_init.sql` through `0004_chain_transit_prefer.sql`);
-   - two physically separated HTTP servers:
+   - local **SQLite WAL** database (`modernc.org/sqlite`, zero CGO) + versioned SQL migrations (`0001_init.sql` through `0006_reverse_tunnel_enrollment.sql`);
+   - physically separated listeners:
      - **Admin/UI HTTP (`admin_listen`, default `127.0.0.1:8090`):** REST API `/api/v1/*` + bundled TypeScript SPA (`web/dist`); accepts explicit `:port`, `0.0.0.0:port`, `[::]:port`, or any valid literal private/public IP;
      - **Subscription HTTP (`sub_listen`, default `127.0.0.1:8091`):** strictly read-only subscription delivery under a configurable `sub_prefix` (can sit behind a reverse proxy / SNI multiplexer on `:443`, or bind any valid literal IP/wildcard distinct from `admin_listen`);
-   - mTLS client to `waygate-agent` over WireGuard `wg0`, loopback, public IP, or DNS hostname (verified against agent mTLS certificate SANs);
+     - **Agent Reverse-Tunnel TLS (`agent_tunnel_listen`, optional, e.g. `0.0.0.0:9443` or `127.0.0.1:9443`):** isolated TLS 1.3 listener accepting outbound `waygate-agent` reverse tunnels (`ALPN "waygate-tunnel-v1"` direct mTLS + `yamux`, or `GET /agent/tunnel` WebSocket `wss://` with end-to-end inner mTLS 1.3 + `yamux` for L7 reverse proxy / CDN compatibility) and rate-limited one-time node enrollment (`POST /agent/enroll`), with `agent_tunnel_public_url` (`tls://...` or `wss://...`) rendered into one-command join instructions;
+   - hybrid agent client factory (`internal/sync`): routes `connection_mode = "reverse"` nodes over the in-memory `tunnel.Registry` (`yamux` streams) and legacy `connection_mode = "direct"` nodes over direct mTLS (`wg0`, loopback, public IP, or DNS hostname) simultaneously in mixed clusters;
    - Xray configuration compiler for universal nodes and multi-hop chains (`1..16` hops over `ipv4` / `ipv6` / `wg0`, `sni_mux`, `self_steal`, and `external` SNI);
    - system/traffic metrics scheduler + threshold alert engine -> Telegram bot;
    - external gateway manager (`external_gateways`): URI/WireGuard parser, isolated probe via agent, and Xray outbound synthesis for chains;
    - IP and provider manager (IPv4/IPv6 health monitoring + resumable IP rotation + built-in `vm`/`dns` adapters and external JSON-over-stdio plugins from `providers_dir`; see [`docs/PROVIDER_PLUGINS.md`](PROVIDER_PLUGINS.md) and [`cmd/waygate-provider-example`](../cmd/waygate-provider-example/main.go)).
 
 2. **`waygate-agent`** (lightweight Node Agent, runs on each managed host with `--role node`):
-   - mTLS HTTP/JSON server (default `127.0.0.1:9223`; configurable to `:port`, `0.0.0.0:port`, `[::]:port`, or any valid literal private/public IP);
+   - **two transport modes (`mode`):**
+     - **`reverse` (recommended, zero inbound management ports & no WireGuard required):** dials outbound to `control_plane_addr` (`tls://host:port` over direct mTLS 1.3 + `yamux`, or `wss://host/agent/tunnel` with end-to-end inner mTLS 1.3 + `yamux`) with exponential backoff + jitter auto-reconnect without restarting running proxy cores; bootstraps in one command via `waygate-agent join --server <url> --token <tok> --ca-sha256 <fp>` (local ECDSA P-256 key generation -> CSR -> CA-pinned TLS -> CA-signed `node.crt` stored at `0600` inside `0700` dirs);
+     - **`listen` (default/legacy direct mode):** mTLS HTTP/JSON server (default `127.0.0.1:9223`; configurable to `:port`, `0.0.0.0:port`, `[::]:port`, or any valid literal private/public IP);
    - **agent-first mode & dynamic multi-core controller (`CoreController`):** starts and serves host telemetry (`/agent/v1/health`, `/agent/v1/metrics`, `/agent/v1/hostinfo`) without an installed or active proxy core (`core_type: "none"`), detects available cores (`installed_cores`: `xray`, `haproxy`, path, and `managed` flag), and switches the active core dynamically without restarting the agent (`POST /agent/v1/core/activate`, `POST /agent/v1/core/stop`);
    - multi-core `CoreManager` abstraction (`core_type`: `none`, `xray`, or `haproxy` for L4 SNI/TCP passthrough relays) with optional `LiveUserSyncer` and `TrafficCollector` interfaces:
      - **`XrayManager` (`core_type: "xray"`):** writes candidate config to a `0600`/`0640` temp file -> validates via `xray run -test -c <tmp>` -> atomic swap + restart -> gRPC readiness check -> automatic rollback to `xray-last-good.json` (or `last-good.json` when `xray_last_good_path` is unset) on failure; live user management and traffic stats via local **Xray gRPC API** (`127.0.0.1:10085`, `HandlerService` + `StatsService`);
@@ -48,7 +51,9 @@ Waygate ships as **two static Linux binaries** (`CGO_ENABLED=0`, `amd64` and `ar
                                               └─ blackhole (blocked, not published)
 
   Management plane (mTLS / HTTP):
-  waygated ◄── mTLS (:9223, wg0 / IP / DNS) ──► waygate-agent ◄── gRPC (127.0.0.1:10085, loopback only) ──► xray
+  waygated ◄── reverse tunnel (outbound TLS 1.3 / WSS + inner mTLS + yamux, 0 inbound ports) ◄── waygate-agent (mode=reverse)
+  waygated ◄── direct mTLS (:9223, wg0 / IP / DNS, legacy/mixed) ──────────────────────────────► waygate-agent (mode=listen)
+  waygate-agent ◄── gRPC (127.0.0.1:10085, loopback only) ──► xray
   Operator ◄── SSH tunnel / wg0 / reverse proxy ──► waygated Admin UI (default 127.0.0.1:8090)
 ```
 
@@ -64,10 +69,12 @@ Waygate ships as **two static Linux binaries** (`CGO_ENABLED=0`, `amd64` and `ar
 - **TOTP 2FA (RFC 6238):** optional in-UI activation (secret encrypted in DB with `master.key`, QR provisioning + single-use recovery codes).
 - **Audit log:** all mutating actions (login, user/subscription CRUD, gateway and chain updates, IP rotation, alert edits) are recorded in `audit_log` without secret values.
 
-### 2.2. mTLS Between `waygated` and `waygate-agent`
-- `waygated pki init` creates an internal ECDSA P-256 CA (`0600`) and client certificate for `waygated`; `waygated pki issue-node` and `waygated pki rotate-node` issue/rotate per-node server certificates (SAN: private/public IP and/or node DNS name); `waygated pki status` audits expiry and SANs.
-- Both `waygated` and `waygate-agent` hot-reload mTLS certificates and CA on `SIGHUP` without dropping listeners.
-- The agent enforces `tls.RequireAndVerifyClientCert`, validates client CN/SAN (`waygated`), and requires TLS 1.3.
+### 2.2. mTLS & Reverse-Tunnel Enrollment Between `waygated` and `waygate-agent`
+- `waygated pki init` creates an internal ECDSA P-256 CA (`0600`) and client certificate for `waygated`; `waygated` automatically ensures a tunnel server certificate (`tunnel-server.crt`/`tunnel-server.key`) when `agent_tunnel_listen` is enabled. For legacy direct nodes, `waygated pki issue-node` and `waygated pki rotate-node` issue/rotate per-node server certificates (SAN: private/public IP and/or node DNS name); `waygated pki status` audits expiry and SANs.
+- **One-command reverse-tunnel enrollment (`waygate-agent join`):** an admin generates a single-use, time-bounded join token (`POST /api/v1/node-join-tokens`, stored only as `SHA-256(token)`). The agent generates its ECDSA P-256 private key locally (the key never leaves the node), verifies the server via `--ca-sha256` pinning (supporting both direct CA certs and WebPKI certificates behind L7 reverse proxies), submits a CSR to `POST /agent/enroll` (rate-limited, atomic single-transaction consume), and receives an authoritative CA-signed `ExtKeyUsageClientAuth` certificate bound to a server-assigned `agent_id` (CSR Subject/SANs are ignored; reserved `"waygated"` identity is rejected).
+- **Reverse-tunnel sessions (`internal/tunnel`):** both direct `tls://` (`ALPN "waygate-tunnel-v1"`) and `wss://` (`GET /agent/tunnel` with end-to-end inner TLS 1.3 `RequireAndVerifyClientCert` inside WebSocket frames) enforce TLS 1.3, verified CA chain, `ClientAuth` EKU, and CN/SAN match against a persisted `reverse` node's `agent_id`. Active `yamux` sessions apply bounded keepalive, 256 KiB stream windows, per-node concurrent stream caps, and monotonic session tokens so reconnecting agents atomically replace stale sessions without races.
+- Both `waygated` and `waygate-agent` hot-reload mTLS certificates and CA on `SIGHUP` (with `reverse` agents recycling their tunnel cleanly without restarting `xray`/`haproxy`).
+- Direct-mode agents enforce `tls.RequireAndVerifyClientCert`, validate client CN/SAN (`waygated`), and require TLS 1.3.
 - Configs and private keys use `0600` permissions (or `0640` in `0750` directories for Xray configs with `xray_group_readable: true` and `/etc/haproxy/haproxy.cfg` on HAProxy nodes) inside `0700`/`0750` directories while refusing symlinks.
 - **Systemd & narrow Polkit rule for `xray.service` and `haproxy.service`:** preserving full unit hardening (`NoNewPrivileges=yes`, `RestrictSUIDSGID=yes`, no `sudo` or `root`), the agent receives a narrow Polkit rule on `org.freedesktop.systemd1.manage-units` permitting `subject.user == "waygate-agent"` to invoke only `start`, `stop`, `restart`, and `reload` exclusively for `xray.service` and `haproxy.service` (`stop` is required for dynamic core switching and stopping the active core). For agent-managed Xray binaries, `xray.service` runs `ExecStart=/var/lib/waygate-agent/cores/xray/current run -c /etc/xray/config.json`, has group read/traverse access to the `0750` `/var/lib/waygate-agent/cores/xray` directory, and sets `AmbientCapabilities=CAP_NET_BIND_SERVICE` + `CapabilityBoundingSet=CAP_NET_BIND_SERVICE` instead of `setcap` on the binary. On HAProxy nodes, systemd configuration also grants write access to `/etc/haproxy` (`0750`, `haproxy.cfg` `0640`) via `ReadWritePaths=/etc/haproxy /var/lib/waygate-agent` and group membership (`haproxy`).
 
@@ -80,12 +87,13 @@ Waygate ships as **two static Linux binaries** (`CGO_ENABLED=0`, `amd64` and `ar
 
 ## 3. SQLite Schema (WAL)
 
-All state lives in a single `waygate.db` file (`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA synchronous=NORMAL;`) split into a single-writer RW pool and a read-only WAL pool (`mode=ro`, `PRAGMA query_only=ON`). The schema contains **18 application tables** (plus `schema_migrations`, managed by versioned migrations `0001_init.sql`, `0002_node_transit_transport.sql`, `0003_node_multicore.sql`, `0004_chain_transit_prefer.sql`):
+All state lives in a single `waygate.db` file (`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA synchronous=NORMAL;`) split into a single-writer RW pool and a read-only WAL pool (`mode=ro`, `PRAGMA query_only=ON`). The schema contains **19 application tables** (plus `schema_migrations`, managed by versioned migrations `0001_init.sql` through `0006_reverse_tunnel_enrollment.sql`):
 
 - `schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)`
 - `admins(id, username UNIQUE, password_hash, totp_secret_enc, totp_enabled CHECK(0|1), totp_last_step DEFAULT -1, recovery_hashes_json, created_at, updated_at)`
 - `sessions(id, admin_id FK->admins ON DELETE CASCADE, token_hash UNIQUE, csrf_token, user_agent, expires_at, last_seen_at, created_at)` + indexes `idx_sessions_admin_id`, `idx_sessions_expires_at`
-- `nodes(id, name UNIQUE, agent_addr, public_ipv4, public_ipv6, public_domain, publish_ipv6 CHECK(0|1), wg_ip, reality_mode CHECK('self_steal'|'external'), reality_sni, reality_dest, cover_tls_port CHECK(0..65535), exit_sni_mux CHECK(0|1), direct_port CHECK(0..65535), transit_port CHECK(0..65535), client_transport CHECK('xhttp'|'vision'), transit_transport CHECK('xhttp'|'vision'), core_type, core_config_json, config_mode, config_template_enc, reality_private_key_enc, reality_public_key, reality_short_id, host_label_base, enabled CHECK(0|1), last_seen_at, last_xray_version, last_core_version, last_config_hash, last_error, created_at, updated_at)`
+- `nodes(id, name UNIQUE, connection_mode CHECK('direct'|'reverse'), agent_id, agent_addr, public_ipv4, public_ipv6, public_domain, publish_ipv6 CHECK(0|1), wg_ip, reality_mode CHECK('self_steal'|'external'), reality_sni, reality_dest, cover_tls_port CHECK(0..65535), exit_sni_mux CHECK(0|1), direct_port CHECK(0..65535), transit_port CHECK(0..65535), client_transport CHECK('xhttp'|'vision'), transit_transport CHECK('xhttp'|'vision'), core_type, core_config_json, config_mode, config_template_enc, reality_private_key_enc, reality_public_key, reality_short_id, host_label_base, enabled CHECK(0|1), last_seen_at, last_xray_version, last_core_version, last_config_hash, last_error, created_at, updated_at)` + unique partial index `idx_nodes_agent_id` (`WHERE agent_id != ''`)
+- `node_join_tokens(id, token_hash UNIQUE, node_name, created_by, expires_at, used_at, used_node_id FK->nodes ON DELETE SET NULL, revoked_at, created_at)` + index `idx_node_join_tokens_expires_at`
 - `users(id, username UNIQUE, display_name, telegram_id, status CHECK('active'|'disabled'), note, created_at, updated_at)` + index `idx_users_status`
 - `subscriptions(id, user_id FK->users ON DELETE CASCADE, name, xray_email UNIQUE, vless_uuid UNIQUE, sub_token UNIQUE, status CHECK('active'|'disabled'|'expired'|'limited'), traffic_limit_bytes CHECK(>=0), traffic_used_bytes CHECK(>=0), traffic_reset_strategy CHECK('none'|'day'|'week'|'month'), last_reset_at, expire_at, note, created_at, updated_at, UNIQUE(user_id, name))` + indexes `idx_subscriptions_user_id`, `idx_subscriptions_status`
 - `app_settings(key PRIMARY KEY, value_json, secret_enc, updated_at)` — live runtime settings overrides (`subscription-page`, etc.)

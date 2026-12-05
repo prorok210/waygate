@@ -92,6 +92,57 @@ export const ActiveInstallNotice = meta.story({
   },
 });
 
+export const ReverseTunnelConnected = meta.story({
+  args: {
+    detail: {
+      ...xrayDetail,
+      node: {
+        ...xrayDetail.node,
+        name: 'edge-reverse-01',
+        agent_addr: '',
+        wg_ip: '',
+        public_ipv4: '203.0.113.41',
+        public_ipv6: '',
+        publish_ipv6: false,
+        connection_mode: 'reverse',
+        agent_id: 'agent-edge-reverse-01',
+        tunnel: {
+          connected: true,
+          transport: 'mtls',
+          remote_addr: '203.0.113.41:51422',
+          connected_at: '2026-12-05T10:00:00Z',
+          uptime_sec: 7265,
+        },
+      },
+    },
+  },
+});
+
+export const ReverseTunnelDisconnected = meta.story({
+  args: {
+    detail: {
+      ...xrayDetail,
+      node: {
+        ...xrayDetail.node,
+        name: 'edge-reverse-02',
+        agent_addr: '',
+        wg_ip: '',
+        public_ipv4: '203.0.113.42',
+        public_ipv6: '',
+        publish_ipv6: false,
+        connection_mode: 'reverse',
+        agent_id: 'agent-edge-reverse-02',
+        last_status: 'down',
+        tunnel: {
+          connected: false,
+          transport: 'wss',
+          uptime_sec: 0,
+        },
+      },
+    },
+  },
+});
+
 export const RussianLocale = meta.story({
   globals: {
     locale: 'ru',

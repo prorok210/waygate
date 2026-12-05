@@ -1,4 +1,7 @@
 {
+  "mode": "listen",
+  "control_plane_addr": "",
+  "tunnel_keepalive_sec": 20,
   "listen_addr": "10.250.0.2:9223",
   "role": "node",
   "core_type": "xray",

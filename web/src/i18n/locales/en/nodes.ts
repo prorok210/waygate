@@ -1,5 +1,6 @@
 import { nodesCoreEn } from './nodesCore';
 import { nodesCoreInstallEn } from './nodesCoreInstall';
+import { nodesAddDrawerReverseEn, nodesTunnelEn } from './nodesTunnel';
 import { nodesWorkbenchEn } from './nodesWorkbench';
 
 export const nodesEn = {
@@ -107,6 +108,7 @@ export const nodesEn = {
     expired: 'mTLS Expired',
     unavailable: 'mTLS Unavailable',
   },
+  tunnel: nodesTunnelEn,
   dialogs: {
     restartTitle: 'Restart core on {{name}}?',
     restartFallbackTitle: 'Restart core',
@@ -228,6 +230,7 @@ export const nodesEn = {
     valueForMetaAria: 'Value for {{key}}',
     maxMetaError: 'Maximum of {{max}} metadata entries reached.',
     externalDestRequired: 'External REALITY destination (host:port) is required when mode is External.',
+    ...nodesAddDrawerReverseEn,
   },
   tabs: {
     ariaLabel: 'Node detail sections',

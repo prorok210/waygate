@@ -69,9 +69,22 @@ export function resolveActiveCoreVersion(
   return `v${raw.replace(/^v/i, '')}`;
 }
 
+export function isReverseTunnelNode(node: Pick<NodeDTO, 'connection_mode'>): boolean {
+  return (node.connection_mode ?? 'direct').trim().toLowerCase() === 'reverse';
+}
+
 export function getNodeAgentStatus(node: NodeDTO): NodeAgentStatusDisplay {
   if (!node.enabled) {
     return { status: 'disabled', tone: 'muted', label: 'Disabled' };
+  }
+  if (isReverseTunnelNode(node)) {
+    if (node.tunnel?.connected) {
+      return { status: 'online', tone: 'ok', label: 'Online' };
+    }
+    if (node.last_seen_at === null) {
+      return { status: 'pending', tone: 'info', label: 'Pending' };
+    }
+    return { status: 'offline', tone: 'crit', label: 'Offline' };
   }
   if (node.last_seen_at === null) {
     return { status: 'pending', tone: 'info', label: 'Pending' };
@@ -131,6 +144,12 @@ export function getNodeHealthDisplay(node: NodeDTO, xrayUp?: boolean): NodeHealt
   if (!node.enabled) {
     return { status: 'disabled', tone: 'muted', label: 'Disabled' };
   }
+  if (isReverseTunnelNode(node) && !node.tunnel?.connected) {
+    if (node.last_seen_at === null) {
+      return { status: 'pendingFirstPoll', tone: 'info', label: 'Pending First Poll' };
+    }
+    return { status: 'unreachable', tone: 'crit', label: 'Unreachable' };
+  }
   if (node.last_seen_at === null) {
     return { status: 'pendingFirstPoll', tone: 'info', label: 'Pending First Poll' };
   }
@@ -149,6 +168,9 @@ export function getNodeHealthDisplay(node: NodeDTO, xrayUp?: boolean): NodeHealt
 
 export function nodeNeedsAttention(node: NodeDTO): boolean {
   if (!node.enabled) return false;
+  if (isReverseTunnelNode(node) && !node.tunnel?.connected && node.last_seen_at !== null) {
+    return true;
+  }
   return Boolean(node.last_error);
 }
 

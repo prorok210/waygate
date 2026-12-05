@@ -2,6 +2,7 @@ import type { DeepStringify } from '../../types';
 import type { nodesEn } from '../en/nodes';
 import { nodesCoreRu } from './nodesCore';
 import { nodesCoreInstallRu } from './nodesCoreInstall';
+import { nodesAddDrawerReverseRu, nodesTunnelRu } from './nodesTunnel';
 import { nodesWorkbenchRu } from './nodesWorkbench';
 
 export const nodesRu = {
@@ -109,6 +110,7 @@ export const nodesRu = {
     expired: 'mTLS истёк',
     unavailable: 'mTLS недоступен',
   },
+  tunnel: nodesTunnelRu,
   dialogs: {
     restartTitle: 'Перезапустить ядро на {{name}}?',
     restartFallbackTitle: 'Перезапустить ядро',
@@ -229,6 +231,7 @@ export const nodesRu = {
     valueForMetaAria: 'Значение для {{key}}',
     maxMetaError: 'Достигнут предел записей метаданных ({{max}}).',
     externalDestRequired: 'Для внешнего режима REALITY необходимо указать адрес назначения (host:port).',
+    ...nodesAddDrawerReverseRu,
   },
   tabs: {
     ariaLabel: 'Разделы узла',

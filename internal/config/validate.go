@@ -215,6 +215,75 @@ func validatePublicHTTPSBaseURL(raw string) error {
 	return validateExternalURL(raw, true, false)
 }
 
+// validateTunnelPublicURL validates agent_tunnel_public_url (tls://host:port or wss://host[:port][/path]).
+func validateTunnelPublicURL(raw string) (string, error) {
+	if raw == "" || strings.TrimSpace(raw) != raw || containsControl(raw) {
+		return "", fmt.Errorf("%w: URL must be non-empty without whitespace or control characters", ErrInvalidConfig)
+	}
+	if len(raw) > 2048 {
+		return "", fmt.Errorf("%w: URL exceeds maximum length", ErrInvalidConfig)
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("%w: malformed URL", ErrInvalidConfig)
+	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "", fmt.Errorf("%w: credentials, query, and fragment are forbidden", ErrInvalidConfig)
+	}
+	if hasPathTraversal(u.Path) || hasPathTraversal(u.RawPath) {
+		return "", fmt.Errorf("%w: path traversal is forbidden", ErrInvalidConfig)
+	}
+	if err := validateTunnelPublicURLSchemeAndPort(u); err != nil {
+		return "", err
+	}
+	if err := validateTunnelPublicURLHost(u.Hostname()); err != nil {
+		return "", err
+	}
+	return strings.TrimRight(raw, "/"), nil
+}
+
+func validateTunnelPublicURLSchemeAndPort(u *url.URL) error {
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "tls" && scheme != "wss" {
+		return fmt.Errorf("%w: scheme must be tls or wss", ErrInvalidConfig)
+	}
+	if strings.HasSuffix(u.Host, ":") {
+		return fmt.Errorf("%w: host has empty port", ErrInvalidConfig)
+	}
+	portStr := u.Port()
+	if scheme == "tls" {
+		if portStr == "" {
+			return fmt.Errorf("%w: tls:// URL requires an explicit port", ErrInvalidConfig)
+		}
+		if u.Path != "" && u.Path != "/" {
+			return fmt.Errorf("%w: tls:// URL must not include a path", ErrInvalidConfig)
+		}
+	}
+	if portStr != "" {
+		if _, err := parseStrictPort(portStr); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidConfig, err)
+		}
+	}
+	return nil
+}
+
+func validateTunnelPublicURLHost(host string) error {
+	if host == "" {
+		return fmt.Errorf("%w: host is required", ErrInvalidConfig)
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		if ip.Zone() != "" || ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
+			return fmt.Errorf("%w: invalid IP host in tunnel public URL", ErrInvalidConfig)
+		}
+		return nil
+	}
+	lowerHost := strings.TrimSuffix(strings.ToLower(host), ".")
+	if err := validatePublicFQDN(lowerHost); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidConfig, err)
+	}
+	return nil
+}
+
 func validateExternalURL(raw string, requireHTTPS bool, originOnly bool) error {
 	if raw == "" || strings.TrimSpace(raw) != raw || containsControl(raw) {
 		return fmt.Errorf("%w: URL must be non-empty without whitespace or control characters", ErrInvalidConfig)
