@@ -14,7 +14,9 @@ import {
 import type { DataTableColumn } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
 import { useNodeIPAndProviders } from '../hooks/useNodeIPAndProviders';
+import { NodeCloudStatusCard } from './NodeCloudStatusCard';
 import { ProviderMetaFieldsEditor } from './ProviderMetaFieldsEditor';
+import { ProviderServerPicker } from './ProviderServerPicker';
 
 export interface NodeIPAndProvidersTabProps {
   detail: NodeDetailDTO;
@@ -111,6 +113,20 @@ export function NodeIPAndProvidersTab({ detail }: NodeIPAndProvidersTabProps) {
         </div>
       </div>
 
+      {state.cloudInfo.enabled ? (
+        <NodeCloudStatusCard
+          providerName={state.cloudInfo.providerName}
+          serverId={state.cloudInfo.serverId}
+          data={state.cloudInfo.data}
+          loading={state.cloudInfo.isLoading}
+          fetching={state.cloudInfo.isFetching}
+          error={state.cloudInfo.error}
+          syncingIp={state.cloudInfo.isSyncingIp}
+          onRefresh={state.cloudInfo.refresh}
+          onSyncIp={state.cloudInfo.syncIpFromProvider}
+        />
+      ) : null}
+
       <DataTable
         title={t('nodes.ipTab.latestChecksTitle')}
         variant="dense"
@@ -192,15 +208,35 @@ export function NodeIPAndProvidersTab({ detail }: NodeIPAndProvidersTabProps) {
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {state.ipProviderId ? (
-            <ProviderMetaFieldsEditor
-              key={`node-ip-${state.selectedIpProvider?.kind ?? detail.ip_provider?.kind ?? state.ipProviderId}`}
-              idPrefix="node-ip-meta"
-              label={t('nodes.addDrawer.ipProviderMeta')}
-              provider={state.selectedIpProvider}
-              descriptor={state.selectedIpDescriptor}
-              entries={state.ipMeta}
-              onChange={state.setIpMeta}
-            />
+            <div className="flex flex-col gap-3">
+              {state.serverDiscovery.supported ? (
+                <ProviderServerPicker
+                  idPrefix="node-ip-tab"
+                  expanded={state.serverDiscovery.expanded}
+                  servers={state.serverDiscovery.servers}
+                  selectedServerId={state.ipMeta.server_id ?? ''}
+                  nodePublicIpv4={node.public_ipv4}
+                  nodePublicIpv6={node.public_ipv6}
+                  loading={state.serverDiscovery.isLoading}
+                  refreshing={state.serverDiscovery.isFetching}
+                  error={state.serverDiscovery.error}
+                  fillingIps={state.serverDiscovery.fillingIps}
+                  onExpand={state.serverDiscovery.onExpand}
+                  onRefresh={state.serverDiscovery.refresh}
+                  onSelectServer={state.serverDiscovery.onSelectServer}
+                  onFillNodeIps={state.serverDiscovery.onFillNodeIps}
+                />
+              ) : null}
+              <ProviderMetaFieldsEditor
+                key={`node-ip-${state.selectedIpProvider?.kind ?? detail.ip_provider?.kind ?? state.ipProviderId}`}
+                idPrefix="node-ip-meta"
+                label={t('nodes.addDrawer.ipProviderMeta')}
+                provider={state.selectedIpProvider}
+                descriptor={state.selectedIpDescriptor}
+                entries={state.ipMeta}
+                onChange={state.setIpMeta}
+              />
+            </div>
           ) : null}
           {state.dnsProviderId ? (
             <ProviderMetaFieldsEditor

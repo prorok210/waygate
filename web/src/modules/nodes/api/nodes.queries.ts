@@ -31,6 +31,7 @@ import type {
   NodeDetailDTO,
   NodeHostInfoDTO,
   NodeListResponse,
+  NodeProviderInfoDTO,
   NodeRebootResponse,
   NodeRestartResponse,
   NodeRotateIPRequest,
@@ -52,6 +53,7 @@ export const nodesKeys = {
   list: (enabled?: boolean) => keys.of('list', { enabled }),
   detail: (id: number) => keys.of('detail', id),
   hostinfo: (id: number) => keys.of('hostinfo', id),
+  providerInfo: (id: number) => keys.of('providerInfo', id),
   config: (id: number, revealSecrets: boolean) => keys.of('config', id, { revealSecrets }),
   coreInstallStatus: (id: number) => keys.of('coreInstallStatus', id),
   joinTokens: () => keys.of('joinTokens'),
@@ -87,6 +89,8 @@ export const nodesApi = {
     apiClient.get<NodeDetailDTO>(`/api/v1/nodes/${id}/detail`, options),
   hostinfo: (id: number, options?: RequestOptions) =>
     apiClient.get<NodeHostInfoDTO>(`/api/v1/nodes/${id}/hostinfo`, options),
+  providerInfo: (id: number, options?: RequestOptions) =>
+    apiClient.get<NodeProviderInfoDTO>(`/api/v1/nodes/${id}/provider-info`, options),
   sync: (id: number) => apiClient.post<NodeSyncResponse>(`/api/v1/nodes/${id}/sync`),
   restart: (id: number) => apiClient.post<NodeRestartResponse>(`/api/v1/nodes/${id}/restart`),
   reboot: (id: number) => apiClient.post<NodeRebootResponse>(`/api/v1/nodes/${id}/reboot`),
@@ -152,6 +156,11 @@ export const nodesQueries = {
     queryOptions({
       queryKey: nodesKeys.hostinfo(id),
       queryFn: ({ signal }) => nodesApi.hostinfo(id, { signal }),
+    }),
+  providerInfo: (id: number) =>
+    queryOptions({
+      queryKey: nodesKeys.providerInfo(id),
+      queryFn: ({ signal }) => nodesApi.providerInfo(id, { signal }),
     }),
   config: (id: number, revealSecrets = false) =>
     queryOptions({

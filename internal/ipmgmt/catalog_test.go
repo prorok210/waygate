@@ -22,16 +22,26 @@ func TestCatalogDescriptorsCapabilitiesAndImmutability(t *testing.T) {
 	assert.False(t, hz.Capabilities.RequiresManualIP)
 	assert.True(t, hz.Capabilities.CanRotateIP)
 	assert.True(t, hz.Capabilities.CanRebootServer)
+	assert.True(t, hz.Capabilities.CanDiscoverServers)
 	assert.Equal(t, HetznerPrimaryRotationFlow(), hz.Capabilities.RotationFlow)
 
 	assert.Equal(t, []string{"api_token", "base_url"}, fieldKeys(hz.Fields))
 	assert.False(t, hz.Fields[0].Advanced)
 	assert.True(t, hz.Fields[1].Advanced)
-	assert.Equal(t, []string{"server_id", "ip_type", "datacenter", "home_location"}, fieldKeys(hz.NodeFields))
+	assert.Equal(t, []string{
+		"server_id",
+		"ip_type",
+		"datacenter",
+		"home_location",
+		"primary_ip_id_ipv4",
+		"primary_ip_id_ipv6",
+	}, fieldKeys(hz.NodeFields))
 	assert.True(t, hz.NodeFields[0].Required)
 	assert.Equal(t, HetznerIPTypePrimary, hz.NodeFields[1].Placeholder)
 	assert.True(t, hz.NodeFields[2].Advanced)
 	assert.True(t, hz.NodeFields[3].Advanced)
+	assert.True(t, hz.NodeFields[4].Advanced)
+	assert.True(t, hz.NodeFields[5].Advanced)
 
 	// Mutating returned RotationFlow or NodeFields must not mutate registry state.
 	hz.Capabilities.RotationFlow[0] = "tampered-step"

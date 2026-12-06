@@ -1,5 +1,6 @@
 import { nodesCoreEn } from './nodesCore';
 import { nodesCoreInstallEn } from './nodesCoreInstall';
+import { nodesDiscoveryEn } from './nodesDiscovery';
 import { nodesAddDrawerReverseEn, nodesTunnelEn } from './nodesTunnel';
 import { nodesWorkbenchEn } from './nodesWorkbench';
 
@@ -413,6 +414,7 @@ export const nodesEn = {
   workbench: nodesWorkbenchEn,
   coreInstall: nodesCoreInstallEn,
   ...nodesCoreEn,
+  ...nodesDiscoveryEn,
   mirrorsCountBadge: '{{active}}/{{total}} mirrors',
   mirrorsCountBadgeAria: '{{active}} active of {{total}} subscription mirrors',
   generateRealityKeypair: 'Generate REALITY Keypair',

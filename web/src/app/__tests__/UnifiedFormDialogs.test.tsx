@@ -106,6 +106,7 @@ const SAMPLE_CATALOG: ProviderDescriptorDTO[] = [
       can_allocate_ip: true,
       can_rotate_ip: true,
       can_reboot_server: true,
+      can_discover_servers: true,
       can_manage_dns: false,
       requires_manual_ip: false,
     },
@@ -143,6 +144,7 @@ describe('Unified centered resource form dialogs', () => {
     vi.spyOn(nodesApi, 'listCores').mockResolvedValue({ items: [] });
     vi.spyOn(providersApi, 'list').mockResolvedValue({ items: [SAMPLE_PROVIDER] });
     vi.spyOn(providersApi, 'catalog').mockResolvedValue({ items: SAMPLE_CATALOG });
+    vi.spyOn(providersApi, 'servers').mockResolvedValue({ items: [] });
   });
 
   afterEach(() => {

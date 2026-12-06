@@ -10,14 +10,13 @@ import {
   Pill,
   PillLabel,
   SegmentedControl,
-  Select,
   StatusBadge,
   TextInput,
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { type ProbeAutoFilledField, useAddNodeForm } from '../hooks/useAddNodeForm';
 import { useReverseJoinToken } from '../hooks/useReverseJoinToken';
-import { ProviderMetaFieldsEditor } from './ProviderMetaFieldsEditor';
+import { AddNodeProvidersSection } from './AddNodeProvidersSection';
 import { ReverseTunnelJoinSection } from './ReverseTunnelJoinSection';
 
 export interface AddNodeDrawerProps {
@@ -367,63 +366,25 @@ export function AddNodeDrawer({ open, onOpenChange, onCreated }: AddNodeDrawerPr
             </div>
           </div>
 
-          <div className="flex flex-col gap-3">
-            <span className="type-header text-fg-muted">{t('nodes.addDrawer.sectionProviders')}</span>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <FormField id="add-node-ip-provider" label={t('nodes.addDrawer.vmIpProvider')} optional>
-                <Select
-                  id="add-node-ip-provider"
-                  value={fields.ipProviderId}
-                  onChange={(e) => fields.setIpProviderId(e.target.value)}
-                >
-                  <option value="">{t('nodes.addDrawer.unbound')}</option>
-                  {form.vmProviders.map((p) => (
-                    <option key={p.id} value={String(p.id)}>
-                      {p.name} ({p.kind})
-                    </option>
-                  ))}
-                </Select>
-              </FormField>
-              <FormField id="add-node-dns-provider" label={t('nodes.addDrawer.dnsProvider')} optional>
-                <Select
-                  id="add-node-dns-provider"
-                  value={fields.dnsProviderId}
-                  onChange={(e) => fields.setDnsProviderId(e.target.value)}
-                >
-                  <option value="">{t('nodes.addDrawer.unbound')}</option>
-                  {form.dnsProviders.map((p) => (
-                    <option key={p.id} value={String(p.id)}>
-                      {p.name} ({p.kind})
-                    </option>
-                  ))}
-                </Select>
-              </FormField>
-            </div>
-
-            {fields.ipProviderId ? (
-              <ProviderMetaFieldsEditor
-                key={`ip-${form.selectedIpProvider?.kind ?? fields.ipProviderId}`}
-                idPrefix="add-ip-meta"
-                label={t('nodes.addDrawer.ipProviderMeta')}
-                provider={form.selectedIpProvider}
-                descriptor={form.selectedIpDescriptor}
-                entries={fields.ipProviderMeta}
-                onChange={fields.setIpProviderMeta}
-              />
-            ) : null}
-
-            {fields.dnsProviderId ? (
-              <ProviderMetaFieldsEditor
-                key={`dns-${form.selectedDnsProvider?.kind ?? fields.dnsProviderId}`}
-                idPrefix="add-dns-meta"
-                label={t('nodes.addDrawer.dnsProviderMeta')}
-                provider={form.selectedDnsProvider}
-                descriptor={form.selectedDnsDescriptor}
-                entries={fields.dnsProviderMeta}
-                onChange={fields.setDnsProviderMeta}
-              />
-            ) : null}
-          </div>
+          <AddNodeProvidersSection
+            vmProviders={form.vmProviders}
+            dnsProviders={form.dnsProviders}
+            ipProviderId={fields.ipProviderId}
+            dnsProviderId={fields.dnsProviderId}
+            ipProviderMeta={fields.ipProviderMeta}
+            dnsProviderMeta={fields.dnsProviderMeta}
+            selectedIpProvider={form.selectedIpProvider}
+            selectedDnsProvider={form.selectedDnsProvider}
+            selectedIpDescriptor={form.selectedIpDescriptor}
+            selectedDnsDescriptor={form.selectedDnsDescriptor}
+            nodePublicIpv4={fields.publicIpv4}
+            nodePublicIpv6={fields.publicIpv6}
+            serverDiscovery={form.serverDiscovery}
+            onIpProviderChange={fields.setIpProviderId}
+            onDnsProviderChange={fields.setDnsProviderId}
+            onIpMetaChange={fields.setIpProviderMeta}
+            onDnsMetaChange={fields.setDnsProviderMeta}
+          />
         </form>
       )}
     </Dialog>

@@ -53,6 +53,7 @@ export const SAMPLE_CATALOG: ProviderDescriptorDTO[] = [
       can_manage_dns: false,
       can_reboot_server: true,
       can_rotate_ip: true,
+      can_discover_servers: true,
       requires_manual_ip: false,
       rotation_flow: ['poweroff', 'create_primary_ip', 'poweron'],
     },
@@ -117,6 +118,7 @@ export const SAMPLE_CATALOG: ProviderDescriptorDTO[] = [
       can_manage_dns: false,
       can_reboot_server: false,
       can_rotate_ip: false,
+      can_discover_servers: false,
       requires_manual_ip: false,
     },
     fields: [
@@ -163,6 +165,7 @@ export const SAMPLE_CATALOG: ProviderDescriptorDTO[] = [
       can_manage_dns: true,
       can_reboot_server: false,
       can_rotate_ip: false,
+      can_discover_servers: false,
       requires_manual_ip: false,
     },
     fields: [

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -611,4 +613,219 @@ func TestNodeRotateIPAndRebootEndpointsValidationAndErrors(t *testing.T) {
 
 	ipSvc.EXPECT().RebootNode(mock.Anything, mock.Anything, node.ID).Return(nil, ipmgmt.ErrUnsupported).Once()
 	assert.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/nodes/"+idStr+"/reboot", map[string]any{}, sess).Code)
+}
+
+type fakeDiscoveryResolver struct {
+	provider ipmgmt.Provider
+}
+
+func (r *fakeDiscoveryResolver) ResolveProvider(_ context.Context, _ store.Provider) (ipmgmt.Provider, error) {
+	return r.provider, nil
+}
+
+type fakeDiscoverableProvider struct {
+	kind      string
+	caps      ipmgmt.Capabilities
+	listFn    func(ctx context.Context) ([]ipmgmt.CloudServer, error)
+	getFn     func(ctx context.Context, serverID string) (*ipmgmt.CloudServer, error)
+	listCalls atomic.Int64
+	getCalls  atomic.Int64
+}
+
+func (p *fakeDiscoverableProvider) Kind() string                             { return p.kind }
+func (p *fakeDiscoverableProvider) ValidateConfig(_ map[string]string) error { return nil }
+func (p *fakeDiscoverableProvider) Capabilities() ipmgmt.Capabilities        { return p.caps }
+
+func (p *fakeDiscoverableProvider) ListServers(ctx context.Context) ([]ipmgmt.CloudServer, error) {
+	p.listCalls.Add(1)
+	return p.listFn(ctx)
+}
+
+func (p *fakeDiscoverableProvider) GetServer(ctx context.Context, serverID string) (*ipmgmt.CloudServer, error) {
+	p.getCalls.Add(1)
+	return p.getFn(ctx, serverID)
+}
+
+func TestProviderServersAndNodeProviderInfo(t *testing.T) {
+	discProv := &fakeDiscoverableProvider{
+		kind: ipmgmt.ProviderKindHetzner,
+		caps: ipmgmt.Capabilities{
+			CanAllocateIP:      true,
+			CanRotateIP:        true,
+			CanRebootServer:    true,
+			CanDiscoverServers: true,
+		},
+		listFn: func(_ context.Context) ([]ipmgmt.CloudServer, error) {
+			return []ipmgmt.CloudServer{
+				{
+					ID:            "101",
+					Name:          "edge-eu-1",
+					Status:        "running",
+					Datacenter:    "fsn1-dc14",
+					Location:      "fsn1",
+					ServerType:    "cpx11",
+					PublicIPv4:    "198.51.100.10",
+					PublicIPv6:    "2001:db8::10",
+					PrimaryIPv4ID: "501",
+					PrimaryIPv6ID: "502",
+				},
+			}, nil
+		},
+		getFn: func(_ context.Context, serverID string) (*ipmgmt.CloudServer, error) {
+			switch serverID {
+			case "101":
+				return &ipmgmt.CloudServer{
+					ID:         "101",
+					Name:       "edge-eu-1",
+					Status:     "running",
+					Datacenter: "fsn1-dc14",
+					Location:   "fsn1",
+					PublicIPv4: "198.51.100.10",
+					PublicIPv6: "2001:db8::10",
+				}, nil
+			case "102":
+				return &ipmgmt.CloudServer{
+					ID:         "102",
+					Name:       "edge-eu-2",
+					Status:     "off",
+					PublicIPv4: "203.0.113.200",
+					PublicIPv6: "2001:db8:2::1",
+				}, nil
+			case "404":
+				return nil, ipmgmt.ErrNotFound
+			default:
+				return nil, errors.New("upstream error super-secret-token")
+			}
+		},
+	}
+
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.ProviderResolver = &fakeDiscoveryResolver{provider: discProv}
+	})
+	sess := env.fastLogin(t)
+	ctx := t.Context()
+
+	hzProv := &store.Provider{Name: "hz-main", Kind: ipmgmt.ProviderKindHetzner, Category: "vm"}
+	sbProv := &store.Provider{Name: "sb-no-disc", Kind: ipmgmt.ProviderKindSprintbox, Category: "vm"}
+	cfProv := &store.Provider{Name: "cf-dns", Kind: ipmgmt.ProviderKindCloudflare, Category: "dns"}
+	require.NoError(t, env.st.CreateProvider(ctx, hzProv))
+	require.NoError(t, env.st.CreateProvider(ctx, sbProv))
+	require.NoError(t, env.st.CreateProvider(ctx, cfProv))
+
+	// Unsupported providers return 400 discovery_unsupported without invoking provider.
+	for _, pid := range []int64{sbProv.ID, cfProv.ID} {
+		rec := env.doReq(http.MethodGet, "/api/v1/providers/"+strconv.FormatInt(pid, 10)+"/servers", nil, sess)
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+		assert.Contains(t, rec.Body.String(), "discovery_unsupported")
+	}
+	assert.Zero(t, discProv.listCalls.Load())
+
+	// First call populates cache; second uses cache; refresh=true bypasses cache; TTL expiry reloads.
+	hzPath := "/api/v1/providers/" + strconv.FormatInt(hzProv.ID, 10) + "/servers"
+	rec1 := env.doReq(http.MethodGet, hzPath, nil, sess)
+	require.Equal(t, http.StatusOK, rec1.Code)
+	var listResp ProviderServersResponse
+	require.NoError(t, json.Unmarshal(rec1.Body.Bytes(), &listResp))
+	require.Len(t, listResp.Items, 1)
+	assert.Equal(t, "101", listResp.Items[0].ID)
+	assert.Equal(t, int64(1), discProv.listCalls.Load())
+
+	recCached := env.doReq(http.MethodGet, hzPath, nil, sess)
+	require.Equal(t, http.StatusOK, recCached.Code)
+	assert.Equal(t, int64(1), discProv.listCalls.Load())
+
+	recRefresh := env.doReq(http.MethodGet, hzPath+"?refresh=true", nil, sess)
+	require.Equal(t, http.StatusOK, recRefresh.Code)
+	assert.Equal(t, int64(2), discProv.listCalls.Load())
+
+	env.advance(providerDiscoveryCacheTTL + time.Second)
+	recExpired := env.doReq(http.MethodGet, hzPath, nil, sess)
+	require.Equal(t, http.StatusOK, recExpired.Code)
+	assert.Equal(t, int64(3), discProv.listCalls.Load())
+
+	assert.Equal(t, http.StatusBadRequest, env.doReq(http.MethodGet, hzPath+"?refresh=invalid", nil, sess).Code)
+	assert.Equal(t, http.StatusNotFound, env.doReq(http.MethodGet, "/api/v1/providers/999999/servers", nil, sess).Code)
+
+	// Nodes: unbound, sprintbox, empty server_id, matched canonical IPv6, drifted IPv4/IPv6.
+	nUnbound := &store.Node{Name: "n-unbound", AgentAddr: "10.250.0.21:9223", PublicIPv4: "198.51.100.21", Enabled: true}
+	nSB := &store.Node{Name: "n-sb", AgentAddr: "10.250.0.22:9223", PublicIPv4: "198.51.100.22", IPProviderID: &sbProv.ID, IPProviderMetaJSON: `{"server_id":"1"}`, Enabled: true}
+	nNoSrv := &store.Node{Name: "n-nosrv", AgentAddr: "10.250.0.23:9223", PublicIPv4: "198.51.100.23", IPProviderID: &hzProv.ID, Enabled: true}
+	nMatch := &store.Node{
+		Name: "n-match", AgentAddr: "10.250.0.24:9223",
+		PublicIPv4: "198.51.100.10", PublicIPv6: "2001:0db8:0000:0000::10",
+		IPProviderID: &hzProv.ID, IPProviderMetaJSON: `{"server_id":"101"}`, Enabled: true,
+	}
+	nDrift := &store.Node{
+		Name: "n-drift", AgentAddr: "10.250.0.25:9223",
+		PublicIPv4: "198.51.100.99", PublicIPv6: "",
+		IPProviderID: &hzProv.ID, IPProviderMetaJSON: `{"server_id":"102"}`, Enabled: true,
+	}
+	nErr := &store.Node{
+		Name: "n-err", AgentAddr: "10.250.0.26:9223",
+		PublicIPv4:   "198.51.100.26",
+		IPProviderID: &hzProv.ID, IPProviderMetaJSON: `{"server_id":"500"}`, Enabled: true,
+	}
+	for _, n := range []*store.Node{nUnbound, nSB, nNoSrv, nMatch, nDrift, nErr} {
+		require.NoError(t, env.st.CreateNode(ctx, n))
+	}
+
+	// Regular GET /nodes/{id}/detail must NEVER trigger external server discovery calls.
+	beforeGetCalls := discProv.getCalls.Load()
+	detailRec := env.doReq(http.MethodGet, "/api/v1/nodes/"+strconv.FormatInt(nMatch.ID, 10)+"/detail", nil, sess)
+	require.Equal(t, http.StatusOK, detailRec.Code)
+	assert.Equal(t, beforeGetCalls, discProv.getCalls.Load())
+
+	for _, n := range []*store.Node{nUnbound, nSB, nNoSrv} {
+		rec := env.doReq(http.MethodGet, "/api/v1/nodes/"+strconv.FormatInt(n.ID, 10)+"/provider-info", nil, sess)
+		require.Equal(t, http.StatusOK, rec.Code)
+		var dto NodeProviderInfoDTO
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &dto))
+		assert.False(t, dto.Supported)
+		assert.Nil(t, dto.Server)
+	}
+	assert.Equal(t, beforeGetCalls, discProv.getCalls.Load())
+
+	recMatch := env.doReq(http.MethodGet, "/api/v1/nodes/"+strconv.FormatInt(nMatch.ID, 10)+"/provider-info", nil, sess)
+	require.Equal(t, http.StatusOK, recMatch.Code)
+	var dtoMatch NodeProviderInfoDTO
+	require.NoError(t, json.Unmarshal(recMatch.Body.Bytes(), &dtoMatch))
+	assert.True(t, dtoMatch.Supported)
+	assert.False(t, dtoMatch.IPv4Drift)
+	assert.False(t, dtoMatch.IPv6Drift)
+	require.NotNil(t, dtoMatch.Server)
+	assert.Equal(t, "running", dtoMatch.Server.Status)
+
+	recDrift := env.doReq(http.MethodGet, "/api/v1/nodes/"+strconv.FormatInt(nDrift.ID, 10)+"/provider-info", nil, sess)
+	require.Equal(t, http.StatusOK, recDrift.Code)
+	var dtoDrift NodeProviderInfoDTO
+	require.NoError(t, json.Unmarshal(recDrift.Body.Bytes(), &dtoDrift))
+	assert.True(t, dtoDrift.Supported)
+	assert.True(t, dtoDrift.IPv4Drift)
+	assert.True(t, dtoDrift.IPv6Drift)
+	assert.Equal(t, "off", dtoDrift.Server.Status)
+	assert.Equal(t, "203.0.113.200", dtoDrift.Server.PublicIPv4)
+
+	// Upstream errors degrade gracefully with error_code/error without leaking internal secrets.
+	recErr := env.doReq(http.MethodGet, "/api/v1/nodes/"+strconv.FormatInt(nErr.ID, 10)+"/provider-info", nil, sess)
+	require.Equal(t, http.StatusOK, recErr.Code)
+	var dtoErr NodeProviderInfoDTO
+	require.NoError(t, json.Unmarshal(recErr.Body.Bytes(), &dtoErr))
+	assert.True(t, dtoErr.Supported)
+	assert.Nil(t, dtoErr.Server)
+	assert.Equal(t, "provider_error", dtoErr.ErrorCode)
+	assert.NotContains(t, recErr.Body.String(), "super-secret-token")
+
+	// Missing VM (404 from provider) degrades with server_not_found cleanly.
+	nMissing := &store.Node{
+		Name: "n-missing", AgentAddr: "10.250.0.27:9223",
+		PublicIPv4: "198.51.100.27", IPProviderID: &hzProv.ID, IPProviderMetaJSON: `{"server_id":"404"}`, Enabled: true,
+	}
+	require.NoError(t, env.st.CreateNode(ctx, nMissing))
+	recMissing := env.doReq(http.MethodGet, "/api/v1/nodes/"+strconv.FormatInt(nMissing.ID, 10)+"/provider-info", nil, sess)
+	require.Equal(t, http.StatusOK, recMissing.Code)
+	var dtoMissing NodeProviderInfoDTO
+	require.NoError(t, json.Unmarshal(recMissing.Body.Bytes(), &dtoMissing))
+	assert.True(t, dtoMissing.Supported)
+	assert.Nil(t, dtoMissing.Server)
+	assert.Equal(t, "server_not_found", dtoMissing.ErrorCode)
 }
