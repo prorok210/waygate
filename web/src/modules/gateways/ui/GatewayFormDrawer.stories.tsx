@@ -47,11 +47,19 @@ export const CreateProbeSucceeded = meta.story({
   },
 });
 
+let releaseProbingLoading: (() => void) | null = null;
+
 export const CreateProbingLoading = meta.story({
   beforeEach({ msw }) {
+    let gateResolve: (() => void) | null = null;
+    const gate = new Promise<void>((resolve) => {
+      gateResolve = resolve;
+    });
+    releaseProbingLoading = () => gateResolve?.();
+
     msw.use(
       http.post('/api/v1/gateways/probe', async () => {
-        await delay(250);
+        await Promise.race([gate, delay(4000)]);
         return HttpResponse.json({
           ok: true,
           rtt_ms: 21,
@@ -60,12 +68,21 @@ export const CreateProbingLoading = meta.story({
         });
       }),
     );
+
+    return () => {
+      gateResolve?.();
+      releaseProbingLoading = null;
+    };
   },
   play: async ({ userEvent }) => {
     const dialog = await screen.findByRole('dialog');
     await userEvent.type(within(dialog).getByLabelText(/Raw Proxy URI or WireGuard INI/i), SAMPLE_VLESS_URI);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Probe' }));
-    await expect(within(dialog).getByRole('button', { name: /Probing/i })).toBeDisabled();
+    try {
+      await expect(await within(dialog).findByRole('button', { name: /Probing/i })).toBeDisabled();
+    } finally {
+      releaseProbingLoading?.();
+    }
     await expect(await screen.findByTestId('gateway-probe-result')).toHaveTextContent('21 ms');
   },
 });
@@ -110,7 +127,7 @@ export const CreateSaveApiError = meta.story({
     await userEvent.type(within(dialog).getByLabelText(/Display Name/i), 'dup-gateway');
     await userEvent.type(within(dialog).getByLabelText(/Raw Proxy URI or WireGuard INI/i), SAMPLE_VLESS_URI);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create Gateway' }));
-    await expect(within(dialog).getByText(/gateway name already exists/i)).toBeVisible();
+    await expect(await within(dialog).findByText(/gateway name already exists/i)).toBeVisible();
   },
 });
 

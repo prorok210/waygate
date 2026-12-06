@@ -225,7 +225,7 @@ test.describe('Visual, Responsive, Asset & Accessibility Verification', () => {
     resetState,
   }) => {
     await resetState();
-    await apiSeed.seedClusterBaseline(api, harness.agentAddr);
+    const baseline = await apiSeed.seedClusterBaseline(api, harness.agentAddr);
 
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const ctxTracker = trackContextApiRequests(context);
@@ -257,12 +257,40 @@ test.describe('Visual, Responsive, Asset & Accessibility Verification', () => {
       await context.addCookies(api.toPlaywrightCookies());
       await page.goto('/');
       await expect(page.getByRole('heading', { level: 1, name: 'Cluster Overview' })).toBeVisible();
-      await page.evaluate(async () => {
+      await expect(page.getByText(baseline.node.name)).toBeVisible();
+      await expect(page.getByText(baseline.node.public_ipv4)).toBeVisible();
+
+      // Explicitly load every self-hosted @font-face declared in global.css so browsers
+      // fetch weights not currently rendered on /login or / (e.g. JetBrains Mono 400).
+      const fontSpecs = [
+        '600 24px "Space Grotesk"',
+        '700 24px "Space Grotesk"',
+        '400 14px "Quicksand"',
+        '500 14px "Quicksand"',
+        '600 14px "Quicksand"',
+        '700 14px "Quicksand"',
+        '400 13px "JetBrains Mono"',
+        '500 12px "JetBrains Mono"',
+      ] as const;
+
+      const loadedFonts = await page.evaluate(async (specs) => {
         await document.fonts.ready;
-      });
+        await Promise.all(specs.map((spec) => document.fonts.load(spec)));
+        await document.fonts.ready;
+        return {
+          spaceGrotesk600: document.fonts.check('600 24px "Space Grotesk"'),
+          spaceGrotesk700: document.fonts.check('700 24px "Space Grotesk"'),
+          quicksand400: document.fonts.check('400 14px "Quicksand"'),
+          quicksand500: document.fonts.check('500 14px "Quicksand"'),
+          quicksand600: document.fonts.check('600 14px "Quicksand"'),
+          quicksand700: document.fonts.check('700 14px "Quicksand"'),
+          mono400: document.fonts.check('400 13px "JetBrains Mono"'),
+          mono500: document.fonts.check('500 12px "JetBrains Mono"'),
+        };
+      }, fontSpecs);
 
       expect(externalRequests, 'Zero external CDN/network requests permitted').toEqual([]);
-      expect(woff2Responses.length).toBeGreaterThanOrEqual(3);
+      expect(woff2Responses.length).toBeGreaterThanOrEqual(8);
       const firstStatusByUrl = new Map<string, number>();
       for (const fontRes of woff2Responses) {
         if (!firstStatusByUrl.has(fontRes.url)) {
@@ -278,26 +306,18 @@ test.describe('Visual, Responsive, Asset & Accessibility Verification', () => {
       const fontUrls = woff2Responses.map((r) => r.url);
       expect(fontUrls.some((u) => /SpaceGrotesk-SemiBold.*\.woff2/i.test(u))).toBe(true);
       expect(fontUrls.some((u) => /SpaceGrotesk-Bold.*\.woff2/i.test(u))).toBe(true);
-      expect(fontUrls.some((u) => /Quicksand-.*\.woff2/i.test(u))).toBe(true);
-      expect(fontUrls.some((u) => /JetBrainsMono-.*\.woff2/i.test(u))).toBe(true);
-
-      const loadedFonts = await page.evaluate(async () => {
-        await document.fonts.ready;
-        return {
-          spaceGrotesk600: document.fonts.check('600 24px "Space Grotesk"'),
-          spaceGrotesk700: document.fonts.check('700 24px "Space Grotesk"'),
-          quicksand400: document.fonts.check('400 14px "Quicksand"'),
-          quicksand500: document.fonts.check('500 14px "Quicksand"'),
-          quicksand700: document.fonts.check('700 14px "Quicksand"'),
-          mono400: document.fonts.check('400 13px "JetBrains Mono"'),
-          mono500: document.fonts.check('500 12px "JetBrains Mono"'),
-        };
-      });
+      expect(fontUrls.some((u) => /Quicksand-Regular.*\.woff2/i.test(u))).toBe(true);
+      expect(fontUrls.some((u) => /Quicksand-Medium.*\.woff2/i.test(u))).toBe(true);
+      expect(fontUrls.some((u) => /Quicksand-SemiBold.*\.woff2/i.test(u))).toBe(true);
+      expect(fontUrls.some((u) => /Quicksand-Bold.*\.woff2/i.test(u))).toBe(true);
+      expect(fontUrls.some((u) => /JetBrainsMono-Regular.*\.woff2/i.test(u))).toBe(true);
+      expect(fontUrls.some((u) => /JetBrainsMono-Medium.*\.woff2/i.test(u))).toBe(true);
 
       expect(loadedFonts.spaceGrotesk600).toBe(true);
       expect(loadedFonts.spaceGrotesk700).toBe(true);
       expect(loadedFonts.quicksand400).toBe(true);
       expect(loadedFonts.quicksand500).toBe(true);
+      expect(loadedFonts.quicksand600).toBe(true);
       expect(loadedFonts.quicksand700).toBe(true);
       expect(loadedFonts.mono400).toBe(true);
       expect(loadedFonts.mono500).toBe(true);
