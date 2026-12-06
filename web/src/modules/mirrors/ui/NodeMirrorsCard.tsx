@@ -41,7 +41,7 @@ export function NodeMirrorsCard({ node, mirrors, loading, error, onRetry }: Node
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
-          <h3 className="type-heading-section text-fg">{t('mirrors.nodeCard.heading')}</h3>
+          <h2 className="type-heading text-fg">{t('mirrors.nodeCard.heading')}</h2>
           <p className="type-meta text-fg-secondary">
             {isReverse ? t('mirrors.nodeCard.descriptionReverse') : t('mirrors.nodeCard.descriptionDirect')}
           </p>

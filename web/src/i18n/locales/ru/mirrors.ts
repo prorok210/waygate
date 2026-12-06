@@ -141,4 +141,6 @@ export const mirrorsRu = {
     directNotice:
       'Этот узел подключён в прямом режиме mTLS без исходящего yamux-туннеля. Для безопасного размещения зеркал переведите узел в режим Reverse Tunnel.',
   },
+  subscriptionsButton: 'Зеркала',
+  subscriptionsButtonCount: 'Зеркала ({{count}})',
 } as const satisfies DeepStringify<typeof mirrorsEn>;

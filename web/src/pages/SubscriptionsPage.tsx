@@ -20,6 +20,7 @@ import {
 import type { DataTableColumn, SelectOption } from '@/common/ui';
 import { useDataTableLabels, useI18n, useStatusLabel } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
+import { mirrorsQueries } from '@/modules/mirrors';
 import { nodesQueries } from '@/modules/nodes';
 import {
   OnlineIpsList,
@@ -41,6 +42,11 @@ export function SubscriptionsPage() {
   const page = useSubscriptionsPage();
 
   const usersQuery = useQuery(usersQueries.list());
+  const mirrorsQuery = useQuery({
+    ...mirrorsQueries.list(),
+    retry: false,
+  });
+  const activeMirrorsCount = (mirrorsQuery.data?.items ?? []).filter((m) => m.status === 'active').length;
   const chainsQuery = useQuery({
     ...chainsQueries.list(),
     enabled: page.formState.open || page.parsedSubId !== null,
@@ -249,14 +255,26 @@ export function SubscriptionsPage() {
         title={t('subscriptions.title')}
         freshness={freshnessText}
         actions={
-          <Button
-            variant="primary"
-            size="md"
-            leftIcon={<Plus size={16} />}
-            onClick={() => page.setFormState({ open: true, mode: 'create', subscription: null })}
-          >
-            {t('subscriptions.newSubscription')}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              to="/settings"
+              search={{ tab: 'mirrors' }}
+              data-testid="subscriptions-mirrors-link"
+              className="waygate-touch-target inline-flex h-10 items-center justify-center rounded-full border border-line-control bg-input px-4 text-[0.8125rem] font-medium whitespace-nowrap text-fg-secondary transition-colors duration-150 hover:border-line-control-hover hover:text-fg"
+            >
+              {activeMirrorsCount > 0
+                ? t('mirrors.subscriptionsButtonCount', { count: activeMirrorsCount })
+                : t('mirrors.subscriptionsButton')}
+            </Link>
+            <Button
+              variant="primary"
+              size="md"
+              leftIcon={<Plus size={16} />}
+              onClick={() => page.setFormState({ open: true, mode: 'create', subscription: null })}
+            >
+              {t('subscriptions.newSubscription')}
+            </Button>
+          </div>
         }
       />
 

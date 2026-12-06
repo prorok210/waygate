@@ -179,6 +179,8 @@ export function NodeOverviewTab({
         )}
       </div>
 
+      {mirrorsSlot}
+
       <div className="flex flex-col gap-3">
         <h2 id="node-telemetry-heading" className="type-heading text-fg">
           {t('nodes.overview.telemetrySectionTitle')}
@@ -327,8 +329,6 @@ export function NodeOverviewTab({
           </div>
         </div>
       </div>
-
-      {mirrorsSlot}
     </div>
   );
 }

@@ -138,4 +138,6 @@ export const mirrorsEn = {
     directNotice:
       'This node connects in direct mTLS mode without an outbound yamux tunnel. Re-onboard or switch to Reverse Tunnel mode to host subscription mirrors safely.',
   },
+  subscriptionsButton: 'Mirrors',
+  subscriptionsButtonCount: 'Mirrors ({{count}})',
 } as const;
