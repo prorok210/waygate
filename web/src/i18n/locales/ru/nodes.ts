@@ -223,6 +223,10 @@ export const nodesRu = {
     unbound: 'Не привязан',
     ipProviderMeta: 'Метаданные IP-провайдера',
     dnsProviderMeta: 'Метаданные DNS-провайдера',
+    metaSchemaEmptyHelper:
+      'Этот провайдер не задаёт отдельных полей узла; при необходимости добавьте несекретные пары ключ/значение.',
+    metaCustomToggle: 'Дополнительные ключи ({{count}})',
+    metaCustomLabel: 'Произвольные метаданные',
     addMetaBtn: 'Добавить',
     metaDefaultHelper:
       'Только несекретные идентификаторы (например, server_id, location, zone_id). Секреты отклоняются.',

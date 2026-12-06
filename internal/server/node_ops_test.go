@@ -421,7 +421,7 @@ func TestNodeDetailEndpointLiveCapabilitiesCertsAndContext(t *testing.T) {
 		Name:      "hz-primary",
 		Kind:      "hetzner",
 		Category:  "vm",
-		ConfigEnc: encCfg(map[string]string{"api_token": "tok-primary", "ip_type": "primary", "server_id": "101"}),
+		ConfigEnc: encCfg(map[string]string{"api_token": "tok-primary"}),
 	}
 	hetznerFloating := &store.Provider{
 		Name:      "hz-floating",
@@ -476,10 +476,12 @@ func TestNodeDetailEndpointLiveCapabilitiesCertsAndContext(t *testing.T) {
 		Enabled:      true,
 	}
 	nNoCert := &store.Node{
-		Name:       "node-nocert",
-		AgentAddr:  "10.250.0.13:9223",
-		PublicIPv4: "198.51.100.13",
-		Enabled:    true,
+		Name:               "node-nocert",
+		AgentAddr:          "10.250.0.13:9223",
+		PublicIPv4:         "198.51.100.13",
+		IPProviderID:       &hetznerPrimary.ID,
+		IPProviderMetaJSON: `{"server_id":"103","ip_type":"floating"}`,
+		Enabled:            true,
 	}
 	for _, n := range []*store.Node{nValid, nSoon, nExpired, nNoCert} {
 		require.NoError(t, env.st.CreateNode(t.Context(), n))
@@ -559,13 +561,16 @@ func TestNodeDetailEndpointLiveCapabilitiesCertsAndContext(t *testing.T) {
 	assert.Equal(t, "example-vm", detailExp.IPProvider.Kind)
 	assert.Equal(t, pki.CertStatusExpired, detailExp.MTLSCert.Status)
 
-	// 4. Missing cert degrades to unavailable.
+	// 4. Node with Hetzner account + meta ip_type=floating disables CanRotateIP; missing cert degrades cleanly.
 	recNoCert := env.doReq(http.MethodGet, "/api/v1/nodes/"+strconv.FormatInt(nNoCert.ID, 10)+"/detail", nil, sess)
 	require.Equal(t, http.StatusOK, recNoCert.Code)
 	var detailNoCert NodeDetailDTO
 	require.NoError(t, json.Unmarshal(recNoCert.Body.Bytes(), &detailNoCert))
 	assert.Equal(t, pki.CertStatusUnavailable, detailNoCert.MTLSCert.Status)
-	assert.Nil(t, detailNoCert.IPProvider)
+	require.NotNil(t, detailNoCert.IPProvider)
+	assert.False(t, detailNoCert.IPProvider.Capabilities.CanRotateIP)
+	assert.Empty(t, detailNoCert.IPProvider.Capabilities.RotationFlow)
+	assert.Equal(t, map[string]string{"server_id": "103", "ip_type": "floating"}, detailNoCert.IPProvider.Meta)
 	assert.Nil(t, detailNoCert.DNSProvider)
 	assert.Nil(t, detailNoCert.LatestMetrics)
 }

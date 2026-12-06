@@ -20,6 +20,7 @@ describe('NodesPage (S04)', () => {
     vi.restoreAllMocks();
     vi.spyOn(nodesApi, 'listCores').mockResolvedValue({ items: SAMPLE_CORES });
     vi.spyOn(providersApi, 'list').mockResolvedValue({ items: [] });
+    vi.spyOn(providersApi, 'catalog').mockResolvedValue({ items: [] });
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: [makeChain()] });
   });
 
@@ -187,6 +188,43 @@ describe('NodesPage (S04)', () => {
   it('validates agent_addr, probes agent with non-destructive IP auto-fill, validates provider meta, and creates core_type="none" node', async () => {
     const user = userEvent.setup();
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
+    vi.spyOn(providersApi, 'catalog').mockResolvedValue({
+      items: [
+        {
+          kind: 'hetzner',
+          display_name: 'Hetzner Cloud',
+          category: 'vm',
+          source: 'builtin',
+          description: 'Hetzner',
+          capabilities: {
+            can_allocate_ip: true,
+            can_manage_dns: false,
+            can_reboot_server: true,
+            can_rotate_ip: true,
+            requires_manual_ip: false,
+          },
+          fields: [{ key: 'api_token', label: 'API Token', type: 'password', required: true, secret: true }],
+          node_fields: [
+            {
+              key: 'server_id',
+              label: 'Server ID',
+              type: 'text',
+              required: true,
+              secret: false,
+              placeholder: '123456',
+            },
+            {
+              key: 'ip_type',
+              label: 'IP Type',
+              type: 'select',
+              required: false,
+              secret: false,
+              options: ['primary', 'floating'],
+            },
+          ],
+        },
+      ],
+    });
     vi.spyOn(providersApi, 'list').mockResolvedValue({
       items: [
         {
@@ -195,6 +233,7 @@ describe('NodesPage (S04)', () => {
           kind: 'hetzner',
           category: 'vm',
           configured_keys: ['api_token'],
+          public_config: {},
           created_at: '2026-12-01T00:00:00Z',
           updated_at: '2026-12-01T00:00:00Z',
         },
@@ -283,8 +322,10 @@ describe('NodesPage (S04)', () => {
     expect(screen.getByLabelText(/Private \/ Overlay IP/i)).toHaveValue('10.250.0.11');
 
     await selectRadixOption(user, screen.getByLabelText(/VM \/ IP Provider/i), '5');
-    await user.type(screen.getByLabelText('IP Provider Metadata key'), 'api_token');
-    await user.type(screen.getByLabelText('IP Provider Metadata value'), 'example-val');
+    await user.type(await screen.findByLabelText(/Server ID/i), '123456');
+    await user.click(screen.getByRole('button', { name: /Custom metadata \(0\)/i }));
+    await user.type(screen.getByLabelText('Additional Metadata Entries key'), 'api_token');
+    await user.type(screen.getByLabelText('Additional Metadata Entries value'), 'example-val');
     await user.click(screen.getByRole('button', { name: 'Add' }));
     expect(screen.getByText(/appears secret-bearing/i)).toBeInTheDocument();
 
@@ -300,6 +341,7 @@ describe('NodesPage (S04)', () => {
         public_ipv6: '2001:db8::11',
         wg_ip: '10.250.0.11',
         ip_provider_id: 5,
+        ip_provider_meta: { server_id: '123456' },
       }),
     );
   });

@@ -14,7 +14,7 @@ import {
 import type { DataTableColumn } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
 import { useNodeIPAndProviders } from '../hooks/useNodeIPAndProviders';
-import { KeyValueMetaEditor } from './KeyValueMetaEditor';
+import { ProviderMetaFieldsEditor } from './ProviderMetaFieldsEditor';
 
 export interface NodeIPAndProvidersTabProps {
   detail: NodeDetailDTO;
@@ -191,18 +191,28 @@ export function NodeIPAndProvidersTab({ detail }: NodeIPAndProvidersTabProps) {
         </div>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <KeyValueMetaEditor
-            idPrefix="node-ip-meta"
-            label={t('nodes.addDrawer.ipProviderMeta')}
-            entries={state.ipMeta}
-            onChange={state.setIpMeta}
-          />
-          <KeyValueMetaEditor
-            idPrefix="node-dns-meta"
-            label={t('nodes.addDrawer.dnsProviderMeta')}
-            entries={state.dnsMeta}
-            onChange={state.setDnsMeta}
-          />
+          {state.ipProviderId ? (
+            <ProviderMetaFieldsEditor
+              key={`node-ip-${state.selectedIpProvider?.kind ?? detail.ip_provider?.kind ?? state.ipProviderId}`}
+              idPrefix="node-ip-meta"
+              label={t('nodes.addDrawer.ipProviderMeta')}
+              provider={state.selectedIpProvider}
+              descriptor={state.selectedIpDescriptor}
+              entries={state.ipMeta}
+              onChange={state.setIpMeta}
+            />
+          ) : null}
+          {state.dnsProviderId ? (
+            <ProviderMetaFieldsEditor
+              key={`node-dns-${state.selectedDnsProvider?.kind ?? detail.dns_provider?.kind ?? state.dnsProviderId}`}
+              idPrefix="node-dns-meta"
+              label={t('nodes.addDrawer.dnsProviderMeta')}
+              provider={state.selectedDnsProvider}
+              descriptor={state.selectedDnsDescriptor}
+              entries={state.dnsMeta}
+              onChange={state.setDnsMeta}
+            />
+          ) : null}
         </div>
       </form>
 

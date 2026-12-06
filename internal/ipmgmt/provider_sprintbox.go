@@ -191,7 +191,7 @@ func resolveSprintboxServerConfig(cfg map[string]string) (string, error) {
 		chosen = vds
 	}
 	if chosen == "" {
-		return "", fmt.Errorf("%w: sprintbox requires server_id or vds_id", ErrInvalidConfig)
+		return "", nil
 	}
 	return validateSafePathID(chosen, "server_id")
 }
@@ -332,6 +332,9 @@ func (p *SprintboxProvider) expandPath(tmpl, serverID, ipID string) (string, err
 func (p *SprintboxProvider) resolveServerID(override string) (string, error) {
 	trimmed := strings.TrimSpace(override)
 	if trimmed == "" {
+		if p.serverID == "" {
+			return "", fmt.Errorf("%w: sprintbox requires server_id", ErrInvalidConfig)
+		}
 		return p.serverID, nil
 	}
 	return validateSafePathID(trimmed, "server_id")
@@ -451,7 +454,11 @@ func (w sprintboxIPWire) toSprintboxIP(expectedFamily string) (SprintboxIP, erro
 
 // ListIPs returns all public IPv4/IPv6 addresses associated with the Sprintbox VDS.
 func (p *SprintboxProvider) ListIPs(ctx context.Context, serverID string) ([]SprintboxIP, error) {
-	path, err := p.expandPath(p.endpoints.ListIPs, serverID, "")
+	sid, err := p.resolveServerID(serverID)
+	if err != nil {
+		return nil, err
+	}
+	path, err := p.expandPath(p.endpoints.ListIPs, sid, "")
 	if err != nil {
 		return nil, err
 	}
@@ -624,16 +631,20 @@ func (p *SprintboxProvider) DetachIP(ctx context.Context, serverID, ipID string)
 
 // ReleaseIP detaches (if attached) and deletes an allocated IP from Sprintbox.
 func (p *SprintboxProvider) ReleaseIP(ctx context.Context, ipID string) error {
+	sid, err := p.resolveServerID("")
+	if err != nil {
+		return err
+	}
 	iid, err := validateSafePathID(ipID, "ip_id")
 	if err != nil {
 		return err
 	}
-	detachPath, err := p.expandPath(p.endpoints.DetachIP, p.serverID, iid)
+	detachPath, err := p.expandPath(p.endpoints.DetachIP, sid, iid)
 	if err != nil {
 		return err
 	}
 	status, body, err := p.client.doJSON(ctx, http.MethodPost, detachPath, map[string]any{
-		"server_id": p.serverID,
+		"server_id": sid,
 		"ip_id":     iid,
 	})
 	if err != nil {
@@ -646,7 +657,7 @@ func (p *SprintboxProvider) ReleaseIP(ctx context.Context, ipID string) error {
 		}
 	}
 
-	releasePath, err := p.expandPath(p.endpoints.ReleaseIP, p.serverID, iid)
+	releasePath, err := p.expandPath(p.endpoints.ReleaseIP, sid, iid)
 	if err != nil {
 		return err
 	}

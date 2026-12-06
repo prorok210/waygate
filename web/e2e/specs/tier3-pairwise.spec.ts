@@ -431,7 +431,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
 
       const ipProvider = await apiSeed.createProvider(api, {
         name: uniqueSuffix('ip-prov'),
-        kind: 'manual',
+        kind: 'sprintbox',
       });
       const dnsProvider = await apiSeed.createProvider(api, {
         name: uniqueSuffix('dns-prov'),
@@ -486,7 +486,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
     }) => {
       const provider = await apiSeed.createProvider(api, {
         name: uniqueSuffix('prov-unbind'),
-        kind: 'manual',
+        kind: 'sprintbox',
       });
       const node = await apiSeed.createNode(api, harness.agentAddr, {
         name: uniqueSuffix('node-unbind'),

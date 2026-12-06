@@ -660,7 +660,7 @@ func (s *Server) routeProviders(w http.ResponseWriter, r *http.Request) {
 		}
 		items := make([]ProviderDTO, 0, len(providers))
 		for _, p := range providers {
-			dto := providerToDTO(p, s.cipher)
+			dto := providerToDTO(p, s.cipher, s.catalog)
 			if category != "" && dto.Category != category {
 				continue
 			}
@@ -773,6 +773,7 @@ func (s *Server) handleCreateProvider(w http.ResponseWriter, r *http.Request, ac
 		Kind:           p.Kind,
 		Category:       p.Category,
 		ConfiguredKeys: configuredKeys,
+		PublicConfig:   extractProviderPublicConfig(cleanCfg, s.catalog, p.Kind),
 		CreatedAt:      p.CreatedAt,
 		UpdatedAt:      p.UpdatedAt,
 	})

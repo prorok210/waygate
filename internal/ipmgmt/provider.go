@@ -96,6 +96,7 @@ type IPProvider interface {
 // RotatePrimaryIPRequest describes a provider-driven primary IP replacement on a server.
 type RotatePrimaryIPRequest struct {
 	Family      string            `json:"family,omitempty"`        // "ipv4" | "ipv6" (defaults to "ipv4")
+	IPType      string            `json:"ip_type,omitempty"`       // optional override ("primary" | "floating")
 	ServerID    string            `json:"server_id,omitempty"`     // overrides provider default server_id
 	PrimaryIPID string            `json:"primary_ip_id,omitempty"` // optional; auto-discovered from server if empty
 	Datacenter  string            `json:"datacenter,omitempty"`    // optional datacenter override

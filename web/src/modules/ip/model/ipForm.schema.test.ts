@@ -16,15 +16,17 @@ const VM_PROVIDERS: ProviderDTO[] = [
     kind: 'hetzner',
     category: 'vm',
     configured_keys: ['api_token'],
+    public_config: {},
     created_at: '2026-11-01T00:00:00Z',
     updated_at: '2026-12-01T00:00:00Z',
   },
   {
     id: 4,
-    name: 'manual-vm',
-    kind: 'manual',
+    name: 'manual-plugin-vm',
+    kind: 'custom-manual',
     category: 'vm',
     configured_keys: [],
+    public_config: {},
     created_at: '2026-11-01T00:00:00Z',
     updated_at: '2026-12-01T00:00:00Z',
   },
@@ -50,13 +52,13 @@ const DESCRIPTOR_MAP = new Map<string, ProviderDescriptorDTO>([
     },
   ],
   [
-    'manual',
+    'custom-manual',
     {
-      kind: 'manual',
-      display_name: 'Manual',
-      description: 'Manual',
+      kind: 'custom-manual',
+      display_name: 'Custom Manual',
+      description: 'Plugin manual IP workflow',
       category: 'vm',
-      source: 'builtin',
+      source: 'plugin',
       fields: [],
       capabilities: {
         can_allocate_ip: false,
@@ -121,7 +123,7 @@ describe('ipForm.schema', () => {
         expect(unsupported.error.issues).toEqual([
           expect.objectContaining({
             path: ['providerId'],
-            message: 'valProviderUnsupported:manual-vm',
+            message: 'valProviderUnsupported:manual-plugin-vm',
           }),
         ]);
       }

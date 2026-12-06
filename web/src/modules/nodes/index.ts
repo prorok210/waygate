@@ -122,6 +122,8 @@ export { NodeConnectionBadge } from './ui/NodeConnectionBadge';
 export type { NodeConnectionBadgeProps } from './ui/NodeConnectionBadge';
 export { KeyValueMetaEditor } from './ui/KeyValueMetaEditor';
 export type { KeyValueMetaEditorProps } from './ui/KeyValueMetaEditor';
+export { ProviderMetaFieldsEditor } from './ui/ProviderMetaFieldsEditor';
+export type { ProviderMetaFieldsEditorProps } from './ui/ProviderMetaFieldsEditor';
 export { NodeDetailActions, NodeDetailHeader } from './ui/NodeDetailHeader';
 export type { NodeDetailActionsProps, NodeDetailHeaderProps } from './ui/NodeDetailHeader';
 export { NodeCoreSetupView } from './ui/NodeCoreSetupView';

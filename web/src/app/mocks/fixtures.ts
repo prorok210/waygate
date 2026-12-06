@@ -1,12 +1,4 @@
-import type {
-  CoreSpecDTO,
-  HealthResponse,
-  MeResponse,
-  NodeDTO,
-  ProviderDTO,
-  ProviderDescriptorDTO,
-  SessionInfoDTO,
-} from '@/api/types';
+import type { CoreSpecDTO, HealthResponse, MeResponse, NodeDTO, SessionInfoDTO } from '@/api/types';
 
 export const STORY_NOW = '2026-12-02T15:00:00Z';
 export const STORY_NOW_MS = Date.parse(STORY_NOW);
@@ -133,109 +125,7 @@ export const MOCK_CORES: CoreSpecDTO[] = [
   },
 ];
 
-export const MOCK_PROVIDER_CATALOG: ProviderDescriptorDTO[] = [
-  {
-    kind: 'hetzner',
-    display_name: 'Hetzner Cloud',
-    category: 'vm',
-    source: 'builtin',
-    description: 'Hetzner Cloud REST API v1 Primary and Floating IP allocation.',
-    capabilities: {
-      can_allocate_ip: true,
-      can_manage_dns: false,
-      can_reboot_server: true,
-      can_rotate_ip: true,
-      requires_manual_ip: false,
-      rotation_flow: ['poweroff', 'unassign_primary_ip', 'create_primary_ip', 'assign_primary_ip', 'poweron'],
-    },
-    fields: [
-      {
-        key: 'api_token',
-        label: 'API Token',
-        type: 'password',
-        required: true,
-        secret: true,
-        placeholder: 'example-provider-token',
-      },
-      {
-        key: 'ip_mode',
-        label: 'IP Mode',
-        type: 'select',
-        required: true,
-        secret: false,
-        options: ['primary', 'floating'],
-      },
-    ],
-  },
-  {
-    kind: 'cloudflare',
-    display_name: 'Cloudflare DNS',
-    category: 'dns',
-    source: 'builtin',
-    description: 'Cloudflare DNS A and AAAA record management.',
-    capabilities: {
-      can_allocate_ip: false,
-      can_manage_dns: true,
-      can_reboot_server: false,
-      can_rotate_ip: false,
-      requires_manual_ip: false,
-    },
-    fields: [
-      {
-        key: 'api_token',
-        label: 'API Token',
-        type: 'password',
-        required: true,
-        secret: true,
-        placeholder: 'example-dns-token',
-      },
-      {
-        key: 'zone_id',
-        label: 'Zone ID',
-        type: 'text',
-        required: false,
-        secret: false,
-        placeholder: 'example-zone-id',
-      },
-    ],
-  },
-  {
-    kind: 'manual',
-    display_name: 'Manual IP Operator',
-    category: 'vm',
-    source: 'builtin',
-    description: 'Operator-supplied replacement IPv4/IPv6 addresses without cloud API calls.',
-    capabilities: {
-      can_allocate_ip: false,
-      can_manage_dns: false,
-      can_reboot_server: false,
-      can_rotate_ip: false,
-      requires_manual_ip: true,
-    },
-    fields: [],
-  },
-];
-
-export const MOCK_PROVIDERS: ProviderDTO[] = [
-  {
-    id: 1,
-    name: 'hetzner-de',
-    kind: 'hetzner',
-    category: 'vm',
-    configured_keys: ['api_token', 'ip_mode'],
-    created_at: '2026-11-10T08:00:00Z',
-    updated_at: '2026-12-01T12:00:00Z',
-  },
-  {
-    id: 2,
-    name: 'cf-dns',
-    kind: 'cloudflare',
-    category: 'dns',
-    configured_keys: ['api_token', 'zone_id'],
-    created_at: '2026-11-10T08:15:00Z',
-    updated_at: '2026-12-01T12:05:00Z',
-  },
-];
+export { MOCK_PROVIDER_CATALOG, MOCK_PROVIDERS } from './fixturesProviders';
 
 export const MOCK_NODES: NodeDTO[] = [
   {

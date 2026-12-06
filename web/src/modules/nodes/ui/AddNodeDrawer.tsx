@@ -17,7 +17,7 @@ import {
 import { useI18n } from '@/i18n';
 import { type ProbeAutoFilledField, useAddNodeForm } from '../hooks/useAddNodeForm';
 import { useReverseJoinToken } from '../hooks/useReverseJoinToken';
-import { KeyValueMetaEditor } from './KeyValueMetaEditor';
+import { ProviderMetaFieldsEditor } from './ProviderMetaFieldsEditor';
 import { ReverseTunnelJoinSection } from './ReverseTunnelJoinSection';
 
 export interface AddNodeDrawerProps {
@@ -401,18 +401,24 @@ export function AddNodeDrawer({ open, onOpenChange, onCreated }: AddNodeDrawerPr
             </div>
 
             {fields.ipProviderId ? (
-              <KeyValueMetaEditor
+              <ProviderMetaFieldsEditor
+                key={`ip-${form.selectedIpProvider?.kind ?? fields.ipProviderId}`}
                 idPrefix="add-ip-meta"
                 label={t('nodes.addDrawer.ipProviderMeta')}
+                provider={form.selectedIpProvider}
+                descriptor={form.selectedIpDescriptor}
                 entries={fields.ipProviderMeta}
                 onChange={fields.setIpProviderMeta}
               />
             ) : null}
 
             {fields.dnsProviderId ? (
-              <KeyValueMetaEditor
+              <ProviderMetaFieldsEditor
+                key={`dns-${form.selectedDnsProvider?.kind ?? fields.dnsProviderId}`}
                 idPrefix="add-dns-meta"
                 label={t('nodes.addDrawer.dnsProviderMeta')}
+                provider={form.selectedDnsProvider}
+                descriptor={form.selectedDnsDescriptor}
                 entries={fields.dnsProviderMeta}
                 onChange={fields.setDnsProviderMeta}
               />

@@ -54,6 +54,7 @@ type fieldDescriptor struct {
 	Type        string   `json:"type"`
 	Secret      bool     `json:"secret"`
 	Required    bool     `json:"required"`
+	Advanced    bool     `json:"advanced,omitempty"`
 	Placeholder string   `json:"placeholder,omitempty"`
 	Options     []string `json:"options,omitempty"`
 }
@@ -66,6 +67,7 @@ type manifestResult struct {
 	Description     string            `json:"description"`
 	Capabilities    capabilities      `json:"capabilities"`
 	Fields          []fieldDescriptor `json:"fields"`
+	NodeFields      []fieldDescriptor `json:"node_fields,omitempty"`
 }
 
 type allocatePayload struct {
@@ -230,7 +232,11 @@ func buildManifest(dnsMode bool) manifestResult {
 			Capabilities:    capabilities{CanManageDNS: true},
 			Fields: []fieldDescriptor{
 				{Key: "api_token", Label: "API Token", Type: "password", Secret: true, Required: true, Placeholder: "example-dns-token"},
-				{Key: "zone_id", Label: "Zone ID", Type: "text", Required: true, Placeholder: "zone-example-001"},
+				{Key: "zone_id", Label: "Zone ID", Type: "text", Required: false, Placeholder: "zone-example-001"},
+			},
+			NodeFields: []fieldDescriptor{
+				{Key: "record_name", Label: "Record Name", Type: "text", Placeholder: "edge-1.example.com"},
+				{Key: "zone_id", Label: "Zone ID", Type: "text", Placeholder: "zone-example-001"},
 			},
 		}
 	}
@@ -249,7 +255,10 @@ func buildManifest(dnsMode bool) manifestResult {
 		Fields: []fieldDescriptor{
 			{Key: "api_token", Label: "API Token", Type: "password", Secret: true, Required: true, Placeholder: "example-vm-token"},
 			{Key: "region", Label: "Region", Type: "select", Options: []string{"eu-central", "us-east"}},
-			{Key: "endpoint", Label: "Endpoint", Type: "text", Placeholder: "https://api.example.com"},
+			{Key: "endpoint", Label: "Endpoint", Type: "text", Advanced: true, Placeholder: "https://api.example.com"},
+		},
+		NodeFields: []fieldDescriptor{
+			{Key: "server_id", Label: "Server ID", Type: "text", Required: true, Placeholder: "ex-srv-1"},
 		},
 	}
 }
@@ -263,9 +272,6 @@ func validateConfig(cfg map[string]string, dnsMode bool) error {
 		return fmt.Errorf("api_token rejected by provider")
 	}
 	if dnsMode {
-		if strings.TrimSpace(cfg["zone_id"]) == "" {
-			return fmt.Errorf("zone_id is required")
-		}
 		return nil
 	}
 	if region := strings.TrimSpace(cfg["region"]); region != "" && region != "eu-central" && region != "us-east" {

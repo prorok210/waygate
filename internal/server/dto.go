@@ -689,15 +689,16 @@ type IPCheckDTO struct {
 	CheckedAt time.Time `json:"checked_at"`
 }
 
-// ProviderDTO represents a cloud/DNS provider exposing ONLY configured_keys, never secret values.
+// ProviderDTO represents a cloud/DNS provider exposing configured_keys and non-secret public_config.
 type ProviderDTO struct {
-	ID             int64     `json:"id"`
-	Name           string    `json:"name"`
-	Kind           string    `json:"kind"`
-	Category       string    `json:"category"`
-	ConfiguredKeys []string  `json:"configured_keys"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	ID             int64             `json:"id"`
+	Name           string            `json:"name"`
+	Kind           string            `json:"kind"`
+	Category       string            `json:"category"`
+	ConfiguredKeys []string          `json:"configured_keys"`
+	PublicConfig   map[string]string `json:"public_config"`
+	CreatedAt      time.Time         `json:"created_at"`
+	UpdatedAt      time.Time         `json:"updated_at"`
 }
 
 // ProviderFieldDTO describes a single configurable field in a provider schema.
@@ -707,6 +708,7 @@ type ProviderFieldDTO struct {
 	Type        string   `json:"type"`
 	Secret      bool     `json:"secret"`
 	Required    bool     `json:"required"`
+	Advanced    bool     `json:"advanced,omitempty"`
 	Placeholder string   `json:"placeholder,omitempty"`
 	Options     []string `json:"options,omitempty"`
 }
@@ -730,6 +732,7 @@ type ProviderDescriptorDTO struct {
 	Source       string                  `json:"source"`
 	Capabilities ProviderCapabilitiesDTO `json:"capabilities"`
 	Fields       []ProviderFieldDTO      `json:"fields"`
+	NodeFields   []ProviderFieldDTO      `json:"node_fields,omitempty"`
 }
 
 // IPRotationDTO represents a resumable IP rotation state machine record.
@@ -1234,22 +1237,31 @@ func capabilitiesToDTO(c ipmgmt.Capabilities) ProviderCapabilitiesDTO {
 	}
 }
 
-func providerDescriptorToDTO(d ipmgmt.ProviderDescriptor) ProviderDescriptorDTO {
-	fields := make([]ProviderFieldDTO, 0, len(d.Fields))
-	for _, f := range d.Fields {
+func fieldDescriptorsToDTO(in []ipmgmt.FieldDescriptor) []ProviderFieldDTO {
+	out := make([]ProviderFieldDTO, 0, len(in))
+	for _, f := range in {
 		var opts []string
 		if len(f.Options) > 0 {
 			opts = append([]string(nil), f.Options...)
 		}
-		fields = append(fields, ProviderFieldDTO{
+		out = append(out, ProviderFieldDTO{
 			Key:         f.Key,
 			Label:       f.Label,
 			Type:        string(f.Type),
 			Secret:      f.Secret,
 			Required:    f.Required,
+			Advanced:    f.Advanced,
 			Placeholder: f.Placeholder,
 			Options:     opts,
 		})
+	}
+	return out
+}
+
+func providerDescriptorToDTO(d ipmgmt.ProviderDescriptor) ProviderDescriptorDTO {
+	var nodeFields []ProviderFieldDTO
+	if len(d.NodeFields) > 0 {
+		nodeFields = fieldDescriptorsToDTO(d.NodeFields)
 	}
 	return ProviderDescriptorDTO{
 		Kind:         d.Kind,
@@ -1258,14 +1270,49 @@ func providerDescriptorToDTO(d ipmgmt.ProviderDescriptor) ProviderDescriptorDTO 
 		Description:  d.Description,
 		Source:       string(d.Source),
 		Capabilities: capabilitiesToDTO(d.Capabilities),
-		Fields:       fields,
+		Fields:       fieldDescriptorsToDTO(d.Fields),
+		NodeFields:   nodeFields,
 	}
 }
 
-// providerToDTO extracts ONLY sorted key names from encrypted config without ever
-// exposing secret config values.
-func providerToDTO(p store.Provider, cipher auth.Cipher) ProviderDTO {
+func extractProviderPublicConfig(cfg map[string]string, catalog ProviderCatalog, kind string) map[string]string {
+	publicCfg := map[string]string{}
+	if len(cfg) == 0 {
+		return publicCfg
+	}
+	var allowedPublic map[string]bool
+	hasDesc := false
+	if catalog != nil {
+		if desc, ok := catalog.GetDescriptor(kind); ok {
+			hasDesc = true
+			allowedPublic = make(map[string]bool, len(desc.Fields))
+			for _, f := range desc.Fields {
+				if !f.Secret && f.Type != ipmgmt.FieldTypePassword {
+					allowedPublic[f.Key] = true
+				}
+			}
+		}
+	}
+	for k, v := range cfg {
+		if strings.TrimSpace(v) == "" {
+			continue
+		}
+		if hasDesc && !allowedPublic[k] {
+			continue
+		}
+		if isForbiddenMetaKey(k) || isForbiddenMetaValue(v) {
+			continue
+		}
+		publicCfg[k] = v
+	}
+	return publicCfg
+}
+
+// providerToDTO extracts sorted key names and non-secret public_config from encrypted
+// provider configuration without ever exposing secret values.
+func providerToDTO(p store.Provider, cipher auth.Cipher, catalog ProviderCatalog) ProviderDTO {
 	keys := []string{}
+	publicCfg := map[string]string{}
 	if p.ConfigEnc != "" && cipher != nil {
 		if plain, err := cipher.DecryptString(p.ConfigEnc); err == nil {
 			buf := []byte(plain)
@@ -1276,6 +1323,7 @@ func providerToDTO(p store.Provider, cipher auth.Cipher) ProviderDTO {
 					keys = append(keys, k)
 				}
 				sort.Strings(keys)
+				publicCfg = extractProviderPublicConfig(cfg, catalog, p.Kind)
 			}
 			crypto.SecureZero(buf)
 		}
@@ -1290,6 +1338,7 @@ func providerToDTO(p store.Provider, cipher auth.Cipher) ProviderDTO {
 		Kind:           p.Kind,
 		Category:       category,
 		ConfiguredKeys: keys,
+		PublicConfig:   publicCfg,
 		CreatedAt:      p.CreatedAt,
 		UpdatedAt:      p.UpdatedAt,
 	}

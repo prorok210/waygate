@@ -25,7 +25,8 @@ describe('RotateProviderCredentialsDrawer (S13 3-Step Wizard)', () => {
       name: 'hetzner-main-rotated',
       kind: 'hetzner',
       category: 'vm',
-      configured_keys: ['api_token', 'ip_mode'],
+      configured_keys: ['api_token'],
+      public_config: {},
       created_at: '2026-12-01T00:00:00Z',
       updated_at: '2026-12-01T00:00:00Z',
     });
@@ -79,7 +80,8 @@ describe('RotateProviderCredentialsDrawer (S13 3-Step Wizard)', () => {
       name: 'hetzner-main-rotated',
       kind: 'hetzner',
       category: 'vm',
-      configured_keys: ['api_token', 'ip_mode'],
+      configured_keys: ['api_token'],
+      public_config: {},
       created_at: '2026-12-01T00:00:00Z',
       updated_at: '2026-12-01T00:00:00Z',
     });

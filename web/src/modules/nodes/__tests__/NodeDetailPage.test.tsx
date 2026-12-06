@@ -272,17 +272,17 @@ describe('NodeDetailPage (S05)', () => {
       makeNodeDetail({
         ip_provider: {
           id: 5,
-          name: 'manual-ip',
-          kind: 'manual',
+          name: 'custom-rotatable-vm',
+          kind: 'example-vm',
           category: 'vm',
-          configured_keys: [],
+          configured_keys: ['api_token'],
           meta: {},
           capabilities: {
-            can_allocate_ip: false,
+            can_allocate_ip: true,
             can_manage_dns: false,
             can_reboot_server: false,
             can_rotate_ip: true,
-            requires_manual_ip: true,
+            requires_manual_ip: false,
           },
         },
       }),

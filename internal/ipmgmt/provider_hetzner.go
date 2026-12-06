@@ -636,7 +636,11 @@ func (p *HetznerProvider) getServer(ctx context.Context, serverID int64) (*hetzn
 // RotatePrimaryIP executes Hetzner Cloud's fail-closed primary IP replacement
 // sequence for a server: poweroff -> unassign -> delete -> create -> assign -> poweron.
 func (p *HetznerProvider) RotatePrimaryIP(ctx context.Context, req RotatePrimaryIPRequest) (RotatePrimaryIPResult, error) {
-	if p.ipType != HetznerIPTypePrimary {
+	ipType, err := p.resolveIPType(req.IPType)
+	if err != nil {
+		return RotatePrimaryIPResult{}, err
+	}
+	if ipType != HetznerIPTypePrimary {
 		return RotatePrimaryIPResult{}, fmt.Errorf("%w: %w: hetzner RotatePrimaryIP requires ip_type=%s", ErrUnsupported, ErrInvalidConfig, HetznerIPTypePrimary)
 	}
 	family := strings.ToLower(strings.TrimSpace(req.Family))

@@ -37,9 +37,12 @@ func newCloudflareProvider(cfg map[string]string, opts providerOptions) (*Cloudf
 	if err != nil {
 		return nil, err
 	}
-	zoneID, err := validateSafePathID(cfg["zone_id"], "zone_id")
-	if err != nil {
-		return nil, err
+	var zoneID string
+	if rawZone := strings.TrimSpace(cfg["zone_id"]); rawZone != "" {
+		zoneID, err = validateSafePathID(rawZone, "zone_id")
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	baseURL := DefaultCloudflareBaseURL
@@ -88,8 +91,10 @@ func (p *CloudflareProvider) ValidateConfig(cfg map[string]string) error {
 	if _, err := validateAPIToken(cfg["api_token"]); err != nil {
 		return err
 	}
-	if _, err := validateSafePathID(cfg["zone_id"], "zone_id"); err != nil {
-		return err
+	if rawZone := strings.TrimSpace(cfg["zone_id"]); rawZone != "" {
+		if _, err := validateSafePathID(rawZone, "zone_id"); err != nil {
+			return err
+		}
 	}
 	if rawURL := strings.TrimSpace(cfg["base_url"]); rawURL != "" {
 		if _, err := ValidateBaseURL(rawURL, false); err != nil {
@@ -224,6 +229,9 @@ func (p *CloudflareProvider) UpdateRecords(ctx context.Context, req DNSUpdateReq
 		if err != nil {
 			return nil, err
 		}
+	}
+	if zoneID == "" {
+		return nil, fmt.Errorf("%w: cloudflare zone_id is required", ErrInvalidConfig)
 	}
 
 	// Pre-validate every record fail-closed before issuing any API mutation.

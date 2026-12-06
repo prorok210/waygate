@@ -1355,7 +1355,11 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await resetState();
     });
 
-    test('S13.1 creates VM/IP provider from catalog schema', async ({ page, api, harness }) => {
+    test('S13.1 creates Sprintbox VM provider with collapsed Advanced options and no manual kind in catalog', async ({
+      page,
+      api,
+      harness,
+    }) => {
       const assertNoErrors = attachPageErrorGuards(page);
       await attachAuthenticatedSession(page, api);
 
@@ -1363,12 +1367,29 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.getByRole('button', { name: 'Add Provider' }).first().click();
 
       await selectRadixOption(page, page.locator('#add-prov-category'), 'vm');
-      await selectRadixOption(page, page.locator('#add-prov-kind'), 'manual');
-      const provName = uniqueSuffix('vm-manual');
+      await page.locator('#add-prov-kind').click();
+      await expect(page.getByRole('option', { name: /\(manual\)/i })).toHaveCount(0);
+      await page.getByRole('option', { name: /\(sprintbox\)/i }).click();
+
+      // Advanced options collapsed by default on Sprintbox
+      await expect(page.locator('#provider-field-auth_scheme')).toHaveCount(0);
+      const advancedToggle = page.getByRole('button', { name: /Advanced options/i });
+      await expect(advancedToggle).toHaveAttribute('aria-expanded', 'false');
+      await advancedToggle.click();
+      await expect(advancedToggle).toHaveAttribute('aria-expanded', 'true');
+      await expect(page.locator('#provider-field-base_url')).toBeVisible();
+
+      const provName = uniqueSuffix('vm-sprintbox');
       await page.locator('#add-prov-name').fill(provName);
+      await page.locator('#provider-field-api_token').fill('synthetic-sprintbox-token');
+      await selectRadixOption(page, page.locator('#provider-field-auth_scheme'), 'Token');
       await page.getByRole('button', { name: 'Create Provider' }).click();
 
-      await expect(page.locator('table').getByText(provName)).toBeVisible();
+      const row = page.locator('tr', { hasText: provName });
+      await expect(row).toBeVisible();
+      await expect(row.getByText('auth_scheme', { exact: true })).toBeVisible();
+      await expect(row.getByText('Token', { exact: true })).toBeVisible();
+      await expect(page.getByText('synthetic-sprintbox-token')).toHaveCount(0);
       assertNoErrors();
     });
 
@@ -1378,7 +1399,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       harness,
     }) => {
       const assertNoErrors = attachPageErrorGuards(page);
-      const vmProv = await apiSeed.createProvider(api, { name: 'vm-prov-1', kind: 'manual' });
+      const vmProv = await apiSeed.createProvider(api, { name: 'vm-prov-1', kind: 'sprintbox' });
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/providers`);
@@ -1402,7 +1423,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S13.3 displays configured_keys without exposing secrets and deletes unused provider', async ({
+    test('S13.3 displays public_config and configured_keys without exposing secrets and deletes unused provider', async ({
       page,
       api,
       harness,
@@ -1423,6 +1444,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       const row = page.locator('tr', { hasText: prov.name });
       await expect(row.getByText('api_token')).toBeVisible();
       await expect(row.getByText('zone_id')).toBeVisible();
+      await expect(row.getByText('00000000000000000000000000000002')).toBeVisible();
       await expect(page.getByText(secretVal)).toHaveCount(0);
 
       await row.getByRole('button', { name: 'Delete', exact: true }).click();
@@ -1437,7 +1459,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       harness,
     }) => {
       const assertNoErrors = attachPageErrorGuards(page);
-      const legacy = await apiSeed.createProvider(api, { name: 'legacy-vm', kind: 'manual' });
+      const legacy = await apiSeed.createProvider(api, { name: 'legacy-vm', kind: 'sprintbox' });
       const node = await apiSeed.createNode(api, harness.agentAddr, { ip_provider_id: legacy.id });
       await attachAuthenticatedSession(page, api);
 
@@ -1449,6 +1471,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await expect(page.getByRole('heading', { name: `Rotate Credentials · ${legacy.name}` })).toBeVisible();
       await page.locator('#rot-prov-name').fill('replacement-vm');
+      await page.locator('#rot-field-api_token').fill('synthetic-rotated-sb-token');
       await page.getByRole('button', { name: 'Step 1: Create Replacement' }).click();
 
       await expect(page.getByText('Replacement created:')).toBeVisible();
@@ -1471,7 +1494,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       harness,
     }) => {
       const assertNoErrors = attachPageErrorGuards(page);
-      const legacy = await apiSeed.createProvider(api, { name: 'legacy-retire', kind: 'manual' });
+      const legacy = await apiSeed.createProvider(api, { name: 'legacy-retire', kind: 'sprintbox' });
       await apiSeed.createNode(api, harness.agentAddr, { ip_provider_id: legacy.id });
       await attachAuthenticatedSession(page, api);
 
@@ -1481,6 +1504,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
         .getByRole('button', { name: 'Rotate Credentials' })
         .click();
       await page.locator('#rot-prov-name').fill('replacement-retire');
+      await page.locator('#rot-field-api_token').fill('synthetic-retire-sb-token');
       await page.getByRole('button', { name: 'Step 1: Create Replacement' }).click();
       await page.getByRole('button', { name: 'Rebind 1 Node(s)' }).click();
       await page.getByRole('button', { name: 'Step 3: Retire Legacy Provider' }).click();
@@ -1489,6 +1513,32 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.getByRole('button', { name: 'Done', exact: true }).click();
       await expect(page.locator('table').getByText('replacement-retire')).toBeVisible();
       await expect(page.locator('tr', { hasText: legacy.name })).toHaveCount(0);
+      assertNoErrors();
+    });
+
+    test('S13.6 binds Hetzner node_fields on node card and disables rotation on ip_type=floating', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const hz = await apiSeed.createProvider(api, {
+        name: uniqueSuffix('hz-acct'),
+        kind: 'hetzner',
+        config: { api_token: 'synthetic-hetzner-token' },
+      });
+      const node = await apiSeed.createNode(api, harness.agentAddr, { name: uniqueSuffix('hz-node') });
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=ip`);
+      await selectRadixOption(page, page.locator('#node-ip-provider'), String(hz.id));
+      await page.locator('#node-ip-meta-server_id').waitFor({ state: 'visible' });
+      await page.locator('#node-ip-meta-server_id').fill('123456');
+      await selectRadixOption(page, page.locator('#node-ip-meta-ip_type'), 'floating');
+      await page.getByRole('button', { name: 'Save Bindings' }).click();
+
+      await expect(page.getByText('Provider bindings updated')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Quick Rotate IP' })).toBeDisabled();
       assertNoErrors();
     });
   });
@@ -2532,7 +2582,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       harness,
     }) => {
       const assertNoErrors = attachPageErrorGuards(page);
-      const vmProv = await apiSeed.createProvider(api, { name: 'rot-vm', kind: 'manual' });
+      const vmProv = await apiSeed.createProvider(api, { name: 'rot-vm', kind: 'sprintbox' });
       const node = await apiSeed.createNode(api, harness.agentAddr, { ip_provider_id: vmProv.id });
       await attachAuthenticatedSession(page, api);
 

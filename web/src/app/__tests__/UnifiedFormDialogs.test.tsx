@@ -54,6 +54,7 @@ const SAMPLE_PROVIDER: ProviderDTO = {
   kind: 'hetzner',
   category: 'vm',
   configured_keys: ['api_token'],
+  public_config: {},
   created_at: '2026-12-01T00:00:00Z',
   updated_at: '2026-12-01T00:00:00Z',
 };
@@ -74,8 +75,27 @@ const SAMPLE_CATALOG: ProviderDescriptorDTO[] = [
         secret: true,
       },
       {
-        key: 'ip_mode',
-        label: 'IP Mode',
+        key: 'base_url',
+        label: 'API Base URL',
+        type: 'text',
+        required: false,
+        secret: false,
+        advanced: true,
+        placeholder: 'https://api.hetzner.cloud/v1',
+      },
+    ],
+    node_fields: [
+      {
+        key: 'server_id',
+        label: 'Server ID',
+        type: 'text',
+        required: true,
+        secret: false,
+        placeholder: '123456',
+      },
+      {
+        key: 'ip_type',
+        label: 'IP Type',
         type: 'select',
         required: false,
         secret: false,

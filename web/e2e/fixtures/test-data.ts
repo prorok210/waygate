@@ -209,10 +209,13 @@ export function buildCreateGatewayPayload(
 export function buildCreateProviderPayload(
   overrides: Partial<CreateProviderRequest> = {},
 ): CreateProviderRequest {
+  const kind = overrides.kind ?? 'sprintbox';
+  const defaultConfig = kind === 'manual' ? undefined : { api_token: `synthetic-${kind}-token` };
+  const config = overrides.config ?? defaultConfig;
   return {
-    name: overrides.name ?? uniqueSuffix('provider-manual'),
-    kind: overrides.kind ?? 'manual',
-    ...(overrides.config ? { config: overrides.config } : {}),
+    name: overrides.name ?? uniqueSuffix(`provider-${kind}`),
+    kind,
+    ...(config ? { config } : {}),
   };
 }
 

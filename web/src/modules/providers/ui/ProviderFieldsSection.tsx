@@ -1,0 +1,77 @@
+import { useState } from 'react';
+import type { ProviderFieldDTO } from '@/api/types';
+import { cn } from '@/common/cn';
+import { Chevron } from '@/common/ui';
+import { useI18n } from '@/i18n';
+import { ProviderFieldInput } from './ProviderFieldInput';
+
+export interface ProviderFieldsSectionProps {
+  fields: readonly ProviderFieldDTO[];
+  idPrefix: string;
+  values: Record<string, string>;
+  errors?: Record<string, string>;
+  onChange: (key: string, nextValue: string) => void;
+}
+
+export function ProviderFieldsSection({
+  fields,
+  idPrefix,
+  values,
+  errors,
+  onChange,
+}: ProviderFieldsSectionProps) {
+  const { t } = useI18n();
+  const primaryFields = fields.filter((f) => !f.advanced);
+  const advancedFields = fields.filter((f) => f.advanced);
+
+  const [advancedOpen, setAdvancedOpen] = useState(() =>
+    advancedFields.some((f) => (values[f.key] ?? '').trim().length > 0 || Boolean(errors?.[f.key])),
+  );
+
+  return (
+    <div className="flex flex-col gap-3">
+      {primaryFields.map((field) => (
+        <ProviderFieldInput
+          key={field.key}
+          field={field}
+          idPrefix={idPrefix}
+          value={values[field.key] ?? ''}
+          error={errors?.[field.key]}
+          onChange={(val) => onChange(field.key, val)}
+        />
+      ))}
+
+      {advancedFields.length > 0 ? (
+        <div className="flex flex-col gap-2.5 pt-1">
+          <button
+            type="button"
+            aria-expanded={advancedOpen}
+            onClick={() => setAdvancedOpen((prev) => !prev)}
+            className="inline-flex w-fit items-center gap-1.5 rounded-sm py-1 text-[0.75rem] font-medium text-fg-secondary transition-colors hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+          >
+            <Chevron
+              size={14}
+              className={cn('transition-transform duration-150 ease-out', advancedOpen && 'rotate-180')}
+            />
+            <span>{t('providers.advancedSectionToggle', { count: advancedFields.length })}</span>
+          </button>
+
+          {advancedOpen ? (
+            <div className="flex flex-col gap-3 rounded-md border border-line-hairline bg-elevated/45 p-3">
+              {advancedFields.map((field) => (
+                <ProviderFieldInput
+                  key={field.key}
+                  field={field}
+                  idPrefix={idPrefix}
+                  value={values[field.key] ?? ''}
+                  error={errors?.[field.key]}
+                  onChange={(val) => onChange(field.key, val)}
+                />
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
