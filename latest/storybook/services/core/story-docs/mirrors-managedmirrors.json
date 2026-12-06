@@ -111,6 +111,15 @@
             " />\n);"
           ],
           "warning": "Incomplete snippet: `DIRECT_NODE`, `REVERSE_NODE` could not be resolved statically."
+        },
+        "mirrors-managedmirrors--drawer-stage-3-preflight-hints": {
+          "id": "mirrors-managedmirrors--drawer-stage-3-preflight-hints",
+          "name": "Drawer Stage 3 Preflight Hints",
+          "snippet": "const DrawerStage3PreflightHints = () => (\n  <MirrorFormDrawer\n    open\n    onOpenChange={fn()}\n    editingMirror={null}\n    defaultNodeId={3}\n    nodes={[REVERSE_NODE, HAPROXY_REVERSE_NODE, XRAY_NO_MUX_REVERSE_NODE]}\n    onSaved={fn()}\n  />\n);",
+          "template": [
+            "const DrawerStage3PreflightHints = () => (\n  <MirrorFormDrawer\n    open\n    onOpenChange={fn()}\n    editingMirror={null}\n    defaultNodeId={3}\n    nodes={[REVERSE_NODE, HAPROXY_REVERSE_NODE, XRAY_NO_MUX_REVERSE_NODE]}\n    onSaved={fn()}\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `DIRECT_NODE`, `REVERSE_NODE` could not be resolved statically."
         }
       }
     }

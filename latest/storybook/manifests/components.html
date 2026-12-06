@@ -620,7 +620,7 @@
 <header>
   <div class="wrap">
     <h1>Manifest Debugger</h1>
-    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/65 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">63/65 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">1/65 without API description</a><span class="filter-pill ok" aria-disabled="true">322 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">120/322 incomplete snippets</a></div>
+    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/65 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">63/65 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">1/65 without API description</a><span class="filter-pill ok" aria-disabled="true">323 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">121/323 incomplete snippets</a></div>
   </div>
 </header>
 <main>
@@ -5769,7 +5769,7 @@ import { fn } from 'storybook/test';</code></pre>
       <div class="badges">
         <label for="c-28-mirrors-managedmirrors-props" class="badge ok as-toggle">2 prop types</label>
         <label for="c-28-mirrors-managedmirrors-info" class="badge info as-toggle">1 info</label>
-        <label for="c-28-mirrors-managedmirrors-stories" class="badge ok as-toggle">8 stories · 8 incomplete</label>
+        <label for="c-28-mirrors-managedmirrors-stories" class="badge ok as-toggle">9 stories · 9 incomplete</label>
         
         
       </div>
@@ -5974,6 +5974,25 @@ import { NodeMirrorsCard } from './NodeMirrorsCard';</code></pre>
               
               <pre><code>const SettingsTabRussian = () =&gt; (
   &lt;MirrorsSettingsTab nodes={[DIRECT_NODE, REVERSE_NODE]} /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `DIRECT_NODE`, `REVERSE_NODE` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Drawer Stage 3 Preflight Hints</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const DrawerStage3PreflightHints = () =&gt; (
+  &lt;MirrorFormDrawer
+    open
+    onOpenChange={fn()}
+    editingMirror={null}
+    defaultNodeId={3}
+    nodes={[REVERSE_NODE, HAPROXY_REVERSE_NODE, XRAY_NO_MUX_REVERSE_NODE]}
+    onSaved={fn()}
+  /&gt;
 );</code></pre>
               <div class="snippet-warning">Incomplete snippet: `DIRECT_NODE`, `REVERSE_NODE` could not be resolved statically.</div>
             </div>
