@@ -303,6 +303,16 @@
         "$ref": "../services/core/story-docs/nodes-coreinstallprogressbanner.json#/components/nodes-coreinstallprogressbanner"
       }
     },
+    "nodes-nodecloudstatuscard": {
+      "id": "nodes-nodecloudstatuscard",
+      "name": "NodeCloudStatusCard",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-nodecloudstatuscard.json#/components/nodes-nodecloudstatuscard"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-nodecloudstatuscard.json#/components/nodes-nodecloudstatuscard"
+      }
+    },
     "nodes-nodecoresetupview": {
       "id": "nodes-nodecoresetupview",
       "name": "NodeCoreSetupView",
@@ -343,6 +353,16 @@
         "$ref": "../services/core/story-docs/nodes-nodedetailheader.json#/components/nodes-nodedetailheader"
       }
     },
+    "nodes-nodeipandproviderstab": {
+      "id": "nodes-nodeipandproviderstab",
+      "name": "NodeIPAndProvidersTab",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-nodeipandproviderstab.json#/components/nodes-nodeipandproviderstab"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-nodeipandproviderstab.json#/components/nodes-nodeipandproviderstab"
+      }
+    },
     "nodes-nodeoverviewtab": {
       "id": "nodes-nodeoverviewtab",
       "name": "NodeOverviewTab",
@@ -381,6 +401,16 @@
       },
       "stories": {
         "$ref": "../services/core/story-docs/nodes-providermetafieldseditor.json#/components/nodes-providermetafieldseditor"
+      }
+    },
+    "nodes-providerserverpicker": {
+      "id": "nodes-providerserverpicker",
+      "name": "ProviderServerPicker",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-providerserverpicker.json#/components/nodes-providerserverpicker"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-providerserverpicker.json#/components/nodes-providerserverpicker"
       }
     },
     "modules-nodes-reversetunneljoinsection": {
