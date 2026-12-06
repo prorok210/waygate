@@ -620,7 +620,7 @@
 <header>
   <div class="wrap">
     <h1>Manifest Debugger</h1>
-    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/55 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">53/55 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">1/55 without API description</a><span class="filter-pill ok" aria-disabled="true">270 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">103/270 incomplete snippets</a></div>
+    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/55 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">53/55 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">1/55 without API description</a><span class="filter-pill ok" aria-disabled="true">271 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">104/271 incomplete snippets</a></div>
   </div>
 </header>
 <main>
@@ -11344,7 +11344,7 @@ export const RussianLocale = meta.story({
       <div class="badges">
         <label for="c-50-users-userexpandedsubscriptions-props" class="badge ok as-toggle">8 prop types</label>
         <label for="c-50-users-userexpandedsubscriptions-info" class="badge info as-toggle">1 info</label>
-        <label for="c-50-users-userexpandedsubscriptions-stories" class="badge ok as-toggle">7 stories · 5 incomplete</label>
+        <label for="c-50-users-userexpandedsubscriptions-stories" class="badge ok as-toggle">8 stories · 6 incomplete</label>
         
         
       </div>
@@ -11444,6 +11444,75 @@ import { fn } from 'storybook/test';</code></pre>
   /&gt;
 );</code></pre>
               <div class="snippet-warning">Incomplete snippet: `...MOCK_SUBSCRIPTIONS[2]!`, `ALICE` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Mixed Chain Counts Alignment</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const MixedChainCountsAlignment = () =&gt; (
+  &lt;UserExpandedSubscriptions
+    user={MOCK_USERS[0]}
+    subscriptions={[{
+      ...MOCK_SUBSCRIPTIONS[0]!,
+      id: 301,
+      name: &#39;mac&#39;,
+      xray_email: &#39;alice/mac&#39;,
+      status: &#39;active&#39;,
+      traffic_limit_bytes: 0,
+      traffic_used_bytes: 64.9 * 1024 ** 3,
+      traffic_reset_strategy: &#39;none&#39;,
+      expire_at: null,
+      chains: THREE_CHAINS,
+      chain_ids: THREE_CHAINS.map((c) =&gt; c.chain_id),
+    }, {
+      ...MOCK_SUBSCRIPTIONS[0]!,
+      id: 302,
+      name: &#39;phone&#39;,
+      xray_email: &#39;alice/phone&#39;,
+      status: &#39;active&#39;,
+      traffic_limit_bytes: 0,
+      traffic_used_bytes: 12.9 * 1024 ** 3,
+      traffic_reset_strategy: &#39;none&#39;,
+      expire_at: null,
+      chains: THREE_CHAINS,
+      chain_ids: THREE_CHAINS.map((c) =&gt; c.chain_id),
+    }, {
+      ...MOCK_SUBSCRIPTIONS[0]!,
+      id: 303,
+      name: &#39;win&#39;,
+      xray_email: &#39;alice/win&#39;,
+      status: &#39;active&#39;,
+      traffic_limit_bytes: 0,
+      traffic_used_bytes: 2.27 * 1024 ** 3,
+      traffic_reset_strategy: &#39;none&#39;,
+      expire_at: null,
+      chains: THREE_CHAINS.slice(0, 2),
+      chain_ids: THREE_CHAINS.slice(0, 2).map((c) =&gt; c.chain_id),
+    }, {
+      ...MOCK_SUBSCRIPTIONS[0]!,
+      id: 304,
+      name: &#39;tablet-long-profile-name&#39;,
+      xray_email: &#39;alice/tablet-long-profile-name&#39;,
+      status: &#39;disabled&#39;,
+      traffic_limit_bytes: 100 * 1024 ** 3,
+      traffic_used_bytes: 25 * 1024 ** 3,
+      traffic_reset_strategy: &#39;month&#39;,
+      expire_at: null,
+      chains: [],
+      chain_ids: [],
+    }]}
+    loading={false}
+    error={null}
+    onRetry={fn()}
+    onAddSubscription={fn()}
+    onOpenDelivery={fn()}
+    onEditSubscription={fn()}
+  /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `...MOCK_SUBSCRIPTIONS[0]!`, `THREE_CHAINS` could not be resolved statically.</div>
             </div>
             <div class="note ok">
               <div class="row">
