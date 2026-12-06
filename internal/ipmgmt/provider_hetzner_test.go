@@ -746,3 +746,47 @@ func TestHetznerProvider_RotatePrimaryIP_RejectsFloatingIPType(t *testing.T) {
 	require.ErrorIs(t, err, ErrUnsupported)
 	require.ErrorIs(t, err, ErrInvalidConfig)
 }
+
+func TestHetznerProvider_TestConnection(t *testing.T) {
+	t.Parallel()
+
+	const testToken = "test-hetzner-conn-secret"
+	var failStatus int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "Bearer "+testToken, r.Header.Get("Authorization"))
+		assert.Equal(t, http.MethodGet, r.Method)
+		assert.Equal(t, "/servers", r.URL.Path)
+		assert.Equal(t, "1", r.URL.Query().Get("per_page"))
+
+		if failStatus != 0 {
+			w.WriteHeader(failStatus)
+			_, _ = w.Write([]byte(`{"error":{"code":"unauthorized","message":"invalid token ` + testToken + `"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"servers":[{"id":1}],"meta":{"pagination":{"total_entries":3}}}`))
+	}))
+	defer srv.Close()
+
+	prov, err := NewProvider(ProviderKindHetzner, map[string]string{
+		"api_token": testToken,
+	}, WithBaseURL(srv.URL))
+	require.NoError(t, err)
+
+	tester, ok := prov.(ConnectionTester)
+	require.True(t, ok)
+
+	res, err := tester.TestConnection(context.Background())
+	require.NoError(t, err)
+	assert.True(t, res.OK)
+	assert.GreaterOrEqual(t, res.LatencyMs, int64(0))
+	assert.Equal(t, "3 servers", res.AccountHint)
+	assert.NotEmpty(t, res.Detail)
+
+	failStatus = http.StatusUnauthorized
+	failRes, err := tester.TestConnection(context.Background())
+	require.Error(t, err)
+	assert.False(t, failRes.OK)
+	assert.NotContains(t, err.Error(), testToken)
+	assert.NotContains(t, failRes.Detail, testToken)
+	assert.Contains(t, failRes.Detail, "[REDACTED]")
+}

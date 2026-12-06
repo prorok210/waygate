@@ -85,6 +85,7 @@ export interface StartHarnessOptions {
   adminPassword?: string;
   metricsIntervalSec?: number;
   agentTimeoutSec?: number;
+  providersDir?: string;
 }
 
 export interface AdditionalMockAgentOptions {
@@ -186,6 +187,29 @@ export async function ensureWaygateAgentBinary(forceRebuild = false): Promise<st
   });
 
   return WAYGATE_AGENT_BIN_PATH;
+}
+
+export async function ensureExampleProviderPluginDir(forceRebuild = false): Promise<string> {
+  fs.mkdirSync(SCRATCH_TMP_DIR, { recursive: true, mode: 0o700 });
+  const pluginDir = path.join(SCRATCH_TMP_DIR, 'example-providers-d');
+  fs.mkdirSync(pluginDir, { recursive: true, mode: 0o750 });
+  fs.chmodSync(pluginDir, 0o750);
+  assertNoSymlinksOnPath(pluginDir);
+
+  const vmPluginPath = path.join(pluginDir, 'example-vm');
+  if (!forceRebuild && fs.existsSync(vmPluginPath)) {
+    const stat = fs.statSync(vmPluginPath);
+    if (stat.isFile() && (stat.mode & 0o111) !== 0) {
+      return pluginDir;
+    }
+  }
+
+  await execFileAsync('go', ['build', '-trimpath', '-o', vmPluginPath, './cmd/waygate-provider-example'], {
+    cwd: REPO_ROOT,
+    timeout: 120_000,
+  });
+  fs.chmodSync(vmPluginPath, 0o750);
+  return pluginDir;
 }
 
 async function runWaygatedCli(
@@ -472,6 +496,7 @@ export async function startHarness(options: StartHarnessOptions = {}): Promise<H
       WAYGATE_METRICS_INTERVAL_SEC: String(metricsIntervalSec),
       WAYGATE_AGENT_TIMEOUT_SEC: String(agentTimeoutSec),
       WAYGATE_PROBE_URL: RFC_PROBE_URL,
+      ...(options.providersDir ? { WAYGATE_PROVIDERS_DIR: options.providersDir } : {}),
       ...(tunnelPort && tunnelUrl
         ? {
             WAYGATE_AGENT_TUNNEL_LISTEN: `127.0.0.1:${tunnelPort}`,

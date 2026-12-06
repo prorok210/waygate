@@ -57,7 +57,7 @@ Every invocation sends a single JSON object on `stdin` and expects a single JSON
 ```json
 {
   "protocol_version": 1,
-  "action": "manifest | validate | allocate_ip | assign_ip | release_ip | reboot_server | rotate_ip | update_records",
+  "action": "manifest | validate | test | allocate_ip | assign_ip | release_ip | reboot_server | rotate_ip | update_records",
   "config": {
     "api_token": "example-token"
   },
@@ -304,6 +304,20 @@ Response `result` (RFC 5737 / RFC 3849 example IPs only):
   "family": "ipv4",
   "server_id": "srv-100",
   "steps_completed": ["allocate_ip", "assign_ip", "release_ip"]
+}
+```
+
+#### 9. `test` (optional connectivity & credential check)
+
+Verifies live API reachability and credential validity without mutating cloud or DNS state. If a legacy protocol v1 plugin replies with `"ok": false` and `"error": "unsupported action ..."`, `waygated` automatically falls back to invoking `"validate"`.
+
+Request includes `config`; `payload` is empty. Response `result`:
+
+```json
+{
+  "ok": true,
+  "detail": "Example VM plugin connection verified",
+  "account_hint": "eu-central"
 }
 ```
 

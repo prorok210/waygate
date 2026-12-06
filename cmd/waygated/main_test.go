@@ -540,8 +540,17 @@ func TestSecureCookiesAndAdapters(t *testing.T) {
 			_, _ = dnsProv.UpdateRecords(context.Background(), ipmgmt.DNSUpdateRequest{
 				Records: []ipmgmt.DNSRecord{{Type: "A", Name: "exit.example.com", Content: "203.0.113.10"}},
 			})
+
+			candResolved, candErr := resolver.ResolveProviderConfig(context.Background(), ipmgmt.ProviderKindCloudflare, map[string]string{
+				"api_token": "test-cf-token-shared-rt",
+				"zone_id":   "zone-example-01",
+			})
+			require.NoError(t, candErr, "ResolveProviderConfig(%d)", i)
+			candTester, ok := candResolved.(ipmgmt.ConnectionTester)
+			require.True(t, ok, "expected ConnectionTester, got %T", candResolved)
+			_, _ = candTester.TestConnection(context.Background())
 		}
-		assert.GreaterOrEqual(t, calls.Load(), int32(2), "shared RoundTripper must serve provider requests")
+		assert.GreaterOrEqual(t, calls.Load(), int32(4), "shared RoundTripper must serve both ResolveProvider and ResolveProviderConfig requests")
 		require.NoError(t, app.Close(context.Background()), "App.Close")
 	})
 
@@ -1885,4 +1894,100 @@ func TestTelegramControlProvider_ToggleChainReconcilesIPMonitor(t *testing.T) {
 	assert.False(t, detail.Summary.Enabled)
 	assert.False(t, mon.IsDegraded(nEntry.ID, nEntry.PublicIPv4))
 	assert.Equal(t, 0, mon.ConsecutiveFailures(nEntry.ID, nEntry.PublicIPv4))
+}
+
+func TestAppProviderPatchAndConnectionTestFlow(t *testing.T) {
+	var seenAuth string
+	mockCF := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenAuth = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/zones/zone-app-1":
+			_, _ = io.WriteString(w, `{"success":true,"errors":[],"result":{"id":"zone-app-1","name":"alpha.example.com","status":"active"}}`)
+		case "/zones/zone-app-2":
+			_, _ = io.WriteString(w, `{"success":true,"errors":[],"result":{"id":"zone-app-2","name":"beta.example.com","status":"active"}}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer mockCF.Close()
+
+	dataDir := filepath.Join(t.TempDir(), "data")
+	cfg := config.Default()
+	cfg.DataDir = dataDir
+	cfg.DBPath = filepath.Join(dataDir, "waygate.db")
+	cfg.MasterKeyPath = filepath.Join(dataDir, "master.key")
+	cfg.PKIDir = filepath.Join(dataDir, "pki")
+
+	adminLn, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	subLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		_ = adminLn.Close()
+		require.NoError(t, err)
+	}
+
+	app, err := NewApp(
+		&cfg,
+		WithListeners(adminLn, subLn),
+		WithProviderOptions(
+			ipmgmt.WithBaseURL(mockCF.URL),
+			ipmgmt.WithHTTPClient(mockCF.Client()),
+		),
+	)
+	require.NoError(t, err, "NewApp")
+
+	appCtx, appCancel := context.WithCancel(context.Background())
+	require.NoError(t, app.Start(appCtx), "App.Start")
+	t.Cleanup(func() {
+		appCancel()
+		assert.NoError(t, app.Close(context.Background()), "App.Close")
+	})
+
+	now := time.Now().UTC()
+	admin, _ := seedCachedTestAdmin(t, app.Store(), now)
+	api := seedFastAPISession(t, app, admin.ID, now)
+
+	secret := "app-cf-secret-token-123"
+	var testResp server.ProviderTestResponse
+	rawCand := api.mustJSON(http.MethodPost, "/api/v1/providers/test", map[string]any{
+		"kind":   "cloudflare",
+		"config": map[string]string{"api_token": secret, "zone_id": "zone-app-1"},
+	}, http.StatusOK, &testResp)
+	assert.True(t, testResp.OK)
+	assert.Contains(t, testResp.AccountHint, "alpha.example.com")
+	assert.NotContains(t, string(rawCand), secret)
+
+	var created server.ProviderDTO
+	rawCreate := api.mustJSON(http.MethodPost, "/api/v1/providers", map[string]any{
+		"name":   "app-cf",
+		"kind":   "cloudflare",
+		"config": map[string]string{"api_token": secret, "zone_id": "zone-app-1"},
+	}, http.StatusCreated, &created)
+	assert.NotContains(t, string(rawCreate), secret)
+
+	provPath := fmt.Sprintf("/api/v1/providers/%d", created.ID)
+	var patched server.ProviderDTO
+	rawPatch := api.mustJSON(http.MethodPatch, provPath, map[string]any{
+		"name":   "app-cf-edited",
+		"config": map[string]string{"zone_id": "zone-app-2"},
+	}, http.StatusOK, &patched)
+	assert.Equal(t, "app-cf-edited", patched.Name)
+	assert.Equal(t, map[string]string{"zone_id": "zone-app-2"}, patched.PublicConfig)
+	assert.NotContains(t, string(rawPatch), secret)
+
+	var editTestResp server.ProviderTestResponse
+	api.mustJSON(http.MethodPost, "/api/v1/providers/test", map[string]any{
+		"kind":        "cloudflare",
+		"provider_id": created.ID,
+		"config":      map[string]string{"zone_id": "zone-app-2"},
+	}, http.StatusOK, &editTestResp)
+	assert.True(t, editTestResp.OK)
+	assert.Contains(t, editTestResp.AccountHint, "beta.example.com")
+
+	var savedTestResp server.ProviderTestResponse
+	rawSaved := api.mustJSON(http.MethodPost, provPath+"/test", nil, http.StatusOK, &savedTestResp)
+	assert.True(t, savedTestResp.OK)
+	assert.Equal(t, "Bearer "+secret, seenAuth)
+	assert.NotContains(t, string(rawSaved), secret)
 }

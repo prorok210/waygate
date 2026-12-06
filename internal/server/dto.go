@@ -701,6 +701,14 @@ type ProviderDTO struct {
 	UpdatedAt      time.Time         `json:"updated_at"`
 }
 
+// ProviderTestResponse represents the outcome of a live provider API connectivity test.
+type ProviderTestResponse struct {
+	OK          bool   `json:"ok"`
+	LatencyMs   int64  `json:"latency_ms"`
+	Detail      string `json:"detail"`
+	AccountHint string `json:"account_hint,omitempty"`
+}
+
 // ProviderFieldDTO describes a single configurable field in a provider schema.
 type ProviderFieldDTO struct {
 	Key         string   `json:"key"`

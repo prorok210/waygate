@@ -3,6 +3,7 @@ package ipmgmt
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -63,6 +64,7 @@ var (
 	_ IPProvider       = (*HetznerProvider)(nil)
 	_ PrimaryIPRotator = (*HetznerProvider)(nil)
 	_ ServerRebooter   = (*HetznerProvider)(nil)
+	_ ConnectionTester = (*HetznerProvider)(nil)
 )
 
 func newHetznerProvider(cfg map[string]string, opts providerOptions) (*HetznerProvider, error) {
@@ -955,4 +957,52 @@ func (p *HetznerProvider) RebootServer(ctx context.Context, req RebootServerRequ
 		Status:   "success",
 		Rebooted: true,
 	}, nil
+}
+
+// TestConnection verifies Hetzner Cloud API reachability and token validity via GET /servers?per_page=1.
+func (p *HetznerProvider) TestConnection(ctx context.Context) (ConnectionTestResult, error) {
+	start := time.Now()
+	status, body, err := p.client.doJSON(ctx, http.MethodGet, "/servers?per_page=1", nil)
+	latencyMs := max(time.Since(start).Milliseconds(), 0)
+	if err != nil {
+		return failedConnectionResult(latencyMs, err, p.apiToken)
+	}
+	if status < 200 || status >= 300 {
+		_, apiErr := p.parseAPIError(status, body)
+		return failedConnectionResult(latencyMs, apiErr, p.apiToken)
+	}
+
+	var resp struct {
+		Servers []json.RawMessage `json:"servers"`
+		Meta    *struct {
+			Pagination *struct {
+				TotalEntries *int `json:"total_entries"`
+			} `json:"pagination"`
+		} `json:"meta"`
+	}
+	if err := decodeExternalJSON(body, &resp); err != nil {
+		decErr := fmt.Errorf("hetzner decode servers response: %w", sanitizeError(err, p.apiToken))
+		return failedConnectionResult(latencyMs, decErr, p.apiToken)
+	}
+
+	accountHint := ""
+	if resp.Meta != nil && resp.Meta.Pagination != nil && resp.Meta.Pagination.TotalEntries != nil {
+		accountHint = formatServerCountHint(*resp.Meta.Pagination.TotalEntries)
+	} else if resp.Servers != nil {
+		accountHint = formatServerCountHint(len(resp.Servers))
+	}
+
+	return ConnectionTestResult{
+		OK:          true,
+		LatencyMs:   latencyMs,
+		Detail:      "Hetzner Cloud API reachable",
+		AccountHint: sanitizeTestMessage(accountHint, 128, p.apiToken),
+	}, nil
+}
+
+func formatServerCountHint(count int) string {
+	if count == 1 {
+		return "1 server"
+	}
+	return fmt.Sprintf("%d servers", count)
 }

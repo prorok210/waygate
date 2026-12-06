@@ -5,10 +5,13 @@ import { toQueryString } from '@/api/queryString';
 import type {
   CreateProviderRequest,
   OKResponse,
+  PatchProviderRequest,
   ProviderCatalogResponse,
   ProviderCategory,
   ProviderDTO,
   ProviderListResponse,
+  ProviderTestResponse,
+  TestProviderRequest,
 } from '@/api/types';
 import { createQueryKeys } from '@/common/queryKeys';
 
@@ -29,6 +32,11 @@ export const providersApi = {
   list: (category?: ProviderCategory, options?: RequestOptions) =>
     apiClient.get<ProviderListResponse>(`/api/v1/providers${toQueryString({ category })}`, options),
   create: (body: CreateProviderRequest) => apiClient.post<ProviderDTO>('/api/v1/providers', body),
+  patch: (id: number, body: PatchProviderRequest) =>
+    apiClient.patch<ProviderDTO>(`/api/v1/providers/${id}`, body),
+  testConfig: (body: TestProviderRequest) =>
+    apiClient.post<ProviderTestResponse>('/api/v1/providers/test', body),
+  testById: (id: number) => apiClient.post<ProviderTestResponse>(`/api/v1/providers/${id}/test`, {}),
   remove: (id: number) => apiClient.delete<OKResponse>(`/api/v1/providers/${id}`),
 };
 
