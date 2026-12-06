@@ -373,6 +373,16 @@
         "$ref": "../services/core/story-docs/nodes-nodestable.json#/components/nodes-nodestable"
       }
     },
+    "nodes-providermetafieldseditor": {
+      "id": "nodes-providermetafieldseditor",
+      "name": "ProviderMetaFieldsEditor",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-providermetafieldseditor.json#/components/nodes-providermetafieldseditor"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-providermetafieldseditor.json#/components/nodes-providermetafieldseditor"
+      }
+    },
     "modules-nodes-reversetunneljoinsection": {
       "id": "modules-nodes-reversetunneljoinsection",
       "name": "ReverseTunnelJoinSection",
@@ -431,6 +441,26 @@
       },
       "stories": {
         "$ref": "../services/core/story-docs/overview-overviewtelemetrycard.json#/components/overview-overviewtelemetrycard"
+      }
+    },
+    "providers-addproviderdrawer": {
+      "id": "providers-addproviderdrawer",
+      "name": "AddProviderDrawer",
+      "docgen": {
+        "$ref": "../services/core/docgen/providers-addproviderdrawer.json#/components/providers-addproviderdrawer"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/providers-addproviderdrawer.json#/components/providers-addproviderdrawer"
+      }
+    },
+    "providers-providerstable": {
+      "id": "providers-providerstable",
+      "name": "ProvidersTable",
+      "docgen": {
+        "$ref": "../services/core/docgen/providers-providerstable.json#/components/providers-providerstable"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/providers-providerstable.json#/components/providers-providerstable"
       }
     },
     "settings-generalsettingstab": {
