@@ -2684,7 +2684,7 @@ paths:
       tags: [Providers]
       operationId: listProviders
       summary: List configured cloud/DNS providers
-      description: Returns provider metadata exposing `category` (`vm` | `dns`) and sorted `configured_keys`, never secret values.
+      description: Returns provider metadata exposing `category` (`vm` | `dns`), sorted `configured_keys`, and strictly non-secret `public_config`, never secret values.
       security:
         - sessionCookie: []
       parameters:
@@ -4224,7 +4224,7 @@ components:
       minLength: 2
       maxLength: 32
       pattern: "^[a-z][a-z0-9_-]{1,31}$"
-      description: Built-in (`manual`, `hetzner`, `cloudflare`, `sprintbox`) or external plugin provider kind identifier.
+      description: Built-in (`hetzner`, `cloudflare`, `sprintbox`) or external plugin provider kind identifier (`manual` is no longer accepted for new providers; legacy rows remain readable/deletable).
 
     ProviderCategory:
       type: string
@@ -7062,7 +7062,7 @@ components:
 
     ProviderDTO:
       type: object
-      required: [id, name, kind, category, configured_keys, created_at, updated_at]
+      required: [id, name, kind, category, configured_keys, public_config, created_at, updated_at]
       properties:
         id:
           type: integer
@@ -7080,7 +7080,14 @@ components:
           description: Sorted list of configured credential/option key names (values are never returned).
           items:
             type: string
-          example: [api_token, server_id]
+          example: [api_token, base_url]
+        public_config:
+          type: object
+          description: Strictly non-secret account configuration values (`secret=false` and `type!="password"`).
+          additionalProperties:
+            type: string
+          example:
+            zone_id: zone-example-001
         created_at:
           type: string
           format: date-time
@@ -7117,6 +7124,10 @@ components:
         required:
           type: boolean
           example: true
+        advanced:
+          type: boolean
+          description: When true, renders in a collapsible Advanced section in the UI.
+          example: false
         placeholder:
           type: string
           example: example-token
@@ -7179,6 +7190,11 @@ components:
           $ref: "#/components/schemas/ProviderCapabilitiesDTO"
         fields:
           type: array
+          items:
+            $ref: "#/components/schemas/ProviderFieldDTO"
+        node_fields:
+          type: array
+          description: Per-node provider metadata schema fields (`ip_provider_meta` / `dns_provider_meta`). Secret/password fields are forbidden.
           items:
             $ref: "#/components/schemas/ProviderFieldDTO"
 

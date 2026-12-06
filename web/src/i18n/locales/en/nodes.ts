@@ -222,6 +222,10 @@ export const nodesEn = {
     unbound: 'Unbound',
     ipProviderMeta: 'IP Provider Metadata',
     dnsProviderMeta: 'DNS Provider Metadata',
+    metaSchemaEmptyHelper:
+      'This provider does not define typed per-node fields; add optional custom non-secret pairs if needed.',
+    metaCustomToggle: 'Custom metadata ({{count}})',
+    metaCustomLabel: 'Additional Metadata Entries',
     addMetaBtn: 'Add',
     metaDefaultHelper:
       'Non-secret provider identifiers only (e.g. server_id, location, zone_id). Secret tokens are rejected.',

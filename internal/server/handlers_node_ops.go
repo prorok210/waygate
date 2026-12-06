@@ -347,7 +347,8 @@ func (s *Server) buildNodeBoundProviderDTO(ctx context.Context, providerID *int6
 		return nil, err
 	}
 
-	dto := providerToDTO(*p, s.cipher)
+	dto := providerToDTO(*p, s.cipher, s.catalog)
+	meta := parseProviderMetaOrEmpty(metaJSON)
 	caps := ipmgmt.Capabilities{}
 	desc, hasDesc := s.catalog.GetDescriptor(p.Kind)
 	if hasDesc {
@@ -358,6 +359,7 @@ func (s *Server) buildNodeBoundProviderDTO(ctx context.Context, providerID *int6
 			caps = inst.Capabilities()
 		}
 	}
+	caps = applyNodeProviderCapabilityOverrides(p.Kind, meta, caps)
 
 	return &NodeBoundProviderDTO{
 		ID:             dto.ID,
@@ -366,8 +368,23 @@ func (s *Server) buildNodeBoundProviderDTO(ctx context.Context, providerID *int6
 		Category:       dto.Category,
 		ConfiguredKeys: dto.ConfiguredKeys,
 		Capabilities:   capabilitiesToDTO(caps),
-		Meta:           parseProviderMetaOrEmpty(metaJSON),
+		Meta:           meta,
 	}, nil
+}
+
+func applyNodeProviderCapabilityOverrides(kind string, meta map[string]string, caps ipmgmt.Capabilities) ipmgmt.Capabilities {
+	if kind != ipmgmt.ProviderKindHetzner {
+		return caps
+	}
+	switch strings.ToLower(strings.TrimSpace(meta["ip_type"])) {
+	case ipmgmt.HetznerIPTypeFloating:
+		caps.CanRotateIP = false
+		caps.RotationFlow = nil
+	case ipmgmt.HetznerIPTypePrimary:
+		caps.CanRotateIP = true
+		caps.RotationFlow = ipmgmt.HetznerPrimaryRotationFlow()
+	}
+	return caps
 }
 
 func (s *Server) routeNodeRotateIP(w http.ResponseWriter, r *http.Request) {

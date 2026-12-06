@@ -51,6 +51,7 @@ export const scenarios: Scenario[] = [
   },
   { name: 'node-detail', path: '/nodes/1', viewports: ['desktop'] },
   { name: 'node-detail-core', path: '/nodes/1?tab=core', viewports: ['desktop', 'mobile'] },
+  { name: 'node-detail-ip', path: '/nodes/1?tab=ip', viewports: ['desktop', 'mobile'] },
   {
     name: 'xray-install-dialog',
     path: '/nodes/1?tab=core',
@@ -144,6 +145,17 @@ export const scenarios: Scenario[] = [
     },
   },
   { name: 'providers', path: '/providers', viewports: ['desktop'] },
+  {
+    name: 'add-provider-dialog',
+    path: '/providers',
+    viewports: ['desktop'],
+    steps: async (page) => {
+      const addBtn = page.getByRole('button', { name: /Add Provider/i }).first();
+      await addBtn.waitFor({ state: 'visible' });
+      await addBtn.click();
+      await page.getByRole('dialog').waitFor({ state: 'visible' });
+    },
+  },
   { name: 'ip-lifecycle', path: '/ip-lifecycle', viewports: ['desktop'] },
   { name: 'audit', path: '/audit', viewports: ['desktop'] },
   { name: 'settings', path: '/settings', viewports: ['desktop'] },

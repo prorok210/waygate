@@ -112,6 +112,27 @@ func TestSprintboxProvider_FullLifecycleAndCustomEndpoints(t *testing.T) {
 	assert.Equal(t, "2001:db8::9", customIPs[0].IP)
 	assert.Equal(t, FamilyIPv6, customIPs[0].Family)
 
+	// Multi-VDS account without default server_id/vds_id is valid on setup and resolves server_id per operation.
+	multiProv, err := NewProvider(ProviderKindSprintbox, map[string]string{
+		"api_token": testToken,
+	}, WithBaseURL(srv.URL))
+	require.NoError(t, err)
+	multiSB, ok := multiProv.(*SprintboxProvider)
+	require.True(t, ok)
+	multiIPs, err := multiSB.ListIPs(context.Background(), "vds-42")
+	require.NoError(t, err)
+	require.Len(t, multiIPs, 1)
+	assert.Equal(t, "192.0.2.10", multiIPs[0].IP)
+
+	// Missing server_id in both provider config and request fails closed.
+	_, err = multiSB.ListIPs(context.Background(), "")
+	require.ErrorIs(t, err, ErrInvalidConfig)
+	_, err = multiSB.AllocateIP(context.Background(), AllocateRequest{Family: FamilyIPv4})
+	require.ErrorIs(t, err, ErrInvalidConfig)
+	require.ErrorIs(t, multiSB.AssignIP(context.Background(), AssignRequest{IPID: "77"}), ErrInvalidConfig)
+	require.ErrorIs(t, multiSB.DetachIP(context.Background(), "", "77"), ErrInvalidConfig)
+	require.ErrorIs(t, multiSB.ReleaseIP(context.Background(), "77"), ErrInvalidConfig)
+
 	// Token leak protection on 404/error body echoing token.
 	err = sb.ReleaseIP(context.Background(), "missing-ip")
 	require.ErrorIs(t, err, ErrNotFound)
@@ -127,7 +148,6 @@ func TestSprintboxProvider_ConfigValidation(t *testing.T) {
 
 	badConfigs := []map[string]string{
 		{},
-		{"api_token": "test-token-sprintbox"},
 		{"api_token": "test-token-sprintbox", "server_id": "vds-1", "vds_id": "vds-2"},
 		{"api_token": "test-token-sprintbox", "server_id": "../escape"},
 		{"api_token": "test-token-sprintbox", "server_id": "vds-1", "auth_scheme": "Basic"},

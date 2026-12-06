@@ -1317,7 +1317,7 @@ export type paths = {
         };
         /**
          * List configured cloud/DNS providers
-         * @description Returns provider metadata exposing `category` (`vm` | `dns`) and sorted `configured_keys`, never secret values.
+         * @description Returns provider metadata exposing `category` (`vm` | `dns`), sorted `configured_keys`, and strictly non-secret `public_config`, never secret values.
          */
         get: operations["listProviders"];
         put?: never;
@@ -3749,6 +3749,8 @@ export type components = {
             display_name: string;
             fields: components["schemas"]["ProviderFieldDTO"][];
             kind: components["schemas"]["ProviderKind"];
+            /** @description Per-node provider metadata schema fields (`ip_provider_meta` / `dns_provider_meta`). Secret/password fields are forbidden. */
+            node_fields?: components["schemas"]["ProviderFieldDTO"][];
             source: components["schemas"]["ProviderSource"];
         };
         ProviderDTO: {
@@ -3757,7 +3759,7 @@ export type components = {
              * @description Sorted list of configured credential/option key names (values are never returned).
              * @example [
              *       "api_token",
-             *       "server_id"
+             *       "base_url"
              *     ]
              */
             configured_keys: string[];
@@ -3775,12 +3777,26 @@ export type components = {
             /** @example hetzner-main */
             name: string;
             /**
+             * @description Strictly non-secret account configuration values (`secret=false` and `type!="password"`).
+             * @example {
+             *       "zone_id": "zone-example-001"
+             *     }
+             */
+            public_config: {
+                [key: string]: string;
+            };
+            /**
              * Format: date-time
              * @example 2026-01-01T00:00:00Z
              */
             updated_at: string;
         };
         ProviderFieldDTO: {
+            /**
+             * @description When true, renders in a collapsible Advanced section in the UI.
+             * @example false
+             */
+            advanced?: boolean;
             /** @example api_token */
             key: string;
             /** @example API Token */
@@ -3802,7 +3818,7 @@ export type components = {
         };
         /** @enum {string} */
         ProviderFieldType: "text" | "password" | "select";
-        /** @description Built-in (`manual`, `hetzner`, `cloudflare`, `sprintbox`) or external plugin provider kind identifier. */
+        /** @description Built-in (`hetzner`, `cloudflare`, `sprintbox`) or external plugin provider kind identifier (`manual` is no longer accepted for new providers; legacy rows remain readable/deletable). */
         ProviderKind: string;
         ProviderListResponse: {
             items: components["schemas"]["ProviderDTO"][];

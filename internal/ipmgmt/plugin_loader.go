@@ -46,6 +46,7 @@ type pluginManifest struct {
 	Description     string            `json:"description"`
 	Capabilities    Capabilities      `json:"capabilities"`
 	Fields          []FieldDescriptor `json:"fields"`
+	NodeFields      []FieldDescriptor `json:"node_fields,omitempty"`
 }
 
 // LoadPluginsDir validates dir fail-closed (no symlinks on dir, ancestors, or entries;
@@ -283,7 +284,10 @@ func validatePluginManifest(m *pluginManifest) error {
 	if utf8.RuneCountInString(m.Description) > 256 || hasControlChars(m.Description) {
 		return fmt.Errorf("%w: invalid plugin description", ErrInvalidConfig)
 	}
-	return validatePluginFields(m.Fields)
+	if err := validatePluginFields(m.Fields, true, "field"); err != nil {
+		return err
+	}
+	return validatePluginFields(m.NodeFields, false, "node_field")
 }
 
 func validatePluginCategoryAndCaps(category string, caps *Capabilities) error {
@@ -327,35 +331,39 @@ func validatePluginRotationFlow(caps *Capabilities) error {
 	return nil
 }
 
-func validatePluginFields(fields []FieldDescriptor) error {
+func validatePluginFields(fields []FieldDescriptor, allowSecrets bool, role string) error {
 	if len(fields) > MaxPluginFields {
-		return fmt.Errorf("%w: plugin declares %d fields (max %d)", ErrInvalidConfig, len(fields), MaxPluginFields)
+		return fmt.Errorf("%w: plugin declares %d %s items (max %d)", ErrInvalidConfig, len(fields), role, MaxPluginFields)
 	}
 	seen := make(map[string]struct{}, len(fields))
 	for i := range fields {
-		if err := validateSingleField(&fields[i], seen); err != nil {
+		if err := validateSingleField(&fields[i], seen, allowSecrets, role); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func validateSingleField(f *FieldDescriptor, seen map[string]struct{}) error {
+func validateSingleField(f *FieldDescriptor, seen map[string]struct{}, allowSecrets bool, role string) error {
 	f.Key = strings.TrimSpace(f.Key)
 	if !pluginFieldKeyRe.MatchString(f.Key) {
-		return fmt.Errorf("%w: invalid plugin field key %q", ErrInvalidConfig, f.Key)
+		return fmt.Errorf("%w: invalid plugin %s key %q", ErrInvalidConfig, role, f.Key)
 	}
 	if _, dup := seen[f.Key]; dup {
-		return fmt.Errorf("%w: duplicate plugin field key %q", ErrInvalidConfig, f.Key)
+		return fmt.Errorf("%w: duplicate plugin %s key %q", ErrInvalidConfig, role, f.Key)
 	}
 	seen[f.Key] = struct{}{}
 
+	if !allowSecrets && (f.Secret || f.Type == FieldTypePassword) {
+		return fmt.Errorf("%w: plugin %s %q must not be secret or password", ErrInvalidConfig, role, f.Key)
+	}
+
 	f.Label = strings.TrimSpace(f.Label)
 	if f.Label == "" || utf8.RuneCountInString(f.Label) > 64 || hasControlChars(f.Label) {
-		return fmt.Errorf("%w: invalid label for plugin field %q", ErrInvalidConfig, f.Key)
+		return fmt.Errorf("%w: invalid label for plugin %s %q", ErrInvalidConfig, role, f.Key)
 	}
 	if utf8.RuneCountInString(f.Placeholder) > 128 || hasControlChars(f.Placeholder) {
-		return fmt.Errorf("%w: invalid placeholder for plugin field %q", ErrInvalidConfig, f.Key)
+		return fmt.Errorf("%w: invalid placeholder for plugin %s %q", ErrInvalidConfig, role, f.Key)
 	}
 	return validateFieldTypeAndOptions(f)
 }
@@ -406,6 +414,7 @@ func buildRegisteredPlugin(execPath string, m pluginManifest) registeredPlugin {
 		Source:       SourcePlugin,
 		Capabilities: m.Capabilities,
 		Fields:       m.Fields,
+		NodeFields:   m.NodeFields,
 	}
 	return registeredPlugin{
 		descriptor: cloneDescriptor(desc),

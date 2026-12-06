@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { IPFamily, NodeDetailDTO } from '@/api/types';
+import type { IPFamily, NodeDetailDTO, ProviderDescriptorDTO } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { ipApi } from '@/modules/ip';
@@ -29,6 +29,7 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO) {
   const [bindingError, setBindingError] = useState<string | null>(null);
 
   const providersQuery = useQuery(providersQueries.list());
+  const catalogQuery = useQuery(providersQueries.catalog());
 
   const vmProviders = useMemo(
     () => (providersQuery.data?.items ?? []).filter((p) => p.category === 'vm'),
@@ -38,6 +39,31 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO) {
     () => (providersQuery.data?.items ?? []).filter((p) => p.category === 'dns'),
     [providersQuery.data],
   );
+  const descriptorByKind = useMemo(() => {
+    const map = new Map<string, ProviderDescriptorDTO>();
+    for (const d of catalogQuery.data?.items ?? []) {
+      map.set(d.kind, d);
+    }
+    return map;
+  }, [catalogQuery.data]);
+  const selectedIpProvider = useMemo(
+    () => vmProviders.find((p) => String(p.id) === ipProviderId),
+    [vmProviders, ipProviderId],
+  );
+  const selectedDnsProvider = useMemo(
+    () => dnsProviders.find((p) => String(p.id) === dnsProviderId),
+    [dnsProviders, dnsProviderId],
+  );
+  const selectedIpDescriptor = selectedIpProvider
+    ? descriptorByKind.get(selectedIpProvider.kind)
+    : detail.ip_provider
+      ? descriptorByKind.get(detail.ip_provider.kind)
+      : undefined;
+  const selectedDnsDescriptor = selectedDnsProvider
+    ? descriptorByKind.get(selectedDnsProvider.kind)
+    : detail.dns_provider
+      ? descriptorByKind.get(detail.dns_provider.kind)
+      : undefined;
 
   const runCheckMutation = useMutation({
     mutationFn: () => ipApi.runChecks({ node_id: node.id }),
@@ -78,19 +104,30 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO) {
 
   const saveBindingsMutation = useMutation({
     mutationFn: () => {
-      for (const [k, v] of Object.entries(ipMeta)) {
+      const cleanMeta = (raw: Record<string, string>) => {
+        const out: Record<string, string> = {};
+        for (const [k, v] of Object.entries(raw)) {
+          const tk = k.trim();
+          const tv = v.trim();
+          if (tk && tv) out[tk] = tv;
+        }
+        return out;
+      };
+      const cleanedIpMeta = ipProviderId ? cleanMeta(ipMeta) : {};
+      const cleanedDnsMeta = dnsProviderId ? cleanMeta(dnsMeta) : {};
+      for (const [k, v] of Object.entries(cleanedIpMeta)) {
         const err = validateProviderMetaEntry(k, v);
         if (err) throw new Error(err);
       }
-      for (const [k, v] of Object.entries(dnsMeta)) {
+      for (const [k, v] of Object.entries(cleanedDnsMeta)) {
         const err = validateProviderMetaEntry(k, v);
         if (err) throw new Error(err);
       }
       return nodesApi.patch(node.id, {
         ip_provider_id: ipProviderId ? Number.parseInt(ipProviderId, 10) : null,
         dns_provider_id: dnsProviderId ? Number.parseInt(dnsProviderId, 10) : null,
-        ip_provider_meta: ipMeta,
-        dns_provider_meta: dnsMeta,
+        ip_provider_meta: cleanedIpMeta,
+        dns_provider_meta: cleanedDnsMeta,
       });
     },
     onSuccess: () => {
@@ -111,10 +148,20 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO) {
   return {
     vmProviders,
     dnsProviders,
+    selectedIpProvider,
+    selectedDnsProvider,
+    selectedIpDescriptor,
+    selectedDnsDescriptor,
     ipProviderId,
-    setIpProviderId,
+    setIpProviderId: (nextId: string) => {
+      setIpProviderId(nextId);
+      if (!nextId) setIpMeta({});
+    },
     dnsProviderId,
-    setDnsProviderId,
+    setDnsProviderId: (nextId: string) => {
+      setDnsProviderId(nextId);
+      if (!nextId) setDnsMeta({});
+    },
     ipMeta,
     setIpMeta,
     dnsMeta,

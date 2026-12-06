@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useForm, useStore } from '@tanstack/react-form';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { AgentProbeResponse, NodeDTO, ProviderDTO } from '@/api/types';
+import type { AgentProbeResponse, NodeDTO, ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { providersQueries } from '@/modules/providers';
@@ -40,6 +40,7 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
   const [preservedUserFields, setPreservedUserFields] = useState(false);
 
   const providersQuery = useQuery({ ...providersQueries.list(), enabled: open });
+  const catalogQuery = useQuery({ ...providersQueries.catalog(), enabled: open });
 
   const vmProviders = useMemo<ProviderDTO[]>(
     () => (providersQuery.data?.items ?? []).filter((p) => p.category === 'vm'),
@@ -49,6 +50,13 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
     () => (providersQuery.data?.items ?? []).filter((p) => p.category === 'dns'),
     [providersQuery.data],
   );
+  const descriptorByKind = useMemo(() => {
+    const map = new Map<string, ProviderDescriptorDTO>();
+    for (const d of catalogQuery.data?.items ?? []) {
+      map.set(d.kind, d);
+    }
+    return map;
+  }, [catalogQuery.data]);
 
   const createMutation = useMutation({
     mutationFn: async (values: AddNodeFormValues) => {
@@ -232,10 +240,27 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
     Object.keys(values.dnsProviderMeta).length > 0,
   );
 
+  const selectedIpProvider = useMemo(
+    () => vmProviders.find((p) => String(p.id) === values.ipProviderId),
+    [vmProviders, values.ipProviderId],
+  );
+  const selectedDnsProvider = useMemo(
+    () => dnsProviders.find((p) => String(p.id) === values.dnsProviderId),
+    [dnsProviders, values.dnsProviderId],
+  );
+  const selectedIpDescriptor = selectedIpProvider ? descriptorByKind.get(selectedIpProvider.kind) : undefined;
+  const selectedDnsDescriptor = selectedDnsProvider
+    ? descriptorByKind.get(selectedDnsProvider.kind)
+    : undefined;
+
   return {
     form,
     vmProviders,
     dnsProviders,
+    selectedIpProvider,
+    selectedDnsProvider,
+    selectedIpDescriptor,
+    selectedDnsDescriptor,
     probe: {
       result: probeResult,
       error: probeError,
@@ -284,10 +309,16 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
       },
       setIpProviderId: (val: string) => {
         form.setFieldValue('ipProviderId', val);
+        if (!val) {
+          form.setFieldValue('ipProviderMeta', {});
+        }
         afterFieldChange('ipProviderId');
       },
       setDnsProviderId: (val: string) => {
         form.setFieldValue('dnsProviderId', val);
+        if (!val) {
+          form.setFieldValue('dnsProviderMeta', {});
+        }
         afterFieldChange('dnsProviderId');
       },
       setIpProviderMeta: (val: Record<string, string>) => {

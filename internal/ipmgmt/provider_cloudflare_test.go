@@ -263,6 +263,18 @@ func TestCloudflareProvider_FailClosedValidationAndNoTokenLeak(t *testing.T) {
 	require.Error(t, err)
 	require.Len(t, partialChanges, 1)
 	assert.Equal(t, "192.0.2.1", partialChanges[0].PreviousContent)
+
+	// Account-level Cloudflare config without default zone_id is valid; UpdateRecords requires zone_id per call.
+	noZoneProv, err := NewProvider(ProviderKindCloudflare, map[string]string{
+		"api_token": testToken,
+	}, WithBaseURL(partialSrv.URL))
+	require.NoError(t, err)
+	noZoneDNS, ok := noZoneProv.(DNSProvider)
+	require.True(t, ok)
+	_, err = noZoneDNS.UpdateRecords(context.Background(), DNSUpdateRequest{
+		Records: []DNSRecord{{Type: "A", Name: "relay.example.com", Content: "198.51.100.1"}},
+	})
+	require.ErrorIs(t, err, ErrInvalidConfig)
 }
 
 func TestCloudflareProvider_TXTRecordLifecycle(t *testing.T) {

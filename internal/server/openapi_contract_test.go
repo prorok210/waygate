@@ -527,7 +527,10 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 	// Create VM and DNS providers for node-binding contract validation.
 	vmProvRec := h.do(env, http.MethodPost, "/api/v1/providers", map[string]any{
 		"name": "contract-vm-prov",
-		"kind": "manual",
+		"kind": "sprintbox",
+		"config": map[string]any{
+			"api_token": "sb-contract-token-value",
+		},
 	}, sess, http.StatusCreated)
 	var vmProv ProviderDTO
 	require.NoError(t, json.Unmarshal(vmProvRec.Body.Bytes(), &vmProv))
@@ -1159,7 +1162,7 @@ func testOpenAPIIPProvidersAndRotations(t *testing.T, h *contractHarness) {
 	catRec := h.do(env, http.MethodGet, "/api/v1/providers/catalog", nil, sess, http.StatusOK)
 	var catResp ListEnvelope[ProviderDescriptorDTO]
 	require.NoError(t, json.Unmarshal(catRec.Body.Bytes(), &catResp))
-	assert.GreaterOrEqual(t, len(catResp.Items), 5)
+	assert.GreaterOrEqual(t, len(catResp.Items), 4)
 
 	h.do(env, http.MethodGet, "/api/v1/providers/catalog?category=vm", nil, sess, http.StatusOK)
 

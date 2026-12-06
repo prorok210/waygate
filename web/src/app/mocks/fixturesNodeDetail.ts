@@ -13,18 +13,25 @@ export function buildMockNodeDetail(nodeId: number): NodeDetailDTO | null {
   const ipDesc = MOCK_PROVIDER_CATALOG.find((c) => c.kind === ipProvider?.kind);
   const dnsDesc = MOCK_PROVIDER_CATALOG.find((c) => c.kind === dnsProvider?.kind);
 
+  const effectiveIpCaps =
+    ipProvider && ipDesc
+      ? ipProvider.kind === 'hetzner' && (node.ip_provider_meta?.ip_type ?? '').toLowerCase() === 'floating'
+        ? { ...ipDesc.capabilities, can_rotate_ip: false, rotation_flow: undefined }
+        : ipDesc.capabilities
+      : null;
+
   return {
     node,
     chains: MOCK_CHAINS.filter((c) => c.hops.some((h) => h.kind === 'node' && h.node_id === nodeId)),
     ip_provider:
-      ipProvider && ipDesc
+      ipProvider && effectiveIpCaps
         ? {
             id: ipProvider.id,
             name: ipProvider.name,
             kind: ipProvider.kind,
             category: ipProvider.category,
             configured_keys: ipProvider.configured_keys,
-            capabilities: ipDesc.capabilities,
+            capabilities: effectiveIpCaps,
             meta: node.ip_provider_meta,
           }
         : null,

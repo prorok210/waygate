@@ -33,6 +33,45 @@ export interface ProvidersTableProps {
   onDelete: (provider: ProviderDTO) => void;
 }
 
+function ProviderConfigPills({
+  provider,
+  emptyLabel,
+  constrainWidth = false,
+}: {
+  provider: ProviderDTO;
+  emptyLabel: string;
+  constrainWidth?: boolean;
+}) {
+  const publicCfg = provider.public_config ?? {};
+  const keys = Array.from(new Set([...provider.configured_keys, ...Object.keys(publicCfg)]));
+  if (keys.length === 0) {
+    return <span className="type-meta text-fg-muted">{emptyLabel}</span>;
+  }
+  return (
+    <div className={cn('flex flex-wrap gap-1.5', constrainWidth && 'max-w-[224px]')}>
+      {keys.map((key) => {
+        const publicVal = publicCfg[key];
+        return (
+          <span
+            key={key}
+            translate="no"
+            title={publicVal !== undefined && publicVal !== '' ? `${key}=${publicVal}` : key}
+            className="type-mono-sm inline-flex max-w-[224px] items-center gap-1 rounded-sm border border-line-hairline bg-input px-2 py-0.5 text-syntax-key"
+          >
+            <span className="shrink-0">{key}</span>
+            {publicVal !== undefined && publicVal !== '' ? (
+              <>
+                <span className="text-syntax-punct">=</span>
+                <span className="truncate text-syntax-string">{publicVal}</span>
+              </>
+            ) : null}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
 export function ProvidersTable({
   providers,
   allProviders,
@@ -97,22 +136,9 @@ export function ProvidersTable({
     {
       key: 'configured_keys',
       header: t('providers.colConfiguredKeys'),
-      renderCell: (prov) =>
-        prov.configured_keys.length === 0 ? (
-          <span className="type-meta text-fg-muted">{t('common.none')}</span>
-        ) : (
-          <div className="flex flex-wrap gap-1.5">
-            {prov.configured_keys.map((key) => (
-              <span
-                key={key}
-                translate="no"
-                className="type-mono-sm rounded-sm border border-line-hairline bg-input px-2 py-0.5 text-syntax-key"
-              >
-                {key}
-              </span>
-            ))}
-          </div>
-        ),
+      renderCell: (prov) => (
+        <ProviderConfigPills provider={prov} emptyLabel={t('common.none')} constrainWidth />
+      ),
     },
     {
       key: 'bound_nodes',
@@ -137,7 +163,9 @@ export function ProvidersTable({
       key: 'updated',
       header: t('providers.colUpdated'),
       renderCell: (prov) => (
-        <span className="type-mono-sm text-fg-secondary">{formatUtcTimestamp(prov.updated_at)}</span>
+        <span className="type-mono-sm whitespace-nowrap text-fg-secondary">
+          {formatUtcTimestamp(prov.updated_at)}
+        </span>
       ),
     },
     {
@@ -146,16 +174,22 @@ export function ProvidersTable({
       align: 'right',
       stickyLast: true,
       renderCell: (prov) => (
-        <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+        <div className="inline-flex flex-nowrap items-center justify-end gap-1.5">
           <Button
             variant="secondary"
             size="sm"
+            className="whitespace-nowrap"
             leftIcon={<Rollback size={12} />}
             onClick={() => onRotate(prov)}
           >
             {t('providers.rotateCredentials')}
           </Button>
-          <Button variant="danger-outline" size="sm" onClick={() => onDelete(prov)}>
+          <Button
+            variant="danger-outline"
+            size="sm"
+            className="whitespace-nowrap"
+            onClick={() => onDelete(prov)}
+          >
             {t('providers.delete')}
           </Button>
         </div>
@@ -187,18 +221,8 @@ export function ProvidersTable({
           </div>
         </div>
 
-        {prov.configured_keys.length > 0 ? (
-          <div className="flex flex-wrap gap-1">
-            {prov.configured_keys.map((key) => (
-              <span
-                key={key}
-                translate="no"
-                className="type-mono-sm rounded-sm border border-line-hairline bg-input px-2 py-0.5 text-syntax-key"
-              >
-                {key}
-              </span>
-            ))}
-          </div>
+        {prov.configured_keys.length > 0 || Object.keys(prov.public_config ?? {}).length > 0 ? (
+          <ProviderConfigPills provider={prov} emptyLabel={t('common.none')} />
         ) : null}
 
         <div className="flex flex-wrap items-center gap-2 border-t border-line-divider pt-2">

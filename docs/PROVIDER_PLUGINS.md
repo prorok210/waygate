@@ -2,7 +2,7 @@
 
 ## Context & Architectural Decision (ADR)
 
-`waygated` ships built-in adapters for `manual`, `cloudflare`, and experimental cloud VM adapters (`hetzner`, `sprintbox` — currently undergoing live testing). Operators using other VPS hosters or DNS providers need a way to integrate custom IP allocation and DNS record management without forking `waygated` or sacrificing static binary builds (`CGO_ENABLED=0`).
+`waygated` ships built-in adapters for `cloudflare`, `hetzner`, and `sprintbox` (with internal fallback for unbound/legacy manual IP rotations). Operators using other VPS hosters or DNS providers need a way to integrate custom IP allocation and DNS record management without forking `waygated` or sacrificing static binary builds (`CGO_ENABLED=0`).
 
 ### Decision
 
@@ -41,7 +41,8 @@ When `providers_dir` is configured (`""` disables plugin loading; a non-existent
    - `protocol_version` must equal `1`.
    - `kind` must match `^[a-z][a-z0-9_-]{1,31}$` and must not collide with built-in kinds (`manual`, `hetzner`, `sprintbox`, `cloudflare`) or another loaded plugin.
    - `category` must be `"vm"` or `"dns"`.
-   - `fields` is capped at `32` descriptors with unique keys and `type` in `("text", "password", "select")`.
+   - `fields` (account-level configuration) and optional `node_fields` (per-node `ip_provider_meta` / `dns_provider_meta` fields) are each capped at `32` descriptors with unique keys per section, optional `advanced: true` UI flag, and `type` in `("text", "password", "select")`.
+   - `node_fields` MUST NOT declare `secret: true` or `type: "password"` — plugins violating this fail discovery closed.
    - `rotation_flow` (optional for `category: "vm"` when `can_rotate_ip: true`) is capped at `16` non-empty steps (`<= 128` runes each, no control characters). `category: "dns"` plugins must not set `can_rotate_ip`, `can_reboot_server`, or `rotation_flow`.
    - All IP addresses returned by `allocate_ip` and `rotate_ip`, and DNS changes returned by `update_records`, are validated by `waygated` (`ValidatePublicIPFamily`, `ValidateFQDN`) before persistence.
 
@@ -121,6 +122,25 @@ Request `config` and `payload` are empty. Response `result`:
       "secret": false,
       "required": false,
       "options": ["eu-central", "us-east"]
+    },
+    {
+      "key": "endpoint",
+      "label": "Endpoint",
+      "type": "text",
+      "secret": false,
+      "required": false,
+      "advanced": true,
+      "placeholder": "https://api.example.com"
+    }
+  ],
+  "node_fields": [
+    {
+      "key": "server_id",
+      "label": "Server ID",
+      "type": "text",
+      "secret": false,
+      "required": true,
+      "placeholder": "ex-srv-1"
     }
   ]
 }
