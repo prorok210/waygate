@@ -620,7 +620,7 @@
 <header>
   <div class="wrap">
     <h1>Manifest Debugger</h1>
-    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/55 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">53/55 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">1/55 without API description</a><span class="filter-pill ok" aria-disabled="true">272 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">105/272 incomplete snippets</a></div>
+    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/55 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">53/55 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">1/55 without API description</a><span class="filter-pill ok" aria-disabled="true">270 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">103/270 incomplete snippets</a></div>
   </div>
 </header>
 <main>
@@ -4817,7 +4817,7 @@ import { fn } from 'storybook/test';</code></pre>
       <div class="badges">
         <label for="c-24-mirrors-managedmirrors-props" class="badge ok as-toggle">2 prop types</label>
         <label for="c-24-mirrors-managedmirrors-info" class="badge info as-toggle">1 info</label>
-        <label for="c-24-mirrors-managedmirrors-stories" class="badge ok as-toggle">7 stories · 7 incomplete</label>
+        <label for="c-24-mirrors-managedmirrors-stories" class="badge ok as-toggle">5 stories · 5 incomplete</label>
         
         
       </div>
@@ -4871,8 +4871,7 @@ nodes: readonly { agent_addr: string; agent_id?: string | undefined; agent_versi
                 </div>
                 <pre><code>import { MirrorFormDrawer } from './MirrorFormDrawer';
 import { MirrorsSettingsTab } from './MirrorsSettingsTab';
-import { MirrorsTable } from './MirrorsTable';
-import { NodeMirrorsCard } from './NodeMirrorsCard';</code></pre>
+import { MirrorsTable } from './MirrorsTable';</code></pre>
               </div>
           
           
@@ -4958,30 +4957,6 @@ import { NodeMirrorsCard } from './NodeMirrorsCard';</code></pre>
     nodes={STORY_NODES}
     onSaved={fn()}
   /&gt;
-);</code></pre>
-              <div class="snippet-warning">Incomplete snippet: `DIRECT_NODE`, `REVERSE_NODE` could not be resolved statically.</div>
-            </div>
-            <div class="note ok">
-              <div class="row">
-                <span class="ex-name">Node Card Reverse</span>
-                <span class="badge info">incomplete example</span>
-              </div>
-              
-              
-              <pre><code>const NodeCardReverse = () =&gt; (
-  &lt;NodeMirrorsCard node={REVERSE_NODE} mirrors={MOCK_MIRRORS} loading={false} error={null} onRetry={fn()} /&gt;
-);</code></pre>
-              <div class="snippet-warning">Incomplete snippet: `DIRECT_NODE`, `REVERSE_NODE` could not be resolved statically.</div>
-            </div>
-            <div class="note ok">
-              <div class="row">
-                <span class="ex-name">Node Card Direct</span>
-                <span class="badge info">incomplete example</span>
-              </div>
-              
-              
-              <pre><code>const NodeCardDirect = () =&gt; (
-  &lt;NodeMirrorsCard node={DIRECT_NODE} mirrors={[]} loading={false} error={null} onRetry={fn()} /&gt;
 );</code></pre>
               <div class="snippet-warning">Incomplete snippet: `DIRECT_NODE`, `REVERSE_NODE` could not be resolved statically.</div>
             </div>
@@ -6432,7 +6407,7 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> NodesTable</h2>
       <div class="badges">
-        <label for="c-30-nodes-nodestable-props" class="badge ok as-toggle">20 prop types</label>
+        <label for="c-30-nodes-nodestable-props" class="badge ok as-toggle">21 prop types</label>
         <label for="c-30-nodes-nodestable-info" class="badge info as-toggle">1 info</label>
         <label for="c-30-nodes-nodestable-stories" class="badge ok as-toggle">10 stories · 10 incomplete</label>
         
@@ -6468,7 +6443,7 @@ import { fn } from 'storybook/test';</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">20 prop types</span>
+              <span class="badge ok">21 prop types</span>
             </div>
             <pre><code>Component: src/modules/nodes/ui/NodesTable.tsx::NodesTable</code></pre>
             <pre><code>Props:</code></pre>
@@ -6495,6 +6470,8 @@ onCoreFilterChange: (next: NodeCoreFilter) =&gt; void
 onDelete: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: &quot;xhttp&quot; | &quot;vision&quot; | &quot;ws&quot; | &quot;grpc&quot; | &quot;httpupgrade&quot;; ... 37 more ...; wg_ip: string; }) =&gt; void
 
 onFilterChange: (next: NodeEnabledFilter) =&gt; void
+
+onMakeMirror?: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: &quot;xhttp&quot; | &quot;vision&quot; | &quot;ws&quot; | &quot;grpc&quot; | &quot;httpupgrade&quot;; ... 37 more ...; wg_ip: string; }) =&gt; void
 
 onRestart: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: &quot;xhttp&quot; | &quot;vision&quot; | &quot;ws&quot; | &quot;grpc&quot; | &quot;httpupgrade&quot;; ... 37 more ...; wg_ip: string; }) =&gt; void
 

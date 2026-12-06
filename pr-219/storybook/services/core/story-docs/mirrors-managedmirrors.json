@@ -4,7 +4,7 @@
       "id": "mirrors-managedmirrors",
       "name": "MirrorsSettingsTab",
       "path": "./src/modules/mirrors/ui/Mirrors.stories.tsx",
-      "import": "import { MirrorFormDrawer } from './MirrorFormDrawer';\nimport { MirrorsSettingsTab } from './MirrorsSettingsTab';\nimport { MirrorsTable } from './MirrorsTable';\nimport { NodeMirrorsCard } from './NodeMirrorsCard';",
+      "import": "import { MirrorFormDrawer } from './MirrorFormDrawer';\nimport { MirrorsSettingsTab } from './MirrorsSettingsTab';\nimport { MirrorsTable } from './MirrorsTable';",
       "stories": {
         "mirrors-managedmirrors--settings-tab-default": {
           "id": "mirrors-managedmirrors--settings-tab-default",
@@ -56,24 +56,6 @@
           "snippet": "const DrawerCreatePreflight = () => (\n  <MirrorFormDrawer\n    open\n    onOpenChange={fn()}\n    editingMirror={null}\n    defaultNodeId={4}\n    nodes={STORY_NODES}\n    onSaved={fn()}\n  />\n);",
           "template": [
             "const DrawerCreatePreflight = () => (\n  <MirrorFormDrawer\n    open\n    onOpenChange={fn()}\n    editingMirror={null}\n    defaultNodeId={4}\n    nodes={STORY_NODES}\n    onSaved={fn()}\n  />\n);"
-          ],
-          "warning": "Incomplete snippet: `DIRECT_NODE`, `REVERSE_NODE` could not be resolved statically."
-        },
-        "mirrors-managedmirrors--node-card-reverse": {
-          "id": "mirrors-managedmirrors--node-card-reverse",
-          "name": "Node Card Reverse",
-          "snippet": "const NodeCardReverse = () => (\n  <NodeMirrorsCard node={REVERSE_NODE} mirrors={MOCK_MIRRORS} loading={false} error={null} onRetry={fn()} />\n);",
-          "template": [
-            "const NodeCardReverse = () => (\n  <NodeMirrorsCard node={REVERSE_NODE} mirrors={MOCK_MIRRORS} loading={false} error={null} onRetry={fn()} />\n);"
-          ],
-          "warning": "Incomplete snippet: `DIRECT_NODE`, `REVERSE_NODE` could not be resolved statically."
-        },
-        "mirrors-managedmirrors--node-card-direct": {
-          "id": "mirrors-managedmirrors--node-card-direct",
-          "name": "Node Card Direct",
-          "snippet": "const NodeCardDirect = () => (\n  <NodeMirrorsCard node={DIRECT_NODE} mirrors={[]} loading={false} error={null} onRetry={fn()} />\n);",
-          "template": [
-            "const NodeCardDirect = () => (\n  <NodeMirrorsCard node={DIRECT_NODE} mirrors={[]} loading={false} error={null} onRetry={fn()} />\n);"
           ],
           "warning": "Incomplete snippet: `DIRECT_NODE`, `REVERSE_NODE` could not be resolved statically."
         },
