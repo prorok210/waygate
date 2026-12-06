@@ -191,7 +191,22 @@ export const scenarios: Scenario[] = [
       await page.getByRole('dialog').waitFor({ state: 'visible' });
     },
   },
-  { name: 'ip-lifecycle', path: '/ip-lifecycle', viewports: ['desktop'] },
+  {
+    name: 'node-detail-ip-rotation',
+    path: '/nodes/3?tab=ip',
+    viewports: ['desktop', 'mobile'],
+  },
+  {
+    name: 'change-node-ip-dialog',
+    path: '/nodes/1?tab=ip',
+    viewports: ['desktop'],
+    steps: async (page) => {
+      const btn = page.getByRole('button', { name: /Change IP/i });
+      await btn.waitFor({ state: 'visible' });
+      await btn.click();
+      await page.getByRole('dialog').waitFor({ state: 'visible' });
+    },
+  },
   { name: 'audit', path: '/audit', viewports: ['desktop'] },
   { name: 'settings', path: '/settings', viewports: ['desktop'] },
   { name: 'subscriptions-mirrors', path: '/subscriptions?tab=mirrors', viewports: ['desktop', 'mobile'] },

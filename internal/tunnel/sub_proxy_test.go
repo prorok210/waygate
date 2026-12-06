@@ -72,6 +72,7 @@ func runBidirectionalSubProxyCase(t *testing.T, scheme string) {
 	}()
 
 	agentSrv := newTestTunnelAgentServer(t)
+	cliConnected := make(chan string, 2)
 	cli, err := tunnel.NewClient(tunnel.ClientConfig{
 		ServerAddr:   scheme + "://" + addr,
 		OuterRootCAs: caPool,
@@ -79,6 +80,12 @@ func runBidirectionalSubProxyCase(t *testing.T, scheme string) {
 			return pki.ClientTLSConfig(ca.CertPEM, agentCK.CertPEM, agentCK.KeyPEM, serverName)
 		},
 		InitialBackoff: 50 * time.Millisecond,
+		OnConnected: func(tr string) {
+			select {
+			case cliConnected <- tr:
+			default:
+			}
+		},
 	})
 	require.NoError(t, err)
 
@@ -92,6 +99,12 @@ func runBidirectionalSubProxyCase(t *testing.T, scheme string) {
 		defer close(cliDone)
 		_ = cli.Run(cliCtx, agentSrv.ServeTunnel)
 	}()
+
+	select {
+	case <-cliConnected:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for client-side reverse tunnel session activation")
+	}
 
 	require.Eventually(t, func() bool {
 		info, ok := reg.GetSessionInfo(42)

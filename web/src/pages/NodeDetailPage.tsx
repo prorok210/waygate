@@ -216,7 +216,15 @@ export function NodeDetailPage() {
       panelId: 'node-tabpanel-ip',
       value: 'ip',
       label: t('nodes.tabs.ipProviders'),
-      content: <NodeIPAndProvidersTab key={node.id} detail={detail} />,
+      content: (
+        <NodeIPAndProvidersTab
+          key={node.id}
+          detail={detail}
+          initialRotationId={state.initialRotationId}
+          initialChangeIpOpen={state.initialChangeIpOpen}
+          onClearChangeIpAction={state.clearChangeIpAction}
+        />
+      ),
     },
   ];
 

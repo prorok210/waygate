@@ -61,6 +61,7 @@ export interface NodesTableProps {
   onDelete: (node: NodeDTO) => void;
   onMakeMirror?: (node: NodeDTO) => void;
   renderMirrorBadge?: (node: NodeDTO) => ReactNode;
+  renderIpBadges?: (node: NodeDTO) => ReactNode;
 }
 
 export function NodesTable({
@@ -85,6 +86,7 @@ export function NodesTable({
   onDelete,
   onMakeMirror,
   renderMirrorBadge,
+  renderIpBadges,
 }: NodesTableProps) {
   const { t } = useI18n();
   const tableLabels = useDataTableLabels();
@@ -123,6 +125,8 @@ export function NodesTable({
         const agent = resolveAgentDisplay(node);
         const dotSpec = resolveAgentDot(agent.status);
         const attentionMessage = getNodeAttentionMessage(node, t('nodes.tunnel.disconnected'));
+        const mirrorBadge = renderMirrorBadge?.(node);
+        const ipBadges = renderIpBadges?.(node);
         return (
           <div className="flex min-w-0 flex-col items-start gap-1">
             <div className="flex min-h-5 max-w-[220px] min-w-0 items-center gap-2 xl:max-w-[260px]">
@@ -137,8 +141,11 @@ export function NodesTable({
                 {node.name}
               </Link>
             </div>
-            {renderMirrorBadge ? (
-              <div onClick={(event) => event.stopPropagation()}>{renderMirrorBadge(node)}</div>
+            {mirrorBadge ? <div onClick={(event) => event.stopPropagation()}>{mirrorBadge}</div> : null}
+            {ipBadges ? (
+              <div className="flex flex-wrap items-center gap-1" onClick={(event) => event.stopPropagation()}>
+                {ipBadges}
+              </div>
             ) : null}
             {nodeNeedsAttention(node) ? (
               <span
@@ -233,6 +240,15 @@ export function NodesTable({
                   onSelect: () => onRestart(node),
                 },
                 {
+                  id: `node-change-ip-${node.id}`,
+                  label: t('nodes.changeIpAction'),
+                  onSelect: () =>
+                    void navigate({
+                      to: `/nodes/${node.id}`,
+                      search: { tab: 'ip', action: 'change-ip' },
+                    }),
+                },
+                {
                   id: `node-toggle-${node.id}`,
                   label: node.enabled ? t('nodes.disable') : t('nodes.enable'),
                   disabled: isBusy,
@@ -286,6 +302,8 @@ export function NodesTable({
         const agent = resolveAgentDisplay(node);
         const dotSpec = resolveAgentDot(agent.status);
         const hasError = nodeNeedsAttention(node);
+        const mirrorBadge = renderMirrorBadge?.(node);
+        const ipBadges = renderIpBadges?.(node);
         return (
           <div
             data-testid={`mobile-node-card-${node.id}`}
@@ -309,7 +327,12 @@ export function NodesTable({
               </div>
               <NodeEndpointsCell node={node} variant="mobile" />
               <NodeTransportBadges node={node} />
-              {renderMirrorBadge ? renderMirrorBadge(node) : null}
+              {mirrorBadge || ipBadges ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {mirrorBadge}
+                  {ipBadges}
+                </div>
+              ) : null}
             </div>
 
             {hasError ? (

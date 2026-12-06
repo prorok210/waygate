@@ -1,7 +1,7 @@
 import type { NodeConfigSnapshotDTO, NodeDetailDTO, NodeHostInfoDTO, NodeProviderInfoDTO } from '@/api/types';
 import { MOCK_CHAINS, MOCK_PROVIDER_CATALOG, MOCK_PROVIDERS, STORY_NOW_UNIX } from './fixtures';
 import { MOCK_CLOUD_SERVERS } from './fixturesProviders';
-import { MOCK_IP_CHECKS } from './fixturesOps';
+import { listMockIpChecks } from './ipStore';
 import { buildMockNodeMetricSummary, getMockNode, isMockNodeConfigured } from './nodeStore';
 
 export function buildMockNodeDetail(nodeId: number): NodeDetailDTO | null {
@@ -48,7 +48,7 @@ export function buildMockNodeDetail(nodeId: number): NodeDetailDTO | null {
             meta: node.dns_provider_meta,
           }
         : null,
-    latest_ip_checks: MOCK_IP_CHECKS.filter((c) => c.node_id === nodeId),
+    latest_ip_checks: listMockIpChecks({ nodeId }),
     latest_metrics: {
       ts: STORY_NOW_UNIX,
       active_users: metric.active_users,

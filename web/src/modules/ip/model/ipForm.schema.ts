@@ -1,150 +1,162 @@
 import { z } from 'zod';
-import type { IPFamily, PlanRotationRequest, ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
+import type { IPFamily, NodeBoundProviderDTO, NodeDTO, PlanRotationRequest } from '@/api/types';
 
-export type OneClickRotateErrorCode = 'valNodeRequired';
+export type ChangeIPMode = 'provider' | 'manual';
 
-export type PlanRotationErrorCode =
-  'valNodeRequired' | 'valTargetRequired' | 'valProviderRequired' | `valProviderUnsupported:${string}`;
+export type ChangeNodeIPProviderStrategy = 'quick_rotate' | 'staged_allocate' | 'none';
 
-export interface OneClickRotateFormValues {
-  nodeId: string;
+export type ChangeNodeIPErrorCode =
+  | 'valNoAutoProvider'
+  | 'valAllocateTargetRequired'
+  | 'valManualTargetRequired'
+  | 'valInvalidIpv4'
+  | 'valInvalidIpv6';
+
+export interface ChangeNodeIPContext {
+  node: NodeDTO;
+  ipProvider: NodeBoundProviderDTO | null;
+  dnsProvider: NodeBoundProviderDTO | null;
+}
+
+export interface ChangeNodeIPFormValues {
+  mode: ChangeIPMode;
   family: IPFamily;
-}
-
-export function createOneClickRotateDefaultValues(initialNodeId: number | null): OneClickRotateFormValues {
-  return {
-    nodeId: initialNodeId ? String(initialNodeId) : '',
-    family: 'ipv4',
-  };
-}
-
-export const oneClickRotateFormSchema = z
-  .object({
-    nodeId: z.string(),
-    family: z.enum(['ipv4', 'ipv6']),
-  })
-  .superRefine((values, ctx) => {
-    const parsedNodeId = Number.parseInt(values.nodeId, 10);
-    if (!Number.isFinite(parsedNodeId) || parsedNodeId <= 0) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['nodeId'],
-        message: 'valNodeRequired' satisfies OneClickRotateErrorCode,
-      });
-    }
-  });
-
-export function buildOneClickRotatePayload(values: OneClickRotateFormValues): {
-  targetNodeId: number;
-  targetFamily: IPFamily;
-} {
-  return {
-    targetNodeId: Number.parseInt(values.nodeId, 10),
-    targetFamily: values.family,
-  };
-}
-
-export interface PlanRotationFormValues {
-  nodeId: string;
-  providerId: string;
   dnsProviderId: string;
   domain: string;
   allocateIpv4: boolean;
-  newIpv4: string;
   allocateIpv6: boolean;
+  newIpv4: string;
   newIpv6: string;
 }
 
-export function createPlanRotationDefaultValues(initialNodeId: number | null): PlanRotationFormValues {
+export function resolveProviderStrategy(
+  ipProvider: NodeBoundProviderDTO | null,
+): ChangeNodeIPProviderStrategy {
+  if (!ipProvider) return 'none';
+  if (ipProvider.capabilities.can_rotate_ip) return 'quick_rotate';
+  if (ipProvider.capabilities.can_allocate_ip) return 'staged_allocate';
+  return 'none';
+}
+
+export function createChangeNodeIPDefaultValues({
+  node,
+  ipProvider,
+  dnsProvider,
+}: ChangeNodeIPContext): ChangeNodeIPFormValues {
+  const strategy = resolveProviderStrategy(ipProvider);
+  const resolvedDnsId = dnsProvider
+    ? String(dnsProvider.id)
+    : node.dns_provider_id
+      ? String(node.dns_provider_id)
+      : '';
+  const resolvedDomain = (node.dns_provider_meta?.record_name || node.public_domain || '').trim();
+
   return {
-    nodeId: initialNodeId ? String(initialNodeId) : '',
-    providerId: '',
-    dnsProviderId: '',
-    domain: '',
-    allocateIpv4: false,
-    newIpv4: '',
+    mode: strategy !== 'none' ? 'provider' : 'manual',
+    family: 'ipv4',
+    dnsProviderId: resolvedDnsId,
+    domain: resolvedDomain,
+    allocateIpv4: strategy === 'staged_allocate',
     allocateIpv6: false,
+    newIpv4: '',
     newIpv6: '',
   };
 }
 
-export function createPlanRotationFormSchema(
-  vmProviders: readonly ProviderDTO[],
-  descriptorByKind: ReadonlyMap<string, ProviderDescriptorDTO>,
-) {
+export function createChangeNodeIPSchema(strategy: ChangeNodeIPProviderStrategy) {
   return z
     .object({
-      nodeId: z.string(),
-      providerId: z.string(),
+      mode: z.enum(['provider', 'manual']),
+      family: z.enum(['ipv4', 'ipv6']),
       dnsProviderId: z.string(),
       domain: z.string(),
       allocateIpv4: z.boolean(),
-      newIpv4: z.string(),
       allocateIpv6: z.boolean(),
+      newIpv4: z.string(),
       newIpv6: z.string(),
     })
     .superRefine((values, ctx) => {
-      const parsedNodeId = Number.parseInt(values.nodeId, 10);
-      if (!Number.isFinite(parsedNodeId) || parsedNodeId <= 0) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['nodeId'],
-          message: 'valNodeRequired' satisfies PlanRotationErrorCode,
-        });
+      if (values.mode === 'provider') {
+        if (strategy === 'none') {
+          ctx.addIssue({
+            code: 'custom',
+            path: [],
+            message: 'valNoAutoProvider' satisfies ChangeNodeIPErrorCode,
+          });
+          return;
+        }
+        if (strategy === 'staged_allocate' && !values.allocateIpv4 && !values.allocateIpv6) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [],
+            message: 'valAllocateTargetRequired' satisfies ChangeNodeIPErrorCode,
+          });
+        }
+        return;
       }
 
-      const trimmedIpv4 = values.allocateIpv4 ? '' : values.newIpv4.trim();
-      const trimmedIpv6 = values.allocateIpv6 ? '' : values.newIpv6.trim();
+      const trimmedIpv4 = values.newIpv4.trim();
+      const trimmedIpv6 = values.newIpv6.trim();
 
-      if (!values.allocateIpv4 && !values.allocateIpv6 && !trimmedIpv4 && !trimmedIpv6) {
+      if (!trimmedIpv4 && !trimmedIpv6) {
         ctx.addIssue({
           code: 'custom',
           path: [],
-          message: 'valTargetRequired' satisfies PlanRotationErrorCode,
-        });
-      }
-
-      if ((values.allocateIpv4 || values.allocateIpv6) && !values.providerId) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['providerId'],
-          message: 'valProviderRequired' satisfies PlanRotationErrorCode,
+          message: 'valManualTargetRequired' satisfies ChangeNodeIPErrorCode,
         });
         return;
       }
 
-      if (values.allocateIpv4 || values.allocateIpv6) {
-        const selectedVmProvider = vmProviders.find((p) => String(p.id) === values.providerId) ?? null;
-        const caps = selectedVmProvider
-          ? descriptorByKind.get(selectedVmProvider.kind)?.capabilities
-          : undefined;
-        if (selectedVmProvider && caps && !caps.can_allocate_ip) {
-          ctx.addIssue({
-            code: 'custom',
-            path: ['providerId'],
-            message: `valProviderUnsupported:${selectedVmProvider.name}` satisfies PlanRotationErrorCode,
-          });
-        }
+      if (trimmedIpv4 && !z.ipv4().safeParse(trimmedIpv4).success) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['newIpv4'],
+          message: 'valInvalidIpv4' satisfies ChangeNodeIPErrorCode,
+        });
+      }
+
+      if (trimmedIpv6 && !z.ipv6().safeParse(trimmedIpv6).success) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['newIpv6'],
+          message: 'valInvalidIpv6' satisfies ChangeNodeIPErrorCode,
+        });
       }
     });
 }
 
-export function buildPlanRotationPayload(values: PlanRotationFormValues): PlanRotationRequest {
+export function buildChangeNodeIPPlanPayload(
+  nodeId: number,
+  ipProviderId: number | null,
+  values: ChangeNodeIPFormValues,
+): PlanRotationRequest {
   const payload: PlanRotationRequest = {
-    node_id: Number.parseInt(values.nodeId, 10),
+    node_id: nodeId,
   };
-  if (values.providerId) payload.provider_id = Number.parseInt(values.providerId, 10);
-  if (values.dnsProviderId) payload.dns_provider_id = Number.parseInt(values.dnsProviderId, 10);
-  if (values.domain.trim()) payload.domain = values.domain.trim();
 
-  const trimmedIpv4 = values.allocateIpv4 ? '' : values.newIpv4.trim();
-  const trimmedIpv6 = values.allocateIpv6 ? '' : values.newIpv6.trim();
+  if (values.dnsProviderId) {
+    const parsedDnsId = Number.parseInt(values.dnsProviderId, 10);
+    if (Number.isFinite(parsedDnsId) && parsedDnsId > 0) {
+      payload.dns_provider_id = parsedDnsId;
+    }
+  }
+  const trimmedDomain = values.domain.trim();
+  if (trimmedDomain) {
+    payload.domain = trimmedDomain;
+  }
 
-  if (values.allocateIpv4) payload.allocate_ipv4 = true;
-  else if (trimmedIpv4) payload.new_ipv4 = trimmedIpv4;
+  if (values.mode === 'provider') {
+    if (ipProviderId) payload.provider_id = ipProviderId;
+    if (values.allocateIpv4) payload.allocate_ipv4 = true;
+    if (values.allocateIpv6) payload.allocate_ipv6 = true;
+    return payload;
+  }
 
-  if (values.allocateIpv6) payload.allocate_ipv6 = true;
-  else if (trimmedIpv6) payload.new_ipv6 = trimmedIpv6;
+  // Manual IP entry deliberately omits provider_id (no manual provider entity).
+  const trimmedIpv4 = values.newIpv4.trim();
+  const trimmedIpv6 = values.newIpv6.trim();
+  if (trimmedIpv4) payload.new_ipv4 = trimmedIpv4;
+  if (trimmedIpv6) payload.new_ipv6 = trimmedIpv6;
 
   return payload;
 }

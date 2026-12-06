@@ -24,6 +24,7 @@ import { RotationDiffSection } from './RotationDiffSection';
 export interface RotationStepperProps {
   rotation: IPRotationDTO;
   onMutated?: () => void;
+  showNodeLink?: boolean;
 }
 
 function stepBadgeClasses(status: RotationStepStatus): string {
@@ -56,7 +57,7 @@ function stepCardClasses(status: RotationStepStatus): string {
   }
 }
 
-export function RotationStepper({ rotation, onMutated }: RotationStepperProps) {
+export function RotationStepper({ rotation, onMutated, showNodeLink = true }: RotationStepperProps) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const { t } = useI18n();
@@ -212,10 +213,12 @@ export function RotationStepper({ rotation, onMutated }: RotationStepperProps) {
           </span>
         </div>
 
-        <BentoDrillButton
-          to={`/nodes/${rotation.node_id}?tab=ip`}
-          aria-label={t('ip.stepper.inspectNodeAria', { node: nodeDisplay })}
-        />
+        {showNodeLink ? (
+          <BentoDrillButton
+            to={`/nodes/${rotation.node_id}?tab=ip`}
+            aria-label={t('ip.stepper.inspectNodeAria', { node: nodeDisplay })}
+          />
+        ) : null}
       </div>
 
       {/* Desktop / Tablet 5-Step Horizontal Stepper */}

@@ -1,10 +1,16 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { CloudServerDTO, IPFamily, NodeDetailDTO, ProviderDescriptorDTO } from '@/api/types';
+import type {
+  CloudServerDTO,
+  IPCheckDTO,
+  IPRotationDTO,
+  NodeDetailDTO,
+  ProviderDescriptorDTO,
+} from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import { ipApi } from '@/modules/ip';
+import { findActiveRotation, ipApi, ipKeys, ipQueries, summarizeClusterIPStatus } from '@/modules/ip';
 import { providersQueries } from '@/modules/providers';
 import { nodesApi, nodesKeys } from '../api/nodes.queries';
 import { validateProviderMetaEntry } from '../model/nodeValidation';
@@ -12,7 +18,14 @@ import { applyCloudServerToMeta } from '../model/serverDiscovery';
 import { useNodeCloudProviderInfo } from './useNodeCloudProviderInfo';
 import { useProviderServers } from './useProviderServers';
 
-export function useNodeIPAndProviders(detail: NodeDetailDTO) {
+export interface UseNodeIPAndProvidersOptions {
+  initialRotationId?: number;
+  initialChangeIpOpen?: boolean;
+  onClearChangeIpAction?: () => void;
+}
+
+export function useNodeIPAndProviders(detail: NodeDetailDTO, options: UseNodeIPAndProvidersOptions = {}) {
+  const { initialRotationId, initialChangeIpOpen = false, onClearChangeIpAction } = options;
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const { t } = useI18n();
@@ -26,13 +39,32 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO) {
   );
   const [ipMeta, setIpMeta] = useState<Record<string, string>>(node.ip_provider_meta ?? {});
   const [dnsMeta, setDnsMeta] = useState<Record<string, string>>(node.dns_provider_meta ?? {});
-
-  const [rotateConfirmOpen, setRotateConfirmOpen] = useState(false);
-  const [rotateFamily, setRotateFamily] = useState<IPFamily>('ipv4');
   const [bindingError, setBindingError] = useState<string | null>(null);
+
+  const [changeIpOpen, setChangeIpOpen] = useState<boolean>(initialChangeIpOpen);
+  const [prevInitialChangeIpOpen, setPrevInitialChangeIpOpen] = useState<boolean>(initialChangeIpOpen);
+  if (initialChangeIpOpen !== prevInitialChangeIpOpen) {
+    setPrevInitialChangeIpOpen(initialChangeIpOpen);
+    if (initialChangeIpOpen) {
+      setChangeIpOpen(true);
+    }
+  }
+
+  const [userSelectedRotationId, setUserSelectedRotationId] = useState<number | null>(
+    initialRotationId ?? null,
+  );
+  const [prevInitialRotationId, setPrevInitialRotationId] = useState<number | undefined>(initialRotationId);
+  if (initialRotationId !== prevInitialRotationId) {
+    setPrevInitialRotationId(initialRotationId);
+    if (initialRotationId !== undefined) {
+      setUserSelectedRotationId(initialRotationId);
+    }
+  }
 
   const providersQuery = useQuery(providersQueries.list());
   const catalogQuery = useQuery(providersQueries.catalog());
+  const checksQuery = useQuery(ipQueries.checks({ node_id: node.id, limit: 50 }));
+  const rotationsQuery = useQuery(ipQueries.rotations({ node_id: node.id, limit: 50 }));
 
   const vmProviders = useMemo(
     () => (providersQuery.data?.items ?? []).filter((p) => p.category === 'vm'),
@@ -49,6 +81,11 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO) {
     }
     return map;
   }, [catalogQuery.data]);
+  const capableDnsProviders = useMemo(
+    () => dnsProviders.filter((p) => descriptorByKind.get(p.kind)?.capabilities.can_manage_dns !== false),
+    [dnsProviders, descriptorByKind],
+  );
+
   const selectedIpProvider = useMemo(
     () => vmProviders.find((p) => String(p.id) === ipProviderId),
     [vmProviders, ipProviderId],
@@ -67,6 +104,55 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO) {
     : detail.dns_provider
       ? descriptorByKind.get(detail.dns_provider.kind)
       : undefined;
+
+  const checks: IPCheckDTO[] = useMemo(() => {
+    const fetched = checksQuery.data?.items;
+    if (fetched && fetched.length > 0) {
+      return fetched;
+    }
+    return detail.latest_ip_checks;
+  }, [checksQuery.data, detail.latest_ip_checks]);
+
+  const rotations: IPRotationDTO[] = useMemo(() => rotationsQuery.data?.items ?? [], [rotationsQuery.data]);
+
+  const activeRotation = useMemo(() => findActiveRotation(rotations), [rotations]);
+
+  const ipStatusSummary = useMemo(() => summarizeClusterIPStatus(checks, rotations), [checks, rotations]);
+  const nodeSummary = ipStatusSummary.nodeSummaryById.get(node.id);
+  const latestIpv4Check = nodeSummary?.latestChecks.find((c) => c.family === 'ipv4') ?? null;
+  const latestIpv6Check = nodeSummary?.latestChecks.find((c) => c.family === 'ipv6') ?? null;
+
+  const selectedHistoryRotation = useMemo(() => {
+    if (userSelectedRotationId === null) return null;
+    const match = rotations.find((r) => r.id === userSelectedRotationId) ?? null;
+    if (!match || (activeRotation && match.id === activeRotation.id)) {
+      return null;
+    }
+    return match;
+  }, [rotations, userSelectedRotationId, activeRotation]);
+
+  const handleIPStateMutated = () => {
+    void queryClient.invalidateQueries({ queryKey: ipKeys.all() });
+    void queryClient.invalidateQueries({ queryKey: nodesKeys.detail(node.id) });
+    void queryClient.invalidateQueries({ queryKey: nodesKeys.providerInfo(node.id) });
+    void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
+  };
+
+  const handlePlanned = (created: IPRotationDTO) => {
+    setUserSelectedRotationId(created.id);
+    handleIPStateMutated();
+  };
+
+  const handleQuickRotated = () => {
+    handleIPStateMutated();
+  };
+
+  const handleChangeIpOpenChange = (next: boolean) => {
+    setChangeIpOpen(next);
+    if (!next) {
+      onClearChangeIpAction?.();
+    }
+  };
 
   const [pickerOpen, setPickerOpen] = useState(false);
   const canDiscoverServers = Boolean(selectedIpDescriptor?.capabilities.can_discover_servers);
@@ -101,37 +187,34 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO) {
 
   const runCheckMutation = useMutation({
     mutationFn: () => ipApi.runChecks({ node_id: node.id }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: nodesKeys.detail(node.id) });
-      toast({ severity: 'success', title: t('nodes.ipTab.checkCompleted') });
+    onSuccess: (res) => {
+      handleIPStateMutated();
+      const failedCount = res.items.filter((item) => !item.ok).length;
+      if (res.items.length === 0) {
+        toast({
+          severity: 'info',
+          title: t('nodes.ipTab.checkCompleted'),
+          description: t('ip.toasts.checksZeroDesc'),
+        });
+      } else if (failedCount > 0) {
+        toast({
+          severity: 'warning',
+          title: t('nodes.ipTab.checkCompleted'),
+          description: t('ip.toasts.checksFailedDesc', { failed: failedCount }),
+        });
+      } else {
+        toast({
+          severity: 'success',
+          title: t('nodes.ipTab.checkCompleted'),
+          description: t('ip.toasts.checksAllOkDesc'),
+        });
+      }
     },
     onError: (err) => {
       toast({
         severity: 'error',
         title: t('nodes.ipTab.checkFailed'),
         description: err instanceof Error ? err.message : t('nodes.ipTab.checkFailedFallback'),
-      });
-    },
-  });
-
-  const rotateIpMutation = useMutation({
-    mutationFn: (family: IPFamily) => nodesApi.rotateIp(node.id, { family }),
-    onSuccess: (res) => {
-      setRotateConfirmOpen(false);
-      void queryClient.invalidateQueries({ queryKey: nodesKeys.detail(node.id) });
-      void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
-      toast({
-        severity: res.reconciled ? 'success' : 'warning',
-        title: t('nodes.ipTab.ipRotatedTitle', { family: res.family.toUpperCase() }),
-        description: `${res.old_ip} -> ${res.new_ip}${res.reconcile_error ? ` · Reconcile warning: ${res.reconcile_error}` : ''}`,
-      });
-    },
-    onError: (err) => {
-      setRotateConfirmOpen(false);
-      toast({
-        severity: 'error',
-        title: t('nodes.ipTab.rotateFailedTitle'),
-        description: err instanceof Error ? err.message : t('nodes.ipTab.rotateFailedFallback'),
       });
     },
   });
@@ -183,6 +266,7 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO) {
   return {
     vmProviders,
     dnsProviders,
+    capableDnsProviders,
     selectedIpProvider,
     selectedDnsProvider,
     selectedIpDescriptor,
@@ -202,13 +286,21 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO) {
     setIpMeta,
     dnsMeta,
     setDnsMeta,
-    rotateConfirmOpen,
-    setRotateConfirmOpen,
-    rotateFamily,
-    setRotateFamily,
+    checks,
+    rotations,
+    activeRotation,
+    selectedHistoryRotation,
+    userSelectedRotationId,
+    setUserSelectedRotationId,
+    latestIpv4Check,
+    latestIpv6Check,
+    changeIpOpen,
+    handleChangeIpOpenChange,
+    handleIPStateMutated,
+    handlePlanned,
+    handleQuickRotated,
     bindingError,
     runCheckMutation,
-    rotateIpMutation,
     saveBindingsMutation,
     cloudInfo,
     serverDiscovery: {

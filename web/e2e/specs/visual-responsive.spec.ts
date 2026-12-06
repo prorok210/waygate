@@ -143,11 +143,11 @@ function buildRouteMatrix(seeded: SeededIds): RouteSpec[] {
       readyText: 'Alerts & Incident Triage',
     },
     {
-      key: 'ip-lifecycle',
-      path: '/ip-lifecycle',
+      key: 'node-detail-ip',
+      path: `/nodes/${seeded.xrayNodeId}?tab=ip`,
       authenticated: true,
       readySelector: 'main#main-content h1',
-      readyText: 'IP Health & Rotations',
+      readyText: seeded.xrayNodeName,
     },
     {
       key: 'audit',

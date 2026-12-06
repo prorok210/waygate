@@ -7,7 +7,6 @@ import type {
   CreateAlertMuteRequest,
   CreateAlertRuleRequest,
   GeneralSettingsDTO,
-  IPRotationDTO,
   InstallNodeCoreRequest,
   PlanRotationRequest,
   ProbeAgentRequest,
@@ -24,13 +23,18 @@ import {
   MOCK_AUDIT_LOGS,
   MOCK_CORE_SETTINGS,
   MOCK_GENERAL_SETTINGS,
-  MOCK_IP_CHECKS,
-  MOCK_IP_ROTATIONS,
   MOCK_SUB_PAGE_SETTINGS,
   MOCK_TELEGRAM_SETTINGS,
   MOCK_WEBHOOK_STATUS,
   buildMockTimeseries,
 } from './fixturesOps';
+import {
+  listMockIpChecks,
+  listMockIpRotations,
+  planMockIpRotation,
+  runMockIpChecks,
+  stepMockIpRotation,
+} from './ipStore';
 import {
   buildMockMetricsSummary,
   buildMockNodeMetricSummary,
@@ -160,34 +164,41 @@ export const opsHandlers = [
   ),
 
   // IP Checks & Rotations
-  http.get('/api/v1/ip/checks', () => HttpResponse.json({ items: MOCK_IP_CHECKS })),
-  http.post('/api/v1/ip/checks/run', () => HttpResponse.json({ items: MOCK_IP_CHECKS })),
-  http.get('/api/v1/ip/rotations', () => HttpResponse.json({ items: MOCK_IP_ROTATIONS })),
+  http.get('/api/v1/ip/checks', ({ request }) => {
+    const url = new URL(request.url);
+    const nodeIdRaw = url.searchParams.get('node_id');
+    const limitRaw = url.searchParams.get('limit');
+    const nodeId = nodeIdRaw ? parseId(nodeIdRaw) : undefined;
+    const limit = limitRaw ? parseId(limitRaw) : undefined;
+    return HttpResponse.json({ items: listMockIpChecks({ nodeId, limit }) });
+  }),
+  http.post('/api/v1/ip/checks/run', async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as { node_id?: number };
+    return HttpResponse.json({ items: runMockIpChecks(body.node_id) });
+  }),
+  http.get('/api/v1/ip/rotations', ({ request }) => {
+    const url = new URL(request.url);
+    const nodeIdRaw = url.searchParams.get('node_id');
+    const limitRaw = url.searchParams.get('limit');
+    const nodeId = nodeIdRaw ? parseId(nodeIdRaw) : undefined;
+    const limit = limitRaw ? parseId(limitRaw) : undefined;
+    return HttpResponse.json({ items: listMockIpRotations({ nodeId, limit }) });
+  }),
   http.post('/api/v1/ip/rotations/plan', async ({ request }) => {
     const body = (await request.json().catch(() => ({}))) as Partial<PlanRotationRequest>;
-    const created: IPRotationDTO = {
-      ...MOCK_IP_ROTATIONS[0]!,
-      id: 899,
-      node_id: body.node_id ?? 3,
-      state: 'planned',
-      new_ipv4: body.new_ipv4 || '203.0.113.90',
-      created_at: STORY_NOW,
-      updated_at: STORY_NOW,
-    };
-    return HttpResponse.json(created, { status: 201 });
+    const result = planMockIpRotation(body);
+    if (result.error) {
+      return HttpResponse.json(
+        { code: result.error.code, error: result.error.error },
+        { status: result.error.status },
+      );
+    }
+    return HttpResponse.json(result.rotation!, { status: 201 });
   }),
   http.post('/api/v1/ip/rotations/:id/:step', ({ params }) => {
-    const rot = MOCK_IP_ROTATIONS.find((r) => r.id === parseId(params.id)) ?? MOCK_IP_ROTATIONS[0]!;
-    const step = String(params.step ?? '');
-    const state =
-      step === 'gate'
-        ? 'gated'
-        : step === 'cutover'
-          ? 'verifying'
-          : step === 'verify'
-            ? 'completed'
-            : 'rolled_back';
-    return HttpResponse.json({ ...rot, state, updated_at: STORY_NOW });
+    const updated = stepMockIpRotation(parseId(params.id), String(params.step ?? ''));
+    if (!updated) return notFound('ip rotation');
+    return HttpResponse.json(updated);
   }),
 
   // Audit, Admins & Settings

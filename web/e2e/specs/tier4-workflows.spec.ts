@@ -536,14 +536,13 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     });
 
     await injectSessionCookies(page, api);
-    await page.goto(`${isolated.baseURL}/ip-lifecycle`);
+    await page.goto(`${isolated.baseURL}/nodes/${node.id}?tab=ip`);
 
-    await page.getByRole('button', { name: 'Run IP Checks' }).first().click();
-    await expect(page.getByText('IP checks completed')).toBeVisible();
+    await page.getByRole('button', { name: 'Run IP Check' }).click();
+    await expect(page.getByText('IP health check completed')).toBeVisible();
 
-    await page.getByRole('button', { name: 'Plan Staged Rotation', exact: true }).first().click();
-    await selectRadixOption(page, page.locator('#plan-node-id'), String(node.id));
-    await page.locator('#plan-new-ipv4').fill(RFC_ROTATION_TARGETS.newIpv4);
+    await page.getByRole('button', { name: 'Change IP', exact: true }).click();
+    await page.locator('#change-ip-new-ipv4').fill(RFC_ROTATION_TARGETS.newIpv4);
     await page.getByRole('button', { name: 'Create Rotation Plan' }).click();
 
     await expect(page.getByRole('list', { name: 'Rotation progress steps' })).toBeVisible();

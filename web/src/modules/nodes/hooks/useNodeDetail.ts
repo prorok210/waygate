@@ -38,6 +38,10 @@ export function useNodeDetail(rawId: string | undefined) {
   const validNodeId = Number.isSafeInteger(parsedId) && parsedId > 0 ? parsedId : null;
 
   const activeTab = parseNodeDetailTab(searchParams.get('tab'));
+  const rotationRaw = searchParams.get('rotation');
+  const initialRotationId =
+    rotationRaw && /^\d+$/.test(rotationRaw) ? Number.parseInt(rotationRaw, 10) : undefined;
+  const initialChangeIpOpen = searchParams.get('action') === 'change-ip';
   const [chartRange, setChartRange] = useState<TimeseriesRange>('24h');
   const [configDirty, setConfigDirty] = useState(false);
   const [pendingTabSwitch, setPendingTabSwitch] = useState<NodeDetailTab | null>(null);
@@ -168,7 +172,13 @@ export function useNodeDetail(rawId: string | undefined) {
   const commitTabChange = (next: NodeDetailTab) => {
     setConfigDirty(false);
     setPendingTabSwitch(null);
-    updateParams({ tab: next });
+    updateParams({ tab: next, action: null, rotation: null });
+  };
+
+  const clearChangeIpAction = () => {
+    if (searchParams.get('action')) {
+      updateParams({ action: null });
+    }
   };
 
   const switchCoreMutation = useMutation({
@@ -302,6 +312,9 @@ export function useNodeDetail(rawId: string | undefined) {
   return {
     validNodeId,
     activeTab,
+    initialRotationId,
+    initialChangeIpOpen,
+    clearChangeIpAction,
     chartRange,
     setChartRange,
     configDirty,

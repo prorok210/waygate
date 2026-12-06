@@ -1,172 +1,227 @@
 import { describe, expect, it } from 'vitest';
-import type { ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
+import type { NodeBoundProviderDTO, NodeDTO } from '@/api/types';
 import {
-  buildOneClickRotatePayload,
-  buildPlanRotationPayload,
-  createOneClickRotateDefaultValues,
-  createPlanRotationDefaultValues,
-  createPlanRotationFormSchema,
-  oneClickRotateFormSchema,
+  buildChangeNodeIPPlanPayload,
+  createChangeNodeIPDefaultValues,
+  createChangeNodeIPSchema,
+  resolveProviderStrategy,
 } from './ipForm.schema';
 
-const VM_PROVIDERS: ProviderDTO[] = [
-  {
-    id: 2,
-    name: 'hetzner-eu',
-    kind: 'hetzner',
-    category: 'vm',
-    configured_keys: ['api_token'],
-    public_config: {},
-    created_at: '2026-11-01T00:00:00Z',
-    updated_at: '2026-12-01T00:00:00Z',
+const BASE_NODE: NodeDTO = {
+  id: 3,
+  name: 'exit-us-03',
+  agent_addr: '10.250.0.13:9223',
+  behind_sni_mux: false,
+  exit_sni_mux: false,
+  core_type: 'xray',
+  config_mode: 'managed',
+  direct_port: 8443,
+  cover_tls_port: 9443,
+  transit_port: 8444,
+  transit_transport: 'xhttp',
+  public_ipv4: '203.0.113.77',
+  public_ipv6: '',
+  publish_ipv6: false,
+  public_domain: 'exit-us-03.example.com',
+  wg_ip: '10.250.0.13',
+  host_label_base: 'US',
+  reality_mode: 'self_steal',
+  reality_public_key: 'pk',
+  reality_short_id: '01234567',
+  reality_sni: 'exit-us-03.example.com',
+  reality_dest: 'example.com:443',
+  client_transport: 'xhttp',
+  ip_provider_id: 5,
+  ip_provider_meta: {},
+  dns_provider_id: 8,
+  dns_provider_meta: { record_name: 'cdn.exit-us-03.example.com' },
+  enabled: true,
+  last_seen_at: '2026-12-01T00:00:00Z',
+  last_error: '',
+  last_config_hash: 'abc123',
+  last_xray_version: '25.5.1',
+  created_at: '2026-12-01T00:00:00Z',
+  updated_at: '2026-12-01T00:00:00Z',
+};
+
+const QUICK_PROVIDER: NodeBoundProviderDTO = {
+  id: 5,
+  name: 'hetzner-eu',
+  kind: 'hetzner',
+  category: 'vm',
+  configured_keys: ['api_token'],
+  meta: {},
+  capabilities: {
+    can_allocate_ip: true,
+    can_rotate_ip: true,
+    can_reboot_server: true,
+    can_discover_servers: true,
+    can_manage_dns: false,
+    requires_manual_ip: false,
   },
-  {
-    id: 4,
-    name: 'manual-plugin-vm',
-    kind: 'custom-manual',
-    category: 'vm',
-    configured_keys: [],
-    public_config: {},
-    created_at: '2026-11-01T00:00:00Z',
-    updated_at: '2026-12-01T00:00:00Z',
+};
+
+const ALLOC_ONLY_PROVIDER: NodeBoundProviderDTO = {
+  ...QUICK_PROVIDER,
+  id: 6,
+  name: 'sprintbox-ru',
+  kind: 'sprintbox',
+  capabilities: {
+    can_allocate_ip: true,
+    can_rotate_ip: false,
+    can_reboot_server: false,
+    can_discover_servers: false,
+    can_manage_dns: false,
+    requires_manual_ip: false,
   },
-];
+};
 
-const DESCRIPTOR_MAP = new Map<string, ProviderDescriptorDTO>([
-  [
-    'hetzner',
-    {
-      kind: 'hetzner',
-      display_name: 'Hetzner Cloud',
-      description: 'Hetzner',
-      category: 'vm',
-      source: 'builtin',
-      fields: [],
-      capabilities: {
-        can_allocate_ip: true,
-        can_rotate_ip: true,
-        can_reboot_server: true,
-        can_discover_servers: true,
-        can_manage_dns: false,
-        requires_manual_ip: false,
-      },
-    },
-  ],
-  [
-    'custom-manual',
-    {
-      kind: 'custom-manual',
-      display_name: 'Custom Manual',
-      description: 'Plugin manual IP workflow',
-      category: 'vm',
-      source: 'plugin',
-      fields: [],
-      capabilities: {
-        can_allocate_ip: false,
-        can_rotate_ip: false,
-        can_reboot_server: false,
-        can_discover_servers: false,
-        can_manage_dns: false,
-        requires_manual_ip: true,
-      },
-    },
-  ],
-]);
+const NO_CAP_PROVIDER: NodeBoundProviderDTO = {
+  ...QUICK_PROVIDER,
+  id: 7,
+  name: 'custom-manual',
+  kind: 'custom-manual',
+  capabilities: {
+    can_allocate_ip: false,
+    can_rotate_ip: false,
+    can_reboot_server: false,
+    can_discover_servers: false,
+    can_manage_dns: false,
+    requires_manual_ip: true,
+  },
+};
 
-describe('ipForm.schema', () => {
-  describe('oneClickRotateFormSchema', () => {
-    it('requires a positive numeric nodeId and builds target payload', () => {
-      const invalid = oneClickRotateFormSchema.safeParse(createOneClickRotateDefaultValues(null));
-      expect(invalid.success).toBe(false);
-      if (!invalid.success) {
-        expect(invalid.error.issues).toEqual([
-          expect.objectContaining({ path: ['nodeId'], message: 'valNodeRequired' }),
-        ]);
-      }
+const DNS_PROVIDER: NodeBoundProviderDTO = {
+  id: 8,
+  name: 'cf-dns',
+  kind: 'cloudflare',
+  category: 'dns',
+  configured_keys: ['api_token'],
+  meta: {},
+  capabilities: {
+    can_allocate_ip: false,
+    can_rotate_ip: false,
+    can_reboot_server: false,
+    can_discover_servers: false,
+    can_manage_dns: true,
+    requires_manual_ip: false,
+  },
+};
 
-      const valid = oneClickRotateFormSchema.safeParse({ nodeId: '3', family: 'ipv6' });
-      expect(valid.success).toBe(true);
-      if (valid.success) {
-        expect(buildOneClickRotatePayload(valid.data)).toEqual({
-          targetNodeId: 3,
-          targetFamily: 'ipv6',
-        });
-      }
+describe('ipForm.schema (unified ChangeNodeIPDrawer)', () => {
+  it('resolves provider strategy and auto-fills DNS provider + record_name/domain defaults', () => {
+    expect(resolveProviderStrategy(QUICK_PROVIDER)).toBe('quick_rotate');
+    expect(resolveProviderStrategy(ALLOC_ONLY_PROVIDER)).toBe('staged_allocate');
+    expect(resolveProviderStrategy(NO_CAP_PROVIDER)).toBe('none');
+    expect(resolveProviderStrategy(null)).toBe('none');
+
+    const quickDefaults = createChangeNodeIPDefaultValues({
+      node: BASE_NODE,
+      ipProvider: QUICK_PROVIDER,
+      dnsProvider: DNS_PROVIDER,
     });
+    expect(quickDefaults).toEqual({
+      mode: 'provider',
+      family: 'ipv4',
+      dnsProviderId: '8',
+      domain: 'cdn.exit-us-03.example.com',
+      allocateIpv4: false,
+      allocateIpv6: false,
+      newIpv4: '',
+      newIpv6: '',
+    });
+
+    const manualDefaults = createChangeNodeIPDefaultValues({
+      node: { ...BASE_NODE, dns_provider_meta: {}, dns_provider_id: null },
+      ipProvider: null,
+      dnsProvider: null,
+    });
+    expect(manualDefaults.mode).toBe('manual');
+    expect(manualDefaults.domain).toBe('exit-us-03.example.com');
+    expect(manualDefaults.dnsProviderId).toBe('');
   });
 
-  describe('createPlanRotationFormSchema', () => {
-    it('rejects missing node, missing IP target, missing provider for allocation, and unsupported provider', () => {
-      const schema = createPlanRotationFormSchema(VM_PROVIDERS, DESCRIPTOR_MAP);
-      const defaults = createPlanRotationDefaultValues(null);
+  it('validates staged_allocate mode targets and builds allocate plan payload', () => {
+    const schema = createChangeNodeIPSchema('staged_allocate');
+    const missing = schema.safeParse({
+      ...createChangeNodeIPDefaultValues({
+        node: BASE_NODE,
+        ipProvider: ALLOC_ONLY_PROVIDER,
+        dnsProvider: DNS_PROVIDER,
+      }),
+      allocateIpv4: false,
+      allocateIpv6: false,
+    });
+    expect(missing.success).toBe(false);
+    if (!missing.success) {
+      expect(missing.error.issues[0]?.message).toBe('valAllocateTargetRequired');
+    }
 
-      const empty = schema.safeParse(defaults);
-      expect(empty.success).toBe(false);
-      if (!empty.success) {
-        expect(empty.error.issues.map((i) => i.message)).toEqual(['valNodeRequired', 'valTargetRequired']);
-      }
-
-      const missingProv = schema.safeParse({ ...defaults, nodeId: '3', allocateIpv4: true });
-      expect(missingProv.success).toBe(false);
-      if (!missingProv.success) {
-        expect(missingProv.error.issues).toEqual([
-          expect.objectContaining({ path: ['providerId'], message: 'valProviderRequired' }),
-        ]);
-      }
-
-      const unsupported = schema.safeParse({
-        ...defaults,
-        nodeId: '3',
-        providerId: '4',
-        allocateIpv4: true,
+    const valid = schema.safeParse({
+      ...createChangeNodeIPDefaultValues({
+        node: BASE_NODE,
+        ipProvider: ALLOC_ONLY_PROVIDER,
+        dnsProvider: DNS_PROVIDER,
+      }),
+      allocateIpv4: true,
+      allocateIpv6: true,
+    });
+    expect(valid.success).toBe(true);
+    if (valid.success) {
+      expect(buildChangeNodeIPPlanPayload(3, 6, valid.data)).toEqual({
+        node_id: 3,
+        provider_id: 6,
+        dns_provider_id: 8,
+        domain: 'cdn.exit-us-03.example.com',
+        allocate_ipv4: true,
+        allocate_ipv6: true,
       });
-      expect(unsupported.success).toBe(false);
-      if (!unsupported.success) {
-        expect(unsupported.error.issues).toEqual([
-          expect.objectContaining({
-            path: ['providerId'],
-            message: 'valProviderUnsupported:manual-plugin-vm',
-          }),
-        ]);
-      }
+    }
+  });
+
+  it('validates manual IPv4/IPv6 syntax and omits provider_id (no manual provider)', () => {
+    const schema = createChangeNodeIPSchema('none');
+    const base = createChangeNodeIPDefaultValues({
+      node: BASE_NODE,
+      ipProvider: null,
+      dnsProvider: DNS_PROVIDER,
     });
 
-    it('builds manual and auto-allocated payloads cleanly', () => {
-      const schema = createPlanRotationFormSchema(VM_PROVIDERS, DESCRIPTOR_MAP);
+    const empty = schema.safeParse(base);
+    expect(empty.success).toBe(false);
+    if (!empty.success) {
+      expect(empty.error.issues[0]?.message).toBe('valManualTargetRequired');
+    }
 
-      const manual = schema.safeParse({
-        ...createPlanRotationDefaultValues(3),
-        providerId: '4',
-        newIpv4: ' 203.0.113.109 ',
-      });
-      expect(manual.success).toBe(true);
-      if (manual.success) {
-        expect(buildPlanRotationPayload(manual.data)).toEqual({
-          node_id: 3,
-          provider_id: 4,
-          new_ipv4: '203.0.113.109',
-        });
-      }
-
-      const allocated = schema.safeParse({
-        ...createPlanRotationDefaultValues(3),
-        providerId: '2',
-        dnsProviderId: '5',
-        domain: ' edge.example.com ',
-        allocateIpv4: true,
-        allocateIpv6: true,
-      });
-      expect(allocated.success).toBe(true);
-      if (allocated.success) {
-        expect(buildPlanRotationPayload(allocated.data)).toEqual({
-          node_id: 3,
-          provider_id: 2,
-          dns_provider_id: 5,
-          domain: 'edge.example.com',
-          allocate_ipv4: true,
-          allocate_ipv6: true,
-        });
-      }
+    const badIps = schema.safeParse({
+      ...base,
+      newIpv4: '999.0.0.1',
+      newIpv6: 'not-an-ipv6',
     });
+    expect(badIps.success).toBe(false);
+    if (!badIps.success) {
+      expect(badIps.error.issues).toEqual([
+        expect.objectContaining({ path: ['newIpv4'], message: 'valInvalidIpv4' }),
+        expect.objectContaining({ path: ['newIpv6'], message: 'valInvalidIpv6' }),
+      ]);
+    }
+
+    const valid = schema.safeParse({
+      ...base,
+      newIpv4: ' 203.0.113.109 ',
+      newIpv6: ' 2001:db8:20::109 ',
+    });
+    expect(valid.success).toBe(true);
+    if (valid.success) {
+      const payload = buildChangeNodeIPPlanPayload(3, 7, valid.data);
+      expect(payload).toEqual({
+        node_id: 3,
+        dns_provider_id: 8,
+        domain: 'cdn.exit-us-03.example.com',
+        new_ipv4: '203.0.113.109',
+        new_ipv6: '2001:db8:20::109',
+      });
+      expect(payload).not.toHaveProperty('provider_id');
+    }
   });
 });

@@ -14,6 +14,7 @@ import {
 } from '@/modules/alerts';
 import { auditKeys, auditQueries } from '@/modules/audit';
 import { gatewaysQueries } from '@/modules/gateways';
+import { ipQueries, summarizeClusterIPStatus } from '@/modules/ip';
 import { nodesApi, nodesKeys, nodesQueries } from '@/modules/nodes';
 import { subscriptionsQueries } from '@/modules/subscriptions';
 import { metricsKeys, metricsQueries } from '../api/metrics.queries';
@@ -54,6 +55,8 @@ export function useClusterOverview() {
   const mutesQuery = useQuery(alertsQueries.mutes());
   const subscriptionsQuery = useQuery(subscriptionsQueries.list());
   const auditQuery = useQuery(auditQueries.list({ limit: 5 }));
+  const ipChecksQuery = useQuery(ipQueries.checks({ limit: 200 }));
+  const ipRotationsQuery = useQuery(ipQueries.rotations({ limit: 50 }));
 
   const nodes = useMemo(() => nodesQuery.data?.items ?? [], [nodesQuery.data?.items]);
   const summary = summaryQuery.data;
@@ -65,6 +68,10 @@ export function useClusterOverview() {
   );
   const subscriptions = useMemo(() => subscriptionsQuery.data?.items ?? [], [subscriptionsQuery.data?.items]);
   const recentAudit = useMemo(() => auditQuery.data?.items ?? [], [auditQuery.data?.items]);
+  const ipSummary = useMemo(
+    () => summarizeClusterIPStatus(ipChecksQuery.data?.items ?? [], ipRotationsQuery.data?.items ?? []),
+    [ipChecksQuery.data?.items, ipRotationsQuery.data?.items],
+  );
 
   const metricsById = useMemo(() => {
     const map = new Map<number, NodeMetricSummaryDTO>();
@@ -300,6 +307,8 @@ export function useClusterOverview() {
     alertSummary,
     activeMutes,
     recentAudit,
+    ipSummary,
+    ipLoading: ipChecksQuery.isLoading || ipRotationsQuery.isLoading,
     auditLoading: auditQuery.isLoading,
     auditError: auditQuery.isError
       ? auditQuery.error instanceof Error
