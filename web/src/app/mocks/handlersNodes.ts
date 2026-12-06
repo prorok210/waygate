@@ -169,19 +169,26 @@ export const nodeHandlers = [
       status: 'running',
     }),
   ),
-  http.post('/api/v1/nodes/:id/rotate-ip', ({ params }) => {
+  http.post('/api/v1/nodes/:id/rotate-ip', async ({ params, request }) => {
     const nodeId = parseId(params.id);
     const existing = getMockNode(nodeId);
     if (!existing) return notFound('node');
-    const updated = patchMockNode(existing.id, { public_ipv4: '203.0.113.99' })!;
+    const body = (await request.json().catch(() => ({}))) as { family?: 'ipv4' | 'ipv6' };
+    const family = body.family === 'ipv6' ? 'ipv6' : 'ipv4';
+    const oldIp = family === 'ipv6' ? existing.public_ipv6 : existing.public_ipv4;
+    const newIp = family === 'ipv6' ? '2001:db8::99' : '203.0.113.99';
+    const updated = patchMockNode(
+      existing.id,
+      family === 'ipv6' ? { public_ipv6: newIp } : { public_ipv4: newIp },
+    )!;
     return HttpResponse.json({
       ok: true,
       node_id: updated.id,
-      family: 'ipv4',
-      old_ip: existing.public_ipv4,
-      new_ip: '203.0.113.99',
-      dns_updated: true,
-      dns_domain: updated.public_domain,
+      family,
+      old_ip: oldIp,
+      new_ip: newIp,
+      dns_updated: Boolean(updated.dns_provider_id),
+      dns_domain: updated.public_domain || updated.dns_provider_meta?.record_name || '',
       reconciled: true,
       steps_completed: ['allocate', 'assign', 'dns', 'reconcile'],
       node: updated,

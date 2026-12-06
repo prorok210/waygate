@@ -53,6 +53,8 @@ export const EmptyCluster = meta.story({
       http.get('/api/v1/alerts/mutes', () => HttpResponse.json({ items: [] })),
       http.get('/api/v1/subscriptions', () => HttpResponse.json({ items: [] })),
       http.get('/api/v1/audit', () => HttpResponse.json({ items: [] })),
+      http.get('/api/v1/ip/checks', () => HttpResponse.json({ items: [] })),
+      http.get('/api/v1/ip/rotations', () => HttpResponse.json({ items: [] })),
     );
   },
   play: async ({ canvas }) => {

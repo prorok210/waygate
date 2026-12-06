@@ -2,6 +2,7 @@ import { expect, fn, within } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
 import type { NodeDTO } from '@/api/types';
 import { MOCK_NODES } from '@/app/mocks/fixtures';
+import { StatusBadge } from '@/common/ui';
 import { NodesTable } from './NodesTable';
 
 const MIXED_CLUSTER_NODES: NodeDTO[] = [
@@ -263,6 +264,25 @@ export const FilteredEmptyState = meta.story({
     isFiltered: true,
     search: 'nonexistent-node',
     counts: computeCounts(MIXED_CLUSTER_NODES),
+  },
+});
+
+export const WithIpShowcaseBadges = meta.story({
+  args: {
+    renderIpBadges: (node) =>
+      node.id === 3 ? (
+        <div className="flex flex-wrap items-center gap-1">
+          <StatusBadge variant="verifying" label="Rot #801 · Verifying" size="sm" />
+          <StatusBadge variant="failed" label="IP Failed" size="sm" />
+        </div>
+      ) : null,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const table = canvas.getByRole('table');
+    await expect(within(table).getByText('Rot #801 · Verifying')).toBeVisible();
+    await expect(within(table).getByText('IP Failed')).toBeVisible();
+    await assertTableAlignmentAndCleanColumns(canvasElement);
   },
 });
 

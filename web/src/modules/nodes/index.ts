@@ -140,6 +140,10 @@ export { NodeHostDiagnosticsTab } from './ui/NodeHostDiagnosticsTab';
 export type { NodeHostDiagnosticsTabProps } from './ui/NodeHostDiagnosticsTab';
 export { NodeIPAndProvidersTab } from './ui/NodeIPAndProvidersTab';
 export type { NodeIPAndProvidersTabProps } from './ui/NodeIPAndProvidersTab';
+export { NodeIPStatusCard } from './ui/NodeIPStatusCard';
+export type { NodeIPStatusCardProps } from './ui/NodeIPStatusCard';
+export { NodeIPRotationsSection } from './ui/NodeIPRotationsSection';
+export type { NodeIPRotationsSectionProps } from './ui/NodeIPRotationsSection';
 export { NodeChainsAndTopologyTab } from './ui/NodeChainsAndTopologyTab';
 export type { NodeChainsAndTopologyTabProps } from './ui/NodeChainsAndTopologyTab';
 export {

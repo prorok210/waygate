@@ -1,32 +1,36 @@
-import type { IPCheckDTO, IPFamily, NodeDetailDTO } from '@/api/types';
+import type { IPCheckDTO, NodeDetailDTO } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
-import {
-  Button,
-  ConfirmDialog,
-  DataTable,
-  FormField,
-  InlineAlertBanner,
-  Probe,
-  Rollback,
-  Select,
-  StatusBadge,
-} from '@/common/ui';
+import { Button, DataTable, FormField, InlineAlertBanner, Select, StatusBadge } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
+import { ChangeNodeIPDrawer, RotationStepper } from '@/modules/ip';
+import { nodesApi } from '../api/nodes.queries';
 import { useNodeIPAndProviders } from '../hooks/useNodeIPAndProviders';
+import { NodeIPRotationsSection } from './NodeIPRotationsSection';
+import { NodeIPStatusCard } from './NodeIPStatusCard';
 import { ProviderMetaFieldsEditor } from './ProviderMetaFieldsEditor';
 
 export interface NodeIPAndProvidersTabProps {
   detail: NodeDetailDTO;
+  initialRotationId?: number;
+  initialChangeIpOpen?: boolean;
+  onClearChangeIpAction?: () => void;
 }
 
-export function NodeIPAndProvidersTab({ detail }: NodeIPAndProvidersTabProps) {
+export function NodeIPAndProvidersTab({
+  detail,
+  initialRotationId,
+  initialChangeIpOpen,
+  onClearChangeIpAction,
+}: NodeIPAndProvidersTabProps) {
   const { t } = useI18n();
   const tableLabels = useDataTableLabels();
-  const { node, ip_provider, dns_provider, latest_ip_checks } = detail;
-  const state = useNodeIPAndProviders(detail);
-
-  const canRotateIp = Boolean(ip_provider?.capabilities.can_rotate_ip);
+  const { node, ip_provider, dns_provider } = detail;
+  const state = useNodeIPAndProviders(detail, {
+    initialRotationId,
+    initialChangeIpOpen,
+    onClearChangeIpAction,
+  });
 
   const checkColumns: DataTableColumn<IPCheckDTO>[] = [
     {
@@ -76,71 +80,67 @@ export function NodeIPAndProvidersTab({ detail }: NodeIPAndProvidersTabProps) {
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="waygate-card flex flex-wrap items-center justify-between gap-4 rounded-lg border border-line-hairline bg-surface p-5">
-        <div className="flex flex-col gap-1">
-          <h3 className="type-heading text-fg">{t('nodes.ipTab.title')}</h3>
-          <p className="type-meta text-fg-secondary">
-            {ip_provider
-              ? t('nodes.ipTab.boundIpProvider', { name: ip_provider.name, kind: ip_provider.kind })
-              : t('nodes.ipTab.noIpProvider')}
-            {dns_provider
-              ? t('nodes.ipTab.boundDnsSuffix', { name: dns_provider.name, kind: dns_provider.kind })
-              : ''}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="secondary"
-            size="md"
-            leftIcon={<Probe size={15} />}
-            loading={state.runCheckMutation.isPending}
-            onClick={() => state.runCheckMutation.mutate()}
-          >
-            {t('nodes.ipTab.runIpCheck')}
-          </Button>
-          <Button
-            variant="secondary"
-            size="md"
-            leftIcon={<Rollback size={15} />}
-            disabled={!canRotateIp}
-            onClick={() => state.setRotateConfirmOpen(true)}
-          >
-            {t('nodes.ipTab.quickRotateIp')}
-          </Button>
-        </div>
-      </div>
-
-      <DataTable
-        title={t('nodes.ipTab.latestChecksTitle')}
-        variant="dense"
-        columns={checkColumns}
-        rows={latest_ip_checks}
-        getRowKey={(c) => c.id}
-        labels={tableLabels}
-        renderMobileCard={(c) => (
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <span translate="no" className="type-mono-sm truncate text-fg">
-                {c.ip}:{c.port}
-              </span>
-              <StatusBadge
-                variant={c.ok ? 'up' : 'failed'}
-                label={c.ok ? t('nodes.health.up') : t('ip.checks.statusFailed')}
-                size="sm"
-              />
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[0.75rem] text-fg-secondary">
-              <span className="type-mono-sm">
-                <span className="uppercase">{c.family}</span> · {formatUtcTimestamp(c.checked_at)}
-              </span>
-              <span className="type-mono-sm text-fg">{c.rtt_ms} ms</span>
-            </div>
-            {c.detail ? <p className="type-meta text-fg-secondary">{c.detail}</p> : null}
-          </div>
-        )}
-        emptyState={<p className="type-body text-fg-muted">{t('nodes.ipTab.checksEmpty')}</p>}
+      <NodeIPStatusCard
+        node={node}
+        ipProvider={ip_provider}
+        dnsProvider={dns_provider}
+        latestIpv4Check={state.latestIpv4Check}
+        latestIpv6Check={state.latestIpv6Check}
+        activeRotation={state.activeRotation}
+        runCheckPending={state.runCheckMutation.isPending}
+        onRunCheck={() => state.runCheckMutation.mutate()}
+        onOpenChangeIp={() => state.handleChangeIpOpenChange(true)}
       />
+
+      {state.activeRotation ? (
+        <RotationStepper
+          key={state.activeRotation.id}
+          rotation={state.activeRotation}
+          showNodeLink={false}
+          onMutated={state.handleIPStateMutated}
+        />
+      ) : null}
+
+      <NodeIPRotationsSection
+        rotations={state.rotations}
+        activeRotation={state.activeRotation}
+        selectedHistoryRotation={state.selectedHistoryRotation}
+        onSelectRotation={state.setUserSelectedRotationId}
+        onMutated={state.handleIPStateMutated}
+      />
+
+      <section aria-label={t('nodes.ipTab.latestChecksTitle')}>
+        <DataTable
+          title={t('nodes.ipTab.latestChecksTitle')}
+          variant="dense"
+          columns={checkColumns}
+          rows={state.checks}
+          getRowKey={(c) => c.id}
+          labels={tableLabels}
+          renderMobileCard={(c) => (
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span translate="no" className="type-mono-sm truncate text-fg">
+                  {c.ip}:{c.port}
+                </span>
+                <StatusBadge
+                  variant={c.ok ? 'up' : 'failed'}
+                  label={c.ok ? t('nodes.health.up') : t('ip.checks.statusFailed')}
+                  size="sm"
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[0.75rem] text-fg-secondary">
+                <span className="type-mono-sm">
+                  <span className="uppercase">{c.family}</span> · {formatUtcTimestamp(c.checked_at)}
+                </span>
+                <span className="type-mono-sm text-fg">{c.rtt_ms} ms</span>
+              </div>
+              {c.detail ? <p className="type-meta text-fg-secondary">{c.detail}</p> : null}
+            </div>
+          )}
+          emptyState={<p className="type-body text-fg-muted">{t('nodes.ipTab.checksEmpty')}</p>}
+        />
+      </section>
 
       <form
         className="waygate-card flex flex-col gap-4 rounded-lg border border-line-hairline bg-surface p-5"
@@ -216,27 +216,17 @@ export function NodeIPAndProvidersTab({ detail }: NodeIPAndProvidersTabProps) {
         </div>
       </form>
 
-      <ConfirmDialog
-        open={state.rotateConfirmOpen}
-        onOpenChange={state.setRotateConfirmOpen}
-        variant="destructive"
-        title={t('nodes.ipTab.rotateDialogTitle', { name: node.name })}
-        description={t('nodes.ipTab.rotateDialogDescription')}
-        confirmLabel={t('nodes.ipTab.rotateConfirm')}
-        loading={state.rotateIpMutation.isPending}
-        onConfirm={() => state.rotateIpMutation.mutate(state.rotateFamily)}
-      >
-        <FormField id="quick-rotate-family" label={t('nodes.ipTab.ipFamilyLabel')}>
-          <Select
-            id="quick-rotate-family"
-            value={state.rotateFamily}
-            onChange={(e) => state.setRotateFamily(e.target.value as IPFamily)}
-          >
-            <option value="ipv4">IPv4</option>
-            <option value="ipv6">IPv6</option>
-          </Select>
-        </FormField>
-      </ConfirmDialog>
+      <ChangeNodeIPDrawer
+        open={state.changeIpOpen}
+        onOpenChange={state.handleChangeIpOpenChange}
+        node={node}
+        ipProvider={ip_provider}
+        dnsProvider={dns_provider}
+        dnsProviders={state.capableDnsProviders}
+        onQuickRotate={(family) => nodesApi.rotateIp(node.id, { family })}
+        onPlanned={state.handlePlanned}
+        onQuickRotated={state.handleQuickRotated}
+      />
     </div>
   );
 }

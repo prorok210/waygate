@@ -288,6 +288,8 @@ describe('NodeDetailPage (S05)', () => {
       }),
     );
 
+    vi.spyOn(ipApi, 'listChecks').mockResolvedValue({ items: [] });
+    vi.spyOn(ipApi, 'listRotations').mockResolvedValue({ items: [] });
     const runChecksSpy = vi.spyOn(ipApi, 'runChecks').mockResolvedValue({ items: [] });
     const rotateIpSpy = vi.spyOn(nodesApi, 'rotateIp').mockResolvedValue({
       ok: true,
@@ -314,14 +316,18 @@ describe('NodeDetailPage (S05)', () => {
     await user.click(screen.getByRole('button', { name: 'Run IP Check' }));
     await waitFor(() => expect(runChecksSpy).toHaveBeenCalledWith({ node_id: 1 }));
 
-    await user.click(screen.getByRole('button', { name: 'Quick Rotate IP' }));
+    await user.click(screen.getByRole('button', { name: 'Change IP' }));
+    const drawer = await screen.findByRole('dialog', { name: /Change IP · edge-eu-01/ });
+    await user.click(within(drawer).getByRole('button', { name: 'Rotate IP Now' }));
     const dialog = await screen.findByRole('alertdialog');
-    await user.click(within(dialog).getByRole('button', { name: 'Rotate IP Now' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Execute Rotate' }));
     await waitFor(() => expect(rotateIpSpy).toHaveBeenCalledWith(1, { family: 'ipv4' }));
   });
 
   it('renders a single Reboot VM button solely in SubHeaderStrip when can_reboot_server is true and gates reboot behind ConfirmDialog', async () => {
     const user = userEvent.setup();
+    vi.spyOn(ipApi, 'listChecks').mockResolvedValue({ items: [] });
+    vi.spyOn(ipApi, 'listRotations').mockResolvedValue({ items: [] });
     vi.spyOn(nodesApi, 'detail').mockResolvedValue(
       makeNodeDetail({
         ip_provider: {

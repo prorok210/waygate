@@ -11,7 +11,6 @@ export type NavIconId =
   | 'users'
   | 'subscriptions'
   | 'alerts'
-  | 'ip-lifecycle'
   | 'audit'
   | 'settings'
   | 'admins'
@@ -122,17 +121,6 @@ export const NAV_ITEMS: NavItemDef[] = [
     group: 'operations',
     iconId: 'alerts',
     matchPrefixes: ['/alerts'],
-  },
-  {
-    id: 'ip-lifecycle',
-    label: 'IP Lifecycle',
-    labelKey: 'nav.ipLifecycle',
-    sectionLabel: 'Operations · IP Lifecycle',
-    sectionLabelKey: 'nav.sectionIpLifecycle',
-    to: '/ip-lifecycle',
-    group: 'operations',
-    iconId: 'ip-lifecycle',
-    matchPrefixes: ['/ip-lifecycle'],
   },
   {
     id: 'audit',
