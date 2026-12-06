@@ -70,12 +70,12 @@
             " />\n);"
           ]
         },
-        "providers-addproviderdrawer--cloudflare-dns": {
-          "id": "providers-addproviderdrawer--cloudflare-dns",
-          "name": "Cloudflare Dns",
-          "snippet": "const CloudflareDns = () => <AddProviderDrawer open onOpenChange={fn()} />;",
+        "providers-addproviderdrawer--cloudflare-dns-with-connection-test": {
+          "id": "providers-addproviderdrawer--cloudflare-dns-with-connection-test",
+          "name": "Cloudflare Dns With Connection Test",
+          "snippet": "const CloudflareDnsWithConnectionTest = () => (\n  <AddProviderDrawer open onOpenChange={fn()} />\n);",
           "template": [
-            "const CloudflareDns = () => <AddProviderDrawer",
+            "const CloudflareDnsWithConnectionTest = () => (\n  <AddProviderDrawer",
             {
               "kind": "attr",
               "arg": "open",
@@ -99,7 +99,7 @@
               "text": "",
               "space": " "
             },
-            " />;"
+            " />\n);"
           ]
         }
       }

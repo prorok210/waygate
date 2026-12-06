@@ -483,6 +483,16 @@
         "$ref": "../services/core/story-docs/providers-addproviderdrawer.json#/components/providers-addproviderdrawer"
       }
     },
+    "providers-editproviderdrawer": {
+      "id": "providers-editproviderdrawer",
+      "name": "EditProviderDrawer",
+      "docgen": {
+        "$ref": "../services/core/docgen/providers-editproviderdrawer.json#/components/providers-editproviderdrawer"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/providers-editproviderdrawer.json#/components/providers-editproviderdrawer"
+      }
+    },
     "providers-providerstable": {
       "id": "providers-providerstable",
       "name": "ProvidersTable",
