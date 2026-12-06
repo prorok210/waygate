@@ -255,10 +255,13 @@ export function AlertEventsTab({
           <div className="flex flex-col gap-2">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0 flex-1">
-                <p translate="no" className="type-table truncate text-fg">
+                <p translate="no" title={title} className="type-table truncate text-fg">
                   {title}
                 </p>
-                <p className="type-mono-sm truncate text-fg-secondary">
+                <p
+                  title={`${ev.node_name ? `${ev.node_name} · ` : ''}${formatUtcTimestamp(ev.fired_at)}`}
+                  className="type-mono-sm truncate text-fg-secondary"
+                >
                   {ev.node_name ? `${ev.node_name} · ` : ''}
                   {formatUtcTimestamp(ev.fired_at)}
                 </p>

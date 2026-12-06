@@ -10,6 +10,8 @@ export interface SegmentedQuotaBarProps {
   resetPeriod?: string;
   segments?: number;
   unlimitedLabel?: string;
+  usedLabel?: string;
+  ariaLabel?: string;
   className?: string;
 }
 
@@ -20,6 +22,8 @@ export function SegmentedQuotaBar({
   resetPeriod,
   segments = 10,
   unlimitedLabel = 'Unlimited',
+  usedLabel = 'used',
+  ariaLabel = 'Subscription traffic quota',
   className,
 }: SegmentedQuotaBarProps) {
   const safeSegments = Math.max(8, Math.min(12, segments));
@@ -31,7 +35,7 @@ export function SegmentedQuotaBar({
   const limitFormatted = formatBytesGiB(limitBytes, { zeroLabel: '0 GiB', highPrecisionUnderTen: true });
 
   const valueText = isUnlimited
-    ? `${usedFormatted} used · ${unlimitedLabel}`
+    ? `${usedFormatted} ${usedLabel} · ${unlimitedLabel}`
     : `${usedFormatted} / ${limitFormatted} (${pct}%)${resetPeriod ? ` · ${resetPeriod}` : ''}`;
 
   const getSegmentClass = (index: number): string => {
@@ -44,14 +48,14 @@ export function SegmentedQuotaBar({
     if (pct >= 75) {
       return 'bg-warn';
     }
-    return index % 2 === 0 ? 'bg-series-violet' : 'bg-series-teal';
+    return 'bg-accent-signal';
   };
 
   return (
     <div className={cn('flex flex-col gap-1.5', className)}>
       <div
         role="progressbar"
-        aria-label="Subscription traffic quota"
+        aria-label={ariaLabel}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={pct}

@@ -406,7 +406,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await expect(
         page.getByRole('region', { name: 'Live Fleet Health' }).getByText(node.name),
       ).toBeVisible();
-      await expect(page.getByRole('region', { name: 'IP Health & Active Rotations' })).toBeVisible();
+      await expect(page.getByRole('region', { name: 'IP Health & Active Rotations' })).toHaveCount(0);
 
       await page.keyboard.press('Control+k');
       await page.getByRole('combobox').fill('Run IP Checks');

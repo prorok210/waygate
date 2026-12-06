@@ -111,8 +111,7 @@ export function LiveFleetList({
       ) : (
         <div className="flex flex-col gap-2">
           {rows.map((row) => {
-            const { node, metric, coreType, healthState, needsAttention, isHealthyOnline, effectiveError } =
-              row;
+            const { node, metric, coreType, healthState, needsAttention, effectiveError } = row;
             const cpuPct = metric && node.enabled ? metric.cpu_pct : null;
             const ramPct =
               metric && node.enabled && metric.mem_total_bytes > 0
@@ -150,6 +149,7 @@ export function LiveFleetList({
               <div
                 key={node.id}
                 tabIndex={0}
+                aria-label={node.name}
                 data-testid={`fleet-node-row-${node.id}`}
                 data-attention={needsAttention ? 'true' : undefined}
                 onClick={(event) => handleCardSurfaceClick(event, openNode)}
@@ -166,7 +166,7 @@ export function LiveFleetList({
                   className="min-w-0 flex-1"
                   title={node.name}
                   subtitle={subtitle}
-                  leadingDot={dotSpec}
+                  leadingDot={{ tone: dotSpec.tone, live: false }}
                   icon={
                     coreType === 'haproxy' ? (
                       <CoreHaproxy size={14} className="text-series-orchid" />
@@ -187,7 +187,7 @@ export function LiveFleetList({
                     percent={cpuPct}
                     tone="info"
                     autoEscalate
-                    live={isHealthyOnline}
+                    live={false}
                   />
                   <LiveMeterBar
                     label={t('overview.liveFleetRamLabel')}
@@ -195,7 +195,7 @@ export function LiveFleetList({
                     percent={ramPct}
                     tone="purple"
                     autoEscalate
-                    live={isHealthyOnline}
+                    live={false}
                   />
                   <LiveMeterBar
                     label={t('overview.liveFleetDiskLabel')}
@@ -203,7 +203,7 @@ export function LiveFleetList({
                     percent={diskPct}
                     tone="ok"
                     autoEscalate
-                    live={isHealthyOnline}
+                    live={false}
                   />
                 </div>
 

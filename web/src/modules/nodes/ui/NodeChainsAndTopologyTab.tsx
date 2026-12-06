@@ -124,7 +124,7 @@ export function NodeChainsAndTopologyTab({ node, chains, onOpenCoreTab }: NodeCh
               data-testid="host-settings-open-core-btn"
               onClick={onOpenCoreTab}
             >
-              {t('nodes.chainsTab.openCoreTab')} →
+              {t('nodes.chainsTab.openCoreTab')}
             </Button>
           ) : null}
         </div>

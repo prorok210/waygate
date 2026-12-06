@@ -75,8 +75,8 @@
   --color-syntax-punct: #94a3b8;
 
   /* Typography */
-  --font-display: 'Space Grotesk', Quicksand, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-sans: Quicksand, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-display: 'Space Grotesk', 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
 
   /* Strict Radius Scale (0 / 8 / 12 / 16 / 20 / pill ONLY) */
@@ -89,7 +89,7 @@
 
   /* Elevation Shadows */
   --shadow-none: none;
-  --shadow-glow-cta: 0 8px 24px rgba(79, 70, 229, 0.28);
+  --shadow-glow-cta: none;
   --shadow-overlay: 0 16px 40px rgba(0, 0, 0, 0.68);
   --shadow-focus-halo: 0 0 0 4px rgba(94, 106, 210, 0.3);
 }
@@ -121,25 +121,14 @@
   --border-pill-active: rgba(94, 106, 210, 0.42);
 
   /* Purposeful WCAG AA Gradients & Glows */
-  --bg-canvas-glow:
-    radial-gradient(ellipse 60% 45% at 15% 0%, rgba(94, 106, 210, 0.14), transparent 70%),
-    radial-gradient(ellipse 45% 40% at 88% 8%, rgba(56, 189, 248, 0.05), transparent 65%);
-  --bg-hero-gradient: linear-gradient(
-    135deg,
-    rgba(94, 106, 210, 0.16) 0%,
-    rgba(18, 21, 27, 0.96) 55%,
-    rgba(56, 189, 248, 0.08) 100%
-  );
-  --bg-kpi-active-gradient: linear-gradient(135deg, #3730a3 0%, #4f46e5 100%);
+  --bg-canvas-glow: none;
+  --bg-hero-gradient: #12151b;
+  --bg-kpi-active-gradient: #3730a3;
   --bg-badge-inchart: #1e1b4b;
-  --bg-pill-active-gradient: linear-gradient(135deg, #1a1e33 0%, #222845 100%);
-  --border-hero-gradient: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.12) 0%,
-    rgba(94, 106, 210, 0.42) 100%
-  );
-  --accent-cta-gradient: linear-gradient(135deg, #4f46e5 0%, #5e6ad2 100%);
-  --accent-cta-gradient-hover: linear-gradient(135deg, #5750eb 0%, #6b76dc 100%);
+  --bg-pill-active-gradient: #181d31;
+  --border-hero-gradient: rgba(94, 106, 210, 0.35);
+  --accent-cta-gradient: #4f46e5;
+  --accent-cta-gradient-hover: #5e6ad2;
   --brand-gradient: linear-gradient(135deg, #5e6ad2 0%, #38bdf8 100%);
 
   /* BrandMark W-Ribbon Facets */

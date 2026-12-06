@@ -17,7 +17,7 @@ import type {
 import { ToastProvider } from '@/common/ui';
 import { I18nProvider } from '@/i18n';
 import { SSEProvider } from '@/modules/live';
-import { FleetHealthCard, OverviewKpiGrid } from '@/modules/overview';
+import { OverviewKpiGrid } from '@/modules/overview';
 import { OverviewPage } from '@/pages/OverviewPage';
 import { TestMemoryRouter } from '@/test/TestMemoryRouter';
 import { selectRadixOption } from '@/test/testUtils';
@@ -472,9 +472,10 @@ describe('OverviewPage (S03)', () => {
     expect(screen.queryByRole('button', { name: /\+ Add Node/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Run IP Checks/i })).not.toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Add Node' })).toHaveLength(1);
-    const fleetHealthEmpty = screen.getByRole('region', { name: 'Fleet Distribution' });
-    expect(within(fleetHealthEmpty).queryByRole('img')).not.toBeInTheDocument();
-    expect(within(fleetHealthEmpty).getByText('0 separate')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Fleet Distribution' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'IP Health & Active Rotations' })).not.toBeInTheDocument();
+    const activeNodesEmpty = screen.getByText('Active Nodes').closest('a') as HTMLElement;
+    expect(within(activeNodesEmpty).queryByRole('img')).not.toBeInTheDocument();
     const emptyCard = screen
       .getByRole('heading', { name: 'No nodes registered yet' })
       .closest('.waygate-card');
@@ -583,31 +584,27 @@ describe('OverviewPage (S03)', () => {
     expect(screen.queryByRole('button', { name: /Run IP Checks/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Add Node/i })).not.toBeInTheDocument();
 
-    // Fleet Distribution shows health/sync distribution (non-zero only, zero core breakdown) with External Gateways at bottom
-    const fleetHealth = screen.getByRole('region', { name: 'Fleet Distribution' });
-    const fleetDonut = within(fleetHealth).getByRole('img', { name: /^3 Nodes: In Sync 2, Degraded 1$/ });
-    expect(fleetDonut).toBeInTheDocument();
-    expect(within(fleetHealth).queryByText(/Xray/i)).not.toBeInTheDocument();
-    expect(within(fleetHealth).queryByText(/HAProxy/i)).not.toBeInTheDocument();
-    expect(within(fleetHealth).queryByText('Unreachable')).not.toBeInTheDocument();
-    expect(within(fleetHealth).queryByText('Pending Poll')).not.toBeInTheDocument();
-    expect(within(fleetHealth).queryByText('Disabled')).not.toBeInTheDocument();
-    const gatewaysLink = within(fleetHealth).getByRole('link', { name: /External Gateways/i });
-    expect(gatewaysLink).toBeInTheDocument();
-    expect(within(fleetHealth).getByText('1 separate')).toBeInTheDocument();
-    expect(fleetDonut.compareDocumentPosition(gatewaysLink) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Fleet Distribution and IP Health & Active Rotations cards are removed from Overview
+    expect(screen.queryByRole('region', { name: 'Fleet Distribution' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'IP Health & Active Rotations' })).not.toBeInTheDocument();
 
-    // Active Nodes is a concise KPI without duplicating Fleet Distribution counts or health breakdown
+    // Active Nodes embeds the compact health/sync RingGauge donut (non-zero slices only, zero core breakdown)
     const activeNodesCard = screen.getByText('Active Nodes').closest('a') as HTMLElement;
     expect(activeNodesCard).toHaveAttribute('href', '/nodes');
     expect(within(activeNodesCard).getByText('67% online')).toBeInTheDocument();
-    expect(within(activeNodesCard).queryByText('Total Nodes')).not.toBeInTheDocument();
+    const fleetDonut = within(activeNodesCard).getByRole('img', { name: /^3 Nodes: In Sync 2, Degraded 1$/ });
+    expect(fleetDonut).toBeInTheDocument();
+    expect(within(activeNodesCard).queryByText(/Xray/i)).not.toBeInTheDocument();
+    expect(within(activeNodesCard).queryByText(/HAProxy/i)).not.toBeInTheDocument();
+    expect(within(activeNodesCard).queryByText('Unreachable')).not.toBeInTheDocument();
+    expect(within(activeNodesCard).queryByText('Pending Poll')).not.toBeInTheDocument();
     expect(within(activeNodesCard).queryByText('Disabled')).not.toBeInTheDocument();
-    expect(within(activeNodesCard).queryByText('Needs Attention')).not.toBeInTheDocument();
+    expect(within(activeNodesCard).queryByRole('button')).not.toBeInTheDocument();
 
-    // Cluster Throughput links to /nodes (never a fallback first node)
+    // Cluster Throughput links to /nodes without a meaningless linear progress bar
     const throughputCard = screen.getByText('Cluster Throughput').closest('a') as HTMLElement;
     expect(throughputCard).toHaveAttribute('href', '/nodes');
+    expect(within(throughputCard).queryByRole('progressbar')).not.toBeInTheDocument();
 
     // C2: TelemetryChart uses honest Window avg and is decoupled from top KPI cards (no IN CHART badge)
     expect(screen.queryByText('IN CHART')).not.toBeInTheDocument();
@@ -1272,15 +1269,9 @@ describe('OverviewPage (S03)', () => {
     await user.keyboard('{Enter}');
     expect(screen.getByTestId('location-probe')).toHaveTextContent('/nodes/1');
 
-    // Clicking FleetHealthCard body or RingGauge slice navigates to /nodes while inner External Gateways pill goes to /gateways
-    const fleetHealth = screen.getByRole('region', { name: 'Fleet Distribution' });
-    await user.click(fleetHealth);
-    expect(screen.getByTestId('location-probe')).toHaveTextContent('/nodes');
-
-    await user.click(within(fleetHealth).getByRole('link', { name: /External Gateways/i }));
-    expect(screen.getByTestId('location-probe')).toHaveTextContent('/gateways');
-
-    await user.click(within(fleetHealth).getByRole('button', { name: /In Sync/i }));
+    // Clicking Active Nodes KPI card (with embedded RingGauge) navigates to /nodes
+    const activeNodesCard = screen.getByText('Active Nodes').closest('a') as HTMLElement;
+    await user.click(activeNodesCard);
     expect(screen.getByTestId('location-probe')).toHaveTextContent('/nodes');
 
     // Clicking RecentAlertsCard body navigates to /alerts?tab=events
@@ -1457,12 +1448,12 @@ describe('OverviewPage (S03)', () => {
 
     renderOverview();
 
-    const fleetHealth = await screen.findByRole('region', { name: 'Fleet Distribution' });
+    const activeNodesCard = (await screen.findByText('Active Nodes')).closest('a') as HTMLElement;
     expect(
-      within(fleetHealth).getByRole('img', { name: /^4 Nodes: In Sync 3, Degraded 1$/ }),
+      await within(activeNodesCard).findByRole('img', { name: /^4 Nodes: In Sync 3, Degraded 1$/ }),
     ).toBeInTheDocument();
-    expect(within(fleetHealth).queryByText('Agent Only')).not.toBeInTheDocument();
-    expect(within(fleetHealth).queryByText('Agent Only (No Core)')).not.toBeInTheDocument();
+    expect(within(activeNodesCard).queryByText('Agent Only')).not.toBeInTheDocument();
+    expect(within(activeNodesCard).queryByText('Agent Only (No Core)')).not.toBeInTheDocument();
 
     const standbyRow = await screen.findByTestId('fleet-node-row-4');
     expect(standbyRow).not.toHaveAttribute('data-attention', 'true');
@@ -1480,7 +1471,7 @@ describe('OverviewPage (S03)', () => {
     expect(await screen.findByRole('option', { name: 'standby-fi-04 (agent only)' })).toBeInTheDocument();
   });
 
-  it('renders Fleet Distribution with non-zero health slices only and External Gateways footer at bottom', async () => {
+  it('renders Active Nodes donut with non-zero health slices only and omits Fleet Distribution card', async () => {
     const mixedNodes: NodeListResponse = {
       items: [
         makeNode({ id: 1, name: 'healthy-01' }),
@@ -1496,24 +1487,11 @@ describe('OverviewPage (S03)', () => {
         { ...SAMPLE_SUMMARY.nodes[1]!, node_id: 2, name: 'down-02', xray_up: false, last_error: '' },
       ],
     };
-    const mixedGateways: GatewayListResponse = {
-      items: [
-        { ...SAMPLE_GATEWAYS.items[0]!, id: 11, name: 'gw-ok', last_probe_ok: true },
-        {
-          ...SAMPLE_GATEWAYS.items[0]!,
-          id: 12,
-          name: 'gw-fail',
-          last_probe_ok: false,
-          last_probe_error: 'dial timeout',
-        },
-      ],
-    };
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/api/v1/metrics/summary') return jsonResponse(mixedSummary);
       if (url === '/api/v1/nodes') return jsonResponse(mixedNodes);
-      if (url === '/api/v1/gateways') return jsonResponse(mixedGateways);
       if (url.startsWith('/api/v1/alerts/events'))
         return jsonResponse({ items: [] } satisfies AlertEventListResponse);
       if (url.startsWith('/api/v1/alerts/mutes'))
@@ -1527,15 +1505,14 @@ describe('OverviewPage (S03)', () => {
 
     renderOverview();
 
-    const fleetHealth = await screen.findByRole('region', { name: 'Fleet Distribution' });
+    const activeNodesCard = (await screen.findByText('Active Nodes')).closest('a') as HTMLElement;
     expect(
-      within(fleetHealth).getByRole('img', {
+      await within(activeNodesCard).findByRole('img', {
         name: /^4 Nodes: In Sync 1, Unreachable 1, Pending Poll 1, Disabled 1$/,
       }),
     ).toBeInTheDocument();
-    expect(within(fleetHealth).queryByText('Degraded')).not.toBeInTheDocument();
-    expect(within(fleetHealth).getByRole('link', { name: /External Gateways/i })).toBeInTheDocument();
-    expect(within(fleetHealth).getByText('2 separate')).toBeInTheDocument();
+    expect(within(activeNodesCard).queryByText('Degraded')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Fleet Distribution' })).not.toBeInTheDocument();
   });
 
   it('caps onlineNodePct at 99% with warn tone when 199/200 enabled nodes are online', () => {
@@ -1593,119 +1570,5 @@ describe('OverviewPage (S03)', () => {
     expect(badge).toBeInTheDocument();
     expect(badge.closest('.waygate-pill')?.className).toContain('text-warn');
     expect(within(activeNodesCard).queryByText('100% online')).not.toBeInTheDocument();
-  });
-
-  it('keeps neutral border and muted subtitle on empty FleetHealthCard even with unmuted alerts', () => {
-    render(
-      <I18nProvider initialLang="en">
-        <TestMemoryRouter>
-          <FleetHealthCard
-            aggregates={{
-              totalNodes: 0,
-              enabledCount: 0,
-              disabledCount: 0,
-              onlineCount: 0,
-              degradedCount: 0,
-              unreachableCount: 0,
-              pendingCount: 0,
-              needsAttentionCount: 0,
-              reportingNodesCount: 0,
-              totalRxBps: 0,
-              totalTxBps: 0,
-              totalThroughput: { value: '0.0', unit: 'Mbps', formatted: '0.0 Mbps', numericMbps: 0 },
-              attentionNodeNames: [],
-            }}
-            gatewaysCount={0}
-            unmutedFiringAlerts={2}
-          />
-        </TestMemoryRouter>
-      </I18nProvider>,
-    );
-
-    const card = screen.getByRole('region', { name: 'Fleet Distribution' });
-    expect(card.className).toContain('border-line-hairline');
-    expect(card.className).not.toContain('border-crit');
-    expect(within(card).getByText('No nodes registered yet')).toBeInTheDocument();
-  });
-
-  it('renders IPHealthCard showcase with reachability ratio, failing node link, and active rotation link without Run IP Checks button', async () => {
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = String(input);
-      if (url === '/api/v1/metrics/summary') return jsonResponse(SAMPLE_SUMMARY);
-      if (url === '/api/v1/nodes') return jsonResponse(SAMPLE_NODES);
-      if (url === '/api/v1/gateways') return jsonResponse(SAMPLE_GATEWAYS);
-      if (url.startsWith('/api/v1/alerts/events')) return jsonResponse({ items: [] });
-      if (url === '/api/v1/alerts/mutes') return jsonResponse({ items: [] });
-      if (url === '/api/v1/subscriptions') return jsonResponse({ items: [] });
-      if (url.startsWith('/api/v1/audit')) return jsonResponse({ items: [] });
-      if (url.startsWith('/api/v1/metrics/timeseries')) return jsonResponse(SAMPLE_TIMESERIES);
-      if (url.startsWith('/api/v1/ip/checks')) {
-        return jsonResponse({
-          items: [
-            {
-              id: 701,
-              node_id: 1,
-              node_name: 'edge-eu-01',
-              family: 'ipv4',
-              ip: '192.0.2.10',
-              port: 443,
-              ok: true,
-              rtt_ms: 12,
-              detail: 'ok',
-              checked_at: '2026-12-01T17:50:00Z',
-            },
-            {
-              id: 703,
-              node_id: 3,
-              node_name: 'exit-us-03',
-              family: 'ipv4',
-              ip: '203.0.113.77',
-              port: 443,
-              ok: false,
-              rtt_ms: 0,
-              detail: 'timeout',
-              checked_at: '2026-12-01T17:51:00Z',
-            },
-          ],
-        });
-      }
-      if (url.startsWith('/api/v1/ip/rotations')) {
-        return jsonResponse({
-          items: [
-            {
-              id: 801,
-              node_id: 3,
-              node_name: 'exit-us-03',
-              provider_id: null,
-              state: 'verifying',
-              old_ipv4: '203.0.113.77',
-              new_ipv4: '203.0.113.88',
-              old_ipv6: '',
-              new_ipv6: '',
-              error: '',
-              plan: null,
-              rollback: null,
-              created_at: '2026-12-01T17:35:00Z',
-              updated_at: '2026-12-01T17:52:00Z',
-            },
-          ],
-        });
-      }
-      return jsonResponse({}, 404);
-    });
-
-    renderOverview();
-
-    const ipCard = await screen.findByRole('region', { name: 'IP Health & Active Rotations' });
-    expect(within(ipCard).getByText('1/2 OK (50%)')).toBeInTheDocument();
-    expect(within(ipCard).getByRole('link', { name: /exit-us-03\s*ipv4/i })).toHaveAttribute(
-      'href',
-      '/nodes/3?tab=ip',
-    );
-    expect(within(ipCard).getByRole('link', { name: /#801 · exit-us-03/i })).toHaveAttribute(
-      'href',
-      '/nodes/3?tab=ip&rotation=801',
-    );
-    expect(screen.queryByRole('button', { name: /Run IP Checks/i })).not.toBeInTheDocument();
   });
 });

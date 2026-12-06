@@ -83,7 +83,7 @@ export const overviewEn = {
   fleetNodeSingular: 'node',
   fleetNodePlural: 'nodes',
   fleetAllClear: 'All monitored services operating normally',
-  fleetAttentionSummary: '{{nodes}} node attention · {{alerts}} firing alerts',
+  fleetAttentionSummary: '{{nodes}} node attention · {{alerts}} firing',
   fleetAttentionNodesOnly: '{{count}} node(s) require attention',
   fleetAttentionAlertsOnly: '{{count}} firing alert(s) require triage',
   liveFleetTitle: 'Live Fleet Health',

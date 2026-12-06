@@ -121,7 +121,7 @@ function AppShellLayout({
         onReconnectSSE={effectiveReconnect}
       />
 
-      <div className="flex flex-1 flex-col md:pl-[88px]">
+      <div className="flex flex-1 flex-col md:pl-[5.5rem]">
         <main
           id="main-content"
           tabIndex={-1}

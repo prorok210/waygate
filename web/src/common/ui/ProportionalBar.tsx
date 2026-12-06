@@ -41,7 +41,9 @@ export function ProportionalBar({
               {icon}
             </span>
           ) : null}
-          <span className="truncate">{label}</span>
+          <span title={label} className="truncate">
+            {label}
+          </span>
         </span>
         <span className="type-mono-sm shrink-0 text-fg-secondary">
           {countLabel ?? `${Math.round(clamped)}%`}

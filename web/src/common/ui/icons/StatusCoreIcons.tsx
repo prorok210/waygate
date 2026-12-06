@@ -1,14 +1,4 @@
-import {
-  Ban,
-  CircleCheck,
-  CirclePause,
-  CircleX,
-  GitFork,
-  Hexagon,
-  Info,
-  Sparkle,
-  TriangleAlert,
-} from 'lucide-react';
+import { Ban, CircleCheck, CirclePause, CircleX, GitFork, Hexagon, Info, TriangleAlert } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { getIconA11yProps } from './types';
 import type { IconProps } from './types';
@@ -45,12 +35,17 @@ export function StatusMuted(props: IconProps) {
   return renderStatusIcon(CirclePause, props);
 }
 
+/** Official XTLS Xray-core C4 pinwheel mark (XTLS/Xray-docs-next logo-dark.svg). */
 export function CoreXray({ size = 16, title, fill = 'currentColor', stroke = 'none', ...rest }: IconProps) {
   const a11y = getIconA11yProps({ ...rest, title });
   return (
-    <Sparkle size={size} fill={fill} stroke={stroke} {...a11y} {...rest}>
+    <svg width={size} height={size} viewBox="0 0 1000 1000" fill={fill} stroke={stroke} {...a11y} {...rest}>
       {title ? <title>{title}</title> : null}
-    </Sparkle>
+      <polygon points="530,530 900,530 650,650 530,1000" />
+      <polygon points="470,530 470,900 350,650 0,530" />
+      <polygon points="530,470 530,100 650,350 1000,470" />
+      <polygon points="470,470 100,470 350,350 470,0" />
+    </svg>
   );
 }
 

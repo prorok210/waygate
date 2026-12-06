@@ -50,7 +50,7 @@ export const usersEn = {
     notFoundTitle: 'User #{{id}} not found',
     notFoundDesc: 'This user account may have been deleted.',
     loadErrorTitle: 'Unable to load user',
-    loadErrorDesc: 'An error occurred while loading the user profile.',
+    loadErrorDesc: 'Could not reach the server to load this user profile. Check the connection and retry.',
     editProfile: 'Edit Profile',
     disableUser: 'Disable User',
     enableUser: 'Enable User',

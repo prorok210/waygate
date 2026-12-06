@@ -245,7 +245,7 @@ export function ChainProbeTable({
         rows={rows}
         getRowKey={(row) => row.id}
         labels={tableLabels}
-        variant="pill-list"
+        variant="dense"
         toolbar={toolbar}
         renderMobileCard={renderMobileCard}
         emptyState={

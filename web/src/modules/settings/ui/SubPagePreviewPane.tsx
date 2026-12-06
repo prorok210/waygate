@@ -63,7 +63,7 @@ export function SubPagePreviewPane({
             srcDoc={preview?.html ?? ''}
             data-viewport={viewport}
             className={cn(
-              'min-h-[560px] flex-1 rounded-md border border-line-hairline bg-canvas transition-[width] duration-150 ease-out',
+              'min-h-[560px] flex-1 rounded-md border border-line-hairline bg-canvas',
               viewport === 'mobile' ? 'mx-auto w-[390px] max-w-full' : 'w-full',
             )}
           />

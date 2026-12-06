@@ -235,7 +235,7 @@ export function UsersPage() {
       />
 
       <DataTable
-        variant="pill-list"
+        variant="dense"
         rows={page.filteredUsers}
         columns={columns}
         getRowKey={(u) => u.id}

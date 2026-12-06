@@ -265,10 +265,10 @@ test.describe('Visual, Responsive, Asset & Accessibility Verification', () => {
       const fontSpecs = [
         '600 24px "Space Grotesk"',
         '700 24px "Space Grotesk"',
-        '400 14px "Quicksand"',
-        '500 14px "Quicksand"',
-        '600 14px "Quicksand"',
-        '700 14px "Quicksand"',
+        '400 14px "IBM Plex Sans"',
+        '500 14px "IBM Plex Sans"',
+        '600 14px "IBM Plex Sans"',
+        '700 14px "IBM Plex Sans"',
         '400 13px "JetBrains Mono"',
         '500 12px "JetBrains Mono"',
       ] as const;
@@ -280,10 +280,10 @@ test.describe('Visual, Responsive, Asset & Accessibility Verification', () => {
         return {
           spaceGrotesk600: document.fonts.check('600 24px "Space Grotesk"'),
           spaceGrotesk700: document.fonts.check('700 24px "Space Grotesk"'),
-          quicksand400: document.fonts.check('400 14px "Quicksand"'),
-          quicksand500: document.fonts.check('500 14px "Quicksand"'),
-          quicksand600: document.fonts.check('600 14px "Quicksand"'),
-          quicksand700: document.fonts.check('700 14px "Quicksand"'),
+          ibmPlexSans400: document.fonts.check('400 14px "IBM Plex Sans"'),
+          ibmPlexSans500: document.fonts.check('500 14px "IBM Plex Sans"'),
+          ibmPlexSans600: document.fonts.check('600 14px "IBM Plex Sans"'),
+          ibmPlexSans700: document.fonts.check('700 14px "IBM Plex Sans"'),
           mono400: document.fonts.check('400 13px "JetBrains Mono"'),
           mono500: document.fonts.check('500 12px "JetBrains Mono"'),
         };
@@ -306,19 +306,19 @@ test.describe('Visual, Responsive, Asset & Accessibility Verification', () => {
       const fontUrls = woff2Responses.map((r) => r.url);
       expect(fontUrls.some((u) => /SpaceGrotesk-SemiBold.*\.woff2/i.test(u))).toBe(true);
       expect(fontUrls.some((u) => /SpaceGrotesk-Bold.*\.woff2/i.test(u))).toBe(true);
-      expect(fontUrls.some((u) => /Quicksand-Regular.*\.woff2/i.test(u))).toBe(true);
-      expect(fontUrls.some((u) => /Quicksand-Medium.*\.woff2/i.test(u))).toBe(true);
-      expect(fontUrls.some((u) => /Quicksand-SemiBold.*\.woff2/i.test(u))).toBe(true);
-      expect(fontUrls.some((u) => /Quicksand-Bold.*\.woff2/i.test(u))).toBe(true);
+      expect(fontUrls.some((u) => /IBMPlexSans-Regular.*\.woff2/i.test(u))).toBe(true);
+      expect(fontUrls.some((u) => /IBMPlexSans-Medium.*\.woff2/i.test(u))).toBe(true);
+      expect(fontUrls.some((u) => /IBMPlexSans-SemiBold.*\.woff2/i.test(u))).toBe(true);
+      expect(fontUrls.some((u) => /IBMPlexSans-Bold.*\.woff2/i.test(u))).toBe(true);
       expect(fontUrls.some((u) => /JetBrainsMono-Regular.*\.woff2/i.test(u))).toBe(true);
       expect(fontUrls.some((u) => /JetBrainsMono-Medium.*\.woff2/i.test(u))).toBe(true);
 
       expect(loadedFonts.spaceGrotesk600).toBe(true);
       expect(loadedFonts.spaceGrotesk700).toBe(true);
-      expect(loadedFonts.quicksand400).toBe(true);
-      expect(loadedFonts.quicksand500).toBe(true);
-      expect(loadedFonts.quicksand600).toBe(true);
-      expect(loadedFonts.quicksand700).toBe(true);
+      expect(loadedFonts.ibmPlexSans400).toBe(true);
+      expect(loadedFonts.ibmPlexSans500).toBe(true);
+      expect(loadedFonts.ibmPlexSans600).toBe(true);
+      expect(loadedFonts.ibmPlexSans700).toBe(true);
       expect(loadedFonts.mono400).toBe(true);
       expect(loadedFonts.mono500).toBe(true);
     } finally {

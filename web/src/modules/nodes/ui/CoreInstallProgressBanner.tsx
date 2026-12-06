@@ -103,8 +103,8 @@ export function CoreInstallProgressBanner({ status, onDismiss, className }: Core
           className="h-1.5 w-full overflow-hidden rounded-full bg-input"
         >
           <div
-            className="h-full rounded-full bg-accent-signal transition-[width] duration-300 ease-out"
-            style={{ width: `${clampedPct}%` }}
+            className="h-full origin-left rounded-full bg-accent-signal transition-transform duration-300 ease-out"
+            style={{ transform: `scaleX(${Math.max(0, Math.min(1, clampedPct / 100))})` }}
           />
         </div>
 

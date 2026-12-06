@@ -68,7 +68,7 @@ export function CanvasHopTargetSelect({
                 data-testid={`hop-kind-${index}-${kindOption}`}
                 onClick={() => onKindChange(kindOption)}
                 className={cn(
-                  'h-6 rounded-sm text-[0.6875rem] font-medium transition-colors duration-150',
+                  'min-h-10 rounded-sm text-[0.75rem] font-medium transition-colors duration-150',
                   active ? 'waygate-pill-active text-fg' : 'text-fg-muted hover:text-fg',
                 )}
               >

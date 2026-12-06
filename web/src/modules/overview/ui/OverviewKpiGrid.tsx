@@ -1,5 +1,6 @@
 import { formatBitsPerSec } from '@/common/format';
-import { KPICard } from '@/common/ui';
+import { KPICard, RingGauge, StatusCrit, StatusInfo, StatusMuted, StatusOk, StatusWarn } from '@/common/ui';
+import type { RingGaugeSlice } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { FleetAggregates } from '../model/fleetStatus';
 import type { OverviewTrafficSummary } from '../model/trafficSummary';
@@ -34,10 +35,44 @@ export function OverviewKpiGrid({ aggregates, traffic, subscriptions, alerts }: 
         ? Math.min(99, Math.round((aggregates.onlineCount / aggregates.enabledCount) * 100))
         : 100
       : 0;
-  const reportingNodePct =
-    aggregates.enabledCount > 0
-      ? Math.round((aggregates.reportingNodesCount / aggregates.enabledCount) * 100)
-      : 0;
+
+  const healthSlices: RingGaugeSlice[] = [
+    {
+      id: 'in_sync',
+      label: t('overview.fleetInSync'),
+      value: aggregates.onlineCount,
+      color: 'ok' as const,
+      icon: <StatusOk size={12} />,
+    },
+    {
+      id: 'degraded',
+      label: t('overview.fleetDegraded'),
+      value: aggregates.degradedCount,
+      color: 'warn' as const,
+      icon: <StatusWarn size={12} />,
+    },
+    {
+      id: 'unreachable',
+      label: t('overview.fleetUnreachable'),
+      value: aggregates.unreachableCount,
+      color: 'crit' as const,
+      icon: <StatusCrit size={12} />,
+    },
+    {
+      id: 'pending',
+      label: t('overview.fleetPending'),
+      value: aggregates.pendingCount,
+      color: 'info' as const,
+      icon: <StatusInfo size={12} />,
+    },
+    {
+      id: 'disabled',
+      label: t('overview.fleetDisabled'),
+      value: aggregates.disabledCount,
+      color: 'muted' as const,
+      icon: <StatusMuted size={12} />,
+    },
+  ].filter((slice) => slice.value > 0);
 
   const nodesDelta =
     aggregates.enabledCount === 0
@@ -67,10 +102,9 @@ export function OverviewKpiGrid({ aggregates, traffic, subscriptions, alerts }: 
   return (
     <div
       data-testid="overview-kpi-grid"
-      className="col-span-1 grid grid-cols-1 gap-4 sm:grid-cols-2 md:col-span-8 lg:grid-cols-6 xl:col-span-12 xl:grid-cols-5"
+      className="col-span-1 grid grid-cols-[repeat(auto-fit,minmax(min(100%,13.25rem),1fr))] gap-4 md:col-span-8 xl:col-span-12"
     >
       <KPICard
-        className="lg:col-span-3 xl:col-span-1"
         title={t('overview.kpiActiveNodes')}
         valueInteger={aggregates.onlineCount}
         valueSuffix={`/ ${aggregates.enabledCount}`}
@@ -78,37 +112,30 @@ export function OverviewKpiGrid({ aggregates, traffic, subscriptions, alerts }: 
           aggregates.needsAttentionCount > 0
             ? { tone: 'crit', live: false }
             : aggregates.onlineCount > 0
-              ? { tone: 'ok', live: true }
+              ? { tone: 'ok', live: false }
               : { tone: 'muted', live: false }
         }
-        meter={
-          aggregates.enabledCount > 0
-            ? {
-                percent: onlineNodePct,
-                tone: aggregates.needsAttentionCount > 0 ? 'warn' : 'ok',
-                live: aggregates.onlineCount > 0,
-              }
-            : undefined
-        }
         delta={nodesDelta}
+        footerExtra={
+          aggregates.totalNodes > 0 ? (
+            <RingGauge
+              compact
+              interactive={false}
+              centerValue={aggregates.totalNodes}
+              centerLabel={t('overview.fleetNodesLabel')}
+              slices={healthSlices}
+              size={58}
+              strokeWidth={7}
+            />
+          ) : undefined
+        }
         to="/nodes"
       />
 
       <KPICard
-        className="lg:col-span-3 xl:col-span-1"
         title={t('overview.kpiThroughput')}
         valueInteger={aggregates.totalThroughput.value}
         valueSuffix={aggregates.totalThroughput.unit}
-        dot={{ tone: 'info', live: aggregates.reportingNodesCount > 0 }}
-        meter={
-          aggregates.enabledCount > 0
-            ? {
-                percent: reportingNodePct,
-                tone: 'info',
-                live: aggregates.reportingNodesCount > 0,
-              }
-            : undefined
-        }
         breakdownRows={[
           {
             label: t('overview.kpiRxLive'),
@@ -127,11 +154,9 @@ export function OverviewKpiGrid({ aggregates, traffic, subscriptions, alerts }: 
       />
 
       <KPICard
-        className="lg:col-span-2 xl:col-span-1"
         title={t('overview.kpiTotalTraffic')}
         valueInteger={traffic.usedValue}
         valueSuffix={traffic.usedUnit}
-        dot={{ tone: 'ok', live: traffic.totalCount > 0 }}
         breakdownRows={[
           {
             label: t('overview.kpiActiveTraffic'),
@@ -146,17 +171,15 @@ export function OverviewKpiGrid({ aggregates, traffic, subscriptions, alerts }: 
       />
 
       <KPICard
-        className="lg:col-span-2 xl:col-span-1"
         title={t('overview.kpiSubscriptions')}
         valueInteger={subscriptions.active}
         valueSuffix={`/ ${subscriptions.total}`}
-        dot={{ tone: 'purple', live: subscriptions.active > 0 }}
         meter={
           subscriptions.total > 0
             ? {
                 percent: activeSubPct,
-                tone: 'purple',
-                live: subscriptions.active > 0,
+                tone: 'accent',
+                live: false,
               }
             : undefined
         }
@@ -186,7 +209,6 @@ export function OverviewKpiGrid({ aggregates, traffic, subscriptions, alerts }: 
       />
 
       <KPICard
-        className="sm:col-span-2 lg:col-span-2 xl:col-span-1"
         title={t('overview.kpiAlertsAttention')}
         valueInteger={alerts.unmutedFiringCount}
         valueSuffix={t('overview.kpiFiringSuffix')}
@@ -194,8 +216,8 @@ export function OverviewKpiGrid({ aggregates, traffic, subscriptions, alerts }: 
           alerts.critical > 0 || aggregates.needsAttentionCount > 0
             ? { tone: 'crit', live: false }
             : alerts.warning > 0 || alerts.unmutedFiringCount > 0
-              ? { tone: 'warn', live: true }
-              : { tone: 'ok', live: true }
+              ? { tone: 'warn', live: false }
+              : { tone: 'ok', live: false }
         }
         delta={alertsDelta}
         breakdownRows={[

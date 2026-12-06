@@ -151,7 +151,7 @@ function CommandPaletteBody({
 
   return (
     <div className="flex flex-col">
-      <div className="flex items-center gap-2 border-b border-line-hairline bg-input px-4 py-3">
+      <div className="flex items-center gap-2 border-b border-line-hairline bg-input px-4 py-3 transition-[border-color,box-shadow] duration-150 focus-within:border-focus-ring focus-within:ring-2 focus-within:ring-focus-ring/40">
         <Search size={16} className="shrink-0 text-fg-secondary" />
         <input
           autoFocus
@@ -169,7 +169,7 @@ function CommandPaletteBody({
           onKeyDown={handleKeyDown}
           placeholder={t('nav.commandPalettePlaceholder')}
           spellCheck={false}
-          className="min-w-0 flex-1 bg-transparent text-[0.9375rem] text-fg placeholder:text-fg-muted focus-visible:outline-none"
+          className="min-w-0 flex-1 rounded-sm bg-transparent text-[0.9375rem] text-fg placeholder:text-fg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
         />
         <CloseButton aria-label={t('nav.commandPaletteClose')} onClick={() => onOpenChange(false)} />
       </div>
@@ -187,7 +187,7 @@ function CommandPaletteBody({
             className="mb-2.5 flex items-center gap-2 rounded-md border border-line-hairline bg-input px-3 py-2 text-[0.75rem] text-fg-secondary"
           >
             <span
-              className="size-2 shrink-0 animate-pulse rounded-full bg-accent-signal"
+              className="animate-spin-fast inline-block size-3 shrink-0 rounded-full border-2 border-accent-signal border-t-transparent"
               aria-hidden="true"
             />
             <span>{t('nav.commandPaletteLoading')}</span>

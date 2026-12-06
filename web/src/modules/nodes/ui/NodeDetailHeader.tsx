@@ -9,7 +9,6 @@ import {
   StatusBadge,
   StatusMuted,
 } from '@/common/ui';
-import type { LiveDotTone } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { isCoreInstallActive } from '../model/coreInstall';
 import {
@@ -88,16 +87,6 @@ export function NodeDetailHeader({
     online: t('nodes.agentStatus.online'),
   };
 
-  const agentDotTone: LiveDotTone =
-    agent.status === 'online'
-      ? 'ok'
-      : agent.status === 'pending'
-        ? 'info'
-        : agent.status === 'offline'
-          ? 'crit'
-          : 'muted';
-  const agentDotLive = agent.status === 'online' || agent.status === 'pending';
-
   const mtlsLabel =
     mtlsSpec.status === 'valid'
       ? mtlsSpec.daysLeft !== undefined
@@ -151,11 +140,8 @@ export function NodeDetailHeader({
             data-testid="node-agent-status"
             className="flex min-w-0 flex-col gap-2 border-b border-line-divider px-4 py-3.5 sm:border-r lg:border-b-0"
           >
-            <span className="type-meta text-[0.6875rem] font-semibold tracking-wider text-fg-muted uppercase">
-              {t('nodes.header.agentColumn')}
-            </span>
+            <span className="type-meta font-semibold text-fg-secondary">{t('nodes.header.agentColumn')}</span>
             <div className="flex flex-wrap items-center gap-2">
-              <LiveDot tone={agentDotTone} live={agentDotLive} size="sm" />
               <StatusBadge tone={agent.tone} label={agentLabelMap[agent.status]} size="sm" />
               {node.agent_version ? (
                 <span translate="no" className="type-mono-sm text-fg-secondary">
@@ -174,9 +160,7 @@ export function NodeDetailHeader({
             data-testid="node-core-status"
             className="flex min-w-0 flex-col gap-2 border-b border-line-divider px-4 py-3.5 lg:border-r lg:border-b-0"
           >
-            <span className="type-meta text-[0.6875rem] font-semibold tracking-wider text-fg-muted uppercase">
-              {t('nodes.header.coreColumn')}
-            </span>
+            <span className="type-meta font-semibold text-fg-secondary">{t('nodes.header.coreColumn')}</span>
             <div className="flex flex-wrap items-center gap-1.5">
               {coreIcon}
               <span
@@ -208,7 +192,7 @@ export function NodeDetailHeader({
             data-testid="node-header-endpoints"
             className="flex min-w-0 flex-col gap-1.5 border-b border-line-divider px-4 py-3.5 sm:border-r sm:border-b-0"
           >
-            <span className="type-meta text-[0.6875rem] font-semibold tracking-wider text-fg-muted uppercase">
+            <span className="type-meta font-semibold text-fg-secondary">
               {t('nodes.header.endpointsColumn')}
             </span>
             <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1">
@@ -298,7 +282,7 @@ export function NodeDetailHeader({
 
           {/* 4. Transport / Mode */}
           <div className="flex min-w-0 flex-col gap-2 px-4 py-3.5">
-            <span className="type-meta text-[0.6875rem] font-semibold tracking-wider text-fg-muted uppercase">
+            <span className="type-meta font-semibold text-fg-secondary">
               {t('nodes.header.transportColumn')}
             </span>
             <NodeTransportBadges node={node} />
@@ -319,9 +303,7 @@ export function NodeDetailHeader({
               {t('nodes.header.installRunningNotice', { pct: activeInstallPct })}
             </span>
           </span>
-          <span className="type-meta font-semibold text-accent-signal">
-            {t('nodes.header.viewProgress')} →
-          </span>
+          <span className="type-meta font-semibold text-accent-signal">{t('nodes.header.viewProgress')}</span>
         </button>
       ) : null}
 

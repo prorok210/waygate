@@ -78,18 +78,18 @@ export function RecentAuditCard({
                   data-testid={`audit-activity-row-${entry.id}`}
                   className="flex flex-col gap-1.5 rounded-md border border-line-divider bg-elevated px-3 py-2"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <StatusBadge tone={tone} label={entry.action} size="sm" />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <StatusBadge tone={tone} label={entry.action} size="sm" className="max-w-full" />
                     <span className="type-mono-sm shrink-0 text-fg-muted">
                       {formatRelativeTime(entry.created_at)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2 text-[0.75rem]">
-                    <span translate="no" className="type-mono-sm truncate text-fg">
+                    <span translate="no" title={entry.actor} className="type-mono-sm truncate text-fg">
                       {entry.actor}
                     </span>
                     {target ? (
-                      <span translate="no" className="type-mono-sm truncate text-fg-secondary">
+                      <span translate="no" title={target} className="type-mono-sm truncate text-fg-secondary">
                         {target}
                       </span>
                     ) : null}

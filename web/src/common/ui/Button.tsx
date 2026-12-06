@@ -75,9 +75,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
             : undefined
         }
         className={cn(
-          'waygate-touch-target inline-flex shrink-0 items-center justify-center rounded-full whitespace-nowrap select-none',
+          'waygate-touch-target inline-flex shrink-0 items-center justify-center rounded-md whitespace-nowrap select-none',
           'transition-[transform,opacity,background-color,border-color,box-shadow] duration-150 ease-out',
-          'disabled:cursor-not-allowed disabled:opacity-45',
+          'active:scale-[0.98] active:brightness-95 disabled:cursor-not-allowed disabled:opacity-45 disabled:active:scale-100 disabled:active:brightness-100',
           VARIANT_CLASSES[variant],
           isIconOnly ? ICON_ONLY_SIZE_CLASSES[size] : SIZE_CLASSES[size],
           className,
@@ -126,11 +126,11 @@ export const CloseButton = forwardRef<HTMLButtonElement, CloseButtonProps>(
             : undefined
         }
         className={cn(
-          'waygate-touch-target grid size-8 shrink-0 place-items-center rounded-full p-0',
+          'waygate-touch-target grid size-8 shrink-0 place-items-center rounded-md p-0',
           'border border-line-rim bg-elevated text-fg',
           'hover:border-focus-ring hover:bg-elevated-hover',
-          'transition-[background-color,border-color] duration-150 ease-out',
-          'disabled:cursor-not-allowed disabled:opacity-45',
+          'transition-[transform,background-color,border-color] duration-150 ease-out',
+          'active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-45 disabled:active:scale-100',
           className,
         )}
         {...rest}

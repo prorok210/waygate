@@ -62,7 +62,7 @@ function ToastDedupProbe() {
 }
 
 describe('Icons & UI Primitives', () => {
-  it('renders CoreHaproxy without any L4 text and CoreXray as solid-fill C4 pinwheel', () => {
+  it('renders CoreHaproxy without any L4 text and CoreXray as official solid-fill C4 pinwheel', () => {
     render(
       <div>
         <CoreHaproxy data-testid="haproxy-icon" />
@@ -73,12 +73,15 @@ describe('Icons & UI Primitives', () => {
     const haproxy = screen.getByTestId('haproxy-icon');
     expect(haproxy.textContent).toBe('');
     expect(haproxy.querySelectorAll('text')).toHaveLength(0);
-    expect(haproxy.getAttribute('class')).toContain('lucide');
+    expect(haproxy.getAttribute('class')).toContain('lucide-git-fork');
 
     const xray = screen.getByTestId('xray-icon');
+    expect(xray.textContent).toBe('');
+    expect(xray.querySelectorAll('text')).toHaveLength(0);
     expect(xray.getAttribute('fill')).toBe('currentColor');
     expect(xray.getAttribute('stroke')).toBe('none');
-    expect(xray.getAttribute('class')).toContain('lucide');
+    expect(xray.getAttribute('viewBox')).toBe('0 0 1000 1000');
+    expect(xray.querySelectorAll('polygon')).toHaveLength(4);
   });
 
   it('renders Lucide icons with semantic classes, Chevron directions, and aria-hidden defaults', () => {

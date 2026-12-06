@@ -51,12 +51,13 @@ export function TwoLineEntityCell({
     <Link
       {...parseRouterTarget(to)}
       translate="no"
+      title={title}
       className="type-table truncate text-fg hover:text-accent-signal hover:underline"
     >
       {title}
     </Link>
   ) : (
-    <span translate="no" className="type-table truncate text-fg">
+    <span translate="no" title={title} className="type-table truncate text-fg">
       {title}
     </span>
   );
@@ -79,7 +80,7 @@ export function TwoLineEntityCell({
               {icon}
             </span>
           ) : null}
-          <span translate="no" className="type-mono-sm truncate text-fg-secondary">
+          <span translate="no" title={subtitle} className="type-mono-sm truncate text-fg-secondary">
             {subtitle}
           </span>
         </div>

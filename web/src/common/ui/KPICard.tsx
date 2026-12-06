@@ -36,6 +36,7 @@ export interface KPICardProps {
   breakdownRows?: KPIBreakdownRow[];
   footerExtra?: ReactNode;
   inChart?: boolean;
+  inChartLabel?: string;
   onSelectChart?: () => void;
   to?: string;
   onClick?: () => void;
@@ -70,6 +71,7 @@ export function KPICard({
   breakdownRows = [],
   footerExtra,
   inChart = false,
+  inChartLabel = 'IN CHART',
   onSelectChart,
   to,
   onClick,
@@ -88,6 +90,7 @@ export function KPICard({
         <span className="inline-flex min-w-0 items-center gap-2">
           {dot ? <LiveDot tone={dot.tone} live={dot.live} size="sm" /> : null}
           <span
+            title={title}
             className={cn(
               'truncate text-[0.8125rem] font-medium',
               inChart ? 'text-fg-on-kpi' : 'text-fg-secondary',
@@ -99,18 +102,18 @@ export function KPICard({
         {inChart ? (
           <Pill
             size="md"
-            className="border-white/25 bg-badge-inchart text-[0.6875rem] font-semibold tracking-[0.04em] text-btn-primary-text uppercase"
+            className="border-white/25 bg-badge-inchart text-[0.75rem] font-semibold text-btn-primary-text"
           >
-            IN CHART
+            {inChartLabel}
           </Pill>
         ) : null}
       </div>
 
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-baseline gap-2">
-          <span className="type-kpi num text-fg">{valueInteger}</span>
+      <div className="flex min-w-0 flex-col gap-2">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-2">
+          <span className="type-kpi num min-w-0 break-words text-fg">{valueInteger}</span>
           {valueSuffix ? (
-            <span className={cn('type-kpi-unit', inChart ? 'text-fg-on-kpi' : 'text-fg-muted')}>
+            <span className={cn('type-kpi-unit shrink-0', inChart ? 'text-fg-on-kpi' : 'text-fg-muted')}>
               {valueSuffix}
             </span>
           ) : null}
@@ -139,10 +142,15 @@ export function KPICard({
         >
           {breakdownRows.map((row) => (
             <div key={row.label} className="flex items-center justify-between gap-2 text-[0.75rem]">
-              <span className={inChart ? 'text-fg-on-kpi/85' : 'text-fg-secondary'}>{row.label}</span>
+              <span
+                title={row.label}
+                className={cn('min-w-0 truncate', inChart ? 'text-fg-on-kpi/85' : 'text-fg-secondary')}
+              >
+                {row.label}
+              </span>
               <span
                 className={cn(
-                  'type-mono-sm',
+                  'type-mono-sm shrink-0 whitespace-nowrap',
                   inChart && (!row.tone || row.tone === 'default')
                     ? 'text-btn-primary-text'
                     : ROW_TONE_CLASSES[row.tone ?? 'default'],

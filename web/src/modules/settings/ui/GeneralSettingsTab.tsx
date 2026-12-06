@@ -192,9 +192,9 @@ export function GeneralSettingsTab({ onDirtyChange }: GeneralSettingsTabProps) {
               <Link
                 to="/subscriptions"
                 search={{ tab: 'mirrors' }}
-                className="type-meta shrink-0 font-medium text-accent-signal hover:underline"
+                className="waygate-touch-target type-meta inline-flex min-h-6 shrink-0 items-center font-medium text-accent-signal hover:underline"
               >
-                {t('mirrors.manageMirrorsLink')} →
+                {t('mirrors.manageMirrorsLink')}
               </Link>
             </div>
           </div>
