@@ -251,23 +251,31 @@ func (m *MirrorManager) buildACMEIssueRequest(ctx context.Context, node store.No
 		if err != nil {
 			return acme.IssueRequest{}, err
 		}
+		sniMux := buildNodeSNIMuxTarget(node)
+		haPort := m.effectiveHAProxyMirrorPort()
 		req.Mode = acme.ModeTLSALPN01
 		req.InstallALPNChallenge = func(callCtx context.Context, domain, certPEM, keyPEM string, ttlSec int) error {
 			_, cerr := mirrorCli.SetMirrorACMEChallenge(callCtx, &proto.MirrorACMEChallengeRequest{
-				Domain:     domain,
-				Action:     proto.ACMEChallengeActionSet,
-				ListenPort: mir.ListenPort,
-				CertPEM:    certPEM,
-				KeyPEM:     keyPEM,
-				TTLSec:     ttlSec,
+				Domain:            domain,
+				Action:            proto.ACMEChallengeActionSet,
+				ListenMode:        mir.ListenMode,
+				ListenPort:        mir.ListenPort,
+				CertPEM:           certPEM,
+				KeyPEM:            keyPEM,
+				TTLSec:            ttlSec,
+				SNIMux:            sniMux,
+				HAProxyMirrorPort: haPort,
 			})
 			return cerr
 		}
 		req.ClearALPNChallenge = func(callCtx context.Context, domain string) error {
 			_, cerr := mirrorCli.SetMirrorACMEChallenge(callCtx, &proto.MirrorACMEChallengeRequest{
-				Domain:     domain,
-				Action:     proto.ACMEChallengeActionClear,
-				ListenPort: mir.ListenPort,
+				Domain:            domain,
+				Action:            proto.ACMEChallengeActionClear,
+				ListenMode:        mir.ListenMode,
+				ListenPort:        mir.ListenPort,
+				SNIMux:            sniMux,
+				HAProxyMirrorPort: haPort,
 			})
 			return cerr
 		}

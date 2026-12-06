@@ -224,6 +224,24 @@ export const scenarios: Scenario[] = [
       await page.getByTestId('mirror-auto-dns-checkbox').waitFor({ state: 'visible' });
     },
   },
+  {
+    name: 'mirrors-stage3-sni-mux-preflight',
+    path: '/subscriptions?tab=mirrors',
+    viewports: ['desktop'],
+    steps: async (page) => {
+      const addBtn = page.getByTestId('add-mirror-button');
+      await addBtn.waitFor({ state: 'visible' });
+      await addBtn.click();
+      await page.locator('#mirror-domain').waitFor({ state: 'visible' });
+      await page.locator('#mirror-domain').fill('sni-mux.example.com');
+      await page.locator('#mirror-listen-mode').click();
+      await page.getByRole('option', { name: /Agent SNI Mux/i }).click();
+      await page.getByTestId('mirror-preflight-button').click();
+      const dropIn = page.getByTestId('mirror-preflight-cap-dropin');
+      await dropIn.waitFor({ state: 'visible' });
+      await dropIn.scrollIntoViewIfNeeded();
+    },
+  },
   { name: 'node-detail-reverse', path: '/nodes/4', viewports: ['desktop'] },
   {
     name: 'subscriptions-delivery-mirrors',

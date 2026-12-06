@@ -479,7 +479,11 @@ func (s *ClusterSyncer) prepareAndRenderCandidate(
 		return nil, err
 	}
 
-	rendered, legacyHash, err := renderCandidateWireConfig(drv, state, candidateNode, nodeContexts, graph, reg)
+	haproxyMirrors, err := loadHAProxyMirrorsFromStore(ctx, s.store, s.effectiveHAProxyMirrorPort())
+	if err != nil {
+		return nil, fmt.Errorf("sync: list mirrors for candidate render: %w", err)
+	}
+	rendered, legacyHash, err := renderCandidateWireConfig(drv, state, candidateNode, nodeContexts, graph, haproxyMirrors, reg)
 	if err != nil {
 		return nil, err
 	}
@@ -498,10 +502,11 @@ func (s *ClusterSyncer) prepareAndRenderCandidate(
 		coreConfigRaw: coreJSONOut,
 		templatePlain: templatePlain,
 		loaded: &loadedCluster{
-			state:        state,
-			storeNodes:   mergedNodes,
-			nodeContexts: nodeContexts,
-			graph:        graph,
+			state:          state,
+			storeNodes:     mergedNodes,
+			nodeContexts:   nodeContexts,
+			graph:          graph,
+			haproxyMirrors: haproxyMirrors,
 		},
 		rendered:   rendered,
 		legacyHash: legacyHash,
@@ -713,14 +718,16 @@ func renderCandidateWireConfig(
 	candidateNode store.Node,
 	nodeContexts map[int64]core.NodeContext,
 	graph *core.ChainGraph,
+	haproxyMirrors map[int64]core.HAProxyMirrorConfig,
 	reg *core.Registry,
 ) (core.RenderedConfig, string, error) {
 	rendered, err := drv.Render(core.RenderContext{
-		State:    state,
-		NodeName: candidateNode.Name,
-		Nodes:    nodeContexts,
-		Graph:    graph,
-		Registry: reg,
+		State:                  state,
+		NodeName:               candidateNode.Name,
+		Nodes:                  nodeContexts,
+		Graph:                  graph,
+		HAProxyMirrorsByNodeID: haproxyMirrors,
+		Registry:               reg,
 	})
 	if err != nil {
 		return core.RenderedConfig{}, "", fmt.Errorf("%w: %w", ErrConfigValidation, err)

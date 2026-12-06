@@ -65,7 +65,11 @@ func (f *fakeMirrorAgentClient) Health(ctx context.Context) (*proto.HealthRespon
 func (f *fakeMirrorAgentClient) SyncMirrors(_ context.Context, req *proto.SyncMirrorsRequest) (*proto.SyncMirrorsResponse, error) {
 	f.syncMu.Lock()
 	defer f.syncMu.Unlock()
-	cp := proto.SyncMirrorsRequest{Mirrors: append([]proto.MirrorSyncItem(nil), req.Mirrors...)}
+	cp := proto.SyncMirrorsRequest{
+		Mirrors:           append([]proto.MirrorSyncItem(nil), req.Mirrors...),
+		SNIMux:            req.SNIMux,
+		HAProxyMirrorPort: req.HAProxyMirrorPort,
+	}
 	f.syncCalls = append(f.syncCalls, cp)
 	if f.syncErr != nil {
 		return nil, f.syncErr

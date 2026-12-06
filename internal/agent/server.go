@@ -451,7 +451,7 @@ func (s *Server) handleSyncMirrors(w http.ResponseWriter, r *http.Request) {
 		writeDecodeError(w, err)
 		return
 	}
-	statuses, err := s.mirrorServer.Apply(r.Context(), req.Mirrors)
+	statuses, err := s.mirrorServer.ApplyWithConfig(r.Context(), req)
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrMirrorValidation):

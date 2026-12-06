@@ -102,18 +102,19 @@ type CoreDefaults struct {
 
 // SyncerConfig configures ClusterSyncer.
 type SyncerConfig struct {
-	Store           *store.Store
-	Box             *crypto.Box
-	ClientFactory   AgentClientFactory
-	Registry        *core.Registry
-	DefaultProbeURL string
-	AgentTimeout    time.Duration
-	Clock           func() time.Time
-	APIPort         int
-	XHTTPPath       string
-	XHTTPMode       string
-	XPaddingBytes   string
-	Fingerprint     string
+	Store             *store.Store
+	Box               *crypto.Box
+	ClientFactory     AgentClientFactory
+	Registry          *core.Registry
+	DefaultProbeURL   string
+	AgentTimeout      time.Duration
+	Clock             func() time.Time
+	APIPort           int
+	HAProxyMirrorPort int
+	XHTTPPath         string
+	XHTTPMode         string
+	XPaddingBytes     string
+	Fingerprint       string
 	// CoreDefaultsFunc optionally returns live global core defaults (default_fingerprint,
 	// xhttp_path, xhttp_mode, x_padding_bytes) from runtime settings, overriding static fields.
 	CoreDefaultsFunc func() CoreDefaults
@@ -142,22 +143,23 @@ type NodeStatusUpdate struct {
 // ClusterSyncer bridges SQLite persistence, encryption, multi-core config generation,
 // gateway probing, metrics collection, traffic/quota enforcement, and mTLS agent RPCs.
 type ClusterSyncer struct {
-	store            *store.Store
-	box              *crypto.Box
-	clientFactory    AgentClientFactory
-	registry         *core.Registry
-	defaultProbeURL  string
-	agentTimeout     time.Duration
-	now              func() time.Time
-	apiPort          int
-	xhttpPath        string
-	xhttpMode        string
-	xPaddingBytes    string
-	fingerprint      string
-	coreDefaultsFunc func() CoreDefaults
-	resolveIPs       func(ctx context.Context, host string) ([]netip.Addr, error)
-	onNodeStatus     func(ctx context.Context, update NodeStatusUpdate)
-	logger           *slog.Logger
+	store             *store.Store
+	box               *crypto.Box
+	clientFactory     AgentClientFactory
+	registry          *core.Registry
+	defaultProbeURL   string
+	agentTimeout      time.Duration
+	now               func() time.Time
+	apiPort           int
+	haproxyMirrorPort int
+	xhttpPath         string
+	xhttpMode         string
+	xPaddingBytes     string
+	fingerprint       string
+	coreDefaultsFunc  func() CoreDefaults
+	resolveIPs        func(ctx context.Context, host string) ([]netip.Addr, error)
+	onNodeStatus      func(ctx context.Context, update NodeStatusUpdate)
+	logger            *slog.Logger
 
 	beforeStatusReloadHook func(userID int64) // test-only hook for deterministic TOCTOU tests
 	coreDownload           coreDownloadHooks  // test-only hooks for proxy_via_cp download tests
@@ -210,6 +212,7 @@ func NewClusterSyncer(cfg SyncerConfig) (*ClusterSyncer, error) {
 		agentTimeout:         timeout,
 		now:                  clock,
 		apiPort:              cfg.APIPort,
+		haproxyMirrorPort:    cfg.HAProxyMirrorPort,
 		xhttpPath:            cfg.XHTTPPath,
 		xhttpMode:            cfg.XHTTPMode,
 		xPaddingBytes:        cfg.XPaddingBytes,
@@ -379,11 +382,12 @@ func (s *ClusterSyncer) renderClusterNodeConfig(loaded *loadedCluster, node stor
 		reg = core.DefaultRegistry()
 	}
 	rctx := core.RenderContext{
-		State:    loaded.state,
-		NodeName: node.Name,
-		Nodes:    loaded.nodeContexts,
-		Graph:    loaded.graph,
-		Registry: reg,
+		State:                  loaded.state,
+		NodeName:               node.Name,
+		Nodes:                  loaded.nodeContexts,
+		Graph:                  loaded.graph,
+		HAProxyMirrorsByNodeID: loaded.haproxyMirrors,
+		Registry:               reg,
 	}
 	res, err := drv.Render(rctx)
 	if err != nil {
@@ -412,8 +416,15 @@ func (s *ClusterSyncer) renderClusterNodeConfig(loaded *loadedCluster, node stor
 		legacyRaw:       legacyRaw,
 		legacyHash:      legacyHash,
 		chainRoutingSig: chainSig,
-		nodeStructSig:   computeNodeStructuralSig(node, loaded.state, chainSig),
+		nodeStructSig:   computeNodeStructuralSigWithMirrors(node, loaded.state, chainSig, loaded.haproxyMirrors[node.ID]),
 	}, nil
+}
+
+func (s *ClusterSyncer) effectiveHAProxyMirrorPort() int {
+	if s != nil && s.haproxyMirrorPort > 0 {
+		return s.haproxyMirrorPort
+	}
+	return proto.DefaultHAProxyMirrorLoopbackPort
 }
 
 func hashMatchesItem(reportedHash string, item renderedNodeConfig) bool {
@@ -838,7 +849,7 @@ func (s *ClusterSyncer) maybeApplyDriftedConfigOnRestartLocked(ctx context.Conte
 		return false, "", fmt.Errorf("sync: load cluster state before restart on node %q: %w", node.Name, err)
 	}
 	desiredChainSig := xray.ComputeNodeChainRoutingSig(loaded.state, node.Name)
-	desiredStructSig := computeNodeStructuralSig(node, loaded.state, desiredChainSig)
+	desiredStructSig := computeNodeStructuralSigWithMirrors(node, loaded.state, desiredChainSig, loaded.haproxyMirrors[node.ID])
 	if !s.nodeHasStructuralDrift(node, desiredChainSig, desiredStructSig) {
 		return false, "", nil
 	}
@@ -906,7 +917,7 @@ func (s *ClusterSyncer) syncUsersLiveLocked(ctx context.Context) error {
 			continue
 		}
 		nodeChainSig := xray.ComputeNodeChainRoutingSig(loaded.state, node.Name)
-		nodeStructSig := computeNodeStructuralSig(node, loaded.state, nodeChainSig)
+		nodeStructSig := computeNodeStructuralSigWithMirrors(node, loaded.state, nodeChainSig, loaded.haproxyMirrors[node.ID])
 		if s.nodeNeedsFullConfigForRouting(node, nodeChainSig, nodeStructSig) {
 			if _, perr := s.syncNodeFullConfigLocked(ctx, node); perr != nil {
 				errs = append(errs, perr)

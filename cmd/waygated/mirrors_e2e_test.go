@@ -869,3 +869,259 @@ func (p *mirrorE2EPassingProber) Probe(_ context.Context, target ipmgmt.ProbeTar
 		Detail: "e2e probe ok",
 	}
 }
+
+func TestManagedMirrorsStage3AgentSNIMuxAndPreflightE2E(t *testing.T) {
+	rootDir := filepath.Join(t.TempDir(), "wgdata")
+	pkiDir := filepath.Join(rootDir, "pki")
+	require.NoError(t, pki.EnsureDir(pkiDir))
+
+	ca, err := pki.InitCA()
+	require.NoError(t, err)
+	clientCK, err := pki.IssueClientCert(ca)
+	require.NoError(t, err)
+	require.NoError(t, pki.SaveCA(filepath.Join(pkiDir, "ca.crt"), filepath.Join(pkiDir, "ca.key"), ca))
+	require.NoError(t, pki.SaveCertKey(filepath.Join(pkiDir, "waygated.crt"), filepath.Join(pkiDir, "waygated.key"), clientCK))
+
+	var lc net.ListenConfig
+	adminLn, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	subLn, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	tunnelLn, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	var muxExtAddr atomic.Value
+	probeDialFn := func(ctx context.Context, network, _ string) (net.Conn, error) {
+		target, _ := muxExtAddr.Load().(string)
+		if target == "" {
+			return nil, errors.New("mux listener not bound yet")
+		}
+		var d net.Dialer
+		return d.DialContext(ctx, network, target)
+	}
+
+	cfg := config.Default()
+	cfg.DataDir = rootDir
+	cfg.DBPath = filepath.Join(rootDir, "waygate.db")
+	cfg.MasterKeyPath = filepath.Join(rootDir, "master.key")
+	cfg.PKIDir = pkiDir
+	cfg.SecureCookies = "never"
+	cfg.AgentTunnelListen = tunnelLn.Addr().String()
+	cfg.SubBaseURL = "https://primary.example.com"
+
+	app, err := NewApp(&cfg,
+		WithListeners(adminLn, subLn),
+		WithTunnelListener(tunnelLn),
+		WithMirrorHealthTestOptions(true, 150*time.Millisecond, probeDialFn),
+	)
+	require.NoError(t, err)
+	_, err = app.authMgr.CreateAdmin(context.Background(), "admin", "SuperSecret123!")
+	require.NoError(t, err)
+	require.NoError(t, app.Start(context.Background()))
+	t.Cleanup(func() { _ = app.Close(context.Background()) })
+
+	jar, err := cookiejar.New(nil)
+	require.NoError(t, err)
+	hc := &http.Client{Jar: jar, Timeout: 10 * time.Second}
+	baseURL := "http://" + app.AdminAddr()
+
+	loginResp := doAdminJSON(t, hc, "", http.MethodPost, baseURL+"/api/v1/auth/login", map[string]string{
+		"username": "admin",
+		"password": "SuperSecret123!",
+	})
+	defer func() { _ = loginResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, loginResp.StatusCode)
+	var loginPayload server.LoginResponse
+	require.NoError(t, json.NewDecoder(loginResp.Body).Decode(&loginPayload))
+	csrf := loginPayload.CSRFToken
+
+	tokResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/node-join-tokens", map[string]any{
+		"node_name":   "mux-e2e-1",
+		"ttl_minutes": 15,
+	})
+	defer func() { _ = tokResp.Body.Close() }()
+	require.Equal(t, http.StatusCreated, tokResp.StatusCode)
+	var createdTok server.CreateNodeJoinTokenResponse
+	require.NoError(t, json.NewDecoder(tokResp.Body).Decode(&createdTok))
+
+	enrolled, err := tunnel.Enroll(context.Background(), tunnel.EnrollClientConfig{
+		ServerAddr:   "tls://" + app.TunnelAddr(),
+		Token:        createdTok.Token,
+		CASHA256:     createdTok.CASHA256,
+		AgentVersion: "1.0.0-sni-mux-e2e",
+	})
+	require.NoError(t, err)
+
+	// Bridge agent MirrorServer over tunnel with :443 overridden to ephemeral loopback for unprivileged E2E.
+	bridge := &agentMirrorDialBridge{}
+	agentMirrorSrv := agent.NewMirrorServer(agent.MirrorServerConfig{
+		StateDir:     filepath.Join(t.TempDir(), "mirrors"),
+		ListenHost:   "127.0.0.1",
+		DialSubProxy: bridge.dial,
+		ListenFn: func(lctx context.Context, network, address string) (net.Listener, error) {
+			var llc net.ListenConfig
+			ln, lerr := llc.Listen(lctx, network, "127.0.0.1:0")
+			if lerr == nil && strings.HasSuffix(address, ":443") {
+				muxExtAddr.Store(ln.Addr().String())
+			}
+			return ln, lerr
+		},
+	})
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		agentMirrorSrv.Close(ctx)
+	})
+
+	procDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(procDir, "stat"), []byte("cpu  10 0 10 80 0 0 0 0 0 0\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(procDir, "meminfo"), []byte("MemTotal: 1048576 kB\nMemAvailable: 524288 kB\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(procDir, "loadavg"), []byte("0.10 0.10 0.10 1/50 10\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(procDir, "uptime"), []byte("100.00 200.00\n"), 0o600))
+	require.NoError(t, os.MkdirAll(filepath.Join(procDir, "net"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(procDir, "net", "dev"), []byte("Inter-| Receive\n face |bytes packets\n  eth0: 1 1\n"), 0o600))
+
+	revAgentSrv, err := agent.NewServer(agent.ServerConfig{
+		TunnelOnly:   true,
+		Role:         "node",
+		AgentVersion: "1.0.0-sni-mux-e2e",
+		CoreManager:  agent.NewNoneCoreManager(),
+		SysMetrics:   agent.NewSysMetricsCollector(agent.SysMetricsConfig{ProcRoot: procDir, DiskPath: procDir}),
+		MirrorServer: agentMirrorSrv,
+	})
+	require.NoError(t, err)
+
+	tunnelCli, err := tunnel.NewClient(tunnel.ClientConfig{
+		ServerAddr: "tls://" + app.TunnelAddr(),
+		TLSProvider: func(serverName string) (*tls.Config, error) {
+			return pki.ClientTLSConfig(enrolled.CACertPEM, enrolled.NodeCertPEM, enrolled.NodeKeyPEM, serverName)
+		},
+		KeepAliveInterval: 5 * time.Second,
+		InitialBackoff:    50 * time.Millisecond,
+	})
+	require.NoError(t, err)
+	bridge.set(tunnelCli)
+
+	revCtx, cancelRev := context.WithCancel(context.Background())
+	revDone := make(chan struct{})
+	go func() {
+		defer close(revDone)
+		_ = tunnelCli.Run(revCtx, revAgentSrv.ServeTunnel)
+	}()
+	t.Cleanup(func() {
+		cancelRev()
+		<-revDone
+	})
+
+	require.Eventually(t, func() bool {
+		info, ok := app.TunnelRegistry().GetSessionInfo(enrolled.NodeID)
+		return ok && info.Connected
+	}, 5*time.Second, 20*time.Millisecond)
+
+	// Switch enrolled node to Xray with exit_sni_mux=false and check preflight returns xray_exit_sni_mux_disabled.
+	node, err := app.store.GetNodeByID(context.Background(), enrolled.NodeID)
+	require.NoError(t, err)
+	node.CoreType = "xray"
+	node.RealitySNI = "www.example.com"
+	node.DirectPort = 8443
+	node.ExitSNIMux = false
+	require.NoError(t, app.store.UpdateNode(context.Background(), node))
+
+	pfResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/mirrors/preflight", map[string]any{
+		"node_id":     enrolled.NodeID,
+		"domain":      "sni-e2e.example.com",
+		"listen_mode": "agent_sni_mux",
+		"listen_port": 443,
+	})
+	defer func() { _ = pfResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, pfResp.StatusCode)
+	var pfDTO struct {
+		OK           bool   `json:"ok"`
+		NodeCoreType string `json:"node_core_type"`
+		ExitSNIMux   *bool  `json:"exit_sni_mux"`
+		Hints        []struct {
+			Code string `json:"code"`
+		} `json:"hints"`
+	}
+	require.NoError(t, json.NewDecoder(pfResp.Body).Decode(&pfDTO))
+	assert.False(t, pfDTO.OK)
+	assert.Equal(t, "xray", pfDTO.NodeCoreType)
+	require.NotNil(t, pfDTO.ExitSNIMux)
+	assert.False(t, *pfDTO.ExitSNIMux)
+	require.NotEmpty(t, pfDTO.Hints)
+	assert.Equal(t, "xray_exit_sni_mux_disabled", pfDTO.Hints[0].Code)
+
+	// Switch node back to core_type=none (or enable exit_sni_mux) and create agent_sni_mux mirror on :443.
+	node.CoreType = "none"
+	require.NoError(t, app.store.UpdateNode(context.Background(), node))
+
+	kp, err := xray.GenerateRealityKeypair()
+	require.NoError(t, err)
+	entryNode := &store.Node{
+		Name: "entry-xray-stage3", AgentAddr: "10.250.0.99:9223", PublicIPv4: "198.51.100.99",
+		CoreType: "xray", ConfigMode: "managed", CoreConfigJSON: "{}", Enabled: true,
+		RealityMode: "self_steal", RealitySNI: "www.example.com", RealityDest: "www.example.com:443",
+		CoverTLSPort: 443, DirectPort: 8443, TransitPort: 9443, ClientTransport: "vision", TransitTransport: "vision",
+		RealityPrivateKeyEnc: "enc", RealityPublicKey: kp.PublicKey, RealityShortID: "01234567", HostLabelBase: "entry1",
+	}
+	require.NoError(t, app.store.CreateNode(context.Background(), entryNode))
+	chain := &store.Chain{
+		Name: "c-e2e-stage3", Label: "E2E", EntryPort: 8443, EgressMode: "direct", Enabled: true,
+		Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entryNode.ID, TransitFamily: "ipv4"}},
+	}
+	require.NoError(t, app.store.CreateChain(context.Background(), chain))
+
+	usr := &store.User{Username: "muxuser", Status: "active"}
+	require.NoError(t, app.store.CreateUser(context.Background(), usr))
+	subTok := "11112222333344445555666677778888"
+	subRec := &store.Subscription{
+		UserID:               usr.ID,
+		Name:                 "default",
+		XrayEmail:            "muxuser@default.waygate.local",
+		VLESSUUID:            "33333333-3333-4333-8333-333333333333",
+		SubToken:             subTok,
+		Status:               "active",
+		TrafficResetStrategy: "none",
+	}
+	require.NoError(t, app.store.CreateSubscription(context.Background(), subRec))
+	require.NoError(t, app.store.SetSubscriptionChains(context.Background(), subRec.ID, []store.SubscriptionChain{
+		{ChainID: chain.ID, ClientUUID: subRec.VLESSUUID},
+	}))
+
+	certPEM, keyPEM, certPool := generateE2EMirrorCert(t, "sni-e2e.example.com")
+	createResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/mirrors", map[string]any{
+		"node_id":     enrolled.NodeID,
+		"domain":      "sni-e2e.example.com",
+		"listen_mode": "agent_sni_mux",
+		"listen_port": 443,
+		"tls_mode":    "custom_pem",
+		"cert_pem":    certPEM,
+		"key_pem":     keyPEM,
+	})
+	defer func() { _ = createResp.Body.Close() }()
+	require.Equal(t, http.StatusCreated, createResp.StatusCode)
+
+	var mirDTO server.MirrorDTO
+	require.NoError(t, json.NewDecoder(createResp.Body).Decode(&mirDTO))
+	assert.Equal(t, "agent_sni_mux", mirDTO.ListenMode)
+	assert.Equal(t, 443, mirDTO.ListenPort)
+	assert.Equal(t, "https://sni-e2e.example.com", mirDTO.URL)
+
+	// Request subscription directly through SNI-mux (:443 mock address) and verify end-to-end tunnel delivery.
+	muxAddr, _ := muxExtAddr.Load().(string)
+	require.NotEmpty(t, muxAddr)
+	subClient := &http.Client{
+		Timeout: 5 * time.Second,
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{RootCAs: certPool, ServerName: "sni-e2e.example.com", MinVersion: tls.VersionTLS12},
+			DialContext: func(dctx context.Context, network, _ string) (net.Conn, error) {
+				var d net.Dialer
+				return d.DialContext(dctx, network, muxAddr)
+			},
+		},
+	}
+	subResp, err := subClient.Get("https://sni-e2e.example.com/sub/" + subTok)
+	require.NoError(t, err)
+	defer func() { _ = subResp.Body.Close() }()
+	assert.Equal(t, http.StatusOK, subResp.StatusCode)
+}

@@ -39,6 +39,8 @@ type MirrorManagerConfig struct {
 	SubPrefixFunc             func() string
 	OnEffectiveMirrorsChanged func(urls []string)
 	OnMirrorsUpdated          func()
+	SyncNodeCore              func(ctx context.Context, nodeID int64) error
+	HAProxyMirrorPort         int
 	CheckInterval             time.Duration
 	ProbeTimeout              time.Duration
 	RenewBefore               time.Duration
@@ -67,14 +69,17 @@ type MirrorPreflightInput struct {
 
 // MirrorPreflightResult reports readiness details returned by POST /api/v1/mirrors/preflight.
 type MirrorPreflightResult struct {
-	OK                    bool     `json:"ok"`
-	NodeOnline            bool     `json:"node_online"`
-	MirrorSupported       bool     `json:"mirror_supported"`
-	CanBindPrivilegedPort bool     `json:"can_bind_privileged_port"`
-	ResolvedIPs           []string `json:"resolved_ips"`
-	PortConflict          bool     `json:"port_conflict"`
-	Errors                []string `json:"errors"`
-	Warnings              []string `json:"warnings"`
+	OK                    bool                  `json:"ok"`
+	NodeOnline            bool                  `json:"node_online"`
+	NodeCoreType          string                `json:"node_core_type,omitempty"`
+	ExitSNIMux            *bool                 `json:"exit_sni_mux,omitempty"`
+	MirrorSupported       bool                  `json:"mirror_supported"`
+	CanBindPrivilegedPort bool                  `json:"can_bind_privileged_port"`
+	ResolvedIPs           []string              `json:"resolved_ips"`
+	PortConflict          bool                  `json:"port_conflict"`
+	Errors                []string              `json:"errors"`
+	Warnings              []string              `json:"warnings"`
+	Hints                 []MirrorPreflightHint `json:"hints,omitempty"`
 }
 
 // CreateMirrorInput defines fields for creating a managed subscription mirror.
@@ -125,6 +130,8 @@ type MirrorManager struct {
 	subPrefixFn             func() string
 	onEffectiveChanged      func(urls []string)
 	onUpdated               func()
+	syncNodeCore            func(ctx context.Context, nodeID int64) error
+	haproxyMirrorPort       int
 	checkInterval           time.Duration
 	probeTimeout            time.Duration
 	renewBefore             time.Duration
@@ -204,6 +211,8 @@ func NewMirrorManager(cfg MirrorManagerConfig) (*MirrorManager, error) {
 		subPrefixFn:             cfg.SubPrefixFunc,
 		onEffectiveChanged:      cfg.OnEffectiveMirrorsChanged,
 		onUpdated:               cfg.OnMirrorsUpdated,
+		syncNodeCore:            cfg.SyncNodeCore,
+		haproxyMirrorPort:       cfg.HAProxyMirrorPort,
 		checkInterval:           checkEvery,
 		probeTimeout:            probeTimeout,
 		renewBefore:             renewBefore,
@@ -308,7 +317,7 @@ func (m *MirrorManager) PreflightMirror(ctx context.Context, in MirrorPreflightI
 		Errors:      []string{},
 		Warnings:    []string{},
 	}
-	domain, port, err := m.validatePreflightBasics(in, res)
+	domain, listenMode, port, err := m.validatePreflightBasics(in, res)
 	if err == nil {
 		m.checkPreflightDNS(ctx, domain, res)
 	}
@@ -321,7 +330,7 @@ func (m *MirrorManager) PreflightMirror(ctx context.Context, in MirrorPreflightI
 			return nil, nerr
 		}
 	} else {
-		m.checkPreflightNodeAndPort(ctx, *node, domain, port, res)
+		m.checkPreflightNodeAndPort(ctx, *node, domain, listenMode, port, res)
 		if _, tm, _, merr := validateMirrorListenAndTLSMode(in.ListenMode, in.TLSMode, in.ListenPort); merr == nil {
 			if _, derr := m.validateMirrorDNSOptions(ctx, node, tm, in.DNSProviderID, in.AutoDNS); derr != nil {
 				res.Errors = append(res.Errors, derr.Error())
@@ -332,16 +341,17 @@ func (m *MirrorManager) PreflightMirror(ctx context.Context, in MirrorPreflightI
 		}
 	}
 
-	res.OK = len(res.Errors) == 0 && res.NodeOnline && res.MirrorSupported && (port >= 1024 || res.CanBindPrivilegedPort)
+	needsPriv := needsAgentPrivilegedBind(listenMode, port)
+	res.OK = len(res.Errors) == 0 && res.NodeOnline && res.MirrorSupported && (!needsPriv || res.CanBindPrivilegedPort)
 	return res, nil
 }
 
-func (m *MirrorManager) validatePreflightBasics(in MirrorPreflightInput, res *MirrorPreflightResult) (string, int, error) {
+func (m *MirrorManager) validatePreflightBasics(in MirrorPreflightInput, res *MirrorPreflightResult) (string, string, int, error) {
 	domain, derr := validateMirrorDomain(in.Domain)
 	if derr != nil {
 		res.Errors = append(res.Errors, derr.Error())
 	}
-	_, _, port, merr := validateMirrorListenAndTLSMode(in.ListenMode, in.TLSMode, in.ListenPort)
+	listenMode, _, port, merr := validateMirrorListenAndTLSMode(in.ListenMode, in.TLSMode, in.ListenPort)
 	if merr != nil {
 		res.Errors = append(res.Errors, merr.Error())
 	}
@@ -355,9 +365,9 @@ func (m *MirrorManager) validatePreflightBasics(in MirrorPreflightInput, res *Mi
 		}
 	}
 	if derr != nil || merr != nil {
-		return "", port, ErrMirrorInvalid
+		return "", listenMode, port, ErrMirrorInvalid
 	}
-	return domain, port, nil
+	return domain, listenMode, port, nil
 }
 
 func (m *MirrorManager) checkPreflightDNS(ctx context.Context, domain string, res *MirrorPreflightResult) {
@@ -391,7 +401,7 @@ func (m *MirrorManager) checkPreflightDNS(ctx context.Context, domain string, re
 func (m *MirrorManager) checkPreflightNodeAndPort(
 	ctx context.Context,
 	node store.Node,
-	domain string,
+	domain, listenMode string,
 	port int,
 	res *MirrorPreflightResult,
 ) {
@@ -402,22 +412,12 @@ func (m *MirrorManager) checkPreflightNodeAndPort(
 		res.Errors = append(res.Errors, "target node is disabled")
 	}
 
-	if domain != "" && port > 0 {
-		existing, err := m.store.ListMirrors(ctx, store.MirrorFilter{})
-		if err == nil {
-			for _, item := range existing {
-				if item.Domain == domain && item.ListenPort == port {
-					res.PortConflict = true
-					res.Errors = append(res.Errors, fmt.Sprintf("domain %s on port %d is already configured", domain, port))
-					break
-				}
-			}
-		}
-	}
+	m.checkPreflightPortAndModeConflicts(ctx, node.ID, domain, listenMode, port, res)
 
 	client, err := m.clients.ClientForNode(node)
 	if err != nil {
 		res.Warnings = append(res.Warnings, "agent client unavailable: "+SanitizeReconcileText(err.Error()))
+		m.applyPreflightNodeModeAndHints(ctx, node, domain, listenMode, port, res)
 		return
 	}
 	hCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -425,6 +425,7 @@ func (m *MirrorManager) checkPreflightNodeAndPort(
 	health, err := client.Health(hCtx)
 	if err != nil {
 		res.Errors = append(res.Errors, "node reverse tunnel or agent health check failed: "+SanitizeReconcileText(err.Error()))
+		m.applyPreflightNodeModeAndHints(ctx, node, domain, listenMode, port, res)
 		return
 	}
 	res.NodeOnline = true
@@ -433,9 +434,7 @@ func (m *MirrorManager) checkPreflightNodeAndPort(
 	if !health.MirrorSupported {
 		res.Errors = append(res.Errors, "node agent does not report mirror listener support; upgrade waygate-agent")
 	}
-	if port > 0 && port < 1024 && !health.CanBindPrivilegedPort {
-		res.Errors = append(res.Errors, fmt.Sprintf("node agent lacks permission to bind privileged port %d", port))
-	}
+	m.applyPreflightNodeModeAndHints(ctx, node, domain, listenMode, port, res)
 }
 
 func (m *MirrorManager) CreateMirror(ctx context.Context, in CreateMirrorInput) (*store.SubscriptionMirror, error) {
@@ -449,6 +448,9 @@ func (m *MirrorManager) CreateMirror(ctx context.Context, in CreateMirrorInput) 
 	}
 	listenMode, tlsMode, listenPort, err := validateMirrorListenAndTLSMode(in.ListenMode, in.TLSMode, in.ListenPort)
 	if err != nil {
+		return nil, err
+	}
+	if err := m.validateMirrorNodeAndSiblings(ctx, *node, 0, domain, listenMode, listenPort); err != nil {
 		return nil, err
 	}
 	dnsProviderKind, err := m.validateMirrorDNSOptions(ctx, node, tlsMode, in.DNSProviderID, in.AutoDNS)
@@ -548,6 +550,15 @@ func (m *MirrorManager) provisionAfterCreate(ctx context.Context, node *store.No
 			return
 		}
 	}
+	if cur.Enabled && cur.ListenMode == store.MirrorListenModeHAProxySNI {
+		if haErr := m.syncHAProxyIfNeeded(ctx, *node, []store.SubscriptionMirror{*cur}); haErr != nil {
+			errText := SanitizeReconcileText(haErr.Error())
+			m.recordACMEFailure(ctx, cur, errText)
+			m.markNodeMirrorsError(ctx, []store.SubscriptionMirror{*cur}, errText)
+			m.logger.Warn("mirror haproxy_sni sync after create failed", "mirror_id", cur.ID, "err", errText)
+			return
+		}
+	}
 	if cur.Enabled && IsACMETLSMode(cur.TLSMode) {
 		if acmeErr := m.issueAndPersistCert(ctx, *node, *cur); acmeErr != nil {
 			m.logger.Warn("mirror ACME issuance after create failed", "mirror_id", cur.ID, "err", SanitizeReconcileText(acmeErr.Error()))
@@ -584,6 +595,9 @@ func (m *MirrorManager) UpdateMirror(ctx context.Context, id int64, in UpdateMir
 
 	m.syncUpdatedMirrorPostSave(ctx, updated, prev, in)
 	if prev.NodeID != updated.NodeID {
+		if prev.ListenMode == store.MirrorListenModeHAProxySNI && m.syncNodeCore != nil {
+			_ = m.syncNodeCore(ctx, prev.NodeID)
+		}
 		_ = m.ReconcileNode(ctx, prev.NodeID)
 	}
 	_ = m.reconcileAndProbeAfterWrite(ctx, updated)
@@ -592,6 +606,27 @@ func (m *MirrorManager) UpdateMirror(ctx context.Context, id int64, in UpdateMir
 	}
 	m.notifyAll(ctx)
 	return updated, nil
+}
+
+func mirrorNeedsAutoDNSSync(prev, updated store.SubscriptionMirror, in UpdateMirrorInput) bool {
+	if !updated.AutoDNS {
+		return false
+	}
+	return !prev.AutoDNS ||
+		prev.Domain != updated.Domain ||
+		prev.DNSProxied != updated.DNSProxied ||
+		in.DNSProviderID != nil ||
+		prev.NodeID != updated.NodeID
+}
+
+func mirrorNeedsACMEReissue(prev, updated store.SubscriptionMirror) bool {
+	if !updated.Enabled || !IsACMETLSMode(updated.TLSMode) {
+		return false
+	}
+	return strings.TrimSpace(updated.CertPEM) == "" ||
+		len(updated.KeyPEMEnc) == 0 ||
+		prev.Domain != updated.Domain ||
+		prev.TLSMode != updated.TLSMode
 }
 
 func (m *MirrorManager) syncUpdatedMirrorPostSave(
@@ -604,22 +639,19 @@ func (m *MirrorManager) syncUpdatedMirrorPostSave(
 	if node == nil {
 		return
 	}
-	autoDNSNeedsSync := updated.AutoDNS &&
-		(!prev.AutoDNS ||
-			prev.Domain != updated.Domain ||
-			prev.DNSProxied != updated.DNSProxied ||
-			in.DNSProviderID != nil ||
-			prev.NodeID != updated.NodeID)
-	if autoDNSNeedsSync {
+	if mirrorNeedsAutoDNSSync(prev, *updated, in) {
 		if dnsErr := m.syncMirrorAutoDNS(ctx, node, *updated); dnsErr != nil {
 			m.recordACMEFailure(ctx, updated, SanitizeReconcileText(dnsErr.Error()))
 			return
 		}
 	}
-	needsACMEIssue := updated.Enabled && IsACMETLSMode(updated.TLSMode) &&
-		(strings.TrimSpace(updated.CertPEM) == "" || len(updated.KeyPEMEnc) == 0 ||
-			prev.Domain != updated.Domain || prev.TLSMode != updated.TLSMode)
-	if needsACMEIssue {
+	if prev.ListenMode == store.MirrorListenModeHAProxySNI || updated.ListenMode == store.MirrorListenModeHAProxySNI {
+		if haErr := m.syncHAProxyIfNeeded(ctx, *node, []store.SubscriptionMirror{prev, *updated}); haErr != nil {
+			m.markNodeMirrorsError(ctx, []store.SubscriptionMirror{*updated}, SanitizeReconcileText(haErr.Error()))
+			return
+		}
+	}
+	if mirrorNeedsACMEReissue(prev, *updated) {
 		_ = m.issueAndPersistCert(ctx, *node, *updated)
 	}
 }
@@ -659,6 +691,9 @@ func (m *MirrorManager) applyMirrorTargetAndMode(
 	target.ListenMode, target.TLSMode, target.ListenPort, verr = validateMirrorListenAndTLSMode(lm, tm, port)
 	if verr != nil {
 		return nil, verr
+	}
+	if cerr := m.validateMirrorNodeAndSiblings(ctx, *node, target.ID, target.Domain, target.ListenMode, target.ListenPort); cerr != nil {
+		return nil, cerr
 	}
 	return node, nil
 }
@@ -813,6 +848,9 @@ func (m *MirrorManager) DeleteMirror(ctx context.Context, id int64, cleanupDNS b
 	}
 	if err := m.store.DeleteMirror(ctx, id); err != nil {
 		return err
+	}
+	if existing.ListenMode == store.MirrorListenModeHAProxySNI && m.syncNodeCore != nil {
+		_ = m.syncNodeCore(ctx, existing.NodeID)
 	}
 	_ = m.ReconcileNode(ctx, existing.NodeID)
 	m.notifyAll(ctx)
@@ -993,8 +1031,13 @@ func (m *MirrorManager) buildNodeSyncRequest(node *store.Node, mirrors []store.S
 		}
 	}
 	items := make([]proto.MirrorSyncItem, 0, len(mirrors))
+	req := &proto.SyncMirrorsRequest{
+		Mirrors:           items,
+		SNIMux:            buildNodeSNIMuxTarget(*node),
+		HAProxyMirrorPort: m.effectiveHAProxyMirrorPort(),
+	}
 	if !node.Enabled {
-		return &proto.SyncMirrorsRequest{Mirrors: items}, nil
+		return req, nil
 	}
 	for _, mir := range mirrors {
 		if !mir.Enabled || strings.TrimSpace(mir.CertPEM) == "" || len(mir.KeyPEMEnc) == 0 {
@@ -1006,7 +1049,7 @@ func (m *MirrorManager) buildNodeSyncRequest(node *store.Node, mirrors []store.S
 		}
 		keyStr := string(keyBytes)
 		crypto.SecureZero(keyBytes)
-		items = append(items, proto.MirrorSyncItem{
+		req.Mirrors = append(req.Mirrors, proto.MirrorSyncItem{
 			ID:         mir.ID,
 			Domain:     mir.Domain,
 			ListenMode: mir.ListenMode,
@@ -1016,7 +1059,7 @@ func (m *MirrorManager) buildNodeSyncRequest(node *store.Node, mirrors []store.S
 			SubPrefix:  subPrefix,
 		})
 	}
-	return &proto.SyncMirrorsRequest{Mirrors: items}, nil
+	return req, nil
 }
 
 func (m *MirrorManager) markNodeMirrorsError(ctx context.Context, mirrors []store.SubscriptionMirror, reason string) {

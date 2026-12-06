@@ -33,7 +33,16 @@ export const mirrorsRu = {
   },
   modes: {
     dedicated_port: 'Выделенный порт',
-    reverse_proxy: 'Reverse Proxy (Этап 2)',
+    agent_sni_mux: 'Общий :443 (SNI Mux агента)',
+    haproxy_sni: 'Общий :443 (HAProxy SNI)',
+    reverse_proxy: 'Reverse Proxy (Устаревший)',
+  },
+  modeDescriptions: {
+    dedicated_port: 'Отдельный TLS-порт напрямую на агенте ноды',
+    agent_sni_mux: 'Делит :443 между зеркалами и Xray (требуется CAP_NET_BIND_SERVICE)',
+    haproxy_sni: 'Маршрутизирует SNI зеркала через HAProxy :443 на loopback агента',
+    haproxyOnly: 'Доступно только для нод с ядром HAProxy',
+    notForHaproxy: 'Для HAProxy-нод используйте режим HAProxy SNI',
   },
   tlsModes: {
     custom_pem: 'Custom PEM / Cloudflare Origin',
@@ -99,6 +108,9 @@ export const mirrorsRu = {
     listenModeLabel: 'Режим прослушивания',
     listenPortLabel: 'HTTPS-порт',
     listenPortHelper: 'Используйте 2096/8443 для агента без root, или 443 при наличии CAP_NET_BIND_SERVICE.',
+    listenPortShared443Helper: 'Режимы общего :443 всегда работают на стандартном HTTPS-порту 443.',
+    xrayExitSniMuxOffNotice:
+      'На этой Xray-ноде выключен exit_sni_mux. Включите его в настройках ядра ноды перед использованием общего :443.',
     tlsModeLabel: 'Режим TLS',
     acmeProviderLabel: 'ACME-провайдер',
     acmeProviderOptions: {
@@ -141,6 +153,19 @@ export const mirrorsRu = {
     preflightNodeOffline: 'Туннель офлайн',
     preflightPrivOk: 'Привилегированные порты (:443) доступны',
     preflightPrivNo: 'Нет прав на порт <1024 (используйте :2096 / :8443 или выдайте CAP_NET_BIND_SERVICE)',
+    preflightHaproxyNoPrivNeeded:
+      'Порт :443 слушает HAProxy; агент работает на loopback без CAP_NET_BIND_SERVICE',
+    preflightNodeCore: 'Ядро: {{core}}',
+    preflightExitSniMuxOn: 'exit_sni_mux: включён',
+    preflightExitSniMuxOff: 'exit_sni_mux: выключен',
+    preflightExitSniMuxHintTitle: 'Включите exit_sni_mux на Xray-ноде',
+    preflightExitSniMuxHintBody:
+      'Откройте конфигурацию ядра ноды и включите exit_sni_mux, чтобы Xray ушёл на loopback с AcceptProxyProtocol и уступил порт :443 агенту.',
+    preflightCapDropInTitle: 'Выдайте CAP_NET_BIND_SERVICE через systemd drop-in',
+    preflightCapDropInBody:
+      'Сохраните файл /etc/systemd/system/waygate-agent.service.d/cap-net-bind.conf на ноде и выполните systemctl daemon-reload && systemctl restart waygate-agent:',
+    preflightCopySnippet: 'Копировать сниппет',
+    preflightSnippetCopied: 'Сниппет скопирован',
     preflightResolved: 'DNS-записи: {{ips}}',
     preflightNoDns: 'DNS пока не резолвится',
     saveCreate: 'Развернуть зеркало',
@@ -153,6 +178,7 @@ export const mirrorsRu = {
       domainInvalid: 'Введите корректный FQDN-домен (не IP-адрес и не URL).',
       portRange: 'Порт должен быть целым числом от 1 до 65535.',
       alpnPort443: 'Для ACME TLS-ALPN-01 требуется HTTPS-порт 443.',
+      sharedModePort443: 'Для режимов общего :443 требуется HTTPS-порт 443.',
       acmeEmailInvalid: 'Введите корректный email или оставьте поле пустым.',
       dnsProviderRequired: 'Выберите DNS-провайдера для ACME DNS-01 или Auto-DNS.',
       dnsProviderTxtUnsupported: 'Выбранный DNS-провайдер не поддерживает TXT-записи для ACME DNS-01.',

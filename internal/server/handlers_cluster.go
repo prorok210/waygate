@@ -591,7 +591,13 @@ func (s *Server) notifyMirrorsAfterNodePatch(ctx context.Context, prevNode, curN
 	if s.mirrors == nil {
 		return
 	}
-	if prevNode.Enabled != curNode.Enabled || prevNode.ConnectionMode != curNode.ConnectionMode {
+	if prevNode.Enabled != curNode.Enabled ||
+		prevNode.ConnectionMode != curNode.ConnectionMode ||
+		prevNode.CoreType != curNode.CoreType ||
+		prevNode.ExitSNIMux != curNode.ExitSNIMux ||
+		prevNode.DirectPort != curNode.DirectPort ||
+		prevNode.RealitySNI != curNode.RealitySNI ||
+		prevNode.CoreConfigJSON != curNode.CoreConfigJSON {
 		s.mirrors.OnNodeChanged(ctx, curNode.ID)
 	}
 }

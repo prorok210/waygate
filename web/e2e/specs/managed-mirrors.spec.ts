@@ -491,7 +491,120 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       await page.getByRole('option', { name: /ACME TLS-ALPN-01/i }).click();
       await expect(page.locator('#mirror-listen-port')).toHaveValue('443');
       await expect(page.getByTestId('mirror-dns-proxied-checkbox')).toBeDisabled();
+
+      // Stage 3 MirrorFormDrawer controls: Shared :443 agent_sni_mux preflight shows CAP_NET_BIND_SERVICE drop-in snippet
+      await page.locator('#mirror-domain').fill('sni-e2e.example.com');
+      await page.locator('#mirror-listen-mode').click();
+      await expect(page.getByRole('option', { name: /Shared :443 \(Agent SNI Mux\)/i })).toBeEnabled();
+      await expect(page.getByRole('option', { name: /Shared :443 \(HAProxy SNI\)/i })).toBeDisabled();
+      await page.getByRole('option', { name: /Shared :443 \(Agent SNI Mux\)/i }).click();
+      await expect(page.locator('#mirror-listen-port')).toBeDisabled();
+      await expect(page.locator('#mirror-listen-port')).toHaveValue('443');
+      await page.getByTestId('mirror-preflight-button').click();
+      const preflightPanel = page.getByTestId('mirror-preflight-result');
+      await expect(preflightPanel).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByTestId('mirror-preflight-cap-dropin')).toContainText(
+        'AmbientCapabilities=CAP_NET_BIND_SERVICE',
+      );
+
       await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+
+      // Stage 3 smart auto-select & preflight hints on dedicated HAProxy and Xray(exit_sni_mux=false) reverse nodes
+      const enrollReverseVariant = async (
+        prefix: string,
+        patchBody: Record<string, unknown>,
+        configBody: Record<string, unknown>,
+      ): Promise<{ id: number; name: string }> => {
+        const nodeName = uniqueSuffix(prefix);
+        const jt = await api.post<{
+          token: string;
+          server_url: string;
+          ca_sha256: string;
+        }>('/api/v1/node-join-tokens', { node_name: nodeName, ttl_minutes: 15 });
+        const tmpAgentDir = path.join(isolated.metadata.runDir, `${nodeName}-agent`);
+        fs.mkdirSync(tmpAgentDir, { recursive: true, mode: 0o700 });
+        await execFileAsync(
+          agentBin,
+          [
+            'join',
+            '--server',
+            jt.server_url,
+            '--token',
+            jt.token,
+            '--ca-sha256',
+            jt.ca_sha256,
+            '--name',
+            nodeName,
+            '--data-dir',
+            tmpAgentDir,
+          ],
+          { cwd: REPO_ROOT, timeout: 15_000 },
+        );
+        const listRes = await api.get<{ items: Array<{ id: number; name: string }> }>('/api/v1/nodes');
+        const created = listRes.items.find((n) => n.name === nodeName);
+        if (!created) {
+          throw new Error(`Enrolled node ${nodeName} not found in /api/v1/nodes`);
+        }
+        await api.patch(`/api/v1/nodes/${created.id}`, patchBody);
+        await api.put(`/api/v1/nodes/${created.id}/config`, configBody);
+        return created;
+      };
+
+      const kp = await api.post<{ public_key: string; private_key: string }>(
+        '/api/v1/nodes/reality-keygen',
+        {},
+      );
+      const xrayNoMuxNode = await enrollReverseVariant(
+        'rev-xray-nomux',
+        {
+          public_ipv4: '198.51.100.91',
+          reality_public_key: kp.public_key,
+          reality_private_key: kp.private_key,
+        },
+        {
+          core_type: 'xray',
+          core_config: {
+            reality_mode: 'self_steal',
+            reality_sni: 'www.example.com',
+            reality_dest: 'www.example.com:443',
+            direct_port: 8443,
+            exit_sni_mux: false,
+          },
+          apply: false,
+        },
+      );
+      const haRevNode = await enrollReverseVariant(
+        'rev-haproxy',
+        {
+          public_ipv4: '198.51.100.92',
+        },
+        {
+          core_type: 'haproxy',
+          apply: false,
+        },
+      );
+      await page.reload();
+      await page.getByTestId('add-mirror-button').click();
+      await page.locator('#mirror-domain').fill('stage3-nodes.example.com');
+
+      await page.locator('#mirror-node-id').click();
+      await page.getByRole('option', { name: new RegExp(haRevNode.name) }).click();
+      await expect(page.locator('#mirror-listen-mode')).toContainText(/HAProxy SNI/i);
+      await expect(page.locator('#mirror-listen-port')).toHaveValue('443');
+      await expect(page.locator('#mirror-listen-port')).toBeDisabled();
+
+      await page.locator('#mirror-node-id').click();
+      await page.getByRole('option', { name: new RegExp(xrayNoMuxNode.name) }).click();
+      await expect(page.locator('#mirror-listen-mode')).toContainText(/Dedicated Port/i);
+      await page.locator('#mirror-listen-mode').click();
+      await page.getByRole('option', { name: /Shared :443 \(Agent SNI Mux\)/i }).click();
+      await expect(page.getByText(/currently has exit_sni_mux disabled/i)).toBeVisible();
+      await page.getByTestId('mirror-preflight-button').click();
+      await expect(page.getByTestId('mirror-preflight-hint-exit-sni-mux')).toBeVisible({ timeout: 10_000 });
+      await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+
+      await api.delete(`/api/v1/nodes/${xrayNoMuxNode.id}`);
+      await api.delete(`/api/v1/nodes/${haRevNode.id}`);
 
       // Alerts Rules page includes seeded Stage 2 mirror rules and New Custom Rule exposes mirror metrics
       await page.goto(`${isolated.baseURL}/alerts?tab=rules`);

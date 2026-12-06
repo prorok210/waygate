@@ -230,6 +230,9 @@ func (s *ClusterSyncer) checkCoreSwitchChainCompatibility(
 	targetCore string,
 	reg *core.Registry,
 ) error {
+	if err := s.checkCoreSwitchMirrorCompatibility(ctx, node, targetCore); err != nil {
+		return err
+	}
 	chainsUsing, err := s.store.ListChainsUsingNode(ctx, node.ID, true)
 	if err != nil {
 		return fmt.Errorf("sync: list chains using node %q: %w", node.Name, err)
@@ -269,6 +272,25 @@ func (s *ClusterSyncer) checkCoreSwitchChainCompatibility(
 		Chains: chainConfigs,
 	}); err != nil {
 		return fmt.Errorf("%w: switching node %q to %q breaks active chains: %w", ErrConfigConflict, node.Name, targetCore, err)
+	}
+	return nil
+}
+
+func (s *ClusterSyncer) checkCoreSwitchMirrorCompatibility(ctx context.Context, node store.Node, targetCore string) error {
+	mirrors, err := s.store.ListMirrors(ctx, store.MirrorFilter{NodeID: &node.ID})
+	if err != nil {
+		return fmt.Errorf("sync: list mirrors for core switch check: %w", err)
+	}
+	for _, mir := range mirrors {
+		if !mir.Enabled {
+			continue
+		}
+		if mir.ListenMode == store.MirrorListenModeHAProxySNI && targetCore != core.CoreTypeHAProxy {
+			return fmt.Errorf("%w: cannot switch node %q from haproxy to %q while enabled haproxy_sni mirror %q uses it", ErrConfigConflict, node.Name, targetCore, mir.Domain)
+		}
+		if mir.ListenMode == store.MirrorListenModeAgentSNIMux && targetCore == core.CoreTypeHAProxy {
+			return fmt.Errorf("%w: cannot switch node %q to %q while enabled agent_sni_mux mirror %q uses it", ErrConfigConflict, node.Name, targetCore, mir.Domain)
+		}
 	}
 	return nil
 }

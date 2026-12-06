@@ -3047,9 +3047,17 @@ export type components = {
             url: string;
         };
         /** @enum {string} */
-        MirrorListenMode: "dedicated_port" | "reverse_proxy";
+        MirrorListenMode: "dedicated_port" | "agent_sni_mux" | "haproxy_sni" | "reverse_proxy";
         MirrorListResponse: {
             items: components["schemas"]["MirrorDTO"][];
+        };
+        MirrorPreflightHint: {
+            code: string;
+            hint?: string;
+            message: string;
+            /** @enum {string} */
+            severity?: "error" | "warning" | "info";
+            snippet?: string;
         };
         MirrorPreflightRequest: {
             auto_dns?: boolean;
@@ -3067,7 +3075,11 @@ export type components = {
         MirrorPreflightResult: {
             can_bind_privileged_port: boolean;
             errors: string[];
+            exit_sni_mux?: boolean;
+            hints?: components["schemas"]["MirrorPreflightHint"][];
             mirror_supported: boolean;
+            /** @enum {string} */
+            node_core_type?: "none" | "xray" | "haproxy";
             node_online: boolean;
             ok: boolean;
             port_conflict: boolean;

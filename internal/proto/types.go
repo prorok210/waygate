@@ -27,6 +27,12 @@ const (
 // Mirror listen modes shared between control plane and agent.
 const (
 	MirrorListenModeDedicatedPort = "dedicated_port"
+	MirrorListenModeAgentSNIMux   = "agent_sni_mux"
+	MirrorListenModeHAProxySNI    = "haproxy_sni"
+
+	// DefaultHAProxyMirrorLoopbackPort is the loopback port on which waygate-agent
+	// serves subscription mirrors behind HAProxy (`send-proxy-v2`) in haproxy_sni mode.
+	DefaultHAProxyMirrorLoopbackPort = 19443
 
 	// ACMEALPNProto is the RFC 8737 ALPN protocol identifier used by TLS-ALPN-01.
 	ACMEALPNProto = "acme-tls/1"
@@ -130,15 +136,25 @@ type MirrorSyncItem struct {
 	SubPrefix  string `json:"sub_prefix"`
 }
 
+// SNIMuxXrayTarget describes the local Xray backend behind agent_sni_mux on :443.
+type SNIMuxXrayTarget struct {
+	Enabled     bool     `json:"enabled"`
+	TargetAddr  string   `json:"target_addr,omitempty"`
+	ServerNames []string `json:"server_names,omitempty"`
+}
+
 // SyncMirrorsRequest is sent via PUT /agent/v1/mirrors/sync to reconcile active mirrors on an agent.
 type SyncMirrorsRequest struct {
-	Mirrors []MirrorSyncItem `json:"mirrors"`
+	Mirrors           []MirrorSyncItem  `json:"mirrors"`
+	SNIMux            *SNIMuxXrayTarget `json:"sni_mux,omitempty"`
+	HAProxyMirrorPort int               `json:"haproxy_mirror_port,omitempty"`
 }
 
 // MirrorRuntimeStatus reports the runtime listener state of a single managed mirror on an agent.
 type MirrorRuntimeStatus struct {
 	ID           int64   `json:"id"`
 	Domain       string  `json:"domain"`
+	ListenMode   string  `json:"listen_mode,omitempty"`
 	ListenPort   int     `json:"listen_port"`
 	Running      bool    `json:"running"`
 	CertNotAfter *string `json:"cert_not_after,omitempty"`
@@ -152,12 +168,15 @@ type SyncMirrorsResponse struct {
 
 // MirrorACMEChallengeRequest installs or clears an ephemeral in-memory TLS-ALPN-01 challenge certificate.
 type MirrorACMEChallengeRequest struct {
-	Domain     string `json:"domain"`
-	Action     string `json:"action"` // "set" | "clear"
-	ListenPort int    `json:"listen_port,omitempty"`
-	CertPEM    string `json:"cert_pem,omitempty"`
-	KeyPEM     string `json:"key_pem,omitempty"`
-	TTLSec     int    `json:"ttl_sec,omitempty"`
+	Domain            string            `json:"domain"`
+	Action            string            `json:"action"` // "set" | "clear"
+	ListenMode        string            `json:"listen_mode,omitempty"`
+	ListenPort        int               `json:"listen_port,omitempty"`
+	CertPEM           string            `json:"cert_pem,omitempty"`
+	KeyPEM            string            `json:"key_pem,omitempty"`
+	TTLSec            int               `json:"ttl_sec,omitempty"`
+	SNIMux            *SNIMuxXrayTarget `json:"sni_mux,omitempty"`
+	HAProxyMirrorPort int               `json:"haproxy_mirror_port,omitempty"`
 }
 
 // MirrorACMEChallengeResponse reports the resulting in-memory TLS-ALPN-01 challenge state.

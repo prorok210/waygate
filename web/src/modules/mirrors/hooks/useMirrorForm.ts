@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type {
   MirrorACMEProvider,
   MirrorDTO,
+  MirrorListenMode,
   MirrorPreflightResult,
   MirrorTLSMode,
   NodeDTO,
@@ -15,8 +16,10 @@ import {
   type MirrorFormField,
   type MirrorFormValues,
   isACMETLSMode,
+  isShared443Mode,
   isValidMirrorDomain,
   parseMirrorPort,
+  recommendedListenModeForNode,
   validateMirrorForm,
 } from '../model/mirrorValidation';
 import { formatMirrorApiError } from './useMirrorActions';
@@ -30,7 +33,11 @@ function parseOptionalPositiveInt(raw: string): number | undefined {
   return Number.isFinite(num) && num > 0 ? num : undefined;
 }
 
-function buildInitialValues(mirror: MirrorDTO | null, defaultNodeId?: number): MirrorFormValues {
+function buildInitialValues(
+  mirror: MirrorDTO | null,
+  defaultNodeId: number | undefined,
+  reverseNodes: readonly NodeDTO[],
+): MirrorFormValues {
   if (mirror) {
     return {
       node_id: String(mirror.node_id),
@@ -49,11 +56,13 @@ function buildInitialValues(mirror: MirrorDTO | null, defaultNodeId?: number): M
       enabled: mirror.enabled,
     };
   }
+  const initialNode = reverseNodes.find((n) => n.id === defaultNodeId) ?? reverseNodes[0];
+  const recommended = recommendedListenModeForNode(initialNode);
   return {
     node_id: defaultNodeId ? String(defaultNodeId) : '',
     domain: '',
-    listen_mode: 'dedicated_port',
-    listen_port: '2096',
+    listen_mode: recommended.listen_mode,
+    listen_port: recommended.listen_port,
     tls_mode: 'custom_pem',
     acme_provider: 'letsencrypt',
     acme_email: '',
@@ -82,8 +91,11 @@ export function useMirrorForm({
 }) {
   const isEdit = Boolean(editingMirror);
   const fallbackNodeId = defaultNodeId ?? reverseNodes[0]?.id;
-  const [initial] = useState<MirrorFormValues>(() => buildInitialValues(editingMirror, fallbackNodeId));
+  const [initial] = useState<MirrorFormValues>(() =>
+    buildInitialValues(editingMirror, fallbackNodeId, reverseNodes),
+  );
   const [values, setValues] = useState<MirrorFormValues>(initial);
+  const [listenModeTouched, setListenModeTouched] = useState<boolean>(isEdit);
   const [fieldErrors, setFieldErrors] = useState<MirrorFormErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [preflightResult, setPreflightResult] = useState<MirrorPreflightResult | null>(null);
@@ -109,8 +121,43 @@ export function useMirrorForm({
     values.enabled !== initial.enabled;
 
   const updateField = <K extends keyof MirrorFormValues>(field: K, value: MirrorFormValues[K]) => {
+    if (field === 'listen_mode') {
+      setListenModeTouched(true);
+    }
+    if (field === 'node_id' || field === 'listen_mode') {
+      setPreflightResult(null);
+      setPreflightError(null);
+    }
     setValues((prev) => {
       const next = { ...prev, [field]: value };
+      if (field === 'node_id' && !isEdit) {
+        const targetNode = reverseNodes.find((n) => String(n.id) === String(value));
+        const recommended = recommendedListenModeForNode(targetNode);
+        const targetCore = (targetNode?.core_type ?? '').trim().toLowerCase();
+        if (!listenModeTouched) {
+          next.listen_mode = recommended.listen_mode;
+          next.listen_port = prev.tls_mode === 'acme_alpn01' ? '443' : recommended.listen_port;
+        } else if (targetCore === 'haproxy' && prev.listen_mode === 'agent_sni_mux') {
+          next.listen_mode = 'haproxy_sni';
+          next.listen_port = '443';
+        } else if (targetCore !== 'haproxy' && prev.listen_mode === 'haproxy_sni') {
+          next.listen_mode = recommended.listen_mode;
+          next.listen_port = prev.tls_mode === 'acme_alpn01' ? '443' : recommended.listen_port;
+        }
+      }
+      if (field === 'listen_mode') {
+        const nextListenMode = value as MirrorListenMode;
+        if (isShared443Mode(nextListenMode)) {
+          next.listen_port = '443';
+        } else if (
+          !isEdit &&
+          isShared443Mode(prev.listen_mode) &&
+          prev.listen_port === '443' &&
+          prev.tls_mode !== 'acme_alpn01'
+        ) {
+          next.listen_port = '2096';
+        }
+      }
       if (field === 'tls_mode') {
         const nextMode = value as MirrorTLSMode;
         if (nextMode === 'acme_alpn01') {
@@ -130,7 +177,7 @@ export function useMirrorForm({
       setFieldErrors((prev) => {
         const next = { ...prev };
         delete next[field as MirrorFormField];
-        if (field === 'tls_mode') {
+        if (field === 'tls_mode' || field === 'listen_mode' || field === 'node_id') {
           delete next.listen_port;
           delete next.dns_provider_id;
           delete next.cert_pem;
@@ -265,6 +312,7 @@ export function useMirrorForm({
         domainInvalid: t('mirrors.form.validation.domainInvalid'),
         portRange: t('mirrors.form.validation.portRange'),
         alpnPort443: t('mirrors.form.validation.alpnPort443'),
+        sharedModePort443: t('mirrors.form.validation.sharedModePort443'),
         acmeEmailInvalid: t('mirrors.form.validation.acmeEmailInvalid'),
         dnsProviderRequired: t('mirrors.form.validation.dnsProviderRequired'),
         dnsProviderTxtUnsupported: t('mirrors.form.validation.dnsProviderTxtUnsupported'),

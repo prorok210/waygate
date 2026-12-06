@@ -438,8 +438,17 @@ func (c *AgentClient) SyncMirrors(ctx context.Context, req *SyncMirrorsRequest) 
 	if req == nil {
 		return nil, fmt.Errorf("%w: sync mirrors request is required", ErrInvalidRequest)
 	}
+	if req.HAProxyMirrorPort < 0 || req.HAProxyMirrorPort > 65535 {
+		return nil, fmt.Errorf("%w: haproxy_mirror_port must be in 0..65535", ErrInvalidRequest)
+	}
+	sniMux, err := normalizeSNIMuxXrayTarget(req.SNIMux)
+	if err != nil {
+		return nil, err
+	}
 	payload := SyncMirrorsRequest{
-		Mirrors: make([]MirrorSyncItem, len(req.Mirrors)),
+		Mirrors:           make([]MirrorSyncItem, len(req.Mirrors)),
+		SNIMux:            sniMux,
+		HAProxyMirrorPort: req.HAProxyMirrorPort,
 	}
 	for i, item := range req.Mirrors {
 		norm, err := validateMirrorSyncItem(item)
@@ -472,6 +481,43 @@ func (c *AgentClient) SetMirrorACMEChallenge(
 	return &resp, nil
 }
 
+func normalizeACMEChallengeListenMode(raw string) (string, error) {
+	listenMode := strings.TrimSpace(raw)
+	switch listenMode {
+	case "", MirrorListenModeDedicatedPort, MirrorListenModeAgentSNIMux, MirrorListenModeHAProxySNI:
+		return listenMode, nil
+	default:
+		return "", fmt.Errorf("%w: unsupported mirror listen_mode", ErrInvalidRequest)
+	}
+}
+
+func normalizeACMEChallengeTTL(raw int) (int, error) {
+	if raw == 0 {
+		return MaxACMEChallengeTTLSec, nil
+	}
+	if raw < 1 || raw > MaxACMEChallengeTTLSec {
+		return 0, fmt.Errorf("%w: ttl_sec must be in 1..%d", ErrInvalidRequest, MaxACMEChallengeTTLSec)
+	}
+	return raw, nil
+}
+
+func populateACMEChallengeSetAction(req, out *MirrorACMEChallengeRequest) (*MirrorACMEChallengeRequest, error) {
+	if strings.TrimSpace(req.CertPEM) == "" || strings.TrimSpace(req.KeyPEM) == "" {
+		return nil, fmt.Errorf("%w: cert_pem and key_pem are required for action=set", ErrInvalidRequest)
+	}
+	ttl, terr := normalizeACMEChallengeTTL(req.TTLSec)
+	if terr != nil {
+		return nil, terr
+	}
+	if out.ListenPort == 0 {
+		out.ListenPort = 443
+	}
+	out.CertPEM = req.CertPEM
+	out.KeyPEM = req.KeyPEM
+	out.TTLSec = ttl
+	return out, nil
+}
+
 func validateMirrorACMEChallengeRequest(req *MirrorACMEChallengeRequest) (*MirrorACMEChallengeRequest, error) {
 	if req == nil {
 		return nil, fmt.Errorf("%w: acme challenge request is required", ErrInvalidRequest)
@@ -480,40 +526,33 @@ func validateMirrorACMEChallengeRequest(req *MirrorACMEChallengeRequest) (*Mirro
 	if domain == "" {
 		return nil, fmt.Errorf("%w: domain is required", ErrInvalidRequest)
 	}
-	action := strings.ToLower(strings.TrimSpace(req.Action))
-	port := req.ListenPort
-	if port < 0 || port > 65535 {
+	listenMode, err := normalizeACMEChallengeListenMode(req.ListenMode)
+	if err != nil {
+		return nil, err
+	}
+	if req.HAProxyMirrorPort < 0 || req.HAProxyMirrorPort > 65535 {
+		return nil, fmt.Errorf("%w: haproxy_mirror_port must be in 0..65535", ErrInvalidRequest)
+	}
+	if req.ListenPort < 0 || req.ListenPort > 65535 {
 		return nil, fmt.Errorf("%w: listen_port must be in 1..65535", ErrInvalidRequest)
 	}
-	switch action {
+	sniMux, err := normalizeSNIMuxXrayTarget(req.SNIMux)
+	if err != nil {
+		return nil, err
+	}
+	out := &MirrorACMEChallengeRequest{
+		Domain:            domain,
+		Action:            strings.ToLower(strings.TrimSpace(req.Action)),
+		ListenMode:        listenMode,
+		ListenPort:        req.ListenPort,
+		SNIMux:            sniMux,
+		HAProxyMirrorPort: req.HAProxyMirrorPort,
+	}
+	switch out.Action {
 	case ACMEChallengeActionSet:
-		if strings.TrimSpace(req.CertPEM) == "" || strings.TrimSpace(req.KeyPEM) == "" {
-			return nil, fmt.Errorf("%w: cert_pem and key_pem are required for action=set", ErrInvalidRequest)
-		}
-		ttl := req.TTLSec
-		if ttl == 0 {
-			ttl = MaxACMEChallengeTTLSec
-		}
-		if ttl < 1 || ttl > MaxACMEChallengeTTLSec {
-			return nil, fmt.Errorf("%w: ttl_sec must be in 1..%d", ErrInvalidRequest, MaxACMEChallengeTTLSec)
-		}
-		if port == 0 {
-			port = 443
-		}
-		return &MirrorACMEChallengeRequest{
-			Domain:     domain,
-			Action:     action,
-			ListenPort: port,
-			CertPEM:    req.CertPEM,
-			KeyPEM:     req.KeyPEM,
-			TTLSec:     ttl,
-		}, nil
+		return populateACMEChallengeSetAction(req, out)
 	case ACMEChallengeActionClear:
-		return &MirrorACMEChallengeRequest{
-			Domain:     domain,
-			Action:     action,
-			ListenPort: port,
-		}, nil
+		return out, nil
 	default:
 		return nil, fmt.Errorf("%w: action must be set or clear", ErrInvalidRequest)
 	}
@@ -528,11 +567,16 @@ func validateMirrorSyncItem(item MirrorSyncItem) (MirrorSyncItem, error) {
 	if item.ListenMode == "" {
 		item.ListenMode = MirrorListenModeDedicatedPort
 	}
-	if item.ListenMode != MirrorListenModeDedicatedPort {
+	switch item.ListenMode {
+	case MirrorListenModeDedicatedPort, MirrorListenModeAgentSNIMux, MirrorListenModeHAProxySNI:
+	default:
 		return MirrorSyncItem{}, fmt.Errorf("%w: unsupported mirror listen_mode", ErrInvalidRequest)
 	}
 	if item.ListenPort < 1 || item.ListenPort > 65535 {
 		return MirrorSyncItem{}, fmt.Errorf("%w: listen_port must be in 1..65535", ErrInvalidRequest)
+	}
+	if (item.ListenMode == MirrorListenModeAgentSNIMux || item.ListenMode == MirrorListenModeHAProxySNI) && item.ListenPort != 443 {
+		return MirrorSyncItem{}, fmt.Errorf("%w: listen_port must be 443 for %s", ErrInvalidRequest, item.ListenMode)
 	}
 	if strings.TrimSpace(item.CertPEM) == "" || strings.TrimSpace(item.KeyPEM) == "" {
 		return MirrorSyncItem{}, fmt.Errorf("%w: cert_pem and key_pem are required", ErrInvalidRequest)
@@ -541,6 +585,29 @@ func validateMirrorSyncItem(item MirrorSyncItem) (MirrorSyncItem, error) {
 		return MirrorSyncItem{}, fmt.Errorf("%w: sub_prefix is required", ErrInvalidRequest)
 	}
 	return item, nil
+}
+
+func normalizeSNIMuxXrayTarget(src *SNIMuxXrayTarget) (*SNIMuxXrayTarget, error) {
+	if src == nil {
+		return nil, nil
+	}
+	out := &SNIMuxXrayTarget{
+		Enabled:    src.Enabled,
+		TargetAddr: strings.TrimSpace(src.TargetAddr),
+	}
+	if len(src.ServerNames) > 0 {
+		out.ServerNames = make([]string, 0, len(src.ServerNames))
+		for _, sni := range src.ServerNames {
+			trimmed := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(sni), "."))
+			if trimmed != "" {
+				out.ServerNames = append(out.ServerNames, trimmed)
+			}
+		}
+	}
+	if out.Enabled && out.TargetAddr == "" {
+		return nil, fmt.Errorf("%w: sni_mux target_addr is required when enabled", ErrInvalidRequest)
+	}
+	return out, nil
 }
 
 // InstallCore calls POST /agent/v1/core/install to start an asynchronous
