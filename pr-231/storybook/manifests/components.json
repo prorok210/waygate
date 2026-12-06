@@ -1,0 +1,641 @@
+{
+  "v": 1,
+  "components": {
+    "ui-button": {
+      "id": "ui-button",
+      "name": "Button",
+      "docgen": {
+        "$ref": "../services/core/docgen/ui-button.json#/components/ui-button"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/ui-button.json#/components/ui-button"
+      }
+    },
+    "ui-confirmdialog": {
+      "id": "ui-confirmdialog",
+      "name": "ConfirmDialog",
+      "docgen": {
+        "$ref": "../services/core/docgen/ui-confirmdialog.json#/components/ui-confirmdialog"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/ui-confirmdialog.json#/components/ui-confirmdialog"
+      }
+    },
+    "ui-datatable": {
+      "id": "ui-datatable",
+      "name": "DataTable",
+      "docgen": {
+        "$ref": "../services/core/docgen/ui-datatable.json#/components/ui-datatable"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/ui-datatable.json#/components/ui-datatable"
+      }
+    },
+    "ui-dialog": {
+      "id": "ui-dialog",
+      "name": "Dialog",
+      "docgen": {
+        "$ref": "../services/core/docgen/ui-dialog.json#/components/ui-dialog"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/ui-dialog.json#/components/ui-dialog"
+      }
+    },
+    "ui-drawer": {
+      "id": "ui-drawer",
+      "name": "Drawer",
+      "docgen": {
+        "$ref": "../services/core/docgen/ui-drawer.json#/components/ui-drawer"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/ui-drawer.json#/components/ui-drawer"
+      }
+    },
+    "ui-emptystate": {
+      "id": "ui-emptystate",
+      "name": "EmptyState",
+      "docgen": {
+        "$ref": "../services/core/docgen/ui-emptystate.json#/components/ui-emptystate"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/ui-emptystate.json#/components/ui-emptystate"
+      }
+    },
+    "ui-formfield": {
+      "id": "ui-formfield",
+      "name": "FormField",
+      "docgen": {
+        "$ref": "../services/core/docgen/ui-formfield.json#/components/ui-formfield"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/ui-formfield.json#/components/ui-formfield"
+      }
+    },
+    "ui-hoverpopover": {
+      "id": "ui-hoverpopover",
+      "name": "HoverPopover",
+      "docgen": {
+        "$ref": "../services/core/docgen/ui-hoverpopover.json#/components/ui-hoverpopover"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/ui-hoverpopover.json#/components/ui-hoverpopover"
+      }
+    },
+    "ui-inlinealertbanner": {
+      "id": "ui-inlinealertbanner",
+      "name": "InlineAlertBanner",
+      "docgen": {
+        "$ref": "../services/core/docgen/ui-inlinealertbanner.json#/components/ui-inlinealertbanner"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/ui-inlinealertbanner.json#/components/ui-inlinealertbanner"
+      }
+    },
+    "ui-kpicard": {
+      "id": "ui-kpicard",
+      "name": "KPICard",
+      "docgen": {
+        "$ref": "../services/core/docgen/ui-kpicard.json#/components/ui-kpicard"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/ui-kpicard.json#/components/ui-kpicard"
+      }
+    },
+    "ui-liveindicators": {
+      "id": "ui-liveindicators",
+      "name": "LiveDot",
+      "description": "Glowing semantic status dot matching the Obsidian Indigo indicator style,\nwith optional animated live radar pulse for active servers/streams.",
+      "docgen": {
+        "$ref": "../services/core/docgen/ui-liveindicators.json#/components/ui-liveindicators"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/ui-liveindicators.json#/components/ui-liveindicators"
+      }
+    },
+    "ui-pill": {
+      "id": "ui-pill",
+      "name": "Pill",
+      "description": "Shared rounded pill container with consistent `leading-none` and optical label trimming.",
+      "docgen": {
+        "$ref": "../services/core/docgen/ui-pill.json#/components/ui-pill"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/ui-pill.json#/components/ui-pill"
+      }
+    },
+    "ui-ringgauge": {
+      "id": "ui-ringgauge",
+      "name": "RingGauge",
+      "docgen": {
+        "$ref": "../services/core/docgen/ui-ringgauge.json#/components/ui-ringgauge"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/ui-ringgauge.json#/components/ui-ringgauge"
+      }
+    },
+    "ui-segmentedcontrol": {
+      "id": "ui-segmentedcontrol",
+      "name": "SegmentedControl",
+      "docgen": {
+        "$ref": "../services/core/docgen/ui-segmentedcontrol.json#/components/ui-segmentedcontrol"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/ui-segmentedcontrol.json#/components/ui-segmentedcontrol"
+      }
+    },
+    "ui-segmentedquotabar": {
+      "id": "ui-segmentedquotabar",
+      "name": "SegmentedQuotaBar",
+      "docgen": {
+        "$ref": "../services/core/docgen/ui-segmentedquotabar.json#/components/ui-segmentedquotabar"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/ui-segmentedquotabar.json#/components/ui-segmentedquotabar"
+      }
+    },
+    "ui-select": {
+      "id": "ui-select",
+      "name": "Select",
+      "docgen": {
+        "$ref": "../services/core/docgen/ui-select.json#/components/ui-select"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/ui-select.json#/components/ui-select"
+      }
+    },
+    "ui-statusbadge": {
+      "id": "ui-statusbadge",
+      "name": "StatusBadge",
+      "docgen": {
+        "$ref": "../services/core/docgen/ui-statusbadge.json#/components/ui-statusbadge"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/ui-statusbadge.json#/components/ui-statusbadge"
+      }
+    },
+    "ui-tabs": {
+      "id": "ui-tabs",
+      "name": "Tabs",
+      "docgen": {
+        "$ref": "../services/core/docgen/ui-tabs.json#/components/ui-tabs"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/ui-tabs.json#/components/ui-tabs"
+      }
+    },
+    "ui-telemetrychart": {
+      "id": "ui-telemetrychart",
+      "name": "TelemetryChart",
+      "docgen": {
+        "$ref": "../services/core/docgen/ui-telemetrychart.json#/components/ui-telemetrychart"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/ui-telemetrychart.json#/components/ui-telemetrychart"
+      }
+    },
+    "chains-chaincanvas": {
+      "id": "chains-chaincanvas",
+      "name": "ChainCanvas",
+      "docgen": {
+        "$ref": "../services/core/docgen/chains-chaincanvas.json#/components/chains-chaincanvas"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/chains-chaincanvas.json#/components/chains-chaincanvas"
+      }
+    },
+    "chains-chainstable": {
+      "id": "chains-chainstable",
+      "name": "ChainsTable",
+      "docgen": {
+        "$ref": "../services/core/docgen/chains-chainstable.json#/components/chains-chainstable"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/chains-chainstable.json#/components/chains-chainstable"
+      }
+    },
+    "chains-hopcapsule": {
+      "id": "chains-hopcapsule",
+      "name": "HopCapsule",
+      "docgen": {
+        "$ref": "../services/core/docgen/chains-hopcapsule.json#/components/chains-hopcapsule"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/chains-hopcapsule.json#/components/chains-hopcapsule"
+      }
+    },
+    "chains-transitpatchbay": {
+      "id": "chains-transitpatchbay",
+      "name": "TransitPatchbay",
+      "docgen": {
+        "$ref": "../services/core/docgen/chains-transitpatchbay.json#/components/chains-transitpatchbay"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/chains-transitpatchbay.json#/components/chains-transitpatchbay"
+      }
+    },
+    "gateways-gatewayformdrawer": {
+      "id": "gateways-gatewayformdrawer",
+      "name": "GatewayFormDrawer",
+      "docgen": {
+        "$ref": "../services/core/docgen/gateways-gatewayformdrawer.json#/components/gateways-gatewayformdrawer"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/gateways-gatewayformdrawer.json#/components/gateways-gatewayformdrawer"
+      }
+    },
+    "gateways-gatewaystable": {
+      "id": "gateways-gatewaystable",
+      "name": "GatewaysTable",
+      "docgen": {
+        "$ref": "../services/core/docgen/gateways-gatewaystable.json#/components/gateways-gatewaystable"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/gateways-gatewaystable.json#/components/gateways-gatewaystable"
+      }
+    },
+    "gateways-ingressconfigform": {
+      "id": "gateways-ingressconfigform",
+      "name": "IngressConfigForm",
+      "docgen": {
+        "$ref": "../services/core/docgen/gateways-ingressconfigform.json#/components/gateways-ingressconfigform"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/gateways-ingressconfigform.json#/components/gateways-ingressconfigform"
+      }
+    },
+    "gateways-ingressprotocolbadge": {
+      "id": "gateways-ingressprotocolbadge",
+      "name": "IngressProtocolBadge",
+      "docgen": {
+        "$ref": "../services/core/docgen/gateways-ingressprotocolbadge.json#/components/gateways-ingressprotocolbadge"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/gateways-ingressprotocolbadge.json#/components/gateways-ingressprotocolbadge"
+      }
+    },
+    "ip-changenodeipdrawer": {
+      "id": "ip-changenodeipdrawer",
+      "name": "ChangeNodeIPDrawer",
+      "docgen": {
+        "$ref": "../services/core/docgen/ip-changenodeipdrawer.json#/components/ip-changenodeipdrawer"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/ip-changenodeipdrawer.json#/components/ip-changenodeipdrawer"
+      }
+    },
+    "ip-rotationstepper": {
+      "id": "ip-rotationstepper",
+      "name": "RotationStepper",
+      "docgen": {
+        "$ref": "../services/core/docgen/ip-rotationstepper.json#/components/ip-rotationstepper"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/ip-rotationstepper.json#/components/ip-rotationstepper"
+      }
+    },
+    "live-livestatuspill": {
+      "id": "live-livestatuspill",
+      "name": "LiveStatusPill",
+      "docgen": {
+        "$ref": "../services/core/docgen/live-livestatuspill.json#/components/live-livestatuspill"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/live-livestatuspill.json#/components/live-livestatuspill"
+      }
+    },
+    "mirrors-managedmirrors": {
+      "id": "mirrors-managedmirrors",
+      "name": "MirrorsSettingsTab",
+      "docgen": {
+        "$ref": "../services/core/docgen/mirrors-managedmirrors.json#/components/mirrors-managedmirrors"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/mirrors-managedmirrors.json#/components/mirrors-managedmirrors"
+      }
+    },
+    "nodes-coreinstallprogressbanner": {
+      "id": "nodes-coreinstallprogressbanner",
+      "name": "CoreInstallProgressBanner",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-coreinstallprogressbanner.json#/components/nodes-coreinstallprogressbanner"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-coreinstallprogressbanner.json#/components/nodes-coreinstallprogressbanner"
+      }
+    },
+    "nodes-nodecloudstatuscard": {
+      "id": "nodes-nodecloudstatuscard",
+      "name": "NodeCloudStatusCard",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-nodecloudstatuscard.json#/components/nodes-nodecloudstatuscard"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-nodecloudstatuscard.json#/components/nodes-nodecloudstatuscard"
+      }
+    },
+    "nodes-nodecoresetupview": {
+      "id": "nodes-nodecoresetupview",
+      "name": "NodeCoreSetupView",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-nodecoresetupview.json#/components/nodes-nodecoresetupview"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-nodecoresetupview.json#/components/nodes-nodecoresetupview"
+      }
+    },
+    "nodes-nodecorestatuscell": {
+      "id": "nodes-nodecorestatuscell",
+      "name": "NodeCoreStatusCell",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-nodecorestatuscell.json#/components/nodes-nodecorestatuscell"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-nodecorestatuscell.json#/components/nodes-nodecorestatuscell"
+      }
+    },
+    "nodes-nodecoretab": {
+      "id": "nodes-nodecoretab",
+      "name": "NodeCoreTab",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-nodecoretab.json#/components/nodes-nodecoretab"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-nodecoretab.json#/components/nodes-nodecoretab"
+      }
+    },
+    "nodes-nodedetailheader": {
+      "id": "nodes-nodedetailheader",
+      "name": "NodeDetailHeader",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-nodedetailheader.json#/components/nodes-nodedetailheader"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-nodedetailheader.json#/components/nodes-nodedetailheader"
+      }
+    },
+    "nodes-nodeipandproviderstab": {
+      "id": "nodes-nodeipandproviderstab",
+      "name": "NodeIPAndProvidersTab",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-nodeipandproviderstab.json#/components/nodes-nodeipandproviderstab"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-nodeipandproviderstab.json#/components/nodes-nodeipandproviderstab"
+      }
+    },
+    "nodes-nodeoverviewtab": {
+      "id": "nodes-nodeoverviewtab",
+      "name": "NodeOverviewTab",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-nodeoverviewtab.json#/components/nodes-nodeoverviewtab"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-nodeoverviewtab.json#/components/nodes-nodeoverviewtab"
+      }
+    },
+    "nodes-nodetransportbadges": {
+      "id": "nodes-nodetransportbadges",
+      "name": "NodeTransportBadges",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-nodetransportbadges.json#/components/nodes-nodetransportbadges"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-nodetransportbadges.json#/components/nodes-nodetransportbadges"
+      }
+    },
+    "nodes-nodestable": {
+      "id": "nodes-nodestable",
+      "name": "NodesTable",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-nodestable.json#/components/nodes-nodestable"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-nodestable.json#/components/nodes-nodestable"
+      }
+    },
+    "nodes-providermetafieldseditor": {
+      "id": "nodes-providermetafieldseditor",
+      "name": "ProviderMetaFieldsEditor",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-providermetafieldseditor.json#/components/nodes-providermetafieldseditor"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-providermetafieldseditor.json#/components/nodes-providermetafieldseditor"
+      }
+    },
+    "nodes-providerserverpicker": {
+      "id": "nodes-providerserverpicker",
+      "name": "ProviderServerPicker",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-providerserverpicker.json#/components/nodes-providerserverpicker"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-providerserverpicker.json#/components/nodes-providerserverpicker"
+      }
+    },
+    "modules-nodes-reversetunneljoinsection": {
+      "id": "modules-nodes-reversetunneljoinsection",
+      "name": "ReverseTunnelJoinSection",
+      "docgen": {
+        "$ref": "../services/core/docgen/modules-nodes-reversetunneljoinsection.json#/components/modules-nodes-reversetunneljoinsection"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/modules-nodes-reversetunneljoinsection.json#/components/modules-nodes-reversetunneljoinsection"
+      }
+    },
+    "nodes-xrayinstalldialog": {
+      "id": "nodes-xrayinstalldialog",
+      "name": "XrayInstallDialog",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-xrayinstalldialog.json#/components/nodes-xrayinstalldialog"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-xrayinstalldialog.json#/components/nodes-xrayinstalldialog"
+      }
+    },
+    "overview-livefleetlist": {
+      "id": "overview-livefleetlist",
+      "name": "LiveFleetList",
+      "docgen": {
+        "$ref": "../services/core/docgen/overview-livefleetlist.json#/components/overview-livefleetlist"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/overview-livefleetlist.json#/components/overview-livefleetlist"
+      }
+    },
+    "overview-overviewkpigrid": {
+      "id": "overview-overviewkpigrid",
+      "name": "OverviewKpiGrid",
+      "docgen": {
+        "$ref": "../services/core/docgen/overview-overviewkpigrid.json#/components/overview-overviewkpigrid"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/overview-overviewkpigrid.json#/components/overview-overviewkpigrid"
+      }
+    },
+    "overview-overviewtelemetrycard": {
+      "id": "overview-overviewtelemetrycard",
+      "name": "OverviewTelemetryCard",
+      "docgen": {
+        "$ref": "../services/core/docgen/overview-overviewtelemetrycard.json#/components/overview-overviewtelemetrycard"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/overview-overviewtelemetrycard.json#/components/overview-overviewtelemetrycard"
+      }
+    },
+    "providers-addproviderdrawer": {
+      "id": "providers-addproviderdrawer",
+      "name": "AddProviderDrawer",
+      "docgen": {
+        "$ref": "../services/core/docgen/providers-addproviderdrawer.json#/components/providers-addproviderdrawer"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/providers-addproviderdrawer.json#/components/providers-addproviderdrawer"
+      }
+    },
+    "providers-editproviderdrawer": {
+      "id": "providers-editproviderdrawer",
+      "name": "EditProviderDrawer",
+      "docgen": {
+        "$ref": "../services/core/docgen/providers-editproviderdrawer.json#/components/providers-editproviderdrawer"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/providers-editproviderdrawer.json#/components/providers-editproviderdrawer"
+      }
+    },
+    "providers-providerstable": {
+      "id": "providers-providerstable",
+      "name": "ProvidersTable",
+      "docgen": {
+        "$ref": "../services/core/docgen/providers-providerstable.json#/components/providers-providerstable"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/providers-providerstable.json#/components/providers-providerstable"
+      }
+    },
+    "settings-generalsettingstab": {
+      "id": "settings-generalsettingstab",
+      "name": "GeneralSettingsTab",
+      "docgen": {
+        "$ref": "../services/core/docgen/settings-generalsettingstab.json#/components/settings-generalsettingstab"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/settings-generalsettingstab.json#/components/settings-generalsettingstab"
+      }
+    },
+    "shell-appshell": {
+      "id": "shell-appshell",
+      "name": "AppShell",
+      "docgen": {
+        "$ref": "../services/core/docgen/shell-appshell.json#/components/shell-appshell"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/shell-appshell.json#/components/shell-appshell"
+      }
+    },
+    "subscriptions-onlineipslist": {
+      "id": "subscriptions-onlineipslist",
+      "name": "OnlineIpsList",
+      "docgen": {
+        "$ref": "../services/core/docgen/subscriptions-onlineipslist.json#/components/subscriptions-onlineipslist"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/subscriptions-onlineipslist.json#/components/subscriptions-onlineipslist"
+      }
+    },
+    "subscriptions-subscriptionchainsbadge": {
+      "id": "subscriptions-subscriptionchainsbadge",
+      "name": "SubscriptionChainsBadge",
+      "docgen": {
+        "$ref": "../services/core/docgen/subscriptions-subscriptionchainsbadge.json#/components/subscriptions-subscriptionchainsbadge"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/subscriptions-subscriptionchainsbadge.json#/components/subscriptions-subscriptionchainsbadge"
+      }
+    },
+    "subscriptions-subscriptiondeliveryhero": {
+      "id": "subscriptions-subscriptiondeliveryhero",
+      "name": "SubscriptionDeliveryHero",
+      "docgen": {
+        "$ref": "../services/core/docgen/subscriptions-subscriptiondeliveryhero.json#/components/subscriptions-subscriptiondeliveryhero"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/subscriptions-subscriptiondeliveryhero.json#/components/subscriptions-subscriptiondeliveryhero"
+      }
+    },
+    "subscriptions-subscriptionformdrawer": {
+      "id": "subscriptions-subscriptionformdrawer",
+      "name": "SubscriptionFormDrawer",
+      "docgen": {
+        "$ref": "../services/core/docgen/subscriptions-subscriptionformdrawer.json#/components/subscriptions-subscriptionformdrawer"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/subscriptions-subscriptionformdrawer.json#/components/subscriptions-subscriptionformdrawer"
+      }
+    },
+    "users-userexpandedsubscriptions": {
+      "id": "users-userexpandedsubscriptions",
+      "name": "UserExpandedSubscriptions",
+      "docgen": {
+        "$ref": "../services/core/docgen/users-userexpandedsubscriptions.json#/components/users-userexpandedsubscriptions"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/users-userexpandedsubscriptions.json#/components/users-userexpandedsubscriptions"
+      }
+    },
+    "users-useripactivitycell": {
+      "id": "users-useripactivitycell",
+      "name": "UserIpActivityCell",
+      "docgen": {
+        "$ref": "../services/core/docgen/users-useripactivitycell.json#/components/users-useripactivitycell"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/users-useripactivitycell.json#/components/users-useripactivitycell"
+      }
+    },
+    "users-useroverviewcard": {
+      "id": "users-useroverviewcard",
+      "name": "UserOverviewCard",
+      "docgen": {
+        "$ref": "../services/core/docgen/users-useroverviewcard.json#/components/users-useroverviewcard"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/users-useroverviewcard.json#/components/users-useroverviewcard"
+      }
+    },
+    "pages-overviewpage": {
+      "id": "pages-overviewpage",
+      "name": "OverviewPage",
+      "docgen": {
+        "$ref": "../services/core/docgen/pages-overviewpage.json#/components/pages-overviewpage"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/pages-overviewpage.json#/components/pages-overviewpage"
+      }
+    },
+    "pages-userdetailpage": {
+      "id": "pages-userdetailpage",
+      "name": "UserDetailRouteHarness",
+      "docgen": {
+        "$ref": "../services/core/docgen/pages-userdetailpage.json#/components/pages-userdetailpage"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/pages-userdetailpage.json#/components/pages-userdetailpage"
+      }
+    },
+    "pages-userspage": {
+      "id": "pages-userspage",
+      "name": "UsersPage",
+      "docgen": {
+        "$ref": "../services/core/docgen/pages-userspage.json#/components/pages-userspage"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/pages-userspage.json#/components/pages-userspage"
+      }
+    }
+  },
+  "meta": {
+    "docgen": "react-component-meta",
+    "durationMs": 0
+  }
+}
