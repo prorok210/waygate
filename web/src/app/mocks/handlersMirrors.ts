@@ -9,6 +9,7 @@ import {
   listMockMirrors,
   patchMockMirror,
   preflightMockMirror,
+  renewMockMirror,
 } from './mirrorStore';
 
 export const mirrorHandlers = [
@@ -63,12 +64,30 @@ export const mirrorHandlers = [
     return HttpResponse.json(res.mirror);
   }),
 
-  http.delete('/api/v1/mirrors/:id', ({ params }) => {
+  http.delete('/api/v1/mirrors/:id', ({ params, request }) => {
+    const cleanupParam = new URL(request.url).searchParams.get('cleanup_dns');
+    if (cleanupParam !== null && cleanupParam !== 'true' && cleanupParam !== 'false') {
+      return HttpResponse.json(
+        { code: 'bad_request', error: 'cleanup_dns must be a boolean' },
+        { status: 400 },
+      );
+    }
     return deleteMockMirror(parseId(params.id)) ? HttpResponse.json({ ok: true }) : notFound('mirror');
   }),
 
   http.post('/api/v1/mirrors/:id/check', ({ params }) => {
     const updated = checkMockMirror(parseId(params.id));
     return updated ? HttpResponse.json(updated) : notFound('mirror');
+  }),
+
+  http.post('/api/v1/mirrors/:id/renew', ({ params }) => {
+    const res = renewMockMirror(parseId(params.id));
+    if (!res.mirror) {
+      return HttpResponse.json(
+        { code: res.code ?? 'bad_request', error: res.error ?? 'renew failed' },
+        { status: res.status ?? 400 },
+      );
+    }
+    return HttpResponse.json(res.mirror);
   }),
 ];

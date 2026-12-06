@@ -459,4 +459,152 @@ func TestMirrorServerRateLimitAndAgentHTTPHandlers(t *testing.T) {
 	noMirrorRec := httptest.NewRecorder()
 	noMirrorSrv.Handler().ServeHTTP(noMirrorRec, noMirrorReq)
 	assert.Equal(t, http.StatusNotImplemented, noMirrorRec.Code)
+
+	noChallReq := httptest.NewRequest(http.MethodPost, proto.PathMirrorsACMEChallenge, strings.NewReader(`{"domain":"a.example.com","action":"clear"}`))
+	noChallRec := httptest.NewRecorder()
+	noMirrorSrv.Handler().ServeHTTP(noChallRec, noChallReq)
+	assert.Equal(t, http.StatusNotImplemented, noChallRec.Code)
+}
+
+func TestMirrorServer_TLSALPN01ChallengeLifecycleAndMemoryOnly(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	stateDir := filepath.Join(t.TempDir(), "state")
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	var nowMu sync.Mutex
+
+	ms := NewMirrorServer(MirrorServerConfig{
+		StateDir:   stateDir,
+		ListenHost: "127.0.0.1",
+		ListenFn: func(ctx context.Context, network, _ string) (net.Listener, error) {
+			var lc net.ListenConfig
+			return lc.Listen(ctx, network, "127.0.0.1:0")
+		},
+		Clock: func() time.Time {
+			nowMu.Lock()
+			defer nowMu.Unlock()
+			return now
+		},
+	})
+	defer ms.Close(ctx)
+
+	xrayMgr, err := NewXrayManager(XrayManagerConfig{
+		ConfigPath:          filepath.Join(stateDir, "xray.json"),
+		Runner:              &mockXrayRunner{running: true, version: "25.1.1"},
+		HealthCheckAttempts: 2,
+		HealthCheckInterval: time.Millisecond,
+	})
+	require.NoError(t, err)
+	agentSrv, err := NewServer(ServerConfig{TunnelOnly: true, Role: "node", XrayManager: xrayMgr, MirrorServer: ms})
+	require.NoError(t, err)
+
+	challCert, challKey, _ := generateTestLeafCertPEM(t, "alpn.example.com", now.Add(time.Hour))
+	realCert, realKey, realPool := generateTestLeafCertPEM(t, "alpn.example.com", now.Add(90*24*time.Hour))
+
+	// Install temporary TLS-ALPN-01 challenge when port 443 has no regular mirrors yet.
+	setBody, _ := json.Marshal(proto.MirrorACMEChallengeRequest{
+		Domain:     "alpn.example.com",
+		Action:     proto.ACMEChallengeActionSet,
+		ListenPort: 443,
+		CertPEM:    challCert,
+		KeyPEM:     challKey,
+		TTLSec:     120,
+	})
+	setReq := httptest.NewRequest(http.MethodPost, proto.PathMirrorsACMEChallenge, bytes.NewReader(setBody))
+	setRec := httptest.NewRecorder()
+	agentSrv.Handler().ServeHTTP(setRec, setReq)
+	require.Equal(t, http.StatusOK, setRec.Code)
+
+	boundAddr := ms.BoundAddr(443)
+	require.NotEmpty(t, boundAddr, "port 443 temporary listener should bind for first ALPN challenge")
+
+	// Handshake offering acme-tls/1 receives challenge cert.
+	conn, err := tls.Dial("tcp", boundAddr, &tls.Config{
+		ServerName:         "alpn.example.com",
+		NextProtos:         []string{proto.ACMEALPNProto},
+		InsecureSkipVerify: true, //nolint:gosec // verifying self-signed challenge cert directly
+	})
+	require.NoError(t, err)
+	state := conn.ConnectionState()
+	_ = conn.Close()
+	assert.Equal(t, proto.ACMEALPNProto, state.NegotiatedProtocol)
+	require.NotEmpty(t, state.PeerCertificates)
+
+	// Handshake without acme-tls/1 does NOT receive challenge cert when no mirror cert is installed.
+	_, err = tls.Dial("tcp", boundAddr, &tls.Config{
+		ServerName:         "alpn.example.com",
+		NextProtos:         []string{"h2", "http/1.1"},
+		InsecureSkipVerify: true, //nolint:gosec // negative handshake check
+	})
+	require.Error(t, err)
+
+	// Clear removes challenge and tears down idle temporary listener.
+	clrBody, _ := json.Marshal(proto.MirrorACMEChallengeRequest{
+		Domain:     "alpn.example.com",
+		Action:     proto.ACMEChallengeActionClear,
+		ListenPort: 443,
+	})
+	clrReq := httptest.NewRequest(http.MethodPost, proto.PathMirrorsACMEChallenge, bytes.NewReader(clrBody))
+	clrRec := httptest.NewRecorder()
+	agentSrv.Handler().ServeHTTP(clrRec, clrReq)
+	require.Equal(t, http.StatusOK, clrRec.Code)
+	assert.Empty(t, ms.BoundAddr(443))
+
+	// Now apply regular mirror on port 443 and verify renewal coexistence + TTL expiration.
+	_, err = ms.Apply(ctx, []proto.MirrorSyncItem{{
+		ID:         9,
+		Domain:     "alpn.example.com",
+		ListenMode: proto.MirrorListenModeDedicatedPort,
+		ListenPort: 443,
+		CertPEM:    realCert,
+		KeyPEM:     realKey,
+		SubPrefix:  "s",
+	}})
+	require.NoError(t, err)
+	boundAddr = ms.BoundAddr(443)
+	require.NotEmpty(t, boundAddr)
+
+	_, err = ms.SetACMEChallenge(ctx, proto.MirrorACMEChallengeRequest{
+		Domain:     "alpn.example.com",
+		Action:     proto.ACMEChallengeActionSet,
+		ListenPort: 443,
+		CertPEM:    challCert,
+		KeyPEM:     challKey,
+		TTLSec:     60,
+	})
+	require.NoError(t, err)
+
+	// Regular TLS handshake still uses realCert verified by realPool while challenge is active.
+	regConn, err := tls.Dial("tcp", boundAddr, &tls.Config{
+		ServerName: "alpn.example.com",
+		NextProtos: []string{"http/1.1"},
+		RootCAs:    realPool,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "http/1.1", regConn.ConnectionState().NegotiatedProtocol)
+	_ = regConn.Close()
+
+	// Challenge cert must never appear in mirrors.json on disk.
+	persistedBytes, err := os.ReadFile(filepath.Join(stateDir, "mirrors.json"))
+	require.NoError(t, err)
+	assert.NotContains(t, string(persistedBytes), strings.TrimSpace(challCert))
+
+	// Advancing clock past TTL invalidates challenge cert cleanly while keeping regular mirror running.
+	nowMu.Lock()
+	now = now.Add(61 * time.Second)
+	nowMu.Unlock()
+	_, err = tls.Dial("tcp", boundAddr, &tls.Config{
+		ServerName:         "alpn.example.com",
+		NextProtos:         []string{proto.ACMEALPNProto},
+		InsecureSkipVerify: true, //nolint:gosec // negative expiry check
+	})
+	require.Error(t, err)
+	assert.NotEmpty(t, ms.BoundAddr(443))
+
+	// Invalid challenge payloads return 400.
+	badChallReq := httptest.NewRequest(http.MethodPost, proto.PathMirrorsACMEChallenge, strings.NewReader(`{"domain":"alpn.example.com","action":"set","cert_pem":"bad","key_pem":"bad"}`))
+	badChallRec := httptest.NewRecorder()
+	agentSrv.Handler().ServeHTTP(badChallRec, badChallReq)
+	assert.Equal(t, http.StatusBadRequest, badChallRec.Code)
 }

@@ -64,6 +64,18 @@ export const ALERT_METRIC_OPTIONS: readonly AlertMetricOption[] = [
     unit: 'days',
     helper: 'Remaining days before mTLS cert expires',
   },
+  {
+    value: 'mirror_down',
+    label: 'Mirror Down (0/1)',
+    unit: 'flag',
+    helper: '1 when an enabled subscription mirror fails reachability probes',
+  },
+  {
+    value: 'mirror_cert_expiry_days',
+    label: 'Mirror TLS Cert Expiry (days)',
+    unit: 'days',
+    helper: 'Remaining days before managed mirror TLS certificate expires',
+  },
 ] as const;
 
 export const ALERT_OPERATOR_OPTIONS: readonly { value: AlertOperator; label: string }[] = [

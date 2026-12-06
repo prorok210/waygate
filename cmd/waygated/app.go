@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/prorok210/waygate/internal/acme"
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/config"
 	"github.com/prorok210/waygate/internal/crypto"
@@ -65,6 +66,9 @@ type appOptions struct {
 	allowPrivateMirrorHealth bool
 	mirrorCheckInterval      time.Duration
 	mirrorProbeDialFn        func(ctx context.Context, network, addr string) (net.Conn, error)
+	acmeDirectoryURL         string
+	acmeHTTPClient           *http.Client
+	acmeDNSWait              time.Duration
 }
 
 // AppOption customizes waygated App wiring (primarily for logging and tests).
@@ -192,6 +196,8 @@ type App struct {
 	tunnelRegistry     *tunnel.Registry
 	tunnelServer       *tunnel.Server
 	syncer             *clustersync.ClusterSyncer
+	acmeMgr            *acme.Manager
+	acmeHTTPClient     *http.Client
 	mirrorMgr          *clustersync.MirrorManager
 	settingsMgr        *server.RuntimeSettingsManager
 	telegramMgr        *reloadableTelegramManager
@@ -293,11 +299,6 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 	}
 	cleanups = append(cleanups, func() { a.syncer.Close() })
 
-	if err := a.initMirrors(context.Background(), &o, defaults.resolveIPs); err != nil {
-		return nil, err
-	}
-	cleanups = append(cleanups, func() { a.mirrorMgr.Close() })
-
 	if err := a.initMetricsAndAlerts(a.telegramMgr); err != nil {
 		return nil, err
 	}
@@ -306,6 +307,16 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 		return nil, err
 	}
 	cleanups = append(cleanups, func() { a.providerHTTPClient.CloseIdleConnections() })
+
+	if err := a.initMirrors(context.Background(), &o, defaults.resolveIPs); err != nil {
+		return nil, err
+	}
+	cleanups = append(cleanups, func() {
+		a.mirrorMgr.Close()
+		if a.acmeHTTPClient != nil {
+			a.acmeHTTPClient.CloseIdleConnections()
+		}
+	})
 
 	if err := a.initHTTPServers(&o, defaults.resolveIPs); err != nil {
 		return nil, err
@@ -558,6 +569,9 @@ func (a *App) initMetricsAndAlerts(notifier metrics.Notifier) error {
 				a.logger.Warn("metrics collection error", "error", bgErr.Error())
 			},
 			OnCycleComplete: a.handleCollectorCycle,
+			SnapshotEnricher: func(enrichCtx context.Context, snap *metrics.NodeSnapshot) {
+				clustersync.PopulateMirrorSnapshotMetrics(enrichCtx, a.store, a.clock().UTC(), snap)
+			},
 		},
 		a.syncer,
 		metricsAdapter,
@@ -1066,6 +1080,9 @@ func (a *App) closeResources() error {
 	}
 	if a.providerHTTPClient != nil {
 		a.providerHTTPClient.CloseIdleConnections()
+	}
+	if a.acmeHTTPClient != nil {
+		a.acmeHTTPClient.CloseIdleConnections()
 	}
 	if a.store != nil {
 		if err := a.store.Close(); err != nil {

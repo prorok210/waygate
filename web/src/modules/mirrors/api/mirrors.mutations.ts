@@ -17,10 +17,15 @@ export const mirrorsMutations = {
     }),
   remove: () =>
     mutationOptions({
-      mutationFn: (id: number) => mirrorsApi.remove(id),
+      mutationFn: ({ id, cleanupDns = false }: { id: number; cleanupDns?: boolean }) =>
+        mirrorsApi.remove(id, cleanupDns),
     }),
   check: () =>
     mutationOptions({
       mutationFn: (id: number) => mirrorsApi.check(id),
+    }),
+  renew: () =>
+    mutationOptions({
+      mutationFn: (id: number) => mirrorsApi.renew(id),
     }),
 };

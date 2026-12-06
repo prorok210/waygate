@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { MOCK_MIRRORS } from '@/app/mocks/mirrorStore';
 import { renderWithProviders } from '@/test/testUtils';
 import {
+  getMirrorCertExpiryStatus,
+  isACMETLSMode,
   isValidMirrorDomain,
   parseMirrorPort,
   summarizeMirrorsByNode,
@@ -17,6 +19,10 @@ const MESSAGES = {
   domainRequired: 'domain required',
   domainInvalid: 'domain invalid',
   portRange: 'port range',
+  alpnPort443: 'alpn port 443',
+  acmeEmailInvalid: 'acme email invalid',
+  dnsProviderRequired: 'dns provider required',
+  dnsProviderTxtUnsupported: 'dns provider txt unsupported',
   certRequired: 'cert required',
   keyRequired: 'key required',
   certPairRequired: 'cert pair required',
@@ -29,6 +35,11 @@ function makeValues(overrides: Partial<MirrorFormValues> = {}): MirrorFormValues
     listen_mode: 'dedicated_port',
     listen_port: '2096',
     tls_mode: 'custom_pem',
+    acme_provider: 'letsencrypt',
+    acme_email: '',
+    dns_provider_id: '',
+    auto_dns: false,
+    dns_proxied: false,
     cert_pem: 'CERT_PEM',
     key_pem: 'KEY_PEM',
     replaceCert: true,
@@ -112,13 +123,92 @@ describe('mirrorValidation', () => {
     });
   });
 
-  it('summarizes mirrors by node ID accurately', () => {
+  it('validates ACME DNS-01, ACME TLS-ALPN-01, Auto-DNS, and email rules', () => {
+    expect(isACMETLSMode('custom_pem')).toBe(false);
+    expect(isACMETLSMode('acme_dns01')).toBe(true);
+    expect(isACMETLSMode('acme_alpn01')).toBe(true);
+
+    // acme_dns01 skips PEM requirement but requires TXT-capable DNS provider
+    expect(
+      validateMirrorForm(
+        makeValues({ tls_mode: 'acme_dns01', cert_pem: '', key_pem: '', dns_provider_id: '2' }),
+        false,
+        MESSAGES,
+        { dnsProviderSupportsTxt: true },
+      ),
+    ).toEqual({});
+
+    expect(
+      validateMirrorForm(
+        makeValues({ tls_mode: 'acme_dns01', cert_pem: '', key_pem: '', dns_provider_id: '' }),
+        false,
+        MESSAGES,
+      ),
+    ).toEqual({ dns_provider_id: MESSAGES.dnsProviderRequired });
+
+    expect(
+      validateMirrorForm(
+        makeValues({ tls_mode: 'acme_dns01', cert_pem: '', key_pem: '', dns_provider_id: '2' }),
+        false,
+        MESSAGES,
+        { dnsProviderSupportsTxt: false },
+      ),
+    ).toEqual({ dns_provider_id: MESSAGES.dnsProviderTxtUnsupported });
+
+    // acme_alpn01 requires listen_port 443 and allows empty DNS provider and PEM
+    expect(
+      validateMirrorForm(
+        makeValues({ tls_mode: 'acme_alpn01', listen_port: '2096', cert_pem: '', key_pem: '' }),
+        false,
+        MESSAGES,
+      ),
+    ).toEqual({ listen_port: MESSAGES.alpnPort443 });
+
+    expect(
+      validateMirrorForm(
+        makeValues({ tls_mode: 'acme_alpn01', listen_port: '443', cert_pem: '', key_pem: '' }),
+        false,
+        MESSAGES,
+      ),
+    ).toEqual({});
+
+    // Auto-DNS requires dns_provider_id and checks invalid ACME email format
+    expect(
+      validateMirrorForm(
+        makeValues({
+          tls_mode: 'acme_alpn01',
+          listen_port: '443',
+          cert_pem: '',
+          key_pem: '',
+          acme_email: 'not-an-email',
+          auto_dns: true,
+        }),
+        false,
+        MESSAGES,
+      ),
+    ).toEqual({
+      acme_email: MESSAGES.acmeEmailInvalid,
+      dns_provider_id: MESSAGES.dnsProviderRequired,
+    });
+  });
+
+  it('computes certificate expiry threshold and summarizes mirrors by node ID accurately', () => {
+    const now = Date.parse('2026-12-01T00:00:00Z');
+    expect(getMirrorCertExpiryStatus(undefined, now)).toEqual({ daysLeft: null, level: 'none' });
+    expect(getMirrorCertExpiryStatus('2026-11-30T23:59:00Z', now)).toEqual({ daysLeft: 0, level: 'expired' });
+    expect(getMirrorCertExpiryStatus('2026-12-06T00:00:00Z', now)).toEqual({
+      daysLeft: 5,
+      level: 'expiring',
+    });
+    expect(getMirrorCertExpiryStatus('2027-01-15T00:00:00Z', now)).toEqual({ daysLeft: 45, level: 'ok' });
+
     const summary = summarizeMirrorsByNode(MOCK_MIRRORS);
     expect(summary[4]).toEqual({
       total: 2,
       active: 1,
       degraded: 1,
       error: 0,
+      expiringSoon: 0,
       urls: ['https://sub-fi.example.com:2096', 'https://backup-fi.example.com:8443'],
     });
     expect(summary[99]).toBeUndefined();
@@ -143,7 +233,7 @@ describe('Mirror status badges and table indicator', () => {
     expect(screen.getByText('Disabled')).toBeInTheDocument();
   });
 
-  it('renders NodeMirrorIndicator only when summary has mirrors', () => {
+  it('renders NodeMirrorIndicator only when summary has mirrors and marks expiring certs with warn tone', () => {
     const summary = summarizeMirrorsByNode(MOCK_MIRRORS);
     const { rerender } = renderWithProviders(<NodeMirrorIndicator summary={undefined} />);
     expect(screen.queryByTestId('node-mirror-indicator')).not.toBeInTheDocument();
@@ -151,5 +241,19 @@ describe('Mirror status badges and table indicator', () => {
     rerender(<NodeMirrorIndicator summary={summary[4]} />);
     const pill = screen.getByTestId('node-mirror-indicator');
     expect(pill).toHaveTextContent('1/2');
+
+    rerender(
+      <NodeMirrorIndicator
+        summary={{
+          total: 1,
+          active: 1,
+          degraded: 0,
+          error: 0,
+          expiringSoon: 1,
+          urls: ['https://a.example.com'],
+        }}
+      />,
+    );
+    expect(screen.getByTestId('node-mirror-indicator').className).toContain('text-warn');
   });
 });

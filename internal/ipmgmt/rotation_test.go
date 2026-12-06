@@ -1384,3 +1384,103 @@ func TestRotationManager_MockProviderAndMockProberInteractions(t *testing.T) {
 		assert.Equal(t, StateCompleted, verRes.Rotation.State)
 	})
 }
+
+func TestRotationManager_PerRecordDNSProviderCutoverAndRollback(t *testing.T) {
+	t.Parallel()
+
+	startCFMock := func(zoneID, domain, initialIP string, initialProxied bool) (*httptest.Server, *sync.Mutex, map[string]cfDNSRecordPayload) {
+		var mu sync.Mutex
+		recs := map[string]cfDNSRecordPayload{
+			"A|" + domain: {
+				ID:      "rec-" + zoneID,
+				Type:    "A",
+				Name:    domain,
+				Content: initialIP,
+				TTL:     120,
+				Proxied: initialProxied,
+			},
+		}
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			prefix := "/zones/" + zoneID + "/dns_records"
+			switch {
+			case r.Method == http.MethodGet && r.URL.Path == prefix:
+				var res []cfDNSRecordPayload
+				if rec, ok := recs[r.URL.Query().Get("type")+"|"+r.URL.Query().Get("name")]; ok {
+					res = append(res, rec)
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "errors": []any{}, "result": res})
+			case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, prefix+"/"):
+				var body cfDNSRecordPayload
+				require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+				body.ID = strings.TrimPrefix(r.URL.Path, prefix+"/")
+				recs[body.Type+"|"+body.Name] = body
+				_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "errors": []any{}, "result": body})
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		t.Cleanup(srv.Close)
+		return srv, &mu, recs
+	}
+
+	srv1, mu1, recs1 := startCFMock("zone-m1", "m1.example.com", "192.0.2.10", true)
+	srv2, mu2, recs2 := startCFMock("zone-m2", "m2.example.com", "192.0.2.10", false)
+
+	prov1, err := NewProvider(ProviderKindCloudflare, map[string]string{"api_token": "tok-1", "zone_id": "zone-m1"}, WithBaseURL(srv1.URL))
+	require.NoError(t, err)
+	prov2, err := NewProvider(ProviderKindCloudflare, map[string]string{"api_token": "tok-2", "zone_id": "zone-m2"}, WithBaseURL(srv2.URL))
+	require.NoError(t, err)
+
+	p1ID, p2ID := int64(101), int64(102)
+	proxiedTrue, proxiedFalse := true, false
+
+	mgr, err := NewRotationManager(RotationManagerConfig{
+		Store:      newMemRotationStore(),
+		Nodes:      &memNodeUpdater{nodes: map[int64]*NodeRecord{11: {ID: 11, Name: "rev-1", PublicIPv4: "192.0.2.10", Enabled: true}}},
+		Reconciler: &mockReconciler{},
+		Prober:     &fakeProber{},
+		Providers:  &mapProviderResolver{providers: map[int64]Provider{p1ID: prov1, p2ID: prov2}},
+	})
+	require.NoError(t, err)
+
+	rot, err := mgr.Plan(context.Background(), "admin", PlanRequest{
+		NodeID:        11,
+		NewIPv4:       "198.51.100.11",
+		SkipGateProbe: true,
+		AutoRollback:  false,
+		DNSRecords: []DNSPlanRecord{
+			{DNSProviderID: &p1ID, Name: "m1.example.com", Family: FamilyIPv4, Proxied: &proxiedTrue},
+			{DNSProviderID: &p2ID, Name: "m2.example.com", Family: FamilyIPv4, Proxied: &proxiedFalse},
+		},
+	})
+	require.NoError(t, err)
+
+	_, err = mgr.Gate(context.Background(), "admin", rot.ID)
+	require.NoError(t, err)
+	cutRot, err := mgr.Cutover(context.Background(), "admin", rot.ID)
+	require.NoError(t, err)
+	assert.Equal(t, StateVerifying, cutRot.State)
+
+	mu1.Lock()
+	assert.Equal(t, "198.51.100.11", recs1["A|m1.example.com"].Content)
+	assert.True(t, recs1["A|m1.example.com"].Proxied)
+	mu1.Unlock()
+
+	mu2.Lock()
+	assert.Equal(t, "198.51.100.11", recs2["A|m2.example.com"].Content)
+	assert.False(t, recs2["A|m2.example.com"].Proxied)
+	mu2.Unlock()
+
+	rolled, err := mgr.Rollback(context.Background(), "admin", rot.ID)
+	require.NoError(t, err)
+	assert.Equal(t, StateRolledBack, rolled.State)
+
+	mu1.Lock()
+	assert.Equal(t, "192.0.2.10", recs1["A|m1.example.com"].Content)
+	mu1.Unlock()
+	mu2.Lock()
+	assert.Equal(t, "192.0.2.10", recs2["A|m2.example.com"].Content)
+	mu2.Unlock()
+}

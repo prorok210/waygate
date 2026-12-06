@@ -424,7 +424,7 @@ describe('AlertsPage (S11)', () => {
     const operatorOptions = await getRadixSelectOptions(user, screen.getByLabelText(/Operator/));
     const severityOptions = await getRadixSelectOptions(user, screen.getByLabelText(/Severity/));
 
-    expect(metricOptions).toHaveLength(12);
+    expect(metricOptions).toHaveLength(14);
     expect(operatorOptions).toHaveLength(5);
     expect(severityOptions).toHaveLength(3);
     expect(metricOptions.map((o) => o.value)).toEqual([
@@ -440,6 +440,8 @@ describe('AlertsPage (S11)', () => {
       'transit_degraded',
       'ip_unhealthy',
       'cert_expiry_days',
+      'mirror_down',
+      'mirror_cert_expiry_days',
     ]);
   });
 

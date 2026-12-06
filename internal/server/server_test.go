@@ -4313,7 +4313,7 @@ func TestAlertRulesBuiltinProtectionAndEventsFiltering(t *testing.T) {
 		Items []AlertRuleDTO `json:"items"`
 	}
 	require.NoError(t, json.Unmarshal(listRec.Body.Bytes(), &rulesList))
-	require.Len(t, rulesList.Items, 7)
+	require.Len(t, rulesList.Items, 9)
 
 	builtin := rulesList.Items[0]
 	assert.True(t, builtin.IsBuiltin)

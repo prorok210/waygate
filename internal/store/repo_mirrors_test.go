@@ -2,7 +2,11 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -181,4 +185,156 @@ func TestMirrorsACMEAccountsTablePresentAndSchemaConstraints(t *testing.T) {
 		VALUES (?, 'badport.example.com', 70000, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')
 	`, node.ID)
 	require.Error(t, err)
+}
+
+func TestMirrorsACMEAccountsCRUDAndAutoDNSFields(t *testing.T) {
+	ctx := context.Background()
+	s := openTestStore(t)
+	node := createTestReverseNode(t, s, "rev-autodns-node")
+
+	dnsProv := &Provider{
+		Name:      "cf-dns",
+		Kind:      "cloudflare",
+		Category:  "dns",
+		ConfigEnc: "v1:cipher",
+	}
+	require.NoError(t, s.CreateProvider(ctx, dnsProv))
+	vmProv := &Provider{
+		Name:      "hetzner-vm",
+		Kind:      "hetzner",
+		Category:  "vm",
+		ConfigEnc: "v1:cipher",
+	}
+	require.NoError(t, s.CreateProvider(ctx, vmProv))
+
+	// Wrong category provider rejected.
+	_, err := s.CreateMirror(ctx, &SubscriptionMirror{
+		NodeID:        node.ID,
+		Domain:        "badcat.example.com",
+		ListenPort:    443,
+		TLSMode:       MirrorTLSModeACMEDNS01,
+		DNSProviderID: &vmProv.ID,
+		AutoDNS:       true,
+		Enabled:       true,
+	})
+	require.ErrorIs(t, err, ErrInvalidInput)
+
+	// Valid acme_alpn01 + auto_dns + dns_provider_id persists and clears cleanly on provider delete.
+	m, err := s.CreateMirror(ctx, &SubscriptionMirror{
+		NodeID:        node.ID,
+		Domain:        "alpn.example.com",
+		ListenPort:    443,
+		TLSMode:       MirrorTLSModeACMEALPN01,
+		ACMEProvider:  "letsencrypt",
+		ACMEEmail:     "ops@example.com",
+		DNSProviderID: &dnsProv.ID,
+		AutoDNS:       true,
+		DNSProxied:    false,
+		Enabled:       true,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, m.DNSProviderID)
+	assert.Equal(t, dnsProv.ID, *m.DNSProviderID)
+	assert.True(t, m.AutoDNS)
+	assert.False(t, m.DNSProxied)
+	assert.Equal(t, MirrorTLSModeACMEALPN01, m.TLSMode)
+
+	// ACME account upsert and retrieval.
+	_, err = s.GetACMEAccount(ctx, "letsencrypt", "ops@example.com")
+	require.ErrorIs(t, err, ErrNotFound)
+
+	createdAcct, err := s.UpsertACMEAccount(ctx, &ACMEAccount{
+		Provider:      "LetsEncrypt",
+		Email:         "OPS@example.com",
+		AccountURL:    "https://acme.example.com/acct/100",
+		AccountKeyEnc: []byte("enc-key-v1"),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "letsencrypt", createdAcct.Provider)
+	assert.Equal(t, "ops@example.com", createdAcct.Email)
+	assert.Equal(t, "https://acme.example.com/acct/100", createdAcct.AccountURL)
+	assert.Equal(t, []byte("enc-key-v1"), createdAcct.AccountKeyEnc)
+
+	updatedAcct, err := s.UpsertACMEAccount(ctx, &ACMEAccount{
+		Provider:      "letsencrypt",
+		Email:         "ops@example.com",
+		AccountURL:    "https://acme.example.com/acct/200",
+		AccountKeyEnc: []byte("enc-key-v2"),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, createdAcct.ID, updatedAcct.ID)
+	assert.Equal(t, "https://acme.example.com/acct/200", updatedAcct.AccountURL)
+	assert.Equal(t, []byte("enc-key-v2"), updatedAcct.AccountKeyEnc)
+
+	// Deleting DNS provider nulls mirror's dns_provider_id cleanly.
+	require.NoError(t, s.DeleteProvider(ctx, dnsProv.ID))
+	reloaded, err := s.GetMirror(ctx, m.ID)
+	require.NoError(t, err)
+	assert.Nil(t, reloaded.DNSProviderID)
+}
+
+func TestMigration0008UpgradeFromV7PreservesMirrors(t *testing.T) {
+	ctx := context.Background()
+	dbDir := filepath.Join(t.TempDir(), "db")
+	require.NoError(t, os.MkdirAll(dbDir, 0o700))
+	dbPath := filepath.Join(dbDir, "v7-upgrade.db")
+
+	rawDB, err := sql.Open("sqlite", dbPath)
+	require.NoError(t, err)
+	for v, name := range []string{
+		"migrations/0001_init.sql",
+		"migrations/0002_node_transit_transport.sql",
+		"migrations/0003_node_multicore.sql",
+		"migrations/0004_chain_transit_prefer.sql",
+		"migrations/0005_agent_first_nodes.sql",
+		"migrations/0006_reverse_tunnel_enrollment.sql",
+		"migrations/0007_subscription_mirrors.sql",
+	} {
+		migSQL, readErr := fs.ReadFile(migrationsFS, name)
+		require.NoError(t, readErr)
+		_, execErr := rawDB.ExecContext(ctx, string(migSQL))
+		require.NoError(t, execErr)
+		if v == 0 {
+			_, execErr = rawDB.ExecContext(ctx, `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)`)
+			require.NoError(t, execErr)
+		}
+		_, execErr = rawDB.ExecContext(ctx, `INSERT INTO schema_migrations(version, applied_at) VALUES(?, ?)`, v+1, "2026-12-01T00:00:00Z")
+		require.NoError(t, execErr)
+	}
+	_, err = rawDB.ExecContext(ctx, `
+		INSERT INTO nodes(id, name, connection_mode, agent_addr, public_ipv4, core_type, enabled, created_at, updated_at)
+		VALUES(1, 'v7-rev', 'reverse', '10.250.0.10:9223', '198.51.100.10', 'xray', 1, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`)
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, `
+		INSERT INTO subscription_mirrors(id, node_id, domain, listen_mode, listen_port, tls_mode, enabled, status, created_at, updated_at)
+		VALUES(1, 1, 'legacy-mirror.example.com', 'dedicated_port', 2096, 'custom_pem', 1, 'active', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`)
+	require.NoError(t, err)
+	require.NoError(t, rawDB.Close())
+	require.NoError(t, os.Chmod(dbPath, 0o600))
+
+	st, err := Open(dbPath)
+	require.NoError(t, err)
+	defer func() { _ = st.Close() }()
+
+	ver, err := st.SchemaVersion(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 8, ver)
+
+	existing, err := st.GetMirror(ctx, 1)
+	require.NoError(t, err)
+	assert.Equal(t, "legacy-mirror.example.com", existing.Domain)
+	assert.Nil(t, existing.DNSProviderID)
+	assert.False(t, existing.AutoDNS)
+	assert.False(t, existing.DNSProxied)
+
+	// New acme_alpn01 CHECK constraint succeeds after v8 upgrade.
+	alpn, err := st.CreateMirror(ctx, &SubscriptionMirror{
+		NodeID:     1,
+		Domain:     "alpn-upgraded.example.com",
+		ListenPort: 443,
+		TLSMode:    MirrorTLSModeACMEALPN01,
+		Enabled:    true,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, MirrorTLSModeACMEALPN01, alpn.TLSMode)
 }

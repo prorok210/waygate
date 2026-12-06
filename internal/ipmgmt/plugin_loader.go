@@ -289,8 +289,8 @@ func validatePluginManifest(m *pluginManifest) error {
 func validatePluginCategoryAndCaps(category string, caps *Capabilities) error {
 	switch ProviderCategory(category) {
 	case CategoryVM:
-		if caps.CanManageDNS {
-			return fmt.Errorf("%w: vm plugin must not set can_manage_dns", ErrInvalidConfig)
+		if caps.CanManageDNS || caps.CanManageTXT {
+			return fmt.Errorf("%w: vm plugin must not set can_manage_dns or can_manage_txt", ErrInvalidConfig)
 		}
 		if !caps.CanAllocateIP && !caps.RequiresManualIP {
 			return fmt.Errorf("%w: vm plugin must set can_allocate_ip or requires_manual_ip", ErrInvalidConfig)
@@ -299,7 +299,7 @@ func validatePluginCategoryAndCaps(category string, caps *Capabilities) error {
 	case CategoryDNS:
 		if !caps.CanManageDNS || caps.CanAllocateIP || caps.RequiresManualIP ||
 			caps.CanRotateIP || caps.CanRebootServer || len(caps.RotationFlow) > 0 {
-			return fmt.Errorf("%w: dns plugin must only set can_manage_dns", ErrInvalidConfig)
+			return fmt.Errorf("%w: dns plugin must only set can_manage_dns (and optional can_manage_txt)", ErrInvalidConfig)
 		}
 		return nil
 	default:

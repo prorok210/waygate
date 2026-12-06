@@ -1,0 +1,177 @@
+import { useState } from 'react';
+import { Link } from '@tanstack/react-router';
+import { useQuery } from '@tanstack/react-query';
+import type { MirrorDTO, NodeDTO } from '@/api/types';
+import { formatUtcTimestamp } from '@/common/format';
+import { Button, Plus, Probe, Refresh, StatusBadge } from '@/common/ui';
+import { useI18n } from '@/i18n';
+import { mirrorsQueries } from '../api/mirrors.queries';
+import { useMirrorActions } from '../hooks/useMirrorActions';
+import { getMirrorCertExpiryStatus, isACMETLSMode } from '../model/mirrorValidation';
+import { MirrorDeleteDialog } from './MirrorDeleteDialog';
+import { MirrorStatusBadge } from './MirrorStatusBadge';
+
+export interface NodeMirrorsCardProps {
+  node: NodeDTO;
+  onAddMirror: () => void;
+  onEditMirror: (mirror: MirrorDTO) => void;
+}
+
+export function NodeMirrorsCard({ node, onAddMirror, onEditMirror }: NodeMirrorsCardProps) {
+  const { t } = useI18n();
+  const mirrorsQuery = useQuery(mirrorsQueries.list(node.id));
+  const actions = useMirrorActions();
+  const [deleteTarget, setDeleteTarget] = useState<MirrorDTO | null>(null);
+
+  const mirrors = mirrorsQuery.data?.items ?? [];
+
+  return (
+    <section
+      data-testid="node-mirrors-card"
+      className="waygate-card flex flex-col gap-4 rounded-xl border border-line-hairline bg-surface p-4 sm:p-5"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col gap-0.5">
+          <h3 className="type-heading-display text-fg">{t('mirrors.nodeCard.heading')}</h3>
+          <p className="type-meta text-fg-secondary">{t('mirrors.nodeCard.subtitle')}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to="/subscriptions"
+            search={{ tab: 'mirrors' }}
+            className="type-meta text-accent-signal hover:underline"
+          >
+            {t('mirrors.nodeCard.manageAll')}
+          </Link>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            leftIcon={<Plus size={14} />}
+            onClick={onAddMirror}
+          >
+            {t('mirrors.addMirror')}
+          </Button>
+        </div>
+      </div>
+
+      {mirrorsQuery.isError ? (
+        <span className="type-meta text-crit">
+          {mirrorsQuery.error instanceof Error ? mirrorsQuery.error.message : t('mirrors.loadError')}
+        </span>
+      ) : mirrors.length === 0 ? (
+        <span className="type-meta text-fg-secondary">{t('mirrors.nodeCard.empty')}</span>
+      ) : (
+        <div className="flex flex-col gap-2.5">
+          {mirrors.map((mirror) => {
+            const isBusy = actions.busyMirrorId === mirror.id;
+            const expiry = getMirrorCertExpiryStatus(mirror.cert_not_after);
+            return (
+              <div
+                key={mirror.id}
+                data-testid={`node-mirror-row-${mirror.id}`}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line-hairline bg-input px-3.5 py-2.5"
+              >
+                <div className="flex min-w-0 flex-col gap-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span translate="no" className="type-mono-sm text-fg">
+                      {mirror.url}
+                    </span>
+                    <MirrorStatusBadge status={mirror.status} />
+                    <StatusBadge tone="muted" size="sm" label={t(`mirrors.tlsModes.${mirror.tls_mode}`)} />
+                    {mirror.auto_dns ? (
+                      <StatusBadge
+                        tone={mirror.dns_proxied ? 'info' : 'muted'}
+                        size="sm"
+                        label={
+                          mirror.dns_proxied
+                            ? t('mirrors.cert.autoDnsProxied')
+                            : t('mirrors.cert.autoDnsDirect')
+                        }
+                      />
+                    ) : null}
+                    {expiry.level === 'expired' ? (
+                      <StatusBadge tone="crit" size="sm" label={t('mirrors.cert.expired')} />
+                    ) : expiry.level === 'expiring' ? (
+                      <StatusBadge
+                        tone="warn"
+                        size="sm"
+                        label={t('mirrors.cert.expiringSoon', { days: expiry.daysLeft ?? 0 })}
+                      />
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="type-mono-sm text-fg-muted">
+                      {mirror.cert_not_after
+                        ? t('mirrors.cert.expiresAt', { date: formatUtcTimestamp(mirror.cert_not_after) })
+                        : t('mirrors.cert.noCert')}
+                    </span>
+                    {mirror.acme_last_error ? (
+                      <span translate="no" className="type-mono-sm text-crit">
+                        {t('mirrors.cert.acmeErrorPrefix', { error: mirror.acme_last_error })}
+                      </span>
+                    ) : mirror.last_error ? (
+                      <span translate="no" className="type-mono-sm text-crit">
+                        {mirror.last_error}
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {isACMETLSMode(mirror.tls_mode) ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      leftIcon={<Refresh size={12} />}
+                      disabled={!mirror.enabled || isBusy}
+                      onClick={() => actions.renewMirror(mirror)}
+                      data-testid={`node-mirror-renew-${mirror.id}`}
+                    >
+                      {t('mirrors.actions.renewTls')}
+                    </Button>
+                  ) : null}
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    leftIcon={<Probe size={12} />}
+                    disabled={!mirror.enabled || isBusy}
+                    onClick={() => actions.checkMirror(mirror)}
+                  >
+                    {t('mirrors.actions.checkNow')}
+                  </Button>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => onEditMirror(mirror)}>
+                    {t('mirrors.actions.edit')}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="danger-outline"
+                    size="sm"
+                    disabled={isBusy}
+                    onClick={() => setDeleteTarget(mirror)}
+                  >
+                    {t('mirrors.actions.delete')}
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <MirrorDeleteDialog
+        mirror={deleteTarget}
+        onOpenChange={(next) => {
+          if (!next) setDeleteTarget(null);
+        }}
+        loading={actions.deletePending}
+        onConfirm={async (mirror, cleanupDns) => {
+          await actions.deleteMirror(mirror, cleanupDns);
+          setDeleteTarget(null);
+        }}
+      />
+    </section>
+  );
+}

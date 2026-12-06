@@ -408,8 +408,15 @@ func (p *telegramStatusProvider) ClusterStatus(ctx context.Context) (notify.Clus
 	if err != nil {
 		return notify.ClusterStatus{}, err
 	}
+	mirrors, err := p.store.ListMirrors(ctx, store.MirrorFilter{})
+	if err != nil {
+		return notify.ClusterStatus{}, err
+	}
 
-	now := p.now().UTC()
+	now := time.Now().UTC()
+	if p.now != nil {
+		now = p.now().UTC()
+	}
 	online := 0
 	xrayUp := 0
 	for _, n := range nodes {
@@ -423,15 +430,40 @@ func (p *telegramStatusProvider) ClusterStatus(ctx context.Context) (notify.Clus
 			xrayUp++
 		}
 	}
+	totalMirrors, activeMirrors, downMirrors, expiringMirrors := summarizeMirrorsStatus(mirrors, now)
 
 	return notify.ClusterStatus{
-		TotalNodes:   len(nodes),
-		OnlineNodes:  online,
-		XrayUpNodes:  xrayUp,
-		ActiveUsers:  len(users),
-		ActiveAlerts: len(firing),
-		CheckedAt:    now.Unix(),
+		TotalNodes:      len(nodes),
+		OnlineNodes:     online,
+		XrayUpNodes:     xrayUp,
+		ActiveUsers:     len(users),
+		ActiveAlerts:    len(firing),
+		TotalMirrors:    totalMirrors,
+		ActiveMirrors:   activeMirrors,
+		DownMirrors:     downMirrors,
+		ExpiringMirrors: expiringMirrors,
+		CheckedAt:       now.Unix(),
 	}, nil
+}
+
+func summarizeMirrorsStatus(mirrors []store.SubscriptionMirror, now time.Time) (total, active, down, expiring int) {
+	const expiryWarnWindow = 14 * 24 * time.Hour
+	for _, m := range mirrors {
+		if !m.Enabled {
+			continue
+		}
+		total++
+		switch m.Status {
+		case store.MirrorStatusActive:
+			active++
+		case store.MirrorStatusError, store.MirrorStatusDegraded:
+			down++
+		}
+		if m.CertNotAfter != nil && m.CertNotAfter.Sub(now) < expiryWarnWindow {
+			expiring++
+		}
+	}
+	return total, active, down, expiring
 }
 
 func (p *telegramStatusProvider) NodesSummary(ctx context.Context) ([]notify.NodeSummary, error) {
@@ -823,6 +855,9 @@ func (s *ipServiceAdapter) PlanRotation(ctx context.Context, actor string, req s
 		return nil, err
 	}
 	s.applyPlanDomainSettings(ctx, strings.TrimSpace(req.Domain), &planReq)
+	if err := s.applyPlanMirrorAutoDNS(ctx, req.NodeID, &planReq); err != nil {
+		return nil, err
+	}
 
 	rot, err := s.rotation.Plan(ctx, actor, planReq)
 	if err != nil {
@@ -916,6 +951,66 @@ func (s *ipServiceAdapter) applyPlanDomainSettings(ctx context.Context, domain s
 			Family: ipmgmt.FamilyIPv6,
 		})
 	}
+}
+
+func (s *ipServiceAdapter) applyPlanMirrorAutoDNS(ctx context.Context, nodeID int64, planReq *ipmgmt.PlanRequest) error {
+	if nodeID <= 0 || planReq == nil {
+		return nil
+	}
+	updateV4 := planReq.NewIPv4 != "" || planReq.AllocateIPv4
+	updateV6 := planReq.NewIPv6 != "" || planReq.AllocateIPv6
+	if !updateV4 && !updateV6 {
+		return nil
+	}
+	mirrors, err := s.store.ListMirrors(ctx, store.MirrorFilter{NodeID: &nodeID})
+	if err != nil {
+		return err
+	}
+	if len(mirrors) == 0 {
+		return nil
+	}
+
+	seen := make(map[string]struct{}, len(planReq.DNSRecords))
+	for _, dr := range planReq.DNSRecords {
+		seen[strings.ToLower(dr.Name)+"|"+dr.Family] = struct{}{}
+	}
+	for _, mir := range mirrors {
+		if !mir.AutoDNS || mir.DNSProviderID == nil || *mir.DNSProviderID <= 0 {
+			continue
+		}
+		provID := *mir.DNSProviderID
+		proxied := mir.DNSProxied
+		domain := strings.ToLower(strings.TrimSpace(mir.Domain))
+		if updateV4 {
+			key := domain + "|" + ipmgmt.FamilyIPv4
+			if _, ok := seen[key]; !ok {
+				seen[key] = struct{}{}
+				pID := provID
+				pFlag := proxied
+				planReq.DNSRecords = append(planReq.DNSRecords, ipmgmt.DNSPlanRecord{
+					DNSProviderID: &pID,
+					Name:          domain,
+					Family:        ipmgmt.FamilyIPv4,
+					Proxied:       &pFlag,
+				})
+			}
+		}
+		if updateV6 {
+			key := domain + "|" + ipmgmt.FamilyIPv6
+			if _, ok := seen[key]; !ok {
+				seen[key] = struct{}{}
+				pID := provID
+				pFlag := proxied
+				planReq.DNSRecords = append(planReq.DNSRecords, ipmgmt.DNSPlanRecord{
+					DNSProviderID: &pID,
+					Name:          domain,
+					Family:        ipmgmt.FamilyIPv6,
+					Proxied:       &pFlag,
+				})
+			}
+		}
+	}
+	return nil
 }
 
 func (s *ipServiceAdapter) findCloudflareProviderID(ctx context.Context) *int64 {

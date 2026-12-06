@@ -78,15 +78,17 @@ func validateMirrorListenAndTLSMode(listenMode, tlsMode string, listenPort int) 
 		lm = store.MirrorListenModeDedicatedPort
 	}
 	if lm != store.MirrorListenModeDedicatedPort {
-		return "", "", 0, fmt.Errorf("%w: listen_mode %q is not supported in Stage 1", ErrMirrorInvalid, sanitizeSyncText(lm))
+		return "", "", 0, fmt.Errorf("%w: listen_mode %q is not supported", ErrMirrorInvalid, sanitizeSyncText(lm))
 	}
 
 	tm := strings.TrimSpace(tlsMode)
 	if tm == "" {
 		tm = store.MirrorTLSModeCustomPEM
 	}
-	if tm != store.MirrorTLSModeCustomPEM {
-		return "", "", 0, fmt.Errorf("%w: tls_mode %q is not supported in Stage 1", ErrMirrorInvalid, sanitizeSyncText(tm))
+	switch tm {
+	case store.MirrorTLSModeCustomPEM, store.MirrorTLSModeACMEDNS01, store.MirrorTLSModeACMEALPN01:
+	default:
+		return "", "", 0, fmt.Errorf("%w: tls_mode %q is not supported", ErrMirrorInvalid, sanitizeSyncText(tm))
 	}
 
 	if listenPort == 0 {
@@ -95,7 +97,15 @@ func validateMirrorListenAndTLSMode(listenMode, tlsMode string, listenPort int) 
 	if listenPort < 1 || listenPort > 65535 {
 		return "", "", 0, fmt.Errorf("%w: listen_port must be in 1..65535", ErrMirrorInvalid)
 	}
+	if tm == store.MirrorTLSModeACMEALPN01 && listenPort != 443 {
+		return "", "", 0, fmt.Errorf("%w: tls_mode %q requires listen_port 443", ErrMirrorInvalid, tm)
+	}
 	return lm, tm, listenPort, nil
+}
+
+// IsACMETLSMode reports whether tlsMode uses centralized automated ACME certificates.
+func IsACMETLSMode(tlsMode string) bool {
+	return tlsMode == store.MirrorTLSModeACMEDNS01 || tlsMode == store.MirrorTLSModeACMEALPN01
 }
 
 func validateMirrorCertAndKey(domain, certPEM, keyPEM string, now time.Time) (*parsedMirrorCert, error) {

@@ -3872,12 +3872,12 @@ func TestWaveELiveSettingsAndTelegramHotReloadE2E(t *testing.T) {
 func TestWave5ADefaultRulesEnabledToggleAndFlexibleMutesE2E(t *testing.T) {
 	env := startWaveCTestEnv(t, true)
 
-	// 1. All 7 default built-in rules are seeded on startup and exposed by Admin API.
+	// 1. All 9 default built-in rules are seeded on startup and exposed by Admin API.
 	var rulesResp struct {
 		Items []server.AlertRuleDTO `json:"items"`
 	}
 	env.api.mustJSON(http.MethodGet, "/api/v1/alerts/rules", nil, http.StatusOK, &rulesResp)
-	require.Len(t, rulesResp.Items, 7)
+	require.Len(t, rulesResp.Items, 9)
 
 	byName := make(map[string]server.AlertRuleDTO, len(rulesResp.Items))
 	for _, r := range rulesResp.Items {
@@ -3892,6 +3892,8 @@ func TestWave5ADefaultRulesEnabledToggleAndFlexibleMutesE2E(t *testing.T) {
 		"Disk > 85%",
 		"mTLS cert < 14d",
 		"IP probe failed",
+		"Mirror down",
+		"Mirror TLS cert < 14d",
 	} {
 		assert.Contains(t, byName, want)
 	}
@@ -4171,7 +4173,7 @@ func TestWaygatedAlertsMutesAPIAndSecurityWebhookE2E(t *testing.T) {
 		Items []server.AlertRuleDTO `json:"items"`
 	}
 	api.mustJSON(http.MethodGet, "/api/v1/alerts/rules", nil, http.StatusOK, &rulesResp)
-	require.Len(t, rulesResp.Items, 7)
+	require.Len(t, rulesResp.Items, 9)
 	assert.True(t, rulesResp.Items[0].IsBuiltin)
 	api.mustJSON(http.MethodDelete, "/api/v1/alerts/rules/"+strconv.FormatInt(rulesResp.Items[0].ID, 10), nil, http.StatusConflict, nil)
 

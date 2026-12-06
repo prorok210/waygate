@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -70,6 +71,13 @@ type mirrorPortServer struct {
 	httpSrv *http.Server
 }
 
+type acmeChallengeEntry struct {
+	port      int
+	cert      *tls.Certificate
+	expiresAt time.Time
+	gen       uint64
+}
+
 // MirrorServer hosts multi-domain TLS 1.2+ subscription mirror listeners on dedicated TCP ports
 // and reverse-proxies allowed subscription and /healthz requests back to waygated over DialSubProxy.
 type MirrorServer struct {
@@ -90,6 +98,8 @@ type MirrorServer struct {
 	mu             sync.RWMutex
 	orderedMirrors []*compiledMirror
 	mirrorsByPort  map[int]map[string]*compiledMirror
+	acmeChallenges map[string]acmeChallengeEntry
+	challengeSeq   uint64
 	listeners      map[int]*mirrorPortServer
 	portErrors     map[int]string
 	closed         bool
@@ -151,9 +161,10 @@ func NewMirrorServer(cfg MirrorServerConfig) *MirrorServer {
 		transport:     tr,
 		httpClient:    &http.Client{Transport: tr},
 		limiter:       newMirrorIPRateLimiter(rps, burst),
-		mirrorsByPort: make(map[int]map[string]*compiledMirror),
-		listeners:     make(map[int]*mirrorPortServer),
-		portErrors:    make(map[int]string),
+		mirrorsByPort:  make(map[int]map[string]*compiledMirror),
+		acmeChallenges: make(map[string]acmeChallengeEntry),
+		listeners:      make(map[int]*mirrorPortServer),
+		portErrors:     make(map[int]string),
 	}
 }
 
@@ -240,6 +251,196 @@ func (m *MirrorServer) Apply(ctx context.Context, items []proto.MirrorSyncItem) 
 	return m.Statuses(), nil
 }
 
+// SetACMEChallenge installs or clears an ephemeral in-memory TLS-ALPN-01 challenge certificate.
+// It is never written to mirrors.json and binds ListenPort temporarily if no mirror uses it yet.
+func (m *MirrorServer) SetACMEChallenge(
+	ctx context.Context,
+	req proto.MirrorACMEChallengeRequest,
+) (proto.MirrorACMEChallengeResponse, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	domain := normalizeMirrorDomain(req.Domain)
+	if !isValidMirrorDomain(domain) {
+		return proto.MirrorACMEChallengeResponse{}, fmt.Errorf("%w: invalid domain %q", ErrMirrorValidation, req.Domain)
+	}
+	action := strings.ToLower(strings.TrimSpace(req.Action))
+	switch action {
+	case proto.ACMEChallengeActionSet:
+		return m.setACMEChallenge(ctx, domain, req)
+	case proto.ACMEChallengeActionClear:
+		return m.clearACMEChallenge(domain, req.ListenPort)
+	default:
+		return proto.MirrorACMEChallengeResponse{}, fmt.Errorf("%w: unsupported challenge action %q", ErrMirrorValidation, req.Action)
+	}
+}
+
+func (m *MirrorServer) setACMEChallenge(
+	ctx context.Context,
+	domain string,
+	req proto.MirrorACMEChallengeRequest,
+) (proto.MirrorACMEChallengeResponse, error) {
+	port := req.ListenPort
+	if port == 0 {
+		port = 443
+	}
+	if port < 1 || port > 65535 {
+		return proto.MirrorACMEChallengeResponse{}, fmt.Errorf("%w: listen_port must be in 1..65535", ErrMirrorValidation)
+	}
+	ttlSec := req.TTLSec
+	if ttlSec == 0 {
+		ttlSec = proto.MaxACMEChallengeTTLSec
+	}
+	if ttlSec < 1 || ttlSec > proto.MaxACMEChallengeTTLSec {
+		return proto.MirrorACMEChallengeResponse{}, fmt.Errorf("%w: ttl_sec must be in 1..%d", ErrMirrorValidation, proto.MaxACMEChallengeTTLSec)
+	}
+	certPEM := strings.TrimSpace(req.CertPEM)
+	keyPEM := strings.TrimSpace(req.KeyPEM)
+	if certPEM == "" || keyPEM == "" {
+		return proto.MirrorACMEChallengeResponse{}, fmt.Errorf("%w: cert_pem and key_pem are required", ErrMirrorValidation)
+	}
+	pair, err := tls.X509KeyPair([]byte(certPEM), []byte(keyPEM))
+	if err != nil {
+		return proto.MirrorACMEChallengeResponse{}, fmt.Errorf("%w: parse challenge TLS keypair: %s", ErrMirrorValidation, SanitizeError(err))
+	}
+
+	m.applyMu.Lock()
+	defer m.applyMu.Unlock()
+
+	m.mu.RLock()
+	if m.closed {
+		m.mu.RUnlock()
+		return proto.MirrorACMEChallengeResponse{}, errors.New("mirror server is closed")
+	}
+	_, hasListener := m.listeners[port]
+	m.mu.RUnlock()
+
+	var newLn net.Listener
+	if !hasListener {
+		ln, bindErr := m.listenFn(ctx, "tcp", m.bindAddress(port))
+		if bindErr != nil {
+			return proto.MirrorACMEChallengeResponse{}, fmt.Errorf("%w: port %d: %s", ErrMirrorBind, port, SanitizeError(bindErr))
+		}
+		newLn = ln
+	}
+
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		if newLn != nil {
+			_ = newLn.Close()
+		}
+		return proto.MirrorACMEChallengeResponse{}, errors.New("mirror server is closed")
+	}
+	if newLn != nil {
+		delete(m.portErrors, port)
+		m.listeners[port] = m.startPortServerLocked(port, newLn)
+	}
+	now := m.clock().UTC()
+	expiresAt := now.Add(time.Duration(ttlSec) * time.Second)
+	m.challengeSeq++
+	gen := m.challengeSeq
+	m.pruneExpiredChallengesLocked(now)
+	m.acmeChallenges[domain] = acmeChallengeEntry{
+		port:      port,
+		cert:      &pair,
+		expiresAt: expiresAt,
+		gen:       gen,
+	}
+	m.mu.Unlock()
+
+	time.AfterFunc(time.Duration(ttlSec)*time.Second, func() {
+		m.expireACMEChallenge(domain, gen)
+	})
+
+	expStr := expiresAt.Format(time.RFC3339)
+	return proto.MirrorACMEChallengeResponse{
+		Active:    true,
+		Domain:    domain,
+		ExpiresAt: &expStr,
+	}, nil
+}
+
+func (m *MirrorServer) clearACMEChallenge(domain string, hintPort int) (proto.MirrorACMEChallengeResponse, error) {
+	m.applyMu.Lock()
+	defer m.applyMu.Unlock()
+
+	var stale *mirrorPortServer
+	m.mu.Lock()
+	port := hintPort
+	if entry, ok := m.acmeChallenges[domain]; ok {
+		if port == 0 {
+			port = entry.port
+		}
+		delete(m.acmeChallenges, domain)
+	}
+	m.pruneExpiredChallengesLocked(m.clock().UTC())
+	if port > 0 && !m.portStillNeededLocked(port) {
+		if ps, ok := m.listeners[port]; ok {
+			stale = ps
+			delete(m.listeners, port)
+			delete(m.portErrors, port)
+		}
+	}
+	m.mu.Unlock()
+
+	if stale != nil {
+		shutdownPortServers([]*mirrorPortServer{stale})
+	}
+	return proto.MirrorACMEChallengeResponse{
+		Active: false,
+		Domain: domain,
+	}, nil
+}
+
+func (m *MirrorServer) expireACMEChallenge(domain string, gen uint64) {
+	m.applyMu.Lock()
+	defer m.applyMu.Unlock()
+
+	var stale *mirrorPortServer
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return
+	}
+	entry, ok := m.acmeChallenges[domain]
+	if ok && entry.gen == gen {
+		delete(m.acmeChallenges, domain)
+		if !m.portStillNeededLocked(entry.port) {
+			if ps, exists := m.listeners[entry.port]; exists {
+				stale = ps
+				delete(m.listeners, entry.port)
+				delete(m.portErrors, entry.port)
+			}
+		}
+	}
+	m.mu.Unlock()
+
+	if stale != nil {
+		shutdownPortServers([]*mirrorPortServer{stale})
+	}
+}
+
+func (m *MirrorServer) pruneExpiredChallengesLocked(now time.Time) {
+	for dom, entry := range m.acmeChallenges {
+		if !now.Before(entry.expiresAt) {
+			delete(m.acmeChallenges, dom)
+		}
+	}
+}
+
+func (m *MirrorServer) portStillNeededLocked(port int) bool {
+	if len(m.mirrorsByPort[port]) > 0 {
+		return true
+	}
+	for _, entry := range m.acmeChallenges {
+		if entry.port == port {
+			return true
+		}
+	}
+	return false
+}
+
 // Statuses returns runtime status entries for all mirrors currently managed by MirrorServer.
 func (m *MirrorServer) Statuses() []proto.MirrorRuntimeStatus {
 	m.mu.RLock()
@@ -299,6 +500,7 @@ func (m *MirrorServer) Close(ctx context.Context) {
 		delete(m.listeners, port)
 	}
 	m.mirrorsByPort = make(map[int]map[string]*compiledMirror)
+	m.acmeChallenges = make(map[string]acmeChallengeEntry)
 	m.orderedMirrors = nil
 	m.mu.Unlock()
 
@@ -347,8 +549,9 @@ func (m *MirrorServer) swapListenersAndConfig(
 	defer m.mu.Unlock()
 
 	var stale []*mirrorPortServer
+	m.pruneExpiredChallengesLocked(m.clock().UTC())
 	for port, ps := range m.listeners {
-		if _, needed := byPort[port]; !needed {
+		if _, needed := byPort[port]; !needed && !m.hasChallengeOnPortLocked(port) {
 			stale = append(stale, ps)
 			delete(m.listeners, port)
 			delete(m.portErrors, port)
@@ -366,9 +569,9 @@ func (m *MirrorServer) swapListenersAndConfig(
 func (m *MirrorServer) startPortServerLocked(port int, ln net.Listener) *mirrorPortServer {
 	tlsCfg := &tls.Config{
 		MinVersion: tls.VersionTLS12,
-		NextProtos: []string{"h2", "http/1.1"},
+		NextProtos: []string{"h2", "http/1.1", proto.ACMEALPNProto},
 		GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
-			return m.lookupCertificate(port, hello.ServerName)
+			return m.lookupCertificate(port, hello)
 		},
 	}
 	httpSrv := &http.Server{
@@ -396,16 +599,48 @@ func (m *MirrorServer) startPortServerLocked(port int, ln net.Listener) *mirrorP
 	return ps
 }
 
-func (m *MirrorServer) lookupCertificate(port int, serverName string) (*tls.Certificate, error) {
-	domain := normalizeMirrorDomain(serverName)
+func (m *MirrorServer) lookupCertificate(port int, hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+	if hello == nil {
+		return nil, errors.New("mirror TLS ClientHello is required")
+	}
+	domain := normalizeMirrorDomain(hello.ServerName)
 	if domain == "" {
 		return nil, errors.New("mirror TLS SNI server name is required")
+	}
+	if slices.Contains(hello.SupportedProtos, proto.ACMEALPNProto) {
+		cert := m.lookupACMEChallenge(port, domain)
+		if cert == nil {
+			return nil, fmt.Errorf("no active TLS-ALPN-01 challenge for domain %q on port %d", domain, port)
+		}
+		return cert, nil
 	}
 	cm := m.lookupMirror(port, domain)
 	if cm == nil {
 		return nil, fmt.Errorf("unknown mirror domain %q on port %d", domain, port)
 	}
 	return cm.tlsCert, nil
+}
+
+func (m *MirrorServer) lookupACMEChallenge(port int, domain string) *tls.Certificate {
+	m.mu.RLock()
+	entry, ok := m.acmeChallenges[domain]
+	m.mu.RUnlock()
+	if !ok || entry.port != port || entry.cert == nil {
+		return nil
+	}
+	if !m.clock().UTC().Before(entry.expiresAt) {
+		return nil
+	}
+	return entry.cert
+}
+
+func (m *MirrorServer) hasChallengeOnPortLocked(port int) bool {
+	for _, entry := range m.acmeChallenges {
+		if entry.port == port {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *MirrorServer) lookupMirror(port int, domain string) *compiledMirror {

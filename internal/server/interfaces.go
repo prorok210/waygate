@@ -367,8 +367,9 @@ type MirrorService interface {
 	PreflightMirror(ctx context.Context, in clustersync.MirrorPreflightInput) (*clustersync.MirrorPreflightResult, error)
 	CreateMirror(ctx context.Context, in clustersync.CreateMirrorInput) (*store.SubscriptionMirror, error)
 	UpdateMirror(ctx context.Context, id int64, in clustersync.UpdateMirrorInput) (*store.SubscriptionMirror, error)
-	DeleteMirror(ctx context.Context, id int64) error
+	DeleteMirror(ctx context.Context, id int64, cleanupDNS bool) error
 	CheckMirror(ctx context.Context, id int64) (*store.SubscriptionMirror, error)
+	RenewMirror(ctx context.Context, id int64) (*store.SubscriptionMirror, error)
 	ReconcileNode(ctx context.Context, nodeID int64) error
 	OnNodeChanged(ctx context.Context, nodeID int64)
 }

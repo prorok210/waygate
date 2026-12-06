@@ -61,10 +61,29 @@ export function useMirrorActions() {
     onSettled: () => setBusyMirrorId(null),
   });
 
-  const deleteMutation = useMutation({
+  const renewMutation = useMutation({
     mutationFn: async (mirror: MirrorDTO) => {
       setBusyMirrorId(mirror.id);
-      return mirrorsApi.remove(mirror.id);
+      return mirrorsApi.renew(mirror.id);
+    },
+    onSuccess: (updated) => {
+      invalidateMirrorQueries();
+      toast({
+        severity: updated.status === 'active' ? 'success' : 'warning',
+        title: t('mirrors.toasts.renewed'),
+      });
+    },
+    onError: (err) => {
+      invalidateMirrorQueries();
+      toast({ severity: 'error', title: formatMirrorApiError(err, t('mirrors.loadError')) });
+    },
+    onSettled: () => setBusyMirrorId(null),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async ({ mirror, cleanupDns = false }: { mirror: MirrorDTO; cleanupDns?: boolean }) => {
+      setBusyMirrorId(mirror.id);
+      return mirrorsApi.remove(mirror.id, cleanupDns);
     },
     onSuccess: () => {
       invalidateMirrorQueries();
@@ -96,8 +115,9 @@ export function useMirrorActions() {
     copiedId,
     copyMirrorUrl,
     checkMirror: (m: MirrorDTO) => checkMutation.mutate(m),
+    renewMirror: (m: MirrorDTO) => renewMutation.mutate(m),
     toggleMirror: (m: MirrorDTO, enabled: boolean) => toggleMutation.mutate({ mirror: m, enabled }),
-    deleteMirror: (m: MirrorDTO) => deleteMutation.mutateAsync(m),
+    deleteMirror: (m: MirrorDTO, cleanupDns = false) => deleteMutation.mutateAsync({ mirror: m, cleanupDns }),
     deletePending: deleteMutation.isPending,
   };
 }

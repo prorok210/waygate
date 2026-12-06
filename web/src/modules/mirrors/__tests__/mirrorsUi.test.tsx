@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { NodeDTO } from '@/api/types';
 import { MOCK_NODES } from '@/app/mocks/fixtures';
 import { server, startServerMocks } from '@/app/mocks/node';
-import { renderWithProviders } from '@/test/testUtils';
+import { renderWithProviders, selectRadixOption } from '@/test/testUtils';
 import { MirrorsSettingsTab } from '../ui/MirrorsSettingsTab';
 
 const REVERSE_NODE: NodeDTO = {
@@ -130,6 +130,60 @@ describe('Mirrors UI flows (MSW)', () => {
     await user.click(within(confirmDialog).getByRole('button', { name: 'Delete Mirror' }));
     await waitFor(() => {
       expect(within(table).queryByText('https://new-edge.example.com:8443')).not.toBeInTheDocument();
+    });
+  });
+
+  it('creates an ACME DNS-01 mirror with Auto-DNS, renews TLS, and deletes with DNS cleanup option', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<MirrorsSettingsTab nodes={MIXED_NODES} />, {
+      route: '/',
+      routes: [
+        { path: '/nodes/$id', element: <div>Node detail</div> },
+        { path: '/providers', element: <div>Providers</div> },
+        { path: '/subscriptions', element: <div>Subscriptions</div> },
+      ],
+    });
+
+    const table = await screen.findByRole('table');
+
+    // Renew existing ACME DNS-01 row (#2)
+    await user.click(screen.getByTestId('mirror-renew-2'));
+    expect(await screen.findByText(/TLS certificate renewal completed/i)).toBeInTheDocument();
+
+    // Open create drawer and configure ACME DNS-01 + Auto-DNS + Cloudflare Proxied
+    await user.click(screen.getByTestId('add-mirror-button'));
+    await user.type(screen.getByLabelText(/^Domain/i), 'acme-edge.example.com');
+    await selectRadixOption(user, screen.getByLabelText(/TLS Mode/i), 'acme_dns01');
+    expect(screen.queryByLabelText(/Certificate PEM/i)).not.toBeInTheDocument();
+
+    await selectRadixOption(user, screen.getByLabelText(/DNS Provider/i), '2');
+    await user.click(screen.getByTestId('mirror-auto-dns-checkbox'));
+    await user.click(screen.getByTestId('mirror-dns-proxied-checkbox'));
+    await user.type(screen.getByLabelText(/ACME Contact Email/i), 'ops@example.com');
+    await user.click(screen.getByTestId('mirror-submit-button'));
+
+    expect(await within(table).findByText('https://acme-edge.example.com:2096')).toBeInTheDocument();
+    expect(within(table).getAllByText('Auto-DNS · Proxied').length).toBeGreaterThan(0);
+
+    // Switch to ACME TLS-ALPN-01 in drawer auto-sets port 443 and disables Cloudflare proxy
+    await user.click(screen.getByTestId('add-mirror-button'));
+    await user.type(screen.getByLabelText(/^Domain/i), 'alpn-edge.example.com');
+    await selectRadixOption(user, screen.getByLabelText(/TLS Mode/i), 'acme_alpn01');
+    expect(screen.getByLabelText(/HTTPS Port/i)).toHaveValue(443);
+    expect(screen.getByTestId('mirror-dns-proxied-checkbox')).toBeDisabled();
+    await user.click(screen.getByTestId('mirror-submit-button'));
+    expect(await within(table).findByText('https://alpn-edge.example.com')).toBeInTheDocument();
+
+    // Delete ACME Auto-DNS mirror with cleanup_dns checkbox checked
+    await user.click(within(table).getByRole('button', { name: 'Mirror actions for acme-edge.example.com' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    const confirmDialog = await screen.findByRole('alertdialog');
+    const cleanupCheckbox = within(confirmDialog).getByTestId('mirror-delete-cleanup-dns');
+    await user.click(cleanupCheckbox);
+    expect(cleanupCheckbox).toBeChecked();
+    await user.click(within(confirmDialog).getByRole('button', { name: 'Delete Mirror' }));
+    await waitFor(() => {
+      expect(within(table).queryByText('https://acme-edge.example.com:2096')).not.toBeInTheDocument();
     });
   });
 });

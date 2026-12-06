@@ -14,7 +14,8 @@ export function NodeMirrorIndicator({ summary }: NodeMirrorIndicatorProps) {
   }
 
   const hasError = summary.error > 0;
-  const hasDegraded = summary.degraded > 0 || summary.active < summary.total;
+  const hasExpiring = summary.expiringSoon > 0;
+  const hasDegraded = summary.degraded > 0 || summary.active < summary.total || hasExpiring;
 
   const toneClass = hasError
     ? 'border-crit/35 bg-crit-tint text-crit'

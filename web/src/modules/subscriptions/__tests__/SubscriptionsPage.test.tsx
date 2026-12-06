@@ -366,6 +366,8 @@ describe('SubscriptionsPage', () => {
           listen_mode: 'dedicated_port',
           listen_port: 2096,
           tls_mode: 'custom_pem',
+          auto_dns: false,
+          dns_proxied: false,
           cert_not_after: '2027-06-01T00:00:00Z',
           cert_issuer: 'Origin CA',
           cert_fingerprint: 'aabbcc',

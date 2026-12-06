@@ -176,6 +176,7 @@ export const MOCK_PROVIDER_CATALOG: ProviderDescriptorDTO[] = [
     capabilities: {
       can_allocate_ip: false,
       can_manage_dns: true,
+      can_manage_txt: true,
       can_reboot_server: false,
       can_rotate_ip: false,
       requires_manual_ip: false,

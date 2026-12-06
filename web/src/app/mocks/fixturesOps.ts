@@ -198,6 +198,17 @@ export const MOCK_ALERT_RULES: AlertRuleDTO[] = [
   makeRule(6, 'Root Disk Space Low', 'high_disk', 'disk_used_pct', '>', 85, 600, 'warning'),
   makeRule(7, 'mTLS Certificate Expiring', 'cert_expiry', 'cert_expiry_days', '<', 14, 3600, 'warning'),
   makeRule(8, 'Public IP Health Degraded', null, 'ip_unhealthy', '==', 1, 120, 'critical'),
+  makeRule(9, 'Mirror down', 'mirror_down', 'mirror_down', '==', 1, 60, 'critical'),
+  makeRule(
+    10,
+    'Mirror TLS cert < 14d',
+    'mirror_cert_expiry',
+    'mirror_cert_expiry_days',
+    '<',
+    14,
+    0,
+    'warning',
+  ),
 ];
 
 export const MOCK_ALERT_EVENTS: AlertEventDTO[] = [

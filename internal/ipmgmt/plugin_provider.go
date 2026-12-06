@@ -534,6 +534,74 @@ func (p *PluginDNSProvider) UpdateRecords(ctx context.Context, req DNSUpdateRequ
 	return res.Changes, nil
 }
 
+// UpsertTXTRecord creates or updates a TXT record via external DNS plugin when
+// it advertises capabilities.can_manage_txt = true.
+func (p *PluginDNSProvider) UpsertTXTRecord(ctx context.Context, req TXTUpsertRequest) (TXTRecordChange, error) {
+	if !p.Capabilities().CanManageTXT {
+		return TXTRecordChange{}, fmt.Errorf("%w: %w: plugin %q does not support TXT record management", ErrUnsupported, ErrInvalidConfig, p.Kind())
+	}
+	fqdn, err := ValidateTXTFQDN(req.Name)
+	if err != nil {
+		return TXTRecordChange{}, err
+	}
+	content := strings.TrimSpace(req.Content)
+	if content == "" || len(content) > 2048 || hasControlChars(content) {
+		return TXTRecordChange{}, fmt.Errorf("%w: TXT content must be non-empty without control characters", ErrInvalidConfig)
+	}
+	zoneID := strings.TrimSpace(req.ZoneID)
+	if hasControlChars(zoneID) {
+		return TXTRecordChange{}, fmt.Errorf("%w: zone_id contains control characters", ErrInvalidConfig)
+	}
+	payload := TXTUpsertRequest{
+		ZoneID:  zoneID,
+		Name:    fqdn,
+		Content: content,
+		TTL:     req.TTL,
+	}
+	var res TXTRecordChange
+	if err := p.runner.runAction(ctx, "upsert_txt_record", p.config, payload, &res, p.collectSecrets(nil)); err != nil {
+		return TXTRecordChange{}, err
+	}
+	if strings.TrimSpace(res.RecordID) == "" || hasControlChars(res.RecordID) {
+		return TXTRecordChange{}, fmt.Errorf("%w: dns plugin returned invalid TXT record_id", ErrInvalidConfig)
+	}
+	resName := fqdn
+	if strings.TrimSpace(res.Name) != "" {
+		resName, err = ValidateTXTFQDN(res.Name)
+		if err != nil {
+			return TXTRecordChange{}, fmt.Errorf("dns plugin returned invalid TXT name: %w", err)
+		}
+	}
+	res.Name = resName
+	if strings.TrimSpace(res.Content) == "" {
+		res.Content = content
+	}
+	return res, nil
+}
+
+// DeleteTXTRecord deletes matching TXT records via external DNS plugin when
+// it advertises capabilities.can_manage_txt = true.
+func (p *PluginDNSProvider) DeleteTXTRecord(ctx context.Context, req TXTDeleteRequest) error {
+	if !p.Capabilities().CanManageTXT {
+		return fmt.Errorf("%w: %w: plugin %q does not support TXT record management", ErrUnsupported, ErrInvalidConfig, p.Kind())
+	}
+	fqdn, err := ValidateTXTFQDN(req.Name)
+	if err != nil {
+		return err
+	}
+	zoneID := strings.TrimSpace(req.ZoneID)
+	content := strings.TrimSpace(req.Content)
+	if hasControlChars(zoneID) || hasControlChars(content) {
+		return fmt.Errorf("%w: TXT delete request contains control characters", ErrInvalidConfig)
+	}
+	payload := TXTDeleteRequest{
+		ZoneID:  zoneID,
+		Name:    fqdn,
+		Content: content,
+	}
+	return p.runner.runAction(ctx, "delete_txt_record", p.config, payload, nil, p.collectSecrets(nil))
+}
+
 func validatePluginDNSRequest(req DNSUpdateRequest) (DNSUpdateRequest, error) {
 	if len(req.Records) == 0 {
 		return DNSUpdateRequest{}, fmt.Errorf("%w: at least one DNS record is required", ErrInvalidConfig)

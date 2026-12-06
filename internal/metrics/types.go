@@ -21,10 +21,12 @@ const (
 	MetricLoad1           = "load1"
 	MetricNodeDown        = "node_down"
 	MetricXrayDown        = "xray_down"
-	MetricTransitDown     = "transit_down"
-	MetricTransitDegraded = "transit_degraded"
-	MetricIPUnhealthy     = "ip_unhealthy"
-	MetricCertExpiryDays  = "cert_expiry_days"
+	MetricTransitDown          = "transit_down"
+	MetricTransitDegraded      = "transit_degraded"
+	MetricIPUnhealthy          = "ip_unhealthy"
+	MetricCertExpiryDays       = "cert_expiry_days"
+	MetricMirrorDown           = "mirror_down"
+	MetricMirrorCertExpiryDays = "mirror_cert_expiry_days"
 )
 
 // Supported comparison operators for AlertRule.
@@ -110,8 +112,11 @@ type NodeSnapshot struct {
 	NetTxBps         uint64                    `json:"net_tx_bps"`
 	DiskUsedPct      float64                   `json:"disk_used_pct"`
 	Load1            float64                   `json:"load1"`
-	CertExpiryDays   *float64                  `json:"cert_expiry_days,omitempty"`
-	UserTraffic      []TrafficDelta            `json:"user_traffic,omitempty"`
+	CertExpiryDays       *float64                  `json:"cert_expiry_days,omitempty"`
+	MirrorsUnconfigured  bool                      `json:"mirrors_unconfigured,omitempty"`
+	MirrorDown           *bool                     `json:"mirror_down,omitempty"`
+	MirrorCertExpiryDays *float64                  `json:"mirror_cert_expiry_days,omitempty"`
+	UserTraffic          []TrafficDelta            `json:"user_traffic,omitempty"`
 	UserOnlineIPs    []UserOnlineIP            `json:"user_online_ips,omitempty"`
 	Error            string                    `json:"error,omitempty"`
 }
@@ -320,7 +325,9 @@ func IsValidMetric(metric string) bool {
 		MetricTransitDown,
 		MetricTransitDegraded,
 		MetricIPUnhealthy,
-		MetricCertExpiryDays:
+		MetricCertExpiryDays,
+		MetricMirrorDown,
+		MetricMirrorCertExpiryDays:
 		return true
 	default:
 		return false

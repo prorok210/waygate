@@ -445,12 +445,71 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       );
       expect(mobileOverflow).toBe(false);
 
-      // Switch back to EN desktop and delete mirror cleanly
+      // Switch back to EN desktop for Stage 2 checks and cleanup
       await page.evaluate(() => {
         window.localStorage.setItem('waygate.lang', 'en');
       });
       await page.setViewportSize({ width: 1280, height: 800 });
       await page.reload();
+
+      // Node overview card on reverse node lists the bound mirror, runs check, and preserves 5-tab invariant
+      await page.goto(`${isolated.baseURL}/nodes/${reverseNodeId}`);
+      await expect(page.getByRole('tab', { name: /Mirrors/i })).toHaveCount(0);
+      const nodeMirrorsCard = page.getByTestId('node-mirrors-card');
+      await expect(nodeMirrorsCard).toBeVisible();
+      await expect(nodeMirrorsCard).toContainText(updatedOrigin);
+      await nodeMirrorsCard.getByRole('button', { name: 'Check' }).first().click();
+      await expect(page.getByText(/Healthcheck completed/i)).toBeVisible({ timeout: 10_000 });
+
+      // Provision a real Cloudflare DNS provider via API and verify Providers list + MirrorFormDrawer Stage 2 options
+      await api.post('/api/v1/providers', {
+        name: 'cf-dns-e2e',
+        kind: 'cloudflare',
+        config: { api_token: 'example-cloudflare-e2e-token', zone_id: 'example-zone-001' },
+      });
+      await page.goto(`${isolated.baseURL}/providers`);
+      await expect(page.getByText('cf-dns-e2e')).toBeVisible({ timeout: 10_000 });
+
+      // Stage 2 MirrorFormDrawer controls: ACME DNS-01, DNS Provider list, and ACME TLS-ALPN-01 (:443 lock)
+      await page.goto(`${isolated.baseURL}/subscriptions?tab=mirrors`);
+      await page.getByTestId('add-mirror-button').click();
+      await expect(page.locator('#mirror-tls-mode')).toBeVisible();
+      await page.locator('#mirror-tls-mode').click();
+      await page.getByRole('option', { name: /ACME DNS-01/i }).click();
+      await expect(page.locator('#mirror-cert-pem')).toHaveCount(0);
+      await expect(page.locator('#mirror-acme-provider')).toBeVisible();
+      await expect(page.locator('#mirror-acme-email')).toBeVisible();
+      await page.locator('#mirror-dns-provider').click();
+      const cfOption = page.getByRole('option', { name: /cf-dns-e2e/i });
+      await expect(cfOption).toBeVisible();
+      await expect(cfOption).toContainText(/TXT supported/i);
+      await page.keyboard.press('Escape');
+      await page.getByTestId('mirror-auto-dns-checkbox').click();
+      await expect(page.getByTestId('mirror-dns-proxied-checkbox')).toBeEnabled();
+
+      await page.locator('#mirror-tls-mode').click();
+      await page.getByRole('option', { name: /ACME TLS-ALPN-01/i }).click();
+      await expect(page.locator('#mirror-listen-port')).toHaveValue('443');
+      await expect(page.getByTestId('mirror-dns-proxied-checkbox')).toBeDisabled();
+      await page.getByRole('button', { name: 'Cancel' }).click();
+
+      // Alerts Rules page includes seeded Stage 2 mirror rules and New Custom Rule exposes mirror metrics
+      await page.goto(`${isolated.baseURL}/alerts?tab=rules`);
+      const alertsRulesTable = page.locator('table');
+      await expect(alertsRulesTable).toContainText('Mirror down');
+      await expect(alertsRulesTable).toContainText('Mirror TLS cert < 14d');
+      await page
+        .getByRole('button', { name: /New Custom Rule/i })
+        .first()
+        .click();
+      await page.locator('#rule-metric').click();
+      await expect(page.getByRole('option', { name: /Mirror Down/i })).toBeVisible();
+      await expect(page.getByRole('option', { name: /Mirror TLS Cert Expiry/i })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: 'Cancel' }).click();
+
+      // Back to Mirrors tab for the remainder of the lifecycle checks
+      await page.goto(`${isolated.baseURL}/subscriptions?tab=mirrors`);
 
       await mirrorsTable.getByRole('button', { name: `Mirror actions for ${mirrorDomain}` }).click();
       await page.getByRole('menuitem', { name: 'Delete' }).click();
