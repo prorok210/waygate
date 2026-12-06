@@ -283,3 +283,29 @@ func TestRenderHTML_BadgesDownloadsAndFormatQRs(t *testing.T) {
 	assert.NotContains(t, disabledOut, "data-qr-format")
 	assert.NotContains(t, disabledOut, "?format=xray")
 }
+
+func TestRenderHTML_AccessibilityFocusReducedMotionAndTablist(t *testing.T) {
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	p := sampleActiveProfile(now)
+
+	htmlOut, err := RenderHTMLAt(p, now)
+	require.NoError(t, err)
+
+	for _, want := range []string{
+		`class="brand-mark"`,
+		":focus-visible{outline:2px solid var(--focus-ring)",
+		"@media (prefers-reduced-motion:reduce)",
+		"font-size:1rem",
+		`id="os-tab-ios"`,
+		`aria-controls="os-panel-ios"`,
+		`id="os-panel-ios"`,
+		`aria-labelledby="os-tab-ios"`,
+		`tabindex="0"`,
+		`tabindex="-1"`,
+		"ArrowRight",
+		"ArrowLeft",
+	} {
+		assert.Contains(t, htmlOut, want)
+	}
+	assert.NotContains(t, htmlOut, `<span class="btn">`)
+}

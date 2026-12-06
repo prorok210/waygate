@@ -455,6 +455,32 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     expect(document.activeElement).toBe(moreBtn);
   });
 
+  it('collapses hover-expanded sidebar rail on pointer click so it does not obstruct navigated content', async () => {
+    const user = userEvent.setup();
+    render(
+      <I18nProvider initialLang="en">
+        <TestMemoryRouter initialEntries={['/']}>
+          <AppShell
+            admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
+            sseState="live"
+            onReconnectSSE={vi.fn()}
+            onSignOut={vi.fn()}
+          >
+            <div>Overview Content</div>
+          </AppShell>
+        </TestMemoryRouter>
+      </I18nProvider>,
+    );
+
+    const sidebar = screen.getByRole('complementary', { name: 'Sidebar rail' });
+    await user.hover(sidebar);
+    expect(sidebar).toHaveAttribute('data-expanded', 'true');
+
+    await user.click(within(sidebar).getByRole('link', { name: 'Nodes' }));
+    expect(sidebar).toHaveAttribute('data-expanded', 'false');
+    expect(sidebar.className).toContain('w-16');
+  });
+
   it('renders NotFoundPage cleanly with localized copy and back link', () => {
     render(
       <I18nProvider initialLang="en">

@@ -57,7 +57,7 @@ function CatalogNodeItem({ node, inUse, onInsert }: CatalogNodeItemProps) {
   });
 
   const dotClass =
-    unconfigured || !node.enabled ? 'bg-fg-muted' : (node.last_error ?? '').trim() ? 'bg-warn' : 'bg-ok';
+    unconfigured || !node.enabled ? 'bg-fg-muted' : (node.last_error ?? '').trim() ? 'bg-crit' : 'bg-ok';
   const addr = node.wg_ip || node.public_ipv4 || node.public_domain || node.agent_addr;
   const addrTitle = node.wg_ip ? `${t('nodes.addDrawer.wgIp')}: ${node.wg_ip}` : addr;
   const unconfiguredHint = t('chains.nodeCoreNotConfiguredHint');
@@ -89,7 +89,7 @@ function CatalogNodeItem({ node, inUse, onInsert }: CatalogNodeItemProps) {
           : isDragging
             ? 'border-dashed border-accent-signal/55 bg-accent-tint/25 opacity-45'
             : inUse
-              ? 'cursor-pointer border-accent-signal/30 bg-violet-tint/50 opacity-75'
+              ? 'cursor-pointer border-accent-signal/40 bg-elevated hover:border-accent-signal/65 hover:bg-elevated-hover'
               : 'cursor-grab border-line-hairline bg-capsule hover:border-accent-signal/50 hover:bg-elevated-hover active:cursor-grabbing',
       )}
     >
@@ -184,7 +184,7 @@ function CatalogGatewayItem({ gw, inHops, isEgress, onInsert }: CatalogGatewayIt
         isDragging
           ? 'border-dashed border-series-orchid/55 bg-orchid-tint/25 opacity-45'
           : inUse
-            ? 'cursor-pointer border-series-orchid/35 bg-orchid-tint/50 opacity-75'
+            ? 'cursor-pointer border-series-orchid/40 bg-elevated hover:border-series-orchid/65 hover:bg-elevated-hover'
             : 'cursor-grab border-line-hairline bg-capsule hover:border-series-orchid/50 hover:bg-elevated-hover active:cursor-grabbing',
       )}
     >

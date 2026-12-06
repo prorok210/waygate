@@ -208,7 +208,7 @@ export function SubscriptionDeliveryHero({
                       {isDefault ? (
                         <Pill
                           size="xs"
-                          className="border-transparent bg-accent-signal/15 font-semibold text-accent-signal"
+                          className="border-accent-signal/35 bg-badge-inchart font-semibold text-fg-on-kpi"
                         >
                           {t('subscriptions.deliveryDrawer.defaultBadge')}
                         </Pill>

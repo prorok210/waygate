@@ -310,7 +310,7 @@ export function SubscriptionsPage() {
             label: t('mirrors.subscriptionsTab'),
             content: (
               <DataTable
-                variant="pill-list"
+                variant="dense"
                 rows={page.filteredSubs}
                 columns={columns}
                 getRowKey={(s) => s.id}

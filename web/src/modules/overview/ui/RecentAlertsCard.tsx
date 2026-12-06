@@ -155,10 +155,13 @@ export function RecentAlertsCard({
                       <StatusBadge variant="resolved" label={statusLabel('resolved')} size="sm" />
                     )}
                     <div className="flex min-w-0 flex-col gap-0.5">
-                      <span translate="no" className="type-table truncate text-fg">
+                      <span translate="no" title={ev.rule_name} className="type-table truncate text-fg">
                         {ev.rule_name}
                       </span>
-                      <span className="type-mono-sm truncate text-fg-secondary">
+                      <span
+                        title={subtitleParts.join(' · ')}
+                        className="type-mono-sm truncate text-fg-secondary"
+                      >
                         {subtitleParts.join(' · ')}
                       </span>
                     </div>

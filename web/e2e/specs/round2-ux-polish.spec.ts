@@ -444,21 +444,15 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
     await page.getByTestId('overview-kpi-grid').locator('a', { hasText: 'Alerts & Attention' }).click();
     await expect(page).toHaveURL(/\/alerts\?tab=events$/);
 
-    // Clickable Fleet Distribution panel surface -> /nodes; External Gateways pill anchored at bottom -> /gateways independently
+    // Active Nodes KPI card embeds the RingGauge donut (no duplicate Fleet Distribution or IP Health cards)
     await page.goto('/');
-    const fleetHealthCard = page.locator('section[aria-label="Fleet Distribution"]');
-    await expect(fleetHealthCard).not.toContainText(/Xray \(VLESS|HAProxy \(SNI/);
-    const gatewaysLink = fleetHealthCard.locator('a[href="/gateways"]');
-    const ringImg = fleetHealthCard.getByRole('img');
-    const [ringBox, gwBox] = await Promise.all([ringImg.boundingBox(), gatewaysLink.boundingBox()]);
-    expect(ringBox).not.toBeNull();
-    expect(gwBox).not.toBeNull();
-    expect(gwBox!.y).toBeGreaterThanOrEqual(ringBox!.y + ringBox!.height);
-    await gatewaysLink.click();
-    await expect(page).toHaveURL(/\/gateways$/);
-
-    await page.goto('/');
-    await page.locator('section[aria-label="Fleet Distribution"]').getByText('In Sync').click();
+    await expect(page.locator('section[aria-label="Fleet Distribution"]')).toHaveCount(0);
+    await expect(page.locator('section[aria-label="IP Health & Active Rotations"]')).toHaveCount(0);
+    const activeNodesLink = page.getByTestId('overview-kpi-grid').locator('a', { hasText: 'Active Nodes' });
+    await expect(activeNodesLink).not.toContainText(/Xray \(VLESS|HAProxy \(SNI/);
+    await expect(activeNodesLink.getByRole('img')).toBeVisible();
+    await expect(activeNodesLink.getByText('In Sync')).toBeVisible();
+    await activeNodesLink.click();
     await expect(page).toHaveURL(/\/nodes$/);
 
     // Clickable Recent Audit Activity card surface -> /audit

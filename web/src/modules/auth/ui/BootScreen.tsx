@@ -168,10 +168,13 @@ function BootScreenContent({
         >
           <div
             className={cn(
-              'h-full rounded-full',
-              !reducedMotion && 'transition-[width] duration-300 ease-out',
+              'h-full origin-left rounded-full',
+              !reducedMotion && 'transition-transform duration-300 ease-out',
             )}
-            style={{ width: `${progressPct}%`, backgroundImage: 'var(--brand-gradient)' }}
+            style={{
+              transform: `scaleX(${Math.max(0, Math.min(1, progressPct / 100))})`,
+              backgroundImage: 'var(--brand-gradient)',
+            }}
           />
         </div>
 

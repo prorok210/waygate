@@ -23,10 +23,6 @@ export {
 export type { OverviewChartPoint, OverviewChartSeries, TelemetryMetricKey } from './model/telemetrySeries';
 export { computeTrafficSummary } from './model/trafficSummary';
 export type { OverviewTrafficSummary } from './model/trafficSummary';
-export { FleetHealthCard } from './ui/FleetHealthCard';
-export type { FleetHealthCardProps } from './ui/FleetHealthCard';
-export { IPHealthCard } from './ui/IPHealthCard';
-export type { IPHealthCardProps } from './ui/IPHealthCard';
 export { LiveFleetList } from './ui/LiveFleetList';
 export type { LiveFleetListProps } from './ui/LiveFleetList';
 export { OverviewKpiGrid } from './ui/OverviewKpiGrid';

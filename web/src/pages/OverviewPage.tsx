@@ -11,8 +11,6 @@ import {
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
-  FleetHealthCard,
-  IPHealthCard,
   LiveFleetList,
   OverviewKpiGrid,
   OverviewTelemetryCard,
@@ -68,8 +66,7 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
               <Skeleton key={idx} variant="card" className={span} />
             ))}
           </div>
-          <Skeleton variant="chart" className="col-span-1 md:col-span-8 xl:col-span-8" />
-          <Skeleton variant="chart" className="col-span-1 md:col-span-4 xl:col-span-4" />
+          <Skeleton variant="chart" className="col-span-1 md:col-span-8 xl:col-span-12" />
           {['xl:col-span-5', 'xl:col-span-4', 'xl:col-span-3'].map((span) => (
             <Skeleton key={span} variant="row" className={`col-span-1 h-44 md:col-span-4 ${span}`} />
           ))}
@@ -103,7 +100,7 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
           ) : null}
 
           <OverviewTelemetryCard
-            className="col-span-1 md:col-span-8 xl:col-span-8"
+            className="col-span-1 md:col-span-8 xl:col-span-12"
             nodes={state.nodes}
             selectedTarget={state.effectiveTarget}
             onSelectTarget={state.setSelectedTarget}
@@ -117,13 +114,6 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
             loading={state.timeseriesLoading}
             error={state.timeseriesError}
             onRetry={state.refetchTimeseries}
-          />
-
-          <FleetHealthCard
-            className="col-span-1 md:col-span-4 xl:col-span-4"
-            aggregates={state.fleetAggregates}
-            gatewaysCount={state.gateways.length}
-            unmutedFiringAlerts={state.alertSummary.unmutedFiringCount}
           />
 
           <LiveFleetList
@@ -162,12 +152,6 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
             loading={state.auditLoading}
             error={state.auditError}
             onRetry={state.refetchAudit}
-          />
-
-          <IPHealthCard
-            className="col-span-1 md:col-span-8 xl:col-span-12"
-            summary={state.ipSummary}
-            loading={state.ipLoading}
           />
         </div>
       )}

@@ -13,8 +13,6 @@ import {
   isMuteActive,
 } from '@/modules/alerts';
 import { auditKeys, auditQueries } from '@/modules/audit';
-import { gatewaysQueries } from '@/modules/gateways';
-import { ipQueries, summarizeClusterIPStatus } from '@/modules/ip';
 import { nodesApi, nodesKeys, nodesQueries } from '@/modules/nodes';
 import { subscriptionsQueries } from '@/modules/subscriptions';
 import { metricsKeys, metricsQueries } from '../api/metrics.queries';
@@ -49,18 +47,14 @@ export function useClusterOverview() {
 
   const summaryQuery = useQuery(metricsQueries.summary());
   const nodesQuery = useQuery(nodesQueries.list());
-  const gatewaysQuery = useQuery(gatewaysQueries.list());
   // C4: omit state=firing so both firing and recently resolved alerts appear in RecentAlertsCard
   const alertsQuery = useQuery(alertsQueries.events({ limit: 15 }));
   const mutesQuery = useQuery(alertsQueries.mutes());
   const subscriptionsQuery = useQuery(subscriptionsQueries.list());
   const auditQuery = useQuery(auditQueries.list({ limit: 5 }));
-  const ipChecksQuery = useQuery(ipQueries.checks({ limit: 200 }));
-  const ipRotationsQuery = useQuery(ipQueries.rotations({ limit: 50 }));
 
   const nodes = useMemo(() => nodesQuery.data?.items ?? [], [nodesQuery.data?.items]);
   const summary = summaryQuery.data;
-  const gateways = useMemo(() => gatewaysQuery.data?.items ?? [], [gatewaysQuery.data?.items]);
   const recentAlerts = useMemo(() => alertsQuery.data?.items ?? [], [alertsQuery.data?.items]);
   const activeMutes = useMemo(
     () => (mutesQuery.data?.items ?? []).filter((m) => isMuteActive(m)),
@@ -68,10 +62,6 @@ export function useClusterOverview() {
   );
   const subscriptions = useMemo(() => subscriptionsQuery.data?.items ?? [], [subscriptionsQuery.data?.items]);
   const recentAudit = useMemo(() => auditQuery.data?.items ?? [], [auditQuery.data?.items]);
-  const ipSummary = useMemo(
-    () => summarizeClusterIPStatus(ipChecksQuery.data?.items ?? [], ipRotationsQuery.data?.items ?? []),
-    [ipChecksQuery.data?.items, ipRotationsQuery.data?.items],
-  );
 
   const metricsById = useMemo(() => {
     const map = new Map<number, NodeMetricSummaryDTO>();
@@ -298,7 +288,6 @@ export function useClusterOverview() {
       void nodesQuery.refetch();
     },
     nodes,
-    gateways,
     sortedFleetRows,
     visibleFleetRows,
     fleetAggregates,
@@ -307,8 +296,6 @@ export function useClusterOverview() {
     alertSummary,
     activeMutes,
     recentAudit,
-    ipSummary,
-    ipLoading: ipChecksQuery.isLoading || ipRotationsQuery.isLoading,
     auditLoading: auditQuery.isLoading,
     auditError: auditQuery.isError
       ? auditQuery.error instanceof Error

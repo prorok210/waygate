@@ -56,13 +56,14 @@ export function FloatingIconRail({
 
   const collapseFocusOnPointerClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
     if (event.detail > 0) {
+      setHovered(false);
       setFocused(false);
     }
   };
 
   return (
     <>
-      {/* Desktop & Tablet floating left capsule rail below TopPillNavBar (expands on hover/focus as overlay without shifting header or main) */}
+      {/* Desktop & Tablet floating left capsule rail below TopPillNavBar (expands on hover/focus as GPU-composited overlay without shifting header, main, or icon axis) */}
       <aside
         aria-label={t('nav.sidebarRail')}
         data-testid="sidebar-rail"
@@ -82,132 +83,222 @@ export function FloatingIconRail({
           }
         }}
         className={cn(
-          'fixed top-[84px] bottom-3 left-3 z-40 hidden flex-col justify-between overflow-hidden md:flex',
-          'rounded-xl border bg-rail py-3',
-          'transition-[width,box-shadow,border-color] duration-200 ease-out',
-          expanded
-            ? 'w-[220px] border-line-rim px-3 shadow-overlay'
-            : 'w-16 items-center border-line-hairline px-2',
+          'fixed top-[84px] bottom-3 left-3 z-40 hidden md:top-[5.25rem] md:flex',
+          expanded ? 'w-[220px]' : 'w-16',
         )}
       >
-        <div className="flex min-h-0 w-full flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto">
-          <nav aria-label={t('nav.primaryRailNavigation')} className="flex w-full flex-col gap-1">
-            {MAIN_NAV_GROUPS.map((group, groupIdx) => {
-              const items = NAV_ITEMS.filter((i) => i.group === group.id);
-              return (
-                <Fragment key={group.id}>
-                  {groupIdx > 0 ? (
-                    <div className="my-0.5 h-px w-full bg-line-hairline" aria-hidden="true" />
-                  ) : null}
-                  {expanded ? (
-                    <span className="type-header flex h-4 shrink-0 items-center px-2 whitespace-nowrap text-fg-muted">
-                      {t(group.labelKey)}
-                    </span>
-                  ) : (
-                    <span aria-hidden="true" className="block h-4 shrink-0" />
-                  )}
-                  <div className={cn('flex flex-col gap-1', !expanded && 'items-center')}>
-                    {items.map((item) => {
-                      const active = isNavItemActive(item, pathname);
-                      const label = t(item.labelKey);
-                      const showAlertDot = item.id === 'alerts' && activeAlertsCount > 0;
+        <div className="pointer-events-none relative flex h-full w-[220px] shrink-0">
+          {/* Soft elevation shadow (unclipped, fades in smoothly on expand) */}
+          <div
+            aria-hidden="true"
+            className={cn(
+              'pointer-events-none absolute inset-0 rounded-xl shadow-overlay transition-opacity duration-200 ease-out',
+              expanded ? 'opacity-100' : 'opacity-0',
+            )}
+          />
+          {/* GPU-clipped 220px solid rail surface (stays opaque throughout expand & collapse) */}
+          <div
+            aria-hidden="true"
+            data-expanded={expanded ? 'true' : 'false'}
+            className={cn(
+              'waygate-rail-clip pointer-events-none absolute inset-0 rounded-xl border bg-rail transition-colors duration-200',
+              expanded ? 'border-line-rim' : 'border-line-hairline',
+            )}
+          />
+          {/* Crisp 64px collapsed border frame (completes right edge cleanly once collapsed) */}
+          <div
+            aria-hidden="true"
+            className={cn(
+              'pointer-events-none absolute inset-y-0 left-0 w-16 rounded-xl border border-line-hairline transition-opacity ease-out',
+              expanded ? 'opacity-0 duration-75' : 'opacity-100 delay-100 duration-150',
+            )}
+          />
 
-                      return (
-                        <Link
-                          key={item.id}
-                          {...parseRouterTarget(item.to)}
-                          title={!expanded ? label : undefined}
-                          aria-label={label}
-                          aria-current={active ? 'page' : undefined}
-                          onClick={collapseFocusOnPointerClick}
+          {/* GPU-clipped navigation content — pointer events strictly clipped to visible capsule */}
+          <div
+            data-expanded={expanded ? 'true' : 'false'}
+            className="waygate-rail-clip pointer-events-auto relative z-10 flex h-full w-full flex-col justify-between py-3"
+          >
+            <div className="flex min-h-0 w-full flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto px-3">
+              <nav aria-label={t('nav.primaryRailNavigation')} className="flex w-full flex-col gap-1">
+                {MAIN_NAV_GROUPS.map((group, groupIdx) => {
+                  const items = NAV_ITEMS.filter((i) => i.group === group.id);
+                  return (
+                    <Fragment key={group.id}>
+                      {groupIdx > 0 ? (
+                        <div
+                          aria-hidden="true"
                           className={cn(
-                            'relative flex h-9 items-center rounded-full transition-[background-color,color,border-color,box-shadow] duration-150 ease-out',
-                            expanded ? 'w-full gap-2.5 px-3' : 'w-10 justify-center',
-                            active
-                              ? 'waygate-cta-primary text-btn-primary-text'
-                              : 'text-fg-secondary hover:bg-elevated hover:text-fg',
+                            'my-0.5 h-px w-full origin-left bg-line-hairline transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+                            expanded ? 'scale-x-100' : 'scale-x-[0.204]',
                           )}
-                        >
-                          <NavIcon id={item.iconId} size={18} className="shrink-0" />
-                          {expanded ? (
-                            <span className="type-table truncate whitespace-nowrap">{label}</span>
-                          ) : null}
-                          {showAlertDot ? (
-                            expanded ? (
-                              <Pill
-                                size="xs"
-                                data-testid="rail-alerts-dot"
-                                aria-hidden="true"
+                        />
+                      ) : null}
+                      <span
+                        aria-hidden={!expanded}
+                        className={cn(
+                          'type-header flex h-4 shrink-0 items-center px-2.5 whitespace-nowrap text-fg-muted transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+                          expanded
+                            ? 'translate-x-0 opacity-100 delay-50'
+                            : 'pointer-events-none -translate-x-1.5 opacity-0',
+                        )}
+                      >
+                        {t(group.labelKey)}
+                      </span>
+                      <div className="flex flex-col gap-1">
+                        {items.map((item) => {
+                          const active = isNavItemActive(item, pathname);
+                          const label = t(item.labelKey);
+                          const showAlertDot = item.id === 'alerts' && activeAlertsCount > 0;
+
+                          return (
+                            <div key={item.id} className="relative">
+                              <Link
+                                {...parseRouterTarget(item.to)}
+                                title={!expanded ? label : undefined}
+                                aria-label={label}
+                                aria-current={active ? 'page' : undefined}
+                                onClick={collapseFocusOnPointerClick}
                                 className={cn(
-                                  'mono ml-auto min-w-5 justify-center border-0 px-1.5 font-semibold',
-                                  active
-                                    ? 'bg-btn-primary-text text-accent-action'
-                                    : 'bg-danger text-btn-primary-text',
+                                  'peer relative z-10 flex h-9 items-center rounded-full transition-colors duration-150 ease-out',
+                                  expanded ? 'w-full pr-2.5' : 'w-10',
+                                  active ? 'text-btn-primary-text' : 'text-fg-secondary hover:text-fg',
                                 )}
                               >
-                                {activeAlertsCount > 99 ? '99+' : activeAlertsCount}
-                              </Pill>
-                            ) : (
+                                <span className="relative z-10 grid h-9 w-10 shrink-0 place-items-center">
+                                  <NavIcon id={item.iconId} size={18} className="shrink-0" />
+                                  {showAlertDot && !expanded ? (
+                                    <span
+                                      data-testid="rail-alerts-dot"
+                                      aria-hidden="true"
+                                      className={cn(
+                                        'absolute top-2 right-2 size-1.5 rounded-full ring-2',
+                                        active
+                                          ? 'bg-btn-primary-text ring-accent-action'
+                                          : 'bg-danger ring-rail',
+                                      )}
+                                    />
+                                  ) : null}
+                                </span>
+                                <span
+                                  aria-hidden={!expanded}
+                                  className={cn(
+                                    'type-table relative z-10 ml-1 truncate whitespace-nowrap transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+                                    expanded
+                                      ? 'translate-x-0 opacity-100 delay-50'
+                                      : 'pointer-events-none -translate-x-1.5 opacity-0',
+                                  )}
+                                >
+                                  {label}
+                                </span>
+                                {showAlertDot && expanded ? (
+                                  <Pill
+                                    size="xs"
+                                    data-testid="rail-alerts-dot"
+                                    aria-hidden="true"
+                                    className={cn(
+                                      'mono relative z-10 ml-auto min-w-5 justify-center border-0 px-1.5 font-semibold',
+                                      active
+                                        ? 'bg-btn-primary-text text-accent-action'
+                                        : 'bg-danger text-btn-primary-text',
+                                    )}
+                                  >
+                                    {activeAlertsCount > 99 ? '99+' : activeAlertsCount}
+                                  </Pill>
+                                ) : null}
+                              </Link>
                               <span
-                                data-testid="rail-alerts-dot"
                                 aria-hidden="true"
+                                data-expanded={expanded ? 'true' : 'false'}
                                 className={cn(
-                                  'absolute top-2 right-2 size-1.5 rounded-full ring-2',
-                                  active ? 'bg-btn-primary-text ring-accent-action' : 'bg-danger ring-rail',
+                                  'waygate-rail-pill-clip pointer-events-none absolute inset-0 z-0 rounded-full',
+                                  active ? 'waygate-cta-primary' : 'peer-hover:bg-elevated',
                                 )}
                               />
-                            )
-                          ) : null}
-                        </Link>
-                      );
-                    })}
-                  </div>
-                </Fragment>
-              );
-            })}
-          </nav>
-        </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </Fragment>
+                  );
+                })}
+              </nav>
+            </div>
 
-        {/* Bottom System capsule tray */}
-        <nav
-          aria-label={t('nav.systemNavigation')}
-          className={cn(
-            'mt-2 flex w-full shrink-0 flex-col gap-1 rounded-lg border border-line-divider bg-capsule p-1.5',
-            !expanded && 'items-center',
-          )}
-        >
-          {expanded ? (
-            <span className="type-header flex h-4 shrink-0 items-center px-2 whitespace-nowrap text-fg-muted">
-              {t('nav.system')}
-            </span>
-          ) : (
-            <span aria-hidden="true" className="block h-4 shrink-0" />
-          )}
-          {systemItems.map((item) => {
-            const active = isNavItemActive(item, pathname);
-            const label = t(item.labelKey);
-            return (
-              <Link
-                key={item.id}
-                {...parseRouterTarget(item.to)}
-                title={!expanded ? label : undefined}
-                aria-label={label}
-                aria-current={active ? 'page' : undefined}
-                onClick={collapseFocusOnPointerClick}
+            {/* Bottom System capsule tray — icons share the exact x=32px vertical axis */}
+            <nav
+              aria-label={t('nav.systemNavigation')}
+              className="relative mx-2 mt-2 flex shrink-0 flex-col gap-1 p-1"
+            >
+              <div
+                aria-hidden="true"
+                data-expanded={expanded ? 'true' : 'false'}
+                className="waygate-rail-capsule-clip pointer-events-none absolute inset-0 rounded-lg border border-line-divider bg-capsule"
+              />
+              <div
+                aria-hidden="true"
                 className={cn(
-                  'flex h-9 items-center rounded-full transition-[background-color,color,box-shadow] duration-150 ease-out',
-                  expanded ? 'w-full gap-2.5 px-3' : 'w-10 justify-center',
-                  active
-                    ? 'waygate-cta-primary text-btn-primary-text'
-                    : 'text-fg-secondary hover:bg-elevated-hover hover:text-fg',
+                  'pointer-events-none absolute inset-y-0 left-0 w-12 rounded-lg border border-line-divider transition-opacity ease-out',
+                  expanded ? 'opacity-0 duration-75' : 'opacity-100 delay-100 duration-150',
+                )}
+              />
+              <span
+                aria-hidden={!expanded}
+                className={cn(
+                  'type-header relative z-10 flex h-4 shrink-0 items-center px-2.5 whitespace-nowrap text-fg-muted transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+                  expanded
+                    ? 'translate-x-0 opacity-100 delay-50'
+                    : 'pointer-events-none -translate-x-1.5 opacity-0',
                 )}
               >
-                <NavIcon id={item.iconId} size={18} className="shrink-0" />
-                {expanded ? <span className="type-table truncate whitespace-nowrap">{label}</span> : null}
-              </Link>
-            );
-          })}
-        </nav>
+                {t('nav.system')}
+              </span>
+              {systemItems.map((item) => {
+                const active = isNavItemActive(item, pathname);
+                const label = t(item.labelKey);
+                return (
+                  <div key={item.id} className="relative z-10">
+                    <Link
+                      {...parseRouterTarget(item.to)}
+                      title={!expanded ? label : undefined}
+                      aria-label={label}
+                      aria-current={active ? 'page' : undefined}
+                      onClick={collapseFocusOnPointerClick}
+                      className={cn(
+                        'peer relative z-10 flex h-9 items-center rounded-full transition-colors duration-150 ease-out',
+                        expanded ? 'w-full pr-2.5' : 'w-10',
+                        active ? 'text-btn-primary-text' : 'text-fg-secondary hover:text-fg',
+                      )}
+                    >
+                      <span className="relative z-10 grid h-9 w-10 shrink-0 place-items-center">
+                        <NavIcon id={item.iconId} size={18} className="shrink-0" />
+                      </span>
+                      <span
+                        aria-hidden={!expanded}
+                        className={cn(
+                          'type-table relative z-10 ml-1 truncate whitespace-nowrap transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+                          expanded
+                            ? 'translate-x-0 opacity-100 delay-50'
+                            : 'pointer-events-none -translate-x-1.5 opacity-0',
+                        )}
+                      >
+                        {label}
+                      </span>
+                    </Link>
+                    <span
+                      aria-hidden="true"
+                      data-expanded={expanded ? 'true' : 'false'}
+                      className={cn(
+                        'waygate-rail-pill-clip pointer-events-none absolute inset-0 z-0 rounded-full',
+                        active ? 'waygate-cta-primary' : 'peer-hover:bg-elevated-hover',
+                      )}
+                    />
+                  </div>
+                );
+              })}
+            </nav>
+          </div>
+        </div>
       </aside>
 
       {/* Mobile slide-over nav drawer using common/ui Drawer (aria-modal="true", focus trap & restore) */}

@@ -204,7 +204,7 @@ export function AdminsPage() {
 
       <DataTable
         title={t('admins.tableTitle')}
-        variant="pill-list"
+        variant="dense"
         columns={columns}
         rows={page.admins}
         getRowKey={(row) => row.id}

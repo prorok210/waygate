@@ -141,7 +141,7 @@ export function SessionsTab() {
     <div className="flex flex-col gap-4">
       <DataTable
         title={t('account.sessions.title')}
-        variant="pill-list"
+        variant="dense"
         columns={columns}
         rows={state.sessions}
         getRowKey={(row) => row.id}

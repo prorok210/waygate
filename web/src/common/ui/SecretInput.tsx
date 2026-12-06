@@ -24,6 +24,11 @@ export interface SecretInputProps {
   hasError?: boolean;
   placeholder?: string;
   autoComplete?: string;
+  maskedLabel?: string;
+  revealLabel?: string;
+  hideLabel?: string;
+  copyLabel?: string;
+  copiedLabel?: string;
   'aria-describedby'?: string;
   className?: string;
 }
@@ -41,6 +46,11 @@ export function SecretInput({
   hasError = false,
   placeholder,
   autoComplete = 'off',
+  maskedLabel = 'Masked until revealed',
+  revealLabel = 'Reveal secret',
+  hideLabel = 'Hide secret',
+  copyLabel = 'Copy secret',
+  copiedLabel = 'Copied secret',
   'aria-describedby': ariaDescribedBy,
   className,
 }: SecretInputProps) {
@@ -80,7 +90,7 @@ export function SecretInput({
       autoComplete={autoComplete}
       className={cn(
         'flex min-h-11 items-center gap-2 rounded-md border bg-input px-3 md:min-h-10',
-        'transition-[border-color] duration-150 ease-out focus-within:border-focus-ring',
+        'transition-[border-color,box-shadow] duration-150 ease-out focus-within:border-focus-ring focus-within:ring-2 focus-within:ring-focus-ring/40',
         hasError ? 'border-crit' : 'border-line-control hover:border-line-control-hover',
         className,
       )}
@@ -88,7 +98,9 @@ export function SecretInput({
       {isRedactedLocked ? (
         <div className="flex min-w-0 flex-1 items-center gap-2 py-1.5">
           <span className="type-mono-sm rounded-sm bg-diff-redact px-2 py-0.5 text-warn">[REDACTED]</span>
-          <span className="type-meta truncate text-fg-muted">Masked until revealed</span>
+          <span className="type-meta truncate text-fg-muted" title={maskedLabel}>
+            {maskedLabel}
+          </span>
         </div>
       ) : (
         <PasswordInputControl
@@ -105,7 +117,7 @@ export function SecretInput({
 
       <div className="flex shrink-0 items-center gap-1">
         <PasswordInputToggle
-          aria-label={isRevealed ? 'Hide secret' : 'Reveal secret'}
+          aria-label={isRevealed ? hideLabel : revealLabel}
           className="waygate-touch-target grid size-7 place-items-center rounded-sm text-fg-secondary hover:bg-white/6 hover:text-fg"
         >
           {isRevealed ? <EyeOff size={15} /> : <EyeOpen size={15} />}
@@ -116,7 +128,7 @@ export function SecretInput({
             type="button"
             onClick={() => void handleCopy()}
             disabled={!value || isRedactedLocked}
-            aria-label={copied ? 'Copied secret' : 'Copy secret'}
+            aria-label={copied ? copiedLabel : copyLabel}
             className="waygate-touch-target grid size-7 place-items-center rounded-sm text-fg-secondary hover:bg-white/6 hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
           >
             {copied ? <StatusOk size={15} className="text-ok" /> : <Copy size={15} />}

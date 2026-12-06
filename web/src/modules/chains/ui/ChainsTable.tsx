@@ -313,7 +313,7 @@ export function ChainsTable({
       rows={filteredChains}
       getRowKey={(row) => row.id}
       labels={tableLabels}
-      variant="pill-list"
+      variant="dense"
       loading={loading}
       error={error}
       onRetry={onRetry}

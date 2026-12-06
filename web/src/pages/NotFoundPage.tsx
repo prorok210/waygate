@@ -33,7 +33,7 @@ export function NotFoundPage() {
         <div>
           <Link
             to="/"
-            className="waygate-cta-primary waygate-touch-target inline-flex h-10 items-center rounded-full px-4 text-[0.8125rem] font-semibold"
+            className="waygate-cta-primary waygate-touch-target inline-flex h-10 items-center rounded-md px-4 text-[0.8125rem] font-semibold"
           >
             {t('nav.notFoundBackToOverview')}
           </Link>

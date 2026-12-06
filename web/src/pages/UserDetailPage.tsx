@@ -253,7 +253,7 @@ export function UserDetailPage() {
 
       <DataTable
         title={t('users.detail.ownedSubscriptions')}
-        variant="pill-list"
+        variant="dense"
         rows={user.subscriptions}
         columns={columns}
         getRowKey={(s) => s.id}

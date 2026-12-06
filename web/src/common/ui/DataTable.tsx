@@ -103,7 +103,7 @@ export function DataTable<T>({
   columns,
   rows,
   getRowKey,
-  variant = 'pill-list',
+  variant = 'dense',
   loading = false,
   toolbar,
   emptyState,

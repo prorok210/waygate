@@ -18,6 +18,8 @@ export interface RingGaugeProps {
   slices: RingGaugeSlice[];
   size?: number;
   strokeWidth?: number;
+  compact?: boolean;
+  interactive?: boolean;
   onSliceClick?: (slice: RingGaugeSlice) => void;
   className?: string;
 }
@@ -42,6 +44,17 @@ const DOT_BG: Record<RingGaugeColor, string> = {
   warn: 'bg-warn',
   crit: 'bg-crit',
   muted: 'bg-fg-muted',
+};
+
+const ICON_TONE: Record<RingGaugeColor, string> = {
+  violet: 'text-series-violet',
+  teal: 'text-series-teal',
+  orchid: 'text-series-orchid',
+  info: 'text-info',
+  ok: 'text-ok',
+  warn: 'text-warn',
+  crit: 'text-crit',
+  muted: 'text-fg-muted',
 };
 
 const MAX_RING_SLICES = 5;
@@ -77,6 +90,8 @@ export function RingGauge({
   slices,
   size = 128,
   strokeWidth = 15,
+  compact = false,
+  interactive = true,
   onSliceClick,
   className,
 }: RingGaugeProps) {
@@ -113,7 +128,7 @@ export function RingGauge({
   }, [circumference, gapPx, nonZeroSlices, total]);
 
   return (
-    <div className={cn('flex flex-wrap items-center gap-4', className)}>
+    <div className={cn('flex items-center', compact ? 'gap-3' : 'flex-wrap gap-4', className)}>
       <div className="relative shrink-0" style={{ width: size, height: size }}>
         <svg
           width={size}
@@ -132,8 +147,8 @@ export function RingGauge({
           />
           <g transform={`rotate(-90 ${center} ${center})`}>
             {segments.map((seg) => {
-              const isHighlighted = hoveredId === seg.id;
-              const isDimmed = hoveredId !== null && hoveredId !== seg.id;
+              const isHighlighted = interactive && hoveredId === seg.id;
+              const isDimmed = interactive && hoveredId !== null && hoveredId !== seg.id;
               return (
                 <circle
                   key={seg.id}
@@ -155,43 +170,75 @@ export function RingGauge({
         </svg>
 
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-          <span className="type-kpi num text-[1.5rem] leading-none text-fg">{centerValue}</span>
-          <span className="type-meta mt-0.5 text-fg-muted">{centerLabel}</span>
+          <span
+            className={cn(
+              'num leading-none text-fg',
+              compact ? 'font-display text-[0.875rem] font-bold' : 'type-kpi text-[1.5rem]',
+            )}
+          >
+            {centerValue}
+          </span>
+          {!compact ? <span className="type-meta mt-0.5 text-fg-muted">{centerLabel}</span> : null}
         </div>
       </div>
 
-      <ul className="flex min-w-[140px] flex-1 flex-col gap-1.5" aria-label={`${centerLabel} breakdown`}>
+      <ul
+        className={cn('flex flex-1 flex-col', compact ? 'min-w-0 gap-1' : 'min-w-[140px] gap-1.5')}
+        aria-label={`${centerLabel} breakdown`}
+      >
         {normalizedSlices.map((slice) => {
-          const isHighlighted = hoveredId === slice.id;
-          return (
-            <li key={slice.id}>
-              <button
-                type="button"
-                onClick={onSliceClick ? () => onSliceClick(slice) : undefined}
-                onMouseEnter={() => setHoveredId(slice.id)}
-                onMouseLeave={() => setHoveredId(null)}
-                onFocus={() => setHoveredId(slice.id)}
-                onBlur={() => setHoveredId(null)}
-                className={cn(
-                  'waygate-touch-target flex w-full items-center justify-between gap-2 rounded-sm px-2 py-1 text-left transition-[background-color] duration-150 ease-out',
-                  onSliceClick && 'cursor-pointer',
-                  isHighlighted ? 'bg-white/6' : 'hover:bg-white/4',
-                )}
-              >
-                <span className="flex min-w-0 items-center gap-2">
+          const isHighlighted = interactive && hoveredId === slice.id;
+          const rowContent = (
+            <>
+              <span className="flex min-w-0 items-center gap-1.5">
+                {slice.icon ? (
+                  <span
+                    className={cn('inline-flex shrink-0 items-center', ICON_TONE[slice.color])}
+                    aria-hidden="true"
+                  >
+                    {slice.icon}
+                  </span>
+                ) : (
                   <span
                     className={cn('size-2 shrink-0 rounded-full', DOT_BG[slice.color])}
                     aria-hidden="true"
                   />
-                  {slice.icon ? (
-                    <span className="inline-flex shrink-0 items-center text-fg-secondary" aria-hidden="true">
-                      {slice.icon}
-                    </span>
-                  ) : null}
-                  <span className="type-table truncate text-fg">{slice.label}</span>
+                )}
+                <span
+                  title={slice.label}
+                  className={cn(
+                    'truncate',
+                    compact ? 'text-[0.75rem] text-fg-secondary' : 'type-table text-fg',
+                  )}
+                >
+                  {slice.label}
                 </span>
-                <span className="type-mono-sm shrink-0 text-fg-secondary">{slice.value}</span>
-              </button>
+              </span>
+              <span className="type-mono-sm shrink-0 whitespace-nowrap text-fg">{slice.value}</span>
+            </>
+          );
+
+          return (
+            <li key={slice.id}>
+              {interactive ? (
+                <button
+                  type="button"
+                  onClick={onSliceClick ? () => onSliceClick(slice) : undefined}
+                  onMouseEnter={() => setHoveredId(slice.id)}
+                  onMouseLeave={() => setHoveredId(null)}
+                  onFocus={() => setHoveredId(slice.id)}
+                  onBlur={() => setHoveredId(null)}
+                  className={cn(
+                    'waygate-touch-target flex w-full items-center justify-between gap-2 rounded-sm px-1.5 py-1 text-left transition-[background-color] duration-150 ease-out',
+                    onSliceClick && 'cursor-pointer',
+                    isHighlighted ? 'bg-white/6' : 'hover:bg-white/4',
+                  )}
+                >
+                  {rowContent}
+                </button>
+              ) : (
+                <div className="flex w-full items-center justify-between gap-2 text-left">{rowContent}</div>
+              )}
             </li>
           );
         })}
