@@ -58,7 +58,7 @@
             "name": "descriptorByKind",
             "required": true,
             "type": {
-              "name": "ReadonlyMap<string, { capabilities: { can_allocate_ip: boolean; can_manage_dns: boolean; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }>"
+              "name": "ReadonlyMap<string, { capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }>"
             },
             "description": "",
             "defaultValue": null,
@@ -78,6 +78,44 @@
             "required": true,
             "type": {
               "name": "ReadonlyMap<number, { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }[]>"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProvidersTableProps",
+              "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProvidersTableProps",
+                "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+              }
+            ]
+          },
+          "testingIds": {
+            "name": "testingIds",
+            "required": false,
+            "type": {
+              "name": "ReadonlySet<number>"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProvidersTableProps",
+              "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProvidersTableProps",
+                "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+              }
+            ]
+          },
+          "testStatesById": {
+            "name": "testStatesById",
+            "required": false,
+            "type": {
+              "name": "Readonly<Record<number, ProviderConnectionTestState>>"
             },
             "description": "",
             "defaultValue": null,
@@ -256,8 +294,27 @@
               }
             ]
           },
-          "onRotate": {
-            "name": "onRotate",
+          "onTestConnection": {
+            "name": "onTestConnection",
+            "required": true,
+            "type": {
+              "name": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProvidersTableProps",
+              "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProvidersTableProps",
+                "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+              }
+            ]
+          },
+          "onEdit": {
+            "name": "onEdit",
             "required": true,
             "type": {
               "name": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }) => void"
@@ -339,11 +396,11 @@
           "type": {
             "required": true,
             "name": "other",
-            "value": "ReadonlyMap<string, { capabilities: { can_allocate_ip: boolean; can_manage_dns: boolean; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }>"
+            "value": "ReadonlyMap<string, { capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }>"
           },
           "table": {
             "type": {
-              "summary": "ReadonlyMap<string, { capabilities: { can_allocate_ip: boolean; can_manage_dns: boolean; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }>"
+              "summary": "ReadonlyMap<string, { capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }>"
             }
           }
         },
@@ -358,6 +415,34 @@
           "table": {
             "type": {
               "summary": "ReadonlyMap<number, { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }[]>"
+            }
+          }
+        },
+        "testingIds": {
+          "name": "testingIds",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "ReadonlySet<number>"
+          },
+          "table": {
+            "type": {
+              "summary": "ReadonlySet<number>"
+            }
+          }
+        },
+        "testStatesById": {
+          "name": "testStatesById",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "Readonly<Record<number, ProviderConnectionTestState>>"
+          },
+          "table": {
+            "type": {
+              "summary": "Readonly<Record<number, ProviderConnectionTestState>>"
             }
           }
         },
@@ -476,8 +561,22 @@
             }
           }
         },
-        "onRotate": {
-          "name": "onRotate",
+        "onTestConnection": {
+          "name": "onTestConnection",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }) => void"
+            }
+          }
+        },
+        "onEdit": {
+          "name": "onEdit",
           "description": "",
           "type": {
             "required": true,

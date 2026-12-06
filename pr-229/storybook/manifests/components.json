@@ -323,6 +323,16 @@
         "$ref": "../services/core/story-docs/nodes-coreinstallprogressbanner.json#/components/nodes-coreinstallprogressbanner"
       }
     },
+    "nodes-nodecloudstatuscard": {
+      "id": "nodes-nodecloudstatuscard",
+      "name": "NodeCloudStatusCard",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-nodecloudstatuscard.json#/components/nodes-nodecloudstatuscard"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-nodecloudstatuscard.json#/components/nodes-nodecloudstatuscard"
+      }
+    },
     "nodes-nodecoresetupview": {
       "id": "nodes-nodecoresetupview",
       "name": "NodeCoreSetupView",
@@ -413,6 +423,16 @@
         "$ref": "../services/core/story-docs/nodes-providermetafieldseditor.json#/components/nodes-providermetafieldseditor"
       }
     },
+    "nodes-providerserverpicker": {
+      "id": "nodes-providerserverpicker",
+      "name": "ProviderServerPicker",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-providerserverpicker.json#/components/nodes-providerserverpicker"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-providerserverpicker.json#/components/nodes-providerserverpicker"
+      }
+    },
     "modules-nodes-reversetunneljoinsection": {
       "id": "modules-nodes-reversetunneljoinsection",
       "name": "ReverseTunnelJoinSection",
@@ -491,6 +511,16 @@
       },
       "stories": {
         "$ref": "../services/core/story-docs/providers-addproviderdrawer.json#/components/providers-addproviderdrawer"
+      }
+    },
+    "providers-editproviderdrawer": {
+      "id": "providers-editproviderdrawer",
+      "name": "EditProviderDrawer",
+      "docgen": {
+        "$ref": "../services/core/docgen/providers-editproviderdrawer.json#/components/providers-editproviderdrawer"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/providers-editproviderdrawer.json#/components/providers-editproviderdrawer"
       }
     },
     "providers-providerstable": {

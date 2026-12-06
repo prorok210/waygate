@@ -56,17 +56,17 @@
             " />\n);"
           ]
         },
-        "nodes-nodeipandproviderstab--unbound-manual-node": {
-          "id": "nodes-nodeipandproviderstab--unbound-manual-node",
-          "name": "Unbound Manual Node",
-          "snippet": "const UnboundManualNode = () => (\n  <NodeIPAndProvidersTab\n    detail={{\n      ...detail1,\n      node: { ...detail1.node, ip_provider_id: null, dns_provider_id: null },\n      ip_provider: null,\n      dns_provider: null,\n    }}\n  />\n);",
+        "nodes-nodeipandproviderstab--drifted-off-vm": {
+          "id": "nodes-nodeipandproviderstab--drifted-off-vm",
+          "name": "Drifted Off VM",
+          "snippet": "const DriftedOffVM = () => (\n  <NodeIPAndProvidersTab detail={buildMockNodeDetail(1)} />\n);",
           "template": [
-            "const UnboundManualNode = () => (\n  <NodeIPAndProvidersTab",
+            "const DriftedOffVM = () => (\n  <NodeIPAndProvidersTab",
             {
               "kind": "attr",
               "arg": "detail",
-              "text": "\n    detail={{\n      ...detail1,\n      node: { ...detail1.node, ip_provider_id: null, dns_provider_id: null },\n      ip_provider: null,\n      dns_provider: null,\n    }}",
-              "space": "\n    "
+              "text": " detail={buildMockNodeDetail(1)}",
+              "space": " "
             },
             {
               "kind": "attrs",
@@ -74,13 +74,37 @@
               "except": [
                 "detail"
               ],
-              "separator": "\n    ",
+              "separator": " ",
               "text": "",
-              "space": "\n    "
+              "space": " "
             },
-            "\n  />\n);"
-          ],
-          "warning": "Incomplete snippet: `...detail1`, `detail1` could not be resolved statically."
+            " />\n);"
+          ]
+        },
+        "nodes-nodeipandproviderstab--unbound-manual-node": {
+          "id": "nodes-nodeipandproviderstab--unbound-manual-node",
+          "name": "Unbound Manual Node",
+          "snippet": "const UnboundManualNode = () => (\n  <NodeIPAndProvidersTab detail={buildMockNodeDetail(4)} />\n);",
+          "template": [
+            "const UnboundManualNode = () => (\n  <NodeIPAndProvidersTab",
+            {
+              "kind": "attr",
+              "arg": "detail",
+              "text": " detail={buildMockNodeDetail(4)}",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "detail"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />\n);"
+          ]
         },
         "nodes-nodeipandproviderstab--russian-locale": {
           "id": "nodes-nodeipandproviderstab--russian-locale",
