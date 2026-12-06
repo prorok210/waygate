@@ -265,14 +265,15 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
         )
         .toBe(true);
 
-      // Direct node shows explanation notice and hides Deploy CTA
+      // Direct node does not expose Mirrors tab or card on Overview
       await page.goto(`${isolated.baseURL}/nodes/${seeded.node.id}`);
-      const directMirrorsCard = page.getByTestId('node-mirrors-card');
-      await expect(directMirrorsCard).toContainText('direct mTLS mode without an outbound yamux tunnel');
-      await expect(page.getByTestId('deploy-mirror-on-node-button')).toBeHidden();
+      await expect(page.getByRole('tab', { name: 'Overview' })).toBeVisible();
+      await expect(page.getByRole('tab', { name: /Mirrors/i })).toHaveCount(0);
+      await expect(page.getByTestId('node-mirrors-card')).toHaveCount(0);
 
-      // Reverse node shows Deploy Mirror CTA; open drawer with preselected node
+      // Reverse node exposes dedicated Mirrors tab with Deploy Mirror CTA; open drawer with preselected node
       await page.goto(`${isolated.baseURL}/nodes/${reverseNodeId}`);
+      await page.getByRole('tab', { name: /Mirrors/i }).click();
       await expect(page.getByTestId('node-mirrors-card')).toBeVisible();
       await page.getByTestId('deploy-mirror-on-node-button').click();
 
@@ -344,16 +345,21 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       const adminLeak = await fetchViaMirrorTLS(mirrorPort, mirrorDomain, certPEM, '/api/v1/nodes');
       expect(adminLeak.status).toBe(404);
 
-      // Nodes table displays mirror indicator for reverse node and omits for direct node
+      // Nodes table displays mirror indicator for reverse node (clickable -> /nodes/:id?tab=mirrors) and omits for direct node
       await page.goto(`${isolated.baseURL}/nodes`);
       const nodesTable = page.locator('table');
       const revRow = nodesTable.locator('tr', { hasText: reverseNodeName });
-      await expect(revRow.getByTestId('node-mirror-indicator')).toContainText('/1');
+      const indicator = revRow.getByTestId('node-mirror-indicator');
+      await expect(indicator).toContainText('/1');
       const directRow = nodesTable.locator('tr', { hasText: seeded.node.name });
       await expect(directRow.getByTestId('node-mirror-indicator')).toHaveCount(0);
 
-      // Navigate to Settings -> Mirrors tab
-      await page.goto(`${isolated.baseURL}/settings?tab=mirrors`);
+      await indicator.click();
+      await expect(page).toHaveURL(new RegExp(`/nodes/${reverseNodeId}\\?tab=mirrors`));
+      await expect(page.getByTestId('node-mirrors-card')).toBeVisible();
+
+      // Navigate to Subscriptions -> Mirrors tab
+      await page.goto(`${isolated.baseURL}/subscriptions?tab=mirrors`);
       const mirrorsTable = page.locator('table');
       await expect(mirrorsTable).toContainText(expectedOrigin);
 
@@ -361,7 +367,7 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       await mirrorsTable.getByRole('button', { name: 'Check' }).first().click();
       await expect(page.getByText(/Healthcheck completed/i)).toBeVisible({ timeout: 10_000 });
 
-      // Save External / Manual Mirror URLs and verify sync with General tab
+      // Save External / Manual Mirror URLs and verify sync with Settings -> General tab
       const extUrl = 'https://cdn-e2e.example.com';
       await page.locator('#mirrors-external-sub-mirror-urls').fill(extUrl);
       await page.getByRole('button', { name: 'Save Manual Mirrors' }).click();
@@ -377,9 +383,11 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       expect(jsonRes.status).toBe(200);
       expect(jsonRes.body).toContain(extUrl);
 
-      await page.getByRole('tab', { name: 'General & Routing' }).click();
+      await page.goto(`${isolated.baseURL}/settings?tab=general`);
       await expect(page.locator('#general-sub-mirror-urls')).toHaveValue(extUrl);
-      await page.getByRole('tab', { name: 'Mirrors' }).click();
+      await page.getByRole('link', { name: /Manage mirrors/i }).click();
+      await expect(page).toHaveURL(/\/subscriptions\?tab=mirrors/);
+      await expect(mirrorsTable).toContainText(expectedOrigin);
 
       // Edit mirror port without replacing cert -> old port closes, new port answers
       await mirrorsTable.getByRole('button', { name: `Mirror actions for ${mirrorDomain}` }).click();

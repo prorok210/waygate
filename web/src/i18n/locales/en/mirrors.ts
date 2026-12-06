@@ -140,4 +140,10 @@ export const mirrorsEn = {
   },
   subscriptionsButton: 'Mirrors',
   subscriptionsButtonCount: 'Mirrors ({{count}})',
+  subscriptionsTab: 'Subscriptions',
+  mirrorsTab: 'Mirrors',
+  mirrorsTabWithCount: 'Mirrors ({{count}})',
+  tabsAria: 'Subscriptions sections',
+  manageMirrorsLink: 'Manage mirrors',
+  generalHint: 'Managed HTTPS mirrors on reverse-tunnel nodes are configured in Subscriptions → Mirrors.',
 } as const;

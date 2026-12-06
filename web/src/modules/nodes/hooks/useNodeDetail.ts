@@ -9,13 +9,13 @@ import type { BlockingItemLink } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { nodesApi, nodesKeys, nodesQueries } from '../api/nodes.queries';
 
-export type NodeDetailTab = 'overview' | 'core' | 'host' | 'chains' | 'ip';
+export type NodeDetailTab = 'overview' | 'core' | 'mirrors' | 'host' | 'chains' | 'ip';
 
 export function parseNodeDetailTab(raw: string | null): NodeDetailTab {
   if (raw === 'core' || raw === 'config') {
     return 'core';
   }
-  if (raw === 'host' || raw === 'chains' || raw === 'ip') {
+  if (raw === 'mirrors' || raw === 'host' || raw === 'chains' || raw === 'ip') {
     return raw;
   }
   return 'overview';

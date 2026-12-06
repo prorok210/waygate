@@ -48,9 +48,12 @@ export function NodeDetailPage() {
     enabled: state.validNodeId !== null && state.activeTab === 'core',
   });
 
+  const isReverseNode =
+    (state.detailQuery.data?.node.connection_mode ?? 'direct').trim().toLowerCase() === 'reverse';
+
   const nodeMirrorsQuery = useQuery({
     ...mirrorsQueries.list(state.validNodeId ?? undefined),
-    enabled: state.validNodeId !== null && state.activeTab === 'overview',
+    enabled: state.validNodeId !== null && isReverseNode,
   });
 
   if (state.validNodeId === null) {
@@ -133,6 +136,10 @@ export function NodeDetailPage() {
     }
   };
 
+  const nodeMirrors = nodeMirrorsQuery.data?.items ?? [];
+  const effectiveTab: NodeDetailTab =
+    state.activeTab === 'mirrors' && !isReverseNode ? 'overview' : state.activeTab;
+
   const tabItems: TabItem<NodeDetailTab>[] = [
     {
       id: 'node-tab-overview',
@@ -150,15 +157,6 @@ export function NodeDetailPage() {
           error={timeseriesQuery.error instanceof Error ? timeseriesQuery.error.message : null}
           onRetry={() => void timeseriesQuery.refetch()}
           onOpenCoreTab={openCoreTab}
-          mirrorsSlot={
-            <NodeMirrorsCard
-              node={node}
-              mirrors={nodeMirrorsQuery.data?.items ?? []}
-              loading={nodeMirrorsQuery.isLoading}
-              error={nodeMirrorsQuery.error instanceof Error ? nodeMirrorsQuery.error.message : null}
-              onRetry={() => void nodeMirrorsQuery.refetch()}
-            />
-          }
         />
       ),
     },
@@ -189,6 +187,28 @@ export function NodeDetailPage() {
         />
       ),
     },
+    ...(isReverseNode
+      ? [
+          {
+            id: 'node-tab-mirrors',
+            panelId: 'node-tabpanel-mirrors',
+            value: 'mirrors' as const,
+            label:
+              nodeMirrors.length > 0
+                ? t('nodes.tabs.mirrorsWithCount', { count: nodeMirrors.length })
+                : t('nodes.tabs.mirrors'),
+            content: (
+              <NodeMirrorsCard
+                node={node}
+                mirrors={nodeMirrors}
+                loading={nodeMirrorsQuery.isLoading}
+                error={nodeMirrorsQuery.error instanceof Error ? nodeMirrorsQuery.error.message : null}
+                onRetry={() => void nodeMirrorsQuery.refetch()}
+              />
+            ),
+          },
+        ]
+      : []),
     {
       id: 'node-tab-host',
       panelId: 'node-tabpanel-host',
@@ -215,7 +235,7 @@ export function NodeDetailPage() {
   ];
 
   const activeTabLabel =
-    tabItems.find((item) => item.value === state.activeTab)?.label ?? t('nodes.tabs.overview');
+    tabItems.find((item) => item.value === effectiveTab)?.label ?? t('nodes.tabs.overview');
 
   return (
     <div className="flex flex-col gap-5">
@@ -247,7 +267,7 @@ export function NodeDetailPage() {
 
       <Tabs<NodeDetailTab>
         aria-label={t('nodes.tabs.ariaLabel')}
-        value={state.activeTab}
+        value={effectiveTab}
         onValueChange={state.handleTabSelect}
         items={tabItems}
       />

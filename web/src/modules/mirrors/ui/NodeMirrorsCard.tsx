@@ -48,7 +48,7 @@ export function NodeMirrorsCard({ node, mirrors, loading, error, onRetry }: Node
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Link
-            to="/settings"
+            to="/subscriptions"
             search={{ tab: 'mirrors' }}
             className="type-label text-accent-signal hover:underline"
           >

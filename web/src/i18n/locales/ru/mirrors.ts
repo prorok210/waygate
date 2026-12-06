@@ -143,4 +143,10 @@ export const mirrorsRu = {
   },
   subscriptionsButton: 'Зеркала',
   subscriptionsButtonCount: 'Зеркала ({{count}})',
+  subscriptionsTab: 'Подписки',
+  mirrorsTab: 'Зеркала',
+  mirrorsTabWithCount: 'Зеркала ({{count}})',
+  tabsAria: 'Разделы подписок',
+  manageMirrorsLink: 'Управление зеркалами',
+  generalHint: 'Управляемые HTTPS-зеркала на reverse-нодах настраиваются в разделе Подписки → Зеркала.',
 } as const satisfies DeepStringify<typeof mirrorsEn>;

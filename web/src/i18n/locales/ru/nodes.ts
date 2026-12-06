@@ -239,6 +239,8 @@ export const nodesRu = {
     ariaLabel: 'Разделы узла',
     overview: 'Обзор',
     core: 'Ядро',
+    mirrors: 'Зеркала',
+    mirrorsWithCount: 'Зеркала ({{count}})',
     diagnostics: 'Диагностика хоста',
     ipProviders: 'IP и провайдеры',
     chains: 'Цепочки',

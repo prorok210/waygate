@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import type { SubscriptionDTO } from '@/api/types';
@@ -15,24 +16,28 @@ import {
   Select,
   StatusBadge,
   SubHeaderStrip,
+  Tabs,
   TextInput,
 } from '@/common/ui';
 import type { DataTableColumn, SelectOption } from '@/common/ui';
 import { useDataTableLabels, useI18n, useStatusLabel } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
-import { mirrorsQueries } from '@/modules/mirrors';
+import { useDirtyGuard } from '@/modules/live';
+import { MirrorsSettingsTab, mirrorsQueries } from '@/modules/mirrors';
 import { nodesQueries } from '@/modules/nodes';
+import { ExternalMirrorUrlsCard } from '@/modules/settings';
 import {
   OnlineIpsList,
   QuotaDisplay,
   SubscriptionChainsBadge,
   SubscriptionDeliveryDrawer,
   SubscriptionFormDrawer,
+  SubscriptionMobileCard,
   extractSubscriptionOnlineIps,
   formatDateShortUTC,
   useSubscriptionsPage,
 } from '@/modules/subscriptions';
-import type { SubscriptionStatusFilter } from '@/modules/subscriptions';
+import type { SubscriptionStatusFilter, SubscriptionsTab } from '@/modules/subscriptions';
 import { usersQueries } from '@/modules/users';
 
 export function SubscriptionsPage() {
@@ -40,23 +45,42 @@ export function SubscriptionsPage() {
   const statusLabel = useStatusLabel();
   const tableLabels = useDataTableLabels();
   const page = useSubscriptionsPage();
+  const [mirrorsDirty, setMirrorsDirty] = useState(false);
+  const [pendingTab, setPendingTab] = useState<SubscriptionsTab | null>(null);
+
+  useDirtyGuard({
+    isDirty: page.activeTab === 'mirrors' && mirrorsDirty,
+    message: t('settings.dirtyTabDialog.guardMessage'),
+  });
 
   const usersQuery = useQuery(usersQueries.list());
-  const mirrorsQuery = useQuery({
-    ...mirrorsQueries.list(),
-    retry: false,
-  });
+  const mirrorsQuery = useQuery({ ...mirrorsQueries.list(), retry: false });
   const activeMirrorsCount = (mirrorsQuery.data?.items ?? []).filter((m) => m.status === 'active').length;
+
   const chainsQuery = useQuery({
     ...chainsQueries.list(),
     enabled: page.formState.open || page.parsedSubId !== null,
     retry: false,
   });
   const nodesQuery = useQuery({
-    ...nodesQueries.list(),
-    enabled: page.formState.open || page.parsedSubId !== null,
+    ...nodesQueries.list(undefined),
+    enabled: page.formState.open || page.parsedSubId !== null || page.activeTab === 'mirrors',
     retry: false,
   });
+
+  const commitTab = (next: SubscriptionsTab) => {
+    setMirrorsDirty(false);
+    page.setActiveTab(next);
+  };
+
+  const handleTabSelect = (next: SubscriptionsTab) => {
+    if (next === page.activeTab) return;
+    if (page.activeTab === 'mirrors' && mirrorsDirty) {
+      setPendingTab(next);
+      return;
+    }
+    commitTab(next);
+  };
 
   const statusFilters: ReadonlyArray<{ value: SubscriptionStatusFilter; label: string }> = [
     { value: '', label: t('subscriptions.statuses.all') },
@@ -249,23 +273,18 @@ export function SubscriptionsPage() {
       ? t('subscriptions.shownCountOne')
       : t('subscriptions.shownCountMany', { count: page.filteredSubs.length });
 
+  const mirrorsTabLabel =
+    activeMirrorsCount > 0
+      ? t('mirrors.mirrorsTabWithCount', { count: activeMirrorsCount })
+      : t('mirrors.mirrorsTab');
+
   return (
     <div className="flex flex-col gap-5">
       <SubHeaderStrip
         title={t('subscriptions.title')}
         freshness={freshnessText}
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Link
-              to="/settings"
-              search={{ tab: 'mirrors' }}
-              data-testid="subscriptions-mirrors-link"
-              className="waygate-touch-target inline-flex h-10 items-center justify-center rounded-full border border-line-control bg-input px-4 text-[0.8125rem] font-medium whitespace-nowrap text-fg-secondary transition-colors duration-150 hover:border-line-control-hover hover:text-fg"
-            >
-              {activeMirrorsCount > 0
-                ? t('mirrors.subscriptionsButtonCount', { count: activeMirrorsCount })
-                : t('mirrors.subscriptionsButton')}
-            </Link>
+          page.activeTab === 'subscriptions' ? (
             <Button
               variant="primary"
               size="md"
@@ -274,129 +293,89 @@ export function SubscriptionsPage() {
             >
               {t('subscriptions.newSubscription')}
             </Button>
-          </div>
+          ) : undefined
         }
       />
 
-      <DataTable
-        variant="pill-list"
-        rows={page.filteredSubs}
-        columns={columns}
-        getRowKey={(s) => s.id}
-        onRowClick={(sub) => page.openDelivery(sub.id)}
-        selectedRowKey={page.parsedSubId}
-        labels={tableLabels}
-        loading={page.isLoading}
-        error={page.errorMessage}
-        onRetry={page.retryList}
-        isFiltered={page.isFiltered}
-        toolbar={toolbar}
-        renderMobileCard={(sub) => (
-          <div className="flex flex-col gap-2.5">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <span translate="no" className="type-table truncate text-fg">
-                  {sub.name}
-                </span>
-                <span translate="no" className="type-mono-sm truncate text-fg-secondary">
-                  <Link
-                    to="/users/$id"
-                    params={{ id: String(sub.user_id) }}
-                    onClick={(event) => event.stopPropagation()}
-                    className="hover:text-accent-signal hover:underline"
-                  >
-                    {sub.username}
-                  </Link>{' '}
-                  · {formatDateShortUTC(sub.expire_at, t('common.never'))}
-                </span>
-              </div>
-              <StatusBadge variant={sub.status} label={statusLabel(sub.status)} size="sm" />
-            </div>
-
-            <QuotaDisplay
-              usedBytes={sub.traffic_used_bytes}
-              limitBytes={sub.traffic_limit_bytes}
-              status={sub.status}
-              resetPeriod={t(`subscriptions.resetStrategies.${sub.traffic_reset_strategy}`)}
-            />
-
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="type-meta text-fg-muted">{t('subscriptions.columns.chains')}</span>
-              <SubscriptionChainsBadge chains={sub.chains} />
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="type-meta text-fg-muted">{t('subscriptions.columns.onlineIps')}</span>
-              <OnlineIpsList ips={extractSubscriptionOnlineIps(sub)} />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <Button
-                variant={page.parsedSubId === sub.id ? 'primary' : 'secondary'}
-                size="sm"
-                className="min-h-11 flex-1"
-                onClick={() => page.openDelivery(sub.id)}
-              >
-                {t('subscriptions.delivery')}
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                className="min-h-11"
-                loading={page.resettingId === sub.id && page.resettingTraffic}
-                onClick={() => page.resetTraffic(sub)}
-              >
-                {t('subscriptions.resetTraffic')}
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                className="min-h-11"
-                onClick={() => page.setFormState({ open: true, mode: 'edit', subscription: sub })}
-              >
-                {t('common.edit')}
-              </Button>
-              <Button
-                variant="danger-outline"
-                size="sm"
-                className="min-h-11"
-                onClick={() => page.setDeleteTarget(sub)}
-              >
-                {t('common.delete')}
-              </Button>
-            </div>
-          </div>
-        )}
-        emptyState={
-          <EmptyState
-            icon={<NavSubs size={20} />}
-            title={t('subscriptions.emptyTitle')}
-            description={t('subscriptions.emptyDescription')}
-            primaryAction={{
-              label: t('subscriptions.newSubscription'),
-              leftIcon: <Plus size={16} />,
-              onClick: () => page.setFormState({ open: true, mode: 'create', subscription: null }),
-            }}
-          />
-        }
-        filteredEmptyState={
-          <EmptyState
-            icon={<NavSubs size={20} />}
-            title={t('subscriptions.filteredEmptyTitle')}
-            description={t('subscriptions.filteredEmptyDescription')}
-            primaryAction={{
-              label: t('subscriptions.resetFilters'),
-              onClick: page.resetAllFilters,
-            }}
-          />
-        }
+      <Tabs<SubscriptionsTab>
+        value={page.activeTab}
+        onValueChange={handleTabSelect}
+        variant="pill"
+        aria-label={t('mirrors.tabsAria')}
+        listClassName="w-full md:w-fit"
+        items={[
+          {
+            id: 'subscriptions-tab-list',
+            value: 'subscriptions',
+            label: t('mirrors.subscriptionsTab'),
+            content: (
+              <DataTable
+                variant="pill-list"
+                rows={page.filteredSubs}
+                columns={columns}
+                getRowKey={(s) => s.id}
+                onRowClick={(sub) => page.openDelivery(sub.id)}
+                selectedRowKey={page.parsedSubId}
+                labels={tableLabels}
+                loading={page.isLoading}
+                error={page.errorMessage}
+                onRetry={page.retryList}
+                isFiltered={page.isFiltered}
+                toolbar={toolbar}
+                renderMobileCard={(sub) => (
+                  <SubscriptionMobileCard
+                    sub={sub}
+                    isSelected={page.parsedSubId === sub.id}
+                    resetting={page.resettingId === sub.id && page.resettingTraffic}
+                    onOpenDelivery={page.openDelivery}
+                    onResetTraffic={page.resetTraffic}
+                    onEdit={(target) => page.setFormState({ open: true, mode: 'edit', subscription: target })}
+                    onDelete={page.setDeleteTarget}
+                  />
+                )}
+                emptyState={
+                  <EmptyState
+                    icon={<NavSubs size={20} />}
+                    title={t('subscriptions.emptyTitle')}
+                    description={t('subscriptions.emptyDescription')}
+                    primaryAction={{
+                      label: t('subscriptions.newSubscription'),
+                      leftIcon: <Plus size={16} />,
+                      onClick: () => page.setFormState({ open: true, mode: 'create', subscription: null }),
+                    }}
+                  />
+                }
+                filteredEmptyState={
+                  <EmptyState
+                    icon={<NavSubs size={20} />}
+                    title={t('subscriptions.filteredEmptyTitle')}
+                    description={t('subscriptions.filteredEmptyDescription')}
+                    primaryAction={{
+                      label: t('subscriptions.resetFilters'),
+                      onClick: page.resetAllFilters,
+                    }}
+                  />
+                }
+              />
+            ),
+          },
+          {
+            id: 'subscriptions-tab-mirrors',
+            value: 'mirrors',
+            label: mirrorsTabLabel,
+            content: (
+              <MirrorsSettingsTab
+                nodes={nodesQuery.data?.items ?? []}
+                externalSection={<ExternalMirrorUrlsCard onDirtyChange={setMirrorsDirty} />}
+              />
+            ),
+          },
+        ]}
       />
 
       <SubscriptionDeliveryDrawer
         open={page.parsedSubId !== null}
-        onOpenChange={(next) => {
-          if (!next) page.closeDelivery();
-        }}
+        onOpenChange={(next) => !next && page.closeDelivery()}
         subscriptionId={page.parsedSubId}
         initialSubscription={page.activeDeliverySub}
         chains={chainsQuery.data?.items}
@@ -418,9 +397,7 @@ export function SubscriptionsPage() {
 
       <ConfirmDialog
         open={page.deleteTarget !== null}
-        onOpenChange={(next) => {
-          if (!next) page.setDeleteTarget(null);
-        }}
+        onOpenChange={(next) => !next && page.setDeleteTarget(null)}
         variant="destructive"
         title={
           page.deleteTarget
@@ -439,6 +416,22 @@ export function SubscriptionsPage() {
         cancelLabel={t('common.cancel')}
         loading={page.deleting}
         onConfirm={page.confirmDelete}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingTab)}
+        onOpenChange={(open) => !open && setPendingTab(null)}
+        variant="destructive"
+        title={t('settings.dirtyTabDialog.title')}
+        description={t('settings.dirtyTabDialog.description')}
+        confirmLabel={t('settings.dirtyTabDialog.confirmLabel')}
+        cancelLabel={t('settings.dirtyTabDialog.cancelLabel')}
+        onConfirm={() => {
+          if (!pendingTab) return;
+          const next = pendingTab;
+          setPendingTab(null);
+          commitTab(next);
+        }}
       />
     </div>
   );

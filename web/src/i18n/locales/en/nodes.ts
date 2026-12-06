@@ -238,6 +238,8 @@ export const nodesEn = {
     ariaLabel: 'Node detail sections',
     overview: 'Overview',
     core: 'Core',
+    mirrors: 'Mirrors',
+    mirrorsWithCount: 'Mirrors ({{count}})',
     diagnostics: 'Host Diagnostics',
     ipProviders: 'IP & Providers',
     chains: 'Chains',

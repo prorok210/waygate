@@ -45,7 +45,7 @@ describe('Mirrors UI flows (MSW)', () => {
       route: '/',
       routes: [
         { path: '/nodes/$id', element: <div>Node detail</div> },
-        { path: '/settings', element: <div>Settings</div> },
+        { path: '/subscriptions', element: <div>Subscriptions</div> },
       ],
     });
 
@@ -140,7 +140,7 @@ describe('Mirrors UI flows (MSW)', () => {
       <NodeMirrorsCard node={REVERSE_NODE} mirrors={[]} loading={false} error={null} onRetry={() => {}} />,
       {
         route: '/',
-        routes: [{ path: '/settings', element: <div>Settings</div> }],
+        routes: [{ path: '/subscriptions', element: <div>Subscriptions</div> }],
       },
     );
 

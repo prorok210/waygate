@@ -9,6 +9,7 @@ import { subscriptionsApi, subscriptionsKeys } from '../api/subscriptions.querie
 import { extractSubscriptionOnlineIps } from '../model/formatters';
 
 export type SubscriptionStatusFilter = '' | SubscriptionStatus;
+export type SubscriptionsTab = 'subscriptions' | 'mirrors';
 
 const VALID_STATUS_VALUES: readonly SubscriptionStatusFilter[] = [
   '',
@@ -23,6 +24,8 @@ export function useSubscriptionsPage() {
   const { toast } = useToast();
   const { t } = useI18n();
   const [searchParams, updateSearchParams] = useSyncedSearchParams();
+
+  const activeTab: SubscriptionsTab = searchParams.get('tab') === 'mirrors' ? 'mirrors' : 'subscriptions';
 
   const statusParam = (searchParams.get('status') ?? '') as SubscriptionStatusFilter;
   const validStatus: SubscriptionStatusFilter = VALID_STATUS_VALUES.includes(statusParam) ? statusParam : '';
@@ -138,6 +141,9 @@ export function useSubscriptionsPage() {
     : null;
 
   return {
+    activeTab,
+    setActiveTab: (next: SubscriptionsTab) =>
+      updateSearchParams(next === 'mirrors' ? { tab: 'mirrors', sub: null } : { tab: null }),
     validStatus,
     parsedUserId,
     parsedSubId,

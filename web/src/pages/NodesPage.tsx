@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Button, ConfirmDialog, Plus, SubHeaderStrip } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -65,7 +66,21 @@ export function NodesPage() {
         onRestart={inv.setRestartTarget}
         onToggleEnabled={inv.toggleEnabled}
         onDelete={inv.setDeleteTarget}
-        renderMirrorBadge={(node) => <NodeMirrorIndicator summary={mirrorSummaryByNode[node.id]} />}
+        renderMirrorBadge={(node) => {
+          const summary = mirrorSummaryByNode[node.id];
+          if (!summary || summary.total === 0) return null;
+          return (
+            <Link
+              to="/nodes/$id"
+              params={{ id: String(node.id) }}
+              search={{ tab: 'mirrors' }}
+              onClick={(event) => event.stopPropagation()}
+              className="inline-flex rounded-full hover:opacity-85"
+            >
+              <NodeMirrorIndicator summary={summary} />
+            </Link>
+          );
+        }}
       />
 
       <AddNodeDrawer open={inv.addOpen} onOpenChange={inv.setAddOpen} />
