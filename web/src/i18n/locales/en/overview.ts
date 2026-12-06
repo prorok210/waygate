@@ -148,4 +148,16 @@ export const overviewEn = {
     empty: 'No recent audit entries.',
     errorFallback: 'Unable to load recent audit entries.',
   },
+  ipHealth: {
+    title: 'IP Health & Active Rotations',
+    subtitle: 'Latest node IP reachability probes and ongoing rotations',
+    reachabilityLabel: 'IP Reachability',
+    reachabilityCount: '{{ok}}/{{total}} OK ({{pct}}%)',
+    noChecksYet: 'No IP checks recorded yet',
+    failingHeading: 'Failing Nodes ({{count}})',
+    allOk: 'All checked node IPs are reachable',
+    noneShort: 'No checks run yet',
+    activeRotationsHeading: 'Active Rotations ({{count}})',
+    noActiveRotations: 'No active IP rotations',
+  },
 } as const;

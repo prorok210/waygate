@@ -455,6 +455,8 @@ describe('OverviewPage (S03)', () => {
       if (url === '/api/v1/subscriptions')
         return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
       if (url.startsWith('/api/v1/audit')) return jsonResponse({ items: [] } satisfies AuditListResponse);
+      if (url.startsWith('/api/v1/ip/checks')) return jsonResponse({ items: [] });
+      if (url.startsWith('/api/v1/ip/rotations')) return jsonResponse({ items: [] });
       return jsonResponse({}, 404);
     });
 
@@ -495,6 +497,58 @@ describe('OverviewPage (S03)', () => {
       if (url === '/api/v1/subscriptions')
         return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
       if (url.startsWith('/api/v1/audit')) return jsonResponse(SAMPLE_AUDIT);
+      if (url.startsWith('/api/v1/ip/checks')) {
+        return jsonResponse({
+          items: [
+            {
+              id: 701,
+              node_id: 1,
+              node_name: 'edge-eu-01',
+              family: 'ipv4',
+              ip: '192.0.2.10',
+              port: 443,
+              ok: true,
+              rtt_ms: 12,
+              detail: 'ok',
+              checked_at: '2026-12-01T17:50:00Z',
+            },
+            {
+              id: 703,
+              node_id: 3,
+              node_name: 'exit-us-03',
+              family: 'ipv4',
+              ip: '203.0.113.77',
+              port: 443,
+              ok: false,
+              rtt_ms: 0,
+              detail: 'timeout',
+              checked_at: '2026-12-01T17:51:00Z',
+            },
+          ],
+        });
+      }
+      if (url.startsWith('/api/v1/ip/rotations')) {
+        return jsonResponse({
+          items: [
+            {
+              id: 801,
+              node_id: 3,
+              node_name: 'exit-us-03',
+              provider_id: null,
+              state: 'verifying',
+              old_ipv4: '203.0.113.77',
+              new_ipv4: '203.0.113.88',
+              old_ipv6: '',
+              new_ipv6: '',
+              error: '',
+              plan: null,
+              rollback: null,
+              created_at: '2026-12-01T17:35:00Z',
+              updated_at: '2026-12-01T17:52:00Z',
+            },
+          ],
+        });
+      }
       if (url.startsWith('/api/v1/metrics/timeseries')) return jsonResponse(SAMPLE_TIMESERIES);
       return jsonResponse({}, 404);
     });
@@ -656,6 +710,58 @@ describe('OverviewPage (S03)', () => {
       if (url === '/api/v1/subscriptions')
         return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
       if (url.startsWith('/api/v1/audit')) return jsonResponse(SAMPLE_AUDIT);
+      if (url.startsWith('/api/v1/ip/checks')) {
+        return jsonResponse({
+          items: [
+            {
+              id: 701,
+              node_id: 1,
+              node_name: 'edge-eu-01',
+              family: 'ipv4',
+              ip: '192.0.2.10',
+              port: 443,
+              ok: true,
+              rtt_ms: 12,
+              detail: 'ok',
+              checked_at: '2026-12-01T17:50:00Z',
+            },
+            {
+              id: 703,
+              node_id: 3,
+              node_name: 'exit-us-03',
+              family: 'ipv4',
+              ip: '203.0.113.77',
+              port: 443,
+              ok: false,
+              rtt_ms: 0,
+              detail: 'timeout',
+              checked_at: '2026-12-01T17:51:00Z',
+            },
+          ],
+        });
+      }
+      if (url.startsWith('/api/v1/ip/rotations')) {
+        return jsonResponse({
+          items: [
+            {
+              id: 801,
+              node_id: 3,
+              node_name: 'exit-us-03',
+              provider_id: null,
+              state: 'verifying',
+              old_ipv4: '203.0.113.77',
+              new_ipv4: '203.0.113.88',
+              old_ipv6: '',
+              new_ipv6: '',
+              error: '',
+              plan: null,
+              rollback: null,
+              created_at: '2026-12-01T17:35:00Z',
+              updated_at: '2026-12-01T17:52:00Z',
+            },
+          ],
+        });
+      }
       if (url.startsWith('/api/v1/metrics/timeseries')) return jsonResponse(SAMPLE_TIMESERIES);
       return jsonResponse({}, 404);
     });
@@ -701,6 +807,58 @@ describe('OverviewPage (S03)', () => {
       if (url === '/api/v1/subscriptions')
         return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
       if (url.startsWith('/api/v1/audit')) return jsonResponse(SAMPLE_AUDIT);
+      if (url.startsWith('/api/v1/ip/checks')) {
+        return jsonResponse({
+          items: [
+            {
+              id: 701,
+              node_id: 1,
+              node_name: 'edge-eu-01',
+              family: 'ipv4',
+              ip: '192.0.2.10',
+              port: 443,
+              ok: true,
+              rtt_ms: 12,
+              detail: 'ok',
+              checked_at: '2026-12-01T17:50:00Z',
+            },
+            {
+              id: 703,
+              node_id: 3,
+              node_name: 'exit-us-03',
+              family: 'ipv4',
+              ip: '203.0.113.77',
+              port: 443,
+              ok: false,
+              rtt_ms: 0,
+              detail: 'timeout',
+              checked_at: '2026-12-01T17:51:00Z',
+            },
+          ],
+        });
+      }
+      if (url.startsWith('/api/v1/ip/rotations')) {
+        return jsonResponse({
+          items: [
+            {
+              id: 801,
+              node_id: 3,
+              node_name: 'exit-us-03',
+              provider_id: null,
+              state: 'verifying',
+              old_ipv4: '203.0.113.77',
+              new_ipv4: '203.0.113.88',
+              old_ipv6: '',
+              new_ipv6: '',
+              error: '',
+              plan: null,
+              rollback: null,
+              created_at: '2026-12-01T17:35:00Z',
+              updated_at: '2026-12-01T17:52:00Z',
+            },
+          ],
+        });
+      }
       if (url.startsWith('/api/v1/metrics/timeseries')) return jsonResponse(SAMPLE_TIMESERIES);
       return jsonResponse({}, 404);
     });
@@ -738,6 +896,58 @@ describe('OverviewPage (S03)', () => {
       if (url === '/api/v1/subscriptions')
         return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
       if (url.startsWith('/api/v1/audit')) return jsonResponse(SAMPLE_AUDIT);
+      if (url.startsWith('/api/v1/ip/checks')) {
+        return jsonResponse({
+          items: [
+            {
+              id: 701,
+              node_id: 1,
+              node_name: 'edge-eu-01',
+              family: 'ipv4',
+              ip: '192.0.2.10',
+              port: 443,
+              ok: true,
+              rtt_ms: 12,
+              detail: 'ok',
+              checked_at: '2026-12-01T17:50:00Z',
+            },
+            {
+              id: 703,
+              node_id: 3,
+              node_name: 'exit-us-03',
+              family: 'ipv4',
+              ip: '203.0.113.77',
+              port: 443,
+              ok: false,
+              rtt_ms: 0,
+              detail: 'timeout',
+              checked_at: '2026-12-01T17:51:00Z',
+            },
+          ],
+        });
+      }
+      if (url.startsWith('/api/v1/ip/rotations')) {
+        return jsonResponse({
+          items: [
+            {
+              id: 801,
+              node_id: 3,
+              node_name: 'exit-us-03',
+              provider_id: null,
+              state: 'verifying',
+              old_ipv4: '203.0.113.77',
+              new_ipv4: '203.0.113.88',
+              old_ipv6: '',
+              new_ipv6: '',
+              error: '',
+              plan: null,
+              rollback: null,
+              created_at: '2026-12-01T17:35:00Z',
+              updated_at: '2026-12-01T17:52:00Z',
+            },
+          ],
+        });
+      }
       if (url.startsWith('/api/v1/metrics/timeseries')) return jsonResponse(SAMPLE_TIMESERIES);
       if (url === '/api/v1/nodes/2/sync') {
         syncCount += 1;
@@ -823,6 +1033,58 @@ describe('OverviewPage (S03)', () => {
       if (url === '/api/v1/subscriptions')
         return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
       if (url.startsWith('/api/v1/audit')) return jsonResponse(SAMPLE_AUDIT);
+      if (url.startsWith('/api/v1/ip/checks')) {
+        return jsonResponse({
+          items: [
+            {
+              id: 701,
+              node_id: 1,
+              node_name: 'edge-eu-01',
+              family: 'ipv4',
+              ip: '192.0.2.10',
+              port: 443,
+              ok: true,
+              rtt_ms: 12,
+              detail: 'ok',
+              checked_at: '2026-12-01T17:50:00Z',
+            },
+            {
+              id: 703,
+              node_id: 3,
+              node_name: 'exit-us-03',
+              family: 'ipv4',
+              ip: '203.0.113.77',
+              port: 443,
+              ok: false,
+              rtt_ms: 0,
+              detail: 'timeout',
+              checked_at: '2026-12-01T17:51:00Z',
+            },
+          ],
+        });
+      }
+      if (url.startsWith('/api/v1/ip/rotations')) {
+        return jsonResponse({
+          items: [
+            {
+              id: 801,
+              node_id: 3,
+              node_name: 'exit-us-03',
+              provider_id: null,
+              state: 'verifying',
+              old_ipv4: '203.0.113.77',
+              new_ipv4: '203.0.113.88',
+              old_ipv6: '',
+              new_ipv6: '',
+              error: '',
+              plan: null,
+              rollback: null,
+              created_at: '2026-12-01T17:35:00Z',
+              updated_at: '2026-12-01T17:52:00Z',
+            },
+          ],
+        });
+      }
       if (url.startsWith('/api/v1/metrics/timeseries')) return jsonResponse(SAMPLE_TIMESERIES);
       return jsonResponse({}, 404);
     });
@@ -899,6 +1161,58 @@ describe('OverviewPage (S03)', () => {
       if (url === '/api/v1/alerts/mutes') return jsonResponse({ items: [] } satisfies AlertMuteListResponse);
       if (url === '/api/v1/subscriptions') return jsonResponse(SAMPLE_SUBSCRIPTIONS);
       if (url.startsWith('/api/v1/audit')) return jsonResponse(SAMPLE_AUDIT);
+      if (url.startsWith('/api/v1/ip/checks')) {
+        return jsonResponse({
+          items: [
+            {
+              id: 701,
+              node_id: 1,
+              node_name: 'edge-eu-01',
+              family: 'ipv4',
+              ip: '192.0.2.10',
+              port: 443,
+              ok: true,
+              rtt_ms: 12,
+              detail: 'ok',
+              checked_at: '2026-12-01T17:50:00Z',
+            },
+            {
+              id: 703,
+              node_id: 3,
+              node_name: 'exit-us-03',
+              family: 'ipv4',
+              ip: '203.0.113.77',
+              port: 443,
+              ok: false,
+              rtt_ms: 0,
+              detail: 'timeout',
+              checked_at: '2026-12-01T17:51:00Z',
+            },
+          ],
+        });
+      }
+      if (url.startsWith('/api/v1/ip/rotations')) {
+        return jsonResponse({
+          items: [
+            {
+              id: 801,
+              node_id: 3,
+              node_name: 'exit-us-03',
+              provider_id: null,
+              state: 'verifying',
+              old_ipv4: '203.0.113.77',
+              new_ipv4: '203.0.113.88',
+              old_ipv6: '',
+              new_ipv6: '',
+              error: '',
+              plan: null,
+              rollback: null,
+              created_at: '2026-12-01T17:35:00Z',
+              updated_at: '2026-12-01T17:52:00Z',
+            },
+          ],
+        });
+      }
       if (url.startsWith('/api/v1/metrics/timeseries')) return jsonResponse(SAMPLE_TIMESERIES);
       if (url === '/api/v1/nodes/2/sync') {
         return jsonResponse({ ok: true, node_id: 2, config_hash: 'abcdef123456' });
@@ -993,6 +1307,8 @@ describe('OverviewPage (S03)', () => {
       if (url === '/api/v1/subscriptions')
         return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
       if (url.startsWith('/api/v1/audit')) return jsonResponse({ items: [] } satisfies AuditListResponse);
+      if (url.startsWith('/api/v1/ip/checks')) return jsonResponse({ items: [] });
+      if (url.startsWith('/api/v1/ip/rotations')) return jsonResponse({ items: [] });
       if (url === '/api/v1/metrics/timeseries?node_id=1&range=1h') {
         return jsonResponse({
           node_id: 1,
@@ -1067,6 +1383,8 @@ describe('OverviewPage (S03)', () => {
       if (url === '/api/v1/subscriptions')
         return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
       if (url.startsWith('/api/v1/audit')) return jsonResponse({ items: [] } satisfies AuditListResponse);
+      if (url.startsWith('/api/v1/ip/checks')) return jsonResponse({ items: [] });
+      if (url.startsWith('/api/v1/ip/rotations')) return jsonResponse({ items: [] });
       if (url.startsWith('/api/v1/metrics/timeseries')) {
         return jsonResponse({ code: 'timeseries_down', error: 'metrics store unavailable' }, 503);
       }
@@ -1129,6 +1447,8 @@ describe('OverviewPage (S03)', () => {
       if (url.startsWith('/api/v1/subscriptions'))
         return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
       if (url.startsWith('/api/v1/audit')) return jsonResponse({ items: [] } satisfies AuditListResponse);
+      if (url.startsWith('/api/v1/ip/checks')) return jsonResponse({ items: [] });
+      if (url.startsWith('/api/v1/ip/rotations')) return jsonResponse({ items: [] });
       if (url.startsWith('/api/v1/metrics/timeseries')) {
         return jsonResponse({ node_id: 1, range: '1h', points: [] } satisfies MetricsTimeseriesResponse);
       }
@@ -1306,5 +1626,86 @@ describe('OverviewPage (S03)', () => {
     expect(card.className).toContain('border-line-hairline');
     expect(card.className).not.toContain('border-crit');
     expect(within(card).getByText('No nodes registered yet')).toBeInTheDocument();
+  });
+
+  it('renders IPHealthCard showcase with reachability ratio, failing node link, and active rotation link without Run IP Checks button', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/api/v1/metrics/summary') return jsonResponse(SAMPLE_SUMMARY);
+      if (url === '/api/v1/nodes') return jsonResponse(SAMPLE_NODES);
+      if (url === '/api/v1/gateways') return jsonResponse(SAMPLE_GATEWAYS);
+      if (url.startsWith('/api/v1/alerts/events')) return jsonResponse({ items: [] });
+      if (url === '/api/v1/alerts/mutes') return jsonResponse({ items: [] });
+      if (url === '/api/v1/subscriptions') return jsonResponse({ items: [] });
+      if (url.startsWith('/api/v1/audit')) return jsonResponse({ items: [] });
+      if (url.startsWith('/api/v1/metrics/timeseries')) return jsonResponse(SAMPLE_TIMESERIES);
+      if (url.startsWith('/api/v1/ip/checks')) {
+        return jsonResponse({
+          items: [
+            {
+              id: 701,
+              node_id: 1,
+              node_name: 'edge-eu-01',
+              family: 'ipv4',
+              ip: '192.0.2.10',
+              port: 443,
+              ok: true,
+              rtt_ms: 12,
+              detail: 'ok',
+              checked_at: '2026-12-01T17:50:00Z',
+            },
+            {
+              id: 703,
+              node_id: 3,
+              node_name: 'exit-us-03',
+              family: 'ipv4',
+              ip: '203.0.113.77',
+              port: 443,
+              ok: false,
+              rtt_ms: 0,
+              detail: 'timeout',
+              checked_at: '2026-12-01T17:51:00Z',
+            },
+          ],
+        });
+      }
+      if (url.startsWith('/api/v1/ip/rotations')) {
+        return jsonResponse({
+          items: [
+            {
+              id: 801,
+              node_id: 3,
+              node_name: 'exit-us-03',
+              provider_id: null,
+              state: 'verifying',
+              old_ipv4: '203.0.113.77',
+              new_ipv4: '203.0.113.88',
+              old_ipv6: '',
+              new_ipv6: '',
+              error: '',
+              plan: null,
+              rollback: null,
+              created_at: '2026-12-01T17:35:00Z',
+              updated_at: '2026-12-01T17:52:00Z',
+            },
+          ],
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderOverview();
+
+    const ipCard = await screen.findByRole('region', { name: 'IP Health & Active Rotations' });
+    expect(within(ipCard).getByText('1/2 OK (50%)')).toBeInTheDocument();
+    expect(within(ipCard).getByRole('link', { name: /exit-us-03\s*ipv4/i })).toHaveAttribute(
+      'href',
+      '/nodes/3?tab=ip',
+    );
+    expect(within(ipCard).getByRole('link', { name: /#801 · exit-us-03/i })).toHaveAttribute(
+      'href',
+      '/nodes/3?tab=ip&rotation=801',
+    );
+    expect(screen.queryByRole('button', { name: /Run IP Checks/i })).not.toBeInTheDocument();
   });
 });

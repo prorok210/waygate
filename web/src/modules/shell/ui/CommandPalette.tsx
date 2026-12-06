@@ -60,7 +60,7 @@ function CommandPaletteBody({
         id: 'action-run-ip-checks',
         label: t('nav.commandActionRunIpChecks'),
         subtitle: t('nav.commandActionRunIpChecksSub'),
-        onSelect: () => void navigate({ to: '/ip-lifecycle' }),
+        onSelect: () => void navigate({ to: '/nodes' }),
       },
     ];
 

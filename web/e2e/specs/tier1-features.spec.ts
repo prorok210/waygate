@@ -723,7 +723,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       const chip = page.getByRole('link', { name: new RegExp(`Rot #${rotation.id}`) });
       await expect(chip).toBeVisible();
       await chip.click();
-      await expect(page).toHaveURL(/\/ip-lifecycle\?tab=rotations/);
+      await expect(page).toHaveURL(new RegExp(`/nodes/${node.id}\\?.*tab=ip`));
       assertNoErrors();
     });
   });
@@ -1577,7 +1577,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S13.6 binds Hetzner node_fields on node card and disables rotation on ip_type=floating', async ({
+    test('S13.6 binds Hetzner node_fields on node card and disables quick rotation on ip_type=floating', async ({
       page,
       api,
       harness,
@@ -1599,7 +1599,20 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.getByRole('button', { name: 'Save Bindings' }).click();
 
       await expect(page.getByText('Provider bindings updated')).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Quick Rotate IP' })).toBeDisabled();
+      await expect(page.getByText('Auto-allocate', { exact: true })).toBeVisible();
+      await expect(page.getByText('Auto-rotate', { exact: true })).toHaveCount(0);
+
+      await page.getByRole('button', { name: 'Change IP' }).click();
+      const dialog = page.getByRole('dialog');
+      await expect(dialog.getByRole('button', { name: 'Create Rotation Plan' })).toBeVisible();
+      await expect(dialog.getByRole('button', { name: 'Rotate IP Now' })).toHaveCount(0);
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await expect(dialog).toHaveCount(0);
+
+      const rotateRes = await api.requestRaw('POST', `/api/v1/nodes/${node.id}/rotate-ip`, {
+        family: 'ipv4',
+      });
+      expect(rotateRes.status).toBe(400);
       assertNoErrors();
     });
   });
@@ -2599,12 +2612,12 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
     });
   });
 
-  test.describe.serial('S12 — IP Health Checks & 5-Step Rotation Stepper', () => {
+  test.describe.serial('S12 — Node IP Center, 5-Step Rotation Stepper & IP Showcase', () => {
     test.beforeEach(async ({ resetState }) => {
       await resetState();
     });
 
-    test('S12.1 Run IP Checks executes probe checks and renders IP Reachability Checks table', async ({
+    test('S12.1 Nodes Run IP Checks executes probe checks and links failing showcase to node IP tab', async ({
       page,
       api,
       harness,
@@ -2616,43 +2629,51 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       });
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${harness.baseURL}/ip-lifecycle?tab=checks`);
+      // Legacy /ip-lifecycle route redirects cleanly to /nodes
+      await page.goto(`${harness.baseURL}/ip-lifecycle`);
+      await expect(page).toHaveURL(/\/nodes$/);
+
       await page.getByRole('button', { name: 'Run IP Checks' }).first().click();
       await expect(page.getByText(/IP checks completed/)).toBeVisible();
+      await expect(page.getByText(/probes reachable/)).toBeVisible();
+
+      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=ip`);
       await expect(page.locator('table').getByText(RFC_NODES.alpha.public_ipv4).first()).toBeVisible();
       assertNoErrors();
     });
 
-    test('S12.2 filters IP checks by node and updates check limit', async ({ page, api, harness }) => {
-      const assertNoErrors = attachPageErrorGuards(page);
-      const node = await apiSeed.createNode(api, harness.agentAddr);
-      await apiSeed.createChain(api, [{ hop_order: 0, kind: 'node', node_id: node.id }], {
-        egress_mode: 'direct',
-      });
-      await api.post('/api/v1/ip/checks/run', { node_id: node.id });
-      await attachAuthenticatedSession(page, api);
-
-      await page.goto(`${harness.baseURL}/ip-lifecycle?tab=checks&node_id=${node.id}`);
-      await expect(page.locator('table').getByText(node.name, { exact: true }).first()).toBeVisible();
-      assertNoErrors();
-    });
-
-    test('S12.3 Plan Staged Rotation creates Planned rotation with 198.51.100.20', async ({
+    test('S12.2 Node IP Center Run IP Check probes the current node directly', async ({
       page,
       api,
       harness,
     }) => {
       const assertNoErrors = attachPageErrorGuards(page);
-      const vmProv = await apiSeed.createProvider(api, { name: 'rot-vm', kind: 'sprintbox' });
-      const node = await apiSeed.createNode(api, harness.agentAddr, { ip_provider_id: vmProv.id });
+      const node = await apiSeed.createNode(api, harness.agentAddr);
+      await apiSeed.createChain(api, [{ hop_order: 0, kind: 'node', node_id: node.id }], {
+        egress_mode: 'direct',
+      });
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${harness.baseURL}/ip-lifecycle?tab=rotations`);
-      await page.getByRole('button', { name: 'Plan Staged Rotation', exact: true }).first().click();
+      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=ip`);
+      await page.getByRole('button', { name: 'Run IP Check' }).click();
+      await expect(page.getByText('IP health check completed')).toBeVisible();
+      await expect(page.locator('table').getByText(RFC_NODES.alpha.public_ipv4).first()).toBeVisible();
+      assertNoErrors();
+    });
 
-      await selectRadixOption(page, page.locator('#plan-node-id'), String(node.id));
-      await selectRadixOption(page, page.locator('#plan-provider-id'), String(vmProv.id));
-      await page.locator('#plan-new-ipv4').fill(RFC_ROTATION_TARGETS.newIpv4);
+    test('S12.3 Change IP plans manual staged rotation with 198.51.100.20 without manual provider', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const node = await apiSeed.createNode(api, harness.agentAddr);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=ip`);
+      await page.getByRole('button', { name: 'Change IP', exact: true }).click();
+
+      await page.locator('#change-ip-new-ipv4').fill(RFC_ROTATION_TARGETS.newIpv4);
       await page.getByRole('button', { name: 'Create Rotation Plan' }).click();
 
       await expect(page.getByText(/planned/i).first()).toBeVisible();
@@ -2660,7 +2681,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S12.4 RotationStepper displays all 5 steps and expands Plan & Rollback JSON snapshot', async ({
+    test('S12.4 RotationStepper displays inline on node IP tab with 5 steps and Plan & Rollback JSON', async ({
       page,
       api,
       harness,
@@ -2673,7 +2694,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       );
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${harness.baseURL}/ip-lifecycle?tab=rotations&rotation=${rotation.id}`);
+      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=ip&rotation=${rotation.id}`);
       const stepper = page.getByRole('region', { name: `IP Rotation #${rotation.id} stepper` });
       for (const stepLabel of ['1. Plan', '2. Gate', '3. Cutover', '4. Verify', '5. Complete']) {
         await expect(stepper.getByText(stepLabel).first()).toBeVisible();
@@ -2685,22 +2706,26 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S12.5 One-Click Rotate modal opens, selects node/family, and opens confirmation dialog', async ({
+    test('S12.5 Change IP drawer shows provider quick rotate steps and confirmation dialog when rotatable VM provider is bound', async ({
       page,
       api,
       harness,
     }) => {
       const assertNoErrors = attachPageErrorGuards(page);
-      const node = await apiSeed.createNode(api, harness.agentAddr);
+      const vmProv = await apiSeed.createProvider(api, { name: 'rot-hetzner', kind: 'hetzner' });
+      const node = await apiSeed.createNode(api, harness.agentAddr, {
+        ip_provider_id: vmProv.id,
+        ip_provider_meta: { server_id: '123456', ip_type: 'primary' },
+      });
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${harness.baseURL}/ip-lifecycle?tab=rotations`);
-      await page.getByRole('button', { name: 'One-Click Rotate', exact: true }).click();
-      await selectRadixOption(page, page.locator('#oneclick-node-id'), String(node.id));
-      await selectRadixOption(page, page.locator('#oneclick-family'), 'ipv4');
-      await page.getByRole('button', { name: 'Rotate Node IP' }).click();
+      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=ip`);
+      await page.getByRole('button', { name: 'Change IP', exact: true }).click();
+      await expect(page.getByText('Power off server')).toBeVisible();
+      await selectRadixOption(page, page.locator('#change-ip-family'), 'ipv4');
+      await page.getByRole('button', { name: 'Rotate IP Now' }).click();
 
-      await expect(page.getByRole('heading', { name: 'Execute One-Click IPv4 Rotation?' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Execute Immediate IPv4 Rotation?' })).toBeVisible();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel', exact: true }).click();
       assertNoErrors();
     });

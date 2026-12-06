@@ -264,13 +264,11 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     await expect(page.getByRole('button', { name: 'Add Subscription', exact: true })).toBeVisible();
     await assertZeroDoublePlusButtons(page, '/users');
 
-    // IP Lifecycle
-    await page.goto('/ip-lifecycle?tab=rotations');
-    await expect(page.getByRole('heading', { level: 1, name: 'IP Health & Rotations' })).toBeVisible();
-    await expect(
-      page.getByRole('button', { name: 'Plan Staged Rotation', exact: true }).first(),
-    ).toBeVisible();
-    await assertZeroDoublePlusButtons(page, '/ip-lifecycle?tab=rotations');
+    // Node IP Center
+    await page.goto(`/nodes/${node.id}?tab=ip`);
+    await expect(page.getByRole('heading', { name: 'Node IP Center & Providers' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Change IP', exact: true })).toBeVisible();
+    await assertZeroDoublePlusButtons(page, `/nodes/${node.id}?tab=ip`);
 
     // Command Palette quick actions contain no leading "+ "
     await page.keyboard.press('Control+k');

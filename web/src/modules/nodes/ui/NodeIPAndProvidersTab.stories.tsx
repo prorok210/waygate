@@ -6,7 +6,8 @@ import { MOCK_CLOUD_SERVERS } from '@/app/mocks/fixturesProviders';
 import { handlers } from '@/app/mocks/handlers';
 import { NodeIPAndProvidersTab } from './NodeIPAndProvidersTab';
 
-const syncedDetail = buildMockNodeDetail(1)!;
+const detail1 = buildMockNodeDetail(1)!;
+const detail3 = buildMockNodeDetail(3)!;
 const unboundDetail = buildMockNodeDetail(4)!;
 
 async function waitForButtonsSettled(canvasElement: HTMLElement) {
@@ -20,18 +21,33 @@ async function waitForButtonsSettled(canvasElement: HTMLElement) {
 const meta = preview.meta({
   title: 'Nodes/NodeIPAndProvidersTab',
   component: NodeIPAndProvidersTab,
+  parameters: { layout: 'padded' },
   beforeEach({ msw }) {
     msw.use(...handlers);
   },
   args: {
-    detail: syncedDetail,
+    detail: detail1,
   },
 });
 
-export const RunningWithDiscovery = meta.story({
+export const DefaultBoundNode = meta.story({
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    await expect(await canvas.findByRole('button', { name: 'Change IP' })).toBeEnabled();
+    await expect(canvas.getByRole('button', { name: 'Run IP Check' })).toBeEnabled();
     await canvas.findByTestId('node-cloud-status-card');
+    await waitForButtonsSettled(canvasElement);
+  },
+});
+
+export const ActiveRotationAndFailingProbe = meta.story({
+  args: {
+    detail: detail3,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByRole('button', { name: 'Verify New IP & Complete' })).toBeVisible();
+    await expect(canvas.getByRole('button', { name: 'Change IP' })).toBeDisabled();
     await waitForButtonsSettled(canvasElement);
   },
 });
@@ -51,8 +67,8 @@ export const DriftedOffVM = meta.story({
           server: offSrv,
           ipv4_drift: true,
           ipv6_drift: true,
-          node_public_ipv4: syncedDetail.node.public_ipv4,
-          node_public_ipv6: syncedDetail.node.public_ipv6,
+          node_public_ipv4: detail1.node.public_ipv4,
+          node_public_ipv6: detail1.node.public_ipv6,
         }),
       ),
       ...handlers,
@@ -65,11 +81,20 @@ export const DriftedOffVM = meta.story({
   },
 });
 
-export const UnboundNode = meta.story({
+export const UnboundManualNode = meta.story({
   args: {
     detail: unboundDetail,
   },
   play: async ({ canvasElement }) => {
+    await waitForButtonsSettled(canvasElement);
+  },
+});
+
+export const RussianLocale = meta.story({
+  globals: { locale: 'ru' },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByTestId('node-cloud-status-card');
     await waitForButtonsSettled(canvasElement);
   },
 });

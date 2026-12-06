@@ -19,7 +19,7 @@ import {
   ChainsInventoryRoute,
   CoresRedirectRoute,
   GatewaysRouteView,
-  IPLifecycleRouteView,
+  IPLifecycleRedirectRoute,
   LoginRouteView,
   NodeDetailRouteView,
   NodesInventoryRoute,
@@ -122,7 +122,7 @@ const alertsRoute = createRoute({
 const ipLifecycleRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/ip-lifecycle',
-  component: IPLifecycleRouteView,
+  component: IPLifecycleRedirectRoute,
 });
 
 const auditRoute = createRoute({

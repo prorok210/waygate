@@ -240,8 +240,8 @@ export function NotificationsDrawer({
 
             <div>
               <Link
-                to="/ip-lifecycle"
-                search={{ tab: 'rotations', rotation: String(rot.id) }}
+                to={`/nodes/${rot.node_id}`}
+                search={{ tab: 'ip', rotation: String(rot.id) }}
                 onClick={onClose}
                 className="waygate-touch-target waygate-pill inline-flex h-8 items-center rounded-full border border-line-control bg-elevated px-3 text-[0.75rem] leading-none font-medium text-fg hover:border-accent-signal"
               >

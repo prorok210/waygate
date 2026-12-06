@@ -163,8 +163,8 @@ export function TopPillNavBar({
           {/* Conditional ActiveRotationChip */}
           {activeRotation ? (
             <Link
-              to="/ip-lifecycle"
-              search={{ tab: 'rotations', rotation: String(activeRotation.id) }}
+              to={`/nodes/${activeRotation.node_id}`}
+              search={{ tab: 'ip', rotation: String(activeRotation.id) }}
               className="waygate-pill waygate-pill-active hidden h-10 items-center gap-1.5 rounded-full border border-accent-signal/40 px-3 text-[0.75rem] leading-none font-medium text-accent-signal transition-[border-color] duration-150 ease-out hover:border-accent-signal xl:inline-flex"
             >
               <Refresh size={14} />

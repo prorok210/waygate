@@ -12,6 +12,7 @@ import {
 import { useI18n } from '@/i18n';
 import {
   FleetHealthCard,
+  IPHealthCard,
   LiveFleetList,
   OverviewKpiGrid,
   OverviewTelemetryCard,
@@ -161,6 +162,12 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
             loading={state.auditLoading}
             error={state.auditError}
             onRetry={state.refetchAudit}
+          />
+
+          <IPHealthCard
+            className="col-span-1 md:col-span-8 xl:col-span-12"
+            summary={state.ipSummary}
+            loading={state.ipLoading}
           />
         </div>
       )}

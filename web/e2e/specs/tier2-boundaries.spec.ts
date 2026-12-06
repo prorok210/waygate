@@ -2072,7 +2072,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       );
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${harness.baseURL}/ip-lifecycle?tab=rotations&rotation=${rotation.id}`);
+      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=ip&rotation=${rotation.id}`);
       await page.getByRole('button', { name: 'Run Pre-Cutover Gate' }).click();
 
       await expect(page.getByText('rotation_error').first()).toBeVisible();
@@ -2096,14 +2096,14 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       );
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${harness.baseURL}/ip-lifecycle?tab=rotations&rotation=${rotation.id}`);
+      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=ip&rotation=${rotation.id}`);
       await expect(page.getByRole('button', { name: 'Rollback Rotation' })).toHaveCount(0);
 
       const res = await api.requestRaw('POST', `/api/v1/ip/rotations/${rotation.id}/rollback`, {});
       expect(res.status).toBe(409);
     });
 
-    test('S12.B3 missing target or invalid IPv4 is rejected in PlanRotationModal and 400 on API', async ({
+    test('S12.B3 missing target or invalid IPv4 is rejected in ChangeNodeIPDrawer and 400 on API', async ({
       page,
       api,
       harness,
@@ -2111,18 +2111,15 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       const node = await apiSeed.createNode(api, harness.agentAddr);
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${harness.baseURL}/ip-lifecycle?tab=rotations`);
-      await page.getByRole('button', { name: 'Plan Staged Rotation', exact: true }).first().click();
-      await selectRadixOption(page, page.locator('#plan-node-id'), String(node.id));
+      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=ip`);
+      await page.getByRole('button', { name: 'Change IP', exact: true }).click();
       await page.getByRole('button', { name: 'Create Rotation Plan' }).click();
 
-      await expect(
-        page.getByText('Specify at least one target: allocate IPv4/IPv6 or provide manual new IPv4/IPv6.'),
-      ).toBeVisible();
+      await expect(page.getByText('Specify at least one new IPv4 or IPv6 address.')).toBeVisible();
 
-      await page.locator('#plan-new-ipv4').fill('999.999.1.1');
+      await page.locator('#change-ip-new-ipv4').fill('999.999.1.1');
       await page.getByRole('button', { name: 'Create Rotation Plan' }).click();
-      await expect(page.getByRole('alert')).toBeVisible();
+      await expect(page.getByText('Enter a valid IPv4 address.')).toBeVisible();
     });
 
     test('S12.B4 mutually exclusive new_ipv4 and allocate_ipv4 returns 400 bad_request', async ({
@@ -2138,22 +2135,29 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       expect(res.status).toBe(400);
     });
 
-    test('S12.B5 concurrent active rotation on same node returns 409 conflict', async ({
+    test('S12.B5 concurrent active rotation locks Change IP button and returns 409 conflict on API', async ({
       page,
       api,
       harness,
     }) => {
       const node = await apiSeed.createNode(api, harness.agentAddr);
-      await api.post<IPRotationDTO>('/api/v1/ip/rotations/plan', buildPlanRotationPayload(node.id));
+      const rotation = await api.post<IPRotationDTO>(
+        '/api/v1/ip/rotations/plan',
+        buildPlanRotationPayload(node.id),
+      );
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${harness.baseURL}/ip-lifecycle?tab=rotations`);
-      await page.getByRole('button', { name: 'Plan Staged Rotation', exact: true }).first().click();
-      await selectRadixOption(page, page.locator('#plan-node-id'), String(node.id));
-      await page.locator('#plan-new-ipv4').fill('198.51.100.21');
-      await page.getByRole('button', { name: 'Create Rotation Plan' }).click();
+      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=ip`);
+      await expect(
+        page.getByText(new RegExp(`Staged rotation #${rotation.id} is currently active`)),
+      ).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Change IP', exact: true })).toBeDisabled();
 
-      await expect(page.getByText(/conflict|in progress/i).first()).toBeVisible();
+      const res = await api.requestRaw('POST', '/api/v1/ip/rotations/plan', {
+        node_id: node.id,
+        new_ipv4: '198.51.100.21',
+      });
+      expect(res.status).toBe(409);
     });
   });
 

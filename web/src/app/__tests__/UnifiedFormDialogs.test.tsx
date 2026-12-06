@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import type { AlertRuleDTO, NodeDTO, ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
 import { MuteDrawer, RuleBuilderDrawer } from '@/modules/alerts';
 import { GatewayFormDrawer } from '@/modules/gateways';
-import { OneClickRotateDrawer, PlanRotationDrawer } from '@/modules/ip';
+import { ChangeNodeIPDrawer } from '@/modules/ip';
 import { AddNodeDrawer, nodesApi } from '@/modules/nodes';
 import { AddProviderDrawer, EditProviderDrawer, providersApi } from '@/modules/providers';
 import { SubscriptionFormDrawer } from '@/modules/subscriptions';
@@ -213,24 +213,17 @@ describe('Unified centered resource form dialogs', () => {
           ),
       },
       {
-        name: 'OneClickRotateDrawer',
-        size: 'md',
-        render: () =>
-          renderWithProviders(
-            <OneClickRotateDrawer open onOpenChange={vi.fn()} nodes={[SAMPLE_NODE]} onRotateIp={vi.fn()} />,
-          ),
-      },
-      {
-        name: 'PlanRotationDrawer',
+        name: 'ChangeNodeIPDrawer',
         size: 'lg',
         render: () =>
           renderWithProviders(
-            <PlanRotationDrawer
+            <ChangeNodeIPDrawer
               open
               onOpenChange={vi.fn()}
-              nodes={[SAMPLE_NODE]}
-              providers={[SAMPLE_PROVIDER]}
-              providerCatalog={SAMPLE_CATALOG}
+              node={SAMPLE_NODE}
+              ipProvider={null}
+              dnsProvider={null}
+              onQuickRotate={vi.fn()}
             />,
           ),
       },
@@ -280,7 +273,7 @@ describe('Unified centered resource form dialogs', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it('supports Select inside dirty MuteDrawer centered Dialog and preserves nested ConfirmDialog in OneClickRotateDrawer', async () => {
+  it('supports Select inside dirty MuteDrawer centered Dialog and preserves nested ConfirmDialog in ChangeNodeIPDrawer', async () => {
     const user = userEvent.setup();
     const onOpenChange = vi.fn();
 
@@ -298,19 +291,35 @@ describe('Unified centered resource form dialogs', () => {
     unmount();
 
     renderWithProviders(
-      <OneClickRotateDrawer
+      <ChangeNodeIPDrawer
         open
         onOpenChange={vi.fn()}
-        nodes={[SAMPLE_NODE]}
-        initialNodeId={1}
-        onRotateIp={vi.fn()}
+        node={SAMPLE_NODE}
+        ipProvider={{
+          id: 5,
+          name: 'hetzner-main',
+          kind: 'hetzner',
+          category: 'vm',
+          configured_keys: ['api_token'],
+          meta: {},
+          capabilities: {
+            can_allocate_ip: true,
+            can_rotate_ip: true,
+            can_reboot_server: true,
+            can_discover_servers: true,
+            can_manage_dns: false,
+            requires_manual_ip: false,
+          },
+        }}
+        dnsProvider={null}
+        onQuickRotate={vi.fn()}
       />,
     );
 
-    const rotateDialog = await screen.findByRole('dialog', { name: 'One-Click Node IP Rotate' });
-    expectCenteredDialog(rotateDialog, 'md');
+    const rotateDialog = await screen.findByRole('dialog', { name: /Change IP · edge-eu-01/ });
+    expectCenteredDialog(rotateDialog, 'lg');
 
-    await user.click(within(rotateDialog).getByRole('button', { name: 'Rotate Node IP' }));
+    await user.click(within(rotateDialog).getByRole('button', { name: 'Rotate IP Now' }));
     const confirmDialog = await screen.findByRole('alertdialog');
     expect(confirmDialog).toBeInTheDocument();
     expect(confirmDialog.className).toContain('z-[70]');
@@ -318,10 +327,10 @@ describe('Unified centered resource form dialogs', () => {
     // Closing the nested ConfirmDialog via Cancel leaves the parent centered Dialog open
     await user.click(within(confirmDialog).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-    expect(screen.getByRole('dialog', { name: 'One-Click Node IP Rotate' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: /Change IP · edge-eu-01/ })).toBeInTheDocument();
   });
 
-  it('validates GatewayFormDrawer, AddProviderDrawer, EditProviderDrawer, and OneClickRotateDrawer via TanStack Form + Zod schemas', async () => {
+  it('validates GatewayFormDrawer, AddProviderDrawer, EditProviderDrawer, and ChangeNodeIPDrawer via TanStack Form + Zod schemas', async () => {
     const user = userEvent.setup();
 
     // 1. GatewayFormDrawer create requires rawConfig, then clears error on input
@@ -369,14 +378,21 @@ describe('Unified centered resource form dialogs', () => {
     expect(await within(editDialog).findByText('Provider name is required.')).toBeInTheDocument();
     editRender.unmount();
 
-    // 4. OneClickRotateDrawer blocks confirm dialog when no target node is selected
+    // 4. ChangeNodeIPDrawer in manual mode requires at least one target IP
     renderWithProviders(
-      <OneClickRotateDrawer open onOpenChange={vi.fn()} nodes={[SAMPLE_NODE]} onRotateIp={vi.fn()} />,
+      <ChangeNodeIPDrawer
+        open
+        onOpenChange={vi.fn()}
+        node={SAMPLE_NODE}
+        ipProvider={null}
+        dnsProvider={null}
+        onQuickRotate={vi.fn()}
+      />,
     );
-    const oneClickDialog = await screen.findByRole('dialog', { name: 'One-Click Node IP Rotate' });
-    await user.click(within(oneClickDialog).getByRole('button', { name: 'Rotate Node IP' }));
+    const changeIpDialog = await screen.findByRole('dialog', { name: /Change IP · edge-eu-01/ });
+    await user.click(within(changeIpDialog).getByRole('button', { name: 'Create Rotation Plan' }));
     expect(
-      await within(oneClickDialog).findByText('Select a node before executing one-click IP rotation.'),
+      await within(changeIpDialog).findByText('Specify at least one new IPv4 or IPv6 address.'),
     ).toBeInTheDocument();
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });

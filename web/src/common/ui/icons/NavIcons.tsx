@@ -3,7 +3,6 @@ import {
   Cloud,
   CreditCard,
   FileText,
-  Globe,
   LayoutGrid,
   Server,
   Shield,
@@ -55,10 +54,6 @@ export function NavSubs(props: IconProps) {
 
 export function NavAlerts(props: IconProps) {
   return renderNavIcon(Bell, props);
-}
-
-export function NavIPLifecycle(props: IconProps) {
-  return renderNavIcon(Globe, props);
 }
 
 export function NavProviders(props: IconProps) {
