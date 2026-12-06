@@ -437,18 +437,27 @@ func TestMirrorManagerHealthHysteresisFailoverAndTunnelRecovery(t *testing.T) {
 	mgr.OnNodeTunnelChange(revNode.ID, false)
 	require.Eventually(t, func() bool {
 		cur, gerr := mgr.GetMirror(ctx, created.ID)
-		return gerr == nil && cur.Status == store.MirrorStatusError
+		if gerr != nil || cur.Status != store.MirrorStatusError {
+			return false
+		}
+		effMu.Lock()
+		empty := len(lastEffective) == 0
+		effMu.Unlock()
+		return empty
 	}, 3*time.Second, 15*time.Millisecond)
-	effMu.Lock()
-	assert.Empty(t, lastEffective)
-	effMu.Unlock()
 
-	// Tunnel reconnect -> reconciles node and restores active status.
+	// Tunnel reconnect -> reconciles node and restores active status and effective URLs.
 	tunnelOnline.Store(true)
 	mgr.OnNodeTunnelChange(revNode.ID, true)
 	require.Eventually(t, func() bool {
 		cur, gerr := mgr.GetMirror(ctx, created.ID)
-		return gerr == nil && cur.Status == store.MirrorStatusActive
+		if gerr != nil || cur.Status != store.MirrorStatusActive {
+			return false
+		}
+		effMu.Lock()
+		restored := len(lastEffective) == 1 && lastEffective[0] == "https://ha.example.com:2096"
+		effMu.Unlock()
+		return restored
 	}, 3*time.Second, 15*time.Millisecond)
 
 	// Prefix change re-syncs node immediately.
