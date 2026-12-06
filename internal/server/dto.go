@@ -717,6 +717,7 @@ type ProviderFieldDTO struct {
 type ProviderCapabilitiesDTO struct {
 	CanAllocateIP    bool     `json:"can_allocate_ip"`
 	CanManageDNS     bool     `json:"can_manage_dns"`
+	CanManageTXT     bool     `json:"can_manage_txt,omitempty"`
 	RequiresManualIP bool     `json:"requires_manual_ip"`
 	CanRotateIP      bool     `json:"can_rotate_ip"`
 	CanRebootServer  bool     `json:"can_reboot_server"`
@@ -1230,6 +1231,7 @@ func capabilitiesToDTO(c ipmgmt.Capabilities) ProviderCapabilitiesDTO {
 	return ProviderCapabilitiesDTO{
 		CanAllocateIP:    c.CanAllocateIP,
 		CanManageDNS:     c.CanManageDNS,
+		CanManageTXT:     c.CanManageTXT,
 		RequiresManualIP: c.RequiresManualIP,
 		CanRotateIP:      c.CanRotateIP,
 		CanRebootServer:  c.CanRebootServer,

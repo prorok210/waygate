@@ -1578,7 +1578,7 @@ func (s *ClusterSyncer) buildAndPersistNodeSnapshot(
 		}
 	}
 
-	return metrics.NodeSnapshot{
+	snap := metrics.NodeSnapshot{
 		NodeID:           node.ID,
 		NodeName:         node.Name,
 		Timestamp:        ts,
@@ -1603,7 +1603,49 @@ func (s *ClusterSyncer) buildAndPersistNodeSnapshot(
 		CertExpiryDays:   resolveCertExpiryDays(health, s.clientFactory, now),
 		UserTraffic:      traffic,
 		UserOnlineIPs:    onlineIPs,
-	}, nil
+	}
+	PopulateMirrorSnapshotMetrics(ctx, s.store, now, &snap)
+	return snap, nil
+}
+
+// PopulateMirrorSnapshotMetrics enriches snap with per-node mirror_down and
+// mirror_cert_expiry_days signals derived from enabled subscription mirrors.
+func PopulateMirrorSnapshotMetrics(ctx context.Context, st *store.Store, now time.Time, snap *metrics.NodeSnapshot) {
+	if st == nil || snap == nil || snap.NodeID <= 0 {
+		return
+	}
+	mirrors, err := st.ListMirrors(ctx, store.MirrorFilter{NodeID: &snap.NodeID})
+	if err != nil {
+		return
+	}
+	enabledCount := 0
+	anyDown := false
+	var minExpiry *float64
+	for _, mir := range mirrors {
+		if !mir.Enabled {
+			continue
+		}
+		enabledCount++
+		if mir.Status == store.MirrorStatusError || mir.Status == store.MirrorStatusDegraded {
+			anyDown = true
+		}
+		if mir.CertNotAfter != nil {
+			days := mir.CertNotAfter.Sub(now).Hours() / 24.0
+			if minExpiry == nil || days < *minExpiry {
+				d := days
+				minExpiry = &d
+			}
+		}
+	}
+	if enabledCount == 0 {
+		snap.MirrorsUnconfigured = true
+		snap.MirrorDown = nil
+		snap.MirrorCertExpiryDays = nil
+		return
+	}
+	snap.MirrorsUnconfigured = false
+	snap.MirrorDown = &anyDown
+	snap.MirrorCertExpiryDays = minExpiry
 }
 
 func (s *ClusterSyncer) loadSnapshotNode(ctx context.Context, target metrics.NodeTarget) (*store.Node, error) {

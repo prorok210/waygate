@@ -410,6 +410,7 @@ func (s *Server) registerOpsAndSettingsRoutes(m *http.ServeMux) {
 	m.HandleFunc("/api/v1/mirrors/preflight", s.routeMirrorPreflight)
 	m.HandleFunc("/api/v1/mirrors/{id}", s.routeMirrorByID)
 	m.HandleFunc("/api/v1/mirrors/{id}/check", s.routeMirrorCheck)
+	m.HandleFunc("/api/v1/mirrors/{id}/renew", s.routeMirrorRenew)
 
 	m.HandleFunc("/api/v1/ip/checks", s.routeIPChecks)
 	m.HandleFunc("/api/v1/ip/checks/run", s.routeIPChecksRun)

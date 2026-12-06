@@ -12,23 +12,29 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"math/big"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	xacme "golang.org/x/crypto/acme"
 
 	"github.com/prorok210/waygate/internal/agent"
 	"github.com/prorok210/waygate/internal/config"
+	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
@@ -367,11 +373,19 @@ func TestManagedMirrorsEndToEndSubscriptionDeliveryFailoverAndIsolation(t *testi
 		return cur.Status == store.MirrorStatusDegraded && cur.ConsecutiveFailures >= 3
 	}, 5*time.Second, 50*time.Millisecond)
 
-	subDegraded := doAdminJSON(t, hc, "", http.MethodGet, baseURL+"/api/v1/subscriptions/"+strconv.FormatInt(subRec.ID, 10), nil)
-	defer func() { _ = subDegraded.Body.Close() }()
-	var subDTODeg server.SubscriptionDTO
-	require.NoError(t, json.NewDecoder(subDegraded.Body).Decode(&subDTODeg))
-	assert.Equal(t, []string{"https://manual-cdn.example.com/sub/" + subRec.SubToken}, subDTODeg.MirrorURLs)
+	// Wait until both DB status transitions to degraded and Subscription effective mirror feed removes it.
+	require.Eventually(t, func() bool {
+		subDegraded := doAdminJSON(t, hc, "", http.MethodGet, baseURL+"/api/v1/subscriptions/"+strconv.FormatInt(subRec.ID, 10), nil)
+		defer func() { _ = subDegraded.Body.Close() }()
+		if subDegraded.StatusCode != http.StatusOK {
+			return false
+		}
+		var subDTODeg server.SubscriptionDTO
+		if json.NewDecoder(subDegraded.Body).Decode(&subDTODeg) != nil {
+			return false
+		}
+		return len(subDTODeg.MirrorURLs) == 1 && subDTODeg.MirrorURLs[0] == "https://manual-cdn.example.com/sub/"+subRec.SubToken
+	}, 5*time.Second, 50*time.Millisecond)
 
 	// Restore probe -> automatic recovery back to active & re-added to subscription mirror_urls.
 	blockHealthProbe.Store(false)
@@ -406,4 +420,452 @@ func (b *agentMirrorDialBridge) dial(ctx context.Context) (net.Conn, error) {
 		return nil, tunnel.ErrNodeTunnelOffline
 	}
 	return c.DialSubProxy(ctx)
+}
+
+func TestManagedMirrorsStage2ACMEAutoDNSIPRotationAndTelegram(t *testing.T) {
+	// 1. Mock Cloudflare API tracking A and TXT records.
+	type cfRec struct {
+		ID      string `json:"id,omitempty"`
+		Type    string `json:"type"`
+		Name    string `json:"name"`
+		Content string `json:"content"`
+		TTL     int    `json:"ttl"`
+		Proxied bool   `json:"proxied"`
+	}
+	var cfMu sync.Mutex
+	cfRecords := make(map[string]cfRec)
+	var cfIDSeq atomic.Int64
+	const zoneID = "zone-e2e-01"
+	const cfToken = "e2e-cf-token"
+
+	cfSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+cfToken {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		cfMu.Lock()
+		defer cfMu.Unlock()
+		prefix := "/zones/" + zoneID + "/dns_records"
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == prefix:
+			rt, rn := r.URL.Query().Get("type"), r.URL.Query().Get("name")
+			var res []cfRec
+			for _, rec := range cfRecords {
+				if rec.Type == rt && rec.Name == rn {
+					res = append(res, rec)
+				}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "errors": []any{}, "result": res})
+		case r.Method == http.MethodPost && r.URL.Path == prefix:
+			var body cfRec
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			body.ID = fmt.Sprintf("rec-%d", cfIDSeq.Add(1))
+			cfRecords[body.ID] = body
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "errors": []any{}, "result": body})
+		case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, prefix+"/"):
+			id := strings.TrimPrefix(r.URL.Path, prefix+"/")
+			var body cfRec
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			body.ID = id
+			cfRecords[id] = body
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "errors": []any{}, "result": body})
+		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, prefix+"/"):
+			id := strings.TrimPrefix(r.URL.Path, prefix+"/")
+			delete(cfRecords, id)
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "errors": []any{}, "result": map[string]string{"id": id}})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer cfSrv.Close()
+
+	// 2. Mock ACME v2 CA validating _acme-challenge TXT record exists at Accept time.
+	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	caTmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Waygate E2E Mock ACME CA"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(365 * 24 * time.Hour),
+		KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign, BasicConstraintsValid: true, IsCA: true,
+	}
+	caDER, err := x509.CreateCertificate(rand.Reader, caTmpl, caTmpl, &caKey.PublicKey, caKey)
+	require.NoError(t, err)
+	caCert, err := x509.ParseCertificate(caDER)
+	require.NoError(t, err)
+
+	var acmeMu sync.Mutex
+	var acmeDomain, acmeOrderSt, acmeAuthzSt, acmeCertPEM string
+	var acmeNonce atomic.Int64
+	var acmeSrv *httptest.Server
+	writeACMEJSON := func(w http.ResponseWriter, code int, body any, hdrs ...string) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Replay-Nonce", fmt.Sprintf("n-%d", acmeNonce.Add(1)))
+		for i := 0; i+1 < len(hdrs); i += 2 {
+			w.Header().Set(hdrs[i], hdrs[i+1])
+		}
+		w.WriteHeader(code)
+		_ = json.NewEncoder(w).Encode(body)
+	}
+	acmeSrv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		base := acmeSrv.URL
+		switch r.URL.Path {
+		case "/directory":
+			writeACMEJSON(w, http.StatusOK, map[string]any{
+				"newNonce": base + "/new-nonce", "newAccount": base + "/new-account",
+				"newOrder": base + "/new-order", "meta": map[string]any{"termsOfService": base + "/tos"},
+			})
+		case "/new-nonce":
+			w.Header().Set("Replay-Nonce", fmt.Sprintf("n-%d", acmeNonce.Add(1)))
+			w.WriteHeader(http.StatusNoContent)
+		case "/new-account":
+			writeACMEJSON(w, http.StatusCreated, map[string]any{"status": "valid", "orders": base + "/acct/1/orders"}, "Location", base+"/acct/1")
+		case "/new-order":
+			raw, _ := io.ReadAll(r.Body)
+			var env struct{ Payload string }
+			_ = json.Unmarshal(raw, &env)
+			dec, _ := base64.RawURLEncoding.DecodeString(env.Payload)
+			var req struct{ Identifiers []xacme.AuthzID }
+			_ = json.Unmarshal(dec, &req)
+			acmeMu.Lock()
+			if len(req.Identifiers) > 0 {
+				acmeDomain = req.Identifiers[0].Value
+			}
+			acmeOrderSt = xacme.StatusPending
+			acmeAuthzSt = xacme.StatusPending
+			acmeMu.Unlock()
+			writeACMEJSON(w, http.StatusCreated, map[string]any{
+				"status": xacme.StatusPending, "identifiers": req.Identifiers,
+				"authorizations": []string{base + "/authz/1"}, "finalize": base + "/order/1/finalize",
+			}, "Location", base+"/order/1")
+		case "/authz/1":
+			acmeMu.Lock()
+			dom, st := acmeDomain, acmeAuthzSt
+			acmeMu.Unlock()
+			writeACMEJSON(w, http.StatusOK, map[string]any{
+				"status": st, "identifier": map[string]any{"type": "dns", "value": dom},
+				"challenges": []map[string]any{{"type": "dns-01", "url": base + "/chall/dns", "token": "e2e-dns-tok", "status": st}},
+			})
+		case "/chall/dns":
+			acmeMu.Lock()
+			dom := acmeDomain
+			acmeMu.Unlock()
+			cfMu.Lock()
+			hasTXT := false
+			for _, rec := range cfRecords {
+				if rec.Type == "TXT" && rec.Name == "_acme-challenge."+dom && rec.Content != "" {
+					hasTXT = true
+					break
+				}
+			}
+			cfMu.Unlock()
+			if !hasTXT {
+				writeACMEJSON(w, http.StatusForbidden, map[string]any{"status": 403, "detail": "missing TXT record"})
+				return
+			}
+			acmeMu.Lock()
+			acmeAuthzSt = xacme.StatusValid
+			acmeOrderSt = xacme.StatusReady
+			acmeMu.Unlock()
+			writeACMEJSON(w, http.StatusOK, map[string]any{"type": "dns-01", "url": base + "/chall/dns", "token": "e2e-dns-tok", "status": xacme.StatusValid})
+		case "/order/1":
+			acmeMu.Lock()
+			st, dom := acmeOrderSt, acmeDomain
+			acmeMu.Unlock()
+			p := map[string]any{"status": st, "identifiers": []map[string]any{{"type": "dns", "value": dom}}, "authorizations": []string{base + "/authz/1"}, "finalize": base + "/order/1/finalize"}
+			if st == xacme.StatusValid {
+				p["certificate"] = base + "/cert/1"
+			}
+			writeACMEJSON(w, http.StatusOK, p)
+		case "/order/1/finalize":
+			raw, _ := io.ReadAll(r.Body)
+			var env struct{ Payload string }
+			_ = json.Unmarshal(raw, &env)
+			dec, _ := base64.RawURLEncoding.DecodeString(env.Payload)
+			var body struct{ CSR string }
+			_ = json.Unmarshal(dec, &body)
+			csrDER, _ := base64.RawURLEncoding.DecodeString(body.CSR)
+			csr, rerr := x509.ParseCertificateRequest(csrDER)
+			if rerr != nil {
+				http.Error(w, rerr.Error(), http.StatusBadRequest)
+				return
+			}
+			leafTmpl := &x509.Certificate{
+				SerialNumber: big.NewInt(50), Subject: csr.Subject, DNSNames: csr.DNSNames,
+				NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(90 * 24 * time.Hour),
+				KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+			}
+			leafDER, cerr := x509.CreateCertificate(rand.Reader, leafTmpl, caCert, csr.PublicKey, caKey)
+			if cerr != nil {
+				http.Error(w, cerr.Error(), http.StatusInternalServerError)
+				return
+			}
+			var pemB strings.Builder
+			if perr := pem.Encode(&pemB, &pem.Block{Type: "CERTIFICATE", Bytes: leafDER}); perr != nil {
+				http.Error(w, perr.Error(), http.StatusInternalServerError)
+				return
+			}
+			if perr := pem.Encode(&pemB, &pem.Block{Type: "CERTIFICATE", Bytes: caCert.Raw}); perr != nil {
+				http.Error(w, perr.Error(), http.StatusInternalServerError)
+				return
+			}
+			acmeMu.Lock()
+			acmeCertPEM = pemB.String()
+			acmeOrderSt = xacme.StatusValid
+			dom := acmeDomain
+			acmeMu.Unlock()
+			writeACMEJSON(w, http.StatusOK, map[string]any{
+				"status": xacme.StatusValid, "identifiers": []map[string]any{{"type": "dns", "value": dom}},
+				"authorizations": []string{base + "/authz/1"}, "finalize": base + "/order/1/finalize", "certificate": base + "/cert/1",
+			})
+		case "/cert/1":
+			w.Header().Set("Content-Type", "application/pem-certificate-chain")
+			w.Header().Set("Replay-Nonce", fmt.Sprintf("n-%d", acmeNonce.Add(1)))
+			w.WriteHeader(http.StatusOK)
+			acmeMu.Lock()
+			_, _ = io.WriteString(w, acmeCertPEM)
+			acmeMu.Unlock()
+		}
+	}))
+	defer acmeSrv.Close()
+
+	// 3. Boot waygated with mock Cloudflare base URL and mock ACME server.
+	rootDir := filepath.Join(t.TempDir(), "wg-p2")
+	pkiDir := filepath.Join(rootDir, "pki")
+	require.NoError(t, pki.EnsureDir(pkiDir))
+	ca, err := pki.InitCA()
+	require.NoError(t, err)
+	clientCK, err := pki.IssueClientCert(ca)
+	require.NoError(t, err)
+	require.NoError(t, pki.SaveCA(filepath.Join(pkiDir, "ca.crt"), filepath.Join(pkiDir, "ca.key"), ca))
+	require.NoError(t, pki.SaveCertKey(filepath.Join(pkiDir, "waygated.crt"), filepath.Join(pkiDir, "waygated.key"), clientCK))
+
+	var lc net.ListenConfig
+	adminLn, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	subLn, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	tunnelLn, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	probeDialFn := func(ctx context.Context, network, addr string) (net.Conn, error) {
+		_, port, serr := net.SplitHostPort(addr)
+		if serr != nil {
+			port = "443"
+		}
+		var d net.Dialer
+		return d.DialContext(ctx, network, net.JoinHostPort("127.0.0.1", port))
+	}
+
+	cfg := config.Default()
+	cfg.DataDir = rootDir
+	cfg.DBPath = filepath.Join(rootDir, "waygate.db")
+	cfg.MasterKeyPath = filepath.Join(rootDir, "master.key")
+	cfg.PKIDir = pkiDir
+	cfg.SecureCookies = "never"
+	cfg.AgentTunnelListen = tunnelLn.Addr().String()
+
+	app, err := NewApp(&cfg,
+		WithListeners(adminLn, subLn),
+		WithTunnelListener(tunnelLn),
+		WithIPProber(&mirrorE2EPassingProber{}),
+		WithProviderOptions(ipmgmt.WithBaseURL(cfSrv.URL), ipmgmt.WithHTTPClient(cfSrv.Client())),
+		WithMirrorHealthTestOptions(true, 100*time.Millisecond, probeDialFn),
+		WithMirrorACMETestOptions(acmeSrv.URL+"/directory", acmeSrv.Client(), time.Millisecond),
+	)
+	require.NoError(t, err)
+	_, err = app.authMgr.CreateAdmin(context.Background(), "admin", "SuperSecret123!")
+	require.NoError(t, err)
+	require.NoError(t, app.Start(context.Background()))
+	t.Cleanup(func() { _ = app.Close(context.Background()) })
+
+	jar, err := cookiejar.New(nil)
+	require.NoError(t, err)
+	hc := &http.Client{Jar: jar, Timeout: 10 * time.Second}
+	baseURL := "http://" + app.AdminAddr()
+
+	loginResp := doAdminJSON(t, hc, "", http.MethodPost, baseURL+"/api/v1/auth/login", map[string]string{
+		"username": "admin", "password": "SuperSecret123!",
+	})
+	defer func() { _ = loginResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, loginResp.StatusCode)
+	var loginPayload server.LoginResponse
+	require.NoError(t, json.NewDecoder(loginResp.Body).Decode(&loginPayload))
+	csrf := loginPayload.CSRFToken
+
+	// Create Cloudflare DNS provider.
+	provResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/providers", map[string]any{
+		"name": "cf-p2", "kind": "cloudflare",
+		"config": map[string]string{"api_token": cfToken, "zone_id": zoneID},
+	})
+	defer func() { _ = provResp.Body.Close() }()
+	require.Equal(t, http.StatusCreated, provResp.StatusCode)
+	var provDTO server.ProviderDTO
+	require.NoError(t, json.NewDecoder(provResp.Body).Decode(&provDTO))
+
+	// Enroll reverse node with PublicIPv4.
+	tokResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/node-join-tokens", map[string]any{
+		"node_name": "edge-p2", "ttl_minutes": 15,
+	})
+	defer func() { _ = tokResp.Body.Close() }()
+	var createdTok server.CreateNodeJoinTokenResponse
+	require.NoError(t, json.NewDecoder(tokResp.Body).Decode(&createdTok))
+	enrolled, err := tunnel.Enroll(context.Background(), tunnel.EnrollClientConfig{
+		ServerAddr: "tls://" + app.TunnelAddr(), Token: createdTok.Token, CASHA256: createdTok.CASHA256, AgentVersion: "1.0.0-p2",
+	})
+	require.NoError(t, err)
+
+	nRec, err := app.store.GetNodeByID(context.Background(), enrolled.NodeID)
+	require.NoError(t, err)
+	nRec.PublicIPv4 = "192.0.2.50"
+	require.NoError(t, app.store.UpdateNode(context.Background(), nRec))
+
+	bridge := &agentMirrorDialBridge{}
+	agentMirrorSrv := agent.NewMirrorServer(agent.MirrorServerConfig{
+		StateDir: filepath.Join(t.TempDir(), "mirrors-p2"), ListenHost: "127.0.0.1", DialSubProxy: bridge.dial,
+	})
+	t.Cleanup(func() { agentMirrorSrv.Close(context.Background()) })
+	revAgentSrv, err := agent.NewServer(agent.ServerConfig{
+		TunnelOnly: true, Role: "node", AgentVersion: "1.0.0-p2",
+		CoreManager: agent.NewNoneCoreManager(), MirrorServer: agentMirrorSrv,
+	})
+	require.NoError(t, err)
+	tunnelCli, err := tunnel.NewClient(tunnel.ClientConfig{
+		ServerAddr: "tls://" + app.TunnelAddr(),
+		TLSProvider: func(sn string) (*tls.Config, error) {
+			return pki.ClientTLSConfig(enrolled.CACertPEM, enrolled.NodeCertPEM, enrolled.NodeKeyPEM, sn)
+		},
+	})
+	require.NoError(t, err)
+	bridge.set(tunnelCli)
+	revCtx, cancelRev := context.WithCancel(context.Background())
+	revDone := make(chan struct{})
+	go func() { defer close(revDone); _ = tunnelCli.Run(revCtx, revAgentSrv.ServeTunnel) }()
+	t.Cleanup(func() { cancelRev(); <-revDone })
+	require.Eventually(t, func() bool {
+		info, ok := app.TunnelRegistry().GetSessionInfo(enrolled.NodeID)
+		return ok && info.Connected
+	}, 5*time.Second, 20*time.Millisecond)
+
+	// Create acme_dns01 + auto_dns mirror on non-443 port.
+	port := reserveE2EPort(t)
+	cMirResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/mirrors", map[string]any{
+		"node_id":         enrolled.NodeID,
+		"domain":          "p2.example.com",
+		"listen_port":     port,
+		"tls_mode":        "acme_dns01",
+		"acme_provider":   "letsencrypt",
+		"acme_email":      "ops@example.com",
+		"dns_provider_id": provDTO.ID,
+		"auto_dns":        true,
+		"dns_proxied":     true,
+	})
+	defer func() { _ = cMirResp.Body.Close() }()
+	require.Equal(t, http.StatusCreated, cMirResp.StatusCode)
+	var mirDTO server.MirrorDTO
+	require.NoError(t, json.NewDecoder(cMirResp.Body).Decode(&mirDTO))
+	assert.True(t, mirDTO.HasCert)
+	assert.True(t, mirDTO.AutoDNS)
+	assert.True(t, mirDTO.DNSProxied)
+	assert.Equal(t, "cloudflare", mirDTO.ACMEDNSProvider)
+	assert.Empty(t, mirDTO.ACMELastError)
+
+	// Verify A record was created via auto_dns & TXT challenge record cleaned up.
+	cfMu.Lock()
+	var aRec *cfRec
+	txtCount := 0
+	for i := range cfRecords {
+		r := cfRecords[i]
+		if r.Type == "A" && r.Name == "p2.example.com" {
+			cp := r
+			aRec = &cp
+		}
+		if r.Type == "TXT" {
+			txtCount++
+		}
+	}
+	cfMu.Unlock()
+	require.NotNil(t, aRec)
+	assert.Equal(t, "192.0.2.50", aRec.Content)
+	assert.True(t, aRec.Proxied)
+	assert.Zero(t, txtCount)
+
+	// Trigger POST /api/v1/mirrors/{id}/renew manually.
+	renResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/mirrors/"+strconv.FormatInt(mirDTO.ID, 10)+"/renew", nil)
+	defer func() { _ = renResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, renResp.StatusCode)
+	var renDTO server.MirrorDTO
+	require.NoError(t, json.NewDecoder(renResp.Body).Decode(&renDTO))
+	assert.True(t, renDTO.HasCert)
+	assert.Empty(t, renDTO.ACMELastError)
+
+	// IP Rotation plan -> gate -> cutover -> rollback must update and restore auto_dns mirror A record!
+	planResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/ip/rotations/plan", map[string]any{
+		"node_id":  enrolled.NodeID,
+		"new_ipv4": "198.51.100.50",
+	})
+	defer func() { _ = planResp.Body.Close() }()
+	require.Equal(t, http.StatusCreated, planResp.StatusCode)
+	var rotDTO server.IPRotationDTO
+	require.NoError(t, json.NewDecoder(planResp.Body).Decode(&rotDTO))
+	rotID := strconv.FormatInt(rotDTO.ID, 10)
+
+	gResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/ip/rotations/"+rotID+"/gate", map[string]any{})
+	defer func() { _ = gResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, gResp.StatusCode)
+	cutResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/ip/rotations/"+rotID+"/cutover", map[string]any{})
+	defer func() { _ = cutResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, cutResp.StatusCode)
+
+	cfMu.Lock()
+	for _, r := range cfRecords {
+		if r.Type == "A" && r.Name == "p2.example.com" {
+			assert.Equal(t, "198.51.100.50", r.Content)
+		}
+	}
+	cfMu.Unlock()
+
+	rbResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/ip/rotations/"+rotID+"/rollback", map[string]any{})
+	defer func() { _ = rbResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, rbResp.StatusCode)
+
+	cfMu.Lock()
+	for _, r := range cfRecords {
+		if r.Type == "A" && r.Name == "p2.example.com" {
+			assert.Equal(t, "192.0.2.50", r.Content)
+		}
+	}
+	cfMu.Unlock()
+
+	// Telegram ClusterStatus reports mirror summary without leaking domain URLs.
+	tgProv := &telegramStatusProvider{store: app.store, now: app.clock}
+	tgStatus, err := tgProv.ClusterStatus(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, 1, tgStatus.TotalMirrors)
+
+	// Delete mirror with ?cleanup_dns=true removes A record.
+	delResp := doAdminJSON(t, hc, csrf, http.MethodDelete, baseURL+"/api/v1/mirrors/"+strconv.FormatInt(mirDTO.ID, 10)+"?cleanup_dns=true", nil)
+	defer func() { _ = delResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, delResp.StatusCode)
+
+	cfMu.Lock()
+	assert.Empty(t, cfRecords)
+	cfMu.Unlock()
+}
+
+type mirrorE2EPassingProber struct{}
+
+func (p *mirrorE2EPassingProber) Probe(_ context.Context, target ipmgmt.ProbeTarget) ipmgmt.CheckResult {
+	return ipmgmt.CheckResult{
+		NodeID: target.NodeID,
+		IP:     target.IP,
+		Family: target.Family,
+		Port:   target.Port,
+		OK:     true,
+		Detail: "e2e probe ok",
+	}
 }

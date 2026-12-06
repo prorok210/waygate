@@ -324,22 +324,23 @@ func (s *Server) buildHandler() http.Handler {
 		handler http.HandlerFunc
 	}
 	routes := map[string]routeSpec{
-		proto.PathHealth:            {http.MethodGet, s.handleHealth},
-		proto.PathMetrics:           {http.MethodGet, s.handleMetrics},
-		proto.PathHostInfo:          {http.MethodGet, s.handleHostInfo},
-		proto.PathCoreValidate:      {http.MethodPost, s.handleValidateCoreConfig},
-		proto.PathCoreRestart:       {http.MethodPost, s.handleRestartCore},
-		proto.PathCoreActivate:      {http.MethodPost, s.handleActivateCore},
-		proto.PathCoreStop:          {http.MethodPost, s.handleStopCore},
-		proto.PathCoreInstall:       {http.MethodPost, s.handleInstallCore},
-		proto.PathCoreInstallUpload: {http.MethodPost, s.handleInstallCoreUpload},
-		proto.PathCoreInstallStatus: {http.MethodGet, s.handleInstallCoreStatus},
-		proto.PathXrayConfig:        {http.MethodPut, s.handleApplyXrayConfig},
-		proto.PathXrayUsersSync:     {http.MethodPost, s.handleSyncUsers},
-		proto.PathProbeUpstream:     {http.MethodPost, s.handleProbeUpstream},
-		proto.PathProbeTransit:      {http.MethodPost, s.handleProbeTransit},
-		proto.PathXrayRestart:       {http.MethodPost, s.handleRestartXray},
-		proto.PathMirrorsSync:       {http.MethodPut, s.handleSyncMirrors},
+		proto.PathHealth:               {http.MethodGet, s.handleHealth},
+		proto.PathMetrics:              {http.MethodGet, s.handleMetrics},
+		proto.PathHostInfo:             {http.MethodGet, s.handleHostInfo},
+		proto.PathCoreValidate:         {http.MethodPost, s.handleValidateCoreConfig},
+		proto.PathCoreRestart:          {http.MethodPost, s.handleRestartCore},
+		proto.PathCoreActivate:         {http.MethodPost, s.handleActivateCore},
+		proto.PathCoreStop:             {http.MethodPost, s.handleStopCore},
+		proto.PathCoreInstall:          {http.MethodPost, s.handleInstallCore},
+		proto.PathCoreInstallUpload:    {http.MethodPost, s.handleInstallCoreUpload},
+		proto.PathCoreInstallStatus:    {http.MethodGet, s.handleInstallCoreStatus},
+		proto.PathXrayConfig:           {http.MethodPut, s.handleApplyXrayConfig},
+		proto.PathXrayUsersSync:        {http.MethodPost, s.handleSyncUsers},
+		proto.PathProbeUpstream:        {http.MethodPost, s.handleProbeUpstream},
+		proto.PathProbeTransit:         {http.MethodPost, s.handleProbeTransit},
+		proto.PathXrayRestart:          {http.MethodPost, s.handleRestartXray},
+		proto.PathMirrorsSync:          {http.MethodPut, s.handleSyncMirrors},
+		proto.PathMirrorsACMEChallenge: {http.MethodPost, s.handleMirrorACMEChallenge},
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -463,6 +464,31 @@ func (s *Server) handleSyncMirrors(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	proto.WriteJSON(w, http.StatusOK, proto.SyncMirrorsResponse{Mirrors: statuses})
+}
+
+func (s *Server) handleMirrorACMEChallenge(w http.ResponseWriter, r *http.Request) {
+	if s.mirrorServer == nil {
+		proto.WriteError(w, http.StatusNotImplemented, "mirrors_unsupported", "mirror listener is not enabled on this agent")
+		return
+	}
+	var req proto.MirrorACMEChallengeRequest
+	if err := proto.DecodeStrict(r.Body, &req, s.maxBodyBytes); err != nil {
+		writeDecodeError(w, err)
+		return
+	}
+	resp, err := s.mirrorServer.SetACMEChallenge(r.Context(), req)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrMirrorValidation):
+			proto.WriteError(w, http.StatusBadRequest, "invalid_acme_challenge", SanitizeError(err))
+		case errors.Is(err, ErrMirrorBind):
+			proto.WriteError(w, http.StatusUnprocessableEntity, "mirror_bind_failed", SanitizeError(err))
+		default:
+			proto.WriteError(w, http.StatusInternalServerError, "acme_challenge_error", SanitizeError(err))
+		}
+		return
+	}
+	proto.WriteJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {

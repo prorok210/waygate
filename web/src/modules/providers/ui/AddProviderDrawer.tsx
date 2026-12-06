@@ -148,6 +148,9 @@ function AddProviderDrawerBody({ onOpenChange }: { onOpenChange: (open: boolean)
               {activeDescriptor.capabilities.can_manage_dns ? (
                 <StatusBadge tone="ok" label={t('providers.capManageDns')} size="sm" />
               ) : null}
+              {activeDescriptor.capabilities.can_manage_txt ? (
+                <StatusBadge tone="info" label={t('providers.capManageTxt')} size="sm" />
+              ) : null}
               {activeDescriptor.capabilities.requires_manual_ip ? (
                 <StatusBadge tone="muted" label={t('providers.capManualIp')} size="sm" />
               ) : null}

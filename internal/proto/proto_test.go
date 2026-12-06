@@ -1520,3 +1520,79 @@ func TestAgentClientSyncMirrorsAndHealthExtensions(t *testing.T) {
 	var badResp SyncMirrorsResponse
 	require.ErrorIs(t, DecodeStrict(strings.NewReader(`{"mirrors":[],"extra":1}`), &badResp, DefaultMaxBodyBytes), ErrInvalidJSON)
 }
+
+func TestAgentClientMirrorACMEChallenge(t *testing.T) {
+	t.Parallel()
+
+	var (
+		mu   sync.Mutex
+		reqs []MirrorACMEChallengeRequest
+	)
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST "+PathMirrorsACMEChallenge, func(w http.ResponseWriter, r *http.Request) {
+		var req MirrorACMEChallengeRequest
+		if err := DecodeStrict(r.Body, &req, DefaultMaxBodyBytes); err != nil {
+			WriteError(w, http.StatusBadRequest, "bad_json", err.Error())
+			return
+		}
+		mu.Lock()
+		reqs = append(reqs, req)
+		mu.Unlock()
+		if req.Action == ACMEChallengeActionSet {
+			exp := "2026-12-06T12:05:00Z"
+			WriteJSON(w, http.StatusOK, MirrorACMEChallengeResponse{
+				Active:    true,
+				Domain:    req.Domain,
+				ExpiresAt: &exp,
+			})
+			return
+		}
+		WriteJSON(w, http.StatusOK, MirrorACMEChallengeResponse{
+			Active: false,
+			Domain: req.Domain,
+		})
+	})
+
+	srv, cliTLS, _ := setupMTLSAgentServer(t, mux)
+	client, err := NewAgentClient(srv.URL, cliTLS, 5*time.Second)
+	require.NoError(t, err)
+	defer client.CloseIdleConnections()
+
+	ctx := context.Background()
+	setResp, err := client.SetMirrorACMEChallenge(ctx, &MirrorACMEChallengeRequest{
+		Domain:  "SUB.Example.COM",
+		Action:  ACMEChallengeActionSet,
+		CertPEM: "CERT",
+		KeyPEM:  "KEY",
+	})
+	require.NoError(t, err)
+	assert.True(t, setResp.Active)
+	assert.Equal(t, "sub.example.com", setResp.Domain)
+	require.NotNil(t, setResp.ExpiresAt)
+
+	clearResp, err := client.SetMirrorACMEChallenge(ctx, &MirrorACMEChallengeRequest{
+		Domain: "sub.example.com",
+		Action: ACMEChallengeActionClear,
+	})
+	require.NoError(t, err)
+	assert.False(t, clearResp.Active)
+
+	mu.Lock()
+	require.Len(t, reqs, 2)
+	assert.Equal(t, 443, reqs[0].ListenPort)
+	assert.Equal(t, MaxACMEChallengeTTLSec, reqs[0].TTLSec)
+	mu.Unlock()
+
+	// Invalid request inputs fail closed before HTTP calls.
+	for _, bad := range []*MirrorACMEChallengeRequest{
+		nil,
+		{Domain: "", Action: ACMEChallengeActionSet, CertPEM: "C", KeyPEM: "K"},
+		{Domain: "a.example.com", Action: "unknown"},
+		{Domain: "a.example.com", Action: ACMEChallengeActionSet, CertPEM: "", KeyPEM: "K"},
+		{Domain: "a.example.com", Action: ACMEChallengeActionSet, CertPEM: "C", KeyPEM: "K", TTLSec: 999},
+		{Domain: "a.example.com", Action: ACMEChallengeActionSet, CertPEM: "C", KeyPEM: "K", ListenPort: 70000},
+	} {
+		_, err = client.SetMirrorACMEChallenge(ctx, bad)
+		require.ErrorIs(t, err, ErrInvalidRequest)
+	}
+}

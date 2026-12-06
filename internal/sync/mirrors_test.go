@@ -35,7 +35,9 @@ type fakeMirrorAgentClient struct {
 	mirrorSupported       bool
 	canBindPrivilegedPort bool
 	syncCalls             []proto.SyncMirrorsRequest
+	challengeCalls        []proto.MirrorACMEChallengeRequest
 	syncErr               error
+	challengeErr          error
 	healthErr             error
 	forceNotRunningID     int64
 }
@@ -86,6 +88,22 @@ func (f *fakeMirrorAgentClient) SyncMirrors(_ context.Context, req *proto.SyncMi
 		}
 	}
 	return resp, nil
+}
+
+func (f *fakeMirrorAgentClient) SetMirrorACMEChallenge(
+	_ context.Context,
+	req *proto.MirrorACMEChallengeRequest,
+) (*proto.MirrorACMEChallengeResponse, error) {
+	f.syncMu.Lock()
+	defer f.syncMu.Unlock()
+	if f.challengeErr != nil {
+		return nil, f.challengeErr
+	}
+	f.challengeCalls = append(f.challengeCalls, *req)
+	return &proto.MirrorACMEChallengeResponse{
+		Active: req.Action == proto.ACMEChallengeActionSet,
+		Domain: req.Domain,
+	}, nil
 }
 
 func (f *fakeMirrorAgentClient) lastSyncRequest() (proto.SyncMirrorsRequest, bool) {

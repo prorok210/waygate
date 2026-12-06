@@ -1095,14 +1095,17 @@ func (s *Store) UpdateProvider(ctx context.Context, p *Provider) error {
 		var refCount int
 		if err := tx.QueryRowContext(
 			ctx,
-			`SELECT COUNT(*) FROM nodes WHERE ip_provider_id = ? OR dns_provider_id = ?`,
-			p.ID, p.ID,
+			`SELECT (
+				(SELECT COUNT(*) FROM nodes WHERE ip_provider_id = ? OR dns_provider_id = ?) +
+				(SELECT COUNT(*) FROM subscription_mirrors WHERE dns_provider_id = ?)
+			)`,
+			p.ID, p.ID, p.ID,
 		).Scan(&refCount); err != nil {
 			return mapDBError("store: update provider ref check", err)
 		}
 		if refCount > 0 {
 			return fmt.Errorf(
-				"store: update provider: %w: cannot change category from %q to %q while referenced by %d node(s)",
+				"store: update provider: %w: cannot change category from %q to %q while referenced by %d resource(s)",
 				ErrConflict,
 				existingCategory,
 				p.Category,

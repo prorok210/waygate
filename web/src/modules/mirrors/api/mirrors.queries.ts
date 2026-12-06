@@ -34,8 +34,10 @@ export const mirrorsApi = {
   create: (body: CreateMirrorRequest) => apiClient.post<MirrorDTO>('/api/v1/mirrors', body),
   patch: (id: number, patch: UpdateMirrorRequest) =>
     apiClient.patch<MirrorDTO>(`/api/v1/mirrors/${id}`, triStatePatch(patch)),
-  remove: (id: number) => apiClient.delete<OKResponse>(`/api/v1/mirrors/${id}`),
+  remove: (id: number, cleanupDns = false) =>
+    apiClient.delete<OKResponse>(`/api/v1/mirrors/${id}${cleanupDns ? '?cleanup_dns=true' : ''}`),
   check: (id: number) => apiClient.post<MirrorDTO>(`/api/v1/mirrors/${id}/check`, {}),
+  renew: (id: number) => apiClient.post<MirrorDTO>(`/api/v1/mirrors/${id}/renew`, {}),
 };
 
 export const mirrorsQueries = {

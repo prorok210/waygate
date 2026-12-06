@@ -78,12 +78,16 @@ type User struct {
 
 // ClusterStatus summarizes cluster-wide health for the read-only /status command.
 type ClusterStatus struct {
-	TotalNodes   int   `json:"total_nodes"`
-	OnlineNodes  int   `json:"online_nodes"`
-	XrayUpNodes  int   `json:"xray_up_nodes"`
-	ActiveUsers  int   `json:"active_users"`
-	ActiveAlerts int   `json:"active_alerts"`
-	CheckedAt    int64 `json:"checked_at"`
+	TotalNodes      int   `json:"total_nodes"`
+	OnlineNodes     int   `json:"online_nodes"`
+	XrayUpNodes     int   `json:"xray_up_nodes"`
+	ActiveUsers     int   `json:"active_users"`
+	ActiveAlerts    int   `json:"active_alerts"`
+	TotalMirrors    int   `json:"total_mirrors,omitempty"`
+	ActiveMirrors   int   `json:"active_mirrors,omitempty"`
+	DownMirrors     int   `json:"down_mirrors,omitempty"`
+	ExpiringMirrors int   `json:"expiring_mirrors,omitempty"`
+	CheckedAt       int64 `json:"checked_at"`
 }
 
 // NodeSummary summarizes a single node for the read-only /nodes command.

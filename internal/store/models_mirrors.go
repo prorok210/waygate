@@ -15,6 +15,7 @@ const (
 	MirrorTLSModeCustomPEM  = "custom_pem"
 	MirrorTLSModeACMEHTTP01 = "acme_http01"
 	MirrorTLSModeACMEDNS01  = "acme_dns01"
+	MirrorTLSModeACMEALPN01 = "acme_alpn01"
 
 	MirrorStatusProvisioning = "provisioning"
 	MirrorStatusActive       = "active"
@@ -48,6 +49,9 @@ type SubscriptionMirror struct {
 	ACMEDNSCredsEnc     []byte
 	ACMELastRenewAt     *time.Time
 	ACMELastError       string
+	DNSProviderID       *int64
+	AutoDNS             bool
+	DNSProxied          bool
 	Enabled             bool
 	Status              string
 	LastCheckAt         *time.Time

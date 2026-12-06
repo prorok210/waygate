@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -9,7 +11,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/prorok210/waygate/internal/acme"
+	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/server"
+	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/sub"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/tunnel"
@@ -26,6 +31,34 @@ func WithMirrorHealthTestOptions(
 		o.mirrorCheckInterval = checkInterval
 		o.mirrorProbeDialFn = probeDialFn
 	}
+}
+
+// WithMirrorACMETestOptions overrides ACME directory URL, HTTP client, and DNS propagation wait in tests.
+func WithMirrorACMETestOptions(dirURL string, httpClient *http.Client, dnsWait time.Duration) AppOption {
+	return func(o *appOptions) {
+		o.acmeDirectoryURL = strings.TrimSpace(dirURL)
+		o.acmeHTTPClient = httpClient
+		o.acmeDNSWait = dnsWait
+	}
+}
+
+type mirrorProviderResolverAdapter struct {
+	inner *ipProviderResolverAdapter
+}
+
+func (a *mirrorProviderResolverAdapter) ResolveDNSProvider(ctx context.Context, providerID int64) (ipmgmt.DNSProvider, error) {
+	if a == nil || a.inner == nil {
+		return nil, errors.New("waygated: provider resolver is not configured")
+	}
+	prov, err := a.inner.ResolveProvider(ctx, providerID)
+	if err != nil {
+		return nil, err
+	}
+	dnsProv, ok := prov.(ipmgmt.DNSProvider)
+	if !ok {
+		return nil, fmt.Errorf("%w: provider %d (%s) does not manage DNS records", ipmgmt.ErrInvalidConfig, providerID, prov.Kind())
+	}
+	return dnsProv, nil
 }
 
 func (a *App) buildSubHandler(o *appOptions, subPrefix string, trustedProxies []netip.Prefix, trustProxy bool) (http.Handler, error) {
@@ -95,6 +128,42 @@ func (a *App) buildMirrorSubProxyFactory(o *appOptions) (tunnel.SubProxyHandlerF
 	}, nil
 }
 
+func (a *App) initMirrorACME(o *appOptions) (*acme.Manager, *http.Client, error) {
+	var acmeDirURL string
+	var acmeHTTPClient *http.Client
+	var acmeDNSWait time.Duration
+	var ownACMEClient *http.Client
+	if o != nil {
+		acmeDirURL = o.acmeDirectoryURL
+		acmeHTTPClient = o.acmeHTTPClient
+		acmeDNSWait = o.acmeDNSWait
+	}
+	if acmeHTTPClient == nil {
+		ownACMEClient = &http.Client{
+			Timeout: 30 * time.Second,
+			Transport: &http.Transport{
+				TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},
+			},
+		}
+		acmeHTTPClient = ownACMEClient
+	}
+	acmeMgr, err := acme.NewManager(acme.Config{
+		Store:              a.store,
+		Box:                a.box,
+		DirectoryURL:       acmeDirURL,
+		HTTPClient:         acmeHTTPClient,
+		DNSPropagationWait: acmeDNSWait,
+		Clock:              a.clock,
+	})
+	if err != nil {
+		if ownACMEClient != nil {
+			ownACMEClient.CloseIdleConnections()
+		}
+		return nil, nil, fmt.Errorf("waygated: init ACME manager: %w", err)
+	}
+	return acmeMgr, ownACMEClient, nil
+}
+
 func (a *App) initMirrors(ctx context.Context, o *appOptions, resolveIPs func(context.Context, string) ([]netip.Addr, error)) error {
 	var checkInterval time.Duration
 	var allowPrivate bool
@@ -104,10 +173,23 @@ func (a *App) initMirrors(ctx context.Context, o *appOptions, resolveIPs func(co
 		allowPrivate = o.allowPrivateMirrorHealth
 		probeDialFn = o.mirrorProbeDialFn
 	}
+	acmeMgr, ownACMEClient, err := a.initMirrorACME(o)
+	if err != nil {
+		return err
+	}
+	a.acmeHTTPClient = ownACMEClient
+
+	var providerResolver clustersync.MirrorProviderResolver
+	if a.providerResolver != nil {
+		providerResolver = &mirrorProviderResolverAdapter{inner: a.providerResolver}
+	}
+
 	mgr, err := clustersync.NewMirrorManager(clustersync.MirrorManagerConfig{
-		Store:   a.store,
-		Box:     a.box,
-		Clients: a.agentClientFactory,
+		Store:     a.store,
+		Box:       a.box,
+		Clients:   a.agentClientFactory,
+		Providers: providerResolver,
+		ACME:      acmeMgr,
 		HasTunnelSession: func(nodeID int64) bool {
 			if a.tunnelRegistry == nil {
 				return false
@@ -134,10 +216,17 @@ func (a *App) initMirrors(ctx context.Context, o *appOptions, resolveIPs func(co
 		Logger:                  a.logger,
 	})
 	if err != nil {
+		if ownACMEClient != nil {
+			ownACMEClient.CloseIdleConnections()
+		}
 		return fmt.Errorf("waygated: init mirror manager: %w", err)
 	}
+	a.acmeMgr = acmeMgr
 	a.mirrorMgr = mgr
 	a.settingsMgr.SetOnSubPrefixChanged(mgr.OnSubPrefixChanged)
 	mgr.RefreshEffectiveMirrors(ctx)
 	return nil
 }
+
+// Verify store interface satisfaction explicitly at compile time.
+var _ acme.AccountStore = (*store.Store)(nil)

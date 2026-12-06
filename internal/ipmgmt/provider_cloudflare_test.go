@@ -3,6 +3,7 @@ package ipmgmt
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -108,6 +109,7 @@ func TestCloudflareProvider_UpdateCreateDeleteAndRollbackCapture(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, ProviderKindCloudflare, prov.Kind())
 	assert.True(t, prov.Capabilities().CanManageDNS)
+	assert.True(t, prov.Capabilities().CanManageTXT)
 	assert.False(t, prov.Capabilities().CanAllocateIP)
 	assert.False(t, prov.Capabilities().CanRotateIP)
 	assert.False(t, prov.Capabilities().CanRebootServer)
@@ -273,4 +275,144 @@ func TestCloudflareProvider_FailClosedValidationAndNoTokenLeak(t *testing.T) {
 		Records: []DNSRecord{{Type: "A", Name: "relay.example.com", Content: "198.51.100.1"}},
 	})
 	require.ErrorIs(t, err, ErrInvalidConfig)
+}
+
+func TestCloudflareProvider_TXTRecordLifecycle(t *testing.T) {
+	t.Parallel()
+
+	const (
+		testToken = "test-txt-token"
+		zoneID    = "zone-txt-01"
+	)
+
+	var (
+		mu         sync.Mutex
+		nextID     = 1
+		txtRecords = make(map[string]cfDNSRecordPayload)
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+testToken {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"success":false,"errors":[{"code":10000,"message":"bad token"}]}`))
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+
+		prefix := "/zones/" + zoneID + "/dns_records"
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == prefix:
+			recType := r.URL.Query().Get("type")
+			name := r.URL.Query().Get("name")
+			var matches []cfDNSRecordPayload
+			for _, rec := range txtRecords {
+				if rec.Type == recType && rec.Name == name {
+					matches = append(matches, rec)
+				}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"errors":  []any{},
+				"result":  matches,
+			})
+		case r.Method == http.MethodPost && r.URL.Path == prefix:
+			var body cfDNSRecordPayload
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			assert.False(t, body.Proxied, "TXT records must not be proxied")
+			body.ID = fmt.Sprintf("rec-txt-%d", nextID)
+			nextID++
+			txtRecords[body.ID] = body
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"errors":  []any{},
+				"result":  body,
+			})
+		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, prefix+"/"):
+			id := strings.TrimPrefix(r.URL.Path, prefix+"/")
+			delete(txtRecords, id)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"errors":  []any{},
+				"result":  map[string]string{"id": id},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	prov, err := NewProvider(ProviderKindCloudflare, map[string]string{
+		"api_token": testToken,
+		"zone_id":   zoneID,
+	}, WithBaseURL(srv.URL))
+	require.NoError(t, err)
+
+	txtProv, ok := prov.(TXTRecordProvider)
+	require.True(t, ok)
+
+	// Invalid TXT FQDN or empty content fails closed before network I/O.
+	_, err = txtProv.UpsertTXTRecord(context.Background(), TXTUpsertRequest{
+		Name:    "_acme-challenge.localhost",
+		Content: "digest-1",
+	})
+	require.ErrorIs(t, err, ErrInvalidConfig)
+
+	_, err = txtProv.UpsertTXTRecord(context.Background(), TXTUpsertRequest{
+		Name:    "_acme-challenge.sub.example.com",
+		Content: "",
+	})
+	require.ErrorIs(t, err, ErrInvalidConfig)
+
+	// Valid ACME challenge TXT record creation.
+	ch1, err := txtProv.UpsertTXTRecord(context.Background(), TXTUpsertRequest{
+		Name:    "_acme-challenge.sub.example.com.",
+		Content: "digest-alpha",
+		TTL:     60,
+	})
+	require.NoError(t, err)
+	assert.True(t, ch1.Created)
+	assert.Equal(t, "_acme-challenge.sub.example.com", ch1.Name)
+	assert.Equal(t, "digest-alpha", ch1.Content)
+	assert.Equal(t, 60, ch1.TTL)
+
+	// Re-upserting identical value is idempotent.
+	ch1Reuse, err := txtProv.UpsertTXTRecord(context.Background(), TXTUpsertRequest{
+		Name:    "_acme-challenge.sub.example.com",
+		Content: "digest-alpha",
+	})
+	require.NoError(t, err)
+	assert.False(t, ch1Reuse.Created)
+	assert.Equal(t, ch1.RecordID, ch1Reuse.RecordID)
+
+	// Multiple simultaneous tokens under _acme-challenge do not conflict.
+	ch2, err := txtProv.UpsertTXTRecord(context.Background(), TXTUpsertRequest{
+		Name:    "_acme-challenge.sub.example.com",
+		Content: "digest-beta",
+	})
+	require.NoError(t, err)
+	assert.True(t, ch2.Created)
+	assert.NotEqual(t, ch1.RecordID, ch2.RecordID)
+
+	// Delete only matching content leaves digest-beta intact.
+	require.NoError(t, txtProv.DeleteTXTRecord(context.Background(), TXTDeleteRequest{
+		Name:    "_acme-challenge.sub.example.com",
+		Content: "digest-alpha",
+	}))
+	mu.Lock()
+	assert.Len(t, txtRecords, 1)
+	mu.Unlock()
+
+	// Delete remaining TXT record cleanly (idempotent if called twice).
+	require.NoError(t, txtProv.DeleteTXTRecord(context.Background(), TXTDeleteRequest{
+		Name: "_acme-challenge.sub.example.com",
+	}))
+	require.NoError(t, txtProv.DeleteTXTRecord(context.Background(), TXTDeleteRequest{
+		Name: "_acme-challenge.sub.example.com",
+	}))
+	mu.Lock()
+	assert.Empty(t, txtRecords)
+	mu.Unlock()
 }

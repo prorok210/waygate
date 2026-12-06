@@ -46,6 +46,7 @@ export const providersEn = {
   capRotateIp: 'Rotate IP',
   capRebootVm: 'Reboot VM',
   capManageDns: 'Manage DNS',
+  capManageTxt: 'DNS TXT (ACME)',
   capManualIp: 'Manual IP Input',
   createSubmit: 'Create Provider',
   errNameRequired: 'Provider name is required.',

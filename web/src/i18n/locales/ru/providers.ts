@@ -49,6 +49,7 @@ export const providersRu = {
   capRotateIp: 'Ротация IP',
   capRebootVm: 'Перезагрузка VM',
   capManageDns: 'Управление DNS',
+  capManageTxt: 'DNS TXT (ACME)',
   capManualIp: 'Ручной ввод IP',
   createSubmit: 'Создать провайдера',
   errNameRequired: 'Укажите имя провайдера.',

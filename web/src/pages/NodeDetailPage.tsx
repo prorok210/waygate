@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import type { InstallNodeCoreRequest } from '@/api/types';
+import type { InstallNodeCoreRequest, MirrorDTO } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
 import { ConfirmDialog, EmptyState, NavNodes, Skeleton, SubHeaderStrip, Tabs } from '@/common/ui';
 import type { TabItem } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
-import { MirrorFormDrawer } from '@/modules/mirrors';
+import { MirrorFormDrawer, NodeMirrorsCard } from '@/modules/mirrors';
 import {
   NodeChainsAndTopologyTab,
   NodeCoreTab,
@@ -31,6 +31,7 @@ export function NodeDetailPage() {
   const state = useNodeDetail(id);
   const [xrayInstallOpen, setXrayInstallOpen] = useState(false);
   const [mirrorDrawerOpen, setMirrorDrawerOpen] = useState(false);
+  const [editingMirror, setEditingMirror] = useState<MirrorDTO | null>(null);
 
   const coreInstall = useNodeCoreInstall(state.validNodeId, Boolean(state.detailQuery.data));
 
@@ -139,17 +140,32 @@ export function NodeDetailPage() {
       value: 'overview',
       label: t('nodes.tabs.overview'),
       content: (
-        <NodeOverviewTab
-          key={node.id}
-          detail={detail}
-          points={timeseriesQuery.data?.points ?? []}
-          range={state.chartRange}
-          onRangeChange={state.setChartRange}
-          loading={timeseriesQuery.isLoading}
-          error={timeseriesQuery.error instanceof Error ? timeseriesQuery.error.message : null}
-          onRetry={() => void timeseriesQuery.refetch()}
-          onOpenCoreTab={openCoreTab}
-        />
+        <div className="flex flex-col gap-5">
+          <NodeOverviewTab
+            key={node.id}
+            detail={detail}
+            points={timeseriesQuery.data?.points ?? []}
+            range={state.chartRange}
+            onRangeChange={state.setChartRange}
+            loading={timeseriesQuery.isLoading}
+            error={timeseriesQuery.error instanceof Error ? timeseriesQuery.error.message : null}
+            onRetry={() => void timeseriesQuery.refetch()}
+            onOpenCoreTab={openCoreTab}
+          />
+          {isReverseNode ? (
+            <NodeMirrorsCard
+              node={node}
+              onAddMirror={() => {
+                setEditingMirror(null);
+                setMirrorDrawerOpen(true);
+              }}
+              onEditMirror={(mirror) => {
+                setEditingMirror(mirror);
+                setMirrorDrawerOpen(true);
+              }}
+            />
+          ) : null}
+        </div>
       ),
     },
     {
@@ -223,7 +239,10 @@ export function NodeDetailPage() {
           <NodeDetailActions
             canRebootVm={canRebootVm}
             canMakeMirror={isReverseNode}
-            onMakeMirror={() => setMirrorDrawerOpen(true)}
+            onMakeMirror={() => {
+              setEditingMirror(null);
+              setMirrorDrawerOpen(true);
+            }}
             onReboot={() => state.setRebootOpen(true)}
             onDelete={() => state.setDeleteOpen(true)}
           />
@@ -339,7 +358,7 @@ export function NodeDetailPage() {
         <MirrorFormDrawer
           open={mirrorDrawerOpen}
           onOpenChange={setMirrorDrawerOpen}
-          editingMirror={null}
+          editingMirror={editingMirror}
           defaultNodeId={node.id}
           nodes={[node]}
         />

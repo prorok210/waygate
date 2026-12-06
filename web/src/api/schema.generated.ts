@@ -885,6 +885,23 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mirrors/{id}/renew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Issue or renew an ACME TLS certificate for a managed mirror */
+        post: operations["renewMirror"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mirrors/preflight": {
         parameters: {
             query?: never;
@@ -1747,7 +1764,7 @@ export type components = {
         /** @enum {string} */
         AlertEventState: "firing" | "resolved";
         /** @enum {string} */
-        AlertMetric: "cpu_pct" | "mem_used_pct" | "net_rx_bps" | "net_tx_bps" | "disk_used_pct" | "load1" | "node_down" | "xray_down" | "transit_down" | "transit_degraded" | "ip_unhealthy" | "cert_expiry_days";
+        AlertMetric: "cpu_pct" | "mem_used_pct" | "net_rx_bps" | "net_tx_bps" | "disk_used_pct" | "load1" | "node_down" | "xray_down" | "transit_down" | "transit_degraded" | "ip_unhealthy" | "cert_expiry_days" | "mirror_down" | "mirror_cert_expiry_days";
         AlertMuteDTO: {
             /**
              * Format: date-time
@@ -2176,10 +2193,16 @@ export type components = {
             raw_config: string;
         };
         CreateMirrorRequest: {
-            cert_pem: string;
+            acme_email?: string;
+            acme_provider?: components["schemas"]["MirrorACMEProvider"];
+            auto_dns?: boolean;
+            cert_pem?: string;
+            /** Format: int64 */
+            dns_provider_id?: number;
+            dns_proxied?: boolean;
             domain: string;
             enabled?: boolean;
-            key_pem: string;
+            key_pem?: string;
             listen_mode?: components["schemas"]["MirrorListenMode"];
             listen_port?: number;
             /** Format: int64 */
@@ -2837,7 +2860,24 @@ export type components = {
             points: components["schemas"]["MetricPointDTO"][];
             range: components["schemas"]["TimeseriesRange"];
         };
+        /** @enum {string} */
+        MirrorACMEProvider: "letsencrypt" | "letsencrypt_staging";
         MirrorDTO: {
+            /** @example cloudflare */
+            acme_dns_provider?: string;
+            /** @example ops@example.com */
+            acme_email?: string;
+            /** @example  */
+            acme_last_error?: string;
+            /**
+             * Format: date-time
+             * @example 2026-12-06T00:00:00Z
+             */
+            acme_last_renew_at?: string;
+            /** @example letsencrypt */
+            acme_provider?: string;
+            /** @example true */
+            auto_dns: boolean;
             /** @example a1b2c3d4 */
             cert_fingerprint?: string;
             /** @example Cloudflare Origin CA */
@@ -2854,6 +2894,13 @@ export type components = {
              * @example 2026-01-01T00:00:00Z
              */
             created_at: string;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            dns_provider_id?: number;
+            /** @example false */
+            dns_proxied: boolean;
             /** @example sub.example.com */
             domain: string;
             /** @example true */
@@ -2905,7 +2952,10 @@ export type components = {
             items: components["schemas"]["MirrorDTO"][];
         };
         MirrorPreflightRequest: {
+            auto_dns?: boolean;
             cert_pem?: string;
+            /** Format: int64 */
+            dns_provider_id?: number;
             domain: string;
             key_pem?: string;
             listen_mode?: components["schemas"]["MirrorListenMode"];
@@ -2927,7 +2977,7 @@ export type components = {
         /** @enum {string} */
         MirrorStatus: "provisioning" | "active" | "degraded" | "error" | "disabled";
         /** @enum {string} */
-        MirrorTLSMode: "custom_pem" | "acme_http01" | "acme_dns01";
+        MirrorTLSMode: "custom_pem" | "acme_http01" | "acme_dns01" | "acme_alpn01";
         NodeBoundProviderDTO: {
             capabilities: components["schemas"]["ProviderCapabilitiesDTO"];
             category: components["schemas"]["ProviderCategory"];
@@ -3665,6 +3715,8 @@ export type components = {
             can_allocate_ip: boolean;
             /** @example false */
             can_manage_dns: boolean;
+            /** @example false */
+            can_manage_txt?: boolean;
             /** @example true */
             can_reboot_server: boolean;
             /** @example true */
@@ -4220,7 +4272,14 @@ export type components = {
             sub_prefix: string;
         };
         UpdateMirrorRequest: {
+            acme_email?: string;
+            acme_provider?: components["schemas"]["MirrorACMEProvider"];
+            auto_dns?: boolean;
             cert_pem?: string;
+            clear_dns_provider?: boolean;
+            /** Format: int64 */
+            dns_provider_id?: number;
+            dns_proxied?: boolean;
             domain?: string;
             enabled?: boolean;
             key_pem?: string;
@@ -6191,7 +6250,10 @@ export interface operations {
     };
     deleteMirror: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description When true and auto_dns is enabled, deletes bound DNS A/AAAA records before deleting the mirror. */
+                cleanup_dns?: boolean;
+            };
             header?: never;
             path: {
                 /** @description Positive numeric managed subscription mirror ID. */
@@ -6269,6 +6331,36 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Updated mirror status after active healthcheck. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MirrorDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    renewMirror: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric managed subscription mirror ID. */
+                id: components["parameters"]["MirrorId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Updated mirror status after ACME certificate issuance or renewal. */
             200: {
                 headers: {
                     [name: string]: unknown;

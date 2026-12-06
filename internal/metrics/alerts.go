@@ -397,7 +397,8 @@ func (e *AlertEngine) evaluateRuleOnSnapshotLocked(
 	key := alertKey{ruleID: rule.ID, nodeID: snap.NodeID}
 	val, ok := extractMetricValue(snap, rule.Metric)
 	if !ok || math.IsNaN(val) || math.IsInf(val, 0) {
-		if rule.Metric == MetricXrayDown && snap.CoreUnconfigured {
+		if (rule.Metric == MetricXrayDown && snap.CoreUnconfigured) ||
+			((rule.Metric == MetricMirrorDown || rule.Metric == MetricMirrorCertExpiryDays) && snap.MirrorsUnconfigured) {
 			active, isFiring := activeByKey[key]
 			e.handleRecoveryLocked(ctx, now, rule, snap, 0, key, active, isFiring, activeByKey, mutes, acc)
 		}
@@ -638,6 +639,16 @@ func extractStatusMetricValue(snap NodeSnapshot, metric string) (float64, bool) 
 			return 0, false
 		}
 		return *snap.CertExpiryDays, true
+	case MetricMirrorDown:
+		if snap.MirrorDown == nil {
+			return 0, false
+		}
+		return boolToFloat(*snap.MirrorDown), true
+	case MetricMirrorCertExpiryDays:
+		if snap.MirrorCertExpiryDays == nil {
+			return 0, false
+		}
+		return *snap.MirrorCertExpiryDays, true
 	default:
 		return 0, false
 	}

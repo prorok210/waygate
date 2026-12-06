@@ -677,4 +677,73 @@ esac
 		assert.Equal(t, "running", rbRunning.Status)
 		assert.False(t, rbRunning.Rebooted)
 	})
+
+	t.Run("dns plugin optional can_manage_txt works and legacy plugin rejects ErrUnsupported", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "plugins")
+		require.NoError(t, os.MkdirAll(dir, 0o750))
+
+		scriptTXT := `#!/bin/sh
+read -r req
+case "$req" in
+  *'"action":"manifest"'*)
+    echo '{"ok":true,"result":{"protocol_version":1,"kind":"txt-dns","category":"dns","display_name":"TXT DNS","capabilities":{"can_manage_dns":true,"can_manage_txt":true},"fields":[{"key":"token","label":"Token","type":"password","secret":true,"required":true}]}}'
+    ;;
+  *'"action":"validate"'*)
+    echo '{"ok":true,"result":{"valid":true}}'
+    ;;
+  *'"action":"upsert_txt_record"'*)
+    echo '{"ok":true,"result":{"zone_id":"z-1","record_id":"txt-1","name":"_acme-challenge.m.example.com","content":"val-1","ttl":120,"created":true}}'
+    ;;
+  *'"action":"delete_txt_record"'*)
+    echo '{"ok":true,"result":{}}'
+    ;;
+esac
+`
+		scriptNoTXT := `#!/bin/sh
+read -r req
+case "$req" in
+  *'"action":"manifest"'*)
+    echo '{"ok":true,"result":{"protocol_version":1,"kind":"legacy-dns","category":"dns","display_name":"Legacy DNS","capabilities":{"can_manage_dns":true},"fields":[]}}'
+    ;;
+  *'"action":"validate"'*)
+    echo '{"ok":true,"result":{"valid":true}}'
+    ;;
+esac
+`
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "txt-dns"), []byte(scriptTXT), 0o750))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "legacy-dns"), []byte(scriptNoTXT), 0o750))
+
+		reg := NewRegistry()
+		require.NoError(t, reg.LoadPluginsDir(ctx, dir))
+
+		txtProvAny, err := reg.NewProvider("txt-dns", map[string]string{"token": "sec"})
+		require.NoError(t, err)
+		assert.True(t, txtProvAny.Capabilities().CanManageTXT)
+		txtProv, ok := txtProvAny.(TXTRecordProvider)
+		require.True(t, ok)
+		ch, err := txtProv.UpsertTXTRecord(ctx, TXTUpsertRequest{
+			Name:    "_acme-challenge.m.example.com",
+			Content: "val-1",
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "txt-1", ch.RecordID)
+		require.NoError(t, txtProv.DeleteTXTRecord(ctx, TXTDeleteRequest{
+			Name: "_acme-challenge.m.example.com",
+		}))
+
+		legProvAny, err := reg.NewProvider("legacy-dns", nil)
+		require.NoError(t, err)
+		assert.False(t, legProvAny.Capabilities().CanManageTXT)
+		legTXT, ok := legProvAny.(TXTRecordProvider)
+		require.True(t, ok)
+		_, err = legTXT.UpsertTXTRecord(ctx, TXTUpsertRequest{
+			Name:    "_acme-challenge.m.example.com",
+			Content: "val-1",
+		})
+		require.ErrorIs(t, err, ErrUnsupported)
+		err = legTXT.DeleteTXTRecord(ctx, TXTDeleteRequest{
+			Name: "_acme-challenge.m.example.com",
+		})
+		require.ErrorIs(t, err, ErrUnsupported)
+	})
 }

@@ -1,0 +1,345 @@
+package sync
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"net"
+	"net/http"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/prorok210/waygate/internal/acme"
+	"github.com/prorok210/waygate/internal/core"
+	"github.com/prorok210/waygate/internal/ipmgmt"
+	"github.com/prorok210/waygate/internal/proto"
+	"github.com/prorok210/waygate/internal/store"
+)
+
+type fakeMirrorDNSProvider struct {
+	mu          sync.Mutex
+	kind        string
+	canTXT      bool
+	records     map[string]ipmgmt.DNSRecord
+	txtRecords  map[string]string
+	updateCalls []ipmgmt.DNSUpdateRequest
+}
+
+func (f *fakeMirrorDNSProvider) Kind() string                             { return f.kind }
+func (f *fakeMirrorDNSProvider) ValidateConfig(_ map[string]string) error { return nil }
+func (f *fakeMirrorDNSProvider) Capabilities() ipmgmt.Capabilities {
+	return ipmgmt.Capabilities{
+		CanManageDNS: true,
+		CanManageTXT: f.canTXT,
+	}
+}
+
+func (f *fakeMirrorDNSProvider) UpdateRecords(_ context.Context, req ipmgmt.DNSUpdateRequest) ([]ipmgmt.DNSRecordChange, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.records == nil {
+		f.records = make(map[string]ipmgmt.DNSRecord)
+	}
+	f.updateCalls = append(f.updateCalls, req)
+	changes := make([]ipmgmt.DNSRecordChange, 0, len(req.Records))
+	for _, r := range req.Records {
+		key := r.Type + "|" + r.Name
+		if r.Delete {
+			delete(f.records, key)
+			changes = append(changes, ipmgmt.DNSRecordChange{RecordID: "del-" + key, Type: r.Type, Name: r.Name, Deleted: true})
+			continue
+		}
+		f.records[key] = r
+		prox := false
+		if r.Proxied != nil {
+			prox = *r.Proxied
+		}
+		changes = append(changes, ipmgmt.DNSRecordChange{
+			RecordID:   "rec-" + key,
+			Type:       r.Type,
+			Name:       r.Name,
+			Created:    true,
+			NewContent: r.Content,
+			NewProxied: prox,
+		})
+	}
+	return changes, nil
+}
+
+func (f *fakeMirrorDNSProvider) UpsertTXTRecord(_ context.Context, req ipmgmt.TXTUpsertRequest) (ipmgmt.TXTRecordChange, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.txtRecords == nil {
+		f.txtRecords = make(map[string]string)
+	}
+	f.txtRecords[req.Name] = req.Content
+	return ipmgmt.TXTRecordChange{ZoneID: "z-1", RecordID: "txt-1", Name: req.Name, Content: req.Content, TTL: 120, Created: true}, nil
+}
+
+func (f *fakeMirrorDNSProvider) DeleteTXTRecord(_ context.Context, req ipmgmt.TXTDeleteRequest) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.txtRecords, req.Name)
+	return nil
+}
+
+type fakeMirrorProviderResolver struct {
+	byID map[int64]ipmgmt.DNSProvider
+}
+
+func (r *fakeMirrorProviderResolver) ResolveDNSProvider(_ context.Context, id int64) (ipmgmt.DNSProvider, error) {
+	p, ok := r.byID[id]
+	if !ok {
+		return nil, store.ErrNotFound
+	}
+	return p, nil
+}
+
+type fakeACMEIssuer struct {
+	mu       sync.Mutex
+	calls    int
+	lastReq  acme.IssueRequest
+	err      error
+	clockFn  func() time.Time
+	validFor time.Duration
+	t        *testing.T
+}
+
+func (f *fakeACMEIssuer) Issue(ctx context.Context, req acme.IssueRequest) (*acme.IssuedCert, error) {
+	f.mu.Lock()
+	f.calls++
+	f.lastReq = req
+	err := f.err
+	validFor := f.validFor
+	f.mu.Unlock()
+
+	if err != nil {
+		return nil, err
+	}
+	now := f.clockFn().UTC()
+	notAfter := now.Add(validFor)
+	certPEM, keyPEM, _, _ := generateSyncTestCertPEM(f.t, req.Domain, now.Add(-time.Hour), notAfter)
+
+	switch req.Mode {
+	case acme.ModeDNS01:
+		_, uerr := req.DNSProvider.UpsertTXTRecord(ctx, ipmgmt.TXTUpsertRequest{
+			Name:    "_acme-challenge." + req.Domain,
+			Content: "digest-mock",
+		})
+		if uerr != nil {
+			return nil, uerr
+		}
+		_ = req.DNSProvider.DeleteTXTRecord(ctx, ipmgmt.TXTDeleteRequest{
+			Name:    "_acme-challenge." + req.Domain,
+			Content: "digest-mock",
+		})
+	case acme.ModeTLSALPN01:
+		if ierr := req.InstallALPNChallenge(ctx, req.Domain, certPEM, keyPEM, 300); ierr != nil {
+			return nil, ierr
+		}
+		_ = req.ClearALPNChallenge(ctx, req.Domain)
+	}
+
+	sum := sha256.Sum256([]byte(certPEM))
+	return &acme.IssuedCert{
+		CertPEM:     certPEM,
+		KeyPEM:      keyPEM,
+		NotAfter:    notAfter,
+		Issuer:      "Mock Let's Encrypt CA",
+		Fingerprint: hex.EncodeToString(sum[:]),
+		AccountURL:  "https://acme.example.com/acct/1",
+	}, nil
+}
+
+func TestMirrorManager_ACMEDNS01ALPN01AutoDNSAndRenewalBackoff(t *testing.T) {
+	ctx := context.Background()
+	st, box := openAgentFirstTestStoreAndBox(t)
+	revNode := createMirrorTestNode(t, st, "rev-acme-1", store.NodeConnectionModeReverse)
+
+	cfProvRow := &store.Provider{Name: "cf-dns", Kind: ipmgmt.ProviderKindCloudflare, Category: "dns", ConfigEnc: "v1:cipher"}
+	require.NoError(t, st.CreateProvider(ctx, cfProvRow))
+	noTxtRow := &store.Provider{Name: "basic-dns", Kind: "custom-dns", Category: "dns", ConfigEnc: "v1:cipher"}
+	require.NoError(t, st.CreateProvider(ctx, noTxtRow))
+
+	cfDNS := &fakeMirrorDNSProvider{kind: ipmgmt.ProviderKindCloudflare, canTXT: true}
+	noTxtDNS := &fakeMirrorDNSProvider{kind: "custom-dns", canTXT: false}
+	resolver := &fakeMirrorProviderResolver{
+		byID: map[int64]ipmgmt.DNSProvider{
+			cfProvRow.ID: cfDNS,
+			noTxtRow.ID:  noTxtDNS,
+		},
+	}
+
+	nowMu := sync.Mutex{}
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	clock := func() time.Time {
+		nowMu.Lock()
+		defer nowMu.Unlock()
+		return now
+	}
+
+	fakeACME := &fakeACMEIssuer{t: t, clockFn: clock, validFor: 90 * 24 * time.Hour}
+	fakeCli := &fakeMirrorAgentClient{
+		fakeLifecycleAgentClient: &fakeLifecycleAgentClient{
+			fakeCoreAgentClient: &fakeCoreAgentClient{coreType: core.CoreTypeXray},
+			agentVersion:        "0.7.0",
+		},
+		mirrorSupported:       true,
+		canBindPrivilegedPort: true,
+	}
+	factory := &mirrorTestClientFactory{byNode: map[int64]AgentClient{revNode.ID: fakeCli}, offline: map[int64]bool{}}
+
+	var probeSrvAddr string
+	mgr, err := NewMirrorManager(MirrorManagerConfig{
+		Store:            st,
+		Box:              box,
+		Clients:          factory,
+		Providers:        resolver,
+		ACME:             fakeACME,
+		HasTunnelSession: func(int64) bool { return true },
+		Clock:            clock,
+		SystemRoots:      nil,
+		RenewBefore:      30 * 24 * time.Hour,
+		RenewBackoffMin:  5 * time.Minute,
+		RenewBackoffMax:  1 * time.Hour,
+		ProbeDialFn: func(dCtx context.Context, network, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(dCtx, network, probeSrvAddr)
+		},
+	})
+	require.NoError(t, err)
+	defer mgr.Close()
+
+	// Point probe dialer at a live healthy server presenting wildcard/mirror cert on demand?
+	// Reuse initial cert-agnostic check via SSRF disabled/pinned fallback: start health server with wildcard SAN or skip status active check here;
+	// verify provisioning/cert + agent sync directly!
+	_, _, healthPair, healthPool := generateSyncTestCertPEM(t, "dns01.example.com", now.Add(-time.Hour), now.Add(90*24*time.Hour))
+	probeSrvAddr = startFakeMirrorHealthServer(t, healthPair, func() int { return http.StatusOK })
+	mgr.systemRoots = healthPool
+
+	// Validation: acme_alpn01 on non-443 port rejected; acme_dns01 without TXT provider rejected.
+	_, err = mgr.CreateMirror(ctx, CreateMirrorInput{
+		NodeID:     revNode.ID,
+		Domain:     "badport.example.com",
+		ListenPort: 2096,
+		TLSMode:    store.MirrorTLSModeACMEALPN01,
+	})
+	require.ErrorIs(t, err, ErrMirrorInvalid)
+
+	_, err = mgr.CreateMirror(ctx, CreateMirrorInput{
+		NodeID:        revNode.ID,
+		Domain:        "notxt.example.com",
+		ListenPort:    2096,
+		TLSMode:       store.MirrorTLSModeACMEDNS01,
+		DNSProviderID: &noTxtRow.ID,
+	})
+	require.ErrorIs(t, err, ErrMirrorInvalid)
+
+	// 1. Create acme_dns01 mirror on non-443 port (:2096) with auto_dns=true & dns_proxied=true.
+	dnsMir, err := mgr.CreateMirror(ctx, CreateMirrorInput{
+		NodeID:        revNode.ID,
+		Domain:        "dns01.example.com",
+		ListenPort:    2096,
+		TLSMode:       store.MirrorTLSModeACMEDNS01,
+		ACMEProvider:  acme.ProviderLetsEncrypt,
+		ACMEEmail:     "ops@example.com",
+		DNSProviderID: &cfProvRow.ID,
+		AutoDNS:       true,
+		DNSProxied:    true,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, store.MirrorTLSModeACMEDNS01, dnsMir.TLSMode)
+	assert.Equal(t, ipmgmt.ProviderKindCloudflare, dnsMir.ACMEDNSProvider)
+	assert.True(t, dnsMir.AutoDNS)
+	assert.True(t, dnsMir.DNSProxied)
+	assert.Contains(t, dnsMir.CertPEM, "BEGIN CERTIFICATE")
+	assert.NotEmpty(t, dnsMir.KeyPEMEnc)
+	require.NotNil(t, dnsMir.ACMELastRenewAt)
+	assert.Empty(t, dnsMir.ACMELastError)
+
+	// Verify auto_dns created A record pointing to revNode.PublicIPv4 with proxied=true, and TXT was cleaned up.
+	cfDNS.mu.Lock()
+	recA, okA := cfDNS.records["A|dns01.example.com"]
+	assert.True(t, okA)
+	assert.Equal(t, revNode.PublicIPv4, recA.Content)
+	require.NotNil(t, recA.Proxied)
+	assert.True(t, *recA.Proxied)
+	assert.Empty(t, cfDNS.txtRecords)
+	cfDNS.mu.Unlock()
+
+	// 2. Create acme_alpn01 mirror on :443 without DNS provider.
+	alpnMir, err := mgr.CreateMirror(ctx, CreateMirrorInput{
+		NodeID:       revNode.ID,
+		Domain:       "alpn01.example.com",
+		ListenPort:   443,
+		TLSMode:      store.MirrorTLSModeACMEALPN01,
+		ACMEProvider: acme.ProviderLetsEncryptStaging,
+		ACMEEmail:    "ops@example.com",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, store.MirrorTLSModeACMEALPN01, alpnMir.TLSMode)
+	assert.Contains(t, alpnMir.CertPEM, "BEGIN CERTIFICATE")
+
+	fakeCli.syncMu.Lock()
+	require.Len(t, fakeCli.challengeCalls, 2)
+	assert.Equal(t, proto.ACMEChallengeActionSet, fakeCli.challengeCalls[0].Action)
+	assert.Equal(t, "alpn01.example.com", fakeCli.challengeCalls[0].Domain)
+	assert.Equal(t, proto.ACMEChallengeActionClear, fakeCli.challengeCalls[1].Action)
+	fakeCli.syncMu.Unlock()
+
+	// 3. Manual RenewMirror re-issues cert and increments ACME call count.
+	callsBefore := fakeACME.calls
+	renewed, err := mgr.RenewMirror(ctx, dnsMir.ID)
+	require.NoError(t, err)
+	assert.Greater(t, fakeACME.calls, callsBefore)
+	assert.Empty(t, renewed.ACMELastError)
+
+	// 4. Scheduled 30-day renewal + exponential backoff on transient error.
+	// Advance clock by 65 days (90 - 65 = 25 days left <= 30d window).
+	nowMu.Lock()
+	now = now.Add(65 * 24 * time.Hour)
+	nowMu.Unlock()
+
+	fakeACME.mu.Lock()
+	fakeACME.err = errors.New("rate limit 429 temporary error")
+	fakeACME.mu.Unlock()
+
+	mgr.runRenewalPass(ctx)
+	failedMir, err := mgr.GetMirror(ctx, dnsMir.ID)
+	require.NoError(t, err)
+	assert.Contains(t, failedMir.ACMELastError, "rate limit 429")
+	assert.Contains(t, failedMir.CertPEM, "BEGIN CERTIFICATE", "existing valid cert must be preserved on transient renewal error")
+
+	// Immediate second pass within backoff window must skip.
+	fakeACME.mu.Lock()
+	fakeACME.err = nil
+	callsDuringBackoff := fakeACME.calls
+	fakeACME.mu.Unlock()
+	mgr.runRenewalPass(ctx)
+	assert.Equal(t, callsDuringBackoff, fakeACME.calls, "mirror inside backoff window should be skipped")
+
+	// Advance past 5m backoff and run renewal pass -> recovers cleanly.
+	nowMu.Lock()
+	now = now.Add(6 * time.Minute)
+	nowMu.Unlock()
+	mgr.runRenewalPass(ctx)
+	assert.Greater(t, fakeACME.calls, callsDuringBackoff)
+	recovered, err := mgr.GetMirror(ctx, dnsMir.ID)
+	require.NoError(t, err)
+	assert.Empty(t, recovered.ACMELastError)
+
+	// 5. DeleteMirror with cleanupDNS=true deletes auto_dns A record.
+	require.NoError(t, mgr.DeleteMirror(ctx, dnsMir.ID, true))
+	cfDNS.mu.Lock()
+	_, stillExists := cfDNS.records["A|dns01.example.com"]
+	assert.False(t, stillExists, "auto_dns A record must be removed when cleanupDNS=true")
+	cfDNS.mu.Unlock()
+
+	// Delete alpn01 without cleanupDNS leaves any unrelated DNS untouched.
+	require.NoError(t, mgr.DeleteMirror(ctx, alpnMir.ID, false))
+}

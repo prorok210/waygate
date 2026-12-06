@@ -3757,6 +3757,13 @@ paths:
           csrfHeader: []
       parameters:
         - $ref: "#/components/parameters/MirrorId"
+        - name: cleanup_dns
+          in: query
+          required: false
+          description: When true and auto_dns is enabled, deletes bound DNS A/AAAA records before deleting the mirror.
+          schema:
+            type: boolean
+            default: false
       responses:
         "200":
           description: Managed mirror deleted.
@@ -3792,6 +3799,38 @@ paths:
       responses:
         "200":
           description: Updated mirror status after active healthcheck.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MirrorDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/mirrors/{id}/renew:
+    post:
+      tags: [Mirrors]
+      operationId: renewMirror
+      summary: Issue or renew an ACME TLS certificate for a managed mirror
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/MirrorId"
+      responses:
+        "200":
+          description: Updated mirror status after ACME certificate issuance or renewal.
           content:
             application/json:
               schema:
@@ -4153,6 +4192,8 @@ components:
         - transit_degraded
         - ip_unhealthy
         - cert_expiry_days
+        - mirror_down
+        - mirror_cert_expiry_days
 
     AlertOperator:
       type: string
@@ -7111,6 +7152,9 @@ components:
         can_manage_dns:
           type: boolean
           example: false
+        can_manage_txt:
+          type: boolean
+          example: false
         requires_manual_ip:
           type: boolean
           example: false
@@ -8428,7 +8472,11 @@ components:
 
     MirrorTLSMode:
       type: string
-      enum: [custom_pem, acme_http01, acme_dns01]
+      enum: [custom_pem, acme_http01, acme_dns01, acme_alpn01]
+
+    MirrorACMEProvider:
+      type: string
+      enum: [letsencrypt, letsencrypt_staging]
 
     MirrorStatus:
       type: string
@@ -8447,6 +8495,8 @@ components:
         - listen_port
         - tls_mode
         - has_cert
+        - auto_dns
+        - dns_proxied
         - enabled
         - status
         - last_latency_ms
@@ -8497,6 +8547,32 @@ components:
         has_cert:
           type: boolean
           example: true
+        acme_provider:
+          type: string
+          example: letsencrypt
+        acme_email:
+          type: string
+          example: ops@example.com
+        acme_dns_provider:
+          type: string
+          example: cloudflare
+        acme_last_renew_at:
+          type: string
+          format: date-time
+          example: "2026-12-06T00:00:00Z"
+        acme_last_error:
+          type: string
+          example: ""
+        dns_provider_id:
+          type: integer
+          format: int64
+          example: 1
+        auto_dns:
+          type: boolean
+          example: true
+        dns_proxied:
+          type: boolean
+          example: false
         enabled:
           type: boolean
           example: true
@@ -8558,6 +8634,12 @@ components:
           type: string
         key_pem:
           type: string
+        dns_provider_id:
+          type: integer
+          format: int64
+          minimum: 1
+        auto_dns:
+          type: boolean
 
     MirrorPreflightResult:
       type: object
@@ -8597,7 +8679,7 @@ components:
     CreateMirrorRequest:
       type: object
       additionalProperties: false
-      required: [node_id, domain, cert_pem, key_pem]
+      required: [node_id, domain]
       properties:
         node_id:
           type: integer
@@ -8617,6 +8699,18 @@ components:
           type: string
         key_pem:
           type: string
+        acme_provider:
+          $ref: "#/components/schemas/MirrorACMEProvider"
+        acme_email:
+          type: string
+        dns_provider_id:
+          type: integer
+          format: int64
+          minimum: 1
+        auto_dns:
+          type: boolean
+        dns_proxied:
+          type: boolean
         enabled:
           type: boolean
 
@@ -8642,5 +8736,19 @@ components:
           type: string
         key_pem:
           type: string
+        acme_provider:
+          $ref: "#/components/schemas/MirrorACMEProvider"
+        acme_email:
+          type: string
+        dns_provider_id:
+          type: integer
+          format: int64
+          minimum: 1
+        clear_dns_provider:
+          type: boolean
+        auto_dns:
+          type: boolean
+        dns_proxied:
+          type: boolean
         enabled:
           type: boolean

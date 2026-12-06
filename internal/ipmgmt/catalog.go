@@ -291,6 +291,7 @@ func cloudflareDescriptor() ProviderDescriptor {
 		Capabilities: Capabilities{
 			CanAllocateIP:    false,
 			CanManageDNS:     true,
+			CanManageTXT:     true,
 			RequiresManualIP: false,
 			CanRotateIP:      false,
 			CanRebootServer:  false,

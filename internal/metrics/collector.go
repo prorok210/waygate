@@ -46,6 +46,9 @@ type CollectorConfig struct {
 	// OnCycleComplete is an optional hook invoked at the end of each non-canceled
 	// CollectOnce cycle with the cycle timestamp, node snapshots, and alert transitions.
 	OnCycleComplete func(ctx context.Context, ts int64, snapshots []NodeSnapshot, alertTransitions []AlertEvent)
+	// SnapshotEnricher optionally amends each collected NodeSnapshot (including
+	// unreachable snapshots) with control-plane health signals such as managed mirrors.
+	SnapshotEnricher func(ctx context.Context, snap *NodeSnapshot)
 }
 
 // Collector periodically fetches node snapshots, persists samples, forwards traffic
@@ -249,7 +252,11 @@ func (c *Collector) fetchOneNode(ctx context.Context, sem chan struct{}, target 
 
 	snap, fetchErr := c.fetcher.FetchSnapshot(nodeCtx, target)
 	if fetchErr != nil {
-		return unreachableSnapshot(target, nowUnix, fetchErr), fmt.Errorf("fetch node %s (%d): %w", target.Name, target.ID, fetchErr)
+		snap = unreachableSnapshot(target, nowUnix, fetchErr)
+		if c.cfg.SnapshotEnricher != nil {
+			c.cfg.SnapshotEnricher(nodeCtx, &snap)
+		}
+		return snap, fmt.Errorf("fetch node %s (%d): %w", target.Name, target.ID, fetchErr)
 	}
 	if snap.NodeID == 0 {
 		snap.NodeID = target.ID
@@ -259,6 +266,9 @@ func (c *Collector) fetchOneNode(ctx context.Context, sem chan struct{}, target 
 	}
 	if snap.Timestamp <= 0 {
 		snap.Timestamp = nowUnix
+	}
+	if c.cfg.SnapshotEnricher != nil {
+		c.cfg.SnapshotEnricher(nodeCtx, &snap)
 	}
 	return snap, nil
 }

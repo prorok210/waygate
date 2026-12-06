@@ -44,13 +44,15 @@ func (s *Server) routeMirrorPreflight(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := s.mirrors.PreflightMirror(r.Context(), clustersync.MirrorPreflightInput{
-		NodeID:     req.NodeID,
-		Domain:     req.Domain,
-		ListenMode: req.ListenMode,
-		ListenPort: req.ListenPort,
-		TLSMode:    req.TLSMode,
-		CertPEM:    req.CertPEM,
-		KeyPEM:     req.KeyPEM,
+		NodeID:        req.NodeID,
+		Domain:        req.Domain,
+		ListenMode:    req.ListenMode,
+		ListenPort:    req.ListenPort,
+		TLSMode:       req.TLSMode,
+		CertPEM:       req.CertPEM,
+		KeyPEM:        req.KeyPEM,
+		DNSProviderID: req.DNSProviderID,
+		AutoDNS:       req.AutoDNS,
 	})
 	if err != nil {
 		s.writeMirrorError(w, err)
@@ -109,6 +111,40 @@ func (s *Server) routeMirrorCheck(w http.ResponseWriter, r *http.Request) {
 	_ = s.auth.Audit().Record(postCtx, ac.Admin.Username, "mirror.check", "mirror", strconv.FormatInt(updated.ID, 10), map[string]any{
 		"status":          updated.Status,
 		"last_latency_ms": updated.LastLatencyMs,
+	})
+	writeJSON(w, http.StatusOK, mirrorToDTO(*updated))
+}
+
+func (s *Server) routeMirrorRenew(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeMethodNotAllowed(w, http.MethodPost)
+		return
+	}
+	if s.mirrors == nil {
+		writeServiceUnavailable(w, "mirror service is not configured")
+		return
+	}
+	id, err := parsePositiveID(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid mirror id")
+		return
+	}
+	updated, err := s.mirrors.RenewMirror(r.Context(), id)
+	if err != nil {
+		s.writeMirrorError(w, err)
+		return
+	}
+	postCtx, cancelPost := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
+	defer cancelPost()
+	_ = s.auth.Audit().Record(postCtx, ac.Admin.Username, "mirror.renew", "mirror", strconv.FormatInt(updated.ID, 10), map[string]any{
+		"node_id":  updated.NodeID,
+		"domain":   updated.Domain,
+		"tls_mode": updated.TLSMode,
+		"status":   updated.Status,
 	})
 	writeJSON(w, http.StatusOK, mirrorToDTO(*updated))
 }
@@ -175,14 +211,19 @@ func (s *Server) handleCreateMirror(w http.ResponseWriter, r *http.Request, ac *
 		return
 	}
 	created, err := s.mirrors.CreateMirror(r.Context(), clustersync.CreateMirrorInput{
-		NodeID:     req.NodeID,
-		Domain:     req.Domain,
-		ListenMode: req.ListenMode,
-		ListenPort: req.ListenPort,
-		TLSMode:    req.TLSMode,
-		CertPEM:    req.CertPEM,
-		KeyPEM:     req.KeyPEM,
-		Enabled:    req.Enabled,
+		NodeID:        req.NodeID,
+		Domain:        req.Domain,
+		ListenMode:    req.ListenMode,
+		ListenPort:    req.ListenPort,
+		TLSMode:       req.TLSMode,
+		CertPEM:       req.CertPEM,
+		KeyPEM:        req.KeyPEM,
+		ACMEProvider:  req.ACMEProvider,
+		ACMEEmail:     req.ACMEEmail,
+		DNSProviderID: req.DNSProviderID,
+		AutoDNS:       req.AutoDNS,
+		DNSProxied:    req.DNSProxied,
+		Enabled:       req.Enabled,
 	})
 	if err != nil {
 		s.writeMirrorError(w, err)
@@ -191,12 +232,15 @@ func (s *Server) handleCreateMirror(w http.ResponseWriter, r *http.Request, ac *
 	postCtx, cancelPost := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
 	defer cancelPost()
 	_ = s.auth.Audit().Record(postCtx, ac.Admin.Username, "mirror.create", "mirror", strconv.FormatInt(created.ID, 10), map[string]any{
-		"node_id":     created.NodeID,
-		"domain":      created.Domain,
-		"listen_mode": created.ListenMode,
-		"listen_port": created.ListenPort,
-		"tls_mode":    created.TLSMode,
-		"enabled":     created.Enabled,
+		"node_id":         created.NodeID,
+		"domain":          created.Domain,
+		"listen_mode":     created.ListenMode,
+		"listen_port":     created.ListenPort,
+		"tls_mode":        created.TLSMode,
+		"dns_provider_id": created.DNSProviderID,
+		"auto_dns":        created.AutoDNS,
+		"dns_proxied":     created.DNSProxied,
+		"enabled":         created.Enabled,
 	})
 	writeJSON(w, http.StatusCreated, mirrorToDTO(*created))
 }
@@ -215,14 +259,20 @@ func (s *Server) handlePatchMirror(w http.ResponseWriter, r *http.Request, ac *a
 		(req.KeyPEM != nil && strings.TrimSpace(*req.KeyPEM) != "")
 
 	updated, err := s.mirrors.UpdateMirror(r.Context(), id, clustersync.UpdateMirrorInput{
-		NodeID:     req.NodeID,
-		Domain:     req.Domain,
-		ListenMode: req.ListenMode,
-		ListenPort: req.ListenPort,
-		TLSMode:    req.TLSMode,
-		CertPEM:    req.CertPEM,
-		KeyPEM:     req.KeyPEM,
-		Enabled:    req.Enabled,
+		NodeID:           req.NodeID,
+		Domain:           req.Domain,
+		ListenMode:       req.ListenMode,
+		ListenPort:       req.ListenPort,
+		TLSMode:          req.TLSMode,
+		CertPEM:          req.CertPEM,
+		KeyPEM:           req.KeyPEM,
+		ACMEProvider:     req.ACMEProvider,
+		ACMEEmail:        req.ACMEEmail,
+		DNSProviderID:    req.DNSProviderID,
+		ClearDNSProvider: req.ClearDNSProvider,
+		AutoDNS:          req.AutoDNS,
+		DNSProxied:       req.DNSProxied,
+		Enabled:          req.Enabled,
 	})
 	if err != nil {
 		s.writeMirrorError(w, err)
@@ -231,13 +281,16 @@ func (s *Server) handlePatchMirror(w http.ResponseWriter, r *http.Request, ac *a
 	postCtx, cancelPost := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
 	defer cancelPost()
 	_ = s.auth.Audit().Record(postCtx, ac.Admin.Username, "mirror.update", "mirror", strconv.FormatInt(updated.ID, 10), map[string]any{
-		"node_id":       updated.NodeID,
-		"domain":        updated.Domain,
-		"listen_mode":   updated.ListenMode,
-		"listen_port":   updated.ListenPort,
-		"tls_mode":      updated.TLSMode,
-		"enabled":       updated.Enabled,
-		"cert_replaced": certReplaced,
+		"node_id":         updated.NodeID,
+		"domain":          updated.Domain,
+		"listen_mode":     updated.ListenMode,
+		"listen_port":     updated.ListenPort,
+		"tls_mode":        updated.TLSMode,
+		"dns_provider_id": updated.DNSProviderID,
+		"auto_dns":        updated.AutoDNS,
+		"dns_proxied":     updated.DNSProxied,
+		"enabled":         updated.Enabled,
+		"cert_replaced":   certReplaced,
 	})
 	writeJSON(w, http.StatusOK, mirrorToDTO(*updated))
 }
@@ -247,12 +300,21 @@ func (s *Server) handleDeleteMirror(w http.ResponseWriter, r *http.Request, ac *
 		writeServiceUnavailable(w, "mirror service is not configured")
 		return
 	}
+	var cleanupDNS bool
+	if rawCleanup := strings.TrimSpace(r.URL.Query().Get("cleanup_dns")); rawCleanup != "" {
+		parsed, perr := strconv.ParseBool(rawCleanup)
+		if perr != nil {
+			writeError(w, http.StatusBadRequest, "bad_request", "cleanup_dns must be a boolean")
+			return
+		}
+		cleanupDNS = parsed
+	}
 	existing, err := s.mirrors.GetMirror(r.Context(), id)
 	if err != nil {
 		s.writeMirrorError(w, err)
 		return
 	}
-	if err := s.mirrors.DeleteMirror(r.Context(), id); err != nil {
+	if err := s.mirrors.DeleteMirror(r.Context(), id, cleanupDNS); err != nil {
 		s.writeMirrorError(w, err)
 		return
 	}
@@ -262,6 +324,7 @@ func (s *Server) handleDeleteMirror(w http.ResponseWriter, r *http.Request, ac *
 		"node_id":     existing.NodeID,
 		"domain":      existing.Domain,
 		"listen_port": existing.ListenPort,
+		"cleanup_dns": cleanupDNS,
 	})
 	writeJSON(w, http.StatusOK, OKResponse{OK: true})
 }
