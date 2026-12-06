@@ -71,7 +71,7 @@
             "name": "descriptor",
             "required": false,
             "type": {
-              "name": "{ capabilities: { can_allocate_ip: boolean; can_manage_dns: boolean; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }"
+              "name": "{ capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }"
             },
             "description": "",
             "defaultValue": null,
@@ -173,11 +173,11 @@
           "type": {
             "required": false,
             "name": "other",
-            "value": "{ capabilities: { can_allocate_ip: boolean; can_manage_dns: boolean; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }"
+            "value": "{ capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }"
           },
           "table": {
             "type": {
-              "summary": "{ capabilities: { can_allocate_ip: boolean; can_manage_dns: boolean; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }"
+              "summary": "{ capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }"
             }
           }
         },

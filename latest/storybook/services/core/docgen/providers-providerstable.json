@@ -58,7 +58,7 @@
             "name": "descriptorByKind",
             "required": true,
             "type": {
-              "name": "ReadonlyMap<string, { capabilities: { can_allocate_ip: boolean; can_manage_dns: boolean; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }>"
+              "name": "ReadonlyMap<string, { capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }>"
             },
             "description": "",
             "defaultValue": null,
@@ -396,11 +396,11 @@
           "type": {
             "required": true,
             "name": "other",
-            "value": "ReadonlyMap<string, { capabilities: { can_allocate_ip: boolean; can_manage_dns: boolean; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }>"
+            "value": "ReadonlyMap<string, { capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }>"
           },
           "table": {
             "type": {
-              "summary": "ReadonlyMap<string, { capabilities: { can_allocate_ip: boolean; can_manage_dns: boolean; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }>"
+              "summary": "ReadonlyMap<string, { capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }>"
             }
           }
         },
