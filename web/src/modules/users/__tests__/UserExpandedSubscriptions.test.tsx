@@ -78,4 +78,63 @@ describe('UserExpandedSubscriptions', () => {
     await user.click(screen.getByRole('button', { name: 'Add Subscription' }));
     expect(onAddSubscription).toHaveBeenCalledWith(sampleUser);
   });
+
+  it('renders multiple subscriptions inside a shared responsive subgrid layout', () => {
+    const subA = {
+      id: 11,
+      user_id: sampleUser.id,
+      username: sampleUser.username,
+      user_display_name: sampleUser.display_name,
+      user_status: sampleUser.status,
+      name: 'mac',
+      note: '',
+      status: 'active' as const,
+      vless_uuid: '11111111-2222-4333-8444-555555555511',
+      xray_email: 'alice.ops/mac',
+      sub_token: 'tok-mac',
+      sub_url: 'https://sub.example.com/sub/tok-mac',
+      chain_ids: [1, 2, 3],
+      chains: [
+        { chain_id: 1, chain_name: 'relay-tcp-exit', chain_label: 'Relay TCP', client_uuid: 'u-1' },
+        { chain_id: 2, chain_name: 'relay-xhttp-exit', chain_label: 'Relay XHTTP', client_uuid: 'u-2' },
+        { chain_id: 3, chain_name: 'backup-exit', chain_label: 'Backup', client_uuid: 'u-3' },
+      ],
+      connected_ip: null,
+      traffic_limit_bytes: 0,
+      traffic_used_bytes: 64 * 1024 ** 3,
+      traffic_reset_strategy: 'none' as const,
+      last_reset_at: null,
+      expire_at: null,
+      created_at: '2026-10-01T00:00:00Z',
+      updated_at: '2026-11-10T00:00:00Z',
+    };
+    const subB = {
+      ...subA,
+      id: 12,
+      name: 'win',
+      xray_email: 'alice.ops/win',
+      sub_token: 'tok-win',
+      sub_url: 'https://sub.example.com/sub/tok-win',
+      chain_ids: [1, 2],
+      chains: subA.chains.slice(0, 2),
+      traffic_used_bytes: 2 * 1024 ** 3,
+    };
+
+    renderWithProviders(
+      <UserExpandedSubscriptions
+        user={sampleUser}
+        subscriptions={[subA, subB]}
+        onAddSubscription={vi.fn()}
+        onOpenDelivery={vi.fn()}
+        onEditSubscription={vi.fn()}
+      />,
+    );
+
+    const list = screen.getByTestId('user-expanded-subscriptions').querySelector('ul');
+    expect(list).toHaveClass('grid');
+    expect(screen.getByTestId('user-expanded-sub-11')).toHaveClass('lg:grid-cols-subgrid');
+    expect(screen.getByTestId('user-expanded-sub-12')).toHaveClass('lg:grid-cols-subgrid');
+    expect(screen.getAllByTestId('user-expanded-sub-quota')).toHaveLength(2);
+    expect(screen.getAllByTestId('user-expanded-sub-chains')).toHaveLength(2);
+  });
 });
