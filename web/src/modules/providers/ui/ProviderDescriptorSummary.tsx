@@ -31,6 +31,9 @@ export function ProviderDescriptorSummary({ descriptor, subtitle }: ProviderDesc
         {descriptor.capabilities.can_reboot_server ? (
           <StatusBadge tone="violet" label={t('providers.capRebootVm')} size="sm" />
         ) : null}
+        {descriptor.capabilities.can_discover_servers ? (
+          <StatusBadge tone="teal" label={t('providers.capDiscoverServers')} size="sm" />
+        ) : null}
         {descriptor.capabilities.can_manage_dns ? (
           <StatusBadge tone="ok" label={t('providers.capManageDns')} size="sm" />
         ) : null}

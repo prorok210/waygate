@@ -62,6 +62,7 @@ export const providersRu = {
   capAllocateIp: 'Выделение IP',
   capRotateIp: 'Ротация IP',
   capRebootVm: 'Перезагрузка VM',
+  capDiscoverServers: 'Поиск серверов',
   capManageDns: 'Управление DNS',
   capManageTxt: 'DNS TXT (ACME)',
   capManualIp: 'Ручной ввод IP',

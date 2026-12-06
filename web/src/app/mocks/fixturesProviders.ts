@@ -1,4 +1,4 @@
-import type { ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
+import type { CloudServerDTO, ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
 
 export const MOCK_PROVIDER_CATALOG: ProviderDescriptorDTO[] = [
   {
@@ -12,6 +12,7 @@ export const MOCK_PROVIDER_CATALOG: ProviderDescriptorDTO[] = [
       can_manage_dns: false,
       can_reboot_server: true,
       can_rotate_ip: true,
+      can_discover_servers: true,
       requires_manual_ip: false,
       rotation_flow: ['poweroff', 'unassign_primary_ip', 'create_primary_ip', 'assign_primary_ip', 'poweron'],
     },
@@ -70,6 +71,24 @@ export const MOCK_PROVIDER_CATALOG: ProviderDescriptorDTO[] = [
         advanced: true,
         placeholder: 'fsn1',
       },
+      {
+        key: 'primary_ip_id_ipv4',
+        label: 'Primary IPv4 ID',
+        type: 'text',
+        required: false,
+        secret: false,
+        advanced: true,
+        placeholder: '789',
+      },
+      {
+        key: 'primary_ip_id_ipv6',
+        label: 'Primary IPv6 ID',
+        type: 'text',
+        required: false,
+        secret: false,
+        advanced: true,
+        placeholder: '790',
+      },
     ],
   },
   {
@@ -83,6 +102,7 @@ export const MOCK_PROVIDER_CATALOG: ProviderDescriptorDTO[] = [
       can_manage_dns: false,
       can_reboot_server: false,
       can_rotate_ip: false,
+      can_discover_servers: false,
       requires_manual_ip: false,
     },
     fields: [
@@ -145,6 +165,7 @@ export const MOCK_PROVIDER_CATALOG: ProviderDescriptorDTO[] = [
       can_manage_txt: true,
       can_reboot_server: false,
       can_rotate_ip: false,
+      can_discover_servers: false,
       requires_manual_ip: false,
     },
     fields: [
@@ -236,3 +257,44 @@ export const MOCK_PROVIDERS: ProviderDTO[] = [
     updated_at: '2026-12-01T12:05:00Z',
   },
 ];
+
+export const MOCK_CLOUD_SERVERS: Record<number, CloudServerDTO[]> = {
+  1: [
+    {
+      id: '100201',
+      name: 'core-de-02-vm',
+      status: 'running',
+      datacenter: 'fsn1-dc14',
+      location: 'fsn1',
+      server_type: 'cpx21',
+      public_ipv4: '192.0.2.10',
+      public_ipv6: '2001:db8::10',
+      primary_ipv4_id: '9001',
+      primary_ipv6_id: '9002',
+    },
+    {
+      id: '100101',
+      name: 'edge-eu-01-vm',
+      status: 'running',
+      datacenter: 'hel1-dc2',
+      location: 'hel1',
+      server_type: 'cpx11',
+      public_ipv4: '198.51.100.42',
+      public_ipv6: '2001:db8::42',
+      primary_ipv4_id: '9003',
+      primary_ipv6_id: '9004',
+    },
+    {
+      id: '100301',
+      name: 'relay-nl-03-vm',
+      status: 'off',
+      datacenter: 'nbg1-dc3',
+      location: 'nbg1',
+      server_type: 'cx22',
+      public_ipv4: '203.0.113.77',
+      public_ipv6: '2001:db8:3::77',
+      primary_ipv4_id: '9005',
+      primary_ipv6_id: '9006',
+    },
+  ],
+};

@@ -3,8 +3,10 @@ package ipmgmt
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -745,6 +747,207 @@ func TestHetznerProvider_RotatePrimaryIP_RejectsFloatingIPType(t *testing.T) {
 	require.Error(t, err)
 	require.ErrorIs(t, err, ErrUnsupported)
 	require.ErrorIs(t, err, ErrInvalidConfig)
+}
+
+func TestHetznerProvider_ServerDiscovery(t *testing.T) {
+	t.Parallel()
+
+	const testToken = "hetzner-discovery-secret-token"
+
+	t.Run("paginated list, single get, /64 IPv6 normalization, and 200 cap", func(t *testing.T) {
+		t.Parallel()
+
+		var (
+			mu          sync.Mutex
+			requested   []string
+			exceedLimit atomic.Bool
+		)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if got := r.Header.Get("Authorization"); got != "Bearer "+testToken {
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(`{"error":{"code":"unauthorized","message":"bad token ` + testToken + `"}}`))
+				return
+			}
+			mu.Lock()
+			requested = append(requested, r.Method+" "+r.URL.RequestURI())
+			mu.Unlock()
+
+			switch {
+			case r.Method == http.MethodGet && r.URL.Path == "/servers" && !exceedLimit.Load():
+				page := r.URL.Query().Get("page")
+				switch page {
+				case "1":
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = w.Write([]byte(`{
+						"servers": [
+							{
+								"id": 101,
+								"name": "eu-edge-1",
+								"status": "running",
+								"datacenter": {"name": "fsn1-dc14", "location": {"name": "fsn1"}},
+								"server_type": {"name": "cpx11"},
+								"public_net": {
+									"ipv4": {"id": 501, "ip": "198.51.100.10"},
+									"ipv6": {"id": 502, "ip": "2001:db8:1::/64"}
+								}
+							}
+						],
+						"meta": {"pagination": {"page": 1, "per_page": 50, "next_page": 2}}
+					}`))
+				case "2":
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = w.Write([]byte(`{
+						"servers": [
+							{
+								"id": 102,
+								"name": "us-v6-only",
+								"status": "off",
+								"datacenter": {"name": "ash-dc1", "location": {"name": "ash"}},
+								"server_type": {"name": "cx22"},
+								"public_net": {
+									"ipv4": null,
+									"ipv6": {"id": 602, "ip": "2001:db8:2::/64"}
+								}
+							}
+						],
+						"meta": {"pagination": {"page": 2, "per_page": 50, "next_page": null}}
+					}`))
+				default:
+					t.Fatalf("unexpected page query %q", page)
+				}
+			case r.Method == http.MethodGet && r.URL.Path == "/servers" && exceedLimit.Load():
+				page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+				items := make([]string, 0, 50)
+				for i := 0; i < 50; i++ {
+					id := (page-1)*50 + i + 1
+					items = append(items, fmt.Sprintf(
+						`{"id":%d,"name":"bulk-%d","status":"running","public_net":{"ipv4":{"id":%d,"ip":"198.51.100.%d"}}}`,
+						id, id, 1000+id, (i%200)+1,
+					))
+				}
+				nextPage := "null"
+				if page < 6 {
+					nextPage = strconv.Itoa(page + 1)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = fmt.Fprintf(w, `{"servers":[%s],"meta":{"pagination":{"page":%d,"per_page":50,"next_page":%s}}}`, strings.Join(items, ","), page, nextPage)
+			case r.Method == http.MethodGet && r.URL.Path == "/servers/101":
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{
+					"server": {
+						"id": 101,
+						"name": "eu-edge-1",
+						"status": "running",
+						"datacenter": {"name": "fsn1-dc14", "location": {"name": "fsn1"}},
+						"server_type": {"name": "cpx11"},
+						"public_net": {
+							"ipv4": {"id": 501, "ip": "198.51.100.10"},
+							"ipv6": {"id": 502, "ip": "2001:db8:1::/64"}
+						}
+					}
+				}`))
+			case r.Method == http.MethodGet && r.URL.Path == "/servers/404":
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"error":{"code":"not_found","message":"missing with ` + testToken + `"}}`))
+			case r.Method == http.MethodGet && r.URL.Path == "/servers/302":
+				w.Header().Set("Location", "https://example.com/evil")
+				w.WriteHeader(http.StatusFound)
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		defer srv.Close()
+
+		prov, err := NewProvider(ProviderKindHetzner, map[string]string{
+			"api_token": testToken,
+			"ip_type":   HetznerIPTypeFloating,
+		}, WithBaseURL(srv.URL))
+		require.NoError(t, err)
+		assert.True(t, prov.Capabilities().CanDiscoverServers)
+
+		discoverer, ok := prov.(ServerDiscoverer)
+		require.True(t, ok)
+
+		servers, err := discoverer.ListServers(context.Background())
+		require.NoError(t, err)
+		require.Len(t, servers, 2)
+		assert.Equal(t, CloudServer{
+			ID:            "101",
+			Name:          "eu-edge-1",
+			Status:        "running",
+			Datacenter:    "fsn1-dc14",
+			Location:      "fsn1",
+			ServerType:    "cpx11",
+			PublicIPv4:    "198.51.100.10",
+			PublicIPv6:    "2001:db8:1::1",
+			PrimaryIPv4ID: "501",
+			PrimaryIPv6ID: "502",
+		}, servers[0])
+		assert.Equal(t, "us-v6-only", servers[1].Name)
+		assert.Equal(t, "off", servers[1].Status)
+		assert.Empty(t, servers[1].PublicIPv4)
+		assert.Equal(t, "2001:db8:2::1", servers[1].PublicIPv6)
+
+		single, err := discoverer.GetServer(context.Background(), " 101 ")
+		require.NoError(t, err)
+		assert.Equal(t, servers[0], *single)
+
+		_, err = discoverer.GetServer(context.Background(), "not-a-number")
+		require.ErrorIs(t, err, ErrInvalidConfig)
+
+		_, err = discoverer.GetServer(context.Background(), "404")
+		require.ErrorIs(t, err, ErrNotFound)
+		assert.NotContains(t, err.Error(), testToken)
+		assert.Contains(t, err.Error(), "[REDACTED]")
+
+		_, err = discoverer.GetServer(context.Background(), "302")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "redirect")
+
+		// Cap at 200 servers across pages.
+		exceedLimit.Store(true)
+		capped, err := discoverer.ListServers(context.Background())
+		require.NoError(t, err)
+		assert.Len(t, capped, 200)
+		mu.Lock()
+		assert.Contains(t, requested, "GET /servers?per_page=50&page=1")
+		assert.Contains(t, requested, "GET /servers?per_page=50&page=2")
+		mu.Unlock()
+	})
+
+	t.Run("fails closed on private or malicious public IPs and scrubs token", func(t *testing.T) {
+		t.Parallel()
+
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/servers":
+				_, _ = w.Write([]byte(`{
+					"servers": [
+						{"id": 1, "name": "evil", "status": "running", "public_net": {"ipv4": {"id": 1, "ip": "10.250.0.5"}}}
+					]
+				}`))
+			case "/servers/77":
+				_, _ = w.Write([]byte(`{
+					"server": {"id": 77, "name": "evil-v6", "status": "running", "public_net": {"ipv6": {"id": 2, "ip": "127.0.0.1"}}}
+				}`))
+			}
+		}))
+		defer srv.Close()
+
+		prov, err := NewProvider(ProviderKindHetzner, map[string]string{"api_token": testToken}, WithBaseURL(srv.URL))
+		require.NoError(t, err)
+		discoverer, ok := prov.(ServerDiscoverer)
+		require.True(t, ok)
+
+		_, err = discoverer.ListServers(context.Background())
+		require.ErrorIs(t, err, ErrInvalidIP)
+		assert.NotContains(t, err.Error(), testToken)
+
+		_, err = discoverer.GetServer(context.Background(), "77")
+		require.ErrorIs(t, err, ErrInvalidIP)
+		assert.NotContains(t, err.Error(), testToken)
+	})
 }
 
 func TestHetznerProvider_TestConnection(t *testing.T) {

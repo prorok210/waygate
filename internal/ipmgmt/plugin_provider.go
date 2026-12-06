@@ -207,7 +207,7 @@ type pluginProviderBase struct {
 }
 
 // PluginVMProvider wraps an external "vm" plugin executable and implements IPProvider,
-// PrimaryIPRotator, and ServerRebooter.
+// PrimaryIPRotator, ServerRebooter, and ServerDiscoverer.
 type PluginVMProvider struct {
 	pluginProviderBase
 }
@@ -221,6 +221,7 @@ var (
 	_ IPProvider       = (*PluginVMProvider)(nil)
 	_ PrimaryIPRotator = (*PluginVMProvider)(nil)
 	_ ServerRebooter   = (*PluginVMProvider)(nil)
+	_ ServerDiscoverer = (*PluginVMProvider)(nil)
 	_ ConnectionTester = (*PluginVMProvider)(nil)
 	_ DNSProvider      = (*PluginDNSProvider)(nil)
 	_ ConnectionTester = (*PluginDNSProvider)(nil)
@@ -566,6 +567,67 @@ func (p *PluginVMProvider) validatePluginRotateResult(res RotatePrimaryIPResult,
 		}
 	}
 	return res, nil
+}
+
+const maxPluginDiscoveryServers = 500
+
+// ListServers lists cloud VMs via the external VM plugin when supported.
+func (p *PluginVMProvider) ListServers(ctx context.Context) ([]CloudServer, error) {
+	if !p.Capabilities().CanDiscoverServers {
+		return nil, fmt.Errorf("%w: %w: plugin %q does not support server discovery", ErrUnsupported, ErrInvalidConfig, p.Kind())
+	}
+	var res struct {
+		Servers []CloudServer `json:"servers"`
+	}
+	secrets := p.collectSecrets(nil)
+	if err := p.runner.runAction(ctx, "list_servers", p.config, nil, &res, secrets); err != nil {
+		return nil, err
+	}
+	if len(res.Servers) > maxPluginDiscoveryServers {
+		res.Servers = res.Servers[:maxPluginDiscoveryServers]
+	}
+	out := make([]CloudServer, len(res.Servers))
+	for i := range res.Servers {
+		srv := res.Servers[i]
+		if err := validateCloudServer(&srv, secrets...); err != nil {
+			return nil, fmt.Errorf("plugin %q list_servers invalid server: %w", p.Kind(), err)
+		}
+		out[i] = srv
+	}
+	return out, nil
+}
+
+// GetServer fetches live VM details for serverID via the external VM plugin when supported.
+func (p *PluginVMProvider) GetServer(ctx context.Context, serverID string) (*CloudServer, error) {
+	if !p.Capabilities().CanDiscoverServers {
+		return nil, fmt.Errorf("%w: %w: plugin %q does not support server discovery", ErrUnsupported, ErrInvalidConfig, p.Kind())
+	}
+	trimmedID := strings.TrimSpace(serverID)
+	if trimmedID == "" || len(trimmedID) > 128 || hasControlChars(trimmedID) {
+		return nil, fmt.Errorf("%w: invalid server_id", ErrInvalidConfig)
+	}
+	var res struct {
+		Server *CloudServer `json:"server"`
+	}
+	secrets := p.collectSecrets(nil)
+	payload := struct {
+		ServerID string `json:"server_id"`
+	}{ServerID: trimmedID}
+	if err := p.runner.runAction(ctx, "get_server", p.config, payload, &res, secrets); err != nil {
+		lower := strings.ToLower(err.Error())
+		if strings.Contains(lower, "not found") || strings.Contains(lower, "not_found") {
+			return nil, fmt.Errorf("%w: %w", ErrNotFound, err)
+		}
+		return nil, err
+	}
+	if res.Server == nil {
+		return nil, fmt.Errorf("%w: plugin %q server %q not found", ErrNotFound, p.Kind(), trimmedID)
+	}
+	srv := *res.Server
+	if err := validateCloudServer(&srv, secrets...); err != nil {
+		return nil, fmt.Errorf("plugin %q get_server invalid server: %w", p.Kind(), err)
+	}
+	return &srv, nil
 }
 
 type pluginDNSUpdateResult struct {

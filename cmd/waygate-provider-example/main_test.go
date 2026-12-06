@@ -26,12 +26,18 @@ func TestExampleProviderVMAndDNSFlows(t *testing.T) {
 		assert.True(t, mResp.Result.Capabilities.CanAllocateIP)
 		assert.True(t, mResp.Result.Capabilities.CanRotateIP)
 		assert.True(t, mResp.Result.Capabilities.CanRebootServer)
+		assert.True(t, mResp.Result.Capabilities.CanDiscoverServers)
 		assert.Equal(t, []string{"allocate_ip", "assign_ip", "release_ip"}, mResp.Result.Capabilities.RotationFlow)
 		require.Len(t, mResp.Result.Fields, 3)
 		assert.True(t, mResp.Result.Fields[2].Advanced)
-		require.Len(t, mResp.Result.NodeFields, 1)
+		require.Len(t, mResp.Result.NodeFields, 5)
 		assert.Equal(t, "server_id", mResp.Result.NodeFields[0].Key)
 		assert.True(t, mResp.Result.NodeFields[0].Required)
+		assert.Equal(t, "datacenter", mResp.Result.NodeFields[1].Key)
+		assert.True(t, mResp.Result.NodeFields[1].Advanced)
+		assert.Equal(t, "home_location", mResp.Result.NodeFields[2].Key)
+		assert.Equal(t, "primary_ip_id_ipv4", mResp.Result.NodeFields[3].Key)
+		assert.Equal(t, "primary_ip_id_ipv6", mResp.Result.NodeFields[4].Key)
 
 		out.Reset()
 		code = run(strings.NewReader(`{"protocol_version":1,"action":"allocate_ip","config":{"api_token":"tok"},"payload":{"family":"ipv4","server_id":"srv-1"}}`), &out, false)
@@ -205,5 +211,52 @@ func TestExampleProviderVMAndDNSFlows(t *testing.T) {
 		out.Reset()
 		code = run(strings.NewReader("{\"protocol_version\":1,\"action\":\"manifest\"}  \n"), &out, false)
 		assert.Equal(t, 0, code)
+	})
+
+	t.Run("server discovery list_servers and get_server", func(t *testing.T) {
+		t.Parallel()
+
+		var out bytes.Buffer
+		code := run(strings.NewReader(`{"protocol_version":1,"action":"list_servers","config":{"api_token":"tok"}}`), &out, false)
+		require.Equal(t, 0, code)
+		var listResp struct {
+			OK     bool `json:"ok"`
+			Result struct {
+				Servers []cloudServer `json:"servers"`
+			} `json:"result"`
+		}
+		require.NoError(t, json.Unmarshal(out.Bytes(), &listResp))
+		assert.True(t, listResp.OK)
+		require.Len(t, listResp.Result.Servers, 3)
+		assert.Equal(t, "ex-srv-1", listResp.Result.Servers[0].ID)
+		assert.Equal(t, prevExampleIPv4, listResp.Result.Servers[0].PublicIPv4)
+		assert.Equal(t, "ex-srv-2", listResp.Result.Servers[1].ID)
+		assert.Equal(t, "off", listResp.Result.Servers[1].Status)
+
+		out.Reset()
+		code = run(strings.NewReader(`{"protocol_version":1,"action":"get_server","config":{"api_token":"tok"},"payload":{"server_id":"ex-srv-2"}}`), &out, false)
+		require.Equal(t, 0, code)
+		var getResp struct {
+			OK     bool `json:"ok"`
+			Result struct {
+				Server cloudServer `json:"server"`
+			} `json:"result"`
+		}
+		require.NoError(t, json.Unmarshal(out.Bytes(), &getResp))
+		assert.True(t, getResp.OK)
+		assert.Equal(t, "ex-srv-2", getResp.Result.Server.ID)
+		assert.Equal(t, exampleIPv4, getResp.Result.Server.PublicIPv4)
+
+		out.Reset()
+		code = run(strings.NewReader(`{"protocol_version":1,"action":"get_server","config":{"api_token":"tok"},"payload":{"server_id":"missing"}}`), &out, false)
+		assert.Equal(t, 1, code)
+
+		out.Reset()
+		code = run(strings.NewReader(`{"protocol_version":1,"action":"list_servers","config":{"api_token":"tok"}}`), &out, true)
+		assert.Equal(t, 1, code)
+
+		out.Reset()
+		code = run(strings.NewReader(`{"protocol_version":1,"action":"get_server","config":{"api_token":"tok"},"payload":{"server_id":"ex-srv-1"}}`), &out, true)
+		assert.Equal(t, 1, code)
 	})
 }

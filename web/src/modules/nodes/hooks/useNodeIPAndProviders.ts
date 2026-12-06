@@ -1,13 +1,16 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { IPFamily, NodeDetailDTO, ProviderDescriptorDTO } from '@/api/types';
+import type { CloudServerDTO, IPFamily, NodeDetailDTO, ProviderDescriptorDTO } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { ipApi } from '@/modules/ip';
 import { providersQueries } from '@/modules/providers';
 import { nodesApi, nodesKeys } from '../api/nodes.queries';
 import { validateProviderMetaEntry } from '../model/nodeValidation';
+import { applyCloudServerToMeta } from '../model/serverDiscovery';
+import { useNodeCloudProviderInfo } from './useNodeCloudProviderInfo';
+import { useProviderServers } from './useProviderServers';
 
 export function useNodeIPAndProviders(detail: NodeDetailDTO) {
   const queryClient = useQueryClient();
@@ -64,6 +67,37 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO) {
     : detail.dns_provider
       ? descriptorByKind.get(detail.dns_provider.kind)
       : undefined;
+
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const canDiscoverServers = Boolean(selectedIpDescriptor?.capabilities.can_discover_servers);
+  const providerServers = useProviderServers(selectedIpProvider?.id, canDiscoverServers && pickerOpen);
+  const cloudInfo = useNodeCloudProviderInfo(detail);
+
+  const fillMissingIpsMutation = useMutation({
+    mutationFn: (ips: { public_ipv4?: string; public_ipv6?: string }) => nodesApi.patch(node.id, ips),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: nodesKeys.detail(node.id) });
+      void queryClient.invalidateQueries({ queryKey: nodesKeys.providerInfo(node.id) });
+      void queryClient.invalidateQueries({ queryKey: nodesKeys.list() });
+      toast({
+        severity: 'success',
+        title: t('nodes.cloudStatus.syncSuccessTitle'),
+        description: t('nodes.cloudStatus.syncSuccessDesc', { name: node.name }),
+      });
+    },
+    onError: (err) => {
+      toast({
+        severity: 'error',
+        title: t('nodes.cloudStatus.errorPrefix'),
+        description:
+          err instanceof ApiError
+            ? `${err.code}: ${err.error}`
+            : err instanceof Error
+              ? err.message
+              : String(err),
+      });
+    },
+  });
 
   const runCheckMutation = useMutation({
     mutationFn: () => ipApi.runChecks({ node_id: node.id }),
@@ -133,6 +167,7 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO) {
     onSuccess: () => {
       setBindingError(null);
       void queryClient.invalidateQueries({ queryKey: nodesKeys.detail(node.id) });
+      void queryClient.invalidateQueries({ queryKey: nodesKeys.providerInfo(node.id) });
       void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
       toast({ severity: 'success', title: t('nodes.ipTab.bindingsUpdated') });
     },
@@ -155,6 +190,7 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO) {
     ipProviderId,
     setIpProviderId: (nextId: string) => {
       setIpProviderId(nextId);
+      setPickerOpen(false);
       if (!nextId) setIpMeta({});
     },
     dnsProviderId,
@@ -174,5 +210,23 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO) {
     runCheckMutation,
     rotateIpMutation,
     saveBindingsMutation,
+    cloudInfo,
+    serverDiscovery: {
+      supported: canDiscoverServers,
+      expanded: pickerOpen,
+      servers: providerServers.servers,
+      isLoading: providerServers.isLoading,
+      isFetching: providerServers.isFetching,
+      error: providerServers.error,
+      fillingIps: fillMissingIpsMutation.isPending,
+      onExpand: () => setPickerOpen(true),
+      refresh: providerServers.refresh,
+      onSelectServer: (srv: CloudServerDTO) => {
+        setIpMeta((prev) => applyCloudServerToMeta(prev, srv));
+      },
+      onFillNodeIps: (ips: { public_ipv4?: string; public_ipv6?: string }) => {
+        fillMissingIpsMutation.mutate(ips);
+      },
+    },
   };
 }

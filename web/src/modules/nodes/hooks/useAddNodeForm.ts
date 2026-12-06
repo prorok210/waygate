@@ -2,7 +2,13 @@ import { useMemo, useState } from 'react';
 import { useForm, useStore } from '@tanstack/react-form';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { AgentProbeResponse, NodeDTO, ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
+import type {
+  AgentProbeResponse,
+  CloudServerDTO,
+  NodeDTO,
+  ProviderDTO,
+  ProviderDescriptorDTO,
+} from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { providersQueries } from '@/modules/providers';
@@ -10,6 +16,8 @@ import { nodesApi, nodesKeys } from '../api/nodes.queries';
 import { ADD_NODE_DEFAULT_VALUES, addNodeFormSchema, buildCreateNodePayload } from '../model/addNode.schema';
 import type { AddNodeFormValues } from '../model/addNode.schema';
 import { validateAgentAddr } from '../model/nodeValidation';
+import { applyCloudServerToMeta } from '../model/serverDiscovery';
+import { useProviderServers } from './useProviderServers';
 
 export interface UseAddNodeFormOptions {
   open: boolean;
@@ -191,6 +199,7 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
   const resetForm = () => {
     form.reset();
     setApiError(null);
+    setPickerOpen(false);
     clearProbeState();
   };
 
@@ -253,6 +262,10 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
     ? descriptorByKind.get(selectedDnsProvider.kind)
     : undefined;
 
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const canDiscoverServers = Boolean(open && selectedIpDescriptor?.capabilities.can_discover_servers);
+  const providerServers = useProviderServers(selectedIpProvider?.id, canDiscoverServers && pickerOpen);
+
   return {
     form,
     vmProviders,
@@ -261,6 +274,38 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
     selectedDnsProvider,
     selectedIpDescriptor,
     selectedDnsDescriptor,
+    serverDiscovery: {
+      supported: canDiscoverServers,
+      expanded: pickerOpen,
+      servers: providerServers.servers,
+      isLoading: providerServers.isLoading,
+      isFetching: providerServers.isFetching,
+      error: providerServers.error,
+      onExpand: () => setPickerOpen(true),
+      refresh: providerServers.refresh,
+      onSelectServer: (srv: CloudServerDTO) => {
+        const nextMeta = applyCloudServerToMeta(values.ipProviderMeta, srv);
+        form.setFieldValue('ipProviderMeta', nextMeta);
+        afterFieldChange('ipProviderMeta');
+      },
+      onFillNodeIps: (ips: { public_ipv4?: string; public_ipv6?: string }) => {
+        if (ips.public_ipv4 && !values.publicIpv4.trim()) {
+          form.setFieldValue('publicIpv4', ips.public_ipv4);
+          afterFieldChange('publicIpv4');
+        }
+        if (ips.public_ipv6 && !values.publicIpv6.trim()) {
+          form.setFieldValue('publicIpv6', ips.public_ipv6);
+          afterFieldChange('publicIpv6');
+        }
+        const matched = providerServers.servers.find((s) => s.id === values.ipProviderMeta.server_id);
+        toast({
+          severity: 'success',
+          title: t('nodes.serverDiscovery.prefilledNotice', {
+            name: matched?.name ?? values.ipProviderMeta.server_id ?? '',
+          }),
+        });
+      },
+    },
     probe: {
       result: probeResult,
       error: probeError,
@@ -309,6 +354,7 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
       },
       setIpProviderId: (val: string) => {
         form.setFieldValue('ipProviderId', val);
+        setPickerOpen(false);
         if (!val) {
           form.setFieldValue('ipProviderMeta', {});
         }

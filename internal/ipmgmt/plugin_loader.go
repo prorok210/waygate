@@ -302,7 +302,7 @@ func validatePluginCategoryAndCaps(category string, caps *Capabilities) error {
 		return validatePluginRotationFlow(caps)
 	case CategoryDNS:
 		if !caps.CanManageDNS || caps.CanAllocateIP || caps.RequiresManualIP ||
-			caps.CanRotateIP || caps.CanRebootServer || len(caps.RotationFlow) > 0 {
+			caps.CanRotateIP || caps.CanRebootServer || caps.CanDiscoverServers || len(caps.RotationFlow) > 0 {
 			return fmt.Errorf("%w: dns plugin must only set can_manage_dns (and optional can_manage_txt)", ErrInvalidConfig)
 		}
 		return nil

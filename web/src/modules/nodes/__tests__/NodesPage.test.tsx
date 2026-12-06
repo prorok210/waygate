@@ -21,6 +21,7 @@ describe('NodesPage (S04)', () => {
     vi.spyOn(nodesApi, 'listCores').mockResolvedValue({ items: SAMPLE_CORES });
     vi.spyOn(providersApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(providersApi, 'catalog').mockResolvedValue({ items: [] });
+    vi.spyOn(providersApi, 'servers').mockResolvedValue({ items: [] });
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: [makeChain()] });
   });
 
@@ -201,6 +202,7 @@ describe('NodesPage (S04)', () => {
             can_manage_dns: false,
             can_reboot_server: true,
             can_rotate_ip: true,
+            can_discover_servers: true,
             requires_manual_ip: false,
           },
           fields: [{ key: 'api_token', label: 'API Token', type: 'password', required: true, secret: true }],
@@ -525,5 +527,144 @@ describe('NodesPage (S04)', () => {
     );
     const mobileCard22 = screen.getByTestId('mobile-node-card-22');
     expect(within(mobileCard22).queryByTestId('mobile-node-endpoint-domain-22')).not.toBeInTheDocument();
+  });
+
+  it('supports provider server discovery, IP auto-match, metadata prefill, and empty-IP offer inside AddNodeDrawer', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
+    vi.spyOn(providersApi, 'list').mockResolvedValue({
+      items: [
+        {
+          id: 11,
+          name: 'hetzner-prod',
+          kind: 'hetzner',
+          category: 'vm',
+          configured_keys: ['api_token'],
+          public_config: {},
+          created_at: '2026-12-01T00:00:00Z',
+          updated_at: '2026-12-01T00:00:00Z',
+        },
+      ],
+    });
+    vi.spyOn(providersApi, 'catalog').mockResolvedValue({
+      items: [
+        {
+          kind: 'hetzner',
+          display_name: 'Hetzner Cloud',
+          category: 'vm',
+          source: 'builtin',
+          description: 'Hetzner',
+          capabilities: {
+            can_allocate_ip: true,
+            can_manage_dns: false,
+            can_reboot_server: true,
+            can_rotate_ip: true,
+            can_discover_servers: true,
+            requires_manual_ip: false,
+          },
+          fields: [],
+          node_fields: [
+            { key: 'server_id', label: 'Server ID', type: 'text', required: true, secret: false },
+            {
+              key: 'datacenter',
+              label: 'Datacenter',
+              type: 'text',
+              required: false,
+              secret: false,
+              advanced: true,
+            },
+            {
+              key: 'home_location',
+              label: 'Home Location',
+              type: 'text',
+              required: false,
+              secret: false,
+              advanced: true,
+            },
+            {
+              key: 'primary_ip_id_ipv4',
+              label: 'Primary IPv4 ID',
+              type: 'text',
+              required: false,
+              secret: false,
+              advanced: true,
+            },
+            {
+              key: 'primary_ip_id_ipv6',
+              label: 'Primary IPv6 ID',
+              type: 'text',
+              required: false,
+              secret: false,
+              advanced: true,
+            },
+          ],
+        },
+      ],
+    });
+    vi.spyOn(providersApi, 'servers').mockResolvedValue({
+      items: [
+        {
+          id: 'srv-101',
+          name: 'de-edge-101',
+          status: 'running',
+          datacenter: 'fsn1-dc14',
+          location: 'fsn1',
+          server_type: 'cpx11',
+          public_ipv4: '198.51.100.77',
+          public_ipv6: '2001:db8::77',
+          primary_ipv4_id: 'pid4-101',
+          primary_ipv6_id: 'pid6-101',
+        },
+        {
+          id: 'srv-102',
+          name: 'fi-nat-102',
+          status: 'running',
+          datacenter: 'hel1-dc2',
+          location: 'hel1',
+          server_type: 'cpx21',
+          public_ipv4: '203.0.113.88',
+          public_ipv6: '2001:db8:2::88',
+          primary_ipv4_id: 'pid4-102',
+          primary_ipv6_id: 'pid6-102',
+        },
+      ],
+    });
+
+    const { wrapper } = renderWithProviders(<NodesPage />);
+    render(wrapper);
+
+    await user.click(screen.getByRole('button', { name: 'Add Node' }));
+    const dialog = await screen.findByRole('dialog');
+
+    await user.type(within(dialog).getByLabelText(/Node Name/i), 'discovered-node');
+    await user.type(within(dialog).getByLabelText(/Agent Address/i), '10.250.0.77:9223');
+
+    await selectRadixOption(user, within(dialog).getByLabelText(/VM \/ IP Provider/i), '11');
+    const pickerSection = await within(dialog).findByTestId('add-node-server-discovery');
+    await user.click(within(pickerSection).getByRole('button', { name: 'Select server from provider' }));
+
+    // Empty public IP + selecting srv-102 offers prefill prompt and populates IPs on click.
+    const pickerCombo = await within(pickerSection).findByLabelText(/Select server from provider/i);
+    await selectRadixOption(user, pickerCombo, 'srv-102');
+    expect(within(dialog).getByLabelText(/Server ID/i)).toHaveValue('srv-102');
+
+    const fillBtn = await within(pickerSection).findByRole('button', { name: 'Fill IP from provider' });
+    await user.click(fillBtn);
+    expect(within(dialog).getByLabelText(/Public IPv4/i)).toHaveValue('203.0.113.88');
+    expect(within(dialog).getByLabelText(/Public IPv6/i)).toHaveValue('2001:db8:2::88');
+
+    // Changing Public IPv4 to srv-101 and clicking Find by IP switches selection & fills metadata.
+    const ipv4Input = within(dialog).getByLabelText(/Public IPv4/i);
+    await user.clear(ipv4Input);
+    await user.type(ipv4Input, '198.51.100.77');
+    await user.click(within(pickerSection).getByRole('button', { name: 'Find by IP' }));
+    expect(within(dialog).getByLabelText(/Server ID/i)).toHaveValue('srv-101');
+
+    // Advanced fields received datacenter, home_location, and primary_ip_id_* automatically.
+    await user.click(within(dialog).getByRole('button', { name: /Advanced options \(4\)/i }));
+    expect(within(dialog).getByLabelText(/Datacenter/i)).toHaveValue('fsn1-dc14');
+    expect(within(dialog).getByLabelText(/Home Location/i)).toHaveValue('fsn1');
+    expect(within(dialog).getByLabelText(/Primary IPv4 ID/i)).toHaveValue('pid4-101');
+    expect(within(dialog).getByLabelText(/Primary IPv6 ID/i)).toHaveValue('pid6-101');
   });
 });

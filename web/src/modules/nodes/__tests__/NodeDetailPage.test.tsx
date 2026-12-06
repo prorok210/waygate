@@ -48,6 +48,13 @@ describe('NodeDetailPage (S05)', () => {
     vi.spyOn(nodesApi, 'listCores').mockResolvedValue({ items: SAMPLE_CORES });
     vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(DEFAULT_CONFIG_SNAPSHOT);
     vi.spyOn(nodesApi, 'getCoreInstallStatus').mockResolvedValue({ state: 'idle', progress_pct: 0 });
+    vi.spyOn(nodesApi, 'providerInfo').mockResolvedValue({
+      node_id: 1,
+      supported: false,
+      server: null,
+      ipv4_drift: false,
+      ipv6_drift: false,
+    });
     vi.spyOn(metricsApi, 'timeseries').mockResolvedValue({
       node_id: 1,
       range: '24h',
@@ -285,6 +292,7 @@ describe('NodeDetailPage (S05)', () => {
             can_manage_dns: false,
             can_reboot_server: false,
             can_rotate_ip: true,
+            can_discover_servers: false,
             requires_manual_ip: false,
           },
         },
@@ -339,6 +347,7 @@ describe('NodeDetailPage (S05)', () => {
             can_manage_dns: false,
             can_reboot_server: true,
             can_rotate_ip: true,
+            can_discover_servers: true,
             requires_manual_ip: false,
           },
         },

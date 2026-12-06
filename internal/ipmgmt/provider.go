@@ -34,13 +34,14 @@ const (
 
 // Capabilities advertises which automated operations a Provider supports.
 type Capabilities struct {
-	CanAllocateIP    bool     `json:"can_allocate_ip"`
-	CanManageDNS     bool     `json:"can_manage_dns"`
-	CanManageTXT     bool     `json:"can_manage_txt,omitempty"`
-	RequiresManualIP bool     `json:"requires_manual_ip"`
-	CanRotateIP      bool     `json:"can_rotate_ip"`
-	CanRebootServer  bool     `json:"can_reboot_server"`
-	RotationFlow     []string `json:"rotation_flow,omitempty"`
+	CanAllocateIP      bool     `json:"can_allocate_ip"`
+	CanManageDNS       bool     `json:"can_manage_dns"`
+	CanManageTXT       bool     `json:"can_manage_txt,omitempty"`
+	RequiresManualIP   bool     `json:"requires_manual_ip"`
+	CanRotateIP        bool     `json:"can_rotate_ip"`
+	CanRebootServer    bool     `json:"can_reboot_server"`
+	CanDiscoverServers bool     `json:"can_discover_servers"`
+	RotationFlow       []string `json:"rotation_flow,omitempty"`
 }
 
 func cloneCapabilities(c Capabilities) Capabilities {
@@ -157,6 +158,27 @@ type RebootServerResult struct {
 type ServerRebooter interface {
 	Provider
 	RebootServer(ctx context.Context, req RebootServerRequest) (RebootServerResult, error)
+}
+
+// CloudServer represents a cloud VM discovered from an external VM provider.
+type CloudServer struct {
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	Status        string `json:"status"`
+	Datacenter    string `json:"datacenter,omitempty"`
+	Location      string `json:"location,omitempty"`
+	ServerType    string `json:"server_type,omitempty"`
+	PublicIPv4    string `json:"public_ipv4,omitempty"`
+	PublicIPv6    string `json:"public_ipv6,omitempty"`
+	PrimaryIPv4ID string `json:"primary_ipv4_id,omitempty"`
+	PrimaryIPv6ID string `json:"primary_ipv6_id,omitempty"`
+}
+
+// ServerDiscoverer is implemented by VM providers that support listing and inspecting cloud servers.
+type ServerDiscoverer interface {
+	Provider
+	ListServers(ctx context.Context) ([]CloudServer, error)
+	GetServer(ctx context.Context, serverID string) (*CloudServer, error)
 }
 
 // DNSRecord represents a single A or AAAA DNS record mutation.

@@ -2,6 +2,7 @@ import type { DeepStringify } from '../../types';
 import type { nodesEn } from '../en/nodes';
 import { nodesCoreRu } from './nodesCore';
 import { nodesCoreInstallRu } from './nodesCoreInstall';
+import { nodesDiscoveryRu } from './nodesDiscovery';
 import { nodesAddDrawerReverseRu, nodesTunnelRu } from './nodesTunnel';
 import { nodesWorkbenchRu } from './nodesWorkbench';
 
@@ -413,6 +414,7 @@ export const nodesRu = {
   workbench: nodesWorkbenchRu,
   coreInstall: nodesCoreInstallRu,
   ...nodesCoreRu,
+  ...nodesDiscoveryRu,
   mirrorsCountBadge: '{{active}}/{{total}} зерк.',
   mirrorsCountBadgeAria: '{{active}} активных из {{total}} зеркал подписок',
   generateRealityKeypair: 'Сгенерировать ключи REALITY',
