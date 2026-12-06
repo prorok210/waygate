@@ -558,4 +558,90 @@ describe('SettingsPage (S17)', () => {
       probeUrl: 'https://probe.example.com/trace',
     });
   });
+
+  it('opens ?tab=mirrors, renders managed mirrors and saves external manual mirror URLs', async () => {
+    const user = userEvent.setup();
+    let putBody: Record<string, unknown> | null = null;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.endsWith('/api/v1/mirrors')) {
+        return jsonResponse({
+          items: [
+            {
+              id: 7,
+              node_id: 4,
+              node_name: 'standby-fi-04',
+              node_connection_mode: 'reverse',
+              domain: 'fi-sub.example.com',
+              url: 'https://fi-sub.example.com:2096',
+              listen_mode: 'dedicated_port',
+              listen_port: 2096,
+              tls_mode: 'custom_pem',
+              cert_not_after: '2027-06-01T00:00:00Z',
+              cert_issuer: 'Origin CA',
+              cert_fingerprint: 'aabbcc',
+              has_cert: true,
+              enabled: true,
+              status: 'active',
+              last_check_at: '2026-12-01T00:00:00Z',
+              last_latency_ms: 19,
+              consecutive_failures: 0,
+              last_error: '',
+              created_at: '2026-12-01T00:00:00Z',
+              updated_at: '2026-12-01T00:00:00Z',
+            },
+          ],
+          total: 1,
+        });
+      }
+      if (url.includes('/api/v1/nodes')) {
+        return jsonResponse({
+          items: [
+            {
+              id: 4,
+              name: 'standby-fi-04',
+              agent_addr: '',
+              connection_mode: 'reverse',
+              tunnel: { connected: true },
+              enabled: true,
+            },
+          ],
+        });
+      }
+      if (url.endsWith('/api/v1/settings/general') && method === 'PUT') {
+        putBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        return jsonResponse(putBody);
+      }
+      if (url.endsWith('/api/v1/settings/general')) {
+        return jsonResponse({
+          profile_title: 'Waygate VPN',
+          profile_update_hours: 12,
+          sub_base_url: 'https://main.example.com',
+          sub_base_url_placeholder: false,
+          sub_mirror_urls: ['https://static.example.com'],
+          sub_prefix: '/sub',
+        });
+      }
+      return jsonResponse({});
+    });
+
+    renderSettingsPage('/settings?tab=mirrors');
+
+    const mirrorsTab = screen.getByRole('tab', { name: 'Mirrors' });
+    expect(mirrorsTab).toHaveAttribute('aria-selected', 'true');
+    const table = await screen.findByRole('table');
+    expect(within(table).getByText('https://fi-sub.example.com:2096')).toBeInTheDocument();
+
+    const extCard = screen.getByTestId('external-mirror-urls-card');
+    const urlsTextarea = within(extCard).getByLabelText(/Manual Mirror URLs/i);
+    await user.clear(urlsTextarea);
+    await user.type(urlsTextarea, 'https://manual-cdn.example.com');
+    await user.click(within(extCard).getByRole('button', { name: 'Save Manual Mirrors' }));
+
+    await waitFor(() => {
+      expect(putBody?.sub_mirror_urls).toEqual(['https://manual-cdn.example.com']);
+    });
+    expect(await screen.findByText('General settings saved')).toBeInTheDocument();
+  });
 });

@@ -114,12 +114,14 @@ type RuntimeSettingsManager struct {
 	validateTelegramFn        func(TelegramRuntimeConfig) error
 	onTelegramReloadFn        func(context.Context, TelegramRuntimeConfig) error
 
-	updateMu     sync.Mutex
-	mu           sync.RWMutex
-	general      clustersync.GeneralSettings
-	telegram     TelegramRuntimeConfig
-	pageCfg      sub.PageConfig
-	coreSettings CoreSettingsDTO
+	updateMu             sync.Mutex
+	mu                   sync.RWMutex
+	general              clustersync.GeneralSettings
+	managedMirrorURLs    []string
+	onSubPrefixChangedFn func(ctx context.Context)
+	telegram             TelegramRuntimeConfig
+	pageCfg              sub.PageConfig
+	coreSettings         CoreSettingsDTO
 }
 
 // NewRuntimeSettingsManager initializes runtime settings from cfg defaults overlaid with
@@ -324,12 +326,54 @@ func (m *RuntimeSettingsManager) CurrentPageConfig() *sub.PageConfig {
 	return &cfg
 }
 
+// SetManagedMirrorURLs updates active managed mirror origins supplied by MirrorManager.
+func (m *RuntimeSettingsManager) SetManagedMirrorURLs(urls []string) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.managedMirrorURLs = append([]string(nil), urls...)
+	m.mu.Unlock()
+}
+
+// SetOnSubPrefixChanged registers a callback invoked when UpdateGeneralSettings modifies sub_prefix.
+func (m *RuntimeSettingsManager) SetOnSubPrefixChanged(fn func(ctx context.Context)) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.onSubPrefixChangedFn = fn
+	m.mu.Unlock()
+}
+
+// CurrentEffectiveMirrorURLs merges active managed mirrors with manual sub_mirror_urls.
+func (m *RuntimeSettingsManager) CurrentEffectiveMirrorURLs() []string {
+	m.mu.RLock()
+	baseURL := m.general.SubBaseURL
+	managed := append([]string(nil), m.managedMirrorURLs...)
+	manual := append([]string(nil), m.general.SubMirrorURLs...)
+	m.mu.RUnlock()
+	return mergeEffectiveMirrorURLs(managed, manual, baseURL)
+}
+
+// CurrentEffectiveGeneralSettings returns GeneralSettings with active managed mirrors
+// merged into SubMirrorURLs for subscription generation and HTML portal output.
+func (m *RuntimeSettingsManager) CurrentEffectiveGeneralSettings() clustersync.GeneralSettings {
+	m.mu.RLock()
+	out := m.general
+	managed := append([]string(nil), m.managedMirrorURLs...)
+	manual := append([]string(nil), m.general.SubMirrorURLs...)
+	m.mu.RUnlock()
+	out.SubMirrorURLs = mergeEffectiveMirrorURLs(managed, manual, out.SubBaseURL)
+	return out
+}
+
 // CurrentDynamicHandlerConfig returns the live handler config for internal/sub.WithDynamicConfig.
 func (m *RuntimeSettingsManager) CurrentDynamicHandlerConfig() sub.DynamicHandlerConfig {
 	gs := m.CurrentGeneralSettings()
 	return sub.DynamicHandlerConfig{
 		BaseURL:    gs.SubBaseURL,
-		MirrorURLs: gs.SubMirrorURLs,
+		MirrorURLs: m.CurrentEffectiveMirrorURLs(),
 		Prefix:     gs.SubPrefix,
 		PageConfig: m.CurrentPageConfig(),
 	}
@@ -345,14 +389,48 @@ func (m *RuntimeSettingsManager) BuildSubURL(subToken string) string {
 	}.BuildSubURL(subToken)
 }
 
-// BuildSubMirrors constructs canonical mirror subscription links using live SubMirrorURLs and SubPrefix.
+// BuildSubMirrors constructs canonical mirror subscription links combining active managed
+// mirrors and manual sub_mirror_urls under the live SubPrefix.
 func (m *RuntimeSettingsManager) BuildSubMirrors(subToken string) []SubMirrorLink {
 	gs := m.CurrentGeneralSettings()
 	return DefaultSubPreviewer{
 		BaseURL:    gs.SubBaseURL,
-		MirrorURLs: gs.SubMirrorURLs,
+		MirrorURLs: m.CurrentEffectiveMirrorURLs(),
 		Prefix:     gs.SubPrefix,
 	}.BuildSubMirrors(subToken)
+}
+
+func mergeEffectiveMirrorURLs(managed, manual []string, primaryBaseURL string) []string {
+	seen := make(map[string]struct{}, len(managed)+len(manual)+1)
+	if primary := strings.TrimSpace(primaryBaseURL); primary != "" {
+		if normPrimary, err := clustersync.NormalizeSubBaseURL(primary); err == nil && normPrimary != "" {
+			seen[strings.ToLower(normPrimary)] = struct{}{}
+		}
+	}
+	out := make([]string, 0, min(len(managed)+len(manual), config.MaxSubMirrorURLs))
+	appendUnique := func(list []string) {
+		for _, entry := range list {
+			if len(out) >= config.MaxSubMirrorURLs {
+				return
+			}
+			norm, err := clustersync.NormalizeSubBaseURL(entry)
+			if err != nil || norm == "" {
+				continue
+			}
+			key := strings.ToLower(norm)
+			if _, dup := seen[key]; dup {
+				continue
+			}
+			seen[key] = struct{}{}
+			out = append(out, norm)
+		}
+	}
+	appendUnique(managed)
+	appendUnique(manual)
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // RenderQRSVG renders an inline SVG QR code for subURL.
@@ -398,8 +476,14 @@ func (m *RuntimeSettingsManager) UpdateGeneralSettings(ctx context.Context, req 
 	}
 
 	m.mu.Lock()
+	prevPrefix := m.general.SubPrefix
+	onPrefixChanged := m.onSubPrefixChangedFn
 	m.general = validated
 	m.mu.Unlock()
+
+	if validated.SubPrefix != prevPrefix && onPrefixChanged != nil {
+		onPrefixChanged(ctx)
+	}
 	return generalToDTO(validated), nil
 }
 

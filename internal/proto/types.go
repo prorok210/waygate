@@ -20,6 +20,12 @@ const (
 	PathCoreInstall       = "/agent/v1/core/install"
 	PathCoreInstallUpload = "/agent/v1/core/install/upload"
 	PathCoreInstallStatus = "/agent/v1/core/install/status"
+	PathMirrorsSync       = "/agent/v1/mirrors/sync"
+)
+
+// Mirror listen modes shared between control plane and agent.
+const (
+	MirrorListenModeDedicatedPort = "dedicated_port"
 )
 
 // HTTP headers used for streaming binary/zip uploads to PathCoreInstallUpload.
@@ -84,20 +90,54 @@ type InstalledCoreInfo struct {
 
 // HealthResponse is returned by GET /agent/v1/health.
 type HealthResponse struct {
-	AgentVersion   string              `json:"agent_version"`
-	XrayVersion    string              `json:"xray_version"`
-	XrayRunning    bool                `json:"xray_running"`
-	CoreType       string              `json:"core_type,omitempty"`
-	CoreVersion    string              `json:"core_version,omitempty"`
-	CoreRunning    bool                `json:"core_running"`
-	CoreConfigured bool                `json:"core_configured"`
-	Capabilities   *CoreCapabilities   `json:"capabilities,omitempty"`
-	InstalledCores []InstalledCoreInfo `json:"installed_cores,omitempty"`
-	ConfigHash     string              `json:"config_hash"`
-	UptimeSec      int64               `json:"uptime_sec"`
-	ActiveInbounds []string            `json:"active_inbounds"`
-	Role           string              `json:"role"`
-	CertExpiryDays *float64            `json:"cert_expiry_days,omitempty"`
+	AgentVersion          string                `json:"agent_version"`
+	XrayVersion           string                `json:"xray_version"`
+	XrayRunning           bool                  `json:"xray_running"`
+	CoreType              string                `json:"core_type,omitempty"`
+	CoreVersion           string                `json:"core_version,omitempty"`
+	CoreRunning           bool                  `json:"core_running"`
+	CoreConfigured        bool                  `json:"core_configured"`
+	Capabilities          *CoreCapabilities     `json:"capabilities,omitempty"`
+	InstalledCores        []InstalledCoreInfo   `json:"installed_cores,omitempty"`
+	ConfigHash            string                `json:"config_hash"`
+	UptimeSec             int64                 `json:"uptime_sec"`
+	ActiveInbounds        []string              `json:"active_inbounds"`
+	Role                  string                `json:"role"`
+	CertExpiryDays        *float64              `json:"cert_expiry_days,omitempty"`
+	MirrorSupported       bool                  `json:"mirror_supported,omitempty"`
+	CanBindPrivilegedPort bool                  `json:"can_bind_privileged_port,omitempty"`
+	Mirrors               []MirrorRuntimeStatus `json:"mirrors,omitempty"`
+}
+
+// MirrorSyncItem describes one enabled subscription mirror synced to waygate-agent.
+type MirrorSyncItem struct {
+	ID         int64  `json:"id"`
+	Domain     string `json:"domain"`
+	ListenMode string `json:"listen_mode"`
+	ListenPort int    `json:"listen_port"`
+	CertPEM    string `json:"cert_pem"`
+	KeyPEM     string `json:"key_pem"`
+	SubPrefix  string `json:"sub_prefix"`
+}
+
+// SyncMirrorsRequest is sent via PUT /agent/v1/mirrors/sync to reconcile active mirrors on an agent.
+type SyncMirrorsRequest struct {
+	Mirrors []MirrorSyncItem `json:"mirrors"`
+}
+
+// MirrorRuntimeStatus reports the runtime listener state of a single managed mirror on an agent.
+type MirrorRuntimeStatus struct {
+	ID           int64   `json:"id"`
+	Domain       string  `json:"domain"`
+	ListenPort   int     `json:"listen_port"`
+	Running      bool    `json:"running"`
+	CertNotAfter *string `json:"cert_not_after,omitempty"`
+	LastError    string  `json:"last_error,omitempty"`
+}
+
+// SyncMirrorsResponse is returned by PUT /agent/v1/mirrors/sync.
+type SyncMirrorsResponse struct {
+	Mirrors []MirrorRuntimeStatus `json:"mirrors"`
 }
 
 // CoreStatus captures a point-in-time summary of the managed core state.

@@ -146,6 +146,7 @@ export const scenarios: Scenario[] = [
   { name: 'ip-lifecycle', path: '/ip-lifecycle', viewports: ['desktop'] },
   { name: 'audit', path: '/audit', viewports: ['desktop'] },
   { name: 'settings', path: '/settings', viewports: ['desktop'] },
+  { name: 'settings-mirrors', path: '/settings?tab=mirrors', viewports: ['desktop', 'mobile'] },
   {
     name: 'mobile-drawer',
     path: '/',

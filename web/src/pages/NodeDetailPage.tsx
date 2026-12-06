@@ -7,6 +7,7 @@ import { ConfirmDialog, EmptyState, NavNodes, Skeleton, SubHeaderStrip, Tabs } f
 import type { TabItem } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
+import { NodeMirrorsCard, mirrorsQueries } from '@/modules/mirrors';
 import {
   NodeChainsAndTopologyTab,
   NodeCoreTab,
@@ -45,6 +46,11 @@ export function NodeDetailPage() {
   const allNodesQuery = useQuery({
     ...nodesQueries.list(undefined),
     enabled: state.validNodeId !== null && state.activeTab === 'core',
+  });
+
+  const nodeMirrorsQuery = useQuery({
+    ...mirrorsQueries.list(state.validNodeId ?? undefined),
+    enabled: state.validNodeId !== null && state.activeTab === 'overview',
   });
 
   if (state.validNodeId === null) {
@@ -144,6 +150,15 @@ export function NodeDetailPage() {
           error={timeseriesQuery.error instanceof Error ? timeseriesQuery.error.message : null}
           onRetry={() => void timeseriesQuery.refetch()}
           onOpenCoreTab={openCoreTab}
+          mirrorsSlot={
+            <NodeMirrorsCard
+              node={node}
+              mirrors={nodeMirrorsQuery.data?.items ?? []}
+              loading={nodeMirrorsQuery.isLoading}
+              error={nodeMirrorsQuery.error instanceof Error ? nodeMirrorsQuery.error.message : null}
+              onRetry={() => void nodeMirrorsQuery.refetch()}
+            />
+          }
         />
       ),
     },

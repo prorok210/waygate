@@ -190,4 +190,27 @@ describe('SSEProvider', () => {
     expect(screen.getByTestId('sse-paused')).toHaveTextContent('true');
     expect(MockProviderEventSource.instances).toHaveLength(0);
   });
+
+  it('invalidates mirrors and subscriptions queries on mirrors.updated event', () => {
+    const queryClient = new QueryClient();
+    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <SSEProvider>
+          <div>child</div>
+        </SSEProvider>
+      </QueryClientProvider>,
+    );
+
+    const es = MockProviderEventSource.instances[0];
+    expect(es).toBeDefined();
+
+    act(() => {
+      es?.emitNamed('mirrors.updated', { ts: 1796083250, mirror_id: 1 });
+    });
+
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['mirrors'] });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['subscriptions'] });
+  });
 });

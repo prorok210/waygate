@@ -1,10 +1,14 @@
 import { useCallback, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import { ConfirmDialog, SubHeaderStrip, Tabs } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useDirtyGuard } from '@/modules/live';
+import { MirrorsSettingsTab } from '@/modules/mirrors';
+import { nodesQueries } from '@/modules/nodes';
 import {
   CoreSettingsTab,
+  ExternalMirrorUrlsCard,
   GeneralSettingsTab,
   SubPageSettingsTab,
   SystemBackupTab,
@@ -17,6 +21,11 @@ export function SettingsPage() {
   const { t } = useI18n();
   const [searchParams, updateParams] = useSyncedSearchParams();
   const activeTab = resolveSettingsTab(searchParams.get('tab'));
+
+  const nodesQuery = useQuery({
+    ...nodesQueries.list(undefined),
+    enabled: activeTab === 'mirrors',
+  });
 
   const [tabDirty, setTabDirty] = useState(false);
   const [pendingTab, setPendingTab] = useState<SettingsTabId | null>(null);
@@ -72,6 +81,17 @@ export function SettingsPage() {
             value: 'sub-page',
             label: t('settings.tabs.subPage'),
             content: <SubPageSettingsTab onDirtyChange={handleDirtyChange} />,
+          },
+          {
+            id: 'settings-tab-mirrors',
+            value: 'mirrors',
+            label: t('settings.tabs.mirrors'),
+            content: (
+              <MirrorsSettingsTab
+                nodes={nodesQuery.data?.items ?? []}
+                externalSection={<ExternalMirrorUrlsCard onDirtyChange={handleDirtyChange} />}
+              />
+            ),
           },
           {
             id: 'settings-tab-telegram',

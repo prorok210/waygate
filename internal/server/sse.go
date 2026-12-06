@@ -32,6 +32,8 @@ const (
 	SSEEventNodeStatus = "node_status"
 	// SSEEventAlertTransition is the event name for alert rule and webhook transitions.
 	SSEEventAlertTransition = "alert_transition"
+	// SSEEventMirrorsUpdated is the event name emitted when managed subscription mirrors change.
+	SSEEventMirrorsUpdated = "mirrors.updated"
 
 	defaultSanitizedSSERunes = 256
 )
@@ -270,6 +272,19 @@ func (h *SSEHub) PublishMetricTick(ev SSEMetricTickEvent) {
 		ev.Nodes = nodes
 	}
 	h.Publish(SSEEventMetricTick, ev)
+}
+
+// SSEMirrorsUpdatedEvent is emitted on SSE event "mirrors.updated" whenever managed mirrors change state.
+type SSEMirrorsUpdatedEvent struct {
+	Timestamp int64 `json:"timestamp"`
+}
+
+// PublishMirrorsUpdated emits a sanitized mirrors.updated SSE notification.
+func (h *SSEHub) PublishMirrorsUpdated(ts int64) {
+	if ts <= 0 {
+		ts = time.Now().UTC().Unix()
+	}
+	h.Publish(SSEEventMirrorsUpdated, SSEMirrorsUpdatedEvent{Timestamp: ts})
 }
 
 // PublishNodeStatus emits a sanitized node_status event.

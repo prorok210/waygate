@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import type { NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
@@ -57,6 +58,7 @@ export interface NodesTableProps {
   onRestart: (node: NodeDTO) => void;
   onToggleEnabled: (node: NodeDTO, nextEnabled: boolean) => void;
   onDelete: (node: NodeDTO) => void;
+  renderMirrorBadge?: (node: NodeDTO) => ReactNode;
 }
 
 export function NodesTable({
@@ -79,6 +81,7 @@ export function NodesTable({
   onRestart,
   onToggleEnabled,
   onDelete,
+  renderMirrorBadge,
 }: NodesTableProps) {
   const { t } = useI18n();
   const tableLabels = useDataTableLabels();
@@ -131,6 +134,9 @@ export function NodesTable({
                 {node.name}
               </Link>
             </div>
+            {renderMirrorBadge ? (
+              <div onClick={(event) => event.stopPropagation()}>{renderMirrorBadge(node)}</div>
+            ) : null}
             {nodeNeedsAttention(node) ? (
               <span
                 translate="no"
@@ -290,6 +296,7 @@ export function NodesTable({
               </div>
               <NodeEndpointsCell node={node} variant="mobile" />
               <NodeTransportBadges node={node} />
+              {renderMirrorBadge ? renderMirrorBadge(node) : null}
             </div>
 
             {hasError ? (

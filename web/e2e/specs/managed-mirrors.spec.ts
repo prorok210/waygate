@@ -1,0 +1,483 @@
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
+import https from 'node:https';
+import net from 'node:net';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import type { Page } from '@playwright/test';
+import { uniqueSuffix } from '../fixtures/test-data';
+import {
+  ApiTestClient,
+  apiSeed,
+  ensureWaygateAgentBinary,
+  expect,
+  loginViaAPI,
+  REPO_ROOT,
+  test,
+} from '../fixtures/waygated-harness';
+
+const execFileAsync = promisify(execFile);
+
+async function openAuthedPage(
+  page: Page,
+  baseURL: string,
+  username: string,
+  password: string,
+  urlPath: string,
+) {
+  const api = new ApiTestClient(baseURL);
+  await loginViaAPI(api, username, password);
+  await page.context().addCookies(api.toPlaywrightCookies());
+  await page.goto(`${baseURL}${urlPath}`);
+  return api;
+}
+
+function parseJoinCommandFlags(cmd: string): {
+  server: string;
+  token: string;
+  caSha256: string;
+} {
+  const extract = (flag: string): string => {
+    const match = cmd.match(new RegExp(`--${flag}\\s+['"]?([^\\s'"]+)['"]?`));
+    return match?.[1] ?? '';
+  };
+  return {
+    server: extract('server'),
+    token: extract('token'),
+    caSha256: extract('ca-sha256'),
+  };
+}
+
+async function reserveLoopbackPort(): Promise<number> {
+  return new Promise<number>((resolve, reject) => {
+    const srv = net.createServer();
+    srv.on('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      if (!addr || typeof addr === 'string') {
+        srv.close(() => reject(new Error('Failed to reserve loopback port')));
+        return;
+      }
+      const { port } = addr;
+      srv.close((err) => {
+        if (err) reject(err);
+        else resolve(port);
+      });
+    });
+  });
+}
+
+async function generateEphemeralMirrorCert(
+  dir: string,
+  domain: string,
+): Promise<{ certPEM: string; keyPEM: string }> {
+  const keyPath = path.join(dir, `${domain}.key`);
+  const certPath = path.join(dir, `${domain}.crt`);
+  await execFileAsync(
+    'openssl',
+    [
+      'req',
+      '-x509',
+      '-newkey',
+      'ec',
+      '-pkeyopt',
+      'ec_paramgen_curve:P-256',
+      '-nodes',
+      '-days',
+      '30',
+      '-subj',
+      `/CN=${domain}`,
+      '-addext',
+      `subjectAltName=DNS:${domain}`,
+      '-keyout',
+      keyPath,
+      '-out',
+      certPath,
+    ],
+    { timeout: 15_000 },
+  );
+  return {
+    certPEM: fs.readFileSync(certPath, 'utf8'),
+    keyPEM: fs.readFileSync(keyPath, 'utf8'),
+  };
+}
+
+function fetchViaMirrorTLS(
+  port: number,
+  serverName: string,
+  caPEM: string,
+  requestPath: string,
+): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      {
+        host: '127.0.0.1',
+        port,
+        path: requestPath,
+        method: 'GET',
+        servername: serverName,
+        ca: caPEM,
+        rejectUnauthorized: true,
+        headers: { Host: `${serverName}:${port}` },
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => chunks.push(chunk));
+        res.on('end', () => {
+          resolve({
+            status: res.statusCode ?? 0,
+            body: Buffer.concat(chunks).toString('utf8'),
+          });
+        });
+      },
+    );
+    req.setTimeout(5_000, () => {
+      req.destroy(new Error(`HTTPS request timed out: ${requestPath}`));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+async function expectListenerClosed(port: number, serverName: string, caPEM: string): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        try {
+          await fetchViaMirrorTLS(port, serverName, caPEM, '/healthz');
+          return false;
+        } catch {
+          return true;
+        }
+      },
+      { timeout: 10_000, intervals: [200, 300, 500] },
+    )
+    .toBe(true);
+}
+
+test.describe('Managed Subscription Mirrors (#216)', () => {
+  test('deploys HTTPS mirror on real reverse agent, delivers subscriptions via yamux, edits, toggles, deletes, and renders RU/mobile cleanly', async ({
+    startIsolated,
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const agentBin = await ensureWaygateAgentBinary(true);
+    const isolated = await startIsolated({ withReverseTunnel: true });
+
+    const consoleErrors: string[] = [];
+    const pageErrors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        const txt = msg.text();
+        if (
+          txt === 'Failed to load resource: the server responded with a status of 401 (Unauthorized)' &&
+          msg.location().url.endsWith('/api/v1/auth/me')
+        ) {
+          return;
+        }
+        consoleErrors.push(txt);
+      }
+    });
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    const api = await openAuthedPage(
+      page,
+      isolated.baseURL,
+      isolated.adminCredentials.username,
+      isolated.adminCredentials.password,
+      '/nodes',
+    );
+
+    // Seed cluster baseline (direct xray node + chain + user + subscription token)
+    const seeded = await apiSeed.seedClusterBaseline(api, isolated.agentAddr);
+
+    // Enroll a real reverse-tunnel node via UI Join command + real waygate-agent process
+    await page.getByRole('button', { name: 'Add Node' }).click();
+    const reverseNodeName = uniqueSuffix('rev-mirror');
+    await page.locator('#reverse-join-node-name').fill(reverseNodeName);
+    await page.getByTestId('generate-join-command-btn').click();
+    await expect(page.getByTestId('reverse-join-command-text')).toContainText('waygate-agent join');
+    const joinCmdText = (await page.getByTestId('reverse-join-command-text').textContent()) ?? '';
+    const flags = parseJoinCommandFlags(joinCmdText);
+
+    const agentDataDir = path.join(isolated.metadata.runDir, 'mirror-agent');
+    fs.mkdirSync(agentDataDir, { recursive: true, mode: 0o700 });
+
+    await execFileAsync(
+      agentBin,
+      [
+        'join',
+        '--server',
+        flags.server,
+        '--token',
+        flags.token,
+        '--ca-sha256',
+        flags.caSha256,
+        '--name',
+        reverseNodeName,
+        '--data-dir',
+        agentDataDir,
+      ],
+      { cwd: REPO_ROOT, timeout: 15_000 },
+    );
+
+    // Pin mirror listener host to loopback for sandboxed E2E execution.
+    const agentConfigPath = path.join(agentDataDir, 'agent.json');
+    const agentCfg = JSON.parse(fs.readFileSync(agentConfigPath, 'utf8')) as Record<string, unknown>;
+    agentCfg.mirror_listen_host = '127.0.0.1';
+    fs.writeFileSync(agentConfigPath, JSON.stringify(agentCfg, null, 2), { mode: 0o600 });
+
+    let agentChild: ChildProcess | null = null;
+    let agentLogs = '';
+    try {
+      agentChild = spawn(agentBin, ['serve', '--config', agentConfigPath], {
+        cwd: REPO_ROOT,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      agentChild.stdout?.on('data', (chunk: Buffer) => {
+        agentLogs += chunk.toString('utf8');
+      });
+      agentChild.stderr?.on('data', (chunk: Buffer) => {
+        agentLogs += chunk.toString('utf8');
+      });
+      await page.getByRole('button', { name: 'Done' }).click();
+
+      let reverseNodeId = 0;
+      await expect
+        .poll(
+          async () => {
+            if (agentChild && agentChild.exitCode !== null) {
+              throw new Error(`waygate-agent exited early (${agentChild.exitCode}): ${agentLogs}`);
+            }
+            const listRes = await api.get<{
+              items: Array<{
+                id: number;
+                name: string;
+                connection_mode?: string;
+                tunnel?: { connected?: boolean };
+              }>;
+            }>('/api/v1/nodes');
+            const found = listRes.items.find((n) => n.name === reverseNodeName);
+            if (found) reverseNodeId = found.id;
+            return Boolean(found && found.connection_mode === 'reverse' && found.tunnel?.connected);
+          },
+          { timeout: 15_000, intervals: [250, 500, 500] },
+        )
+        .toBe(true);
+
+      // Direct node shows explanation notice and hides Deploy CTA
+      await page.goto(`${isolated.baseURL}/nodes/${seeded.node.id}`);
+      const directMirrorsCard = page.getByTestId('node-mirrors-card');
+      await expect(directMirrorsCard).toContainText('direct mTLS mode without an outbound yamux tunnel');
+      await expect(page.getByTestId('deploy-mirror-on-node-button')).toBeHidden();
+
+      // Reverse node shows Deploy Mirror CTA; open drawer with preselected node
+      await page.goto(`${isolated.baseURL}/nodes/${reverseNodeId}`);
+      await expect(page.getByTestId('node-mirrors-card')).toBeVisible();
+      await page.getByTestId('deploy-mirror-on-node-button').click();
+
+      const mirrorDomain = `${uniqueSuffix('sub-m1')}.example.com`;
+      const mirrorPort = await reserveLoopbackPort();
+      const editPort = await reserveLoopbackPort();
+      const certDir = path.join(isolated.metadata.runDir, 'mirror-certs');
+      fs.mkdirSync(certDir, { recursive: true, mode: 0o700 });
+      const { certPEM, keyPEM } = await generateEphemeralMirrorCert(certDir, mirrorDomain);
+
+      await page.locator('#mirror-domain').fill(mirrorDomain);
+      await page.locator('#mirror-listen-port').fill('443');
+      await page.getByTestId('mirror-preflight-button').click();
+      const preflightResult = page.getByTestId('mirror-preflight-result');
+      await expect(preflightResult).toBeVisible({ timeout: 10_000 });
+      await expect(preflightResult).toContainText('Tunnel online');
+
+      await page.locator('#mirror-listen-port').fill(String(mirrorPort));
+      await page.locator('#mirror-cert-pem').fill(certPEM);
+      await page.locator('#mirror-key-pem').fill(keyPEM);
+      await page.getByTestId('mirror-submit-button').click();
+
+      const expectedOrigin = `https://${mirrorDomain}:${mirrorPort}`;
+      await expect(page.getByTestId('node-mirrors-card')).toContainText(expectedOrigin, {
+        timeout: 15_000,
+      });
+
+      // Verify real HTTPS SNI listener on waygate-agent serves healthz + subscription formats over reverse yamux
+      await expect
+        .poll(
+          async () => {
+            try {
+              const res = await fetchViaMirrorTLS(mirrorPort, mirrorDomain, certPEM, '/healthz');
+              return res.status;
+            } catch {
+              return 0;
+            }
+          },
+          { timeout: 10_000, intervals: [200, 300, 500] },
+        )
+        .toBe(200);
+
+      const subToken = seeded.subscription.sub_token;
+      const vlessRes = await fetchViaMirrorTLS(
+        mirrorPort,
+        mirrorDomain,
+        certPEM,
+        `/sub/${subToken}?format=vless`,
+      );
+      expect(vlessRes.status).toBe(200);
+      expect(Buffer.from(vlessRes.body, 'base64').toString('utf8')).toContain('vless://');
+
+      for (const tc of [
+        { format: 'singbox', marker: '"outbounds"' },
+        { format: 'clash', marker: 'proxies:' },
+        { format: 'html', marker: '<!DOCTYPE html>' },
+      ]) {
+        const res = await fetchViaMirrorTLS(
+          mirrorPort,
+          mirrorDomain,
+          certPEM,
+          `/sub/${subToken}?format=${tc.format}`,
+        );
+        expect(res.status).toBe(200);
+        expect(res.body).toContain(tc.marker);
+      }
+
+      // Admin API route MUST return 404 through mirror listener
+      const adminLeak = await fetchViaMirrorTLS(mirrorPort, mirrorDomain, certPEM, '/api/v1/nodes');
+      expect(adminLeak.status).toBe(404);
+
+      // Nodes table displays mirror indicator for reverse node and omits for direct node
+      await page.goto(`${isolated.baseURL}/nodes`);
+      const nodesTable = page.locator('table');
+      const revRow = nodesTable.locator('tr', { hasText: reverseNodeName });
+      await expect(revRow.getByTestId('node-mirror-indicator')).toContainText('/1');
+      const directRow = nodesTable.locator('tr', { hasText: seeded.node.name });
+      await expect(directRow.getByTestId('node-mirror-indicator')).toHaveCount(0);
+
+      // Navigate to Settings -> Mirrors tab
+      await page.goto(`${isolated.baseURL}/settings?tab=mirrors`);
+      const mirrorsTable = page.locator('table');
+      await expect(mirrorsTable).toContainText(expectedOrigin);
+
+      // Manual healthcheck button
+      await mirrorsTable.getByRole('button', { name: 'Check' }).first().click();
+      await expect(page.getByText(/Healthcheck completed/i)).toBeVisible({ timeout: 10_000 });
+
+      // Save External / Manual Mirror URLs and verify sync with General tab
+      const extUrl = 'https://cdn-e2e.example.com';
+      await page.locator('#mirrors-external-sub-mirror-urls').fill(extUrl);
+      await page.getByRole('button', { name: 'Save Manual Mirrors' }).click();
+      await expect(page.getByText(/General settings saved/i)).toBeVisible({ timeout: 10_000 });
+
+      // Subscription JSON via mirror includes the external manual URL
+      const jsonRes = await fetchViaMirrorTLS(
+        mirrorPort,
+        mirrorDomain,
+        certPEM,
+        `/sub/${subToken}?format=json`,
+      );
+      expect(jsonRes.status).toBe(200);
+      expect(jsonRes.body).toContain(extUrl);
+
+      await page.getByRole('tab', { name: 'General & Routing' }).click();
+      await expect(page.locator('#general-sub-mirror-urls')).toHaveValue(extUrl);
+      await page.getByRole('tab', { name: 'Mirrors' }).click();
+
+      // Edit mirror port without replacing cert -> old port closes, new port answers
+      await mirrorsTable.getByRole('button', { name: `Mirror actions for ${mirrorDomain}` }).click();
+      await page.getByRole('menuitem', { name: 'Edit' }).click();
+      await page.locator('#mirror-listen-port').fill(String(editPort));
+      await page.getByTestId('mirror-submit-button').click();
+
+      const updatedOrigin = `https://${mirrorDomain}:${editPort}`;
+      await expect(mirrorsTable).toContainText(updatedOrigin, { timeout: 10_000 });
+      await expectListenerClosed(mirrorPort, mirrorDomain, certPEM);
+      await expect
+        .poll(
+          async () => {
+            try {
+              const res = await fetchViaMirrorTLS(editPort, mirrorDomain, certPEM, '/healthz');
+              return res.status;
+            } catch {
+              return 0;
+            }
+          },
+          { timeout: 10_000, intervals: [200, 300, 500] },
+        )
+        .toBe(200);
+
+      // Disable stops HTTPS listener; Enable brings it back
+      await mirrorsTable.getByRole('button', { name: `Mirror actions for ${mirrorDomain}` }).click();
+      await page.getByRole('menuitem', { name: 'Disable' }).click();
+      await expect(page.getByText('Mirror disabled')).toBeVisible({ timeout: 10_000 });
+      await expectListenerClosed(editPort, mirrorDomain, certPEM);
+
+      await mirrorsTable.getByRole('button', { name: `Mirror actions for ${mirrorDomain}` }).click();
+      await page.getByRole('menuitem', { name: 'Enable' }).click();
+      await expect(page.getByText('Mirror enabled')).toBeVisible({ timeout: 10_000 });
+      await expect
+        .poll(
+          async () => {
+            try {
+              const res = await fetchViaMirrorTLS(editPort, mirrorDomain, certPEM, '/healthz');
+              return res.status;
+            } catch {
+              return 0;
+            }
+          },
+          { timeout: 10_000, intervals: [200, 300, 500] },
+        )
+        .toBe(200);
+
+      // Verify Russian localization and mobile viewport 390x844 has zero horizontal overflow
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.evaluate(() => {
+        window.localStorage.setItem('waygate.lang', 'ru');
+      });
+      await page.reload();
+      await expect(page.getByRole('heading', { name: 'Управляемые зеркала подписок' }).first()).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Внешние / ручные URL зеркал' })).toBeVisible();
+      const mobileOverflow = await page.evaluate(
+        () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      );
+      expect(mobileOverflow).toBe(false);
+
+      // Switch back to EN desktop and delete mirror cleanly
+      await page.evaluate(() => {
+        window.localStorage.setItem('waygate.lang', 'en');
+      });
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.reload();
+
+      await mirrorsTable.getByRole('button', { name: `Mirror actions for ${mirrorDomain}` }).click();
+      await page.getByRole('menuitem', { name: 'Delete' }).click();
+      const confirmDialog = page.getByRole('alertdialog');
+      await expect(confirmDialog).toBeVisible();
+      await confirmDialog.getByRole('button', { name: 'Delete Mirror' }).click();
+      await expect(page.getByTestId('settings-mirrors-tab')).not.toContainText(updatedOrigin, {
+        timeout: 10_000,
+      });
+      await expect(page.getByText('No managed mirrors configured')).toBeVisible({ timeout: 10_000 });
+      await expectListenerClosed(editPort, mirrorDomain, certPEM);
+
+      expect(consoleErrors).toEqual([]);
+      expect(pageErrors).toEqual([]);
+    } finally {
+      if (agentChild && agentChild.exitCode === null) {
+        agentChild.kill('SIGTERM');
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(() => {
+            try {
+              agentChild?.kill('SIGKILL');
+            } catch {
+              // ignored
+            }
+            resolve();
+          }, 3_000);
+          agentChild?.once('exit', () => {
+            clearTimeout(timer);
+            resolve();
+          });
+        });
+      }
+    }
+  });
+});

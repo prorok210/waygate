@@ -26,7 +26,6 @@ import (
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
-	"github.com/prorok210/waygate/internal/sub"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/tunnel"
 	"github.com/prorok210/waygate/internal/upstream"
@@ -46,23 +45,26 @@ const (
 )
 
 type appOptions struct {
-	logger                 *slog.Logger
-	clock                  func() time.Time
-	adminLn                net.Listener
-	subLn                  net.Listener
-	tunnelLn               net.Listener
-	agentClientFactory     clustersync.AgentClientFactory
-	ipProber               ipmgmt.Prober
-	providerOpts           []ipmgmt.ProviderOption
-	telegramBaseURL        string
-	telegramPollTimeout    time.Duration
-	sessionCleanupInterval time.Duration
-	driftReconcileInterval time.Duration
-	resolveIPs             func(ctx context.Context, host string) ([]netip.Addr, error)
-	webFS                  fs.FS
-	webEmbedded            bool
-	hasWebFS               bool
-	strictSingBoxTransport bool
+	logger                   *slog.Logger
+	clock                    func() time.Time
+	adminLn                  net.Listener
+	subLn                    net.Listener
+	tunnelLn                 net.Listener
+	agentClientFactory       clustersync.AgentClientFactory
+	ipProber                 ipmgmt.Prober
+	providerOpts             []ipmgmt.ProviderOption
+	telegramBaseURL          string
+	telegramPollTimeout      time.Duration
+	sessionCleanupInterval   time.Duration
+	driftReconcileInterval   time.Duration
+	resolveIPs               func(ctx context.Context, host string) ([]netip.Addr, error)
+	webFS                    fs.FS
+	webEmbedded              bool
+	hasWebFS                 bool
+	strictSingBoxTransport   bool
+	allowPrivateMirrorHealth bool
+	mirrorCheckInterval      time.Duration
+	mirrorProbeDialFn        func(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
 // AppOption customizes waygated App wiring (primarily for logging and tests).
@@ -190,6 +192,7 @@ type App struct {
 	tunnelRegistry     *tunnel.Registry
 	tunnelServer       *tunnel.Server
 	syncer             *clustersync.ClusterSyncer
+	mirrorMgr          *clustersync.MirrorManager
 	settingsMgr        *server.RuntimeSettingsManager
 	telegramMgr        *reloadableTelegramManager
 	alertEngine        *metrics.AlertEngine
@@ -289,6 +292,11 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 		return nil, err
 	}
 	cleanups = append(cleanups, func() { a.syncer.Close() })
+
+	if err := a.initMirrors(context.Background(), &o, defaults.resolveIPs); err != nil {
+		return nil, err
+	}
+	cleanups = append(cleanups, func() { a.mirrorMgr.Close() })
 
 	if err := a.initMetricsAndAlerts(a.telegramMgr); err != nil {
 		return nil, err
@@ -724,7 +732,8 @@ func (a *App) buildAdminServerConfig(subPrefix string, trustedProxies []netip.Pr
 			now:             a.clock,
 			reconcileMu:     reconcileMu,
 		},
-		Chains: a.newChainServiceAdapter(reconcileMu, resolveIPs),
+		Chains:  a.newChainServiceAdapter(reconcileMu, resolveIPs),
+		Mirrors: a.mirrorMgr,
 		IP: &ipServiceAdapter{
 			store:     a.store,
 			box:       a.box,
@@ -789,42 +798,9 @@ func (a *App) newChainServiceAdapter(reconcileMu *sync.Mutex, resolveIPs func(co
 }
 
 func (a *App) initSubHTTPServer(o *appOptions, subPrefix string, trustedProxies []netip.Prefix) (*http.Server, error) {
-	subProvider, err := clustersync.NewSubProvider(clustersync.SubProviderConfig{
-		Store:               a.store,
-		SubBaseURL:          a.cfg.SubBaseURL,
-		SubMirrorURLs:       append([]string(nil), a.cfg.SubMirrorURLs...),
-		SubPrefix:           subPrefix,
-		ProfileTitle:        a.cfg.ProfileTitle,
-		ProfileUpdateHours:  a.cfg.ProfileUpdateHours,
-		GeneralSettingsFunc: a.settingsMgr.CurrentGeneralSettings,
-		PageConfigFunc:      a.settingsMgr.CurrentPageConfig,
-		XrayOptionsFunc:     a.settingsMgr.CurrentXraySubscriptionOptions,
-		RenderOptionsFunc:   a.settingsMgr.CurrentRenderOptions,
-		Clock:               a.clock,
-	})
+	subHandler, err := a.buildSubHandler(o, subPrefix, trustedProxies, a.cfg.TrustProxyClient)
 	if err != nil {
-		return nil, fmt.Errorf("waygated: init subscription provider: %w", err)
-	}
-
-	subOpts := []sub.Option{
-		sub.WithClock(a.clock),
-		sub.WithLogger(a.logger),
-		sub.WithTrustProxy(a.cfg.TrustProxyClient),
-		sub.WithTrustedProxies(trustedProxies),
-		sub.WithDynamicConfig(a.settingsMgr.CurrentDynamicHandlerConfig),
-	}
-	if o.strictSingBoxTransport {
-		subOpts = append(subOpts, sub.WithStrictSingBoxTransport(true))
-	}
-	if a.cfg.SubBaseURL != "" {
-		subOpts = append(subOpts, sub.WithBaseURL(a.cfg.SubBaseURL))
-	}
-	if len(a.cfg.SubMirrorURLs) > 0 {
-		subOpts = append(subOpts, sub.WithMirrorURLs(a.cfg.SubMirrorURLs))
-	}
-	subHandler, err := sub.NewHandler(subPrefix, subProvider, subOpts...)
-	if err != nil {
-		return nil, fmt.Errorf("waygated: init subscription handler: %w", err)
+		return nil, err
 	}
 
 	subListen := a.cfg.SubListen
@@ -983,6 +959,9 @@ func (a *App) launchBackgroundLoops(runCtx context.Context, adminLn, subLn, tunn
 	a.spawnLoop(func() { _ = a.ipMonitor.Run(runCtx, a.listMonitoredNodes) })
 	a.spawnLoop(func() { a.runSessionCleanupLoop(runCtx) })
 	a.spawnLoop(func() { a.runDriftReconcileLoop(runCtx) })
+	if a.mirrorMgr != nil {
+		a.spawnLoop(func() { a.mirrorMgr.RunHealthLoop(runCtx) })
+	}
 	a.telegramMgr.Start(runCtx)
 }
 
@@ -1056,6 +1035,9 @@ func (a *App) shutdownHTTPServers(ctx context.Context) []error {
 }
 
 func (a *App) closeResources() error {
+	if a.mirrorMgr != nil {
+		a.mirrorMgr.Close()
+	}
 	if a.syncer != nil {
 		a.syncer.Close()
 	}

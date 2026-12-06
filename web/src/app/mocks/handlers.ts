@@ -36,14 +36,17 @@ import {
   resetMockGatewayStore,
 } from './gatewayStore';
 import { mockNotFound as notFound, parseMockId as parseId } from './handlerUtils';
+import { mirrorHandlers } from './handlersMirrors';
 import { nodeHandlers } from './handlersNodes';
 import { opsHandlers, resetMockCoreInstallJobs } from './handlersOps';
+import { resetMockMirrorStore } from './mirrorStore';
 import { resetMockNodeStore } from './nodeStore';
 
 export function resetMockState(): void {
   resetMockNodeStore();
   resetMockCoreInstallJobs();
   resetMockGatewayStore();
+  resetMockMirrorStore();
 }
 
 const encoder = new TextEncoder();
@@ -309,4 +312,4 @@ const coreHandlers = [
   }),
 ];
 
-export const handlers = [...coreHandlers, ...nodeHandlers, ...opsHandlers];
+export const handlers = [...coreHandlers, ...nodeHandlers, ...mirrorHandlers, ...opsHandlers];

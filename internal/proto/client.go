@@ -433,6 +433,52 @@ func (c *AgentClient) StopCore(ctx context.Context) (*StopCoreResponse, error) {
 	return &resp, nil
 }
 
+// SyncMirrors calls PUT /agent/v1/mirrors/sync to reconcile subscription mirror listeners.
+func (c *AgentClient) SyncMirrors(ctx context.Context, req *SyncMirrorsRequest) (*SyncMirrorsResponse, error) {
+	if req == nil {
+		return nil, fmt.Errorf("%w: sync mirrors request is required", ErrInvalidRequest)
+	}
+	payload := SyncMirrorsRequest{
+		Mirrors: make([]MirrorSyncItem, len(req.Mirrors)),
+	}
+	for i, item := range req.Mirrors {
+		norm, err := validateMirrorSyncItem(item)
+		if err != nil {
+			return nil, err
+		}
+		payload.Mirrors[i] = norm
+	}
+	var resp SyncMirrorsResponse
+	if err := c.doJSON(ctx, http.MethodPut, PathMirrorsSync, &payload, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+func validateMirrorSyncItem(item MirrorSyncItem) (MirrorSyncItem, error) {
+	item.Domain = strings.TrimSpace(item.Domain)
+	item.ListenMode = strings.TrimSpace(item.ListenMode)
+	if item.ID <= 0 || item.Domain == "" {
+		return MirrorSyncItem{}, fmt.Errorf("%w: mirror id and domain are required", ErrInvalidRequest)
+	}
+	if item.ListenMode == "" {
+		item.ListenMode = MirrorListenModeDedicatedPort
+	}
+	if item.ListenMode != MirrorListenModeDedicatedPort {
+		return MirrorSyncItem{}, fmt.Errorf("%w: unsupported mirror listen_mode", ErrInvalidRequest)
+	}
+	if item.ListenPort < 1 || item.ListenPort > 65535 {
+		return MirrorSyncItem{}, fmt.Errorf("%w: listen_port must be in 1..65535", ErrInvalidRequest)
+	}
+	if strings.TrimSpace(item.CertPEM) == "" || strings.TrimSpace(item.KeyPEM) == "" {
+		return MirrorSyncItem{}, fmt.Errorf("%w: cert_pem and key_pem are required", ErrInvalidRequest)
+	}
+	if strings.TrimSpace(item.SubPrefix) == "" {
+		return MirrorSyncItem{}, fmt.Errorf("%w: sub_prefix is required", ErrInvalidRequest)
+	}
+	return item, nil
+}
+
 // InstallCore calls POST /agent/v1/core/install to start an asynchronous
 // allowlisted HTTPS binary/zip installation on the node agent.
 func (c *AgentClient) InstallCore(ctx context.Context, req *InstallCoreRequest) (*InstallCoreResponse, error) {

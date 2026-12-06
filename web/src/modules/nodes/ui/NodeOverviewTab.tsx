@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import type { MetricPointDTO, NodeDetailDTO, TimeseriesRange } from '@/api/types';
 import { formatBps, formatBytes, formatThroughputBitsPerSec } from '@/common/format';
 import { Button, InsetMiniTile, TelemetryChart } from '@/common/ui';
@@ -15,6 +15,7 @@ export interface NodeOverviewTabProps {
   error?: string | null;
   onRetry?: () => void;
   onOpenCoreTab?: () => void;
+  mirrorsSlot?: ReactNode;
 }
 
 export function NodeOverviewTab({
@@ -26,6 +27,7 @@ export function NodeOverviewTab({
   error = null,
   onRetry,
   onOpenCoreTab,
+  mirrorsSlot,
 }: NodeOverviewTabProps) {
   const { t } = useI18n();
   const chartLabels = useTelemetryChartLabels();
@@ -325,6 +327,8 @@ export function NodeOverviewTab({
           </div>
         </div>
       </div>
+
+      {mirrorsSlot}
     </div>
   );
 }

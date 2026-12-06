@@ -1,13 +1,20 @@
+import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button, ConfirmDialog, Plus, SubHeaderStrip } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
+import { NodeMirrorIndicator, mirrorsQueries, summarizeMirrorsByNode } from '@/modules/mirrors';
 import { AddNodeDrawer, NodesTable, useNodesInventory } from '@/modules/nodes';
 
 export function NodesPage() {
   const { t } = useI18n();
   const chainsQuery = useQuery(chainsQueries.list());
+  const mirrorsQuery = useQuery(mirrorsQueries.list());
   const inv = useNodesInventory(chainsQuery.data?.items ?? []);
+  const mirrorSummaryByNode = useMemo(
+    () => summarizeMirrorsByNode(mirrorsQuery.data?.items ?? []),
+    [mirrorsQuery.data?.items],
+  );
 
   const freshness =
     inv.counts.attention > 0
@@ -58,6 +65,7 @@ export function NodesPage() {
         onRestart={inv.setRestartTarget}
         onToggleEnabled={inv.toggleEnabled}
         onDelete={inv.setDeleteTarget}
+        renderMirrorBadge={(node) => <NodeMirrorIndicator summary={mirrorSummaryByNode[node.id]} />}
       />
 
       <AddNodeDrawer open={inv.addOpen} onOpenChange={inv.setAddOpen} />

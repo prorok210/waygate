@@ -10,6 +10,7 @@ import { coresRu } from './cores';
 import { gatewaysRu } from './gateways';
 import { ipRu } from './ip';
 import { liveRu } from './live';
+import { mirrorsRu } from './mirrors';
 import { navRu } from './nav';
 import { nodesRu } from './nodes';
 import { overviewRu } from './overview';
@@ -35,6 +36,7 @@ export const ru = {
   ip: ipRu,
   audit: auditRu,
   settings: settingsRu,
+  mirrors: mirrorsRu,
   admins: adminsRu,
   account: accountRu,
 } as const satisfies I18nMessages;

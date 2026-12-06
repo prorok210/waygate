@@ -300,7 +300,11 @@ func runReverseServe(ctx context.Context, cfg AgentConfig, errLog *log.Logger, s
 		return fmt.Errorf("load reverse-tunnel mTLS certificates: %w", err)
 	}
 
-	srv, closer, err := buildTunnelAgentServer(cfg, reloader, errLog)
+	bridge := &tunnelSubProxyBridge{}
+	mirrorSrv := newReverseMirrorServer(cfg, bridge, errLog)
+	defer closeReverseMirrorServer(mirrorSrv)
+
+	srv, closer, err := buildTunnelAgentServer(cfg, reloader, mirrorSrv, errLog)
 	if err != nil {
 		return err
 	}
@@ -316,9 +320,19 @@ func runReverseServe(ctx context.Context, cfg AgentConfig, errLog *log.Logger, s
 		},
 		KeepAliveInterval: keepAlive,
 		Logger:            slogger,
+		OnConnected: func(_ string) {
+			mirrorSrv.CloseUpstreamIdleConnections()
+		},
+		OnDisconnected: func(_ error) {
+			mirrorSrv.CloseUpstreamIdleConnections()
+		},
 	})
 	if err != nil {
 		return fmt.Errorf("init reverse tunnel client: %w", err)
+	}
+	bridge.SetClient(tunnelClient)
+	if err := mirrorSrv.Start(ctx); err != nil {
+		errLog.Printf("mirror state restore warning: %s", agent.SanitizeError(err))
 	}
 
 	sighupCh := make(chan os.Signal, 1)
@@ -350,7 +364,7 @@ func runReverseServe(ctx context.Context, cfg AgentConfig, errLog *log.Logger, s
 	return tunnelClient.Run(ctx, srv.ServeTunnel)
 }
 
-func buildTunnelAgentServer(cfg AgentConfig, reloader *pki.ClientTLSReloader, errLog *log.Logger) (*agent.Server, io.Closer, error) {
+func buildTunnelAgentServer(cfg AgentConfig, reloader *pki.ClientTLSReloader, mirrorSrv *agent.MirrorServer, errLog *log.Logger) (*agent.Server, io.Closer, error) {
 	coreCtrl, coreInstaller, err := buildCoreRuntime(cfg, errLog)
 	if err != nil {
 		return nil, nil, err
@@ -385,7 +399,8 @@ func buildTunnelAgentServer(cfg AgentConfig, reloader *pki.ClientTLSReloader, er
 			days := reloader.MinExpiryDays(time.Now().UTC())
 			return &days
 		},
-		ErrorLog: errLog,
+		ErrorLog:     errLog,
+		MirrorServer: mirrorSrv,
 	})
 	if err != nil {
 		_ = coreInstaller.Close()

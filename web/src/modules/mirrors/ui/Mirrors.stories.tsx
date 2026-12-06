@@ -1,0 +1,168 @@
+import { expect, fn } from 'storybook/test';
+import preview from '../../../../.storybook/preview';
+import type { MirrorDTO, NodeDTO } from '@/api/types';
+import { MOCK_NODES } from '@/app/mocks/fixtures';
+import { handlers } from '@/app/mocks/handlers';
+import { MOCK_MIRRORS } from '@/app/mocks/mirrorStore';
+import { MirrorFormDrawer } from './MirrorFormDrawer';
+import { MirrorsSettingsTab } from './MirrorsSettingsTab';
+import { MirrorsTable } from './MirrorsTable';
+import { NodeMirrorsCard } from './NodeMirrorsCard';
+
+const REVERSE_NODE: NodeDTO = {
+  ...MOCK_NODES[3]!,
+  connection_mode: 'reverse',
+  tunnel: {
+    connected: true,
+    transport: 'mtls',
+    remote_addr: '198.51.100.84:51234',
+    uptime_sec: 14400,
+  },
+};
+
+const DIRECT_NODE: NodeDTO = {
+  ...MOCK_NODES[0]!,
+  connection_mode: 'direct',
+};
+
+const STORY_NODES: NodeDTO[] = [DIRECT_NODE, REVERSE_NODE];
+
+const ALL_STATUS_MIRRORS: MirrorDTO[] = [
+  MOCK_MIRRORS[0]!,
+  {
+    ...MOCK_MIRRORS[0]!,
+    id: 3,
+    domain: 'prov-fi.example.com',
+    url: 'https://prov-fi.example.com:2096',
+    status: 'provisioning',
+    last_check_at: undefined,
+    last_latency_ms: 0,
+  },
+  MOCK_MIRRORS[1]!,
+  {
+    ...MOCK_MIRRORS[1]!,
+    id: 4,
+    domain: 'err-fi.example.com',
+    url: 'https://err-fi.example.com:8443',
+    status: 'error',
+    consecutive_failures: 4,
+    last_error: 'TLS handshake EOF via reverse tunnel',
+  },
+  {
+    ...MOCK_MIRRORS[0]!,
+    id: 5,
+    domain: 'off-fi.example.com',
+    url: 'https://off-fi.example.com:8443',
+    enabled: false,
+    status: 'disabled',
+  },
+];
+
+const meta = preview.meta({
+  title: 'Mirrors/ManagedMirrors',
+  component: MirrorsSettingsTab,
+  args: {
+    nodes: STORY_NODES,
+  },
+  beforeEach({ msw }) {
+    msw.use(...handlers);
+  },
+});
+
+export const SettingsTabDefault = meta.story({
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByTestId('settings-mirrors-tab')).toBeVisible();
+    await expect((await canvas.findAllByText('https://sub-fi.example.com:2096')).length).toBeGreaterThan(0);
+  },
+});
+
+export const TableAllStatuses = meta.story({
+  render: () => (
+    <MirrorsTable
+      mirrors={ALL_STATUS_MIRRORS}
+      loading={false}
+      error={null}
+      onRetry={fn()}
+      search=""
+      onSearchChange={fn()}
+      busyMirrorId={null}
+      copiedId={null}
+      onCopyUrl={fn()}
+      onCheck={fn()}
+      onToggleEnabled={fn()}
+      onEdit={fn()}
+      onDelete={fn()}
+      onAddMirror={fn()}
+    />
+  ),
+  play: async ({ canvas }) => {
+    await expect((await canvas.findAllByText('https://err-fi.example.com:8443')).length).toBeGreaterThan(0);
+    await expect((await canvas.findAllByText(/TLS handshake EOF/i)).length).toBeGreaterThan(0);
+  },
+});
+
+export const TableEmpty = meta.story({
+  render: () => (
+    <MirrorsTable
+      mirrors={[]}
+      loading={false}
+      error={null}
+      onRetry={fn()}
+      search=""
+      onSearchChange={fn()}
+      busyMirrorId={null}
+      copiedId={null}
+      onCopyUrl={fn()}
+      onCheck={fn()}
+      onToggleEnabled={fn()}
+      onEdit={fn()}
+      onDelete={fn()}
+      onAddMirror={fn()}
+    />
+  ),
+});
+
+export const DrawerCreatePreflight = meta.story({
+  render: () => (
+    <MirrorFormDrawer
+      open
+      onOpenChange={fn()}
+      editingMirror={null}
+      defaultNodeId={4}
+      nodes={STORY_NODES}
+      onSaved={fn()}
+    />
+  ),
+  play: async ({ userEvent }) => {
+    const body = document.body;
+    const domainInput = body.querySelector<HTMLInputElement>('#mirror-domain');
+    if (domainInput) {
+      await userEvent.type(domainInput, 'new-fi.example.com');
+    }
+    const preflightBtn = body.querySelector<HTMLButtonElement>('[data-testid="mirror-preflight-button"]');
+    if (preflightBtn) {
+      await userEvent.click(preflightBtn);
+    }
+  },
+});
+
+export const NodeCardReverse = meta.story({
+  render: () => (
+    <NodeMirrorsCard node={REVERSE_NODE} mirrors={MOCK_MIRRORS} loading={false} error={null} onRetry={fn()} />
+  ),
+});
+
+export const NodeCardDirect = meta.story({
+  render: () => (
+    <NodeMirrorsCard node={DIRECT_NODE} mirrors={[]} loading={false} error={null} onRetry={fn()} />
+  ),
+});
+
+export const SettingsTabRussian = meta.story({
+  globals: {
+    locale: 'ru',
+  },
+  play: async ({ canvas }) => {
+    await expect((await canvas.findAllByText('Управляемые зеркала подписок')).length).toBeGreaterThan(0);
+  },
+});

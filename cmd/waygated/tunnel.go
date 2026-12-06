@@ -88,16 +88,22 @@ func (a *App) initReverseTunnel(o *appOptions) error {
 	}
 	defer crypto.SecureZero(keyPEM)
 
+	subProxyFactory, err := a.buildMirrorSubProxyFactory(o)
+	if err != nil {
+		return err
+	}
+
 	srv, err := tunnel.NewServer(tunnel.ServerConfig{
-		ListenAddr:    listenAddr,
-		CACertPEM:     caPEM,
-		ServerCertPEM: certPEM,
-		ServerKeyPEM:  keyPEM,
-		Registry:      a.tunnelRegistry,
-		ResolveNode:   a.resolveTunnelNode,
-		EnrollHandler: a.handleAgentEnroll,
-		Clock:         a.clock,
-		Logger:        a.logger,
+		ListenAddr:      listenAddr,
+		CACertPEM:       caPEM,
+		ServerCertPEM:   certPEM,
+		ServerKeyPEM:    keyPEM,
+		Registry:        a.tunnelRegistry,
+		ResolveNode:     a.resolveTunnelNode,
+		EnrollHandler:   a.handleAgentEnroll,
+		SubProxyHandler: subProxyFactory,
+		Clock:           a.clock,
+		Logger:          a.logger,
 	})
 	if err != nil {
 		return fmt.Errorf("waygated: init reverse-tunnel server: %w", err)
@@ -146,6 +152,9 @@ func (a *App) resolveTunnelNode(ctx context.Context, agentIdentity string) (int6
 func (a *App) handleTunnelSessionChange(nodeID int64, connected bool, _ tunnel.SessionInfo) {
 	if a.hybridFactory != nil {
 		a.hybridFactory.EvictNode(nodeID)
+	}
+	if a.mirrorMgr != nil {
+		a.mirrorMgr.OnNodeTunnelChange(nodeID, connected)
 	}
 	if a.store == nil || a.sseHub == nil {
 		return

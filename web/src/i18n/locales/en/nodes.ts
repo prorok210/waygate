@@ -408,5 +408,7 @@ export const nodesEn = {
   workbench: nodesWorkbenchEn,
   coreInstall: nodesCoreInstallEn,
   ...nodesCoreEn,
+  mirrorsCountBadge: '{{active}}/{{total}} mirrors',
+  mirrorsCountBadgeAria: '{{active}} active of {{total}} subscription mirrors',
   generateRealityKeypair: 'Generate REALITY Keypair',
 } as const;

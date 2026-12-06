@@ -22,6 +22,8 @@ const (
 	DefaultMaxStreamWindowSize = 256 * 1024
 	// DefaultMaxConcurrentStreams caps simultaneous in-flight HTTP RPC streams per node session.
 	DefaultMaxConcurrentStreams = 64
+	// DefaultMaxReverseStreams caps simultaneous reverse subscription proxy streams from agent to CP.
+	DefaultMaxReverseStreams = 32
 	// DefaultAcceptBacklog bounds queued incoming yamux streams awaiting Accept.
 	DefaultAcceptBacklog = 64
 	// DefaultHandshakeTimeout bounds outer and inner TLS handshakes on tunnel connections.
