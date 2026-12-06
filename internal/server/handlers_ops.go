@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1032,6 +1033,7 @@ func (s *Server) handlePatchProvider(w http.ResponseWriter, r *http.Request, ac 
 		writeStoreError(w, err, "provider not found", "provider with this name already exists")
 		return
 	}
+	s.invalidateProviderServersCache(updated.ID)
 
 	var respDTO ProviderDTO
 	if updatedDTO != nil {
@@ -1096,6 +1098,7 @@ func (s *Server) handleDeleteProvider(w http.ResponseWriter, r *http.Request, ac
 		writeStoreError(w, err, "provider not found", "")
 		return
 	}
+	s.invalidateProviderServersCache(id)
 	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "provider.delete", "provider", strconv.FormatInt(id, 10), nil)
 	writeJSON(w, http.StatusOK, OKResponse{OK: true})
 }
@@ -1265,6 +1268,162 @@ func (s *Server) recordProviderTestAudit(ctx context.Context, actor string, p st
 		meta["detail"] = resp.Detail
 	}
 	_ = s.auth.Audit().Record(auditCtx, actor, "provider.test", "provider", strconv.FormatInt(p.ID, 10), meta)
+}
+
+const (
+	providerDiscoveryCacheTTL = 30 * time.Second
+	providerDiscoveryTimeout  = 15 * time.Second
+)
+
+type providerServersCacheEntry struct {
+	items       []CloudServerDTO
+	providerUpd time.Time
+	expiresAt   time.Time
+}
+
+func (s *Server) getCachedProviderServers(providerID int64, providerUpd time.Time) ([]CloudServerDTO, bool) {
+	now := s.now()
+	s.serverDiscoveryMu.Lock()
+	defer s.serverDiscoveryMu.Unlock()
+	if s.serverDiscoveryCache == nil {
+		return nil, false
+	}
+	entry, ok := s.serverDiscoveryCache[providerID]
+	if !ok || !entry.providerUpd.Equal(providerUpd) || !now.Before(entry.expiresAt) {
+		return nil, false
+	}
+	return slices.Clone(entry.items), true
+}
+
+func (s *Server) setCachedProviderServers(providerID int64, providerUpd time.Time, items []CloudServerDTO) {
+	s.serverDiscoveryMu.Lock()
+	defer s.serverDiscoveryMu.Unlock()
+	if s.serverDiscoveryCache == nil {
+		s.serverDiscoveryCache = make(map[int64]providerServersCacheEntry)
+	}
+	s.serverDiscoveryCache[providerID] = providerServersCacheEntry{
+		items:       slices.Clone(items),
+		providerUpd: providerUpd,
+		expiresAt:   s.now().Add(providerDiscoveryCacheTTL),
+	}
+}
+
+func (s *Server) invalidateProviderServersCache(providerID int64) {
+	s.serverDiscoveryMu.Lock()
+	defer s.serverDiscoveryMu.Unlock()
+	delete(s.serverDiscoveryCache, providerID)
+}
+
+func parseBoolQueryParam(r *http.Request, name string) (bool, error) {
+	raw := strings.TrimSpace(r.URL.Query().Get(name))
+	if raw == "" {
+		return false, nil
+	}
+	switch strings.ToLower(raw) {
+	case "true", "1", "yes":
+		return true, nil
+	case "false", "0", "no":
+		return false, nil
+	default:
+		return false, fmt.Errorf("invalid %s query parameter", name)
+	}
+}
+
+func (s *Server) providerSupportsDiscovery(p store.Provider) bool {
+	if p.Category != string(ipmgmt.CategoryVM) {
+		return false
+	}
+	if desc, ok := s.catalog.GetDescriptor(p.Kind); ok && !desc.Capabilities.CanDiscoverServers {
+		return false
+	}
+	return true
+}
+
+func (s *Server) resolveDiscoveryProvider(ctx context.Context, p store.Provider) (ipmgmt.ServerDiscoverer, error) {
+	if !s.providerSupportsDiscovery(p) {
+		return nil, ipmgmt.ErrUnsupported
+	}
+	if s.providerResolver == nil {
+		return nil, errResolverUnavailable
+	}
+	inst, err := s.providerResolver.ResolveProvider(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	disc, ok := inst.(ipmgmt.ServerDiscoverer)
+	if !ok || !inst.Capabilities().CanDiscoverServers {
+		return nil, ipmgmt.ErrUnsupported
+	}
+	return disc, nil
+}
+
+func (s *Server) routeProviderServers(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAuth(w, r); !ok {
+		return
+	}
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w, http.MethodGet)
+		return
+	}
+	id, err := parsePositiveID(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid provider id")
+		return
+	}
+	refresh, err := parseBoolQueryParam(r, "refresh")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+
+	p, err := s.store.GetProviderByID(r.Context(), id)
+	if err != nil {
+		writeStoreError(w, err, "provider not found", "")
+		return
+	}
+	if !s.providerSupportsDiscovery(*p) {
+		writeError(w, http.StatusBadRequest, "discovery_unsupported", "provider does not support server discovery")
+		return
+	}
+	if !refresh {
+		if cached, ok := s.getCachedProviderServers(id, p.UpdatedAt); ok {
+			writeJSON(w, http.StatusOK, ProviderServersResponse{Items: cached})
+			return
+		}
+	}
+
+	callCtx, cancel := context.WithTimeout(r.Context(), providerDiscoveryTimeout)
+	defer cancel()
+	disc, err := s.resolveDiscoveryProvider(callCtx, *p)
+	if err != nil {
+		writeProviderDiscoveryError(w, err, "failed to resolve provider for server discovery")
+		return
+	}
+	servers, err := disc.ListServers(callCtx)
+	if err != nil {
+		writeProviderDiscoveryError(w, err, "failed to list servers from provider")
+		return
+	}
+	items := cloudServersToDTO(servers)
+	s.setCachedProviderServers(id, p.UpdatedAt, items)
+	writeJSON(w, http.StatusOK, ProviderServersResponse{Items: items})
+}
+
+var errResolverUnavailable = errors.New("provider resolver is not configured")
+
+func writeProviderDiscoveryError(w http.ResponseWriter, err error, badGatewayMsg string) {
+	switch {
+	case errors.Is(err, errResolverUnavailable):
+		writeServiceUnavailable(w, "provider resolver is not configured")
+	case errors.Is(err, ipmgmt.ErrUnsupported):
+		writeError(w, http.StatusBadRequest, "discovery_unsupported", "provider does not support server discovery")
+	case errors.Is(err, ipmgmt.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "cloud server not found")
+	case errors.Is(err, ipmgmt.ErrInvalidConfig):
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid server discovery input")
+	default:
+		writeError(w, http.StatusBadGateway, "bad_gateway", badGatewayMsg)
+	}
 }
 
 func (s *Server) routeIPRotations(w http.ResponseWriter, r *http.Request) {

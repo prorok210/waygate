@@ -57,5 +57,6 @@ export function assertNoSymlinksOnPath(targetPath: string): void {
 export const SCRATCH_TMP_DIR = resolveScratchTmpDir();
 export const WAYGATED_BIN_PATH = path.join(SCRATCH_TMP_DIR, 'waygated');
 export const WAYGATE_AGENT_BIN_PATH = path.join(SCRATCH_TMP_DIR, 'waygate-agent');
+export const EXAMPLE_PROVIDER_BIN_PATH = path.join(SCRATCH_TMP_DIR, 'waygate-provider-example');
 export const DEFAULT_RUNTIME_FILE_PATH = path.join(SCRATCH_TMP_DIR, 'e2e-runtime.json');
 export const SCREENSHOT_DIR = path.join(SCRATCH_TMP_DIR, 'screenshots');

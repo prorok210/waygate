@@ -87,9 +87,17 @@ func TestRegistryBuiltinsAndPluginLifecycle(t *testing.T) {
 	assert.True(t, vmDesc.Capabilities.CanAllocateIP)
 	assert.True(t, vmDesc.Capabilities.CanRotateIP)
 	assert.True(t, vmDesc.Capabilities.CanRebootServer)
+	assert.True(t, vmDesc.Capabilities.CanDiscoverServers)
 	assert.Equal(t, []string{"allocate_ip", "assign_ip", "release_ip"}, vmDesc.Capabilities.RotationFlow)
-	require.Len(t, vmDesc.NodeFields, 1)
+	require.Len(t, vmDesc.NodeFields, 5)
 	assert.Equal(t, "server_id", vmDesc.NodeFields[0].Key)
+	assert.Equal(t, []string{
+		"server_id",
+		"datacenter",
+		"home_location",
+		"primary_ip_id_ipv4",
+		"primary_ip_id_ipv6",
+	}, fieldKeys(vmDesc.NodeFields))
 
 	dnsDesc, ok := reg.GetDescriptor("example-dns")
 	require.True(t, ok)
@@ -98,6 +106,7 @@ func TestRegistryBuiltinsAndPluginLifecycle(t *testing.T) {
 	assert.True(t, dnsDesc.Capabilities.CanManageDNS)
 	assert.False(t, dnsDesc.Capabilities.CanRotateIP)
 	assert.False(t, dnsDesc.Capabilities.CanRebootServer)
+	assert.False(t, dnsDesc.Capabilities.CanDiscoverServers)
 	assert.Empty(t, dnsDesc.Capabilities.RotationFlow)
 	require.Len(t, dnsDesc.NodeFields, 2)
 
@@ -676,6 +685,146 @@ esac
 		assert.Equal(t, "act-3", rbRunning.ActionID)
 		assert.Equal(t, "running", rbRunning.Status)
 		assert.False(t, rbRunning.Rebooted)
+	})
+}
+
+func TestPluginServerDiscoveryAndBackwardCompatibility(t *testing.T) {
+	t.Parallel()
+
+	t.Run("example-vm list_servers and get_server succeed", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+
+		dir := t.TempDir()
+		require.NoError(t, os.Chmod(dir, 0o750))
+		vmBin := filepath.Join(dir, "example-vm")
+		buildCmd := exec.Command("go", "build", "-o", vmBin, "../../cmd/waygate-provider-example")
+		out, err := buildCmd.CombinedOutput()
+		require.NoError(t, err, "build waygate-provider-example: %s", string(out))
+		require.NoError(t, os.Chmod(vmBin, 0o750))
+
+		reg := NewRegistry()
+		require.NoError(t, reg.LoadPluginsDir(ctx, dir))
+		prov, err := reg.NewProvider("example-vm", map[string]string{"api_token": "tok"})
+		require.NoError(t, err)
+
+		disc, ok := prov.(ServerDiscoverer)
+		require.True(t, ok)
+
+		servers, err := disc.ListServers(ctx)
+		require.NoError(t, err)
+		require.Len(t, servers, 3)
+		assert.Equal(t, "ex-srv-1", servers[0].ID)
+		assert.Equal(t, "running", servers[0].Status)
+		assert.Equal(t, "198.51.100.10", servers[0].PublicIPv4)
+		assert.Equal(t, "2001:db8::10", servers[0].PublicIPv6)
+
+		srv2, err := disc.GetServer(ctx, "ex-srv-2")
+		require.NoError(t, err)
+		assert.Equal(t, "off", srv2.Status)
+		assert.Equal(t, "203.0.113.200", srv2.PublicIPv4)
+
+		_, err = disc.GetServer(ctx, "ex-srv-missing")
+		require.ErrorIs(t, err, ErrNotFound)
+	})
+
+	t.Run("legacy v1 plugin without can_discover_servers never spawns subprocess", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+
+		dir := t.TempDir()
+		require.NoError(t, os.Chmod(dir, 0o750))
+		marker := filepath.Join(t.TempDir(), "invoked.txt")
+		script := fmt.Sprintf(`#!/bin/sh
+req=$(cat)
+case "$req" in
+  *'"action":"manifest"'*)
+    echo '{"ok":true,"result":{"protocol_version":1,"kind":"legacy-vm","category":"vm","display_name":"Legacy VM","capabilities":{"can_allocate_ip":true,"can_manage_dns":false,"requires_manual_ip":false}}}'
+    ;;
+  *'"action":"validate"'*)
+    echo '{"ok":true,"result":{"valid":true}}'
+    ;;
+  *)
+    echo "$req" >> %q
+    echo '{"ok":false,"error":"should not run"}'
+    ;;
+esac
+`, marker)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "legacy-vm"), []byte(script), 0o750))
+
+		reg := NewRegistry()
+		require.NoError(t, reg.LoadPluginsDir(ctx, dir))
+		desc, ok := reg.GetDescriptor("legacy-vm")
+		require.True(t, ok)
+		assert.False(t, desc.Capabilities.CanDiscoverServers)
+
+		prov, err := reg.NewProvider("legacy-vm", nil)
+		require.NoError(t, err)
+		disc, ok := prov.(ServerDiscoverer)
+		require.True(t, ok)
+
+		_, err = disc.ListServers(ctx)
+		require.ErrorIs(t, err, ErrUnsupported)
+		_, err = disc.GetServer(ctx, "srv-1")
+		require.ErrorIs(t, err, ErrUnsupported)
+
+		_, statErr := os.Stat(marker)
+		assert.True(t, os.IsNotExist(statErr), "legacy plugin must never be spawned for server discovery")
+	})
+
+	t.Run("dns plugin advertising can_discover_servers fails closed and bad IPs/secrets are blocked", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+
+		dirBadDNS := t.TempDir()
+		require.NoError(t, os.Chmod(dirBadDNS, 0o750))
+		badDNSScript := `#!/bin/sh
+echo '{"ok":true,"result":{"protocol_version":1,"kind":"bad-dns","category":"dns","display_name":"Bad DNS","capabilities":{"can_manage_dns":true,"can_discover_servers":true}}}'
+`
+		require.NoError(t, os.WriteFile(filepath.Join(dirBadDNS, "bad-dns"), []byte(badDNSScript), 0o750))
+		regDNS := NewRegistry()
+		err := regDNS.LoadPluginsDir(ctx, dirBadDNS)
+		require.ErrorIs(t, err, ErrInvalidConfig)
+
+		dirVM := t.TempDir()
+		require.NoError(t, os.Chmod(dirVM, 0o750))
+		const secret = "plugin-disc-secret-xyz"
+		vmScript := `#!/bin/sh
+req=$(cat)
+case "$req" in
+  *'"action":"manifest"'*)
+    echo '{"ok":true,"result":{"protocol_version":1,"kind":"edge-disc","category":"vm","display_name":"Edge Disc","capabilities":{"can_allocate_ip":true,"can_discover_servers":true},"fields":[{"key":"api_token","label":"Token","type":"password","secret":true}]}}'
+    ;;
+  *'"action":"validate"'*)
+    echo '{"ok":true,"result":{"valid":true}}'
+    ;;
+  *'"action":"list_servers"'*)
+    echo '{"ok":true,"result":{"servers":[{"id":"s1","name":"priv","status":"running","public_ipv4":"10.250.0.5"}]}}'
+    ;;
+  *'"action":"get_server"'*)
+    echo '{"ok":false,"error":"backend failed with ` + secret + `"}'
+    exit 1
+    ;;
+esac
+`
+		require.NoError(t, os.WriteFile(filepath.Join(dirVM, "edge-disc"), []byte(vmScript), 0o750))
+		regVM := NewRegistry()
+		require.NoError(t, regVM.LoadPluginsDir(ctx, dirVM))
+		prov, err := regVM.NewProvider("edge-disc", map[string]string{"api_token": secret})
+		require.NoError(t, err)
+		disc, ok := prov.(ServerDiscoverer)
+		require.True(t, ok)
+
+		_, err = disc.ListServers(ctx)
+		require.ErrorIs(t, err, ErrInvalidIP)
+
+		_, err = disc.GetServer(ctx, "s1")
+		require.Error(t, err)
+		assert.NotContains(t, err.Error(), secret)
+		assert.Contains(t, err.Error(), "[REDACTED]")
 	})
 }
 

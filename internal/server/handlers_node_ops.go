@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
@@ -472,4 +473,121 @@ func (s *Server) routeNodeReboot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) routeNodeProviderInfo(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAuth(w, r); !ok {
+		return
+	}
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w, http.MethodGet)
+		return
+	}
+	id, err := parsePositiveID(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid node id")
+		return
+	}
+
+	ctx := r.Context()
+	node, err := s.store.GetNodeByID(ctx, id)
+	if err != nil {
+		writeStoreError(w, err, "node not found", "")
+		return
+	}
+
+	meta := parseProviderMetaOrEmpty(node.IPProviderMetaJSON)
+	serverID := strings.TrimSpace(meta["server_id"])
+	resp := NodeProviderInfoDTO{
+		NodeID:         node.ID,
+		Supported:      false,
+		ServerID:       serverID,
+		NodePublicIPv4: strings.TrimSpace(node.PublicIPv4),
+		NodePublicIPv6: strings.TrimSpace(node.PublicIPv6),
+	}
+	srvDTO, provider, supported, err := s.fetchNodeProviderServer(ctx, node, serverID)
+	if provider != nil {
+		resp.ProviderID = &provider.ID
+		resp.ProviderName = provider.Name
+		resp.ProviderKind = provider.Kind
+	}
+	if err != nil {
+		if errors.Is(err, errResolverUnavailable) {
+			writeServiceUnavailable(w, "provider resolver is not configured")
+			return
+		}
+		resp.Supported = supported
+		if errors.Is(err, ipmgmt.ErrNotFound) {
+			resp.ErrorCode = "server_not_found"
+			resp.Error = "cloud server was not found in provider account"
+		} else {
+			resp.ErrorCode = "provider_error"
+			resp.Error = "failed to fetch cloud server status from provider"
+		}
+		writeJSON(w, http.StatusOK, resp)
+		return
+	}
+	if !supported || srvDTO == nil {
+		writeJSON(w, http.StatusOK, resp)
+		return
+	}
+
+	resp.Supported = true
+	resp.Server = srvDTO
+	resp.IPv4Drift = !canonicalIPsEqual(resp.NodePublicIPv4, srvDTO.PublicIPv4)
+	resp.IPv6Drift = !canonicalIPsEqual(resp.NodePublicIPv6, srvDTO.PublicIPv6)
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) fetchNodeProviderServer(
+	ctx context.Context,
+	node *store.Node,
+	serverID string,
+) (*CloudServerDTO, *store.Provider, bool, error) {
+	if node == nil || node.IPProviderID == nil || *node.IPProviderID <= 0 {
+		return nil, nil, false, nil
+	}
+	p, err := s.store.GetProviderByID(ctx, *node.IPProviderID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, nil, false, nil
+		}
+		return nil, nil, false, err
+	}
+	if !s.providerSupportsDiscovery(*p) || serverID == "" {
+		return nil, p, false, nil
+	}
+
+	callCtx, cancel := context.WithTimeout(ctx, providerDiscoveryTimeout)
+	defer cancel()
+	disc, err := s.resolveDiscoveryProvider(callCtx, *p)
+	if err != nil {
+		if errors.Is(err, ipmgmt.ErrUnsupported) {
+			return nil, p, false, nil
+		}
+		return nil, p, true, err
+	}
+	srv, err := disc.GetServer(callCtx, serverID)
+	if err != nil {
+		if errors.Is(err, ipmgmt.ErrUnsupported) {
+			return nil, p, false, nil
+		}
+		return nil, p, true, err
+	}
+	dto := cloudServerToDTO(*srv)
+	return &dto, p, true, nil
+}
+
+func canonicalIPsEqual(a, b string) bool {
+	ta := strings.TrimSpace(a)
+	tb := strings.TrimSpace(b)
+	if ta == "" || tb == "" {
+		return ta == "" && tb == ""
+	}
+	pa, errA := netip.ParseAddr(ta)
+	pb, errB := netip.ParseAddr(tb)
+	if errA == nil && errB == nil {
+		return pa == pb
+	}
+	return strings.EqualFold(ta, tb)
 }

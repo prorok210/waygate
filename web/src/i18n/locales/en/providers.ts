@@ -58,6 +58,7 @@ export const providersEn = {
   capAllocateIp: 'Allocate IP',
   capRotateIp: 'Rotate IP',
   capRebootVm: 'Reboot VM',
+  capDiscoverServers: 'Server Discovery',
   capManageDns: 'Manage DNS',
   capManualIp: 'Manual IP Input',
   createSubmit: 'Create Provider',

@@ -6,7 +6,12 @@ import type {
   NodeDTO,
 } from '@/api/types';
 import { MOCK_CORES } from './fixtures';
-import { buildMockNodeConfig, buildMockNodeDetail, buildMockNodeHostInfo } from './fixturesNodeDetail';
+import {
+  buildMockNodeConfig,
+  buildMockNodeDetail,
+  buildMockNodeHostInfo,
+  buildMockNodeProviderInfo,
+} from './fixturesNodeDetail';
 import { mockNotFound as notFound, parseMockId as parseId } from './handlerUtils';
 import { clearMockCoreInstallJob } from './handlersOps';
 import {
@@ -93,6 +98,10 @@ export const nodeHandlers = [
   }),
   http.get('/api/v1/nodes/:id/hostinfo', ({ params }) => {
     const info = buildMockNodeHostInfo(parseId(params.id));
+    return info ? HttpResponse.json(info) : notFound('node');
+  }),
+  http.get('/api/v1/nodes/:id/provider-info', ({ params }) => {
+    const info = buildMockNodeProviderInfo(parseId(params.id));
     return info ? HttpResponse.json(info) : notFound('node');
   }),
   http.get('/api/v1/nodes/:id/config', ({ params }) => {

@@ -25,6 +25,7 @@ import {
   STORY_NOW,
 } from './fixtures';
 import { MOCK_QR_SVG } from './fixturesNodeDetail';
+import { MOCK_CLOUD_SERVERS } from './fixturesProviders';
 import {
   createMockGateway,
   deleteMockGateway,
@@ -229,6 +230,19 @@ const coreHandlers = [
   http.post('/api/v1/providers/:id/test', ({ params }) => {
     const res = testMockSavedProvider(parseId(params.id));
     return HttpResponse.json(res.data, { status: res.status });
+  }),
+  http.get('/api/v1/providers/:id/servers', ({ params }) => {
+    const id = parseId(params.id);
+    const prov = listMockProviders().find((p) => p.id === id);
+    if (!prov) return notFound('provider');
+    const desc = MOCK_PROVIDER_CATALOG.find((c) => c.kind === prov.kind);
+    if (!desc?.capabilities.can_discover_servers) {
+      return HttpResponse.json(
+        { code: 'discovery_unsupported', error: 'provider does not support server discovery' },
+        { status: 400 },
+      );
+    }
+    return HttpResponse.json({ items: MOCK_CLOUD_SERVERS[id] ?? [] });
   }),
   http.delete('/api/v1/providers/:id', ({ params }) =>
     deleteMockProvider(parseId(params.id)) ? HttpResponse.json({ ok: true }) : notFound('provider'),

@@ -1163,6 +1163,11 @@ func testOpenAPIIPProvidersAndRotations(t *testing.T, h *contractHarness) {
 	var catResp ListEnvelope[ProviderDescriptorDTO]
 	require.NoError(t, json.Unmarshal(catRec.Body.Bytes(), &catResp))
 	assert.GreaterOrEqual(t, len(catResp.Items), 4)
+	for _, desc := range catResp.Items {
+		if desc.Kind == "hetzner" || desc.Kind == "example-vm" {
+			assert.True(t, desc.Capabilities.CanDiscoverServers, "kind=%s must support discovery", desc.Kind)
+		}
+	}
 
 	h.do(env, http.MethodGet, "/api/v1/providers/catalog?category=vm", nil, sess, http.StatusOK)
 
@@ -1180,15 +1185,36 @@ func testOpenAPIIPProvidersAndRotations(t *testing.T, h *contractHarness) {
 	assert.Equal(t, "example-vm", pluginProv.Kind)
 	assert.Equal(t, "vm", pluginProv.Category)
 	exerciseOpenAPIPluginProviderEditAndTest(t, h, env, sess, pluginProv)
-	h.do(env, http.MethodDelete, "/api/v1/providers/"+strconv.FormatInt(pluginProv.ID, 10), nil, sess, http.StatusOK)
+
+	// GET /api/v1/providers/{id}/servers
+	serversRec := h.do(env, http.MethodGet, "/api/v1/providers/"+strconv.FormatInt(pluginProv.ID, 10)+"/servers?refresh=true", nil, sess, http.StatusOK)
+	var serversResp ProviderServersResponse
+	require.NoError(t, json.Unmarshal(serversRec.Body.Bytes(), &serversResp))
+	assert.GreaterOrEqual(t, len(serversResp.Items), 3)
 
 	node := &store.Node{
-		Name:       "ip-node-1",
-		AgentAddr:  "10.250.0.30:9223",
-		PublicIPv4: "198.51.100.30",
-		Enabled:    true,
+		Name:               "ip-node-1",
+		AgentAddr:          "10.250.0.30:9223",
+		PublicIPv4:         "198.51.100.30",
+		IPProviderID:       &pluginProv.ID,
+		IPProviderMetaJSON: `{"server_id":"ex-srv-1"}`,
+		Enabled:            true,
 	}
 	require.NoError(t, env.st.CreateNode(ctx, node))
+
+	// GET /api/v1/nodes/{id}/provider-info
+	pInfoRec := h.do(env, http.MethodGet, "/api/v1/nodes/"+strconv.FormatInt(node.ID, 10)+"/provider-info", nil, sess, http.StatusOK)
+	var pInfoResp NodeProviderInfoDTO
+	require.NoError(t, json.Unmarshal(pInfoRec.Body.Bytes(), &pInfoResp))
+	assert.True(t, pInfoResp.Supported)
+	assert.True(t, pInfoResp.IPv4Drift)
+	require.NotNil(t, pInfoResp.Server)
+	assert.Equal(t, "ex-srv-1", pInfoResp.Server.ID)
+
+	node.IPProviderID = nil
+	node.IPProviderMetaJSON = "{}"
+	require.NoError(t, env.st.UpdateNode(ctx, node))
+	h.do(env, http.MethodDelete, "/api/v1/providers/"+strconv.FormatInt(pluginProv.ID, 10), nil, sess, http.StatusOK)
 
 	// POST /api/v1/providers
 	provRec := h.do(env, http.MethodPost, "/api/v1/providers", map[string]any{

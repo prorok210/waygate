@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/prorok210/waygate/internal/auth"
@@ -65,6 +66,9 @@ type Server struct {
 	connectedIPs         ConnectedIPProvider
 	latestNodeSnapshot   func(nodeID int64) (metrics.NodeSnapshot, bool)
 	latestMetricOverride any
+
+	serverDiscoveryMu    sync.Mutex
+	serverDiscoveryCache map[int64]providerServersCacheEntry
 
 	apiMux *http.ServeMux
 	spa    http.Handler
@@ -377,6 +381,7 @@ func (s *Server) registerClusterRoutes(m *http.ServeMux) {
 	m.HandleFunc("/api/v1/nodes/{id}/config/reset", s.routeNodeConfigReset)
 	m.HandleFunc("/api/v1/nodes/{id}/rotate-ip", s.routeNodeRotateIP)
 	m.HandleFunc("/api/v1/nodes/{id}/reboot", s.routeNodeReboot)
+	m.HandleFunc("/api/v1/nodes/{id}/provider-info", s.routeNodeProviderInfo)
 	m.HandleFunc("/api/v1/nodes/{id}/sync", s.routeNodeSync)
 	m.HandleFunc("/api/v1/nodes/{id}/restart", s.routeNodeRestart)
 
@@ -418,6 +423,7 @@ func (s *Server) registerOpsAndSettingsRoutes(m *http.ServeMux) {
 	m.HandleFunc("/api/v1/providers/catalog", s.routeProvidersCatalog)
 	m.HandleFunc("/api/v1/providers/test", s.routeProvidersTest)
 	m.HandleFunc("/api/v1/providers/{id}", s.routeProviderByID)
+	m.HandleFunc("/api/v1/providers/{id}/servers", s.routeProviderServers)
 	m.HandleFunc("/api/v1/providers/{id}/test", s.routeProviderTestByID)
 	m.HandleFunc("/api/v1/ip/rotations", s.routeIPRotations)
 	m.HandleFunc("/api/v1/ip/rotations/plan", s.routeIPRotationsPlan)

@@ -70,6 +70,30 @@ export const scenarios: Scenario[] = [
       await page.getByRole('dialog').waitFor({ state: 'visible' });
     },
   },
+  {
+    name: 'add-node-server-picker',
+    path: '/nodes?action=new',
+    viewports: ['desktop', 'mobile'],
+    steps: async (page) => {
+      const dialog = page.getByRole('dialog');
+      await dialog.waitFor({ state: 'visible' });
+      const directMode = dialog.getByText(/Direct connection/i);
+      if (await directMode.isVisible().catch(() => false)) {
+        await directMode.click();
+      }
+      const ipProvTrigger = dialog.locator('#add-node-ip-provider');
+      await ipProvTrigger.waitFor({ state: 'visible' });
+      await ipProvTrigger.scrollIntoViewIfNeeded();
+      await ipProvTrigger.click();
+      await page.locator('[data-option-value="1"]').click();
+      const serverPicker = dialog.getByTestId('add-node-server-discovery');
+      await serverPicker.waitFor({ state: 'visible' });
+      await serverPicker.scrollIntoViewIfNeeded();
+      await serverPicker.getByRole('button', { name: /Select server from provider/i }).click();
+      await dialog.locator('#add-node-server-picker').waitFor({ state: 'visible' });
+      await serverPicker.scrollIntoViewIfNeeded();
+    },
+  },
   { name: 'chains', path: '/chains', viewports: ['desktop'] },
   { name: 'chain-detail', path: '/chains/1', viewports: ['desktop'] },
   { name: 'users', path: '/users', viewports: ['desktop', 'mobile'] },
