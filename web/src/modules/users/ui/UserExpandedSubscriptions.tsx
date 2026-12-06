@@ -75,26 +75,27 @@ export function UserExpandedSubscriptions({
         </span>
       </div>
 
-      <ul className="flex flex-col gap-2">
+      <ul className="grid grid-cols-1 gap-2 lg:grid-cols-[minmax(0,0.72fr)_auto_minmax(0,1.56fr)_minmax(0,2.07fr)_auto] lg:gap-x-4 lg:gap-y-2">
         {subscriptions.map((sub) => (
           <li
             key={sub.id}
             data-testid={`user-expanded-sub-${sub.id}`}
-            className="flex flex-col gap-2.5 rounded-md border border-line-hairline bg-surface px-3.5 py-2.5 lg:flex-row lg:items-center lg:justify-between lg:gap-4"
+            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-2.5 rounded-md border border-line-hairline bg-surface px-3.5 py-2.5 lg:col-span-full lg:grid-cols-subgrid lg:gap-x-4 lg:gap-y-0"
           >
-            <div className="flex min-w-0 items-center justify-between gap-2.5 lg:max-w-[260px] lg:min-w-[200px]">
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <span translate="no" className="type-table truncate font-semibold text-fg">
-                  {sub.name}
-                </span>
-                <span translate="no" className="type-mono-sm truncate text-fg-muted">
-                  {sub.xray_email}
-                </span>
-              </div>
+            <div data-testid="user-expanded-sub-identity" className="flex min-w-0 flex-col gap-0.5">
+              <span translate="no" className="type-table truncate font-semibold text-fg">
+                {sub.name}
+              </span>
+              <span translate="no" className="type-mono-sm truncate text-fg-muted">
+                {sub.xray_email}
+              </span>
+            </div>
+
+            <div data-testid="user-expanded-sub-status" className="justify-self-end lg:justify-self-start">
               <StatusBadge variant={sub.status} label={statusLabel(sub.status)} size="sm" />
             </div>
 
-            <div className="min-w-[160px] flex-1 lg:max-w-[300px]">
+            <div data-testid="user-expanded-sub-quota" className="col-span-2 min-w-0 lg:col-span-1">
               <QuotaDisplay
                 usedBytes={sub.traffic_used_bytes}
                 limitBytes={sub.traffic_limit_bytes}
@@ -103,7 +104,10 @@ export function UserExpandedSubscriptions({
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div
+              data-testid="user-expanded-sub-chains"
+              className="col-span-2 flex min-w-0 flex-wrap items-center gap-2 lg:col-span-1"
+            >
               <SubscriptionChainsBadge chains={sub.chains} className="flex-row flex-wrap items-center" />
               {sub.expire_at ? (
                 <span className="type-mono-sm whitespace-nowrap text-fg-secondary">
@@ -114,11 +118,24 @@ export function UserExpandedSubscriptions({
               ) : null}
             </div>
 
-            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-              <Button variant="primary" size="sm" onClick={() => onOpenDelivery(sub)}>
+            <div
+              data-testid="user-expanded-sub-actions"
+              className="col-span-2 flex flex-wrap items-center gap-1.5 lg:col-span-1 lg:flex-nowrap lg:justify-end"
+            >
+              <Button
+                variant="primary"
+                size="sm"
+                className="whitespace-nowrap"
+                onClick={() => onOpenDelivery(sub)}
+              >
                 {t('subscriptions.delivery')}
               </Button>
-              <Button variant="secondary" size="sm" onClick={() => onEditSubscription(sub)}>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="whitespace-nowrap"
+                onClick={() => onEditSubscription(sub)}
+              >
                 {t('common.edit')}
               </Button>
             </div>

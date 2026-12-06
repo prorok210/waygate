@@ -1940,6 +1940,82 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
+    test('S08.3b expanded subscription rows stay column-aligned across varying chain counts', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      await page.setViewportSize({ width: 1440, height: 900 });
+
+      const node = await apiSeed.createNode(api, harness.agentAddr, { name: 'align-edge-01' });
+      const chainA = await apiSeed.createChain(api, [{ hop_order: 0, kind: 'node', node_id: node.id }], {
+        name: 'relay-tcp-exit',
+        egress_mode: 'direct',
+      });
+      const chainB = await apiSeed.createChain(api, [{ hop_order: 0, kind: 'node', node_id: node.id }], {
+        name: 'relay-xhttp-exit',
+        egress_mode: 'direct',
+      });
+      const chainC = await apiSeed.createChain(api, [{ hop_order: 0, kind: 'node', node_id: node.id }], {
+        name: 'relay-backup-exit',
+        egress_mode: 'direct',
+      });
+      const user = await apiSeed.createUser(api, { username: 'aligned-owner' });
+      const subMac = await apiSeed.createSubscription(api, user.id, {
+        name: 'mac',
+        chain_ids: [chainA.id, chainB.id, chainC.id],
+        traffic_limit_bytes: 0,
+      });
+      const subPhone = await apiSeed.createSubscription(api, user.id, {
+        name: 'phone',
+        chain_ids: [chainA.id, chainB.id, chainC.id],
+        traffic_limit_bytes: 0,
+      });
+      const subWin = await apiSeed.createSubscription(api, user.id, {
+        name: 'win',
+        chain_ids: [chainA.id, chainB.id],
+        traffic_limit_bytes: 0,
+      });
+
+      await attachAuthenticatedSession(page, api);
+      await page.goto(`${harness.baseURL}/users`);
+
+      const userRow = page.locator('tbody tr', { hasText: user.username });
+      await userRow.getByText('3 / 3 active').click();
+
+      const expanded = page.locator('table').getByTestId('user-expanded-subscriptions');
+      await expect(expanded).toBeVisible();
+
+      const rowLocators = [subMac, subPhone, subWin].map((sub) =>
+        expanded.getByTestId(`user-expanded-sub-${sub.id}`),
+      );
+      for (const rowLocator of rowLocators) {
+        await expect(rowLocator).toBeVisible();
+      }
+
+      const columnTestIds = [
+        'user-expanded-sub-identity',
+        'user-expanded-sub-status',
+        'user-expanded-sub-quota',
+        'user-expanded-sub-chains',
+        'user-expanded-sub-actions',
+      ] as const;
+
+      for (const colTestId of columnTestIds) {
+        const boxes = await Promise.all(rowLocators.map((row) => row.getByTestId(colTestId).boundingBox()));
+        for (const box of boxes) {
+          expect(box).not.toBeNull();
+        }
+        const firstLeft = boxes[0]!.x;
+        for (const box of boxes.slice(1)) {
+          expect(Math.abs(box!.x - firstLeft)).toBeLessThanOrEqual(1);
+        }
+      }
+
+      assertNoErrors();
+    });
+
     test('S08.4 creates additional subscription directly from inline Add Subscription row action', async ({
       page,
       api,
