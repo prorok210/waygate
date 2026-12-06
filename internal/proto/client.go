@@ -455,6 +455,70 @@ func (c *AgentClient) SyncMirrors(ctx context.Context, req *SyncMirrorsRequest) 
 	return &resp, nil
 }
 
+// SetMirrorACMEChallenge calls POST /agent/v1/mirrors/acme-challenge to install or clear
+// an ephemeral in-memory RFC 8737 TLS-ALPN-01 challenge certificate.
+func (c *AgentClient) SetMirrorACMEChallenge(
+	ctx context.Context,
+	req *MirrorACMEChallengeRequest,
+) (*MirrorACMEChallengeResponse, error) {
+	payload, err := validateMirrorACMEChallengeRequest(req)
+	if err != nil {
+		return nil, err
+	}
+	var resp MirrorACMEChallengeResponse
+	if err := c.doJSON(ctx, http.MethodPost, PathMirrorsACMEChallenge, payload, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+func validateMirrorACMEChallengeRequest(req *MirrorACMEChallengeRequest) (*MirrorACMEChallengeRequest, error) {
+	if req == nil {
+		return nil, fmt.Errorf("%w: acme challenge request is required", ErrInvalidRequest)
+	}
+	domain := strings.ToLower(strings.TrimSpace(req.Domain))
+	if domain == "" {
+		return nil, fmt.Errorf("%w: domain is required", ErrInvalidRequest)
+	}
+	action := strings.ToLower(strings.TrimSpace(req.Action))
+	port := req.ListenPort
+	if port < 0 || port > 65535 {
+		return nil, fmt.Errorf("%w: listen_port must be in 1..65535", ErrInvalidRequest)
+	}
+	switch action {
+	case ACMEChallengeActionSet:
+		if strings.TrimSpace(req.CertPEM) == "" || strings.TrimSpace(req.KeyPEM) == "" {
+			return nil, fmt.Errorf("%w: cert_pem and key_pem are required for action=set", ErrInvalidRequest)
+		}
+		ttl := req.TTLSec
+		if ttl == 0 {
+			ttl = MaxACMEChallengeTTLSec
+		}
+		if ttl < 1 || ttl > MaxACMEChallengeTTLSec {
+			return nil, fmt.Errorf("%w: ttl_sec must be in 1..%d", ErrInvalidRequest, MaxACMEChallengeTTLSec)
+		}
+		if port == 0 {
+			port = 443
+		}
+		return &MirrorACMEChallengeRequest{
+			Domain:     domain,
+			Action:     action,
+			ListenPort: port,
+			CertPEM:    req.CertPEM,
+			KeyPEM:     req.KeyPEM,
+			TTLSec:     ttl,
+		}, nil
+	case ACMEChallengeActionClear:
+		return &MirrorACMEChallengeRequest{
+			Domain:     domain,
+			Action:     action,
+			ListenPort: port,
+		}, nil
+	default:
+		return nil, fmt.Errorf("%w: action must be set or clear", ErrInvalidRequest)
+	}
+}
+
 func validateMirrorSyncItem(item MirrorSyncItem) (MirrorSyncItem, error) {
 	item.Domain = strings.TrimSpace(item.Domain)
 	item.ListenMode = strings.TrimSpace(item.ListenMode)

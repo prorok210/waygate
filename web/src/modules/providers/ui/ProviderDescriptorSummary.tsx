@@ -37,6 +37,9 @@ export function ProviderDescriptorSummary({ descriptor, subtitle }: ProviderDesc
         {descriptor.capabilities.can_manage_dns ? (
           <StatusBadge tone="ok" label={t('providers.capManageDns')} size="sm" />
         ) : null}
+        {descriptor.capabilities.can_manage_txt ? (
+          <StatusBadge tone="info" label={t('providers.capManageTxt')} size="sm" />
+        ) : null}
         {descriptor.capabilities.requires_manual_ip ? (
           <StatusBadge tone="muted" label={t('providers.capManualIp')} size="sm" />
         ) : null}

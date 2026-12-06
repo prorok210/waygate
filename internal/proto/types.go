@@ -4,28 +4,38 @@ import "encoding/json"
 
 // Agent HTTP API v1 endpoint paths (served strictly over mTLS HTTPS).
 const (
-	PathHealth            = "/agent/v1/health"
-	PathMetrics           = "/agent/v1/metrics"
-	PathHostInfo          = "/agent/v1/hostinfo"
-	PathXrayConfig        = "/agent/v1/xray/config"
-	PathXrayUsersSync     = "/agent/v1/xray/users/sync"
-	PathProbeUpstream     = "/agent/v1/probe/upstream"
-	PathProbeTransit      = "/agent/v1/probe/transit"
-	PathXrayRestart       = "/agent/v1/xray/restart"
-	PathCoreConfig        = "/agent/v1/core/config"
-	PathCoreValidate      = "/agent/v1/core/validate"
-	PathCoreRestart       = "/agent/v1/core/restart"
-	PathCoreActivate      = "/agent/v1/core/activate"
-	PathCoreStop          = "/agent/v1/core/stop"
-	PathCoreInstall       = "/agent/v1/core/install"
-	PathCoreInstallUpload = "/agent/v1/core/install/upload"
-	PathCoreInstallStatus = "/agent/v1/core/install/status"
-	PathMirrorsSync       = "/agent/v1/mirrors/sync"
+	PathHealth               = "/agent/v1/health"
+	PathMetrics              = "/agent/v1/metrics"
+	PathHostInfo             = "/agent/v1/hostinfo"
+	PathXrayConfig           = "/agent/v1/xray/config"
+	PathXrayUsersSync        = "/agent/v1/xray/users/sync"
+	PathProbeUpstream        = "/agent/v1/probe/upstream"
+	PathProbeTransit         = "/agent/v1/probe/transit"
+	PathXrayRestart          = "/agent/v1/xray/restart"
+	PathCoreConfig           = "/agent/v1/core/config"
+	PathCoreValidate         = "/agent/v1/core/validate"
+	PathCoreRestart          = "/agent/v1/core/restart"
+	PathCoreActivate         = "/agent/v1/core/activate"
+	PathCoreStop             = "/agent/v1/core/stop"
+	PathCoreInstall          = "/agent/v1/core/install"
+	PathCoreInstallUpload    = "/agent/v1/core/install/upload"
+	PathCoreInstallStatus    = "/agent/v1/core/install/status"
+	PathMirrorsSync          = "/agent/v1/mirrors/sync"
+	PathMirrorsACMEChallenge = "/agent/v1/mirrors/acme-challenge"
 )
 
 // Mirror listen modes shared between control plane and agent.
 const (
 	MirrorListenModeDedicatedPort = "dedicated_port"
+
+	// ACMEALPNProto is the RFC 8737 ALPN protocol identifier used by TLS-ALPN-01.
+	ACMEALPNProto = "acme-tls/1"
+	// ACMEChallengeActionSet installs or replaces an in-memory TLS-ALPN-01 challenge cert.
+	ACMEChallengeActionSet = "set"
+	// ACMEChallengeActionClear removes an active in-memory TLS-ALPN-01 challenge cert.
+	ACMEChallengeActionClear = "clear"
+	// MaxACMEChallengeTTLSec caps ephemeral TLS-ALPN-01 challenge lifetime at 5 minutes.
+	MaxACMEChallengeTTLSec = 300
 )
 
 // HTTP headers used for streaming binary/zip uploads to PathCoreInstallUpload.
@@ -138,6 +148,23 @@ type MirrorRuntimeStatus struct {
 // SyncMirrorsResponse is returned by PUT /agent/v1/mirrors/sync.
 type SyncMirrorsResponse struct {
 	Mirrors []MirrorRuntimeStatus `json:"mirrors"`
+}
+
+// MirrorACMEChallengeRequest installs or clears an ephemeral in-memory TLS-ALPN-01 challenge certificate.
+type MirrorACMEChallengeRequest struct {
+	Domain     string `json:"domain"`
+	Action     string `json:"action"` // "set" | "clear"
+	ListenPort int    `json:"listen_port,omitempty"`
+	CertPEM    string `json:"cert_pem,omitempty"`
+	KeyPEM     string `json:"key_pem,omitempty"`
+	TTLSec     int    `json:"ttl_sec,omitempty"`
+}
+
+// MirrorACMEChallengeResponse reports the resulting in-memory TLS-ALPN-01 challenge state.
+type MirrorACMEChallengeResponse struct {
+	Active    bool    `json:"active"`
+	Domain    string  `json:"domain"`
+	ExpiresAt *string `json:"expires_at,omitempty"`
 }
 
 // CoreStatus captures a point-in-time summary of the managed core state.

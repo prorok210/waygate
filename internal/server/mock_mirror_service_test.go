@@ -185,16 +185,16 @@ func (_c *MockMirrorService_CreateMirror_Call) RunAndReturn(run func(ctx context
 }
 
 // DeleteMirror provides a mock function for the type MockMirrorService
-func (_mock *MockMirrorService) DeleteMirror(ctx context.Context, id int64) error {
-	ret := _mock.Called(ctx, id)
+func (_mock *MockMirrorService) DeleteMirror(ctx context.Context, id int64, cleanupDNS bool) error {
+	ret := _mock.Called(ctx, id, cleanupDNS)
 
 	if len(ret) == 0 {
 		panic("no return value specified for DeleteMirror")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int64) error); ok {
-		r0 = returnFunc(ctx, id)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, bool) error); ok {
+		r0 = returnFunc(ctx, id, cleanupDNS)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -209,11 +209,12 @@ type MockMirrorService_DeleteMirror_Call struct {
 // DeleteMirror is a helper method to define mock.On call
 //   - ctx context.Context
 //   - id int64
-func (_e *MockMirrorService_Expecter) DeleteMirror(ctx any, id any) *MockMirrorService_DeleteMirror_Call {
-	return &MockMirrorService_DeleteMirror_Call{Call: _e.mock.On("DeleteMirror", ctx, id)}
+//   - cleanupDNS bool
+func (_e *MockMirrorService_Expecter) DeleteMirror(ctx any, id any, cleanupDNS any) *MockMirrorService_DeleteMirror_Call {
+	return &MockMirrorService_DeleteMirror_Call{Call: _e.mock.On("DeleteMirror", ctx, id, cleanupDNS)}
 }
 
-func (_c *MockMirrorService_DeleteMirror_Call) Run(run func(ctx context.Context, id int64)) *MockMirrorService_DeleteMirror_Call {
+func (_c *MockMirrorService_DeleteMirror_Call) Run(run func(ctx context.Context, id int64, cleanupDNS bool)) *MockMirrorService_DeleteMirror_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -223,9 +224,14 @@ func (_c *MockMirrorService_DeleteMirror_Call) Run(run func(ctx context.Context,
 		if args[1] != nil {
 			arg1 = args[1].(int64)
 		}
+		var arg2 bool
+		if args[2] != nil {
+			arg2 = args[2].(bool)
+		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -236,7 +242,7 @@ func (_c *MockMirrorService_DeleteMirror_Call) Return(err error) *MockMirrorServ
 	return _c
 }
 
-func (_c *MockMirrorService_DeleteMirror_Call) RunAndReturn(run func(ctx context.Context, id int64) error) *MockMirrorService_DeleteMirror_Call {
+func (_c *MockMirrorService_DeleteMirror_Call) RunAndReturn(run func(ctx context.Context, id int64, cleanupDNS bool) error) *MockMirrorService_DeleteMirror_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -544,6 +550,74 @@ func (_c *MockMirrorService_ReconcileNode_Call) Return(err error) *MockMirrorSer
 }
 
 func (_c *MockMirrorService_ReconcileNode_Call) RunAndReturn(run func(ctx context.Context, nodeID int64) error) *MockMirrorService_ReconcileNode_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// RenewMirror provides a mock function for the type MockMirrorService
+func (_mock *MockMirrorService) RenewMirror(ctx context.Context, id int64) (*store.SubscriptionMirror, error) {
+	ret := _mock.Called(ctx, id)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RenewMirror")
+	}
+
+	var r0 *store.SubscriptionMirror
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64) (*store.SubscriptionMirror, error)); ok {
+		return returnFunc(ctx, id)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64) *store.SubscriptionMirror); ok {
+		r0 = returnFunc(ctx, id)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*store.SubscriptionMirror)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64) error); ok {
+		r1 = returnFunc(ctx, id)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockMirrorService_RenewMirror_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RenewMirror'
+type MockMirrorService_RenewMirror_Call struct {
+	*mock.Call
+}
+
+// RenewMirror is a helper method to define mock.On call
+//   - ctx context.Context
+//   - id int64
+func (_e *MockMirrorService_Expecter) RenewMirror(ctx any, id any) *MockMirrorService_RenewMirror_Call {
+	return &MockMirrorService_RenewMirror_Call{Call: _e.mock.On("RenewMirror", ctx, id)}
+}
+
+func (_c *MockMirrorService_RenewMirror_Call) Run(run func(ctx context.Context, id int64)) *MockMirrorService_RenewMirror_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockMirrorService_RenewMirror_Call) Return(subscriptionMirror *store.SubscriptionMirror, err error) *MockMirrorService_RenewMirror_Call {
+	_c.Call.Return(subscriptionMirror, err)
+	return _c
+}
+
+func (_c *MockMirrorService_RenewMirror_Call) RunAndReturn(run func(ctx context.Context, id int64) (*store.SubscriptionMirror, error)) *MockMirrorService_RenewMirror_Call {
 	_c.Call.Return(run)
 	return _c
 }

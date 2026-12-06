@@ -26,6 +26,9 @@ export const MOCK_MIRRORS: MirrorDTO[] = [
     cert_issuer: 'Cloudflare Origin CA',
     cert_fingerprint: 'a1b2c3d4e5f60708901234567890abcd',
     has_cert: true,
+    dns_provider_id: 2,
+    auto_dns: true,
+    dns_proxied: true,
     enabled: true,
     status: 'active',
     last_check_at: STORY_NOW,
@@ -44,9 +47,16 @@ export const MOCK_MIRRORS: MirrorDTO[] = [
     url: 'https://backup-fi.example.com:8443',
     listen_mode: 'dedicated_port',
     listen_port: 8443,
-    tls_mode: 'custom_pem',
+    tls_mode: 'acme_dns01',
+    acme_provider: 'letsencrypt_staging',
+    acme_email: 'ops@example.com',
+    acme_dns_provider: 'cloudflare',
+    acme_last_renew_at: STORY_NOW,
+    dns_provider_id: 2,
+    auto_dns: true,
+    dns_proxied: false,
     cert_not_after: '2027-04-15T00:00:00Z',
-    cert_issuer: 'Example Issuing CA',
+    cert_issuer: "Let's Encrypt Staging",
     cert_fingerprint: '00112233445566778899aabbccddeeff',
     has_cert: true,
     enabled: true,
@@ -128,7 +138,8 @@ export function createMockMirror(req: Partial<CreateMirrorRequest>): {
   if (!req.node_id || !req.domain?.trim() || !isValidMirrorDomain(req.domain)) {
     return { status: 400, code: 'bad_request', error: 'node_id and valid domain are required' };
   }
-  const port = req.listen_port ?? 2096;
+  const tlsMode = (req.tls_mode ?? 'custom_pem') as MirrorTLSMode;
+  const port = req.listen_port ?? (tlsMode === 'acme_alpn01' ? 443 : 2096);
   const domain = req.domain.trim().toLowerCase().replace(/\.$/, '');
   if (mirrorsState.some((m) => m.domain === domain && m.listen_port === port)) {
     return { status: 409, code: 'conflict', error: 'mirror already exists for this domain and port' };
@@ -136,7 +147,17 @@ export function createMockMirror(req: Partial<CreateMirrorRequest>): {
   if (mirrorsState.length >= 16) {
     return { status: 409, code: 'conflict', error: 'global subscription mirror limit reached' };
   }
-  if (!req.cert_pem?.trim() || !req.key_pem?.trim()) {
+  const isAcme = tlsMode === 'acme_dns01' || tlsMode === 'acme_alpn01';
+  if (tlsMode === 'acme_dns01' && !req.dns_provider_id) {
+    return { status: 400, code: 'bad_request', error: 'dns_provider_id is required for acme_dns01' };
+  }
+  if (tlsMode === 'acme_alpn01' && port !== 443) {
+    return { status: 400, code: 'bad_request', error: 'acme_alpn01 requires listen_port 443' };
+  }
+  if (req.auto_dns && !req.dns_provider_id) {
+    return { status: 400, code: 'bad_request', error: 'dns_provider_id is required for auto_dns' };
+  }
+  if (!isAcme && (!req.cert_pem?.trim() || !req.key_pem?.trim())) {
     return { status: 400, code: 'bad_request', error: 'cert_pem and key_pem are required' };
   }
   const node = getMockNode(req.node_id);
@@ -153,9 +174,20 @@ export function createMockMirror(req: Partial<CreateMirrorRequest>): {
     url: buildMirrorOrigin(domain, port),
     listen_mode: (req.listen_mode ?? 'dedicated_port') as MirrorListenMode,
     listen_port: port,
-    tls_mode: (req.tls_mode ?? 'custom_pem') as MirrorTLSMode,
+    tls_mode: tlsMode,
+    ...(isAcme
+      ? {
+          acme_provider: req.acme_provider ?? 'letsencrypt',
+          ...(req.acme_email ? { acme_email: req.acme_email } : {}),
+          ...(tlsMode === 'acme_dns01' ? { acme_dns_provider: 'cloudflare' } : {}),
+          acme_last_renew_at: STORY_NOW,
+        }
+      : {}),
+    ...(req.dns_provider_id ? { dns_provider_id: req.dns_provider_id } : {}),
+    auto_dns: Boolean(req.auto_dns),
+    dns_proxied: Boolean(req.auto_dns && tlsMode !== 'acme_alpn01' && req.dns_proxied),
     cert_not_after: '2027-12-01T00:00:00Z',
-    cert_issuer: 'Example Origin CA',
+    cert_issuer: isAcme ? "Let's Encrypt" : 'Example Origin CA',
     cert_fingerprint: 'deadbeef00112233445566778899',
     has_cert: true,
     enabled,
@@ -180,15 +212,28 @@ export function patchMockMirror(
   const cur = mirrorsState[idx]!;
   const nextDomain = (patch.domain ?? cur.domain).trim().toLowerCase().replace(/\.$/, '');
   const nextPort = patch.listen_port ?? cur.listen_port;
+  const nextTlsMode = (patch.tls_mode ?? cur.tls_mode) as MirrorTLSMode;
   const dup = mirrorsState.some((m) => m.id !== id && m.domain === nextDomain && m.listen_port === nextPort);
   if (dup) {
     return { status: 409, code: 'conflict', error: 'mirror already exists for this domain and port' };
   }
   const enabled = patch.enabled ?? cur.enabled;
+  const nextDnsProviderId = patch.clear_dns_provider
+    ? undefined
+    : (patch.dns_provider_id ?? cur.dns_provider_id);
+  const nextAutoDns = patch.auto_dns ?? cur.auto_dns;
+  const nextProxied =
+    nextAutoDns && nextTlsMode !== 'acme_alpn01' ? (patch.dns_proxied ?? cur.dns_proxied) : false;
   const updated: MirrorDTO = {
     ...cur,
     domain: nextDomain,
     listen_port: nextPort,
+    tls_mode: nextTlsMode,
+    acme_provider: patch.acme_provider ?? cur.acme_provider,
+    acme_email: patch.acme_email ?? cur.acme_email,
+    dns_provider_id: nextDnsProviderId,
+    auto_dns: nextAutoDns,
+    dns_proxied: nextProxied,
     url: buildMirrorOrigin(nextDomain, nextPort),
     enabled,
     status: enabled ? (cur.status === 'disabled' ? 'active' : cur.status) : 'disabled',
@@ -220,4 +265,30 @@ export function checkMockMirror(id: number): MirrorDTO | undefined {
   };
   mirrorsState[idx] = updated;
   return { ...updated };
+}
+
+export function renewMockMirror(id: number): {
+  mirror?: MirrorDTO;
+  status?: number;
+  code?: string;
+  error?: string;
+} {
+  const idx = mirrorsState.findIndex((m) => m.id === id);
+  if (idx < 0) return { status: 404, code: 'not_found', error: 'mirror not found' };
+  const cur = mirrorsState[idx]!;
+  if (cur.tls_mode !== 'acme_dns01' && cur.tls_mode !== 'acme_alpn01') {
+    return { status: 400, code: 'bad_request', error: 'manual renewal is only available for ACME mirrors' };
+  }
+  const updated: MirrorDTO = {
+    ...cur,
+    cert_not_after: '2027-07-01T00:00:00Z',
+    cert_issuer: cur.acme_provider === 'letsencrypt_staging' ? "Let's Encrypt Staging" : "Let's Encrypt",
+    acme_last_renew_at: STORY_NOW,
+    acme_last_error: '',
+    status: cur.enabled ? 'active' : 'disabled',
+    last_error: '',
+    updated_at: STORY_NOW,
+  };
+  mirrorsState[idx] = updated;
+  return { mirror: { ...updated } };
 }

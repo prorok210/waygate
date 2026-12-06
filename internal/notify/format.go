@@ -92,6 +92,15 @@ func formatStatus(st ClusterStatus) string {
 	fmt.Fprintf(&b, "Xray running: <code>%d/%d</code>\n", st.XrayUpNodes, st.TotalNodes)
 	fmt.Fprintf(&b, "Active users: <code>%d</code>\n", st.ActiveUsers)
 	fmt.Fprintf(&b, "Active alerts: <code>%d</code>", st.ActiveAlerts)
+	if st.TotalMirrors > 0 {
+		fmt.Fprintf(&b, "\nMirrors active: <code>%d/%d</code>", st.ActiveMirrors, st.TotalMirrors)
+		if st.DownMirrors > 0 {
+			fmt.Fprintf(&b, " (<code>%d down</code>)", st.DownMirrors)
+		}
+		if st.ExpiringMirrors > 0 {
+			fmt.Fprintf(&b, " | Certs &lt;14d: <code>%d</code>", st.ExpiringMirrors)
+		}
+	}
 	if st.CheckedAt > 0 {
 		fmt.Fprintf(&b, "\nUpdated: <code>%s</code>", formatUnixRFC3339(st.CheckedAt))
 	}

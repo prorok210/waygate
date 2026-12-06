@@ -72,6 +72,8 @@ const ALERT_METRIC_ENUM = z.enum([
   'transit_degraded',
   'ip_unhealthy',
   'cert_expiry_days',
+  'mirror_down',
+  'mirror_cert_expiry_days',
 ]);
 
 const ALERT_OPERATOR_ENUM = z.enum(['>', '>=', '<', '<=', '==']);

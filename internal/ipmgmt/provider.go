@@ -36,6 +36,7 @@ const (
 type Capabilities struct {
 	CanAllocateIP      bool     `json:"can_allocate_ip"`
 	CanManageDNS       bool     `json:"can_manage_dns"`
+	CanManageTXT       bool     `json:"can_manage_txt,omitempty"`
 	RequiresManualIP   bool     `json:"requires_manual_ip"`
 	CanRotateIP        bool     `json:"can_rotate_ip"`
 	CanRebootServer    bool     `json:"can_reboot_server"`
@@ -199,6 +200,7 @@ type DNSUpdateRequest struct {
 // DNSRecordChange captures both the previous and new DNS record state so
 // rollback can restore the exact prior DNS configuration.
 type DNSRecordChange struct {
+	DNSProviderID   *int64 `json:"dns_provider_id,omitempty"`
 	ZoneID          string `json:"zone_id"`
 	RecordID        string `json:"record_id"`
 	Type            string `json:"type"`
@@ -221,6 +223,39 @@ type DNSProvider interface {
 	// implementations return the slice of already-applied changes alongside the
 	// error so callers can persist rollback state before aborting.
 	UpdateRecords(ctx context.Context, req DNSUpdateRequest) ([]DNSRecordChange, error)
+}
+
+// TXTUpsertRequest creates or updates a DNS TXT record (such as an ACME DNS-01 token).
+type TXTUpsertRequest struct {
+	ZoneID  string `json:"zone_id,omitempty"`
+	Name    string `json:"name"`
+	Content string `json:"content"`
+	TTL     int    `json:"ttl,omitempty"`
+}
+
+// TXTDeleteRequest deletes matching DNS TXT record(s).
+// When Content is empty, all TXT records matching Name are removed.
+type TXTDeleteRequest struct {
+	ZoneID  string `json:"zone_id,omitempty"`
+	Name    string `json:"name"`
+	Content string `json:"content,omitempty"`
+}
+
+// TXTRecordChange describes a created or updated TXT record returned by a provider.
+type TXTRecordChange struct {
+	ZoneID   string `json:"zone_id"`
+	RecordID string `json:"record_id"`
+	Name     string `json:"name"`
+	Content  string `json:"content"`
+	TTL      int    `json:"ttl"`
+	Created  bool   `json:"created"`
+}
+
+// TXTRecordProvider is an optional interface implemented by DNS providers
+// that support automated TXT record lifecycle management (used by ACME DNS-01).
+type TXTRecordProvider interface {
+	UpsertTXTRecord(ctx context.Context, req TXTUpsertRequest) (TXTRecordChange, error)
+	DeleteTXTRecord(ctx context.Context, req TXTDeleteRequest) error
 }
 
 type lookupNetIPFunc func(ctx context.Context, network, host string) ([]netip.Addr, error)

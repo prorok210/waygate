@@ -7,7 +7,10 @@ import (
 	"fmt"
 )
 
-const defaultAlertRulesV1SeededKey = "default_alert_rules_v1_seeded"
+const (
+	defaultAlertRulesV1SeededKey = "default_alert_rules_v1_seeded"
+	defaultAlertRulesV2SeededKey = "default_alert_rules_v2_seeded"
+)
 
 type defaultAlertRuleSeed struct {
 	name        string
@@ -93,10 +96,45 @@ var defaultAlertRulesV1 = []defaultAlertRuleSeed{
 	},
 }
 
+var defaultAlertRulesV2 = []defaultAlertRuleSeed{
+	{
+		name:        "Mirror down",
+		builtinKey:  "mirror_down",
+		metric:      "mirror_down",
+		operator:    "==",
+		threshold:   1,
+		durationSec: 60,
+		severity:    "critical",
+		enabled:     true,
+	},
+	{
+		name:        "Mirror TLS cert < 14d",
+		builtinKey:  "mirror_cert_expiry",
+		metric:      "mirror_cert_expiry_days",
+		operator:    "<",
+		threshold:   14,
+		durationSec: 0,
+		severity:    "warning",
+		enabled:     true,
+	},
+}
+
 func (s *Store) seedDefaultAlertRules(ctx context.Context) error {
+	if err := s.seedAlertRuleBatch(ctx, defaultAlertRulesV1SeededKey, 1, defaultAlertRulesV1); err != nil {
+		return err
+	}
+	return s.seedAlertRuleBatch(ctx, defaultAlertRulesV2SeededKey, 2, defaultAlertRulesV2)
+}
+
+func (s *Store) seedAlertRuleBatch(
+	ctx context.Context,
+	seededKey string,
+	version int,
+	rules []defaultAlertRuleSeed,
+) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("store: begin seed default alert rules: %w", err)
+		return fmt.Errorf("store: begin seed default alert rules v%d: %w", version, err)
 	}
 	committed := false
 	defer func() {
@@ -109,16 +147,16 @@ func (s *Store) seedDefaultAlertRules(ctx context.Context) error {
 	err = tx.QueryRowContext(
 		ctx,
 		`SELECT 1 FROM app_settings WHERE key = ?`,
-		defaultAlertRulesV1SeededKey,
+		seededKey,
 	).Scan(&marker)
 	if err == nil {
 		return nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("store: check default alert rules seed marker: %w", err)
+		return fmt.Errorf("store: check default alert rules v%d seed marker: %w", version, err)
 	}
 
-	for _, rule := range defaultAlertRulesV1 {
+	for _, rule := range rules {
 		if _, err := tx.ExecContext(ctx, `
 			INSERT OR IGNORE INTO alert_rules(
 				name, metric, operator, threshold, duration_sec, severity,
@@ -140,15 +178,15 @@ func (s *Store) seedDefaultAlertRules(ctx context.Context) error {
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO app_settings(key, value_json, secret_enc, updated_at)
 		VALUES(?, ?, '', ?)`,
-		defaultAlertRulesV1SeededKey,
-		`{"version":1}`,
+		seededKey,
+		fmt.Sprintf(`{"version":%d}`, version),
 		formatTime(nowUTC()),
 	); err != nil {
 		return mapDBError("store: record default alert rules seed marker", err)
 	}
 
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("store: commit seed default alert rules: %w", err)
+		return fmt.Errorf("store: commit seed default alert rules v%d: %w", version, err)
 	}
 	committed = true
 	return nil

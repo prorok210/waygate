@@ -15,9 +15,12 @@ import {
   PauseIcon,
   PlayIcon,
   Probe,
+  Refresh,
+  StatusBadge,
   TextInput,
 } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
+import { getMirrorCertExpiryStatus, isACMETLSMode } from '../model/mirrorValidation';
 import { MirrorStatusBadge } from './MirrorStatusBadge';
 
 export interface MirrorsTableProps {
@@ -31,6 +34,7 @@ export interface MirrorsTableProps {
   copiedId: number | null;
   onCopyUrl: (mirror: MirrorDTO) => void;
   onCheck: (mirror: MirrorDTO) => void;
+  onRenew?: (mirror: MirrorDTO) => void;
   onToggleEnabled: (mirror: MirrorDTO, enabled: boolean) => void;
   onEdit: (mirror: MirrorDTO) => void;
   onDelete: (mirror: MirrorDTO) => void;
@@ -48,6 +52,7 @@ export function MirrorsTable({
   copiedId,
   onCopyUrl,
   onCheck,
+  onRenew,
   onToggleEnabled,
   onEdit,
   onDelete,
@@ -57,6 +62,16 @@ export function MirrorsTable({
   const tableLabels = useDataTableLabels();
 
   const buildMenuItems = (mirror: MirrorDTO): DropdownMenuItemConfig[] => [
+    ...(onRenew && isACMETLSMode(mirror.tls_mode)
+      ? [
+          {
+            id: 'renew',
+            label: t('mirrors.actions.renewTls'),
+            icon: <Refresh size={13} />,
+            onSelect: () => onRenew(mirror),
+          },
+        ]
+      : []),
     {
       id: 'toggle',
       label: mirror.enabled ? t('mirrors.actions.disable') : t('mirrors.actions.enable'),
@@ -131,16 +146,54 @@ export function MirrorsTable({
     {
       key: 'tls',
       header: t('mirrors.columns.tls'),
-      renderCell: (mirror) => (
-        <div className="flex flex-col gap-0.5">
-          <span className="type-label text-fg">{t(`mirrors.tlsModes.${mirror.tls_mode}`)}</span>
-          <span className="type-mono-sm text-fg-muted">
-            {mirror.cert_not_after
-              ? t('mirrors.cert.expiresAt', { date: formatUtcTimestamp(mirror.cert_not_after) })
-              : t('mirrors.cert.noCert')}
-          </span>
-        </div>
-      ),
+      renderCell: (mirror) => {
+        const expiry = getMirrorCertExpiryStatus(mirror.cert_not_after);
+        return (
+          <div className="flex flex-col items-start gap-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="type-label text-fg">{t(`mirrors.tlsModes.${mirror.tls_mode}`)}</span>
+              {mirror.auto_dns ? (
+                <StatusBadge
+                  tone={mirror.dns_proxied ? 'info' : 'muted'}
+                  size="sm"
+                  label={
+                    mirror.dns_proxied ? t('mirrors.cert.autoDnsProxied') : t('mirrors.cert.autoDnsDirect')
+                  }
+                />
+              ) : null}
+            </div>
+            <span className="type-mono-sm text-fg-muted">
+              {mirror.cert_not_after
+                ? t('mirrors.cert.expiresAt', { date: formatUtcTimestamp(mirror.cert_not_after) })
+                : t('mirrors.cert.noCert')}
+            </span>
+            {expiry.level === 'expired' ? (
+              <StatusBadge tone="crit" size="sm" label={t('mirrors.cert.expired')} />
+            ) : expiry.level === 'expiring' ? (
+              <StatusBadge
+                tone="warn"
+                size="sm"
+                label={t('mirrors.cert.expiringSoon', { days: expiry.daysLeft ?? 0 })}
+              />
+            ) : null}
+            {mirror.acme_last_error ? (
+              <span
+                translate="no"
+                title={mirror.acme_last_error}
+                className="type-mono-sm max-w-[200px] truncate text-crit"
+              >
+                {t('mirrors.cert.acmeErrorPrefix', { error: mirror.acme_last_error })}
+              </span>
+            ) : mirror.acme_last_renew_at ? (
+              <span className="type-mono-sm text-fg-muted">
+                {t('mirrors.cert.lastRenewedAt', {
+                  date: formatUtcTimestamp(mirror.acme_last_renew_at),
+                })}
+              </span>
+            ) : null}
+          </div>
+        );
+      },
     },
     {
       key: 'status',
@@ -188,6 +241,19 @@ export function MirrorsTable({
         const isBusy = busyMirrorId === mirror.id;
         return (
           <div className="flex w-full items-center justify-end gap-1.5">
+            {onRenew && isACMETLSMode(mirror.tls_mode) ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                leftIcon={<Refresh size={12} />}
+                disabled={!mirror.enabled || isBusy}
+                onClick={() => onRenew(mirror)}
+                data-testid={`mirror-renew-${mirror.id}`}
+              >
+                {t('mirrors.actions.renewTls')}
+              </Button>
+            ) : null}
             <Button
               type="button"
               variant="secondary"
@@ -278,12 +344,24 @@ export function MirrorsTable({
                   : '—'}
               </span>
             </div>
-            {mirror.last_error ? (
+            {mirror.last_error || mirror.acme_last_error ? (
               <span translate="no" className="type-mono-sm break-words text-crit">
-                {mirror.last_error}
+                {mirror.last_error || mirror.acme_last_error}
               </span>
             ) : null}
             <div className="flex flex-wrap items-center gap-2">
+              {onRenew && isACMETLSMode(mirror.tls_mode) ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={<Refresh size={12} />}
+                  disabled={!mirror.enabled || isBusy}
+                  onClick={() => onRenew(mirror)}
+                >
+                  {t('mirrors.actions.renewTls')}
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 variant="secondary"

@@ -60,6 +60,7 @@ export const providersEn = {
   capRebootVm: 'Reboot VM',
   capDiscoverServers: 'Server Discovery',
   capManageDns: 'Manage DNS',
+  capManageTxt: 'DNS TXT (ACME)',
   capManualIp: 'Manual IP Input',
   createSubmit: 'Create Provider',
   editSave: 'Save Changes',

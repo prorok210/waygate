@@ -1,11 +1,12 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { MirrorDTO, NodeDTO } from '@/api/types';
-import { Button, ConfirmDialog, Plus } from '@/common/ui';
+import { Button, Plus } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { mirrorsQueries } from '../api/mirrors.queries';
 import { useMirrorActions } from '../hooks/useMirrorActions';
 import { MAX_MANAGED_MIRRORS } from '../model/mirrorValidation';
+import { MirrorDeleteDialog } from './MirrorDeleteDialog';
 import { MirrorFormDrawer } from './MirrorFormDrawer';
 import { MirrorsTable } from './MirrorsTable';
 
@@ -76,6 +77,7 @@ export function MirrorsSettingsTab({ nodes, externalSection }: MirrorsSettingsTa
         copiedId={actions.copiedId}
         onCopyUrl={(m) => void actions.copyMirrorUrl(m)}
         onCheck={actions.checkMirror}
+        onRenew={actions.renewMirror}
         onToggleEnabled={actions.toggleMirror}
         onEdit={openEdit}
         onDelete={setDeleteTarget}
@@ -91,21 +93,14 @@ export function MirrorsSettingsTab({ nodes, externalSection }: MirrorsSettingsTa
         nodes={nodes}
       />
 
-      <ConfirmDialog
-        open={Boolean(deleteTarget)}
+      <MirrorDeleteDialog
+        mirror={deleteTarget}
         onOpenChange={(next) => {
           if (!next) setDeleteTarget(null);
         }}
-        variant="destructive"
-        title={deleteTarget ? t('mirrors.dialogs.deleteTitle', { domain: deleteTarget.domain }) : ''}
-        description={t('mirrors.dialogs.deleteDescription')}
-        confirmLabel={t('mirrors.dialogs.deleteConfirm')}
-        cancelLabel={t('mirrors.dialogs.cancel')}
-        closeLabel={t('common.dialog.closeAria')}
         loading={actions.deletePending}
-        onConfirm={async () => {
-          if (!deleteTarget) return;
-          await actions.deleteMirror(deleteTarget);
+        onConfirm={async (mirror, cleanupDns) => {
+          await actions.deleteMirror(mirror, cleanupDns);
           setDeleteTarget(null);
         }}
       />

@@ -9,6 +9,7 @@ import { I18nProvider } from '@/i18n';
 import { chainsApi } from '@/modules/chains';
 import { ipApi } from '@/modules/ip';
 import { SSEProvider } from '@/modules/live';
+import { mirrorsApi } from '@/modules/mirrors';
 import { nodesApi, nodesKeys } from '@/modules/nodes';
 import { metricsApi } from '@/modules/overview';
 import { providersApi } from '@/modules/providers';
@@ -40,6 +41,8 @@ describe('NodeDetailPage (S05)', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.spyOn(providersApi, 'list').mockResolvedValue({ items: [] });
+    vi.spyOn(providersApi, 'catalog').mockResolvedValue({ items: [] });
+    vi.spyOn(mirrorsApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(nodesApi, 'listCores').mockResolvedValue({ items: SAMPLE_CORES });
@@ -907,6 +910,7 @@ describe('NodeDetailPage (S05)', () => {
 
     const makeMirrorBtn = screen.getByTestId('node-make-mirror-button');
     expect(makeMirrorBtn).toHaveTextContent('Make Subscription Mirror');
+    expect(await screen.findByTestId('node-mirrors-card')).toBeInTheDocument();
     await user.click(makeMirrorBtn);
     expect(await screen.findByRole('heading', { name: 'Deploy Subscription Mirror' })).toBeInTheDocument();
   });

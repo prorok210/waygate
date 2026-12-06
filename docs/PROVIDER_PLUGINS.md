@@ -59,7 +59,7 @@ Every invocation sends a single JSON object on `stdin` and expects a single JSON
 ```json
 {
   "protocol_version": 1,
-  "action": "manifest | validate | test | allocate_ip | assign_ip | release_ip | reboot_server | rotate_ip | list_servers | get_server | update_records",
+  "action": "manifest | validate | test | allocate_ip | assign_ip | release_ip | reboot_server | rotate_ip | list_servers | get_server | update_records | upsert_txt_record | delete_txt_record",
   "config": {
     "api_token": "example-token"
   },
@@ -385,6 +385,46 @@ Response `result`:
 ```
 
 Return `"ok": false` with a `"not_found"` / `"not found"` error message (or `"result": {"server": null}`) if the server no longer exists.
+
+#### 12. `upsert_txt_record` & `delete_txt_record` (optional, `category: "dns"` with `can_manage_txt: true`)
+
+`can_manage_txt` is **optional** in `protocol_version: 1` DNS plugin manifests (`false` when omitted for full backward compatibility). DNS plugins declaring `"can_manage_txt": true` enable automated ACME DNS-01 certificate issuance for subscription mirrors.
+
+`upsert_txt_record` request `payload`:
+
+```json
+{
+  "zone_id": "zone-example-001",
+  "name": "_acme-challenge.sub.example.com",
+  "content": "acme-dns01-validation-digest",
+  "ttl": 120
+}
+```
+
+Response `result`:
+
+```json
+{
+  "zone_id": "zone-example-001",
+  "record_id": "rec-txt-1",
+  "name": "_acme-challenge.sub.example.com",
+  "content": "acme-dns01-validation-digest",
+  "ttl": 120,
+  "created": true
+}
+```
+
+`delete_txt_record` request `payload` (`content` may be empty to delete all TXT records matching `name`):
+
+```json
+{
+  "zone_id": "zone-example-001",
+  "name": "_acme-challenge.sub.example.com",
+  "content": "acme-dns01-validation-digest"
+}
+```
+
+Response: `{ "ok": true, "result": {} }`.
 ---
 
 ## Reference Implementation

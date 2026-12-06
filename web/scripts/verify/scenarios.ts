@@ -156,6 +156,7 @@ export const scenarios: Scenario[] = [
     },
   },
   { name: 'alerts', path: '/alerts', viewports: ['desktop'] },
+  { name: 'alerts-rules', path: '/alerts?tab=rules', viewports: ['desktop'] },
   { name: 'gateways', path: '/gateways', viewports: ['desktop'] },
   {
     name: 'gateway-form-dialog',
@@ -209,6 +210,20 @@ export const scenarios: Scenario[] = [
   { name: 'audit', path: '/audit', viewports: ['desktop'] },
   { name: 'settings', path: '/settings', viewports: ['desktop'] },
   { name: 'subscriptions-mirrors', path: '/subscriptions?tab=mirrors', viewports: ['desktop', 'mobile'] },
+  {
+    name: 'mirrors-acme-drawer',
+    path: '/subscriptions?tab=mirrors',
+    viewports: ['desktop'],
+    steps: async (page) => {
+      const addBtn = page.getByTestId('add-mirror-button');
+      await addBtn.waitFor({ state: 'visible' });
+      await addBtn.click();
+      await page.locator('#mirror-domain').waitFor({ state: 'visible' });
+      await page.locator('#mirror-tls-mode').click();
+      await page.getByRole('option', { name: /ACME DNS-01/i }).click();
+      await page.getByTestId('mirror-auto-dns-checkbox').waitFor({ state: 'visible' });
+    },
+  },
   { name: 'node-detail-reverse', path: '/nodes/4', viewports: ['desktop'] },
   {
     name: 'subscriptions-delivery-mirrors',

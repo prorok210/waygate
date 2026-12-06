@@ -72,6 +72,7 @@ func runBidirectionalSubProxyCase(t *testing.T, scheme string) {
 	}()
 
 	agentSrv := newTestTunnelAgentServer(t)
+	cliConnected := make(chan string, 2)
 	cli, err := tunnel.NewClient(tunnel.ClientConfig{
 		ServerAddr:   scheme + "://" + addr,
 		OuterRootCAs: caPool,
@@ -79,6 +80,12 @@ func runBidirectionalSubProxyCase(t *testing.T, scheme string) {
 			return pki.ClientTLSConfig(ca.CertPEM, agentCK.CertPEM, agentCK.KeyPEM, serverName)
 		},
 		InitialBackoff: 50 * time.Millisecond,
+		OnConnected: func(tr string) {
+			select {
+			case cliConnected <- tr:
+			default:
+			}
+		},
 	})
 	require.NoError(t, err)
 
@@ -92,6 +99,12 @@ func runBidirectionalSubProxyCase(t *testing.T, scheme string) {
 		defer close(cliDone)
 		_ = cli.Run(cliCtx, agentSrv.ServeTunnel)
 	}()
+
+	select {
+	case <-cliConnected:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for client-side reverse tunnel session activation")
+	}
 
 	require.Eventually(t, func() bool {
 		info, ok := reg.GetSessionInfo(42)
@@ -197,6 +210,7 @@ func TestReverseTunnelSubProxyStreamLimitIsolation(t *testing.T) {
 	}()
 
 	agentSrv := newTestTunnelAgentServer(t)
+	cliConnected := make(chan string, 2)
 	cli, err := tunnel.NewClient(tunnel.ClientConfig{
 		ServerAddr:        "tls://" + addr,
 		MaxReverseStreams: 10,
@@ -204,6 +218,12 @@ func TestReverseTunnelSubProxyStreamLimitIsolation(t *testing.T) {
 			return pki.ClientTLSConfig(ca.CertPEM, agentCK.CertPEM, agentCK.KeyPEM, serverName)
 		},
 		InitialBackoff: 50 * time.Millisecond,
+		OnConnected: func(tr string) {
+			select {
+			case cliConnected <- tr:
+			default:
+			}
+		},
 	})
 	require.NoError(t, err)
 
@@ -217,6 +237,12 @@ func TestReverseTunnelSubProxyStreamLimitIsolation(t *testing.T) {
 		stopCli()
 		<-cliDone
 	}()
+
+	select {
+	case <-cliConnected:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for client-side reverse tunnel session activation")
+	}
 
 	require.Eventually(t, func() bool {
 		_, ok := reg.GetSessionInfo(7)
@@ -272,19 +298,34 @@ func TestReverseTunnelSubProxyStreamLimitIsolation(t *testing.T) {
 	require.NoError(t, herr)
 	assert.Equal(t, "0.9.9-test", health.AgentVersion)
 
-	// Releasing held streams allows subsequent reverse requests to succeed.
+	// Releasing held streams allows subsequent reverse requests to succeed once the
+	// server-side BoundedListener finishes closing the drained yamux streams.
 	close(release)
 	require.NoError(t, <-heldDone)
 	require.NoError(t, <-heldDone)
 
-	okReq, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://mirror.example.com/healthz", nil)
-	require.NoError(t, err)
-	okResp, err := extraClient.Do(okReq)
-	require.NoError(t, err)
-	defer func() { _ = okResp.Body.Close() }()
-	body, err := io.ReadAll(okResp.Body)
-	require.NoError(t, err)
-	assert.Equal(t, "ok-7-/healthz", string(body))
+	var okBody string
+	require.Eventually(t, func() bool {
+		okReq, rerr := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://mirror.example.com/healthz", nil)
+		if rerr != nil {
+			return false
+		}
+		okResp, derr := extraClient.Do(okReq)
+		if derr != nil {
+			return false
+		}
+		defer func() { _ = okResp.Body.Close() }()
+		if okResp.StatusCode != http.StatusOK {
+			return false
+		}
+		b, rberr := io.ReadAll(okResp.Body)
+		if rberr != nil {
+			return false
+		}
+		okBody = string(b)
+		return true
+	}, 5*time.Second, 20*time.Millisecond)
+	assert.Equal(t, "ok-7-/healthz", okBody)
 }
 
 func newSubProxyHTTPClient(cli *tunnel.Client) *http.Client {

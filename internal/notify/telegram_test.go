@@ -1032,3 +1032,34 @@ func TestSanitizeStringControlCharsLengthCapAndTokenRedaction(t *testing.T) {
 	require.Error(t, ctrlOnlyErr)
 	assert.Contains(t, ctrlOnlyErr.Error(), "unexpected http status 400")
 }
+
+func TestFormatStatusIncludesMirrorsWithoutURLs(t *testing.T) {
+	t.Parallel()
+
+	withoutMirrors := formatStatus(ClusterStatus{
+		TotalNodes:   2,
+		OnlineNodes:  2,
+		XrayUpNodes:  2,
+		ActiveUsers:  5,
+		ActiveAlerts: 0,
+		CheckedAt:    2500000000,
+	})
+	assert.NotContains(t, withoutMirrors, "Mirrors active")
+
+	withMirrors := formatStatus(ClusterStatus{
+		TotalNodes:      2,
+		OnlineNodes:     2,
+		XrayUpNodes:     2,
+		ActiveUsers:     5,
+		ActiveAlerts:    1,
+		TotalMirrors:    4,
+		ActiveMirrors:   3,
+		DownMirrors:     1,
+		ExpiringMirrors: 2,
+		CheckedAt:       2500000000,
+	})
+	assert.Contains(t, withMirrors, "Mirrors active: <code>3/4</code>")
+	assert.Contains(t, withMirrors, "<code>1 down</code>")
+	assert.Contains(t, withMirrors, "Certs &lt;14d: <code>2</code>")
+	assert.NotContains(t, withMirrors, "https://")
+}

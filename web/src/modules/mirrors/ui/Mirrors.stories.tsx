@@ -4,9 +4,11 @@ import type { MirrorDTO, NodeDTO } from '@/api/types';
 import { MOCK_NODES } from '@/app/mocks/fixtures';
 import { handlers } from '@/app/mocks/handlers';
 import { MOCK_MIRRORS } from '@/app/mocks/mirrorStore';
+import { MirrorDeleteDialog } from './MirrorDeleteDialog';
 import { MirrorFormDrawer } from './MirrorFormDrawer';
 import { MirrorsSettingsTab } from './MirrorsSettingsTab';
 import { MirrorsTable } from './MirrorsTable';
+import { NodeMirrorsCard } from './NodeMirrorsCard';
 
 const REVERSE_NODE: NodeDTO = {
   ...MOCK_NODES[3]!,
@@ -43,8 +45,14 @@ const ALL_STATUS_MIRRORS: MirrorDTO[] = [
     id: 4,
     domain: 'err-fi.example.com',
     url: 'https://err-fi.example.com:8443',
+    tls_mode: 'acme_alpn01',
+    listen_port: 443,
+    auto_dns: false,
+    dns_proxied: false,
+    cert_not_after: '2026-12-12T00:00:00Z',
     status: 'error',
     consecutive_failures: 4,
+    acme_last_error: 'ALPN-01 handshake failed on :443',
     last_error: 'TLS handshake EOF via reverse tunnel',
   },
   {
@@ -88,6 +96,7 @@ export const TableAllStatuses = meta.story({
       copiedId={null}
       onCopyUrl={fn()}
       onCheck={fn()}
+      onRenew={fn()}
       onToggleEnabled={fn()}
       onEdit={fn()}
       onDelete={fn()}
@@ -97,6 +106,7 @@ export const TableAllStatuses = meta.story({
   play: async ({ canvas }) => {
     await expect((await canvas.findAllByText('https://err-fi.example.com:8443')).length).toBeGreaterThan(0);
     await expect((await canvas.findAllByText(/TLS handshake EOF/i)).length).toBeGreaterThan(0);
+    await expect((await canvas.findAllByText(/Renew TLS/i)).length).toBeGreaterThan(0);
   },
 });
 
@@ -113,6 +123,7 @@ export const TableEmpty = meta.story({
       copiedId={null}
       onCopyUrl={fn()}
       onCheck={fn()}
+      onRenew={fn()}
       onToggleEnabled={fn()}
       onEdit={fn()}
       onDelete={fn()}
@@ -142,6 +153,46 @@ export const DrawerCreatePreflight = meta.story({
     if (preflightBtn) {
       await userEvent.click(preflightBtn);
     }
+  },
+});
+
+export const DrawerEditACMEWithError = meta.story({
+  render: () => (
+    <MirrorFormDrawer
+      open
+      onOpenChange={fn()}
+      editingMirror={{
+        ...MOCK_MIRRORS[1]!,
+        acme_last_error: 'Cloudflare TXT propagation timed out',
+      }}
+      defaultNodeId={4}
+      nodes={STORY_NODES}
+      onSaved={fn()}
+    />
+  ),
+  play: async () => {
+    await expect(document.body.textContent).toContain('Cloudflare TXT propagation timed out');
+  },
+});
+
+export const DeleteDialogWithAutoDnsCleanup = meta.story({
+  render: () => (
+    <MirrorDeleteDialog
+      mirror={MOCK_MIRRORS[1]!}
+      onOpenChange={fn()}
+      loading={false}
+      onConfirm={async () => {}}
+    />
+  ),
+  play: async () => {
+    await expect(document.body.querySelector('[data-testid="mirror-delete-cleanup-dns"]')).toBeTruthy();
+  },
+});
+
+export const NodeDetailMirrorsCard = meta.story({
+  render: () => <NodeMirrorsCard node={REVERSE_NODE} onAddMirror={fn()} onEditMirror={fn()} />,
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByTestId('node-mirrors-card')).toBeVisible();
   },
 });
 

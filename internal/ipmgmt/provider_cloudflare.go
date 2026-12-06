@@ -2,6 +2,7 @@ package ipmgmt
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -77,11 +78,12 @@ func (p *CloudflareProvider) Kind() string {
 	return ProviderKindCloudflare
 }
 
-// Capabilities advertises DNS management without cloud IP allocation.
+// Capabilities advertises DNS A/AAAA and ACME TXT management without cloud IP allocation.
 func (p *CloudflareProvider) Capabilities() Capabilities {
 	return Capabilities{
 		CanAllocateIP:    false,
 		CanManageDNS:     true,
+		CanManageTXT:     true,
 		RequiresManualIP: false,
 		CanRotateIP:      false,
 		CanRebootServer:  false,
@@ -284,12 +286,137 @@ func (p *CloudflareProvider) applyOneRecord(ctx context.Context, zoneID string, 
 	return change, err == nil, err
 }
 
+func (p *CloudflareProvider) resolveZoneID(override string) (string, error) {
+	if strings.TrimSpace(override) == "" {
+		return p.zoneID, nil
+	}
+	return validateSafePathID(override, "zone_id")
+}
+
+func validateCloudflareTTL(ttl int) error {
+	if ttl != 0 && ttl != 1 && (ttl < 60 || ttl > 86400) {
+		return fmt.Errorf("%w: invalid DNS TTL %d (must be 0, 1, or 60..86400)", ErrInvalidConfig, ttl)
+	}
+	return nil
+}
+
+func normalizeTXTRecordContent(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if len(trimmed) >= 2 && strings.HasPrefix(trimmed, `"`) && strings.HasSuffix(trimmed, `"`) {
+		return trimmed[1 : len(trimmed)-1]
+	}
+	return trimmed
+}
+
+// UpsertTXTRecord creates (or reuses an identical) TXT record in Cloudflare for ACME DNS-01.
+func (p *CloudflareProvider) UpsertTXTRecord(ctx context.Context, req TXTUpsertRequest) (TXTRecordChange, error) {
+	zoneID, err := p.resolveZoneID(req.ZoneID)
+	if err != nil {
+		return TXTRecordChange{}, err
+	}
+	fqdn, err := ValidateTXTFQDN(req.Name)
+	if err != nil {
+		return TXTRecordChange{}, err
+	}
+	content := strings.TrimSpace(req.Content)
+	if content == "" || len(content) > 2048 || hasControlChars(content) {
+		return TXTRecordChange{}, fmt.Errorf("%w: TXT content must be non-empty without control characters", ErrInvalidConfig)
+	}
+	if err := validateCloudflareTTL(req.TTL); err != nil {
+		return TXTRecordChange{}, err
+	}
+	ttl := req.TTL
+	if ttl == 0 {
+		ttl = 120
+	}
+
+	matches, err := p.lookupRecordsByType(ctx, zoneID, "TXT", fqdn)
+	if err != nil {
+		return TXTRecordChange{}, err
+	}
+	for _, existing := range matches {
+		if normalizeTXTRecordContent(existing.Content) == content {
+			return TXTRecordChange{
+				ZoneID:   zoneID,
+				RecordID: existing.ID,
+				Name:     fqdn,
+				Content:  content,
+				TTL:      existing.TTL,
+				Created:  false,
+			}, nil
+		}
+	}
+
+	res, err := p.createRawRecord(ctx, zoneID, cfDNSRecordPayload{
+		Type:    "TXT",
+		Name:    fqdn,
+		Content: content,
+		TTL:     ttl,
+		Proxied: false,
+	})
+	if err != nil {
+		return TXTRecordChange{}, err
+	}
+	return TXTRecordChange{
+		ZoneID:   zoneID,
+		RecordID: res.ID,
+		Name:     fqdn,
+		Content:  normalizeTXTRecordContent(res.Content),
+		TTL:      res.TTL,
+		Created:  true,
+	}, nil
+}
+
+// DeleteTXTRecord deletes matching TXT records in Cloudflare (all matches when Content is empty).
+func (p *CloudflareProvider) DeleteTXTRecord(ctx context.Context, req TXTDeleteRequest) error {
+	zoneID, err := p.resolveZoneID(req.ZoneID)
+	if err != nil {
+		return err
+	}
+	fqdn, err := ValidateTXTFQDN(req.Name)
+	if err != nil {
+		return err
+	}
+	content := strings.TrimSpace(req.Content)
+	if hasControlChars(content) {
+		return fmt.Errorf("%w: TXT content contains control characters", ErrInvalidConfig)
+	}
+
+	matches, err := p.lookupRecordsByType(ctx, zoneID, "TXT", fqdn)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return nil
+		}
+		return err
+	}
+	for _, rec := range matches {
+		if content != "" && normalizeTXTRecordContent(rec.Content) != content {
+			continue
+		}
+		if err := p.deleteRecordByID(ctx, zoneID, rec.ID); err != nil && !errors.Is(err, ErrNotFound) {
+			return err
+		}
+	}
+	return nil
+}
+
 func (p *CloudflareProvider) lookupRecords(ctx context.Context, zoneID string, vr validatedDNSRecord) ([]cfDNSRecordPayload, error) {
+	result, err := p.lookupRecordsByType(ctx, zoneID, vr.recType, vr.name)
+	if err != nil {
+		return nil, err
+	}
+	if len(result) > 1 {
+		return nil, fmt.Errorf("cloudflare lookup %s %s returned %d records; refusing ambiguous mutation", vr.recType, vr.name, len(result))
+	}
+	return result, nil
+}
+
+func (p *CloudflareProvider) lookupRecordsByType(ctx context.Context, zoneID, recType, name string) ([]cfDNSRecordPayload, error) {
 	listPath := fmt.Sprintf(
 		"/zones/%s/dns_records?type=%s&name=%s",
 		zoneID,
-		url.QueryEscape(vr.recType),
-		url.QueryEscape(vr.name),
+		url.QueryEscape(recType),
+		url.QueryEscape(name),
 	)
 	status, body, err := p.client.doJSON(ctx, http.MethodGet, listPath, nil)
 	if err != nil {
@@ -306,9 +433,6 @@ func (p *CloudflareProvider) lookupRecords(ctx context.Context, zoneID string, v
 	if status < 200 || status >= 300 || !listResp.Success {
 		return nil, p.formatErrors(status, listResp.Errors)
 	}
-	if len(listResp.Result) > 1 {
-		return nil, fmt.Errorf("cloudflare lookup %s %s returned %d records; refusing ambiguous mutation", vr.recType, vr.name, len(listResp.Result))
-	}
 	return listResp.Result, nil
 }
 
@@ -317,24 +441,8 @@ func (p *CloudflareProvider) deleteRecord(ctx context.Context, zoneID string, vr
 	if err != nil {
 		return DNSRecordChange{}, err
 	}
-	delPath := fmt.Sprintf("/zones/%s/dns_records/%s", zoneID, recID)
-	delStatus, delBody, err := p.client.doJSON(ctx, http.MethodDelete, delPath, nil)
-	if err != nil {
+	if err := p.deleteRecordByID(ctx, zoneID, recID); err != nil {
 		return DNSRecordChange{}, err
-	}
-	var delResp cfDeleteResponse
-	if len(delBody) > 0 {
-		if decErr := decodeExternalJSON(delBody, &delResp); decErr != nil {
-			if delStatus < 200 || delStatus >= 300 {
-				return DNSRecordChange{}, p.formatErrors(delStatus, nil)
-			}
-			return DNSRecordChange{}, fmt.Errorf("cloudflare decode delete response: %w", sanitizeError(decErr, p.apiToken))
-		}
-	} else if delStatus >= 200 && delStatus < 300 {
-		delResp.Success = true
-	}
-	if delStatus < 200 || delStatus >= 300 || !delResp.Success {
-		return DNSRecordChange{}, p.formatErrors(delStatus, delResp.Errors)
 	}
 	return DNSRecordChange{
 		ZoneID:          zoneID,
@@ -346,6 +454,33 @@ func (p *CloudflareProvider) deleteRecord(ctx context.Context, zoneID string, vr
 		PreviousTTL:     existing.TTL,
 		PreviousProxied: existing.Proxied,
 	}, nil
+}
+
+func (p *CloudflareProvider) deleteRecordByID(ctx context.Context, zoneID, rawRecordID string) error {
+	recID, err := validateSafePathID(rawRecordID, "record_id")
+	if err != nil {
+		return err
+	}
+	delPath := fmt.Sprintf("/zones/%s/dns_records/%s", zoneID, recID)
+	delStatus, delBody, err := p.client.doJSON(ctx, http.MethodDelete, delPath, nil)
+	if err != nil {
+		return err
+	}
+	var delResp cfDeleteResponse
+	if len(delBody) > 0 {
+		if decErr := decodeExternalJSON(delBody, &delResp); decErr != nil {
+			if delStatus < 200 || delStatus >= 300 {
+				return p.formatErrors(delStatus, nil)
+			}
+			return fmt.Errorf("cloudflare decode delete response: %w", sanitizeError(decErr, p.apiToken))
+		}
+	} else if delStatus >= 200 && delStatus < 300 {
+		delResp.Success = true
+	}
+	if delStatus < 200 || delStatus >= 300 || !delResp.Success {
+		return p.formatErrors(delStatus, delResp.Errors)
+	}
+	return nil
 }
 
 func (p *CloudflareProvider) updateRecord(ctx context.Context, zoneID string, vr validatedDNSRecord, existing cfDNSRecordPayload) (DNSRecordChange, error) {
@@ -412,12 +547,7 @@ func (p *CloudflareProvider) createRecord(ctx context.Context, zoneID string, vr
 		TTL:     newTTL,
 		Proxied: newProxied,
 	}
-	postPath := fmt.Sprintf("/zones/%s/dns_records", zoneID)
-	postStatus, postBody, err := p.client.doJSON(ctx, http.MethodPost, postPath, payload)
-	if err != nil {
-		return DNSRecordChange{}, err
-	}
-	res, err := p.decodeSingleRecordResponse("create", postStatus, postBody)
+	res, err := p.createRawRecord(ctx, zoneID, payload)
 	if err != nil {
 		return DNSRecordChange{}, err
 	}
@@ -431,6 +561,15 @@ func (p *CloudflareProvider) createRecord(ctx context.Context, zoneID string, vr
 		NewTTL:     res.TTL,
 		NewProxied: res.Proxied,
 	}, nil
+}
+
+func (p *CloudflareProvider) createRawRecord(ctx context.Context, zoneID string, payload cfDNSRecordPayload) (*cfDNSRecordPayload, error) {
+	postPath := fmt.Sprintf("/zones/%s/dns_records", zoneID)
+	postStatus, postBody, err := p.client.doJSON(ctx, http.MethodPost, postPath, payload)
+	if err != nil {
+		return nil, err
+	}
+	return p.decodeSingleRecordResponse("create", postStatus, postBody)
 }
 
 func (p *CloudflareProvider) decodeSingleRecordResponse(action string, status int, body []byte) (*cfDNSRecordPayload, error) {

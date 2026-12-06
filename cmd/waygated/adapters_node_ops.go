@@ -104,21 +104,26 @@ func (s *ipServiceAdapter) RotateNodeIP(ctx context.Context, actor string, nodeI
 	allSecrets = append(allSecrets, ipSecrets...)
 	allSecrets = append(allSecrets, dnsSecrets...)
 
+	mirrorDNSUpdated, mirrorDNSErrors, mirrorSecrets := s.maybeUpdateRotatedMirrorDNS(ctx, nodeID, nextV4, nextV6, allSecrets)
+	allSecrets = append(allSecrets, mirrorSecrets...)
+
 	reconciled, reconcileErrMsg := s.maybeReconcileAfterIPRotation(ctx, allSecrets)
 	if stepsCompleted == nil {
 		stepsCompleted = []string{}
 	}
 	s.recordNodeAudit(ctx, actor, "node.rotate_ip", nodeID, map[string]any{
-		"family":          normFamily,
-		"provider_kind":   prov.Kind(),
-		"old_ip":          oldIP,
-		"new_ip":          newIP,
-		"steps_completed": stepsCompleted,
-		"dns_updated":     dnsUpdated,
-		"dns_domain":      dnsDomain,
-		"dns_error":       dnsErrMsg,
-		"reconciled":      reconciled,
-		"reconcile_error": reconcileErrMsg,
+		"family":             normFamily,
+		"provider_kind":      prov.Kind(),
+		"old_ip":             oldIP,
+		"new_ip":             nextIPForFamily(normFamily, nextV4, nextV6),
+		"steps_completed":    stepsCompleted,
+		"dns_updated":        dnsUpdated,
+		"dns_domain":         dnsDomain,
+		"dns_error":          dnsErrMsg,
+		"mirror_dns_updated": mirrorDNSUpdated,
+		"mirror_dns_errors":  mirrorDNSErrors,
+		"reconciled":         reconciled,
+		"reconcile_error":    reconcileErrMsg,
 	})
 
 	return &server.NodeRotateIPResponse{
@@ -427,6 +432,52 @@ func (s *ipServiceAdapter) maybeUpdateRotatedNodeDNS(
 		return false, targetDomain, sanitizeProviderMessage(err, allSecrets...), dnsSecrets
 	}
 	return true, targetDomain, "", dnsSecrets
+}
+
+func (s *ipServiceAdapter) maybeUpdateRotatedMirrorDNS(
+	ctx context.Context,
+	nodeID int64,
+	nextV4 string,
+	nextV6 string,
+	existingSecrets []string,
+) (updated int, errs []string, mirrorSecrets []string) {
+	mirrors, err := s.store.ListMirrors(ctx, store.MirrorFilter{NodeID: &nodeID})
+	if err != nil {
+		return 0, []string{sanitizeProviderMessage(err, existingSecrets...)}, nil
+	}
+	for _, mir := range mirrors {
+		if !mir.AutoDNS || mir.DNSProviderID == nil || *mir.DNSProviderID <= 0 {
+			continue
+		}
+		sec := s.collectProviderSecrets(ctx, *mir.DNSProviderID)
+		mirrorSecrets = append(mirrorSecrets, sec...)
+		allSec := append([]string(nil), existingSecrets...)
+		allSec = append(allSec, mirrorSecrets...)
+
+		prov, perr := s.providers.ResolveProvider(ctx, *mir.DNSProviderID)
+		if perr != nil {
+			errs = append(errs, mir.Domain+": "+sanitizeProviderMessage(perr, allSec...))
+			continue
+		}
+		dnsProv, ok := prov.(ipmgmt.DNSProvider)
+		if !ok {
+			errs = append(errs, mir.Domain+": bound DNS provider does not support DNS updates")
+			continue
+		}
+		proxied := mir.DNSProxied
+		if _, uerr := ipmgmt.UpdateNodeDNSRecords(ctx, dnsProv, ipmgmt.NodeDNSUpdateRequest{
+			PublicDomain: mir.Domain,
+			IPv4:         nextV4,
+			IPv6:         nextV6,
+			Proxied:      &proxied,
+			Secrets:      allSec,
+		}); uerr != nil {
+			errs = append(errs, mir.Domain+": "+sanitizeProviderMessage(uerr, allSec...))
+			continue
+		}
+		updated++
+	}
+	return updated, errs, mirrorSecrets
 }
 
 func (s *ipServiceAdapter) maybeReconcileAfterIPRotation(ctx context.Context, secrets []string) (bool, string) {

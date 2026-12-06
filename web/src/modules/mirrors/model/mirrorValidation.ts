@@ -1,6 +1,7 @@
-import type { MirrorDTO, MirrorListenMode, MirrorTLSMode } from '@/api/types';
+import type { MirrorACMEProvider, MirrorDTO, MirrorListenMode, MirrorTLSMode } from '@/api/types';
 
 export const MAX_MANAGED_MIRRORS = 16;
+export const MIRROR_CERT_EXPIRING_DAYS = 14;
 
 export interface MirrorFormValues {
   node_id: string;
@@ -8,13 +9,19 @@ export interface MirrorFormValues {
   listen_mode: MirrorListenMode;
   listen_port: string;
   tls_mode: MirrorTLSMode;
+  acme_provider: MirrorACMEProvider;
+  acme_email: string;
+  dns_provider_id: string;
+  auto_dns: boolean;
+  dns_proxied: boolean;
   cert_pem: string;
   key_pem: string;
   replaceCert: boolean;
   enabled: boolean;
 }
 
-export type MirrorFormField = 'node_id' | 'domain' | 'listen_port' | 'cert_pem' | 'key_pem';
+export type MirrorFormField =
+  'node_id' | 'domain' | 'listen_port' | 'acme_email' | 'dns_provider_id' | 'cert_pem' | 'key_pem';
 
 export type MirrorFormErrors = Partial<Record<MirrorFormField, string>>;
 
@@ -23,10 +30,40 @@ export interface NodeMirrorSummary {
   active: number;
   degraded: number;
   error: number;
+  expiringSoon: number;
   urls: string[];
 }
 
+export interface MirrorCertExpiryStatus {
+  daysLeft: number | null;
+  level: 'none' | 'expired' | 'expiring' | 'ok';
+}
+
+export function isACMETLSMode(tlsMode: MirrorTLSMode): boolean {
+  return tlsMode === 'acme_dns01' || tlsMode === 'acme_alpn01';
+}
+
+export function getMirrorCertExpiryStatus(certNotAfter?: string, nowMs = Date.now()): MirrorCertExpiryStatus {
+  if (!certNotAfter) {
+    return { daysLeft: null, level: 'none' };
+  }
+  const expiresAt = Date.parse(certNotAfter);
+  if (!Number.isFinite(expiresAt)) {
+    return { daysLeft: null, level: 'none' };
+  }
+  const diffMs = expiresAt - nowMs;
+  if (diffMs <= 0) {
+    return { daysLeft: 0, level: 'expired' };
+  }
+  const daysLeft = Math.floor(diffMs / 86_400_000);
+  return {
+    daysLeft,
+    level: daysLeft < MIRROR_CERT_EXPIRING_DAYS ? 'expiring' : 'ok',
+  };
+}
+
 const DOMAIN_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function isValidMirrorDomain(raw: string): boolean {
   const trimmed = raw.trim().toLowerCase().replace(/\.$/, '');
@@ -52,15 +89,24 @@ export interface MirrorValidationMessages {
   domainRequired: string;
   domainInvalid: string;
   portRange: string;
+  alpnPort443: string;
+  acmeEmailInvalid: string;
+  dnsProviderRequired: string;
+  dnsProviderTxtUnsupported: string;
   certRequired: string;
   keyRequired: string;
   certPairRequired: string;
+}
+
+export interface ValidateMirrorFormOptions {
+  dnsProviderSupportsTxt?: boolean;
 }
 
 export function validateMirrorForm(
   values: MirrorFormValues,
   isEdit: boolean,
   messages: MirrorValidationMessages,
+  options?: ValidateMirrorFormOptions,
 ): MirrorFormErrors {
   const errors: MirrorFormErrors = {};
   const nodeIdNum = Number.parseInt(values.node_id, 10);
@@ -75,18 +121,43 @@ export function validateMirrorForm(
     errors.domain = messages.domainInvalid;
   }
 
-  if (parseMirrorPort(values.listen_port) === null) {
+  const parsedPort = parseMirrorPort(values.listen_port);
+  if (parsedPort === null) {
     errors.listen_port = messages.portRange;
+  } else if (values.tls_mode === 'acme_alpn01' && parsedPort !== 443) {
+    errors.listen_port = messages.alpnPort443;
   }
 
-  const hasCert = values.cert_pem.trim().length > 0;
-  const hasKey = values.key_pem.trim().length > 0;
-  if (!isEdit || values.replaceCert) {
-    if (!hasCert) errors.cert_pem = messages.certRequired;
-    if (!hasKey) errors.key_pem = messages.keyRequired;
-  } else if (hasCert !== hasKey) {
-    errors.cert_pem = messages.certPairRequired;
-    errors.key_pem = messages.certPairRequired;
+  const dnsProviderIdNum = Number.parseInt(values.dns_provider_id, 10);
+  const hasDnsProvider = Number.isFinite(dnsProviderIdNum) && dnsProviderIdNum > 0;
+
+  if (isACMETLSMode(values.tls_mode)) {
+    const email = values.acme_email.trim();
+    if (email && !EMAIL_RE.test(email)) {
+      errors.acme_email = messages.acmeEmailInvalid;
+    }
+    if (values.tls_mode === 'acme_dns01') {
+      if (!hasDnsProvider) {
+        errors.dns_provider_id = messages.dnsProviderRequired;
+      } else if (options?.dnsProviderSupportsTxt === false) {
+        errors.dns_provider_id = messages.dnsProviderTxtUnsupported;
+      }
+    }
+  } else {
+    const hasCert = values.cert_pem.trim().length > 0;
+    const hasKey = values.key_pem.trim().length > 0;
+    const switchedToCustomPem = isEdit && values.replaceCert;
+    if (!isEdit || switchedToCustomPem) {
+      if (!hasCert) errors.cert_pem = messages.certRequired;
+      if (!hasKey) errors.key_pem = messages.keyRequired;
+    } else if (hasCert !== hasKey) {
+      errors.cert_pem = messages.certPairRequired;
+      errors.key_pem = messages.certPairRequired;
+    }
+  }
+
+  if (values.auto_dns && !hasDnsProvider && !errors.dns_provider_id) {
+    errors.dns_provider_id = messages.dnsProviderRequired;
   }
 
   return errors;
@@ -97,7 +168,7 @@ export function summarizeMirrorsByNode(mirrors: readonly MirrorDTO[]): Record<nu
   for (const m of mirrors) {
     let entry = map[m.node_id];
     if (!entry) {
-      entry = { total: 0, active: 0, degraded: 0, error: 0, urls: [] };
+      entry = { total: 0, active: 0, degraded: 0, error: 0, expiringSoon: 0, urls: [] };
       map[m.node_id] = entry;
     }
     entry.total += 1;
@@ -107,6 +178,12 @@ export function summarizeMirrorsByNode(mirrors: readonly MirrorDTO[]): Record<nu
       entry.degraded += 1;
     } else if (m.enabled && m.status === 'error') {
       entry.error += 1;
+    }
+    if (m.enabled) {
+      const certLevel = getMirrorCertExpiryStatus(m.cert_not_after).level;
+      if (certLevel === 'expired' || certLevel === 'expiring') {
+        entry.expiringSoon += 1;
+      }
     }
     entry.urls.push(m.url);
   }

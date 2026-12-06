@@ -112,11 +112,12 @@ type ProviderResolver interface {
 
 // DNSPlanRecord specifies a single DNS A or AAAA record to update during cutover.
 type DNSPlanRecord struct {
-	ZoneID  string `json:"zone_id,omitempty"`
-	Name    string `json:"name"`   // FQDN
-	Family  string `json:"family"` // "ipv4" (A) | "ipv6" (AAAA)
-	TTL     int    `json:"ttl,omitempty"`
-	Proxied *bool  `json:"proxied,omitempty"`
+	DNSProviderID *int64 `json:"dns_provider_id,omitempty"` // optional per-record DNS provider override
+	ZoneID        string `json:"zone_id,omitempty"`
+	Name          string `json:"name"`   // FQDN
+	Family        string `json:"family"` // "ipv4" (A) | "ipv6" (AAAA)
+	TTL           int    `json:"ttl,omitempty"`
+	Proxied       *bool  `json:"proxied,omitempty"`
 }
 
 // PlanRequest specifies the operator inputs for planning an IP rotation.
@@ -574,14 +575,20 @@ func normalizeAndCheckPlanIPs(req PlanRequest, node *NodeRecord, newIPv4, newIPv
 }
 
 func (m *RotationManager) validatePlanDNSRecords(ctx context.Context, req PlanRequest, newIPv4, newIPv6 string) ([]DNSPlanRecord, error) {
-	if len(req.DNSRecords) > 0 {
-		if _, err := m.resolveDNSProvider(ctx, req.DNSProviderID); err != nil {
-			return nil, fmt.Errorf("resolve dns provider: %w", err)
-		}
+	if len(req.DNSRecords) == 0 {
+		return nil, nil
 	}
+	validatedProviders := make(map[int64]struct{})
 	normDNS := make([]DNSPlanRecord, 0, len(req.DNSRecords))
 	seenDNS := make(map[string]struct{}, len(req.DNSRecords))
 	for _, dr := range req.DNSRecords {
+		effProvID := dr.DNSProviderID
+		if effProvID == nil {
+			effProvID = req.DNSProviderID
+		}
+		if err := m.validateRecordDNSProvider(ctx, effProvID, validatedProviders); err != nil {
+			return nil, err
+		}
 		copyRec, key, err := validateOnePlanDNSRecord(dr, newIPv4, newIPv6, req.AllocateIPv4, req.AllocateIPv6)
 		if err != nil {
 			return nil, err
@@ -594,9 +601,27 @@ func (m *RotationManager) validatePlanDNSRecords(ctx context.Context, req PlanRe
 			return nil, fmt.Errorf("%w: duplicate DNS record %s %s", ErrInvalidConfig, recType, copyRec.Name)
 		}
 		seenDNS[key] = struct{}{}
+		copyRec.DNSProviderID = copyInt64Ptr(dr.DNSProviderID)
 		normDNS = append(normDNS, copyRec)
 	}
 	return normDNS, nil
+}
+
+func (m *RotationManager) validateRecordDNSProvider(ctx context.Context, provID *int64, cache map[int64]struct{}) error {
+	if provID == nil {
+		if _, err := m.resolveDNSProvider(ctx, nil); err != nil {
+			return fmt.Errorf("resolve dns provider: %w", err)
+		}
+		return nil
+	}
+	if _, ok := cache[*provID]; ok {
+		return nil
+	}
+	if _, err := m.resolveDNSProvider(ctx, provID); err != nil {
+		return fmt.Errorf("resolve dns provider: %w", err)
+	}
+	cache[*provID] = struct{}{}
+	return nil
 }
 
 func validateOnePlanDNSRecord(dr DNSPlanRecord, newIPv4, newIPv6 string, allocV4, allocV6 bool) (DNSPlanRecord, string, error) {
@@ -811,11 +836,31 @@ func (m *RotationManager) checkGateProviders(ctx context.Context, rot *Rotation,
 	}
 
 	if len(plan.DNSRecords) > 0 {
-		dnsProv, err := m.resolveDNSProvider(ctx, plan.DNSProviderID)
-		if err != nil {
-			gc.add("dns_provider_ready", false, sanitizeString(err.Error()))
+		checked := make(map[int64]struct{})
+		var lastKind string
+		var gateErr error
+		for _, dr := range plan.DNSRecords {
+			effID := dr.DNSProviderID
+			if effID == nil {
+				effID = plan.DNSProviderID
+			}
+			if effID != nil {
+				if _, ok := checked[*effID]; ok {
+					continue
+				}
+				checked[*effID] = struct{}{}
+			}
+			dnsProv, err := m.resolveDNSProvider(ctx, effID)
+			if err != nil {
+				gateErr = err
+				break
+			}
+			lastKind = dnsProv.Kind()
+		}
+		if gateErr != nil {
+			gc.add("dns_provider_ready", false, sanitizeString(gateErr.Error()))
 		} else {
-			gc.add("dns_provider_ready", true, fmt.Sprintf("dns provider %q ready", dnsProv.Kind()))
+			gc.add("dns_provider_ready", true, fmt.Sprintf("dns provider %q ready", lastKind))
 		}
 	}
 }
@@ -1058,17 +1103,23 @@ func (m *RotationManager) cutoverUpdateDNS(ctx context.Context, rot *Rotation, p
 	if len(plan.DNSRecords) == 0 || plan.DNSUpdated {
 		return nil
 	}
-	dnsProv, err := m.resolveDNSProvider(ctx, plan.DNSProviderID)
-	if err != nil {
-		_ = m.persistCutoverCheckpoint(ctx, rot, plan, rollback, sanitizeString(err.Error()))
-		return fmt.Errorf("cutover resolve dns provider: %w", err)
-	}
 	if plan.DNSUpdatedKeys == nil {
 		plan.DNSUpdatedKeys = make(map[string]bool)
 	}
 
+	resolved := make(map[int64]DNSProvider)
+	var defaultProv DNSProvider
 	for _, dr := range plan.DNSRecords {
-		if err := m.cutoverUpdateOneDNSRecord(ctx, dnsProv, dr, rot, plan, rollback); err != nil {
+		effProvID := dr.DNSProviderID
+		if effProvID == nil {
+			effProvID = plan.DNSProviderID
+		}
+		dnsProv, err := m.resolveCachedDNSProvider(ctx, effProvID, &defaultProv, resolved)
+		if err != nil {
+			_ = m.persistCutoverCheckpoint(ctx, rot, plan, rollback, sanitizeString(err.Error()))
+			return fmt.Errorf("cutover resolve dns provider: %w", err)
+		}
+		if err := m.cutoverUpdateOneDNSRecord(ctx, dnsProv, effProvID, dr, rot, plan, rollback); err != nil {
 			return err
 		}
 	}
@@ -1080,9 +1131,38 @@ func (m *RotationManager) cutoverUpdateDNS(ctx context.Context, rot *Rotation, p
 	return nil
 }
 
+func (m *RotationManager) resolveCachedDNSProvider(
+	ctx context.Context,
+	provID *int64,
+	defaultProv *DNSProvider,
+	cache map[int64]DNSProvider,
+) (DNSProvider, error) {
+	if provID == nil {
+		if *defaultProv != nil {
+			return *defaultProv, nil
+		}
+		p, err := m.resolveDNSProvider(ctx, nil)
+		if err != nil {
+			return nil, err
+		}
+		*defaultProv = p
+		return p, nil
+	}
+	if p, ok := cache[*provID]; ok {
+		return p, nil
+	}
+	p, err := m.resolveDNSProvider(ctx, provID)
+	if err != nil {
+		return nil, err
+	}
+	cache[*provID] = p
+	return p, nil
+}
+
 func (m *RotationManager) cutoverUpdateOneDNSRecord(
 	ctx context.Context,
 	dnsProv DNSProvider,
+	effProvID *int64,
 	dr DNSPlanRecord,
 	rot *Rotation,
 	plan *RotationPlan,
@@ -1111,6 +1191,11 @@ func (m *RotationManager) cutoverUpdateOneDNSRecord(
 			},
 		},
 	})
+	for i := range changes {
+		if changes[i].DNSProviderID == nil {
+			changes[i].DNSProviderID = copyInt64Ptr(effProvID)
+		}
+	}
 	if len(changes) > 0 {
 		rollback.DNSChanges = append(rollback.DNSChanges, changes...)
 	}
@@ -1382,14 +1467,12 @@ func (m *RotationManager) rollbackRestoreDNS(ctx context.Context, rot *Rotation,
 	if len(rollback.DNSChanges) == 0 || rollback.DNSRestored {
 		return nil
 	}
-	dnsProv, err := m.resolveDNSProvider(ctx, rollback.DNSProviderID)
-	if err != nil {
-		_ = m.persistRollbackCheckpoint(ctx, rot, rollback, sanitizeString(err.Error()))
-		return fmt.Errorf("rollback resolve dns provider: %w", err)
-	}
 	if rollback.DNSRestoredKeys == nil {
 		rollback.DNSRestoredKeys = make(map[string]bool)
 	}
+
+	resolved := make(map[int64]DNSProvider)
+	var defaultProv DNSProvider
 
 	// Iterate in reverse order to cleanly unwind mutations.
 	for i := len(rollback.DNSChanges) - 1; i >= 0; i-- {
@@ -1397,6 +1480,15 @@ func (m *RotationManager) rollbackRestoreDNS(ctx context.Context, rot *Rotation,
 		key := dnsRecordKey(ch.ZoneID, ch.Type, ch.Name)
 		if rollback.DNSRestoredKeys[key] {
 			continue
+		}
+		effProvID := ch.DNSProviderID
+		if effProvID == nil {
+			effProvID = rollback.DNSProviderID
+		}
+		dnsProv, err := m.resolveCachedDNSProvider(ctx, effProvID, &defaultProv, resolved)
+		if err != nil {
+			_ = m.persistRollbackCheckpoint(ctx, rot, rollback, sanitizeString(err.Error()))
+			return fmt.Errorf("rollback resolve dns provider: %w", err)
 		}
 		if _, err := dnsProv.UpdateRecords(ctx, DNSUpdateRequest{
 			ZoneID:  ch.ZoneID,

@@ -139,9 +139,10 @@ export type SSENodeStatusEvent = Schemas['SSENodeStatusEvent'];
 export type SSEAlertTransitionEvent = Schemas['SSEAlertTransitionEvent'];
 export type SSEMirrorsUpdatedEvent = Schemas['SSEMirrorsUpdatedEvent'];
 
-// Managed Subscription Mirrors (9)
+// Managed Subscription Mirrors (10)
 export type MirrorListenMode = Schemas['MirrorListenMode'];
 export type MirrorTLSMode = Schemas['MirrorTLSMode'];
+export type MirrorACMEProvider = Schemas['MirrorACMEProvider'];
 export type MirrorStatus = Schemas['MirrorStatus'];
 export type MirrorDTO = Schemas['MirrorDTO'];
 export type MirrorListResponse = Schemas['MirrorListResponse'];

@@ -64,6 +64,7 @@ export const providersRu = {
   capRebootVm: 'Перезагрузка VM',
   capDiscoverServers: 'Поиск серверов',
   capManageDns: 'Управление DNS',
+  capManageTxt: 'DNS TXT (ACME)',
   capManualIp: 'Ручной ввод IP',
   createSubmit: 'Создать провайдера',
   editSave: 'Сохранить изменения',

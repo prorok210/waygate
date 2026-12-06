@@ -185,7 +185,7 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 
 	ver, err := s1.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 7, ver)
+	require.Equal(t, 8, ver)
 
 	expectedTables := []string{
 		"schema_migrations",
@@ -289,7 +289,7 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 	require.NoError(t, err)
 	gotVer, err := s2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 7, gotVer)
+	require.Equal(t, 8, gotVer)
 	gotAdmin, err := s2.GetAdminByUsername(ctx, "operator")
 	require.NoError(t, err)
 	require.Equal(t, admin.ID, gotAdmin.ID)
@@ -1931,6 +1931,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 		{5, "0005_agent_first_nodes.sql"},
 		{6, "0006_reverse_tunnel_enrollment.sql"},
 		{7, "0007_subscription_mirrors.sql"},
+		{8, "0008_mirrors_acme_autodns.sql"},
 	}
 	require.Len(t, migs, len(wantFiles))
 	for i, want := range wantFiles {
@@ -1945,7 +1946,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 	require.NoError(t, err)
 	latest := migs[len(migs)-1].version
 	require.Equal(t, latest, ver)
-	require.Equal(t, 7, ver)
+	require.Equal(t, 8, ver)
 
 	// Verify deterministic sorting on synthetic FS.
 	validFS := fstest.MapFS{
@@ -2069,7 +2070,7 @@ func TestMigration0002UpgradeFromV1(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 7, ver)
+	require.Equal(t, 8, ver)
 
 	legacy, err := st.GetNodeByName(ctx, "legacy-node")
 	require.NoError(t, err)
@@ -2093,7 +2094,7 @@ func TestMigration0002UpgradeFromV1(t *testing.T) {
 	defer func() { _ = st2.Close() }()
 	ver2, err := st2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 7, ver2)
+	require.Equal(t, 8, ver2)
 	reloaded, err := st2.GetNodeByName(ctx, "legacy-node")
 	require.NoError(t, err)
 	require.Equal(t, "vision", reloaded.TransitTransport)
@@ -2139,7 +2140,7 @@ func TestMigration0003UpgradeFromV2(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 7, ver)
+	require.Equal(t, 8, ver)
 
 	withVer, err := st.GetNodeByName(ctx, "v2-with-ver")
 	require.NoError(t, err)
@@ -2181,7 +2182,7 @@ func TestMigration0003UpgradeFromV2(t *testing.T) {
 	defer func() { _ = st2.Close() }()
 	ver2, err := st2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 7, ver2)
+	require.Equal(t, 8, ver2)
 
 	reloaded, err := st2.GetNodeByName(ctx, "v2-with-ver")
 	require.NoError(t, err)
@@ -2247,7 +2248,7 @@ func TestMigration0004UpgradeFromV3(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 7, ver)
+	require.Equal(t, 8, ver)
 
 	existing, err := st.GetChainByID(ctx, 1)
 	require.NoError(t, err)
@@ -2330,7 +2331,7 @@ func TestMigration0005UpgradeFromV4(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 7, ver)
+	require.Equal(t, 8, ver)
 
 	existing, err := st.GetNodeByName(ctx, "v4-node")
 	require.NoError(t, err)
@@ -2393,8 +2394,8 @@ func TestMigration0005UpgradeFromV4(t *testing.T) {
 
 func (s *StoreSuite) TestApplyMigrationTransactionAtomicity() {
 	badMig := migration{
-		version: 8,
-		name:    "0008_broken.sql",
+		version: 9,
+		name:    "0009_broken.sql",
 		sql:     "CREATE TABLE tmp_atomic_rollback (id INTEGER PRIMARY KEY);\nNOT VALID SQLITE SYNTAX;",
 	}
 	s.Require().Error(s.store.applyMigration(badMig))
@@ -2404,10 +2405,10 @@ func (s *StoreSuite) TestApplyMigrationTransactionAtomicity() {
 	s.Require().NoError(s.store.db.QueryRowContext(s.ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'tmp_atomic_rollback'`).Scan(&tblCount))
 	s.Zero(tblCount)
 
-	// SchemaVersion must remain at 6.
+	// SchemaVersion must remain at 8.
 	ver, err := s.store.SchemaVersion(s.ctx)
 	s.Require().NoError(err)
-	s.Equal(7, ver)
+	s.Equal(8, ver)
 }
 
 func (s *StoreSuite) TestUsersSubscriptionsAggregatesSettingsAndLastAdmin() {
@@ -2574,7 +2575,7 @@ func (s *StoreSuite) TestUpdateProviderCategoryGuard() {
 func (s *StoreSuite) TestDefaultAlertRulesSeedingIdempotencyAndPreservation() {
 	rules, err := s.store.ListAlertRules(s.ctx, false)
 	s.Require().NoError(err)
-	s.Require().Len(rules, 7)
+	s.Require().Len(rules, 9)
 
 	expected := []struct {
 		key      string
@@ -2592,6 +2593,8 @@ func (s *StoreSuite) TestDefaultAlertRulesSeedingIdempotencyAndPreservation() {
 		{"disk_high", "Disk > 85%", "disk_used_pct", ">", 85, 120, "warning"},
 		{"mtls_cert_expiry", "mTLS cert < 14d", "cert_expiry_days", "<", 14, 0, "warning"},
 		{"ip_probe_failed", "IP probe failed", "ip_unhealthy", "==", 1, 60, "critical"},
+		{"mirror_down", "Mirror down", "mirror_down", "==", 1, 60, "critical"},
+		{"mirror_cert_expiry", "Mirror TLS cert < 14d", "mirror_cert_expiry_days", "<", 14, 0, "warning"},
 	}
 
 	byKey := make(map[string]AlertRule, len(rules))
@@ -2632,7 +2635,7 @@ func (s *StoreSuite) TestDefaultAlertRulesSeedingIdempotencyAndPreservation() {
 
 	afterRules, err := s.store.ListAlertRules(s.ctx, false)
 	s.Require().NoError(err)
-	s.Require().Len(afterRules, 6)
+	s.Require().Len(afterRules, 8)
 
 	gotCPU, err := s.store.GetAlertRuleByBuiltinKey(s.ctx, "cpu_high")
 	s.Require().NoError(err)

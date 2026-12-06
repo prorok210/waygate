@@ -235,8 +235,17 @@ func TestBoundedListenerRejectsExcessStreamsWithoutKillingTunnel(t *testing.T) {
 	var closeHold sync.Once
 	releaseHold := func() { closeHold.Do(func() { close(holdCh) }) }
 	inHandler := make(chan struct{}, 4)
+	closedConns := make(chan struct{}, 8)
 	customSrv := &http.Server{
 		ReadHeaderTimeout: 5 * time.Second,
+		ConnState: func(_ net.Conn, st http.ConnState) {
+			if st == http.StateClosed {
+				select {
+				case closedConns <- struct{}{}:
+				default:
+				}
+			}
+		},
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/hold" {
 				inHandler <- struct{}{}
@@ -336,9 +345,17 @@ func TestBoundedListenerRejectsExcessStreamsWithoutKillingTunnel(t *testing.T) {
 	info, ok := reg.GetSessionInfo(55)
 	require.True(t, ok && info.Connected)
 
-	// Release held streams and verify subsequent requests succeed on the SAME tunnel session.
+	// Release held streams and wait for both server-side boundedConn streams to close
+	// (releasing BoundedListener's semaphore) before verifying subsequent requests succeed.
 	releaseHold()
 	wg.Wait()
+	for range 2 {
+		select {
+		case <-closedConns:
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for held server connections to close")
+		}
+	}
 
 	req4, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://tunnel.internal/fast", nil)
 	resp4, err4 := hc.Do(req4)

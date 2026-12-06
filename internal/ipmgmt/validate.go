@@ -165,6 +165,17 @@ func validateStrictPort(raw string) error {
 // localhost, ip6-localhost, ip6-loopback, .localhost, .local, .localdomain, .internal,
 // .home.arpa, .arpa, and invalid RFC 1123 labels.
 func ValidateFQDN(raw string) (string, error) {
+	return validateFQDNInternal(raw, false)
+}
+
+// ValidateTXTFQDN validates a DNS TXT record name (e.g. "_acme-challenge.sub.example.com"),
+// allowing RFC 8552 underscore labels in non-TLD segments while enforcing all
+// local-suffix, numeric-IP, and public-TLD restrictions from ValidateFQDN.
+func ValidateTXTFQDN(raw string) (string, error) {
+	return validateFQDNInternal(raw, true)
+}
+
+func validateFQDNInternal(raw string, allowUnderscore bool) (string, error) {
 	name := strings.ToLower(strings.TrimSpace(raw))
 	name = strings.TrimSuffix(name, ".")
 	if name == "" || len(name) > 253 {
@@ -180,7 +191,7 @@ func ValidateFQDN(raw string) (string, error) {
 	if len(labels) < 2 {
 		return "", fmt.Errorf("%w: FQDN must contain at least two labels", ErrInvalidConfig)
 	}
-	if err := validateFQDNLabels(labels, name); err != nil {
+	if err := validateFQDNLabels(labels, name, allowUnderscore); err != nil {
 		return "", err
 	}
 	return name, nil
@@ -198,10 +209,11 @@ func isForbiddenLocalHostname(name string) bool {
 	return false
 }
 
-func validateFQDNLabels(labels []string, name string) error {
+func validateFQDNLabels(labels []string, name string, allowUnderscore bool) error {
 	allNumeric := true
-	for _, label := range labels {
-		isNumeric, err := validateDNSLabel(label, name)
+	for i, label := range labels {
+		allowLabelUnderscore := allowUnderscore && i < len(labels)-1
+		isNumeric, err := validateDNSLabel(label, name, allowLabelUnderscore)
 		if err != nil {
 			return err
 		}
@@ -222,7 +234,7 @@ func validateFQDNLabels(labels []string, name string) error {
 	return nil
 }
 
-func validateDNSLabel(label, name string) (bool, error) {
+func validateDNSLabel(label, name string, allowUnderscore bool) (bool, error) {
 	if len(label) == 0 || len(label) > 63 {
 		return false, fmt.Errorf("%w: invalid DNS label length in %q", ErrInvalidConfig, name)
 	}
@@ -230,7 +242,7 @@ func validateDNSLabel(label, name string) (bool, error) {
 		return false, fmt.Errorf("%w: DNS label must not start or end with hyphen", ErrInvalidConfig)
 	}
 	for i := 0; i < len(label); i++ {
-		if !isValidDNSLabelChar(label[i]) {
+		if !isValidDNSLabelChar(label[i], allowUnderscore) {
 			return false, fmt.Errorf("%w: invalid character in DNS name", ErrInvalidConfig)
 		}
 	}
@@ -238,8 +250,11 @@ func validateDNSLabel(label, name string) (bool, error) {
 	return err == nil, nil
 }
 
-func isValidDNSLabelChar(c byte) bool {
-	return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'
+func isValidDNSLabelChar(c byte, allowUnderscore bool) bool {
+	if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' {
+		return true
+	}
+	return allowUnderscore && c == '_'
 }
 
 func isValidPublicTLD(tld string) bool {

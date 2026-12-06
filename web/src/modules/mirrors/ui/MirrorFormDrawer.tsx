@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query';
 import type { MirrorDTO, MirrorListenMode, MirrorTLSMode, NodeDTO } from '@/api/types';
 import {
   Button,
@@ -12,7 +13,10 @@ import {
   Textarea,
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { providersQueries } from '@/modules/providers';
 import { useMirrorForm } from '../hooks/useMirrorForm';
+import { isACMETLSMode } from '../model/mirrorValidation';
+import { type DnsProviderChoice, MirrorFormACMESection } from './MirrorFormACMESection';
 
 export interface MirrorFormDrawerProps {
   open: boolean;
@@ -76,15 +80,40 @@ function MirrorFormDrawerBody({
   title: string;
 }) {
   const { t } = useI18n();
+  const dnsProvidersQuery = useQuery(providersQueries.list('dns'));
+  const dnsCatalogQuery = useQuery(providersQueries.catalog('dns'));
+
+  const canManageTxtByKind = new Map<string, boolean>(
+    (dnsCatalogQuery.data?.items ?? []).map((desc) => [desc.kind, Boolean(desc.capabilities.can_manage_txt)]),
+  );
+
+  const dnsProviders: DnsProviderChoice[] = (dnsProvidersQuery.data?.items ?? [])
+    .filter((p) => p.category === 'dns')
+    .map((provider) => ({
+      provider,
+      canManageTxt: canManageTxtByKind.get(provider.kind) ?? provider.kind === 'cloudflare',
+    }));
+
+  const txtSupportByProviderId = new Map<string, boolean>(
+    dnsProviders.map(({ provider, canManageTxt }) => [String(provider.id), canManageTxt]),
+  );
+
   const form = useMirrorForm({
     editingMirror,
     defaultNodeId,
     reverseNodes,
+    txtSupportByProviderId,
     onSaved: (mirror) => {
       onSaved?.(mirror);
       onOpenChange(false);
     },
   });
+
+  const selectedDnsProvider = dnsProviders.find(
+    (entry) => String(entry.provider.id) === form.values.dns_provider_id,
+  );
+  const selectedSupportsTxt = selectedDnsProvider ? selectedDnsProvider.canManageTxt : undefined;
+  const isAcmeMode = isACMETLSMode(form.values.tls_mode);
 
   const nodeOptions: SelectOption[] = reverseNodes.map((n) => ({
     value: String(n.id),
@@ -101,8 +130,9 @@ function MirrorFormDrawerBody({
 
   const tlsModeOptions: SelectOption[] = [
     { value: 'custom_pem', label: t('mirrors.tlsModes.custom_pem') },
+    { value: 'acme_dns01', label: t('mirrors.tlsModes.acme_dns01') },
+    { value: 'acme_alpn01', label: t('mirrors.tlsModes.acme_alpn01') },
     { value: 'acme_http01', label: t('mirrors.tlsModes.acme_http01'), disabled: true },
-    { value: 'acme_dns01', label: t('mirrors.tlsModes.acme_dns01'), disabled: true },
   ];
 
   return (
@@ -234,7 +264,22 @@ function MirrorFormDrawerBody({
           />
         </FormField>
 
-        {form.isEdit && !form.values.replaceCert ? (
+        <MirrorFormACMESection
+          values={form.values}
+          fieldErrors={form.fieldErrors}
+          updateField={form.updateField}
+          dnsProviders={dnsProviders}
+          editingMirror={editingMirror}
+        />
+
+        {selectedSupportsTxt === false && form.values.tls_mode === 'acme_dns01' ? (
+          <InlineAlertBanner
+            severity="warning"
+            message={t('mirrors.form.validation.dnsProviderTxtUnsupported')}
+          />
+        ) : null}
+
+        {isAcmeMode ? null : form.isEdit && !form.values.replaceCert ? (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line-hairline bg-input p-3">
             <span className="type-meta text-fg-secondary">{t('mirrors.form.existingCertHint')}</span>
             <Button

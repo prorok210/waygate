@@ -28,6 +28,9 @@ const mirrorSelectColumns = `
 	m.acme_dns_creds_enc,
 	m.acme_last_renew_at,
 	m.acme_last_error,
+	m.dns_provider_id,
+	m.auto_dns,
+	m.dns_proxied,
 	m.enabled,
 	m.status,
 	m.last_check_at,
@@ -66,6 +69,9 @@ func (s *Store) CreateMirror(ctx context.Context, m *SubscriptionMirror) (*Subsc
 	if totalCount >= MaxSubscriptionMirrors {
 		return nil, ErrMirrorLimitReached
 	}
+	if err := validateNodeProviderBindingTx(ctx, tx, "dns_provider_id", m.DNSProviderID, "dns"); err != nil {
+		return nil, err
+	}
 
 	res, err := tx.ExecContext(ctx, `
 		INSERT INTO subscription_mirrors (
@@ -73,13 +79,15 @@ func (s *Store) CreateMirror(ctx context.Context, m *SubscriptionMirror) (*Subsc
 			cert_pem, key_pem_enc, cert_not_after, cert_issuer, cert_fingerprint,
 			acme_provider, acme_email, acme_dns_provider, acme_dns_creds_enc,
 			acme_last_renew_at, acme_last_error,
+			dns_provider_id, auto_dns, dns_proxied,
 			enabled, status, last_check_at, last_latency_ms, consecutive_failures, last_error,
 			created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		m.NodeID, m.Domain, m.ListenMode, m.ListenPort, m.TLSMode,
 		m.CertPEM, m.KeyPEMEnc, formatNullTime(m.CertNotAfter), m.CertIssuer, m.CertFingerprint,
 		m.ACMEProvider, m.ACMEEmail, m.ACMEDNSProvider, m.ACMEDNSCredsEnc,
 		formatNullTime(m.ACMELastRenewAt), m.ACMELastError,
+		nullInt64(m.DNSProviderID), boolToInt(m.AutoDNS), boolToInt(m.DNSProxied),
 		boolToInt(m.Enabled), m.Status, formatNullTime(m.LastCheckAt), m.LastLatencyMs, m.ConsecutiveFailures, m.LastError,
 		now, now,
 	)
@@ -169,7 +177,17 @@ func (s *Store) UpdateMirror(ctx context.Context, m *SubscriptionMirror) (*Subsc
 		return nil, err
 	}
 	now := formatTime(nowUTC())
-	res, err := s.db.ExecContext(ctx, `
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, mapDBError("update mirror begin tx", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if err := validateNodeProviderBindingTx(ctx, tx, "dns_provider_id", m.DNSProviderID, "dns"); err != nil {
+		return nil, err
+	}
+
+	res, err := tx.ExecContext(ctx, `
 		UPDATE subscription_mirrors
 		SET node_id = ?,
 			domain = ?,
@@ -187,6 +205,9 @@ func (s *Store) UpdateMirror(ctx context.Context, m *SubscriptionMirror) (*Subsc
 			acme_dns_creds_enc = ?,
 			acme_last_renew_at = ?,
 			acme_last_error = ?,
+			dns_provider_id = ?,
+			auto_dns = ?,
+			dns_proxied = ?,
 			enabled = ?,
 			status = ?,
 			last_check_at = ?,
@@ -199,6 +220,7 @@ func (s *Store) UpdateMirror(ctx context.Context, m *SubscriptionMirror) (*Subsc
 		m.CertPEM, m.KeyPEMEnc, formatNullTime(m.CertNotAfter), m.CertIssuer, m.CertFingerprint,
 		m.ACMEProvider, m.ACMEEmail, m.ACMEDNSProvider, m.ACMEDNSCredsEnc,
 		formatNullTime(m.ACMELastRenewAt), m.ACMELastError,
+		nullInt64(m.DNSProviderID), boolToInt(m.AutoDNS), boolToInt(m.DNSProxied),
 		boolToInt(m.Enabled), m.Status, formatNullTime(m.LastCheckAt), m.LastLatencyMs, m.ConsecutiveFailures, m.LastError,
 		now, m.ID,
 	)
@@ -211,6 +233,9 @@ func (s *Store) UpdateMirror(ctx context.Context, m *SubscriptionMirror) (*Subsc
 	}
 	if affected == 0 {
 		return nil, ErrNotFound
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, mapDBError("update mirror commit", err)
 	}
 	return s.GetMirror(ctx, m.ID)
 }
@@ -302,6 +327,9 @@ func scanSubscriptionMirror(row mirrorScanner) (*SubscriptionMirror, error) {
 	var (
 		out             SubscriptionMirror
 		nodeEnabled     int
+		dnsProviderID   sql.NullInt64
+		autoDNS         int
+		dnsProxied      int
 		enabled         int
 		certNotAfter    sql.NullString
 		acmeLastRenewAt sql.NullString
@@ -330,6 +358,9 @@ func scanSubscriptionMirror(row mirrorScanner) (*SubscriptionMirror, error) {
 		&out.ACMEDNSCredsEnc,
 		&acmeLastRenewAt,
 		&out.ACMELastError,
+		&dnsProviderID,
+		&autoDNS,
+		&dnsProxied,
 		&enabled,
 		&out.Status,
 		&lastCheckAt,
@@ -343,6 +374,9 @@ func scanSubscriptionMirror(row mirrorScanner) (*SubscriptionMirror, error) {
 		return nil, err
 	}
 	out.NodeEnabled = intToBool(nodeEnabled)
+	out.DNSProviderID = ptrInt64(dnsProviderID)
+	out.AutoDNS = intToBool(autoDNS)
+	out.DNSProxied = intToBool(dnsProxied)
 	out.Enabled = intToBool(enabled)
 
 	if out.CertNotAfter, err = parseNullTime(certNotAfter); err != nil {

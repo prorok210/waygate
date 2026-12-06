@@ -119,9 +119,23 @@ func testOpenAPIMirrors(t *testing.T, h *contractHarness) {
 	mockMirrors.EXPECT().CheckMirror(mock.Anything, int64(1)).Return(&sample, nil).Once()
 	h.do(env, http.MethodPost, "/api/v1/mirrors/1/check", nil, sess, http.StatusOK)
 
+	acmeSample := sample
+	acmeSample.TLSMode = store.MirrorTLSModeACMEDNS01
+	acmeSample.ACMEProvider = "letsencrypt"
+	acmeSample.ACMEEmail = "ops@example.com"
+	acmeSample.AutoDNS = true
+	dnsID := int64(3)
+	acmeSample.DNSProviderID = &dnsID
+	mockMirrors.EXPECT().RenewMirror(mock.Anything, int64(1)).Return(&acmeSample, nil).Once()
+	h.do(env, http.MethodPost, "/api/v1/mirrors/1/renew", nil, sess, http.StatusOK)
+
 	mockMirrors.EXPECT().GetMirror(mock.Anything, int64(1)).Return(&sample, nil).Once()
-	mockMirrors.EXPECT().DeleteMirror(mock.Anything, int64(1)).Return(nil).Once()
+	mockMirrors.EXPECT().DeleteMirror(mock.Anything, int64(1), false).Return(nil).Once()
 	h.do(env, http.MethodDelete, "/api/v1/mirrors/1", nil, sess, http.StatusOK)
+
+	mockMirrors.EXPECT().GetMirror(mock.Anything, int64(1)).Return(&acmeSample, nil).Once()
+	mockMirrors.EXPECT().DeleteMirror(mock.Anything, int64(1), true).Return(nil).Once()
+	h.do(env, http.MethodDelete, "/api/v1/mirrors/1?cleanup_dns=true", nil, sess, http.StatusOK)
 }
 
 func TestMirrorSubProxyHandlerIsolation(t *testing.T) {
@@ -341,6 +355,10 @@ func TestMirrorAdminHandlersAuditAndValidation(t *testing.T) {
 	// Invalid ?node_id query fails with 400.
 	badQueryRec := env.doReq(http.MethodGet, "/api/v1/mirrors?node_id=bad", nil, sess)
 	assert.Equal(t, http.StatusBadRequest, badQueryRec.Code)
+
+	// Invalid ?cleanup_dns query fails closed with 400.
+	badDelRec := env.doReq(http.MethodDelete, "/api/v1/mirrors/5?cleanup_dns=notabool", nil, sess)
+	assert.Equal(t, http.StatusBadRequest, badDelRec.Code)
 }
 
 func stPtr(s *store.Store) *store.Store { return s }
