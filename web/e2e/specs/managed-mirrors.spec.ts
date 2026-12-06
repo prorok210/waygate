@@ -468,7 +468,7 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
         config: { api_token: 'example-cloudflare-e2e-token', zone_id: 'example-zone-001' },
       });
       await page.goto(`${isolated.baseURL}/providers`);
-      await expect(page.getByText('cf-dns-e2e')).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByRole('table').getByText('cf-dns-e2e')).toBeVisible({ timeout: 10_000 });
 
       // Stage 2 MirrorFormDrawer controls: ACME DNS-01, DNS Provider list, and ACME TLS-ALPN-01 (:443 lock)
       await page.goto(`${isolated.baseURL}/subscriptions?tab=mirrors`);
@@ -491,7 +491,7 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       await page.getByRole('option', { name: /ACME TLS-ALPN-01/i }).click();
       await expect(page.locator('#mirror-listen-port')).toHaveValue('443');
       await expect(page.getByTestId('mirror-dns-proxied-checkbox')).toBeDisabled();
-      await page.getByRole('button', { name: 'Cancel' }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
 
       // Alerts Rules page includes seeded Stage 2 mirror rules and New Custom Rule exposes mirror metrics
       await page.goto(`${isolated.baseURL}/alerts?tab=rules`);
@@ -506,7 +506,7 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       await expect(page.getByRole('option', { name: /Mirror Down/i })).toBeVisible();
       await expect(page.getByRole('option', { name: /Mirror TLS Cert Expiry/i })).toBeVisible();
       await page.keyboard.press('Escape');
-      await page.getByRole('button', { name: 'Cancel' }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
 
       // Back to Mirrors tab for the remainder of the lifecycle checks
       await page.goto(`${isolated.baseURL}/subscriptions?tab=mirrors`);
