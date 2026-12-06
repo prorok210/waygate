@@ -1,0 +1,208 @@
+{
+  "components": {
+    "overview-fleethealthcard": {
+      "id": "overview-fleethealthcard",
+      "name": "FleetHealthCard",
+      "path": "./src/modules/overview/ui/FleetHealthCard.stories.tsx",
+      "import": "import { FleetHealthCard } from './FleetHealthCard';",
+      "stories": {
+        "overview-fleethealthcard--mixed-health-states": {
+          "id": "overview-fleethealthcard--mixed-health-states",
+          "name": "Mixed Health States",
+          "snippet": "const MixedHealthStates = () => (\n  <FleetHealthCard\n    aggregates={{\n      totalNodes: 4,\n      enabledCount: 4,\n      disabledCount: 0,\n      onlineCount: 2,\n      degradedCount: 1,\n      unreachableCount: 1,\n      pendingCount: 0,\n      needsAttentionCount: 2,\n      reportingNodesCount: 2,\n      totalRxBps: 48_700_000,\n      totalTxBps: 57_600_000,\n      totalThroughput: { value: '850.4', unit: 'Mbps', formatted: '850.4 Mbps', numericMbps: 850.4 },\n      attentionNodeNames: ['exit-us-03', 'relay-eu-02'],\n    }}\n    gatewaysCount={2}\n    unmutedFiringAlerts={1}\n  />\n);",
+          "template": [
+            "const MixedHealthStates = () => (\n  <FleetHealthCard",
+            {
+              "kind": "attr",
+              "arg": "aggregates",
+              "text": "\n    aggregates={{\n      totalNodes: 4,\n      enabledCount: 4,\n      disabledCount: 0,\n      onlineCount: 2,\n      degradedCount: 1,\n      unreachableCount: 1,\n      pendingCount: 0,\n      needsAttentionCount: 2,\n      reportingNodesCount: 2,\n      totalRxBps: 48_700_000,\n      totalTxBps: 57_600_000,\n      totalThroughput: { value: '850.4', unit: 'Mbps', formatted: '850.4 Mbps', numericMbps: 850.4 },\n      attentionNodeNames: ['exit-us-03', 'relay-eu-02'],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "gatewaysCount",
+              "text": "\n    gatewaysCount={2}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "unmutedFiringAlerts",
+              "text": "\n    unmutedFiringAlerts={1}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "aggregates",
+                "gatewaysCount",
+                "unmutedFiringAlerts"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "overview-fleethealthcard--all-in-sync": {
+          "id": "overview-fleethealthcard--all-in-sync",
+          "name": "All In Sync",
+          "snippet": "const AllInSync = () => (\n  <FleetHealthCard\n    aggregates={{\n      totalNodes: 4,\n      enabledCount: 4,\n      disabledCount: 0,\n      onlineCount: 4,\n      degradedCount: 0,\n      unreachableCount: 0,\n      pendingCount: 0,\n      needsAttentionCount: 0,\n      reportingNodesCount: 4,\n      totalRxBps: 48_700_000,\n      totalTxBps: 57_600_000,\n      totalThroughput: { value: '850.4', unit: 'Mbps', formatted: '850.4 Mbps', numericMbps: 850.4 },\n      attentionNodeNames: [],\n    }}\n    gatewaysCount={1}\n    unmutedFiringAlerts={0}\n  />\n);",
+          "template": [
+            "const AllInSync = () => (\n  <FleetHealthCard",
+            {
+              "kind": "attr",
+              "arg": "aggregates",
+              "text": "\n    aggregates={{\n      totalNodes: 4,\n      enabledCount: 4,\n      disabledCount: 0,\n      onlineCount: 4,\n      degradedCount: 0,\n      unreachableCount: 0,\n      pendingCount: 0,\n      needsAttentionCount: 0,\n      reportingNodesCount: 4,\n      totalRxBps: 48_700_000,\n      totalTxBps: 57_600_000,\n      totalThroughput: { value: '850.4', unit: 'Mbps', formatted: '850.4 Mbps', numericMbps: 850.4 },\n      attentionNodeNames: [],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "gatewaysCount",
+              "text": "\n    gatewaysCount={1}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "unmutedFiringAlerts",
+              "text": "\n    unmutedFiringAlerts={0}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "aggregates",
+                "gatewaysCount",
+                "unmutedFiringAlerts"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "overview-fleethealthcard--with-pending-and-disabled-nodes": {
+          "id": "overview-fleethealthcard--with-pending-and-disabled-nodes",
+          "name": "With Pending And Disabled Nodes",
+          "snippet": "const WithPendingAndDisabledNodes = () => (\n  <FleetHealthCard\n    aggregates={{\n      totalNodes: 5,\n      enabledCount: 4,\n      disabledCount: 1,\n      onlineCount: 2,\n      degradedCount: 0,\n      unreachableCount: 1,\n      pendingCount: 1,\n      needsAttentionCount: 2,\n      reportingNodesCount: 2,\n      totalRxBps: 48_700_000,\n      totalTxBps: 57_600_000,\n      totalThroughput: { value: '850.4', unit: 'Mbps', formatted: '850.4 Mbps', numericMbps: 850.4 },\n      attentionNodeNames: ['exit-us-03', 'relay-eu-02'],\n    }}\n    gatewaysCount={3}\n    unmutedFiringAlerts={2}\n  />\n);",
+          "template": [
+            "const WithPendingAndDisabledNodes = () => (\n  <FleetHealthCard",
+            {
+              "kind": "attr",
+              "arg": "aggregates",
+              "text": "\n    aggregates={{\n      totalNodes: 5,\n      enabledCount: 4,\n      disabledCount: 1,\n      onlineCount: 2,\n      degradedCount: 0,\n      unreachableCount: 1,\n      pendingCount: 1,\n      needsAttentionCount: 2,\n      reportingNodesCount: 2,\n      totalRxBps: 48_700_000,\n      totalTxBps: 57_600_000,\n      totalThroughput: { value: '850.4', unit: 'Mbps', formatted: '850.4 Mbps', numericMbps: 850.4 },\n      attentionNodeNames: ['exit-us-03', 'relay-eu-02'],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "gatewaysCount",
+              "text": "\n    gatewaysCount={3}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "unmutedFiringAlerts",
+              "text": "\n    unmutedFiringAlerts={2}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "aggregates",
+                "gatewaysCount",
+                "unmutedFiringAlerts"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "overview-fleethealthcard--empty-fleet": {
+          "id": "overview-fleethealthcard--empty-fleet",
+          "name": "Empty Fleet",
+          "snippet": "const EmptyFleet = () => (\n  <FleetHealthCard\n    aggregates={{\n      totalNodes: 0,\n      enabledCount: 0,\n      disabledCount: 0,\n      onlineCount: 0,\n      degradedCount: 0,\n      unreachableCount: 0,\n      pendingCount: 0,\n      needsAttentionCount: 0,\n      reportingNodesCount: 0,\n      totalRxBps: 0,\n      totalTxBps: 0,\n      totalThroughput: { value: '0.0', unit: 'Mbps', formatted: '0.0 Mbps', numericMbps: 0 },\n      attentionNodeNames: [],\n    }}\n    gatewaysCount={0}\n    unmutedFiringAlerts={0}\n  />\n);",
+          "template": [
+            "const EmptyFleet = () => (\n  <FleetHealthCard",
+            {
+              "kind": "attr",
+              "arg": "aggregates",
+              "text": "\n    aggregates={{\n      totalNodes: 0,\n      enabledCount: 0,\n      disabledCount: 0,\n      onlineCount: 0,\n      degradedCount: 0,\n      unreachableCount: 0,\n      pendingCount: 0,\n      needsAttentionCount: 0,\n      reportingNodesCount: 0,\n      totalRxBps: 0,\n      totalTxBps: 0,\n      totalThroughput: { value: '0.0', unit: 'Mbps', formatted: '0.0 Mbps', numericMbps: 0 },\n      attentionNodeNames: [],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "gatewaysCount",
+              "text": "\n    gatewaysCount={0}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "unmutedFiringAlerts",
+              "text": "\n    unmutedFiringAlerts={0}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "aggregates",
+                "gatewaysCount",
+                "unmutedFiringAlerts"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "overview-fleethealthcard--russian-locale": {
+          "id": "overview-fleethealthcard--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <FleetHealthCard\n    aggregates={{\n      totalNodes: 4,\n      enabledCount: 4,\n      disabledCount: 0,\n      onlineCount: 2,\n      degradedCount: 1,\n      unreachableCount: 1,\n      pendingCount: 0,\n      needsAttentionCount: 2,\n      reportingNodesCount: 2,\n      totalRxBps: 48_700_000,\n      totalTxBps: 57_600_000,\n      totalThroughput: { value: '850.4', unit: 'Mbps', formatted: '850.4 Mbps', numericMbps: 850.4 },\n      attentionNodeNames: ['exit-us-03', 'relay-eu-02'],\n    }}\n    gatewaysCount={2}\n    unmutedFiringAlerts={1}\n  />\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <FleetHealthCard",
+            {
+              "kind": "attr",
+              "arg": "aggregates",
+              "text": "\n    aggregates={{\n      totalNodes: 4,\n      enabledCount: 4,\n      disabledCount: 0,\n      onlineCount: 2,\n      degradedCount: 1,\n      unreachableCount: 1,\n      pendingCount: 0,\n      needsAttentionCount: 2,\n      reportingNodesCount: 2,\n      totalRxBps: 48_700_000,\n      totalTxBps: 57_600_000,\n      totalThroughput: { value: '850.4', unit: 'Mbps', formatted: '850.4 Mbps', numericMbps: 850.4 },\n      attentionNodeNames: ['exit-us-03', 'relay-eu-02'],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "gatewaysCount",
+              "text": "\n    gatewaysCount={2}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "unmutedFiringAlerts",
+              "text": "\n    unmutedFiringAlerts={1}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "aggregates",
+                "gatewaysCount",
+                "unmutedFiringAlerts"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
