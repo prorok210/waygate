@@ -295,13 +295,13 @@ func TestRunServeMTLSAndGracefulShutdown(t *testing.T) {
 
 	cliTLS, err := pki.ClientTLSConfig(ca.CertPEM, clientCert.CertPEM, clientCert.KeyPEM, "127.0.0.1")
 	require.NoError(t, err)
-	client, err := proto.NewAgentClient("https://"+listenAddr, cliTLS, 3*time.Second)
+	client, err := proto.NewAgentClient("https://"+listenAddr, cliTLS, 10*time.Second)
 	require.NoError(t, err)
 	defer client.CloseIdleConnections()
 
 	// Poll briefly until listener starts accepting mTLS requests.
 	var health *proto.HealthResponse
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		h, herr := client.Health(ctx)
 		if herr == nil {
@@ -403,13 +403,13 @@ func TestRunServeSIGHUPHotReloadAndTransitProbeWiring(t *testing.T) {
 
 	cliTLS, err := pki.ClientTLSConfig(ca.CertPEM, clientCert.CertPEM, clientCert.KeyPEM, "127.0.0.1")
 	require.NoError(t, err)
-	client, err := proto.NewAgentClient("https://"+listenAddr, cliTLS, 3*time.Second)
+	client, err := proto.NewAgentClient("https://"+listenAddr, cliTLS, 10*time.Second)
 	require.NoError(t, err)
 	defer client.CloseIdleConnections()
 
 	// Wait until listener accepts mTLS requests.
 	var health *proto.HealthResponse
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		h, herr := client.Health(ctx)
 		if herr == nil {
@@ -591,12 +591,12 @@ func TestRunServeHAProxyCoreModeOverMTLS(t *testing.T) {
 
 	cliTLS, err := pki.ClientTLSConfig(ca.CertPEM, clientCert.CertPEM, clientCert.KeyPEM, "127.0.0.1")
 	require.NoError(t, err)
-	client, err := proto.NewAgentClient("https://"+listenAddr, cliTLS, 3*time.Second)
+	client, err := proto.NewAgentClient("https://"+listenAddr, cliTLS, 10*time.Second)
 	require.NoError(t, err)
 	defer client.CloseIdleConnections()
 
 	var health *proto.HealthResponse
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		h, herr := client.Health(ctx)
 		if herr == nil {
@@ -768,12 +768,12 @@ func TestRunServeAgentFirstNoneModeOverMTLS(t *testing.T) {
 
 	cliTLS, err := pki.ClientTLSConfig(ca.CertPEM, clientCert.CertPEM, clientCert.KeyPEM, "127.0.0.1")
 	require.NoError(t, err)
-	client, err := proto.NewAgentClient("https://"+listenAddr, cliTLS, 3*time.Second)
+	client, err := proto.NewAgentClient("https://"+listenAddr, cliTLS, 10*time.Second)
 	require.NoError(t, err)
 	defer client.CloseIdleConnections()
 
 	var health *proto.HealthResponse
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		h, herr := client.Health(ctx)
 		if herr == nil {

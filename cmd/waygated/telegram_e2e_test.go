@@ -44,11 +44,12 @@ type tgInteractiveAPIRecord struct {
 type tgInteractiveMockServer struct {
 	srv *httptest.Server
 
-	mu         sync.Mutex
-	calls      []tgInteractiveAPIRecord
-	pendingUpd []map[string]any
-	updNotify  chan struct{}
-	nextMsgID  int64
+	mu              sync.Mutex
+	calls           []tgInteractiveAPIRecord
+	pendingUpd      []map[string]any
+	confirmedOffset int64
+	updNotify       chan struct{}
+	nextMsgID       int64
 }
 
 func newTGInteractiveMockServer(t *testing.T, expectedToken string) *tgInteractiveMockServer {
@@ -129,10 +130,17 @@ func (m *tgInteractiveMockServer) handleGetUpdates(w http.ResponseWriter, r *htt
 	_ = json.NewDecoder(r.Body).Decode(&req)
 
 	m.mu.Lock()
+	if req.Offset > m.confirmedOffset {
+		m.confirmedOffset = req.Offset
+	}
 	m.calls = append(m.calls, tgInteractiveAPIRecord{method: "getUpdates", allowedUpdates: append([]string(nil), req.AllowedUpdates...)})
 	m.mu.Unlock()
 
-	popPending := func() []map[string]any {
+	// Mirror real Telegram Bot API getUpdates semantics: drop updates confirmed by
+	// offset (< confirmedOffset) and return unconfirmed updates without deleting them
+	// prematurely so a canceled in-flight poll during reload can never consume an
+	// update before the new bot receives and acknowledges it.
+	peekPending := func() []map[string]any {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		var out, keep []map[string]any
@@ -141,17 +149,20 @@ func (m *tgInteractiveMockServer) handleGetUpdates(w http.ResponseWriter, r *htt
 			if !ok {
 				continue
 			}
-			if id >= req.Offset {
-				out = append(out, u)
-			} else {
-				keep = append(keep, u)
+			if id < m.confirmedOffset {
+				continue
 			}
+			keep = append(keep, u)
+			out = append(out, u)
 		}
 		m.pendingUpd = keep
 		return out
 	}
 
-	if updates := popPending(); len(updates) > 0 {
+	if updates := peekPending(); len(updates) > 0 {
+		if r.Context().Err() != nil {
+			return
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": updates})
 		return
 	}
@@ -161,12 +172,18 @@ func (m *tgInteractiveMockServer) handleGetUpdates(w http.ResponseWriter, r *htt
 	case <-r.Context().Done():
 		return
 	case <-m.updNotify:
-		updates := popPending()
+		if r.Context().Err() != nil {
+			return
+		}
+		updates := peekPending()
 		if updates == nil {
 			updates = []map[string]any{}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": updates})
 	case <-timer.C:
+		if r.Context().Err() != nil {
+			return
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": []any{}})
 	}
 }
@@ -272,6 +289,21 @@ func (m *tgInteractiveMockServer) WaitForCall(t *testing.T, timeout time.Duratio
 	}
 	require.FailNow(t, "timed out waiting for expected Telegram API call")
 	return tgInteractiveAPIRecord{}
+}
+
+func (m *tgInteractiveMockServer) WaitForOffset(t *testing.T, timeout time.Duration, minOffset int64) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		m.mu.Lock()
+		got := m.confirmedOffset
+		m.mu.Unlock()
+		if got >= minOffset {
+			return
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	require.FailNowf(t, "timed out waiting for Telegram getUpdates offset", "wanted offset >= %d", minOffset)
 }
 
 func (m *tgInteractiveMockServer) Calls() []tgInteractiveAPIRecord {
@@ -617,6 +649,9 @@ func TestTelegramInteractiveBotFullE2E(t *testing.T) {
 	}
 
 	// 9. Hot-reload Telegram settings and verify ControlProvider remains wired.
+	// Wait for the previous bot to acknowledge update 50 before reloading so the
+	// fresh bot instance (starting at offset 0) does not replay already-handled updates.
+	mockTG.WaitForOffset(t, 5*time.Second, 51)
 	_, err = app.settingsMgr.UpdateTelegramSettings(ctx, server.UpdateTelegramSettingsRequest{
 		Enabled:        true,
 		AllowedChatIDs: []int64{allowedChatID, secondChatID},

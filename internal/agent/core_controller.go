@@ -23,7 +23,7 @@ const (
 
 	persistedStateVersion  = 1
 	maxStateFileBytes      = 4096
-	coreProbeTimeout       = 2 * time.Second
+	coreProbeTimeout       = 5 * time.Second
 	activateRollbackWindow = 5 * time.Second
 )
 
@@ -761,12 +761,14 @@ func (c *CoreController) probeCoreLocked(ctx context.Context, coreType, activeTy
 		return info
 	}
 
-	probeCtx, cancel := context.WithTimeout(ctx, coreProbeTimeout)
-	defer cancel()
-
-	if active, err := deps.isRunningFn(probeCtx); err == nil {
+	runningCtx, cancelRunning := context.WithTimeout(ctx, coreProbeTimeout)
+	if active, err := deps.isRunningFn(runningCtx); err == nil {
 		info.ServiceActive = active
 	}
+	cancelRunning()
+
+	versionCtx, cancelVersion := context.WithTimeout(ctx, coreProbeTimeout)
+	defer cancelVersion()
 
 	if deps.isExec || c.cfg.LookPathFn != nil {
 		lookPath := c.cfg.LookPathFn
@@ -781,7 +783,7 @@ func (c *CoreController) probeCoreLocked(ctx context.Context, coreType, activeTy
 			return info
 		}
 		info.BinaryPath = resolved
-		ver, verr := deps.versionFn(probeCtx)
+		ver, verr := deps.versionFn(versionCtx)
 		if verr != nil {
 			return info
 		}
@@ -791,7 +793,7 @@ func (c *CoreController) probeCoreLocked(ctx context.Context, coreType, activeTy
 	}
 
 	// Non-exec test runners without LookPathFn: rely on runner.Version directly.
-	ver, verr := deps.versionFn(probeCtx)
+	ver, verr := deps.versionFn(versionCtx)
 	if verr != nil || strings.TrimSpace(ver) == "" {
 		return info
 	}

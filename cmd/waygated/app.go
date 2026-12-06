@@ -1043,14 +1043,34 @@ func (a *App) shutdownHTTPServers(ctx context.Context) []error {
 		defer shutCancel()
 	}
 
-	var errs []error
-	if err := a.adminServer.Shutdown(shutCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		errs = append(errs, fmt.Errorf("shutdown admin server: %w", err))
-		_ = a.adminServer.Close()
+	var (
+		adminErr error
+		subErr   error
+		wg       sync.WaitGroup
+	)
+	shutdownOne := func(name string, srv *http.Server, dst *error) {
+		if srv == nil {
+			return
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := srv.Shutdown(shutCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				*dst = fmt.Errorf("shutdown %s server: %w", name, err)
+				_ = srv.Close()
+			}
+		}()
 	}
-	if err := a.subServer.Shutdown(shutCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		errs = append(errs, fmt.Errorf("shutdown sub server: %w", err))
-		_ = a.subServer.Close()
+	shutdownOne("admin", a.adminServer, &adminErr)
+	shutdownOne("sub", a.subServer, &subErr)
+	wg.Wait()
+
+	var errs []error
+	if adminErr != nil {
+		errs = append(errs, adminErr)
+	}
+	if subErr != nil {
+		errs = append(errs, subErr)
 	}
 	return errs
 }

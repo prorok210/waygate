@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"math"
 	"net"
 	"net/http"
@@ -249,19 +250,25 @@ func TestAppSSEEndToEndAndFastShutdown(t *testing.T) {
 	}, 3*time.Second, 15*time.Millisecond)
 
 	// 1. Subscription listener strictly rejects /api/v1/events/stream with 404.
-	subResp, err := (&http.Client{Timeout: 2 * time.Second}).Get("http://" + app.SubAddr() + "/api/v1/events/stream")
+	subTransport := &http.Transport{DisableKeepAlives: true}
+	defer subTransport.CloseIdleConnections()
+	subResp, err := (&http.Client{Timeout: 2 * time.Second, Transport: subTransport}).Get("http://" + app.SubAddr() + "/api/v1/events/stream")
 	require.NoError(t, err)
+	_, _ = io.Copy(io.Discard, subResp.Body)
 	_ = subResp.Body.Close()
 	assert.Equal(t, http.StatusNotFound, subResp.StatusCode)
 
 	// 2. Authenticate to Admin listener and connect SSE stream.
 	jar, err := cookiejar.New(nil)
 	require.NoError(t, err)
-	client := &http.Client{Jar: jar}
+	adminTransport := &http.Transport{}
+	defer adminTransport.CloseIdleConnections()
+	client := &http.Client{Jar: jar, Transport: adminTransport}
 	loginBody, err := json.Marshal(map[string]string{"username": "admin", "password": pwd})
 	require.NoError(t, err)
 	loginResp, err := client.Post("http://"+app.AdminAddr()+"/api/v1/auth/login", "application/json", bytes.NewReader(loginBody))
 	require.NoError(t, err)
+	_, _ = io.Copy(io.Discard, loginResp.Body)
 	_ = loginResp.Body.Close()
 	require.Equal(t, http.StatusOK, loginResp.StatusCode)
 
@@ -340,6 +347,7 @@ func TestAppSSEEndToEndAndFastShutdown(t *testing.T) {
 	closedByTest = true
 	assert.Less(t, time.Since(startClose), 3*time.Second, "App.Close stalled on open SSE client")
 	_ = sseResp.Body.Close()
+	adminTransport.CloseIdleConnections()
 
 	require.Eventually(t, func() bool {
 		return runtime.NumGoroutine() <= baselineGoroutines+3
