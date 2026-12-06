@@ -109,7 +109,7 @@
             },
             "description": "",
             "defaultValue": {
-              "value": "'pill-list'"
+              "value": "'dense'"
             },
             "parent": {
               "name": "DataTableProps",
@@ -513,7 +513,7 @@
               "summary": "\"dense\" | \"pill-list\""
             },
             "defaultValue": {
-              "summary": "'pill-list'"
+              "summary": "'dense'"
             }
           }
         },

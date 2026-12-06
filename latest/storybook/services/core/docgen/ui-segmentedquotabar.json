@@ -128,6 +128,48 @@
               }
             ]
           },
+          "usedLabel": {
+            "name": "usedLabel",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "'used'"
+            },
+            "parent": {
+              "name": "SegmentedQuotaBarProps",
+              "fileName": "src/common/ui/SegmentedQuotaBar.tsx"
+            },
+            "declarations": [
+              {
+                "name": "SegmentedQuotaBarProps",
+                "fileName": "src/common/ui/SegmentedQuotaBar.tsx"
+              }
+            ]
+          },
+          "ariaLabel": {
+            "name": "ariaLabel",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "'Subscription traffic quota'"
+            },
+            "parent": {
+              "name": "SegmentedQuotaBarProps",
+              "fileName": "src/common/ui/SegmentedQuotaBar.tsx"
+            },
+            "declarations": [
+              {
+                "name": "SegmentedQuotaBarProps",
+                "fileName": "src/common/ui/SegmentedQuotaBar.tsx"
+              }
+            ]
+          },
           "className": {
             "name": "className",
             "required": false,
@@ -231,6 +273,38 @@
             },
             "defaultValue": {
               "summary": "'Unlimited'"
+            }
+          }
+        },
+        "usedLabel": {
+          "name": "usedLabel",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            },
+            "defaultValue": {
+              "summary": "'used'"
+            }
+          }
+        },
+        "ariaLabel": {
+          "name": "ariaLabel",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            },
+            "defaultValue": {
+              "summary": "'Subscription traffic quota'"
             }
           }
         },

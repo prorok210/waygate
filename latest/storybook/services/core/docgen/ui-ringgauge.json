@@ -112,6 +112,48 @@
               }
             ]
           },
+          "compact": {
+            "name": "compact",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "RingGaugeProps",
+              "fileName": "src/common/ui/RingGauge.tsx"
+            },
+            "declarations": [
+              {
+                "name": "RingGaugeProps",
+                "fileName": "src/common/ui/RingGauge.tsx"
+              }
+            ]
+          },
+          "interactive": {
+            "name": "interactive",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "true"
+            },
+            "parent": {
+              "name": "RingGaugeProps",
+              "fileName": "src/common/ui/RingGauge.tsx"
+            },
+            "declarations": [
+              {
+                "name": "RingGaugeProps",
+                "fileName": "src/common/ui/RingGauge.tsx"
+              }
+            ]
+          },
           "onSliceClick": {
             "name": "onSliceClick",
             "required": false,
@@ -227,6 +269,38 @@
             },
             "defaultValue": {
               "summary": "15"
+            }
+          }
+        },
+        "compact": {
+          "name": "compact",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "interactive": {
+          "name": "interactive",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "true"
             }
           }
         },

@@ -620,7 +620,7 @@
 <header>
   <div class="wrap">
     <h1>Manifest Debugger</h1>
-    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/65 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">63/65 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">1/65 without API description</a><span class="filter-pill ok" aria-disabled="true">323 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">121/323 incomplete snippets</a></div>
+    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/63 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">61/63 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">1/63 without API description</a><span class="filter-pill ok" aria-disabled="true">314 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">121/314 incomplete snippets</a></div>
   </div>
 </header>
 <main>
@@ -2412,7 +2412,7 @@ title?: string
 
 toolbar?: ReactNode
 
-variant?: &quot;dense&quot; | &quot;pill-list&quot; = &#39;pill-list&#39;</code></pre>
+variant?: &quot;dense&quot; | &quot;pill-list&quot; = &#39;dense&#39;</code></pre>
           </div>
         </div>
     
@@ -3045,238 +3045,6 @@ import { fn } from 'storybook/test';</code></pre>
   </div>
 </article>
 <article
-  id="overview-fleethealthcard"
-  class="card 
-  no-error
-  has-info
-  no-story-error
-  no-story-warning
-  
-  no-doc-error"
-  role="listitem"
-  aria-label="FleetHealthCard">
-  <div class="head">
-    <div class="title">
-      <h2><span class="status-dot dot-ok"></span> FleetHealthCard</h2>
-      <div class="badges">
-        <label for="c-13-overview-fleethealthcard-props" class="badge ok as-toggle">4 prop types</label>
-        <label for="c-13-overview-fleethealthcard-info" class="badge info as-toggle">1 info</label>
-        <label for="c-13-overview-fleethealthcard-stories" class="badge ok as-toggle">5 stories</label>
-        
-        
-      </div>
-    </div>
-    <div class="meta" title="./src/modules/overview/ui/FleetHealthCard.stories.tsx">overview-fleethealthcard · ./src/modules/overview/ui/FleetHealthCard.stories.tsx</div>
-    
-    
-    
-  </div>
-
-  <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
-  
-  <input id="c-13-overview-fleethealthcard-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-13-overview-fleethealthcard-stories" class="tg tg-stories" type="checkbox" hidden />
-  
-  
-  <input id="c-13-overview-fleethealthcard-props" class="tg tg-props" type="checkbox" hidden />
-
-  <div class="panels">
-    
-    
-        <div class="panel panel-info">
-          
-    <div class="note info">
-      <div class="note-title">Info</div>
-      <div class="note-body">No description found. Write a jsdoc comment such as /** Component description */.</div>
-    </div>
-        </div>
-    
-        <div class="panel panel-props">
-          <div class="note ok">
-            <div class="row">
-              <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">4 prop types</span>
-            </div>
-            <pre><code>Component: src/modules/overview/ui/FleetHealthCard.tsx::FleetHealthCard</code></pre>
-            <pre><code>Props:</code></pre>
-            <pre><code>aggregates: FleetAggregates
-
-className?: string
-
-gatewaysCount: number
-
-unmutedFiringAlerts: number</code></pre>
-          </div>
-        </div>
-    
-        <div class="panel panel-stories">
-          
-          
-          
-          <div class="note ok">
-                <div class="row">
-                  <span class="ex-name">Imports</span>
-                </div>
-                <pre><code>import { FleetHealthCard } from './FleetHealthCard';</code></pre>
-              </div>
-          
-          
-            <div class="note ok">
-              <div class="row">
-                <span class="ex-name">Mixed Health States</span>
-                <span class="badge ok">story ok</span>
-              </div>
-              
-              
-              <pre><code>const MixedHealthStates = () =&gt; (
-  &lt;FleetHealthCard
-    aggregates={{
-      totalNodes: 4,
-      enabledCount: 4,
-      disabledCount: 0,
-      onlineCount: 2,
-      degradedCount: 1,
-      unreachableCount: 1,
-      pendingCount: 0,
-      needsAttentionCount: 2,
-      reportingNodesCount: 2,
-      totalRxBps: 48_700_000,
-      totalTxBps: 57_600_000,
-      totalThroughput: { value: &#39;850.4&#39;, unit: &#39;Mbps&#39;, formatted: &#39;850.4 Mbps&#39;, numericMbps: 850.4 },
-      attentionNodeNames: [&#39;exit-us-03&#39;, &#39;relay-eu-02&#39;],
-    }}
-    gatewaysCount={2}
-    unmutedFiringAlerts={1}
-  /&gt;
-);</code></pre>
-              
-            </div>
-            <div class="note ok">
-              <div class="row">
-                <span class="ex-name">All In Sync</span>
-                <span class="badge ok">story ok</span>
-              </div>
-              
-              
-              <pre><code>const AllInSync = () =&gt; (
-  &lt;FleetHealthCard
-    aggregates={{
-      totalNodes: 4,
-      enabledCount: 4,
-      disabledCount: 0,
-      onlineCount: 4,
-      degradedCount: 0,
-      unreachableCount: 0,
-      pendingCount: 0,
-      needsAttentionCount: 0,
-      reportingNodesCount: 4,
-      totalRxBps: 48_700_000,
-      totalTxBps: 57_600_000,
-      totalThroughput: { value: &#39;850.4&#39;, unit: &#39;Mbps&#39;, formatted: &#39;850.4 Mbps&#39;, numericMbps: 850.4 },
-      attentionNodeNames: [],
-    }}
-    gatewaysCount={1}
-    unmutedFiringAlerts={0}
-  /&gt;
-);</code></pre>
-              
-            </div>
-            <div class="note ok">
-              <div class="row">
-                <span class="ex-name">With Pending And Disabled Nodes</span>
-                <span class="badge ok">story ok</span>
-              </div>
-              
-              
-              <pre><code>const WithPendingAndDisabledNodes = () =&gt; (
-  &lt;FleetHealthCard
-    aggregates={{
-      totalNodes: 5,
-      enabledCount: 4,
-      disabledCount: 1,
-      onlineCount: 2,
-      degradedCount: 0,
-      unreachableCount: 1,
-      pendingCount: 1,
-      needsAttentionCount: 2,
-      reportingNodesCount: 2,
-      totalRxBps: 48_700_000,
-      totalTxBps: 57_600_000,
-      totalThroughput: { value: &#39;850.4&#39;, unit: &#39;Mbps&#39;, formatted: &#39;850.4 Mbps&#39;, numericMbps: 850.4 },
-      attentionNodeNames: [&#39;exit-us-03&#39;, &#39;relay-eu-02&#39;],
-    }}
-    gatewaysCount={3}
-    unmutedFiringAlerts={2}
-  /&gt;
-);</code></pre>
-              
-            </div>
-            <div class="note ok">
-              <div class="row">
-                <span class="ex-name">Empty Fleet</span>
-                <span class="badge ok">story ok</span>
-              </div>
-              
-              
-              <pre><code>const EmptyFleet = () =&gt; (
-  &lt;FleetHealthCard
-    aggregates={{
-      totalNodes: 0,
-      enabledCount: 0,
-      disabledCount: 0,
-      onlineCount: 0,
-      degradedCount: 0,
-      unreachableCount: 0,
-      pendingCount: 0,
-      needsAttentionCount: 0,
-      reportingNodesCount: 0,
-      totalRxBps: 0,
-      totalTxBps: 0,
-      totalThroughput: { value: &#39;0.0&#39;, unit: &#39;Mbps&#39;, formatted: &#39;0.0 Mbps&#39;, numericMbps: 0 },
-      attentionNodeNames: [],
-    }}
-    gatewaysCount={0}
-    unmutedFiringAlerts={0}
-  /&gt;
-);</code></pre>
-              
-            </div>
-            <div class="note ok">
-              <div class="row">
-                <span class="ex-name">Russian Locale</span>
-                <span class="badge ok">story ok</span>
-              </div>
-              
-              
-              <pre><code>const RussianLocale = () =&gt; (
-  &lt;FleetHealthCard
-    aggregates={{
-      totalNodes: 4,
-      enabledCount: 4,
-      disabledCount: 0,
-      onlineCount: 2,
-      degradedCount: 1,
-      unreachableCount: 1,
-      pendingCount: 0,
-      needsAttentionCount: 2,
-      reportingNodesCount: 2,
-      totalRxBps: 48_700_000,
-      totalTxBps: 57_600_000,
-      totalThroughput: { value: &#39;850.4&#39;, unit: &#39;Mbps&#39;, formatted: &#39;850.4 Mbps&#39;, numericMbps: 850.4 },
-      attentionNodeNames: [&#39;exit-us-03&#39;, &#39;relay-eu-02&#39;],
-    }}
-    gatewaysCount={2}
-    unmutedFiringAlerts={1}
-  /&gt;
-);</code></pre>
-              
-            </div>
-        </div>
-    
-    
-  </div>
-</article>
-<article
   id="ui-formfield"
   class="card 
   no-error
@@ -3291,9 +3059,9 @@ unmutedFiringAlerts: number</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> FormField</h2>
       <div class="badges">
-        <label for="c-14-ui-formfield-props" class="badge ok as-toggle">9 prop types</label>
-        <label for="c-14-ui-formfield-info" class="badge info as-toggle">1 info</label>
-        <label for="c-14-ui-formfield-stories" class="badge ok as-toggle">1 story</label>
+        <label for="c-13-ui-formfield-props" class="badge ok as-toggle">9 prop types</label>
+        <label for="c-13-ui-formfield-info" class="badge info as-toggle">1 info</label>
+        <label for="c-13-ui-formfield-stories" class="badge ok as-toggle">1 story</label>
         
         
       </div>
@@ -3306,11 +3074,11 @@ unmutedFiringAlerts: number</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-14-ui-formfield-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-14-ui-formfield-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-13-ui-formfield-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-13-ui-formfield-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-14-ui-formfield-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-13-ui-formfield-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -3410,9 +3178,9 @@ required?: boolean = false</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> GatewayFormDrawer</h2>
       <div class="badges">
-        <label for="c-15-gateways-gatewayformdrawer-props" class="badge ok as-toggle">6 prop types</label>
-        <label for="c-15-gateways-gatewayformdrawer-info" class="badge info as-toggle">1 info</label>
-        <label for="c-15-gateways-gatewayformdrawer-stories" class="badge ok as-toggle">11 stories · 1 incomplete</label>
+        <label for="c-14-gateways-gatewayformdrawer-props" class="badge ok as-toggle">6 prop types</label>
+        <label for="c-14-gateways-gatewayformdrawer-info" class="badge info as-toggle">1 info</label>
+        <label for="c-14-gateways-gatewayformdrawer-stories" class="badge ok as-toggle">11 stories · 1 incomplete</label>
         
         
       </div>
@@ -3425,11 +3193,11 @@ required?: boolean = false</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-15-gateways-gatewayformdrawer-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-15-gateways-gatewayformdrawer-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-14-gateways-gatewayformdrawer-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-14-gateways-gatewayformdrawer-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-15-gateways-gatewayformdrawer-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-14-gateways-gatewayformdrawer-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -3714,9 +3482,9 @@ import { MOCK_NODES, MOCK_GATEWAYS } from '@/app/mocks/fixtures';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> GatewaysTable</h2>
       <div class="badges">
-        <label for="c-16-gateways-gatewaystable-props" class="badge ok as-toggle">16 prop types</label>
-        <label for="c-16-gateways-gatewaystable-info" class="badge info as-toggle">1 info</label>
-        <label for="c-16-gateways-gatewaystable-stories" class="badge ok as-toggle">8 stories · 5 incomplete</label>
+        <label for="c-15-gateways-gatewaystable-props" class="badge ok as-toggle">16 prop types</label>
+        <label for="c-15-gateways-gatewaystable-info" class="badge info as-toggle">1 info</label>
+        <label for="c-15-gateways-gatewaystable-stories" class="badge ok as-toggle">8 stories · 5 incomplete</label>
         
         
       </div>
@@ -3729,11 +3497,11 @@ import { MOCK_NODES, MOCK_GATEWAYS } from '@/app/mocks/fixtures';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-16-gateways-gatewaystable-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-16-gateways-gatewaystable-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-15-gateways-gatewaystable-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-15-gateways-gatewaystable-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-16-gateways-gatewaystable-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-15-gateways-gatewaystable-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -4072,9 +3840,9 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> GeneralSettingsTab</h2>
       <div class="badges">
-        <label for="c-17-settings-generalsettingstab-props" class="badge ok as-toggle">1 prop type</label>
-        <label for="c-17-settings-generalsettingstab-info" class="badge info as-toggle">1 info</label>
-        <label for="c-17-settings-generalsettingstab-stories" class="badge ok as-toggle">3 stories</label>
+        <label for="c-16-settings-generalsettingstab-props" class="badge ok as-toggle">1 prop type</label>
+        <label for="c-16-settings-generalsettingstab-info" class="badge info as-toggle">1 info</label>
+        <label for="c-16-settings-generalsettingstab-stories" class="badge ok as-toggle">3 stories</label>
         
         
       </div>
@@ -4087,11 +3855,11 @@ import { fn } from 'storybook/test';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-17-settings-generalsettingstab-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-17-settings-generalsettingstab-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-16-settings-generalsettingstab-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-16-settings-generalsettingstab-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-17-settings-generalsettingstab-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-16-settings-generalsettingstab-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -4181,9 +3949,9 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> HopCapsule</h2>
       <div class="badges">
-        <label for="c-18-chains-hopcapsule-props" class="badge ok as-toggle">12 prop types</label>
-        <label for="c-18-chains-hopcapsule-info" class="badge info as-toggle">1 info</label>
-        <label for="c-18-chains-hopcapsule-stories" class="badge ok as-toggle">5 stories</label>
+        <label for="c-17-chains-hopcapsule-props" class="badge ok as-toggle">12 prop types</label>
+        <label for="c-17-chains-hopcapsule-info" class="badge info as-toggle">1 info</label>
+        <label for="c-17-chains-hopcapsule-stories" class="badge ok as-toggle">5 stories</label>
         
         
       </div>
@@ -4196,11 +3964,11 @@ import { fn } from 'storybook/test';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-18-chains-hopcapsule-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-18-chains-hopcapsule-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-17-chains-hopcapsule-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-17-chains-hopcapsule-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-18-chains-hopcapsule-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-17-chains-hopcapsule-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -4446,9 +4214,9 @@ role: &quot;entry_relay&quot; | &quot;client_termination&quot; | &quot;egress&qu
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> HoverPopover</h2>
       <div class="badges">
-        <label for="c-19-ui-hoverpopover-props" class="badge ok as-toggle">13 prop types</label>
-        <label for="c-19-ui-hoverpopover-info" class="badge info as-toggle">1 info</label>
-        <label for="c-19-ui-hoverpopover-stories" class="badge ok as-toggle">1 story</label>
+        <label for="c-18-ui-hoverpopover-props" class="badge ok as-toggle">13 prop types</label>
+        <label for="c-18-ui-hoverpopover-info" class="badge info as-toggle">1 info</label>
+        <label for="c-18-ui-hoverpopover-stories" class="badge ok as-toggle">1 story</label>
         
         
       </div>
@@ -4461,11 +4229,11 @@ role: &quot;entry_relay&quot; | &quot;client_termination&quot; | &quot;egress&qu
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-19-ui-hoverpopover-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-19-ui-hoverpopover-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-18-ui-hoverpopover-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-18-ui-hoverpopover-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-19-ui-hoverpopover-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-18-ui-hoverpopover-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -4575,9 +4343,9 @@ trigger: ReactNode</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> IngressConfigForm</h2>
       <div class="badges">
-        <label for="c-20-gateways-ingressconfigform-props" class="badge ok as-toggle">7 prop types</label>
-        <label for="c-20-gateways-ingressconfigform-info" class="badge info as-toggle">1 info</label>
-        <label for="c-20-gateways-ingressconfigform-stories" class="badge ok as-toggle">4 stories</label>
+        <label for="c-19-gateways-ingressconfigform-props" class="badge ok as-toggle">7 prop types</label>
+        <label for="c-19-gateways-ingressconfigform-info" class="badge info as-toggle">1 info</label>
+        <label for="c-19-gateways-ingressconfigform-stories" class="badge ok as-toggle">4 stories</label>
         
         
       </div>
@@ -4590,11 +4358,11 @@ trigger: ReactNode</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-20-gateways-ingressconfigform-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-20-gateways-ingressconfigform-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-19-gateways-ingressconfigform-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-19-gateways-ingressconfigform-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-20-gateways-ingressconfigform-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-19-gateways-ingressconfigform-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -4712,9 +4480,9 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> IngressProtocolBadge</h2>
       <div class="badges">
-        <label for="c-21-gateways-ingressprotocolbadge-props" class="badge ok as-toggle">2 prop types</label>
-        <label for="c-21-gateways-ingressprotocolbadge-info" class="badge info as-toggle">1 info</label>
-        <label for="c-21-gateways-ingressprotocolbadge-stories" class="badge ok as-toggle">3 stories</label>
+        <label for="c-20-gateways-ingressprotocolbadge-props" class="badge ok as-toggle">2 prop types</label>
+        <label for="c-20-gateways-ingressprotocolbadge-info" class="badge info as-toggle">1 info</label>
+        <label for="c-20-gateways-ingressprotocolbadge-stories" class="badge ok as-toggle">3 stories</label>
         
         
       </div>
@@ -4727,11 +4495,11 @@ import { fn } from 'storybook/test';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-21-gateways-ingressprotocolbadge-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-21-gateways-ingressprotocolbadge-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-20-gateways-ingressprotocolbadge-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-20-gateways-ingressprotocolbadge-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-21-gateways-ingressprotocolbadge-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-20-gateways-ingressprotocolbadge-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -4890,9 +4658,9 @@ import {
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> InlineAlertBanner</h2>
       <div class="badges">
-        <label for="c-22-ui-inlinealertbanner-props" class="badge ok as-toggle">8 prop types</label>
-        <label for="c-22-ui-inlinealertbanner-info" class="badge info as-toggle">1 info</label>
-        <label for="c-22-ui-inlinealertbanner-stories" class="badge ok as-toggle">1 story</label>
+        <label for="c-21-ui-inlinealertbanner-props" class="badge ok as-toggle">8 prop types</label>
+        <label for="c-21-ui-inlinealertbanner-info" class="badge info as-toggle">1 info</label>
+        <label for="c-21-ui-inlinealertbanner-stories" class="badge ok as-toggle">1 story</label>
         
         
       </div>
@@ -4905,11 +4673,11 @@ import {
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-22-ui-inlinealertbanner-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-22-ui-inlinealertbanner-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-21-ui-inlinealertbanner-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-21-ui-inlinealertbanner-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-22-ui-inlinealertbanner-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-21-ui-inlinealertbanner-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -5002,141 +4770,6 @@ title?: string</code></pre>
   </div>
 </article>
 <article
-  id="overview-iphealthcard"
-  class="card 
-  no-error
-  has-info
-  no-story-error
-  no-story-warning
-  
-  no-doc-error"
-  role="listitem"
-  aria-label="IPHealthCard">
-  <div class="head">
-    <div class="title">
-      <h2><span class="status-dot dot-ok"></span> IPHealthCard</h2>
-      <div class="badges">
-        <label for="c-23-overview-iphealthcard-props" class="badge ok as-toggle">3 prop types</label>
-        <label for="c-23-overview-iphealthcard-info" class="badge info as-toggle">1 info</label>
-        <label for="c-23-overview-iphealthcard-stories" class="badge ok as-toggle">4 stories</label>
-        
-        
-      </div>
-    </div>
-    <div class="meta" title="./src/modules/overview/ui/IPHealthCard.stories.tsx">overview-iphealthcard · ./src/modules/overview/ui/IPHealthCard.stories.tsx</div>
-    
-    
-    
-  </div>
-
-  <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
-  
-  <input id="c-23-overview-iphealthcard-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-23-overview-iphealthcard-stories" class="tg tg-stories" type="checkbox" hidden />
-  
-  
-  <input id="c-23-overview-iphealthcard-props" class="tg tg-props" type="checkbox" hidden />
-
-  <div class="panels">
-    
-    
-        <div class="panel panel-info">
-          
-    <div class="note info">
-      <div class="note-title">Info</div>
-      <div class="note-body">No description found. Write a jsdoc comment such as /** Component description */.</div>
-    </div>
-        </div>
-    
-        <div class="panel panel-props">
-          <div class="note ok">
-            <div class="row">
-              <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">3 prop types</span>
-            </div>
-            <pre><code>Component: src/modules/overview/ui/IPHealthCard.tsx::IPHealthCard</code></pre>
-            <pre><code>Props:</code></pre>
-            <pre><code>className?: string
-
-loading?: boolean = false
-
-summary: ClusterIPSummary</code></pre>
-          </div>
-        </div>
-    
-        <div class="panel panel-stories">
-          
-          
-          
-          <div class="note ok">
-                <div class="row">
-                  <span class="ex-name">Imports</span>
-                </div>
-                <pre><code>import { IPHealthCard } from './IPHealthCard';
-import { summarizeClusterIPStatus } from '@/modules/ip';
-import { MOCK_IP_CHECKS, MOCK_IP_ROTATIONS } from '@/app/mocks/fixturesOps';</code></pre>
-              </div>
-          
-          
-            <div class="note ok">
-              <div class="row">
-                <span class="ex-name">Mixed Failing And Active Rotation</span>
-                <span class="badge ok">story ok</span>
-              </div>
-              
-              
-              <pre><code>const MixedFailingAndActiveRotation = () =&gt; (
-  &lt;IPHealthCard summary={summarizeClusterIPStatus(MOCK_IP_CHECKS, MOCK_IP_ROTATIONS)} /&gt;
-);</code></pre>
-              
-            </div>
-            <div class="note ok">
-              <div class="row">
-                <span class="ex-name">All Healthy</span>
-                <span class="badge ok">story ok</span>
-              </div>
-              
-              
-              <pre><code>const AllHealthy = () =&gt; (
-  &lt;IPHealthCard
-    summary={summarizeClusterIPStatus(
-      MOCK_IP_CHECKS.filter((c) =&gt; c.ok),
-      [],
-    )}
-  /&gt;
-);</code></pre>
-              
-            </div>
-            <div class="note ok">
-              <div class="row">
-                <span class="ex-name">No Checks Recorded</span>
-                <span class="badge ok">story ok</span>
-              </div>
-              
-              
-              <pre><code>const NoChecksRecorded = () =&gt; (
-  &lt;IPHealthCard summary={summarizeClusterIPStatus([], [])} /&gt;
-);</code></pre>
-              
-            </div>
-            <div class="note ok">
-              <div class="row">
-                <span class="ex-name">Russian Locale</span>
-                <span class="badge ok">story ok</span>
-              </div>
-              
-              
-              <pre><code>const RussianLocale = () =&gt; (
-  &lt;IPHealthCard summary={summarizeClusterIPStatus(MOCK_IP_CHECKS, MOCK_IP_ROTATIONS)} /&gt;
-);</code></pre>
-              
-            </div>
-        </div>
-    
-    
-  </div>
-</article>
-<article
   id="ui-kpicard"
   class="card 
   no-error
@@ -5151,9 +4784,9 @@ import { MOCK_IP_CHECKS, MOCK_IP_ROTATIONS } from '@/app/mocks/fixturesOps';</co
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> KPICard</h2>
       <div class="badges">
-        <label for="c-24-ui-kpicard-props" class="badge ok as-toggle">17 prop types</label>
-        <label for="c-24-ui-kpicard-info" class="badge info as-toggle">1 info</label>
-        <label for="c-24-ui-kpicard-stories" class="badge ok as-toggle">4 stories</label>
+        <label for="c-22-ui-kpicard-props" class="badge ok as-toggle">18 prop types</label>
+        <label for="c-22-ui-kpicard-info" class="badge info as-toggle">1 info</label>
+        <label for="c-22-ui-kpicard-stories" class="badge ok as-toggle">4 stories</label>
         
         
       </div>
@@ -5166,11 +4799,11 @@ import { MOCK_IP_CHECKS, MOCK_IP_ROTATIONS } from '@/app/mocks/fixturesOps';</co
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-24-ui-kpicard-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-24-ui-kpicard-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-22-ui-kpicard-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-22-ui-kpicard-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-24-ui-kpicard-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-22-ui-kpicard-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -5187,7 +4820,7 @@ import { MOCK_IP_CHECKS, MOCK_IP_ROTATIONS } from '@/app/mocks/fixturesOps';</co
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">17 prop types</span>
+              <span class="badge ok">18 prop types</span>
             </div>
             <pre><code>Component: src/common/ui/index.ts::KPICard</code></pre>
             <pre><code>Props:</code></pre>
@@ -5208,6 +4841,8 @@ drillTo?: string
 footerExtra?: ReactNode
 
 inChart?: boolean = false
+
+inChartLabel?: string = &#39;IN CHART&#39;
 
 meter?: { percent: number; tone?: LiveMeterTone | undefined; live?: boolean | undefined; autoEscalate?: boolean | undefined; }
 
@@ -5339,9 +4974,9 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> LiveDot</h2>
       <div class="badges">
-        <label for="c-25-ui-liveindicators-props" class="badge ok as-toggle">4 prop types</label>
+        <label for="c-23-ui-liveindicators-props" class="badge ok as-toggle">4 prop types</label>
         
-        <label for="c-25-ui-liveindicators-stories" class="badge ok as-toggle">1 story</label>
+        <label for="c-23-ui-liveindicators-stories" class="badge ok as-toggle">1 story</label>
         
         
       </div>
@@ -5356,10 +4991,10 @@ with optional animated live radar pulse for active servers/streams.</div>
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
   
-  <input id="c-25-ui-liveindicators-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-23-ui-liveindicators-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-25-ui-liveindicators-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-23-ui-liveindicators-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -5458,9 +5093,9 @@ tone?: &quot;ok&quot; | &quot;info&quot; | &quot;purple&quot; | &quot;warn&quot;
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> LiveFleetList</h2>
       <div class="badges">
-        <label for="c-26-overview-livefleetlist-props" class="badge ok as-toggle">12 prop types</label>
-        <label for="c-26-overview-livefleetlist-info" class="badge info as-toggle">1 info</label>
-        <label for="c-26-overview-livefleetlist-stories" class="badge ok as-toggle">3 stories · 2 incomplete</label>
+        <label for="c-24-overview-livefleetlist-props" class="badge ok as-toggle">12 prop types</label>
+        <label for="c-24-overview-livefleetlist-info" class="badge info as-toggle">1 info</label>
+        <label for="c-24-overview-livefleetlist-stories" class="badge ok as-toggle">3 stories · 2 incomplete</label>
         
         
       </div>
@@ -5473,11 +5108,11 @@ tone?: &quot;ok&quot; | &quot;info&quot; | &quot;purple&quot; | &quot;warn&quot;
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-26-overview-livefleetlist-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-26-overview-livefleetlist-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-24-overview-livefleetlist-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-24-overview-livefleetlist-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-26-overview-livefleetlist-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-24-overview-livefleetlist-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -5631,9 +5266,9 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> LiveStatusPill</h2>
       <div class="badges">
-        <label for="c-27-live-livestatuspill-props" class="badge ok as-toggle">5 prop types</label>
-        <label for="c-27-live-livestatuspill-info" class="badge info as-toggle">1 info</label>
-        <label for="c-27-live-livestatuspill-stories" class="badge ok as-toggle">3 stories</label>
+        <label for="c-25-live-livestatuspill-props" class="badge ok as-toggle">5 prop types</label>
+        <label for="c-25-live-livestatuspill-info" class="badge info as-toggle">1 info</label>
+        <label for="c-25-live-livestatuspill-stories" class="badge ok as-toggle">3 stories</label>
         
         
       </div>
@@ -5646,11 +5281,11 @@ import { fn } from 'storybook/test';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-27-live-livestatuspill-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-27-live-livestatuspill-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-25-live-livestatuspill-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-25-live-livestatuspill-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-27-live-livestatuspill-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-25-live-livestatuspill-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -5767,9 +5402,9 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> MirrorsSettingsTab</h2>
       <div class="badges">
-        <label for="c-28-mirrors-managedmirrors-props" class="badge ok as-toggle">2 prop types</label>
-        <label for="c-28-mirrors-managedmirrors-info" class="badge info as-toggle">1 info</label>
-        <label for="c-28-mirrors-managedmirrors-stories" class="badge ok as-toggle">9 stories · 9 incomplete</label>
+        <label for="c-26-mirrors-managedmirrors-props" class="badge ok as-toggle">2 prop types</label>
+        <label for="c-26-mirrors-managedmirrors-info" class="badge info as-toggle">1 info</label>
+        <label for="c-26-mirrors-managedmirrors-stories" class="badge ok as-toggle">9 stories · 9 incomplete</label>
         
         
       </div>
@@ -5782,11 +5417,11 @@ import { fn } from 'storybook/test';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-28-mirrors-managedmirrors-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-28-mirrors-managedmirrors-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-26-mirrors-managedmirrors-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-26-mirrors-managedmirrors-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-28-mirrors-managedmirrors-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-26-mirrors-managedmirrors-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -6016,9 +5651,9 @@ import { NodeMirrorsCard } from './NodeMirrorsCard';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> NodeCloudStatusCard</h2>
       <div class="badges">
-        <label for="c-29-nodes-nodecloudstatuscard-props" class="badge ok as-toggle">9 prop types</label>
-        <label for="c-29-nodes-nodecloudstatuscard-info" class="badge info as-toggle">1 info</label>
-        <label for="c-29-nodes-nodecloudstatuscard-stories" class="badge ok as-toggle">6 stories · 6 incomplete</label>
+        <label for="c-27-nodes-nodecloudstatuscard-props" class="badge ok as-toggle">9 prop types</label>
+        <label for="c-27-nodes-nodecloudstatuscard-info" class="badge info as-toggle">1 info</label>
+        <label for="c-27-nodes-nodecloudstatuscard-stories" class="badge ok as-toggle">6 stories · 6 incomplete</label>
         
         
       </div>
@@ -6031,11 +5666,11 @@ import { NodeMirrorsCard } from './NodeMirrorsCard';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-29-nodes-nodecloudstatuscard-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-29-nodes-nodecloudstatuscard-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-27-nodes-nodecloudstatuscard-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-27-nodes-nodecloudstatuscard-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-29-nodes-nodecloudstatuscard-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-27-nodes-nodecloudstatuscard-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -6289,9 +5924,9 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> NodeCoreSetupView</h2>
       <div class="badges">
-        <label for="c-30-nodes-nodecoresetupview-props" class="badge ok as-toggle">5 prop types</label>
-        <label for="c-30-nodes-nodecoresetupview-info" class="badge info as-toggle">1 info</label>
-        <label for="c-30-nodes-nodecoresetupview-stories" class="badge ok as-toggle">4 stories · 4 incomplete</label>
+        <label for="c-28-nodes-nodecoresetupview-props" class="badge ok as-toggle">5 prop types</label>
+        <label for="c-28-nodes-nodecoresetupview-info" class="badge info as-toggle">1 info</label>
+        <label for="c-28-nodes-nodecoresetupview-stories" class="badge ok as-toggle">4 stories · 4 incomplete</label>
         
         
       </div>
@@ -6304,11 +5939,11 @@ import { fn } from 'storybook/test';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-30-nodes-nodecoresetupview-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-30-nodes-nodecoresetupview-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-28-nodes-nodecoresetupview-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-28-nodes-nodecoresetupview-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-30-nodes-nodecoresetupview-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-28-nodes-nodecoresetupview-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -6481,9 +6116,9 @@ onOpenXrayInstall?: () =&gt; void</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> NodeCoreStatusCell</h2>
       <div class="badges">
-        <label for="c-31-nodes-nodecorestatuscell-props" class="badge ok as-toggle">2 prop types</label>
-        <label for="c-31-nodes-nodecorestatuscell-info" class="badge info as-toggle">1 info</label>
-        <label for="c-31-nodes-nodecorestatuscell-stories" class="badge ok as-toggle">8 stories · 8 incomplete</label>
+        <label for="c-29-nodes-nodecorestatuscell-props" class="badge ok as-toggle">2 prop types</label>
+        <label for="c-29-nodes-nodecorestatuscell-info" class="badge info as-toggle">1 info</label>
+        <label for="c-29-nodes-nodecorestatuscell-stories" class="badge ok as-toggle">8 stories · 8 incomplete</label>
         
         
       </div>
@@ -6496,11 +6131,11 @@ onOpenXrayInstall?: () =&gt; void</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-31-nodes-nodecorestatuscell-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-31-nodes-nodecorestatuscell-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-29-nodes-nodecorestatuscell-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-29-nodes-nodecorestatuscell-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-31-nodes-nodecorestatuscell-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-29-nodes-nodecorestatuscell-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -6730,9 +6365,9 @@ import { MOCK_NODES } from '@/app/mocks/fixtures';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> NodeCoreTab</h2>
       <div class="badges">
-        <label for="c-32-nodes-nodecoretab-props" class="badge ok as-toggle">16 prop types</label>
-        <label for="c-32-nodes-nodecoretab-info" class="badge info as-toggle">1 info</label>
-        <label for="c-32-nodes-nodecoretab-stories" class="badge ok as-toggle">5 stories · 5 incomplete</label>
+        <label for="c-30-nodes-nodecoretab-props" class="badge ok as-toggle">16 prop types</label>
+        <label for="c-30-nodes-nodecoretab-info" class="badge info as-toggle">1 info</label>
+        <label for="c-30-nodes-nodecoretab-stories" class="badge ok as-toggle">5 stories · 5 incomplete</label>
         
         
       </div>
@@ -6745,11 +6380,11 @@ import { MOCK_NODES } from '@/app/mocks/fixtures';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-32-nodes-nodecoretab-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-32-nodes-nodecoretab-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-30-nodes-nodecoretab-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-30-nodes-nodecoretab-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-32-nodes-nodecoretab-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-30-nodes-nodecoretab-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -7054,9 +6689,9 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> NodeDetailHeader</h2>
       <div class="badges">
-        <label for="c-33-nodes-nodedetailheader-props" class="badge ok as-toggle">4 prop types</label>
-        <label for="c-33-nodes-nodedetailheader-info" class="badge info as-toggle">1 info</label>
-        <label for="c-33-nodes-nodedetailheader-stories" class="badge ok as-toggle">8 stories · 8 incomplete</label>
+        <label for="c-31-nodes-nodedetailheader-props" class="badge ok as-toggle">4 prop types</label>
+        <label for="c-31-nodes-nodedetailheader-info" class="badge info as-toggle">1 info</label>
+        <label for="c-31-nodes-nodedetailheader-stories" class="badge ok as-toggle">8 stories · 8 incomplete</label>
         
         
       </div>
@@ -7069,11 +6704,11 @@ import { fn } from 'storybook/test';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-33-nodes-nodedetailheader-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-33-nodes-nodedetailheader-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-31-nodes-nodedetailheader-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-31-nodes-nodedetailheader-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-33-nodes-nodedetailheader-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-31-nodes-nodedetailheader-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -7387,9 +7022,9 @@ showInstallNotice?: boolean = false</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> NodeIPAndProvidersTab</h2>
       <div class="badges">
-        <label for="c-34-nodes-nodeipandproviderstab-props" class="badge ok as-toggle">4 prop types</label>
-        <label for="c-34-nodes-nodeipandproviderstab-info" class="badge info as-toggle">1 info</label>
-        <label for="c-34-nodes-nodeipandproviderstab-stories" class="badge ok as-toggle">5 stories</label>
+        <label for="c-32-nodes-nodeipandproviderstab-props" class="badge ok as-toggle">4 prop types</label>
+        <label for="c-32-nodes-nodeipandproviderstab-info" class="badge info as-toggle">1 info</label>
+        <label for="c-32-nodes-nodeipandproviderstab-stories" class="badge ok as-toggle">5 stories</label>
         
         
       </div>
@@ -7402,11 +7037,11 @@ showInstallNotice?: boolean = false</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-34-nodes-nodeipandproviderstab-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-34-nodes-nodeipandproviderstab-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-32-nodes-nodeipandproviderstab-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-32-nodes-nodeipandproviderstab-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-34-nodes-nodeipandproviderstab-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-32-nodes-nodeipandproviderstab-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -7530,9 +7165,9 @@ import { buildMockNodeDetail } from '@/app/mocks/fixturesNodeDetail';</code></pr
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> NodeOverviewTab</h2>
       <div class="badges">
-        <label for="c-35-nodes-nodeoverviewtab-props" class="badge ok as-toggle">8 prop types</label>
-        <label for="c-35-nodes-nodeoverviewtab-info" class="badge info as-toggle">1 info</label>
-        <label for="c-35-nodes-nodeoverviewtab-stories" class="badge ok as-toggle">10 stories · 2 incomplete</label>
+        <label for="c-33-nodes-nodeoverviewtab-props" class="badge ok as-toggle">8 prop types</label>
+        <label for="c-33-nodes-nodeoverviewtab-info" class="badge info as-toggle">1 info</label>
+        <label for="c-33-nodes-nodeoverviewtab-stories" class="badge ok as-toggle">10 stories · 2 incomplete</label>
         
         
       </div>
@@ -7545,11 +7180,11 @@ import { buildMockNodeDetail } from '@/app/mocks/fixturesNodeDetail';</code></pr
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-35-nodes-nodeoverviewtab-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-35-nodes-nodeoverviewtab-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-33-nodes-nodeoverviewtab-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-33-nodes-nodeoverviewtab-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-35-nodes-nodeoverviewtab-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-33-nodes-nodeoverviewtab-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -7847,9 +7482,9 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> NodesTable</h2>
       <div class="badges">
-        <label for="c-36-nodes-nodestable-props" class="badge ok as-toggle">22 prop types</label>
-        <label for="c-36-nodes-nodestable-info" class="badge info as-toggle">1 info</label>
-        <label for="c-36-nodes-nodestable-stories" class="badge ok as-toggle">11 stories · 11 incomplete</label>
+        <label for="c-34-nodes-nodestable-props" class="badge ok as-toggle">22 prop types</label>
+        <label for="c-34-nodes-nodestable-info" class="badge info as-toggle">1 info</label>
+        <label for="c-34-nodes-nodestable-stories" class="badge ok as-toggle">11 stories · 11 incomplete</label>
         
         
       </div>
@@ -7862,11 +7497,11 @@ import { fn } from 'storybook/test';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-36-nodes-nodestable-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-36-nodes-nodestable-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-34-nodes-nodestable-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-34-nodes-nodestable-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-36-nodes-nodestable-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-34-nodes-nodestable-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -8451,9 +8086,9 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> NodeTransportBadges</h2>
       <div class="badges">
-        <label for="c-37-nodes-nodetransportbadges-props" class="badge ok as-toggle">2 prop types</label>
-        <label for="c-37-nodes-nodetransportbadges-info" class="badge info as-toggle">1 info</label>
-        <label for="c-37-nodes-nodetransportbadges-stories" class="badge ok as-toggle">8 stories · 2 incomplete</label>
+        <label for="c-35-nodes-nodetransportbadges-props" class="badge ok as-toggle">2 prop types</label>
+        <label for="c-35-nodes-nodetransportbadges-info" class="badge info as-toggle">1 info</label>
+        <label for="c-35-nodes-nodetransportbadges-stories" class="badge ok as-toggle">8 stories · 2 incomplete</label>
         
         
       </div>
@@ -8466,11 +8101,11 @@ import { fn } from 'storybook/test';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-37-nodes-nodetransportbadges-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-37-nodes-nodetransportbadges-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-35-nodes-nodetransportbadges-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-35-nodes-nodetransportbadges-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-37-nodes-nodetransportbadges-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-35-nodes-nodetransportbadges-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -8656,9 +8291,9 @@ import { MOCK_NODES } from '@/app/mocks/fixtures';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> OnlineIpsList</h2>
       <div class="badges">
-        <label for="c-38-subscriptions-onlineipslist-props" class="badge ok as-toggle">4 prop types</label>
-        <label for="c-38-subscriptions-onlineipslist-info" class="badge info as-toggle">1 info</label>
-        <label for="c-38-subscriptions-onlineipslist-stories" class="badge ok as-toggle">7 stories</label>
+        <label for="c-36-subscriptions-onlineipslist-props" class="badge ok as-toggle">4 prop types</label>
+        <label for="c-36-subscriptions-onlineipslist-info" class="badge info as-toggle">1 info</label>
+        <label for="c-36-subscriptions-onlineipslist-stories" class="badge ok as-toggle">7 stories</label>
         
         
       </div>
@@ -8671,11 +8306,11 @@ import { MOCK_NODES } from '@/app/mocks/fixtures';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-38-subscriptions-onlineipslist-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-38-subscriptions-onlineipslist-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-36-subscriptions-onlineipslist-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-36-subscriptions-onlineipslist-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-38-subscriptions-onlineipslist-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-36-subscriptions-onlineipslist-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -8829,9 +8464,9 @@ offlineLabel?: string</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> OverviewKpiGrid</h2>
       <div class="badges">
-        <label for="c-39-overview-overviewkpigrid-props" class="badge ok as-toggle">4 prop types</label>
-        <label for="c-39-overview-overviewkpigrid-info" class="badge info as-toggle">1 info</label>
-        <label for="c-39-overview-overviewkpigrid-stories" class="badge ok as-toggle">5 stories</label>
+        <label for="c-37-overview-overviewkpigrid-props" class="badge ok as-toggle">4 prop types</label>
+        <label for="c-37-overview-overviewkpigrid-info" class="badge info as-toggle">1 info</label>
+        <label for="c-37-overview-overviewkpigrid-stories" class="badge ok as-toggle">5 stories</label>
         
         
       </div>
@@ -8844,11 +8479,11 @@ offlineLabel?: string</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-39-overview-overviewkpigrid-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-39-overview-overviewkpigrid-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-37-overview-overviewkpigrid-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-37-overview-overviewkpigrid-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-39-overview-overviewkpigrid-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-37-overview-overviewkpigrid-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -9176,9 +8811,9 @@ traffic: OverviewTrafficSummary</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> OverviewPage</h2>
       <div class="badges">
-        <label for="c-40-pages-overviewpage-props" class="badge ok as-toggle">1 prop type</label>
-        <label for="c-40-pages-overviewpage-info" class="badge info as-toggle">1 info</label>
-        <label for="c-40-pages-overviewpage-stories" class="badge ok as-toggle">4 stories</label>
+        <label for="c-38-pages-overviewpage-props" class="badge ok as-toggle">1 prop type</label>
+        <label for="c-38-pages-overviewpage-info" class="badge info as-toggle">1 info</label>
+        <label for="c-38-pages-overviewpage-stories" class="badge ok as-toggle">4 stories</label>
         
         
       </div>
@@ -9191,11 +8826,11 @@ traffic: OverviewTrafficSummary</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-40-pages-overviewpage-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-40-pages-overviewpage-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-38-pages-overviewpage-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-38-pages-overviewpage-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-40-pages-overviewpage-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-38-pages-overviewpage-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -9293,9 +8928,9 @@ import { SSEProvider } from '@/modules/live';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> OverviewTelemetryCard</h2>
       <div class="badges">
-        <label for="c-41-overview-overviewtelemetrycard-props" class="badge ok as-toggle">14 prop types</label>
-        <label for="c-41-overview-overviewtelemetrycard-info" class="badge info as-toggle">1 info</label>
-        <label for="c-41-overview-overviewtelemetrycard-stories" class="badge ok as-toggle">11 stories · 6 incomplete</label>
+        <label for="c-39-overview-overviewtelemetrycard-props" class="badge ok as-toggle">14 prop types</label>
+        <label for="c-39-overview-overviewtelemetrycard-info" class="badge info as-toggle">1 info</label>
+        <label for="c-39-overview-overviewtelemetrycard-stories" class="badge ok as-toggle">11 stories · 6 incomplete</label>
         
         
       </div>
@@ -9308,11 +8943,11 @@ import { SSEProvider } from '@/modules/live';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-41-overview-overviewtelemetrycard-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-41-overview-overviewtelemetrycard-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-39-overview-overviewtelemetrycard-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-39-overview-overviewtelemetrycard-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-41-overview-overviewtelemetrycard-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-39-overview-overviewtelemetrycard-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -9769,9 +9404,9 @@ import { buildMockTimeseries } from '@/app/mocks/fixturesOps';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> Pill</h2>
       <div class="badges">
-        <label for="c-42-ui-pill-props" class="badge ok as-toggle">4 prop types</label>
+        <label for="c-40-ui-pill-props" class="badge ok as-toggle">4 prop types</label>
         
-        <label for="c-42-ui-pill-stories" class="badge ok as-toggle">2 stories</label>
+        <label for="c-40-ui-pill-stories" class="badge ok as-toggle">2 stories</label>
         
         
       </div>
@@ -9785,10 +9420,10 @@ import { buildMockTimeseries } from '@/app/mocks/fixturesOps';</code></pre>
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
   
-  <input id="c-42-ui-pill-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-40-ui-pill-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-42-ui-pill-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-40-ui-pill-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -9922,9 +9557,9 @@ import { Pill, PillLabel } from './Pill';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> ProviderMetaFieldsEditor</h2>
       <div class="badges">
-        <label for="c-43-nodes-providermetafieldseditor-props" class="badge ok as-toggle">6 prop types</label>
-        <label for="c-43-nodes-providermetafieldseditor-info" class="badge info as-toggle">1 info</label>
-        <label for="c-43-nodes-providermetafieldseditor-stories" class="badge ok as-toggle">4 stories · 1 incomplete</label>
+        <label for="c-41-nodes-providermetafieldseditor-props" class="badge ok as-toggle">6 prop types</label>
+        <label for="c-41-nodes-providermetafieldseditor-info" class="badge info as-toggle">1 info</label>
+        <label for="c-41-nodes-providermetafieldseditor-stories" class="badge ok as-toggle">4 stories · 1 incomplete</label>
         
         
       </div>
@@ -9937,11 +9572,11 @@ import { Pill, PillLabel } from './Pill';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-43-nodes-providermetafieldseditor-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-43-nodes-providermetafieldseditor-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-41-nodes-providermetafieldseditor-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-41-nodes-providermetafieldseditor-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-43-nodes-providermetafieldseditor-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-41-nodes-providermetafieldseditor-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -10095,9 +9730,9 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> ProviderServerPicker</h2>
       <div class="badges">
-        <label for="c-44-nodes-providerserverpicker-props" class="badge ok as-toggle">14 prop types</label>
-        <label for="c-44-nodes-providerserverpicker-info" class="badge info as-toggle">1 info</label>
-        <label for="c-44-nodes-providerserverpicker-stories" class="badge ok as-toggle">8 stories</label>
+        <label for="c-42-nodes-providerserverpicker-props" class="badge ok as-toggle">14 prop types</label>
+        <label for="c-42-nodes-providerserverpicker-info" class="badge info as-toggle">1 info</label>
+        <label for="c-42-nodes-providerserverpicker-stories" class="badge ok as-toggle">8 stories</label>
         
         
       </div>
@@ -10110,11 +9745,11 @@ import { fn } from 'storybook/test';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-44-nodes-providerserverpicker-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-44-nodes-providerserverpicker-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-42-nodes-providerserverpicker-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-42-nodes-providerserverpicker-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-44-nodes-providerserverpicker-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-42-nodes-providerserverpicker-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -10407,9 +10042,9 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> ProvidersTable</h2>
       <div class="badges">
-        <label for="c-45-providers-providerstable-props" class="badge ok as-toggle">17 prop types</label>
-        <label for="c-45-providers-providerstable-info" class="badge info as-toggle">1 info</label>
-        <label for="c-45-providers-providerstable-stories" class="badge ok as-toggle">5 stories · 1 incomplete</label>
+        <label for="c-43-providers-providerstable-props" class="badge ok as-toggle">17 prop types</label>
+        <label for="c-43-providers-providerstable-info" class="badge info as-toggle">1 info</label>
+        <label for="c-43-providers-providerstable-stories" class="badge ok as-toggle">5 stories · 1 incomplete</label>
         
         
       </div>
@@ -10422,11 +10057,11 @@ import { fn } from 'storybook/test';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-45-providers-providerstable-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-45-providers-providerstable-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-43-providers-providerstable-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-43-providers-providerstable-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-45-providers-providerstable-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-43-providers-providerstable-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -10820,9 +10455,9 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> ReverseTunnelJoinSection</h2>
       <div class="badges">
-        <label for="c-46-modules-nodes-reversetunneljoinsection-props" class="badge ok as-toggle">16 prop types</label>
-        <label for="c-46-modules-nodes-reversetunneljoinsection-info" class="badge info as-toggle">1 info</label>
-        <label for="c-46-modules-nodes-reversetunneljoinsection-stories" class="badge ok as-toggle">5 stories · 2 incomplete</label>
+        <label for="c-44-modules-nodes-reversetunneljoinsection-props" class="badge ok as-toggle">16 prop types</label>
+        <label for="c-44-modules-nodes-reversetunneljoinsection-info" class="badge info as-toggle">1 info</label>
+        <label for="c-44-modules-nodes-reversetunneljoinsection-stories" class="badge ok as-toggle">5 stories · 2 incomplete</label>
         
         
       </div>
@@ -10835,11 +10470,11 @@ import { fn } from 'storybook/test';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-46-modules-nodes-reversetunneljoinsection-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-46-modules-nodes-reversetunneljoinsection-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-44-modules-nodes-reversetunneljoinsection-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-44-modules-nodes-reversetunneljoinsection-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-46-modules-nodes-reversetunneljoinsection-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-44-modules-nodes-reversetunneljoinsection-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -11091,9 +10726,9 @@ tunnelEnabled: boolean</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> RingGauge</h2>
       <div class="badges">
-        <label for="c-47-ui-ringgauge-props" class="badge ok as-toggle">7 prop types</label>
-        <label for="c-47-ui-ringgauge-info" class="badge info as-toggle">1 info</label>
-        <label for="c-47-ui-ringgauge-stories" class="badge ok as-toggle">3 stories</label>
+        <label for="c-45-ui-ringgauge-props" class="badge ok as-toggle">9 prop types</label>
+        <label for="c-45-ui-ringgauge-info" class="badge info as-toggle">1 info</label>
+        <label for="c-45-ui-ringgauge-stories" class="badge ok as-toggle">3 stories</label>
         
         
       </div>
@@ -11106,11 +10741,11 @@ tunnelEnabled: boolean</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-47-ui-ringgauge-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-47-ui-ringgauge-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-45-ui-ringgauge-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-45-ui-ringgauge-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-47-ui-ringgauge-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-45-ui-ringgauge-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -11127,7 +10762,7 @@ tunnelEnabled: boolean</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">7 prop types</span>
+              <span class="badge ok">9 prop types</span>
             </div>
             <pre><code>Component: src/common/ui/index.ts::RingGauge</code></pre>
             <pre><code>Props:</code></pre>
@@ -11136,6 +10771,10 @@ tunnelEnabled: boolean</code></pre>
 centerValue: string | number
 
 className?: string
+
+compact?: boolean = false
+
+interactive?: boolean = true
 
 onSliceClick?: (slice: RingGaugeSlice) =&gt; void
 
@@ -11238,9 +10877,9 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> RotationStepper</h2>
       <div class="badges">
-        <label for="c-48-ip-rotationstepper-props" class="badge ok as-toggle">3 prop types</label>
-        <label for="c-48-ip-rotationstepper-info" class="badge info as-toggle">1 info</label>
-        <label for="c-48-ip-rotationstepper-stories" class="badge ok as-toggle">4 stories</label>
+        <label for="c-46-ip-rotationstepper-props" class="badge ok as-toggle">3 prop types</label>
+        <label for="c-46-ip-rotationstepper-info" class="badge info as-toggle">1 info</label>
+        <label for="c-46-ip-rotationstepper-stories" class="badge ok as-toggle">4 stories</label>
         
         
       </div>
@@ -11253,11 +10892,11 @@ import { fn } from 'storybook/test';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-48-ip-rotationstepper-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-48-ip-rotationstepper-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-46-ip-rotationstepper-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-46-ip-rotationstepper-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-48-ip-rotationstepper-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-46-ip-rotationstepper-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -11443,9 +11082,9 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> SegmentedControl</h2>
       <div class="badges">
-        <label for="c-49-ui-segmentedcontrol-props" class="badge ok as-toggle">7 prop types</label>
-        <label for="c-49-ui-segmentedcontrol-info" class="badge info as-toggle">1 info</label>
-        <label for="c-49-ui-segmentedcontrol-stories" class="badge ok as-toggle">2 stories</label>
+        <label for="c-47-ui-segmentedcontrol-props" class="badge ok as-toggle">7 prop types</label>
+        <label for="c-47-ui-segmentedcontrol-info" class="badge info as-toggle">1 info</label>
+        <label for="c-47-ui-segmentedcontrol-stories" class="badge ok as-toggle">2 stories</label>
         
         
       </div>
@@ -11458,11 +11097,11 @@ import { fn } from 'storybook/test';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-49-ui-segmentedcontrol-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-49-ui-segmentedcontrol-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-47-ui-segmentedcontrol-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-47-ui-segmentedcontrol-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-49-ui-segmentedcontrol-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-47-ui-segmentedcontrol-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -11574,9 +11213,9 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> SegmentedQuotaBar</h2>
       <div class="badges">
-        <label for="c-50-ui-segmentedquotabar-props" class="badge ok as-toggle">7 prop types</label>
-        <label for="c-50-ui-segmentedquotabar-info" class="badge info as-toggle">1 info</label>
-        <label for="c-50-ui-segmentedquotabar-stories" class="badge ok as-toggle">2 stories · 2 incomplete</label>
+        <label for="c-48-ui-segmentedquotabar-props" class="badge ok as-toggle">9 prop types</label>
+        <label for="c-48-ui-segmentedquotabar-info" class="badge info as-toggle">1 info</label>
+        <label for="c-48-ui-segmentedquotabar-stories" class="badge ok as-toggle">2 stories · 2 incomplete</label>
         
         
       </div>
@@ -11589,11 +11228,11 @@ import { fn } from 'storybook/test';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-50-ui-segmentedquotabar-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-50-ui-segmentedquotabar-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-48-ui-segmentedquotabar-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-48-ui-segmentedquotabar-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-50-ui-segmentedquotabar-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-48-ui-segmentedquotabar-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -11610,11 +11249,13 @@ import { fn } from 'storybook/test';</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">7 prop types</span>
+              <span class="badge ok">9 prop types</span>
             </div>
             <pre><code>Component: src/common/ui/index.ts::SegmentedQuotaBar</code></pre>
             <pre><code>Props:</code></pre>
-            <pre><code>className?: string
+            <pre><code>ariaLabel?: string = &#39;Subscription traffic quota&#39;
+
+className?: string
 
 limitBytes: number
 
@@ -11626,7 +11267,9 @@ status?: string
 
 unlimitedLabel?: string = &#39;Unlimited&#39;
 
-usedBytes: number</code></pre>
+usedBytes: number
+
+usedLabel?: string = &#39;used&#39;</code></pre>
           </div>
         </div>
     
@@ -11695,9 +11338,9 @@ usedBytes: number</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> Select</h2>
       <div class="badges">
-        <label for="c-51-ui-select-props" class="badge ok as-toggle">23 prop types</label>
-        <label for="c-51-ui-select-info" class="badge info as-toggle">1 info</label>
-        <label for="c-51-ui-select-stories" class="badge ok as-toggle">2 stories</label>
+        <label for="c-49-ui-select-props" class="badge ok as-toggle">23 prop types</label>
+        <label for="c-49-ui-select-info" class="badge info as-toggle">1 info</label>
+        <label for="c-49-ui-select-stories" class="badge ok as-toggle">2 stories</label>
         
         
       </div>
@@ -11710,11 +11353,11 @@ usedBytes: number</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-51-ui-select-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-51-ui-select-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-49-ui-select-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-49-ui-select-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-51-ui-select-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-49-ui-select-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -11864,9 +11507,9 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> StatusBadge</h2>
       <div class="badges">
-        <label for="c-52-ui-statusbadge-props" class="badge ok as-toggle">6 prop types</label>
-        <label for="c-52-ui-statusbadge-info" class="badge info as-toggle">1 info</label>
-        <label for="c-52-ui-statusbadge-stories" class="badge ok as-toggle">4 stories</label>
+        <label for="c-50-ui-statusbadge-props" class="badge ok as-toggle">6 prop types</label>
+        <label for="c-50-ui-statusbadge-info" class="badge info as-toggle">1 info</label>
+        <label for="c-50-ui-statusbadge-stories" class="badge ok as-toggle">4 stories</label>
         
         
       </div>
@@ -11879,11 +11522,11 @@ import { fn } from 'storybook/test';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-52-ui-statusbadge-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-52-ui-statusbadge-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-50-ui-statusbadge-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-50-ui-statusbadge-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-52-ui-statusbadge-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-50-ui-statusbadge-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -12019,9 +11662,9 @@ variant?: &quot;up&quot; | &quot;degraded&quot; | &quot;unreachable&quot; | &quo
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> SubscriptionChainsBadge</h2>
       <div class="badges">
-        <label for="c-53-subscriptions-subscriptionchainsbadge-props" class="badge ok as-toggle">3 prop types</label>
-        <label for="c-53-subscriptions-subscriptionchainsbadge-info" class="badge info as-toggle">1 info</label>
-        <label for="c-53-subscriptions-subscriptionchainsbadge-stories" class="badge ok as-toggle">8 stories · 3 incomplete</label>
+        <label for="c-51-subscriptions-subscriptionchainsbadge-props" class="badge ok as-toggle">3 prop types</label>
+        <label for="c-51-subscriptions-subscriptionchainsbadge-info" class="badge info as-toggle">1 info</label>
+        <label for="c-51-subscriptions-subscriptionchainsbadge-stories" class="badge ok as-toggle">8 stories · 3 incomplete</label>
         
         
       </div>
@@ -12034,11 +11677,11 @@ variant?: &quot;up&quot; | &quot;degraded&quot; | &quot;unreachable&quot; | &quo
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-53-subscriptions-subscriptionchainsbadge-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-53-subscriptions-subscriptionchainsbadge-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-51-subscriptions-subscriptionchainsbadge-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-51-subscriptions-subscriptionchainsbadge-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-53-subscriptions-subscriptionchainsbadge-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-51-subscriptions-subscriptionchainsbadge-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -12261,9 +11904,9 @@ import { MOCK_SUBSCRIPTIONS } from '@/app/mocks/fixtures';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> SubscriptionDeliveryHero</h2>
       <div class="badges">
-        <label for="c-54-subscriptions-subscriptiondeliveryhero-props" class="badge ok as-toggle">15 prop types</label>
-        <label for="c-54-subscriptions-subscriptiondeliveryhero-info" class="badge info as-toggle">1 info</label>
-        <label for="c-54-subscriptions-subscriptiondeliveryhero-stories" class="badge ok as-toggle">5 stories · 5 incomplete</label>
+        <label for="c-52-subscriptions-subscriptiondeliveryhero-props" class="badge ok as-toggle">15 prop types</label>
+        <label for="c-52-subscriptions-subscriptiondeliveryhero-info" class="badge info as-toggle">1 info</label>
+        <label for="c-52-subscriptions-subscriptiondeliveryhero-stories" class="badge ok as-toggle">5 stories · 5 incomplete</label>
         
         
       </div>
@@ -12276,11 +11919,11 @@ import { MOCK_SUBSCRIPTIONS } from '@/app/mocks/fixtures';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-54-subscriptions-subscriptiondeliveryhero-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-54-subscriptions-subscriptiondeliveryhero-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-52-subscriptions-subscriptiondeliveryhero-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-52-subscriptions-subscriptiondeliveryhero-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-54-subscriptions-subscriptiondeliveryhero-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-52-subscriptions-subscriptiondeliveryhero-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -12421,9 +12064,9 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> SubscriptionFormDrawer</h2>
       <div class="badges">
-        <label for="c-55-subscriptions-subscriptionformdrawer-props" class="badge ok as-toggle">10 prop types</label>
-        <label for="c-55-subscriptions-subscriptionformdrawer-info" class="badge info as-toggle">1 info</label>
-        <label for="c-55-subscriptions-subscriptionformdrawer-stories" class="badge ok as-toggle">3 stories · 3 incomplete</label>
+        <label for="c-53-subscriptions-subscriptionformdrawer-props" class="badge ok as-toggle">10 prop types</label>
+        <label for="c-53-subscriptions-subscriptionformdrawer-info" class="badge info as-toggle">1 info</label>
+        <label for="c-53-subscriptions-subscriptionformdrawer-stories" class="badge ok as-toggle">3 stories · 3 incomplete</label>
         
         
       </div>
@@ -12436,11 +12079,11 @@ import { fn } from 'storybook/test';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-55-subscriptions-subscriptionformdrawer-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-55-subscriptions-subscriptionformdrawer-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-53-subscriptions-subscriptionformdrawer-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-53-subscriptions-subscriptionformdrawer-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-55-subscriptions-subscriptionformdrawer-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-53-subscriptions-subscriptionformdrawer-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -12647,9 +12290,9 @@ import { MOCK_USERS, MOCK_CHAINS, MOCK_NODES, MOCK_SUBSCRIPTIONS } from '@/app/m
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> Tabs</h2>
       <div class="badges">
-        <label for="c-56-ui-tabs-props" class="badge ok as-toggle">9 prop types</label>
-        <label for="c-56-ui-tabs-info" class="badge info as-toggle">1 info</label>
-        <label for="c-56-ui-tabs-stories" class="badge ok as-toggle">3 stories</label>
+        <label for="c-54-ui-tabs-props" class="badge ok as-toggle">9 prop types</label>
+        <label for="c-54-ui-tabs-info" class="badge info as-toggle">1 info</label>
+        <label for="c-54-ui-tabs-stories" class="badge ok as-toggle">3 stories</label>
         
         
       </div>
@@ -12662,11 +12305,11 @@ import { MOCK_USERS, MOCK_CHAINS, MOCK_NODES, MOCK_SUBSCRIPTIONS } from '@/app/m
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-56-ui-tabs-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-56-ui-tabs-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-54-ui-tabs-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-54-ui-tabs-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-56-ui-tabs-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-54-ui-tabs-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -12840,9 +12483,9 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> TelemetryChart</h2>
       <div class="badges">
-        <label for="c-57-ui-telemetrychart-props" class="badge ok as-toggle">35 prop types</label>
-        <label for="c-57-ui-telemetrychart-info" class="badge info as-toggle">1 info</label>
-        <label for="c-57-ui-telemetrychart-stories" class="badge ok as-toggle">12 stories · 12 incomplete</label>
+        <label for="c-55-ui-telemetrychart-props" class="badge ok as-toggle">35 prop types</label>
+        <label for="c-55-ui-telemetrychart-info" class="badge info as-toggle">1 info</label>
+        <label for="c-55-ui-telemetrychart-stories" class="badge ok as-toggle">12 stories · 12 incomplete</label>
         
         
       </div>
@@ -12855,11 +12498,11 @@ import { fn } from 'storybook/test';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-57-ui-telemetrychart-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-57-ui-telemetrychart-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-55-ui-telemetrychart-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-55-ui-telemetrychart-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-57-ui-telemetrychart-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-55-ui-telemetrychart-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -13311,9 +12954,9 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> TransitPatchbay</h2>
       <div class="badges">
-        <label for="c-58-chains-transitpatchbay-props" class="badge ok as-toggle">16 prop types</label>
-        <label for="c-58-chains-transitpatchbay-info" class="badge info as-toggle">1 info</label>
-        <label for="c-58-chains-transitpatchbay-stories" class="badge ok as-toggle">6 stories · 6 incomplete</label>
+        <label for="c-56-chains-transitpatchbay-props" class="badge ok as-toggle">16 prop types</label>
+        <label for="c-56-chains-transitpatchbay-info" class="badge info as-toggle">1 info</label>
+        <label for="c-56-chains-transitpatchbay-stories" class="badge ok as-toggle">6 stories · 6 incomplete</label>
         
         
       </div>
@@ -13326,11 +12969,11 @@ import { fn } from 'storybook/test';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-58-chains-transitpatchbay-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-58-chains-transitpatchbay-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-56-chains-transitpatchbay-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-56-chains-transitpatchbay-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-58-chains-transitpatchbay-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-56-chains-transitpatchbay-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -13633,9 +13276,9 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-err"></span> UserDetailRouteHarness</h2>
       <div class="badges">
-        <label for="c-59-pages-userdetailpage-err" class="badge err as-toggle">API error</label>
-        <label for="c-59-pages-userdetailpage-info" class="badge info as-toggle">1 info</label>
-        <label for="c-59-pages-userdetailpage-stories" class="badge ok as-toggle">8 stories</label>
+        <label for="c-57-pages-userdetailpage-err" class="badge err as-toggle">API error</label>
+        <label for="c-57-pages-userdetailpage-info" class="badge info as-toggle">1 info</label>
+        <label for="c-57-pages-userdetailpage-stories" class="badge ok as-toggle">8 stories</label>
         
         
       </div>
@@ -13647,9 +13290,9 @@ import { fn } from 'storybook/test';</code></pre>
   </div>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
-  <input id="c-59-pages-userdetailpage-err" class="tg tg-err" type="checkbox" hidden />
-  <input id="c-59-pages-userdetailpage-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-59-pages-userdetailpage-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-57-pages-userdetailpage-err" class="tg tg-err" type="checkbox" hidden />
+  <input id="c-57-pages-userdetailpage-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-57-pages-userdetailpage-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
   
@@ -13942,9 +13585,9 @@ export const RussianLocale = meta.story({
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> UserExpandedSubscriptions</h2>
       <div class="badges">
-        <label for="c-60-users-userexpandedsubscriptions-props" class="badge ok as-toggle">8 prop types</label>
-        <label for="c-60-users-userexpandedsubscriptions-info" class="badge info as-toggle">1 info</label>
-        <label for="c-60-users-userexpandedsubscriptions-stories" class="badge ok as-toggle">8 stories · 6 incomplete</label>
+        <label for="c-58-users-userexpandedsubscriptions-props" class="badge ok as-toggle">8 prop types</label>
+        <label for="c-58-users-userexpandedsubscriptions-info" class="badge info as-toggle">1 info</label>
+        <label for="c-58-users-userexpandedsubscriptions-stories" class="badge ok as-toggle">8 stories · 6 incomplete</label>
         
         
       </div>
@@ -13957,11 +13600,11 @@ export const RussianLocale = meta.story({
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-60-users-userexpandedsubscriptions-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-60-users-userexpandedsubscriptions-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-58-users-userexpandedsubscriptions-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-58-users-userexpandedsubscriptions-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-60-users-userexpandedsubscriptions-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-58-users-userexpandedsubscriptions-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -14304,9 +13947,9 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> UserIpActivityCell</h2>
       <div class="badges">
-        <label for="c-61-users-useripactivitycell-props" class="badge ok as-toggle">2 prop types</label>
-        <label for="c-61-users-useripactivitycell-info" class="badge info as-toggle">1 info</label>
-        <label for="c-61-users-useripactivitycell-stories" class="badge ok as-toggle">7 stories · 1 incomplete</label>
+        <label for="c-59-users-useripactivitycell-props" class="badge ok as-toggle">2 prop types</label>
+        <label for="c-59-users-useripactivitycell-info" class="badge info as-toggle">1 info</label>
+        <label for="c-59-users-useripactivitycell-stories" class="badge ok as-toggle">7 stories · 1 incomplete</label>
         
         
       </div>
@@ -14319,11 +13962,11 @@ import { fn } from 'storybook/test';</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-61-users-useripactivitycell-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-61-users-useripactivitycell-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-59-users-useripactivitycell-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-59-users-useripactivitycell-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-61-users-useripactivitycell-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-59-users-useripactivitycell-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -14549,9 +14192,9 @@ entries: readonly UserIpActivityEntry[]</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> UserOverviewCard</h2>
       <div class="badges">
-        <label for="c-62-users-useroverviewcard-props" class="badge ok as-toggle">1 prop type</label>
-        <label for="c-62-users-useroverviewcard-info" class="badge info as-toggle">1 info</label>
-        <label for="c-62-users-useroverviewcard-stories" class="badge ok as-toggle">6 stories · 6 incomplete</label>
+        <label for="c-60-users-useroverviewcard-props" class="badge ok as-toggle">1 prop type</label>
+        <label for="c-60-users-useroverviewcard-info" class="badge info as-toggle">1 info</label>
+        <label for="c-60-users-useroverviewcard-stories" class="badge ok as-toggle">6 stories · 6 incomplete</label>
         
         
       </div>
@@ -14564,11 +14207,11 @@ entries: readonly UserIpActivityEntry[]</code></pre>
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-62-users-useroverviewcard-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-62-users-useroverviewcard-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-60-users-useroverviewcard-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-60-users-useroverviewcard-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-62-users-useroverviewcard-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-60-users-useroverviewcard-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     
@@ -14800,8 +14443,8 @@ import { MOCK_USERS, MOCK_SUBSCRIPTIONS } from '@/app/mocks/fixtures';</code></p
       <h2><span class="status-dot dot-ok"></span> UsersPage</h2>
       <div class="badges">
         <span class="badge">no API description</span>
-        <label for="c-63-pages-userspage-info" class="badge info as-toggle">1 info</label>
-        <label for="c-63-pages-userspage-stories" class="badge ok as-toggle">8 stories</label>
+        <label for="c-61-pages-userspage-info" class="badge info as-toggle">1 info</label>
+        <label for="c-61-pages-userspage-stories" class="badge ok as-toggle">8 stories</label>
         
         
       </div>
@@ -14814,8 +14457,8 @@ import { MOCK_USERS, MOCK_SUBSCRIPTIONS } from '@/app/mocks/fixtures';</code></p
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-63-pages-userspage-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-63-pages-userspage-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-61-pages-userspage-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-61-pages-userspage-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
   
@@ -14944,9 +14587,9 @@ import { MOCK_USERS, MOCK_SUBSCRIPTIONS } from '@/app/mocks/fixtures';</code></p
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> XrayInstallDialog</h2>
       <div class="badges">
-        <label for="c-64-nodes-xrayinstalldialog-props" class="badge ok as-toggle">9 prop types</label>
-        <label for="c-64-nodes-xrayinstalldialog-info" class="badge info as-toggle">1 info</label>
-        <label for="c-64-nodes-xrayinstalldialog-stories" class="badge ok as-toggle">5 stories</label>
+        <label for="c-62-nodes-xrayinstalldialog-props" class="badge ok as-toggle">9 prop types</label>
+        <label for="c-62-nodes-xrayinstalldialog-info" class="badge info as-toggle">1 info</label>
+        <label for="c-62-nodes-xrayinstalldialog-stories" class="badge ok as-toggle">5 stories</label>
         
         
       </div>
@@ -14959,11 +14602,11 @@ import { MOCK_USERS, MOCK_SUBSCRIPTIONS } from '@/app/mocks/fixtures';</code></p
 
   <!-- ⬇️ Hidden toggles must be siblings BEFORE .panels -->
   
-  <input id="c-64-nodes-xrayinstalldialog-info" class="tg tg-info" type="checkbox" hidden />
-  <input id="c-64-nodes-xrayinstalldialog-stories" class="tg tg-stories" type="checkbox" hidden />
+  <input id="c-62-nodes-xrayinstalldialog-info" class="tg tg-info" type="checkbox" hidden />
+  <input id="c-62-nodes-xrayinstalldialog-stories" class="tg tg-stories" type="checkbox" hidden />
   
   
-  <input id="c-64-nodes-xrayinstalldialog-props" class="tg tg-props" type="checkbox" hidden />
+  <input id="c-62-nodes-xrayinstalldialog-props" class="tg tg-props" type="checkbox" hidden />
 
   <div class="panels">
     

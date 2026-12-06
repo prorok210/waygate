@@ -453,26 +453,6 @@
         "$ref": "../services/core/story-docs/nodes-xrayinstalldialog.json#/components/nodes-xrayinstalldialog"
       }
     },
-    "overview-fleethealthcard": {
-      "id": "overview-fleethealthcard",
-      "name": "FleetHealthCard",
-      "docgen": {
-        "$ref": "../services/core/docgen/overview-fleethealthcard.json#/components/overview-fleethealthcard"
-      },
-      "stories": {
-        "$ref": "../services/core/story-docs/overview-fleethealthcard.json#/components/overview-fleethealthcard"
-      }
-    },
-    "overview-iphealthcard": {
-      "id": "overview-iphealthcard",
-      "name": "IPHealthCard",
-      "docgen": {
-        "$ref": "../services/core/docgen/overview-iphealthcard.json#/components/overview-iphealthcard"
-      },
-      "stories": {
-        "$ref": "../services/core/story-docs/overview-iphealthcard.json#/components/overview-iphealthcard"
-      }
-    },
     "overview-livefleetlist": {
       "id": "overview-livefleetlist",
       "name": "LiveFleetList",
