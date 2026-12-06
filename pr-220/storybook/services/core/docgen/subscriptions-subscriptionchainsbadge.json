@@ -1,0 +1,128 @@
+{
+  "components": {
+    "subscriptions-subscriptionchainsbadge": {
+      "id": "subscriptions-subscriptionchainsbadge",
+      "path": "./src/modules/subscriptions/ui/SubscriptionChainsBadge.stories.tsx",
+      "name": "SubscriptionChainsBadge",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "SubscriptionChainsBadge",
+        "exportName": "SubscriptionChainsBadge",
+        "filePath": "src/modules/subscriptions/ui/SubscriptionChainsBadge.tsx",
+        "props": {
+          "chains": {
+            "name": "chains",
+            "required": true,
+            "type": {
+              "name": "readonly { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]",
+              "element": {
+                "name": "{ chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "SubscriptionChainsBadgeProps",
+              "fileName": "src/modules/subscriptions/ui/SubscriptionChainsBadge.tsx"
+            },
+            "declarations": [
+              {
+                "name": "SubscriptionChainsBadgeProps",
+                "fileName": "src/modules/subscriptions/ui/SubscriptionChainsBadge.tsx"
+              }
+            ]
+          },
+          "maxVisible": {
+            "name": "maxVisible",
+            "required": false,
+            "type": {
+              "name": "number"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "2"
+            },
+            "parent": {
+              "name": "SubscriptionChainsBadgeProps",
+              "fileName": "src/modules/subscriptions/ui/SubscriptionChainsBadge.tsx"
+            },
+            "declarations": [
+              {
+                "name": "SubscriptionChainsBadgeProps",
+                "fileName": "src/modules/subscriptions/ui/SubscriptionChainsBadge.tsx"
+              }
+            ]
+          },
+          "className": {
+            "name": "className",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "SubscriptionChainsBadgeProps",
+              "fileName": "src/modules/subscriptions/ui/SubscriptionChainsBadge.tsx"
+            },
+            "declarations": [
+              {
+                "name": "SubscriptionChainsBadgeProps",
+                "fileName": "src/modules/subscriptions/ui/SubscriptionChainsBadge.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "chains": {
+          "name": "chains",
+          "description": "",
+          "type": {
+            "required": true,
+            "raw": "readonly { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "{ chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]"
+            }
+          }
+        },
+        "maxVisible": {
+          "name": "maxVisible",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "number"
+          },
+          "table": {
+            "type": {
+              "summary": "number"
+            },
+            "defaultValue": {
+              "summary": "2"
+            }
+          }
+        },
+        "className": {
+          "name": "className",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}
