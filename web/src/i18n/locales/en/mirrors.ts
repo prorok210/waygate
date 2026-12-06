@@ -30,7 +30,16 @@ export const mirrorsEn = {
   },
   modes: {
     dedicated_port: 'Dedicated Port',
-    reverse_proxy: 'Reverse Proxy (Stage 2)',
+    agent_sni_mux: 'Shared :443 (Agent SNI Mux)',
+    haproxy_sni: 'Shared :443 (HAProxy SNI)',
+    reverse_proxy: 'Reverse Proxy (Legacy)',
+  },
+  modeDescriptions: {
+    dedicated_port: 'Dedicated TLS port served directly by the node agent',
+    agent_sni_mux: 'Multiplexes mirrors and Xray SNI on :443 (requires CAP_NET_BIND_SERVICE)',
+    haproxy_sni: 'Routes mirror SNI via HAProxy on :443 to local loopback',
+    haproxyOnly: 'Available only on HAProxy nodes',
+    notForHaproxy: 'Use HAProxy SNI mode for HAProxy nodes',
   },
   tlsModes: {
     custom_pem: 'Custom PEM / Cloudflare Origin',
@@ -96,6 +105,9 @@ export const mirrorsEn = {
     listenModeLabel: 'Listen Mode',
     listenPortLabel: 'HTTPS Port',
     listenPortHelper: 'Use 2096/8443 for unprivileged agents, or 443 with CAP_NET_BIND_SERVICE.',
+    listenPortShared443Helper: 'Shared :443 modes always listen on standard HTTPS port 443.',
+    xrayExitSniMuxOffNotice:
+      'Xray currently has exit_sni_mux disabled on this node. Enable exit_sni_mux in Node Config before deploying Shared :443.',
     tlsModeLabel: 'TLS Mode',
     acmeProviderLabel: 'ACME Provider',
     acmeProviderOptions: {
@@ -137,6 +149,18 @@ export const mirrorsEn = {
     preflightNodeOffline: 'Tunnel offline',
     preflightPrivOk: 'Privileged ports (:443) supported',
     preflightPrivNo: 'Unprivileged user (use :2096 / :8443 or grant CAP_NET_BIND_SERVICE)',
+    preflightHaproxyNoPrivNeeded: 'HAProxy owns :443; agent binds loopback without CAP_NET_BIND_SERVICE',
+    preflightNodeCore: 'Core: {{core}}',
+    preflightExitSniMuxOn: 'exit_sni_mux: enabled',
+    preflightExitSniMuxOff: 'exit_sni_mux: disabled',
+    preflightExitSniMuxHintTitle: 'Enable exit_sni_mux on Xray node',
+    preflightExitSniMuxHintBody:
+      'Open Node Config for this node and enable exit_sni_mux so Xray moves to loopback with AcceptProxyProtocol and lets waygate-agent own :443.',
+    preflightCapDropInTitle: 'Grant CAP_NET_BIND_SERVICE via systemd drop-in',
+    preflightCapDropInBody:
+      'Save as /etc/systemd/system/waygate-agent.service.d/cap-net-bind.conf on the node and run systemctl daemon-reload && systemctl restart waygate-agent:',
+    preflightCopySnippet: 'Copy snippet',
+    preflightSnippetCopied: 'Drop-in snippet copied',
     preflightResolved: 'Resolved IPs: {{ips}}',
     preflightNoDns: 'DNS not resolved yet',
     saveCreate: 'Deploy Mirror',
@@ -149,6 +173,7 @@ export const mirrorsEn = {
       domainInvalid: 'Enter a valid FQDN hostname (not an IP address or URL).',
       portRange: 'Port must be an integer between 1 and 65535.',
       alpnPort443: 'ACME TLS-ALPN-01 requires HTTPS port 443.',
+      sharedModePort443: 'Shared :443 modes require HTTPS port 443.',
       acmeEmailInvalid: 'Enter a valid email address or leave blank.',
       dnsProviderRequired: 'Select a DNS provider for ACME DNS-01 or Auto-DNS.',
       dnsProviderTxtUnsupported:

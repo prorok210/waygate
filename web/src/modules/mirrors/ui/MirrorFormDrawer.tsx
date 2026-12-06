@@ -8,15 +8,15 @@ import {
   Probe,
   Select,
   type SelectOption,
-  StatusBadge,
   TextInput,
   Textarea,
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { providersQueries } from '@/modules/providers';
 import { useMirrorForm } from '../hooks/useMirrorForm';
-import { isACMETLSMode } from '../model/mirrorValidation';
+import { isACMETLSMode, isShared443Mode, nodeHasExitSniMux } from '../model/mirrorValidation';
 import { type DnsProviderChoice, MirrorFormACMESection } from './MirrorFormACMESection';
+import { MirrorFormPreflightPanel } from './MirrorFormPreflightPanel';
 
 export interface MirrorFormDrawerProps {
   open: boolean;
@@ -109,6 +109,11 @@ function MirrorFormDrawerBody({
     },
   });
 
+  const selectedNode = reverseNodes.find((n) => String(n.id) === form.values.node_id);
+  const selectedCoreType = (selectedNode?.core_type ?? '').trim().toLowerCase();
+  const selectedHasExitMux = nodeHasExitSniMux(selectedNode);
+  const shared443 = isShared443Mode(form.values.listen_mode);
+
   const selectedDnsProvider = dnsProviders.find(
     (entry) => String(entry.provider.id) === form.values.dns_provider_id,
   );
@@ -118,13 +123,35 @@ function MirrorFormDrawerBody({
   const nodeOptions: SelectOption[] = reverseNodes.map((n) => ({
     value: String(n.id),
     label: n.name,
-    description: n.tunnel?.connected
-      ? t('mirrors.form.preflightNodeOnline')
-      : t('mirrors.form.preflightNodeOffline'),
+    description: `${(n.core_type ?? 'none').trim() || 'none'} · ${
+      n.tunnel?.connected ? t('mirrors.form.preflightNodeOnline') : t('mirrors.form.preflightNodeOffline')
+    }`,
   }));
 
   const listenModeOptions: SelectOption[] = [
-    { value: 'dedicated_port', label: t('mirrors.modes.dedicated_port') },
+    {
+      value: 'agent_sni_mux',
+      label: t('mirrors.modes.agent_sni_mux'),
+      description:
+        selectedCoreType === 'haproxy'
+          ? t('mirrors.modeDescriptions.notForHaproxy')
+          : t('mirrors.modeDescriptions.agent_sni_mux'),
+      disabled: selectedCoreType === 'haproxy',
+    },
+    {
+      value: 'haproxy_sni',
+      label: t('mirrors.modes.haproxy_sni'),
+      description:
+        selectedCoreType === 'haproxy'
+          ? t('mirrors.modeDescriptions.haproxy_sni')
+          : t('mirrors.modeDescriptions.haproxyOnly'),
+      disabled: selectedCoreType !== 'haproxy',
+    },
+    {
+      value: 'dedicated_port',
+      label: t('mirrors.modes.dedicated_port'),
+      description: t('mirrors.modeDescriptions.dedicated_port'),
+    },
     { value: 'reverse_proxy', label: t('mirrors.modes.reverse_proxy'), disabled: true },
   ];
 
@@ -238,7 +265,9 @@ function MirrorFormDrawerBody({
           <FormField
             id="mirror-listen-port"
             label={t('mirrors.form.listenPortLabel')}
-            helperText={t('mirrors.form.listenPortHelper')}
+            helperText={
+              shared443 ? t('mirrors.form.listenPortShared443Helper') : t('mirrors.form.listenPortHelper')
+            }
             error={form.fieldErrors.listen_port}
             required
           >
@@ -249,11 +278,22 @@ function MirrorFormDrawerBody({
               min={1}
               max={65535}
               value={form.values.listen_port}
+              disabled={shared443}
               onChange={(e) => form.updateField('listen_port', e.target.value)}
               hasError={Boolean(form.fieldErrors.listen_port)}
             />
           </FormField>
         </div>
+
+        {form.values.listen_mode === 'agent_sni_mux' && selectedCoreType === 'xray' && !selectedHasExitMux ? (
+          <InlineAlertBanner severity="warning" message={t('mirrors.form.xrayExitSniMuxOffNotice')} />
+        ) : null}
+
+        {form.preflightError ? <InlineAlertBanner severity="error" message={form.preflightError} /> : null}
+
+        {form.preflightResult ? (
+          <MirrorFormPreflightPanel result={form.preflightResult} listenMode={form.values.listen_mode} />
+        ) : null}
 
         <FormField id="mirror-tls-mode" label={t('mirrors.form.tlsModeLabel')}>
           <Select
@@ -339,52 +379,6 @@ function MirrorFormDrawerBody({
           />
           <span className="type-table">{t('mirrors.form.enabledLabel')}</span>
         </label>
-
-        {form.preflightError ? <InlineAlertBanner severity="error" message={form.preflightError} /> : null}
-
-        {form.preflightResult ? (
-          <div
-            data-testid="mirror-preflight-result"
-            className="flex flex-col gap-2 rounded-md border border-line-hairline bg-input p-3"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="type-label font-semibold text-fg">
-                {form.preflightResult.ok
-                  ? t('mirrors.form.preflightPassed')
-                  : t('mirrors.form.preflightFailed')}
-              </span>
-              <StatusBadge
-                tone={form.preflightResult.node_online ? 'ok' : 'crit'}
-                label={
-                  form.preflightResult.node_online
-                    ? t('mirrors.form.preflightNodeOnline')
-                    : t('mirrors.form.preflightNodeOffline')
-                }
-                size="sm"
-              />
-            </div>
-            <span className="type-meta text-fg-secondary">
-              {form.preflightResult.can_bind_privileged_port
-                ? t('mirrors.form.preflightPrivOk')
-                : t('mirrors.form.preflightPrivNo')}
-            </span>
-            <span className="type-mono-sm text-fg-muted">
-              {form.preflightResult.resolved_ips.length > 0
-                ? t('mirrors.form.preflightResolved', { ips: form.preflightResult.resolved_ips.join(', ') })
-                : t('mirrors.form.preflightNoDns')}
-            </span>
-            {form.preflightResult.errors.map((errMsg, idx) => (
-              <span key={`err-${idx}`} className="type-meta text-crit">
-                {errMsg}
-              </span>
-            ))}
-            {form.preflightResult.warnings.map((warnMsg, idx) => (
-              <span key={`warn-${idx}`} className="type-meta text-warn">
-                {warnMsg}
-              </span>
-            ))}
-          </div>
-        ) : null}
       </form>
     </Drawer>
   );

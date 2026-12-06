@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/xray"
 )
 
@@ -315,7 +316,8 @@ func (d *HAProxyDriver) Render(ctx RenderContext) (RenderedConfig, error) {
 	}
 
 	edges := graph.HAProxyEdgesByNodeID[nc.Node.ID]
-	cfgText, err := renderHAProxyConfigText(nc, haCfg, tmpl, edges)
+	mirrorCfg := normalizeHAProxyMirrorConfig(ctx.HAProxyMirrorsByNodeID[nc.Node.ID])
+	cfgText, err := renderHAProxyConfigText(nc, haCfg, tmpl, edges, mirrorCfg)
 	if err != nil {
 		return RenderedConfig{}, err
 	}
@@ -374,6 +376,7 @@ func renderHAProxyConfigText(
 	haCfg HAProxyCoreConfig,
 	tmpl HAProxyTemplateOverrides,
 	edges []HAProxyEdge,
+	mirrorCfg HAProxyMirrorConfig,
 ) (string, error) {
 	if err := validateHAProxyToken("node name", nc.Node.Name); err != nil {
 		return "", err
@@ -382,13 +385,23 @@ func renderHAProxyConfigText(
 	writeHAProxyGlobal(&b, haCfg, tmpl)
 	writeHAProxyDefaults(&b, haCfg, tmpl)
 
-	if len(edges) == 0 {
+	if len(edges) == 0 && len(mirrorCfg.Domains) == 0 {
 		return b.String(), nil
 	}
 
 	edgesByPort, ports := groupHAProxyEdgesByPort(edges)
+	if len(mirrorCfg.Domains) > 0 {
+		if _, has443 := edgesByPort[defaultHAProxyListenPort]; !has443 {
+			ports = append(ports, defaultHAProxyListenPort)
+			sort.Ints(ports)
+		}
+	}
 	for _, port := range ports {
-		if err := writeHAProxyFrontend(&b, nc.Node.Name, port, haCfg, edgesByPort[port]); err != nil {
+		var portMirrors []string
+		if port == defaultHAProxyListenPort {
+			portMirrors = mirrorCfg.Domains
+		}
+		if err := writeHAProxyFrontend(&b, nc.Node.Name, port, haCfg, edgesByPort[port], portMirrors); err != nil {
 			return "", err
 		}
 	}
@@ -403,7 +416,48 @@ func renderHAProxyConfigText(
 			return "", err
 		}
 	}
+	if len(mirrorCfg.Domains) > 0 {
+		if err := writeHAProxyMirrorBackend(&b, nc.Node.Name, mirrorCfg); err != nil {
+			return "", err
+		}
+	}
 	return b.String(), nil
+}
+
+func normalizeHAProxyMirrorConfig(raw HAProxyMirrorConfig) HAProxyMirrorConfig {
+	if len(raw.Domains) == 0 {
+		return HAProxyMirrorConfig{}
+	}
+	seen := make(map[string]struct{}, len(raw.Domains))
+	domains := make([]string, 0, len(raw.Domains))
+	for _, d := range raw.Domains {
+		norm := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(d), "."))
+		if norm == "" {
+			continue
+		}
+		if _, dup := seen[norm]; dup {
+			continue
+		}
+		seen[norm] = struct{}{}
+		domains = append(domains, norm)
+	}
+	sort.Strings(domains)
+	if len(domains) == 0 {
+		return HAProxyMirrorConfig{}
+	}
+	addr := strings.TrimSpace(raw.BackendAddr)
+	if addr == "" {
+		addr = "127.0.0.1"
+	}
+	port := raw.BackendPort
+	if port <= 0 {
+		port = proto.DefaultHAProxyMirrorLoopbackPort
+	}
+	return HAProxyMirrorConfig{
+		Domains:     domains,
+		BackendAddr: addr,
+		BackendPort: port,
+	}
 }
 
 func writeHAProxyGlobal(b *strings.Builder, cfg HAProxyCoreConfig, tmpl HAProxyTemplateOverrides) {
@@ -459,12 +513,30 @@ func groupHAProxyEdgesByPort(edges []HAProxyEdge) (map[int][]HAProxyEdge, []int)
 	return byPort, ports
 }
 
+func resolveHAProxyFrontendSNI(
+	nodeName string,
+	port int,
+	cfg HAProxyCoreConfig,
+	edgesOnPort []HAProxyEdge,
+	mirrorDomains []string,
+) (bool, error) {
+	sniMode := cfg.EffectiveSNIRoutingMode()
+	if len(mirrorDomains) > 0 && sniMode == SNIRoutingOff {
+		return false, fmt.Errorf("core: haproxy node %q port %d has haproxy_sni mirrors with sni_routing_mode=off", nodeName, port)
+	}
+	if len(edgesOnPort) > 1 && sniMode == SNIRoutingOff {
+		return false, fmt.Errorf("core: haproxy node %q port %d has %d chains with sni_routing_mode=off", nodeName, port, len(edgesOnPort))
+	}
+	return len(mirrorDomains) > 0 || sniMode == SNIRoutingAlways || (sniMode == SNIRoutingAuto && len(edgesOnPort) > 1), nil
+}
+
 func writeHAProxyFrontend(
 	b *strings.Builder,
 	nodeName string,
 	port int,
 	cfg HAProxyCoreConfig,
 	edgesOnPort []HAProxyEdge,
+	mirrorDomains []string,
 ) error {
 	if port < 1 || port > 65535 {
 		return fmt.Errorf("core: haproxy node %q has invalid entry_port %d", nodeName, port)
@@ -473,10 +545,9 @@ func writeHAProxyFrontend(
 	if err != nil {
 		return err
 	}
-	sniMode := cfg.EffectiveSNIRoutingMode()
-	useSNI := sniMode == SNIRoutingAlways || (sniMode == SNIRoutingAuto && len(edgesOnPort) > 1)
-	if len(edgesOnPort) > 1 && sniMode == SNIRoutingOff {
-		return fmt.Errorf("core: haproxy node %q port %d has %d chains with sni_routing_mode=off", nodeName, port, len(edgesOnPort))
+	useSNI, err := resolveHAProxyFrontendSNI(nodeName, port, cfg, edgesOnPort, mirrorDomains)
+	if err != nil {
+		return err
 	}
 
 	fmt.Fprintf(b, "frontend ft_port_%d\n", port)
@@ -493,10 +564,10 @@ func writeHAProxyFrontend(
 	b.WriteString("    mode tcp\n")
 
 	if useSNI {
-		if err := writeFrontendSNIRouting(b, nodeName, port, edgesOnPort); err != nil {
+		if err := writeFrontendSNIRouting(b, nodeName, port, edgesOnPort, mirrorDomains); err != nil {
 			return err
 		}
-	} else {
+	} else if len(edgesOnPort) > 0 {
 		fmt.Fprintf(b, "    default_backend bk_chain_%d\n", edgesOnPort[0].ChainID)
 	}
 	b.WriteByte('\n')
@@ -504,6 +575,9 @@ func writeHAProxyFrontend(
 }
 
 func checkConsistentUpstreamProxy(nodeName string, port int, edgesOnPort []HAProxyEdge) (bool, error) {
+	if len(edgesOnPort) == 0 {
+		return false, nil
+	}
 	first := edgesOnPort[0].UpstreamSendsProxyV2
 	for _, e := range edgesOnPort[1:] {
 		if e.UpstreamSendsProxyV2 != first {
@@ -513,7 +587,13 @@ func checkConsistentUpstreamProxy(nodeName string, port int, edgesOnPort []HAPro
 	return first, nil
 }
 
-func writeFrontendSNIRouting(b *strings.Builder, nodeName string, port int, edgesOnPort []HAProxyEdge) error {
+func writeFrontendSNIRouting(
+	b *strings.Builder,
+	nodeName string,
+	port int,
+	edgesOnPort []HAProxyEdge,
+	mirrorDomains []string,
+) error {
 	seenSNI := make(map[string]int64, len(edgesOnPort))
 	for _, e := range edgesOnPort {
 		if err := validateHAProxySNI(nodeName, port, e.DownstreamSNI); err != nil {
@@ -525,13 +605,50 @@ func writeFrontendSNIRouting(b *strings.Builder, nodeName string, port int, edge
 		}
 		seenSNI[lowerSNI] = e.ChainID
 	}
+	for _, dom := range mirrorDomains {
+		if err := validateHAProxySNI(nodeName, port, dom); err != nil {
+			return err
+		}
+		if chainID, dup := seenSNI[strings.ToLower(dom)]; dup {
+			return fmt.Errorf("core: haproxy node %q port %d mirror domain %q conflicts with chain %d SNI", nodeName, port, dom, chainID)
+		}
+	}
 
 	b.WriteString("    tcp-request inspect-delay 5s\n")
 	b.WriteString("    tcp-request content accept if { req_ssl_hello_type 1 }\n")
+	if len(mirrorDomains) > 0 {
+		for _, dom := range mirrorDomains {
+			fmt.Fprintf(b, "    acl waygate_sub_mirror_sni req.ssl_sni -i %s\n", dom)
+		}
+		b.WriteString("    use_backend waygate_sub_mirror if waygate_sub_mirror_sni\n")
+	}
 	for _, e := range edgesOnPort {
 		fmt.Fprintf(b, "    use_backend bk_chain_%d if { req.ssl_sni -i %s }\n", e.ChainID, e.DownstreamSNI)
 	}
-	fmt.Fprintf(b, "    default_backend bk_chain_%d\n", edgesOnPort[0].ChainID)
+	if len(edgesOnPort) > 0 {
+		fmt.Fprintf(b, "    default_backend bk_chain_%d\n", edgesOnPort[0].ChainID)
+	}
+	return nil
+}
+
+func writeHAProxyMirrorBackend(b *strings.Builder, nodeName string, mirrorCfg HAProxyMirrorConfig) error {
+	if err := validateHAProxyToken("mirror backend_addr", mirrorCfg.BackendAddr); err != nil {
+		return fmt.Errorf("core: haproxy node %q mirror backend: %w", nodeName, err)
+	}
+	if mirrorCfg.BackendPort < 1 || mirrorCfg.BackendPort > 65535 {
+		return fmt.Errorf("core: haproxy node %q has invalid mirror backend port %d", nodeName, mirrorCfg.BackendPort)
+	}
+	family := xray.TransitFamilyIPv4
+	if addr, err := netip.ParseAddr(mirrorCfg.BackendAddr); err == nil && addr.Is6() {
+		family = xray.TransitFamilyIPv6
+	}
+	target, err := formatHAProxyTarget(mirrorCfg.BackendAddr, mirrorCfg.BackendPort, family)
+	if err != nil {
+		return fmt.Errorf("core: haproxy node %q mirror backend: %w", nodeName, err)
+	}
+	b.WriteString("backend waygate_sub_mirror\n")
+	b.WriteString("    mode tcp\n")
+	fmt.Fprintf(b, "    server srv_waygate_sub_mirror %s send-proxy-v2\n\n", target)
 	return nil
 }
 

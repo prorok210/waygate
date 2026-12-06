@@ -318,7 +318,7 @@ func TestMigration0008UpgradeFromV7PreservesMirrors(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 8, ver)
+	require.Equal(t, 9, ver)
 
 	existing, err := st.GetMirror(ctx, 1)
 	require.NoError(t, err)
@@ -327,7 +327,7 @@ func TestMigration0008UpgradeFromV7PreservesMirrors(t *testing.T) {
 	assert.False(t, existing.AutoDNS)
 	assert.False(t, existing.DNSProxied)
 
-	// New acme_alpn01 CHECK constraint succeeds after v8 upgrade.
+	// New acme_alpn01 CHECK constraint succeeds after upgrade to v9.
 	alpn, err := st.CreateMirror(ctx, &SubscriptionMirror{
 		NodeID:     1,
 		Domain:     "alpn-upgraded.example.com",
@@ -337,4 +337,87 @@ func TestMigration0008UpgradeFromV7PreservesMirrors(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Equal(t, MirrorTLSModeACMEALPN01, alpn.TLSMode)
+
+	// Stage 3 listen modes agent_sni_mux and haproxy_sni pass CHECK constraint.
+	muxMirror, err := st.CreateMirror(ctx, &SubscriptionMirror{
+		NodeID:     1,
+		Domain:     "mux.example.com",
+		ListenMode: MirrorListenModeAgentSNIMux,
+		ListenPort: 443,
+		TLSMode:    MirrorTLSModeACMEALPN01,
+		Enabled:    true,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, MirrorListenModeAgentSNIMux, muxMirror.ListenMode)
+
+	haMirror, err := st.CreateMirror(ctx, &SubscriptionMirror{
+		NodeID:     1,
+		Domain:     "ha.example.com",
+		ListenMode: MirrorListenModeHAProxySNI,
+		ListenPort: 443,
+		TLSMode:    MirrorTLSModeCustomPEM,
+		Enabled:    true,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, MirrorListenModeHAProxySNI, haMirror.ListenMode)
+}
+
+func TestMigration0009UpgradeFromV8PreservesAutoDNSFields(t *testing.T) {
+	ctx := context.Background()
+	dbDir := filepath.Join(t.TempDir(), "db")
+	require.NoError(t, os.MkdirAll(dbDir, 0o700))
+	dbPath := filepath.Join(dbDir, "v8-upgrade.db")
+
+	rawDB, err := sql.Open("sqlite", dbPath)
+	require.NoError(t, err)
+	for v, name := range []string{
+		"migrations/0001_init.sql",
+		"migrations/0002_node_transit_transport.sql",
+		"migrations/0003_node_multicore.sql",
+		"migrations/0004_chain_transit_prefer.sql",
+		"migrations/0005_agent_first_nodes.sql",
+		"migrations/0006_reverse_tunnel_enrollment.sql",
+		"migrations/0007_subscription_mirrors.sql",
+		"migrations/0008_mirrors_acme_autodns.sql",
+	} {
+		migSQL, readErr := fs.ReadFile(migrationsFS, name)
+		require.NoError(t, readErr)
+		_, execErr := rawDB.ExecContext(ctx, string(migSQL))
+		require.NoError(t, execErr)
+		if v == 0 {
+			_, execErr = rawDB.ExecContext(ctx, `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)`)
+			require.NoError(t, execErr)
+		}
+		_, execErr = rawDB.ExecContext(ctx, `INSERT INTO schema_migrations(version, applied_at) VALUES(?, ?)`, v+1, "2026-12-01T00:00:00Z")
+		require.NoError(t, execErr)
+	}
+	_, err = rawDB.ExecContext(ctx, `
+		INSERT INTO nodes(id, name, connection_mode, agent_addr, public_ipv4, core_type, enabled, created_at, updated_at)
+		VALUES(1, 'v8-rev', 'reverse', '10.250.0.10:9223', '198.51.100.10', 'xray', 1, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`)
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, `
+		INSERT INTO providers(id, name, kind, category, config_enc, created_at, updated_at)
+		VALUES(10, 'cf-dns', 'cloudflare', 'dns', '{}', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`)
+	require.NoError(t, err)
+	_, err = rawDB.ExecContext(ctx, `
+		INSERT INTO subscription_mirrors(id, node_id, domain, listen_mode, listen_port, tls_mode, dns_provider_id, auto_dns, dns_proxied, enabled, status, created_at, updated_at)
+		VALUES(1, 1, 'v8-mirror.example.com', 'dedicated_port', 2096, 'acme_alpn01', 10, 1, 1, 1, 'active', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`)
+	require.NoError(t, err)
+	require.NoError(t, rawDB.Close())
+	require.NoError(t, os.Chmod(dbPath, 0o600))
+
+	st, err := Open(dbPath)
+	require.NoError(t, err)
+	defer func() { _ = st.Close() }()
+
+	ver, err := st.SchemaVersion(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 9, ver)
+
+	preserved, err := st.GetMirror(ctx, 1)
+	require.NoError(t, err)
+	require.NotNil(t, preserved.DNSProviderID)
+	assert.Equal(t, int64(10), *preserved.DNSProviderID)
+	assert.True(t, preserved.AutoDNS)
+	assert.True(t, preserved.DNSProxied)
 }

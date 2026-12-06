@@ -2,9 +2,11 @@ import type {
   CreateMirrorRequest,
   MirrorDTO,
   MirrorListenMode,
+  MirrorPreflightHint,
   MirrorPreflightRequest,
   MirrorPreflightResult,
   MirrorTLSMode,
+  NodeDTO,
   UpdateMirrorRequest,
 } from '@/api/types';
 import { isValidMirrorDomain } from '@/modules/mirrors';
@@ -95,12 +97,31 @@ function buildMirrorOrigin(domain: string, port: number): string {
   return port === 443 ? `https://${clean}` : `https://${clean}:${port}`;
 }
 
+function nodeCoreType(node?: NodeDTO): 'none' | 'xray' | 'haproxy' {
+  const c = (node?.core_type ?? '').trim().toLowerCase();
+  if (c === 'none' || c === 'haproxy') return c;
+  return 'xray';
+}
+
+function nodeHasExitMux(node?: NodeDTO): boolean {
+  if (!node) return false;
+  if (node.exit_sni_mux || node.behind_sni_mux) return true;
+  if (node.core_config && typeof node.core_config === 'object') {
+    return (node.core_config as Record<string, unknown>)['exit_sni_mux'] === true;
+  }
+  return false;
+}
+
 export function preflightMockMirror(req: Partial<MirrorPreflightRequest>): MirrorPreflightResult {
   const errors: string[] = [];
   const warnings: string[] = [];
+  const hints: MirrorPreflightHint[] = [];
   const domain = (req.domain ?? '').trim().toLowerCase().replace(/\.$/, '');
+  const listenMode = (req.listen_mode ?? 'dedicated_port') as MirrorListenMode;
   const port = req.listen_port ?? 443;
   const node = req.node_id ? getMockNode(req.node_id) : undefined;
+  const coreType = node ? nodeCoreType(node) : undefined;
+  const exitMux = node && coreType === 'xray' ? nodeHasExitMux(node) : undefined;
   if (!domain || !isValidMirrorDomain(domain)) {
     errors.push('invalid mirror domain');
   }
@@ -111,21 +132,57 @@ export function preflightMockMirror(req: Partial<MirrorPreflightRequest>): Mirro
   if (conflict) {
     errors.push(`domain ${domain} on port ${port} is already configured`);
   }
-  const canPriv = false;
-  if (port < 1024 && !canPriv) {
-    errors.push(`node agent lacks permission to bind privileged port ${port}`);
+  const canPriv = node ? node.id === 1 : false;
+  if (node && listenMode === 'agent_sni_mux') {
+    if (coreType === 'haproxy') {
+      const msg = `node ${node.name} uses haproxy; select haproxy_sni instead`;
+      errors.push(msg);
+      hints.push({ code: 'use_haproxy_sni', severity: 'error', message: msg });
+    } else if (coreType === 'xray' && !exitMux) {
+      const msg = `xray node ${node.name} has exit_sni_mux disabled`;
+      errors.push(msg);
+      hints.push({
+        code: 'xray_exit_sni_mux_disabled',
+        severity: 'error',
+        message: msg,
+        hint: 'Enable exit_sni_mux in Node Config before deploying Shared :443.',
+      });
+    } else if (coreType === 'xray' && domain && node.reality_sni?.toLowerCase() === domain) {
+      const msg = `mirror domain ${domain} conflicts with reality_sni`;
+      errors.push(msg);
+      hints.push({ code: 'domain_conflicts_reality_sni', severity: 'error', message: msg });
+    }
+  } else if (node && listenMode === 'haproxy_sni' && coreType !== 'haproxy') {
+    const msg = `haproxy_sni requires core_type=haproxy (node uses ${coreType})`;
+    errors.push(msg);
+    hints.push({ code: 'haproxy_required', severity: 'error', message: msg });
+  }
+  const needsPriv = port < 1024 && listenMode !== 'haproxy_sni';
+  if (needsPriv && !canPriv) {
+    const msg = `node agent lacks permission to bind privileged port ${port}`;
+    errors.push(msg);
+    hints.push({
+      code: 'missing_cap_net_bind_service',
+      severity: 'error',
+      message: msg,
+      snippet:
+        '[Service]\nCapabilityBoundingSet=CAP_NET_BIND_SERVICE\nAmbientCapabilities=CAP_NET_BIND_SERVICE',
+    });
   }
   const nodeOnline = Boolean(node?.enabled);
   const mirrorSupported = Boolean(node);
   return {
-    ok: errors.length === 0 && nodeOnline && mirrorSupported && (port >= 1024 || canPriv),
+    ok: errors.length === 0 && nodeOnline && mirrorSupported && (!needsPriv || canPriv),
     node_online: nodeOnline,
+    ...(coreType ? { node_core_type: coreType } : {}),
+    ...(exitMux !== undefined ? { exit_sni_mux: exitMux } : {}),
     mirror_supported: mirrorSupported,
     can_bind_privileged_port: canPriv,
     resolved_ips: domain ? ['198.51.100.84'] : [],
     port_conflict: conflict,
     errors,
     warnings,
+    ...(hints.length > 0 ? { hints } : {}),
   };
 }
 
@@ -139,7 +196,11 @@ export function createMockMirror(req: Partial<CreateMirrorRequest>): {
     return { status: 400, code: 'bad_request', error: 'node_id and valid domain are required' };
   }
   const tlsMode = (req.tls_mode ?? 'custom_pem') as MirrorTLSMode;
-  const port = req.listen_port ?? (tlsMode === 'acme_alpn01' ? 443 : 2096);
+  const listenMode = (req.listen_mode ?? 'dedicated_port') as MirrorListenMode;
+  const port = req.listen_port ?? (tlsMode === 'acme_alpn01' || listenMode !== 'dedicated_port' ? 443 : 2096);
+  if ((listenMode === 'agent_sni_mux' || listenMode === 'haproxy_sni') && port !== 443) {
+    return { status: 400, code: 'bad_request', error: `${listenMode} requires listen_port 443` };
+  }
   const domain = req.domain.trim().toLowerCase().replace(/\.$/, '');
   if (mirrorsState.some((m) => m.domain === domain && m.listen_port === port)) {
     return { status: 409, code: 'conflict', error: 'mirror already exists for this domain and port' };
@@ -227,6 +288,7 @@ export function patchMockMirror(
   const updated: MirrorDTO = {
     ...cur,
     domain: nextDomain,
+    listen_mode: (patch.listen_mode ?? cur.listen_mode) as MirrorListenMode,
     listen_port: nextPort,
     tls_mode: nextTlsMode,
     acme_provider: patch.acme_provider ?? cur.acme_provider,

@@ -80,20 +80,33 @@ func testOpenAPIMirrors(t *testing.T, h *contractHarness) {
 	mockMirrors.EXPECT().ListMirrors(mock.Anything, store.MirrorFilter{}).Return([]store.SubscriptionMirror{sample}, nil).Once()
 	h.do(env, http.MethodGet, "/api/v1/mirrors", nil, sess, http.StatusOK)
 
+	exitMUX := true
 	mockMirrors.EXPECT().PreflightMirror(mock.Anything, mock.Anything).Return(&clustersync.MirrorPreflightResult{
-		OK:                    true,
+		OK:                    false,
 		NodeOnline:            true,
+		NodeCoreType:          "xray",
+		ExitSNIMux:            &exitMUX,
 		MirrorSupported:       true,
-		CanBindPrivilegedPort: true,
+		CanBindPrivilegedPort: false,
 		ResolvedIPs:           []string{"198.51.100.10"},
 		PortConflict:          false,
-		Errors:                []string{},
+		Errors:                []string{"node agent lacks CAP_NET_BIND_SERVICE permission to bind privileged port 443"},
 		Warnings:              []string{},
+		Hints: []clustersync.MirrorPreflightHint{
+			{
+				Code:     "missing_cap_net_bind_service",
+				Severity: "error",
+				Message:  "CAP_NET_BIND_SERVICE is required",
+				Hint:     "Configure systemd drop-in override",
+				Snippet:  "[Service]\nAmbientCapabilities=CAP_NET_BIND_SERVICE",
+			},
+		},
 	}, nil).Once()
 	h.do(env, http.MethodPost, "/api/v1/mirrors/preflight", map[string]any{
 		"node_id":     10,
 		"domain":      "m1.example.com",
-		"listen_port": 2096,
+		"listen_mode": "agent_sni_mux",
+		"listen_port": 443,
 	}, sess, http.StatusOK)
 
 	mockMirrors.EXPECT().CreateMirror(mock.Anything, mock.Anything).Return(&sample, nil).Once()

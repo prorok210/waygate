@@ -204,3 +204,64 @@ export const SettingsTabRussian = meta.story({
     await expect((await canvas.findAllByText('Управляемые зеркала подписок')).length).toBeGreaterThan(0);
   },
 });
+
+const XRAY_NO_MUX_REVERSE_NODE: NodeDTO = {
+  ...MOCK_NODES[2]!,
+  connection_mode: 'reverse',
+  core_type: 'xray',
+  exit_sni_mux: false,
+  behind_sni_mux: false,
+  tunnel: {
+    connected: true,
+    transport: 'mtls',
+    remote_addr: '203.0.113.77:51234',
+    uptime_sec: 7200,
+  },
+};
+
+const HAPROXY_REVERSE_NODE: NodeDTO = {
+  ...MOCK_NODES[1]!,
+  connection_mode: 'reverse',
+  core_type: 'haproxy',
+  tunnel: {
+    connected: true,
+    transport: 'mtls',
+    remote_addr: '198.51.100.42:51234',
+    uptime_sec: 7200,
+  },
+};
+
+export const DrawerStage3PreflightHints = meta.story({
+  render: () => (
+    <MirrorFormDrawer
+      open
+      onOpenChange={fn()}
+      editingMirror={null}
+      defaultNodeId={3}
+      nodes={[REVERSE_NODE, HAPROXY_REVERSE_NODE, XRAY_NO_MUX_REVERSE_NODE]}
+      onSaved={fn()}
+    />
+  ),
+  play: async ({ userEvent }) => {
+    const body = document.body;
+    const domainInput = body.querySelector<HTMLInputElement>('#mirror-domain');
+    if (domainInput) {
+      await userEvent.type(domainInput, 'shared-443.example.com');
+    }
+    const modeTrigger = body.querySelector<HTMLButtonElement>('#mirror-listen-mode');
+    if (modeTrigger) {
+      await userEvent.click(modeTrigger);
+      const opt = Array.from(body.querySelectorAll<HTMLElement>('[role="option"]')).find((el) =>
+        el.textContent?.includes('Agent SNI Mux'),
+      );
+      if (opt) {
+        await userEvent.click(opt);
+      }
+    }
+    const preflightBtn = body.querySelector<HTMLButtonElement>('[data-testid="mirror-preflight-button"]');
+    if (preflightBtn) {
+      await userEvent.click(preflightBtn);
+    }
+    await expect(body.querySelector('[data-testid="mirror-preflight-cap-dropin"]')).toBeTruthy();
+  },
+});

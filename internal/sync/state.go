@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/prorok210/waygate/internal/core"
+	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/upstream"
 	"github.com/prorok210/waygate/internal/xray"
@@ -24,10 +25,11 @@ import (
 const maxPersistedErrorRunes = 256
 
 type loadedCluster struct {
-	state        xray.ClusterState
-	storeNodes   []store.Node
-	nodeContexts map[int64]core.NodeContext
-	graph        *core.ChainGraph
+	state          xray.ClusterState
+	storeNodes     []store.Node
+	nodeContexts   map[int64]core.NodeContext
+	graph          *core.ChainGraph
+	haproxyMirrors map[int64]core.HAProxyMirrorConfig
 }
 
 // loadClusterState loads cluster nodes, subscriptions, and chains, and (when decryptSecrets is true)
@@ -99,12 +101,21 @@ func (s *ClusterSyncer) loadClusterState(ctx context.Context, decryptSecrets boo
 	if err != nil {
 		return nil, err
 	}
+	haproxyMirrors, err := loadHAProxyMirrorsFromStore(ctx, s.store, s.effectiveHAProxyMirrorPort())
+	if err != nil {
+		return nil, &ReconcileError{
+			Stage:  ReconcileStageValidate,
+			Reason: "failed to load cluster state",
+			Err:    fmt.Errorf("sync: list mirrors: %w", err),
+		}
+	}
 
 	return &loadedCluster{
-		state:        state,
-		storeNodes:   allNodes,
-		nodeContexts: nodeContexts,
-		graph:        graph,
+		state:          state,
+		storeNodes:     allNodes,
+		nodeContexts:   nodeContexts,
+		graph:          graph,
+		haproxyMirrors: haproxyMirrors,
 	}, nil
 }
 
@@ -596,12 +607,17 @@ func derefInt64(p *int64) int64 {
 	return *p
 }
 
-// computeNodeStructuralSig computes a deterministic, secret-free fingerprint of all
-// Xray-structural fields affecting node (transport, ports, REALITY params, IPs,
-// encrypted private key digest, cluster transport defaults, and active chain topology
-// touching the node). Its output is invariant to decryptSecrets so RestartNode and
-// SyncUsersLive can reliably detect structural drift without decrypting secrets.
-func computeNodeStructuralSig(node store.Node, state xray.ClusterState, chainRoutingSig string) string {
+// computeNodeStructuralSigWithMirrors computes a deterministic, secret-free fingerprint of all
+// proxy structural fields affecting node (transport, ports, REALITY params, IPs,
+// encrypted private key digest, cluster transport defaults, active chain topology,
+// and HAProxy SNI mirror domains touching the node). Its output is invariant to decryptSecrets
+// so RestartNode and SyncUsersLive can reliably detect structural drift without decrypting secrets.
+func computeNodeStructuralSigWithMirrors(
+	node store.Node,
+	state xray.ClusterState,
+	chainRoutingSig string,
+	haMirrors core.HAProxyMirrorConfig,
+) string {
 	h := sha256.New()
 	writeField := func(k, v string) {
 		_, _ = io.WriteString(h, k)
@@ -652,6 +668,15 @@ func computeNodeStructuralSig(node store.Node, state xray.ClusterState, chainRou
 	writeField("xpadding_bytes", strings.TrimSpace(state.XPaddingBytes))
 	writeField("fingerprint", strings.TrimSpace(state.Fingerprint))
 	writeField("chain_routing_sig", chainRoutingSig)
+	if len(haMirrors.Domains) > 0 {
+		domains := append([]string(nil), haMirrors.Domains...)
+		sort.Strings(domains)
+		port := haMirrors.BackendPort
+		if port <= 0 {
+			port = proto.DefaultHAProxyMirrorLoopbackPort
+		}
+		writeField("haproxy_mirrors", fmt.Sprintf("%s:%d:%s", haMirrors.BackendAddr, port, strings.Join(domains, ",")))
+	}
 
 	writeRelevantChainTopologySig(writeField, node.ID, state)
 	return hex.EncodeToString(h.Sum(nil))

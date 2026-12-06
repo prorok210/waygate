@@ -225,3 +225,77 @@ func TestHAProxyDriverTemplateAndRawModes(t *testing.T) {
 		require.Errorf(t, drv.ValidateWireConfig([]byte(badRaw)), "expected error for raw config %q", badRaw)
 	}
 }
+
+func TestHAProxyDriverRenderMirrorsSNIRouting(t *testing.T) {
+	t.Parallel()
+	drv := NewHAProxyDriver()
+
+	ha := testHAProxyNode(1, "ha-edge", "192.0.2.10", "", "10.250.0.1", `{"sni_routing_mode":"auto","bind_ipv4":true,"bind_ipv6":false}`)
+	xr := testXrayNode(t, 2, "xr-exit", "198.51.100.20", "", "10.250.0.2")
+
+	// 1. Single chain + haproxy_sni mirrors forces SNI inspection on :443 and emits waygate_sub_mirror.
+	singleChainState := xray.ClusterState{
+		Nodes: []xray.NodeConfig{ha, xr},
+		Chains: []xray.ChainConfig{{
+			ID: 1, Name: "c1", EgressMode: xray.ChainModeDirect, Enabled: true,
+			Hops: []xray.ChainHopConfig{{HopOrder: 0, NodeID: ha.ID}, {HopOrder: 1, NodeID: xr.ID}},
+		}},
+	}
+	resWithChain, err := drv.Render(RenderContext{
+		State:    singleChainState,
+		NodeName: ha.Name,
+		HAProxyMirrorsByNodeID: map[int64]HAProxyMirrorConfig{
+			ha.ID: {
+				Domains:     []string{"b.example.com", "a.example.com", "a.example.com"},
+				BackendPort: 19443,
+			},
+		},
+	})
+	require.NoError(t, err)
+	cfgText := string(resWithChain.WireConfig)
+	assert.Contains(t, cfgText, "tcp-request content accept if { req_ssl_hello_type 1 }")
+	assert.Contains(t, cfgText, "acl waygate_sub_mirror_sni req.ssl_sni -i a.example.com")
+	assert.Contains(t, cfgText, "acl waygate_sub_mirror_sni req.ssl_sni -i b.example.com")
+	assert.Contains(t, cfgText, "use_backend waygate_sub_mirror if waygate_sub_mirror_sni")
+	assert.Contains(t, cfgText, "use_backend bk_chain_1 if { req.ssl_sni -i xr-exit.example.com }")
+	assert.Contains(t, cfgText, "default_backend bk_chain_1")
+	assert.Contains(t, cfgText, "backend waygate_sub_mirror\n    mode tcp\n    server srv_waygate_sub_mirror 127.0.0.1:19443 send-proxy-v2")
+
+	// 2. Zero chains + haproxy_sni mirrors renders ft_port_443 + waygate_sub_mirror without default_backend.
+	resNoChain, err := drv.Render(RenderContext{
+		State:    xray.ClusterState{Nodes: []xray.NodeConfig{ha}},
+		NodeName: ha.Name,
+		HAProxyMirrorsByNodeID: map[int64]HAProxyMirrorConfig{
+			ha.ID: {Domains: []string{"sub-only.example.com"}},
+		},
+	})
+	require.NoError(t, err)
+	noChainText := string(resNoChain.WireConfig)
+	assert.Contains(t, noChainText, "frontend ft_port_443")
+	assert.Contains(t, noChainText, "acl waygate_sub_mirror_sni req.ssl_sni -i sub-only.example.com")
+	assert.Contains(t, noChainText, "use_backend waygate_sub_mirror if waygate_sub_mirror_sni")
+	assert.NotContains(t, noChainText, "default_backend")
+
+	// 3. Duplicate SNI against downstream chain SNI is rejected fail-closed.
+	_, err = drv.Render(RenderContext{
+		State:    singleChainState,
+		NodeName: ha.Name,
+		HAProxyMirrorsByNodeID: map[int64]HAProxyMirrorConfig{
+			ha.ID: {Domains: []string{"xr-exit.example.com"}},
+		},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "conflicts with chain 1 SNI")
+
+	// 4. sni_routing_mode=off rejects haproxy_sni mirrors fail-closed.
+	haOff := testHAProxyNode(1, "ha-off", "192.0.2.10", "", "10.250.0.1", `{"sni_routing_mode":"off"}`)
+	_, err = drv.Render(RenderContext{
+		State:    xray.ClusterState{Nodes: []xray.NodeConfig{haOff}},
+		NodeName: haOff.Name,
+		HAProxyMirrorsByNodeID: map[int64]HAProxyMirrorConfig{
+			haOff.ID: {Domains: []string{"sub.example.com"}},
+		},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "sni_routing_mode=off")
+}

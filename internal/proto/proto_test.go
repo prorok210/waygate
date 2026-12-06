@@ -1514,6 +1514,53 @@ func TestAgentClientSyncMirrorsAndHealthExtensions(t *testing.T) {
 	_, err = client.SyncMirrors(ctx, &SyncMirrorsRequest{Mirrors: []MirrorSyncItem{badPrefix}})
 	require.ErrorIs(t, err, ErrInvalidRequest)
 
+	badMuxPort := validItem
+	badMuxPort.ListenMode = MirrorListenModeAgentSNIMux
+	badMuxPort.ListenPort = 2096
+	_, err = client.SyncMirrors(ctx, &SyncMirrorsRequest{Mirrors: []MirrorSyncItem{badMuxPort}})
+	require.ErrorIs(t, err, ErrInvalidRequest)
+
+	badMuxTarget := validItem
+	badMuxTarget.ListenMode = MirrorListenModeAgentSNIMux
+	badMuxTarget.ListenPort = 443
+	_, err = client.SyncMirrors(ctx, &SyncMirrorsRequest{
+		Mirrors: []MirrorSyncItem{badMuxTarget},
+		SNIMux:  &SNIMuxXrayTarget{Enabled: true, TargetAddr: "   "},
+	})
+	require.ErrorIs(t, err, ErrInvalidRequest)
+
+	muxItem := validItem
+	muxItem.ListenMode = MirrorListenModeAgentSNIMux
+	muxItem.ListenPort = 443
+	muxResp, err := client.SyncMirrors(ctx, &SyncMirrorsRequest{
+		Mirrors: []MirrorSyncItem{muxItem},
+		SNIMux: &SNIMuxXrayTarget{
+			Enabled:     true,
+			TargetAddr:  " 127.0.0.1:8443 ",
+			ServerNames: []string{" WWW.Example.COM. "},
+		},
+	})
+	require.NoError(t, err)
+	require.Len(t, muxResp.Mirrors, 1)
+
+	haItem := validItem
+	haItem.ListenMode = MirrorListenModeHAProxySNI
+	haItem.ListenPort = 443
+	haResp, err := client.SyncMirrors(ctx, &SyncMirrorsRequest{
+		Mirrors:           []MirrorSyncItem{haItem},
+		HAProxyMirrorPort: 19443,
+	})
+	require.NoError(t, err)
+	require.Len(t, haResp.Mirrors, 1)
+
+	mu.Lock()
+	require.Len(t, gotRequests, 4)
+	require.NotNil(t, gotRequests[2].SNIMux)
+	assert.Equal(t, "127.0.0.1:8443", gotRequests[2].SNIMux.TargetAddr)
+	assert.Equal(t, []string{"www.example.com"}, gotRequests[2].SNIMux.ServerNames)
+	assert.Equal(t, 19443, gotRequests[3].HAProxyMirrorPort)
+	mu.Unlock()
+
 	// Strict JSON unknown-field checks.
 	var badReq SyncMirrorsRequest
 	require.ErrorIs(t, DecodeStrict(strings.NewReader(`{"mirrors":[],"extra":1}`), &badReq, DefaultMaxBodyBytes), ErrInvalidJSON)

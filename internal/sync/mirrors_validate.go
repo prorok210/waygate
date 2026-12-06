@@ -77,7 +77,9 @@ func validateMirrorListenAndTLSMode(listenMode, tlsMode string, listenPort int) 
 	if lm == "" {
 		lm = store.MirrorListenModeDedicatedPort
 	}
-	if lm != store.MirrorListenModeDedicatedPort {
+	switch lm {
+	case store.MirrorListenModeDedicatedPort, store.MirrorListenModeAgentSNIMux, store.MirrorListenModeHAProxySNI:
+	default:
 		return "", "", 0, fmt.Errorf("%w: listen_mode %q is not supported", ErrMirrorInvalid, sanitizeSyncText(lm))
 	}
 
@@ -96,6 +98,9 @@ func validateMirrorListenAndTLSMode(listenMode, tlsMode string, listenPort int) 
 	}
 	if listenPort < 1 || listenPort > 65535 {
 		return "", "", 0, fmt.Errorf("%w: listen_port must be in 1..65535", ErrMirrorInvalid)
+	}
+	if (lm == store.MirrorListenModeAgentSNIMux || lm == store.MirrorListenModeHAProxySNI) && listenPort != 443 {
+		return "", "", 0, fmt.Errorf("%w: listen_mode %q requires listen_port 443", ErrMirrorInvalid, lm)
 	}
 	if tm == store.MirrorTLSModeACMEALPN01 && listenPort != 443 {
 		return "", "", 0, fmt.Errorf("%w: tls_mode %q requires listen_port 443", ErrMirrorInvalid, tm)

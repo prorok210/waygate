@@ -8806,7 +8806,7 @@ components:
 
     MirrorListenMode:
       type: string
-      enum: [dedicated_port, reverse_proxy]
+      enum: [dedicated_port, agent_sni_mux, haproxy_sni, reverse_proxy]
 
     MirrorTLSMode:
       type: string
@@ -8979,6 +8979,24 @@ components:
         auto_dns:
           type: boolean
 
+    MirrorPreflightHint:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+        severity:
+          type: string
+          enum: [error, warning, info]
+        message:
+          type: string
+        hint:
+          type: string
+        snippet:
+          type: string
+
     MirrorPreflightResult:
       type: object
       required:
@@ -8994,6 +9012,11 @@ components:
         ok:
           type: boolean
         node_online:
+          type: boolean
+        node_core_type:
+          type: string
+          enum: [none, xray, haproxy]
+        exit_sni_mux:
           type: boolean
         mirror_supported:
           type: boolean
@@ -9013,6 +9036,10 @@ components:
           type: array
           items:
             type: string
+        hints:
+          type: array
+          items:
+            $ref: "#/components/schemas/MirrorPreflightHint"
 
     CreateMirrorRequest:
       type: object

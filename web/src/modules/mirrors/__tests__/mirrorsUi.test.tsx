@@ -186,4 +186,64 @@ describe('Mirrors UI flows (MSW)', () => {
       expect(within(table).queryByText('https://acme-edge.example.com:2096')).not.toBeInTheDocument();
     });
   });
+
+  it('auto-selects :443 listen modes by core_type and renders Stage 3 preflight drop-in & exit_sni_mux hints', async () => {
+    const user = userEvent.setup();
+    const xrayMuxNode: NodeDTO = {
+      ...MOCK_NODES[0]!,
+      id: 1,
+      connection_mode: 'reverse',
+      core_type: 'xray',
+      exit_sni_mux: true,
+    };
+    const haproxyRevNode: NodeDTO = {
+      ...MOCK_NODES[1]!,
+      id: 2,
+      connection_mode: 'reverse',
+      core_type: 'haproxy',
+      tunnel: { connected: true, transport: 'mtls', remote_addr: '198.51.100.42:5000', uptime_sec: 500 },
+    };
+    const xrayNoMuxNode: NodeDTO = {
+      ...MOCK_NODES[2]!,
+      id: 3,
+      connection_mode: 'reverse',
+      core_type: 'xray',
+      exit_sni_mux: false,
+      behind_sni_mux: false,
+      tunnel: { connected: true, transport: 'mtls', remote_addr: '203.0.113.77:5000', uptime_sec: 500 },
+    };
+
+    renderWithProviders(<MirrorsSettingsTab nodes={[xrayMuxNode, haproxyRevNode, xrayNoMuxNode]} />, {
+      route: '/',
+    });
+
+    await screen.findByRole('table');
+    await user.click(screen.getByTestId('add-mirror-button'));
+
+    // Node 1 (xray + exit_sni_mux=true) auto-selects agent_sni_mux on locked :443
+    expect(screen.getByLabelText(/HTTPS Port/i)).toHaveValue(443);
+    expect(screen.getByLabelText(/HTTPS Port/i)).toBeDisabled();
+    expect(screen.getByRole('combobox', { name: /Listen Mode/i })).toHaveTextContent(/Agent SNI Mux/i);
+
+    // Switch to HAProxy node -> auto-switches to haproxy_sni and preflight succeeds without CAP_NET_BIND_SERVICE
+    await selectRadixOption(user, screen.getByRole('combobox', { name: /Reverse Node/i }), '2');
+    expect(screen.getByRole('combobox', { name: /Listen Mode/i })).toHaveTextContent(/HAProxy SNI/i);
+    await user.type(screen.getByLabelText(/^Domain/i), 'ha-edge.example.com');
+    await user.click(screen.getByTestId('mirror-preflight-button'));
+    const haPreflight = await screen.findByTestId('mirror-preflight-result');
+    expect(haPreflight).toHaveTextContent(/Preflight passed/i);
+    expect(haPreflight).toHaveTextContent(/HAProxy owns :443/i);
+
+    // Switch to Xray node without exit_sni_mux -> auto-switches to dedicated_port,
+    // and picking agent_sni_mux manually shows warning + preflight shows both hints & systemd snippet
+    await selectRadixOption(user, screen.getByRole('combobox', { name: /Reverse Node/i }), '3');
+    expect(screen.getByRole('combobox', { name: /Listen Mode/i })).toHaveTextContent(/Dedicated Port/i);
+    await selectRadixOption(user, screen.getByRole('combobox', { name: /Listen Mode/i }), 'agent_sni_mux');
+    expect(screen.getByText(/currently has exit_sni_mux disabled/i)).toBeInTheDocument();
+
+    await user.click(screen.getByTestId('mirror-preflight-button'));
+    expect(await screen.findByTestId('mirror-preflight-hint-exit-sni-mux')).toBeInTheDocument();
+    const capDropIn = await screen.findByTestId('mirror-preflight-cap-dropin');
+    expect(capDropIn).toHaveTextContent('AmbientCapabilities=CAP_NET_BIND_SERVICE');
+  });
 });

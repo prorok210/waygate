@@ -208,6 +208,13 @@ func (a *App) initMirrors(ctx context.Context, o *appOptions, resolveIPs func(co
 				a.sseHub.PublishMirrorsUpdated(a.clock().Unix())
 			}
 		},
+		SyncNodeCore: func(callCtx context.Context, nodeID int64) error {
+			if a.syncer == nil {
+				return nil
+			}
+			_, syncErr := a.syncer.SyncNode(callCtx, nodeID)
+			return syncErr
+		},
 		CheckInterval:           checkInterval,
 		AllowPrivateHealthcheck: allowPrivate,
 		ResolveIPs:              resolveIPs,

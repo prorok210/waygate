@@ -1,7 +1,10 @@
-import type { MirrorACMEProvider, MirrorDTO, MirrorListenMode, MirrorTLSMode } from '@/api/types';
+import type { MirrorACMEProvider, MirrorDTO, MirrorListenMode, MirrorTLSMode, NodeDTO } from '@/api/types';
 
 export const MAX_MANAGED_MIRRORS = 16;
 export const MIRROR_CERT_EXPIRING_DAYS = 14;
+export const SYSTEMD_CAP_NET_BIND_DROPIN_SNIPPET = `[Service]
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE`;
 
 export interface MirrorFormValues {
   node_id: string;
@@ -41,6 +44,33 @@ export interface MirrorCertExpiryStatus {
 
 export function isACMETLSMode(tlsMode: MirrorTLSMode): boolean {
   return tlsMode === 'acme_dns01' || tlsMode === 'acme_alpn01';
+}
+
+export function isShared443Mode(listenMode: MirrorListenMode): boolean {
+  return listenMode === 'agent_sni_mux' || listenMode === 'haproxy_sni';
+}
+
+export function nodeHasExitSniMux(node?: NodeDTO): boolean {
+  if (!node) return false;
+  if (node.exit_sni_mux || node.behind_sni_mux) return true;
+  if (node.core_config && typeof node.core_config === 'object') {
+    return (node.core_config as Record<string, unknown>)['exit_sni_mux'] === true;
+  }
+  return false;
+}
+
+export function recommendedListenModeForNode(node?: NodeDTO): {
+  listen_mode: MirrorListenMode;
+  listen_port: string;
+} {
+  const coreType = (node?.core_type ?? '').trim().toLowerCase();
+  if (coreType === 'haproxy') {
+    return { listen_mode: 'haproxy_sni', listen_port: '443' };
+  }
+  if (coreType === 'xray' && nodeHasExitSniMux(node)) {
+    return { listen_mode: 'agent_sni_mux', listen_port: '443' };
+  }
+  return { listen_mode: 'dedicated_port', listen_port: '2096' };
 }
 
 export function getMirrorCertExpiryStatus(certNotAfter?: string, nowMs = Date.now()): MirrorCertExpiryStatus {
@@ -90,6 +120,7 @@ export interface MirrorValidationMessages {
   domainInvalid: string;
   portRange: string;
   alpnPort443: string;
+  sharedModePort443?: string;
   acmeEmailInvalid: string;
   dnsProviderRequired: string;
   dnsProviderTxtUnsupported: string;
@@ -124,6 +155,8 @@ export function validateMirrorForm(
   const parsedPort = parseMirrorPort(values.listen_port);
   if (parsedPort === null) {
     errors.listen_port = messages.portRange;
+  } else if (isShared443Mode(values.listen_mode) && parsedPort !== 443) {
+    errors.listen_port = messages.sharedModePort443 ?? messages.alpnPort443;
   } else if (values.tls_mode === 'acme_alpn01' && parsedPort !== 443) {
     errors.listen_port = messages.alpnPort443;
   }

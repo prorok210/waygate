@@ -59,6 +59,11 @@ write_files:
       LockPersonality=yes
       MemoryDenyWriteExecute=yes
       SystemCallArchitectures=native
+      # Least-privilege default; to enable managed mirrors on :443 via agent_sni_mux,
+      # write a systemd drop-in /etc/systemd/system/waygate-agent.service.d/cap-net-bind.conf:
+      #   [Service]
+      #   CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+      #   AmbientCapabilities=CAP_NET_BIND_SERVICE
       CapabilityBoundingSet=
       AmbientCapabilities=
       MemoryMax=256M

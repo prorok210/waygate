@@ -96,6 +96,12 @@ RestrictSUIDSGID=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
+# Least-privilege default: leave capabilities empty for xray/haproxy/unprivileged ports.
+# For managed mirrors on :443 via agent_sni_mux, grant CAP_NET_BIND_SERVICE via a drop-in:
+#   /etc/systemd/system/waygate-agent.service.d/cap-net-bind.conf
+#     [Service]
+#     CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+#     AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=
 AmbientCapabilities=
 # Headroom for concurrent temporary xray probe subprocesses and xray run -test

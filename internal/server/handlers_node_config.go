@@ -171,6 +171,9 @@ func (s *Server) handlePutNodeConfig(w http.ResponseWriter, r *http.Request, use
 		"applied":              res.Applied,
 	})
 	s.publishNodeConfigUpdateEvents(postCtx, res, req.Apply)
+	if s.mirrors != nil {
+		s.mirrors.OnNodeChanged(postCtx, id)
+	}
 	var nodeDTO NodeDTO
 	if res.Node != nil {
 		nodeDTO = s.enrichNodeDTO(*res.Node)
@@ -344,6 +347,9 @@ func (s *Server) routeNodeConfigReset(w http.ResponseWriter, r *http.Request) {
 			s.publishPatchedNodeStatus(postCtx, *res.Node)
 		}
 	}
+	if s.mirrors != nil {
+		s.mirrors.OnNodeChanged(postCtx, id)
+	}
 	var nodeDTO NodeDTO
 	if res.Node != nil {
 		nodeDTO = s.enrichNodeDTO(*res.Node)
@@ -488,6 +494,9 @@ func (s *Server) routeNodeCoreSwitch(w http.ResponseWriter, r *http.Request) {
 		"active":             res.Active,
 	})
 	s.publishNodeActionStatusIfNeeded(postCtx, id, nil)
+	if s.mirrors != nil {
+		s.mirrors.OnNodeChanged(postCtx, id)
+	}
 
 	writeJSON(w, http.StatusOK, buildNodeCoreSwitchResponse(id, res))
 }

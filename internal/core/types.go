@@ -154,13 +154,22 @@ func (nc NodeContext) NormalizedNode() xray.NodeConfig {
 	return n
 }
 
+// HAProxyMirrorConfig describes managed subscription mirror domains routed on port 443
+// via HAProxy SNI ACLs to the agent's local loopback MirrorServer with PROXY protocol v2.
+type HAProxyMirrorConfig struct {
+	Domains     []string `json:"domains,omitempty"`
+	BackendAddr string   `json:"backend_addr,omitempty"`
+	BackendPort int      `json:"backend_port,omitempty"`
+}
+
 // RenderContext provides cluster state, resolved graph, and target node name to CoreDriver.Render.
 type RenderContext struct {
-	State    xray.ClusterState     `json:"state"`
-	NodeName string                `json:"node_name"`
-	Nodes    map[int64]NodeContext `json:"nodes,omitempty"`
-	Graph    *ChainGraph           `json:"graph,omitempty"`
-	Registry *Registry             `json:"-"`
+	State                  xray.ClusterState             `json:"state"`
+	NodeName               string                        `json:"node_name"`
+	Nodes                  map[int64]NodeContext         `json:"nodes,omitempty"`
+	Graph                  *ChainGraph                   `json:"graph,omitempty"`
+	HAProxyMirrorsByNodeID map[int64]HAProxyMirrorConfig `json:"haproxy_mirrors_by_node_id,omitempty"`
+	Registry               *Registry                     `json:"-"`
 }
 
 // RenderedConfig holds the rendered wire configuration, redacted view, hashes, and format.

@@ -353,6 +353,9 @@ func runReverseServe(ctx context.Context, cfg AgentConfig, errLog *log.Logger, s
 					errLog.Printf("pki certificates reloaded (min_expiry_days=%.1f); recycling reverse tunnel", reloader.MinExpiryDays(time.Now().UTC()))
 					tunnelClient.TriggerReconnect()
 				}
+				if merr := mirrorSrv.ReloadFromDisk(reloadCtx); merr != nil {
+					errLog.Printf("mirror reload failed (keeping active listeners): %s", agent.SanitizeError(merr))
+				}
 			}
 		}
 	}()

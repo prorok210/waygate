@@ -1,12 +1,16 @@
 import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { MOCK_NODES } from '@/app/mocks/fixtures';
 import { MOCK_MIRRORS } from '@/app/mocks/mirrorStore';
 import { renderWithProviders } from '@/test/testUtils';
 import {
   getMirrorCertExpiryStatus,
   isACMETLSMode,
+  isShared443Mode,
   isValidMirrorDomain,
+  nodeHasExitSniMux,
   parseMirrorPort,
+  recommendedListenModeForNode,
   summarizeMirrorsByNode,
   validateMirrorForm,
   type MirrorFormValues,
@@ -255,5 +259,44 @@ describe('Mirror status badges and table indicator', () => {
       />,
     );
     expect(screen.getByTestId('node-mirror-indicator').className).toContain('text-warn');
+  });
+
+  it('recommends Stage 3 listen modes by node core_type and exit_sni_mux', () => {
+    expect(isShared443Mode('agent_sni_mux')).toBe(true);
+    expect(isShared443Mode('haproxy_sni')).toBe(true);
+    expect(isShared443Mode('dedicated_port')).toBe(false);
+
+    const xrayMux = { ...MOCK_NODES[0]!, core_type: 'xray' as const, exit_sni_mux: true };
+    const xrayDirect = {
+      ...MOCK_NODES[2]!,
+      core_type: 'xray' as const,
+      exit_sni_mux: false,
+      behind_sni_mux: false,
+    };
+    const haproxy = { ...MOCK_NODES[1]!, core_type: 'haproxy' as const };
+    const none = { ...MOCK_NODES[3]!, core_type: 'none' as const };
+
+    expect(nodeHasExitSniMux(xrayMux)).toBe(true);
+    expect(nodeHasExitSniMux(xrayDirect)).toBe(false);
+    expect(recommendedListenModeForNode(xrayMux)).toEqual({
+      listen_mode: 'agent_sni_mux',
+      listen_port: '443',
+    });
+    expect(recommendedListenModeForNode(xrayDirect)).toEqual({
+      listen_mode: 'dedicated_port',
+      listen_port: '2096',
+    });
+    expect(recommendedListenModeForNode(haproxy)).toEqual({ listen_mode: 'haproxy_sni', listen_port: '443' });
+    expect(recommendedListenModeForNode(none)).toEqual({
+      listen_mode: 'dedicated_port',
+      listen_port: '2096',
+    });
+
+    expect(
+      validateMirrorForm(makeValues({ listen_mode: 'agent_sni_mux', listen_port: '2096' }), false, {
+        ...MESSAGES,
+        sharedModePort443: 'Must be 443',
+      }),
+    ).toEqual({ listen_port: 'Must be 443' });
   });
 });

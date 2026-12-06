@@ -19,7 +19,9 @@ const (
 )
 
 type persistedMirrorManifest struct {
-	Mirrors []persistedMirrorEntry `json:"mirrors"`
+	Mirrors           []persistedMirrorEntry  `json:"mirrors"`
+	SNIMux            *proto.SNIMuxXrayTarget `json:"sni_mux,omitempty"`
+	HAProxyMirrorPort int                     `json:"haproxy_mirror_port,omitempty"`
 }
 
 type persistedMirrorEntry struct {
@@ -37,7 +39,7 @@ func mirrorAssetDigest(certPEM, keyPEM string) string {
 	return hex.EncodeToString(sum[:6])
 }
 
-func persistMirrorState(stateDir string, items []proto.MirrorSyncItem) error {
+func persistMirrorState(stateDir string, req proto.SyncMirrorsRequest) error {
 	if strings.TrimSpace(stateDir) == "" {
 		return nil
 	}
@@ -46,13 +48,15 @@ func persistMirrorState(stateDir string, items []proto.MirrorSyncItem) error {
 	}
 
 	manifest := persistedMirrorManifest{
-		Mirrors: make([]persistedMirrorEntry, 0, len(items)),
+		Mirrors:           make([]persistedMirrorEntry, 0, len(req.Mirrors)),
+		SNIMux:            req.SNIMux,
+		HAProxyMirrorPort: req.HAProxyMirrorPort,
 	}
 	keepFiles := map[string]struct{}{
 		mirrorStateFileName: {},
 	}
 
-	for _, item := range items {
+	for _, item := range req.Mirrors {
 		tag := mirrorAssetDigest(item.CertPEM, item.KeyPEM)
 		certName := fmt.Sprintf("mirror-%d-%s.crt", item.ID, tag)
 		keyName := fmt.Sprintf("mirror-%d-%s.key", item.ID, tag)
@@ -89,22 +93,22 @@ func persistMirrorState(stateDir string, items []proto.MirrorSyncItem) error {
 	return nil
 }
 
-func loadPersistedMirrorItems(stateDir string) ([]proto.MirrorSyncItem, error) {
+func loadPersistedMirrorState(stateDir string) (proto.SyncMirrorsRequest, error) {
 	if strings.TrimSpace(stateDir) == "" {
-		return nil, nil
+		return proto.SyncMirrorsRequest{}, nil
 	}
 	manifestPath := filepath.Join(stateDir, mirrorStateFileName)
 	raw, err := ReadSecretFileNoSymlink(manifestPath, maxMirrorStateBytes)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, nil
+			return proto.SyncMirrorsRequest{}, nil
 		}
-		return nil, fmt.Errorf("read %s: %w", mirrorStateFileName, err)
+		return proto.SyncMirrorsRequest{}, fmt.Errorf("read %s: %w", mirrorStateFileName, err)
 	}
 
 	var manifest persistedMirrorManifest
 	if err := json.Unmarshal(raw, &manifest); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", mirrorStateFileName, err)
+		return proto.SyncMirrorsRequest{}, fmt.Errorf("parse %s: %w", mirrorStateFileName, err)
 	}
 
 	items := make([]proto.MirrorSyncItem, 0, len(manifest.Mirrors))
@@ -112,15 +116,15 @@ func loadPersistedMirrorItems(stateDir string) ([]proto.MirrorSyncItem, error) {
 		certName := filepath.Base(entry.CertFile)
 		keyName := filepath.Base(entry.KeyFile)
 		if certName != entry.CertFile || keyName != entry.KeyFile || certName == "." || keyName == "." {
-			return nil, fmt.Errorf("invalid persisted mirror asset filename for mirror %d", entry.ID)
+			return proto.SyncMirrorsRequest{}, fmt.Errorf("invalid persisted mirror asset filename for mirror %d", entry.ID)
 		}
 		certPEM, err := ReadSecretFileNoSymlink(filepath.Join(stateDir, certName), maxMirrorSecretBytes)
 		if err != nil {
-			return nil, fmt.Errorf("read cert for mirror %d: %w", entry.ID, err)
+			return proto.SyncMirrorsRequest{}, fmt.Errorf("read cert for mirror %d: %w", entry.ID, err)
 		}
 		keyPEM, err := ReadSecretFileNoSymlink(filepath.Join(stateDir, keyName), maxMirrorSecretBytes)
 		if err != nil {
-			return nil, fmt.Errorf("read key for mirror %d: %w", entry.ID, err)
+			return proto.SyncMirrorsRequest{}, fmt.Errorf("read key for mirror %d: %w", entry.ID, err)
 		}
 		items = append(items, proto.MirrorSyncItem{
 			ID:         entry.ID,
@@ -132,7 +136,11 @@ func loadPersistedMirrorItems(stateDir string) ([]proto.MirrorSyncItem, error) {
 			SubPrefix:  entry.SubPrefix,
 		})
 	}
-	return items, nil
+	return proto.SyncMirrorsRequest{
+		Mirrors:           items,
+		SNIMux:            manifest.SNIMux,
+		HAProxyMirrorPort: manifest.HAProxyMirrorPort,
+	}, nil
 }
 
 func pruneStaleMirrorAssets(stateDir string, keep map[string]struct{}) {
