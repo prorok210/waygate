@@ -620,7 +620,7 @@
 <header>
   <div class="wrap">
     <h1>Manifest Debugger</h1>
-    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/65 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">63/65 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">1/65 without API description</a><span class="filter-pill ok" aria-disabled="true">319 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">117/319 incomplete snippets</a></div>
+    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/65 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">63/65 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">1/65 without API description</a><span class="filter-pill ok" aria-disabled="true">322 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">120/322 incomplete snippets</a></div>
   </div>
 </header>
 <main>
@@ -1478,11 +1478,11 @@ subsError: boolean</code></pre>
             </div>
             <pre><code>Component: src/modules/ip/ui/ChangeNodeIPDrawer.tsx::ChangeNodeIPDrawer</code></pre>
             <pre><code>Props:</code></pre>
-            <pre><code>dnsProvider: { capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 5 more ...; name: string; } | null
+            <pre><code>dnsProvider: { capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 5 more ...; name: string; } | null
 
 dnsProviders?: readonly { category: &quot;vm&quot; | &quot;dns&quot;; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }[]
 
-ipProvider: { capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 5 more ...; name: string; } | null
+ipProvider: { capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 5 more ...; name: string; } | null
 
 node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: &quot;xhttp&quot; | &quot;vision&quot; | &quot;ws&quot; | &quot;grpc&quot; | &quot;httpupgrade&quot;; ... 37 more ...; wg_ip: string; }
 
@@ -2791,7 +2791,7 @@ import { fn } from 'storybook/test';</code></pre>
             <pre><code>Props:</code></pre>
             <pre><code>boundNodes?: readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: &quot;xhttp&quot; | &quot;vision&quot; | &quot;ws&quot; | &quot;grpc&quot; | &quot;httpupgrade&quot;; ... 37 more ...; wg_ip: string; }[]
 
-descriptor?: { capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: &quot;builtin&quot; | &quot;plugin&quot;; }
+descriptor?: { capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: &quot;builtin&quot; | &quot;plugin&quot;; }
 
 onClose: () =&gt; void
 
@@ -5769,7 +5769,7 @@ import { fn } from 'storybook/test';</code></pre>
       <div class="badges">
         <label for="c-28-mirrors-managedmirrors-props" class="badge ok as-toggle">2 prop types</label>
         <label for="c-28-mirrors-managedmirrors-info" class="badge info as-toggle">1 info</label>
-        <label for="c-28-mirrors-managedmirrors-stories" class="badge ok as-toggle">5 stories · 5 incomplete</label>
+        <label for="c-28-mirrors-managedmirrors-stories" class="badge ok as-toggle">8 stories · 8 incomplete</label>
         
         
       </div>
@@ -5821,9 +5821,11 @@ nodes: readonly { agent_addr: string; agent_id?: string | undefined; agent_versi
                 <div class="row">
                   <span class="ex-name">Imports</span>
                 </div>
-                <pre><code>import { MirrorFormDrawer } from './MirrorFormDrawer';
+                <pre><code>import { MirrorDeleteDialog } from './MirrorDeleteDialog';
+import { MirrorFormDrawer } from './MirrorFormDrawer';
 import { MirrorsSettingsTab } from './MirrorsSettingsTab';
-import { MirrorsTable } from './MirrorsTable';</code></pre>
+import { MirrorsTable } from './MirrorsTable';
+import { NodeMirrorsCard } from './NodeMirrorsCard';</code></pre>
               </div>
           
           
@@ -5858,6 +5860,7 @@ import { MirrorsTable } from './MirrorsTable';</code></pre>
     copiedId={null}
     onCopyUrl={fn()}
     onCheck={fn()}
+    onRenew={fn()}
     onToggleEnabled={fn()}
     onEdit={fn()}
     onDelete={fn()}
@@ -5885,6 +5888,7 @@ import { MirrorsTable } from './MirrorsTable';</code></pre>
     copiedId={null}
     onCopyUrl={fn()}
     onCheck={fn()}
+    onRenew={fn()}
     onToggleEnabled={fn()}
     onEdit={fn()}
     onDelete={fn()}
@@ -5910,6 +5914,55 @@ import { MirrorsTable } from './MirrorsTable';</code></pre>
     onSaved={fn()}
   /&gt;
 );</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `DIRECT_NODE`, `REVERSE_NODE` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Drawer Edit ACME With Error</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const DrawerEditACMEWithError = () =&gt; (
+  &lt;MirrorFormDrawer
+    open
+    onOpenChange={fn()}
+    editingMirror={{
+      ...MOCK_MIRRORS[1]!,
+      acme_last_error: &#39;Cloudflare TXT propagation timed out&#39;,
+    }}
+    defaultNodeId={4}
+    nodes={STORY_NODES}
+    onSaved={fn()}
+  /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `DIRECT_NODE`, `REVERSE_NODE` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Delete Dialog With Auto Dns Cleanup</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const DeleteDialogWithAutoDnsCleanup = () =&gt; (
+  &lt;MirrorDeleteDialog
+    mirror={MOCK_MIRRORS[1]!}
+    onOpenChange={fn()}
+    loading={false}
+    onConfirm={async () =&gt; {}}
+  /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `DIRECT_NODE`, `REVERSE_NODE` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Node Detail Mirrors Card</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const NodeDetailMirrorsCard = () =&gt; &lt;NodeMirrorsCard node={REVERSE_NODE} onAddMirror={fn()} onEditMirror={fn()} /&gt;;</code></pre>
               <div class="snippet-warning">Incomplete snippet: `DIRECT_NODE`, `REVERSE_NODE` could not be resolved statically.</div>
             </div>
             <div class="note ok">
@@ -9890,7 +9943,7 @@ import { Pill, PillLabel } from './Pill';</code></pre>
             </div>
             <pre><code>Component: src/modules/nodes/ui/ProviderMetaFieldsEditor.tsx::ProviderMetaFieldsEditor</code></pre>
             <pre><code>Props:</code></pre>
-            <pre><code>descriptor?: { capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: &quot;builtin&quot; | &quot;plugin&quot;; }
+            <pre><code>descriptor?: { capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: &quot;builtin&quot; | &quot;plugin&quot;; }
 
 entries: Record&lt;string, string&gt;
 
@@ -10381,7 +10434,7 @@ boundNodesByProvider: ReadonlyMap&lt;number, { agent_addr: string; agent_id?: st
 
 categoryFilter: &quot;all&quot; | &quot;dns&quot; | &quot;vm&quot;
 
-descriptorByKind: ReadonlyMap&lt;string, { capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: &quot;builtin&quot; | &quot;plugin&quot;; }&gt;
+descriptorByKind: ReadonlyMap&lt;string, { capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: &quot;builtin&quot; | &quot;...
 
 error: string | null
 
