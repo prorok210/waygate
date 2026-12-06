@@ -1164,46 +1164,50 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await expect(page.getByText(/409|conflict/i)).toBeVisible();
     });
 
-    test('S13.B4 Rotate Step 2 genuine backend failure on node 2 halts Step 3 retirement', async ({
+    test('S13.B4 EditProviderDrawer rejects duplicate name with 409 and unsafe SSRF base_url in Test Connection & PATCH', async ({
       page,
       api,
       harness,
     }) => {
-      const legacy = await apiSeed.createProvider(api, { name: 'legacy-partial', kind: 'sprintbox' });
-      const node1 = await apiSeed.createNode(api, harness.agentAddr, {
-        name: 'rebind-node-1',
-        ip_provider_id: legacy.id,
+      const provA = await apiSeed.createProvider(api, {
+        name: uniqueSuffix('sb-conflict-a'),
+        kind: 'sprintbox',
       });
-      const node2 = await api.post<NodeDTO>(
-        '/api/v1/nodes',
-        buildHaproxyNodePayload(harness.secondaryAgentAddr, {
-          name: 'rebind-node-2',
-          ip_provider_id: legacy.id,
-        }),
-      );
+      const provB = await apiSeed.createProvider(api, {
+        name: uniqueSuffix('sb-conflict-b'),
+        kind: 'sprintbox',
+      });
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/providers`);
       await page
-        .locator('tr', { hasText: legacy.name })
-        .getByRole('button', { name: 'Rotate Credentials' })
+        .locator('tr', { hasText: provB.name })
+        .getByRole('button', { name: 'Edit', exact: true })
         .click();
-      await page.locator('#rot-prov-name').fill('replacement-partial');
-      await page.locator('#rot-field-api_token').fill('synthetic-partial-sb-token');
-      await page.getByRole('button', { name: 'Step 1: Create Replacement' }).click();
-      await expect(page.getByText('Replacement created:')).toBeVisible();
 
-      // Trigger genuine backend 404 on node 2 during Step 2 rebind (zero /api/v1/* mocks)
-      await api.delete(`/api/v1/nodes/${node2.id}`);
+      const dialog = page.getByRole('dialog');
+      await dialog.locator('#edit-prov-name').fill(provA.name);
+      await dialog.getByRole('button', { name: 'Save Changes' }).click();
+      await expect(dialog.getByText(/conflict \(409\)/i)).toBeVisible();
 
-      await page.getByRole('button', { name: 'Rebind 2 Node(s)' }).click();
-      await expect(page.getByText(`Rebind halted on node "${node2.name}"`)).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Retry Remaining Nodes' })).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Step 3: Retire Legacy Provider' })).toHaveCount(0);
+      await dialog.locator('#edit-prov-name').fill(`${provB.name}-ok`);
+      await dialog.getByRole('button', { name: /Advanced options/i }).click();
+      await dialog.locator('#edit-provider-field-base_url').fill('http://127.0.0.1:8080');
 
-      // Node 1 was rebound while legacy provider remains protected until all nodes are rebound
-      const node1Detail = await api.get<{ node: NodeDTO }>(`/api/v1/nodes/${node1.id}/detail`);
-      expect(node1Detail.node.ip_provider_id).not.toBe(legacy.id);
+      await dialog.getByRole('button', { name: 'Test Connection' }).click();
+      await expect(dialog.getByTestId('provider-test-result')).toContainText(
+        /400|invalid provider configuration/i,
+      );
+
+      await dialog.getByRole('button', { name: 'Save Changes' }).click();
+      await expect(dialog.locator('form > [role="alert"]')).toContainText(
+        /400|invalid provider configuration/i,
+      );
+
+      // Clearing unsafe base_url allows clean save without touching stored secret.
+      await dialog.locator('#edit-provider-field-base_url').fill('');
+      await dialog.getByRole('button', { name: 'Save Changes' }).click();
+      await expect(page.locator('tr', { hasText: `${provB.name}-ok` })).toBeVisible();
     });
 
     test('S13.B5 configured_keys never exposes raw credentials in API responses', async ({ api }) => {

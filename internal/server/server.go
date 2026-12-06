@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/prorok210/waygate/internal/auth"
@@ -65,6 +66,9 @@ type Server struct {
 	connectedIPs         ConnectedIPProvider
 	latestNodeSnapshot   func(nodeID int64) (metrics.NodeSnapshot, bool)
 	latestMetricOverride any
+
+	serverDiscoveryMu    sync.Mutex
+	serverDiscoveryCache map[int64]providerServersCacheEntry
 
 	apiMux *http.ServeMux
 	spa    http.Handler
@@ -238,8 +242,9 @@ func resolveServerProviderResolver(cfg Config, catalog ProviderCatalog) Provider
 		return cfg.ProviderResolver
 	}
 	return defaultProviderResolver{
-		cipher:  cfg.Cipher,
-		catalog: catalog,
+		cipher:     cfg.Cipher,
+		catalog:    catalog,
+		httpClient: ipmgmt.NewHTTPClient(ipmgmt.DefaultHTTPTimeout),
 	}
 }
 
@@ -376,6 +381,7 @@ func (s *Server) registerClusterRoutes(m *http.ServeMux) {
 	m.HandleFunc("/api/v1/nodes/{id}/config/reset", s.routeNodeConfigReset)
 	m.HandleFunc("/api/v1/nodes/{id}/rotate-ip", s.routeNodeRotateIP)
 	m.HandleFunc("/api/v1/nodes/{id}/reboot", s.routeNodeReboot)
+	m.HandleFunc("/api/v1/nodes/{id}/provider-info", s.routeNodeProviderInfo)
 	m.HandleFunc("/api/v1/nodes/{id}/sync", s.routeNodeSync)
 	m.HandleFunc("/api/v1/nodes/{id}/restart", s.routeNodeRestart)
 
@@ -415,7 +421,10 @@ func (s *Server) registerOpsAndSettingsRoutes(m *http.ServeMux) {
 	m.HandleFunc("/api/v1/ip/checks/run", s.routeIPChecksRun)
 	m.HandleFunc("/api/v1/providers", s.routeProviders)
 	m.HandleFunc("/api/v1/providers/catalog", s.routeProvidersCatalog)
+	m.HandleFunc("/api/v1/providers/test", s.routeProvidersTest)
 	m.HandleFunc("/api/v1/providers/{id}", s.routeProviderByID)
+	m.HandleFunc("/api/v1/providers/{id}/servers", s.routeProviderServers)
+	m.HandleFunc("/api/v1/providers/{id}/test", s.routeProviderTestByID)
 	m.HandleFunc("/api/v1/ip/rotations", s.routeIPRotations)
 	m.HandleFunc("/api/v1/ip/rotations/plan", s.routeIPRotationsPlan)
 	m.HandleFunc("/api/v1/ip/rotations/{id}/gate", s.routeIPRotationAction("gate"))
@@ -485,14 +494,12 @@ type providerContextCatalog interface {
 }
 
 type defaultProviderResolver struct {
-	cipher  auth.Cipher
-	catalog ProviderCatalog
+	cipher     auth.Cipher
+	catalog    ProviderCatalog
+	httpClient *http.Client
 }
 
 func (r defaultProviderResolver) ResolveProvider(ctx context.Context, p store.Provider) (ipmgmt.Provider, error) {
-	if r.catalog == nil {
-		return nil, errors.New("server: provider catalog is not configured")
-	}
 	cfgMap := map[string]string{}
 	if p.ConfigEnc != "" {
 		if r.cipher == nil {
@@ -509,8 +516,19 @@ func (r defaultProviderResolver) ResolveProvider(ctx context.Context, p store.Pr
 			return nil, fmt.Errorf("server: parse provider %d config failed", p.ID)
 		}
 	}
-	if ctxCat, ok := r.catalog.(providerContextCatalog); ok {
-		return ctxCat.NewProviderContext(ctx, p.Kind, cfgMap)
+	return r.ResolveProviderConfig(ctx, p.Kind, cfgMap)
+}
+
+func (r defaultProviderResolver) ResolveProviderConfig(ctx context.Context, kind string, cfgMap map[string]string) (ipmgmt.Provider, error) {
+	if r.catalog == nil {
+		return nil, errors.New("server: provider catalog is not configured")
 	}
-	return r.catalog.NewProvider(p.Kind, cfgMap)
+	var opts []ipmgmt.ProviderOption
+	if r.httpClient != nil {
+		opts = append(opts, ipmgmt.WithHTTPClient(r.httpClient))
+	}
+	if ctxCat, ok := r.catalog.(providerContextCatalog); ok {
+		return ctxCat.NewProviderContext(ctx, kind, cfgMap, opts...)
+	}
+	return r.catalog.NewProvider(kind, cfgMap, opts...)
 }

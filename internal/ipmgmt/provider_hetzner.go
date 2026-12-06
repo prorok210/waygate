@@ -3,6 +3,7 @@ package ipmgmt
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -21,6 +22,8 @@ const (
 
 	defaultHetznerPollInterval  = 2 * time.Second
 	defaultHetznerActionTimeout = 2 * time.Minute
+	hetznerServersPerPage       = 50
+	maxHetznerDiscoveryServers  = 200
 )
 
 // HetznerPrimaryRotationFlow returns the ordered human-readable steps executed
@@ -45,8 +48,8 @@ var hetznerAllowedKeys = map[string]struct{}{
 	"base_url":      {},
 }
 
-// HetznerProvider implements IPProvider, PrimaryIPRotator, and ServerRebooter
-// for the Hetzner Cloud REST API v1 supporting both Primary IPs and Floating IPs.
+// HetznerProvider implements IPProvider, PrimaryIPRotator, ServerRebooter, and
+// ServerDiscoverer for the Hetzner Cloud REST API v1 supporting both Primary IPs and Floating IPs.
 type HetznerProvider struct {
 	client        *apiClient
 	apiToken      string
@@ -63,6 +66,8 @@ var (
 	_ IPProvider       = (*HetznerProvider)(nil)
 	_ PrimaryIPRotator = (*HetznerProvider)(nil)
 	_ ServerRebooter   = (*HetznerProvider)(nil)
+	_ ServerDiscoverer = (*HetznerProvider)(nil)
+	_ ConnectionTester = (*HetznerProvider)(nil)
 )
 
 func newHetznerProvider(cfg map[string]string, opts providerOptions) (*HetznerProvider, error) {
@@ -138,12 +143,13 @@ func (p *HetznerProvider) Capabilities() Capabilities {
 		flow = HetznerPrimaryRotationFlow()
 	}
 	return Capabilities{
-		CanAllocateIP:    true,
-		CanManageDNS:     false,
-		RequiresManualIP: false,
-		CanRotateIP:      canRotate,
-		CanRebootServer:  true,
-		RotationFlow:     flow,
+		CanAllocateIP:      true,
+		CanManageDNS:       false,
+		RequiresManualIP:   false,
+		CanRotateIP:        canRotate,
+		CanRebootServer:    true,
+		CanDiscoverServers: true,
+		RotationFlow:       flow,
 	}
 }
 
@@ -498,10 +504,17 @@ type hetznerServerPublicIP struct {
 
 type hetznerServerInfo struct {
 	ID         int64  `json:"id"`
+	Name       string `json:"name"`
 	Status     string `json:"status"`
 	Datacenter *struct {
-		Name string `json:"name"`
+		Name     string `json:"name"`
+		Location *struct {
+			Name string `json:"name"`
+		} `json:"location"`
 	} `json:"datacenter"`
+	ServerType *struct {
+		Name string `json:"name"`
+	} `json:"server_type"`
 	PublicNet *struct {
 		IPv4 *hetznerServerPublicIP `json:"ipv4"`
 		IPv6 *hetznerServerPublicIP `json:"ipv6"`
@@ -955,4 +968,159 @@ func (p *HetznerProvider) RebootServer(ctx context.Context, req RebootServerRequ
 		Status:   "success",
 		Rebooted: true,
 	}, nil
+}
+
+// ListServers lists cloud VMs from the Hetzner Cloud account (paginated, capped at 200 servers).
+func (p *HetznerProvider) ListServers(ctx context.Context) ([]CloudServer, error) {
+	servers := make([]CloudServer, 0)
+	for page := 1; len(servers) < maxHetznerDiscoveryServers; page++ {
+		path := fmt.Sprintf("/servers?per_page=%d&page=%d", hetznerServersPerPage, page)
+		status, body, err := p.client.doJSON(ctx, http.MethodGet, path, nil)
+		if err != nil {
+			return nil, sanitizeError(err, p.apiToken)
+		}
+		if status < 200 || status >= 300 {
+			_, apiErr := p.parseAPIError(status, body)
+			return nil, apiErr
+		}
+		batch, nextPage, err := p.decodeServerListPage(body)
+		if err != nil {
+			return nil, err
+		}
+		for i := range batch {
+			if len(servers) >= maxHetznerDiscoveryServers {
+				break
+			}
+			srv := p.toCloudServer(&batch[i])
+			if err := validateCloudServer(&srv, p.apiToken); err != nil {
+				return nil, fmt.Errorf("hetzner invalid server in list: %w", err)
+			}
+			servers = append(servers, srv)
+		}
+		if nextPage <= page {
+			break
+		}
+		page = nextPage - 1
+	}
+	return servers, nil
+}
+
+// GetServer fetches live status and public network metadata for a single Hetzner Cloud server.
+func (p *HetznerProvider) GetServer(ctx context.Context, serverID string) (*CloudServer, error) {
+	id, err := validateNumericID(serverID, "server_id")
+	if err != nil {
+		return nil, err
+	}
+	info, err := p.getServer(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	out := p.toCloudServer(info)
+	if err := validateCloudServer(&out, p.apiToken); err != nil {
+		return nil, fmt.Errorf("hetzner invalid server %d response: %w", id, err)
+	}
+	return &out, nil
+}
+
+func (p *HetznerProvider) decodeServerListPage(body []byte) ([]hetznerServerInfo, int, error) {
+	var env struct {
+		Servers []hetznerServerInfo `json:"servers"`
+		Meta    *struct {
+			Pagination *struct {
+				NextPage *int `json:"next_page"`
+			} `json:"pagination"`
+		} `json:"meta"`
+	}
+	if err := decodeExternalJSON(body, &env); err != nil {
+		return nil, 0, fmt.Errorf("hetzner decode server list response: %w", sanitizeError(err, p.apiToken))
+	}
+	var nextPage int
+	if env.Meta != nil && env.Meta.Pagination != nil && env.Meta.Pagination.NextPage != nil {
+		nextPage = *env.Meta.Pagination.NextPage
+	}
+	return env.Servers, nextPage, nil
+}
+
+func (p *HetznerProvider) toCloudServer(info *hetznerServerInfo) CloudServer {
+	var out CloudServer
+	if info == nil {
+		return out
+	}
+	if info.ID > 0 {
+		out.ID = strconv.FormatInt(info.ID, 10)
+	}
+	out.Name = info.Name
+	out.Status = info.Status
+	if info.Datacenter != nil {
+		out.Datacenter = info.Datacenter.Name
+		if info.Datacenter.Location != nil {
+			out.Location = info.Datacenter.Location.Name
+		}
+	}
+	if info.ServerType != nil {
+		out.ServerType = info.ServerType.Name
+	}
+	if info.PublicNet != nil {
+		if info.PublicNet.IPv4 != nil {
+			out.PublicIPv4 = info.PublicNet.IPv4.IP
+			if info.PublicNet.IPv4.ID > 0 {
+				out.PrimaryIPv4ID = strconv.FormatInt(info.PublicNet.IPv4.ID, 10)
+			}
+		}
+		if info.PublicNet.IPv6 != nil {
+			out.PublicIPv6 = info.PublicNet.IPv6.IP
+			if info.PublicNet.IPv6.ID > 0 {
+				out.PrimaryIPv6ID = strconv.FormatInt(info.PublicNet.IPv6.ID, 10)
+			}
+		}
+	}
+	return out
+}
+
+// TestConnection verifies Hetzner Cloud API reachability and token validity via GET /servers?per_page=1.
+func (p *HetznerProvider) TestConnection(ctx context.Context) (ConnectionTestResult, error) {
+	start := time.Now()
+	status, body, err := p.client.doJSON(ctx, http.MethodGet, "/servers?per_page=1", nil)
+	latencyMs := max(time.Since(start).Milliseconds(), 0)
+	if err != nil {
+		return failedConnectionResult(latencyMs, err, p.apiToken)
+	}
+	if status < 200 || status >= 300 {
+		_, apiErr := p.parseAPIError(status, body)
+		return failedConnectionResult(latencyMs, apiErr, p.apiToken)
+	}
+
+	var resp struct {
+		Servers []json.RawMessage `json:"servers"`
+		Meta    *struct {
+			Pagination *struct {
+				TotalEntries *int `json:"total_entries"`
+			} `json:"pagination"`
+		} `json:"meta"`
+	}
+	if err := decodeExternalJSON(body, &resp); err != nil {
+		decErr := fmt.Errorf("hetzner decode servers response: %w", sanitizeError(err, p.apiToken))
+		return failedConnectionResult(latencyMs, decErr, p.apiToken)
+	}
+
+	accountHint := ""
+	if resp.Meta != nil && resp.Meta.Pagination != nil && resp.Meta.Pagination.TotalEntries != nil {
+		accountHint = formatServerCountHint(*resp.Meta.Pagination.TotalEntries)
+	} else if resp.Servers != nil {
+		accountHint = formatServerCountHint(len(resp.Servers))
+	}
+
+	return ConnectionTestResult{
+		OK:          true,
+		LatencyMs:   latencyMs,
+		Detail:      "Hetzner Cloud API reachable",
+		AccountHint: sanitizeTestMessage(accountHint, 128, p.apiToken),
+	}, nil
+}
+
+func formatServerCountHint(count int) string {
+	if count == 1 {
+		return "1 server"
+	}
+	return fmt.Sprintf("%d servers", count)
 }

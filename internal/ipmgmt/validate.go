@@ -567,6 +567,79 @@ func normalizeProviderIP(raw, expectedFamily string) (string, error) {
 	return addr.String(), nil
 }
 
+const maxCloudServerFieldLen = 256
+
+func sanitizeCloudField(field, raw string, maxLen int, secrets ...string) (string, error) {
+	cleaned := strings.TrimSpace(sanitizeString(raw, secrets...))
+	if hasControlChars(cleaned) {
+		return "", fmt.Errorf("%w: cloud server %s contains control characters", ErrInvalidConfig, field)
+	}
+	if maxLen > 0 && len(cleaned) > maxLen {
+		return "", fmt.Errorf("%w: cloud server %s exceeds max length %d", ErrInvalidConfig, field, maxLen)
+	}
+	return cleaned, nil
+}
+
+// validateCloudServer sanitizes discovered VM fields and fail-closed validates
+// any non-empty public IPv4/IPv6 addresses returned by an external provider.
+func validateCloudServer(srv *CloudServer, secrets ...string) error {
+	if srv == nil {
+		return fmt.Errorf("%w: cloud server is nil", ErrInvalidConfig)
+	}
+	fields := []struct {
+		name   string
+		ptr    *string
+		maxLen int
+	}{
+		{"id", &srv.ID, 128},
+		{"name", &srv.Name, maxCloudServerFieldLen},
+		{"status", &srv.Status, 64},
+		{"datacenter", &srv.Datacenter, maxCloudServerFieldLen},
+		{"location", &srv.Location, maxCloudServerFieldLen},
+		{"server_type", &srv.ServerType, maxCloudServerFieldLen},
+		{"primary_ipv4_id", &srv.PrimaryIPv4ID, 128},
+		{"primary_ipv6_id", &srv.PrimaryIPv6ID, 128},
+	}
+	for _, f := range fields {
+		cleaned, err := sanitizeCloudField(f.name, *f.ptr, f.maxLen, secrets...)
+		if err != nil {
+			return err
+		}
+		*f.ptr = cleaned
+	}
+	if srv.ID == "" {
+		return fmt.Errorf("%w: cloud server id is required", ErrInvalidConfig)
+	}
+	if srv.Name == "" {
+		srv.Name = srv.ID
+	}
+	srv.Status = strings.ToLower(srv.Status)
+	if srv.Status == "" {
+		srv.Status = "unknown"
+	}
+
+	ipChecks := []struct {
+		ptr    *string
+		family string
+	}{
+		{&srv.PublicIPv4, FamilyIPv4},
+		{&srv.PublicIPv6, FamilyIPv6},
+	}
+	for _, chk := range ipChecks {
+		raw := strings.TrimSpace(*chk.ptr)
+		if raw == "" {
+			*chk.ptr = ""
+			continue
+		}
+		norm, err := normalizeProviderIP(raw, chk.family)
+		if err != nil {
+			return fmt.Errorf("cloud server %q invalid public_%s: %w", srv.ID, chk.family, err)
+		}
+		*chk.ptr = norm
+	}
+	return nil
+}
+
 // joinIPPort formats host:port with IPv6 bracketing.
 func joinIPPort(ip string, port int) string {
 	return net.JoinHostPort(ip, fmt.Sprintf("%d", port))

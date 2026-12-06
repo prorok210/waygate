@@ -8,20 +8,33 @@ import { providersQueries } from '../api/providers.queries';
 import {
   ADD_PROVIDER_DEFAULT_VALUES,
   buildCreateProviderPayload,
+  buildTestProviderPayload,
   createAddProviderFormSchema,
   resolveEffectiveProviderConfig,
+  validateProviderConfigFields,
 } from '../model/provider.schema';
-import { useCreateProviderMutation } from './useProviderMutations';
+import { toConnectionTestState } from '../model/providerHelpers';
+import type { ProviderConnectionTestState } from '../model/providerHelpers';
+import { useCreateProviderMutation, useTestProviderConfigMutation } from './useProviderMutations';
 
 export function translateProviderFormError(code: string, t: ReturnType<typeof useI18n>['t']): string {
   if (code === 'errNameRequired') return t('providers.errNameRequired');
   if (code === 'errKindRequired') return t('providers.errKindRequired');
-  if (code === 'errReplacementNameRequired') return t('providers.errReplacementNameRequired');
-  if (code === 'errReplacementNameSame') return t('providers.errReplacementNameSame');
   if (code.startsWith('errFieldRequired:')) {
     return t('providers.errFieldRequired', { label: code.slice('errFieldRequired:'.length) });
   }
   return code;
+}
+
+export function translateConfigFieldErrors(
+  errors: Record<string, string>,
+  t: ReturnType<typeof useI18n>['t'],
+): Record<string, string> {
+  const translated: Record<string, string> = {};
+  for (const [key, code] of Object.entries(errors)) {
+    translated[key] = translateProviderFormError(code, t);
+  }
+  return translated;
 }
 
 export function useAddProviderForm(onOpenChange: (open: boolean) => void) {
@@ -29,6 +42,8 @@ export function useAddProviderForm(onOpenChange: (open: boolean) => void) {
   const { toast } = useToast();
 
   const [apiError, setApiError] = useState<string | null>(null);
+  const [configErrors, setConfigErrors] = useState<Record<string, string>>({});
+  const [testState, setTestState] = useState<ProviderConnectionTestState | null>(null);
   const catalogQuery = useQuery(providersQueries.catalog());
 
   const createMutation = useCreateProviderMutation({
@@ -48,6 +63,15 @@ export function useAddProviderForm(onOpenChange: (open: boolean) => void) {
     },
   });
 
+  const testMutation = useTestProviderConfigMutation({
+    onSuccess: (result) => {
+      setTestState(toConnectionTestState(result));
+    },
+    onError: (message) => {
+      setTestState({ ok: false, detail: message });
+    },
+  });
+
   const form = useForm({
     defaultValues: ADD_PROVIDER_DEFAULT_VALUES,
     validators: {
@@ -58,9 +82,13 @@ export function useAddProviderForm(onOpenChange: (open: boolean) => void) {
         const descriptor = filtered.find((d) => d.kind === value.selectedKind) ?? filtered[0];
 
         const parsed = createAddProviderFormSchema(descriptor).safeParse(value);
-        if (parsed.success) return undefined;
+        if (parsed.success) {
+          setConfigErrors({});
+          return undefined;
+        }
 
-        const fields: Partial<Record<'name' | 'selectedKind', string>> = {};
+        const fields: Record<string, string> = {};
+        const nextConfigErrs: Record<string, string> = {};
         let formMsg: string | undefined;
 
         for (const issue of parsed.error.issues) {
@@ -71,10 +99,17 @@ export function useAddProviderForm(onOpenChange: (open: boolean) => void) {
           } else if (root === 'selectedKind' && !fields.selectedKind) {
             fields.selectedKind = translated;
             if (!formMsg) formMsg = translated;
+          } else if (root === 'configValues' && typeof issue.path[1] === 'string') {
+            const fieldKey = issue.path[1];
+            nextConfigErrs[fieldKey] = translated;
+            fields[`configValues.${fieldKey}`] = translated;
+            const isHiddenAdvanced = descriptor?.fields.some((f) => f.key === fieldKey && f.advanced);
+            if (isHiddenAdvanced && !formMsg) formMsg = translated;
           } else if (!formMsg) {
             formMsg = translated;
           }
         }
+        setConfigErrors(nextConfigErrs);
         return { form: formMsg, fields };
       },
     },
@@ -86,6 +121,7 @@ export function useAddProviderForm(onOpenChange: (open: boolean) => void) {
       if (!descriptor) return;
 
       setApiError(null);
+      setConfigErrors({});
       createMutation.mutate(buildCreateProviderPayload(value, descriptor));
     },
   });
@@ -122,17 +158,57 @@ export function useAddProviderForm(onOpenChange: (open: boolean) => void) {
     form.setFieldValue('selectedKind', '');
     form.setFieldValue('configValues', {});
     setApiError(null);
+    setConfigErrors({});
+    setTestState(null);
   };
 
   const setSelectedKind = (next: string) => {
     form.setFieldValue('selectedKind', next);
     form.setFieldValue('configValues', {});
     setApiError(null);
+    setConfigErrors({});
+    setTestState(null);
   };
 
   const setConfigFieldValue = (key: string, val: string) => {
     form.setFieldValue('configValues', (prev) => ({ ...prev, [key]: val }));
     setApiError(null);
+    setTestState(null);
+    setConfigErrors((prev) => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
+
+  const handleTestConnection = () => {
+    if (!activeDescriptor) {
+      setApiError(t('providers.errKindRequired'));
+      return;
+    }
+    const rawErrors = validateProviderConfigFields(activeDescriptor, effectiveConfigValues);
+    const translated = translateConfigFieldErrors(rawErrors, t);
+    const firstKey = Object.keys(translated)[0];
+    if (firstKey) {
+      setConfigErrors(translated);
+      const isHiddenAdvanced = activeDescriptor.fields.some((f) => f.key === firstKey && f.advanced);
+      if (isHiddenAdvanced) {
+        setApiError(translated[firstKey]!);
+      }
+      return;
+    }
+
+    setApiError(null);
+    setConfigErrors({});
+    setTestState(null);
+    testMutation.mutate(
+      buildTestProviderPayload({
+        kind: activeDescriptor.kind,
+        descriptor: activeDescriptor,
+        configValues: effectiveConfigValues,
+      }),
+    );
   };
 
   return {
@@ -141,13 +217,17 @@ export function useAddProviderForm(onOpenChange: (open: boolean) => void) {
     descriptors,
     activeDescriptor,
     effectiveConfigValues,
+    configErrors,
     formError: apiError ?? formValidationError,
+    testState,
+    isTesting: testMutation.isPending,
     clearApiError: () => setApiError(null),
     isDirty,
     isPending: createMutation.isPending,
     setCategoryFilter,
     setSelectedKind,
     setConfigFieldValue,
+    handleTestConnection,
     handleSubmit: () => {
       void form.handleSubmit();
     },

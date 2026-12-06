@@ -1,0 +1,76 @@
+import { expect, fn, screen, within } from 'storybook/test';
+import { MOCK_NODES, MOCK_PROVIDERS, MOCK_PROVIDER_CATALOG } from '@/app/mocks/fixtures';
+import { handlers, resetMockState } from '@/app/mocks/handlers';
+import preview from '../../../../.storybook/preview';
+import { EditProviderDrawer } from './EditProviderDrawer';
+
+const CF_PROVIDER = MOCK_PROVIDERS[1]!;
+const CF_DESCRIPTOR = MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')!;
+const SB_DESCRIPTOR = MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'sprintbox')!;
+
+const meta = preview.meta({
+  title: 'Providers/EditProviderDrawer',
+  component: EditProviderDrawer,
+  args: {
+    provider: CF_PROVIDER,
+    descriptor: CF_DESCRIPTOR,
+    boundNodes: MOCK_NODES.slice(0, 1),
+    onUpdated: fn(),
+    onClose: fn(),
+  },
+  beforeEach({ msw }) {
+    resetMockState();
+    msw.use(...handlers);
+  },
+});
+
+export const CloudflareWithStoredSecret = meta.story({
+  play: async () => {
+    const dialog = await screen.findByRole('dialog');
+    await expect(within(dialog).getByLabelText(/Provider Instance Name/i)).toHaveValue('cf-dns');
+    await expect(within(dialog).getByLabelText(/Default Zone ID/i)).toHaveValue('zone-example-001');
+    await expect(within(dialog).getByText('Leave empty to keep the current secret')).toBeVisible();
+  },
+});
+
+export const ConnectionVerifiedInEdit = meta.story({
+  play: async ({ userEvent }) => {
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: /Test Connection/i }));
+    const banner = await within(dialog).findByTestId('provider-test-result');
+    await expect(within(banner).getByText('Connection verified')).toBeVisible();
+  },
+});
+
+export const ConnectionFailedInEdit = meta.story({
+  play: async ({ userEvent }) => {
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.type(within(dialog).getByLabelText(/API Token/i), 'invalid-token');
+    await userEvent.click(within(dialog).getByRole('button', { name: /Test Connection/i }));
+    const banner = await within(dialog).findByTestId('provider-test-result');
+    await expect(within(banner).getByText(/Authentication failed/i)).toBeVisible();
+  },
+});
+
+export const SprintboxAdvancedExpanded = meta.story({
+  args: {
+    provider: {
+      id: 7,
+      name: 'sb-custom-eu',
+      kind: 'sprintbox',
+      category: 'vm',
+      configured_keys: ['api_token', 'auth_scheme', 'base_url'],
+      public_config: {
+        auth_scheme: 'Token',
+        base_url: 'https://cp.example.com/api/v1',
+      },
+      created_at: '2026-11-12T08:00:00Z',
+      updated_at: '2026-12-01T12:00:00Z',
+    },
+    descriptor: SB_DESCRIPTOR,
+  },
+  play: async () => {
+    const dialog = await screen.findByRole('dialog');
+    await expect(within(dialog).getByLabelText(/API Base URL/i)).toHaveValue('https://cp.example.com/api/v1');
+  },
+});

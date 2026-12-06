@@ -43,8 +43,10 @@ When `providers_dir` is configured (`""` disables plugin loading; a non-existent
    - `category` must be `"vm"` or `"dns"`.
    - `fields` (account-level configuration) and optional `node_fields` (per-node `ip_provider_meta` / `dns_provider_meta` fields) are each capped at `32` descriptors with unique keys per section, optional `advanced: true` UI flag, and `type` in `("text", "password", "select")`.
    - `node_fields` MUST NOT declare `secret: true` or `type: "password"` — plugins violating this fail discovery closed.
-   - `rotation_flow` (optional for `category: "vm"` when `can_rotate_ip: true`) is capped at `16` non-empty steps (`<= 128` runes each, no control characters). `category: "dns"` plugins must not set `can_rotate_ip`, `can_reboot_server`, or `rotation_flow`.
-   - All IP addresses returned by `allocate_ip` and `rotate_ip`, and DNS changes returned by `update_records`, are validated by `waygated` (`ValidatePublicIPFamily`, `ValidateFQDN`) before persistence.
+   - `capabilities` must match `category`:
+     - `category: "vm"` plugins must set `can_allocate_ip` or `requires_manual_ip`, and must not set `can_manage_dns`. Optional VM flags: `can_rotate_ip`, `can_reboot_server`, `can_discover_servers`.
+     - `rotation_flow` (optional for `category: "vm"` when `can_rotate_ip: true`) is capped at `16` non-empty steps (`<= 128` runes each, no control characters). `category: "dns"` plugins must not set `can_rotate_ip`, `can_reboot_server`, `can_discover_servers`, or `rotation_flow`.
+   - All IP addresses returned by `allocate_ip`, `rotate_ip`, `list_servers`, and `get_server`, and DNS changes returned by `update_records`, are validated by `waygated` (`ValidatePublicIPFamily`, `ValidateFQDN`) before persistence.
 
 ---
 
@@ -57,7 +59,7 @@ Every invocation sends a single JSON object on `stdin` and expects a single JSON
 ```json
 {
   "protocol_version": 1,
-  "action": "manifest | validate | allocate_ip | assign_ip | release_ip | reboot_server | rotate_ip | update_records",
+  "action": "manifest | validate | test | allocate_ip | assign_ip | release_ip | reboot_server | rotate_ip | list_servers | get_server | update_records",
   "config": {
     "api_token": "example-token"
   },
@@ -104,6 +106,7 @@ Request `config` and `payload` are empty. Response `result`:
     "requires_manual_ip": false,
     "can_rotate_ip": true,
     "can_reboot_server": true,
+    "can_discover_servers": true,
     "rotation_flow": ["allocate_ip", "assign_ip", "release_ip"]
   },
   "fields": [
@@ -258,7 +261,7 @@ On partial failure, a DNS plugin may return `"ok": false, "error": "..."` along 
 
 #### 7. `reboot_server` (optional, `category: "vm"` with `can_reboot_server: true`)
 
-`can_reboot_server`, `can_rotate_ip`, and `rotation_flow` are **optional** in `protocol_version: 1` manifests for strict backward compatibility — existing v1 manifests that omit them default to `false`, `false`, and empty (`[]`).
+`can_reboot_server`, `can_rotate_ip`, `can_discover_servers`, and `rotation_flow` are **optional** in `protocol_version: 1` manifests for strict backward compatibility — existing v1 manifests that omit them default to `false` (`[]` for `rotation_flow`).
 
 Request `payload`:
 
@@ -307,6 +310,81 @@ Response `result` (RFC 5737 / RFC 3849 example IPs only):
 }
 ```
 
+#### 9. `test` (optional connectivity & credential check)
+
+Verifies live API reachability and credential validity without mutating cloud or DNS state. If a legacy protocol v1 plugin replies with `"ok": false` and `"error": "unsupported action ..."`, `waygated` automatically falls back to invoking `"validate"`.
+
+Request includes `config`; `payload` is empty. Response `result`:
+
+```json
+{
+  "ok": true,
+  "detail": "Example VM plugin connection verified",
+  "account_hint": "eu-central"
+}
+```
+
+#### 10. `list_servers` (optional, `category: "vm"` with `can_discover_servers: true`)
+
+Returns the list of cloud VMs available under the configured provider credentials. When `can_discover_servers` is `false`, Waygate fails closed (`ErrUnsupported`) without spawning the plugin executable.
+
+Request `payload`: `{}` (or `null`).
+
+Response `result` (RFC 5737 / RFC 3849 example IPs only):
+
+```json
+{
+  "servers": [
+    {
+      "id": "ex-srv-1",
+      "name": "example-eu-edge-1",
+      "status": "running",
+      "datacenter": "eu-central-dc1",
+      "location": "eu-central",
+      "server_type": "ex-vcpu-2",
+      "public_ipv4": "198.51.100.10",
+      "public_ipv6": "2001:db8::10",
+      "primary_ipv4_id": "ex-ipv4-100",
+      "primary_ipv6_id": "ex-ipv6-100"
+    }
+  ]
+}
+```
+
+All non-empty `public_ipv4` / `public_ipv6` values are normalized (IPv6 `/64` CIDRs convert to `::1`) and fail-closed validated as public Internet addresses (private, loopback, and link-local ranges are rejected).
+
+#### 11. `get_server` (optional, `category: "vm"` with `can_discover_servers: true`)
+
+Fetches live VM metadata and current public IPs for a single `server_id`.
+
+Request `payload`:
+
+```json
+{
+  "server_id": "ex-srv-1"
+}
+```
+
+Response `result`:
+
+```json
+{
+  "server": {
+    "id": "ex-srv-1",
+    "name": "example-eu-edge-1",
+    "status": "running",
+    "datacenter": "eu-central-dc1",
+    "location": "eu-central",
+    "server_type": "ex-vcpu-2",
+    "public_ipv4": "198.51.100.10",
+    "public_ipv6": "2001:db8::10",
+    "primary_ipv4_id": "ex-ipv4-100",
+    "primary_ipv6_id": "ex-ipv6-100"
+  }
+}
+```
+
+Return `"ok": false` with a `"not_found"` / `"not found"` error message (or `"result": {"server": null}`) if the server no longer exists.
 ---
 
 ## Reference Implementation

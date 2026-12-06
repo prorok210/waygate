@@ -1163,6 +1163,11 @@ func testOpenAPIIPProvidersAndRotations(t *testing.T, h *contractHarness) {
 	var catResp ListEnvelope[ProviderDescriptorDTO]
 	require.NoError(t, json.Unmarshal(catRec.Body.Bytes(), &catResp))
 	assert.GreaterOrEqual(t, len(catResp.Items), 4)
+	for _, desc := range catResp.Items {
+		if desc.Kind == "hetzner" || desc.Kind == "example-vm" {
+			assert.True(t, desc.Capabilities.CanDiscoverServers, "kind=%s must support discovery", desc.Kind)
+		}
+	}
 
 	h.do(env, http.MethodGet, "/api/v1/providers/catalog?category=vm", nil, sess, http.StatusOK)
 
@@ -1179,15 +1184,37 @@ func testOpenAPIIPProvidersAndRotations(t *testing.T, h *contractHarness) {
 	require.NoError(t, json.Unmarshal(pluginProvRec.Body.Bytes(), &pluginProv))
 	assert.Equal(t, "example-vm", pluginProv.Kind)
 	assert.Equal(t, "vm", pluginProv.Category)
-	h.do(env, http.MethodDelete, "/api/v1/providers/"+strconv.FormatInt(pluginProv.ID, 10), nil, sess, http.StatusOK)
+	exerciseOpenAPIPluginProviderEditAndTest(t, h, env, sess, pluginProv)
+
+	// GET /api/v1/providers/{id}/servers
+	serversRec := h.do(env, http.MethodGet, "/api/v1/providers/"+strconv.FormatInt(pluginProv.ID, 10)+"/servers?refresh=true", nil, sess, http.StatusOK)
+	var serversResp ProviderServersResponse
+	require.NoError(t, json.Unmarshal(serversRec.Body.Bytes(), &serversResp))
+	assert.GreaterOrEqual(t, len(serversResp.Items), 3)
 
 	node := &store.Node{
-		Name:       "ip-node-1",
-		AgentAddr:  "10.250.0.30:9223",
-		PublicIPv4: "198.51.100.30",
-		Enabled:    true,
+		Name:               "ip-node-1",
+		AgentAddr:          "10.250.0.30:9223",
+		PublicIPv4:         "198.51.100.30",
+		IPProviderID:       &pluginProv.ID,
+		IPProviderMetaJSON: `{"server_id":"ex-srv-1"}`,
+		Enabled:            true,
 	}
 	require.NoError(t, env.st.CreateNode(ctx, node))
+
+	// GET /api/v1/nodes/{id}/provider-info
+	pInfoRec := h.do(env, http.MethodGet, "/api/v1/nodes/"+strconv.FormatInt(node.ID, 10)+"/provider-info", nil, sess, http.StatusOK)
+	var pInfoResp NodeProviderInfoDTO
+	require.NoError(t, json.Unmarshal(pInfoRec.Body.Bytes(), &pInfoResp))
+	assert.True(t, pInfoResp.Supported)
+	assert.True(t, pInfoResp.IPv4Drift)
+	require.NotNil(t, pInfoResp.Server)
+	assert.Equal(t, "ex-srv-1", pInfoResp.Server.ID)
+
+	node.IPProviderID = nil
+	node.IPProviderMetaJSON = "{}"
+	require.NoError(t, env.st.UpdateNode(ctx, node))
+	h.do(env, http.MethodDelete, "/api/v1/providers/"+strconv.FormatInt(pluginProv.ID, 10), nil, sess, http.StatusOK)
 
 	// POST /api/v1/providers
 	provRec := h.do(env, http.MethodPost, "/api/v1/providers", map[string]any{
@@ -1285,6 +1312,66 @@ func testOpenAPIIPProvidersAndRotations(t *testing.T, h *contractHarness) {
 
 	// DELETE /api/v1/providers/{id}
 	h.do(env, http.MethodDelete, "/api/v1/providers/"+strconv.FormatInt(prov.ID, 10), nil, sess, http.StatusOK)
+}
+
+func exerciseOpenAPIPluginProviderEditAndTest(
+	t *testing.T,
+	h *contractHarness,
+	env *testEnv,
+	sess *clientSession,
+	pluginProv ProviderDTO,
+) {
+	t.Helper()
+
+	idStr := strconv.FormatInt(pluginProv.ID, 10)
+	candSecret := "example-plugin-candidate-token"
+
+	// POST /api/v1/providers/test (new candidate config)
+	testNewRec := h.do(env, http.MethodPost, "/api/v1/providers/test", map[string]any{
+		"kind": "example-vm",
+		"config": map[string]string{
+			"api_token": candSecret,
+			"region":    "eu-central",
+		},
+	}, sess, http.StatusOK)
+	var testNewResp ProviderTestResponse
+	require.NoError(t, json.Unmarshal(testNewRec.Body.Bytes(), &testNewResp))
+	assert.True(t, testNewResp.OK)
+	assertNoSecretLeak(t, "POST /providers/test new", testNewRec.Body.String(), candSecret)
+
+	// POST /api/v1/providers/test (editing existing provider while preserving stored secret)
+	testEditRec := h.do(env, http.MethodPost, "/api/v1/providers/test", map[string]any{
+		"kind":        "example-vm",
+		"provider_id": pluginProv.ID,
+		"config": map[string]string{
+			"region": "us-east",
+		},
+	}, sess, http.StatusOK)
+	var testEditResp ProviderTestResponse
+	require.NoError(t, json.Unmarshal(testEditRec.Body.Bytes(), &testEditResp))
+	assert.True(t, testEditResp.OK)
+	assertNoSecretLeak(t, "POST /providers/test edit", testEditRec.Body.String(), "example-plugin-contract-token")
+
+	// PATCH /api/v1/providers/{id} (rename + update non-secret field while keeping secret)
+	patchRec := h.do(env, http.MethodPatch, "/api/v1/providers/"+idStr, map[string]any{
+		"name": "contract-plugin-vm-edited",
+		"config": map[string]string{
+			"region": "us-east",
+		},
+	}, sess, http.StatusOK)
+	var patched ProviderDTO
+	require.NoError(t, json.Unmarshal(patchRec.Body.Bytes(), &patched))
+	assert.Equal(t, "contract-plugin-vm-edited", patched.Name)
+	assert.Equal(t, map[string]string{"region": "us-east"}, patched.PublicConfig)
+	assert.Contains(t, patched.ConfiguredKeys, "api_token")
+	assertNoSecretLeak(t, "PATCH /providers/{id}", patchRec.Body.String(), "example-plugin-contract-token")
+
+	// POST /api/v1/providers/{id}/test
+	testSavedRec := h.do(env, http.MethodPost, "/api/v1/providers/"+idStr+"/test", nil, sess, http.StatusOK)
+	var testSavedResp ProviderTestResponse
+	require.NoError(t, json.Unmarshal(testSavedRec.Body.Bytes(), &testSavedResp))
+	assert.True(t, testSavedResp.OK)
+	assertNoSecretLeak(t, "POST /providers/{id}/test", testSavedRec.Body.String(), "example-plugin-contract-token")
 }
 
 func testOpenAPIAdminsAndSettings(t *testing.T, h *contractHarness) {

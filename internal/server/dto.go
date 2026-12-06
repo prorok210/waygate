@@ -701,6 +701,14 @@ type ProviderDTO struct {
 	UpdatedAt      time.Time         `json:"updated_at"`
 }
 
+// ProviderTestResponse represents the outcome of a live provider API connectivity test.
+type ProviderTestResponse struct {
+	OK          bool   `json:"ok"`
+	LatencyMs   int64  `json:"latency_ms"`
+	Detail      string `json:"detail"`
+	AccountHint string `json:"account_hint,omitempty"`
+}
+
 // ProviderFieldDTO describes a single configurable field in a provider schema.
 type ProviderFieldDTO struct {
 	Key         string   `json:"key"`
@@ -715,12 +723,49 @@ type ProviderFieldDTO struct {
 
 // ProviderCapabilitiesDTO describes automated capabilities advertised by a provider.
 type ProviderCapabilitiesDTO struct {
-	CanAllocateIP    bool     `json:"can_allocate_ip"`
-	CanManageDNS     bool     `json:"can_manage_dns"`
-	RequiresManualIP bool     `json:"requires_manual_ip"`
-	CanRotateIP      bool     `json:"can_rotate_ip"`
-	CanRebootServer  bool     `json:"can_reboot_server"`
-	RotationFlow     []string `json:"rotation_flow,omitempty"`
+	CanAllocateIP      bool     `json:"can_allocate_ip"`
+	CanManageDNS       bool     `json:"can_manage_dns"`
+	RequiresManualIP   bool     `json:"requires_manual_ip"`
+	CanRotateIP        bool     `json:"can_rotate_ip"`
+	CanRebootServer    bool     `json:"can_reboot_server"`
+	CanDiscoverServers bool     `json:"can_discover_servers"`
+	RotationFlow       []string `json:"rotation_flow,omitempty"`
+}
+
+// CloudServerDTO represents a cloud VM discovered from a VM provider.
+type CloudServerDTO struct {
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	Status        string `json:"status"`
+	Datacenter    string `json:"datacenter,omitempty"`
+	Location      string `json:"location,omitempty"`
+	ServerType    string `json:"server_type,omitempty"`
+	PublicIPv4    string `json:"public_ipv4,omitempty"`
+	PublicIPv6    string `json:"public_ipv6,omitempty"`
+	PrimaryIPv4ID string `json:"primary_ipv4_id,omitempty"`
+	PrimaryIPv6ID string `json:"primary_ipv6_id,omitempty"`
+}
+
+// ProviderServersResponse wraps cloud VMs discovered from a provider account.
+type ProviderServersResponse struct {
+	Items []CloudServerDTO `json:"items"`
+}
+
+// NodeProviderInfoDTO describes on-demand live VM metadata and IP drift for a node.
+type NodeProviderInfoDTO struct {
+	NodeID         int64           `json:"node_id"`
+	Supported      bool            `json:"supported"`
+	ProviderID     *int64          `json:"provider_id,omitempty"`
+	ProviderName   string          `json:"provider_name,omitempty"`
+	ProviderKind   string          `json:"provider_kind,omitempty"`
+	ServerID       string          `json:"server_id,omitempty"`
+	Server         *CloudServerDTO `json:"server"`
+	IPv4Drift      bool            `json:"ipv4_drift"`
+	IPv6Drift      bool            `json:"ipv6_drift"`
+	NodePublicIPv4 string          `json:"node_public_ipv4,omitempty"`
+	NodePublicIPv6 string          `json:"node_public_ipv6,omitempty"`
+	ErrorCode      string          `json:"error_code,omitempty"`
+	Error          string          `json:"error,omitempty"`
 }
 
 // ProviderDescriptorDTO describes a built-in or external plugin provider from the catalog.
@@ -1228,13 +1273,37 @@ func capabilitiesToDTO(c ipmgmt.Capabilities) ProviderCapabilitiesDTO {
 		flow = slices.Clone(c.RotationFlow)
 	}
 	return ProviderCapabilitiesDTO{
-		CanAllocateIP:    c.CanAllocateIP,
-		CanManageDNS:     c.CanManageDNS,
-		RequiresManualIP: c.RequiresManualIP,
-		CanRotateIP:      c.CanRotateIP,
-		CanRebootServer:  c.CanRebootServer,
-		RotationFlow:     flow,
+		CanAllocateIP:      c.CanAllocateIP,
+		CanManageDNS:       c.CanManageDNS,
+		RequiresManualIP:   c.RequiresManualIP,
+		CanRotateIP:        c.CanRotateIP,
+		CanRebootServer:    c.CanRebootServer,
+		CanDiscoverServers: c.CanDiscoverServers,
+		RotationFlow:       flow,
 	}
+}
+
+func cloudServerToDTO(s ipmgmt.CloudServer) CloudServerDTO {
+	return CloudServerDTO{
+		ID:            s.ID,
+		Name:          s.Name,
+		Status:        s.Status,
+		Datacenter:    s.Datacenter,
+		Location:      s.Location,
+		ServerType:    s.ServerType,
+		PublicIPv4:    s.PublicIPv4,
+		PublicIPv6:    s.PublicIPv6,
+		PrimaryIPv4ID: s.PrimaryIPv4ID,
+		PrimaryIPv6ID: s.PrimaryIPv6ID,
+	}
+}
+
+func cloudServersToDTO(in []ipmgmt.CloudServer) []CloudServerDTO {
+	out := make([]CloudServerDTO, len(in))
+	for i, s := range in {
+		out[i] = cloudServerToDTO(s)
+	}
+	return out
 }
 
 func fieldDescriptorsToDTO(in []ipmgmt.FieldDescriptor) []ProviderFieldDTO {

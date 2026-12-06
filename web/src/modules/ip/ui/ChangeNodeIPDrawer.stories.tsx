@@ -52,6 +52,7 @@ const HETZNER_PRIMARY_PROVIDER: NodeBoundProviderDTO = {
     can_manage_dns: false,
     can_reboot_server: true,
     can_rotate_ip: true,
+    can_discover_servers: true,
     requires_manual_ip: false,
     rotation_flow: [
       'Power off server',
@@ -76,6 +77,7 @@ const SPRINTBOX_ALLOC_PROVIDER: NodeBoundProviderDTO = {
     can_manage_dns: false,
     can_reboot_server: false,
     can_rotate_ip: false,
+    can_discover_servers: false,
     requires_manual_ip: false,
   },
   meta: {},
@@ -92,6 +94,7 @@ const CLOUDFLARE_DNS: NodeBoundProviderDTO = {
     can_manage_dns: true,
     can_reboot_server: false,
     can_rotate_ip: false,
+    can_discover_servers: false,
     requires_manual_ip: false,
   },
   meta: { record_name: 'core-de-02.example.com' },

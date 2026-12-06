@@ -1,13 +1,15 @@
 import { z } from 'zod';
-import type { CreateProviderRequest, ProviderCategory, ProviderDescriptorDTO } from '@/api/types';
-import { buildInitialFieldValues } from './providerHelpers';
+import type {
+  CreateProviderRequest,
+  PatchProviderRequest,
+  ProviderCategory,
+  ProviderDTO,
+  ProviderDescriptorDTO,
+  TestProviderRequest,
+} from '@/api/types';
+import { buildEditFieldValues, buildInitialFieldValues, isSecretProviderField } from './providerHelpers';
 
-export type ProviderFormErrorCode =
-  | 'errNameRequired'
-  | 'errKindRequired'
-  | 'errReplacementNameRequired'
-  | 'errReplacementNameSame'
-  | `errFieldRequired:${string}`;
+export type ProviderFormErrorCode = 'errNameRequired' | 'errKindRequired' | `errFieldRequired:${string}`;
 
 export interface AddProviderFormValues {
   categoryFilter: 'all' | ProviderCategory;
@@ -23,6 +25,11 @@ export const ADD_PROVIDER_DEFAULT_VALUES: AddProviderFormValues = {
   configValues: {},
 };
 
+export interface EditProviderFormValues {
+  name: string;
+  configValues: Record<string, string>;
+}
+
 export function resolveEffectiveProviderConfig(
   descriptor: ProviderDescriptorDTO | undefined,
   configValues: Record<string, string>,
@@ -31,6 +38,31 @@ export function resolveEffectiveProviderConfig(
     ...buildInitialFieldValues(descriptor),
     ...configValues,
   };
+}
+
+export function validateProviderConfigFields(
+  descriptor: ProviderDescriptorDTO | undefined,
+  configValues: Record<string, string>,
+  options?: { configuredKeys?: readonly string[]; preserveConfiguredSecrets?: boolean },
+): Record<string, ProviderFormErrorCode> {
+  const errors: Record<string, ProviderFormErrorCode> = {};
+  if (!descriptor) return errors;
+
+  const effective = resolveEffectiveProviderConfig(descriptor, configValues);
+  const configuredSet = new Set(options?.configuredKeys ?? []);
+
+  for (const field of descriptor.fields) {
+    if (!field.required) continue;
+    const isPreservedSecret =
+      Boolean(options?.preserveConfiguredSecrets) &&
+      isSecretProviderField(field) &&
+      configuredSet.has(field.key);
+    if (isPreservedSecret) continue;
+    if (!(effective[field.key] ?? '').trim()) {
+      errors[field.key] = `errFieldRequired:${field.label}`;
+    }
+  }
+  return errors;
 }
 
 export function createAddProviderFormSchema(descriptor: ProviderDescriptorDTO | undefined) {
@@ -59,104 +91,140 @@ export function createAddProviderFormSchema(descriptor: ProviderDescriptorDTO | 
         return;
       }
 
-      const effective = resolveEffectiveProviderConfig(descriptor, values.configValues);
-      for (const field of descriptor.fields) {
-        if (field.required && !(effective[field.key] ?? '').trim()) {
-          ctx.addIssue({
-            code: 'custom',
-            path: ['configValues', field.key],
-            message: `errFieldRequired:${field.label}` satisfies ProviderFormErrorCode,
-          });
-        }
+      const fieldErrors = validateProviderConfigFields(descriptor, values.configValues);
+      for (const [key, code] of Object.entries(fieldErrors)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['configValues', key],
+          message: code,
+        });
       }
     });
+}
+
+function collectTrimmedConfig(
+  descriptor: ProviderDescriptorDTO | undefined,
+  configValues: Record<string, string>,
+): Record<string, string> {
+  const trimmedConfig: Record<string, string> = {};
+  if (!descriptor) {
+    for (const [key, val] of Object.entries(configValues)) {
+      const trimmed = val.trim();
+      if (trimmed) trimmedConfig[key] = trimmed;
+    }
+    return trimmedConfig;
+  }
+
+  const effective = resolveEffectiveProviderConfig(descriptor, configValues);
+  for (const field of descriptor.fields) {
+    const val = (effective[field.key] ?? '').trim();
+    if (val) trimmedConfig[field.key] = val;
+  }
+  return trimmedConfig;
 }
 
 export function buildCreateProviderPayload(
   values: AddProviderFormValues,
   descriptor: ProviderDescriptorDTO,
 ): CreateProviderRequest {
-  const effective = resolveEffectiveProviderConfig(descriptor, values.configValues);
-  const trimmedConfig: Record<string, string> = {};
-  for (const field of descriptor.fields) {
-    const val = (effective[field.key] ?? '').trim();
-    if (val) trimmedConfig[field.key] = val;
-  }
   return {
     name: values.name.trim(),
     kind: descriptor.kind,
-    config: trimmedConfig,
+    config: collectTrimmedConfig(descriptor, values.configValues),
   };
 }
 
-export interface RotateProviderStep1Values {
-  replacementName: string;
-  configValues: Record<string, string>;
-}
-
-export function createRotateProviderStep1DefaultValues(
-  legacyProviderName: string,
-): RotateProviderStep1Values {
-  return {
-    replacementName: `${legacyProviderName}-rotated`,
-    configValues: {},
-  };
-}
-
-export function createRotateProviderStep1Schema(
-  legacyProviderName: string,
+export function createEditProviderDefaultValues(
+  provider: ProviderDTO,
   descriptor: ProviderDescriptorDTO | undefined,
+): EditProviderFormValues {
+  return {
+    name: provider.name,
+    configValues: buildEditFieldValues(descriptor, provider),
+  };
+}
+
+export function createEditProviderFormSchema(
+  descriptor: ProviderDescriptorDTO | undefined,
+  configuredKeys: readonly string[],
 ) {
   return z
     .object({
-      replacementName: z.string(),
+      name: z.string(),
       configValues: z.record(z.string(), z.string()),
     })
     .superRefine((values, ctx) => {
-      const trimmedName = values.replacementName.trim();
-      if (!trimmedName) {
+      if (!values.name.trim()) {
         ctx.addIssue({
           code: 'custom',
-          path: ['replacementName'],
-          message: 'errReplacementNameRequired' satisfies ProviderFormErrorCode,
-        });
-      } else if (trimmedName === legacyProviderName) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['replacementName'],
-          message: 'errReplacementNameSame' satisfies ProviderFormErrorCode,
+          path: ['name'],
+          message: 'errNameRequired' satisfies ProviderFormErrorCode,
         });
       }
 
-      if (descriptor) {
-        const effective = resolveEffectiveProviderConfig(descriptor, values.configValues);
-        for (const field of descriptor.fields) {
-          if (field.required && !(effective[field.key] ?? '').trim()) {
-            ctx.addIssue({
-              code: 'custom',
-              path: ['configValues', field.key],
-              message: `errFieldRequired:${field.label}` satisfies ProviderFormErrorCode,
-            });
-          }
-        }
+      const fieldErrors = validateProviderConfigFields(descriptor, values.configValues, {
+        configuredKeys,
+        preserveConfiguredSecrets: true,
+      });
+      for (const [key, code] of Object.entries(fieldErrors)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['configValues', key],
+          message: code,
+        });
       }
     });
 }
 
-export function buildReplacementProviderPayload(
-  values: RotateProviderStep1Values,
-  kind: string,
+export function hasProviderConfigChanges(
+  values: EditProviderFormValues,
+  provider: ProviderDTO,
   descriptor: ProviderDescriptorDTO | undefined,
-): CreateProviderRequest {
-  const effective = resolveEffectiveProviderConfig(descriptor, values.configValues);
-  const config: Record<string, string> = {};
-  for (const [key, val] of Object.entries(effective)) {
-    const trimmed = val.trim();
-    if (trimmed) config[key] = trimmed;
+): boolean {
+  const initialPublic = provider.public_config ?? {};
+  const nextConfig = collectTrimmedConfig(descriptor, values.configValues);
+  const fields = descriptor?.fields ?? [];
+
+  for (const field of fields) {
+    const nextVal = nextConfig[field.key] ?? '';
+    if (isSecretProviderField(field)) {
+      if (nextVal !== '') return true;
+      continue;
+    }
+    const prevVal = (initialPublic[field.key] ?? '').trim();
+    if (nextVal !== prevVal) return true;
   }
+
+  for (const [key, prevVal] of Object.entries(initialPublic)) {
+    if ((nextConfig[key] ?? '') !== prevVal.trim()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function buildPatchProviderPayload(
+  values: EditProviderFormValues,
+  provider: ProviderDTO,
+  descriptor: ProviderDescriptorDTO | undefined,
+): PatchProviderRequest {
+  const trimmedConfig = collectTrimmedConfig(descriptor, values.configValues);
+  const configChanged = hasProviderConfigChanges(values, provider, descriptor);
   return {
-    name: values.replacementName.trim(),
-    kind,
-    config,
+    name: values.name.trim(),
+    ...(configChanged ? { config: trimmedConfig } : {}),
+  };
+}
+
+export function buildTestProviderPayload(options: {
+  kind: string;
+  descriptor?: ProviderDescriptorDTO;
+  configValues: Record<string, string>;
+  providerId?: number;
+}): TestProviderRequest {
+  return {
+    kind: options.kind,
+    config: collectTrimmedConfig(options.descriptor, options.configValues),
+    ...(options.providerId !== undefined ? { provider_id: options.providerId } : {}),
   };
 }

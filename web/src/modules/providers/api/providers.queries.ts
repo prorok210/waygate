@@ -5,10 +5,14 @@ import { toQueryString } from '@/api/queryString';
 import type {
   CreateProviderRequest,
   OKResponse,
+  PatchProviderRequest,
   ProviderCatalogResponse,
   ProviderCategory,
   ProviderDTO,
   ProviderListResponse,
+  ProviderServersResponse,
+  ProviderTestResponse,
+  TestProviderRequest,
 } from '@/api/types';
 import { createQueryKeys } from '@/common/queryKeys';
 
@@ -18,6 +22,7 @@ export const providersKeys = {
   all: () => keys.all,
   catalog: (category?: ProviderCategory) => keys.of('catalog', category ?? 'all'),
   list: (category?: ProviderCategory) => keys.of('list', category ?? 'all'),
+  servers: (id: number) => keys.of('servers', id),
 };
 
 export const providersApi = {
@@ -28,7 +33,17 @@ export const providersApi = {
     ),
   list: (category?: ProviderCategory, options?: RequestOptions) =>
     apiClient.get<ProviderListResponse>(`/api/v1/providers${toQueryString({ category })}`, options),
+  servers: (id: number, refresh = false, options?: RequestOptions) =>
+    apiClient.get<ProviderServersResponse>(
+      `/api/v1/providers/${id}/servers${toQueryString({ refresh: refresh ? true : undefined })}`,
+      options,
+    ),
   create: (body: CreateProviderRequest) => apiClient.post<ProviderDTO>('/api/v1/providers', body),
+  patch: (id: number, body: PatchProviderRequest) =>
+    apiClient.patch<ProviderDTO>(`/api/v1/providers/${id}`, body),
+  testConfig: (body: TestProviderRequest) =>
+    apiClient.post<ProviderTestResponse>('/api/v1/providers/test', body),
+  testById: (id: number) => apiClient.post<ProviderTestResponse>(`/api/v1/providers/${id}/test`, {}),
   remove: (id: number) => apiClient.delete<OKResponse>(`/api/v1/providers/${id}`),
 };
 
@@ -43,5 +58,11 @@ export const providersQueries = {
     queryOptions({
       queryKey: providersKeys.list(category),
       queryFn: ({ signal }) => providersApi.list(category, { signal }),
+    }),
+  servers: (id: number) =>
+    queryOptions({
+      queryKey: providersKeys.servers(id),
+      queryFn: ({ signal }) => providersApi.servers(id, false, { signal }),
+      staleTime: 25_000,
     }),
 };

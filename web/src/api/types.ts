@@ -98,6 +98,7 @@ export type HostInterfaceInfoDTO = Schemas['HostInterfaceInfoDTO'];
 export type HostConnectionsInfoDTO = Schemas['HostConnectionsInfoDTO'];
 export type NodeHostInfoDTO = Schemas['NodeHostInfoDTO'];
 export type NodeBoundProviderDTO = Schemas['NodeBoundProviderDTO'];
+export type NodeProviderInfoDTO = Schemas['NodeProviderInfoDTO'];
 export type NodeXrayStatusDTO = Schemas['NodeXrayStatusDTO'];
 export type NodeMTLSCertStatus = Schemas['NodeMTLSCertStatus'];
 export type NodeMTLSCertDTO = Schemas['NodeMTLSCertDTO'];
@@ -182,7 +183,7 @@ export type ProbeChainRequest = Schemas['ProbeChainRequest'];
 export type ChainHopProbeResultDTO = Schemas['ChainHopProbeResultDTO'];
 export type ChainProbeResultDTO = Schemas['ChainProbeResultDTO'];
 
-// IP Checks, Providers & Rotations (13)
+// IP Checks, Providers & Rotations (16)
 export type IPCheckDTO = Schemas['IPCheckDTO'];
 export type IPCheckListResponse = Schemas['IPCheckListResponse'];
 export type RunIPChecksRequest = Schemas['RunIPChecksRequest'];
@@ -192,7 +193,12 @@ export type ProviderFieldDTO = Schemas['ProviderFieldDTO'];
 export type ProviderCapabilitiesDTO = Schemas['ProviderCapabilitiesDTO'];
 export type ProviderDescriptorDTO = Schemas['ProviderDescriptorDTO'];
 export type ProviderCatalogResponse = Schemas['ProviderCatalogResponse'];
+export type CloudServerDTO = Schemas['CloudServerDTO'];
+export type ProviderServersResponse = Schemas['ProviderServersResponse'];
 export type CreateProviderRequest = Schemas['CreateProviderRequest'];
+export type PatchProviderRequest = Schemas['PatchProviderRequest'];
+export type TestProviderRequest = Schemas['TestProviderRequest'];
+export type ProviderTestResponse = Schemas['ProviderTestResponse'];
 export type IPRotationDTO = Schemas['IPRotationDTO'];
 export type IPRotationListResponse = Schemas['IPRotationListResponse'];
 export type PlanRotationRequest = Schemas['PlanRotationRequest'];

@@ -34,12 +34,13 @@ const (
 
 // Capabilities advertises which automated operations a Provider supports.
 type Capabilities struct {
-	CanAllocateIP    bool     `json:"can_allocate_ip"`
-	CanManageDNS     bool     `json:"can_manage_dns"`
-	RequiresManualIP bool     `json:"requires_manual_ip"`
-	CanRotateIP      bool     `json:"can_rotate_ip"`
-	CanRebootServer  bool     `json:"can_reboot_server"`
-	RotationFlow     []string `json:"rotation_flow,omitempty"`
+	CanAllocateIP      bool     `json:"can_allocate_ip"`
+	CanManageDNS       bool     `json:"can_manage_dns"`
+	RequiresManualIP   bool     `json:"requires_manual_ip"`
+	CanRotateIP        bool     `json:"can_rotate_ip"`
+	CanRebootServer    bool     `json:"can_reboot_server"`
+	CanDiscoverServers bool     `json:"can_discover_servers"`
+	RotationFlow       []string `json:"rotation_flow,omitempty"`
 }
 
 func cloneCapabilities(c Capabilities) Capabilities {
@@ -54,6 +55,21 @@ type Provider interface {
 	Kind() string
 	ValidateConfig(cfg map[string]string) error
 	Capabilities() Capabilities
+}
+
+// ConnectionTestResult captures the outcome of a live provider API connectivity check.
+type ConnectionTestResult struct {
+	OK          bool   `json:"ok"`
+	LatencyMs   int64  `json:"latency_ms"`
+	Detail      string `json:"detail"`
+	AccountHint string `json:"account_hint,omitempty"`
+}
+
+// ConnectionTester is implemented by providers capable of verifying live API
+// reachability and credentials without mutating external cloud or DNS resources.
+type ConnectionTester interface {
+	Provider
+	TestConnection(ctx context.Context) (ConnectionTestResult, error)
 }
 
 // AllocateRequest describes a cloud IP allocation request.
@@ -141,6 +157,27 @@ type RebootServerResult struct {
 type ServerRebooter interface {
 	Provider
 	RebootServer(ctx context.Context, req RebootServerRequest) (RebootServerResult, error)
+}
+
+// CloudServer represents a cloud VM discovered from an external VM provider.
+type CloudServer struct {
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	Status        string `json:"status"`
+	Datacenter    string `json:"datacenter,omitempty"`
+	Location      string `json:"location,omitempty"`
+	ServerType    string `json:"server_type,omitempty"`
+	PublicIPv4    string `json:"public_ipv4,omitempty"`
+	PublicIPv6    string `json:"public_ipv6,omitempty"`
+	PrimaryIPv4ID string `json:"primary_ipv4_id,omitempty"`
+	PrimaryIPv6ID string `json:"primary_ipv6_id,omitempty"`
+}
+
+// ServerDiscoverer is implemented by VM providers that support listing and inspecting cloud servers.
+type ServerDiscoverer interface {
+	Provider
+	ListServers(ctx context.Context) ([]CloudServer, error)
+	GetServer(ctx context.Context, serverID string) (*CloudServer, error)
 }
 
 // DNSRecord represents a single A or AAAA DNS record mutation.
@@ -525,4 +562,44 @@ func (c *apiClient) doJSON(ctx context.Context, method, path string, reqBody any
 		return resp.StatusCode, nil, fmt.Errorf("provider returned unexpected redirect HTTP %d", resp.StatusCode)
 	}
 	return resp.StatusCode, raw, nil
+}
+
+func sanitizeTestMessage(raw string, maxRunes int, secrets ...string) string {
+	clean := sanitizeString(raw, secrets...)
+	if clean == "" {
+		return ""
+	}
+	var b strings.Builder
+	b.Grow(len(clean))
+	for _, r := range clean {
+		if r < 0x20 || r == 0x7f {
+			b.WriteByte(' ')
+			continue
+		}
+		b.WriteRune(r)
+	}
+	out := strings.TrimSpace(b.String())
+	if maxRunes > 0 {
+		runes := []rune(out)
+		if len(runes) > maxRunes {
+			out = string(runes[:maxRunes]) + "..."
+		}
+	}
+	return out
+}
+
+func failedConnectionResult(latencyMs int64, err error, secrets ...string) (ConnectionTestResult, error) {
+	if latencyMs < 0 {
+		latencyMs = 0
+	}
+	cleanErr := sanitizeErrorPreservingSentinels(err, secrets...)
+	detail := sanitizeTestMessage(cleanErr.Error(), 256, secrets...)
+	if detail == "" {
+		detail = "connection test failed"
+	}
+	return ConnectionTestResult{
+		OK:        false,
+		LatencyMs: latencyMs,
+		Detail:    detail,
+	}, cleanErr
 }

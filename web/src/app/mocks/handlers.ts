@@ -7,10 +7,11 @@ import type {
   CreateSubscriptionRequest,
   CreateUserRequest,
   PatchGatewayRequest,
+  PatchProviderRequest,
   ProbeGatewayRequest,
   ProbeRawGatewayRequest,
-  ProviderDTO,
   SubscriptionDTO,
+  TestProviderRequest,
   UserDetailDTO,
 } from '@/api/types';
 import {
@@ -18,13 +19,13 @@ import {
   MOCK_HEALTH,
   MOCK_ME,
   MOCK_PROVIDER_CATALOG,
-  MOCK_PROVIDERS,
   MOCK_SESSIONS,
   MOCK_SUBSCRIPTIONS,
   MOCK_USERS,
   STORY_NOW,
 } from './fixtures';
 import { MOCK_QR_SVG } from './fixturesNodeDetail';
+import { MOCK_CLOUD_SERVERS } from './fixturesProviders';
 import {
   createMockGateway,
   deleteMockGateway,
@@ -47,6 +48,15 @@ import {
 import { listMockMirrors, resetMockMirrorStore } from './mirrorStore';
 import { resetMockIpStore } from './ipStore';
 import { resetMockNodeStore } from './nodeStore';
+import {
+  createMockProvider,
+  deleteMockProvider,
+  listMockProviders,
+  patchMockProvider,
+  resetMockProviderStore,
+  testMockProviderConfig,
+  testMockSavedProvider,
+} from './providerStore';
 
 export function resetMockState(): void {
   resetMockNodeStore();
@@ -54,6 +64,7 @@ export function resetMockState(): void {
   resetMockCoreInstallJobs();
   resetMockGatewayStore();
   resetMockMirrorStore();
+  resetMockProviderStore();
   resetMockGeneralSettings();
 }
 
@@ -201,35 +212,43 @@ const coreHandlers = [
   }),
   http.get('/api/v1/providers', ({ request }) => {
     const category = new URL(request.url).searchParams.get('category');
-    const items = category ? MOCK_PROVIDERS.filter((p) => p.category === category) : MOCK_PROVIDERS;
-    return HttpResponse.json({ items });
+    return HttpResponse.json({ items: listMockProviders(category) });
   }),
   http.post('/api/v1/providers', async ({ request }) => {
     const body = (await request.json().catch(() => ({}))) as Partial<CreateProviderRequest>;
-    const desc = MOCK_PROVIDER_CATALOG.find((c) => c.kind === body.kind);
-    if (!desc) {
-      return HttpResponse.json({ code: 'bad_request', error: 'unsupported provider kind' }, { status: 400 });
-    }
-    const cfg = body.config ?? {};
-    const publicConfig: Record<string, string> = {};
-    for (const f of desc.fields) {
-      if (!f.secret && f.type !== 'password' && cfg[f.key]) {
-        publicConfig[f.key] = cfg[f.key]!;
-      }
-    }
-    const created: ProviderDTO = {
-      id: 99,
-      name: body.name || 'provider-new',
-      kind: desc.kind,
-      category: desc.category,
-      configured_keys: Object.keys(cfg).sort(),
-      public_config: publicConfig,
-      created_at: STORY_NOW,
-      updated_at: STORY_NOW,
-    };
-    return HttpResponse.json(created, { status: 201 });
+    const res = createMockProvider(body);
+    return HttpResponse.json(res.data, { status: res.status });
   }),
-  http.delete('/api/v1/providers/:id', () => HttpResponse.json({ ok: true })),
+  http.post('/api/v1/providers/test', async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as Partial<TestProviderRequest>;
+    const res = testMockProviderConfig(body);
+    return HttpResponse.json(res.data, { status: res.status });
+  }),
+  http.patch('/api/v1/providers/:id', async ({ params, request }) => {
+    const body = (await request.json().catch(() => ({}))) as Partial<PatchProviderRequest>;
+    const res = patchMockProvider(parseId(params.id), body);
+    return HttpResponse.json(res.data, { status: res.status });
+  }),
+  http.post('/api/v1/providers/:id/test', ({ params }) => {
+    const res = testMockSavedProvider(parseId(params.id));
+    return HttpResponse.json(res.data, { status: res.status });
+  }),
+  http.get('/api/v1/providers/:id/servers', ({ params }) => {
+    const id = parseId(params.id);
+    const prov = listMockProviders().find((p) => p.id === id);
+    if (!prov) return notFound('provider');
+    const desc = MOCK_PROVIDER_CATALOG.find((c) => c.kind === prov.kind);
+    if (!desc?.capabilities.can_discover_servers) {
+      return HttpResponse.json(
+        { code: 'discovery_unsupported', error: 'provider does not support server discovery' },
+        { status: 400 },
+      );
+    }
+    return HttpResponse.json({ items: MOCK_CLOUD_SERVERS[id] ?? [] });
+  }),
+  http.delete('/api/v1/providers/:id', ({ params }) =>
+    deleteMockProvider(parseId(params.id)) ? HttpResponse.json({ ok: true }) : notFound('provider'),
+  ),
   http.get('/api/v1/chains', () => HttpResponse.json({ items: MOCK_CHAINS })),
   http.get('/api/v1/chains/:id', ({ params }) => {
     const chain = MOCK_CHAINS.find((c) => c.id === parseId(params.id));

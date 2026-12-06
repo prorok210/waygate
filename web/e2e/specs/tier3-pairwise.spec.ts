@@ -327,54 +327,52 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
     });
   });
 
-  test.describe('Cluster B: Provider + Node -> Rebind -> IP Check / Rotation -> ActiveRotationChip', () => {
+  test.describe('Cluster B: Provider + Node -> Edit -> IP Check / Rotation -> ActiveRotationChip', () => {
     test.beforeEach(async ({ resetState }) => {
       await resetState();
     });
 
-    test('T3-06: Provider + Node binding -> S13 3-step Rotate Credentials -> S05 IP tab', async ({
+    test('T3-06: Provider + Node binding -> S13 EditProviderDrawer Secret Rotation -> S05 IP tab', async ({
       api,
       harness,
       page,
     }) => {
       const legacySecret = 'synthetic-hetzner-v1-secret';
       const rotatedSecret = 'synthetic-hetzner-v2-secret';
-      const legacyProvider = await apiSeed.createProvider(api, {
+      const provider = await apiSeed.createProvider(api, {
         name: uniqueSuffix('hetzner-v1'),
         kind: 'hetzner',
         config: { api_token: legacySecret, ip_type: 'primary' },
       });
       const node = await apiSeed.createNode(api, harness.agentAddr, {
         name: uniqueSuffix('node-prov'),
-        ip_provider_id: legacyProvider.id,
+        ip_provider_id: provider.id,
       });
-      const newProvName = uniqueSuffix('hetzner-v2');
+      const updatedProvName = uniqueSuffix('hetzner-v2');
 
       await injectSessionCookies(page, api);
       await page.goto('/providers');
 
-      const provRow = page.locator('tr', { hasText: legacyProvider.name });
+      const provRow = page.locator('tr', { hasText: provider.name });
       await expect(provRow).toContainText('1 node(s)');
-      await provRow.getByRole('button', { name: 'Rotate Credentials' }).click();
+      await provRow.getByRole('button', { name: 'Edit', exact: true }).click();
 
-      await page.locator('#rot-prov-name').fill(newProvName);
-      await page.locator('#rot-field-api_token').fill(rotatedSecret);
-      await page.getByRole('button', { name: 'Step 1: Create Replacement' }).click();
+      const editDialog = page.getByRole('dialog');
+      await editDialog.locator('#edit-prov-name').fill(updatedProvName);
+      await editDialog.locator('#edit-provider-field-api_token').fill(rotatedSecret);
+      await editDialog.getByRole('button', { name: 'Save Changes' }).click();
 
-      await page.getByRole('button', { name: 'Rebind 1 Node(s)' }).click();
-      await page.getByRole('button', { name: 'Step 3: Retire Legacy Provider' }).click();
-      await expect(page.getByText('Credential Rotation Complete')).toBeVisible();
-      await page.getByRole('button', { name: 'Done' }).click();
-
-      await expect(page.locator('table').getByText(legacyProvider.name)).toHaveCount(0);
-      await expect(page.locator('table').getByText(newProvName)).toBeVisible();
+      const updatedRow = page.locator('tr', { hasText: updatedProvName });
+      await expect(updatedRow).toBeVisible();
+      await expect(updatedRow).toContainText('1 node(s)');
+      await expect(page.locator('table').getByText(provider.name, { exact: true })).toHaveCount(0);
 
       const bodyHtml = await page.content();
       expect(bodyHtml).not.toContain(legacySecret);
       expect(bodyHtml).not.toContain(rotatedSecret);
 
       await page.goto(`/nodes/${node.id}?tab=ip`);
-      await expect(page.locator('#node-ip-provider')).toContainText(newProvName);
+      await expect(page.locator('#node-ip-provider')).toContainText(updatedProvName);
     });
 
     test('T3-07: IP Check on S12 -> S05 Node IP tab -> S03 clean header & Command Palette consistency', async ({

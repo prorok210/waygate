@@ -1,5 +1,6 @@
-import type { NodeConfigSnapshotDTO, NodeDetailDTO, NodeHostInfoDTO } from '@/api/types';
+import type { NodeConfigSnapshotDTO, NodeDetailDTO, NodeHostInfoDTO, NodeProviderInfoDTO } from '@/api/types';
 import { MOCK_CHAINS, MOCK_PROVIDER_CATALOG, MOCK_PROVIDERS, STORY_NOW_UNIX } from './fixtures';
+import { MOCK_CLOUD_SERVERS } from './fixturesProviders';
 import { listMockIpChecks } from './ipStore';
 import { buildMockNodeMetricSummary, getMockNode, isMockNodeConfigured } from './nodeStore';
 
@@ -76,6 +77,63 @@ export function buildMockNodeDetail(nodeId: number): NodeDetailDTO | null {
       last_seen_at: node.last_seen_at,
       last_xray_version: configured ? node.last_xray_version || node.last_core_version || '' : '',
     },
+  };
+}
+
+export function buildMockNodeProviderInfo(nodeId: number): NodeProviderInfoDTO | null {
+  const node = getMockNode(nodeId);
+  if (!node) return null;
+
+  const ipProvider = MOCK_PROVIDERS.find((p) => p.id === node.ip_provider_id);
+  const ipDesc = MOCK_PROVIDER_CATALOG.find((c) => c.kind === ipProvider?.kind);
+  const serverId = (node.ip_provider_meta?.server_id ?? '').trim();
+
+  if (!ipProvider || !ipDesc?.capabilities.can_discover_servers || !serverId) {
+    return {
+      node_id: node.id,
+      supported: false,
+      provider_id: ipProvider?.id ?? null,
+      provider_name: ipProvider?.name,
+      provider_kind: ipProvider?.kind,
+      server_id: serverId || undefined,
+      server: null,
+      ipv4_drift: false,
+      ipv6_drift: false,
+      node_public_ipv4: node.public_ipv4,
+      node_public_ipv6: node.public_ipv6,
+    };
+  }
+
+  const servers = MOCK_CLOUD_SERVERS[ipProvider.id] ?? [];
+  const server = servers.find((s) => s.id === serverId) ?? null;
+  if (!server) {
+    return {
+      node_id: node.id,
+      supported: false,
+      provider_id: ipProvider.id,
+      provider_name: ipProvider.name,
+      provider_kind: ipProvider.kind,
+      server_id: serverId,
+      server: null,
+      ipv4_drift: false,
+      ipv6_drift: false,
+      node_public_ipv4: node.public_ipv4,
+      node_public_ipv6: node.public_ipv6,
+    };
+  }
+
+  return {
+    node_id: node.id,
+    supported: true,
+    provider_id: ipProvider.id,
+    provider_name: ipProvider.name,
+    provider_kind: ipProvider.kind,
+    server_id: serverId,
+    server,
+    ipv4_drift: (node.public_ipv4 ?? '').trim() !== (server.public_ipv4 ?? '').trim(),
+    ipv6_drift: (node.public_ipv6 ?? '').trim() !== (server.public_ipv6 ?? '').trim(),
+    node_public_ipv4: node.public_ipv4,
+    node_public_ipv6: node.public_ipv6,
   };
 }
 

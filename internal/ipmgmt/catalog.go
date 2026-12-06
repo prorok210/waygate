@@ -229,12 +229,13 @@ func hetznerDescriptor() ProviderDescriptor {
 		Description: "Hetzner Cloud REST API v1 Primary and Floating IP allocation.",
 		Source:      SourceBuiltin,
 		Capabilities: Capabilities{
-			CanAllocateIP:    true,
-			CanManageDNS:     false,
-			RequiresManualIP: false,
-			CanRotateIP:      true,
-			CanRebootServer:  true,
-			RotationFlow:     HetznerPrimaryRotationFlow(),
+			CanAllocateIP:      true,
+			CanManageDNS:       false,
+			RequiresManualIP:   false,
+			CanRotateIP:        true,
+			CanRebootServer:    true,
+			CanDiscoverServers: true,
+			RotationFlow:       HetznerPrimaryRotationFlow(),
 		},
 		Fields: []FieldDescriptor{
 			{Key: "api_token", Label: "API Token", Type: FieldTypePassword, Secret: true, Required: true},
@@ -245,6 +246,8 @@ func hetznerDescriptor() ProviderDescriptor {
 			{Key: "ip_type", Label: "IP Type", Type: FieldTypeSelect, Placeholder: HetznerIPTypePrimary, Options: []string{HetznerIPTypePrimary, HetznerIPTypeFloating}},
 			{Key: "datacenter", Label: "Datacenter", Type: FieldTypeText, Advanced: true, Placeholder: "fsn1-dc14"},
 			{Key: "home_location", Label: "Home Location", Type: FieldTypeText, Advanced: true, Placeholder: "fsn1"},
+			{Key: "primary_ip_id_ipv4", Label: "Primary IPv4 ID", Type: FieldTypeText, Advanced: true, Placeholder: "789"},
+			{Key: "primary_ip_id_ipv6", Label: "Primary IPv6 ID", Type: FieldTypeText, Advanced: true, Placeholder: "790"},
 		},
 	}
 }

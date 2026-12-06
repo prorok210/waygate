@@ -24,6 +24,8 @@ const (
 	exampleIPv6     = "2001:db8::200"
 	prevExampleIPv4 = "198.51.100.10"
 	prevExampleIPv6 = "2001:db8::10"
+	altExampleIPv4  = "192.0.2.10"
+	altExampleIPv6  = "2001:db8:2::10"
 )
 
 type request struct {
@@ -40,12 +42,30 @@ type response struct {
 }
 
 type capabilities struct {
-	CanAllocateIP    bool     `json:"can_allocate_ip"`
-	CanManageDNS     bool     `json:"can_manage_dns"`
-	RequiresManualIP bool     `json:"requires_manual_ip"`
-	CanRotateIP      bool     `json:"can_rotate_ip"`
-	CanRebootServer  bool     `json:"can_reboot_server"`
-	RotationFlow     []string `json:"rotation_flow,omitempty"`
+	CanAllocateIP      bool     `json:"can_allocate_ip"`
+	CanManageDNS       bool     `json:"can_manage_dns"`
+	RequiresManualIP   bool     `json:"requires_manual_ip"`
+	CanRotateIP        bool     `json:"can_rotate_ip"`
+	CanRebootServer    bool     `json:"can_reboot_server"`
+	CanDiscoverServers bool     `json:"can_discover_servers"`
+	RotationFlow       []string `json:"rotation_flow,omitempty"`
+}
+
+type cloudServer struct {
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	Status        string `json:"status"`
+	Datacenter    string `json:"datacenter,omitempty"`
+	Location      string `json:"location,omitempty"`
+	ServerType    string `json:"server_type,omitempty"`
+	PublicIPv4    string `json:"public_ipv4,omitempty"`
+	PublicIPv6    string `json:"public_ipv6,omitempty"`
+	PrimaryIPv4ID string `json:"primary_ipv4_id,omitempty"`
+	PrimaryIPv6ID string `json:"primary_ipv6_id,omitempty"`
+}
+
+type getServerPayload struct {
+	ServerID string `json:"server_id"`
 }
 
 type fieldDescriptor struct {
@@ -204,6 +224,8 @@ func handleAction(req request, dnsMode bool) response {
 			return response{OK: false, Error: err.Error()}
 		}
 		return response{OK: true, Result: map[string]bool{"valid": true}}
+	case "test":
+		return handleTestConnection(req.Config, dnsMode)
 	case "allocate_ip":
 		return handleAllocateIP(req, dnsMode)
 	case "assign_ip":
@@ -214,6 +236,10 @@ func handleAction(req request, dnsMode bool) response {
 		return handleRebootServer(req, dnsMode)
 	case "rotate_ip":
 		return handleRotateIP(req, dnsMode)
+	case "list_servers":
+		return handleListServers(dnsMode)
+	case "get_server":
+		return handleGetServer(req, dnsMode)
 	case "update_records":
 		return handleUpdateRecords(req, dnsMode)
 	default:
@@ -247,10 +273,11 @@ func buildManifest(dnsMode bool) manifestResult {
 		DisplayName:     "Example Cloud VM Plugin",
 		Description:     "Reference standalone JSON-over-stdio VM IP provider plugin.",
 		Capabilities: capabilities{
-			CanAllocateIP:   true,
-			CanRotateIP:     true,
-			CanRebootServer: true,
-			RotationFlow:    []string{"allocate_ip", "assign_ip", "release_ip"},
+			CanAllocateIP:      true,
+			CanRotateIP:        true,
+			CanRebootServer:    true,
+			CanDiscoverServers: true,
+			RotationFlow:       []string{"allocate_ip", "assign_ip", "release_ip"},
 		},
 		Fields: []fieldDescriptor{
 			{Key: "api_token", Label: "API Token", Type: "password", Secret: true, Required: true, Placeholder: "example-vm-token"},
@@ -259,6 +286,10 @@ func buildManifest(dnsMode bool) manifestResult {
 		},
 		NodeFields: []fieldDescriptor{
 			{Key: "server_id", Label: "Server ID", Type: "text", Required: true, Placeholder: "ex-srv-1"},
+			{Key: "datacenter", Label: "Datacenter", Type: "text", Advanced: true, Placeholder: "eu-central-dc1"},
+			{Key: "home_location", Label: "Home Location", Type: "text", Advanced: true, Placeholder: "eu-central"},
+			{Key: "primary_ip_id_ipv4", Label: "Primary IPv4 ID", Type: "text", Advanced: true, Placeholder: "ex-ipv4-100"},
+			{Key: "primary_ip_id_ipv6", Label: "Primary IPv6 ID", Type: "text", Advanced: true, Placeholder: "ex-ipv6-100"},
 		},
 	}
 }
@@ -278,6 +309,38 @@ func validateConfig(cfg map[string]string, dnsMode bool) error {
 		return fmt.Errorf("unsupported region %q", region)
 	}
 	return nil
+}
+
+func handleTestConnection(cfg map[string]string, dnsMode bool) response {
+	if err := validateConfig(cfg, dnsMode); err != nil {
+		return response{OK: false, Error: err.Error()}
+	}
+	if dnsMode {
+		hint := strings.TrimSpace(cfg["zone_id"])
+		if hint == "" {
+			hint = "token active"
+		}
+		return response{
+			OK: true,
+			Result: map[string]any{
+				"ok":           true,
+				"detail":       "Example DNS plugin connection verified",
+				"account_hint": hint,
+			},
+		}
+	}
+	hint := strings.TrimSpace(cfg["region"])
+	if hint == "" {
+		hint = "example-vm"
+	}
+	return response{
+		OK: true,
+		Result: map[string]any{
+			"ok":           true,
+			"detail":       "Example VM plugin connection verified",
+			"account_hint": hint,
+		},
+	}
 }
 
 func handleAllocateIP(req request, dnsMode bool) response {
@@ -407,6 +470,76 @@ func handleRotateIP(req request, dnsMode bool) response {
 		ServerID:       serverID,
 		StepsCompleted: []string{"allocate_ip", "assign_ip", "release_ip"},
 	}}
+}
+
+func exampleServers() []cloudServer {
+	return []cloudServer{
+		{
+			ID:            "ex-srv-1",
+			Name:          "example-eu-edge-1",
+			Status:        "running",
+			Datacenter:    "eu-central-dc1",
+			Location:      "eu-central",
+			ServerType:    "ex-vcpu-2",
+			PublicIPv4:    prevExampleIPv4,
+			PublicIPv6:    prevExampleIPv6,
+			PrimaryIPv4ID: "ex-ipv4-100",
+			PrimaryIPv6ID: "ex-ipv6-100",
+		},
+		{
+			ID:            "ex-srv-2",
+			Name:          "example-us-edge-2",
+			Status:        "off",
+			Datacenter:    "us-east-dc2",
+			Location:      "us-east",
+			ServerType:    "ex-vcpu-4",
+			PublicIPv4:    exampleIPv4,
+			PublicIPv6:    exampleIPv6,
+			PrimaryIPv4ID: "ex-ipv4-200",
+			PrimaryIPv6ID: "ex-ipv6-200",
+		},
+		{
+			ID:            "ex-srv-3",
+			Name:          "example-eu-relay-3",
+			Status:        "running",
+			Datacenter:    "eu-central-dc2",
+			Location:      "eu-central",
+			ServerType:    "ex-vcpu-2",
+			PublicIPv4:    altExampleIPv4,
+			PublicIPv6:    altExampleIPv6,
+			PrimaryIPv4ID: "ex-ipv4-300",
+			PrimaryIPv6ID: "ex-ipv6-300",
+		},
+	}
+}
+
+func handleListServers(dnsMode bool) response {
+	if dnsMode {
+		return response{OK: false, Error: "list_servers is not supported in dns mode"}
+	}
+	return response{OK: true, Result: map[string]any{"servers": exampleServers()}}
+}
+
+func handleGetServer(req request, dnsMode bool) response {
+	if dnsMode {
+		return response{OK: false, Error: "get_server is not supported in dns mode"}
+	}
+	var p getServerPayload
+	if len(req.Payload) > 0 {
+		if err := json.Unmarshal(req.Payload, &p); err != nil {
+			return response{OK: false, Error: "invalid get_server payload"}
+		}
+	}
+	serverID := strings.TrimSpace(p.ServerID)
+	if serverID == "" {
+		return response{OK: false, Error: "server_id is required"}
+	}
+	for _, srv := range exampleServers() {
+		if srv.ID == serverID {
+			return response{OK: true, Result: map[string]any{"server": srv}}
+		}
+	}
+	return response{OK: false, Error: fmt.Sprintf("server %q not found", serverID)}
 }
 
 func handleUpdateRecords(req request, dnsMode bool) response {

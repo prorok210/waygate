@@ -1,17 +1,18 @@
 import { useMemo, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ProviderCategory, ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
 import { Button, ConfirmDialog, Plus, SubHeaderStrip, useToast } from '@/common/ui';
 import type { BlockingItemLink } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import { nodesMutations, nodesQueries } from '@/modules/nodes';
+import { nodesQueries } from '@/modules/nodes';
 import {
   AddProviderDrawer,
+  EditProviderDrawer,
   ProvidersTable,
-  RotateProviderCredentialsDrawer,
   groupBoundNodesByProvider,
   providersQueries,
   useDeleteProviderMutation,
+  useProviderConnectionTest,
 } from '@/modules/providers';
 
 export function ProvidersPage() {
@@ -22,7 +23,7 @@ export function ProvidersPage() {
   const [categoryFilter, setCategoryFilter] = useState<'all' | ProviderCategory>('all');
   const [search, setSearch] = useState('');
   const [addOpen, setAddOpen] = useState(false);
-  const [rotateTarget, setRotateTarget] = useState<ProviderDTO | null>(null);
+  const [editTarget, setEditTarget] = useState<ProviderDTO | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ProviderDTO | null>(null);
   const [conflictDialog, setConflictDialog] = useState<{
     title: string;
@@ -33,7 +34,7 @@ export function ProvidersPage() {
   const providersQuery = useQuery(providersQueries.list());
   const catalogQuery = useQuery(providersQueries.catalog());
   const nodesQuery = useQuery(nodesQueries.list());
-  const patchNodeMutation = useMutation(nodesMutations.patch());
+  const connectionTest = useProviderConnectionTest();
 
   const descriptorByKind = useMemo(() => {
     const map = new Map<string, ProviderDescriptorDTO>();
@@ -49,6 +50,7 @@ export function ProvidersPage() {
   const deleteMutation = useDeleteProviderMutation({
     onSuccess: (provider) => {
       setDeleteTarget(null);
+      connectionTest.clearTestState(provider.id);
       void queryClient.invalidateQueries({ queryKey: nodesQueries.all });
       toast({
         severity: 'success',
@@ -110,6 +112,8 @@ export function ProvidersPage() {
         allProviders={allProviders}
         descriptorByKind={descriptorByKind}
         boundNodesByProvider={boundNodesByProvider}
+        testingIds={connectionTest.testingIds}
+        testStatesById={connectionTest.testStatesById}
         categoryFilter={categoryFilter}
         onCategoryFilterChange={setCategoryFilter}
         search={search}
@@ -118,18 +122,19 @@ export function ProvidersPage() {
         error={providersQuery.error instanceof Error ? providersQuery.error.message : null}
         onRetry={() => void providersQuery.refetch()}
         onAdd={() => setAddOpen(true)}
-        onRotate={setRotateTarget}
+        onTestConnection={(prov) => void connectionTest.runConnectionTest(prov)}
+        onEdit={setEditTarget}
         onDelete={setDeleteTarget}
       />
 
       <AddProviderDrawer open={addOpen} onOpenChange={setAddOpen} />
 
-      <RotateProviderCredentialsDrawer
-        provider={rotateTarget}
-        nodes={nodes}
-        onRebindNode={(nodeId, patch) => patchNodeMutation.mutateAsync({ id: nodeId, patch })}
-        onNodesRebound={() => void queryClient.invalidateQueries({ queryKey: nodesQueries.all })}
-        onClose={() => setRotateTarget(null)}
+      <EditProviderDrawer
+        provider={editTarget}
+        descriptor={editTarget ? descriptorByKind.get(editTarget.kind) : undefined}
+        boundNodes={editTarget ? boundNodesByProvider.get(editTarget.id) : undefined}
+        onUpdated={(updated) => connectionTest.clearTestState(updated.id)}
+        onClose={() => setEditTarget(null)}
       />
 
       <ConfirmDialog
