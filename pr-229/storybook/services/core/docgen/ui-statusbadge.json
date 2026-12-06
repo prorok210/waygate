@@ -1,0 +1,379 @@
+{
+  "components": {
+    "ui-statusbadge": {
+      "id": "ui-statusbadge",
+      "path": "./src/common/ui/StatusBadge.stories.tsx",
+      "name": "StatusBadge",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "StatusBadge",
+        "exportName": "StatusBadge",
+        "filePath": "src/common/ui/index.ts",
+        "props": {
+          "variant": {
+            "name": "variant",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"up\" | \"degraded\" | \"unreachable\" | \"disabled\" | \"in_sync\" | \"drifted\" | \"apply_error\" | \"unknown\" | \"active\" | \"limited\" | \"expired\" | \"critical\" | \"warning\" | \"info\" | \"resolved\" | \"muted\" | \"planned\" | \"gated\" | \"cutting_over\" | \"verifying\" | \"rolling_back\" | \"completed\" | \"rolled_back\" | \"failed\" | \"xray\" | \"haproxy\"",
+              "value": [
+                {
+                  "value": "\"up\""
+                },
+                {
+                  "value": "\"degraded\""
+                },
+                {
+                  "value": "\"unreachable\""
+                },
+                {
+                  "value": "\"disabled\""
+                },
+                {
+                  "value": "\"in_sync\""
+                },
+                {
+                  "value": "\"drifted\""
+                },
+                {
+                  "value": "\"apply_error\""
+                },
+                {
+                  "value": "\"unknown\""
+                },
+                {
+                  "value": "\"active\""
+                },
+                {
+                  "value": "\"limited\""
+                },
+                {
+                  "value": "\"expired\""
+                },
+                {
+                  "value": "\"critical\""
+                },
+                {
+                  "value": "\"warning\""
+                },
+                {
+                  "value": "\"info\""
+                },
+                {
+                  "value": "\"resolved\""
+                },
+                {
+                  "value": "\"muted\""
+                },
+                {
+                  "value": "\"planned\""
+                },
+                {
+                  "value": "\"gated\""
+                },
+                {
+                  "value": "\"cutting_over\""
+                },
+                {
+                  "value": "\"verifying\""
+                },
+                {
+                  "value": "\"rolling_back\""
+                },
+                {
+                  "value": "\"completed\""
+                },
+                {
+                  "value": "\"rolled_back\""
+                },
+                {
+                  "value": "\"failed\""
+                },
+                {
+                  "value": "\"xray\""
+                },
+                {
+                  "value": "\"haproxy\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "StatusBadgeProps",
+              "fileName": "src/common/ui/StatusBadge.tsx"
+            },
+            "declarations": [
+              {
+                "name": "StatusBadgeProps",
+                "fileName": "src/common/ui/StatusBadge.tsx"
+              }
+            ]
+          },
+          "tone": {
+            "name": "tone",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"ok\" | \"warn\" | \"crit\" | \"info\" | \"violet\" | \"teal\" | \"orchid\" | \"muted\"",
+              "value": [
+                {
+                  "value": "\"ok\""
+                },
+                {
+                  "value": "\"warn\""
+                },
+                {
+                  "value": "\"crit\""
+                },
+                {
+                  "value": "\"info\""
+                },
+                {
+                  "value": "\"violet\""
+                },
+                {
+                  "value": "\"teal\""
+                },
+                {
+                  "value": "\"orchid\""
+                },
+                {
+                  "value": "\"muted\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "StatusBadgeProps",
+              "fileName": "src/common/ui/StatusBadge.tsx"
+            },
+            "declarations": [
+              {
+                "name": "StatusBadgeProps",
+                "fileName": "src/common/ui/StatusBadge.tsx"
+              }
+            ]
+          },
+          "icon": {
+            "name": "icon",
+            "required": false,
+            "type": {
+              "name": "ReactNode"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "StatusBadgeProps",
+              "fileName": "src/common/ui/StatusBadge.tsx"
+            },
+            "declarations": [
+              {
+                "name": "StatusBadgeProps",
+                "fileName": "src/common/ui/StatusBadge.tsx"
+              }
+            ]
+          },
+          "label": {
+            "name": "label",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "StatusBadgeProps",
+              "fileName": "src/common/ui/StatusBadge.tsx"
+            },
+            "declarations": [
+              {
+                "name": "StatusBadgeProps",
+                "fileName": "src/common/ui/StatusBadge.tsx"
+              }
+            ]
+          },
+          "size": {
+            "name": "size",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"sm\" | \"md\"",
+              "value": [
+                {
+                  "value": "\"sm\""
+                },
+                {
+                  "value": "\"md\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "'md'"
+            },
+            "parent": {
+              "name": "StatusBadgeProps",
+              "fileName": "src/common/ui/StatusBadge.tsx"
+            },
+            "declarations": [
+              {
+                "name": "StatusBadgeProps",
+                "fileName": "src/common/ui/StatusBadge.tsx"
+              }
+            ]
+          },
+          "className": {
+            "name": "className",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "StatusBadgeProps",
+              "fileName": "src/common/ui/StatusBadge.tsx"
+            },
+            "declarations": [
+              {
+                "name": "StatusBadgeProps",
+                "fileName": "src/common/ui/StatusBadge.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "variant": {
+          "name": "variant",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"up\" | \"degraded\" | \"unreachable\" | \"disabled\" | \"in_sync\" | \"drifted\" | \"apply_error\" | \"unknown\" | \"active\" | \"limited\" | \"expired\" | \"critical\" | \"warning\" | \"info\" | \"resolved\" | \"muted\" | \"planned\" | \"gated\" | \"cutting_over\" | \"verifying\" | \"rolling_back\" | \"completed\" | \"rolled_back\" | \"failed\" | \"xray\" | \"haproxy\"",
+            "name": "enum",
+            "value": [
+              "up",
+              "degraded",
+              "unreachable",
+              "disabled",
+              "in_sync",
+              "drifted",
+              "apply_error",
+              "unknown",
+              "active",
+              "limited",
+              "expired",
+              "critical",
+              "warning",
+              "info",
+              "resolved",
+              "muted",
+              "planned",
+              "gated",
+              "cutting_over",
+              "verifying",
+              "rolling_back",
+              "completed",
+              "rolled_back",
+              "failed",
+              "xray",
+              "haproxy"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"up\" | \"degraded\" | \"unreachable\" | \"disabled\" | \"in_sync\" | \"drifted\" | \"apply_error\" | \"unknown\" | \"active\" | \"limited\" | \"expired\" | \"critical\" | \"warning\" | \"info\" | \"resolved\" | \"muted\" | \"planned\" | \"gated\" | \"cutting_over\" | \"verifying\" | \"rolling_back\" | \"completed\" | \"rolled_back\" | \"failed\" | \"xray\" | \"haproxy\""
+            }
+          }
+        },
+        "tone": {
+          "name": "tone",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"ok\" | \"warn\" | \"crit\" | \"info\" | \"violet\" | \"teal\" | \"orchid\" | \"muted\"",
+            "name": "enum",
+            "value": [
+              "ok",
+              "warn",
+              "crit",
+              "info",
+              "violet",
+              "teal",
+              "orchid",
+              "muted"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"ok\" | \"warn\" | \"crit\" | \"info\" | \"violet\" | \"teal\" | \"orchid\" | \"muted\""
+            }
+          }
+        },
+        "icon": {
+          "name": "icon",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "ReactNode"
+          },
+          "table": {
+            "type": {
+              "summary": "ReactNode"
+            }
+          }
+        },
+        "label": {
+          "name": "label",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "size": {
+          "name": "size",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"sm\" | \"md\"",
+            "name": "enum",
+            "value": [
+              "sm",
+              "md"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"sm\" | \"md\""
+            },
+            "defaultValue": {
+              "summary": "'md'"
+            }
+          }
+        },
+        "className": {
+          "name": "className",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

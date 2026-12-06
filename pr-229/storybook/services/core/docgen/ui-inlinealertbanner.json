@@ -1,0 +1,306 @@
+{
+  "components": {
+    "ui-inlinealertbanner": {
+      "id": "ui-inlinealertbanner",
+      "path": "./src/common/ui/InlineAlertBanner.stories.tsx",
+      "name": "InlineAlertBanner",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "InlineAlertBanner",
+        "exportName": "InlineAlertBanner",
+        "filePath": "src/common/ui/index.ts",
+        "props": {
+          "severity": {
+            "name": "severity",
+            "required": true,
+            "type": {
+              "name": "enum",
+              "raw": "\"success\" | \"info\" | \"warning\" | \"error\"",
+              "value": [
+                {
+                  "value": "\"success\""
+                },
+                {
+                  "value": "\"info\""
+                },
+                {
+                  "value": "\"warning\""
+                },
+                {
+                  "value": "\"error\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "InlineAlertBannerProps",
+              "fileName": "src/common/ui/InlineAlertBanner.tsx"
+            },
+            "declarations": [
+              {
+                "name": "InlineAlertBannerProps",
+                "fileName": "src/common/ui/InlineAlertBanner.tsx"
+              }
+            ]
+          },
+          "title": {
+            "name": "title",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "InlineAlertBannerProps",
+              "fileName": "src/common/ui/InlineAlertBanner.tsx"
+            },
+            "declarations": [
+              {
+                "name": "InlineAlertBannerProps",
+                "fileName": "src/common/ui/InlineAlertBanner.tsx"
+              }
+            ]
+          },
+          "code": {
+            "name": "code",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "InlineAlertBannerProps",
+              "fileName": "src/common/ui/InlineAlertBanner.tsx"
+            },
+            "declarations": [
+              {
+                "name": "InlineAlertBannerProps",
+                "fileName": "src/common/ui/InlineAlertBanner.tsx"
+              }
+            ]
+          },
+          "message": {
+            "name": "message",
+            "required": true,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "InlineAlertBannerProps",
+              "fileName": "src/common/ui/InlineAlertBanner.tsx"
+            },
+            "declarations": [
+              {
+                "name": "InlineAlertBannerProps",
+                "fileName": "src/common/ui/InlineAlertBanner.tsx"
+              }
+            ]
+          },
+          "details": {
+            "name": "details",
+            "required": false,
+            "type": {
+              "name": "readonly string[]",
+              "element": {
+                "name": "string"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "InlineAlertBannerProps",
+              "fileName": "src/common/ui/InlineAlertBanner.tsx"
+            },
+            "declarations": [
+              {
+                "name": "InlineAlertBannerProps",
+                "fileName": "src/common/ui/InlineAlertBanner.tsx"
+              }
+            ]
+          },
+          "retryAfterSec": {
+            "name": "retryAfterSec",
+            "required": false,
+            "type": {
+              "name": "number | null | undefined"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "InlineAlertBannerProps",
+              "fileName": "src/common/ui/InlineAlertBanner.tsx"
+            },
+            "declarations": [
+              {
+                "name": "InlineAlertBannerProps",
+                "fileName": "src/common/ui/InlineAlertBanner.tsx"
+              }
+            ]
+          },
+          "action": {
+            "name": "action",
+            "required": false,
+            "type": {
+              "name": "{ label: string; onClick: () => void; loading?: boolean | undefined; }"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "InlineAlertBannerProps",
+              "fileName": "src/common/ui/InlineAlertBanner.tsx"
+            },
+            "declarations": [
+              {
+                "name": "InlineAlertBannerProps",
+                "fileName": "src/common/ui/InlineAlertBanner.tsx"
+              }
+            ]
+          },
+          "className": {
+            "name": "className",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "InlineAlertBannerProps",
+              "fileName": "src/common/ui/InlineAlertBanner.tsx"
+            },
+            "declarations": [
+              {
+                "name": "InlineAlertBannerProps",
+                "fileName": "src/common/ui/InlineAlertBanner.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "severity": {
+          "name": "severity",
+          "description": "",
+          "type": {
+            "required": true,
+            "raw": "\"success\" | \"info\" | \"warning\" | \"error\"",
+            "name": "enum",
+            "value": [
+              "success",
+              "info",
+              "warning",
+              "error"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"success\" | \"info\" | \"warning\" | \"error\""
+            }
+          }
+        },
+        "title": {
+          "name": "title",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "code": {
+          "name": "code",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "message": {
+          "name": "message",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "details": {
+          "name": "details",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "readonly string[]",
+            "name": "array",
+            "value": {
+              "name": "string"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly string[]"
+            }
+          }
+        },
+        "retryAfterSec": {
+          "name": "retryAfterSec",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "number | null | undefined"
+          },
+          "table": {
+            "type": {
+              "summary": "number | null | undefined"
+            }
+          }
+        },
+        "action": {
+          "name": "action",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "{ label: string; onClick: () => void; loading?: boolean | undefined; }"
+          },
+          "table": {
+            "type": {
+              "summary": "{ label: string; onClick: () => void; loading?: boolean | undefined; }"
+            }
+          }
+        },
+        "className": {
+          "name": "className",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

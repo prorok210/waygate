@@ -1,0 +1,121 @@
+{
+  "components": {
+    "overview-iphealthcard": {
+      "id": "overview-iphealthcard",
+      "path": "./src/modules/overview/ui/IPHealthCard.stories.tsx",
+      "name": "IPHealthCard",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "IPHealthCard",
+        "exportName": "IPHealthCard",
+        "filePath": "src/modules/overview/ui/IPHealthCard.tsx",
+        "props": {
+          "summary": {
+            "name": "summary",
+            "required": true,
+            "type": {
+              "name": "ClusterIPSummary"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "IPHealthCardProps",
+              "fileName": "src/modules/overview/ui/IPHealthCard.tsx"
+            },
+            "declarations": [
+              {
+                "name": "IPHealthCardProps",
+                "fileName": "src/modules/overview/ui/IPHealthCard.tsx"
+              }
+            ]
+          },
+          "loading": {
+            "name": "loading",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "IPHealthCardProps",
+              "fileName": "src/modules/overview/ui/IPHealthCard.tsx"
+            },
+            "declarations": [
+              {
+                "name": "IPHealthCardProps",
+                "fileName": "src/modules/overview/ui/IPHealthCard.tsx"
+              }
+            ]
+          },
+          "className": {
+            "name": "className",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "IPHealthCardProps",
+              "fileName": "src/modules/overview/ui/IPHealthCard.tsx"
+            },
+            "declarations": [
+              {
+                "name": "IPHealthCardProps",
+                "fileName": "src/modules/overview/ui/IPHealthCard.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "summary": {
+          "name": "summary",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "ClusterIPSummary"
+          },
+          "table": {
+            "type": {
+              "summary": "ClusterIPSummary"
+            }
+          }
+        },
+        "loading": {
+          "name": "loading",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "className": {
+          "name": "className",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

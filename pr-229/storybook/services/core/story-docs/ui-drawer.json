@@ -1,0 +1,81 @@
+{
+  "components": {
+    "ui-drawer": {
+      "id": "ui-drawer",
+      "name": "Drawer",
+      "path": "./src/common/ui/Drawer.stories.tsx",
+      "import": "import { Button, Drawer } from './index';\nimport { fn } from 'storybook/test';",
+      "stories": {
+        "ui-drawer--inspector": {
+          "id": "ui-drawer--inspector",
+          "name": "Inspector",
+          "snippet": "const Inspector = () => <DrawerDemo\n  open={false}\n  onOpenChange={fn()}\n  title=\"Audit Entry Inspector\"\n  subtitle=\"ip.rotation.cutover · 2026-12-02 14:54 UTC\"\n  side=\"right\"\n  width={480}\n>\n  {null}\n</DrawerDemo>;",
+          "template": [
+            "const Inspector = () => <DrawerDemo",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n  open={false}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n  onOpenChange={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "title",
+              "text": "\n  title=\"Audit Entry Inspector\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "subtitle",
+              "text": "\n  subtitle=\"ip.rotation.cutover · 2026-12-02 14:54 UTC\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "side",
+              "text": "\n  side=\"right\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "width",
+              "text": "\n  width={480}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "title",
+                "subtitle",
+                "side",
+                "width",
+                "children"
+              ],
+              "separator": "\n  ",
+              "text": "",
+              "space": "\n  "
+            },
+            "\n>",
+            {
+              "kind": "text",
+              "arg": "children",
+              "text": "\n  {null}",
+              "space": "\n  "
+            },
+            "\n</DrawerDemo>;"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

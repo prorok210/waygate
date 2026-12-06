@@ -1,0 +1,341 @@
+{
+  "components": {
+    "ip-changenodeipdrawer": {
+      "id": "ip-changenodeipdrawer",
+      "name": "ChangeNodeIPDrawer",
+      "path": "./src/modules/ip/ui/ChangeNodeIPDrawer.stories.tsx",
+      "import": "import { ChangeNodeIPDrawer } from './ChangeNodeIPDrawer';\nimport { fn } from 'storybook/test';",
+      "stories": {
+        "ip-changenodeipdrawer--provider-auto-rotate": {
+          "id": "ip-changenodeipdrawer--provider-auto-rotate",
+          "name": "Provider Auto Rotate",
+          "snippet": "const ProviderAutoRotate = () => (\n  <ChangeNodeIPDrawer\n    open\n    onOpenChange={fn()}\n    node={{\n      id: 1,\n      name: 'core-de-02',\n      agent_addr: '10.250.0.10:9223',\n      public_ipv4: '192.0.2.10',\n      public_ipv6: '2001:db8::10',\n      public_domain: 'core-de-02.example.com',\n      publish_ipv6: true,\n      wg_ip: '10.250.0.10',\n      enabled: true,\n      behind_sni_mux: false,\n      exit_sni_mux: false,\n      client_transport: 'xhttp',\n      direct_port: 8443,\n      cover_tls_port: 9443,\n      transit_port: 8444,\n      transit_transport: 'xhttp',\n      host_label_base: 'DE',\n      reality_mode: 'self_steal',\n      reality_dest: 'example.com:443',\n      reality_public_key: 'pk-example',\n      reality_short_id: '01234567',\n      reality_sni: 'cdn.example.com',\n      core_type: 'xray',\n      core_configured: true,\n      core_running: true,\n      ip_provider_id: 5,\n      dns_provider_id: 8,\n      ip_provider_meta: { server_id: '100201', ip_type: 'primary' },\n      dns_provider_meta: { record_name: 'core-de-02.example.com' },\n      last_config_hash: '7b4e9c10',\n      last_error: '',\n      last_seen_at: '2026-12-02T14:58:00Z',\n      last_xray_version: '25.5.1',\n      created_at: '2026-12-01T00:00:00Z',\n      updated_at: '2026-12-02T14:58:00Z',\n    }}\n    ipProvider={{\n      id: 5,\n      name: 'hetzner-eu',\n      kind: 'hetzner',\n      category: 'vm',\n      configured_keys: ['api_token'],\n      capabilities: {\n        can_allocate_ip: true,\n        can_manage_dns: false,\n        can_reboot_server: true,\n        can_rotate_ip: true,\n        requires_manual_ip: false,\n        rotation_flow: [\n          'Power off server',\n          'Unassign old Primary IP',\n          'Delete old Primary IP',\n          'Create new Primary IP',\n          'Assign new Primary IP',\n          'Power on server',\n        ],\n      },\n      meta: { server_id: '100201', ip_type: 'primary' },\n    }}\n    dnsProvider={{\n      id: 8,\n      name: 'cf-dns',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token'],\n      capabilities: {\n        can_allocate_ip: false,\n        can_manage_dns: true,\n        can_reboot_server: false,\n        can_rotate_ip: false,\n        requires_manual_ip: false,\n      },\n      meta: { record_name: 'core-de-02.example.com' },\n    }}\n    dnsProviders={[\n      {\n        id: 8,\n        name: 'cf-dns',\n        kind: 'cloudflare',\n        category: 'dns',\n        configured_keys: ['api_token'],\n        public_config: {},\n        created_at: '2026-12-01T00:00:00Z',\n        updated_at: '2026-12-01T00:00:00Z',\n      },\n    ]}\n    onQuickRotate={fn(async (family) => ({\n      ok: true,\n      node_id: 1,\n      family,\n      old_ip: '192.0.2.10',\n      new_ip: '203.0.113.99',\n      dns_updated: true,\n      dns_domain: 'core-de-02.example.com',\n      reconciled: true,\n      steps_completed: ['allocate', 'assign', 'dns', 'reconcile'],\n      node: { ...SAMPLE_NODE, public_ipv4: '203.0.113.99' },\n    }))}\n    onPlanned={fn()}\n    onQuickRotated={fn()}\n  />\n);",
+          "template": [
+            "const ProviderAutoRotate = () => (\n  <ChangeNodeIPDrawer",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": "\n    node={{\n      id: 1,\n      name: 'core-de-02',\n      agent_addr: '10.250.0.10:9223',\n      public_ipv4: '192.0.2.10',\n      public_ipv6: '2001:db8::10',\n      public_domain: 'core-de-02.example.com',\n      publish_ipv6: true,\n      wg_ip: '10.250.0.10',\n      enabled: true,\n      behind_sni_mux: false,\n      exit_sni_mux: false,\n      client_transport: 'xhttp',\n      direct_port: 8443,\n      cover_tls_port: 9443,\n      transit_port: 8444,\n      transit_transport: 'xhttp',\n      host_label_base: 'DE',\n      reality_mode: 'self_steal',\n      reality_dest: 'example.com:443',\n      reality_public_key: 'pk-example',\n      reality_short_id: '01234567',\n      reality_sni: 'cdn.example.com',\n      core_type: 'xray',\n      core_configured: true,\n      core_running: true,\n      ip_provider_id: 5,\n      dns_provider_id: 8,\n      ip_provider_meta: { server_id: '100201', ip_type: 'primary' },\n      dns_provider_meta: { record_name: 'core-de-02.example.com' },\n      last_config_hash: '7b4e9c10',\n      last_error: '',\n      last_seen_at: '2026-12-02T14:58:00Z',\n      last_xray_version: '25.5.1',\n      created_at: '2026-12-01T00:00:00Z',\n      updated_at: '2026-12-02T14:58:00Z',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "ipProvider",
+              "text": "\n    ipProvider={{\n      id: 5,\n      name: 'hetzner-eu',\n      kind: 'hetzner',\n      category: 'vm',\n      configured_keys: ['api_token'],\n      capabilities: {\n        can_allocate_ip: true,\n        can_manage_dns: false,\n        can_reboot_server: true,\n        can_rotate_ip: true,\n        requires_manual_ip: false,\n        rotation_flow: [\n          'Power off server',\n          'Unassign old Primary IP',\n          'Delete old Primary IP',\n          'Create new Primary IP',\n          'Assign new Primary IP',\n          'Power on server',\n        ],\n      },\n      meta: { server_id: '100201', ip_type: 'primary' },\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "dnsProvider",
+              "text": "\n    dnsProvider={{\n      id: 8,\n      name: 'cf-dns',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token'],\n      capabilities: {\n        can_allocate_ip: false,\n        can_manage_dns: true,\n        can_reboot_server: false,\n        can_rotate_ip: false,\n        requires_manual_ip: false,\n      },\n      meta: { record_name: 'core-de-02.example.com' },\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "dnsProviders",
+              "text": "\n    dnsProviders={[\n      {\n        id: 8,\n        name: 'cf-dns',\n        kind: 'cloudflare',\n        category: 'dns',\n        configured_keys: ['api_token'],\n        public_config: {},\n        created_at: '2026-12-01T00:00:00Z',\n        updated_at: '2026-12-01T00:00:00Z',\n      },\n    ]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onQuickRotate",
+              "text": "\n    onQuickRotate={fn(async (family) => ({\n      ok: true,\n      node_id: 1,\n      family,\n      old_ip: '192.0.2.10',\n      new_ip: '203.0.113.99',\n      dns_updated: true,\n      dns_domain: 'core-de-02.example.com',\n      reconciled: true,\n      steps_completed: ['allocate', 'assign', 'dns', 'reconcile'],\n      node: { ...SAMPLE_NODE, public_ipv4: '203.0.113.99' },\n    }))}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onPlanned",
+              "text": "\n    onPlanned={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onQuickRotated",
+              "text": "\n    onQuickRotated={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "node",
+                "ipProvider",
+                "dnsProvider",
+                "dnsProviders",
+                "onQuickRotate",
+                "onPlanned",
+                "onQuickRotated"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `SAMPLE_NODE` could not be resolved statically."
+        },
+        "ip-changenodeipdrawer--provider-staged-allocate": {
+          "id": "ip-changenodeipdrawer--provider-staged-allocate",
+          "name": "Provider Staged Allocate",
+          "snippet": "const ProviderStagedAllocate = () => (\n  <ChangeNodeIPDrawer\n    open\n    onOpenChange={fn()}\n    node={{\n      id: 1,\n      name: 'core-de-02',\n      agent_addr: '10.250.0.10:9223',\n      public_ipv4: '192.0.2.10',\n      public_ipv6: '2001:db8::10',\n      public_domain: 'core-de-02.example.com',\n      publish_ipv6: true,\n      wg_ip: '10.250.0.10',\n      enabled: true,\n      behind_sni_mux: false,\n      exit_sni_mux: false,\n      client_transport: 'xhttp',\n      direct_port: 8443,\n      cover_tls_port: 9443,\n      transit_port: 8444,\n      transit_transport: 'xhttp',\n      host_label_base: 'DE',\n      reality_mode: 'self_steal',\n      reality_dest: 'example.com:443',\n      reality_public_key: 'pk-example',\n      reality_short_id: '01234567',\n      reality_sni: 'cdn.example.com',\n      core_type: 'xray',\n      core_configured: true,\n      core_running: true,\n      ip_provider_id: 5,\n      dns_provider_id: 8,\n      ip_provider_meta: { server_id: '100201', ip_type: 'primary' },\n      dns_provider_meta: { record_name: 'core-de-02.example.com' },\n      last_config_hash: '7b4e9c10',\n      last_error: '',\n      last_seen_at: '2026-12-02T14:58:00Z',\n      last_xray_version: '25.5.1',\n      created_at: '2026-12-01T00:00:00Z',\n      updated_at: '2026-12-02T14:58:00Z',\n    }}\n    ipProvider={{\n      id: 6,\n      name: 'sprintbox-ru',\n      kind: 'sprintbox',\n      category: 'vm',\n      configured_keys: ['api_token'],\n      capabilities: {\n        can_allocate_ip: true,\n        can_manage_dns: false,\n        can_reboot_server: false,\n        can_rotate_ip: false,\n        requires_manual_ip: false,\n      },\n      meta: {},\n    }}\n    dnsProvider={{\n      id: 8,\n      name: 'cf-dns',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token'],\n      capabilities: {\n        can_allocate_ip: false,\n        can_manage_dns: true,\n        can_reboot_server: false,\n        can_rotate_ip: false,\n        requires_manual_ip: false,\n      },\n      meta: { record_name: 'core-de-02.example.com' },\n    }}\n    dnsProviders={[\n      {\n        id: 8,\n        name: 'cf-dns',\n        kind: 'cloudflare',\n        category: 'dns',\n        configured_keys: ['api_token'],\n        public_config: {},\n        created_at: '2026-12-01T00:00:00Z',\n        updated_at: '2026-12-01T00:00:00Z',\n      },\n    ]}\n    onQuickRotate={fn(async (family) => ({\n      ok: true,\n      node_id: 1,\n      family,\n      old_ip: '192.0.2.10',\n      new_ip: '203.0.113.99',\n      dns_updated: true,\n      dns_domain: 'core-de-02.example.com',\n      reconciled: true,\n      steps_completed: ['allocate', 'assign', 'dns', 'reconcile'],\n      node: { ...SAMPLE_NODE, public_ipv4: '203.0.113.99' },\n    }))}\n    onPlanned={fn()}\n    onQuickRotated={fn()}\n  />\n);",
+          "template": [
+            "const ProviderStagedAllocate = () => (\n  <ChangeNodeIPDrawer",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": "\n    node={{\n      id: 1,\n      name: 'core-de-02',\n      agent_addr: '10.250.0.10:9223',\n      public_ipv4: '192.0.2.10',\n      public_ipv6: '2001:db8::10',\n      public_domain: 'core-de-02.example.com',\n      publish_ipv6: true,\n      wg_ip: '10.250.0.10',\n      enabled: true,\n      behind_sni_mux: false,\n      exit_sni_mux: false,\n      client_transport: 'xhttp',\n      direct_port: 8443,\n      cover_tls_port: 9443,\n      transit_port: 8444,\n      transit_transport: 'xhttp',\n      host_label_base: 'DE',\n      reality_mode: 'self_steal',\n      reality_dest: 'example.com:443',\n      reality_public_key: 'pk-example',\n      reality_short_id: '01234567',\n      reality_sni: 'cdn.example.com',\n      core_type: 'xray',\n      core_configured: true,\n      core_running: true,\n      ip_provider_id: 5,\n      dns_provider_id: 8,\n      ip_provider_meta: { server_id: '100201', ip_type: 'primary' },\n      dns_provider_meta: { record_name: 'core-de-02.example.com' },\n      last_config_hash: '7b4e9c10',\n      last_error: '',\n      last_seen_at: '2026-12-02T14:58:00Z',\n      last_xray_version: '25.5.1',\n      created_at: '2026-12-01T00:00:00Z',\n      updated_at: '2026-12-02T14:58:00Z',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "ipProvider",
+              "text": "\n    ipProvider={{\n      id: 6,\n      name: 'sprintbox-ru',\n      kind: 'sprintbox',\n      category: 'vm',\n      configured_keys: ['api_token'],\n      capabilities: {\n        can_allocate_ip: true,\n        can_manage_dns: false,\n        can_reboot_server: false,\n        can_rotate_ip: false,\n        requires_manual_ip: false,\n      },\n      meta: {},\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "dnsProvider",
+              "text": "\n    dnsProvider={{\n      id: 8,\n      name: 'cf-dns',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token'],\n      capabilities: {\n        can_allocate_ip: false,\n        can_manage_dns: true,\n        can_reboot_server: false,\n        can_rotate_ip: false,\n        requires_manual_ip: false,\n      },\n      meta: { record_name: 'core-de-02.example.com' },\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "dnsProviders",
+              "text": "\n    dnsProviders={[\n      {\n        id: 8,\n        name: 'cf-dns',\n        kind: 'cloudflare',\n        category: 'dns',\n        configured_keys: ['api_token'],\n        public_config: {},\n        created_at: '2026-12-01T00:00:00Z',\n        updated_at: '2026-12-01T00:00:00Z',\n      },\n    ]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onQuickRotate",
+              "text": "\n    onQuickRotate={fn(async (family) => ({\n      ok: true,\n      node_id: 1,\n      family,\n      old_ip: '192.0.2.10',\n      new_ip: '203.0.113.99',\n      dns_updated: true,\n      dns_domain: 'core-de-02.example.com',\n      reconciled: true,\n      steps_completed: ['allocate', 'assign', 'dns', 'reconcile'],\n      node: { ...SAMPLE_NODE, public_ipv4: '203.0.113.99' },\n    }))}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onPlanned",
+              "text": "\n    onPlanned={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onQuickRotated",
+              "text": "\n    onQuickRotated={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "node",
+                "ipProvider",
+                "dnsProvider",
+                "dnsProviders",
+                "onQuickRotate",
+                "onPlanned",
+                "onQuickRotated"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `SAMPLE_NODE` could not be resolved statically."
+        },
+        "ip-changenodeipdrawer--manual-staged-only": {
+          "id": "ip-changenodeipdrawer--manual-staged-only",
+          "name": "Manual Staged Only",
+          "snippet": "const ManualStagedOnly = () => (\n  <ChangeNodeIPDrawer\n    open\n    onOpenChange={fn()}\n    node={{\n      id: 1,\n      name: 'core-de-02',\n      agent_addr: '10.250.0.10:9223',\n      public_ipv4: '192.0.2.10',\n      public_ipv6: '2001:db8::10',\n      public_domain: 'core-de-02.example.com',\n      publish_ipv6: true,\n      wg_ip: '10.250.0.10',\n      enabled: true,\n      behind_sni_mux: false,\n      exit_sni_mux: false,\n      client_transport: 'xhttp',\n      direct_port: 8443,\n      cover_tls_port: 9443,\n      transit_port: 8444,\n      transit_transport: 'xhttp',\n      host_label_base: 'DE',\n      reality_mode: 'self_steal',\n      reality_dest: 'example.com:443',\n      reality_public_key: 'pk-example',\n      reality_short_id: '01234567',\n      reality_sni: 'cdn.example.com',\n      core_type: 'xray',\n      core_configured: true,\n      core_running: true,\n      ip_provider_id: 5,\n      dns_provider_id: 8,\n      ip_provider_meta: { server_id: '100201', ip_type: 'primary' },\n      dns_provider_meta: { record_name: 'core-de-02.example.com' },\n      last_config_hash: '7b4e9c10',\n      last_error: '',\n      last_seen_at: '2026-12-02T14:58:00Z',\n      last_xray_version: '25.5.1',\n      created_at: '2026-12-01T00:00:00Z',\n      updated_at: '2026-12-02T14:58:00Z',\n    }}\n    ipProvider={null}\n    dnsProvider={{\n      id: 8,\n      name: 'cf-dns',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token'],\n      capabilities: {\n        can_allocate_ip: false,\n        can_manage_dns: true,\n        can_reboot_server: false,\n        can_rotate_ip: false,\n        requires_manual_ip: false,\n      },\n      meta: { record_name: 'core-de-02.example.com' },\n    }}\n    dnsProviders={[\n      {\n        id: 8,\n        name: 'cf-dns',\n        kind: 'cloudflare',\n        category: 'dns',\n        configured_keys: ['api_token'],\n        public_config: {},\n        created_at: '2026-12-01T00:00:00Z',\n        updated_at: '2026-12-01T00:00:00Z',\n      },\n    ]}\n    onQuickRotate={fn(async (family) => ({\n      ok: true,\n      node_id: 1,\n      family,\n      old_ip: '192.0.2.10',\n      new_ip: '203.0.113.99',\n      dns_updated: true,\n      dns_domain: 'core-de-02.example.com',\n      reconciled: true,\n      steps_completed: ['allocate', 'assign', 'dns', 'reconcile'],\n      node: { ...SAMPLE_NODE, public_ipv4: '203.0.113.99' },\n    }))}\n    onPlanned={fn()}\n    onQuickRotated={fn()}\n  />\n);",
+          "template": [
+            "const ManualStagedOnly = () => (\n  <ChangeNodeIPDrawer",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": "\n    node={{\n      id: 1,\n      name: 'core-de-02',\n      agent_addr: '10.250.0.10:9223',\n      public_ipv4: '192.0.2.10',\n      public_ipv6: '2001:db8::10',\n      public_domain: 'core-de-02.example.com',\n      publish_ipv6: true,\n      wg_ip: '10.250.0.10',\n      enabled: true,\n      behind_sni_mux: false,\n      exit_sni_mux: false,\n      client_transport: 'xhttp',\n      direct_port: 8443,\n      cover_tls_port: 9443,\n      transit_port: 8444,\n      transit_transport: 'xhttp',\n      host_label_base: 'DE',\n      reality_mode: 'self_steal',\n      reality_dest: 'example.com:443',\n      reality_public_key: 'pk-example',\n      reality_short_id: '01234567',\n      reality_sni: 'cdn.example.com',\n      core_type: 'xray',\n      core_configured: true,\n      core_running: true,\n      ip_provider_id: 5,\n      dns_provider_id: 8,\n      ip_provider_meta: { server_id: '100201', ip_type: 'primary' },\n      dns_provider_meta: { record_name: 'core-de-02.example.com' },\n      last_config_hash: '7b4e9c10',\n      last_error: '',\n      last_seen_at: '2026-12-02T14:58:00Z',\n      last_xray_version: '25.5.1',\n      created_at: '2026-12-01T00:00:00Z',\n      updated_at: '2026-12-02T14:58:00Z',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "ipProvider",
+              "text": "\n    ipProvider={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "dnsProvider",
+              "text": "\n    dnsProvider={{\n      id: 8,\n      name: 'cf-dns',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token'],\n      capabilities: {\n        can_allocate_ip: false,\n        can_manage_dns: true,\n        can_reboot_server: false,\n        can_rotate_ip: false,\n        requires_manual_ip: false,\n      },\n      meta: { record_name: 'core-de-02.example.com' },\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "dnsProviders",
+              "text": "\n    dnsProviders={[\n      {\n        id: 8,\n        name: 'cf-dns',\n        kind: 'cloudflare',\n        category: 'dns',\n        configured_keys: ['api_token'],\n        public_config: {},\n        created_at: '2026-12-01T00:00:00Z',\n        updated_at: '2026-12-01T00:00:00Z',\n      },\n    ]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onQuickRotate",
+              "text": "\n    onQuickRotate={fn(async (family) => ({\n      ok: true,\n      node_id: 1,\n      family,\n      old_ip: '192.0.2.10',\n      new_ip: '203.0.113.99',\n      dns_updated: true,\n      dns_domain: 'core-de-02.example.com',\n      reconciled: true,\n      steps_completed: ['allocate', 'assign', 'dns', 'reconcile'],\n      node: { ...SAMPLE_NODE, public_ipv4: '203.0.113.99' },\n    }))}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onPlanned",
+              "text": "\n    onPlanned={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onQuickRotated",
+              "text": "\n    onQuickRotated={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "node",
+                "ipProvider",
+                "dnsProvider",
+                "dnsProviders",
+                "onQuickRotate",
+                "onPlanned",
+                "onQuickRotated"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `SAMPLE_NODE` could not be resolved statically."
+        },
+        "ip-changenodeipdrawer--russian-locale": {
+          "id": "ip-changenodeipdrawer--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <ChangeNodeIPDrawer\n    open\n    onOpenChange={fn()}\n    node={{\n      id: 1,\n      name: 'core-de-02',\n      agent_addr: '10.250.0.10:9223',\n      public_ipv4: '192.0.2.10',\n      public_ipv6: '2001:db8::10',\n      public_domain: 'core-de-02.example.com',\n      publish_ipv6: true,\n      wg_ip: '10.250.0.10',\n      enabled: true,\n      behind_sni_mux: false,\n      exit_sni_mux: false,\n      client_transport: 'xhttp',\n      direct_port: 8443,\n      cover_tls_port: 9443,\n      transit_port: 8444,\n      transit_transport: 'xhttp',\n      host_label_base: 'DE',\n      reality_mode: 'self_steal',\n      reality_dest: 'example.com:443',\n      reality_public_key: 'pk-example',\n      reality_short_id: '01234567',\n      reality_sni: 'cdn.example.com',\n      core_type: 'xray',\n      core_configured: true,\n      core_running: true,\n      ip_provider_id: 5,\n      dns_provider_id: 8,\n      ip_provider_meta: { server_id: '100201', ip_type: 'primary' },\n      dns_provider_meta: { record_name: 'core-de-02.example.com' },\n      last_config_hash: '7b4e9c10',\n      last_error: '',\n      last_seen_at: '2026-12-02T14:58:00Z',\n      last_xray_version: '25.5.1',\n      created_at: '2026-12-01T00:00:00Z',\n      updated_at: '2026-12-02T14:58:00Z',\n    }}\n    ipProvider={{\n      id: 5,\n      name: 'hetzner-eu',\n      kind: 'hetzner',\n      category: 'vm',\n      configured_keys: ['api_token'],\n      capabilities: {\n        can_allocate_ip: true,\n        can_manage_dns: false,\n        can_reboot_server: true,\n        can_rotate_ip: true,\n        requires_manual_ip: false,\n        rotation_flow: [\n          'Power off server',\n          'Unassign old Primary IP',\n          'Delete old Primary IP',\n          'Create new Primary IP',\n          'Assign new Primary IP',\n          'Power on server',\n        ],\n      },\n      meta: { server_id: '100201', ip_type: 'primary' },\n    }}\n    dnsProvider={{\n      id: 8,\n      name: 'cf-dns',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token'],\n      capabilities: {\n        can_allocate_ip: false,\n        can_manage_dns: true,\n        can_reboot_server: false,\n        can_rotate_ip: false,\n        requires_manual_ip: false,\n      },\n      meta: { record_name: 'core-de-02.example.com' },\n    }}\n    dnsProviders={[\n      {\n        id: 8,\n        name: 'cf-dns',\n        kind: 'cloudflare',\n        category: 'dns',\n        configured_keys: ['api_token'],\n        public_config: {},\n        created_at: '2026-12-01T00:00:00Z',\n        updated_at: '2026-12-01T00:00:00Z',\n      },\n    ]}\n    onQuickRotate={fn(async (family) => ({\n      ok: true,\n      node_id: 1,\n      family,\n      old_ip: '192.0.2.10',\n      new_ip: '203.0.113.99',\n      dns_updated: true,\n      dns_domain: 'core-de-02.example.com',\n      reconciled: true,\n      steps_completed: ['allocate', 'assign', 'dns', 'reconcile'],\n      node: { ...SAMPLE_NODE, public_ipv4: '203.0.113.99' },\n    }))}\n    onPlanned={fn()}\n    onQuickRotated={fn()}\n  />\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <ChangeNodeIPDrawer",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": "\n    node={{\n      id: 1,\n      name: 'core-de-02',\n      agent_addr: '10.250.0.10:9223',\n      public_ipv4: '192.0.2.10',\n      public_ipv6: '2001:db8::10',\n      public_domain: 'core-de-02.example.com',\n      publish_ipv6: true,\n      wg_ip: '10.250.0.10',\n      enabled: true,\n      behind_sni_mux: false,\n      exit_sni_mux: false,\n      client_transport: 'xhttp',\n      direct_port: 8443,\n      cover_tls_port: 9443,\n      transit_port: 8444,\n      transit_transport: 'xhttp',\n      host_label_base: 'DE',\n      reality_mode: 'self_steal',\n      reality_dest: 'example.com:443',\n      reality_public_key: 'pk-example',\n      reality_short_id: '01234567',\n      reality_sni: 'cdn.example.com',\n      core_type: 'xray',\n      core_configured: true,\n      core_running: true,\n      ip_provider_id: 5,\n      dns_provider_id: 8,\n      ip_provider_meta: { server_id: '100201', ip_type: 'primary' },\n      dns_provider_meta: { record_name: 'core-de-02.example.com' },\n      last_config_hash: '7b4e9c10',\n      last_error: '',\n      last_seen_at: '2026-12-02T14:58:00Z',\n      last_xray_version: '25.5.1',\n      created_at: '2026-12-01T00:00:00Z',\n      updated_at: '2026-12-02T14:58:00Z',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "ipProvider",
+              "text": "\n    ipProvider={{\n      id: 5,\n      name: 'hetzner-eu',\n      kind: 'hetzner',\n      category: 'vm',\n      configured_keys: ['api_token'],\n      capabilities: {\n        can_allocate_ip: true,\n        can_manage_dns: false,\n        can_reboot_server: true,\n        can_rotate_ip: true,\n        requires_manual_ip: false,\n        rotation_flow: [\n          'Power off server',\n          'Unassign old Primary IP',\n          'Delete old Primary IP',\n          'Create new Primary IP',\n          'Assign new Primary IP',\n          'Power on server',\n        ],\n      },\n      meta: { server_id: '100201', ip_type: 'primary' },\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "dnsProvider",
+              "text": "\n    dnsProvider={{\n      id: 8,\n      name: 'cf-dns',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token'],\n      capabilities: {\n        can_allocate_ip: false,\n        can_manage_dns: true,\n        can_reboot_server: false,\n        can_rotate_ip: false,\n        requires_manual_ip: false,\n      },\n      meta: { record_name: 'core-de-02.example.com' },\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "dnsProviders",
+              "text": "\n    dnsProviders={[\n      {\n        id: 8,\n        name: 'cf-dns',\n        kind: 'cloudflare',\n        category: 'dns',\n        configured_keys: ['api_token'],\n        public_config: {},\n        created_at: '2026-12-01T00:00:00Z',\n        updated_at: '2026-12-01T00:00:00Z',\n      },\n    ]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onQuickRotate",
+              "text": "\n    onQuickRotate={fn(async (family) => ({\n      ok: true,\n      node_id: 1,\n      family,\n      old_ip: '192.0.2.10',\n      new_ip: '203.0.113.99',\n      dns_updated: true,\n      dns_domain: 'core-de-02.example.com',\n      reconciled: true,\n      steps_completed: ['allocate', 'assign', 'dns', 'reconcile'],\n      node: { ...SAMPLE_NODE, public_ipv4: '203.0.113.99' },\n    }))}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onPlanned",
+              "text": "\n    onPlanned={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onQuickRotated",
+              "text": "\n    onQuickRotated={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "node",
+                "ipProvider",
+                "dnsProvider",
+                "dnsProviders",
+                "onQuickRotate",
+                "onPlanned",
+                "onQuickRotated"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `SAMPLE_NODE` could not be resolved statically."
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
