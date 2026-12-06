@@ -280,6 +280,25 @@
                 "fileName": "src/modules/subscriptions/ui/SubscriptionDeliveryHero.tsx"
               }
             ]
+          },
+          "onManageMirrors": {
+            "name": "onManageMirrors",
+            "required": false,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "SubscriptionDeliveryHeroProps",
+              "fileName": "src/modules/subscriptions/ui/SubscriptionDeliveryHero.tsx"
+            },
+            "declarations": [
+              {
+                "name": "SubscriptionDeliveryHeroProps",
+                "fileName": "src/modules/subscriptions/ui/SubscriptionDeliveryHero.tsx"
+              }
+            ]
           }
         }
       },
@@ -473,6 +492,20 @@
           "description": "",
           "type": {
             "required": true,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "onManageMirrors": {
+          "name": "onManageMirrors",
+          "description": "",
+          "type": {
+            "required": false,
             "name": "function",
             "value": "() => void"
           },

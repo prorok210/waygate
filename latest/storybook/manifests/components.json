@@ -283,6 +283,16 @@
         "$ref": "../services/core/story-docs/live-livestatuspill.json#/components/live-livestatuspill"
       }
     },
+    "mirrors-managedmirrors": {
+      "id": "mirrors-managedmirrors",
+      "name": "MirrorsSettingsTab",
+      "docgen": {
+        "$ref": "../services/core/docgen/mirrors-managedmirrors.json#/components/mirrors-managedmirrors"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/mirrors-managedmirrors.json#/components/mirrors-managedmirrors"
+      }
+    },
     "nodes-coreinstallprogressbanner": {
       "id": "nodes-coreinstallprogressbanner",
       "name": "CoreInstallProgressBanner",

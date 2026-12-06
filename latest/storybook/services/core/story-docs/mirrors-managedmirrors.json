@@ -1,0 +1,92 @@
+{
+  "components": {
+    "mirrors-managedmirrors": {
+      "id": "mirrors-managedmirrors",
+      "name": "MirrorsSettingsTab",
+      "path": "./src/modules/mirrors/ui/Mirrors.stories.tsx",
+      "import": "import { MirrorFormDrawer } from './MirrorFormDrawer';\nimport { MirrorsSettingsTab } from './MirrorsSettingsTab';\nimport { MirrorsTable } from './MirrorsTable';",
+      "stories": {
+        "mirrors-managedmirrors--settings-tab-default": {
+          "id": "mirrors-managedmirrors--settings-tab-default",
+          "name": "Settings Tab Default",
+          "snippet": "const SettingsTabDefault = () => (\n  <MirrorsSettingsTab nodes={[DIRECT_NODE, REVERSE_NODE]} />\n);",
+          "template": [
+            "const SettingsTabDefault = () => (\n  <MirrorsSettingsTab",
+            {
+              "kind": "attr",
+              "arg": "nodes",
+              "text": " nodes={[DIRECT_NODE, REVERSE_NODE]}",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "nodes"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />\n);"
+          ],
+          "warning": "Incomplete snippet: `DIRECT_NODE`, `REVERSE_NODE` could not be resolved statically."
+        },
+        "mirrors-managedmirrors--table-all-statuses": {
+          "id": "mirrors-managedmirrors--table-all-statuses",
+          "name": "Table All Statuses",
+          "snippet": "const TableAllStatuses = () => (\n  <MirrorsTable\n    mirrors={ALL_STATUS_MIRRORS}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    busyMirrorId={null}\n    copiedId={null}\n    onCopyUrl={fn()}\n    onCheck={fn()}\n    onToggleEnabled={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n    onAddMirror={fn()}\n  />\n);",
+          "template": [
+            "const TableAllStatuses = () => (\n  <MirrorsTable\n    mirrors={ALL_STATUS_MIRRORS}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    busyMirrorId={null}\n    copiedId={null}\n    onCopyUrl={fn()}\n    onCheck={fn()}\n    onToggleEnabled={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n    onAddMirror={fn()}\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `DIRECT_NODE`, `REVERSE_NODE` could not be resolved statically."
+        },
+        "mirrors-managedmirrors--table-empty": {
+          "id": "mirrors-managedmirrors--table-empty",
+          "name": "Table Empty",
+          "snippet": "const TableEmpty = () => (\n  <MirrorsTable\n    mirrors={[]}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    busyMirrorId={null}\n    copiedId={null}\n    onCopyUrl={fn()}\n    onCheck={fn()}\n    onToggleEnabled={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n    onAddMirror={fn()}\n  />\n);",
+          "template": [
+            "const TableEmpty = () => (\n  <MirrorsTable\n    mirrors={[]}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    busyMirrorId={null}\n    copiedId={null}\n    onCopyUrl={fn()}\n    onCheck={fn()}\n    onToggleEnabled={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n    onAddMirror={fn()}\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `DIRECT_NODE`, `REVERSE_NODE` could not be resolved statically."
+        },
+        "mirrors-managedmirrors--drawer-create-preflight": {
+          "id": "mirrors-managedmirrors--drawer-create-preflight",
+          "name": "Drawer Create Preflight",
+          "snippet": "const DrawerCreatePreflight = () => (\n  <MirrorFormDrawer\n    open\n    onOpenChange={fn()}\n    editingMirror={null}\n    defaultNodeId={4}\n    nodes={STORY_NODES}\n    onSaved={fn()}\n  />\n);",
+          "template": [
+            "const DrawerCreatePreflight = () => (\n  <MirrorFormDrawer\n    open\n    onOpenChange={fn()}\n    editingMirror={null}\n    defaultNodeId={4}\n    nodes={STORY_NODES}\n    onSaved={fn()}\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `DIRECT_NODE`, `REVERSE_NODE` could not be resolved statically."
+        },
+        "mirrors-managedmirrors--settings-tab-russian": {
+          "id": "mirrors-managedmirrors--settings-tab-russian",
+          "name": "Settings Tab Russian",
+          "snippet": "const SettingsTabRussian = () => (\n  <MirrorsSettingsTab nodes={[DIRECT_NODE, REVERSE_NODE]} />\n);",
+          "template": [
+            "const SettingsTabRussian = () => (\n  <MirrorsSettingsTab",
+            {
+              "kind": "attr",
+              "arg": "nodes",
+              "text": " nodes={[DIRECT_NODE, REVERSE_NODE]}",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "nodes"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />\n);"
+          ],
+          "warning": "Incomplete snippet: `DIRECT_NODE`, `REVERSE_NODE` could not be resolved statically."
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
