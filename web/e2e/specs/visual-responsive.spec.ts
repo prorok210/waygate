@@ -225,7 +225,7 @@ test.describe('Visual, Responsive, Asset & Accessibility Verification', () => {
     resetState,
   }) => {
     await resetState();
-    await apiSeed.seedClusterBaseline(api, harness.agentAddr);
+    const baseline = await apiSeed.seedClusterBaseline(api, harness.agentAddr);
 
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const ctxTracker = trackContextApiRequests(context);
@@ -257,6 +257,8 @@ test.describe('Visual, Responsive, Asset & Accessibility Verification', () => {
       await context.addCookies(api.toPlaywrightCookies());
       await page.goto('/');
       await expect(page.getByRole('heading', { level: 1, name: 'Cluster Overview' })).toBeVisible();
+      await expect(page.getByText(baseline.node.name)).toBeVisible();
+      await expect(page.getByText(baseline.node.public_ipv4)).toBeVisible();
       await page.evaluate(async () => {
         await document.fonts.ready;
       });
