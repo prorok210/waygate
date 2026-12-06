@@ -1,0 +1,497 @@
+{
+  "components": {
+    "nodes-providerserverpicker": {
+      "id": "nodes-providerserverpicker",
+      "path": "./src/modules/nodes/ui/ProviderServerPicker.stories.tsx",
+      "name": "ProviderServerPicker",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "ProviderServerPicker",
+        "exportName": "ProviderServerPicker",
+        "filePath": "src/modules/nodes/ui/ProviderServerPicker.tsx",
+        "props": {
+          "idPrefix": {
+            "name": "idPrefix",
+            "required": true,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProviderServerPickerProps",
+              "fileName": "src/modules/nodes/ui/ProviderServerPicker.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderServerPickerProps",
+                "fileName": "src/modules/nodes/ui/ProviderServerPicker.tsx"
+              }
+            ]
+          },
+          "expanded": {
+            "name": "expanded",
+            "required": true,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProviderServerPickerProps",
+              "fileName": "src/modules/nodes/ui/ProviderServerPicker.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderServerPickerProps",
+                "fileName": "src/modules/nodes/ui/ProviderServerPicker.tsx"
+              }
+            ]
+          },
+          "servers": {
+            "name": "servers",
+            "required": true,
+            "type": {
+              "name": "{ datacenter?: string | undefined; id: string; location?: string | undefined; name: string; primary_ipv4_id?: string | undefined; primary_ipv6_id?: string | undefined; public_ipv4?: string | undefined; public_ipv6?: string | undefined; server_type?: string | undefined; status: string; }[]",
+              "element": {
+                "name": "{ datacenter?: string | undefined; id: string; location?: string | undefined; name: string; primary_ipv4_id?: string | undefined; primary_ipv6_id?: string | undefined; public_ipv4?: string | undefined; public_ipv6?: string | undefined; server_type?: string | undefined; status: string; }"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProviderServerPickerProps",
+              "fileName": "src/modules/nodes/ui/ProviderServerPicker.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderServerPickerProps",
+                "fileName": "src/modules/nodes/ui/ProviderServerPicker.tsx"
+              }
+            ]
+          },
+          "selectedServerId": {
+            "name": "selectedServerId",
+            "required": true,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProviderServerPickerProps",
+              "fileName": "src/modules/nodes/ui/ProviderServerPicker.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderServerPickerProps",
+                "fileName": "src/modules/nodes/ui/ProviderServerPicker.tsx"
+              }
+            ]
+          },
+          "nodePublicIpv4": {
+            "name": "nodePublicIpv4",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProviderServerPickerProps",
+              "fileName": "src/modules/nodes/ui/ProviderServerPicker.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderServerPickerProps",
+                "fileName": "src/modules/nodes/ui/ProviderServerPicker.tsx"
+              }
+            ]
+          },
+          "nodePublicIpv6": {
+            "name": "nodePublicIpv6",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProviderServerPickerProps",
+              "fileName": "src/modules/nodes/ui/ProviderServerPicker.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderServerPickerProps",
+                "fileName": "src/modules/nodes/ui/ProviderServerPicker.tsx"
+              }
+            ]
+          },
+          "loading": {
+            "name": "loading",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "ProviderServerPickerProps",
+              "fileName": "src/modules/nodes/ui/ProviderServerPicker.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderServerPickerProps",
+                "fileName": "src/modules/nodes/ui/ProviderServerPicker.tsx"
+              }
+            ]
+          },
+          "refreshing": {
+            "name": "refreshing",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "ProviderServerPickerProps",
+              "fileName": "src/modules/nodes/ui/ProviderServerPicker.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderServerPickerProps",
+                "fileName": "src/modules/nodes/ui/ProviderServerPicker.tsx"
+              }
+            ]
+          },
+          "error": {
+            "name": "error",
+            "required": false,
+            "type": {
+              "name": "string | null | undefined"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "null"
+            },
+            "parent": {
+              "name": "ProviderServerPickerProps",
+              "fileName": "src/modules/nodes/ui/ProviderServerPicker.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderServerPickerProps",
+                "fileName": "src/modules/nodes/ui/ProviderServerPicker.tsx"
+              }
+            ]
+          },
+          "fillingIps": {
+            "name": "fillingIps",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "ProviderServerPickerProps",
+              "fileName": "src/modules/nodes/ui/ProviderServerPicker.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderServerPickerProps",
+                "fileName": "src/modules/nodes/ui/ProviderServerPicker.tsx"
+              }
+            ]
+          },
+          "onExpand": {
+            "name": "onExpand",
+            "required": true,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProviderServerPickerProps",
+              "fileName": "src/modules/nodes/ui/ProviderServerPicker.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderServerPickerProps",
+                "fileName": "src/modules/nodes/ui/ProviderServerPicker.tsx"
+              }
+            ]
+          },
+          "onRefresh": {
+            "name": "onRefresh",
+            "required": true,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProviderServerPickerProps",
+              "fileName": "src/modules/nodes/ui/ProviderServerPicker.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderServerPickerProps",
+                "fileName": "src/modules/nodes/ui/ProviderServerPicker.tsx"
+              }
+            ]
+          },
+          "onSelectServer": {
+            "name": "onSelectServer",
+            "required": true,
+            "type": {
+              "name": "(server: { datacenter?: string | undefined; id: string; location?: string | undefined; name: string; primary_ipv4_id?: string | undefined; primary_ipv6_id?: string | undefined; public_ipv4?: string | undefined; public_ipv6?: string | undefined; server_type?: string | undefined; status: string; }) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProviderServerPickerProps",
+              "fileName": "src/modules/nodes/ui/ProviderServerPicker.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderServerPickerProps",
+                "fileName": "src/modules/nodes/ui/ProviderServerPicker.tsx"
+              }
+            ]
+          },
+          "onFillNodeIps": {
+            "name": "onFillNodeIps",
+            "required": false,
+            "type": {
+              "name": "(ips: { public_ipv4?: string | undefined; public_ipv6?: string | undefined; }) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProviderServerPickerProps",
+              "fileName": "src/modules/nodes/ui/ProviderServerPicker.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderServerPickerProps",
+                "fileName": "src/modules/nodes/ui/ProviderServerPicker.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "idPrefix": {
+          "name": "idPrefix",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "expanded": {
+          "name": "expanded",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "servers": {
+          "name": "servers",
+          "description": "",
+          "type": {
+            "required": true,
+            "raw": "{ datacenter?: string | undefined; id: string; location?: string | undefined; name: string; primary_ipv4_id?: string | undefined; primary_ipv6_id?: string | undefined; public_ipv4?: string | undefined; public_ipv6?: string | undefined; server_type?: string | undefined; status: string; }[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "{ datacenter?: string | undefined; id: string; location?: string | undefined; name: string; primary_ipv4_id?: string | undefined; primary_ipv6_id?: string | undefined; public_ipv4?: string | undefined; public_ipv6?: string | undefined; server_type?: string | undefined; status: string; }"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "{ datacenter?: string | undefined; id: string; location?: string | undefined; name: string; primary_ipv4_id?: string | undefined; primary_ipv6_id?: string | undefined; public_ipv4?: string | undefined; public_ipv6?: string | undefined; server_type?: string | undefined; status: string; }[]"
+            }
+          }
+        },
+        "selectedServerId": {
+          "name": "selectedServerId",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "nodePublicIpv4": {
+          "name": "nodePublicIpv4",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "nodePublicIpv6": {
+          "name": "nodePublicIpv6",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "loading": {
+          "name": "loading",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "refreshing": {
+          "name": "refreshing",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "error": {
+          "name": "error",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "string | null | undefined"
+          },
+          "table": {
+            "type": {
+              "summary": "string | null | undefined"
+            }
+          }
+        },
+        "fillingIps": {
+          "name": "fillingIps",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "onExpand": {
+          "name": "onExpand",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "onRefresh": {
+          "name": "onRefresh",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "onSelectServer": {
+          "name": "onSelectServer",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(server: { datacenter?: string | undefined; id: string; location?: string | undefined; name: string; primary_ipv4_id?: string | undefined; primary_ipv6_id?: string | undefined; public_ipv4?: string | undefined; public_ipv6?: string | undefined; server_type?: string | undefined; status: string; }) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(server: { datacenter?: string | undefined; id: string; location?: string | undefined; name: string; primary_ipv4_id?: string | undefined; primary_ipv6_id?: string | undefined; public_ipv4?: string | undefined; public_ipv6?: string | undefined; server_type?: string | undefined; status: string; }) => void"
+            }
+          }
+        },
+        "onFillNodeIps": {
+          "name": "onFillNodeIps",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(ips: { public_ipv4?: string | undefined; public_ipv6?: string | undefined; }) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(ips: { public_ipv4?: string | undefined; public_ipv6?: string | undefined; }) => void"
+            }
+          }
+        }
+      }
+    }
+  }
+}

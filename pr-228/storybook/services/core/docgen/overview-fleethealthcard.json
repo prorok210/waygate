@@ -1,0 +1,148 @@
+{
+  "components": {
+    "overview-fleethealthcard": {
+      "id": "overview-fleethealthcard",
+      "path": "./src/modules/overview/ui/FleetHealthCard.stories.tsx",
+      "name": "FleetHealthCard",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "FleetHealthCard",
+        "exportName": "FleetHealthCard",
+        "filePath": "src/modules/overview/ui/FleetHealthCard.tsx",
+        "props": {
+          "aggregates": {
+            "name": "aggregates",
+            "required": true,
+            "type": {
+              "name": "FleetAggregates"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "FleetHealthCardProps",
+              "fileName": "src/modules/overview/ui/FleetHealthCard.tsx"
+            },
+            "declarations": [
+              {
+                "name": "FleetHealthCardProps",
+                "fileName": "src/modules/overview/ui/FleetHealthCard.tsx"
+              }
+            ]
+          },
+          "gatewaysCount": {
+            "name": "gatewaysCount",
+            "required": true,
+            "type": {
+              "name": "number"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "FleetHealthCardProps",
+              "fileName": "src/modules/overview/ui/FleetHealthCard.tsx"
+            },
+            "declarations": [
+              {
+                "name": "FleetHealthCardProps",
+                "fileName": "src/modules/overview/ui/FleetHealthCard.tsx"
+              }
+            ]
+          },
+          "unmutedFiringAlerts": {
+            "name": "unmutedFiringAlerts",
+            "required": true,
+            "type": {
+              "name": "number"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "FleetHealthCardProps",
+              "fileName": "src/modules/overview/ui/FleetHealthCard.tsx"
+            },
+            "declarations": [
+              {
+                "name": "FleetHealthCardProps",
+                "fileName": "src/modules/overview/ui/FleetHealthCard.tsx"
+              }
+            ]
+          },
+          "className": {
+            "name": "className",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "FleetHealthCardProps",
+              "fileName": "src/modules/overview/ui/FleetHealthCard.tsx"
+            },
+            "declarations": [
+              {
+                "name": "FleetHealthCardProps",
+                "fileName": "src/modules/overview/ui/FleetHealthCard.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "aggregates": {
+          "name": "aggregates",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "FleetAggregates"
+          },
+          "table": {
+            "type": {
+              "summary": "FleetAggregates"
+            }
+          }
+        },
+        "gatewaysCount": {
+          "name": "gatewaysCount",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "number"
+          },
+          "table": {
+            "type": {
+              "summary": "number"
+            }
+          }
+        },
+        "unmutedFiringAlerts": {
+          "name": "unmutedFiringAlerts",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "number"
+          },
+          "table": {
+            "type": {
+              "summary": "number"
+            }
+          }
+        },
+        "className": {
+          "name": "className",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

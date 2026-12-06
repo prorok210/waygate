@@ -1,0 +1,21 @@
+{
+  "components": {
+    "ui-hoverpopover": {
+      "id": "ui-hoverpopover",
+      "name": "HoverPopover",
+      "path": "./src/common/ui/HoverPopover.stories.tsx",
+      "import": "import { Button, HoverPopover } from './index';",
+      "stories": {
+        "ui-hoverpopover--default": {
+          "id": "ui-hoverpopover--default",
+          "name": "Default",
+          "snippet": "const Default = () => (\n  <div className=\"p-4\">\n    <HoverPopover\n      openDelay={0}\n      closeDelay={50}\n      contentTestId=\"story-hover-popover\"\n      trigger={\n        <Button variant=\"secondary\" size=\"sm\">\n          2 chains\n        </Button>\n      }\n    >\n      <div className=\"flex flex-col gap-1\">\n        <span className=\"type-header text-fg-secondary\">Bound Chains</span>\n        <span className=\"type-mono-sm text-accent-signal\">eu-xhttp-relay</span>\n        <span className=\"type-mono-sm text-accent-signal\">de-direct-vision</span>\n      </div>\n    </HoverPopover>\n  </div>\n);",
+          "template": [
+            "const Default = () => (\n  <div className=\"p-4\">\n    <HoverPopover\n      openDelay={0}\n      closeDelay={50}\n      contentTestId=\"story-hover-popover\"\n      trigger={\n        <Button variant=\"secondary\" size=\"sm\">\n          2 chains\n        </Button>\n      }\n    >\n      <div className=\"flex flex-col gap-1\">\n        <span className=\"type-header text-fg-secondary\">Bound Chains</span>\n        <span className=\"type-mono-sm text-accent-signal\">eu-xhttp-relay</span>\n        <span className=\"type-mono-sm text-accent-signal\">de-direct-vision</span>\n      </div>\n    </HoverPopover>\n  </div>\n);"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
