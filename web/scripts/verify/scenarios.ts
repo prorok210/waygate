@@ -155,6 +155,17 @@ export const scenarios: Scenario[] = [
       await page.getByRole('dialog').waitFor({ state: 'visible' });
     },
   },
+  {
+    name: 'edit-provider-dialog',
+    path: '/providers',
+    viewports: ['desktop'],
+    steps: async (page) => {
+      const editBtn = page.getByRole('button', { name: /^Edit$/i }).first();
+      await editBtn.waitFor({ state: 'visible' });
+      await editBtn.click();
+      await page.getByRole('dialog').waitFor({ state: 'visible' });
+    },
+  },
   { name: 'ip-lifecycle', path: '/ip-lifecycle', viewports: ['desktop'] },
   { name: 'audit', path: '/audit', viewports: ['desktop'] },
   { name: 'settings', path: '/settings', viewports: ['desktop'] },

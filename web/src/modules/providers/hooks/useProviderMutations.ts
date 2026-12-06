@@ -1,6 +1,12 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { CreateProviderRequest, ProviderDTO } from '@/api/types';
+import type {
+  CreateProviderRequest,
+  PatchProviderRequest,
+  ProviderDTO,
+  ProviderTestResponse,
+  TestProviderRequest,
+} from '@/api/types';
 import { providersApi, providersKeys } from '../api/providers.queries';
 
 export function formatProviderApiError(err: unknown, fallback: string): string {
@@ -8,13 +14,6 @@ export function formatProviderApiError(err: unknown, fallback: string): string {
     return `${err.code} (${err.status}): ${err.error}`;
   }
   return err instanceof Error ? err.message : fallback;
-}
-
-export function formatProviderRebindError(err: unknown): string {
-  if (err instanceof ApiError) {
-    return `${err.code}: ${err.error}`;
-  }
-  return err instanceof Error ? err.message : 'Rebind failed';
 }
 
 export function useCreateProviderMutation(options: {
@@ -31,6 +30,39 @@ export function useCreateProviderMutation(options: {
     },
     onError: (err) => {
       options.onError(formatProviderApiError(err, 'Failed to create provider.'));
+    },
+  });
+}
+
+export function useUpdateProviderMutation(options: {
+  onSuccess: (updated: ProviderDTO) => void;
+  onError: (message: string) => void;
+}) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, body }: { id: number; body: PatchProviderRequest }) => providersApi.patch(id, body),
+    onSuccess: (updated) => {
+      void queryClient.invalidateQueries({ queryKey: providersKeys.list() });
+      options.onSuccess(updated);
+    },
+    onError: (err) => {
+      options.onError(formatProviderApiError(err, 'Failed to update provider.'));
+    },
+  });
+}
+
+export function useTestProviderConfigMutation(options?: {
+  onSuccess?: (result: ProviderTestResponse) => void;
+  onError?: (message: string) => void;
+}) {
+  return useMutation({
+    mutationFn: (body: TestProviderRequest) => providersApi.testConfig(body),
+    onSuccess: (result) => {
+      options?.onSuccess?.(result);
+    },
+    onError: (err) => {
+      options?.onError?.(formatProviderApiError(err, 'Connection test failed.'));
     },
   });
 }

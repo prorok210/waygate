@@ -2,6 +2,7 @@ import { fn } from 'storybook/test';
 import type { ProviderDTO } from '@/api/types';
 import { MOCK_NODES, MOCK_PROVIDER_CATALOG } from '@/app/mocks/fixtures';
 import preview from '../../../../.storybook/preview';
+import type { ProviderConnectionTestState } from '../model/providerHelpers';
 import { ProvidersTable } from './ProvidersTable';
 
 const STORY_PROVIDERS: ProviderDTO[] = [
@@ -40,6 +41,11 @@ const STORY_PROVIDERS: ProviderDTO[] = [
   },
 ];
 
+const STORY_TEST_STATES: Readonly<Record<number, ProviderConnectionTestState>> = {
+  1: { ok: true, latencyMs: 42, detail: 'Hetzner Cloud API reachable', accountHint: '3 servers' },
+  2: { ok: false, latencyMs: 61, detail: 'HTTP 401 unauthorized: token revoked' },
+};
+
 const DESCRIPTOR_MAP = new Map(MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]));
 const BOUND_MAP = new Map([[1, MOCK_NODES.slice(0, 2)]]);
 
@@ -51,6 +57,7 @@ const meta = preview.meta({
     allProviders: STORY_PROVIDERS,
     descriptorByKind: DESCRIPTOR_MAP,
     boundNodesByProvider: BOUND_MAP,
+    testStatesById: STORY_TEST_STATES,
     categoryFilter: 'all',
     onCategoryFilterChange: fn(),
     search: '',
@@ -59,7 +66,8 @@ const meta = preview.meta({
     error: null,
     onRetry: fn(),
     onAdd: fn(),
-    onRotate: fn(),
+    onTestConnection: fn(),
+    onEdit: fn(),
     onDelete: fn(),
   },
 });
