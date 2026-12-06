@@ -7,7 +7,7 @@ import { ConfirmDialog, EmptyState, NavNodes, Skeleton, SubHeaderStrip, Tabs } f
 import type { TabItem } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
-import { NodeMirrorsCard, mirrorsQueries } from '@/modules/mirrors';
+import { MirrorFormDrawer } from '@/modules/mirrors';
 import {
   NodeChainsAndTopologyTab,
   NodeCoreTab,
@@ -30,6 +30,7 @@ export function NodeDetailPage() {
   const { t } = useI18n();
   const state = useNodeDetail(id);
   const [xrayInstallOpen, setXrayInstallOpen] = useState(false);
+  const [mirrorDrawerOpen, setMirrorDrawerOpen] = useState(false);
 
   const coreInstall = useNodeCoreInstall(state.validNodeId, Boolean(state.detailQuery.data));
 
@@ -50,11 +51,6 @@ export function NodeDetailPage() {
 
   const isReverseNode =
     (state.detailQuery.data?.node.connection_mode ?? 'direct').trim().toLowerCase() === 'reverse';
-
-  const nodeMirrorsQuery = useQuery({
-    ...mirrorsQueries.list(state.validNodeId ?? undefined),
-    enabled: state.validNodeId !== null && isReverseNode,
-  });
 
   if (state.validNodeId === null) {
     return (
@@ -136,10 +132,6 @@ export function NodeDetailPage() {
     }
   };
 
-  const nodeMirrors = nodeMirrorsQuery.data?.items ?? [];
-  const effectiveTab: NodeDetailTab =
-    state.activeTab === 'mirrors' && !isReverseNode ? 'overview' : state.activeTab;
-
   const tabItems: TabItem<NodeDetailTab>[] = [
     {
       id: 'node-tab-overview',
@@ -187,28 +179,6 @@ export function NodeDetailPage() {
         />
       ),
     },
-    ...(isReverseNode
-      ? [
-          {
-            id: 'node-tab-mirrors',
-            panelId: 'node-tabpanel-mirrors',
-            value: 'mirrors' as const,
-            label:
-              nodeMirrors.length > 0
-                ? t('nodes.tabs.mirrorsWithCount', { count: nodeMirrors.length })
-                : t('nodes.tabs.mirrors'),
-            content: (
-              <NodeMirrorsCard
-                node={node}
-                mirrors={nodeMirrors}
-                loading={nodeMirrorsQuery.isLoading}
-                error={nodeMirrorsQuery.error instanceof Error ? nodeMirrorsQuery.error.message : null}
-                onRetry={() => void nodeMirrorsQuery.refetch()}
-              />
-            ),
-          },
-        ]
-      : []),
     {
       id: 'node-tab-host',
       panelId: 'node-tabpanel-host',
@@ -235,7 +205,7 @@ export function NodeDetailPage() {
   ];
 
   const activeTabLabel =
-    tabItems.find((item) => item.value === effectiveTab)?.label ?? t('nodes.tabs.overview');
+    tabItems.find((item) => item.value === state.activeTab)?.label ?? t('nodes.tabs.overview');
 
   return (
     <div className="flex flex-col gap-5">
@@ -252,6 +222,8 @@ export function NodeDetailPage() {
         actions={
           <NodeDetailActions
             canRebootVm={canRebootVm}
+            canMakeMirror={isReverseNode}
+            onMakeMirror={() => setMirrorDrawerOpen(true)}
             onReboot={() => state.setRebootOpen(true)}
             onDelete={() => state.setDeleteOpen(true)}
           />
@@ -267,7 +239,7 @@ export function NodeDetailPage() {
 
       <Tabs<NodeDetailTab>
         aria-label={t('nodes.tabs.ariaLabel')}
-        value={effectiveTab}
+        value={state.activeTab}
         onValueChange={state.handleTabSelect}
         items={tabItems}
       />
@@ -363,6 +335,15 @@ export function NodeDetailPage() {
         confirmLabel={t('nodes.dialogs.close')}
         closeLabel={t('common.dialog.closeAria')}
       />
+      {isReverseNode ? (
+        <MirrorFormDrawer
+          open={mirrorDrawerOpen}
+          onOpenChange={setMirrorDrawerOpen}
+          editingMirror={null}
+          defaultNodeId={node.id}
+          nodes={[node]}
+        />
+      ) : null}
     </div>
   );
 }

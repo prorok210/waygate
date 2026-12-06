@@ -18,5 +18,4 @@ export { MirrorStatusBadge, type MirrorStatusBadgeProps } from './ui/MirrorStatu
 export { NodeMirrorIndicator, type NodeMirrorIndicatorProps } from './ui/NodeMirrorIndicator';
 export { MirrorsTable, type MirrorsTableProps } from './ui/MirrorsTable';
 export { MirrorFormDrawer, type MirrorFormDrawerProps } from './ui/MirrorFormDrawer';
-export { NodeMirrorsCard, type NodeMirrorsCardProps } from './ui/NodeMirrorsCard';
 export { MirrorsSettingsTab, type MirrorsSettingsTabProps } from './ui/MirrorsSettingsTab';

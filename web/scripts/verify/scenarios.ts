@@ -147,7 +147,7 @@ export const scenarios: Scenario[] = [
   { name: 'audit', path: '/audit', viewports: ['desktop'] },
   { name: 'settings', path: '/settings', viewports: ['desktop'] },
   { name: 'subscriptions-mirrors', path: '/subscriptions?tab=mirrors', viewports: ['desktop', 'mobile'] },
-  { name: 'node-detail-reverse', path: '/nodes/4?tab=mirrors', viewports: ['desktop'] },
+  { name: 'node-detail-reverse', path: '/nodes/4', viewports: ['desktop'] },
   {
     name: 'subscriptions-delivery-mirrors',
     path: '/subscriptions?sub=1',

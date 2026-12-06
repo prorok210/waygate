@@ -6,7 +6,6 @@ import { MOCK_NODES } from '@/app/mocks/fixtures';
 import { server, startServerMocks } from '@/app/mocks/node';
 import { renderWithProviders } from '@/test/testUtils';
 import { MirrorsSettingsTab } from '../ui/MirrorsSettingsTab';
-import { NodeMirrorsCard } from '../ui/NodeMirrorsCard';
 
 const REVERSE_NODE: NodeDTO = {
   ...MOCK_NODES[3]!,
@@ -132,27 +131,5 @@ describe('Mirrors UI flows (MSW)', () => {
     await waitFor(() => {
       expect(within(table).queryByText('https://new-edge.example.com:8443')).not.toBeInTheDocument();
     });
-  });
-
-  it('renders NodeMirrorsCard differentially for reverse vs direct nodes', async () => {
-    const user = userEvent.setup();
-    const { rerender } = renderWithProviders(
-      <NodeMirrorsCard node={REVERSE_NODE} mirrors={[]} loading={false} error={null} onRetry={() => {}} />,
-      {
-        route: '/',
-        routes: [{ path: '/subscriptions', element: <div>Subscriptions</div> }],
-      },
-    );
-
-    expect(screen.getByText('No mirrors deployed on this node yet.')).toBeInTheDocument();
-    const deployBtn = screen.getByTestId('deploy-mirror-on-node-button');
-    await user.click(deployBtn);
-    expect(await screen.findByRole('heading', { name: 'Deploy Subscription Mirror' })).toBeInTheDocument();
-
-    rerender(
-      <NodeMirrorsCard node={DIRECT_NODE} mirrors={[]} loading={false} error={null} onRetry={() => {}} />,
-    );
-    expect(screen.queryByTestId('deploy-mirror-on-node-button')).not.toBeInTheDocument();
-    expect(screen.getByText(/direct mTLS mode without an outbound yamux tunnel/i)).toBeInTheDocument();
   });
 });

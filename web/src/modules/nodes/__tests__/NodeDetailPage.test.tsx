@@ -9,7 +9,6 @@ import { I18nProvider } from '@/i18n';
 import { chainsApi } from '@/modules/chains';
 import { ipApi } from '@/modules/ip';
 import { SSEProvider } from '@/modules/live';
-import { mirrorsApi } from '@/modules/mirrors';
 import { nodesApi, nodesKeys } from '@/modules/nodes';
 import { metricsApi } from '@/modules/overview';
 import { providersApi } from '@/modules/providers';
@@ -860,7 +859,7 @@ describe('NodeDetailPage (S05)', () => {
     expect(patchSpy).not.toHaveBeenCalled();
   });
 
-  it('shows dedicated Mirrors tab after Core only on reverse-tunnel nodes', async () => {
+  it('keeps 5 clean tabs on reverse-tunnel nodes and exposes Make Subscription Mirror action in header', async () => {
     const user = userEvent.setup();
     const reverseNode = makeNode({
       id: 4,
@@ -874,28 +873,6 @@ describe('NodeDetailPage (S05)', () => {
       },
     });
     vi.spyOn(nodesApi, 'detail').mockResolvedValue(makeNodeDetail({ node: reverseNode, chains: [] }));
-    vi.spyOn(mirrorsApi, 'list').mockResolvedValue({
-      items: [
-        {
-          id: 9,
-          node_id: 4,
-          node_name: 'standby-fi-04',
-          node_connection_mode: 'reverse',
-          domain: 'fi-sub.example.com',
-          url: 'https://fi-sub.example.com:2096',
-          listen_mode: 'dedicated_port',
-          listen_port: 2096,
-          tls_mode: 'custom_pem',
-          has_cert: true,
-          enabled: true,
-          status: 'active',
-          last_latency_ms: 21,
-          consecutive_failures: 0,
-          created_at: '2026-12-01T00:00:00Z',
-          updated_at: '2026-12-01T00:00:00Z',
-        },
-      ],
-    });
 
     const { wrapper } = renderWithProviders(<NodeDetailPage />, {
       initialEntries: ['/nodes/4'],
@@ -904,20 +881,18 @@ describe('NodeDetailPage (S05)', () => {
     render(wrapper);
 
     expect(await screen.findByRole('heading', { name: 'standby-fi-04' })).toBeInTheDocument();
-    const mirrorsTab = await screen.findByRole('tab', { name: 'Mirrors (1)' });
     const tabs = screen.getAllByRole('tab');
     expect(tabs.map((tab) => tab.textContent)).toEqual([
       'Overview',
       'Core',
-      'Mirrors (1)',
       'Host Diagnostics',
       'Chains (0)',
       'IP & Providers',
     ]);
-    expect(screen.queryByTestId('node-mirrors-card')).not.toBeInTheDocument();
 
-    await user.click(mirrorsTab);
-    const card = await screen.findByTestId('node-mirrors-card');
-    expect(within(card).getByText('https://fi-sub.example.com:2096')).toBeInTheDocument();
+    const makeMirrorBtn = screen.getByTestId('node-make-mirror-button');
+    expect(makeMirrorBtn).toHaveTextContent('Make Subscription Mirror');
+    await user.click(makeMirrorBtn);
+    expect(await screen.findByRole('heading', { name: 'Deploy Subscription Mirror' })).toBeInTheDocument();
   });
 });

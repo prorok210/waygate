@@ -7,7 +7,6 @@ import { MOCK_MIRRORS } from '@/app/mocks/mirrorStore';
 import { MirrorFormDrawer } from './MirrorFormDrawer';
 import { MirrorsSettingsTab } from './MirrorsSettingsTab';
 import { MirrorsTable } from './MirrorsTable';
-import { NodeMirrorsCard } from './NodeMirrorsCard';
 
 const REVERSE_NODE: NodeDTO = {
   ...MOCK_NODES[3]!,
@@ -144,18 +143,6 @@ export const DrawerCreatePreflight = meta.story({
       await userEvent.click(preflightBtn);
     }
   },
-});
-
-export const NodeCardReverse = meta.story({
-  render: () => (
-    <NodeMirrorsCard node={REVERSE_NODE} mirrors={MOCK_MIRRORS} loading={false} error={null} onRetry={fn()} />
-  ),
-});
-
-export const NodeCardDirect = meta.story({
-  render: () => (
-    <NodeMirrorsCard node={DIRECT_NODE} mirrors={[]} loading={false} error={null} onRetry={fn()} />
-  ),
 });
 
 export const SettingsTabRussian = meta.story({

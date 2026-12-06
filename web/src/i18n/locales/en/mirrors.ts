@@ -128,18 +128,6 @@ export const mirrorsEn = {
     toastTitle: 'External mirror URLs saved',
     toastDescription: 'Subscription exports now reflect the updated manual mirror list.',
   },
-  nodeCard: {
-    heading: 'Subscription Mirrors',
-    descriptionReverse: 'Node-hosted HTTPS subscription mirrors proxied over the yamux tunnel.',
-    descriptionDirect: 'Node-hosted subscription mirrors require reverse-tunnel enrollment.',
-    deployButton: 'Deploy Mirror on This Node',
-    manageInSettings: 'All Mirrors',
-    emptyReverse: 'No mirrors deployed on this node yet.',
-    directNotice:
-      'This node connects in direct mTLS mode without an outbound yamux tunnel. Re-onboard or switch to Reverse Tunnel mode to host subscription mirrors safely.',
-  },
-  subscriptionsButton: 'Mirrors',
-  subscriptionsButtonCount: 'Mirrors ({{count}})',
   subscriptionsTab: 'Subscriptions',
   mirrorsTab: 'Mirrors',
   mirrorsTabWithCount: 'Mirrors ({{count}})',

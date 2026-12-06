@@ -265,17 +265,16 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
         )
         .toBe(true);
 
-      // Direct node does not expose Mirrors tab or card on Overview
+      // Direct node keeps clean 5 tabs and hides Make Subscription Mirror action
       await page.goto(`${isolated.baseURL}/nodes/${seeded.node.id}`);
       await expect(page.getByRole('tab', { name: 'Overview' })).toBeVisible();
       await expect(page.getByRole('tab', { name: /Mirrors/i })).toHaveCount(0);
-      await expect(page.getByTestId('node-mirrors-card')).toHaveCount(0);
+      await expect(page.getByTestId('node-make-mirror-button')).toHaveCount(0);
 
-      // Reverse node exposes dedicated Mirrors tab with Deploy Mirror CTA; open drawer with preselected node
+      // Reverse node keeps clean 5 tabs and exposes Make Subscription Mirror header action
       await page.goto(`${isolated.baseURL}/nodes/${reverseNodeId}`);
-      await page.getByRole('tab', { name: /Mirrors/i }).click();
-      await expect(page.getByTestId('node-mirrors-card')).toBeVisible();
-      await page.getByTestId('deploy-mirror-on-node-button').click();
+      await expect(page.getByRole('tab', { name: /Mirrors/i })).toHaveCount(0);
+      await page.getByTestId('node-make-mirror-button').click();
 
       const mirrorDomain = `${uniqueSuffix('sub-m1')}.example.com`;
       const mirrorPort = await reserveLoopbackPort();
@@ -297,9 +296,7 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       await page.getByTestId('mirror-submit-button').click();
 
       const expectedOrigin = `https://${mirrorDomain}:${mirrorPort}`;
-      await expect(page.getByTestId('node-mirrors-card')).toContainText(expectedOrigin, {
-        timeout: 15_000,
-      });
+      await expect(page.getByText(/Mirror created and synced/i)).toBeVisible({ timeout: 15_000 });
 
       // Verify real HTTPS SNI listener on waygate-agent serves healthz + subscription formats over reverse yamux
       await expect
@@ -345,7 +342,7 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       const adminLeak = await fetchViaMirrorTLS(mirrorPort, mirrorDomain, certPEM, '/api/v1/nodes');
       expect(adminLeak.status).toBe(404);
 
-      // Nodes table displays mirror indicator for reverse node (clickable -> /nodes/:id?tab=mirrors) and omits for direct node
+      // Nodes table displays mirror indicator for reverse node (clickable -> /subscriptions?tab=mirrors) and row menu action
       await page.goto(`${isolated.baseURL}/nodes`);
       const nodesTable = page.locator('table');
       const revRow = nodesTable.locator('tr', { hasText: reverseNodeName });
@@ -354,12 +351,12 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       const directRow = nodesTable.locator('tr', { hasText: seeded.node.name });
       await expect(directRow.getByTestId('node-mirror-indicator')).toHaveCount(0);
 
-      await indicator.click();
-      await expect(page).toHaveURL(new RegExp(`/nodes/${reverseNodeId}\\?tab=mirrors`));
-      await expect(page.getByTestId('node-mirrors-card')).toBeVisible();
+      await revRow.getByRole('button', { name: `More actions for ${reverseNodeName}` }).click();
+      await expect(page.getByRole('menuitem', { name: 'Make Subscription Mirror' })).toBeVisible();
+      await page.keyboard.press('Escape');
 
-      // Navigate to Subscriptions -> Mirrors tab
-      await page.goto(`${isolated.baseURL}/subscriptions?tab=mirrors`);
+      await indicator.click();
+      await expect(page).toHaveURL(/\/subscriptions\?tab=mirrors/);
       const mirrorsTable = page.locator('table');
       await expect(mirrorsTable).toContainText(expectedOrigin);
 

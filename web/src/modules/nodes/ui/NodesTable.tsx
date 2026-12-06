@@ -26,6 +26,7 @@ import {
   getNodeAgentStatus,
   getNodeAttentionMessage,
   isNodeCoreConfigured,
+  isReverseTunnelNode,
   nodeNeedsAttention,
 } from '../model/nodeValidation';
 import { NodeCoreStatusCell } from './NodeCoreStatusCell';
@@ -58,6 +59,7 @@ export interface NodesTableProps {
   onRestart: (node: NodeDTO) => void;
   onToggleEnabled: (node: NodeDTO, nextEnabled: boolean) => void;
   onDelete: (node: NodeDTO) => void;
+  onMakeMirror?: (node: NodeDTO) => void;
   renderMirrorBadge?: (node: NodeDTO) => ReactNode;
 }
 
@@ -81,6 +83,7 @@ export function NodesTable({
   onRestart,
   onToggleEnabled,
   onDelete,
+  onMakeMirror,
   renderMirrorBadge,
 }: NodesTableProps) {
   const { t } = useI18n();
@@ -235,6 +238,16 @@ export function NodesTable({
                   disabled: isBusy,
                   onSelect: () => onToggleEnabled(node, !node.enabled),
                 },
+                ...(isReverseTunnelNode(node) && onMakeMirror
+                  ? [
+                      {
+                        id: `node-make-mirror-${node.id}`,
+                        label: t('nodes.makeSubscriptionMirror'),
+                        disabled: !node.enabled || isBusy,
+                        onSelect: () => onMakeMirror(node),
+                      },
+                    ]
+                  : []),
                 {
                   id: `node-delete-${node.id}`,
                   label: t('nodes.delete'),

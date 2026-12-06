@@ -131,18 +131,6 @@ export const mirrorsRu = {
     toastTitle: 'Ручные URL зеркал сохранены',
     toastDescription: 'Выдача подписок обновлена с учётом ручного списка зеркал.',
   },
-  nodeCard: {
-    heading: 'Зеркала подписок',
-    descriptionReverse: 'Управляемые HTTPS-зеркала, проксируемые через этот reverse-узел.',
-    descriptionDirect: 'Управляемые зеркала доступны только на нодах в режиме Reverse Tunnel.',
-    deployButton: 'Развернуть зеркало на этой ноде',
-    manageInSettings: 'Все зеркала',
-    emptyReverse: 'На этой ноде пока не развёрнуто ни одного зеркала.',
-    directNotice:
-      'Этот узел подключён в прямом режиме mTLS без исходящего yamux-туннеля. Для безопасного размещения зеркал переведите узел в режим Reverse Tunnel.',
-  },
-  subscriptionsButton: 'Зеркала',
-  subscriptionsButtonCount: 'Зеркала ({{count}})',
   subscriptionsTab: 'Подписки',
   mirrorsTab: 'Зеркала',
   mirrorsTabWithCount: 'Зеркала ({{count}})',
