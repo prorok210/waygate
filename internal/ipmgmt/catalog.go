@@ -13,7 +13,7 @@ import (
 type ProviderCategory string
 
 const (
-	// CategoryVM represents cloud VM / manual IP providers.
+	// CategoryVM represents cloud VM IP providers.
 	CategoryVM ProviderCategory = "vm"
 	// CategoryDNS represents DNS record management providers.
 	CategoryDNS ProviderCategory = "dns"
@@ -48,6 +48,7 @@ type FieldDescriptor struct {
 	Type        FieldType `json:"type"`
 	Secret      bool      `json:"secret"`
 	Required    bool      `json:"required"`
+	Advanced    bool      `json:"advanced,omitempty"`
 	Placeholder string    `json:"placeholder,omitempty"`
 	Options     []string  `json:"options,omitempty"`
 }
@@ -62,6 +63,7 @@ type ProviderDescriptor struct {
 	Source       ProviderSource    `json:"source"`
 	Capabilities Capabilities      `json:"capabilities"`
 	Fields       []FieldDescriptor `json:"fields"`
+	NodeFields   []FieldDescriptor `json:"node_fields,omitempty"`
 }
 
 type registeredPlugin struct {
@@ -182,18 +184,25 @@ func (r *Registry) registerPluginEntry(entry registeredPlugin) error {
 	return nil
 }
 
+func cloneFields(fields []FieldDescriptor) []FieldDescriptor {
+	if fields == nil {
+		return nil
+	}
+	out := make([]FieldDescriptor, len(fields))
+	for i, f := range fields {
+		out[i] = f
+		if f.Options != nil {
+			out[i].Options = slices.Clone(f.Options)
+		}
+	}
+	return out
+}
+
 func cloneDescriptor(d ProviderDescriptor) ProviderDescriptor {
 	out := d
 	out.Capabilities = cloneCapabilities(d.Capabilities)
-	if d.Fields != nil {
-		out.Fields = make([]FieldDescriptor, len(d.Fields))
-		for i, f := range d.Fields {
-			out.Fields[i] = f
-			if f.Options != nil {
-				out.Fields[i].Options = slices.Clone(f.Options)
-			}
-		}
-	}
+	out.Fields = cloneFields(d.Fields)
+	out.NodeFields = cloneFields(d.NodeFields)
 	return out
 }
 
@@ -206,34 +215,9 @@ func cloneStringMap(m map[string]string) map[string]string {
 
 func builtinDescriptors() []ProviderDescriptor {
 	return []ProviderDescriptor{
-		manualDescriptor(),
 		hetznerDescriptor(),
 		sprintboxDescriptor(),
 		cloudflareDescriptor(),
-	}
-}
-
-func manualDescriptor() ProviderDescriptor {
-	return ProviderDescriptor{
-		Kind:        ProviderKindManual,
-		Category:    CategoryVM,
-		DisplayName: "Manual IP",
-		Description: "Operator-supplied public IPv4/IPv6 addresses with no cloud API automation.",
-		Source:      SourceBuiltin,
-		Capabilities: Capabilities{
-			CanAllocateIP:    false,
-			CanManageDNS:     false,
-			RequiresManualIP: true,
-			CanRotateIP:      false,
-			CanRebootServer:  false,
-			RotationFlow:     nil,
-		},
-		Fields: []FieldDescriptor{
-			{Key: "label", Label: "Label", Type: FieldTypeText, Placeholder: "hetzner-manual"},
-			{Key: "notes", Label: "Notes", Type: FieldTypeText, Placeholder: "Optional operator notes"},
-			{Key: "ipv4", Label: "Default IPv4", Type: FieldTypeText, Placeholder: "203.0.113.10"},
-			{Key: "ipv6", Label: "Default IPv6", Type: FieldTypeText, Placeholder: "2001:db8::10"},
-		},
 	}
 }
 
@@ -254,16 +238,19 @@ func hetznerDescriptor() ProviderDescriptor {
 		},
 		Fields: []FieldDescriptor{
 			{Key: "api_token", Label: "API Token", Type: FieldTypePassword, Secret: true, Required: true},
-			{Key: "ip_type", Label: "IP Type", Type: FieldTypeSelect, Options: []string{HetznerIPTypePrimary, HetznerIPTypeFloating}},
-			{Key: "server_id", Label: "Server ID", Type: FieldTypeText, Placeholder: "123456"},
-			{Key: "datacenter", Label: "Datacenter", Type: FieldTypeText, Placeholder: "fsn1-dc14"},
-			{Key: "home_location", Label: "Home Location", Type: FieldTypeText, Placeholder: "fsn1"},
-			{Key: "base_url", Label: "API Base URL", Type: FieldTypeText, Placeholder: DefaultHetznerBaseURL},
+			{Key: "base_url", Label: "API Base URL", Type: FieldTypeText, Advanced: true, Placeholder: DefaultHetznerBaseURL},
+		},
+		NodeFields: []FieldDescriptor{
+			{Key: "server_id", Label: "Server ID", Type: FieldTypeText, Required: true, Placeholder: "123456"},
+			{Key: "ip_type", Label: "IP Type", Type: FieldTypeSelect, Placeholder: HetznerIPTypePrimary, Options: []string{HetznerIPTypePrimary, HetznerIPTypeFloating}},
+			{Key: "datacenter", Label: "Datacenter", Type: FieldTypeText, Advanced: true, Placeholder: "fsn1-dc14"},
+			{Key: "home_location", Label: "Home Location", Type: FieldTypeText, Advanced: true, Placeholder: "fsn1"},
 		},
 	}
 }
 
 func sprintboxDescriptor() ProviderDescriptor {
+	ep := DefaultSprintboxEndpoints()
 	return ProviderDescriptor{
 		Kind:        ProviderKindSprintbox,
 		Category:    CategoryVM,
@@ -280,15 +267,16 @@ func sprintboxDescriptor() ProviderDescriptor {
 		},
 		Fields: []FieldDescriptor{
 			{Key: "api_token", Label: "API Token", Type: FieldTypePassword, Secret: true, Required: true},
+			{Key: "auth_scheme", Label: "Auth Scheme", Type: FieldTypeSelect, Advanced: true, Placeholder: "Bearer", Options: []string{"Bearer", "Token"}},
+			{Key: "base_url", Label: "API Base URL", Type: FieldTypeText, Advanced: true, Placeholder: DefaultSprintboxBaseURL},
+			{Key: "endpoint_list_ips", Label: "List IPs Path", Type: FieldTypeText, Advanced: true, Placeholder: ep.ListIPs},
+			{Key: "endpoint_allocate_ip", Label: "Allocate IP Path", Type: FieldTypeText, Advanced: true, Placeholder: ep.AllocateIP},
+			{Key: "endpoint_attach_ip", Label: "Attach IP Path", Type: FieldTypeText, Advanced: true, Placeholder: ep.AttachIP},
+			{Key: "endpoint_detach_ip", Label: "Detach IP Path", Type: FieldTypeText, Advanced: true, Placeholder: ep.DetachIP},
+			{Key: "endpoint_release_ip", Label: "Release IP Path", Type: FieldTypeText, Advanced: true, Placeholder: ep.ReleaseIP},
+		},
+		NodeFields: []FieldDescriptor{
 			{Key: "server_id", Label: "Server ID", Type: FieldTypeText, Required: true, Placeholder: "vds-12345"},
-			{Key: "vds_id", Label: "VDS ID", Type: FieldTypeText},
-			{Key: "auth_scheme", Label: "Auth Scheme", Type: FieldTypeSelect, Options: []string{"Bearer", "Token"}},
-			{Key: "base_url", Label: "API Base URL", Type: FieldTypeText, Placeholder: DefaultSprintboxBaseURL},
-			{Key: "endpoint_list_ips", Label: "List IPs Path", Type: FieldTypeText},
-			{Key: "endpoint_allocate_ip", Label: "Allocate IP Path", Type: FieldTypeText},
-			{Key: "endpoint_attach_ip", Label: "Attach IP Path", Type: FieldTypeText},
-			{Key: "endpoint_detach_ip", Label: "Detach IP Path", Type: FieldTypeText},
-			{Key: "endpoint_release_ip", Label: "Release IP Path", Type: FieldTypeText},
 		},
 	}
 }
@@ -310,8 +298,14 @@ func cloudflareDescriptor() ProviderDescriptor {
 		},
 		Fields: []FieldDescriptor{
 			{Key: "api_token", Label: "API Token", Type: FieldTypePassword, Secret: true, Required: true},
-			{Key: "zone_id", Label: "Zone ID", Type: FieldTypeText, Required: true, Placeholder: "zone-example-001"},
-			{Key: "base_url", Label: "API Base URL", Type: FieldTypeText, Placeholder: DefaultCloudflareBaseURL},
+			{Key: "zone_id", Label: "Default Zone ID", Type: FieldTypeText, Required: false, Placeholder: "zone-example-001"},
+			{Key: "base_url", Label: "API Base URL", Type: FieldTypeText, Advanced: true, Placeholder: DefaultCloudflareBaseURL},
+		},
+		NodeFields: []FieldDescriptor{
+			{Key: "record_name", Label: "Record Name", Type: FieldTypeText, Placeholder: "edge-1.example.com"},
+			{Key: "zone_id", Label: "Zone ID", Type: FieldTypeText, Placeholder: "zone-example-001"},
+			{Key: "proxied", Label: "Proxied", Type: FieldTypeSelect, Advanced: true, Placeholder: "false", Options: []string{"false", "true"}},
+			{Key: "ttl", Label: "TTL (seconds)", Type: FieldTypeText, Advanced: true, Placeholder: "120"},
 		},
 	}
 }

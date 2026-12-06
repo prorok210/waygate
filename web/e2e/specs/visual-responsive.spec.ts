@@ -356,7 +356,7 @@ test.describe('Visual, Responsive, Asset & Accessibility Verification', () => {
         gateway_id: baseline.gateway.id,
       },
     );
-    await apiSeed.createProvider(api, { name: uniqueSuffix('vis-prov'), kind: 'manual' });
+    await apiSeed.createProvider(api, { name: uniqueSuffix('vis-prov'), kind: 'sprintbox' });
     await apiSeed.createAlertMute(api, { node_id: baseline.node.id, preset: '1h', reason: 'Visual check' });
 
     const routes = buildRouteMatrix({

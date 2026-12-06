@@ -18,7 +18,7 @@ export function buildInitialFieldValues(
   const out: Record<string, string> = {};
   if (!descriptor) return out;
   for (const field of descriptor.fields) {
-    if (field.type === 'select' && field.options && field.options.length > 0) {
+    if (field.required && field.type === 'select' && field.options && field.options.length > 0) {
       out[field.key] = field.options[0]!;
     } else {
       out[field.key] = '';

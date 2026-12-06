@@ -28,6 +28,7 @@ describe('ProvidersPage (S13)', () => {
     expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).not.toBeInTheDocument();
 
     expect((await screen.findAllByText('api_token')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('zone-example-001').length).toBeGreaterThan(0);
     expect(screen.getAllByText('1 node(s)').length).toBeGreaterThan(0);
     expect(screen.getByTestId('provider-mobile-card-1')).toBeInTheDocument();
 
@@ -48,14 +49,15 @@ describe('ProvidersPage (S13)', () => {
     await waitFor(() => expect(removeSpy).toHaveBeenCalledWith(1));
   });
 
-  it('builds catalog schema-driven create form in AddProviderDrawer', async () => {
+  it('builds catalog schema-driven create form in AddProviderDrawer with collapsible Advanced section', async () => {
     const user = userEvent.setup();
     const createSpy = vi.spyOn(providersApi, 'create').mockResolvedValue({
       id: 3,
-      name: 'hetzner-backup',
-      kind: 'hetzner',
+      name: 'sprintbox-backup',
+      kind: 'sprintbox',
       category: 'vm',
-      configured_keys: ['api_token', 'ip_mode'],
+      configured_keys: ['api_token', 'auth_scheme'],
+      public_config: { auth_scheme: 'Token' },
       created_at: '2026-12-01T00:00:00Z',
       updated_at: '2026-12-01T00:00:00Z',
     });
@@ -63,26 +65,32 @@ describe('ProvidersPage (S13)', () => {
     renderWithProviders(<ProvidersPage />, { initialEntries: ['/providers'] });
 
     await user.click(await screen.findByRole('button', { name: /Add Provider/i }));
+    await selectRadixOption(user, screen.getByLabelText(/Provider Type/i), 'sprintbox');
 
-    await user.type(screen.getByLabelText(/Provider Instance Name/i), 'hetzner-backup');
-    await user.type(screen.getByLabelText(/API Token/i), 'example-hetzner-token');
-    await selectRadixOption(user, screen.getByLabelText(/IP Mode/i), 'floating');
+    // Advanced fields start collapsed behind toggle
+    expect(screen.queryByLabelText(/Auth Scheme/i)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Advanced options \(2\)/i }));
+    expect(screen.getByLabelText(/Auth Scheme/i)).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/Provider Instance Name/i), 'sprintbox-backup');
+    await user.type(screen.getByLabelText(/API Token/i), 'example-sb-token');
+    await selectRadixOption(user, screen.getByLabelText(/Auth Scheme/i), 'Token');
 
     await user.click(screen.getByRole('button', { name: 'Create Provider' }));
 
     await waitFor(() =>
       expect(createSpy).toHaveBeenCalledWith({
-        name: 'hetzner-backup',
-        kind: 'hetzner',
+        name: 'sprintbox-backup',
+        kind: 'sprintbox',
         config: {
-          api_token: 'example-hetzner-token',
-          ip_mode: 'floating',
+          api_token: 'example-sb-token',
+          auth_scheme: 'Token',
         },
       }),
     );
   });
 
-  it('filters providers via always-visible inline search without toolbar Reset button', async () => {
+  it('filters providers via always-visible inline search including public_config values', async () => {
     const user = userEvent.setup();
     renderWithProviders(<ProvidersPage />, { initialEntries: ['/providers'] });
 
@@ -92,7 +100,7 @@ describe('ProvidersPage (S13)', () => {
     expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
 
     const searchInput = screen.getByRole('textbox', { name: 'Search providers' });
-    await user.type(searchInput, 'cloudflare');
+    await user.type(searchInput, 'zone-example-001');
     expect(screen.queryByText('hetzner-main')).not.toBeInTheDocument();
     expect(screen.getAllByText('cf-dns').length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();

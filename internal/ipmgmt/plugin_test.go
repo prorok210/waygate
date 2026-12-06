@@ -75,9 +75,9 @@ func TestRegistryBuiltinsAndPluginLifecycle(t *testing.T) {
 	require.NoError(t, reg.LoadPluginsDir(ctx, pluginDir))
 
 	descs := reg.ListDescriptors()
-	require.Len(t, descs, 6)
-	assert.Equal(t, []string{"manual", "hetzner", "sprintbox", "cloudflare", "example-dns", "example-vm"}, []string{
-		descs[0].Kind, descs[1].Kind, descs[2].Kind, descs[3].Kind, descs[4].Kind, descs[5].Kind,
+	require.Len(t, descs, 5)
+	assert.Equal(t, []string{"hetzner", "sprintbox", "cloudflare", "example-dns", "example-vm"}, []string{
+		descs[0].Kind, descs[1].Kind, descs[2].Kind, descs[3].Kind, descs[4].Kind,
 	})
 
 	vmDesc, ok := reg.GetDescriptor("example-vm")
@@ -88,6 +88,8 @@ func TestRegistryBuiltinsAndPluginLifecycle(t *testing.T) {
 	assert.True(t, vmDesc.Capabilities.CanRotateIP)
 	assert.True(t, vmDesc.Capabilities.CanRebootServer)
 	assert.Equal(t, []string{"allocate_ip", "assign_ip", "release_ip"}, vmDesc.Capabilities.RotationFlow)
+	require.Len(t, vmDesc.NodeFields, 1)
+	assert.Equal(t, "server_id", vmDesc.NodeFields[0].Key)
 
 	dnsDesc, ok := reg.GetDescriptor("example-dns")
 	require.True(t, ok)
@@ -97,6 +99,7 @@ func TestRegistryBuiltinsAndPluginLifecycle(t *testing.T) {
 	assert.False(t, dnsDesc.Capabilities.CanRotateIP)
 	assert.False(t, dnsDesc.Capabilities.CanRebootServer)
 	assert.Empty(t, dnsDesc.Capabilities.RotationFlow)
+	require.Len(t, dnsDesc.NodeFields, 2)
 
 	// Built-in NewProvider remains backwards compatible.
 	builtinMan, err := NewProvider(ProviderKindManual, nil)
@@ -274,7 +277,7 @@ func TestPluginLoaderSecurityAndCollisions(t *testing.T) {
 	regEmpty := NewRegistry()
 	require.NoError(t, regEmpty.LoadPluginsDir(ctx, ""))
 	require.NoError(t, regEmpty.LoadPluginsDir(ctx, filepath.Join(t.TempDir(), "does-not-exist")))
-	assert.Len(t, regEmpty.ListDescriptors(), 4)
+	assert.Len(t, regEmpty.ListDescriptors(), 3)
 
 	t.Run("rejects symlink providers_dir and symlink entries", func(t *testing.T) {
 		base := t.TempDir()
@@ -318,10 +321,10 @@ echo '{"ok":true,"result":{"protocol_version":1,"kind":"custom-vm","category":"v
 		require.NoError(t, os.WriteFile(filepath.Join(dirIgnore, "custom-vm"), []byte(script), 0o750))
 		reg := NewRegistry()
 		require.NoError(t, reg.LoadPluginsDir(ctx, dirIgnore))
-		assert.Len(t, reg.ListDescriptors(), 5)
+		assert.Len(t, reg.ListDescriptors(), 4)
 	})
 
-	t.Run("rejects built-in kind collision and duplicate plugin kind", func(t *testing.T) {
+	t.Run("rejects built-in kind collision, duplicate plugin kind, and secrets in node_fields", func(t *testing.T) {
 		dirCollision := filepath.Join(t.TempDir(), "collision")
 		require.NoError(t, os.MkdirAll(dirCollision, 0o750))
 		script := `#!/bin/sh
@@ -329,6 +332,22 @@ echo '{"ok":true,"result":{"protocol_version":1,"kind":"hetzner","category":"vm"
 `
 		require.NoError(t, os.WriteFile(filepath.Join(dirCollision, "fake-hetzner"), []byte(script), 0o750))
 		require.ErrorIs(t, NewRegistry().LoadPluginsDir(ctx, dirCollision), ErrInvalidConfig)
+
+		dirSecretNode := filepath.Join(t.TempDir(), "secret-node-field")
+		require.NoError(t, os.MkdirAll(dirSecretNode, 0o750))
+		secretNodeScript := `#!/bin/sh
+echo '{"ok":true,"result":{"protocol_version":1,"kind":"bad-node-secret","category":"vm","display_name":"Bad Node","capabilities":{"can_allocate_ip":true},"fields":[],"node_fields":[{"key":"node_secret","label":"Secret","type":"text","secret":true}]}}'
+`
+		require.NoError(t, os.WriteFile(filepath.Join(dirSecretNode, "bad-node-secret"), []byte(secretNodeScript), 0o750))
+		require.ErrorIs(t, NewRegistry().LoadPluginsDir(ctx, dirSecretNode), ErrInvalidConfig)
+
+		dirPwdNode := filepath.Join(t.TempDir(), "pwd-node-field")
+		require.NoError(t, os.MkdirAll(dirPwdNode, 0o750))
+		pwdNodeScript := `#!/bin/sh
+echo '{"ok":true,"result":{"protocol_version":1,"kind":"bad-node-pwd","category":"vm","display_name":"Bad Pwd","capabilities":{"can_allocate_ip":true},"fields":[],"node_fields":[{"key":"node_pwd","label":"Password","type":"password"}]}}'
+`
+		require.NoError(t, os.WriteFile(filepath.Join(dirPwdNode, "bad-node-pwd"), []byte(pwdNodeScript), 0o750))
+		require.ErrorIs(t, NewRegistry().LoadPluginsDir(ctx, dirPwdNode), ErrInvalidConfig)
 
 		dirDup := filepath.Join(t.TempDir(), "dup")
 		require.NoError(t, os.MkdirAll(dirDup, 0o750))

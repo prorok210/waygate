@@ -13,7 +13,7 @@ import {
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useRotateProviderCredentials } from '../hooks/useRotateProviderCredentials';
-import { ProviderFieldInput } from './ProviderFieldInput';
+import { ProviderFieldsSection } from './ProviderFieldsSection';
 
 export interface RotateProviderCredentialsDrawerProps {
   provider: ProviderDTO | null;
@@ -196,15 +196,15 @@ function RotateProviderCredentialsBody({
               }}
             </wizard.form.Field>
 
-            {wizard.descriptor?.fields.map((field) => (
-              <ProviderFieldInput
-                key={field.key}
-                field={field}
+            {wizard.descriptor && wizard.descriptor.fields.length > 0 ? (
+              <ProviderFieldsSection
+                key={provider.kind}
+                fields={wizard.descriptor.fields}
                 idPrefix="rot-field"
-                value={wizard.effectiveConfigValues[field.key] ?? ''}
-                onChange={(val) => wizard.setFieldValue(field.key, val)}
+                values={wizard.effectiveConfigValues}
+                onChange={wizard.setFieldValue}
               />
-            ))}
+            ) : null}
           </form>
         ) : wizard.step === 2 ? (
           <div className="flex flex-col gap-3">

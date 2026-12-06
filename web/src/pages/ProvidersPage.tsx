@@ -85,7 +85,8 @@ export function ProvidersPage() {
         p.name.toLowerCase().includes(q) ||
         p.kind.toLowerCase().includes(q) ||
         (desc?.display_name ?? '').toLowerCase().includes(q) ||
-        p.configured_keys.some((k) => k.toLowerCase().includes(q))
+        p.configured_keys.some((k) => k.toLowerCase().includes(q)) ||
+        Object.values(p.public_config ?? {}).some((v) => v.toLowerCase().includes(q))
       );
     });
   }, [allProviders, categoryFilter, search, descriptorByKind]);

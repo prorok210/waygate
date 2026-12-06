@@ -156,12 +156,24 @@ const coreHandlers = [
   }),
   http.post('/api/v1/providers', async ({ request }) => {
     const body = (await request.json().catch(() => ({}))) as Partial<CreateProviderRequest>;
+    const desc = MOCK_PROVIDER_CATALOG.find((c) => c.kind === body.kind);
+    if (!desc) {
+      return HttpResponse.json({ code: 'bad_request', error: 'unsupported provider kind' }, { status: 400 });
+    }
+    const cfg = body.config ?? {};
+    const publicConfig: Record<string, string> = {};
+    for (const f of desc.fields) {
+      if (!f.secret && f.type !== 'password' && cfg[f.key]) {
+        publicConfig[f.key] = cfg[f.key]!;
+      }
+    }
     const created: ProviderDTO = {
       id: 99,
       name: body.name || 'provider-new',
-      kind: body.kind || 'hetzner',
-      category: body.kind === 'cloudflare' ? 'dns' : 'vm',
-      configured_keys: Object.keys(body.config ?? {}),
+      kind: desc.kind,
+      category: desc.category,
+      configured_keys: Object.keys(cfg).sort(),
+      public_config: publicConfig,
       created_at: STORY_NOW,
       updated_at: STORY_NOW,
     };

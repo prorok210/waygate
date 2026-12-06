@@ -210,15 +210,30 @@ func (s *ipServiceAdapter) prepareNodeIPRotation(
 		})
 		return nil, nil, nil, nil, err
 	}
-	if !prov.Capabilities().CanRotateIP {
+	if ok, reason := providerSupportsRotation(prov, ipMeta); !ok {
 		s.recordNodeAudit(ctx, actor, "node.rotate_ip.failed", nodeID, map[string]any{
 			"family":        normFamily,
 			"provider_kind": prov.Kind(),
-			"error":         "provider does not support IP rotation",
+			"error":         reason,
 		})
-		return nil, nil, nil, nil, fmt.Errorf("%w: provider %q does not support IP rotation", ipmgmt.ErrUnsupported, prov.Kind())
+		return nil, nil, nil, nil, fmt.Errorf("%w: %s", ipmgmt.ErrUnsupported, reason)
 	}
 	return node, ipMeta, prov, ipSecrets, nil
+}
+
+func providerSupportsRotation(prov ipmgmt.Provider, ipMeta map[string]string) (bool, string) {
+	if prov.Kind() == ipmgmt.ProviderKindHetzner {
+		switch strings.ToLower(strings.TrimSpace(ipMeta["ip_type"])) {
+		case ipmgmt.HetznerIPTypeFloating:
+			return false, "hetzner floating ip_type does not support primary IP rotation"
+		case ipmgmt.HetznerIPTypePrimary:
+			return true, ""
+		}
+	}
+	if !prov.Capabilities().CanRotateIP {
+		return false, fmt.Sprintf("provider %q does not support IP rotation", prov.Kind())
+	}
+	return true, ""
 }
 
 func (s *ipServiceAdapter) persistRotatedNodeIP(
@@ -285,6 +300,7 @@ func executeProviderIPRotation(
 		}
 		res, rErr := rotator.RotatePrimaryIP(ctx, ipmgmt.RotatePrimaryIPRequest{
 			Family:      family,
+			IPType:      strings.TrimSpace(ipMeta["ip_type"]),
 			ServerID:    serverID,
 			PrimaryIPID: primaryIPID,
 			Datacenter:  datacenter,

@@ -78,6 +78,16 @@ export const addNodeFormSchema = z
     }
   });
 
+function cleanMetaRecord(raw: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const tk = k.trim();
+    const tv = v.trim();
+    if (tk && tv) out[tk] = tv;
+  }
+  return out;
+}
+
 export function buildCreateNodePayload(values: AddNodeFormValues): CreateNodeRequest {
   const payload: CreateNodeRequest = {
     name: values.name.trim(),
@@ -99,11 +109,13 @@ export function buildCreateNodePayload(values: AddNodeFormValues): CreateNodeReq
   if (/^\d+$/.test(values.dnsProviderId.trim())) {
     payload.dns_provider_id = Number(values.dnsProviderId.trim());
   }
-  if (Object.keys(values.ipProviderMeta).length > 0) {
-    payload.ip_provider_meta = values.ipProviderMeta;
+  const cleanIpMeta = cleanMetaRecord(values.ipProviderMeta);
+  if (Object.keys(cleanIpMeta).length > 0) {
+    payload.ip_provider_meta = cleanIpMeta;
   }
-  if (Object.keys(values.dnsProviderMeta).length > 0) {
-    payload.dns_provider_meta = values.dnsProviderMeta;
+  const cleanDnsMeta = cleanMetaRecord(values.dnsProviderMeta);
+  if (Object.keys(cleanDnsMeta).length > 0) {
+    payload.dns_provider_meta = cleanDnsMeta;
   }
 
   return payload;

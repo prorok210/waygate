@@ -725,3 +725,24 @@ func TestHetznerProvider_RebootServer(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "redirect")
 }
+
+func TestHetznerProvider_RotatePrimaryIP_RejectsFloatingIPType(t *testing.T) {
+	t.Parallel()
+
+	prov, err := NewProvider(ProviderKindHetzner, map[string]string{
+		"api_token": "test-token-hetzner",
+	})
+	require.NoError(t, err)
+
+	rotator, ok := prov.(PrimaryIPRotator)
+	require.True(t, ok)
+
+	_, err = rotator.RotatePrimaryIP(context.Background(), RotatePrimaryIPRequest{
+		Family:   FamilyIPv4,
+		ServerID: "5001",
+		IPType:   HetznerIPTypeFloating,
+	})
+	require.Error(t, err)
+	require.ErrorIs(t, err, ErrUnsupported)
+	require.ErrorIs(t, err, ErrInvalidConfig)
+}

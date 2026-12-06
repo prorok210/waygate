@@ -18,6 +18,8 @@ export { AddProviderDrawer } from './ui/AddProviderDrawer';
 export type { AddProviderDrawerProps } from './ui/AddProviderDrawer';
 export { ProviderFieldInput } from './ui/ProviderFieldInput';
 export type { ProviderFieldInputProps } from './ui/ProviderFieldInput';
+export { ProviderFieldsSection } from './ui/ProviderFieldsSection';
+export type { ProviderFieldsSectionProps } from './ui/ProviderFieldsSection';
 export { ProvidersTable } from './ui/ProvidersTable';
 export type { ProvidersTableProps } from './ui/ProvidersTable';
 export { RotateProviderCredentialsDrawer } from './ui/RotateProviderCredentialsDrawer';

@@ -2,7 +2,7 @@ import type { ProviderCategory } from '@/api/types';
 import { Button, Dialog, FormField, InlineAlertBanner, Select, StatusBadge, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useAddProviderForm } from '../hooks/useAddProviderForm';
-import { ProviderFieldInput } from './ProviderFieldInput';
+import { ProviderFieldsSection } from './ProviderFieldsSection';
 
 export interface AddProviderDrawerProps {
   open: boolean;
@@ -158,15 +158,13 @@ function AddProviderDrawerBody({ onOpenChange }: { onOpenChange: (open: boolean)
         {activeDescriptor && activeDescriptor.fields.length > 0 ? (
           <div className="flex flex-col gap-3">
             <span className="type-header text-fg-muted">{t('providers.credentialsSectionTitle')}</span>
-            {activeDescriptor.fields.map((field) => (
-              <ProviderFieldInput
-                key={field.key}
-                field={field}
-                idPrefix="provider-field"
-                value={effectiveConfigValues[field.key] ?? ''}
-                onChange={(val) => setConfigFieldValue(field.key, val)}
-              />
-            ))}
+            <ProviderFieldsSection
+              key={activeDescriptor.kind}
+              fields={activeDescriptor.fields}
+              idPrefix="provider-field"
+              values={effectiveConfigValues}
+              onChange={setConfigFieldValue}
+            />
           </div>
         ) : activeDescriptor ? (
           <p className="type-meta text-fg-muted">{t('providers.noCredentialsRequired')}</p>

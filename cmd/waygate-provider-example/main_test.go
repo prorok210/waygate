@@ -27,6 +27,11 @@ func TestExampleProviderVMAndDNSFlows(t *testing.T) {
 		assert.True(t, mResp.Result.Capabilities.CanRotateIP)
 		assert.True(t, mResp.Result.Capabilities.CanRebootServer)
 		assert.Equal(t, []string{"allocate_ip", "assign_ip", "release_ip"}, mResp.Result.Capabilities.RotationFlow)
+		require.Len(t, mResp.Result.Fields, 3)
+		assert.True(t, mResp.Result.Fields[2].Advanced)
+		require.Len(t, mResp.Result.NodeFields, 1)
+		assert.Equal(t, "server_id", mResp.Result.NodeFields[0].Key)
+		assert.True(t, mResp.Result.NodeFields[0].Required)
 
 		out.Reset()
 		code = run(strings.NewReader(`{"protocol_version":1,"action":"allocate_ip","config":{"api_token":"tok"},"payload":{"family":"ipv4","server_id":"srv-1"}}`), &out, false)
@@ -100,6 +105,11 @@ func TestExampleProviderVMAndDNSFlows(t *testing.T) {
 		assert.False(t, mResp.Result.Capabilities.CanRotateIP)
 		assert.False(t, mResp.Result.Capabilities.CanRebootServer)
 		assert.Empty(t, mResp.Result.Capabilities.RotationFlow)
+		require.Len(t, mResp.Result.Fields, 2)
+		assert.False(t, mResp.Result.Fields[1].Required)
+		require.Len(t, mResp.Result.NodeFields, 2)
+		assert.Equal(t, "record_name", mResp.Result.NodeFields[0].Key)
+		assert.Equal(t, "zone_id", mResp.Result.NodeFields[1].Key)
 
 		out.Reset()
 		code = run(strings.NewReader(`{"protocol_version":1,"action":"update_records","config":{"api_token":"tok","zone_id":"zone-1"},"payload":{"records":[{"type":"A","name":"edge.example.com","content":"203.0.113.200"}]}}`), &out, true)

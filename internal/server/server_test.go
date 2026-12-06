@@ -1011,7 +1011,7 @@ func TestMetricsAlertsGatewaysAndIPManagementAPI(t *testing.T) {
 		assertNoSecretLeak(t, "rejected provider error", r.Body.String(), badTokenSecret, "validtok123")
 	}
 
-	// Valid provider: secret values encrypted, ONLY configured_keys returned!
+	// Valid provider: secret values encrypted, ONLY configured_keys and non-secret public_config returned!
 	providerSecret, err := crypto.RandomToken(24)
 	require.NoError(t, err)
 	provRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
@@ -1023,13 +1023,14 @@ func TestMetricsAlertsGatewaysAndIPManagementAPI(t *testing.T) {
 		},
 	}, sess)
 	require.Equal(t, http.StatusCreated, provRec.Code, "create provider failed: %s", provRec.Body.String())
-	assertNoSecretLeak(t, "POST /providers", provRec.Body.String(), providerSecret, "zone-example-001")
+	assertNoSecretLeak(t, "POST /providers", provRec.Body.String(), providerSecret)
 	var prov ProviderDTO
 	require.NoError(t, json.Unmarshal(provRec.Body.Bytes(), &prov))
 	assert.Equal(t, []string{"api_token", "zone_id"}, prov.ConfiguredKeys)
+	assert.Equal(t, map[string]string{"zone_id": "zone-example-001"}, prov.PublicConfig)
 	provListRec := env.doReq(http.MethodGet, "/api/v1/providers", nil, sess)
 	require.Equal(t, http.StatusOK, provListRec.Code)
-	assertNoSecretLeak(t, "GET /providers", provListRec.Body.String(), providerSecret, "zone-example-001")
+	assertNoSecretLeak(t, "GET /providers", provListRec.Body.String(), providerSecret)
 
 	// 5. IP checks & rotations: 503 when IPService is nil, full flow when wired.
 	require.Equal(t, http.StatusServiceUnavailable, env.doReq(http.MethodPost, "/api/v1/ip/checks/run", map[string]any{"node_id": node.ID}, sess).Code)
@@ -3666,10 +3667,15 @@ func TestWaveEThreeEntityAdminsGatewaysProvidersAndSettings(t *testing.T) {
 	// 2. PATCH /api/v1/gateways/{id} rejects missing gateway with 404.
 	require.Equal(t, http.StatusNotFound, env.doReq(http.MethodPatch, "/api/v1/gateways/99999", map[string]any{"name": "Missing"}, sess).Code)
 
-	// 3. ProviderDTO.category and GET /api/v1/providers?category=vm|dns.
-	require.Equal(t, http.StatusCreated, env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+	// 3. ProviderDTO.category, public_config, manual removal, and GET /api/v1/providers?category=vm|dns.
+	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
 		"name": "vm-manual",
 		"kind": "manual",
+	}, sess).Code)
+	require.Equal(t, http.StatusCreated, env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+		"name":   "vm-sprintbox",
+		"kind":   "sprintbox",
+		"config": map[string]string{"api_token": "tok-sprintbox-secret"},
 	}, sess).Code)
 	require.Equal(t, http.StatusCreated, env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
 		"name":   "dns-cf",
@@ -3682,6 +3688,18 @@ func TestWaveEThreeEntityAdminsGatewaysProvidersAndSettings(t *testing.T) {
 	require.NoError(t, json.Unmarshal(vmListRec.Body.Bytes(), &vmList))
 	require.Len(t, vmList.Items, 1)
 	assert.Equal(t, "vm", vmList.Items[0].Category)
+	assert.Empty(t, vmList.Items[0].PublicConfig)
+	assertNoSecretLeak(t, "GET /providers vm", vmListRec.Body.String(), "tok-sprintbox-secret")
+
+	// Legacy manual DB row remains readable and deletable for soft migration.
+	legacyManual := &store.Provider{Name: "legacy-manual", Kind: "manual", Category: "vm"}
+	require.NoError(t, env.st.CreateProvider(t.Context(), legacyManual))
+	allRec := env.doReq(http.MethodGet, "/api/v1/providers", nil, sess)
+	require.Equal(t, http.StatusOK, allRec.Code)
+	var allList ListEnvelope[ProviderDTO]
+	require.NoError(t, json.Unmarshal(allRec.Body.Bytes(), &allList))
+	require.Len(t, allList.Items, 3)
+	require.Equal(t, http.StatusOK, env.doReq(http.MethodDelete, "/api/v1/providers/"+strconv.FormatInt(legacyManual.ID, 10), nil, sess).Code)
 	dnsListRec := env.doReq(http.MethodGet, "/api/v1/providers?category=dns", nil, sess)
 	require.Equal(t, http.StatusOK, dnsListRec.Code)
 	var dnsList ListEnvelope[ProviderDTO]
@@ -3960,7 +3978,10 @@ func TestProvidersCatalogAndPluginProviderFlow(t *testing.T) {
 	require.Equal(t, http.StatusOK, catRec.Code)
 	var cat ListEnvelope[ProviderDescriptorDTO]
 	require.NoError(t, json.Unmarshal(catRec.Body.Bytes(), &cat))
-	require.Len(t, cat.Items, 6)
+	require.Len(t, cat.Items, 5)
+	for _, item := range cat.Items {
+		assert.NotEqual(t, "manual", item.Kind)
+	}
 
 	dnsCatRec := env.doReq(http.MethodGet, "/api/v1/providers/catalog?category=dns", nil, sess)
 	require.Equal(t, http.StatusOK, dnsCatRec.Code)
@@ -3968,7 +3989,7 @@ func TestProvidersCatalogAndPluginProviderFlow(t *testing.T) {
 	require.NoError(t, json.Unmarshal(dnsCatRec.Body.Bytes(), &dnsCat))
 	require.Len(t, dnsCat.Items, 2)
 
-	// Create VM and DNS plugin providers and verify secret values are never leaked.
+	// Create VM and DNS plugin providers and verify secret values are never leaked while public_config exposes non-secret keys.
 	vmSecret := "super-secret-plugin-vm-token"
 	vmRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
 		"name":   "my-example-vm",
@@ -3983,6 +4004,7 @@ func TestProvidersCatalogAndPluginProviderFlow(t *testing.T) {
 	assert.Equal(t, "example-vm", vmDTO.Kind)
 	assert.Equal(t, "vm", vmDTO.Category)
 	assert.Equal(t, []string{"api_token", "region"}, vmDTO.ConfiguredKeys)
+	assert.Equal(t, map[string]string{"region": "eu-central"}, vmDTO.PublicConfig)
 
 	dnsRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
 		"name":   "my-example-dns",
@@ -3993,6 +4015,7 @@ func TestProvidersCatalogAndPluginProviderFlow(t *testing.T) {
 	var dnsDTO ProviderDTO
 	require.NoError(t, json.Unmarshal(dnsRec.Body.Bytes(), &dnsDTO))
 	assert.Equal(t, "dns", dnsDTO.Category)
+	assert.Equal(t, map[string]string{"zone_id": "zone-1"}, dnsDTO.PublicConfig)
 
 	// Invalid config rejected by plugin validate action fails closed with 400.
 	badRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{

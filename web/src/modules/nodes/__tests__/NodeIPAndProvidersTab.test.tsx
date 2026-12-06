@@ -2,12 +2,93 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '@/api/client';
-import type { NodeDetailDTO, ProviderDTO } from '@/api/types';
+import type { NodeDetailDTO, ProviderDescriptorDTO, ProviderDTO } from '@/api/types';
 import { ipApi } from '@/modules/ip';
 import { NodeIPAndProvidersTab, nodesApi } from '@/modules/nodes';
 import { providersApi } from '@/modules/providers';
 import { selectRadixOption } from '@/test/testUtils';
 import { makeNode, makeNodeDetail, renderWithProviders } from './testHelpers';
+
+const CATALOG: ProviderDescriptorDTO[] = [
+  {
+    kind: 'hetzner',
+    display_name: 'Hetzner Cloud',
+    category: 'vm',
+    source: 'builtin',
+    description: 'Hetzner Cloud',
+    capabilities: {
+      can_allocate_ip: true,
+      can_manage_dns: false,
+      can_reboot_server: true,
+      can_rotate_ip: true,
+      requires_manual_ip: false,
+    },
+    fields: [{ key: 'api_token', label: 'API Token', type: 'password', required: true, secret: true }],
+    node_fields: [
+      {
+        key: 'server_id',
+        label: 'Server ID',
+        type: 'text',
+        required: true,
+        secret: false,
+        placeholder: '123456',
+      },
+      {
+        key: 'ip_type',
+        label: 'IP Type',
+        type: 'select',
+        required: false,
+        secret: false,
+        placeholder: 'primary',
+        options: ['primary', 'floating'],
+      },
+      {
+        key: 'datacenter',
+        label: 'Datacenter',
+        type: 'text',
+        required: false,
+        secret: false,
+        advanced: true,
+        placeholder: 'fsn1-dc14',
+      },
+    ],
+  },
+  {
+    kind: 'cloudflare',
+    display_name: 'Cloudflare DNS',
+    category: 'dns',
+    source: 'builtin',
+    description: 'Cloudflare DNS',
+    capabilities: {
+      can_allocate_ip: false,
+      can_manage_dns: true,
+      can_reboot_server: false,
+      can_rotate_ip: false,
+      requires_manual_ip: false,
+    },
+    fields: [{ key: 'api_token', label: 'API Token', type: 'password', required: true, secret: true }],
+    node_fields: [
+      {
+        key: 'record_name',
+        label: 'Record Name',
+        type: 'text',
+        required: false,
+        secret: false,
+        placeholder: 'edge-1.example.com',
+      },
+      {
+        key: 'proxied',
+        label: 'Proxied',
+        type: 'select',
+        required: false,
+        secret: false,
+        advanced: true,
+        placeholder: 'false',
+        options: ['false', 'true'],
+      },
+    ],
+  },
+];
 
 const PROVIDERS: ProviderDTO[] = [
   {
@@ -16,6 +97,7 @@ const PROVIDERS: ProviderDTO[] = [
     kind: 'hetzner',
     category: 'vm',
     configured_keys: ['api_token'],
+    public_config: {},
     created_at: '2026-12-01T00:00:00Z',
     updated_at: '2026-12-01T00:00:00Z',
   },
@@ -25,6 +107,7 @@ const PROVIDERS: ProviderDTO[] = [
     kind: 'cloudflare',
     category: 'dns',
     configured_keys: ['api_token'],
+    public_config: {},
     created_at: '2026-12-01T00:00:00Z',
     updated_at: '2026-12-01T00:00:00Z',
   },
@@ -66,6 +149,7 @@ describe('NodeIPAndProvidersTab', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.spyOn(providersApi, 'list').mockResolvedValue({ items: PROVIDERS });
+    vi.spyOn(providersApi, 'catalog').mockResolvedValue({ items: CATALOG });
   });
 
   it('disables Quick Rotate IP when no capable provider is bound, omits duplicated Reboot VM, and triggers Run IP Check', async () => {
@@ -157,6 +241,44 @@ describe('NodeIPAndProvidersTab', () => {
         ip_provider_id: null,
         dns_provider_id: null,
         ip_provider_meta: {},
+        dns_provider_meta: {},
+      }),
+    );
+  });
+
+  it('renders typed node_fields with collapsible Advanced section and saves updated metadata', async () => {
+    const user = userEvent.setup();
+    const patchSpy = vi.spyOn(nodesApi, 'patch').mockResolvedValue(
+      makeNode({
+        ip_provider_id: 5,
+        ip_provider_meta: { server_id: '555', ip_type: 'floating', datacenter: 'fsn1-dc14' },
+      }),
+    );
+
+    const { wrapper } = renderWithProviders(<NodeIPAndProvidersTab detail={makeNodeDetail()} />);
+    render(wrapper);
+
+    await selectRadixOption(user, screen.getByLabelText('VM / IP Provider'), '5');
+
+    expect(await screen.findByLabelText(/Server ID/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/IP Type/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Datacenter/i)).not.toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/Server ID/i), '555');
+    await selectRadixOption(user, screen.getByLabelText(/IP Type/i), 'floating');
+    await user.click(screen.getByRole('button', { name: /Advanced options \(1\)/i }));
+    await user.type(screen.getByLabelText(/Datacenter/i), 'fsn1-dc14');
+
+    await user.click(screen.getByRole('button', { name: 'Save Bindings' }));
+    await waitFor(() =>
+      expect(patchSpy).toHaveBeenCalledWith(1, {
+        ip_provider_id: 5,
+        dns_provider_id: null,
+        ip_provider_meta: {
+          server_id: '555',
+          ip_type: 'floating',
+          datacenter: 'fsn1-dc14',
+        },
         dns_provider_meta: {},
       }),
     );

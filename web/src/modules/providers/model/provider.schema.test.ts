@@ -7,21 +7,59 @@ import {
   createRotateProviderStep1Schema,
 } from './provider.schema';
 
-const HETZNER_DESCRIPTOR: ProviderDescriptorDTO = {
-  kind: 'hetzner',
-  display_name: 'Hetzner Cloud',
-  description: 'Hetzner VM provider',
+const SPRINTBOX_DESCRIPTOR: ProviderDescriptorDTO = {
+  kind: 'sprintbox',
+  display_name: 'Sprintbox',
+  description: 'Sprintbox VDS provider',
   category: 'vm',
   source: 'builtin',
   fields: [
     { key: 'api_token', label: 'API Token', type: 'password', required: true, secret: true },
     {
-      key: 'ip_mode',
-      label: 'IP Mode',
+      key: 'auth_scheme',
+      label: 'Auth Scheme',
       type: 'select',
       required: false,
       secret: false,
-      options: ['primary', 'floating'],
+      advanced: true,
+      placeholder: 'Bearer',
+      options: ['Bearer', 'Token'],
+    },
+    {
+      key: 'base_url',
+      label: 'API Base URL',
+      type: 'text',
+      required: false,
+      secret: false,
+      advanced: true,
+      placeholder: 'https://cp.sprintbox.ru/api/v1',
+    },
+  ],
+  node_fields: [{ key: 'server_id', label: 'Server ID', type: 'text', required: true, secret: false }],
+  capabilities: {
+    can_allocate_ip: true,
+    can_rotate_ip: false,
+    can_reboot_server: false,
+    can_manage_dns: false,
+    requires_manual_ip: false,
+  },
+};
+
+const REQUIRED_SELECT_DESCRIPTOR: ProviderDescriptorDTO = {
+  kind: 'example-vm',
+  display_name: 'Example VM',
+  description: 'Example plugin VM provider',
+  category: 'vm',
+  source: 'plugin',
+  fields: [
+    { key: 'api_token', label: 'API Token', type: 'password', required: true, secret: true },
+    {
+      key: 'region',
+      label: 'Region',
+      type: 'select',
+      required: true,
+      secret: false,
+      options: ['eu-central', 'us-east'],
     },
   ],
   capabilities: {
@@ -47,10 +85,10 @@ describe('provider.schema', () => {
         expect(noDesc.error.issues.map((i) => i.message)).toEqual(['errNameRequired', 'errKindRequired']);
       }
 
-      const missingSecret = createAddProviderFormSchema(HETZNER_DESCRIPTOR).safeParse({
+      const missingSecret = createAddProviderFormSchema(SPRINTBOX_DESCRIPTOR).safeParse({
         categoryFilter: 'vm',
-        selectedKind: 'hetzner',
-        name: 'hetzner-prod',
+        selectedKind: 'sprintbox',
+        name: 'sprintbox-prod',
         configValues: { api_token: '   ' },
       });
       expect(missingSecret.success).toBe(false);
@@ -64,22 +102,40 @@ describe('provider.schema', () => {
       }
     });
 
-    it('merges select default values and trims payload cleanly', () => {
-      const schema = createAddProviderFormSchema(HETZNER_DESCRIPTOR);
-      const valid = schema.safeParse({
+    it('omits optional select defaults when untouched and initializes required selects cleanly', () => {
+      const sbSchema = createAddProviderFormSchema(SPRINTBOX_DESCRIPTOR);
+      const validOptional = sbSchema.safeParse({
         categoryFilter: 'all',
-        selectedKind: 'hetzner',
-        name: '  hetzner-eu  ',
+        selectedKind: 'sprintbox',
+        name: '  sb-eu  ',
         configValues: { api_token: '  example-token  ' },
       });
-      expect(valid.success).toBe(true);
-      if (valid.success) {
-        expect(buildCreateProviderPayload(valid.data, HETZNER_DESCRIPTOR)).toEqual({
-          name: 'hetzner-eu',
-          kind: 'hetzner',
+      expect(validOptional.success).toBe(true);
+      if (validOptional.success) {
+        expect(buildCreateProviderPayload(validOptional.data, SPRINTBOX_DESCRIPTOR)).toEqual({
+          name: 'sb-eu',
+          kind: 'sprintbox',
           config: {
             api_token: 'example-token',
-            ip_mode: 'primary',
+          },
+        });
+      }
+
+      const reqSchema = createAddProviderFormSchema(REQUIRED_SELECT_DESCRIPTOR);
+      const validRequired = reqSchema.safeParse({
+        categoryFilter: 'vm',
+        selectedKind: 'example-vm',
+        name: 'example-eu',
+        configValues: { api_token: 'example-token' },
+      });
+      expect(validRequired.success).toBe(true);
+      if (validRequired.success) {
+        expect(buildCreateProviderPayload(validRequired.data, REQUIRED_SELECT_DESCRIPTOR)).toEqual({
+          name: 'example-eu',
+          kind: 'example-vm',
+          config: {
+            api_token: 'example-token',
+            region: 'eu-central',
           },
         });
       }
@@ -88,10 +144,10 @@ describe('provider.schema', () => {
 
   describe('createRotateProviderStep1Schema', () => {
     it('rejects empty replacement name, identical legacy name, and missing required credential', () => {
-      const schema = createRotateProviderStep1Schema('hetzner-main', HETZNER_DESCRIPTOR);
+      const schema = createRotateProviderStep1Schema('sprintbox-main', SPRINTBOX_DESCRIPTOR);
 
       const sameName = schema.safeParse({
-        replacementName: '  hetzner-main  ',
+        replacementName: '  sprintbox-main  ',
         configValues: {},
       });
       expect(sameName.success).toBe(false);
@@ -118,19 +174,19 @@ describe('provider.schema', () => {
     });
 
     it('accepts distinct replacement name and builds replacement payload', () => {
-      const schema = createRotateProviderStep1Schema('hetzner-main', HETZNER_DESCRIPTOR);
+      const schema = createRotateProviderStep1Schema('sprintbox-main', SPRINTBOX_DESCRIPTOR);
       const valid = schema.safeParse({
-        replacementName: 'hetzner-main-v2',
-        configValues: { api_token: 'example-rotated-token', ip_mode: 'floating' },
+        replacementName: 'sprintbox-main-v2',
+        configValues: { api_token: 'example-rotated-token', auth_scheme: 'Token' },
       });
       expect(valid.success).toBe(true);
       if (valid.success) {
-        expect(buildReplacementProviderPayload(valid.data, 'hetzner', HETZNER_DESCRIPTOR)).toEqual({
-          name: 'hetzner-main-v2',
-          kind: 'hetzner',
+        expect(buildReplacementProviderPayload(valid.data, 'sprintbox', SPRINTBOX_DESCRIPTOR)).toEqual({
+          name: 'sprintbox-main-v2',
+          kind: 'sprintbox',
           config: {
             api_token: 'example-rotated-token',
-            ip_mode: 'floating',
+            auth_scheme: 'Token',
           },
         });
       }

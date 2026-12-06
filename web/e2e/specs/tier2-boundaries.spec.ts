@@ -1088,7 +1088,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       api,
       harness,
     }) => {
-      const prov = await apiSeed.createProvider(api, { name: 'bound-prov', kind: 'manual' });
+      const prov = await apiSeed.createProvider(api, { name: 'bound-prov', kind: 'sprintbox' });
       const node = await apiSeed.createNode(api, harness.agentAddr, { ip_provider_id: prov.id });
       await attachAuthenticatedSession(page, api);
 
@@ -1126,6 +1126,15 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       });
       expect(badKind.status).toBe(400);
 
+      const manualCreate = await api.requestRaw('POST', '/api/v1/providers', {
+        name: 'manual-rejected',
+        kind: 'manual',
+      });
+      expect(manualCreate.status).toBe(400);
+
+      const catalog = await api.get<{ items: Array<{ kind: string }> }>('/api/v1/providers/catalog');
+      expect(catalog.items.some((item) => item.kind === 'manual')).toBe(false);
+
       await attachAuthenticatedSession(page, api);
       await page.goto(`${harness.baseURL}/providers`);
       await page.getByRole('button', { name: 'Add Provider' }).first().click();
@@ -1142,13 +1151,14 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       api,
       harness,
     }) => {
-      const prov = await apiSeed.createProvider(api, { name: 'dup-prov-name', kind: 'manual' });
+      const prov = await apiSeed.createProvider(api, { name: 'dup-prov-name', kind: 'sprintbox' });
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/providers`);
       await page.getByRole('button', { name: 'Add Provider' }).first().click();
-      await selectRadixOption(page, page.locator('#add-prov-kind'), 'manual');
+      await selectRadixOption(page, page.locator('#add-prov-kind'), 'sprintbox');
       await page.locator('#add-prov-name').fill(prov.name);
+      await page.locator('#provider-field-api_token').fill('synthetic-dup-sb-token');
       await page.getByRole('button', { name: 'Create Provider' }).click();
 
       await expect(page.getByText(/409|conflict/i)).toBeVisible();
@@ -1159,7 +1169,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       api,
       harness,
     }) => {
-      const legacy = await apiSeed.createProvider(api, { name: 'legacy-partial', kind: 'manual' });
+      const legacy = await apiSeed.createProvider(api, { name: 'legacy-partial', kind: 'sprintbox' });
       const node1 = await apiSeed.createNode(api, harness.agentAddr, {
         name: 'rebind-node-1',
         ip_provider_id: legacy.id,
@@ -1179,6 +1189,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
         .getByRole('button', { name: 'Rotate Credentials' })
         .click();
       await page.locator('#rot-prov-name').fill('replacement-partial');
+      await page.locator('#rot-field-api_token').fill('synthetic-partial-sb-token');
       await page.getByRole('button', { name: 'Step 1: Create Replacement' }).click();
       await expect(page.getByText('Replacement created:')).toBeVisible();
 

@@ -264,15 +264,13 @@ func TestAppNodeCardRotateIPAndRebootEndToEnd(t *testing.T) {
 
 	api := seedFastAPISession(t, app, admin.ID, now)
 
-	// 1. Create Hetzner primary, Cloudflare DNS, and Manual VM providers.
-	var hzProv, cfProv, manProv server.ProviderDTO
+	// 1. Create Hetzner primary, Cloudflare DNS, and Sprintbox VM providers (manual creation is rejected with 400).
+	var hzProv, cfProv, sbProv server.ProviderDTO
 	api.mustJSON(http.MethodPost, "/api/v1/providers", map[string]any{
 		"name": "hz-primary",
 		"kind": "hetzner",
 		"config": map[string]any{
 			"api_token": hetznerToken,
-			"ip_type":   "primary",
-			"server_id": "101",
 		},
 	}, http.StatusCreated, &hzProv)
 	api.mustJSON(http.MethodPost, "/api/v1/providers", map[string]any{
@@ -284,13 +282,21 @@ func TestAppNodeCardRotateIPAndRebootEndToEnd(t *testing.T) {
 		},
 	}, http.StatusCreated, &cfProv)
 	api.mustJSON(http.MethodPost, "/api/v1/providers", map[string]any{
+		"name": "sb-vm",
+		"kind": "sprintbox",
+		"config": map[string]any{
+			"api_token": "sprintbox-token-value",
+		},
+	}, http.StatusCreated, &sbProv)
+	recManualErr, _ := api.do(http.MethodPost, "/api/v1/providers", map[string]any{
 		"name": "manual-vm",
 		"kind": "manual",
-	}, http.StatusCreated, &manProv)
+	}, true)
+	assert.Equal(t, http.StatusBadRequest, recManualErr.StatusCode)
 
-	// 2. Create exit-1 bound to Hetzner primary + Cloudflare DNS, and manual-node bound to manual provider.
+	// 2. Create exit-1 bound to Hetzner primary + Cloudflare DNS, sb-node bound to Sprintbox, and hz-floating-node with node-level ip_type=floating.
 	priv, pub, sid := generateTestRealityKeyPair(t)
-	var exitNode, manualNode server.NodeDTO
+	var exitNode, sbNode, floatingNode server.NodeDTO
 	api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
 		"name":                "exit-1",
 		"agent_addr":          exitAgent.addr,
@@ -302,18 +308,26 @@ func TestAppNodeCardRotateIPAndRebootEndToEnd(t *testing.T) {
 		"reality_public_key":  pub,
 		"reality_short_id":    sid,
 		"ip_provider_id":      hzProv.ID,
-		"ip_provider_meta":    map[string]any{"server_id": "101", "location": "fsn1"},
+		"ip_provider_meta":    map[string]any{"server_id": "101", "ip_type": "primary", "location": "fsn1"},
 		"dns_provider_id":     cfProv.ID,
 		"dns_provider_meta":   map[string]any{"zone_id": "zone-example-01"},
 		"enabled":             true,
 	}, http.StatusCreated, &exitNode)
 	api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
-		"name":           "manual-node",
+		"name":           "sb-node",
 		"agent_addr":     "10.250.0.99:9223",
 		"public_ipv4":    "198.51.100.99",
-		"ip_provider_id": manProv.ID,
+		"ip_provider_id": sbProv.ID,
 		"enabled":        false,
-	}, http.StatusCreated, &manualNode)
+	}, http.StatusCreated, &sbNode)
+	api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":             "hz-floating-node",
+		"agent_addr":       "10.250.0.100:9223",
+		"public_ipv4":      "198.51.100.100",
+		"ip_provider_id":   hzProv.ID,
+		"ip_provider_meta": map[string]any{"server_id": "102", "ip_type": "floating"},
+		"enabled":          false,
+	}, http.StatusCreated, &floatingNode)
 
 	// 3. GET /api/v1/nodes/{id}/hostinfo & /detail.
 	var hostInfo server.NodeHostInfoDTO
@@ -368,12 +382,22 @@ func TestAppNodeCardRotateIPAndRebootEndToEnd(t *testing.T) {
 	assert.Equal(t, 1, rebootCalls)
 	cloudMu.Unlock()
 
-	// 7. Manual provider node rejects rotate-ip & reboot with 400.
-	recRotUnsupported, _ := api.do(http.MethodPost, "/api/v1/nodes/"+strconv.FormatInt(manualNode.ID, 10)+"/rotate-ip", nil, true)
+	// 7. Sprintbox VM and Hetzner Floating IP nodes reject rotate-ip (and Sprintbox rejects reboot) with 400.
+	recRotUnsupported, _ := api.do(http.MethodPost, "/api/v1/nodes/"+strconv.FormatInt(sbNode.ID, 10)+"/rotate-ip", nil, true)
 	assert.Equal(t, http.StatusBadRequest, recRotUnsupported.StatusCode)
 
-	recRebUnsupported, _ := api.do(http.MethodPost, "/api/v1/nodes/"+strconv.FormatInt(manualNode.ID, 10)+"/reboot", nil, true)
+	recRebUnsupported, _ := api.do(http.MethodPost, "/api/v1/nodes/"+strconv.FormatInt(sbNode.ID, 10)+"/reboot", nil, true)
 	assert.Equal(t, http.StatusBadRequest, recRebUnsupported.StatusCode)
+
+	var floatDetail server.NodeDetailDTO
+	api.mustJSON(http.MethodGet, "/api/v1/nodes/"+strconv.FormatInt(floatingNode.ID, 10)+"/detail", nil, http.StatusOK, &floatDetail)
+	require.NotNil(t, floatDetail.IPProvider)
+	assert.False(t, floatDetail.IPProvider.Capabilities.CanRotateIP)
+	assert.Empty(t, floatDetail.IPProvider.Capabilities.RotationFlow)
+	assert.True(t, floatDetail.IPProvider.Capabilities.CanRebootServer)
+
+	recFloatRot, _ := api.do(http.MethodPost, "/api/v1/nodes/"+strconv.FormatInt(floatingNode.ID, 10)+"/rotate-ip", nil, true)
+	assert.Equal(t, http.StatusBadRequest, recFloatRot.StatusCode)
 
 	// 8. Active resumable IP rotation in DB causes POST /nodes/{id}/rotate-ip to return 409 conflict.
 	require.NoError(t, app.Store().CreateIPRotation(t.Context(), &store.IPRotation{
