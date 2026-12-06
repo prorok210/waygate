@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import type { ProviderDescriptorDTO } from '@/api/types';
+import type { ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
 import {
   buildCreateProviderPayload,
-  buildReplacementProviderPayload,
+  buildPatchProviderPayload,
+  buildTestProviderPayload,
   createAddProviderFormSchema,
-  createRotateProviderStep1Schema,
+  createEditProviderDefaultValues,
+  createEditProviderFormSchema,
+  hasProviderConfigChanges,
+  validateProviderConfigFields,
 } from './provider.schema';
 
 const SPRINTBOX_DESCRIPTOR: ProviderDescriptorDTO = {
@@ -69,6 +73,26 @@ const REQUIRED_SELECT_DESCRIPTOR: ProviderDescriptorDTO = {
     can_reboot_server: true,
     can_discover_servers: true,
     can_manage_dns: false,
+    requires_manual_ip: false,
+  },
+};
+
+const CLOUDFLARE_DESCRIPTOR: ProviderDescriptorDTO = {
+  kind: 'cloudflare',
+  display_name: 'Cloudflare DNS',
+  description: 'Cloudflare DNS API v4',
+  category: 'dns',
+  source: 'builtin',
+  fields: [
+    { key: 'api_token', label: 'API Token', type: 'password', required: true, secret: true },
+    { key: 'zone_id', label: 'Default Zone ID', type: 'text', required: false, secret: false },
+  ],
+  capabilities: {
+    can_allocate_ip: false,
+    can_rotate_ip: false,
+    can_reboot_server: false,
+    can_discover_servers: false,
+    can_manage_dns: true,
     requires_manual_ip: false,
   },
 };
@@ -144,54 +168,97 @@ describe('provider.schema', () => {
     });
   });
 
-  describe('createRotateProviderStep1Schema', () => {
-    it('rejects empty replacement name, identical legacy name, and missing required credential', () => {
-      const schema = createRotateProviderStep1Schema('sprintbox-main', SPRINTBOX_DESCRIPTOR);
+  describe('edit and test payload builders', () => {
+    const EXISTING_CF: ProviderDTO = {
+      id: 2,
+      name: 'cf-dns',
+      kind: 'cloudflare',
+      category: 'dns',
+      configured_keys: ['api_token', 'zone_id'],
+      public_config: { zone_id: 'zone-example-001' },
+      created_at: '2026-11-10T08:15:00Z',
+      updated_at: '2026-12-01T12:05:00Z',
+    };
 
-      const sameName = schema.safeParse({
-        replacementName: '  sprintbox-main  ',
-        configValues: {},
+    it('prefills public_config, leaves configured secrets empty, and allows rename without re-entering secrets', () => {
+      const defaults = createEditProviderDefaultValues(EXISTING_CF, CLOUDFLARE_DESCRIPTOR);
+      expect(defaults).toEqual({
+        name: 'cf-dns',
+        configValues: {
+          api_token: '',
+          zone_id: 'zone-example-001',
+        },
       });
-      expect(sameName.success).toBe(false);
-      if (!sameName.success) {
-        expect(sameName.error.issues.map((i) => i.message)).toEqual([
-          'errReplacementNameSame',
-          'errFieldRequired:API Token',
-        ]);
-      }
 
-      const emptyName = schema.safeParse({
-        replacementName: '',
-        configValues: { api_token: 'example-rotated-token' },
-      });
+      const schema = createEditProviderFormSchema(CLOUDFLARE_DESCRIPTOR, EXISTING_CF.configured_keys);
+      const emptyName = schema.safeParse({ name: '   ', configValues: defaults.configValues });
       expect(emptyName.success).toBe(false);
-      if (!emptyName.success) {
-        expect(emptyName.error.issues).toEqual([
-          expect.objectContaining({
-            path: ['replacementName'],
-            message: 'errReplacementNameRequired',
-          }),
-        ]);
+
+      const renameOnly = schema.safeParse({ name: 'cf-dns-renamed', configValues: defaults.configValues });
+      expect(renameOnly.success).toBe(true);
+      if (renameOnly.success) {
+        expect(hasProviderConfigChanges(renameOnly.data, EXISTING_CF, CLOUDFLARE_DESCRIPTOR)).toBe(false);
+        expect(buildPatchProviderPayload(renameOnly.data, EXISTING_CF, CLOUDFLARE_DESCRIPTOR)).toEqual({
+          name: 'cf-dns-renamed',
+        });
       }
     });
 
-    it('accepts distinct replacement name and builds replacement payload', () => {
-      const schema = createRotateProviderStep1Schema('sprintbox-main', SPRINTBOX_DESCRIPTOR);
-      const valid = schema.safeParse({
-        replacementName: 'sprintbox-main-v2',
-        configValues: { api_token: 'example-rotated-token', auth_scheme: 'Token' },
+    it('includes config only when non-secret fields change or secret is rotated, and clears emptied non-secret fields', () => {
+      const clearedZonePayload = buildPatchProviderPayload(
+        {
+          name: 'cf-dns',
+          configValues: { api_token: '', zone_id: '   ' },
+        },
+        EXISTING_CF,
+        CLOUDFLARE_DESCRIPTOR,
+      );
+      expect(clearedZonePayload).toEqual({
+        name: 'cf-dns',
+        config: {},
       });
-      expect(valid.success).toBe(true);
-      if (valid.success) {
-        expect(buildReplacementProviderPayload(valid.data, 'sprintbox', SPRINTBOX_DESCRIPTOR)).toEqual({
-          name: 'sprintbox-main-v2',
-          kind: 'sprintbox',
-          config: {
-            api_token: 'example-rotated-token',
-            auth_scheme: 'Token',
-          },
-        });
-      }
+
+      const rotatedSecretPayload = buildPatchProviderPayload(
+        {
+          name: 'cf-dns-v2',
+          configValues: { api_token: '  cf-new-secret  ', zone_id: 'zone-example-002' },
+        },
+        EXISTING_CF,
+        CLOUDFLARE_DESCRIPTOR,
+      );
+      expect(rotatedSecretPayload).toEqual({
+        name: 'cf-dns-v2',
+        config: {
+          api_token: 'cf-new-secret',
+          zone_id: 'zone-example-002',
+        },
+      });
+    });
+
+    it('validates candidate config fields and builds TestProviderRequest with optional provider_id', () => {
+      expect(validateProviderConfigFields(CLOUDFLARE_DESCRIPTOR, { api_token: '' })).toEqual({
+        api_token: 'errFieldRequired:API Token',
+      });
+      expect(
+        validateProviderConfigFields(
+          CLOUDFLARE_DESCRIPTOR,
+          { api_token: '', zone_id: 'zone-example-001' },
+          { configuredKeys: ['api_token'], preserveConfiguredSecrets: true },
+        ),
+      ).toEqual({});
+
+      expect(
+        buildTestProviderPayload({
+          kind: 'cloudflare',
+          descriptor: CLOUDFLARE_DESCRIPTOR,
+          configValues: { api_token: '', zone_id: 'zone-example-002' },
+          providerId: 2,
+        }),
+      ).toEqual({
+        kind: 'cloudflare',
+        config: { zone_id: 'zone-example-002' },
+        provider_id: 2,
+      });
     });
   });
 });

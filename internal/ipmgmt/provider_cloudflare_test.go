@@ -274,3 +274,72 @@ func TestCloudflareProvider_FailClosedValidationAndNoTokenLeak(t *testing.T) {
 	})
 	require.ErrorIs(t, err, ErrInvalidConfig)
 }
+
+func TestCloudflareProvider_TestConnection(t *testing.T) {
+	t.Parallel()
+
+	const testToken = "test-cf-conn-secret"
+	tokenStatus := "active"
+	var failAuth bool
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "Bearer "+testToken, r.Header.Get("Authorization"))
+		if failAuth {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"success":false,"errors":[{"code":9109,"message":"bad token ` + testToken + `"}]}`))
+			return
+		}
+		switch r.URL.Path {
+		case "/zones/zone-example-01":
+			_, _ = w.Write([]byte(`{"success":true,"errors":[],"result":{"id":"zone-example-01","name":"example.com","status":"active"}}`))
+		case "/user/tokens/verify":
+			_, _ = w.Write([]byte(`{"success":true,"errors":[],"result":{"id":"tok-1","status":"` + tokenStatus + `"}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	// 1. With default zone_id -> GET /zones/{zone_id} and returns zone name as account_hint.
+	zoneProv, err := NewProvider(ProviderKindCloudflare, map[string]string{
+		"api_token": testToken,
+		"zone_id":   "zone-example-01",
+	}, WithBaseURL(srv.URL))
+	require.NoError(t, err)
+	zoneTester, ok := zoneProv.(ConnectionTester)
+	require.True(t, ok)
+
+	resZone, err := zoneTester.TestConnection(context.Background())
+	require.NoError(t, err)
+	assert.True(t, resZone.OK)
+	assert.Equal(t, "example.com", resZone.AccountHint)
+
+	// 2. Without default zone_id -> GET /user/tokens/verify checking status == "active".
+	acctProv, err := NewProvider(ProviderKindCloudflare, map[string]string{
+		"api_token": testToken,
+	}, WithBaseURL(srv.URL))
+	require.NoError(t, err)
+	acctTester, ok := acctProv.(ConnectionTester)
+	require.True(t, ok)
+
+	resAcct, err := acctTester.TestConnection(context.Background())
+	require.NoError(t, err)
+	assert.True(t, resAcct.OK)
+	assert.Equal(t, "token active", resAcct.AccountHint)
+
+	// Non-active token fails closed.
+	tokenStatus = "disabled"
+	disabledRes, err := acctTester.TestConnection(context.Background())
+	require.Error(t, err)
+	assert.False(t, disabledRes.OK)
+	assert.Contains(t, disabledRes.Detail, "disabled")
+
+	// Auth failure scrubs secret token.
+	failAuth = true
+	authRes, err := zoneTester.TestConnection(context.Background())
+	require.Error(t, err)
+	assert.False(t, authRes.OK)
+	assert.NotContains(t, err.Error(), testToken)
+	assert.NotContains(t, authRes.Detail, testToken)
+	assert.Contains(t, authRes.Detail, "[REDACTED]")
+}

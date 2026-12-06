@@ -49,8 +49,14 @@ describe('ProvidersPage (S13)', () => {
     await waitFor(() => expect(removeSpy).toHaveBeenCalledWith(1));
   });
 
-  it('builds catalog schema-driven create form in AddProviderDrawer with collapsible Advanced section', async () => {
+  it('builds catalog schema-driven create form in AddProviderDrawer with Test Connection and collapsible Advanced section', async () => {
     const user = userEvent.setup();
+    const testConfigSpy = vi.spyOn(providersApi, 'testConfig').mockResolvedValue({
+      ok: true,
+      latency_ms: 41,
+      detail: 'Sprintbox API reachable',
+      account_hint: '2 servers',
+    });
     const createSpy = vi.spyOn(providersApi, 'create').mockResolvedValue({
       id: 3,
       name: 'sprintbox-backup',
@@ -76,6 +82,18 @@ describe('ProvidersPage (S13)', () => {
     await user.type(screen.getByLabelText(/API Token/i), 'example-sb-token');
     await selectRadixOption(user, screen.getByLabelText(/Auth Scheme/i), 'Token');
 
+    await user.click(screen.getByRole('button', { name: 'Test Connection' }));
+    await waitFor(() =>
+      expect(testConfigSpy).toHaveBeenCalledWith({
+        kind: 'sprintbox',
+        config: {
+          api_token: 'example-sb-token',
+          auth_scheme: 'Token',
+        },
+      }),
+    );
+    expect(await screen.findByTestId('provider-test-result')).toHaveTextContent('2 servers');
+
     await user.click(screen.getByRole('button', { name: 'Create Provider' }));
 
     await waitFor(() =>
@@ -86,6 +104,55 @@ describe('ProvidersPage (S13)', () => {
           api_token: 'example-sb-token',
           auth_scheme: 'Token',
         },
+      }),
+    );
+  });
+
+  it('tests saved provider connection from ProvidersTable row and opens EditProviderDrawer via Edit action', async () => {
+    const user = userEvent.setup();
+    const testByIdSpy = vi
+      .spyOn(providersApi, 'testById')
+      .mockResolvedValueOnce({
+        ok: true,
+        latency_ms: 35,
+        detail: 'Hetzner Cloud API reachable',
+        account_hint: '3 servers',
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        latency_ms: 60,
+        detail: 'Cloudflare token invalid',
+      });
+    const patchSpy = vi.spyOn(providersApi, 'patch').mockResolvedValue({
+      ...SAMPLE_PROVIDERS[1]!,
+      name: 'cf-dns-updated',
+    });
+
+    renderWithProviders(<ProvidersPage />, { initialEntries: ['/providers'] });
+    const table = await screen.findByRole('table');
+
+    const rows = within(table).getAllByRole('row');
+    await user.click(within(rows[1]!).getByRole('button', { name: 'Test Connection' }));
+    await waitFor(() => expect(testByIdSpy).toHaveBeenCalledWith(1));
+    expect(await within(rows[1]!).findByText('Connected')).toBeInTheDocument();
+    expect(within(rows[1]!).getByText('35 ms · 3 servers')).toBeInTheDocument();
+
+    await user.click(within(rows[2]!).getByRole('button', { name: 'Test Connection' }));
+    await waitFor(() => expect(testByIdSpy).toHaveBeenCalledWith(2));
+    expect(await within(rows[2]!).findByText('Failed')).toBeInTheDocument();
+    expect(within(rows[2]!).getByText('Cloudflare token invalid')).toBeInTheDocument();
+
+    // Edit row 2 opens EditProviderDrawer
+    await user.click(within(rows[2]!).getByRole('button', { name: 'Edit' }));
+    const editDialog = await screen.findByRole('dialog');
+    const nameInput = within(editDialog).getByLabelText(/Provider Instance Name/i);
+    await user.clear(nameInput);
+    await user.type(nameInput, 'cf-dns-updated');
+    await user.click(within(editDialog).getByRole('button', { name: 'Save Changes' }));
+
+    await waitFor(() =>
+      expect(patchSpy).toHaveBeenCalledWith(2, {
+        name: 'cf-dns-updated',
       }),
     );
   });

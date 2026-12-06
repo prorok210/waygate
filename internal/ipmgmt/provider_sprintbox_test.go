@@ -175,3 +175,65 @@ func TestSprintboxProvider_ConfigValidation(t *testing.T) {
 		require.Error(t, err, "expected invalid sprintbox config %v to be rejected", cfg)
 	}
 }
+
+func TestSprintboxProvider_TestConnection(t *testing.T) {
+	t.Parallel()
+
+	const testToken = "test-sb-conn-secret"
+	var failUnauthorized bool
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "Bearer "+testToken, r.Header.Get("Authorization"))
+		if failUnauthorized {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":{"code":"unauthorized","message":"rejected ` + testToken + `"}}`))
+			return
+		}
+		switch r.URL.Path {
+		case "/custom/vds-42/ips":
+			_, _ = w.Write([]byte(`{"ips":[{"id":"ip-1","ip":"192.0.2.10"}]}`))
+		case "/vds":
+			_, _ = w.Write([]byte(`{"vds":[{"id":"vds-42"},{"id":"vds-43"}]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	// 1. With server_id -> queries ListIPs endpoint.
+	srvProv, err := NewProvider(ProviderKindSprintbox, map[string]string{
+		"api_token":         testToken,
+		"server_id":         "vds-42",
+		"endpoint_list_ips": "/custom/{server_id}/ips",
+	}, WithBaseURL(srv.URL))
+	require.NoError(t, err)
+	srvTester, ok := srvProv.(ConnectionTester)
+	require.True(t, ok)
+
+	resSrv, err := srvTester.TestConnection(context.Background())
+	require.NoError(t, err)
+	assert.True(t, resSrv.OK)
+	assert.Equal(t, "server vds-42 (1 IPs)", resSrv.AccountHint)
+
+	// 2. Without server_id -> queries GET /vds at account level.
+	acctProv, err := NewProvider(ProviderKindSprintbox, map[string]string{
+		"api_token": testToken,
+	}, WithBaseURL(srv.URL))
+	require.NoError(t, err)
+	acctTester, ok := acctProv.(ConnectionTester)
+	require.True(t, ok)
+
+	resAcct, err := acctTester.TestConnection(context.Background())
+	require.NoError(t, err)
+	assert.True(t, resAcct.OK)
+	assert.Equal(t, "2 servers", resAcct.AccountHint)
+
+	// 3. Unauthorized scrubs secret token.
+	failUnauthorized = true
+	failRes, err := acctTester.TestConnection(context.Background())
+	require.Error(t, err)
+	assert.False(t, failRes.OK)
+	assert.NotContains(t, err.Error(), testToken)
+	assert.NotContains(t, failRes.Detail, testToken)
+	assert.Contains(t, failRes.Detail, "[REDACTED]")
+}

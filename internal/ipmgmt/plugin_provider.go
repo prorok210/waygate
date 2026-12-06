@@ -18,7 +18,10 @@ const (
 	maxPluginErrorSnippet   = 512
 )
 
-var errOutputLimitExceeded = errors.New("plugin output exceeds size limit")
+var (
+	errOutputLimitExceeded     = errors.New("plugin output exceeds size limit")
+	errPluginUnsupportedAction = errors.New("plugin action unsupported")
+)
 
 type pluginRequest struct {
 	ProtocolVersion int               `json:"protocol_version"`
@@ -170,6 +173,9 @@ func decodePluginResult(
 		if msg == "" {
 			msg = "plugin returned ok=false"
 		}
+		if strings.Contains(strings.ToLower(msg), "unsupported action") {
+			return fmt.Errorf("plugin %s failed: %w: %s", action, errPluginUnsupportedAction, msg)
+		}
 		return fmt.Errorf("plugin %s failed: %s", action, msg)
 	}
 	if runErr != nil {
@@ -216,7 +222,9 @@ var (
 	_ PrimaryIPRotator = (*PluginVMProvider)(nil)
 	_ ServerRebooter   = (*PluginVMProvider)(nil)
 	_ ServerDiscoverer = (*PluginVMProvider)(nil)
+	_ ConnectionTester = (*PluginVMProvider)(nil)
 	_ DNSProvider      = (*PluginDNSProvider)(nil)
+	_ ConnectionTester = (*PluginDNSProvider)(nil)
 )
 
 func newPluginProvider(ctx context.Context, entry registeredPlugin, cfg map[string]string, opts ...ProviderOption) (Provider, error) {
@@ -278,6 +286,64 @@ func (p *pluginProviderBase) ValidateConfigContext(ctx context.Context, cfg map[
 		return fmt.Errorf("%w: %w", ErrInvalidConfig, err)
 	}
 	return nil
+}
+
+type pluginTestResultPayload struct {
+	OK          *bool  `json:"ok,omitempty"`
+	Detail      string `json:"detail,omitempty"`
+	AccountHint string `json:"account_hint,omitempty"`
+}
+
+// TestConnection invokes the plugin's optional "test" action and falls back to
+// "validate" for legacy protocol v1 plugins that reply "unsupported action".
+func (p *pluginProviderBase) TestConnection(ctx context.Context) (ConnectionTestResult, error) {
+	secrets := p.collectSecrets(nil)
+	start := time.Now()
+	var res pluginTestResultPayload
+	err := p.runner.runAction(ctx, "test", p.config, nil, &res, secrets)
+	if err != nil {
+		if errors.Is(err, errPluginUnsupportedAction) {
+			return p.testConnectionValidateFallback(ctx, start, secrets)
+		}
+		latencyMs := max(time.Since(start).Milliseconds(), 0)
+		return failedConnectionResult(latencyMs, err, secrets...)
+	}
+	latencyMs := max(time.Since(start).Milliseconds(), 0)
+	detail := sanitizeTestMessage(res.Detail, 256, secrets...)
+	hint := sanitizeTestMessage(res.AccountHint, 128, secrets...)
+	if res.OK != nil && !*res.OK {
+		if detail == "" {
+			detail = fmt.Sprintf("plugin %q connection test failed", p.Kind())
+		}
+		return ConnectionTestResult{
+			OK:          false,
+			LatencyMs:   latencyMs,
+			Detail:      detail,
+			AccountHint: hint,
+		}, fmt.Errorf("plugin %q test failed: %s", p.Kind(), detail)
+	}
+	if detail == "" {
+		detail = fmt.Sprintf("Plugin %q connection verified", p.Kind())
+	}
+	return ConnectionTestResult{
+		OK:          true,
+		LatencyMs:   latencyMs,
+		Detail:      detail,
+		AccountHint: hint,
+	}, nil
+}
+
+func (p *pluginProviderBase) testConnectionValidateFallback(ctx context.Context, start time.Time, secrets []string) (ConnectionTestResult, error) {
+	err := p.runner.runAction(ctx, "validate", p.config, nil, nil, secrets)
+	latencyMs := max(time.Since(start).Milliseconds(), 0)
+	if err != nil {
+		return failedConnectionResult(latencyMs, err, secrets...)
+	}
+	return ConnectionTestResult{
+		OK:        true,
+		LatencyMs: latencyMs,
+		Detail:    "Plugin config validated (test action not supported)",
+	}, nil
 }
 
 func (p *pluginProviderBase) collectSecrets(cfg map[string]string) []string {

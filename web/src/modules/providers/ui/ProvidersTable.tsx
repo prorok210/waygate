@@ -8,19 +8,22 @@ import {
   NavProviders,
   PillLabel,
   Plus,
-  Rollback,
+  Probe,
   StatusBadge,
   TextInput,
   TwoLineEntityCell,
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
+import type { ProviderConnectionTestState } from '../model/providerHelpers';
 
 export interface ProvidersTableProps {
   providers: ProviderDTO[];
   allProviders: ProviderDTO[];
   descriptorByKind: ReadonlyMap<string, ProviderDescriptorDTO>;
   boundNodesByProvider: ReadonlyMap<number, NodeDTO[]>;
+  testingIds?: ReadonlySet<number>;
+  testStatesById?: Readonly<Record<number, ProviderConnectionTestState>>;
   categoryFilter: 'all' | ProviderCategory;
   onCategoryFilterChange: (next: 'all' | ProviderCategory) => void;
   search: string;
@@ -29,7 +32,8 @@ export interface ProvidersTableProps {
   error: string | null;
   onRetry: () => void;
   onAdd: () => void;
-  onRotate: (provider: ProviderDTO) => void;
+  onTestConnection: (provider: ProviderDTO) => void;
+  onEdit: (provider: ProviderDTO) => void;
   onDelete: (provider: ProviderDTO) => void;
 }
 
@@ -72,11 +76,43 @@ function ProviderConfigPills({
   );
 }
 
+function ProviderConnectionCell({ state }: { state: ProviderConnectionTestState | undefined }) {
+  const { t } = useI18n();
+  if (!state) {
+    return <StatusBadge tone="muted" label={t('providers.connectionNotTested')} size="sm" />;
+  }
+
+  if (state.ok) {
+    const meta = [t('providers.connectionLatencyMs', { ms: state.latencyMs }), state.accountHint]
+      .filter(Boolean)
+      .join(' · ');
+    return (
+      <div className="flex flex-col items-start gap-1">
+        <StatusBadge variant="up" label={t('providers.connectionConnected')} size="sm" />
+        <span translate="no" title={meta} className="type-mono-sm max-w-[220px] truncate text-fg-secondary">
+          {meta}
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <StatusBadge variant="failed" label={t('providers.connectionFailed')} size="sm" />
+      <span translate="no" title={state.detail} className="type-mono-sm max-w-[220px] truncate text-crit">
+        {state.detail}
+      </span>
+    </div>
+  );
+}
+
 export function ProvidersTable({
   providers,
   allProviders,
   descriptorByKind,
   boundNodesByProvider,
+  testingIds,
+  testStatesById,
   categoryFilter,
   onCategoryFilterChange,
   search,
@@ -85,7 +121,8 @@ export function ProvidersTable({
   error,
   onRetry,
   onAdd,
-  onRotate,
+  onTestConnection,
+  onEdit,
   onDelete,
 }: ProvidersTableProps) {
   const { t } = useI18n();
@@ -141,6 +178,11 @@ export function ProvidersTable({
       ),
     },
     {
+      key: 'connection',
+      header: t('providers.colConnection'),
+      renderCell: (prov) => <ProviderConnectionCell state={testStatesById?.[prov.id]} />,
+    },
+    {
       key: 'bound_nodes',
       header: t('providers.colBoundNodes'),
       renderCell: (prov) => {
@@ -179,10 +221,14 @@ export function ProvidersTable({
             variant="secondary"
             size="sm"
             className="whitespace-nowrap"
-            leftIcon={<Rollback size={12} />}
-            onClick={() => onRotate(prov)}
+            leftIcon={<Probe size={12} />}
+            loading={Boolean(testingIds?.has(prov.id))}
+            onClick={() => onTestConnection(prov)}
           >
-            {t('providers.rotateCredentials')}
+            {t('providers.testConnection')}
+          </Button>
+          <Button variant="ghost" size="sm" className="whitespace-nowrap" onClick={() => onEdit(prov)}>
+            {t('providers.edit')}
           </Button>
           <Button
             variant="danger-outline"
@@ -200,6 +246,7 @@ export function ProvidersTable({
   const renderMobileCard = (prov: ProviderDTO) => {
     const desc = descriptorByKind.get(prov.kind);
     const bound = boundNodesByProvider.get(prov.id) ?? [];
+    const testState = testStatesById?.[prov.id];
     return (
       <div className="flex flex-col gap-2.5" data-testid={`provider-mobile-card-${prov.id}`}>
         <div className="flex items-start justify-between gap-2">
@@ -217,9 +264,31 @@ export function ProvidersTable({
               <span className="type-mono-sm text-fg-secondary">
                 · {t('providers.boundNodesCount', { count: bound.length })}
               </span>
+              {testState ? (
+                <StatusBadge
+                  variant={testState.ok ? 'up' : 'failed'}
+                  label={testState.ok ? t('providers.connectionConnected') : t('providers.connectionFailed')}
+                  size="sm"
+                />
+              ) : (
+                <StatusBadge tone="muted" label={t('providers.connectionNotTested')} size="sm" />
+              )}
             </div>
           </div>
         </div>
+
+        {testState ? (
+          <p
+            translate="no"
+            className={cn('type-mono-sm truncate', testState.ok ? 'text-fg-secondary' : 'text-crit')}
+          >
+            {testState.ok
+              ? [t('providers.connectionLatencyMs', { ms: testState.latencyMs }), testState.accountHint]
+                  .filter(Boolean)
+                  .join(' · ')
+              : testState.detail}
+          </p>
+        ) : null}
 
         {prov.configured_keys.length > 0 || Object.keys(prov.public_config ?? {}).length > 0 ? (
           <ProviderConfigPills provider={prov} emptyLabel={t('common.none')} />
@@ -230,10 +299,14 @@ export function ProvidersTable({
             variant="secondary"
             size="sm"
             className="min-h-11 flex-1"
-            leftIcon={<Rollback size={13} />}
-            onClick={() => onRotate(prov)}
+            leftIcon={<Probe size={13} />}
+            loading={Boolean(testingIds?.has(prov.id))}
+            onClick={() => onTestConnection(prov)}
           >
-            {t('providers.rotateCredentials')}
+            {t('providers.testConnection')}
+          </Button>
+          <Button variant="ghost" size="sm" className="min-h-11" onClick={() => onEdit(prov)}>
+            {t('providers.edit')}
           </Button>
           <Button variant="danger-outline" size="sm" className="min-h-11" onClick={() => onDelete(prov)}>
             {t('providers.delete')}

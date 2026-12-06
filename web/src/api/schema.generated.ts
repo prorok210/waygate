@@ -1346,7 +1346,11 @@ export type paths = {
         delete: operations["deleteProvider"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Update a cloud/DNS provider
+         * @description Updates provider `name` and/or `config` (`kind` and `category` remain immutable). When `config` is provided, empty or omitted secret fields preserve existing stored secrets while non-secret fields update to match the submitted map.
+         */
+        patch: operations["updateProvider"];
         trace?: never;
     };
     "/api/v1/providers/{id}/servers": {
@@ -1360,6 +1364,26 @@ export type paths = {
         get: operations["listProviderServers"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/providers/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test connectivity of a saved provider
+         * @description Decrypts the stored provider configuration, executes a live `TestConnection` check, records a secret-free `provider.test` audit event, and returns the connectivity status.
+         */
+        post: operations["testProvider"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1380,6 +1404,26 @@ export type paths = {
         get: operations["listProviderCatalog"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/providers/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test provider API connectivity without saving
+         * @description Validates candidate provider configuration (optionally merging stored secrets from `provider_id`) and executes a live `TestConnection` check with a bounded timeout without persisting changes or leaking secrets.
+         */
+        post: operations["testProviderConfig"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3633,6 +3677,19 @@ export type components = {
             /** @description Optional WireGuard `wg0` overlay IP in RFC 1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), CGNAT (`100.64.0.0/10`), or ULA (`fd00::/8`). */
             wg_ip?: string;
         };
+        PatchProviderRequest: {
+            /**
+             * @description Updated provider configuration key/value pairs. Empty or omitted secret fields preserve existing stored secrets; non-secret fields reflect the submitted map.
+             * @example {
+             *       "zone_id": "zone-example-002"
+             *     }
+             */
+            config?: {
+                [key: string]: string;
+            };
+            /** @example hetzner-main */
+            name?: string;
+        };
         PatchSubscriptionRequest: {
             /** @description Replaces explicit routing chain bindings when provided (`[]` unbinds all chains). */
             chain_ids?: number[];
@@ -3867,6 +3924,19 @@ export type components = {
         };
         /** @enum {string} */
         ProviderSource: "builtin" | "plugin";
+        ProviderTestResponse: {
+            /** @example 3 servers */
+            account_hint?: string;
+            /** @example Hetzner Cloud API reachable */
+            detail: string;
+            /**
+             * Format: int64
+             * @example 42
+             */
+            latency_ms: number;
+            /** @example true */
+            ok: boolean;
+        };
         RealityKeypairDTO: {
             /**
              * @description 43-character raw base64url X25519 private key.
@@ -4211,6 +4281,24 @@ export type components = {
             bot_token_configured: boolean;
             /** @example false */
             enabled: boolean;
+        };
+        TestProviderRequest: {
+            /**
+             * @description Candidate provider configuration key/value pairs tested without saving.
+             * @example {
+             *       "api_token": "example-provider-token"
+             *     }
+             */
+            config?: {
+                [key: string]: string;
+            };
+            kind: components["schemas"]["ProviderKind"];
+            /**
+             * Format: int64
+             * @description Optional existing provider ID; verifies matching kind and fills empty or omitted secret fields from stored credentials.
+             * @example 1
+             */
+            provider_id?: number;
         };
         /** @enum {string} */
         TimeseriesRange: "1h" | "6h" | "24h" | "7d";
@@ -7289,6 +7377,41 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
+    updateProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric cloud/DNS provider ID. */
+                id: components["parameters"]["ProviderId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchProviderRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated provider metadata. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     listProviderServers: {
         parameters: {
             query?: {
@@ -7321,6 +7444,36 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    testProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric cloud/DNS provider ID. */
+                id: components["parameters"]["ProviderId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Connectivity test outcome (`ok: true` or `ok: false` with sanitized detail). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderTestResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     listProviderCatalog: {
         parameters: {
             query?: {
@@ -7344,6 +7497,37 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    testProviderConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TestProviderRequest"];
+            };
+        };
+        responses: {
+            /** @description Connectivity test outcome (`ok: true` or `ok: false` with sanitized detail). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderTestResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     getCoreSettings: {

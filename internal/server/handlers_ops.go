@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -59,6 +60,19 @@ type createProviderRequest struct {
 	Kind   string            `json:"kind"`
 	Config map[string]string `json:"config"`
 }
+
+type patchProviderRequest struct {
+	Name   *string           `json:"name"`
+	Config OptionalStringMap `json:"config"`
+}
+
+type testProviderRequest struct {
+	Kind       string            `json:"kind"`
+	Config     OptionalStringMap `json:"config"`
+	ProviderID *int64            `json:"provider_id"`
+}
+
+const providerConnectionTestTimeout = 10 * time.Second
 
 func (s *Server) routeMetricsSummary(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requireAuth(w, r); !ok {
@@ -675,30 +689,207 @@ func (s *Server) routeProviders(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func validateAndCleanProviderConfig(catalog ProviderCatalog, kind string, raw map[string]string) (map[string]string, []string, error) {
+func cleanProviderConfigMap(raw map[string]string) (map[string]string, error) {
 	if len(raw) > 32 {
-		return nil, nil, errors.New("too many provider config keys")
+		return nil, errors.New("too many provider config keys")
 	}
 	cleanCfg := make(map[string]string, len(raw))
-	configuredKeys := make([]string, 0, len(raw))
 	for k, v := range raw {
 		ck, err := validateSafeName(k, 64, "config key")
 		if err != nil {
-			return nil, nil, err
+			return nil, err
+		}
+		if _, dup := cleanCfg[ck]; dup {
+			return nil, errors.New("duplicate provider config key")
 		}
 		if len(v) > 4096 || strings.ContainsRune(v, '\x00') {
-			return nil, nil, errors.New("invalid provider config value")
+			return nil, errors.New("invalid provider config value")
 		}
 		cleanCfg[ck] = v
-		configuredKeys = append(configuredKeys, ck)
 	}
-	sort.Strings(configuredKeys)
+	return cleanCfg, nil
+}
 
-	// Fail-closed validation of provider kind, keys, URLs, tokens, and IDs via catalog.
-	if _, err := catalog.NewProvider(kind, cleanCfg); err != nil {
-		return nil, nil, errors.New("invalid provider configuration")
+func sortedProviderConfigKeys(cfg map[string]string) []string {
+	keys := make([]string, 0, len(cfg))
+	for k := range cfg {
+		keys = append(keys, k)
 	}
-	return cleanCfg, configuredKeys, nil
+	sort.Strings(keys)
+	return keys
+}
+
+func (s *Server) validateProviderInstance(ctx context.Context, kind string, cleanCfg map[string]string) error {
+	if s.providerResolver != nil {
+		if _, err := s.providerResolver.ResolveProviderConfig(ctx, kind, cleanCfg); err != nil {
+			return errors.New("invalid provider configuration")
+		}
+		return nil
+	}
+	if _, err := s.catalog.NewProvider(kind, cleanCfg); err != nil {
+		return errors.New("invalid provider configuration")
+	}
+	return nil
+}
+
+func (s *Server) validateAndCleanProviderConfig(ctx context.Context, kind string, raw map[string]string) (map[string]string, []string, error) {
+	cleanCfg, err := cleanProviderConfigMap(raw)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Fail-closed validation of provider kind, keys, URLs, tokens, and IDs via catalog/resolver.
+	if err := s.validateProviderInstance(ctx, kind, cleanCfg); err != nil {
+		return nil, nil, err
+	}
+	return cleanCfg, sortedProviderConfigKeys(cleanCfg), nil
+}
+
+func providerSecretFieldKeys(desc ipmgmt.ProviderDescriptor) map[string]bool {
+	secretKeys := make(map[string]bool)
+	for _, f := range desc.Fields {
+		if f.Secret || f.Type == ipmgmt.FieldTypePassword {
+			secretKeys[f.Key] = true
+		}
+	}
+	return secretKeys
+}
+
+func mergeProviderConfig(desc ipmgmt.ProviderDescriptor, existing, incoming map[string]string) map[string]string {
+	secretKeys := providerSecretFieldKeys(desc)
+	merged := make(map[string]string, len(incoming)+len(secretKeys))
+	for k, v := range incoming {
+		if secretKeys[k] {
+			if v != "" {
+				merged[k] = v
+			}
+			continue
+		}
+		if strings.TrimSpace(v) != "" {
+			merged[k] = v
+		}
+	}
+	for k := range secretKeys {
+		if val, ok := incoming[k]; !ok || val == "" {
+			if oldVal := existing[k]; oldVal != "" {
+				merged[k] = oldVal
+			}
+		}
+	}
+	return merged
+}
+
+func (s *Server) decryptStoredProviderConfig(w http.ResponseWriter, p store.Provider) (map[string]string, bool) {
+	cfg := map[string]string{}
+	if p.ConfigEnc == "" {
+		return cfg, true
+	}
+	if s.cipher == nil {
+		writeServiceUnavailable(w, "encryption key is not configured for provider credentials")
+		return nil, false
+	}
+	plain, err := s.cipher.DecryptString(p.ConfigEnc)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to decrypt provider config")
+		return nil, false
+	}
+	buf := []byte(plain)
+	uErr := json.Unmarshal(buf, &cfg)
+	crypto.SecureZero(buf)
+	if uErr != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to decode provider config")
+		return nil, false
+	}
+	return cfg, true
+}
+
+func collectProviderTestSecrets(desc *ipmgmt.ProviderDescriptor, cfg map[string]string) []string {
+	var secretKeys map[string]bool
+	if desc != nil {
+		secretKeys = providerSecretFieldKeys(*desc)
+	}
+	secrets := make([]string, 0, len(cfg))
+	for k, v := range cfg {
+		if v == "" {
+			continue
+		}
+		if (secretKeys != nil && secretKeys[k]) || isSensitiveProviderKeyName(k) {
+			secrets = append(secrets, v)
+		}
+	}
+	return secrets
+}
+
+func isSensitiveProviderKeyName(key string) bool {
+	lowerKey := strings.ToLower(key)
+	for _, frag := range []string{"token", "secret", "password", "key", "auth"} {
+		if strings.Contains(lowerKey, frag) {
+			return true
+		}
+	}
+	return false
+}
+
+func sanitizeProviderTestText(raw string, maxRunes int, secrets ...string) string {
+	out := raw
+	for _, sec := range secrets {
+		if sec == "" {
+			continue
+		}
+		out = strings.ReplaceAll(out, sec, "[REDACTED]")
+		if esc := url.QueryEscape(sec); esc != sec {
+			out = strings.ReplaceAll(out, esc, "[REDACTED]")
+		}
+	}
+	var b strings.Builder
+	b.Grow(len(out))
+	for _, r := range out {
+		if r < 0x20 || r == 0x7f {
+			b.WriteByte(' ')
+			continue
+		}
+		b.WriteRune(r)
+	}
+	clean := strings.TrimSpace(b.String())
+	if maxRunes > 0 {
+		runes := []rune(clean)
+		if len(runes) > maxRunes {
+			clean = string(runes[:maxRunes]) + "..."
+		}
+	}
+	return clean
+}
+
+func executeProviderConnectionTest(ctx context.Context, prov ipmgmt.Provider, secrets []string) (ProviderTestResponse, bool) {
+	tester, ok := prov.(ipmgmt.ConnectionTester)
+	if !ok {
+		return ProviderTestResponse{}, false
+	}
+	res, err := tester.TestConnection(ctx)
+	detail := sanitizeProviderTestText(res.Detail, 256, secrets...)
+	hint := sanitizeProviderTestText(res.AccountHint, 128, secrets...)
+	okFlag := res.OK
+	if err != nil {
+		okFlag = false
+		if detail == "" {
+			detail = sanitizeProviderTestText(err.Error(), 256, secrets...)
+		}
+	}
+	if detail == "" {
+		if okFlag {
+			detail = "connection test succeeded"
+		} else {
+			detail = "connection test failed"
+		}
+	}
+	if !okFlag {
+		hint = ""
+	}
+	return ProviderTestResponse{
+		OK:          okFlag,
+		LatencyMs:   max(res.LatencyMs, 0),
+		Detail:      detail,
+		AccountHint: hint,
+	}, true
 }
 
 func (s *Server) encryptProviderConfig(w http.ResponseWriter, cleanCfg map[string]string) (string, bool) {
@@ -741,7 +932,7 @@ func (s *Server) handleCreateProvider(w http.ResponseWriter, r *http.Request, ac
 		writeError(w, http.StatusBadRequest, "bad_request", "unsupported provider kind")
 		return
 	}
-	cleanCfg, configuredKeys, err := validateAndCleanProviderConfig(s.catalog, kind, req.Config)
+	cleanCfg, configuredKeys, err := s.validateAndCleanProviderConfig(r.Context(), kind, req.Config)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
@@ -785,15 +976,124 @@ func (s *Server) routeProviderByID(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if r.Method != http.MethodDelete {
-		writeMethodNotAllowed(w, http.MethodDelete)
-		return
-	}
 	id, err := parsePositiveID(r.PathValue("id"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid provider id")
 		return
 	}
+	switch r.Method {
+	case http.MethodPatch:
+		s.handlePatchProvider(w, r, ac, id)
+	case http.MethodDelete:
+		s.handleDeleteProvider(w, r, ac, id)
+	default:
+		writeMethodNotAllowed(w, http.MethodPatch, http.MethodDelete)
+	}
+}
+
+func (s *Server) handlePatchProvider(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {
+	var req patchProviderRequest
+	if err := decodeStrictJSON(w, r, &req, false); err != nil {
+		handleDecodeError(w, err)
+		return
+	}
+	if req.Name == nil && !req.Config.Set {
+		writeError(w, http.StatusBadRequest, "bad_request", "at least one field must be provided")
+		return
+	}
+
+	ctx := r.Context()
+	existing, err := s.store.GetProviderByID(ctx, id)
+	if err != nil {
+		writeStoreError(w, err, "provider not found", "")
+		return
+	}
+
+	updated := *existing
+	if req.Name != nil {
+		name, nameErr := validateSafeName(*req.Name, 64, "name")
+		if nameErr != nil {
+			writeError(w, http.StatusBadRequest, "bad_request", nameErr.Error())
+			return
+		}
+		updated.Name = name
+	}
+
+	var updatedDTO *ProviderDTO
+	if req.Config.Set {
+		dto, encCfg, ok := s.preparePatchedProviderConfig(w, r, *existing, req.Config.Value)
+		if !ok {
+			return
+		}
+		updated.ConfigEnc = encCfg
+		updatedDTO = &dto
+	}
+
+	if err := s.store.UpdateProvider(ctx, &updated); err != nil {
+		writeStoreError(w, err, "provider not found", "provider with this name already exists")
+		return
+	}
+	s.invalidateProviderServersCache(updated.ID)
+
+	var respDTO ProviderDTO
+	if updatedDTO != nil {
+		respDTO = *updatedDTO
+		respDTO.ID = updated.ID
+		respDTO.Name = updated.Name
+		respDTO.CreatedAt = updated.CreatedAt
+		respDTO.UpdatedAt = updated.UpdatedAt
+	} else {
+		respDTO = providerToDTO(updated, s.cipher, s.catalog)
+	}
+
+	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "provider.update", "provider", strconv.FormatInt(updated.ID, 10), map[string]any{
+		"name":            updated.Name,
+		"kind":            updated.Kind,
+		"category":        updated.Category,
+		"configured_keys": respDTO.ConfiguredKeys,
+	})
+	writeJSON(w, http.StatusOK, respDTO)
+}
+
+func (s *Server) preparePatchedProviderConfig(
+	w http.ResponseWriter,
+	r *http.Request,
+	existing store.Provider,
+	rawIncoming map[string]string,
+) (ProviderDTO, string, bool) {
+	desc, ok := s.catalog.GetDescriptor(existing.Kind)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "bad_request", "unsupported provider kind")
+		return ProviderDTO{}, "", false
+	}
+	incoming, err := cleanProviderConfigMap(rawIncoming)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return ProviderDTO{}, "", false
+	}
+	currentCfg, ok := s.decryptStoredProviderConfig(w, existing)
+	if !ok {
+		return ProviderDTO{}, "", false
+	}
+	merged := mergeProviderConfig(desc, currentCfg, incoming)
+	if err := s.validateProviderInstance(r.Context(), existing.Kind, merged); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return ProviderDTO{}, "", false
+	}
+	configEnc, ok := s.encryptProviderConfig(w, merged)
+	if !ok {
+		return ProviderDTO{}, "", false
+	}
+	dto := ProviderDTO{
+		Kind:           existing.Kind,
+		Category:       existing.Category,
+		ConfiguredKeys: sortedProviderConfigKeys(merged),
+		PublicConfig:   extractProviderPublicConfig(merged, s.catalog, existing.Kind),
+	}
+	return dto, configEnc, true
+}
+
+func (s *Server) handleDeleteProvider(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {
 	if err := s.store.DeleteProvider(r.Context(), id); err != nil {
 		writeStoreError(w, err, "provider not found", "")
 		return
@@ -801,6 +1101,173 @@ func (s *Server) routeProviderByID(w http.ResponseWriter, r *http.Request) {
 	s.invalidateProviderServersCache(id)
 	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "provider.delete", "provider", strconv.FormatInt(id, 10), nil)
 	writeJSON(w, http.StatusOK, OKResponse{OK: true})
+}
+
+func (s *Server) routeProvidersTest(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requirePostAuth(w, r); !ok {
+		return
+	}
+	var req testProviderRequest
+	if err := decodeStrictJSON(w, r, &req, false); err != nil {
+		handleDecodeError(w, err)
+		return
+	}
+
+	kind := strings.ToLower(strings.TrimSpace(req.Kind))
+	desc, ok := s.catalog.GetDescriptor(kind)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "bad_request", "unsupported provider kind")
+		return
+	}
+
+	candidateCfg, ok := s.resolveCandidateProviderTestConfig(r.Context(), w, desc, kind, req)
+	if !ok {
+		return
+	}
+
+	secrets := collectProviderTestSecrets(&desc, candidateCfg)
+	testCtx, cancel := context.WithTimeout(r.Context(), providerConnectionTestTimeout)
+	defer cancel()
+
+	prov, err := s.providerResolver.ResolveProviderConfig(testCtx, kind, candidateCfg)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid provider configuration")
+		return
+	}
+	resp, supported := executeProviderConnectionTest(testCtx, prov, secrets)
+	if !supported {
+		writeError(w, http.StatusBadRequest, "bad_request", "provider does not support connection testing")
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) resolveCandidateProviderTestConfig(
+	ctx context.Context,
+	w http.ResponseWriter,
+	desc ipmgmt.ProviderDescriptor,
+	kind string,
+	req testProviderRequest,
+) (map[string]string, bool) {
+	var incoming map[string]string
+	if req.Config.Set {
+		var err error
+		incoming, err = cleanProviderConfigMap(req.Config.Value)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+			return nil, false
+		}
+	} else {
+		incoming = map[string]string{}
+	}
+
+	if req.ProviderID == nil {
+		return incoming, true
+	}
+	if *req.ProviderID <= 0 {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid provider_id")
+		return nil, false
+	}
+	existing, err := s.store.GetProviderByID(ctx, *req.ProviderID)
+	if err != nil {
+		writeStoreError(w, err, "provider not found", "")
+		return nil, false
+	}
+	if !strings.EqualFold(existing.Kind, kind) {
+		writeError(w, http.StatusBadRequest, "bad_request", "provider_id kind mismatch")
+		return nil, false
+	}
+	storedCfg, ok := s.decryptStoredProviderConfig(w, *existing)
+	if !ok {
+		return nil, false
+	}
+	if !req.Config.Set {
+		return storedCfg, true
+	}
+	return mergeProviderConfig(desc, storedCfg, incoming), true
+}
+
+func (s *Server) routeProviderTestByID(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requirePostAuth(w, r)
+	if !ok {
+		return
+	}
+	id, err := parsePositiveID(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid provider id")
+		return
+	}
+	var empty struct{}
+	if err := decodeStrictJSON(w, r, &empty, true); err != nil {
+		handleDecodeError(w, err)
+		return
+	}
+
+	ctx := r.Context()
+	p, err := s.store.GetProviderByID(ctx, id)
+	if err != nil {
+		writeStoreError(w, err, "provider not found", "")
+		return
+	}
+	if strings.EqualFold(p.Kind, ipmgmt.ProviderKindManual) {
+		writeError(w, http.StatusBadRequest, "bad_request", "provider does not support connection testing")
+		return
+	}
+
+	storedCfg, ok := s.decryptStoredProviderConfig(w, *p)
+	if !ok {
+		return
+	}
+	var descPtr *ipmgmt.ProviderDescriptor
+	if desc, found := s.catalog.GetDescriptor(p.Kind); found {
+		descPtr = &desc
+	}
+	secrets := collectProviderTestSecrets(descPtr, storedCfg)
+
+	testCtx, cancel := context.WithTimeout(ctx, providerConnectionTestTimeout)
+	defer cancel()
+
+	var resp ProviderTestResponse
+	prov, resErr := s.providerResolver.ResolveProvider(testCtx, *p)
+	if resErr != nil {
+		resp = ProviderTestResponse{
+			OK:     false,
+			Detail: sanitizeProviderTestText(resErr.Error(), 256, secrets...),
+		}
+		if resp.Detail == "" {
+			resp.Detail = "provider connection test failed"
+		}
+	} else {
+		var supported bool
+		resp, supported = executeProviderConnectionTest(testCtx, prov, secrets)
+		if !supported {
+			writeError(w, http.StatusBadRequest, "bad_request", "provider does not support connection testing")
+			return
+		}
+	}
+
+	s.recordProviderTestAudit(ctx, ac.Admin.Username, *p, resp)
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) recordProviderTestAudit(ctx context.Context, actor string, p store.Provider, resp ProviderTestResponse) {
+	auditCtx, cancel := detachedTimeoutContext(ctx, postCommitAuditTimeout)
+	defer cancel()
+
+	meta := map[string]any{
+		"name":       p.Name,
+		"kind":       p.Kind,
+		"category":   p.Category,
+		"ok":         resp.OK,
+		"latency_ms": resp.LatencyMs,
+	}
+	if resp.AccountHint != "" {
+		meta["account_hint"] = resp.AccountHint
+	}
+	if !resp.OK && resp.Detail != "" {
+		meta["detail"] = resp.Detail
+	}
+	_ = s.auth.Audit().Record(auditCtx, actor, "provider.test", "provider", strconv.FormatInt(p.ID, 10), meta)
 }
 
 const (

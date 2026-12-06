@@ -59,7 +59,7 @@ Every invocation sends a single JSON object on `stdin` and expects a single JSON
 ```json
 {
   "protocol_version": 1,
-  "action": "manifest | validate | allocate_ip | assign_ip | release_ip | reboot_server | rotate_ip | list_servers | get_server | update_records",
+  "action": "manifest | validate | test | allocate_ip | assign_ip | release_ip | reboot_server | rotate_ip | list_servers | get_server | update_records",
   "config": {
     "api_token": "example-token"
   },
@@ -310,7 +310,21 @@ Response `result` (RFC 5737 / RFC 3849 example IPs only):
 }
 ```
 
-#### 9. `list_servers` (optional, `category: "vm"` with `can_discover_servers: true`)
+#### 9. `test` (optional connectivity & credential check)
+
+Verifies live API reachability and credential validity without mutating cloud or DNS state. If a legacy protocol v1 plugin replies with `"ok": false` and `"error": "unsupported action ..."`, `waygated` automatically falls back to invoking `"validate"`.
+
+Request includes `config`; `payload` is empty. Response `result`:
+
+```json
+{
+  "ok": true,
+  "detail": "Example VM plugin connection verified",
+  "account_hint": "eu-central"
+}
+```
+
+#### 10. `list_servers` (optional, `category: "vm"` with `can_discover_servers: true`)
 
 Returns the list of cloud VMs available under the configured provider credentials. When `can_discover_servers` is `false`, Waygate fails closed (`ErrUnsupported`) without spawning the plugin executable.
 
@@ -339,7 +353,7 @@ Response `result` (RFC 5737 / RFC 3849 example IPs only):
 
 All non-empty `public_ipv4` / `public_ipv6` values are normalized (IPv6 `/64` CIDRs convert to `::1`) and fail-closed validated as public Internet addresses (private, loopback, and link-local ranges are rejected).
 
-#### 10. `get_server` (optional, `category: "vm"` with `can_discover_servers: true`)
+#### 11. `get_server` (optional, `category: "vm"` with `can_discover_servers: true`)
 
 Fetches live VM metadata and current public IPs for a single `server_id`.
 
@@ -371,7 +385,6 @@ Response `result`:
 ```
 
 Return `"ok": false` with a `"not_found"` / `"not found"` error message (or `"result": {"server": null}`) if the server no longer exists.
-
 ---
 
 ## Reference Implementation

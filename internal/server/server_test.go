@@ -5375,3 +5375,325 @@ func TestGeneralSettingsSubMirrorURLsAndTrustedProxies(t *testing.T) {
 		assert.Contains(t, auditLogs[0].MetaJSON, `"client_ip":"198.51.100.88"`)
 	})
 }
+
+type testHTTPProviderResolver struct {
+	cipher  auth.Cipher
+	catalog *ipmgmt.Registry
+	baseURL string
+	client  *http.Client
+}
+
+func (r testHTTPProviderResolver) ResolveProvider(ctx context.Context, p store.Provider) (ipmgmt.Provider, error) {
+	cfgMap := map[string]string{}
+	if p.ConfigEnc != "" {
+		if r.cipher == nil {
+			return nil, errors.New("cipher not configured")
+		}
+		plain, err := r.cipher.DecryptString(p.ConfigEnc)
+		if err != nil {
+			return nil, err
+		}
+		buf := []byte(plain)
+		uErr := json.Unmarshal(buf, &cfgMap)
+		crypto.SecureZero(buf)
+		if uErr != nil {
+			return nil, uErr
+		}
+	}
+	return r.ResolveProviderConfig(ctx, p.Kind, cfgMap)
+}
+
+func (r testHTTPProviderResolver) ResolveProviderConfig(ctx context.Context, kind string, cfgMap map[string]string) (ipmgmt.Provider, error) {
+	desc, ok := r.catalog.GetDescriptor(kind)
+	var opts []ipmgmt.ProviderOption
+	if !ok || desc.Source != ipmgmt.SourcePlugin {
+		opts = append(opts, ipmgmt.WithBaseURL(r.baseURL), ipmgmt.WithHTTPClient(r.client))
+	}
+	return r.catalog.NewProviderContext(ctx, kind, cfgMap, opts...)
+}
+
+func TestProviderPatchAndConnectionTest(t *testing.T) {
+	t.Run("patch_validation_and_error_cases", testProviderPatchValidationAndErrors)
+	t.Run("patch_secret_preservation_and_audit", testProviderPatchSecretPreservationAndAudit)
+	t.Run("test_endpoint_all_providers_and_scrubbing", testProviderTestEndpointsAndScrubbing)
+}
+
+func testProviderPatchValidationAndErrors(t *testing.T) {
+	env := newTestEnv(t)
+	sess := env.fastLogin(t)
+
+	// Seed a Cloudflare provider, a second provider for conflict tests, and a legacy manual provider.
+	cfRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+		"name":   "patch-cf-primary",
+		"kind":   "cloudflare",
+		"config": map[string]string{"api_token": "example-cf-tok-01", "zone_id": "zone-01"},
+	}, sess)
+	require.Equal(t, http.StatusCreated, cfRec.Code)
+	var cfDTO ProviderDTO
+	require.NoError(t, json.Unmarshal(cfRec.Body.Bytes(), &cfDTO))
+	cfPath := "/api/v1/providers/" + strconv.FormatInt(cfDTO.ID, 10)
+
+	otherRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+		"name":   "patch-hetzner-other",
+		"kind":   "hetzner",
+		"config": map[string]string{"api_token": "example-hz-tok-01", "server_id": "42"},
+	}, sess)
+	require.Equal(t, http.StatusCreated, otherRec.Code)
+
+	manualRec := &store.Provider{Name: "legacy-manual", Kind: "manual", Category: "vm"}
+	require.NoError(t, env.st.CreateProvider(context.Background(), manualRec))
+
+	// Auth & CSRF & method checks.
+	require.Equal(t, http.StatusUnauthorized, env.doReq(http.MethodPatch, cfPath, map[string]any{"name": "unauth"}, nil).Code)
+	unauthSess := &clientSession{cookies: sess.cookies}
+	require.Equal(t, http.StatusForbidden, env.doReq(http.MethodPatch, cfPath, map[string]any{"name": "no-csrf"}, unauthSess).Code)
+	require.Equal(t, http.StatusMethodNotAllowed, env.doReq(http.MethodGet, cfPath, nil, sess).Code)
+
+	badPayloads := []any{
+		map[string]any{},
+		map[string]any{"name": "bad", "kind": "hetzner"},
+		map[string]any{"name": "bad", "category": "vm"},
+		map[string]any{"name": "../bad"},
+		map[string]any{"name": "patch-hetzner-other", "extra": true},
+		`{"config":null}`,
+		`{"config":{"zone_id":null}}`,
+		`{"config":{"zone_id":"a"," zone_id":"b"}}`,
+		map[string]any{"config": map[string]string{"base_url": "http://127.0.0.1:8080"}},
+	}
+	for i, body := range badPayloads {
+		rec := env.doReq(http.MethodPatch, cfPath, body, sess)
+		require.Equalf(t, http.StatusBadRequest, rec.Code, "bad payload %d: %s", i, rec.Body.String())
+	}
+
+	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPatch, "/api/v1/providers/not-an-id", map[string]any{"name": "x"}, sess).Code)
+	require.Equal(t, http.StatusNotFound, env.doReq(http.MethodPatch, "/api/v1/providers/999999", map[string]any{"name": "x"}, sess).Code)
+	require.Equal(t, http.StatusConflict, env.doReq(http.MethodPatch, cfPath, map[string]any{"name": "patch-hetzner-other"}, sess).Code)
+	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPatch, "/api/v1/providers/"+strconv.FormatInt(manualRec.ID, 10), map[string]any{
+		"config": map[string]string{"note": "x"},
+	}, sess).Code)
+
+	origCipher := env.srv.cipher
+	env.srv.cipher = nil
+	noCipherRec := env.doReq(http.MethodPatch, cfPath, map[string]any{
+		"config": map[string]string{"zone_id": "zone-new"},
+	}, sess)
+	env.srv.cipher = origCipher
+	require.Equal(t, http.StatusServiceUnavailable, noCipherRec.Code)
+}
+
+func testProviderPatchSecretPreservationAndAudit(t *testing.T) {
+	var seenAuthHeader string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenAuthHeader = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"success":true,"errors":[],"result":{"id":"zone-01","name":"example.com","status":"active"}}`)
+	}))
+	defer ts.Close()
+
+	reg := ipmgmt.NewRegistry()
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.ProviderCatalog = reg
+		cfg.ProviderResolver = testHTTPProviderResolver{
+			cipher:  cfg.Cipher,
+			catalog: reg,
+			baseURL: ts.URL,
+			client:  ts.Client(),
+		}
+	})
+	sess := env.fastLogin(t)
+
+	secretOne := "cf-secret-alpha-001"
+	secretTwo := "cf-secret-beta-002"
+	createRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+		"name":   "cf-editable",
+		"kind":   "cloudflare",
+		"config": map[string]string{"api_token": secretOne, "zone_id": "zone-init-01"},
+	}, sess)
+	require.Equal(t, http.StatusCreated, createRec.Code)
+	var created ProviderDTO
+	require.NoError(t, json.Unmarshal(createRec.Body.Bytes(), &created))
+	provPath := "/api/v1/providers/" + strconv.FormatInt(created.ID, 10)
+
+	// 1. Rename-only preserves both encrypted secret and public_config.
+	renameRec := env.doReq(http.MethodPatch, provPath, map[string]any{"name": "cf-renamed"}, sess)
+	require.Equal(t, http.StatusOK, renameRec.Code)
+	var renamed ProviderDTO
+	require.NoError(t, json.Unmarshal(renameRec.Body.Bytes(), &renamed))
+	assert.Equal(t, "cf-renamed", renamed.Name)
+	assert.Equal(t, map[string]string{"zone_id": "zone-init-01"}, renamed.PublicConfig)
+	assert.ElementsMatch(t, []string{"api_token", "zone_id"}, renamed.ConfiguredKeys)
+	assertNoSecretLeak(t, "PATCH rename", renameRec.Body.String(), secretOne)
+
+	// 2. Non-secret update without secret preserves stored secret.
+	nonSecRec := env.doReq(http.MethodPatch, provPath, map[string]any{
+		"config": map[string]string{"zone_id": "zone-updated-02", "api_token": ""},
+	}, sess)
+	require.Equal(t, http.StatusOK, nonSecRec.Code)
+	var nonSecDTO ProviderDTO
+	require.NoError(t, json.Unmarshal(nonSecRec.Body.Bytes(), &nonSecDTO))
+	assert.Equal(t, map[string]string{"zone_id": "zone-updated-02"}, nonSecDTO.PublicConfig)
+	assert.ElementsMatch(t, []string{"api_token", "zone_id"}, nonSecDTO.ConfiguredKeys)
+	assertNoSecretLeak(t, "PATCH non-secret", nonSecRec.Body.String(), secretOne)
+
+	testAfterKeep := env.doReq(http.MethodPost, provPath+"/test", nil, sess)
+	require.Equal(t, http.StatusOK, testAfterKeep.Code)
+	assert.Equal(t, "Bearer "+secretOne, seenAuthHeader)
+
+	// 3. Clearing optional non-secret removes zone_id while preserving api_token.
+	clearRec := env.doReq(http.MethodPatch, provPath, map[string]any{
+		"config": map[string]string{"zone_id": ""},
+	}, sess)
+	require.Equal(t, http.StatusOK, clearRec.Code)
+	var clearedDTO ProviderDTO
+	require.NoError(t, json.Unmarshal(clearRec.Body.Bytes(), &clearedDTO))
+	assert.Empty(t, clearedDTO.PublicConfig)
+	assert.Equal(t, []string{"api_token"}, clearedDTO.ConfiguredKeys)
+
+	// 4. Rotating secret replaces api_token.
+	rotRec := env.doReq(http.MethodPatch, provPath, map[string]any{
+		"config": map[string]string{"api_token": secretTwo, "zone_id": "zone-final-03"},
+	}, sess)
+	require.Equal(t, http.StatusOK, rotRec.Code)
+	var rotatedDTO ProviderDTO
+	require.NoError(t, json.Unmarshal(rotRec.Body.Bytes(), &rotatedDTO))
+	assert.Equal(t, map[string]string{"zone_id": "zone-final-03"}, rotatedDTO.PublicConfig)
+	assertNoSecretLeak(t, "PATCH rotate", rotRec.Body.String(), secretOne, secretTwo)
+
+	testAfterRot := env.doReq(http.MethodPost, provPath+"/test", nil, sess)
+	require.Equal(t, http.StatusOK, testAfterRot.Code)
+	assert.Equal(t, "Bearer "+secretTwo, seenAuthHeader)
+
+	// 5. Verify provider.update audit entries contain configured_keys and zero secrets.
+	logs, err := env.st.ListAuditLogs(context.Background(), store.AuditLogFilter{Action: "provider.update", Limit: 10})
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, len(logs), 4)
+	assert.Contains(t, logs[0].MetaJSON, `"configured_keys"`)
+	for _, entry := range logs {
+		assertNoSecretLeak(t, "audit provider.update", entry.MetaJSON, secretOne, secretTwo)
+	}
+}
+
+func newAllProvidersMockServer(t *testing.T) (*httptest.Server, *string) {
+	t.Helper()
+	var echoFailSecret string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/servers":
+			_, _ = io.WriteString(w, `{"servers":[{"id":1,"name":"n1"}],"meta":{"pagination":{"total_entries":3}}}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/user/tokens/verify":
+			if strings.Contains(r.Header.Get("Authorization"), "inactive") {
+				_, _ = io.WriteString(w, `{"success":true,"errors":[],"result":{"id":"tok","status":"disabled"}}`)
+				return
+			}
+			_, _ = io.WriteString(w, `{"success":true,"errors":[],"result":{"id":"tok","status":"active"}}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/zones/zone-ok":
+			_, _ = io.WriteString(w, `{"success":true,"errors":[],"result":{"id":"zone-ok","name":"edge.example.com","status":"active"}}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/zones/zone-fail-leak":
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = io.WriteString(w, `{"success":false,"errors":[{"code":1000,"message":"bad token `+echoFailSecret+`"}]}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/vds":
+			_, _ = io.WriteString(w, `{"data":[{"id":101,"name":"sb-node"}]}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/vds/101/ips":
+			_, _ = io.WriteString(w, `{"ips":["198.51.100.10"]}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(ts.Close)
+	return ts, &echoFailSecret
+}
+
+func testProviderTestEndpointsAndScrubbing(t *testing.T) {
+	ts, echoFailSecretPtr := newAllProvidersMockServer(t)
+	leakedSecret := "ultra-secret-cf-leak-token"
+	*echoFailSecretPtr = leakedSecret
+
+	reg := ipmgmt.NewRegistry()
+	require.NoError(t, reg.LoadPluginsDir(context.Background(), sharedServerPluginsDir(t)))
+
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.ProviderCatalog = reg
+		cfg.ProviderResolver = testHTTPProviderResolver{
+			cipher:  cfg.Cipher,
+			catalog: reg,
+			baseURL: ts.URL,
+			client:  ts.Client(),
+		}
+	})
+	sess := env.fastLogin(t)
+
+	// Candidate tests for Hetzner, Cloudflare, Sprintbox, and plugin.
+	assertCandidateTest := func(body map[string]any, wantOK bool, hintSubstr string, secrets ...string) {
+		rec := env.doReq(http.MethodPost, "/api/v1/providers/test", body, sess)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var resp ProviderTestResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		assert.Equal(t, wantOK, resp.OK, rec.Body.String())
+		if hintSubstr != "" {
+			assert.Contains(t, resp.AccountHint, hintSubstr)
+		} else if !wantOK {
+			assert.Empty(t, resp.AccountHint)
+		}
+		assertNoSecretLeak(t, "POST /providers/test", rec.Body.String(), secrets...)
+	}
+
+	assertCandidateTest(map[string]any{"kind": "hetzner", "config": map[string]string{"api_token": "hz-test-tok"}}, true, "3 servers", "hz-test-tok")
+	assertCandidateTest(map[string]any{"kind": "cloudflare", "config": map[string]string{"api_token": "cf-active-tok"}}, true, "token active", "cf-active-tok")
+	assertCandidateTest(map[string]any{"kind": "cloudflare", "config": map[string]string{"api_token": "cf-inactive-tok"}}, false, "", "cf-inactive-tok")
+	assertCandidateTest(map[string]any{"kind": "cloudflare", "config": map[string]string{"api_token": "cf-zone-tok", "zone_id": "zone-ok"}}, true, "edge.example.com", "cf-zone-tok")
+	assertCandidateTest(map[string]any{"kind": "cloudflare", "config": map[string]string{"api_token": leakedSecret, "zone_id": "zone-fail-leak"}}, false, "", leakedSecret)
+	assertCandidateTest(map[string]any{"kind": "sprintbox", "config": map[string]string{"api_token": "sb-tok"}}, true, "1 server", "sb-tok")
+	assertCandidateTest(map[string]any{
+		"kind":   "sprintbox",
+		"config": map[string]string{"api_token": "sb-tok", "server_id": "101", "endpoint_list_ips": "/vds/{server_id}/ips"},
+	}, true, "server 101 (1 IPs)", "sb-tok")
+	assertCandidateTest(map[string]any{"kind": "example-vm", "config": map[string]string{"api_token": "ex-tok", "region": "eu-central"}}, true, "eu-central", "ex-tok")
+
+	// Saved provider + provider_id merge tests + saved /{id}/test + failure scrubbing & audit.
+	savedCFRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+		"name":   "cf-saved-test",
+		"kind":   "cloudflare",
+		"config": map[string]string{"api_token": leakedSecret, "zone_id": "zone-fail-leak"},
+	}, sess)
+	require.Equal(t, http.StatusCreated, savedCFRec.Code)
+	var savedCF ProviderDTO
+	require.NoError(t, json.Unmarshal(savedCFRec.Body.Bytes(), &savedCF))
+
+	// provider_id merges stored secret when omitted or empty, even switching zone_id to zone-ok.
+	assertCandidateTest(map[string]any{
+		"kind":        "cloudflare",
+		"provider_id": savedCF.ID,
+		"config":      map[string]string{"api_token": "", "zone_id": "zone-ok"},
+	}, true, "edge.example.com", leakedSecret)
+
+	// Validation / lookup error cases on /test and /{id}/test.
+	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/providers/test", map[string]any{"kind": "hetzner", "provider_id": savedCF.ID}, sess).Code)
+	require.Equal(t, http.StatusNotFound, env.doReq(http.MethodPost, "/api/v1/providers/test", map[string]any{"kind": "cloudflare", "provider_id": 999999}, sess).Code)
+	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/providers/test", map[string]any{"kind": "cloudflare", "config": map[string]string{"api_token": "x", "base_url": "http://127.0.0.1:8080"}}, sess).Code)
+	require.Equal(t, http.StatusNotFound, env.doReq(http.MethodPost, "/api/v1/providers/999999/test", nil, sess).Code)
+
+	manualProv := &store.Provider{Name: "manual-untestable", Kind: "manual", Category: "vm"}
+	require.NoError(t, env.st.CreateProvider(context.Background(), manualProv))
+	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/providers/"+strconv.FormatInt(manualProv.ID, 10)+"/test", nil, sess).Code)
+
+	// Failing /{id}/test returns 200 ok:false with secret redacted in both HTTP response and provider.test audit log.
+	savedTestRec := env.doReq(http.MethodPost, "/api/v1/providers/"+strconv.FormatInt(savedCF.ID, 10)+"/test", nil, sess)
+	require.Equal(t, http.StatusOK, savedTestRec.Code)
+	var savedTestResp ProviderTestResponse
+	require.NoError(t, json.Unmarshal(savedTestRec.Body.Bytes(), &savedTestResp))
+	assert.False(t, savedTestResp.OK)
+	assert.Contains(t, savedTestResp.Detail, "[REDACTED]")
+	assertNoSecretLeak(t, "POST /providers/{id}/test", savedTestRec.Body.String(), leakedSecret)
+
+	testAudit, err := env.st.ListAuditLogs(context.Background(), store.AuditLogFilter{Action: "provider.test", Limit: 5})
+	require.NoError(t, err)
+	require.NotEmpty(t, testAudit)
+	assert.Contains(t, testAudit[0].MetaJSON, `[REDACTED]`)
+	assertNoSecretLeak(t, "audit provider.test", testAudit[0].MetaJSON, leakedSecret)
+
+	origCipher := env.srv.cipher
+	env.srv.cipher = nil
+	require.Equal(t, http.StatusServiceUnavailable, env.doReq(http.MethodPost, "/api/v1/providers/"+strconv.FormatInt(savedCF.ID, 10)+"/test", nil, sess).Code)
+	env.srv.cipher = origCipher
+}

@@ -1,16 +1,25 @@
 import type { ProviderFieldDTO } from '@/api/types';
 import { FormField, SecretInput, Select, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { isSecretProviderField } from '../model/providerHelpers';
 
 export interface ProviderFieldInputProps {
   field: ProviderFieldDTO;
   idPrefix: string;
   value: string;
   error?: string;
+  preserveConfiguredSecret?: boolean;
   onChange: (next: string) => void;
 }
 
-export function ProviderFieldInput({ field, idPrefix, value, error, onChange }: ProviderFieldInputProps) {
+export function ProviderFieldInput({
+  field,
+  idPrefix,
+  value,
+  error,
+  preserveConfiguredSecret = false,
+  onChange,
+}: ProviderFieldInputProps) {
   const { t } = useI18n();
   const id = `${idPrefix}-${field.key}`;
 
@@ -35,13 +44,22 @@ export function ProviderFieldInput({ field, idPrefix, value, error, onChange }: 
     );
   }
 
-  if (field.type === 'password' || field.secret) {
+  if (isSecretProviderField(field)) {
+    const keepCurrent = preserveConfiguredSecret;
     return (
-      <FormField id={id} label={field.label} required={field.required} error={error}>
+      <FormField
+        id={id}
+        label={field.label}
+        required={field.required && !keepCurrent}
+        optional={keepCurrent}
+        optionalLabel={keepCurrent ? t('providers.secretConfiguredBadge') : undefined}
+        helperText={keepCurrent ? t('providers.keepSecretHint') : undefined}
+        error={error}
+      >
         <SecretInput
           id={id}
           hasError={Boolean(error)}
-          placeholder={field.placeholder}
+          placeholder={keepCurrent ? '••••••••' : field.placeholder}
           value={value}
           onChange={(e) => onChange(e.target.value)}
         />

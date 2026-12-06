@@ -93,6 +93,22 @@ func TestExampleProviderVMAndDNSFlows(t *testing.T) {
 		require.NoError(t, json.Unmarshal(out.Bytes(), &rotV6Resp))
 		assert.True(t, rotV6Resp.OK)
 		assert.Equal(t, exampleIPv6, rotV6Resp.Result.NewIP)
+
+		out.Reset()
+		code = run(strings.NewReader(`{"protocol_version":1,"action":"test","config":{"api_token":"tok","region":"us-east"}}`), &out, false)
+		require.Equal(t, 0, code)
+		var vmTestResp struct {
+			OK     bool `json:"ok"`
+			Result struct {
+				OK          bool   `json:"ok"`
+				Detail      string `json:"detail"`
+				AccountHint string `json:"account_hint"`
+			} `json:"result"`
+		}
+		require.NoError(t, json.Unmarshal(out.Bytes(), &vmTestResp))
+		assert.True(t, vmTestResp.OK)
+		assert.True(t, vmTestResp.Result.OK)
+		assert.Equal(t, "us-east", vmTestResp.Result.AccountHint)
 	})
 
 	t.Run("dns manifest and update_records", func(t *testing.T) {
@@ -131,6 +147,22 @@ func TestExampleProviderVMAndDNSFlows(t *testing.T) {
 		require.Len(t, dnsResp.Result.Changes, 1)
 		assert.Equal(t, "203.0.113.200", dnsResp.Result.Changes[0].NewContent)
 		assert.Equal(t, prevExampleIPv4, dnsResp.Result.Changes[0].PreviousContent)
+
+		out.Reset()
+		code = run(strings.NewReader(`{"protocol_version":1,"action":"test","config":{"api_token":"tok","zone_id":"zone-1"}}`), &out, true)
+		require.Equal(t, 0, code)
+		var dnsTestResp struct {
+			OK     bool `json:"ok"`
+			Result struct {
+				OK          bool   `json:"ok"`
+				Detail      string `json:"detail"`
+				AccountHint string `json:"account_hint"`
+			} `json:"result"`
+		}
+		require.NoError(t, json.Unmarshal(out.Bytes(), &dnsTestResp))
+		assert.True(t, dnsTestResp.OK)
+		assert.True(t, dnsTestResp.Result.OK)
+		assert.Equal(t, "zone-1", dnsTestResp.Result.AccountHint)
 	})
 
 	t.Run("invalid protocol and config fail closed", func(t *testing.T) {
@@ -140,6 +172,10 @@ func TestExampleProviderVMAndDNSFlows(t *testing.T) {
 
 		out.Reset()
 		code = run(strings.NewReader(`{"protocol_version":1,"action":"validate","config":{"api_token":"invalid-token"}}`), &out, false)
+		assert.Equal(t, 1, code)
+
+		out.Reset()
+		code = run(strings.NewReader(`{"protocol_version":1,"action":"test","config":{"api_token":"invalid-token"}}`), &out, false)
 		assert.Equal(t, 1, code)
 
 		out.Reset()

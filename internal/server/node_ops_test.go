@@ -623,6 +623,10 @@ func (r *fakeDiscoveryResolver) ResolveProvider(_ context.Context, _ store.Provi
 	return r.provider, nil
 }
 
+func (r *fakeDiscoveryResolver) ResolveProviderConfig(_ context.Context, _ string, _ map[string]string) (ipmgmt.Provider, error) {
+	return r.provider, nil
+}
+
 type fakeDiscoverableProvider struct {
 	kind      string
 	caps      ipmgmt.Capabilities

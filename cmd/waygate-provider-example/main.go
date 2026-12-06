@@ -224,6 +224,8 @@ func handleAction(req request, dnsMode bool) response {
 			return response{OK: false, Error: err.Error()}
 		}
 		return response{OK: true, Result: map[string]bool{"valid": true}}
+	case "test":
+		return handleTestConnection(req.Config, dnsMode)
 	case "allocate_ip":
 		return handleAllocateIP(req, dnsMode)
 	case "assign_ip":
@@ -307,6 +309,38 @@ func validateConfig(cfg map[string]string, dnsMode bool) error {
 		return fmt.Errorf("unsupported region %q", region)
 	}
 	return nil
+}
+
+func handleTestConnection(cfg map[string]string, dnsMode bool) response {
+	if err := validateConfig(cfg, dnsMode); err != nil {
+		return response{OK: false, Error: err.Error()}
+	}
+	if dnsMode {
+		hint := strings.TrimSpace(cfg["zone_id"])
+		if hint == "" {
+			hint = "token active"
+		}
+		return response{
+			OK: true,
+			Result: map[string]any{
+				"ok":           true,
+				"detail":       "Example DNS plugin connection verified",
+				"account_hint": hint,
+			},
+		}
+	}
+	hint := strings.TrimSpace(cfg["region"])
+	if hint == "" {
+		hint = "example-vm"
+	}
+	return response{
+		OK: true,
+		Result: map[string]any{
+			"ok":           true,
+			"detail":       "Example VM plugin connection verified",
+			"account_hint": hint,
+		},
+	}
 }
 
 func handleAllocateIP(req request, dnsMode bool) response {

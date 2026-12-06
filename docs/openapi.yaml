@@ -2772,7 +2772,83 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /api/v1/providers/test:
+    post:
+      tags: [Providers]
+      operationId: testProviderConfig
+      summary: Test provider API connectivity without saving
+      description: Validates candidate provider configuration (optionally merging stored secrets from `provider_id`) and executes a live `TestConnection` check with a bounded timeout without persisting changes or leaking secrets.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TestProviderRequest"
+      responses:
+        "200":
+          description: "Connectivity test outcome (`ok: true` or `ok: false` with sanitized detail)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderTestResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
   /api/v1/providers/{id}:
+    patch:
+      tags: [Providers]
+      operationId: updateProvider
+      summary: Update a cloud/DNS provider
+      description: Updates provider `name` and/or `config` (`kind` and `category` remain immutable). When `config` is provided, empty or omitted secret fields preserve existing stored secrets while non-secret fields update to match the submitted map.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/ProviderId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchProviderRequest"
+      responses:
+        "200":
+          description: Updated provider metadata.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
     delete:
       tags: [Providers]
       operationId: deleteProvider
@@ -2832,6 +2908,39 @@ paths:
           $ref: "#/components/responses/InternalError"
         "502":
           $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/providers/{id}/test:
+    post:
+      tags: [Providers]
+      operationId: testProvider
+      summary: Test connectivity of a saved provider
+      description: Decrypts the stored provider configuration, executes a live `TestConnection` check, records a secret-free `provider.test` audit event, and returns the connectivity status.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/ProviderId"
+      responses:
+        "200":
+          description: "Connectivity test outcome (`ok: true` or `ok: false` with sanitized detail)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderTestResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
@@ -7354,6 +7463,66 @@ components:
           example:
             api_token: example-provider-token
             server_id: "12345"
+
+    PatchProviderRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          example: hetzner-main
+        config:
+          type: object
+          maxProperties: 32
+          description: Updated provider configuration key/value pairs. Empty or omitted secret fields preserve existing stored secrets; non-secret fields reflect the submitted map.
+          additionalProperties:
+            type: string
+            maxLength: 4096
+          example:
+            zone_id: zone-example-002
+
+    TestProviderRequest:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind:
+          $ref: "#/components/schemas/ProviderKind"
+        config:
+          type: object
+          maxProperties: 32
+          description: Candidate provider configuration key/value pairs tested without saving.
+          additionalProperties:
+            type: string
+            maxLength: 4096
+          example:
+            api_token: example-provider-token
+        provider_id:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Optional existing provider ID; verifies matching kind and fills empty or omitted secret fields from stored credentials.
+          example: 1
+
+    ProviderTestResponse:
+      type: object
+      required: [ok, latency_ms, detail]
+      properties:
+        ok:
+          type: boolean
+          example: true
+        latency_ms:
+          type: integer
+          format: int64
+          example: 42
+        detail:
+          type: string
+          example: Hetzner Cloud API reachable
+        account_hint:
+          type: string
+          example: 3 servers
 
     IPRotationDTO:
       type: object

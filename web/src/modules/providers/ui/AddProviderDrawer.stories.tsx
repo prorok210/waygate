@@ -1,5 +1,5 @@
 import { expect, fn, screen, within } from 'storybook/test';
-import { handlers } from '@/app/mocks/handlers';
+import { handlers, resetMockState } from '@/app/mocks/handlers';
 import preview from '../../../../.storybook/preview';
 import { AddProviderDrawer } from './AddProviderDrawer';
 
@@ -11,6 +11,7 @@ const meta = preview.meta({
     onOpenChange: fn(),
   },
   beforeEach({ msw }) {
+    resetMockState();
     msw.use(...handlers);
   },
 });
@@ -36,12 +37,18 @@ export const SprintboxExpandedAdvanced = meta.story({
   },
 });
 
-export const CloudflareDns = meta.story({
+export const CloudflareDnsWithConnectionTest = meta.story({
   play: async ({ userEvent }) => {
     const dialog = await screen.findByRole('dialog');
     await within(dialog).findByLabelText(/API Token/i);
     await userEvent.click(within(dialog).getByLabelText(/Category/i));
     await userEvent.click(await screen.findByRole('option', { name: /DNS Providers/i }));
-    await expect(await within(dialog).findByLabelText(/Default Zone ID/i)).toBeVisible();
+    const zoneInput = await within(dialog).findByLabelText(/Default Zone ID/i);
+    await userEvent.type(within(dialog).getByLabelText(/API Token/i), 'example-cf-token');
+    await userEvent.type(zoneInput, 'zone-example-001');
+    await userEvent.click(within(dialog).getByRole('button', { name: /Test Connection/i }));
+    const banner = await within(dialog).findByTestId('provider-test-result');
+    await expect(within(banner).getByText('Connection verified')).toBeVisible();
+    await expect(within(banner).getByText('example.com (zone-example-001)')).toBeVisible();
   },
 });
