@@ -44,21 +44,27 @@ type NodeResolver func(ctx context.Context, agentIdentity string) (int64, error)
 // and returns the signed certificate bundle.
 type EnrollHandler func(ctx context.Context, req EnrollRequest, remoteIP string) (*EnrollResponse, int, string, error)
 
+// SubProxyHandlerFactory returns an isolated HTTP handler bound strictly to the verified
+// nodeID for reverse subscription proxy streams initiated by waygate-agent.
+type SubProxyHandlerFactory func(nodeID int64) http.Handler
+
 // ServerConfig configures the isolated reverse-tunnel and enrollment TLS 1.3 listener.
 type ServerConfig struct {
-	ListenAddr         string
-	CACertPEM          []byte
-	ServerCertPEM      []byte
-	ServerKeyPEM       []byte
-	Registry           *Registry
-	ResolveNode        NodeResolver
-	EnrollHandler      EnrollHandler
-	KeepAliveInterval  time.Duration
-	HandshakeTimeout   time.Duration
-	MaxStreamsPerNode  int
-	EnrollRateLimitMin int
-	Clock              func() time.Time
-	Logger             *slog.Logger
+	ListenAddr                string
+	CACertPEM                 []byte
+	ServerCertPEM             []byte
+	ServerKeyPEM              []byte
+	Registry                  *Registry
+	ResolveNode               NodeResolver
+	EnrollHandler             EnrollHandler
+	SubProxyHandler           SubProxyHandlerFactory
+	KeepAliveInterval         time.Duration
+	HandshakeTimeout          time.Duration
+	MaxStreamsPerNode         int
+	MaxSubProxyStreamsPerNode int
+	EnrollRateLimitMin        int
+	Clock                     func() time.Time
+	Logger                    *slog.Logger
 }
 
 type serverTLSSnapshot struct {
@@ -69,16 +75,18 @@ type serverTLSSnapshot struct {
 // Server serves authenticated reverse-tunnel agent connections (both direct mTLS+yamux
 // and WebSocket wss:// with end-to-end inner mTLS+yamux) plus rate-limited enrollment.
 type Server struct {
-	listenAddr        string
-	registry          *Registry
-	resolveNode       NodeResolver
-	enrollHandler     EnrollHandler
-	keepAliveInterval time.Duration
-	handshakeTimeout  time.Duration
-	maxStreamsPerNode int
-	enrollLimiter     *auth.RateLimiter
-	logger            *slog.Logger
-	handshakeSem      chan struct{}
+	listenAddr                string
+	registry                  *Registry
+	resolveNode               NodeResolver
+	enrollHandler             EnrollHandler
+	subProxyHandler           SubProxyHandlerFactory
+	keepAliveInterval         time.Duration
+	handshakeTimeout          time.Duration
+	maxStreamsPerNode         int
+	maxSubProxyStreamsPerNode int
+	enrollLimiter             *auth.RateLimiter
+	logger                    *slog.Logger
+	handshakeSem              chan struct{}
 
 	tlsSnap atomic.Pointer[serverTLSSnapshot]
 
@@ -111,6 +119,10 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	if maxStreams <= 0 {
 		maxStreams = DefaultMaxConcurrentStreams
 	}
+	maxSubProxyStreams := cfg.MaxSubProxyStreamsPerNode
+	if maxSubProxyStreams <= 0 {
+		maxSubProxyStreams = DefaultMaxReverseStreams
+	}
 	rateLimit := cfg.EnrollRateLimitMin
 	if rateLimit <= 0 {
 		rateLimit = defaultEnrollRatePerMin
@@ -125,13 +137,15 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	}
 
 	s := &Server{
-		listenAddr:        strings.TrimSpace(cfg.ListenAddr),
-		registry:          cfg.Registry,
-		resolveNode:       cfg.ResolveNode,
-		enrollHandler:     cfg.EnrollHandler,
-		keepAliveInterval: cfg.KeepAliveInterval,
-		handshakeTimeout:  handshakeTimeout,
-		maxStreamsPerNode: maxStreams,
+		listenAddr:                strings.TrimSpace(cfg.ListenAddr),
+		registry:                  cfg.Registry,
+		resolveNode:               cfg.ResolveNode,
+		enrollHandler:             cfg.EnrollHandler,
+		subProxyHandler:           cfg.SubProxyHandler,
+		keepAliveInterval:         cfg.KeepAliveInterval,
+		handshakeTimeout:          handshakeTimeout,
+		maxStreamsPerNode:         maxStreams,
+		maxSubProxyStreamsPerNode: maxSubProxyStreams,
 		enrollLimiter: auth.NewRateLimiter(auth.RateLimiterConfig{
 			Limit:  rateLimit,
 			Window: time.Minute,
@@ -309,6 +323,31 @@ func (s *Server) serveVerifiedTunnelConn(
 		return
 	}
 	bounded := NewSession(yamuxSess, s.maxStreamsPerNode)
+
+	var (
+		subProxySrv  *http.Server
+		subProxyDone chan struct{}
+	)
+	if s.subProxyHandler != nil {
+		if h := s.subProxyHandler(nodeID); h != nil {
+			subLn := NewBoundedListener(yamuxSess, s.maxSubProxyStreamsPerNode)
+			subProxySrv = &http.Server{
+				Handler:           h,
+				ReadHeaderTimeout: defaultHTTPReadHeader,
+				ReadTimeout:       15 * time.Second,
+				WriteTimeout:      30 * time.Second,
+				IdleTimeout:       defaultHTTPIdleTimeout,
+				MaxHeaderBytes:    16 << 10,
+				ErrorLog:          log.New(io.Discard, "", 0),
+			}
+			subProxyDone = make(chan struct{})
+			go func() {
+				defer close(subProxyDone)
+				_ = subProxySrv.Serve(subLn)
+			}()
+		}
+	}
+
 	token := s.registry.Register(nodeID, agentIdentity, transport, remoteIP, bounded)
 	s.logger.Info("reverse tunnel connected", "node_id", nodeID, "agent_id", agentIdentity, "transport", transport, "remote_ip", remoteIP)
 
@@ -316,7 +355,17 @@ func (s *Server) serveVerifiedTunnelConn(
 		if s.registry.Unregister(nodeID, token) {
 			s.logger.Info("reverse tunnel disconnected", "node_id", nodeID, "agent_id", agentIdentity, "transport", transport)
 		}
+		if subProxySrv != nil {
+			shutCtx, shutCancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+			if err := subProxySrv.Shutdown(shutCtx); err != nil {
+				_ = subProxySrv.Close()
+			}
+			shutCancel()
+		}
 		_ = bounded.Close()
+		if subProxyDone != nil {
+			<-subProxyDone
+		}
 	}()
 
 	select {

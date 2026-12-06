@@ -10,6 +10,7 @@ import { coresEn } from './cores';
 import { gatewaysEn } from './gateways';
 import { ipEn } from './ip';
 import { liveEn } from './live';
+import { mirrorsEn } from './mirrors';
 import { navEn } from './nav';
 import { nodesEn } from './nodes';
 import { overviewEn } from './overview';
@@ -35,6 +36,7 @@ export const en = {
   ip: ipEn,
   audit: auditEn,
   settings: settingsEn,
+  mirrors: mirrorsEn,
   admins: adminsEn,
   account: accountEn,
 } as const;

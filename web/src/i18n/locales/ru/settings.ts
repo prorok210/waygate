@@ -12,6 +12,7 @@ export const settingsRu = {
     general: 'Общие и маршрутизация',
     core: 'Ядро и шаблоны',
     subPage: 'Страница подписки',
+    mirrors: 'Зеркала подписок',
     telegram: 'Telegram-бот',
     system: 'Система и бэкап',
   },

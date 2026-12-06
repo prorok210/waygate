@@ -6,6 +6,7 @@ import type {
   CoreInstallStatusDTO,
   CreateAlertMuteRequest,
   CreateAlertRuleRequest,
+  GeneralSettingsDTO,
   IPRotationDTO,
   InstallNodeCoreRequest,
   PlanRotationRequest,
@@ -41,6 +42,25 @@ import {
   switchMockNodeCore,
 } from './nodeStore';
 import { mockNotFound as notFound, parseMockId as parseId } from './handlerUtils';
+
+let mockGeneralSettingsState: GeneralSettingsDTO = {
+  ...MOCK_GENERAL_SETTINGS,
+  sub_mirror_urls: [...MOCK_GENERAL_SETTINGS.sub_mirror_urls],
+};
+
+export function getMockGeneralSettings(): GeneralSettingsDTO {
+  return {
+    ...mockGeneralSettingsState,
+    sub_mirror_urls: [...mockGeneralSettingsState.sub_mirror_urls],
+  };
+}
+
+export function resetMockGeneralSettings(): void {
+  mockGeneralSettingsState = {
+    ...MOCK_GENERAL_SETTINGS,
+    sub_mirror_urls: [...MOCK_GENERAL_SETTINGS.sub_mirror_urls],
+  };
+}
 
 function parseRange(raw: string | null): TimeseriesRange {
   if (raw === '1h' || raw === '6h' || raw === '24h' || raw === '7d') return raw;
@@ -192,10 +212,18 @@ export const opsHandlers = [
   http.put('/api/v1/settings', async ({ request }) =>
     HttpResponse.json({ ...MOCK_CORE_SETTINGS, ...((await request.json().catch(() => ({}))) as object) }),
   ),
-  http.get('/api/v1/settings/general', () => HttpResponse.json(MOCK_GENERAL_SETTINGS)),
-  http.put('/api/v1/settings/general', async ({ request }) =>
-    HttpResponse.json({ ...MOCK_GENERAL_SETTINGS, ...((await request.json().catch(() => ({}))) as object) }),
-  ),
+  http.get('/api/v1/settings/general', () => HttpResponse.json(getMockGeneralSettings())),
+  http.put('/api/v1/settings/general', async ({ request }) => {
+    const patch = (await request.json().catch(() => ({}))) as Partial<GeneralSettingsDTO>;
+    mockGeneralSettingsState = {
+      ...mockGeneralSettingsState,
+      ...patch,
+      sub_mirror_urls: Array.isArray(patch.sub_mirror_urls)
+        ? [...patch.sub_mirror_urls]
+        : [...mockGeneralSettingsState.sub_mirror_urls],
+    };
+    return HttpResponse.json(getMockGeneralSettings());
+  }),
   http.get('/api/v1/settings/telegram', () => HttpResponse.json(MOCK_TELEGRAM_SETTINGS)),
   http.put('/api/v1/settings/telegram', async ({ request }) =>
     HttpResponse.json({

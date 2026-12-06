@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router';
 import type { SubscriptionDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { BentoDrillButton, Button, Copy, Pill, Refresh, Skeleton, StatusBadge } from '@/common/ui';
@@ -21,6 +22,7 @@ export interface SubscriptionDeliveryHeroProps {
   onCopy: (key: string, text: string, label: string) => void;
   onRotateClick: () => void;
   onNavigateUser: () => void;
+  onManageMirrors?: () => void;
 }
 
 export function SubscriptionDeliveryHero({
@@ -38,6 +40,7 @@ export function SubscriptionDeliveryHero({
   onCopy,
   onRotateClick,
   onNavigateUser,
+  onManageMirrors,
 }: SubscriptionDeliveryHeroProps) {
   const { t } = useI18n();
   const statusLabel = useStatusLabel();
@@ -245,7 +248,18 @@ export function SubscriptionDeliveryHero({
               {t('subscriptions.rotateToken')}
             </Button>
           </div>
-          <p className="type-meta text-fg-muted">{t('subscriptions.deliveryDrawer.rotateHint')}</p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="type-meta text-fg-muted">{t('subscriptions.deliveryDrawer.rotateHint')}</p>
+            <Link
+              to="/subscriptions"
+              search={{ tab: 'mirrors' }}
+              onClick={onManageMirrors}
+              data-testid="delivery-manage-mirrors-link"
+              className="type-meta shrink-0 font-medium text-accent-signal hover:underline"
+            >
+              {t('mirrors.manageMirrorsLink')} →
+            </Link>
+          </div>
         </div>
       </div>
     </section>

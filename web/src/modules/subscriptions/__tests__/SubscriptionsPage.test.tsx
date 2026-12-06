@@ -4,7 +4,9 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SubscriptionDTO, UserDTO } from '@/api/types';
 import { chainsApi } from '@/modules/chains';
+import { mirrorsApi } from '@/modules/mirrors';
 import { nodesApi } from '@/modules/nodes';
+import { settingsApi } from '@/modules/settings';
 import { usersApi } from '@/modules/users';
 import { SubscriptionsPage } from '@/pages/SubscriptionsPage';
 import { renderWithRoutes } from '@/test/testUtils';
@@ -64,6 +66,7 @@ describe('SubscriptionsPage', () => {
     vi.spyOn(usersApi, 'list').mockResolvedValue({ items: sampleUsers });
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
+    vi.spyOn(mirrorsApi, 'list').mockResolvedValue({ items: [] });
   });
 
   afterEach(() => {
@@ -346,5 +349,77 @@ describe('SubscriptionsPage', () => {
 
     await user.click(within(row).getByRole('link', { name: 'alice.ops' }));
     expect(await screen.findByText('User Detail Target')).toBeInTheDocument();
+  });
+
+  it('opens ?tab=mirrors, displays active mirror count badge, renders managed mirrors and saves manual mirror URLs', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: sampleSubs });
+    vi.spyOn(mirrorsApi, 'list').mockResolvedValue({
+      items: [
+        {
+          id: 7,
+          node_id: 4,
+          node_name: 'standby-fi-04',
+          node_connection_mode: 'reverse',
+          domain: 'fi-sub.example.com',
+          url: 'https://fi-sub.example.com:2096',
+          listen_mode: 'dedicated_port',
+          listen_port: 2096,
+          tls_mode: 'custom_pem',
+          cert_not_after: '2027-06-01T00:00:00Z',
+          cert_issuer: 'Origin CA',
+          cert_fingerprint: 'aabbcc',
+          has_cert: true,
+          enabled: true,
+          status: 'active',
+          last_check_at: '2026-12-01T00:00:00Z',
+          last_latency_ms: 19,
+          consecutive_failures: 0,
+          last_error: '',
+          created_at: '2026-12-01T00:00:00Z',
+          updated_at: '2026-12-01T00:00:00Z',
+        },
+      ],
+    });
+    vi.spyOn(settingsApi, 'getGeneral').mockResolvedValue({
+      profile_title: 'Waygate VPN',
+      profile_update_hours: 12,
+      sub_base_url: 'https://main.example.com',
+      sub_base_url_placeholder: false,
+      sub_mirror_urls: ['https://static.example.com'],
+      sub_prefix: '/sub',
+    });
+    const updateGeneralSpy = vi.spyOn(settingsApi, 'updateGeneral').mockImplementation(async (body) => ({
+      profile_title: body.profile_title,
+      profile_update_hours: body.profile_update_hours,
+      sub_base_url: body.sub_base_url,
+      sub_base_url_placeholder: false,
+      sub_mirror_urls: body.sub_mirror_urls ?? [],
+      sub_prefix: body.sub_prefix,
+    }));
+
+    renderPage('/subscriptions?tab=mirrors');
+
+    const mirrorsTab = await screen.findByRole('tab', { name: 'Mirrors (1)' });
+    expect(mirrorsTab).toHaveAttribute('aria-selected', 'true');
+    const table = await screen.findByRole('table');
+    expect(within(table).getByText('https://fi-sub.example.com:2096')).toBeInTheDocument();
+
+    const extCard = screen.getByTestId('external-mirror-urls-card');
+    const urlsTextarea = within(extCard).getByLabelText(/Manual Mirror URLs/i);
+    await user.clear(urlsTextarea);
+    await user.type(urlsTextarea, 'https://manual-cdn.example.com');
+    await user.click(within(extCard).getByRole('button', { name: 'Save Manual Mirrors' }));
+
+    await waitFor(() => {
+      expect(updateGeneralSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ sub_mirror_urls: ['https://manual-cdn.example.com'] }),
+      );
+    });
+    expect(await screen.findByText('General settings saved')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Subscriptions' }));
+    const subsTable = await screen.findByRole('table');
+    expect(within(subsTable).getByText('laptop-main')).toBeInTheDocument();
   });
 });

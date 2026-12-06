@@ -558,4 +558,27 @@ describe('SettingsPage (S17)', () => {
       probeUrl: 'https://probe.example.com/trace',
     });
   });
+
+  it('links from General & Routing manual mirrors hint to /subscriptions?tab=mirrors', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/api/v1/settings/general')) {
+        return jsonResponse({
+          profile_title: 'Waygate VPN',
+          profile_update_hours: 12,
+          sub_base_url: 'https://main.example.com',
+          sub_base_url_placeholder: false,
+          sub_mirror_urls: ['https://static.example.com'],
+          sub_prefix: '/sub',
+        });
+      }
+      return jsonResponse({});
+    });
+
+    renderSettingsPage('/settings?tab=general');
+
+    const manageLink = await screen.findByRole('link', { name: /Manage mirrors/i });
+    expect(manageLink).toHaveAttribute('href', '/subscriptions?tab=mirrors');
+    expect(screen.queryByRole('tab', { name: /Mirrors/i })).not.toBeInTheDocument();
+  });
 });

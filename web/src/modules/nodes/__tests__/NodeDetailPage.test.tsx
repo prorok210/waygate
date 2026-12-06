@@ -858,4 +858,41 @@ describe('NodeDetailPage (S05)', () => {
     expect(keygenSpy).not.toHaveBeenCalled();
     expect(patchSpy).not.toHaveBeenCalled();
   });
+
+  it('keeps 5 clean tabs on reverse-tunnel nodes and exposes Make Subscription Mirror action in header', async () => {
+    const user = userEvent.setup();
+    const reverseNode = makeNode({
+      id: 4,
+      name: 'standby-fi-04',
+      connection_mode: 'reverse',
+      tunnel: {
+        connected: true,
+        transport: 'mtls',
+        remote_addr: '198.51.100.84:51234',
+        uptime_sec: 3600,
+      },
+    });
+    vi.spyOn(nodesApi, 'detail').mockResolvedValue(makeNodeDetail({ node: reverseNode, chains: [] }));
+
+    const { wrapper } = renderWithProviders(<NodeDetailPage />, {
+      initialEntries: ['/nodes/4'],
+      routePath: '/nodes/:id',
+    });
+    render(wrapper);
+
+    expect(await screen.findByRole('heading', { name: 'standby-fi-04' })).toBeInTheDocument();
+    const tabs = screen.getAllByRole('tab');
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      'Overview',
+      'Core',
+      'Host Diagnostics',
+      'Chains (0)',
+      'IP & Providers',
+    ]);
+
+    const makeMirrorBtn = screen.getByTestId('node-make-mirror-button');
+    expect(makeMirrorBtn).toHaveTextContent('Make Subscription Mirror');
+    await user.click(makeMirrorBtn);
+    expect(await screen.findByRole('heading', { name: 'Deploy Subscription Mirror' })).toBeInTheDocument();
+  });
 });

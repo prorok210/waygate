@@ -27,15 +27,28 @@ import { NodeTransportBadges } from './NodeTransportBadges';
 
 export interface NodeDetailActionsProps {
   canRebootVm: boolean;
+  canMakeMirror?: boolean;
+  onMakeMirror?: () => void;
   onReboot: () => void;
   onDelete: () => void;
 }
 
-export function NodeDetailActions({ canRebootVm, onReboot, onDelete }: NodeDetailActionsProps) {
+export function NodeDetailActions({
+  canRebootVm,
+  canMakeMirror = false,
+  onMakeMirror,
+  onReboot,
+  onDelete,
+}: NodeDetailActionsProps) {
   const { t } = useI18n();
 
   return (
     <div className="flex flex-wrap items-center gap-2">
+      {canMakeMirror && onMakeMirror ? (
+        <Button variant="secondary" size="md" data-testid="node-make-mirror-button" onClick={onMakeMirror}>
+          {t('nodes.makeSubscriptionMirror')}
+        </Button>
+      ) : null}
       {canRebootVm ? (
         <Button variant="secondary" size="md" onClick={onReboot}>
           {t('nodes.rebootVm')}

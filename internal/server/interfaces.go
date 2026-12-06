@@ -293,6 +293,7 @@ type Config struct {
 	Nodes            NodeController
 	Gateways         GatewayService
 	Chains           ChainService
+	Mirrors          MirrorService
 	IP               IPService
 	Notify           NotifyTester
 	AlertNotifier    AlertNotifier
@@ -356,4 +357,18 @@ type Config struct {
 	Logger *slog.Logger
 
 	Now func() time.Time
+}
+
+// MirrorService manages reverse-node subscription mirrors, preflight readiness checks,
+// healthcheck failover, and synchronization with node agents.
+type MirrorService interface {
+	ListMirrors(ctx context.Context, filter store.MirrorFilter) ([]store.SubscriptionMirror, error)
+	GetMirror(ctx context.Context, id int64) (*store.SubscriptionMirror, error)
+	PreflightMirror(ctx context.Context, in clustersync.MirrorPreflightInput) (*clustersync.MirrorPreflightResult, error)
+	CreateMirror(ctx context.Context, in clustersync.CreateMirrorInput) (*store.SubscriptionMirror, error)
+	UpdateMirror(ctx context.Context, id int64, in clustersync.UpdateMirrorInput) (*store.SubscriptionMirror, error)
+	DeleteMirror(ctx context.Context, id int64) error
+	CheckMirror(ctx context.Context, id int64) (*store.SubscriptionMirror, error)
+	ReconcileNode(ctx context.Context, nodeID int64) error
+	OnNodeChanged(ctx context.Context, nodeID int64)
 }

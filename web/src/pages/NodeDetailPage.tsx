@@ -7,6 +7,7 @@ import { ConfirmDialog, EmptyState, NavNodes, Skeleton, SubHeaderStrip, Tabs } f
 import type { TabItem } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
+import { MirrorFormDrawer } from '@/modules/mirrors';
 import {
   NodeChainsAndTopologyTab,
   NodeCoreTab,
@@ -29,6 +30,7 @@ export function NodeDetailPage() {
   const { t } = useI18n();
   const state = useNodeDetail(id);
   const [xrayInstallOpen, setXrayInstallOpen] = useState(false);
+  const [mirrorDrawerOpen, setMirrorDrawerOpen] = useState(false);
 
   const coreInstall = useNodeCoreInstall(state.validNodeId, Boolean(state.detailQuery.data));
 
@@ -46,6 +48,9 @@ export function NodeDetailPage() {
     ...nodesQueries.list(undefined),
     enabled: state.validNodeId !== null && state.activeTab === 'core',
   });
+
+  const isReverseNode =
+    (state.detailQuery.data?.node.connection_mode ?? 'direct').trim().toLowerCase() === 'reverse';
 
   if (state.validNodeId === null) {
     return (
@@ -217,6 +222,8 @@ export function NodeDetailPage() {
         actions={
           <NodeDetailActions
             canRebootVm={canRebootVm}
+            canMakeMirror={isReverseNode}
+            onMakeMirror={() => setMirrorDrawerOpen(true)}
             onReboot={() => state.setRebootOpen(true)}
             onDelete={() => state.setDeleteOpen(true)}
           />
@@ -328,6 +335,15 @@ export function NodeDetailPage() {
         confirmLabel={t('nodes.dialogs.close')}
         closeLabel={t('common.dialog.closeAria')}
       />
+      {isReverseNode ? (
+        <MirrorFormDrawer
+          open={mirrorDrawerOpen}
+          onOpenChange={setMirrorDrawerOpen}
+          editingMirror={null}
+          defaultNodeId={node.id}
+          nodes={[node]}
+        />
+      ) : null}
     </div>
   );
 }

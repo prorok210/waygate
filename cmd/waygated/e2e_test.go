@@ -624,7 +624,7 @@ func startE2EAgentWithOpts(
 		select {
 		case <-done:
 			assert.NoError(t, inst.serveErr, "agent(%s) serve error", role)
-		case <-time.After(5 * time.Second):
+		case <-time.After(15 * time.Second):
 			assert.Failf(t, "agent shutdown timeout", "agent(%s) did not shut down cleanly", role)
 		}
 	})

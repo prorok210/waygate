@@ -62,6 +62,8 @@ tags:
     description: Multi-admin operator accounts and privileged password resets.
   - name: Settings
     description: Live runtime configuration for general profile, Telegram alerts/bot, and subscription page appearance.
+  - name: Mirrors
+    description: Managed reverse-node subscription mirrors, preflight readiness checks, and failover controls.
   - name: Audit
     description: Immutable sanitized operator audit trail.
   - name: Operations
@@ -2109,6 +2111,7 @@ paths:
         - `metric_tick`: `SSEMetricTickEvent`
         - `node_status`: `SSENodeStatusEvent`
         - `alert_transition`: `SSEAlertTransitionEvent`
+        - `mirrors.updated`: `SSEMirrorsUpdatedEvent`
         Enforces a bounded active-connection limit (`429 rate_limited` + `Retry-After` when full).
       security:
         - sessionCookie: []
@@ -3564,6 +3567,250 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/v1/mirrors:
+    get:
+      tags: [Mirrors]
+      operationId: listMirrors
+      summary: List managed subscription mirrors
+      description: Returns managed reverse-node subscription mirrors without exposing encrypted private keys.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: node_id
+          in: query
+          required: false
+          description: Optional reverse node ID filter.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: status
+          in: query
+          required: false
+          description: Optional mirror status filter.
+          schema:
+            $ref: "#/components/schemas/MirrorStatus"
+      responses:
+        "200":
+          description: Managed subscription mirrors.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MirrorListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [Mirrors]
+      operationId: createMirror
+      summary: Create a managed subscription mirror
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateMirrorRequest"
+      responses:
+        "201":
+          description: Managed subscription mirror created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MirrorDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/mirrors/preflight:
+    post:
+      tags: [Mirrors]
+      operationId: preflightMirror
+      summary: Run preflight readiness checks for a mirror configuration
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MirrorPreflightRequest"
+      responses:
+        "200":
+          description: Preflight readiness evaluation result.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MirrorPreflightResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/mirrors/{id}:
+    get:
+      tags: [Mirrors]
+      operationId: getMirror
+      summary: Get a managed subscription mirror by ID
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/MirrorId"
+      responses:
+        "200":
+          description: Managed subscription mirror metadata.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MirrorDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    patch:
+      tags: [Mirrors]
+      operationId: updateMirror
+      summary: Update a managed subscription mirror
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/MirrorId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateMirrorRequest"
+      responses:
+        "200":
+          description: Updated managed subscription mirror metadata.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MirrorDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      tags: [Mirrors]
+      operationId: deleteMirror
+      summary: Delete a managed subscription mirror
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/MirrorId"
+      responses:
+        "200":
+          description: Managed mirror deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OKResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/mirrors/{id}/check:
+    post:
+      tags: [Mirrors]
+      operationId: checkMirror
+      summary: Trigger an immediate health check for a managed mirror
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/MirrorId"
+      responses:
+        "200":
+          description: Updated mirror status after active healthcheck.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MirrorDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
 components:
   securitySchemes:
     sessionCookie:
@@ -3650,6 +3897,15 @@ components:
       in: path
       required: true
       description: Positive numeric external gateway ID.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    MirrorId:
+      name: id
+      in: path
+      required: true
+      description: Positive numeric managed subscription mirror ID.
       schema:
         type: integer
         format: int64
@@ -6463,6 +6719,15 @@ components:
         event:
           $ref: "#/components/schemas/AlertEventDTO"
 
+    SSEMirrorsUpdatedEvent:
+      type: object
+      required: [timestamp]
+      properties:
+        timestamp:
+          type: integer
+          format: int64
+          example: 1700000000
+
     AlertMuteDTO:
       type: object
       required:
@@ -8156,3 +8421,226 @@ components:
           type: string
         xray_json_template:
           type: string
+
+    MirrorListenMode:
+      type: string
+      enum: [dedicated_port, reverse_proxy]
+
+    MirrorTLSMode:
+      type: string
+      enum: [custom_pem, acme_http01, acme_dns01]
+
+    MirrorStatus:
+      type: string
+      enum: [provisioning, active, degraded, error, disabled]
+
+    MirrorDTO:
+      type: object
+      required:
+        - id
+        - node_id
+        - node_name
+        - node_connection_mode
+        - domain
+        - url
+        - listen_mode
+        - listen_port
+        - tls_mode
+        - has_cert
+        - enabled
+        - status
+        - last_latency_ms
+        - consecutive_failures
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        node_id:
+          type: integer
+          format: int64
+          example: 2
+        node_name:
+          type: string
+          example: edge-reverse-1
+        node_connection_mode:
+          type: string
+          enum: [direct, reverse]
+        domain:
+          type: string
+          example: sub.example.com
+        url:
+          type: string
+          format: uri
+          example: https://sub.example.com:2096
+        listen_mode:
+          $ref: "#/components/schemas/MirrorListenMode"
+        listen_port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          example: 2096
+        tls_mode:
+          $ref: "#/components/schemas/MirrorTLSMode"
+        cert_not_after:
+          type: string
+          format: date-time
+          example: "2027-01-01T00:00:00Z"
+        cert_issuer:
+          type: string
+          example: Cloudflare Origin CA
+        cert_fingerprint:
+          type: string
+          example: a1b2c3d4
+        has_cert:
+          type: boolean
+          example: true
+        enabled:
+          type: boolean
+          example: true
+        status:
+          $ref: "#/components/schemas/MirrorStatus"
+        last_check_at:
+          type: string
+          format: date-time
+          example: "2026-01-01T00:05:00Z"
+        last_latency_ms:
+          type: integer
+          minimum: 0
+          example: 25
+        consecutive_failures:
+          type: integer
+          minimum: 0
+          example: 0
+        last_error:
+          type: string
+          example: ""
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-01-01T00:00:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          example: "2026-01-01T00:05:00Z"
+
+    MirrorListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/MirrorDTO"
+
+    MirrorPreflightRequest:
+      type: object
+      additionalProperties: false
+      required: [node_id, domain]
+      properties:
+        node_id:
+          type: integer
+          format: int64
+          minimum: 1
+        domain:
+          type: string
+        listen_mode:
+          $ref: "#/components/schemas/MirrorListenMode"
+        listen_port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+        tls_mode:
+          $ref: "#/components/schemas/MirrorTLSMode"
+        cert_pem:
+          type: string
+        key_pem:
+          type: string
+
+    MirrorPreflightResult:
+      type: object
+      required:
+        - ok
+        - node_online
+        - mirror_supported
+        - can_bind_privileged_port
+        - resolved_ips
+        - port_conflict
+        - errors
+        - warnings
+      properties:
+        ok:
+          type: boolean
+        node_online:
+          type: boolean
+        mirror_supported:
+          type: boolean
+        can_bind_privileged_port:
+          type: boolean
+        resolved_ips:
+          type: array
+          items:
+            type: string
+        port_conflict:
+          type: boolean
+        errors:
+          type: array
+          items:
+            type: string
+        warnings:
+          type: array
+          items:
+            type: string
+
+    CreateMirrorRequest:
+      type: object
+      additionalProperties: false
+      required: [node_id, domain, cert_pem, key_pem]
+      properties:
+        node_id:
+          type: integer
+          format: int64
+          minimum: 1
+        domain:
+          type: string
+        listen_mode:
+          $ref: "#/components/schemas/MirrorListenMode"
+        listen_port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+        tls_mode:
+          $ref: "#/components/schemas/MirrorTLSMode"
+        cert_pem:
+          type: string
+        key_pem:
+          type: string
+        enabled:
+          type: boolean
+
+    UpdateMirrorRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        node_id:
+          type: integer
+          format: int64
+          minimum: 1
+        domain:
+          type: string
+        listen_mode:
+          $ref: "#/components/schemas/MirrorListenMode"
+        listen_port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+        tls_mode:
+          $ref: "#/components/schemas/MirrorTLSMode"
+        cert_pem:
+          type: string
+        key_pem:
+          type: string
+        enabled:
+          type: boolean

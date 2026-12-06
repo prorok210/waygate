@@ -64,6 +64,12 @@ type CoreInstallerAgentClient interface {
 	GetCoreInstallStatus(ctx context.Context) (*proto.InstallCoreStatusResponse, error)
 }
 
+// MirrorAgentClient is an optional AgentClient extension satisfied by *proto.AgentClient
+// for reconciling HTTPS subscription mirror listeners on waygate-agent.
+type MirrorAgentClient interface {
+	SyncMirrors(ctx context.Context, req *proto.SyncMirrorsRequest) (*proto.SyncMirrorsResponse, error)
+}
+
 // AgentClientFactory constructs or retrieves an AgentClient for a cluster node.
 type AgentClientFactory interface {
 	ClientForNode(node store.Node) (AgentClient, error)

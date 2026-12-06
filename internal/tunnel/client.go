@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -25,9 +26,10 @@ import (
 var errIntentionalReconnect = errors.New("tunnel: intentional reconnect")
 
 const (
-	defaultInitialBackoff = 1 * time.Second
-	defaultMaxBackoff     = 30 * time.Second
-	defaultStableSession  = 30 * time.Second
+	defaultInitialBackoff     = 1 * time.Second
+	defaultMaxBackoff         = 30 * time.Second
+	defaultStableSession      = 30 * time.Second
+	defaultSubProxyDialTimout = 5 * time.Second
 )
 
 // ClientTLSProvider returns a fresh strict TLS 1.3 mTLS client config for connecting
@@ -36,36 +38,43 @@ type ClientTLSProvider func(serverName string) (*tls.Config, error)
 
 // ClientConfig configures the agent-side outbound reverse-tunnel connector.
 type ClientConfig struct {
-	ServerAddr        string
-	TLSProvider       ClientTLSProvider
-	OuterRootCAs      *x509.CertPool
-	KeepAliveInterval time.Duration
-	HandshakeTimeout  time.Duration
-	MaxStreams        int
-	InitialBackoff    time.Duration
-	MaxBackoff        time.Duration
-	StableSession     time.Duration
-	Logger            *slog.Logger
-	OnConnected       func(transport string)
-	OnDisconnected    func(err error)
+	ServerAddr          string
+	TLSProvider         ClientTLSProvider
+	OuterRootCAs        *x509.CertPool
+	KeepAliveInterval   time.Duration
+	HandshakeTimeout    time.Duration
+	MaxStreams          int
+	MaxReverseStreams   int
+	SubProxyDialTimeout time.Duration
+	InitialBackoff      time.Duration
+	MaxBackoff          time.Duration
+	StableSession       time.Duration
+	Logger              *slog.Logger
+	OnConnected         func(transport string)
+	OnDisconnected      func(err error)
 }
 
 // Client maintains a persistent outbound mTLS (or WSS+inner-mTLS) yamux reverse tunnel
 // from waygate-agent to waygated with exponential backoff + jitter reconnection.
 type Client struct {
-	endpoint          ServerEndpoint
-	tlsProvider       ClientTLSProvider
-	outerRootCAs      *x509.CertPool
-	keepAliveInterval time.Duration
-	handshakeTimeout  time.Duration
-	maxStreams        int
-	initialBackoff    time.Duration
-	maxBackoff        time.Duration
-	stableSession     time.Duration
-	logger            *slog.Logger
-	onConnected       func(transport string)
-	onDisconnected    func(err error)
-	reconnectCh       chan struct{}
+	endpoint            ServerEndpoint
+	tlsProvider         ClientTLSProvider
+	outerRootCAs        *x509.CertPool
+	keepAliveInterval   time.Duration
+	handshakeTimeout    time.Duration
+	maxStreams          int
+	maxReverseStreams   int
+	subProxyDialTimeout time.Duration
+	initialBackoff      time.Duration
+	maxBackoff          time.Duration
+	stableSession       time.Duration
+	logger              *slog.Logger
+	onConnected         func(transport string)
+	onDisconnected      func(err error)
+	reconnectCh         chan struct{}
+
+	activeMu   sync.RWMutex
+	activeSess *Session
 }
 
 // NewClient validates cfg fail-closed and constructs a reverse-tunnel Client.
@@ -84,6 +93,14 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 	maxStreams := cfg.MaxStreams
 	if maxStreams <= 0 {
 		maxStreams = DefaultMaxConcurrentStreams
+	}
+	maxReverseStreams := cfg.MaxReverseStreams
+	if maxReverseStreams <= 0 {
+		maxReverseStreams = DefaultMaxReverseStreams
+	}
+	subProxyDialTimeout := cfg.SubProxyDialTimeout
+	if subProxyDialTimeout <= 0 {
+		subProxyDialTimeout = defaultSubProxyDialTimout
 	}
 	initBackoff := cfg.InitialBackoff
 	if initBackoff <= 0 {
@@ -106,20 +123,69 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 	}
 
 	return &Client{
-		endpoint:          ep,
-		tlsProvider:       cfg.TLSProvider,
-		outerRootCAs:      cfg.OuterRootCAs,
-		keepAliveInterval: cfg.KeepAliveInterval,
-		handshakeTimeout:  hsTimeout,
-		maxStreams:        maxStreams,
-		initialBackoff:    initBackoff,
-		maxBackoff:        maxBackoff,
-		stableSession:     stable,
-		logger:            logger,
-		onConnected:       cfg.OnConnected,
-		onDisconnected:    cfg.OnDisconnected,
-		reconnectCh:       make(chan struct{}, 1),
+		endpoint:            ep,
+		tlsProvider:         cfg.TLSProvider,
+		outerRootCAs:        cfg.OuterRootCAs,
+		keepAliveInterval:   cfg.KeepAliveInterval,
+		handshakeTimeout:    hsTimeout,
+		maxStreams:          maxStreams,
+		maxReverseStreams:   maxReverseStreams,
+		subProxyDialTimeout: subProxyDialTimeout,
+		initialBackoff:      initBackoff,
+		maxBackoff:          maxBackoff,
+		stableSession:       stable,
+		logger:              logger,
+		onConnected:         cfg.OnConnected,
+		onDisconnected:      cfg.OnDisconnected,
+		reconnectCh:         make(chan struct{}, 1),
 	}, nil
+}
+
+// DialSubProxy opens an outbound reverse proxy stream from waygate-agent to waygated
+// over the currently active mTLS+yamux session, enforcing stream limits and dial timeouts.
+func (c *Client) DialSubProxy(ctx context.Context) (net.Conn, error) {
+	if c == nil {
+		return nil, ErrNodeTunnelOffline
+	}
+	sess := c.getActiveSession()
+	if sess == nil || sess.IsClosed() {
+		return nil, ErrNodeTunnelOffline
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	dialCtx := ctx
+	var cancel context.CancelFunc
+	if c.subProxyDialTimeout > 0 {
+		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > c.subProxyDialTimeout {
+			dialCtx, cancel = context.WithTimeout(ctx, c.subProxyDialTimeout)
+		}
+	}
+	if cancel != nil {
+		defer cancel()
+	}
+	return sess.DialContext(dialCtx)
+}
+
+func (c *Client) setActiveSession(sess *Session) {
+	c.activeMu.Lock()
+	c.activeSess = sess
+	c.activeMu.Unlock()
+}
+
+func (c *Client) clearActiveSession(sess *Session) {
+	c.activeMu.Lock()
+	if c.activeSess == sess {
+		c.activeSess = nil
+	}
+	c.activeMu.Unlock()
+}
+
+func (c *Client) getActiveSession() *Session {
+	c.activeMu.RLock()
+	sess := c.activeSess
+	c.activeMu.RUnlock()
+	return sess
 }
 
 // TriggerReconnect signals the active tunnel session to recycle cleanly (e.g. after SIGHUP PKI reload).
@@ -200,6 +266,10 @@ func (c *Client) runOnce(ctx context.Context, serveFn func(ctx context.Context, 
 	}
 	defer cleanup()
 	defer func() { _ = yamuxSess.Close() }()
+
+	revSess := NewSession(yamuxSess, c.maxReverseStreams)
+	c.setActiveSession(revSess)
+	defer c.clearActiveSession(revSess)
 
 	if c.onConnected != nil {
 		c.onConnected(transport)

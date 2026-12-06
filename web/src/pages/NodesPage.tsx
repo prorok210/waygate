@@ -1,13 +1,28 @@
+import { useMemo, useState } from 'react';
+import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
+import type { NodeDTO } from '@/api/types';
 import { Button, ConfirmDialog, Plus, SubHeaderStrip } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
+import {
+  MirrorFormDrawer,
+  NodeMirrorIndicator,
+  mirrorsQueries,
+  summarizeMirrorsByNode,
+} from '@/modules/mirrors';
 import { AddNodeDrawer, NodesTable, useNodesInventory } from '@/modules/nodes';
 
 export function NodesPage() {
   const { t } = useI18n();
+  const [mirrorTargetNode, setMirrorTargetNode] = useState<NodeDTO | null>(null);
   const chainsQuery = useQuery(chainsQueries.list());
+  const mirrorsQuery = useQuery(mirrorsQueries.list());
   const inv = useNodesInventory(chainsQuery.data?.items ?? []);
+  const mirrorSummaryByNode = useMemo(
+    () => summarizeMirrorsByNode(mirrorsQuery.data?.items ?? []),
+    [mirrorsQuery.data?.items],
+  );
 
   const freshness =
     inv.counts.attention > 0
@@ -58,9 +73,34 @@ export function NodesPage() {
         onRestart={inv.setRestartTarget}
         onToggleEnabled={inv.toggleEnabled}
         onDelete={inv.setDeleteTarget}
+        onMakeMirror={setMirrorTargetNode}
+        renderMirrorBadge={(node) => {
+          const summary = mirrorSummaryByNode[node.id];
+          if (!summary || summary.total === 0) return null;
+          return (
+            <Link
+              to="/subscriptions"
+              search={{ tab: 'mirrors' }}
+              onClick={(event) => event.stopPropagation()}
+              className="inline-flex rounded-full hover:opacity-85"
+            >
+              <NodeMirrorIndicator summary={summary} />
+            </Link>
+          );
+        }}
       />
 
       <AddNodeDrawer open={inv.addOpen} onOpenChange={inv.setAddOpen} />
+
+      <MirrorFormDrawer
+        open={Boolean(mirrorTargetNode)}
+        onOpenChange={(next) => {
+          if (!next) setMirrorTargetNode(null);
+        }}
+        editingMirror={null}
+        defaultNodeId={mirrorTargetNode?.id}
+        nodes={mirrorTargetNode ? [mirrorTargetNode] : []}
+      />
 
       <ConfirmDialog
         open={Boolean(inv.restartTarget)}

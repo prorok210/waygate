@@ -158,6 +158,18 @@ export const scenarios: Scenario[] = [
   { name: 'ip-lifecycle', path: '/ip-lifecycle', viewports: ['desktop'] },
   { name: 'audit', path: '/audit', viewports: ['desktop'] },
   { name: 'settings', path: '/settings', viewports: ['desktop'] },
+  { name: 'subscriptions-mirrors', path: '/subscriptions?tab=mirrors', viewports: ['desktop', 'mobile'] },
+  { name: 'node-detail-reverse', path: '/nodes/4', viewports: ['desktop'] },
+  {
+    name: 'subscriptions-delivery-mirrors',
+    path: '/subscriptions?sub=1',
+    viewports: ['desktop'],
+    steps: async (page) => {
+      await page.getByRole('group', { name: /Subscription URL sources and mirrors/i }).waitFor({
+        state: 'visible',
+      });
+    },
+  },
   {
     name: 'mobile-drawer',
     path: '/',

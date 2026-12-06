@@ -1,0 +1,1071 @@
+package sync
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/prorok210/waygate/internal/crypto"
+	"github.com/prorok210/waygate/internal/proto"
+	"github.com/prorok210/waygate/internal/store"
+)
+
+const (
+	mirrorKeyAAD              = "subscription_mirrors.key_pem"
+	defaultMirrorCheckEvery   = 30 * time.Second
+	defaultMirrorProbeTimeout = 8 * time.Second
+	defaultSubPrefix          = "sub"
+)
+
+// MirrorManagerConfig configures MirrorManager.
+type MirrorManagerConfig struct {
+	Store                     *store.Store
+	Box                       *crypto.Box
+	Clients                   AgentClientFactory
+	HasTunnelSession          func(nodeID int64) bool
+	SubPrefixFunc             func() string
+	OnEffectiveMirrorsChanged func(urls []string)
+	OnMirrorsUpdated          func()
+	CheckInterval             time.Duration
+	ProbeTimeout              time.Duration
+	AllowPrivateHealthcheck   bool
+	ResolveIPs                func(ctx context.Context, host string) ([]netip.Addr, error)
+	ProbeDialFn               func(ctx context.Context, network, addr string) (net.Conn, error)
+	SystemRoots               *x509.CertPool
+	Clock                     func() time.Time
+	Logger                    *slog.Logger
+}
+
+// MirrorPreflightInput requests pre-flight readiness checks for a mirror configuration.
+type MirrorPreflightInput struct {
+	NodeID     int64
+	Domain     string
+	ListenMode string
+	ListenPort int
+	TLSMode    string
+	CertPEM    string
+	KeyPEM     string
+}
+
+// MirrorPreflightResult reports readiness details returned by POST /api/v1/mirrors/preflight.
+type MirrorPreflightResult struct {
+	OK                    bool     `json:"ok"`
+	NodeOnline            bool     `json:"node_online"`
+	MirrorSupported       bool     `json:"mirror_supported"`
+	CanBindPrivilegedPort bool     `json:"can_bind_privileged_port"`
+	ResolvedIPs           []string `json:"resolved_ips"`
+	PortConflict          bool     `json:"port_conflict"`
+	Errors                []string `json:"errors"`
+	Warnings              []string `json:"warnings"`
+}
+
+// CreateMirrorInput defines fields for creating a managed subscription mirror.
+type CreateMirrorInput struct {
+	NodeID     int64
+	Domain     string
+	ListenMode string
+	ListenPort int
+	TLSMode    string
+	CertPEM    string
+	KeyPEM     string
+	Enabled    *bool
+}
+
+// UpdateMirrorInput defines partial update fields for an existing managed mirror.
+type UpdateMirrorInput struct {
+	NodeID     *int64
+	Domain     *string
+	ListenMode *string
+	ListenPort *int
+	TLSMode    *string
+	CertPEM    *string
+	KeyPEM     *string
+	Enabled    *bool
+}
+
+// MirrorManager orchestrates database CRUD, agent config synchronization over reverse tunnels,
+// periodic HTTPS healthchecks with hysteresis failover, and dynamic subscription mirror feeds.
+type MirrorManager struct {
+	store                   *store.Store
+	box                     *crypto.Box
+	clients                 AgentClientFactory
+	hasTunnelSession        func(nodeID int64) bool
+	subPrefixFn             func() string
+	onEffectiveChanged      func(urls []string)
+	onUpdated               func()
+	checkInterval           time.Duration
+	probeTimeout            time.Duration
+	allowPrivateHealthcheck bool
+	resolveIPs              func(ctx context.Context, host string) ([]netip.Addr, error)
+	probeDialFn             func(ctx context.Context, network, addr string) (net.Conn, error)
+	systemRoots             *x509.CertPool
+	clock                   func() time.Time
+	logger                  *slog.Logger
+
+	nodeLocksMu sync.Mutex
+	nodeLocks   map[int64]*sync.Mutex
+
+	bgMu   sync.Mutex
+	bgCtx  context.Context
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+}
+
+// NewMirrorManager validates cfg and constructs a MirrorManager.
+func NewMirrorManager(cfg MirrorManagerConfig) (*MirrorManager, error) {
+	if cfg.Store == nil || cfg.Box == nil || cfg.Clients == nil {
+		return nil, fmt.Errorf("%w: store, key box, and agent clients are required", ErrInvalidConfig)
+	}
+	checkEvery := cfg.CheckInterval
+	if checkEvery <= 0 {
+		checkEvery = defaultMirrorCheckEvery
+	}
+	probeTimeout := cfg.ProbeTimeout
+	if probeTimeout <= 0 {
+		probeTimeout = defaultMirrorProbeTimeout
+	}
+	clock := cfg.Clock
+	if clock == nil {
+		clock = func() time.Time { return time.Now().UTC() }
+	}
+	logger := cfg.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	roots := cfg.SystemRoots
+	if roots == nil {
+		if sysPool, err := x509.SystemCertPool(); err == nil {
+			roots = sysPool
+		}
+	}
+	bgCtx, cancel := context.WithCancel(context.Background())
+
+	return &MirrorManager{
+		store:                   cfg.Store,
+		box:                     cfg.Box,
+		clients:                 cfg.Clients,
+		hasTunnelSession:        cfg.HasTunnelSession,
+		subPrefixFn:             cfg.SubPrefixFunc,
+		onEffectiveChanged:      cfg.OnEffectiveMirrorsChanged,
+		onUpdated:               cfg.OnMirrorsUpdated,
+		checkInterval:           checkEvery,
+		probeTimeout:            probeTimeout,
+		allowPrivateHealthcheck: cfg.AllowPrivateHealthcheck,
+		resolveIPs:              cfg.ResolveIPs,
+		probeDialFn:             cfg.ProbeDialFn,
+		systemRoots:             roots,
+		clock:                   clock,
+		logger:                  logger,
+		nodeLocks:               make(map[int64]*sync.Mutex),
+		bgCtx:                   bgCtx,
+		cancel:                  cancel,
+	}, nil
+}
+
+// Close cancels background tasks spawned by OnNodeTunnelChange and waits for completion.
+func (m *MirrorManager) Close() {
+	if m == nil {
+		return
+	}
+	m.bgMu.Lock()
+	cancel := m.cancel
+	m.bgMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	m.wg.Wait()
+}
+
+// RunHealthLoop periodically checks all enabled mirrors and reconciles status/failover until ctx is canceled.
+func (m *MirrorManager) RunHealthLoop(ctx context.Context) {
+	ticker := time.NewTicker(m.checkInterval)
+	defer ticker.Stop()
+
+	m.notifyEffectiveMirrors(ctx)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			m.runHealthPass(ctx)
+		}
+	}
+}
+
+// RefreshEffectiveMirrors recomputes the active mirror URL list and publishes it via OnEffectiveMirrorsChanged.
+func (m *MirrorManager) RefreshEffectiveMirrors(ctx context.Context) {
+	if m == nil {
+		return
+	}
+	m.notifyEffectiveMirrors(ctx)
+}
+
+// EffectiveMirrorURLs returns canonical HTTPS origins for all enabled, active mirrors on enabled reverse nodes.
+func (m *MirrorManager) EffectiveMirrorURLs(ctx context.Context) ([]string, error) {
+	enabled := true
+	mirrors, err := m.store.ListMirrors(ctx, store.MirrorFilter{
+		Enabled: &enabled,
+		Status:  store.MirrorStatusActive,
+	})
+	if err != nil {
+		return nil, err
+	}
+	urls := make([]string, 0, len(mirrors))
+	seen := make(map[string]struct{}, len(mirrors))
+	for _, mir := range mirrors {
+		if !mir.NodeEnabled || mir.NodeConnectionMode != store.NodeConnectionModeReverse {
+			continue
+		}
+		origin := MirrorOriginURL(mir.Domain, mir.ListenPort)
+		if _, dup := seen[origin]; dup {
+			continue
+		}
+		seen[origin] = struct{}{}
+		urls = append(urls, origin)
+		if len(urls) >= store.MaxSubscriptionMirrors {
+			break
+		}
+	}
+	return urls, nil
+}
+
+// ListMirrors lists managed mirrors filtered optionally by node_id and status.
+func (m *MirrorManager) ListMirrors(ctx context.Context, filter store.MirrorFilter) ([]store.SubscriptionMirror, error) {
+	return m.store.ListMirrors(ctx, filter)
+}
+
+// GetMirror retrieves a single managed mirror by ID.
+func (m *MirrorManager) GetMirror(ctx context.Context, id int64) (*store.SubscriptionMirror, error) {
+	return m.store.GetMirror(ctx, id)
+}
+
+// PreflightMirror checks domain/cert validity, DB port collisions, DNS resolution, and agent capabilities.
+func (m *MirrorManager) PreflightMirror(ctx context.Context, in MirrorPreflightInput) (*MirrorPreflightResult, error) {
+	res := &MirrorPreflightResult{
+		ResolvedIPs: []string{},
+		Errors:      []string{},
+		Warnings:    []string{},
+	}
+	domain, port, err := m.validatePreflightBasics(in, res)
+	if err == nil {
+		m.checkPreflightDNS(ctx, domain, res)
+	}
+
+	node, nerr := m.store.GetNodeByID(ctx, in.NodeID)
+	if nerr != nil {
+		if errors.Is(nerr, store.ErrNotFound) {
+			res.Errors = append(res.Errors, "target node does not exist")
+		} else {
+			return nil, nerr
+		}
+	} else {
+		m.checkPreflightNodeAndPort(ctx, *node, domain, port, res)
+	}
+
+	res.OK = len(res.Errors) == 0 && res.NodeOnline && res.MirrorSupported && (port >= 1024 || res.CanBindPrivilegedPort)
+	return res, nil
+}
+
+func (m *MirrorManager) validatePreflightBasics(in MirrorPreflightInput, res *MirrorPreflightResult) (string, int, error) {
+	domain, derr := validateMirrorDomain(in.Domain)
+	if derr != nil {
+		res.Errors = append(res.Errors, derr.Error())
+	}
+	_, _, port, merr := validateMirrorListenAndTLSMode(in.ListenMode, in.TLSMode, in.ListenPort)
+	if merr != nil {
+		res.Errors = append(res.Errors, merr.Error())
+	}
+	if strings.TrimSpace(in.CertPEM) != "" || strings.TrimSpace(in.KeyPEM) != "" {
+		checkDomain := domain
+		if checkDomain == "" {
+			checkDomain = normalizeMirrorDomainInput(in.Domain)
+		}
+		if _, cerr := validateMirrorCertAndKey(checkDomain, in.CertPEM, in.KeyPEM, m.clock()); cerr != nil {
+			res.Errors = append(res.Errors, cerr.Error())
+		}
+	}
+	if derr != nil || merr != nil {
+		return "", port, ErrMirrorInvalid
+	}
+	return domain, port, nil
+}
+
+func (m *MirrorManager) checkPreflightDNS(ctx context.Context, domain string, res *MirrorPreflightResult) {
+	lookup := m.resolveIPs
+	if lookup == nil {
+		lookup = defaultLookupNetIPs
+	}
+	dnsCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+
+	ips, err := lookup(dnsCtx, domain)
+	if err != nil {
+		res.Warnings = append(res.Warnings, "DNS lookup did not resolve yet: "+SanitizeReconcileText(err.Error()))
+		return
+	}
+	hasNonPublic := false
+	for _, ip := range ips {
+		unmapped := ip.Unmap()
+		res.ResolvedIPs = append(res.ResolvedIPs, unmapped.String())
+		if !isAllowedPublicCPDownloadIP(unmapped) {
+			hasNonPublic = true
+		}
+	}
+	if len(res.ResolvedIPs) == 0 {
+		res.Warnings = append(res.Warnings, "DNS lookup returned no A/AAAA records")
+	} else if hasNonPublic && !m.allowPrivateHealthcheck {
+		res.Warnings = append(res.Warnings, "domain resolves to non-public IP; public healthcheck requires a public IP or Cloudflare proxy")
+	}
+}
+
+func (m *MirrorManager) checkPreflightNodeAndPort(
+	ctx context.Context,
+	node store.Node,
+	domain string,
+	port int,
+	res *MirrorPreflightResult,
+) {
+	if node.ConnectionMode != store.NodeConnectionModeReverse {
+		res.Errors = append(res.Errors, ErrMirrorNodeNotReverse.Error())
+	}
+	if !node.Enabled {
+		res.Errors = append(res.Errors, "target node is disabled")
+	}
+
+	if domain != "" && port > 0 {
+		existing, err := m.store.ListMirrors(ctx, store.MirrorFilter{})
+		if err == nil {
+			for _, item := range existing {
+				if item.Domain == domain && item.ListenPort == port {
+					res.PortConflict = true
+					res.Errors = append(res.Errors, fmt.Sprintf("domain %s on port %d is already configured", domain, port))
+					break
+				}
+			}
+		}
+	}
+
+	client, err := m.clients.ClientForNode(node)
+	if err != nil {
+		res.Warnings = append(res.Warnings, "agent client unavailable: "+SanitizeReconcileText(err.Error()))
+		return
+	}
+	hCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	health, err := client.Health(hCtx)
+	if err != nil {
+		res.Errors = append(res.Errors, "node reverse tunnel or agent health check failed: "+SanitizeReconcileText(err.Error()))
+		return
+	}
+	res.NodeOnline = true
+	res.MirrorSupported = health.MirrorSupported
+	res.CanBindPrivilegedPort = health.CanBindPrivilegedPort
+	if !health.MirrorSupported {
+		res.Errors = append(res.Errors, "node agent does not report mirror listener support; upgrade waygate-agent")
+	}
+	if port > 0 && port < 1024 && !health.CanBindPrivilegedPort {
+		res.Errors = append(res.Errors, fmt.Sprintf("node agent lacks permission to bind privileged port %d", port))
+	}
+}
+
+// CreateMirror validates input, stores the encrypted key, pushes config to the reverse node, and runs an initial check.
+func (m *MirrorManager) CreateMirror(ctx context.Context, in CreateMirrorInput) (*store.SubscriptionMirror, error) {
+	node, err := m.requireReverseNode(ctx, in.NodeID)
+	if err != nil {
+		return nil, err
+	}
+	domain, err := validateMirrorDomain(in.Domain)
+	if err != nil {
+		return nil, err
+	}
+	listenMode, tlsMode, listenPort, err := validateMirrorListenAndTLSMode(in.ListenMode, in.TLSMode, in.ListenPort)
+	if err != nil {
+		return nil, err
+	}
+	certInfo, err := validateMirrorCertAndKey(domain, in.CertPEM, in.KeyPEM, m.clock())
+	if err != nil {
+		return nil, err
+	}
+	encKey, err := m.box.EncryptWithAAD([]byte(strings.TrimSpace(in.KeyPEM)+"\n"), []byte(mirrorKeyAAD))
+	if err != nil {
+		return nil, fmt.Errorf("encrypt mirror key: %w", err)
+	}
+
+	enabled := true
+	if in.Enabled != nil {
+		enabled = *in.Enabled
+	}
+	status := store.MirrorStatusProvisioning
+	if !enabled {
+		status = store.MirrorStatusDisabled
+	}
+
+	created, err := m.store.CreateMirror(ctx, &store.SubscriptionMirror{
+		NodeID:          node.ID,
+		Domain:          domain,
+		ListenMode:      listenMode,
+		ListenPort:      listenPort,
+		TLSMode:         tlsMode,
+		CertPEM:         certInfo.CertPEM,
+		KeyPEMEnc:       encKey,
+		CertNotAfter:    &certInfo.NotAfter,
+		CertIssuer:      certInfo.Issuer,
+		CertFingerprint: certInfo.Fingerprint,
+		Enabled:         enabled,
+		Status:          status,
+	})
+	if err != nil {
+		if errors.Is(err, store.ErrConflict) {
+			return nil, fmt.Errorf("%w: %w", ErrMirrorConflict, err)
+		}
+		return nil, err
+	}
+
+	if syncErr := m.reconcileAndProbeAfterWrite(ctx, created); syncErr != nil {
+		m.logger.Warn("mirror sync after create failed", "mirror_id", created.ID, "err", SanitizeReconcileText(syncErr.Error()))
+	}
+	if updated, getErr := m.store.GetMirror(ctx, created.ID); getErr == nil {
+		created = updated
+	}
+	m.notifyAll(ctx)
+	return created, nil
+}
+
+// UpdateMirror updates mirror attributes/credentials, reconciles affected node(s), and refreshes mirror feeds.
+func (m *MirrorManager) UpdateMirror(ctx context.Context, id int64, in UpdateMirrorInput) (*store.SubscriptionMirror, error) {
+	existing, err := m.store.GetMirror(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	oldNodeID := existing.NodeID
+	if err := m.applyMirrorPatch(ctx, existing, in); err != nil {
+		return nil, err
+	}
+
+	updated, err := m.store.UpdateMirror(ctx, existing)
+	if err != nil {
+		if errors.Is(err, store.ErrConflict) {
+			return nil, fmt.Errorf("%w: %w", ErrMirrorConflict, err)
+		}
+		return nil, err
+	}
+
+	if oldNodeID != updated.NodeID {
+		_ = m.ReconcileNode(ctx, oldNodeID)
+	}
+	_ = m.reconcileAndProbeAfterWrite(ctx, updated)
+	refreshed, getErr := m.store.GetMirror(ctx, updated.ID)
+	if getErr == nil {
+		updated = refreshed
+	}
+	m.notifyAll(ctx)
+	return updated, nil
+}
+
+func (m *MirrorManager) applyMirrorPatch(ctx context.Context, target *store.SubscriptionMirror, in UpdateMirrorInput) error {
+	if in.NodeID != nil {
+		node, err := m.requireReverseNode(ctx, *in.NodeID)
+		if err != nil {
+			return err
+		}
+		target.NodeID = node.ID
+	}
+	if in.Domain != nil {
+		d, err := validateMirrorDomain(*in.Domain)
+		if err != nil {
+			return err
+		}
+		target.Domain = d
+	}
+	lm, tm, port := target.ListenMode, target.TLSMode, target.ListenPort
+	if in.ListenMode != nil {
+		lm = *in.ListenMode
+	}
+	if in.TLSMode != nil {
+		tm = *in.TLSMode
+	}
+	if in.ListenPort != nil {
+		port = *in.ListenPort
+	}
+	lm, tm, port, err := validateMirrorListenAndTLSMode(lm, tm, port)
+	if err != nil {
+		return err
+	}
+	target.ListenMode = lm
+	target.TLSMode = tm
+	target.ListenPort = port
+
+	if err := m.patchMirrorCertAndKey(target, in); err != nil {
+		return err
+	}
+	if in.Enabled != nil {
+		target.Enabled = *in.Enabled
+		if !target.Enabled {
+			target.Status = store.MirrorStatusDisabled
+			target.ConsecutiveFailures = 0
+			target.LastError = ""
+		} else if target.Status == store.MirrorStatusDisabled {
+			target.Status = store.MirrorStatusProvisioning
+			target.ConsecutiveFailures = 0
+			target.LastError = ""
+		}
+	}
+	return nil
+}
+
+func (m *MirrorManager) patchMirrorCertAndKey(target *store.SubscriptionMirror, in UpdateMirrorInput) error {
+	hasCert := in.CertPEM != nil && strings.TrimSpace(*in.CertPEM) != ""
+	hasKey := in.KeyPEM != nil && strings.TrimSpace(*in.KeyPEM) != ""
+	if hasCert != hasKey {
+		return fmt.Errorf("%w: cert_pem and key_pem must both be provided when replacing TLS certificate", ErrMirrorInvalid)
+	}
+	if !hasCert {
+		if target.CertPEM != "" {
+			plainKey, derr := m.box.DecryptWithAAD(target.KeyPEMEnc, []byte(mirrorKeyAAD))
+			if derr != nil {
+				return fmt.Errorf("decrypt existing mirror key: %w", derr)
+			}
+			defer crypto.SecureZero(plainKey)
+			if _, verr := validateMirrorCertAndKey(target.Domain, target.CertPEM, string(plainKey), m.clock()); verr != nil {
+				return verr
+			}
+		}
+		return nil
+	}
+
+	certInfo, err := validateMirrorCertAndKey(target.Domain, *in.CertPEM, *in.KeyPEM, m.clock())
+	if err != nil {
+		return err
+	}
+	encKey, err := m.box.EncryptWithAAD([]byte(strings.TrimSpace(*in.KeyPEM)+"\n"), []byte(mirrorKeyAAD))
+	if err != nil {
+		return fmt.Errorf("encrypt mirror key: %w", err)
+	}
+	target.CertPEM = certInfo.CertPEM
+	target.KeyPEMEnc = encKey
+	target.CertNotAfter = &certInfo.NotAfter
+	target.CertIssuer = certInfo.Issuer
+	target.CertFingerprint = certInfo.Fingerprint
+	return nil
+}
+
+// DeleteMirror removes the mirror from SQLite, pushes updated config to the node agent, and updates mirror feeds.
+func (m *MirrorManager) DeleteMirror(ctx context.Context, id int64) error {
+	existing, err := m.store.GetMirror(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := m.store.DeleteMirror(ctx, id); err != nil {
+		return err
+	}
+	_ = m.ReconcileNode(ctx, existing.NodeID)
+	m.notifyAll(ctx)
+	return nil
+}
+
+// CheckMirror runs an immediate reconcile and HTTPS health probe for mirror id.
+func (m *MirrorManager) CheckMirror(ctx context.Context, id int64) (*store.SubscriptionMirror, error) {
+	mir, err := m.store.GetMirror(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if !mir.Enabled {
+		return mir, fmt.Errorf("%w: mirror is disabled", ErrMirrorInvalid)
+	}
+	_ = m.ReconcileNode(ctx, mir.NodeID)
+	mir, err = m.store.GetMirror(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if mir.Status != store.MirrorStatusError || (m.hasTunnelSession == nil || m.hasTunnelSession(mir.NodeID)) {
+		m.probeAndUpdateMirror(ctx, *mir, true)
+	}
+	updated, err := m.store.GetMirror(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	m.notifyAll(ctx)
+	return updated, nil
+}
+
+// OnNodeChanged reconciles mirrors after a node update/toggle or notifies subscribers after node deletion.
+func (m *MirrorManager) OnNodeChanged(ctx context.Context, nodeID int64) {
+	if m == nil || nodeID <= 0 {
+		return
+	}
+	node, err := m.store.GetNodeByID(ctx, nodeID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			m.notifyAll(ctx)
+		}
+		return
+	}
+	if node.ConnectionMode == store.NodeConnectionModeReverse {
+		_ = m.ReconcileNode(ctx, nodeID)
+		if node.Enabled {
+			m.runHealthPassForNode(ctx, nodeID)
+			return
+		}
+		mirrors, lerr := m.store.ListMirrors(ctx, store.MirrorFilter{NodeID: &nodeID})
+		if lerr == nil {
+			m.markNodeMirrorsError(ctx, mirrors, "node is disabled")
+		}
+	}
+	m.notifyAll(ctx)
+}
+
+// ReconcileNode serializes per node_id and pushes all enabled mirrors on nodeID to its waygate-agent.
+func (m *MirrorManager) ReconcileNode(ctx context.Context, nodeID int64) error {
+	mu := m.nodeLock(nodeID)
+	mu.Lock()
+	defer mu.Unlock()
+
+	node, err := m.store.GetNodeByID(ctx, nodeID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil
+		}
+		return err
+	}
+	if node.ConnectionMode != store.NodeConnectionModeReverse {
+		return nil
+	}
+
+	mirrors, err := m.store.ListMirrors(ctx, store.MirrorFilter{NodeID: &nodeID})
+	if err != nil {
+		return err
+	}
+	if len(mirrors) == 0 && (!node.Enabled || m.hasTunnelSession != nil && !m.hasTunnelSession(nodeID)) {
+		return nil
+	}
+
+	req, err := m.buildNodeSyncRequest(node, mirrors)
+	if err != nil {
+		return err
+	}
+	client, err := m.clients.ClientForNode(*node)
+	if err != nil {
+		m.markNodeMirrorsError(ctx, mirrors, "agent client unavailable: "+SanitizeReconcileText(err.Error()))
+		return err
+	}
+	mirrorCli, ok := client.(MirrorAgentClient)
+	if !ok {
+		return errors.New("agent client does not implement MirrorAgentClient")
+	}
+
+	syncCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	resp, syncErr := mirrorCli.SyncMirrors(syncCtx, req)
+	if syncErr != nil {
+		m.markNodeMirrorsOnSyncFailure(ctx, mirrors, SanitizeReconcileText(syncErr.Error()))
+		return syncErr
+	}
+	m.applySyncResponseStatuses(ctx, mirrors, resp)
+	return nil
+}
+
+// OnNodeTunnelChange reacts asynchronously when a reverse node connects or disconnects.
+func (m *MirrorManager) OnNodeTunnelChange(nodeID int64, connected bool) {
+	if m == nil || nodeID <= 0 {
+		return
+	}
+	m.bgMu.Lock()
+	ctx := m.bgCtx
+	m.bgMu.Unlock()
+	if ctx == nil || ctx.Err() != nil {
+		return
+	}
+
+	m.wg.Add(1)
+	go func() {
+		defer m.wg.Done()
+		runCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+
+		mirrors, err := m.store.ListMirrors(runCtx, store.MirrorFilter{NodeID: &nodeID})
+		if err != nil || len(mirrors) == 0 {
+			return
+		}
+		if !connected {
+			m.markNodeMirrorsError(runCtx, mirrors, "node reverse tunnel is offline")
+			m.notifyAll(runCtx)
+			return
+		}
+		_ = m.ReconcileNode(runCtx, nodeID)
+		m.runHealthPassForNode(runCtx, nodeID)
+	}()
+}
+
+// OnSubPrefixChanged reconciles all reverse nodes that host mirrors after sub_path_prefix changes.
+func (m *MirrorManager) OnSubPrefixChanged(ctx context.Context) {
+	mirrors, err := m.store.ListMirrors(ctx, store.MirrorFilter{})
+	if err != nil {
+		return
+	}
+	nodesSeen := make(map[int64]struct{})
+	for _, mir := range mirrors {
+		if _, ok := nodesSeen[mir.NodeID]; ok {
+			continue
+		}
+		nodesSeen[mir.NodeID] = struct{}{}
+		_ = m.ReconcileNode(ctx, mir.NodeID)
+	}
+}
+
+func (m *MirrorManager) reconcileAndProbeAfterWrite(ctx context.Context, mir *store.SubscriptionMirror) error {
+	if err := m.ReconcileNode(ctx, mir.NodeID); err != nil {
+		return err
+	}
+	if !mir.Enabled {
+		return nil
+	}
+	fresh, err := m.store.GetMirror(ctx, mir.ID)
+	if err != nil {
+		return err
+	}
+	if fresh.Status != store.MirrorStatusError {
+		m.probeAndUpdateMirror(ctx, *fresh, false)
+	}
+	return nil
+}
+
+func (m *MirrorManager) buildNodeSyncRequest(node *store.Node, mirrors []store.SubscriptionMirror) (*proto.SyncMirrorsRequest, error) {
+	subPrefix := defaultSubPrefix
+	if m.subPrefixFn != nil {
+		if p := strings.Trim(strings.TrimSpace(m.subPrefixFn()), "/"); p != "" {
+			subPrefix = p
+		}
+	}
+	items := make([]proto.MirrorSyncItem, 0, len(mirrors))
+	if !node.Enabled {
+		return &proto.SyncMirrorsRequest{Mirrors: items}, nil
+	}
+	for _, mir := range mirrors {
+		if !mir.Enabled {
+			continue
+		}
+		keyBytes, err := m.box.DecryptWithAAD(mir.KeyPEMEnc, []byte(mirrorKeyAAD))
+		if err != nil {
+			return nil, fmt.Errorf("decrypt mirror %d key: %w", mir.ID, err)
+		}
+		keyStr := string(keyBytes)
+		crypto.SecureZero(keyBytes)
+		items = append(items, proto.MirrorSyncItem{
+			ID:         mir.ID,
+			Domain:     mir.Domain,
+			ListenMode: mir.ListenMode,
+			ListenPort: mir.ListenPort,
+			CertPEM:    mir.CertPEM,
+			KeyPEM:     keyStr,
+			SubPrefix:  subPrefix,
+		})
+	}
+	return &proto.SyncMirrorsRequest{Mirrors: items}, nil
+}
+
+func (m *MirrorManager) markNodeMirrorsError(ctx context.Context, mirrors []store.SubscriptionMirror, reason string) {
+	now := m.clock()
+	for _, mir := range mirrors {
+		if !mir.Enabled {
+			continue
+		}
+		_ = m.store.UpdateMirrorRuntime(ctx, mir.ID, store.MirrorRuntimeUpdate{
+			Status:              store.MirrorStatusError,
+			LastCheckAt:         &now,
+			LastLatencyMs:       mir.LastLatencyMs,
+			ConsecutiveFailures: max(mir.ConsecutiveFailures, mirrorFailureHysteresis),
+			LastError:           reason,
+		})
+	}
+}
+
+func (m *MirrorManager) markNodeMirrorsOnSyncFailure(ctx context.Context, mirrors []store.SubscriptionMirror, reason string) {
+	now := m.clock()
+	offline := m.hasTunnelSession != nil && len(mirrors) > 0 && !m.hasTunnelSession(mirrors[0].NodeID)
+	for _, mir := range mirrors {
+		if !mir.Enabled {
+			continue
+		}
+		if !offline && mir.Status == store.MirrorStatusActive {
+			// Preserve currently running active mirrors on partial rollback; non-active mirrors surface the error.
+			continue
+		}
+		_ = m.store.UpdateMirrorRuntime(ctx, mir.ID, store.MirrorRuntimeUpdate{
+			Status:              store.MirrorStatusError,
+			LastCheckAt:         &now,
+			LastLatencyMs:       mir.LastLatencyMs,
+			ConsecutiveFailures: mir.ConsecutiveFailures,
+			LastError:           reason,
+		})
+	}
+}
+
+func (m *MirrorManager) applySyncResponseStatuses(ctx context.Context, mirrors []store.SubscriptionMirror, resp *proto.SyncMirrorsResponse) {
+	if resp == nil {
+		return
+	}
+	byID := make(map[int64]proto.MirrorRuntimeStatus, len(resp.Mirrors))
+	for _, st := range resp.Mirrors {
+		byID[st.ID] = st
+	}
+	now := m.clock()
+	for _, mir := range mirrors {
+		if !mir.Enabled {
+			continue
+		}
+		st, ok := byID[mir.ID]
+		if !ok {
+			continue
+		}
+		if !st.Running {
+			_ = m.store.UpdateMirrorRuntime(ctx, mir.ID, store.MirrorRuntimeUpdate{
+				Status:              store.MirrorStatusError,
+				LastCheckAt:         &now,
+				LastLatencyMs:       mir.LastLatencyMs,
+				ConsecutiveFailures: mir.ConsecutiveFailures,
+				LastError:           SanitizeReconcileText(st.LastError),
+			})
+			continue
+		}
+		if mir.Status == store.MirrorStatusError {
+			_ = m.store.UpdateMirrorRuntime(ctx, mir.ID, store.MirrorRuntimeUpdate{
+				Status:              store.MirrorStatusProvisioning,
+				LastCheckAt:         mir.LastCheckAt,
+				LastLatencyMs:       mir.LastLatencyMs,
+				ConsecutiveFailures: 0,
+				LastError:           "",
+			})
+		}
+	}
+}
+
+func (m *MirrorManager) runHealthPass(ctx context.Context) {
+	enabled := true
+	mirrors, err := m.store.ListMirrors(ctx, store.MirrorFilter{Enabled: &enabled})
+	if err != nil {
+		return
+	}
+	for _, mir := range mirrors {
+		if ctx.Err() != nil {
+			return
+		}
+		m.probeAndUpdateMirror(ctx, mir, false)
+	}
+	m.notifyAll(ctx)
+}
+
+func (m *MirrorManager) runHealthPassForNode(ctx context.Context, nodeID int64) {
+	enabled := true
+	mirrors, err := m.store.ListMirrors(ctx, store.MirrorFilter{NodeID: &nodeID, Enabled: &enabled})
+	if err != nil {
+		return
+	}
+	for _, mir := range mirrors {
+		if ctx.Err() != nil {
+			return
+		}
+		m.probeAndUpdateMirror(ctx, mir, false)
+	}
+	m.notifyAll(ctx)
+}
+
+func (m *MirrorManager) probeAndUpdateMirror(ctx context.Context, mir store.SubscriptionMirror, immediateFail bool) {
+	now := m.clock()
+	if !mir.Enabled {
+		return
+	}
+	if !mir.NodeEnabled || mir.NodeConnectionMode != store.NodeConnectionModeReverse {
+		_ = m.store.UpdateMirrorRuntime(ctx, mir.ID, store.MirrorRuntimeUpdate{
+			Status:              store.MirrorStatusError,
+			LastCheckAt:         &now,
+			LastLatencyMs:       mir.LastLatencyMs,
+			ConsecutiveFailures: max(mir.ConsecutiveFailures, mirrorFailureHysteresis),
+			LastError:           "node is disabled or not in reverse mode",
+		})
+		return
+	}
+	if m.hasTunnelSession != nil && !m.hasTunnelSession(mir.NodeID) {
+		_ = m.store.UpdateMirrorRuntime(ctx, mir.ID, store.MirrorRuntimeUpdate{
+			Status:              store.MirrorStatusError,
+			LastCheckAt:         &now,
+			LastLatencyMs:       mir.LastLatencyMs,
+			ConsecutiveFailures: max(mir.ConsecutiveFailures+1, mirrorFailureHysteresis),
+			LastError:           "node reverse tunnel is offline",
+		})
+		return
+	}
+	if mir.CertNotAfter != nil && now.After(*mir.CertNotAfter) {
+		_ = m.store.UpdateMirrorRuntime(ctx, mir.ID, store.MirrorRuntimeUpdate{
+			Status:              store.MirrorStatusError,
+			LastCheckAt:         &now,
+			LastLatencyMs:       mir.LastLatencyMs,
+			ConsecutiveFailures: max(mir.ConsecutiveFailures+1, mirrorFailureHysteresis),
+			LastError:           "mirror TLS certificate has expired",
+		})
+		return
+	}
+
+	latencyMs, err := m.probeHTTPS(ctx, mir)
+	if err == nil {
+		_ = m.store.UpdateMirrorRuntime(ctx, mir.ID, store.MirrorRuntimeUpdate{
+			Status:              store.MirrorStatusActive,
+			LastCheckAt:         &now,
+			LastLatencyMs:       latencyMs,
+			ConsecutiveFailures: 0,
+			LastError:           "",
+		})
+		return
+	}
+
+	failures := mir.ConsecutiveFailures + 1
+	nextStatus := mir.Status
+	if failures >= mirrorFailureHysteresis {
+		nextStatus = store.MirrorStatusDegraded
+	} else if nextStatus == "" || (immediateFail && nextStatus == store.MirrorStatusProvisioning) {
+		nextStatus = store.MirrorStatusDegraded
+	}
+	_ = m.store.UpdateMirrorRuntime(ctx, mir.ID, store.MirrorRuntimeUpdate{
+		Status:              nextStatus,
+		LastCheckAt:         &now,
+		LastLatencyMs:       latencyMs,
+		ConsecutiveFailures: failures,
+		LastError:           SanitizeReconcileText(err.Error()),
+	})
+}
+
+func (m *MirrorManager) probeHTTPS(ctx context.Context, mir store.SubscriptionMirror) (int, error) {
+	probeCtx, cancel := context.WithTimeout(ctx, m.probeTimeout)
+	defer cancel()
+
+	dialFn, err := m.buildProbeDialer(probeCtx, mir.Domain)
+	if err != nil {
+		return 0, err
+	}
+
+	tr := &http.Transport{
+		DialContext:       dialFn,
+		DisableKeepAlives: true,
+		TLSClientConfig: &tls.Config{
+			MinVersion: tls.VersionTLS12,
+			ServerName: mir.Domain,
+			//nolint:gosec // G402: VerifyConnection enforces strict X.509 validation against system roots or pinned mirror cert.
+			InsecureSkipVerify: true,
+			VerifyConnection: func(cs tls.ConnectionState) error {
+				return verifyMirrorTLSConnection(cs, mir.Domain, mir.CertPEM, m.systemRoots, m.clock())
+			},
+		},
+	}
+	defer tr.CloseIdleConnections()
+
+	client := &http.Client{
+		Transport: tr,
+		Timeout:   m.probeTimeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	probeURL := MirrorOriginURL(mir.Domain, mir.ListenPort) + "/healthz"
+	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, probeURL, nil)
+	if err != nil {
+		return 0, err
+	}
+
+	started := m.clock()
+	resp, err := client.Do(req)
+	elapsedMs := int(m.clock().Sub(started).Milliseconds())
+	if elapsedMs < 0 {
+		elapsedMs = 0
+	}
+	if err != nil {
+		return elapsedMs, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+
+	if resp.StatusCode != http.StatusOK {
+		return elapsedMs, fmt.Errorf("healthcheck returned HTTP %d", resp.StatusCode)
+	}
+	return elapsedMs, nil
+}
+
+func (m *MirrorManager) buildProbeDialer(
+	ctx context.Context,
+	domain string,
+) (func(ctx context.Context, network, addr string) (net.Conn, error), error) {
+	if m.probeDialFn != nil {
+		return m.probeDialFn, nil
+	}
+	ips, err := resolveMirrorHostIPs(ctx, domain, m.resolveIPs, m.allowPrivateHealthcheck)
+	if err != nil {
+		return nil, err
+	}
+	return func(dCtx context.Context, network, addr string) (net.Conn, error) {
+		_, port, serr := net.SplitHostPort(addr)
+		if serr != nil {
+			port = "443"
+		}
+		var dialer net.Dialer
+		var lastErr error
+		for _, ip := range ips {
+			conn, derr := dialer.DialContext(dCtx, network, net.JoinHostPort(ip.String(), port))
+			if derr == nil {
+				return conn, nil
+			}
+			lastErr = derr
+		}
+		return nil, lastErr
+	}, nil
+}
+
+func (m *MirrorManager) requireReverseNode(ctx context.Context, nodeID int64) (*store.Node, error) {
+	if nodeID <= 0 {
+		return nil, fmt.Errorf("%w: node_id must be positive", ErrMirrorInvalid)
+	}
+	node, err := m.store.GetNodeByID(ctx, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	if node.ConnectionMode != store.NodeConnectionModeReverse {
+		return nil, ErrMirrorNodeNotReverse
+	}
+	return node, nil
+}
+
+func (m *MirrorManager) nodeLock(nodeID int64) *sync.Mutex {
+	m.nodeLocksMu.Lock()
+	defer m.nodeLocksMu.Unlock()
+	mu, ok := m.nodeLocks[nodeID]
+	if !ok {
+		mu = &sync.Mutex{}
+		m.nodeLocks[nodeID] = mu
+	}
+	return mu
+}
+
+func (m *MirrorManager) notifyEffectiveMirrors(ctx context.Context) {
+	if m.onEffectiveChanged == nil {
+		return
+	}
+	urls, err := m.EffectiveMirrorURLs(ctx)
+	if err != nil {
+		return
+	}
+	m.onEffectiveChanged(urls)
+}
+
+func (m *MirrorManager) notifyAll(ctx context.Context) {
+	m.notifyEffectiveMirrors(ctx)
+	if m.onUpdated != nil {
+		m.onUpdated()
+	}
+}

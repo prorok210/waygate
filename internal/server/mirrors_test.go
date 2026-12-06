@@ -1,0 +1,346 @@
+package server
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"fmt"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+
+	"github.com/prorok210/waygate/internal/store"
+	"github.com/prorok210/waygate/internal/sub"
+	clustersync "github.com/prorok210/waygate/internal/sync"
+)
+
+func generateTestCertPEMPair(t *testing.T, dnsName string) string {
+	t.Helper()
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 62))
+	require.NoError(t, err)
+	tmpl := &x509.Certificate{
+		SerialNumber: serial,
+		Subject:      pkix.Name{CommonName: dnsName},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(365 * 24 * time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		DNSNames:     []string{dnsName},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &priv.PublicKey, priv)
+	require.NoError(t, err)
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+}
+
+func testOpenAPIMirrors(t *testing.T, h *contractHarness) {
+	t.Helper()
+	mockMirrors := NewMockMirrorService(t)
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.Mirrors = mockMirrors
+	})
+	sess := env.fastLogin(t)
+
+	now := time.Now().UTC().Truncate(time.Second)
+	notAfter := now.Add(365 * 24 * time.Hour)
+	sample := store.SubscriptionMirror{
+		ID:                 1,
+		NodeID:             10,
+		NodeName:           "rev-node-1",
+		NodeConnectionMode: store.NodeConnectionModeReverse,
+		Domain:             "m1.example.com",
+		ListenMode:         store.MirrorListenModeDedicatedPort,
+		ListenPort:         2096,
+		TLSMode:            store.MirrorTLSModeCustomPEM,
+		CertPEM:            "CERT",
+		CertNotAfter:       &notAfter,
+		CertIssuer:         "Example CA",
+		CertFingerprint:    "deadbeef",
+		Enabled:            true,
+		Status:             store.MirrorStatusActive,
+		LastCheckAt:        &now,
+		LastLatencyMs:      19,
+		CreatedAt:          now,
+		UpdatedAt:          now,
+	}
+
+	mockMirrors.EXPECT().ListMirrors(mock.Anything, store.MirrorFilter{}).Return([]store.SubscriptionMirror{sample}, nil).Once()
+	h.do(env, http.MethodGet, "/api/v1/mirrors", nil, sess, http.StatusOK)
+
+	mockMirrors.EXPECT().PreflightMirror(mock.Anything, mock.Anything).Return(&clustersync.MirrorPreflightResult{
+		OK:                    true,
+		NodeOnline:            true,
+		MirrorSupported:       true,
+		CanBindPrivilegedPort: true,
+		ResolvedIPs:           []string{"198.51.100.10"},
+		PortConflict:          false,
+		Errors:                []string{},
+		Warnings:              []string{},
+	}, nil).Once()
+	h.do(env, http.MethodPost, "/api/v1/mirrors/preflight", map[string]any{
+		"node_id":     10,
+		"domain":      "m1.example.com",
+		"listen_port": 2096,
+	}, sess, http.StatusOK)
+
+	mockMirrors.EXPECT().CreateMirror(mock.Anything, mock.Anything).Return(&sample, nil).Once()
+	h.do(env, http.MethodPost, "/api/v1/mirrors", map[string]any{
+		"node_id":     10,
+		"domain":      "m1.example.com",
+		"listen_mode": "dedicated_port",
+		"listen_port": 2096,
+		"tls_mode":    "custom_pem",
+		"cert_pem":    "CERT",
+		"key_pem":     "KEY",
+	}, sess, http.StatusCreated)
+
+	mockMirrors.EXPECT().GetMirror(mock.Anything, int64(1)).Return(&sample, nil).Once()
+	h.do(env, http.MethodGet, "/api/v1/mirrors/1", nil, sess, http.StatusOK)
+
+	disabled := sample
+	disabled.Enabled = false
+	disabled.Status = store.MirrorStatusDisabled
+	mockMirrors.EXPECT().UpdateMirror(mock.Anything, int64(1), mock.Anything).Return(&disabled, nil).Once()
+	h.do(env, http.MethodPatch, "/api/v1/mirrors/1", map[string]any{"enabled": false}, sess, http.StatusOK)
+
+	mockMirrors.EXPECT().CheckMirror(mock.Anything, int64(1)).Return(&sample, nil).Once()
+	h.do(env, http.MethodPost, "/api/v1/mirrors/1/check", nil, sess, http.StatusOK)
+
+	mockMirrors.EXPECT().GetMirror(mock.Anything, int64(1)).Return(&sample, nil).Once()
+	mockMirrors.EXPECT().DeleteMirror(mock.Anything, int64(1)).Return(nil).Once()
+	h.do(env, http.MethodDelete, "/api/v1/mirrors/1", nil, sess, http.StatusOK)
+}
+
+func TestMirrorSubProxyHandlerIsolation(t *testing.T) {
+	ctx := context.Background()
+	env := newTestEnv(t)
+
+	rev1 := &store.Node{
+		Name: "rev-1", ConnectionMode: store.NodeConnectionModeReverse, AgentID: "agent-1",
+		AgentAddr: "192.0.2.1:9223", PublicIPv4: "192.0.2.1", CoreType: "xray",
+		RealityMode: "self_steal", RealitySNI: "www.example.com", RealityDest: "www.example.com:443",
+		CoverTLSPort: 443, DirectPort: 443, TransitPort: 8443, HostLabelBase: "rev1", Enabled: true,
+	}
+	rev2 := &store.Node{
+		Name: "rev-2", ConnectionMode: store.NodeConnectionModeReverse, AgentID: "agent-2",
+		AgentAddr: "192.0.2.2:9223", PublicIPv4: "192.0.2.2", CoreType: "xray",
+		RealityMode: "self_steal", RealitySNI: "www.example.com", RealityDest: "www.example.com:443",
+		CoverTLSPort: 443, DirectPort: 443, TransitPort: 8443, HostLabelBase: "rev2", Enabled: true,
+	}
+	require.NoError(t, env.st.CreateNode(ctx, rev1))
+	require.NoError(t, env.st.CreateNode(ctx, rev2))
+
+	c1 := generateTestCertPEMPair(t, "m1.example.com")
+	c2 := generateTestCertPEMPair(t, "m2.example.com")
+	c3 := generateTestCertPEMPair(t, "m3.example.com")
+
+	// Provisioning mirror owned by node 1 (must still pass /healthz over yamux).
+	_, err := env.st.CreateMirror(ctx, &store.SubscriptionMirror{
+		NodeID: rev1.ID, Domain: "m1.example.com", ListenMode: store.MirrorListenModeDedicatedPort,
+		ListenPort: 2096, TLSMode: store.MirrorTLSModeCustomPEM, CertPEM: c1,
+		Enabled: true, Status: store.MirrorStatusProvisioning,
+	})
+	require.NoError(t, err)
+	// Active mirror owned by node 2.
+	_, err = env.st.CreateMirror(ctx, &store.SubscriptionMirror{
+		NodeID: rev2.ID, Domain: "m2.example.com", ListenMode: store.MirrorListenModeDedicatedPort,
+		ListenPort: 2096, TLSMode: store.MirrorTLSModeCustomPEM, CertPEM: c2,
+		Enabled: true, Status: store.MirrorStatusActive,
+	})
+	require.NoError(t, err)
+	// Disabled mirror on node 1.
+	_, err = env.st.CreateMirror(ctx, &store.SubscriptionMirror{
+		NodeID: rev1.ID, Domain: "m3.example.com", ListenMode: store.MirrorListenModeDedicatedPort,
+		ListenPort: 2096, TLSMode: store.MirrorTLSModeCustomPEM, CertPEM: c3,
+		Enabled: false, Status: store.MirrorStatusDisabled,
+	})
+	require.NoError(t, err)
+
+	// Create test user + subscription token.
+	u := &store.User{Username: "alice", Status: "active"}
+	require.NoError(t, env.st.CreateUser(ctx, u))
+	subRec := &store.Subscription{
+		UserID: u.ID, Name: "default", XrayEmail: "alice@default.waygate.local",
+		VLESSUUID: "11111111-1111-4111-8111-111111111111", SubToken: "00001111222233330000111122223333",
+		Status: "active", TrafficResetStrategy: "none",
+	}
+	require.NoError(t, env.st.CreateSubscription(ctx, subRec))
+
+	sp, err := clustersync.NewSubProvider(clustersync.SubProviderConfig{
+		Store: stPtr(env.st), SubBaseURL: "https://sub.example.com", SubPrefix: "s",
+	})
+	require.NoError(t, err)
+	subH, err := sub.NewHandler("s", sp, sub.WithTrustProxy(true))
+	require.NoError(t, err)
+
+	dynFn := func() sub.DynamicHandlerConfig { return sub.DynamicHandlerConfig{Prefix: "s"} }
+	node1Proxy := NewMirrorSubProxyHandler(rev1.ID, env.st, subH, dynFn)
+
+	// 1. Valid request on node 1's mirror serves /healthz and /s/<token>.
+	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	req.Host = "m1.example.com:2096"
+	req.Header.Set("X-Waygate-Mirror-Origin", "https://m1.example.com:2096")
+	req.Header.Set("X-Forwarded-For", "198.51.100.42")
+	rec := httptest.NewRecorder()
+	node1Proxy.ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusOK, rec.Code)
+
+	subReq := httptest.NewRequest(http.MethodGet, "/s/"+subRec.SubToken+"?format=json", nil)
+	subReq.Host = "m1.example.com:2096"
+	subReq.Header.Set("X-Waygate-Mirror-Origin", "https://m1.example.com:2096")
+	subRecW := httptest.NewRecorder()
+	node1Proxy.ServeHTTP(subRecW, subReq)
+	assert.Equal(t, http.StatusOK, subRecW.Code)
+
+	// 2. Admin API routes are strictly unreachable over reverse sub proxy.
+	adminReq := httptest.NewRequest(http.MethodGet, "/api/v1/nodes", nil)
+	adminReq.Host = "m1.example.com:2096"
+	adminRec := httptest.NewRecorder()
+	node1Proxy.ServeHTTP(adminRec, adminReq)
+	assert.Equal(t, http.StatusNotFound, adminRec.Code)
+
+	// 3. Cross-node ownership: requesting node 2's mirror over node 1's handler fails with 403.
+	crossReq := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	crossReq.Host = "m2.example.com:2096"
+	crossRec := httptest.NewRecorder()
+	node1Proxy.ServeHTTP(crossRec, crossReq)
+	assert.Equal(t, http.StatusForbidden, crossRec.Code)
+
+	// 4. Disabled mirror fails with 403.
+	disReq := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	disReq.Host = "m3.example.com:2096"
+	disRec := httptest.NewRecorder()
+	node1Proxy.ServeHTTP(disRec, disReq)
+	assert.Equal(t, http.StatusForbidden, disRec.Code)
+
+	// 5. Method other than GET/HEAD rejected with 405.
+	postReq := httptest.NewRequest(http.MethodPost, "/s/"+subRec.SubToken, strings.NewReader("{}"))
+	postReq.Host = "m1.example.com:2096"
+	postRec := httptest.NewRecorder()
+	node1Proxy.ServeHTTP(postRec, postReq)
+	assert.Equal(t, http.StatusMethodNotAllowed, postRec.Code)
+
+	// 6. Disabling node 1 causes fail-closed 403 even for m1.
+	rev1.Enabled = false
+	require.NoError(t, env.st.UpdateNode(ctx, rev1))
+	disNodeReq := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	disNodeReq.Host = "m1.example.com:2096"
+	disNodeRec := httptest.NewRecorder()
+	node1Proxy.ServeHTTP(disNodeRec, disNodeReq)
+	assert.Equal(t, http.StatusForbidden, disNodeRec.Code)
+}
+
+func TestRuntimeSettingsMirrorMergeAndPrefixHook(t *testing.T) {
+	ctx := context.Background()
+	env := newTestEnv(t)
+
+	mgr, err := NewRuntimeSettingsManager(RuntimeSettingsConfig{
+		Store: env.st,
+		General: clustersync.GeneralSettings{
+			SubBaseURL:         "https://primary.example.com",
+			SubMirrorURLs:      []string{"https://manual1.example.com", "https://dup.example.com:2096"},
+			SubPrefix:          "s",
+			ProfileTitle:       "Test",
+			ProfileUpdateHours: 12,
+		},
+	})
+	require.NoError(t, err)
+
+	var prefixHookCalls atomic.Int32
+	mgr.SetOnSubPrefixChanged(func(context.Context) {
+		prefixHookCalls.Add(1)
+	})
+	mgr.SetManagedMirrorURLs([]string{
+		"https://managed1.example.com:2096",
+		"https://dup.example.com:2096",
+		"https://primary.example.com",
+	})
+
+	// Manual API continues returning ONLY manual sub_mirror_urls.
+	manualDTO, err := mgr.GetGeneralSettings(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"https://manual1.example.com", "https://dup.example.com:2096"}, manualDTO.SubMirrorURLs)
+
+	// Subscription config & BuildSubMirrors return deduped active managed + manual excluding primary.
+	dyn := mgr.CurrentDynamicHandlerConfig()
+	assert.Equal(t, []string{
+		"https://managed1.example.com:2096",
+		"https://dup.example.com:2096",
+		"https://manual1.example.com",
+	}, dyn.MirrorURLs)
+	eff := mgr.CurrentEffectiveGeneralSettings()
+	assert.Equal(t, dyn.MirrorURLs, eff.SubMirrorURLs)
+	links := mgr.BuildSubMirrors("tok123")
+	require.Len(t, links, 3)
+
+	// Capped at MaxSubMirrorURLs (16).
+	manyManaged := make([]string, 20)
+	for i := range manyManaged {
+		manyManaged[i] = fmt.Sprintf("https://m%d.example.com:2096", i)
+	}
+	mgr.SetManagedMirrorURLs(manyManaged)
+	assert.Len(t, mgr.CurrentEffectiveMirrorURLs(), 16)
+
+	// Updating sub_prefix triggers OnSubPrefixChanged callback cleanly.
+	_, err = mgr.UpdateGeneralSettings(ctx, UpdateGeneralSettingsRequest{
+		ProfileTitle:       "Test",
+		ProfileUpdateHours: 12,
+		SubBaseURL:         "https://primary.example.com",
+		SubPrefix:          "newpfx",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, int32(1), prefixHookCalls.Load())
+}
+
+func TestMirrorAdminHandlersAuditAndValidation(t *testing.T) {
+	ctx := context.Background()
+	mockMirrors := NewMockMirrorService(t)
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.Mirrors = mockMirrors
+	})
+	sess := env.fastLogin(t)
+
+	now := time.Now().UTC()
+	created := store.SubscriptionMirror{
+		ID: 5, NodeID: 2, NodeName: "edge-2", NodeConnectionMode: store.NodeConnectionModeReverse,
+		Domain: "audit.example.com", ListenMode: store.MirrorListenModeDedicatedPort, ListenPort: 2096,
+		TLSMode: store.MirrorTLSModeCustomPEM, CertPEM: "CERT", KeyPEMEnc: []byte("SECRET-KEY-BYTES"),
+		Enabled: true, Status: store.MirrorStatusActive, CreatedAt: now, UpdatedAt: now,
+	}
+	mockMirrors.EXPECT().CreateMirror(mock.Anything, mock.Anything).Return(&created, nil).Once()
+
+	body := map[string]any{
+		"node_id": 2, "domain": "audit.example.com", "listen_port": 2096,
+		"cert_pem": "CERT", "key_pem": "-----BEGIN PRIVATE KEY-----\nSECRET\n-----END PRIVATE KEY-----",
+	}
+	rec := env.doReq(http.MethodPost, "/api/v1/mirrors", body, sess)
+	require.Equal(t, http.StatusCreated, rec.Code)
+	assert.NotContains(t, rec.Body.String(), "PRIVATE KEY")
+
+	// Verify audit_log entry exists and NEVER persists PEM key material.
+	logs, err := env.st.ListAuditLogs(ctx, store.AuditLogFilter{TargetKind: "mirror", Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, logs, 1)
+	assert.Equal(t, "mirror.create", logs[0].Action)
+	assert.NotContains(t, logs[0].MetaJSON, "PRIVATE KEY")
+	assert.NotContains(t, logs[0].MetaJSON, "CERT")
+
+	// Invalid ?node_id query fails with 400.
+	badQueryRec := env.doReq(http.MethodGet, "/api/v1/mirrors?node_id=bad", nil, sess)
+	assert.Equal(t, http.StatusBadRequest, badQueryRec.Code)
+}
+
+func stPtr(s *store.Store) *store.Store { return s }

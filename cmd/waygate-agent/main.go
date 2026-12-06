@@ -36,6 +36,7 @@ type AgentConfig struct {
 	StatePath          string `json:"state_path"`
 	CoresDir           string `json:"cores_dir"`
 	CACertPath         string `json:"ca_cert_path"`
+	MirrorListenHost   string `json:"mirror_listen_host,omitempty"`
 	ServerCertPath     string `json:"server_cert_path"`
 	ServerKeyPath      string `json:"server_key_path"`
 	AllowedClientCN    string `json:"allowed_client_cn"`
@@ -228,6 +229,7 @@ func applyServeEnv(cfg *AgentConfig, getenv func(string) string, explicit *expli
 		{"WAYGATE_AGENT_STATE_PATH", &cfg.StatePath},
 		{"WAYGATE_AGENT_CORES_DIR", &cfg.CoresDir},
 		{"WAYGATE_AGENT_CA_CERT", &cfg.CACertPath},
+		{"WAYGATE_AGENT_MIRROR_LISTEN_HOST", &cfg.MirrorListenHost},
 		{"WAYGATE_AGENT_CERT", &cfg.ServerCertPath},
 		{"WAYGATE_AGENT_KEY", &cfg.ServerKeyPath},
 		{"WAYGATE_AGENT_ALLOWED_CLIENT_CN", &cfg.AllowedClientCN},

@@ -1376,3 +1376,147 @@ func TestAgentClientCoreInstallAndUploadContracts(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(rawCaps), `"supports_core_install":true`)
 }
+
+func TestAgentClientSyncMirrorsAndHealthExtensions(t *testing.T) {
+	var (
+		mu          sync.Mutex
+		gotRequests []SyncMirrorsRequest
+		gotRawBody  []byte
+	)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+PathHealth, func(w http.ResponseWriter, _ *http.Request) {
+		expiry := "2027-01-01T00:00:00Z"
+		WriteJSON(w, http.StatusOK, HealthResponse{
+			AgentVersion:          "0.2.0",
+			Role:                  "entry",
+			MirrorSupported:       true,
+			CanBindPrivilegedPort: true,
+			Mirrors: []MirrorRuntimeStatus{
+				{
+					ID:           11,
+					Domain:       "sub.example.com",
+					ListenPort:   2096,
+					Running:      true,
+					CertNotAfter: &expiry,
+				},
+			},
+		})
+	})
+	mux.HandleFunc("PUT "+PathMirrorsSync, func(w http.ResponseWriter, r *http.Request) {
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		var req SyncMirrorsRequest
+		if err := DecodeStrict(bytes.NewReader(raw), &req, DefaultMaxBodyBytes); err != nil {
+			WriteJSON(w, http.StatusBadRequest, ErrorResponse{Code: "invalid_json", Error: err.Error()})
+			return
+		}
+		mu.Lock()
+		gotRequests = append(gotRequests, req)
+		gotRawBody = raw
+		mu.Unlock()
+
+		resp := SyncMirrorsResponse{
+			Mirrors: make([]MirrorRuntimeStatus, len(req.Mirrors)),
+		}
+		for i, m := range req.Mirrors {
+			resp.Mirrors[i] = MirrorRuntimeStatus{
+				ID:         m.ID,
+				Domain:     m.Domain,
+				ListenPort: m.ListenPort,
+				Running:    true,
+			}
+		}
+		WriteJSON(w, http.StatusOK, resp)
+	})
+
+	srv, cliTLS, _ := setupMTLSAgentServer(t, mux)
+	client, err := NewAgentClient(srv.URL, cliTLS, 5*time.Second)
+	require.NoError(t, err)
+	defer client.CloseIdleConnections()
+
+	ctx := context.Background()
+	health, err := client.Health(ctx)
+	require.NoError(t, err)
+	assert.True(t, health.MirrorSupported)
+	assert.True(t, health.CanBindPrivilegedPort)
+	require.Len(t, health.Mirrors, 1)
+	assert.Equal(t, "sub.example.com", health.Mirrors[0].Domain)
+	assert.True(t, health.Mirrors[0].Running)
+	require.NotNil(t, health.Mirrors[0].CertNotAfter)
+
+	syncResp, err := client.SyncMirrors(ctx, &SyncMirrorsRequest{
+		Mirrors: []MirrorSyncItem{
+			{
+				ID:         11,
+				Domain:     " sub.example.com ",
+				ListenPort: 2096,
+				CertPEM:    "CERT",
+				KeyPEM:     "KEY",
+				SubPrefix:  "s",
+			},
+		},
+	})
+	require.NoError(t, err)
+	require.Len(t, syncResp.Mirrors, 1)
+	assert.Equal(t, int64(11), syncResp.Mirrors[0].ID)
+	assert.Equal(t, "sub.example.com", syncResp.Mirrors[0].Domain)
+	assert.True(t, syncResp.Mirrors[0].Running)
+
+	// Empty slice sync disables/removes all mirrors cleanly (JSON array, never null).
+	emptyResp, err := client.SyncMirrors(ctx, &SyncMirrorsRequest{})
+	require.NoError(t, err)
+	assert.Empty(t, emptyResp.Mirrors)
+	mu.Lock()
+	assert.Contains(t, string(gotRawBody), `"mirrors":[]`)
+	require.Len(t, gotRequests, 2)
+	assert.Equal(t, MirrorListenModeDedicatedPort, gotRequests[0].Mirrors[0].ListenMode)
+	mu.Unlock()
+
+	// Client-side validation rejects malformed items fail-closed.
+	validItem := MirrorSyncItem{
+		ID:         1,
+		Domain:     "sub.example.com",
+		ListenMode: MirrorListenModeDedicatedPort,
+		ListenPort: 2096,
+		CertPEM:    "CERT",
+		KeyPEM:     "KEY",
+		SubPrefix:  "s",
+	}
+	_, err = client.SyncMirrors(ctx, nil)
+	require.ErrorIs(t, err, ErrInvalidRequest)
+
+	badDomain := validItem
+	badDomain.Domain = " "
+	_, err = client.SyncMirrors(ctx, &SyncMirrorsRequest{Mirrors: []MirrorSyncItem{badDomain}})
+	require.ErrorIs(t, err, ErrInvalidRequest)
+
+	badMode := validItem
+	badMode.ListenMode = "nginx"
+	_, err = client.SyncMirrors(ctx, &SyncMirrorsRequest{Mirrors: []MirrorSyncItem{badMode}})
+	require.ErrorIs(t, err, ErrInvalidRequest)
+
+	badPort := validItem
+	badPort.ListenPort = 70000
+	_, err = client.SyncMirrors(ctx, &SyncMirrorsRequest{Mirrors: []MirrorSyncItem{badPort}})
+	require.ErrorIs(t, err, ErrInvalidRequest)
+
+	badKey := validItem
+	badKey.KeyPEM = ""
+	_, err = client.SyncMirrors(ctx, &SyncMirrorsRequest{Mirrors: []MirrorSyncItem{badKey}})
+	require.ErrorIs(t, err, ErrInvalidRequest)
+
+	badPrefix := validItem
+	badPrefix.SubPrefix = " "
+	_, err = client.SyncMirrors(ctx, &SyncMirrorsRequest{Mirrors: []MirrorSyncItem{badPrefix}})
+	require.ErrorIs(t, err, ErrInvalidRequest)
+
+	// Strict JSON unknown-field checks.
+	var badReq SyncMirrorsRequest
+	require.ErrorIs(t, DecodeStrict(strings.NewReader(`{"mirrors":[],"extra":1}`), &badReq, DefaultMaxBodyBytes), ErrInvalidJSON)
+	var badResp SyncMirrorsResponse
+	require.ErrorIs(t, DecodeStrict(strings.NewReader(`{"mirrors":[],"extra":1}`), &badResp, DefaultMaxBodyBytes), ErrInvalidJSON)
+}

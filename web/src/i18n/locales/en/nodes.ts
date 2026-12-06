@@ -36,6 +36,7 @@ export const nodesEn = {
   restartCore: 'Restart Core',
   coreNotConfiguredActionHint: 'Configure a proxy core on this node before syncing or restarting.',
   rebootVm: 'Reboot VM',
+  makeSubscriptionMirror: 'Make Subscription Mirror',
   enable: 'Enable',
   disable: 'Disable',
   delete: 'Delete',
@@ -412,5 +413,7 @@ export const nodesEn = {
   workbench: nodesWorkbenchEn,
   coreInstall: nodesCoreInstallEn,
   ...nodesCoreEn,
+  mirrorsCountBadge: '{{active}}/{{total}} mirrors',
+  mirrorsCountBadgeAria: '{{active}} active of {{total}} subscription mirrors',
   generateRealityKeypair: 'Generate REALITY Keypair',
 } as const;
