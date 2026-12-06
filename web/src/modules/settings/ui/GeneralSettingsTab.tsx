@@ -1,4 +1,5 @@
 import type { FormEvent } from 'react';
+import { Link } from '@tanstack/react-router';
 import { formatApiError } from '@/common/formatApiError';
 import { Button, FormField, InlineAlertBanner, Skeleton, TextInput, Textarea } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -185,6 +186,17 @@ export function GeneralSettingsTab({ onDirtyChange }: GeneralSettingsTabProps) {
                 hasError={Boolean(state.fieldErrors.sub_mirror_urls)}
               />
             </FormField>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line-hairline bg-input px-3 py-2 md:col-span-2">
+              <span className="type-meta text-fg-secondary">{t('mirrors.generalHint')}</span>
+              <Link
+                to="/subscriptions"
+                search={{ tab: 'mirrors' }}
+                className="type-meta shrink-0 font-medium text-accent-signal hover:underline"
+              >
+                {t('mirrors.manageMirrorsLink')} →
+              </Link>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line-divider pt-4">

@@ -226,6 +226,9 @@ export class SSEClient {
     es.addEventListener('alert_transition', (ev) => {
       this.dispatchEvent('alert_transition', ev as MessageEvent<string>);
     });
+    es.addEventListener('mirrors.updated', (ev) => {
+      this.dispatchEvent('mirrors.updated', ev as MessageEvent<string>);
+    });
   }
 
   private dispatchEvent<K extends SSEEventType>(eventType: K, ev: MessageEvent<string>): void {

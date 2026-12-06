@@ -86,6 +86,9 @@ export function SSEProvider({
             queryClient.setQueryData<MetricsSummaryResponse | undefined>(['metrics', 'summary'], (prev) =>
               prev ? { ...prev, active_alerts_count: ev.active_alerts_count } : undefined,
             );
+          } else if (eventType === 'mirrors.updated') {
+            void queryClient.invalidateQueries({ queryKey: ['mirrors'] });
+            void queryClient.invalidateQueries({ queryKey: ['subscriptions'] });
           }
         },
         onPollData: (summary, firing, ts) => {
@@ -97,6 +100,7 @@ export function SSEProvider({
           void queryClient.invalidateQueries({ queryKey: ['metrics', 'summary'] });
           void queryClient.invalidateQueries({ queryKey: ['nodes', 'list'] });
           void queryClient.invalidateQueries({ queryKey: ['alerts', 'events'] });
+          void queryClient.invalidateQueries({ queryKey: ['mirrors'] });
         },
         onUnauthorized,
       }),

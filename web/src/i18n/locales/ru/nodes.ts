@@ -38,6 +38,7 @@ export const nodesRu = {
   restartCore: 'Перезапустить ядро',
   coreNotConfiguredActionHint: 'Сначала настройте прокси-ядро на узле для синхронизации и перезапуска.',
   rebootVm: 'Перезагрузить VM',
+  makeSubscriptionMirror: 'Сделать зеркалом подписки',
   enable: 'Включить',
   disable: 'Отключить',
   delete: 'Удалить',
@@ -408,5 +409,7 @@ export const nodesRu = {
   workbench: nodesWorkbenchRu,
   coreInstall: nodesCoreInstallRu,
   ...nodesCoreRu,
+  mirrorsCountBadge: '{{active}}/{{total}} зерк.',
+  mirrorsCountBadgeAria: '{{active}} активных из {{total}} зеркал подписок',
   generateRealityKeypair: 'Сгенерировать ключи REALITY',
 } as const satisfies DeepStringify<typeof nodesEn>;

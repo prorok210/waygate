@@ -136,6 +136,18 @@ export type MetricsTimeseriesResponse = Schemas['MetricsTimeseriesResponse'];
 export type SSEMetricTickEvent = Schemas['SSEMetricTickEvent'];
 export type SSENodeStatusEvent = Schemas['SSENodeStatusEvent'];
 export type SSEAlertTransitionEvent = Schemas['SSEAlertTransitionEvent'];
+export type SSEMirrorsUpdatedEvent = Schemas['SSEMirrorsUpdatedEvent'];
+
+// Managed Subscription Mirrors (9)
+export type MirrorListenMode = Schemas['MirrorListenMode'];
+export type MirrorTLSMode = Schemas['MirrorTLSMode'];
+export type MirrorStatus = Schemas['MirrorStatus'];
+export type MirrorDTO = Schemas['MirrorDTO'];
+export type MirrorListResponse = Schemas['MirrorListResponse'];
+export type MirrorPreflightRequest = Schemas['MirrorPreflightRequest'];
+export type MirrorPreflightResult = Schemas['MirrorPreflightResult'];
+export type CreateMirrorRequest = Schemas['CreateMirrorRequest'];
+export type UpdateMirrorRequest = Schemas['UpdateMirrorRequest'];
 
 // Alerts, Mutes & Webhook (12)
 export type AlertRuleDTO = Schemas['AlertRuleDTO'];
@@ -207,12 +219,13 @@ export type UpdateSubscriptionPageSettingsRequest = Schemas['UpdateSubscriptionP
 export type SubscriptionPagePreviewResponse = Schemas['SubscriptionPagePreviewResponse'];
 
 // UI Helper Types
-export type SSEEventType = 'metric_tick' | 'node_status' | 'alert_transition';
+export type SSEEventType = 'metric_tick' | 'node_status' | 'alert_transition' | 'mirrors.updated';
 
 export type SSEEventMap = {
   metric_tick: SSEMetricTickEvent;
   node_status: SSENodeStatusEvent;
   alert_transition: SSEAlertTransitionEvent;
+  'mirrors.updated': SSEMirrorsUpdatedEvent;
 };
 
 export type TriState<T> = T | null | undefined;

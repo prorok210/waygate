@@ -370,7 +370,15 @@ export const MOCK_NODES: NodeDTO[] = [
   {
     id: 4,
     name: 'standby-fi-04',
-    agent_addr: '10.250.0.4:9223',
+    agent_addr: '',
+    agent_id: 'agent-standby-fi-04',
+    connection_mode: 'reverse',
+    tunnel: {
+      connected: true,
+      transport: 'mtls',
+      remote_addr: '198.51.100.84:51234',
+      uptime_sec: 14400,
+    },
     agent_version: '0.5.0',
     behind_sni_mux: false,
     exit_sni_mux: false,

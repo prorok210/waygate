@@ -322,6 +322,9 @@ func TestOpenAPIContractAllAdminResources(t *testing.T) {
 	t.Run("GatewaysAndChains", func(t *testing.T) {
 		testOpenAPIGatewaysAndChains(t, h)
 	})
+	t.Run("Mirrors", func(t *testing.T) {
+		testOpenAPIMirrors(t, h)
+	})
 	t.Run("IPProvidersAndRotations", func(t *testing.T) {
 		testOpenAPIIPProvidersAndRotations(t, h)
 	})
@@ -1777,6 +1780,7 @@ var sseEventOpenAPISchemas = map[string]string{
 	SSEEventMetricTick:      "SSEMetricTickEvent",
 	SSEEventNodeStatus:      "SSENodeStatusEvent",
 	SSEEventAlertTransition: "SSEAlertTransitionEvent",
+	SSEEventMirrorsUpdated:  "SSEMirrorsUpdatedEvent",
 }
 
 func validateOpenAPISchemaJSON(t *testing.T, doc *openapi3.T, schemaName string, rawJSON []byte) {
@@ -1979,6 +1983,10 @@ func TestOpenAPISSEEventPayloadsMatchSchemas(t *testing.T) {
 	delRec := env.doReq(http.MethodDelete, "/api/v1/nodes/"+nodeIDStr, nil, sess)
 	require.Equal(t, http.StatusOK, delRec.Code)
 	assertLiveFrameMatchesOpenAPI(SSEEventNodeStatus)
+
+	// 4. mirrors.updated SSE payload matches OpenAPI schema.
+	env.srv.sseHub.PublishMirrorsUpdated(1700000000)
+	assertLiveFrameMatchesOpenAPI(SSEEventMirrorsUpdated)
 
 	// 4. Negative sanity check: ensure VisitJSON actively rejects missing required fields and invalid date-time formats.
 	tickSchema := doc.Components.Schemas["SSEMetricTickEvent"].Value

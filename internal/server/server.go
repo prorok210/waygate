@@ -37,6 +37,7 @@ type Server struct {
 	nodes                NodeController
 	gateways             GatewayService
 	chains               ChainService
+	mirrors              MirrorService
 	ip                   IPService
 	notify               NotifyTester
 	alertNotifier        AlertNotifier
@@ -107,6 +108,7 @@ func New(cfg Config) (*Server, error) {
 		nodes:                cfg.Nodes,
 		gateways:             cfg.Gateways,
 		chains:               cfg.Chains,
+		mirrors:              cfg.Mirrors,
 		ip:                   cfg.IP,
 		notify:               cfg.Notify,
 		alertNotifier:        cfg.AlertNotifier,
@@ -403,6 +405,11 @@ func (s *Server) registerOpsAndSettingsRoutes(m *http.ServeMux) {
 	m.HandleFunc("/api/v1/chains", s.routeChains)
 	m.HandleFunc("/api/v1/chains/{id}", s.routeChainByID)
 	m.HandleFunc("/api/v1/chains/{id}/probe", s.routeChainProbe)
+
+	m.HandleFunc("/api/v1/mirrors", s.routeMirrors)
+	m.HandleFunc("/api/v1/mirrors/preflight", s.routeMirrorPreflight)
+	m.HandleFunc("/api/v1/mirrors/{id}", s.routeMirrorByID)
+	m.HandleFunc("/api/v1/mirrors/{id}/check", s.routeMirrorCheck)
 
 	m.HandleFunc("/api/v1/ip/checks", s.routeIPChecks)
 	m.HandleFunc("/api/v1/ip/checks/run", s.routeIPChecksRun)

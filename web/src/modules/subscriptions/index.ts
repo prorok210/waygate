@@ -6,7 +6,7 @@ export type { DeliveryFormatTab, UseSubscriptionDeliveryOptions } from './hooks/
 export { useSubscriptionForm } from './hooks/useSubscriptionForm';
 export type { UseSubscriptionFormOptions } from './hooks/useSubscriptionForm';
 export { useSubscriptionsPage } from './hooks/useSubscriptionsPage';
-export type { SubscriptionStatusFilter } from './hooks/useSubscriptionsPage';
+export type { SubscriptionStatusFilter, SubscriptionsTab } from './hooks/useSubscriptionsPage';
 export {
   areIdArraysEqual,
   buildDerivedFormatUrl,
@@ -36,3 +36,5 @@ export { SubscriptionFormatPreview } from './ui/SubscriptionFormatPreview';
 export type { SubscriptionFormatPreviewProps } from './ui/SubscriptionFormatPreview';
 export { SubscriptionFormDrawer } from './ui/SubscriptionFormDrawer';
 export type { SubscriptionFormDrawerProps } from './ui/SubscriptionFormDrawer';
+export { SubscriptionMobileCard } from './ui/SubscriptionMobileCard';
+export type { SubscriptionMobileCardProps } from './ui/SubscriptionMobileCard';

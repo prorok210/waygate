@@ -39,6 +39,7 @@ type agentExampleConfig struct {
 	StatePath          string `json:"state_path"`
 	CoresDir           string `json:"cores_dir"`
 	CACertPath         string `json:"ca_cert_path"`
+	MirrorListenHost   string `json:"mirror_listen_host"`
 	ServerCertPath     string `json:"server_cert_path"`
 	ServerKeyPath      string `json:"server_key_path"`
 	AllowedClientCN    string `json:"allowed_client_cn"`

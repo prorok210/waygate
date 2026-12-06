@@ -534,6 +534,7 @@ export type paths = {
          *     - `metric_tick`: `SSEMetricTickEvent`
          *     - `node_status`: `SSENodeStatusEvent`
          *     - `alert_transition`: `SSEAlertTransitionEvent`
+         *     - `mirrors.updated`: `SSEMirrorsUpdatedEvent`
          *     Enforces a bounded active-connection limit (`429 rate_limited` + `Retry-After` when full).
          */
         get: operations["streamEvents"];
@@ -821,6 +822,80 @@ export type paths = {
         get: operations["getMetricsTimeseries"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mirrors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List managed subscription mirrors
+         * @description Returns managed reverse-node subscription mirrors without exposing encrypted private keys.
+         */
+        get: operations["listMirrors"];
+        put?: never;
+        /** Create a managed subscription mirror */
+        post: operations["createMirror"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mirrors/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a managed subscription mirror by ID */
+        get: operations["getMirror"];
+        put?: never;
+        post?: never;
+        /** Delete a managed subscription mirror */
+        delete: operations["deleteMirror"];
+        options?: never;
+        head?: never;
+        /** Update a managed subscription mirror */
+        patch: operations["updateMirror"];
+        trace?: never;
+    };
+    "/api/v1/mirrors/{id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Trigger an immediate health check for a managed mirror */
+        post: operations["checkMirror"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mirrors/preflight": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run preflight readiness checks for a mirror configuration */
+        post: operations["preflightMirror"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2100,6 +2175,17 @@ export type components = {
             /** @description Proxy URI (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `socks://`, `http://`, `https://`) or WireGuard INI configuration. */
             raw_config: string;
         };
+        CreateMirrorRequest: {
+            cert_pem: string;
+            domain: string;
+            enabled?: boolean;
+            key_pem: string;
+            listen_mode?: components["schemas"]["MirrorListenMode"];
+            listen_port?: number;
+            /** Format: int64 */
+            node_id: number;
+            tls_mode?: components["schemas"]["MirrorTLSMode"];
+        };
         CreateNodeJoinTokenRequest: {
             /**
              * @description Optional fixed node name assigned during enrollment.
@@ -2751,6 +2837,97 @@ export type components = {
             points: components["schemas"]["MetricPointDTO"][];
             range: components["schemas"]["TimeseriesRange"];
         };
+        MirrorDTO: {
+            /** @example a1b2c3d4 */
+            cert_fingerprint?: string;
+            /** @example Cloudflare Origin CA */
+            cert_issuer?: string;
+            /**
+             * Format: date-time
+             * @example 2027-01-01T00:00:00Z
+             */
+            cert_not_after?: string;
+            /** @example 0 */
+            consecutive_failures: number;
+            /**
+             * Format: date-time
+             * @example 2026-01-01T00:00:00Z
+             */
+            created_at: string;
+            /** @example sub.example.com */
+            domain: string;
+            /** @example true */
+            enabled: boolean;
+            /** @example true */
+            has_cert: boolean;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            id: number;
+            /**
+             * Format: date-time
+             * @example 2026-01-01T00:05:00Z
+             */
+            last_check_at?: string;
+            /** @example  */
+            last_error?: string;
+            /** @example 25 */
+            last_latency_ms: number;
+            listen_mode: components["schemas"]["MirrorListenMode"];
+            /** @example 2096 */
+            listen_port: number;
+            /** @enum {string} */
+            node_connection_mode: "direct" | "reverse";
+            /**
+             * Format: int64
+             * @example 2
+             */
+            node_id: number;
+            /** @example edge-reverse-1 */
+            node_name: string;
+            status: components["schemas"]["MirrorStatus"];
+            tls_mode: components["schemas"]["MirrorTLSMode"];
+            /**
+             * Format: date-time
+             * @example 2026-01-01T00:05:00Z
+             */
+            updated_at: string;
+            /**
+             * Format: uri
+             * @example https://sub.example.com:2096
+             */
+            url: string;
+        };
+        /** @enum {string} */
+        MirrorListenMode: "dedicated_port" | "reverse_proxy";
+        MirrorListResponse: {
+            items: components["schemas"]["MirrorDTO"][];
+        };
+        MirrorPreflightRequest: {
+            cert_pem?: string;
+            domain: string;
+            key_pem?: string;
+            listen_mode?: components["schemas"]["MirrorListenMode"];
+            listen_port?: number;
+            /** Format: int64 */
+            node_id: number;
+            tls_mode?: components["schemas"]["MirrorTLSMode"];
+        };
+        MirrorPreflightResult: {
+            can_bind_privileged_port: boolean;
+            errors: string[];
+            mirror_supported: boolean;
+            node_online: boolean;
+            ok: boolean;
+            port_conflict: boolean;
+            resolved_ips: string[];
+            warnings: string[];
+        };
+        /** @enum {string} */
+        MirrorStatus: "provisioning" | "active" | "degraded" | "error" | "disabled";
+        /** @enum {string} */
+        MirrorTLSMode: "custom_pem" | "acme_http01" | "acme_dns01";
         NodeBoundProviderDTO: {
             capabilities: components["schemas"]["ProviderCapabilitiesDTO"];
             category: components["schemas"]["ProviderCategory"];
@@ -3724,6 +3901,13 @@ export type components = {
              */
             ts: number;
         };
+        SSEMirrorsUpdatedEvent: {
+            /**
+             * Format: int64
+             * @example 1700000000
+             */
+            timestamp: number;
+        };
         SSENodeStatusEvent: {
             /**
              * @description Lifecycle or status transition action (`created`, `updated`, `deleted`).
@@ -4018,6 +4202,17 @@ export type components = {
             sub_mirror_urls?: string[];
             /** @example /sub */
             sub_prefix: string;
+        };
+        UpdateMirrorRequest: {
+            cert_pem?: string;
+            domain?: string;
+            enabled?: boolean;
+            key_pem?: string;
+            listen_mode?: components["schemas"]["MirrorListenMode"];
+            listen_port?: number;
+            /** Format: int64 */
+            node_id?: number;
+            tls_mode?: components["schemas"]["MirrorTLSMode"];
         };
         UpdateSubscriptionPageSettingsRequest: {
             /** @description Optional announcement banner (trimmed; all ASCII control characters `< 0x20` or `0x7f`, including `\n` and `\t`, rejected). */
@@ -4331,6 +4526,8 @@ export type components = {
         ChainId: number;
         /** @description Positive numeric external gateway ID. */
         GatewayId: number;
+        /** @description Positive numeric managed subscription mirror ID. */
+        MirrorId: number;
         /** @description Positive numeric cluster node ID. */
         NodeId: number;
         /** @description Positive numeric cloud/DNS provider ID. */
@@ -5885,6 +6082,224 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
+        };
+    };
+    listMirrors: {
+        parameters: {
+            query?: {
+                /** @description Optional reverse node ID filter. */
+                node_id?: number;
+                /** @description Optional mirror status filter. */
+                status?: components["schemas"]["MirrorStatus"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Managed subscription mirrors. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MirrorListResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    createMirror: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateMirrorRequest"];
+            };
+        };
+        responses: {
+            /** @description Managed subscription mirror created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MirrorDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getMirror: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric managed subscription mirror ID. */
+                id: components["parameters"]["MirrorId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Managed subscription mirror metadata. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MirrorDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    deleteMirror: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric managed subscription mirror ID. */
+                id: components["parameters"]["MirrorId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Managed mirror deleted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OKResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    updateMirror: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric managed subscription mirror ID. */
+                id: components["parameters"]["MirrorId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateMirrorRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated managed subscription mirror metadata. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MirrorDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    checkMirror: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric managed subscription mirror ID. */
+                id: components["parameters"]["MirrorId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Updated mirror status after active healthcheck. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MirrorDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    preflightMirror: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MirrorPreflightRequest"];
+            };
+        };
+        responses: {
+            /** @description Preflight readiness evaluation result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MirrorPreflightResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     listNodeJoinTokens: {

@@ -102,6 +102,7 @@ export function SubscriptionDeliveryDrawer({
               onCopy={(key, text, label) => void delivery.handleCopy(key, text, label)}
               onRotateClick={() => delivery.setRotateConfirmOpen(true)}
               onNavigateUser={() => onOpenChange(false)}
+              onManageMirrors={() => onOpenChange(false)}
             />
 
             <SubscriptionFormatPreview

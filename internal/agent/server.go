@@ -54,6 +54,7 @@ type ServerConfig struct {
 	Clock         func() time.Time
 	MaxBodyBytes  int64
 	ErrorLog      *log.Logger
+	MirrorServer  *MirrorServer
 }
 
 // Server serves the /agent/v1/* mTLS HTTPS API for waygated.
@@ -74,6 +75,7 @@ type Server struct {
 	startedAt     time.Time
 	maxBodyBytes  int64
 	errorLog      *log.Logger
+	mirrorServer  *MirrorServer
 	handler       http.Handler
 	trafficPollMu sync.Mutex
 }
@@ -139,6 +141,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		startedAt:     clock(),
 		maxBodyBytes:  maxBody,
 		errorLog:      errLog,
+		mirrorServer:  cfg.MirrorServer,
 	}
 	s.handler = s.buildHandler()
 	return s, nil
@@ -336,6 +339,7 @@ func (s *Server) buildHandler() http.Handler {
 		proto.PathProbeUpstream:     {http.MethodPost, s.handleProbeUpstream},
 		proto.PathProbeTransit:      {http.MethodPost, s.handleProbeTransit},
 		proto.PathXrayRestart:       {http.MethodPost, s.handleRestartXray},
+		proto.PathMirrorsSync:       {http.MethodPut, s.handleSyncMirrors},
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -428,7 +432,37 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 			resp.CertExpiryDays = &v
 		}
 	}
+	if s.mirrorServer != nil {
+		resp.MirrorSupported = true
+		resp.CanBindPrivilegedPort = CanBindPrivilegedPort()
+		resp.Mirrors = s.mirrorServer.Statuses()
+	}
 	proto.WriteJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleSyncMirrors(w http.ResponseWriter, r *http.Request) {
+	if s.mirrorServer == nil {
+		proto.WriteError(w, http.StatusNotImplemented, "mirrors_unsupported", "mirror listener is not enabled on this agent")
+		return
+	}
+	var req proto.SyncMirrorsRequest
+	if err := proto.DecodeStrict(r.Body, &req, s.maxBodyBytes); err != nil {
+		writeDecodeError(w, err)
+		return
+	}
+	statuses, err := s.mirrorServer.Apply(r.Context(), req.Mirrors)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrMirrorValidation):
+			proto.WriteError(w, http.StatusBadRequest, "invalid_mirror_config", SanitizeError(err))
+		case errors.Is(err, ErrMirrorBind):
+			proto.WriteError(w, http.StatusUnprocessableEntity, "mirror_bind_failed", SanitizeError(err))
+		default:
+			proto.WriteError(w, http.StatusInternalServerError, "mirror_sync_error", SanitizeError(err))
+		}
+		return
+	}
+	proto.WriteJSON(w, http.StatusOK, proto.SyncMirrorsResponse{Mirrors: statuses})
 }
 
 func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {

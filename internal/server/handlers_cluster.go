@@ -587,6 +587,15 @@ func (s *Server) resolvePatchRealityKey(w http.ResponseWriter, node *store.Node,
 	return "", true
 }
 
+func (s *Server) notifyMirrorsAfterNodePatch(ctx context.Context, prevNode, curNode store.Node) {
+	if s.mirrors == nil {
+		return
+	}
+	if prevNode.Enabled != curNode.Enabled || prevNode.ConnectionMode != curNode.ConnectionMode {
+		s.mirrors.OnNodeChanged(ctx, curNode.ID)
+	}
+}
+
 func (s *Server) notifyNodePostUpdate(prevConnMode, prevAgentAddr, prevIPv4, prevIPv6 string, node *store.Node) {
 	if prevConnMode == store.NodeConnectionModeReverse && node.ConnectionMode != store.NodeConnectionModeReverse && s.tunnelStatus != nil {
 		s.tunnelStatus.CloseNodeTunnel(node.ID)
@@ -671,6 +680,7 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *aut
 	}
 
 	_ = s.auth.Audit().Record(postCtx, ac.Admin.Username, "node.update", "node", strconv.FormatInt(node.ID, 10), auditMeta)
+	s.notifyMirrorsAfterNodePatch(postCtx, prevNode, *node)
 	if synced {
 		s.publishNodeActionStatusIfNeeded(postCtx, node.ID, syncErr)
 	} else {
@@ -1107,9 +1117,12 @@ func (s *Server) handleDeleteNode(w http.ResponseWriter, r *http.Request, ac *au
 	}
 	s.maybeResetMonitorTarget(existing.ID, existing.PublicIPv4)
 	s.maybeResetMonitorTarget(existing.ID, existing.PublicIPv6)
-	auditCtx, cancelAudit := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
+	postCtx, cancelAudit := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
 	defer cancelAudit()
-	_ = s.auth.Audit().Record(auditCtx, ac.Admin.Username, "node.delete", "node", strconv.FormatInt(id, 10), nil)
+	_ = s.auth.Audit().Record(postCtx, ac.Admin.Username, "node.delete", "node", strconv.FormatInt(id, 10), nil)
+	if s.mirrors != nil {
+		s.mirrors.OnNodeChanged(postCtx, id)
+	}
 	deletedNode := *existing
 	deletedNode.Enabled = false
 	s.publishNodeStatusFromModel("deleted", deletedNode, false, "")

@@ -36,14 +36,62 @@ import {
   resetMockGatewayStore,
 } from './gatewayStore';
 import { mockNotFound as notFound, parseMockId as parseId } from './handlerUtils';
+import { mirrorHandlers } from './handlersMirrors';
 import { nodeHandlers } from './handlersNodes';
-import { opsHandlers, resetMockCoreInstallJobs } from './handlersOps';
+import {
+  getMockGeneralSettings,
+  opsHandlers,
+  resetMockCoreInstallJobs,
+  resetMockGeneralSettings,
+} from './handlersOps';
+import { listMockMirrors, resetMockMirrorStore } from './mirrorStore';
 import { resetMockNodeStore } from './nodeStore';
 
 export function resetMockState(): void {
   resetMockNodeStore();
   resetMockCoreInstallJobs();
   resetMockGatewayStore();
+  resetMockMirrorStore();
+  resetMockGeneralSettings();
+}
+
+function buildMockEffectiveMirrorOrigins(): string[] {
+  const settings = getMockGeneralSettings();
+  const primary = settings.sub_base_url.trim().replace(/\/+$/, '').toLowerCase();
+  const seen = new Set<string>();
+  const origins: string[] = [];
+
+  const pushOrigin = (raw: string) => {
+    const clean = raw.trim().replace(/\/+$/, '');
+    const key = clean.toLowerCase();
+    if (!clean || key === primary || seen.has(key)) return;
+    seen.add(key);
+    origins.push(clean);
+  };
+
+  for (const m of listMockMirrors(undefined, 'active')) {
+    if (m.enabled && m.url) pushOrigin(m.url);
+  }
+  for (const manual of settings.sub_mirror_urls) {
+    pushOrigin(manual);
+  }
+  return origins.slice(0, 16);
+}
+
+function buildMockSubMirrorPath(origin: string, subToken: string): string {
+  const rawPrefix = getMockGeneralSettings().sub_prefix.trim();
+  const cleanPrefix = rawPrefix ? `/${rawPrefix.replace(/^\/+|\/+$/g, '')}` : '/sub';
+  return `${origin}${cleanPrefix}/${subToken}`;
+}
+
+function enrichMockSubscription(sub: SubscriptionDTO): SubscriptionDTO {
+  const mirrorUrls = buildMockEffectiveMirrorOrigins().map((origin) =>
+    buildMockSubMirrorPath(origin, sub.sub_token),
+  );
+  return {
+    ...sub,
+    mirror_urls: mirrorUrls,
+  };
 }
 
 const encoder = new TextEncoder();
@@ -229,7 +277,7 @@ const coreHandlers = [
     if (!user) return notFound('user');
     const detail: UserDetailDTO = {
       ...user,
-      subscriptions: MOCK_SUBSCRIPTIONS.filter((s) => s.user_id === user.id),
+      subscriptions: MOCK_SUBSCRIPTIONS.filter((s) => s.user_id === user.id).map(enrichMockSubscription),
     };
     return HttpResponse.json(detail);
   }),
@@ -261,11 +309,11 @@ const coreHandlers = [
     let items = MOCK_SUBSCRIPTIONS;
     if (userId) items = items.filter((s) => s.user_id === parseId(userId));
     if (status) items = items.filter((s) => s.status === status);
-    return HttpResponse.json({ items });
+    return HttpResponse.json({ items: items.map(enrichMockSubscription) });
   }),
   http.get('/api/v1/subscriptions/:id', ({ params }) => {
     const sub = MOCK_SUBSCRIPTIONS.find((s) => s.id === parseId(params.id));
-    return sub ? HttpResponse.json(sub) : notFound('subscription');
+    return sub ? HttpResponse.json(enrichMockSubscription(sub)) : notFound('subscription');
   }),
   http.post('/api/v1/subscriptions', async ({ request }) => {
     const body = (await request.json().catch(() => ({}))) as Partial<CreateSubscriptionRequest>;
@@ -294,6 +342,21 @@ const coreHandlers = [
   http.get('/api/v1/subscriptions/:id/subscription', ({ params }) => {
     const sub = MOCK_SUBSCRIPTIONS.find((s) => s.id === parseId(params.id));
     if (!sub) return notFound('subscription');
+    const mirrors = buildMockEffectiveMirrorOrigins().map((origin) => {
+      const mSubUrl = buildMockSubMirrorPath(origin, sub.sub_token);
+      return {
+        base_url: origin,
+        sub_url: mSubUrl,
+        formats: {
+          html: `${mSubUrl}?format=html`,
+          vless: `${mSubUrl}?format=vless`,
+          clash: `${mSubUrl}?format=clash`,
+          singbox: `${mSubUrl}?format=singbox`,
+          json: `${mSubUrl}?format=json`,
+        },
+        qr_svg: MOCK_QR_SVG,
+      };
+    });
     return HttpResponse.json({
       sub_url: sub.sub_url,
       qr_svg: MOCK_QR_SVG,
@@ -304,9 +367,9 @@ const coreHandlers = [
         singbox: `${sub.sub_url}?format=singbox`,
         json: `${sub.sub_url}?format=json`,
       },
-      mirrors: [],
+      mirrors,
     });
   }),
 ];
 
-export const handlers = [...coreHandlers, ...nodeHandlers, ...opsHandlers];
+export const handlers = [...coreHandlers, ...nodeHandlers, ...mirrorHandlers, ...opsHandlers];
