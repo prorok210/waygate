@@ -145,6 +145,9 @@ function AddProviderDrawerBody({ onOpenChange }: { onOpenChange: (open: boolean)
               {activeDescriptor.capabilities.can_reboot_server ? (
                 <StatusBadge tone="violet" label={t('providers.capRebootVm')} size="sm" />
               ) : null}
+              {activeDescriptor.capabilities.can_discover_servers ? (
+                <StatusBadge tone="teal" label={t('providers.capDiscoverServers')} size="sm" />
+              ) : null}
               {activeDescriptor.capabilities.can_manage_dns ? (
                 <StatusBadge tone="ok" label={t('providers.capManageDns')} size="sm" />
               ) : null}

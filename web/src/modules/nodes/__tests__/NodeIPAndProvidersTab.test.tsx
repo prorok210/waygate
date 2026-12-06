@@ -21,6 +21,7 @@ const CATALOG: ProviderDescriptorDTO[] = [
       can_manage_dns: false,
       can_reboot_server: true,
       can_rotate_ip: true,
+      can_discover_servers: true,
       requires_manual_ip: false,
     },
     fields: [{ key: 'api_token', label: 'API Token', type: 'password', required: true, secret: true }],
@@ -64,6 +65,7 @@ const CATALOG: ProviderDescriptorDTO[] = [
       can_manage_dns: true,
       can_reboot_server: false,
       can_rotate_ip: false,
+      can_discover_servers: false,
       requires_manual_ip: false,
     },
     fields: [{ key: 'api_token', label: 'API Token', type: 'password', required: true, secret: true }],
@@ -124,9 +126,10 @@ const BOUND_IP_PROVIDER: NonNullable<NodeDetailDTO['ip_provider']> = {
     can_manage_dns: false,
     can_reboot_server: true,
     can_rotate_ip: true,
+    can_discover_servers: true,
     requires_manual_ip: false,
   },
-  meta: {},
+  meta: { server_id: '100201', ip_type: 'primary' },
 };
 
 const BOUND_DNS_PROVIDER: NonNullable<NodeDetailDTO['dns_provider']> = {
@@ -140,6 +143,7 @@ const BOUND_DNS_PROVIDER: NonNullable<NodeDetailDTO['dns_provider']> = {
     can_manage_dns: true,
     can_reboot_server: false,
     can_rotate_ip: false,
+    can_discover_servers: false,
     requires_manual_ip: false,
   },
   meta: {},
@@ -150,6 +154,14 @@ describe('NodeIPAndProvidersTab', () => {
     vi.restoreAllMocks();
     vi.spyOn(providersApi, 'list').mockResolvedValue({ items: PROVIDERS });
     vi.spyOn(providersApi, 'catalog').mockResolvedValue({ items: CATALOG });
+    vi.spyOn(providersApi, 'servers').mockResolvedValue({ items: [] });
+    vi.spyOn(nodesApi, 'providerInfo').mockResolvedValue({
+      node_id: 1,
+      supported: false,
+      server: null,
+      ipv4_drift: false,
+      ipv6_drift: false,
+    });
   });
 
   it('disables Quick Rotate IP when no capable provider is bound, omits duplicated Reboot VM, and triggers Run IP Check', async () => {
@@ -282,5 +294,105 @@ describe('NodeIPAndProvidersTab', () => {
         dns_provider_meta: {},
       }),
     );
+  });
+
+  it('renders live Cloud VM status card with IP drift warning and one-click IP sync, plus Find by IP server picker', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(providersApi, 'servers').mockResolvedValue({
+      items: [
+        {
+          id: '100201',
+          name: 'de-edge-201',
+          status: 'off',
+          datacenter: 'fsn1-dc14',
+          location: 'fsn1',
+          server_type: 'cpx21',
+          public_ipv4: '203.0.113.99',
+          public_ipv6: '2001:db8:9::99',
+          primary_ipv4_id: '701',
+          primary_ipv6_id: '702',
+        },
+        {
+          id: '100202',
+          name: 'match-edge-202',
+          status: 'running',
+          datacenter: 'hel1-dc2',
+          location: 'hel1',
+          server_type: 'cpx11',
+          public_ipv4: '198.51.100.11',
+          public_ipv6: '2001:db8::11',
+          primary_ipv4_id: '703',
+          primary_ipv6_id: '704',
+        },
+      ],
+    });
+    vi.spyOn(nodesApi, 'providerInfo').mockResolvedValue({
+      node_id: 1,
+      supported: true,
+      provider_id: 5,
+      provider_name: 'hetzner-eu',
+      provider_kind: 'hetzner',
+      server_id: '100201',
+      server: {
+        id: '100201',
+        name: 'de-edge-201',
+        status: 'off',
+        datacenter: 'fsn1-dc14',
+        location: 'fsn1',
+        server_type: 'cpx21',
+        public_ipv4: '203.0.113.99',
+        public_ipv6: '2001:db8:9::99',
+      },
+      ipv4_drift: true,
+      ipv6_drift: true,
+      node_public_ipv4: '198.51.100.11',
+      node_public_ipv6: '2001:db8::11',
+    });
+    const patchSpy = vi
+      .spyOn(nodesApi, 'patch')
+      .mockResolvedValue(makeNode({ public_ipv4: '203.0.113.99', public_ipv6: '2001:db8:9::99' }));
+
+    const { wrapper } = renderWithProviders(
+      <NodeIPAndProvidersTab
+        detail={makeNodeDetail({
+          node: makeNode({
+            ip_provider_id: 5,
+            ip_provider_meta: { server_id: '100201', ip_type: 'primary' },
+          }),
+          ip_provider: BOUND_IP_PROVIDER,
+          dns_provider: BOUND_DNS_PROVIDER,
+        })}
+      />,
+    );
+    render(wrapper);
+
+    const card = await screen.findByTestId('node-cloud-status-card');
+    expect(await within(card).findByText('de-edge-201')).toBeInTheDocument();
+    expect(within(card).getByText('Off')).toBeInTheDocument();
+    expect(within(card).getByText('Node public IP differs from provider VM')).toBeInTheDocument();
+
+    await user.click(within(card).getByRole('button', { name: 'Sync IP from provider' }));
+    await waitFor(() =>
+      expect(patchSpy).toHaveBeenCalledWith(1, {
+        public_ipv4: '203.0.113.99',
+        public_ipv6: '2001:db8:9::99',
+      }),
+    );
+
+    // Expand picker on demand, then Find by IP in bindings editor selects matching cloud VM (198.51.100.11 -> 100202).
+    const picker = await screen.findByTestId('node-ip-tab-server-discovery');
+    await user.click(within(picker).getByRole('button', { name: 'Select server from provider' }));
+    const findBtn = await within(picker).findByRole('button', { name: 'Find by IP' });
+    await user.click(findBtn);
+    expect(screen.getByLabelText(/Server ID/i)).toHaveValue('100202');
+  });
+
+  it('does not query providerInfo or render cloud card when unbound or capability unsupported', () => {
+    const providerInfoSpy = vi.spyOn(nodesApi, 'providerInfo');
+    const { wrapper } = renderWithProviders(<NodeIPAndProvidersTab detail={makeNodeDetail()} />);
+    render(wrapper);
+
+    expect(screen.queryByTestId('node-cloud-status-card')).not.toBeInTheDocument();
+    expect(providerInfoSpy).not.toHaveBeenCalled();
   });
 });

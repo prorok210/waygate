@@ -1242,6 +1242,35 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /api/v1/nodes/{id}/provider-info:
+    get:
+      tags: [Nodes]
+      operationId: getNodeProviderInfo
+      summary: Fetch live cloud VM status and IP drift for a node on demand
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/NodeId"
+      responses:
+        "200":
+          description: Live provider info for the node (or supported=false when unbound or discovery-incapable).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NodeProviderInfoDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
   /api/v1/nodes/{id}/sync:
     post:
       tags: [Nodes]
@@ -2770,6 +2799,41 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalError"
+
+  /api/v1/providers/{id}/servers:
+    get:
+      tags: [Providers]
+      operationId: listProviderServers
+      summary: List cloud servers available under a discovery-capable VM provider
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ProviderId"
+        - name: refresh
+          in: query
+          required: false
+          description: Bypass the short in-memory discovery cache and query the upstream provider.
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: Discovered cloud VMs.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderServersResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /api/v1/ip/rotations:
     get:
@@ -7104,6 +7168,7 @@ components:
         - requires_manual_ip
         - can_rotate_ip
         - can_reboot_server
+        - can_discover_servers
       properties:
         can_allocate_ip:
           type: boolean
@@ -7120,11 +7185,115 @@ components:
         can_reboot_server:
           type: boolean
           example: true
+        can_discover_servers:
+          type: boolean
+          example: true
         rotation_flow:
           type: array
           items:
             type: string
           example: [poweroff, unassign_primary_ip, delete_primary_ip, create_primary_ip, assign_primary_ip, poweron]
+
+    CloudServerDTO:
+      type: object
+      required:
+        - id
+        - name
+        - status
+      properties:
+        id:
+          type: string
+          example: ex-srv-1
+        name:
+          type: string
+          example: example-eu-edge-1
+        status:
+          type: string
+          example: running
+        datacenter:
+          type: string
+          example: eu-central-dc1
+        location:
+          type: string
+          example: eu-central
+        server_type:
+          type: string
+          example: ex-vcpu-2
+        public_ipv4:
+          type: string
+          example: 198.51.100.10
+        public_ipv6:
+          type: string
+          example: 2001:db8::10
+        primary_ipv4_id:
+          type: string
+          example: ex-ipv4-100
+        primary_ipv6_id:
+          type: string
+          example: ex-ipv6-100
+
+    ProviderServersResponse:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CloudServerDTO"
+
+    NodeProviderInfoDTO:
+      type: object
+      required:
+        - node_id
+        - supported
+        - server
+        - ipv4_drift
+        - ipv6_drift
+      properties:
+        node_id:
+          type: integer
+          format: int64
+          example: 1
+        supported:
+          type: boolean
+          example: true
+        provider_id:
+          type: integer
+          format: int64
+          nullable: true
+          example: 10
+        provider_name:
+          type: string
+          example: Hetzner Prod
+        provider_kind:
+          type: string
+          example: hetzner
+        server_id:
+          type: string
+          example: "123456"
+        server:
+          allOf:
+            - $ref: "#/components/schemas/CloudServerDTO"
+          nullable: true
+        ipv4_drift:
+          type: boolean
+          example: false
+        ipv6_drift:
+          type: boolean
+          example: false
+        node_public_ipv4:
+          type: string
+          example: 198.51.100.10
+        node_public_ipv6:
+          type: string
+          example: 2001:db8::10
+        error_code:
+          type: string
+          example: provider_error
+        error:
+          type: string
+          example: failed to fetch cloud server status from provider
 
     ProviderDescriptorDTO:
       type: object
