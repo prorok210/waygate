@@ -273,6 +273,26 @@
         "$ref": "../services/core/story-docs/gateways-ingressprotocolbadge.json#/components/gateways-ingressprotocolbadge"
       }
     },
+    "ip-changenodeipdrawer": {
+      "id": "ip-changenodeipdrawer",
+      "name": "ChangeNodeIPDrawer",
+      "docgen": {
+        "$ref": "../services/core/docgen/ip-changenodeipdrawer.json#/components/ip-changenodeipdrawer"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/ip-changenodeipdrawer.json#/components/ip-changenodeipdrawer"
+      }
+    },
+    "ip-rotationstepper": {
+      "id": "ip-rotationstepper",
+      "name": "RotationStepper",
+      "docgen": {
+        "$ref": "../services/core/docgen/ip-rotationstepper.json#/components/ip-rotationstepper"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/ip-rotationstepper.json#/components/ip-rotationstepper"
+      }
+    },
     "live-livestatuspill": {
       "id": "live-livestatuspill",
       "name": "LiveStatusPill",
@@ -441,6 +461,16 @@
       },
       "stories": {
         "$ref": "../services/core/story-docs/overview-fleethealthcard.json#/components/overview-fleethealthcard"
+      }
+    },
+    "overview-iphealthcard": {
+      "id": "overview-iphealthcard",
+      "name": "IPHealthCard",
+      "docgen": {
+        "$ref": "../services/core/docgen/overview-iphealthcard.json#/components/overview-iphealthcard"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/overview-iphealthcard.json#/components/overview-iphealthcard"
       }
     },
     "overview-livefleetlist": {

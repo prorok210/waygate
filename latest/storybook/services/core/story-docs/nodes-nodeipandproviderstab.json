@@ -6,16 +6,41 @@
       "path": "./src/modules/nodes/ui/NodeIPAndProvidersTab.stories.tsx",
       "import": "import { NodeIPAndProvidersTab } from './NodeIPAndProvidersTab';\nimport { buildMockNodeDetail } from '@/app/mocks/fixturesNodeDetail';",
       "stories": {
-        "nodes-nodeipandproviderstab--running-with-discovery": {
-          "id": "nodes-nodeipandproviderstab--running-with-discovery",
-          "name": "Running With Discovery",
-          "snippet": "const RunningWithDiscovery = () => (\n  <NodeIPAndProvidersTab detail={buildMockNodeDetail(1)} />\n);",
+        "nodes-nodeipandproviderstab--default-bound-node": {
+          "id": "nodes-nodeipandproviderstab--default-bound-node",
+          "name": "Default Bound Node",
+          "snippet": "const DefaultBoundNode = () => (\n  <NodeIPAndProvidersTab detail={buildMockNodeDetail(1)} />\n);",
           "template": [
-            "const RunningWithDiscovery = () => (\n  <NodeIPAndProvidersTab",
+            "const DefaultBoundNode = () => (\n  <NodeIPAndProvidersTab",
             {
               "kind": "attr",
               "arg": "detail",
               "text": " detail={buildMockNodeDetail(1)}",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "detail"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />\n);"
+          ]
+        },
+        "nodes-nodeipandproviderstab--active-rotation-and-failing-probe": {
+          "id": "nodes-nodeipandproviderstab--active-rotation-and-failing-probe",
+          "name": "Active Rotation And Failing Probe",
+          "snippet": "const ActiveRotationAndFailingProbe = () => (\n  <NodeIPAndProvidersTab detail={buildMockNodeDetail(3)} />\n);",
+          "template": [
+            "const ActiveRotationAndFailingProbe = () => (\n  <NodeIPAndProvidersTab",
+            {
+              "kind": "attr",
+              "arg": "detail",
+              "text": " detail={buildMockNodeDetail(3)}",
               "space": " "
             },
             {
@@ -56,16 +81,41 @@
             " />\n);"
           ]
         },
-        "nodes-nodeipandproviderstab--unbound-node": {
-          "id": "nodes-nodeipandproviderstab--unbound-node",
-          "name": "Unbound Node",
-          "snippet": "const UnboundNode = () => (\n  <NodeIPAndProvidersTab detail={buildMockNodeDetail(4)} />\n);",
+        "nodes-nodeipandproviderstab--unbound-manual-node": {
+          "id": "nodes-nodeipandproviderstab--unbound-manual-node",
+          "name": "Unbound Manual Node",
+          "snippet": "const UnboundManualNode = () => (\n  <NodeIPAndProvidersTab detail={buildMockNodeDetail(4)} />\n);",
           "template": [
-            "const UnboundNode = () => (\n  <NodeIPAndProvidersTab",
+            "const UnboundManualNode = () => (\n  <NodeIPAndProvidersTab",
             {
               "kind": "attr",
               "arg": "detail",
               "text": " detail={buildMockNodeDetail(4)}",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "detail"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />\n);"
+          ]
+        },
+        "nodes-nodeipandproviderstab--russian-locale": {
+          "id": "nodes-nodeipandproviderstab--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <NodeIPAndProvidersTab detail={buildMockNodeDetail(1)} />\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <NodeIPAndProvidersTab",
+            {
+              "kind": "attr",
+              "arg": "detail",
+              "text": " detail={buildMockNodeDetail(1)}",
               "space": " "
             },
             {
