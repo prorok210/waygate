@@ -81,6 +81,81 @@
           ],
           "warning": "Incomplete snippet: `...MOCK_SUBSCRIPTIONS[2]!`, `ALICE` could not be resolved statically."
         },
+        "users-userexpandedsubscriptions--mixed-chain-counts-alignment": {
+          "id": "users-userexpandedsubscriptions--mixed-chain-counts-alignment",
+          "name": "Mixed Chain Counts Alignment",
+          "snippet": "const MixedChainCountsAlignment = () => (\n  <UserExpandedSubscriptions\n    user={MOCK_USERS[0]}\n    subscriptions={[{\n      ...MOCK_SUBSCRIPTIONS[0]!,\n      id: 301,\n      name: 'mac',\n      xray_email: 'alice/mac',\n      status: 'active',\n      traffic_limit_bytes: 0,\n      traffic_used_bytes: 64.9 * 1024 ** 3,\n      traffic_reset_strategy: 'none',\n      expire_at: null,\n      chains: THREE_CHAINS,\n      chain_ids: THREE_CHAINS.map((c) => c.chain_id),\n    }, {\n      ...MOCK_SUBSCRIPTIONS[0]!,\n      id: 302,\n      name: 'phone',\n      xray_email: 'alice/phone',\n      status: 'active',\n      traffic_limit_bytes: 0,\n      traffic_used_bytes: 12.9 * 1024 ** 3,\n      traffic_reset_strategy: 'none',\n      expire_at: null,\n      chains: THREE_CHAINS,\n      chain_ids: THREE_CHAINS.map((c) => c.chain_id),\n    }, {\n      ...MOCK_SUBSCRIPTIONS[0]!,\n      id: 303,\n      name: 'win',\n      xray_email: 'alice/win',\n      status: 'active',\n      traffic_limit_bytes: 0,\n      traffic_used_bytes: 2.27 * 1024 ** 3,\n      traffic_reset_strategy: 'none',\n      expire_at: null,\n      chains: THREE_CHAINS.slice(0, 2),\n      chain_ids: THREE_CHAINS.slice(0, 2).map((c) => c.chain_id),\n    }, {\n      ...MOCK_SUBSCRIPTIONS[0]!,\n      id: 304,\n      name: 'tablet-long-profile-name',\n      xray_email: 'alice/tablet-long-profile-name',\n      status: 'disabled',\n      traffic_limit_bytes: 100 * 1024 ** 3,\n      traffic_used_bytes: 25 * 1024 ** 3,\n      traffic_reset_strategy: 'month',\n      expire_at: null,\n      chains: [],\n      chain_ids: [],\n    }]}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    onAddSubscription={fn()}\n    onOpenDelivery={fn()}\n    onEditSubscription={fn()}\n  />\n);",
+          "template": [
+            "const MixedChainCountsAlignment = () => (\n  <UserExpandedSubscriptions",
+            {
+              "kind": "attr",
+              "arg": "user",
+              "text": "\n    user={MOCK_USERS[0]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "subscriptions",
+              "text": "\n    subscriptions={[{\n      ...MOCK_SUBSCRIPTIONS[0]!,\n      id: 301,\n      name: 'mac',\n      xray_email: 'alice/mac',\n      status: 'active',\n      traffic_limit_bytes: 0,\n      traffic_used_bytes: 64.9 * 1024 ** 3,\n      traffic_reset_strategy: 'none',\n      expire_at: null,\n      chains: THREE_CHAINS,\n      chain_ids: THREE_CHAINS.map((c) => c.chain_id),\n    }, {\n      ...MOCK_SUBSCRIPTIONS[0]!,\n      id: 302,\n      name: 'phone',\n      xray_email: 'alice/phone',\n      status: 'active',\n      traffic_limit_bytes: 0,\n      traffic_used_bytes: 12.9 * 1024 ** 3,\n      traffic_reset_strategy: 'none',\n      expire_at: null,\n      chains: THREE_CHAINS,\n      chain_ids: THREE_CHAINS.map((c) => c.chain_id),\n    }, {\n      ...MOCK_SUBSCRIPTIONS[0]!,\n      id: 303,\n      name: 'win',\n      xray_email: 'alice/win',\n      status: 'active',\n      traffic_limit_bytes: 0,\n      traffic_used_bytes: 2.27 * 1024 ** 3,\n      traffic_reset_strategy: 'none',\n      expire_at: null,\n      chains: THREE_CHAINS.slice(0, 2),\n      chain_ids: THREE_CHAINS.slice(0, 2).map((c) => c.chain_id),\n    }, {\n      ...MOCK_SUBSCRIPTIONS[0]!,\n      id: 304,\n      name: 'tablet-long-profile-name',\n      xray_email: 'alice/tablet-long-profile-name',\n      status: 'disabled',\n      traffic_limit_bytes: 100 * 1024 ** 3,\n      traffic_used_bytes: 25 * 1024 ** 3,\n      traffic_reset_strategy: 'month',\n      expire_at: null,\n      chains: [],\n      chain_ids: [],\n    }]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n    loading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRetry",
+              "text": "\n    onRetry={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onAddSubscription",
+              "text": "\n    onAddSubscription={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenDelivery",
+              "text": "\n    onOpenDelivery={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onEditSubscription",
+              "text": "\n    onEditSubscription={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "user",
+                "subscriptions",
+                "loading",
+                "error",
+                "onRetry",
+                "onAddSubscription",
+                "onOpenDelivery",
+                "onEditSubscription"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...MOCK_SUBSCRIPTIONS[0]!`, `THREE_CHAINS` could not be resolved statically."
+        },
         "users-userexpandedsubscriptions--empty": {
           "id": "users-userexpandedsubscriptions--empty",
           "name": "Empty",
