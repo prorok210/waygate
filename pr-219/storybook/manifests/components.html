@@ -6115,7 +6115,7 @@ showInstallNotice?: boolean = false</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> NodeOverviewTab</h2>
       <div class="badges">
-        <label for="c-29-nodes-nodeoverviewtab-props" class="badge ok as-toggle">9 prop types</label>
+        <label for="c-29-nodes-nodeoverviewtab-props" class="badge ok as-toggle">8 prop types</label>
         <label for="c-29-nodes-nodeoverviewtab-info" class="badge info as-toggle">1 info</label>
         <label for="c-29-nodes-nodeoverviewtab-stories" class="badge ok as-toggle">10 stories · 2 incomplete</label>
         
@@ -6151,7 +6151,7 @@ showInstallNotice?: boolean = false</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">9 prop types</span>
+              <span class="badge ok">8 prop types</span>
             </div>
             <pre><code>Component: src/modules/nodes/ui/NodeOverviewTab.tsx::NodeOverviewTab</code></pre>
             <pre><code>Props:</code></pre>
@@ -6160,8 +6160,6 @@ showInstallNotice?: boolean = false</code></pre>
 error?: string | null | undefined = null
 
 loading: boolean
-
-mirrorsSlot?: ReactNode
 
 onOpenCoreTab?: () =&gt; void
 
@@ -9686,7 +9684,7 @@ import { MOCK_SUBSCRIPTIONS } from '@/app/mocks/fixtures';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> SubscriptionDeliveryHero</h2>
       <div class="badges">
-        <label for="c-44-subscriptions-subscriptiondeliveryhero-props" class="badge ok as-toggle">14 prop types</label>
+        <label for="c-44-subscriptions-subscriptiondeliveryhero-props" class="badge ok as-toggle">15 prop types</label>
         <label for="c-44-subscriptions-subscriptiondeliveryhero-info" class="badge info as-toggle">1 info</label>
         <label for="c-44-subscriptions-subscriptiondeliveryhero-stories" class="badge ok as-toggle">5 stories · 5 incomplete</label>
         
@@ -9722,7 +9720,7 @@ import { MOCK_SUBSCRIPTIONS } from '@/app/mocks/fixtures';</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">14 prop types</span>
+              <span class="badge ok">15 prop types</span>
             </div>
             <pre><code>Component: src/modules/subscriptions/ui/SubscriptionDeliveryHero.tsx::SubscriptionDeliveryHero</code></pre>
             <pre><code>Props:</code></pre>
@@ -9737,6 +9735,8 @@ deliverySources?: readonly DeliverySourceOption[] = []
 linksLoading: boolean
 
 onCopy: (key: string, text: string, label: string) =&gt; void
+
+onManageMirrors?: () =&gt; void
 
 onNavigateUser: () =&gt; void
 

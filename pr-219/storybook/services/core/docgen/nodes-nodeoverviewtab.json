@@ -181,25 +181,6 @@
                 "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
               }
             ]
-          },
-          "mirrorsSlot": {
-            "name": "mirrorsSlot",
-            "required": false,
-            "type": {
-              "name": "ReactNode"
-            },
-            "description": "",
-            "defaultValue": null,
-            "parent": {
-              "name": "NodeOverviewTabProps",
-              "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
-            },
-            "declarations": [
-              {
-                "name": "NodeOverviewTabProps",
-                "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
-              }
-            ]
           }
         }
       },
@@ -322,20 +303,6 @@
           "table": {
             "type": {
               "summary": "() => void"
-            }
-          }
-        },
-        "mirrorsSlot": {
-          "name": "mirrorsSlot",
-          "description": "",
-          "type": {
-            "required": false,
-            "name": "other",
-            "value": "ReactNode"
-          },
-          "table": {
-            "type": {
-              "summary": "ReactNode"
             }
           }
         }
