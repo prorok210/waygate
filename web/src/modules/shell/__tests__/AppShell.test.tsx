@@ -153,7 +153,9 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     const railNav = screen.getByRole('navigation', { name: 'Primary rail navigation' });
     expect(railNav).toBeInTheDocument();
     expect(within(railNav).queryByRole('link', { name: 'Cores & Templates' })).not.toBeInTheDocument();
+    expect(within(railNav).queryByRole('link', { name: 'IP Lifecycle' })).not.toBeInTheDocument();
     expect(NAV_ITEMS.some((item) => item.to === '/cores')).toBe(false);
+    expect(NAV_ITEMS.some((item) => item.to === '/ip-lifecycle')).toBe(false);
     expect(within(railNav).getByRole('link', { name: 'Users' })).toHaveAttribute('href', '/users');
     expect(within(railNav).getByRole('link', { name: 'Subscriptions' })).toHaveAttribute(
       'href',
@@ -250,6 +252,10 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     expect(within(dialog).getByText('node_unreachable')).toBeInTheDocument();
     expect(within(dialog).getByText('ip_rotations · #14')).toBeInTheDocument();
+    expect(within(dialog).getByRole('link', { name: 'Open Rotation' })).toHaveAttribute(
+      'href',
+      '/nodes/9?tab=ip&rotation=14',
+    );
 
     // Focus remains trapped inside Drawer on Tab
     for (let i = 0; i < 12; i += 1) {

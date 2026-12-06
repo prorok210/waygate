@@ -884,7 +884,6 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
       { route: '/users', expectedControl: 'Search users' },
       { route: '/subscriptions', expectedControl: 'Search subscriptions' },
       { route: '/alerts', expectedControl: 'Search alert events' },
-      { route: '/ip-lifecycle', expectedControl: 'Search IP checks' },
       { route: '/audit', expectedControl: 'Actor' },
     ];
 

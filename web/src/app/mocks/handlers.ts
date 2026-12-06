@@ -45,10 +45,12 @@ import {
   resetMockGeneralSettings,
 } from './handlersOps';
 import { listMockMirrors, resetMockMirrorStore } from './mirrorStore';
+import { resetMockIpStore } from './ipStore';
 import { resetMockNodeStore } from './nodeStore';
 
 export function resetMockState(): void {
   resetMockNodeStore();
+  resetMockIpStore();
   resetMockCoreInstallJobs();
   resetMockGatewayStore();
   resetMockMirrorStore();

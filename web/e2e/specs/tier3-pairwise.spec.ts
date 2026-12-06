@@ -394,11 +394,11 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await mockAgent.setOptions({ egressIp: '203.0.113.77' });
 
       await injectSessionCookies(page, api);
-      await page.goto('/ip-lifecycle');
+      await page.goto('/nodes');
       await page.getByRole('button', { name: 'Run IP Checks' }).first().click();
 
       await expect(page.getByText('IP checks completed')).toBeVisible();
-      await expect(page.locator('table').getByText(node.name, { exact: true }).first()).toBeVisible();
+      await expect(page.getByText(/probes reachable/)).toBeVisible();
 
       await page.goto(`/nodes/${node.id}?tab=ip`);
       await expect(page.locator('table').getByText('198.51.100.10:8443').first()).toBeVisible();
@@ -408,6 +408,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await expect(
         page.getByRole('region', { name: 'Live Fleet Health' }).getByText(node.name),
       ).toBeVisible();
+      await expect(page.getByRole('region', { name: 'IP Health & Active Rotations' })).toBeVisible();
 
       await page.keyboard.press('Control+k');
       await page.getByRole('combobox').fill('Run IP Checks');
@@ -415,7 +416,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
         .getByRole('option', { name: /Run IP Checks/i })
         .first()
         .click();
-      await expect(page).toHaveURL(/\/ip-lifecycle$/);
+      await expect(page).toHaveURL(/\/nodes$/);
       await page.getByRole('button', { name: 'Run IP Checks' }).first().click();
       await expect(page.getByText('IP checks completed')).toBeVisible();
     });
@@ -449,18 +450,15 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       });
 
       await injectSessionCookies(page, api);
-      await page.goto(`${isolated.baseURL}/ip-lifecycle`);
+      await page.goto(`${isolated.baseURL}/nodes/${node.id}?tab=ip`);
 
-      await page.getByRole('button', { name: 'Plan Staged Rotation', exact: true }).first().click();
-      await selectRadixOption(page, page.locator('#plan-node-id'), String(node.id));
-      await selectRadixOption(page, page.locator('#plan-provider-id'), String(ipProvider.id));
-      await selectRadixOption(page, page.locator('#plan-dns-provider-id'), String(dnsProvider.id));
-      await page.locator('#plan-domain').fill('edge.example.com');
-      await page.locator('#plan-new-ipv4').fill(RFC_ROTATION_TARGETS.newIpv4);
+      await page.getByRole('button', { name: 'Change IP', exact: true }).click();
+      await page.getByRole('radio', { name: 'Specify IP Manually' }).click();
+      await page.locator('#change-ip-domain').fill('edge.example.com');
+      await page.locator('#change-ip-new-ipv4').fill(RFC_ROTATION_TARGETS.newIpv4);
       await page.getByRole('button', { name: 'Create Rotation Plan' }).click();
 
-      await expect(page.locator('#ip-tab-rotations')).toHaveAttribute('aria-selected', 'true');
-      const headerChip = page.locator('header a[href^="/ip-lifecycle?tab=rotations"]');
+      const headerChip = page.locator(`header a[href^="/nodes/${node.id}?tab=ip"]`);
       await expect(headerChip).toBeVisible();
       await expect(headerChip).toHaveAttribute('href', /rotation=\d+/);
       await expect(headerChip).toContainText('Planned');
@@ -1238,7 +1236,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
         .getByRole('option', { name: /Run IP Checks/i })
         .first()
         .click();
-      await expect(page).toHaveURL(/\/ip-lifecycle/);
+      await expect(page).toHaveURL(/\/nodes/);
 
       // Simulate SSE stream failure -> Polling Fallback -> unroute & Reconnect
       await page.route('**/api/v1/events/stream', async (route) => {

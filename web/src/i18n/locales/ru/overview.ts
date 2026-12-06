@@ -151,4 +151,16 @@ export const overviewRu = {
     empty: 'Записей аудита пока нет.',
     errorFallback: 'Не удалось загрузить журнал аудита.',
   },
+  ipHealth: {
+    title: 'Здоровье IP и активные ротации',
+    subtitle: 'Результаты последних проверок IP узлов и текущие ротации',
+    reachabilityLabel: 'Доступность IP',
+    reachabilityCount: '{{ok}} / {{total}} OK ({{pct}}%)',
+    noChecksYet: 'Проверки IP ещё не запускались',
+    failingHeading: 'Сбои на узлах ({{count}})',
+    allOk: 'Все проверенные IP узлов доступны',
+    noneShort: 'Проверок пока нет',
+    activeRotationsHeading: 'Активные ротации ({{count}})',
+    noActiveRotations: 'Нет активных ротаций IP',
+  },
 } as const satisfies DeepStringify<typeof overviewEn>;

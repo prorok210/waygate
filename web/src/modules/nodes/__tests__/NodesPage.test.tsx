@@ -4,6 +4,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '@/api/client';
 import { chainsApi } from '@/modules/chains';
+import { ipApi } from '@/modules/ip';
 import { nodesApi, validateAgentAddr, validateProviderMetaEntry } from '@/modules/nodes';
 import { providersApi } from '@/modules/providers';
 import { NodesPage } from '@/pages/NodesPage';
@@ -22,6 +23,8 @@ describe('NodesPage (S04)', () => {
     vi.spyOn(providersApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(providersApi, 'catalog').mockResolvedValue({ items: [] });
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: [makeChain()] });
+    vi.spyOn(ipApi, 'listChecks').mockResolvedValue({ items: [] });
+    vi.spyOn(ipApi, 'listRotations').mockResolvedValue({ items: [] });
   });
 
   it('renders clean SubHeaderStrip, Pending First Poll, Core badges, Transport badges without managed noise, and filters', async () => {
@@ -525,5 +528,89 @@ describe('NodesPage (S04)', () => {
     );
     const mobileCard22 = screen.getByTestId('mobile-node-card-22');
     expect(within(mobileCard22).queryByTestId('mobile-node-endpoint-domain-22')).not.toBeInTheDocument();
+  });
+
+  it('renders IP Health showcase, Run IP Checks button, row IP status chips linking to ?tab=ip, and Change IP dropdown action', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(nodesApi, 'list').mockResolvedValue({
+      items: [
+        makeNode({ id: 1, name: 'core-de-02' }),
+        makeNode({ id: 3, name: 'exit-us-03', public_ipv4: '203.0.113.77' }),
+      ],
+    });
+    vi.spyOn(ipApi, 'listChecks').mockResolvedValue({
+      items: [
+        {
+          id: 701,
+          node_id: 1,
+          node_name: 'core-de-02',
+          family: 'ipv4',
+          ip: '198.51.100.11',
+          port: 443,
+          ok: true,
+          rtt_ms: 14,
+          detail: 'ok',
+          checked_at: '2026-12-02T14:58:00Z',
+        },
+        {
+          id: 703,
+          node_id: 3,
+          node_name: 'exit-us-03',
+          family: 'ipv4',
+          ip: '203.0.113.77',
+          port: 443,
+          ok: false,
+          rtt_ms: 0,
+          detail: 'timeout',
+          checked_at: '2026-12-02T14:58:10Z',
+        },
+      ],
+    });
+    vi.spyOn(ipApi, 'listRotations').mockResolvedValue({
+      items: [
+        {
+          id: 801,
+          node_id: 3,
+          node_name: 'exit-us-03',
+          provider_id: null,
+          state: 'verifying',
+          old_ipv4: '203.0.113.77',
+          new_ipv4: '203.0.113.88',
+          old_ipv6: '',
+          new_ipv6: '',
+          error: '',
+          plan: null,
+          rollback: null,
+          created_at: '2026-12-02T14:35:00Z',
+          updated_at: '2026-12-02T14:56:00Z',
+        },
+      ],
+    });
+    const runChecksSpy = vi.spyOn(ipApi, 'runChecks').mockResolvedValue({ items: [] });
+
+    const { wrapper } = renderWithProviders(
+      <>
+        <LocationProbe />
+        <NodesPage />
+      </>,
+      { initialEntries: ['/nodes'] },
+    );
+    render(wrapper);
+
+    expect(await screen.findByText('1/2 probes reachable')).toBeInTheDocument();
+    const table = await screen.findByRole('table');
+    const row3 = within(table).getByText('exit-us-03').closest('tr') as HTMLElement;
+    expect(within(row3).getByRole('link', { name: /Rot #801/i })).toHaveAttribute(
+      'href',
+      '/nodes/3?tab=ip&rotation=801',
+    );
+    expect(within(row3).getByRole('link', { name: 'IP Failed' })).toHaveAttribute('href', '/nodes/3?tab=ip');
+
+    await user.click(screen.getByRole('button', { name: 'Run IP Checks' }));
+    await waitFor(() => expect(runChecksSpy).toHaveBeenCalledWith({}));
+
+    await user.click(screen.getByRole('button', { name: 'More actions for core-de-02' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Change IP' }));
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('/nodes/1?tab=ip&action=change-ip');
   });
 });

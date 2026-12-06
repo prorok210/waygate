@@ -1,12 +1,6 @@
-import type { IPRotationState } from '@/api/types';
+import type { IPCheckDTO, IPFamily, IPRotationDTO, IPRotationState } from '@/api/types';
 
-export type IPLifecycleTab = 'checks' | 'rotations';
 export type CheckOkFilter = 'all' | 'ok' | 'failed';
-export type CheckLimit = 50 | 100 | 250 | 500;
-export type RotationLimit = 50 | 100 | 200;
-
-export const CHECK_LIMIT_OPTIONS: readonly CheckLimit[] = [50, 100, 250, 500];
-export const ROTATION_LIMIT_OPTIONS: readonly RotationLimit[] = [50, 100, 200];
 
 export const IP_ROTATION_STATES: readonly IPRotationState[] = [
   'planned',
@@ -74,26 +68,160 @@ export function buildRotationStepStates(state: IPRotationState): RotationStepSta
   return numbers.map((number) => ({ number, status: statusFor(number) }));
 }
 
-export function parseIPLifecycleTab(raw: string | null): IPLifecycleTab {
-  return raw === 'rotations' ? 'rotations' : 'checks';
-}
-
 export function parseNodeIdParam(raw: string | null): number | undefined {
   if (!raw) return undefined;
   const parsed = Number.parseInt(raw, 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
 }
 
-export function parseCheckLimit(raw: string | null): CheckLimit {
-  const num = raw ? Number.parseInt(raw, 10) : 100;
-  if (num === 50 || num === 100 || num === 250 || num === 500) return num;
-  return 100;
+export function parseRotationIdParam(raw: string | null): number | undefined {
+  return parseNodeIdParam(raw);
 }
 
-export function parseRotationLimit(raw: string | null): RotationLimit {
-  const num = raw ? Number.parseInt(raw, 10) : 50;
-  if (num === 50 || num === 100 || num === 200) return num;
-  return 50;
+function compareIsoDesc(a: string, b: string, aId: number, bId: number): number {
+  const aMs = Date.parse(a);
+  const bMs = Date.parse(b);
+  if (Number.isFinite(aMs) && Number.isFinite(bMs) && aMs !== bMs) {
+    return bMs - aMs;
+  }
+  if (a !== b) return a < b ? 1 : -1;
+  return bId - aId;
+}
+
+export interface NodeFailingIPSummary {
+  nodeId: number;
+  nodeName: string;
+  failingFamilies: IPFamily[];
+  latestFailedAt: string;
+}
+
+export interface NodeIPStatusSummary {
+  nodeId: number;
+  nodeName: string;
+  latestChecks: IPCheckDTO[];
+  failingChecks: IPCheckDTO[];
+  hasFailure: boolean;
+  activeRotation: IPRotationDTO | null;
+}
+
+export interface ClusterIPSummary {
+  latestChecks: IPCheckDTO[];
+  totalLatestChecks: number;
+  passingLatestChecks: number;
+  failingLatestChecks: number;
+  healthPct: number | null;
+  failingNodes: NodeFailingIPSummary[];
+  activeRotations: IPRotationDTO[];
+  nodeSummaryById: Map<number, NodeIPStatusSummary>;
+}
+
+/**
+ * Computes per-node latest IP check status (deduped by node + family) and active rotations.
+ */
+export function summarizeClusterIPStatus(
+  checks: readonly IPCheckDTO[],
+  rotations: readonly IPRotationDTO[],
+): ClusterIPSummary {
+  const latestByNodeFamily = new Map<string, IPCheckDTO>();
+  for (const check of checks) {
+    const key = `${check.node_id}:${check.family}`;
+    const existing = latestByNodeFamily.get(key);
+    if (!existing || compareIsoDesc(check.checked_at, existing.checked_at, check.id, existing.id) < 0) {
+      latestByNodeFamily.set(key, check);
+    }
+  }
+
+  const latestChecks = Array.from(latestByNodeFamily.values()).sort((a, b) =>
+    compareIsoDesc(a.checked_at, b.checked_at, a.id, b.id),
+  );
+
+  const activeRotations = rotations
+    .filter((r) => NON_TERMINAL_ROTATION_STATES.has(r.state))
+    .sort((a, b) => compareIsoDesc(a.updated_at, b.updated_at, a.id, b.id));
+
+  const nodeSummaryById = new Map<number, NodeIPStatusSummary>();
+  const ensureSummary = (nodeId: number, fallbackName?: string): NodeIPStatusSummary => {
+    let entry = nodeSummaryById.get(nodeId);
+    if (!entry) {
+      entry = {
+        nodeId,
+        nodeName: fallbackName || `Node #${nodeId}`,
+        latestChecks: [],
+        failingChecks: [],
+        hasFailure: false,
+        activeRotation: null,
+      };
+      nodeSummaryById.set(nodeId, entry);
+    } else if (fallbackName && entry.nodeName.startsWith('Node #')) {
+      entry.nodeName = fallbackName;
+    }
+    return entry;
+  };
+
+  let passingLatestChecks = 0;
+  let failingLatestChecks = 0;
+
+  for (const check of latestChecks) {
+    const entry = ensureSummary(check.node_id, check.node_name);
+    entry.latestChecks.push(check);
+    if (check.ok) {
+      passingLatestChecks += 1;
+    } else {
+      failingLatestChecks += 1;
+      entry.failingChecks.push(check);
+      entry.hasFailure = true;
+    }
+  }
+
+  for (const rot of activeRotations) {
+    const entry = ensureSummary(rot.node_id, rot.node_name);
+    if (!entry.activeRotation) {
+      entry.activeRotation = rot;
+    }
+  }
+
+  const failingNodes: NodeFailingIPSummary[] = [];
+  for (const summary of nodeSummaryById.values()) {
+    if (!summary.hasFailure) continue;
+    const familiesSet = new Set<IPFamily>();
+    let latestFailedAt = '';
+    for (const check of summary.failingChecks) {
+      familiesSet.add(check.family);
+      if (!latestFailedAt || compareIsoDesc(check.checked_at, latestFailedAt, 0, 0) < 0) {
+        latestFailedAt = check.checked_at;
+      }
+    }
+    failingNodes.push({
+      nodeId: summary.nodeId,
+      nodeName: summary.nodeName,
+      failingFamilies: Array.from(familiesSet).sort(),
+      latestFailedAt,
+    });
+  }
+
+  failingNodes.sort((a, b) => compareIsoDesc(a.latestFailedAt, b.latestFailedAt, b.nodeId, a.nodeId));
+
+  const totalLatestChecks = latestChecks.length;
+  const healthPct =
+    totalLatestChecks > 0 ? Math.round((passingLatestChecks / totalLatestChecks) * 100) : null;
+
+  return {
+    latestChecks,
+    totalLatestChecks,
+    passingLatestChecks,
+    failingLatestChecks,
+    healthPct,
+    failingNodes,
+    activeRotations,
+    nodeSummaryById,
+  };
+}
+
+export function findActiveRotation(rotations: readonly IPRotationDTO[]): IPRotationDTO | null {
+  const active = rotations
+    .filter((r) => NON_TERMINAL_ROTATION_STATES.has(r.state))
+    .sort((a, b) => compareIsoDesc(a.updated_at, b.updated_at, a.id, b.id));
+  return active[0] ?? null;
 }
 
 export interface ParsedIpApiError {

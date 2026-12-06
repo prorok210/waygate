@@ -50,9 +50,6 @@ const SubscriptionsPage = lazy(() =>
   import('@/pages/SubscriptionsPage').then((m) => ({ default: m.SubscriptionsPage })),
 );
 const AlertsPage = lazy(() => import('@/pages/AlertsPage').then((m) => ({ default: m.AlertsPage })));
-const IPLifecyclePage = lazy(() =>
-  import('@/pages/IPLifecyclePage').then((m) => ({ default: m.IPLifecyclePage })),
-);
 const AuditPage = lazy(() => import('@/pages/AuditPage').then((m) => ({ default: m.AuditPage })));
 const AccountPage = lazy(() => import('@/pages/AccountPage').then((m) => ({ default: m.AccountPage })));
 const AdminsPage = lazy(() => import('@/pages/AdminsPage').then((m) => ({ default: m.AdminsPage })));
@@ -104,7 +101,6 @@ function resolveDocumentTitleKey(authStatus: AuthStatus, pathname: string): I18n
   if (norm.startsWith('/users/')) return 'nav.titleUserDetail';
   if (norm === '/subscriptions') return 'nav.subscriptions';
   if (norm === '/alerts') return 'nav.alerts';
-  if (norm === '/ip-lifecycle') return 'nav.ipLifecycle';
   if (norm === '/audit') return 'nav.audit';
   if (norm === '/account') return 'nav.account';
   if (norm === '/settings/admins') return 'nav.admins';
@@ -205,8 +201,24 @@ export function AlertsRouteView() {
   return <AlertsPage />;
 }
 
-export function IPLifecycleRouteView() {
-  return <IPLifecyclePage />;
+export function IPLifecycleRedirectRoute() {
+  const { pathname } = useLocation();
+  const [searchParams] = useSyncedSearchParams();
+  if (normalizePath(pathname) !== '/ip-lifecycle') {
+    return null;
+  }
+  const nodeIdParam = searchParams.get('node_id');
+  const rotationParam = searchParams.get('rotation');
+
+  if (nodeIdParam && /^\d+$/.test(nodeIdParam)) {
+    const nextParams = new URLSearchParams({ tab: 'ip' });
+    if (rotationParam && /^\d+$/.test(rotationParam)) {
+      nextParams.set('rotation', rotationParam);
+    }
+    return <RouterRedirect to={`/nodes/${nodeIdParam}?${nextParams.toString()}`} replace />;
+  }
+
+  return <RouterRedirect to="/nodes" replace />;
 }
 
 export function AuditRouteView() {
