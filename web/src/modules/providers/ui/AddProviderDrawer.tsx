@@ -1,7 +1,9 @@
 import type { ProviderCategory } from '@/api/types';
-import { Button, Dialog, FormField, InlineAlertBanner, Select, StatusBadge, TextInput } from '@/common/ui';
+import { Button, Dialog, FormField, InlineAlertBanner, Probe, Select, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useAddProviderForm } from '../hooks/useAddProviderForm';
+import { ProviderConnectionTestStatus } from './ProviderConnectionTestStatus';
+import { ProviderDescriptorSummary } from './ProviderDescriptorSummary';
 import { ProviderFieldsSection } from './ProviderFieldsSection';
 
 export interface AddProviderDrawerProps {
@@ -22,13 +24,17 @@ function AddProviderDrawerBody({ onOpenChange }: { onOpenChange: (open: boolean)
     descriptors,
     activeDescriptor,
     effectiveConfigValues,
+    configErrors,
     formError,
+    testState,
+    isTesting,
     clearApiError,
     isDirty,
     isPending,
     setCategoryFilter,
     setSelectedKind,
     setConfigFieldValue,
+    handleTestConnection,
     handleSubmit,
   } = useAddProviderForm(onOpenChange);
 
@@ -45,14 +51,33 @@ function AddProviderDrawerBody({ onOpenChange }: { onOpenChange: (open: boolean)
       discardLabel={t('common.discardChanges')}
       closeLabel={t('common.close')}
       footer={({ requestClose }) => (
-        <>
-          <Button variant="secondary" size="md" onClick={requestClose}>
-            {t('common.cancel')}
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            size="md"
+            leftIcon={<Probe size={14} />}
+            loading={isTesting}
+            disabled={isPending || !activeDescriptor}
+            onClick={handleTestConnection}
+          >
+            {isTesting ? t('providers.testingConnection') : t('providers.testConnection')}
           </Button>
-          <Button variant="primary" size="md" loading={isPending} onClick={handleSubmit}>
-            {t('providers.createSubmit')}
-          </Button>
-        </>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button variant="secondary" size="md" onClick={requestClose}>
+              {t('common.cancel')}
+            </Button>
+            <Button
+              variant="primary"
+              size="md"
+              loading={isPending}
+              disabled={isTesting}
+              onClick={handleSubmit}
+            >
+              {t('providers.createSubmit')}
+            </Button>
+          </div>
+        </div>
       )}
     >
       <form
@@ -120,43 +145,7 @@ function AddProviderDrawerBody({ onOpenChange }: { onOpenChange: (open: boolean)
           }}
         </form.Field>
 
-        {activeDescriptor ? (
-          <div className="flex flex-col gap-3 rounded-md border border-line-hairline bg-surface p-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="type-table text-fg">{activeDescriptor.display_name}</span>
-              <StatusBadge
-                tone={activeDescriptor.source === 'plugin' ? 'violet' : 'info'}
-                label={
-                  activeDescriptor.source === 'plugin'
-                    ? t('providers.sourcePlugin')
-                    : t('providers.sourceBuiltin')
-                }
-                size="sm"
-              />
-            </div>
-            <p className="type-meta text-fg-secondary">{activeDescriptor.description}</p>
-            <div className="flex flex-wrap gap-1.5">
-              {activeDescriptor.capabilities.can_allocate_ip ? (
-                <StatusBadge tone="teal" label={t('providers.capAllocateIp')} size="sm" />
-              ) : null}
-              {activeDescriptor.capabilities.can_rotate_ip ? (
-                <StatusBadge tone="teal" label={t('providers.capRotateIp')} size="sm" />
-              ) : null}
-              {activeDescriptor.capabilities.can_reboot_server ? (
-                <StatusBadge tone="violet" label={t('providers.capRebootVm')} size="sm" />
-              ) : null}
-              {activeDescriptor.capabilities.can_manage_dns ? (
-                <StatusBadge tone="ok" label={t('providers.capManageDns')} size="sm" />
-              ) : null}
-              {activeDescriptor.capabilities.can_manage_txt ? (
-                <StatusBadge tone="info" label={t('providers.capManageTxt')} size="sm" />
-              ) : null}
-              {activeDescriptor.capabilities.requires_manual_ip ? (
-                <StatusBadge tone="muted" label={t('providers.capManualIp')} size="sm" />
-              ) : null}
-            </div>
-          </div>
-        ) : null}
+        {activeDescriptor ? <ProviderDescriptorSummary descriptor={activeDescriptor} /> : null}
 
         {activeDescriptor && activeDescriptor.fields.length > 0 ? (
           <div className="flex flex-col gap-3">
@@ -166,12 +155,15 @@ function AddProviderDrawerBody({ onOpenChange }: { onOpenChange: (open: boolean)
               fields={activeDescriptor.fields}
               idPrefix="provider-field"
               values={effectiveConfigValues}
+              errors={configErrors}
               onChange={setConfigFieldValue}
             />
           </div>
         ) : activeDescriptor ? (
           <p className="type-meta text-fg-muted">{t('providers.noCredentialsRequired')}</p>
         ) : null}
+
+        <ProviderConnectionTestStatus state={testState} />
       </form>
     </Dialog>
   );

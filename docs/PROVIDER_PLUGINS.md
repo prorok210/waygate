@@ -57,7 +57,7 @@ Every invocation sends a single JSON object on `stdin` and expects a single JSON
 ```json
 {
   "protocol_version": 1,
-  "action": "manifest | validate | allocate_ip | assign_ip | release_ip | reboot_server | rotate_ip | update_records | upsert_txt_record | delete_txt_record",
+  "action": "manifest | validate | test | allocate_ip | assign_ip | release_ip | reboot_server | rotate_ip | update_records | upsert_txt_record | delete_txt_record",
   "config": {
     "api_token": "example-token"
   },
@@ -307,7 +307,21 @@ Response `result` (RFC 5737 / RFC 3849 example IPs only):
 }
 ```
 
-#### 9. `upsert_txt_record` & `delete_txt_record` (optional, `category: "dns"` with `can_manage_txt: true`)
+#### 9. `test` (optional connectivity & credential check)
+
+Verifies live API reachability and credential validity without mutating cloud or DNS state. If a legacy protocol v1 plugin replies with `"ok": false` and `"error": "unsupported action ..."`, `waygated` automatically falls back to invoking `"validate"`.
+
+Request includes `config`; `payload` is empty. Response `result`:
+
+```json
+{
+  "ok": true,
+  "detail": "Example VM plugin connection verified",
+  "account_hint": "eu-central"
+}
+```
+
+#### 10. `upsert_txt_record` & `delete_txt_record` (optional, `category: "dns"` with `can_manage_txt: true`)
 
 `can_manage_txt` is **optional** in `protocol_version: 1` DNS plugin manifests (`false` when omitted for full backward compatibility). DNS plugins declaring `"can_manage_txt": true` enable automated ACME DNS-01 certificate issuance for subscription mirrors.
 
@@ -346,7 +360,6 @@ Response `result`:
 ```
 
 Response: `{ "ok": true, "result": {} }`.
-
 ---
 
 ## Reference Implementation

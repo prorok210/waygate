@@ -251,9 +251,11 @@ type ProviderCatalog interface {
 	NewProvider(kind string, cfg map[string]string, opts ...ipmgmt.ProviderOption) (ipmgmt.Provider, error)
 }
 
-// ProviderResolver decrypts and instantiates configured providers from persisted store records.
+// ProviderResolver decrypts and instantiates configured providers from persisted store records
+// or candidate configurations while reusing the server's hardened HTTP client.
 type ProviderResolver interface {
 	ResolveProvider(ctx context.Context, p store.Provider) (ipmgmt.Provider, error)
+	ResolveProviderConfig(ctx context.Context, kind string, cfg map[string]string) (ipmgmt.Provider, error)
 }
 
 // ConnectedIPProvider supplies the latest active client IP observed per subscription xray_email.

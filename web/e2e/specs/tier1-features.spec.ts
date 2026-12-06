@@ -7,7 +7,7 @@ import type {
   HealthResponse,
   IPRotationDTO,
   NodeDTO,
-  NodeListResponse,
+  ProviderDTO,
   TOTPSetupResponse,
 } from '../../src/api/types';
 import { generateTotpCode } from '../fixtures/auth';
@@ -24,7 +24,15 @@ import {
   buildPlanRotationPayload,
   uniqueSuffix,
 } from '../fixtures/test-data';
-import { ApiTestClient, apiSeed, expect, loginViaAPI, loginViaUI, test } from '../fixtures/waygated-harness';
+import {
+  ApiTestClient,
+  apiSeed,
+  ensureExampleProviderPluginDir,
+  expect,
+  loginViaAPI,
+  loginViaUI,
+  test,
+} from '../fixtures/waygated-harness';
 
 async function attachAuthenticatedSession(page: Page, api: ApiTestClient): Promise<void> {
   await page.context().addCookies(api.toPlaywrightCookies());
@@ -1453,66 +1461,119 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S13.4 RotateProviderCredentialsDrawer Step 1 creates replacement and Step 2 rebinds bound node', async ({
+    test('S13.4 EditProviderDrawer updates name and non-secret config while preserving stored secrets and clearing optional fields', async ({
       page,
       api,
       harness,
     }) => {
       const assertNoErrors = attachPageErrorGuards(page);
-      const legacy = await apiSeed.createProvider(api, { name: 'legacy-vm', kind: 'sprintbox' });
-      const node = await apiSeed.createNode(api, harness.agentAddr, { ip_provider_id: legacy.id });
+      const originalSecret = 'synthetic-cf-preserve-secret-e2e';
+      const prov = await apiSeed.createProvider(api, {
+        name: uniqueSuffix('cf-edit'),
+        kind: 'cloudflare',
+        config: {
+          api_token: originalSecret,
+          zone_id: 'zone-e2e-initial-01',
+        },
+      });
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/providers`);
       await page
-        .locator('tr', { hasText: legacy.name })
-        .getByRole('button', { name: 'Rotate Credentials' })
+        .locator('tr', { hasText: prov.name })
+        .getByRole('button', { name: 'Edit', exact: true })
         .click();
 
-      await expect(page.getByRole('heading', { name: `Rotate Credentials · ${legacy.name}` })).toBeVisible();
-      await page.locator('#rot-prov-name').fill('replacement-vm');
-      await page.locator('#rot-field-api_token').fill('synthetic-rotated-sb-token');
-      await page.getByRole('button', { name: 'Step 1: Create Replacement' }).click();
+      const editDialog = page.getByRole('dialog');
+      await expect(editDialog).toBeVisible();
+      await expect(editDialog.getByText('Leave empty to keep the current secret')).toBeVisible();
+      await expect(editDialog.locator('#edit-prov-name')).toHaveValue(prov.name);
+      await expect(editDialog.locator('#edit-provider-field-zone_id')).toHaveValue('zone-e2e-initial-01');
 
-      await expect(page.getByText('Replacement created:')).toBeVisible();
-      await page.getByRole('button', { name: 'Rebind 1 Node(s)' }).click();
-      await expect(page.getByText('All Nodes Safely Rebound')).toBeVisible();
+      const editedName = `${prov.name}-updated`;
+      await editDialog.locator('#edit-prov-name').fill(editedName);
+      await editDialog.locator('#edit-provider-field-zone_id').fill('zone-e2e-updated-02');
+      await editDialog.getByRole('button', { name: 'Save Changes' }).click();
 
-      const nodesList = await api.get<NodeListResponse>('/api/v1/nodes');
-      const listedNode = nodesList.items.find((item) => item.id === node.id);
-      expect(listedNode).toBeDefined();
-      expect(listedNode?.ip_provider_id).not.toBe(legacy.id);
-      expect(listedNode?.ip_provider_id).not.toBeNull();
-      const nodeDetail = await api.get<{ node: NodeDTO }>(`/api/v1/nodes/${node.id}/detail`);
-      expect(nodeDetail.node.ip_provider_id).toBe(listedNode?.ip_provider_id);
+      const editedRow = page.locator('tr', { hasText: editedName });
+      await expect(editedRow).toBeVisible();
+      await expect(editedRow.getByText('zone-e2e-updated-02')).toBeVisible();
+      await expect(editedRow.getByText('api_token')).toBeVisible();
+      expect(await page.content()).not.toContain(originalSecret);
+
+      // Clearing optional non-secret zone_id removes it from public_config while keeping stored secret intact.
+      await editedRow.getByRole('button', { name: 'Edit', exact: true }).click();
+      await editDialog.locator('#edit-provider-field-zone_id').fill('');
+      await editDialog.getByRole('button', { name: 'Save Changes' }).click();
+
+      await expect(editedRow.getByText('zone-e2e-updated-02')).toHaveCount(0);
+      await expect(editedRow.getByText('api_token')).toBeVisible();
+
+      const listResp = await api.get<{ items: ProviderDTO[] }>('/api/v1/providers');
+      const persisted = listResp.items.find((item) => item.id === prov.id);
+      expect(persisted).toBeDefined();
+      expect(persisted?.name).toBe(editedName);
+      expect(persisted?.configured_keys).toEqual(['api_token']);
+      expect(persisted?.public_config).toEqual({});
       assertNoErrors();
     });
 
-    test('S13.5 RotateProviderCredentialsDrawer Step 3 retires legacy provider cleanly', async ({
+    test('S13.5 Test Connection verifies live provider plugin in Add, Edit, and ProvidersTable rows', async ({
       page,
-      api,
-      harness,
+      startIsolated,
     }) => {
+      test.setTimeout(60_000);
       const assertNoErrors = attachPageErrorGuards(page);
-      const legacy = await apiSeed.createProvider(api, { name: 'legacy-retire', kind: 'sprintbox' });
-      await apiSeed.createNode(api, harness.agentAddr, { ip_provider_id: legacy.id });
+      const pluginDir = await ensureExampleProviderPluginDir(true);
+      const isolated = await startIsolated({ providersDir: pluginDir });
+      const api = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${harness.baseURL}/providers`);
-      await page
-        .locator('tr', { hasText: legacy.name })
-        .getByRole('button', { name: 'Rotate Credentials' })
-        .click();
-      await page.locator('#rot-prov-name').fill('replacement-retire');
-      await page.locator('#rot-field-api_token').fill('synthetic-retire-sb-token');
-      await page.getByRole('button', { name: 'Step 1: Create Replacement' }).click();
-      await page.getByRole('button', { name: 'Rebind 1 Node(s)' }).click();
-      await page.getByRole('button', { name: 'Step 3: Retire Legacy Provider' }).click();
+      await page.goto(`${isolated.baseURL}/providers`);
+      await page.getByRole('button', { name: 'Add Provider' }).first().click();
 
-      await expect(page.getByText('Credential Rotation Complete')).toBeVisible();
-      await page.getByRole('button', { name: 'Done', exact: true }).click();
-      await expect(page.locator('table').getByText('replacement-retire')).toBeVisible();
-      await expect(page.locator('tr', { hasText: legacy.name })).toHaveCount(0);
+      const addDialog = page.getByRole('dialog');
+      await selectRadixOption(page, addDialog.locator('#add-prov-kind'), 'example-vm');
+      const provName = uniqueSuffix('plugin-live');
+      const pluginSecret = 'synthetic-example-plugin-secret-1';
+      await addDialog.locator('#add-prov-name').fill(provName);
+
+      // Failing validation/connection status does not block Create Provider.
+      await addDialog.locator('#provider-field-api_token').fill('invalid-test-token');
+      await addDialog.getByRole('button', { name: 'Test Connection' }).click();
+      await expect(addDialog.getByTestId('provider-test-result')).toBeVisible();
+      await expect(addDialog.getByRole('button', { name: 'Create Provider' })).toBeEnabled();
+
+      // Valid plugin config passes live Test Connection before saving.
+      await addDialog.locator('#provider-field-api_token').fill(pluginSecret);
+      await selectRadixOption(page, addDialog.locator('#provider-field-region'), 'eu-central');
+      await addDialog.getByRole('button', { name: 'Test Connection' }).click();
+      const addSuccessBanner = addDialog.getByTestId('provider-test-result');
+      await expect(addSuccessBanner.getByText('Connection verified', { exact: true })).toBeVisible();
+      await expect(addSuccessBanner.getByText('eu-central', { exact: true })).toBeVisible();
+
+      await addDialog.getByRole('button', { name: 'Create Provider' }).click();
+      const row = page.locator('tr', { hasText: provName });
+      await expect(row).toBeVisible();
+
+      // Row-level Test Connection tests saved encrypted credentials via POST /api/v1/providers/{id}/test.
+      await row.getByRole('button', { name: 'Test Connection' }).click();
+      await expect(row.getByText('Connected', { exact: true })).toBeVisible();
+      await expect(row.getByText(/\d+\s*ms\s*·\s*eu-central/)).toBeVisible();
+
+      // Edit drawer Test Connection keeps stored secret via provider_id and tests updated region.
+      await row.getByRole('button', { name: 'Edit', exact: true }).click();
+      const editDialog = page.getByRole('dialog');
+      await selectRadixOption(page, editDialog.locator('#edit-provider-field-region'), 'us-east');
+      await editDialog.getByRole('button', { name: 'Test Connection' }).click();
+      const editBanner = editDialog.getByTestId('provider-test-result');
+      await expect(editBanner.getByText('Connection verified', { exact: true })).toBeVisible();
+      await expect(editBanner.getByText('us-east', { exact: true })).toBeVisible();
+
+      await editDialog.getByRole('button', { name: 'Save Changes' }).click();
+      await expect(row.getByText('us-east', { exact: true })).toBeVisible();
+      expect(await page.content()).not.toContain(pluginSecret);
       assertNoErrors();
     });
 

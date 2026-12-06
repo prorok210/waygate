@@ -1,0 +1,187 @@
+import { useMemo, useState } from 'react';
+import { useForm, useStore } from '@tanstack/react-form';
+import type { ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
+import { useToast } from '@/common/ui';
+import { useI18n } from '@/i18n';
+import {
+  buildPatchProviderPayload,
+  buildTestProviderPayload,
+  createEditProviderDefaultValues,
+  createEditProviderFormSchema,
+  hasProviderConfigChanges,
+  resolveEffectiveProviderConfig,
+  validateProviderConfigFields,
+} from '../model/provider.schema';
+import { toConnectionTestState } from '../model/providerHelpers';
+import type { ProviderConnectionTestState } from '../model/providerHelpers';
+import { translateConfigFieldErrors, translateProviderFormError } from './useAddProviderForm';
+import { useTestProviderConfigMutation, useUpdateProviderMutation } from './useProviderMutations';
+
+export function useEditProviderForm(options: {
+  provider: ProviderDTO;
+  descriptor: ProviderDescriptorDTO | undefined;
+  onUpdated?: (updated: ProviderDTO) => void;
+  onClose: () => void;
+}) {
+  const { provider, descriptor, onUpdated, onClose } = options;
+  const { t } = useI18n();
+  const { toast } = useToast();
+
+  const [apiError, setApiError] = useState<string | null>(null);
+  const [configErrors, setConfigErrors] = useState<Record<string, string>>({});
+  const [testState, setTestState] = useState<ProviderConnectionTestState | null>(null);
+
+  const defaultValues = useMemo(
+    () => createEditProviderDefaultValues(provider, descriptor),
+    [provider, descriptor],
+  );
+
+  const updateMutation = useUpdateProviderMutation({
+    onSuccess: (updated) => {
+      onUpdated?.(updated);
+      toast({
+        severity: 'success',
+        title: t('providers.toastUpdated', { name: updated.name }),
+        description: t('providers.toastUpdatedDesc', {
+          kind: updated.kind,
+          count: updated.configured_keys.length,
+        }),
+      });
+      onClose();
+    },
+    onError: (message) => {
+      setApiError(message);
+    },
+  });
+
+  const testMutation = useTestProviderConfigMutation({
+    onSuccess: (result) => {
+      setTestState(toConnectionTestState(result));
+    },
+    onError: (message) => {
+      setTestState({ ok: false, detail: message });
+    },
+  });
+
+  const form = useForm({
+    defaultValues,
+    validators: {
+      onSubmit: ({ value }) => {
+        const parsed = createEditProviderFormSchema(descriptor, provider.configured_keys).safeParse(value);
+        if (parsed.success) {
+          setConfigErrors({});
+          return undefined;
+        }
+
+        const fields: Record<string, string> = {};
+        const nextConfigErrs: Record<string, string> = {};
+        let formMsg: string | undefined;
+
+        for (const issue of parsed.error.issues) {
+          const translated = translateProviderFormError(issue.message, t);
+          const root = issue.path[0];
+          if (root === 'name' && !fields.name) {
+            fields.name = translated;
+          } else if (root === 'configValues' && typeof issue.path[1] === 'string') {
+            const fieldKey = issue.path[1];
+            nextConfigErrs[fieldKey] = translated;
+            fields[`configValues.${fieldKey}`] = translated;
+            const isHiddenAdvanced = descriptor?.fields.some((f) => f.key === fieldKey && f.advanced);
+            if (isHiddenAdvanced && !formMsg) formMsg = translated;
+          } else if (!formMsg) {
+            formMsg = translated;
+          }
+        }
+        setConfigErrors(nextConfigErrs);
+        return { form: formMsg, fields };
+      },
+    },
+    onSubmit: ({ value }) => {
+      setApiError(null);
+      setConfigErrors({});
+      updateMutation.mutate({
+        id: provider.id,
+        body: buildPatchProviderPayload(value, provider, descriptor),
+      });
+    },
+  });
+
+  const configValues = useStore(form.store, (s) => s.values.configValues);
+  const nameValue = useStore(form.store, (s) => s.values.name);
+  const formValidationError = useStore(form.store, (s) => {
+    const first = s.errors[0];
+    return typeof first === 'string' && first.length > 0 ? first : null;
+  });
+
+  const isDirty = useMemo(() => {
+    if (nameValue.trim() !== provider.name) return true;
+    return hasProviderConfigChanges({ name: nameValue, configValues }, provider, descriptor);
+  }, [nameValue, configValues, provider, descriptor]);
+
+  const effectiveConfigValues = useMemo(
+    () => ({
+      ...defaultValues.configValues,
+      ...resolveEffectiveProviderConfig(descriptor, configValues),
+      ...configValues,
+    }),
+    [defaultValues.configValues, descriptor, configValues],
+  );
+
+  const setConfigFieldValue = (key: string, val: string) => {
+    form.setFieldValue('configValues', (prev) => ({ ...prev, [key]: val }));
+    setApiError(null);
+    setTestState(null);
+    setConfigErrors((prev) => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
+
+  const handleTestConnection = () => {
+    const rawErrors = validateProviderConfigFields(descriptor, effectiveConfigValues, {
+      configuredKeys: provider.configured_keys,
+      preserveConfiguredSecrets: true,
+    });
+    const translated = translateConfigFieldErrors(rawErrors, t);
+    const firstKey = Object.keys(translated)[0];
+    if (firstKey) {
+      setConfigErrors(translated);
+      const isHiddenAdvanced = descriptor?.fields.some((f) => f.key === firstKey && f.advanced);
+      if (isHiddenAdvanced) {
+        setApiError(translated[firstKey]!);
+      }
+      return;
+    }
+
+    setApiError(null);
+    setConfigErrors({});
+    setTestState(null);
+    testMutation.mutate(
+      buildTestProviderPayload({
+        kind: provider.kind,
+        descriptor,
+        configValues: effectiveConfigValues,
+        providerId: provider.id,
+      }),
+    );
+  };
+
+  return {
+    form,
+    effectiveConfigValues,
+    configErrors,
+    formError: apiError ?? formValidationError,
+    testState,
+    isTesting: testMutation.isPending,
+    isPending: updateMutation.isPending,
+    isDirty,
+    clearApiError: () => setApiError(null),
+    setConfigFieldValue,
+    handleTestConnection,
+    handleSubmit: () => {
+      void form.handleSubmit();
+    },
+  };
+}

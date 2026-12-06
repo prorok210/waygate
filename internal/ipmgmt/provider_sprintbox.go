@@ -1,11 +1,13 @@
 package ipmgmt
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // DefaultSprintboxBaseURL is the default REST API base URL for cp.sprintbox.ru.
@@ -67,7 +69,7 @@ var sprintboxAllowedKeys = map[string]struct{}{
 	"endpoint_release_ip":  {},
 }
 
-// SprintboxProvider implements IPProvider and typed VDS IP management methods
+// SprintboxProvider implements IPProvider, ConnectionTester, and typed VDS IP management methods
 // for the cp.sprintbox.ru REST API.
 type SprintboxProvider struct {
 	client     *apiClient
@@ -77,6 +79,11 @@ type SprintboxProvider struct {
 	authScheme string
 	endpoints  SprintboxEndpoints
 }
+
+var (
+	_ IPProvider       = (*SprintboxProvider)(nil)
+	_ ConnectionTester = (*SprintboxProvider)(nil)
+)
 
 func newSprintboxProvider(cfg map[string]string, opts providerOptions) (*SprintboxProvider, error) {
 	p := &SprintboxProvider{}
@@ -670,4 +677,101 @@ func (p *SprintboxProvider) ReleaseIP(ctx context.Context, ipID string) error {
 		return apiErr
 	}
 	return nil
+}
+
+// TestConnection verifies Sprintbox API reachability and credentials.
+// When server_id is configured, it queries the configured ListIPs endpoint;
+// otherwise it queries GET /vds at the account level.
+func (p *SprintboxProvider) TestConnection(ctx context.Context) (ConnectionTestResult, error) {
+	path := "/vds"
+	if p.serverID != "" {
+		var err error
+		path, err = p.expandPath(p.endpoints.ListIPs, p.serverID, "")
+		if err != nil {
+			return failedConnectionResult(0, err, p.apiToken)
+		}
+	}
+
+	start := time.Now()
+	status, body, err := p.client.doJSON(ctx, http.MethodGet, path, nil)
+	latencyMs := max(time.Since(start).Milliseconds(), 0)
+	if err != nil {
+		return failedConnectionResult(latencyMs, err, p.apiToken)
+	}
+	if status < 200 || status >= 300 {
+		_, apiErr := p.parseAPIError(status, body)
+		return failedConnectionResult(latencyMs, apiErr, p.apiToken)
+	}
+
+	hint, err := p.parseSprintboxTestHint(body)
+	if err != nil {
+		return failedConnectionResult(latencyMs, err, p.apiToken)
+	}
+	return ConnectionTestResult{
+		OK:          true,
+		LatencyMs:   latencyMs,
+		Detail:      "Sprintbox API reachable",
+		AccountHint: sanitizeTestMessage(hint, 128, p.apiToken),
+	}, nil
+}
+
+func (p *SprintboxProvider) parseSprintboxTestHint(body []byte) (string, error) {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 {
+		if p.serverID != "" {
+			return "server " + p.serverID, nil
+		}
+		return "", nil
+	}
+	if p.serverID != "" {
+		return p.parseSprintboxServerIPHint(trimmed)
+	}
+	return p.parseSprintboxVDSListHint(trimmed)
+}
+
+func (p *SprintboxProvider) parseSprintboxServerIPHint(trimmed []byte) (string, error) {
+	var env struct {
+		IPs  []json.RawMessage `json:"ips"`
+		Data []json.RawMessage `json:"data"`
+	}
+	if err := decodeExternalJSON(trimmed, &env); err == nil {
+		switch {
+		case env.IPs != nil:
+			return fmt.Sprintf("server %s (%d IPs)", p.serverID, len(env.IPs)), nil
+		case env.Data != nil:
+			return fmt.Sprintf("server %s (%d IPs)", p.serverID, len(env.Data)), nil
+		default:
+			return "server " + p.serverID, nil
+		}
+	}
+	var list []json.RawMessage
+	if err := decodeExternalJSON(trimmed, &list); err != nil {
+		return "", fmt.Errorf("sprintbox decode test response: %w", sanitizeError(err, p.apiToken))
+	}
+	return fmt.Sprintf("server %s (%d IPs)", p.serverID, len(list)), nil
+}
+
+func (p *SprintboxProvider) parseSprintboxVDSListHint(trimmed []byte) (string, error) {
+	var env struct {
+		VDS     []json.RawMessage `json:"vds"`
+		Servers []json.RawMessage `json:"servers"`
+		Data    []json.RawMessage `json:"data"`
+	}
+	if err := decodeExternalJSON(trimmed, &env); err == nil {
+		switch {
+		case env.VDS != nil:
+			return formatServerCountHint(len(env.VDS)), nil
+		case env.Servers != nil:
+			return formatServerCountHint(len(env.Servers)), nil
+		case env.Data != nil:
+			return formatServerCountHint(len(env.Data)), nil
+		default:
+			return "", nil
+		}
+	}
+	var list []json.RawMessage
+	if err := decodeExternalJSON(trimmed, &list); err != nil {
+		return "", fmt.Errorf("sprintbox decode vds response: %w", sanitizeError(err, p.apiToken))
+	}
+	return formatServerCountHint(len(list)), nil
 }

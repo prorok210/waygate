@@ -747,3 +747,101 @@ esac
 		require.ErrorIs(t, err, ErrUnsupported)
 	})
 }
+
+func TestPluginTestConnectionAndLegacyFallback(t *testing.T) {
+	ctx := context.Background()
+	pluginDir := sharedExamplePluginsDir(t)
+
+	reg := NewRegistry()
+	require.NoError(t, reg.LoadPluginsDir(ctx, pluginDir))
+
+	// 1. Built-in example-vm & example-dns plugins implement ConnectionTester via action "test".
+	vmProv, err := reg.NewProviderContext(ctx, "example-vm", map[string]string{
+		"api_token": "tok-example-vm",
+		"region":    "eu-central",
+	})
+	require.NoError(t, err)
+	vmTester, ok := vmProv.(ConnectionTester)
+	require.True(t, ok)
+	vmRes, err := vmTester.TestConnection(ctx)
+	require.NoError(t, err)
+	assert.True(t, vmRes.OK)
+	assert.Equal(t, "eu-central", vmRes.AccountHint)
+	assert.Contains(t, vmRes.Detail, "Example VM")
+
+	dnsProv, err := reg.NewProviderContext(ctx, "example-dns", map[string]string{
+		"api_token": "tok-example-dns",
+		"zone_id":   "zone-example-007",
+	})
+	require.NoError(t, err)
+	dnsTester, ok := dnsProv.(ConnectionTester)
+	require.True(t, ok)
+	dnsRes, err := dnsTester.TestConnection(ctx)
+	require.NoError(t, err)
+	assert.True(t, dnsRes.OK)
+	assert.Equal(t, "zone-example-007", dnsRes.AccountHint)
+
+	// 2. Legacy plugin returning "unsupported action" falls back cleanly to "validate",
+	// and a plugin returning secret-bearing errors during "test" scrubs secrets.
+	legacyDir, err := os.MkdirTemp("", "waygate-legacy-test-plugin-*")
+	require.NoError(t, err)
+	defer func() { _ = os.RemoveAll(legacyDir) }()
+	require.NoError(t, os.Chmod(legacyDir, 0o750))
+
+	legacyScript := filepath.Join(legacyDir, "legacy-vm")
+	require.NoError(t, os.WriteFile(legacyScript, []byte(`#!/bin/sh
+req=$(cat)
+if echo "$req" | grep -q '"action":"manifest"'; then
+  echo '{"ok":true,"result":{"protocol_version":1,"kind":"legacy-vm","category":"vm","display_name":"Legacy VM","description":"No test action","capabilities":{"can_allocate_ip":true},"fields":[{"key":"api_token","label":"API Token","type":"password","secret":true,"required":true}]}}'
+  exit 0
+fi
+if echo "$req" | grep -q '"action":"validate"'; then
+  if echo "$req" | grep -q 'fail-validate'; then
+    echo '{"ok":false,"error":"validate failed with secret fail-validate"}'
+    exit 1
+  fi
+  echo '{"ok":true,"result":{"valid":true}}'
+  exit 0
+fi
+echo '{"ok":false,"error":"unsupported action \"test\""}'
+exit 1
+`), 0o750))
+
+	secretErrScript := filepath.Join(legacyDir, "err-vm")
+	require.NoError(t, os.WriteFile(secretErrScript, []byte(`#!/bin/sh
+req=$(cat)
+if echo "$req" | grep -q '"action":"manifest"'; then
+  echo '{"ok":true,"result":{"protocol_version":1,"kind":"err-vm","category":"vm","display_name":"Err VM","description":"Fails test","capabilities":{"can_allocate_ip":true},"fields":[{"key":"api_token","label":"API Token","type":"password","secret":true,"required":true}]}}'
+  exit 0
+fi
+if echo "$req" | grep -q '"action":"validate"'; then
+  echo '{"ok":true,"result":{"valid":true}}'
+  exit 0
+fi
+echo '{"ok":false,"error":"upstream rejected token super-secret-plugin-tok"}'
+exit 1
+`), 0o750))
+
+	legacyReg := NewRegistry()
+	require.NoError(t, legacyReg.LoadPluginsDir(ctx, legacyDir))
+
+	legacyProv, err := legacyReg.NewProviderContext(ctx, "legacy-vm", map[string]string{"api_token": "tok-legacy-ok"})
+	require.NoError(t, err)
+	legacyTester, ok := legacyProv.(ConnectionTester)
+	require.True(t, ok)
+	fallbackRes, err := legacyTester.TestConnection(ctx)
+	require.NoError(t, err)
+	assert.True(t, fallbackRes.OK)
+	assert.Contains(t, fallbackRes.Detail, "validate")
+
+	errProv, err := legacyReg.NewProviderContext(ctx, "err-vm", map[string]string{"api_token": "super-secret-plugin-tok"})
+	require.NoError(t, err)
+	errTester, ok := errProv.(ConnectionTester)
+	require.True(t, ok)
+	errRes, testErr := errTester.TestConnection(ctx)
+	require.Error(t, testErr)
+	assert.False(t, errRes.OK)
+	assert.NotContains(t, testErr.Error(), "super-secret-plugin-tok")
+	assert.NotContains(t, errRes.Detail, "super-secret-plugin-tok")
+	assert.Contains(t, errRes.Detail, "[REDACTED]")
+}

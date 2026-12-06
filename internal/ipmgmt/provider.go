@@ -57,6 +57,21 @@ type Provider interface {
 	Capabilities() Capabilities
 }
 
+// ConnectionTestResult captures the outcome of a live provider API connectivity check.
+type ConnectionTestResult struct {
+	OK          bool   `json:"ok"`
+	LatencyMs   int64  `json:"latency_ms"`
+	Detail      string `json:"detail"`
+	AccountHint string `json:"account_hint,omitempty"`
+}
+
+// ConnectionTester is implemented by providers capable of verifying live API
+// reachability and credentials without mutating external cloud or DNS resources.
+type ConnectionTester interface {
+	Provider
+	TestConnection(ctx context.Context) (ConnectionTestResult, error)
+}
+
 // AllocateRequest describes a cloud IP allocation request.
 type AllocateRequest struct {
 	Family     string            `json:"family"`               // "ipv4" | "ipv6"
@@ -560,4 +575,44 @@ func (c *apiClient) doJSON(ctx context.Context, method, path string, reqBody any
 		return resp.StatusCode, nil, fmt.Errorf("provider returned unexpected redirect HTTP %d", resp.StatusCode)
 	}
 	return resp.StatusCode, raw, nil
+}
+
+func sanitizeTestMessage(raw string, maxRunes int, secrets ...string) string {
+	clean := sanitizeString(raw, secrets...)
+	if clean == "" {
+		return ""
+	}
+	var b strings.Builder
+	b.Grow(len(clean))
+	for _, r := range clean {
+		if r < 0x20 || r == 0x7f {
+			b.WriteByte(' ')
+			continue
+		}
+		b.WriteRune(r)
+	}
+	out := strings.TrimSpace(b.String())
+	if maxRunes > 0 {
+		runes := []rune(out)
+		if len(runes) > maxRunes {
+			out = string(runes[:maxRunes]) + "..."
+		}
+	}
+	return out
+}
+
+func failedConnectionResult(latencyMs int64, err error, secrets ...string) (ConnectionTestResult, error) {
+	if latencyMs < 0 {
+		latencyMs = 0
+	}
+	cleanErr := sanitizeErrorPreservingSentinels(err, secrets...)
+	detail := sanitizeTestMessage(cleanErr.Error(), 256, secrets...)
+	if detail == "" {
+		detail = "connection test failed"
+	}
+	return ConnectionTestResult{
+		OK:        false,
+		LatencyMs: latencyMs,
+		Detail:    detail,
+	}, cleanErr
 }

@@ -6,7 +6,7 @@ import { MuteDrawer, RuleBuilderDrawer } from '@/modules/alerts';
 import { GatewayFormDrawer } from '@/modules/gateways';
 import { OneClickRotateDrawer, PlanRotationDrawer } from '@/modules/ip';
 import { AddNodeDrawer, nodesApi } from '@/modules/nodes';
-import { AddProviderDrawer, RotateProviderCredentialsDrawer, providersApi } from '@/modules/providers';
+import { AddProviderDrawer, EditProviderDrawer, providersApi } from '@/modules/providers';
 import { SubscriptionFormDrawer } from '@/modules/subscriptions';
 import { UserFormDrawer } from '@/modules/users';
 import { renderWithProviders, selectRadixOption } from '@/test/testUtils';
@@ -172,14 +172,14 @@ describe('Unified centered resource form dialogs', () => {
         render: () => renderWithProviders(<AddProviderDrawer open onOpenChange={vi.fn()} />),
       },
       {
-        name: 'RotateProviderCredentialsDrawer',
+        name: 'EditProviderDrawer',
         size: 'md',
         render: () =>
           renderWithProviders(
-            <RotateProviderCredentialsDrawer
+            <EditProviderDrawer
               provider={SAMPLE_PROVIDER}
-              nodes={[SAMPLE_NODE]}
-              onRebindNode={vi.fn().mockResolvedValue(SAMPLE_NODE)}
+              descriptor={SAMPLE_CATALOG[0]}
+              boundNodes={[SAMPLE_NODE]}
               onClose={vi.fn()}
             />,
           ),
@@ -319,7 +319,7 @@ describe('Unified centered resource form dialogs', () => {
     expect(screen.getByRole('dialog', { name: 'One-Click Node IP Rotate' })).toBeInTheDocument();
   });
 
-  it('validates GatewayFormDrawer, AddProviderDrawer, RotateProviderCredentialsDrawer, and OneClickRotateDrawer via TanStack Form + Zod schemas', async () => {
+  it('validates GatewayFormDrawer, AddProviderDrawer, EditProviderDrawer, and OneClickRotateDrawer via TanStack Form + Zod schemas', async () => {
     const user = userEvent.setup();
 
     // 1. GatewayFormDrawer create requires rawConfig, then clears error on input
@@ -351,26 +351,21 @@ describe('Unified centered resource form dialogs', () => {
     expect(await within(provDialog).findByText('API Token is required.')).toBeInTheDocument();
     provRender.unmount();
 
-    // 3. RotateProviderCredentialsDrawer rejects identical legacy provider name in Step 1
-    const rotRender = renderWithProviders(
-      <RotateProviderCredentialsDrawer
+    // 3. EditProviderDrawer validates required name while keeping empty secret optional
+    const editRender = renderWithProviders(
+      <EditProviderDrawer
         provider={SAMPLE_PROVIDER}
-        nodes={[SAMPLE_NODE]}
-        onRebindNode={vi.fn().mockResolvedValue(SAMPLE_NODE)}
+        descriptor={SAMPLE_CATALOG[0]}
+        boundNodes={[SAMPLE_NODE]}
         onClose={vi.fn()}
       />,
     );
-    const rotDialog = await screen.findByRole('dialog');
-    const replacementInput = within(rotDialog).getByLabelText(/Replacement Provider Name/i);
-    await user.clear(replacementInput);
-    await user.type(replacementInput, SAMPLE_PROVIDER.name);
-    await user.click(within(rotDialog).getByRole('button', { name: /Step 1: Create Replacement/i }));
-    expect(
-      await within(rotDialog).findByText(
-        'Replacement provider name must differ from the legacy provider name.',
-      ),
-    ).toBeInTheDocument();
-    rotRender.unmount();
+    const editDialog = await screen.findByRole('dialog');
+    const nameInput = within(editDialog).getByLabelText(/Provider Instance Name/i);
+    await user.clear(nameInput);
+    await user.click(within(editDialog).getByRole('button', { name: 'Save Changes' }));
+    expect(await within(editDialog).findByText('Provider name is required.')).toBeInTheDocument();
+    editRender.unmount();
 
     // 4. OneClickRotateDrawer blocks confirm dialog when no target node is selected
     renderWithProviders(

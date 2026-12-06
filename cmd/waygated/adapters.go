@@ -714,15 +714,19 @@ func (a *ipProviderResolverAdapter) ResolveProviderRecord(ctx context.Context, p
 			return nil, fmt.Errorf("waygated: parse provider %d config failed", p.ID)
 		}
 	}
+	return a.ResolveProviderConfig(ctx, p.Kind, cfgMap)
+}
+
+func (a *ipProviderResolverAdapter) ResolveProviderConfig(ctx context.Context, kind string, cfgMap map[string]string) (ipmgmt.Provider, error) {
 	opts := make([]ipmgmt.ProviderOption, 0, len(a.opts)+1)
 	if a.httpClient != nil {
 		opts = append(opts, ipmgmt.WithHTTPClient(a.httpClient))
 	}
 	opts = append(opts, a.opts...)
 	if a.registry != nil {
-		return a.registry.NewProviderContext(ctx, p.Kind, cfgMap, opts...)
+		return a.registry.NewProviderContext(ctx, kind, cfgMap, opts...)
 	}
-	return ipmgmt.NewProvider(p.Kind, cfgMap, opts...)
+	return ipmgmt.NewProvider(kind, cfgMap, opts...)
 }
 
 type serverProviderResolverAdapter struct {
@@ -734,6 +738,13 @@ func (a *serverProviderResolverAdapter) ResolveProvider(ctx context.Context, p s
 		return nil, errors.New("waygated: provider resolver is not configured")
 	}
 	return a.inner.ResolveProviderRecord(ctx, p)
+}
+
+func (a *serverProviderResolverAdapter) ResolveProviderConfig(ctx context.Context, kind string, cfgMap map[string]string) (ipmgmt.Provider, error) {
+	if a == nil || a.inner == nil {
+		return nil, errors.New("waygated: provider resolver is not configured")
+	}
+	return a.inner.ResolveProviderConfig(ctx, kind, cfgMap)
 }
 
 // ipServiceAdapter implements internal/server.IPService backed by ipmgmt.Monitor & RotationManager.

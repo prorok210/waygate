@@ -3,6 +3,7 @@ import type { ProviderFieldDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { Chevron } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { isSecretProviderField } from '../model/providerHelpers';
 import { ProviderFieldInput } from './ProviderFieldInput';
 
 export interface ProviderFieldsSectionProps {
@@ -10,6 +11,8 @@ export interface ProviderFieldsSectionProps {
   idPrefix: string;
   values: Record<string, string>;
   errors?: Record<string, string>;
+  configuredKeys?: readonly string[];
+  preserveConfiguredSecrets?: boolean;
   onChange: (key: string, nextValue: string) => void;
 }
 
@@ -18,28 +21,43 @@ export function ProviderFieldsSection({
   idPrefix,
   values,
   errors,
+  configuredKeys,
+  preserveConfiguredSecrets = false,
   onChange,
 }: ProviderFieldsSectionProps) {
   const { t } = useI18n();
   const primaryFields = fields.filter((f) => !f.advanced);
   const advancedFields = fields.filter((f) => f.advanced);
+  const configuredSet = new Set(configuredKeys ?? []);
 
   const [advancedOpen, setAdvancedOpen] = useState(() =>
-    advancedFields.some((f) => (values[f.key] ?? '').trim().length > 0 || Boolean(errors?.[f.key])),
+    advancedFields.some(
+      (f) =>
+        (values[f.key] ?? '').trim().length > 0 ||
+        Boolean(errors?.[f.key]) ||
+        (preserveConfiguredSecrets && isSecretProviderField(f) && configuredSet.has(f.key)),
+    ),
   );
+
+  const renderField = (field: ProviderFieldDTO) => {
+    const preserveSecret =
+      preserveConfiguredSecrets && isSecretProviderField(field) && configuredSet.has(field.key);
+    return (
+      <ProviderFieldInput
+        key={field.key}
+        field={field}
+        idPrefix={idPrefix}
+        value={values[field.key] ?? ''}
+        error={errors?.[field.key]}
+        preserveConfiguredSecret={preserveSecret}
+        onChange={(val) => onChange(field.key, val)}
+      />
+    );
+  };
 
   return (
     <div className="flex flex-col gap-3">
-      {primaryFields.map((field) => (
-        <ProviderFieldInput
-          key={field.key}
-          field={field}
-          idPrefix={idPrefix}
-          value={values[field.key] ?? ''}
-          error={errors?.[field.key]}
-          onChange={(val) => onChange(field.key, val)}
-        />
-      ))}
+      {primaryFields.map(renderField)}
 
       {advancedFields.length > 0 ? (
         <div className="flex flex-col gap-2.5 pt-1">
@@ -58,16 +76,7 @@ export function ProviderFieldsSection({
 
           {advancedOpen ? (
             <div className="flex flex-col gap-3 rounded-md border border-line-hairline bg-elevated/45 p-3">
-              {advancedFields.map((field) => (
-                <ProviderFieldInput
-                  key={field.key}
-                  field={field}
-                  idPrefix={idPrefix}
-                  value={values[field.key] ?? ''}
-                  error={errors?.[field.key]}
-                  onChange={(val) => onChange(field.key, val)}
-                />
-              ))}
+              {advancedFields.map(renderField)}
             </div>
           ) : null}
         </div>

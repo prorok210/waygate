@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // DefaultCloudflareBaseURL is the official Cloudflare API v4 base URL.
@@ -18,7 +19,7 @@ var cloudflareAllowedKeys = map[string]struct{}{
 	"base_url":  {},
 }
 
-// CloudflareProvider implements DNSProvider for Cloudflare API v4.
+// CloudflareProvider implements DNSProvider and ConnectionTester for Cloudflare API v4.
 // It looks up existing A/AAAA records by FQDN, updates or creates them, and
 // returns previous IP/TTL/proxied metadata for exact fail-closed rollback.
 type CloudflareProvider struct {
@@ -27,6 +28,11 @@ type CloudflareProvider struct {
 	zoneID   string
 	baseURL  string
 }
+
+var (
+	_ DNSProvider      = (*CloudflareProvider)(nil)
+	_ ConnectionTester = (*CloudflareProvider)(nil)
+)
 
 func newCloudflareProvider(cfg map[string]string, opts providerOptions) (*CloudflareProvider, error) {
 	p := &CloudflareProvider{}
@@ -579,4 +585,93 @@ func (p *CloudflareProvider) decodeSingleRecordResponse(action string, status in
 		return nil, p.formatErrors(status, resp.Errors)
 	}
 	return resp.Result, nil
+}
+
+// TestConnection verifies Cloudflare API reachability and credentials.
+// When a default zone_id is configured, it fetches GET /zones/{zone_id};
+// otherwise it verifies the token via GET /user/tokens/verify (status == "active").
+func (p *CloudflareProvider) TestConnection(ctx context.Context) (ConnectionTestResult, error) {
+	if p.zoneID != "" {
+		return p.testZoneConnection(ctx, p.zoneID)
+	}
+	return p.testTokenVerify(ctx)
+}
+
+func (p *CloudflareProvider) testZoneConnection(ctx context.Context, zoneID string) (ConnectionTestResult, error) {
+	start := time.Now()
+	status, body, err := p.client.doJSON(ctx, http.MethodGet, "/zones/"+zoneID, nil)
+	latencyMs := max(time.Since(start).Milliseconds(), 0)
+	if err != nil {
+		return failedConnectionResult(latencyMs, err, p.apiToken)
+	}
+
+	var resp struct {
+		Success bool         `json:"success"`
+		Errors  []cfAPIError `json:"errors"`
+		Result  *struct {
+			ID     string `json:"id"`
+			Name   string `json:"name"`
+			Status string `json:"status"`
+		} `json:"result"`
+	}
+	if decErr := decodeExternalJSON(body, &resp); decErr != nil {
+		if status < 200 || status >= 300 {
+			return failedConnectionResult(latencyMs, p.formatErrors(status, nil), p.apiToken)
+		}
+		errOut := fmt.Errorf("cloudflare decode zone response: %w", sanitizeError(decErr, p.apiToken))
+		return failedConnectionResult(latencyMs, errOut, p.apiToken)
+	}
+	if status < 200 || status >= 300 || !resp.Success || resp.Result == nil {
+		return failedConnectionResult(latencyMs, p.formatErrors(status, resp.Errors), p.apiToken)
+	}
+
+	hint := sanitizeTestMessage(resp.Result.Name, 128, p.apiToken)
+	if hint == "" {
+		hint = zoneID
+	}
+	return ConnectionTestResult{
+		OK:          true,
+		LatencyMs:   latencyMs,
+		Detail:      "Cloudflare zone reachable",
+		AccountHint: hint,
+	}, nil
+}
+
+func (p *CloudflareProvider) testTokenVerify(ctx context.Context) (ConnectionTestResult, error) {
+	start := time.Now()
+	status, body, err := p.client.doJSON(ctx, http.MethodGet, "/user/tokens/verify", nil)
+	latencyMs := max(time.Since(start).Milliseconds(), 0)
+	if err != nil {
+		return failedConnectionResult(latencyMs, err, p.apiToken)
+	}
+
+	var resp struct {
+		Success bool         `json:"success"`
+		Errors  []cfAPIError `json:"errors"`
+		Result  *struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+		} `json:"result"`
+	}
+	if decErr := decodeExternalJSON(body, &resp); decErr != nil {
+		if status < 200 || status >= 300 {
+			return failedConnectionResult(latencyMs, p.formatErrors(status, nil), p.apiToken)
+		}
+		errOut := fmt.Errorf("cloudflare decode token verify response: %w", sanitizeError(decErr, p.apiToken))
+		return failedConnectionResult(latencyMs, errOut, p.apiToken)
+	}
+	if status < 200 || status >= 300 || !resp.Success || resp.Result == nil {
+		return failedConnectionResult(latencyMs, p.formatErrors(status, resp.Errors), p.apiToken)
+	}
+	if !strings.EqualFold(strings.TrimSpace(resp.Result.Status), "active") {
+		tokenErr := fmt.Errorf("cloudflare API token status is %q (expected active)", sanitizeTestMessage(resp.Result.Status, 64, p.apiToken))
+		return failedConnectionResult(latencyMs, tokenErr, p.apiToken)
+	}
+
+	return ConnectionTestResult{
+		OK:          true,
+		LatencyMs:   latencyMs,
+		Detail:      "Cloudflare API token verified",
+		AccountHint: "token active",
+	}, nil
 }
