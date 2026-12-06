@@ -719,7 +719,8 @@ esac
 		txtProvAny, err := reg.NewProvider("txt-dns", map[string]string{"token": "sec"})
 		require.NoError(t, err)
 		assert.True(t, txtProvAny.Capabilities().CanManageTXT)
-		txtProv := txtProvAny.(TXTRecordProvider)
+		txtProv, ok := txtProvAny.(TXTRecordProvider)
+		require.True(t, ok)
 		ch, err := txtProv.UpsertTXTRecord(ctx, TXTUpsertRequest{
 			Name:    "_acme-challenge.m.example.com",
 			Content: "val-1",
@@ -733,7 +734,8 @@ esac
 		legProvAny, err := reg.NewProvider("legacy-dns", nil)
 		require.NoError(t, err)
 		assert.False(t, legProvAny.Capabilities().CanManageTXT)
-		legTXT := legProvAny.(TXTRecordProvider)
+		legTXT, ok := legProvAny.(TXTRecordProvider)
+		require.True(t, ok)
 		_, err = legTXT.UpsertTXTRecord(ctx, TXTUpsertRequest{
 			Name:    "_acme-challenge.m.example.com",
 			Content: "val-1",

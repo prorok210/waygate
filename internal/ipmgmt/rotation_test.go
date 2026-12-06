@@ -1413,7 +1413,10 @@ func TestRotationManager_PerRecordDNSProviderCutoverAndRollback(t *testing.T) {
 				_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "errors": []any{}, "result": res})
 			case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, prefix+"/"):
 				var body cfDNSRecordPayload
-				require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					http.Error(w, err.Error(), http.StatusBadRequest)
+					return
+				}
 				body.ID = strings.TrimPrefix(r.URL.Path, prefix+"/")
 				recs[body.Type+"|"+body.Name] = body
 				_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "errors": []any{}, "result": body})

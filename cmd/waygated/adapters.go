@@ -953,6 +953,46 @@ func (s *ipServiceAdapter) applyPlanDomainSettings(ctx context.Context, domain s
 	}
 }
 
+func appendMirrorPlanDNSRecord(
+	planReq *ipmgmt.PlanRequest,
+	seen map[string]struct{},
+	domain, family string,
+	providerID int64,
+	proxied bool,
+) {
+	key := domain + "|" + family
+	if _, ok := seen[key]; ok {
+		return
+	}
+	seen[key] = struct{}{}
+	pID := providerID
+	pFlag := proxied
+	planReq.DNSRecords = append(planReq.DNSRecords, ipmgmt.DNSPlanRecord{
+		DNSProviderID: &pID,
+		Name:          domain,
+		Family:        family,
+		Proxied:       &pFlag,
+	})
+}
+
+func appendMirrorAutoDNSRecords(
+	planReq *ipmgmt.PlanRequest,
+	seen map[string]struct{},
+	mir store.SubscriptionMirror,
+	updateV4, updateV6 bool,
+) {
+	if !mir.AutoDNS || mir.DNSProviderID == nil || *mir.DNSProviderID <= 0 {
+		return
+	}
+	domain := strings.ToLower(strings.TrimSpace(mir.Domain))
+	if updateV4 {
+		appendMirrorPlanDNSRecord(planReq, seen, domain, ipmgmt.FamilyIPv4, *mir.DNSProviderID, mir.DNSProxied)
+	}
+	if updateV6 {
+		appendMirrorPlanDNSRecord(planReq, seen, domain, ipmgmt.FamilyIPv6, *mir.DNSProviderID, mir.DNSProxied)
+	}
+}
+
 func (s *ipServiceAdapter) applyPlanMirrorAutoDNS(ctx context.Context, nodeID int64, planReq *ipmgmt.PlanRequest) error {
 	if nodeID <= 0 || planReq == nil {
 		return nil
@@ -966,49 +1006,13 @@ func (s *ipServiceAdapter) applyPlanMirrorAutoDNS(ctx context.Context, nodeID in
 	if err != nil {
 		return err
 	}
-	if len(mirrors) == 0 {
-		return nil
-	}
 
 	seen := make(map[string]struct{}, len(planReq.DNSRecords))
 	for _, dr := range planReq.DNSRecords {
 		seen[strings.ToLower(dr.Name)+"|"+dr.Family] = struct{}{}
 	}
 	for _, mir := range mirrors {
-		if !mir.AutoDNS || mir.DNSProviderID == nil || *mir.DNSProviderID <= 0 {
-			continue
-		}
-		provID := *mir.DNSProviderID
-		proxied := mir.DNSProxied
-		domain := strings.ToLower(strings.TrimSpace(mir.Domain))
-		if updateV4 {
-			key := domain + "|" + ipmgmt.FamilyIPv4
-			if _, ok := seen[key]; !ok {
-				seen[key] = struct{}{}
-				pID := provID
-				pFlag := proxied
-				planReq.DNSRecords = append(planReq.DNSRecords, ipmgmt.DNSPlanRecord{
-					DNSProviderID: &pID,
-					Name:          domain,
-					Family:        ipmgmt.FamilyIPv4,
-					Proxied:       &pFlag,
-				})
-			}
-		}
-		if updateV6 {
-			key := domain + "|" + ipmgmt.FamilyIPv6
-			if _, ok := seen[key]; !ok {
-				seen[key] = struct{}{}
-				pID := provID
-				pFlag := proxied
-				planReq.DNSRecords = append(planReq.DNSRecords, ipmgmt.DNSPlanRecord{
-					DNSProviderID: &pID,
-					Name:          domain,
-					Family:        ipmgmt.FamilyIPv6,
-					Proxied:       &pFlag,
-				})
-			}
-		}
+		appendMirrorAutoDNSRecords(planReq, seen, mir, updateV4, updateV6)
 	}
 	return nil
 }

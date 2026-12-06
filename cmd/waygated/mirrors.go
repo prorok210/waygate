@@ -128,18 +128,12 @@ func (a *App) buildMirrorSubProxyFactory(o *appOptions) (tunnel.SubProxyHandlerF
 	}, nil
 }
 
-func (a *App) initMirrors(ctx context.Context, o *appOptions, resolveIPs func(context.Context, string) ([]netip.Addr, error)) error {
-	var checkInterval time.Duration
-	var allowPrivate bool
-	var probeDialFn func(ctx context.Context, network, addr string) (net.Conn, error)
+func (a *App) initMirrorACME(o *appOptions) (*acme.Manager, *http.Client, error) {
 	var acmeDirURL string
 	var acmeHTTPClient *http.Client
 	var acmeDNSWait time.Duration
 	var ownACMEClient *http.Client
 	if o != nil {
-		checkInterval = o.mirrorCheckInterval
-		allowPrivate = o.allowPrivateMirrorHealth
-		probeDialFn = o.mirrorProbeDialFn
 		acmeDirURL = o.acmeDirectoryURL
 		acmeHTTPClient = o.acmeHTTPClient
 		acmeDNSWait = o.acmeDNSWait
@@ -165,7 +159,23 @@ func (a *App) initMirrors(ctx context.Context, o *appOptions, resolveIPs func(co
 		if ownACMEClient != nil {
 			ownACMEClient.CloseIdleConnections()
 		}
-		return fmt.Errorf("waygated: init ACME manager: %w", err)
+		return nil, nil, fmt.Errorf("waygated: init ACME manager: %w", err)
+	}
+	return acmeMgr, ownACMEClient, nil
+}
+
+func (a *App) initMirrors(ctx context.Context, o *appOptions, resolveIPs func(context.Context, string) ([]netip.Addr, error)) error {
+	var checkInterval time.Duration
+	var allowPrivate bool
+	var probeDialFn func(ctx context.Context, network, addr string) (net.Conn, error)
+	if o != nil {
+		checkInterval = o.mirrorCheckInterval
+		allowPrivate = o.allowPrivateMirrorHealth
+		probeDialFn = o.mirrorProbeDialFn
+	}
+	acmeMgr, ownACMEClient, err := a.initMirrorACME(o)
+	if err != nil {
+		return err
 	}
 	a.acmeHTTPClient = ownACMEClient
 

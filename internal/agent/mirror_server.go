@@ -151,16 +151,16 @@ func NewMirrorServer(cfg MirrorServerConfig) *MirrorServer {
 	}
 
 	return &MirrorServer{
-		stateDir:      strings.TrimSpace(cfg.StateDir),
-		listenHost:    strings.TrimSpace(cfg.ListenHost),
-		dialSubProxy:  dialFn,
-		listenFn:      listenFn,
-		clock:         clock,
-		errorLog:      errLog,
-		proxyTimeout:  proxyTimeout,
-		transport:     tr,
-		httpClient:    &http.Client{Transport: tr},
-		limiter:       newMirrorIPRateLimiter(rps, burst),
+		stateDir:       strings.TrimSpace(cfg.StateDir),
+		listenHost:     strings.TrimSpace(cfg.ListenHost),
+		dialSubProxy:   dialFn,
+		listenFn:       listenFn,
+		clock:          clock,
+		errorLog:       errLog,
+		proxyTimeout:   proxyTimeout,
+		transport:      tr,
+		httpClient:     &http.Client{Transport: tr},
+		limiter:        newMirrorIPRateLimiter(rps, burst),
 		mirrorsByPort:  make(map[int]map[string]*compiledMirror),
 		acmeChallenges: make(map[string]acmeChallengeEntry),
 		listeners:      make(map[int]*mirrorPortServer),
@@ -275,33 +275,41 @@ func (m *MirrorServer) SetACMEChallenge(
 	}
 }
 
+func parseACMEChallengeInput(req proto.MirrorACMEChallengeRequest) (port int, ttlSec int, pair tls.Certificate, err error) {
+	port = req.ListenPort
+	if port == 0 {
+		port = 443
+	}
+	if port < 1 || port > 65535 {
+		return 0, 0, tls.Certificate{}, fmt.Errorf("%w: listen_port must be in 1..65535", ErrMirrorValidation)
+	}
+	ttlSec = req.TTLSec
+	if ttlSec == 0 {
+		ttlSec = proto.MaxACMEChallengeTTLSec
+	}
+	if ttlSec < 1 || ttlSec > proto.MaxACMEChallengeTTLSec {
+		return 0, 0, tls.Certificate{}, fmt.Errorf("%w: ttl_sec must be in 1..%d", ErrMirrorValidation, proto.MaxACMEChallengeTTLSec)
+	}
+	certPEM := strings.TrimSpace(req.CertPEM)
+	keyPEM := strings.TrimSpace(req.KeyPEM)
+	if certPEM == "" || keyPEM == "" {
+		return 0, 0, tls.Certificate{}, fmt.Errorf("%w: cert_pem and key_pem are required", ErrMirrorValidation)
+	}
+	pair, parseErr := tls.X509KeyPair([]byte(certPEM), []byte(keyPEM))
+	if parseErr != nil {
+		return 0, 0, tls.Certificate{}, fmt.Errorf("%w: parse challenge TLS keypair: %s", ErrMirrorValidation, SanitizeError(parseErr))
+	}
+	return port, ttlSec, pair, nil
+}
+
 func (m *MirrorServer) setACMEChallenge(
 	ctx context.Context,
 	domain string,
 	req proto.MirrorACMEChallengeRequest,
 ) (proto.MirrorACMEChallengeResponse, error) {
-	port := req.ListenPort
-	if port == 0 {
-		port = 443
-	}
-	if port < 1 || port > 65535 {
-		return proto.MirrorACMEChallengeResponse{}, fmt.Errorf("%w: listen_port must be in 1..65535", ErrMirrorValidation)
-	}
-	ttlSec := req.TTLSec
-	if ttlSec == 0 {
-		ttlSec = proto.MaxACMEChallengeTTLSec
-	}
-	if ttlSec < 1 || ttlSec > proto.MaxACMEChallengeTTLSec {
-		return proto.MirrorACMEChallengeResponse{}, fmt.Errorf("%w: ttl_sec must be in 1..%d", ErrMirrorValidation, proto.MaxACMEChallengeTTLSec)
-	}
-	certPEM := strings.TrimSpace(req.CertPEM)
-	keyPEM := strings.TrimSpace(req.KeyPEM)
-	if certPEM == "" || keyPEM == "" {
-		return proto.MirrorACMEChallengeResponse{}, fmt.Errorf("%w: cert_pem and key_pem are required", ErrMirrorValidation)
-	}
-	pair, err := tls.X509KeyPair([]byte(certPEM), []byte(keyPEM))
+	port, ttlSec, pair, err := parseACMEChallengeInput(req)
 	if err != nil {
-		return proto.MirrorACMEChallengeResponse{}, fmt.Errorf("%w: parse challenge TLS keypair: %s", ErrMirrorValidation, SanitizeError(err))
+		return proto.MirrorACMEChallengeResponse{}, err
 	}
 
 	m.applyMu.Lock()

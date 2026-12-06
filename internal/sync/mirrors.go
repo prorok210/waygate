@@ -169,11 +169,11 @@ func NewMirrorManager(cfg MirrorManagerConfig) (*MirrorManager, error) {
 	}
 	renewBackoffMin := cfg.RenewBackoffMin
 	if renewBackoffMin <= 0 {
-		renewBackoffMin = defaultMirrorRenewBackoffMin
+		renewBackoffMin = defaultMirrorRenewMinBackoff
 	}
 	renewBackoffMax := cfg.RenewBackoffMax
 	if renewBackoffMax <= 0 {
-		renewBackoffMax = defaultMirrorRenewBackoffMax
+		renewBackoffMax = defaultMirrorRenewMaxBackoff
 	}
 	if renewBackoffMax < renewBackoffMin {
 		renewBackoffMax = renewBackoffMin
@@ -568,11 +568,7 @@ func (m *MirrorManager) UpdateMirror(ctx context.Context, id int64, in UpdateMir
 	if err != nil {
 		return nil, err
 	}
-	oldNodeID := existing.NodeID
-	oldDomain := existing.Domain
-	oldTLSMode := existing.TLSMode
-	oldAutoDNS := existing.AutoDNS
-	oldDNSProxied := existing.DNSProxied
+	prev := *existing
 
 	if err := m.applyMirrorPatch(ctx, existing, in); err != nil {
 		return nil, err
@@ -586,55 +582,66 @@ func (m *MirrorManager) UpdateMirror(ctx context.Context, id int64, in UpdateMir
 		return nil, err
 	}
 
-	node, _ := m.store.GetNodeByID(ctx, updated.NodeID)
-	autoDNSNeedsSync := updated.AutoDNS && (!oldAutoDNS || oldDomain != updated.Domain || oldDNSProxied != updated.DNSProxied || in.DNSProviderID != nil || oldNodeID != updated.NodeID)
-	autoDNSOK := true
-	if autoDNSNeedsSync && node != nil {
-		if dnsErr := m.syncMirrorAutoDNS(ctx, node, *updated); dnsErr != nil {
-			autoDNSOK = false
-			m.recordACMEFailure(ctx, updated, SanitizeReconcileText(dnsErr.Error()))
-		}
-	}
-
-	needsACMEIssue := autoDNSOK && updated.Enabled && IsACMETLSMode(updated.TLSMode) &&
-		(strings.TrimSpace(updated.CertPEM) == "" || len(updated.KeyPEMEnc) == 0 || oldDomain != updated.Domain || oldTLSMode != updated.TLSMode)
-	if needsACMEIssue && node != nil {
-		_ = m.issueAndPersistCert(ctx, *node, *updated)
-		if fresh, gerr := m.store.GetMirror(ctx, updated.ID); gerr == nil {
-			updated = fresh
-		}
-	}
-
-	if oldNodeID != updated.NodeID {
-		_ = m.ReconcileNode(ctx, oldNodeID)
+	m.syncUpdatedMirrorPostSave(ctx, updated, prev, in)
+	if prev.NodeID != updated.NodeID {
+		_ = m.ReconcileNode(ctx, prev.NodeID)
 	}
 	_ = m.reconcileAndProbeAfterWrite(ctx, updated)
-	refreshed, getErr := m.store.GetMirror(ctx, updated.ID)
-	if getErr == nil {
+	if refreshed, getErr := m.store.GetMirror(ctx, updated.ID); getErr == nil {
 		updated = refreshed
 	}
 	m.notifyAll(ctx)
 	return updated, nil
 }
 
-func (m *MirrorManager) applyMirrorPatch(ctx context.Context, target *store.SubscriptionMirror, in UpdateMirrorInput) error {
-	oldDomain := target.Domain
-	oldTLSMode := target.TLSMode
-
-	node, err := m.requireReverseNode(ctx, target.NodeID)
-	if in.NodeID != nil {
-		node, err = m.requireReverseNode(ctx, *in.NodeID)
-		if err != nil {
-			return err
-		}
-		target.NodeID = node.ID
-	} else if err != nil {
-		return err
+func (m *MirrorManager) syncUpdatedMirrorPostSave(
+	ctx context.Context,
+	updated *store.SubscriptionMirror,
+	prev store.SubscriptionMirror,
+	in UpdateMirrorInput,
+) {
+	node, _ := m.store.GetNodeByID(ctx, updated.NodeID)
+	if node == nil {
+		return
 	}
+	autoDNSNeedsSync := updated.AutoDNS &&
+		(!prev.AutoDNS ||
+			prev.Domain != updated.Domain ||
+			prev.DNSProxied != updated.DNSProxied ||
+			in.DNSProviderID != nil ||
+			prev.NodeID != updated.NodeID)
+	if autoDNSNeedsSync {
+		if dnsErr := m.syncMirrorAutoDNS(ctx, node, *updated); dnsErr != nil {
+			m.recordACMEFailure(ctx, updated, SanitizeReconcileText(dnsErr.Error()))
+			return
+		}
+	}
+	needsACMEIssue := updated.Enabled && IsACMETLSMode(updated.TLSMode) &&
+		(strings.TrimSpace(updated.CertPEM) == "" || len(updated.KeyPEMEnc) == 0 ||
+			prev.Domain != updated.Domain || prev.TLSMode != updated.TLSMode)
+	if needsACMEIssue {
+		_ = m.issueAndPersistCert(ctx, *node, *updated)
+	}
+}
+
+func (m *MirrorManager) applyMirrorTargetAndMode(
+	ctx context.Context,
+	target *store.SubscriptionMirror,
+	in UpdateMirrorInput,
+) (*store.Node, error) {
+	nodeID := target.NodeID
+	if in.NodeID != nil {
+		nodeID = *in.NodeID
+	}
+	node, err := m.requireReverseNode(ctx, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	target.NodeID = node.ID
 	if in.Domain != nil {
-		d, err := validateMirrorDomain(*in.Domain)
-		if err != nil {
-			return err
+		d, derr := validateMirrorDomain(*in.Domain)
+		if derr != nil {
+			return nil, derr
 		}
 		target.Domain = d
 	}
@@ -648,14 +655,22 @@ func (m *MirrorManager) applyMirrorPatch(ctx context.Context, target *store.Subs
 	if in.ListenPort != nil {
 		port = *in.ListenPort
 	}
-	lm, tm, port, err = validateMirrorListenAndTLSMode(lm, tm, port)
+	var verr error
+	target.ListenMode, target.TLSMode, target.ListenPort, verr = validateMirrorListenAndTLSMode(lm, tm, port)
+	if verr != nil {
+		return nil, verr
+	}
+	return node, nil
+}
+
+func (m *MirrorManager) applyMirrorPatch(ctx context.Context, target *store.SubscriptionMirror, in UpdateMirrorInput) error {
+	oldDomain := target.Domain
+	oldTLSMode := target.TLSMode
+
+	node, err := m.applyMirrorTargetAndMode(ctx, target, in)
 	if err != nil {
 		return err
 	}
-	target.ListenMode = lm
-	target.TLSMode = tm
-	target.ListenPort = port
-
 	if err := applyMirrorDNSAndACMEPatch(target, in); err != nil {
 		return err
 	}
@@ -670,18 +685,24 @@ func (m *MirrorManager) applyMirrorPatch(ctx context.Context, target *store.Subs
 		return err
 	}
 	if in.Enabled != nil {
-		target.Enabled = *in.Enabled
-		if !target.Enabled {
-			target.Status = store.MirrorStatusDisabled
-			target.ConsecutiveFailures = 0
-			target.LastError = ""
-		} else if target.Status == store.MirrorStatusDisabled {
-			target.Status = store.MirrorStatusProvisioning
-			target.ConsecutiveFailures = 0
-			target.LastError = ""
-		}
+		applyMirrorEnabledPatch(target, *in.Enabled)
 	}
 	return nil
+}
+
+func applyMirrorEnabledPatch(target *store.SubscriptionMirror, enabled bool) {
+	target.Enabled = enabled
+	if !enabled {
+		target.Status = store.MirrorStatusDisabled
+		target.ConsecutiveFailures = 0
+		target.LastError = ""
+		return
+	}
+	if target.Status == store.MirrorStatusDisabled {
+		target.Status = store.MirrorStatusProvisioning
+		target.ConsecutiveFailures = 0
+		target.LastError = ""
+	}
 }
 
 func applyMirrorDNSAndACMEPatch(target *store.SubscriptionMirror, in UpdateMirrorInput) error {
@@ -724,35 +745,7 @@ func (m *MirrorManager) patchMirrorCertAndKey(
 		return fmt.Errorf("%w: cert_pem and key_pem must both be provided when replacing TLS certificate", ErrMirrorInvalid)
 	}
 	if !hasCert {
-		if IsACMETLSMode(target.TLSMode) {
-			if m.acme == nil {
-				return fmt.Errorf("%w: ACME manager is not configured", ErrMirrorInvalid)
-			}
-			if target.ACMEProvider == "" {
-				target.ACMEProvider = acme.ProviderLetsEncrypt
-			}
-			if oldDomain != target.Domain || oldTLSMode != target.TLSMode {
-				target.CertPEM = ""
-				target.KeyPEMEnc = nil
-				target.CertNotAfter = nil
-				target.CertIssuer = ""
-				target.CertFingerprint = ""
-				target.ACMELastError = ""
-			}
-			return nil
-		}
-		if target.CertPEM != "" {
-			plainKey, derr := m.box.DecryptWithAAD(target.KeyPEMEnc, []byte(mirrorKeyAAD))
-			if derr != nil {
-				return fmt.Errorf("decrypt existing mirror key: %w", derr)
-			}
-			defer crypto.SecureZero(plainKey)
-			if _, verr := validateMirrorCertAndKey(target.Domain, target.CertPEM, string(plainKey), m.clock()); verr != nil {
-				return verr
-			}
-			return nil
-		}
-		return fmt.Errorf("%w: cert_pem and key_pem are required for custom_pem mode", ErrMirrorInvalid)
+		return m.preserveExistingMirrorCert(target, oldDomain, oldTLSMode)
 	}
 
 	certInfo, err := validateMirrorCertAndKey(target.Domain, *in.CertPEM, *in.KeyPEM, m.clock())
@@ -768,6 +761,41 @@ func (m *MirrorManager) patchMirrorCertAndKey(
 	target.CertNotAfter = &certInfo.NotAfter
 	target.CertIssuer = certInfo.Issuer
 	target.CertFingerprint = certInfo.Fingerprint
+	return nil
+}
+
+func (m *MirrorManager) preserveExistingMirrorCert(
+	target *store.SubscriptionMirror,
+	oldDomain, oldTLSMode string,
+) error {
+	if IsACMETLSMode(target.TLSMode) {
+		if m.acme == nil {
+			return fmt.Errorf("%w: ACME manager is not configured", ErrMirrorInvalid)
+		}
+		if target.ACMEProvider == "" {
+			target.ACMEProvider = acme.ProviderLetsEncrypt
+		}
+		if oldDomain != target.Domain || oldTLSMode != target.TLSMode {
+			target.CertPEM = ""
+			target.KeyPEMEnc = nil
+			target.CertNotAfter = nil
+			target.CertIssuer = ""
+			target.CertFingerprint = ""
+			target.ACMELastError = ""
+		}
+		return nil
+	}
+	if target.CertPEM == "" {
+		return fmt.Errorf("%w: cert_pem and key_pem are required for custom_pem mode", ErrMirrorInvalid)
+	}
+	plainKey, derr := m.box.DecryptWithAAD(target.KeyPEMEnc, []byte(mirrorKeyAAD))
+	if derr != nil {
+		return fmt.Errorf("decrypt existing mirror key: %w", derr)
+	}
+	defer crypto.SecureZero(plainKey)
+	if _, verr := validateMirrorCertAndKey(target.Domain, target.CertPEM, string(plainKey), m.clock()); verr != nil {
+		return verr
+	}
 	return nil
 }
 
@@ -1097,51 +1125,37 @@ func (m *MirrorManager) runHealthPassForNode(ctx context.Context, nodeID int64) 
 	m.notifyAll(ctx)
 }
 
-func (m *MirrorManager) probeAndUpdateMirror(ctx context.Context, mir store.SubscriptionMirror, immediateFail bool) {
-	now := m.clock()
-	if !mir.Enabled {
-		return
-	}
+func (m *MirrorManager) mirrorProbePreconditionError(mir store.SubscriptionMirror, now time.Time) (int, string, bool) {
 	if !mir.NodeEnabled || mir.NodeConnectionMode != store.NodeConnectionModeReverse {
-		_ = m.store.UpdateMirrorRuntime(ctx, mir.ID, store.MirrorRuntimeUpdate{
-			Status:              store.MirrorStatusError,
-			LastCheckAt:         &now,
-			LastLatencyMs:       mir.LastLatencyMs,
-			ConsecutiveFailures: max(mir.ConsecutiveFailures, mirrorFailureHysteresis),
-			LastError:           "node is disabled or not in reverse mode",
-		})
-		return
+		return max(mir.ConsecutiveFailures, mirrorFailureHysteresis), "node is disabled or not in reverse mode", true
 	}
 	if m.hasTunnelSession != nil && !m.hasTunnelSession(mir.NodeID) {
-		_ = m.store.UpdateMirrorRuntime(ctx, mir.ID, store.MirrorRuntimeUpdate{
-			Status:              store.MirrorStatusError,
-			LastCheckAt:         &now,
-			LastLatencyMs:       mir.LastLatencyMs,
-			ConsecutiveFailures: max(mir.ConsecutiveFailures+1, mirrorFailureHysteresis),
-			LastError:           "node reverse tunnel is offline",
-		})
-		return
+		return max(mir.ConsecutiveFailures+1, mirrorFailureHysteresis), "node reverse tunnel is offline", true
 	}
 	if mir.CertNotAfter != nil && now.After(*mir.CertNotAfter) {
-		_ = m.store.UpdateMirrorRuntime(ctx, mir.ID, store.MirrorRuntimeUpdate{
-			Status:              store.MirrorStatusError,
-			LastCheckAt:         &now,
-			LastLatencyMs:       mir.LastLatencyMs,
-			ConsecutiveFailures: max(mir.ConsecutiveFailures+1, mirrorFailureHysteresis),
-			LastError:           "mirror TLS certificate has expired",
-		})
-		return
+		return max(mir.ConsecutiveFailures+1, mirrorFailureHysteresis), "mirror TLS certificate has expired", true
 	}
 	if strings.TrimSpace(mir.CertPEM) == "" || len(mir.KeyPEMEnc) == 0 {
 		reason := mir.ACMELastError
 		if reason == "" {
 			reason = "mirror TLS certificate has not been issued yet"
 		}
+		return max(mir.ConsecutiveFailures+1, mirrorFailureHysteresis), reason, true
+	}
+	return 0, "", false
+}
+
+func (m *MirrorManager) probeAndUpdateMirror(ctx context.Context, mir store.SubscriptionMirror, immediateFail bool) {
+	now := m.clock()
+	if !mir.Enabled {
+		return
+	}
+	if failures, reason, failed := m.mirrorProbePreconditionError(mir, now); failed {
 		_ = m.store.UpdateMirrorRuntime(ctx, mir.ID, store.MirrorRuntimeUpdate{
 			Status:              store.MirrorStatusError,
 			LastCheckAt:         &now,
 			LastLatencyMs:       mir.LastLatencyMs,
-			ConsecutiveFailures: max(mir.ConsecutiveFailures+1, mirrorFailureHysteresis),
+			ConsecutiveFailures: failures,
 			LastError:           reason,
 		})
 		return

@@ -17,8 +17,8 @@ import (
 
 const (
 	defaultMirrorRenewBefore     = 30 * 24 * time.Hour
-	defaultMirrorRenewBackoffMin = 5 * time.Minute
-	defaultMirrorRenewBackoffMax = 6 * time.Hour
+	defaultMirrorRenewMinBackoff = 5 * time.Minute
+	defaultMirrorRenewMaxBackoff = 6 * time.Hour
 )
 
 type renewBackoffState struct {

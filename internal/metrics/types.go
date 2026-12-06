@@ -13,14 +13,14 @@ import (
 
 // Supported alert metrics evaluated by AlertEngine.
 const (
-	MetricCPUPct          = "cpu_pct"
-	MetricMemUsedPct      = "mem_used_pct"
-	MetricNetRxBps        = "net_rx_bps"
-	MetricNetTxBps        = "net_tx_bps"
-	MetricDiskUsedPct     = "disk_used_pct"
-	MetricLoad1           = "load1"
-	MetricNodeDown        = "node_down"
-	MetricXrayDown        = "xray_down"
+	MetricCPUPct               = "cpu_pct"
+	MetricMemUsedPct           = "mem_used_pct"
+	MetricNetRxBps             = "net_rx_bps"
+	MetricNetTxBps             = "net_tx_bps"
+	MetricDiskUsedPct          = "disk_used_pct"
+	MetricLoad1                = "load1"
+	MetricNodeDown             = "node_down"
+	MetricXrayDown             = "xray_down"
 	MetricTransitDown          = "transit_down"
 	MetricTransitDegraded      = "transit_degraded"
 	MetricIPUnhealthy          = "ip_unhealthy"
@@ -91,34 +91,34 @@ type UserOnlineIP struct {
 
 // NodeSnapshot is the point-in-time health, resource, and traffic snapshot of a single node.
 type NodeSnapshot struct {
-	NodeID           int64                     `json:"node_id"`
-	NodeName         string                    `json:"node_name"`
-	Timestamp        int64                     `json:"timestamp"`
-	Reachable        bool                      `json:"reachable"`
-	XrayUp           bool                      `json:"xray_up"`
-	CoreRunning      bool                      `json:"core_running,omitempty"`
-	CoreUnconfigured bool                      `json:"core_unconfigured,omitempty"`
-	AgentVersion     string                    `json:"agent_version,omitempty"`
-	InstalledCores   []proto.InstalledCoreInfo `json:"installed_cores,omitempty"`
-	TransitOK        bool                      `json:"transit_ok"`
-	TransitDegraded  bool                      `json:"transit_degraded,omitempty"`
-	TransitDetail    string                    `json:"transit_detail,omitempty"`
-	IPHealthy        bool                      `json:"ip_healthy"`
-	ActiveUsers      int                       `json:"active_users"`
-	CPUPct           float64                   `json:"cpu_pct"`
-	MemUsedBytes     uint64                    `json:"mem_used_bytes"`
-	MemTotalBytes    uint64                    `json:"mem_total_bytes"`
-	NetRxBps         uint64                    `json:"net_rx_bps"`
-	NetTxBps         uint64                    `json:"net_tx_bps"`
-	DiskUsedPct      float64                   `json:"disk_used_pct"`
-	Load1            float64                   `json:"load1"`
+	NodeID               int64                     `json:"node_id"`
+	NodeName             string                    `json:"node_name"`
+	Timestamp            int64                     `json:"timestamp"`
+	Reachable            bool                      `json:"reachable"`
+	XrayUp               bool                      `json:"xray_up"`
+	CoreRunning          bool                      `json:"core_running,omitempty"`
+	CoreUnconfigured     bool                      `json:"core_unconfigured,omitempty"`
+	AgentVersion         string                    `json:"agent_version,omitempty"`
+	InstalledCores       []proto.InstalledCoreInfo `json:"installed_cores,omitempty"`
+	TransitOK            bool                      `json:"transit_ok"`
+	TransitDegraded      bool                      `json:"transit_degraded,omitempty"`
+	TransitDetail        string                    `json:"transit_detail,omitempty"`
+	IPHealthy            bool                      `json:"ip_healthy"`
+	ActiveUsers          int                       `json:"active_users"`
+	CPUPct               float64                   `json:"cpu_pct"`
+	MemUsedBytes         uint64                    `json:"mem_used_bytes"`
+	MemTotalBytes        uint64                    `json:"mem_total_bytes"`
+	NetRxBps             uint64                    `json:"net_rx_bps"`
+	NetTxBps             uint64                    `json:"net_tx_bps"`
+	DiskUsedPct          float64                   `json:"disk_used_pct"`
+	Load1                float64                   `json:"load1"`
 	CertExpiryDays       *float64                  `json:"cert_expiry_days,omitempty"`
 	MirrorsUnconfigured  bool                      `json:"mirrors_unconfigured,omitempty"`
 	MirrorDown           *bool                     `json:"mirror_down,omitempty"`
 	MirrorCertExpiryDays *float64                  `json:"mirror_cert_expiry_days,omitempty"`
 	UserTraffic          []TrafficDelta            `json:"user_traffic,omitempty"`
-	UserOnlineIPs    []UserOnlineIP            `json:"user_online_ips,omitempty"`
-	Error            string                    `json:"error,omitempty"`
+	UserOnlineIPs        []UserOnlineIP            `json:"user_online_ips,omitempty"`
+	Error                string                    `json:"error,omitempty"`
 }
 
 // MemUsedPct returns memory utilization in the [0, 100] percent range.

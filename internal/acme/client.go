@@ -49,11 +49,11 @@ const (
 	// DefaultChallengeTTLSec caps how long an ephemeral TLS-ALPN-01 cert remains active on an agent.
 	DefaultChallengeTTLSec = 300
 
-	acmeAccountKeyAAD       = "acme_accounts.account_key"
-	defaultACMEUserAgent    = "waygated-acme/1.0"
-	defaultDNSPropWait      = 2 * time.Second
-	defaultCleanupTimeout   = 15 * time.Second
-	defaultACMEHTTPTimeout  = 30 * time.Second
+	acmeAccountKeyAAD      = "acme_accounts.account_key"
+	defaultACMEUserAgent   = "waygated-acme/1.0"
+	defaultDNSPropWait     = 2 * time.Second
+	defaultCleanupTimeout  = 15 * time.Second
+	defaultACMEHTTPTimeout = 30 * time.Second
 )
 
 var (

@@ -30,8 +30,8 @@ type fakeMirrorDNSProvider struct {
 	updateCalls []ipmgmt.DNSUpdateRequest
 }
 
-func (f *fakeMirrorDNSProvider) Kind() string                                 { return f.kind }
-func (f *fakeMirrorDNSProvider) ValidateConfig(_ map[string]string) error     { return nil }
+func (f *fakeMirrorDNSProvider) Kind() string                             { return f.kind }
+func (f *fakeMirrorDNSProvider) ValidateConfig(_ map[string]string) error { return nil }
 func (f *fakeMirrorDNSProvider) Capabilities() ipmgmt.Capabilities {
 	return ipmgmt.Capabilities{
 		CanManageDNS: true,

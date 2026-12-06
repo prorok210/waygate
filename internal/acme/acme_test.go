@@ -46,9 +46,11 @@ func newMemTXTProvider() *memTXTProvider {
 	return &memTXTProvider{records: make(map[string]string)}
 }
 
-func (m *memTXTProvider) Kind() string                                 { return "mem-txt" }
-func (m *memTXTProvider) ValidateConfig(_ map[string]string) error     { return nil }
-func (m *memTXTProvider) Capabilities() ipmgmt.Capabilities            { return ipmgmt.Capabilities{CanManageDNS: true, CanManageTXT: true} }
+func (m *memTXTProvider) Kind() string                             { return "mem-txt" }
+func (m *memTXTProvider) ValidateConfig(_ map[string]string) error { return nil }
+func (m *memTXTProvider) Capabilities() ipmgmt.Capabilities {
+	return ipmgmt.Capabilities{CanManageDNS: true, CanManageTXT: true}
+}
 func (m *memTXTProvider) UpsertTXTRecord(_ context.Context, req ipmgmt.TXTUpsertRequest) (ipmgmt.TXTRecordChange, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -187,7 +189,10 @@ func (m *mockACMEServer) handle(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Identifiers []xacme.AuthzID `json:"identifiers"`
 		}
-		require.NoError(m.t, decodeJWSBody(r, &req))
+		if err := decodeJWSBody(r, &req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 		m.mu.Lock()
 		if len(req.Identifiers) > 0 {
 			m.domain = req.Identifiers[0].Value
@@ -269,11 +274,12 @@ func (m *mockACMEServer) handleChallengeAccept(w http.ResponseWriter, isDNS bool
 	m.mu.Unlock()
 
 	var verifyErr error
-	if fail {
+	switch {
+	case fail:
 		verifyErr = errors.New("forced challenge failure")
-	} else if isDNS && onDNS != nil {
+	case isDNS && onDNS != nil:
 		verifyErr = onDNS(dom, tok)
-	} else if !isDNS && onALPN != nil {
+	case !isDNS && onALPN != nil:
 		verifyErr = onALPN(dom, tok)
 	}
 
@@ -467,10 +473,10 @@ func TestManager_TLSALPN01IssueRealHandshakeAndCleanup(t *testing.T) {
 	srv := newMockACMEServer(t)
 
 	var (
-		challMu  sync.Mutex
-		active   = make(map[string]tls.Certificate)
-		cleared  []string
-		gotTTL   int
+		challMu sync.Mutex
+		active  = make(map[string]tls.Certificate)
+		cleared []string
+		gotTTL  int
 	)
 	alpnLn := httptest.NewUnstartedServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}))
 	alpnLn.TLS = &tls.Config{

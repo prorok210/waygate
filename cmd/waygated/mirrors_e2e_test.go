@@ -373,11 +373,19 @@ func TestManagedMirrorsEndToEndSubscriptionDeliveryFailoverAndIsolation(t *testi
 		return cur.Status == store.MirrorStatusDegraded && cur.ConsecutiveFailures >= 3
 	}, 5*time.Second, 50*time.Millisecond)
 
-	subDegraded := doAdminJSON(t, hc, "", http.MethodGet, baseURL+"/api/v1/subscriptions/"+strconv.FormatInt(subRec.ID, 10), nil)
-	defer func() { _ = subDegraded.Body.Close() }()
-	var subDTODeg server.SubscriptionDTO
-	require.NoError(t, json.NewDecoder(subDegraded.Body).Decode(&subDTODeg))
-	assert.Equal(t, []string{"https://manual-cdn.example.com/sub/" + subRec.SubToken}, subDTODeg.MirrorURLs)
+	// Wait until both DB status transitions to degraded and Subscription effective mirror feed removes it.
+	require.Eventually(t, func() bool {
+		subDegraded := doAdminJSON(t, hc, "", http.MethodGet, baseURL+"/api/v1/subscriptions/"+strconv.FormatInt(subRec.ID, 10), nil)
+		defer func() { _ = subDegraded.Body.Close() }()
+		if subDegraded.StatusCode != http.StatusOK {
+			return false
+		}
+		var subDTODeg server.SubscriptionDTO
+		if json.NewDecoder(subDegraded.Body).Decode(&subDTODeg) != nil {
+			return false
+		}
+		return len(subDTODeg.MirrorURLs) == 1 && subDTODeg.MirrorURLs[0] == "https://manual-cdn.example.com/sub/"+subRec.SubToken
+	}, 5*time.Second, 50*time.Millisecond)
 
 	// Restore probe -> automatic recovery back to active & re-added to subscription mirror_urls.
 	blockHealthProbe.Store(false)
@@ -450,14 +458,20 @@ func TestManagedMirrorsStage2ACMEAutoDNSIPRotationAndTelegram(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "errors": []any{}, "result": res})
 		case r.Method == http.MethodPost && r.URL.Path == prefix:
 			var body cfRec
-			require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
 			body.ID = fmt.Sprintf("rec-%d", cfIDSeq.Add(1))
 			cfRecords[body.ID] = body
 			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "errors": []any{}, "result": body})
 		case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, prefix+"/"):
 			id := strings.TrimPrefix(r.URL.Path, prefix+"/")
 			var body cfRec
-			require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
 			body.ID = id
 			cfRecords[id] = body
 			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "errors": []any{}, "result": body})
@@ -576,17 +590,29 @@ func TestManagedMirrorsStage2ACMEAutoDNSIPRotationAndTelegram(t *testing.T) {
 			_ = json.Unmarshal(dec, &body)
 			csrDER, _ := base64.RawURLEncoding.DecodeString(body.CSR)
 			csr, rerr := x509.ParseCertificateRequest(csrDER)
-			require.NoError(t, rerr)
+			if rerr != nil {
+				http.Error(w, rerr.Error(), http.StatusBadRequest)
+				return
+			}
 			leafTmpl := &x509.Certificate{
 				SerialNumber: big.NewInt(50), Subject: csr.Subject, DNSNames: csr.DNSNames,
 				NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(90 * 24 * time.Hour),
 				KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 			}
 			leafDER, cerr := x509.CreateCertificate(rand.Reader, leafTmpl, caCert, csr.PublicKey, caKey)
-			require.NoError(t, cerr)
+			if cerr != nil {
+				http.Error(w, cerr.Error(), http.StatusInternalServerError)
+				return
+			}
 			var pemB strings.Builder
-			require.NoError(t, pem.Encode(&pemB, &pem.Block{Type: "CERTIFICATE", Bytes: leafDER}))
-			require.NoError(t, pem.Encode(&pemB, &pem.Block{Type: "CERTIFICATE", Bytes: caCert.Raw}))
+			if perr := pem.Encode(&pemB, &pem.Block{Type: "CERTIFICATE", Bytes: leafDER}); perr != nil {
+				http.Error(w, perr.Error(), http.StatusInternalServerError)
+				return
+			}
+			if perr := pem.Encode(&pemB, &pem.Block{Type: "CERTIFICATE", Bytes: caCert.Raw}); perr != nil {
+				http.Error(w, perr.Error(), http.StatusInternalServerError)
+				return
+			}
 			acmeMu.Lock()
 			acmeCertPEM = pemB.String()
 			acmeOrderSt = xacme.StatusValid

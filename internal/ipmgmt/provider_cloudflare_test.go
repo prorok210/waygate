@@ -317,7 +317,10 @@ func TestCloudflareProvider_TXTRecordLifecycle(t *testing.T) {
 			})
 		case r.Method == http.MethodPost && r.URL.Path == prefix:
 			var body cfDNSRecordPayload
-			require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
 			assert.False(t, body.Proxied, "TXT records must not be proxied")
 			body.ID = fmt.Sprintf("rec-txt-%d", nextID)
 			nextID++
