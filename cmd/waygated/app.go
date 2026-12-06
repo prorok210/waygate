@@ -69,6 +69,13 @@ type appOptions struct {
 	acmeDirectoryURL         string
 	acmeHTTPClient           *http.Client
 	acmeDNSWait              time.Duration
+	disableMetricsCollector  bool
+}
+
+func withDisableMetricsCollector() AppOption {
+	return func(o *appOptions) {
+		o.disableMetricsCollector = true
+	}
 }
 
 // AppOption customizes waygated App wiring (primarily for logging and tests).
@@ -218,8 +225,9 @@ type App struct {
 	preSubLn    net.Listener
 	preTunnelLn net.Listener
 
-	sessionCleanupInterval time.Duration
-	driftReconcileInterval time.Duration
+	sessionCleanupInterval  time.Duration
+	driftReconcileInterval  time.Duration
+	disableMetricsCollector bool
 
 	mu              sync.Mutex
 	reconcileMu     *sync.Mutex
@@ -254,18 +262,19 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 	defaults := resolveAppDefaults(cfgCopy, &o)
 
 	a := &App{
-		cfg:                    cfgCopy,
-		logger:                 defaults.logger,
-		clock:                  defaults.clock,
-		sseHub:                 server.NewSSEHub(server.SSEHubConfig{Now: defaults.clock}),
-		connectedIPs:           server.NewConnectedIPTracker(),
-		reconcileMu:            &sync.Mutex{},
-		nodeStatusState:        make(map[int64]trackedNodeStatus),
-		preAdminLn:             o.adminLn,
-		preSubLn:               o.subLn,
-		sessionCleanupInterval: defaults.sessionCleanupInterval,
-		driftReconcileInterval: defaults.driftReconcileInterval,
-		errCh:                  make(chan error, 2),
+		cfg:                     cfgCopy,
+		logger:                  defaults.logger,
+		clock:                   defaults.clock,
+		sseHub:                  server.NewSSEHub(server.SSEHubConfig{Now: defaults.clock}),
+		connectedIPs:            server.NewConnectedIPTracker(),
+		reconcileMu:             &sync.Mutex{},
+		nodeStatusState:         make(map[int64]trackedNodeStatus),
+		preAdminLn:              o.adminLn,
+		preSubLn:                o.subLn,
+		sessionCleanupInterval:  defaults.sessionCleanupInterval,
+		driftReconcileInterval:  defaults.driftReconcileInterval,
+		disableMetricsCollector: o.disableMetricsCollector,
+		errCh:                   make(chan error, 2),
 	}
 
 	var cleanups []func()
@@ -969,7 +978,9 @@ func (a *App) launchBackgroundLoops(runCtx context.Context, adminLn, subLn, tunn
 			}
 		})
 	}
-	a.spawnLoop(func() { _ = a.collector.Run(runCtx) })
+	if !a.disableMetricsCollector {
+		a.spawnLoop(func() { _ = a.collector.Run(runCtx) })
+	}
 	a.spawnLoop(func() { _ = a.ipMonitor.Run(runCtx, a.listMonitoredNodes) })
 	a.spawnLoop(func() { a.runSessionCleanupLoop(runCtx) })
 	a.spawnLoop(func() { a.runDriftReconcileLoop(runCtx) })

@@ -3870,7 +3870,7 @@ func TestWaveELiveSettingsAndTelegramHotReloadE2E(t *testing.T) {
 }
 
 func TestWave5ADefaultRulesEnabledToggleAndFlexibleMutesE2E(t *testing.T) {
-	env := startWaveCTestEnv(t, true)
+	env := startWaveCTestEnv(t, true, withDisableMetricsCollector())
 
 	// 1. All 9 default built-in rules are seeded on startup and exposed by Admin API.
 	var rulesResp struct {
