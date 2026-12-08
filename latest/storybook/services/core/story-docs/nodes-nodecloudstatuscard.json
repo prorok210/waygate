@@ -416,6 +416,88 @@
           ],
           "warning": "Incomplete snippet: `SRV_OFF` could not be resolved statically."
         },
+        "nodes-nodecloudstatuscard--sprintbox-stopped-box": {
+          "id": "nodes-nodecloudstatuscard--sprintbox-stopped-box",
+          "name": "Sprintbox Stopped Box",
+          "snippet": "const SprintboxStoppedBox = () => (\n  <NodeCloudStatusCard\n    providerName=\"sprintbox-1\"\n    serverId={SB_STOPPED.id}\n    data={{\n      node_id: 4,\n      supported: true,\n      provider_id: 3,\n      provider_name: 'sprintbox-1',\n      provider_kind: 'sprintbox',\n      server_id: SB_STOPPED.id,\n      server: SB_STOPPED,\n      ipv4_drift: false,\n      ipv6_drift: false,\n      node_public_ipv4: SB_STOPPED.public_ipv4,\n      node_public_ipv6: '',\n    }}\n    loading={false}\n    fetching={false}\n    error={null}\n    syncingIp={false}\n    onRefresh={fn()}\n    onSyncIp={fn()}\n  />\n);",
+          "template": [
+            "const SprintboxStoppedBox = () => (\n  <NodeCloudStatusCard",
+            {
+              "kind": "attr",
+              "arg": "providerName",
+              "text": "\n    providerName=\"sprintbox-1\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "serverId",
+              "text": "\n    serverId={SB_STOPPED.id}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "data",
+              "text": "\n    data={{\n      node_id: 4,\n      supported: true,\n      provider_id: 3,\n      provider_name: 'sprintbox-1',\n      provider_kind: 'sprintbox',\n      server_id: SB_STOPPED.id,\n      server: SB_STOPPED,\n      ipv4_drift: false,\n      ipv6_drift: false,\n      node_public_ipv4: SB_STOPPED.public_ipv4,\n      node_public_ipv6: '',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n    loading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "fetching",
+              "text": "\n    fetching={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "syncingIp",
+              "text": "\n    syncingIp={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRefresh",
+              "text": "\n    onRefresh={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSyncIp",
+              "text": "\n    onSyncIp={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "providerName",
+                "serverId",
+                "data",
+                "loading",
+                "fetching",
+                "error",
+                "syncingIp",
+                "onRefresh",
+                "onSyncIp"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `SB_STOPPED` could not be resolved statically."
+        },
         "nodes-nodecloudstatuscard--russian-locale": {
           "id": "nodes-nodecloudstatuscard--russian-locale",
           "name": "Russian Locale",

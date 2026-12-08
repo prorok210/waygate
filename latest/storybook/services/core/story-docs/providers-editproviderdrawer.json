@@ -168,13 +168,13 @@
         "providers-editproviderdrawer--sprintbox-advanced-expanded": {
           "id": "providers-editproviderdrawer--sprintbox-advanced-expanded",
           "name": "Sprintbox Advanced Expanded",
-          "snippet": "const SprintboxAdvancedExpanded = () => (\n  <EditProviderDrawer\n    provider={{\n      id: 7,\n      name: 'sb-custom-eu',\n      kind: 'sprintbox',\n      category: 'vm',\n      configured_keys: ['api_token', 'auth_scheme', 'base_url'],\n      public_config: {\n        auth_scheme: 'Token',\n        base_url: 'https://cp.example.com/api/v1',\n      },\n      created_at: '2026-11-12T08:00:00Z',\n      updated_at: '2026-12-01T12:00:00Z',\n    }}\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'sprintbox')}\n    boundNodes={MOCK_NODES.slice(0, 1)}\n    onUpdated={fn()}\n    onClose={fn()}\n  />\n);",
+          "snippet": "const SprintboxAdvancedExpanded = () => (\n  <EditProviderDrawer\n    provider={{\n      id: 7,\n      name: 'sb-custom-eu',\n      kind: 'sprintbox',\n      category: 'vm',\n      configured_keys: ['auth_key', 'auth_login', 'base_url'],\n      public_config: {\n        auth_login: 'a123456',\n        base_url: 'https://proxy.example.com/sprintbox',\n      },\n      created_at: '2026-11-12T08:00:00Z',\n      updated_at: '2026-12-01T12:00:00Z',\n    }}\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'sprintbox')}\n    boundNodes={MOCK_NODES.slice(0, 1)}\n    onUpdated={fn()}\n    onClose={fn()}\n  />\n);",
           "template": [
             "const SprintboxAdvancedExpanded = () => (\n  <EditProviderDrawer",
             {
               "kind": "attr",
               "arg": "provider",
-              "text": "\n    provider={{\n      id: 7,\n      name: 'sb-custom-eu',\n      kind: 'sprintbox',\n      category: 'vm',\n      configured_keys: ['api_token', 'auth_scheme', 'base_url'],\n      public_config: {\n        auth_scheme: 'Token',\n        base_url: 'https://cp.example.com/api/v1',\n      },\n      created_at: '2026-11-12T08:00:00Z',\n      updated_at: '2026-12-01T12:00:00Z',\n    }}",
+              "text": "\n    provider={{\n      id: 7,\n      name: 'sb-custom-eu',\n      kind: 'sprintbox',\n      category: 'vm',\n      configured_keys: ['auth_key', 'auth_login', 'base_url'],\n      public_config: {\n        auth_login: 'a123456',\n        base_url: 'https://proxy.example.com/sprintbox',\n      },\n      created_at: '2026-11-12T08:00:00Z',\n      updated_at: '2026-12-01T12:00:00Z',\n    }}",
               "space": "\n    "
             },
             {

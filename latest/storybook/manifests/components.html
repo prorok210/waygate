@@ -620,7 +620,7 @@
 <header>
   <div class="wrap">
     <h1>Manifest Debugger</h1>
-    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/66 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">64/66 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">1/66 without API description</a><span class="filter-pill ok" aria-disabled="true">327 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">121/327 incomplete snippets</a></div>
+    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/66 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">64/66 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">1/66 without API description</a><span class="filter-pill ok" aria-disabled="true">328 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">122/328 incomplete snippets</a></div>
   </div>
 </header>
 <main>
@@ -1566,16 +1566,16 @@ import { fn } from 'storybook/test';</code></pre>
     }}
     ipProvider={{
       id: 6,
-      name: &#39;sprintbox-ru&#39;,
-      kind: &#39;sprintbox&#39;,
+      name: &#39;example-vm-alloc&#39;,
+      kind: &#39;example-vm&#39;,
       category: &#39;vm&#39;,
       configured_keys: [&#39;api_token&#39;],
       capabilities: {
         can_allocate_ip: true,
         can_manage_dns: false,
-        can_reboot_server: false,
+        can_reboot_server: true,
         can_rotate_ip: false,
-        can_discover_servers: false,
+        can_discover_servers: true,
         requires_manual_ip: false,
       },
       meta: {},
@@ -2780,10 +2780,10 @@ import { fn } from 'storybook/test';</code></pre>
       name: &#39;sb-custom-eu&#39;,
       kind: &#39;sprintbox&#39;,
       category: &#39;vm&#39;,
-      configured_keys: [&#39;api_token&#39;, &#39;auth_scheme&#39;, &#39;base_url&#39;],
+      configured_keys: [&#39;auth_key&#39;, &#39;auth_login&#39;, &#39;base_url&#39;],
       public_config: {
-        auth_scheme: &#39;Token&#39;,
-        base_url: &#39;https://cp.example.com/api/v1&#39;,
+        auth_login: &#39;a123456&#39;,
+        base_url: &#39;https://proxy.example.com/sprintbox&#39;,
       },
       created_at: &#39;2026-11-12T08:00:00Z&#39;,
       updated_at: &#39;2026-12-01T12:00:00Z&#39;,
@@ -5550,7 +5550,7 @@ import { NodeMirrorsCard } from './NodeMirrorsCard';</code></pre>
       <div class="badges">
         <label for="c-26-nodes-nodecloudstatuscard-props" class="badge ok as-toggle">9 prop types</label>
         <label for="c-26-nodes-nodecloudstatuscard-info" class="badge info as-toggle">1 info</label>
-        <label for="c-26-nodes-nodecloudstatuscard-stories" class="badge ok as-toggle">6 stories · 6 incomplete</label>
+        <label for="c-26-nodes-nodecloudstatuscard-stories" class="badge ok as-toggle">7 stories · 7 incomplete</label>
         
         
       </div>
@@ -5766,6 +5766,40 @@ import { fn } from 'storybook/test';</code></pre>
   /&gt;
 &lt;/div&gt;;</code></pre>
               <div class="snippet-warning">Incomplete snippet: `SRV_OFF` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Sprintbox Stopped Box</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const SprintboxStoppedBox = () =&gt; (
+  &lt;NodeCloudStatusCard
+    providerName=&quot;sprintbox-1&quot;
+    serverId={SB_STOPPED.id}
+    data={{
+      node_id: 4,
+      supported: true,
+      provider_id: 3,
+      provider_name: &#39;sprintbox-1&#39;,
+      provider_kind: &#39;sprintbox&#39;,
+      server_id: SB_STOPPED.id,
+      server: SB_STOPPED,
+      ipv4_drift: false,
+      ipv6_drift: false,
+      node_public_ipv4: SB_STOPPED.public_ipv4,
+      node_public_ipv6: &#39;&#39;,
+    }}
+    loading={false}
+    fetching={false}
+    error={null}
+    syncingIp={false}
+    onRefresh={fn()}
+    onSyncIp={fn()}
+  /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `SB_STOPPED` could not be resolved statically.</div>
             </div>
             <div class="note ok">
               <div class="row">
@@ -10741,16 +10775,17 @@ import { fn } from 'storybook/test';</code></pre>
       },
       {
         id: 2,
-        name: &#39;sprintbox-msk&#39;,
+        name: &#39;sprintbox-spb&#39;,
         kind: &#39;sprintbox&#39;,
         category: &#39;vm&#39;,
-        configured_keys: [&#39;api_token&#39;, &#39;base_url&#39;],
+        configured_keys: [&#39;auth_key&#39;, &#39;auth_login&#39;, &#39;base_url&#39;],
         public_config: {
-          base_url: &#39;https://cp.sprintbox.ru/api/v1&#39;,
+          auth_login: &#39;a123456&#39;,
+          base_url: &#39;https://api.from.sh/sprintbox&#39;,
         },
         last_test_ok: false,
         last_test_at: &#39;2026-12-01T12:00:00Z&#39;,
-        last_test_detail: &#39;HTTP 401 unauthorized: token revoked&#39;,
+        last_test_detail: &#39;sprintbox API error HTTP 400 (40003): Access denies&#39;,
         created_at: &#39;2026-11-12T08:00:00Z&#39;,
         updated_at: &#39;2026-12-01T12:00:00Z&#39;,
       },
