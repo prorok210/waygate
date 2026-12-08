@@ -50,6 +50,65 @@
                 "fileName": "src/modules/mirrors/ui/MirrorsSettingsTab.tsx"
               }
             ]
+          },
+          "manualUrlsCount": {
+            "name": "manualUrlsCount",
+            "required": false,
+            "type": {
+              "name": "number"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "0"
+            },
+            "parent": {
+              "name": "MirrorsSettingsTabProps",
+              "fileName": "src/modules/mirrors/ui/MirrorsSettingsTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "MirrorsSettingsTabProps",
+                "fileName": "src/modules/mirrors/ui/MirrorsSettingsTab.tsx"
+              }
+            ]
+          },
+          "createOpen": {
+            "name": "createOpen",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "MirrorsSettingsTabProps",
+              "fileName": "src/modules/mirrors/ui/MirrorsSettingsTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "MirrorsSettingsTabProps",
+                "fileName": "src/modules/mirrors/ui/MirrorsSettingsTab.tsx"
+              }
+            ]
+          },
+          "onCreateOpenChange": {
+            "name": "onCreateOpenChange",
+            "required": false,
+            "type": {
+              "name": "(open: boolean) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "MirrorsSettingsTabProps",
+              "fileName": "src/modules/mirrors/ui/MirrorsSettingsTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "MirrorsSettingsTabProps",
+                "fileName": "src/modules/mirrors/ui/MirrorsSettingsTab.tsx"
+              }
+            ]
           }
         }
       },
@@ -83,6 +142,49 @@
           "table": {
             "type": {
               "summary": "ReactNode"
+            }
+          }
+        },
+        "manualUrlsCount": {
+          "name": "manualUrlsCount",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "number"
+          },
+          "table": {
+            "type": {
+              "summary": "number"
+            },
+            "defaultValue": {
+              "summary": "0"
+            }
+          }
+        },
+        "createOpen": {
+          "name": "createOpen",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "onCreateOpenChange": {
+          "name": "onCreateOpenChange",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(open: boolean) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(open: boolean) => void"
             }
           }
         }

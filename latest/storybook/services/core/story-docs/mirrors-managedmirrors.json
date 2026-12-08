@@ -4,7 +4,7 @@
       "id": "mirrors-managedmirrors",
       "name": "MirrorsSettingsTab",
       "path": "./src/modules/mirrors/ui/Mirrors.stories.tsx",
-      "import": "import { MirrorDeleteDialog } from './MirrorDeleteDialog';\nimport { MirrorFormDrawer } from './MirrorFormDrawer';\nimport { MirrorsSettingsTab } from './MirrorsSettingsTab';\nimport { MirrorsTable } from './MirrorsTable';\nimport { NodeMirrorsCard } from './NodeMirrorsCard';",
+      "import": "import { MirrorDefaultsSettingsTab } from './MirrorDefaultsSettingsTab';\nimport { MirrorDeleteDialog } from './MirrorDeleteDialog';\nimport { MirrorFormDrawer } from './MirrorFormDrawer';\nimport { MirrorsSettingsTab } from './MirrorsSettingsTab';\nimport { MirrorsTable } from './MirrorsTable';\nimport { NodeMirrorsCard } from './NodeMirrorsCard';",
       "stories": {
         "mirrors-managedmirrors--settings-tab-default": {
           "id": "mirrors-managedmirrors--settings-tab-default",
@@ -35,18 +35,18 @@
         "mirrors-managedmirrors--table-all-statuses": {
           "id": "mirrors-managedmirrors--table-all-statuses",
           "name": "Table All Statuses",
-          "snippet": "const TableAllStatuses = () => (\n  <MirrorsTable\n    mirrors={ALL_STATUS_MIRRORS}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    busyMirrorId={null}\n    copiedId={null}\n    onCopyUrl={fn()}\n    onCheck={fn()}\n    onRenew={fn()}\n    onToggleEnabled={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n    onAddMirror={fn()}\n  />\n);",
+          "snippet": "const TableAllStatuses = () => (\n  <MirrorsTable\n    mirrors={ALL_STATUS_MIRRORS}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    busyMirrorId={null}\n    copiedId={null}\n    onCopyUrl={fn()}\n    onCheck={fn()}\n    onToggleEnabled={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n    onAddMirror={fn()}\n  />\n);",
           "template": [
-            "const TableAllStatuses = () => (\n  <MirrorsTable\n    mirrors={ALL_STATUS_MIRRORS}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    busyMirrorId={null}\n    copiedId={null}\n    onCopyUrl={fn()}\n    onCheck={fn()}\n    onRenew={fn()}\n    onToggleEnabled={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n    onAddMirror={fn()}\n  />\n);"
+            "const TableAllStatuses = () => (\n  <MirrorsTable\n    mirrors={ALL_STATUS_MIRRORS}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    busyMirrorId={null}\n    copiedId={null}\n    onCopyUrl={fn()}\n    onCheck={fn()}\n    onToggleEnabled={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n    onAddMirror={fn()}\n  />\n);"
           ],
           "warning": "Incomplete snippet: `DIRECT_NODE`, `REVERSE_NODE` could not be resolved statically."
         },
         "mirrors-managedmirrors--table-empty": {
           "id": "mirrors-managedmirrors--table-empty",
           "name": "Table Empty",
-          "snippet": "const TableEmpty = () => (\n  <MirrorsTable\n    mirrors={[]}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    busyMirrorId={null}\n    copiedId={null}\n    onCopyUrl={fn()}\n    onCheck={fn()}\n    onRenew={fn()}\n    onToggleEnabled={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n    onAddMirror={fn()}\n  />\n);",
+          "snippet": "const TableEmpty = () => (\n  <MirrorsTable\n    mirrors={[]}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    busyMirrorId={null}\n    copiedId={null}\n    onCopyUrl={fn()}\n    onCheck={fn()}\n    onToggleEnabled={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n    onAddMirror={fn()}\n  />\n);",
           "template": [
-            "const TableEmpty = () => (\n  <MirrorsTable\n    mirrors={[]}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    busyMirrorId={null}\n    copiedId={null}\n    onCopyUrl={fn()}\n    onCheck={fn()}\n    onRenew={fn()}\n    onToggleEnabled={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n    onAddMirror={fn()}\n  />\n);"
+            "const TableEmpty = () => (\n  <MirrorsTable\n    mirrors={[]}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    busyMirrorId={null}\n    copiedId={null}\n    onCopyUrl={fn()}\n    onCheck={fn()}\n    onToggleEnabled={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n    onAddMirror={fn()}\n  />\n);"
           ],
           "warning": "Incomplete snippet: `DIRECT_NODE`, `REVERSE_NODE` could not be resolved statically."
         },
@@ -56,6 +56,15 @@
           "snippet": "const DrawerCreatePreflight = () => (\n  <MirrorFormDrawer\n    open\n    onOpenChange={fn()}\n    editingMirror={null}\n    defaultNodeId={4}\n    nodes={STORY_NODES}\n    onSaved={fn()}\n  />\n);",
           "template": [
             "const DrawerCreatePreflight = () => (\n  <MirrorFormDrawer\n    open\n    onOpenChange={fn()}\n    editingMirror={null}\n    defaultNodeId={4}\n    nodes={STORY_NODES}\n    onSaved={fn()}\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `DIRECT_NODE`, `REVERSE_NODE` could not be resolved statically."
+        },
+        "mirrors-managedmirrors--settings-defaults-tab": {
+          "id": "mirrors-managedmirrors--settings-defaults-tab",
+          "name": "Settings Defaults Tab",
+          "snippet": "const SettingsDefaultsTab = () => <MirrorDefaultsSettingsTab />;",
+          "template": [
+            "const SettingsDefaultsTab = () => <MirrorDefaultsSettingsTab />;"
           ],
           "warning": "Incomplete snippet: `DIRECT_NODE`, `REVERSE_NODE` could not be resolved statically."
         },

@@ -620,7 +620,7 @@
 <header>
   <div class="wrap">
     <h1>Manifest Debugger</h1>
-    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/66 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">64/66 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">1/66 without API description</a><span class="filter-pill ok" aria-disabled="true">328 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">122/328 incomplete snippets</a></div>
+    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/66 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">64/66 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">1/66 without API description</a><span class="filter-pill ok" aria-disabled="true">329 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">123/329 incomplete snippets</a></div>
   </div>
 </header>
 <main>
@@ -5299,9 +5299,9 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> MirrorsSettingsTab</h2>
       <div class="badges">
-        <label for="c-25-mirrors-managedmirrors-props" class="badge ok as-toggle">2 prop types</label>
+        <label for="c-25-mirrors-managedmirrors-props" class="badge ok as-toggle">5 prop types</label>
         <label for="c-25-mirrors-managedmirrors-info" class="badge info as-toggle">1 info</label>
-        <label for="c-25-mirrors-managedmirrors-stories" class="badge ok as-toggle">9 stories · 9 incomplete</label>
+        <label for="c-25-mirrors-managedmirrors-stories" class="badge ok as-toggle">10 stories · 10 incomplete</label>
         
         
       </div>
@@ -5335,13 +5335,19 @@ import { fn } from 'storybook/test';</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">2 prop types</span>
+              <span class="badge ok">5 prop types</span>
             </div>
             <pre><code>Component: src/modules/mirrors/ui/MirrorsSettingsTab.tsx::MirrorsSettingsTab</code></pre>
             <pre><code>Props:</code></pre>
-            <pre><code>externalSection?: ReactNode
+            <pre><code>createOpen?: boolean
 
-nodes: readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: &quot;xhttp&quot; | &quot;vision&quot; | &quot;ws&quot; | &quot;grpc&quot; | &quot;httpupgrade&quot;; ... 37 more ...; wg_ip: string; }[]</code></pre>
+externalSection?: ReactNode
+
+manualUrlsCount?: number = 0
+
+nodes: readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: &quot;xhttp&quot; | &quot;vision&quot; | &quot;ws&quot; | &quot;grpc&quot; | &quot;httpupgrade&quot;; ... 37 more ...; wg_ip: string; }[]
+
+onCreateOpenChange?: (open: boolean) =&gt; void</code></pre>
           </div>
         </div>
     
@@ -5353,7 +5359,8 @@ nodes: readonly { agent_addr: string; agent_id?: string | undefined; agent_versi
                 <div class="row">
                   <span class="ex-name">Imports</span>
                 </div>
-                <pre><code>import { MirrorDeleteDialog } from './MirrorDeleteDialog';
+                <pre><code>import { MirrorDefaultsSettingsTab } from './MirrorDefaultsSettingsTab';
+import { MirrorDeleteDialog } from './MirrorDeleteDialog';
 import { MirrorFormDrawer } from './MirrorFormDrawer';
 import { MirrorsSettingsTab } from './MirrorsSettingsTab';
 import { MirrorsTable } from './MirrorsTable';
@@ -5392,7 +5399,6 @@ import { NodeMirrorsCard } from './NodeMirrorsCard';</code></pre>
     copiedId={null}
     onCopyUrl={fn()}
     onCheck={fn()}
-    onRenew={fn()}
     onToggleEnabled={fn()}
     onEdit={fn()}
     onDelete={fn()}
@@ -5420,7 +5426,6 @@ import { NodeMirrorsCard } from './NodeMirrorsCard';</code></pre>
     copiedId={null}
     onCopyUrl={fn()}
     onCheck={fn()}
-    onRenew={fn()}
     onToggleEnabled={fn()}
     onEdit={fn()}
     onDelete={fn()}
@@ -5446,6 +5451,16 @@ import { NodeMirrorsCard } from './NodeMirrorsCard';</code></pre>
     onSaved={fn()}
   /&gt;
 );</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `DIRECT_NODE`, `REVERSE_NODE` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Settings Defaults Tab</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const SettingsDefaultsTab = () =&gt; &lt;MirrorDefaultsSettingsTab /&gt;;</code></pre>
               <div class="snippet-warning">Incomplete snippet: `DIRECT_NODE`, `REVERSE_NODE` could not be resolved statically.</div>
             </div>
             <div class="note ok">
