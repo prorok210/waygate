@@ -455,7 +455,8 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await page.goto(`${isolated.baseURL}/nodes/${node.id}?tab=ip`);
 
       await page.getByRole('button', { name: 'Change IP', exact: true }).click();
-      await page.getByRole('radio', { name: 'Specify IP Manually' }).click();
+      // Sprintbox uses manual IP input (can_allocate_ip=false), so Change IP opens directly in manual mode.
+      await expect(page.locator('#change-ip-new-ipv4')).toBeVisible();
       await page.locator('#change-ip-domain').fill('edge.example.com');
       await page.locator('#change-ip-new-ipv4').fill(RFC_ROTATION_TARGETS.newIpv4);
       await page.getByRole('button', { name: 'Create Rotation Plan' }).click();

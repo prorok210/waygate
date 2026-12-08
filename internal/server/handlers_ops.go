@@ -833,6 +833,15 @@ func mergeProviderConfig(desc ipmgmt.ProviderDescriptor, existing, incoming map[
 		}
 		merged[k] = trimmed
 	}
+	if desc.Kind == ipmgmt.ProviderKindSprintbox &&
+		strings.TrimSpace(merged["auth_login"]) != "" &&
+		strings.TrimSpace(merged["auth_key"]) != "" {
+		for _, legacyKey := range ipmgmt.SprintboxLegacyConfigKeys() {
+			if _, inIncoming := incoming[legacyKey]; !inIncoming {
+				delete(merged, legacyKey)
+			}
+		}
+	}
 	return merged
 }
 
@@ -900,7 +909,7 @@ func collectProviderTestSecrets(desc *ipmgmt.ProviderDescriptor, cfg map[string]
 
 func isSensitiveProviderKeyName(key string) bool {
 	lowerKey := strings.ToLower(key)
-	if lowerKey == "auth_scheme" {
+	if lowerKey == "auth_scheme" || lowerKey == "auth_login" {
 		return false
 	}
 	for _, frag := range []string{"token", "secret", "password", "key", "auth"} {
@@ -1827,7 +1836,10 @@ func (s *Server) providerCanAllocateIP(p store.Provider) bool {
 	if desc, ok := s.catalog.GetDescriptor(p.Kind); ok {
 		return desc.Capabilities.CanAllocateIP
 	}
-	return p.Kind != ipmgmt.ProviderKindManual && p.Kind != ipmgmt.ProviderKindCloudflare && p.Category != "dns"
+	return p.Kind != ipmgmt.ProviderKindManual &&
+		p.Kind != ipmgmt.ProviderKindCloudflare &&
+		p.Kind != ipmgmt.ProviderKindSprintbox &&
+		p.Category != "dns"
 }
 
 func (s *Server) providerCanManageDNS(p store.Provider) bool {

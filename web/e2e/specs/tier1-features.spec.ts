@@ -1392,19 +1392,24 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(page.getByRole('button', { name: /VM \/ IP/i })).toHaveCount(0);
       const sbCard = page.getByTestId('provider-catalog-card-sprintbox');
       await expect(sbCard).toBeVisible();
-      await expect(sbCard.getByText('Allocate IP')).toBeVisible();
-      await sbCard.getByTestId('capability-badge-allocate_ip').hover();
-      await expect(page.getByTestId('capability-help-allocate_ip')).toBeVisible();
+      await expect(sbCard.getByText('Server Discovery')).toBeVisible();
+      await expect(sbCard.getByText('Reboot VM')).toBeVisible();
+      await expect(sbCard.getByText('Manual IP Input')).toBeVisible();
+      await expect(sbCard.getByText('Allocate IP')).toHaveCount(0);
+      await sbCard.getByTestId('capability-badge-discover_servers').hover();
+      await expect(page.getByTestId('capability-help-discover_servers')).toBeVisible();
       await sbCard.getByRole('button', { name: 'Create', exact: true }).click();
 
       const dialog = page.getByRole('dialog');
       await expect(dialog).toBeVisible();
       await expect(dialog.locator('#add-prov-category')).toHaveCount(0);
       await expect(dialog.locator('#add-prov-kind')).toHaveCount(0);
-      await expect(dialog.locator('#provider-field-api_token')).toHaveAttribute(
+      await expect(dialog.locator('#provider-field-auth_login')).toBeVisible();
+      await expect(dialog.locator('#provider-field-auth_key')).toHaveAttribute(
         'autocomplete',
         'new-password',
       );
+      await expect(dialog.getByTestId('sprintbox-credentials-note')).toBeVisible();
 
       // Advanced options collapsed by default on Sprintbox (only base_url; Auth Scheme & *Path hidden from UI)
       await expect(dialog.locator('#provider-field-auth_scheme')).toHaveCount(0);
@@ -1413,11 +1418,16 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await advancedToggle.click();
       await expect(advancedToggle).toHaveAttribute('aria-expanded', 'true');
       await expect(dialog.locator('#provider-field-base_url')).toBeVisible();
+      await expect(dialog.locator('#provider-field-base_url')).toHaveAttribute(
+        'placeholder',
+        'https://api.from.sh/sprintbox',
+      );
       await expect(dialog.locator('#provider-field-auth_scheme')).toHaveCount(0);
       await expect(dialog.locator('#provider-field-endpoint_list_ips')).toHaveCount(0);
 
       // Leave name empty -> backend auto-generates sprintbox-1 and UI redirects to /providers
-      await dialog.locator('#provider-field-api_token').fill('synthetic-sprintbox-token');
+      await dialog.locator('#provider-field-auth_login').fill('a123456');
+      await dialog.locator('#provider-field-auth_key').fill('synthetic-sprintbox-key');
       await dialog.getByRole('button', { name: 'Create Provider' }).click();
       await expect(dialog).toBeHidden();
       await expect(page).toHaveURL(/\/providers$/);
@@ -1428,7 +1438,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(row.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
       await expect(page.getByText('Configured Keys')).toHaveCount(0);
       await expect(page.getByText('Category / Source')).toHaveCount(0);
-      await expect(page.getByText('synthetic-sprintbox-token')).toHaveCount(0);
+      await expect(page.getByText('synthetic-sprintbox-key')).toHaveCount(0);
       assertNoErrors();
     });
 

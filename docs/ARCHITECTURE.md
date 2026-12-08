@@ -187,7 +187,7 @@ Unified endpoint `https://<sub_domain>/<prefix>/<sub_token>`:
   - unified `Provider` interface split into `vm` and `dns` categories:
     - `manual` (`vm`: operator supplies a new IP from any hoster; `waygated` runs pre-check gate, updates DNS when configured, regenerates configs, and stores rollback metadata);
     - `hetzner` (`vm`, Hetzner Cloud API — experimental);
-    - `sprintbox` (`vm`, configurable Sprintbox API adapter — experimental);
+    - `sprintbox` (`vm`, official Sprintbox API `api.from.sh/sprintbox` — server discovery and VM reboot with manual IP updates);
     - `cloudflare` (`dns`, A/AAAA record management);
     - external executable plugins from `providers_dir` using JSON-over-stdio (`protocol_version: 1`, refusing symlinks and world-writable permissions, secrets strictly via `stdin`; see [`docs/PROVIDER_PLUGINS.md`](PROVIDER_PLUGINS.md)).
 

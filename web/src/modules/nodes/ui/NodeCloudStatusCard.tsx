@@ -18,6 +18,7 @@ export interface NodeCloudStatusCardProps {
 const KNOWN_STATUS_KEYS = new Set([
   'running',
   'off',
+  'stopped',
   'starting',
   'stopping',
   'rebuilding',
@@ -115,8 +116,12 @@ export function NodeCloudStatusCard({
             />
             <InsetMiniTile
               label={t('nodes.cloudStatus.locationLabel')}
-              value={server.datacenter || server.location || '—'}
-              secondary={[server.location, server.server_type].filter(Boolean).join(' · ') || undefined}
+              value={server.datacenter || server.location || server.server_type || '—'}
+              secondary={
+                server.datacenter || server.location
+                  ? [server.location, server.server_type].filter(Boolean).join(' · ') || undefined
+                  : undefined
+              }
             />
             <InsetMiniTile
               label={t('nodes.cloudStatus.cloudIpv4Label')}

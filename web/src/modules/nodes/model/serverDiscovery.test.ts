@@ -84,6 +84,7 @@ describe('serverDiscovery model helpers', () => {
   it('maps cloud VM statuses to status tones', () => {
     expect(getCloudVmStatusTone('running')).toBe('ok');
     expect(getCloudVmStatusTone('off')).toBe('crit');
+    expect(getCloudVmStatusTone('stopped')).toBe('crit');
     expect(getCloudVmStatusTone('starting')).toBe('info');
     expect(getCloudVmStatusTone('stopping')).toBe('warn');
     expect(getCloudVmStatusTone('unknown')).toBe('muted');
