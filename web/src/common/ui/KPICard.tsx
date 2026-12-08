@@ -48,10 +48,10 @@ export interface KPICardProps {
 }
 
 const DELTA_CLASSES: Record<'ok' | 'warn' | 'crit' | 'muted', string> = {
-  ok: 'bg-ok-tint text-ok border-ok/35',
-  warn: 'bg-warn-tint text-warn border-warn/35',
-  crit: 'bg-crit-tint text-crit border-crit/35',
-  muted: 'bg-muted-tint text-fg-secondary border-fg-secondary/30',
+  ok: 'bg-ok-tint text-ok border-transparent',
+  warn: 'bg-warn-tint text-warn border-transparent',
+  crit: 'bg-crit-tint text-crit border-transparent',
+  muted: 'bg-muted-tint text-fg-secondary border-transparent',
 };
 
 const ROW_TONE_CLASSES: Record<'default' | 'ok' | 'warn' | 'crit', string> = {
@@ -101,8 +101,8 @@ export function KPICard({
         </span>
         {inChart ? (
           <Pill
-            size="md"
-            className="border-white/25 bg-badge-inchart text-[0.75rem] font-semibold text-btn-primary-text"
+            size="sm"
+            className="border-accent-signal/30 bg-badge-inchart text-[0.6875rem] font-semibold text-accent-signal"
           >
             {inChartLabel}
           </Pill>
@@ -169,10 +169,10 @@ export function KPICard({
   const surfaceClasses = cn(
     'waygate-card relative rounded-lg border transition-[border-color,background-color,box-shadow] duration-150 ease-out',
     inChart
-      ? 'waygate-kpi-active border-white/25'
+      ? 'waygate-kpi-active border-accent-signal/40'
       : isWholeCardInteractive
-        ? 'cursor-pointer border-line-hairline bg-surface hover:border-accent-signal/55 hover:bg-elevated'
-        : 'border-line-hairline bg-surface hover:border-accent-signal/35',
+        ? 'cursor-pointer border-line-hairline bg-surface hover:border-accent-signal/45 hover:bg-elevated hover:shadow-card-hover'
+        : 'border-line-hairline bg-surface hover:border-line-rim',
   );
 
   const focusClasses =

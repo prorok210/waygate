@@ -95,4 +95,51 @@ describe('RingGauge', () => {
     fireEvent.click(screen.getByRole('button', { name: /In Sync/i }));
     expect(onSliceClick).toHaveBeenCalledWith(expect.objectContaining({ id: 'in_sync', value: 2 }));
   });
+
+  it('renders single-metric instrument dial mode with rounded stroke caps, subtitle, and autoEscalate tones', () => {
+    const { rerender } = render(
+      <RingGauge
+        percent={44}
+        centerValue="44%"
+        centerLabel="CPU"
+        subtitle="4 cores"
+        tone="teal"
+        autoEscalate
+        sizeVariant="lg"
+      />,
+    );
+
+    expect(screen.getByText('44%')).toBeInTheDocument();
+    expect(screen.getByText('CPU')).toBeInTheDocument();
+    expect(screen.getByText('4 cores')).toBeInTheDocument();
+    expect(screen.queryByRole('list')).not.toBeInTheDocument();
+
+    const arc = screen.getByTestId('ring-dial-arc');
+    expect(arc).toHaveAttribute('data-tone', 'teal');
+    expect(arc).toHaveAttribute('stroke-linecap', 'round');
+
+    rerender(
+      <RingGauge
+        percent={80}
+        centerValue="80%"
+        centerLabel="RAM"
+        tone="teal"
+        autoEscalate
+        sizeVariant="md"
+      />,
+    );
+    expect(screen.getByTestId('ring-dial-arc')).toHaveAttribute('data-tone', 'warn');
+
+    rerender(
+      <RingGauge
+        percent={95}
+        centerValue="95%"
+        centerLabel="Disk"
+        tone="teal"
+        autoEscalate
+        sizeVariant="sm"
+      />,
+    );
+    expect(screen.getByTestId('ring-dial-arc')).toHaveAttribute('data-tone', 'crit');
+  });
 });

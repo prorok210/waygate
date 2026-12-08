@@ -48,8 +48,14 @@ export function OverviewTelemetryCard({
   const isSingleNode = typeof selectedTarget === 'number';
   const selectValue = selectedTarget === 'all' ? 'all' : isSingleNode ? String(selectedTarget) : '';
   const primaryColor: TelemetryPrimaryColor =
-    activeMetric === 'ram' || activeMetric === 'users' ? 'purple' : 'info';
-  const secondaryColor: TelemetrySecondaryColor = 'ok';
+    activeMetric === 'throughput'
+      ? 'info'
+      : activeMetric === 'cpu'
+        ? 'teal'
+        : activeMetric === 'ram'
+          ? 'purple'
+          : 'ok';
+  const secondaryColor: TelemetrySecondaryColor = 'teal';
 
   const { yAxisMax, formatAxisTick, formatTotal } = useMemo(
     () => resolveOverviewAxisScale(series, activeMetric, usersUnit),
@@ -88,7 +94,7 @@ export function OverviewTelemetryCard({
                   };
                 }),
               ]}
-              className="type-mono-sm w-auto min-w-[168px] rounded-full"
+              className="w-auto min-w-[168px]"
             />
             {isSingleNode ? (
               <Link

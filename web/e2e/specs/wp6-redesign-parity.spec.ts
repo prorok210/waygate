@@ -490,14 +490,13 @@ test.describe('WP6 — Redesign Parity, /cores, i18n, SSE & Mobile', () => {
     await expect(page.getByRole('button', { name: 'Probe Chain' })).toHaveCount(1);
     expect(probeRequestsOnNav).toBe(0);
 
-    // Return to /chains via breadcrumb and delete secondary chain via overflow "⋮" menu
+    // Return to /chains via breadcrumb and delete secondary chain via direct inline Delete action
     await page.locator('nav[aria-label="Breadcrumb"]').getByRole('link', { name: 'Chains' }).click();
     await expect(page).toHaveURL(/\/chains$/);
-    await page
-      .locator('tr', { hasText: secondaryChain.name })
-      .getByRole('button', { name: `More actions for ${secondaryChain.name}` })
-      .click();
-    await page.getByRole('menuitem', { name: 'Delete' }).click();
+    const secondaryRow = page.locator('tr', { hasText: secondaryChain.name });
+    await expect(secondaryRow.getByRole('button', { name: 'Probe', exact: true })).toBeVisible();
+    await expect(secondaryRow.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+    await secondaryRow.getByRole('button', { name: 'Delete', exact: true }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete Chain' }).click();
     await expect(page.locator('tr', { hasText: secondaryChain.name })).toHaveCount(0);
 
@@ -702,12 +701,13 @@ test.describe('WP6 — Redesign Parity, /cores, i18n, SSE & Mobile', () => {
     const chainCard = page.getByTestId(`chain-mobile-card-${chain.id}`);
     await expect(chainCard).toBeVisible();
     await expect(chainCard).toContainText(chain.name);
-    const moreBtnBox = await chainCard
-      .getByRole('button', { name: `More actions for ${chain.name}` })
-      .boundingBox();
-    expect(moreBtnBox).not.toBeNull();
-    expect(moreBtnBox!.width).toBeGreaterThanOrEqual(44);
-    expect(moreBtnBox!.height).toBeGreaterThanOrEqual(44);
+    const probeBtnBox = await chainCard.getByRole('button', { name: 'Probe', exact: true }).boundingBox();
+    expect(probeBtnBox).not.toBeNull();
+    expect(probeBtnBox!.height).toBeGreaterThanOrEqual(44);
+    const deleteBtnBox = await chainCard.getByRole('button', { name: 'Delete', exact: true }).boundingBox();
+    expect(deleteBtnBox).not.toBeNull();
+    expect(deleteBtnBox!.width).toBeGreaterThanOrEqual(44);
+    expect(deleteBtnBox!.height).toBeGreaterThanOrEqual(44);
 
     // Open More mobile drawer -> verify Subscriptions (not legacy Cores & Templates), LangSwitcher, LiveStatusPill
     await bottomNav.getByRole('button', { name: 'More' }).click();

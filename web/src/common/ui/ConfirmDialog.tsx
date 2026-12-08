@@ -73,12 +73,12 @@ function ConfirmDialogInner({
           <span
             aria-hidden="true"
             className={cn(
-              'mt-0.5 grid size-8 shrink-0 place-items-center rounded-full border',
+              'mt-0.5 grid size-8 shrink-0 place-items-center rounded-md border border-transparent',
               isConflict
-                ? 'border-warn/40 bg-warn-tint text-warn'
+                ? 'bg-warn-tint text-warn'
                 : isDestructive
-                  ? 'border-crit/40 bg-crit-tint text-crit'
-                  : 'border-accent-signal/40 bg-violet-tint text-accent-signal',
+                  ? 'bg-crit-tint text-crit'
+                  : 'bg-teal-tint text-accent-signal',
             )}
           >
             {isConflict ? <StatusWarn size={16} /> : <StatusCrit size={16} />}
@@ -87,7 +87,7 @@ function ConfirmDialogInner({
             <AlertDialogTitle
               ref={titleRef}
               tabIndex={-1}
-              className="type-heading-display text-fg focus-visible:outline-none"
+              className="type-heading-display text-fg focus-visible:outline-none focus-visible:shadow-none"
             >
               {title}
             </AlertDialogTitle>
@@ -269,7 +269,7 @@ export function ConfirmDialog({ open, onOpenChange, ...rest }: ConfirmDialogProp
         className={cn(
           'fixed top-1/2 left-1/2 z-[70] m-0 w-[calc(100vw-24px)] max-w-[460px] -translate-x-1/2 -translate-y-1/2',
           'rounded-xl border border-line-rim bg-elevated p-6 shadow-overlay',
-          'overscroll-contain focus-visible:outline-none',
+          'overscroll-contain focus-visible:outline-none focus-visible:shadow-overlay',
         )}
       >
         {open ? (

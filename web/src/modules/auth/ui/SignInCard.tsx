@@ -36,11 +36,11 @@ export function SignInCard({ className }: SignInCardProps = {}) {
   return (
     <section
       aria-labelledby="signin-title"
-      className={`waygate-card flex w-full max-w-[420px] flex-col gap-5 rounded-xl border border-line-rim bg-surface p-6 sm:p-8 ${className ?? ''}`}
+      className={`waygate-card flex w-full max-w-[420px] flex-col gap-5 rounded-xl border border-line-hairline bg-surface p-6 sm:p-8 ${className ?? ''}`}
     >
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <span className="grid size-10 shrink-0 place-items-center rounded-md border border-line-hairline bg-elevated">
+          <span className="grid size-10 shrink-0 place-items-center rounded-md bg-capsule">
             <BrandMark size={22} variant="gradient" />
           </span>
           <div className="flex flex-col gap-0.5">
@@ -59,7 +59,7 @@ export function SignInCard({ className }: SignInCardProps = {}) {
           size="md"
           truncate
           icon={<Lock size={13} className="text-series-teal" />}
-          className="mono h-7 max-w-[185px] border-line-hairline bg-input px-3 text-fg-secondary"
+          className="mono h-7 max-w-[185px] bg-capsule px-2.5 text-fg-secondary"
         >
           <PillLabel translate="no" truncate>
             {hostname}

@@ -32,10 +32,48 @@ export const scenarios: Scenario[] = [
     steps: async (page) => {
       const rail = page.getByTestId('sidebar-rail');
       await rail.waitFor({ state: 'visible' });
+      await page.waitForFunction(() => {
+        const el = document.querySelector('[data-testid="sidebar-rail"]');
+        return el?.getAttribute('data-expanded') === 'true' && el.getBoundingClientRect().width >= 230;
+      });
+    },
+  },
+  {
+    name: 'sidebar-collapsed',
+    path: '/',
+    viewports: ['desktop'],
+    steps: async (page) => {
+      const rail = page.getByTestId('sidebar-rail');
+      await rail.waitFor({ state: 'visible' });
+      await rail.getByTestId('sidebar-toggle').click();
+      await page.mouse.move(700, 400);
+      await page.waitForFunction(() => {
+        const el = document.querySelector('[data-testid="sidebar-rail"]');
+        return el?.getAttribute('data-expanded') === 'false' && el.getBoundingClientRect().width <= 66;
+      });
+    },
+  },
+  {
+    name: 'sidebar-hover-expanded',
+    path: '/',
+    viewports: ['desktop'],
+    steps: async (page) => {
+      const rail = page.getByTestId('sidebar-rail');
+      await rail.waitFor({ state: 'visible' });
+      await rail.getByTestId('sidebar-toggle').click();
+      await page.mouse.move(700, 400);
+      await page.waitForFunction(() => {
+        const el = document.querySelector('[data-testid="sidebar-rail"]');
+        return el?.getAttribute('data-expanded') === 'false' && el.getBoundingClientRect().width <= 66;
+      });
       await rail.hover();
       await page.waitForFunction(() => {
         const el = document.querySelector('[data-testid="sidebar-rail"]');
-        return el?.getAttribute('data-expanded') === 'true' && el.getBoundingClientRect().width >= 218;
+        return (
+          el?.getAttribute('data-expanded') === 'true' &&
+          el?.getAttribute('data-pinned') === 'false' &&
+          el.getBoundingClientRect().width >= 230
+        );
       });
     },
   },

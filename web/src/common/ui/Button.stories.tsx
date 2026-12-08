@@ -48,6 +48,15 @@ export const DangerOutline = meta.story({
   },
 });
 
+export const DangerGhost = meta.story({
+  args: {
+    variant: 'danger-ghost',
+    size: 'sm',
+    leftIcon: <CloseIcon size={14} />,
+    children: 'Remove',
+  },
+});
+
 export const Loading = meta.story({
   args: {
     variant: 'primary',

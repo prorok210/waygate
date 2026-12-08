@@ -40,8 +40,8 @@ export function ProbeSettingsCard({ onDirtyChange }: ProbeSettingsCardProps) {
 
   return (
     <form id="probe-settings" onSubmit={handleSubmit} noValidate>
-      <section className="waygate-card flex flex-col gap-4 rounded-lg border border-line-hairline bg-surface p-5">
-        <div className="flex flex-col gap-1">
+      <section className="waygate-card flex flex-col gap-5 rounded-lg border border-line-hairline bg-surface p-5 sm:p-6">
+        <div className="flex flex-col gap-1 border-b border-line-divider pb-4">
           <h2 className="type-heading-display text-fg">{t('settings.probe.heading')}</h2>
           <p className="type-body text-fg-secondary">{t('settings.probe.description')}</p>
         </div>

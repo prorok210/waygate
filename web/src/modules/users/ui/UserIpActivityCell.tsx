@@ -30,15 +30,15 @@ export function UserIpActivityCell({ entries, className }: UserIpActivityCellPro
             type="button"
             data-testid="user-ip-activity-trigger"
             onClick={(e) => e.stopPropagation()}
-            className="group/ip waygate-touch-target inline-flex max-w-full cursor-pointer flex-wrap items-center gap-1.5 rounded-full text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+            className="group/ip waygate-touch-target inline-flex max-w-full cursor-pointer flex-wrap items-center gap-1.5 rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
           >
             <span className="sr-only">{t('users.columns.ipActivity')}: </span>
             <Pill
-              size="md"
+              size="sm"
               truncate
               data-testid="user-ip-activity-primary"
               icon={<span className="size-1.5 rounded-full bg-series-teal" />}
-              className="border-series-teal/30 bg-teal-tint px-2.5 text-series-teal transition-[border-color,background-color] duration-150 ease-out group-hover/ip:border-series-teal/60"
+              className="bg-teal-tint px-2 text-series-teal transition-colors duration-150 ease-out group-hover/ip:bg-accent-tint"
             >
               <PillLabel translate="no" truncate className="mono max-w-[190px]">
                 {first.ip}
@@ -47,9 +47,9 @@ export function UserIpActivityCell({ entries, className }: UserIpActivityCellPro
 
             {remaining.length > 0 ? (
               <Pill
-                size="md"
+                size="sm"
                 data-testid="user-ip-activity-more"
-                className="mono border-line-hairline bg-input px-2 text-fg-secondary transition-[border-color,color] duration-150 ease-out group-hover/ip:border-line-control group-hover/ip:text-fg"
+                className="mono bg-capsule px-2 text-fg-secondary transition-colors duration-150 ease-out group-hover/ip:bg-elevated group-hover/ip:text-fg"
               >
                 {t('users.ipActivityMore', { count: remaining.length })}
               </Pill>

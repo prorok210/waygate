@@ -42,7 +42,7 @@ export function AccountPage() {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {admin ? (
-              <Pill size="md" translate="no" className="mono border-line-hairline bg-elevated text-fg">
+              <Pill size="md" translate="no" className="mono bg-capsule text-fg-secondary">
                 {admin.username}
               </Pill>
             ) : null}
@@ -57,9 +57,9 @@ export function AccountPage() {
       <Tabs
         value={activeTab}
         onValueChange={handleTabSelect}
-        variant="pill"
+        variant="underline"
         aria-label={t('account.tabsAria')}
-        listClassName="max-w-full self-start overflow-x-auto"
+        listClassName="w-full"
         items={[
           {
             id: 'account-tab-security',

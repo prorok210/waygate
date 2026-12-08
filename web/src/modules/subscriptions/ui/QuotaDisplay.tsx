@@ -20,7 +20,7 @@ export function QuotaDisplay({ usedBytes, limitBytes, status, resetPeriod, class
     return (
       <div className={cn('flex flex-wrap items-center gap-2', className)}>
         <span className="type-mono-sm text-fg-secondary">{usedLabel}</span>
-        <Pill size="sm" data-testid="unlimited-quota-pill" className="border-ok/35 bg-ok-tint text-ok">
+        <Pill size="sm" data-testid="unlimited-quota-pill" className="bg-ok-tint text-ok">
           {t('subscriptions.unlimited')}
         </Pill>
         {resetPeriod ? <span className="type-meta text-fg-muted">{resetPeriod}</span> : null}

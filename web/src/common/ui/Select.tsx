@@ -303,12 +303,10 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
             'group inline-flex w-full items-center justify-between gap-2 rounded-md border bg-input text-left text-fg',
             'transition-[border-color,background-color] duration-150 ease-out',
             'hover:border-line-control-hover data-[open]:border-focus-ring',
-            'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus-ring',
+            'focus-visible:border-focus-ring focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus-ring',
             'disabled:cursor-not-allowed disabled:opacity-50',
             'data-[placeholder]:text-fg-muted',
-            size === 'sm'
-              ? 'h-9 px-2.5 text-[0.8125rem]'
-              : 'h-11 px-3 text-[1rem] md:h-10 md:text-[0.875rem]',
+            size === 'sm' ? 'h-8 px-2.5 text-[0.75rem]' : 'h-11 px-3 text-[1rem] md:h-9 md:text-[0.875rem]',
             isInvalid ? 'border-crit hover:border-crit' : 'border-line-control',
             className,
           )}
@@ -327,7 +325,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
           className={cn(
             'z-[60] m-0 max-h-[min(320px,var(--available-height))] min-w-[var(--anchor-width)] overflow-y-auto p-1.5',
             'rounded-md border border-line-rim bg-elevated shadow-overlay',
-            'focus-visible:outline-none',
+            'focus-visible:outline-none focus-visible:shadow-overlay',
             contentClassName,
           )}
         >

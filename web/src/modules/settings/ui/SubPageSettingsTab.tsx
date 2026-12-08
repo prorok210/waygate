@@ -74,9 +74,9 @@ export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
       <form
         onSubmit={handleSave}
         noValidate
-        className="waygate-card flex flex-col gap-4 rounded-lg border border-line-hairline bg-surface p-5 xl:col-span-6"
+        className="waygate-card flex flex-col gap-5 rounded-lg border border-line-hairline bg-surface p-5 sm:p-6 xl:col-span-6"
       >
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1 border-b border-line-divider pb-4">
           <h2 className="type-heading-display text-fg">{t('settings.subPage.heading')}</h2>
           <p className="type-body text-fg-secondary">{t('settings.subPage.description')}</p>
         </div>
@@ -194,8 +194,10 @@ export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
           </FormField>
         </div>
 
-        <fieldset className="flex flex-col gap-2 rounded-md border border-line-hairline bg-input p-3.5">
-          <legend className="type-table px-1 text-fg">{t('settings.subPage.enabledAppsLegend')}</legend>
+        <fieldset className="flex flex-col gap-2 rounded-md bg-capsule/60 p-4">
+          <legend className="type-table px-1 font-medium text-fg">
+            {t('settings.subPage.enabledAppsLegend')}
+          </legend>
           <p className="type-meta text-fg-muted">{t('settings.subPage.enabledAppsHelper')}</p>
           <div className="mt-1 grid grid-cols-2 gap-2 sm:grid-cols-3">
             {SUB_PAGE_APPS.map((app) => {
@@ -203,7 +205,7 @@ export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
               return (
                 <label
                   key={app.id}
-                  className="waygate-touch-target flex cursor-pointer items-center gap-2 rounded-sm border border-line-hairline bg-surface px-2.5 py-2 hover:border-line-control"
+                  className="waygate-touch-target flex cursor-pointer items-center gap-2 rounded-sm border border-line-hairline bg-surface px-2.5 py-2 transition-colors hover:border-line-control"
                 >
                   <input
                     type="checkbox"
@@ -218,7 +220,7 @@ export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
           </div>
         </fieldset>
 
-        <div className="flex flex-col gap-3 rounded-md border border-line-hairline bg-input p-3.5">
+        <div className="flex flex-col gap-3 rounded-md bg-capsule/60 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="waygate-touch-target flex cursor-pointer items-center gap-2.5">
               <input
@@ -230,11 +232,7 @@ export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
               <span className="type-table text-fg">{t('settings.subPage.customHtmlToggle')}</span>
             </label>
 
-            <Pill
-              size="md"
-              translate="no"
-              className={cn('mono border-line-hairline bg-surface', counterColor)}
-            >
+            <Pill size="sm" translate="no" className={cn('mono bg-surface', counterColor)}>
               {t('settings.core.templateBudget', { used: formatKiB(state.templateBytes) })}
             </Pill>
           </div>
@@ -263,7 +261,7 @@ export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-divider pt-4">
           <Button
-            variant="danger-outline"
+            variant="danger-ghost"
             size="md"
             disabled={state.isSaving || state.isResetting}
             onClick={() => state.setResetDialogOpen(true)}

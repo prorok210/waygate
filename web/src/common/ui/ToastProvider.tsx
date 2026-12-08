@@ -181,7 +181,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                         item.action?.onAction?.(undefined, { source: 'mouse' });
                         dismiss(item.id);
                       }}
-                      className="waygate-touch-target waygate-pill inline-flex h-7 items-center rounded-full border border-line-control bg-surface px-2.5 text-[0.75rem] leading-none font-medium text-fg hover:border-focus-ring"
+                      className="waygate-touch-target waygate-pill inline-flex h-7 items-center rounded-sm border border-line-hairline bg-surface px-2.5 text-[0.75rem] leading-none font-medium text-fg hover:border-line-control-hover"
                     >
                       <PillLabel>{item.action.label}</PillLabel>
                     </PrimitiveButton>

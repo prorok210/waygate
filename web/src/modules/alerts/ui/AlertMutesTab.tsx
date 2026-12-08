@@ -97,7 +97,7 @@ export function AlertMutesTab({
       header: t('alerts.mutes.colActions'),
       align: 'right',
       renderCell: (mute) => (
-        <Button variant="danger-outline" size="sm" onClick={() => onRequestUnmute(mute)}>
+        <Button variant="danger-ghost" size="sm" onClick={() => onRequestUnmute(mute)}>
           {t('alerts.mutes.actionUnmuteNow')}
         </Button>
       ),
@@ -108,13 +108,13 @@ export function AlertMutesTab({
     <div className="flex flex-col gap-3">
       <div
         role="status"
-        className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-info/35 bg-info-tint px-3.5 py-2.5"
+        className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-info-tint px-5 py-2.5"
       >
         <span className="type-table text-fg">{t('alerts.mutes.auditNotice')}</span>
         <Link
           to="/audit"
           search={{ target_kind: 'alert_mute' }}
-          className="waygate-touch-target waygate-pill inline-flex h-8 items-center gap-1 rounded-full border border-info/40 bg-elevated px-3 text-[0.75rem] leading-none font-medium text-info transition-[border-color,color] duration-150 ease-out hover:border-accent-signal hover:text-fg"
+          className="waygate-touch-target waygate-pill inline-flex h-8 items-center gap-1 rounded-md bg-surface/80 px-3 text-[0.75rem] leading-none font-medium text-info transition-colors duration-150 ease-out hover:bg-surface hover:text-fg"
         >
           <PillLabel>{t('alerts.mutes.openAuditLog')}</PillLabel>
           <ArrowUpRight size={13} aria-hidden="true" />
@@ -158,7 +158,7 @@ export function AlertMutesTab({
             </p>
             {mute.reason ? <p className="type-meta text-fg-secondary">{mute.reason}</p> : null}
             <div className="flex justify-end pt-1">
-              <Button variant="danger-outline" size="sm" onClick={() => onRequestUnmute(mute)}>
+              <Button variant="danger-ghost" size="sm" onClick={() => onRequestUnmute(mute)}>
                 {t('alerts.mutes.actionUnmuteNow')}
               </Button>
             </div>

@@ -1,4 +1,4 @@
-import { expect, fn } from 'storybook/test';
+import { expect, fn, userEvent } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
 import { MOCK_ME } from '@/app/mocks/fixtures';
 import { MOCK_ALERT_EVENTS, MOCK_ALERT_MUTES, MOCK_IP_ROTATIONS } from '@/app/mocks/fixturesOps';
@@ -24,15 +24,17 @@ const meta = preview.meta({
     onSignOut: fn(),
     liveSync: false,
     children: (
-      <div className="flex flex-col gap-3 py-4">
+      <div className="flex flex-col gap-3">
         <h1 className="type-display text-fg">Overview</h1>
         <p className="type-body text-fg-secondary">
-          Shell chrome verified independently with deterministic alert and rotation badges.
+          Shell chrome verified independently with docked sidebar, integrated top bar, and deterministic alert
+          and rotation indicators.
         </p>
       </div>
     ),
   },
   beforeEach({ msw }) {
+    window.localStorage.removeItem('waygate.sidebar.expanded');
     msw.use(...handlers);
   },
 });
@@ -40,5 +42,57 @@ const meta = preview.meta({
 export const DesktopLive = meta.story({
   play: async ({ canvas }) => {
     await expect(canvas.getByRole('heading', { name: 'Overview' })).toBeVisible();
+    await expect(canvas.getByTestId('sidebar-rail')).toHaveAttribute('data-expanded', 'true');
+    await expect(canvas.getByTestId('sidebar-rail')).toHaveAttribute('data-pinned', 'true');
+  },
+});
+
+export const DesktopCollapsed = meta.story({
+  args: {
+    defaultSidebarExpanded: false,
+  },
+  play: async ({ canvas }) => {
+    const rail = canvas.getByTestId('sidebar-rail');
+    await expect(rail).toHaveAttribute('data-expanded', 'false');
+    await expect(rail).toHaveAttribute('data-pinned', 'false');
+  },
+});
+
+export const DesktopCollapsedHover = meta.story({
+  args: {
+    defaultSidebarExpanded: false,
+  },
+  play: async ({ canvas }) => {
+    const rail = canvas.getByTestId('sidebar-rail');
+    const header = canvas.getByRole('banner');
+    await expect(rail).toHaveAttribute('data-expanded', 'false');
+    await userEvent.hover(rail);
+    await expect(rail).toHaveAttribute('data-expanded', 'true');
+    await expect(rail).toHaveAttribute('data-pinned', 'false');
+    const headerRect = header.getBoundingClientRect();
+    const railRect = rail.getBoundingClientRect();
+    await expect(railRect.top).toBeGreaterThanOrEqual(headerRect.bottom - 1);
+  },
+});
+
+export const ClearState = meta.story({
+  args: {
+    firingAlerts: [],
+    activeMutes: [],
+    rotations: [],
+    activeRotation: null,
+    sseState: 'live',
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole('button', { name: 'Notifications: 0 active' })).toBeVisible();
+  },
+});
+
+export const RussianLocale = meta.story({
+  globals: {
+    locale: 'ru',
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole('button', { name: /Свернуть боковую панель/ })).toBeVisible();
   },
 });

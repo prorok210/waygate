@@ -79,14 +79,14 @@ const VARIANT_MAP: Record<StatusVariant, VariantSpec> = {
 };
 
 const TONE_CLASSES: Record<StatusTone, string> = {
-  ok: 'bg-ok-tint text-ok border-ok/35',
-  warn: 'bg-warn-tint text-warn border-warn/35',
-  crit: 'bg-crit-tint text-crit border-crit/35',
-  info: 'bg-info-tint text-info border-info/35',
-  violet: 'bg-violet-tint text-accent-signal border-accent-signal/40',
-  teal: 'bg-teal-tint text-series-teal border-series-teal/35',
-  orchid: 'bg-orchid-tint text-series-orchid border-series-orchid/35',
-  muted: 'bg-muted-tint text-fg-secondary border-fg-secondary/30',
+  ok: 'bg-ok-tint text-ok border-transparent',
+  warn: 'bg-warn-tint text-warn border-transparent',
+  crit: 'bg-crit-tint text-crit border-transparent',
+  info: 'bg-info-tint text-info border-transparent',
+  violet: 'bg-violet-tint text-series-violet border-transparent',
+  teal: 'bg-teal-tint text-series-teal border-transparent',
+  orchid: 'bg-orchid-tint text-series-orchid border-transparent',
+  muted: 'bg-muted-tint text-fg-secondary border-transparent',
 };
 
 function defaultIconForTone(tone: StatusTone): ReactNode {

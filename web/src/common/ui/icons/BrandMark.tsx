@@ -71,7 +71,7 @@ export function BrandLockupHorizontal({
 }: BrandLockupProps) {
   return (
     <span className={cn('inline-flex items-center gap-2.5', className)}>
-      <span className="inline-grid size-8 place-items-center rounded-sm border border-line-hairline bg-elevated">
+      <span className="inline-grid size-8 place-items-center rounded-md border border-line-hairline bg-elevated">
         <BrandMark size={markSize} variant={variant} />
       </span>
       <span

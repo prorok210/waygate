@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { TabItem } from '../Tabs';
 import type { TelemetryRange, TelemetrySeriesPoint } from './telemetryMath';
 
-export type TelemetryPrimaryColor = 'info' | 'purple' | 'ok' | 'accent';
+export type TelemetryPrimaryColor = 'info' | 'purple' | 'ok' | 'accent' | 'teal';
 export type TelemetrySecondaryColor = 'ok' | 'teal' | 'purple';
 
 export interface TelemetryChartLabels {
@@ -65,6 +65,7 @@ export interface TelemetryChartProps {
   drillTo?: string;
   drillLabel?: string;
   height?: number;
+  compact?: boolean;
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;

@@ -17,9 +17,9 @@ export function SubscriptionChainsBadge({ chains, maxVisible = 2, className }: S
     const zeroLabel = t('subscriptions.chainCountZero');
     return (
       <Pill
-        size="md"
+        size="sm"
         data-testid="subscription-chains-empty"
-        className={cn('border-line-hairline bg-muted-tint text-fg-muted', className)}
+        className={cn('bg-muted-tint text-fg-muted', className)}
       >
         {zeroLabel}
       </Pill>
@@ -39,7 +39,7 @@ export function SubscriptionChainsBadge({ chains, maxVisible = 2, className }: S
           params={{ id: String(chain.chain_id) }}
           data-testid="subscription-chain-link"
           onClick={(e) => e.stopPropagation()}
-          className="waygate-pill inline-flex h-6 max-w-full items-center gap-1.5 rounded-full border border-accent-signal/35 bg-violet-tint px-2.5 text-[0.75rem] leading-none font-medium whitespace-nowrap text-accent-signal transition-[background-color,border-color,color] duration-150 ease-out hover:border-accent-signal/60 hover:bg-accent-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+          className="waygate-pill inline-flex h-5 max-w-full items-center gap-1.5 rounded-sm bg-accent-tint px-2 text-[0.75rem] leading-none font-medium whitespace-nowrap text-accent-signal transition-colors duration-150 ease-out hover:bg-elevated-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
         >
           <NavChains size={12} className="shrink-0 opacity-85" aria-hidden="true" />
           <PillLabel translate="no" truncate className="max-w-[160px]">
@@ -59,7 +59,7 @@ export function SubscriptionChainsBadge({ chains, maxVisible = 2, className }: S
               type="button"
               data-testid="subscription-chains-trigger"
               onClick={(e) => e.stopPropagation()}
-              className="waygate-pill waygate-touch-target inline-flex h-6 cursor-pointer items-center rounded-full border border-line-hairline bg-input px-2.5 text-[0.75rem] leading-none font-medium whitespace-nowrap text-fg-secondary transition-[background-color,border-color,color] duration-150 ease-out hover:border-line-control hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+              className="waygate-pill waygate-touch-target inline-flex h-5 cursor-pointer items-center rounded-sm bg-capsule px-2 text-[0.75rem] leading-none font-medium whitespace-nowrap text-fg-secondary transition-colors duration-150 ease-out hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
             >
               <span className="sr-only">{t('subscriptions.columns.chains')}: </span>
               <PillLabel>{t('subscriptions.chainsMore', { count: hidden.length })}</PillLabel>

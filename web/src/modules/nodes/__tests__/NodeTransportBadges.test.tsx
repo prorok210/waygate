@@ -25,7 +25,7 @@ describe('NodeTransportBadges', () => {
     expect(clientRow).toHaveTextContent('client');
     expect(clientRow).toHaveTextContent('xhttp');
     expect(clientValue).toHaveTextContent('xhttp');
-    expect(clientValue).toHaveClass('bg-violet-tint', 'text-accent-signal');
+    expect(clientValue).toHaveClass('bg-accent-tint', 'text-accent-signal');
     expect(clientValue).not.toHaveClass('truncate');
     expect(clientValue.querySelector('.truncate')).toHaveTextContent('xhttp');
     expect(screen.getByText('client').className).not.toContain('opacity-75');
@@ -33,7 +33,7 @@ describe('NodeTransportBadges', () => {
     expect(transitRow).toHaveTextContent('transit');
     expect(transitRow).toHaveTextContent('xhttp');
     expect(transitValue).toHaveTextContent('xhttp');
-    expect(transitValue).toHaveClass('bg-input', 'text-fg');
+    expect(transitValue).toHaveClass('bg-capsule', 'text-fg-secondary');
     expect(screen.getByText('transit').className).not.toContain('opacity-75');
 
     expect(screen.queryByTestId('node-transport-l4')).not.toBeInTheDocument();

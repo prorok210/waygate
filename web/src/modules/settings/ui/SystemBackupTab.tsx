@@ -11,9 +11,9 @@ export function SystemBackupTab() {
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
       <section
         aria-labelledby="system-runtime-heading"
-        className="waygate-card flex flex-col gap-4 rounded-lg border border-line-hairline bg-surface p-5 lg:col-span-6"
+        className="waygate-card flex flex-col gap-5 rounded-lg border border-line-hairline bg-surface p-5 sm:p-6 lg:col-span-6"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-divider pb-4">
           <div className="flex flex-col gap-1">
             <h2 id="system-runtime-heading" className="type-heading-display text-fg">
               {t('settings.system.runtimeHeading')}
@@ -68,9 +68,9 @@ export function SystemBackupTab() {
 
       <section
         aria-labelledby="system-backup-heading"
-        className="waygate-card flex flex-col gap-4 rounded-lg border border-line-hairline bg-surface p-5 lg:col-span-6"
+        className="waygate-card flex flex-col gap-5 rounded-lg border border-line-hairline bg-surface p-5 sm:p-6 lg:col-span-6"
       >
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1 border-b border-line-divider pb-4">
           <h2 id="system-backup-heading" className="type-heading-display text-fg">
             {t('settings.system.backupHeading')}
           </h2>
@@ -92,7 +92,7 @@ export function SystemBackupTab() {
         ) : null}
 
         {state.lastBackupInfo ? (
-          <div className="flex items-center justify-between gap-3 rounded-md border border-line-hairline bg-input px-3.5 py-2.5">
+          <div className="flex items-center justify-between gap-3 rounded-md bg-capsule/60 px-3.5 py-2.5">
             <span className="type-meta text-fg-secondary">{t('settings.system.lastSnapshotLabel')}</span>
             <span translate="no" className="type-mono-sm text-ok">
               {state.lastBackupInfo.filename} ({formatBackupSize(state.lastBackupInfo.bytes)})

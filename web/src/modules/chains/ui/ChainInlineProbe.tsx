@@ -73,14 +73,14 @@ export function ChainInlineEdge({
 
   const pillClasses =
     state === 'ok'
-      ? 'border-ok/40 bg-ok-tint text-ok'
+      ? 'bg-ok-tint text-ok'
       : state === 'degraded' || state === 'skipped-fail'
-        ? 'border-warn/40 bg-warn-tint text-warn'
+        ? 'bg-warn-tint text-warn'
         : state === 'fail'
-          ? 'border-crit/45 bg-crit-tint text-crit'
+          ? 'bg-crit-tint text-crit'
           : state === 'skipped-wg0'
-            ? 'border-info/40 bg-info-tint text-info'
-            : 'border-accent-signal/40 bg-violet-tint text-accent-signal';
+            ? 'bg-info-tint text-info'
+            : 'bg-accent-tint text-accent-signal';
 
   return (
     <span

@@ -53,7 +53,7 @@ export function NodeDetailActions({
           {t('nodes.rebootVm')}
         </Button>
       ) : null}
-      <Button variant="danger-outline" size="md" onClick={onDelete}>
+      <Button variant="danger-ghost" size="md" onClick={onDelete}>
         {t('nodes.delete')}
       </Button>
     </div>
@@ -116,7 +116,6 @@ export function NodeDetailHeader({
     <CoreXray size={15} className="shrink-0 text-series-teal" aria-hidden="true" />
   );
 
-  const coreStateBadgeTone = !coreStatus.configured ? 'muted' : coreStatus.running ? 'ok' : coreStatus.tone;
   const coreStateBadgeLabel = !coreStatus.configured
     ? t('nodes.coreStatus.notConfigured')
     : coreStatus.running
@@ -128,23 +127,68 @@ export function NodeDetailHeader({
       ? Math.max(0, Math.min(100, Math.round(coreInstallStatus.progress_pct || 0)))
       : null;
 
+  const agentDotTone =
+    agent.tone === 'ok'
+      ? 'ok'
+      : agent.tone === 'warn'
+        ? 'warn'
+        : agent.tone === 'crit'
+          ? 'crit'
+          : agent.tone === 'info'
+            ? 'info'
+            : 'muted';
+  const agentTextClass =
+    agent.tone === 'ok'
+      ? 'text-ok'
+      : agent.tone === 'warn'
+        ? 'text-warn'
+        : agent.tone === 'crit'
+          ? 'text-crit'
+          : agent.tone === 'info'
+            ? 'text-info'
+            : 'text-fg-muted';
+
+  const coreStateDotTone = !coreStatus.configured
+    ? 'muted'
+    : coreStatus.running
+      ? 'ok'
+      : coreStatus.tone === 'warn'
+        ? 'warn'
+        : coreStatus.tone === 'crit'
+          ? 'crit'
+          : 'muted';
+  const coreStateTextClass = !coreStatus.configured
+    ? 'text-fg-muted'
+    : coreStatus.running
+      ? 'text-ok'
+      : coreStatus.tone === 'warn'
+        ? 'text-warn'
+        : 'text-crit';
+
   return (
     <div className="flex flex-col gap-3">
       <div
         data-testid="node-detail-header"
         className="waygate-card overflow-hidden rounded-lg border border-line-hairline bg-surface"
       >
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 divide-y divide-line-divider sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-y-0">
           {/* 1. Agent */}
           <div
             data-testid="node-agent-status"
-            className="flex min-w-0 flex-col gap-2 border-b border-line-divider px-4 py-3.5 sm:border-r lg:border-b-0"
+            className="flex min-w-0 flex-col gap-2 px-5 py-3.5 sm:border-r sm:border-line-divider lg:border-r-0"
           >
-            <span className="type-meta font-semibold text-fg-secondary">{t('nodes.header.agentColumn')}</span>
+            <span className="text-[0.6875rem] font-semibold tracking-[0.06em] text-fg-muted uppercase">
+              {t('nodes.header.agentColumn')}
+            </span>
             <div className="flex flex-wrap items-center gap-2">
-              <StatusBadge tone={agent.tone} label={agentLabelMap[agent.status]} size="sm" />
+              <span className="inline-flex items-center gap-1.5">
+                <LiveDot tone={agentDotTone} live={agentDotTone === 'ok'} size="sm" />
+                <span className={cn('type-table font-semibold', agentTextClass)}>
+                  {agentLabelMap[agent.status]}
+                </span>
+              </span>
               {node.agent_version ? (
-                <span translate="no" className="type-mono-sm text-fg-secondary">
+                <span translate="no" className="type-mono-sm text-fg-muted">
                   v{node.agent_version.replace(/^v/i, '')}
                 </span>
               ) : null}
@@ -156,11 +200,10 @@ export function NodeDetailHeader({
           </div>
 
           {/* 2. Core (read-only) */}
-          <div
-            data-testid="node-core-status"
-            className="flex min-w-0 flex-col gap-2 border-b border-line-divider px-4 py-3.5 lg:border-r lg:border-b-0"
-          >
-            <span className="type-meta font-semibold text-fg-secondary">{t('nodes.header.coreColumn')}</span>
+          <div data-testid="node-core-status" className="flex min-w-0 flex-col gap-2 px-5 py-3.5">
+            <span className="text-[0.6875rem] font-semibold tracking-[0.06em] text-fg-muted uppercase">
+              {t('nodes.header.coreColumn')}
+            </span>
             <div className="flex flex-wrap items-center gap-1.5">
               {coreIcon}
               <span
@@ -172,31 +215,35 @@ export function NodeDetailHeader({
                 {coreName}
               </span>
               {coreVersion ? (
-                <span translate="no" className="type-mono-sm text-fg-secondary">
+                <span translate="no" className="type-mono-sm text-fg-muted">
                   {coreVersion}
                 </span>
               ) : null}
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
-              <StatusBadge
-                tone={coreStateBadgeTone}
-                icon={!coreStatus.configured ? <StatusMuted size={13} /> : undefined}
-                label={coreStateBadgeLabel}
-                size="sm"
-              />
+              <span className="inline-flex items-center gap-1.5">
+                {coreStatus.configured ? (
+                  <LiveDot tone={coreStateDotTone} live={coreStateDotTone === 'ok'} size="sm" />
+                ) : (
+                  <StatusMuted size={13} className="shrink-0 text-fg-muted" aria-hidden="true" />
+                )}
+                <span className={cn('text-[0.75rem] font-medium', coreStateTextClass)}>
+                  {coreStateBadgeLabel}
+                </span>
+              </span>
             </div>
           </div>
 
           {/* 3. Endpoints */}
           <div
             data-testid="node-header-endpoints"
-            className="flex min-w-0 flex-col gap-1.5 border-b border-line-divider px-4 py-3.5 sm:border-r sm:border-b-0"
+            className="flex min-w-0 flex-col gap-1.5 px-5 py-3.5 sm:border-r sm:border-line-divider lg:border-r-0"
           >
-            <span className="type-meta font-semibold text-fg-secondary">
+            <span className="text-[0.6875rem] font-semibold tracking-[0.06em] text-fg-muted uppercase">
               {t('nodes.header.endpointsColumn')}
             </span>
-            <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1">
-              <dt className="type-mono-sm text-fg-muted">{t('nodes.header.ipv4Label')}</dt>
+            <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-2.5 gap-y-1">
+              <dt className="type-meta text-fg-muted">{t('nodes.header.ipv4Label')}</dt>
               <dd className="m-0 min-w-0">
                 <span
                   translate="no"
@@ -210,7 +257,7 @@ export function NodeDetailHeader({
                 </span>
               </dd>
 
-              <dt className="type-mono-sm text-fg-muted">{t('nodes.header.ipv6Label')}</dt>
+              <dt className="type-meta text-fg-muted">{t('nodes.header.ipv6Label')}</dt>
               <dd className="m-0 min-w-0">
                 {node.public_ipv6 ? (
                   <span className="inline-flex max-w-full min-w-0 items-center gap-1.5">
@@ -225,10 +272,8 @@ export function NodeDetailHeader({
                     <span
                       data-testid="header-endpoint-ipv6-mode"
                       className={cn(
-                        'shrink-0 rounded-sm border px-1 py-px text-[0.625rem] leading-tight font-medium whitespace-nowrap',
-                        node.publish_ipv6
-                          ? 'border-info/35 bg-info-tint text-info'
-                          : 'border-line-hairline bg-input text-fg-muted',
+                        'shrink-0 rounded-sm px-1.5 py-px text-[0.625rem] leading-tight font-medium whitespace-nowrap',
+                        node.publish_ipv6 ? 'bg-info-tint text-info' : 'bg-muted-tint text-fg-muted',
                       )}
                     >
                       {node.publish_ipv6 ? t('nodes.header.ipv6Published') : t('nodes.header.ipv6Transit')}
@@ -241,7 +286,7 @@ export function NodeDetailHeader({
 
               {node.wg_ip ? (
                 <>
-                  <dt className="type-mono-sm text-fg-muted" title={t('nodes.addDrawer.wgIp')}>
+                  <dt className="type-meta text-fg-muted" title={t('nodes.addDrawer.wgIp')}>
                     {t('nodes.header.wg0Label')}
                   </dt>
                   <dd className="m-0 min-w-0">
@@ -256,7 +301,7 @@ export function NodeDetailHeader({
                 </>
               ) : null}
 
-              <dt className="type-mono-sm text-fg-muted">
+              <dt className="type-meta text-fg-muted">
                 {isReverseTunnelNode(node) ? t('nodes.tunnel.headerLabel') : t('nodes.header.mtlsLabel')}
               </dt>
               <dd className="m-0 min-w-0">
@@ -281,8 +326,8 @@ export function NodeDetailHeader({
           </div>
 
           {/* 4. Transport / Mode */}
-          <div className="flex min-w-0 flex-col gap-2 px-4 py-3.5">
-            <span className="type-meta font-semibold text-fg-secondary">
+          <div className="flex min-w-0 flex-col gap-2 px-5 py-3.5">
+            <span className="text-[0.6875rem] font-semibold tracking-[0.06em] text-fg-muted uppercase">
               {t('nodes.header.transportColumn')}
             </span>
             <NodeTransportBadges node={node} />
@@ -295,8 +340,9 @@ export function NodeDetailHeader({
           type="button"
           data-testid="header-install-active-notice"
           onClick={onOpenCoreTab}
-          className="flex w-full cursor-pointer flex-wrap items-center justify-between gap-2 rounded-lg border border-info/35 bg-info-tint/45 px-4 py-2.5 text-left transition-colors hover:bg-info-tint/65"
+          className="relative flex w-full cursor-pointer flex-wrap items-center justify-between gap-2 overflow-hidden rounded-lg border border-line-hairline bg-info-tint/35 px-5 py-2.5 text-left transition-colors hover:bg-info-tint/55"
         >
+          <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 w-0.5 bg-info" />
           <span className="inline-flex items-center gap-2">
             <LiveDot tone="info" live size="sm" />
             <span className="type-table font-medium text-fg">

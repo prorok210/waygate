@@ -19,11 +19,11 @@ export function BentoDrillButton({
   className,
 }: BentoDrillButtonProps) {
   const sharedClasses = cn(
-    'waygate-touch-target inline-grid size-8 shrink-0 place-items-center rounded-full border',
-    'transition-[background-color,border-color,transform] duration-150 ease-out',
+    'waygate-touch-target inline-grid size-8 shrink-0 place-items-center rounded-md border',
+    'transition-[background-color,border-color,color,transform] duration-150 ease-out',
     inActiveChart
-      ? 'border-white/25 bg-badge-inchart/75 text-btn-primary-text hover:border-white/45 hover:bg-badge-inchart/95'
-      : 'border-line-rim bg-elevated text-fg hover:border-focus-ring hover:bg-elevated-hover',
+      ? 'border-accent-signal/30 bg-badge-inchart/80 text-accent-signal hover:border-accent-signal/50 hover:bg-badge-inchart'
+      : 'border-line-hairline bg-elevated/80 text-fg-secondary hover:border-line-rim hover:bg-elevated-hover hover:text-fg',
     className,
   );
 

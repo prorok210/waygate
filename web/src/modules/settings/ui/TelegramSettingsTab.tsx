@@ -63,8 +63,8 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
         />
       ) : null}
 
-      <section className="waygate-card flex flex-col gap-4 rounded-lg border border-line-hairline bg-surface p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <section className="waygate-card flex flex-col gap-5 rounded-lg border border-line-hairline bg-surface p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-divider pb-4">
           <div className="flex flex-col gap-1">
             <h2 className="type-heading-display text-fg">{t('settings.telegram.heading')}</h2>
             <p className="type-body text-fg-secondary">{t('settings.telegram.description')}</p>
@@ -80,7 +80,7 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
           />
         </div>
 
-        <label className="waygate-touch-target flex cursor-pointer items-center gap-2.5 rounded-md border border-line-hairline bg-input px-3.5 py-2.5">
+        <label className="waygate-touch-target flex cursor-pointer items-center gap-2.5 rounded-md bg-capsule/60 px-3.5 py-2.5">
           <input
             type="checkbox"
             checked={state.activeForm.enabled}
@@ -152,7 +152,7 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
           </FormField>
         </div>
 
-        <div className="flex flex-col gap-2.5 rounded-md border border-line-hairline bg-input p-4">
+        <div className="flex flex-col gap-2.5 rounded-md bg-capsule/60 p-4">
           <div className="flex flex-col gap-0.5">
             <label htmlFor="telegram-chat-id-input" className="type-table text-fg">
               {t('settings.telegram.allowedChatIdsLabel')}
@@ -202,7 +202,7 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
               {state.activeForm.allowed_chat_ids.map((chatId) => (
                 <span
                   key={chatId}
-                  className="waygate-pill inline-flex h-7 items-center gap-1.5 rounded-full border border-line-control bg-elevated pr-1 pl-3 leading-none text-fg"
+                  className="waygate-pill inline-flex h-7 items-center gap-1.5 rounded-sm bg-elevated pr-1 pl-2.5 leading-none text-fg"
                 >
                   <PillLabel translate="no" className="mono text-[0.75rem] font-medium">
                     {chatId}
@@ -211,7 +211,7 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
                     type="button"
                     aria-label={t('settings.telegram.removeChatIdAria', { id: chatId })}
                     onClick={() => state.handleRemoveChatId(chatId)}
-                    className="waygate-touch-target grid size-6 place-items-center rounded-full text-fg-secondary hover:bg-white/10 hover:text-fg"
+                    className="waygate-touch-target grid size-6 place-items-center rounded-sm text-fg-secondary hover:bg-white/10 hover:text-fg"
                   >
                     <CloseIcon size={12} />
                   </button>

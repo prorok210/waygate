@@ -66,7 +66,7 @@ export function CoreInstallProgressBanner({ status, onDismiss, className }: Core
         role="status"
         aria-live="polite"
         className={cn(
-          'waygate-card flex flex-col gap-3 rounded-lg border border-info/35 bg-info-tint/50 px-4 py-3.5',
+          'waygate-card flex flex-col gap-3 rounded-lg border border-info/35 bg-info-tint/50 px-5 py-3.5',
           className,
         )}
       >

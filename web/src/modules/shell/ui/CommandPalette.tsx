@@ -164,7 +164,7 @@ function CommandPaletteBody({
 
   return (
     <div className="flex flex-col">
-      <div className="flex items-center gap-2 border-b border-line-hairline bg-input px-4 py-3 transition-[border-color,box-shadow] duration-150 focus-within:border-focus-ring focus-within:ring-2 focus-within:ring-focus-ring/40">
+      <div className="flex items-center gap-2 border-b border-line-hairline bg-input px-4 py-3 transition-[border-color,box-shadow] duration-150 has-[input:focus-visible]:border-focus-ring has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-focus-ring/40 has-[input:focus-visible]:ring-inset">
         <Search size={16} className="shrink-0 text-fg-secondary" />
         <input
           autoFocus
@@ -182,7 +182,7 @@ function CommandPaletteBody({
           onKeyDown={handleKeyDown}
           placeholder={t('nav.commandPalettePlaceholder')}
           spellCheck={false}
-          className="min-w-0 flex-1 rounded-sm bg-transparent text-[0.9375rem] text-fg placeholder:text-fg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+          className="waygate-input-inner min-w-0 flex-1 bg-transparent text-[0.9375rem] text-fg placeholder:text-fg-muted"
         />
         <CloseButton aria-label={t('nav.commandPaletteClose')} onClick={() => onOpenChange(false)} />
       </div>
@@ -197,7 +197,7 @@ function CommandPaletteBody({
         {loading ? (
           <div
             role="status"
-            className="mb-2.5 flex items-center gap-2 rounded-md border border-line-hairline bg-input px-3 py-2 text-[0.75rem] text-fg-secondary"
+            className="mb-2.5 flex items-center gap-2 rounded-md border border-line-hairline bg-surface px-3 py-2 text-[0.75rem] text-fg-secondary"
           >
             <span
               className="animate-spin-fast inline-block size-3 shrink-0 rounded-full border-2 border-accent-signal border-t-transparent"
@@ -208,7 +208,7 @@ function CommandPaletteBody({
         ) : null}
 
         {grouped.length === 0 ? (
-          <div className="rounded-md border border-line-divider bg-input px-4 py-8 text-center">
+          <div className="rounded-lg border border-line-hairline bg-surface px-4 py-8 text-center">
             <p className="type-table text-fg-secondary">{t('nav.commandPaletteEmpty')}</p>
           </div>
         ) : (
@@ -228,10 +228,10 @@ function CommandPaletteBody({
                       onMouseEnter={() => setActiveIndex(flatIndex)}
                       onClick={() => executeEntry(entry)}
                       className={cn(
-                        'waygate-touch-target flex w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left transition-[background-color,color] duration-100 ease-out',
+                        'waygate-touch-target flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left transition-[background-color,border-color,color] duration-100 ease-out',
                         isActive
-                          ? 'waygate-pill-active border border-accent-signal/35 text-fg'
-                          : 'border border-transparent text-fg-secondary hover:bg-elevated-hover hover:text-fg',
+                          ? 'border-accent-signal/25 bg-accent-tint text-fg'
+                          : 'border-transparent text-fg-secondary hover:bg-elevated-hover hover:text-fg',
                       )}
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
@@ -245,7 +245,7 @@ function CommandPaletteBody({
                         <span className="type-table truncate text-fg">{entry.label}</span>
                       </div>
                       {entry.subtitle ? (
-                        <span className="type-mono-sm truncate text-fg-muted">{entry.subtitle}</span>
+                        <span className="type-meta truncate text-fg-muted">{entry.subtitle}</span>
                       ) : null}
                     </button>
                   );

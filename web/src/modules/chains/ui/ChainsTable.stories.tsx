@@ -202,6 +202,11 @@ export const Default = meta.story({
     await expect(canvasElement.textContent).not.toContain('ENTRY PORT');
     await expect(canvasElement.textContent).toContain('1 hop');
     await expect(canvasElement.textContent).toContain('2 hops');
+    const firstRow = canvasElement.querySelector('tbody tr');
+    await expect(firstRow).not.toBeNull();
+    await expect(firstRow?.textContent).toContain('Probe');
+    await expect(firstRow?.querySelector('button[aria-label="Delete"]')).not.toBeNull();
+    await expect(firstRow?.querySelector('button[aria-label*="More actions"]')).toBeNull();
   },
 });
 

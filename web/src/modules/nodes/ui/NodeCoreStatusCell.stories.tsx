@@ -114,9 +114,11 @@ export const AllStatesComparison = meta.story({
     const labels = Array.from(
       canvasElement.querySelectorAll('.waygate-pill-label, .waygate-pill-label-lower'),
     );
-    await expect(labels.length).toBeGreaterThanOrEqual(12);
+    await expect(labels.length).toBe(9);
     const pills = Array.from(canvasElement.querySelectorAll('.waygate-pill'));
-    await expect(pills.length).toBeGreaterThanOrEqual(12);
+    await expect(pills.length).toBe(9);
+    const stateIndicators = Array.from(canvasElement.querySelectorAll('[data-testid^="node-core-state-"]'));
+    await expect(stateIndicators.length).toBe(4);
   },
 });
 

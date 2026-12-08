@@ -50,7 +50,7 @@ export function UserExpandedSubscriptions({
     return (
       <div
         data-testid="user-expanded-subs-empty"
-        className="flex flex-wrap items-center justify-between gap-2.5 rounded-md border border-line-divider bg-surface px-3.5 py-2.5"
+        className="flex flex-wrap items-center justify-between gap-2.5 rounded-md bg-capsule/70 px-3.5 py-2.5"
       >
         <span className="type-meta text-fg-secondary">
           {t('users.expanded.emptyDesc', { username: user.username })}
@@ -70,17 +70,17 @@ export function UserExpandedSubscriptions({
   return (
     <div data-testid="user-expanded-subscriptions" className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
-        <span className="type-header text-fg-secondary">
+        <span className="type-header text-fg-muted">
           {t('users.expanded.heading', { count: subscriptions.length })}
         </span>
       </div>
 
-      <ul className="grid grid-cols-1 gap-2 lg:grid-cols-[minmax(0,0.72fr)_auto_minmax(0,1.56fr)_minmax(0,2.07fr)_auto] lg:gap-x-4 lg:gap-y-2">
+      <ul className="grid grid-cols-1 gap-1.5 lg:grid-cols-[minmax(0,0.72fr)_auto_minmax(0,1.56fr)_minmax(0,2.07fr)_auto] lg:gap-x-4 lg:gap-y-1.5">
         {subscriptions.map((sub) => (
           <li
             key={sub.id}
             data-testid={`user-expanded-sub-${sub.id}`}
-            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-2.5 rounded-md border border-line-hairline bg-surface px-3.5 py-2.5 lg:col-span-full lg:grid-cols-subgrid lg:gap-x-4 lg:gap-y-0"
+            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-2 rounded-md bg-capsule/70 px-3.5 py-2.5 transition-colors duration-150 hover:bg-elevated/60 lg:col-span-full lg:grid-cols-subgrid lg:gap-x-4 lg:gap-y-0"
           >
             <div data-testid="user-expanded-sub-identity" className="flex min-w-0 flex-col gap-0.5">
               <span translate="no" className="type-table truncate font-semibold text-fg">
@@ -120,7 +120,7 @@ export function UserExpandedSubscriptions({
 
             <div
               data-testid="user-expanded-sub-actions"
-              className="col-span-2 flex flex-wrap items-center gap-1.5 lg:col-span-1 lg:flex-nowrap lg:justify-end"
+              className="col-span-2 flex flex-wrap items-center gap-1 lg:col-span-1 lg:flex-nowrap lg:justify-end"
             >
               <Button
                 variant="primary"
@@ -131,7 +131,7 @@ export function UserExpandedSubscriptions({
                 {t('subscriptions.delivery')}
               </Button>
               <Button
-                variant="secondary"
+                variant="ghost"
                 size="sm"
                 className="whitespace-nowrap"
                 onClick={() => onEditSubscription(sub)}

@@ -91,7 +91,7 @@ export function NodeTransportBadges({ node, className }: NodeTransportBadgesProp
       <div data-testid="node-transport-badges" className={cn('flex flex-col items-start gap-1', className)}>
         <span
           data-testid="node-transport-unconfigured"
-          className="mono inline-flex h-5 items-center rounded-sm border border-line-hairline bg-input px-2 text-[0.75rem] leading-none font-medium whitespace-nowrap text-fg-muted"
+          className="inline-flex h-5 items-center rounded-sm bg-capsule px-2 text-[0.75rem] leading-none font-medium whitespace-nowrap text-fg-muted"
         >
           <PillLabel>{unconfiguredLabel}</PillLabel>
         </span>
@@ -101,15 +101,13 @@ export function NodeTransportBadges({ node, className }: NodeTransportBadgesProp
 
   const clientToneClass =
     client === 'vision'
-      ? 'border-info/35 bg-info-tint text-info'
+      ? 'bg-info-tint text-info'
       : client === 'xhttp'
-        ? 'border-accent-signal/35 bg-violet-tint text-accent-signal'
-        : 'border-series-teal/35 bg-teal-tint text-series-teal';
+        ? 'bg-accent-tint text-accent-signal'
+        : 'bg-teal-tint text-series-teal';
 
   const transitToneClass =
-    transit === 'vision'
-      ? 'border-series-orchid/35 bg-orchid-tint text-series-orchid'
-      : 'border-line-hairline bg-input text-fg';
+    transit === 'vision' ? 'bg-orchid-tint text-series-orchid' : 'bg-capsule text-fg-secondary';
 
   const xrayRows = [
     {
@@ -138,7 +136,7 @@ export function NodeTransportBadges({ node, className }: NodeTransportBadgesProp
         <span
           data-testid="node-transport-l4"
           translate="no"
-          className="mono inline-flex h-5 items-center gap-1.5 rounded-sm border border-line-hairline bg-input px-2 text-[0.75rem] leading-none font-medium whitespace-nowrap text-fg"
+          className="mono inline-flex h-5 items-center gap-1.5 rounded-sm bg-capsule px-2 text-[0.75rem] leading-none font-medium whitespace-nowrap text-fg-secondary"
         >
           <L4PassthroughIcon />
           <PillLabel>{t('nodes.transport.l4Passthrough')}</PillLabel>
@@ -160,7 +158,7 @@ export function NodeTransportBadges({ node, className }: NodeTransportBadgesProp
               translate="no"
               title={row.value}
               className={cn(
-                'mono inline-flex h-5 max-w-[8rem] items-center rounded-sm border px-1.5 text-[0.75rem] leading-none font-medium whitespace-nowrap',
+                'mono inline-flex h-5 max-w-[8rem] items-center rounded-sm px-1.5 text-[0.75rem] leading-none font-medium whitespace-nowrap',
                 row.toneClass,
               )}
             >
@@ -176,7 +174,7 @@ export function NodeTransportBadges({ node, className }: NodeTransportBadgesProp
         <span
           data-testid="node-config-override"
           title={`${t('nodes.configModes.ariaLabel')}: ${node.config_mode}`}
-          className="mono inline-flex h-5 items-center gap-1.5 rounded-sm border border-warn/35 bg-warn-tint px-2 text-[0.75rem] leading-none font-medium whitespace-nowrap text-warn"
+          className="mono inline-flex h-5 items-center gap-1.5 rounded-sm bg-warn-tint px-2 text-[0.75rem] leading-none font-medium whitespace-nowrap text-warn"
         >
           <Terminal size={11} className="shrink-0" aria-hidden="true" />
           <PillLabel translate="no">{node.config_mode}</PillLabel>

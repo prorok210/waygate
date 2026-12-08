@@ -82,8 +82,8 @@ export function GeneralSettingsTab({ onDirtyChange }: GeneralSettingsTabProps) {
           />
         ) : null}
 
-        <section className="waygate-card flex flex-col gap-4 rounded-lg border border-line-hairline bg-surface p-5">
-          <div className="flex flex-col gap-1">
+        <section className="waygate-card flex flex-col gap-5 rounded-lg border border-line-hairline bg-surface p-5 sm:p-6">
+          <div className="flex flex-col gap-1 border-b border-line-divider pb-4">
             <h2 className="type-heading-display text-fg">{t('settings.general.heading')}</h2>
             <p className="type-body text-fg-secondary">{t('settings.general.description')}</p>
           </div>
@@ -187,7 +187,7 @@ export function GeneralSettingsTab({ onDirtyChange }: GeneralSettingsTabProps) {
               />
             </FormField>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line-hairline bg-input px-3 py-2 md:col-span-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-capsule/60 px-3.5 py-2.5 md:col-span-2">
               <span className="type-meta text-fg-secondary">{t('mirrors.generalHint')}</span>
               <Link
                 to="/subscriptions"

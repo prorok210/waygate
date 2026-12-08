@@ -5,7 +5,8 @@ import { cn } from '@/common/cn';
 import { useReducedMotion } from '@/common/hooks/useReducedMotion';
 import { CloseIcon, StatusInfo } from './icons';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'danger-outline' | 'icon-only';
+export type ButtonVariant =
+  'primary' | 'secondary' | 'ghost' | 'danger' | 'danger-outline' | 'danger-ghost' | 'icon-only';
 
 export type ButtonSize = 'sm' | 'md';
 
@@ -18,25 +19,27 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-  primary: 'waygate-cta-primary border border-white/20 text-btn-primary-text hover:border-white/30',
+  primary: 'waygate-cta-primary border border-white/15 text-btn-primary-text hover:border-white/25',
   secondary:
     'bg-btn-secondary-bg border border-btn-secondary-border text-btn-secondary-text hover:bg-elevated-hover hover:border-line-control-hover',
   ghost:
     'bg-transparent border border-transparent text-btn-ghost-text hover:bg-btn-ghost-hover hover:text-fg',
   danger: 'bg-btn-danger-bg border border-crit/35 text-btn-primary-text hover:bg-btn-danger-hover',
-  'danger-outline': 'bg-crit-tint border border-crit text-crit hover:bg-crit/20',
+  'danger-outline': 'bg-crit-tint/85 border border-crit/40 text-crit hover:bg-crit/20 hover:border-crit/60',
+  'danger-ghost':
+    'bg-transparent border border-transparent text-fg-secondary hover:bg-crit-tint hover:text-crit',
   'icon-only':
-    'bg-btn-secondary-bg border border-line-rim text-fg hover:bg-elevated-hover hover:border-focus-ring',
+    'bg-elevated/75 border border-line-hairline text-fg-secondary hover:bg-elevated-hover hover:border-line-rim hover:text-fg',
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
   sm: 'h-8 px-3 text-[0.75rem] font-medium gap-1.5',
-  md: 'h-10 px-[18px] text-[0.8125rem] font-medium gap-2',
+  md: 'h-9 px-4 text-[0.8125rem] font-medium gap-2',
 };
 
 const ICON_ONLY_SIZE_CLASSES: Record<ButtonSize, string> = {
   sm: 'size-8 p-0',
-  md: 'size-10 p-0',
+  md: 'size-9 p-0',
 };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
@@ -76,7 +79,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         }
         className={cn(
           'waygate-touch-target inline-flex shrink-0 items-center justify-center rounded-md whitespace-nowrap select-none',
-          'transition-[transform,opacity,background-color,border-color,box-shadow] duration-150 ease-out',
+          'transition-[transform,opacity,background-color,border-color,color,box-shadow] duration-150 ease-out',
           'active:scale-[0.98] active:brightness-95 disabled:cursor-not-allowed disabled:opacity-45 disabled:active:scale-100 disabled:active:brightness-100',
           VARIANT_CLASSES[variant],
           isIconOnly ? ICON_ONLY_SIZE_CLASSES[size] : SIZE_CLASSES[size],
@@ -127,9 +130,9 @@ export const CloseButton = forwardRef<HTMLButtonElement, CloseButtonProps>(
         }
         className={cn(
           'waygate-touch-target grid size-8 shrink-0 place-items-center rounded-md p-0',
-          'border border-line-rim bg-elevated text-fg',
-          'hover:border-focus-ring hover:bg-elevated-hover',
-          'transition-[transform,background-color,border-color] duration-150 ease-out',
+          'border border-line-hairline bg-transparent text-fg-secondary',
+          'hover:border-line-rim hover:bg-elevated-hover hover:text-fg',
+          'transition-[transform,background-color,border-color,color] duration-150 ease-out',
           'active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-45 disabled:active:scale-100',
           className,
         )}

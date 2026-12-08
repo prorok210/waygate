@@ -4,7 +4,7 @@ import { NodeCoreStatusCell } from '../ui/NodeCoreStatusCell';
 import { makeNode, renderWithProviders } from './testHelpers';
 
 describe('NodeCoreStatusCell', () => {
-  it('renders uniform StatusBadge pills for core driver and running state in cell layout', () => {
+  it('renders a soft core chip paired with a clean status dot + text for running state in cell layout', () => {
     const node = makeNode({
       id: 1,
       core_type: 'xray',
@@ -17,17 +17,19 @@ describe('NodeCoreStatusCell', () => {
     render(wrapper);
 
     const coreLabel = screen.getByText('Xray');
-    const stateLabel = screen.getByText('Running');
+    const stateEl = screen.getByTestId('node-core-state-1');
     const coreBadge = coreLabel.closest('.waygate-pill');
-    const stateBadge = stateLabel.closest('.waygate-pill');
 
     expect(coreBadge).not.toBeNull();
-    expect(stateBadge).not.toBeNull();
     expect(coreBadge).toHaveClass('h-5', 'bg-teal-tint', 'text-series-teal');
-    expect(stateBadge).toHaveClass('h-5', 'bg-ok-tint', 'text-ok');
+    expect(stateEl).toHaveTextContent('Running');
+    expect(stateEl).toHaveClass('text-ok');
+    expect(stateEl.closest('.waygate-pill')).toBeNull();
+    expect(stateEl.querySelector('.wg-live-dot')).toHaveAttribute('data-live', 'true');
+    expect(stateEl.querySelector('.wg-live-dot')).toHaveAttribute('data-tone', 'ok');
   });
 
-  it('renders crit Down pill when enabled HAProxy core is stopped, and muted Down pill when disabled', () => {
+  it('renders crit Down status when enabled HAProxy core is stopped, and muted Down status when disabled', () => {
     const downNode = makeNode({
       id: 2,
       core_type: 'haproxy',
@@ -47,7 +49,8 @@ describe('NodeCoreStatusCell', () => {
       'bg-orchid-tint',
       'text-series-orchid',
     );
-    expect(screen.getByText('Down').closest('.waygate-pill')).toHaveClass('h-5', 'bg-crit-tint', 'text-crit');
+    expect(screen.getByTestId('node-core-state-2')).toHaveTextContent('Down');
+    expect(screen.getByTestId('node-core-state-2')).toHaveClass('text-crit');
     unmount();
 
     const disabledNode = makeNode({
@@ -63,13 +66,11 @@ describe('NodeCoreStatusCell', () => {
     render(disabledWrapper);
 
     expect(screen.getByText('HAProxy').closest('.waygate-pill')).toHaveClass('bg-orchid-tint');
-    expect(screen.getByText('Down').closest('.waygate-pill')).toHaveClass(
-      'bg-muted-tint',
-      'text-fg-secondary',
-    );
+    expect(screen.getByTestId('node-core-state-3')).toHaveTextContent('Down');
+    expect(screen.getByTestId('node-core-state-3')).toHaveClass('text-fg-secondary');
   });
 
-  it('renders Not configured badge for agent-only nodes and combined badge in inline layout', () => {
+  it('renders quiet Not configured indicator in cell layout and combined badge in inline layout', () => {
     const agentOnly = makeNode({
       id: 4,
       core_type: 'none',
@@ -81,7 +82,8 @@ describe('NodeCoreStatusCell', () => {
     );
     const { unmount } = render(noneWrapper);
 
-    expect(screen.getByText('Not configured').closest('.waygate-pill')).toHaveClass('h-5', 'bg-muted-tint');
+    expect(screen.getByTestId('node-core-cell-4')).toHaveTextContent('Not configured');
+    expect(screen.getByTestId('node-core-cell-4')).toHaveClass('text-fg-muted');
     unmount();
 
     const runningXray = makeNode({

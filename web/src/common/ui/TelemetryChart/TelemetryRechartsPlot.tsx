@@ -26,6 +26,7 @@ const PRIMARY_STROKE_VAR: Record<TelemetryPrimaryColor, string> = {
   purple: 'var(--color-series-violet)',
   ok: 'var(--color-ok)',
   accent: 'var(--color-accent)',
+  teal: 'var(--color-series-teal)',
 };
 
 const SECONDARY_STROKE_VAR: Record<TelemetrySecondaryColor, string> = {

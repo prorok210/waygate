@@ -78,7 +78,7 @@ export function SubscriptionMobileCard({
           {t('subscriptions.delivery')}
         </Button>
         <Button
-          variant="secondary"
+          variant="ghost"
           size="sm"
           className="min-h-11"
           loading={resetting}
@@ -86,10 +86,10 @@ export function SubscriptionMobileCard({
         >
           {t('subscriptions.resetTraffic')}
         </Button>
-        <Button variant="secondary" size="sm" className="min-h-11" onClick={() => onEdit(sub)}>
+        <Button variant="ghost" size="sm" className="min-h-11" onClick={() => onEdit(sub)}>
           {t('common.edit')}
         </Button>
-        <Button variant="danger-outline" size="sm" className="min-h-11" onClick={() => onDelete(sub)}>
+        <Button variant="danger-ghost" size="sm" className="min-h-11" onClick={() => onDelete(sub)}>
           {t('common.delete')}
         </Button>
       </div>

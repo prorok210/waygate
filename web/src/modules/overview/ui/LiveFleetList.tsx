@@ -25,9 +25,9 @@ function resolveFleetDot(healthState: NodeHealthState): { tone: LiveDotTone; liv
     case 'up':
       return { tone: 'ok', live: true };
     case 'degraded':
-      return { tone: 'warn', live: true };
+      return { tone: 'warn', live: false };
     case 'pending':
-      return { tone: 'info', live: true };
+      return { tone: 'info', live: false };
     case 'unreachable':
       return { tone: 'crit', live: false };
     case 'disabled':
@@ -72,11 +72,11 @@ export function LiveFleetList({
     <section
       aria-label={t('overview.liveFleetTitle')}
       className={cn(
-        'waygate-card flex flex-col gap-3 rounded-lg border border-line-hairline bg-surface p-4',
+        'waygate-card flex flex-col overflow-hidden rounded-lg border border-line-hairline bg-surface',
         className,
       )}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-divider px-5 py-3.5">
         <h2 className="type-heading text-fg">
           <Link
             to="/nodes"
@@ -98,7 +98,7 @@ export function LiveFleetList({
       </div>
 
       {rows.length === 0 ? (
-        <div className="flex min-h-[120px] flex-col items-center justify-center gap-2 rounded-md border border-line-divider bg-input p-4 text-center">
+        <div className="mx-5 my-4 flex min-h-[120px] flex-col items-center justify-center gap-2 rounded-md bg-input/70 p-4 text-center">
           <p className="type-table text-fg-secondary">
             {totalNodesCount === 0 ? t('overview.emptyClusterTitle') : t('overview.liveFleetEmptyFiltered')}
           </p>
@@ -109,7 +109,7 @@ export function LiveFleetList({
           ) : null}
         </div>
       ) : (
-        <div className="flex flex-col gap-2">
+        <div className="divide-y divide-line-divider">
           {rows.map((row) => {
             const { node, metric, coreType, healthState, needsAttention, effectiveError } = row;
             const cpuPct = metric && node.enabled ? metric.cpu_pct : null;
@@ -155,37 +155,112 @@ export function LiveFleetList({
                 onClick={(event) => handleCardSurfaceClick(event, openNode)}
                 onKeyDown={(event) => handleCardSurfaceKeyDown(event, openNode)}
                 className={cn(
-                  'flex cursor-pointer flex-col gap-2.5 rounded-md border bg-elevated px-3 py-2.5 transition-[border-color,background-color] duration-150 ease-out hover:bg-elevated-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
-                  needsAttention
-                    ? 'border-crit/40 hover:border-crit/70'
-                    : 'border-line-divider hover:border-accent-signal/55',
+                  'relative flex cursor-pointer flex-col gap-2.5 px-5 py-3 transition-colors duration-150 ease-out focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
+                  needsAttention ? 'bg-crit-tint/15 hover:bg-crit-tint/25' : 'hover:bg-elevated/45',
                   !reducedMotion && washedNodeIds.has(node.id) && 'animate-row-wash',
                 )}
               >
-                <TwoLineEntityCell
-                  className="min-w-0 flex-1"
-                  title={node.name}
-                  subtitle={subtitle}
-                  leadingDot={{ tone: dotSpec.tone, live: false }}
-                  icon={
-                    coreType === 'haproxy' ? (
-                      <CoreHaproxy size={14} className="text-series-orchid" />
-                    ) : isAgentOnly ? (
-                      <StatusMuted size={14} className="text-fg-muted" />
-                    ) : (
-                      <CoreXray size={14} className="text-info" />
-                    )
-                  }
-                  to={`/nodes/${node.id}`}
-                />
+                {needsAttention ? (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 left-0 w-0.5 bg-crit"
+                  />
+                ) : null}
+                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
+                  <TwoLineEntityCell
+                    className="min-w-0 sm:min-w-[12rem] sm:flex-1"
+                    title={node.name}
+                    subtitle={subtitle}
+                    leadingDot={dotSpec}
+                    icon={
+                      coreType === 'haproxy' ? (
+                        <CoreHaproxy size={14} className="text-series-orchid" />
+                      ) : isAgentOnly ? (
+                        <StatusMuted size={14} className="text-fg-muted" />
+                      ) : (
+                        <CoreXray size={14} className="text-series-teal" />
+                      )
+                    }
+                    to={`/nodes/${node.id}`}
+                  />
 
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {effectiveError ? (
+                      <StatusBadge variant="apply_error" label={statusLabel('apply_error')} size="sm" />
+                    ) : isAgentOnly ? (
+                      <StatusBadge tone="muted" label={t('overview.liveFleetNotConfigured')} size="sm" />
+                    ) : configModeOverride ? (
+                      <StatusBadge tone="muted" label={configModeOverride} size="sm" />
+                    ) : null}
+
+                    {healthState === 'pending' ? (
+                      <StatusBadge tone="info" label={t('overview.liveFleetPendingPoll')} size="sm" />
+                    ) : (
+                      <StatusBadge variant={healthState} label={statusLabel(healthState)} size="sm" />
+                    )}
+
+                    <span
+                      className="mx-0.5 hidden h-4 w-px bg-line-divider sm:inline-block"
+                      aria-hidden="true"
+                    />
+
+                    {isAgentOnly ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          void navigate({
+                            to: '/nodes/$id',
+                            params: { id: String(node.id) },
+                            search: { tab: 'core' },
+                          });
+                        }}
+                      >
+                        {t('overview.liveFleetConfigureCore')}
+                      </Button>
+                    ) : (
+                      <>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          loading={isSyncing}
+                          disabled={isBusy}
+                          aria-label={t('overview.liveFleetSyncAria', { name: node.name })}
+                          leftIcon={!isSyncing ? <Refresh size={12} /> : undefined}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onSyncNode(node.id);
+                          }}
+                        >
+                          {isSyncing ? t('overview.liveFleetSyncing') : t('overview.liveFleetSync')}
+                        </Button>
+
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          loading={isRestarting}
+                          disabled={isBusy}
+                          aria-label={t('overview.liveFleetRestartAria', { name: node.name })}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onRequestRestart(node);
+                          }}
+                        >
+                          {isRestarting ? t('overview.liveFleetRestarting') : t('overview.liveFleetRestart')}
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-x-4 gap-y-1.5 sm:grid-cols-3">
                   <LiveMeterBar
                     label={t('overview.liveFleetCpuLabel')}
                     valueText={cpuPct !== null ? `${cpuPct.toFixed(1)}%` : '—'}
                     secondaryText={metric && node.enabled ? `L ${metric.load1.toFixed(2)}` : undefined}
                     percent={cpuPct}
-                    tone="info"
+                    tone="accent"
                     autoEscalate
                     live={false}
                   />
@@ -207,79 +282,11 @@ export function LiveFleetList({
                   />
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {effectiveError ? (
-                      <StatusBadge variant="apply_error" label={statusLabel('apply_error')} size="sm" />
-                    ) : isAgentOnly ? (
-                      <StatusBadge tone="muted" label={t('overview.liveFleetNotConfigured')} size="sm" />
-                    ) : configModeOverride ? (
-                      <StatusBadge tone="muted" label={configModeOverride} size="sm" />
-                    ) : null}
-
-                    {healthState === 'pending' ? (
-                      <StatusBadge tone="info" label={t('overview.liveFleetPendingPoll')} size="sm" />
-                    ) : (
-                      <StatusBadge variant={healthState} label={statusLabel(healthState)} size="sm" />
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {isAgentOnly ? (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          void navigate({
-                            to: '/nodes/$id',
-                            params: { id: String(node.id) },
-                            search: { tab: 'core' },
-                          });
-                        }}
-                      >
-                        {t('overview.liveFleetConfigureCore')}
-                      </Button>
-                    ) : (
-                      <>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          loading={isSyncing}
-                          disabled={isBusy}
-                          aria-label={t('overview.liveFleetSyncAria', { name: node.name })}
-                          leftIcon={!isSyncing ? <Refresh size={12} /> : undefined}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            onSyncNode(node.id);
-                          }}
-                        >
-                          {isSyncing ? t('overview.liveFleetSyncing') : t('overview.liveFleetSync')}
-                        </Button>
-
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          loading={isRestarting}
-                          disabled={isBusy}
-                          aria-label={t('overview.liveFleetRestartAria', { name: node.name })}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            onRequestRestart(node);
-                          }}
-                        >
-                          {isRestarting ? t('overview.liveFleetRestarting') : t('overview.liveFleetRestart')}
-                        </Button>
-                      </>
-                    )}
-                  </div>
-                </div>
-
                 {effectiveError ? (
                   <div
                     role="alert"
                     data-testid={`node-error-box-${node.id}`}
-                    className="flex items-start gap-2 rounded-sm border border-crit/40 bg-crit-tint px-3 py-2 text-crit"
+                    className="flex items-start gap-2 rounded-sm border-l-2 border-l-crit bg-crit-tint/60 px-2.5 py-1.5 text-crit"
                   >
                     <StatusCrit size={14} className="mt-0.5 shrink-0" />
                     <span translate="no" className="type-mono-sm min-w-0 break-words">

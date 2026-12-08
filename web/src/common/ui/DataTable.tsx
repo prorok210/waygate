@@ -70,8 +70,8 @@ function DataTableFooter({
 }) {
   if (pagination.mode === 'window-cap') {
     return (
-      <div className="flex min-h-11 items-center justify-between border-t border-line-divider px-4 py-2 text-[0.75rem] text-fg-muted">
-        <span className="type-mono-sm">
+      <div className="flex min-h-11 items-center justify-between border-t border-line-divider px-5 py-2 text-[0.75rem] text-fg-muted">
+        <span className="type-meta tabular-nums">
           {labels.showingWindowCap(
             pagination.showingCount,
             pagination.label ?? labels.records,
@@ -84,8 +84,8 @@ function DataTableFooter({
   const footer = resolvePaginationFooter(pagination, labels);
 
   return (
-    <div className="flex min-h-11 items-center justify-between border-t border-line-divider px-4 py-2">
-      <span className="type-mono-sm text-fg-muted">{footer.summary}</span>
+    <div className="flex min-h-11 items-center justify-between border-t border-line-divider px-5 py-2">
+      <span className="type-meta tabular-nums text-fg-muted">{footer.summary}</span>
       <div className="flex items-center gap-2">
         <Button variant="secondary" size="sm" disabled={footer.disablePrev} onClick={footer.onPrev}>
           {labels.previous}
@@ -214,7 +214,7 @@ export function DataTable<T>({
       )}
     >
       {title || toolbar ? (
-        <div className="flex min-h-12 flex-wrap items-center justify-between gap-3 border-b border-line-divider px-4 py-3">
+        <div className="flex min-h-12 flex-wrap items-center justify-between gap-3 border-b border-line-divider px-5 py-3">
           {title ? <h2 className="type-heading text-fg">{title}</h2> : null}
           {toolbar ? (
             <div className={cn('flex flex-wrap items-center gap-2', !title && 'w-full')}>{toolbar}</div>
@@ -223,7 +223,7 @@ export function DataTable<T>({
       ) : null}
 
       {error ? (
-        <div className="p-4">
+        <div className="px-5 py-4">
           <InlineAlertBanner
             severity="error"
             message={error}
@@ -231,30 +231,30 @@ export function DataTable<T>({
           />
         </div>
       ) : loading ? (
-        <div className="flex flex-col gap-2 p-4">
+        <div className="flex flex-col gap-2 px-5 py-4">
           {Array.from({ length: 6 }, (_, idx) => (
             <Skeleton key={idx} variant="row" />
           ))}
         </div>
       ) : tableRows.length === 0 ? (
-        <div className="p-4">{isFiltered && filteredEmptyState ? filteredEmptyState : emptyState}</div>
+        <div className="px-5 py-4">{isFiltered && filteredEmptyState ? filteredEmptyState : emptyState}</div>
       ) : (
         <>
           <div className="hidden overflow-x-auto md:block">
             <table
               className={cn(
                 'w-full text-left',
-                isPillList ? 'border-separate border-spacing-y-2 px-2 pb-2 xl:px-3' : 'border-collapse',
+                isPillList ? 'border-separate border-spacing-y-2 px-5 pb-2' : 'border-collapse',
               )}
             >
               <thead>
                 {table.getHeaderGroups().map((headerGroup) => (
-                  <tr key={headerGroup.id} className="h-10 bg-elevated">
+                  <tr key={headerGroup.id} className="h-10 border-b border-line-hairline bg-capsule">
                     {headerGroup.headers.map((header) => {
                       const meta = header.column.columnDef.meta as DataTableColumnMeta<T> | undefined;
                       if (meta?.isExpand) {
                         return (
-                          <th key={header.id} className="w-9 px-2">
+                          <th key={header.id} className={cn('w-11 pr-2', isPillList ? 'pl-2' : 'first:pl-5')}>
                             <span className="sr-only">{resolvedLabels.expandRow}</span>
                           </th>
                         );
@@ -270,7 +270,7 @@ export function DataTable<T>({
                           key={header.id}
                           scope="col"
                           aria-sort={getAriaSortValue(canSort, sortDir)}
-                          className={cn(...getHeaderClassParts(col))}
+                          className={cn(...getHeaderClassParts(col, isPillList))}
                         >
                           {canSort ? (
                             <button
@@ -326,12 +326,10 @@ export function DataTable<T>({
                               <td
                                 key={cell.id}
                                 className={cn(
-                                  'px-2 py-2.5 transition-[background-color] duration-150 ease-out',
+                                  'py-2.5 pr-2 transition-[background-color] duration-150 ease-out',
                                   isPillList
-                                    ? cn('rounded-l-md', isSelected ? 'bg-accent-tint' : 'bg-elevated')
-                                    : isSelected
-                                      ? 'bg-accent-tint'
-                                      : 'bg-surface',
+                                    ? cn('rounded-l-md pl-2', isSelected ? 'bg-accent-tint' : 'bg-elevated')
+                                    : cn('first:pl-5', isSelected ? 'bg-accent-tint' : 'bg-surface'),
                                   expandHoverClasses,
                                 )}
                               >
@@ -364,7 +362,7 @@ export function DataTable<T>({
                         <tr>
                           <td
                             colSpan={visibleCells.length}
-                            className="rounded-b-md border border-line-divider bg-input p-4"
+                            className="border-t border-line-divider bg-input px-5 py-4"
                           >
                             {expandable.renderExpanded(row)}
                           </td>

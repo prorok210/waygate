@@ -1,4 +1,4 @@
-import { fn } from 'storybook/test';
+import { expect, fn } from 'storybook/test';
 import type { GatewayDTO, UpstreamProtocol } from '@/api/types';
 import preview from '../../../../.storybook/preview';
 import { GatewaysTable } from './GatewaysTable';
@@ -68,7 +68,18 @@ const meta = preview.meta({
   },
 });
 
-export const AllSevenProtocols = meta.story({});
+export const AllSevenProtocols = meta.story({
+  play: async ({ canvasElement }) => {
+    const firstRow = canvasElement.querySelector('tbody tr');
+    await expect(firstRow).not.toBeNull();
+    await expect(firstRow?.textContent).toContain('Probe');
+    await expect(firstRow?.querySelector('button[aria-label="Delete"]')).not.toBeNull();
+    const editButtons = Array.from(firstRow?.querySelectorAll('button') ?? []).filter(
+      (btn) => btn.textContent?.trim() === 'Edit' || btn.getAttribute('aria-label') === 'Edit',
+    );
+    await expect(editButtons).toHaveLength(0);
+  },
+});
 
 export const Loading = meta.story({
   args: {

@@ -68,7 +68,7 @@ export function FormField({
 }
 
 const CONTROL_BASE_CLASSES =
-  'w-full rounded-md border bg-input px-3 text-fg placeholder:text-fg-muted transition-[border-color,background-color] duration-150 ease-out hover:border-line-control-hover focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-0 disabled:cursor-not-allowed disabled:opacity-50';
+  'w-full rounded-md border bg-input px-3 text-fg placeholder:text-fg-muted transition-[border-color,background-color] duration-150 ease-out hover:border-line-control-hover focus-visible:border-focus-ring focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-0 disabled:cursor-not-allowed disabled:opacity-50';
 
 function toTextValue(value: string | number | readonly string[] | undefined): string | undefined {
   if (value === undefined) return undefined;
@@ -100,7 +100,7 @@ export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(
         )}
         className={cn(
           CONTROL_BASE_CLASSES,
-          'h-11 text-[1rem] md:h-10 md:text-[0.875rem]',
+          'h-11 text-[1rem] md:h-9 md:text-[0.875rem]',
           monospace ? 'mono' : 'font-sans',
           hasError ? 'border-crit hover:border-crit' : 'border-line-control',
           className,

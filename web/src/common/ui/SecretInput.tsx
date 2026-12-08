@@ -89,9 +89,9 @@ export function SecretInput({
       readOnly={readOnly}
       autoComplete={autoComplete}
       className={cn(
-        'flex min-h-11 items-center gap-2 rounded-md border bg-input px-3 md:min-h-10',
-        'transition-[border-color,box-shadow] duration-150 ease-out focus-within:border-focus-ring focus-within:ring-2 focus-within:ring-focus-ring/40',
-        hasError ? 'border-crit' : 'border-line-control hover:border-line-control-hover',
+        'waygate-composite-input flex min-h-11 items-center gap-2 rounded-md border bg-input px-3 md:min-h-9',
+        'transition-[border-color,box-shadow] duration-150 ease-out',
+        hasError ? 'border-crit hover:border-crit' : 'border-line-control hover:border-line-control-hover',
         className,
       )}
     >
@@ -117,14 +117,14 @@ export function SecretInput({
               aria-describedby={dedupeIdList(props['aria-describedby'])}
             />
           )}
-          className="mono min-w-0 flex-1 bg-transparent py-2 text-[1rem] text-fg placeholder:text-fg-muted focus-visible:outline-none md:text-[0.8125rem]"
+          className="waygate-input-inner mono min-w-0 flex-1 bg-transparent py-2 text-[1rem] text-fg outline-none placeholder:text-fg-muted focus:outline-none focus-visible:outline-none md:text-[0.8125rem]"
         />
       )}
 
       <div className="flex shrink-0 items-center gap-1">
         <PasswordInputToggle
           aria-label={isRevealed ? hideLabel : revealLabel}
-          className="waygate-touch-target grid size-7 place-items-center rounded-sm text-fg-secondary hover:bg-white/6 hover:text-fg"
+          className="waygate-touch-target grid size-7 place-items-center rounded-sm text-fg-secondary hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus-ring"
         >
           {isRevealed ? <EyeOff size={15} /> : <EyeOpen size={15} />}
         </PasswordInputToggle>
@@ -135,7 +135,7 @@ export function SecretInput({
             onClick={() => void handleCopy()}
             disabled={!value || isRedactedLocked}
             aria-label={copied ? copiedLabel : copyLabel}
-            className="waygate-touch-target grid size-7 place-items-center rounded-sm text-fg-secondary hover:bg-white/6 hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
+            className="waygate-touch-target grid size-7 place-items-center rounded-sm text-fg-secondary hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-40"
           >
             {copied ? <StatusOk size={15} className="text-ok" /> : <Copy size={15} />}
           </PrimitiveButton>

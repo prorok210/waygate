@@ -262,7 +262,7 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
     expect(probeSpy).not.toHaveBeenCalledWith(2, expect.anything());
   });
 
-  it('supports overflow menu Edit, Probe, and Delete -> ConfirmDialog without triggering row navigation', async () => {
+  it('supports direct inline Probe and Delete -> ConfirmDialog without row navigation, while clicking row opens canvas', async () => {
     const user = userEvent.setup();
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: SAMPLE_CHAINS });
     const probeSpy = vi.spyOn(chainsApi, 'probe').mockResolvedValue({
@@ -277,20 +277,22 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
     await screen.findByText('Configured Chains (2)');
 
     const table = screen.getByRole('table');
-    const moreBtn = within(table).getByRole('button', { name: 'More actions for eu-xhttp-relay' });
+    const row = within(table).getByText('eu-xhttp-relay').closest('tr')!;
 
-    // Overflow -> Probe (stays on /chains and updates Last Probe in-place)
-    await user.click(moreBtn);
-    await user.click(await screen.findByRole('menuitem', { name: 'Probe' }));
+    // No Edit button or More actions overflow menu on the row
+    expect(within(row).queryByRole('button', { name: /More actions/i })).not.toBeInTheDocument();
+    expect(within(row).queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+
+    // Direct inline Probe (stays on /chains and updates Last Probe in-place)
+    await user.click(within(row).getByRole('button', { name: 'Probe' }));
     await waitFor(() => {
       expect(probeSpy).toHaveBeenCalledWith(1, undefined);
     });
     expect(within(table).getByTestId('chain-last-probe-1')).toHaveTextContent('18 ms ✓');
     expect(screen.getByTestId('current-pathname')).toHaveTextContent('/chains');
 
-    // Overflow -> Delete -> ConfirmDialog
-    await user.click(moreBtn);
-    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    // Direct inline Delete -> ConfirmDialog
+    await user.click(within(row).getByRole('button', { name: 'Delete' }));
     const alertDialog = await screen.findByRole('alertdialog');
     expect(within(alertDialog).getByText(/unlinks it from 1 bound subscriptions/i)).toBeInTheDocument();
     fireEvent.click(within(alertDialog).getByRole('button', { name: 'Delete Chain' }));
@@ -298,9 +300,8 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
       expect(removeSpy).toHaveBeenCalledWith(1);
     });
 
-    // Overflow -> Edit navigates to /chains/1
-    await user.click(moreBtn);
-    await user.click(await screen.findByRole('menuitem', { name: 'Edit' }));
+    // Clicking the chain row navigates to /chains/1
+    await user.click(within(row).getByText('eu-xhttp-relay'));
     expect(await screen.findByTestId('chain-detail-route')).toBeInTheDocument();
     expect(screen.getByTestId('current-pathname')).toHaveTextContent('/chains/1');
   });
@@ -340,9 +341,8 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
     fireEvent.change(screen.getByLabelText('Поиск цепочек'), { target: { value: '' } });
 
     // Triggering a non-Error probe failure shows RU fallback message (not English)
-    const moreBtn = within(table).getByRole('button', { name: 'Дополнительные действия для eu-xhttp-relay' });
-    await user.click(moreBtn);
-    await user.click(await screen.findByRole('menuitem', { name: 'Проверить' }));
+    const row = within(table).getByText('eu-xhttp-relay').closest('tr')!;
+    await user.click(within(row).getByRole('button', { name: 'Проверить' }));
 
     expect(await screen.findByText('Не удалось выполнить проверку цепочки.')).toBeInTheDocument();
   });

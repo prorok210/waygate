@@ -87,23 +87,29 @@ describe('token-lint.mjs', () => {
 });
 
 describe('build-tokens.mjs', () => {
-  it('emits Tailwind v4 @theme block with Obsidian Indigo, live glow, button, focus, and strict radius tokens', () => {
+  it('emits Tailwind v4 @theme block with Deep Ocean Slate-Navy, Emerald-Teal, card elevation, and crisp radius tokens', () => {
     const css = renderTokensCss(tokens);
     expect(css).toContain('@theme {');
-    expect(css).toContain('--color-canvas: #0a0b0d;');
-    expect(css).toContain('--color-focus-ring: #7c86e8;');
-    expect(css).toContain('--color-focus-ring-glow: rgba(94, 106, 210, 0.3);');
-    expect(css).toContain('--color-btn-primary-start: #4f46e5;');
-    expect(css).toContain('--color-btn-primary-end: #5e6ad2;');
-    expect(css).toContain('--color-btn-secondary-bg: #181c24;');
+    expect(css).toContain('--color-canvas: #0b111e;');
+    expect(css).toContain('--color-rail: #0f172a;');
+    expect(css).toContain('--color-surface: #131c2e;');
+    expect(css).toContain('--color-elevated: #1b2740;');
+    expect(css).toContain('--color-input: #0d1525;');
+    expect(css).toContain('--color-focus-ring: #2dd4bf;');
+    expect(css).toContain('--color-focus-ring-glow: rgba(45, 212, 191, 0.28);');
+    expect(css).toContain('--color-btn-primary-start: #0f766e;');
+    expect(css).toContain('--color-btn-primary-end: #0d6962;');
+    expect(css).toContain('--color-btn-secondary-bg: #1b2740;');
     expect(css).toContain('--color-btn-danger-bg: #b91c1c;');
     expect(css).toContain('--live-glow-ok: rgba(52, 211, 153, 0.28);');
-    expect(css).toContain('--live-bar-sheen: rgba(255, 255, 255, 0.32);');
+    expect(css).toContain('--live-bar-sheen: rgba(255, 255, 255, 0.3);');
+    expect(css).toContain('--shadow-card:');
+    expect(css).toContain('--shadow-card-hover:');
     expect(css).toContain('--radius-none: 0px;');
-    expect(css).toContain('--radius-sm: 8px;');
-    expect(css).toContain('--radius-md: 12px;');
-    expect(css).toContain('--radius-lg: 16px;');
-    expect(css).toContain('--radius-xl: 20px;');
+    expect(css).toContain('--radius-sm: 6px;');
+    expect(css).toContain('--radius-md: 8px;');
+    expect(css).toContain('--radius-lg: 12px;');
+    expect(css).toContain('--radius-xl: 14px;');
     expect(css).toContain('--radius-full: 9999px;');
   });
 });

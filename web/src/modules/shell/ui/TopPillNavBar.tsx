@@ -10,7 +10,6 @@ import {
   NavAccount,
   NavAdmins,
   NavAlerts,
-  Pill,
   PillLabel,
   Refresh,
   Search,
@@ -18,7 +17,7 @@ import {
 import type { DropdownMenuItemConfig } from '@/common/ui';
 import { LangSwitcher, useI18n } from '@/i18n';
 import type { I18nKey } from '@/i18n';
-import { LiveStatusPill } from '@/modules/live';
+import { ShellLiveStatus, ShellLiveStatusCompactButton } from './ShellLiveStatus';
 
 export interface TopPillNavBarProps {
   admin: AdminIdentity | null;
@@ -109,170 +108,151 @@ export function TopPillNavBar({
     },
   ];
 
-  const effectivePaused = ssePaused ?? sseState === 'paused';
-  const mobileDotTone = effectivePaused
-    ? 'border-line-rim bg-muted-tint text-fg-muted'
-    : sseState === 'live'
-      ? 'border-ok/35 bg-ok-tint text-ok'
-      : 'border-warn/35 bg-warn-tint text-warn';
+  const formattedAlertCount = activeAlertsCount > 99 ? '99+' : String(activeAlertsCount);
 
   return (
-    <header className="@container sticky top-0 z-30 px-3 pt-3">
-      <div className="flex min-h-14 w-full min-w-0 items-center justify-between gap-2 overflow-visible rounded-xl border border-line-hairline bg-rail px-2.5 py-1.5 md:min-h-[60px] md:gap-4 md:px-4">
-        {/* Left slot: Mobile hamburger + Brand + Search Cmd+K Trigger */}
-        <div className="flex min-w-0 items-center gap-2 md:gap-3">
-          <button
-            ref={mobileMenuButtonRef}
-            type="button"
-            aria-label={t('nav.openMenu')}
-            aria-expanded={mobileDrawerOpen}
-            onClick={onOpenMobileDrawer}
-            className="waygate-touch-target grid size-9 shrink-0 place-items-center rounded-md border border-line-rim bg-elevated text-fg hover:border-accent-signal md:hidden"
-          >
-            <Menu size={16} />
-          </button>
+    <header className="@container sticky top-0 z-40 flex h-14 w-full shrink-0 items-center justify-between gap-2 border-b border-line-hairline bg-rail/95 px-3 backdrop-blur-md sm:px-5 lg:px-4">
+      {/* Left slot: Mobile hamburger + Brand + Command Search Trigger */}
+      <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+        <button
+          ref={mobileMenuButtonRef}
+          type="button"
+          aria-label={t('nav.openMenu')}
+          aria-expanded={mobileDrawerOpen}
+          onClick={onOpenMobileDrawer}
+          className="waygate-touch-target grid size-9 shrink-0 place-items-center rounded-md text-fg-secondary transition-[background-color,color] duration-150 ease-out hover:bg-elevated hover:text-fg lg:hidden"
+        >
+          <Menu size={18} />
+        </button>
 
-          <Link to="/" aria-label={t('common.brandName')} className="shrink-0 focus-visible:rounded-md">
-            <BrandLockupHorizontal markSize={20} wordmarkClassName="hidden sm:inline" />
+        <Link to="/" aria-label={t('common.brandName')} className="shrink-0 focus-visible:rounded-md">
+          <BrandLockupHorizontal markSize={20} wordmarkClassName="hidden sm:inline" />
+        </Link>
+
+        <span aria-hidden="true" className="hidden h-5 w-px shrink-0 bg-line-hairline sm:block" />
+
+        {/* Crisp rectangular recessed search input button (⌘K) */}
+        <button
+          type="button"
+          onClick={onOpenCommandPalette}
+          className="waygate-touch-target inline-flex size-9 max-w-full min-w-0 items-center justify-center gap-2 rounded-md border border-line-hairline bg-input p-0 text-[0.8125rem] text-fg-secondary transition-[border-color,color,background-color] duration-150 ease-out hover:border-line-control-hover hover:text-fg @[36rem]:w-56 @[36rem]:justify-start @[36rem]:px-3 @[48rem]:w-72"
+        >
+          <Search size={15} className="shrink-0 text-fg-muted" />
+          <span className="sr-only">{t('nav.searchTriggerLabel')}</span>
+          <span aria-hidden="true" className="hidden truncate @[36rem]:inline">
+            {t('nav.searchTriggerPlaceholder')}
+          </span>
+          <kbd
+            aria-hidden="true"
+            className="type-mono-sm ml-auto hidden shrink-0 items-center rounded-sm border border-line-hairline bg-surface px-1.5 py-0.5 text-fg-muted @[36rem]:inline-flex"
+          >
+            ⌘K
+          </kbd>
+        </button>
+      </div>
+
+      {/* Right utility cluster */}
+      <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+        {/* Conditional ActiveRotationChip — soft teal tint, no heavy outline */}
+        {activeRotation ? (
+          <Link
+            to={`/nodes/${activeRotation.node_id}`}
+            search={{ tab: 'ip', rotation: String(activeRotation.id) }}
+            className="waygate-pill hidden h-8 items-center gap-1.5 rounded-sm bg-accent-tint px-2.5 text-[0.75rem] leading-none font-medium text-accent-signal transition-[background-color,color] duration-150 ease-out hover:bg-teal-tint @[56rem]:inline-flex"
+          >
+            <Refresh size={13} className="shrink-0" />
+            <PillLabel className="num">
+              {t('nav.rotationChip', { id: activeRotation.id, state: rotationStateLabel })}
+            </PillLabel>
           </Link>
+        ) : null}
 
-          <span aria-hidden="true" className="hidden h-5 w-px shrink-0 bg-line-hairline md:block" />
+        {/* Compact inline Live connection indicator (Desktop/Tablet) */}
+        <ShellLiveStatus
+          state={sseState}
+          paused={ssePaused}
+          onTogglePaused={onTogglePauseSSE}
+          onReconnect={onReconnectSSE}
+          className="hidden @[36rem]:inline-flex"
+        />
 
-          {/* Search Cmd+K Trigger */}
-          <button
-            type="button"
-            onClick={onOpenCommandPalette}
-            className="waygate-touch-target inline-flex size-9 max-w-full min-w-0 items-center justify-center gap-2 rounded-md border border-line-control/70 bg-input p-0 text-[0.8125rem] text-fg-secondary transition-[border-color,color] duration-150 ease-out hover:border-accent-signal hover:text-fg md:h-10 @[44rem]:w-auto @[44rem]:px-3"
-          >
-            <Search size={15} className="shrink-0 text-fg-secondary" />
-            <span className="sr-only">{t('nav.searchTriggerLabel')}</span>
-            <span aria-hidden="true" className="hidden truncate @[64rem]:inline">
-              {t('nav.searchTriggerPlaceholder')}
-            </span>
-            <kbd
+        {/* Compact Live indicator button on narrow/mobile viewports */}
+        <ShellLiveStatusCompactButton
+          state={sseState}
+          paused={ssePaused}
+          onTogglePaused={onTogglePauseSSE}
+          onReconnect={onReconnectSSE}
+          className="@[36rem]:hidden"
+        />
+
+        <span aria-hidden="true" className="mx-0.5 hidden h-4 w-px bg-line-hairline @[36rem]:block" />
+
+        {/* EN | RU LangSwitcher (Desktop/Tablet; mobile exposes it in the nav drawer) */}
+        <div className="hidden items-center md:flex">
+          <LangSwitcher size="sm" />
+        </div>
+
+        {/* Quiet ghost Notifications trigger with compact count badge */}
+        <button
+          ref={bellButtonRef}
+          type="button"
+          onClick={onToggleNotifications}
+          aria-expanded={notificationsOpen}
+          aria-controls="notifications-center"
+          aria-label={t('nav.notificationsTrigger', { count: activeAlertsCount })}
+          className={cn(
+            'waygate-touch-target inline-flex shrink-0 items-center justify-center rounded-md transition-[background-color,color] duration-150 ease-out',
+            activeAlertsCount > 0 ? 'h-9 gap-1.5 px-2' : 'size-9',
+            notificationsOpen ? 'bg-elevated text-fg' : 'text-fg-secondary hover:bg-elevated hover:text-fg',
+          )}
+        >
+          <NavAlerts size={17} className={cn('shrink-0', activeAlertsCount > 0 && 'text-crit')} />
+          {activeAlertsCount > 0 ? (
+            <span
+              data-testid="topbar-alerts-count"
               aria-hidden="true"
-              className="type-mono-sm hidden items-center rounded-sm border border-line-hairline bg-elevated px-1.5 py-0.5 text-fg-secondary @[44rem]:inline-flex"
+              className="mono inline-flex h-5 min-w-5 items-center justify-center rounded-sm bg-crit-tint px-1.5 text-[0.6875rem] leading-none font-semibold text-crit"
             >
-              ⌘K
-            </kbd>
-          </button>
-        </div>
-
-        {/* Right Quick-Action Cluster */}
-        <div className="flex shrink-0 items-center gap-1 overflow-visible sm:gap-2">
-          {/* Conditional ActiveRotationChip */}
-          {activeRotation ? (
-            <Link
-              to={`/nodes/${activeRotation.node_id}`}
-              search={{ tab: 'ip', rotation: String(activeRotation.id) }}
-              className="waygate-pill waygate-pill-active hidden h-10 items-center gap-1.5 rounded-full border border-accent-signal/40 px-3 text-[0.75rem] leading-none font-medium text-accent-signal transition-[border-color] duration-150 ease-out hover:border-accent-signal @[76rem]:inline-flex"
-            >
-              <Refresh size={14} />
-              <PillLabel className="num">
-                {t('nav.rotationChip', { id: activeRotation.id, state: rotationStateLabel })}
-              </PillLabel>
-            </Link>
+              {formattedAlertCount}
+            </span>
           ) : null}
+        </button>
 
-          {/* Interactive SSE LiveStatusPill (Desktop/Tablet) */}
-          <div className="hidden items-center @[44rem]:flex">
-            <LiveStatusPill
-              state={sseState}
-              paused={ssePaused}
-              onTogglePaused={onTogglePauseSSE}
-              onReconnect={onReconnectSSE}
-            />
-          </div>
-
-          {/* Compact SSE indicator button on Mobile or tight 200% text scale */}
-          <button
-            type="button"
-            onClick={onTogglePauseSSE ?? onReconnectSSE}
-            aria-pressed={onTogglePauseSSE ? effectivePaused : undefined}
-            aria-label={effectivePaused ? t('live.resumeUpdates') : t('live.pauseUpdates')}
-            className={cn(
-              'waygate-touch-target grid size-9 shrink-0 place-items-center rounded-full border @[44rem]:hidden',
-              mobileDotTone,
-            )}
-          >
-            <span aria-hidden="true" className="size-2 rounded-full bg-current" />
-          </button>
-
-          {/* EN | RU LangSwitcher (Desktop/Tablet; mobile exposes it in the nav drawer) */}
-          <div className="hidden items-center md:flex">
-            <LangSwitcher size="sm" />
-          </div>
-
-          {/* Bell Trigger: clean counter pill when firing alerts exist, compact button when clear */}
-          <button
-            ref={bellButtonRef}
-            type="button"
-            onClick={onToggleNotifications}
-            aria-expanded={notificationsOpen}
-            aria-controls="notifications-center"
-            aria-label={t('nav.notificationsTrigger', { count: activeAlertsCount })}
-            className={cn(
-              'waygate-touch-target inline-flex shrink-0 items-center justify-center rounded-md border transition-[border-color,background-color] duration-150 ease-out',
-              activeAlertsCount > 0
-                ? cn(
-                    'h-9 gap-1.5 px-2.5 md:h-10 md:px-3',
-                    notificationsOpen
-                      ? 'border-crit/60 bg-crit-tint text-fg'
-                      : 'border-crit/40 bg-elevated text-fg hover:border-crit/70',
-                  )
-                : cn(
-                    'size-9 md:size-10',
-                    notificationsOpen
-                      ? 'border-accent-signal/60 bg-accent-tint text-fg'
-                      : 'border-line-rim bg-elevated text-fg hover:border-accent-signal',
-                  ),
-            )}
-          >
-            <NavAlerts size={17} className={cn('shrink-0', activeAlertsCount > 0 && 'text-crit')} />
-            {activeAlertsCount > 0 ? (
-              <Pill
-                size="xs"
-                data-testid="topbar-alerts-count"
+        {/* Clean User Menu Trigger */}
+        <DropdownMenu
+          align="end"
+          sideOffset={8}
+          contentClassName="min-w-[200px] rounded-lg"
+          items={adminMenuItems}
+          trigger={
+            <button
+              type="button"
+              className="waygate-touch-target inline-flex size-9 items-center justify-center rounded-md p-0 text-[0.8125rem] text-fg transition-[background-color,color] duration-150 ease-out hover:bg-elevated @[40rem]:w-auto @[40rem]:gap-2 @[40rem]:px-2"
+            >
+              <span className="sr-only">{t('nav.adminMenuFor', { username })}</span>
+              <span
                 aria-hidden="true"
-                className="mono min-w-5 justify-center border-0 bg-danger px-1.5 font-semibold text-btn-primary-text"
+                className="grid size-7 shrink-0 place-items-center rounded-md bg-accent-tint text-[0.75rem] font-semibold text-accent-signal"
               >
-                {activeAlertsCount > 99 ? '99+' : activeAlertsCount}
-              </Pill>
-            ) : null}
-          </button>
-
-          {/* Admin Profile Chip with tokenized common/ui DropdownMenu */}
-          <DropdownMenu
-            align="end"
-            sideOffset={8}
-            contentClassName="min-w-[200px] rounded-lg"
-            items={adminMenuItems}
-            trigger={
-              <button
-                type="button"
-                className="waygate-touch-target inline-flex size-9 items-center justify-center gap-2 rounded-md border border-line-rim bg-elevated p-0 text-[0.8125rem] text-fg transition-[border-color,background-color] duration-150 ease-out hover:border-accent-signal md:h-10 @[52rem]:w-auto @[52rem]:pr-2.5 @[52rem]:pl-1.5"
-              >
-                <span className="sr-only">{t('nav.adminMenuFor', { username })}</span>
+                {initials}
+              </span>
+              <span aria-hidden="true" className="hidden items-center gap-1.5 @[40rem]:inline-flex">
+                <span translate="no" className="max-w-[120px] truncate font-medium text-fg">
+                  {username}
+                </span>
                 <span
-                  aria-hidden="true"
-                  className="grid size-7 place-items-center rounded-full bg-series-teal text-[0.75rem] font-bold text-canvas"
+                  className={cn(
+                    'inline-flex items-center rounded-sm px-1.5 py-0.5 text-[0.6875rem] leading-none font-medium',
+                    hasTotp ? 'bg-ok-tint text-ok' : 'bg-warn-tint text-warn',
+                  )}
                 >
-                  {initials}
+                  {hasTotp ? t('nav.twoFaOn') : t('nav.twoFaOff')}
                 </span>
-                <span aria-hidden="true" className="hidden items-center gap-1.5 @[52rem]:inline-flex">
-                  <span translate="no" className="max-w-[120px] truncate font-medium">
-                    {username}
-                  </span>
-                  <span className="text-fg-muted">·</span>
-                  <span className={hasTotp ? 'text-ok' : 'text-warn'}>
-                    {hasTotp ? t('nav.twoFaOn') : t('nav.twoFaOff')}
-                  </span>
-                </span>
-                <Chevron size={14} className="hidden text-fg-secondary @[52rem]:inline" />
-              </button>
-            }
-          />
-        </div>
+              </span>
+              <Chevron size={14} className="hidden text-fg-muted @[40rem]:inline" />
+            </button>
+          }
+        />
       </div>
     </header>
   );

@@ -114,9 +114,9 @@ export function AlertEventsTab({
       header: t('alerts.events.colFiredAt'),
       renderCell: (ev) => (
         <div className="flex flex-col gap-0.5">
-          <span className="type-mono-sm text-fg">{formatUtcTimestamp(ev.fired_at)}</span>
+          <span className="type-mono-sm whitespace-nowrap text-fg">{formatUtcTimestamp(ev.fired_at)}</span>
           {ev.resolved_at ? (
-            <span className="type-mono-sm text-ok">
+            <span className="type-mono-sm whitespace-nowrap text-ok">
               {t('alerts.events.resolvedAt', { time: formatUtcTimestamp(ev.resolved_at) })}
             </span>
           ) : null}
@@ -142,7 +142,9 @@ export function AlertEventsTab({
                 : t('alerts.events.eventFallback', { id: ev.id }))
             }
             subtitle={ev.node_name ? `${ev.node_name} · ${ev.message}` : ev.message}
+            subtitleMono={false}
             to={ev.node_id ? `/nodes/${ev.node_id}` : undefined}
+            className="max-w-[230px] xl:max-w-[280px]"
           />
         </div>
       ),
@@ -198,7 +200,7 @@ export function AlertEventsTab({
                 <StatusBadge variant="muted" size="sm" label={mutedLabel} />
               ) : (
                 <Button
-                  variant="secondary"
+                  variant="ghost"
                   size="sm"
                   className="whitespace-nowrap"
                   onClick={() => onMuteEvent(ev)}
@@ -208,7 +210,7 @@ export function AlertEventsTab({
               )
             ) : null}
             <Button
-              variant="secondary"
+              variant="ghost"
               size="sm"
               className="whitespace-nowrap"
               onClick={() => onInspectEvent(ev)}
@@ -221,7 +223,7 @@ export function AlertEventsTab({
                 params={{ id: String(ev.node_id) }}
                 aria-label={t('alerts.events.actionInspectNode')}
                 title={t('alerts.events.actionInspectNode')}
-                className="waygate-touch-target grid size-8 shrink-0 place-items-center rounded-full border border-line-control bg-elevated text-fg-secondary transition-[border-color,color] duration-150 ease-out hover:border-accent-signal hover:text-fg"
+                className="waygate-touch-target grid size-8 shrink-0 place-items-center rounded-md text-fg-secondary transition-[background-color,color] duration-150 ease-out hover:bg-elevated-hover hover:text-fg"
               >
                 <ArrowUpRight size={14} aria-hidden="true" />
               </Link>
@@ -293,7 +295,7 @@ export function AlertEventsTab({
                     <StatusBadge variant="muted" size="sm" label={mutedLabel} />
                   ) : (
                     <Button
-                      variant="secondary"
+                      variant="ghost"
                       size="sm"
                       onClick={(e) => {
                         e.stopPropagation();
@@ -305,7 +307,7 @@ export function AlertEventsTab({
                   )
                 ) : null}
                 <Button
-                  variant="secondary"
+                  variant="ghost"
                   size="sm"
                   onClick={(e) => {
                     e.stopPropagation();

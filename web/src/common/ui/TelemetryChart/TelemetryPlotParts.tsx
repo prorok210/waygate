@@ -1,6 +1,5 @@
 import { cn } from '@/common/cn';
 import { classifySignedDelta } from '@/common/format';
-import { Pill } from '../Pill';
 import { formatChartAxisTimestamp, formatChartTooltipTimestamp } from './telemetryMath';
 import type { TelemetryRange } from './telemetryMath';
 
@@ -48,7 +47,7 @@ export function ObsidianReadoutCard({
       data-testid="telemetry-chart-tooltip"
       aria-live="polite"
       className={cn(
-        'pointer-events-none flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-md border border-line-rim bg-elevated px-3 py-2 shadow-overlay',
+        'pointer-events-none flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-sm bg-input/70 px-2.5 py-1',
         className,
       )}
     >
@@ -74,17 +73,14 @@ export function ObsidianReadoutCard({
         )}
       </div>
       {!showGap && deltaSummary !== null ? (
-        <Pill
-          size="md"
+        <span
           className={cn(
-            'mono px-2',
-            deltaSummary.direction === 'down'
-              ? 'border-crit/35 bg-crit-tint text-crit'
-              : 'border-ok/35 bg-ok-tint text-ok',
+            'type-mono-sm shrink-0 font-medium whitespace-nowrap',
+            deltaSummary.direction === 'down' ? 'text-crit' : 'text-ok',
           )}
         >
           {`${deltaSummary.direction === 'up' ? '↑ ' : deltaSummary.direction === 'down' ? '↓ ' : ''}${deltaSummary.text} ${vsAvgLabel}`}
-        </Pill>
+        </span>
       ) : null}
     </div>
   );
@@ -188,9 +184,10 @@ export function AveragePillLabel({
         y={rectY}
         width={maxWidth}
         height={18}
-        rx={9}
-        fill="var(--color-elevated)"
-        stroke="var(--color-line-rim)"
+        rx={4}
+        fill="var(--color-input)"
+        fillOpacity={0.88}
+        stroke="none"
       />
       <text x={rectX + 8} y={rectY + 12} fill="var(--color-fg-secondary)" fontSize={10} className="mono">
         {text}

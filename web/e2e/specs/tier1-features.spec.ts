@@ -602,7 +602,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await resetState();
     });
 
-    test('Shell.1 FloatingIconRail expands labels on hover and navigates across sections', async ({
+    test('Shell.1 Docked sidebar shows readable labels by default, toggles collapse/expand, and navigates across sections', async ({
       page,
       api,
       harness,
@@ -611,19 +611,64 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/`);
-      await expect(page.locator('header').getByTestId('sidebar-toggle')).toHaveCount(0);
-
       const rail = page.getByTestId('sidebar-rail');
-      await expect(rail).toHaveAttribute('data-expanded', 'false');
-      await rail.hover();
+      await expect(rail).toBeVisible();
       await expect(rail).toHaveAttribute('data-expanded', 'true');
-      await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(220);
+      await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(232);
+
+      // Docked sidebar pushes main content cleanly without overlapping it
+      const railBox = await rail.boundingBox();
+      const mainBox = await page.locator('main#main-content').boundingBox();
+      expect(railBox).not.toBeNull();
+      expect(mainBox).not.toBeNull();
+      expect(railBox!.x + railBox!.width).toBeLessThanOrEqual(mainBox!.x + 1);
 
       await rail.getByRole('link', { name: 'Chains', exact: true }).click();
       await expect(page).toHaveURL(/\/chains$/);
-      await rail.hover();
+      await expect(rail).toHaveAttribute('data-expanded', 'true');
+
       await rail.getByRole('link', { name: 'Audit Log', exact: true }).click();
       await expect(page).toHaveURL(/\/audit$/);
+
+      // Explicit collapse to 64px, hover auto-expand overlay without shifting main, then pin back to 232px
+      await rail.getByTestId('sidebar-toggle').click();
+      await expect(rail).toHaveAttribute('data-expanded', 'false');
+      await expect(rail).toHaveAttribute('data-pinned', 'false');
+      await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(64);
+      const mainXCollapsed = await page
+        .locator('main#main-content')
+        .evaluate((el) => el.getBoundingClientRect().x);
+
+      await rail.hover();
+      await expect(rail).toHaveAttribute('data-expanded', 'true');
+      await expect(rail).toHaveAttribute('data-pinned', 'false');
+      await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(232);
+      const mainXDuringHover = await page
+        .locator('main#main-content')
+        .evaluate((el) => el.getBoundingClientRect().x);
+      expect(Math.round(mainXDuringHover)).toBe(Math.round(mainXCollapsed));
+
+      // Hover-expanded sidebar stays strictly below header and never overlaps Search button
+      const hoverRailBox = await rail.boundingBox();
+      const headerBox = await page.locator('header').boundingBox();
+      const searchBox = await page
+        .locator('header')
+        .getByRole('button', { name: 'Search nodes, chains, and commands (Command K)' })
+        .boundingBox();
+      expect(hoverRailBox).not.toBeNull();
+      expect(headerBox).not.toBeNull();
+      expect(searchBox).not.toBeNull();
+      expect(hoverRailBox!.y).toBeGreaterThanOrEqual(headerBox!.y + headerBox!.height - 1);
+      expect(hoverRailBox!.y).toBeGreaterThanOrEqual(searchBox!.y + searchBox!.height - 1);
+
+      await page.mouse.move(700, 400);
+      await expect(rail).toHaveAttribute('data-expanded', 'false');
+      await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(64);
+
+      await rail.getByTestId('sidebar-toggle').click();
+      await expect(rail).toHaveAttribute('data-expanded', 'true');
+      await expect(rail).toHaveAttribute('data-pinned', 'true');
+      await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(232);
       assertNoErrors();
     });
 
@@ -1259,16 +1304,21 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S07.5 edits existing gateway name and persists across reload', async ({ page, api, harness }) => {
+    test('S07.5 edits existing gateway name via row click and persists across reload', async ({
+      page,
+      api,
+      harness,
+    }) => {
       const assertNoErrors = attachPageErrorGuards(page);
       const gw = await apiSeed.createGateway(api, 'socks', { name: 'editable-gw' });
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/gateways`);
-      await page
-        .locator('tr', { hasText: gw.name })
-        .getByRole('button', { name: 'Edit', exact: true })
-        .click();
+      const row = page.locator('tr', { hasText: gw.name });
+      await expect(row.getByRole('button', { name: 'Probe', exact: true })).toBeVisible();
+      await expect(row.getByRole('button', { name: 'Delete', exact: true })).toBeVisible();
+      await expect(row.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+      await row.getByText(gw.name, { exact: true }).click();
       const updatedName = uniqueSuffix('gw-renamed');
       await page.locator('#gw-name').fill(updatedName);
       await page.getByRole('button', { name: 'Save Gateway' }).click();
@@ -1353,11 +1403,8 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(page.locator('table').getByText(gwName)).toBeVisible();
       await expect(page.locator('tr', { hasText: gwName })).toContainText(':1088');
 
-      // Edit mode: Probe without entering replacement config tests saved gateway
-      await page
-        .locator('tr', { hasText: gwName })
-        .getByRole('button', { name: 'Edit', exact: true })
-        .click();
+      // Edit mode: clicking gateway row opens edit dialog; Probe without entering replacement config tests saved gateway
+      await page.locator('tr', { hasText: gwName }).getByText(gwName, { exact: true }).click();
       const editDialog = page.getByRole('dialog');
       await editDialog.getByRole('button', { name: 'Probe', exact: true }).click();
       await expect(editDialog.getByTestId('gateway-probe-result')).toContainText('203.0.113.77');
@@ -1926,11 +1973,11 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/chains`);
-      await page
-        .locator('tr', { hasText: chain.name })
-        .getByRole('button', { name: `More actions for ${chain.name}` })
-        .click();
-      await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+      const editRow = page.locator('tr', { hasText: chain.name });
+      await expect(editRow.getByRole('button', { name: 'Probe', exact: true })).toBeVisible();
+      await expect(editRow.getByRole('button', { name: 'Delete', exact: true })).toBeVisible();
+      await expect(editRow.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+      await editRow.getByText(chain.name, { exact: true }).click();
       await expect(page).toHaveURL(new RegExp(`/chains/${chain.id}$`));
 
       await page.locator('#chain-label-input').fill('Updated Route Label');
@@ -1981,7 +2028,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S06.6 deletes chain cleanly via overflow menu and removes from inventory', async ({
+    test('S06.6 deletes chain cleanly via inline Delete action and removes from inventory', async ({
       page,
       api,
       harness,
@@ -1996,9 +2043,8 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.goto(`${harness.baseURL}/chains`);
       await page
         .locator('tr', { hasText: chain.name })
-        .getByRole('button', { name: `More actions for ${chain.name}` })
+        .getByRole('button', { name: 'Delete', exact: true })
         .click();
-      await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Delete Chain' }).click();
       await expect(page.locator('tr', { hasText: chain.name })).toHaveCount(0);
       assertNoErrors();

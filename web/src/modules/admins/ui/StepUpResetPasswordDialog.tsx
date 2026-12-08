@@ -77,10 +77,10 @@ export function StepUpResetPasswordDialog({ target, onOpenChange }: StepUpResetP
       }
     >
       <div className="mb-4 flex flex-col gap-3">
-        <div className="flex items-start gap-3 rounded-lg border border-accent-signal/35 bg-violet-tint p-3">
+        <div className="flex items-start gap-3 rounded-lg border border-accent-signal/25 bg-accent-tint p-3">
           <span
             aria-hidden="true"
-            className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full border border-accent-signal/40 bg-elevated text-accent-signal"
+            className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-md bg-elevated text-accent-signal"
           >
             <Lock size={14} />
           </span>

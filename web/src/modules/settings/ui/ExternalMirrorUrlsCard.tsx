@@ -22,13 +22,13 @@ export function ExternalMirrorUrlsCard({ onDirtyChange }: ExternalMirrorUrlsCard
   return (
     <form
       data-testid="external-mirror-urls-card"
-      className="waygate-card flex flex-col gap-4 rounded-xl border border-line-hairline bg-surface p-4 sm:p-5"
+      className="waygate-card flex flex-col gap-5 rounded-lg border border-line-hairline bg-surface p-5 sm:p-6"
       onSubmit={(event) => {
         event.preventDefault();
         state.submitGeneral();
       }}
     >
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-col gap-1 border-b border-line-divider pb-4">
         <h3 className="type-heading-section text-fg">{t('mirrors.external.heading')}</h3>
         <p className="type-body text-fg-secondary">{t('mirrors.external.description')}</p>
       </div>

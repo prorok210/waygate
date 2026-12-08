@@ -33,6 +33,7 @@ const PRIMARY_LEGEND_DOT: Record<TelemetryPrimaryColor, string> = {
   purple: 'bg-series-violet',
   ok: 'bg-ok',
   accent: 'bg-accent',
+  teal: 'bg-series-teal',
 };
 
 const SECONDARY_LEGEND_DOT: Record<TelemetrySecondaryColor, string> = {
@@ -70,6 +71,7 @@ export function TelemetryChart({
   drillTo,
   drillLabel = 'Inspect telemetry detail',
   height = 220,
+  compact = false,
   loading = false,
   error = null,
   onRetry,
@@ -122,7 +124,7 @@ export function TelemetryChart({
   const stats = useMemo(() => computeSeriesStats(primaryValues), [primaryValues]);
   const windowAvg = stats?.avg ?? 0;
 
-  const svgHeight = Math.max(160, height);
+  const svgHeight = Math.max(compact ? 130 : 160, height);
 
   const yMax = useMemo(() => {
     let maxVal = 0;
@@ -252,7 +254,8 @@ export function TelemetryChart({
     <section
       aria-label={title}
       className={cn(
-        'waygate-card flex flex-col gap-3.5 rounded-xl border border-line-hairline bg-surface p-4 sm:p-5',
+        'waygate-card flex flex-col rounded-lg border border-line-hairline bg-surface',
+        compact ? 'gap-2.5 p-3.5' : 'gap-3.5 p-4 sm:p-5',
         className,
       )}
     >
@@ -302,8 +305,8 @@ export function TelemetryChart({
                 className={cn(
                   'mono px-2',
                   resolvedHeadlineDelta.value >= 0
-                    ? 'border-ok/35 bg-ok-tint text-ok'
-                    : 'border-info/35 bg-info-tint text-info',
+                    ? 'border-transparent bg-ok-tint text-ok'
+                    : 'border-transparent bg-info-tint text-info',
                 )}
               >
                 {`${resolvedHeadlineDelta.formatted} ${resolvedLabels.vsAvg}`}
@@ -332,10 +335,10 @@ export function TelemetryChart({
             aria-pressed={effectiveShowPrimary}
             onClick={() => handleToggleSeries('primary')}
             className={cn(
-              'waygate-touch-target waygate-pill inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[0.75rem] leading-none transition-[opacity,border-color] duration-150 ease-out',
+              'waygate-touch-target waygate-pill inline-flex h-7 items-center gap-1.5 rounded-sm border px-2.5 text-[0.75rem] leading-none transition-[opacity,border-color,background-color] duration-150 ease-out',
               effectiveShowPrimary
-                ? 'border-line-rim bg-elevated text-fg'
-                : 'border-line-divider bg-input text-fg-muted opacity-55',
+                ? 'border-line-hairline bg-elevated text-fg hover:border-line-rim'
+                : 'border-transparent bg-input text-fg-muted opacity-60 hover:opacity-85',
             )}
           >
             <span
@@ -351,10 +354,10 @@ export function TelemetryChart({
               aria-pressed={effectiveShowSecondary}
               onClick={() => handleToggleSeries('secondary')}
               className={cn(
-                'waygate-touch-target waygate-pill inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[0.75rem] leading-none transition-[opacity,border-color] duration-150 ease-out',
+                'waygate-touch-target waygate-pill inline-flex h-7 items-center gap-1.5 rounded-sm border px-2.5 text-[0.75rem] leading-none transition-[opacity,border-color,background-color] duration-150 ease-out',
                 effectiveShowSecondary
-                  ? 'border-line-rim bg-elevated text-fg'
-                  : 'border-line-divider bg-input text-fg-muted opacity-55',
+                  ? 'border-line-hairline bg-elevated text-fg hover:border-line-rim'
+                  : 'border-transparent bg-input text-fg-muted opacity-60 hover:opacity-85',
               )}
             >
               <span
@@ -377,7 +380,12 @@ export function TelemetryChart({
           action={onRetry ? { label: resolvedLabels.retry, onClick: onRetry } : undefined}
         />
       ) : sourcePoints.length === 0 ? (
-        <div className="flex min-h-[180px] flex-col items-center justify-center gap-1 rounded-md border border-line-divider bg-input p-6 text-center">
+        <div
+          className={cn(
+            'flex flex-col items-center justify-center gap-1 rounded-md border border-line-divider bg-input text-center',
+            compact ? 'min-h-[130px] p-4' : 'min-h-[180px] p-6',
+          )}
+        >
           <p className="type-table text-fg">{emptyTitle}</p>
           <p className="type-meta text-fg-muted">{emptyDescription}</p>
         </div>

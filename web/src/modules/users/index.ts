@@ -20,3 +20,5 @@ export { UserIpActivityCell } from './ui/UserIpActivityCell';
 export type { UserIpActivityCellProps } from './ui/UserIpActivityCell';
 export { UserOverviewCard } from './ui/UserOverviewCard';
 export type { UserOverviewCardProps } from './ui/UserOverviewCard';
+export { UserRowActions } from './ui/UserRowActions';
+export type { UserRowActionsProps } from './ui/UserRowActions';
