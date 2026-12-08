@@ -464,9 +464,10 @@ func (s *ipServiceAdapter) maybeUpdateRotatedMirrorDNS(
 			errs = append(errs, mir.Domain+": bound DNS provider does not support DNS updates")
 			continue
 		}
-		proxied := mir.DNSProxied
+		proxied := mir.DNSProxied && dnsProv.Kind() == "cloudflare"
 		if _, uerr := ipmgmt.UpdateNodeDNSRecords(ctx, dnsProv, ipmgmt.NodeDNSUpdateRequest{
 			PublicDomain: mir.Domain,
+			ZoneID:       strings.TrimSpace(mir.DNSZoneID),
 			IPv4:         nextV4,
 			IPv6:         nextV6,
 			Proxied:      &proxied,

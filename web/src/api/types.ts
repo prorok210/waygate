@@ -217,11 +217,17 @@ export type AdminListResponse = Schemas['AdminListResponse'];
 export type CreateAdminRequest = Schemas['CreateAdminRequest'];
 export type ResetAdminPasswordRequest = Schemas['ResetAdminPasswordRequest'];
 
-// Settings (10)
+// Settings (16)
 export type CoreSettingsDTO = Schemas['CoreSettingsDTO'];
 export type UpdateCoreSettingsRequest = Schemas['UpdateCoreSettingsRequest'];
 export type GeneralSettingsDTO = Schemas['GeneralSettingsDTO'];
 export type UpdateGeneralSettingsRequest = Schemas['UpdateGeneralSettingsRequest'];
+export type MirrorSubdomainStrategy = Schemas['MirrorSubdomainStrategy'];
+export type MirrorDefaultTLSMode = Schemas['MirrorDefaultTLSMode'];
+export type BoundMirrorZoneInput = Schemas['BoundMirrorZoneInput'];
+export type BoundMirrorZoneDTO = Schemas['BoundMirrorZoneDTO'];
+export type MirrorSettingsDTO = Schemas['MirrorSettingsDTO'];
+export type UpdateMirrorSettingsRequest = Schemas['UpdateMirrorSettingsRequest'];
 export type TelegramSettingsDTO = Schemas['TelegramSettingsDTO'];
 export type UpdateTelegramSettingsRequest = Schemas['UpdateTelegramSettingsRequest'];
 export type SubPageAppId = Schemas['SubPageAppId'];

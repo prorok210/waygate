@@ -559,7 +559,7 @@ describe('SettingsPage (S17)', () => {
     });
   });
 
-  it('links from General & Routing manual mirrors hint to /subscriptions?tab=mirrors', async () => {
+  it('links from General & Routing to /subscriptions?tab=mirrors and exposes Mirror defaults tab in Settings', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.endsWith('/api/v1/settings/general')) {
@@ -572,6 +572,31 @@ describe('SettingsPage (S17)', () => {
           sub_prefix: '/sub',
         });
       }
+      if (url.endsWith('/api/v1/settings/mirrors')) {
+        return jsonResponse({
+          zones: [
+            {
+              dns_provider_id: 2,
+              zone_id: 'zone-example-001',
+              zone_name: 'example.com',
+              is_default: true,
+              provider_name: 'cf-dns',
+              provider_kind: 'cloudflare',
+              can_manage_txt: true,
+            },
+          ],
+          subdomain_strategy: 'word_pair',
+          subdomain_prefix: '',
+          default_tls_mode: 'auto',
+          default_acme_provider: 'letsencrypt',
+          default_acme_email: 'ops@example.com',
+          default_auto_dns: true,
+          default_dns_proxied: false,
+        });
+      }
+      if (url.includes('/api/v1/providers')) {
+        return jsonResponse({ items: [] });
+      }
       return jsonResponse({});
     });
 
@@ -579,6 +604,11 @@ describe('SettingsPage (S17)', () => {
 
     const manageLink = await screen.findByRole('link', { name: /Manage mirrors/i });
     expect(manageLink).toHaveAttribute('href', '/subscriptions?tab=mirrors');
-    expect(screen.queryByRole('tab', { name: /Mirrors/i })).not.toBeInTheDocument();
+
+    const mirrorsTab = screen.getByRole('tab', { name: 'Mirrors' });
+    expect(mirrorsTab).toBeInTheDocument();
+    await userEvent.setup().click(mirrorsTab);
+    expect(await screen.findByTestId('settings-mirror-defaults-tab')).toBeInTheDocument();
+    expect(await screen.findByTestId('bound-zone-row-example.com')).toBeInTheDocument();
   });
 });

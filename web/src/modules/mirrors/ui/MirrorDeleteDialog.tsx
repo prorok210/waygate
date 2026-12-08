@@ -24,8 +24,8 @@ export function MirrorDeleteDialog({ mirror, onOpenChange, loading, onConfirm }:
 
 function MirrorDeleteDialogInner({ mirror, onOpenChange, loading, onConfirm }: MirrorDeleteDialogProps) {
   const { t } = useI18n();
-  const [cleanupDns, setCleanupDns] = useState(false);
   const canCleanupDns = Boolean(mirror?.auto_dns && mirror?.dns_provider_id);
+  const [cleanupDns, setCleanupDns] = useState(canCleanupDns);
 
   return (
     <ConfirmDialog

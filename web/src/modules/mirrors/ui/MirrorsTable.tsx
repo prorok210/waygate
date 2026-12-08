@@ -1,5 +1,4 @@
 import { Link } from '@tanstack/react-router';
-import type { MirrorDTO } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
 import {
   Button,
@@ -7,24 +6,22 @@ import {
   Copy,
   DataTable,
   type DataTableColumn,
-  DropdownMenu,
-  type DropdownMenuItemConfig,
   EmptyState,
-  MoreVertical,
-  NavSettings,
+  Mirror,
   PauseIcon,
   PlayIcon,
   Probe,
-  Refresh,
   StatusBadge,
   TextInput,
+  Trash,
 } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
-import { getMirrorCertExpiryStatus, isACMETLSMode } from '../model/mirrorValidation';
+import type { MirrorRecordDTO } from '../api/mirrors.queries';
+import { getMirrorCertExpiryStatus } from '../model/mirrorValidation';
 import { MirrorStatusBadge } from './MirrorStatusBadge';
 
 export interface MirrorsTableProps {
-  mirrors: readonly MirrorDTO[];
+  mirrors: readonly MirrorRecordDTO[];
   loading: boolean;
   error: string | null;
   onRetry: () => void;
@@ -32,12 +29,11 @@ export interface MirrorsTableProps {
   onSearchChange: (next: string) => void;
   busyMirrorId: number | null;
   copiedId: number | null;
-  onCopyUrl: (mirror: MirrorDTO) => void;
-  onCheck: (mirror: MirrorDTO) => void;
-  onRenew?: (mirror: MirrorDTO) => void;
-  onToggleEnabled: (mirror: MirrorDTO, enabled: boolean) => void;
-  onEdit: (mirror: MirrorDTO) => void;
-  onDelete: (mirror: MirrorDTO) => void;
+  onCopyUrl: (mirror: MirrorRecordDTO) => void;
+  onCheck: (mirror: MirrorRecordDTO) => void;
+  onToggleEnabled: (mirror: MirrorRecordDTO, enabled: boolean) => void;
+  onEdit: (mirror: MirrorRecordDTO) => void;
+  onDelete: (mirror: MirrorRecordDTO) => void;
   onAddMirror?: () => void;
 }
 
@@ -52,7 +48,6 @@ export function MirrorsTable({
   copiedId,
   onCopyUrl,
   onCheck,
-  onRenew,
   onToggleEnabled,
   onEdit,
   onDelete,
@@ -61,38 +56,7 @@ export function MirrorsTable({
   const { t } = useI18n();
   const tableLabels = useDataTableLabels();
 
-  const buildMenuItems = (mirror: MirrorDTO): DropdownMenuItemConfig[] => [
-    ...(onRenew && isACMETLSMode(mirror.tls_mode)
-      ? [
-          {
-            id: 'renew',
-            label: t('mirrors.actions.renewTls'),
-            icon: <Refresh size={13} />,
-            onSelect: () => onRenew(mirror),
-          },
-        ]
-      : []),
-    {
-      id: 'toggle',
-      label: mirror.enabled ? t('mirrors.actions.disable') : t('mirrors.actions.enable'),
-      icon: mirror.enabled ? <PauseIcon size={13} /> : <PlayIcon size={13} />,
-      onSelect: () => onToggleEnabled(mirror, !mirror.enabled),
-    },
-    {
-      id: 'edit',
-      label: t('mirrors.actions.edit'),
-      onSelect: () => onEdit(mirror),
-    },
-    {
-      id: 'delete',
-      label: t('mirrors.actions.delete'),
-      tone: 'danger',
-      separatorBefore: true,
-      onSelect: () => onDelete(mirror),
-    },
-  ];
-
-  const columns: DataTableColumn<MirrorDTO>[] = [
+  const columns: DataTableColumn<MirrorRecordDTO>[] = [
     {
       key: 'url',
       header: t('mirrors.columns.url'),
@@ -101,7 +65,11 @@ export function MirrorsTable({
         const isCopied = copiedId === mirror.id;
         return (
           <div className="flex min-w-0 items-center gap-2">
-            <span translate="no" title={mirror.url} className="type-mono-sm max-w-[230px] truncate text-fg">
+            <span
+              translate="no"
+              title={mirror.url}
+              className="type-mono-sm max-w-[230px] truncate text-fg transition-colors group-hover:text-accent-signal"
+            >
               {mirror.url}
             </span>
             <Button
@@ -111,7 +79,10 @@ export function MirrorsTable({
               className="shrink-0"
               aria-label={isCopied ? t('mirrors.actions.copied') : t('mirrors.actions.copyUrl')}
               title={isCopied ? t('mirrors.actions.copied') : t('mirrors.actions.copyUrl')}
-              onClick={() => onCopyUrl(mirror)}
+              onClick={(e) => {
+                e.stopPropagation();
+                onCopyUrl(mirror);
+              }}
             >
               {isCopied ? <Check size={13} /> : <Copy size={13} />}
             </Button>
@@ -127,6 +98,7 @@ export function MirrorsTable({
           to="/nodes/$id"
           params={{ id: String(mirror.node_id) }}
           translate="no"
+          onClick={(e) => e.stopPropagation()}
           className="type-table text-fg hover:text-accent-signal hover:underline"
         >
           {mirror.node_name || `#${mirror.node_id}`}
@@ -184,12 +156,6 @@ export function MirrorsTable({
               >
                 {t('mirrors.cert.acmeErrorPrefix', { error: mirror.acme_last_error })}
               </span>
-            ) : mirror.acme_last_renew_at ? (
-              <span className="type-mono-sm text-fg-muted">
-                {t('mirrors.cert.lastRenewedAt', {
-                  date: formatUtcTimestamp(mirror.acme_last_renew_at),
-                })}
-              </span>
             ) : null}
           </div>
         );
@@ -240,20 +206,7 @@ export function MirrorsTable({
       renderCell: (mirror) => {
         const isBusy = busyMirrorId === mirror.id;
         return (
-          <div className="flex w-full items-center justify-end gap-1.5">
-            {onRenew && isACMETLSMode(mirror.tls_mode) ? (
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                leftIcon={<Refresh size={12} />}
-                disabled={!mirror.enabled || isBusy}
-                onClick={() => onRenew(mirror)}
-                data-testid={`mirror-renew-${mirror.id}`}
-              >
-                {t('mirrors.actions.renewTls')}
-              </Button>
-            ) : null}
+          <div className="flex w-full items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
             <Button
               type="button"
               variant="secondary"
@@ -261,23 +214,36 @@ export function MirrorsTable({
               leftIcon={<Probe size={12} />}
               disabled={!mirror.enabled || isBusy}
               onClick={() => onCheck(mirror)}
+              aria-label={`${t('mirrors.actions.checkNow')} ${mirror.domain}`}
+              data-testid={`mirror-check-${mirror.id}`}
             >
               {t('mirrors.actions.checkNow')}
             </Button>
-            <DropdownMenu
-              trigger={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  aria-label={t('mirrors.actions.moreActions', { domain: mirror.domain })}
-                  disabled={isBusy}
-                >
-                  <MoreVertical size={14} />
-                </Button>
-              }
-              items={buildMenuItems(mirror)}
-            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              leftIcon={mirror.enabled ? <PauseIcon size={12} /> : <PlayIcon size={12} />}
+              disabled={isBusy}
+              onClick={() => onToggleEnabled(mirror, !mirror.enabled)}
+              aria-label={`${mirror.enabled ? t('mirrors.actions.disable') : t('mirrors.actions.enable')} ${mirror.domain}`}
+              data-testid={`mirror-toggle-${mirror.id}`}
+            >
+              {mirror.enabled ? t('mirrors.actions.disable') : t('mirrors.actions.enable')}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={isBusy}
+              onClick={() => onDelete(mirror)}
+              aria-label={`${t('mirrors.actions.delete')} ${mirror.domain}`}
+              title={t('mirrors.actions.delete')}
+              className="text-fg-secondary hover:text-crit"
+              data-testid={`mirror-delete-${mirror.id}`}
+            >
+              <Trash size={14} />
+            </Button>
           </div>
         );
       },
@@ -287,7 +253,7 @@ export function MirrorsTable({
   if (!loading && !error && mirrors.length === 0 && !search.trim()) {
     return (
       <EmptyState
-        icon={<NavSettings size={20} />}
+        icon={<Mirror size={20} />}
         title={t('mirrors.emptyTitle')}
         description={t('mirrors.emptyDescription')}
         primaryAction={onAddMirror ? { label: t('mirrors.addMirror'), onClick: onAddMirror } : undefined}
@@ -301,6 +267,7 @@ export function MirrorsTable({
       columns={columns}
       rows={[...mirrors]}
       getRowKey={(m) => m.id}
+      onRowClick={(mirror) => onEdit(mirror)}
       labels={tableLabels}
       loading={loading}
       error={error}
@@ -309,7 +276,11 @@ export function MirrorsTable({
         const isBusy = busyMirrorId === mirror.id;
         const isCopied = copiedId === mirror.id;
         return (
-          <div className="flex min-w-0 flex-col gap-2.5" data-testid={`mobile-mirror-card-${mirror.id}`}>
+          <div
+            className="flex min-w-0 cursor-pointer flex-col gap-2.5"
+            data-testid={`mobile-mirror-card-${mirror.id}`}
+            onClick={() => onEdit(mirror)}
+          >
             <div className="flex min-w-0 items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-1.5">
                 <span translate="no" className="type-mono-sm truncate text-fg">
@@ -321,7 +292,10 @@ export function MirrorsTable({
                   size="sm"
                   className="shrink-0"
                   aria-label={isCopied ? t('mirrors.actions.copied') : t('mirrors.actions.copyUrl')}
-                  onClick={() => onCopyUrl(mirror)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onCopyUrl(mirror);
+                  }}
                 >
                   {isCopied ? <Check size={13} /> : <Copy size={13} />}
                 </Button>
@@ -333,6 +307,7 @@ export function MirrorsTable({
                 to="/nodes/$id"
                 params={{ id: String(mirror.node_id) }}
                 translate="no"
+                onClick={(e) => e.stopPropagation()}
                 className="type-label text-fg hover:text-accent-signal hover:underline"
               >
                 {mirror.node_name || `#${mirror.node_id}`}
@@ -349,19 +324,7 @@ export function MirrorsTable({
                 {mirror.last_error || mirror.acme_last_error}
               </span>
             ) : null}
-            <div className="flex flex-wrap items-center gap-2">
-              {onRenew && isACMETLSMode(mirror.tls_mode) ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  leftIcon={<Refresh size={12} />}
-                  disabled={!mirror.enabled || isBusy}
-                  onClick={() => onRenew(mirror)}
-                >
-                  {t('mirrors.actions.renewTls')}
-                </Button>
-              ) : null}
+            <div className="flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
               <Button
                 type="button"
                 variant="secondary"
@@ -372,18 +335,24 @@ export function MirrorsTable({
               >
                 {t('mirrors.actions.checkNow')}
               </Button>
-              <Button type="button" variant="ghost" size="sm" onClick={() => onEdit(mirror)}>
-                {t('mirrors.actions.edit')}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                leftIcon={mirror.enabled ? <PauseIcon size={12} /> : <PlayIcon size={12} />}
+                disabled={isBusy}
+                onClick={() => onToggleEnabled(mirror, !mirror.enabled)}
+              >
+                {mirror.enabled ? t('mirrors.actions.disable') : t('mirrors.actions.enable')}
               </Button>
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
-                onClick={() => onToggleEnabled(mirror, !mirror.enabled)}
+                disabled={isBusy}
+                className="text-fg-secondary hover:text-crit"
+                onClick={() => onDelete(mirror)}
               >
-                {mirror.enabled ? t('mirrors.actions.disable') : t('mirrors.actions.enable')}
-              </Button>
-              <Button type="button" variant="ghost" size="sm" onClick={() => onDelete(mirror)}>
                 {t('mirrors.actions.delete')}
               </Button>
             </div>

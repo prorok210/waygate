@@ -1,19 +1,24 @@
 import { mutationOptions } from '@tanstack/react-query';
-import type { CreateMirrorRequest, MirrorPreflightRequest, UpdateMirrorRequest } from '@/api/types';
-import { mirrorsApi } from './mirrors.queries';
+import type { UpdateMirrorSettingsRequest } from '../model/mirrorSettings';
+import {
+  type CreateMirrorPayload,
+  type MirrorPreflightPayload,
+  type UpdateMirrorPayload,
+  mirrorsApi,
+} from './mirrors.queries';
 
 export const mirrorsMutations = {
   preflight: () =>
     mutationOptions({
-      mutationFn: (body: MirrorPreflightRequest) => mirrorsApi.preflight(body),
+      mutationFn: (body: MirrorPreflightPayload) => mirrorsApi.preflight(body),
     }),
   create: () =>
     mutationOptions({
-      mutationFn: (body: CreateMirrorRequest) => mirrorsApi.create(body),
+      mutationFn: (body: CreateMirrorPayload) => mirrorsApi.create(body),
     }),
   patch: () =>
     mutationOptions({
-      mutationFn: ({ id, patch }: { id: number; patch: UpdateMirrorRequest }) => mirrorsApi.patch(id, patch),
+      mutationFn: ({ id, patch }: { id: number; patch: UpdateMirrorPayload }) => mirrorsApi.patch(id, patch),
     }),
   remove: () =>
     mutationOptions({
@@ -27,5 +32,9 @@ export const mirrorsMutations = {
   renew: () =>
     mutationOptions({
       mutationFn: (id: number) => mirrorsApi.renew(id),
+    }),
+  updateSettings: () =>
+    mutationOptions({
+      mutationFn: (body: UpdateMirrorSettingsRequest) => mirrorsApi.updateSettings(body),
     }),
 };

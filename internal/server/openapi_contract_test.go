@@ -1448,6 +1448,19 @@ func testOpenAPIAdminsAndSettings(t *testing.T, h *contractHarness) {
 		"sub_prefix":           "/connect",
 	}, sess, http.StatusOK)
 
+	// GET/PUT /api/v1/settings/mirrors
+	h.do(env, http.MethodGet, "/api/v1/settings/mirrors", nil, sess, http.StatusOK)
+	h.do(env, http.MethodPut, "/api/v1/settings/mirrors", map[string]any{
+		"zones":                 []any{},
+		"subdomain_strategy":    "word_pair",
+		"subdomain_prefix":      "",
+		"default_tls_mode":      "auto",
+		"default_acme_provider": "letsencrypt",
+		"default_acme_email":    "ops@example.com",
+		"default_auto_dns":      true,
+		"default_dns_proxied":   false,
+	}, sess, http.StatusOK)
+
 	// GET/PUT /api/v1/settings/telegram
 	h.do(env, http.MethodGet, "/api/v1/settings/telegram", nil, sess, http.StatusOK)
 	tgTok, err := crypto.RandomToken(16)

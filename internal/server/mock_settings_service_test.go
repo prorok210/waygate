@@ -167,6 +167,66 @@ func (_c *MockSettingsService_GetGeneralSettings_Call) RunAndReturn(run func(ctx
 	return _c
 }
 
+// GetMirrorSettings provides a mock function for the type MockSettingsService
+func (_mock *MockSettingsService) GetMirrorSettings(ctx context.Context) (MirrorSettingsDTO, error) {
+	ret := _mock.Called(ctx)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetMirrorSettings")
+	}
+
+	var r0 MirrorSettingsDTO
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context) (MirrorSettingsDTO, error)); ok {
+		return returnFunc(ctx)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context) MirrorSettingsDTO); ok {
+		r0 = returnFunc(ctx)
+	} else {
+		r0 = ret.Get(0).(MirrorSettingsDTO)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context) error); ok {
+		r1 = returnFunc(ctx)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockSettingsService_GetMirrorSettings_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetMirrorSettings'
+type MockSettingsService_GetMirrorSettings_Call struct {
+	*mock.Call
+}
+
+// GetMirrorSettings is a helper method to define mock.On call
+//   - ctx context.Context
+func (_e *MockSettingsService_Expecter) GetMirrorSettings(ctx any) *MockSettingsService_GetMirrorSettings_Call {
+	return &MockSettingsService_GetMirrorSettings_Call{Call: _e.mock.On("GetMirrorSettings", ctx)}
+}
+
+func (_c *MockSettingsService_GetMirrorSettings_Call) Run(run func(ctx context.Context)) *MockSettingsService_GetMirrorSettings_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockSettingsService_GetMirrorSettings_Call) Return(mirrorSettingsDTO MirrorSettingsDTO, err error) *MockSettingsService_GetMirrorSettings_Call {
+	_c.Call.Return(mirrorSettingsDTO, err)
+	return _c
+}
+
+func (_c *MockSettingsService_GetMirrorSettings_Call) RunAndReturn(run func(ctx context.Context) (MirrorSettingsDTO, error)) *MockSettingsService_GetMirrorSettings_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetSubscriptionPageSettings provides a mock function for the type MockSettingsService
 func (_mock *MockSettingsService) GetSubscriptionPageSettings(ctx context.Context) (SubscriptionPageSettingsDTO, error) {
 	ret := _mock.Called(ctx)
@@ -541,6 +601,72 @@ func (_c *MockSettingsService_UpdateGeneralSettings_Call) Return(generalSettings
 }
 
 func (_c *MockSettingsService_UpdateGeneralSettings_Call) RunAndReturn(run func(ctx context.Context, req UpdateGeneralSettingsRequest) (GeneralSettingsDTO, error)) *MockSettingsService_UpdateGeneralSettings_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// UpdateMirrorSettings provides a mock function for the type MockSettingsService
+func (_mock *MockSettingsService) UpdateMirrorSettings(ctx context.Context, req UpdateMirrorSettingsRequest) (MirrorSettingsDTO, error) {
+	ret := _mock.Called(ctx, req)
+
+	if len(ret) == 0 {
+		panic("no return value specified for UpdateMirrorSettings")
+	}
+
+	var r0 MirrorSettingsDTO
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, UpdateMirrorSettingsRequest) (MirrorSettingsDTO, error)); ok {
+		return returnFunc(ctx, req)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, UpdateMirrorSettingsRequest) MirrorSettingsDTO); ok {
+		r0 = returnFunc(ctx, req)
+	} else {
+		r0 = ret.Get(0).(MirrorSettingsDTO)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, UpdateMirrorSettingsRequest) error); ok {
+		r1 = returnFunc(ctx, req)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockSettingsService_UpdateMirrorSettings_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'UpdateMirrorSettings'
+type MockSettingsService_UpdateMirrorSettings_Call struct {
+	*mock.Call
+}
+
+// UpdateMirrorSettings is a helper method to define mock.On call
+//   - ctx context.Context
+//   - req UpdateMirrorSettingsRequest
+func (_e *MockSettingsService_Expecter) UpdateMirrorSettings(ctx any, req any) *MockSettingsService_UpdateMirrorSettings_Call {
+	return &MockSettingsService_UpdateMirrorSettings_Call{Call: _e.mock.On("UpdateMirrorSettings", ctx, req)}
+}
+
+func (_c *MockSettingsService_UpdateMirrorSettings_Call) Run(run func(ctx context.Context, req UpdateMirrorSettingsRequest)) *MockSettingsService_UpdateMirrorSettings_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 UpdateMirrorSettingsRequest
+		if args[1] != nil {
+			arg1 = args[1].(UpdateMirrorSettingsRequest)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockSettingsService_UpdateMirrorSettings_Call) Return(mirrorSettingsDTO MirrorSettingsDTO, err error) *MockSettingsService_UpdateMirrorSettings_Call {
+	_c.Call.Return(mirrorSettingsDTO, err)
+	return _c
+}
+
+func (_c *MockSettingsService_UpdateMirrorSettings_Call) RunAndReturn(run func(ctx context.Context, req UpdateMirrorSettingsRequest) (MirrorSettingsDTO, error)) *MockSettingsService_UpdateMirrorSettings_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -1,21 +1,34 @@
 import { useState } from 'react';
 import type { MirrorListenMode, MirrorPreflightHint, MirrorPreflightResult } from '@/api/types';
-import { Button, InlineAlertBanner, StatusBadge, useToast } from '@/common/ui';
+import { Button, InlineAlertBanner, Refresh, StatusBadge, useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { SYSTEMD_CAP_NET_BIND_DROPIN_SNIPPET } from '../model/mirrorValidation';
 
 export interface MirrorFormPreflightPanelProps {
   result: MirrorPreflightResult;
   listenMode: MirrorListenMode;
+  autoDns?: boolean;
+  zoneName?: string;
+  pending?: boolean;
+  onRecheck?: () => void;
 }
 
-export function MirrorFormPreflightPanel({ result, listenMode }: MirrorFormPreflightPanelProps) {
+export function MirrorFormPreflightPanel({
+  result,
+  listenMode,
+  autoDns = false,
+  zoneName,
+  pending = false,
+  onRecheck,
+}: MirrorFormPreflightPanelProps) {
   const { t } = useI18n();
   const { toast } = useToast();
   const [copiedSnippet, setCopiedSnippet] = useState(false);
 
   const hints = result.hints ?? [];
   const hasCapHint = hints.some((h) => h.code === 'missing_cap_net_bind_service');
+  const isCleanPass =
+    result.ok && result.errors.length === 0 && result.warnings.length === 0 && hints.length === 0;
 
   const copySnippet = async (snippet: string) => {
     try {
@@ -31,6 +44,10 @@ export function MirrorFormPreflightPanel({ result, listenMode }: MirrorFormPrefl
       toast({ severity: 'error', title: t('mirrors.toasts.copyFailed') });
     }
   };
+
+  if (isCleanPass) {
+    return null;
+  }
 
   return (
     <div
@@ -69,6 +86,19 @@ export function MirrorFormPreflightPanel({ result, listenMode }: MirrorFormPrefl
             }
             size="sm"
           />
+          {onRecheck ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              loading={pending}
+              aria-label={t('mirrors.form.preflightButton')}
+              onClick={onRecheck}
+              data-testid="mirror-preflight-recheck"
+            >
+              <Refresh size={13} />
+            </Button>
+          ) : null}
         </div>
       </div>
 
@@ -80,11 +110,19 @@ export function MirrorFormPreflightPanel({ result, listenMode }: MirrorFormPrefl
             : t('mirrors.form.preflightPrivNo')}
       </span>
 
-      <span className="type-mono-sm text-fg-muted">
-        {result.resolved_ips.length > 0
-          ? t('mirrors.form.preflightResolved', { ips: result.resolved_ips.join(', ') })
-          : t('mirrors.form.preflightNoDns')}
-      </span>
+      {autoDns ? (
+        <span className="type-meta text-fg-secondary">
+          {zoneName
+            ? t('mirrors.form.preflightAutoDnsZone', { zone: zoneName })
+            : t('mirrors.form.preflightAutoDns')}
+        </span>
+      ) : (
+        <span className="type-mono-sm text-fg-muted">
+          {result.resolved_ips.length > 0
+            ? t('mirrors.form.preflightResolved', { ips: result.resolved_ips.join(', ') })
+            : t('mirrors.form.preflightNoDns')}
+        </span>
+      )}
 
       {result.errors.map((errMsg, idx) => (
         <span key={`err-${idx}`} className="type-meta text-crit">

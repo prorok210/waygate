@@ -44,15 +44,18 @@ func (s *Server) routeMirrorPreflight(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := s.mirrors.PreflightMirror(r.Context(), clustersync.MirrorPreflightInput{
-		NodeID:        req.NodeID,
-		Domain:        req.Domain,
-		ListenMode:    req.ListenMode,
-		ListenPort:    req.ListenPort,
-		TLSMode:       req.TLSMode,
-		CertPEM:       req.CertPEM,
-		KeyPEM:        req.KeyPEM,
-		DNSProviderID: req.DNSProviderID,
-		AutoDNS:       req.AutoDNS,
+		NodeID:          req.NodeID,
+		Domain:          req.Domain,
+		ListenMode:      req.ListenMode,
+		ListenPort:      req.ListenPort,
+		TLSMode:         req.TLSMode,
+		ExcludeMirrorID: req.ExcludeMirrorID,
+		CertPEM:         req.CertPEM,
+		KeyPEM:          req.KeyPEM,
+		DNSProviderID:   req.DNSProviderID,
+		DNSZoneID:       req.DNSZoneID,
+		DNSZoneName:     req.DNSZoneName,
+		AutoDNS:         req.AutoDNS,
 	})
 	if err != nil {
 		s.writeMirrorError(w, err)
@@ -221,6 +224,8 @@ func (s *Server) handleCreateMirror(w http.ResponseWriter, r *http.Request, ac *
 		ACMEProvider:  req.ACMEProvider,
 		ACMEEmail:     req.ACMEEmail,
 		DNSProviderID: req.DNSProviderID,
+		DNSZoneID:     req.DNSZoneID,
+		DNSZoneName:   req.DNSZoneName,
 		AutoDNS:       req.AutoDNS,
 		DNSProxied:    req.DNSProxied,
 		Enabled:       req.Enabled,
@@ -269,6 +274,8 @@ func (s *Server) handlePatchMirror(w http.ResponseWriter, r *http.Request, ac *a
 		ACMEProvider:     req.ACMEProvider,
 		ACMEEmail:        req.ACMEEmail,
 		DNSProviderID:    req.DNSProviderID,
+		DNSZoneID:        req.DNSZoneID,
+		DNSZoneName:      req.DNSZoneName,
 		ClearDNSProvider: req.ClearDNSProvider,
 		AutoDNS:          req.AutoDNS,
 		DNSProxied:       req.DNSProxied,

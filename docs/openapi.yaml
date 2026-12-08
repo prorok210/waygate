@@ -3465,6 +3465,59 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/v1/settings/mirrors:
+    get:
+      tags: [Settings]
+      operationId: getMirrorSettings
+      summary: Get bound mirror DNS zones and deployment defaults
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Bound DNS zones (hydrated with live provider metadata) and mirror defaults.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MirrorSettingsDTO"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    put:
+      tags: [Settings]
+      operationId: updateMirrorSettings
+      summary: Update bound mirror DNS zones and deployment defaults
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateMirrorSettingsRequest"
+      responses:
+        "200":
+          description: Updated and hydrated mirror settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MirrorSettingsDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
   /api/v1/settings/telegram:
     get:
       tags: [Settings]
@@ -7945,7 +7998,7 @@ components:
         sub_mirror_urls:
           type: array
           description: Optional list of mirror HTTPS base URLs served via reverse proxies alongside `sub_base_url`.
-          maxItems: 16
+          maxItems: 64
           items:
             type: string
             maxLength: 2048
@@ -7980,8 +8033,8 @@ components:
           example: https://sub.example.com
         sub_mirror_urls:
           type: array
-          description: Optional list of mirror HTTPS origin base URLs (max 16, unique, must not duplicate `sub_base_url`).
-          maxItems: 16
+          description: Optional list of mirror HTTPS origin base URLs (max 64, unique, must not duplicate `sub_base_url`).
+          maxItems: 64
           items:
             type: string
             maxLength: 2048
@@ -9006,6 +9059,14 @@ components:
           type: integer
           format: int64
           example: 1
+        dns_zone_id:
+          type: string
+          maxLength: 128
+          example: zone-example-001
+        dns_zone_name:
+          type: string
+          maxLength: 240
+          example: example.com
         auto_dns:
           type: boolean
           example: true
@@ -9069,6 +9130,10 @@ components:
           maximum: 65535
         tls_mode:
           $ref: "#/components/schemas/MirrorTLSMode"
+        exclude_mirror_id:
+          type: integer
+          format: int64
+          minimum: 1
         cert_pem:
           type: string
         key_pem:
@@ -9077,6 +9142,12 @@ components:
           type: integer
           format: int64
           minimum: 1
+        dns_zone_id:
+          type: string
+          maxLength: 128
+        dns_zone_name:
+          type: string
+          maxLength: 240
         auto_dns:
           type: boolean
 
@@ -9173,6 +9244,12 @@ components:
           type: integer
           format: int64
           minimum: 1
+        dns_zone_id:
+          type: string
+          maxLength: 128
+        dns_zone_name:
+          type: string
+          maxLength: 240
         auto_dns:
           type: boolean
         dns_proxied:
@@ -9210,6 +9287,12 @@ components:
           type: integer
           format: int64
           minimum: 1
+        dns_zone_id:
+          type: string
+          maxLength: 128
+        dns_zone_name:
+          type: string
+          maxLength: 240
         clear_dns_provider:
           type: boolean
         auto_dns:
@@ -9217,4 +9300,136 @@ components:
         dns_proxied:
           type: boolean
         enabled:
+          type: boolean
+
+    MirrorSubdomainStrategy:
+      type: string
+      enum: [word_pair, word_number, prefix_word]
+
+    MirrorDefaultTLSMode:
+      type: string
+      enum: [auto, acme_dns01, acme_alpn01, custom_pem]
+
+    BoundMirrorZoneInput:
+      type: object
+      additionalProperties: false
+      required:
+        - dns_provider_id
+        - zone_id
+        - zone_name
+        - is_default
+      properties:
+        dns_provider_id:
+          type: integer
+          format: int64
+          minimum: 1
+        zone_id:
+          type: string
+          maxLength: 128
+          example: zone-example-001
+        zone_name:
+          type: string
+          maxLength: 240
+          example: example.com
+        is_default:
+          type: boolean
+
+    BoundMirrorZoneDTO:
+      type: object
+      required:
+        - dns_provider_id
+        - zone_id
+        - zone_name
+        - is_default
+      properties:
+        dns_provider_id:
+          type: integer
+          format: int64
+          minimum: 1
+        zone_id:
+          type: string
+          example: zone-example-001
+        zone_name:
+          type: string
+          example: example.com
+        is_default:
+          type: boolean
+        provider_name:
+          type: string
+          example: cf-dns
+        provider_kind:
+          type: string
+          example: cloudflare
+        can_manage_txt:
+          type: boolean
+        provider_missing:
+          type: boolean
+
+    MirrorSettingsDTO:
+      type: object
+      required:
+        - zones
+        - subdomain_strategy
+        - subdomain_prefix
+        - default_tls_mode
+        - default_acme_provider
+        - default_acme_email
+        - default_auto_dns
+        - default_dns_proxied
+      properties:
+        zones:
+          type: array
+          maxItems: 64
+          items:
+            $ref: "#/components/schemas/BoundMirrorZoneDTO"
+        subdomain_strategy:
+          $ref: "#/components/schemas/MirrorSubdomainStrategy"
+        subdomain_prefix:
+          type: string
+          maxLength: 32
+        default_tls_mode:
+          $ref: "#/components/schemas/MirrorDefaultTLSMode"
+        default_acme_provider:
+          $ref: "#/components/schemas/MirrorACMEProvider"
+        default_acme_email:
+          type: string
+          maxLength: 254
+        default_auto_dns:
+          type: boolean
+        default_dns_proxied:
+          type: boolean
+
+    UpdateMirrorSettingsRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - zones
+        - subdomain_strategy
+        - subdomain_prefix
+        - default_tls_mode
+        - default_acme_provider
+        - default_acme_email
+        - default_auto_dns
+        - default_dns_proxied
+      properties:
+        zones:
+          type: array
+          maxItems: 64
+          items:
+            $ref: "#/components/schemas/BoundMirrorZoneInput"
+        subdomain_strategy:
+          $ref: "#/components/schemas/MirrorSubdomainStrategy"
+        subdomain_prefix:
+          type: string
+          maxLength: 32
+        default_tls_mode:
+          $ref: "#/components/schemas/MirrorDefaultTLSMode"
+        default_acme_provider:
+          $ref: "#/components/schemas/MirrorACMEProvider"
+        default_acme_email:
+          type: string
+          maxLength: 254
+        default_auto_dns:
+          type: boolean
+        default_dns_proxied:
           type: boolean

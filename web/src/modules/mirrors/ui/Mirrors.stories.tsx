@@ -4,6 +4,7 @@ import type { MirrorDTO, NodeDTO } from '@/api/types';
 import { MOCK_NODES } from '@/app/mocks/fixtures';
 import { handlers } from '@/app/mocks/handlers';
 import { MOCK_MIRRORS } from '@/app/mocks/mirrorStore';
+import { MirrorDefaultsSettingsTab } from './MirrorDefaultsSettingsTab';
 import { MirrorDeleteDialog } from './MirrorDeleteDialog';
 import { MirrorFormDrawer } from './MirrorFormDrawer';
 import { MirrorsSettingsTab } from './MirrorsSettingsTab';
@@ -79,7 +80,7 @@ const meta = preview.meta({
 export const SettingsTabDefault = meta.story({
   play: async ({ canvas }) => {
     await expect(await canvas.findByTestId('settings-mirrors-tab')).toBeVisible();
-    await expect((await canvas.findAllByText('https://sub-fi.example.com:2096')).length).toBeGreaterThan(0);
+    await expect((await canvas.findAllByText('https://sub-fi.example.com')).length).toBeGreaterThan(0);
   },
 });
 
@@ -96,7 +97,6 @@ export const TableAllStatuses = meta.story({
       copiedId={null}
       onCopyUrl={fn()}
       onCheck={fn()}
-      onRenew={fn()}
       onToggleEnabled={fn()}
       onEdit={fn()}
       onDelete={fn()}
@@ -106,7 +106,6 @@ export const TableAllStatuses = meta.story({
   play: async ({ canvas }) => {
     await expect((await canvas.findAllByText('https://err-fi.example.com:8443')).length).toBeGreaterThan(0);
     await expect((await canvas.findAllByText(/TLS handshake EOF/i)).length).toBeGreaterThan(0);
-    await expect((await canvas.findAllByText(/Renew TLS/i)).length).toBeGreaterThan(0);
   },
 });
 
@@ -123,7 +122,6 @@ export const TableEmpty = meta.story({
       copiedId={null}
       onCopyUrl={fn()}
       onCheck={fn()}
-      onRenew={fn()}
       onToggleEnabled={fn()}
       onEdit={fn()}
       onDelete={fn()}
@@ -145,21 +143,30 @@ export const DrawerCreatePreflight = meta.story({
   ),
   play: async ({ userEvent }) => {
     const body = document.body;
-    const domainInput = await waitFor(() => {
-      const el = body.querySelector<HTMLInputElement>('#mirror-domain');
+    const subInput = await waitFor(() => {
+      const el = body.querySelector<HTMLInputElement>('#mirror-subdomain');
       expect(el).toBeTruthy();
       return el!;
     });
-    await userEvent.type(domainInput, 'new-fi.example.com');
-    const preflightBtn = await waitFor(() => {
-      const el = body.querySelector<HTMLButtonElement>('[data-testid="mirror-preflight-button"]');
-      expect(el).toBeTruthy();
-      return el!;
-    });
-    await userEvent.click(preflightBtn);
+    expect(subInput.value.length).toBeGreaterThan(0);
+    await userEvent.click(
+      await waitFor(() => {
+        const el = body.querySelector<HTMLButtonElement>('[data-testid="mirror-regenerate-subdomain"]');
+        expect(el).toBeTruthy();
+        return el!;
+      }),
+    );
     await waitFor(() => {
-      expect(body.querySelector('[data-testid="mirror-preflight-result"]')).toBeTruthy();
+      expect(body.querySelector('[data-testid="mirror-url-preview"]')?.textContent).toContain('.example.com');
     });
+  },
+});
+
+export const SettingsDefaultsTab = meta.story({
+  render: () => <MirrorDefaultsSettingsTab />,
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByTestId('settings-mirror-defaults-tab')).toBeVisible();
+    await expect(await canvas.findByTestId('bound-zone-row-example.com')).toBeVisible();
   },
 });
 
@@ -212,7 +219,7 @@ export const SettingsTabRussian = meta.story({
     locale: 'ru',
   },
   play: async ({ canvas }) => {
-    await expect((await canvas.findAllByText('Управляемые зеркала подписок')).length).toBeGreaterThan(0);
+    await expect((await canvas.findAllByText('Зеркала подписок')).length).toBeGreaterThan(0);
   },
 });
 
@@ -255,12 +262,6 @@ export const DrawerStage3PreflightHints = meta.story({
   ),
   play: async ({ userEvent }) => {
     const body = document.body;
-    const domainInput = await waitFor(() => {
-      const el = body.querySelector<HTMLInputElement>('#mirror-domain');
-      expect(el).toBeTruthy();
-      return el!;
-    });
-    await userEvent.type(domainInput, 'shared-443.example.com');
     const modeTrigger = await waitFor(() => {
       const el = body.querySelector<HTMLButtonElement>('#mirror-listen-mode');
       expect(el).toBeTruthy();
@@ -275,12 +276,6 @@ export const DrawerStage3PreflightHints = meta.story({
       return found!;
     });
     await userEvent.click(opt);
-    const preflightBtn = await waitFor(() => {
-      const el = body.querySelector<HTMLButtonElement>('[data-testid="mirror-preflight-button"]');
-      expect(el).toBeTruthy();
-      return el!;
-    });
-    await userEvent.click(preflightBtn);
     await waitFor(() => {
       expect(body.querySelector('[data-testid="mirror-preflight-cap-dropin"]')).toBeTruthy();
     });

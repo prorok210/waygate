@@ -8,6 +8,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	xacme "golang.org/x/crypto/acme"
@@ -70,7 +71,9 @@ func (m *Manager) solveDNS01(
 	}
 
 	txtName := "_acme-challenge." + req.Domain
+	zoneID := strings.TrimSpace(req.DNSZoneID)
 	if _, err := req.DNSProvider.UpsertTXTRecord(ctx, ipmgmt.TXTUpsertRequest{
+		ZoneID:  zoneID,
 		Name:    txtName,
 		Content: digest,
 		TTL:     120,
@@ -83,6 +86,7 @@ func (m *Manager) solveDNS01(
 		cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultCleanupTimeout)
 		defer cancel()
 		_ = req.DNSProvider.DeleteTXTRecord(cleanCtx, ipmgmt.TXTDeleteRequest{
+			ZoneID:  zoneID,
 			Name:    txtName,
 			Content: digest,
 		})

@@ -242,6 +242,7 @@ func (m *MirrorManager) buildACMEIssueRequest(ctx context.Context, node store.No
 		}
 		req.Mode = acme.ModeDNS01
 		req.DNSProvider = txtProv
+		req.DNSZoneID = strings.TrimSpace(mir.DNSZoneID)
 		return req, nil
 	case store.MirrorTLSModeACMEALPN01:
 		if mir.ListenPort != 443 {
@@ -394,9 +395,10 @@ func (m *MirrorManager) syncMirrorAutoDNS(ctx context.Context, node *store.Node,
 	if err != nil {
 		return err
 	}
-	proxied := mir.DNSProxied
+	proxied := mir.DNSProxied && dnsProv.Kind() == "cloudflare"
 	_, err = ipmgmt.UpdateNodeDNSRecords(ctx, dnsProv, ipmgmt.NodeDNSUpdateRequest{
 		PublicDomain: mir.Domain,
+		ZoneID:       strings.TrimSpace(mir.DNSZoneID),
 		IPv4:         node.PublicIPv4,
 		IPv6:         node.PublicIPv6,
 		Proxied:      &proxied,
@@ -426,7 +428,10 @@ func (m *MirrorManager) cleanupMirrorAutoDNS(ctx context.Context, mir store.Subs
 			{Type: "AAAA", Name: mir.Domain, Delete: true},
 		}
 	}
-	_, err = dnsProv.UpdateRecords(ctx, ipmgmt.DNSUpdateRequest{Records: records})
+	_, err = dnsProv.UpdateRecords(ctx, ipmgmt.DNSUpdateRequest{
+		ZoneID:  strings.TrimSpace(mir.DNSZoneID),
+		Records: records,
+	})
 	if errors.Is(err, ipmgmt.ErrNotFound) {
 		return nil
 	}

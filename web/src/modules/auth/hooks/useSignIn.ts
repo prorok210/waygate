@@ -48,11 +48,6 @@ export function useSignIn() {
     };
   }, [cooldownSec]);
 
-  const hostname =
-    typeof window !== 'undefined' && window.location.hostname
-      ? window.location.hostname
-      : 'admin.example.com';
-
   const handleUsernameChange = (next: string) => {
     setUsername(next);
     if (fieldErrors.username) {
@@ -168,7 +163,6 @@ export function useSignIn() {
   };
 
   return {
-    hostname,
     returnUrl,
     username,
     password,

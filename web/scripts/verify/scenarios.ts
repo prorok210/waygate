@@ -218,6 +218,7 @@ export const scenarios: Scenario[] = [
   },
   { name: 'audit', path: '/audit', viewports: ['desktop'] },
   { name: 'settings', path: '/settings', viewports: ['desktop'] },
+  { name: 'settings-mirrors', path: '/settings?tab=mirrors', viewports: ['desktop', 'mobile'] },
   { name: 'subscriptions-mirrors', path: '/subscriptions?tab=mirrors', viewports: ['desktop', 'mobile'] },
   {
     name: 'mirrors-acme-drawer',
@@ -227,10 +228,13 @@ export const scenarios: Scenario[] = [
       const addBtn = page.getByTestId('add-mirror-button');
       await addBtn.waitFor({ state: 'visible' });
       await addBtn.click();
-      await page.locator('#mirror-domain').waitFor({ state: 'visible' });
-      await page.locator('#mirror-tls-mode').click();
-      await page.getByRole('option', { name: /ACME DNS-01/i }).click();
-      await page.getByTestId('mirror-auto-dns-checkbox').waitFor({ state: 'visible' });
+      await page.locator('#mirror-subdomain, #mirror-domain').first().waitFor({ state: 'visible' });
+      const autoDns = page.getByTestId('mirror-auto-dns-checkbox');
+      if (!(await autoDns.isVisible())) {
+        await page.locator('#mirror-tls-mode').click();
+        await page.getByRole('option', { name: /ACME DNS-01/i }).click();
+      }
+      await autoDns.waitFor({ state: 'visible' });
     },
   },
   {
@@ -241,7 +245,15 @@ export const scenarios: Scenario[] = [
       const addBtn = page.getByTestId('add-mirror-button');
       await addBtn.waitFor({ state: 'visible' });
       await addBtn.click();
-      await page.locator('#mirror-domain').waitFor({ state: 'visible' });
+      await page.locator('#mirror-subdomain, #mirror-domain').first().waitFor({ state: 'visible' });
+      const subdomainInput = page.locator('#mirror-subdomain');
+      if (await subdomainInput.isVisible()) {
+        await subdomainInput.fill('sub-fi');
+        const preflightPanel = page.getByTestId('mirror-preflight-result');
+        await preflightPanel.waitFor({ state: 'visible' });
+        await preflightPanel.scrollIntoViewIfNeeded();
+        return;
+      }
       await page.locator('#mirror-domain').fill('sni-mux.example.com');
       await page.locator('#mirror-listen-mode').click();
       await page.getByRole('option', { name: /Agent SNI Mux/i }).click();

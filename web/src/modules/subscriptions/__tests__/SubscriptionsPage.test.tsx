@@ -406,19 +406,39 @@ describe('SubscriptionsPage', () => {
     expect(mirrorsTab).toHaveAttribute('aria-selected', 'true');
     const table = await screen.findByRole('table');
     expect(within(table).getByText('https://fi-sub.example.com:2096')).toBeInTheDocument();
+    // Strictly one Add Mirror primary button on the mirrors tab
+    expect(screen.getAllByTestId('add-mirror-button')).toHaveLength(1);
 
-    const extCard = screen.getByTestId('external-mirror-urls-card');
-    const urlsTextarea = within(extCard).getByLabelText(/Manual Mirror URLs/i);
-    await user.clear(urlsTextarea);
-    await user.type(urlsTextarea, 'https://manual-cdn.example.com');
-    await user.click(within(extCard).getByRole('button', { name: 'Save Manual Mirrors' }));
+    // Switch to Manual URLs segment at the top -> instant add & remove without duplicate Save button
+    await user.click(screen.getByRole('radio', { name: /Manual URLs \(1\)/i }));
+    const extCard = await screen.findByTestId('external-mirror-urls-card');
+    expect(within(extCard).getByText('https://static.example.com')).toBeInTheDocument();
+    expect(within(extCard).queryByRole('button', { name: /Save Manual Mirrors/i })).not.toBeInTheDocument();
+
+    const urlInput = within(extCard).getByLabelText(/Add Mirror URL/i);
+    await user.type(urlInput, 'https://manual-cdn.example.com');
+    await user.click(within(extCard).getByTestId('add-external-mirror-url-button'));
 
     await waitFor(() => {
       expect(updateGeneralSpy).toHaveBeenCalledWith(
-        expect.objectContaining({ sub_mirror_urls: ['https://manual-cdn.example.com'] }),
+        expect.objectContaining({
+          sub_mirror_urls: ['https://static.example.com', 'https://manual-cdn.example.com'],
+        }),
       );
     });
-    expect(await screen.findByText('General settings saved')).toBeInTheDocument();
+    expect(await within(extCard).findByText('https://manual-cdn.example.com')).toBeInTheDocument();
+
+    // Remove the original URL -> saves immediately
+    await user.click(
+      within(extCard).getByRole('button', { name: 'Remove mirror URL https://static.example.com' }),
+    );
+    await waitFor(() => {
+      expect(updateGeneralSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          sub_mirror_urls: ['https://manual-cdn.example.com'],
+        }),
+      );
+    });
 
     await user.click(screen.getByRole('tab', { name: 'Subscriptions' }));
     const subsTable = await screen.findByRole('table');

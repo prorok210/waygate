@@ -967,7 +967,7 @@ func (s *ipServiceAdapter) applyPlanDomainSettings(ctx context.Context, domain s
 func appendMirrorPlanDNSRecord(
 	planReq *ipmgmt.PlanRequest,
 	seen map[string]struct{},
-	domain, family string,
+	domain, zoneID, family string,
 	providerID int64,
 	proxied bool,
 ) {
@@ -980,6 +980,7 @@ func appendMirrorPlanDNSRecord(
 	pFlag := proxied
 	planReq.DNSRecords = append(planReq.DNSRecords, ipmgmt.DNSPlanRecord{
 		DNSProviderID: &pID,
+		ZoneID:        strings.TrimSpace(zoneID),
 		Name:          domain,
 		Family:        family,
 		Proxied:       &pFlag,
@@ -997,10 +998,10 @@ func appendMirrorAutoDNSRecords(
 	}
 	domain := strings.ToLower(strings.TrimSpace(mir.Domain))
 	if updateV4 {
-		appendMirrorPlanDNSRecord(planReq, seen, domain, ipmgmt.FamilyIPv4, *mir.DNSProviderID, mir.DNSProxied)
+		appendMirrorPlanDNSRecord(planReq, seen, domain, mir.DNSZoneID, ipmgmt.FamilyIPv4, *mir.DNSProviderID, mir.DNSProxied)
 	}
 	if updateV6 {
-		appendMirrorPlanDNSRecord(planReq, seen, domain, ipmgmt.FamilyIPv6, *mir.DNSProviderID, mir.DNSProxied)
+		appendMirrorPlanDNSRecord(planReq, seen, domain, mir.DNSZoneID, ipmgmt.FamilyIPv6, *mir.DNSProviderID, mir.DNSProxied)
 	}
 }
 
