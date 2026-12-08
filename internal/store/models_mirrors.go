@@ -7,7 +7,7 @@ import (
 
 const (
 	// MaxSubscriptionMirrors caps globally configured managed subscription mirrors.
-	MaxSubscriptionMirrors = 16
+	MaxSubscriptionMirrors = 64
 
 	MirrorListenModeDedicatedPort = "dedicated_port"
 	MirrorListenModeAgentSNIMux   = "agent_sni_mux"
@@ -52,6 +52,8 @@ type SubscriptionMirror struct {
 	ACMELastRenewAt     *time.Time
 	ACMELastError       string
 	DNSProviderID       *int64
+	DNSZoneID           string
+	DNSZoneName         string
 	AutoDNS             bool
 	DNSProxied          bool
 	Enabled             bool

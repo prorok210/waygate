@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/netip"
 	"sync"
 	"testing"
 	"time"
@@ -342,4 +343,144 @@ func TestMirrorManager_ACMEDNS01ALPN01AutoDNSAndRenewalBackoff(t *testing.T) {
 
 	// Delete alpn01 without cleanupDNS leaves any unrelated DNS untouched.
 	require.NoError(t, mgr.DeleteMirror(ctx, alpnMir.ID, false))
+}
+
+func TestMirrorMultiZonePropagationPreflightAndCloudflareProxyOnly(t *testing.T) {
+	ctx := context.Background()
+	st, box := openAgentFirstTestStoreAndBox(t)
+	revNode := createMirrorTestNode(t, st, "rev-multizone-1", store.NodeConnectionModeReverse)
+	revNode.CoreType = core.CoreTypeNone
+	require.NoError(t, st.UpdateNode(ctx, revNode))
+
+	cfProv := &store.Provider{Name: "cf-multi", Kind: "cloudflare", Category: "dns", ConfigEnc: "enc"}
+	require.NoError(t, st.CreateProvider(ctx, cfProv))
+	otherProv := &store.Provider{Name: "pdns-ext", Kind: "powerdns", Category: "dns", ConfigEnc: "enc"}
+	require.NoError(t, st.CreateProvider(ctx, otherProv))
+
+	cfDNS := &fakeMirrorDNSProvider{kind: "cloudflare", canTXT: true}
+	otherDNS := &fakeMirrorDNSProvider{kind: "powerdns", canTXT: true}
+	fakeCli := &fakeMirrorAgentClient{
+		fakeLifecycleAgentClient: &fakeLifecycleAgentClient{
+			fakeCoreAgentClient: &fakeCoreAgentClient{coreType: core.CoreTypeNone},
+			agentVersion:        "0.7.0",
+		},
+		mirrorSupported:       true,
+		canBindPrivilegedPort: true,
+	}
+	clock := func() time.Time { return time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC) }
+	fakeACME := &fakeACMEIssuer{t: t, clockFn: clock, validFor: 90 * 24 * time.Hour}
+	factory := &mirrorTestClientFactory{byNode: map[int64]AgentClient{revNode.ID: fakeCli}, offline: map[int64]bool{}}
+
+	mgr, err := NewMirrorManager(MirrorManagerConfig{
+		Store:            st,
+		Box:              box,
+		Clients:          factory,
+		Providers:        &fakeMirrorProviderResolver{byID: map[int64]ipmgmt.DNSProvider{cfProv.ID: cfDNS, otherProv.ID: otherDNS}},
+		ACME:             fakeACME,
+		HasTunnelSession: func(int64) bool { return true },
+		Clock:            clock,
+		ResolveIPs: func(context.Context, string) ([]netip.Addr, error) {
+			return nil, errors.New("no such host")
+		},
+	})
+	require.NoError(t, err)
+	defer mgr.Close()
+
+	// 1. Mismatched domain vs dns_zone_name rejected fail-closed.
+	_, err = mgr.CreateMirror(ctx, CreateMirrorInput{
+		NodeID:        revNode.ID,
+		Domain:        "amber-brook.other.example.net",
+		ListenMode:    store.MirrorListenModeAgentSNIMux,
+		ListenPort:    443,
+		TLSMode:       store.MirrorTLSModeACMEDNS01,
+		DNSProviderID: &cfProv.ID,
+		DNSZoneID:     "zone-edge-2",
+		DNSZoneName:   "edge.example.com",
+		AutoDNS:       true,
+	})
+	require.ErrorIs(t, err, ErrMirrorInvalid)
+
+	// 2. AutoDNS=true suppresses false "DNS lookup did not resolve yet" warning in preflight.
+	pfCreate, err := mgr.PreflightMirror(ctx, MirrorPreflightInput{
+		NodeID:        revNode.ID,
+		Domain:        "amber-brook.edge.example.com",
+		ListenMode:    store.MirrorListenModeAgentSNIMux,
+		ListenPort:    443,
+		TLSMode:       store.MirrorTLSModeACMEDNS01,
+		DNSProviderID: &cfProv.ID,
+		DNSZoneID:     "zone-edge-2",
+		DNSZoneName:   "edge.example.com",
+		AutoDNS:       true,
+	})
+	require.NoError(t, err)
+	assert.True(t, pfCreate.OK)
+	assert.Empty(t, pfCreate.Warnings)
+	assert.Empty(t, pfCreate.Errors)
+
+	// 3. Create mirror in zone-edge-2 -> forwards ZoneID to ACME DNS-01 and Auto-DNS.
+	created, err := mgr.CreateMirror(ctx, CreateMirrorInput{
+		NodeID:        revNode.ID,
+		Domain:        "amber-brook.edge.example.com",
+		ListenMode:    store.MirrorListenModeAgentSNIMux,
+		ListenPort:    443,
+		TLSMode:       store.MirrorTLSModeACMEDNS01,
+		DNSProviderID: &cfProv.ID,
+		DNSZoneID:     "zone-edge-2",
+		DNSZoneName:   "edge.example.com",
+		AutoDNS:       true,
+		DNSProxied:    true,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "zone-edge-2", created.DNSZoneID)
+	assert.Equal(t, "edge.example.com", created.DNSZoneName)
+	assert.True(t, created.DNSProxied)
+
+	fakeACME.mu.Lock()
+	assert.Equal(t, "zone-edge-2", fakeACME.lastReq.DNSZoneID)
+	fakeACME.mu.Unlock()
+
+	cfDNS.mu.Lock()
+	require.NotEmpty(t, cfDNS.updateCalls)
+	assert.Equal(t, "zone-edge-2", cfDNS.updateCalls[0].ZoneID)
+	cfDNS.mu.Unlock()
+
+	// 4. Preflight with ExcludeMirrorID skips self-conflict when editing the same mirror.
+	pfEditSelf, err := mgr.PreflightMirror(ctx, MirrorPreflightInput{
+		NodeID:          revNode.ID,
+		Domain:          "amber-brook.edge.example.com",
+		ListenMode:      store.MirrorListenModeAgentSNIMux,
+		ListenPort:      443,
+		TLSMode:         store.MirrorTLSModeACMEDNS01,
+		ExcludeMirrorID: created.ID,
+		DNSProviderID:   &cfProv.ID,
+		DNSZoneID:       "zone-edge-2",
+		DNSZoneName:     "edge.example.com",
+		AutoDNS:         true,
+	})
+	require.NoError(t, err)
+	assert.True(t, pfEditSelf.OK)
+	assert.False(t, pfEditSelf.PortConflict)
+
+	// 5. Non-Cloudflare provider forces dns_proxied=false even when requested true.
+	nonCfMir, err := mgr.CreateMirror(ctx, CreateMirrorInput{
+		NodeID:        revNode.ID,
+		Domain:        "pine-cove.alt.example.com",
+		ListenMode:    store.MirrorListenModeAgentSNIMux,
+		ListenPort:    443,
+		TLSMode:       store.MirrorTLSModeACMEDNS01,
+		DNSProviderID: &otherProv.ID,
+		DNSZoneID:     "pdns-zone-7",
+		DNSZoneName:   "alt.example.com",
+		AutoDNS:       true,
+		DNSProxied:    true,
+	})
+	require.NoError(t, err)
+	assert.False(t, nonCfMir.DNSProxied, "dns_proxied must be disabled for non-Cloudflare providers")
+
+	// 6. Delete with cleanupDNS forwards ZoneID to DeleteRecords.
+	require.NoError(t, mgr.DeleteMirror(ctx, created.ID, true))
+	cfDNS.mu.Lock()
+	lastCall := cfDNS.updateCalls[len(cfDNS.updateCalls)-1]
+	assert.Equal(t, "zone-edge-2", lastCall.ZoneID)
+	cfDNS.mu.Unlock()
 }

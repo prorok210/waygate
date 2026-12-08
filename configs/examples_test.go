@@ -200,31 +200,31 @@ func TestSystemdUnitTemplates(t *testing.T) {
 		"LockPersonality":         "yes",
 		"MemoryDenyWriteExecute":  "yes",
 		"SystemCallArchitectures": "native",
-		"CapabilityBoundingSet":   "",
-		"AmbientCapabilities":     "",
 	}
 
 	tests := []struct {
-		name            string
-		unitPath        string
-		wantUser        string
-		wantGroup       string
-		wantExecStart   string
-		wantMemoryMax   string
-		wantRWPaths     []string
-		wantROPaths     []string
-		mustContainDirs []string // paths from example config that must fall under ReadWritePaths
-		mustContainRO   []string // paths from example config that must fall under ReadOnlyPaths
+		name             string
+		unitPath         string
+		wantUser         string
+		wantGroup        string
+		wantExecStart    string
+		wantMemoryMax    string
+		wantCapabilities string
+		wantRWPaths      []string
+		wantROPaths      []string
+		mustContainDirs  []string // paths from example config that must fall under ReadWritePaths
+		mustContainRO    []string // paths from example config that must fall under ReadOnlyPaths
 	}{
 		{
-			name:          "waygated.service",
-			unitPath:      filepath.Join("..", "deploy", "systemd", "waygated.service"),
-			wantUser:      "waygate",
-			wantGroup:     "waygate",
-			wantExecStart: "/usr/local/bin/waygated serve --config /etc/waygate/waygated.json",
-			wantMemoryMax: "256M",
-			wantRWPaths:   []string{"/var/lib/waygate"},
-			wantROPaths:   []string{"/etc/waygate"},
+			name:             "waygated.service",
+			unitPath:         filepath.Join("..", "deploy", "systemd", "waygated.service"),
+			wantUser:         "waygate",
+			wantGroup:        "waygate",
+			wantExecStart:    "/usr/local/bin/waygated serve --config /etc/waygate/waygated.json",
+			wantMemoryMax:    "256M",
+			wantCapabilities: "",
+			wantRWPaths:      []string{"/var/lib/waygate"},
+			wantROPaths:      []string{"/etc/waygate"},
 			mustContainDirs: []string{
 				waygatedCfg.DataDir,
 			},
@@ -235,14 +235,15 @@ func TestSystemdUnitTemplates(t *testing.T) {
 			},
 		},
 		{
-			name:          "waygate-agent.service",
-			unitPath:      filepath.Join("..", "deploy", "systemd", "waygate-agent.service"),
-			wantUser:      "waygate-agent",
-			wantGroup:     "xray",
-			wantExecStart: "/usr/local/bin/waygate-agent serve --config /etc/waygate-agent/agent.json",
-			wantMemoryMax: "256M",
-			wantRWPaths:   []string{"/etc/xray", "/var/lib/waygate-agent"},
-			wantROPaths:   []string{"/etc/waygate-agent"},
+			name:             "waygate-agent.service",
+			unitPath:         filepath.Join("..", "deploy", "systemd", "waygate-agent.service"),
+			wantUser:         "waygate-agent",
+			wantGroup:        "xray",
+			wantExecStart:    "/usr/local/bin/waygate-agent serve --config /etc/waygate-agent/agent.json",
+			wantMemoryMax:    "256M",
+			wantCapabilities: "CAP_NET_BIND_SERVICE",
+			wantRWPaths:      []string{"/etc/xray", "/var/lib/waygate-agent"},
+			wantROPaths:      []string{"/etc/waygate-agent"},
 			mustContainDirs: []string{
 				path.Dir(agentCfg.XrayConfigPath),
 				path.Dir(agentCfg.XrayLastGoodPath),
@@ -276,6 +277,11 @@ func TestSystemdUnitTemplates(t *testing.T) {
 			for k, want := range commonHardening {
 				if assert.Contains(t, svc, k, "[Service] missing mandatory directive %s", k) {
 					assert.Equal(t, want, svc[k], "[Service] %s", k)
+				}
+			}
+			for _, capKey := range []string{"CapabilityBoundingSet", "AmbientCapabilities"} {
+				if assert.Contains(t, svc, capKey, "[Service] missing mandatory directive %s", capKey) {
+					assert.Equal(t, tc.wantCapabilities, svc[capKey], "[Service] %s", capKey)
 				}
 			}
 

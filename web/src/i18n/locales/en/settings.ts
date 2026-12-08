@@ -56,7 +56,7 @@ export const settingsEn = {
       baseUrlProtocol: 'Subscription base URL must use https:// (or leave blank to auto-detect).',
       baseUrlOriginOnly: 'Provide scheme and host only (no path, query string, or fragment).',
       baseUrlInvalid: 'Enter a valid https:// origin such as https://sub.example.com.',
-      mirrorUrlsCount: 'At most 16 mirror URLs are allowed.',
+      mirrorUrlsCount: 'At most 64 mirror URLs are allowed.',
       mirrorUrlLength: 'Each mirror URL must not exceed 2,048 characters.',
       mirrorUrlProtocol: 'Every mirror URL must use https://.',
       mirrorUrlOriginOnly: 'Each mirror URL must contain only scheme and host (no path, query, or fragment).',

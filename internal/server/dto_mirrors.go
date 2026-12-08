@@ -28,6 +28,8 @@ type MirrorDTO struct {
 	ACMELastRenewAt     *time.Time `json:"acme_last_renew_at,omitempty"`
 	ACMELastError       string     `json:"acme_last_error,omitempty"`
 	DNSProviderID       *int64     `json:"dns_provider_id,omitempty"`
+	DNSZoneID           string     `json:"dns_zone_id,omitempty"`
+	DNSZoneName         string     `json:"dns_zone_name,omitempty"`
 	AutoDNS             bool       `json:"auto_dns"`
 	DNSProxied          bool       `json:"dns_proxied"`
 	Enabled             bool       `json:"enabled"`
@@ -42,15 +44,18 @@ type MirrorDTO struct {
 
 // MirrorPreflightRequest validates node, domain, port, and optional TLS certificate before saving.
 type MirrorPreflightRequest struct {
-	NodeID        int64  `json:"node_id"`
-	Domain        string `json:"domain"`
-	ListenMode    string `json:"listen_mode,omitempty"`
-	ListenPort    int    `json:"listen_port,omitempty"`
-	TLSMode       string `json:"tls_mode,omitempty"`
-	CertPEM       string `json:"cert_pem,omitempty"`
-	KeyPEM        string `json:"key_pem,omitempty"`
-	DNSProviderID *int64 `json:"dns_provider_id,omitempty"`
-	AutoDNS       bool   `json:"auto_dns,omitempty"`
+	NodeID          int64  `json:"node_id"`
+	Domain          string `json:"domain"`
+	ListenMode      string `json:"listen_mode,omitempty"`
+	ListenPort      int    `json:"listen_port,omitempty"`
+	TLSMode         string `json:"tls_mode,omitempty"`
+	ExcludeMirrorID int64  `json:"exclude_mirror_id,omitempty"`
+	CertPEM         string `json:"cert_pem,omitempty"`
+	KeyPEM          string `json:"key_pem,omitempty"`
+	DNSProviderID   *int64 `json:"dns_provider_id,omitempty"`
+	DNSZoneID       string `json:"dns_zone_id,omitempty"`
+	DNSZoneName     string `json:"dns_zone_name,omitempty"`
+	AutoDNS         bool   `json:"auto_dns,omitempty"`
 }
 
 // CreateMirrorRequest creates a managed subscription mirror on a reverse-mode node.
@@ -65,6 +70,8 @@ type CreateMirrorRequest struct {
 	ACMEProvider  string `json:"acme_provider,omitempty"`
 	ACMEEmail     string `json:"acme_email,omitempty"`
 	DNSProviderID *int64 `json:"dns_provider_id,omitempty"`
+	DNSZoneID     string `json:"dns_zone_id,omitempty"`
+	DNSZoneName   string `json:"dns_zone_name,omitempty"`
 	AutoDNS       bool   `json:"auto_dns,omitempty"`
 	DNSProxied    bool   `json:"dns_proxied,omitempty"`
 	Enabled       *bool  `json:"enabled,omitempty"`
@@ -82,6 +89,8 @@ type UpdateMirrorRequest struct {
 	ACMEProvider     *string `json:"acme_provider,omitempty"`
 	ACMEEmail        *string `json:"acme_email,omitempty"`
 	DNSProviderID    *int64  `json:"dns_provider_id,omitempty"`
+	DNSZoneID        *string `json:"dns_zone_id,omitempty"`
+	DNSZoneName      *string `json:"dns_zone_name,omitempty"`
 	ClearDNSProvider bool    `json:"clear_dns_provider,omitempty"`
 	AutoDNS          *bool   `json:"auto_dns,omitempty"`
 	DNSProxied       *bool   `json:"dns_proxied,omitempty"`
@@ -109,6 +118,8 @@ func mirrorToDTO(m store.SubscriptionMirror) MirrorDTO {
 		ACMELastRenewAt:     m.ACMELastRenewAt,
 		ACMELastError:       clustersync.SanitizeReconcileText(m.ACMELastError),
 		DNSProviderID:       m.DNSProviderID,
+		DNSZoneID:           m.DNSZoneID,
+		DNSZoneName:         m.DNSZoneName,
 		AutoDNS:             m.AutoDNS,
 		DNSProxied:          m.DNSProxied,
 		Enabled:             m.Enabled,

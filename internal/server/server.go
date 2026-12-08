@@ -254,8 +254,9 @@ func resolveServerSettingsAndPreviewer(cfg Config) (SettingsService, SubPreviewe
 	if settingsSvc == nil {
 		var err error
 		defaultMgr, err = NewRuntimeSettingsManager(RuntimeSettingsConfig{
-			Store:  cfg.Store,
-			Cipher: cfg.Cipher,
+			Store:           cfg.Store,
+			Cipher:          cfg.Cipher,
+			ProviderCatalog: resolveServerCatalog(cfg.ProviderCatalog),
 			General: clustersync.GeneralSettings{
 				SubBaseURL:         cfg.SubBaseURL,
 				SubMirrorURLs:      append([]string(nil), cfg.SubMirrorURLs...),
@@ -439,6 +440,7 @@ func (s *Server) registerOpsAndSettingsRoutes(m *http.ServeMux) {
 	m.HandleFunc("/api/v1/admins/{id}/reset-password", s.routeAdminResetPassword)
 	m.HandleFunc("/api/v1/settings", s.routeSettingsCore)
 	m.HandleFunc("/api/v1/settings/general", s.routeSettingsGeneral)
+	m.HandleFunc("/api/v1/settings/mirrors", s.routeSettingsMirrors)
 	m.HandleFunc("/api/v1/settings/telegram", s.routeSettingsTelegram)
 	m.HandleFunc("/api/v1/settings/subscription-page", s.routeSettingsSubscriptionPage)
 	m.HandleFunc("/api/v1/settings/subscription-page/preview", s.routeSettingsSubscriptionPagePreview)

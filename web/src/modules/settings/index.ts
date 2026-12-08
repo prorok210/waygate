@@ -10,9 +10,11 @@ export {
   getBudgetTone,
   getUtf8ByteLength,
   hasAsciiControlChars,
+  parseManualMirrorUrlLines,
   resolveSettingsTab,
   validateCoreForm,
   validateGeneralForm,
+  validateSingleManualMirrorUrl,
 } from './model/settingsUtils';
 export type { CoreFormState, GeneralFormState, SettingsTabId } from './model/settingsUtils';
 export {

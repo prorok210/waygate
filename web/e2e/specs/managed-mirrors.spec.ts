@@ -155,8 +155,17 @@ async function expectListenerClosed(port: number, serverName: string, caPEM: str
     .toBe(true);
 }
 
+async function closeDrawerDiscardingIfDirty(page: Page): Promise<void> {
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  const discardBtn = page.getByRole('button', { name: /Discard changes/i });
+  if (await discardBtn.isVisible({ timeout: 500 }).catch(() => false)) {
+    await discardBtn.click();
+  }
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+}
+
 test.describe('Managed Subscription Mirrors (#216)', () => {
-  test('deploys HTTPS mirror on real reverse agent, delivers subscriptions via yamux, edits, toggles, deletes, and renders RU/mobile cleanly', async ({
+  test('deploys HTTPS mirror on real reverse agent, manages settings zones, edits via row click, toggles, deletes, and renders RU/mobile cleanly', async ({
     startIsolated,
     page,
   }) => {
@@ -172,6 +181,13 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
         if (
           txt === 'Failed to load resource: the server responded with a status of 401 (Unauthorized)' &&
           msg.location().url.endsWith('/api/v1/auth/me')
+        ) {
+          return;
+        }
+        // Offline E2E Cloudflare token fails live zone listing before falling back to manual zone binding
+        if (
+          txt.startsWith('Failed to load resource: the server responded with a status of') &&
+          msg.location().url.includes('/api/v1/providers/zones')
         ) {
           return;
         }
@@ -284,12 +300,19 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       const { certPEM, keyPEM } = await generateEphemeralMirrorCert(certDir, mirrorDomain);
 
       await page.locator('#mirror-domain').fill(mirrorDomain);
-      await page.locator('#mirror-listen-port').fill('443');
-      await page.getByTestId('mirror-preflight-button').click();
+      // On a core_type=none reverse node, Create defaults to Shared :443 (Agent SNI Mux).
+      // Auto-preflight fires automatically and surfaces CAP_NET_BIND_SERVICE hint on unprivileged E2E agent.
+      await expect(page.locator('#mirror-listen-port')).toHaveValue('443');
+      await expect(page.locator('#mirror-listen-port')).toBeDisabled();
       const preflightResult = page.getByTestId('mirror-preflight-result');
       await expect(preflightResult).toBeVisible({ timeout: 10_000 });
       await expect(preflightResult).toContainText('Tunnel online');
 
+      // Switch to Dedicated Port + Custom PEM to bind an unprivileged loopback port in E2E sandbox
+      await page.locator('#mirror-listen-mode').click();
+      await page.getByRole('option', { name: /Dedicated Port/i }).click();
+      await page.locator('#mirror-tls-mode').click();
+      await page.getByRole('option', { name: /Custom PEM/i }).click();
       await page.locator('#mirror-listen-port').fill(String(mirrorPort));
       await page.locator('#mirror-cert-pem').fill(certPEM);
       await page.locator('#mirror-key-pem').fill(keyPEM);
@@ -360,15 +383,18 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       const mirrorsTable = page.locator('table');
       await expect(mirrorsTable).toContainText(expectedOrigin);
 
-      // Manual healthcheck button
-      await mirrorsTable.getByRole('button', { name: 'Check' }).first().click();
+      // Manual healthcheck button (inline, no 3-dots menu)
+      await mirrorsTable.getByRole('button', { name: `Check ${mirrorDomain}` }).click();
       await expect(page.getByText(/Healthcheck completed/i)).toBeVisible({ timeout: 10_000 });
 
-      // Save External / Manual Mirror URLs and verify sync with Settings -> General tab
+      // Switch to Manual URLs segment: adding a URL saves immediately with no duplicate Save button
+      await page.getByRole('radio', { name: /Manual URLs \(0\)/i }).click();
       const extUrl = 'https://cdn-e2e.example.com';
       await page.locator('#mirrors-external-sub-mirror-urls').fill(extUrl);
-      await page.getByRole('button', { name: 'Save Manual Mirrors' }).click();
+      await page.getByTestId('add-external-mirror-url-button').click();
       await expect(page.getByText(/General settings saved/i)).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByTestId('external-mirror-url-list')).toContainText(extUrl);
+      await expect(page.getByRole('radio', { name: /Manual URLs \(1\)/i })).toBeVisible();
 
       // Subscription JSON via mirror includes the external manual URL
       const jsonRes = await fetchViaMirrorTLS(
@@ -386,9 +412,14 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       await expect(page).toHaveURL(/\/subscriptions\?tab=mirrors/);
       await expect(mirrorsTable).toContainText(expectedOrigin);
 
-      // Edit mirror port without replacing cert -> old port closes, new port answers
-      await mirrorsTable.getByRole('button', { name: `Mirror actions for ${mirrorDomain}` }).click();
-      await page.getByRole('menuitem', { name: 'Edit' }).click();
+      // Click table row to open Edit drawer; test Replace Cert cancel toggle and edit port without self-conflict
+      await mirrorsTable.locator('tbody tr', { hasText: mirrorDomain }).click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await page.getByTestId('mirror-replace-cert-button').click();
+      await expect(page.locator('#mirror-cert-pem')).toBeVisible();
+      await page.getByTestId('mirror-cancel-replace-cert-button').click();
+      await expect(page.locator('#mirror-cert-pem')).toHaveCount(0);
+
       await page.locator('#mirror-listen-port').fill(String(editPort));
       await page.getByTestId('mirror-submit-button').click();
 
@@ -409,14 +440,12 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
         )
         .toBe(200);
 
-      // Disable stops HTTPS listener; Enable brings it back
-      await mirrorsTable.getByRole('button', { name: `Mirror actions for ${mirrorDomain}` }).click();
-      await page.getByRole('menuitem', { name: 'Disable' }).click();
+      // Inline Disable stops HTTPS listener; Enable brings it back
+      await mirrorsTable.getByRole('button', { name: `Disable ${mirrorDomain}` }).click();
       await expect(page.getByText('Mirror disabled')).toBeVisible({ timeout: 10_000 });
       await expectListenerClosed(editPort, mirrorDomain, certPEM);
 
-      await mirrorsTable.getByRole('button', { name: `Mirror actions for ${mirrorDomain}` }).click();
-      await page.getByRole('menuitem', { name: 'Enable' }).click();
+      await mirrorsTable.getByRole('button', { name: `Enable ${mirrorDomain}` }).click();
       await expect(page.getByText('Mirror enabled')).toBeVisible({ timeout: 10_000 });
       await expect
         .poll(
@@ -438,21 +467,23 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
         window.localStorage.setItem('waygate.lang', 'ru');
       });
       await page.reload();
-      await expect(page.getByRole('heading', { name: 'Управляемые зеркала подписок' }).first()).toBeVisible();
+      await expect(page.getByRole('radio', { name: /Управляемые \(1\)/i })).toBeVisible();
+      await expect(page.getByRole('radio', { name: /Внешние URL \(1\)/i })).toBeVisible();
+      await page.getByRole('radio', { name: /Внешние URL \(1\)/i }).click();
       await expect(page.getByRole('heading', { name: 'Внешние / ручные URL зеркал' })).toBeVisible();
       const mobileOverflow = await page.evaluate(
         () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
       );
       expect(mobileOverflow).toBe(false);
 
-      // Switch back to EN desktop for Stage 2 checks and cleanup
+      // Switch back to EN desktop for Settings -> Mirrors, bound zone, and Stage 3 checks
       await page.evaluate(() => {
         window.localStorage.setItem('waygate.lang', 'en');
       });
       await page.setViewportSize({ width: 1280, height: 800 });
       await page.reload();
 
-      // Node overview card on reverse node lists the bound mirror, runs check, and preserves 5-tab invariant
+      // Node overview card on reverse node lists the bound mirror, runs inline check, and preserves 5-tab invariant
       await page.goto(`${isolated.baseURL}/nodes/${reverseNodeId}`);
       await expect(page.getByRole('tab', { name: /Mirrors/i })).toHaveCount(0);
       const nodeMirrorsCard = page.getByTestId('node-mirrors-card');
@@ -461,7 +492,7 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       await nodeMirrorsCard.getByRole('button', { name: 'Check' }).first().click();
       await expect(page.getByText(/Healthcheck completed/i)).toBeVisible({ timeout: 10_000 });
 
-      // Provision a real Cloudflare DNS provider via API and verify Providers list + MirrorFormDrawer Stage 2 options
+      // Provision a real Cloudflare DNS provider via API and bind a DNS zone in Settings -> Mirrors
       await api.post('/api/v1/providers', {
         name: 'cf-dns-e2e',
         kind: 'cloudflare',
@@ -470,44 +501,67 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       await page.goto(`${isolated.baseURL}/providers`);
       await expect(page.getByRole('table').getByText('cf-dns-e2e')).toBeVisible({ timeout: 10_000 });
 
-      // Stage 2 MirrorFormDrawer controls: ACME DNS-01, DNS Provider list, and ACME TLS-ALPN-01 (:443 lock)
+      // Configure Settings -> Mirrors: bind zone via manual fallback (offline E2E token), save, and verify persistence
+      await page.goto(`${isolated.baseURL}/settings?tab=mirrors`);
+      await expect(page.getByTestId('settings-mirror-defaults-tab')).toBeVisible();
+      await page.getByTestId('toggle-zone-picker-button').click();
+      await expect(page.locator('#mirror-manual-zone-name')).toBeVisible({ timeout: 10_000 });
+      await page.locator('#mirror-manual-zone-name').fill('example.com');
+      await page.locator('#mirror-manual-zone-id').fill('example-zone-001');
+      await page.getByTestId('bind-manual-zone-button').click();
+      await expect(page.getByTestId('bound-zone-row-example.com')).toBeVisible();
+      await expect(page.getByTestId('mirror-subdomain-preview')).toContainText('.example.com');
+      await page.getByRole('button', { name: 'Save Mirror Settings' }).click();
+      await expect(page.getByText(/Mirror settings saved/i)).toBeVisible({ timeout: 10_000 });
+      await page.reload();
+      await expect(page.getByTestId('bound-zone-row-example.com')).toBeVisible();
+
+      // Subscriptions -> Mirrors bar reflects the bound default zone and Create Drawer pre-fills auto-generated subdomain + ACME DNS-01
       await page.goto(`${isolated.baseURL}/subscriptions?tab=mirrors`);
+      await expect(page.getByTestId('mirrors-defaults-bar')).toContainText('*.example.com');
+      await expect(page.getByTestId('mirrors-defaults-bar')).toContainText('cf-dns-e2e');
+      await expect(page.locator('body')).not.toContainText(/yamux/i);
+
       await page.getByTestId('add-mirror-button').click();
-      await expect(page.locator('#mirror-tls-mode')).toBeVisible();
-      await page.locator('#mirror-tls-mode').click();
-      await page.getByRole('option', { name: /ACME DNS-01/i }).click();
+      const subdomainInput = page.locator('#mirror-subdomain');
+      await expect(subdomainInput).toBeVisible();
+      const generatedSub = await subdomainInput.inputValue();
+      expect(generatedSub).toMatch(/^[a-z0-9-]+$/);
+      await expect(page.locator('#mirror-tls-mode')).toContainText(/ACME DNS-01/i);
       await expect(page.locator('#mirror-cert-pem')).toHaveCount(0);
       await expect(page.locator('#mirror-acme-provider')).toBeVisible();
       await expect(page.locator('#mirror-acme-email')).toBeVisible();
-      await page.locator('#mirror-dns-provider').click();
-      const cfOption = page.getByRole('option', { name: /cf-dns-e2e/i });
-      await expect(cfOption).toBeVisible();
-      await expect(cfOption).toContainText(/TXT supported/i);
-      await page.keyboard.press('Escape');
-      await page.getByTestId('mirror-auto-dns-checkbox').click();
+      await expect(page.getByTestId('mirror-auto-dns-checkbox')).toBeChecked();
       await expect(page.getByTestId('mirror-dns-proxied-checkbox')).toBeEnabled();
 
-      await page.locator('#mirror-tls-mode').click();
-      await page.getByRole('option', { name: /ACME TLS-ALPN-01/i }).click();
-      await expect(page.locator('#mirror-listen-port')).toHaveValue('443');
-      await expect(page.getByTestId('mirror-dns-proxied-checkbox')).toBeDisabled();
-
-      // Stage 3 MirrorFormDrawer controls: Shared :443 agent_sni_mux preflight shows CAP_NET_BIND_SERVICE drop-in snippet
-      await page.locator('#mirror-domain').fill('sni-e2e.example.com');
-      await page.locator('#mirror-listen-mode').click();
-      await expect(page.getByRole('option', { name: /Shared :443 \(Agent SNI Mux\)/i })).toBeEnabled();
-      await expect(page.getByRole('option', { name: /Shared :443 \(HAProxy SNI\)/i })).toBeDisabled();
-      await page.getByRole('option', { name: /Shared :443 \(Agent SNI Mux\)/i }).click();
+      // Auto-preflight on core_type=none Shared :443 surfaces CAP_NET_BIND_SERVICE drop-in snippet on unprivileged E2E agent
+      await expect(page.locator('#mirror-listen-mode')).toContainText(/Shared :443 \(Agent SNI Mux\)/i);
       await expect(page.locator('#mirror-listen-port')).toBeDisabled();
       await expect(page.locator('#mirror-listen-port')).toHaveValue('443');
-      await page.getByTestId('mirror-preflight-button').click();
       const preflightPanel = page.getByTestId('mirror-preflight-result');
       await expect(preflightPanel).toBeVisible({ timeout: 10_000 });
       await expect(page.getByTestId('mirror-preflight-cap-dropin')).toContainText(
         'AmbientCapabilities=CAP_NET_BIND_SERVICE',
       );
 
-      await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+      // Switching to ACME TLS-ALPN-01 keeps :443 locked and disables Cloudflare orange-cloud proxy
+      await page.locator('#mirror-tls-mode').click();
+      await page.getByRole('option', { name: /ACME TLS-ALPN-01/i }).click();
+      await expect(page.locator('#mirror-listen-port')).toHaveValue('443');
+      await expect(page.getByTestId('mirror-dns-proxied-checkbox')).toBeDisabled();
+
+      // Switching to manual domain mode exposes full domain input and DNS Provider list
+      await page.getByTestId('mirror-switch-manual-domain').click();
+      await expect(page.locator('#mirror-domain')).toBeVisible();
+      await page.locator('#mirror-tls-mode').click();
+      await page.getByRole('option', { name: /ACME DNS-01/i }).click();
+      await page.locator('#mirror-dns-provider').click();
+      const cfOption = page.getByRole('option', { name: /cf-dns-e2e/i });
+      await expect(cfOption).toBeVisible();
+      await expect(cfOption).toContainText(/TXT supported/i);
+      await page.keyboard.press('Escape');
+
+      await closeDrawerDiscardingIfDirty(page);
 
       // Stage 3 smart auto-select & preflight hints on dedicated HAProxy and Xray(exit_sni_mux=false) reverse nodes
       const enrollReverseVariant = async (
@@ -585,7 +639,7 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       );
       await page.reload();
       await page.getByTestId('add-mirror-button').click();
-      await page.locator('#mirror-domain').fill('stage3-nodes.example.com');
+      await expect(page.locator('#mirror-subdomain')).toBeVisible();
 
       await page.locator('#mirror-node-id').click();
       await page.getByRole('option', { name: new RegExp(haRevNode.name) }).click();
@@ -599,9 +653,8 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       await page.locator('#mirror-listen-mode').click();
       await page.getByRole('option', { name: /Shared :443 \(Agent SNI Mux\)/i }).click();
       await expect(page.getByText(/currently has exit_sni_mux disabled/i)).toBeVisible();
-      await page.getByTestId('mirror-preflight-button').click();
       await expect(page.getByTestId('mirror-preflight-hint-exit-sni-mux')).toBeVisible({ timeout: 10_000 });
-      await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+      await closeDrawerDiscardingIfDirty(page);
 
       await api.delete(`/api/v1/nodes/${xrayNoMuxNode.id}`);
       await api.delete(`/api/v1/nodes/${haRevNode.id}`);
@@ -621,18 +674,17 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       await page.keyboard.press('Escape');
       await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
 
-      // Back to Mirrors tab for the remainder of the lifecycle checks
+      // Back to Mirrors tab for the remainder of the lifecycle checks (inline Delete button)
       await page.goto(`${isolated.baseURL}/subscriptions?tab=mirrors`);
 
-      await mirrorsTable.getByRole('button', { name: `Mirror actions for ${mirrorDomain}` }).click();
-      await page.getByRole('menuitem', { name: 'Delete' }).click();
+      await mirrorsTable.getByRole('button', { name: `Delete ${mirrorDomain}` }).click();
       const confirmDialog = page.getByRole('alertdialog');
       await expect(confirmDialog).toBeVisible();
       await confirmDialog.getByRole('button', { name: 'Delete Mirror' }).click();
       await expect(page.getByTestId('settings-mirrors-tab')).not.toContainText(updatedOrigin, {
         timeout: 10_000,
       });
-      await expect(page.getByText('No managed mirrors configured')).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByText('No managed mirrors yet')).toBeVisible({ timeout: 10_000 });
       await expectListenerClosed(editPort, mirrorDomain, certPEM);
 
       expect(consoleErrors).toEqual([]);

@@ -60,7 +60,7 @@ export const settingsRu = {
         'Базовый URL подписок должен использовать https:// (или оставьте пустым для автоопределения).',
       baseUrlOriginOnly: 'Укажите только схему и хост (без пути, параметров или фрагмента).',
       baseUrlInvalid: 'Введите корректный источник https://, например https://sub.example.com.',
-      mirrorUrlsCount: 'Допускается не более 16 зеркальных URL.',
+      mirrorUrlsCount: 'Допускается не более 64 зеркальных URL.',
       mirrorUrlLength: 'Длина каждого зеркального URL не должна превышать 2 048 символов.',
       mirrorUrlProtocol: 'Каждый зеркальный URL должен использовать протокол https://.',
       mirrorUrlOriginOnly:

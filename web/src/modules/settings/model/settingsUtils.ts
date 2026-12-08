@@ -5,7 +5,7 @@ import type {
   UpdateGeneralSettingsRequest,
 } from '@/api/types';
 
-export type SettingsTabId = 'general' | 'core' | 'sub-page' | 'telegram' | 'system';
+export type SettingsTabId = 'general' | 'core' | 'sub-page' | 'mirrors' | 'telegram' | 'system';
 
 export const MAX_TEMPLATE_BYTES = 256 * 1024;
 export const MAX_JSON_BODY_BYTES = 1024 * 1024;
@@ -29,6 +29,7 @@ export function resolveSettingsTab(raw: string | null): SettingsTabId {
   switch (raw) {
     case 'core':
     case 'sub-page':
+    case 'mirrors':
     case 'telegram':
     case 'system':
       return raw;
@@ -123,10 +124,54 @@ export type GeneralFieldErrorCode =
   | 'mirrorUrlDuplicate'
   | 'subPrefix';
 
-const MAX_SUB_MIRROR_URLS = 16;
+const MAX_SUB_MIRROR_URLS = 64;
 
 function normalizeOriginForCompare(raw: string): string {
   return raw.replace(/\/+$/, '').toLowerCase();
+}
+
+export function parseManualMirrorUrlLines(raw: string): string[] {
+  return raw
+    .split(/[\r\n,\s]+/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+}
+
+export function validateSingleManualMirrorUrl(
+  rawUrl: string,
+  existingUrls: readonly string[],
+  primaryBaseUrl: string,
+): { canonical: string | null; error: GeneralFieldErrorCode | null } {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return { canonical: null, error: 'mirrorUrlInvalid' };
+  if (trimmed.length > 2048) return { canonical: null, error: 'mirrorUrlLength' };
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return { canonical: null, error: 'mirrorUrlProtocol' };
+    if (
+      (parsed.pathname && parsed.pathname !== '/') ||
+      parsed.search ||
+      parsed.hash ||
+      parsed.username ||
+      parsed.password
+    ) {
+      return { canonical: null, error: 'mirrorUrlOriginOnly' };
+    }
+    const canonical = parsed.origin;
+    const key = normalizeOriginForCompare(canonical);
+    const seen = new Set<string>(existingUrls.map((u) => normalizeOriginForCompare(u)));
+    if (primaryBaseUrl.trim()) {
+      try {
+        seen.add(normalizeOriginForCompare(new URL(primaryBaseUrl.trim()).origin));
+      } catch {
+        seen.add(normalizeOriginForCompare(primaryBaseUrl.trim()));
+      }
+    }
+    if (seen.has(key)) return { canonical: null, error: 'mirrorUrlDuplicate' };
+    return { canonical, error: null };
+  } catch {
+    return { canonical: null, error: 'mirrorUrlInvalid' };
+  }
 }
 
 export function validateGeneralForm(form: GeneralFormState): {

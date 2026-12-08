@@ -12,6 +12,8 @@ import {
   ExternalLink as LucideExternalLink,
   Eye,
   EyeOff as LucideEyeOff,
+  FlipVertical2 as LucideMirror,
+  Globe as LucideGlobe,
   KeyRound,
   Lock as LucideLock,
   Menu as LucideMenu,
@@ -23,6 +25,8 @@ import {
   RotateCcw,
   Search as LucideSearch,
   SquareTerminal,
+  Star as LucideStar,
+  Trash2 as LucideTrash,
   X,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -138,4 +142,20 @@ export function PanelLeft(props: IconProps) {
 
 export function Download(props: IconProps) {
   return renderActionIcon(LucideDownload, props);
+}
+
+export function Globe(props: IconProps) {
+  return renderActionIcon(LucideGlobe, props);
+}
+
+export function Trash(props: IconProps) {
+  return renderActionIcon(LucideTrash, props);
+}
+
+export function Star(props: IconProps) {
+  return renderActionIcon(LucideStar, props);
+}
+
+export function Mirror(props: IconProps) {
+  return renderActionIcon(LucideMirror, props);
 }

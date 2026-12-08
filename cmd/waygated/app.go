@@ -734,6 +734,9 @@ func (a *App) initAdminHTTPServer(o *appOptions, subPrefix string, trustedProxie
 }
 
 func (a *App) buildAdminServerConfig(subPrefix string, trustedProxies []netip.Prefix, webFS fs.FS, webEmbedded bool, resolveIPs func(context.Context, string) ([]netip.Addr, error)) server.Config {
+	if a.settingsMgr != nil && a.providerRegistry != nil {
+		a.settingsMgr.SetProviderCatalog(a.providerRegistry)
+	}
 	reconcileMu := a.sharedReconcileMu()
 	return server.Config{
 		Store:            a.store,

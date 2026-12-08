@@ -1,34 +1,39 @@
 import type {
-  CreateMirrorRequest,
-  MirrorDTO,
   MirrorListenMode,
   MirrorPreflightHint,
-  MirrorPreflightRequest,
   MirrorPreflightResult,
   MirrorTLSMode,
   NodeDTO,
-  UpdateMirrorRequest,
 } from '@/api/types';
-import { isValidMirrorDomain } from '@/modules/mirrors';
+import {
+  type CreateMirrorPayload,
+  type MirrorPreflightPayload,
+  type MirrorRecordDTO,
+  type UpdateMirrorPayload,
+  isValidMirrorDomain,
+} from '@/modules/mirrors';
 import { STORY_NOW } from './fixtures';
+import { resetMockMirrorSettingsStore } from './mirrorSettingsStore';
 import { getMockNode } from './nodeStore';
 
-export const MOCK_MIRRORS: MirrorDTO[] = [
+export const MOCK_MIRRORS: MirrorRecordDTO[] = [
   {
     id: 1,
     node_id: 4,
     node_name: 'standby-fi-04',
     node_connection_mode: 'reverse',
     domain: 'sub-fi.example.com',
-    url: 'https://sub-fi.example.com:2096',
-    listen_mode: 'dedicated_port',
-    listen_port: 2096,
+    url: 'https://sub-fi.example.com',
+    listen_mode: 'agent_sni_mux',
+    listen_port: 443,
     tls_mode: 'custom_pem',
     cert_not_after: '2027-06-01T00:00:00Z',
     cert_issuer: 'Cloudflare Origin CA',
     cert_fingerprint: 'a1b2c3d4e5f60708901234567890abcd',
     has_cert: true,
     dns_provider_id: 2,
+    dns_zone_id: 'zone-example-001',
+    dns_zone_name: 'example.com',
     auto_dns: true,
     dns_proxied: true,
     enabled: true,
@@ -46,15 +51,17 @@ export const MOCK_MIRRORS: MirrorDTO[] = [
     node_name: 'standby-fi-04',
     node_connection_mode: 'reverse',
     domain: 'backup-fi.example.com',
-    url: 'https://backup-fi.example.com:8443',
-    listen_mode: 'dedicated_port',
-    listen_port: 8443,
+    url: 'https://backup-fi.example.com',
+    listen_mode: 'agent_sni_mux',
+    listen_port: 443,
     tls_mode: 'acme_dns01',
     acme_provider: 'letsencrypt_staging',
     acme_email: 'ops@example.com',
     acme_dns_provider: 'cloudflare',
     acme_last_renew_at: STORY_NOW,
     dns_provider_id: 2,
+    dns_zone_id: 'zone-example-001',
+    dns_zone_name: 'example.com',
     auto_dns: true,
     dns_proxied: false,
     cert_not_after: '2027-04-15T00:00:00Z',
@@ -72,22 +79,23 @@ export const MOCK_MIRRORS: MirrorDTO[] = [
   },
 ];
 
-let mirrorsState: MirrorDTO[] = MOCK_MIRRORS.map((m) => ({ ...m }));
+let mirrorsState: MirrorRecordDTO[] = MOCK_MIRRORS.map((m) => ({ ...m }));
 let nextMirrorId = 100;
 
 export function resetMockMirrorStore(): void {
   mirrorsState = MOCK_MIRRORS.map((m) => ({ ...m }));
+  resetMockMirrorSettingsStore();
   nextMirrorId = 100;
 }
 
-export function listMockMirrors(nodeId?: number, status?: string): MirrorDTO[] {
+export function listMockMirrors(nodeId?: number, status?: string): MirrorRecordDTO[] {
   return mirrorsState
     .filter((m) => (nodeId !== undefined ? m.node_id === nodeId : true))
     .filter((m) => (status ? m.status === status : true))
     .map((m) => ({ ...m }));
 }
 
-export function getMockMirror(id: number): MirrorDTO | undefined {
+export function getMockMirror(id: number): MirrorRecordDTO | undefined {
   const m = mirrorsState.find((item) => item.id === id);
   return m ? { ...m } : undefined;
 }
@@ -112,7 +120,7 @@ function nodeHasExitMux(node?: NodeDTO): boolean {
   return false;
 }
 
-export function preflightMockMirror(req: Partial<MirrorPreflightRequest>): MirrorPreflightResult {
+export function preflightMockMirror(req: Partial<MirrorPreflightPayload>): MirrorPreflightResult {
   const errors: string[] = [];
   const warnings: string[] = [];
   const hints: MirrorPreflightHint[] = [];
@@ -125,14 +133,26 @@ export function preflightMockMirror(req: Partial<MirrorPreflightRequest>): Mirro
   if (!domain || !isValidMirrorDomain(domain)) {
     errors.push('invalid mirror domain');
   }
+  if (req.dns_zone_name) {
+    const cleanZone = req.dns_zone_name
+      .trim()
+      .toLowerCase()
+      .replace(/^\.+|\.+$/g, '');
+    if (cleanZone && domain && domain !== cleanZone && !domain.endsWith(`.${cleanZone}`)) {
+      errors.push(`domain ${domain} does not belong to zone ${cleanZone}`);
+    }
+  }
   if (!node) {
     errors.push('target node not found');
   }
-  const conflict = Boolean(domain && mirrorsState.some((m) => m.domain === domain && m.listen_port === port));
+  const conflict = Boolean(
+    domain &&
+    mirrorsState.some((m) => m.id !== req.exclude_mirror_id && m.domain === domain && m.listen_port === port),
+  );
   if (conflict) {
     errors.push(`domain ${domain} on port ${port} is already configured`);
   }
-  const canPriv = node ? node.id === 1 : false;
+  const canPriv = node ? node.id !== 3 : false;
   if (node && listenMode === 'agent_sni_mux') {
     if (coreType === 'haproxy') {
       const msg = `node ${node.name} uses haproxy; select haproxy_sni instead`;
@@ -178,7 +198,7 @@ export function preflightMockMirror(req: Partial<MirrorPreflightRequest>): Mirro
     ...(exitMux !== undefined ? { exit_sni_mux: exitMux } : {}),
     mirror_supported: mirrorSupported,
     can_bind_privileged_port: canPriv,
-    resolved_ips: domain ? ['198.51.100.84'] : [],
+    resolved_ips: domain && !req.auto_dns ? ['198.51.100.84'] : [],
     port_conflict: conflict,
     errors,
     warnings,
@@ -186,8 +206,8 @@ export function preflightMockMirror(req: Partial<MirrorPreflightRequest>): Mirro
   };
 }
 
-export function createMockMirror(req: Partial<CreateMirrorRequest>): {
-  mirror?: MirrorDTO;
+export function createMockMirror(req: Partial<CreateMirrorPayload>): {
+  mirror?: MirrorRecordDTO;
   status?: number;
   code?: string;
   error?: string;
@@ -204,9 +224,6 @@ export function createMockMirror(req: Partial<CreateMirrorRequest>): {
   const domain = req.domain.trim().toLowerCase().replace(/\.$/, '');
   if (mirrorsState.some((m) => m.domain === domain && m.listen_port === port)) {
     return { status: 409, code: 'conflict', error: 'mirror already exists for this domain and port' };
-  }
-  if (mirrorsState.length >= 16) {
-    return { status: 409, code: 'conflict', error: 'global subscription mirror limit reached' };
   }
   const isAcme = tlsMode === 'acme_dns01' || tlsMode === 'acme_alpn01';
   if (tlsMode === 'acme_dns01' && !req.dns_provider_id) {
@@ -226,14 +243,14 @@ export function createMockMirror(req: Partial<CreateMirrorRequest>): {
     return { status: 404, code: 'not_found', error: 'target node not found' };
   }
   const enabled = req.enabled ?? true;
-  const created: MirrorDTO = {
+  const created: MirrorRecordDTO = {
     id: nextMirrorId++,
     node_id: node.id,
     node_name: node.name,
     node_connection_mode: (node.connection_mode as 'direct' | 'reverse') ?? 'reverse',
     domain,
     url: buildMirrorOrigin(domain, port),
-    listen_mode: (req.listen_mode ?? 'dedicated_port') as MirrorListenMode,
+    listen_mode: listenMode,
     listen_port: port,
     tls_mode: tlsMode,
     ...(isAcme
@@ -245,6 +262,8 @@ export function createMockMirror(req: Partial<CreateMirrorRequest>): {
         }
       : {}),
     ...(req.dns_provider_id ? { dns_provider_id: req.dns_provider_id } : {}),
+    ...(req.dns_zone_id ? { dns_zone_id: req.dns_zone_id } : {}),
+    ...(req.dns_zone_name ? { dns_zone_name: req.dns_zone_name } : {}),
     auto_dns: Boolean(req.auto_dns),
     dns_proxied: Boolean(req.auto_dns && tlsMode !== 'acme_alpn01' && req.dns_proxied),
     cert_not_after: '2027-12-01T00:00:00Z',
@@ -266,8 +285,8 @@ export function createMockMirror(req: Partial<CreateMirrorRequest>): {
 
 export function patchMockMirror(
   id: number,
-  patch: Partial<UpdateMirrorRequest>,
-): { mirror?: MirrorDTO; status?: number; code?: string; error?: string } {
+  patch: Partial<UpdateMirrorPayload>,
+): { mirror?: MirrorRecordDTO; status?: number; code?: string; error?: string } {
   const idx = mirrorsState.findIndex((m) => m.id === id);
   if (idx < 0) return { status: 404, code: 'not_found', error: 'mirror not found' };
   const cur = mirrorsState[idx]!;
@@ -285,7 +304,7 @@ export function patchMockMirror(
   const nextAutoDns = patch.auto_dns ?? cur.auto_dns;
   const nextProxied =
     nextAutoDns && nextTlsMode !== 'acme_alpn01' ? (patch.dns_proxied ?? cur.dns_proxied) : false;
-  const updated: MirrorDTO = {
+  const updated: MirrorRecordDTO = {
     ...cur,
     domain: nextDomain,
     listen_mode: (patch.listen_mode ?? cur.listen_mode) as MirrorListenMode,
@@ -294,6 +313,8 @@ export function patchMockMirror(
     acme_provider: patch.acme_provider ?? cur.acme_provider,
     acme_email: patch.acme_email ?? cur.acme_email,
     dns_provider_id: nextDnsProviderId,
+    dns_zone_id: patch.clear_dns_provider ? undefined : (patch.dns_zone_id ?? cur.dns_zone_id),
+    dns_zone_name: patch.clear_dns_provider ? undefined : (patch.dns_zone_name ?? cur.dns_zone_name),
     auto_dns: nextAutoDns,
     dns_proxied: nextProxied,
     url: buildMirrorOrigin(nextDomain, nextPort),
@@ -312,11 +333,11 @@ export function deleteMockMirror(id: number): boolean {
   return mirrorsState.length < before;
 }
 
-export function checkMockMirror(id: number): MirrorDTO | undefined {
+export function checkMockMirror(id: number): MirrorRecordDTO | undefined {
   const idx = mirrorsState.findIndex((m) => m.id === id);
   if (idx < 0) return undefined;
   const cur = mirrorsState[idx]!;
-  const updated: MirrorDTO = {
+  const updated: MirrorRecordDTO = {
     ...cur,
     status: cur.enabled ? 'active' : 'disabled',
     last_check_at: STORY_NOW,
@@ -330,7 +351,7 @@ export function checkMockMirror(id: number): MirrorDTO | undefined {
 }
 
 export function renewMockMirror(id: number): {
-  mirror?: MirrorDTO;
+  mirror?: MirrorRecordDTO;
   status?: number;
   code?: string;
   error?: string;
@@ -341,7 +362,7 @@ export function renewMockMirror(id: number): {
   if (cur.tls_mode !== 'acme_dns01' && cur.tls_mode !== 'acme_alpn01') {
     return { status: 400, code: 'bad_request', error: 'manual renewal is only available for ACME mirrors' };
   }
-  const updated: MirrorDTO = {
+  const updated: MirrorRecordDTO = {
     ...cur,
     cert_not_after: '2027-07-01T00:00:00Z',
     cert_issuer: cur.acme_provider === 'letsencrypt_staging' ? "Let's Encrypt Staging" : "Let's Encrypt",

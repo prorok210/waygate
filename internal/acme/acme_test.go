@@ -36,10 +36,12 @@ import (
 )
 
 type memTXTProvider struct {
-	mu          sync.Mutex
-	records     map[string]string
-	upsertCalls int
-	deleteCalls int
+	mu               sync.Mutex
+	records          map[string]string
+	upsertCalls      int
+	deleteCalls      int
+	lastUpsertZoneID string
+	lastDeleteZoneID string
 }
 
 func newMemTXTProvider() *memTXTProvider {
@@ -55,14 +57,16 @@ func (m *memTXTProvider) UpsertTXTRecord(_ context.Context, req ipmgmt.TXTUpsert
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.upsertCalls++
+	m.lastUpsertZoneID = req.ZoneID
 	m.records[req.Name] = req.Content
-	return ipmgmt.TXTRecordChange{ZoneID: "z-1", RecordID: "txt-1", Name: req.Name, Content: req.Content, TTL: 120, Created: true}, nil
+	return ipmgmt.TXTRecordChange{ZoneID: req.ZoneID, RecordID: "txt-1", Name: req.Name, Content: req.Content, TTL: 120, Created: true}, nil
 }
 
 func (m *memTXTProvider) DeleteTXTRecord(_ context.Context, req ipmgmt.TXTDeleteRequest) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.deleteCalls++
+	m.lastDeleteZoneID = req.ZoneID
 	if req.Content == "" || m.records[req.Name] == req.Content {
 		delete(m.records, req.Name)
 	}
@@ -417,6 +421,7 @@ func TestManager_DNS01IssueAccountPersistenceAndCleanupOnFailure(t *testing.T) {
 		Email:       "ops@example.com",
 		Mode:        ModeDNS01,
 		DNSProvider: txtProv,
+		DNSZoneID:   "zone-edge-002",
 	})
 	require.NoError(t, err)
 	assert.Contains(t, res1.CertPEM, "BEGIN CERTIFICATE")
@@ -425,11 +430,13 @@ func TestManager_DNS01IssueAccountPersistenceAndCleanupOnFailure(t *testing.T) {
 	assert.Len(t, res1.Fingerprint, 64)
 	assert.Equal(t, int64(1), srv.newAcctCnt.Load())
 
-	// TXT record MUST have been cleaned up after verification.
+	// TXT record MUST have been cleaned up after verification with matching zone_id.
 	txtProv.mu.Lock()
 	assert.Empty(t, txtProv.records)
 	assert.Equal(t, 1, txtProv.upsertCalls)
 	assert.Equal(t, 1, txtProv.deleteCalls)
+	assert.Equal(t, "zone-edge-002", txtProv.lastUpsertZoneID)
+	assert.Equal(t, "zone-edge-002", txtProv.lastDeleteZoneID)
 	txtProv.mu.Unlock()
 
 	// Account must be encrypted at rest and reused on next issuance.

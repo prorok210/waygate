@@ -1,30 +1,35 @@
 import { useQuery } from '@tanstack/react-query';
-import type { MirrorDTO, MirrorListenMode, MirrorTLSMode, NodeDTO } from '@/api/types';
+import type { NodeDTO } from '@/api/types';
 import {
   Button,
   Drawer,
   FormField,
   InlineAlertBanner,
-  Probe,
   Select,
   type SelectOption,
-  TextInput,
-  Textarea,
+  Skeleton,
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { providersQueries } from '@/modules/providers';
+import { type MirrorRecordDTO, mirrorsQueries } from '../api/mirrors.queries';
 import { useMirrorForm } from '../hooks/useMirrorForm';
-import { isACMETLSMode, isShared443Mode, nodeHasExitSniMux } from '../model/mirrorValidation';
-import { type DnsProviderChoice, MirrorFormACMESection } from './MirrorFormACMESection';
+import { DEFAULT_MIRROR_SETTINGS, type MirrorSettingsDTO } from '../model/mirrorSettings';
+import { nodeHasExitSniMux } from '../model/mirrorValidation';
+import { MirrorDomainField } from './MirrorDomainField';
+import type { DnsProviderChoice } from './MirrorFormACMESection';
+import { MirrorFormAdvancedSection } from './MirrorFormAdvancedSection';
 import { MirrorFormPreflightPanel } from './MirrorFormPreflightPanel';
 
 export interface MirrorFormDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  editingMirror: MirrorDTO | null;
+  editingMirror: MirrorRecordDTO | null;
   defaultNodeId?: number;
   nodes: readonly NodeDTO[];
-  onSaved?: (mirror: MirrorDTO) => void;
+  existingMirrors?: readonly MirrorRecordDTO[];
+  onSaved?: (mirror: MirrorRecordDTO) => void;
+  onRenew?: (mirror: MirrorRecordDTO) => void;
+  renewBusy?: boolean;
 }
 
 export function MirrorFormDrawer({
@@ -33,9 +38,13 @@ export function MirrorFormDrawer({
   editingMirror,
   defaultNodeId,
   nodes,
+  existingMirrors = [],
   onSaved,
+  onRenew,
+  renewBusy,
 }: MirrorFormDrawerProps) {
   const { t } = useI18n();
+  const settingsQuery = useQuery({ ...mirrorsQueries.settings(), enabled: open, retry: false });
   const reverseNodes = nodes.filter(
     (node) => (node.connection_mode ?? 'direct').trim().toLowerCase() === 'reverse',
   );
@@ -43,6 +52,31 @@ export function MirrorFormDrawer({
   if (!open) {
     return null;
   }
+
+  const title = editingMirror
+    ? t('mirrors.form.editTitle', { domain: editingMirror.domain })
+    : t('mirrors.form.createTitle');
+
+  if (settingsQuery.isPending && !settingsQuery.data) {
+    return (
+      <Drawer
+        open={open}
+        onOpenChange={onOpenChange}
+        width={520}
+        title={title}
+        subtitle={t('mirrors.form.subtitle')}
+        closeLabel={t('common.dialog.closeAria')}
+      >
+        <div className="flex flex-col gap-3">
+          <Skeleton variant="row" />
+          <Skeleton variant="row" />
+          <Skeleton variant="row" />
+        </div>
+      </Drawer>
+    );
+  }
+
+  const resolvedSettings: MirrorSettingsDTO = settingsQuery.data ?? DEFAULT_MIRROR_SETTINGS;
 
   return (
     <MirrorFormDrawerBody
@@ -52,12 +86,12 @@ export function MirrorFormDrawer({
       editingMirror={editingMirror}
       defaultNodeId={defaultNodeId}
       reverseNodes={reverseNodes}
+      mirrorSettings={resolvedSettings}
+      existingMirrors={existingMirrors}
       onSaved={onSaved}
-      title={
-        editingMirror
-          ? t('mirrors.form.editTitle', { domain: editingMirror.domain })
-          : t('mirrors.form.createTitle')
-      }
+      onRenew={onRenew}
+      renewBusy={renewBusy}
+      title={title}
     />
   );
 }
@@ -68,15 +102,23 @@ function MirrorFormDrawerBody({
   editingMirror,
   defaultNodeId,
   reverseNodes,
+  mirrorSettings,
+  existingMirrors,
   onSaved,
+  onRenew,
+  renewBusy,
   title,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  editingMirror: MirrorDTO | null;
+  editingMirror: MirrorRecordDTO | null;
   defaultNodeId?: number;
   reverseNodes: readonly NodeDTO[];
-  onSaved?: (mirror: MirrorDTO) => void;
+  mirrorSettings: MirrorSettingsDTO;
+  existingMirrors: readonly MirrorRecordDTO[];
+  onSaved?: (mirror: MirrorRecordDTO) => void;
+  onRenew?: (mirror: MirrorRecordDTO) => void;
+  renewBusy?: boolean;
   title: string;
 }) {
   const { t } = useI18n();
@@ -102,6 +144,8 @@ function MirrorFormDrawerBody({
     editingMirror,
     defaultNodeId,
     reverseNodes,
+    mirrorSettings,
+    existingMirrors,
     txtSupportByProviderId,
     onSaved: (mirror) => {
       onSaved?.(mirror);
@@ -112,13 +156,11 @@ function MirrorFormDrawerBody({
   const selectedNode = reverseNodes.find((n) => String(n.id) === form.values.node_id);
   const selectedCoreType = (selectedNode?.core_type ?? '').trim().toLowerCase();
   const selectedHasExitMux = nodeHasExitSniMux(selectedNode);
-  const shared443 = isShared443Mode(form.values.listen_mode);
 
   const selectedDnsProvider = dnsProviders.find(
     (entry) => String(entry.provider.id) === form.values.dns_provider_id,
   );
   const selectedSupportsTxt = selectedDnsProvider ? selectedDnsProvider.canManageTxt : undefined;
-  const isAcmeMode = isACMETLSMode(form.values.tls_mode);
 
   const nodeOptions: SelectOption[] = reverseNodes.map((n) => ({
     value: String(n.id),
@@ -127,40 +169,6 @@ function MirrorFormDrawerBody({
       n.tunnel?.connected ? t('mirrors.form.preflightNodeOnline') : t('mirrors.form.preflightNodeOffline')
     }`,
   }));
-
-  const listenModeOptions: SelectOption[] = [
-    {
-      value: 'agent_sni_mux',
-      label: t('mirrors.modes.agent_sni_mux'),
-      description:
-        selectedCoreType === 'haproxy'
-          ? t('mirrors.modeDescriptions.notForHaproxy')
-          : t('mirrors.modeDescriptions.agent_sni_mux'),
-      disabled: selectedCoreType === 'haproxy',
-    },
-    {
-      value: 'haproxy_sni',
-      label: t('mirrors.modes.haproxy_sni'),
-      description:
-        selectedCoreType === 'haproxy'
-          ? t('mirrors.modeDescriptions.haproxy_sni')
-          : t('mirrors.modeDescriptions.haproxyOnly'),
-      disabled: selectedCoreType !== 'haproxy',
-    },
-    {
-      value: 'dedicated_port',
-      label: t('mirrors.modes.dedicated_port'),
-      description: t('mirrors.modeDescriptions.dedicated_port'),
-    },
-    { value: 'reverse_proxy', label: t('mirrors.modes.reverse_proxy'), disabled: true },
-  ];
-
-  const tlsModeOptions: SelectOption[] = [
-    { value: 'custom_pem', label: t('mirrors.tlsModes.custom_pem') },
-    { value: 'acme_dns01', label: t('mirrors.tlsModes.acme_dns01') },
-    { value: 'acme_alpn01', label: t('mirrors.tlsModes.acme_alpn01') },
-    { value: 'acme_http01', label: t('mirrors.tlsModes.acme_http01'), disabled: true },
-  ];
 
   return (
     <Drawer
@@ -175,33 +183,20 @@ function MirrorFormDrawerBody({
       discardLabel={t('settings.discardChanges')}
       closeLabel={t('common.dialog.closeAria')}
       footer={({ requestClose }) => (
-        <div className="flex w-full flex-wrap items-center justify-between gap-2">
-          <Button
-            type="button"
-            variant="secondary"
-            leftIcon={<Probe size={14} />}
-            loading={form.preflightPending}
-            disabled={reverseNodes.length === 0 || form.savePending}
-            onClick={form.handlePreflight}
-            data-testid="mirror-preflight-button"
-          >
-            {form.preflightPending ? t('mirrors.form.preflightRunning') : t('mirrors.form.preflightButton')}
+        <div className="flex w-full items-center justify-end gap-2">
+          <Button type="button" variant="ghost" onClick={requestClose}>
+            {t('mirrors.form.cancel')}
           </Button>
-          <div className="flex items-center gap-2">
-            <Button type="button" variant="ghost" onClick={requestClose}>
-              {t('mirrors.form.cancel')}
-            </Button>
-            <Button
-              type="submit"
-              form="mirror-form"
-              variant="primary"
-              loading={form.savePending}
-              disabled={reverseNodes.length === 0 || form.savePending}
-              data-testid="mirror-submit-button"
-            >
-              {form.isEdit ? t('mirrors.form.saveEdit') : t('mirrors.form.saveCreate')}
-            </Button>
-          </div>
+          <Button
+            type="submit"
+            form="mirror-form"
+            variant="primary"
+            loading={form.savePending}
+            disabled={reverseNodes.length === 0 || form.savePending}
+            data-testid="mirror-submit-button"
+          >
+            {form.isEdit ? t('mirrors.form.saveEdit') : t('mirrors.form.saveCreate')}
+          </Button>
         </div>
       )}
     >
@@ -235,55 +230,16 @@ function MirrorFormDrawerBody({
           />
         </FormField>
 
-        <FormField
-          id="mirror-domain"
-          label={t('mirrors.form.domainLabel')}
-          helperText={t('mirrors.form.domainHelper')}
-          error={form.fieldErrors.domain}
-          required
-        >
-          <TextInput
-            id="mirror-domain"
-            name="domain"
-            value={form.values.domain}
-            onChange={(e) => form.updateField('domain', e.target.value)}
-            placeholder={t('mirrors.form.domainPlaceholder')}
-            hasError={Boolean(form.fieldErrors.domain)}
-          />
-        </FormField>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <FormField id="mirror-listen-mode" label={t('mirrors.form.listenModeLabel')}>
-            <Select
-              id="mirror-listen-mode"
-              value={form.values.listen_mode}
-              onValueChange={(next) => form.updateField('listen_mode', next as MirrorListenMode)}
-              options={listenModeOptions}
-            />
-          </FormField>
-
-          <FormField
-            id="mirror-listen-port"
-            label={t('mirrors.form.listenPortLabel')}
-            helperText={
-              shared443 ? t('mirrors.form.listenPortShared443Helper') : t('mirrors.form.listenPortHelper')
-            }
-            error={form.fieldErrors.listen_port}
-            required
-          >
-            <TextInput
-              id="mirror-listen-port"
-              name="listen_port"
-              type="number"
-              min={1}
-              max={65535}
-              value={form.values.listen_port}
-              disabled={shared443}
-              onChange={(e) => form.updateField('listen_port', e.target.value)}
-              hasError={Boolean(form.fieldErrors.listen_port)}
-            />
-          </FormField>
-        </div>
+        <MirrorDomainField
+          values={form.values}
+          fieldErrors={form.fieldErrors}
+          activeZones={form.activeZones}
+          onSubdomainChange={(next) => form.updateField('subdomain', next)}
+          onDomainChange={(next) => form.updateField('domain', next)}
+          onSelectZone={form.selectBoundZone}
+          onRegenerate={form.regenerateSubdomain}
+          onSwitchMode={form.switchDomainMode}
+        />
 
         {form.values.listen_mode === 'agent_sni_mux' && selectedCoreType === 'xray' && !selectedHasExitMux ? (
           <InlineAlertBanner severity="warning" message={t('mirrors.form.xrayExitSniMuxOffNotice')} />
@@ -292,93 +248,28 @@ function MirrorFormDrawerBody({
         {form.preflightError ? <InlineAlertBanner severity="error" message={form.preflightError} /> : null}
 
         {form.preflightResult ? (
-          <MirrorFormPreflightPanel result={form.preflightResult} listenMode={form.values.listen_mode} />
+          <MirrorFormPreflightPanel
+            result={form.preflightResult}
+            listenMode={form.values.listen_mode}
+            autoDns={form.values.auto_dns}
+            zoneName={form.values.dns_zone_name || undefined}
+            pending={form.preflightPending}
+            onRecheck={form.handlePreflight}
+          />
         ) : null}
 
-        <FormField id="mirror-tls-mode" label={t('mirrors.form.tlsModeLabel')}>
-          <Select
-            id="mirror-tls-mode"
-            value={form.values.tls_mode}
-            onValueChange={(next) => form.updateField('tls_mode', next as MirrorTLSMode)}
-            options={tlsModeOptions}
-          />
-        </FormField>
-
-        <MirrorFormACMESection
+        <MirrorFormAdvancedSection
+          isEdit={form.isEdit}
           values={form.values}
           fieldErrors={form.fieldErrors}
-          updateField={form.updateField}
+          selectedCoreType={selectedCoreType}
           dnsProviders={dnsProviders}
+          selectedSupportsTxt={selectedSupportsTxt}
           editingMirror={editingMirror}
+          onRenew={onRenew}
+          renewBusy={renewBusy}
+          updateField={form.updateField}
         />
-
-        {selectedSupportsTxt === false && form.values.tls_mode === 'acme_dns01' ? (
-          <InlineAlertBanner
-            severity="warning"
-            message={t('mirrors.form.validation.dnsProviderTxtUnsupported')}
-          />
-        ) : null}
-
-        {isAcmeMode ? null : form.isEdit && !form.values.replaceCert ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line-hairline bg-input p-3">
-            <span className="type-meta text-fg-secondary">{t('mirrors.form.existingCertHint')}</span>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => form.updateField('replaceCert', true)}
-            >
-              {t('mirrors.form.replaceCertButton')}
-            </Button>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-3">
-            <FormField
-              id="mirror-cert-pem"
-              label={t('mirrors.form.certPemLabel')}
-              error={form.fieldErrors.cert_pem}
-              required={!form.isEdit || form.values.replaceCert}
-            >
-              <Textarea
-                id="mirror-cert-pem"
-                name="cert_pem"
-                rows={4}
-                className="font-mono"
-                value={form.values.cert_pem}
-                onChange={(e) => form.updateField('cert_pem', e.target.value)}
-                placeholder={t('mirrors.form.certPemPlaceholder')}
-                hasError={Boolean(form.fieldErrors.cert_pem)}
-              />
-            </FormField>
-
-            <FormField
-              id="mirror-key-pem"
-              label={t('mirrors.form.keyPemLabel')}
-              error={form.fieldErrors.key_pem}
-              required={!form.isEdit || form.values.replaceCert}
-            >
-              <Textarea
-                id="mirror-key-pem"
-                name="key_pem"
-                rows={4}
-                className="font-mono"
-                value={form.values.key_pem}
-                onChange={(e) => form.updateField('key_pem', e.target.value)}
-                placeholder={t('mirrors.form.keyPemPlaceholder')}
-                hasError={Boolean(form.fieldErrors.key_pem)}
-              />
-            </FormField>
-          </div>
-        )}
-
-        <label className="flex cursor-pointer items-center gap-2 text-fg">
-          <input
-            type="checkbox"
-            checked={form.values.enabled}
-            onChange={(e) => form.updateField('enabled', e.target.checked)}
-          />
-          <span className="type-table">{t('mirrors.form.enabledLabel')}</span>
-        </label>
       </form>
     </Drawer>
   );

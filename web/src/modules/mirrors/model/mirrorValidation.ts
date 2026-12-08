@@ -1,13 +1,21 @@
 import type { MirrorACMEProvider, MirrorDTO, MirrorListenMode, MirrorTLSMode, NodeDTO } from '@/api/types';
+import { isValidSubdomainLabel } from './subdomainGenerator';
 
-export const MAX_MANAGED_MIRRORS = 16;
+export const MAX_MANAGED_MIRRORS = 64;
 export const MIRROR_CERT_EXPIRING_DAYS = 14;
 export const SYSTEMD_CAP_NET_BIND_DROPIN_SNIPPET = `[Service]
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 AmbientCapabilities=CAP_NET_BIND_SERVICE`;
 
+export type MirrorDomainInputMode = 'zone' | 'manual';
+
 export interface MirrorFormValues {
   node_id: string;
+  domain_mode: MirrorDomainInputMode;
+  selected_zone_key: string;
+  subdomain: string;
+  dns_zone_id: string;
+  dns_zone_name: string;
   domain: string;
   listen_mode: MirrorListenMode;
   listen_port: string;
@@ -24,7 +32,14 @@ export interface MirrorFormValues {
 }
 
 export type MirrorFormField =
-  'node_id' | 'domain' | 'listen_port' | 'acme_email' | 'dns_provider_id' | 'cert_pem' | 'key_pem';
+  | 'node_id'
+  | 'subdomain'
+  | 'domain'
+  | 'listen_port'
+  | 'acme_email'
+  | 'dns_provider_id'
+  | 'cert_pem'
+  | 'key_pem';
 
 export type MirrorFormErrors = Partial<Record<MirrorFormField, string>>;
 
@@ -67,10 +82,10 @@ export function recommendedListenModeForNode(node?: NodeDTO): {
   if (coreType === 'haproxy') {
     return { listen_mode: 'haproxy_sni', listen_port: '443' };
   }
-  if (coreType === 'xray' && nodeHasExitSniMux(node)) {
+  if (coreType === 'none' || (coreType === 'xray' && nodeHasExitSniMux(node))) {
     return { listen_mode: 'agent_sni_mux', listen_port: '443' };
   }
-  return { listen_mode: 'dedicated_port', listen_port: '2096' };
+  return { listen_mode: 'dedicated_port', listen_port: '8443' };
 }
 
 export function getMirrorCertExpiryStatus(certNotAfter?: string, nowMs = Date.now()): MirrorCertExpiryStatus {
@@ -116,6 +131,8 @@ export function parseMirrorPort(raw: string): number | null {
 
 export interface MirrorValidationMessages {
   nodeRequired: string;
+  subdomainRequired?: string;
+  subdomainInvalid?: string;
   domainRequired: string;
   domainInvalid: string;
   portRange: string;
@@ -145,11 +162,20 @@ export function validateMirrorForm(
     errors.node_id = messages.nodeRequired;
   }
 
-  const trimmedDomain = values.domain.trim();
-  if (!trimmedDomain) {
-    errors.domain = messages.domainRequired;
-  } else if (!isValidMirrorDomain(trimmedDomain)) {
-    errors.domain = messages.domainInvalid;
+  if (values.domain_mode === 'zone') {
+    const trimmedSub = values.subdomain.trim();
+    if (!trimmedSub) {
+      errors.subdomain = messages.subdomainRequired ?? messages.domainRequired;
+    } else if (!isValidSubdomainLabel(trimmedSub)) {
+      errors.subdomain = messages.subdomainInvalid ?? messages.domainInvalid;
+    }
+  } else {
+    const trimmedDomain = values.domain.trim();
+    if (!trimmedDomain) {
+      errors.domain = messages.domainRequired;
+    } else if (!isValidMirrorDomain(trimmedDomain)) {
+      errors.domain = messages.domainInvalid;
+    }
   }
 
   const parsedPort = parseMirrorPort(values.listen_port);

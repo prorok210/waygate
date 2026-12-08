@@ -1,27 +1,27 @@
 import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import type { MirrorDTO, NodeDTO } from '@/api/types';
+import type { NodeDTO } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
-import { Button, Plus, Probe, Refresh, StatusBadge } from '@/common/ui';
+import { Button, Mirror, PauseIcon, PlayIcon, Plus, Probe, StatusBadge, Trash } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import { mirrorsQueries } from '../api/mirrors.queries';
+import { type MirrorRecordDTO, mirrorsQueries } from '../api/mirrors.queries';
 import { useMirrorActions } from '../hooks/useMirrorActions';
-import { getMirrorCertExpiryStatus, isACMETLSMode } from '../model/mirrorValidation';
+import { getMirrorCertExpiryStatus } from '../model/mirrorValidation';
 import { MirrorDeleteDialog } from './MirrorDeleteDialog';
 import { MirrorStatusBadge } from './MirrorStatusBadge';
 
 export interface NodeMirrorsCardProps {
   node: NodeDTO;
   onAddMirror: () => void;
-  onEditMirror: (mirror: MirrorDTO) => void;
+  onEditMirror: (mirror: MirrorRecordDTO) => void;
 }
 
 export function NodeMirrorsCard({ node, onAddMirror, onEditMirror }: NodeMirrorsCardProps) {
   const { t } = useI18n();
   const mirrorsQuery = useQuery(mirrorsQueries.list(node.id));
   const actions = useMirrorActions();
-  const [deleteTarget, setDeleteTarget] = useState<MirrorDTO | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<MirrorRecordDTO | null>(null);
 
   const mirrors = mirrorsQuery.data?.items ?? [];
 
@@ -32,7 +32,10 @@ export function NodeMirrorsCard({ node, onAddMirror, onEditMirror }: NodeMirrors
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-0.5">
-          <h3 className="type-heading-display text-fg">{t('mirrors.nodeCard.heading')}</h3>
+          <div className="flex items-center gap-2">
+            <Mirror size={16} className="shrink-0 text-fg-secondary" />
+            <h3 className="type-heading-display text-fg">{t('mirrors.nodeCard.heading')}</h3>
+          </div>
           <p className="type-meta text-fg-secondary">{t('mirrors.nodeCard.subtitle')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -70,7 +73,8 @@ export function NodeMirrorsCard({ node, onAddMirror, onEditMirror }: NodeMirrors
               <div
                 key={mirror.id}
                 data-testid={`node-mirror-row-${mirror.id}`}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line-hairline bg-input px-3.5 py-2.5"
+                onClick={() => onEditMirror(mirror)}
+                className="flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-lg border border-line-hairline bg-input px-3.5 py-2.5 transition-colors hover:border-line-control-hover"
               >
                 <div className="flex min-w-0 flex-col gap-1">
                   <div className="flex flex-wrap items-center gap-2">
@@ -118,20 +122,7 @@ export function NodeMirrorsCard({ node, onAddMirror, onEditMirror }: NodeMirrors
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {isACMETLSMode(mirror.tls_mode) ? (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      leftIcon={<Refresh size={12} />}
-                      disabled={!mirror.enabled || isBusy}
-                      onClick={() => actions.renewMirror(mirror)}
-                      data-testid={`node-mirror-renew-${mirror.id}`}
-                    >
-                      {t('mirrors.actions.renewTls')}
-                    </Button>
-                  ) : null}
+                <div className="flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
                   <Button
                     type="button"
                     variant="secondary"
@@ -142,17 +133,26 @@ export function NodeMirrorsCard({ node, onAddMirror, onEditMirror }: NodeMirrors
                   >
                     {t('mirrors.actions.checkNow')}
                   </Button>
-                  <Button type="button" variant="ghost" size="sm" onClick={() => onEditMirror(mirror)}>
-                    {t('mirrors.actions.edit')}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    leftIcon={mirror.enabled ? <PauseIcon size={12} /> : <PlayIcon size={12} />}
+                    disabled={isBusy}
+                    onClick={() => actions.toggleMirror(mirror, !mirror.enabled)}
+                  >
+                    {mirror.enabled ? t('mirrors.actions.disable') : t('mirrors.actions.enable')}
                   </Button>
                   <Button
                     type="button"
-                    variant="danger-outline"
+                    variant="ghost"
                     size="sm"
                     disabled={isBusy}
+                    aria-label={`${t('mirrors.actions.delete')} ${mirror.domain}`}
+                    className="text-fg-secondary hover:text-crit"
                     onClick={() => setDeleteTarget(mirror)}
                   >
-                    {t('mirrors.actions.delete')}
+                    <Trash size={14} />
                   </Button>
                 </div>
               </div>

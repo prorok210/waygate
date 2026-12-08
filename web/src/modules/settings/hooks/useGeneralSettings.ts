@@ -104,8 +104,9 @@ export function useGeneralSettings(onDirtyChange: (dirty: boolean) => void) {
     },
   });
 
-  const submitGeneral = () => {
-    const { errors, payload } = validateGeneralForm(form);
+  const submitGeneralWithOverride = (override?: Partial<GeneralFormState>) => {
+    const candidateForm = override ? { ...form, ...override } : form;
+    const { errors, payload } = validateGeneralForm(candidateForm);
     const localizedErrors: Partial<Record<keyof GeneralFormState, string>> = {};
     for (const [key, code] of Object.entries(errors) as Array<
       [keyof GeneralFormState, GeneralFieldErrorCode | undefined]
@@ -119,6 +120,8 @@ export function useGeneralSettings(onDirtyChange: (dirty: boolean) => void) {
     setApiError(null);
     saveMutation.mutate(payload);
   };
+
+  const submitGeneral = () => submitGeneralWithOverride();
 
   const resetChanges = () => {
     setDraft(null);
@@ -149,6 +152,7 @@ export function useGeneralSettings(onDirtyChange: (dirty: boolean) => void) {
     isSaving: saveMutation.isPending,
     updateField,
     submitGeneral,
+    submitGeneralWithOverride,
     resetChanges,
   };
 }

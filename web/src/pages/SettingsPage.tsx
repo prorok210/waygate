@@ -3,6 +3,7 @@ import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import { ConfirmDialog, SubHeaderStrip, Tabs } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useDirtyGuard } from '@/modules/live';
+import { MirrorDefaultsSettingsTab } from '@/modules/mirrors';
 import {
   CoreSettingsTab,
   GeneralSettingsTab,
@@ -72,6 +73,12 @@ export function SettingsPage() {
             value: 'sub-page',
             label: t('settings.tabs.subPage'),
             content: <SubPageSettingsTab onDirtyChange={handleDirtyChange} />,
+          },
+          {
+            id: 'settings-tab-mirrors',
+            value: 'mirrors',
+            label: t('settings.tabs.mirrors'),
+            content: <MirrorDefaultsSettingsTab onDirtyChange={handleDirtyChange} />,
           },
           {
             id: 'settings-tab-telegram',

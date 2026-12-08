@@ -2,7 +2,20 @@ import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { MOCK_NODES } from '@/app/mocks/fixtures';
 import { MOCK_MIRRORS } from '@/app/mocks/mirrorStore';
+import { mirrorsEn } from '@/i18n/locales/en/mirrors';
+import { mirrorsRu } from '@/i18n/locales/ru/mirrors';
 import { renderWithProviders } from '@/test/testUtils';
+import {
+  DEFAULT_MIRROR_SETTINGS,
+  matchDomainToBoundZone,
+  resolveEffectiveDefaultTlsMode,
+  validateMirrorSettingsDraft,
+} from '../model/mirrorSettings';
+import {
+  composeMirrorDomain,
+  generateSubdomainLabel,
+  isValidSubdomainLabel,
+} from '../model/subdomainGenerator';
 import {
   getMirrorCertExpiryStatus,
   isACMETLSMode,
@@ -35,6 +48,11 @@ const MESSAGES = {
 function makeValues(overrides: Partial<MirrorFormValues> = {}): MirrorFormValues {
   return {
     node_id: '4',
+    domain_mode: 'manual',
+    selected_zone_key: '',
+    subdomain: '',
+    dns_zone_id: '',
+    dns_zone_name: '',
     domain: 'sub.example.com',
     listen_mode: 'dedicated_port',
     listen_port: '2096',
@@ -213,7 +231,7 @@ describe('mirrorValidation', () => {
       degraded: 1,
       error: 0,
       expiringSoon: 0,
-      urls: ['https://sub-fi.example.com:2096', 'https://backup-fi.example.com:8443'],
+      urls: ['https://sub-fi.example.com', 'https://backup-fi.example.com'],
     });
     expect(summary[99]).toBeUndefined();
   });
@@ -284,12 +302,12 @@ describe('Mirror status badges and table indicator', () => {
     });
     expect(recommendedListenModeForNode(xrayDirect)).toEqual({
       listen_mode: 'dedicated_port',
-      listen_port: '2096',
+      listen_port: '8443',
     });
     expect(recommendedListenModeForNode(haproxy)).toEqual({ listen_mode: 'haproxy_sni', listen_port: '443' });
     expect(recommendedListenModeForNode(none)).toEqual({
-      listen_mode: 'dedicated_port',
-      listen_port: '2096',
+      listen_mode: 'agent_sni_mux',
+      listen_port: '443',
     });
 
     expect(
@@ -298,5 +316,80 @@ describe('Mirror status badges and table indicator', () => {
         sharedModePort443: 'Must be 443',
       }),
     ).toEqual({ listen_port: 'Must be 443' });
+  });
+});
+
+describe('Subdomain word generator, mirror settings, and copy hygiene', () => {
+  it('generates readable word-based subdomains and avoids collisions', () => {
+    const pair = generateSubdomainLabel({ strategy: 'word_pair', rng: () => 0 });
+    expect(pair).toMatch(/^[a-z]+-[a-z]+$/);
+    expect(isValidSubdomainLabel(pair)).toBe(true);
+
+    const nextPair = generateSubdomainLabel({
+      strategy: 'word_pair',
+      zoneName: 'example.com',
+      existingDomains: [composeMirrorDomain(pair, 'example.com')],
+      excludeLabel: pair,
+    });
+    expect(nextPair).not.toBe(pair);
+    expect(isValidSubdomainLabel(nextPair)).toBe(true);
+
+    const wordNum = generateSubdomainLabel({ strategy: 'word_number', rng: () => 0.25 });
+    expect(wordNum).toMatch(/^[a-z]+-\d{2}$/);
+
+    const prefixWord = generateSubdomainLabel({
+      strategy: 'prefix_word',
+      prefix: 'cdn',
+      rng: () => 0.1,
+    });
+    expect(prefixWord).toMatch(/^cdn-[a-z]+$/);
+  });
+
+  it('validates mirror settings drafts and matches domains to bound zones', () => {
+    const badPrefix = validateMirrorSettingsDraft({
+      ...DEFAULT_MIRROR_SETTINGS,
+      subdomain_strategy: 'prefix_word',
+      subdomain_prefix: '',
+      default_acme_email: 'invalid-email',
+    });
+    expect(badPrefix.payload).toBeNull();
+    expect(badPrefix.errors).toEqual({
+      subdomain_prefix: 'prefixRequired',
+      default_acme_email: 'invalidEmail',
+    });
+
+    const zones = [
+      {
+        dns_provider_id: 2,
+        zone_id: 'z-1',
+        zone_name: 'example.com',
+        is_default: true,
+        can_manage_txt: true,
+      },
+      {
+        dns_provider_id: 2,
+        zone_id: 'z-2',
+        zone_name: 'edge.example.com',
+        is_default: false,
+        can_manage_txt: true,
+      },
+    ];
+    const matched = matchDomainToBoundZone('amber-brook.edge.example.com', zones);
+    expect(matched?.zone.zone_id).toBe('z-2');
+    expect(matched?.subdomain).toBe('amber-brook');
+
+    expect(
+      resolveEffectiveDefaultTlsMode('auto', {
+        hasBoundZone: true,
+        zoneCanManageTxt: true,
+        listenPort: 2096,
+        dnsProxied: false,
+      }),
+    ).toBe('acme_dns01');
+  });
+
+  it('keeps internal yamux protocol jargon out of EN and RU mirror copy', () => {
+    expect(JSON.stringify(mirrorsEn)).not.toMatch(/yamux/i);
+    expect(JSON.stringify(mirrorsRu)).not.toMatch(/yamux/i);
   });
 });
