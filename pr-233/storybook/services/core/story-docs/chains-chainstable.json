@@ -1,0 +1,69 @@
+{
+  "components": {
+    "chains-chainstable": {
+      "id": "chains-chainstable",
+      "name": "ChainsTable",
+      "path": "./src/modules/chains/ui/ChainsTable.stories.tsx",
+      "import": "import { ChainsTable } from './ChainsTable';",
+      "stories": {
+        "chains-chainstable--default": {
+          "id": "chains-chainstable--default",
+          "name": "Default",
+          "snippet": "const Default = () => <InteractiveChainsTableStory />;",
+          "template": [
+            "const Default = () => <InteractiveChainsTableStory />;"
+          ]
+        },
+        "chains-chainstable--russian-locale": {
+          "id": "chains-chainstable--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => <InteractiveChainsTableStory />;",
+          "template": [
+            "const RussianLocale = () => <InteractiveChainsTableStory />;"
+          ]
+        },
+        "chains-chainstable--filtered-empty": {
+          "id": "chains-chainstable--filtered-empty",
+          "name": "Filtered Empty",
+          "snippet": "const FilteredEmpty = () => <InteractiveChainsTableStory initialSearch=\"non-existent-chain\" />;",
+          "template": [
+            "const FilteredEmpty = () => <InteractiveChainsTableStory initialSearch=\"non-existent-chain\" />;"
+          ]
+        },
+        "chains-chainstable--empty": {
+          "id": "chains-chainstable--empty",
+          "name": "Empty",
+          "snippet": "const Empty = () => <InteractiveChainsTableStory chains={[]} />;",
+          "template": [
+            "const Empty = () => <InteractiveChainsTableStory chains={[]} />;"
+          ]
+        },
+        "chains-chainstable--loading": {
+          "id": "chains-chainstable--loading",
+          "name": "Loading",
+          "snippet": "const Loading = () => <InteractiveChainsTableStory chains={[]} loading />;",
+          "template": [
+            "const Loading = () => <InteractiveChainsTableStory chains={[]} loading />;"
+          ]
+        },
+        "chains-chainstable--error-state": {
+          "id": "chains-chainstable--error-state",
+          "name": "Error State",
+          "snippet": "const ErrorState = () => (\n  <InteractiveChainsTableStory error=\"control plane returned HTTP 503 while listing chains\" subsError />\n);",
+          "template": [
+            "const ErrorState = () => (\n  <InteractiveChainsTableStory error=\"control plane returned HTTP 503 while listing chains\" subsError />\n);"
+          ]
+        },
+        "chains-chainstable--narrow-mobile-card-layout": {
+          "id": "chains-chainstable--narrow-mobile-card-layout",
+          "name": "Narrow Mobile Card Layout",
+          "snippet": "const NarrowMobileCardLayout = () => (\n  <div className=\"max-w-[390px]\">\n    <InteractiveChainsTableStory />\n  </div>\n);",
+          "template": [
+            "const NarrowMobileCardLayout = () => (\n  <div className=\"max-w-[390px]\">\n    <InteractiveChainsTableStory />\n  </div>\n);"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

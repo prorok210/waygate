@@ -1,0 +1,58 @@
+{
+  "components": {
+    "subscriptions-subscriptiondeliveryhero": {
+      "id": "subscriptions-subscriptiondeliveryhero",
+      "name": "SubscriptionDeliveryHero",
+      "path": "./src/modules/subscriptions/ui/SubscriptionDeliveryHero.stories.tsx",
+      "import": "import { SubscriptionDeliveryHero } from './SubscriptionDeliveryHero';\nimport { MOCK_SUBSCRIPTIONS } from '@/app/mocks/fixtures';\nimport { sanitizeSvgToDataUri } from '@/common/sanitizeSvg';\nimport { PRIMARY_DELIVERY_SOURCE_ID } from '../hooks/useSubscriptionDelivery';\nimport { fn } from 'storybook/test';",
+      "stories": {
+        "subscriptions-subscriptiondeliveryhero--with-mirrors": {
+          "id": "subscriptions-subscriptiondeliveryhero--with-mirrors",
+          "name": "With Mirrors",
+          "snippet": "const WithMirrors = () => <InteractiveDeliveryHero sources={MULTI_MIRROR_SOURCES} />;",
+          "template": [
+            "const WithMirrors = () => <InteractiveDeliveryHero sources={MULTI_MIRROR_SOURCES} />;"
+          ],
+          "warning": "Incomplete snippet: `SAMPLE_SUB`, `PRIMARY_QR_SVG`, `MULTI_MIRROR_SOURCES` could not be resolved statically."
+        },
+        "subscriptions-subscriptiondeliveryhero--single-url-no-mirrors": {
+          "id": "subscriptions-subscriptiondeliveryhero--single-url-no-mirrors",
+          "name": "Single Url No Mirrors",
+          "snippet": "const SingleUrlNoMirrors = () => <InteractiveDeliveryHero sources={[MULTI_MIRROR_SOURCES[0]!]} />;",
+          "template": [
+            "const SingleUrlNoMirrors = () => <InteractiveDeliveryHero sources={[MULTI_MIRROR_SOURCES[0]!]} />;"
+          ],
+          "warning": "Incomplete snippet: `SAMPLE_SUB`, `PRIMARY_QR_SVG`, `MULTI_MIRROR_SOURCES` could not be resolved statically."
+        },
+        "subscriptions-subscriptiondeliveryhero--unset-base-url-with-mirrors": {
+          "id": "subscriptions-subscriptiondeliveryhero--unset-base-url-with-mirrors",
+          "name": "Unset Base Url With Mirrors",
+          "snippet": "const UnsetBaseUrlWithMirrors = () => <InteractiveDeliveryHero sources={UNSET_BASE_SOURCES} />;",
+          "template": [
+            "const UnsetBaseUrlWithMirrors = () => <InteractiveDeliveryHero sources={UNSET_BASE_SOURCES} />;"
+          ],
+          "warning": "Incomplete snippet: `SAMPLE_SUB`, `PRIMARY_QR_SVG`, `MULTI_MIRROR_SOURCES` could not be resolved statically."
+        },
+        "subscriptions-subscriptiondeliveryhero--loading-qr": {
+          "id": "subscriptions-subscriptiondeliveryhero--loading-qr",
+          "name": "Loading Qr",
+          "snippet": "const LoadingQr = () => <InteractiveDeliveryHero sources={MULTI_MIRROR_SOURCES} linksLoading />;",
+          "template": [
+            "const LoadingQr = () => <InteractiveDeliveryHero sources={MULTI_MIRROR_SOURCES} linksLoading />;"
+          ],
+          "warning": "Incomplete snippet: `SAMPLE_SUB`, `PRIMARY_QR_SVG`, `MULTI_MIRROR_SOURCES` could not be resolved statically."
+        },
+        "subscriptions-subscriptiondeliveryhero--russian-locale": {
+          "id": "subscriptions-subscriptiondeliveryhero--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <InteractiveDeliveryHero sources={MULTI_MIRROR_SOURCES} initialDefaultId=\"https://sub-ru.example.com\" />\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <InteractiveDeliveryHero sources={MULTI_MIRROR_SOURCES} initialDefaultId=\"https://sub-ru.example.com\" />\n);"
+          ],
+          "warning": "Incomplete snippet: `SAMPLE_SUB`, `PRIMARY_QR_SVG`, `MULTI_MIRROR_SOURCES` could not be resolved statically."
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

@@ -1,0 +1,69 @@
+{
+  "components": {
+    "ui-segmentedquotabar": {
+      "id": "ui-segmentedquotabar",
+      "name": "SegmentedQuotaBar",
+      "path": "./src/common/ui/SegmentedQuotaBar.stories.tsx",
+      "import": "import { SegmentedQuotaBar } from './index';",
+      "stories": {
+        "ui-segmentedquotabar--normal-usage": {
+          "id": "ui-segmentedquotabar--normal-usage",
+          "name": "Normal Usage",
+          "snippet": "const NormalUsage = () => <div className=\"max-w-xs\">\n  <SegmentedQuotaBar\n    usedBytes={68 * GIB}\n    limitBytes={200 * GIB}\n    status=\"active\"\n    resetPeriod=\"Resets monthly\"\n  />\n</div>;",
+          "template": [
+            "const NormalUsage = () => <div className=\"max-w-xs\">\n  <SegmentedQuotaBar",
+            {
+              "kind": "attr",
+              "arg": "usedBytes",
+              "text": "\n    usedBytes={68 * GIB}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "limitBytes",
+              "text": "\n    limitBytes={200 * GIB}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "status",
+              "text": "\n    status=\"active\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "resetPeriod",
+              "text": "\n    resetPeriod=\"Resets monthly\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "usedBytes",
+                "limitBytes",
+                "status",
+                "resetPeriod"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n</div>;"
+          ],
+          "warning": "Incomplete snippet: `GIB` could not be resolved statically."
+        },
+        "ui-segmentedquotabar--warning-and-limited": {
+          "id": "ui-segmentedquotabar--warning-and-limited",
+          "name": "Warning And Limited",
+          "snippet": "const WarningAndLimited = () => (\n  <div className=\"flex max-w-xs flex-col gap-4\">\n    <SegmentedQuotaBar usedBytes={82 * GIB} limitBytes={100 * GIB} status=\"active\" resetPeriod=\"Monthly\" />\n    <SegmentedQuotaBar usedBytes={50 * GIB} limitBytes={50 * GIB} status=\"limited\" resetPeriod=\"Monthly\" />\n    <SegmentedQuotaBar usedBytes={17 * GIB} limitBytes={0} status=\"active\" unlimitedLabel=\"Unlimited\" />\n  </div>\n);",
+          "template": [
+            "const WarningAndLimited = () => (\n  <div className=\"flex max-w-xs flex-col gap-4\">\n    <SegmentedQuotaBar usedBytes={82 * GIB} limitBytes={100 * GIB} status=\"active\" resetPeriod=\"Monthly\" />\n    <SegmentedQuotaBar usedBytes={50 * GIB} limitBytes={50 * GIB} status=\"limited\" resetPeriod=\"Monthly\" />\n    <SegmentedQuotaBar usedBytes={17 * GIB} limitBytes={0} status=\"active\" unlimitedLabel=\"Unlimited\" />\n  </div>\n);"
+          ],
+          "warning": "Incomplete snippet: `GIB` could not be resolved statically."
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
