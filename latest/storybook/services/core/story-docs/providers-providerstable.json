@@ -9,19 +9,13 @@
         "providers-providerstable--populated-with-public-config": {
           "id": "providers-providerstable--populated-with-public-config",
           "name": "Populated With Public Config",
-          "snippet": "const PopulatedWithPublicConfig = () => (\n  <ProvidersTable\n    providers={[\n      {\n        id: 1,\n        name: 'hetzner-eu-primary',\n        kind: 'hetzner',\n        category: 'vm',\n        configured_keys: ['api_token'],\n        public_config: {},\n        created_at: '2026-11-10T08:00:00Z',\n        updated_at: '2026-12-01T12:00:00Z',\n      },\n      {\n        id: 2,\n        name: 'sprintbox-msk',\n        kind: 'sprintbox',\n        category: 'vm',\n        configured_keys: ['api_token', 'auth_scheme', 'base_url'],\n        public_config: {\n          auth_scheme: 'Token',\n          base_url: 'https://cp.sprintbox.ru/api/v1',\n        },\n        created_at: '2026-11-12T08:00:00Z',\n        updated_at: '2026-12-01T12:00:00Z',\n      },\n      {\n        id: 3,\n        name: 'cf-edge-dns',\n        kind: 'cloudflare',\n        category: 'dns',\n        configured_keys: ['api_token', 'zone_id'],\n        public_config: { zone_id: 'zone-example-001' },\n        created_at: '2026-11-15T08:00:00Z',\n        updated_at: '2026-12-01T12:05:00Z',\n      },\n    ]}\n    allProviders={[\n      {\n        id: 1,\n        name: 'hetzner-eu-primary',\n        kind: 'hetzner',\n        category: 'vm',\n        configured_keys: ['api_token'],\n        public_config: {},\n        created_at: '2026-11-10T08:00:00Z',\n        updated_at: '2026-12-01T12:00:00Z',\n      },\n      {\n        id: 2,\n        name: 'sprintbox-msk',\n        kind: 'sprintbox',\n        category: 'vm',\n        configured_keys: ['api_token', 'auth_scheme', 'base_url'],\n        public_config: {\n          auth_scheme: 'Token',\n          base_url: 'https://cp.sprintbox.ru/api/v1',\n        },\n        created_at: '2026-11-12T08:00:00Z',\n        updated_at: '2026-12-01T12:00:00Z',\n      },\n      {\n        id: 3,\n        name: 'cf-edge-dns',\n        kind: 'cloudflare',\n        category: 'dns',\n        configured_keys: ['api_token', 'zone_id'],\n        public_config: { zone_id: 'zone-example-001' },\n        created_at: '2026-11-15T08:00:00Z',\n        updated_at: '2026-12-01T12:05:00Z',\n      },\n    ]}\n    descriptorByKind={new Map(MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]))}\n    boundNodesByProvider={new Map([[1, MOCK_NODES.slice(0, 2)]])}\n    testStatesById={{\n      1: { ok: true, latencyMs: 42, detail: 'Hetzner Cloud API reachable', accountHint: '3 servers' },\n      2: { ok: false, latencyMs: 61, detail: 'HTTP 401 unauthorized: token revoked' },\n    }}\n    categoryFilter=\"all\"\n    onCategoryFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    onAdd={fn()}\n    onTestConnection={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
+          "snippet": "const PopulatedWithPublicConfig = () => (\n  <ProvidersTable\n    providers={[\n      {\n        id: 1,\n        name: 'hetzner-eu-primary',\n        kind: 'hetzner',\n        category: 'vm',\n        configured_keys: ['api_token'],\n        public_config: {},\n        last_test_ok: true,\n        last_test_at: '2026-12-01T12:00:00Z',\n        last_test_detail: 'Hetzner Cloud API reachable',\n        created_at: '2026-11-10T08:00:00Z',\n        updated_at: '2026-12-01T12:00:00Z',\n      },\n      {\n        id: 2,\n        name: 'sprintbox-msk',\n        kind: 'sprintbox',\n        category: 'vm',\n        configured_keys: ['api_token', 'base_url'],\n        public_config: {\n          base_url: 'https://cp.sprintbox.ru/api/v1',\n        },\n        last_test_ok: false,\n        last_test_at: '2026-12-01T12:00:00Z',\n        last_test_detail: 'HTTP 401 unauthorized: token revoked',\n        created_at: '2026-11-12T08:00:00Z',\n        updated_at: '2026-12-01T12:00:00Z',\n      },\n      {\n        id: 3,\n        name: 'cf-edge-dns',\n        kind: 'cloudflare',\n        category: 'dns',\n        configured_keys: ['api_token', 'zone_id'],\n        public_config: { zone_id: 'zone-example-001' },\n        last_test_ok: null,\n        last_test_at: null,\n        last_test_detail: '',\n        created_at: '2026-11-15T08:00:00Z',\n        updated_at: '2026-12-01T12:05:00Z',\n      },\n    ]}\n    descriptorByKind={new Map(MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]))}\n    boundNodesByProvider={new Map([[1, MOCK_NODES.slice(0, 2)]])}\n    search=\"\"\n    onSearchChange={fn()}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    onAdd={fn()}\n    onTestConnection={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
           "template": [
             "const PopulatedWithPublicConfig = () => (\n  <ProvidersTable",
             {
               "kind": "attr",
               "arg": "providers",
-              "text": "\n    providers={[\n      {\n        id: 1,\n        name: 'hetzner-eu-primary',\n        kind: 'hetzner',\n        category: 'vm',\n        configured_keys: ['api_token'],\n        public_config: {},\n        created_at: '2026-11-10T08:00:00Z',\n        updated_at: '2026-12-01T12:00:00Z',\n      },\n      {\n        id: 2,\n        name: 'sprintbox-msk',\n        kind: 'sprintbox',\n        category: 'vm',\n        configured_keys: ['api_token', 'auth_scheme', 'base_url'],\n        public_config: {\n          auth_scheme: 'Token',\n          base_url: 'https://cp.sprintbox.ru/api/v1',\n        },\n        created_at: '2026-11-12T08:00:00Z',\n        updated_at: '2026-12-01T12:00:00Z',\n      },\n      {\n        id: 3,\n        name: 'cf-edge-dns',\n        kind: 'cloudflare',\n        category: 'dns',\n        configured_keys: ['api_token', 'zone_id'],\n        public_config: { zone_id: 'zone-example-001' },\n        created_at: '2026-11-15T08:00:00Z',\n        updated_at: '2026-12-01T12:05:00Z',\n      },\n    ]}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "allProviders",
-              "text": "\n    allProviders={[\n      {\n        id: 1,\n        name: 'hetzner-eu-primary',\n        kind: 'hetzner',\n        category: 'vm',\n        configured_keys: ['api_token'],\n        public_config: {},\n        created_at: '2026-11-10T08:00:00Z',\n        updated_at: '2026-12-01T12:00:00Z',\n      },\n      {\n        id: 2,\n        name: 'sprintbox-msk',\n        kind: 'sprintbox',\n        category: 'vm',\n        configured_keys: ['api_token', 'auth_scheme', 'base_url'],\n        public_config: {\n          auth_scheme: 'Token',\n          base_url: 'https://cp.sprintbox.ru/api/v1',\n        },\n        created_at: '2026-11-12T08:00:00Z',\n        updated_at: '2026-12-01T12:00:00Z',\n      },\n      {\n        id: 3,\n        name: 'cf-edge-dns',\n        kind: 'cloudflare',\n        category: 'dns',\n        configured_keys: ['api_token', 'zone_id'],\n        public_config: { zone_id: 'zone-example-001' },\n        created_at: '2026-11-15T08:00:00Z',\n        updated_at: '2026-12-01T12:05:00Z',\n      },\n    ]}",
+              "text": "\n    providers={[\n      {\n        id: 1,\n        name: 'hetzner-eu-primary',\n        kind: 'hetzner',\n        category: 'vm',\n        configured_keys: ['api_token'],\n        public_config: {},\n        last_test_ok: true,\n        last_test_at: '2026-12-01T12:00:00Z',\n        last_test_detail: 'Hetzner Cloud API reachable',\n        created_at: '2026-11-10T08:00:00Z',\n        updated_at: '2026-12-01T12:00:00Z',\n      },\n      {\n        id: 2,\n        name: 'sprintbox-msk',\n        kind: 'sprintbox',\n        category: 'vm',\n        configured_keys: ['api_token', 'base_url'],\n        public_config: {\n          base_url: 'https://cp.sprintbox.ru/api/v1',\n        },\n        last_test_ok: false,\n        last_test_at: '2026-12-01T12:00:00Z',\n        last_test_detail: 'HTTP 401 unauthorized: token revoked',\n        created_at: '2026-11-12T08:00:00Z',\n        updated_at: '2026-12-01T12:00:00Z',\n      },\n      {\n        id: 3,\n        name: 'cf-edge-dns',\n        kind: 'cloudflare',\n        category: 'dns',\n        configured_keys: ['api_token', 'zone_id'],\n        public_config: { zone_id: 'zone-example-001' },\n        last_test_ok: null,\n        last_test_at: null,\n        last_test_detail: '',\n        created_at: '2026-11-15T08:00:00Z',\n        updated_at: '2026-12-01T12:05:00Z',\n      },\n    ]}",
               "space": "\n    "
             },
             {
@@ -34,24 +28,6 @@
               "kind": "attr",
               "arg": "boundNodesByProvider",
               "text": "\n    boundNodesByProvider={new Map([[1, MOCK_NODES.slice(0, 2)]])}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "testStatesById",
-              "text": "\n    testStatesById={{\n      1: { ok: true, latencyMs: 42, detail: 'Hetzner Cloud API reachable', accountHint: '3 servers' },\n      2: { ok: false, latencyMs: 61, detail: 'HTTP 401 unauthorized: token revoked' },\n    }}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "categoryFilter",
-              "text": "\n    categoryFilter=\"all\"",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "onCategoryFilterChange",
-              "text": "\n    onCategoryFilterChange={fn()}",
               "space": "\n    "
             },
             {
@@ -113,12 +89,8 @@
               "spread": true,
               "except": [
                 "providers",
-                "allProviders",
                 "descriptorByKind",
                 "boundNodesByProvider",
-                "testStatesById",
-                "categoryFilter",
-                "onCategoryFilterChange",
                 "search",
                 "onSearchChange",
                 "loading",
@@ -139,19 +111,13 @@
         "providers-providerstable--empty": {
           "id": "providers-providerstable--empty",
           "name": "Empty",
-          "snippet": "const Empty = () => (\n  <ProvidersTable\n    providers={[]}\n    allProviders={[]}\n    descriptorByKind={new Map(MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]))}\n    boundNodesByProvider={new Map([[1, MOCK_NODES.slice(0, 2)]])}\n    testStatesById={{\n      1: { ok: true, latencyMs: 42, detail: 'Hetzner Cloud API reachable', accountHint: '3 servers' },\n      2: { ok: false, latencyMs: 61, detail: 'HTTP 401 unauthorized: token revoked' },\n    }}\n    categoryFilter=\"all\"\n    onCategoryFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    onAdd={fn()}\n    onTestConnection={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
+          "snippet": "const Empty = () => (\n  <ProvidersTable\n    providers={[]}\n    descriptorByKind={new Map(MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]))}\n    boundNodesByProvider={new Map([[1, MOCK_NODES.slice(0, 2)]])}\n    search=\"\"\n    onSearchChange={fn()}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    onAdd={fn()}\n    onTestConnection={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
           "template": [
             "const Empty = () => (\n  <ProvidersTable",
             {
               "kind": "attr",
               "arg": "providers",
               "text": "\n    providers={[]}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "allProviders",
-              "text": "\n    allProviders={[]}",
               "space": "\n    "
             },
             {
@@ -164,24 +130,6 @@
               "kind": "attr",
               "arg": "boundNodesByProvider",
               "text": "\n    boundNodesByProvider={new Map([[1, MOCK_NODES.slice(0, 2)]])}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "testStatesById",
-              "text": "\n    testStatesById={{\n      1: { ok: true, latencyMs: 42, detail: 'Hetzner Cloud API reachable', accountHint: '3 servers' },\n      2: { ok: false, latencyMs: 61, detail: 'HTTP 401 unauthorized: token revoked' },\n    }}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "categoryFilter",
-              "text": "\n    categoryFilter=\"all\"",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "onCategoryFilterChange",
-              "text": "\n    onCategoryFilterChange={fn()}",
               "space": "\n    "
             },
             {
@@ -243,12 +191,8 @@
               "spread": true,
               "except": [
                 "providers",
-                "allProviders",
                 "descriptorByKind",
                 "boundNodesByProvider",
-                "testStatesById",
-                "categoryFilter",
-                "onCategoryFilterChange",
                 "search",
                 "onSearchChange",
                 "loading",
@@ -269,19 +213,13 @@
         "providers-providerstable--filtered-empty": {
           "id": "providers-providerstable--filtered-empty",
           "name": "Filtered Empty",
-          "snippet": "const FilteredEmpty = () => (\n  <ProvidersTable\n    providers={[]}\n    allProviders={[\n      {\n        id: 1,\n        name: 'hetzner-eu-primary',\n        kind: 'hetzner',\n        category: 'vm',\n        configured_keys: ['api_token'],\n        public_config: {},\n        created_at: '2026-11-10T08:00:00Z',\n        updated_at: '2026-12-01T12:00:00Z',\n      },\n      {\n        id: 2,\n        name: 'sprintbox-msk',\n        kind: 'sprintbox',\n        category: 'vm',\n        configured_keys: ['api_token', 'auth_scheme', 'base_url'],\n        public_config: {\n          auth_scheme: 'Token',\n          base_url: 'https://cp.sprintbox.ru/api/v1',\n        },\n        created_at: '2026-11-12T08:00:00Z',\n        updated_at: '2026-12-01T12:00:00Z',\n      },\n      {\n        id: 3,\n        name: 'cf-edge-dns',\n        kind: 'cloudflare',\n        category: 'dns',\n        configured_keys: ['api_token', 'zone_id'],\n        public_config: { zone_id: 'zone-example-001' },\n        created_at: '2026-11-15T08:00:00Z',\n        updated_at: '2026-12-01T12:05:00Z',\n      },\n    ]}\n    descriptorByKind={new Map(MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]))}\n    boundNodesByProvider={new Map([[1, MOCK_NODES.slice(0, 2)]])}\n    testStatesById={{\n      1: { ok: true, latencyMs: 42, detail: 'Hetzner Cloud API reachable', accountHint: '3 servers' },\n      2: { ok: false, latencyMs: 61, detail: 'HTTP 401 unauthorized: token revoked' },\n    }}\n    categoryFilter=\"dns\"\n    onCategoryFilterChange={fn()}\n    search=\"nonexistent\"\n    onSearchChange={fn()}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    onAdd={fn()}\n    onTestConnection={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
+          "snippet": "const FilteredEmpty = () => (\n  <ProvidersTable\n    providers={[]}\n    descriptorByKind={new Map(MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]))}\n    boundNodesByProvider={new Map([[1, MOCK_NODES.slice(0, 2)]])}\n    search=\"nonexistent\"\n    onSearchChange={fn()}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    onAdd={fn()}\n    onTestConnection={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
           "template": [
             "const FilteredEmpty = () => (\n  <ProvidersTable",
             {
               "kind": "attr",
               "arg": "providers",
               "text": "\n    providers={[]}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "allProviders",
-              "text": "\n    allProviders={[\n      {\n        id: 1,\n        name: 'hetzner-eu-primary',\n        kind: 'hetzner',\n        category: 'vm',\n        configured_keys: ['api_token'],\n        public_config: {},\n        created_at: '2026-11-10T08:00:00Z',\n        updated_at: '2026-12-01T12:00:00Z',\n      },\n      {\n        id: 2,\n        name: 'sprintbox-msk',\n        kind: 'sprintbox',\n        category: 'vm',\n        configured_keys: ['api_token', 'auth_scheme', 'base_url'],\n        public_config: {\n          auth_scheme: 'Token',\n          base_url: 'https://cp.sprintbox.ru/api/v1',\n        },\n        created_at: '2026-11-12T08:00:00Z',\n        updated_at: '2026-12-01T12:00:00Z',\n      },\n      {\n        id: 3,\n        name: 'cf-edge-dns',\n        kind: 'cloudflare',\n        category: 'dns',\n        configured_keys: ['api_token', 'zone_id'],\n        public_config: { zone_id: 'zone-example-001' },\n        created_at: '2026-11-15T08:00:00Z',\n        updated_at: '2026-12-01T12:05:00Z',\n      },\n    ]}",
               "space": "\n    "
             },
             {
@@ -294,24 +232,6 @@
               "kind": "attr",
               "arg": "boundNodesByProvider",
               "text": "\n    boundNodesByProvider={new Map([[1, MOCK_NODES.slice(0, 2)]])}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "testStatesById",
-              "text": "\n    testStatesById={{\n      1: { ok: true, latencyMs: 42, detail: 'Hetzner Cloud API reachable', accountHint: '3 servers' },\n      2: { ok: false, latencyMs: 61, detail: 'HTTP 401 unauthorized: token revoked' },\n    }}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "categoryFilter",
-              "text": "\n    categoryFilter=\"dns\"",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "onCategoryFilterChange",
-              "text": "\n    onCategoryFilterChange={fn()}",
               "space": "\n    "
             },
             {
@@ -373,12 +293,8 @@
               "spread": true,
               "except": [
                 "providers",
-                "allProviders",
                 "descriptorByKind",
                 "boundNodesByProvider",
-                "testStatesById",
-                "categoryFilter",
-                "onCategoryFilterChange",
                 "search",
                 "onSearchChange",
                 "loading",
@@ -399,19 +315,13 @@
         "providers-providerstable--error-state": {
           "id": "providers-providerstable--error-state",
           "name": "Error State",
-          "snippet": "const ErrorState = () => (\n  <ProvidersTable\n    providers={[]}\n    allProviders={[]}\n    descriptorByKind={new Map(MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]))}\n    boundNodesByProvider={new Map([[1, MOCK_NODES.slice(0, 2)]])}\n    testStatesById={{\n      1: { ok: true, latencyMs: 42, detail: 'Hetzner Cloud API reachable', accountHint: '3 servers' },\n      2: { ok: false, latencyMs: 61, detail: 'HTTP 401 unauthorized: token revoked' },\n    }}\n    categoryFilter=\"all\"\n    onCategoryFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    loading={false}\n    error=\"503: encryption key not configured\"\n    onRetry={fn()}\n    onAdd={fn()}\n    onTestConnection={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
+          "snippet": "const ErrorState = () => (\n  <ProvidersTable\n    providers={[]}\n    descriptorByKind={new Map(MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]))}\n    boundNodesByProvider={new Map([[1, MOCK_NODES.slice(0, 2)]])}\n    search=\"\"\n    onSearchChange={fn()}\n    loading={false}\n    error=\"503: encryption key not configured\"\n    onRetry={fn()}\n    onAdd={fn()}\n    onTestConnection={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
           "template": [
             "const ErrorState = () => (\n  <ProvidersTable",
             {
               "kind": "attr",
               "arg": "providers",
               "text": "\n    providers={[]}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "allProviders",
-              "text": "\n    allProviders={[]}",
               "space": "\n    "
             },
             {
@@ -424,24 +334,6 @@
               "kind": "attr",
               "arg": "boundNodesByProvider",
               "text": "\n    boundNodesByProvider={new Map([[1, MOCK_NODES.slice(0, 2)]])}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "testStatesById",
-              "text": "\n    testStatesById={{\n      1: { ok: true, latencyMs: 42, detail: 'Hetzner Cloud API reachable', accountHint: '3 servers' },\n      2: { ok: false, latencyMs: 61, detail: 'HTTP 401 unauthorized: token revoked' },\n    }}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "categoryFilter",
-              "text": "\n    categoryFilter=\"all\"",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "onCategoryFilterChange",
-              "text": "\n    onCategoryFilterChange={fn()}",
               "space": "\n    "
             },
             {
@@ -503,12 +395,8 @@
               "spread": true,
               "except": [
                 "providers",
-                "allProviders",
                 "descriptorByKind",
                 "boundNodesByProvider",
-                "testStatesById",
-                "categoryFilter",
-                "onCategoryFilterChange",
                 "search",
                 "onSearchChange",
                 "loading",
@@ -526,22 +414,16 @@
             "\n  />\n);"
           ]
         },
-        "providers-providerstable--long-public-config-truncation": {
-          "id": "providers-providerstable--long-public-config-truncation",
-          "name": "Long Public Config Truncation",
-          "snippet": "const LongPublicConfigTruncation = () => (\n  <ProvidersTable\n    providers={[{\n      ...STORY_PROVIDERS[1]!,\n      public_config: {\n        auth_scheme: 'Token',\n        base_url:\n          'https://custom-very-long-api-endpoint.example.com/api/v1/tenant/example-very-long-namespace',\n      },\n    }]}\n    allProviders={[\n      {\n        id: 1,\n        name: 'hetzner-eu-primary',\n        kind: 'hetzner',\n        category: 'vm',\n        configured_keys: ['api_token'],\n        public_config: {},\n        created_at: '2026-11-10T08:00:00Z',\n        updated_at: '2026-12-01T12:00:00Z',\n      },\n      {\n        id: 2,\n        name: 'sprintbox-msk',\n        kind: 'sprintbox',\n        category: 'vm',\n        configured_keys: ['api_token', 'auth_scheme', 'base_url'],\n        public_config: {\n          auth_scheme: 'Token',\n          base_url: 'https://cp.sprintbox.ru/api/v1',\n        },\n        created_at: '2026-11-12T08:00:00Z',\n        updated_at: '2026-12-01T12:00:00Z',\n      },\n      {\n        id: 3,\n        name: 'cf-edge-dns',\n        kind: 'cloudflare',\n        category: 'dns',\n        configured_keys: ['api_token', 'zone_id'],\n        public_config: { zone_id: 'zone-example-001' },\n        created_at: '2026-11-15T08:00:00Z',\n        updated_at: '2026-12-01T12:05:00Z',\n      },\n    ]}\n    descriptorByKind={new Map(MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]))}\n    boundNodesByProvider={new Map([[1, MOCK_NODES.slice(0, 2)]])}\n    testStatesById={{\n      1: { ok: true, latencyMs: 42, detail: 'Hetzner Cloud API reachable', accountHint: '3 servers' },\n      2: { ok: false, latencyMs: 61, detail: 'HTTP 401 unauthorized: token revoked' },\n    }}\n    categoryFilter=\"all\"\n    onCategoryFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    onAdd={fn()}\n    onTestConnection={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
+        "providers-providerstable--many-bound-nodes-and-legacy": {
+          "id": "providers-providerstable--many-bound-nodes-and-legacy",
+          "name": "Many Bound Nodes And Legacy",
+          "snippet": "const ManyBoundNodesAndLegacy = () => (\n  <ProvidersTable\n    providers={[\n      STORY_PROVIDERS[0]!,\n      {\n        id: 9,\n        name: 'legacy-manual-provider',\n        kind: 'manual',\n        category: 'vm',\n        configured_keys: [],\n        public_config: {},\n        last_test_ok: null,\n        last_test_at: null,\n        last_test_detail: '',\n        created_at: '2026-10-01T08:00:00Z',\n        updated_at: '2026-10-01T08:00:00Z',\n      },\n    ]}\n    descriptorByKind={new Map(MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]))}\n    boundNodesByProvider={new Map([\n      [\n        1,\n        Array.from({ length: 64 }, (_, i) => ({\n          ...MOCK_NODES[0]!,\n          id: 500 + i,\n          name: `edge-eu-${String(i + 1).padStart(3, '0')}`,\n        })),\n      ],\n    ])}\n    search=\"\"\n    onSearchChange={fn()}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    onAdd={fn()}\n    onTestConnection={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
           "template": [
-            "const LongPublicConfigTruncation = () => (\n  <ProvidersTable",
+            "const ManyBoundNodesAndLegacy = () => (\n  <ProvidersTable",
             {
               "kind": "attr",
               "arg": "providers",
-              "text": "\n    providers={[{\n      ...STORY_PROVIDERS[1]!,\n      public_config: {\n        auth_scheme: 'Token',\n        base_url:\n          'https://custom-very-long-api-endpoint.example.com/api/v1/tenant/example-very-long-namespace',\n      },\n    }]}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "allProviders",
-              "text": "\n    allProviders={[\n      {\n        id: 1,\n        name: 'hetzner-eu-primary',\n        kind: 'hetzner',\n        category: 'vm',\n        configured_keys: ['api_token'],\n        public_config: {},\n        created_at: '2026-11-10T08:00:00Z',\n        updated_at: '2026-12-01T12:00:00Z',\n      },\n      {\n        id: 2,\n        name: 'sprintbox-msk',\n        kind: 'sprintbox',\n        category: 'vm',\n        configured_keys: ['api_token', 'auth_scheme', 'base_url'],\n        public_config: {\n          auth_scheme: 'Token',\n          base_url: 'https://cp.sprintbox.ru/api/v1',\n        },\n        created_at: '2026-11-12T08:00:00Z',\n        updated_at: '2026-12-01T12:00:00Z',\n      },\n      {\n        id: 3,\n        name: 'cf-edge-dns',\n        kind: 'cloudflare',\n        category: 'dns',\n        configured_keys: ['api_token', 'zone_id'],\n        public_config: { zone_id: 'zone-example-001' },\n        created_at: '2026-11-15T08:00:00Z',\n        updated_at: '2026-12-01T12:05:00Z',\n      },\n    ]}",
+              "text": "\n    providers={[\n      STORY_PROVIDERS[0]!,\n      {\n        id: 9,\n        name: 'legacy-manual-provider',\n        kind: 'manual',\n        category: 'vm',\n        configured_keys: [],\n        public_config: {},\n        last_test_ok: null,\n        last_test_at: null,\n        last_test_detail: '',\n        created_at: '2026-10-01T08:00:00Z',\n        updated_at: '2026-10-01T08:00:00Z',\n      },\n    ]}",
               "space": "\n    "
             },
             {
@@ -553,25 +435,7 @@
             {
               "kind": "attr",
               "arg": "boundNodesByProvider",
-              "text": "\n    boundNodesByProvider={new Map([[1, MOCK_NODES.slice(0, 2)]])}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "testStatesById",
-              "text": "\n    testStatesById={{\n      1: { ok: true, latencyMs: 42, detail: 'Hetzner Cloud API reachable', accountHint: '3 servers' },\n      2: { ok: false, latencyMs: 61, detail: 'HTTP 401 unauthorized: token revoked' },\n    }}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "categoryFilter",
-              "text": "\n    categoryFilter=\"all\"",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "onCategoryFilterChange",
-              "text": "\n    onCategoryFilterChange={fn()}",
+              "text": "\n    boundNodesByProvider={new Map([\n      [\n        1,\n        Array.from({ length: 64 }, (_, i) => ({\n          ...MOCK_NODES[0]!,\n          id: 500 + i,\n          name: `edge-eu-${String(i + 1).padStart(3, '0')}`,\n        })),\n      ],\n    ])}",
               "space": "\n    "
             },
             {
@@ -633,12 +497,8 @@
               "spread": true,
               "except": [
                 "providers",
-                "allProviders",
                 "descriptorByKind",
                 "boundNodesByProvider",
-                "testStatesById",
-                "categoryFilter",
-                "onCategoryFilterChange",
                 "search",
                 "onSearchChange",
                 "loading",
@@ -655,7 +515,7 @@
             },
             "\n  />\n);"
           ],
-          "warning": "Incomplete snippet: `...STORY_PROVIDERS[1]!`, `STORY_PROVIDERS` could not be resolved statically."
+          "warning": "Incomplete snippet: `STORY_PROVIDERS` could not be resolved statically."
         }
       }
     }

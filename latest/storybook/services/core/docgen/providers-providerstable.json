@@ -14,31 +14,9 @@
             "name": "providers",
             "required": true,
             "type": {
-              "name": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }[]",
+              "name": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }[]",
               "element": {
-                "name": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }"
-              }
-            },
-            "description": "",
-            "defaultValue": null,
-            "parent": {
-              "name": "ProvidersTableProps",
-              "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
-            },
-            "declarations": [
-              {
-                "name": "ProvidersTableProps",
-                "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
-              }
-            ]
-          },
-          "allProviders": {
-            "name": "allProviders",
-            "required": true,
-            "type": {
-              "name": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }[]",
-              "element": {
-                "name": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }"
+                "name": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }"
               }
             },
             "description": "",
@@ -62,6 +40,48 @@
             },
             "description": "",
             "defaultValue": null,
+            "parent": {
+              "name": "ProvidersTableProps",
+              "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProvidersTableProps",
+                "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+              }
+            ]
+          },
+          "catalogLoading": {
+            "name": "catalogLoading",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "ProvidersTableProps",
+              "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProvidersTableProps",
+                "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+              }
+            ]
+          },
+          "catalogError": {
+            "name": "catalogError",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
             "parent": {
               "name": "ProvidersTableProps",
               "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
@@ -116,56 +136,6 @@
             "required": false,
             "type": {
               "name": "Readonly<Record<number, ProviderConnectionTestState>>"
-            },
-            "description": "",
-            "defaultValue": null,
-            "parent": {
-              "name": "ProvidersTableProps",
-              "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
-            },
-            "declarations": [
-              {
-                "name": "ProvidersTableProps",
-                "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
-              }
-            ]
-          },
-          "categoryFilter": {
-            "name": "categoryFilter",
-            "required": true,
-            "type": {
-              "name": "enum",
-              "raw": "\"all\" | \"dns\" | \"vm\"",
-              "value": [
-                {
-                  "value": "\"all\""
-                },
-                {
-                  "value": "\"dns\""
-                },
-                {
-                  "value": "\"vm\""
-                }
-              ]
-            },
-            "description": "",
-            "defaultValue": null,
-            "parent": {
-              "name": "ProvidersTableProps",
-              "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
-            },
-            "declarations": [
-              {
-                "name": "ProvidersTableProps",
-                "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
-              }
-            ]
-          },
-          "onCategoryFilterChange": {
-            "name": "onCategoryFilterChange",
-            "required": true,
-            "type": {
-              "name": "(next: \"all\" | \"vm\" | \"dns\") => void"
             },
             "description": "",
             "defaultValue": null,
@@ -294,11 +264,30 @@
               }
             ]
           },
+          "onSelectNode": {
+            "name": "onSelectNode",
+            "required": false,
+            "type": {
+              "name": "(node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProvidersTableProps",
+              "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProvidersTableProps",
+                "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+              }
+            ]
+          },
           "onTestConnection": {
             "name": "onTestConnection",
             "required": true,
             "type": {
-              "name": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }) => void"
+              "name": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) => void"
             },
             "description": "",
             "defaultValue": null,
@@ -317,7 +306,7 @@
             "name": "onEdit",
             "required": true,
             "type": {
-              "name": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }) => void"
+              "name": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) => void"
             },
             "description": "",
             "defaultValue": null,
@@ -336,7 +325,7 @@
             "name": "onDelete",
             "required": true,
             "type": {
-              "name": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }) => void"
+              "name": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) => void"
             },
             "description": "",
             "defaultValue": null,
@@ -359,34 +348,16 @@
           "description": "",
           "type": {
             "required": true,
-            "raw": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }[]",
+            "raw": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }[]",
             "name": "array",
             "value": {
               "name": "other",
-              "value": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }"
+              "value": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }"
             }
           },
           "table": {
             "type": {
-              "summary": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }[]"
-            }
-          }
-        },
-        "allProviders": {
-          "name": "allProviders",
-          "description": "",
-          "type": {
-            "required": true,
-            "raw": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }[]",
-            "name": "array",
-            "value": {
-              "name": "other",
-              "value": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }"
-            }
-          },
-          "table": {
-            "type": {
-              "summary": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }[]"
+              "summary": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }[]"
             }
           }
         },
@@ -401,6 +372,38 @@
           "table": {
             "type": {
               "summary": "ReadonlyMap<string, { capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"..."
+            }
+          }
+        },
+        "catalogLoading": {
+          "name": "catalogLoading",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "catalogError": {
+          "name": "catalogError",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
             }
           }
         },
@@ -443,39 +446,6 @@
           "table": {
             "type": {
               "summary": "Readonly<Record<number, ProviderConnectionTestState>>"
-            }
-          }
-        },
-        "categoryFilter": {
-          "name": "categoryFilter",
-          "description": "",
-          "type": {
-            "required": true,
-            "raw": "\"all\" | \"dns\" | \"vm\"",
-            "name": "enum",
-            "value": [
-              "all",
-              "dns",
-              "vm"
-            ]
-          },
-          "table": {
-            "type": {
-              "summary": "\"all\" | \"dns\" | \"vm\""
-            }
-          }
-        },
-        "onCategoryFilterChange": {
-          "name": "onCategoryFilterChange",
-          "description": "",
-          "type": {
-            "required": true,
-            "name": "function",
-            "value": "(next: \"all\" | \"vm\" | \"dns\") => void"
-          },
-          "table": {
-            "type": {
-              "summary": "(next: \"all\" | \"vm\" | \"dns\") => void"
             }
           }
         },
@@ -561,17 +531,31 @@
             }
           }
         },
+        "onSelectNode": {
+          "name": "onSelectNode",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }) => void"
+            }
+          }
+        },
         "onTestConnection": {
           "name": "onTestConnection",
           "description": "",
           "type": {
             "required": true,
             "name": "function",
-            "value": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }) => void"
+            "value": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) => void"
           },
           "table": {
             "type": {
-              "summary": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }) => void"
+              "summary": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) => void"
             }
           }
         },
@@ -581,11 +565,11 @@
           "type": {
             "required": true,
             "name": "function",
-            "value": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }) => void"
+            "value": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) => void"
           },
           "table": {
             "type": {
-              "summary": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }) => void"
+              "summary": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) => void"
             }
           }
         },
@@ -595,11 +579,11 @@
           "type": {
             "required": true,
             "name": "function",
-            "value": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }) => void"
+            "value": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) => void"
           },
           "table": {
             "type": {
-              "summary": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }) => void"
+              "summary": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) => void"
             }
           }
         }

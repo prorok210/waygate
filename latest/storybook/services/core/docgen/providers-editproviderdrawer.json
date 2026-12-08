@@ -14,7 +14,7 @@
             "name": "provider",
             "required": true,
             "type": {
-              "name": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; } | null"
+              "name": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; } | null"
             },
             "description": "",
             "defaultValue": null,
@@ -34,6 +34,67 @@
             "required": false,
             "type": {
               "name": "{ capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "EditProviderDrawerProps",
+              "fileName": "src/modules/providers/ui/EditProviderDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "EditProviderDrawerProps",
+                "fileName": "src/modules/providers/ui/EditProviderDrawer.tsx"
+              }
+            ]
+          },
+          "catalogLoading": {
+            "name": "catalogLoading",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "EditProviderDrawerProps",
+              "fileName": "src/modules/providers/ui/EditProviderDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "EditProviderDrawerProps",
+                "fileName": "src/modules/providers/ui/EditProviderDrawer.tsx"
+              }
+            ]
+          },
+          "catalogError": {
+            "name": "catalogError",
+            "required": false,
+            "type": {
+              "name": "string | null | undefined"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "null"
+            },
+            "parent": {
+              "name": "EditProviderDrawerProps",
+              "fileName": "src/modules/providers/ui/EditProviderDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "EditProviderDrawerProps",
+                "fileName": "src/modules/providers/ui/EditProviderDrawer.tsx"
+              }
+            ]
+          },
+          "onRetryCatalog": {
+            "name": "onRetryCatalog",
+            "required": false,
+            "type": {
+              "name": "() => void"
             },
             "description": "",
             "defaultValue": null,
@@ -70,11 +131,49 @@
               }
             ]
           },
+          "onSelectNode": {
+            "name": "onSelectNode",
+            "required": false,
+            "type": {
+              "name": "(node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "EditProviderDrawerProps",
+              "fileName": "src/modules/providers/ui/EditProviderDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "EditProviderDrawerProps",
+                "fileName": "src/modules/providers/ui/EditProviderDrawer.tsx"
+              }
+            ]
+          },
           "onUpdated": {
             "name": "onUpdated",
             "required": false,
             "type": {
-              "name": "(updated: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }) => void"
+              "name": "(updated: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "EditProviderDrawerProps",
+              "fileName": "src/modules/providers/ui/EditProviderDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "EditProviderDrawerProps",
+                "fileName": "src/modules/providers/ui/EditProviderDrawer.tsx"
+              }
+            ]
+          },
+          "onConnectionTested": {
+            "name": "onConnectionTested",
+            "required": false,
+            "type": {
+              "name": "(providerId: number, state: ProviderConnectionTestState, persisted: boolean) => void"
             },
             "description": "",
             "defaultValue": null,
@@ -117,11 +216,11 @@
           "type": {
             "required": true,
             "name": "other",
-            "value": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; } | null"
+            "value": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; } | null"
           },
           "table": {
             "type": {
-              "summary": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; } | null"
+              "summary": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; } | null"
             }
           }
         },
@@ -136,6 +235,50 @@
           "table": {
             "type": {
               "summary": "{ capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }"
+            }
+          }
+        },
+        "catalogLoading": {
+          "name": "catalogLoading",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "catalogError": {
+          "name": "catalogError",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "string | null | undefined"
+          },
+          "table": {
+            "type": {
+              "summary": "string | null | undefined"
+            }
+          }
+        },
+        "onRetryCatalog": {
+          "name": "onRetryCatalog",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
             }
           }
         },
@@ -157,17 +300,45 @@
             }
           }
         },
+        "onSelectNode": {
+          "name": "onSelectNode",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }) => void"
+            }
+          }
+        },
         "onUpdated": {
           "name": "onUpdated",
           "description": "",
           "type": {
             "required": false,
             "name": "function",
-            "value": "(updated: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }) => void"
+            "value": "(updated: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) => void"
           },
           "table": {
             "type": {
-              "summary": "(updated: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }) => void"
+              "summary": "(updated: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) => void"
+            }
+          }
+        },
+        "onConnectionTested": {
+          "name": "onConnectionTested",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(providerId: number, state: ProviderConnectionTestState, persisted: boolean) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(providerId: number, state: ProviderConnectionTestState, persisted: boolean) => void"
             }
           }
         },
