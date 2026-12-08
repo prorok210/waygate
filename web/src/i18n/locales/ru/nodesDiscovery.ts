@@ -40,6 +40,7 @@ export const nodesDiscoveryRu = {
     statusLabels: {
       running: 'Работает',
       off: 'Выключена',
+      stopped: 'Остановлена',
       starting: 'Запуск',
       stopping: 'Остановка',
       rebuilding: 'Пересборка',

@@ -45,6 +45,9 @@ export const CreateSprintboxExpandedAdvanced = meta.story({
   play: async ({ userEvent }) => {
     const dialog = await screen.findByRole('dialog');
     await expect(within(dialog).getByTestId('provider-logo-sprintbox')).toBeVisible();
+    await expect(within(dialog).getByLabelText(/Account Login \(AUTH-LOGIN\)/i)).toBeVisible();
+    await expect(within(dialog).getByLabelText(/API Key \(AUTH-KEY\)/i)).toBeVisible();
+    await expect(within(dialog).getByTestId('sprintbox-credentials-note')).toBeVisible();
     const toggle = await within(dialog).findByRole('button', { name: /Advanced options \(1\)/i });
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await userEvent.click(toggle);

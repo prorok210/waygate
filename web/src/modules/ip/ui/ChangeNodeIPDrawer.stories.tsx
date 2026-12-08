@@ -66,18 +66,18 @@ const HETZNER_PRIMARY_PROVIDER: NodeBoundProviderDTO = {
   meta: { server_id: '100201', ip_type: 'primary' },
 };
 
-const SPRINTBOX_ALLOC_PROVIDER: NodeBoundProviderDTO = {
+const PLUGIN_ALLOC_PROVIDER: NodeBoundProviderDTO = {
   id: 6,
-  name: 'sprintbox-ru',
-  kind: 'sprintbox',
+  name: 'example-vm-alloc',
+  kind: 'example-vm',
   category: 'vm',
   configured_keys: ['api_token'],
   capabilities: {
     can_allocate_ip: true,
     can_manage_dns: false,
-    can_reboot_server: false,
+    can_reboot_server: true,
     can_rotate_ip: false,
-    can_discover_servers: false,
+    can_discover_servers: true,
     requires_manual_ip: false,
   },
   meta: {},
@@ -150,11 +150,11 @@ export const ProviderAutoRotate = meta.story({
 
 export const ProviderStagedAllocate = meta.story({
   args: {
-    ipProvider: SPRINTBOX_ALLOC_PROVIDER,
+    ipProvider: PLUGIN_ALLOC_PROVIDER,
   },
   play: async ({ canvasElement }) => {
     const body = canvasElement.ownerDocument.body;
-    await expect(body.textContent).toContain('sprintbox-ru');
+    await expect(body.textContent).toContain('example-vm-alloc');
     await expect(body.textContent).toContain('Allocate new IPv4 via provider');
   },
 });

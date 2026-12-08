@@ -16,21 +16,19 @@ import {
 const SPRINTBOX_DESCRIPTOR: ProviderDescriptorDTO = {
   kind: 'sprintbox',
   display_name: 'Sprintbox',
-  description: 'Sprintbox VDS provider',
+  description: 'Sprintbox official API VM discovery and reboot (manual IP updates).',
   category: 'vm',
   source: 'builtin',
   fields: [
-    { key: 'api_token', label: 'API Token', type: 'password', required: true, secret: true },
     {
-      key: 'auth_scheme',
-      label: 'Auth Scheme',
-      type: 'select',
-      required: false,
+      key: 'auth_login',
+      label: 'Account Login (AUTH-LOGIN)',
+      type: 'text',
+      required: true,
       secret: false,
-      advanced: true,
-      placeholder: 'Bearer',
-      options: ['Bearer', 'Token'],
+      placeholder: 'a123456',
     },
+    { key: 'auth_key', label: 'API Key (AUTH-KEY)', type: 'password', required: true, secret: true },
     {
       key: 'base_url',
       label: 'API Base URL',
@@ -38,17 +36,17 @@ const SPRINTBOX_DESCRIPTOR: ProviderDescriptorDTO = {
       required: false,
       secret: false,
       advanced: true,
-      placeholder: 'https://cp.sprintbox.ru/api/v1',
+      placeholder: 'https://api.from.sh/sprintbox',
     },
   ],
-  node_fields: [{ key: 'server_id', label: 'Server ID', type: 'text', required: true, secret: false }],
+  node_fields: [{ key: 'server_id', label: 'Box Name', type: 'text', required: true, secret: false }],
   capabilities: {
-    can_allocate_ip: true,
+    can_allocate_ip: false,
     can_rotate_ip: false,
-    can_reboot_server: false,
-    can_discover_servers: false,
+    can_reboot_server: true,
+    can_discover_servers: true,
     can_manage_dns: false,
-    requires_manual_ip: false,
+    requires_manual_ip: true,
   },
 };
 
@@ -113,27 +111,27 @@ describe('provider.schema', () => {
 
       const missingSecret = createProviderConfigFormSchema(SPRINTBOX_DESCRIPTOR).safeParse({
         name: '   ',
-        configValues: { api_token: '   ' },
+        configValues: { auth_login: 'a123456', auth_key: '   ' },
       });
       expect(missingSecret.success).toBe(false);
       if (!missingSecret.success) {
         expect(missingSecret.error.issues).toEqual([
           expect.objectContaining({
-            path: ['configValues', 'api_token'],
-            message: 'errFieldRequired:API Token',
+            path: ['configValues', 'auth_key'],
+            message: 'errFieldRequired:API Key (AUTH-KEY)',
           }),
         ]);
       }
 
       const validBlankName = createProviderConfigFormSchema(SPRINTBOX_DESCRIPTOR).safeParse({
         name: '   ',
-        configValues: { api_token: 'example-token' },
+        configValues: { auth_login: 'a123456', auth_key: 'example-key' },
       });
       expect(validBlankName.success).toBe(true);
       if (validBlankName.success) {
         expect(buildCreateProviderPayload(validBlankName.data, SPRINTBOX_DESCRIPTOR)).toEqual({
           kind: 'sprintbox',
-          config: { api_token: 'example-token' },
+          config: { auth_login: 'a123456', auth_key: 'example-key' },
         });
       }
     });
@@ -176,7 +174,7 @@ describe('provider.schema', () => {
       const sbSchema = createProviderConfigFormSchema(SPRINTBOX_DESCRIPTOR);
       const validOptional = sbSchema.safeParse({
         name: '  sb-eu  ',
-        configValues: { api_token: '  example-token  ' },
+        configValues: { auth_login: '  a123456  ', auth_key: '  example-key  ' },
       });
       expect(validOptional.success).toBe(true);
       if (validOptional.success) {
@@ -184,7 +182,8 @@ describe('provider.schema', () => {
           name: 'sb-eu',
           kind: 'sprintbox',
           config: {
-            api_token: 'example-token',
+            auth_login: 'a123456',
+            auth_key: 'example-key',
           },
         });
       }

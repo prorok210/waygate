@@ -64,13 +64,13 @@ const QUICK_PROVIDER: NodeBoundProviderDTO = {
 const ALLOC_PROVIDER: NodeBoundProviderDTO = {
   ...QUICK_PROVIDER,
   id: 6,
-  name: 'sprintbox-ru',
-  kind: 'sprintbox',
+  name: 'example-vm-alloc',
+  kind: 'example-vm',
   capabilities: {
     can_allocate_ip: true,
     can_rotate_ip: false,
-    can_reboot_server: false,
-    can_discover_servers: false,
+    can_reboot_server: true,
+    can_discover_servers: true,
     can_manage_dns: false,
     requires_manual_ip: false,
   },

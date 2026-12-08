@@ -210,7 +210,12 @@ export function buildCreateProviderPayload(
   overrides: Partial<CreateProviderRequest> = {},
 ): CreateProviderRequest {
   const kind = overrides.kind ?? 'sprintbox';
-  const defaultConfig = kind === 'manual' ? undefined : { api_token: `synthetic-${kind}-token` };
+  const defaultConfig: Record<string, string> | undefined =
+    kind === 'manual'
+      ? undefined
+      : kind === 'sprintbox'
+        ? { auth_login: 'a123456', auth_key: 'synthetic-sprintbox-key' }
+        : { api_token: `synthetic-${kind}-token` };
   const config = overrides.config ?? defaultConfig;
   return {
     name: overrides.name ?? uniqueSuffix(`provider-${kind}`),

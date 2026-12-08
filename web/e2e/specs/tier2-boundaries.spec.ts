@@ -1167,7 +1167,8 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
         .click();
       const dialog = page.getByRole('dialog');
       await dialog.locator('#add-prov-name').fill(prov.name);
-      await dialog.locator('#provider-field-api_token').fill('synthetic-dup-sb-token');
+      await dialog.locator('#provider-field-auth_login').fill('a123456');
+      await dialog.locator('#provider-field-auth_key').fill('synthetic-dup-sb-key');
       await dialog.getByRole('button', { name: 'Create Provider' }).click();
 
       await expect(dialog.getByText(/409|conflict/i)).toBeVisible();

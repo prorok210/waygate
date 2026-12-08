@@ -34,12 +34,18 @@ func TestAppNodeCardRotateIPAndRebootEndToEnd(t *testing.T) {
 	const (
 		hetznerToken = "hcloud-node-ops-secret-token-123"
 		cfToken      = "cf-node-ops-secret-token-456"
+		sbLogin      = "a123456"
+		sbKey        = "sprintbox-e2e-secret-key-789"
+		sbVNCPass    = "sprintbox-e2e-vnc-secret"
+		sbTaskID     = "a7890c4b-7a75-480f-b7fd-014272728ac0"
 	)
 
 	var (
 		cloudMu       sync.Mutex
 		hetznerSteps  []string
 		rebootCalls   int
+		sbRebootCalls int
+		sbStatusPolls int
 		cfFailUpdate  bool
 		cfUpdatedIPv4 string
 		primaryIPSeq  = 500
@@ -182,6 +188,78 @@ func TestAppNodeCardRotateIPAndRebootEndToEnd(t *testing.T) {
 				},
 			})
 
+		case r.Method == http.MethodPost && r.URL.Path == "/boxes/list":
+			if r.Header.Get("AUTH-LOGIN") != sbLogin || r.Header.Get("AUTH-KEY") != sbKey {
+				http.Error(w, `{"data":null,"error":{"code":40003,"description":"Access denies"}}`, http.StatusBadRequest)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": map[string]any{
+					"box-4869": map[string]any{
+						"name":              "box-4869",
+						"description":       "sb-edge-1",
+						"cpu_count":         1,
+						"memory":            2048,
+						"state_description": "running",
+						"ipv4":              []string{"198.51.100.99"},
+						"ipv6":              []string{},
+						"vnc_password":      sbVNCPass,
+						"services":          []map[string]any{{"name": "box32_2gb_1core", "count": 1}},
+					},
+				},
+				"error": nil,
+			})
+
+		case r.Method == http.MethodPost && r.URL.Path == "/box/show":
+			_ = r.ParseForm()
+			if r.FormValue("box_name") != "box-4869" {
+				http.Error(w, `{"data":null,"error":{"code":41006,"description":"Box not found"}}`, http.StatusBadRequest)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": map[string]any{
+					"name":              "box-4869",
+					"description":       "sb-edge-1",
+					"cpu_count":         1,
+					"memory":            2048,
+					"state_description": "running",
+					"ipv4":              []string{"198.51.100.99"},
+					"ipv6":              []string{},
+					"vnc_password":      sbVNCPass,
+					"services":          []map[string]any{{"name": "box32_2gb_1core", "count": 1}},
+				},
+				"error": nil,
+			})
+
+		case r.Method == http.MethodPost && r.URL.Path == "/box/restart":
+			_ = r.ParseForm()
+			if r.Header.Get("AUTH-LOGIN") != sbLogin || r.Header.Get("AUTH-KEY") != sbKey || r.FormValue("box_name") != "box-4869" {
+				http.Error(w, `{"data":null,"error":{"code":41006,"description":"Box not found"}}`, http.StatusBadRequest)
+				return
+			}
+			cloudMu.Lock()
+			sbRebootCalls++
+			cloudMu.Unlock()
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data":  map[string]any{"id": sbTaskID},
+				"error": nil,
+			})
+
+		case r.Method == http.MethodPost && r.URL.Path == "/status/show":
+			_ = r.ParseForm()
+			cloudMu.Lock()
+			sbStatusPolls++
+			pollNum := sbStatusPolls
+			cloudMu.Unlock()
+			st := "finished"
+			if pollNum == 1 {
+				st = "started"
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data":  map[string]any{"id": r.FormValue("id"), "status": st},
+				"error": nil,
+			})
+
 		default:
 			http.Error(w, "not found: "+r.Method+" "+r.URL.Path, http.StatusNotFound)
 		}
@@ -285,7 +363,8 @@ func TestAppNodeCardRotateIPAndRebootEndToEnd(t *testing.T) {
 		"name": "sb-vm",
 		"kind": "sprintbox",
 		"config": map[string]any{
-			"api_token": "sprintbox-token-value",
+			"auth_login": sbLogin,
+			"auth_key":   sbKey,
 		},
 	}, http.StatusCreated, &sbProv)
 	recManualErr, _ := api.do(http.MethodPost, "/api/v1/providers", map[string]any{
@@ -314,11 +393,12 @@ func TestAppNodeCardRotateIPAndRebootEndToEnd(t *testing.T) {
 		"enabled":             true,
 	}, http.StatusCreated, &exitNode)
 	api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
-		"name":           "sb-node",
-		"agent_addr":     "10.250.0.99:9223",
-		"public_ipv4":    "198.51.100.99",
-		"ip_provider_id": sbProv.ID,
-		"enabled":        false,
+		"name":             "sb-node",
+		"agent_addr":       "10.250.0.99:9223",
+		"public_ipv4":      "198.51.100.99",
+		"ip_provider_id":   sbProv.ID,
+		"ip_provider_meta": map[string]any{"server_id": "box-4869"},
+		"enabled":          false,
 	}, http.StatusCreated, &sbNode)
 	api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
 		"name":             "hz-floating-node",
@@ -382,12 +462,59 @@ func TestAppNodeCardRotateIPAndRebootEndToEnd(t *testing.T) {
 	assert.Equal(t, 1, rebootCalls)
 	cloudMu.Unlock()
 
-	// 7. Sprintbox VM and Hetzner Floating IP nodes reject rotate-ip (and Sprintbox rejects reboot) with 400.
+	// 7. Sprintbox VM supports server discovery, provider-info, reboot, and manual IP rotation, while rejecting auto rotate-ip / allocate_ipv4 with 400.
+	var sbDetail server.NodeDetailDTO
+	api.mustJSON(http.MethodGet, "/api/v1/nodes/"+strconv.FormatInt(sbNode.ID, 10)+"/detail", nil, http.StatusOK, &sbDetail)
+	require.NotNil(t, sbDetail.IPProvider)
+	assert.True(t, sbDetail.IPProvider.Capabilities.CanDiscoverServers)
+	assert.True(t, sbDetail.IPProvider.Capabilities.CanRebootServer)
+	assert.True(t, sbDetail.IPProvider.Capabilities.RequiresManualIP)
+	assert.False(t, sbDetail.IPProvider.Capabilities.CanAllocateIP)
+	assert.False(t, sbDetail.IPProvider.Capabilities.CanRotateIP)
+
+	var sbServers server.ProviderServersResponse
+	api.mustJSON(http.MethodGet, "/api/v1/providers/"+strconv.FormatInt(sbProv.ID, 10)+"/servers", nil, http.StatusOK, &sbServers)
+	require.Len(t, sbServers.Items, 1)
+	assert.Equal(t, "box-4869", sbServers.Items[0].ID)
+	assert.Equal(t, "sb-edge-1", sbServers.Items[0].Name)
+
+	var sbInfo server.NodeProviderInfoDTO
+	api.mustJSON(http.MethodGet, "/api/v1/nodes/"+strconv.FormatInt(sbNode.ID, 10)+"/provider-info", nil, http.StatusOK, &sbInfo)
+	assert.True(t, sbInfo.Supported)
+	assert.False(t, sbInfo.IPv4Drift)
+	require.NotNil(t, sbInfo.Server)
+	assert.Equal(t, "box-4869", sbInfo.Server.ID)
+
 	recRotUnsupported, _ := api.do(http.MethodPost, "/api/v1/nodes/"+strconv.FormatInt(sbNode.ID, 10)+"/rotate-ip", nil, true)
 	assert.Equal(t, http.StatusBadRequest, recRotUnsupported.StatusCode)
 
-	recRebUnsupported, _ := api.do(http.MethodPost, "/api/v1/nodes/"+strconv.FormatInt(sbNode.ID, 10)+"/reboot", nil, true)
-	assert.Equal(t, http.StatusBadRequest, recRebUnsupported.StatusCode)
+	recAllocUnsupported, _ := api.do(http.MethodPost, "/api/v1/ip/rotations/plan", map[string]any{
+		"node_id":       sbNode.ID,
+		"provider_id":   sbProv.ID,
+		"allocate_ipv4": true,
+	}, true)
+	assert.Equal(t, http.StatusBadRequest, recAllocUnsupported.StatusCode)
+
+	var sbRebootResp server.NodeRebootResponse
+	api.mustJSON(http.MethodPost, "/api/v1/nodes/"+strconv.FormatInt(sbNode.ID, 10)+"/reboot", nil, http.StatusOK, &sbRebootResp)
+	assert.True(t, sbRebootResp.OK)
+	assert.True(t, sbRebootResp.Rebooted)
+	assert.Equal(t, "box-4869", sbRebootResp.ServerID)
+	assert.Equal(t, sbTaskID, sbRebootResp.ActionID)
+	assert.Equal(t, "finished", sbRebootResp.Status)
+	cloudMu.Lock()
+	assert.Equal(t, 1, sbRebootCalls)
+	assert.GreaterOrEqual(t, sbStatusPolls, 2)
+	cloudMu.Unlock()
+
+	var sbManualPlan server.IPRotationDTO
+	api.mustJSON(http.MethodPost, "/api/v1/ip/rotations/plan", map[string]any{
+		"node_id":     sbNode.ID,
+		"provider_id": sbProv.ID,
+		"new_ipv4":    "203.0.113.199",
+	}, http.StatusCreated, &sbManualPlan)
+	assert.Equal(t, "planned", sbManualPlan.State)
+	assert.Equal(t, "203.0.113.199", sbManualPlan.NewIPv4)
 
 	var floatDetail server.NodeDetailDTO
 	api.mustJSON(http.MethodGet, "/api/v1/nodes/"+strconv.FormatInt(floatingNode.ID, 10)+"/detail", nil, http.StatusOK, &floatDetail)
@@ -430,6 +557,24 @@ func TestAppNodeCardRotateIPAndRebootEndToEnd(t *testing.T) {
 	}
 	assert.True(t, sawRotate, "expected node.rotate_ip audit log entry")
 	assert.True(t, sawReboot, "expected node.reboot audit log entry")
+
+	sbAudits, err := app.Store().ListAuditLogs(t.Context(), store.AuditLogFilter{
+		TargetKind: "node",
+		TargetID:   strconv.FormatInt(sbNode.ID, 10),
+		Limit:      20,
+	})
+	require.NoError(t, err)
+	var sawSBReboot bool
+	for _, a := range sbAudits {
+		assert.NotContains(t, a.MetaJSON, sbKey)
+		assert.NotContains(t, a.MetaJSON, sbVNCPass)
+		if a.Action == "node.reboot" {
+			assert.Contains(t, a.MetaJSON, `"provider_kind":"sprintbox"`)
+			assert.Contains(t, a.MetaJSON, `"server_id":"box-4869"`)
+			sawSBReboot = true
+		}
+	}
+	assert.True(t, sawSBReboot, "expected sprintbox node.reboot audit log entry")
 }
 
 func TestAppNodeCardRotateIPAndRebootConcurrency(t *testing.T) {

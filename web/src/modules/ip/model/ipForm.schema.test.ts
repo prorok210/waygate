@@ -64,28 +64,29 @@ const QUICK_PROVIDER: NodeBoundProviderDTO = {
 const ALLOC_ONLY_PROVIDER: NodeBoundProviderDTO = {
   ...QUICK_PROVIDER,
   id: 6,
-  name: 'sprintbox-ru',
-  kind: 'sprintbox',
+  name: 'example-vm-alloc',
+  kind: 'example-vm',
   capabilities: {
     can_allocate_ip: true,
     can_rotate_ip: false,
-    can_reboot_server: false,
-    can_discover_servers: false,
+    can_reboot_server: true,
+    can_discover_servers: true,
     can_manage_dns: false,
     requires_manual_ip: false,
   },
 };
 
-const NO_CAP_PROVIDER: NodeBoundProviderDTO = {
+const SPRINTBOX_PROVIDER: NodeBoundProviderDTO = {
   ...QUICK_PROVIDER,
   id: 7,
-  name: 'custom-manual',
-  kind: 'custom-manual',
+  name: 'sprintbox-ru',
+  kind: 'sprintbox',
+  configured_keys: ['auth_key', 'auth_login'],
   capabilities: {
     can_allocate_ip: false,
     can_rotate_ip: false,
-    can_reboot_server: false,
-    can_discover_servers: false,
+    can_reboot_server: true,
+    can_discover_servers: true,
     can_manage_dns: false,
     requires_manual_ip: true,
   },
@@ -112,7 +113,7 @@ describe('ipForm.schema (unified ChangeNodeIPDrawer)', () => {
   it('resolves provider strategy and auto-fills DNS provider + record_name/domain defaults', () => {
     expect(resolveProviderStrategy(QUICK_PROVIDER)).toBe('quick_rotate');
     expect(resolveProviderStrategy(ALLOC_ONLY_PROVIDER)).toBe('staged_allocate');
-    expect(resolveProviderStrategy(NO_CAP_PROVIDER)).toBe('none');
+    expect(resolveProviderStrategy(SPRINTBOX_PROVIDER)).toBe('none');
     expect(resolveProviderStrategy(null)).toBe('none');
 
     const quickDefaults = createChangeNodeIPDefaultValues({

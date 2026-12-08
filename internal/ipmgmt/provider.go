@@ -23,7 +23,7 @@ const (
 	ProviderKindHetzner = "hetzner"
 	// ProviderKindCloudflare is the Cloudflare API v4 DNS provider.
 	ProviderKindCloudflare = "cloudflare"
-	// ProviderKindSprintbox is the cp.sprintbox.ru REST API provider.
+	// ProviderKindSprintbox is the official Sprintbox API (api.from.sh/sprintbox) provider.
 	ProviderKindSprintbox = "sprintbox"
 
 	// DefaultHTTPTimeout bounds external provider API requests.
@@ -276,14 +276,13 @@ type lookupNetIPFunc func(ctx context.Context, network, host string) ([]netip.Ad
 
 // providerOptions collects functional options passed to NewProvider.
 type providerOptions struct {
-	baseURL            string
-	httpClient         *http.Client
-	timeout            time.Duration
-	pollInterval       time.Duration
-	actionTimeout      time.Duration
-	maxResponseBytes   int64
-	sprintboxEndpoints *SprintboxEndpoints
-	lookupNetIP        lookupNetIPFunc
+	baseURL          string
+	httpClient       *http.Client
+	timeout          time.Duration
+	pollInterval     time.Duration
+	actionTimeout    time.Duration
+	maxResponseBytes int64
+	lookupNetIP      lookupNetIPFunc
 }
 
 // ProviderOption customizes provider construction (e.g. BaseURL/HTTP client for tests).
@@ -331,14 +330,6 @@ func WithActionTimeout(d time.Duration) ProviderOption {
 func WithMaxResponseBytes(limit int64) ProviderOption {
 	return func(o *providerOptions) {
 		o.maxResponseBytes = limit
-	}
-}
-
-// WithSprintboxEndpoints overrides the REST API path templates used by the Sprintbox adapter.
-func WithSprintboxEndpoints(endpoints SprintboxEndpoints) ProviderOption {
-	return func(o *providerOptions) {
-		ep := endpoints
-		o.sprintboxEndpoints = &ep
 	}
 }
 
@@ -572,25 +563,48 @@ func refuseRedirect(_ *http.Request, _ []*http.Request) error {
 
 func (c *apiClient) doJSON(ctx context.Context, method, path string, reqBody any) (int, []byte, error) {
 	var bodyReader io.Reader
+	var contentType string
 	if reqBody != nil {
 		payload, err := json.Marshal(reqBody)
 		if err != nil {
 			return 0, nil, fmt.Errorf("marshal request: %w", err)
 		}
 		bodyReader = bytes.NewReader(payload)
+		contentType = "application/json"
 	}
+	return c.doRequest(ctx, method, path, contentType, bodyReader, nil)
+}
 
+func (c *apiClient) doForm(ctx context.Context, path string, form url.Values, extraHeaders map[string]string) (int, []byte, error) {
+	var bodyReader io.Reader
+	var contentType string
+	if len(form) > 0 {
+		bodyReader = strings.NewReader(form.Encode())
+		contentType = "application/x-www-form-urlencoded"
+	}
+	return c.doRequest(ctx, http.MethodPost, path, contentType, bodyReader, extraHeaders)
+}
+
+func (c *apiClient) doRequest(
+	ctx context.Context,
+	method, path, contentType string,
+	bodyReader io.Reader,
+	extraHeaders map[string]string,
+) (int, []byte, error) {
 	fullURL := c.baseURL + path
 	req, err := http.NewRequestWithContext(ctx, method, fullURL, bodyReader)
 	if err != nil {
 		return 0, nil, fmt.Errorf("build request: %w", sanitizeErrorPreservingSentinels(err, c.secrets...))
 	}
 	req.Header.Set("Accept", "application/json")
-	if reqBody != nil {
-		req.Header.Set("Content-Type", "application/json")
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
 	}
 	if c.authValue != "" {
 		req.Header.Set("Authorization", c.authValue)
+	}
+	for k, v := range extraHeaders {
+		req.Header.Set(k, v)
 	}
 
 	resp, err := c.httpClient.Do(req)

@@ -37,6 +37,7 @@ export const nodesDiscoveryEn = {
     statusLabels: {
       running: 'Running',
       off: 'Off',
+      stopped: 'Stopped',
       starting: 'Starting',
       stopping: 'Stopping',
       rebuilding: 'Rebuilding',

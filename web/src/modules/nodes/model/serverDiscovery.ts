@@ -93,6 +93,7 @@ export function getCloudVmStatusTone(status: string | undefined): NodeStatusTone
     case 'migrating':
       return 'warn';
     case 'off':
+    case 'stopped':
     case 'deleting':
       return 'crit';
     default:
