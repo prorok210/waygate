@@ -6,6 +6,7 @@ import {
   CoreXray,
   InlineAlertBanner,
   LiveDot,
+  Mirror,
   StatusBadge,
   StatusMuted,
 } from '@/common/ui';
@@ -44,7 +45,13 @@ export function NodeDetailActions({
   return (
     <div className="flex flex-wrap items-center gap-2">
       {canMakeMirror && onMakeMirror ? (
-        <Button variant="secondary" size="md" data-testid="node-make-mirror-button" onClick={onMakeMirror}>
+        <Button
+          variant="secondary"
+          size="md"
+          leftIcon={<Mirror size={15} />}
+          data-testid="node-make-mirror-button"
+          onClick={onMakeMirror}
+        >
           {t('nodes.makeSubscriptionMirror')}
         </Button>
       ) : null}

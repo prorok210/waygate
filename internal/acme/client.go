@@ -96,6 +96,7 @@ type IssueRequest struct {
 	Email                string
 	Mode                 string // "dns-01" | "tls-alpn-01"
 	DNSProvider          ipmgmt.TXTRecordProvider
+	DNSZoneID            string
 	InstallALPNChallenge ALPNChallengeInstaller
 	ClearALPNChallenge   ALPNChallengeRemover
 }

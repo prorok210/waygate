@@ -72,6 +72,33 @@ func validateMirrorDomain(raw string) (string, error) {
 	return canon, nil
 }
 
+func validateMirrorZoneBinding(domain, rawZoneID, rawZoneName string) (string, string, error) {
+	zoneID := strings.TrimSpace(rawZoneID)
+	if zoneID != "" {
+		if len(zoneID) > 128 || strings.ContainsAny(zoneID, "/?#\\ \t\r\n") {
+			return "", "", fmt.Errorf("%w: invalid dns_zone_id", ErrMirrorInvalid)
+		}
+		for _, r := range zoneID {
+			if r < 0x20 || r == 0x7f {
+				return "", "", fmt.Errorf("%w: invalid dns_zone_id", ErrMirrorInvalid)
+			}
+		}
+	}
+
+	zoneName := strings.Trim(strings.ToLower(strings.TrimSpace(rawZoneName)), ".")
+	if zoneName != "" {
+		canonZone, err := validateMirrorDomain(zoneName)
+		if err != nil {
+			return "", "", fmt.Errorf("%w: invalid dns_zone_name", ErrMirrorInvalid)
+		}
+		zoneName = canonZone
+		if domain != "" && domain != zoneName && !strings.HasSuffix(domain, "."+zoneName) {
+			return "", "", fmt.Errorf("%w: domain %s does not belong to dns_zone_name %s", ErrMirrorInvalid, domain, zoneName)
+		}
+	}
+	return zoneID, zoneName, nil
+}
+
 func validateMirrorListenAndTLSMode(listenMode, tlsMode string, listenPort int) (string, string, int, error) {
 	lm := strings.TrimSpace(listenMode)
 	if lm == "" {

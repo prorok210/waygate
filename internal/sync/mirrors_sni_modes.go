@@ -306,7 +306,7 @@ func (m *MirrorManager) applyPreflightNodeModeAndHints(
 
 func (m *MirrorManager) checkPreflightPortAndModeConflicts(
 	ctx context.Context,
-	nodeID int64,
+	nodeID, excludeMirrorID int64,
 	domain, listenMode string,
 	port int,
 	res *MirrorPreflightResult,
@@ -319,25 +319,36 @@ func (m *MirrorManager) checkPreflightPortAndModeConflicts(
 		return
 	}
 	for _, item := range existing {
-		if domain != "" && item.Domain == domain && item.ListenPort == port {
-			res.PortConflict = true
-			res.Errors = append(res.Errors, fmt.Sprintf("domain %s on port %d is already configured", domain, port))
-			return
-		}
-		if item.NodeID != nodeID {
+		if excludeMirrorID > 0 && item.ID == excludeMirrorID {
 			continue
 		}
-		if port == 443 && item.ListenPort == 443 && item.ListenMode != listenMode {
+		if msg := mirrorPortConflictError(item, nodeID, domain, listenMode, port); msg != "" {
 			res.PortConflict = true
-			res.Errors = append(res.Errors, fmt.Sprintf("port 443 on node already uses listen_mode %q", item.ListenMode))
-			return
-		}
-		if listenMode == store.MirrorListenModeDedicatedPort && item.ListenPort == port && item.Enabled {
-			res.PortConflict = true
-			res.Errors = append(res.Errors, fmt.Sprintf("dedicated port %d is already used by mirror %s on this node", port, item.Domain))
+			res.Errors = append(res.Errors, msg)
 			return
 		}
 	}
+}
+
+func mirrorPortConflictError(
+	item store.SubscriptionMirror,
+	nodeID int64,
+	domain, listenMode string,
+	port int,
+) string {
+	if domain != "" && item.Domain == domain && item.ListenPort == port {
+		return fmt.Sprintf("domain %s on port %d is already configured", domain, port)
+	}
+	if item.NodeID != nodeID {
+		return ""
+	}
+	if port == 443 && item.ListenPort == 443 && item.ListenMode != listenMode {
+		return fmt.Sprintf("port 443 on node already uses listen_mode %q", item.ListenMode)
+	}
+	if listenMode == store.MirrorListenModeDedicatedPort && item.ListenPort == port && item.Enabled {
+		return fmt.Sprintf("dedicated port %d is already used by mirror %s on this node", port, item.Domain)
+	}
+	return ""
 }
 
 func (m *MirrorManager) syncHAProxyIfNeeded(ctx context.Context, node store.Node, mirrors []store.SubscriptionMirror) error {

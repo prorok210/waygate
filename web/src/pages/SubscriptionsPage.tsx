@@ -22,10 +22,9 @@ import {
 import type { DataTableColumn, SelectOption } from '@/common/ui';
 import { useDataTableLabels, useI18n, useStatusLabel } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
-import { useDirtyGuard } from '@/modules/live';
 import { MirrorsSettingsTab, mirrorsQueries } from '@/modules/mirrors';
 import { nodesQueries } from '@/modules/nodes';
-import { ExternalMirrorUrlsCard } from '@/modules/settings';
+import { ExternalMirrorUrlsCard, settingsQueries } from '@/modules/settings';
 import {
   OnlineIpsList,
   QuotaDisplay,
@@ -45,17 +44,17 @@ export function SubscriptionsPage() {
   const statusLabel = useStatusLabel();
   const tableLabels = useDataTableLabels();
   const page = useSubscriptionsPage();
-  const [mirrorsDirty, setMirrorsDirty] = useState(false);
-  const [pendingTab, setPendingTab] = useState<SubscriptionsTab | null>(null);
-
-  useDirtyGuard({
-    isDirty: page.activeTab === 'mirrors' && mirrorsDirty,
-    message: t('settings.dirtyTabDialog.guardMessage'),
-  });
+  const [mirrorCreateOpen, setMirrorCreateOpen] = useState(false);
 
   const usersQuery = useQuery(usersQueries.list());
   const mirrorsQuery = useQuery({ ...mirrorsQueries.list(), retry: false });
+  const generalSettingsQuery = useQuery({
+    ...settingsQueries.general(),
+    enabled: page.activeTab === 'mirrors',
+    retry: false,
+  });
   const activeMirrorsCount = (mirrorsQuery.data?.items ?? []).filter((m) => m.status === 'active').length;
+  const manualUrlsCount = (generalSettingsQuery.data?.sub_mirror_urls ?? []).length;
 
   const chainsQuery = useQuery({
     ...chainsQueries.list(),
@@ -68,18 +67,9 @@ export function SubscriptionsPage() {
     retry: false,
   });
 
-  const commitTab = (next: SubscriptionsTab) => {
-    setMirrorsDirty(false);
-    page.setActiveTab(next);
-  };
-
   const handleTabSelect = (next: SubscriptionsTab) => {
     if (next === page.activeTab) return;
-    if (page.activeTab === 'mirrors' && mirrorsDirty) {
-      setPendingTab(next);
-      return;
-    }
-    commitTab(next);
+    page.setActiveTab(next);
   };
 
   const statusFilters: ReadonlyArray<{ value: SubscriptionStatusFilter; label: string }> = [
@@ -293,7 +283,17 @@ export function SubscriptionsPage() {
             >
               {t('subscriptions.newSubscription')}
             </Button>
-          ) : undefined
+          ) : (
+            <Button
+              variant="primary"
+              size="md"
+              leftIcon={<Plus size={16} />}
+              onClick={() => setMirrorCreateOpen(true)}
+              data-testid="add-mirror-button"
+            >
+              {t('mirrors.addMirror')}
+            </Button>
+          )
         }
       />
 
@@ -366,7 +366,10 @@ export function SubscriptionsPage() {
             content: (
               <MirrorsSettingsTab
                 nodes={nodesQuery.data?.items ?? []}
-                externalSection={<ExternalMirrorUrlsCard onDirtyChange={setMirrorsDirty} />}
+                createOpen={mirrorCreateOpen}
+                onCreateOpenChange={setMirrorCreateOpen}
+                manualUrlsCount={manualUrlsCount}
+                externalSection={<ExternalMirrorUrlsCard />}
               />
             ),
           },
@@ -416,22 +419,6 @@ export function SubscriptionsPage() {
         cancelLabel={t('common.cancel')}
         loading={page.deleting}
         onConfirm={page.confirmDelete}
-      />
-
-      <ConfirmDialog
-        open={Boolean(pendingTab)}
-        onOpenChange={(open) => !open && setPendingTab(null)}
-        variant="destructive"
-        title={t('settings.dirtyTabDialog.title')}
-        description={t('settings.dirtyTabDialog.description')}
-        confirmLabel={t('settings.dirtyTabDialog.confirmLabel')}
-        cancelLabel={t('settings.dirtyTabDialog.cancelLabel')}
-        onConfirm={() => {
-          if (!pendingTab) return;
-          const next = pendingTab;
-          setPendingTab(null);
-          commitTab(next);
-        }}
       />
     </div>
   );

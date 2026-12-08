@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/prorok210/waygate/internal/config"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/sub"
 	clustersync "github.com/prorok210/waygate/internal/sync"
@@ -313,13 +314,13 @@ func TestRuntimeSettingsMirrorMergeAndPrefixHook(t *testing.T) {
 	links := mgr.BuildSubMirrors("tok123")
 	require.Len(t, links, 3)
 
-	// Capped at MaxSubMirrorURLs (16).
-	manyManaged := make([]string, 20)
+	// Capped at MaxSubMirrorURLs (64).
+	manyManaged := make([]string, config.MaxSubMirrorURLs+5)
 	for i := range manyManaged {
 		manyManaged[i] = fmt.Sprintf("https://m%d.example.com:2096", i)
 	}
 	mgr.SetManagedMirrorURLs(manyManaged)
-	assert.Len(t, mgr.CurrentEffectiveMirrorURLs(), 16)
+	assert.Len(t, mgr.CurrentEffectiveMirrorURLs(), config.MaxSubMirrorURLs)
 
 	// Updating sub_prefix triggers OnSubPrefixChanged callback cleanly.
 	_, err = mgr.UpdateGeneralSettings(ctx, UpdateGeneralSettingsRequest{

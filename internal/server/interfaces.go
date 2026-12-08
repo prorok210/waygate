@@ -241,6 +241,8 @@ type SettingsService interface {
 	ResetSubscriptionPageSettings(ctx context.Context) (SubscriptionPageSettingsDTO, error)
 	GetCoreSettings(ctx context.Context) (CoreSettingsDTO, error)
 	UpdateCoreSettings(ctx context.Context, req UpdateCoreSettingsRequest) (CoreSettingsDTO, error)
+	GetMirrorSettings(ctx context.Context) (MirrorSettingsDTO, error)
+	UpdateMirrorSettings(ctx context.Context, req UpdateMirrorSettingsRequest) (MirrorSettingsDTO, error)
 }
 
 // ProviderCatalog exposes built-in and plugin provider descriptors and validates/constructs

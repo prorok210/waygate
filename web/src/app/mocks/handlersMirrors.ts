@@ -1,6 +1,12 @@
 import { HttpResponse, http } from 'msw';
-import type { CreateMirrorRequest, MirrorPreflightRequest, UpdateMirrorRequest } from '@/api/types';
+import type {
+  CreateMirrorPayload,
+  MirrorPreflightPayload,
+  UpdateMirrorPayload,
+  UpdateMirrorSettingsRequest,
+} from '@/modules/mirrors';
 import { mockNotFound as notFound, parseMockId as parseId } from './handlerUtils';
+import { getMockMirrorSettings, updateMockMirrorSettings } from './mirrorSettingsStore';
 import {
   checkMockMirror,
   createMockMirror,
@@ -13,6 +19,23 @@ import {
 } from './mirrorStore';
 
 export const mirrorHandlers = [
+  http.get('/api/v1/settings/mirrors', () => HttpResponse.json(getMockMirrorSettings())),
+
+  http.put('/api/v1/settings/mirrors', async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as Partial<UpdateMirrorSettingsRequest>;
+    const updated = updateMockMirrorSettings({
+      zones: body.zones ?? [],
+      subdomain_strategy: body.subdomain_strategy ?? 'word_pair',
+      subdomain_prefix: body.subdomain_prefix ?? '',
+      default_tls_mode: body.default_tls_mode ?? 'auto',
+      default_acme_provider: body.default_acme_provider ?? 'letsencrypt',
+      default_acme_email: body.default_acme_email ?? '',
+      default_auto_dns: body.default_auto_dns ?? true,
+      default_dns_proxied: body.default_dns_proxied ?? false,
+    });
+    return HttpResponse.json(updated);
+  }),
+
   http.get('/api/v1/mirrors', ({ request }) => {
     const url = new URL(request.url);
     const nodeParam = url.searchParams.get('node_id');
@@ -31,12 +54,12 @@ export const mirrorHandlers = [
   }),
 
   http.post('/api/v1/mirrors/preflight', async ({ request }) => {
-    const body = (await request.json().catch(() => ({}))) as Partial<MirrorPreflightRequest>;
+    const body = (await request.json().catch(() => ({}))) as Partial<MirrorPreflightPayload>;
     return HttpResponse.json(preflightMockMirror(body));
   }),
 
   http.post('/api/v1/mirrors', async ({ request }) => {
-    const body = (await request.json().catch(() => ({}))) as Partial<CreateMirrorRequest>;
+    const body = (await request.json().catch(() => ({}))) as Partial<CreateMirrorPayload>;
     const res = createMockMirror(body);
     if (!res.mirror) {
       return HttpResponse.json(
@@ -53,7 +76,7 @@ export const mirrorHandlers = [
   }),
 
   http.patch('/api/v1/mirrors/:id', async ({ params, request }) => {
-    const body = (await request.json().catch(() => ({}))) as Partial<UpdateMirrorRequest>;
+    const body = (await request.json().catch(() => ({}))) as Partial<UpdateMirrorPayload>;
     const res = patchMockMirror(parseId(params.id), body);
     if (!res.mirror) {
       return HttpResponse.json(

@@ -1,7 +1,17 @@
 import { Link } from '@tanstack/react-router';
-import type { MirrorACMEProvider, MirrorDTO, ProviderDTO } from '@/api/types';
-import { FormField, InlineAlertBanner, Select, type SelectOption, TextInput } from '@/common/ui';
+import type { MirrorACMEProvider, ProviderDTO } from '@/api/types';
+import {
+  Button,
+  FormField,
+  InlineAlertBanner,
+  Refresh,
+  Select,
+  type SelectOption,
+  StatusBadge,
+  TextInput,
+} from '@/common/ui';
 import { useI18n } from '@/i18n';
+import type { MirrorRecordDTO } from '../api/mirrors.queries';
 import {
   type MirrorFormErrors,
   type MirrorFormField,
@@ -19,7 +29,9 @@ export interface MirrorFormACMESectionProps {
   fieldErrors: MirrorFormErrors;
   updateField: <K extends keyof MirrorFormValues>(field: K, value: MirrorFormValues[K]) => void;
   dnsProviders: readonly DnsProviderChoice[];
-  editingMirror: MirrorDTO | null;
+  editingMirror: MirrorRecordDTO | null;
+  onRenew?: (mirror: MirrorRecordDTO) => void;
+  renewBusy?: boolean;
 }
 
 export function MirrorFormACMESection({
@@ -28,11 +40,17 @@ export function MirrorFormACMESection({
   updateField,
   dnsProviders,
   editingMirror,
+  onRenew,
+  renewBusy = false,
 }: MirrorFormACMESectionProps) {
   const { t } = useI18n();
   const isAcme = isACMETLSMode(values.tls_mode);
   const isAlpn = values.tls_mode === 'acme_alpn01';
+  const isZoneBound = values.domain_mode === 'zone' && Boolean(values.dns_zone_name);
   const requiresDnsProvider = values.tls_mode === 'acme_dns01' || values.auto_dns;
+  const boundProvider = dnsProviders.find((entry) => String(entry.provider.id) === values.dns_provider_id);
+  const isCloudflareProvider = boundProvider?.provider.kind === 'cloudflare';
+  const canRenewEditing = Boolean(editingMirror && isACMETLSMode(editingMirror.tls_mode) && onRenew);
 
   const acmeProviderOptions: SelectOption[] = [
     { value: 'letsencrypt', label: t('mirrors.form.acmeProviderOptions.letsencrypt') },
@@ -56,6 +74,11 @@ export function MirrorFormACMESection({
         <InlineAlertBanner
           severity="error"
           message={t('mirrors.form.acmeLastErrorBanner', { error: editingMirror.acme_last_error })}
+          action={
+            canRenewEditing && editingMirror && onRenew
+              ? { label: t('mirrors.actions.renewTls'), onClick: () => onRenew(editingMirror) }
+              : undefined
+          }
         />
       ) : null}
 
@@ -90,36 +113,73 @@ export function MirrorFormACMESection({
           </div>
 
           {isAlpn ? <InlineAlertBanner severity="info" message={t('mirrors.form.acmeAlpnHint')} /> : null}
+
+          {canRenewEditing && editingMirror && !editingMirror.acme_last_error && onRenew ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-divider pt-2.5">
+              <span className="type-meta text-fg-secondary">{t('mirrors.form.autoRenewNote')}</span>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                leftIcon={<Refresh size={12} />}
+                loading={renewBusy}
+                disabled={!editingMirror.enabled || renewBusy}
+                onClick={() => onRenew(editingMirror)}
+                data-testid="mirror-drawer-renew-tls"
+              >
+                {t('mirrors.actions.renewTls')}
+              </Button>
+            </div>
+          ) : null}
         </div>
       ) : null}
 
       <div className="flex flex-col gap-3 rounded-md border border-line-hairline bg-input p-3">
-        <span className="type-label text-fg">{t('mirrors.form.dnsSectionTitle')}</span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="type-label text-fg">{t('mirrors.form.dnsSectionTitle')}</span>
+          {isZoneBound && boundProvider ? (
+            <StatusBadge
+              tone="muted"
+              size="sm"
+              label={`${boundProvider.provider.name} · ${boundProvider.provider.kind}`}
+            />
+          ) : null}
+        </div>
 
-        {dnsProviders.length === 0 && requiresDnsProvider ? (
-          <div className="flex flex-col gap-1.5">
-            <InlineAlertBanner severity="warning" message={t('mirrors.form.noDnsProvidersHint')} />
-            <Link to="/providers" className="type-meta w-fit text-accent-signal hover:underline">
-              {t('mirrors.form.manageProvidersLink')}
-            </Link>
-          </div>
-        ) : null}
+        {isZoneBound ? null : (
+          <>
+            {dnsProviders.length === 0 && requiresDnsProvider ? (
+              <div className="flex flex-col gap-1.5">
+                <InlineAlertBanner severity="warning" message={t('mirrors.form.noDnsProvidersHint')} />
+                <Link to="/providers" className="type-meta w-fit text-accent-signal hover:underline">
+                  {t('mirrors.form.manageProvidersLink')}
+                </Link>
+              </div>
+            ) : null}
 
-        <FormField
-          id="mirror-dns-provider"
-          label={t('mirrors.form.dnsProviderLabel')}
-          required={requiresDnsProvider}
-          error={fieldErrors['dns_provider_id' satisfies MirrorFormField]}
-        >
-          <Select
-            id="mirror-dns-provider"
-            value={values.dns_provider_id}
-            onValueChange={(next) => updateField('dns_provider_id', next)}
-            options={dnsProviderOptions}
-            placeholder={t('mirrors.form.dnsProviderPlaceholder')}
-            hasError={Boolean(fieldErrors.dns_provider_id)}
-          />
-        </FormField>
+            <FormField
+              id="mirror-dns-provider"
+              label={t('mirrors.form.dnsProviderLabel')}
+              required={requiresDnsProvider}
+              error={fieldErrors['dns_provider_id' satisfies MirrorFormField]}
+            >
+              <Select
+                id="mirror-dns-provider"
+                value={values.dns_provider_id}
+                onValueChange={(next) => {
+                  updateField('dns_provider_id', next);
+                  const nextProv = dnsProviders.find((e) => String(e.provider.id) === next);
+                  if (nextProv?.provider.kind !== 'cloudflare') {
+                    updateField('dns_proxied', false);
+                  }
+                }}
+                options={dnsProviderOptions}
+                placeholder={t('mirrors.form.dnsProviderPlaceholder')}
+                hasError={Boolean(fieldErrors.dns_provider_id)}
+              />
+            </FormField>
+          </>
+        )}
 
         <label className="flex cursor-pointer items-start gap-2.5 text-fg">
           <input
@@ -136,27 +196,29 @@ export function MirrorFormACMESection({
           </span>
         </label>
 
-        <label
-          className={`flex items-start gap-2.5 ${
-            !values.auto_dns || isAlpn ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
-          } text-fg`}
-        >
-          <input
-            id="mirror-dns-proxied"
-            type="checkbox"
-            checked={values.dns_proxied}
-            disabled={!values.auto_dns || isAlpn}
-            onChange={(e) => updateField('dns_proxied', e.target.checked)}
-            className="mt-0.5 size-4 accent-accent"
-            data-testid="mirror-dns-proxied-checkbox"
-          />
-          <span className="flex flex-col gap-0.5">
-            <span className="type-table">{t('mirrors.form.dnsProxiedLabel')}</span>
-            {isAlpn ? (
-              <span className="type-meta text-fg-secondary">{t('mirrors.form.dnsProxiedHelper')}</span>
-            ) : null}
-          </span>
-        </label>
+        {isCloudflareProvider ? (
+          <label
+            className={`flex items-start gap-2.5 ${
+              !values.auto_dns || isAlpn ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+            } text-fg`}
+          >
+            <input
+              id="mirror-dns-proxied"
+              type="checkbox"
+              checked={values.dns_proxied}
+              disabled={!values.auto_dns || isAlpn}
+              onChange={(e) => updateField('dns_proxied', e.target.checked)}
+              className="mt-0.5 size-4 accent-accent"
+              data-testid="mirror-dns-proxied-checkbox"
+            />
+            <span className="flex flex-col gap-0.5">
+              <span className="type-table">{t('mirrors.form.dnsProxiedLabel')}</span>
+              {isAlpn ? (
+                <span className="type-meta text-fg-secondary">{t('mirrors.form.dnsProxiedHelper')}</span>
+              ) : null}
+            </span>
+          </label>
+        ) : null}
       </div>
     </div>
   );

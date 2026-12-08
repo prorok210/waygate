@@ -3,8 +3,10 @@ import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { NodeDTO } from '@/api/types';
 import { MOCK_NODES } from '@/app/mocks/fixtures';
+import { resetMockState } from '@/app/mocks/handlers';
 import { server, startServerMocks } from '@/app/mocks/node';
 import { renderWithProviders, selectRadixOption } from '@/test/testUtils';
+import { MirrorDefaultsSettingsTab } from '../ui/MirrorDefaultsSettingsTab';
 import { MirrorsSettingsTab } from '../ui/MirrorsSettingsTab';
 
 const REVERSE_NODE: NodeDTO = {
@@ -32,159 +34,134 @@ describe('Mirrors UI flows (MSW)', () => {
 
   afterEach(() => {
     server.resetHandlers();
+    resetMockState();
   });
 
   afterAll(() => {
     server.close();
   });
 
-  it('lists, filters, runs preflight, creates, checks, disables, edits, and deletes managed mirrors', async () => {
+  it('deploys via bound zone + auto-generated Mirror Subdomain, edits on row click, and exposes direct Check/Disable/Delete actions without 3-dots or table Renew TLS', async () => {
     const user = userEvent.setup();
     renderWithProviders(<MirrorsSettingsTab nodes={MIXED_NODES} />, {
       route: '/',
       routes: [
         { path: '/nodes/$id', element: <div>Node detail</div> },
+        { path: '/settings', element: <div>Settings</div> },
         { path: '/subscriptions', element: <div>Subscriptions</div> },
       ],
     });
 
     const table = await screen.findByRole('table');
-    expect(within(table).getByText('https://sub-fi.example.com:2096')).toBeInTheDocument();
-    expect(within(table).getByText('https://backup-fi.example.com:8443')).toBeInTheDocument();
+    expect(within(table).getByText('https://sub-fi.example.com')).toBeInTheDocument();
+    expect(within(table).getByText('https://backup-fi.example.com')).toBeInTheDocument();
+    // No Renew TLS button or 3-dots menu on table rows
+    expect(within(table).queryByRole('button', { name: /Renew TLS/i })).not.toBeInTheDocument();
+    expect(within(table).queryByRole('button', { name: /Mirror actions for/i })).not.toBeInTheDocument();
 
     // Filter by domain
     const searchInput = screen.getByPlaceholderText('Filter by domain or node…');
     await user.type(searchInput, 'backup-fi');
-    expect(within(table).queryByText('https://sub-fi.example.com:2096')).not.toBeInTheDocument();
-    expect(within(table).getByText('https://backup-fi.example.com:8443')).toBeInTheDocument();
+    expect(within(table).queryByText('https://sub-fi.example.com')).not.toBeInTheDocument();
+    expect(within(table).getByText('https://backup-fi.example.com')).toBeInTheDocument();
     await user.clear(searchInput);
-    expect(await within(table).findByText('https://sub-fi.example.com:2096')).toBeInTheDocument();
+    expect(await within(table).findByText('https://sub-fi.example.com')).toBeInTheDocument();
 
-    // Run manual healthcheck on row 2
-    const checkButtons = within(table).getAllByRole('button', { name: 'Check' });
-    await user.click(checkButtons[1]!);
+    // Run manual healthcheck on row 2 directly
+    await user.click(screen.getByTestId('mirror-check-2'));
     expect(await screen.findByText(/Healthcheck completed/i)).toBeInTheDocument();
 
-    // Open create drawer
+    // Open create drawer -> pre-filled Mirror Subdomain on bound zone, defaults to :443, all fields flat (no accordion)
     await user.click(screen.getByTestId('add-mirror-button'));
-    const domainInput = screen.getByLabelText(/^Domain/i);
-    const portInput = screen.getByLabelText(/HTTPS Port/i);
+    const subInput = (await screen.findByLabelText(/Mirror Subdomain/i)) as HTMLInputElement;
+    expect(subInput.value).toMatch(/^[a-z]+-[a-z]+$/);
+    expect(screen.getByLabelText(/Listen Mode/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/HTTPS Port/i)).toHaveValue(443);
+    expect(screen.getByTestId('mirror-dns-proxied-checkbox')).toBeInTheDocument();
 
-    // Invalid form triggers inline validation errors
+    // Regenerate produces a different word subdomain
+    const initialSub = subInput.value;
+    await user.click(screen.getByTestId('mirror-regenerate-subdomain'));
+    expect(subInput.value).not.toBe(initialSub);
+
+    // Subdomain is editable by hand
+    await user.clear(subInput);
+    await user.type(subInput, 'cedar-edge');
+    expect(screen.getByTestId('mirror-url-preview')).toHaveTextContent('https://cedar-edge.example.com');
+
+    // Clean preflight stays quiet (no noisy "Ready to deploy" box when everything is valid)
+    expect(screen.queryByTestId('mirror-preflight-result')).not.toBeInTheDocument();
+
+    // Deploy in 1 click using bound zone defaults
     await user.click(screen.getByTestId('mirror-submit-button'));
-    expect(screen.getByText('Domain name is required.')).toBeInTheDocument();
-    expect(screen.getByText('Certificate PEM is required.')).toBeInTheDocument();
+    expect(await within(table).findByText('https://cedar-edge.example.com')).toBeInTheDocument();
 
-    // Preflight warning/error on privileged port 443
-    await user.type(domainInput, 'new-edge.example.com');
-    await user.clear(portInput);
-    await user.type(portInput, '443');
-    await user.click(screen.getByTestId('mirror-preflight-button'));
-
-    const preflightBox = await screen.findByTestId('mirror-preflight-result');
-    expect(within(preflightBox).getByText('Preflight reported blocking issues')).toBeInTheDocument();
-    expect(within(preflightBox).getByText(/Unprivileged user/i)).toBeInTheDocument();
-
-    // Preflight passes on unprivileged port 8443
-    await user.clear(portInput);
-    await user.type(portInput, '8443');
-    await user.click(screen.getByTestId('mirror-preflight-button'));
-    await waitFor(() => {
-      expect(screen.getByTestId('mirror-preflight-result')).toHaveTextContent(
-        'Preflight passed — ready to deploy',
-      );
-    });
-    expect(screen.getByText('Resolved IPs: 198.51.100.84')).toBeInTheDocument();
-
-    // Create new mirror
-    await user.type(screen.getByLabelText(/Certificate PEM/i), 'TEST-CERT-BLOCK');
-    await user.type(screen.getByLabelText(/Private Key PEM/i), 'TEST-KEY-BLOCK');
-    await user.click(screen.getByTestId('mirror-submit-button'));
-
-    expect(await within(table).findByText('https://new-edge.example.com:8443')).toBeInTheDocument();
-
-    // Open action menu on row 1 to edit without replacing cert
-    const moreBtn = within(table).getByRole('button', {
-      name: 'Mirror actions for sub-fi.example.com',
-    });
-    await user.click(moreBtn);
-    await user.click(await screen.findByRole('menuitem', { name: 'Edit' }));
-
+    // Click table row directly to edit existing custom_pem row (#1): can toggle Replace TLS cert on and back off
+    await user.click(within(table).getByText('https://sub-fi.example.com'));
     expect(
-      screen.getByText('Existing encrypted certificate & private key are stored on server.'),
+      await screen.findByText('Existing encrypted certificate & private key are stored on server.'),
     ).toBeInTheDocument();
-    const editDomain = screen.getByLabelText(/^Domain/i);
-    await user.clear(editDomain);
-    await user.type(editDomain, 'sub-fi-v2.example.com');
+    await user.click(screen.getByTestId('mirror-replace-cert-button'));
+    expect(screen.getByLabelText(/Certificate PEM/i)).toBeInTheDocument();
+    await user.click(screen.getByTestId('mirror-cancel-replace-cert-button'));
+    expect(screen.queryByLabelText(/Certificate PEM/i)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('mirror-preflight-result')).not.toBeInTheDocument();
+    const editSub = screen.getByLabelText(/Mirror Subdomain/i);
+    await user.clear(editSub);
+    await user.type(editSub, 'sub-fi-v2');
     await user.click(screen.getByTestId('mirror-submit-button'));
-    expect(await within(table).findByText('https://sub-fi-v2.example.com:2096')).toBeInTheDocument();
+    expect(await within(table).findByText('https://sub-fi-v2.example.com')).toBeInTheDocument();
 
-    // Toggle disabled + delete created mirror
-    await user.click(within(table).getByRole('button', { name: 'Mirror actions for new-edge.example.com' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Disable' }));
+    // Toggle disabled + delete created Auto-DNS mirror directly via inline buttons
+    await user.click(within(table).getByRole('button', { name: 'Disable cedar-edge.example.com' }));
     expect(await screen.findByText('Mirror disabled')).toBeInTheDocument();
 
-    await user.click(within(table).getByRole('button', { name: 'Mirror actions for new-edge.example.com' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    await user.click(within(table).getByRole('button', { name: 'Delete cedar-edge.example.com' }));
     const confirmDialog = await screen.findByRole('alertdialog');
+    expect(within(confirmDialog).getByTestId('mirror-delete-cleanup-dns')).toBeChecked();
     await user.click(within(confirmDialog).getByRole('button', { name: 'Delete Mirror' }));
     await waitFor(() => {
-      expect(within(table).queryByText('https://new-edge.example.com:8443')).not.toBeInTheDocument();
+      expect(within(table).queryByText('https://cedar-edge.example.com')).not.toBeInTheDocument();
     });
   });
 
-  it('creates an ACME DNS-01 mirror with Auto-DNS, renews TLS, and deletes with DNS cleanup option', async () => {
+  it('supports Renew TLS inside Edit Drawer, manual domain mode, and hides Cloudflare proxy for non-Cloudflare DNS', async () => {
     const user = userEvent.setup();
     renderWithProviders(<MirrorsSettingsTab nodes={MIXED_NODES} />, {
       route: '/',
       routes: [
         { path: '/nodes/$id', element: <div>Node detail</div> },
         { path: '/providers', element: <div>Providers</div> },
-        { path: '/subscriptions', element: <div>Subscriptions</div> },
+        { path: '/settings', element: <div>Settings</div> },
       ],
     });
 
     const table = await screen.findByRole('table');
 
-    // Renew existing ACME DNS-01 row (#2)
-    await user.click(screen.getByTestId('mirror-renew-2'));
+    // Click row #2 (ACME DNS-01) -> Renew TLS is available inside the Edit Drawer
+    await user.click(within(table).getByText('https://backup-fi.example.com'));
+    await user.click(await screen.findByTestId('mirror-drawer-renew-tls'));
     expect(await screen.findByText(/TLS certificate renewal completed/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
 
-    // Open create drawer and configure ACME DNS-01 + Auto-DNS + Cloudflare Proxied
+    // Open drawer, switch to manual domain mode & choose manual DNS (no Cloudflare provider)
     await user.click(screen.getByTestId('add-mirror-button'));
-    await user.type(screen.getByLabelText(/^Domain/i), 'acme-edge.example.com');
-    await selectRadixOption(user, screen.getByLabelText(/TLS Mode/i), 'acme_dns01');
-    expect(screen.queryByLabelText(/Certificate PEM/i)).not.toBeInTheDocument();
+    await screen.findByTestId('mirror-domain-zone-mode');
+    await user.click(screen.getByTestId('mirror-switch-manual-domain'));
 
-    await selectRadixOption(user, screen.getByLabelText(/DNS Provider/i), '2');
-    await user.click(screen.getByTestId('mirror-auto-dns-checkbox'));
-    await user.click(screen.getByTestId('mirror-dns-proxied-checkbox'));
-    await user.type(screen.getByLabelText(/ACME Contact Email/i), 'ops@example.com');
-    await user.click(screen.getByTestId('mirror-submit-button'));
-
-    expect(await within(table).findByText('https://acme-edge.example.com:2096')).toBeInTheDocument();
-    expect(within(table).getAllByText('Auto-DNS · Proxied').length).toBeGreaterThan(0);
-
-    // Switch to ACME TLS-ALPN-01 in drawer auto-sets port 443 and disables Cloudflare proxy
-    await user.click(screen.getByTestId('add-mirror-button'));
-    await user.type(screen.getByLabelText(/^Domain/i), 'alpn-edge.example.com');
+    const domainInput = screen.getByLabelText(/Mirror Domain/i);
+    await user.clear(domainInput);
+    await user.type(domainInput, 'alpn-edge.example.com');
     await selectRadixOption(user, screen.getByLabelText(/TLS Mode/i), 'acme_alpn01');
     expect(screen.getByLabelText(/HTTPS Port/i)).toHaveValue(443);
-    expect(screen.getByTestId('mirror-dns-proxied-checkbox')).toBeDisabled();
+
+    // Switch DNS provider to Manual DNS -> Cloudflare proxy checkbox disappears completely
+    await selectRadixOption(user, screen.getByLabelText(/DNS Provider/i), '');
+    expect(screen.queryByTestId('mirror-dns-proxied-checkbox')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('mirror-auto-dns-checkbox'));
+
     await user.click(screen.getByTestId('mirror-submit-button'));
     expect(await within(table).findByText('https://alpn-edge.example.com')).toBeInTheDocument();
-
-    // Delete ACME Auto-DNS mirror with cleanup_dns checkbox checked
-    await user.click(within(table).getByRole('button', { name: 'Mirror actions for acme-edge.example.com' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
-    const confirmDialog = await screen.findByRole('alertdialog');
-    const cleanupCheckbox = within(confirmDialog).getByTestId('mirror-delete-cleanup-dns');
-    await user.click(cleanupCheckbox);
-    expect(cleanupCheckbox).toBeChecked();
-    await user.click(within(confirmDialog).getByRole('button', { name: 'Delete Mirror' }));
-    await waitFor(() => {
-      expect(within(table).queryByText('https://acme-edge.example.com:2096')).not.toBeInTheDocument();
-    });
   });
 
   it('auto-selects :443 listen modes by core_type and renders Stage 3 preflight drop-in & exit_sni_mux hints', async () => {
@@ -215,35 +192,64 @@ describe('Mirrors UI flows (MSW)', () => {
 
     renderWithProviders(<MirrorsSettingsTab nodes={[xrayMuxNode, haproxyRevNode, xrayNoMuxNode]} />, {
       route: '/',
+      routes: [{ path: '/settings', element: <div>Settings</div> }],
     });
 
     await screen.findByRole('table');
     await user.click(screen.getByTestId('add-mirror-button'));
+    await screen.findByTestId('mirror-domain-zone-mode');
 
     // Node 1 (xray + exit_sni_mux=true) auto-selects agent_sni_mux on locked :443
     expect(screen.getByLabelText(/HTTPS Port/i)).toHaveValue(443);
     expect(screen.getByLabelText(/HTTPS Port/i)).toBeDisabled();
     expect(screen.getByRole('combobox', { name: /Listen Mode/i })).toHaveTextContent(/Agent SNI Mux/i);
 
-    // Switch to HAProxy node -> auto-switches to haproxy_sni and preflight succeeds without CAP_NET_BIND_SERVICE
-    await selectRadixOption(user, screen.getByRole('combobox', { name: /Reverse Node/i }), '2');
+    // Switch to HAProxy node -> auto-switches to haproxy_sni and stays clean (no preflight issue panel)
+    await selectRadixOption(user, screen.getByRole('combobox', { name: /Target Node/i }), '2');
     expect(screen.getByRole('combobox', { name: /Listen Mode/i })).toHaveTextContent(/HAProxy SNI/i);
-    await user.type(screen.getByLabelText(/^Domain/i), 'ha-edge.example.com');
-    await user.click(screen.getByTestId('mirror-preflight-button'));
-    const haPreflight = await screen.findByTestId('mirror-preflight-result');
-    expect(haPreflight).toHaveTextContent(/Preflight passed/i);
-    expect(haPreflight).toHaveTextContent(/HAProxy owns :443/i);
+    expect(screen.queryByTestId('mirror-preflight-result')).not.toBeInTheDocument();
 
-    // Switch to Xray node without exit_sni_mux -> auto-switches to dedicated_port,
-    // and picking agent_sni_mux manually shows warning + preflight shows both hints & systemd snippet
-    await selectRadixOption(user, screen.getByRole('combobox', { name: /Reverse Node/i }), '3');
+    // Switch to Xray node without exit_sni_mux -> picking agent_sni_mux auto-runs preflight with exit_sni_mux + drop-in hints
+    await selectRadixOption(user, screen.getByRole('combobox', { name: /Target Node/i }), '3');
     expect(screen.getByRole('combobox', { name: /Listen Mode/i })).toHaveTextContent(/Dedicated Port/i);
     await selectRadixOption(user, screen.getByRole('combobox', { name: /Listen Mode/i }), 'agent_sni_mux');
     expect(screen.getByText(/currently has exit_sni_mux disabled/i)).toBeInTheDocument();
 
-    await user.click(screen.getByTestId('mirror-preflight-button'));
     expect(await screen.findByTestId('mirror-preflight-hint-exit-sni-mux')).toBeInTheDocument();
     const capDropIn = await screen.findByTestId('mirror-preflight-cap-dropin');
     expect(capDropIn).toHaveTextContent('AmbientCapabilities=CAP_NET_BIND_SERVICE');
+  });
+
+  it('binds Cloudflare zones in Settings → Mirrors and saves directly with Save Mirror Settings (auto-closing picker)', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<MirrorDefaultsSettingsTab />, {
+      route: '/settings',
+      routes: [
+        { path: '/settings', element: <div>Settings</div> },
+        { path: '/providers', element: <div>Providers</div> },
+        { path: '/subscriptions', element: <div>Subscriptions</div> },
+      ],
+    });
+
+    expect(await screen.findByTestId('bound-zone-row-example.com')).toBeInTheDocument();
+
+    // Open zone picker and bind edge.example.com loaded from Cloudflare provider
+    await user.click(screen.getByTestId('toggle-zone-picker-button'));
+    const edgeOption = await screen.findByTestId('bind-zone-option-edge.example.com');
+    await user.click(edgeOption);
+    expect(screen.getByTestId('bound-zone-row-edge.example.com')).toBeInTheDocument();
+
+    // Switch naming strategy to word_number and click Save directly without closing picker first
+    await selectRadixOption(user, screen.getByLabelText(/Subdomain Naming Style/i), 'word_number');
+    expect(screen.getByTestId('mirror-subdomain-preview').textContent).toMatch(/-[0-9]{2}\.example\.com$/);
+
+    const saveBtn = screen.getByTestId('save-mirror-settings-button');
+    expect(saveBtn).toHaveTextContent('Save Mirror Settings');
+    await user.click(saveBtn);
+
+    expect(await screen.findByText('Mirror settings saved')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByTestId('mirror-zone-picker')).not.toBeInTheDocument();
+    });
   });
 });

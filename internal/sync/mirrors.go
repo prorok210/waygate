@@ -56,15 +56,18 @@ type MirrorManagerConfig struct {
 
 // MirrorPreflightInput requests pre-flight readiness checks for a mirror configuration.
 type MirrorPreflightInput struct {
-	NodeID        int64
-	Domain        string
-	ListenMode    string
-	ListenPort    int
-	TLSMode       string
-	CertPEM       string
-	KeyPEM        string
-	DNSProviderID *int64
-	AutoDNS       bool
+	NodeID          int64
+	Domain          string
+	ListenMode      string
+	ListenPort      int
+	TLSMode         string
+	ExcludeMirrorID int64
+	CertPEM         string
+	KeyPEM          string
+	DNSProviderID   *int64
+	DNSZoneID       string
+	DNSZoneName     string
+	AutoDNS         bool
 }
 
 // MirrorPreflightResult reports readiness details returned by POST /api/v1/mirrors/preflight.
@@ -94,6 +97,8 @@ type CreateMirrorInput struct {
 	ACMEProvider  string
 	ACMEEmail     string
 	DNSProviderID *int64
+	DNSZoneID     string
+	DNSZoneName   string
 	AutoDNS       bool
 	DNSProxied    bool
 	Enabled       *bool
@@ -111,6 +116,8 @@ type UpdateMirrorInput struct {
 	ACMEProvider     *string
 	ACMEEmail        *string
 	DNSProviderID    *int64
+	DNSZoneID        *string
+	DNSZoneName      *string
 	ClearDNSProvider bool
 	AutoDNS          *bool
 	DNSProxied       *bool
@@ -319,7 +326,7 @@ func (m *MirrorManager) PreflightMirror(ctx context.Context, in MirrorPreflightI
 	}
 	domain, listenMode, port, err := m.validatePreflightBasics(in, res)
 	if err == nil {
-		m.checkPreflightDNS(ctx, domain, res)
+		m.checkPreflightDNS(ctx, domain, in.AutoDNS, res)
 	}
 
 	node, nerr := m.store.GetNodeByID(ctx, in.NodeID)
@@ -330,7 +337,7 @@ func (m *MirrorManager) PreflightMirror(ctx context.Context, in MirrorPreflightI
 			return nil, nerr
 		}
 	} else {
-		m.checkPreflightNodeAndPort(ctx, *node, domain, listenMode, port, res)
+		m.checkPreflightNodeAndPort(ctx, *node, in.ExcludeMirrorID, domain, listenMode, port, res)
 		if _, tm, _, merr := validateMirrorListenAndTLSMode(in.ListenMode, in.TLSMode, in.ListenPort); merr == nil {
 			if _, derr := m.validateMirrorDNSOptions(ctx, node, tm, in.DNSProviderID, in.AutoDNS); derr != nil {
 				res.Errors = append(res.Errors, derr.Error())
@@ -351,6 +358,9 @@ func (m *MirrorManager) validatePreflightBasics(in MirrorPreflightInput, res *Mi
 	if derr != nil {
 		res.Errors = append(res.Errors, derr.Error())
 	}
+	if _, _, zerr := validateMirrorZoneBinding(domain, in.DNSZoneID, in.DNSZoneName); zerr != nil {
+		res.Errors = append(res.Errors, zerr.Error())
+	}
 	listenMode, _, port, merr := validateMirrorListenAndTLSMode(in.ListenMode, in.TLSMode, in.ListenPort)
 	if merr != nil {
 		res.Errors = append(res.Errors, merr.Error())
@@ -370,7 +380,7 @@ func (m *MirrorManager) validatePreflightBasics(in MirrorPreflightInput, res *Mi
 	return domain, listenMode, port, nil
 }
 
-func (m *MirrorManager) checkPreflightDNS(ctx context.Context, domain string, res *MirrorPreflightResult) {
+func (m *MirrorManager) checkPreflightDNS(ctx context.Context, domain string, autoDNS bool, res *MirrorPreflightResult) {
 	lookup := m.resolveIPs
 	if lookup == nil {
 		lookup = defaultLookupNetIPs
@@ -380,7 +390,9 @@ func (m *MirrorManager) checkPreflightDNS(ctx context.Context, domain string, re
 
 	ips, err := lookup(dnsCtx, domain)
 	if err != nil {
-		res.Warnings = append(res.Warnings, "DNS lookup did not resolve yet: "+SanitizeReconcileText(err.Error()))
+		if !autoDNS {
+			res.Warnings = append(res.Warnings, "DNS lookup did not resolve yet: "+SanitizeReconcileText(err.Error()))
+		}
 		return
 	}
 	hasNonPublic := false
@@ -392,7 +404,9 @@ func (m *MirrorManager) checkPreflightDNS(ctx context.Context, domain string, re
 		}
 	}
 	if len(res.ResolvedIPs) == 0 {
-		res.Warnings = append(res.Warnings, "DNS lookup returned no A/AAAA records")
+		if !autoDNS {
+			res.Warnings = append(res.Warnings, "DNS lookup returned no A/AAAA records")
+		}
 	} else if hasNonPublic && !m.allowPrivateHealthcheck {
 		res.Warnings = append(res.Warnings, "domain resolves to non-public IP; public healthcheck requires a public IP or Cloudflare proxy")
 	}
@@ -401,6 +415,7 @@ func (m *MirrorManager) checkPreflightDNS(ctx context.Context, domain string, re
 func (m *MirrorManager) checkPreflightNodeAndPort(
 	ctx context.Context,
 	node store.Node,
+	excludeMirrorID int64,
 	domain, listenMode string,
 	port int,
 	res *MirrorPreflightResult,
@@ -412,7 +427,7 @@ func (m *MirrorManager) checkPreflightNodeAndPort(
 		res.Errors = append(res.Errors, "target node is disabled")
 	}
 
-	m.checkPreflightPortAndModeConflicts(ctx, node.ID, domain, listenMode, port, res)
+	m.checkPreflightPortAndModeConflicts(ctx, node.ID, excludeMirrorID, domain, listenMode, port, res)
 
 	client, err := m.clients.ClientForNode(node)
 	if err != nil {
@@ -478,6 +493,13 @@ func (m *MirrorManager) CreateMirror(ctx context.Context, in CreateMirrorInput) 
 	return created, nil
 }
 
+func effectiveMirrorDNSProxied(proxied, autoDNS bool, tlsMode, dnsProviderKind string) bool {
+	if !proxied || !autoDNS || tlsMode == store.MirrorTLSModeACMEALPN01 {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(dnsProviderKind), "cloudflare")
+}
+
 func (m *MirrorManager) prepareNewMirrorModel(
 	nodeID int64,
 	domain, listenMode string,
@@ -485,6 +507,10 @@ func (m *MirrorManager) prepareNewMirrorModel(
 	tlsMode, dnsProviderKind string,
 	in CreateMirrorInput,
 ) (*store.SubscriptionMirror, error) {
+	zoneID, zoneName, err := validateMirrorZoneBinding(domain, in.DNSZoneID, in.DNSZoneName)
+	if err != nil {
+		return nil, err
+	}
 	enabled := true
 	if in.Enabled != nil {
 		enabled = *in.Enabled
@@ -502,8 +528,10 @@ func (m *MirrorManager) prepareNewMirrorModel(
 		TLSMode:         tlsMode,
 		ACMEDNSProvider: dnsProviderKind,
 		DNSProviderID:   in.DNSProviderID,
+		DNSZoneID:       zoneID,
+		DNSZoneName:     zoneName,
 		AutoDNS:         in.AutoDNS,
-		DNSProxied:      in.DNSProxied,
+		DNSProxied:      effectiveMirrorDNSProxied(in.DNSProxied, in.AutoDNS, tlsMode, dnsProviderKind),
 		Enabled:         enabled,
 		Status:          status,
 	}
@@ -614,6 +642,7 @@ func mirrorNeedsAutoDNSSync(prev, updated store.SubscriptionMirror, in UpdateMir
 	}
 	return !prev.AutoDNS ||
 		prev.Domain != updated.Domain ||
+		prev.DNSZoneID != updated.DNSZoneID ||
 		prev.DNSProxied != updated.DNSProxied ||
 		in.DNSProviderID != nil ||
 		prev.NodeID != updated.NodeID
@@ -715,6 +744,11 @@ func (m *MirrorManager) applyMirrorPatch(ctx context.Context, target *store.Subs
 		return err
 	}
 	target.ACMEDNSProvider = dnsKind
+	target.DNSZoneID, target.DNSZoneName, err = validateMirrorZoneBinding(target.Domain, target.DNSZoneID, target.DNSZoneName)
+	if err != nil {
+		return err
+	}
+	target.DNSProxied = effectiveMirrorDNSProxied(target.DNSProxied, target.AutoDNS, target.TLSMode, dnsKind)
 
 	if err := m.patchMirrorCertAndKey(target, in, oldDomain, oldTLSMode); err != nil {
 		return err
@@ -743,9 +777,17 @@ func applyMirrorEnabledPatch(target *store.SubscriptionMirror, enabled bool) {
 func applyMirrorDNSAndACMEPatch(target *store.SubscriptionMirror, in UpdateMirrorInput) error {
 	if in.ClearDNSProvider {
 		target.DNSProviderID = nil
+		target.DNSZoneID = ""
+		target.DNSZoneName = ""
 	} else if in.DNSProviderID != nil {
 		idCopy := *in.DNSProviderID
 		target.DNSProviderID = &idCopy
+	}
+	if in.DNSZoneID != nil {
+		target.DNSZoneID = strings.TrimSpace(*in.DNSZoneID)
+	}
+	if in.DNSZoneName != nil {
+		target.DNSZoneName = strings.TrimSpace(*in.DNSZoneName)
 	}
 	if in.AutoDNS != nil {
 		target.AutoDNS = *in.AutoDNS

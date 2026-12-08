@@ -1503,6 +1503,24 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/mirrors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get bound mirror DNS zones and deployment defaults */
+        get: operations["getMirrorSettings"];
+        /** Update bound mirror DNS zones and deployment defaults */
+        put: operations["updateMirrorSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/subscription-page": {
         parameters: {
             query?: never;
@@ -1970,6 +1988,30 @@ export type components = {
         AuditListResponse: {
             items: components["schemas"]["AuditDTO"][];
         };
+        BoundMirrorZoneDTO: {
+            can_manage_txt?: boolean;
+            /** Format: int64 */
+            dns_provider_id: number;
+            is_default: boolean;
+            /** @example cloudflare */
+            provider_kind?: string;
+            provider_missing?: boolean;
+            /** @example cf-dns */
+            provider_name?: string;
+            /** @example zone-example-001 */
+            zone_id: string;
+            /** @example example.com */
+            zone_name: string;
+        };
+        BoundMirrorZoneInput: {
+            /** Format: int64 */
+            dns_provider_id: number;
+            is_default: boolean;
+            /** @example zone-example-001 */
+            zone_id: string;
+            /** @example example.com */
+            zone_name: string;
+        };
         ChainDTO: {
             /**
              * Format: date-time
@@ -2320,6 +2362,8 @@ export type components = {
             /** Format: int64 */
             dns_provider_id?: number;
             dns_proxied?: boolean;
+            dns_zone_id?: string;
+            dns_zone_name?: string;
             domain: string;
             enabled?: boolean;
             key_pem?: string;
@@ -3003,6 +3047,8 @@ export type components = {
         };
         /** @enum {string} */
         MirrorACMEProvider: "letsencrypt" | "letsencrypt_staging";
+        /** @enum {string} */
+        MirrorDefaultTLSMode: "auto" | "acme_dns01" | "acme_alpn01" | "custom_pem";
         MirrorDTO: {
             /** @example cloudflare */
             acme_dns_provider?: string;
@@ -3042,6 +3088,10 @@ export type components = {
             dns_provider_id?: number;
             /** @example false */
             dns_proxied: boolean;
+            /** @example zone-example-001 */
+            dns_zone_id?: string;
+            /** @example example.com */
+            dns_zone_name?: string;
             /** @example sub.example.com */
             domain: string;
             /** @example true */
@@ -3105,7 +3155,11 @@ export type components = {
             cert_pem?: string;
             /** Format: int64 */
             dns_provider_id?: number;
+            dns_zone_id?: string;
+            dns_zone_name?: string;
             domain: string;
+            /** Format: int64 */
+            exclude_mirror_id?: number;
             key_pem?: string;
             listen_mode?: components["schemas"]["MirrorListenMode"];
             listen_port?: number;
@@ -3127,8 +3181,20 @@ export type components = {
             resolved_ips: string[];
             warnings: string[];
         };
+        MirrorSettingsDTO: {
+            default_acme_email: string;
+            default_acme_provider: components["schemas"]["MirrorACMEProvider"];
+            default_auto_dns: boolean;
+            default_dns_proxied: boolean;
+            default_tls_mode: components["schemas"]["MirrorDefaultTLSMode"];
+            subdomain_prefix: string;
+            subdomain_strategy: components["schemas"]["MirrorSubdomainStrategy"];
+            zones: components["schemas"]["BoundMirrorZoneDTO"][];
+        };
         /** @enum {string} */
         MirrorStatus: "provisioning" | "active" | "degraded" | "error" | "disabled";
+        /** @enum {string} */
+        MirrorSubdomainStrategy: "word_pair" | "word_number" | "prefix_word";
         /** @enum {string} */
         MirrorTLSMode: "custom_pem" | "acme_http01" | "acme_dns01" | "acme_alpn01";
         NodeBoundProviderDTO: {
@@ -4524,7 +4590,7 @@ export type components = {
             /** @example https://sub.example.com */
             sub_base_url: string;
             /**
-             * @description Optional list of mirror HTTPS origin base URLs (max 16, unique, must not duplicate `sub_base_url`).
+             * @description Optional list of mirror HTTPS origin base URLs (max 64, unique, must not duplicate `sub_base_url`).
              * @example [
              *       "https://sub-ru.example.com"
              *     ]
@@ -4542,6 +4608,8 @@ export type components = {
             /** Format: int64 */
             dns_provider_id?: number;
             dns_proxied?: boolean;
+            dns_zone_id?: string;
+            dns_zone_name?: string;
             domain?: string;
             enabled?: boolean;
             key_pem?: string;
@@ -4550,6 +4618,16 @@ export type components = {
             /** Format: int64 */
             node_id?: number;
             tls_mode?: components["schemas"]["MirrorTLSMode"];
+        };
+        UpdateMirrorSettingsRequest: {
+            default_acme_email: string;
+            default_acme_provider: components["schemas"]["MirrorACMEProvider"];
+            default_auto_dns: boolean;
+            default_dns_proxied: boolean;
+            default_tls_mode: components["schemas"]["MirrorDefaultTLSMode"];
+            subdomain_prefix: string;
+            subdomain_strategy: components["schemas"]["MirrorSubdomainStrategy"];
+            zones: components["schemas"]["BoundMirrorZoneInput"][];
         };
         UpdateSubscriptionPageSettingsRequest: {
             /** @description Optional announcement banner (trimmed; all ASCII control characters `< 0x20` or `0x7f`, including `\n` and `\t`, rejected). */
@@ -7836,6 +7914,59 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             413: components["responses"]["PayloadTooLarge"];
             500: components["responses"]["InternalError"];
+        };
+    };
+    getMirrorSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bound DNS zones (hydrated with live provider metadata) and mirror defaults. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MirrorSettingsDTO"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    updateMirrorSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateMirrorSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated and hydrated mirror settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MirrorSettingsDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     getSubscriptionPageSettings: {

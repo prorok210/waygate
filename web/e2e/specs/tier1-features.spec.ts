@@ -193,7 +193,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
   });
 
   test.describe.serial('S01 — Sign In', () => {
-    test('S01.1 renders clean AuthBentoCard with hostname pill and no health footer', async ({
+    test('S01.1 renders clean AuthBentoCard without hostname pill or health footer', async ({
       page,
       startIsolated,
     }) => {
@@ -202,7 +202,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.goto(`${isolated.baseURL}/login`);
       await expect(page.getByRole('heading', { name: 'waygate' })).toBeVisible();
-      await expect(page.getByText('127.0.0.1')).toBeVisible();
+      await expect(page.getByText('127.0.0.1')).toHaveCount(0);
       await expect(page.getByLabel('Username')).toHaveAttribute('placeholder', 'ops-admin');
       await expect(page.getByLabel('Password')).toHaveAttribute('type', 'password');
       await expect(page.getByText('Healthy ·')).toHaveCount(0);

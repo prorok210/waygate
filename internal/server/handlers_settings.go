@@ -99,6 +99,48 @@ func (s *Server) routeSettingsGeneral(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (s *Server) routeSettingsMirrors(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if s.settings == nil {
+		writeServiceUnavailable(w, "runtime settings manager is not configured")
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		dto, err := s.settings.GetMirrorSettings(r.Context())
+		if err != nil {
+			s.writeSettingsError(w, err, "failed to load mirror settings")
+			return
+		}
+		writeJSON(w, http.StatusOK, dto)
+	case http.MethodPut:
+		var req UpdateMirrorSettingsRequest
+		if err := decodeStrictJSON(w, r, &req, false); err != nil {
+			handleDecodeError(w, err)
+			return
+		}
+		dto, err := s.settings.UpdateMirrorSettings(r.Context(), req)
+		if err != nil {
+			s.writeSettingsError(w, err, "failed to update mirror settings")
+			return
+		}
+		_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "settings.mirrors.update", "settings", appSettingMirrorsKey, map[string]any{
+			"zones_count":           len(dto.Zones),
+			"subdomain_strategy":    dto.SubdomainStrategy,
+			"default_tls_mode":      dto.DefaultTLSMode,
+			"default_acme_provider": dto.DefaultACMEProvider,
+			"default_auto_dns":      dto.DefaultAutoDNS,
+			"default_dns_proxied":   dto.DefaultDNSProxied,
+		})
+		writeJSON(w, http.StatusOK, dto)
+	default:
+		writeMethodNotAllowed(w, http.MethodGet, http.MethodPut)
+	}
+}
+
 func (s *Server) routeSettingsTelegram(w http.ResponseWriter, r *http.Request) {
 	ac, ok := s.requireAuth(w, r)
 	if !ok {

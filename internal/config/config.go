@@ -51,7 +51,7 @@ const (
 	MaxSecurityWebhookRateLimitPerMin = 600
 	MinSecurityWebhookSecretBytes     = 16
 	MaxSecurityWebhookSecretBytes     = 512
-	MaxSubMirrorURLs                  = 16
+	MaxSubMirrorURLs                  = 64
 	MaxTrustedProxies                 = 64
 
 	redactedValue = "[REDACTED]"

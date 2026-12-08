@@ -1,98 +1,72 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type {
-  MirrorACMEProvider,
-  MirrorDTO,
-  MirrorListenMode,
-  MirrorPreflightResult,
-  MirrorTLSMode,
-  NodeDTO,
-} from '@/api/types';
+import type { MirrorPreflightResult, NodeDTO } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import { mirrorsApi, mirrorsKeys } from '../api/mirrors.queries';
+import { type MirrorRecordDTO, mirrorsApi, mirrorsKeys } from '../api/mirrors.queries';
 import {
+  applyMirrorFieldUpdate,
+  buildInitialMirrorFormValues,
+  buildMirrorPreflightPayload,
+  buildMirrorSavePayloads,
+} from '../model/mirrorFormState';
+import {
+  type BoundMirrorZoneDTO,
+  DEFAULT_MIRROR_SETTINGS,
+  type MirrorSettingsDTO,
+  getDefaultBoundZone,
+  matchDomainToBoundZone,
+  resolveEffectiveDefaultTlsMode,
+  zoneSelectionKey,
+} from '../model/mirrorSettings';
+import {
+  type MirrorDomainInputMode,
   type MirrorFormErrors,
   type MirrorFormField,
   type MirrorFormValues,
-  isACMETLSMode,
-  isShared443Mode,
   isValidMirrorDomain,
   parseMirrorPort,
-  recommendedListenModeForNode,
   validateMirrorForm,
 } from '../model/mirrorValidation';
+import { composeMirrorDomain, generateSubdomainLabel } from '../model/subdomainGenerator';
 import { formatMirrorApiError } from './useMirrorActions';
-
-function normalizeACMEProvider(raw?: string): MirrorACMEProvider {
-  return raw === 'letsencrypt_staging' ? 'letsencrypt_staging' : 'letsencrypt';
-}
-
-function parseOptionalPositiveInt(raw: string): number | undefined {
-  const num = Number.parseInt(raw, 10);
-  return Number.isFinite(num) && num > 0 ? num : undefined;
-}
-
-function buildInitialValues(
-  mirror: MirrorDTO | null,
-  defaultNodeId: number | undefined,
-  reverseNodes: readonly NodeDTO[],
-): MirrorFormValues {
-  if (mirror) {
-    return {
-      node_id: String(mirror.node_id),
-      domain: mirror.domain,
-      listen_mode: mirror.listen_mode,
-      listen_port: String(mirror.listen_port),
-      tls_mode: mirror.tls_mode,
-      acme_provider: normalizeACMEProvider(mirror.acme_provider),
-      acme_email: mirror.acme_email ?? '',
-      dns_provider_id: mirror.dns_provider_id ? String(mirror.dns_provider_id) : '',
-      auto_dns: Boolean(mirror.auto_dns),
-      dns_proxied: Boolean(mirror.dns_proxied),
-      cert_pem: '',
-      key_pem: '',
-      replaceCert: false,
-      enabled: mirror.enabled,
-    };
-  }
-  const initialNode = reverseNodes.find((n) => n.id === defaultNodeId) ?? reverseNodes[0];
-  const recommended = recommendedListenModeForNode(initialNode);
-  return {
-    node_id: defaultNodeId ? String(defaultNodeId) : '',
-    domain: '',
-    listen_mode: recommended.listen_mode,
-    listen_port: recommended.listen_port,
-    tls_mode: 'custom_pem',
-    acme_provider: 'letsencrypt',
-    acme_email: '',
-    dns_provider_id: '',
-    auto_dns: false,
-    dns_proxied: false,
-    cert_pem: '',
-    key_pem: '',
-    replaceCert: true,
-    enabled: true,
-  };
-}
 
 export function useMirrorForm({
   editingMirror,
   defaultNodeId,
   reverseNodes,
+  mirrorSettings = DEFAULT_MIRROR_SETTINGS,
+  existingMirrors = [],
   txtSupportByProviderId,
   onSaved,
 }: {
-  editingMirror: MirrorDTO | null;
+  editingMirror: MirrorRecordDTO | null;
   defaultNodeId?: number;
   reverseNodes: readonly NodeDTO[];
+  mirrorSettings?: MirrorSettingsDTO;
+  existingMirrors?: readonly MirrorRecordDTO[];
   txtSupportByProviderId?: ReadonlyMap<string, boolean>;
-  onSaved: (mirror: MirrorDTO) => void;
+  onSaved: (mirror: MirrorRecordDTO) => void;
 }) {
   const isEdit = Boolean(editingMirror);
+  const activeZones = useMemo(
+    () => mirrorSettings.zones.filter((z) => !z.provider_missing),
+    [mirrorSettings.zones],
+  );
+  const existingDomains = useMemo(
+    () => existingMirrors.filter((m) => !editingMirror || m.id !== editingMirror.id).map((m) => m.domain),
+    [existingMirrors, editingMirror],
+  );
+
   const fallbackNodeId = defaultNodeId ?? reverseNodes[0]?.id;
   const [initial] = useState<MirrorFormValues>(() =>
-    buildInitialValues(editingMirror, fallbackNodeId, reverseNodes),
+    buildInitialMirrorFormValues({
+      mirror: editingMirror,
+      defaultNodeId: fallbackNodeId,
+      reverseNodes,
+      mirrorSettings,
+      existingDomains,
+    }),
   );
   const [values, setValues] = useState<MirrorFormValues>(initial);
   const [listenModeTouched, setListenModeTouched] = useState<boolean>(isEdit);
@@ -108,6 +82,7 @@ export function useMirrorForm({
   const dirty =
     values.node_id !== initial.node_id ||
     values.domain !== initial.domain ||
+    values.dns_zone_id !== initial.dns_zone_id ||
     values.listen_mode !== initial.listen_mode ||
     values.listen_port !== initial.listen_port ||
     values.tls_mode !== initial.tls_mode ||
@@ -120,93 +95,132 @@ export function useMirrorForm({
     values.key_pem !== initial.key_pem ||
     values.enabled !== initial.enabled;
 
-  const updateField = <K extends keyof MirrorFormValues>(field: K, value: MirrorFormValues[K]) => {
-    if (field === 'listen_mode') {
-      setListenModeTouched(true);
+  const clearErrors = (...keys: MirrorFormField[]) => {
+    setFieldErrors((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const k of keys) {
+        if (k in next) {
+          delete next[k];
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  };
+
+  const applyBoundZone = (zone: BoundMirrorZoneDTO, subOverride?: string) => {
+    setValues((prev) => {
+      const sub =
+        subOverride !== undefined
+          ? subOverride
+          : prev.subdomain.trim() ||
+            generateSubdomainLabel({
+              strategy: mirrorSettings.subdomain_strategy,
+              prefix: mirrorSettings.subdomain_prefix,
+              zoneName: zone.zone_name,
+              existingDomains,
+            });
+      const portNum = parseMirrorPort(prev.listen_port) ?? 443;
+      const isCf = zone.provider_kind === 'cloudflare';
+      const nextTls =
+        prev.tls_mode === 'acme_dns01' && zone.can_manage_txt === false
+          ? resolveEffectiveDefaultTlsMode('auto', {
+              hasBoundZone: true,
+              zoneCanManageTxt: false,
+              listenPort: portNum,
+              dnsProxied: isCf && prev.dns_proxied,
+            })
+          : prev.tls_mode;
+      return {
+        ...prev,
+        domain_mode: 'zone',
+        selected_zone_key: zoneSelectionKey(zone),
+        subdomain: sub,
+        dns_zone_id: zone.zone_id,
+        dns_zone_name: zone.zone_name,
+        domain: composeMirrorDomain(sub, zone.zone_name),
+        dns_provider_id: String(zone.dns_provider_id),
+        tls_mode: nextTls,
+        auto_dns: isEdit ? prev.auto_dns : mirrorSettings.default_auto_dns,
+        dns_proxied: isCf ? prev.dns_proxied : false,
+      };
+    });
+    clearErrors('subdomain', 'domain', 'dns_provider_id');
+    setSubmitError(null);
+  };
+
+  const selectBoundZone = (zoneKey: string) => {
+    const zone = activeZones.find((z) => zoneSelectionKey(z) === zoneKey);
+    if (zone) applyBoundZone(zone);
+  };
+
+  const regenerateSubdomain = () => {
+    const nextSub = generateSubdomainLabel({
+      strategy: mirrorSettings.subdomain_strategy,
+      prefix: mirrorSettings.subdomain_prefix,
+      zoneName: values.dns_zone_name,
+      existingDomains,
+      excludeLabel: values.subdomain,
+    });
+    setValues((prev) => ({
+      ...prev,
+      subdomain: nextSub,
+      domain: composeMirrorDomain(nextSub, prev.dns_zone_name),
+    }));
+    clearErrors('subdomain', 'domain');
+    setSubmitError(null);
+  };
+
+  const switchDomainMode = (mode: MirrorDomainInputMode) => {
+    if (mode === values.domain_mode) return;
+    if (mode === 'zone') {
+      const targetZone =
+        activeZones.find((z) => zoneSelectionKey(z) === values.selected_zone_key) ??
+        getDefaultBoundZone(activeZones);
+      if (!targetZone) return;
+      const matched = matchDomainToBoundZone(values.domain, [targetZone]);
+      applyBoundZone(targetZone, matched?.subdomain);
+      return;
     }
+    setValues((prev) => ({
+      ...prev,
+      domain_mode: 'manual',
+      dns_zone_id: '',
+      dns_zone_name: '',
+    }));
+    clearErrors('subdomain', 'domain');
+    setSubmitError(null);
+  };
+
+  const updateField = <K extends keyof MirrorFormValues>(field: K, value: MirrorFormValues[K]) => {
+    if (field === 'listen_mode') setListenModeTouched(true);
     if (field === 'node_id' || field === 'listen_mode') {
       setPreflightResult(null);
       setPreflightError(null);
     }
-    setValues((prev) => {
-      const next = { ...prev, [field]: value };
-      if (field === 'node_id' && !isEdit) {
-        const targetNode = reverseNodes.find((n) => String(n.id) === String(value));
-        const recommended = recommendedListenModeForNode(targetNode);
-        const targetCore = (targetNode?.core_type ?? '').trim().toLowerCase();
-        if (!listenModeTouched) {
-          next.listen_mode = recommended.listen_mode;
-          next.listen_port = prev.tls_mode === 'acme_alpn01' ? '443' : recommended.listen_port;
-        } else if (targetCore === 'haproxy' && prev.listen_mode === 'agent_sni_mux') {
-          next.listen_mode = 'haproxy_sni';
-          next.listen_port = '443';
-        } else if (targetCore !== 'haproxy' && prev.listen_mode === 'haproxy_sni') {
-          next.listen_mode = recommended.listen_mode;
-          next.listen_port = prev.tls_mode === 'acme_alpn01' ? '443' : recommended.listen_port;
-        }
-      }
-      if (field === 'listen_mode') {
-        const nextListenMode = value as MirrorListenMode;
-        if (isShared443Mode(nextListenMode)) {
-          next.listen_port = '443';
-        } else if (
-          !isEdit &&
-          isShared443Mode(prev.listen_mode) &&
-          prev.listen_port === '443' &&
-          prev.tls_mode !== 'acme_alpn01'
-        ) {
-          next.listen_port = '2096';
-        }
-      }
-      if (field === 'tls_mode') {
-        const nextMode = value as MirrorTLSMode;
-        if (nextMode === 'acme_alpn01') {
-          next.listen_port = '443';
-          next.dns_proxied = false;
-        }
-        if (nextMode === 'custom_pem' && editingMirror && editingMirror.tls_mode !== 'custom_pem') {
-          next.replaceCert = true;
-        }
-      }
-      if (field === 'auto_dns' && value === false) {
-        next.dns_proxied = false;
-      }
-      return next;
-    });
-    if (field in fieldErrors) {
-      setFieldErrors((prev) => {
-        const next = { ...prev };
-        delete next[field as MirrorFormField];
-        if (field === 'tls_mode' || field === 'listen_mode' || field === 'node_id') {
-          delete next.listen_port;
-          delete next.dns_provider_id;
-          delete next.cert_pem;
-          delete next.key_pem;
-        }
-        return next;
-      });
+    setValues((prev) =>
+      applyMirrorFieldUpdate(prev, field, value, {
+        isEdit,
+        listenModeTouched,
+        reverseNodes,
+        editingMirror,
+      }),
+    );
+    if (field === 'subdomain') {
+      clearErrors('subdomain', 'domain');
+    } else if (field === 'replaceCert') {
+      clearErrors('cert_pem', 'key_pem');
+    } else if (field === 'tls_mode' || field === 'listen_mode' || field === 'node_id') {
+      clearErrors(field as MirrorFormField, 'listen_port', 'dns_provider_id', 'cert_pem', 'key_pem');
+    } else if (field in fieldErrors) {
+      clearErrors(field as MirrorFormField);
     }
     setSubmitError(null);
   };
 
   const preflightMutation = useMutation({
-    mutationFn: () => {
-      const port = parseMirrorPort(values.listen_port) ?? 443;
-      const nodeId = Number.parseInt(values.node_id, 10);
-      const dnsProviderId = parseOptionalPositiveInt(values.dns_provider_id);
-      const isCustom = !isACMETLSMode(values.tls_mode);
-      return mirrorsApi.preflight({
-        node_id: nodeId,
-        domain: values.domain.trim(),
-        listen_mode: values.listen_mode,
-        listen_port: port,
-        tls_mode: values.tls_mode,
-        ...(isCustom && values.cert_pem.trim() ? { cert_pem: values.cert_pem.trim() } : {}),
-        ...(isCustom && values.key_pem.trim() ? { key_pem: values.key_pem.trim() } : {}),
-        ...(dnsProviderId ? { dns_provider_id: dnsProviderId } : {}),
-        auto_dns: values.auto_dns,
-      });
-    },
+    mutationFn: (payload: ReturnType<typeof buildMirrorPreflightPayload>) => mirrorsApi.preflight(payload),
     onSuccess: (res) => {
       setPreflightError(null);
       setPreflightResult(res);
@@ -217,58 +231,50 @@ export function useMirrorForm({
     },
   });
 
+  const { mutate: runPreflight } = preflightMutation;
+
+  const autoPreflightPayload = useMemo(() => {
+    const nid = Number.parseInt(values.node_id, 10);
+    const port = parseMirrorPort(values.listen_port);
+    const dom = values.domain.trim().toLowerCase();
+    if (!Number.isFinite(nid) || nid <= 0 || port === null || !isValidMirrorDomain(dom)) {
+      return null;
+    }
+    return buildMirrorPreflightPayload(values, editingMirror?.id);
+  }, [values, editingMirror?.id]);
+
+  const autoPreflightKey = autoPreflightPayload
+    ? JSON.stringify({
+        node_id: autoPreflightPayload.node_id,
+        domain: autoPreflightPayload.domain,
+        listen_mode: autoPreflightPayload.listen_mode,
+        listen_port: autoPreflightPayload.listen_port,
+        tls_mode: autoPreflightPayload.tls_mode,
+        exclude_mirror_id: autoPreflightPayload.exclude_mirror_id,
+        dns_provider_id: autoPreflightPayload.dns_provider_id,
+        dns_zone_id: autoPreflightPayload.dns_zone_id,
+        auto_dns: autoPreflightPayload.auto_dns,
+      })
+    : '';
+
+  useEffect(() => {
+    if (!autoPreflightKey || !autoPreflightPayload) return;
+    const payload = autoPreflightPayload;
+    const timer = setTimeout(() => {
+      runPreflight(payload);
+    }, 320);
+    return () => clearTimeout(timer);
+    // Re-run only when core deployment parameters change, not on PEM typing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoPreflightKey, runPreflight]);
+
   const saveMutation = useMutation({
     mutationFn: async () => {
-      const nodeId = Number.parseInt(values.node_id, 10);
-      const port = parseMirrorPort(values.listen_port) ?? 2096;
-      const dnsProviderId = parseOptionalPositiveInt(values.dns_provider_id);
-      const isAcme = isACMETLSMode(values.tls_mode);
-      const proxied = values.auto_dns && values.tls_mode !== 'acme_alpn01' ? values.dns_proxied : false;
-
-      if (editingMirror) {
-        const clearDnsProvider = Boolean(editingMirror.dns_provider_id) && !dnsProviderId;
-        return mirrorsApi.patch(editingMirror.id, {
-          node_id: nodeId,
-          domain: values.domain.trim(),
-          listen_mode: values.listen_mode,
-          listen_port: port,
-          tls_mode: values.tls_mode,
-          ...(isAcme
-            ? {
-                acme_provider: values.acme_provider,
-                acme_email: values.acme_email.trim(),
-              }
-            : values.replaceCert && values.cert_pem.trim()
-              ? { cert_pem: values.cert_pem, key_pem: values.key_pem }
-              : {}),
-          ...(dnsProviderId ? { dns_provider_id: dnsProviderId } : {}),
-          ...(clearDnsProvider ? { clear_dns_provider: true } : {}),
-          auto_dns: values.auto_dns,
-          dns_proxied: proxied,
-          enabled: values.enabled,
-        });
+      const payloads = buildMirrorSavePayloads(values, editingMirror);
+      if (editingMirror && payloads.patch) {
+        return mirrorsApi.patch(editingMirror.id, payloads.patch);
       }
-
-      return mirrorsApi.create({
-        node_id: nodeId,
-        domain: values.domain.trim(),
-        listen_mode: values.listen_mode,
-        listen_port: port,
-        tls_mode: values.tls_mode,
-        ...(isAcme
-          ? {
-              acme_provider: values.acme_provider,
-              ...(values.acme_email.trim() ? { acme_email: values.acme_email.trim() } : {}),
-            }
-          : {
-              cert_pem: values.cert_pem,
-              key_pem: values.key_pem,
-            }),
-        ...(dnsProviderId ? { dns_provider_id: dnsProviderId } : {}),
-        auto_dns: values.auto_dns,
-        dns_proxied: proxied,
-        enabled: values.enabled,
-      });
+      return mirrorsApi.create(payloads.create!);
     },
     onSuccess: (saved) => {
       void queryClient.invalidateQueries({ queryKey: mirrorsKeys.all() });
@@ -288,15 +294,21 @@ export function useMirrorForm({
     const errors: MirrorFormErrors = {};
     const nid = Number.parseInt(values.node_id, 10);
     if (!Number.isFinite(nid) || nid <= 0) errors.node_id = t('mirrors.form.validation.nodeRequired');
-    if (!values.domain.trim()) errors.domain = t('mirrors.form.validation.domainRequired');
-    else if (!isValidMirrorDomain(values.domain)) errors.domain = t('mirrors.form.validation.domainInvalid');
-    if (parseMirrorPort(values.listen_port) === null)
+    if (values.domain_mode === 'zone') {
+      if (!values.subdomain.trim()) errors.subdomain = t('mirrors.form.validation.subdomainRequired');
+    } else if (!values.domain.trim()) {
+      errors.domain = t('mirrors.form.validation.domainRequired');
+    } else if (!isValidMirrorDomain(values.domain)) {
+      errors.domain = t('mirrors.form.validation.domainInvalid');
+    }
+    if (parseMirrorPort(values.listen_port) === null) {
       errors.listen_port = t('mirrors.form.validation.portRange');
+    }
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors);
       return;
     }
-    preflightMutation.mutate();
+    runPreflight(buildMirrorPreflightPayload(values, editingMirror?.id));
   };
 
   const handleSubmit = () => {
@@ -308,6 +320,8 @@ export function useMirrorForm({
       isEdit,
       {
         nodeRequired: t('mirrors.form.validation.nodeRequired'),
+        subdomainRequired: t('mirrors.form.validation.subdomainRequired'),
+        subdomainInvalid: t('mirrors.form.validation.subdomainInvalid'),
         domainRequired: t('mirrors.form.validation.domainRequired'),
         domainInvalid: t('mirrors.form.validation.domainInvalid'),
         portRange: t('mirrors.form.validation.portRange'),
@@ -331,6 +345,7 @@ export function useMirrorForm({
 
   return {
     isEdit,
+    activeZones,
     values,
     dirty,
     fieldErrors,
@@ -340,6 +355,9 @@ export function useMirrorForm({
     preflightPending: preflightMutation.isPending,
     savePending: saveMutation.isPending,
     updateField,
+    selectBoundZone,
+    regenerateSubdomain,
+    switchDomainMode,
     handlePreflight,
     handleSubmit,
   };

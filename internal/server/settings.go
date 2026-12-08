@@ -82,6 +82,7 @@ type UpdateCoreSettingsRequest struct {
 type RuntimeSettingsConfig struct {
 	Store                     *store.Store
 	Cipher                    auth.Cipher
+	ProviderCatalog           ProviderCatalog
 	General                   clustersync.GeneralSettings
 	Telegram                  TelegramRuntimeConfig
 	SubPageTemplateHTML       string
@@ -116,12 +117,14 @@ type RuntimeSettingsManager struct {
 
 	updateMu             sync.Mutex
 	mu                   sync.RWMutex
+	providerCatalog      ProviderCatalog
 	general              clustersync.GeneralSettings
 	managedMirrorURLs    []string
 	onSubPrefixChangedFn func(ctx context.Context)
 	telegram             TelegramRuntimeConfig
 	pageCfg              sub.PageConfig
 	coreSettings         CoreSettingsDTO
+	mirrorSettings       persistedMirrorSettings
 }
 
 // NewRuntimeSettingsManager initializes runtime settings from cfg defaults overlaid with
@@ -136,6 +139,7 @@ func NewRuntimeSettingsManager(cfg RuntimeSettingsConfig) (*RuntimeSettingsManag
 	m := &RuntimeSettingsManager{
 		store:                     cfg.Store,
 		cipher:                    cfg.Cipher,
+		providerCatalog:           cfg.ProviderCatalog,
 		allowLoopbackTelegramHTTP: cfg.AllowLoopbackTelegramHTTP,
 		fallbackTemplateHTML:      cfg.SubPageTemplateHTML,
 		validateTelegramFn:        cfg.ValidateTelegram,
@@ -143,6 +147,7 @@ func NewRuntimeSettingsManager(cfg RuntimeSettingsConfig) (*RuntimeSettingsManag
 		general:                   general,
 		telegram:                  tg,
 		coreSettings:              defaultCoreSettings(),
+		mirrorSettings:            defaultPersistedMirrorSettings(),
 	}
 	if err := m.loadPersisted(context.Background()); err != nil {
 		return nil, err
@@ -195,7 +200,10 @@ func (m *RuntimeSettingsManager) loadPersisted(ctx context.Context) error {
 	if err := m.loadPersistedPage(ctx); err != nil {
 		return err
 	}
-	return m.loadPersistedCoreSettings(ctx)
+	if err := m.loadPersistedCoreSettings(ctx); err != nil {
+		return err
+	}
+	return m.loadPersistedMirrorSettings(ctx)
 }
 
 func (m *RuntimeSettingsManager) loadPersistedGeneral(ctx context.Context) error {

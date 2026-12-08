@@ -1,14 +1,4 @@
-import {
-  BrandMark,
-  Button,
-  FormField,
-  InlineAlertBanner,
-  Lock,
-  Pill,
-  PillLabel,
-  SecretInput,
-  TextInput,
-} from '@/common/ui';
+import { BrandMark, Button, FormField, InlineAlertBanner, SecretInput, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useSignIn } from '../hooks/useSignIn';
 
@@ -19,7 +9,6 @@ export interface SignInCardProps {
 export function SignInCard({ className }: SignInCardProps = {}) {
   const { t } = useI18n();
   const {
-    hostname,
     returnUrl,
     username,
     password,
@@ -38,33 +27,20 @@ export function SignInCard({ className }: SignInCardProps = {}) {
       aria-labelledby="signin-title"
       className={`waygate-card flex w-full max-w-[420px] flex-col gap-5 rounded-xl border border-line-hairline bg-surface p-6 sm:p-8 ${className ?? ''}`}
     >
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <span className="grid size-10 shrink-0 place-items-center rounded-md bg-capsule">
-            <BrandMark size={22} variant="gradient" />
-          </span>
-          <div className="flex flex-col gap-0.5">
-            <h1
-              id="signin-title"
-              translate="no"
-              className="font-display text-[1.5rem] font-bold leading-none tracking-[-0.03em] text-fg"
-            >
-              {t('auth.title')}
-            </h1>
-            <span className="type-meta text-fg-muted">{t('auth.subtitle')}</span>
-          </div>
+      <header className="flex items-center gap-3">
+        <span className="grid size-10 shrink-0 place-items-center rounded-md bg-capsule">
+          <BrandMark size={22} variant="gradient" />
+        </span>
+        <div className="flex flex-col gap-0.5">
+          <h1
+            id="signin-title"
+            translate="no"
+            className="font-display text-[1.5rem] font-bold leading-none tracking-[-0.03em] text-fg"
+          >
+            {t('auth.title')}
+          </h1>
+          <span className="type-meta text-fg-muted">{t('auth.subtitle')}</span>
         </div>
-
-        <Pill
-          size="md"
-          truncate
-          icon={<Lock size={13} className="text-series-teal" />}
-          className="mono h-7 max-w-[185px] bg-capsule px-2.5 text-fg-secondary"
-        >
-          <PillLabel translate="no" truncate>
-            {hostname}
-          </PillLabel>
-        </Pill>
       </header>
 
       <p className="type-body text-fg-secondary">{t('auth.signInSubtitle')}</p>

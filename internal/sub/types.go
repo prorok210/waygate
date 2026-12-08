@@ -60,7 +60,7 @@ const (
 	MaxClientTemplateBytes = 256 * 1024
 
 	// MaxMirrorURLs caps the number of configured subscription mirror origins.
-	MaxMirrorURLs = 16
+	MaxMirrorURLs = 64
 
 	// Default subscription page language and theme values.
 	LangEN      = "en"

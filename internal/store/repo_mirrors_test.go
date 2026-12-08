@@ -55,6 +55,8 @@ func TestMirrorsCRUDConstraintsCascadeAndLimit(t *testing.T) {
 		CertNotAfter:    &notAfter,
 		CertIssuer:      "Cloudflare Origin CA",
 		CertFingerprint: "abc123",
+		DNSZoneID:       "zone-001",
+		DNSZoneName:     "example.com",
 		Enabled:         true,
 		Status:          MirrorStatusProvisioning,
 	})
@@ -65,6 +67,8 @@ func TestMirrorsCRUDConstraintsCascadeAndLimit(t *testing.T) {
 	assert.True(t, created.NodeEnabled)
 	assert.Equal(t, "sub1.example.com", created.Domain)
 	assert.Equal(t, 2096, created.ListenPort)
+	assert.Equal(t, "zone-001", created.DNSZoneID)
+	assert.Equal(t, "example.com", created.DNSZoneName)
 	assert.Equal(t, []byte("enc-key-bytes"), created.KeyPEMEnc)
 	require.NotNil(t, created.CertNotAfter)
 	assert.True(t, created.CertNotAfter.Equal(notAfter))
@@ -117,11 +121,15 @@ func TestMirrorsCRUDConstraintsCascadeAndLimit(t *testing.T) {
 
 	// Update editable configuration.
 	fetched.ListenPort = 443
+	fetched.DNSZoneID = "zone-002"
+	fetched.DNSZoneName = "edge.example.com"
 	fetched.Enabled = false
 	fetched.Status = MirrorStatusDisabled
 	updated, err := s.UpdateMirror(ctx, fetched)
 	require.NoError(t, err)
 	assert.Equal(t, 443, updated.ListenPort)
+	assert.Equal(t, "zone-002", updated.DNSZoneID)
+	assert.Equal(t, "edge.example.com", updated.DNSZoneName)
 	assert.False(t, updated.Enabled)
 	assert.Equal(t, MirrorStatusDisabled, updated.Status)
 
@@ -130,7 +138,7 @@ func TestMirrorsCRUDConstraintsCascadeAndLimit(t *testing.T) {
 	_, err = s.GetMirror(ctx, altPortMirror.ID)
 	require.ErrorIs(t, err, ErrNotFound)
 
-	// Enforce MaxSubscriptionMirrors (16) globally.
+	// Enforce MaxSubscriptionMirrors (64) globally.
 	for i := 2; i <= MaxSubscriptionMirrors; i++ {
 		_, err = s.CreateMirror(ctx, &SubscriptionMirror{
 			NodeID:     node1.ID,
@@ -318,12 +326,14 @@ func TestMigration0008UpgradeFromV7PreservesMirrors(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 10, ver)
+	require.Equal(t, 11, ver)
 
 	existing, err := st.GetMirror(ctx, 1)
 	require.NoError(t, err)
 	assert.Equal(t, "legacy-mirror.example.com", existing.Domain)
 	assert.Nil(t, existing.DNSProviderID)
+	assert.Empty(t, existing.DNSZoneID)
+	assert.Empty(t, existing.DNSZoneName)
 	assert.False(t, existing.AutoDNS)
 	assert.False(t, existing.DNSProxied)
 
@@ -412,7 +422,7 @@ func TestMigration0009UpgradeFromV8PreservesAutoDNSFields(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 10, ver)
+	require.Equal(t, 11, ver)
 
 	preserved, err := st.GetMirror(ctx, 1)
 	require.NoError(t, err)
