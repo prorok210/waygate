@@ -44,14 +44,16 @@ describe('AddProviderPage (/providers/new)', () => {
     expect(within(cfCard).getByText('Manage DNS')).toBeInTheDocument();
     expect(within(cfCard).queryByText('DNS')).not.toBeInTheDocument();
     expect(within(cfCard).queryByText(/zone_id=/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /VM \/ IP/i })).not.toBeInTheDocument();
 
-    // Filter by category DNS
-    await user.click(screen.getByRole('button', { name: /DNS \(1\)/i }));
-    expect(screen.queryByTestId('provider-catalog-card-hetzner')).not.toBeInTheDocument();
-    expect(screen.getByTestId('provider-catalog-card-cloudflare')).toBeInTheDocument();
+    // Capability badge opens help popover on interaction
+    await user.click(within(hetznerCard).getByTestId('capability-badge-allocate_ip'));
+    expect(await screen.findByTestId('capability-help-allocate_ip')).toHaveTextContent(
+      /allocates new public IPv4\/IPv6/i,
+    );
+    await user.keyboard('{Escape}');
 
-    // Reset to All and search by capability
-    await user.click(screen.getByRole('button', { name: /All \(3\)/i }));
+    // Search by capability
     const searchInput = screen.getByRole('textbox', { name: 'Search provider catalog' });
     await user.type(searchInput, 'Server Discovery');
     expect(screen.getByTestId('provider-catalog-card-hetzner')).toBeInTheDocument();
@@ -116,7 +118,10 @@ describe('AddProviderPage (/providers/new)', () => {
         config: { api_token: 'example-sb-token' },
       }),
     );
-    expect(await within(dialog).findByTestId('provider-test-result')).toHaveTextContent('2 servers');
+    const testResult = await within(dialog).findByTestId('provider-test-result');
+    expect(testResult).toHaveTextContent('Sprintbox API reachable');
+    expect(testResult).not.toHaveTextContent('2 servers');
+    expect(testResult).not.toHaveTextContent('41 ms');
 
     // Submit with blank name -> omits name so backend generates sprintbox-1
     await user.click(within(dialog).getByRole('button', { name: 'Create Provider' }));

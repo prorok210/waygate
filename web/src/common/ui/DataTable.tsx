@@ -326,9 +326,12 @@ export function DataTable<T>({
                               <td
                                 key={cell.id}
                                 className={cn(
-                                  'px-2 py-2.5',
-                                  isPillList &&
-                                    cn('rounded-l-md', isSelected ? 'bg-accent-tint' : 'bg-elevated'),
+                                  'px-2 py-2.5 transition-[background-color] duration-150 ease-out',
+                                  isPillList
+                                    ? cn('rounded-l-md', isSelected ? 'bg-accent-tint' : 'bg-elevated')
+                                    : isSelected
+                                      ? 'bg-accent-tint'
+                                      : 'bg-surface',
                                   expandHoverClasses,
                                 )}
                               >

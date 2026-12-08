@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import type { ProviderCategory, ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
+import type { NodeDTO, ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
 import { Button, ConfirmDialog, Plus, SubHeaderStrip, useToast } from '@/common/ui';
 import type { BlockingItemLink } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -21,7 +21,6 @@ export function ProvidersPage() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
-  const [categoryFilter, setCategoryFilter] = useState<'all' | ProviderCategory>('all');
   const [search, setSearch] = useState('');
   const [editTarget, setEditTarget] = useState<ProviderDTO | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ProviderDTO | null>(null);
@@ -80,7 +79,6 @@ export function ProvidersPage() {
   const filteredProviders = useMemo(() => {
     const q = search.trim().toLowerCase();
     return allProviders.filter((p) => {
-      if (categoryFilter !== 'all' && p.category !== categoryFilter) return false;
       if (!q) return true;
       const desc = descriptorByKind.get(p.kind.toLowerCase());
       return (
@@ -91,7 +89,7 @@ export function ProvidersPage() {
         Object.values(p.public_config ?? {}).some((v) => v.toLowerCase().includes(q))
       );
     });
-  }, [allProviders, categoryFilter, search, descriptorByKind]);
+  }, [allProviders, search, descriptorByKind]);
 
   const activeEditTarget = editTarget
     ? (allProviders.find((p) => p.id === editTarget.id) ?? editTarget)
@@ -102,6 +100,11 @@ export function ProvidersPage() {
       : t('providers.catalogLoadErrorTitle')
     : null;
   const deleteBoundNodes = deleteTarget ? (boundNodesByProvider.get(deleteTarget.id) ?? []) : [];
+
+  const handleSelectNode = (node: NodeDTO) => {
+    setEditTarget(null);
+    void navigate({ to: '/nodes/$nodeId', params: { nodeId: String(node.id) } });
+  };
 
   return (
     <div className="flex flex-col gap-5">
@@ -122,22 +125,19 @@ export function ProvidersPage() {
 
       <ProvidersTable
         providers={filteredProviders}
-        allProviders={allProviders}
         descriptorByKind={descriptorByKind}
         catalogLoading={catalogQuery.isLoading}
         catalogError={catalogQuery.isError}
         boundNodesByProvider={boundNodesByProvider}
         testingIds={connectionTest.testingIds}
         testStatesById={connectionTest.testStatesById}
-        categoryFilter={categoryFilter}
-        onCategoryFilterChange={setCategoryFilter}
         search={search}
         onSearchChange={setSearch}
         loading={providersQuery.isLoading}
         error={providersQuery.error instanceof Error ? providersQuery.error.message : null}
         onRetry={() => void providersQuery.refetch()}
         onAdd={() => void navigate({ to: '/providers/new' })}
-        onSelectNode={(node) => void navigate({ to: '/nodes/$nodeId', params: { nodeId: String(node.id) } })}
+        onSelectNode={handleSelectNode}
         onTestConnection={(prov) => void connectionTest.runConnectionTest(prov)}
         onEdit={setEditTarget}
         onDelete={setDeleteTarget}
@@ -150,8 +150,9 @@ export function ProvidersPage() {
         catalogError={catalogError}
         onRetryCatalog={() => void catalogQuery.refetch()}
         boundNodes={activeEditTarget ? boundNodesByProvider.get(activeEditTarget.id) : undefined}
+        onSelectNode={handleSelectNode}
         onUpdated={(updated) => connectionTest.clearTestState(updated.id)}
-        onConnectionTested={connectionTest.recordTestState}
+        onConnectionTested={(id, state, persisted) => connectionTest.recordTestState(id, state, persisted)}
         onClose={() => setEditTarget(null)}
       />
 

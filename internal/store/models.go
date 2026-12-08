@@ -277,13 +277,16 @@ type IPCheck struct {
 // Provider represents a row in the providers table.
 // ConfigEnc is stored as an opaque encrypted string ("v1:<base64>").
 type Provider struct {
-	ID        int64
-	Name      string
-	Kind      string // built-in or external plugin kind
-	Category  string // "vm" | "dns"
-	ConfigEnc string
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID             int64
+	Name           string
+	Kind           string // built-in or external plugin kind
+	Category       string // "vm" | "dns"
+	ConfigEnc      string
+	LastTestOK     *bool
+	LastTestAt     *time.Time
+	LastTestDetail string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 // IPRotation represents a row in the ip_rotations table.

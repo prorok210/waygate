@@ -9,8 +9,9 @@ export interface EditProviderDrawerProps {
   catalogError?: string | null;
   onRetryCatalog?: () => void;
   boundNodes?: readonly NodeDTO[];
+  onSelectNode?: (node: NodeDTO) => void;
   onUpdated?: (updated: ProviderDTO) => void;
-  onConnectionTested?: (providerId: number, state: ProviderConnectionTestState) => void;
+  onConnectionTested?: (providerId: number, state: ProviderConnectionTestState, persisted: boolean) => void;
   onClose: () => void;
 }
 
@@ -21,6 +22,7 @@ export function EditProviderDrawer({
   catalogError = null,
   onRetryCatalog,
   boundNodes,
+  onSelectNode,
   onUpdated,
   onConnectionTested,
   onClose,
@@ -35,6 +37,7 @@ export function EditProviderDrawer({
       catalogError={catalogError}
       onRetryCatalog={onRetryCatalog}
       boundNodes={boundNodes}
+      onSelectNode={onSelectNode}
       onUpdated={onUpdated}
       onConnectionTested={onConnectionTested}
       onOpenChange={(next) => {

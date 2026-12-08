@@ -22,7 +22,7 @@ export function useEditProviderForm(options: {
   provider: ProviderDTO;
   descriptor: ProviderDescriptorDTO | undefined;
   onUpdated?: (updated: ProviderDTO) => void;
-  onConnectionTested?: (providerId: number, state: ProviderConnectionTestState) => void;
+  onConnectionTested?: (providerId: number, state: ProviderConnectionTestState, persisted: boolean) => void;
   onClose: () => void;
 }) {
   const { provider, descriptor, onUpdated, onConnectionTested, onClose } = options;
@@ -106,10 +106,11 @@ export function useEditProviderForm(options: {
     return typeof first === 'string' && first.length > 0 ? first : null;
   });
 
-  const isDirty = useMemo(() => {
-    if (nameValue.trim() !== provider.name) return true;
-    return hasProviderConfigChanges({ name: nameValue, configValues }, provider, descriptor);
-  }, [nameValue, configValues, provider, descriptor]);
+  const hasConfigChanges = useMemo(
+    () => hasProviderConfigChanges({ name: nameValue, configValues }, provider, descriptor),
+    [nameValue, configValues, provider, descriptor],
+  );
+  const isDirty = nameValue.trim() !== provider.name || hasConfigChanges;
 
   const effectiveConfigValues = useMemo(
     () => ({
@@ -132,7 +133,7 @@ export function useEditProviderForm(options: {
     onSuccess: (result) => {
       const next = toConnectionTestState(result);
       setTestState(next);
-      onConnectionTested?.(provider.id, next);
+      onConnectionTested?.(provider.id, next, !hasConfigChanges);
       if (
         result.ok &&
         provider.kind === 'cloudflare' &&
@@ -145,7 +146,7 @@ export function useEditProviderForm(options: {
     onError: (message) => {
       const next: ProviderConnectionTestState = { ok: false, detail: message };
       setTestState(next);
-      onConnectionTested?.(provider.id, next);
+      onConnectionTested?.(provider.id, next, false);
     },
   });
 

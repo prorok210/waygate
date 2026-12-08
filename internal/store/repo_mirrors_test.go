@@ -318,7 +318,7 @@ func TestMigration0008UpgradeFromV7PreservesMirrors(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 9, ver)
+	require.Equal(t, 10, ver)
 
 	existing, err := st.GetMirror(ctx, 1)
 	require.NoError(t, err)
@@ -412,7 +412,7 @@ func TestMigration0009UpgradeFromV8PreservesAutoDNSFields(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 9, ver)
+	require.Equal(t, 10, ver)
 
 	preserved, err := st.GetMirror(ctx, 1)
 	require.NoError(t, err)

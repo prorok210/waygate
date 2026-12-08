@@ -53,20 +53,18 @@ describe('ProvidersPage (S13)', () => {
     expect(screen.queryByText(/Edit Provider ·/i)).not.toBeInTheDocument();
     await user.keyboard('{Escape}');
 
-    // Clicking the table row itself opens EditProviderDrawer
+    // Clicking the table row itself opens EditProviderDrawer (no separate Edit button)
+    expect(within(table).queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /VM \/ IP/i })).not.toBeInTheDocument();
     await user.click(within(rows[1]!).getByText('hetzner-main'));
     const editDialog = await screen.findByRole('dialog');
     expect(within(editDialog).getByText(/Edit Provider · hetzner-main/i)).toBeInTheDocument();
+    expect(within(editDialog).queryByText(/Locked kind/i)).not.toBeInTheDocument();
+    expect(within(editDialog).queryByText('Built-in')).not.toBeInTheDocument();
     await user.click(within(editDialog).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText(/Edit Provider ·/i)).not.toBeInTheDocument());
 
-    // Filter to DNS Providers
-    await user.click(screen.getByRole('button', { name: /DNS \(1\)/i }));
-    expect(screen.queryByText('hetzner-main')).not.toBeInTheDocument();
-    expect(screen.getAllByText('cf-dns').length).toBeGreaterThan(0);
-
-    // Reset to All and open Delete confirmation for hetzner-main (1 bound node)
-    await user.click(screen.getByRole('button', { name: /All \(2\)/i }));
+    // Open Delete confirmation for hetzner-main (1 bound node)
     const deleteBtns = screen.getAllByRole('button', { name: 'Delete' });
     await user.click(deleteBtns[0]!);
 
@@ -163,7 +161,8 @@ describe('ProvidersPage (S13)', () => {
     await user.click(within(rows[1]!).getByRole('button', { name: 'Test Connection' }));
     await waitFor(() => expect(testByIdSpy).toHaveBeenCalledWith(1));
     expect(await within(rows[1]!).findByText('Connected')).toBeInTheDocument();
-    expect(within(rows[1]!).getByText('35 ms · 3 servers')).toBeInTheDocument();
+    expect(within(rows[1]!).queryByText(/35 ms/i)).not.toBeInTheDocument();
+    expect(within(rows[1]!).queryByText(/3 servers/i)).not.toBeInTheDocument();
 
     await user.click(within(rows[2]!).getByRole('button', { name: 'Test Connection' }));
     await waitFor(() => expect(testByIdSpy).toHaveBeenCalledWith(2));
@@ -214,7 +213,7 @@ describe('ProvidersPage (S13)', () => {
     expect(within(rows[1]!).getByRole('button', { name: 'Test Connection' })).toBeEnabled();
     expect(within(rows[2]!).getByRole('button', { name: 'Test Connection' })).toBeEnabled();
 
-    await user.click(within(rows[2]!).getByRole('button', { name: 'Edit' }));
+    await user.click(within(rows[2]!).getByText('cf-dns'));
     const editDialog = await screen.findByRole('dialog');
     expect(await within(editDialog).findByText('Failed to load provider schema')).toBeInTheDocument();
     expect(within(editDialog).queryByText('Provider schema unavailable')).not.toBeInTheDocument();
@@ -223,5 +222,31 @@ describe('ProvidersPage (S13)', () => {
     await waitFor(() => expect(catalogSpy).toHaveBeenCalledTimes(2));
     const refreshedDialog = await screen.findByRole('dialog');
     expect(await within(refreshedDialog).findByLabelText(/Default Zone/i)).toBeInTheDocument();
+  });
+
+  it('hydrates persisted Connected and Failed to connect statuses from provider DTO on initial load', async () => {
+    vi.spyOn(providersApi, 'list').mockResolvedValue({
+      items: [
+        {
+          ...SAMPLE_PROVIDERS[0]!,
+          last_test_ok: true,
+          last_test_at: '2026-12-08T12:00:00Z',
+          last_test_detail: 'Hetzner Cloud API reachable',
+        },
+        {
+          ...SAMPLE_PROVIDERS[1]!,
+          last_test_ok: false,
+          last_test_at: '2026-12-08T12:01:00Z',
+          last_test_detail: 'HTTP 401 unauthorized',
+        },
+      ],
+    });
+
+    renderWithProviders(<ProvidersPage />, { initialEntries: ['/providers'] });
+    const table = await screen.findByRole('table');
+    const rows = within(table).getAllByRole('row');
+    expect(within(rows[1]!).getByText('Connected')).toBeInTheDocument();
+    expect(within(rows[2]!).getByText('Failed to connect')).toBeInTheDocument();
+    expect(within(rows[2]!).getByText('HTTP 401 unauthorized')).toBeInTheDocument();
   });
 });

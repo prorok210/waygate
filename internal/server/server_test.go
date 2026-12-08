@@ -6258,3 +6258,103 @@ func TestProviderListZones(t *testing.T) {
 	assert.Contains(t, failZonesRec.Body.String(), "[REDACTED]")
 	assertNoSecretLeak(t, "POST /providers/zones error", failZonesRec.Body.String(), badTok)
 }
+
+func TestProviderConnectionStatusPersistenceAndReset(t *testing.T) {
+	t.Parallel()
+
+	ts, _ := newAllProvidersMockServer(t)
+	reg := ipmgmt.NewRegistry()
+	const okTok = "cf-persist-ok-tok"
+	const badTok = "cf-inactive-tok"
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.ProviderCatalog = reg
+		cfg.ProviderResolver = testHTTPProviderResolver{
+			cipher:  cfg.Cipher,
+			catalog: reg,
+			baseURL: ts.URL,
+			client:  ts.Client(),
+		}
+	})
+	sess := env.fastLogin(t)
+
+	createRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+		"name":   "cf-persist",
+		"kind":   "cloudflare",
+		"config": map[string]string{"api_token": okTok},
+	}, sess)
+	require.Equal(t, http.StatusCreated, createRec.Code)
+	var created ProviderDTO
+	require.NoError(t, json.Unmarshal(createRec.Body.Bytes(), &created))
+	assert.Nil(t, created.LastTestOK)
+	assert.Nil(t, created.LastTestAt)
+
+	listByID := func(id int64) ProviderDTO {
+		t.Helper()
+		rec := env.doReq(http.MethodGet, "/api/v1/providers", nil, sess)
+		require.Equal(t, http.StatusOK, rec.Code)
+		var out struct {
+			Items []ProviderDTO `json:"items"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+		for _, item := range out.Items {
+			if item.ID == id {
+				return item
+			}
+		}
+		t.Fatalf("provider %d not found in list", id)
+		return ProviderDTO{}
+	}
+
+	// 1. POST /providers/{id}/test persists connected status across GET /providers.
+	testRec := env.doReq(http.MethodPost, fmt.Sprintf("/api/v1/providers/%d/test", created.ID), nil, sess)
+	require.Equal(t, http.StatusOK, testRec.Code)
+	persisted := listByID(created.ID)
+	require.NotNil(t, persisted.LastTestOK)
+	assert.True(t, *persisted.LastTestOK)
+	assert.NotNil(t, persisted.LastTestAt)
+	assert.NotEmpty(t, persisted.LastTestDetail)
+
+	// 2. Unsaved draft config tested via POST /providers/test does NOT overwrite persisted status.
+	draftRec := env.doReq(http.MethodPost, "/api/v1/providers/test", map[string]any{
+		"kind":        "cloudflare",
+		"provider_id": created.ID,
+		"config":      map[string]string{"api_token": badTok},
+	}, sess)
+	require.Equal(t, http.StatusOK, draftRec.Code)
+	stillConnected := listByID(created.ID)
+	require.NotNil(t, stillConnected.LastTestOK)
+	assert.True(t, *stillConnected.LastTestOK)
+
+	// 3. Rename-only PATCH preserves persisted connection status.
+	renameRec := env.doReq(http.MethodPatch, fmt.Sprintf("/api/v1/providers/%d", created.ID), map[string]any{
+		"name": "cf-persist-renamed",
+	}, sess)
+	require.Equal(t, http.StatusOK, renameRec.Code)
+	var renamed ProviderDTO
+	require.NoError(t, json.Unmarshal(renameRec.Body.Bytes(), &renamed))
+	require.NotNil(t, renamed.LastTestOK)
+	assert.True(t, *renamed.LastTestOK)
+
+	// 4. Config change via PATCH resets persisted connection status.
+	patchCfgRec := env.doReq(http.MethodPatch, fmt.Sprintf("/api/v1/providers/%d", created.ID), map[string]any{
+		"config": map[string]string{"api_token": badTok},
+	}, sess)
+	require.Equal(t, http.StatusOK, patchCfgRec.Code)
+	var patched ProviderDTO
+	require.NoError(t, json.Unmarshal(patchCfgRec.Body.Bytes(), &patched))
+	assert.Nil(t, patched.LastTestOK)
+	assert.Nil(t, patched.LastTestAt)
+	assert.Empty(t, patched.LastTestDetail)
+
+	// 5. Testing unchanged saved config via POST /providers/test persists failed status.
+	unchangedTestRec := env.doReq(http.MethodPost, "/api/v1/providers/test", map[string]any{
+		"kind":        "cloudflare",
+		"provider_id": created.ID,
+		"config":      map[string]string{},
+	}, sess)
+	require.Equal(t, http.StatusOK, unchangedTestRec.Code)
+	persistedFail := listByID(created.ID)
+	require.NotNil(t, persistedFail.LastTestOK)
+	assert.False(t, *persistedFail.LastTestOK)
+	assert.NotEmpty(t, persistedFail.LastTestDetail)
+}

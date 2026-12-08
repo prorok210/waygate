@@ -1,7 +1,8 @@
 import type { ProviderDescriptorDTO } from '@/api/types';
-import { Button, Plus, StatusBadge } from '@/common/ui';
+import { Button, Plus } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { listProviderCapabilities } from '../model/providerHelpers';
+import { ProviderCapabilityBadges } from './ProviderCapabilityBadges';
 import { ProviderLogo } from './ProviderLogo';
 
 export interface ProviderCatalogCardProps {
@@ -11,7 +12,7 @@ export interface ProviderCatalogCardProps {
 
 export function ProviderCatalogCard({ descriptor, onCreate }: ProviderCatalogCardProps) {
   const { t } = useI18n();
-  const capabilities = listProviderCapabilities(descriptor.capabilities);
+  const hasCapabilities = listProviderCapabilities(descriptor.capabilities).length > 0;
 
   return (
     <article
@@ -26,28 +27,17 @@ export function ProviderCatalogCard({ descriptor, onCreate }: ProviderCatalogCar
             source={descriptor.source}
             size="md"
           />
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            <h2 className="type-section truncate text-fg" title={descriptor.display_name}>
-              {descriptor.display_name}
-            </h2>
-            {descriptor.source === 'plugin' ? (
-              <StatusBadge tone="info" label={t('providers.sourcePlugin')} size="sm" />
-            ) : null}
-          </div>
+          <h2 className="type-section min-w-0 flex-1 truncate text-fg" title={descriptor.display_name}>
+            {descriptor.display_name}
+          </h2>
         </div>
 
         <p className="type-meta text-fg-secondary">{descriptor.description}</p>
 
-        {capabilities.length > 0 ? (
+        {hasCapabilities ? (
           <div className="flex flex-col gap-2">
             <span className="type-header text-fg-muted">{t('providers.cardCapabilitiesLabel')}</span>
-            <ul aria-label={t('providers.cardCapabilitiesLabel')} className="flex flex-wrap gap-1.5">
-              {capabilities.map((cap) => (
-                <li key={cap.id}>
-                  <StatusBadge tone={cap.tone} label={t(cap.labelKey)} size="sm" />
-                </li>
-              ))}
-            </ul>
+            <ProviderCapabilityBadges capabilities={descriptor.capabilities} />
           </div>
         ) : null}
       </div>

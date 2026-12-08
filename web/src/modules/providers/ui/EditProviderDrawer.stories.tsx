@@ -30,7 +30,10 @@ export const CloudflareWithStoredSecret = meta.story({
     await expect(within(dialog).getByLabelText(/Provider Instance Name/i)).toHaveValue('cf-dns');
     await expect(within(dialog).getByTestId('cloudflare-token-scopes-note')).toBeVisible();
     await expect(within(dialog).getByTestId('saved-secret-api_token')).toBeVisible();
-    await expect(within(dialog).getByText('Token saved')).toBeVisible();
+    await expect(within(dialog).getByText('Token configured')).toBeVisible();
+    await expect(within(dialog).queryByText(/Locked kind/i)).not.toBeInTheDocument();
+    await expect(within(dialog).queryByText('Built-in')).not.toBeInTheDocument();
+    await expect(within(dialog).getByTestId('provider-bound-nodes-trigger')).toHaveTextContent('1');
     await expect(await within(dialog).findByText(/3 available/i)).toBeVisible();
   },
 });

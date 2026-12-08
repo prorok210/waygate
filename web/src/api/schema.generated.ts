@@ -3975,6 +3975,22 @@ export type components = {
              */
             id: number;
             kind: components["schemas"]["ProviderKind"];
+            /**
+             * Format: date-time
+             * @description UTC timestamp of the last persisted connectivity test.
+             * @example 2026-01-01T00:05:00Z
+             */
+            last_test_at?: string | null;
+            /**
+             * @description Sanitized, secret-scrubbed detail message from the last connectivity test.
+             * @example Hetzner Cloud API reachable
+             */
+            last_test_detail?: string;
+            /**
+             * @description Persisted outcome of the last connectivity test against saved credentials (`null` when untested or after config changes).
+             * @example true
+             */
+            last_test_ok?: boolean | null;
             /** @example hetzner-main */
             name: string;
             /**

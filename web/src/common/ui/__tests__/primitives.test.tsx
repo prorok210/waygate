@@ -455,10 +455,16 @@ describe('Icons & UI Primitives', () => {
 
     const denseMiddleTd = screen.getByRole('cell', { name: 'Entry' });
     const denseSelectedFirstTd = screen.getByRole('cell', { name: 'edge-eu-01' });
+    const denseIdleMiddleTd = screen.getByRole('cell', { name: 'Exit' });
     const denseIdleLastTd = screen.getByRole('cell', { name: '198.51.100.20' });
+    const denseIdleTr = denseIdleLastTd.closest('tr')!;
+    expect(denseIdleTr.className).not.toContain('hover:bg-elevated-hover');
+    expect(denseMiddleTd.className).toContain('bg-accent-tint');
     expect(denseMiddleTd.className).toContain('group-hover:bg-elevated-hover');
     expect(denseSelectedFirstTd.className).toContain('bg-accent-tint');
     expect(denseSelectedFirstTd.className).toContain('group-hover:bg-elevated-hover');
+    expect(denseIdleMiddleTd.className).toContain('bg-surface');
+    expect(denseIdleMiddleTd.className).toContain('group-hover:bg-elevated-hover');
     expect(denseIdleLastTd.className).toContain('bg-surface');
     expect(denseIdleLastTd.className).toContain('group-hover:bg-elevated-hover');
   });

@@ -393,10 +393,10 @@ func TestReverseTunnelAutoReconnectAfterServerRestart(t *testing.T) {
 		<-cliDone
 	}()
 
-	// Wait for first connection.
+	// Wait for first connection on both server registry and client callback.
 	require.Eventually(t, func() bool {
 		_, ok := reg1.GetSessionInfo(9)
-		return ok
+		return ok && connectCount.Load() >= 1
 	}, 3*time.Second, 20*time.Millisecond)
 
 	// Simulate waygated restart: shut down srv1, then start srv2 on the same address.
@@ -428,9 +428,8 @@ func TestReverseTunnelAutoReconnectAfterServerRestart(t *testing.T) {
 
 	require.Eventually(t, func() bool {
 		_, ok := reg2.GetSessionInfo(9)
-		return ok
+		return ok && connectCount.Load() >= 2
 	}, 4*time.Second, 20*time.Millisecond)
-	assert.GreaterOrEqual(t, connectCount.Load(), int32(2))
 
 	client2, err := proto.NewTunnelAgentClient(func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return reg2.DialContext(ctx, 9)

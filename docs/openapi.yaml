@@ -7300,6 +7300,21 @@ components:
             type: string
           example:
             zone_id: zone-example-001
+        last_test_ok:
+          type: boolean
+          nullable: true
+          description: Persisted outcome of the last connectivity test against saved credentials (`null` when untested or after config changes).
+          example: true
+        last_test_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: UTC timestamp of the last persisted connectivity test.
+          example: "2026-01-01T00:05:00Z"
+        last_test_detail:
+          type: string
+          description: Sanitized, secret-scrubbed detail message from the last connectivity test.
+          example: Hetzner Cloud API reachable
         created_at:
           type: string
           format: date-time

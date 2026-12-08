@@ -1,4 +1,4 @@
-import { expect, fn, within } from 'storybook/test';
+import { expect, fn, screen, within } from 'storybook/test';
 import type { ProviderDescriptorDTO } from '@/api/types';
 import { MOCK_PROVIDER_CATALOG } from '@/app/mocks/fixtures';
 import preview from '../../../../.storybook/preview';
@@ -43,12 +43,16 @@ export const SprintboxCard = meta.story({
       </div>
     ),
   ],
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, userEvent }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByTestId('provider-logo-sprintbox')).toBeVisible();
     await expect(canvas.getByRole('button', { name: 'Create' })).toBeVisible();
     await expect(canvas.queryByText('VM / IP')).not.toBeInTheDocument();
+    await expect(canvas.queryByText('Built-in')).not.toBeInTheDocument();
     await expect(canvas.queryByText(/Configured/i)).not.toBeInTheDocument();
+
+    await userEvent.click(canvas.getByTestId('capability-badge-allocate_ip'));
+    await expect(await screen.findByTestId('capability-help-allocate_ip')).toBeVisible();
   },
 });
 
@@ -68,7 +72,7 @@ export const CloudflareCard = meta.story({
     await expect(canvas.getByTestId('provider-logo-cloudflare')).toBeVisible();
     await expect(canvas.getByText('Manage DNS')).toBeVisible();
     await expect(canvas.getByRole('button', { name: 'Create' })).toBeVisible();
-    await expect(canvas.queryByRole('button', { name: /Update/i })).not.toBeInTheDocument();
+    await expect(canvas.queryByRole('button', { name: /^Update$/i })).not.toBeInTheDocument();
   },
 });
 
@@ -76,9 +80,6 @@ export const FullCatalogGridDesktop = meta.story({
   render: () => (
     <ProviderCatalogGrid
       descriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}
-      allDescriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}
-      categoryFilter="all"
-      onCategoryFilterChange={fn()}
       search=""
       onSearchChange={fn()}
       loading={false}
@@ -94,9 +95,6 @@ export const FullCatalogGridRussian = meta.story({
   render: () => (
     <ProviderCatalogGrid
       descriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}
-      allDescriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}
-      categoryFilter="all"
-      onCategoryFilterChange={fn()}
       search=""
       onSearchChange={fn()}
       loading={false}
@@ -118,9 +116,6 @@ export const CatalogMobileViewport = meta.story({
   render: () => (
     <ProviderCatalogGrid
       descriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC]}
-      allDescriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC]}
-      categoryFilter="all"
-      onCategoryFilterChange={fn()}
       search=""
       onSearchChange={fn()}
       loading={false}
@@ -136,9 +131,6 @@ export const CatalogLoadingAndErrorStates = meta.story({
     <div className="flex flex-col gap-6">
       <ProviderCatalogGrid
         descriptors={[]}
-        allDescriptors={[]}
-        categoryFilter="all"
-        onCategoryFilterChange={fn()}
         search=""
         onSearchChange={fn()}
         loading
@@ -148,9 +140,6 @@ export const CatalogLoadingAndErrorStates = meta.story({
       />
       <ProviderCatalogGrid
         descriptors={[]}
-        allDescriptors={MOCK_PROVIDER_CATALOG}
-        categoryFilter="dns"
-        onCategoryFilterChange={fn()}
         search="missing"
         onSearchChange={fn()}
         loading={false}
@@ -160,9 +149,6 @@ export const CatalogLoadingAndErrorStates = meta.story({
       />
       <ProviderCatalogGrid
         descriptors={[]}
-        allDescriptors={[]}
-        categoryFilter="all"
-        onCategoryFilterChange={fn()}
         search=""
         onSearchChange={fn()}
         loading={false}

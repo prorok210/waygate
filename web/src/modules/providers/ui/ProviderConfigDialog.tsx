@@ -1,18 +1,10 @@
 import type { NodeDTO, ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
-import {
-  Button,
-  Dialog,
-  FormField,
-  InlineAlertBanner,
-  Probe,
-  Skeleton,
-  StatusBadge,
-  TextInput,
-} from '@/common/ui';
+import { Button, Dialog, FormField, InlineAlertBanner, Probe, Skeleton, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useCreateProviderConfigForm } from '../hooks/useCreateProviderConfigForm';
 import { useEditProviderForm } from '../hooks/useEditProviderForm';
 import type { ProviderConnectionTestState } from '../model/providerHelpers';
+import { ProviderBoundNodesCell } from './ProviderBoundNodesCell';
 import { ProviderConnectionTestStatus } from './ProviderConnectionTestStatus';
 import { ProviderDescriptorSummary } from './ProviderDescriptorSummary';
 import { ProviderFieldsSection } from './ProviderFieldsSection';
@@ -35,9 +27,10 @@ export interface ProviderConfigEditProps {
   catalogError?: string | null;
   onRetryCatalog?: () => void;
   boundNodes?: readonly NodeDTO[];
+  onSelectNode?: (node: NodeDTO) => void;
   onOpenChange: (open: boolean) => void;
   onUpdated?: (updated: ProviderDTO) => void;
-  onConnectionTested?: (providerId: number, state: ProviderConnectionTestState) => void;
+  onConnectionTested?: (providerId: number, state: ProviderConnectionTestState, persisted: boolean) => void;
 }
 
 export type ProviderConfigDialogProps = ProviderConfigCreateProps | ProviderConfigEditProps;
@@ -196,6 +189,7 @@ function EditProviderConfigBody({
   catalogError = null,
   onRetryCatalog,
   boundNodes = [],
+  onSelectNode,
   onUpdated,
   onConnectionTested,
   onClose,
@@ -206,8 +200,9 @@ function EditProviderConfigBody({
   catalogError?: string | null;
   onRetryCatalog?: () => void;
   boundNodes?: readonly NodeDTO[];
+  onSelectNode?: (node: NodeDTO) => void;
   onUpdated?: (updated: ProviderDTO) => void;
-  onConnectionTested?: (providerId: number, state: ProviderConnectionTestState) => void;
+  onConnectionTested?: (providerId: number, state: ProviderConnectionTestState, persisted: boolean) => void;
   onClose: () => void;
 }) {
   const { t } = useI18n();
@@ -227,7 +222,6 @@ function EditProviderConfigBody({
     handleSubmit,
   } = useEditProviderForm({ provider, descriptor, onUpdated, onConnectionTested, onClose });
 
-  const categoryLabel = provider.category === 'vm' ? t('providers.categoryVm') : t('providers.categoryDns');
   const waitingForSchema = catalogLoading && !descriptor;
   const schemaLoadFailed = Boolean(catalogError) && !catalogLoading && !descriptor;
   const schemaMissing = !catalogLoading && !catalogError && !descriptor;
@@ -288,38 +282,26 @@ function EditProviderConfigBody({
       >
         {formError ? <InlineAlertBanner severity="error" message={formError} /> : null}
 
-        <div className="flex items-start gap-3 rounded-md border border-line-hairline bg-elevated/40 px-3.5 py-2.5">
-          <ProviderLogo
-            kind={provider.kind}
-            category={provider.category}
-            source={descriptor?.source}
-            size="md"
+        {descriptor ? (
+          <ProviderDescriptorSummary
+            descriptor={descriptor}
+            boundNodes={boundNodes}
+            onSelectNode={onSelectNode}
           />
-          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="type-meta text-fg-secondary">{t('providers.lockedKindPrefix')}</span>
-              <StatusBadge
-                tone={provider.category === 'vm' ? 'teal' : 'violet'}
-                label={descriptor?.display_name ?? provider.kind}
-                size="sm"
-              />
-              {descriptor?.source === 'plugin' ? (
-                <StatusBadge tone="info" label={t('providers.sourcePlugin')} size="sm" />
-              ) : null}
-            </div>
-            <span className="type-mono-sm text-fg-muted">
-              {t('providers.lockedKindBoundSummary', {
-                category: categoryLabel,
-                count: boundNodes.length,
-              })}
-            </span>
-            {boundNodes.length > 0 ? (
-              <span translate="no" className="type-mono-sm text-fg-muted">
-                {boundNodes.map((n) => n.name).join(', ')}
+        ) : (
+          <div className="flex items-center justify-between gap-3 rounded-md border border-line-hairline bg-elevated/60 p-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <ProviderLogo kind={provider.kind} category={provider.category} size="md" />
+              <span translate="no" className="type-table truncate font-semibold text-fg">
+                {provider.kind}
               </span>
-            ) : null}
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <span className="type-meta text-fg-muted">{t('providers.colBoundNodes')}:</span>
+              <ProviderBoundNodesCell nodes={boundNodes} onSelectNode={onSelectNode} />
+            </div>
           </div>
-        </div>
+        )}
 
         <form.Field name="name">
           {(field) => {
@@ -379,29 +361,23 @@ function EditProviderConfigBody({
             title={t('providers.descriptorUnavailableTitle')}
             message={t('providers.descriptorUnavailableDesc', { kind: provider.kind })}
           />
+        ) : descriptor && descriptor.fields.length > 0 ? (
+          <div className="flex flex-col gap-3">
+            <span className="type-header text-fg-muted">{t('providers.credentialsSectionTitle')}</span>
+            <ProviderFieldsSection
+              fields={descriptor.fields}
+              providerKind={provider.kind}
+              idPrefix="edit-provider-field"
+              values={effectiveConfigValues}
+              errors={configErrors}
+              configuredKeys={provider.configured_keys}
+              preserveConfiguredSecrets
+              cloudflareZones={cloudflareZones}
+              onChange={setConfigFieldValue}
+            />
+          </div>
         ) : (
-          <>
-            {descriptor ? <ProviderDescriptorSummary descriptor={descriptor} showLogo={false} /> : null}
-
-            {descriptor && descriptor.fields.length > 0 ? (
-              <div className="flex flex-col gap-3">
-                <span className="type-header text-fg-muted">{t('providers.credentialsSectionTitle')}</span>
-                <ProviderFieldsSection
-                  fields={descriptor.fields}
-                  providerKind={provider.kind}
-                  idPrefix="edit-provider-field"
-                  values={effectiveConfigValues}
-                  errors={configErrors}
-                  configuredKeys={provider.configured_keys}
-                  preserveConfiguredSecrets
-                  cloudflareZones={cloudflareZones}
-                  onChange={setConfigFieldValue}
-                />
-              </div>
-            ) : (
-              <p className="type-meta text-fg-muted">{t('providers.noCredentialsRequired')}</p>
-            )}
-          </>
+          <p className="type-meta text-fg-muted">{t('providers.noCredentialsRequired')}</p>
         )}
 
         <ProviderConnectionTestStatus state={testState} />
@@ -435,6 +411,7 @@ export function ProviderConfigDialog(props: ProviderConfigDialogProps) {
       catalogError={props.catalogError}
       onRetryCatalog={props.onRetryCatalog}
       boundNodes={props.boundNodes}
+      onSelectNode={props.onSelectNode}
       onUpdated={props.onUpdated}
       onConnectionTested={props.onConnectionTested}
       onClose={() => props.onOpenChange(false)}

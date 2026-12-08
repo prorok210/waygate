@@ -194,9 +194,9 @@ export const scenarios: Scenario[] = [
     path: '/providers',
     viewports: ['desktop'],
     steps: async (page) => {
-      const editBtn = page.getByRole('button', { name: /^Edit$/i }).first();
-      await editBtn.waitFor({ state: 'visible' });
-      await editBtn.click();
+      const firstRow = page.locator('tbody tr').first();
+      await firstRow.waitFor({ state: 'visible' });
+      await firstRow.click();
       await page.getByRole('dialog').waitFor({ state: 'visible' });
     },
   },

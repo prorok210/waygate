@@ -1,8 +1,7 @@
-import { fn } from 'storybook/test';
+import { expect, fn, within } from 'storybook/test';
 import type { ProviderDTO } from '@/api/types';
 import { MOCK_NODES, MOCK_PROVIDER_CATALOG } from '@/app/mocks/fixtures';
 import preview from '../../../../.storybook/preview';
-import type { ProviderConnectionTestState } from '../model/providerHelpers';
 import { ProvidersTable } from './ProvidersTable';
 
 const STORY_PROVIDERS: ProviderDTO[] = [
@@ -13,6 +12,9 @@ const STORY_PROVIDERS: ProviderDTO[] = [
     category: 'vm',
     configured_keys: ['api_token'],
     public_config: {},
+    last_test_ok: true,
+    last_test_at: '2026-12-01T12:00:00Z',
+    last_test_detail: 'Hetzner Cloud API reachable',
     created_at: '2026-11-10T08:00:00Z',
     updated_at: '2026-12-01T12:00:00Z',
   },
@@ -21,11 +23,13 @@ const STORY_PROVIDERS: ProviderDTO[] = [
     name: 'sprintbox-msk',
     kind: 'sprintbox',
     category: 'vm',
-    configured_keys: ['api_token', 'auth_scheme', 'base_url'],
+    configured_keys: ['api_token', 'base_url'],
     public_config: {
-      auth_scheme: 'Token',
       base_url: 'https://cp.sprintbox.ru/api/v1',
     },
+    last_test_ok: false,
+    last_test_at: '2026-12-01T12:00:00Z',
+    last_test_detail: 'HTTP 401 unauthorized: token revoked',
     created_at: '2026-11-12T08:00:00Z',
     updated_at: '2026-12-01T12:00:00Z',
   },
@@ -36,15 +40,13 @@ const STORY_PROVIDERS: ProviderDTO[] = [
     category: 'dns',
     configured_keys: ['api_token', 'zone_id'],
     public_config: { zone_id: 'zone-example-001' },
+    last_test_ok: null,
+    last_test_at: null,
+    last_test_detail: '',
     created_at: '2026-11-15T08:00:00Z',
     updated_at: '2026-12-01T12:05:00Z',
   },
 ];
-
-const STORY_TEST_STATES: Readonly<Record<number, ProviderConnectionTestState>> = {
-  1: { ok: true, latencyMs: 42, detail: 'Hetzner Cloud API reachable', accountHint: '3 servers' },
-  2: { ok: false, latencyMs: 61, detail: 'HTTP 401 unauthorized: token revoked' },
-};
 
 const DESCRIPTOR_MAP = new Map(MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]));
 const BOUND_MAP = new Map([[1, MOCK_NODES.slice(0, 2)]]);
@@ -54,12 +56,8 @@ const meta = preview.meta({
   component: ProvidersTable,
   args: {
     providers: STORY_PROVIDERS,
-    allProviders: STORY_PROVIDERS,
     descriptorByKind: DESCRIPTOR_MAP,
     boundNodesByProvider: BOUND_MAP,
-    testStatesById: STORY_TEST_STATES,
-    categoryFilter: 'all',
-    onCategoryFilterChange: fn(),
     search: '',
     onSearchChange: fn(),
     loading: false,
@@ -72,19 +70,25 @@ const meta = preview.meta({
   },
 });
 
-export const PopulatedWithPublicConfig = meta.story({});
+export const PopulatedWithPublicConfig = meta.story({
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getAllByText('Connected').length).toBeGreaterThan(0);
+    await expect(canvas.getAllByText('Failed to connect').length).toBeGreaterThan(0);
+    await expect(canvas.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    await expect(canvas.queryByText(/\d+\s*ms/i)).not.toBeInTheDocument();
+  },
+});
 
 export const Empty = meta.story({
   args: {
     providers: [],
-    allProviders: [],
   },
 });
 
 export const FilteredEmpty = meta.story({
   args: {
     providers: [],
-    categoryFilter: 'dns',
     search: 'nonexistent',
   },
 });
@@ -92,7 +96,6 @@ export const FilteredEmpty = meta.story({
 export const ErrorState = meta.story({
   args: {
     providers: [],
-    allProviders: [],
     error: '503: encryption key not configured',
   },
 });
@@ -108,6 +111,9 @@ export const ManyBoundNodesAndLegacy = meta.story({
         category: 'vm',
         configured_keys: [],
         public_config: {},
+        last_test_ok: null,
+        last_test_at: null,
+        last_test_detail: '',
         created_at: '2026-10-01T08:00:00Z',
         updated_at: '2026-10-01T08:00:00Z',
       },

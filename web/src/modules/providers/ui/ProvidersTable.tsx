@@ -1,12 +1,10 @@
-import type { NodeDTO, ProviderCategory, ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
-import { cn } from '@/common/cn';
+import type { NodeDTO, ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
 import {
   Button,
   DataTable,
   EmptyState,
   NavProviders,
-  PillLabel,
   Plus,
   Probe,
   StatusBadge,
@@ -15,21 +13,19 @@ import {
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
+import { resolveProviderConnectionState } from '../model/providerHelpers';
 import type { ProviderConnectionTestState } from '../model/providerHelpers';
 import { ProviderBoundNodesCell } from './ProviderBoundNodesCell';
 import { ProviderLogo } from './ProviderLogo';
 
 export interface ProvidersTableProps {
   providers: ProviderDTO[];
-  allProviders: ProviderDTO[];
   descriptorByKind: ReadonlyMap<string, ProviderDescriptorDTO>;
   catalogLoading?: boolean;
   catalogError?: boolean;
   boundNodesByProvider: ReadonlyMap<number, NodeDTO[]>;
   testingIds?: ReadonlySet<number>;
   testStatesById?: Readonly<Record<number, ProviderConnectionTestState>>;
-  categoryFilter: 'all' | ProviderCategory;
-  onCategoryFilterChange: (next: 'all' | ProviderCategory) => void;
   search: string;
   onSearchChange: (next: string) => void;
   loading: boolean;
@@ -42,47 +38,43 @@ export interface ProvidersTableProps {
   onDelete: (provider: ProviderDTO) => void;
 }
 
-function ProviderConnectionCell({ state }: { state: ProviderConnectionTestState | undefined }) {
+function ProviderConnectionCell({
+  provider,
+  liveState,
+}: {
+  provider: ProviderDTO;
+  liveState: ProviderConnectionTestState | undefined;
+}) {
   const { t } = useI18n();
+  const state = resolveProviderConnectionState(provider, liveState);
   if (!state) {
     return <StatusBadge tone="muted" label={t('providers.connectionNotTested')} size="sm" />;
   }
 
   if (state.ok) {
-    const meta = [t('providers.connectionLatencyMs', { ms: state.latencyMs }), state.accountHint]
-      .filter(Boolean)
-      .join(' · ');
-    return (
-      <div className="flex flex-col items-start gap-1">
-        <StatusBadge variant="up" label={t('providers.connectionConnected')} size="sm" />
-        <span translate="no" title={meta} className="type-mono-sm max-w-[220px] truncate text-fg-secondary">
-          {meta}
-        </span>
-      </div>
-    );
+    return <StatusBadge variant="up" label={t('providers.connectionConnected')} size="sm" />;
   }
 
   return (
     <div className="flex flex-col items-start gap-1">
       <StatusBadge variant="failed" label={t('providers.connectionFailed')} size="sm" />
-      <span translate="no" title={state.detail} className="type-mono-sm max-w-[220px] truncate text-crit">
-        {state.detail}
-      </span>
+      {state.detail ? (
+        <span translate="no" title={state.detail} className="type-mono-sm max-w-[220px] truncate text-crit">
+          {state.detail}
+        </span>
+      ) : null}
     </div>
   );
 }
 
 export function ProvidersTable({
   providers,
-  allProviders,
   descriptorByKind,
   catalogLoading = false,
   catalogError = false,
   boundNodesByProvider,
   testingIds,
   testStatesById,
-  categoryFilter,
-  onCategoryFilterChange,
   search,
   onSearchChange,
   loading,
@@ -96,14 +88,7 @@ export function ProvidersTable({
 }: ProvidersTableProps) {
   const { t } = useI18n();
   const tableLabels = useDataTableLabels();
-  const isFiltered = categoryFilter !== 'all' || search.trim().length > 0;
-  const resetFilters = () => {
-    onCategoryFilterChange('all');
-    onSearchChange('');
-  };
-
-  const vmCount = allProviders.filter((p) => p.category === 'vm').length;
-  const dnsCount = allProviders.filter((p) => p.category === 'dns').length;
+  const isFiltered = search.trim().length > 0;
 
   const lookupDescriptor = (kind: string) =>
     descriptorByKind.get(kind) ?? descriptorByKind.get(kind.toLowerCase());
@@ -135,7 +120,7 @@ export function ProvidersTable({
     {
       key: 'connection',
       header: t('providers.colConnection'),
-      renderCell: (prov) => <ProviderConnectionCell state={testStatesById?.[prov.id]} />,
+      renderCell: (prov) => <ProviderConnectionCell provider={prov} liveState={testStatesById?.[prov.id]} />,
     },
     {
       key: 'bound_nodes',
@@ -174,9 +159,6 @@ export function ProvidersTable({
             >
               {t('providers.testConnection')}
             </Button>
-            <Button variant="ghost" size="sm" className="whitespace-nowrap" onClick={() => onEdit(prov)}>
-              {t('providers.edit')}
-            </Button>
             <Button
               variant="danger-outline"
               size="sm"
@@ -194,7 +176,7 @@ export function ProvidersTable({
   const renderMobileCard = (prov: ProviderDTO) => {
     const desc = lookupDescriptor(prov.kind);
     const bound = boundNodesByProvider.get(prov.id) ?? [];
-    const testState = testStatesById?.[prov.id];
+    const testState = resolveProviderConnectionState(prov, testStatesById?.[prov.id]);
     const testable = isTestSupported(prov);
     return (
       <div className="flex flex-col gap-2.5" data-testid={`provider-mobile-card-${prov.id}`}>
@@ -224,16 +206,9 @@ export function ProvidersTable({
           <ProviderBoundNodesCell nodes={bound} onSelectNode={onSelectNode} />
         </div>
 
-        {testState ? (
-          <p
-            translate="no"
-            className={cn('type-mono-sm truncate', testState.ok ? 'text-fg-secondary' : 'text-crit')}
-          >
-            {testState.ok
-              ? [t('providers.connectionLatencyMs', { ms: testState.latencyMs }), testState.accountHint]
-                  .filter(Boolean)
-                  .join(' · ')
-              : testState.detail}
+        {testState && !testState.ok && testState.detail ? (
+          <p translate="no" className="type-mono-sm truncate text-crit">
+            {testState.detail}
           </p>
         ) : null}
 
@@ -249,9 +224,6 @@ export function ProvidersTable({
             onClick={() => onTestConnection(prov)}
           >
             {t('providers.testConnection')}
-          </Button>
-          <Button variant="ghost" size="sm" className="min-h-11" onClick={() => onEdit(prov)}>
-            {t('providers.edit')}
           </Button>
           <Button variant="danger-outline" size="sm" className="min-h-11" onClick={() => onDelete(prov)}>
             {t('providers.delete')}
@@ -281,39 +253,8 @@ export function ProvidersTable({
             placeholder={t('providers.searchPlaceholder')}
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
-            className="h-9 w-full text-[0.8125rem] md:h-9 md:text-[0.8125rem] sm:w-56"
+            className="h-9 w-full text-[0.8125rem] md:h-9 md:text-[0.8125rem] sm:w-64"
           />
-          <div
-            role="group"
-            aria-label={t('providers.filterCategoryAria')}
-            className="inline-flex flex-wrap items-center gap-1 rounded-full border border-line-hairline bg-input p-1"
-          >
-            {(
-              [
-                { id: 'all', label: t('providers.filterAll', { count: allProviders.length }) },
-                { id: 'vm', label: t('providers.filterVm', { count: vmCount }) },
-                { id: 'dns', label: t('providers.filterDns', { count: dnsCount }) },
-              ] as const
-            ).map((pill) => {
-              const active = categoryFilter === pill.id;
-              return (
-                <button
-                  key={pill.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => onCategoryFilterChange(pill.id)}
-                  className={cn(
-                    'waygate-touch-target waygate-pill inline-flex h-7 items-center justify-center rounded-full border px-3 text-[0.75rem] leading-none font-medium whitespace-nowrap transition-[background-color,color,border-color] duration-150 ease-out',
-                    active
-                      ? 'waygate-pill-active border-accent-signal/35 text-fg'
-                      : 'border-transparent text-fg-secondary hover:text-fg',
-                  )}
-                >
-                  <PillLabel>{pill.label}</PillLabel>
-                </button>
-              );
-            })}
-          </div>
         </div>
       }
       emptyState={
@@ -335,7 +276,7 @@ export function ProvidersTable({
           description={t('providers.filteredEmptyDescription')}
           secondaryAction={{
             label: t('providers.showAll'),
-            onClick: resetFilters,
+            onClick: () => onSearchChange(''),
           }}
         />
       }

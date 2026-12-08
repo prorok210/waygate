@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"math"
 	"net/http"
 	"net/url"
@@ -1214,11 +1215,16 @@ func (s *Server) handlePatchProvider(w http.ResponseWriter, r *http.Request, ac 
 
 	var updatedDTO *ProviderDTO
 	if req.Config.Set {
-		dto, encCfg, ok := s.preparePatchedProviderConfig(w, r, *existing, req.Config.Value)
+		dto, encCfg, configChanged, ok := s.preparePatchedProviderConfig(w, r, *existing, req.Config.Value)
 		if !ok {
 			return
 		}
 		updated.ConfigEnc = encCfg
+		if configChanged {
+			updated.LastTestOK = nil
+			updated.LastTestAt = nil
+			updated.LastTestDetail = ""
+		}
 		updatedDTO = &dto
 	}
 
@@ -1233,6 +1239,9 @@ func (s *Server) handlePatchProvider(w http.ResponseWriter, r *http.Request, ac 
 		respDTO = *updatedDTO
 		respDTO.ID = updated.ID
 		respDTO.Name = updated.Name
+		respDTO.LastTestOK = updated.LastTestOK
+		respDTO.LastTestAt = updated.LastTestAt
+		respDTO.LastTestDetail = updated.LastTestDetail
 		respDTO.CreatedAt = updated.CreatedAt
 		respDTO.UpdatedAt = updated.UpdatedAt
 	} else {
@@ -1253,29 +1262,29 @@ func (s *Server) preparePatchedProviderConfig(
 	r *http.Request,
 	existing store.Provider,
 	rawIncoming map[string]string,
-) (ProviderDTO, string, bool) {
+) (ProviderDTO, string, bool, bool) {
 	desc, ok := s.catalog.GetDescriptor(existing.Kind)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "bad_request", "unsupported provider kind")
-		return ProviderDTO{}, "", false
+		return ProviderDTO{}, "", false, false
 	}
 	incoming, err := cleanProviderConfigMap(rawIncoming)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
-		return ProviderDTO{}, "", false
+		return ProviderDTO{}, "", false, false
 	}
 	currentCfg, ok := s.decryptStoredProviderConfig(w, existing)
 	if !ok {
-		return ProviderDTO{}, "", false
+		return ProviderDTO{}, "", false, false
 	}
 	merged := mergeProviderConfig(desc, currentCfg, incoming)
 	if err := s.validateProviderInstance(r.Context(), &desc, existing.Kind, merged); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
-		return ProviderDTO{}, "", false
+		return ProviderDTO{}, "", false, false
 	}
 	configEnc, ok := s.encryptProviderConfig(w, merged)
 	if !ok {
-		return ProviderDTO{}, "", false
+		return ProviderDTO{}, "", false, false
 	}
 	dto := ProviderDTO{
 		Kind:           existing.Kind,
@@ -1283,7 +1292,7 @@ func (s *Server) preparePatchedProviderConfig(
 		ConfiguredKeys: sortedProviderConfigKeys(merged),
 		PublicConfig:   extractProviderPublicConfig(merged, s.catalog, existing.Kind),
 	}
-	return dto, configEnc, true
+	return dto, configEnc, !maps.Equal(merged, currentCfg), true
 }
 
 func (s *Server) handleDeleteProvider(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {
@@ -1313,7 +1322,7 @@ func (s *Server) routeProvidersTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	candidateCfg, ok := s.resolveCandidateProviderTestConfig(r.Context(), w, desc, kind, req)
+	candidateCfg, matchesStored, ok := s.resolveCandidateProviderTestConfig(r.Context(), w, desc, kind, req)
 	if !ok {
 		return
 	}
@@ -1331,6 +1340,9 @@ func (s *Server) routeProvidersTest(w http.ResponseWriter, r *http.Request) {
 	if !supported {
 		writeError(w, http.StatusBadRequest, "bad_request", "provider does not support connection testing")
 		return
+	}
+	if req.ProviderID != nil && matchesStored {
+		s.persistProviderTestStatus(r.Context(), *req.ProviderID, resp)
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -1356,7 +1368,7 @@ func (s *Server) routeProvidersZones(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	candidateCfg, ok := s.resolveCandidateProviderTestConfig(r.Context(), w, desc, kind, req)
+	candidateCfg, _, ok := s.resolveCandidateProviderTestConfig(r.Context(), w, desc, kind, req)
 	if !ok {
 		return
 	}
@@ -1393,43 +1405,53 @@ func (s *Server) resolveCandidateProviderTestConfig(
 	desc ipmgmt.ProviderDescriptor,
 	kind string,
 	req testProviderRequest,
-) (map[string]string, bool) {
+) (map[string]string, bool, bool) {
 	var incoming map[string]string
 	if req.Config.Set {
 		var err error
 		incoming, err = cleanProviderConfigMap(req.Config.Value)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
-			return nil, false
+			return nil, false, false
 		}
 	} else {
 		incoming = map[string]string{}
 	}
 
 	if req.ProviderID == nil {
-		return normalizeNewProviderConfig(desc, incoming), true
+		return normalizeNewProviderConfig(desc, incoming), false, true
 	}
 	if *req.ProviderID <= 0 {
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid provider_id")
-		return nil, false
+		return nil, false, false
 	}
 	existing, err := s.store.GetProviderByID(ctx, *req.ProviderID)
 	if err != nil {
 		writeStoreError(w, err, "provider not found", "")
-		return nil, false
+		return nil, false, false
 	}
 	if !strings.EqualFold(existing.Kind, kind) {
 		writeError(w, http.StatusBadRequest, "bad_request", "provider_id kind mismatch")
-		return nil, false
+		return nil, false, false
 	}
 	storedCfg, ok := s.decryptStoredProviderConfig(w, *existing)
 	if !ok {
-		return nil, false
+		return nil, false, false
 	}
 	if !req.Config.Set {
-		return storedCfg, true
+		return storedCfg, true, true
 	}
-	return mergeProviderConfig(desc, storedCfg, incoming), true
+	merged := mergeProviderConfig(desc, storedCfg, incoming)
+	return merged, maps.Equal(merged, storedCfg), true
+}
+
+func (s *Server) persistProviderTestStatus(ctx context.Context, providerID int64, resp ProviderTestResponse) {
+	if err := s.store.UpdateProviderConnectionStatus(ctx, providerID, resp.OK, s.now(), resp.Detail); err != nil {
+		s.logger.Warn("failed to persist provider connection status",
+			slog.Int64("provider_id", providerID),
+			slog.Any("error", err),
+		)
+	}
 }
 
 func (s *Server) routeProviderTestByID(w http.ResponseWriter, r *http.Request) {
@@ -1492,6 +1514,7 @@ func (s *Server) routeProviderTestByID(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	s.persistProviderTestStatus(ctx, p.ID, resp)
 	s.recordProviderTestAudit(ctx, ac.Admin.Username, *p, resp)
 	writeJSON(w, http.StatusOK, resp)
 }

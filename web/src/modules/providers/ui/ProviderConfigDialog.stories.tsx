@@ -75,7 +75,8 @@ export const CreateCloudflareWithZoneSelectionAndTest = meta.story({
     await userEvent.click(within(dialog).getByRole('button', { name: /Test Connection/i }));
     const banner = await within(dialog).findByTestId('provider-test-result');
     await expect(within(banner).getByText('Connection verified')).toBeVisible();
-    await expect(within(banner).getByText('example.com (zone-example-002)')).toBeVisible();
+    await expect(within(banner).getByText(/Cloudflare zone zone-example-002 accessible/i)).toBeVisible();
+    await expect(within(banner).queryByText(/\d+\s*ms/i)).not.toBeInTheDocument();
   },
 });
 

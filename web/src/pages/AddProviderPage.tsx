@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import type { ProviderCategory, ProviderDescriptorDTO } from '@/api/types';
+import type { ProviderDescriptorDTO } from '@/api/types';
 import { Button, SubHeaderStrip } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
@@ -15,7 +15,6 @@ export function AddProviderPage() {
   const { t } = useI18n();
   const navigate = useNavigate();
 
-  const [categoryFilter, setCategoryFilter] = useState<'all' | ProviderCategory>('all');
   const [search, setSearch] = useState('');
   const [selectedDescriptor, setSelectedDescriptor] = useState<ProviderDescriptorDTO | null>(null);
 
@@ -26,7 +25,6 @@ export function AddProviderPage() {
   const filteredDescriptors = useMemo(() => {
     const q = search.trim().toLowerCase();
     return allDescriptors.filter((desc) => {
-      if (categoryFilter !== 'all' && desc.category !== categoryFilter) return false;
       if (!q) return true;
       const capText = listProviderCapabilities(desc.capabilities)
         .map((c) => t(c.labelKey).toLowerCase())
@@ -38,7 +36,7 @@ export function AddProviderPage() {
         capText.includes(q)
       );
     });
-  }, [allDescriptors, categoryFilter, search, t]);
+  }, [allDescriptors, search, t]);
 
   const catalogError = catalogQuery.isError
     ? catalogQuery.error instanceof Error
@@ -64,9 +62,6 @@ export function AddProviderPage() {
 
       <ProviderCatalogGrid
         descriptors={filteredDescriptors}
-        allDescriptors={allDescriptors}
-        categoryFilter={categoryFilter}
-        onCategoryFilterChange={setCategoryFilter}
         search={search}
         onSearchChange={setSearch}
         loading={catalogQuery.isLoading}

@@ -697,6 +697,9 @@ type ProviderDTO struct {
 	Category       string            `json:"category"`
 	ConfiguredKeys []string          `json:"configured_keys"`
 	PublicConfig   map[string]string `json:"public_config"`
+	LastTestOK     *bool             `json:"last_test_ok"`
+	LastTestAt     *time.Time        `json:"last_test_at"`
+	LastTestDetail string            `json:"last_test_detail"`
 	CreatedAt      time.Time         `json:"created_at"`
 	UpdatedAt      time.Time         `json:"updated_at"`
 }
@@ -1438,6 +1441,9 @@ func providerToDTO(p store.Provider, cipher auth.Cipher, catalog ProviderCatalog
 		Category:       category,
 		ConfiguredKeys: keys,
 		PublicConfig:   publicCfg,
+		LastTestOK:     p.LastTestOK,
+		LastTestAt:     p.LastTestAt,
+		LastTestDetail: p.LastTestDetail,
 		CreatedAt:      p.CreatedAt,
 		UpdatedAt:      p.UpdatedAt,
 	}

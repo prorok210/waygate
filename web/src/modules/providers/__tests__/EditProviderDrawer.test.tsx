@@ -27,6 +27,8 @@ describe('EditProviderDrawer', () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     const onUpdated = vi.fn();
+    const onSelectNode = vi.fn();
+    const boundNode = makeNode({ id: 10, name: 'edge-eu-01', dns_provider_id: CF_PROVIDER.id });
     const updatedDto = {
       ...CF_PROVIDER,
       name: 'cf-dns-edited',
@@ -39,7 +41,8 @@ describe('EditProviderDrawer', () => {
       <EditProviderDrawer
         provider={CF_PROVIDER}
         descriptor={CF_DESCRIPTOR}
-        boundNodes={[makeNode({ id: 10, name: 'edge-eu-01', dns_provider_id: CF_PROVIDER.id })]}
+        boundNodes={[boundNode]}
+        onSelectNode={onSelectNode}
         onUpdated={onUpdated}
         onClose={onClose}
       />,
@@ -49,10 +52,28 @@ describe('EditProviderDrawer', () => {
     expect(within(dialog).getByText(/Edit Provider · cf-dns/i)).toBeInTheDocument();
     expect(within(dialog).getByTestId('saved-secret-api_token')).toBeInTheDocument();
     expect(within(dialog).getByTestId('cloudflare-token-scopes-note')).toBeInTheDocument();
-    expect(within(dialog).getByText('Token saved')).toBeInTheDocument();
+    expect(within(dialog).getByText('Token configured')).toBeInTheDocument();
+    expect(within(dialog).queryByText('••••••••')).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/Locked kind/i)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText('Built-in')).not.toBeInTheDocument();
+    expect(within(dialog).queryByText('DNS')).not.toBeInTheDocument();
     expect(dialog.querySelector('input[type="password"]')).toBeNull();
-    expect(within(dialog).getByText('edge-eu-01')).toBeInTheDocument();
+    expect(within(dialog).queryByText('edge-eu-01')).not.toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Save Changes' })).toBeDisabled();
+
+    // Bound nodes are shown via hover/click popover with clickable node navigation
+    await user.click(within(dialog).getByTestId('provider-bound-nodes-trigger'));
+    const nodesPopover = await screen.findByTestId('provider-bound-nodes-popover');
+    await user.click(within(nodesPopover).getByRole('button', { name: 'edge-eu-01' }));
+    expect(onSelectNode).toHaveBeenCalledWith(boundNode);
+    await user.keyboard('{Escape}');
+
+    // Capability badge displays help tooltip on interaction
+    await user.click(within(dialog).getByTestId('capability-badge-manage_dns'));
+    expect(await screen.findByTestId('capability-help-manage_dns')).toHaveTextContent(
+      /updates A\/AAAA DNS records/i,
+    );
+    await user.keyboard('{Escape}');
 
     await waitFor(() =>
       expect(providersApi.listZones).toHaveBeenCalledWith(
@@ -154,10 +175,13 @@ describe('EditProviderDrawer', () => {
     expect(onConnectionTested).toHaveBeenCalledWith(
       CF_PROVIDER.id,
       expect.objectContaining({ ok: true, latencyMs: 29 }),
+      false,
     );
     const resultBanner = await within(dialog).findByTestId('provider-test-result');
     expect(within(resultBanner).getByText('Connection verified')).toBeInTheDocument();
-    expect(within(resultBanner).getByText('29 ms')).toBeInTheDocument();
+    expect(within(resultBanner).getByText('Cloudflare zone accessible')).toBeInTheDocument();
+    expect(within(resultBanner).queryByText('29 ms')).not.toBeInTheDocument();
+    expect(within(resultBanner).queryByText('edge.example.com')).not.toBeInTheDocument();
 
     // Clearing zone sends zone_id: "" in both Test Connection and PATCH (partial-merge clear)
     await selectRadixOption(user, within(dialog).getByLabelText(/Default Zone/i), /Not selected/);

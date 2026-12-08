@@ -7,10 +7,12 @@ export {
   groupProvidersByKind,
   isSecretProviderField,
   listProviderCapabilities,
+  resolveProviderConnectionState,
   toConnectionTestState,
 } from './model/providerHelpers';
 export type {
   ProviderCapabilityBadgeKey,
+  ProviderCapabilityHelpKey,
   ProviderCapabilityItem,
   ProviderCapabilityTone,
   ProviderConnectionTestState,
@@ -44,6 +46,7 @@ export { useEditProviderForm } from './hooks/useEditProviderForm';
 export { useProviderConnectionTest } from './hooks/useProviderConnectionTest';
 export {
   formatProviderApiError,
+  updateCachedProviderTestStatus,
   useCreateProviderMutation,
   useDeleteProviderMutation,
   useTestProviderConfigMutation,
@@ -54,6 +57,8 @@ export type { CloudflareZoneFieldProps } from './ui/CloudflareZoneField';
 export { EditProviderDrawer } from './ui/EditProviderDrawer';
 export { ProviderBoundNodesCell } from './ui/ProviderBoundNodesCell';
 export type { ProviderBoundNodesCellProps } from './ui/ProviderBoundNodesCell';
+export { ProviderCapabilityBadges } from './ui/ProviderCapabilityBadges';
+export type { ProviderCapabilityBadgesProps } from './ui/ProviderCapabilityBadges';
 export { ProviderCatalogCard } from './ui/ProviderCatalogCard';
 export type { ProviderCatalogCardProps } from './ui/ProviderCatalogCard';
 export { ProviderCatalogGrid } from './ui/ProviderCatalogGrid';

@@ -33,6 +33,26 @@ function updateCachedProviderLists(
   }
 }
 
+export function updateCachedProviderTestStatus(
+  queryClient: QueryClient,
+  providerId: number,
+  status: { ok: boolean; detail: string },
+): void {
+  const testedAt = new Date().toISOString();
+  updateCachedProviderLists(queryClient, (items) =>
+    items.map((p) =>
+      p.id === providerId
+        ? {
+            ...p,
+            last_test_ok: status.ok,
+            last_test_at: testedAt,
+            last_test_detail: status.detail,
+          }
+        : p,
+    ),
+  );
+}
+
 export function useCreateProviderMutation(options: {
   onSuccess: (created: ProviderDTO) => void;
   onError: (message: string) => void;

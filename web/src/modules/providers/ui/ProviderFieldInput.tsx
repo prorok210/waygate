@@ -60,21 +60,14 @@ export function ProviderFieldInput({
           role="group"
           aria-labelledby={labelId}
           data-testid={`saved-secret-${field.key}`}
-          className="flex flex-col gap-1.5"
+          className="flex flex-col gap-2"
         >
-          <div className="flex items-center justify-between gap-2">
-            <span id={labelId} className="type-table text-fg">
-              {field.label}
-            </span>
-            <span className="type-meta text-fg-muted">{t('providers.secretConfiguredBadge')}</span>
-          </div>
-
-          <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 rounded-md border border-line-hairline bg-input px-3 py-2 md:min-h-10">
-            <div className="flex min-w-0 items-center gap-2">
-              <StatusBadge tone="ok" label={t('providers.secretSavedStatus')} size="sm" />
-              <span aria-hidden="true" className="type-mono-sm text-fg-muted">
-                ••••••••
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <span id={labelId} className="type-table text-fg">
+                {field.label}
               </span>
+              <StatusBadge tone="ok" label={t('providers.secretSavedStatus')} size="sm" />
             </div>
             <Button
               type="button"
@@ -86,8 +79,6 @@ export function ProviderFieldInput({
               {t('providers.replaceSecret')}
             </Button>
           </div>
-
-          <p className="type-meta text-fg-secondary">{t('providers.secretSavedHint')}</p>
           {isCloudflareToken ? (
             <p
               data-testid="cloudflare-token-scopes-note"

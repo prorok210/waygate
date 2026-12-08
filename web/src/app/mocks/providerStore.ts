@@ -150,6 +150,16 @@ function nextMockProviderSequenceName(kind: string): string {
   return `${kind.toLowerCase()}-${maxSeq + 1}`;
 }
 
+function stringRecordsEqual(a: Record<string, string>, b: Record<string, string>): boolean {
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  for (const k of keysA) {
+    if (a[k] !== b[k]) return false;
+  }
+  return true;
+}
+
 export function createMockProvider(body: Partial<CreateProviderRequest>): StoreResult<ProviderDTO> {
   const desc = MOCK_PROVIDER_CATALOG.find((c) => c.kind === body.kind);
   if (!desc) {
@@ -179,6 +189,9 @@ export function createMockProvider(body: Partial<CreateProviderRequest>): StoreR
     category: desc.category,
     configured_keys: Object.keys(cleanCfg).sort(),
     public_config: extractPublicConfig(desc, cleanCfg),
+    last_test_ok: null,
+    last_test_at: null,
+    last_test_detail: '',
     created_at: STORY_NOW,
     updated_at: STORY_NOW,
   };
@@ -253,6 +266,7 @@ export function patchMockProvider(id: number, body: Partial<PatchProviderRequest
   const storedCfg = mockProviderSecrets.get(id) ?? {};
   let nextConfiguredKeys = existing.configured_keys;
   let nextPublicConfig = existing.public_config;
+  let configChanged = false;
 
   if (body.config) {
     if (!desc) {
@@ -263,6 +277,7 @@ export function patchMockProvider(id: number, body: Partial<PatchProviderRequest
     if (err) {
       return { ok: false, status: 400, data: { code: 'bad_request', error: err } };
     }
+    configChanged = !stringRecordsEqual(nextCfg, storedCfg);
     mockProviderSecrets.set(id, nextCfg);
     nextConfiguredKeys = Object.keys(nextCfg).sort();
     nextPublicConfig = extractPublicConfig(desc, nextCfg);
@@ -273,6 +288,9 @@ export function patchMockProvider(id: number, body: Partial<PatchProviderRequest
     name: nextName,
     configured_keys: nextConfiguredKeys,
     public_config: nextPublicConfig,
+    last_test_ok: configChanged ? null : (existing.last_test_ok ?? null),
+    last_test_at: configChanged ? null : (existing.last_test_at ?? null),
+    last_test_detail: configChanged ? '' : (existing.last_test_detail ?? ''),
     updated_at: STORY_NOW,
   };
   mockProviders[idx] = updated;
@@ -327,16 +345,20 @@ export function testMockProviderConfig(
     body.provider_id === undefined
       ? normalizeNewProviderConfig(desc, body.config ?? {})
       : { ...(body.config ?? {}) };
+  let matchesStored = false;
+  let existingIndex = -1;
   if (body.provider_id !== undefined) {
-    const existing = mockProviders.find((p) => p.id === body.provider_id);
-    if (!existing) {
+    existingIndex = mockProviders.findIndex((p) => p.id === body.provider_id);
+    if (existingIndex === -1) {
       return { ok: false, status: 404, data: { code: 'not_found', error: 'provider not found' } };
     }
+    const existing = mockProviders[existingIndex]!;
     if (existing.kind !== body.kind) {
       return { ok: false, status: 400, data: { code: 'bad_request', error: 'provider_id kind mismatch' } };
     }
     const storedCfg = mockProviderSecrets.get(existing.id) ?? {};
     candidateCfg = body.config ? mergeProviderConfig(desc, storedCfg, candidateCfg) : { ...storedCfg };
+    matchesStored = stringRecordsEqual(candidateCfg, storedCfg);
   }
 
   const err = validateCandidateConfig(desc, candidateCfg);
@@ -345,14 +367,21 @@ export function testMockProviderConfig(
   }
 
   const token = (candidateCfg.api_token ?? '').toLowerCase();
-  if (token.includes('invalid') || token.includes('bad') || token.includes('fail')) {
-    return {
-      ok: true,
-      status: 200,
-      data: { ok: false, latency_ms: 63, detail: 'Authentication failed (HTTP 401): invalid credentials' },
+  const response: ProviderTestResponse =
+    token.includes('invalid') || token.includes('bad') || token.includes('fail')
+      ? { ok: false, latency_ms: 63, detail: 'Authentication failed (HTTP 401): invalid credentials' }
+      : buildTestSuccess(desc.kind, candidateCfg);
+
+  if (existingIndex !== -1 && matchesStored) {
+    const existing = mockProviders[existingIndex]!;
+    mockProviders[existingIndex] = {
+      ...existing,
+      last_test_ok: response.ok,
+      last_test_at: STORY_NOW,
+      last_test_detail: response.detail,
     };
   }
-  return { ok: true, status: 200, data: buildTestSuccess(desc.kind, candidateCfg) };
+  return { ok: true, status: 200, data: response };
 }
 
 export function testMockSavedProvider(id: number): StoreResult<ProviderTestResponse> {

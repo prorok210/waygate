@@ -1,65 +1,49 @@
-import type { ProviderDescriptorDTO } from '@/api/types';
-import { StatusBadge } from '@/common/ui';
+import type { NodeDTO, ProviderDescriptorDTO } from '@/api/types';
 import { useI18n } from '@/i18n';
-import { listProviderCapabilities } from '../model/providerHelpers';
+import { ProviderBoundNodesCell } from './ProviderBoundNodesCell';
+import { ProviderCapabilityBadges } from './ProviderCapabilityBadges';
 import { ProviderLogo } from './ProviderLogo';
 
 export interface ProviderDescriptorSummaryProps {
   descriptor: ProviderDescriptorDTO;
-  subtitle?: string;
   showLogo?: boolean;
+  boundNodes?: readonly NodeDTO[];
+  onSelectNode?: (node: NodeDTO) => void;
 }
 
 export function ProviderDescriptorSummary({
   descriptor,
-  subtitle,
   showLogo = true,
+  boundNodes,
+  onSelectNode,
 }: ProviderDescriptorSummaryProps) {
   const { t } = useI18n();
-  const capabilities = listProviderCapabilities(descriptor.capabilities);
 
   return (
-    <div className="flex flex-col gap-3 rounded-md border border-line-hairline bg-surface p-3.5">
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex min-w-0 items-center gap-2.5">
+    <div className="flex flex-col gap-2.5 rounded-md border border-line-hairline bg-elevated/60 p-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-start gap-3">
           {showLogo ? (
             <ProviderLogo
               kind={descriptor.kind}
               category={descriptor.category}
               source={descriptor.source}
-              size="sm"
+              size="md"
             />
           ) : null}
-          <div className="flex min-w-0 flex-col">
-            <span className="type-table truncate text-fg">{descriptor.display_name}</span>
-            <span translate="no" className="type-mono-sm text-fg-muted">
-              {descriptor.kind}
-            </span>
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <span className="type-table font-semibold text-fg">{descriptor.display_name}</span>
+            <p className="type-meta text-fg-secondary">{descriptor.description}</p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <StatusBadge
-            tone={descriptor.category === 'vm' ? 'teal' : 'violet'}
-            label={descriptor.category === 'vm' ? t('providers.categoryVm') : t('providers.categoryDns')}
-            size="sm"
-          />
-          <StatusBadge
-            tone={descriptor.source === 'plugin' ? 'info' : 'muted'}
-            label={
-              descriptor.source === 'plugin' ? t('providers.sourcePlugin') : t('providers.sourceBuiltin')
-            }
-            size="sm"
-          />
-        </div>
+        {boundNodes !== undefined ? (
+          <div className="flex shrink-0 items-center gap-1.5">
+            <span className="type-meta text-fg-muted">{t('providers.colBoundNodes')}:</span>
+            <ProviderBoundNodesCell nodes={boundNodes} onSelectNode={onSelectNode} />
+          </div>
+        ) : null}
       </div>
-      <p className="type-meta text-fg-secondary">{subtitle ?? descriptor.description}</p>
-      {capabilities.length > 0 ? (
-        <div className="flex flex-wrap gap-1.5">
-          {capabilities.map((cap) => (
-            <StatusBadge key={cap.id} tone={cap.tone} label={t(cap.labelKey)} size="sm" />
-          ))}
-        </div>
-      ) : null}
+      <ProviderCapabilityBadges capabilities={descriptor.capabilities} />
     </div>
   );
 }

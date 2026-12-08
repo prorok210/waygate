@@ -1389,10 +1389,12 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(page.getByTestId('provider-logo-sprintbox')).toBeVisible();
       await expect(page.getByTestId('provider-logo-cloudflare')).toBeVisible();
 
-      await page.getByRole('button', { name: /VM \/ IP \(/i }).click();
+      await expect(page.getByRole('button', { name: /VM \/ IP/i })).toHaveCount(0);
       const sbCard = page.getByTestId('provider-catalog-card-sprintbox');
       await expect(sbCard).toBeVisible();
       await expect(sbCard.getByText('Allocate IP')).toBeVisible();
+      await sbCard.getByTestId('capability-badge-allocate_ip').hover();
+      await expect(page.getByTestId('capability-help-allocate_ip')).toBeVisible();
       await sbCard.getByRole('button', { name: 'Create', exact: true }).click();
 
       const dialog = page.getByRole('dialog');
@@ -1423,13 +1425,14 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       const row = page.locator('tr', { hasText: 'sprintbox-1' });
       await expect(row).toBeVisible();
       await expect(row.getByTestId('provider-logo-sprintbox')).toBeVisible();
+      await expect(row.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
       await expect(page.getByText('Configured Keys')).toHaveCount(0);
       await expect(page.getByText('Category / Source')).toHaveCount(0);
       await expect(page.getByText('synthetic-sprintbox-token')).toHaveCount(0);
       assertNoErrors();
     });
 
-    test('S13.2 creates DNS provider (cloudflare) from /providers/new card and filters category pills', async ({
+    test('S13.2 creates DNS provider (cloudflare) from /providers/new card and filters via search', async ({
       page,
       api,
       harness,
@@ -1452,7 +1455,6 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.getByRole('button', { name: 'Add Provider' }).first().click();
       await expect(page).toHaveURL(/\/providers\/new$/);
 
-      await page.getByRole('button', { name: /DNS \(/i }).click();
       const cfCard = page.getByTestId('provider-catalog-card-cloudflare');
       await expect(cfCard).toBeVisible();
       await expect(cfCard.getByText('Manage DNS')).toBeVisible();
@@ -1475,11 +1477,12 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(page).toHaveURL(/\/providers$/);
 
       await expect(page.locator('table').getByText(dnsName)).toBeVisible();
-      await page.getByRole('button', { name: 'DNS (1)' }).click();
+      const searchInput = page.getByRole('textbox', { name: 'Search providers' });
+      await searchInput.fill(dnsName);
       await expect(page.locator('table').getByText(dnsName)).toBeVisible();
       await expect(page.getByText(vmProv.name)).toHaveCount(0);
 
-      await page.getByRole('button', { name: 'VM / IP (1)' }).click();
+      await searchInput.fill(vmProv.name);
       await expect(page.locator('table').getByText(vmProv.name)).toBeVisible();
       assertNoErrors();
     });
@@ -1554,7 +1557,10 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(editDialog).toBeVisible();
       await expect(editDialog.getByTestId('saved-secret-api_token')).toBeVisible();
       await expect(editDialog.getByTestId('cloudflare-token-scopes-note')).toBeVisible();
-      await expect(editDialog.getByText('Token saved')).toBeVisible();
+      await expect(editDialog.getByText('Token configured')).toBeVisible();
+      await expect(editDialog.getByText('••••••••')).toHaveCount(0);
+      await expect(editDialog.getByText(/Locked kind/i)).toHaveCount(0);
+      await expect(editDialog.getByText('Built-in')).toHaveCount(0);
       await expect(editDialog.locator('input[type="password"]')).toHaveCount(0);
       await expect(editDialog.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
       await expect(editDialog.locator('#edit-prov-name')).toHaveValue(prov.name);
@@ -1613,7 +1619,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       const pluginCard = page.getByTestId('provider-catalog-card-example-vm');
       await expect(pluginCard).toBeVisible();
-      await expect(pluginCard.getByText('Plugin', { exact: true })).toBeVisible();
+      await expect(pluginCard.getByText('VM / IP')).toHaveCount(0);
       await pluginCard.getByRole('button', { name: 'Create', exact: true }).click();
 
       const addDialog = page.getByRole('dialog');
@@ -1627,13 +1633,13 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(addDialog.getByTestId('provider-test-result')).toBeVisible();
       await expect(addDialog.getByRole('button', { name: 'Create Provider' })).toBeEnabled();
 
-      // Valid plugin config passes live Test Connection before saving.
+      // Valid plugin config passes live Test Connection before saving (no latency/server count noise).
       await addDialog.locator('#provider-field-api_token').fill(pluginSecret);
       await selectRadixOption(page, addDialog.locator('#provider-field-region'), 'eu-central');
       await addDialog.getByRole('button', { name: 'Test Connection' }).click();
       const addSuccessBanner = addDialog.getByTestId('provider-test-result');
       await expect(addSuccessBanner.getByText('Connection verified', { exact: true })).toBeVisible();
-      await expect(addSuccessBanner.getByText('eu-central', { exact: true })).toBeVisible();
+      await expect(addSuccessBanner.getByText(/\d+\s*ms/)).toHaveCount(0);
 
       await addDialog.getByRole('button', { name: 'Create Provider' }).click();
       await expect(addDialog).toBeHidden();
@@ -1642,19 +1648,23 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       const row = page.locator('tr', { hasText: provName });
       await expect(row).toBeVisible();
 
-      // Row-level Test Connection tests saved encrypted credentials via POST /api/v1/providers/{id}/test.
+      // Row-level Test Connection tests saved encrypted credentials and persists Connected across full page reload.
       await row.getByRole('button', { name: 'Test Connection' }).click();
       await expect(row.getByText('Connected', { exact: true })).toBeVisible();
-      await expect(row.getByText(/\d+\s*ms\s*·\s*eu-central/)).toBeVisible();
+      await expect(row.getByText(/\d+\s*ms/)).toHaveCount(0);
+
+      await page.reload();
+      const reloadedRow = page.locator('tr', { hasText: provName });
+      await expect(reloadedRow.getByText('Connected', { exact: true })).toBeVisible();
 
       // Clicking row opens Edit drawer; Test Connection keeps stored secret via provider_id and tests updated region.
-      await row.getByText(provName).click();
+      await reloadedRow.getByText(provName).click();
       const editDialog = page.getByRole('dialog');
       await selectRadixOption(page, editDialog.locator('#edit-provider-field-region'), 'us-east');
       await editDialog.getByRole('button', { name: 'Test Connection' }).click();
       const editBanner = editDialog.getByTestId('provider-test-result');
       await expect(editBanner.getByText('Connection verified', { exact: true })).toBeVisible();
-      await expect(editBanner.getByText('us-east', { exact: true })).toBeVisible();
+      await expect(editBanner.getByText(/\d+\s*ms/)).toHaveCount(0);
 
       await editDialog.getByRole('button', { name: 'Save Changes' }).click();
       await expect(editDialog).toBeHidden();

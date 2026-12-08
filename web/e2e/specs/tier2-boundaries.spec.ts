@@ -1189,10 +1189,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/providers`);
-      await page
-        .locator('tr', { hasText: provB.name })
-        .getByRole('button', { name: 'Edit', exact: true })
-        .click();
+      await page.locator('tr', { hasText: provB.name }).getByText(provB.name).click();
 
       const dialog = page.getByRole('dialog');
       await dialog.locator('#edit-prov-name').fill(provA.name);

@@ -185,7 +185,7 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 
 	ver, err := s1.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 9, ver)
+	require.Equal(t, 10, ver)
 
 	expectedTables := []string{
 		"schema_migrations",
@@ -289,7 +289,7 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 	require.NoError(t, err)
 	gotVer, err := s2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 9, gotVer)
+	require.Equal(t, 10, gotVer)
 	gotAdmin, err := s2.GetAdminByUsername(ctx, "operator")
 	require.NoError(t, err)
 	require.Equal(t, admin.ID, gotAdmin.ID)
@@ -1933,6 +1933,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 		{7, "0007_subscription_mirrors.sql"},
 		{8, "0008_mirrors_acme_autodns.sql"},
 		{9, "0009_mirrors_sni_mux_modes.sql"},
+		{10, "0010_provider_connection_status.sql"},
 	}
 	require.Len(t, migs, len(wantFiles))
 	for i, want := range wantFiles {
@@ -1947,7 +1948,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 	require.NoError(t, err)
 	latest := migs[len(migs)-1].version
 	require.Equal(t, latest, ver)
-	require.Equal(t, 9, ver)
+	require.Equal(t, 10, ver)
 
 	// Verify deterministic sorting on synthetic FS.
 	validFS := fstest.MapFS{
@@ -2071,7 +2072,7 @@ func TestMigration0002UpgradeFromV1(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 9, ver)
+	require.Equal(t, 10, ver)
 
 	legacy, err := st.GetNodeByName(ctx, "legacy-node")
 	require.NoError(t, err)
@@ -2095,7 +2096,7 @@ func TestMigration0002UpgradeFromV1(t *testing.T) {
 	defer func() { _ = st2.Close() }()
 	ver2, err := st2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 9, ver2)
+	require.Equal(t, 10, ver2)
 	reloaded, err := st2.GetNodeByName(ctx, "legacy-node")
 	require.NoError(t, err)
 	require.Equal(t, "vision", reloaded.TransitTransport)
@@ -2141,7 +2142,7 @@ func TestMigration0003UpgradeFromV2(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 9, ver)
+	require.Equal(t, 10, ver)
 
 	withVer, err := st.GetNodeByName(ctx, "v2-with-ver")
 	require.NoError(t, err)
@@ -2183,7 +2184,7 @@ func TestMigration0003UpgradeFromV2(t *testing.T) {
 	defer func() { _ = st2.Close() }()
 	ver2, err := st2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 9, ver2)
+	require.Equal(t, 10, ver2)
 
 	reloaded, err := st2.GetNodeByName(ctx, "v2-with-ver")
 	require.NoError(t, err)
@@ -2249,7 +2250,7 @@ func TestMigration0004UpgradeFromV3(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 9, ver)
+	require.Equal(t, 10, ver)
 
 	existing, err := st.GetChainByID(ctx, 1)
 	require.NoError(t, err)
@@ -2332,7 +2333,7 @@ func TestMigration0005UpgradeFromV4(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 9, ver)
+	require.Equal(t, 10, ver)
 
 	existing, err := st.GetNodeByName(ctx, "v4-node")
 	require.NoError(t, err)
@@ -2395,8 +2396,8 @@ func TestMigration0005UpgradeFromV4(t *testing.T) {
 
 func (s *StoreSuite) TestApplyMigrationTransactionAtomicity() {
 	badMig := migration{
-		version: 9,
-		name:    "0009_broken.sql",
+		version: 10,
+		name:    "0010_broken.sql",
 		sql:     "CREATE TABLE tmp_atomic_rollback (id INTEGER PRIMARY KEY);\nNOT VALID SQLITE SYNTAX;",
 	}
 	s.Require().Error(s.store.applyMigration(badMig))
@@ -2406,10 +2407,48 @@ func (s *StoreSuite) TestApplyMigrationTransactionAtomicity() {
 	s.Require().NoError(s.store.db.QueryRowContext(s.ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'tmp_atomic_rollback'`).Scan(&tblCount))
 	s.Zero(tblCount)
 
-	// SchemaVersion must remain at 9.
+	// SchemaVersion must remain at 10.
 	ver, err := s.store.SchemaVersion(s.ctx)
 	s.Require().NoError(err)
-	s.Equal(9, ver)
+	s.Equal(10, ver)
+}
+
+func (s *StoreSuite) TestProviderConnectionStatusPersistence() {
+	p := &Provider{
+		Name:      "cf-status",
+		Kind:      "cloudflare",
+		Category:  "dns",
+		ConfigEnc: "v1:enc",
+	}
+	s.Require().NoError(s.store.CreateProvider(s.ctx, p))
+	origUpdated := p.UpdatedAt
+
+	got, err := s.store.GetProviderByID(s.ctx, p.ID)
+	s.Require().NoError(err)
+	s.Nil(got.LastTestOK)
+	s.Nil(got.LastTestAt)
+	s.Empty(got.LastTestDetail)
+
+	testedAt := time.Date(2026, 12, 8, 12, 30, 0, 0, time.UTC)
+	s.Require().NoError(s.store.UpdateProviderConnectionStatus(s.ctx, p.ID, true, testedAt, "Cloudflare API token verified"))
+
+	got, err = s.store.GetProviderByID(s.ctx, p.ID)
+	s.Require().NoError(err)
+	s.Require().NotNil(got.LastTestOK)
+	s.True(*got.LastTestOK)
+	s.Require().NotNil(got.LastTestAt)
+	s.True(got.LastTestAt.Equal(testedAt))
+	s.Equal("Cloudflare API token verified", got.LastTestDetail)
+	s.True(got.UpdatedAt.Equal(origUpdated))
+
+	failedAt := testedAt.Add(time.Minute)
+	s.Require().NoError(s.store.UpdateProviderConnectionStatus(s.ctx, p.ID, false, failedAt, "HTTP 401 unauthorized"))
+	listed, err := s.store.ListProviders(s.ctx)
+	s.Require().NoError(err)
+	s.Require().Len(listed, 1)
+	s.Require().NotNil(listed[0].LastTestOK)
+	s.False(*listed[0].LastTestOK)
+	s.Equal("HTTP 401 unauthorized", listed[0].LastTestDetail)
 }
 
 func (s *StoreSuite) TestUsersSubscriptionsAggregatesSettingsAndLastAdmin() {

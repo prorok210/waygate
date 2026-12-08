@@ -16,36 +16,81 @@ export type ProviderCapabilityBadgeKey =
   | 'providers.capManageTxt'
   | 'providers.capManualIp';
 
+export type ProviderCapabilityHelpKey =
+  | 'providers.capAllocateIpHelp'
+  | 'providers.capRotateIpHelp'
+  | 'providers.capRebootVmHelp'
+  | 'providers.capDiscoverServersHelp'
+  | 'providers.capManageDnsHelp'
+  | 'providers.capManageTxtHelp'
+  | 'providers.capManualIpHelp';
+
 export type ProviderCapabilityTone = 'teal' | 'violet' | 'ok' | 'info' | 'muted';
 
 export interface ProviderCapabilityItem {
   id: string;
   labelKey: ProviderCapabilityBadgeKey;
+  helpKey: ProviderCapabilityHelpKey;
   tone: ProviderCapabilityTone;
 }
 
 export function listProviderCapabilities(capabilities: ProviderCapabilitiesDTO): ProviderCapabilityItem[] {
   const items: ProviderCapabilityItem[] = [];
   if (capabilities.can_allocate_ip) {
-    items.push({ id: 'allocate_ip', labelKey: 'providers.capAllocateIp', tone: 'teal' });
+    items.push({
+      id: 'allocate_ip',
+      labelKey: 'providers.capAllocateIp',
+      helpKey: 'providers.capAllocateIpHelp',
+      tone: 'teal',
+    });
   }
   if (capabilities.can_rotate_ip) {
-    items.push({ id: 'rotate_ip', labelKey: 'providers.capRotateIp', tone: 'teal' });
+    items.push({
+      id: 'rotate_ip',
+      labelKey: 'providers.capRotateIp',
+      helpKey: 'providers.capRotateIpHelp',
+      tone: 'teal',
+    });
   }
   if (capabilities.can_reboot_server) {
-    items.push({ id: 'reboot_vm', labelKey: 'providers.capRebootVm', tone: 'violet' });
+    items.push({
+      id: 'reboot_vm',
+      labelKey: 'providers.capRebootVm',
+      helpKey: 'providers.capRebootVmHelp',
+      tone: 'violet',
+    });
   }
   if (capabilities.can_discover_servers) {
-    items.push({ id: 'discover_servers', labelKey: 'providers.capDiscoverServers', tone: 'teal' });
+    items.push({
+      id: 'discover_servers',
+      labelKey: 'providers.capDiscoverServers',
+      helpKey: 'providers.capDiscoverServersHelp',
+      tone: 'teal',
+    });
   }
   if (capabilities.can_manage_dns) {
-    items.push({ id: 'manage_dns', labelKey: 'providers.capManageDns', tone: 'ok' });
+    items.push({
+      id: 'manage_dns',
+      labelKey: 'providers.capManageDns',
+      helpKey: 'providers.capManageDnsHelp',
+      tone: 'ok',
+    });
   }
   if (capabilities.can_manage_txt) {
-    items.push({ id: 'manage_txt', labelKey: 'providers.capManageTxt', tone: 'info' });
+    items.push({
+      id: 'manage_txt',
+      labelKey: 'providers.capManageTxt',
+      helpKey: 'providers.capManageTxtHelp',
+      tone: 'info',
+    });
   }
   if (capabilities.requires_manual_ip) {
-    items.push({ id: 'manual_ip', labelKey: 'providers.capManualIp', tone: 'muted' });
+    items.push({
+      id: 'manual_ip',
+      labelKey: 'providers.capManualIp',
+      helpKey: 'providers.capManualIpHelp',
+      tone: 'muted',
+    });
   }
   return items;
 }
@@ -137,6 +182,27 @@ export function toConnectionTestState(res: ProviderTestResponse): ProviderConnec
     latencyMs: res.latency_ms,
     detail: res.detail,
   };
+}
+
+export function resolveProviderConnectionState(
+  provider: ProviderDTO,
+  liveState?: ProviderConnectionTestState,
+): ProviderConnectionTestState | undefined {
+  if (liveState !== undefined) return liveState;
+  if (provider.last_test_ok === true) {
+    return {
+      ok: true,
+      latencyMs: 0,
+      detail: provider.last_test_detail ?? '',
+    };
+  }
+  if (provider.last_test_ok === false) {
+    return {
+      ok: false,
+      detail: provider.last_test_detail ?? '',
+    };
+  }
+  return undefined;
 }
 
 export function groupBoundNodesByProvider(nodes: readonly NodeDTO[]): Map<number, NodeDTO[]> {
