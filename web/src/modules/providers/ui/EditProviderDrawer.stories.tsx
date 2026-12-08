@@ -68,10 +68,10 @@ export const SprintboxAdvancedExpanded = meta.story({
       name: 'sb-custom-eu',
       kind: 'sprintbox',
       category: 'vm',
-      configured_keys: ['api_token', 'auth_scheme', 'base_url'],
+      configured_keys: ['auth_key', 'auth_login', 'base_url'],
       public_config: {
-        auth_scheme: 'Token',
-        base_url: 'https://cp.example.com/api/v1',
+        auth_login: 'a123456',
+        base_url: 'https://proxy.example.com/sprintbox',
       },
       created_at: '2026-11-12T08:00:00Z',
       updated_at: '2026-12-01T12:00:00Z',
@@ -80,6 +80,11 @@ export const SprintboxAdvancedExpanded = meta.story({
   },
   play: async () => {
     const dialog = await screen.findByRole('dialog');
-    await expect(within(dialog).getByLabelText(/API Base URL/i)).toHaveValue('https://cp.example.com/api/v1');
+    await expect(within(dialog).getByLabelText(/Account Login \(AUTH-LOGIN\)/i)).toHaveValue('a123456');
+    await expect(within(dialog).getByTestId('saved-secret-auth_key')).toBeVisible();
+    await expect(within(dialog).getByTestId('sprintbox-credentials-note')).toBeVisible();
+    await expect(within(dialog).getByLabelText(/API Base URL/i)).toHaveValue(
+      'https://proxy.example.com/sprintbox',
+    );
   },
 });

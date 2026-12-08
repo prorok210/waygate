@@ -1,16 +1,18 @@
 import type { NodeConfigSnapshotDTO, NodeDetailDTO, NodeHostInfoDTO, NodeProviderInfoDTO } from '@/api/types';
-import { MOCK_CHAINS, MOCK_PROVIDER_CATALOG, MOCK_PROVIDERS, STORY_NOW_UNIX } from './fixtures';
-import { MOCK_CLOUD_SERVERS } from './fixturesProviders';
+import { MOCK_CHAINS, MOCK_PROVIDER_CATALOG, STORY_NOW_UNIX } from './fixtures';
+import { MOCK_CLOUD_SERVERS, MOCK_CLOUD_SERVERS_BY_KIND } from './fixturesProviders';
 import { listMockIpChecks } from './ipStore';
 import { buildMockNodeMetricSummary, getMockNode, isMockNodeConfigured } from './nodeStore';
+import { listMockProviders } from './providerStore';
 
 export function buildMockNodeDetail(nodeId: number): NodeDetailDTO | null {
   const node = getMockNode(nodeId);
   if (!node) return null;
   const metric = buildMockNodeMetricSummary(node);
   const configured = isMockNodeConfigured(node);
-  const ipProvider = MOCK_PROVIDERS.find((p) => p.id === node.ip_provider_id);
-  const dnsProvider = MOCK_PROVIDERS.find((p) => p.id === node.dns_provider_id);
+  const providers = listMockProviders();
+  const ipProvider = providers.find((p) => p.id === node.ip_provider_id);
+  const dnsProvider = providers.find((p) => p.id === node.dns_provider_id);
   const ipDesc = MOCK_PROVIDER_CATALOG.find((c) => c.kind === ipProvider?.kind);
   const dnsDesc = MOCK_PROVIDER_CATALOG.find((c) => c.kind === dnsProvider?.kind);
 
@@ -84,7 +86,7 @@ export function buildMockNodeProviderInfo(nodeId: number): NodeProviderInfoDTO |
   const node = getMockNode(nodeId);
   if (!node) return null;
 
-  const ipProvider = MOCK_PROVIDERS.find((p) => p.id === node.ip_provider_id);
+  const ipProvider = listMockProviders().find((p) => p.id === node.ip_provider_id);
   const ipDesc = MOCK_PROVIDER_CATALOG.find((c) => c.kind === ipProvider?.kind);
   const serverId = (node.ip_provider_meta?.server_id ?? '').trim();
 
@@ -104,7 +106,7 @@ export function buildMockNodeProviderInfo(nodeId: number): NodeProviderInfoDTO |
     };
   }
 
-  const servers = MOCK_CLOUD_SERVERS[ipProvider.id] ?? [];
+  const servers = MOCK_CLOUD_SERVERS[ipProvider.id] ?? MOCK_CLOUD_SERVERS_BY_KIND[ipProvider.kind] ?? [];
   const server = servers.find((s) => s.id === serverId) ?? null;
   if (!server) {
     return {

@@ -257,22 +257,24 @@ func sprintboxDescriptor() ProviderDescriptor {
 		Kind:        ProviderKindSprintbox,
 		Category:    CategoryVM,
 		DisplayName: "Sprintbox",
-		Description: "Sprintbox VDS REST API IP allocation and assignment.",
+		Description: "Sprintbox official API VM discovery and reboot (manual IP updates).",
 		Source:      SourceBuiltin,
 		Capabilities: Capabilities{
-			CanAllocateIP:    true,
-			CanManageDNS:     false,
-			RequiresManualIP: false,
-			CanRotateIP:      false,
-			CanRebootServer:  false,
-			RotationFlow:     nil,
+			CanAllocateIP:      false,
+			CanManageDNS:       false,
+			RequiresManualIP:   true,
+			CanRotateIP:        false,
+			CanRebootServer:    true,
+			CanDiscoverServers: true,
+			RotationFlow:       nil,
 		},
 		Fields: []FieldDescriptor{
-			{Key: "api_token", Label: "API Token", Type: FieldTypePassword, Secret: true, Required: true},
+			{Key: "auth_login", Label: "Account Login (AUTH-LOGIN)", Type: FieldTypeText, Required: true, Placeholder: "a123456"},
+			{Key: "auth_key", Label: "API Key (AUTH-KEY)", Type: FieldTypePassword, Secret: true, Required: true},
 			{Key: "base_url", Label: "API Base URL", Type: FieldTypeText, Advanced: true, Placeholder: DefaultSprintboxBaseURL},
 		},
 		NodeFields: []FieldDescriptor{
-			{Key: "server_id", Label: "Server ID", Type: FieldTypeText, Required: true, Placeholder: "vds-12345"},
+			{Key: "server_id", Label: "Box Name", Type: FieldTypeText, Required: true, Placeholder: "box-4869"},
 		},
 	}
 }

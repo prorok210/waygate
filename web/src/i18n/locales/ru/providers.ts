@@ -61,6 +61,8 @@ export const providersRu = {
   fieldInstanceNameAutoHint: 'Оставьте пустым для автогенерации (например, {{example}}).',
   cloudflareTokenScopesNote:
     'Требуемые права токена Cloudflare: Zone → Zone → Read (список зон и проверка подключения) и Zone → DNS → Edit (управление A/AAAA и ACME TXT записями).',
+  sprintboxCredentialsNote:
+    'Логин (AUTH-LOGIN) и API-ключ (AUTH-KEY) можно получить в личном кабинете cp.sprintbox.ru (раздел API).',
   cloudflareZoneSelectLabel: 'Зона по умолчанию',
   cloudflareZoneSelectNone: 'Не выбрана (задавать на узлах / зеркалах)',
   cloudflareZoneNeedToken: 'Введите API-токен выше, чтобы загрузить список доступных зон Cloudflare.',

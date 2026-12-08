@@ -274,7 +274,7 @@ func TestProviderTransportSSRFProxyAndCleanup(t *testing.T) {
 	require.True(t, ok)
 	hz.CloseIdleConnections()
 
-	sbProv, err := NewProvider(ProviderKindSprintbox, map[string]string{"api_token": "test-token-sb", "server_id": "vds-1"}, WithHTTPClient(shared))
+	sbProv, err := NewProvider(ProviderKindSprintbox, map[string]string{"auth_login": "a123456", "auth_key": "test-key-sb", "server_id": "box-1"}, WithHTTPClient(shared))
 	require.NoError(t, err)
 	sb, ok := sbProv.(*SprintboxProvider)
 	require.True(t, ok)

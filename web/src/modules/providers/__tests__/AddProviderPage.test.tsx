@@ -36,6 +36,10 @@ describe('AddProviderPage (/providers/new)', () => {
 
     const sprintboxCard = screen.getByTestId('provider-catalog-card-sprintbox');
     expect(within(sprintboxCard).getByTestId('provider-logo-sprintbox')).toBeInTheDocument();
+    expect(within(sprintboxCard).getByText('Server Discovery')).toBeInTheDocument();
+    expect(within(sprintboxCard).getByText('Reboot VM')).toBeInTheDocument();
+    expect(within(sprintboxCard).getByText('Manual IP Input')).toBeInTheDocument();
+    expect(within(sprintboxCard).queryByText('Allocate IP')).not.toBeInTheDocument();
     expect(within(sprintboxCard).getByRole('button', { name: 'Create' })).toBeInTheDocument();
     expect(within(sprintboxCard).queryByText('VM / IP')).not.toBeInTheDocument();
 
@@ -57,7 +61,8 @@ describe('AddProviderPage (/providers/new)', () => {
     const searchInput = screen.getByRole('textbox', { name: 'Search provider catalog' });
     await user.type(searchInput, 'Server Discovery');
     expect(screen.getByTestId('provider-catalog-card-hetzner')).toBeInTheDocument();
-    expect(screen.queryByTestId('provider-catalog-card-sprintbox')).not.toBeInTheDocument();
+    expect(screen.getByTestId('provider-catalog-card-sprintbox')).toBeInTheDocument();
+    expect(screen.queryByTestId('provider-catalog-card-cloudflare')).not.toBeInTheDocument();
 
     // Search with zero matches shows filtered empty state with Show All
     await user.clear(searchInput);
@@ -67,7 +72,7 @@ describe('AddProviderPage (/providers/new)', () => {
     expect(screen.getByTestId('provider-catalog-card-sprintbox')).toBeInTheDocument();
   });
 
-  it('creates Sprintbox provider without entering name (optional auto-sequence), hides Auth Scheme / *Path, and navigates back to /providers', async () => {
+  it('creates Sprintbox provider with AUTH-LOGIN and AUTH-KEY (optional auto-sequence name), shows cp.sprintbox.ru hint, and navigates back to /providers', async () => {
     const user = userEvent.setup();
     const testConfigSpy = vi.spyOn(providersApi, 'testConfig').mockResolvedValue({
       ok: true,
@@ -80,8 +85,8 @@ describe('AddProviderPage (/providers/new)', () => {
       name: 'sprintbox-1',
       kind: 'sprintbox',
       category: 'vm',
-      configured_keys: ['api_token'],
-      public_config: {},
+      configured_keys: ['auth_key', 'auth_login'],
+      public_config: { auth_login: 'a123456' },
       created_at: '2026-12-01T00:00:00Z',
       updated_at: '2026-12-01T00:00:00Z',
     });
@@ -100,22 +105,25 @@ describe('AddProviderPage (/providers/new)', () => {
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('Configure Sprintbox')).toBeInTheDocument();
     expect(within(dialog).getByText('Optional')).toBeInTheDocument();
+    expect(within(dialog).getByTestId('sprintbox-credentials-note')).toHaveTextContent(/cp\.sprintbox\.ru/i);
 
-    const tokenInput = within(dialog).getByLabelText(/API Token/i);
-    expect(tokenInput).toHaveAttribute('autocomplete', 'new-password');
+    const loginInput = within(dialog).getByLabelText(/Account Login \(AUTH-LOGIN\)/i);
+    const keyInput = within(dialog).getByLabelText(/API Key \(AUTH-KEY\)/i);
+    expect(keyInput).toHaveAttribute('autocomplete', 'new-password');
 
     await user.click(within(dialog).getByRole('button', { name: /Advanced options \(1\)/i }));
     expect(within(dialog).getByLabelText(/API Base URL/i)).toBeInTheDocument();
     expect(within(dialog).queryByLabelText(/Auth Scheme/i)).not.toBeInTheDocument();
     expect(within(dialog).queryByLabelText(/List IPs Path/i)).not.toBeInTheDocument();
 
-    await user.type(tokenInput, 'example-sb-token');
+    await user.type(loginInput, 'a123456');
+    await user.type(keyInput, 'example-sb-key');
 
     await user.click(within(dialog).getByRole('button', { name: 'Test Connection' }));
     await waitFor(() =>
       expect(testConfigSpy).toHaveBeenCalledWith({
         kind: 'sprintbox',
-        config: { api_token: 'example-sb-token' },
+        config: { auth_login: 'a123456', auth_key: 'example-sb-key' },
       }),
     );
     const testResult = await within(dialog).findByTestId('provider-test-result');
@@ -128,7 +136,7 @@ describe('AddProviderPage (/providers/new)', () => {
     await waitFor(() =>
       expect(createSpy).toHaveBeenCalledWith({
         kind: 'sprintbox',
-        config: { api_token: 'example-sb-token' },
+        config: { auth_login: 'a123456', auth_key: 'example-sb-key' },
       }),
     );
 

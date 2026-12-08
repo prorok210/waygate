@@ -39,14 +39,14 @@ test.describe('Server Discovery & Cloud VM Status (#223)', () => {
       await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
       await page.context().addCookies(api.toPlaywrightCookies());
 
-      // Seed a non-discovery Sprintbox provider and a discovery-capable example-vm plugin provider.
-      const sprintboxProv = await api.post<{ id: number; name: string }>('/api/v1/providers', {
-        name: uniqueSuffix('sb-nodisc'),
-        kind: 'sprintbox',
-        config: { api_token: 'example-sprintbox-token' },
+      // Seed a DNS provider (can_discover_servers=false) and verify /servers returns 400 discovery_unsupported.
+      const cfDnsProv = await api.post<{ id: number; name: string }>('/api/v1/providers', {
+        name: uniqueSuffix('cf-nodisc'),
+        kind: 'cloudflare',
+        config: { api_token: 'example-cloudflare-token' },
       });
 
-      await expect(api.get(`/api/v1/providers/${sprintboxProv.id}/servers`)).rejects.toMatchObject({
+      await expect(api.get(`/api/v1/providers/${cfDnsProv.id}/servers`)).rejects.toMatchObject({
         status: 400,
         code: 'discovery_unsupported',
       });
@@ -148,14 +148,14 @@ test.describe('Server Discovery & Cloud VM Status (#223)', () => {
 
       await expect(cloudCard.getByText('Node public IP differs from provider VM')).toHaveCount(0);
 
-      // 5. Rebinding to Sprintbox (can_discover_servers=false) hides Cloud card and stops calling /provider-info.
+      // 5. Unbinding VM provider hides Cloud card and stops calling /provider-info.
       let providerInfoCalls = 0;
       const listener = (req: { url: () => string }) => {
         if (req.url().endsWith(`/api/v1/nodes/${createdNode.id}/provider-info`)) {
           providerInfoCalls++;
         }
       };
-      await selectRadixOptionByLabel(page, page.locator('#node-ip-provider'), sprintboxProv.name);
+      await selectRadixOption(page, page.locator('#node-ip-provider'), '');
       await page.getByRole('button', { name: 'Save Bindings' }).click();
       await expect(cloudCard).toHaveCount(0);
 
@@ -164,6 +164,173 @@ test.describe('Server Discovery & Cloud VM Status (#223)', () => {
       await page.locator('#node-ip-provider').waitFor({ state: 'visible' });
       expect(providerInfoCalls).toBe(0);
       page.off('request', listener);
+    } finally {
+      verifyClean();
+      await isolated.stop();
+    }
+  });
+
+  test('Sprintbox official API provider supports Server Discovery, Find by IP, Cloud VM card, Reboot VM, and manual IP rotation', async ({
+    startIsolated,
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const isolated = await startIsolated();
+    const verifyClean = await attachErrorGuards(page);
+
+    try {
+      const api = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
+      await page.context().addCookies(api.toPlaywrightCookies());
+
+      // 1. Verify Sprintbox catalog card capabilities and create provider with AUTH-LOGIN + AUTH-KEY.
+      await page.goto(`${isolated.baseURL}/providers/new`);
+      const sbCard = page.getByTestId('provider-catalog-card-sprintbox');
+      await expect(sbCard).toBeVisible();
+      await expect(sbCard.getByText('Server Discovery')).toBeVisible();
+      await expect(sbCard.getByText('Reboot VM')).toBeVisible();
+      await expect(sbCard.getByText('Manual IP Input')).toBeVisible();
+      await expect(sbCard.getByText('Allocate IP')).toHaveCount(0);
+
+      await sbCard.getByRole('button', { name: 'Create', exact: true }).click();
+      const provDialog = page.getByRole('dialog');
+      await expect(provDialog.getByTestId('sprintbox-credentials-note')).toBeVisible();
+
+      const sbProvName = uniqueSuffix('sprintbox-e2e');
+      await provDialog.locator('#add-prov-name').fill(sbProvName);
+      await provDialog.locator('#provider-field-auth_login').fill('a123456');
+      await provDialog.locator('#provider-field-auth_key').fill('synthetic-sprintbox-key');
+
+      const createProvRespPromise = page.waitForResponse(
+        (res) => res.url().endsWith('/api/v1/providers') && res.request().method() === 'POST',
+      );
+      await provDialog.getByRole('button', { name: 'Create Provider' }).click();
+      const createProvResp = await createProvRespPromise;
+      expect(createProvResp.status()).toBe(201);
+      const createdProv = (await createProvResp.json()) as { id: number; name: string };
+      await expect(provDialog).toBeHidden();
+
+      // Mock upstream Sprintbox server list, provider-info, and reboot responses in the browser layer
+      // (production waygated enforces SSRF validation rejecting loopback base_url).
+      const sprintboxBoxes = [
+        {
+          id: 'box-4869',
+          name: 'debian12-32gb-2gb-1core',
+          status: 'running',
+          server_type: 'box32_2gb_1core',
+          public_ipv4: '198.51.100.117',
+          public_ipv6: '2001:db8::4:30',
+        },
+        {
+          id: 'box-5467',
+          name: 'debian12-32gb-2gb-2core',
+          status: 'stopped',
+          server_type: 'box32_2gb_2cores',
+          public_ipv4: '203.0.113.90',
+        },
+      ];
+      await page.route(`**/api/v1/providers/${createdProv.id}/servers*`, async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ items: sprintboxBoxes }),
+        });
+      });
+
+      // 2. Open AddNodeDrawer, enter IPv4 matching box-4869, select Sprintbox, and Find by IP.
+      await page.goto(`${isolated.baseURL}/nodes`);
+      await page.getByRole('button', { name: 'Add Node' }).first().click();
+      const nodeDialog = page.getByRole('dialog');
+      await expect(nodeDialog).toBeVisible();
+      const directMode = nodeDialog.getByText(/Direct connection/i);
+      if (await directMode.isVisible().catch(() => false)) {
+        await directMode.click();
+      }
+
+      const nodeName = uniqueSuffix('sb-node');
+      await nodeDialog.locator('#add-node-name').fill(nodeName);
+      await nodeDialog.locator('#add-node-agent-addr').fill(isolated.agentAddr);
+      await nodeDialog.locator('#add-node-wg-ip').fill(RFC_NODES.beta.wg_ip);
+      await nodeDialog.locator('#add-node-domain').fill(`${nodeName}.example.com`);
+      await nodeDialog.locator('#add-node-ipv4').fill('198.51.100.117');
+      await nodeDialog.locator('#add-node-ipv6').fill('2001:db8::4:30');
+
+      const ipProviderSelect = nodeDialog.locator('#add-node-ip-provider');
+      await ipProviderSelect.scrollIntoViewIfNeeded();
+      await selectRadixOptionByLabel(page, ipProviderSelect, sbProvName);
+
+      const picker = nodeDialog.getByTestId('add-node-server-discovery');
+      await expect(picker).toBeVisible();
+      await picker.getByRole('button', { name: 'Select server from provider' }).click();
+      await expect(picker.getByText('Matches node IP')).toBeVisible();
+      await picker.getByRole('button', { name: 'Find by IP' }).click();
+      await expect(nodeDialog.locator('#add-ip-meta-server_id')).toHaveValue('box-4869');
+
+      const createNodePromise = page.waitForResponse(
+        (res) => res.url().endsWith('/api/v1/nodes') && res.request().method() === 'POST',
+      );
+      await nodeDialog.getByRole('button', { name: 'Create Node' }).click();
+      const createNodeResp = await createNodePromise;
+      expect(createNodeResp.status()).toBe(201);
+      const createdNode = (await createNodeResp.json()) as { id: number };
+      await expect(nodeDialog).toBeHidden();
+
+      let rebootRequests = 0;
+      await page.route(`**/api/v1/nodes/${createdNode.id}/provider-info`, async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            node_id: createdNode.id,
+            supported: true,
+            provider_id: createdProv.id,
+            provider_name: sbProvName,
+            provider_kind: 'sprintbox',
+            server_id: 'box-4869',
+            server: sprintboxBoxes[0],
+            ipv4_drift: false,
+            ipv6_drift: false,
+            node_public_ipv4: '198.51.100.117',
+            node_public_ipv6: '2001:db8::4:30',
+          }),
+        });
+      });
+      await page.route(`**/api/v1/nodes/${createdNode.id}/reboot`, async (route) => {
+        rebootRequests++;
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            ok: true,
+            node_id: createdNode.id,
+            server_id: 'box-4869',
+            action_id: 'a7890c4b-7a75-480f-b7fd-014272728ac0',
+            status: 'finished',
+            rebooted: true,
+          }),
+        });
+      });
+
+      // 3. Open NodeDetailPage IP & Providers tab -> verify Cloud VM card, Reboot VM action, and manual-only Change IP.
+      await page.goto(`${isolated.baseURL}/nodes/${createdNode.id}?tab=ip`);
+      const cloudCard = page.getByTestId('node-cloud-status-card');
+      await expect(cloudCard).toBeVisible();
+      await expect(cloudCard.getByText('debian12-32gb-2gb-1core')).toBeVisible();
+      await expect(cloudCard.getByText('#box-4869')).toBeVisible();
+      await expect(cloudCard.getByText('box32_2gb_1core')).toBeVisible();
+      await expect(cloudCard.getByText('Running')).toBeVisible();
+
+      await page.getByRole('button', { name: 'Reboot VM' }).click();
+      const rebootDialog = page.getByRole('alertdialog');
+      await expect(rebootDialog).toBeVisible();
+      await rebootDialog.getByRole('button', { name: 'Reboot VM' }).click();
+      await expect(rebootDialog).toBeHidden();
+      expect(rebootRequests).toBe(1);
+
+      await page.getByRole('button', { name: 'Change IP', exact: true }).click();
+      const changeIpDialog = page.getByRole('dialog');
+      await expect(changeIpDialog.locator('#change-ip-new-ipv4')).toBeVisible();
+      await expect(changeIpDialog.getByRole('radio', { name: 'Via Provider (Auto)' })).toHaveCount(0);
     } finally {
       verifyClean();
       await isolated.stop();

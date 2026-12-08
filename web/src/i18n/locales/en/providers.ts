@@ -57,6 +57,8 @@ export const providersEn = {
   fieldInstanceNameAutoHint: 'Leave empty to auto-generate (e.g. {{example}}).',
   cloudflareTokenScopesNote:
     'Required Cloudflare token permissions: Zone → Zone → Read (list zones & test connection) and Zone → DNS → Edit (manage A/AAAA & ACME TXT records).',
+  sprintboxCredentialsNote:
+    'Find your AUTH-LOGIN and AUTH-KEY in your Sprintbox control panel at cp.sprintbox.ru (API section).',
   cloudflareZoneSelectLabel: 'Default Zone',
   cloudflareZoneSelectNone: 'Not selected (configure per node / mirror)',
   cloudflareZoneNeedToken: 'Enter an API token above to load zones managed by your Cloudflare account.',

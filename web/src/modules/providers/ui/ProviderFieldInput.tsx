@@ -27,6 +27,12 @@ export function ProviderFieldInput({
   const [replacingSecret, setReplacingSecret] = useState(false);
   const id = `${idPrefix}-${field.key}`;
   const isCloudflareToken = providerKind?.toLowerCase() === 'cloudflare' && field.key === 'api_token';
+  const isSprintboxKey = providerKind?.toLowerCase() === 'sprintbox' && field.key === 'auth_key';
+  const credentialNote = isCloudflareToken
+    ? { testId: 'cloudflare-token-scopes-note', text: t('providers.cloudflareTokenScopesNote') }
+    : isSprintboxKey
+      ? { testId: 'sprintbox-credentials-note', text: t('providers.sprintboxCredentialsNote') }
+      : null;
 
   if (field.type === 'select' && field.options) {
     return (
@@ -79,12 +85,12 @@ export function ProviderFieldInput({
               {t('providers.replaceSecret')}
             </Button>
           </div>
-          {isCloudflareToken ? (
+          {credentialNote ? (
             <p
-              data-testid="cloudflare-token-scopes-note"
+              data-testid={credentialNote.testId}
               className="type-meta rounded-md border border-line-hairline bg-elevated/50 px-3 py-2 text-fg-secondary"
             >
-              {t('providers.cloudflareTokenScopesNote')}
+              {credentialNote.text}
             </p>
           ) : null}
         </div>
@@ -111,12 +117,12 @@ export function ProviderFieldInput({
             onChange={(e) => onChange(e.target.value)}
           />
         </FormField>
-        {isCloudflareToken ? (
+        {credentialNote ? (
           <p
-            data-testid="cloudflare-token-scopes-note"
+            data-testid={credentialNote.testId}
             className="type-meta rounded-md border border-line-hairline bg-elevated/50 px-3 py-2 text-fg-secondary"
           >
-            {t('providers.cloudflareTokenScopesNote')}
+            {credentialNote.text}
           </p>
         ) : null}
         {keepCurrent ? (

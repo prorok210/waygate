@@ -102,19 +102,27 @@ export const MOCK_PROVIDER_CATALOG: ProviderDescriptorDTO[] = [
     display_name: 'Sprintbox',
     category: 'vm',
     source: 'builtin',
-    description: 'Sprintbox VDS REST API IP allocation and assignment.',
+    description: 'Sprintbox official API VM discovery and reboot (manual IP updates).',
     capabilities: {
-      can_allocate_ip: true,
+      can_allocate_ip: false,
       can_manage_dns: false,
-      can_reboot_server: false,
+      can_reboot_server: true,
       can_rotate_ip: false,
-      can_discover_servers: false,
-      requires_manual_ip: false,
+      can_discover_servers: true,
+      requires_manual_ip: true,
     },
     fields: [
       {
-        key: 'api_token',
-        label: 'API Token',
+        key: 'auth_login',
+        label: 'Account Login (AUTH-LOGIN)',
+        type: 'text',
+        required: true,
+        secret: false,
+        placeholder: 'a123456',
+      },
+      {
+        key: 'auth_key',
+        label: 'API Key (AUTH-KEY)',
         type: 'password',
         required: true,
         secret: true,
@@ -126,17 +134,17 @@ export const MOCK_PROVIDER_CATALOG: ProviderDescriptorDTO[] = [
         required: false,
         secret: false,
         advanced: true,
-        placeholder: 'https://cp.sprintbox.ru/api/v1',
+        placeholder: 'https://api.from.sh/sprintbox',
       },
     ],
     node_fields: [
       {
         key: 'server_id',
-        label: 'Server ID',
+        label: 'Box Name',
         type: 'text',
         required: true,
         secret: false,
-        placeholder: 'vds-12345',
+        placeholder: 'box-4869',
       },
     ],
   },
@@ -251,6 +259,24 @@ export const MOCK_PROVIDERS: ProviderDTO[] = [
   },
 ];
 
+export const MOCK_SPRINTBOX_SERVERS: CloudServerDTO[] = [
+  {
+    id: 'box-4869',
+    name: 'debian12-32gb-2gb-1core',
+    status: 'running',
+    server_type: 'box32_2gb_1core',
+    public_ipv4: '198.51.100.117',
+    public_ipv6: '2001:db8::4:30',
+  },
+  {
+    id: 'box-5467',
+    name: 'debian12-32gb-2gb-2core',
+    status: 'stopped',
+    server_type: 'box32_2gb_2cores',
+    public_ipv4: '203.0.113.90',
+  },
+];
+
 export const MOCK_CLOUD_SERVERS: Record<number, CloudServerDTO[]> = {
   1: [
     {
@@ -290,4 +316,9 @@ export const MOCK_CLOUD_SERVERS: Record<number, CloudServerDTO[]> = {
       primary_ipv6_id: '9006',
     },
   ],
+};
+
+export const MOCK_CLOUD_SERVERS_BY_KIND: Readonly<Record<string, CloudServerDTO[]>> = {
+  hetzner: MOCK_CLOUD_SERVERS[1]!,
+  sprintbox: MOCK_SPRINTBOX_SERVERS,
 };

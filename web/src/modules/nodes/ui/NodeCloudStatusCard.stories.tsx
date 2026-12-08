@@ -1,10 +1,11 @@
 import { fn } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
-import { MOCK_CLOUD_SERVERS } from '@/app/mocks/fixturesProviders';
+import { MOCK_CLOUD_SERVERS, MOCK_SPRINTBOX_SERVERS } from '@/app/mocks/fixturesProviders';
 import { NodeCloudStatusCard } from './NodeCloudStatusCard';
 
 const SRV_RUNNING = MOCK_CLOUD_SERVERS[1]![0]!;
 const SRV_OFF = MOCK_CLOUD_SERVERS[1]![2]!;
+const SB_STOPPED = MOCK_SPRINTBOX_SERVERS[1]!;
 
 const meta = preview.meta({
   title: 'Nodes/NodeCloudStatusCard',
@@ -89,6 +90,26 @@ export const MobileNarrow = meta.story({
       ipv6_drift: false,
       node_public_ipv4: '198.51.100.12',
       node_public_ipv6: SRV_OFF.public_ipv6,
+    },
+  },
+});
+
+export const SprintboxStoppedBox = meta.story({
+  args: {
+    providerName: 'sprintbox-1',
+    serverId: SB_STOPPED.id,
+    data: {
+      node_id: 4,
+      supported: true,
+      provider_id: 3,
+      provider_name: 'sprintbox-1',
+      provider_kind: 'sprintbox',
+      server_id: SB_STOPPED.id,
+      server: SB_STOPPED,
+      ipv4_drift: false,
+      ipv6_drift: false,
+      node_public_ipv4: SB_STOPPED.public_ipv4,
+      node_public_ipv6: '',
     },
   },
 });

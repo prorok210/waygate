@@ -26,7 +26,7 @@ import {
   STORY_NOW,
 } from './fixtures';
 import { MOCK_QR_SVG } from './fixturesNodeDetail';
-import { MOCK_CLOUD_SERVERS } from './fixturesProviders';
+import { MOCK_CLOUD_SERVERS, MOCK_CLOUD_SERVERS_BY_KIND } from './fixturesProviders';
 import {
   createMockGateway,
   deleteMockGateway,
@@ -251,7 +251,9 @@ const coreHandlers = [
         { status: 400 },
       );
     }
-    return HttpResponse.json({ items: MOCK_CLOUD_SERVERS[id] ?? [] });
+    return HttpResponse.json({
+      items: MOCK_CLOUD_SERVERS[id] ?? MOCK_CLOUD_SERVERS_BY_KIND[prov.kind] ?? [],
+    });
   }),
   http.delete('/api/v1/providers/:id', ({ params }) =>
     deleteMockProvider(parseId(params.id)) ? HttpResponse.json({ ok: true }) : notFound('provider'),

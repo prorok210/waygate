@@ -47,12 +47,16 @@ export const SprintboxCard = meta.story({
     const canvas = within(canvasElement);
     await expect(canvas.getByTestId('provider-logo-sprintbox')).toBeVisible();
     await expect(canvas.getByRole('button', { name: 'Create' })).toBeVisible();
+    await expect(canvas.getByText('Server Discovery')).toBeVisible();
+    await expect(canvas.getByText('Reboot VM')).toBeVisible();
+    await expect(canvas.getByText('Manual IP Input')).toBeVisible();
+    await expect(canvas.queryByText('Allocate IP')).not.toBeInTheDocument();
     await expect(canvas.queryByText('VM / IP')).not.toBeInTheDocument();
     await expect(canvas.queryByText('Built-in')).not.toBeInTheDocument();
     await expect(canvas.queryByText(/Configured/i)).not.toBeInTheDocument();
 
-    await userEvent.click(canvas.getByTestId('capability-badge-allocate_ip'));
-    await expect(await screen.findByTestId('capability-help-allocate_ip')).toBeVisible();
+    await userEvent.click(canvas.getByTestId('capability-badge-discover_servers'));
+    await expect(await screen.findByTestId('capability-help-discover_servers')).toBeVisible();
   },
 });
 

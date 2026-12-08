@@ -169,15 +169,17 @@ export const nodeHandlers = [
   http.post('/api/v1/nodes/:id/restart', ({ params }) =>
     HttpResponse.json({ ok: true, node_id: parseId(params.id), xray_version: '25.1.1' }),
   ),
-  http.post('/api/v1/nodes/:id/reboot', ({ params }) =>
-    HttpResponse.json({
+  http.post('/api/v1/nodes/:id/reboot', ({ params }) => {
+    const node = getMockNode(parseId(params.id));
+    if (!node) return notFound('node');
+    return HttpResponse.json({
       ok: true,
-      node_id: parseId(params.id),
+      node_id: node.id,
       rebooted: true,
-      server_id: '100201',
-      status: 'running',
-    }),
-  ),
+      server_id: node.ip_provider_meta?.server_id || '100201',
+      status: 'finished',
+    });
+  }),
   http.post('/api/v1/nodes/:id/rotate-ip', async ({ params, request }) => {
     const nodeId = parseId(params.id);
     const existing = getMockNode(nodeId);

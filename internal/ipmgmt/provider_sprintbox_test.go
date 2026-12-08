@@ -5,235 +5,459 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"sync"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestSprintboxProvider_FullLifecycleAndCustomEndpoints(t *testing.T) {
+func TestSprintboxProvider_DiscoverAndGetServer(t *testing.T) {
 	t.Parallel()
 
-	const testToken = "test-token-sprintbox"
+	const (
+		testLogin   = "a123456"
+		testKey     = "sb-secret-auth-key-01"
+		testVNCPass = "sb-vnc-secret-pass"
+	)
 
 	var (
-		mu       sync.Mutex
-		requests []string
+		listCalls atomic.Int32
+		showCalls atomic.Int32
 	)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if got := r.Header.Get("Authorization"); got != "Bearer "+testToken {
-			w.WriteHeader(http.StatusUnauthorized)
-			_, _ = w.Write([]byte(`{"error":{"code":"unauthorized","message":"token ` + testToken + ` rejected"}}`))
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Empty(t, r.Header.Get("Authorization"))
+		if r.Header.Get("AUTH-LOGIN") != testLogin || r.Header.Get("AUTH-KEY") != testKey {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"data":null,"error":{"code":40003,"description":"Access denies"}}`))
 			return
 		}
-		mu.Lock()
-		requests = append(requests, r.Method+" "+r.URL.Path)
-		mu.Unlock()
-
-		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/vds/vds-42/ips":
-			_, _ = w.Write([]byte(`{"ips":[{"id":"ip-1","ip":"192.0.2.10","family":"ipv4","attached":true,"primary":true,"server_id":"vds-42"}]}`))
-		case r.Method == http.MethodPost && r.URL.Path == "/vds/vds-42/ips":
-			var body map[string]any
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			assert.Equal(t, "ipv4", body["family"])
-			assert.Equal(t, "vds-42", body["server_id"])
-			w.WriteHeader(http.StatusCreated)
-			_, _ = w.Write([]byte(`{"ip":{"id":77,"ip":"198.51.100.77","family":"ipv4","attached":false}}`))
-		case r.Method == http.MethodPost && r.URL.Path == "/vds/vds-42/ips/77/attach":
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(`{"status":"ok"}`))
-		case r.Method == http.MethodPost && r.URL.Path == "/vds/vds-42/ips/77/detach":
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(`{"status":"ok"}`))
-		case r.Method == http.MethodDelete && r.URL.Path == "/vds/vds-42/ips/77":
-			w.WriteHeader(http.StatusNoContent)
-		case r.Method == http.MethodPost && r.URL.Path == "/vds/vds-42/ips/88/detach":
-			w.WriteHeader(http.StatusConflict)
-			_, _ = w.Write([]byte(`{"code":"already_detached","message":"already detached"}`))
-		case r.Method == http.MethodDelete && r.URL.Path == "/vds/vds-42/ips/88":
-			w.WriteHeader(http.StatusNoContent)
-		case r.Method == http.MethodGet && r.URL.Path == "/custom/servers/vds-42/addresses":
-			_, _ = w.Write([]byte(`{"data":[{"id":"ip-9","address":"2001:db8::9","type":"ipv6","assigned":true,"vds_id":"vds-42"}]}`))
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/boxes/list":
+			listCalls.Add(1)
+			_, _ = w.Write([]byte(`{
+				"data": {
+					"box-5467": {
+						"name": "box-5467",
+						"description": "",
+						"distributive": "debian12",
+						"arch": "x64",
+						"cpu_count": 2,
+						"memory": 4096,
+						"hdd_quota": 32768,
+						"hdd_used": 1504,
+						"state_id": 0,
+						"state_description": "stopped",
+						"ipv4": ["10.250.0.5", "203.0.113.90"],
+						"ipv6": [],
+						"vnc_ip": "192.0.2.10",
+						"vnc_port": "5919",
+						"vnc_password": "` + testVNCPass + `",
+						"use_vlan": true,
+						"services": [],
+						"backups": []
+					},
+					"box-4869": {
+						"name": "box-4869",
+						"description": "edge-spb-01",
+						"distributive": "debian12",
+						"arch": "x64",
+						"cpu_count": 1,
+						"memory": 2048,
+						"hdd_quota": 32768,
+						"hdd_used": 1517,
+						"state_id": 1,
+						"state_description": "running",
+						"ipv4": ["198.51.100.117", "198.51.100.118"],
+						"ipv6": ["fd00:db8::1", "2001:db8::4:30"],
+						"vnc_ip": "192.0.2.10",
+						"vnc_port": "5926",
+						"vnc_password": "` + testVNCPass + `",
+						"use_vlan": true,
+						"services": [{"name": "box32_2gb_1core", "count": 1}],
+						"backups": []
+					}
+				},
+				"error": null
+			}`))
+		case "/box/show":
+			showCalls.Add(1)
+			assert.Contains(t, r.Header.Get("Content-Type"), "application/x-www-form-urlencoded")
+			assert.NoError(t, r.ParseForm())
+			boxName := r.FormValue("box_name")
+			switch boxName {
+			case "box-4869":
+				_, _ = w.Write([]byte(`{
+					"data": {
+						"name": "box-4869",
+						"description": "edge-spb-01",
+						"cpu_count": 1,
+						"memory": 2048,
+						"state_id": 1,
+						"state_description": "running",
+						"ipv4": ["10.250.0.10", "198.51.100.117"],
+						"ipv6": ["2001:db8::4:30"],
+						"vnc_password": "` + testVNCPass + `",
+						"services": [{"name": "box32_2gb_1core", "count": 1}]
+					},
+					"error": null
+				}`))
+			case "box-missing":
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"data":null,"error":{"code":41006,"description":"Box not found"}}`))
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
 		default:
 			w.WriteHeader(http.StatusNotFound)
-			_, _ = w.Write([]byte(`{"code":"not_found","message":"unknown path ` + testToken + `"}`))
 		}
 	}))
 	defer srv.Close()
 
 	prov, err := NewProvider(ProviderKindSprintbox, map[string]string{
-		"api_token": testToken,
-		"vds_id":    "vds-42",
+		"auth_login": testLogin,
+		"auth_key":   testKey,
 	}, WithBaseURL(srv.URL))
 	require.NoError(t, err)
+
 	assert.Equal(t, ProviderKindSprintbox, prov.Kind())
-	assert.True(t, prov.Capabilities().CanAllocateIP)
-	assert.False(t, prov.Capabilities().CanManageDNS)
-	assert.False(t, prov.Capabilities().CanRotateIP)
-	assert.False(t, prov.Capabilities().CanRebootServer)
-	assert.Empty(t, prov.Capabilities().RotationFlow)
+	caps := prov.Capabilities()
+	assert.True(t, caps.CanDiscoverServers)
+	assert.True(t, caps.CanRebootServer)
+	assert.True(t, caps.RequiresManualIP)
+	assert.False(t, caps.CanAllocateIP)
+	assert.False(t, caps.CanRotateIP)
+	assert.False(t, caps.CanManageDNS)
+	assert.Empty(t, caps.RotationFlow)
 
-	sb, ok := prov.(*SprintboxProvider)
+	_, isIPProvider := prov.(IPProvider)
+	assert.False(t, isIPProvider, "sprintbox must not implement IPProvider")
+	_, isPrimaryRotator := prov.(PrimaryIPRotator)
+	assert.False(t, isPrimaryRotator, "sprintbox must not implement PrimaryIPRotator")
+
+	sbProv, ok := prov.(*SprintboxProvider)
 	require.True(t, ok)
-	assert.NotContains(t, sb.String(), testToken)
+	assert.NotContains(t, sbProv.String(), testKey)
+	assert.NotContains(t, sbProv.String(), testLogin)
 
-	listed, err := sb.ListIPs(context.Background(), "")
-	require.NoError(t, err)
-	require.Len(t, listed, 1)
-	assert.Equal(t, "192.0.2.10", listed[0].IP)
-	assert.True(t, listed[0].Attached)
-
-	alloc, err := sb.AllocateIP(context.Background(), AllocateRequest{Family: FamilyIPv4, Name: "relay-new"})
-	require.NoError(t, err)
-	assert.Equal(t, "77", alloc.ID)
-	assert.Equal(t, "198.51.100.77", alloc.IP)
-	assert.False(t, alloc.Assigned)
-
-	require.NoError(t, sb.AssignIP(context.Background(), AssignRequest{IPID: alloc.ID}))
-	require.NoError(t, sb.DetachIP(context.Background(), "", alloc.ID))
-	require.NoError(t, sb.ReleaseIP(context.Background(), alloc.ID))
-	require.NoError(t, sb.ReleaseIP(context.Background(), "88"))
-
-	// Custom endpoint template override test.
-	customProv, err := NewProvider(ProviderKindSprintbox, map[string]string{
-		"api_token": testToken,
-		"server_id": "vds-42",
-	}, WithBaseURL(srv.URL), WithSprintboxEndpoints(SprintboxEndpoints{
-		ListIPs: "/custom/servers/{server_id}/addresses",
-	}))
-	require.NoError(t, err)
-	customSB, ok := customProv.(*SprintboxProvider)
+	disc, ok := prov.(ServerDiscoverer)
 	require.True(t, ok)
-	customIPs, err := customSB.ListIPs(context.Background(), "")
-	require.NoError(t, err)
-	require.Len(t, customIPs, 1)
-	assert.Equal(t, "2001:db8::9", customIPs[0].IP)
-	assert.Equal(t, FamilyIPv6, customIPs[0].Family)
 
-	// Multi-VDS account without default server_id/vds_id is valid on setup and resolves server_id per operation.
-	multiProv, err := NewProvider(ProviderKindSprintbox, map[string]string{
-		"api_token": testToken,
-	}, WithBaseURL(srv.URL))
+	servers, err := disc.ListServers(context.Background())
 	require.NoError(t, err)
-	multiSB, ok := multiProv.(*SprintboxProvider)
-	require.True(t, ok)
-	multiIPs, err := multiSB.ListIPs(context.Background(), "vds-42")
+	assert.Equal(t, int32(1), listCalls.Load())
+	require.Len(t, servers, 2)
+
+	// Deterministically sorted by box ID.
+	assert.Equal(t, CloudServer{
+		ID:         "box-4869",
+		Name:       "edge-spb-01",
+		Status:     "running",
+		ServerType: "box32_2gb_1core",
+		PublicIPv4: "198.51.100.117",
+		PublicIPv6: "2001:db8::4:30",
+	}, servers[0])
+	assert.Equal(t, CloudServer{
+		ID:         "box-5467",
+		Name:       "box-5467",
+		Status:     "stopped",
+		ServerType: "2 vCPU / 4096 MB",
+		PublicIPv4: "203.0.113.90",
+	}, servers[1])
+
+	serialized, err := json.Marshal(servers)
 	require.NoError(t, err)
-	require.Len(t, multiIPs, 1)
-	assert.Equal(t, "192.0.2.10", multiIPs[0].IP)
+	assert.NotContains(t, string(serialized), testVNCPass)
+	assert.NotContains(t, string(serialized), testKey)
 
-	// Missing server_id in both provider config and request fails closed.
-	_, err = multiSB.ListIPs(context.Background(), "")
-	require.ErrorIs(t, err, ErrInvalidConfig)
-	_, err = multiSB.AllocateIP(context.Background(), AllocateRequest{Family: FamilyIPv4})
-	require.ErrorIs(t, err, ErrInvalidConfig)
-	require.ErrorIs(t, multiSB.AssignIP(context.Background(), AssignRequest{IPID: "77"}), ErrInvalidConfig)
-	require.ErrorIs(t, multiSB.DetachIP(context.Background(), "", "77"), ErrInvalidConfig)
-	require.ErrorIs(t, multiSB.ReleaseIP(context.Background(), "77"), ErrInvalidConfig)
+	one, err := disc.GetServer(context.Background(), "box-4869")
+	require.NoError(t, err)
+	assert.Equal(t, int32(1), showCalls.Load())
+	assert.Equal(t, "box-4869", one.ID)
+	assert.Equal(t, "edge-spb-01", one.Name)
+	assert.Equal(t, "running", one.Status)
+	assert.Equal(t, "198.51.100.117", one.PublicIPv4)
+	assert.Equal(t, "2001:db8::4:30", one.PublicIPv6)
 
-	// Token leak protection on 404/error body echoing token.
-	err = sb.ReleaseIP(context.Background(), "missing-ip")
+	_, err = disc.GetServer(context.Background(), "box-missing")
 	require.ErrorIs(t, err, ErrNotFound)
-	assert.NotContains(t, err.Error(), testToken)
 
-	mu.Lock()
-	defer mu.Unlock()
-	assert.GreaterOrEqual(t, len(requests), 7)
+	_, err = disc.GetServer(context.Background(), "../escape")
+	require.ErrorIs(t, err, ErrInvalidConfig)
 }
 
-func TestSprintboxProvider_ConfigValidation(t *testing.T) {
+func TestSprintboxProvider_ListServersEmptyFormats(t *testing.T) {
 	t.Parallel()
 
-	badConfigs := []map[string]string{
-		{},
-		{"api_token": "test-token-sprintbox", "server_id": "vds-1", "vds_id": "vds-2"},
-		{"api_token": "test-token-sprintbox", "server_id": "../escape"},
-		{"api_token": "test-token-sprintbox", "server_id": "vds-1", "auth_scheme": "Basic"},
-		{"api_token": "test-token-sprintbox", "server_id": "vds-1", "base_url": "http://cp.sprintbox.ru/api/v1"},
-		{"api_token": "test-token-sprintbox", "server_id": "vds-1", "base_url": "https://127.0.0.1/api/v1"},
-		{"api_token": "test-token-sprintbox", "server_id": "vds-1", "base_url": "https://169.254.169.254/latest"},
-		{"api_token": "test-token-sprintbox", "server_id": "vds-1", "base_url": "https://admin.internal/api/v1"},
-		{"api_token": "test-token-sprintbox", "server_id": "vds-1", "endpoint_list_ips": "/vds/../admin"},
-		{"api_token": "test-token-sprintbox", "server_id": "vds-1", "endpoint_list_ips": "/vds/./ips"},
-		{"api_token": "test-token-sprintbox", "server_id": "vds-1", "endpoint_list_ips": "/vds/%2e%2e/admin"},
-		{"api_token": "test-token-sprintbox", "server_id": "vds-1", "endpoint_list_ips": "/vds/%2f/admin"},
-		{"api_token": "test-token-sprintbox", "server_id": "vds-1", "endpoint_list_ips": "/vds/%5c/admin"},
-		{"api_token": "test-token-sprintbox", "server_id": "vds-1", "endpoint_list_ips": "/vds/%00/ips"},
-		{"api_token": "test-token-sprintbox", "server_id": "vds-1", "endpoint_list_ips": "/vds\\admin"},
-		{"api_token": "test-token-sprintbox", "server_id": "vds-1", "endpoint_list_ips": "//vds/ips"},
-		{"api_token": "test-token-sprintbox", "server_id": "vds-1", "endpoint_list_ips": "/vds//ips"},
-		{"api_token": "test-token-sprintbox", "server_id": "vds-1", "endpoint_list_ips": "/vds/{unknown}/ips"},
-		{"api_token": "test-token-sprintbox", "server_id": "vds-1", "endpoint_list_ips": "/vds/{server_id/ips"},
-		{"api_token": "test-token-sprintbox", "server_id": "vds-1", "endpoint_list_ips": "/vds/server_id}/ips"},
-		{"api_token": "test-token-sprintbox", "server_id": "vds-1", "endpoint_list_ips": "relative/path"},
-		{"api_token": "test-token-sprintbox", "server_id": "vds-1", "unknown_field": "x"},
-	}
-	for _, cfg := range badConfigs {
-		_, err := NewProvider(ProviderKindSprintbox, cfg)
-		require.Error(t, err, "expected invalid sprintbox config %v to be rejected", cfg)
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{"empty_object", `{"data":{},"error":null}`},
+		{"empty_array", `{"data":[],"error":null}`},
+		{"null_data", `{"data":null,"error":null}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer srv.Close()
+
+			prov, err := NewProvider(ProviderKindSprintbox, map[string]string{
+				"auth_login": "a123456",
+				"auth_key":   "sb-key-empty",
+			}, WithBaseURL(srv.URL))
+			require.NoError(t, err)
+
+			disc, ok := prov.(ServerDiscoverer)
+			require.True(t, ok)
+			servers, err := disc.ListServers(context.Background())
+			require.NoError(t, err)
+			assert.Empty(t, servers)
+
+			tester, ok := prov.(ConnectionTester)
+			require.True(t, ok)
+			res, err := tester.TestConnection(context.Background())
+			require.NoError(t, err)
+			assert.True(t, res.OK)
+			assert.Equal(t, "0 servers", res.AccountHint)
+		})
 	}
 }
 
-func TestSprintboxProvider_TestConnection(t *testing.T) {
+func TestSprintboxProvider_RebootServerAndPolling(t *testing.T) {
 	t.Parallel()
 
-	const testToken = "test-sb-conn-secret"
-	var failUnauthorized bool
+	const (
+		testLogin   = "a123456"
+		testKey     = "sb-reboot-secret-key"
+		testVNCPass = "sb-vnc-pass-leak-check"
+		taskID      = "a7890c4b-7a75-480f-b7fd-014272728ac0"
+	)
+
+	var statusPolls atomic.Int32
+	var mode atomic.Value
+	mode.Store("ok")
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "Bearer "+testToken, r.Header.Get("Authorization"))
-		if failUnauthorized {
-			w.WriteHeader(http.StatusUnauthorized)
-			_, _ = w.Write([]byte(`{"error":{"code":"unauthorized","message":"rejected ` + testToken + `"}}`))
-			return
-		}
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, testLogin, r.Header.Get("AUTH-LOGIN"))
+		assert.Equal(t, testKey, r.Header.Get("AUTH-KEY"))
+		assert.NoError(t, r.ParseForm())
+		w.Header().Set("Content-Type", "application/json")
+
 		switch r.URL.Path {
-		case "/custom/vds-42/ips":
-			_, _ = w.Write([]byte(`{"ips":[{"id":"ip-1","ip":"192.0.2.10"}]}`))
-		case "/vds":
-			_, _ = w.Write([]byte(`{"vds":[{"id":"vds-42"},{"id":"vds-43"}]}`))
+		case "/box/restart":
+			boxName := r.FormValue("box_name")
+			if boxName == "box-missing" {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"data":null,"error":{"code":41006,"description":"Box not found"}}`))
+				return
+			}
+			assert.Equal(t, "box-4869", boxName)
+			_, _ = w.Write([]byte(`{"data":{"id":"` + taskID + `"},"error":null}`))
+		case "/status/show":
+			assert.Equal(t, taskID, r.FormValue("id"))
+			n := statusPolls.Add(1)
+			curMode, _ := mode.Load().(string)
+			switch curMode {
+			case "ok":
+				if n < 2 {
+					_, _ = w.Write([]byte(`{"data":{"id":"` + taskID + `","status":"started"},"error":null}`))
+					return
+				}
+				_, _ = w.Write([]byte(`{"data":{"id":"` + taskID + `","status":"finished"},"error":null}`))
+			case "task_error":
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{
+					"data":{"id":"` + taskID + `","status":"error","vnc_password":"` + testVNCPass + `"},
+					"error":{"code":35001,"description":"Critical error with ` + testKey + ` and ` + testVNCPass + `"}
+				}`))
+			case "task_not_found":
+				_, _ = w.Write([]byte(`{
+					"data":{"id":"` + taskID + `","status":"error"},
+					"error":{"code":35003,"message":"Task '` + taskID + `' does not exist"}
+				}`))
+			case "forever_started":
+				_, _ = w.Write([]byte(`{"data":{"id":"` + taskID + `","status":"started"},"error":null}`))
+			}
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
 	defer srv.Close()
 
-	// 1. With server_id -> queries ListIPs endpoint.
-	srvProv, err := NewProvider(ProviderKindSprintbox, map[string]string{
-		"api_token":         testToken,
-		"server_id":         "vds-42",
-		"endpoint_list_ips": "/custom/{server_id}/ips",
-	}, WithBaseURL(srv.URL))
+	prov, err := NewProvider(ProviderKindSprintbox, map[string]string{
+		"auth_login": testLogin,
+		"auth_key":   testKey,
+	}, WithBaseURL(srv.URL), WithPollInterval(time.Millisecond), WithActionTimeout(80*time.Millisecond))
 	require.NoError(t, err)
-	srvTester, ok := srvProv.(ConnectionTester)
+
+	rebooter, ok := prov.(ServerRebooter)
 	require.True(t, ok)
 
-	resSrv, err := srvTester.TestConnection(context.Background())
+	// 1. Success after polling started -> finished.
+	res, err := rebooter.RebootServer(context.Background(), RebootServerRequest{ServerID: "box-4869"})
 	require.NoError(t, err)
-	assert.True(t, resSrv.OK)
-	assert.Equal(t, "server vds-42 (1 IPs)", resSrv.AccountHint)
+	assert.True(t, res.Rebooted)
+	assert.Equal(t, "box-4869", res.ServerID)
+	assert.Equal(t, taskID, res.ActionID)
+	assert.Equal(t, "finished", res.Status)
+	assert.Equal(t, int32(2), statusPolls.Load())
 
-	// 2. Without server_id -> queries GET /vds at account level.
-	acctProv, err := NewProvider(ProviderKindSprintbox, map[string]string{
-		"api_token": testToken,
+	// 2. Missing server_id rejected fail-closed.
+	_, err = rebooter.RebootServer(context.Background(), RebootServerRequest{})
+	require.ErrorIs(t, err, ErrInvalidConfig)
+
+	// 3. Unknown box returns ErrNotFound.
+	_, err = rebooter.RebootServer(context.Background(), RebootServerRequest{ServerID: "box-missing"})
+	require.ErrorIs(t, err, ErrNotFound)
+
+	// 4. Async task error scrubs both auth_key and vnc_password.
+	mode.Store("task_error")
+	_, err = rebooter.RebootServer(context.Background(), RebootServerRequest{ServerID: "box-4869"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "35001")
+	assert.NotContains(t, err.Error(), testKey)
+	assert.NotContains(t, err.Error(), testVNCPass)
+
+	// 5. Async task 35003 (HTTP 200 with error.message) maps to ErrNotFound.
+	mode.Store("task_not_found")
+	_, err = rebooter.RebootServer(context.Background(), RebootServerRequest{ServerID: "box-4869"})
+	require.ErrorIs(t, err, ErrNotFound)
+
+	// 6. Timeout bounds polling when task stays started.
+	mode.Store("forever_started")
+	_, err = rebooter.RebootServer(context.Background(), RebootServerRequest{ServerID: "box-4869"})
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+
+	// 7. Caller context cancellation stops polling promptly.
+	cancelCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err = rebooter.RebootServer(cancelCtx, RebootServerRequest{ServerID: "box-4869"})
+	require.ErrorIs(t, err, context.Canceled)
+}
+
+func TestSprintboxProvider_TestConnectionAndSecretScrubbing(t *testing.T) {
+	t.Parallel()
+
+	const (
+		goodLogin = "a123456"
+		goodKey   = "sb-valid-secret-key"
+		badKey    = "sb-bad-secret-key"
+		leakedVNC = "vnc-super-secret-99"
+	)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/boxes/list", r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		if r.Header.Get("AUTH-LOGIN") != goodLogin || r.Header.Get("AUTH-KEY") != goodKey {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{
+				"data": {"vnc_password": "` + leakedVNC + `"},
+				"error": {"code": 40003, "description": "Access denies for key ` + badKey + ` vnc ` + leakedVNC + `"}
+			}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{
+			"data": {
+				"box-4869": {
+					"name": "box-4869",
+					"description": "edge-1",
+					"state_description": "running",
+					"ipv4": ["198.51.100.10"],
+					"ipv6": [],
+					"vnc_password": "` + leakedVNC + `"
+				}
+			},
+			"error": null
+		}`))
+	}))
+	defer srv.Close()
+
+	goodProv, err := NewProvider(ProviderKindSprintbox, map[string]string{
+		"auth_login": goodLogin,
+		"auth_key":   goodKey,
 	}, WithBaseURL(srv.URL))
 	require.NoError(t, err)
-	acctTester, ok := acctProv.(ConnectionTester)
+
+	goodTester, ok := goodProv.(ConnectionTester)
 	require.True(t, ok)
-
-	resAcct, err := acctTester.TestConnection(context.Background())
+	res, err := goodTester.TestConnection(context.Background())
 	require.NoError(t, err)
-	assert.True(t, resAcct.OK)
-	assert.Equal(t, "2 servers", resAcct.AccountHint)
+	assert.True(t, res.OK)
+	assert.Equal(t, "Sprintbox API reachable", res.Detail)
+	assert.Equal(t, "1 server", res.AccountHint)
+	assert.NotContains(t, res.Detail, leakedVNC)
+	assert.NotContains(t, res.AccountHint, leakedVNC)
 
-	// 3. Unauthorized scrubs secret token.
-	failUnauthorized = true
-	failRes, err := acctTester.TestConnection(context.Background())
+	badProv, err := NewProvider(ProviderKindSprintbox, map[string]string{
+		"auth_login": goodLogin,
+		"auth_key":   badKey,
+	}, WithBaseURL(srv.URL))
+	require.NoError(t, err)
+
+	badTester, ok := badProv.(ConnectionTester)
+	require.True(t, ok)
+	failRes, err := badTester.TestConnection(context.Background())
 	require.Error(t, err)
 	assert.False(t, failRes.OK)
-	assert.NotContains(t, err.Error(), testToken)
-	assert.NotContains(t, failRes.Detail, testToken)
-	assert.Contains(t, failRes.Detail, "[REDACTED]")
+	assert.Contains(t, failRes.Detail, "40003")
+	assert.NotContains(t, failRes.Detail, badKey)
+	assert.NotContains(t, failRes.Detail, leakedVNC)
+	assert.NotContains(t, err.Error(), badKey)
+	assert.NotContains(t, err.Error(), leakedVNC)
+}
+
+func TestSprintboxProvider_ConfigValidation(t *testing.T) {
+	t.Parallel()
+
+	invalidConfigs := []struct {
+		name       string
+		cfg        map[string]string
+		wantSubstr string
+	}{
+		{"empty", map[string]string{}, "auth_login is required"},
+		{"missing_key", map[string]string{"auth_login": "a123456"}, "auth_key is required"},
+		{"missing_login", map[string]string{"auth_key": "sb-key"}, "auth_login is required"},
+		{"login_whitespace", map[string]string{"auth_login": "a123 456", "auth_key": "sb-key"}, "auth_login"},
+		{"login_crlf", map[string]string{"auth_login": "a123\r\nX-Inject: 1", "auth_key": "sb-key"}, "auth_login"},
+		{"key_crlf", map[string]string{"auth_login": "a123456", "auth_key": "sb-key\nfoo"}, "auth_key"},
+		{"legacy_api_token", map[string]string{"api_token": "legacy-secret-tok"}, "auth_login and auth_key"},
+		{"bad_server_id", map[string]string{"auth_login": "a123456", "auth_key": "sb-key", "server_id": "../escape"}, "server_id"},
+		{"http_base_url", map[string]string{"auth_login": "a123456", "auth_key": "sb-key", "base_url": "http://api.from.sh/sprintbox"}, "https"},
+		{"loopback_base_url", map[string]string{"auth_login": "a123456", "auth_key": "sb-key", "base_url": "https://127.0.0.1/sprintbox"}, "forbidden"},
+		{"metadata_base_url", map[string]string{"auth_login": "a123456", "auth_key": "sb-key", "base_url": "https://169.254.169.254/latest"}, "forbidden"},
+		{"internal_base_url", map[string]string{"auth_login": "a123456", "auth_key": "sb-key", "base_url": "https://admin.internal/sprintbox"}, "forbidden"},
+		{"unknown_key", map[string]string{"auth_login": "a123456", "auth_key": "sb-key", "unknown_field": "x"}, "unknown config key"},
+	}
+
+	for _, tc := range invalidConfigs {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := NewProvider(ProviderKindSprintbox, tc.cfg)
+			require.ErrorIs(t, err, ErrInvalidConfig)
+			assert.Contains(t, strings.ToLower(err.Error()), strings.ToLower(tc.wantSubstr))
+			if tok := tc.cfg["api_token"]; tok != "" {
+				assert.NotContains(t, err.Error(), tok)
+			}
+		})
+	}
+
+	// Valid email-like login and custom HTTPS base_url pass validation.
+	prov, err := NewProvider(ProviderKindSprintbox, map[string]string{
+		"auth_login": "ops+sb@example.com",
+		"auth_key":   "test-sb-key-00000",
+		"base_url":   "https://proxy.example.com/sprintbox",
+		"server_id":  "box-4869",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, ProviderKindSprintbox, prov.Kind())
 }

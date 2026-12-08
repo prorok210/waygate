@@ -1365,7 +1365,7 @@ export type paths = {
         head?: never;
         /**
          * Update a cloud/DNS provider
-         * @description Updates provider `name` and/or `config` (`kind` and `category` remain immutable). When `config` is provided, partial-merge semantics apply — omitted keys preserve existing stored values (including secrets, non-secret fields, and legacy keys), empty or whitespace-only non-secret strings explicitly clear those keys, omitted or whitespace-only secret fields preserve existing stored secrets, and non-empty secrets replace them.
+         * @description Updates provider `name` and/or `config` (`kind` and `category` remain immutable). When `config` is provided, partial-merge semantics apply — omitted keys preserve existing stored values (including secrets, non-secret fields, and legacy keys), empty or whitespace-only non-secret strings explicitly clear those keys, omitted or whitespace-only secret fields preserve existing stored secrets, and non-empty secrets replace them. For legacy `sprintbox` records migrated to official API credentials (`auth_login` + `auth_key`), deprecated legacy keys stored on the row (such as `api_token`) are cleaned up automatically during merge.
          */
         patch: operations["updateProvider"];
         trace?: never;
@@ -4035,7 +4035,7 @@ export type components = {
         };
         /** @enum {string} */
         ProviderFieldType: "text" | "password" | "select";
-        /** @description Built-in (`hetzner`, `cloudflare`, `sprintbox`) or external plugin provider kind identifier (`manual` is no longer accepted for new providers; legacy rows remain readable/deletable). */
+        /** @description Built-in (`hetzner`, `cloudflare`, `sprintbox` official `api.from.sh/sprintbox` VM discovery & reboot adapter) or external plugin provider kind identifier (`manual` is no longer accepted for new providers; legacy rows remain readable/deletable). */
         ProviderKind: string;
         ProviderListResponse: {
             items: components["schemas"]["ProviderDTO"][];

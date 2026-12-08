@@ -625,6 +625,9 @@ func (s *ipServiceAdapter) collectProviderSecrets(ctx context.Context, providerI
 
 func isSensitiveConfigKey(key string) bool {
 	lowerKey := strings.ToLower(key)
+	if lowerKey == "auth_scheme" || lowerKey == "auth_login" {
+		return false
+	}
 	for _, frag := range []string{"token", "secret", "password", "key", "auth"} {
 		if strings.Contains(lowerKey, frag) {
 			return true

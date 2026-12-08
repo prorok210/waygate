@@ -6,83 +6,65 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
 
-// DefaultSprintboxBaseURL is the default REST API base URL for cp.sprintbox.ru.
-const DefaultSprintboxBaseURL = "https://cp.sprintbox.ru/api/v1"
+const (
+	// DefaultSprintboxBaseURL is the official Sprintbox API base URL.
+	DefaultSprintboxBaseURL = "https://api.from.sh/sprintbox"
 
-// SprintboxEndpoints defines the REST path templates used by SprintboxProvider.
-//
-// Because cp.sprintbox.ru exposes account-specific API paths that may evolve
-// across API revisions, every endpoint path can be overridden either via
-// WithSprintboxEndpoints or via encrypted provider config keys:
-//   - endpoint_list_ips     (default: "/vds/{server_id}/ips")
-//   - endpoint_allocate_ip  (default: "/vds/{server_id}/ips")
-//   - endpoint_attach_ip    (default: "/vds/{server_id}/ips/{ip_id}/attach")
-//   - endpoint_detach_ip    (default: "/vds/{server_id}/ips/{ip_id}/detach")
-//   - endpoint_release_ip   (default: "/vds/{server_id}/ips/{ip_id}")
-//
-// Supported placeholders are "{server_id}" and "{ip_id}". All custom templates
-// are validated fail-closed (must start with "/", must not contain "..",
-// schemes, queries, or control characters).
-type SprintboxEndpoints struct {
-	ListIPs    string
-	AllocateIP string
-	AttachIP   string
-	DetachIP   string
-	ReleaseIP  string
-}
+	defaultSprintboxPollInterval  = 2 * time.Second
+	defaultSprintboxActionTimeout = 2 * time.Minute
+	maxSprintboxDiscoveryServers  = 200
 
-// DefaultSprintboxEndpoints returns the default cp.sprintbox.ru endpoint path templates.
-func DefaultSprintboxEndpoints() SprintboxEndpoints {
-	return SprintboxEndpoints{
-		ListIPs:    "/vds/{server_id}/ips",
-		AllocateIP: "/vds/{server_id}/ips",
-		AttachIP:   "/vds/{server_id}/ips/{ip_id}/attach",
-		DetachIP:   "/vds/{server_id}/ips/{ip_id}/detach",
-		ReleaseIP:  "/vds/{server_id}/ips/{ip_id}",
-	}
-}
-
-// SprintboxIP represents a public IP resource managed on a Sprintbox VDS.
-type SprintboxIP struct {
-	ID       string `json:"id"`
-	IP       string `json:"ip"`
-	Family   string `json:"family"`
-	Attached bool   `json:"attached"`
-	Primary  bool   `json:"primary"`
-	ServerID string `json:"server_id,omitempty"`
-}
+	sprintboxErrBoxNotFound  = "41006"
+	sprintboxErrDoesNotExist = "35003"
+)
 
 var sprintboxAllowedKeys = map[string]struct{}{
-	"api_token":            {},
-	"server_id":            {},
-	"vds_id":               {},
-	"auth_scheme":          {},
-	"base_url":             {},
-	"endpoint_list_ips":    {},
-	"endpoint_allocate_ip": {},
-	"endpoint_attach_ip":   {},
-	"endpoint_detach_ip":   {},
-	"endpoint_release_ip":  {},
+	"auth_login": {},
+	"auth_key":   {},
+	"base_url":   {},
+	"server_id":  {},
 }
 
-// SprintboxProvider implements IPProvider, ConnectionTester, and typed VDS IP management methods
-// for the cp.sprintbox.ru REST API.
+var sprintboxLegacyKeys = []string{
+	"api_token",
+	"vds_id",
+	"auth_scheme",
+	"endpoint_list_ips",
+	"endpoint_allocate_ip",
+	"endpoint_attach_ip",
+	"endpoint_detach_ip",
+	"endpoint_release_ip",
+}
+
+// SprintboxLegacyConfigKeys returns deprecated config keys from the legacy
+// cp.sprintbox.ru adapter so callers can clean them up when migrating stored configs.
+func SprintboxLegacyConfigKeys() []string {
+	return slices.Clone(sprintboxLegacyKeys)
+}
+
+// SprintboxProvider implements Provider, ConnectionTester, ServerDiscoverer,
+// and ServerRebooter for the official Sprintbox API (https://api.from.sh/sprintbox).
 type SprintboxProvider struct {
-	client     *apiClient
-	apiToken   string
-	baseURL    string
-	serverID   string
-	authScheme string
-	endpoints  SprintboxEndpoints
+	client        *apiClient
+	authLogin     string
+	authKey       string
+	baseURL       string
+	serverID      string
+	pollInterval  time.Duration
+	actionTimeout time.Duration
 }
 
 var (
-	_ IPProvider       = (*SprintboxProvider)(nil)
+	_ Provider         = (*SprintboxProvider)(nil)
 	_ ConnectionTester = (*SprintboxProvider)(nil)
+	_ ServerDiscoverer = (*SprintboxProvider)(nil)
+	_ ServerRebooter   = (*SprintboxProvider)(nil)
 )
 
 func newSprintboxProvider(cfg map[string]string, opts providerOptions) (*SprintboxProvider, error) {
@@ -91,13 +73,21 @@ func newSprintboxProvider(cfg map[string]string, opts providerOptions) (*Sprintb
 		return nil, err
 	}
 
-	token, err := validateAPIToken(cfg["api_token"])
+	authLogin, err := validateSprintboxCredential(cfg["auth_login"], "auth_login")
 	if err != nil {
 		return nil, err
 	}
-	serverID, err := resolveSprintboxServerConfig(cfg)
+	authKey, err := validateSprintboxCredential(cfg["auth_key"], "auth_key")
 	if err != nil {
 		return nil, err
+	}
+
+	var serverID string
+	if rawSrv := strings.TrimSpace(cfg["server_id"]); rawSrv != "" {
+		serverID, err = validateSafePathID(rawSrv, "server_id")
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	baseURL := DefaultSprintboxBaseURL
@@ -114,22 +104,22 @@ func newSprintboxProvider(cfg map[string]string, opts providerOptions) (*Sprintb
 		}
 	}
 
-	authScheme := strings.TrimSpace(cfg["auth_scheme"])
-	if authScheme == "" {
-		authScheme = "Bearer"
+	pollInterval := opts.pollInterval
+	if pollInterval <= 0 {
+		pollInterval = defaultSprintboxPollInterval
+	}
+	actionTimeout := opts.actionTimeout
+	if actionTimeout <= 0 {
+		actionTimeout = defaultSprintboxActionTimeout
 	}
 
-	endpoints, err := resolveSprintboxEndpoints(cfg, opts.sprintboxEndpoints)
-	if err != nil {
-		return nil, err
-	}
-
-	p.client = newAPIClient(baseURL, authScheme+" "+token, []string{token}, opts)
-	p.apiToken = token
+	p.client = newAPIClient(baseURL, "", []string{authKey}, opts)
+	p.authLogin = authLogin
+	p.authKey = authKey
 	p.baseURL = baseURL
 	p.serverID = serverID
-	p.authScheme = authScheme
-	p.endpoints = endpoints
+	p.pollInterval = pollInterval
+	p.actionTimeout = actionTimeout
 	return p, nil
 }
 
@@ -138,39 +128,47 @@ func (p *SprintboxProvider) Kind() string {
 	return ProviderKindSprintbox
 }
 
-// Capabilities advertises automated IP allocation without DNS management.
+// Capabilities advertises VM discovery and reboot with manual IP updates.
 func (p *SprintboxProvider) Capabilities() Capabilities {
 	return Capabilities{
-		CanAllocateIP:    true,
-		CanManageDNS:     false,
-		RequiresManualIP: false,
-		CanRotateIP:      false,
-		CanRebootServer:  false,
-		RotationFlow:     nil,
+		CanAllocateIP:      false,
+		CanManageDNS:       false,
+		RequiresManualIP:   true,
+		CanRotateIP:        false,
+		CanRebootServer:    true,
+		CanDiscoverServers: true,
+		RotationFlow:       nil,
 	}
 }
 
 // ValidateConfig validates Sprintbox provider configuration fail-closed.
 func (p *SprintboxProvider) ValidateConfig(cfg map[string]string) error {
+	hasLogin := strings.TrimSpace(cfg["auth_login"]) != ""
+	hasKey := strings.TrimSpace(cfg["auth_key"]) != ""
+	if (!hasLogin || !hasKey) && hasSprintboxLegacyKeys(cfg) {
+		return fmt.Errorf(
+			"%w: sprintbox now uses the official API and requires auth_login and auth_key; update credentials in provider settings",
+			ErrInvalidConfig,
+		)
+	}
 	if err := validateAllowedConfigKeys(cfg, sprintboxAllowedKeys); err != nil {
 		return err
 	}
-	if _, err := validateAPIToken(cfg["api_token"]); err != nil {
+	if _, err := validateSprintboxCredential(cfg["auth_login"], "auth_login"); err != nil {
 		return err
 	}
-	if _, err := resolveSprintboxServerConfig(cfg); err != nil {
+	if _, err := validateSprintboxCredential(cfg["auth_key"], "auth_key"); err != nil {
 		return err
 	}
-	if scheme := strings.TrimSpace(cfg["auth_scheme"]); scheme != "" && scheme != "Bearer" && scheme != "Token" {
-		return fmt.Errorf("%w: sprintbox auth_scheme must be Bearer or Token", ErrInvalidConfig)
+	if rawSrv := strings.TrimSpace(cfg["server_id"]); rawSrv != "" {
+		if _, err := validateSafePathID(rawSrv, "server_id"); err != nil {
+			return err
+		}
 	}
 	if rawURL := strings.TrimSpace(cfg["base_url"]); rawURL != "" {
 		if _, err := ValidateBaseURL(rawURL, false); err != nil {
 			return err
 		}
-	}
-	if _, err := resolveSprintboxEndpoints(cfg, nil); err != nil {
-		return err
 	}
 	return nil
 }
@@ -187,214 +185,86 @@ func (p *SprintboxProvider) CloseIdleConnections() {
 	}
 }
 
-func resolveSprintboxServerConfig(cfg map[string]string) (string, error) {
-	srv := strings.TrimSpace(cfg["server_id"])
-	vds := strings.TrimSpace(cfg["vds_id"])
-	if srv != "" && vds != "" && srv != vds {
-		return "", fmt.Errorf("%w: conflicting server_id and vds_id values", ErrInvalidConfig)
-	}
-	chosen := srv
-	if chosen == "" {
-		chosen = vds
-	}
-	if chosen == "" {
-		return "", nil
-	}
-	return validateSafePathID(chosen, "server_id")
-}
-
-func resolveSprintboxEndpoints(cfg map[string]string, opt *SprintboxEndpoints) (SprintboxEndpoints, error) {
-	ep := DefaultSprintboxEndpoints()
-	applyIfNonEmpty := func(dst *string, val string) {
-		if t := strings.TrimSpace(val); t != "" {
-			*dst = t
-		}
-	}
-	if cfg != nil {
-		applyIfNonEmpty(&ep.ListIPs, cfg["endpoint_list_ips"])
-		applyIfNonEmpty(&ep.AllocateIP, cfg["endpoint_allocate_ip"])
-		applyIfNonEmpty(&ep.AttachIP, cfg["endpoint_attach_ip"])
-		applyIfNonEmpty(&ep.DetachIP, cfg["endpoint_detach_ip"])
-		applyIfNonEmpty(&ep.ReleaseIP, cfg["endpoint_release_ip"])
-	}
-	if opt != nil {
-		applyIfNonEmpty(&ep.ListIPs, opt.ListIPs)
-		applyIfNonEmpty(&ep.AllocateIP, opt.AllocateIP)
-		applyIfNonEmpty(&ep.AttachIP, opt.AttachIP)
-		applyIfNonEmpty(&ep.DetachIP, opt.DetachIP)
-		applyIfNonEmpty(&ep.ReleaseIP, opt.ReleaseIP)
-	}
-
-	checks := []struct {
-		name string
-		path string
-	}{
-		{"endpoint_list_ips", ep.ListIPs},
-		{"endpoint_allocate_ip", ep.AllocateIP},
-		{"endpoint_attach_ip", ep.AttachIP},
-		{"endpoint_detach_ip", ep.DetachIP},
-		{"endpoint_release_ip", ep.ReleaseIP},
-	}
-	for _, c := range checks {
-		if err := validateEndpointTemplate(c.path, c.name); err != nil {
-			return SprintboxEndpoints{}, err
-		}
-	}
-	return ep, nil
-}
-
-func validateEndpointTemplate(tmpl, field string) error {
-	if !strings.HasPrefix(tmpl, "/") {
-		return fmt.Errorf("%w: %s must start with '/'", ErrInvalidConfig, field)
-	}
-	if hasDisallowedEndpointSequence(tmpl) {
-		return fmt.Errorf("%w: %s contains disallowed path sequence", ErrInvalidConfig, field)
-	}
-	if err := validateEndpointTemplateChars(tmpl, field); err != nil {
-		return err
-	}
-	if hasDotPathSegment(tmpl) {
-		return fmt.Errorf("%w: %s contains dot path segment", ErrInvalidConfig, field)
-	}
-	return nil
-}
-
-func hasDisallowedEndpointSequence(tmpl string) bool {
-	return strings.Contains(tmpl, "..") ||
-		strings.Contains(tmpl, "//") ||
-		strings.Contains(tmpl, "%") ||
-		strings.Contains(tmpl, "\\")
-}
-
-func validateEndpointTemplateChars(tmpl, field string) error {
-	for i := 0; i < len(tmpl); {
-		switch tmpl[i] {
-		case '{':
-			step, ok := matchEndpointPlaceholder(tmpl[i:])
-			if !ok {
-				return fmt.Errorf("%w: %s contains unsupported placeholder", ErrInvalidConfig, field)
-			}
-			i += step
-		case '}':
-			return fmt.Errorf("%w: %s contains unmatched '}'", ErrInvalidConfig, field)
-		default:
-			if !isAllowedEndpointTemplateChar(tmpl[i]) {
-				return fmt.Errorf("%w: %s contains disallowed character %q", ErrInvalidConfig, field, tmpl[i])
-			}
-			i++
-		}
-	}
-	return nil
-}
-
-func matchEndpointPlaceholder(rest string) (int, bool) {
-	const (
-		phServerID = "{server_id}"
-		phIPID     = "{ip_id}"
-	)
-	if strings.HasPrefix(rest, phServerID) {
-		return len(phServerID), true
-	}
-	if strings.HasPrefix(rest, phIPID) {
-		return len(phIPID), true
-	}
-	return 0, false
-}
-
-func isAllowedEndpointTemplateChar(c byte) bool {
-	return (c >= 'a' && c <= 'z') ||
-		(c >= 'A' && c <= 'Z') ||
-		(c >= '0' && c <= '9') ||
-		c == '/' || c == '.' || c == '_' || c == '-'
-}
-
-func hasDotPathSegment(tmpl string) bool {
-	for _, seg := range strings.Split(tmpl[1:], "/") {
-		if seg == "." || seg == ".." {
+func hasSprintboxLegacyKeys(cfg map[string]string) bool {
+	for _, key := range sprintboxLegacyKeys {
+		if strings.TrimSpace(cfg[key]) != "" {
 			return true
 		}
 	}
 	return false
 }
 
-func (p *SprintboxProvider) expandPath(tmpl, serverID, ipID string) (string, error) {
-	path := tmpl
-	if strings.Contains(path, "{server_id}") {
-		sid, err := p.resolveServerID(serverID)
-		if err != nil {
-			return "", err
-		}
-		path = strings.ReplaceAll(path, "{server_id}", sid)
+func validateSprintboxCredential(raw, field string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", fmt.Errorf("%w: %s is required", ErrInvalidConfig, field)
 	}
-	if strings.Contains(path, "{ip_id}") {
-		iid, err := validateSafePathID(ipID, "ip_id")
-		if err != nil {
-			return "", err
-		}
-		path = strings.ReplaceAll(path, "{ip_id}", iid)
+	if len(trimmed) > 512 {
+		return "", fmt.Errorf("%w: %s exceeds maximum length", ErrInvalidConfig, field)
 	}
-	return path, nil
+	for i := 0; i < len(trimmed); i++ {
+		c := trimmed[i]
+		if c <= 0x20 || c == 0x7f {
+			return "", fmt.Errorf("%w: %s contains forbidden whitespace or control characters", ErrInvalidConfig, field)
+		}
+	}
+	return trimmed, nil
+}
+
+func (p *SprintboxProvider) authHeaders() map[string]string {
+	return map[string]string{
+		"AUTH-LOGIN": p.authLogin,
+		"AUTH-KEY":   p.authKey,
+	}
 }
 
 func (p *SprintboxProvider) resolveServerID(override string) (string, error) {
 	trimmed := strings.TrimSpace(override)
 	if trimmed == "" {
 		if p.serverID == "" {
-			return "", fmt.Errorf("%w: sprintbox requires server_id", ErrInvalidConfig)
+			return "", fmt.Errorf("%w: sprintbox requires server_id (box_name)", ErrInvalidConfig)
 		}
 		return p.serverID, nil
 	}
 	return validateSafePathID(trimmed, "server_id")
 }
 
-type sprintboxErrorEnvelope struct {
-	Code    string `json:"code"`
-	Error   any    `json:"error"`
-	Message string `json:"message"`
+type sprintboxAPIError struct {
+	Code        json.RawMessage `json:"code"`
+	Description string          `json:"description"`
+	Message     string          `json:"message"`
 }
 
-func (p *SprintboxProvider) parseAPIError(status int, body []byte) (string, error) {
-	var env sprintboxErrorEnvelope
-	if len(body) > 0 && decodeExternalJSON(body, &env) == nil {
-		code := sanitizeString(env.Code, p.apiToken)
-		msg := sanitizeString(env.Message, p.apiToken)
-		switch e := env.Error.(type) {
-		case string:
-			if msg == "" {
-				msg = sanitizeString(e, p.apiToken)
-			}
-		case map[string]any:
-			if c, ok := e["code"].(string); ok && code == "" {
-				code = sanitizeString(c, p.apiToken)
-			}
-			if m, ok := e["message"].(string); ok && msg == "" {
-				msg = sanitizeString(m, p.apiToken)
-			}
-		}
-		if status == http.StatusNotFound || code == "not_found" {
-			return code, fmt.Errorf("%w: sprintbox HTTP %d (%s): %s", ErrNotFound, status, code, msg)
-		}
-		if msg != "" || code != "" {
-			return code, fmt.Errorf("sprintbox API error HTTP %d (%s): %s", status, code, msg)
-		}
-	}
-	if status == http.StatusNotFound {
-		return "not_found", fmt.Errorf("%w: sprintbox HTTP %d", ErrNotFound, status)
-	}
-	return "", fmt.Errorf("sprintbox API error HTTP %d", status)
+type sprintboxEnvelope struct {
+	Data  json.RawMessage    `json:"data"`
+	Error *sprintboxAPIError `json:"error"`
 }
 
-type sprintboxIPWire struct {
-	ID       json.RawMessage `json:"id"`
-	IP       string          `json:"ip"`
-	Address  string          `json:"address"`
-	Family   string          `json:"family"`
-	Type     string          `json:"type"`
-	Attached bool            `json:"attached"`
-	Assigned bool            `json:"assigned"`
-	Primary  bool            `json:"primary"`
-	ServerID json.RawMessage `json:"server_id"`
-	VDSID    json.RawMessage `json:"vds_id"`
+type sprintboxService struct {
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+}
+
+type sprintboxBox struct {
+	Name             string             `json:"name"`
+	Description      string             `json:"description"`
+	Distributive     string             `json:"distributive"`
+	Arch             string             `json:"arch"`
+	CPUCount         int                `json:"cpu_count"`
+	Memory           int                `json:"memory"`
+	HDDQuota         int                `json:"hdd_quota"`
+	HDDUsed          int                `json:"hdd_used"`
+	StateID          int                `json:"state_id"`
+	StateDescription string             `json:"state_description"`
+	IPv4             []string           `json:"ipv4"`
+	IPv6             []string           `json:"ipv6"`
+	VNCPassword      string             `json:"vnc_password"` // decoded strictly to scrub from any errors; never stored or returned
+	Services         []sprintboxService `json:"services"`
+}
+
+type sprintboxTaskData struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
 }
 
 func decodeFlexibleID(raw json.RawMessage) string {
@@ -413,365 +283,410 @@ func decodeFlexibleID(raw json.RawMessage) string {
 	return ""
 }
 
-func (w sprintboxIPWire) toSprintboxIP(expectedFamily string) (SprintboxIP, error) {
-	id, err := validateSafePathID(decodeFlexibleID(w.ID), "ip_id")
-	if err != nil {
-		return SprintboxIP{}, err
+func (p *SprintboxProvider) responseSecrets(body []byte, extra ...string) []string {
+	secrets := make([]string, 0, 2+len(extra))
+	if p.authKey != "" {
+		secrets = append(secrets, p.authKey)
 	}
-	rawIP := strings.TrimSpace(w.IP)
-	if rawIP == "" {
-		rawIP = strings.TrimSpace(w.Address)
-	}
-	fam := strings.ToLower(strings.TrimSpace(w.Family))
-	if fam == "" {
-		fam = strings.ToLower(strings.TrimSpace(w.Type))
-	}
-	if expectedFamily != "" {
-		fam = expectedFamily
-	}
-
-	var normIP string
-	if fam != "" {
-		normIP, err = normalizeProviderIP(rawIP, fam)
-		if err != nil {
-			return SprintboxIP{}, err
+	secrets = append(secrets, extractSprintboxVNCPasswords(body)...)
+	for _, s := range extra {
+		if trimmed := strings.TrimSpace(s); trimmed != "" {
+			secrets = append(secrets, trimmed)
 		}
-	} else {
-		addr, detectedFam, err := ValidatePublicIP(rawIP)
-		if err != nil {
-			return SprintboxIP{}, err
-		}
-		normIP = addr.String()
-		fam = detectedFam
 	}
-
-	srvID := decodeFlexibleID(w.ServerID)
-	if srvID == "" {
-		srvID = decodeFlexibleID(w.VDSID)
-	}
-	return SprintboxIP{
-		ID:       id,
-		IP:       normIP,
-		Family:   fam,
-		Attached: w.Attached || w.Assigned,
-		Primary:  w.Primary,
-		ServerID: srvID,
-	}, nil
+	return secrets
 }
 
-// ListIPs returns all public IPv4/IPv6 addresses associated with the Sprintbox VDS.
-func (p *SprintboxProvider) ListIPs(ctx context.Context, serverID string) ([]SprintboxIP, error) {
-	sid, err := p.resolveServerID(serverID)
-	if err != nil {
-		return nil, err
+func extractSprintboxVNCPasswords(body []byte) []string {
+	if !bytes.Contains(body, []byte("vnc_password")) {
+		return nil
 	}
-	path, err := p.expandPath(p.endpoints.ListIPs, sid, "")
-	if err != nil {
-		return nil, err
+	var parsed any
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return nil
 	}
-	status, body, err := p.client.doJSON(ctx, http.MethodGet, path, nil)
-	if err != nil {
-		return nil, err
+	var found []string
+	collectJSONKeyStrings(parsed, "vnc_password", &found)
+	return found
+}
+
+func collectJSONKeyStrings(node any, key string, out *[]string) {
+	switch v := node.(type) {
+	case map[string]any:
+		for k, val := range v {
+			if k == key {
+				if s, ok := val.(string); ok && strings.TrimSpace(s) != "" {
+					*out = append(*out, s)
+				}
+				continue
+			}
+			collectJSONKeyStrings(val, key, out)
+		}
+	case []any:
+		for _, elem := range v {
+			collectJSONKeyStrings(elem, key, out)
+		}
+	}
+}
+
+func (p *SprintboxProvider) parseAPIError(status int, apiErr *sprintboxAPIError, secrets []string) error {
+	if apiErr != nil {
+		code := sanitizeString(decodeFlexibleID(apiErr.Code), secrets...)
+		msg := strings.TrimSpace(apiErr.Description)
+		if msg == "" {
+			msg = strings.TrimSpace(apiErr.Message)
+		}
+		msg = sanitizeString(msg, secrets...)
+		if isSprintboxNotFound(status, code, msg) {
+			return fmt.Errorf("%w: sprintbox API error HTTP %d (%s): %s", ErrNotFound, status, code, msg)
+		}
+		if code != "" || msg != "" {
+			return fmt.Errorf("sprintbox API error HTTP %d (%s): %s", status, code, msg)
+		}
+	}
+	if status == http.StatusNotFound {
+		return fmt.Errorf("%w: sprintbox HTTP %d", ErrNotFound, status)
+	}
+	return fmt.Errorf("sprintbox API error HTTP %d", status)
+}
+
+func isSprintboxNotFound(status int, code, msg string) bool {
+	if status == http.StatusNotFound || code == sprintboxErrBoxNotFound || code == sprintboxErrDoesNotExist {
+		return true
+	}
+	lower := strings.ToLower(msg)
+	return strings.Contains(lower, "box not found") || strings.Contains(lower, "does not exist")
+}
+
+func (p *SprintboxProvider) parseEnvelope(status int, body []byte, secrets []string) (json.RawMessage, error) {
+	var env sprintboxEnvelope
+	decErr := decodeExternalJSON(body, &env)
+	if decErr == nil && env.Error != nil {
+		return nil, p.parseAPIError(status, env.Error, secrets)
 	}
 	if status < 200 || status >= 300 {
-		_, apiErr := p.parseAPIError(status, body)
-		return nil, apiErr
+		return nil, p.parseAPIError(status, nil, secrets)
 	}
+	if decErr != nil {
+		return nil, fmt.Errorf("sprintbox decode response: %w", sanitizeError(decErr, secrets...))
+	}
+	return env.Data, nil
+}
 
-	var env struct {
-		IPs  []sprintboxIPWire `json:"ips"`
-		Data []sprintboxIPWire `json:"data"`
+func decodeSprintboxBoxesMap(data json.RawMessage, secrets []string) (map[string]sprintboxBox, error) {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) || bytes.Equal(trimmed, []byte("[]")) {
+		return map[string]sprintboxBox{}, nil
 	}
-	var rawList []sprintboxIPWire
-	if err := decodeExternalJSON(body, &env); err == nil && (env.IPs != nil || env.Data != nil) {
-		if env.IPs != nil {
-			rawList = env.IPs
-		} else {
-			rawList = env.Data
+	var boxes map[string]sprintboxBox
+	if err := decodeExternalJSON(trimmed, &boxes); err != nil {
+		return nil, fmt.Errorf("sprintbox decode boxes/list response: %w", sanitizeError(err, secrets...))
+	}
+	if boxes == nil {
+		return map[string]sprintboxBox{}, nil
+	}
+	return boxes, nil
+}
+
+func decodeSprintboxSingleBox(data json.RawMessage, requestedID string) (*sprintboxBox, error) {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) || bytes.Equal(trimmed, []byte("[]")) || bytes.Equal(trimmed, []byte("{}")) {
+		return nil, fmt.Errorf("%w: sprintbox box %q not found", ErrNotFound, requestedID)
+	}
+	var box sprintboxBox
+	if err := decodeExternalJSON(trimmed, &box); err == nil && hasSprintboxBoxData(&box) {
+		return &box, nil
+	}
+	var byName map[string]sprintboxBox
+	if err := decodeExternalJSON(trimmed, &byName); err == nil {
+		if matched, ok := byName[requestedID]; ok && hasSprintboxBoxData(&matched) {
+			return &matched, nil
 		}
-	} else {
-		if err := decodeExternalJSON(body, &rawList); err != nil {
-			return nil, fmt.Errorf("sprintbox decode list_ips response: %w", sanitizeError(err, p.apiToken))
-		}
-	}
-
-	out := make([]SprintboxIP, 0, len(rawList))
-	for _, w := range rawList {
-		item, err := w.toSprintboxIP("")
-		if err != nil {
-			return nil, fmt.Errorf("sprintbox list_ips: %w", err)
-		}
-		out = append(out, item)
-	}
-	return out, nil
-}
-
-// AllocateIP requests a new public IPv4 or IPv6 address from cp.sprintbox.ru.
-func (p *SprintboxProvider) AllocateIP(ctx context.Context, req AllocateRequest) (*AllocatedIP, error) {
-	if err := ValidateFamily(req.Family); err != nil {
-		return nil, err
-	}
-	serverID, err := p.resolveServerID(req.ServerID)
-	if err != nil {
-		return nil, err
-	}
-	path, err := p.expandPath(p.endpoints.AllocateIP, serverID, "")
-	if err != nil {
-		return nil, err
-	}
-
-	payload := map[string]any{
-		"family":    req.Family,
-		"server_id": serverID,
-	}
-	if name := strings.TrimSpace(req.Name); name != "" {
-		payload["label"] = name
-	}
-
-	status, body, err := p.client.doJSON(ctx, http.MethodPost, path, payload)
-	if err != nil {
-		return nil, err
-	}
-	if status < 200 || status >= 300 {
-		_, apiErr := p.parseAPIError(status, body)
-		return nil, apiErr
-	}
-
-	wire, err := p.decodeSprintboxIPWire(body)
-	if err != nil {
-		return nil, err
-	}
-
-	item, err := wire.toSprintboxIP(req.Family)
-	if err != nil {
-		return nil, fmt.Errorf("sprintbox allocate_ip: %w", err)
-	}
-	srv := item.ServerID
-	if srv == "" && item.Attached {
-		srv = serverID
-	}
-	return &AllocatedIP{
-		ID:       item.ID,
-		IP:       item.IP,
-		Family:   item.Family,
-		Assigned: item.Attached,
-		ServerID: srv,
-	}, nil
-}
-
-func (p *SprintboxProvider) decodeSprintboxIPWire(body []byte) (sprintboxIPWire, error) {
-	var env struct {
-		IP   *sprintboxIPWire `json:"ip"`
-		Data *sprintboxIPWire `json:"data"`
-	}
-	if err := decodeExternalJSON(body, &env); err == nil && (env.IP != nil || env.Data != nil) {
-		if env.IP != nil {
-			return *env.IP, nil
-		}
-		return *env.Data, nil
-	}
-	var wire sprintboxIPWire
-	if err := decodeExternalJSON(body, &wire); err != nil {
-		return sprintboxIPWire{}, fmt.Errorf("sprintbox decode allocate_ip response: %w", sanitizeError(err, p.apiToken))
-	}
-	return wire, nil
-}
-
-// AssignIP attaches an allocated Sprintbox IP to the target VDS/server.
-func (p *SprintboxProvider) AssignIP(ctx context.Context, req AssignRequest) error {
-	serverID, err := p.resolveServerID(req.ServerID)
-	if err != nil {
-		return err
-	}
-	ipID, err := validateSafePathID(req.IPID, "ip_id")
-	if err != nil {
-		return err
-	}
-	path, err := p.expandPath(p.endpoints.AttachIP, serverID, ipID)
-	if err != nil {
-		return err
-	}
-
-	payload := map[string]any{
-		"server_id": serverID,
-		"ip_id":     ipID,
-	}
-	status, body, err := p.client.doJSON(ctx, http.MethodPost, path, payload)
-	if err != nil {
-		return err
-	}
-	if status < 200 || status >= 300 {
-		_, apiErr := p.parseAPIError(status, body)
-		return apiErr
-	}
-	return nil
-}
-
-// DetachIP detaches an IP address from a Sprintbox VDS without deleting it.
-func (p *SprintboxProvider) DetachIP(ctx context.Context, serverID, ipID string) error {
-	sid, err := p.resolveServerID(serverID)
-	if err != nil {
-		return err
-	}
-	iid, err := validateSafePathID(ipID, "ip_id")
-	if err != nil {
-		return err
-	}
-	path, err := p.expandPath(p.endpoints.DetachIP, sid, iid)
-	if err != nil {
-		return err
-	}
-	payload := map[string]any{
-		"server_id": sid,
-		"ip_id":     iid,
-	}
-	status, body, err := p.client.doJSON(ctx, http.MethodPost, path, payload)
-	if err != nil {
-		return err
-	}
-	if status < 200 || status >= 300 {
-		_, apiErr := p.parseAPIError(status, body)
-		return apiErr
-	}
-	return nil
-}
-
-// ReleaseIP detaches (if attached) and deletes an allocated IP from Sprintbox.
-func (p *SprintboxProvider) ReleaseIP(ctx context.Context, ipID string) error {
-	sid, err := p.resolveServerID("")
-	if err != nil {
-		return err
-	}
-	iid, err := validateSafePathID(ipID, "ip_id")
-	if err != nil {
-		return err
-	}
-	detachPath, err := p.expandPath(p.endpoints.DetachIP, sid, iid)
-	if err != nil {
-		return err
-	}
-	status, body, err := p.client.doJSON(ctx, http.MethodPost, detachPath, map[string]any{
-		"server_id": sid,
-		"ip_id":     iid,
-	})
-	if err != nil {
-		return err
-	}
-	if status < 200 || status >= 300 {
-		code, apiErr := p.parseAPIError(status, body)
-		if code != "not_attached" && code != "already_detached" {
-			return apiErr
+		if len(byName) == 1 {
+			for _, candidate := range byName {
+				if hasSprintboxBoxData(&candidate) {
+					cp := candidate
+					return &cp, nil
+				}
+			}
 		}
 	}
-
-	releasePath, err := p.expandPath(p.endpoints.ReleaseIP, sid, iid)
-	if err != nil {
-		return err
-	}
-	status, body, err = p.client.doJSON(ctx, http.MethodDelete, releasePath, nil)
-	if err != nil {
-		return err
-	}
-	if status < 200 || status >= 300 {
-		_, apiErr := p.parseAPIError(status, body)
-		return apiErr
-	}
-	return nil
+	return nil, fmt.Errorf("sprintbox decode box/show response: invalid box payload")
 }
 
-// TestConnection verifies Sprintbox API reachability and credentials.
-// When server_id is configured, it queries the configured ListIPs endpoint;
-// otherwise it queries GET /vds at the account level.
+func hasSprintboxBoxData(box *sprintboxBox) bool {
+	if box == nil {
+		return false
+	}
+	return strings.TrimSpace(box.Name) != "" ||
+		strings.TrimSpace(box.Description) != "" ||
+		strings.TrimSpace(box.StateDescription) != "" ||
+		len(box.IPv4) > 0 ||
+		len(box.IPv6) > 0
+}
+
+func toSprintboxCloudServer(fallbackID string, box *sprintboxBox) CloudServer {
+	if box == nil {
+		return CloudServer{}
+	}
+	id := strings.TrimSpace(box.Name)
+	if id == "" {
+		id = strings.TrimSpace(fallbackID)
+	}
+	name := strings.TrimSpace(box.Description)
+	if name == "" {
+		name = id
+	}
+	return CloudServer{
+		ID:         id,
+		Name:       name,
+		Status:     strings.ToLower(strings.TrimSpace(box.StateDescription)),
+		ServerType: formatSprintboxServerType(box),
+		PublicIPv4: firstPublicSprintboxIP(box.IPv4, FamilyIPv4),
+		PublicIPv6: firstPublicSprintboxIP(box.IPv6, FamilyIPv6),
+	}
+}
+
+func firstPublicSprintboxIP(addrs []string, family string) string {
+	for _, raw := range addrs {
+		norm, err := normalizeProviderIP(raw, family)
+		if err == nil && norm != "" {
+			return norm
+		}
+	}
+	return ""
+}
+
+func formatSprintboxServerType(box *sprintboxBox) string {
+	if box == nil {
+		return ""
+	}
+	for _, svc := range box.Services {
+		if name := strings.TrimSpace(svc.Name); name != "" {
+			return name
+		}
+	}
+	switch {
+	case box.CPUCount > 0 && box.Memory > 0:
+		return fmt.Sprintf("%d vCPU / %d MB", box.CPUCount, box.Memory)
+	case box.CPUCount > 0:
+		return fmt.Sprintf("%d vCPU", box.CPUCount)
+	case box.Memory > 0:
+		return fmt.Sprintf("%d MB", box.Memory)
+	default:
+		return ""
+	}
+}
+
+// TestConnection verifies official Sprintbox API reachability and AUTH-LOGIN/AUTH-KEY credentials via POST /boxes/list.
 func (p *SprintboxProvider) TestConnection(ctx context.Context) (ConnectionTestResult, error) {
-	path := "/vds"
-	if p.serverID != "" {
-		var err error
-		path, err = p.expandPath(p.endpoints.ListIPs, p.serverID, "")
-		if err != nil {
-			return failedConnectionResult(0, err, p.apiToken)
-		}
-	}
-
 	start := time.Now()
-	status, body, err := p.client.doJSON(ctx, http.MethodGet, path, nil)
+	status, body, err := p.client.doForm(ctx, "/boxes/list", nil, p.authHeaders())
 	latencyMs := max(time.Since(start).Milliseconds(), 0)
+	secrets := p.responseSecrets(body)
 	if err != nil {
-		return failedConnectionResult(latencyMs, err, p.apiToken)
-	}
-	if status < 200 || status >= 300 {
-		_, apiErr := p.parseAPIError(status, body)
-		return failedConnectionResult(latencyMs, apiErr, p.apiToken)
+		return failedConnectionResult(latencyMs, err, secrets...)
 	}
 
-	hint, err := p.parseSprintboxTestHint(body)
+	data, err := p.parseEnvelope(status, body, secrets)
 	if err != nil {
-		return failedConnectionResult(latencyMs, err, p.apiToken)
+		return failedConnectionResult(latencyMs, err, secrets...)
 	}
+
+	boxes, err := decodeSprintboxBoxesMap(data, secrets)
+	if err != nil {
+		return failedConnectionResult(latencyMs, err, secrets...)
+	}
+
 	return ConnectionTestResult{
 		OK:          true,
 		LatencyMs:   latencyMs,
 		Detail:      "Sprintbox API reachable",
-		AccountHint: sanitizeTestMessage(hint, 128, p.apiToken),
+		AccountHint: sanitizeTestMessage(formatServerCountHint(len(boxes)), 128, secrets...),
 	}, nil
 }
 
-func (p *SprintboxProvider) parseSprintboxTestHint(body []byte) (string, error) {
-	trimmed := bytes.TrimSpace(body)
-	if len(trimmed) == 0 {
-		if p.serverID != "" {
-			return "server " + p.serverID, nil
+// ListServers lists all boxes in the Sprintbox account via POST /boxes/list (deterministically sorted, capped at 200).
+func (p *SprintboxProvider) ListServers(ctx context.Context) ([]CloudServer, error) {
+	status, body, err := p.client.doForm(ctx, "/boxes/list", nil, p.authHeaders())
+	secrets := p.responseSecrets(body)
+	if err != nil {
+		return nil, sanitizeErrorPreservingSentinels(err, secrets...)
+	}
+
+	data, err := p.parseEnvelope(status, body, secrets)
+	if err != nil {
+		return nil, err
+	}
+
+	boxes, err := decodeSprintboxBoxesMap(data, secrets)
+	if err != nil {
+		return nil, err
+	}
+
+	keys := make([]string, 0, len(boxes))
+	for k := range boxes {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+
+	limit := min(len(keys), maxSprintboxDiscoveryServers)
+	servers := make([]CloudServer, 0, limit)
+	for _, k := range keys[:limit] {
+		box := boxes[k]
+		srv := toSprintboxCloudServer(k, &box)
+		boxSecrets := p.responseSecrets(nil, box.VNCPassword)
+		if err := validateCloudServer(&srv, boxSecrets...); err != nil {
+			return nil, fmt.Errorf("sprintbox invalid server in list: %w", sanitizeErrorPreservingSentinels(err, secrets...))
 		}
-		return "", nil
+		servers = append(servers, srv)
 	}
-	if p.serverID != "" {
-		return p.parseSprintboxServerIPHint(trimmed)
-	}
-	return p.parseSprintboxVDSListHint(trimmed)
+	return servers, nil
 }
 
-func (p *SprintboxProvider) parseSprintboxServerIPHint(trimmed []byte) (string, error) {
-	var env struct {
-		IPs  []json.RawMessage `json:"ips"`
-		Data []json.RawMessage `json:"data"`
+// GetServer fetches live status and public network metadata for a single Sprintbox box via POST /box/show.
+func (p *SprintboxProvider) GetServer(ctx context.Context, serverID string) (*CloudServer, error) {
+	boxName, err := validateSafePathID(serverID, "server_id")
+	if err != nil {
+		return nil, err
 	}
-	if err := decodeExternalJSON(trimmed, &env); err == nil {
-		switch {
-		case env.IPs != nil:
-			return fmt.Sprintf("server %s (%d IPs)", p.serverID, len(env.IPs)), nil
-		case env.Data != nil:
-			return fmt.Sprintf("server %s (%d IPs)", p.serverID, len(env.Data)), nil
-		default:
-			return "server " + p.serverID, nil
-		}
+	form := url.Values{"box_name": {boxName}}
+	status, body, err := p.client.doForm(ctx, "/box/show", form, p.authHeaders())
+	secrets := p.responseSecrets(body)
+	if err != nil {
+		return nil, sanitizeErrorPreservingSentinels(err, secrets...)
 	}
-	var list []json.RawMessage
-	if err := decodeExternalJSON(trimmed, &list); err != nil {
-		return "", fmt.Errorf("sprintbox decode test response: %w", sanitizeError(err, p.apiToken))
+
+	data, err := p.parseEnvelope(status, body, secrets)
+	if err != nil {
+		return nil, err
 	}
-	return fmt.Sprintf("server %s (%d IPs)", p.serverID, len(list)), nil
+
+	box, err := decodeSprintboxSingleBox(data, boxName)
+	if err != nil {
+		return nil, err
+	}
+
+	srv := toSprintboxCloudServer(boxName, box)
+	boxSecrets := p.responseSecrets(nil, box.VNCPassword)
+	if err := validateCloudServer(&srv, boxSecrets...); err != nil {
+		return nil, fmt.Errorf("sprintbox invalid server %q response: %w", boxName, sanitizeErrorPreservingSentinels(err, secrets...))
+	}
+	return &srv, nil
 }
 
-func (p *SprintboxProvider) parseSprintboxVDSListHint(trimmed []byte) (string, error) {
-	var env struct {
-		VDS     []json.RawMessage `json:"vds"`
-		Servers []json.RawMessage `json:"servers"`
-		Data    []json.RawMessage `json:"data"`
+// RebootServer restarts a Sprintbox box via POST /box/restart and polls POST /status/show until completion.
+func (p *SprintboxProvider) RebootServer(ctx context.Context, req RebootServerRequest) (RebootServerResult, error) {
+	boxName, err := p.resolveServerID(req.ServerID)
+	if err != nil {
+		return RebootServerResult{}, err
 	}
-	if err := decodeExternalJSON(trimmed, &env); err == nil {
-		switch {
-		case env.VDS != nil:
-			return formatServerCountHint(len(env.VDS)), nil
-		case env.Servers != nil:
-			return formatServerCountHint(len(env.Servers)), nil
-		case env.Data != nil:
-			return formatServerCountHint(len(env.Data)), nil
-		default:
-			return "", nil
+
+	form := url.Values{"box_name": {boxName}}
+	status, body, err := p.client.doForm(ctx, "/box/restart", form, p.authHeaders())
+	secrets := p.responseSecrets(body)
+	if err != nil {
+		return RebootServerResult{ServerID: boxName}, sanitizeErrorPreservingSentinels(err, secrets...)
+	}
+
+	data, err := p.parseEnvelope(status, body, secrets)
+	if err != nil {
+		return RebootServerResult{ServerID: boxName}, err
+	}
+
+	var task sprintboxTaskData
+	if err := decodeExternalJSON(data, &task); err != nil {
+		return RebootServerResult{ServerID: boxName}, fmt.Errorf("sprintbox decode box/restart response: %w", sanitizeError(err, secrets...))
+	}
+	taskID := strings.TrimSpace(task.ID)
+	if taskID == "" {
+		return RebootServerResult{ServerID: boxName}, fmt.Errorf("sprintbox restart %q: missing async task id in response", boxName)
+	}
+
+	if err := p.waitTask(ctx, taskID, strings.TrimSpace(task.Status), "restart"); err != nil {
+		return RebootServerResult{
+			ServerID: boxName,
+			ActionID: taskID,
+		}, err
+	}
+
+	return RebootServerResult{
+		ServerID: boxName,
+		ActionID: taskID,
+		Status:   "finished",
+		Rebooted: true,
+	}, nil
+}
+
+func (p *SprintboxProvider) actionWaitContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	timeout := p.actionTimeout
+	if timeout <= 0 {
+		timeout = defaultSprintboxActionTimeout
+	}
+	return context.WithTimeout(ctx, timeout)
+}
+
+func (p *SprintboxProvider) waitTask(ctx context.Context, taskID, initialStatus, actionName string) error {
+	done, err := evaluateSprintboxTaskStatus(taskID, initialStatus, actionName, p.authKey)
+	if err != nil || done {
+		return err
+	}
+
+	actionCtx, cancel := p.actionWaitContext(ctx)
+	defer cancel()
+
+	for {
+		timer := time.NewTimer(p.pollInterval)
+		select {
+		case <-actionCtx.Done():
+			timer.Stop()
+			return fmt.Errorf("sprintbox %s task %s: %w", actionName, sanitizeString(taskID, p.authKey), actionCtx.Err())
+		case <-timer.C:
+		}
+		done, err := p.pollTaskOnce(actionCtx, taskID, actionName)
+		if err != nil {
+			return err
+		}
+		if done {
+			return nil
 		}
 	}
-	var list []json.RawMessage
-	if err := decodeExternalJSON(trimmed, &list); err != nil {
-		return "", fmt.Errorf("sprintbox decode vds response: %w", sanitizeError(err, p.apiToken))
+}
+
+func (p *SprintboxProvider) pollTaskOnce(ctx context.Context, taskID, actionName string) (bool, error) {
+	form := url.Values{"id": {taskID}}
+	status, body, err := p.client.doForm(ctx, "/status/show", form, p.authHeaders())
+	secrets := p.responseSecrets(body)
+	if err != nil {
+		return false, sanitizeErrorPreservingSentinels(err, secrets...)
 	}
-	return formatServerCountHint(len(list)), nil
+
+	data, err := p.parseEnvelope(status, body, secrets)
+	if err != nil {
+		return false, err
+	}
+
+	var task sprintboxTaskData
+	if err := decodeExternalJSON(data, &task); err != nil {
+		return false, fmt.Errorf("sprintbox decode status/show response: %w", sanitizeError(err, secrets...))
+	}
+	return evaluateSprintboxTaskStatus(taskID, task.Status, actionName, secrets...)
+}
+
+func evaluateSprintboxTaskStatus(taskID, rawStatus, actionName string, secrets ...string) (bool, error) {
+	norm := strings.ToLower(strings.TrimSpace(rawStatus))
+	safeID := sanitizeString(taskID, secrets...)
+	switch norm {
+	case "finished":
+		return true, nil
+	case "error":
+		return false, fmt.Errorf("sprintbox %s task %s failed", actionName, safeID)
+	case "", "started":
+		return false, nil
+	default:
+		return false, fmt.Errorf("sprintbox %s task %s unexpected status %q", actionName, safeID, sanitizeString(rawStatus, secrets...))
+	}
 }

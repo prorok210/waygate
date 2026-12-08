@@ -217,8 +217,11 @@ describe('EditProviderDrawer', () => {
       name: 'sb-custom',
       kind: 'sprintbox',
       category: 'vm' as const,
-      configured_keys: ['api_token', 'base_url'],
-      public_config: { base_url: 'https://cp.example.com/api/v1' },
+      configured_keys: ['auth_key', 'auth_login', 'base_url'],
+      public_config: {
+        auth_login: 'a123456',
+        base_url: 'https://proxy.example.com/sprintbox',
+      },
       created_at: '2026-12-01T00:00:00Z',
       updated_at: '2026-12-01T00:00:00Z',
     };
@@ -228,7 +231,10 @@ describe('EditProviderDrawer', () => {
     );
 
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByLabelText(/API Base URL/i)).toHaveValue('https://cp.example.com/api/v1');
+    expect(within(dialog).getByLabelText(/Account Login \(AUTH-LOGIN\)/i)).toHaveValue('a123456');
+    expect(within(dialog).getByTestId('saved-secret-auth_key')).toBeVisible();
+    expect(within(dialog).getByTestId('sprintbox-credentials-note')).toBeVisible();
+    expect(within(dialog).getByLabelText(/API Base URL/i)).toHaveValue('https://proxy.example.com/sprintbox');
   });
 
   it('separates catalog loading skeleton from permanently missing descriptor warning and disables Test Connection', async () => {

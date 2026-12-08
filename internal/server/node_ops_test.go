@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"path/filepath"
 	"strconv"
@@ -703,21 +704,38 @@ func TestProviderServersAndNodeProviderInfo(t *testing.T) {
 		},
 	}
 
+	baseReg := ipmgmt.DefaultCatalog()
+	catMap := make(map[string]ipmgmt.ProviderDescriptor)
+	for _, d := range baseReg.ListDescriptors() {
+		catMap[d.Kind] = d
+	}
+	catMap["nodisc-vm"] = ipmgmt.ProviderDescriptor{
+		Kind:        "nodisc-vm",
+		Category:    ipmgmt.CategoryVM,
+		DisplayName: "No Discovery VM",
+		Source:      ipmgmt.SourcePlugin,
+		Capabilities: ipmgmt.Capabilities{
+			RequiresManualIP:   true,
+			CanDiscoverServers: false,
+		},
+	}
+
 	env := newTestEnv(t, func(cfg *Config) {
+		cfg.ProviderCatalog = staticDescriptorCatalog{descs: catMap}
 		cfg.ProviderResolver = &fakeDiscoveryResolver{provider: discProv}
 	})
 	sess := env.fastLogin(t)
 	ctx := t.Context()
 
 	hzProv := &store.Provider{Name: "hz-main", Kind: ipmgmt.ProviderKindHetzner, Category: "vm"}
-	sbProv := &store.Provider{Name: "sb-no-disc", Kind: ipmgmt.ProviderKindSprintbox, Category: "vm"}
+	noDiscProv := &store.Provider{Name: "vm-no-disc", Kind: "nodisc-vm", Category: "vm"}
 	cfProv := &store.Provider{Name: "cf-dns", Kind: ipmgmt.ProviderKindCloudflare, Category: "dns"}
 	require.NoError(t, env.st.CreateProvider(ctx, hzProv))
-	require.NoError(t, env.st.CreateProvider(ctx, sbProv))
+	require.NoError(t, env.st.CreateProvider(ctx, noDiscProv))
 	require.NoError(t, env.st.CreateProvider(ctx, cfProv))
 
 	// Unsupported providers return 400 discovery_unsupported without invoking provider.
-	for _, pid := range []int64{sbProv.ID, cfProv.ID} {
+	for _, pid := range []int64{noDiscProv.ID, cfProv.ID} {
 		rec := env.doReq(http.MethodGet, "/api/v1/providers/"+strconv.FormatInt(pid, 10)+"/servers", nil, sess)
 		assert.Equal(t, http.StatusBadRequest, rec.Code)
 		assert.Contains(t, rec.Body.String(), "discovery_unsupported")
@@ -750,9 +768,9 @@ func TestProviderServersAndNodeProviderInfo(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, env.doReq(http.MethodGet, hzPath+"?refresh=invalid", nil, sess).Code)
 	assert.Equal(t, http.StatusNotFound, env.doReq(http.MethodGet, "/api/v1/providers/999999/servers", nil, sess).Code)
 
-	// Nodes: unbound, sprintbox, empty server_id, matched canonical IPv6, drifted IPv4/IPv6.
+	// Nodes: unbound, non-discovery VM, empty server_id, matched canonical IPv6, drifted IPv4/IPv6.
 	nUnbound := &store.Node{Name: "n-unbound", AgentAddr: "10.250.0.21:9223", PublicIPv4: "198.51.100.21", Enabled: true}
-	nSB := &store.Node{Name: "n-sb", AgentAddr: "10.250.0.22:9223", PublicIPv4: "198.51.100.22", IPProviderID: &sbProv.ID, IPProviderMetaJSON: `{"server_id":"1"}`, Enabled: true}
+	nNoDisc := &store.Node{Name: "n-nodisc", AgentAddr: "10.250.0.22:9223", PublicIPv4: "198.51.100.22", IPProviderID: &noDiscProv.ID, IPProviderMetaJSON: `{"server_id":"1"}`, Enabled: true}
 	nNoSrv := &store.Node{Name: "n-nosrv", AgentAddr: "10.250.0.23:9223", PublicIPv4: "198.51.100.23", IPProviderID: &hzProv.ID, Enabled: true}
 	nMatch := &store.Node{
 		Name: "n-match", AgentAddr: "10.250.0.24:9223",
@@ -769,7 +787,7 @@ func TestProviderServersAndNodeProviderInfo(t *testing.T) {
 		PublicIPv4:   "198.51.100.26",
 		IPProviderID: &hzProv.ID, IPProviderMetaJSON: `{"server_id":"500"}`, Enabled: true,
 	}
-	for _, n := range []*store.Node{nUnbound, nSB, nNoSrv, nMatch, nDrift, nErr} {
+	for _, n := range []*store.Node{nUnbound, nNoDisc, nNoSrv, nMatch, nDrift, nErr} {
 		require.NoError(t, env.st.CreateNode(ctx, n))
 	}
 
@@ -779,7 +797,7 @@ func TestProviderServersAndNodeProviderInfo(t *testing.T) {
 	require.Equal(t, http.StatusOK, detailRec.Code)
 	assert.Equal(t, beforeGetCalls, discProv.getCalls.Load())
 
-	for _, n := range []*store.Node{nUnbound, nSB, nNoSrv} {
+	for _, n := range []*store.Node{nUnbound, nNoDisc, nNoSrv} {
 		rec := env.doReq(http.MethodGet, "/api/v1/nodes/"+strconv.FormatInt(n.ID, 10)+"/provider-info", nil, sess)
 		require.Equal(t, http.StatusOK, rec.Code)
 		var dto NodeProviderInfoDTO
@@ -832,4 +850,169 @@ func TestProviderServersAndNodeProviderInfo(t *testing.T) {
 	assert.True(t, dtoMissing.Supported)
 	assert.Nil(t, dtoMissing.Server)
 	assert.Equal(t, "server_not_found", dtoMissing.ErrorCode)
+}
+
+func TestSprintboxHTTPServersProviderInfoTestAndReboot(t *testing.T) {
+	const (
+		sbLogin   = "a123456"
+		sbKey     = "sb-http-secret-key"
+		sbVNCPass = "sb-http-vnc-secret"
+		taskID    = "a7890c4b-7a75-480f-b7fd-014272728ac0"
+	)
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method != http.MethodPost || r.Header.Get("AUTH-LOGIN") != sbLogin || r.Header.Get("AUTH-KEY") != sbKey {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"data":null,"error":{"code":40003,"description":"Access denies"}}`))
+			return
+		}
+		_ = r.ParseForm()
+		switch r.URL.Path {
+		case "/boxes/list":
+			_, _ = w.Write([]byte(`{
+				"data": {
+					"box-4869": {
+						"name": "box-4869",
+						"description": "spb-edge-1",
+						"cpu_count": 1,
+						"memory": 2048,
+						"state_description": "running",
+						"ipv4": ["198.51.100.117"],
+						"ipv6": ["2001:db8::4:30"],
+						"vnc_password": "` + sbVNCPass + `",
+						"services": [{"name": "box32_2gb_1core", "count": 1}]
+					}
+				},
+				"error": null
+			}`))
+		case "/box/show":
+			if r.FormValue("box_name") == "box-4869" {
+				_, _ = w.Write([]byte(`{
+					"data": {
+						"name": "box-4869",
+						"description": "spb-edge-1",
+						"state_description": "running",
+						"ipv4": ["198.51.100.117"],
+						"ipv6": ["2001:db8::4:30"],
+						"vnc_password": "` + sbVNCPass + `",
+						"services": [{"name": "box32_2gb_1core", "count": 1}]
+					},
+					"error": null
+				}`))
+				return
+			}
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"data":null,"error":{"code":41006,"description":"Box not found"}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer ts.Close()
+
+	reg := ipmgmt.DefaultCatalog()
+	ipSvc := NewMockIPService(t)
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.IP = ipSvc
+		cfg.ProviderCatalog = reg
+		cfg.ProviderResolver = testHTTPProviderResolver{
+			cipher:  cfg.Cipher,
+			catalog: reg,
+			baseURL: ts.URL,
+			client:  ts.Client(),
+		}
+	})
+	sess := env.fastLogin(t)
+
+	// 1. POST /api/v1/providers/test verifies Sprintbox official API credentials.
+	testRec := env.doReq(http.MethodPost, "/api/v1/providers/test", map[string]any{
+		"kind":   "sprintbox",
+		"config": map[string]string{"auth_login": sbLogin, "auth_key": sbKey},
+	}, sess)
+	require.Equal(t, http.StatusOK, testRec.Code)
+	var testResp ProviderTestResponse
+	require.NoError(t, json.Unmarshal(testRec.Body.Bytes(), &testResp))
+	assert.True(t, testResp.OK)
+	assert.Equal(t, "1 server", testResp.AccountHint)
+	assertNoSecretLeak(t, "POST /providers/test sprintbox", testRec.Body.String(), sbKey, sbVNCPass)
+
+	// 2. Create Sprintbox provider and discover servers via GET /api/v1/providers/{id}/servers.
+	createRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+		"name":   "sprintbox-prod",
+		"kind":   "sprintbox",
+		"config": map[string]string{"auth_login": sbLogin, "auth_key": sbKey},
+	}, sess)
+	require.Equal(t, http.StatusCreated, createRec.Code)
+	var sbProv ProviderDTO
+	require.NoError(t, json.Unmarshal(createRec.Body.Bytes(), &sbProv))
+
+	serversRec := env.doReq(http.MethodGet, "/api/v1/providers/"+strconv.FormatInt(sbProv.ID, 10)+"/servers", nil, sess)
+	require.Equal(t, http.StatusOK, serversRec.Code)
+	var srvResp ProviderServersResponse
+	require.NoError(t, json.Unmarshal(serversRec.Body.Bytes(), &srvResp))
+	require.Len(t, srvResp.Items, 1)
+	assert.Equal(t, "box-4869", srvResp.Items[0].ID)
+	assert.Equal(t, "spb-edge-1", srvResp.Items[0].Name)
+	assert.Equal(t, "box32_2gb_1core", srvResp.Items[0].ServerType)
+	assertNoSecretLeak(t, "GET /providers/{id}/servers sprintbox", serversRec.Body.String(), sbKey, sbVNCPass)
+
+	// 3. GET /api/v1/nodes/{id}/provider-info fetches box/show and detects IP drift; missing box returns server_not_found.
+	node := &store.Node{
+		Name:               "sb-edge-1",
+		AgentAddr:          "10.250.0.41:9223",
+		PublicIPv4:         "198.51.100.117",
+		PublicIPv6:         "2001:db8::4:30",
+		IPProviderID:       &sbProv.ID,
+		IPProviderMetaJSON: `{"server_id":"box-4869"}`,
+		Enabled:            true,
+	}
+	require.NoError(t, env.st.CreateNode(t.Context(), node))
+
+	infoRec := env.doReq(http.MethodGet, "/api/v1/nodes/"+strconv.FormatInt(node.ID, 10)+"/provider-info", nil, sess)
+	require.Equal(t, http.StatusOK, infoRec.Code)
+	var infoDTO NodeProviderInfoDTO
+	require.NoError(t, json.Unmarshal(infoRec.Body.Bytes(), &infoDTO))
+	assert.True(t, infoDTO.Supported)
+	assert.False(t, infoDTO.IPv4Drift)
+	assert.False(t, infoDTO.IPv6Drift)
+	require.NotNil(t, infoDTO.Server)
+	assert.Equal(t, "box-4869", infoDTO.Server.ID)
+	assertNoSecretLeak(t, "GET /nodes/{id}/provider-info sprintbox", infoRec.Body.String(), sbKey, sbVNCPass)
+
+	missingNode := &store.Node{
+		Name:               "sb-missing",
+		AgentAddr:          "10.250.0.42:9223",
+		PublicIPv4:         "198.51.100.118",
+		IPProviderID:       &sbProv.ID,
+		IPProviderMetaJSON: `{"server_id":"box-9999"}`,
+		Enabled:            true,
+	}
+	require.NoError(t, env.st.CreateNode(t.Context(), missingNode))
+	missRec := env.doReq(http.MethodGet, "/api/v1/nodes/"+strconv.FormatInt(missingNode.ID, 10)+"/provider-info", nil, sess)
+	require.Equal(t, http.StatusOK, missRec.Code)
+	var missDTO NodeProviderInfoDTO
+	require.NoError(t, json.Unmarshal(missRec.Body.Bytes(), &missDTO))
+	assert.True(t, missDTO.Supported)
+	assert.Nil(t, missDTO.Server)
+	assert.Equal(t, "server_not_found", missDTO.ErrorCode)
+
+	// 4. POST /api/v1/nodes/{id}/reboot triggers Sprintbox reboot cleanly.
+	ipSvc.EXPECT().RebootNode(mock.Anything, mock.Anything, node.ID).Return(&NodeRebootResponse{
+		OK:       true,
+		NodeID:   node.ID,
+		ServerID: "box-4869",
+		ActionID: taskID,
+		Status:   "finished",
+		Rebooted: true,
+	}, nil).Once()
+
+	rebootRec := env.doReq(http.MethodPost, "/api/v1/nodes/"+strconv.FormatInt(node.ID, 10)+"/reboot", nil, sess)
+	require.Equal(t, http.StatusOK, rebootRec.Code)
+	var rebootResp NodeRebootResponse
+	require.NoError(t, json.Unmarshal(rebootRec.Body.Bytes(), &rebootResp))
+	assert.True(t, rebootResp.OK)
+	assert.True(t, rebootResp.Rebooted)
+	assert.Equal(t, "box-4869", rebootResp.ServerID)
+	assert.Equal(t, taskID, rebootResp.ActionID)
+	assert.Equal(t, "finished", rebootResp.Status)
 }

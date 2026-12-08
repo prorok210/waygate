@@ -709,37 +709,14 @@ func TestRotationManager_AutoRollbackAndInvalidTransitions(t *testing.T) {
 	assert.Contains(t, driftGate.Rotation.Error, "node_drift")
 }
 
-func TestRotationManager_SprintboxAllocateAssignAndRollbackRelease(t *testing.T) {
+func TestRotationManager_SprintboxRejectsAutoAllocateAndSupportsManualIP(t *testing.T) {
 	t.Parallel()
 
-	const sbToken = "test-token-sprintbox"
-
-	var attached, released atomic.Int32
-	sbSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodPost && r.URL.Path == "/vds/vds-9/ips":
-			w.WriteHeader(http.StatusCreated)
-			_, _ = w.Write([]byte(`{"ip":{"id":"sb-ip-9","ip":"198.51.100.99","family":"ipv4","attached":false}}`))
-		case r.Method == http.MethodPost && r.URL.Path == "/vds/vds-9/ips/sb-ip-9/attach":
-			attached.Add(1)
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(`{"status":"ok"}`))
-		case r.Method == http.MethodPost && r.URL.Path == "/vds/vds-9/ips/sb-ip-9/detach":
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(`{"status":"ok"}`))
-		case r.Method == http.MethodDelete && r.URL.Path == "/vds/vds-9/ips/sb-ip-9":
-			released.Add(1)
-			w.WriteHeader(http.StatusNoContent)
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
-	defer sbSrv.Close()
-
 	sbProv, err := NewProvider(ProviderKindSprintbox, map[string]string{
-		"api_token": sbToken,
-		"vds_id":    "vds-9",
-	}, WithBaseURL(sbSrv.URL))
+		"auth_login": "a123456",
+		"auth_key":   "test-key-sprintbox",
+		"server_id":  "box-4869",
+	})
 	require.NoError(t, err)
 
 	store := newMemRotationStore()
@@ -761,25 +738,43 @@ func TestRotationManager_SprintboxAllocateAssignAndRollbackRelease(t *testing.T)
 	})
 	require.NoError(t, err)
 
-	rot, err := mgr.Plan(context.Background(), "admin", PlanRequest{
+	// Sprintbox does not support automated IP allocation.
+	_, err = mgr.Plan(context.Background(), "admin", PlanRequest{
 		NodeID:       9,
 		ProviderID:   &sbID,
 		AllocateIPv4: true,
+	})
+	require.ErrorIs(t, err, ErrInvalidConfig)
+
+	// Manual IP rotation with a Sprintbox-bound provider succeeds through Plan -> Gate -> Cutover -> Verify/Rollback.
+	rot, err := mgr.Plan(context.Background(), "admin", PlanRequest{
+		NodeID:       9,
+		ProviderID:   &sbID,
+		NewIPv4:      "198.51.100.99",
 		AutoRollback: true,
 	})
 	require.NoError(t, err)
-	_, err = mgr.Gate(context.Background(), "admin", rot.ID)
+	gateRes, err := mgr.Gate(context.Background(), "admin", rot.ID)
+	require.ErrorIs(t, err, ErrGateFailed)
+	assert.False(t, gateRes.Passed, "probe is intentionally failing")
+
+	// Force probe OK for Gate, then fail during Verify to confirm rollback restores old IP cleanly.
+	prober.set("198.51.100.99", true, "reachable")
+	gateRes, err = mgr.Gate(context.Background(), "admin", rot.ID)
 	require.NoError(t, err)
+	assert.True(t, gateRes.Passed)
+
 	cutRot, err := mgr.Cutover(context.Background(), "admin", rot.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "198.51.100.99", cutRot.NewIPv4)
-	assert.Equal(t, int32(1), attached.Load())
+	assert.Equal(t, "198.51.100.99", nodes.nodes[9].PublicIPv4)
 
+	prober.set("198.51.100.99", false, "port 443 closed")
 	verRes, err := mgr.Verify(context.Background(), "admin", rot.ID)
 	require.ErrorIs(t, err, ErrVerifyFailed)
 	assert.True(t, verRes.RolledBack)
 	assert.Equal(t, StateRolledBack, verRes.Rotation.State)
-	assert.Equal(t, int32(1), released.Load())
+	assert.Equal(t, "192.0.2.99", nodes.nodes[9].PublicIPv4)
 }
 
 func TestRotationManager_ConcurrentBusyGuard(t *testing.T) {

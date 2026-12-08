@@ -913,7 +913,7 @@ func (s *ipServiceAdapter) classifyProvider(prov store.Provider) (isDNS bool, ca
 	switch prov.Kind {
 	case ipmgmt.ProviderKindCloudflare:
 		return true, false
-	case ipmgmt.ProviderKindHetzner, ipmgmt.ProviderKindSprintbox:
+	case ipmgmt.ProviderKindHetzner:
 		return false, true
 	default:
 		return prov.Category == "dns", false

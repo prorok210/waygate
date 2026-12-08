@@ -3675,7 +3675,7 @@ func TestWaveEThreeEntityAdminsGatewaysProvidersAndSettings(t *testing.T) {
 	require.Equal(t, http.StatusCreated, env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
 		"name":   "vm-sprintbox",
 		"kind":   "sprintbox",
-		"config": map[string]string{"api_token": "tok-sprintbox-secret"},
+		"config": map[string]string{"auth_login": "a123456", "auth_key": "key-sprintbox-secret"},
 	}, sess).Code)
 	require.Equal(t, http.StatusCreated, env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
 		"name":   "dns-cf",
@@ -3688,8 +3688,8 @@ func TestWaveEThreeEntityAdminsGatewaysProvidersAndSettings(t *testing.T) {
 	require.NoError(t, json.Unmarshal(vmListRec.Body.Bytes(), &vmList))
 	require.Len(t, vmList.Items, 1)
 	assert.Equal(t, "vm", vmList.Items[0].Category)
-	assert.Empty(t, vmList.Items[0].PublicConfig)
-	assertNoSecretLeak(t, "GET /providers vm", vmListRec.Body.String(), "tok-sprintbox-secret")
+	assert.Equal(t, map[string]string{"auth_login": "a123456"}, vmList.Items[0].PublicConfig)
+	assertNoSecretLeak(t, "GET /providers vm", vmListRec.Body.String(), "key-sprintbox-secret")
 
 	// Legacy manual DB row remains readable and deletable for soft migration.
 	legacyManual := &store.Provider{Name: "legacy-manual", Kind: "manual", Category: "vm"}
@@ -5592,10 +5592,13 @@ func newAllProvidersMockServer(t *testing.T) (*httptest.Server, *string) {
 		case r.Method == http.MethodGet && r.URL.Path == "/zones/zone-fail-leak":
 			w.WriteHeader(http.StatusUnauthorized)
 			_, _ = io.WriteString(w, `{"success":false,"errors":[{"code":1000,"message":"bad token `+echoFailSecret+`"}]}`)
-		case r.Method == http.MethodGet && r.URL.Path == "/vds":
-			_, _ = io.WriteString(w, `{"data":[{"id":101,"name":"sb-node"}]}`)
-		case r.Method == http.MethodGet && r.URL.Path == "/vds/101/ips":
-			_, _ = io.WriteString(w, `{"ips":["198.51.100.10"]}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/boxes/list":
+			if r.Header.Get("AUTH-LOGIN") == "" || strings.Contains(r.Header.Get("AUTH-KEY"), "bad") {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = io.WriteString(w, `{"data":{"vnc_password":"sb-vnc-secret-leak"},"error":{"code":40003,"description":"Access denies for `+r.Header.Get("AUTH-KEY")+` and sb-vnc-secret-leak"}}`)
+				return
+			}
+			_, _ = io.WriteString(w, `{"data":{"box-4869":{"name":"box-4869","description":"sb-node","state_description":"running","ipv4":["198.51.100.10"],"ipv6":[],"vnc_password":"sb-vnc-secret-leak","services":[{"name":"box32_2gb_1core","count":1}]}},"error":null}`)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -5643,12 +5646,52 @@ func testProviderTestEndpointsAndScrubbing(t *testing.T) {
 	assertCandidateTest(map[string]any{"kind": "cloudflare", "config": map[string]string{"api_token": "cf-inactive-tok"}}, false, "", "cf-inactive-tok")
 	assertCandidateTest(map[string]any{"kind": "cloudflare", "config": map[string]string{"api_token": "cf-zone-tok", "zone_id": "zone-ok"}}, true, "edge.example.com", "cf-zone-tok")
 	assertCandidateTest(map[string]any{"kind": "cloudflare", "config": map[string]string{"api_token": leakedSecret, "zone_id": "zone-fail-leak"}}, false, "", leakedSecret)
-	assertCandidateTest(map[string]any{"kind": "sprintbox", "config": map[string]string{"api_token": "sb-tok"}}, true, "1 server", "sb-tok")
-	assertCandidateTest(map[string]any{
-		"kind":   "sprintbox",
-		"config": map[string]string{"api_token": "sb-tok", "server_id": "101", "endpoint_list_ips": "/vds/{server_id}/ips"},
-	}, true, "server 101 (1 IPs)", "sb-tok")
+	assertCandidateTest(map[string]any{"kind": "sprintbox", "config": map[string]string{"auth_login": "a123456", "auth_key": "sb-good-key"}}, true, "1 server", "sb-good-key", "sb-vnc-secret-leak")
+	assertCandidateTest(map[string]any{"kind": "sprintbox", "config": map[string]string{"auth_login": "a123456", "auth_key": "sb-bad-secret-key"}}, false, "", "sb-bad-secret-key", "sb-vnc-secret-leak")
 	assertCandidateTest(map[string]any{"kind": "example-vm", "config": map[string]string{"api_token": "ex-tok", "region": "eu-central"}}, true, "eu-central", "ex-tok")
+
+	// Legacy Sprintbox SQLite row (api_token without auth_login/auth_key) stays readable in GET /providers,
+	// guides migration in /{id}/test without leaking api_token, and migrates cleanly via PATCH.
+	const legacySBToken = "legacy-sprintbox-api-token-secret"
+	legacySBEnc, err := env.srv.cipher.EncryptString(`{"api_token":"` + legacySBToken + `","auth_scheme":"Bearer"}`)
+	require.NoError(t, err)
+	legacySB := &store.Provider{Name: "sb-legacy-row", Kind: "sprintbox", Category: "vm", ConfigEnc: legacySBEnc}
+	require.NoError(t, env.st.CreateProvider(context.Background(), legacySB))
+
+	listWithLegacy := env.doReq(http.MethodGet, "/api/v1/providers", nil, sess)
+	require.Equal(t, http.StatusOK, listWithLegacy.Code)
+	assertNoSecretLeak(t, "GET /providers legacy sprintbox", listWithLegacy.Body.String(), legacySBToken)
+
+	legacySBPath := "/api/v1/providers/" + strconv.FormatInt(legacySB.ID, 10)
+	legacyTestRec := env.doReq(http.MethodPost, legacySBPath+"/test", nil, sess)
+	require.Equal(t, http.StatusOK, legacyTestRec.Code)
+	var legacyTestResp ProviderTestResponse
+	require.NoError(t, json.Unmarshal(legacyTestRec.Body.Bytes(), &legacyTestResp))
+	assert.False(t, legacyTestResp.OK)
+	assert.Contains(t, legacyTestResp.Detail, "auth_login")
+	assert.Contains(t, legacyTestResp.Detail, "auth_key")
+	assertNoSecretLeak(t, "POST /providers/{id}/test legacy sprintbox", legacyTestRec.Body.String(), legacySBToken)
+
+	renameLegacyRec := env.doReq(http.MethodPatch, legacySBPath, map[string]any{"name": "sb-legacy-renamed"}, sess)
+	require.Equal(t, http.StatusOK, renameLegacyRec.Code)
+
+	migratedSBKey := "test-sb-key-00000"
+	migrateLegacyRec := env.doReq(http.MethodPatch, legacySBPath, map[string]any{
+		"config": map[string]string{"auth_login": "a987654", "auth_key": migratedSBKey},
+	}, sess)
+	require.Equal(t, http.StatusOK, migrateLegacyRec.Code, migrateLegacyRec.Body.String())
+	var migratedSB ProviderDTO
+	require.NoError(t, json.Unmarshal(migrateLegacyRec.Body.Bytes(), &migratedSB))
+	assert.Equal(t, []string{"auth_key", "auth_login"}, migratedSB.ConfiguredKeys)
+	assert.Equal(t, map[string]string{"auth_login": "a987654"}, migratedSB.PublicConfig)
+	assertNoSecretLeak(t, "PATCH migrate legacy sprintbox", migrateLegacyRec.Body.String(), legacySBToken, migratedSBKey)
+
+	migratedTestRec := env.doReq(http.MethodPost, legacySBPath+"/test", nil, sess)
+	require.Equal(t, http.StatusOK, migratedTestRec.Code)
+	var migratedTestResp ProviderTestResponse
+	require.NoError(t, json.Unmarshal(migratedTestRec.Body.Bytes(), &migratedTestResp))
+	assert.True(t, migratedTestResp.OK)
+	assert.Equal(t, "1 server", migratedTestResp.AccountHint)
 
 	// Saved provider + provider_id merge tests + saved /{id}/test + failure scrubbing & audit.
 	savedCFRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
@@ -5946,29 +5989,30 @@ func TestProviderPartialMergeValidationAndPublicConfig(t *testing.T) {
 	}, intactCF.PublicConfig)
 	assert.Equal(t, []string{"api_token", "base_url", "zone_id"}, intactCF.ConfiguredKeys)
 
-	// 9. Descriptor-declared non-secret fields (Sprintbox auth_scheme, plugin token_header) are NOT treated as secrets,
+	// 9. Descriptor-declared non-secret fields (Sprintbox auth_login, plugin token_header) are NOT treated as secrets,
 	// short secrets do not mangle unrelated error words, and overlapping secrets redact longest-first deterministically.
-	sbToken := "sb-test-tok"
-	badSprintboxScheme := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
-		"name": "sb-bad-scheme",
+	sbKey := "sb-test-key"
+	badSprintboxURL := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+		"name": "sb-bad-url",
 		"kind": "sprintbox",
 		"config": map[string]string{
-			"api_token":   sbToken,
-			"auth_scheme": "e",
+			"auth_login": "e",
+			"auth_key":   sbKey,
+			"base_url":   "http://api.from.sh/sprintbox",
 		},
 	}, sess)
-	require.Equal(t, http.StatusBadRequest, badSprintboxScheme.Code)
-	assert.Contains(t, badSprintboxScheme.Body.String(), "sprintbox auth_scheme must be Bearer or Token")
-	assert.NotContains(t, badSprintboxScheme.Body.String(), "[REDACTED]")
+	require.Equal(t, http.StatusBadRequest, badSprintboxURL.Code)
+	assert.Contains(t, badSprintboxURL.Body.String(), "base_url must use https")
+	assert.NotContains(t, badSprintboxURL.Body.String(), "[REDACTED]")
 
 	sbDesc, ok := reg.GetDescriptor("sprintbox")
 	require.True(t, ok)
 	sbSecrets := collectProviderTestSecrets(&sbDesc, map[string]string{
-		"api_token":   sbToken,
-		"auth_scheme": "Token",
+		"auth_login": "a123456",
+		"auth_key":   sbKey,
 	})
-	assert.Equal(t, []string{sbToken}, sbSecrets)
-	assert.Equal(t, "API Token expired", sanitizeProviderTestText("API Token expired", 256, sbSecrets...))
+	assert.Equal(t, []string{sbKey}, sbSecrets)
+	assert.Equal(t, "API Key expired", sanitizeProviderTestText("API Key expired", 256, sbSecrets...))
 
 	shortTokBadZone := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
 		"name": "cf-short-tok",
