@@ -1367,7 +1367,7 @@ subsError: boolean</code></pre>
             <pre><code>Props:</code></pre>
             <pre><code>dnsProvider: { capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 5 more ...; name: string; } | null
 
-dnsProviders?: readonly { category: &quot;vm&quot; | &quot;dns&quot;; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }[]
+dnsProviders?: readonly { category: &quot;vm&quot; | &quot;dns&quot;; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }[]
 
 ipProvider: { capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 5 more ...; name: string; } | null
 
@@ -2636,7 +2636,7 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> EditProviderDrawer</h2>
       <div class="badges">
-        <label for="c-10-providers-editproviderdrawer-props" class="badge ok as-toggle">9 prop types</label>
+        <label for="c-10-providers-editproviderdrawer-props" class="badge ok as-toggle">10 prop types</label>
         <label for="c-10-providers-editproviderdrawer-info" class="badge info as-toggle">1 info</label>
         <label for="c-10-providers-editproviderdrawer-stories" class="badge ok as-toggle">4 stories</label>
         
@@ -2672,7 +2672,7 @@ import { fn } from 'storybook/test';</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">9 prop types</span>
+              <span class="badge ok">10 prop types</span>
             </div>
             <pre><code>Component: src/modules/providers/ui/EditProviderDrawer.tsx::EditProviderDrawer</code></pre>
             <pre><code>Props:</code></pre>
@@ -2686,13 +2686,15 @@ descriptor?: { capabilities: { can_allocate_ip: boolean; can_discover_servers: b
 
 onClose: () =&gt; void
 
-onConnectionTested?: (providerId: number, state: ProviderConnectionTestState) =&gt; void
+onConnectionTested?: (providerId: number, state: ProviderConnectionTestState, persisted: boolean) =&gt; void
 
 onRetryCatalog?: () =&gt; void
 
-onUpdated?: (updated: { category: &quot;vm&quot; | &quot;dns&quot;; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }) =&gt; void
+onSelectNode?: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: &quot;xhttp&quot; | &quot;vision&quot; | &quot;ws&quot; | &quot;grpc&quot; | &quot;httpupgrade&quot;; ... 37 more ...; wg_ip: string; }) =&gt; void
 
-provider: { category: &quot;vm&quot; | &quot;dns&quot;; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; } | null</code></pre>
+onUpdated?: (updated: { category: &quot;vm&quot; | &quot;dns&quot;; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) =&gt; void
+
+provider: { category: &quot;vm&quot; | &quot;dns&quot;; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; } | null</code></pre>
           </div>
         </div>
     
@@ -9678,9 +9680,6 @@ import { fn } from 'storybook/test';</code></pre>
               <pre><code>const FullCatalogGridDesktop = () =&gt; (
   &lt;ProviderCatalogGrid
     descriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}
-    allDescriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}
-    categoryFilter=&quot;all&quot;
-    onCategoryFilterChange={fn()}
     search=&quot;&quot;
     onSearchChange={fn()}
     loading={false}
@@ -9701,9 +9700,6 @@ import { fn } from 'storybook/test';</code></pre>
               <pre><code>const FullCatalogGridRussian = () =&gt; (
   &lt;ProviderCatalogGrid
     descriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}
-    allDescriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}
-    categoryFilter=&quot;all&quot;
-    onCategoryFilterChange={fn()}
     search=&quot;&quot;
     onSearchChange={fn()}
     loading={false}
@@ -9724,9 +9720,6 @@ import { fn } from 'storybook/test';</code></pre>
               <pre><code>const CatalogMobileViewport = () =&gt; (
   &lt;ProviderCatalogGrid
     descriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC]}
-    allDescriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC]}
-    categoryFilter=&quot;all&quot;
-    onCategoryFilterChange={fn()}
     search=&quot;&quot;
     onSearchChange={fn()}
     loading={false}
@@ -9748,9 +9741,6 @@ import { fn } from 'storybook/test';</code></pre>
   &lt;div className=&quot;flex flex-col gap-6&quot;&gt;
     &lt;ProviderCatalogGrid
       descriptors={[]}
-      allDescriptors={[]}
-      categoryFilter=&quot;all&quot;
-      onCategoryFilterChange={fn()}
       search=&quot;&quot;
       onSearchChange={fn()}
       loading
@@ -9760,9 +9750,6 @@ import { fn } from 'storybook/test';</code></pre>
     /&gt;
     &lt;ProviderCatalogGrid
       descriptors={[]}
-      allDescriptors={MOCK_PROVIDER_CATALOG}
-      categoryFilter=&quot;dns&quot;
-      onCategoryFilterChange={fn()}
       search=&quot;missing&quot;
       onSearchChange={fn()}
       loading={false}
@@ -9772,9 +9759,6 @@ import { fn } from 'storybook/test';</code></pre>
     /&gt;
     &lt;ProviderCatalogGrid
       descriptors={[]}
-      allDescriptors={[]}
-      categoryFilter=&quot;all&quot;
-      onCategoryFilterChange={fn()}
       search=&quot;&quot;
       onSearchChange={fn()}
       loading={false}
@@ -9806,7 +9790,7 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> ProviderConfigDialog</h2>
       <div class="badges">
-        <label for="c-42-providers-providerconfigdialog-props" class="badge ok as-toggle">12 prop types</label>
+        <label for="c-42-providers-providerconfigdialog-props" class="badge ok as-toggle">13 prop types</label>
         <label for="c-42-providers-providerconfigdialog-info" class="badge info as-toggle">1 info</label>
         <label for="c-42-providers-providerconfigdialog-stories" class="badge ok as-toggle">6 stories</label>
         
@@ -9842,7 +9826,7 @@ import { fn } from 'storybook/test';</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">12 prop types</span>
+              <span class="badge ok">13 prop types</span>
             </div>
             <pre><code>Component: src/modules/providers/ui/ProviderConfigDialog.tsx::ProviderConfigDialog</code></pre>
             <pre><code>Props:</code></pre>
@@ -9856,19 +9840,21 @@ descriptor?: { capabilities: { can_allocate_ip: boolean; can_discover_servers: b
 
 mode: &quot;create&quot; | &quot;edit&quot;
 
-onConnectionTested?: (providerId: number, state: ProviderConnectionTestState) =&gt; void
+onConnectionTested?: (providerId: number, state: ProviderConnectionTestState, persisted: boolean) =&gt; void
 
-onCreated?: (created: { category: &quot;vm&quot; | &quot;dns&quot;; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }) =&gt; void
+onCreated?: (created: { category: &quot;vm&quot; | &quot;dns&quot;; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) =&gt; void
 
 onOpenChange: ((open: boolean) =&gt; void) | ((open: boolean) =&gt; void)
 
 onRetryCatalog?: () =&gt; void
 
-onUpdated?: (updated: { category: &quot;vm&quot; | &quot;dns&quot;; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }) =&gt; void
+onSelectNode?: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: &quot;xhttp&quot; | &quot;vision&quot; | &quot;ws&quot; | &quot;grpc&quot; | &quot;httpupgrade&quot;; ... 37 more ...; wg_ip: string; }) =&gt; void
+
+onUpdated?: (updated: { category: &quot;vm&quot; | &quot;dns&quot;; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) =&gt; void
 
 open: boolean
 
-provider?: { category: &quot;vm&quot; | &quot;dns&quot;; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; } | null</code></pre>
+provider?: { category: &quot;vm&quot; | &quot;dns&quot;; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; } | null</code></pre>
           </div>
         </div>
     
@@ -10205,7 +10191,7 @@ label: string
 
 onChange: (next: Record&lt;string, string&gt;) =&gt; void
 
-provider?: { category: &quot;vm&quot; | &quot;dns&quot;; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }</code></pre>
+provider?: { category: &quot;vm&quot; | &quot;dns&quot;; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }</code></pre>
           </div>
         </div>
     
@@ -10640,7 +10626,7 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> ProvidersTable</h2>
       <div class="badges">
-        <label for="c-46-providers-providerstable-props" class="badge ok as-toggle">20 prop types</label>
+        <label for="c-46-providers-providerstable-props" class="badge ok as-toggle">17 prop types</label>
         <label for="c-46-providers-providerstable-info" class="badge info as-toggle">1 info</label>
         <label for="c-46-providers-providerstable-stories" class="badge ok as-toggle">5 stories · 1 incomplete</label>
         
@@ -10676,19 +10662,15 @@ import { fn } from 'storybook/test';</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">20 prop types</span>
+              <span class="badge ok">17 prop types</span>
             </div>
             <pre><code>Component: src/modules/providers/ui/ProvidersTable.tsx::ProvidersTable</code></pre>
             <pre><code>Props:</code></pre>
-            <pre><code>allProviders: { category: &quot;vm&quot; | &quot;dns&quot;; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }[]
-
-boundNodesByProvider: ReadonlyMap&lt;number, { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: &quot;xhttp&quot; | &quot;vision&quot; | &quot;ws&quot; | &quot;grpc&quot; | &quot;httpupgrade&quot;; ... 37 more ...; wg_ip: string; }[]&gt;
+            <pre><code>boundNodesByProvider: ReadonlyMap&lt;number, { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: &quot;xhttp&quot; | &quot;vision&quot; | &quot;ws&quot; | &quot;grpc&quot; | &quot;httpupgrade&quot;; ... 37 more ...; wg_ip: string; }[]&gt;
 
 catalogError?: boolean = false
 
 catalogLoading?: boolean = false
-
-categoryFilter: &quot;all&quot; | &quot;dns&quot; | &quot;vm&quot;
 
 descriptorByKind: ReadonlyMap&lt;string, { capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: &quot;builtin&quot; | &quot;...
 
@@ -10698,11 +10680,9 @@ loading: boolean
 
 onAdd: () =&gt; void
 
-onCategoryFilterChange: (next: &quot;all&quot; | &quot;vm&quot; | &quot;dns&quot;) =&gt; void
+onDelete: (provider: { category: &quot;vm&quot; | &quot;dns&quot;; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) =&gt; void
 
-onDelete: (provider: { category: &quot;vm&quot; | &quot;dns&quot;; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }) =&gt; void
-
-onEdit: (provider: { category: &quot;vm&quot; | &quot;dns&quot;; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }) =&gt; void
+onEdit: (provider: { category: &quot;vm&quot; | &quot;dns&quot;; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) =&gt; void
 
 onRetry: () =&gt; void
 
@@ -10710,9 +10690,9 @@ onSearchChange: (next: string) =&gt; void
 
 onSelectNode?: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: &quot;xhttp&quot; | &quot;vision&quot; | &quot;ws&quot; | &quot;grpc&quot; | &quot;httpupgrade&quot;; ... 37 more ...; wg_ip: string; }) =&gt; void
 
-onTestConnection: (provider: { category: &quot;vm&quot; | &quot;dns&quot;; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }) =&gt; void
+onTestConnection: (provider: { category: &quot;vm&quot; | &quot;dns&quot;; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) =&gt; void
 
-providers: { category: &quot;vm&quot; | &quot;dns&quot;; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }[]
+providers: { category: &quot;vm&quot; | &quot;dns&quot;; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }[]
 
 search: string
 
@@ -10753,6 +10733,9 @@ import { fn } from 'storybook/test';</code></pre>
         category: &#39;vm&#39;,
         configured_keys: [&#39;api_token&#39;],
         public_config: {},
+        last_test_ok: true,
+        last_test_at: &#39;2026-12-01T12:00:00Z&#39;,
+        last_test_detail: &#39;Hetzner Cloud API reachable&#39;,
         created_at: &#39;2026-11-10T08:00:00Z&#39;,
         updated_at: &#39;2026-12-01T12:00:00Z&#39;,
       },
@@ -10761,11 +10744,13 @@ import { fn } from 'storybook/test';</code></pre>
         name: &#39;sprintbox-msk&#39;,
         kind: &#39;sprintbox&#39;,
         category: &#39;vm&#39;,
-        configured_keys: [&#39;api_token&#39;, &#39;auth_scheme&#39;, &#39;base_url&#39;],
+        configured_keys: [&#39;api_token&#39;, &#39;base_url&#39;],
         public_config: {
-          auth_scheme: &#39;Token&#39;,
           base_url: &#39;https://cp.sprintbox.ru/api/v1&#39;,
         },
+        last_test_ok: false,
+        last_test_at: &#39;2026-12-01T12:00:00Z&#39;,
+        last_test_detail: &#39;HTTP 401 unauthorized: token revoked&#39;,
         created_at: &#39;2026-11-12T08:00:00Z&#39;,
         updated_at: &#39;2026-12-01T12:00:00Z&#39;,
       },
@@ -10776,53 +10761,15 @@ import { fn } from 'storybook/test';</code></pre>
         category: &#39;dns&#39;,
         configured_keys: [&#39;api_token&#39;, &#39;zone_id&#39;],
         public_config: { zone_id: &#39;zone-example-001&#39; },
-        created_at: &#39;2026-11-15T08:00:00Z&#39;,
-        updated_at: &#39;2026-12-01T12:05:00Z&#39;,
-      },
-    ]}
-    allProviders={[
-      {
-        id: 1,
-        name: &#39;hetzner-eu-primary&#39;,
-        kind: &#39;hetzner&#39;,
-        category: &#39;vm&#39;,
-        configured_keys: [&#39;api_token&#39;],
-        public_config: {},
-        created_at: &#39;2026-11-10T08:00:00Z&#39;,
-        updated_at: &#39;2026-12-01T12:00:00Z&#39;,
-      },
-      {
-        id: 2,
-        name: &#39;sprintbox-msk&#39;,
-        kind: &#39;sprintbox&#39;,
-        category: &#39;vm&#39;,
-        configured_keys: [&#39;api_token&#39;, &#39;auth_scheme&#39;, &#39;base_url&#39;],
-        public_config: {
-          auth_scheme: &#39;Token&#39;,
-          base_url: &#39;https://cp.sprintbox.ru/api/v1&#39;,
-        },
-        created_at: &#39;2026-11-12T08:00:00Z&#39;,
-        updated_at: &#39;2026-12-01T12:00:00Z&#39;,
-      },
-      {
-        id: 3,
-        name: &#39;cf-edge-dns&#39;,
-        kind: &#39;cloudflare&#39;,
-        category: &#39;dns&#39;,
-        configured_keys: [&#39;api_token&#39;, &#39;zone_id&#39;],
-        public_config: { zone_id: &#39;zone-example-001&#39; },
+        last_test_ok: null,
+        last_test_at: null,
+        last_test_detail: &#39;&#39;,
         created_at: &#39;2026-11-15T08:00:00Z&#39;,
         updated_at: &#39;2026-12-01T12:05:00Z&#39;,
       },
     ]}
     descriptorByKind={new Map(MOCK_PROVIDER_CATALOG.map((d) =&gt; [d.kind, d]))}
     boundNodesByProvider={new Map([[1, MOCK_NODES.slice(0, 2)]])}
-    testStatesById={{
-      1: { ok: true, latencyMs: 42, detail: &#39;Hetzner Cloud API reachable&#39;, accountHint: &#39;3 servers&#39; },
-      2: { ok: false, latencyMs: 61, detail: &#39;HTTP 401 unauthorized: token revoked&#39; },
-    }}
-    categoryFilter=&quot;all&quot;
-    onCategoryFilterChange={fn()}
     search=&quot;&quot;
     onSearchChange={fn()}
     loading={false}
@@ -10846,15 +10793,8 @@ import { fn } from 'storybook/test';</code></pre>
               <pre><code>const Empty = () =&gt; (
   &lt;ProvidersTable
     providers={[]}
-    allProviders={[]}
     descriptorByKind={new Map(MOCK_PROVIDER_CATALOG.map((d) =&gt; [d.kind, d]))}
     boundNodesByProvider={new Map([[1, MOCK_NODES.slice(0, 2)]])}
-    testStatesById={{
-      1: { ok: true, latencyMs: 42, detail: &#39;Hetzner Cloud API reachable&#39;, accountHint: &#39;3 servers&#39; },
-      2: { ok: false, latencyMs: 61, detail: &#39;HTTP 401 unauthorized: token revoked&#39; },
-    }}
-    categoryFilter=&quot;all&quot;
-    onCategoryFilterChange={fn()}
     search=&quot;&quot;
     onSearchChange={fn()}
     loading={false}
@@ -10878,49 +10818,8 @@ import { fn } from 'storybook/test';</code></pre>
               <pre><code>const FilteredEmpty = () =&gt; (
   &lt;ProvidersTable
     providers={[]}
-    allProviders={[
-      {
-        id: 1,
-        name: &#39;hetzner-eu-primary&#39;,
-        kind: &#39;hetzner&#39;,
-        category: &#39;vm&#39;,
-        configured_keys: [&#39;api_token&#39;],
-        public_config: {},
-        created_at: &#39;2026-11-10T08:00:00Z&#39;,
-        updated_at: &#39;2026-12-01T12:00:00Z&#39;,
-      },
-      {
-        id: 2,
-        name: &#39;sprintbox-msk&#39;,
-        kind: &#39;sprintbox&#39;,
-        category: &#39;vm&#39;,
-        configured_keys: [&#39;api_token&#39;, &#39;auth_scheme&#39;, &#39;base_url&#39;],
-        public_config: {
-          auth_scheme: &#39;Token&#39;,
-          base_url: &#39;https://cp.sprintbox.ru/api/v1&#39;,
-        },
-        created_at: &#39;2026-11-12T08:00:00Z&#39;,
-        updated_at: &#39;2026-12-01T12:00:00Z&#39;,
-      },
-      {
-        id: 3,
-        name: &#39;cf-edge-dns&#39;,
-        kind: &#39;cloudflare&#39;,
-        category: &#39;dns&#39;,
-        configured_keys: [&#39;api_token&#39;, &#39;zone_id&#39;],
-        public_config: { zone_id: &#39;zone-example-001&#39; },
-        created_at: &#39;2026-11-15T08:00:00Z&#39;,
-        updated_at: &#39;2026-12-01T12:05:00Z&#39;,
-      },
-    ]}
     descriptorByKind={new Map(MOCK_PROVIDER_CATALOG.map((d) =&gt; [d.kind, d]))}
     boundNodesByProvider={new Map([[1, MOCK_NODES.slice(0, 2)]])}
-    testStatesById={{
-      1: { ok: true, latencyMs: 42, detail: &#39;Hetzner Cloud API reachable&#39;, accountHint: &#39;3 servers&#39; },
-      2: { ok: false, latencyMs: 61, detail: &#39;HTTP 401 unauthorized: token revoked&#39; },
-    }}
-    categoryFilter=&quot;dns&quot;
-    onCategoryFilterChange={fn()}
     search=&quot;nonexistent&quot;
     onSearchChange={fn()}
     loading={false}
@@ -10944,15 +10843,8 @@ import { fn } from 'storybook/test';</code></pre>
               <pre><code>const ErrorState = () =&gt; (
   &lt;ProvidersTable
     providers={[]}
-    allProviders={[]}
     descriptorByKind={new Map(MOCK_PROVIDER_CATALOG.map((d) =&gt; [d.kind, d]))}
     boundNodesByProvider={new Map([[1, MOCK_NODES.slice(0, 2)]])}
-    testStatesById={{
-      1: { ok: true, latencyMs: 42, detail: &#39;Hetzner Cloud API reachable&#39;, accountHint: &#39;3 servers&#39; },
-      2: { ok: false, latencyMs: 61, detail: &#39;HTTP 401 unauthorized: token revoked&#39; },
-    }}
-    categoryFilter=&quot;all&quot;
-    onCategoryFilterChange={fn()}
     search=&quot;&quot;
     onSearchChange={fn()}
     loading={false}
@@ -10984,43 +10876,11 @@ import { fn } from 'storybook/test';</code></pre>
         category: &#39;vm&#39;,
         configured_keys: [],
         public_config: {},
+        last_test_ok: null,
+        last_test_at: null,
+        last_test_detail: &#39;&#39;,
         created_at: &#39;2026-10-01T08:00:00Z&#39;,
         updated_at: &#39;2026-10-01T08:00:00Z&#39;,
-      },
-    ]}
-    allProviders={[
-      {
-        id: 1,
-        name: &#39;hetzner-eu-primary&#39;,
-        kind: &#39;hetzner&#39;,
-        category: &#39;vm&#39;,
-        configured_keys: [&#39;api_token&#39;],
-        public_config: {},
-        created_at: &#39;2026-11-10T08:00:00Z&#39;,
-        updated_at: &#39;2026-12-01T12:00:00Z&#39;,
-      },
-      {
-        id: 2,
-        name: &#39;sprintbox-msk&#39;,
-        kind: &#39;sprintbox&#39;,
-        category: &#39;vm&#39;,
-        configured_keys: [&#39;api_token&#39;, &#39;auth_scheme&#39;, &#39;base_url&#39;],
-        public_config: {
-          auth_scheme: &#39;Token&#39;,
-          base_url: &#39;https://cp.sprintbox.ru/api/v1&#39;,
-        },
-        created_at: &#39;2026-11-12T08:00:00Z&#39;,
-        updated_at: &#39;2026-12-01T12:00:00Z&#39;,
-      },
-      {
-        id: 3,
-        name: &#39;cf-edge-dns&#39;,
-        kind: &#39;cloudflare&#39;,
-        category: &#39;dns&#39;,
-        configured_keys: [&#39;api_token&#39;, &#39;zone_id&#39;],
-        public_config: { zone_id: &#39;zone-example-001&#39; },
-        created_at: &#39;2026-11-15T08:00:00Z&#39;,
-        updated_at: &#39;2026-12-01T12:05:00Z&#39;,
       },
     ]}
     descriptorByKind={new Map(MOCK_PROVIDER_CATALOG.map((d) =&gt; [d.kind, d]))}
@@ -11034,12 +10894,6 @@ import { fn } from 'storybook/test';</code></pre>
         })),
       ],
     ])}
-    testStatesById={{
-      1: { ok: true, latencyMs: 42, detail: &#39;Hetzner Cloud API reachable&#39;, accountHint: &#39;3 servers&#39; },
-      2: { ok: false, latencyMs: 61, detail: &#39;HTTP 401 unauthorized: token revoked&#39; },
-    }}
-    categoryFilter=&quot;all&quot;
-    onCategoryFilterChange={fn()}
     search=&quot;&quot;
     onSearchChange={fn()}
     loading={false}

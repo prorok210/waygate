@@ -109,9 +109,9 @@
             "name": "dnsProviders",
             "required": false,
             "type": {
-              "name": "readonly { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }[]",
+              "name": "readonly { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }[]",
               "element": {
-                "name": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }"
+                "name": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }"
               }
             },
             "description": "",
@@ -261,16 +261,16 @@
           "description": "",
           "type": {
             "required": false,
-            "raw": "readonly { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }[]",
+            "raw": "readonly { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }[]",
             "name": "array",
             "value": {
               "name": "other",
-              "value": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }"
+              "value": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }"
             }
           },
           "table": {
             "type": {
-              "summary": "readonly { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }[]"
+              "summary": "readonly { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }[]"
             }
           }
         },
