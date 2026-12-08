@@ -4,6 +4,7 @@ import type { RequestOptions } from '@/api/client';
 import { toQueryString } from '@/api/queryString';
 import type {
   CreateProviderRequest,
+  ListProviderZonesRequest,
   OKResponse,
   PatchProviderRequest,
   ProviderCatalogResponse,
@@ -12,6 +13,7 @@ import type {
   ProviderListResponse,
   ProviderServersResponse,
   ProviderTestResponse,
+  ProviderZonesResponse,
   TestProviderRequest,
 } from '@/api/types';
 import { createQueryKeys } from '@/common/queryKeys';
@@ -44,6 +46,8 @@ export const providersApi = {
     apiClient.patch<ProviderDTO>(`/api/v1/providers/${id}`, body),
   testConfig: (body: TestProviderRequest) =>
     apiClient.post<ProviderTestResponse>('/api/v1/providers/test', body),
+  listZones: (body: ListProviderZonesRequest, options?: RequestOptions) =>
+    apiClient.post<ProviderZonesResponse>('/api/v1/providers/zones', body, options),
   testById: (id: number) => apiClient.post<ProviderTestResponse>(`/api/v1/providers/${id}/test`, {}),
   remove: (id: number) => apiClient.delete<OKResponse>(`/api/v1/providers/${id}`),
 };

@@ -17,6 +17,7 @@ export type {
 } from './model/providerHelpers';
 export {
   buildCreateProviderPayload,
+  buildListProviderZonesPayload,
   buildPatchProviderPayload,
   buildTestProviderPayload,
   createEditProviderDefaultValues,
@@ -32,6 +33,8 @@ export type {
   EditProviderFormValues,
   ProviderFormErrorCode,
 } from './model/provider.schema';
+export { useCloudflareZones } from './hooks/useCloudflareZones';
+export type { CloudflareZonesState } from './hooks/useCloudflareZones';
 export {
   translateConfigFieldErrors,
   translateProviderFormError,
@@ -46,7 +49,11 @@ export {
   useTestProviderConfigMutation,
   useUpdateProviderMutation,
 } from './hooks/useProviderMutations';
+export { CloudflareZoneField } from './ui/CloudflareZoneField';
+export type { CloudflareZoneFieldProps } from './ui/CloudflareZoneField';
 export { EditProviderDrawer } from './ui/EditProviderDrawer';
+export { ProviderBoundNodesCell } from './ui/ProviderBoundNodesCell';
+export type { ProviderBoundNodesCellProps } from './ui/ProviderBoundNodesCell';
 export { ProviderCatalogCard } from './ui/ProviderCatalogCard';
 export type { ProviderCatalogCardProps } from './ui/ProviderCatalogCard';
 export { ProviderCatalogGrid } from './ui/ProviderCatalogGrid';

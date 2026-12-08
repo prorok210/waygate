@@ -359,16 +359,13 @@ describe('Unified centered resource form dialogs', () => {
     ).not.toBeInTheDocument();
     gwRender.unmount();
 
-    // 2. ProviderConfigDialog (create) validates required name and required dynamic API Token
+    // 2. ProviderConfigDialog (create) allows optional name and validates required dynamic API Token
     const provRender = renderWithProviders(
       <ProviderConfigDialog mode="create" open descriptor={SAMPLE_CATALOG[0]!} onOpenChange={vi.fn()} />,
     );
     const provDialog = await screen.findByRole('dialog');
     await user.click(within(provDialog).getByRole('button', { name: 'Create Provider' }));
-    expect(await within(provDialog).findByText('Provider name is required.')).toBeInTheDocument();
-    await user.type(within(provDialog).getByLabelText(/Provider Instance Name/i), 'hetzner-check');
     expect(within(provDialog).queryByText('Provider name is required.')).not.toBeInTheDocument();
-    await user.click(within(provDialog).getByRole('button', { name: 'Create Provider' }));
     expect(await within(provDialog).findByText('API Token is required.')).toBeInTheDocument();
     provRender.unmount();
 

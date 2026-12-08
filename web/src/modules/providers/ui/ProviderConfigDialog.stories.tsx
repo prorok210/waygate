@@ -28,6 +28,7 @@ export const CreateHetzner = meta.story({
   play: async () => {
     const dialog = await screen.findByRole('dialog');
     await expect(within(dialog).getByTestId('provider-logo-hetzner')).toBeVisible();
+    await expect(within(dialog).getByText('Optional')).toBeVisible();
     const tokenInput = await within(dialog).findByLabelText(/API Token/i);
     await expect(tokenInput).toHaveAttribute('autocomplete', 'new-password');
     await expect(within(dialog).queryByLabelText(/API Base URL/i)).not.toBeInTheDocument();
@@ -44,14 +45,15 @@ export const CreateSprintboxExpandedAdvanced = meta.story({
   play: async ({ userEvent }) => {
     const dialog = await screen.findByRole('dialog');
     await expect(within(dialog).getByTestId('provider-logo-sprintbox')).toBeVisible();
-    const toggle = await within(dialog).findByRole('button', { name: /Advanced options/i });
+    const toggle = await within(dialog).findByRole('button', { name: /Advanced options \(1\)/i });
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await userEvent.click(toggle);
-    await expect(within(dialog).getByLabelText(/Auth Scheme/i)).toBeVisible();
+    await expect(within(dialog).getByLabelText(/API Base URL/i)).toBeVisible();
+    await expect(within(dialog).queryByLabelText(/Auth Scheme/i)).not.toBeInTheDocument();
   },
 });
 
-export const CreateCloudflareWithConnectionTest = meta.story({
+export const CreateCloudflareWithZoneSelectionAndTest = meta.story({
   args: {
     mode: 'create',
     open: true,
@@ -60,12 +62,20 @@ export const CreateCloudflareWithConnectionTest = meta.story({
   },
   play: async ({ userEvent }) => {
     const dialog = await screen.findByRole('dialog');
+    await expect(within(dialog).getByTestId('cloudflare-token-scopes-note')).toBeVisible();
+    await expect(within(dialog).getByRole('button', { name: 'Load zones' })).toBeDisabled();
+
     await userEvent.type(within(dialog).getByLabelText(/API Token/i), 'example-cf-token');
-    await userEvent.type(within(dialog).getByLabelText(/Default Zone ID/i), 'zone-example-001');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Load zones' }));
+    await expect(await within(dialog).findByText(/3 available/i)).toBeVisible();
+
+    await userEvent.click(within(dialog).getByLabelText(/Default Zone/i));
+    await userEvent.click(await screen.findByRole('option', { name: /edge\.example\.com/i }));
+
     await userEvent.click(within(dialog).getByRole('button', { name: /Test Connection/i }));
     const banner = await within(dialog).findByTestId('provider-test-result');
     await expect(within(banner).getByText('Connection verified')).toBeVisible();
-    await expect(within(banner).getByText('example.com (zone-example-001)')).toBeVisible();
+    await expect(within(banner).getByText('example.com (zone-example-002)')).toBeVisible();
   },
 });
 
@@ -82,11 +92,14 @@ export const EditCloudflareUpdateZoneOnly = meta.story({
   play: async ({ userEvent }) => {
     const dialog = await screen.findByRole('dialog');
     await expect(within(dialog).getByTestId('saved-secret-api_token')).toBeVisible();
+    await expect(within(dialog).getByTestId('cloudflare-token-scopes-note')).toBeVisible();
     await expect(within(dialog).getByRole('button', { name: 'Save Changes' })).toBeDisabled();
-    const zoneInput = within(dialog).getByLabelText(/Default Zone ID/i);
-    await userEvent.clear(zoneInput);
-    await userEvent.type(zoneInput, 'zone-example-002');
+    await expect(await within(dialog).findByText(/3 available/i)).toBeVisible();
+
+    await userEvent.click(within(dialog).getByLabelText(/Default Zone/i));
+    await userEvent.click(await screen.findByRole('option', { name: /edge\.example\.com/i }));
     await expect(within(dialog).getByRole('button', { name: 'Save Changes' })).toBeEnabled();
+
     await userEvent.click(within(dialog).getByRole('button', { name: /Test Connection/i }));
     const banner = await within(dialog).findByTestId('provider-test-result');
     await expect(within(banner).getByText('Connection verified')).toBeVisible();

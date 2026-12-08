@@ -1,4 +1,5 @@
 import type { NodeDTO, ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
+import type { ProviderConnectionTestState } from '../model/providerHelpers';
 import { ProviderConfigDialog } from './ProviderConfigDialog';
 
 export interface EditProviderDrawerProps {
@@ -9,6 +10,7 @@ export interface EditProviderDrawerProps {
   onRetryCatalog?: () => void;
   boundNodes?: readonly NodeDTO[];
   onUpdated?: (updated: ProviderDTO) => void;
+  onConnectionTested?: (providerId: number, state: ProviderConnectionTestState) => void;
   onClose: () => void;
 }
 
@@ -20,6 +22,7 @@ export function EditProviderDrawer({
   onRetryCatalog,
   boundNodes,
   onUpdated,
+  onConnectionTested,
   onClose,
 }: EditProviderDrawerProps) {
   return (
@@ -33,6 +36,7 @@ export function EditProviderDrawer({
       onRetryCatalog={onRetryCatalog}
       boundNodes={boundNodes}
       onUpdated={onUpdated}
+      onConnectionTested={onConnectionTested}
       onOpenChange={(next) => {
         if (!next) onClose();
       }}

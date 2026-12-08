@@ -12,6 +12,7 @@ import {
 import { useI18n } from '@/i18n';
 import { useCreateProviderConfigForm } from '../hooks/useCreateProviderConfigForm';
 import { useEditProviderForm } from '../hooks/useEditProviderForm';
+import type { ProviderConnectionTestState } from '../model/providerHelpers';
 import { ProviderConnectionTestStatus } from './ProviderConnectionTestStatus';
 import { ProviderDescriptorSummary } from './ProviderDescriptorSummary';
 import { ProviderFieldsSection } from './ProviderFieldsSection';
@@ -36,6 +37,7 @@ export interface ProviderConfigEditProps {
   boundNodes?: readonly NodeDTO[];
   onOpenChange: (open: boolean) => void;
   onUpdated?: (updated: ProviderDTO) => void;
+  onConnectionTested?: (providerId: number, state: ProviderConnectionTestState) => void;
 }
 
 export type ProviderConfigDialogProps = ProviderConfigCreateProps | ProviderConfigEditProps;
@@ -58,6 +60,7 @@ function CreateProviderConfigBody({
   const {
     form,
     effectiveConfigValues,
+    cloudflareZones,
     configErrors,
     formError,
     testState,
@@ -129,14 +132,22 @@ function CreateProviderConfigBody({
         <form.Field name="name">
           {(field) => {
             const error = firstErrorString(field.state.meta.errors);
+            const autoExample = `${descriptor.kind}-1`;
             return (
-              <FormField id="add-prov-name" label={t('providers.fieldInstanceName')} required error={error}>
+              <FormField
+                id="add-prov-name"
+                label={t('providers.fieldInstanceName')}
+                optional
+                optionalLabel={t('providers.fieldInstanceNameOptional')}
+                helperText={t('providers.fieldInstanceNameAutoHint', { example: autoExample })}
+                error={error}
+              >
                 <TextInput
                   id="add-prov-name"
                   monospace
                   autoComplete="off"
                   hasError={Boolean(error)}
-                  placeholder={`${descriptor.kind}-main`}
+                  placeholder={autoExample}
                   value={field.state.value}
                   onChange={(e) => {
                     field.handleChange(e.target.value);
@@ -160,9 +171,11 @@ function CreateProviderConfigBody({
             <ProviderFieldsSection
               key={descriptor.kind}
               fields={descriptor.fields}
+              providerKind={descriptor.kind}
               idPrefix="provider-field"
               values={effectiveConfigValues}
               errors={configErrors}
+              cloudflareZones={cloudflareZones}
               onChange={setConfigFieldValue}
             />
           </div>
@@ -184,6 +197,7 @@ function EditProviderConfigBody({
   onRetryCatalog,
   boundNodes = [],
   onUpdated,
+  onConnectionTested,
   onClose,
 }: {
   provider: ProviderDTO;
@@ -193,12 +207,14 @@ function EditProviderConfigBody({
   onRetryCatalog?: () => void;
   boundNodes?: readonly NodeDTO[];
   onUpdated?: (updated: ProviderDTO) => void;
+  onConnectionTested?: (providerId: number, state: ProviderConnectionTestState) => void;
   onClose: () => void;
 }) {
   const { t } = useI18n();
   const {
     form,
     effectiveConfigValues,
+    cloudflareZones,
     configErrors,
     formError,
     testState,
@@ -209,7 +225,7 @@ function EditProviderConfigBody({
     setConfigFieldValue,
     handleTestConnection,
     handleSubmit,
-  } = useEditProviderForm({ provider, descriptor, onUpdated, onClose });
+  } = useEditProviderForm({ provider, descriptor, onUpdated, onConnectionTested, onClose });
 
   const categoryLabel = provider.category === 'vm' ? t('providers.categoryVm') : t('providers.categoryDns');
   const waitingForSchema = catalogLoading && !descriptor;
@@ -372,11 +388,13 @@ function EditProviderConfigBody({
                 <span className="type-header text-fg-muted">{t('providers.credentialsSectionTitle')}</span>
                 <ProviderFieldsSection
                   fields={descriptor.fields}
+                  providerKind={provider.kind}
                   idPrefix="edit-provider-field"
                   values={effectiveConfigValues}
                   errors={configErrors}
                   configuredKeys={provider.configured_keys}
                   preserveConfiguredSecrets
+                  cloudflareZones={cloudflareZones}
                   onChange={setConfigFieldValue}
                 />
               </div>
@@ -418,6 +436,7 @@ export function ProviderConfigDialog(props: ProviderConfigDialogProps) {
       onRetryCatalog={props.onRetryCatalog}
       boundNodes={props.boundNodes}
       onUpdated={props.onUpdated}
+      onConnectionTested={props.onConnectionTested}
       onClose={() => props.onOpenChange(false)}
     />
   );

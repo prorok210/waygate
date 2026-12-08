@@ -70,7 +70,7 @@ test.describe('Server Discovery & Cloud VM Status (#223)', () => {
       await provDialog.locator('#provider-field-api_token').fill('example-e2e-token');
       await provDialog.getByRole('button', { name: 'Create Provider' }).click();
       await expect(provDialog).toBeHidden();
-      await page.getByRole('button', { name: 'Back to Providers' }).click();
+      await expect(page).toHaveURL(/\/providers$/);
       await expect(page.getByRole('table').getByText(exampleProvName)).toBeVisible();
 
       // 2. Open AddNodeDrawer, enter RFC public IP matching ex-srv-1 (198.51.100.10), pick provider, and Find by IP.

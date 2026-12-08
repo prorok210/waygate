@@ -1,23 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { nodesApi } from '@/modules/nodes';
 import { providersApi } from '@/modules/providers';
 import { AddProviderPage } from '@/pages/AddProviderPage';
-import { renderWithProviders, selectRadixOption } from '@/test/testUtils';
-import { SAMPLE_CATALOG, SAMPLE_PROVIDERS, makeNode } from './fixtures';
+import { renderWithProviders, renderWithRoutes, selectRadixOption } from '@/test/testUtils';
+import { SAMPLE_CATALOG } from './fixtures';
 
 describe('AddProviderPage (/providers/new)', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.spyOn(providersApi, 'catalog').mockResolvedValue({ items: SAMPLE_CATALOG });
-    vi.spyOn(providersApi, 'list').mockResolvedValue({ items: SAMPLE_PROVIDERS });
-    vi.spyOn(nodesApi, 'list').mockResolvedValue({
-      items: [makeNode({ id: 10, name: 'edge-eu-01', ip_provider_id: 1, dns_provider_id: 2 })],
-    });
   });
 
-  it('renders breadcrumbs, provider logos, capability lists, category/search filters, and configured statuses', async () => {
+  it('renders breadcrumbs, logos, and clean cards showing only capabilities and Create button', async () => {
     const user = userEvent.setup();
     renderWithProviders(<AddProviderPage />, { initialEntries: ['/providers/new'] });
 
@@ -31,19 +26,24 @@ describe('AddProviderPage (/providers/new)', () => {
     const hetznerCard = await screen.findByTestId('provider-catalog-card-hetzner');
     expect(within(hetznerCard).getByTestId('provider-logo-hetzner')).toBeInTheDocument();
     expect(within(hetznerCard).getByText('Hetzner Cloud')).toBeInTheDocument();
-    expect(within(hetznerCard).getByText('Configured')).toBeInTheDocument();
     expect(within(hetznerCard).getByText('Allocate IP')).toBeInTheDocument();
     expect(within(hetznerCard).getByText('Server Discovery')).toBeInTheDocument();
-    expect(within(hetznerCard).getByRole('button', { name: 'Update' })).toBeInTheDocument();
-    expect(within(hetznerCard).getByRole('button', { name: 'Create Another' })).toBeInTheDocument();
+    expect(within(hetznerCard).getByRole('button', { name: 'Create' })).toBeInTheDocument();
+    expect(within(hetznerCard).queryByText('VM / IP')).not.toBeInTheDocument();
+    expect(within(hetznerCard).queryByText(/Configured/i)).not.toBeInTheDocument();
+    expect(within(hetznerCard).queryByRole('button', { name: /Update/i })).not.toBeInTheDocument();
+    expect(within(hetznerCard).queryByRole('button', { name: /Create Another/i })).not.toBeInTheDocument();
 
     const sprintboxCard = screen.getByTestId('provider-catalog-card-sprintbox');
     expect(within(sprintboxCard).getByTestId('provider-logo-sprintbox')).toBeInTheDocument();
     expect(within(sprintboxCard).getByRole('button', { name: 'Create' })).toBeInTheDocument();
+    expect(within(sprintboxCard).queryByText('VM / IP')).not.toBeInTheDocument();
 
     const cfCard = screen.getByTestId('provider-catalog-card-cloudflare');
     expect(within(cfCard).getByTestId('provider-logo-cloudflare')).toBeInTheDocument();
     expect(within(cfCard).getByText('Manage DNS')).toBeInTheDocument();
+    expect(within(cfCard).queryByText('DNS')).not.toBeInTheDocument();
+    expect(within(cfCard).queryByText(/zone_id=/i)).not.toBeInTheDocument();
 
     // Filter by category DNS
     await user.click(screen.getByRole('button', { name: /DNS \(1\)/i }));
@@ -65,7 +65,7 @@ describe('AddProviderPage (/providers/new)', () => {
     expect(screen.getByTestId('provider-catalog-card-sprintbox')).toBeInTheDocument();
   });
 
-  it('opens locked ProviderConfigDialog from Sprintbox card with Test Connection, Advanced options, and creates provider', async () => {
+  it('creates Sprintbox provider without entering name (optional auto-sequence), hides Auth Scheme / *Path, and navigates back to /providers', async () => {
     const user = userEvent.setup();
     const testConfigSpy = vi.spyOn(providersApi, 'testConfig').mockResolvedValue({
       ok: true,
@@ -73,155 +73,132 @@ describe('AddProviderPage (/providers/new)', () => {
       detail: 'Sprintbox API reachable',
       account_hint: '2 servers',
     });
-    const createdProvider = {
+    const createSpy = vi.spyOn(providersApi, 'create').mockResolvedValue({
       id: 3,
-      name: 'sprintbox-backup',
+      name: 'sprintbox-1',
       kind: 'sprintbox',
-      category: 'vm' as const,
-      configured_keys: ['api_token', 'auth_scheme'],
-      public_config: { auth_scheme: 'Token' },
+      category: 'vm',
+      configured_keys: ['api_token'],
+      public_config: {},
       created_at: '2026-12-01T00:00:00Z',
       updated_at: '2026-12-01T00:00:00Z',
-    };
-    const createSpy = vi.spyOn(providersApi, 'create').mockResolvedValue(createdProvider);
-    vi.spyOn(providersApi, 'list')
-      .mockResolvedValueOnce({ items: SAMPLE_PROVIDERS })
-      .mockResolvedValueOnce({ items: [...SAMPLE_PROVIDERS, createdProvider] });
+    });
 
-    renderWithProviders(<AddProviderPage />, { initialEntries: ['/providers/new'] });
+    renderWithRoutes(
+      [
+        { path: '/providers/new', element: <AddProviderPage /> },
+        { path: '/providers', element: <div data-testid="providers-list-route">Providers List</div> },
+      ],
+      { initialEntries: ['/providers/new'] },
+    );
 
     const sbCard = await screen.findByTestId('provider-catalog-card-sprintbox');
     await user.click(within(sbCard).getByRole('button', { name: 'Create' }));
 
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('Configure Sprintbox')).toBeInTheDocument();
-    expect(within(dialog).queryByLabelText(/Provider Type/i)).not.toBeInTheDocument();
-    expect(within(dialog).queryByLabelText(/Auth Scheme/i)).not.toBeInTheDocument();
+    expect(within(dialog).getByText('Optional')).toBeInTheDocument();
 
     const tokenInput = within(dialog).getByLabelText(/API Token/i);
     expect(tokenInput).toHaveAttribute('autocomplete', 'new-password');
 
-    await user.click(within(dialog).getByRole('button', { name: /Advanced options \(2\)/i }));
-    await user.type(within(dialog).getByLabelText(/Provider Instance Name/i), 'sprintbox-backup');
+    await user.click(within(dialog).getByRole('button', { name: /Advanced options \(1\)/i }));
+    expect(within(dialog).getByLabelText(/API Base URL/i)).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText(/Auth Scheme/i)).not.toBeInTheDocument();
+    expect(within(dialog).queryByLabelText(/List IPs Path/i)).not.toBeInTheDocument();
+
     await user.type(tokenInput, 'example-sb-token');
-    await selectRadixOption(user, within(dialog).getByLabelText(/Auth Scheme/i), 'Token');
 
     await user.click(within(dialog).getByRole('button', { name: 'Test Connection' }));
     await waitFor(() =>
       expect(testConfigSpy).toHaveBeenCalledWith({
         kind: 'sprintbox',
-        config: {
-          api_token: 'example-sb-token',
-          auth_scheme: 'Token',
-        },
+        config: { api_token: 'example-sb-token' },
       }),
     );
     expect(await within(dialog).findByTestId('provider-test-result')).toHaveTextContent('2 servers');
 
+    // Submit with blank name -> omits name so backend generates sprintbox-1
     await user.click(within(dialog).getByRole('button', { name: 'Create Provider' }));
     await waitFor(() =>
       expect(createSpy).toHaveBeenCalledWith({
-        name: 'sprintbox-backup',
         kind: 'sprintbox',
-        config: {
-          api_token: 'example-sb-token',
-          auth_scheme: 'Token',
-        },
+        config: { api_token: 'example-sb-token' },
       }),
     );
 
-    // Card transitions immediately to Configured with Update button
-    await waitFor(() => {
-      const updatedCard = screen.getByTestId('provider-catalog-card-sprintbox');
-      expect(within(updatedCard).getByText('Configured')).toBeInTheDocument();
-      expect(within(updatedCard).getByRole('button', { name: 'Update' })).toBeInTheDocument();
-    });
+    expect(await screen.findByTestId('providers-list-route')).toBeInTheDocument();
   });
 
-  it('updates configured Cloudflare zone_id directly from card without re-entering api_token and supports multi-instance cards', async () => {
+  it('shows Cloudflare token scopes note and loads selectable zones only after token is entered (no manual zone input)', async () => {
     const user = userEvent.setup();
-    const secondCF = {
+    const listZonesSpy = vi.spyOn(providersApi, 'listZones').mockResolvedValue({
+      items: [
+        { id: 'zone-example-001', name: 'example.com', status: 'active' },
+        { id: 'zone-example-002', name: 'edge.example.com', status: 'active' },
+      ],
+    });
+    const createSpy = vi.spyOn(providersApi, 'create').mockResolvedValue({
       id: 4,
-      name: 'cf-dns-secondary',
+      name: 'cloudflare-1',
       kind: 'cloudflare',
-      category: 'dns' as const,
+      category: 'dns',
       configured_keys: ['api_token', 'zone_id'],
-      public_config: { zone_id: 'zone-example-009' },
+      public_config: { zone_id: 'zone-example-002' },
       created_at: '2026-12-01T00:00:00Z',
       updated_at: '2026-12-01T00:00:00Z',
-    };
-    vi.spyOn(providersApi, 'list').mockResolvedValue({
-      items: [...SAMPLE_PROVIDERS, secondCF],
-    });
-    const patchSpy = vi.spyOn(providersApi, 'patch').mockResolvedValue({
-      ...SAMPLE_PROVIDERS[1]!,
-      public_config: { zone_id: 'zone-updated-999' },
     });
 
     renderWithProviders(<AddProviderPage />, { initialEntries: ['/providers/new'] });
 
     const cfCard = await screen.findByTestId('provider-catalog-card-cloudflare');
-    expect(within(cfCard).getByText('Configured: 2')).toBeInTheDocument();
-    await user.click(within(cfCard).getByRole('button', { name: 'Update cf-dns' }));
+    await user.click(within(cfCard).getByRole('button', { name: 'Create' }));
 
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByTestId('saved-secret-api_token')).toBeInTheDocument();
-    expect(dialog.querySelector('input[type="password"]')).toBeNull();
-    expect(within(dialog).getByRole('button', { name: 'Save Changes' })).toBeDisabled();
+    expect(within(dialog).getByTestId('cloudflare-token-scopes-note')).toHaveTextContent(
+      /Zone → Zone → Read.*Zone → DNS → Edit/i,
+    );
 
-    const zoneInput = within(dialog).getByLabelText(/Default Zone ID/i);
-    await user.clear(zoneInput);
-    await user.type(zoneInput, 'zone-updated-999');
+    const loadZonesBtn = within(dialog).getByRole('button', { name: 'Load zones' });
+    expect(loadZonesBtn).toBeDisabled();
+    expect(within(dialog).getByLabelText(/Default Zone/i)).toBeDisabled();
+    expect(dialog.querySelector('input[id$="zone_id"]')).toBeNull();
 
-    const saveBtn = within(dialog).getByRole('button', { name: 'Save Changes' });
-    expect(saveBtn).toBeEnabled();
-    await user.click(saveBtn);
+    await user.type(within(dialog).getByLabelText(/API Token/i), 'cf-create-tok');
+    expect(loadZonesBtn).toBeEnabled();
+    await user.click(loadZonesBtn);
 
     await waitFor(() =>
-      expect(patchSpy).toHaveBeenCalledWith(2, {
-        name: 'cf-dns',
-        config: { zone_id: 'zone-updated-999' },
+      expect(listZonesSpy).toHaveBeenCalledWith({
+        kind: 'cloudflare',
+        config: { api_token: 'cf-create-tok' },
+      }),
+    );
+
+    await selectRadixOption(user, within(dialog).getByLabelText(/Default Zone/i), /edge\.example\.com/);
+    await user.click(within(dialog).getByRole('button', { name: 'Create Provider' }));
+
+    await waitFor(() =>
+      expect(createSpy).toHaveBeenCalledWith({
+        kind: 'cloudflare',
+        config: { api_token: 'cf-create-tok', zone_id: 'zone-example-002' },
       }),
     );
   });
 
-  it('surfaces catalog and providers query failures with working Retry actions and prioritizes non-advanced public hints', async () => {
+  it('surfaces catalog query failure with working Retry action', async () => {
     const user = userEvent.setup();
     const catalogSpy = vi
       .spyOn(providersApi, 'catalog')
       .mockRejectedValueOnce(new Error('catalog service unavailable'))
       .mockResolvedValue({ items: SAMPLE_CATALOG });
-    const listSpy = vi
-      .spyOn(providersApi, 'list')
-      .mockRejectedValueOnce(new Error('providers list failed'))
-      .mockRejectedValueOnce(new Error('providers list failed'))
-      .mockResolvedValue({
-        items: [
-          {
-            ...SAMPLE_PROVIDERS[1]!,
-            public_config: {
-              base_url: 'https://cf.example.com/client/v4',
-              zone_id: 'zone-priority-007',
-            },
-          },
-        ],
-      });
 
     renderWithProviders(<AddProviderPage />, { initialEntries: ['/providers/new'] });
 
-    // Catalog error surfaces with Retry; clicking Retry loads catalog while persistent providers list error still surfaces cleanly
     expect(await screen.findByText('catalog service unavailable')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(catalogSpy).toHaveBeenCalledTimes(2));
 
-    expect(await screen.findByText('Failed to load configured providers')).toBeInTheDocument();
-    expect(screen.getByText('providers list failed')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(listSpy).toHaveBeenCalledTimes(3));
-
-    const cfCard = await screen.findByTestId('provider-catalog-card-cloudflare');
-    expect(within(cfCard).getByText('zone_id=zone-priority-007')).toBeInTheDocument();
-    expect(within(cfCard).queryByText(/base_url=/)).not.toBeInTheDocument();
+    expect(await screen.findByTestId('provider-catalog-card-cloudflare')).toBeInTheDocument();
   });
 });

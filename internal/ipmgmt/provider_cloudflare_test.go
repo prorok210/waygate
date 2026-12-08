@@ -485,3 +485,72 @@ func TestCloudflareProvider_TestConnection(t *testing.T) {
 	assert.NotContains(t, authRes.Detail, testToken)
 	assert.Contains(t, authRes.Detail, "[REDACTED]")
 }
+
+func TestCloudflareProviderListZones(t *testing.T) {
+	t.Parallel()
+
+	const testToken = "cf-zones-tok"
+	failAuth := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "Bearer "+testToken, r.Header.Get("Authorization"))
+		w.Header().Set("Content-Type", "application/json")
+		if failAuth {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"success":false,"errors":[{"code":10000,"message":"invalid token ` + testToken + `"}]}`))
+			return
+		}
+		if r.URL.Path != "/zones" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		switch r.URL.Query().Get("page") {
+		case "1":
+			items := make([]map[string]string, 0, cfZonesPerPage)
+			items = append(items, map[string]string{"id": "zone-b", "name": "zeta.example.com", "status": "active"})
+			for i := 1; i < cfZonesPerPage; i++ {
+				items = append(items, map[string]string{
+					"id":     fmt.Sprintf("zone-p1-%02d", i),
+					"name":   fmt.Sprintf("m%02d.example.com", i),
+					"status": "active",
+				})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success":     true,
+				"result":      items,
+				"result_info": map[string]int{"page": 1, "per_page": cfZonesPerPage, "total_pages": 2},
+			})
+		case "2":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"result": []map[string]string{
+					{"id": "zone-a", "name": "alpha.example.com", "status": "active"},
+					{"id": "zone-b", "name": "zeta.example.com", "status": "active"}, // duplicate ignored
+					{"id": "bad/id", "name": "bad.example.com", "status": "active"},  // invalid id skipped
+				},
+				"result_info": map[string]int{"page": 2, "per_page": cfZonesPerPage, "total_pages": 2},
+			})
+		default:
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	defer srv.Close()
+
+	prov, err := NewProvider(ProviderKindCloudflare, map[string]string{
+		"api_token": testToken,
+	}, WithBaseURL(srv.URL))
+	require.NoError(t, err)
+	lister, ok := prov.(ZoneLister)
+	require.True(t, ok)
+
+	zones, err := lister.ListZones(context.Background())
+	require.NoError(t, err)
+	require.Len(t, zones, cfZonesPerPage+1)
+	assert.Equal(t, DNSZone{ID: "zone-a", Name: "alpha.example.com", Status: "active"}, zones[0])
+	assert.Equal(t, DNSZone{ID: "zone-b", Name: "zeta.example.com", Status: "active"}, zones[len(zones)-1])
+
+	failAuth = true
+	_, err = lister.ListZones(context.Background())
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), testToken)
+	assert.Contains(t, err.Error(), "[REDACTED]")
+}

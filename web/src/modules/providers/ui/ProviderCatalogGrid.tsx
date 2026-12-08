@@ -1,4 +1,4 @@
-import type { ProviderCategory, ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
+import type { ProviderCategory, ProviderDescriptorDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { EmptyState, InlineAlertBanner, NavProviders, PillLabel, Skeleton, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -7,7 +7,6 @@ import { ProviderCatalogCard } from './ProviderCatalogCard';
 export interface ProviderCatalogGridProps {
   descriptors: readonly ProviderDescriptorDTO[];
   allDescriptors: readonly ProviderDescriptorDTO[];
-  instancesByKind: ReadonlyMap<string, ProviderDTO[]>;
   categoryFilter: 'all' | ProviderCategory;
   onCategoryFilterChange: (next: 'all' | ProviderCategory) => void;
   search: string;
@@ -16,13 +15,11 @@ export interface ProviderCatalogGridProps {
   error: string | null;
   onRetry: () => void;
   onCreate: (descriptor: ProviderDescriptorDTO) => void;
-  onUpdate: (provider: ProviderDTO, descriptor: ProviderDescriptorDTO) => void;
 }
 
 export function ProviderCatalogGrid({
   descriptors,
   allDescriptors,
-  instancesByKind,
   categoryFilter,
   onCategoryFilterChange,
   search,
@@ -31,7 +28,6 @@ export function ProviderCatalogGrid({
   error,
   onRetry,
   onCreate,
-  onUpdate,
 }: ProviderCatalogGridProps) {
   const { t } = useI18n();
   const isFiltered = categoryFilter !== 'all' || search.trim().length > 0;
@@ -103,9 +99,9 @@ export function ProviderCatalogGrid({
           aria-label={t('common.loading')}
           className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"
         >
-          <Skeleton variant="card" className="h-60" />
-          <Skeleton variant="card" className="h-60" />
-          <Skeleton variant="card" className="h-60" />
+          <Skeleton variant="card" className="h-56" />
+          <Skeleton variant="card" className="h-56" />
+          <Skeleton variant="card" className="h-56" />
         </div>
       ) : descriptors.length === 0 ? (
         isFiltered ? (
@@ -131,13 +127,7 @@ export function ProviderCatalogGrid({
           className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"
         >
           {descriptors.map((desc) => (
-            <ProviderCatalogCard
-              key={desc.kind}
-              descriptor={desc}
-              configuredInstances={instancesByKind.get(desc.kind.toLowerCase()) ?? []}
-              onCreate={onCreate}
-              onUpdate={onUpdate}
-            />
+            <ProviderCatalogCard key={desc.kind} descriptor={desc} onCreate={onCreate} />
           ))}
         </div>
       )}

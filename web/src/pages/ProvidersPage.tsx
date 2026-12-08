@@ -137,6 +137,7 @@ export function ProvidersPage() {
         error={providersQuery.error instanceof Error ? providersQuery.error.message : null}
         onRetry={() => void providersQuery.refetch()}
         onAdd={() => void navigate({ to: '/providers/new' })}
+        onSelectNode={(node) => void navigate({ to: '/nodes/$nodeId', params: { nodeId: String(node.id) } })}
         onTestConnection={(prov) => void connectionTest.runConnectionTest(prov)}
         onEdit={setEditTarget}
         onDelete={setDeleteTarget}
@@ -150,6 +151,7 @@ export function ProvidersPage() {
         onRetryCatalog={() => void catalogQuery.refetch()}
         boundNodes={activeEditTarget ? boundNodesByProvider.get(activeEditTarget.id) : undefined}
         onUpdated={(updated) => connectionTest.clearTestState(updated.id)}
+        onConnectionTested={connectionTest.recordTestState}
         onClose={() => setEditTarget(null)}
       />
 

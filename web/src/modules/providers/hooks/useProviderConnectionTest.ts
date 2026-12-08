@@ -35,6 +35,10 @@ export function useProviderConnectionTest() {
     });
   }, []);
 
+  const recordTestState = useCallback((id: number, state: ProviderConnectionTestState) => {
+    setTestStatesById((prev) => ({ ...prev, [id]: state }));
+  }, []);
+
   const runConnectionTest = useCallback(
     async (provider: ProviderDTO) => {
       if (inFlightRef.current.has(provider.id)) return;
@@ -98,6 +102,7 @@ export function useProviderConnectionTest() {
     testingIds,
     testStatesById,
     runConnectionTest,
+    recordTestState,
     clearTestState,
   };
 }

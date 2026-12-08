@@ -97,17 +97,10 @@ export const ErrorState = meta.story({
   },
 });
 
-export const LongPublicConfigTruncation = meta.story({
+export const ManyBoundNodesAndLegacy = meta.story({
   args: {
     providers: [
-      {
-        ...STORY_PROVIDERS[1]!,
-        public_config: {
-          auth_scheme: 'Token',
-          base_url:
-            'https://custom-very-long-api-endpoint.example.com/api/v1/tenant/example-very-long-namespace',
-        },
-      },
+      STORY_PROVIDERS[0]!,
       {
         id: 9,
         name: 'legacy-manual-provider',
@@ -119,5 +112,15 @@ export const LongPublicConfigTruncation = meta.story({
         updated_at: '2026-10-01T08:00:00Z',
       },
     ],
+    boundNodesByProvider: new Map([
+      [
+        1,
+        Array.from({ length: 64 }, (_, i) => ({
+          ...MOCK_NODES[0]!,
+          id: 500 + i,
+          name: `edge-eu-${String(i + 1).padStart(3, '0')}`,
+        })),
+      ],
+    ]),
   },
 });

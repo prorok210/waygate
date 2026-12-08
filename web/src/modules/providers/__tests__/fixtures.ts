@@ -124,16 +124,6 @@ export const SAMPLE_CATALOG: ProviderDescriptorDTO[] = [
     fields: [
       { key: 'api_token', label: 'API Token', type: 'password', required: true, secret: true },
       {
-        key: 'auth_scheme',
-        label: 'Auth Scheme',
-        type: 'select',
-        required: false,
-        secret: false,
-        advanced: true,
-        placeholder: 'Bearer',
-        options: ['Bearer', 'Token'],
-      },
-      {
         key: 'base_url',
         label: 'API Base URL',
         type: 'text',

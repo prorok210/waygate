@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
 import {
   buildCreateProviderPayload,
+  buildListProviderZonesPayload,
   buildPatchProviderPayload,
   buildTestProviderPayload,
   createEditProviderDefaultValues,
@@ -100,18 +101,18 @@ const CLOUDFLARE_DESCRIPTOR: ProviderDescriptorDTO = {
 
 describe('provider.schema', () => {
   describe('createProviderConfigFormSchema', () => {
-    it('validates required name, descriptor presence, and required dynamic fields', () => {
+    it('validates descriptor presence and required dynamic fields while keeping name optional', () => {
       const noDesc = createProviderConfigFormSchema(undefined).safeParse({
         name: '  ',
         configValues: {},
       });
       expect(noDesc.success).toBe(false);
       if (!noDesc.success) {
-        expect(noDesc.error.issues.map((i) => i.message)).toEqual(['errNameRequired', 'errKindRequired']);
+        expect(noDesc.error.issues.map((i) => i.message)).toEqual(['errKindRequired']);
       }
 
       const missingSecret = createProviderConfigFormSchema(SPRINTBOX_DESCRIPTOR).safeParse({
-        name: 'sprintbox-prod',
+        name: '   ',
         configValues: { api_token: '   ' },
       });
       expect(missingSecret.success).toBe(false);
@@ -123,6 +124,44 @@ describe('provider.schema', () => {
           }),
         ]);
       }
+
+      const validBlankName = createProviderConfigFormSchema(SPRINTBOX_DESCRIPTOR).safeParse({
+        name: '   ',
+        configValues: { api_token: 'example-token' },
+      });
+      expect(validBlankName.success).toBe(true);
+      if (validBlankName.success) {
+        expect(buildCreateProviderPayload(validBlankName.data, SPRINTBOX_DESCRIPTOR)).toEqual({
+          kind: 'sprintbox',
+          config: { api_token: 'example-token' },
+        });
+      }
+    });
+
+    it('builds list-zones payload with token/base_url or stored provider_id', () => {
+      expect(
+        buildListProviderZonesPayload({
+          kind: 'cloudflare',
+          apiToken: '  cf-tok  ',
+          baseUrl: '  https://cf.example.com/client/v4  ',
+        }),
+      ).toEqual({
+        kind: 'cloudflare',
+        config: {
+          api_token: 'cf-tok',
+          base_url: 'https://cf.example.com/client/v4',
+        },
+      });
+
+      expect(
+        buildListProviderZonesPayload({
+          kind: 'cloudflare',
+          providerId: 2,
+        }),
+      ).toEqual({
+        kind: 'cloudflare',
+        provider_id: 2,
+      });
     });
 
     it('initializes defaults cleanly and omits optional select defaults when untouched', () => {

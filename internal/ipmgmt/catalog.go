@@ -253,7 +253,6 @@ func hetznerDescriptor() ProviderDescriptor {
 }
 
 func sprintboxDescriptor() ProviderDescriptor {
-	ep := DefaultSprintboxEndpoints()
 	return ProviderDescriptor{
 		Kind:        ProviderKindSprintbox,
 		Category:    CategoryVM,
@@ -270,13 +269,7 @@ func sprintboxDescriptor() ProviderDescriptor {
 		},
 		Fields: []FieldDescriptor{
 			{Key: "api_token", Label: "API Token", Type: FieldTypePassword, Secret: true, Required: true},
-			{Key: "auth_scheme", Label: "Auth Scheme", Type: FieldTypeSelect, Advanced: true, Placeholder: "Bearer", Options: []string{"Bearer", "Token"}},
 			{Key: "base_url", Label: "API Base URL", Type: FieldTypeText, Advanced: true, Placeholder: DefaultSprintboxBaseURL},
-			{Key: "endpoint_list_ips", Label: "List IPs Path", Type: FieldTypeText, Advanced: true, Placeholder: ep.ListIPs},
-			{Key: "endpoint_allocate_ip", Label: "Allocate IP Path", Type: FieldTypeText, Advanced: true, Placeholder: ep.AllocateIP},
-			{Key: "endpoint_attach_ip", Label: "Attach IP Path", Type: FieldTypeText, Advanced: true, Placeholder: ep.AttachIP},
-			{Key: "endpoint_detach_ip", Label: "Detach IP Path", Type: FieldTypeText, Advanced: true, Placeholder: ep.DetachIP},
-			{Key: "endpoint_release_ip", Label: "Release IP Path", Type: FieldTypeText, Advanced: true, Placeholder: ep.ReleaseIP},
 		},
 		NodeFields: []FieldDescriptor{
 			{Key: "server_id", Label: "Server ID", Type: FieldTypeText, Required: true, Placeholder: "vds-12345"},

@@ -6,6 +6,7 @@ import { isSecretProviderField } from '../model/providerHelpers';
 
 export interface ProviderFieldInputProps {
   field: ProviderFieldDTO;
+  providerKind?: string;
   idPrefix: string;
   value: string;
   error?: string;
@@ -15,6 +16,7 @@ export interface ProviderFieldInputProps {
 
 export function ProviderFieldInput({
   field,
+  providerKind,
   idPrefix,
   value,
   error,
@@ -24,6 +26,7 @@ export function ProviderFieldInput({
   const { t } = useI18n();
   const [replacingSecret, setReplacingSecret] = useState(false);
   const id = `${idPrefix}-${field.key}`;
+  const isCloudflareToken = providerKind?.toLowerCase() === 'cloudflare' && field.key === 'api_token';
 
   if (field.type === 'select' && field.options) {
     return (
@@ -85,12 +88,20 @@ export function ProviderFieldInput({
           </div>
 
           <p className="type-meta text-fg-secondary">{t('providers.secretSavedHint')}</p>
+          {isCloudflareToken ? (
+            <p
+              data-testid="cloudflare-token-scopes-note"
+              className="type-meta rounded-md border border-line-hairline bg-elevated/50 px-3 py-2 text-fg-secondary"
+            >
+              {t('providers.cloudflareTokenScopesNote')}
+            </p>
+          ) : null}
         </div>
       );
     }
 
     return (
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-2">
         <FormField
           id={id}
           label={field.label}
@@ -109,11 +120,19 @@ export function ProviderFieldInput({
             onChange={(e) => onChange(e.target.value)}
           />
         </FormField>
+        {isCloudflareToken ? (
+          <p
+            data-testid="cloudflare-token-scopes-note"
+            className="type-meta rounded-md border border-line-hairline bg-elevated/50 px-3 py-2 text-fg-secondary"
+          >
+            {t('providers.cloudflareTokenScopesNote')}
+          </p>
+        ) : null}
         {keepCurrent ? (
           <div className="flex justify-end">
             <Button
               type="button"
-              variant="ghost"
+              variant="secondary"
               size="sm"
               onClick={() => {
                 onChange('');

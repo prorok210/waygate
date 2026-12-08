@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { providersApi } from '@/modules/providers';
-import { renderWithProviders } from '@/test/testUtils';
+import { renderWithProviders, selectRadixOption } from '@/test/testUtils';
 import { EditProviderDrawer } from '../ui/EditProviderDrawer';
 import { ProviderConfigDialog } from '../ui/ProviderConfigDialog';
 import { SAMPLE_CATALOG, SAMPLE_PROVIDERS, makeNode } from './fixtures';
@@ -11,12 +11,19 @@ const CF_DESCRIPTOR = SAMPLE_CATALOG.find((d) => d.kind === 'cloudflare')!;
 const SB_DESCRIPTOR = SAMPLE_CATALOG.find((d) => d.kind === 'sprintbox')!;
 const CF_PROVIDER = SAMPLE_PROVIDERS.find((p) => p.kind === 'cloudflare')!;
 
+const MOCK_ZONES = [
+  { id: 'zone-example-001', name: 'example.com', status: 'active' },
+  { id: 'zone-example-002', name: 'edge.example.com', status: 'active' },
+  { id: 'zone-staging-01', name: 'staging.example.com', status: 'active' },
+];
+
 describe('EditProviderDrawer', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    vi.spyOn(providersApi, 'listZones').mockResolvedValue({ items: MOCK_ZONES });
   });
 
-  it('prefills name and public_config, guards stored secret behind explicit Replace button, disables Save when clean, and patches delta without touching secret', async () => {
+  it('auto-loads Cloudflare zones with stored provider_id, shows scopes note, guards secret, and patches selected zone without touching token', async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     const onUpdated = vi.fn();
@@ -41,21 +48,26 @@ describe('EditProviderDrawer', () => {
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/Edit Provider · cf-dns/i)).toBeInTheDocument();
     expect(within(dialog).getByTestId('saved-secret-api_token')).toBeInTheDocument();
+    expect(within(dialog).getByTestId('cloudflare-token-scopes-note')).toBeInTheDocument();
     expect(within(dialog).getByText('Token saved')).toBeInTheDocument();
     expect(dialog.querySelector('input[type="password"]')).toBeNull();
     expect(within(dialog).getByText('edge-eu-01')).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Save Changes' })).toBeDisabled();
 
+    await waitFor(() =>
+      expect(providersApi.listZones).toHaveBeenCalledWith(
+        { kind: 'cloudflare', provider_id: CF_PROVIDER.id },
+        expect.anything(),
+      ),
+    );
+
     const nameInput = within(dialog).getByLabelText(/Provider Instance Name/i);
-    const zoneInput = within(dialog).getByLabelText(/Default Zone ID/i);
     expect(nameInput).toHaveValue('cf-dns');
     expect(nameInput).toHaveAttribute('autocomplete', 'off');
-    expect(zoneInput).toHaveValue('zone-example-001');
 
     await user.clear(nameInput);
     await user.type(nameInput, 'cf-dns-edited');
-    await user.clear(zoneInput);
-    await user.type(zoneInput, 'zone-example-002');
+    await selectRadixOption(user, within(dialog).getByLabelText(/Default Zone/i), /edge\.example\.com/);
 
     const saveBtn = within(dialog).getByRole('button', { name: 'Save Changes' });
     expect(saveBtn).toBeEnabled();
@@ -71,7 +83,7 @@ describe('EditProviderDrawer', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('supports explicit secret replacement with autocomplete="new-password" and cancel restoration', async () => {
+  it('supports explicit secret replacement with autocomplete="new-password" and visible secondary Cancel replacement button', async () => {
     const user = userEvent.setup();
     renderWithProviders(
       <EditProviderDrawer provider={CF_PROVIDER} descriptor={CF_DESCRIPTOR} onClose={vi.fn()} />,
@@ -85,15 +97,18 @@ describe('EditProviderDrawer', () => {
     await user.type(secretInput, 'new-rotated-secret');
     expect(within(dialog).getByRole('button', { name: 'Save Changes' })).toBeEnabled();
 
-    await user.click(within(dialog).getByRole('button', { name: 'Cancel replacement' }));
+    const cancelReplaceBtn = within(dialog).getByRole('button', { name: 'Cancel replacement' });
+    expect(cancelReplaceBtn.className).toMatch(/border/);
+    await user.click(cancelReplaceBtn);
     expect(dialog.querySelector('input[type="password"]')).toBeNull();
     expect(within(dialog).getByTestId('saved-secret-api_token')).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Save Changes' })).toBeDisabled();
   });
 
-  it('runs Test Connection with provider_id (sending "" for cleared fields) and still allows Save Changes when connection test fails', async () => {
+  it('runs Test Connection with provider_id (sending "" when zone cleared) and still allows Save Changes when connection test fails', async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
+    const onConnectionTested = vi.fn();
 
     const testSpy = vi
       .spyOn(providersApi, 'testConfig')
@@ -101,7 +116,7 @@ describe('EditProviderDrawer', () => {
         ok: true,
         latency_ms: 29,
         detail: 'Cloudflare zone accessible',
-        account_hint: 'example.com (zone-example-002)',
+        account_hint: 'edge.example.com',
       })
       .mockResolvedValueOnce({
         ok: false,
@@ -115,14 +130,18 @@ describe('EditProviderDrawer', () => {
     });
 
     renderWithProviders(
-      <EditProviderDrawer provider={CF_PROVIDER} descriptor={CF_DESCRIPTOR} onClose={onClose} />,
+      <EditProviderDrawer
+        provider={CF_PROVIDER}
+        descriptor={CF_DESCRIPTOR}
+        onConnectionTested={onConnectionTested}
+        onClose={onClose}
+      />,
     );
 
     const dialog = await screen.findByRole('dialog');
-    const zoneInput = within(dialog).getByLabelText(/Default Zone ID/i);
-    await user.clear(zoneInput);
-    await user.type(zoneInput, 'zone-example-002');
+    await waitFor(() => expect(within(dialog).getByLabelText(/Default Zone/i)).toBeEnabled());
 
+    await selectRadixOption(user, within(dialog).getByLabelText(/Default Zone/i), /edge\.example\.com/);
     await user.click(within(dialog).getByRole('button', { name: 'Test Connection' }));
 
     await waitFor(() =>
@@ -132,13 +151,16 @@ describe('EditProviderDrawer', () => {
         provider_id: CF_PROVIDER.id,
       }),
     );
+    expect(onConnectionTested).toHaveBeenCalledWith(
+      CF_PROVIDER.id,
+      expect.objectContaining({ ok: true, latencyMs: 29 }),
+    );
     const resultBanner = await within(dialog).findByTestId('provider-test-result');
     expect(within(resultBanner).getByText('Connection verified')).toBeInTheDocument();
     expect(within(resultBanner).getByText('29 ms')).toBeInTheDocument();
-    expect(within(resultBanner).getByText('example.com (zone-example-002)')).toBeInTheDocument();
 
-    // Clearing zone_id sends zone_id: "" in both Test Connection and PATCH (partial-merge clear)
-    await user.clear(zoneInput);
+    // Clearing zone sends zone_id: "" in both Test Connection and PATCH (partial-merge clear)
+    await selectRadixOption(user, within(dialog).getByLabelText(/Default Zone/i), /Not selected/);
     expect(within(dialog).queryByTestId('provider-test-result')).not.toBeInTheDocument();
 
     await user.click(within(dialog).getByRole('button', { name: 'Test Connection' }));
@@ -225,7 +247,7 @@ describe('EditProviderDrawer', () => {
     expect(within(missingDialog).getByRole('button', { name: 'Test Connection' })).toBeDisabled();
   });
 
-  it('shows retryable catalog load error instead of deprecated warning, preserves edits on background updated_at change, and resets state when switching provider instances', async () => {
+  it('shows retryable catalog load error, preserves edits on background updated_at change, and resets state when switching provider instances', async () => {
     const user = userEvent.setup();
     const onRetryCatalog = vi.fn();
 
@@ -246,7 +268,6 @@ describe('EditProviderDrawer', () => {
     await user.click(within(errDialog).getByRole('button', { name: 'Retry' }));
     expect(onRetryCatalog).toHaveBeenCalledTimes(1);
 
-    // Loaded descriptor: user edits zone_id and clicks Replace; background updated_at change must NOT wipe edits
     rerender(
       <EditProviderDrawer
         provider={CF_PROVIDER}
@@ -257,9 +278,8 @@ describe('EditProviderDrawer', () => {
       />,
     );
     const activeDialog = await screen.findByRole('dialog');
-    const zoneInput = within(activeDialog).getByLabelText(/Default Zone ID/i);
-    await user.clear(zoneInput);
-    await user.type(zoneInput, 'zone-unsaved-draft');
+    await waitFor(() => expect(within(activeDialog).getByLabelText(/Default Zone/i)).toBeEnabled());
+    await selectRadixOption(user, within(activeDialog).getByLabelText(/Default Zone/i), /edge\.example\.com/);
     await user.click(within(activeDialog).getByRole('button', { name: 'Replace API Token' }));
     expect(within(activeDialog).getByLabelText(/API Token/i)).toBeInTheDocument();
 
@@ -272,10 +292,9 @@ describe('EditProviderDrawer', () => {
         onClose={vi.fn()}
       />,
     );
-    expect(within(activeDialog).getByLabelText(/Default Zone ID/i)).toHaveValue('zone-unsaved-draft');
+    expect(within(activeDialog).getByLabelText(/Default Zone/i)).toHaveTextContent(/edge\.example\.com/);
     expect(within(activeDialog).getByLabelText(/API Token/i)).toBeInTheDocument();
 
-    // Switching to another Cloudflare instance cleanly resets Replace mode, values, and dirty state
     const secondCF = {
       ...CF_PROVIDER,
       id: 42,
@@ -292,7 +311,11 @@ describe('EditProviderDrawer', () => {
       />,
     );
     const switchedDialog = await screen.findByRole('dialog');
-    expect(within(switchedDialog).getByLabelText(/Default Zone ID/i)).toHaveValue('zone-staging-01');
+    await waitFor(() =>
+      expect(within(switchedDialog).getByLabelText(/Default Zone/i)).toHaveTextContent(
+        /staging\.example\.com/,
+      ),
+    );
     expect(switchedDialog.querySelector('input[type="password"]')).toBeNull();
     expect(within(switchedDialog).getByTestId('saved-secret-api_token')).toBeInTheDocument();
     expect(within(switchedDialog).getByRole('button', { name: 'Save Changes' })).toBeDisabled();
@@ -326,14 +349,12 @@ describe('EditProviderDrawer', () => {
         onOpenChange={vi.fn()}
       />,
     );
-
     const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/API Token/i), 'adv-tok');
     expect(within(dialog).queryByLabelText(/Account ID/i)).not.toBeInTheDocument();
 
-    await user.type(within(dialog).getByLabelText(/Provider Instance Name/i), 'adv-test');
-    await user.type(within(dialog).getByLabelText(/API Token/i), 'adv-secret');
     await user.click(within(dialog).getByRole('button', { name: 'Create Provider' }));
-
     expect(await within(dialog).findByLabelText(/Account ID/i)).toBeInTheDocument();
+    expect(within(dialog).getAllByText('Account ID is required.').length).toBeGreaterThan(0);
   });
 });

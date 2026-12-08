@@ -13,6 +13,7 @@ import {
 } from '../model/provider.schema';
 import { toConnectionTestState } from '../model/providerHelpers';
 import type { ProviderConnectionTestState } from '../model/providerHelpers';
+import { useCloudflareZones } from './useCloudflareZones';
 import { useCreateProviderMutation, useTestProviderConfigMutation } from './useProviderMutations';
 
 export function translateProviderFormError(code: string, t: ReturnType<typeof useI18n>['t']): string {
@@ -65,15 +66,6 @@ export function useCreateProviderConfigForm(options: {
     },
     onError: (msg) => {
       setApiError(msg);
-    },
-  });
-
-  const testMutation = useTestProviderConfigMutation({
-    onSuccess: (result) => {
-      setTestState(toConnectionTestState(result));
-    },
-    onError: (message) => {
-      setTestState({ ok: false, detail: message });
     },
   });
 
@@ -139,6 +131,29 @@ export function useCreateProviderConfigForm(options: {
     [descriptor, configValues],
   );
 
+  const cloudflareZones = useCloudflareZones({
+    enabled: descriptor.kind === 'cloudflare',
+    apiToken: effectiveConfigValues.api_token ?? '',
+    baseUrl: effectiveConfigValues.base_url ?? '',
+  });
+
+  const testMutation = useTestProviderConfigMutation({
+    onSuccess: (result) => {
+      setTestState(toConnectionTestState(result));
+      if (
+        result.ok &&
+        descriptor.kind === 'cloudflare' &&
+        cloudflareZones &&
+        (!cloudflareZones.loaded || cloudflareZones.error)
+      ) {
+        cloudflareZones.onLoadZones();
+      }
+    },
+    onError: (message) => {
+      setTestState({ ok: false, detail: message });
+    },
+  });
+
   const setConfigFieldValue = (key: string, val: string) => {
     form.setFieldValue('configValues', (prev) => ({ ...prev, [key]: val }));
     setApiError(null);
@@ -179,6 +194,7 @@ export function useCreateProviderConfigForm(options: {
   return {
     form,
     effectiveConfigValues,
+    cloudflareZones,
     configErrors,
     formError: apiError ?? formValidationError,
     testState,

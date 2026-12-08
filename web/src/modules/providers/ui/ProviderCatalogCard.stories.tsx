@@ -1,6 +1,6 @@
 import { expect, fn, within } from 'storybook/test';
-import type { ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
-import { MOCK_PROVIDERS, MOCK_PROVIDER_CATALOG } from '@/app/mocks/fixtures';
+import type { ProviderDescriptorDTO } from '@/api/types';
+import { MOCK_PROVIDER_CATALOG } from '@/app/mocks/fixtures';
 import preview from '../../../../.storybook/preview';
 import { ProviderCatalogCard } from './ProviderCatalogCard';
 import { ProviderCatalogGrid } from './ProviderCatalogGrid';
@@ -26,42 +26,16 @@ const PLUGIN_DESC: ProviderDescriptorDTO = {
   fields: [{ key: 'api_token', label: 'API Token', type: 'password', required: true, secret: true }],
 };
 
-const MULTI_CF_INSTANCES: ProviderDTO[] = [
-  MOCK_PROVIDERS[1]!,
-  {
-    id: 21,
-    name: 'cf-dns-eu-very-long-production-account-name-01',
-    kind: 'cloudflare',
-    category: 'dns',
-    configured_keys: ['api_token', 'zone_id'],
-    public_config: { zone_id: 'zone-example-very-long-identifier-002' },
-    created_at: '2026-11-10T08:15:00Z',
-    updated_at: '2026-12-01T12:05:00Z',
-  },
-  {
-    id: 22,
-    name: 'cf-dns-staging',
-    kind: 'cloudflare',
-    category: 'dns',
-    configured_keys: ['api_token'],
-    public_config: {},
-    created_at: '2026-11-12T08:15:00Z',
-    updated_at: '2026-12-01T12:05:00Z',
-  },
-];
-
 const meta = preview.meta({
   title: 'Providers/ProviderCatalogCard',
   component: ProviderCatalogCard,
   args: {
     descriptor: SPRINTBOX_DESC,
-    configuredInstances: [],
     onCreate: fn(),
-    onUpdate: fn(),
   },
 });
 
-export const UnconfiguredSprintbox = meta.story({
+export const SprintboxCard = meta.story({
   decorators: [
     (Story) => (
       <div className="max-w-sm">
@@ -73,13 +47,14 @@ export const UnconfiguredSprintbox = meta.story({
     const canvas = within(canvasElement);
     await expect(canvas.getByTestId('provider-logo-sprintbox')).toBeVisible();
     await expect(canvas.getByRole('button', { name: 'Create' })).toBeVisible();
+    await expect(canvas.queryByText('VM / IP')).not.toBeInTheDocument();
+    await expect(canvas.queryByText(/Configured/i)).not.toBeInTheDocument();
   },
 });
 
-export const SingleConfiguredCloudflare = meta.story({
+export const CloudflareCard = meta.story({
   args: {
     descriptor: CLOUDFLARE_DESC,
-    configuredInstances: [MOCK_PROVIDERS[1]!],
   },
   decorators: [
     (Story) => (
@@ -90,28 +65,10 @@ export const SingleConfiguredCloudflare = meta.story({
   ],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByText('Configured')).toBeVisible();
-    await expect(canvas.getByRole('button', { name: 'Update' })).toBeVisible();
-    await expect(canvas.getByRole('button', { name: 'Create Another' })).toBeVisible();
-  },
-});
-
-export const MultipleInstancesAndOverflow = meta.story({
-  args: {
-    descriptor: CLOUDFLARE_DESC,
-    configuredInstances: MULTI_CF_INSTANCES,
-  },
-  decorators: [
-    (Story) => (
-      <div className="max-w-sm">
-        <Story />
-      </div>
-    ),
-  ],
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText('Configured: 3')).toBeVisible();
-    await expect(canvas.getByRole('button', { name: 'Update cf-dns' })).toBeVisible();
+    await expect(canvas.getByTestId('provider-logo-cloudflare')).toBeVisible();
+    await expect(canvas.getByText('Manage DNS')).toBeVisible();
+    await expect(canvas.getByRole('button', { name: 'Create' })).toBeVisible();
+    await expect(canvas.queryByRole('button', { name: /Update/i })).not.toBeInTheDocument();
   },
 });
 
@@ -120,12 +77,6 @@ export const FullCatalogGridDesktop = meta.story({
     <ProviderCatalogGrid
       descriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}
       allDescriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}
-      instancesByKind={
-        new Map([
-          ['hetzner', [MOCK_PROVIDERS[0]!]],
-          ['cloudflare', MULTI_CF_INSTANCES.slice(0, 2)],
-        ])
-      }
       categoryFilter="all"
       onCategoryFilterChange={fn()}
       search=""
@@ -134,7 +85,6 @@ export const FullCatalogGridDesktop = meta.story({
       error={null}
       onRetry={fn()}
       onCreate={fn()}
-      onUpdate={fn()}
     />
   ),
 });
@@ -145,12 +95,6 @@ export const FullCatalogGridRussian = meta.story({
     <ProviderCatalogGrid
       descriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}
       allDescriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}
-      instancesByKind={
-        new Map([
-          ['hetzner', [MOCK_PROVIDERS[0]!]],
-          ['cloudflare', [MOCK_PROVIDERS[1]!]],
-        ])
-      }
       categoryFilter="all"
       onCategoryFilterChange={fn()}
       search=""
@@ -159,7 +103,6 @@ export const FullCatalogGridRussian = meta.story({
       error={null}
       onRetry={fn()}
       onCreate={fn()}
-      onUpdate={fn()}
     />
   ),
 });
@@ -176,7 +119,6 @@ export const CatalogMobileViewport = meta.story({
     <ProviderCatalogGrid
       descriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC]}
       allDescriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC]}
-      instancesByKind={new Map([['cloudflare', [MOCK_PROVIDERS[1]!]]])}
       categoryFilter="all"
       onCategoryFilterChange={fn()}
       search=""
@@ -185,7 +127,6 @@ export const CatalogMobileViewport = meta.story({
       error={null}
       onRetry={fn()}
       onCreate={fn()}
-      onUpdate={fn()}
     />
   ),
 });
@@ -196,7 +137,6 @@ export const CatalogLoadingAndErrorStates = meta.story({
       <ProviderCatalogGrid
         descriptors={[]}
         allDescriptors={[]}
-        instancesByKind={new Map()}
         categoryFilter="all"
         onCategoryFilterChange={fn()}
         search=""
@@ -205,12 +145,10 @@ export const CatalogLoadingAndErrorStates = meta.story({
         error={null}
         onRetry={fn()}
         onCreate={fn()}
-        onUpdate={fn()}
       />
       <ProviderCatalogGrid
         descriptors={[]}
         allDescriptors={MOCK_PROVIDER_CATALOG}
-        instancesByKind={new Map()}
         categoryFilter="dns"
         onCategoryFilterChange={fn()}
         search="missing"
@@ -219,12 +157,10 @@ export const CatalogLoadingAndErrorStates = meta.story({
         error={null}
         onRetry={fn()}
         onCreate={fn()}
-        onUpdate={fn()}
       />
       <ProviderCatalogGrid
         descriptors={[]}
         allDescriptors={[]}
-        instancesByKind={new Map()}
         categoryFilter="all"
         onCategoryFilterChange={fn()}
         search=""
@@ -233,7 +169,6 @@ export const CatalogLoadingAndErrorStates = meta.story({
         error="500: failed to load provider catalog"
         onRetry={fn()}
         onCreate={fn()}
-        onUpdate={fn()}
       />
     </div>
   ),

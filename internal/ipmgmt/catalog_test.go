@@ -58,16 +58,7 @@ func TestCatalogDescriptorsCapabilitiesAndImmutability(t *testing.T) {
 	assert.False(t, sb.Capabilities.CanRotateIP)
 	assert.False(t, sb.Capabilities.CanRebootServer)
 	assert.Empty(t, sb.Capabilities.RotationFlow)
-	assert.Equal(t, []string{
-		"api_token",
-		"auth_scheme",
-		"base_url",
-		"endpoint_list_ips",
-		"endpoint_allocate_ip",
-		"endpoint_attach_ip",
-		"endpoint_detach_ip",
-		"endpoint_release_ip",
-	}, fieldKeys(sb.Fields))
+	assert.Equal(t, []string{"api_token", "base_url"}, fieldKeys(sb.Fields))
 	for i := 1; i < len(sb.Fields); i++ {
 		assert.True(t, sb.Fields[i].Advanced, "expected sprintbox field %s to be advanced", sb.Fields[i].Key)
 	}

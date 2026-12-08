@@ -12,12 +12,15 @@ describe('ProvidersPage (S13)', () => {
     vi.restoreAllMocks();
     vi.spyOn(providersApi, 'catalog').mockResolvedValue({ items: SAMPLE_CATALOG });
     vi.spyOn(providersApi, 'list').mockResolvedValue({ items: SAMPLE_PROVIDERS });
+    vi.spyOn(providersApi, 'listZones').mockResolvedValue({
+      items: [{ id: 'zone-example-001', name: 'example.com', status: 'active' }],
+    });
     vi.spyOn(nodesApi, 'list').mockResolvedValue({
       items: [makeNode({ id: 10, name: 'edge-eu-01', ip_provider_id: 1 })],
     });
   });
 
-  it('renders provider logos, category filter, configured_keys pills without secret values, mobile summary cards, and delete warning', async () => {
+  it('omits Category/Source and Configured Keys columns, renders logos, clickable rows, bound-node count popover, and delete warning', async () => {
     const user = userEvent.setup();
     const removeSpy = vi.spyOn(providersApi, 'remove').mockResolvedValue({ ok: true });
 
@@ -27,12 +30,35 @@ describe('ProvidersPage (S13)', () => {
     expect(screen.queryByRole('navigation', { name: 'Infrastructure views' })).not.toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).not.toBeInTheDocument();
 
+    const table = await screen.findByRole('table');
+    expect(within(table).queryByText('Category / Source')).not.toBeInTheDocument();
+    expect(within(table).queryByText('Configured Keys')).not.toBeInTheDocument();
+    expect(within(table).getByText('Provider')).toBeInTheDocument();
+    expect(within(table).getByText('Connection')).toBeInTheDocument();
+    expect(within(table).getByText('Bound Nodes')).toBeInTheDocument();
+    expect(within(table).getByText('Updated')).toBeInTheDocument();
+
     expect((await screen.findAllByTestId('provider-logo-hetzner')).length).toBeGreaterThan(0);
     expect(screen.getAllByTestId('provider-logo-cloudflare').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('api_token').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('zone-example-001').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('1 node(s)').length).toBeGreaterThan(0);
+    expect(screen.queryByText('api_token')).not.toBeInTheDocument();
     expect(screen.getByTestId('provider-mobile-card-1')).toBeInTheDocument();
+
+    // Bound nodes shows numeric count and opens popover on interaction without opening Edit dialog
+    const rows = within(table).getAllByRole('row');
+    const boundTrigger = within(rows[1]!).getByTestId('provider-bound-nodes-trigger');
+    expect(boundTrigger).toHaveTextContent('1');
+    await user.click(boundTrigger);
+    const popover = await screen.findByTestId('provider-bound-nodes-popover');
+    expect(within(popover).getByText('edge-eu-01')).toBeInTheDocument();
+    expect(screen.queryByText(/Edit Provider ·/i)).not.toBeInTheDocument();
+    await user.keyboard('{Escape}');
+
+    // Clicking the table row itself opens EditProviderDrawer
+    await user.click(within(rows[1]!).getByText('hetzner-main'));
+    const editDialog = await screen.findByRole('dialog');
+    expect(within(editDialog).getByText(/Edit Provider · hetzner-main/i)).toBeInTheDocument();
+    await user.click(within(editDialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
     // Filter to DNS Providers
     await user.click(screen.getByRole('button', { name: /DNS \(1\)/i }));
@@ -51,6 +77,35 @@ describe('ProvidersPage (S13)', () => {
     await waitFor(() => expect(removeSpy).toHaveBeenCalledWith(1));
   });
 
+  it('handles very large bound node lists in hover popover with filter and cap', async () => {
+    const user = userEvent.setup();
+    const manyNodes = Array.from({ length: 65 }, (_, idx) =>
+      makeNode({
+        id: 100 + idx,
+        name: `edge-cluster-${String(idx + 1).padStart(3, '0')}`,
+        ip_provider_id: 1,
+      }),
+    );
+    vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: manyNodes });
+
+    renderWithProviders(<ProvidersPage />, { initialEntries: ['/providers'] });
+    const table = await screen.findByRole('table');
+    const rows = within(table).getAllByRole('row');
+
+    const trigger = within(rows[1]!).getByTestId('provider-bound-nodes-trigger');
+    expect(trigger).toHaveTextContent('65');
+    await user.click(trigger);
+
+    const popover = await screen.findByTestId('provider-bound-nodes-popover');
+    expect(within(popover).getAllByTestId('provider-bound-nodes-item')).toHaveLength(50);
+    expect(within(popover).getByText('Showing 50 of 65 nodes')).toBeInTheDocument();
+
+    const filterInput = within(popover).getByPlaceholderText('Filter bound nodes…');
+    await user.type(filterInput, '064');
+    expect(within(popover).getAllByTestId('provider-bound-nodes-item')).toHaveLength(1);
+    expect(within(popover).getByText('edge-cluster-064')).toBeInTheDocument();
+  });
+
   it('navigates to /providers/new when clicking Add Provider', async () => {
     const user = userEvent.setup();
     renderWithRoutes(
@@ -65,7 +120,7 @@ describe('ProvidersPage (S13)', () => {
     expect(await screen.findByTestId('add-provider-route')).toBeInTheDocument();
   });
 
-  it('tests saved provider connection from ProvidersTable row, disables test for legacy manual rows, and opens EditProviderDrawer', async () => {
+  it('shows Connected and Failed to connect statuses and disables test for legacy manual rows', async () => {
     const user = userEvent.setup();
     vi.spyOn(providersApi, 'list').mockResolvedValue({
       items: [
@@ -112,14 +167,12 @@ describe('ProvidersPage (S13)', () => {
 
     await user.click(within(rows[2]!).getByRole('button', { name: 'Test Connection' }));
     await waitFor(() => expect(testByIdSpy).toHaveBeenCalledWith(2));
-    expect(await within(rows[2]!).findByText('Failed')).toBeInTheDocument();
+    expect(await within(rows[2]!).findByText('Failed to connect')).toBeInTheDocument();
     expect(within(rows[2]!).getByText('Cloudflare token invalid')).toBeInTheDocument();
 
-    // Legacy manual row disables Test Connection
     expect(within(rows[3]!).getByRole('button', { name: 'Test Connection' })).toBeDisabled();
 
-    // Edit row 2 opens EditProviderDrawer
-    await user.click(within(rows[2]!).getByRole('button', { name: 'Edit' }));
+    await user.click(within(rows[2]!).getByText('cf-dns'));
     const editDialog = await screen.findByRole('dialog');
     const nameInput = within(editDialog).getByLabelText(/Provider Instance Name/i);
     await user.clear(nameInput);
@@ -138,15 +191,10 @@ describe('ProvidersPage (S13)', () => {
     renderWithProviders(<ProvidersPage />, { initialEntries: ['/providers'] });
 
     await screen.findByRole('table');
-    expect(screen.queryByRole('button', { name: /^Filters/i })).not.toBeInTheDocument();
-    expect(document.querySelector('select')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
-
     const searchInput = screen.getByRole('textbox', { name: 'Search providers' });
     await user.type(searchInput, 'zone-example-001');
     expect(screen.queryByText('hetzner-main')).not.toBeInTheDocument();
     expect(screen.getAllByText('cf-dns').length).toBeGreaterThan(0);
-    expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
 
     await user.clear(searchInput);
     expect(screen.getAllByText('hetzner-main').length).toBeGreaterThan(0);
@@ -163,7 +211,6 @@ describe('ProvidersPage (S13)', () => {
     const table = await screen.findByRole('table');
     const rows = within(table).getAllByRole('row');
 
-    // Built-in providers stay testable despite transient catalog failure
     expect(within(rows[1]!).getByRole('button', { name: 'Test Connection' })).toBeEnabled();
     expect(within(rows[2]!).getByRole('button', { name: 'Test Connection' })).toBeEnabled();
 
@@ -175,6 +222,6 @@ describe('ProvidersPage (S13)', () => {
     await user.click(within(editDialog).getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(catalogSpy).toHaveBeenCalledTimes(2));
     const refreshedDialog = await screen.findByRole('dialog');
-    expect(await within(refreshedDialog).findByLabelText(/Default Zone ID/i)).toHaveValue('zone-example-001');
+    expect(await within(refreshedDialog).findByLabelText(/Default Zone/i)).toBeInTheDocument();
   });
 });

@@ -1,15 +1,18 @@
 import type {
   CreateProviderRequest,
+  ListProviderZonesRequest,
   PatchProviderRequest,
   ProviderDTO,
   ProviderDescriptorDTO,
   ProviderTestResponse,
+  ProviderZonesResponse,
   TestProviderRequest,
 } from '@/api/types';
 import { MOCK_PROVIDERS, MOCK_PROVIDER_CATALOG, STORY_NOW } from './fixtures';
+import { MOCK_CLOUDFLARE_ZONES } from './fixturesProviders';
 
 interface MockErrorResult {
-  status: 400 | 404 | 409;
+  status: 400 | 404 | 409 | 502;
   data: { code: string; error: string };
 }
 
@@ -94,7 +97,16 @@ function normalizeNewProviderConfig(
 
 const LEGACY_ALLOWED_KEYS: Readonly<Record<string, readonly string[]>> = {
   hetzner: ['ip_type', 'server_id', 'datacenter', 'home_location'],
-  sprintbox: ['server_id', 'vds_id'],
+  sprintbox: [
+    'server_id',
+    'vds_id',
+    'auth_scheme',
+    'endpoint_list_ips',
+    'endpoint_allocate_ip',
+    'endpoint_attach_ip',
+    'endpoint_detach_ip',
+    'endpoint_release_ip',
+  ],
 };
 
 function validateCandidateConfig(desc: ProviderDescriptorDTO, cfg: Record<string, string>): string | null {
@@ -124,15 +136,27 @@ function validateCandidateConfig(desc: ProviderDescriptorDTO, cfg: Record<string
   return null;
 }
 
+function nextMockProviderSequenceName(kind: string): string {
+  const prefix = `${kind.toLowerCase()}-`;
+  let maxSeq = 0;
+  for (const p of mockProviders) {
+    const lower = p.name.trim().toLowerCase();
+    if (!lower.startsWith(prefix)) continue;
+    const suffix = lower.slice(prefix.length);
+    if (!/^[1-9]\d*$/.test(suffix)) continue;
+    const n = Number(suffix);
+    if (n > maxSeq) maxSeq = n;
+  }
+  return `${kind.toLowerCase()}-${maxSeq + 1}`;
+}
+
 export function createMockProvider(body: Partial<CreateProviderRequest>): StoreResult<ProviderDTO> {
   const desc = MOCK_PROVIDER_CATALOG.find((c) => c.kind === body.kind);
   if (!desc) {
     return { ok: false, status: 400, data: { code: 'bad_request', error: 'unsupported provider kind' } };
   }
-  const name = (body.name ?? '').trim();
-  if (!name) {
-    return { ok: false, status: 400, data: { code: 'bad_request', error: 'name is required' } };
-  }
+  const rawName = (body.name ?? '').trim();
+  const name = rawName || nextMockProviderSequenceName(desc.kind);
   if (mockProviders.some((p) => p.name.toLowerCase() === name.toLowerCase())) {
     return {
       ok: false,
@@ -337,4 +361,51 @@ export function testMockSavedProvider(id: number): StoreResult<ProviderTestRespo
     return { ok: false, status: 404, data: { code: 'not_found', error: 'provider not found' } };
   }
   return testMockProviderConfig({ kind: existing.kind, provider_id: existing.id });
+}
+
+export function listMockProviderZones(
+  body: Partial<ListProviderZonesRequest>,
+): StoreResult<ProviderZonesResponse> {
+  const desc = MOCK_PROVIDER_CATALOG.find((c) => c.kind === body.kind);
+  if (!desc) {
+    return { ok: false, status: 400, data: { code: 'bad_request', error: 'unsupported provider kind' } };
+  }
+  if (desc.kind !== 'cloudflare') {
+    return {
+      ok: false,
+      status: 400,
+      data: { code: 'bad_request', error: 'provider does not support zone listing' },
+    };
+  }
+
+  let candidateCfg =
+    body.provider_id === undefined
+      ? normalizeNewProviderConfig(desc, body.config ?? {})
+      : { ...(body.config ?? {}) };
+  if (body.provider_id !== undefined) {
+    const existing = mockProviders.find((p) => p.id === body.provider_id);
+    if (!existing) {
+      return { ok: false, status: 404, data: { code: 'not_found', error: 'provider not found' } };
+    }
+    if (existing.kind !== body.kind) {
+      return { ok: false, status: 400, data: { code: 'bad_request', error: 'provider_id kind mismatch' } };
+    }
+    const storedCfg = mockProviderSecrets.get(existing.id) ?? {};
+    candidateCfg = body.config ? mergeProviderConfig(desc, storedCfg, candidateCfg) : { ...storedCfg };
+  }
+
+  const err = validateCandidateConfig(desc, candidateCfg);
+  if (err) {
+    return { ok: false, status: 400, data: { code: 'bad_request', error: err } };
+  }
+
+  const token = (candidateCfg.api_token ?? '').toLowerCase();
+  if (token.includes('invalid') || token.includes('bad') || token.includes('fail')) {
+    return {
+      ok: false,
+      status: 502,
+      data: { code: 'bad_gateway', error: 'cloudflare API error HTTP 401: invalid credentials' },
+    };
+  }
+  return { ok: true, status: 200, data: { items: MOCK_CLOUDFLARE_ZONES.map((z) => ({ ...z })) } };
 }

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type {
   CreateProviderRequest,
+  ListProviderZonesRequest,
   PatchProviderRequest,
   ProviderDTO,
   ProviderDescriptorDTO,
@@ -92,14 +93,6 @@ export function createProviderConfigFormSchema(descriptor: ProviderDescriptorDTO
       configValues: z.record(z.string(), z.string()),
     })
     .superRefine((values, ctx) => {
-      if (!values.name.trim()) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['name'],
-          message: 'errNameRequired' satisfies ProviderFormErrorCode,
-        });
-      }
-
       if (!descriptor) {
         ctx.addIssue({
           code: 'custom',
@@ -124,8 +117,9 @@ export function buildCreateProviderPayload(
   values: Pick<CreateProviderConfigFormValues, 'name' | 'configValues'>,
   descriptor: ProviderDescriptorDTO,
 ): CreateProviderRequest {
+  const trimmedName = values.name.trim();
   return {
-    name: values.name.trim(),
+    ...(trimmedName ? { name: trimmedName } : {}),
     kind: descriptor.kind,
     config: collectTrimmedConfig(descriptor, values.configValues),
   };
@@ -252,6 +246,24 @@ export function buildTestProviderPayload(options: {
   return {
     kind: options.kind,
     config,
+    ...(options.providerId !== undefined ? { provider_id: options.providerId } : {}),
+  };
+}
+
+export function buildListProviderZonesPayload(options: {
+  kind: string;
+  apiToken?: string;
+  baseUrl?: string;
+  providerId?: number;
+}): ListProviderZonesRequest {
+  const config: Record<string, string> = {};
+  const token = (options.apiToken ?? '').trim();
+  const baseUrl = (options.baseUrl ?? '').trim();
+  if (token) config.api_token = token;
+  if (baseUrl) config.base_url = baseUrl;
+  return {
+    kind: options.kind,
+    ...(Object.keys(config).length > 0 ? { config } : {}),
     ...(options.providerId !== undefined ? { provider_id: options.providerId } : {}),
   };
 }

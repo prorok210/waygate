@@ -354,8 +354,11 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await page.goto('/providers');
 
       const provRow = page.locator('tr', { hasText: provider.name });
-      await expect(provRow).toContainText('1 node(s)');
-      await provRow.getByRole('button', { name: 'Edit', exact: true }).click();
+      await expect(provRow.getByTestId('provider-bound-nodes-trigger')).toHaveText('1');
+      await provRow.getByTestId('provider-bound-nodes-trigger').click();
+      await expect(page.getByTestId('provider-bound-nodes-popover')).toContainText(node.name);
+      await page.keyboard.press('Escape');
+      await provRow.getByText(provider.name).click();
 
       const editDialog = page.getByRole('dialog');
       await editDialog.locator('#edit-prov-name').fill(updatedProvName);
@@ -365,7 +368,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
 
       const updatedRow = page.locator('tr', { hasText: updatedProvName });
       await expect(updatedRow).toBeVisible();
-      await expect(updatedRow).toContainText('1 node(s)');
+      await expect(updatedRow.getByTestId('provider-bound-nodes-trigger')).toHaveText('1');
       await expect(page.locator('table').getByText(provider.name, { exact: true })).toHaveCount(0);
 
       const bodyHtml = await page.content();
@@ -494,7 +497,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await page.goto('/providers');
 
       const row = page.locator('tr', { hasText: provider.name });
-      await expect(row).toContainText('1 node(s)');
+      await expect(row.getByTestId('provider-bound-nodes-trigger')).toHaveText('1');
       await row.getByRole('button', { name: 'Delete' }).click();
       await expect(page.getByRole('alertdialog')).toContainText(node.name);
       await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
@@ -509,7 +512,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
 
       await page.goto('/providers');
       const unboundRow = page.locator('tr', { hasText: provider.name });
-      await expect(unboundRow).toContainText('0 node(s)');
+      await expect(unboundRow.getByTestId('provider-bound-nodes-zero')).toHaveText('0');
       await unboundRow.getByRole('button', { name: 'Delete' }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Delete Provider' }).click();
       await expect(page.getByText(`Provider ${provider.name} deleted`)).toBeVisible();

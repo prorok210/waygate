@@ -6109,3 +6109,152 @@ func TestProviderTestLegacyTrimmedSecretAndPathScrubbing(t *testing.T) {
 	require.True(t, ok)
 	assert.Empty(t, collectProviderTestSecrets(&cfDesc, map[string]string{"api_token": "    "}))
 }
+
+type fakeZonesResolver struct {
+	zoneMap map[string][]ipmgmt.DNSZone
+	errMap  map[string]error
+}
+
+type fakeZoneListerProvider struct {
+	kind  string
+	zones []ipmgmt.DNSZone
+	err   error
+}
+
+func (f fakeZoneListerProvider) Kind() string                           { return f.kind }
+func (f fakeZoneListerProvider) ValidateConfig(map[string]string) error { return nil }
+func (f fakeZoneListerProvider) Capabilities() ipmgmt.Capabilities {
+	return ipmgmt.Capabilities{CanManageDNS: true}
+}
+func (f fakeZoneListerProvider) ListZones(context.Context) ([]ipmgmt.DNSZone, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.zones, nil
+}
+
+func (r fakeZonesResolver) ResolveProvider(_ context.Context, p store.Provider) (ipmgmt.Provider, error) {
+	return ipmgmt.DefaultCatalog().NewProvider(p.Kind, nil)
+}
+
+func (r fakeZonesResolver) ResolveProviderConfig(_ context.Context, kind string, cfg map[string]string) (ipmgmt.Provider, error) {
+	if kind != ipmgmt.ProviderKindCloudflare {
+		return ipmgmt.DefaultCatalog().NewProvider(kind, cfg)
+	}
+	if _, err := ipmgmt.DefaultCatalog().NewProvider(kind, cfg); err != nil {
+		return nil, err
+	}
+	tok := strings.TrimSpace(cfg["api_token"])
+	if err, exists := r.errMap[tok]; exists {
+		return fakeZoneListerProvider{kind: kind, err: err}, nil
+	}
+	return fakeZoneListerProvider{kind: kind, zones: r.zoneMap[tok]}, nil
+}
+
+func TestProviderAutoNameSequence(t *testing.T) {
+	t.Parallel()
+
+	const cfTok = "cf-zones-tok"
+	env := newTestEnv(t)
+	sess := env.fastLogin(t)
+
+	firstRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+		"kind":   "cloudflare",
+		"config": map[string]string{"api_token": cfTok},
+	}, sess)
+	require.Equal(t, http.StatusCreated, firstRec.Code, firstRec.Body.String())
+	var firstProv ProviderDTO
+	require.NoError(t, json.Unmarshal(firstRec.Body.Bytes(), &firstProv))
+	assert.Equal(t, "cloudflare-1", firstProv.Name)
+
+	secondRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+		"name":   "   ",
+		"kind":   "cloudflare",
+		"config": map[string]string{"api_token": cfTok},
+	}, sess)
+	require.Equal(t, http.StatusCreated, secondRec.Code, secondRec.Body.String())
+	var secondProv ProviderDTO
+	require.NoError(t, json.Unmarshal(secondRec.Body.Bytes(), &secondProv))
+	assert.Equal(t, "cloudflare-2", secondProv.Name)
+
+	fifthRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+		"name":   "cloudflare-5",
+		"kind":   "cloudflare",
+		"config": map[string]string{"api_token": cfTok},
+	}, sess)
+	require.Equal(t, http.StatusCreated, fifthRec.Code)
+
+	sixthRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+		"kind":   "cloudflare",
+		"config": map[string]string{"api_token": cfTok},
+	}, sess)
+	require.Equal(t, http.StatusCreated, sixthRec.Code)
+	var sixthProv ProviderDTO
+	require.NoError(t, json.Unmarshal(sixthRec.Body.Bytes(), &sixthProv))
+	assert.Equal(t, "cloudflare-6", sixthProv.Name)
+}
+
+func TestProviderListZones(t *testing.T) {
+	t.Parallel()
+
+	const cfTok = "cf-zones-tok"
+	const badTok = "cf-bad-tok"
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.ProviderResolver = fakeZonesResolver{
+			zoneMap: map[string][]ipmgmt.DNSZone{
+				cfTok: {
+					{ID: "zone-example-001", Name: "example.com", Status: "active"},
+					{ID: "zone-example-002", Name: "edge.example.com", Status: "active"},
+				},
+			},
+			errMap: map[string]error{
+				badTok: errors.New("cloudflare rejected token " + badTok),
+			},
+		}
+	})
+	sess := env.fastLogin(t)
+
+	savedRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+		"kind":   "cloudflare",
+		"config": map[string]string{"api_token": cfTok},
+	}, sess)
+	require.Equal(t, http.StatusCreated, savedRec.Code)
+	var savedProv ProviderDTO
+	require.NoError(t, json.Unmarshal(savedRec.Body.Bytes(), &savedProv))
+
+	require.Equal(t, http.StatusUnauthorized, env.doReq(http.MethodPost, "/api/v1/providers/zones", map[string]any{"kind": "cloudflare"}, nil).Code)
+
+	createZonesRec := env.doReq(http.MethodPost, "/api/v1/providers/zones", map[string]any{
+		"kind":   "cloudflare",
+		"config": map[string]string{"api_token": cfTok},
+	}, sess)
+	require.Equal(t, http.StatusOK, createZonesRec.Code, createZonesRec.Body.String())
+	var createZones ProviderZonesResponse
+	require.NoError(t, json.Unmarshal(createZonesRec.Body.Bytes(), &createZones))
+	require.Len(t, createZones.Items, 2)
+	assert.Equal(t, "example.com", createZones.Items[0].Name)
+
+	editZonesRec := env.doReq(http.MethodPost, "/api/v1/providers/zones", map[string]any{
+		"kind":        "cloudflare",
+		"provider_id": savedProv.ID,
+	}, sess)
+	require.Equal(t, http.StatusOK, editZonesRec.Code, editZonesRec.Body.String())
+	var editZones ProviderZonesResponse
+	require.NoError(t, json.Unmarshal(editZonesRec.Body.Bytes(), &editZones))
+	require.Len(t, editZones.Items, 2)
+	assertNoSecretLeak(t, "POST /providers/zones edit", editZonesRec.Body.String(), cfTok)
+
+	hzZonesRec := env.doReq(http.MethodPost, "/api/v1/providers/zones", map[string]any{
+		"kind":   "hetzner",
+		"config": map[string]string{"api_token": "hz-test-tok"},
+	}, sess)
+	require.Equal(t, http.StatusBadRequest, hzZonesRec.Code)
+
+	failZonesRec := env.doReq(http.MethodPost, "/api/v1/providers/zones", map[string]any{
+		"kind":   "cloudflare",
+		"config": map[string]string{"api_token": badTok},
+	}, sess)
+	require.Equal(t, http.StatusBadGateway, failZonesRec.Code, failZonesRec.Body.String())
+	assert.Contains(t, failZonesRec.Body.String(), "[REDACTED]")
+	assertNoSecretLeak(t, "POST /providers/zones error", failZonesRec.Body.String(), badTok)
+}

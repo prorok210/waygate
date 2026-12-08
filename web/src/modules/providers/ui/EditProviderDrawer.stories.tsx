@@ -28,9 +28,10 @@ export const CloudflareWithStoredSecret = meta.story({
   play: async () => {
     const dialog = await screen.findByRole('dialog');
     await expect(within(dialog).getByLabelText(/Provider Instance Name/i)).toHaveValue('cf-dns');
-    await expect(within(dialog).getByLabelText(/Default Zone ID/i)).toHaveValue('zone-example-001');
+    await expect(within(dialog).getByTestId('cloudflare-token-scopes-note')).toBeVisible();
     await expect(within(dialog).getByTestId('saved-secret-api_token')).toBeVisible();
     await expect(within(dialog).getByText('Token saved')).toBeVisible();
+    await expect(await within(dialog).findByText(/3 available/i)).toBeVisible();
   },
 });
 
@@ -47,6 +48,7 @@ export const ConnectionFailedInEdit = meta.story({
   play: async ({ userEvent }) => {
     const dialog = await screen.findByRole('dialog');
     await userEvent.click(within(dialog).getByRole('button', { name: /Replace API Token/i }));
+    await expect(within(dialog).getByRole('button', { name: 'Cancel replacement' })).toBeVisible();
     const secretInput = within(dialog).getByLabelText(/API Token/i);
     await expect(secretInput).toHaveAttribute('autocomplete', 'new-password');
     await userEvent.type(secretInput, 'invalid-token');

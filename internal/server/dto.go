@@ -752,6 +752,18 @@ type ProviderServersResponse struct {
 	Items []CloudServerDTO `json:"items"`
 }
 
+// ProviderZoneDTO represents a DNS zone accessible to a DNS provider account.
+type ProviderZoneDTO struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Status string `json:"status,omitempty"`
+}
+
+// ProviderZonesResponse wraps DNS zones accessible to a DNS provider credential set.
+type ProviderZonesResponse struct {
+	Items []ProviderZoneDTO `json:"items"`
+}
+
 // NodeProviderInfoDTO describes on-demand live VM metadata and IP drift for a node.
 type NodeProviderInfoDTO struct {
 	NodeID         int64           `json:"node_id"`
@@ -1304,6 +1316,18 @@ func cloudServersToDTO(in []ipmgmt.CloudServer) []CloudServerDTO {
 	out := make([]CloudServerDTO, len(in))
 	for i, s := range in {
 		out[i] = cloudServerToDTO(s)
+	}
+	return out
+}
+
+func dnsZonesToDTO(in []ipmgmt.DNSZone) []ProviderZoneDTO {
+	out := make([]ProviderZoneDTO, len(in))
+	for i, z := range in {
+		out[i] = ProviderZoneDTO{
+			ID:     z.ID,
+			Name:   z.Name,
+			Status: z.Status,
+		}
 	}
 	return out
 }

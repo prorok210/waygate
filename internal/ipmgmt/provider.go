@@ -73,6 +73,20 @@ type ConnectionTester interface {
 	TestConnection(ctx context.Context) (ConnectionTestResult, error)
 }
 
+// DNSZone describes a DNS zone accessible via a DNSProvider (e.g., Cloudflare).
+type DNSZone struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Status string `json:"status,omitempty"`
+}
+
+// ZoneLister is implemented by DNS providers capable of enumerating zones
+// managed by the configured API credentials.
+type ZoneLister interface {
+	Provider
+	ListZones(ctx context.Context) ([]DNSZone, error)
+}
+
 // AllocateRequest describes a cloud IP allocation request.
 type AllocateRequest struct {
 	Family     string            `json:"family"`               // "ipv4" | "ipv6"

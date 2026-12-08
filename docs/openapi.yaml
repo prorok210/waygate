@@ -2809,6 +2809,45 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /api/v1/providers/zones:
+    post:
+      tags: [Providers]
+      operationId: listProviderZones
+      summary: List DNS zones accessible to a DNS provider
+      description: Validates candidate DNS provider configuration (optionally partial-merging stored credentials from `provider_id`) and returns DNS zones managed by the account (e.g., Cloudflare zones) without persisting changes or leaking secrets.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ListProviderZonesRequest"
+      responses:
+        "200":
+          description: DNS zones accessible to the configured provider credentials.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderZonesResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
   /api/v1/providers/{id}:
     patch:
       tags: [Providers]
@@ -7488,13 +7527,14 @@ components:
     CreateProviderRequest:
       type: object
       additionalProperties: false
-      required: [name, kind]
+      required: [kind]
       properties:
         name:
           type: string
-          minLength: 1
+          minLength: 0
           maxLength: 64
-          example: hetzner-main
+          description: Optional provider instance name. When omitted or blank, the server generates the next sequential name for the kind (e.g. cloudflare-1, cloudflare-2).
+          example: hetzner-1
         kind:
           $ref: "#/components/schemas/ProviderKind"
         config:
@@ -7567,6 +7607,52 @@ components:
         account_hint:
           type: string
           example: 3 servers
+
+    ListProviderZonesRequest:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind:
+          $ref: "#/components/schemas/ProviderKind"
+        config:
+          type: object
+          maxProperties: 32
+          description: Candidate DNS provider configuration (e.g., api_token and optional base_url).
+          additionalProperties:
+            type: string
+            maxLength: 4096
+          example:
+            api_token: example-provider-token
+        provider_id:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Optional existing provider ID; verifies matching kind and partial-merges stored credentials so zones can be listed without re-entering secrets.
+          example: 2
+
+    ProviderZoneDTO:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          example: zone-example-001
+        name:
+          type: string
+          example: example.com
+        status:
+          type: string
+          example: active
+
+    ProviderZonesResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProviderZoneDTO"
 
     IPRotationDTO:
       type: object

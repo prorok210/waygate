@@ -1163,7 +1163,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await expect(page).toHaveURL(/\/providers\/new$/);
       await page
         .getByTestId('provider-catalog-card-sprintbox')
-        .getByRole('button', { name: 'Create Another' })
+        .getByRole('button', { name: 'Create' })
         .click();
       const dialog = page.getByRole('dialog');
       await dialog.locator('#add-prov-name').fill(prov.name);
