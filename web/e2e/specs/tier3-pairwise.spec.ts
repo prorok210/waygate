@@ -359,6 +359,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
 
       const editDialog = page.getByRole('dialog');
       await editDialog.locator('#edit-prov-name').fill(updatedProvName);
+      await editDialog.getByRole('button', { name: 'Replace API Token' }).click();
       await editDialog.locator('#edit-provider-field-api_token').fill(rotatedSecret);
       await editDialog.getByRole('button', { name: 'Save Changes' }).click();
 

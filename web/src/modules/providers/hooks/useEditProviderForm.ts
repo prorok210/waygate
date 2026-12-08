@@ -14,7 +14,7 @@ import {
 } from '../model/provider.schema';
 import { toConnectionTestState } from '../model/providerHelpers';
 import type { ProviderConnectionTestState } from '../model/providerHelpers';
-import { translateConfigFieldErrors, translateProviderFormError } from './useAddProviderForm';
+import { translateConfigFieldErrors, translateProviderFormError } from './useCreateProviderConfigForm';
 import { useTestProviderConfigMutation, useUpdateProviderMutation } from './useProviderMutations';
 
 export function useEditProviderForm(options: {
@@ -164,6 +164,7 @@ export function useEditProviderForm(options: {
         descriptor,
         configValues: effectiveConfigValues,
         providerId: provider.id,
+        existingPublicConfig: provider.public_config,
       }),
     );
   };

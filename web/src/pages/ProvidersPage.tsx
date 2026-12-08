@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import type { ProviderCategory, ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
 import { Button, ConfirmDialog, Plus, SubHeaderStrip, useToast } from '@/common/ui';
 import type { BlockingItemLink } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { nodesQueries } from '@/modules/nodes';
 import {
-  AddProviderDrawer,
   EditProviderDrawer,
   ProvidersTable,
   groupBoundNodesByProvider,
@@ -17,12 +17,12 @@ import {
 
 export function ProvidersPage() {
   const { t } = useI18n();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
   const [categoryFilter, setCategoryFilter] = useState<'all' | ProviderCategory>('all');
   const [search, setSearch] = useState('');
-  const [addOpen, setAddOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<ProviderDTO | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ProviderDTO | null>(null);
   const [conflictDialog, setConflictDialog] = useState<{
@@ -39,7 +39,7 @@ export function ProvidersPage() {
   const descriptorByKind = useMemo(() => {
     const map = new Map<string, ProviderDescriptorDTO>();
     for (const d of catalogQuery.data?.items ?? []) {
-      map.set(d.kind, d);
+      map.set(d.kind.toLowerCase(), d);
     }
     return map;
   }, [catalogQuery.data]);
@@ -82,7 +82,7 @@ export function ProvidersPage() {
     return allProviders.filter((p) => {
       if (categoryFilter !== 'all' && p.category !== categoryFilter) return false;
       if (!q) return true;
-      const desc = descriptorByKind.get(p.kind);
+      const desc = descriptorByKind.get(p.kind.toLowerCase());
       return (
         p.name.toLowerCase().includes(q) ||
         p.kind.toLowerCase().includes(q) ||
@@ -93,6 +93,14 @@ export function ProvidersPage() {
     });
   }, [allProviders, categoryFilter, search, descriptorByKind]);
 
+  const activeEditTarget = editTarget
+    ? (allProviders.find((p) => p.id === editTarget.id) ?? editTarget)
+    : null;
+  const catalogError = catalogQuery.isError
+    ? catalogQuery.error instanceof Error
+      ? catalogQuery.error.message
+      : t('providers.catalogLoadErrorTitle')
+    : null;
   const deleteBoundNodes = deleteTarget ? (boundNodesByProvider.get(deleteTarget.id) ?? []) : [];
 
   return (
@@ -101,7 +109,12 @@ export function ProvidersPage() {
         title={t('providers.title')}
         freshness={t('providers.freshness', { count: allProviders.length })}
         actions={
-          <Button variant="primary" size="md" leftIcon={<Plus size={16} />} onClick={() => setAddOpen(true)}>
+          <Button
+            variant="primary"
+            size="md"
+            leftIcon={<Plus size={16} />}
+            onClick={() => void navigate({ to: '/providers/new' })}
+          >
             {t('providers.add')}
           </Button>
         }
@@ -111,6 +124,8 @@ export function ProvidersPage() {
         providers={filteredProviders}
         allProviders={allProviders}
         descriptorByKind={descriptorByKind}
+        catalogLoading={catalogQuery.isLoading}
+        catalogError={catalogQuery.isError}
         boundNodesByProvider={boundNodesByProvider}
         testingIds={connectionTest.testingIds}
         testStatesById={connectionTest.testStatesById}
@@ -121,18 +136,19 @@ export function ProvidersPage() {
         loading={providersQuery.isLoading}
         error={providersQuery.error instanceof Error ? providersQuery.error.message : null}
         onRetry={() => void providersQuery.refetch()}
-        onAdd={() => setAddOpen(true)}
+        onAdd={() => void navigate({ to: '/providers/new' })}
         onTestConnection={(prov) => void connectionTest.runConnectionTest(prov)}
         onEdit={setEditTarget}
         onDelete={setDeleteTarget}
       />
 
-      <AddProviderDrawer open={addOpen} onOpenChange={setAddOpen} />
-
       <EditProviderDrawer
-        provider={editTarget}
-        descriptor={editTarget ? descriptorByKind.get(editTarget.kind) : undefined}
-        boundNodes={editTarget ? boundNodesByProvider.get(editTarget.id) : undefined}
+        provider={activeEditTarget}
+        descriptor={activeEditTarget ? descriptorByKind.get(activeEditTarget.kind.toLowerCase()) : undefined}
+        catalogLoading={catalogQuery.isLoading}
+        catalogError={catalogError}
+        onRetryCatalog={() => void catalogQuery.refetch()}
+        boundNodes={activeEditTarget ? boundNodesByProvider.get(activeEditTarget.id) : undefined}
         onUpdated={(updated) => connectionTest.clearTestState(updated.id)}
         onClose={() => setEditTarget(null)}
       />

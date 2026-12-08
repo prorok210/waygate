@@ -6,7 +6,7 @@ import { MuteDrawer, RuleBuilderDrawer } from '@/modules/alerts';
 import { GatewayFormDrawer } from '@/modules/gateways';
 import { ChangeNodeIPDrawer } from '@/modules/ip';
 import { AddNodeDrawer, nodesApi } from '@/modules/nodes';
-import { AddProviderDrawer, EditProviderDrawer, providersApi } from '@/modules/providers';
+import { EditProviderDrawer, ProviderConfigDialog, providersApi } from '@/modules/providers';
 import { SubscriptionFormDrawer } from '@/modules/subscriptions';
 import { UserFormDrawer } from '@/modules/users';
 import { renderWithProviders, selectRadixOption } from '@/test/testUtils';
@@ -169,9 +169,17 @@ describe('Unified centered resource form dialogs', () => {
           renderWithProviders(<GatewayFormDrawer open onOpenChange={vi.fn()} editingGateway={null} />),
       },
       {
-        name: 'AddProviderDrawer',
+        name: 'ProviderConfigDialog (create)',
         size: 'md',
-        render: () => renderWithProviders(<AddProviderDrawer open onOpenChange={vi.fn()} />),
+        render: () =>
+          renderWithProviders(
+            <ProviderConfigDialog
+              mode="create"
+              open
+              descriptor={SAMPLE_CATALOG[0]!}
+              onOpenChange={vi.fn()}
+            />,
+          ),
       },
       {
         name: 'EditProviderDrawer',
@@ -330,7 +338,7 @@ describe('Unified centered resource form dialogs', () => {
     expect(screen.getByRole('dialog', { name: /Change IP · edge-eu-01/ })).toBeInTheDocument();
   });
 
-  it('validates GatewayFormDrawer, AddProviderDrawer, EditProviderDrawer, and ChangeNodeIPDrawer via TanStack Form + Zod schemas', async () => {
+  it('validates GatewayFormDrawer, ProviderConfigDialog, EditProviderDrawer, and ChangeNodeIPDrawer via TanStack Form + Zod schemas', async () => {
     const user = userEvent.setup();
 
     // 1. GatewayFormDrawer create requires rawConfig, then clears error on input
@@ -351,8 +359,10 @@ describe('Unified centered resource form dialogs', () => {
     ).not.toBeInTheDocument();
     gwRender.unmount();
 
-    // 2. AddProviderDrawer validates required name and required dynamic API Token
-    const provRender = renderWithProviders(<AddProviderDrawer open onOpenChange={vi.fn()} />);
+    // 2. ProviderConfigDialog (create) validates required name and required dynamic API Token
+    const provRender = renderWithProviders(
+      <ProviderConfigDialog mode="create" open descriptor={SAMPLE_CATALOG[0]!} onOpenChange={vi.fn()} />,
+    );
     const provDialog = await screen.findByRole('dialog');
     await user.click(within(provDialog).getByRole('button', { name: 'Create Provider' }));
     expect(await within(provDialog).findByText('Provider name is required.')).toBeInTheDocument();

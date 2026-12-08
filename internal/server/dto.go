@@ -1368,10 +1368,14 @@ func extractProviderPublicConfig(cfg map[string]string, catalog ProviderCatalog,
 		if strings.TrimSpace(v) == "" {
 			continue
 		}
-		if hasDesc && !allowedPublic[k] {
+		if hasDesc {
+			if !allowedPublic[k] {
+				continue
+			}
+		} else if isForbiddenMetaKey(k) {
 			continue
 		}
-		if isForbiddenMetaKey(k) || isForbiddenMetaValue(v) {
+		if isForbiddenMetaValue(v) {
 			continue
 		}
 		publicCfg[k] = v

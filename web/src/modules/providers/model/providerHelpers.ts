@@ -1,10 +1,65 @@
 import type {
   NodeDTO,
+  ProviderCapabilitiesDTO,
   ProviderDTO,
   ProviderDescriptorDTO,
   ProviderFieldDTO,
   ProviderTestResponse,
 } from '@/api/types';
+
+export type ProviderCapabilityBadgeKey =
+  | 'providers.capAllocateIp'
+  | 'providers.capRotateIp'
+  | 'providers.capRebootVm'
+  | 'providers.capDiscoverServers'
+  | 'providers.capManageDns'
+  | 'providers.capManageTxt'
+  | 'providers.capManualIp';
+
+export type ProviderCapabilityTone = 'teal' | 'violet' | 'ok' | 'info' | 'muted';
+
+export interface ProviderCapabilityItem {
+  id: string;
+  labelKey: ProviderCapabilityBadgeKey;
+  tone: ProviderCapabilityTone;
+}
+
+export function listProviderCapabilities(capabilities: ProviderCapabilitiesDTO): ProviderCapabilityItem[] {
+  const items: ProviderCapabilityItem[] = [];
+  if (capabilities.can_allocate_ip) {
+    items.push({ id: 'allocate_ip', labelKey: 'providers.capAllocateIp', tone: 'teal' });
+  }
+  if (capabilities.can_rotate_ip) {
+    items.push({ id: 'rotate_ip', labelKey: 'providers.capRotateIp', tone: 'teal' });
+  }
+  if (capabilities.can_reboot_server) {
+    items.push({ id: 'reboot_vm', labelKey: 'providers.capRebootVm', tone: 'violet' });
+  }
+  if (capabilities.can_discover_servers) {
+    items.push({ id: 'discover_servers', labelKey: 'providers.capDiscoverServers', tone: 'teal' });
+  }
+  if (capabilities.can_manage_dns) {
+    items.push({ id: 'manage_dns', labelKey: 'providers.capManageDns', tone: 'ok' });
+  }
+  if (capabilities.can_manage_txt) {
+    items.push({ id: 'manage_txt', labelKey: 'providers.capManageTxt', tone: 'info' });
+  }
+  if (capabilities.requires_manual_ip) {
+    items.push({ id: 'manual_ip', labelKey: 'providers.capManualIp', tone: 'muted' });
+  }
+  return items;
+}
+
+export function groupProvidersByKind(providers: readonly ProviderDTO[]): Map<string, ProviderDTO[]> {
+  const map = new Map<string, ProviderDTO[]>();
+  for (const prov of providers) {
+    const key = prov.kind.toLowerCase();
+    const list = map.get(key) ?? [];
+    list.push(prov);
+    map.set(key, list);
+  }
+  return map;
+}
 
 export type ProviderConnectionTestState =
   | {

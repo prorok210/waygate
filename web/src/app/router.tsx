@@ -25,6 +25,7 @@ import {
   NodesInventoryRoute,
   NotFoundRouteView,
   OverviewRouteView,
+  ProviderCreateRouteView,
   ProvidersRouteView,
   RootShell,
   SettingsRouteView,
@@ -75,6 +76,12 @@ const providersRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/providers',
   component: ProvidersRouteView,
+});
+
+const providerCreateRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/providers/new',
+  component: ProviderCreateRouteView,
 });
 
 const chainsRoute = createRoute({
@@ -180,6 +187,7 @@ const routeTree = rootRoute.addChildren([
   coresRoute,
   gatewaysRoute,
   providersRoute,
+  providerCreateRoute,
   chainsRoute,
   chainCreateRoute,
   chainDetailRoute,

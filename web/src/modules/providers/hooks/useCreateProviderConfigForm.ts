@@ -1,15 +1,13 @@
 import { useMemo, useState } from 'react';
 import { useForm, useStore } from '@tanstack/react-form';
-import { useQuery } from '@tanstack/react-query';
-import type { ProviderCategory } from '@/api/types';
+import type { ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import { providersQueries } from '../api/providers.queries';
 import {
-  ADD_PROVIDER_DEFAULT_VALUES,
   buildCreateProviderPayload,
   buildTestProviderPayload,
-  createAddProviderFormSchema,
+  createProviderConfigDefaultValues,
+  createProviderConfigFormSchema,
   resolveEffectiveProviderConfig,
   validateProviderConfigFields,
 } from '../model/provider.schema';
@@ -37,17 +35,24 @@ export function translateConfigFieldErrors(
   return translated;
 }
 
-export function useAddProviderForm(onOpenChange: (open: boolean) => void) {
+export function useCreateProviderConfigForm(options: {
+  descriptor: ProviderDescriptorDTO;
+  onCreated?: (created: ProviderDTO) => void;
+  onClose: () => void;
+}) {
+  const { descriptor, onCreated, onClose } = options;
   const { t } = useI18n();
   const { toast } = useToast();
 
   const [apiError, setApiError] = useState<string | null>(null);
   const [configErrors, setConfigErrors] = useState<Record<string, string>>({});
   const [testState, setTestState] = useState<ProviderConnectionTestState | null>(null);
-  const catalogQuery = useQuery(providersQueries.catalog());
+
+  const defaultValues = useMemo(() => createProviderConfigDefaultValues(descriptor), [descriptor]);
 
   const createMutation = useCreateProviderMutation({
     onSuccess: (created) => {
+      onCreated?.(created);
       toast({
         severity: 'success',
         title: t('providers.toastCreated', { name: created.name }),
@@ -56,7 +61,7 @@ export function useAddProviderForm(onOpenChange: (open: boolean) => void) {
           count: created.configured_keys.length,
         }),
       });
-      onOpenChange(false);
+      onClose();
     },
     onError: (msg) => {
       setApiError(msg);
@@ -73,15 +78,10 @@ export function useAddProviderForm(onOpenChange: (open: boolean) => void) {
   });
 
   const form = useForm({
-    defaultValues: ADD_PROVIDER_DEFAULT_VALUES,
+    defaultValues,
     validators: {
       onSubmit: ({ value }) => {
-        const items = catalogQuery.data?.items ?? [];
-        const filtered =
-          value.categoryFilter === 'all' ? items : items.filter((d) => d.category === value.categoryFilter);
-        const descriptor = filtered.find((d) => d.kind === value.selectedKind) ?? filtered[0];
-
-        const parsed = createAddProviderFormSchema(descriptor).safeParse(value);
+        const parsed = createProviderConfigFormSchema(descriptor).safeParse(value);
         if (parsed.success) {
           setConfigErrors({});
           return undefined;
@@ -96,14 +96,11 @@ export function useAddProviderForm(onOpenChange: (open: boolean) => void) {
           const root = issue.path[0];
           if (root === 'name' && !fields.name) {
             fields.name = translated;
-          } else if (root === 'selectedKind' && !fields.selectedKind) {
-            fields.selectedKind = translated;
-            if (!formMsg) formMsg = translated;
           } else if (root === 'configValues' && typeof issue.path[1] === 'string') {
             const fieldKey = issue.path[1];
             nextConfigErrs[fieldKey] = translated;
             fields[`configValues.${fieldKey}`] = translated;
-            const isHiddenAdvanced = descriptor?.fields.some((f) => f.key === fieldKey && f.advanced);
+            const isHiddenAdvanced = descriptor.fields.some((f) => f.key === fieldKey && f.advanced);
             if (isHiddenAdvanced && !formMsg) formMsg = translated;
           } else if (!formMsg) {
             formMsg = translated;
@@ -114,61 +111,33 @@ export function useAddProviderForm(onOpenChange: (open: boolean) => void) {
       },
     },
     onSubmit: ({ value }) => {
-      const items = catalogQuery.data?.items ?? [];
-      const filtered =
-        value.categoryFilter === 'all' ? items : items.filter((d) => d.category === value.categoryFilter);
-      const descriptor = filtered.find((d) => d.kind === value.selectedKind) ?? filtered[0];
-      if (!descriptor) return;
-
       setApiError(null);
       setConfigErrors({});
       createMutation.mutate(buildCreateProviderPayload(value, descriptor));
     },
   });
 
-  const categoryFilter = useStore(form.store, (s) => s.values.categoryFilter);
-  const selectedKind = useStore(form.store, (s) => s.values.selectedKind);
   const configValues = useStore(form.store, (s) => s.values.configValues);
-  const isDirty = useStore(form.store, (s) =>
-    Boolean(s.values.name.trim() || Object.values(s.values.configValues).some((v) => v.trim().length > 0)),
-  );
+  const nameValue = useStore(form.store, (s) => s.values.name);
   const formValidationError = useStore(form.store, (s) => {
     const first = s.errors[0];
     return typeof first === 'string' && first.length > 0 ? first : null;
   });
 
-  const descriptors = useMemo(() => {
-    const items = catalogQuery.data?.items ?? [];
-    if (categoryFilter === 'all') return items;
-    return items.filter((d) => d.category === categoryFilter);
-  }, [catalogQuery.data, categoryFilter]);
-
-  const activeDescriptor = useMemo(
-    () => descriptors.find((d) => d.kind === selectedKind) ?? descriptors[0],
-    [descriptors, selectedKind],
-  );
+  const isDirty = useMemo(() => {
+    if (nameValue.trim().length > 0) return true;
+    for (const [key, val] of Object.entries(configValues)) {
+      if (val.trim() !== (defaultValues.configValues[key] ?? '').trim()) {
+        return true;
+      }
+    }
+    return false;
+  }, [nameValue, configValues, defaultValues.configValues]);
 
   const effectiveConfigValues = useMemo(
-    () => resolveEffectiveProviderConfig(activeDescriptor, configValues),
-    [activeDescriptor, configValues],
+    () => resolveEffectiveProviderConfig(descriptor, configValues),
+    [descriptor, configValues],
   );
-
-  const setCategoryFilter = (next: 'all' | ProviderCategory) => {
-    form.setFieldValue('categoryFilter', next);
-    form.setFieldValue('selectedKind', '');
-    form.setFieldValue('configValues', {});
-    setApiError(null);
-    setConfigErrors({});
-    setTestState(null);
-  };
-
-  const setSelectedKind = (next: string) => {
-    form.setFieldValue('selectedKind', next);
-    form.setFieldValue('configValues', {});
-    setApiError(null);
-    setConfigErrors({});
-    setTestState(null);
-  };
 
   const setConfigFieldValue = (key: string, val: string) => {
     form.setFieldValue('configValues', (prev) => ({ ...prev, [key]: val }));
@@ -183,16 +152,12 @@ export function useAddProviderForm(onOpenChange: (open: boolean) => void) {
   };
 
   const handleTestConnection = () => {
-    if (!activeDescriptor) {
-      setApiError(t('providers.errKindRequired'));
-      return;
-    }
-    const rawErrors = validateProviderConfigFields(activeDescriptor, effectiveConfigValues);
+    const rawErrors = validateProviderConfigFields(descriptor, effectiveConfigValues);
     const translated = translateConfigFieldErrors(rawErrors, t);
     const firstKey = Object.keys(translated)[0];
     if (firstKey) {
       setConfigErrors(translated);
-      const isHiddenAdvanced = activeDescriptor.fields.some((f) => f.key === firstKey && f.advanced);
+      const isHiddenAdvanced = descriptor.fields.some((f) => f.key === firstKey && f.advanced);
       if (isHiddenAdvanced) {
         setApiError(translated[firstKey]!);
       }
@@ -204,8 +169,8 @@ export function useAddProviderForm(onOpenChange: (open: boolean) => void) {
     setTestState(null);
     testMutation.mutate(
       buildTestProviderPayload({
-        kind: activeDescriptor.kind,
-        descriptor: activeDescriptor,
+        kind: descriptor.kind,
+        descriptor,
         configValues: effectiveConfigValues,
       }),
     );
@@ -213,19 +178,14 @@ export function useAddProviderForm(onOpenChange: (open: boolean) => void) {
 
   return {
     form,
-    categoryFilter,
-    descriptors,
-    activeDescriptor,
     effectiveConfigValues,
     configErrors,
     formError: apiError ?? formValidationError,
     testState,
     isTesting: testMutation.isPending,
-    clearApiError: () => setApiError(null),
-    isDirty,
     isPending: createMutation.isPending,
-    setCategoryFilter,
-    setSelectedKind,
+    isDirty,
+    clearApiError: () => setApiError(null),
     setConfigFieldValue,
     handleTestConnection,
     handleSubmit: () => {

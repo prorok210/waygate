@@ -108,6 +108,16 @@ export const LongPublicConfigTruncation = meta.story({
             'https://custom-very-long-api-endpoint.example.com/api/v1/tenant/example-very-long-namespace',
         },
       },
+      {
+        id: 9,
+        name: 'legacy-manual-provider',
+        kind: 'manual',
+        category: 'vm',
+        configured_keys: [],
+        public_config: {},
+        created_at: '2026-10-01T08:00:00Z',
+        updated_at: '2026-10-01T08:00:00Z',
+      },
     ],
   },
 });

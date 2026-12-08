@@ -41,6 +41,7 @@ async function attachAuthenticatedSession(page: Page, api: ApiTestClient): Promi
 interface ErrorGuardOptions {
   allowAuthMe401?: boolean;
   allowSandboxScriptBlock?: boolean;
+  allowProviderTest400?: boolean;
 }
 
 function attachPageErrorGuards(page: Page, options: ErrorGuardOptions = {}): () => void {
@@ -55,6 +56,13 @@ function attachPageErrorGuards(page: Page, options: ErrorGuardOptions = {}): () 
       options.allowAuthMe401 &&
       text === 'Failed to load resource: the server responded with a status of 401 (Unauthorized)' &&
       msg.location().url.endsWith('/api/v1/auth/me')
+    ) {
+      return;
+    }
+    if (
+      options.allowProviderTest400 &&
+      text === 'Failed to load resource: the server responded with a status of 400 (Bad Request)' &&
+      msg.location().url.endsWith('/api/v1/providers/test')
     ) {
       return;
     }
@@ -1363,7 +1371,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await resetState();
     });
 
-    test('S13.1 creates Sprintbox VM provider with collapsed Advanced options and no manual kind in catalog', async ({
+    test('S13.1 creates Sprintbox VM provider from /providers/new card with collapsed Advanced options and no manual kind in catalog', async ({
       page,
       api,
       harness,
@@ -1373,35 +1381,61 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.goto(`${harness.baseURL}/providers`);
       await page.getByRole('button', { name: 'Add Provider' }).first().click();
+      await expect(page).toHaveURL(/\/providers\/new$/);
 
-      await selectRadixOption(page, page.locator('#add-prov-category'), 'vm');
-      await page.locator('#add-prov-kind').click();
-      await expect(page.getByRole('option', { name: /\(manual\)/i })).toHaveCount(0);
-      await page.getByRole('option', { name: /\(sprintbox\)/i }).click();
+      await expect(page.locator('nav[aria-label="Breadcrumb"]')).toBeVisible();
+      await expect(page.getByTestId('provider-catalog-card-manual')).toHaveCount(0);
+      await expect(page.getByTestId('provider-logo-hetzner')).toBeVisible();
+      await expect(page.getByTestId('provider-logo-sprintbox')).toBeVisible();
+      await expect(page.getByTestId('provider-logo-cloudflare')).toBeVisible();
+
+      await page.getByRole('button', { name: /VM \/ IP \(/i }).click();
+      const sbCard = page.getByTestId('provider-catalog-card-sprintbox');
+      await expect(sbCard).toBeVisible();
+      await expect(sbCard.getByText('Allocate IP')).toBeVisible();
+      await sbCard.getByRole('button', { name: 'Create', exact: true }).click();
+
+      const dialog = page.getByRole('dialog');
+      await expect(dialog).toBeVisible();
+      await expect(dialog.locator('#add-prov-category')).toHaveCount(0);
+      await expect(dialog.locator('#add-prov-kind')).toHaveCount(0);
+      await expect(dialog.locator('#provider-field-api_token')).toHaveAttribute(
+        'autocomplete',
+        'new-password',
+      );
 
       // Advanced options collapsed by default on Sprintbox
-      await expect(page.locator('#provider-field-auth_scheme')).toHaveCount(0);
-      const advancedToggle = page.getByRole('button', { name: /Advanced options/i });
+      await expect(dialog.locator('#provider-field-auth_scheme')).toHaveCount(0);
+      const advancedToggle = dialog.getByRole('button', { name: /Advanced options/i });
       await expect(advancedToggle).toHaveAttribute('aria-expanded', 'false');
       await advancedToggle.click();
       await expect(advancedToggle).toHaveAttribute('aria-expanded', 'true');
-      await expect(page.locator('#provider-field-base_url')).toBeVisible();
+      await expect(dialog.locator('#provider-field-base_url')).toBeVisible();
 
       const provName = uniqueSuffix('vm-sprintbox');
-      await page.locator('#add-prov-name').fill(provName);
-      await page.locator('#provider-field-api_token').fill('synthetic-sprintbox-token');
-      await selectRadixOption(page, page.locator('#provider-field-auth_scheme'), 'Token');
-      await page.getByRole('button', { name: 'Create Provider' }).click();
+      await dialog.locator('#add-prov-name').fill(provName);
+      await dialog.locator('#provider-field-api_token').fill('synthetic-sprintbox-token');
+      await selectRadixOption(page, dialog.locator('#provider-field-auth_scheme'), 'Token');
+      await dialog.getByRole('button', { name: 'Create Provider' }).click();
+      await expect(dialog).toBeHidden();
+
+      // Card transitions to Configured with Update action
+      await expect(sbCard.getByText('Configured', { exact: true })).toBeVisible();
+      await expect(sbCard.getByRole('button', { name: 'Update', exact: true })).toBeVisible();
+
+      await page.getByRole('button', { name: 'Back to Providers' }).click();
+      await expect(page).toHaveURL(/\/providers$/);
 
       const row = page.locator('tr', { hasText: provName });
       await expect(row).toBeVisible();
+      await expect(row.getByTestId('provider-logo-sprintbox')).toBeVisible();
       await expect(row.getByText('auth_scheme', { exact: true })).toBeVisible();
       await expect(row.getByText('Token', { exact: true })).toBeVisible();
       await expect(page.getByText('synthetic-sprintbox-token')).toHaveCount(0);
       assertNoErrors();
     });
 
-    test('S13.2 creates DNS provider (cloudflare) and filters category pills', async ({
+    test('S13.2 creates DNS provider (cloudflare) from /providers/new card and filters category pills', async ({
       page,
       api,
       harness,
@@ -1412,14 +1446,24 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.goto(`${harness.baseURL}/providers`);
       await page.getByRole('button', { name: 'Add Provider' }).first().click();
-      await selectRadixOption(page, page.locator('#add-prov-category'), 'dns');
-      await selectRadixOption(page, page.locator('#add-prov-kind'), 'cloudflare');
+      await expect(page).toHaveURL(/\/providers\/new$/);
 
+      await page.getByRole('button', { name: /DNS \(/i }).click();
+      const cfCard = page.getByTestId('provider-catalog-card-cloudflare');
+      await expect(cfCard).toBeVisible();
+      await expect(cfCard.getByText('Manage DNS')).toBeVisible();
+      await cfCard.getByRole('button', { name: 'Create', exact: true }).click();
+
+      const dialog = page.getByRole('dialog');
       const dnsName = uniqueSuffix('dns-cf');
-      await page.locator('#add-prov-name').fill(dnsName);
-      await page.locator('#provider-field-api_token').fill('synthetic-cf-token');
-      await page.locator('#provider-field-zone_id').fill('00000000000000000000000000000001');
-      await page.getByRole('button', { name: 'Create Provider' }).click();
+      await dialog.locator('#add-prov-name').fill(dnsName);
+      await dialog.locator('#provider-field-api_token').fill('synthetic-cf-token');
+      await dialog.locator('#provider-field-zone_id').fill('00000000000000000000000000000001');
+      await dialog.getByRole('button', { name: 'Create Provider' }).click();
+      await expect(dialog).toBeHidden();
+
+      await page.locator('nav[aria-label="Breadcrumb"]').getByRole('link', { name: 'Providers' }).click();
+      await expect(page).toHaveURL(/\/providers$/);
 
       await expect(page.locator('table').getByText(dnsName)).toBeVisible();
       await page.getByRole('button', { name: 'DNS (1)' }).click();
@@ -1486,13 +1530,17 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       const editDialog = page.getByRole('dialog');
       await expect(editDialog).toBeVisible();
-      await expect(editDialog.getByText('Leave empty to keep the current secret')).toBeVisible();
+      await expect(editDialog.getByTestId('saved-secret-api_token')).toBeVisible();
+      await expect(editDialog.getByText('Token saved')).toBeVisible();
+      await expect(editDialog.locator('input[type="password"]')).toHaveCount(0);
+      await expect(editDialog.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
       await expect(editDialog.locator('#edit-prov-name')).toHaveValue(prov.name);
       await expect(editDialog.locator('#edit-provider-field-zone_id')).toHaveValue('zone-e2e-initial-01');
 
       const editedName = `${prov.name}-updated`;
       await editDialog.locator('#edit-prov-name').fill(editedName);
       await editDialog.locator('#edit-provider-field-zone_id').fill('zone-e2e-updated-02');
+      await expect(editDialog.getByRole('button', { name: 'Save Changes' })).toBeEnabled();
       await editDialog.getByRole('button', { name: 'Save Changes' }).click();
 
       const editedRow = page.locator('tr', { hasText: editedName });
@@ -1532,9 +1580,14 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.goto(`${isolated.baseURL}/providers`);
       await page.getByRole('button', { name: 'Add Provider' }).first().click();
+      await expect(page).toHaveURL(/\/providers\/new$/);
+
+      const pluginCard = page.getByTestId('provider-catalog-card-example-vm');
+      await expect(pluginCard).toBeVisible();
+      await expect(pluginCard.getByText('Plugin', { exact: true })).toBeVisible();
+      await pluginCard.getByRole('button', { name: 'Create', exact: true }).click();
 
       const addDialog = page.getByRole('dialog');
-      await selectRadixOption(page, addDialog.locator('#add-prov-kind'), 'example-vm');
       const provName = uniqueSuffix('plugin-live');
       const pluginSecret = 'synthetic-example-plugin-secret-1';
       await addDialog.locator('#add-prov-name').fill(provName);
@@ -1554,6 +1607,10 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(addSuccessBanner.getByText('eu-central', { exact: true })).toBeVisible();
 
       await addDialog.getByRole('button', { name: 'Create Provider' }).click();
+      await expect(addDialog).toBeHidden();
+      await expect(pluginCard.getByText('Configured', { exact: true })).toBeVisible();
+
+      await page.getByRole('button', { name: 'Back to Providers' }).click();
       const row = page.locator('tr', { hasText: provName });
       await expect(row).toBeVisible();
 
@@ -1574,6 +1631,93 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await editDialog.getByRole('button', { name: 'Save Changes' }).click();
       await expect(row.getByText('us-east', { exact: true })).toBeVisible();
       expect(await page.content()).not.toContain(pluginSecret);
+      assertNoErrors();
+    });
+
+    test('S13.7 configures Cloudflare from /providers/new card, tests connection, and updates zone_id only without re-entering token or autofill interference', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page, { allowProviderTest400: true });
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/providers/new`);
+      const cfCard = page.getByTestId('provider-catalog-card-cloudflare');
+      await expect(cfCard).toBeVisible();
+      await expect(cfCard.getByTestId('provider-logo-cloudflare')).toBeVisible();
+      await cfCard.getByRole('button', { name: 'Create', exact: true }).click();
+
+      const createDialog = page.getByRole('dialog');
+      await expect(createDialog.locator('#add-prov-name')).toHaveAttribute('autocomplete', 'off');
+      await expect(createDialog.locator('#provider-field-api_token')).toHaveAttribute(
+        'autocomplete',
+        'new-password',
+      );
+
+      const cfName = uniqueSuffix('cf-card-flow');
+      const cfSecret = 'synthetic-cf-card-secret-preserve-01';
+      await createDialog.locator('#add-prov-name').fill(cfName);
+      await createDialog.locator('#provider-field-api_token').fill(cfSecret);
+      await createDialog.locator('#provider-field-zone_id').fill('zone-initial-001');
+      await createDialog.getByRole('button', { name: /Advanced options/i }).click();
+      await createDialog.locator('#provider-field-base_url').fill('https://cf.example.com/client/v4');
+
+      // Invalid zone_id format in Test Connection surfaces sanitized 400 reason without leaking secret.
+      await createDialog.locator('#provider-field-zone_id').fill('example.com');
+      await createDialog.getByRole('button', { name: 'Test Connection' }).click();
+      await expect(createDialog.getByTestId('provider-test-result')).toContainText(
+        /zone_id contains disallowed character/i,
+      );
+      await expect(createDialog.getByTestId('provider-test-result')).not.toContainText(cfSecret);
+      expect(await createDialog.textContent()).not.toContain(cfSecret);
+
+      await createDialog.locator('#provider-field-zone_id').fill('zone-initial-001');
+      await createDialog.getByRole('button', { name: 'Create Provider' }).click();
+      await expect(createDialog).toBeHidden();
+
+      // Card updates immediately to Configured with Update button.
+      await expect(cfCard.getByText('Configured', { exact: true })).toBeVisible();
+      await expect(cfCard.getByText(cfName)).toBeVisible();
+      await cfCard.getByRole('button', { name: 'Update', exact: true }).click();
+
+      const editDialog = page.getByRole('dialog');
+      await expect(editDialog.getByTestId('saved-secret-api_token')).toBeVisible();
+      await expect(editDialog.locator('input[type="password"]')).toHaveCount(0);
+      await expect(editDialog.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
+
+      // Explicit Replace button mounts input with autocomplete="new-password" and Cancel removes it cleanly.
+      await editDialog.getByRole('button', { name: 'Replace API Token' }).click();
+      await expect(editDialog.locator('#edit-provider-field-api_token')).toHaveAttribute(
+        'autocomplete',
+        'new-password',
+      );
+      await editDialog.getByRole('button', { name: 'Cancel replacement' }).click();
+      await expect(editDialog.locator('input[type="password"]')).toHaveCount(0);
+
+      // Test Connection in edit mode merges stored api_token server-side (passes token check, hits zone_id validation).
+      await editDialog.locator('#edit-provider-field-zone_id').fill('example.com');
+      await editDialog.getByRole('button', { name: 'Test Connection' }).click();
+      await expect(editDialog.getByTestId('provider-test-result')).toContainText(
+        /zone_id contains disallowed character/i,
+      );
+      await expect(editDialog.getByTestId('provider-test-result')).not.toContainText(cfSecret);
+
+      // Update ONLY zone_id without entering api_token -> preserves both api_token and base_url.
+      await editDialog.locator('#edit-provider-field-zone_id').fill('zone-updated-002');
+      await expect(editDialog.getByRole('button', { name: 'Save Changes' })).toBeEnabled();
+      await editDialog.getByRole('button', { name: 'Save Changes' }).click();
+      await expect(editDialog).toBeHidden();
+
+      const listResp = await api.get<{ items: ProviderDTO[] }>('/api/v1/providers');
+      const saved = listResp.items.find((p) => p.name === cfName);
+      expect(saved).toBeDefined();
+      expect(saved?.configured_keys).toEqual(['api_token', 'base_url', 'zone_id']);
+      expect(saved?.public_config).toEqual({
+        base_url: 'https://cf.example.com/client/v4',
+        zone_id: 'zone-updated-002',
+      });
+      expect(await page.content()).not.toContain(cfSecret);
       assertNoErrors();
     });
 

@@ -51,6 +51,12 @@ function CommandPaletteBody({
         onSelect: () => void navigate({ to: '/nodes', search: { action: 'new' } }),
       },
       {
+        id: 'action-add-provider',
+        label: t('nav.commandActionAddProvider'),
+        subtitle: t('nav.commandActionAddProviderSub'),
+        onSelect: () => void navigate({ to: '/providers/new' }),
+      },
+      {
         id: 'action-create-chain',
         label: t('nav.commandActionCreateChain'),
         subtitle: t('nav.commandActionCreateChainSub'),
@@ -75,6 +81,13 @@ function CommandPaletteBody({
         subtitle: t(item.sectionLabelKey),
         onSelect: () => void navigate(parseRouterTarget(item.to)),
       })),
+      {
+        id: 'nav-providers-new',
+        group: navGroup,
+        label: t('nav.addProvider'),
+        subtitle: t('nav.sectionAddProvider'),
+        onSelect: () => void navigate({ to: '/providers/new' }),
+      },
       {
         id: 'nav-chains-new',
         group: navGroup,

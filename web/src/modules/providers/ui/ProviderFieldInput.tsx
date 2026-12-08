@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import type { ProviderFieldDTO } from '@/api/types';
-import { FormField, SecretInput, Select, TextInput } from '@/common/ui';
+import { Button, FormField, SecretInput, Select, StatusBadge, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { isSecretProviderField } from '../model/providerHelpers';
 
@@ -21,6 +22,7 @@ export function ProviderFieldInput({
   onChange,
 }: ProviderFieldInputProps) {
   const { t } = useI18n();
+  const [replacingSecret, setReplacingSecret] = useState(false);
   const id = `${idPrefix}-${field.key}`;
 
   if (field.type === 'select' && field.options) {
@@ -46,24 +48,83 @@ export function ProviderFieldInput({
 
   if (isSecretProviderField(field)) {
     const keepCurrent = preserveConfiguredSecret;
+    const isEditingSecret = !keepCurrent || replacingSecret || value.length > 0;
+
+    if (!isEditingSecret) {
+      const labelId = `${id}-saved-label`;
+      return (
+        <div
+          role="group"
+          aria-labelledby={labelId}
+          data-testid={`saved-secret-${field.key}`}
+          className="flex flex-col gap-1.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span id={labelId} className="type-table text-fg">
+              {field.label}
+            </span>
+            <span className="type-meta text-fg-muted">{t('providers.secretConfiguredBadge')}</span>
+          </div>
+
+          <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 rounded-md border border-line-hairline bg-input px-3 py-2 md:min-h-10">
+            <div className="flex min-w-0 items-center gap-2">
+              <StatusBadge tone="ok" label={t('providers.secretSavedStatus')} size="sm" />
+              <span aria-hidden="true" className="type-mono-sm text-fg-muted">
+                ••••••••
+              </span>
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              aria-label={t('providers.replaceSecretAria', { label: field.label })}
+              onClick={() => setReplacingSecret(true)}
+            >
+              {t('providers.replaceSecret')}
+            </Button>
+          </div>
+
+          <p className="type-meta text-fg-secondary">{t('providers.secretSavedHint')}</p>
+        </div>
+      );
+    }
+
     return (
-      <FormField
-        id={id}
-        label={field.label}
-        required={field.required && !keepCurrent}
-        optional={keepCurrent}
-        optionalLabel={keepCurrent ? t('providers.secretConfiguredBadge') : undefined}
-        helperText={keepCurrent ? t('providers.keepSecretHint') : undefined}
-        error={error}
-      >
-        <SecretInput
+      <div className="flex flex-col gap-1.5">
+        <FormField
           id={id}
-          hasError={Boolean(error)}
-          placeholder={keepCurrent ? '••••••••' : field.placeholder}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-        />
-      </FormField>
+          label={field.label}
+          required={field.required && !keepCurrent}
+          optional={keepCurrent}
+          optionalLabel={keepCurrent ? t('providers.secretConfiguredBadge') : undefined}
+          helperText={keepCurrent ? t('providers.keepSecretHint') : undefined}
+          error={error}
+        >
+          <SecretInput
+            id={id}
+            autoComplete="new-password"
+            hasError={Boolean(error)}
+            placeholder={keepCurrent ? '••••••••' : field.placeholder}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+          />
+        </FormField>
+        {keepCurrent ? (
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                onChange('');
+                setReplacingSecret(false);
+              }}
+            >
+              {t('providers.cancelReplaceSecret')}
+            </Button>
+          </div>
+        ) : null}
+      </div>
     );
   }
 
@@ -72,6 +133,7 @@ export function ProviderFieldInput({
       <TextInput
         id={id}
         monospace
+        autoComplete="off"
         hasError={Boolean(error)}
         placeholder={field.placeholder}
         value={value}

@@ -216,6 +216,7 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
     // Detail routes DO display clean breadcrumbs (and still zero InfraSubContext)
     for (const detailRoute of [
       `/nodes/${seeded.node.id}`,
+      '/providers/new',
       `/chains/${seeded.chain.id}`,
       '/chains/new',
       `/users/${seeded.user.id}`,

@@ -494,6 +494,11 @@ describe('AppRoot & routes integration', () => {
     { path: '/cores', expectedTitle: 'waygate · System Settings', expectedText: /Core & Templates/i },
     { path: '/gateways', expectedTitle: 'waygate · Gateways', expectedText: /External Gateways/i },
     { path: '/providers', expectedTitle: 'waygate · Providers', expectedText: /Cloud & DNS Providers/i },
+    {
+      path: '/providers/new',
+      expectedTitle: 'waygate · Add Provider',
+      expectedText: /Add Cloud \/ DNS Provider/i,
+    },
     { path: '/chains', expectedTitle: 'waygate · Chains', expectedText: /Chains/i },
     { path: '/chains/1', expectedTitle: 'waygate · Chain Detail', expectedText: /eu-primary/i },
     { path: '/chains?chain=1', expectedTitle: 'waygate · Chain Detail', expectedText: /eu-primary/i },

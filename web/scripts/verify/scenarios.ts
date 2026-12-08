@@ -169,6 +169,7 @@ export const scenarios: Scenario[] = [
     },
   },
   { name: 'providers', path: '/providers', viewports: ['desktop'] },
+  { name: 'providers-new', path: '/providers/new', viewports: ['desktop', 'mobile'] },
   {
     name: 'add-provider-dialog',
     path: '/providers',
@@ -177,6 +178,14 @@ export const scenarios: Scenario[] = [
       const addBtn = page.getByRole('button', { name: /Add Provider/i }).first();
       await addBtn.waitFor({ state: 'visible' });
       await addBtn.click();
+      await page
+        .locator('[role="dialog"], [data-testid="provider-catalog-card-sprintbox"]')
+        .first()
+        .waitFor({ state: 'visible' });
+      const card = page.getByTestId('provider-catalog-card-sprintbox');
+      if (await card.isVisible().catch(() => false)) {
+        await card.getByRole('button', { name: /^Create$/i }).click();
+      }
       await page.getByRole('dialog').waitFor({ state: 'visible' });
     },
   },

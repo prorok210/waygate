@@ -719,26 +719,53 @@ func sortedProviderConfigKeys(cfg map[string]string) []string {
 	return keys
 }
 
-func (s *Server) validateProviderInstance(ctx context.Context, kind string, cleanCfg map[string]string) error {
+func (s *Server) validateProviderInstance(ctx context.Context, desc *ipmgmt.ProviderDescriptor, kind string, cleanCfg map[string]string) error {
+	var err error
 	if s.providerResolver != nil {
-		if _, err := s.providerResolver.ResolveProviderConfig(ctx, kind, cleanCfg); err != nil {
-			return errors.New("invalid provider configuration")
-		}
-		return nil
+		_, err = s.providerResolver.ResolveProviderConfig(ctx, kind, cleanCfg)
+	} else {
+		_, err = s.catalog.NewProvider(kind, cleanCfg)
 	}
-	if _, err := s.catalog.NewProvider(kind, cleanCfg); err != nil {
-		return errors.New("invalid provider configuration")
+	if err != nil {
+		return errors.New(formatProviderConfigError(desc, cleanCfg, err))
 	}
 	return nil
 }
 
-func (s *Server) validateAndCleanProviderConfig(ctx context.Context, kind string, raw map[string]string) (map[string]string, []string, error) {
-	cleanCfg, err := cleanProviderConfigMap(raw)
+func formatProviderConfigError(desc *ipmgmt.ProviderDescriptor, cfg map[string]string, err error) string {
+	if err == nil {
+		return "invalid provider configuration"
+	}
+	secrets := collectProviderTestSecrets(desc, cfg)
+	detail := sanitizeProviderTestText(err.Error(), 256, secrets...)
+	detail = strings.TrimSpace(strings.TrimPrefix(detail, ipmgmt.ErrInvalidConfig.Error()+":"))
+	if detail == "" || containsInternalPathFragment(detail) {
+		return "invalid provider configuration"
+	}
+	if strings.HasPrefix(strings.ToLower(detail), "invalid provider configuration") {
+		return detail
+	}
+	return "invalid provider configuration: " + detail
+}
+
+func containsInternalPathFragment(s string) bool {
+	lower := strings.ToLower(s)
+	for _, frag := range []string{"/etc/", "/var/", "/tmp/", "/usr/", "/home/", "/users/", "/private/", `c:\`} {
+		if strings.Contains(lower, frag) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) validateAndCleanProviderConfig(ctx context.Context, desc ipmgmt.ProviderDescriptor, kind string, raw map[string]string) (map[string]string, []string, error) {
+	cleaned, err := cleanProviderConfigMap(raw)
 	if err != nil {
 		return nil, nil, err
 	}
+	cleanCfg := normalizeNewProviderConfig(desc, cleaned)
 	// Fail-closed validation of provider kind, keys, URLs, tokens, and IDs via catalog/resolver.
-	if err := s.validateProviderInstance(ctx, kind, cleanCfg); err != nil {
+	if err := s.validateProviderInstance(ctx, &desc, kind, cleanCfg); err != nil {
 		return nil, nil, err
 	}
 	return cleanCfg, sortedProviderConfigKeys(cleanCfg), nil
@@ -754,26 +781,56 @@ func providerSecretFieldKeys(desc ipmgmt.ProviderDescriptor) map[string]bool {
 	return secretKeys
 }
 
-func mergeProviderConfig(desc ipmgmt.ProviderDescriptor, existing, incoming map[string]string) map[string]string {
-	secretKeys := providerSecretFieldKeys(desc)
-	merged := make(map[string]string, len(incoming)+len(secretKeys))
-	for k, v := range incoming {
-		if secretKeys[k] {
-			if v != "" {
-				merged[k] = v
+func providerFieldKeySet(desc ipmgmt.ProviderDescriptor) map[string]bool {
+	known := make(map[string]bool, len(desc.Fields))
+	for _, f := range desc.Fields {
+		known[f.Key] = true
+	}
+	return known
+}
+
+func normalizeNewProviderConfig(desc ipmgmt.ProviderDescriptor, cleaned map[string]string) map[string]string {
+	knownFields := providerFieldKeySet(desc)
+	out := make(map[string]string, len(cleaned))
+	for k, v := range cleaned {
+		trimmed := strings.TrimSpace(v)
+		if trimmed == "" {
+			if !knownFields[k] {
+				out[k] = ""
 			}
 			continue
 		}
+		out[k] = trimmed
+	}
+	return out
+}
+
+func mergeProviderConfig(desc ipmgmt.ProviderDescriptor, existing, incoming map[string]string) map[string]string {
+	secretKeys := providerSecretFieldKeys(desc)
+	knownFields := providerFieldKeySet(desc)
+	merged := make(map[string]string, len(existing)+len(incoming))
+	for k, v := range existing {
 		if strings.TrimSpace(v) != "" {
 			merged[k] = v
 		}
 	}
-	for k := range secretKeys {
-		if val, ok := incoming[k]; !ok || val == "" {
-			if oldVal := existing[k]; oldVal != "" {
-				merged[k] = oldVal
+	for k, v := range incoming {
+		trimmed := strings.TrimSpace(v)
+		if secretKeys[k] {
+			if trimmed != "" {
+				merged[k] = trimmed
 			}
+			continue
 		}
+		if trimmed == "" {
+			if _, existed := existing[k]; existed || knownFields[k] {
+				delete(merged, k)
+			} else {
+				merged[k] = ""
+			}
+			continue
+		}
+		merged[k] = trimmed
 	}
 	return merged
 }
@@ -802,18 +859,39 @@ func (s *Server) decryptStoredProviderConfig(w http.ResponseWriter, p store.Prov
 	return cfg, true
 }
 
+func appendProviderSecretVariants(secrets []string, raw string) []string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return secrets
+	}
+	secrets = append(secrets, raw)
+	if trimmed != raw {
+		secrets = append(secrets, trimmed)
+	}
+	return secrets
+}
+
 func collectProviderTestSecrets(desc *ipmgmt.ProviderDescriptor, cfg map[string]string) []string {
 	var secretKeys map[string]bool
+	var knownFields map[string]bool
 	if desc != nil {
 		secretKeys = providerSecretFieldKeys(*desc)
+		knownFields = providerFieldKeySet(*desc)
 	}
-	secrets := make([]string, 0, len(cfg))
+	secrets := make([]string, 0, len(cfg)*2)
 	for k, v := range cfg {
-		if v == "" {
+		if strings.TrimSpace(v) == "" {
 			continue
 		}
-		if (secretKeys != nil && secretKeys[k]) || isSensitiveProviderKeyName(k) {
-			secrets = append(secrets, v)
+		if secretKeys != nil && secretKeys[k] {
+			secrets = appendProviderSecretVariants(secrets, v)
+			continue
+		}
+		if knownFields != nil && knownFields[k] {
+			continue
+		}
+		if isSensitiveProviderKeyName(k) {
+			secrets = appendProviderSecretVariants(secrets, v)
 		}
 	}
 	return secrets
@@ -829,16 +907,74 @@ func isSensitiveProviderKeyName(key string) bool {
 	return false
 }
 
-func sanitizeProviderTestText(raw string, maxRunes int, secrets ...string) string {
-	out := raw
+func isTokenWordByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') ||
+		(b >= 'A' && b <= 'Z') ||
+		(b >= '0' && b <= '9') ||
+		b == '_' || b == '-'
+}
+
+func redactShortSecretBounded(text, secret string) string {
+	var b strings.Builder
+	b.Grow(len(text))
+	pos := 0
+	for pos < len(text) {
+		idx := strings.Index(text[pos:], secret)
+		if idx < 0 {
+			b.WriteString(text[pos:])
+			break
+		}
+		matchStart := pos + idx
+		matchEnd := matchStart + len(secret)
+		leftOK := matchStart == 0 || !isTokenWordByte(text[matchStart-1])
+		rightOK := matchEnd == len(text) || !isTokenWordByte(text[matchEnd])
+		if leftOK && rightOK {
+			b.WriteString(text[pos:matchStart])
+			b.WriteString("[REDACTED]")
+			pos = matchEnd
+		} else {
+			b.WriteString(text[pos : matchStart+1])
+			pos = matchStart + 1
+		}
+	}
+	return b.String()
+}
+
+func collectRedactionPatterns(secrets []string) []string {
+	seen := make(map[string]struct{}, len(secrets)*2)
+	patterns := make([]string, 0, len(secrets)*2)
 	for _, sec := range secrets {
 		if sec == "" {
 			continue
 		}
-		out = strings.ReplaceAll(out, sec, "[REDACTED]")
-		if esc := url.QueryEscape(sec); esc != sec {
-			out = strings.ReplaceAll(out, esc, "[REDACTED]")
+		if _, ok := seen[sec]; !ok {
+			seen[sec] = struct{}{}
+			patterns = append(patterns, sec)
 		}
+		if esc := url.QueryEscape(sec); esc != sec && esc != "" {
+			if _, ok := seen[esc]; !ok {
+				seen[esc] = struct{}{}
+				patterns = append(patterns, esc)
+			}
+		}
+	}
+	sort.Slice(patterns, func(i, j int) bool {
+		if len(patterns[i]) != len(patterns[j]) {
+			return len(patterns[i]) > len(patterns[j])
+		}
+		return patterns[i] < patterns[j]
+	})
+	return patterns
+}
+
+func sanitizeProviderTestText(raw string, maxRunes int, secrets ...string) string {
+	out := raw
+	for _, sec := range collectRedactionPatterns(secrets) {
+		if len(sec) < 4 {
+			out = redactShortSecretBounded(out, sec)
+			continue
+		}
+		out = strings.ReplaceAll(out, sec, "[REDACTED]")
 	}
 	var b strings.Builder
 	b.Grow(len(out))
@@ -873,6 +1009,9 @@ func executeProviderConnectionTest(ctx context.Context, prov ipmgmt.Provider, se
 		if detail == "" {
 			detail = sanitizeProviderTestText(err.Error(), 256, secrets...)
 		}
+	}
+	if !okFlag && containsInternalPathFragment(detail) {
+		detail = ""
 	}
 	if detail == "" {
 		if okFlag {
@@ -932,7 +1071,7 @@ func (s *Server) handleCreateProvider(w http.ResponseWriter, r *http.Request, ac
 		writeError(w, http.StatusBadRequest, "bad_request", "unsupported provider kind")
 		return
 	}
-	cleanCfg, configuredKeys, err := s.validateAndCleanProviderConfig(r.Context(), kind, req.Config)
+	cleanCfg, configuredKeys, err := s.validateAndCleanProviderConfig(r.Context(), desc, kind, req.Config)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
@@ -1076,7 +1215,7 @@ func (s *Server) preparePatchedProviderConfig(
 		return ProviderDTO{}, "", false
 	}
 	merged := mergeProviderConfig(desc, currentCfg, incoming)
-	if err := s.validateProviderInstance(r.Context(), existing.Kind, merged); err != nil {
+	if err := s.validateProviderInstance(r.Context(), &desc, existing.Kind, merged); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return ProviderDTO{}, "", false
 	}
@@ -1131,7 +1270,7 @@ func (s *Server) routeProvidersTest(w http.ResponseWriter, r *http.Request) {
 
 	prov, err := s.providerResolver.ResolveProviderConfig(testCtx, kind, candidateCfg)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "bad_request", "invalid provider configuration")
+		writeError(w, http.StatusBadRequest, "bad_request", formatProviderConfigError(&desc, candidateCfg, err))
 		return
 	}
 	resp, supported := executeProviderConnectionTest(testCtx, prov, secrets)
@@ -1162,7 +1301,7 @@ func (s *Server) resolveCandidateProviderTestConfig(
 	}
 
 	if req.ProviderID == nil {
-		return incoming, true
+		return normalizeNewProviderConfig(desc, incoming), true
 	}
 	if *req.ProviderID <= 0 {
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid provider_id")
@@ -1230,12 +1369,13 @@ func (s *Server) routeProviderTestByID(w http.ResponseWriter, r *http.Request) {
 	var resp ProviderTestResponse
 	prov, resErr := s.providerResolver.ResolveProvider(testCtx, *p)
 	if resErr != nil {
+		detail := sanitizeProviderTestText(resErr.Error(), 256, secrets...)
+		if detail == "" || containsInternalPathFragment(detail) {
+			detail = "provider connection test failed"
+		}
 		resp = ProviderTestResponse{
 			OK:     false,
-			Detail: sanitizeProviderTestText(resErr.Error(), 256, secrets...),
-		}
-		if resp.Detail == "" {
-			resp.Detail = "provider connection test failed"
+			Detail: detail,
 		}
 	} else {
 		var supported bool

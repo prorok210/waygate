@@ -21,6 +21,7 @@ const keys = createQueryKeys('providers');
 export const providersKeys = {
   all: () => keys.all,
   catalog: (category?: ProviderCategory) => keys.of('catalog', category ?? 'all'),
+  lists: () => keys.of('list'),
   list: (category?: ProviderCategory) => keys.of('list', category ?? 'all'),
   servers: (id: number) => keys.of('servers', id),
 };

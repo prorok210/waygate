@@ -67,9 +67,54 @@ function hasUnsafeBaseUrl(cfg: Record<string, string>): boolean {
   return raw.startsWith('http://') || raw.includes('127.0.0.1') || raw.includes('localhost');
 }
 
+const SAFE_PATH_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+
+function getKnownFieldKeys(desc: ProviderDescriptorDTO): Set<string> {
+  return new Set(desc.fields.map((f) => f.key));
+}
+
+function normalizeNewProviderConfig(
+  desc: ProviderDescriptorDTO,
+  raw: Record<string, string>,
+): Record<string, string> {
+  const known = getKnownFieldKeys(desc);
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const trimmed = v.trim();
+    if (!trimmed) {
+      if (!known.has(k)) {
+        out[k] = '';
+      }
+      continue;
+    }
+    out[k] = trimmed;
+  }
+  return out;
+}
+
+const LEGACY_ALLOWED_KEYS: Readonly<Record<string, readonly string[]>> = {
+  hetzner: ['ip_type', 'server_id', 'datacenter', 'home_location'],
+  sprintbox: ['server_id', 'vds_id'],
+};
+
 function validateCandidateConfig(desc: ProviderDescriptorDTO, cfg: Record<string, string>): string | null {
+  const allowed = getKnownFieldKeys(desc);
+  for (const legacyKey of LEGACY_ALLOWED_KEYS[desc.kind] ?? []) {
+    allowed.add(legacyKey);
+  }
+  for (const key of Object.keys(cfg)) {
+    if (!allowed.has(key)) {
+      return `invalid provider configuration: unknown config key "${key}"`;
+    }
+  }
   if (hasUnsafeBaseUrl(cfg)) {
-    return 'invalid provider configuration: unsafe base_url';
+    return 'invalid provider configuration: base_url must use https';
+  }
+  if (desc.kind === 'cloudflare') {
+    const zoneId = (cfg.zone_id ?? '').trim();
+    if (zoneId && !SAFE_PATH_ID_RE.test(zoneId)) {
+      return 'invalid provider configuration: zone_id contains disallowed character';
+    }
   }
   for (const f of desc.fields) {
     if (f.required && !(cfg[f.key] ?? '').trim()) {
@@ -95,21 +140,21 @@ export function createMockProvider(body: Partial<CreateProviderRequest>): StoreR
       data: { code: 'conflict', error: 'provider with this name already exists' },
     };
   }
-  const rawCfg = { ...(body.config ?? {}) };
-  const err = validateCandidateConfig(desc, rawCfg);
+  const cleanCfg = normalizeNewProviderConfig(desc, body.config ?? {});
+  const err = validateCandidateConfig(desc, cleanCfg);
   if (err) {
     return { ok: false, status: 400, data: { code: 'bad_request', error: err } };
   }
 
   const id = nextProviderId++;
-  mockProviderSecrets.set(id, rawCfg);
+  mockProviderSecrets.set(id, cleanCfg);
   const created: ProviderDTO = {
     id,
     name,
     kind: desc.kind,
     category: desc.category,
-    configured_keys: Object.keys(rawCfg).sort(),
-    public_config: extractPublicConfig(desc, rawCfg),
+    configured_keys: Object.keys(cleanCfg).sort(),
+    public_config: extractPublicConfig(desc, cleanCfg),
     created_at: STORY_NOW,
     updated_at: STORY_NOW,
   };
@@ -123,20 +168,30 @@ function mergeProviderConfig(
   incoming: Record<string, string>,
 ): Record<string, string> {
   const secretKeys = getSecretKeys(desc);
+  const known = getKnownFieldKeys(desc);
   const merged: Record<string, string> = {};
-  for (const [k, v] of Object.entries(incoming)) {
-    if (secretKeys.has(k)) {
-      if (v !== '') merged[k] = v;
-      continue;
-    }
+  for (const [k, v] of Object.entries(existing)) {
     if (v.trim() !== '') {
       merged[k] = v;
     }
   }
-  for (const k of secretKeys) {
-    if (!incoming[k] && existing[k]) {
-      merged[k] = existing[k]!;
+  for (const [k, v] of Object.entries(incoming)) {
+    const trimmed = v.trim();
+    if (secretKeys.has(k)) {
+      if (trimmed !== '') {
+        merged[k] = trimmed;
+      }
+      continue;
     }
+    if (trimmed === '') {
+      if (k in existing || known.has(k)) {
+        delete merged[k];
+      } else {
+        merged[k] = '';
+      }
+      continue;
+    }
+    merged[k] = trimmed;
   }
   return merged;
 }
@@ -171,25 +226,29 @@ export function patchMockProvider(id: number, body: Partial<PatchProviderRequest
   }
 
   const desc = MOCK_PROVIDER_CATALOG.find((c) => c.kind === existing.kind);
-  if (!desc) {
-    return { ok: false, status: 400, data: { code: 'bad_request', error: 'unsupported provider kind' } };
-  }
-
   const storedCfg = mockProviderSecrets.get(id) ?? {};
-  const nextCfg = body.config ? mergeProviderConfig(desc, storedCfg, body.config) : storedCfg;
+  let nextConfiguredKeys = existing.configured_keys;
+  let nextPublicConfig = existing.public_config;
+
   if (body.config) {
+    if (!desc) {
+      return { ok: false, status: 400, data: { code: 'bad_request', error: 'unsupported provider kind' } };
+    }
+    const nextCfg = mergeProviderConfig(desc, storedCfg, body.config);
     const err = validateCandidateConfig(desc, nextCfg);
     if (err) {
       return { ok: false, status: 400, data: { code: 'bad_request', error: err } };
     }
     mockProviderSecrets.set(id, nextCfg);
+    nextConfiguredKeys = Object.keys(nextCfg).sort();
+    nextPublicConfig = extractPublicConfig(desc, nextCfg);
   }
 
   const updated: ProviderDTO = {
     ...existing,
     name: nextName,
-    configured_keys: Object.keys(nextCfg).sort(),
-    public_config: extractPublicConfig(desc, nextCfg),
+    configured_keys: nextConfiguredKeys,
+    public_config: nextPublicConfig,
     updated_at: STORY_NOW,
   };
   mockProviders[idx] = updated;
@@ -240,7 +299,10 @@ export function testMockProviderConfig(
   if (!desc) {
     return { ok: false, status: 400, data: { code: 'bad_request', error: 'unsupported provider kind' } };
   }
-  let candidateCfg = { ...(body.config ?? {}) };
+  let candidateCfg =
+    body.provider_id === undefined
+      ? normalizeNewProviderConfig(desc, body.config ?? {})
+      : { ...(body.config ?? {}) };
   if (body.provider_id !== undefined) {
     const existing = mockProviders.find((p) => p.id === body.provider_id);
     if (!existing) {

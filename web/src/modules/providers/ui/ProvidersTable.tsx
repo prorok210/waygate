@@ -16,11 +16,14 @@ import {
 import type { DataTableColumn } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
 import type { ProviderConnectionTestState } from '../model/providerHelpers';
+import { ProviderLogo } from './ProviderLogo';
 
 export interface ProvidersTableProps {
   providers: ProviderDTO[];
   allProviders: ProviderDTO[];
   descriptorByKind: ReadonlyMap<string, ProviderDescriptorDTO>;
+  catalogLoading?: boolean;
+  catalogError?: boolean;
   boundNodesByProvider: ReadonlyMap<number, NodeDTO[]>;
   testingIds?: ReadonlySet<number>;
   testStatesById?: Readonly<Record<number, ProviderConnectionTestState>>;
@@ -110,6 +113,8 @@ export function ProvidersTable({
   providers,
   allProviders,
   descriptorByKind,
+  catalogLoading = false,
+  catalogError = false,
   boundNodesByProvider,
   testingIds,
   testStatesById,
@@ -136,18 +141,30 @@ export function ProvidersTable({
   const vmCount = allProviders.filter((p) => p.category === 'vm').length;
   const dnsCount = allProviders.filter((p) => p.category === 'dns').length;
 
+  const lookupDescriptor = (kind: string) =>
+    descriptorByKind.get(kind) ?? descriptorByKind.get(kind.toLowerCase());
+
+  const isTestSupported = (prov: ProviderDTO) => {
+    if (prov.kind.toLowerCase() === 'manual') return false;
+    return catalogLoading || catalogError || Boolean(lookupDescriptor(prov.kind));
+  };
+
   const columns: DataTableColumn<ProviderDTO>[] = [
     {
       key: 'name',
       header: t('providers.colProvider'),
       stickyFirst: true,
       renderCell: (prov) => {
-        const desc = descriptorByKind.get(prov.kind);
+        const desc = lookupDescriptor(prov.kind);
         return (
-          <TwoLineEntityCell
-            title={prov.name}
-            subtitle={`${desc?.display_name ?? prov.kind} · ${prov.category.toUpperCase()}`}
-          />
+          <div className="flex min-w-0 items-center gap-2.5">
+            <ProviderLogo kind={prov.kind} category={prov.category} source={desc?.source} size="sm" />
+            <TwoLineEntityCell
+              title={prov.name}
+              subtitle={`${desc?.display_name ?? prov.kind} · ${prov.category.toUpperCase()}`}
+              className="min-w-0 flex-1"
+            />
+          </div>
         );
       },
     },
@@ -155,7 +172,7 @@ export function ProvidersTable({
       key: 'category',
       header: t('providers.colCategorySource'),
       renderCell: (prov) => {
-        const desc = descriptorByKind.get(prov.kind);
+        const desc = lookupDescriptor(prov.kind);
         return (
           <div className="flex flex-wrap items-center gap-1.5">
             <StatusBadge
@@ -215,64 +232,75 @@ export function ProvidersTable({
       header: t('providers.colActions'),
       align: 'right',
       stickyLast: true,
-      renderCell: (prov) => (
-        <div className="inline-flex flex-nowrap items-center justify-end gap-1.5">
-          <Button
-            variant="secondary"
-            size="sm"
-            className="whitespace-nowrap"
-            leftIcon={<Probe size={12} />}
-            loading={Boolean(testingIds?.has(prov.id))}
-            onClick={() => onTestConnection(prov)}
-          >
-            {t('providers.testConnection')}
-          </Button>
-          <Button variant="ghost" size="sm" className="whitespace-nowrap" onClick={() => onEdit(prov)}>
-            {t('providers.edit')}
-          </Button>
-          <Button
-            variant="danger-outline"
-            size="sm"
-            className="whitespace-nowrap"
-            onClick={() => onDelete(prov)}
-          >
-            {t('providers.delete')}
-          </Button>
-        </div>
-      ),
+      renderCell: (prov) => {
+        const testable = isTestSupported(prov);
+        return (
+          <div className="inline-flex flex-nowrap items-center justify-end gap-1.5">
+            <Button
+              variant="secondary"
+              size="sm"
+              className="whitespace-nowrap"
+              leftIcon={<Probe size={12} />}
+              loading={Boolean(testingIds?.has(prov.id))}
+              disabled={!testable}
+              title={!testable ? t('providers.testUnsupportedTooltip') : undefined}
+              onClick={() => onTestConnection(prov)}
+            >
+              {t('providers.testConnection')}
+            </Button>
+            <Button variant="ghost" size="sm" className="whitespace-nowrap" onClick={() => onEdit(prov)}>
+              {t('providers.edit')}
+            </Button>
+            <Button
+              variant="danger-outline"
+              size="sm"
+              className="whitespace-nowrap"
+              onClick={() => onDelete(prov)}
+            >
+              {t('providers.delete')}
+            </Button>
+          </div>
+        );
+      },
     },
   ];
 
   const renderMobileCard = (prov: ProviderDTO) => {
-    const desc = descriptorByKind.get(prov.kind);
+    const desc = lookupDescriptor(prov.kind);
     const bound = boundNodesByProvider.get(prov.id) ?? [];
     const testState = testStatesById?.[prov.id];
+    const testable = isTestSupported(prov);
     return (
       <div className="flex flex-col gap-2.5" data-testid={`provider-mobile-card-${prov.id}`}>
         <div className="flex items-start justify-between gap-2">
-          <div className="flex min-w-0 flex-col gap-1">
-            <span translate="no" className="type-table truncate font-semibold text-fg">
-              {prov.name}
-            </span>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <StatusBadge
-                tone={prov.category === 'vm' ? 'teal' : 'violet'}
-                label={prov.category === 'vm' ? t('providers.categoryVm') : t('providers.categoryDns')}
-                size="sm"
-              />
-              <span className="type-mono-sm text-fg-muted">{desc?.display_name ?? prov.kind}</span>
-              <span className="type-mono-sm text-fg-secondary">
-                · {t('providers.boundNodesCount', { count: bound.length })}
+          <div className="flex min-w-0 items-start gap-2.5">
+            <ProviderLogo kind={prov.kind} category={prov.category} source={desc?.source} size="sm" />
+            <div className="flex min-w-0 flex-col gap-1">
+              <span translate="no" className="type-table truncate font-semibold text-fg">
+                {prov.name}
               </span>
-              {testState ? (
+              <div className="flex flex-wrap items-center gap-1.5">
                 <StatusBadge
-                  variant={testState.ok ? 'up' : 'failed'}
-                  label={testState.ok ? t('providers.connectionConnected') : t('providers.connectionFailed')}
+                  tone={prov.category === 'vm' ? 'teal' : 'violet'}
+                  label={prov.category === 'vm' ? t('providers.categoryVm') : t('providers.categoryDns')}
                   size="sm"
                 />
-              ) : (
-                <StatusBadge tone="muted" label={t('providers.connectionNotTested')} size="sm" />
-              )}
+                <span className="type-mono-sm text-fg-muted">{desc?.display_name ?? prov.kind}</span>
+                <span className="type-mono-sm text-fg-secondary">
+                  · {t('providers.boundNodesCount', { count: bound.length })}
+                </span>
+                {testState ? (
+                  <StatusBadge
+                    variant={testState.ok ? 'up' : 'failed'}
+                    label={
+                      testState.ok ? t('providers.connectionConnected') : t('providers.connectionFailed')
+                    }
+                    size="sm"
+                  />
+                ) : (
+                  <StatusBadge tone="muted" label={t('providers.connectionNotTested')} size="sm" />
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -301,6 +329,8 @@ export function ProvidersTable({
             className="min-h-11 flex-1"
             leftIcon={<Probe size={13} />}
             loading={Boolean(testingIds?.has(prov.id))}
+            disabled={!testable}
+            title={!testable ? t('providers.testUnsupportedTooltip') : undefined}
             onClick={() => onTestConnection(prov)}
           >
             {t('providers.testConnection')}

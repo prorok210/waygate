@@ -4,9 +4,10 @@ import {
   buildCreateProviderPayload,
   buildPatchProviderPayload,
   buildTestProviderPayload,
-  createAddProviderFormSchema,
   createEditProviderDefaultValues,
   createEditProviderFormSchema,
+  createProviderConfigDefaultValues,
+  createProviderConfigFormSchema,
   hasProviderConfigChanges,
   validateProviderConfigFields,
 } from './provider.schema';
@@ -98,11 +99,9 @@ const CLOUDFLARE_DESCRIPTOR: ProviderDescriptorDTO = {
 };
 
 describe('provider.schema', () => {
-  describe('createAddProviderFormSchema', () => {
+  describe('createProviderConfigFormSchema', () => {
     it('validates required name, descriptor presence, and required dynamic fields', () => {
-      const noDesc = createAddProviderFormSchema(undefined).safeParse({
-        categoryFilter: 'all',
-        selectedKind: '',
+      const noDesc = createProviderConfigFormSchema(undefined).safeParse({
         name: '  ',
         configValues: {},
       });
@@ -111,9 +110,7 @@ describe('provider.schema', () => {
         expect(noDesc.error.issues.map((i) => i.message)).toEqual(['errNameRequired', 'errKindRequired']);
       }
 
-      const missingSecret = createAddProviderFormSchema(SPRINTBOX_DESCRIPTOR).safeParse({
-        categoryFilter: 'vm',
-        selectedKind: 'sprintbox',
+      const missingSecret = createProviderConfigFormSchema(SPRINTBOX_DESCRIPTOR).safeParse({
         name: 'sprintbox-prod',
         configValues: { api_token: '   ' },
       });
@@ -128,11 +125,17 @@ describe('provider.schema', () => {
       }
     });
 
-    it('omits optional select defaults when untouched and initializes required selects cleanly', () => {
-      const sbSchema = createAddProviderFormSchema(SPRINTBOX_DESCRIPTOR);
+    it('initializes defaults cleanly and omits optional select defaults when untouched', () => {
+      expect(createProviderConfigDefaultValues(REQUIRED_SELECT_DESCRIPTOR)).toEqual({
+        name: '',
+        configValues: {
+          api_token: '',
+          region: 'eu-central',
+        },
+      });
+
+      const sbSchema = createProviderConfigFormSchema(SPRINTBOX_DESCRIPTOR);
       const validOptional = sbSchema.safeParse({
-        categoryFilter: 'all',
-        selectedKind: 'sprintbox',
         name: '  sb-eu  ',
         configValues: { api_token: '  example-token  ' },
       });
@@ -147,10 +150,8 @@ describe('provider.schema', () => {
         });
       }
 
-      const reqSchema = createAddProviderFormSchema(REQUIRED_SELECT_DESCRIPTOR);
+      const reqSchema = createProviderConfigFormSchema(REQUIRED_SELECT_DESCRIPTOR);
       const validRequired = reqSchema.safeParse({
-        categoryFilter: 'vm',
-        selectedKind: 'example-vm',
         name: 'example-eu',
         configValues: { api_token: 'example-token' },
       });
@@ -204,27 +205,58 @@ describe('provider.schema', () => {
       }
     });
 
-    it('includes config only when non-secret fields change or secret is rotated, and clears emptied non-secret fields', () => {
+    it('includes partial config delta only for changed fields, sends empty string to clear fields, and omits untouched secrets/non-secrets', () => {
+      const existingWithBaseUrl: ProviderDTO = {
+        ...EXISTING_CF,
+        configured_keys: ['api_token', 'base_url', 'zone_id'],
+        public_config: {
+          zone_id: 'zone-example-001',
+          base_url: 'https://cf.example.com/client/v4',
+        },
+      };
+      const cfWithBaseUrl: ProviderDescriptorDTO = {
+        ...CLOUDFLARE_DESCRIPTOR,
+        fields: [
+          ...CLOUDFLARE_DESCRIPTOR.fields,
+          {
+            key: 'base_url',
+            label: 'API Base URL',
+            type: 'text',
+            required: false,
+            secret: false,
+            advanced: true,
+          },
+        ],
+      };
+
       const clearedZonePayload = buildPatchProviderPayload(
         {
           name: 'cf-dns',
-          configValues: { api_token: '', zone_id: '   ' },
+          configValues: {
+            api_token: '   ',
+            zone_id: '   ',
+            base_url: 'https://cf.example.com/client/v4',
+          },
         },
-        EXISTING_CF,
-        CLOUDFLARE_DESCRIPTOR,
+        existingWithBaseUrl,
+        cfWithBaseUrl,
       );
       expect(clearedZonePayload).toEqual({
         name: 'cf-dns',
-        config: {},
+        config: { zone_id: '' },
       });
 
       const rotatedSecretPayload = buildPatchProviderPayload(
         {
           name: 'cf-dns-v2',
-          configValues: { api_token: '  cf-new-secret  ', zone_id: 'zone-example-002' },
+          configValues: {
+            api_token: '  cf-new-secret  ',
+            zone_id: 'zone-example-002',
+            base_url: 'https://cf.example.com/client/v4',
+          },
         },
-        EXISTING_CF,
-        CLOUDFLARE_DESCRIPTOR,
+        existingWithBaseUrl,
+        cfWithBaseUrl,
       );
       expect(rotatedSecretPayload).toEqual({
         name: 'cf-dns-v2',
@@ -235,7 +267,7 @@ describe('provider.schema', () => {
       });
     });
 
-    it('validates candidate config fields and builds TestProviderRequest with optional provider_id', () => {
+    it('validates candidate config fields and builds TestProviderRequest with optional provider_id and explicit clears', () => {
       expect(validateProviderConfigFields(CLOUDFLARE_DESCRIPTOR, { api_token: '' })).toEqual({
         api_token: 'errFieldRequired:API Token',
       });
@@ -253,10 +285,25 @@ describe('provider.schema', () => {
           descriptor: CLOUDFLARE_DESCRIPTOR,
           configValues: { api_token: '', zone_id: 'zone-example-002' },
           providerId: 2,
+          existingPublicConfig: { zone_id: 'zone-example-001' },
         }),
       ).toEqual({
         kind: 'cloudflare',
         config: { zone_id: 'zone-example-002' },
+        provider_id: 2,
+      });
+
+      expect(
+        buildTestProviderPayload({
+          kind: 'cloudflare',
+          descriptor: CLOUDFLARE_DESCRIPTOR,
+          configValues: { api_token: '   ', zone_id: '' },
+          providerId: 2,
+          existingPublicConfig: { zone_id: 'zone-example-001' },
+        }),
+      ).toEqual({
+        kind: 'cloudflare',
+        config: { zone_id: '' },
         provider_id: 2,
       });
     });
