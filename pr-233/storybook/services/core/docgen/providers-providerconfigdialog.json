@@ -230,6 +230,25 @@
                 "fileName": "src/modules/providers/ui/ProviderConfigDialog.tsx"
               }
             ]
+          },
+          "onConnectionTested": {
+            "name": "onConnectionTested",
+            "required": false,
+            "type": {
+              "name": "(providerId: number, state: ProviderConnectionTestState) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProviderConfigEditProps",
+              "fileName": "src/modules/providers/ui/ProviderConfigDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderConfigEditProps",
+                "fileName": "src/modules/providers/ui/ProviderConfigDialog.tsx"
+              }
+            ]
           }
         }
       },
@@ -391,6 +410,20 @@
           "table": {
             "type": {
               "summary": "(updated: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }) => void"
+            }
+          }
+        },
+        "onConnectionTested": {
+          "name": "onConnectionTested",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(providerId: number, state: ProviderConnectionTestState) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(providerId: number, state: ProviderConnectionTestState) => void"
             }
           }
         }

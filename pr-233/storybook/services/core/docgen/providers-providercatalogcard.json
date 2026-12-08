@@ -29,54 +29,11 @@
               }
             ]
           },
-          "configuredInstances": {
-            "name": "configuredInstances",
-            "required": false,
-            "type": {
-              "name": "readonly { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }[]",
-              "element": {
-                "name": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }"
-              }
-            },
-            "description": "",
-            "defaultValue": {
-              "value": "[]"
-            },
-            "parent": {
-              "name": "ProviderCatalogCardProps",
-              "fileName": "src/modules/providers/ui/ProviderCatalogCard.tsx"
-            },
-            "declarations": [
-              {
-                "name": "ProviderCatalogCardProps",
-                "fileName": "src/modules/providers/ui/ProviderCatalogCard.tsx"
-              }
-            ]
-          },
           "onCreate": {
             "name": "onCreate",
             "required": true,
             "type": {
               "name": "(descriptor: { capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"..."
-            },
-            "description": "",
-            "defaultValue": null,
-            "parent": {
-              "name": "ProviderCatalogCardProps",
-              "fileName": "src/modules/providers/ui/ProviderCatalogCard.tsx"
-            },
-            "declarations": [
-              {
-                "name": "ProviderCatalogCardProps",
-                "fileName": "src/modules/providers/ui/ProviderCatalogCard.tsx"
-              }
-            ]
-          },
-          "onUpdate": {
-            "name": "onUpdate",
-            "required": true,
-            "type": {
-              "name": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }, descriptor: { capabilities: { ...; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }) => void"
             },
             "description": "",
             "defaultValue": null,
@@ -108,27 +65,6 @@
             }
           }
         },
-        "configuredInstances": {
-          "name": "configuredInstances",
-          "description": "",
-          "type": {
-            "required": false,
-            "raw": "readonly { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }[]",
-            "name": "array",
-            "value": {
-              "name": "other",
-              "value": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }"
-            }
-          },
-          "table": {
-            "type": {
-              "summary": "readonly { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }[]"
-            },
-            "defaultValue": {
-              "summary": "[]"
-            }
-          }
-        },
         "onCreate": {
           "name": "onCreate",
           "description": "",
@@ -140,20 +76,6 @@
           "table": {
             "type": {
               "summary": "(descriptor: { capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"..."
-            }
-          }
-        },
-        "onUpdate": {
-          "name": "onUpdate",
-          "description": "",
-          "type": {
-            "required": true,
-            "name": "function",
-            "value": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }, descriptor: { capabilities: { ...; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }) => void"
-          },
-          "table": {
-            "type": {
-              "summary": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; name: string; public_config: { [key: string]: string; }; updated_at: string; }, descriptor: { capabilities: { ...; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }) => void"
             }
           }
         }

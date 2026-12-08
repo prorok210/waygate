@@ -493,6 +493,16 @@
         "$ref": "../services/core/story-docs/providers-editproviderdrawer.json#/components/providers-editproviderdrawer"
       }
     },
+    "providers-providerboundnodescell": {
+      "id": "providers-providerboundnodescell",
+      "name": "ProviderBoundNodesCell",
+      "docgen": {
+        "$ref": "../services/core/docgen/providers-providerboundnodescell.json#/components/providers-providerboundnodescell"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/providers-providerboundnodescell.json#/components/providers-providerboundnodescell"
+      }
+    },
     "providers-providercatalogcard": {
       "id": "providers-providercatalogcard",
       "name": "ProviderCatalogCard",

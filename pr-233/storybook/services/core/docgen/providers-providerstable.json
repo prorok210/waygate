@@ -336,6 +336,25 @@
               }
             ]
           },
+          "onSelectNode": {
+            "name": "onSelectNode",
+            "required": false,
+            "type": {
+              "name": "(node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProvidersTableProps",
+              "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProvidersTableProps",
+                "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+              }
+            ]
+          },
           "onTestConnection": {
             "name": "onTestConnection",
             "required": true,
@@ -632,6 +651,20 @@
           "table": {
             "type": {
               "summary": "() => void"
+            }
+          }
+        },
+        "onSelectNode": {
+          "name": "onSelectNode",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }) => void"
             }
           }
         },

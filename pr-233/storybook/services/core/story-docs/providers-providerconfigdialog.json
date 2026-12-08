@@ -98,12 +98,12 @@
             "\n  />\n);"
           ]
         },
-        "providers-providerconfigdialog--create-cloudflare-with-connection-test": {
-          "id": "providers-providerconfigdialog--create-cloudflare-with-connection-test",
-          "name": "Create Cloudflare With Connection Test",
-          "snippet": "const CreateCloudflareWithConnectionTest = () => (\n  <ProviderConfigDialog\n    mode=\"create\"\n    open\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}\n    onOpenChange={fn()}\n  />\n);",
+        "providers-providerconfigdialog--create-cloudflare-with-zone-selection-and-test": {
+          "id": "providers-providerconfigdialog--create-cloudflare-with-zone-selection-and-test",
+          "name": "Create Cloudflare With Zone Selection And Test",
+          "snippet": "const CreateCloudflareWithZoneSelectionAndTest = () => (\n  <ProviderConfigDialog\n    mode=\"create\"\n    open\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}\n    onOpenChange={fn()}\n  />\n);",
           "template": [
-            "const CreateCloudflareWithConnectionTest = () => (\n  <ProviderConfigDialog",
+            "const CreateCloudflareWithZoneSelectionAndTest = () => (\n  <ProviderConfigDialog",
             {
               "kind": "attr",
               "arg": "mode",

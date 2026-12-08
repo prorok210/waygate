@@ -4,14 +4,14 @@
       "id": "providers-providercatalogcard",
       "name": "ProviderCatalogCard",
       "path": "./src/modules/providers/ui/ProviderCatalogCard.stories.tsx",
-      "import": "import { ProviderCatalogCard } from './ProviderCatalogCard';\nimport { ProviderCatalogGrid } from './ProviderCatalogGrid';\nimport { MOCK_PROVIDER_CATALOG, MOCK_PROVIDERS } from '@/app/mocks/fixtures';\nimport { fn } from 'storybook/test';",
+      "import": "import { ProviderCatalogCard } from './ProviderCatalogCard';\nimport { ProviderCatalogGrid } from './ProviderCatalogGrid';\nimport { MOCK_PROVIDER_CATALOG } from '@/app/mocks/fixtures';\nimport { fn } from 'storybook/test';",
       "stories": {
-        "providers-providercatalogcard--unconfigured-sprintbox": {
-          "id": "providers-providercatalogcard--unconfigured-sprintbox",
-          "name": "Unconfigured Sprintbox",
-          "snippet": "const UnconfiguredSprintbox = () => (\n  <ProviderCatalogCard\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'sprintbox')}\n    configuredInstances={[]}\n    onCreate={fn()}\n    onUpdate={fn()}\n  />\n);",
+        "providers-providercatalogcard--sprintbox-card": {
+          "id": "providers-providercatalogcard--sprintbox-card",
+          "name": "Sprintbox Card",
+          "snippet": "const SprintboxCard = () => (\n  <ProviderCatalogCard\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'sprintbox')}\n    onCreate={fn()}\n  />\n);",
           "template": [
-            "const UnconfiguredSprintbox = () => (\n  <ProviderCatalogCard",
+            "const SprintboxCard = () => (\n  <ProviderCatalogCard",
             {
               "kind": "attr",
               "arg": "descriptor",
@@ -20,20 +20,8 @@
             },
             {
               "kind": "attr",
-              "arg": "configuredInstances",
-              "text": "\n    configuredInstances={[]}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "onCreate",
               "text": "\n    onCreate={fn()}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "onUpdate",
-              "text": "\n    onUpdate={fn()}",
               "space": "\n    "
             },
             {
@@ -41,9 +29,7 @@
               "spread": true,
               "except": [
                 "descriptor",
-                "configuredInstances",
-                "onCreate",
-                "onUpdate"
+                "onCreate"
               ],
               "separator": "\n    ",
               "text": "",
@@ -52,22 +38,16 @@
             "\n  />\n);"
           ]
         },
-        "providers-providercatalogcard--single-configured-cloudflare": {
-          "id": "providers-providercatalogcard--single-configured-cloudflare",
-          "name": "Single Configured Cloudflare",
-          "snippet": "const SingleConfiguredCloudflare = () => (\n  <ProviderCatalogCard\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}\n    configuredInstances={[MOCK_PROVIDERS[1]!]}\n    onCreate={fn()}\n    onUpdate={fn()}\n  />\n);",
+        "providers-providercatalogcard--cloudflare-card": {
+          "id": "providers-providercatalogcard--cloudflare-card",
+          "name": "Cloudflare Card",
+          "snippet": "const CloudflareCard = () => (\n  <ProviderCatalogCard\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}\n    onCreate={fn()}\n  />\n);",
           "template": [
-            "const SingleConfiguredCloudflare = () => (\n  <ProviderCatalogCard",
+            "const CloudflareCard = () => (\n  <ProviderCatalogCard",
             {
               "kind": "attr",
               "arg": "descriptor",
               "text": "\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "configuredInstances",
-              "text": "\n    configuredInstances={[MOCK_PROVIDERS[1]!]}",
               "space": "\n    "
             },
             {
@@ -77,65 +57,11 @@
               "space": "\n    "
             },
             {
-              "kind": "attr",
-              "arg": "onUpdate",
-              "text": "\n    onUpdate={fn()}",
-              "space": "\n    "
-            },
-            {
               "kind": "attrs",
               "spread": true,
               "except": [
                 "descriptor",
-                "configuredInstances",
-                "onCreate",
-                "onUpdate"
-              ],
-              "separator": "\n    ",
-              "text": "",
-              "space": "\n    "
-            },
-            "\n  />\n);"
-          ]
-        },
-        "providers-providercatalogcard--multiple-instances-and-overflow": {
-          "id": "providers-providercatalogcard--multiple-instances-and-overflow",
-          "name": "Multiple Instances And Overflow",
-          "snippet": "const MultipleInstancesAndOverflow = () => (\n  <ProviderCatalogCard\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}\n    configuredInstances={[\n      MOCK_PROVIDERS[1]!,\n      {\n        id: 21,\n        name: 'cf-dns-eu-very-long-production-account-name-01',\n        kind: 'cloudflare',\n        category: 'dns',\n        configured_keys: ['api_token', 'zone_id'],\n        public_config: { zone_id: 'zone-example-very-long-identifier-002' },\n        created_at: '2026-11-10T08:15:00Z',\n        updated_at: '2026-12-01T12:05:00Z',\n      },\n      {\n        id: 22,\n        name: 'cf-dns-staging',\n        kind: 'cloudflare',\n        category: 'dns',\n        configured_keys: ['api_token'],\n        public_config: {},\n        created_at: '2026-11-12T08:15:00Z',\n        updated_at: '2026-12-01T12:05:00Z',\n      },\n    ]}\n    onCreate={fn()}\n    onUpdate={fn()}\n  />\n);",
-          "template": [
-            "const MultipleInstancesAndOverflow = () => (\n  <ProviderCatalogCard",
-            {
-              "kind": "attr",
-              "arg": "descriptor",
-              "text": "\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "configuredInstances",
-              "text": "\n    configuredInstances={[\n      MOCK_PROVIDERS[1]!,\n      {\n        id: 21,\n        name: 'cf-dns-eu-very-long-production-account-name-01',\n        kind: 'cloudflare',\n        category: 'dns',\n        configured_keys: ['api_token', 'zone_id'],\n        public_config: { zone_id: 'zone-example-very-long-identifier-002' },\n        created_at: '2026-11-10T08:15:00Z',\n        updated_at: '2026-12-01T12:05:00Z',\n      },\n      {\n        id: 22,\n        name: 'cf-dns-staging',\n        kind: 'cloudflare',\n        category: 'dns',\n        configured_keys: ['api_token'],\n        public_config: {},\n        created_at: '2026-11-12T08:15:00Z',\n        updated_at: '2026-12-01T12:05:00Z',\n      },\n    ]}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "onCreate",
-              "text": "\n    onCreate={fn()}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "onUpdate",
-              "text": "\n    onUpdate={fn()}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attrs",
-              "spread": true,
-              "except": [
-                "descriptor",
-                "configuredInstances",
-                "onCreate",
-                "onUpdate"
+                "onCreate"
               ],
               "separator": "\n    ",
               "text": "",
@@ -147,33 +73,33 @@
         "providers-providercatalogcard--full-catalog-grid-desktop": {
           "id": "providers-providercatalogcard--full-catalog-grid-desktop",
           "name": "Full Catalog Grid Desktop",
-          "snippet": "const FullCatalogGridDesktop = () => (\n  <ProviderCatalogGrid\n    descriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}\n    allDescriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}\n    instancesByKind={\n      new Map([\n        ['hetzner', [MOCK_PROVIDERS[0]!]],\n        ['cloudflare', MULTI_CF_INSTANCES.slice(0, 2)],\n      ])\n    }\n    categoryFilter=\"all\"\n    onCategoryFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    onCreate={fn()}\n    onUpdate={fn()}\n  />\n);",
+          "snippet": "const FullCatalogGridDesktop = () => (\n  <ProviderCatalogGrid\n    descriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}\n    allDescriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}\n    categoryFilter=\"all\"\n    onCategoryFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    onCreate={fn()}\n  />\n);",
           "template": [
-            "const FullCatalogGridDesktop = () => (\n  <ProviderCatalogGrid\n    descriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}\n    allDescriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}\n    instancesByKind={\n      new Map([\n        ['hetzner', [MOCK_PROVIDERS[0]!]],\n        ['cloudflare', MULTI_CF_INSTANCES.slice(0, 2)],\n      ])\n    }\n    categoryFilter=\"all\"\n    onCategoryFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    onCreate={fn()}\n    onUpdate={fn()}\n  />\n);"
+            "const FullCatalogGridDesktop = () => (\n  <ProviderCatalogGrid\n    descriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}\n    allDescriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}\n    categoryFilter=\"all\"\n    onCategoryFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    onCreate={fn()}\n  />\n);"
           ]
         },
         "providers-providercatalogcard--full-catalog-grid-russian": {
           "id": "providers-providercatalogcard--full-catalog-grid-russian",
           "name": "Full Catalog Grid Russian",
-          "snippet": "const FullCatalogGridRussian = () => (\n  <ProviderCatalogGrid\n    descriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}\n    allDescriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}\n    instancesByKind={\n      new Map([\n        ['hetzner', [MOCK_PROVIDERS[0]!]],\n        ['cloudflare', [MOCK_PROVIDERS[1]!]],\n      ])\n    }\n    categoryFilter=\"all\"\n    onCategoryFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    onCreate={fn()}\n    onUpdate={fn()}\n  />\n);",
+          "snippet": "const FullCatalogGridRussian = () => (\n  <ProviderCatalogGrid\n    descriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}\n    allDescriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}\n    categoryFilter=\"all\"\n    onCategoryFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    onCreate={fn()}\n  />\n);",
           "template": [
-            "const FullCatalogGridRussian = () => (\n  <ProviderCatalogGrid\n    descriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}\n    allDescriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}\n    instancesByKind={\n      new Map([\n        ['hetzner', [MOCK_PROVIDERS[0]!]],\n        ['cloudflare', [MOCK_PROVIDERS[1]!]],\n      ])\n    }\n    categoryFilter=\"all\"\n    onCategoryFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    onCreate={fn()}\n    onUpdate={fn()}\n  />\n);"
+            "const FullCatalogGridRussian = () => (\n  <ProviderCatalogGrid\n    descriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}\n    allDescriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}\n    categoryFilter=\"all\"\n    onCategoryFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    onCreate={fn()}\n  />\n);"
           ]
         },
         "providers-providercatalogcard--catalog-mobile-viewport": {
           "id": "providers-providercatalogcard--catalog-mobile-viewport",
           "name": "Catalog Mobile Viewport",
-          "snippet": "const CatalogMobileViewport = () => (\n  <ProviderCatalogGrid\n    descriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC]}\n    allDescriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC]}\n    instancesByKind={new Map([['cloudflare', [MOCK_PROVIDERS[1]!]]])}\n    categoryFilter=\"all\"\n    onCategoryFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    onCreate={fn()}\n    onUpdate={fn()}\n  />\n);",
+          "snippet": "const CatalogMobileViewport = () => (\n  <ProviderCatalogGrid\n    descriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC]}\n    allDescriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC]}\n    categoryFilter=\"all\"\n    onCategoryFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    onCreate={fn()}\n  />\n);",
           "template": [
-            "const CatalogMobileViewport = () => (\n  <ProviderCatalogGrid\n    descriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC]}\n    allDescriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC]}\n    instancesByKind={new Map([['cloudflare', [MOCK_PROVIDERS[1]!]]])}\n    categoryFilter=\"all\"\n    onCategoryFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    onCreate={fn()}\n    onUpdate={fn()}\n  />\n);"
+            "const CatalogMobileViewport = () => (\n  <ProviderCatalogGrid\n    descriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC]}\n    allDescriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC]}\n    categoryFilter=\"all\"\n    onCategoryFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    onCreate={fn()}\n  />\n);"
           ]
         },
         "providers-providercatalogcard--catalog-loading-and-error-states": {
           "id": "providers-providercatalogcard--catalog-loading-and-error-states",
           "name": "Catalog Loading And Error States",
-          "snippet": "const CatalogLoadingAndErrorStates = () => (\n  <div className=\"flex flex-col gap-6\">\n    <ProviderCatalogGrid\n      descriptors={[]}\n      allDescriptors={[]}\n      instancesByKind={new Map()}\n      categoryFilter=\"all\"\n      onCategoryFilterChange={fn()}\n      search=\"\"\n      onSearchChange={fn()}\n      loading\n      error={null}\n      onRetry={fn()}\n      onCreate={fn()}\n      onUpdate={fn()}\n    />\n    <ProviderCatalogGrid\n      descriptors={[]}\n      allDescriptors={MOCK_PROVIDER_CATALOG}\n      instancesByKind={new Map()}\n      categoryFilter=\"dns\"\n      onCategoryFilterChange={fn()}\n      search=\"missing\"\n      onSearchChange={fn()}\n      loading={false}\n      error={null}\n      onRetry={fn()}\n      onCreate={fn()}\n      onUpdate={fn()}\n    />\n    <ProviderCatalogGrid\n      descriptors={[]}\n      allDescriptors={[]}\n      instancesByKind={new Map()}\n      categoryFilter=\"all\"\n      onCategoryFilterChange={fn()}\n      search=\"\"\n      onSearchChange={fn()}\n      loading={false}\n      error=\"500: failed to load provider catalog\"\n      onRetry={fn()}\n      onCreate={fn()}\n      onUpdate={fn()}\n    />\n  </div>\n);",
+          "snippet": "const CatalogLoadingAndErrorStates = () => (\n  <div className=\"flex flex-col gap-6\">\n    <ProviderCatalogGrid\n      descriptors={[]}\n      allDescriptors={[]}\n      categoryFilter=\"all\"\n      onCategoryFilterChange={fn()}\n      search=\"\"\n      onSearchChange={fn()}\n      loading\n      error={null}\n      onRetry={fn()}\n      onCreate={fn()}\n    />\n    <ProviderCatalogGrid\n      descriptors={[]}\n      allDescriptors={MOCK_PROVIDER_CATALOG}\n      categoryFilter=\"dns\"\n      onCategoryFilterChange={fn()}\n      search=\"missing\"\n      onSearchChange={fn()}\n      loading={false}\n      error={null}\n      onRetry={fn()}\n      onCreate={fn()}\n    />\n    <ProviderCatalogGrid\n      descriptors={[]}\n      allDescriptors={[]}\n      categoryFilter=\"all\"\n      onCategoryFilterChange={fn()}\n      search=\"\"\n      onSearchChange={fn()}\n      loading={false}\n      error=\"500: failed to load provider catalog\"\n      onRetry={fn()}\n      onCreate={fn()}\n    />\n  </div>\n);",
           "template": [
-            "const CatalogLoadingAndErrorStates = () => (\n  <div className=\"flex flex-col gap-6\">\n    <ProviderCatalogGrid\n      descriptors={[]}\n      allDescriptors={[]}\n      instancesByKind={new Map()}\n      categoryFilter=\"all\"\n      onCategoryFilterChange={fn()}\n      search=\"\"\n      onSearchChange={fn()}\n      loading\n      error={null}\n      onRetry={fn()}\n      onCreate={fn()}\n      onUpdate={fn()}\n    />\n    <ProviderCatalogGrid\n      descriptors={[]}\n      allDescriptors={MOCK_PROVIDER_CATALOG}\n      instancesByKind={new Map()}\n      categoryFilter=\"dns\"\n      onCategoryFilterChange={fn()}\n      search=\"missing\"\n      onSearchChange={fn()}\n      loading={false}\n      error={null}\n      onRetry={fn()}\n      onCreate={fn()}\n      onUpdate={fn()}\n    />\n    <ProviderCatalogGrid\n      descriptors={[]}\n      allDescriptors={[]}\n      instancesByKind={new Map()}\n      categoryFilter=\"all\"\n      onCategoryFilterChange={fn()}\n      search=\"\"\n      onSearchChange={fn()}\n      loading={false}\n      error=\"500: failed to load provider catalog\"\n      onRetry={fn()}\n      onCreate={fn()}\n      onUpdate={fn()}\n    />\n  </div>\n);"
+            "const CatalogLoadingAndErrorStates = () => (\n  <div className=\"flex flex-col gap-6\">\n    <ProviderCatalogGrid\n      descriptors={[]}\n      allDescriptors={[]}\n      categoryFilter=\"all\"\n      onCategoryFilterChange={fn()}\n      search=\"\"\n      onSearchChange={fn()}\n      loading\n      error={null}\n      onRetry={fn()}\n      onCreate={fn()}\n    />\n    <ProviderCatalogGrid\n      descriptors={[]}\n      allDescriptors={MOCK_PROVIDER_CATALOG}\n      categoryFilter=\"dns\"\n      onCategoryFilterChange={fn()}\n      search=\"missing\"\n      onSearchChange={fn()}\n      loading={false}\n      error={null}\n      onRetry={fn()}\n      onCreate={fn()}\n    />\n    <ProviderCatalogGrid\n      descriptors={[]}\n      allDescriptors={[]}\n      categoryFilter=\"all\"\n      onCategoryFilterChange={fn()}\n      search=\"\"\n      onSearchChange={fn()}\n      loading={false}\n      error=\"500: failed to load provider catalog\"\n      onRetry={fn()}\n      onCreate={fn()}\n    />\n  </div>\n);"
           ]
         }
       }
