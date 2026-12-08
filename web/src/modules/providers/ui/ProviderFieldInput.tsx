@@ -1,10 +1,12 @@
+import { useState } from 'react';
 import type { ProviderFieldDTO } from '@/api/types';
-import { FormField, SecretInput, Select, TextInput } from '@/common/ui';
+import { Button, FormField, SecretInput, Select, StatusBadge, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { isSecretProviderField } from '../model/providerHelpers';
 
 export interface ProviderFieldInputProps {
   field: ProviderFieldDTO;
+  providerKind?: string;
   idPrefix: string;
   value: string;
   error?: string;
@@ -14,6 +16,7 @@ export interface ProviderFieldInputProps {
 
 export function ProviderFieldInput({
   field,
+  providerKind,
   idPrefix,
   value,
   error,
@@ -21,7 +24,9 @@ export function ProviderFieldInput({
   onChange,
 }: ProviderFieldInputProps) {
   const { t } = useI18n();
+  const [replacingSecret, setReplacingSecret] = useState(false);
   const id = `${idPrefix}-${field.key}`;
+  const isCloudflareToken = providerKind?.toLowerCase() === 'cloudflare' && field.key === 'api_token';
 
   if (field.type === 'select' && field.options) {
     return (
@@ -46,24 +51,90 @@ export function ProviderFieldInput({
 
   if (isSecretProviderField(field)) {
     const keepCurrent = preserveConfiguredSecret;
+    const isEditingSecret = !keepCurrent || replacingSecret || value.length > 0;
+
+    if (!isEditingSecret) {
+      const labelId = `${id}-saved-label`;
+      return (
+        <div
+          role="group"
+          aria-labelledby={labelId}
+          data-testid={`saved-secret-${field.key}`}
+          className="flex flex-col gap-2"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <span id={labelId} className="type-table text-fg">
+                {field.label}
+              </span>
+              <StatusBadge tone="ok" label={t('providers.secretSavedStatus')} size="sm" />
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              aria-label={t('providers.replaceSecretAria', { label: field.label })}
+              onClick={() => setReplacingSecret(true)}
+            >
+              {t('providers.replaceSecret')}
+            </Button>
+          </div>
+          {isCloudflareToken ? (
+            <p
+              data-testid="cloudflare-token-scopes-note"
+              className="type-meta rounded-md border border-line-hairline bg-elevated/50 px-3 py-2 text-fg-secondary"
+            >
+              {t('providers.cloudflareTokenScopesNote')}
+            </p>
+          ) : null}
+        </div>
+      );
+    }
+
     return (
-      <FormField
-        id={id}
-        label={field.label}
-        required={field.required && !keepCurrent}
-        optional={keepCurrent}
-        optionalLabel={keepCurrent ? t('providers.secretConfiguredBadge') : undefined}
-        helperText={keepCurrent ? t('providers.keepSecretHint') : undefined}
-        error={error}
-      >
-        <SecretInput
+      <div className="flex flex-col gap-2">
+        <FormField
           id={id}
-          hasError={Boolean(error)}
-          placeholder={keepCurrent ? '••••••••' : field.placeholder}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-        />
-      </FormField>
+          label={field.label}
+          required={field.required && !keepCurrent}
+          optional={keepCurrent}
+          optionalLabel={keepCurrent ? t('providers.secretConfiguredBadge') : undefined}
+          helperText={keepCurrent ? t('providers.keepSecretHint') : undefined}
+          error={error}
+        >
+          <SecretInput
+            id={id}
+            autoComplete="new-password"
+            hasError={Boolean(error)}
+            placeholder={keepCurrent ? '••••••••' : field.placeholder}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+          />
+        </FormField>
+        {isCloudflareToken ? (
+          <p
+            data-testid="cloudflare-token-scopes-note"
+            className="type-meta rounded-md border border-line-hairline bg-elevated/50 px-3 py-2 text-fg-secondary"
+          >
+            {t('providers.cloudflareTokenScopesNote')}
+          </p>
+        ) : null}
+        {keepCurrent ? (
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                onChange('');
+                setReplacingSecret(false);
+              }}
+            >
+              {t('providers.cancelReplaceSecret')}
+            </Button>
+          </div>
+        ) : null}
+      </div>
     );
   }
 
@@ -72,6 +143,7 @@ export function ProviderFieldInput({
       <TextInput
         id={id}
         monospace
+        autoComplete="off"
         hasError={Boolean(error)}
         placeholder={field.placeholder}
         value={value}

@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import type { ProviderDTO } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { providersApi } from '../api/providers.queries';
 import { toConnectionTestState } from '../model/providerHelpers';
 import type { ProviderConnectionTestState } from '../model/providerHelpers';
-import { formatProviderApiError } from './useProviderMutations';
+import { formatProviderApiError, updateCachedProviderTestStatus } from './useProviderMutations';
 
 export function useProviderConnectionTest() {
   const { toast } = useToast();
   const { t } = useI18n();
+  const queryClient = useQueryClient();
 
   const [testingIds, setTestingIds] = useState<ReadonlySet<number>>(() => new Set());
   const [testStatesById, setTestStatesById] = useState<Readonly<Record<number, ProviderConnectionTestState>>>(
@@ -35,6 +37,16 @@ export function useProviderConnectionTest() {
     });
   }, []);
 
+  const recordTestState = useCallback(
+    (id: number, state: ProviderConnectionTestState, persistInCache = false) => {
+      setTestStatesById((prev) => ({ ...prev, [id]: state }));
+      if (persistInCache) {
+        updateCachedProviderTestStatus(queryClient, id, { ok: state.ok, detail: state.detail });
+      }
+    },
+    [queryClient],
+  );
+
   const runConnectionTest = useCallback(
     async (provider: ProviderDTO) => {
       if (inFlightRef.current.has(provider.id)) return;
@@ -51,16 +63,13 @@ export function useProviderConnectionTest() {
         if (!mountedRef.current) return;
         const nextState = toConnectionTestState(res);
         setTestStatesById((prev) => ({ ...prev, [provider.id]: nextState }));
+        updateCachedProviderTestStatus(queryClient, provider.id, { ok: res.ok, detail: res.detail });
 
         if (res.ok) {
-          const hintParts = [
-            t('providers.connectionLatencyMs', { ms: res.latency_ms }),
-            res.account_hint,
-          ].filter(Boolean);
           toast({
             severity: 'success',
             title: t('providers.toastTestSuccess', { name: provider.name }),
-            description: hintParts.join(' · ') || res.detail,
+            description: res.detail || undefined,
           });
         } else {
           toast({
@@ -91,13 +100,14 @@ export function useProviderConnectionTest() {
         }
       }
     },
-    [t, toast],
+    [queryClient, t, toast],
   );
 
   return {
     testingIds,
     testStatesById,
     runConnectionTest,
+    recordTestState,
     clearTestState,
   };
 }

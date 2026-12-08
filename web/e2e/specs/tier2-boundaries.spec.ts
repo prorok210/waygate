@@ -1138,15 +1138,19 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await attachAuthenticatedSession(page, api);
       await page.goto(`${harness.baseURL}/providers`);
       await page.getByRole('button', { name: 'Add Provider' }).first().click();
-      await selectRadixOption(page, page.locator('#add-prov-category'), 'dns');
-      await selectRadixOption(page, page.locator('#add-prov-kind'), 'cloudflare');
-      await page.locator('#add-prov-name').fill('missing-cf-secret');
-      await page.getByRole('button', { name: 'Create Provider' }).click();
+      await expect(page).toHaveURL(/\/providers\/new$/);
+      await page
+        .getByTestId('provider-catalog-card-cloudflare')
+        .getByRole('button', { name: 'Create' })
+        .click();
+      const dialog = page.getByRole('dialog');
+      await dialog.locator('#add-prov-name').fill('missing-cf-secret');
+      await dialog.getByRole('button', { name: 'Create Provider' }).click();
 
-      await expect(page.getByText(/is required/)).toBeVisible();
+      await expect(dialog.getByText(/is required/)).toBeVisible();
     });
 
-    test('S13.B3 duplicate provider name returns 409 inside AddProviderDrawer', async ({
+    test('S13.B3 duplicate provider name returns 409 inside ProviderConfigDialog', async ({
       page,
       api,
       harness,
@@ -1156,12 +1160,17 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
 
       await page.goto(`${harness.baseURL}/providers`);
       await page.getByRole('button', { name: 'Add Provider' }).first().click();
-      await selectRadixOption(page, page.locator('#add-prov-kind'), 'sprintbox');
-      await page.locator('#add-prov-name').fill(prov.name);
-      await page.locator('#provider-field-api_token').fill('synthetic-dup-sb-token');
-      await page.getByRole('button', { name: 'Create Provider' }).click();
+      await expect(page).toHaveURL(/\/providers\/new$/);
+      await page
+        .getByTestId('provider-catalog-card-sprintbox')
+        .getByRole('button', { name: 'Create' })
+        .click();
+      const dialog = page.getByRole('dialog');
+      await dialog.locator('#add-prov-name').fill(prov.name);
+      await dialog.locator('#provider-field-api_token').fill('synthetic-dup-sb-token');
+      await dialog.getByRole('button', { name: 'Create Provider' }).click();
 
-      await expect(page.getByText(/409|conflict/i)).toBeVisible();
+      await expect(dialog.getByText(/409|conflict/i)).toBeVisible();
     });
 
     test('S13.B4 EditProviderDrawer rejects duplicate name with 409 and unsafe SSRF base_url in Test Connection & PATCH', async ({
@@ -1180,10 +1189,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/providers`);
-      await page
-        .locator('tr', { hasText: provB.name })
-        .getByRole('button', { name: 'Edit', exact: true })
-        .click();
+      await page.locator('tr', { hasText: provB.name }).getByText(provB.name).click();
 
       const dialog = page.getByRole('dialog');
       await dialog.locator('#edit-prov-name').fill(provA.name);
@@ -1195,14 +1201,10 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await dialog.locator('#edit-provider-field-base_url').fill('http://127.0.0.1:8080');
 
       await dialog.getByRole('button', { name: 'Test Connection' }).click();
-      await expect(dialog.getByTestId('provider-test-result')).toContainText(
-        /400|invalid provider configuration/i,
-      );
+      await expect(dialog.getByTestId('provider-test-result')).toContainText(/base_url must use https/i);
 
       await dialog.getByRole('button', { name: 'Save Changes' }).click();
-      await expect(dialog.locator('form > [role="alert"]')).toContainText(
-        /400|invalid provider configuration/i,
-      );
+      await expect(dialog.locator('form > [role="alert"]')).toContainText(/base_url must use https/i);
 
       // Clearing unsafe base_url allows clean save without touching stored secret.
       await dialog.locator('#edit-provider-field-base_url').fill('');

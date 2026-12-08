@@ -102,6 +102,13 @@ function buildRouteMatrix(seeded: SeededIds): RouteSpec[] {
       readyText: 'Cloud & DNS Providers',
     },
     {
+      key: 'providers-new',
+      path: '/providers/new',
+      authenticated: true,
+      readySelector: 'main#main-content h1',
+      readyText: 'Add Cloud / DNS Provider',
+    },
+    {
       key: 'chains',
       path: '/chains',
       authenticated: true,

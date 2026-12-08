@@ -140,16 +140,13 @@ export function getDataCellClassParts<T>({
   isSelected: boolean;
   hasRowClick: boolean;
 }) {
-  const isSticky = Boolean(col.stickyFirst || col.stickyLast);
   const cellBg = isPillList
     ? isSelected
       ? 'bg-accent-tint'
       : 'bg-elevated'
-    : isSticky
-      ? isSelected
-        ? 'bg-accent-tint'
-        : 'bg-surface'
-      : undefined;
+    : isSelected
+      ? 'bg-accent-tint'
+      : 'bg-surface';
   return [
     'type-table px-2 py-2.5 text-fg xl:px-3',
     col.align === 'right' ? 'text-right' : 'text-left',
@@ -158,8 +155,8 @@ export function getDataCellClassParts<T>({
     col.stickyFirst && 'sticky left-0 z-10',
     col.stickyLast && 'sticky right-0 z-10',
     cellBg,
-    isSticky && !hasRowClick && 'transition-[background-color] duration-150 ease-out',
-    hasRowClick && 'transition-[background-color] duration-150 ease-out group-hover:bg-elevated-hover',
+    'transition-[background-color] duration-150 ease-out',
+    hasRowClick && 'group-hover:bg-elevated-hover',
     col.className,
   ];
 }
@@ -172,14 +169,12 @@ export function getAriaSortValue(
   return sortDir === 'asc' ? 'ascending' : sortDir === 'desc' ? 'descending' : 'none';
 }
 
-export function getRowClassParts(isPillList: boolean, isSelected: boolean, hasRowClick: boolean) {
+export function getRowClassParts(isPillList: boolean, _isSelected: boolean, hasRowClick: boolean) {
   return [
-    'group transition-[background-color] duration-150 ease-out',
-    isPillList || !isSelected ? 'bg-transparent' : 'bg-accent-tint',
+    'group bg-transparent',
     !isPillList && 'h-10 border-t border-line-divider',
     hasRowClick &&
       'cursor-pointer focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-[-2px]',
-    hasRowClick && !isPillList && 'hover:bg-elevated-hover',
   ];
 }
 

@@ -51,19 +51,26 @@ test.describe('Server Discovery & Cloud VM Status (#223)', () => {
         code: 'discovery_unsupported',
       });
 
-      // 1. Create example-vm provider via UI and confirm Server Discovery capability badge.
+      // 1. Create example-vm provider via /providers/new card and confirm Server Discovery capability badge.
       await page.goto(`${isolated.baseURL}/providers`);
       await page.getByRole('button', { name: 'Add Provider' }).click();
+      await expect(page).toHaveURL(/\/providers\/new$/);
+
+      const exampleCard = page.getByTestId('provider-catalog-card-example-vm');
+      await expect(exampleCard).toBeVisible();
+      await expect(exampleCard.getByText('Server Discovery')).toBeVisible();
+      await exampleCard.getByRole('button', { name: 'Create', exact: true }).click();
+
       const provDialog = page.getByRole('dialog');
       await expect(provDialog).toBeVisible();
 
       const exampleProvName = uniqueSuffix('example-cloud');
-      await selectRadixOption(page, provDialog.locator('#add-prov-kind'), 'example-vm');
       await provDialog.locator('#add-prov-name').fill(exampleProvName);
       await expect(provDialog.getByText('Server Discovery')).toBeVisible();
       await provDialog.locator('#provider-field-api_token').fill('example-e2e-token');
       await provDialog.getByRole('button', { name: 'Create Provider' }).click();
       await expect(provDialog).toBeHidden();
+      await expect(page).toHaveURL(/\/providers$/);
       await expect(page.getByRole('table').getByText(exampleProvName)).toBeVisible();
 
       // 2. Open AddNodeDrawer, enter RFC public IP matching ex-srv-1 (198.51.100.10), pick provider, and Find by IP.

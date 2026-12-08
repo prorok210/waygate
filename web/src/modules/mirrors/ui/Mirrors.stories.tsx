@@ -1,4 +1,4 @@
-import { expect, fn } from 'storybook/test';
+import { expect, fn, waitFor } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
 import type { MirrorDTO, NodeDTO } from '@/api/types';
 import { MOCK_NODES } from '@/app/mocks/fixtures';
@@ -145,14 +145,21 @@ export const DrawerCreatePreflight = meta.story({
   ),
   play: async ({ userEvent }) => {
     const body = document.body;
-    const domainInput = body.querySelector<HTMLInputElement>('#mirror-domain');
-    if (domainInput) {
-      await userEvent.type(domainInput, 'new-fi.example.com');
-    }
-    const preflightBtn = body.querySelector<HTMLButtonElement>('[data-testid="mirror-preflight-button"]');
-    if (preflightBtn) {
-      await userEvent.click(preflightBtn);
-    }
+    const domainInput = await waitFor(() => {
+      const el = body.querySelector<HTMLInputElement>('#mirror-domain');
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    await userEvent.type(domainInput, 'new-fi.example.com');
+    const preflightBtn = await waitFor(() => {
+      const el = body.querySelector<HTMLButtonElement>('[data-testid="mirror-preflight-button"]');
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    await userEvent.click(preflightBtn);
+    await waitFor(() => {
+      expect(body.querySelector('[data-testid="mirror-preflight-result"]')).toBeTruthy();
+    });
   },
 });
 
@@ -171,7 +178,9 @@ export const DrawerEditACMEWithError = meta.story({
     />
   ),
   play: async () => {
-    await expect(document.body.textContent).toContain('Cloudflare TXT propagation timed out');
+    await waitFor(() => {
+      expect(document.body.textContent).toContain('Cloudflare TXT propagation timed out');
+    });
   },
 });
 
@@ -185,7 +194,9 @@ export const DeleteDialogWithAutoDnsCleanup = meta.story({
     />
   ),
   play: async () => {
-    await expect(document.body.querySelector('[data-testid="mirror-delete-cleanup-dns"]')).toBeTruthy();
+    await waitFor(() => {
+      expect(document.body.querySelector('[data-testid="mirror-delete-cleanup-dns"]')).toBeTruthy();
+    });
   },
 });
 
@@ -244,24 +255,34 @@ export const DrawerStage3PreflightHints = meta.story({
   ),
   play: async ({ userEvent }) => {
     const body = document.body;
-    const domainInput = body.querySelector<HTMLInputElement>('#mirror-domain');
-    if (domainInput) {
-      await userEvent.type(domainInput, 'shared-443.example.com');
-    }
-    const modeTrigger = body.querySelector<HTMLButtonElement>('#mirror-listen-mode');
-    if (modeTrigger) {
-      await userEvent.click(modeTrigger);
-      const opt = Array.from(body.querySelectorAll<HTMLElement>('[role="option"]')).find((el) =>
+    const domainInput = await waitFor(() => {
+      const el = body.querySelector<HTMLInputElement>('#mirror-domain');
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    await userEvent.type(domainInput, 'shared-443.example.com');
+    const modeTrigger = await waitFor(() => {
+      const el = body.querySelector<HTMLButtonElement>('#mirror-listen-mode');
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    await userEvent.click(modeTrigger);
+    const opt = await waitFor(() => {
+      const found = Array.from(body.querySelectorAll<HTMLElement>('[role="option"]')).find((el) =>
         el.textContent?.includes('Agent SNI Mux'),
       );
-      if (opt) {
-        await userEvent.click(opt);
-      }
-    }
-    const preflightBtn = body.querySelector<HTMLButtonElement>('[data-testid="mirror-preflight-button"]');
-    if (preflightBtn) {
-      await userEvent.click(preflightBtn);
-    }
-    await expect(body.querySelector('[data-testid="mirror-preflight-cap-dropin"]')).toBeTruthy();
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    await userEvent.click(opt);
+    const preflightBtn = await waitFor(() => {
+      const el = body.querySelector<HTMLButtonElement>('[data-testid="mirror-preflight-button"]');
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    await userEvent.click(preflightBtn);
+    await waitFor(() => {
+      expect(body.querySelector('[data-testid="mirror-preflight-cap-dropin"]')).toBeTruthy();
+    });
   },
 });

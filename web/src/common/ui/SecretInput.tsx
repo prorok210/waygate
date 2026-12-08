@@ -110,7 +110,13 @@ export function SecretInput({
           spellCheck={false}
           aria-invalid={hasError || undefined}
           aria-describedby={ariaDescribedBy}
-          render={(props) => <input {...props} aria-describedby={dedupeIdList(props['aria-describedby'])} />}
+          render={(props) => (
+            <input
+              {...props}
+              autoComplete={autoComplete}
+              aria-describedby={dedupeIdList(props['aria-describedby'])}
+            />
+          )}
           className="mono min-w-0 flex-1 bg-transparent py-2 text-[1rem] text-fg placeholder:text-fg-muted focus-visible:outline-none md:text-[0.8125rem]"
         />
       )}

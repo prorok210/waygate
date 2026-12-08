@@ -1,49 +1,49 @@
-import type { ProviderDescriptorDTO } from '@/api/types';
-import { StatusBadge } from '@/common/ui';
+import type { NodeDTO, ProviderDescriptorDTO } from '@/api/types';
 import { useI18n } from '@/i18n';
+import { ProviderBoundNodesCell } from './ProviderBoundNodesCell';
+import { ProviderCapabilityBadges } from './ProviderCapabilityBadges';
+import { ProviderLogo } from './ProviderLogo';
 
 export interface ProviderDescriptorSummaryProps {
   descriptor: ProviderDescriptorDTO;
-  subtitle?: string;
+  showLogo?: boolean;
+  boundNodes?: readonly NodeDTO[];
+  onSelectNode?: (node: NodeDTO) => void;
 }
 
-export function ProviderDescriptorSummary({ descriptor, subtitle }: ProviderDescriptorSummaryProps) {
+export function ProviderDescriptorSummary({
+  descriptor,
+  showLogo = true,
+  boundNodes,
+  onSelectNode,
+}: ProviderDescriptorSummaryProps) {
   const { t } = useI18n();
 
   return (
-    <div className="flex flex-col gap-3 rounded-md border border-line-hairline bg-surface p-3.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="type-table text-fg">{descriptor.display_name}</span>
-        <StatusBadge
-          tone={descriptor.source === 'plugin' ? 'violet' : 'info'}
-          label={descriptor.source === 'plugin' ? t('providers.sourcePlugin') : t('providers.sourceBuiltin')}
-          size="sm"
-        />
-      </div>
-      <p className="type-meta text-fg-secondary">{subtitle ?? descriptor.description}</p>
-      <div className="flex flex-wrap gap-1.5">
-        {descriptor.capabilities.can_allocate_ip ? (
-          <StatusBadge tone="teal" label={t('providers.capAllocateIp')} size="sm" />
-        ) : null}
-        {descriptor.capabilities.can_rotate_ip ? (
-          <StatusBadge tone="teal" label={t('providers.capRotateIp')} size="sm" />
-        ) : null}
-        {descriptor.capabilities.can_reboot_server ? (
-          <StatusBadge tone="violet" label={t('providers.capRebootVm')} size="sm" />
-        ) : null}
-        {descriptor.capabilities.can_discover_servers ? (
-          <StatusBadge tone="teal" label={t('providers.capDiscoverServers')} size="sm" />
-        ) : null}
-        {descriptor.capabilities.can_manage_dns ? (
-          <StatusBadge tone="ok" label={t('providers.capManageDns')} size="sm" />
-        ) : null}
-        {descriptor.capabilities.can_manage_txt ? (
-          <StatusBadge tone="info" label={t('providers.capManageTxt')} size="sm" />
-        ) : null}
-        {descriptor.capabilities.requires_manual_ip ? (
-          <StatusBadge tone="muted" label={t('providers.capManualIp')} size="sm" />
+    <div className="flex flex-col gap-2.5 rounded-md border border-line-hairline bg-elevated/60 p-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-start gap-3">
+          {showLogo ? (
+            <ProviderLogo
+              kind={descriptor.kind}
+              category={descriptor.category}
+              source={descriptor.source}
+              size="md"
+            />
+          ) : null}
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <span className="type-table font-semibold text-fg">{descriptor.display_name}</span>
+            <p className="type-meta text-fg-secondary">{descriptor.description}</p>
+          </div>
+        </div>
+        {boundNodes !== undefined ? (
+          <div className="flex shrink-0 items-center gap-1.5">
+            <span className="type-meta text-fg-muted">{t('providers.colBoundNodes')}:</span>
+            <ProviderBoundNodesCell nodes={boundNodes} onSelectNode={onSelectNode} />
+          </div>
         ) : null}
       </div>
+      <ProviderCapabilityBadges capabilities={descriptor.capabilities} />
     </div>
   );
 }

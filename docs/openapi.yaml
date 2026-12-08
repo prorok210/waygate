@@ -2777,7 +2777,7 @@ paths:
       tags: [Providers]
       operationId: testProviderConfig
       summary: Test provider API connectivity without saving
-      description: Validates candidate provider configuration (optionally merging stored secrets from `provider_id`) and executes a live `TestConnection` check with a bounded timeout without persisting changes or leaking secrets.
+      description: Validates candidate provider configuration (optionally partial-merging stored credentials and omitted keys from `provider_id`; empty non-secret values clear those keys for the test while omitted/whitespace-only secret fields keep stored secrets) and executes a live `TestConnection` check with a bounded timeout without persisting changes or leaking secrets.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -2809,12 +2809,51 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /api/v1/providers/zones:
+    post:
+      tags: [Providers]
+      operationId: listProviderZones
+      summary: List DNS zones accessible to a DNS provider
+      description: Validates candidate DNS provider configuration (optionally partial-merging stored credentials from `provider_id`) and returns DNS zones managed by the account (e.g., Cloudflare zones) without persisting changes or leaking secrets.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ListProviderZonesRequest"
+      responses:
+        "200":
+          description: DNS zones accessible to the configured provider credentials.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderZonesResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
   /api/v1/providers/{id}:
     patch:
       tags: [Providers]
       operationId: updateProvider
       summary: Update a cloud/DNS provider
-      description: Updates provider `name` and/or `config` (`kind` and `category` remain immutable). When `config` is provided, empty or omitted secret fields preserve existing stored secrets while non-secret fields update to match the submitted map.
+      description: Updates provider `name` and/or `config` (`kind` and `category` remain immutable). When `config` is provided, partial-merge semantics apply — omitted keys preserve existing stored values (including secrets, non-secret fields, and legacy keys), empty or whitespace-only non-secret strings explicitly clear those keys, omitted or whitespace-only secret fields preserve existing stored secrets, and non-empty secrets replace them.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -7261,6 +7300,21 @@ components:
             type: string
           example:
             zone_id: zone-example-001
+        last_test_ok:
+          type: boolean
+          nullable: true
+          description: Persisted outcome of the last connectivity test against saved credentials (`null` when untested or after config changes).
+          example: true
+        last_test_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: UTC timestamp of the last persisted connectivity test.
+          example: "2026-01-01T00:05:00Z"
+        last_test_detail:
+          type: string
+          description: Sanitized, secret-scrubbed detail message from the last connectivity test.
+          example: Hetzner Cloud API reachable
         created_at:
           type: string
           format: date-time
@@ -7488,13 +7542,14 @@ components:
     CreateProviderRequest:
       type: object
       additionalProperties: false
-      required: [name, kind]
+      required: [kind]
       properties:
         name:
           type: string
-          minLength: 1
+          minLength: 0
           maxLength: 64
-          example: hetzner-main
+          description: Optional provider instance name. When omitted or blank, the server generates the next sequential name for the kind (e.g. cloudflare-1, cloudflare-2).
+          example: hetzner-1
         kind:
           $ref: "#/components/schemas/ProviderKind"
         config:
@@ -7520,7 +7575,7 @@ components:
         config:
           type: object
           maxProperties: 32
-          description: Updated provider configuration key/value pairs. Empty or omitted secret fields preserve existing stored secrets; non-secret fields reflect the submitted map.
+          description: Partial provider configuration key/value updates. Omitted keys preserve existing stored values (including secrets, non-secret fields, and legacy keys); empty or whitespace-only non-secret strings clear the field; omitted or whitespace-only secret fields preserve stored secrets; non-empty secrets replace them.
           additionalProperties:
             type: string
             maxLength: 4096
@@ -7547,7 +7602,7 @@ components:
           type: integer
           format: int64
           minimum: 1
-          description: Optional existing provider ID; verifies matching kind and fills empty or omitted secret fields from stored credentials.
+          description: Optional existing provider ID; verifies matching kind and partial-merges stored configuration (preserving omitted keys and stored secrets when omitted or whitespace-only, while clearing non-secret keys explicitly set to empty string).
           example: 1
 
     ProviderTestResponse:
@@ -7567,6 +7622,52 @@ components:
         account_hint:
           type: string
           example: 3 servers
+
+    ListProviderZonesRequest:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind:
+          $ref: "#/components/schemas/ProviderKind"
+        config:
+          type: object
+          maxProperties: 32
+          description: Candidate DNS provider configuration (e.g., api_token and optional base_url).
+          additionalProperties:
+            type: string
+            maxLength: 4096
+          example:
+            api_token: example-provider-token
+        provider_id:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Optional existing provider ID; verifies matching kind and partial-merges stored credentials so zones can be listed without re-entering secrets.
+          example: 2
+
+    ProviderZoneDTO:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          example: zone-example-001
+        name:
+          type: string
+          example: example.com
+        status:
+          type: string
+          example: active
+
+    ProviderZonesResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProviderZoneDTO"
 
     IPRotationDTO:
       type: object

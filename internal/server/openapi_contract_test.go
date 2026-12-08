@@ -1372,6 +1372,27 @@ func exerciseOpenAPIPluginProviderEditAndTest(
 	require.NoError(t, json.Unmarshal(testSavedRec.Body.Bytes(), &testSavedResp))
 	assert.True(t, testSavedResp.OK)
 	assertNoSecretLeak(t, "POST /providers/{id}/test", testSavedRec.Body.String(), "example-plugin-contract-token")
+
+	// POST /api/v1/providers (omitted name -> sequential auto-generated name)
+	autoNameRec := h.do(env, http.MethodPost, "/api/v1/providers", map[string]any{
+		"kind": "example-vm",
+		"config": map[string]string{
+			"api_token": candSecret,
+			"region":    "eu-central",
+		},
+	}, sess, http.StatusCreated)
+	var autoProv ProviderDTO
+	require.NoError(t, json.Unmarshal(autoNameRec.Body.Bytes(), &autoProv))
+	assert.Equal(t, "example-vm-1", autoProv.Name)
+	h.do(env, http.MethodDelete, "/api/v1/providers/"+strconv.FormatInt(autoProv.ID, 10), nil, sess, http.StatusOK)
+
+	// POST /api/v1/providers/zones (unsupported plugin kind validates 400 error contract)
+	h.do(env, http.MethodPost, "/api/v1/providers/zones", map[string]any{
+		"kind": "example-vm",
+		"config": map[string]string{
+			"api_token": candSecret,
+		},
+	}, sess, http.StatusBadRequest)
 }
 
 func testOpenAPIAdminsAndSettings(t *testing.T, h *contractHarness) {

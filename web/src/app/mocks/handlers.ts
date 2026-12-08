@@ -6,6 +6,7 @@ import type {
   CreateProviderRequest,
   CreateSubscriptionRequest,
   CreateUserRequest,
+  ListProviderZonesRequest,
   PatchGatewayRequest,
   PatchProviderRequest,
   ProbeGatewayRequest,
@@ -51,6 +52,7 @@ import { resetMockNodeStore } from './nodeStore';
 import {
   createMockProvider,
   deleteMockProvider,
+  listMockProviderZones,
   listMockProviders,
   patchMockProvider,
   resetMockProviderStore,
@@ -222,6 +224,11 @@ const coreHandlers = [
   http.post('/api/v1/providers/test', async ({ request }) => {
     const body = (await request.json().catch(() => ({}))) as Partial<TestProviderRequest>;
     const res = testMockProviderConfig(body);
+    return HttpResponse.json(res.data, { status: res.status });
+  }),
+  http.post('/api/v1/providers/zones', async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as Partial<ListProviderZonesRequest>;
+    const res = listMockProviderZones(body);
     return HttpResponse.json(res.data, { status: res.status });
   }),
   http.patch('/api/v1/providers/:id', async ({ params, request }) => {

@@ -1,9 +1,11 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
 import type {
   CreateProviderRequest,
   PatchProviderRequest,
   ProviderDTO,
+  ProviderListResponse,
   ProviderTestResponse,
   TestProviderRequest,
 } from '@/api/types';
@@ -16,6 +18,41 @@ export function formatProviderApiError(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback;
 }
 
+function updateCachedProviderLists(
+  queryClient: QueryClient,
+  updater: (items: readonly ProviderDTO[], categoryFilter: string) => ProviderDTO[],
+): void {
+  const entries = queryClient.getQueriesData<ProviderListResponse>({ queryKey: providersKeys.lists() });
+  for (const [queryKey, data] of entries) {
+    if (!data) continue;
+    const categoryFilter = typeof queryKey[2] === 'string' ? queryKey[2] : 'all';
+    queryClient.setQueryData<ProviderListResponse>(queryKey, {
+      ...data,
+      items: updater(data.items, categoryFilter),
+    });
+  }
+}
+
+export function updateCachedProviderTestStatus(
+  queryClient: QueryClient,
+  providerId: number,
+  status: { ok: boolean; detail: string },
+): void {
+  const testedAt = new Date().toISOString();
+  updateCachedProviderLists(queryClient, (items) =>
+    items.map((p) =>
+      p.id === providerId
+        ? {
+            ...p,
+            last_test_ok: status.ok,
+            last_test_at: testedAt,
+            last_test_detail: status.detail,
+          }
+        : p,
+    ),
+  );
+}
+
 export function useCreateProviderMutation(options: {
   onSuccess: (created: ProviderDTO) => void;
   onError: (message: string) => void;
@@ -25,7 +62,15 @@ export function useCreateProviderMutation(options: {
   return useMutation({
     mutationFn: (body: CreateProviderRequest) => providersApi.create(body),
     onSuccess: (created) => {
-      void queryClient.invalidateQueries({ queryKey: providersKeys.list() });
+      updateCachedProviderLists(queryClient, (items, categoryFilter) => {
+        if (categoryFilter !== 'all' && created.category !== categoryFilter) {
+          return [...items];
+        }
+        return items.some((p) => p.id === created.id)
+          ? items.map((p) => (p.id === created.id ? created : p))
+          : [...items, created];
+      });
+      void queryClient.invalidateQueries({ queryKey: providersKeys.lists() });
       options.onSuccess(created);
     },
     onError: (err) => {
@@ -43,7 +88,11 @@ export function useUpdateProviderMutation(options: {
   return useMutation({
     mutationFn: ({ id, body }: { id: number; body: PatchProviderRequest }) => providersApi.patch(id, body),
     onSuccess: (updated) => {
-      void queryClient.invalidateQueries({ queryKey: providersKeys.list() });
+      updateCachedProviderLists(queryClient, (items) =>
+        items.map((p) => (p.id === updated.id ? updated : p)),
+      );
+      void queryClient.invalidateQueries({ queryKey: providersKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: providersKeys.servers(updated.id) });
       options.onSuccess(updated);
     },
     onError: (err) => {
@@ -77,7 +126,9 @@ export function useDeleteProviderMutation(options: {
   return useMutation({
     mutationFn: (provider: ProviderDTO) => providersApi.remove(provider.id),
     onSuccess: (_, provider) => {
-      void queryClient.invalidateQueries({ queryKey: providersKeys.list() });
+      updateCachedProviderLists(queryClient, (items) => items.filter((p) => p.id !== provider.id));
+      void queryClient.invalidateQueries({ queryKey: providersKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: providersKeys.servers(provider.id) });
       options.onSuccess(provider);
     },
     onError: (err, provider) => {

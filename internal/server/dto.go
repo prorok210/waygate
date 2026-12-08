@@ -697,6 +697,9 @@ type ProviderDTO struct {
 	Category       string            `json:"category"`
 	ConfiguredKeys []string          `json:"configured_keys"`
 	PublicConfig   map[string]string `json:"public_config"`
+	LastTestOK     *bool             `json:"last_test_ok"`
+	LastTestAt     *time.Time        `json:"last_test_at"`
+	LastTestDetail string            `json:"last_test_detail"`
 	CreatedAt      time.Time         `json:"created_at"`
 	UpdatedAt      time.Time         `json:"updated_at"`
 }
@@ -750,6 +753,18 @@ type CloudServerDTO struct {
 // ProviderServersResponse wraps cloud VMs discovered from a provider account.
 type ProviderServersResponse struct {
 	Items []CloudServerDTO `json:"items"`
+}
+
+// ProviderZoneDTO represents a DNS zone accessible to a DNS provider account.
+type ProviderZoneDTO struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Status string `json:"status,omitempty"`
+}
+
+// ProviderZonesResponse wraps DNS zones accessible to a DNS provider credential set.
+type ProviderZonesResponse struct {
+	Items []ProviderZoneDTO `json:"items"`
 }
 
 // NodeProviderInfoDTO describes on-demand live VM metadata and IP drift for a node.
@@ -1308,6 +1323,18 @@ func cloudServersToDTO(in []ipmgmt.CloudServer) []CloudServerDTO {
 	return out
 }
 
+func dnsZonesToDTO(in []ipmgmt.DNSZone) []ProviderZoneDTO {
+	out := make([]ProviderZoneDTO, len(in))
+	for i, z := range in {
+		out[i] = ProviderZoneDTO{
+			ID:     z.ID,
+			Name:   z.Name,
+			Status: z.Status,
+		}
+	}
+	return out
+}
+
 func fieldDescriptorsToDTO(in []ipmgmt.FieldDescriptor) []ProviderFieldDTO {
 	out := make([]ProviderFieldDTO, 0, len(in))
 	for _, f := range in {
@@ -1368,10 +1395,14 @@ func extractProviderPublicConfig(cfg map[string]string, catalog ProviderCatalog,
 		if strings.TrimSpace(v) == "" {
 			continue
 		}
-		if hasDesc && !allowedPublic[k] {
+		if hasDesc {
+			if !allowedPublic[k] {
+				continue
+			}
+		} else if isForbiddenMetaKey(k) {
 			continue
 		}
-		if isForbiddenMetaKey(k) || isForbiddenMetaValue(v) {
+		if isForbiddenMetaValue(v) {
 			continue
 		}
 		publicCfg[k] = v
@@ -1410,6 +1441,9 @@ func providerToDTO(p store.Provider, cipher auth.Cipher, catalog ProviderCatalog
 		Category:       category,
 		ConfiguredKeys: keys,
 		PublicConfig:   publicCfg,
+		LastTestOK:     p.LastTestOK,
+		LastTestAt:     p.LastTestAt,
+		LastTestDetail: p.LastTestDetail,
 		CreatedAt:      p.CreatedAt,
 		UpdatedAt:      p.UpdatedAt,
 	}

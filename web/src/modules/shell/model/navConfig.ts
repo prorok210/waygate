@@ -215,6 +215,9 @@ export function resolveActiveSectionKey(pathname: string): I18nKey {
   if (norm === '/subscriptions' || norm.startsWith('/subscriptions/')) {
     return 'nav.sectionSubscriptions';
   }
+  if (norm === '/providers/new') {
+    return 'nav.sectionAddProvider';
+  }
   if (norm === '/chains/new') {
     return 'nav.sectionCreateChain';
   }
@@ -243,6 +246,9 @@ export function resolveActiveSectionLabel(pathname: string): string {
   }
   if (norm === '/subscriptions' || norm.startsWith('/subscriptions/')) {
     return 'Users · Subscriptions';
+  }
+  if (norm === '/providers/new') {
+    return 'Infrastructure · Add Provider';
   }
   if (norm === '/chains/new') {
     return 'Chains · Create Chain';

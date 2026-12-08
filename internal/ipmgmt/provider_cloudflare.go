@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 )
@@ -32,6 +33,7 @@ type CloudflareProvider struct {
 var (
 	_ DNSProvider      = (*CloudflareProvider)(nil)
 	_ ConnectionTester = (*CloudflareProvider)(nil)
+	_ ZoneLister       = (*CloudflareProvider)(nil)
 )
 
 func newCloudflareProvider(cfg map[string]string, opts providerOptions) (*CloudflareProvider, error) {
@@ -674,4 +676,95 @@ func (p *CloudflareProvider) testTokenVerify(ctx context.Context) (ConnectionTes
 		Detail:      "Cloudflare API token verified",
 		AccountHint: "token active",
 	}, nil
+}
+
+const (
+	cfZonesPerPage = 50
+	cfMaxZonePages = 10
+)
+
+type cfZoneItem struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Status string `json:"status"`
+}
+
+type cfZonesListResponse struct {
+	Success    bool         `json:"success"`
+	Errors     []cfAPIError `json:"errors"`
+	Result     []cfZoneItem `json:"result"`
+	ResultInfo *struct {
+		Page       int `json:"page"`
+		PerPage    int `json:"per_page"`
+		TotalPages int `json:"total_pages"`
+	} `json:"result_info"`
+}
+
+// ListZones enumerates DNS zones accessible to the configured Cloudflare API token
+// via GET /zones with bounded pagination.
+func (p *CloudflareProvider) ListZones(ctx context.Context) ([]DNSZone, error) {
+	seen := make(map[string]struct{})
+	zones := make([]DNSZone, 0)
+
+	for page := 1; page <= cfMaxZonePages; page++ {
+		pageZones, hasMore, err := p.fetchZonesPage(ctx, page)
+		if err != nil {
+			return nil, err
+		}
+		for _, z := range pageZones {
+			if _, dup := seen[z.ID]; dup {
+				continue
+			}
+			seen[z.ID] = struct{}{}
+			zones = append(zones, z)
+		}
+		if !hasMore {
+			break
+		}
+	}
+
+	sort.Slice(zones, func(i, j int) bool {
+		ni := strings.ToLower(zones[i].Name)
+		nj := strings.ToLower(zones[j].Name)
+		if ni != nj {
+			return ni < nj
+		}
+		return zones[i].ID < zones[j].ID
+	})
+	return zones, nil
+}
+
+func (p *CloudflareProvider) fetchZonesPage(ctx context.Context, page int) ([]DNSZone, bool, error) {
+	path := fmt.Sprintf("/zones?per_page=%d&page=%d", cfZonesPerPage, page)
+	status, body, err := p.client.doJSON(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return nil, false, sanitizeError(err, p.apiToken)
+	}
+
+	var resp cfZonesListResponse
+	if decErr := decodeExternalJSON(body, &resp); decErr != nil {
+		if status < 200 || status >= 300 {
+			return nil, false, p.formatErrors(status, nil)
+		}
+		return nil, false, fmt.Errorf("cloudflare decode zones response: %w", sanitizeError(decErr, p.apiToken))
+	}
+	if status < 200 || status >= 300 || !resp.Success {
+		return nil, false, p.formatErrors(status, resp.Errors)
+	}
+
+	out := make([]DNSZone, 0, len(resp.Result))
+	for _, item := range resp.Result {
+		id, idErr := validateSafePathID(strings.TrimSpace(item.ID), "zone_id")
+		name := sanitizeTestMessage(item.Name, 253, p.apiToken)
+		if idErr != nil || name == "" {
+			continue
+		}
+		out = append(out, DNSZone{
+			ID:     id,
+			Name:   name,
+			Status: sanitizeTestMessage(item.Status, 32, p.apiToken),
+		})
+	}
+	hasMore := resp.ResultInfo != nil && resp.ResultInfo.TotalPages > page && len(resp.Result) >= cfZonesPerPage
+	return out, hasMore, nil
 }

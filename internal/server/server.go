@@ -423,6 +423,7 @@ func (s *Server) registerOpsAndSettingsRoutes(m *http.ServeMux) {
 	m.HandleFunc("/api/v1/providers", s.routeProviders)
 	m.HandleFunc("/api/v1/providers/catalog", s.routeProvidersCatalog)
 	m.HandleFunc("/api/v1/providers/test", s.routeProvidersTest)
+	m.HandleFunc("/api/v1/providers/zones", s.routeProvidersZones)
 	m.HandleFunc("/api/v1/providers/{id}", s.routeProviderByID)
 	m.HandleFunc("/api/v1/providers/{id}/servers", s.routeProviderServers)
 	m.HandleFunc("/api/v1/providers/{id}/test", s.routeProviderTestByID)

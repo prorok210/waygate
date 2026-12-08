@@ -1,4 +1,10 @@
-import type { CloudServerDTO, ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
+import type { CloudServerDTO, ProviderDTO, ProviderDescriptorDTO, ProviderZoneDTO } from '@/api/types';
+
+export const MOCK_CLOUDFLARE_ZONES: ProviderZoneDTO[] = [
+  { id: 'zone-example-001', name: 'example.com', status: 'active' },
+  { id: 'zone-example-002', name: 'edge.example.com', status: 'active' },
+  { id: 'zone-example-003', name: 'vpn.example.com', status: 'active' },
+];
 
 export const MOCK_PROVIDER_CATALOG: ProviderDescriptorDTO[] = [
   {
@@ -114,16 +120,6 @@ export const MOCK_PROVIDER_CATALOG: ProviderDescriptorDTO[] = [
         secret: true,
       },
       {
-        key: 'auth_scheme',
-        label: 'Auth Scheme',
-        type: 'select',
-        required: false,
-        secret: false,
-        advanced: true,
-        placeholder: 'Bearer',
-        options: ['Bearer', 'Token'],
-      },
-      {
         key: 'base_url',
         label: 'API Base URL',
         type: 'text',
@@ -131,15 +127,6 @@ export const MOCK_PROVIDER_CATALOG: ProviderDescriptorDTO[] = [
         secret: false,
         advanced: true,
         placeholder: 'https://cp.sprintbox.ru/api/v1',
-      },
-      {
-        key: 'endpoint_list_ips',
-        label: 'List IPs Path',
-        type: 'text',
-        required: false,
-        secret: false,
-        advanced: true,
-        placeholder: '/vds/{server_id}/ips',
       },
     ],
     node_fields: [
@@ -243,6 +230,9 @@ export const MOCK_PROVIDERS: ProviderDTO[] = [
     category: 'vm',
     configured_keys: ['api_token'],
     public_config: {},
+    last_test_ok: null,
+    last_test_at: null,
+    last_test_detail: '',
     created_at: '2026-11-10T08:00:00Z',
     updated_at: '2026-12-01T12:00:00Z',
   },
@@ -253,6 +243,9 @@ export const MOCK_PROVIDERS: ProviderDTO[] = [
     category: 'dns',
     configured_keys: ['api_token', 'zone_id'],
     public_config: { zone_id: 'zone-example-001' },
+    last_test_ok: null,
+    last_test_at: null,
+    last_test_detail: '',
     created_at: '2026-11-10T08:15:00Z',
     updated_at: '2026-12-01T12:05:00Z',
   },

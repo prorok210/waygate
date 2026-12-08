@@ -14,16 +14,18 @@ import {
 } from '../model/provider.schema';
 import { toConnectionTestState } from '../model/providerHelpers';
 import type { ProviderConnectionTestState } from '../model/providerHelpers';
-import { translateConfigFieldErrors, translateProviderFormError } from './useAddProviderForm';
+import { useCloudflareZones } from './useCloudflareZones';
+import { translateConfigFieldErrors, translateProviderFormError } from './useCreateProviderConfigForm';
 import { useTestProviderConfigMutation, useUpdateProviderMutation } from './useProviderMutations';
 
 export function useEditProviderForm(options: {
   provider: ProviderDTO;
   descriptor: ProviderDescriptorDTO | undefined;
   onUpdated?: (updated: ProviderDTO) => void;
+  onConnectionTested?: (providerId: number, state: ProviderConnectionTestState, persisted: boolean) => void;
   onClose: () => void;
 }) {
-  const { provider, descriptor, onUpdated, onClose } = options;
+  const { provider, descriptor, onUpdated, onConnectionTested, onClose } = options;
   const { t } = useI18n();
   const { toast } = useToast();
 
@@ -51,15 +53,6 @@ export function useEditProviderForm(options: {
     },
     onError: (message) => {
       setApiError(message);
-    },
-  });
-
-  const testMutation = useTestProviderConfigMutation({
-    onSuccess: (result) => {
-      setTestState(toConnectionTestState(result));
-    },
-    onError: (message) => {
-      setTestState({ ok: false, detail: message });
     },
   });
 
@@ -113,10 +106,11 @@ export function useEditProviderForm(options: {
     return typeof first === 'string' && first.length > 0 ? first : null;
   });
 
-  const isDirty = useMemo(() => {
-    if (nameValue.trim() !== provider.name) return true;
-    return hasProviderConfigChanges({ name: nameValue, configValues }, provider, descriptor);
-  }, [nameValue, configValues, provider, descriptor]);
+  const hasConfigChanges = useMemo(
+    () => hasProviderConfigChanges({ name: nameValue, configValues }, provider, descriptor),
+    [nameValue, configValues, provider, descriptor],
+  );
+  const isDirty = nameValue.trim() !== provider.name || hasConfigChanges;
 
   const effectiveConfigValues = useMemo(
     () => ({
@@ -126,6 +120,35 @@ export function useEditProviderForm(options: {
     }),
     [defaultValues.configValues, descriptor, configValues],
   );
+
+  const cloudflareZones = useCloudflareZones({
+    enabled: descriptor?.kind === 'cloudflare',
+    providerId: provider.id,
+    hasStoredToken: provider.configured_keys.includes('api_token'),
+    apiToken: effectiveConfigValues.api_token ?? '',
+    baseUrl: effectiveConfigValues.base_url ?? '',
+  });
+
+  const testMutation = useTestProviderConfigMutation({
+    onSuccess: (result) => {
+      const next = toConnectionTestState(result);
+      setTestState(next);
+      onConnectionTested?.(provider.id, next, !hasConfigChanges);
+      if (
+        result.ok &&
+        provider.kind === 'cloudflare' &&
+        cloudflareZones &&
+        (!cloudflareZones.loaded || cloudflareZones.error)
+      ) {
+        cloudflareZones.onLoadZones();
+      }
+    },
+    onError: (message) => {
+      const next: ProviderConnectionTestState = { ok: false, detail: message };
+      setTestState(next);
+      onConnectionTested?.(provider.id, next, false);
+    },
+  });
 
   const setConfigFieldValue = (key: string, val: string) => {
     form.setFieldValue('configValues', (prev) => ({ ...prev, [key]: val }));
@@ -164,6 +187,7 @@ export function useEditProviderForm(options: {
         descriptor,
         configValues: effectiveConfigValues,
         providerId: provider.id,
+        existingPublicConfig: provider.public_config,
       }),
     );
   };
@@ -171,6 +195,7 @@ export function useEditProviderForm(options: {
   return {
     form,
     effectiveConfigValues,
+    cloudflareZones,
     configErrors,
     formError: apiError ?? formValidationError,
     testState,

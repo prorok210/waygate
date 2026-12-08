@@ -1,15 +1,18 @@
 import type {
   CreateProviderRequest,
+  ListProviderZonesRequest,
   PatchProviderRequest,
   ProviderDTO,
   ProviderDescriptorDTO,
   ProviderTestResponse,
+  ProviderZonesResponse,
   TestProviderRequest,
 } from '@/api/types';
 import { MOCK_PROVIDERS, MOCK_PROVIDER_CATALOG, STORY_NOW } from './fixtures';
+import { MOCK_CLOUDFLARE_ZONES } from './fixturesProviders';
 
 interface MockErrorResult {
-  status: 400 | 404 | 409;
+  status: 400 | 404 | 409 | 502;
   data: { code: string; error: string };
 }
 
@@ -67,9 +70,63 @@ function hasUnsafeBaseUrl(cfg: Record<string, string>): boolean {
   return raw.startsWith('http://') || raw.includes('127.0.0.1') || raw.includes('localhost');
 }
 
+const SAFE_PATH_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+
+function getKnownFieldKeys(desc: ProviderDescriptorDTO): Set<string> {
+  return new Set(desc.fields.map((f) => f.key));
+}
+
+function normalizeNewProviderConfig(
+  desc: ProviderDescriptorDTO,
+  raw: Record<string, string>,
+): Record<string, string> {
+  const known = getKnownFieldKeys(desc);
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const trimmed = v.trim();
+    if (!trimmed) {
+      if (!known.has(k)) {
+        out[k] = '';
+      }
+      continue;
+    }
+    out[k] = trimmed;
+  }
+  return out;
+}
+
+const LEGACY_ALLOWED_KEYS: Readonly<Record<string, readonly string[]>> = {
+  hetzner: ['ip_type', 'server_id', 'datacenter', 'home_location'],
+  sprintbox: [
+    'server_id',
+    'vds_id',
+    'auth_scheme',
+    'endpoint_list_ips',
+    'endpoint_allocate_ip',
+    'endpoint_attach_ip',
+    'endpoint_detach_ip',
+    'endpoint_release_ip',
+  ],
+};
+
 function validateCandidateConfig(desc: ProviderDescriptorDTO, cfg: Record<string, string>): string | null {
+  const allowed = getKnownFieldKeys(desc);
+  for (const legacyKey of LEGACY_ALLOWED_KEYS[desc.kind] ?? []) {
+    allowed.add(legacyKey);
+  }
+  for (const key of Object.keys(cfg)) {
+    if (!allowed.has(key)) {
+      return `invalid provider configuration: unknown config key "${key}"`;
+    }
+  }
   if (hasUnsafeBaseUrl(cfg)) {
-    return 'invalid provider configuration: unsafe base_url';
+    return 'invalid provider configuration: base_url must use https';
+  }
+  if (desc.kind === 'cloudflare') {
+    const zoneId = (cfg.zone_id ?? '').trim();
+    if (zoneId && !SAFE_PATH_ID_RE.test(zoneId)) {
+      return 'invalid provider configuration: zone_id contains disallowed character';
+    }
   }
   for (const f of desc.fields) {
     if (f.required && !(cfg[f.key] ?? '').trim()) {
@@ -79,15 +136,37 @@ function validateCandidateConfig(desc: ProviderDescriptorDTO, cfg: Record<string
   return null;
 }
 
+function nextMockProviderSequenceName(kind: string): string {
+  const prefix = `${kind.toLowerCase()}-`;
+  let maxSeq = 0;
+  for (const p of mockProviders) {
+    const lower = p.name.trim().toLowerCase();
+    if (!lower.startsWith(prefix)) continue;
+    const suffix = lower.slice(prefix.length);
+    if (!/^[1-9]\d*$/.test(suffix)) continue;
+    const n = Number(suffix);
+    if (n > maxSeq) maxSeq = n;
+  }
+  return `${kind.toLowerCase()}-${maxSeq + 1}`;
+}
+
+function stringRecordsEqual(a: Record<string, string>, b: Record<string, string>): boolean {
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  for (const k of keysA) {
+    if (a[k] !== b[k]) return false;
+  }
+  return true;
+}
+
 export function createMockProvider(body: Partial<CreateProviderRequest>): StoreResult<ProviderDTO> {
   const desc = MOCK_PROVIDER_CATALOG.find((c) => c.kind === body.kind);
   if (!desc) {
     return { ok: false, status: 400, data: { code: 'bad_request', error: 'unsupported provider kind' } };
   }
-  const name = (body.name ?? '').trim();
-  if (!name) {
-    return { ok: false, status: 400, data: { code: 'bad_request', error: 'name is required' } };
-  }
+  const rawName = (body.name ?? '').trim();
+  const name = rawName || nextMockProviderSequenceName(desc.kind);
   if (mockProviders.some((p) => p.name.toLowerCase() === name.toLowerCase())) {
     return {
       ok: false,
@@ -95,21 +174,24 @@ export function createMockProvider(body: Partial<CreateProviderRequest>): StoreR
       data: { code: 'conflict', error: 'provider with this name already exists' },
     };
   }
-  const rawCfg = { ...(body.config ?? {}) };
-  const err = validateCandidateConfig(desc, rawCfg);
+  const cleanCfg = normalizeNewProviderConfig(desc, body.config ?? {});
+  const err = validateCandidateConfig(desc, cleanCfg);
   if (err) {
     return { ok: false, status: 400, data: { code: 'bad_request', error: err } };
   }
 
   const id = nextProviderId++;
-  mockProviderSecrets.set(id, rawCfg);
+  mockProviderSecrets.set(id, cleanCfg);
   const created: ProviderDTO = {
     id,
     name,
     kind: desc.kind,
     category: desc.category,
-    configured_keys: Object.keys(rawCfg).sort(),
-    public_config: extractPublicConfig(desc, rawCfg),
+    configured_keys: Object.keys(cleanCfg).sort(),
+    public_config: extractPublicConfig(desc, cleanCfg),
+    last_test_ok: null,
+    last_test_at: null,
+    last_test_detail: '',
     created_at: STORY_NOW,
     updated_at: STORY_NOW,
   };
@@ -123,20 +205,30 @@ function mergeProviderConfig(
   incoming: Record<string, string>,
 ): Record<string, string> {
   const secretKeys = getSecretKeys(desc);
+  const known = getKnownFieldKeys(desc);
   const merged: Record<string, string> = {};
-  for (const [k, v] of Object.entries(incoming)) {
-    if (secretKeys.has(k)) {
-      if (v !== '') merged[k] = v;
-      continue;
-    }
+  for (const [k, v] of Object.entries(existing)) {
     if (v.trim() !== '') {
       merged[k] = v;
     }
   }
-  for (const k of secretKeys) {
-    if (!incoming[k] && existing[k]) {
-      merged[k] = existing[k]!;
+  for (const [k, v] of Object.entries(incoming)) {
+    const trimmed = v.trim();
+    if (secretKeys.has(k)) {
+      if (trimmed !== '') {
+        merged[k] = trimmed;
+      }
+      continue;
     }
+    if (trimmed === '') {
+      if (k in existing || known.has(k)) {
+        delete merged[k];
+      } else {
+        merged[k] = '';
+      }
+      continue;
+    }
+    merged[k] = trimmed;
   }
   return merged;
 }
@@ -171,25 +263,34 @@ export function patchMockProvider(id: number, body: Partial<PatchProviderRequest
   }
 
   const desc = MOCK_PROVIDER_CATALOG.find((c) => c.kind === existing.kind);
-  if (!desc) {
-    return { ok: false, status: 400, data: { code: 'bad_request', error: 'unsupported provider kind' } };
-  }
-
   const storedCfg = mockProviderSecrets.get(id) ?? {};
-  const nextCfg = body.config ? mergeProviderConfig(desc, storedCfg, body.config) : storedCfg;
+  let nextConfiguredKeys = existing.configured_keys;
+  let nextPublicConfig = existing.public_config;
+  let configChanged = false;
+
   if (body.config) {
+    if (!desc) {
+      return { ok: false, status: 400, data: { code: 'bad_request', error: 'unsupported provider kind' } };
+    }
+    const nextCfg = mergeProviderConfig(desc, storedCfg, body.config);
     const err = validateCandidateConfig(desc, nextCfg);
     if (err) {
       return { ok: false, status: 400, data: { code: 'bad_request', error: err } };
     }
+    configChanged = !stringRecordsEqual(nextCfg, storedCfg);
     mockProviderSecrets.set(id, nextCfg);
+    nextConfiguredKeys = Object.keys(nextCfg).sort();
+    nextPublicConfig = extractPublicConfig(desc, nextCfg);
   }
 
   const updated: ProviderDTO = {
     ...existing,
     name: nextName,
-    configured_keys: Object.keys(nextCfg).sort(),
-    public_config: extractPublicConfig(desc, nextCfg),
+    configured_keys: nextConfiguredKeys,
+    public_config: nextPublicConfig,
+    last_test_ok: configChanged ? null : (existing.last_test_ok ?? null),
+    last_test_at: configChanged ? null : (existing.last_test_at ?? null),
+    last_test_detail: configChanged ? '' : (existing.last_test_detail ?? ''),
     updated_at: STORY_NOW,
   };
   mockProviders[idx] = updated;
@@ -240,7 +341,76 @@ export function testMockProviderConfig(
   if (!desc) {
     return { ok: false, status: 400, data: { code: 'bad_request', error: 'unsupported provider kind' } };
   }
-  let candidateCfg = { ...(body.config ?? {}) };
+  let candidateCfg =
+    body.provider_id === undefined
+      ? normalizeNewProviderConfig(desc, body.config ?? {})
+      : { ...(body.config ?? {}) };
+  let matchesStored = false;
+  let existingIndex = -1;
+  if (body.provider_id !== undefined) {
+    existingIndex = mockProviders.findIndex((p) => p.id === body.provider_id);
+    if (existingIndex === -1) {
+      return { ok: false, status: 404, data: { code: 'not_found', error: 'provider not found' } };
+    }
+    const existing = mockProviders[existingIndex]!;
+    if (existing.kind !== body.kind) {
+      return { ok: false, status: 400, data: { code: 'bad_request', error: 'provider_id kind mismatch' } };
+    }
+    const storedCfg = mockProviderSecrets.get(existing.id) ?? {};
+    candidateCfg = body.config ? mergeProviderConfig(desc, storedCfg, candidateCfg) : { ...storedCfg };
+    matchesStored = stringRecordsEqual(candidateCfg, storedCfg);
+  }
+
+  const err = validateCandidateConfig(desc, candidateCfg);
+  if (err) {
+    return { ok: false, status: 400, data: { code: 'bad_request', error: err } };
+  }
+
+  const token = (candidateCfg.api_token ?? '').toLowerCase();
+  const response: ProviderTestResponse =
+    token.includes('invalid') || token.includes('bad') || token.includes('fail')
+      ? { ok: false, latency_ms: 63, detail: 'Authentication failed (HTTP 401): invalid credentials' }
+      : buildTestSuccess(desc.kind, candidateCfg);
+
+  if (existingIndex !== -1 && matchesStored) {
+    const existing = mockProviders[existingIndex]!;
+    mockProviders[existingIndex] = {
+      ...existing,
+      last_test_ok: response.ok,
+      last_test_at: STORY_NOW,
+      last_test_detail: response.detail,
+    };
+  }
+  return { ok: true, status: 200, data: response };
+}
+
+export function testMockSavedProvider(id: number): StoreResult<ProviderTestResponse> {
+  const existing = mockProviders.find((p) => p.id === id);
+  if (!existing) {
+    return { ok: false, status: 404, data: { code: 'not_found', error: 'provider not found' } };
+  }
+  return testMockProviderConfig({ kind: existing.kind, provider_id: existing.id });
+}
+
+export function listMockProviderZones(
+  body: Partial<ListProviderZonesRequest>,
+): StoreResult<ProviderZonesResponse> {
+  const desc = MOCK_PROVIDER_CATALOG.find((c) => c.kind === body.kind);
+  if (!desc) {
+    return { ok: false, status: 400, data: { code: 'bad_request', error: 'unsupported provider kind' } };
+  }
+  if (desc.kind !== 'cloudflare') {
+    return {
+      ok: false,
+      status: 400,
+      data: { code: 'bad_request', error: 'provider does not support zone listing' },
+    };
+  }
+
+  let candidateCfg =
+    body.provider_id === undefined
+      ? normalizeNewProviderConfig(desc, body.config ?? {})
+      : { ...(body.config ?? {}) };
   if (body.provider_id !== undefined) {
     const existing = mockProviders.find((p) => p.id === body.provider_id);
     if (!existing) {
@@ -261,18 +431,10 @@ export function testMockProviderConfig(
   const token = (candidateCfg.api_token ?? '').toLowerCase();
   if (token.includes('invalid') || token.includes('bad') || token.includes('fail')) {
     return {
-      ok: true,
-      status: 200,
-      data: { ok: false, latency_ms: 63, detail: 'Authentication failed (HTTP 401): invalid credentials' },
+      ok: false,
+      status: 502,
+      data: { code: 'bad_gateway', error: 'cloudflare API error HTTP 401: invalid credentials' },
     };
   }
-  return { ok: true, status: 200, data: buildTestSuccess(desc.kind, candidateCfg) };
-}
-
-export function testMockSavedProvider(id: number): StoreResult<ProviderTestResponse> {
-  const existing = mockProviders.find((p) => p.id === id);
-  if (!existing) {
-    return { ok: false, status: 404, data: { code: 'not_found', error: 'provider not found' } };
-  }
-  return testMockProviderConfig({ kind: existing.kind, provider_id: existing.id });
+  return { ok: true, status: 200, data: { items: MOCK_CLOUDFLARE_ZONES.map((z) => ({ ...z })) } };
 }

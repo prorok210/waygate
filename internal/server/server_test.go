@@ -5697,3 +5697,664 @@ func testProviderTestEndpointsAndScrubbing(t *testing.T) {
 	require.Equal(t, http.StatusServiceUnavailable, env.doReq(http.MethodPost, "/api/v1/providers/"+strconv.FormatInt(savedCF.ID, 10)+"/test", nil, sess).Code)
 	env.srv.cipher = origCipher
 }
+
+type staticDescriptorCatalog struct {
+	descs map[string]ipmgmt.ProviderDescriptor
+}
+
+func (c staticDescriptorCatalog) ListDescriptors() []ipmgmt.ProviderDescriptor {
+	out := make([]ipmgmt.ProviderDescriptor, 0, len(c.descs))
+	for _, d := range c.descs {
+		out = append(out, d)
+	}
+	return out
+}
+
+func (c staticDescriptorCatalog) GetDescriptor(kind string) (ipmgmt.ProviderDescriptor, bool) {
+	d, ok := c.descs[kind]
+	return d, ok
+}
+
+func (c staticDescriptorCatalog) NewProvider(kind string, cfg map[string]string, opts ...ipmgmt.ProviderOption) (ipmgmt.Provider, error) {
+	return ipmgmt.NewProvider(kind, cfg, opts...)
+}
+
+func TestProviderPartialMergeValidationAndPublicConfig(t *testing.T) {
+	var seenAuthHeader, seenPath string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenAuthHeader = r.Header.Get("Authorization")
+		seenPath = r.URL.Path
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/zones/"):
+			zone := strings.TrimPrefix(r.URL.Path, "/zones/")
+			_, _ = io.WriteString(w, `{"success":true,"errors":[],"result":{"id":"`+zone+`","name":"edge.example.com","status":"active"}}`)
+		case r.URL.Path == "/user/tokens/verify":
+			_, _ = io.WriteString(w, `{"success":true,"errors":[],"result":{"id":"tok","status":"active"}}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer ts.Close()
+
+	reg := ipmgmt.NewRegistry()
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.ProviderCatalog = reg
+		cfg.ProviderResolver = testHTTPProviderResolver{
+			cipher:  cfg.Cipher,
+			catalog: reg,
+			baseURL: ts.URL,
+			client:  ts.Client(),
+		}
+	})
+	sess := env.fastLogin(t)
+
+	// 1. Create trims values and omits empty optional keys from configured_keys, while rejecting unknown empty keys.
+	cfToken := "cf-test-tok"
+	createRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+		"name": "cf-partial",
+		"kind": "cloudflare",
+		"config": map[string]string{
+			"api_token": "  " + cfToken + "  ",
+			"zone_id":   "   ",
+			"base_url":  "  https://cf.example.com/client/v4  ",
+		},
+	}, sess)
+	require.Equal(t, http.StatusCreated, createRec.Code, createRec.Body.String())
+	var created ProviderDTO
+	require.NoError(t, json.Unmarshal(createRec.Body.Bytes(), &created))
+	assert.Equal(t, []string{"api_token", "base_url"}, created.ConfiguredKeys)
+	assert.Equal(t, map[string]string{"base_url": "https://cf.example.com/client/v4"}, created.PublicConfig)
+	assertNoSecretLeak(t, "create trimmed provider", createRec.Body.String(), cfToken)
+
+	badUnknownEmpty := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+		"name":   "cf-bad-unknown",
+		"kind":   "cloudflare",
+		"config": map[string]string{"api_token": cfToken, "bogus_key": ""},
+	}, sess)
+	require.Equal(t, http.StatusBadRequest, badUnknownEmpty.Code)
+	assert.Contains(t, badUnknownEmpty.Body.String(), "unknown config key")
+
+	provPath := "/api/v1/providers/" + strconv.FormatInt(created.ID, 10)
+
+	// 2. Partial PATCH updating ONLY zone_id preserves both stored api_token AND omitted base_url.
+	patchZoneRec := env.doReq(http.MethodPatch, provPath, map[string]any{
+		"config": map[string]string{"zone_id": "  zone-partial-01  "},
+	}, sess)
+	require.Equal(t, http.StatusOK, patchZoneRec.Code, patchZoneRec.Body.String())
+	var patchedZone ProviderDTO
+	require.NoError(t, json.Unmarshal(patchZoneRec.Body.Bytes(), &patchedZone))
+	assert.Equal(t, []string{"api_token", "base_url", "zone_id"}, patchedZone.ConfiguredKeys)
+	assert.Equal(t, map[string]string{
+		"base_url": "https://cf.example.com/client/v4",
+		"zone_id":  "zone-partial-01",
+	}, patchedZone.PublicConfig)
+
+	// 3. Whitespace-only api_token in PATCH does NOT overwrite stored secret and succeeds.
+	whitespaceSecRec := env.doReq(http.MethodPatch, provPath, map[string]any{
+		"config": map[string]string{"api_token": "   \t  ", "zone_id": "zone-partial-02"},
+	}, sess)
+	require.Equal(t, http.StatusOK, whitespaceSecRec.Code, whitespaceSecRec.Body.String())
+	var afterWS ProviderDTO
+	require.NoError(t, json.Unmarshal(whitespaceSecRec.Body.Bytes(), &afterWS))
+	assert.Equal(t, map[string]string{
+		"base_url": "https://cf.example.com/client/v4",
+		"zone_id":  "zone-partial-02",
+	}, afterWS.PublicConfig)
+
+	// Verify stored token still works via POST /providers/test with provider_id and new zone_id (without api_token).
+	testPartialRec := env.doReq(http.MethodPost, "/api/v1/providers/test", map[string]any{
+		"kind":        "cloudflare",
+		"provider_id": created.ID,
+		"config":      map[string]string{"zone_id": "zone-test-override"},
+	}, sess)
+	require.Equal(t, http.StatusOK, testPartialRec.Code, testPartialRec.Body.String())
+	assert.Equal(t, "Bearer "+cfToken, seenAuthHeader)
+	assert.Equal(t, "/zones/zone-test-override", seenPath)
+
+	// Clearing zone_id in POST /providers/test via "" tests token verify instead of stale stored zone_id.
+	testClearZoneRec := env.doReq(http.MethodPost, "/api/v1/providers/test", map[string]any{
+		"kind":        "cloudflare",
+		"provider_id": created.ID,
+		"config":      map[string]string{"api_token": "   ", "zone_id": ""},
+	}, sess)
+	require.Equal(t, http.StatusOK, testClearZoneRec.Code, testClearZoneRec.Body.String())
+	assert.Equal(t, "Bearer "+cfToken, seenAuthHeader)
+	assert.Equal(t, "/user/tokens/verify", seenPath)
+
+	// 4. Explicit "" clears zone_id while preserving base_url and api_token.
+	clearZoneRec := env.doReq(http.MethodPatch, provPath, map[string]any{
+		"config": map[string]string{"zone_id": ""},
+	}, sess)
+	require.Equal(t, http.StatusOK, clearZoneRec.Code, clearZoneRec.Body.String())
+	var cleared ProviderDTO
+	require.NoError(t, json.Unmarshal(clearZoneRec.Body.Bytes(), &cleared))
+	assert.Equal(t, []string{"api_token", "base_url"}, cleared.ConfiguredKeys)
+	assert.Equal(t, map[string]string{"base_url": "https://cf.example.com/client/v4"}, cleared.PublicConfig)
+
+	// 5. Legacy Hetzner account keys (ip_type, server_id, datacenter, home_location) survive partial PATCH.
+	hzToken := "hz-test-tok"
+	hzCreateRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+		"name": "hz-legacy-acct",
+		"kind": "hetzner",
+		"config": map[string]string{
+			"api_token":     hzToken,
+			"ip_type":       "primary",
+			"server_id":     "123456",
+			"datacenter":    "fsn1-dc14",
+			"home_location": "fsn1",
+		},
+	}, sess)
+	require.Equal(t, http.StatusCreated, hzCreateRec.Code, hzCreateRec.Body.String())
+	var hzCreated ProviderDTO
+	require.NoError(t, json.Unmarshal(hzCreateRec.Body.Bytes(), &hzCreated))
+	hzPath := "/api/v1/providers/" + strconv.FormatInt(hzCreated.ID, 10)
+
+	hzPatchRec := env.doReq(http.MethodPatch, hzPath, map[string]any{
+		"config": map[string]string{"base_url": "https://api.hetzner.example.com/v1"},
+	}, sess)
+	require.Equal(t, http.StatusOK, hzPatchRec.Code, hzPatchRec.Body.String())
+	var hzPatched ProviderDTO
+	require.NoError(t, json.Unmarshal(hzPatchRec.Body.Bytes(), &hzPatched))
+	assert.ElementsMatch(t, []string{"api_token", "base_url", "datacenter", "home_location", "ip_type", "server_id"}, hzPatched.ConfiguredKeys)
+	assert.Equal(t, map[string]string{"base_url": "https://api.hetzner.example.com/v1"}, hzPatched.PublicConfig)
+
+	// 6. Sanitized 400 validation errors expose actionable reason without leaking secret tokens.
+	badZonePatch := env.doReq(http.MethodPatch, provPath, map[string]any{
+		"config": map[string]string{"zone_id": "example.com"},
+	}, sess)
+	require.Equal(t, http.StatusBadRequest, badZonePatch.Code)
+	assert.Contains(t, badZonePatch.Body.String(), "zone_id contains disallowed character")
+	assertNoSecretLeak(t, "400 bad zone_id patch", badZonePatch.Body.String(), cfToken)
+
+	badBaseURLTest := env.doReq(http.MethodPost, "/api/v1/providers/test", map[string]any{
+		"kind":        "cloudflare",
+		"provider_id": created.ID,
+		"config":      map[string]string{"base_url": "http://127.0.0.1:8080"},
+	}, sess)
+	require.Equal(t, http.StatusBadRequest, badBaseURLTest.Code)
+	assert.Contains(t, badBaseURLTest.Body.String(), "base_url must use https")
+	assertNoSecretLeak(t, "400 bad base_url test", badBaseURLTest.Body.String(), cfToken)
+
+	// Secret scrubbing inside formatProviderConfigError.
+	leakedErr := fmt.Errorf("%w: token %s rejected by /var/lib/waygate", ipmgmt.ErrInvalidConfig, cfToken)
+	desc, ok := reg.GetDescriptor("cloudflare")
+	require.True(t, ok)
+	assert.Equal(t, "invalid provider configuration", formatProviderConfigError(&desc, map[string]string{"api_token": cfToken}, leakedErr))
+	leakedMsgOnly := fmt.Errorf("%w: invalid api_token %s", ipmgmt.ErrInvalidConfig, cfToken)
+	sanitized := formatProviderConfigError(&desc, map[string]string{"api_token": cfToken}, leakedMsgOnly)
+	assert.Contains(t, sanitized, "[REDACTED]")
+	assert.NotContains(t, sanitized, cfToken)
+
+	// 7. extractProviderPublicConfig preserves descriptor-declared non-secret fields even if key contains a meta fragment,
+	// while still filtering credential-like values and secret fields.
+	customCatalog := staticDescriptorCatalog{
+		descs: map[string]ipmgmt.ProviderDescriptor{
+			"custom-plugin": {
+				Kind:     "custom-plugin",
+				Category: ipmgmt.CategoryVM,
+				Source:   ipmgmt.SourcePlugin,
+				Fields: []ipmgmt.FieldDescriptor{
+					{Key: "api_token", Label: "API Token", Type: ipmgmt.FieldTypePassword, Secret: true, Required: true},
+					{Key: "token_header", Label: "Token Header", Type: ipmgmt.FieldTypeText, Secret: false},
+					{Key: "endpoint", Label: "Endpoint", Type: ipmgmt.FieldTypeText, Secret: false},
+				},
+			},
+		},
+	}
+	pub := extractProviderPublicConfig(map[string]string{
+		"api_token":    "super-secret-value",
+		"token_header": "X-Custom-Auth",
+		"endpoint":     "Bearer leaked-in-public-field",
+		"legacy_extra": "hidden",
+	}, customCatalog, "custom-plugin")
+	assert.Equal(t, map[string]string{"token_header": "X-Custom-Auth"}, pub)
+
+	// 8. Combined PATCH with whitespace secret, clearing zone_id, and unknown empty key fails closed without mutating DB.
+	restoreZoneRec := env.doReq(http.MethodPatch, provPath, map[string]any{
+		"config": map[string]string{"zone_id": "zone-keep-intact"},
+	}, sess)
+	require.Equal(t, http.StatusOK, restoreZoneRec.Code, restoreZoneRec.Body.String())
+
+	combinedInvalidPatch := env.doReq(http.MethodPatch, provPath, map[string]any{
+		"config": map[string]string{
+			"api_token": "   ",
+			"zone_id":   "",
+			"unknown":   "",
+		},
+	}, sess)
+	require.Equal(t, http.StatusBadRequest, combinedInvalidPatch.Code)
+	assert.Contains(t, combinedInvalidPatch.Body.String(), "unknown config key")
+
+	afterFailedPatchList := env.doReq(http.MethodGet, "/api/v1/providers", nil, sess)
+	require.Equal(t, http.StatusOK, afterFailedPatchList.Code)
+	var listResp struct {
+		Items []ProviderDTO `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal(afterFailedPatchList.Body.Bytes(), &listResp))
+	var intactCF *ProviderDTO
+	for i := range listResp.Items {
+		if listResp.Items[i].ID == created.ID {
+			intactCF = &listResp.Items[i]
+			break
+		}
+	}
+	require.NotNil(t, intactCF)
+	assert.Equal(t, map[string]string{
+		"base_url": "https://cf.example.com/client/v4",
+		"zone_id":  "zone-keep-intact",
+	}, intactCF.PublicConfig)
+	assert.Equal(t, []string{"api_token", "base_url", "zone_id"}, intactCF.ConfiguredKeys)
+
+	// 9. Descriptor-declared non-secret fields (Sprintbox auth_scheme, plugin token_header) are NOT treated as secrets,
+	// short secrets do not mangle unrelated error words, and overlapping secrets redact longest-first deterministically.
+	sbToken := "sb-test-tok"
+	badSprintboxScheme := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+		"name": "sb-bad-scheme",
+		"kind": "sprintbox",
+		"config": map[string]string{
+			"api_token":   sbToken,
+			"auth_scheme": "e",
+		},
+	}, sess)
+	require.Equal(t, http.StatusBadRequest, badSprintboxScheme.Code)
+	assert.Contains(t, badSprintboxScheme.Body.String(), "sprintbox auth_scheme must be Bearer or Token")
+	assert.NotContains(t, badSprintboxScheme.Body.String(), "[REDACTED]")
+
+	sbDesc, ok := reg.GetDescriptor("sprintbox")
+	require.True(t, ok)
+	sbSecrets := collectProviderTestSecrets(&sbDesc, map[string]string{
+		"api_token":   sbToken,
+		"auth_scheme": "Token",
+	})
+	assert.Equal(t, []string{sbToken}, sbSecrets)
+	assert.Equal(t, "API Token expired", sanitizeProviderTestText("API Token expired", 256, sbSecrets...))
+
+	shortTokBadZone := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+		"name": "cf-short-tok",
+		"kind": "cloudflare",
+		"config": map[string]string{
+			"api_token": "a",
+			"zone_id":   "example.com",
+		},
+	}, sess)
+	require.Equal(t, http.StatusBadRequest, shortTokBadZone.Code)
+	assert.Contains(t, shortTokBadZone.Body.String(), "zone_id contains disallowed character")
+	assert.NotContains(t, shortTokBadZone.Body.String(), "[REDACTED]")
+	assert.Equal(t, "invalid api_token [REDACTED]", sanitizeProviderTestText("invalid api_token x9z", 256, "x9z"))
+
+	for range 20 {
+		out := sanitizeProviderTestText(
+			"upstream rejected tok1234-supersecret and tok1234",
+			256,
+			"tok1234",
+			"tok1234-supersecret",
+		)
+		assert.Equal(t, "upstream rejected [REDACTED] and [REDACTED]", out)
+	}
+
+	// 10. Legacy manual provider allows rename-only PATCH without config, while rejecting config updates.
+	legacyManual := &store.Provider{Name: "legacy-manual-srv", Kind: ipmgmt.ProviderKindManual, Category: string(ipmgmt.CategoryVM)}
+	require.NoError(t, env.st.CreateProvider(context.Background(), legacyManual))
+	manualPath := "/api/v1/providers/" + strconv.FormatInt(legacyManual.ID, 10)
+	renameManualRec := env.doReq(http.MethodPatch, manualPath, map[string]any{"name": "legacy-manual-renamed"}, sess)
+	require.Equal(t, http.StatusOK, renameManualRec.Code, renameManualRec.Body.String())
+	var renamedManual ProviderDTO
+	require.NoError(t, json.Unmarshal(renameManualRec.Body.Bytes(), &renamedManual))
+	assert.Equal(t, "legacy-manual-renamed", renamedManual.Name)
+
+	patchManualCfgRec := env.doReq(http.MethodPatch, manualPath, map[string]any{"config": map[string]string{}}, sess)
+	require.Equal(t, http.StatusBadRequest, patchManualCfgRec.Code)
+}
+
+type failingPathTestProvider struct {
+	detail string
+	err    error
+}
+
+func (f failingPathTestProvider) Kind() string { return "cloudflare" }
+func (f failingPathTestProvider) Capabilities() ipmgmt.Capabilities {
+	return ipmgmt.Capabilities{CanManageDNS: true}
+}
+func (f failingPathTestProvider) ValidateConfig(map[string]string) error { return nil }
+func (f failingPathTestProvider) TestConnection(context.Context) (ipmgmt.ConnectionTestResult, error) {
+	return ipmgmt.ConnectionTestResult{OK: false, Detail: f.detail}, f.err
+}
+
+type staticFailingResolver struct {
+	prov ipmgmt.Provider
+	err  error
+}
+
+func (r staticFailingResolver) ResolveProvider(context.Context, store.Provider) (ipmgmt.Provider, error) {
+	return r.prov, r.err
+}
+
+func (r staticFailingResolver) ResolveProviderConfig(context.Context, string, map[string]string) (ipmgmt.Provider, error) {
+	return r.prov, r.err
+}
+
+func TestProviderTestLegacyTrimmedSecretAndPathScrubbing(t *testing.T) {
+	reg := ipmgmt.NewRegistry()
+	trimmedTok := "cf-pad-tok"
+	paddedTok := "  " + trimmedTok + "  "
+
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.ProviderCatalog = reg
+		cfg.ProviderResolver = staticFailingResolver{
+			prov: failingPathTestProvider{
+				detail: "upstream rejected " + trimmedTok,
+			},
+		}
+	})
+	sess := env.fastLogin(t)
+
+	rawCfg, err := json.Marshal(map[string]string{
+		"api_token": paddedTok,
+		"zone_id":   "zone-legacy",
+	})
+	require.NoError(t, err)
+	encCfg, err := env.srv.cipher.EncryptString(string(rawCfg))
+	require.NoError(t, err)
+
+	legacyProv := &store.Provider{
+		Name:      "cf-legacy-padded",
+		Kind:      ipmgmt.ProviderKindCloudflare,
+		Category:  string(ipmgmt.CategoryDNS),
+		ConfigEnc: encCfg,
+	}
+	require.NoError(t, env.st.CreateProvider(context.Background(), legacyProv))
+
+	// 1. POST /api/v1/providers/{id}/test must scrub trimmed secret in HTTP body and audit log.
+	byIDRec := env.doReq(http.MethodPost, "/api/v1/providers/"+strconv.FormatInt(legacyProv.ID, 10)+"/test", nil, sess)
+	require.Equal(t, http.StatusOK, byIDRec.Code, byIDRec.Body.String())
+	var byIDResp ProviderTestResponse
+	require.NoError(t, json.Unmarshal(byIDRec.Body.Bytes(), &byIDResp))
+	assert.False(t, byIDResp.OK)
+	assert.Contains(t, byIDResp.Detail, "[REDACTED]")
+	assertNoSecretLeak(t, "POST /providers/{id}/test legacy padded", byIDRec.Body.String(), trimmedTok, paddedTok)
+
+	auditLogs, err := env.st.ListAuditLogs(context.Background(), store.AuditLogFilter{Action: "provider.test", Limit: 5})
+	require.NoError(t, err)
+	require.NotEmpty(t, auditLogs)
+	assertNoSecretLeak(t, "audit provider.test legacy padded", auditLogs[0].MetaJSON, trimmedTok, paddedTok)
+
+	// 2. POST /api/v1/providers/test with provider_id and partial config must scrub trimmed legacy secret too.
+	candRec := env.doReq(http.MethodPost, "/api/v1/providers/test", map[string]any{
+		"kind":        "cloudflare",
+		"provider_id": legacyProv.ID,
+		"config":      map[string]string{"zone_id": "zone-override"},
+	}, sess)
+	require.Equal(t, http.StatusOK, candRec.Code, candRec.Body.String())
+	var candResp ProviderTestResponse
+	require.NoError(t, json.Unmarshal(candRec.Body.Bytes(), &candResp))
+	assert.False(t, candResp.OK)
+	assert.Contains(t, candResp.Detail, "[REDACTED]")
+	assertNoSecretLeak(t, "POST /providers/test legacy padded", candRec.Body.String(), trimmedTok, paddedTok)
+
+	// 3. executeProviderConnectionTest must scrub internal host filesystem paths on failure.
+	pathResp, supported := executeProviderConnectionTest(
+		context.Background(),
+		failingPathTestProvider{
+			err: errors.New("fork/exec /var/lib/waygate/plugins/example-vm: permission denied"),
+		},
+		nil,
+	)
+	require.True(t, supported)
+	assert.False(t, pathResp.OK)
+	assert.Equal(t, "connection test failed", pathResp.Detail)
+
+	// 4. Whitespace-only secret values must not become redaction patterns.
+	cfDesc, ok := reg.GetDescriptor(ipmgmt.ProviderKindCloudflare)
+	require.True(t, ok)
+	assert.Empty(t, collectProviderTestSecrets(&cfDesc, map[string]string{"api_token": "    "}))
+}
+
+type fakeZonesResolver struct {
+	zoneMap map[string][]ipmgmt.DNSZone
+	errMap  map[string]error
+}
+
+type fakeZoneListerProvider struct {
+	kind  string
+	zones []ipmgmt.DNSZone
+	err   error
+}
+
+func (f fakeZoneListerProvider) Kind() string                           { return f.kind }
+func (f fakeZoneListerProvider) ValidateConfig(map[string]string) error { return nil }
+func (f fakeZoneListerProvider) Capabilities() ipmgmt.Capabilities {
+	return ipmgmt.Capabilities{CanManageDNS: true}
+}
+func (f fakeZoneListerProvider) ListZones(context.Context) ([]ipmgmt.DNSZone, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.zones, nil
+}
+
+func (r fakeZonesResolver) ResolveProvider(_ context.Context, p store.Provider) (ipmgmt.Provider, error) {
+	return ipmgmt.DefaultCatalog().NewProvider(p.Kind, nil)
+}
+
+func (r fakeZonesResolver) ResolveProviderConfig(_ context.Context, kind string, cfg map[string]string) (ipmgmt.Provider, error) {
+	if kind != ipmgmt.ProviderKindCloudflare {
+		return ipmgmt.DefaultCatalog().NewProvider(kind, cfg)
+	}
+	if _, err := ipmgmt.DefaultCatalog().NewProvider(kind, cfg); err != nil {
+		return nil, err
+	}
+	tok := strings.TrimSpace(cfg["api_token"])
+	if err, exists := r.errMap[tok]; exists {
+		return fakeZoneListerProvider{kind: kind, err: err}, nil
+	}
+	return fakeZoneListerProvider{kind: kind, zones: r.zoneMap[tok]}, nil
+}
+
+func TestProviderAutoNameSequence(t *testing.T) {
+	t.Parallel()
+
+	const cfTok = "cf-zones-tok"
+	env := newTestEnv(t)
+	sess := env.fastLogin(t)
+
+	firstRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+		"kind":   "cloudflare",
+		"config": map[string]string{"api_token": cfTok},
+	}, sess)
+	require.Equal(t, http.StatusCreated, firstRec.Code, firstRec.Body.String())
+	var firstProv ProviderDTO
+	require.NoError(t, json.Unmarshal(firstRec.Body.Bytes(), &firstProv))
+	assert.Equal(t, "cloudflare-1", firstProv.Name)
+
+	secondRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+		"name":   "   ",
+		"kind":   "cloudflare",
+		"config": map[string]string{"api_token": cfTok},
+	}, sess)
+	require.Equal(t, http.StatusCreated, secondRec.Code, secondRec.Body.String())
+	var secondProv ProviderDTO
+	require.NoError(t, json.Unmarshal(secondRec.Body.Bytes(), &secondProv))
+	assert.Equal(t, "cloudflare-2", secondProv.Name)
+
+	fifthRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+		"name":   "cloudflare-5",
+		"kind":   "cloudflare",
+		"config": map[string]string{"api_token": cfTok},
+	}, sess)
+	require.Equal(t, http.StatusCreated, fifthRec.Code)
+
+	sixthRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+		"kind":   "cloudflare",
+		"config": map[string]string{"api_token": cfTok},
+	}, sess)
+	require.Equal(t, http.StatusCreated, sixthRec.Code)
+	var sixthProv ProviderDTO
+	require.NoError(t, json.Unmarshal(sixthRec.Body.Bytes(), &sixthProv))
+	assert.Equal(t, "cloudflare-6", sixthProv.Name)
+}
+
+func TestProviderListZones(t *testing.T) {
+	t.Parallel()
+
+	const cfTok = "cf-zones-tok"
+	const badTok = "cf-bad-tok"
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.ProviderResolver = fakeZonesResolver{
+			zoneMap: map[string][]ipmgmt.DNSZone{
+				cfTok: {
+					{ID: "zone-example-001", Name: "example.com", Status: "active"},
+					{ID: "zone-example-002", Name: "edge.example.com", Status: "active"},
+				},
+			},
+			errMap: map[string]error{
+				badTok: errors.New("cloudflare rejected token " + badTok),
+			},
+		}
+	})
+	sess := env.fastLogin(t)
+
+	savedRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+		"kind":   "cloudflare",
+		"config": map[string]string{"api_token": cfTok},
+	}, sess)
+	require.Equal(t, http.StatusCreated, savedRec.Code)
+	var savedProv ProviderDTO
+	require.NoError(t, json.Unmarshal(savedRec.Body.Bytes(), &savedProv))
+
+	require.Equal(t, http.StatusUnauthorized, env.doReq(http.MethodPost, "/api/v1/providers/zones", map[string]any{"kind": "cloudflare"}, nil).Code)
+
+	createZonesRec := env.doReq(http.MethodPost, "/api/v1/providers/zones", map[string]any{
+		"kind":   "cloudflare",
+		"config": map[string]string{"api_token": cfTok},
+	}, sess)
+	require.Equal(t, http.StatusOK, createZonesRec.Code, createZonesRec.Body.String())
+	var createZones ProviderZonesResponse
+	require.NoError(t, json.Unmarshal(createZonesRec.Body.Bytes(), &createZones))
+	require.Len(t, createZones.Items, 2)
+	assert.Equal(t, "example.com", createZones.Items[0].Name)
+
+	editZonesRec := env.doReq(http.MethodPost, "/api/v1/providers/zones", map[string]any{
+		"kind":        "cloudflare",
+		"provider_id": savedProv.ID,
+	}, sess)
+	require.Equal(t, http.StatusOK, editZonesRec.Code, editZonesRec.Body.String())
+	var editZones ProviderZonesResponse
+	require.NoError(t, json.Unmarshal(editZonesRec.Body.Bytes(), &editZones))
+	require.Len(t, editZones.Items, 2)
+	assertNoSecretLeak(t, "POST /providers/zones edit", editZonesRec.Body.String(), cfTok)
+
+	hzZonesRec := env.doReq(http.MethodPost, "/api/v1/providers/zones", map[string]any{
+		"kind":   "hetzner",
+		"config": map[string]string{"api_token": "hz-test-tok"},
+	}, sess)
+	require.Equal(t, http.StatusBadRequest, hzZonesRec.Code)
+
+	failZonesRec := env.doReq(http.MethodPost, "/api/v1/providers/zones", map[string]any{
+		"kind":   "cloudflare",
+		"config": map[string]string{"api_token": badTok},
+	}, sess)
+	require.Equal(t, http.StatusBadGateway, failZonesRec.Code, failZonesRec.Body.String())
+	assert.Contains(t, failZonesRec.Body.String(), "[REDACTED]")
+	assertNoSecretLeak(t, "POST /providers/zones error", failZonesRec.Body.String(), badTok)
+}
+
+func TestProviderConnectionStatusPersistenceAndReset(t *testing.T) {
+	t.Parallel()
+
+	ts, _ := newAllProvidersMockServer(t)
+	reg := ipmgmt.NewRegistry()
+	const okTok = "cf-persist-ok-tok"
+	const badTok = "cf-inactive-tok"
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.ProviderCatalog = reg
+		cfg.ProviderResolver = testHTTPProviderResolver{
+			cipher:  cfg.Cipher,
+			catalog: reg,
+			baseURL: ts.URL,
+			client:  ts.Client(),
+		}
+	})
+	sess := env.fastLogin(t)
+
+	createRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+		"name":   "cf-persist",
+		"kind":   "cloudflare",
+		"config": map[string]string{"api_token": okTok},
+	}, sess)
+	require.Equal(t, http.StatusCreated, createRec.Code)
+	var created ProviderDTO
+	require.NoError(t, json.Unmarshal(createRec.Body.Bytes(), &created))
+	assert.Nil(t, created.LastTestOK)
+	assert.Nil(t, created.LastTestAt)
+
+	listByID := func(id int64) ProviderDTO {
+		t.Helper()
+		rec := env.doReq(http.MethodGet, "/api/v1/providers", nil, sess)
+		require.Equal(t, http.StatusOK, rec.Code)
+		var out struct {
+			Items []ProviderDTO `json:"items"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+		for _, item := range out.Items {
+			if item.ID == id {
+				return item
+			}
+		}
+		t.Fatalf("provider %d not found in list", id)
+		return ProviderDTO{}
+	}
+
+	// 1. POST /providers/{id}/test persists connected status across GET /providers.
+	testRec := env.doReq(http.MethodPost, fmt.Sprintf("/api/v1/providers/%d/test", created.ID), nil, sess)
+	require.Equal(t, http.StatusOK, testRec.Code)
+	persisted := listByID(created.ID)
+	require.NotNil(t, persisted.LastTestOK)
+	assert.True(t, *persisted.LastTestOK)
+	assert.NotNil(t, persisted.LastTestAt)
+	assert.NotEmpty(t, persisted.LastTestDetail)
+
+	// 2. Unsaved draft config tested via POST /providers/test does NOT overwrite persisted status.
+	draftRec := env.doReq(http.MethodPost, "/api/v1/providers/test", map[string]any{
+		"kind":        "cloudflare",
+		"provider_id": created.ID,
+		"config":      map[string]string{"api_token": badTok},
+	}, sess)
+	require.Equal(t, http.StatusOK, draftRec.Code)
+	stillConnected := listByID(created.ID)
+	require.NotNil(t, stillConnected.LastTestOK)
+	assert.True(t, *stillConnected.LastTestOK)
+
+	// 3. Rename-only PATCH preserves persisted connection status.
+	renameRec := env.doReq(http.MethodPatch, fmt.Sprintf("/api/v1/providers/%d", created.ID), map[string]any{
+		"name": "cf-persist-renamed",
+	}, sess)
+	require.Equal(t, http.StatusOK, renameRec.Code)
+	var renamed ProviderDTO
+	require.NoError(t, json.Unmarshal(renameRec.Body.Bytes(), &renamed))
+	require.NotNil(t, renamed.LastTestOK)
+	assert.True(t, *renamed.LastTestOK)
+
+	// 4. Config change via PATCH resets persisted connection status.
+	patchCfgRec := env.doReq(http.MethodPatch, fmt.Sprintf("/api/v1/providers/%d", created.ID), map[string]any{
+		"config": map[string]string{"api_token": badTok},
+	}, sess)
+	require.Equal(t, http.StatusOK, patchCfgRec.Code)
+	var patched ProviderDTO
+	require.NoError(t, json.Unmarshal(patchCfgRec.Body.Bytes(), &patched))
+	assert.Nil(t, patched.LastTestOK)
+	assert.Nil(t, patched.LastTestAt)
+	assert.Empty(t, patched.LastTestDetail)
+
+	// 5. Testing unchanged saved config via POST /providers/test persists failed status.
+	unchangedTestRec := env.doReq(http.MethodPost, "/api/v1/providers/test", map[string]any{
+		"kind":        "cloudflare",
+		"provider_id": created.ID,
+		"config":      map[string]string{},
+	}, sess)
+	require.Equal(t, http.StatusOK, unchangedTestRec.Code)
+	persistedFail := listByID(created.ID)
+	require.NotNil(t, persistedFail.LastTestOK)
+	assert.False(t, *persistedFail.LastTestOK)
+	assert.NotEmpty(t, persistedFail.LastTestDetail)
+}

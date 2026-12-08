@@ -1365,7 +1365,7 @@ export type paths = {
         head?: never;
         /**
          * Update a cloud/DNS provider
-         * @description Updates provider `name` and/or `config` (`kind` and `category` remain immutable). When `config` is provided, empty or omitted secret fields preserve existing stored secrets while non-secret fields update to match the submitted map.
+         * @description Updates provider `name` and/or `config` (`kind` and `category` remain immutable). When `config` is provided, partial-merge semantics apply — omitted keys preserve existing stored values (including secrets, non-secret fields, and legacy keys), empty or whitespace-only non-secret strings explicitly clear those keys, omitted or whitespace-only secret fields preserve existing stored secrets, and non-empty secrets replace them.
          */
         patch: operations["updateProvider"];
         trace?: never;
@@ -1438,9 +1438,29 @@ export type paths = {
         put?: never;
         /**
          * Test provider API connectivity without saving
-         * @description Validates candidate provider configuration (optionally merging stored secrets from `provider_id`) and executes a live `TestConnection` check with a bounded timeout without persisting changes or leaking secrets.
+         * @description Validates candidate provider configuration (optionally partial-merging stored credentials and omitted keys from `provider_id`; empty non-secret values clear those keys for the test while omitted/whitespace-only secret fields keep stored secrets) and executes a live `TestConnection` check with a bounded timeout without persisting changes or leaking secrets.
          */
         post: operations["testProviderConfig"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/providers/zones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * List DNS zones accessible to a DNS provider
+         * @description Validates candidate DNS provider configuration (optionally partial-merging stored credentials from `provider_id`) and returns DNS zones managed by the account (e.g., Cloudflare zones) without persisting changes or leaking secrets.
+         */
+        post: operations["listProviderZones"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2465,8 +2485,11 @@ export type components = {
                 [key: string]: string;
             };
             kind: components["schemas"]["ProviderKind"];
-            /** @example hetzner-main */
-            name: string;
+            /**
+             * @description Optional provider instance name. When omitted or blank, the server generates the next sequential name for the kind (e.g. cloudflare-1, cloudflare-2).
+             * @example hetzner-1
+             */
+            name?: string;
         };
         CreateSubscriptionRequest: {
             /** @description Optional explicit routing chain IDs. */
@@ -2856,6 +2879,24 @@ export type components = {
             server_url: string;
             total: number;
             tunnel_enabled: boolean;
+        };
+        ListProviderZonesRequest: {
+            /**
+             * @description Candidate DNS provider configuration (e.g., api_token and optional base_url).
+             * @example {
+             *       "api_token": "example-provider-token"
+             *     }
+             */
+            config?: {
+                [key: string]: string;
+            };
+            kind: components["schemas"]["ProviderKind"];
+            /**
+             * Format: int64
+             * @description Optional existing provider ID; verifies matching kind and partial-merges stored credentials so zones can be listed without re-entering secrets.
+             * @example 2
+             */
+            provider_id?: number;
         };
         LoginRequest: {
             /**
@@ -3741,7 +3782,7 @@ export type components = {
         };
         PatchProviderRequest: {
             /**
-             * @description Updated provider configuration key/value pairs. Empty or omitted secret fields preserve existing stored secrets; non-secret fields reflect the submitted map.
+             * @description Partial provider configuration key/value updates. Omitted keys preserve existing stored values (including secrets, non-secret fields, and legacy keys); empty or whitespace-only non-secret strings clear the field; omitted or whitespace-only secret fields preserve stored secrets; non-empty secrets replace them.
              * @example {
              *       "zone_id": "zone-example-002"
              *     }
@@ -3934,6 +3975,22 @@ export type components = {
              */
             id: number;
             kind: components["schemas"]["ProviderKind"];
+            /**
+             * Format: date-time
+             * @description UTC timestamp of the last persisted connectivity test.
+             * @example 2026-01-01T00:05:00Z
+             */
+            last_test_at?: string | null;
+            /**
+             * @description Sanitized, secret-scrubbed detail message from the last connectivity test.
+             * @example Hetzner Cloud API reachable
+             */
+            last_test_detail?: string;
+            /**
+             * @description Persisted outcome of the last connectivity test against saved credentials (`null` when untested or after config changes).
+             * @example true
+             */
+            last_test_ok?: boolean | null;
             /** @example hetzner-main */
             name: string;
             /**
@@ -4000,6 +4057,17 @@ export type components = {
             latency_ms: number;
             /** @example true */
             ok: boolean;
+        };
+        ProviderZoneDTO: {
+            /** @example zone-example-001 */
+            id: string;
+            /** @example example.com */
+            name: string;
+            /** @example active */
+            status?: string;
+        };
+        ProviderZonesResponse: {
+            items: components["schemas"]["ProviderZoneDTO"][];
         };
         RealityKeypairDTO: {
             /**
@@ -4359,7 +4427,7 @@ export type components = {
             kind: components["schemas"]["ProviderKind"];
             /**
              * Format: int64
-             * @description Optional existing provider ID; verifies matching kind and fills empty or omitted secret fields from stored credentials.
+             * @description Optional existing provider ID; verifies matching kind and partial-merges stored configuration (preserving omitted keys and stored secrets when omitted or whitespace-only, while clearing non-secret keys explicitly set to empty string).
              * @example 1
              */
             provider_id?: number;
@@ -7631,6 +7699,38 @@ export interface operations {
             404: components["responses"]["NotFound"];
             413: components["responses"]["PayloadTooLarge"];
             500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listProviderZones: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListProviderZonesRequest"];
+            };
+        };
+        responses: {
+            /** @description DNS zones accessible to the configured provider credentials. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderZonesResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["BadGateway"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };

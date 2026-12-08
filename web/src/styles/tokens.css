@@ -74,6 +74,11 @@
   --color-syntax-number: #fcd34d;
   --color-syntax-punct: #94a3b8;
 
+  /* Provider Brand Tokens */
+  --color-provider-hetzner: #d50c2d;
+  --color-provider-cloudflare: #f38020;
+  --color-provider-sprintbox: #00c5aa;
+
   /* Typography */
   --font-display: 'Space Grotesk', 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -140,6 +145,9 @@
   --brand-facet-3-end: #3730a3;
   --brand-facet-4-start: #38bdf8;
   --brand-facet-4-end: #5e6ad2;
+  --brand-provider-hetzner: #d50c2d;
+  --brand-provider-cloudflare: #f38020;
+  --brand-provider-sprintbox: #00c5aa;
 
   /* Telemetry Accents & Focus */
   --accent-primary: #5e6ad2;

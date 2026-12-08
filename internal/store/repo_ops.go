@@ -997,16 +997,28 @@ func (s *Store) CreateProvider(ctx context.Context, p *Provider) error {
 	return nil
 }
 
+const providerSelectColumns = `
+	id, name, kind, category, config_enc, last_test_ok, last_test_at, last_test_detail, created_at, updated_at`
+
 func scanProvider(scanner interface{ Scan(...any) error }) (*Provider, error) {
 	var (
 		p          Provider
+		testOK     sql.NullInt64
+		testAtNS   sql.NullString
 		createdRaw string
 		updatedRaw string
 	)
-	if err := scanner.Scan(&p.ID, &p.Name, &p.Kind, &p.Category, &p.ConfigEnc, &createdRaw, &updatedRaw); err != nil {
+	if err := scanner.Scan(
+		&p.ID, &p.Name, &p.Kind, &p.Category, &p.ConfigEnc,
+		&testOK, &testAtNS, &p.LastTestDetail, &createdRaw, &updatedRaw,
+	); err != nil {
 		return nil, err
 	}
 	var err error
+	p.LastTestOK = ptrBoolFromNullInt(testOK)
+	if p.LastTestAt, err = parseNullTime(testAtNS); err != nil {
+		return nil, err
+	}
 	if p.CreatedAt, err = parseTime(createdRaw); err != nil {
 		return nil, err
 	}
@@ -1018,9 +1030,8 @@ func scanProvider(scanner interface{ Scan(...any) error }) (*Provider, error) {
 
 // GetProviderByID fetches a provider by ID.
 func (s *Store) GetProviderByID(ctx context.Context, id int64) (*Provider, error) {
-	row := s.db.QueryRowContext(ctx, `
-		SELECT id, name, kind, category, config_enc, created_at, updated_at
-		FROM providers WHERE id = ?`, id)
+	row := s.db.QueryRowContext(ctx,
+		`SELECT `+providerSelectColumns+` FROM providers WHERE id = ?`, id)
 	p, err := scanProvider(row)
 	if err != nil {
 		return nil, mapDBError("store: get provider by id", err)
@@ -1030,9 +1041,8 @@ func (s *Store) GetProviderByID(ctx context.Context, id int64) (*Provider, error
 
 // GetProviderByName fetches a provider by unique name.
 func (s *Store) GetProviderByName(ctx context.Context, name string) (*Provider, error) {
-	row := s.db.QueryRowContext(ctx, `
-		SELECT id, name, kind, category, config_enc, created_at, updated_at
-		FROM providers WHERE name = ?`, name)
+	row := s.db.QueryRowContext(ctx,
+		`SELECT `+providerSelectColumns+` FROM providers WHERE name = ?`, name)
 	p, err := scanProvider(row)
 	if err != nil {
 		return nil, mapDBError("store: get provider by name", err)
@@ -1042,9 +1052,8 @@ func (s *Store) GetProviderByName(ctx context.Context, name string) (*Provider, 
 
 // ListProviders returns all providers ordered by name ASC.
 func (s *Store) ListProviders(ctx context.Context) ([]Provider, error) {
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, name, kind, category, config_enc, created_at, updated_at
-		FROM providers ORDER BY name ASC, id ASC`)
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT `+providerSelectColumns+` FROM providers ORDER BY name ASC, id ASC`)
 	if err != nil {
 		return nil, mapDBError("store: list providers", err)
 	}
@@ -1064,7 +1073,8 @@ func (s *Store) ListProviders(ctx context.Context) ([]Provider, error) {
 	return out, nil
 }
 
-// UpdateProvider updates an existing provider's name, kind, category, and encrypted config.
+// UpdateProvider updates an existing provider's name, kind, category, encrypted config,
+// and persisted connection test fields.
 func (s *Store) UpdateProvider(ctx context.Context, p *Provider) error {
 	if p == nil || p.ID <= 0 || p.Name == "" || p.Kind == "" {
 		return fmt.Errorf("%w: provider id, name, and kind are required", ErrInvalidInput)
@@ -1115,8 +1125,13 @@ func (s *Store) UpdateProvider(ctx context.Context, p *Provider) error {
 	}
 
 	res, err := tx.ExecContext(ctx, `
-		UPDATE providers SET name = ?, kind = ?, category = ?, config_enc = ?, updated_at = ? WHERE id = ?`,
-		p.Name, p.Kind, p.Category, p.ConfigEnc, formatTime(p.UpdatedAt), p.ID)
+		UPDATE providers
+		SET name = ?, kind = ?, category = ?, config_enc = ?,
+		    last_test_ok = ?, last_test_at = ?, last_test_detail = ?, updated_at = ?
+		WHERE id = ?`,
+		p.Name, p.Kind, p.Category, p.ConfigEnc,
+		nullBoolToInt(p.LastTestOK), formatNullTime(p.LastTestAt), p.LastTestDetail,
+		formatTime(p.UpdatedAt), p.ID)
 	if err != nil {
 		return mapDBError("store: update provider", err)
 	}
@@ -1128,6 +1143,33 @@ func (s *Store) UpdateProvider(ctx context.Context, p *Provider) error {
 	}
 	committed = true
 	return nil
+}
+
+// UpdateProviderConnectionStatus records the latest connection test result for a provider
+// without altering its configuration updated_at timestamp.
+func (s *Store) UpdateProviderConnectionStatus(
+	ctx context.Context,
+	id int64,
+	ok bool,
+	testedAt time.Time,
+	detail string,
+) error {
+	if id <= 0 {
+		return fmt.Errorf("%w: provider id is required", ErrInvalidInput)
+	}
+	if testedAt.IsZero() {
+		testedAt = nowUTC()
+	}
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE providers
+		SET last_test_ok = ?, last_test_at = ?, last_test_detail = ?
+		WHERE id = ?`,
+		boolToInt(ok), formatTime(testedAt), detail, id,
+	)
+	if err != nil {
+		return mapDBError("store: update provider connection status", err)
+	}
+	return requireAffected(res)
 }
 
 // DeleteProvider deletes a provider by ID.
