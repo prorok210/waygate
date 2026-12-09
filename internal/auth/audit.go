@@ -242,10 +242,62 @@ func sanitizeAuditString(raw string) string {
 		}
 	}
 	// Redact URLs with embedded credentials (e.g. http://user:pass@host).
-	if strings.Contains(lower, "://") && strings.Contains(lower, "@") {
+	if containsURLUserinfo(lower) {
 		return redactedPlaceholder
 	}
 	return sanitizeAuditScalar(trimmed)
+}
+
+func containsURLUserinfo(s string) bool {
+	rest := s
+	for {
+		idx := strings.Index(rest, "://")
+		if idx < 0 {
+			return false
+		}
+		after := rest[idx+3:]
+		if authorityHasUserinfo(after) {
+			return true
+		}
+		rest = after
+	}
+}
+
+func authorityHasUserinfo(afterScheme string) bool {
+	end := len(afterScheme)
+	inBrackets := false
+	for i := 0; i < len(afterScheme); i++ {
+		c := afterScheme[i]
+		if c == '[' {
+			inBrackets = true
+			continue
+		}
+		if c == ']' {
+			if inBrackets {
+				inBrackets = false
+				continue
+			}
+			end = i
+			break
+		}
+		if isURLAuthorityTerminator(c) {
+			end = i
+			break
+		}
+	}
+	return strings.LastIndexByte(afterScheme[:end], '@') > 0
+}
+
+func isURLAuthorityTerminator(c byte) bool {
+	if c <= 0x20 || c == 0x7f {
+		return true
+	}
+	switch c {
+	case '/', '?', '#', '"', '\'', '<', '>', '(', ')', '{', '}', ',', ';', '\\':
+		return true
+	default:
+		return false
+	}
 }
 
 func sanitizeAuditScalar(raw string) string {
