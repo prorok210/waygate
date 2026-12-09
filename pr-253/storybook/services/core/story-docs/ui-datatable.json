@@ -1,0 +1,36 @@
+{
+  "components": {
+    "ui-datatable": {
+      "id": "ui-datatable",
+      "name": "DataTable",
+      "path": "./src/common/ui/DataTable.stories.tsx",
+      "import": "import { DataTable, StatusBadge } from './index';\nimport { fn } from 'storybook/test';",
+      "stories": {
+        "ui-datatable--dense": {
+          "id": "ui-datatable--dense",
+          "name": "Dense",
+          "snippet": "const Dense = () => <DataTable\n  title=\"Cluster Nodes\"\n  columns={COLUMNS}\n  rows={ROWS}\n  getRowKey={(row) => row.id}\n  onRowClick={fn()}\n  sort={{ key: 'name', direction: 'asc' }}\n  onSort={fn()}\n/>;",
+          "template": [
+            "const Dense = () => <DataTable\n  title=\"Cluster Nodes\"\n  columns={COLUMNS}\n  rows={ROWS}\n  getRowKey={(row) => row.id}",
+            {
+              "kind": "attr",
+              "arg": "onRowClick",
+              "text": "\n  onRowClick={fn()}",
+              "space": "\n  "
+            },
+            "\n  sort={{ key: 'name', direction: 'asc' }}\n  onSort={fn()}\n/>;"
+          ]
+        },
+        "ui-datatable--expandable": {
+          "id": "ui-datatable--expandable",
+          "name": "Expandable",
+          "snippet": "const Expandable = () => <ExpandableDataTableStory />;",
+          "template": [
+            "const Expandable = () => <ExpandableDataTableStory />;"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
