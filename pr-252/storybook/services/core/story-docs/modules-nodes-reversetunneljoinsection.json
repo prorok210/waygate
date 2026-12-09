@@ -1,0 +1,665 @@
+{
+  "components": {
+    "modules-nodes-reversetunneljoinsection": {
+      "id": "modules-nodes-reversetunneljoinsection",
+      "name": "ReverseTunnelJoinSection",
+      "path": "./src/modules/nodes/ui/ReverseTunnelJoinSection.stories.tsx",
+      "import": "import { ReverseTunnelJoinSection } from './ReverseTunnelJoinSection';",
+      "stories": {
+        "modules-nodes-reversetunneljoinsection--ready-to-generate": {
+          "id": "modules-nodes-reversetunneljoinsection--ready-to-generate",
+          "name": "Ready To Generate",
+          "snippet": "const ReadyToGenerate = () => (\n  <ReverseTunnelJoinSection\n    tunnelEnabled\n    loadingStatus={false}\n    nodeName=\"edge-eu-01\"\n    onNodeNameChange={() => {}}\n    ttlMinutes=\"15\"\n    onTtlMinutesChange={() => {}}\n    generated={null}\n    remainingSec={0}\n    isExpired={false}\n    copied={false}\n    error={null}\n    isGenerating={false}\n    isRevoking={false}\n    onGenerate={() => {}}\n    onRevoke={() => {}}\n    onCopy={() => {}}\n  />\n);",
+          "template": [
+            "const ReadyToGenerate = () => (\n  <ReverseTunnelJoinSection",
+            {
+              "kind": "attr",
+              "arg": "tunnelEnabled",
+              "text": "\n    tunnelEnabled",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loadingStatus",
+              "text": "\n    loadingStatus={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodeName",
+              "text": "\n    nodeName=\"edge-eu-01\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onNodeNameChange",
+              "text": "\n    onNodeNameChange={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "ttlMinutes",
+              "text": "\n    ttlMinutes=\"15\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onTtlMinutesChange",
+              "text": "\n    onTtlMinutesChange={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "generated",
+              "text": "\n    generated={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "remainingSec",
+              "text": "\n    remainingSec={0}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isExpired",
+              "text": "\n    isExpired={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "copied",
+              "text": "\n    copied={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isGenerating",
+              "text": "\n    isGenerating={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isRevoking",
+              "text": "\n    isRevoking={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onGenerate",
+              "text": "\n    onGenerate={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRevoke",
+              "text": "\n    onRevoke={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCopy",
+              "text": "\n    onCopy={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "tunnelEnabled",
+                "loadingStatus",
+                "nodeName",
+                "onNodeNameChange",
+                "ttlMinutes",
+                "onTtlMinutesChange",
+                "generated",
+                "remainingSec",
+                "isExpired",
+                "copied",
+                "error",
+                "isGenerating",
+                "isRevoking",
+                "onGenerate",
+                "onRevoke",
+                "onCopy"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "modules-nodes-reversetunneljoinsection--generated-command-active": {
+          "id": "modules-nodes-reversetunneljoinsection--generated-command-active",
+          "name": "Generated Command Active",
+          "snippet": "const GeneratedCommandActive = () => (\n  <ReverseTunnelJoinSection\n    tunnelEnabled\n    loadingStatus={false}\n    nodeName=\"edge-eu-01\"\n    onNodeNameChange={() => {}}\n    ttlMinutes=\"15\"\n    onTtlMinutesChange={() => {}}\n    generated={{\n      id: 1,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}\n    remainingSec={874}\n    isExpired={false}\n    copied={false}\n    error={null}\n    isGenerating={false}\n    isRevoking={false}\n    onGenerate={() => {}}\n    onRevoke={() => {}}\n    onCopy={() => {}}\n  />\n);",
+          "template": [
+            "const GeneratedCommandActive = () => (\n  <ReverseTunnelJoinSection",
+            {
+              "kind": "attr",
+              "arg": "tunnelEnabled",
+              "text": "\n    tunnelEnabled",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loadingStatus",
+              "text": "\n    loadingStatus={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodeName",
+              "text": "\n    nodeName=\"edge-eu-01\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onNodeNameChange",
+              "text": "\n    onNodeNameChange={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "ttlMinutes",
+              "text": "\n    ttlMinutes=\"15\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onTtlMinutesChange",
+              "text": "\n    onTtlMinutesChange={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "generated",
+              "text": "\n    generated={{\n      id: 1,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "remainingSec",
+              "text": "\n    remainingSec={874}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isExpired",
+              "text": "\n    isExpired={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "copied",
+              "text": "\n    copied={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isGenerating",
+              "text": "\n    isGenerating={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isRevoking",
+              "text": "\n    isRevoking={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onGenerate",
+              "text": "\n    onGenerate={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRevoke",
+              "text": "\n    onRevoke={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCopy",
+              "text": "\n    onCopy={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "tunnelEnabled",
+                "loadingStatus",
+                "nodeName",
+                "onNodeNameChange",
+                "ttlMinutes",
+                "onTtlMinutesChange",
+                "generated",
+                "remainingSec",
+                "isExpired",
+                "copied",
+                "error",
+                "isGenerating",
+                "isRevoking",
+                "onGenerate",
+                "onRevoke",
+                "onCopy"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD` could not be resolved statically."
+        },
+        "modules-nodes-reversetunneljoinsection--generated-command-copied": {
+          "id": "modules-nodes-reversetunneljoinsection--generated-command-copied",
+          "name": "Generated Command Copied",
+          "snippet": "const GeneratedCommandCopied = () => (\n  <ReverseTunnelJoinSection\n    tunnelEnabled\n    loadingStatus={false}\n    nodeName=\"edge-eu-01\"\n    onNodeNameChange={() => {}}\n    ttlMinutes=\"15\"\n    onTtlMinutesChange={() => {}}\n    generated={{\n      id: 1,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}\n    remainingSec={874}\n    isExpired={false}\n    copied\n    error={null}\n    isGenerating={false}\n    isRevoking={false}\n    onGenerate={() => {}}\n    onRevoke={() => {}}\n    onCopy={() => {}}\n  />\n);",
+          "template": [
+            "const GeneratedCommandCopied = () => (\n  <ReverseTunnelJoinSection",
+            {
+              "kind": "attr",
+              "arg": "tunnelEnabled",
+              "text": "\n    tunnelEnabled",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loadingStatus",
+              "text": "\n    loadingStatus={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodeName",
+              "text": "\n    nodeName=\"edge-eu-01\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onNodeNameChange",
+              "text": "\n    onNodeNameChange={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "ttlMinutes",
+              "text": "\n    ttlMinutes=\"15\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onTtlMinutesChange",
+              "text": "\n    onTtlMinutesChange={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "generated",
+              "text": "\n    generated={{\n      id: 1,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "remainingSec",
+              "text": "\n    remainingSec={874}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isExpired",
+              "text": "\n    isExpired={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "copied",
+              "text": "\n    copied",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isGenerating",
+              "text": "\n    isGenerating={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isRevoking",
+              "text": "\n    isRevoking={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onGenerate",
+              "text": "\n    onGenerate={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRevoke",
+              "text": "\n    onRevoke={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCopy",
+              "text": "\n    onCopy={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "tunnelEnabled",
+                "loadingStatus",
+                "nodeName",
+                "onNodeNameChange",
+                "ttlMinutes",
+                "onTtlMinutesChange",
+                "generated",
+                "remainingSec",
+                "isExpired",
+                "copied",
+                "error",
+                "isGenerating",
+                "isRevoking",
+                "onGenerate",
+                "onRevoke",
+                "onCopy"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD` could not be resolved statically."
+        },
+        "modules-nodes-reversetunneljoinsection--tunnel-listener-disabled": {
+          "id": "modules-nodes-reversetunneljoinsection--tunnel-listener-disabled",
+          "name": "Tunnel Listener Disabled",
+          "snippet": "const TunnelListenerDisabled = () => (\n  <ReverseTunnelJoinSection\n    tunnelEnabled={false}\n    loadingStatus={false}\n    nodeName=\"edge-eu-01\"\n    onNodeNameChange={() => {}}\n    ttlMinutes=\"15\"\n    onTtlMinutesChange={() => {}}\n    generated={null}\n    remainingSec={0}\n    isExpired={false}\n    copied={false}\n    error={null}\n    isGenerating={false}\n    isRevoking={false}\n    onGenerate={() => {}}\n    onRevoke={() => {}}\n    onCopy={() => {}}\n  />\n);",
+          "template": [
+            "const TunnelListenerDisabled = () => (\n  <ReverseTunnelJoinSection",
+            {
+              "kind": "attr",
+              "arg": "tunnelEnabled",
+              "text": "\n    tunnelEnabled={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loadingStatus",
+              "text": "\n    loadingStatus={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodeName",
+              "text": "\n    nodeName=\"edge-eu-01\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onNodeNameChange",
+              "text": "\n    onNodeNameChange={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "ttlMinutes",
+              "text": "\n    ttlMinutes=\"15\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onTtlMinutesChange",
+              "text": "\n    onTtlMinutesChange={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "generated",
+              "text": "\n    generated={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "remainingSec",
+              "text": "\n    remainingSec={0}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isExpired",
+              "text": "\n    isExpired={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "copied",
+              "text": "\n    copied={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isGenerating",
+              "text": "\n    isGenerating={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isRevoking",
+              "text": "\n    isRevoking={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onGenerate",
+              "text": "\n    onGenerate={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRevoke",
+              "text": "\n    onRevoke={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCopy",
+              "text": "\n    onCopy={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "tunnelEnabled",
+                "loadingStatus",
+                "nodeName",
+                "onNodeNameChange",
+                "ttlMinutes",
+                "onTtlMinutesChange",
+                "generated",
+                "remainingSec",
+                "isExpired",
+                "copied",
+                "error",
+                "isGenerating",
+                "isRevoking",
+                "onGenerate",
+                "onRevoke",
+                "onCopy"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "modules-nodes-reversetunneljoinsection--generation-error": {
+          "id": "modules-nodes-reversetunneljoinsection--generation-error",
+          "name": "Generation Error",
+          "snippet": "const GenerationError = () => (\n  <ReverseTunnelJoinSection\n    tunnelEnabled\n    loadingStatus={false}\n    nodeName=\"edge-eu-01\"\n    onNodeNameChange={() => {}}\n    ttlMinutes=\"15\"\n    onTtlMinutesChange={() => {}}\n    generated={null}\n    remainingSec={0}\n    isExpired={false}\n    copied={false}\n    error=\"internal mTLS CA is not initialized\"\n    isGenerating={false}\n    isRevoking={false}\n    onGenerate={() => {}}\n    onRevoke={() => {}}\n    onCopy={() => {}}\n  />\n);",
+          "template": [
+            "const GenerationError = () => (\n  <ReverseTunnelJoinSection",
+            {
+              "kind": "attr",
+              "arg": "tunnelEnabled",
+              "text": "\n    tunnelEnabled",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loadingStatus",
+              "text": "\n    loadingStatus={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodeName",
+              "text": "\n    nodeName=\"edge-eu-01\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onNodeNameChange",
+              "text": "\n    onNodeNameChange={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "ttlMinutes",
+              "text": "\n    ttlMinutes=\"15\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onTtlMinutesChange",
+              "text": "\n    onTtlMinutesChange={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "generated",
+              "text": "\n    generated={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "remainingSec",
+              "text": "\n    remainingSec={0}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isExpired",
+              "text": "\n    isExpired={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "copied",
+              "text": "\n    copied={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error=\"internal mTLS CA is not initialized\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isGenerating",
+              "text": "\n    isGenerating={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isRevoking",
+              "text": "\n    isRevoking={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onGenerate",
+              "text": "\n    onGenerate={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRevoke",
+              "text": "\n    onRevoke={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCopy",
+              "text": "\n    onCopy={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "tunnelEnabled",
+                "loadingStatus",
+                "nodeName",
+                "onNodeNameChange",
+                "ttlMinutes",
+                "onTtlMinutesChange",
+                "generated",
+                "remainingSec",
+                "isExpired",
+                "copied",
+                "error",
+                "isGenerating",
+                "isRevoking",
+                "onGenerate",
+                "onRevoke",
+                "onCopy"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
