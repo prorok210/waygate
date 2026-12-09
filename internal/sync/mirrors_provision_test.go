@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"crypto/x509"
+	"errors"
 	"net"
 	"net/http"
 	"sync"
@@ -535,4 +536,67 @@ func TestMirrorManager_CloseCancelsInFlightProvisioningCleanly(t *testing.T) {
 
 	// Background hooks after Close must be safe no-ops.
 	fix.mgr.OnNodeTunnelChange(fix.revNode.ID, false)
+}
+
+func TestMirrorManager_AutoDNSFailureWithValidCertTransitionsToErrorAndNotifies(t *testing.T) {
+	ctx := context.Background()
+	fix := newAsyncMirrorTestFixture(t, []string{"autodns-err.example.com", "autodns-dis.example.com"}, nil)
+	fix.cfDNS.mu.Lock()
+	fix.cfDNS.updateErr = errors.New("cloudflare API 500: zone update failed")
+	fix.cfDNS.mu.Unlock()
+
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	certPEM, keyPEM, _, _ := generateSyncTestCertPEM(t, "autodns-err.example.com", now.Add(-time.Hour), now.Add(90*24*time.Hour))
+
+	beforeUpdates := fix.updatedCnt.Load()
+	created, err := fix.mgr.CreateMirror(ctx, CreateMirrorInput{
+		NodeID:        fix.revNode.ID,
+		Domain:        "autodns-err.example.com",
+		ListenPort:    2096,
+		TLSMode:       store.MirrorTLSModeCustomPEM,
+		CertPEM:       certPEM,
+		KeyPEM:        keyPEM,
+		DNSProviderID: &fix.cfProv.ID,
+		AutoDNS:       true,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, store.MirrorStatusProvisioning, created.Status)
+
+	require.Eventually(t, func() bool {
+		cur, gerr := fix.mgr.GetMirror(ctx, created.ID)
+		return gerr == nil && cur.Status == store.MirrorStatusError && !fix.mgr.isProvisioningInFlight(created.ID)
+	}, 3*time.Second, 15*time.Millisecond)
+
+	failed, err := fix.mgr.GetMirror(ctx, created.ID)
+	require.NoError(t, err)
+	assert.Equal(t, store.MirrorStatusError, failed.Status)
+	assert.Contains(t, failed.LastError, "zone update failed")
+	assert.Contains(t, failed.ACMELastError, "zone update failed")
+	assert.GreaterOrEqual(t, fix.updatedCnt.Load(), beforeUpdates+2, "must emit notifications on create and provisioning->error transition")
+
+	// Disabled mirror with valid cert failing Auto-DNS must stay disabled (never flipped to error).
+	disCertPEM, disKeyPEM, _, _ := generateSyncTestCertPEM(t, "autodns-dis.example.com", now.Add(-time.Hour), now.Add(90*24*time.Hour))
+	disabled := false
+	createdDis, err := fix.mgr.CreateMirror(ctx, CreateMirrorInput{
+		NodeID:        fix.revNode.ID,
+		Domain:        "autodns-dis.example.com",
+		ListenPort:    2097,
+		TLSMode:       store.MirrorTLSModeCustomPEM,
+		CertPEM:       disCertPEM,
+		KeyPEM:        disKeyPEM,
+		DNSProviderID: &fix.cfProv.ID,
+		AutoDNS:       true,
+		Enabled:       &disabled,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, store.MirrorStatusDisabled, createdDis.Status)
+
+	require.Eventually(t, func() bool {
+		cur, gerr := fix.mgr.GetMirror(ctx, createdDis.ID)
+		return gerr == nil && cur.ACMELastError != "" && !fix.mgr.isProvisioningInFlight(createdDis.ID)
+	}, 3*time.Second, 15*time.Millisecond)
+
+	persistedDis, err := fix.mgr.GetMirror(ctx, createdDis.ID)
+	require.NoError(t, err)
+	assert.Equal(t, store.MirrorStatusDisabled, persistedDis.Status)
 }

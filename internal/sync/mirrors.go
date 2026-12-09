@@ -498,10 +498,15 @@ func (m *MirrorManager) CreateMirror(ctx context.Context, in CreateMirrorInput) 
 		return nil, err
 	}
 
-	m.notifyAll(ctx)
 	if spec, ok := m.planMirrorCreateProvision(*created); ok {
-		m.scheduleMirrorProvision(created.ID, spec)
+		slot := m.mirrorSlot(created.ID)
+		slot.writeMu.Lock()
+		if m.currentGeneration(created.ID) == 0 {
+			m.scheduleMirrorProvision(created.ID, spec)
+		}
+		slot.writeMu.Unlock()
 	}
+	m.notifyAll(ctx)
 	return created, nil
 }
 
@@ -1086,13 +1091,21 @@ func (m *MirrorManager) markNodeMirrorsError(ctx context.Context, mirrors []stor
 		if !mir.Enabled {
 			continue
 		}
+		slot := m.mirrorSlot(mir.ID)
+		slot.writeMu.Lock()
+		fresh, err := m.store.GetMirror(ctx, mir.ID)
+		if err != nil || !fresh.Enabled {
+			slot.writeMu.Unlock()
+			continue
+		}
 		_ = m.store.UpdateMirrorRuntime(ctx, mir.ID, store.MirrorRuntimeUpdate{
 			Status:              store.MirrorStatusError,
 			LastCheckAt:         &now,
-			LastLatencyMs:       mir.LastLatencyMs,
-			ConsecutiveFailures: max(mir.ConsecutiveFailures, mirrorFailureHysteresis),
+			LastLatencyMs:       fresh.LastLatencyMs,
+			ConsecutiveFailures: max(fresh.ConsecutiveFailures, mirrorFailureHysteresis),
 			LastError:           reason,
 		})
+		slot.writeMu.Unlock()
 	}
 }
 

@@ -26,6 +26,7 @@ type fakeMirrorDNSProvider struct {
 	mu          sync.Mutex
 	kind        string
 	canTXT      bool
+	updateErr   error
 	records     map[string]ipmgmt.DNSRecord
 	txtRecords  map[string]string
 	updateCalls []ipmgmt.DNSUpdateRequest
@@ -47,6 +48,9 @@ func (f *fakeMirrorDNSProvider) UpdateRecords(_ context.Context, req ipmgmt.DNSU
 		f.records = make(map[string]ipmgmt.DNSRecord)
 	}
 	f.updateCalls = append(f.updateCalls, req)
+	if f.updateErr != nil {
+		return nil, f.updateErr
+	}
 	changes := make([]ipmgmt.DNSRecordChange, 0, len(req.Records))
 	for _, r := range req.Records {
 		key := r.Type + "|" + r.Name

@@ -423,6 +423,7 @@ func (m *MirrorManager) runProvisionAutoDNSStep(
 		}
 		errText := SanitizeReconcileText(dnsErr.Error())
 		m.recordACMEFailureForGen(ctx, spec.mirrorID, spec.gen, errText)
+		m.markMirrorErrorForGen(ctx, spec.mirrorID, spec.gen, errText)
 		m.logger.Warn("mirror auto_dns provisioning failed", "mirror_id", mir.ID, "err", errText)
 		m.notifyIfCurrent(spec.mirrorID, spec.gen)
 		return false
