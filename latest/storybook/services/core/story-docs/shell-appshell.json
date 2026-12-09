@@ -9,7 +9,7 @@
         "shell-appshell--desktop-live": {
           "id": "shell-appshell--desktop-live",
           "name": "Desktop Live",
-          "snippet": "const DesktopLive = () => (\n  <AppShell\n    admin={MOCK_ME.admin}\n    sseState=\"live\"\n    ssePaused={false}\n    onTogglePauseSSE={fn()}\n    onReconnectSSE={fn()}\n    firingAlerts={MOCK_ALERT_EVENTS.filter((e) => e.state === 'firing')}\n    activeMutes={MOCK_ALERT_MUTES}\n    rotations={MOCK_IP_ROTATIONS}\n    activeRotation={MOCK_IP_ROTATIONS[0] ?? null}\n    onSignOut={fn()}\n    liveSync={false}\n  >\n    <div className=\"flex flex-col gap-3 py-4\">\n      <h1 className=\"type-display text-fg\">Overview</h1>\n      <p className=\"type-body text-fg-secondary\">\n        Shell chrome verified independently with deterministic alert and rotation badges.\n      </p>\n    </div>\n  </AppShell>\n);",
+          "snippet": "const DesktopLive = () => (\n  <AppShell\n    admin={MOCK_ME.admin}\n    sseState=\"live\"\n    ssePaused={false}\n    onTogglePauseSSE={fn()}\n    onReconnectSSE={fn()}\n    firingAlerts={MOCK_ALERT_EVENTS.filter((e) => e.state === 'firing')}\n    activeMutes={MOCK_ALERT_MUTES}\n    rotations={MOCK_IP_ROTATIONS}\n    activeRotation={MOCK_IP_ROTATIONS[0] ?? null}\n    onSignOut={fn()}\n    liveSync={false}\n  >\n    <div className=\"flex flex-col gap-3\">\n      <h1 className=\"type-display text-fg\">Overview</h1>\n      <p className=\"type-body text-fg-secondary\">\n        Shell chrome verified independently with docked sidebar, integrated top bar, and deterministic alert\n        and rotation indicators.\n      </p>\n    </div>\n  </AppShell>\n);",
           "template": [
             "const DesktopLive = () => (\n  <AppShell",
             {
@@ -103,7 +103,433 @@
             {
               "kind": "text",
               "arg": "children",
-              "text": "\n    <div className=\"flex flex-col gap-3 py-4\">\n      <h1 className=\"type-display text-fg\">Overview</h1>\n      <p className=\"type-body text-fg-secondary\">\n        Shell chrome verified independently with deterministic alert and rotation badges.\n      </p>\n    </div>",
+              "text": "\n    <div className=\"flex flex-col gap-3\">\n      <h1 className=\"type-display text-fg\">Overview</h1>\n      <p className=\"type-body text-fg-secondary\">\n        Shell chrome verified independently with docked sidebar, integrated top bar, and deterministic alert\n        and rotation indicators.\n      </p>\n    </div>",
+              "space": "\n    "
+            },
+            "\n  </AppShell>\n);"
+          ]
+        },
+        "shell-appshell--desktop-collapsed": {
+          "id": "shell-appshell--desktop-collapsed",
+          "name": "Desktop Collapsed",
+          "snippet": "const DesktopCollapsed = () => (\n  <AppShell\n    admin={MOCK_ME.admin}\n    sseState=\"live\"\n    ssePaused={false}\n    onTogglePauseSSE={fn()}\n    onReconnectSSE={fn()}\n    firingAlerts={MOCK_ALERT_EVENTS.filter((e) => e.state === 'firing')}\n    activeMutes={MOCK_ALERT_MUTES}\n    rotations={MOCK_IP_ROTATIONS}\n    activeRotation={MOCK_IP_ROTATIONS[0] ?? null}\n    onSignOut={fn()}\n    liveSync={false}\n    defaultSidebarExpanded={false}\n  >\n    <div className=\"flex flex-col gap-3\">\n      <h1 className=\"type-display text-fg\">Overview</h1>\n      <p className=\"type-body text-fg-secondary\">\n        Shell chrome verified independently with docked sidebar, integrated top bar, and deterministic alert\n        and rotation indicators.\n      </p>\n    </div>\n  </AppShell>\n);",
+          "template": [
+            "const DesktopCollapsed = () => (\n  <AppShell",
+            {
+              "kind": "attr",
+              "arg": "admin",
+              "text": "\n    admin={MOCK_ME.admin}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "sseState",
+              "text": "\n    sseState=\"live\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "ssePaused",
+              "text": "\n    ssePaused={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onTogglePauseSSE",
+              "text": "\n    onTogglePauseSSE={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onReconnectSSE",
+              "text": "\n    onReconnectSSE={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "firingAlerts",
+              "text": "\n    firingAlerts={MOCK_ALERT_EVENTS.filter((e) => e.state === 'firing')}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "activeMutes",
+              "text": "\n    activeMutes={MOCK_ALERT_MUTES}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "rotations",
+              "text": "\n    rotations={MOCK_IP_ROTATIONS}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "activeRotation",
+              "text": "\n    activeRotation={MOCK_IP_ROTATIONS[0] ?? null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSignOut",
+              "text": "\n    onSignOut={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "liveSync",
+              "text": "\n    liveSync={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "defaultSidebarExpanded",
+              "text": "\n    defaultSidebarExpanded={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "admin",
+                "sseState",
+                "ssePaused",
+                "onTogglePauseSSE",
+                "onReconnectSSE",
+                "firingAlerts",
+                "activeMutes",
+                "rotations",
+                "activeRotation",
+                "onSignOut",
+                "liveSync",
+                "defaultSidebarExpanded",
+                "children"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  >",
+            {
+              "kind": "text",
+              "arg": "children",
+              "text": "\n    <div className=\"flex flex-col gap-3\">\n      <h1 className=\"type-display text-fg\">Overview</h1>\n      <p className=\"type-body text-fg-secondary\">\n        Shell chrome verified independently with docked sidebar, integrated top bar, and deterministic alert\n        and rotation indicators.\n      </p>\n    </div>",
+              "space": "\n    "
+            },
+            "\n  </AppShell>\n);"
+          ]
+        },
+        "shell-appshell--desktop-collapsed-hover": {
+          "id": "shell-appshell--desktop-collapsed-hover",
+          "name": "Desktop Collapsed Hover",
+          "snippet": "const DesktopCollapsedHover = () => (\n  <AppShell\n    admin={MOCK_ME.admin}\n    sseState=\"live\"\n    ssePaused={false}\n    onTogglePauseSSE={fn()}\n    onReconnectSSE={fn()}\n    firingAlerts={MOCK_ALERT_EVENTS.filter((e) => e.state === 'firing')}\n    activeMutes={MOCK_ALERT_MUTES}\n    rotations={MOCK_IP_ROTATIONS}\n    activeRotation={MOCK_IP_ROTATIONS[0] ?? null}\n    onSignOut={fn()}\n    liveSync={false}\n    defaultSidebarExpanded={false}\n  >\n    <div className=\"flex flex-col gap-3\">\n      <h1 className=\"type-display text-fg\">Overview</h1>\n      <p className=\"type-body text-fg-secondary\">\n        Shell chrome verified independently with docked sidebar, integrated top bar, and deterministic alert\n        and rotation indicators.\n      </p>\n    </div>\n  </AppShell>\n);",
+          "template": [
+            "const DesktopCollapsedHover = () => (\n  <AppShell",
+            {
+              "kind": "attr",
+              "arg": "admin",
+              "text": "\n    admin={MOCK_ME.admin}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "sseState",
+              "text": "\n    sseState=\"live\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "ssePaused",
+              "text": "\n    ssePaused={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onTogglePauseSSE",
+              "text": "\n    onTogglePauseSSE={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onReconnectSSE",
+              "text": "\n    onReconnectSSE={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "firingAlerts",
+              "text": "\n    firingAlerts={MOCK_ALERT_EVENTS.filter((e) => e.state === 'firing')}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "activeMutes",
+              "text": "\n    activeMutes={MOCK_ALERT_MUTES}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "rotations",
+              "text": "\n    rotations={MOCK_IP_ROTATIONS}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "activeRotation",
+              "text": "\n    activeRotation={MOCK_IP_ROTATIONS[0] ?? null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSignOut",
+              "text": "\n    onSignOut={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "liveSync",
+              "text": "\n    liveSync={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "defaultSidebarExpanded",
+              "text": "\n    defaultSidebarExpanded={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "admin",
+                "sseState",
+                "ssePaused",
+                "onTogglePauseSSE",
+                "onReconnectSSE",
+                "firingAlerts",
+                "activeMutes",
+                "rotations",
+                "activeRotation",
+                "onSignOut",
+                "liveSync",
+                "defaultSidebarExpanded",
+                "children"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  >",
+            {
+              "kind": "text",
+              "arg": "children",
+              "text": "\n    <div className=\"flex flex-col gap-3\">\n      <h1 className=\"type-display text-fg\">Overview</h1>\n      <p className=\"type-body text-fg-secondary\">\n        Shell chrome verified independently with docked sidebar, integrated top bar, and deterministic alert\n        and rotation indicators.\n      </p>\n    </div>",
+              "space": "\n    "
+            },
+            "\n  </AppShell>\n);"
+          ]
+        },
+        "shell-appshell--clear-state": {
+          "id": "shell-appshell--clear-state",
+          "name": "Clear State",
+          "snippet": "const ClearState = () => (\n  <AppShell\n    admin={MOCK_ME.admin}\n    sseState=\"live\"\n    ssePaused={false}\n    onTogglePauseSSE={fn()}\n    onReconnectSSE={fn()}\n    firingAlerts={[]}\n    activeMutes={[]}\n    rotations={[]}\n    activeRotation={null}\n    onSignOut={fn()}\n    liveSync={false}\n  >\n    <div className=\"flex flex-col gap-3\">\n      <h1 className=\"type-display text-fg\">Overview</h1>\n      <p className=\"type-body text-fg-secondary\">\n        Shell chrome verified independently with docked sidebar, integrated top bar, and deterministic alert\n        and rotation indicators.\n      </p>\n    </div>\n  </AppShell>\n);",
+          "template": [
+            "const ClearState = () => (\n  <AppShell",
+            {
+              "kind": "attr",
+              "arg": "admin",
+              "text": "\n    admin={MOCK_ME.admin}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "sseState",
+              "text": "\n    sseState=\"live\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "ssePaused",
+              "text": "\n    ssePaused={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onTogglePauseSSE",
+              "text": "\n    onTogglePauseSSE={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onReconnectSSE",
+              "text": "\n    onReconnectSSE={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "firingAlerts",
+              "text": "\n    firingAlerts={[]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "activeMutes",
+              "text": "\n    activeMutes={[]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "rotations",
+              "text": "\n    rotations={[]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "activeRotation",
+              "text": "\n    activeRotation={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSignOut",
+              "text": "\n    onSignOut={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "liveSync",
+              "text": "\n    liveSync={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "admin",
+                "sseState",
+                "ssePaused",
+                "onTogglePauseSSE",
+                "onReconnectSSE",
+                "firingAlerts",
+                "activeMutes",
+                "rotations",
+                "activeRotation",
+                "onSignOut",
+                "liveSync",
+                "children"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  >",
+            {
+              "kind": "text",
+              "arg": "children",
+              "text": "\n    <div className=\"flex flex-col gap-3\">\n      <h1 className=\"type-display text-fg\">Overview</h1>\n      <p className=\"type-body text-fg-secondary\">\n        Shell chrome verified independently with docked sidebar, integrated top bar, and deterministic alert\n        and rotation indicators.\n      </p>\n    </div>",
+              "space": "\n    "
+            },
+            "\n  </AppShell>\n);"
+          ]
+        },
+        "shell-appshell--russian-locale": {
+          "id": "shell-appshell--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <AppShell\n    admin={MOCK_ME.admin}\n    sseState=\"live\"\n    ssePaused={false}\n    onTogglePauseSSE={fn()}\n    onReconnectSSE={fn()}\n    firingAlerts={MOCK_ALERT_EVENTS.filter((e) => e.state === 'firing')}\n    activeMutes={MOCK_ALERT_MUTES}\n    rotations={MOCK_IP_ROTATIONS}\n    activeRotation={MOCK_IP_ROTATIONS[0] ?? null}\n    onSignOut={fn()}\n    liveSync={false}\n  >\n    <div className=\"flex flex-col gap-3\">\n      <h1 className=\"type-display text-fg\">Overview</h1>\n      <p className=\"type-body text-fg-secondary\">\n        Shell chrome verified independently with docked sidebar, integrated top bar, and deterministic alert\n        and rotation indicators.\n      </p>\n    </div>\n  </AppShell>\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <AppShell",
+            {
+              "kind": "attr",
+              "arg": "admin",
+              "text": "\n    admin={MOCK_ME.admin}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "sseState",
+              "text": "\n    sseState=\"live\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "ssePaused",
+              "text": "\n    ssePaused={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onTogglePauseSSE",
+              "text": "\n    onTogglePauseSSE={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onReconnectSSE",
+              "text": "\n    onReconnectSSE={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "firingAlerts",
+              "text": "\n    firingAlerts={MOCK_ALERT_EVENTS.filter((e) => e.state === 'firing')}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "activeMutes",
+              "text": "\n    activeMutes={MOCK_ALERT_MUTES}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "rotations",
+              "text": "\n    rotations={MOCK_IP_ROTATIONS}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "activeRotation",
+              "text": "\n    activeRotation={MOCK_IP_ROTATIONS[0] ?? null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSignOut",
+              "text": "\n    onSignOut={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "liveSync",
+              "text": "\n    liveSync={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "admin",
+                "sseState",
+                "ssePaused",
+                "onTogglePauseSSE",
+                "onReconnectSSE",
+                "firingAlerts",
+                "activeMutes",
+                "rotations",
+                "activeRotation",
+                "onSignOut",
+                "liveSync",
+                "children"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  >",
+            {
+              "kind": "text",
+              "arg": "children",
+              "text": "\n    <div className=\"flex flex-col gap-3\">\n      <h1 className=\"type-display text-fg\">Overview</h1>\n      <p className=\"type-body text-fg-secondary\">\n        Shell chrome verified independently with docked sidebar, integrated top bar, and deterministic alert\n        and rotation indicators.\n      </p>\n    </div>",
               "space": "\n    "
             },
             "\n  </AppShell>\n);"

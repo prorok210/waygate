@@ -15,7 +15,7 @@
             "required": false,
             "type": {
               "name": "enum",
-              "raw": "\"primary\" | \"secondary\" | \"ghost\" | \"danger\" | \"danger-outline\" | \"icon-only\"",
+              "raw": "\"primary\" | \"secondary\" | \"ghost\" | \"danger\" | \"danger-outline\" | \"danger-ghost\" | \"icon-only\"",
               "value": [
                 {
                   "value": "\"primary\""
@@ -31,6 +31,9 @@
                 },
                 {
                   "value": "\"danger-outline\""
+                },
+                {
+                  "value": "\"danger-ghost\""
                 },
                 {
                   "value": "\"icon-only\""
@@ -149,7 +152,7 @@
           "description": "",
           "type": {
             "required": false,
-            "raw": "\"primary\" | \"secondary\" | \"ghost\" | \"danger\" | \"danger-outline\" | \"icon-only\"",
+            "raw": "\"primary\" | \"secondary\" | \"ghost\" | \"danger\" | \"danger-outline\" | \"danger-ghost\" | \"icon-only\"",
             "name": "enum",
             "value": [
               "primary",
@@ -157,12 +160,13 @@
               "ghost",
               "danger",
               "danger-outline",
+              "danger-ghost",
               "icon-only"
             ]
           },
           "table": {
             "type": {
-              "summary": "\"primary\" | \"secondary\" | \"ghost\" | \"danger\" | \"danger-outline\" | \"icon-only\""
+              "summary": "\"primary\" | \"secondary\" | \"ghost\" | \"danger\" | \"danger-outline\" | \"danger-ghost\" | \"icon-only\""
             },
             "defaultValue": {
               "summary": "'secondary'"

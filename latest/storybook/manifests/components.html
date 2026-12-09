@@ -620,7 +620,7 @@
 <header>
   <div class="wrap">
     <h1>Manifest Debugger</h1>
-    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/66 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">64/66 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">1/66 without API description</a><span class="filter-pill ok" aria-disabled="true">329 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">123/329 incomplete snippets</a></div>
+    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/66 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">64/66 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">1/66 without API description</a><span class="filter-pill ok" aria-disabled="true">336 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">123/336 incomplete snippets</a></div>
   </div>
 </header>
 <main>
@@ -646,9 +646,9 @@
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> AppShell</h2>
       <div class="badges">
-        <label for="c-0-shell-appshell-props" class="badge ok as-toggle">17 prop types</label>
+        <label for="c-0-shell-appshell-props" class="badge ok as-toggle">18 prop types</label>
         <label for="c-0-shell-appshell-info" class="badge info as-toggle">1 info</label>
-        <label for="c-0-shell-appshell-stories" class="badge ok as-toggle">1 story</label>
+        <label for="c-0-shell-appshell-stories" class="badge ok as-toggle">5 stories</label>
         
         
       </div>
@@ -682,7 +682,7 @@
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">17 prop types</span>
+              <span class="badge ok">18 prop types</span>
             </div>
             <pre><code>Component: src/modules/shell/ui/AppShell.tsx::AppShell</code></pre>
             <pre><code>Props:</code></pre>
@@ -697,6 +697,8 @@ children: ReactNode
 commandActions?: CommandPaletteAction[]
 
 commandEntities?: CommandPaletteEntity[]
+
+defaultSidebarExpanded?: boolean
 
 firingAlerts?: { fired_at: string; id: number; message: string; meta: { [key: string]: string; }; node_id: number | null; node_name: string; resolved_at: string | null; rule_id: number | null; rule_name: string; severity: &quot;info&quot; | ... 1 more ... | &quot;critical&quot;; source: &quot;rule&quot; | &quot;webhook&quot;; state: &quot;resolved&quot; | &quot;firing&quot;; value: number;...
 
@@ -758,10 +760,141 @@ import { MOCK_ALERT_EVENTS, MOCK_ALERT_MUTES, MOCK_IP_ROTATIONS } from '@/app/mo
     onSignOut={fn()}
     liveSync={false}
   &gt;
-    &lt;div className=&quot;flex flex-col gap-3 py-4&quot;&gt;
+    &lt;div className=&quot;flex flex-col gap-3&quot;&gt;
       &lt;h1 className=&quot;type-display text-fg&quot;&gt;Overview&lt;/h1&gt;
       &lt;p className=&quot;type-body text-fg-secondary&quot;&gt;
-        Shell chrome verified independently with deterministic alert and rotation badges.
+        Shell chrome verified independently with docked sidebar, integrated top bar, and deterministic alert
+        and rotation indicators.
+      &lt;/p&gt;
+    &lt;/div&gt;
+  &lt;/AppShell&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Desktop Collapsed</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const DesktopCollapsed = () =&gt; (
+  &lt;AppShell
+    admin={MOCK_ME.admin}
+    sseState=&quot;live&quot;
+    ssePaused={false}
+    onTogglePauseSSE={fn()}
+    onReconnectSSE={fn()}
+    firingAlerts={MOCK_ALERT_EVENTS.filter((e) =&gt; e.state === &#39;firing&#39;)}
+    activeMutes={MOCK_ALERT_MUTES}
+    rotations={MOCK_IP_ROTATIONS}
+    activeRotation={MOCK_IP_ROTATIONS[0] ?? null}
+    onSignOut={fn()}
+    liveSync={false}
+    defaultSidebarExpanded={false}
+  &gt;
+    &lt;div className=&quot;flex flex-col gap-3&quot;&gt;
+      &lt;h1 className=&quot;type-display text-fg&quot;&gt;Overview&lt;/h1&gt;
+      &lt;p className=&quot;type-body text-fg-secondary&quot;&gt;
+        Shell chrome verified independently with docked sidebar, integrated top bar, and deterministic alert
+        and rotation indicators.
+      &lt;/p&gt;
+    &lt;/div&gt;
+  &lt;/AppShell&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Desktop Collapsed Hover</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const DesktopCollapsedHover = () =&gt; (
+  &lt;AppShell
+    admin={MOCK_ME.admin}
+    sseState=&quot;live&quot;
+    ssePaused={false}
+    onTogglePauseSSE={fn()}
+    onReconnectSSE={fn()}
+    firingAlerts={MOCK_ALERT_EVENTS.filter((e) =&gt; e.state === &#39;firing&#39;)}
+    activeMutes={MOCK_ALERT_MUTES}
+    rotations={MOCK_IP_ROTATIONS}
+    activeRotation={MOCK_IP_ROTATIONS[0] ?? null}
+    onSignOut={fn()}
+    liveSync={false}
+    defaultSidebarExpanded={false}
+  &gt;
+    &lt;div className=&quot;flex flex-col gap-3&quot;&gt;
+      &lt;h1 className=&quot;type-display text-fg&quot;&gt;Overview&lt;/h1&gt;
+      &lt;p className=&quot;type-body text-fg-secondary&quot;&gt;
+        Shell chrome verified independently with docked sidebar, integrated top bar, and deterministic alert
+        and rotation indicators.
+      &lt;/p&gt;
+    &lt;/div&gt;
+  &lt;/AppShell&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Clear State</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const ClearState = () =&gt; (
+  &lt;AppShell
+    admin={MOCK_ME.admin}
+    sseState=&quot;live&quot;
+    ssePaused={false}
+    onTogglePauseSSE={fn()}
+    onReconnectSSE={fn()}
+    firingAlerts={[]}
+    activeMutes={[]}
+    rotations={[]}
+    activeRotation={null}
+    onSignOut={fn()}
+    liveSync={false}
+  &gt;
+    &lt;div className=&quot;flex flex-col gap-3&quot;&gt;
+      &lt;h1 className=&quot;type-display text-fg&quot;&gt;Overview&lt;/h1&gt;
+      &lt;p className=&quot;type-body text-fg-secondary&quot;&gt;
+        Shell chrome verified independently with docked sidebar, integrated top bar, and deterministic alert
+        and rotation indicators.
+      &lt;/p&gt;
+    &lt;/div&gt;
+  &lt;/AppShell&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Russian Locale</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const RussianLocale = () =&gt; (
+  &lt;AppShell
+    admin={MOCK_ME.admin}
+    sseState=&quot;live&quot;
+    ssePaused={false}
+    onTogglePauseSSE={fn()}
+    onReconnectSSE={fn()}
+    firingAlerts={MOCK_ALERT_EVENTS.filter((e) =&gt; e.state === &#39;firing&#39;)}
+    activeMutes={MOCK_ALERT_MUTES}
+    rotations={MOCK_IP_ROTATIONS}
+    activeRotation={MOCK_IP_ROTATIONS[0] ?? null}
+    onSignOut={fn()}
+    liveSync={false}
+  &gt;
+    &lt;div className=&quot;flex flex-col gap-3&quot;&gt;
+      &lt;h1 className=&quot;type-display text-fg&quot;&gt;Overview&lt;/h1&gt;
+      &lt;p className=&quot;type-body text-fg-secondary&quot;&gt;
+        Shell chrome verified independently with docked sidebar, integrated top bar, and deterministic alert
+        and rotation indicators.
       &lt;/p&gt;
     &lt;/div&gt;
   &lt;/AppShell&gt;
@@ -790,7 +923,7 @@ import { MOCK_ALERT_EVENTS, MOCK_ALERT_MUTES, MOCK_IP_ROTATIONS } from '@/app/mo
       <div class="badges">
         <label for="c-1-ui-button-props" class="badge ok as-toggle">5 prop types</label>
         <label for="c-1-ui-button-info" class="badge info as-toggle">1 info</label>
-        <label for="c-1-ui-button-stories" class="badge ok as-toggle">7 stories</label>
+        <label for="c-1-ui-button-stories" class="badge ok as-toggle">8 stories</label>
         
         
       </div>
@@ -836,7 +969,7 @@ rightIcon?: ReactNode
 
 size?: &quot;sm&quot; | &quot;md&quot; = &#39;md&#39;
 
-variant?: &quot;primary&quot; | &quot;secondary&quot; | &quot;ghost&quot; | &quot;danger&quot; | &quot;danger-outline&quot; | &quot;icon-only&quot; = &#39;secondary&#39;</code></pre>
+variant?: &quot;primary&quot; | &quot;secondary&quot; | &quot;ghost&quot; | &quot;danger&quot; | &quot;danger-outline&quot; | &quot;danger-ghost&quot; | &quot;icon-only&quot; = &#39;secondary&#39;</code></pre>
           </div>
         </div>
     
@@ -919,6 +1052,25 @@ import { fn } from 'storybook/test';</code></pre>
               <pre><code>const DangerOutline = () =&gt; (
   &lt;Button onClick={fn()} variant=&quot;danger-outline&quot;&gt;
     Revoke Token
+  &lt;/Button&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Danger Ghost</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const DangerGhost = () =&gt; (
+  &lt;Button
+    onClick={fn()}
+    variant=&quot;danger-ghost&quot;
+    size=&quot;sm&quot;
+    leftIcon={&lt;CloseIcon size={14} /&gt;}
+  &gt;
+    Remove
   &lt;/Button&gt;
 );</code></pre>
               
@@ -2958,7 +3110,7 @@ import { fn } from 'storybook/test';</code></pre>
       <div class="badges">
         <label for="c-12-ui-formfield-props" class="badge ok as-toggle">9 prop types</label>
         <label for="c-12-ui-formfield-info" class="badge info as-toggle">1 info</label>
-        <label for="c-12-ui-formfield-stories" class="badge ok as-toggle">1 story</label>
+        <label for="c-12-ui-formfield-stories" class="badge ok as-toggle">2 stories</label>
         
         
       </div>
@@ -3024,7 +3176,7 @@ required?: boolean = false</code></pre>
                 <div class="row">
                   <span class="ex-name">Imports</span>
                 </div>
-                <pre><code>import { FormField, Textarea, TextInput } from './index';</code></pre>
+                <pre><code>import { FormField, SecretInput, Textarea, TextInput } from './index';</code></pre>
               </div>
           
           
@@ -3053,6 +3205,16 @@ required?: boolean = false</code></pre>
     &lt;/FormField&gt;
   &lt;/div&gt;
 );</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Secret Input Focused</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const SecretInputFocused = () =&gt; &lt;SecretInputDemo /&gt;;</code></pre>
               
             </div>
         </div>
@@ -9359,7 +9521,7 @@ import { buildMockTimeseries } from '@/app/mocks/fixturesOps';</code></pre>
     </div>
     <div class="meta" title="./src/common/ui/Pill.stories.tsx">ui-pill · ./src/common/ui/Pill.stories.tsx</div>
     
-    <div class="hint">Shared rounded pill container with consistent `leading-none` and optical label trimming.</div>
+    <div class="hint">Crisp 6px chip container with soft borderless default, `leading-none`, and optical label trimming.</div>
     
   </div>
 
@@ -9450,10 +9612,10 @@ import { Pill, PillLabel } from './Pill';</code></pre>
       &lt;/Pill&gt;
     &lt;/div&gt;
     &lt;div className=&quot;flex items-center gap-2&quot;&gt;
-      &lt;span className=&quot;waygate-pill inline-flex h-6 items-center rounded-full border border-line-hairline bg-input px-2.5 text-[0.75rem] leading-none text-fg&quot;&gt;
+      &lt;span className=&quot;waygate-pill inline-flex h-6 items-center rounded-sm border border-line-hairline bg-input px-2.5 text-[0.75rem] leading-none text-fg&quot;&gt;
         &lt;PillLabel&gt;http&lt;/PillLabel&gt;
       &lt;/span&gt;
-      &lt;span className=&quot;waygate-pill inline-flex h-6 items-center rounded-full border border-line-hairline bg-input px-2.5 text-[0.75rem] leading-none text-fg&quot;&gt;
+      &lt;span className=&quot;waygate-pill inline-flex h-6 items-center rounded-sm border border-line-hairline bg-input px-2.5 text-[0.75rem] leading-none text-fg&quot;&gt;
         &lt;PillLabel&gt;Mixed Case 443&lt;/PillLabel&gt;
       &lt;/span&gt;
     &lt;/div&gt;
@@ -11248,9 +11410,9 @@ tunnelEnabled: boolean</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> RingGauge</h2>
       <div class="badges">
-        <label for="c-48-ui-ringgauge-props" class="badge ok as-toggle">9 prop types</label>
+        <label for="c-48-ui-ringgauge-props" class="badge ok as-toggle">16 prop types</label>
         <label for="c-48-ui-ringgauge-info" class="badge info as-toggle">1 info</label>
-        <label for="c-48-ui-ringgauge-stories" class="badge ok as-toggle">3 stories</label>
+        <label for="c-48-ui-ringgauge-stories" class="badge ok as-toggle">4 stories</label>
         
         
       </div>
@@ -11284,11 +11446,13 @@ tunnelEnabled: boolean</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">9 prop types</span>
+              <span class="badge ok">16 prop types</span>
             </div>
             <pre><code>Component: src/common/ui/index.ts::RingGauge</code></pre>
             <pre><code>Props:</code></pre>
-            <pre><code>centerLabel: string
+            <pre><code>autoEscalate?: boolean = false
+
+centerLabel: string
 
 centerValue: string | number
 
@@ -11298,13 +11462,25 @@ compact?: boolean = false
 
 interactive?: boolean = true
 
+layout?: &quot;row&quot; | &quot;column&quot;
+
 onSliceClick?: (slice: RingGaugeSlice) =&gt; void
 
-size?: number = 128
+percent?: number
 
-slices: RingGaugeSlice[]
+showLegend?: boolean
 
-strokeWidth?: number = 15</code></pre>
+size?: number
+
+sizeVariant?: &quot;sm&quot; | &quot;md&quot; | &quot;lg&quot;
+
+slices?: RingGaugeSlice[] = []
+
+strokeWidth?: number
+
+subtitle?: string
+
+tone?: &quot;violet&quot; | &quot;teal&quot; | &quot;orchid&quot; | &quot;info&quot; | &quot;ok&quot; | &quot;warn&quot; | &quot;crit&quot; | &quot;muted&quot; = &#39;teal&#39;</code></pre>
           </div>
         </div>
     
@@ -11376,6 +11552,52 @@ import { fn } from 'storybook/test';</code></pre>
     ]}
     onSliceClick={fn()}
   /&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Instrument Dial Trio</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const InstrumentDialTrio = () =&gt; (
+  &lt;div className=&quot;grid grid-cols-1 gap-4 sm:grid-cols-3&quot;&gt;
+    &lt;div className=&quot;waygate-card flex justify-center rounded-lg border border-line-hairline bg-surface p-4&quot;&gt;
+      &lt;RingGauge
+        percent={42}
+        centerValue=&quot;42%&quot;
+        centerLabel=&quot;CPU&quot;
+        subtitle=&quot;4 cores · 1.24 load&quot;
+        tone=&quot;teal&quot;
+        autoEscalate
+        sizeVariant=&quot;lg&quot;
+      /&gt;
+    &lt;/div&gt;
+    &lt;div className=&quot;waygate-card flex justify-center rounded-lg border border-line-hairline bg-surface p-4&quot;&gt;
+      &lt;RingGauge
+        percent={78}
+        centerValue=&quot;78%&quot;
+        centerLabel=&quot;RAM&quot;
+        subtitle=&quot;12.5 / 16 GiB&quot;
+        tone=&quot;info&quot;
+        autoEscalate
+        sizeVariant=&quot;lg&quot;
+      /&gt;
+    &lt;/div&gt;
+    &lt;div className=&quot;waygate-card flex justify-center rounded-lg border border-line-hairline bg-surface p-4&quot;&gt;
+      &lt;RingGauge
+        percent={93}
+        centerValue=&quot;93%&quot;
+        centerLabel=&quot;Disk&quot;
+        subtitle=&quot;148 / 160 GiB&quot;
+        tone=&quot;teal&quot;
+        autoEscalate
+        sizeVariant=&quot;lg&quot;
+      /&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
 );</code></pre>
               
             </div>
@@ -13005,7 +13227,7 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> TelemetryChart</h2>
       <div class="badges">
-        <label for="c-58-ui-telemetrychart-props" class="badge ok as-toggle">35 prop types</label>
+        <label for="c-58-ui-telemetrychart-props" class="badge ok as-toggle">36 prop types</label>
         <label for="c-58-ui-telemetrychart-info" class="badge info as-toggle">1 info</label>
         <label for="c-58-ui-telemetrychart-stories" class="badge ok as-toggle">12 stories · 12 incomplete</label>
         
@@ -13041,7 +13263,7 @@ import { fn } from 'storybook/test';</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">35 prop types</span>
+              <span class="badge ok">36 prop types</span>
             </div>
             <pre><code>Component: src/common/ui/TelemetryChart/index.ts::TelemetryChart</code></pre>
             <pre><code>Props:</code></pre>
@@ -13052,6 +13274,8 @@ averageLabel?: string
 badge?: string
 
 className?: string
+
+compact?: boolean = false
 
 drillLabel?: string = &#39;Inspect telemetry detail&#39;
 
@@ -13093,7 +13317,7 @@ onTabChange?: (next: string) =&gt; void
 
 points: readonly TelemetryPoint[]
 
-primaryColor?: &quot;info&quot; | &quot;purple&quot; | &quot;ok&quot; | &quot;accent&quot; = &#39;info&#39;
+primaryColor?: &quot;info&quot; | &quot;purple&quot; | &quot;ok&quot; | &quot;accent&quot; | &quot;teal&quot; = &#39;info&#39;
 
 primaryLabel: string
 

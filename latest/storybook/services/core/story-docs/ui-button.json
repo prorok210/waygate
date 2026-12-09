@@ -227,6 +227,60 @@
             "\n  </Button>\n);"
           ]
         },
+        "ui-button--danger-ghost": {
+          "id": "ui-button--danger-ghost",
+          "name": "Danger Ghost",
+          "snippet": "const DangerGhost = () => (\n  <Button\n    onClick={fn()}\n    variant=\"danger-ghost\"\n    size=\"sm\"\n    leftIcon={<CloseIcon size={14} />}\n  >\n    Remove\n  </Button>\n);",
+          "template": [
+            "const DangerGhost = () => (\n  <Button",
+            {
+              "kind": "attr",
+              "arg": "onClick",
+              "text": "\n    onClick={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "variant",
+              "text": "\n    variant=\"danger-ghost\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "size",
+              "text": "\n    size=\"sm\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "leftIcon",
+              "text": "\n    leftIcon={<CloseIcon size={14} />}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "onClick",
+                "variant",
+                "size",
+                "leftIcon",
+                "children"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  >",
+            {
+              "kind": "text",
+              "arg": "children",
+              "text": "\n    Remove",
+              "space": "\n    "
+            },
+            "\n  </Button>\n);"
+          ]
+        },
         "ui-button--loading": {
           "id": "ui-button--loading",
           "name": "Loading",

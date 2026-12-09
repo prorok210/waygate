@@ -4,7 +4,7 @@
       "id": "ui-pill",
       "path": "./src/common/ui/Pill.stories.tsx",
       "name": "Pill",
-      "description": "Shared rounded pill container with consistent `leading-none` and optical label trimming.",
+      "description": "Crisp 6px chip container with soft borderless default, `leading-none`, and optical label trimming.",
       "jsDocTags": {},
       "reactComponentMeta": {
         "displayName": "Pill",

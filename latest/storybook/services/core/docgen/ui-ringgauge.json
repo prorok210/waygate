@@ -48,14 +48,154 @@
               }
             ]
           },
+          "subtitle": {
+            "name": "subtitle",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "RingGaugeProps",
+              "fileName": "src/common/ui/RingGauge.tsx"
+            },
+            "declarations": [
+              {
+                "name": "RingGaugeProps",
+                "fileName": "src/common/ui/RingGauge.tsx"
+              }
+            ]
+          },
           "slices": {
             "name": "slices",
-            "required": true,
+            "required": false,
             "type": {
               "name": "RingGaugeSlice[]",
               "element": {
                 "name": "RingGaugeSlice"
               }
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "[]"
+            },
+            "parent": {
+              "name": "RingGaugeProps",
+              "fileName": "src/common/ui/RingGauge.tsx"
+            },
+            "declarations": [
+              {
+                "name": "RingGaugeProps",
+                "fileName": "src/common/ui/RingGauge.tsx"
+              }
+            ]
+          },
+          "percent": {
+            "name": "percent",
+            "required": false,
+            "type": {
+              "name": "number"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "RingGaugeProps",
+              "fileName": "src/common/ui/RingGauge.tsx"
+            },
+            "declarations": [
+              {
+                "name": "RingGaugeProps",
+                "fileName": "src/common/ui/RingGauge.tsx"
+              }
+            ]
+          },
+          "tone": {
+            "name": "tone",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"violet\" | \"teal\" | \"orchid\" | \"info\" | \"ok\" | \"warn\" | \"crit\" | \"muted\"",
+              "value": [
+                {
+                  "value": "\"violet\""
+                },
+                {
+                  "value": "\"teal\""
+                },
+                {
+                  "value": "\"orchid\""
+                },
+                {
+                  "value": "\"info\""
+                },
+                {
+                  "value": "\"ok\""
+                },
+                {
+                  "value": "\"warn\""
+                },
+                {
+                  "value": "\"crit\""
+                },
+                {
+                  "value": "\"muted\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "'teal'"
+            },
+            "parent": {
+              "name": "RingGaugeProps",
+              "fileName": "src/common/ui/RingGauge.tsx"
+            },
+            "declarations": [
+              {
+                "name": "RingGaugeProps",
+                "fileName": "src/common/ui/RingGauge.tsx"
+              }
+            ]
+          },
+          "autoEscalate": {
+            "name": "autoEscalate",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "RingGaugeProps",
+              "fileName": "src/common/ui/RingGauge.tsx"
+            },
+            "declarations": [
+              {
+                "name": "RingGaugeProps",
+                "fileName": "src/common/ui/RingGauge.tsx"
+              }
+            ]
+          },
+          "sizeVariant": {
+            "name": "sizeVariant",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"sm\" | \"md\" | \"lg\"",
+              "value": [
+                {
+                  "value": "\"sm\""
+                },
+                {
+                  "value": "\"md\""
+                },
+                {
+                  "value": "\"lg\""
+                }
+              ]
             },
             "description": "",
             "defaultValue": null,
@@ -77,9 +217,7 @@
               "name": "number"
             },
             "description": "",
-            "defaultValue": {
-              "value": "128"
-            },
+            "defaultValue": null,
             "parent": {
               "name": "RingGaugeProps",
               "fileName": "src/common/ui/RingGauge.tsx"
@@ -98,9 +236,7 @@
               "name": "number"
             },
             "description": "",
-            "defaultValue": {
-              "value": "15"
-            },
+            "defaultValue": null,
             "parent": {
               "name": "RingGaugeProps",
               "fileName": "src/common/ui/RingGauge.tsx"
@@ -122,6 +258,53 @@
             "defaultValue": {
               "value": "false"
             },
+            "parent": {
+              "name": "RingGaugeProps",
+              "fileName": "src/common/ui/RingGauge.tsx"
+            },
+            "declarations": [
+              {
+                "name": "RingGaugeProps",
+                "fileName": "src/common/ui/RingGauge.tsx"
+              }
+            ]
+          },
+          "showLegend": {
+            "name": "showLegend",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "RingGaugeProps",
+              "fileName": "src/common/ui/RingGauge.tsx"
+            },
+            "declarations": [
+              {
+                "name": "RingGaugeProps",
+                "fileName": "src/common/ui/RingGauge.tsx"
+              }
+            ]
+          },
+          "layout": {
+            "name": "layout",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"row\" | \"column\"",
+              "value": [
+                {
+                  "value": "\"row\""
+                },
+                {
+                  "value": "\"column\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": null,
             "parent": {
               "name": "RingGaugeProps",
               "fileName": "src/common/ui/RingGauge.tsx"
@@ -222,11 +405,24 @@
             }
           }
         },
+        "subtitle": {
+          "name": "subtitle",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
         "slices": {
           "name": "slices",
           "description": "",
           "type": {
-            "required": true,
+            "required": false,
             "raw": "RingGaugeSlice[]",
             "name": "array",
             "value": {
@@ -237,6 +433,84 @@
           "table": {
             "type": {
               "summary": "RingGaugeSlice[]"
+            },
+            "defaultValue": {
+              "summary": "[]"
+            }
+          }
+        },
+        "percent": {
+          "name": "percent",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "number"
+          },
+          "table": {
+            "type": {
+              "summary": "number"
+            }
+          }
+        },
+        "tone": {
+          "name": "tone",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"violet\" | \"teal\" | \"orchid\" | \"info\" | \"ok\" | \"warn\" | \"crit\" | \"muted\"",
+            "name": "enum",
+            "value": [
+              "violet",
+              "teal",
+              "orchid",
+              "info",
+              "ok",
+              "warn",
+              "crit",
+              "muted"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"violet\" | \"teal\" | \"orchid\" | \"info\" | \"ok\" | \"warn\" | \"crit\" | \"muted\""
+            },
+            "defaultValue": {
+              "summary": "'teal'"
+            }
+          }
+        },
+        "autoEscalate": {
+          "name": "autoEscalate",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "sizeVariant": {
+          "name": "sizeVariant",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"sm\" | \"md\" | \"lg\"",
+            "name": "enum",
+            "value": [
+              "sm",
+              "md",
+              "lg"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"sm\" | \"md\" | \"lg\""
             }
           }
         },
@@ -250,9 +524,6 @@
           "table": {
             "type": {
               "summary": "number"
-            },
-            "defaultValue": {
-              "summary": "128"
             }
           }
         },
@@ -266,9 +537,6 @@
           "table": {
             "type": {
               "summary": "number"
-            },
-            "defaultValue": {
-              "summary": "15"
             }
           }
         },
@@ -285,6 +553,37 @@
             },
             "defaultValue": {
               "summary": "false"
+            }
+          }
+        },
+        "showLegend": {
+          "name": "showLegend",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "layout": {
+          "name": "layout",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"row\" | \"column\"",
+            "name": "enum",
+            "value": [
+              "row",
+              "column"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"row\" | \"column\""
             }
           }
         },

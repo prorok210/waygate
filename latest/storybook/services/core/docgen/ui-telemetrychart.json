@@ -164,7 +164,7 @@
             "required": false,
             "type": {
               "name": "enum",
-              "raw": "\"info\" | \"purple\" | \"ok\" | \"accent\"",
+              "raw": "\"info\" | \"purple\" | \"ok\" | \"accent\" | \"teal\"",
               "value": [
                 {
                   "value": "\"info\""
@@ -177,6 +177,9 @@
                 },
                 {
                   "value": "\"accent\""
+                },
+                {
+                  "value": "\"teal\""
                 }
               ]
             },
@@ -633,6 +636,27 @@
               }
             ]
           },
+          "compact": {
+            "name": "compact",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
           "loading": {
             "name": "loading",
             "required": false,
@@ -890,18 +914,19 @@
           "description": "",
           "type": {
             "required": false,
-            "raw": "\"info\" | \"purple\" | \"ok\" | \"accent\"",
+            "raw": "\"info\" | \"purple\" | \"ok\" | \"accent\" | \"teal\"",
             "name": "enum",
             "value": [
               "info",
               "purple",
               "ok",
-              "accent"
+              "accent",
+              "teal"
             ]
           },
           "table": {
             "type": {
-              "summary": "\"info\" | \"purple\" | \"ok\" | \"accent\""
+              "summary": "\"info\" | \"purple\" | \"ok\" | \"accent\" | \"teal\""
             },
             "defaultValue": {
               "summary": "'info'"
@@ -1216,6 +1241,22 @@
             },
             "defaultValue": {
               "summary": "220"
+            }
+          }
+        },
+        "compact": {
+          "name": "compact",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
             }
           }
         },

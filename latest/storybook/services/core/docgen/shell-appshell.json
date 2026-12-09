@@ -309,6 +309,25 @@
               }
             ]
           },
+          "defaultSidebarExpanded": {
+            "name": "defaultSidebarExpanded",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AppShellProps",
+              "fileName": "src/modules/shell/ui/AppShell.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AppShellProps",
+                "fileName": "src/modules/shell/ui/AppShell.tsx"
+              }
+            ]
+          },
           "liveSync": {
             "name": "liveSync",
             "required": false,
@@ -588,6 +607,19 @@
           "table": {
             "type": {
               "summary": "CommandPaletteAction[]"
+            }
+          }
+        },
+        "defaultSidebarExpanded": {
+          "name": "defaultSidebarExpanded",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
             }
           }
         },

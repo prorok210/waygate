@@ -129,6 +129,14 @@
             },
             "\n  />\n);"
           ]
+        },
+        "ui-ringgauge--instrument-dial-trio": {
+          "id": "ui-ringgauge--instrument-dial-trio",
+          "name": "Instrument Dial Trio",
+          "snippet": "const InstrumentDialTrio = () => (\n  <div className=\"grid grid-cols-1 gap-4 sm:grid-cols-3\">\n    <div className=\"waygate-card flex justify-center rounded-lg border border-line-hairline bg-surface p-4\">\n      <RingGauge\n        percent={42}\n        centerValue=\"42%\"\n        centerLabel=\"CPU\"\n        subtitle=\"4 cores · 1.24 load\"\n        tone=\"teal\"\n        autoEscalate\n        sizeVariant=\"lg\"\n      />\n    </div>\n    <div className=\"waygate-card flex justify-center rounded-lg border border-line-hairline bg-surface p-4\">\n      <RingGauge\n        percent={78}\n        centerValue=\"78%\"\n        centerLabel=\"RAM\"\n        subtitle=\"12.5 / 16 GiB\"\n        tone=\"info\"\n        autoEscalate\n        sizeVariant=\"lg\"\n      />\n    </div>\n    <div className=\"waygate-card flex justify-center rounded-lg border border-line-hairline bg-surface p-4\">\n      <RingGauge\n        percent={93}\n        centerValue=\"93%\"\n        centerLabel=\"Disk\"\n        subtitle=\"148 / 160 GiB\"\n        tone=\"teal\"\n        autoEscalate\n        sizeVariant=\"lg\"\n      />\n    </div>\n  </div>\n);",
+          "template": [
+            "const InstrumentDialTrio = () => (\n  <div className=\"grid grid-cols-1 gap-4 sm:grid-cols-3\">\n    <div className=\"waygate-card flex justify-center rounded-lg border border-line-hairline bg-surface p-4\">\n      <RingGauge\n        percent={42}\n        centerValue=\"42%\"\n        centerLabel=\"CPU\"\n        subtitle=\"4 cores · 1.24 load\"\n        tone=\"teal\"\n        autoEscalate\n        sizeVariant=\"lg\"\n      />\n    </div>\n    <div className=\"waygate-card flex justify-center rounded-lg border border-line-hairline bg-surface p-4\">\n      <RingGauge\n        percent={78}\n        centerValue=\"78%\"\n        centerLabel=\"RAM\"\n        subtitle=\"12.5 / 16 GiB\"\n        tone=\"info\"\n        autoEscalate\n        sizeVariant=\"lg\"\n      />\n    </div>\n    <div className=\"waygate-card flex justify-center rounded-lg border border-line-hairline bg-surface p-4\">\n      <RingGauge\n        percent={93}\n        centerValue=\"93%\"\n        centerLabel=\"Disk\"\n        subtitle=\"148 / 160 GiB\"\n        tone=\"teal\"\n        autoEscalate\n        sizeVariant=\"lg\"\n      />\n    </div>\n  </div>\n);"
+          ]
         }
       }
     }
