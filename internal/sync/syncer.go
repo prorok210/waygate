@@ -1637,7 +1637,7 @@ func PopulateMirrorSnapshotMetrics(ctx context.Context, st *store.Store, now tim
 			continue
 		}
 		enabledCount++
-		if mir.Status == store.MirrorStatusError || mir.Status == store.MirrorStatusDegraded {
+		if mir.Status == store.MirrorStatusError {
 			anyDown = true
 		}
 		if mir.CertNotAfter != nil {
