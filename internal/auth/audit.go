@@ -56,6 +56,7 @@ var sensitiveValuePrefixes = []string{
 	"ss://",
 	"socks://",
 	"socks5://",
+	"socks5h://",
 	"bearer ",
 }
 

@@ -61,7 +61,7 @@ func ParseAndValidate(raw string, opts ValidateOptions) (*ParsedUpstream, error)
 		return parseTrojan(trimmed, opts)
 	case "ss":
 		return parseShadowsocks(trimmed, opts)
-	case "socks5", "socks":
+	case "socks5", "socks5h", "socks":
 		return parseSOCKS(trimmed, opts)
 	case "http", "https":
 		return parseHTTP(trimmed, opts)

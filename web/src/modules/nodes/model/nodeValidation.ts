@@ -36,6 +36,7 @@ const FORBIDDEN_META_VALUE_PREFIXES = [
   'ss://',
   'socks://',
   'socks5://',
+  'socks5h://',
 ] as const;
 
 const FORBIDDEN_META_VALUE_SUBSTRINGS = [

@@ -183,6 +183,8 @@ func TestSanitizeSSETextRedactsSecretsAndNormalizesControlChars(t *testing.T) {
 	assert.Equal(t, "[redacted]", SanitizeSSEText("Authorization: Bearer tok", 256))
 	assert.Equal(t, "[redacted]", SanitizeSSEText("https://user:pass@example.com/hook", 256))
 	assert.Equal(t, "[redacted]", SanitizeSSEText("https://user@example.com", 256))
+	assert.Equal(t, "[redacted]", SanitizeSSEText("socks5h://proxy.example.com:1080", 256))
+	assert.Equal(t, "[redacted]", SanitizeSSEText("socks5h://user:pass@proxy.example.com:1080", 256))
 	assert.Equal(t, "acme wait dns-01 authorization: status 400: DNS problem: NXDOMAIN", SanitizeSSEText("acme wait dns-01 authorization: status 400: DNS problem: NXDOMAIN", 256))
 	assert.Equal(t, "acme register account: admin@example.com https://acme-v02.api.letsencrypt.org/acme/new-acct", SanitizeSSEText("acme register account: admin@example.com https://acme-v02.api.letsencrypt.org/acme/new-acct", 256))
 	assert.Equal(t, "dial tcp 10.250.0.10:9223: i/o timeout", SanitizeSSEText("dial tcp\n10.250.0.10:9223:\t i/o timeout", 256))

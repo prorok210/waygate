@@ -405,6 +405,8 @@ describe('NodesPage (S04)', () => {
     expect(validateProviderMetaEntry('ref', 'foo&token=123')).not.toBeNull();
     expect(validateProviderMetaEntry('ref', 'foo?token=123')).not.toBeNull();
     expect(validateProviderMetaEntry('hdr', 'Bearer%20xxx')).not.toBeNull();
+    expect(validateProviderMetaEntry('proxy', 'socks5h://proxy.example.com:1080')).not.toBeNull();
+    expect(validateProviderMetaEntry('proxy', 'socks5h://user:pass@proxy.example.com:1080')).not.toBeNull();
     expect(validateProviderMetaEntry('server_id', '12345')).toBeNull();
     expect(validateProviderMetaEntry('region', 'eu-central-1')).toBeNull();
   });
