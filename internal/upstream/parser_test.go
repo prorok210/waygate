@@ -222,6 +222,20 @@ func TestParseAndValidate_AllSevenProtocols(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, ProtocolSOCKS, p2.Protocol)
 		assert.Equal(t, "socks-192.0.2.50:1080", p2.Name)
+
+		p3, err := ParseAndValidate("socks5h://proxyuser:"+pass+"@proxy.example.com:1080#Socks5hAuth", ValidateOptions{})
+		require.NoError(t, err)
+		assert.Equal(t, ProtocolSOCKS, p3.Protocol)
+		assert.Equal(t, "Socks5hAuth", p3.Name)
+		assert.Equal(t, "proxy.example.com", p3.Summary.Host)
+		assert.Equal(t, 1080, p3.Summary.Port)
+		assert.Equal(t, "none", p3.Summary.Security)
+		assertNoSecretLeak(t, p3, "proxyuser", pass)
+
+		p4, err := ParseAndValidate("SOCKS5H://198.51.100.50:1080", ValidateOptions{})
+		require.NoError(t, err)
+		assert.Equal(t, ProtocolSOCKS, p4.Protocol)
+		assert.Equal(t, "socks-198.51.100.50:1080", p4.Name)
 	})
 
 	t.Run("http_and_https", func(t *testing.T) {
@@ -352,6 +366,8 @@ func TestParseAndValidate_InvalidCredentialsAndProtocolsAndNoErrorLeak(t *testin
 		{"ss_empty_password", "ss://" + base64.RawURLEncoding.EncodeToString([]byte("aes-256-gcm:")) + "@203.0.113.10:8388", ErrInvalidCredentials},
 		{"socks_missing_pass", "socks5://" + canarySecret + "@203.0.113.10:1080", ErrInvalidCredentials},
 		{"socks_empty_user", "socks5://:" + canarySecret + "@203.0.113.10:1080", ErrInvalidCredentials},
+		{"socks5h_missing_pass", "socks5h://" + canarySecret + "@203.0.113.10:1080", ErrInvalidCredentials},
+		{"socks5h_loopback", "socks5h://user:" + canarySecret + "@127.0.0.1:1080", ErrForbiddenAddress},
 		{"http_missing_pass", "http://" + canarySecret + "@203.0.113.10:8080", ErrInvalidCredentials},
 		{"http_malformed_url_no_leak", "http://user:" + canarySecret + "@203.0.113.10:8080/%zz", ErrInvalidConfig},
 		{"wg_short_private_key", fmt.Sprintf("[Interface]\nPrivateKey = %s\nAddress = 10.250.0.2/32\n\n[Peer]\nPublicKey = %s\nEndpoint = 203.0.113.10:51820\n", shortKey, wgPub), ErrInvalidCredentials},

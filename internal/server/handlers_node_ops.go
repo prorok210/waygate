@@ -60,6 +60,7 @@ var forbiddenMetaValuePrefixes = []string{
 	"ss://",
 	"socks://",
 	"socks5://",
+	"socks5h://",
 }
 
 var forbiddenMetaValueSubstrings = []string{

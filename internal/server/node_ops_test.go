@@ -191,6 +191,22 @@ func TestNodeProviderBindingsCreatePatchAndValidation(t *testing.T) {
 			},
 		},
 		{
+			name: "socks5h URI value without credentials",
+			payload: map[string]any{
+				"name":             "bad-node-19a",
+				"agent_addr":       "10.250.0.10:9223",
+				"ip_provider_meta": map[string]any{"note": "socks5h://proxy.example.com:1080"},
+			},
+		},
+		{
+			name: "socks5h URI value with credentials",
+			payload: map[string]any{
+				"name":             "bad-node-19b",
+				"agent_addr":       "10.250.0.10:9223",
+				"ip_provider_meta": map[string]any{"note": "socks5h://user:pass@proxy.example.com:1080"},
+			},
+		},
+		{
 			name: "null map value in ip_provider_meta",
 			payload: map[string]any{
 				"name":             "bad-node-20",

@@ -140,6 +140,25 @@ func TestBuildXrayOutbound_AllProtocolsAndDeterminism(t *testing.T) {
 			},
 		},
 		{
+			name:         "socks5h",
+			raw:          "socks5h://alice:socks-pass@proxy.example.com:1080",
+			tag:          "egress-5h",
+			wantProtocol: "socks",
+			check: func(t *testing.T, obj map[string]any) {
+				settings := requireJSONMap(t, obj["settings"])
+				servers := requireJSONSlice(t, settings["servers"])
+				require.NotEmpty(t, servers)
+				srv := requireJSONMap(t, servers[0])
+				assert.Equal(t, "proxy.example.com", srv["address"])
+				assert.InDelta(t, float64(1080), srv["port"], 0)
+				users := requireJSONSlice(t, srv["users"])
+				require.NotEmpty(t, users)
+				u := requireJSONMap(t, users[0])
+				assert.Equal(t, "alice", u["user"])
+				assert.Equal(t, "socks-pass", u["pass"])
+			},
+		},
+		{
 			name:         "https_proxy",
 			raw:          "https://bob:http-pass@proxy.example.com:8443?sni=proxy.example.com",
 			tag:          "egress-6",

@@ -8255,7 +8255,7 @@ components:
         raw_config:
           type: string
           minLength: 1
-          description: Proxy URI (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `socks://`, `http://`, `https://`) or WireGuard INI configuration.
+          description: Proxy URI (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `socks5h://`, `socks://`, `http://`, `https://`) or WireGuard INI configuration.
 
     PatchGatewayRequest:
       type: object
@@ -8289,7 +8289,7 @@ components:
         raw_config:
           type: string
           minLength: 1
-          description: Proxy URI (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `socks://`, `http://`, `https://`) or WireGuard INI configuration to probe without persisting.
+          description: Proxy URI (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `socks5h://`, `socks://`, `http://`, `https://`) or WireGuard INI configuration to probe without persisting.
         node_id:
           type: integer
           format: int64

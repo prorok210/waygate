@@ -180,6 +180,8 @@ func TestSanitizeSSETextRedactsSecretsAndNormalizesControlChars(t *testing.T) {
 	assert.Equal(t, "[redacted]", SanitizeSSEText("PrivateKey = abcdef", 256))
 	assert.Equal(t, "[redacted]", SanitizeSSEText("Bearer\nsplit-secret", 256))
 	assert.Equal(t, "[redacted]", SanitizeSSEText("https://user:pass@example.com/hook", 256))
+	assert.Equal(t, "[redacted]", SanitizeSSEText("socks5h://proxy.example.com:1080", 256))
+	assert.Equal(t, "[redacted]", SanitizeSSEText("socks5h://user:pass@proxy.example.com:1080", 256))
 	assert.Equal(t, "dial tcp 10.250.0.10:9223: i/o timeout", SanitizeSSEText("dial tcp\n10.250.0.10:9223:\t i/o timeout", 256))
 	assert.Equal(t, "hello", SanitizeSSEText("hello world", 5))
 }

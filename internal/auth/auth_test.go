@@ -520,6 +520,8 @@ func TestAuditRedaction(t *testing.T) {
 	require.NoError(t, err)
 	secretEnc := "v1:ciphertextpayloadshouldneverappear"
 	secretURI := "vless://11111111-2222-4333-8444-555555555555@198.51.100.5:443?security=reality#test"
+	secretSocks5hURI := "socks5h://proxy.example.com:1080"
+	secretSocks5hAuthURI := "socks5h://proxyuser:secretpass@proxy.example.com:1080"
 
 	err = logger.Record(ctx, "admin", "test.redact", "user", "42", map[string]any{
 		"username":       "alice",
@@ -527,7 +529,7 @@ func TestAuditRedaction(t *testing.T) {
 		"token":          secretTok,
 		"config_enc":     secretEnc,
 		"raw_input":      secretURI,
-		"nested":         map[string]any{"api_key": secretTok, "safe": "ok", "uri_leak": secretURI},
+		"nested":         map[string]any{"api_key": secretTok, "safe": "ok", "uri_leak": secretURI, "socks5h_uri": secretSocks5hURI, "socks5h_auth": secretSocks5hAuthURI},
 		"recovery_codes": []string{"ABCD-EFGH"},
 	})
 	require.NoError(t, err)
@@ -536,7 +538,7 @@ func TestAuditRedaction(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, entries, 1)
 	meta := entries[0].MetaJSON
-	for _, forbidden := range []string{secretPwd, secretTok, secretEnc, secretURI, "ABCD-EFGH"} {
+	for _, forbidden := range []string{secretPwd, secretTok, secretEnc, secretURI, secretSocks5hURI, secretSocks5hAuthURI, "ABCD-EFGH"} {
 		require.NotContains(t, meta, forbidden)
 	}
 	assert.Contains(t, meta, `"username":"alice"`)
