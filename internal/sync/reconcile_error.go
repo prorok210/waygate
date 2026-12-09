@@ -170,7 +170,6 @@ var reconcileSecretSubstrings = []string{
 	"secret_key",
 	"bearer ",
 	"basic ",
-	"authorization:",
 	"cookie:",
 	"set-cookie:",
 	"$argon2id$",
@@ -201,6 +200,7 @@ var reconcileSecretSubstrings = []string{
 	`"pass":`,
 	`"token"`,
 	`"secret"`,
+	`"authorization":`,
 	`"clients":`,
 	" v1:",
 	"=v1:",
@@ -290,7 +290,170 @@ func matchesReconcileSecretRaw(val string) bool {
 			return true
 		}
 	}
-	return strings.Contains(lower, "://") && strings.Contains(lower, "@")
+	return containsAuthorizationHeader(lower) || ContainsURLUserinfo(lower)
+}
+
+var httpAuthSchemes = []string{
+	"bearer",
+	"basic",
+	"digest",
+	"apikey",
+	"api-key",
+	"aws4-hmac-sha256",
+	"ntlm",
+	"negotiate",
+	"oauth",
+	"hawk",
+	"hoba",
+	"scram-sha-256",
+	"vapid",
+}
+
+// ContainsAuthorizationHeader reports whether s contains an HTTP Authorization header
+// (for example "Authorization: Bearer ...", "Authorization: <secret>", or "Proxy-Authorization: ...")
+// while avoiding false positives on prose phrases like "acme wait dns-01 authorization: ...".
+func ContainsAuthorizationHeader(s string) bool {
+	lower := strings.ToLower(strings.TrimSpace(s))
+	if lower == "" {
+		return false
+	}
+	return containsAuthorizationHeader(lower)
+}
+
+func containsAuthorizationHeader(lower string) bool {
+	const needle = "authorization:"
+	offset := 0
+	for {
+		rel := strings.Index(lower[offset:], needle)
+		if rel < 0 {
+			return false
+		}
+		idx := offset + rel
+		if isAuthorizationHeaderMatch(lower, idx, idx+len(needle)) {
+			return true
+		}
+		offset = idx + len(needle)
+	}
+}
+
+func isAuthorizationHeaderMatch(lower string, start, afterColon int) bool {
+	if isAuthHeaderPrefixBoundary(lower, start) {
+		return true
+	}
+	if hasAuthSchemePrefix(lower[afterColon:]) {
+		return true
+	}
+	return precededByHeaderWord(lower[:start])
+}
+
+func isAuthHeaderPrefixBoundary(lower string, start int) bool {
+	if start == 0 {
+		return true
+	}
+	// Hyphenated header names such as "proxy-authorization:" or "x-authorization:".
+	if lower[start-1] == '-' {
+		return true
+	}
+	i := start - 1
+	for i >= 0 && (lower[i] == ' ' || lower[i] == '\t') {
+		i--
+	}
+	if i < 0 {
+		return true
+	}
+	switch lower[i] {
+	case '\n', '\r', ':', ';', ',', '[', ']', '{', '(', '"', '\'', '=', '<', '|':
+		return true
+	default:
+		return false
+	}
+}
+
+func precededByHeaderWord(prefix string) bool {
+	trimmed := strings.TrimRight(prefix, " \t")
+	if trimmed == "" || len(trimmed) == len(prefix) {
+		return false
+	}
+	wordStart := len(trimmed)
+	for wordStart > 0 && isASCIIWordByte(trimmed[wordStart-1]) {
+		wordStart--
+	}
+	word := trimmed[wordStart:]
+	return word == "header" || word == "headers"
+}
+
+func isASCIIWordByte(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
+}
+
+func hasAuthSchemePrefix(afterColon string) bool {
+	rest := strings.TrimLeft(afterColon, " \t")
+	if rest == "" {
+		return false
+	}
+	for _, scheme := range httpAuthSchemes {
+		if strings.HasPrefix(rest, scheme) && len(rest) > len(scheme) &&
+			(rest[len(scheme)] == ' ' || rest[len(scheme)] == '\t') {
+			return true
+		}
+	}
+	return false
+}
+
+// ContainsURLUserinfo reports whether s contains a URL whose authority component
+// includes embedded userinfo (e.g. "https://user@host" or "https://user:pass@host"),
+// without matching unrelated email addresses elsewhere in the string.
+func ContainsURLUserinfo(s string) bool {
+	rest := s
+	for {
+		idx := strings.Index(rest, "://")
+		if idx < 0 {
+			return false
+		}
+		after := rest[idx+3:]
+		if authorityHasUserinfo(after) {
+			return true
+		}
+		rest = after
+	}
+}
+
+func authorityHasUserinfo(afterScheme string) bool {
+	end := len(afterScheme)
+	inBrackets := false
+	for i := 0; i < len(afterScheme); i++ {
+		c := afterScheme[i]
+		if c == '[' {
+			inBrackets = true
+			continue
+		}
+		if c == ']' {
+			if inBrackets {
+				inBrackets = false
+				continue
+			}
+			end = i
+			break
+		}
+		if isURLAuthorityTerminator(c) {
+			end = i
+			break
+		}
+	}
+	authority := afterScheme[:end]
+	return strings.LastIndexByte(authority, '@') > 0
+}
+
+func isURLAuthorityTerminator(c byte) bool {
+	if c <= 0x20 || c == 0x7f {
+		return true
+	}
+	switch c {
+	case '/', '?', '#', '"', '\'', '<', '>', '(', ')', '{', '}', ',', ';', '\\':
+		return true
+	default:
+		return false
+	}
 }
 
 var validateStageMarkers = []string{
