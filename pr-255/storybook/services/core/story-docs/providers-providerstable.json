@@ -1,0 +1,524 @@
+{
+  "components": {
+    "providers-providerstable": {
+      "id": "providers-providerstable",
+      "name": "ProvidersTable",
+      "path": "./src/modules/providers/ui/ProvidersTable.stories.tsx",
+      "import": "import { ProvidersTable } from './ProvidersTable';\nimport { MOCK_PROVIDER_CATALOG, MOCK_NODES } from '@/app/mocks/fixtures';\nimport { fn } from 'storybook/test';",
+      "stories": {
+        "providers-providerstable--populated-with-public-config": {
+          "id": "providers-providerstable--populated-with-public-config",
+          "name": "Populated With Public Config",
+          "snippet": "const PopulatedWithPublicConfig = () => (\n  <ProvidersTable\n    providers={[\n      {\n        id: 1,\n        name: 'hetzner-eu-primary',\n        kind: 'hetzner',\n        category: 'vm',\n        configured_keys: ['api_token'],\n        public_config: {},\n        last_test_ok: true,\n        last_test_at: '2026-12-01T12:00:00Z',\n        last_test_detail: 'Hetzner Cloud API reachable',\n        created_at: '2026-11-10T08:00:00Z',\n        updated_at: '2026-12-01T12:00:00Z',\n      },\n      {\n        id: 2,\n        name: 'sprintbox-spb',\n        kind: 'sprintbox',\n        category: 'vm',\n        configured_keys: ['auth_key', 'auth_login', 'base_url'],\n        public_config: {\n          auth_login: 'a123456',\n          base_url: 'https://api.from.sh/sprintbox',\n        },\n        last_test_ok: false,\n        last_test_at: '2026-12-01T12:00:00Z',\n        last_test_detail: 'sprintbox API error HTTP 400 (40003): Access denies',\n        created_at: '2026-11-12T08:00:00Z',\n        updated_at: '2026-12-01T12:00:00Z',\n      },\n      {\n        id: 3,\n        name: 'cf-edge-dns',\n        kind: 'cloudflare',\n        category: 'dns',\n        configured_keys: ['api_token', 'zone_id'],\n        public_config: { zone_id: 'zone-example-001' },\n        last_test_ok: null,\n        last_test_at: null,\n        last_test_detail: '',\n        created_at: '2026-11-15T08:00:00Z',\n        updated_at: '2026-12-01T12:05:00Z',\n      },\n    ]}\n    descriptorByKind={new Map(MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]))}\n    boundNodesByProvider={new Map([[1, MOCK_NODES.slice(0, 2)]])}\n    search=\"\"\n    onSearchChange={fn()}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    onAdd={fn()}\n    onTestConnection={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
+          "template": [
+            "const PopulatedWithPublicConfig = () => (\n  <ProvidersTable",
+            {
+              "kind": "attr",
+              "arg": "providers",
+              "text": "\n    providers={[\n      {\n        id: 1,\n        name: 'hetzner-eu-primary',\n        kind: 'hetzner',\n        category: 'vm',\n        configured_keys: ['api_token'],\n        public_config: {},\n        last_test_ok: true,\n        last_test_at: '2026-12-01T12:00:00Z',\n        last_test_detail: 'Hetzner Cloud API reachable',\n        created_at: '2026-11-10T08:00:00Z',\n        updated_at: '2026-12-01T12:00:00Z',\n      },\n      {\n        id: 2,\n        name: 'sprintbox-spb',\n        kind: 'sprintbox',\n        category: 'vm',\n        configured_keys: ['auth_key', 'auth_login', 'base_url'],\n        public_config: {\n          auth_login: 'a123456',\n          base_url: 'https://api.from.sh/sprintbox',\n        },\n        last_test_ok: false,\n        last_test_at: '2026-12-01T12:00:00Z',\n        last_test_detail: 'sprintbox API error HTTP 400 (40003): Access denies',\n        created_at: '2026-11-12T08:00:00Z',\n        updated_at: '2026-12-01T12:00:00Z',\n      },\n      {\n        id: 3,\n        name: 'cf-edge-dns',\n        kind: 'cloudflare',\n        category: 'dns',\n        configured_keys: ['api_token', 'zone_id'],\n        public_config: { zone_id: 'zone-example-001' },\n        last_test_ok: null,\n        last_test_at: null,\n        last_test_detail: '',\n        created_at: '2026-11-15T08:00:00Z',\n        updated_at: '2026-12-01T12:05:00Z',\n      },\n    ]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "descriptorByKind",
+              "text": "\n    descriptorByKind={new Map(MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]))}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "boundNodesByProvider",
+              "text": "\n    boundNodesByProvider={new Map([[1, MOCK_NODES.slice(0, 2)]])}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "search",
+              "text": "\n    search=\"\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSearchChange",
+              "text": "\n    onSearchChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n    loading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRetry",
+              "text": "\n    onRetry={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onAdd",
+              "text": "\n    onAdd={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onTestConnection",
+              "text": "\n    onTestConnection={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onEdit",
+              "text": "\n    onEdit={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onDelete",
+              "text": "\n    onDelete={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "providers",
+                "descriptorByKind",
+                "boundNodesByProvider",
+                "search",
+                "onSearchChange",
+                "loading",
+                "error",
+                "onRetry",
+                "onAdd",
+                "onTestConnection",
+                "onEdit",
+                "onDelete"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "providers-providerstable--empty": {
+          "id": "providers-providerstable--empty",
+          "name": "Empty",
+          "snippet": "const Empty = () => (\n  <ProvidersTable\n    providers={[]}\n    descriptorByKind={new Map(MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]))}\n    boundNodesByProvider={new Map([[1, MOCK_NODES.slice(0, 2)]])}\n    search=\"\"\n    onSearchChange={fn()}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    onAdd={fn()}\n    onTestConnection={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
+          "template": [
+            "const Empty = () => (\n  <ProvidersTable",
+            {
+              "kind": "attr",
+              "arg": "providers",
+              "text": "\n    providers={[]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "descriptorByKind",
+              "text": "\n    descriptorByKind={new Map(MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]))}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "boundNodesByProvider",
+              "text": "\n    boundNodesByProvider={new Map([[1, MOCK_NODES.slice(0, 2)]])}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "search",
+              "text": "\n    search=\"\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSearchChange",
+              "text": "\n    onSearchChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n    loading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRetry",
+              "text": "\n    onRetry={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onAdd",
+              "text": "\n    onAdd={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onTestConnection",
+              "text": "\n    onTestConnection={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onEdit",
+              "text": "\n    onEdit={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onDelete",
+              "text": "\n    onDelete={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "providers",
+                "descriptorByKind",
+                "boundNodesByProvider",
+                "search",
+                "onSearchChange",
+                "loading",
+                "error",
+                "onRetry",
+                "onAdd",
+                "onTestConnection",
+                "onEdit",
+                "onDelete"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "providers-providerstable--filtered-empty": {
+          "id": "providers-providerstable--filtered-empty",
+          "name": "Filtered Empty",
+          "snippet": "const FilteredEmpty = () => (\n  <ProvidersTable\n    providers={[]}\n    descriptorByKind={new Map(MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]))}\n    boundNodesByProvider={new Map([[1, MOCK_NODES.slice(0, 2)]])}\n    search=\"nonexistent\"\n    onSearchChange={fn()}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    onAdd={fn()}\n    onTestConnection={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
+          "template": [
+            "const FilteredEmpty = () => (\n  <ProvidersTable",
+            {
+              "kind": "attr",
+              "arg": "providers",
+              "text": "\n    providers={[]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "descriptorByKind",
+              "text": "\n    descriptorByKind={new Map(MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]))}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "boundNodesByProvider",
+              "text": "\n    boundNodesByProvider={new Map([[1, MOCK_NODES.slice(0, 2)]])}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "search",
+              "text": "\n    search=\"nonexistent\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSearchChange",
+              "text": "\n    onSearchChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n    loading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRetry",
+              "text": "\n    onRetry={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onAdd",
+              "text": "\n    onAdd={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onTestConnection",
+              "text": "\n    onTestConnection={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onEdit",
+              "text": "\n    onEdit={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onDelete",
+              "text": "\n    onDelete={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "providers",
+                "descriptorByKind",
+                "boundNodesByProvider",
+                "search",
+                "onSearchChange",
+                "loading",
+                "error",
+                "onRetry",
+                "onAdd",
+                "onTestConnection",
+                "onEdit",
+                "onDelete"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "providers-providerstable--error-state": {
+          "id": "providers-providerstable--error-state",
+          "name": "Error State",
+          "snippet": "const ErrorState = () => (\n  <ProvidersTable\n    providers={[]}\n    descriptorByKind={new Map(MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]))}\n    boundNodesByProvider={new Map([[1, MOCK_NODES.slice(0, 2)]])}\n    search=\"\"\n    onSearchChange={fn()}\n    loading={false}\n    error=\"503: encryption key not configured\"\n    onRetry={fn()}\n    onAdd={fn()}\n    onTestConnection={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
+          "template": [
+            "const ErrorState = () => (\n  <ProvidersTable",
+            {
+              "kind": "attr",
+              "arg": "providers",
+              "text": "\n    providers={[]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "descriptorByKind",
+              "text": "\n    descriptorByKind={new Map(MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]))}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "boundNodesByProvider",
+              "text": "\n    boundNodesByProvider={new Map([[1, MOCK_NODES.slice(0, 2)]])}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "search",
+              "text": "\n    search=\"\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSearchChange",
+              "text": "\n    onSearchChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n    loading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error=\"503: encryption key not configured\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRetry",
+              "text": "\n    onRetry={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onAdd",
+              "text": "\n    onAdd={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onTestConnection",
+              "text": "\n    onTestConnection={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onEdit",
+              "text": "\n    onEdit={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onDelete",
+              "text": "\n    onDelete={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "providers",
+                "descriptorByKind",
+                "boundNodesByProvider",
+                "search",
+                "onSearchChange",
+                "loading",
+                "error",
+                "onRetry",
+                "onAdd",
+                "onTestConnection",
+                "onEdit",
+                "onDelete"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "providers-providerstable--many-bound-nodes-and-legacy": {
+          "id": "providers-providerstable--many-bound-nodes-and-legacy",
+          "name": "Many Bound Nodes And Legacy",
+          "snippet": "const ManyBoundNodesAndLegacy = () => (\n  <ProvidersTable\n    providers={[\n      STORY_PROVIDERS[0]!,\n      {\n        id: 9,\n        name: 'legacy-manual-provider',\n        kind: 'manual',\n        category: 'vm',\n        configured_keys: [],\n        public_config: {},\n        last_test_ok: null,\n        last_test_at: null,\n        last_test_detail: '',\n        created_at: '2026-10-01T08:00:00Z',\n        updated_at: '2026-10-01T08:00:00Z',\n      },\n    ]}\n    descriptorByKind={new Map(MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]))}\n    boundNodesByProvider={new Map([\n      [\n        1,\n        Array.from({ length: 64 }, (_, i) => ({\n          ...MOCK_NODES[0]!,\n          id: 500 + i,\n          name: `edge-eu-${String(i + 1).padStart(3, '0')}`,\n        })),\n      ],\n    ])}\n    search=\"\"\n    onSearchChange={fn()}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    onAdd={fn()}\n    onTestConnection={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
+          "template": [
+            "const ManyBoundNodesAndLegacy = () => (\n  <ProvidersTable",
+            {
+              "kind": "attr",
+              "arg": "providers",
+              "text": "\n    providers={[\n      STORY_PROVIDERS[0]!,\n      {\n        id: 9,\n        name: 'legacy-manual-provider',\n        kind: 'manual',\n        category: 'vm',\n        configured_keys: [],\n        public_config: {},\n        last_test_ok: null,\n        last_test_at: null,\n        last_test_detail: '',\n        created_at: '2026-10-01T08:00:00Z',\n        updated_at: '2026-10-01T08:00:00Z',\n      },\n    ]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "descriptorByKind",
+              "text": "\n    descriptorByKind={new Map(MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]))}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "boundNodesByProvider",
+              "text": "\n    boundNodesByProvider={new Map([\n      [\n        1,\n        Array.from({ length: 64 }, (_, i) => ({\n          ...MOCK_NODES[0]!,\n          id: 500 + i,\n          name: `edge-eu-${String(i + 1).padStart(3, '0')}`,\n        })),\n      ],\n    ])}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "search",
+              "text": "\n    search=\"\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSearchChange",
+              "text": "\n    onSearchChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n    loading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRetry",
+              "text": "\n    onRetry={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onAdd",
+              "text": "\n    onAdd={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onTestConnection",
+              "text": "\n    onTestConnection={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onEdit",
+              "text": "\n    onEdit={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onDelete",
+              "text": "\n    onDelete={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "providers",
+                "descriptorByKind",
+                "boundNodesByProvider",
+                "search",
+                "onSearchChange",
+                "loading",
+                "error",
+                "onRetry",
+                "onAdd",
+                "onTestConnection",
+                "onEdit",
+                "onDelete"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `STORY_PROVIDERS` could not be resolved statically."
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

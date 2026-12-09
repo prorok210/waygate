@@ -1,0 +1,352 @@
+{
+  "components": {
+    "providers-providerconfigdialog": {
+      "id": "providers-providerconfigdialog",
+      "name": "ProviderConfigDialog",
+      "path": "./src/modules/providers/ui/ProviderConfigDialog.stories.tsx",
+      "import": "import { ProviderConfigDialog } from './ProviderConfigDialog';\nimport { MOCK_PROVIDER_CATALOG, MOCK_PROVIDERS, MOCK_NODES } from '@/app/mocks/fixtures';\nimport { fn } from 'storybook/test';",
+      "stories": {
+        "providers-providerconfigdialog--create-hetzner": {
+          "id": "providers-providerconfigdialog--create-hetzner",
+          "name": "Create Hetzner",
+          "snippet": "const CreateHetzner = () => (\n  <ProviderConfigDialog\n    mode=\"create\"\n    open\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'hetzner')}\n    onOpenChange={fn()}\n  />\n);",
+          "template": [
+            "const CreateHetzner = () => (\n  <ProviderConfigDialog",
+            {
+              "kind": "attr",
+              "arg": "mode",
+              "text": "\n    mode=\"create\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "descriptor",
+              "text": "\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'hetzner')}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "mode",
+                "open",
+                "descriptor",
+                "onOpenChange"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "providers-providerconfigdialog--create-sprintbox-expanded-advanced": {
+          "id": "providers-providerconfigdialog--create-sprintbox-expanded-advanced",
+          "name": "Create Sprintbox Expanded Advanced",
+          "snippet": "const CreateSprintboxExpandedAdvanced = () => (\n  <ProviderConfigDialog\n    mode=\"create\"\n    open\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'sprintbox')}\n    onOpenChange={fn()}\n  />\n);",
+          "template": [
+            "const CreateSprintboxExpandedAdvanced = () => (\n  <ProviderConfigDialog",
+            {
+              "kind": "attr",
+              "arg": "mode",
+              "text": "\n    mode=\"create\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "descriptor",
+              "text": "\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'sprintbox')}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "mode",
+                "open",
+                "descriptor",
+                "onOpenChange"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "providers-providerconfigdialog--create-cloudflare-with-zone-selection-and-test": {
+          "id": "providers-providerconfigdialog--create-cloudflare-with-zone-selection-and-test",
+          "name": "Create Cloudflare With Zone Selection And Test",
+          "snippet": "const CreateCloudflareWithZoneSelectionAndTest = () => (\n  <ProviderConfigDialog\n    mode=\"create\"\n    open\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}\n    onOpenChange={fn()}\n  />\n);",
+          "template": [
+            "const CreateCloudflareWithZoneSelectionAndTest = () => (\n  <ProviderConfigDialog",
+            {
+              "kind": "attr",
+              "arg": "mode",
+              "text": "\n    mode=\"create\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "descriptor",
+              "text": "\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "mode",
+                "open",
+                "descriptor",
+                "onOpenChange"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "providers-providerconfigdialog--edit-cloudflare-update-zone-only": {
+          "id": "providers-providerconfigdialog--edit-cloudflare-update-zone-only",
+          "name": "Edit Cloudflare Update Zone Only",
+          "snippet": "const EditCloudflareUpdateZoneOnly = () => (\n  <ProviderConfigDialog\n    mode=\"edit\"\n    open\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}\n    onOpenChange={fn()}\n    provider={MOCK_PROVIDERS[1]}\n    boundNodes={MOCK_NODES.slice(0, 1)}\n    onUpdated={fn()}\n  />\n);",
+          "template": [
+            "const EditCloudflareUpdateZoneOnly = () => (\n  <ProviderConfigDialog",
+            {
+              "kind": "attr",
+              "arg": "mode",
+              "text": "\n    mode=\"edit\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "descriptor",
+              "text": "\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "provider",
+              "text": "\n    provider={MOCK_PROVIDERS[1]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "boundNodes",
+              "text": "\n    boundNodes={MOCK_NODES.slice(0, 1)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onUpdated",
+              "text": "\n    onUpdated={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "mode",
+                "open",
+                "descriptor",
+                "onOpenChange",
+                "provider",
+                "boundNodes",
+                "onUpdated"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "providers-providerconfigdialog--edit-legacy-descriptor-missing": {
+          "id": "providers-providerconfigdialog--edit-legacy-descriptor-missing",
+          "name": "Edit Legacy Descriptor Missing",
+          "snippet": "const EditLegacyDescriptorMissing = () => (\n  <ProviderConfigDialog\n    mode=\"edit\"\n    open\n    descriptor={undefined}\n    onOpenChange={fn()}\n    provider={{\n      id: 99,\n      name: 'legacy-manual-vm',\n      kind: 'manual',\n      category: 'vm',\n      configured_keys: [],\n      public_config: {},\n      created_at: '2026-11-01T00:00:00Z',\n      updated_at: '2026-11-01T00:00:00Z',\n    }}\n    catalogLoading={false}\n  />\n);",
+          "template": [
+            "const EditLegacyDescriptorMissing = () => (\n  <ProviderConfigDialog",
+            {
+              "kind": "attr",
+              "arg": "mode",
+              "text": "\n    mode=\"edit\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "descriptor",
+              "text": "\n    descriptor={undefined}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "provider",
+              "text": "\n    provider={{\n      id: 99,\n      name: 'legacy-manual-vm',\n      kind: 'manual',\n      category: 'vm',\n      configured_keys: [],\n      public_config: {},\n      created_at: '2026-11-01T00:00:00Z',\n      updated_at: '2026-11-01T00:00:00Z',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "catalogLoading",
+              "text": "\n    catalogLoading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "mode",
+                "open",
+                "descriptor",
+                "onOpenChange",
+                "provider",
+                "catalogLoading"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "providers-providerconfigdialog--edit-catalog-load-error": {
+          "id": "providers-providerconfigdialog--edit-catalog-load-error",
+          "name": "Edit Catalog Load Error",
+          "snippet": "const EditCatalogLoadError = () => (\n  <ProviderConfigDialog\n    mode=\"edit\"\n    open\n    descriptor={undefined}\n    onOpenChange={fn()}\n    provider={MOCK_PROVIDERS[1]}\n    catalogLoading={false}\n    catalogError=\"500: failed to load provider catalog\"\n    onRetryCatalog={fn()}\n  />\n);",
+          "template": [
+            "const EditCatalogLoadError = () => (\n  <ProviderConfigDialog",
+            {
+              "kind": "attr",
+              "arg": "mode",
+              "text": "\n    mode=\"edit\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "descriptor",
+              "text": "\n    descriptor={undefined}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "provider",
+              "text": "\n    provider={MOCK_PROVIDERS[1]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "catalogLoading",
+              "text": "\n    catalogLoading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "catalogError",
+              "text": "\n    catalogError=\"500: failed to load provider catalog\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRetryCatalog",
+              "text": "\n    onRetryCatalog={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "mode",
+                "open",
+                "descriptor",
+                "onOpenChange",
+                "provider",
+                "catalogLoading",
+                "catalogError",
+                "onRetryCatalog"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
