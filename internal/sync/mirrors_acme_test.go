@@ -647,6 +647,7 @@ func TestMirrorManager_ACMEIssueContextDeadlineAndTimeoutPersistence(t *testing.
 		propErr      = errors.Join(acme.ErrDNSPropagationTimeout, errors.New("for _acme-challenge.prop.example.com after 1m30s: expected TXT record not observed in DNS"))
 		fakeACME     *fakeACMEIssuer
 		shortTimeout bool
+		shortEntered bool
 	)
 	fakeACME = &fakeACMEIssuer{
 		t:        t,
@@ -657,6 +658,9 @@ func TestMirrorManager_ACMEIssueContextDeadlineAndTimeoutPersistence(t *testing.
 			issueMu.Lock()
 			gotDeadline, hasDeadline = dl, ok
 			useShort := shortTimeout
+			if useShort {
+				shortEntered = true
+			}
 			issueMu.Unlock()
 			if useShort {
 				<-issueCtx.Done()
@@ -717,10 +721,14 @@ func TestMirrorManager_ACMEIssueContextDeadlineAndTimeoutPersistence(t *testing.
 	issueMu.Lock()
 	shortTimeout = true
 	issueMu.Unlock()
-	renewCtx, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+	renewCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
 	defer cancel()
 	_, err = mgr.RenewMirror(renewCtx, created.ID)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
+	issueMu.Lock()
+	entered := shortEntered
+	issueMu.Unlock()
+	require.True(t, entered, "RenewMirror must reach ACME Issue before renewCtx deadline expires")
 
 	persisted, err := mgr.GetMirror(ctx, created.ID)
 	require.NoError(t, err)
