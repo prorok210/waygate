@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"time"
 	"unicode"
@@ -177,11 +178,30 @@ func sanitizeValue(v any, depth int) any {
 		return sanitizeStringMap(val)
 	case []any:
 		return sanitizeAnySlice(val, depth+1)
-	case fmt.Stringer:
-		return sanitizeAuditString(val.String())
 	default:
-		return sanitizeAuditString(fmt.Sprintf("%v", val))
+		return sanitizeFallbackValue(v, depth)
 	}
+}
+
+func sanitizeFallbackValue(v any, depth int) any {
+	rv := reflect.ValueOf(v)
+	if rv.Kind() == reflect.Pointer {
+		if rv.IsNil() {
+			return nil
+		}
+		if s, ok := v.(fmt.Stringer); ok {
+			return sanitizeAuditString(s.String())
+		}
+		elem := rv.Elem()
+		if !elem.CanInterface() {
+			return nil
+		}
+		return sanitizeValue(elem.Interface(), depth+1)
+	}
+	if s, ok := v.(fmt.Stringer); ok {
+		return sanitizeAuditString(s.String())
+	}
+	return sanitizeAuditString(fmt.Sprintf("%v", v))
 }
 
 func sanitizeStringSlice(vals []string) []string {

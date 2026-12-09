@@ -13,12 +13,12 @@ import (
 	clustersync "github.com/prorok210/waygate/internal/sync"
 )
 
-const mirrorProvisionWriteDeadline = 3 * time.Minute
+const mirrorRenewWriteDeadline = 3 * time.Minute
 
-func (s *Server) mirrorProvisionContext(reqCtx context.Context, w http.ResponseWriter) (context.Context, context.CancelFunc) {
+func (s *Server) mirrorRenewContext(reqCtx context.Context, w http.ResponseWriter) (context.Context, context.CancelFunc) {
 	rc := http.NewResponseController(w)
-	_ = rc.SetWriteDeadline(time.Now().Add(mirrorProvisionWriteDeadline))
-	return context.WithTimeout(reqCtx, mirrorProvisionWriteDeadline)
+	_ = rc.SetWriteDeadline(time.Now().Add(mirrorRenewWriteDeadline))
+	return context.WithTimeout(reqCtx, mirrorRenewWriteDeadline)
 }
 
 func (s *Server) routeMirrors(w http.ResponseWriter, r *http.Request) {
@@ -146,9 +146,9 @@ func (s *Server) routeMirrorRenew(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid mirror id")
 		return
 	}
-	provCtx, cancelProv := s.mirrorProvisionContext(r.Context(), w)
-	defer cancelProv()
-	updated, err := s.mirrors.RenewMirror(provCtx, id)
+	renewCtx, cancelRenew := s.mirrorRenewContext(r.Context(), w)
+	defer cancelRenew()
+	updated, err := s.mirrors.RenewMirror(renewCtx, id)
 	if err != nil {
 		s.writeMirrorError(w, err)
 		return
@@ -225,9 +225,7 @@ func (s *Server) handleCreateMirror(w http.ResponseWriter, r *http.Request, ac *
 		handleDecodeError(w, err)
 		return
 	}
-	provCtx, cancelProv := s.mirrorProvisionContext(r.Context(), w)
-	defer cancelProv()
-	created, err := s.mirrors.CreateMirror(provCtx, clustersync.CreateMirrorInput{
+	created, err := s.mirrors.CreateMirror(r.Context(), clustersync.CreateMirrorInput{
 		NodeID:        req.NodeID,
 		Domain:        req.Domain,
 		ListenMode:    req.ListenMode,
@@ -250,17 +248,7 @@ func (s *Server) handleCreateMirror(w http.ResponseWriter, r *http.Request, ac *
 	}
 	postCtx, cancelPost := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
 	defer cancelPost()
-	_ = s.auth.Audit().Record(postCtx, ac.Admin.Username, "mirror.create", "mirror", strconv.FormatInt(created.ID, 10), map[string]any{
-		"node_id":         created.NodeID,
-		"domain":          created.Domain,
-		"listen_mode":     created.ListenMode,
-		"listen_port":     created.ListenPort,
-		"tls_mode":        created.TLSMode,
-		"dns_provider_id": created.DNSProviderID,
-		"auto_dns":        created.AutoDNS,
-		"dns_proxied":     created.DNSProxied,
-		"enabled":         created.Enabled,
-	})
+	_ = s.auth.Audit().Record(postCtx, ac.Admin.Username, "mirror.create", "mirror", strconv.FormatInt(created.ID, 10), mirrorAuditMeta(created))
 	writeJSON(w, http.StatusCreated, mirrorToDTO(*created))
 }
 
@@ -277,9 +265,7 @@ func (s *Server) handlePatchMirror(w http.ResponseWriter, r *http.Request, ac *a
 	certReplaced := (req.CertPEM != nil && strings.TrimSpace(*req.CertPEM) != "") ||
 		(req.KeyPEM != nil && strings.TrimSpace(*req.KeyPEM) != "")
 
-	provCtx, cancelProv := s.mirrorProvisionContext(r.Context(), w)
-	defer cancelProv()
-	updated, err := s.mirrors.UpdateMirror(provCtx, id, clustersync.UpdateMirrorInput{
+	updated, err := s.mirrors.UpdateMirror(r.Context(), id, clustersync.UpdateMirrorInput{
 		NodeID:           req.NodeID,
 		Domain:           req.Domain,
 		ListenMode:       req.ListenMode,
@@ -303,19 +289,28 @@ func (s *Server) handlePatchMirror(w http.ResponseWriter, r *http.Request, ac *a
 	}
 	postCtx, cancelPost := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
 	defer cancelPost()
-	_ = s.auth.Audit().Record(postCtx, ac.Admin.Username, "mirror.update", "mirror", strconv.FormatInt(updated.ID, 10), map[string]any{
-		"node_id":         updated.NodeID,
-		"domain":          updated.Domain,
-		"listen_mode":     updated.ListenMode,
-		"listen_port":     updated.ListenPort,
-		"tls_mode":        updated.TLSMode,
-		"dns_provider_id": updated.DNSProviderID,
-		"auto_dns":        updated.AutoDNS,
-		"dns_proxied":     updated.DNSProxied,
-		"enabled":         updated.Enabled,
-		"cert_replaced":   certReplaced,
-	})
+	auditMeta := mirrorAuditMeta(updated)
+	auditMeta["cert_replaced"] = certReplaced
+	_ = s.auth.Audit().Record(postCtx, ac.Admin.Username, "mirror.update", "mirror", strconv.FormatInt(updated.ID, 10), auditMeta)
 	writeJSON(w, http.StatusOK, mirrorToDTO(*updated))
+}
+
+func mirrorAuditMeta(m *store.SubscriptionMirror) map[string]any {
+	var dnsProviderID any
+	if m.DNSProviderID != nil {
+		dnsProviderID = *m.DNSProviderID
+	}
+	return map[string]any{
+		"node_id":         m.NodeID,
+		"domain":          m.Domain,
+		"listen_mode":     m.ListenMode,
+		"listen_port":     m.ListenPort,
+		"tls_mode":        m.TLSMode,
+		"dns_provider_id": dnsProviderID,
+		"auto_dns":        m.AutoDNS,
+		"dns_proxied":     m.DNSProxied,
+		"enabled":         m.Enabled,
+	}
 }
 
 func (s *Server) handleDeleteMirror(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {

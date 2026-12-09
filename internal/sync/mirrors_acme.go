@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/prorok210/waygate/internal/acme"
@@ -38,37 +37,70 @@ type ACMEIssuer interface {
 	Issue(ctx context.Context, req acme.IssueRequest) (*acme.IssuedCert, error)
 }
 
-// RenewMirror manually triggers ACME certificate issuance/renewal for mirror id,
-// persists the rotated TLS bundle, pushes it to the node agent, and re-probes health.
-func (m *MirrorManager) RenewMirror(ctx context.Context, id int64) (*store.SubscriptionMirror, error) {
+func (m *MirrorManager) validateRenewPreconditions(ctx context.Context, id int64) (*store.SubscriptionMirror, *store.Node, error) {
 	mir, err := m.store.GetMirror(ctx, id)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !IsACMETLSMode(mir.TLSMode) {
-		return nil, fmt.Errorf("%w: mirror %d uses tls_mode %q which does not support ACME renewal", ErrMirrorInvalid, id, mir.TLSMode)
+		return nil, nil, fmt.Errorf("%w: mirror %d uses tls_mode %q which does not support ACME renewal", ErrMirrorInvalid, id, mir.TLSMode)
 	}
 	node, err := m.requireReverseNode(ctx, mir.NodeID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !node.Enabled {
-		return nil, fmt.Errorf("%w: node %q is disabled", ErrMirrorInvalid, node.Name)
+		return nil, nil, fmt.Errorf("%w: node %q is disabled", ErrMirrorInvalid, node.Name)
 	}
 	if m.acme == nil {
-		return nil, fmt.Errorf("%w: ACME manager is not configured", ErrMirrorInvalid)
+		return nil, nil, fmt.Errorf("%w: ACME manager is not configured", ErrMirrorInvalid)
+	}
+	return mir, node, nil
+}
+
+// RenewMirror cancels any superseded in-flight provisioning for mirror id, manually triggers
+// ACME certificate issuance/renewal, persists the rotated TLS bundle, pushes it to the node agent,
+// and re-probes health.
+func (m *MirrorManager) RenewMirror(ctx context.Context, id int64) (*store.SubscriptionMirror, error) {
+	if _, _, err := m.validateRenewPreconditions(ctx, id); err != nil {
+		return nil, err
+	}
+
+	slot := m.mirrorSlot(id)
+	slot.writeMu.Lock()
+	gen, prevDone := m.supersedeMirrorJob(id)
+	slot.writeMu.Unlock()
+
+	if prevDone != nil {
+		select {
+		case <-prevDone:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+
+	slot.execMu.Lock()
+	defer slot.execMu.Unlock()
+
+	if !m.isCurrentGeneration(id, gen) {
+		return m.store.GetMirror(ctx, id)
+	}
+	mir, node, err := m.validateRenewPreconditions(ctx, id)
+	if err != nil {
+		return nil, err
 	}
 
 	if mir.AutoDNS && mir.DNSProviderID != nil {
 		if dnsErr := m.syncMirrorAutoDNS(ctx, node, *mir); dnsErr != nil {
 			errText := SanitizeReconcileText(dnsErr.Error())
-			m.recordACMEFailure(ctx, mir, errText)
+			m.recordACMEFailureForGen(ctx, id, gen, errText)
+			m.notifyDetached(ctx)
 			return nil, fmt.Errorf("sync auto_dns before ACME renew: %w", dnsErr)
 		}
 	}
 
-	issueErr := m.issueAndPersistCert(ctx, *node, *mir)
-	if issueErr != nil {
+	if issueErr := m.issueAndPersistCertLocked(ctx, *node, *mir, gen, true); issueErr != nil {
+		m.notifyDetached(ctx)
 		return nil, issueErr
 	}
 
@@ -76,12 +108,20 @@ func (m *MirrorManager) RenewMirror(ctx context.Context, id int64) (*store.Subsc
 	if err != nil {
 		return nil, err
 	}
-	_ = m.reconcileAndProbeAfterWrite(ctx, updated)
+	if m.isCurrentGeneration(id, gen) {
+		_ = m.reconcileAndProbeForGen(ctx, updated, gen, true)
+	}
 	if fresh, gerr := m.store.GetMirror(ctx, id); gerr == nil {
 		updated = fresh
 	}
 	m.notifyAll(ctx)
 	return updated, nil
+}
+
+func (m *MirrorManager) notifyDetached(ctx context.Context) {
+	notifyCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultMirrorFailureWriteWait)
+	defer cancel()
+	m.notifyAll(notifyCtx)
 }
 
 func (m *MirrorManager) runRenewalPass(ctx context.Context) {
@@ -100,27 +140,49 @@ func (m *MirrorManager) runRenewalPass(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if !m.shouldAttemptScheduledRenew(mir, now) {
+		if m.isProvisioningInFlight(mir.ID) || !m.shouldAttemptScheduledRenew(mir, now) {
 			continue
 		}
-		node, nerr := m.store.GetNodeByID(ctx, mir.NodeID)
-		if nerr != nil || !node.Enabled || node.ConnectionMode != store.NodeConnectionModeReverse {
-			continue
-		}
-		if err := m.issueAndPersistCert(ctx, *node, mir); err != nil {
-			m.recordRenewFailureBackoff(mir.ID, now)
-			m.logger.Warn("scheduled ACME mirror renewal failed", "mirror_id", mir.ID, "domain", mir.Domain, "err", SanitizeReconcileText(err.Error()))
-			continue
-		}
-		m.resetRenewBackoff(mir.ID)
-		renewedAny = true
-		if updated, gerr := m.store.GetMirror(ctx, mir.ID); gerr == nil {
-			_ = m.reconcileAndProbeAfterWrite(ctx, updated)
+		if m.attemptScheduledRenewOne(ctx, mir.ID, now) {
+			renewedAny = true
 		}
 	}
 	if renewedAny {
 		m.notifyAll(ctx)
 	}
+}
+
+func (m *MirrorManager) attemptScheduledRenewOne(ctx context.Context, mirrorID int64, now time.Time) bool {
+	slot := m.mirrorSlot(mirrorID)
+	if !slot.execMu.TryLock() {
+		return false
+	}
+	defer slot.execMu.Unlock()
+
+	if m.isProvisioningInFlight(mirrorID) {
+		return false
+	}
+	gen := m.currentGeneration(mirrorID)
+	mir, err := m.store.GetMirror(ctx, mirrorID)
+	if err != nil || !m.shouldAttemptScheduledRenew(*mir, now) {
+		return false
+	}
+	node, nerr := m.store.GetNodeByID(ctx, mir.NodeID)
+	if nerr != nil || !node.Enabled || node.ConnectionMode != store.NodeConnectionModeReverse {
+		return false
+	}
+	if err := m.issueAndPersistCertLocked(ctx, *node, *mir, gen, false); err != nil {
+		if ctx.Err() == nil && m.isCurrentGeneration(mirrorID, gen) {
+			m.recordRenewFailureBackoff(mir.ID, now)
+			m.logger.Warn("scheduled ACME mirror renewal failed", "mirror_id", mir.ID, "domain", mir.Domain, "err", SanitizeReconcileText(err.Error()))
+		}
+		return false
+	}
+	m.resetRenewBackoff(mir.ID)
+	if updated, gerr := m.store.GetMirror(ctx, mir.ID); gerr == nil && m.isCurrentGeneration(mirrorID, gen) {
+		_ = m.reconcileAndProbeForGen(ctx, updated, gen, true)
+	}
+	return true
 }
 
 func (m *MirrorManager) shouldAttemptScheduledRenew(mir store.SubscriptionMirror, now time.Time) bool {
@@ -171,25 +233,18 @@ func (m *MirrorManager) resetRenewBackoff(mirrorID int64) {
 	m.renewMu.Unlock()
 }
 
-func (m *MirrorManager) mirrorIssueLock(mirrorID int64) *sync.Mutex {
-	m.renewMu.Lock()
-	defer m.renewMu.Unlock()
-	mu, ok := m.issueLocks[mirrorID]
-	if !ok {
-		mu = &sync.Mutex{}
-		m.issueLocks[mirrorID] = mu
-	}
-	return mu
-}
-
-func (m *MirrorManager) issueAndPersistCert(ctx context.Context, node store.Node, mir store.SubscriptionMirror) error {
-	lock := m.mirrorIssueLock(mir.ID)
-	lock.Lock()
-	defer lock.Unlock()
-
+func (m *MirrorManager) issueAndPersistCertLocked(
+	ctx context.Context,
+	node store.Node,
+	mir store.SubscriptionMirror,
+	gen uint64,
+	persistFailureOnCtxDone bool,
+) error {
 	req, err := m.buildACMEIssueRequest(ctx, node, mir)
 	if err != nil {
-		m.recordACMEFailure(ctx, &mir, SanitizeReconcileText(err.Error()))
+		if persistFailureOnCtxDone || ctx.Err() == nil {
+			m.recordACMEFailureForGen(ctx, mir.ID, gen, SanitizeReconcileText(err.Error()))
+		}
 		return err
 	}
 
@@ -198,8 +253,10 @@ func (m *MirrorManager) issueAndPersistCert(ctx context.Context, node store.Node
 
 	issued, err := m.acme.Issue(issueCtx, req)
 	if err != nil {
-		errText := SanitizeReconcileText(err.Error())
-		m.recordACMEFailure(ctx, &mir, errText)
+		if persistFailureOnCtxDone || ctx.Err() == nil {
+			errText := SanitizeReconcileText(err.Error())
+			m.recordACMEFailureForGen(ctx, mir.ID, gen, errText)
+		}
 		return err
 	}
 
@@ -211,6 +268,12 @@ func (m *MirrorManager) issueAndPersistCert(ctx context.Context, node store.Node
 	issuedKeyBytes := []byte(issued.KeyPEM)
 	crypto.SecureZero(issuedKeyBytes)
 
+	slot := m.mirrorSlot(mir.ID)
+	slot.writeMu.Lock()
+	defer slot.writeMu.Unlock()
+	if !m.isCurrentGeneration(mir.ID, gen) {
+		return nil
+	}
 	fresh, err := m.store.GetMirror(ctx, mir.ID)
 	if err != nil {
 		return err
@@ -288,10 +351,16 @@ func (m *MirrorManager) buildACMEIssueRequest(ctx context.Context, node store.No
 	}
 }
 
-func (m *MirrorManager) recordACMEFailure(ctx context.Context, mir *store.SubscriptionMirror, reason string) {
+func (m *MirrorManager) recordACMEFailureForGen(ctx context.Context, mirrorID int64, gen uint64, reason string) {
+	slot := m.mirrorSlot(mirrorID)
+	slot.writeMu.Lock()
+	defer slot.writeMu.Unlock()
+	if !m.isCurrentGeneration(mirrorID, gen) {
+		return
+	}
 	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultMirrorFailureWriteWait)
 	defer cancel()
-	fresh, err := m.store.GetMirror(writeCtx, mir.ID)
+	fresh, err := m.store.GetMirror(writeCtx, mirrorID)
 	if err != nil {
 		return
 	}

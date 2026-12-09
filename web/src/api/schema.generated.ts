@@ -841,7 +841,10 @@ export type paths = {
          */
         get: operations["listMirrors"];
         put?: never;
-        /** Create a managed subscription mirror */
+        /**
+         * Create a managed subscription mirror
+         * @description Validates and persists a managed subscription mirror immediately with status `provisioning` (or `disabled` when created disabled), then runs Auto-DNS sync, ACME certificate issuance, node agent reconciliation, and initial HTTPS health probing asynchronously in the background with live updates broadcast over SSE `mirrors.updated`.
+         */
         post: operations["createMirror"];
         delete?: never;
         options?: never;
@@ -864,7 +867,10 @@ export type paths = {
         delete: operations["deleteMirror"];
         options?: never;
         head?: never;
-        /** Update a managed subscription mirror */
+        /**
+         * Update a managed subscription mirror
+         * @description Validates and persists mirror configuration updates immediately. When changes require Auto-DNS sync, ACME certificate re-issuance, agent reconciliation, or health probing on an enabled mirror, transitions status to `provisioning`, cancels any superseded in-flight provisioning for this mirror, and executes the provisioning pipeline asynchronously with SSE `mirrors.updated` notifications.
+         */
         patch: operations["updateMirror"];
         trace?: never;
     };
@@ -6540,7 +6546,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Managed subscription mirror created. */
+            /** @description Managed subscription mirror created (background provisioning started when enabled). */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -6637,7 +6643,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Updated managed subscription mirror metadata. */
+            /** @description Updated managed subscription mirror metadata (background provisioning scheduled when required). */
             200: {
                 headers: {
                     [name: string]: unknown;

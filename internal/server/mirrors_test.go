@@ -367,6 +367,12 @@ func TestMirrorAdminHandlersAuditAndValidation(t *testing.T) {
 	assert.Equal(t, "mirror.create", logs[0].Action)
 	assert.NotContains(t, logs[0].MetaJSON, "PRIVATE KEY")
 	assert.NotContains(t, logs[0].MetaJSON, "CERT")
+	assert.NotContains(t, logs[0].MetaJSON, "0x")
+	var createMeta map[string]any
+	require.NoError(t, json.Unmarshal([]byte(logs[0].MetaJSON), &createMeta))
+	dnsVal, hasDNSKey := createMeta["dns_provider_id"]
+	assert.True(t, hasDNSKey)
+	assert.Nil(t, dnsVal)
 
 	// Invalid ?node_id query fails with 400.
 	badQueryRec := env.doReq(http.MethodGet, "/api/v1/mirrors?node_id=bad", nil, sess)
@@ -377,6 +383,86 @@ func TestMirrorAdminHandlersAuditAndValidation(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, badDelRec.Code)
 }
 
+func TestMirrorAuditLogDNSProviderIDValue(t *testing.T) {
+	ctx := context.Background()
+	mockMirrors := NewMockMirrorService(t)
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.Mirrors = mockMirrors
+	})
+	sess := env.fastLogin(t)
+
+	now := time.Now().UTC()
+	dnsIDCreate := int64(7)
+	created := store.SubscriptionMirror{
+		ID: 11, NodeID: 2, NodeName: "edge-2", NodeConnectionMode: store.NodeConnectionModeReverse,
+		Domain: "dns-audit.example.com", ListenMode: store.MirrorListenModeDedicatedPort, ListenPort: 2096,
+		TLSMode: store.MirrorTLSModeACMEDNS01, DNSProviderID: &dnsIDCreate, AutoDNS: true,
+		Enabled: true, Status: store.MirrorStatusActive, CreatedAt: now, UpdatedAt: now,
+	}
+	mockMirrors.EXPECT().CreateMirror(mock.Anything, mock.Anything).Return(&created, nil).Once()
+
+	rec := env.doReq(http.MethodPost, "/api/v1/mirrors", map[string]any{
+		"node_id": 2, "domain": "dns-audit.example.com", "listen_port": 2096,
+		"tls_mode": store.MirrorTLSModeACMEDNS01, "dns_provider_id": dnsIDCreate, "auto_dns": true,
+	}, sess)
+	require.Equal(t, http.StatusCreated, rec.Code)
+
+	dnsIDUpdate := int64(9)
+	updatedWithDNS := created
+	updatedWithDNS.DNSProviderID = &dnsIDUpdate
+	mockMirrors.EXPECT().UpdateMirror(mock.Anything, int64(11), mock.Anything).Return(&updatedWithDNS, nil).Once()
+
+	patchRec := env.doReq(http.MethodPatch, "/api/v1/mirrors/11", map[string]any{
+		"dns_provider_id": dnsIDUpdate,
+	}, sess)
+	require.Equal(t, http.StatusOK, patchRec.Code)
+
+	updatedCleared := created
+	updatedCleared.DNSProviderID = nil
+	updatedCleared.AutoDNS = false
+	mockMirrors.EXPECT().UpdateMirror(mock.Anything, int64(11), mock.Anything).Return(&updatedCleared, nil).Once()
+
+	clearRec := env.doReq(http.MethodPatch, "/api/v1/mirrors/11", map[string]any{
+		"clear_dns_provider": true,
+		"auto_dns":           false,
+	}, sess)
+	require.Equal(t, http.StatusOK, clearRec.Code)
+
+	createLogs, err := env.st.ListAuditLogs(ctx, store.AuditLogFilter{Action: "mirror.create", TargetKind: "mirror", Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, createLogs, 1)
+	assert.NotContains(t, createLogs[0].MetaJSON, "0x")
+	var createMeta map[string]any
+	require.NoError(t, json.Unmarshal([]byte(createLogs[0].MetaJSON), &createMeta))
+	require.IsType(t, float64(0), createMeta["dns_provider_id"])
+	assert.InDelta(t, float64(7), createMeta["dns_provider_id"], 0)
+
+	updateLogs, err := env.st.ListAuditLogs(ctx, store.AuditLogFilter{Action: "mirror.update", TargetKind: "mirror", Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, updateLogs, 2)
+
+	var seenID9, seenNil bool
+	for _, entry := range updateLogs {
+		assert.NotContains(t, entry.MetaJSON, "0x")
+		var meta map[string]any
+		require.NoError(t, json.Unmarshal([]byte(entry.MetaJSON), &meta))
+		val, ok := meta["dns_provider_id"]
+		require.True(t, ok, "expected dns_provider_id key in mirror.update audit meta")
+		switch v := val.(type) {
+		case float64:
+			if v == 9 {
+				seenID9 = true
+			}
+		case nil:
+			seenNil = true
+		default:
+			t.Fatalf("unexpected dns_provider_id type %T (%v) in mirror.update audit meta", val, val)
+		}
+	}
+	assert.True(t, seenID9, "expected mirror.update audit entry with dns_provider_id=9")
+	assert.True(t, seenNil, "expected mirror.update audit entry with dns_provider_id=null")
+}
+
 func TestMirrorProvisionRealTCPWriteTimeoutBypass(t *testing.T) {
 	mockMirrors := NewMockMirrorService(t)
 	env := newTestEnv(t, func(cfg *Config) {
@@ -385,31 +471,29 @@ func TestMirrorProvisionRealTCPWriteTimeoutBypass(t *testing.T) {
 	sess := env.fastLogin(t)
 
 	now := time.Now().UTC()
-	sample := store.SubscriptionMirror{
+	provisioning := store.SubscriptionMirror{
 		ID: 7, NodeID: 2, NodeName: "edge-2", NodeConnectionMode: store.NodeConnectionModeReverse,
 		Domain: "slow-dns01.example.com", ListenMode: store.MirrorListenModeDedicatedPort, ListenPort: 2096,
-		TLSMode: store.MirrorTLSModeACMEDNS01, Enabled: true, Status: store.MirrorStatusActive,
+		TLSMode: store.MirrorTLSModeACMEDNS01, Enabled: true, Status: store.MirrorStatusProvisioning,
 		CreatedAt: now, UpdatedAt: now,
 	}
+	renewed := provisioning
+	renewed.Status = store.MirrorStatusActive
 
-	var createDeadlineRemaining, patchDeadlineRemaining, renewDeadlineRemaining atomic.Int64
+	var createHasDeadline, patchHasDeadline atomic.Bool
+	var renewDeadlineRemaining atomic.Int64
 	mockMirrors.EXPECT().CreateMirror(mock.Anything, mock.Anything).RunAndReturn(
 		func(ctx context.Context, _ clustersync.CreateMirrorInput) (*store.SubscriptionMirror, error) {
-			if dl, ok := ctx.Deadline(); ok {
-				createDeadlineRemaining.Store(int64(time.Until(dl)))
-			}
-			// Sleep past http.Server.WriteTimeout (50ms) to verify SetWriteDeadline extended it.
-			time.Sleep(110 * time.Millisecond)
-			return &sample, nil
+			_, ok := ctx.Deadline()
+			createHasDeadline.Store(ok)
+			return &provisioning, nil
 		},
 	).Once()
 	mockMirrors.EXPECT().UpdateMirror(mock.Anything, int64(7), mock.Anything).RunAndReturn(
 		func(ctx context.Context, _ int64, _ clustersync.UpdateMirrorInput) (*store.SubscriptionMirror, error) {
-			if dl, ok := ctx.Deadline(); ok {
-				patchDeadlineRemaining.Store(int64(time.Until(dl)))
-			}
-			time.Sleep(110 * time.Millisecond)
-			return &sample, nil
+			_, ok := ctx.Deadline()
+			patchHasDeadline.Store(ok)
+			return &provisioning, nil
 		},
 	).Once()
 	mockMirrors.EXPECT().RenewMirror(mock.Anything, int64(7)).RunAndReturn(
@@ -417,8 +501,9 @@ func TestMirrorProvisionRealTCPWriteTimeoutBypass(t *testing.T) {
 			if dl, ok := ctx.Deadline(); ok {
 				renewDeadlineRemaining.Store(int64(time.Until(dl)))
 			}
+			// Sleep past http.Server.WriteTimeout (50ms) to verify SetWriteDeadline extended it for synchronous /renew.
 			time.Sleep(110 * time.Millisecond)
-			return &sample, nil
+			return &renewed, nil
 		},
 	).Once()
 
@@ -428,7 +513,7 @@ func TestMirrorProvisionRealTCPWriteTimeoutBypass(t *testing.T) {
 	httpSrv := &http.Server{
 		Handler:           env.srv,
 		ReadHeaderTimeout: 5 * time.Second,
-		WriteTimeout:      50 * time.Millisecond, // must be extended by mirrorProvisionContext
+		WriteTimeout:      50 * time.Millisecond, // must be extended by mirrorRenewContext for /renew
 	}
 	serveDone := make(chan struct{})
 	go func() {
@@ -471,14 +556,20 @@ func TestMirrorProvisionRealTCPWriteTimeoutBypass(t *testing.T) {
 	})
 	defer func() { _ = createResp.Body.Close() }()
 	require.Equal(t, http.StatusCreated, createResp.StatusCode)
-	assert.Greater(t, time.Duration(createDeadlineRemaining.Load()), 2*time.Minute)
+	var createdDTO MirrorDTO
+	require.NoError(t, json.NewDecoder(createResp.Body).Decode(&createdDTO))
+	assert.Equal(t, store.MirrorStatusProvisioning, createdDTO.Status)
+	assert.False(t, createHasDeadline.Load(), "async POST /api/v1/mirrors should not inject a 3-minute provision deadline")
 
 	patchResp := doAuthReq(http.MethodPatch, "/api/v1/mirrors/7", map[string]any{
 		"domain": "slow-dns01-updated.example.com",
 	})
 	defer func() { _ = patchResp.Body.Close() }()
 	require.Equal(t, http.StatusOK, patchResp.StatusCode)
-	assert.Greater(t, time.Duration(patchDeadlineRemaining.Load()), 2*time.Minute)
+	var patchedDTO MirrorDTO
+	require.NoError(t, json.NewDecoder(patchResp.Body).Decode(&patchedDTO))
+	assert.Equal(t, store.MirrorStatusProvisioning, patchedDTO.Status)
+	assert.False(t, patchHasDeadline.Load(), "async PATCH /api/v1/mirrors/{id} should not inject a 3-minute provision deadline")
 
 	renewResp := doAuthReq(http.MethodPost, "/api/v1/mirrors/7/renew", nil)
 	defer func() { _ = renewResp.Body.Close() }()

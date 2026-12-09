@@ -299,22 +299,21 @@ export function createMockMirror(req: Partial<CreateMirrorPayload>): {
           acme_provider: req.acme_provider ?? 'letsencrypt',
           ...(req.acme_email ? { acme_email: req.acme_email } : {}),
           ...(tlsMode === 'acme_dns01' ? { acme_dns_provider: 'cloudflare' } : {}),
-          acme_last_renew_at: STORY_NOW,
         }
-      : {}),
+      : {
+          cert_not_after: '2027-12-01T00:00:00Z',
+          cert_issuer: 'Example Origin CA',
+          cert_fingerprint: 'deadbeef00112233445566778899',
+        }),
     ...(req.dns_provider_id ? { dns_provider_id: req.dns_provider_id } : {}),
     ...(req.dns_zone_id ? { dns_zone_id: req.dns_zone_id } : {}),
     ...(req.dns_zone_name ? { dns_zone_name: req.dns_zone_name } : {}),
     auto_dns: Boolean(req.auto_dns),
     dns_proxied: Boolean(req.auto_dns && tlsMode !== 'acme_alpn01' && req.dns_proxied),
-    cert_not_after: '2027-12-01T00:00:00Z',
-    cert_issuer: isAcme ? "Let's Encrypt" : 'Example Origin CA',
-    cert_fingerprint: 'deadbeef00112233445566778899',
-    has_cert: true,
+    has_cert: !isAcme,
     enabled,
-    status: enabled ? 'active' : 'disabled',
-    last_check_at: STORY_NOW,
-    last_latency_ms: enabled ? 24 : 0,
+    status: enabled ? 'provisioning' : 'disabled',
+    last_latency_ms: 0,
     consecutive_failures: 0,
     last_error: '',
     created_at: STORY_NOW,
@@ -345,10 +344,21 @@ export function patchMockMirror(
   const nextAutoDns = patch.auto_dns ?? cur.auto_dns;
   const nextProxied =
     nextAutoDns && nextTlsMode !== 'acme_alpn01' ? (patch.dns_proxied ?? cur.dns_proxied) : false;
+  const nextListenMode = (patch.listen_mode ?? cur.listen_mode) as MirrorListenMode;
+  const needsReprovision =
+    enabled &&
+    (cur.status !== 'active' ||
+      nextDomain !== cur.domain ||
+      nextPort !== cur.listen_port ||
+      nextListenMode !== cur.listen_mode ||
+      nextTlsMode !== cur.tls_mode ||
+      nextAutoDns !== cur.auto_dns ||
+      nextProxied !== cur.dns_proxied ||
+      !cur.enabled);
   const updated: MirrorRecordDTO = {
     ...cur,
     domain: nextDomain,
-    listen_mode: (patch.listen_mode ?? cur.listen_mode) as MirrorListenMode,
+    listen_mode: nextListenMode,
     listen_port: nextPort,
     tls_mode: nextTlsMode,
     acme_provider: patch.acme_provider ?? cur.acme_provider,
@@ -360,8 +370,8 @@ export function patchMockMirror(
     dns_proxied: nextProxied,
     url: buildMirrorOrigin(nextDomain, nextPort),
     enabled,
-    status: enabled ? (cur.status === 'disabled' ? 'active' : cur.status) : 'disabled',
-    last_error: enabled ? cur.last_error : '',
+    status: enabled ? (needsReprovision ? 'provisioning' : cur.status) : 'disabled',
+    last_error: enabled && !needsReprovision ? cur.last_error : '',
     updated_at: STORY_NOW,
   };
   mirrorsState[idx] = updated;

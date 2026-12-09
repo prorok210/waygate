@@ -526,18 +526,6 @@ func mirrorPortConflictError(
 	return ""
 }
 
-func (m *MirrorManager) syncHAProxyIfNeeded(ctx context.Context, node store.Node, mirrors []store.SubscriptionMirror) error {
-	if normalizeNodeCoreType(node.CoreType) != core.CoreTypeHAProxy || m.syncNodeCore == nil {
-		return nil
-	}
-	for _, mir := range mirrors {
-		if mir.ListenMode == store.MirrorListenModeHAProxySNI {
-			return m.syncNodeCore(ctx, node.ID)
-		}
-	}
-	return nil
-}
-
 func (m *MirrorManager) effectiveHAProxyMirrorPort() int {
 	if m != nil && m.haproxyMirrorPort > 0 {
 		return m.haproxyMirrorPort

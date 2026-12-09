@@ -143,6 +143,7 @@ func TestPreflightAndValidationModeMatrixAndPortCollisions(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
+	defer mgr.Close()
 
 	certPEM, keyPEM, _, _ := generateSyncTestCertPEM(t, "sub.example.com", time.Now().Add(-time.Hour), time.Now().Add(24*time.Hour))
 
@@ -441,6 +442,7 @@ func TestHAProxySNICoordinatedSyncACMEAndCoreSwitchGuard(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
+	defer mgr.Close()
 
 	created, err := mgr.CreateMirror(ctx, CreateMirrorInput{
 		NodeID:       haNode.ID,
@@ -452,8 +454,16 @@ func TestHAProxySNICoordinatedSyncACMEAndCoreSwitchGuard(t *testing.T) {
 		ACMEEmail:    "ops@example.com",
 	})
 	require.NoError(t, err)
+	assert.Equal(t, store.MirrorStatusProvisioning, created.Status)
 	assert.Equal(t, "https://ha-sub.example.com", MirrorOriginURL(created.Domain, created.ListenPort))
 
+	// HAProxy config MUST have been synced BEFORE ACME TLS-ALPN-01 issued, and must contain ACL + backend.
+	require.Eventually(t, func() bool {
+		haAgent.syncMu.Lock()
+		nChall := len(haAgent.challengeCalls)
+		haAgent.syncMu.Unlock()
+		return nChall > 0 && !mgr.isProvisioningInFlight(created.ID)
+	}, 3*time.Second, 15*time.Millisecond)
 	mu.Lock()
 	require.GreaterOrEqual(t, len(appliedConfigs), 1)
 	assert.Equal(t, []string{"acme_issue_configs=1"}, order)

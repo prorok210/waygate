@@ -456,7 +456,7 @@ func summarizeMirrorsStatus(mirrors []store.SubscriptionMirror, now time.Time) (
 		switch m.Status {
 		case store.MirrorStatusActive:
 			active++
-		case store.MirrorStatusError, store.MirrorStatusDegraded:
+		case store.MirrorStatusError:
 			down++
 		}
 		if m.CertNotAfter != nil && m.CertNotAfter.Sub(now) < expiryWarnWindow {

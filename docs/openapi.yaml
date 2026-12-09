@@ -3872,6 +3872,7 @@ paths:
       tags: [Mirrors]
       operationId: createMirror
       summary: Create a managed subscription mirror
+      description: Validates and persists a managed subscription mirror immediately with status `provisioning` (or `disabled` when created disabled), then runs Auto-DNS sync, ACME certificate issuance, node agent reconciliation, and initial HTTPS health probing asynchronously in the background with live updates broadcast over SSE `mirrors.updated`.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -3883,7 +3884,7 @@ paths:
               $ref: "#/components/schemas/CreateMirrorRequest"
       responses:
         "201":
-          description: Managed subscription mirror created.
+          description: Managed subscription mirror created (background provisioning started when enabled).
           content:
             application/json:
               schema:
@@ -3975,6 +3976,7 @@ paths:
       tags: [Mirrors]
       operationId: updateMirror
       summary: Update a managed subscription mirror
+      description: Validates and persists mirror configuration updates immediately. When changes require Auto-DNS sync, ACME certificate re-issuance, agent reconciliation, or health probing on an enabled mirror, transitions status to `provisioning`, cancels any superseded in-flight provisioning for this mirror, and executes the provisioning pipeline asynchronously with SSE `mirrors.updated` notifications.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -3988,7 +3990,7 @@ paths:
               $ref: "#/components/schemas/UpdateMirrorRequest"
       responses:
         "200":
-          description: Updated managed subscription mirror metadata.
+          description: Updated managed subscription mirror metadata (background provisioning scheduled when required).
           content:
             application/json:
               schema:

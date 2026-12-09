@@ -147,8 +147,10 @@ export const mirrorsEn = {
     moreActions: 'Mirror actions for {{domain}}',
   },
   toasts: {
-    created: 'Mirror created and synced to node agent',
+    created: 'Mirror created',
+    createdProvisioning: 'Mirror created — provisioning in background',
     updated: 'Mirror configuration updated',
+    updatedProvisioning: 'Mirror updated — provisioning in background',
     deleted: 'Mirror deleted',
     checked: 'Healthcheck completed ({{status}})',
     renewed: 'TLS certificate renewal completed',

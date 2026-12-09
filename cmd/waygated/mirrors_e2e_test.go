@@ -283,7 +283,7 @@ func TestManagedMirrorsEndToEndSubscriptionDeliveryFailoverAndIsolation(t *testi
 	assert.True(t, preResult.NodeOnline)
 	assert.True(t, preResult.MirrorSupported)
 
-	// 2. Create mirror -> agent binds port, CP probes /healthz -> status becomes active.
+	// 2. Create mirror -> returns 201 immediately in provisioning; background job binds agent port, probes /healthz -> active.
 	createResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/mirrors", map[string]any{
 		"node_id":     enrolled.NodeID,
 		"domain":      "m1.example.com",
@@ -297,9 +297,23 @@ func TestManagedMirrorsEndToEndSubscriptionDeliveryFailoverAndIsolation(t *testi
 	require.Equal(t, http.StatusCreated, createResp.StatusCode)
 	var mirrorDTO server.MirrorDTO
 	require.NoError(t, json.NewDecoder(createResp.Body).Decode(&mirrorDTO))
-	assert.Equal(t, store.MirrorStatusActive, mirrorDTO.Status)
+	assert.Equal(t, store.MirrorStatusProvisioning, mirrorDTO.Status)
 	expectedOrigin := "https://m1.example.com:" + strconv.Itoa(mirrorPort)
 	assert.Equal(t, expectedOrigin, mirrorDTO.URL)
+
+	require.Eventually(t, func() bool {
+		gResp := doAdminJSON(t, hc, "", http.MethodGet, baseURL+"/api/v1/mirrors/"+strconv.FormatInt(mirrorDTO.ID, 10), nil)
+		defer func() { _ = gResp.Body.Close() }()
+		var cur server.MirrorDTO
+		if json.NewDecoder(gResp.Body).Decode(&cur) != nil {
+			return false
+		}
+		if cur.Status != store.MirrorStatusActive {
+			return false
+		}
+		mirrorDTO = cur
+		return true
+	}, 5*time.Second, 25*time.Millisecond)
 
 	// 3. Deliver all subscription formats directly through agent's HTTPS SNI listener + reverse yamux!
 	mirrorClient := &http.Client{
@@ -361,7 +375,7 @@ func TestManagedMirrorsEndToEndSubscriptionDeliveryFailoverAndIsolation(t *testi
 	require.NoError(t, json.NewDecoder(subGet.Body).Decode(&subDTO))
 	assert.Equal(t, []string{expectedOrigin + "/sub/" + subRec.SubToken, "https://manual-cdn.example.com/sub/" + subRec.SubToken}, subDTO.MirrorURLs)
 
-	// 4. Failover: 3 consecutive health failures degrade mirror and hide it from subscription delivery; recovery restores it!
+	// 4. Failover: 3 consecutive health failures move mirror to error and hide it from subscription delivery; recovery restores it!
 	blockHealthProbe.Store(true)
 	require.Eventually(t, func() bool {
 		gResp := doAdminJSON(t, hc, "", http.MethodGet, baseURL+"/api/v1/mirrors/"+strconv.FormatInt(mirrorDTO.ID, 10), nil)
@@ -370,10 +384,10 @@ func TestManagedMirrorsEndToEndSubscriptionDeliveryFailoverAndIsolation(t *testi
 		if json.NewDecoder(gResp.Body).Decode(&cur) != nil {
 			return false
 		}
-		return cur.Status == store.MirrorStatusDegraded && cur.ConsecutiveFailures >= 3
+		return cur.Status == store.MirrorStatusError && cur.ConsecutiveFailures >= 3
 	}, 5*time.Second, 50*time.Millisecond)
 
-	// Wait until both DB status transitions to degraded and Subscription effective mirror feed removes it.
+	// Wait until both DB status transitions to error and Subscription effective mirror feed removes it.
 	require.Eventually(t, func() bool {
 		subDegraded := doAdminJSON(t, hc, "", http.MethodGet, baseURL+"/api/v1/subscriptions/"+strconv.FormatInt(subRec.ID, 10), nil)
 		defer func() { _ = subDegraded.Body.Close() }()
@@ -751,8 +765,55 @@ func TestManagedMirrorsStage2ACMEAutoDNSIPRotationAndTelegram(t *testing.T) {
 		return ok && info.Connected
 	}, 5*time.Second, 20*time.Millisecond)
 
-	// Create acme_dns01 + auto_dns mirror on non-443 port.
+	// Subscribe to real HTTP SSE stream (/api/v1/events/stream) to verify mirrors.updated events fire
+	// during creation (provisioning) and async completion (active).
+	sseCtx, cancelSSE := context.WithCancel(context.Background())
+	defer cancelSSE()
+	sseReq, err := http.NewRequestWithContext(sseCtx, http.MethodGet, baseURL+"/api/v1/events/stream", nil)
+	require.NoError(t, err)
+	sseClient := &http.Client{Jar: jar}
+	sseResp, err := sseClient.Do(sseReq)
+	require.NoError(t, err)
+	defer func() { _ = sseResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, sseResp.StatusCode)
+	var sseMirrorsEvents atomic.Int32
+	sseDone := make(chan struct{})
+	go func() {
+		defer close(sseDone)
+		buf := make([]byte, 4096)
+		var acc strings.Builder
+		for {
+			n, rerr := sseResp.Body.Read(buf)
+			if n > 0 {
+				acc.Write(buf[:n])
+				for {
+					s := acc.String()
+					idx := strings.Index(s, "\n\n")
+					if idx < 0 {
+						break
+					}
+					frame := s[:idx]
+					rest := s[idx+2:]
+					acc.Reset()
+					acc.WriteString(rest)
+					if strings.Contains(frame, "event: mirrors.updated") {
+						sseMirrorsEvents.Add(1)
+					}
+				}
+			}
+			if rerr != nil {
+				return
+			}
+		}
+	}()
+	t.Cleanup(func() {
+		cancelSSE()
+		<-sseDone
+	})
+
+	// Create acme_dns01 + auto_dns mirror on non-443 port (returns 201 immediately in provisioning).
 	port := reserveE2EPort(t)
+	createStart := time.Now()
 	cMirResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/mirrors", map[string]any{
 		"node_id":         enrolled.NodeID,
 		"domain":          "p2.example.com",
@@ -766,13 +827,34 @@ func TestManagedMirrorsStage2ACMEAutoDNSIPRotationAndTelegram(t *testing.T) {
 	})
 	defer func() { _ = cMirResp.Body.Close() }()
 	require.Equal(t, http.StatusCreated, cMirResp.StatusCode)
+	assert.Less(t, time.Since(createStart), 2*time.Second, "POST /api/v1/mirrors must return promptly without blocking on ACME/DNS")
 	var mirDTO server.MirrorDTO
 	require.NoError(t, json.NewDecoder(cMirResp.Body).Decode(&mirDTO))
-	assert.True(t, mirDTO.HasCert)
+	assert.Equal(t, store.MirrorStatusProvisioning, mirDTO.Status)
 	assert.True(t, mirDTO.AutoDNS)
 	assert.True(t, mirDTO.DNSProxied)
 	assert.Equal(t, "cloudflare", mirDTO.ACMEDNSProvider)
+
+	// Wait for async Auto-DNS + ACME DNS-01 + agent reconcile + health probe to complete.
+	require.Eventually(t, func() bool {
+		gResp := doAdminJSON(t, hc, "", http.MethodGet, baseURL+"/api/v1/mirrors/"+strconv.FormatInt(mirDTO.ID, 10), nil)
+		defer func() { _ = gResp.Body.Close() }()
+		var cur server.MirrorDTO
+		if json.NewDecoder(gResp.Body).Decode(&cur) != nil {
+			return false
+		}
+		if !cur.HasCert || cur.Status != store.MirrorStatusActive {
+			return false
+		}
+		mirDTO = cur
+		return true
+	}, 10*time.Second, 25*time.Millisecond)
+	assert.True(t, mirDTO.HasCert)
 	assert.Empty(t, mirDTO.ACMELastError)
+
+	require.Eventually(t, func() bool {
+		return sseMirrorsEvents.Load() >= 2
+	}, 3*time.Second, 25*time.Millisecond, "SSE stream must emit mirrors.updated on provisioning start and active transition")
 
 	// Verify A record was created via auto_dns & TXT challenge record cleaned up.
 	cfMu.Lock()
@@ -1102,12 +1184,27 @@ func TestManagedMirrorsDedicated443AndPortCollisionPreflightE2E(t *testing.T) {
 
 	var mirDTO server.MirrorDTO
 	require.NoError(t, json.NewDecoder(createResp.Body).Decode(&mirDTO))
+	assert.Equal(t, store.MirrorStatusProvisioning, mirDTO.Status)
 	assert.Equal(t, "dedicated_port", mirDTO.ListenMode)
 	assert.Equal(t, 443, mirDTO.ListenPort)
 	assert.Equal(t, "https://sni-e2e.example.com", mirDTO.URL)
 
-	// Request subscription directly through dedicated_port :443 and verify end-to-end tunnel delivery.
-	muxAddr, _ := muxExtAddr.Load().(string)
+	// Wait for async agent reconciliation to bind the dedicated_port :443 listener and reach active status.
+	var muxAddr string
+	require.Eventually(t, func() bool {
+		addr, _ := muxExtAddr.Load().(string)
+		if addr == "" {
+			return false
+		}
+		gResp := doAdminJSON(t, hc, "", http.MethodGet, baseURL+"/api/v1/mirrors/"+strconv.FormatInt(mirDTO.ID, 10), nil)
+		defer func() { _ = gResp.Body.Close() }()
+		var cur server.MirrorDTO
+		if json.NewDecoder(gResp.Body).Decode(&cur) != nil || cur.Status != store.MirrorStatusActive {
+			return false
+		}
+		muxAddr = addr
+		return true
+	}, 5*time.Second, 25*time.Millisecond)
 	require.NotEmpty(t, muxAddr)
 	subClient := &http.Client{
 		Timeout: 5 * time.Second,
@@ -1123,4 +1220,240 @@ func TestManagedMirrorsDedicated443AndPortCollisionPreflightE2E(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = subResp.Body.Close() }()
 	assert.Equal(t, http.StatusOK, subResp.StatusCode)
+}
+
+func TestSummarizeMirrorsStatus(t *testing.T) {
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	soon := now.Add(5 * 24 * time.Hour)
+	later := now.Add(60 * 24 * time.Hour)
+
+	total, active, down, expiring := summarizeMirrorsStatus([]store.SubscriptionMirror{
+		{Enabled: true, Status: store.MirrorStatusActive, CertNotAfter: &later},
+		{Enabled: true, Status: store.MirrorStatusDegraded, CertNotAfter: &later},
+		{Enabled: true, Status: store.MirrorStatusError, CertNotAfter: &soon},
+		{Enabled: true, Status: store.MirrorStatusProvisioning, CertNotAfter: &later},
+		{Enabled: false, Status: store.MirrorStatusError, CertNotAfter: &soon},
+	}, now)
+
+	assert.Equal(t, 4, total)
+	assert.Equal(t, 1, active)
+	assert.Equal(t, 1, down, "only error mirrors count as down; transient degraded mirrors do not")
+	assert.Equal(t, 1, expiring)
+}
+
+func TestManagedMirrorsBindConflictPreservedAcrossHealthLoopE2E(t *testing.T) {
+	rootDir := filepath.Join(t.TempDir(), "wgdata")
+	pkiDir := filepath.Join(rootDir, "pki")
+	require.NoError(t, pki.EnsureDir(pkiDir))
+
+	ca, err := pki.InitCA()
+	require.NoError(t, err)
+	clientCK, err := pki.IssueClientCert(ca)
+	require.NoError(t, err)
+	require.NoError(t, pki.SaveCA(filepath.Join(pkiDir, "ca.crt"), filepath.Join(pkiDir, "ca.key"), ca))
+	require.NoError(t, pki.SaveCertKey(filepath.Join(pkiDir, "waygated.crt"), filepath.Join(pkiDir, "waygated.key"), clientCK))
+
+	var lc net.ListenConfig
+	adminLn, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	subLn, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	tunnelLn, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	// Occupy a real TCP port on 127.0.0.1 with an unrelated listener so agent MirrorServer fails bind.
+	conflictLn, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	conflictAddr := conflictLn.Addr().String()
+	_, portStr, err := net.SplitHostPort(conflictAddr)
+	require.NoError(t, err)
+	conflictPort, err := strconv.Atoi(portStr)
+	require.NoError(t, err)
+
+	var conflictClosed atomic.Bool
+	closeConflict := func() {
+		if conflictClosed.CompareAndSwap(false, true) {
+			_ = conflictLn.Close()
+		}
+	}
+	t.Cleanup(closeConflict)
+
+	var probeDialCalls atomic.Int32
+	probeDialFn := func(ctx context.Context, network, addr string) (net.Conn, error) {
+		probeDialCalls.Add(1)
+		_, p, serr := net.SplitHostPort(addr)
+		if serr != nil {
+			p = "443"
+		}
+		var d net.Dialer
+		return d.DialContext(ctx, network, net.JoinHostPort("127.0.0.1", p))
+	}
+
+	cfg := config.Default()
+	cfg.DataDir = rootDir
+	cfg.DBPath = filepath.Join(rootDir, "waygate.db")
+	cfg.MasterKeyPath = filepath.Join(rootDir, "master.key")
+	cfg.PKIDir = pkiDir
+	cfg.SecureCookies = "never"
+	cfg.AgentTunnelListen = tunnelLn.Addr().String()
+	cfg.SubBaseURL = "https://primary.example.com"
+
+	app, err := NewApp(&cfg,
+		WithListeners(adminLn, subLn),
+		WithTunnelListener(tunnelLn),
+		WithMirrorHealthTestOptions(true, 60*time.Millisecond, probeDialFn),
+	)
+	require.NoError(t, err)
+	_, err = app.authMgr.CreateAdmin(context.Background(), "admin", "SuperSecret123!")
+	require.NoError(t, err)
+	require.NoError(t, app.Start(context.Background()))
+	t.Cleanup(func() { _ = app.Close(context.Background()) })
+
+	jar, err := cookiejar.New(nil)
+	require.NoError(t, err)
+	hc := &http.Client{Jar: jar, Timeout: 10 * time.Second}
+	baseURL := "http://" + app.AdminAddr()
+
+	loginResp := doAdminJSON(t, hc, "", http.MethodPost, baseURL+"/api/v1/auth/login", map[string]string{
+		"username": "admin",
+		"password": "SuperSecret123!",
+	})
+	defer func() { _ = loginResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, loginResp.StatusCode)
+	var loginPayload server.LoginResponse
+	require.NoError(t, json.NewDecoder(loginResp.Body).Decode(&loginPayload))
+	csrf := loginPayload.CSRFToken
+
+	tokResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/node-join-tokens", map[string]any{
+		"node_name":   "mirror-conflict-e2e",
+		"ttl_minutes": 15,
+	})
+	defer func() { _ = tokResp.Body.Close() }()
+	require.Equal(t, http.StatusCreated, tokResp.StatusCode)
+	var createdTok server.CreateNodeJoinTokenResponse
+	require.NoError(t, json.NewDecoder(tokResp.Body).Decode(&createdTok))
+
+	enrolled, err := tunnel.Enroll(context.Background(), tunnel.EnrollClientConfig{
+		ServerAddr:   "tls://" + app.TunnelAddr(),
+		Token:        createdTok.Token,
+		CASHA256:     createdTok.CASHA256,
+		AgentVersion: "1.0.0-mirror-conflict-e2e",
+	})
+	require.NoError(t, err)
+
+	bridge := &agentMirrorDialBridge{}
+	agentMirrorSrv := agent.NewMirrorServer(agent.MirrorServerConfig{
+		StateDir:     filepath.Join(t.TempDir(), "mirrors"),
+		ListenHost:   "127.0.0.1",
+		DialSubProxy: bridge.dial,
+	})
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		agentMirrorSrv.Close(ctx)
+	})
+
+	procDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(procDir, "stat"), []byte("cpu  10 0 10 80 0 0 0 0 0 0\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(procDir, "meminfo"), []byte("MemTotal: 1048576 kB\nMemAvailable: 524288 kB\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(procDir, "loadavg"), []byte("0.10 0.10 0.10 1/50 10\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(procDir, "uptime"), []byte("100.00 200.00\n"), 0o600))
+	require.NoError(t, os.MkdirAll(filepath.Join(procDir, "net"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(procDir, "net", "dev"), []byte("Inter-| Receive\n face |bytes packets\n  eth0: 1 1\n"), 0o600))
+
+	revAgentSrv, err := agent.NewServer(agent.ServerConfig{
+		TunnelOnly:   true,
+		Role:         "node",
+		AgentVersion: "1.0.0-mirror-conflict-e2e",
+		CoreManager:  agent.NewNoneCoreManager(),
+		SysMetrics:   agent.NewSysMetricsCollector(agent.SysMetricsConfig{ProcRoot: procDir, DiskPath: procDir}),
+		MirrorServer: agentMirrorSrv,
+	})
+	require.NoError(t, err)
+
+	tunnelCli, err := tunnel.NewClient(tunnel.ClientConfig{
+		ServerAddr: "tls://" + app.TunnelAddr(),
+		TLSProvider: func(serverName string) (*tls.Config, error) {
+			return pki.ClientTLSConfig(enrolled.CACertPEM, enrolled.NodeCertPEM, enrolled.NodeKeyPEM, serverName)
+		},
+		KeepAliveInterval: 5 * time.Second,
+		InitialBackoff:    50 * time.Millisecond,
+	})
+	require.NoError(t, err)
+	bridge.set(tunnelCli)
+
+	revCtx, cancelRev := context.WithCancel(context.Background())
+	revDone := make(chan struct{})
+	go func() {
+		defer close(revDone)
+		_ = tunnelCli.Run(revCtx, revAgentSrv.ServeTunnel)
+	}()
+	t.Cleanup(func() {
+		cancelRev()
+		<-revDone
+	})
+
+	require.Eventually(t, func() bool {
+		info, ok := app.TunnelRegistry().GetSessionInfo(enrolled.NodeID)
+		return ok && info.Connected
+	}, 5*time.Second, 20*time.Millisecond)
+
+	certPEM, keyPEM, _ := generateE2EMirrorCert(t, "conflict-e2e.example.com")
+	createResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/mirrors", map[string]any{
+		"node_id":     enrolled.NodeID,
+		"domain":      "conflict-e2e.example.com",
+		"listen_mode": "dedicated_port",
+		"listen_port": conflictPort,
+		"tls_mode":    "custom_pem",
+		"cert_pem":    certPEM,
+		"key_pem":     keyPEM,
+	})
+	defer func() { _ = createResp.Body.Close() }()
+	require.Equal(t, http.StatusCreated, createResp.StatusCode)
+	var mirrorDTO server.MirrorDTO
+	require.NoError(t, json.NewDecoder(createResp.Body).Decode(&mirrorDTO))
+	assert.Equal(t, store.MirrorStatusProvisioning, mirrorDTO.Status)
+	require.Eventually(t, func() bool {
+		gResp := doAdminJSON(t, hc, "", http.MethodGet, baseURL+"/api/v1/mirrors/"+strconv.FormatInt(mirrorDTO.ID, 10), nil)
+		defer func() { _ = gResp.Body.Close() }()
+		var cur server.MirrorDTO
+		if json.NewDecoder(gResp.Body).Decode(&cur) != nil {
+			return false
+		}
+		return cur.Status == store.MirrorStatusError && strings.Contains(cur.LastError, "address already in use")
+	}, 3*time.Second, 30*time.Millisecond)
+	assert.Equal(t, int32(0), probeDialCalls.Load())
+
+	// Wait through several RunHealthLoop ticks: mirror must stay error with bind failure intact and zero external probes.
+	require.Eventually(t, func() bool {
+		gResp := doAdminJSON(t, hc, "", http.MethodGet, baseURL+"/api/v1/mirrors/"+strconv.FormatInt(mirrorDTO.ID, 10), nil)
+		defer func() { _ = gResp.Body.Close() }()
+		var cur server.MirrorDTO
+		if json.NewDecoder(gResp.Body).Decode(&cur) != nil {
+			return false
+		}
+		return cur.ConsecutiveFailures >= 4
+	}, 3*time.Second, 40*time.Millisecond)
+
+	getResp := doAdminJSON(t, hc, "", http.MethodGet, baseURL+"/api/v1/mirrors/"+strconv.FormatInt(mirrorDTO.ID, 10), nil)
+	defer func() { _ = getResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, getResp.StatusCode)
+	var duringConflict server.MirrorDTO
+	require.NoError(t, json.NewDecoder(getResp.Body).Decode(&duringConflict))
+	assert.Equal(t, store.MirrorStatusError, duringConflict.Status)
+	assert.Contains(t, duringConflict.LastError, "address already in use")
+	assert.Equal(t, int32(0), probeDialCalls.Load(), "RunHealthLoop must not probe externally while bind fails")
+
+	// Release conflicting listener -> RunHealthLoop automatically reconciles, probes, and recovers to active.
+	closeConflict()
+	require.Eventually(t, func() bool {
+		gResp := doAdminJSON(t, hc, "", http.MethodGet, baseURL+"/api/v1/mirrors/"+strconv.FormatInt(mirrorDTO.ID, 10), nil)
+		defer func() { _ = gResp.Body.Close() }()
+		var cur server.MirrorDTO
+		if json.NewDecoder(gResp.Body).Decode(&cur) != nil {
+			return false
+		}
+		return cur.Status == store.MirrorStatusActive && cur.ConsecutiveFailures == 0 && cur.LastError == ""
+	}, 5*time.Second, 50*time.Millisecond)
+	assert.Positive(t, probeDialCalls.Load())
 }
