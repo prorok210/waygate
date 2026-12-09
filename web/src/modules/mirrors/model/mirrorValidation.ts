@@ -62,7 +62,7 @@ export function isACMETLSMode(tlsMode: MirrorTLSMode): boolean {
 }
 
 export function isShared443Mode(listenMode: MirrorListenMode): boolean {
-  return listenMode === 'agent_sni_mux' || listenMode === 'haproxy_sni';
+  return listenMode === 'haproxy_sni';
 }
 
 export function nodeHasExitSniMux(node?: NodeDTO): boolean {
@@ -82,8 +82,11 @@ export function recommendedListenModeForNode(node?: NodeDTO): {
   if (coreType === 'haproxy') {
     return { listen_mode: 'haproxy_sni', listen_port: '443' };
   }
-  if (coreType === 'none' || (coreType === 'xray' && nodeHasExitSniMux(node))) {
-    return { listen_mode: 'agent_sni_mux', listen_port: '443' };
+  if (coreType === 'none') {
+    return { listen_mode: 'dedicated_port', listen_port: '443' };
+  }
+  if (coreType === 'xray' && nodeHasExitSniMux(node)) {
+    return { listen_mode: 'dedicated_port', listen_port: '2096' };
   }
   return { listen_mode: 'dedicated_port', listen_port: '8443' };
 }

@@ -19,9 +19,8 @@ const (
 )
 
 type persistedMirrorManifest struct {
-	Mirrors           []persistedMirrorEntry  `json:"mirrors"`
-	SNIMux            *proto.SNIMuxXrayTarget `json:"sni_mux,omitempty"`
-	HAProxyMirrorPort int                     `json:"haproxy_mirror_port,omitempty"`
+	Mirrors           []persistedMirrorEntry `json:"mirrors"`
+	HAProxyMirrorPort int                    `json:"haproxy_mirror_port,omitempty"`
 }
 
 type persistedMirrorEntry struct {
@@ -49,7 +48,6 @@ func persistMirrorState(stateDir string, req proto.SyncMirrorsRequest) error {
 
 	manifest := persistedMirrorManifest{
 		Mirrors:           make([]persistedMirrorEntry, 0, len(req.Mirrors)),
-		SNIMux:            req.SNIMux,
 		HAProxyMirrorPort: req.HAProxyMirrorPort,
 	}
 	keepFiles := map[string]struct{}{
@@ -138,7 +136,6 @@ func loadPersistedMirrorState(stateDir string) (proto.SyncMirrorsRequest, error)
 	}
 	return proto.SyncMirrorsRequest{
 		Mirrors:           items,
-		SNIMux:            manifest.SNIMux,
 		HAProxyMirrorPort: manifest.HAProxyMirrorPort,
 	}, nil
 }

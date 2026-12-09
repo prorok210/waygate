@@ -199,25 +199,29 @@ describe('Mirrors UI flows (MSW)', () => {
     await user.click(screen.getByTestId('add-mirror-button'));
     await screen.findByTestId('mirror-domain-zone-mode');
 
-    // Node 1 (xray + exit_sni_mux=true) auto-selects agent_sni_mux on locked :443
-    expect(screen.getByLabelText(/HTTPS Port/i)).toHaveValue(443);
-    expect(screen.getByLabelText(/HTTPS Port/i)).toBeDisabled();
-    expect(screen.getByRole('combobox', { name: /Listen Mode/i })).toHaveTextContent(/Agent SNI Mux/i);
+    // Node 1 (xray + exit_sni_mux=true) auto-selects dedicated_port on :2096 (avoids :443 and direct_port :8443)
+    expect(screen.getByLabelText(/HTTPS Port/i)).toHaveValue(2096);
+    expect(screen.getByLabelText(/HTTPS Port/i)).not.toBeDisabled();
+    expect(screen.getByRole('combobox', { name: /Listen Mode/i })).toHaveTextContent(/Dedicated Port/i);
 
-    // Switch to HAProxy node -> auto-switches to haproxy_sni and stays clean (no preflight issue panel)
+    // Switch to HAProxy node -> auto-switches to haproxy_sni on locked :443 and stays clean
     await selectRadixOption(user, screen.getByRole('combobox', { name: /Target Node/i }), '2');
     expect(screen.getByRole('combobox', { name: /Listen Mode/i })).toHaveTextContent(/HAProxy SNI/i);
+    expect(screen.getByLabelText(/HTTPS Port/i)).toHaveValue(443);
+    expect(screen.getByLabelText(/HTTPS Port/i)).toBeDisabled();
     expect(screen.queryByTestId('mirror-preflight-result')).not.toBeInTheDocument();
 
-    // Switch to Xray node without exit_sni_mux -> picking agent_sni_mux auto-runs preflight with exit_sni_mux + drop-in hints
+    // Switch to Xray node without exit_sni_mux -> auto-switches to dedicated_port:8443; entering :443 flags Xray port collision without CAP_NET_BIND_SERVICE drop-in
     await selectRadixOption(user, screen.getByRole('combobox', { name: /Target Node/i }), '3');
     expect(screen.getByRole('combobox', { name: /Listen Mode/i })).toHaveTextContent(/Dedicated Port/i);
-    await selectRadixOption(user, screen.getByRole('combobox', { name: /Listen Mode/i }), 'agent_sni_mux');
-    expect(screen.getByText(/currently has exit_sni_mux disabled/i)).toBeInTheDocument();
+    const portInput = screen.getByLabelText(/HTTPS Port/i);
+    expect(portInput).toHaveValue(8443);
+    await user.clear(portInput);
+    await user.type(portInput, '443');
 
-    expect(await screen.findByTestId('mirror-preflight-hint-exit-sni-mux')).toBeInTheDocument();
-    const capDropIn = await screen.findByTestId('mirror-preflight-cap-dropin');
-    expect(capDropIn).toHaveTextContent('AmbientCapabilities=CAP_NET_BIND_SERVICE');
+    const preflightPanel = await screen.findByTestId('mirror-preflight-result');
+    expect(preflightPanel).toHaveTextContent(/occupied by Xray/i);
+    expect(screen.queryByTestId('mirror-preflight-cap-dropin')).not.toBeInTheDocument();
   });
 
   it('binds Cloudflare zones in Settings → Mirrors and saves directly with Save Mirror Settings (auto-closing picker)', async () => {

@@ -106,16 +106,13 @@ export const mirrorsEn = {
   },
   modes: {
     dedicated_port: 'Dedicated Port',
-    agent_sni_mux: 'Shared :443 (Agent SNI Mux)',
     haproxy_sni: 'Shared :443 (HAProxy SNI)',
     reverse_proxy: 'Reverse Proxy',
   },
   modeDescriptions: {
-    dedicated_port: 'Dedicated TLS port served directly by the node agent',
-    agent_sni_mux: 'Serves mirrors on standard :443 (shares :443 with Xray when exit_sni_mux is enabled)',
+    dedicated_port: 'Dedicated TLS port served directly by the node agent (supports :443 on coreless nodes)',
     haproxy_sni: 'Routes mirror SNI via HAProxy on :443 to local loopback',
     haproxyOnly: 'Available only on HAProxy nodes',
-    notForHaproxy: 'Use HAProxy SNI mode for HAProxy nodes',
   },
   tlsModes: {
     custom_pem: 'Custom PEM / Origin Cert',
@@ -192,10 +189,10 @@ export const mirrorsEn = {
     listenModeLabel: 'Listen Mode',
     listenPortLabel: 'HTTPS Port',
     listenPortHelper:
-      'Standard HTTPS port is 443. Any free port 1024–65535 can be used if :443 is busy on this node.',
-    listenPortShared443Helper: 'Shared :443 modes always listen on standard HTTPS port 443.',
-    xrayExitSniMuxOffNotice:
-      'Xray currently has exit_sni_mux disabled on this node. Enable exit_sni_mux in Node Config before deploying Shared :443.',
+      'Standard HTTPS port is 443 on coreless nodes. Any free port 1024–65535 can be used alongside a proxy core.',
+    listenPortXrayHelper:
+      'Port 443 is reserved for Xray / external SNI proxy. Choose a free port (e.g. 8443 or 2096) that does not collide with Xray or chains.',
+    listenPortShared443Helper: 'HAProxy SNI always listens on standard HTTPS port 443.',
     tlsModeLabel: 'TLS Mode',
     acmeProviderLabel: 'ACME Provider',
     acmeProviderOptions: {
@@ -242,15 +239,12 @@ export const mirrorsEn = {
     preflightPrivNo:
       'Agent lacks CAP_NET_BIND_SERVICE for :443 (grant via systemd drop-in or use a port 1024–65535)',
     preflightHaproxyNoPrivNeeded: 'HAProxy owns :443; agent binds loopback without CAP_NET_BIND_SERVICE',
+    preflightXrayNoPrivNeeded:
+      'Xray node: mirrors use a free unprivileged port (no CAP_NET_BIND_SERVICE required)',
     preflightNodeCore: 'Core: {{core}}',
-    preflightExitSniMuxOn: 'exit_sni_mux: enabled',
-    preflightExitSniMuxOff: 'exit_sni_mux: disabled',
-    preflightExitSniMuxHintTitle: 'Enable exit_sni_mux on Xray node',
-    preflightExitSniMuxHintBody:
-      'Open Node Config for this node and enable exit_sni_mux so Xray moves to loopback with AcceptProxyProtocol and lets waygate-agent own :443.',
     preflightCapDropInTitle: 'Grant CAP_NET_BIND_SERVICE via systemd drop-in',
     preflightCapDropInBody:
-      'Save as /etc/systemd/system/waygate-agent.service.d/cap-net-bind.conf on the node and run systemctl daemon-reload && systemctl restart waygate-agent:',
+      'For coreless nodes binding port < 1024, save as /etc/systemd/system/waygate-agent.service.d/cap-net-bind.conf and run systemctl daemon-reload && systemctl restart waygate-agent:',
     preflightCopySnippet: 'Copy snippet',
     preflightSnippetCopied: 'Drop-in snippet copied',
     preflightResolved: 'Resolved IPs: {{ips}}',

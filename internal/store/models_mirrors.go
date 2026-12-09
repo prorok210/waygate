@@ -10,7 +10,6 @@ const (
 	MaxSubscriptionMirrors = 64
 
 	MirrorListenModeDedicatedPort = "dedicated_port"
-	MirrorListenModeAgentSNIMux   = "agent_sni_mux"
 	MirrorListenModeHAProxySNI    = "haproxy_sni"
 	MirrorListenModeReverseProxy  = "reverse_proxy"
 

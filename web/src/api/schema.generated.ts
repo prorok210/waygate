@@ -3138,7 +3138,7 @@ export type components = {
             url: string;
         };
         /** @enum {string} */
-        MirrorListenMode: "dedicated_port" | "agent_sni_mux" | "haproxy_sni" | "reverse_proxy";
+        MirrorListenMode: "dedicated_port" | "haproxy_sni" | "reverse_proxy";
         MirrorListResponse: {
             items: components["schemas"]["MirrorDTO"][];
         };

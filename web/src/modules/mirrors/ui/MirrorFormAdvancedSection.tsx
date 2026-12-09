@@ -49,13 +49,9 @@ export function MirrorFormAdvancedSection({
 
   const listenModeOptions: SelectOption[] = [
     {
-      value: 'agent_sni_mux',
-      label: t('mirrors.modes.agent_sni_mux'),
-      description:
-        selectedCoreType === 'haproxy'
-          ? t('mirrors.modeDescriptions.notForHaproxy')
-          : t('mirrors.modeDescriptions.agent_sni_mux'),
-      disabled: selectedCoreType === 'haproxy',
+      value: 'dedicated_port',
+      label: t('mirrors.modes.dedicated_port'),
+      description: t('mirrors.modeDescriptions.dedicated_port'),
     },
     {
       value: 'haproxy_sni',
@@ -65,11 +61,6 @@ export function MirrorFormAdvancedSection({
           ? t('mirrors.modeDescriptions.haproxy_sni')
           : t('mirrors.modeDescriptions.haproxyOnly'),
       disabled: selectedCoreType !== 'haproxy',
-    },
-    {
-      value: 'dedicated_port',
-      label: t('mirrors.modes.dedicated_port'),
-      description: t('mirrors.modeDescriptions.dedicated_port'),
     },
   ];
 
@@ -95,7 +86,11 @@ export function MirrorFormAdvancedSection({
           id="mirror-listen-port"
           label={t('mirrors.form.listenPortLabel')}
           helperText={
-            shared443 ? t('mirrors.form.listenPortShared443Helper') : t('mirrors.form.listenPortHelper')
+            shared443
+              ? t('mirrors.form.listenPortShared443Helper')
+              : selectedCoreType === 'xray'
+                ? t('mirrors.form.listenPortXrayHelper')
+                : t('mirrors.form.listenPortHelper')
           }
           error={fieldErrors.listen_port}
           required

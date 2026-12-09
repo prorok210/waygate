@@ -81,9 +81,9 @@ type acmeChallengeEntry struct {
 	gen        uint64
 }
 
-// MirrorServer hosts multi-domain TLS 1.2+ subscription mirror listeners on dedicated TCP ports,
-// behind the built-in L4 SNI multiplexer (agent_sni_mux), or behind HAProxy (haproxy_sni),
-// and reverse-proxies allowed subscription and /healthz requests back to waygated over DialSubProxy.
+// MirrorServer hosts multi-domain TLS 1.2+ subscription mirror listeners on dedicated TCP ports
+// or behind HAProxy (haproxy_sni), and reverse-proxies allowed subscription and /healthz requests
+// back to waygated over DialSubProxy.
 type MirrorServer struct {
 	stateDir           string
 	listenHost         string
@@ -108,9 +108,6 @@ type MirrorServer struct {
 	challengeSeq   uint64
 	listeners      map[int]*mirrorPortServer
 	portErrors     map[int]string
-	mux            *sniMuxState
-	muxErr         string
-	sniMuxTarget   *proto.SNIMuxXrayTarget
 	haProxySrv     *mirrorPortServer
 	haProxyPort    int
 	haProxyErr     string
@@ -205,14 +202,13 @@ func (m *MirrorServer) Start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if len(persisted.Mirrors) == 0 && persisted.SNIMux == nil && persisted.HAProxyMirrorPort == 0 {
+	if len(persisted.Mirrors) == 0 && persisted.HAProxyMirrorPort == 0 {
 		return nil
 	}
 	return m.restorePersistedLocked(ctx, persisted)
 }
 
-// ReloadFromDisk reloads persisted mirrors.json and updates routing/certificates in-place
-// without tearing down active SNI multiplexer connections.
+// ReloadFromDisk reloads persisted mirrors.json and updates routing/certificates in-place.
 func (m *MirrorServer) ReloadFromDisk(ctx context.Context) error {
 	m.applyMu.Lock()
 	defer m.applyMu.Unlock()
@@ -235,7 +231,7 @@ func (m *MirrorServer) bindPlanBestEffort(
 	ctx context.Context,
 	plan mirrorBindPlan,
 	portErrs map[int]string,
-) (bound *preBoundMirrors, muxErr, haErr string) {
+) (bound *preBoundMirrors, haErr string) {
 	bound = &preBoundMirrors{
 		dedicated:   make(map[int]net.Listener),
 		haProxyPort: plan.haProxyPort,
@@ -248,15 +244,6 @@ func (m *MirrorServer) bindPlanBestEffort(
 		}
 		bound.dedicated[port] = ln
 	}
-	if plan.needMux {
-		extLn, loopLn, merr := m.bindMuxListeners(ctx)
-		if merr != nil {
-			muxErr = SanitizeError(merr)
-		} else {
-			bound.muxExtLn = extLn
-			bound.muxLoopbackLn = loopLn
-		}
-	}
 	if plan.needHAProxy {
 		addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(plan.haProxyPort))
 		ln, lerr := m.loopbackListenFn(ctx, "tcp", addr)
@@ -266,7 +253,7 @@ func (m *MirrorServer) bindPlanBestEffort(
 			bound.haProxyLoopbackLn = ln
 		}
 	}
-	return bound, muxErr, haErr
+	return bound, haErr
 }
 
 func (m *MirrorServer) restorePersistedLocked(ctx context.Context, persisted proto.SyncMirrorsRequest) error {
@@ -275,7 +262,7 @@ func (m *MirrorServer) restorePersistedLocked(ctx context.Context, persisted pro
 	plan := m.planBindingsLocked(byPort, persisted.HAProxyMirrorPort)
 	m.mu.RUnlock()
 
-	bound, muxErr, haErr := m.bindPlanBestEffort(ctx, plan, portErrs)
+	bound, haErr := m.bindPlanBestEffort(ctx, plan, portErrs)
 
 	m.mu.Lock()
 	if m.closed {
@@ -286,14 +273,9 @@ func (m *MirrorServer) restorePersistedLocked(ctx context.Context, persisted pro
 	m.orderedMirrors = compiled
 	m.mirrorsByPort = byPort
 	m.portErrors = portErrs
-	m.sniMuxTarget = persisted.SNIMux
-	m.muxErr = muxErr
 	m.haProxyErr = haErr
 	for port, ln := range bound.dedicated {
 		m.listeners[port] = m.startPortServerLocked(port, ln)
-	}
-	if bound.muxExtLn != nil && bound.muxLoopbackLn != nil {
-		m.startSNIMuxLocked(bound.muxExtLn, bound.muxLoopbackLn)
 	}
 	if bound.haProxyLoopbackLn != nil {
 		m.startHAProxyLoopbackLocked(plan.haProxyPort, bound.haProxyLoopbackLn)
@@ -308,8 +290,7 @@ func (m *MirrorServer) Apply(ctx context.Context, items []proto.MirrorSyncItem) 
 	return m.ApplyWithConfig(ctx, proto.SyncMirrorsRequest{Mirrors: items})
 }
 
-// ApplyWithConfig validates and applies mirrors plus optional agent_sni_mux / haproxy_sni settings
-// without tearing down active VPN connections when updating live routes on :443.
+// ApplyWithConfig validates and applies mirrors plus optional haproxy_sni loopback settings.
 func (m *MirrorServer) ApplyWithConfig(ctx context.Context, req proto.SyncMirrorsRequest) ([]proto.MirrorRuntimeStatus, error) {
 	m.applyMu.Lock()
 	defer m.applyMu.Unlock()
@@ -321,7 +302,7 @@ func (m *MirrorServer) ApplyWithConfig(ctx context.Context, req proto.SyncMirror
 }
 
 func (m *MirrorServer) applyLocked(ctx context.Context, req proto.SyncMirrorsRequest, persist bool) ([]proto.MirrorRuntimeStatus, error) {
-	compiled, byPort, err := normalizeMirrorItemsAndCheckMux(req.Mirrors, req.SNIMux)
+	compiled, byPort, err := normalizeMirrorItems(req.Mirrors)
 	if err != nil {
 		return nil, err
 	}
@@ -335,20 +316,18 @@ func (m *MirrorServer) applyLocked(ctx context.Context, req proto.SyncMirrorsReq
 	for port := range m.listeners {
 		existingPorts[port] = struct{}{}
 	}
-	hasMux := m.mux != nil
 	hasHAProxy := m.haProxySrv != nil
 	curHAProxyPort := m.haProxyPort
 	plan := m.planBindingsLocked(byPort, req.HAProxyMirrorPort)
 	m.mu.RUnlock()
 
-	bound, err := m.preBindPlan(ctx, plan, existingPorts, hasMux, hasHAProxy, curHAProxyPort)
+	bound, err := m.preBindPlan(ctx, plan, existingPorts, hasHAProxy, curHAProxyPort)
 	if err != nil {
 		return nil, err
 	}
 
 	normReq := proto.SyncMirrorsRequest{
 		Mirrors:           make([]proto.MirrorSyncItem, len(compiled)),
-		SNIMux:            req.SNIMux,
 		HAProxyMirrorPort: plan.haProxyPort,
 	}
 	for i, cm := range compiled {
@@ -361,8 +340,8 @@ func (m *MirrorServer) applyLocked(ctx context.Context, req proto.SyncMirrorsReq
 		}
 	}
 
-	staleMux, staleServers := m.swapListenersAndConfig(compiled, byPort, plan, bound, req.SNIMux)
-	stopModeRuntime(staleMux, staleServers)
+	staleServers := m.swapListenersAndConfig(compiled, byPort, plan, bound)
+	shutdownPortServers(staleServers)
 	return m.Statuses(), nil
 }
 
@@ -421,7 +400,6 @@ type acmeChallengePlan struct {
 	listenMode     string
 	bind           mirrorBindPlan
 	existingPorts  map[int]struct{}
-	hasMux         bool
 	hasHAProxy     bool
 	curHAProxyPort int
 }
@@ -435,16 +413,14 @@ func (m *MirrorServer) planACMEChallengeLocked(req proto.MirrorACMEChallengeRequ
 		listenMode = m.effectiveChallengeModeLocked(acmeChallengeEntry{port: port})
 	}
 	if listenMode != proto.MirrorListenModeDedicatedPort &&
-		listenMode != proto.MirrorListenModeAgentSNIMux &&
 		listenMode != proto.MirrorListenModeHAProxySNI {
 		return acmeChallengePlan{}, fmt.Errorf("%w: unsupported listen_mode %q", ErrMirrorValidation, listenMode)
 	}
-	if (listenMode == proto.MirrorListenModeAgentSNIMux || listenMode == proto.MirrorListenModeHAProxySNI) && port != 443 {
+	if listenMode == proto.MirrorListenModeHAProxySNI && port != 443 {
 		return acmeChallengePlan{}, fmt.Errorf("%w: listen_port must be 443 for %s", ErrMirrorValidation, listenMode)
 	}
 	bind := mirrorBindPlan{
 		dedicatedPorts: make(map[int]struct{}),
-		needMux:        listenMode == proto.MirrorListenModeAgentSNIMux,
 		needHAProxy:    listenMode == proto.MirrorListenModeHAProxySNI,
 		haProxyPort:    m.resolveHAProxyMirrorPortLocked(req.HAProxyMirrorPort),
 	}
@@ -455,7 +431,6 @@ func (m *MirrorServer) planACMEChallengeLocked(req proto.MirrorACMEChallengeRequ
 		listenMode:     listenMode,
 		bind:           bind,
 		existingPorts:  m.dedicatedPortSetLocked(),
-		hasMux:         m.mux != nil,
 		hasHAProxy:     m.haProxySrv != nil,
 		curHAProxyPort: m.haProxyPort,
 	}, nil
@@ -463,7 +438,6 @@ func (m *MirrorServer) planACMEChallengeLocked(req proto.MirrorACMEChallengeRequ
 
 func (m *MirrorServer) installACMEChallengeLocked(
 	domain string,
-	req proto.MirrorACMEChallengeRequest,
 	listenMode string,
 	port, ttlSec int,
 	pair tls.Certificate,
@@ -472,15 +446,9 @@ func (m *MirrorServer) installACMEChallengeLocked(
 	if m.closed {
 		return time.Time{}, 0, nil, errors.New("mirror server is closed")
 	}
-	if req.SNIMux != nil {
-		m.sniMuxTarget = req.SNIMux
-	}
 	if ln := bound.dedicated[port]; ln != nil {
 		delete(m.portErrors, port)
 		m.listeners[port] = m.startPortServerLocked(port, ln)
-	}
-	if bound.muxExtLn != nil && bound.muxLoopbackLn != nil {
-		m.startSNIMuxLocked(bound.muxExtLn, bound.muxLoopbackLn)
 	}
 	if bound.haProxyLoopbackLn != nil {
 		if m.haProxySrv != nil {
@@ -500,7 +468,6 @@ func (m *MirrorServer) installACMEChallengeLocked(
 		expiresAt:  expiresAt,
 		gen:        gen,
 	}
-	m.refreshSNIMuxRoutesLocked()
 	return expiresAt, gen, staleServers, nil
 }
 
@@ -524,13 +491,13 @@ func (m *MirrorServer) setACMEChallenge(
 		return proto.MirrorACMEChallengeResponse{}, err
 	}
 
-	bound, err := m.preBindPlan(ctx, plan.bind, plan.existingPorts, plan.hasMux, plan.hasHAProxy, plan.curHAProxyPort)
+	bound, err := m.preBindPlan(ctx, plan.bind, plan.existingPorts, plan.hasHAProxy, plan.curHAProxyPort)
 	if err != nil {
 		return proto.MirrorACMEChallengeResponse{}, err
 	}
 
 	m.mu.Lock()
-	expiresAt, gen, staleServers, err := m.installACMEChallengeLocked(domain, req, plan.listenMode, port, ttlSec, pair, bound)
+	expiresAt, gen, staleServers, err := m.installACMEChallengeLocked(domain, plan.listenMode, port, ttlSec, pair, bound)
 	m.mu.Unlock()
 	if err != nil {
 		bound.closeAll()
@@ -557,11 +524,10 @@ func (m *MirrorServer) clearACMEChallenge(domain string) (proto.MirrorACMEChalle
 	m.mu.Lock()
 	delete(m.acmeChallenges, domain)
 	m.pruneExpiredChallengesLocked(m.clock().UTC())
-	staleMux, staleServers := m.reapUnusedChallengeListenersLocked()
-	m.refreshSNIMuxRoutesLocked()
+	staleServers := m.reapUnusedChallengeListenersLocked()
 	m.mu.Unlock()
 
-	stopModeRuntime(staleMux, staleServers)
+	shutdownPortServers(staleServers)
 	return proto.MirrorACMEChallengeResponse{
 		Active: false,
 		Domain: domain,
@@ -577,22 +543,19 @@ func (m *MirrorServer) expireACMEChallenge(domain string, gen uint64) {
 		m.mu.Unlock()
 		return
 	}
-	var staleMux *sniMuxState
 	var staleServers []*mirrorPortServer
 	entry, ok := m.acmeChallenges[domain]
 	if ok && entry.gen == gen {
 		delete(m.acmeChallenges, domain)
-		staleMux, staleServers = m.reapUnusedChallengeListenersLocked()
-		m.refreshSNIMuxRoutesLocked()
+		staleServers = m.reapUnusedChallengeListenersLocked()
 	}
 	m.mu.Unlock()
 
-	stopModeRuntime(staleMux, staleServers)
+	shutdownPortServers(staleServers)
 }
 
-func (m *MirrorServer) reapUnusedChallengeListenersLocked() (*sniMuxState, []*mirrorPortServer) {
+func (m *MirrorServer) reapUnusedChallengeListenersLocked() []*mirrorPortServer {
 	plan := m.planBindingsLocked(m.mirrorsByPort, m.haProxyPort)
-	var staleMux *sniMuxState
 	var stale []*mirrorPortServer
 	for port, ps := range m.listeners {
 		if _, needed := plan.dedicatedPorts[port]; !needed {
@@ -601,18 +564,13 @@ func (m *MirrorServer) reapUnusedChallengeListenersLocked() (*sniMuxState, []*mi
 			delete(m.portErrors, port)
 		}
 	}
-	if !plan.needMux && m.mux != nil {
-		staleMux = m.mux
-		m.mux = nil
-		m.muxErr = ""
-	}
 	if !plan.needHAProxy && m.haProxySrv != nil {
 		stale = append(stale, m.haProxySrv)
 		m.haProxySrv = nil
 		m.haProxyPort = 0
 		m.haProxyErr = ""
 	}
-	return staleMux, stale
+	return stale
 }
 
 func (m *MirrorServer) pruneExpiredChallengesLocked(now time.Time) {
@@ -636,9 +594,6 @@ func (m *MirrorServer) Statuses() []proto.MirrorRuntimeStatus {
 			lastErr string
 		)
 		switch cm.item.ListenMode {
-		case proto.MirrorListenModeAgentSNIMux:
-			running = m.mux != nil && m.mux.muxSrv != nil
-			lastErr = m.muxErr
 		case proto.MirrorListenModeHAProxySNI:
 			running = m.haProxySrv != nil
 			lastErr = m.haProxyErr
@@ -666,23 +621,10 @@ func (m *MirrorServer) Statuses() []proto.MirrorRuntimeStatus {
 func (m *MirrorServer) BoundAddr(port int) string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	if port == 443 && m.mux != nil && m.mux.muxSrv != nil {
-		return m.mux.muxSrv.BoundAddr()
-	}
 	if ps, ok := m.listeners[port]; ok && ps.rawLn != nil {
 		return ps.rawLn.Addr().String()
 	}
 	return ""
-}
-
-// InternalMuxAddr returns the loopback address serving agent_sni_mux mirrors, if active.
-func (m *MirrorServer) InternalMuxAddr() string {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	if m.mux == nil {
-		return ""
-	}
-	return m.mux.loopbackAddr
 }
 
 // HAProxyLoopbackAddr returns the loopback PROXY v2 address serving haproxy_sni mirrors, if active.
@@ -713,13 +655,11 @@ func (m *MirrorServer) Close(ctx context.Context) {
 
 	m.mu.Lock()
 	m.closed = true
-	toStop := make([]*mirrorPortServer, 0, len(m.listeners)+2)
+	toStop := make([]*mirrorPortServer, 0, len(m.listeners)+1)
 	for port, ps := range m.listeners {
 		toStop = append(toStop, ps)
 		delete(m.listeners, port)
 	}
-	staleMux := m.mux
-	m.mux = nil
 	if m.haProxySrv != nil {
 		toStop = append(toStop, m.haProxySrv)
 		m.haProxySrv = nil
@@ -727,19 +667,10 @@ func (m *MirrorServer) Close(ctx context.Context) {
 	m.mirrorsByPort = make(map[int]map[string]*compiledMirror)
 	m.acmeChallenges = make(map[string]acmeChallengeEntry)
 	m.orderedMirrors = nil
-	m.sniMuxTarget = nil
 	m.mu.Unlock()
 
 	if ctx == nil {
 		ctx = context.Background()
-	}
-	if staleMux != nil {
-		if staleMux.muxSrv != nil {
-			staleMux.muxSrv.Close()
-		}
-		if staleMux.loopbackPS != nil {
-			toStop = append(toStop, staleMux.loopbackPS)
-		}
 	}
 	for _, ps := range toStop {
 		_ = ps.httpSrv.Shutdown(ctx)
@@ -759,15 +690,11 @@ func (m *MirrorServer) swapListenersAndConfig(
 	byPort map[int]map[string]*compiledMirror,
 	plan mirrorBindPlan,
 	bound *preBoundMirrors,
-	sniMux *proto.SNIMuxXrayTarget,
-) (*sniMuxState, []*mirrorPortServer) {
+) []*mirrorPortServer {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	var (
-		staleMux *sniMuxState
-		stale    []*mirrorPortServer
-	)
+	var stale []*mirrorPortServer
 	m.pruneExpiredChallengesLocked(m.clock().UTC())
 	for port, ps := range m.listeners {
 		if _, needed := plan.dedicatedPorts[port]; !needed {
@@ -775,11 +702,6 @@ func (m *MirrorServer) swapListenersAndConfig(
 			delete(m.listeners, port)
 			delete(m.portErrors, port)
 		}
-	}
-	if !plan.needMux && m.mux != nil {
-		staleMux = m.mux
-		m.mux = nil
-		m.muxErr = ""
 	}
 	if (!plan.needHAProxy || (bound != nil && bound.haProxyLoopbackLn != nil)) && m.haProxySrv != nil {
 		stale = append(stale, m.haProxySrv)
@@ -790,22 +712,17 @@ func (m *MirrorServer) swapListenersAndConfig(
 
 	m.orderedMirrors = compiled
 	m.mirrorsByPort = byPort
-	m.sniMuxTarget = sniMux
 
 	if bound != nil {
 		for port, ln := range bound.dedicated {
 			delete(m.portErrors, port)
 			m.listeners[port] = m.startPortServerLocked(port, ln)
 		}
-		if bound.muxExtLn != nil && bound.muxLoopbackLn != nil {
-			m.startSNIMuxLocked(bound.muxExtLn, bound.muxLoopbackLn)
-		}
 		if bound.haProxyLoopbackLn != nil {
 			m.startHAProxyLoopbackLocked(bound.haProxyPort, bound.haProxyLoopbackLn)
 		}
 	}
-	m.refreshSNIMuxRoutesLocked()
-	return staleMux, stale
+	return stale
 }
 
 func (m *MirrorServer) startPortServerLocked(port int, ln net.Listener) *mirrorPortServer {
@@ -1039,7 +956,7 @@ func validateAndNormalizeMirrorMeta(raw proto.MirrorSyncItem) (domain, mode, sub
 		mode = proto.MirrorListenModeDedicatedPort
 	}
 	switch mode {
-	case proto.MirrorListenModeDedicatedPort, proto.MirrorListenModeAgentSNIMux, proto.MirrorListenModeHAProxySNI:
+	case proto.MirrorListenModeDedicatedPort, proto.MirrorListenModeHAProxySNI:
 	default:
 		return "", "", "", fmt.Errorf("%w: unsupported listen_mode %q", ErrMirrorValidation, mode)
 	}

@@ -262,22 +262,17 @@ export const DrawerStage3PreflightHints = meta.story({
   ),
   play: async ({ userEvent }) => {
     const body = document.body;
-    const modeTrigger = await waitFor(() => {
-      const el = body.querySelector<HTMLButtonElement>('#mirror-listen-mode');
+    const portInput = await waitFor(() => {
+      const el = body.querySelector<HTMLInputElement>('#mirror-listen-port');
       expect(el).toBeTruthy();
       return el!;
     });
-    await userEvent.click(modeTrigger);
-    const opt = await waitFor(() => {
-      const found = Array.from(body.querySelectorAll<HTMLElement>('[role="option"]')).find((el) =>
-        el.textContent?.includes('Agent SNI Mux'),
-      );
-      expect(found).toBeTruthy();
-      return found!;
-    });
-    await userEvent.click(opt);
+    await userEvent.clear(portInput);
+    await userEvent.type(portInput, '443');
     await waitFor(() => {
-      expect(body.querySelector('[data-testid="mirror-preflight-cap-dropin"]')).toBeTruthy();
+      const panel = body.querySelector('[data-testid="mirror-preflight-result"]');
+      expect(panel).toBeTruthy();
+      expect(panel?.textContent).toMatch(/occupied by Xray/i);
     });
   },
 });

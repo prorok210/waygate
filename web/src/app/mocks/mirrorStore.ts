@@ -24,7 +24,7 @@ export const MOCK_MIRRORS: MirrorRecordDTO[] = [
     node_connection_mode: 'reverse',
     domain: 'sub-fi.example.com',
     url: 'https://sub-fi.example.com',
-    listen_mode: 'agent_sni_mux',
+    listen_mode: 'dedicated_port',
     listen_port: 443,
     tls_mode: 'custom_pem',
     cert_not_after: '2027-06-01T00:00:00Z',
@@ -52,7 +52,7 @@ export const MOCK_MIRRORS: MirrorRecordDTO[] = [
     node_connection_mode: 'reverse',
     domain: 'backup-fi.example.com',
     url: 'https://backup-fi.example.com',
-    listen_mode: 'agent_sni_mux',
+    listen_mode: 'dedicated_port',
     listen_port: 443,
     tls_mode: 'acme_dns01',
     acme_provider: 'letsencrypt_staging',
@@ -145,32 +145,62 @@ export function preflightMockMirror(req: Partial<MirrorPreflightPayload>): Mirro
   if (!node) {
     errors.push('target node not found');
   }
-  const conflict = Boolean(
+  let portConflict = Boolean(
     domain &&
     mirrorsState.some((m) => m.id !== req.exclude_mirror_id && m.domain === domain && m.listen_port === port),
   );
-  if (conflict) {
+  if (portConflict) {
     errors.push(`domain ${domain} on port ${port} is already configured`);
   }
   const canPriv = node ? node.id !== 3 : false;
-  if (node && listenMode === 'agent_sni_mux') {
-    if (coreType === 'haproxy') {
-      const msg = `node ${node.name} uses haproxy; select haproxy_sni instead`;
-      errors.push(msg);
-      hints.push({ code: 'use_haproxy_sni', severity: 'error', message: msg });
-    } else if (coreType === 'xray' && !exitMux) {
-      const msg = `xray node ${node.name} has exit_sni_mux disabled`;
+  if (node && listenMode === 'dedicated_port') {
+    if (coreType === 'xray') {
+      const directPort = node.direct_port || 8443;
+      const transitPort = node.transit_port || 8444;
+      const coverTlsPort = node.cover_tls_port || 0;
+      if (port === 443) {
+        portConflict = true;
+        const msg = exitMux
+          ? `port 443 on xray node "${node.name}" is reserved for the external SNI proxy (exit_sni_mux=true)`
+          : `port 443 on xray node "${node.name}" is occupied by Xray`;
+        errors.push(msg);
+        hints.push({
+          code: 'port_conflicts_xray_443',
+          severity: 'error',
+          message: msg,
+          hint: 'Choose a free dedicated_port (e.g. 8443 or 2096).',
+        });
+      } else if (exitMux && port === directPort) {
+        portConflict = true;
+        const msg = `port ${port} on xray node "${node.name}" conflicts with Xray direct_port (exit_sni_mux=true)`;
+        errors.push(msg);
+        hints.push({
+          code: 'port_conflicts_xray_direct_port',
+          severity: 'error',
+          message: msg,
+          hint: 'Choose another dedicated_port (e.g. 2096).',
+        });
+      } else if (transitPort > 0 && port === transitPort) {
+        portConflict = true;
+        const msg = `port ${port} on xray node "${node.name}" conflicts with Xray transit_port`;
+        errors.push(msg);
+        hints.push({ code: 'port_conflicts_xray_transit_port', severity: 'error', message: msg });
+      } else if (coverTlsPort > 0 && port === coverTlsPort) {
+        portConflict = true;
+        const msg = `port ${port} on xray node "${node.name}" conflicts with Xray cover_tls_port`;
+        errors.push(msg);
+        hints.push({ code: 'port_conflicts_xray_cover_tls_port', severity: 'error', message: msg });
+      }
+    } else if (coreType === 'haproxy' && port === 443) {
+      portConflict = true;
+      const msg = `port 443 on haproxy node "${node.name}" is occupied by HAProxy`;
       errors.push(msg);
       hints.push({
-        code: 'xray_exit_sni_mux_disabled',
+        code: 'port_conflicts_haproxy_port',
         severity: 'error',
         message: msg,
-        hint: 'Enable exit_sni_mux in Node Config before deploying Shared :443.',
+        hint: 'Use haproxy_sni for :443 or choose another dedicated_port.',
       });
-    } else if (coreType === 'xray' && domain && node.reality_sni?.toLowerCase() === domain) {
-      const msg = `mirror domain ${domain} conflicts with reality_sni`;
-      errors.push(msg);
-      hints.push({ code: 'domain_conflicts_reality_sni', severity: 'error', message: msg });
     }
   } else if (node && listenMode === 'haproxy_sni' && coreType !== 'haproxy') {
     const msg = `haproxy_sni requires core_type=haproxy (node uses ${coreType})`;
@@ -179,15 +209,26 @@ export function preflightMockMirror(req: Partial<MirrorPreflightPayload>): Mirro
   }
   const needsPriv = port < 1024 && listenMode !== 'haproxy_sni';
   if (needsPriv && !canPriv) {
-    const msg = `node agent lacks permission to bind privileged port ${port}`;
-    errors.push(msg);
-    hints.push({
-      code: 'missing_cap_net_bind_service',
-      severity: 'error',
-      message: msg,
-      snippet:
-        '[Service]\nCapabilityBoundingSet=CAP_NET_BIND_SERVICE\nAmbientCapabilities=CAP_NET_BIND_SERVICE',
-    });
+    if (coreType === 'none') {
+      const msg = `node agent lacks CAP_NET_BIND_SERVICE permission to bind privileged port ${port}`;
+      errors.push(msg);
+      hints.push({
+        code: 'missing_cap_net_bind_service',
+        severity: 'error',
+        message: msg,
+        snippet:
+          '[Service]\nCapabilityBoundingSet=CAP_NET_BIND_SERVICE\nAmbientCapabilities=CAP_NET_BIND_SERVICE',
+      });
+    } else if (!portConflict) {
+      const msg = `node agent lacks permission to bind privileged port ${port}`;
+      errors.push(msg);
+      hints.push({
+        code: 'privileged_port_unprivileged_agent',
+        severity: 'error',
+        message: msg,
+        hint: 'Choose an unprivileged dedicated_port (1024-65535, e.g. 8443 or 2096).',
+      });
+    }
   }
   const nodeOnline = Boolean(node?.enabled);
   const mirrorSupported = Boolean(node);
@@ -199,7 +240,7 @@ export function preflightMockMirror(req: Partial<MirrorPreflightPayload>): Mirro
     mirror_supported: mirrorSupported,
     can_bind_privileged_port: canPriv,
     resolved_ips: domain && !req.auto_dns ? ['198.51.100.84'] : [],
-    port_conflict: conflict,
+    port_conflict: portConflict,
     errors,
     warnings,
     ...(hints.length > 0 ? { hints } : {}),
@@ -218,7 +259,7 @@ export function createMockMirror(req: Partial<CreateMirrorPayload>): {
   const tlsMode = (req.tls_mode ?? 'custom_pem') as MirrorTLSMode;
   const listenMode = (req.listen_mode ?? 'dedicated_port') as MirrorListenMode;
   const port = req.listen_port ?? (tlsMode === 'acme_alpn01' || listenMode !== 'dedicated_port' ? 443 : 2096);
-  if ((listenMode === 'agent_sni_mux' || listenMode === 'haproxy_sni') && port !== 443) {
+  if (listenMode === 'haproxy_sni' && port !== 443) {
     return { status: 400, code: 'bad_request', error: `${listenMode} requires listen_port 443` };
   }
   const domain = req.domain.trim().toLowerCase().replace(/\.$/, '');

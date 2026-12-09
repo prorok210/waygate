@@ -300,17 +300,16 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       const { certPEM, keyPEM } = await generateEphemeralMirrorCert(certDir, mirrorDomain);
 
       await page.locator('#mirror-domain').fill(mirrorDomain);
-      // On a core_type=none reverse node, Create defaults to Shared :443 (Agent SNI Mux).
+      // On a core_type=none reverse node, Create defaults to Dedicated Port on :443.
       // Auto-preflight fires automatically and surfaces CAP_NET_BIND_SERVICE hint on unprivileged E2E agent.
+      await expect(page.locator('#mirror-listen-mode')).toContainText(/Dedicated Port/i);
       await expect(page.locator('#mirror-listen-port')).toHaveValue('443');
-      await expect(page.locator('#mirror-listen-port')).toBeDisabled();
+      await expect(page.locator('#mirror-listen-port')).toBeEnabled();
       const preflightResult = page.getByTestId('mirror-preflight-result');
       await expect(preflightResult).toBeVisible({ timeout: 10_000 });
       await expect(preflightResult).toContainText('Tunnel online');
 
-      // Switch to Dedicated Port + Custom PEM to bind an unprivileged loopback port in E2E sandbox
-      await page.locator('#mirror-listen-mode').click();
-      await page.getByRole('option', { name: /Dedicated Port/i }).click();
+      // Switch to Custom PEM and an unprivileged loopback port in E2E sandbox
       await page.locator('#mirror-tls-mode').click();
       await page.getByRole('option', { name: /Custom PEM/i }).click();
       await page.locator('#mirror-listen-port').fill(String(mirrorPort));
@@ -534,9 +533,9 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       await expect(page.getByTestId('mirror-auto-dns-checkbox')).toBeChecked();
       await expect(page.getByTestId('mirror-dns-proxied-checkbox')).toBeEnabled();
 
-      // Auto-preflight on core_type=none Shared :443 surfaces CAP_NET_BIND_SERVICE drop-in snippet on unprivileged E2E agent
-      await expect(page.locator('#mirror-listen-mode')).toContainText(/Shared :443 \(Agent SNI Mux\)/i);
-      await expect(page.locator('#mirror-listen-port')).toBeDisabled();
+      // Auto-preflight on core_type=none Dedicated Port :443 surfaces CAP_NET_BIND_SERVICE drop-in snippet on unprivileged E2E agent
+      await expect(page.locator('#mirror-listen-mode')).toContainText(/Dedicated Port/i);
+      await expect(page.locator('#mirror-listen-port')).toBeEnabled();
       await expect(page.locator('#mirror-listen-port')).toHaveValue('443');
       const preflightPanel = page.getByTestId('mirror-preflight-result');
       await expect(preflightPanel).toBeVisible({ timeout: 10_000 });
@@ -650,10 +649,16 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       await page.locator('#mirror-node-id').click();
       await page.getByRole('option', { name: new RegExp(xrayNoMuxNode.name) }).click();
       await expect(page.locator('#mirror-listen-mode')).toContainText(/Dedicated Port/i);
+      await expect(page.locator('#mirror-listen-port')).toHaveValue('8443');
+      // agent_sni_mux option is removed; entering :443 on Xray node surfaces port conflict without CAP_NET_BIND_SERVICE drop-in
       await page.locator('#mirror-listen-mode').click();
-      await page.getByRole('option', { name: /Shared :443 \(Agent SNI Mux\)/i }).click();
-      await expect(page.getByText(/currently has exit_sni_mux disabled/i)).toBeVisible();
-      await expect(page.getByTestId('mirror-preflight-hint-exit-sni-mux')).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByRole('option', { name: /Agent SNI Mux/i })).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await page.locator('#mirror-listen-port').fill('443');
+      await expect(page.getByTestId('mirror-preflight-result')).toContainText(/occupied by Xray/i, {
+        timeout: 10_000,
+      });
+      await expect(page.getByTestId('mirror-preflight-cap-dropin')).toHaveCount(0);
       await closeDrawerDiscardingIfDirty(page);
 
       await api.delete(`/api/v1/nodes/${xrayNoMuxNode.id}`);

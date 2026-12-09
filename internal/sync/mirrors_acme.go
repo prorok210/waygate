@@ -257,7 +257,6 @@ func (m *MirrorManager) buildACMEIssueRequest(ctx context.Context, node store.No
 		if err != nil {
 			return acme.IssueRequest{}, err
 		}
-		sniMux := buildNodeSNIMuxTarget(node)
 		haPort := m.effectiveHAProxyMirrorPort()
 		req.Mode = acme.ModeTLSALPN01
 		req.InstallALPNChallenge = func(callCtx context.Context, domain, certPEM, keyPEM string, ttlSec int) error {
@@ -269,7 +268,6 @@ func (m *MirrorManager) buildACMEIssueRequest(ctx context.Context, node store.No
 				CertPEM:           certPEM,
 				KeyPEM:            keyPEM,
 				TTLSec:            ttlSec,
-				SNIMux:            sniMux,
 				HAProxyMirrorPort: haPort,
 			})
 			return cerr
@@ -280,7 +278,6 @@ func (m *MirrorManager) buildACMEIssueRequest(ctx context.Context, node store.No
 				Action:            proto.ACMEChallengeActionClear,
 				ListenMode:        mir.ListenMode,
 				ListenPort:        mir.ListenPort,
-				SNIMux:            sniMux,
 				HAProxyMirrorPort: haPort,
 			})
 			return cerr

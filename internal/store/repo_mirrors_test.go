@@ -326,7 +326,7 @@ func TestMigration0008UpgradeFromV7PreservesMirrors(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 11, ver)
+	require.Equal(t, 12, ver)
 
 	existing, err := st.GetMirror(ctx, 1)
 	require.NoError(t, err)
@@ -337,7 +337,7 @@ func TestMigration0008UpgradeFromV7PreservesMirrors(t *testing.T) {
 	assert.False(t, existing.AutoDNS)
 	assert.False(t, existing.DNSProxied)
 
-	// New acme_alpn01 CHECK constraint succeeds after upgrade to v9.
+	// New acme_alpn01 CHECK constraint succeeds after upgrade.
 	alpn, err := st.CreateMirror(ctx, &SubscriptionMirror{
 		NodeID:     1,
 		Domain:     "alpn-upgraded.example.com",
@@ -348,17 +348,16 @@ func TestMigration0008UpgradeFromV7PreservesMirrors(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, MirrorTLSModeACMEALPN01, alpn.TLSMode)
 
-	// Stage 3 listen modes agent_sni_mux and haproxy_sni pass CHECK constraint.
-	muxMirror, err := st.CreateMirror(ctx, &SubscriptionMirror{
+	// Removed agent_sni_mux listen_mode fails CHECK constraint after v12.
+	_, err = st.CreateMirror(ctx, &SubscriptionMirror{
 		NodeID:     1,
 		Domain:     "mux.example.com",
-		ListenMode: MirrorListenModeAgentSNIMux,
+		ListenMode: "agent_sni_mux",
 		ListenPort: 443,
 		TLSMode:    MirrorTLSModeACMEALPN01,
 		Enabled:    true,
 	})
-	require.NoError(t, err)
-	assert.Equal(t, MirrorListenModeAgentSNIMux, muxMirror.ListenMode)
+	require.Error(t, err)
 
 	haMirror, err := st.CreateMirror(ctx, &SubscriptionMirror{
 		NodeID:     1,
@@ -422,7 +421,7 @@ func TestMigration0009UpgradeFromV8PreservesAutoDNSFields(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 11, ver)
+	require.Equal(t, 12, ver)
 
 	preserved, err := st.GetMirror(ctx, 1)
 	require.NoError(t, err)
@@ -430,4 +429,108 @@ func TestMigration0009UpgradeFromV8PreservesAutoDNSFields(t *testing.T) {
 	assert.Equal(t, int64(10), *preserved.DNSProviderID)
 	assert.True(t, preserved.AutoDNS)
 	assert.True(t, preserved.DNSProxied)
+}
+
+func TestMigration0012RemoveAgentSNIMuxUpgradeFromV11(t *testing.T) {
+	ctx := context.Background()
+	dbDir := filepath.Join(t.TempDir(), "db")
+	require.NoError(t, os.MkdirAll(dbDir, 0o700))
+	dbPath := filepath.Join(dbDir, "v11-upgrade.db")
+
+	rawDB, err := sql.Open("sqlite", dbPath)
+	require.NoError(t, err)
+	for v, name := range []string{
+		"migrations/0001_init.sql",
+		"migrations/0002_node_transit_transport.sql",
+		"migrations/0003_node_multicore.sql",
+		"migrations/0004_chain_transit_prefer.sql",
+		"migrations/0005_agent_first_nodes.sql",
+		"migrations/0006_reverse_tunnel_enrollment.sql",
+		"migrations/0007_subscription_mirrors.sql",
+		"migrations/0008_mirrors_acme_autodns.sql",
+		"migrations/0009_mirrors_sni_mux_modes.sql",
+		"migrations/0010_provider_connection_status.sql",
+		"migrations/0011_mirrors_dns_zone.sql",
+	} {
+		migSQL, readErr := fs.ReadFile(migrationsFS, name)
+		require.NoError(t, readErr)
+		_, execErr := rawDB.ExecContext(ctx, string(migSQL))
+		require.NoError(t, execErr)
+		if v == 0 {
+			_, execErr = rawDB.ExecContext(ctx, `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)`)
+			require.NoError(t, execErr)
+		}
+		_, execErr = rawDB.ExecContext(ctx, `INSERT INTO schema_migrations(version, applied_at) VALUES(?, ?)`, v+1, "2026-12-01T00:00:00Z")
+		require.NoError(t, execErr)
+	}
+
+	// Seed nodes with core_type: none, xray, haproxy.
+	_, err = rawDB.ExecContext(ctx, `
+		INSERT INTO nodes(id, name, connection_mode, agent_addr, public_ipv4, core_type, enabled, created_at, updated_at) VALUES
+		(1, 'none-edge', 'reverse', '10.250.0.11:9223', '198.51.100.11', 'none', 1, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z'),
+		(2, 'xray-edge', 'reverse', '10.250.0.12:9223', '198.51.100.12', 'xray', 1, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z'),
+		(3, 'ha-edge', 'reverse', '10.250.0.13:9223', '198.51.100.13', 'haproxy', 1, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`)
+	require.NoError(t, err)
+
+	// Seed agent_sni_mux rows across all core types plus existing dedicated_port and haproxy_sni rows.
+	_, err = rawDB.ExecContext(ctx, `
+		INSERT INTO subscription_mirrors(id, node_id, domain, listen_mode, listen_port, tls_mode, dns_zone_id, dns_zone_name, enabled, status, last_error, created_at, updated_at) VALUES
+		(1, 1, 'none-mux.example.com', 'agent_sni_mux', 443, 'acme_alpn01', 'z1', 'example.com', 1, 'active', '', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z'),
+		(2, 2, 'xray-mux.example.com', 'agent_sni_mux', 443, 'acme_dns01', 'z2', 'example.com', 1, 'active', '', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z'),
+		(3, 3, 'ha-mux.example.com', 'agent_sni_mux', 443, 'custom_pem', '', '', 1, 'active', '', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z'),
+		(4, 2, 'xray-ded.example.com', 'dedicated_port', 8443, 'custom_pem', '', '', 1, 'active', '', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z'),
+		(5, 3, 'ha-sni.example.com', 'haproxy_sni', 443, 'acme_alpn01', '', '', 1, 'active', '', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`)
+	require.NoError(t, err)
+	require.NoError(t, rawDB.Close())
+	require.NoError(t, os.Chmod(dbPath, 0o600))
+
+	st, err := Open(dbPath)
+	require.NoError(t, err)
+	defer func() { _ = st.Close() }()
+
+	ver, err := st.SchemaVersion(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 12, ver)
+
+	// 1. core_type=none agent_sni_mux -> dedicated_port:443, remains enabled/active with zone preserved.
+	noneMir, err := st.GetMirror(ctx, 1)
+	require.NoError(t, err)
+	assert.Equal(t, MirrorListenModeDedicatedPort, noneMir.ListenMode)
+	assert.Equal(t, 443, noneMir.ListenPort)
+	assert.True(t, noneMir.Enabled)
+	assert.Equal(t, MirrorStatusActive, noneMir.Status)
+	assert.Empty(t, noneMir.LastError)
+	assert.Equal(t, "z1", noneMir.DNSZoneID)
+	assert.Equal(t, "example.com", noneMir.DNSZoneName)
+
+	// 2. core_type=xray agent_sni_mux -> converted to dedicated_port, disabled with clear migration error.
+	xrayMir, err := st.GetMirror(ctx, 2)
+	require.NoError(t, err)
+	assert.Equal(t, MirrorListenModeDedicatedPort, xrayMir.ListenMode)
+	assert.Equal(t, 443, xrayMir.ListenPort)
+	assert.False(t, xrayMir.Enabled)
+	assert.Equal(t, MirrorStatusDisabled, xrayMir.Status)
+	assert.Contains(t, xrayMir.LastError, "dedicated_port")
+	assert.Equal(t, "z2", xrayMir.DNSZoneID)
+
+	// 3. core_type=haproxy agent_sni_mux -> disabled with haproxy_sni/dedicated_port guidance.
+	haMuxMir, err := st.GetMirror(ctx, 3)
+	require.NoError(t, err)
+	assert.Equal(t, MirrorListenModeDedicatedPort, haMuxMir.ListenMode)
+	assert.False(t, haMuxMir.Enabled)
+	assert.Equal(t, MirrorStatusDisabled, haMuxMir.Status)
+	assert.Contains(t, haMuxMir.LastError, "haproxy_sni")
+
+	// 4 & 5. Existing dedicated_port and haproxy_sni mirrors untouched.
+	dedMir, err := st.GetMirror(ctx, 4)
+	require.NoError(t, err)
+	assert.Equal(t, MirrorListenModeDedicatedPort, dedMir.ListenMode)
+	assert.Equal(t, 8443, dedMir.ListenPort)
+	assert.True(t, dedMir.Enabled)
+
+	haSNIMir, err := st.GetMirror(ctx, 5)
+	require.NoError(t, err)
+	assert.Equal(t, MirrorListenModeHAProxySNI, haSNIMir.ListenMode)
+	assert.Equal(t, 443, haSNIMir.ListenPort)
+	assert.True(t, haSNIMir.Enabled)
 }

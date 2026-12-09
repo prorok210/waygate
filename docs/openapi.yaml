@@ -8960,7 +8960,7 @@ components:
 
     MirrorListenMode:
       type: string
-      enum: [dedicated_port, agent_sni_mux, haproxy_sni, reverse_proxy]
+      enum: [dedicated_port, haproxy_sni, reverse_proxy]
 
     MirrorTLSMode:
       type: string

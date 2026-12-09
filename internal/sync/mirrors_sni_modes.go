@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/prorok210/waygate/internal/core"
@@ -28,45 +26,76 @@ type MirrorPreflightHint struct {
 	Snippet  string `json:"snippet,omitempty"`
 }
 
-func effectiveNodeCoreAndSNIMux(node store.Node) (coreType string, exitSNIMux bool, directPort int, serverNames []string) {
-	coreType = normalizeNodeCoreType(node.CoreType)
-	exitSNIMux = node.ExitSNIMux
-	directPort = node.DirectPort
+type nodeMirrorPorts struct {
+	coreType           string
+	exitSNIMux         bool
+	directPort         int
+	transitPort        int
+	coverTLSPort       int
+	haproxyDefaultPort int
+	serverNames        []string
+}
+
+type nodePortCollision struct {
+	code    string
+	message string
+	hint    string
+}
+
+func effectiveNodeMirrorPorts(node store.Node) nodeMirrorPorts {
+	cfg := nodeMirrorPorts{
+		coreType:           normalizeNodeCoreType(node.CoreType),
+		exitSNIMux:         node.ExitSNIMux,
+		directPort:         node.DirectPort,
+		transitPort:        node.TransitPort,
+		coverTLSPort:       node.CoverTLSPort,
+		haproxyDefaultPort: xray.DefaultPublicPort,
+	}
 	realitySNI := strings.TrimSpace(node.RealitySNI)
 
-	if raw := strings.TrimSpace(node.CoreConfigJSON); raw != "" && raw != "{}" && coreType == core.CoreTypeXray {
+	if raw := strings.TrimSpace(node.CoreConfigJSON); raw != "" && raw != "{}" {
+		realitySNI = applyCoreConfigMirrorPorts(&cfg, raw, realitySNI)
+	}
+	if cfg.directPort <= 0 {
+		cfg.directPort = xray.DefaultDirectPort
+	}
+	if cfg.transitPort <= 0 {
+		cfg.transitPort = xray.DefaultTransitPort
+	}
+	if normSNI := normalizeMirrorDomainInput(realitySNI); normSNI != "" {
+		cfg.serverNames = []string{normSNI}
+	}
+	return cfg
+}
+
+func applyCoreConfigMirrorPorts(cfg *nodeMirrorPorts, raw, realitySNI string) string {
+	switch cfg.coreType {
+	case core.CoreTypeXray:
 		var xc core.XrayCoreConfig
 		if err := json.Unmarshal([]byte(raw), &xc); err == nil {
 			if xc.ExitSNIMux != nil {
-				exitSNIMux = *xc.ExitSNIMux
+				cfg.exitSNIMux = *xc.ExitSNIMux
 			}
 			if xc.DirectPort > 0 {
-				directPort = xc.DirectPort
+				cfg.directPort = xc.DirectPort
 			}
-			if strings.TrimSpace(xc.RealitySNI) != "" {
-				realitySNI = strings.TrimSpace(xc.RealitySNI)
+			if xc.TransitPort > 0 {
+				cfg.transitPort = xc.TransitPort
+			}
+			if xc.CoverTLSPort > 0 {
+				cfg.coverTLSPort = xc.CoverTLSPort
+			}
+			if sni := strings.TrimSpace(xc.RealitySNI); sni != "" {
+				realitySNI = sni
 			}
 		}
+	case core.CoreTypeHAProxy:
+		var hc core.HAProxyCoreConfig
+		if err := json.Unmarshal([]byte(raw), &hc); err == nil && hc.DefaultListenPort > 0 {
+			cfg.haproxyDefaultPort = hc.DefaultListenPort
+		}
 	}
-	if directPort <= 0 {
-		directPort = xray.DefaultDirectPort
-	}
-	if normSNI := normalizeMirrorDomainInput(realitySNI); normSNI != "" {
-		serverNames = []string{normSNI}
-	}
-	return coreType, exitSNIMux, directPort, serverNames
-}
-
-func buildNodeSNIMuxTarget(node store.Node) *proto.SNIMuxXrayTarget {
-	coreType, exitSNIMux, directPort, serverNames := effectiveNodeCoreAndSNIMux(node)
-	if coreType != core.CoreTypeXray || !exitSNIMux || len(serverNames) == 0 {
-		return nil
-	}
-	return &proto.SNIMuxXrayTarget{
-		Enabled:     true,
-		TargetAddr:  net.JoinHostPort("127.0.0.1", strconv.Itoa(directPort)),
-		ServerNames: serverNames,
-	}
+	return realitySNI
 }
 
 func needsAgentPrivilegedBind(listenMode string, listenPort int) bool {
@@ -76,26 +105,198 @@ func needsAgentPrivilegedBind(listenMode string, listenPort int) bool {
 	return listenMode != store.MirrorListenModeHAProxySNI
 }
 
+func checkStaticNodePortCollision(node store.Node, cfg nodeMirrorPorts, listenPort int) *nodePortCollision {
+	switch cfg.coreType {
+	case core.CoreTypeXray:
+		return checkXrayStaticPortCollision(node.Name, cfg, listenPort)
+	case core.CoreTypeHAProxy:
+		if listenPort == cfg.haproxyDefaultPort {
+			return &nodePortCollision{
+				code:    "port_conflicts_haproxy_port",
+				message: fmt.Sprintf("port %d on haproxy node %q is occupied by HAProxy", listenPort, node.Name),
+				hint:    "Select haproxy_sni to share :443 via HAProxy or choose a free dedicated_port (e.g. 8443 or 2096).",
+			}
+		}
+	}
+	return nil
+}
+
+func checkXrayStaticPortCollision(nodeName string, cfg nodeMirrorPorts, listenPort int) *nodePortCollision {
+	if listenPort == xray.DefaultPublicPort {
+		if cfg.exitSNIMux {
+			return &nodePortCollision{
+				code:    "port_conflicts_xray_443",
+				message: fmt.Sprintf("port 443 on xray node %q is reserved for the external SNI proxy (exit_sni_mux=true)", nodeName),
+				hint:    "Choose a free unprivileged dedicated_port (e.g. 2096) so waygate-agent stays outside the VPN data plane.",
+			}
+		}
+		return &nodePortCollision{
+			code:    "port_conflicts_xray_443",
+			message: fmt.Sprintf("port 443 on xray node %q is occupied by Xray", nodeName),
+			hint:    "Choose a free dedicated_port (e.g. 8443 or 2096) so waygate-agent stays outside the VPN data plane.",
+		}
+	}
+	if cfg.exitSNIMux && listenPort == cfg.directPort {
+		return &nodePortCollision{
+			code:    "port_conflicts_xray_direct_port",
+			message: fmt.Sprintf("port %d on xray node %q conflicts with Xray direct_port (exit_sni_mux=true)", listenPort, nodeName),
+			hint:    "Choose a dedicated_port that does not collide with Xray direct_port (e.g. 2096).",
+		}
+	}
+	if cfg.transitPort > 0 && listenPort == cfg.transitPort {
+		return &nodePortCollision{
+			code:    "port_conflicts_xray_transit_port",
+			message: fmt.Sprintf("port %d on xray node %q conflicts with Xray transit_port", listenPort, nodeName),
+			hint:    "Choose a dedicated_port that does not collide with Xray transit_port.",
+		}
+	}
+	if cfg.coverTLSPort > 0 && listenPort == cfg.coverTLSPort {
+		return &nodePortCollision{
+			code:    "port_conflicts_xray_cover_tls_port",
+			message: fmt.Sprintf("port %d on xray node %q conflicts with Xray cover_tls_port", listenPort, nodeName),
+			hint:    "Choose a dedicated_port that does not collide with Xray cover_tls_port.",
+		}
+	}
+	return nil
+}
+
+func (m *MirrorManager) checkChainEntryPortCollision(
+	ctx context.Context,
+	node store.Node,
+	cfg nodeMirrorPorts,
+	listenPort int,
+) (*nodePortCollision, error) {
+	if cfg.coreType != core.CoreTypeXray && cfg.coreType != core.CoreTypeHAProxy {
+		return nil, nil
+	}
+	chains, err := m.store.ListChains(ctx)
+	if err != nil || len(chains) == 0 {
+		return nil, err
+	}
+	var nodeByID map[int64]store.Node
+	for _, c := range chains {
+		if !c.Enabled {
+			continue
+		}
+		hops := sortedStoreChainHops(c.Hops)
+		if len(hops) == 0 {
+			continue
+		}
+		if col := m.matchChainEntryPortCollision(ctx, node, cfg, c, hops, listenPort, &nodeByID); col != nil {
+			return col, nil
+		}
+	}
+	return nil, nil
+}
+
+func (m *MirrorManager) matchChainEntryPortCollision(
+	ctx context.Context,
+	node store.Node,
+	cfg nodeMirrorPorts,
+	c store.Chain,
+	hops []store.ChainHop,
+	listenPort int,
+	nodeByID *map[int64]store.Node,
+) *nodePortCollision {
+	if cfg.coreType == core.CoreTypeHAProxy {
+		if !chainTouchesNodeID(hops, node.ID) {
+			return nil
+		}
+		ep := c.EntryPort
+		if ep == 0 {
+			ep = cfg.haproxyDefaultPort
+		}
+		if listenPort == ep {
+			return chainEntryCollision(node.Name, c.Name, listenPort)
+		}
+		return nil
+	}
+	if hops[0].IsNode() && hops[0].NodeIDValue() == node.ID {
+		ep := c.EntryPort
+		if ep == 0 {
+			ep = xray.DefaultPublicPort
+		}
+		if listenPort == ep {
+			return chainEntryCollision(node.Name, c.Name, listenPort)
+		}
+	}
+	if c.EntryPort > 0 && listenPort == c.EntryPort {
+		if *nodeByID == nil {
+			*nodeByID = m.loadNodeMapBestEffort(ctx)
+		}
+		if xrayHopPrecededByHAProxy(hops, node.ID, *nodeByID) {
+			return chainEntryCollision(node.Name, c.Name, listenPort)
+		}
+	}
+	return nil
+}
+
+func (m *MirrorManager) loadNodeMapBestEffort(ctx context.Context) map[int64]store.Node {
+	nodes, err := m.store.ListNodes(ctx, store.NodeFilter{})
+	if err != nil {
+		return map[int64]store.Node{}
+	}
+	out := make(map[int64]store.Node, len(nodes))
+	for _, n := range nodes {
+		out[n.ID] = n
+	}
+	return out
+}
+
+func xrayHopPrecededByHAProxy(hops []store.ChainHop, nodeID int64, nodeByID map[int64]store.Node) bool {
+	for i := 1; i < len(hops); i++ {
+		if !hops[i].IsNode() || hops[i].NodeIDValue() != nodeID {
+			continue
+		}
+		if !hops[i-1].IsNode() {
+			continue
+		}
+		if prev, ok := nodeByID[hops[i-1].NodeIDValue()]; ok && normalizeNodeCoreType(prev.CoreType) == core.CoreTypeHAProxy {
+			return true
+		}
+	}
+	return false
+}
+
+func chainEntryCollision(nodeName, chainName string, listenPort int) *nodePortCollision {
+	return &nodePortCollision{
+		code:    "port_conflicts_chain_entry_port",
+		message: fmt.Sprintf("port %d on node %q conflicts with chain %q entry_port", listenPort, nodeName, chainName),
+		hint:    "Choose a free dedicated_port that is not used by any chain on this node.",
+	}
+}
+
+func (m *MirrorManager) checkDedicatedPortCollisions(
+	ctx context.Context,
+	node store.Node,
+	cfg nodeMirrorPorts,
+	listenPort int,
+) (*nodePortCollision, error) {
+	if col := checkStaticNodePortCollision(node, cfg, listenPort); col != nil {
+		return col, nil
+	}
+	return m.checkChainEntryPortCollision(ctx, node, cfg, listenPort)
+}
+
 func (m *MirrorManager) validateNodeListenModeCompatibility(
 	ctx context.Context,
 	node store.Node,
 	domain, listenMode string,
+	listenPort int,
 ) error {
-	coreType, exitSNIMux, _, serverNames := effectiveNodeCoreAndSNIMux(node)
+	cfg := effectiveNodeMirrorPorts(node)
 	switch listenMode {
-	case store.MirrorListenModeAgentSNIMux:
-		if coreType == core.CoreTypeHAProxy {
-			return fmt.Errorf("%w: node %q uses haproxy; select listen_mode=haproxy_sni instead", ErrMirrorInvalid, node.Name)
+	case store.MirrorListenModeDedicatedPort:
+		col, err := m.checkDedicatedPortCollisions(ctx, node, cfg, listenPort)
+		if err != nil {
+			return err
 		}
-		if coreType == core.CoreTypeXray && !exitSNIMux {
-			return fmt.Errorf("%w: xray node %q requires exit_sni_mux=true for agent_sni_mux on :443", ErrMirrorInvalid, node.Name)
-		}
-		if coreType == core.CoreTypeXray && containsFoldedDomain(serverNames, domain) {
-			return fmt.Errorf("%w: mirror domain %s conflicts with node reality_sni", ErrMirrorConflict, domain)
+		if col != nil {
+			return fmt.Errorf("%w: %s", ErrMirrorConflict, col.message)
 		}
 	case store.MirrorListenModeHAProxySNI:
-		if coreType != core.CoreTypeHAProxy {
-			return fmt.Errorf("%w: listen_mode=haproxy_sni requires core_type=haproxy (node %q uses %s)", ErrMirrorInvalid, node.Name, coreType)
+		if cfg.coreType != core.CoreTypeHAProxy {
+			return fmt.Errorf("%w: listen_mode=haproxy_sni requires core_type=haproxy (node %q uses %s)", ErrMirrorInvalid, node.Name, cfg.coreType)
 		}
 		return m.checkHAProxyChainSNICollision(ctx, node.ID, domain)
 	}
@@ -113,15 +314,8 @@ func validateSiblingMirrorConflicts(
 		if sib.ID == excludeMirrorID {
 			continue
 		}
-		if (listenMode == store.MirrorListenModeHAProxySNI && sib.ListenMode == store.MirrorListenModeAgentSNIMux) ||
-			(listenMode == store.MirrorListenModeAgentSNIMux && sib.ListenMode == store.MirrorListenModeHAProxySNI) {
-			return fmt.Errorf("%w: cannot combine %s and %s on node %q", ErrMirrorConflict, listenMode, sib.ListenMode, nodeName)
-		}
 		if listenPort == 443 && sib.ListenPort == 443 && sib.ListenMode != listenMode {
 			return fmt.Errorf("%w: node %q port 443 is already used with listen_mode %q", ErrMirrorConflict, nodeName, sib.ListenMode)
-		}
-		if listenMode == store.MirrorListenModeDedicatedPort && sib.ListenPort == listenPort && sib.Enabled {
-			return fmt.Errorf("%w: node %q dedicated port %d is already assigned to mirror %s", ErrMirrorConflict, nodeName, listenPort, sib.Domain)
 		}
 	}
 	return nil
@@ -134,7 +328,7 @@ func (m *MirrorManager) validateMirrorNodeAndSiblings(
 	domain, listenMode string,
 	listenPort int,
 ) error {
-	if err := m.validateNodeListenModeCompatibility(ctx, node, domain, listenMode); err != nil {
+	if err := m.validateNodeListenModeCompatibility(ctx, node, domain, listenMode, listenPort); err != nil {
 		return err
 	}
 	existing, err := m.store.ListMirrors(ctx, store.MirrorFilter{NodeID: &node.ID})
@@ -169,8 +363,7 @@ func chainTerminatingDownstreamSNIs(c store.Chain, nodeID int64, nodeByID map[in
 	if !ok {
 		return nil
 	}
-	_, _, _, snis := effectiveNodeCoreAndSNIMux(termNode)
-	return snis
+	return effectiveNodeMirrorPorts(termNode).serverNames
 }
 
 func (m *MirrorManager) checkHAProxyChainSNICollision(ctx context.Context, nodeID int64, domain string) error {
@@ -195,44 +388,6 @@ func (m *MirrorManager) checkHAProxyChainSNICollision(ctx context.Context, nodeI
 	return nil
 }
 
-func applyPreflightAgentSNIMuxHints(
-	nodeName, coreType string,
-	exitSNIMux bool,
-	serverNames []string,
-	domain string,
-	res *MirrorPreflightResult,
-) {
-	switch {
-	case coreType == core.CoreTypeHAProxy:
-		msg := fmt.Sprintf("node %q uses haproxy; select haproxy_sni instead of agent_sni_mux", nodeName)
-		res.Errors = append(res.Errors, msg)
-		res.Hints = append(res.Hints, MirrorPreflightHint{
-			Code:     "use_haproxy_sni",
-			Severity: "error",
-			Message:  msg,
-			Hint:     "Switch listen_mode to haproxy_sni so HAProxy forwards mirror SNI traffic on :443.",
-		})
-	case coreType == core.CoreTypeXray && !exitSNIMux:
-		msg := fmt.Sprintf("xray node %q has exit_sni_mux disabled; agent_sni_mux cannot share :443 while Xray binds :443 directly", nodeName)
-		res.Errors = append(res.Errors, msg)
-		res.Hints = append(res.Hints, MirrorPreflightHint{
-			Code:     "xray_exit_sni_mux_disabled",
-			Severity: "error",
-			Message:  msg,
-			Hint:     "Enable exit_sni_mux=true in Node Config so Xray listens on 127.0.0.1:<direct_port> with AcceptProxyProtocol and waygate-agent owns :443.",
-		})
-	case coreType == core.CoreTypeXray && domain != "" && containsFoldedDomain(serverNames, domain):
-		msg := fmt.Sprintf("mirror domain %s conflicts with node reality_sni", domain)
-		res.Errors = append(res.Errors, msg)
-		res.Hints = append(res.Hints, MirrorPreflightHint{
-			Code:     "domain_conflicts_reality_sni",
-			Severity: "error",
-			Message:  msg,
-			Hint:     "Choose a separate subscription mirror domain that differs from reality_sni.",
-		})
-	}
-}
-
 func (m *MirrorManager) applyPreflightHAProxySNIHints(
 	ctx context.Context,
 	node store.Node,
@@ -246,7 +401,7 @@ func (m *MirrorManager) applyPreflightHAProxySNIHints(
 			Code:     "haproxy_required",
 			Severity: "error",
 			Message:  msg,
-			Hint:     "Select agent_sni_mux (for Xray/none nodes) or dedicated_port instead.",
+			Hint:     "Select dedicated_port instead.",
 		})
 		return
 	}
@@ -278,29 +433,52 @@ func (m *MirrorManager) applyPreflightNodeModeAndHints(
 	listenPort int,
 	res *MirrorPreflightResult,
 ) {
-	coreType, exitSNIMux, _, serverNames := effectiveNodeCoreAndSNIMux(node)
-	res.NodeCoreType = coreType
-	if coreType == core.CoreTypeXray {
-		res.ExitSNIMux = &exitSNIMux
+	cfg := effectiveNodeMirrorPorts(node)
+	res.NodeCoreType = cfg.coreType
+	if cfg.coreType == core.CoreTypeXray {
+		exitMux := cfg.exitSNIMux
+		res.ExitSNIMux = &exitMux
 	}
 
 	switch listenMode {
-	case store.MirrorListenModeAgentSNIMux:
-		applyPreflightAgentSNIMuxHints(node.Name, coreType, exitSNIMux, serverNames, domain, res)
+	case store.MirrorListenModeDedicatedPort:
+		if listenPort > 0 {
+			if col, err := m.checkDedicatedPortCollisions(ctx, node, cfg, listenPort); err == nil && col != nil {
+				res.PortConflict = true
+				res.Errors = append(res.Errors, col.message)
+				res.Hints = append(res.Hints, MirrorPreflightHint{
+					Code:     col.code,
+					Severity: "error",
+					Message:  col.message,
+					Hint:     col.hint,
+				})
+			}
+		}
 	case store.MirrorListenModeHAProxySNI:
-		m.applyPreflightHAProxySNIHints(ctx, node, coreType, domain, res)
+		m.applyPreflightHAProxySNIHints(ctx, node, cfg.coreType, domain, res)
 	}
 
 	if res.NodeOnline && needsAgentPrivilegedBind(listenMode, listenPort) && !res.CanBindPrivilegedPort {
-		msg := fmt.Sprintf("node agent lacks CAP_NET_BIND_SERVICE permission to bind privileged port %d", listenPort)
-		res.Errors = append(res.Errors, msg)
-		res.Hints = append(res.Hints, MirrorPreflightHint{
-			Code:     "missing_cap_net_bind_service",
-			Severity: "error",
-			Message:  msg,
-			Hint:     "Add a systemd drop-in override granting CAP_NET_BIND_SERVICE to waygate-agent.service and restart the agent.",
-			Snippet:  systemdCapNetBindDropInSnippet,
-		})
+		if cfg.coreType == core.CoreTypeNone {
+			msg := fmt.Sprintf("node agent lacks CAP_NET_BIND_SERVICE permission to bind privileged port %d", listenPort)
+			res.Errors = append(res.Errors, msg)
+			res.Hints = append(res.Hints, MirrorPreflightHint{
+				Code:     "missing_cap_net_bind_service",
+				Severity: "error",
+				Message:  msg,
+				Hint:     "Add a systemd drop-in override granting CAP_NET_BIND_SERVICE to waygate-agent.service (for core_type=none nodes) and restart the agent, or choose a port 1024-65535.",
+				Snippet:  systemdCapNetBindDropInSnippet,
+			})
+		} else if !res.PortConflict {
+			msg := fmt.Sprintf("node agent lacks permission to bind privileged port %d", listenPort)
+			res.Errors = append(res.Errors, msg)
+			res.Hints = append(res.Hints, MirrorPreflightHint{
+				Code:     "privileged_port_unprivileged_agent",
+				Severity: "error",
+				Message:  msg,
+				Hint:     "Choose an unprivileged dedicated_port (1024-65535, e.g. 8443 or 2096).",
+			})
+		}
 	}
 }
 
@@ -344,9 +522,6 @@ func mirrorPortConflictError(
 	}
 	if port == 443 && item.ListenPort == 443 && item.ListenMode != listenMode {
 		return fmt.Sprintf("port 443 on node already uses listen_mode %q", item.ListenMode)
-	}
-	if listenMode == store.MirrorListenModeDedicatedPort && item.ListenPort == port && item.Enabled {
-		return fmt.Sprintf("dedicated port %d is already used by mirror %s on this node", port, item.Domain)
 	}
 	return ""
 }

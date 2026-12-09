@@ -288,8 +288,9 @@ func (s *ClusterSyncer) checkCoreSwitchMirrorCompatibility(ctx context.Context, 
 		if mir.ListenMode == store.MirrorListenModeHAProxySNI && targetCore != core.CoreTypeHAProxy {
 			return fmt.Errorf("%w: cannot switch node %q from haproxy to %q while enabled haproxy_sni mirror %q uses it", ErrConfigConflict, node.Name, targetCore, mir.Domain)
 		}
-		if mir.ListenMode == store.MirrorListenModeAgentSNIMux && targetCore == core.CoreTypeHAProxy {
-			return fmt.Errorf("%w: cannot switch node %q to %q while enabled agent_sni_mux mirror %q uses it", ErrConfigConflict, node.Name, targetCore, mir.Domain)
+		if mir.ListenMode == store.MirrorListenModeDedicatedPort && mir.ListenPort == 443 &&
+			(targetCore == core.CoreTypeXray || targetCore == core.CoreTypeHAProxy) {
+			return fmt.Errorf("%w: cannot switch node %q to %q while enabled dedicated_port mirror %q occupies port 443", ErrConfigConflict, node.Name, targetCore, mir.Domain)
 		}
 	}
 	return nil
