@@ -26,6 +26,7 @@ type fakeMirrorDNSProvider struct {
 	mu          sync.Mutex
 	kind        string
 	canTXT      bool
+	updateErr   error
 	records     map[string]ipmgmt.DNSRecord
 	txtRecords  map[string]string
 	updateCalls []ipmgmt.DNSUpdateRequest
@@ -47,6 +48,9 @@ func (f *fakeMirrorDNSProvider) UpdateRecords(_ context.Context, req ipmgmt.DNSU
 		f.records = make(map[string]ipmgmt.DNSRecord)
 	}
 	f.updateCalls = append(f.updateCalls, req)
+	if f.updateErr != nil {
+		return nil, f.updateErr
+	}
 	changes := make([]ipmgmt.DNSRecordChange, 0, len(req.Records))
 	for _, r := range req.Records {
 		key := r.Type + "|" + r.Name
@@ -261,10 +265,20 @@ func TestMirrorManager_ACMEDNS01ALPN01AutoDNSAndRenewalBackoff(t *testing.T) {
 		DNSProxied:    true,
 	})
 	require.NoError(t, err)
+	assert.Equal(t, store.MirrorStatusProvisioning, dnsMir.Status)
 	assert.Equal(t, store.MirrorTLSModeACMEDNS01, dnsMir.TLSMode)
 	assert.Equal(t, ipmgmt.ProviderKindCloudflare, dnsMir.ACMEDNSProvider)
 	assert.True(t, dnsMir.AutoDNS)
 	assert.True(t, dnsMir.DNSProxied)
+
+	require.Eventually(t, func() bool {
+		cur, gerr := mgr.GetMirror(ctx, dnsMir.ID)
+		if gerr != nil || cur.Status != store.MirrorStatusActive || cur.ACMELastRenewAt == nil {
+			return false
+		}
+		dnsMir = cur
+		return true
+	}, 3*time.Second, 15*time.Millisecond)
 	assert.Contains(t, dnsMir.CertPEM, "BEGIN CERTIFICATE")
 	assert.NotEmpty(t, dnsMir.KeyPEMEnc)
 	require.NotNil(t, dnsMir.ACMELastRenewAt)
@@ -290,7 +304,17 @@ func TestMirrorManager_ACMEDNS01ALPN01AutoDNSAndRenewalBackoff(t *testing.T) {
 		ACMEEmail:    "ops@example.com",
 	})
 	require.NoError(t, err)
+	assert.Equal(t, store.MirrorStatusProvisioning, alpnMir.Status)
 	assert.Equal(t, store.MirrorTLSModeACMEALPN01, alpnMir.TLSMode)
+
+	require.Eventually(t, func() bool {
+		cur, gerr := mgr.GetMirror(ctx, alpnMir.ID)
+		if gerr != nil || cur.CertPEM == "" {
+			return false
+		}
+		alpnMir = cur
+		return !mgr.isProvisioningInFlight(alpnMir.ID)
+	}, 3*time.Second, 15*time.Millisecond)
 	assert.Contains(t, alpnMir.CertPEM, "BEGIN CERTIFICATE")
 
 	fakeCli.syncMu.Lock()
@@ -301,10 +325,14 @@ func TestMirrorManager_ACMEDNS01ALPN01AutoDNSAndRenewalBackoff(t *testing.T) {
 	fakeCli.syncMu.Unlock()
 
 	// 3. Manual RenewMirror re-issues cert and increments ACME call count.
+	fakeACME.mu.Lock()
 	callsBefore := fakeACME.calls
+	fakeACME.mu.Unlock()
 	renewed, err := mgr.RenewMirror(ctx, dnsMir.ID)
 	require.NoError(t, err)
+	fakeACME.mu.Lock()
 	assert.Greater(t, fakeACME.calls, callsBefore)
+	fakeACME.mu.Unlock()
 	assert.Empty(t, renewed.ACMELastError)
 
 	// 4. Scheduled 30-day renewal + exponential backoff on transient error.
@@ -424,7 +452,7 @@ func TestMirrorMultiZonePropagationPreflightAndCloudflareProxyOnly(t *testing.T)
 	assert.Empty(t, pfCreate.Warnings)
 	assert.Empty(t, pfCreate.Errors)
 
-	// 3. Create mirror in zone-edge-2 -> forwards ZoneID to ACME DNS-01 and Auto-DNS.
+	// 3. Create mirror in zone-edge-2 -> forwards ZoneID to ACME DNS-01 and Auto-DNS asynchronously.
 	created, err := mgr.CreateMirror(ctx, CreateMirrorInput{
 		NodeID:        revNode.ID,
 		Domain:        "amber-brook.edge.example.com",
@@ -438,9 +466,20 @@ func TestMirrorMultiZonePropagationPreflightAndCloudflareProxyOnly(t *testing.T)
 		DNSProxied:    true,
 	})
 	require.NoError(t, err)
+	assert.Equal(t, store.MirrorStatusProvisioning, created.Status)
 	assert.Equal(t, "zone-edge-2", created.DNSZoneID)
 	assert.Equal(t, "edge.example.com", created.DNSZoneName)
 	assert.True(t, created.DNSProxied)
+
+	require.Eventually(t, func() bool {
+		fakeACME.mu.Lock()
+		z := fakeACME.lastReq.DNSZoneID
+		fakeACME.mu.Unlock()
+		cfDNS.mu.Lock()
+		nCalls := len(cfDNS.updateCalls)
+		cfDNS.mu.Unlock()
+		return z == "zone-edge-2" && nCalls > 0 && !mgr.isProvisioningInFlight(created.ID)
+	}, 3*time.Second, 15*time.Millisecond)
 
 	fakeACME.mu.Lock()
 	assert.Equal(t, "zone-edge-2", fakeACME.lastReq.DNSZoneID)
@@ -528,7 +567,7 @@ func TestMirrorManager_PreservesReadableACMEAuthorizationAndEmailURLErrors(t *te
 	require.NoError(t, err)
 	defer mgr.Close()
 
-	// Initial create fails ACME DNS-01 authorization wait: readable error must be stored, never [redacted].
+	// Initial create fails ACME DNS-01 authorization wait asynchronously: readable error must be stored, never [redacted].
 	created, err := mgr.CreateMirror(ctx, CreateMirrorInput{
 		NodeID:        revNode.ID,
 		Domain:        "sub.example.com",
@@ -539,6 +578,16 @@ func TestMirrorManager_PreservesReadableACMEAuthorizationAndEmailURLErrors(t *te
 		DNSProviderID: &cfProvRow.ID,
 	})
 	require.NoError(t, err)
+	assert.Equal(t, store.MirrorStatusProvisioning, created.Status)
+
+	require.Eventually(t, func() bool {
+		cur, gerr := mgr.GetMirror(ctx, created.ID)
+		if gerr != nil || cur.Status != store.MirrorStatusError {
+			return false
+		}
+		created = cur
+		return !mgr.isProvisioningInFlight(created.ID)
+	}, 3*time.Second, 15*time.Millisecond)
 	assert.Equal(t, store.MirrorStatusError, created.Status)
 	assert.Equal(t, "acme wait dns-01 authorization: status 400: DNS problem: NXDOMAIN looking up TXT for _acme-challenge.sub.example.com", created.ACMELastError)
 	assert.Equal(t, created.ACMELastError, created.LastError)
@@ -586,6 +635,7 @@ func TestMirrorManager_ACMEIssueContextDeadlineAndTimeoutPersistence(t *testing.
 	clock := func() time.Time { return time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC) }
 
 	var (
+		issueMu      sync.Mutex
 		gotDeadline  time.Time
 		hasDeadline  bool
 		propErr      = errors.Join(acme.ErrDNSPropagationTimeout, errors.New("for _acme-challenge.prop.example.com after 1m30s: expected TXT record not observed in DNS"))
@@ -597,8 +647,12 @@ func TestMirrorManager_ACMEIssueContextDeadlineAndTimeoutPersistence(t *testing.
 		clockFn:  clock,
 		validFor: 90 * 24 * time.Hour,
 		onIssue: func(issueCtx context.Context, _ acme.IssueRequest) error {
-			gotDeadline, hasDeadline = issueCtx.Deadline()
-			if shortTimeout {
+			dl, ok := issueCtx.Deadline()
+			issueMu.Lock()
+			gotDeadline, hasDeadline = dl, ok
+			useShort := shortTimeout
+			issueMu.Unlock()
+			if useShort {
 				<-issueCtx.Done()
 				return issueCtx.Err()
 			}
@@ -629,8 +683,22 @@ func TestMirrorManager_ACMEIssueContextDeadlineAndTimeoutPersistence(t *testing.
 		AutoDNS:       true,
 	})
 	require.NoError(t, err)
-	require.True(t, hasDeadline, "ACME issuance must receive a bounded context deadline")
-	remaining := time.Until(gotDeadline)
+	assert.Equal(t, store.MirrorStatusProvisioning, created.Status)
+
+	require.Eventually(t, func() bool {
+		cur, gerr := mgr.GetMirror(ctx, created.ID)
+		if gerr != nil || cur.Status != store.MirrorStatusError {
+			return false
+		}
+		created = cur
+		return !mgr.isProvisioningInFlight(created.ID)
+	}, 3*time.Second, 15*time.Millisecond)
+
+	issueMu.Lock()
+	dl, okDL := gotDeadline, hasDeadline
+	issueMu.Unlock()
+	require.True(t, okDL, "ACME issuance must receive a bounded context deadline")
+	remaining := time.Until(dl)
 	assert.Greater(t, remaining, 2*time.Minute, "ACME issue timeout must exceed DNS-01 propagation window")
 	assert.LessOrEqual(t, remaining, defaultMirrorACMEIssueTimeout+time.Second)
 
@@ -640,7 +708,9 @@ func TestMirrorManager_ACMEIssueContextDeadlineAndTimeoutPersistence(t *testing.
 	assert.Equal(t, created.ACMELastError, created.LastError)
 
 	// 2. Even when caller context expires during RenewMirror, recordACMEFailure still persists the error via detached context.
+	issueMu.Lock()
 	shortTimeout = true
+	issueMu.Unlock()
 	renewCtx, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
 	defer cancel()
 	_, err = mgr.RenewMirror(renewCtx, created.ID)

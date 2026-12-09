@@ -409,21 +409,29 @@ func TestMirrorManagerHealthHysteresisFailoverAndTunnelRecovery(t *testing.T) {
 	require.NoError(t, err)
 	defer mgr.Close()
 
-	// Create -> reconciles node with decrypted key & current subPrefix -> probes -> active.
+	// Create returns immediately in provisioning, then async job reconciles node with decrypted key & current subPrefix -> probes -> active.
 	created, err := mgr.CreateMirror(ctx, CreateMirrorInput{
 		NodeID: revNode.ID, Domain: "ha.example.com", ListenPort: 2096, CertPEM: certPEM, KeyPEM: keyPEM,
 	})
 	require.NoError(t, err)
-	assert.Equal(t, store.MirrorStatusActive, created.Status)
+	assert.Equal(t, store.MirrorStatusProvisioning, created.Status)
+
+	require.Eventually(t, func() bool {
+		cur, gerr := mgr.GetMirror(ctx, created.ID)
+		if gerr != nil || cur.Status != store.MirrorStatusActive {
+			return false
+		}
+		effMu.Lock()
+		okEff := len(lastEffective) == 1 && lastEffective[0] == "https://ha.example.com:2096"
+		effMu.Unlock()
+		return okEff
+	}, 3*time.Second, 15*time.Millisecond)
+
 	syncReq, ok := fakeCli.lastSyncRequest()
 	require.True(t, ok)
 	require.Len(t, syncReq.Mirrors, 1)
 	assert.Equal(t, "subv2", syncReq.Mirrors[0].SubPrefix)
 	assert.Contains(t, syncReq.Mirrors[0].KeyPEM, "EC PRIVATE KEY")
-
-	effMu.Lock()
-	assert.Equal(t, []string{"https://ha.example.com:2096"}, lastEffective)
-	effMu.Unlock()
 
 	// Hysteresis: 1st and 2nd failure on a previously active mirror transition to degraded
 	// while keeping the mirror in EffectiveMirrorURLs (no premature failover flapping).
@@ -557,8 +565,14 @@ func TestMirrorManagerTLSPinningSystemRootsAndSSRFGuard(t *testing.T) {
 		NodeID: revNode.ID, Domain: "pin.example.com", ListenPort: 2096, CertPEM: storedCert, KeyPEM: storedKey,
 	})
 	require.NoError(t, err)
-	assert.Equal(t, store.MirrorStatusError, mir.Status)
-	assert.Contains(t, mir.LastError, "matches neither system CAs nor pinned")
+	assert.Equal(t, store.MirrorStatusProvisioning, mir.Status)
+	require.Eventually(t, func() bool {
+		cur, gerr := mgrPinned.GetMirror(ctx, mir.ID)
+		return gerr == nil &&
+			!mgrPinned.isProvisioningInFlight(mir.ID) &&
+			cur.Status == store.MirrorStatusError &&
+			strings.Contains(cur.LastError, "matches neither system CAs nor pinned")
+	}, 3*time.Second, 15*time.Millisecond)
 
 	// 2. When SystemRoots trusts the presented edge certificate (Cloudflare proxy scenario), probe succeeds.
 	mgrSystem, err := NewMirrorManager(MirrorManagerConfig{
@@ -653,8 +667,14 @@ func TestMirrorManagerBindFailureNotOverwrittenByHealthLoopAndCheck(t *testing.T
 		NodeID: revNode.ID, Domain: "bind.example.com", ListenPort: 443, CertPEM: certPEM, KeyPEM: keyPEM,
 	})
 	require.NoError(t, err)
-	assert.Equal(t, store.MirrorStatusError, created.Status)
-	assert.Contains(t, created.LastError, "bind: address already in use")
+	assert.Equal(t, store.MirrorStatusProvisioning, created.Status)
+	require.Eventually(t, func() bool {
+		cur, gerr := mgr.GetMirror(ctx, created.ID)
+		return gerr == nil &&
+			!mgr.isProvisioningInFlight(created.ID) &&
+			cur.Status == store.MirrorStatusError &&
+			strings.Contains(cur.LastError, "bind: address already in use")
+	}, 3*time.Second, 15*time.Millisecond)
 	assert.Equal(t, int32(0), probeCalls.Load(), "external probe must not run when agent bind failed")
 
 	// RunHealthLoop ticks must NOT probe externally, downgrade error->degraded, or clobber last_error.
@@ -748,7 +768,11 @@ func TestMirrorManagerPartialRollbackProbesRunningMirrorAndPreservesFailedBind(t
 		NodeID: revNode.ID, Domain: "good.example.com", ListenPort: 8443, CertPEM: certA, KeyPEM: keyA,
 	})
 	require.NoError(t, err)
-	assert.Equal(t, store.MirrorStatusActive, mirrorA.Status)
+	assert.Equal(t, store.MirrorStatusProvisioning, mirrorA.Status)
+	require.Eventually(t, func() bool {
+		cur, gerr := mgr.GetMirror(ctx, mirrorA.ID)
+		return gerr == nil && !mgr.isProvisioningInFlight(mirrorA.ID) && cur.Status == store.MirrorStatusActive
+	}, 3*time.Second, 15*time.Millisecond)
 
 	// Adding mirror B fails bind on :443, leaving mirror A running on agent (partial rollback).
 	fakeCli.syncMu.Lock()
@@ -759,8 +783,14 @@ func TestMirrorManagerPartialRollbackProbesRunningMirrorAndPreservesFailedBind(t
 		NodeID: revNode.ID, Domain: "conflict.example.com", ListenPort: 443, CertPEM: certB, KeyPEM: keyB,
 	})
 	require.NoError(t, err)
-	assert.Equal(t, store.MirrorStatusError, mirrorB.Status)
-	assert.Contains(t, mirrorB.LastError, "bind: address already in use")
+	assert.Equal(t, store.MirrorStatusProvisioning, mirrorB.Status)
+	require.Eventually(t, func() bool {
+		cur, gerr := mgr.GetMirror(ctx, mirrorB.ID)
+		return gerr == nil &&
+			!mgr.isProvisioningInFlight(mirrorB.ID) &&
+			cur.Status == store.MirrorStatusError &&
+			strings.Contains(cur.LastError, "bind: address already in use")
+	}, 3*time.Second, 15*time.Millisecond)
 
 	beforeGood := probedGood.Load()
 	mgr.runHealthPass(ctx)
@@ -818,8 +848,14 @@ func TestMirrorManagerNotRunningAgentStatusSkipsExternalProbe(t *testing.T) {
 		NodeID: revNode.ID, Domain: "stopped.example.com", ListenPort: 8443, CertPEM: certPEM, KeyPEM: keyPEM,
 	})
 	require.NoError(t, err)
-	assert.Equal(t, store.MirrorStatusError, created.Status)
-	assert.Equal(t, "forced runtime failure", created.LastError)
+	assert.Equal(t, store.MirrorStatusProvisioning, created.Status)
+	require.Eventually(t, func() bool {
+		cur, gerr := mgr.GetMirror(ctx, created.ID)
+		return gerr == nil &&
+			!mgr.isProvisioningInFlight(created.ID) &&
+			cur.Status == store.MirrorStatusError &&
+			cur.LastError == "forced runtime failure"
+	}, 3*time.Second, 15*time.Millisecond)
 	assert.Equal(t, int32(0), probeCalls.Load())
 
 	mgr.runHealthPass(ctx)
@@ -873,6 +909,13 @@ func TestMirrorManagerUnreachableProvisioningAndTimeoutFirewallHint(t *testing.T
 		NodeID: revNode.ID, Domain: longDomain, ListenPort: 8443, CertPEM: certTimeout, KeyPEM: keyTimeout,
 	})
 	require.NoError(t, err)
+	assert.Equal(t, store.MirrorStatusProvisioning, mirTimeout.Status)
+	require.Eventually(t, func() bool {
+		cur, gerr := mgr.GetMirror(ctx, mirTimeout.ID)
+		return gerr == nil && !mgr.isProvisioningInFlight(mirTimeout.ID) && cur.Status == store.MirrorStatusError
+	}, 3*time.Second, 15*time.Millisecond)
+	mirTimeout, err = mgr.GetMirror(ctx, mirTimeout.ID)
+	require.NoError(t, err)
 	assert.Equal(t, store.MirrorStatusError, mirTimeout.Status)
 	assert.Equal(t, 1, mirTimeout.ConsecutiveFailures)
 	assert.Contains(t, mirTimeout.LastError, "incoming TCP port 8443")
@@ -893,6 +936,13 @@ func TestMirrorManagerUnreachableProvisioningAndTimeoutFirewallHint(t *testing.T
 	mirRefused, err := mgr.CreateMirror(ctx, CreateMirrorInput{
 		NodeID: revNode.ID, Domain: "refused.example.com", ListenPort: 2096, CertPEM: certRefused, KeyPEM: keyRefused,
 	})
+	require.NoError(t, err)
+	assert.Equal(t, store.MirrorStatusProvisioning, mirRefused.Status)
+	require.Eventually(t, func() bool {
+		cur, gerr := mgr.GetMirror(ctx, mirRefused.ID)
+		return gerr == nil && !mgr.isProvisioningInFlight(mirRefused.ID) && cur.Status == store.MirrorStatusError
+	}, 3*time.Second, 15*time.Millisecond)
+	mirRefused, err = mgr.GetMirror(ctx, mirRefused.ID)
 	require.NoError(t, err)
 	assert.Equal(t, store.MirrorStatusError, mirRefused.Status)
 	assert.Contains(t, mirRefused.LastError, "connection refused")
@@ -1022,7 +1072,11 @@ func TestMirrorManagerTransientAgentRPCFailurePreservesHysteresisAndRealError(t 
 		NodeID: revNode.ID, Domain: "rpc.example.com", ListenPort: 8443, CertPEM: certPEM, KeyPEM: keyPEM,
 	})
 	require.NoError(t, err)
-	assert.Equal(t, store.MirrorStatusActive, created.Status)
+	assert.Equal(t, store.MirrorStatusProvisioning, created.Status)
+	require.Eventually(t, func() bool {
+		cur, gerr := mgr.GetMirror(ctx, created.ID)
+		return gerr == nil && !mgr.isProvisioningInFlight(created.ID) && cur.Status == store.MirrorStatusActive
+	}, 3*time.Second, 15*time.Millisecond)
 	probesBefore := probeCalls.Load()
 
 	// Simulate transient RPC failure on both Health and SyncMirrors while tunnel session is still up.

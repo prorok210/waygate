@@ -1,11 +1,13 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import type { NodeDTO } from '@/api/types';
+import type { MirrorDTO, NodeDTO } from '@/api/types';
 import { MOCK_NODES } from '@/app/mocks/fixtures';
 import { resetMockState } from '@/app/mocks/handlers';
 import { server, startServerMocks } from '@/app/mocks/node';
 import { renderWithProviders, selectRadixOption } from '@/test/testUtils';
+import { mirrorsKeys } from '../api/mirrors.queries';
 import { MirrorDefaultsSettingsTab } from '../ui/MirrorDefaultsSettingsTab';
 import { MirrorsSettingsTab } from '../ui/MirrorsSettingsTab';
 
@@ -92,9 +94,12 @@ describe('Mirrors UI flows (MSW)', () => {
     // Clean preflight stays quiet (no noisy "Ready to deploy" box when everything is valid)
     expect(screen.queryByTestId('mirror-preflight-result')).not.toBeInTheDocument();
 
-    // Deploy in 1 click using bound zone defaults
+    // Deploy in 1 click using bound zone defaults -> returns promptly in Provisioning state
     await user.click(screen.getByTestId('mirror-submit-button'));
-    expect(await within(table).findByText('https://cedar-edge.example.com')).toBeInTheDocument();
+    expect(await screen.findByText(/provisioning in background/i)).toBeInTheDocument();
+    const createdRow = (await within(table).findByText('https://cedar-edge.example.com')).closest('tr');
+    expect(createdRow).not.toBeNull();
+    expect(within(createdRow!).getByText('Provisioning')).toBeInTheDocument();
 
     // Click table row directly to edit existing custom_pem row (#1): can toggle Replace TLS cert on and back off
     await user.click(within(table).getByText('https://sub-fi.example.com'));
@@ -251,5 +256,88 @@ describe('Mirrors UI flows (MSW)', () => {
     await waitFor(() => {
       expect(screen.queryByTestId('mirror-zone-picker')).not.toBeInTheDocument();
     });
+  });
+
+  it('smoothly transitions mirror row from Provisioning to Active and Error when mirrors query refreshes after SSE update', async () => {
+    const user = userEvent.setup();
+    let currentMirror: MirrorDTO | null = null;
+
+    server.use(
+      http.get('/api/v1/mirrors', () => HttpResponse.json({ items: currentMirror ? [currentMirror] : [] })),
+      http.post('/api/v1/mirrors', async ({ request }) => {
+        const body = (await request.json()) as { domain: string; node_id: number; listen_port?: number };
+        const port = body.listen_port ?? 443;
+        currentMirror = {
+          id: 501,
+          node_id: body.node_id,
+          node_name: REVERSE_NODE.name,
+          node_connection_mode: 'reverse',
+          domain: body.domain,
+          url: port === 443 ? `https://${body.domain}` : `https://${body.domain}:${port}`,
+          listen_mode: 'agent_sni_mux',
+          listen_port: port,
+          tls_mode: 'acme_dns01',
+          acme_provider: 'letsencrypt',
+          auto_dns: true,
+          dns_proxied: true,
+          has_cert: false,
+          enabled: true,
+          status: 'provisioning',
+          last_latency_ms: 0,
+          consecutive_failures: 0,
+          last_error: '',
+          created_at: '2026-12-09T12:00:00Z',
+          updated_at: '2026-12-09T12:00:00Z',
+        };
+        return HttpResponse.json(currentMirror, { status: 201 });
+      }),
+    );
+
+    const { queryClient } = renderWithProviders(<MirrorsSettingsTab nodes={MIXED_NODES} />, {
+      route: '/',
+      routes: [
+        { path: '/nodes/$id', element: <div>Node detail</div> },
+        { path: '/settings', element: <div>Settings</div> },
+      ],
+    });
+
+    await screen.findByText('No managed mirrors yet');
+    await user.click(screen.getByTestId('add-mirror-button'));
+    const subInput = (await screen.findByLabelText(/Mirror Subdomain/i)) as HTMLInputElement;
+    await user.clear(subInput);
+    await user.type(subInput, 'async-sse');
+    await user.click(screen.getByTestId('mirror-submit-button'));
+
+    expect(await screen.findByText(/provisioning in background/i)).toBeInTheDocument();
+    const table = await screen.findByRole('table');
+    expect(within(table).getByText('https://async-sse.example.com')).toBeInTheDocument();
+    expect(within(table).getByText('Provisioning')).toBeInTheDocument();
+
+    // Simulate backend completing async provisioning -> SSE mirrors.updated invalidates ['mirrors']
+    currentMirror = {
+      ...currentMirror!,
+      status: 'active',
+      has_cert: true,
+      cert_not_after: '2027-03-09T12:00:00Z',
+      last_latency_ms: 18,
+    };
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: mirrorsKeys.all() });
+    });
+    expect(await within(table).findByText('Active')).toBeInTheDocument();
+
+    // Simulate subsequent provisioning failure -> SSE invalidates ['mirrors'] -> Error badge + ACME error visible
+    currentMirror = {
+      ...currentMirror!,
+      status: 'error',
+      acme_last_error: 'dns-01 TXT propagation timed out',
+      last_error: 'dns-01 TXT propagation timed out',
+    };
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: mirrorsKeys.all() });
+    });
+    expect(await within(table).findByText('Error')).toBeInTheDocument();
+    expect(within(table).getByText('ACME: dns-01 TXT propagation timed out')).toBeInTheDocument();
+    expect(within(table).getByText('dns-01 TXT propagation timed out')).toBeInTheDocument();
   });
 });

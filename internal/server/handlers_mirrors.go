@@ -13,12 +13,12 @@ import (
 	clustersync "github.com/prorok210/waygate/internal/sync"
 )
 
-const mirrorProvisionWriteDeadline = 3 * time.Minute
+const mirrorRenewWriteDeadline = 3 * time.Minute
 
-func (s *Server) mirrorProvisionContext(reqCtx context.Context, w http.ResponseWriter) (context.Context, context.CancelFunc) {
+func (s *Server) mirrorRenewContext(reqCtx context.Context, w http.ResponseWriter) (context.Context, context.CancelFunc) {
 	rc := http.NewResponseController(w)
-	_ = rc.SetWriteDeadline(time.Now().Add(mirrorProvisionWriteDeadline))
-	return context.WithTimeout(reqCtx, mirrorProvisionWriteDeadline)
+	_ = rc.SetWriteDeadline(time.Now().Add(mirrorRenewWriteDeadline))
+	return context.WithTimeout(reqCtx, mirrorRenewWriteDeadline)
 }
 
 func (s *Server) routeMirrors(w http.ResponseWriter, r *http.Request) {
@@ -146,9 +146,9 @@ func (s *Server) routeMirrorRenew(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid mirror id")
 		return
 	}
-	provCtx, cancelProv := s.mirrorProvisionContext(r.Context(), w)
-	defer cancelProv()
-	updated, err := s.mirrors.RenewMirror(provCtx, id)
+	renewCtx, cancelRenew := s.mirrorRenewContext(r.Context(), w)
+	defer cancelRenew()
+	updated, err := s.mirrors.RenewMirror(renewCtx, id)
 	if err != nil {
 		s.writeMirrorError(w, err)
 		return
@@ -225,9 +225,7 @@ func (s *Server) handleCreateMirror(w http.ResponseWriter, r *http.Request, ac *
 		handleDecodeError(w, err)
 		return
 	}
-	provCtx, cancelProv := s.mirrorProvisionContext(r.Context(), w)
-	defer cancelProv()
-	created, err := s.mirrors.CreateMirror(provCtx, clustersync.CreateMirrorInput{
+	created, err := s.mirrors.CreateMirror(r.Context(), clustersync.CreateMirrorInput{
 		NodeID:        req.NodeID,
 		Domain:        req.Domain,
 		ListenMode:    req.ListenMode,
@@ -267,9 +265,7 @@ func (s *Server) handlePatchMirror(w http.ResponseWriter, r *http.Request, ac *a
 	certReplaced := (req.CertPEM != nil && strings.TrimSpace(*req.CertPEM) != "") ||
 		(req.KeyPEM != nil && strings.TrimSpace(*req.KeyPEM) != "")
 
-	provCtx, cancelProv := s.mirrorProvisionContext(r.Context(), w)
-	defer cancelProv()
-	updated, err := s.mirrors.UpdateMirror(provCtx, id, clustersync.UpdateMirrorInput{
+	updated, err := s.mirrors.UpdateMirror(r.Context(), id, clustersync.UpdateMirrorInput{
 		NodeID:           req.NodeID,
 		Domain:           req.Domain,
 		ListenMode:       req.ListenMode,
