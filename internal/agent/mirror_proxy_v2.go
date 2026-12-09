@@ -83,16 +83,18 @@ type proxyV2Listener struct {
 	rawLn     net.Listener
 	readyCh   chan net.Conn
 	doneCh    chan struct{}
+	closedCh  chan struct{}
 	sem       chan struct{}
 	closeOnce sync.Once
 }
 
 func newProxyV2Listener(rawLn net.Listener) *proxyV2Listener {
 	l := &proxyV2Listener{
-		rawLn:   rawLn,
-		readyCh: make(chan net.Conn, maxProxyV2ConcurrentAccept),
-		doneCh:  make(chan struct{}),
-		sem:     make(chan struct{}, maxProxyV2ConcurrentAccept),
+		rawLn:    rawLn,
+		readyCh:  make(chan net.Conn, maxProxyV2ConcurrentAccept),
+		doneCh:   make(chan struct{}),
+		closedCh: make(chan struct{}),
+		sem:      make(chan struct{}, maxProxyV2ConcurrentAccept),
 	}
 	go l.acceptLoop()
 	return l
@@ -112,7 +114,7 @@ func (l *proxyV2Listener) acceptLoop() {
 		select {
 		case l.sem <- struct{}{}:
 			go l.handleAccept(raw)
-		case <-l.doneCh:
+		case <-l.closedCh:
 			resetAndCloseConn(raw)
 			return
 		}
@@ -129,6 +131,8 @@ func (l *proxyV2Listener) handleAccept(raw net.Conn) {
 	}
 	select {
 	case l.readyCh <- wrapped:
+	case <-l.closedCh:
+		resetAndCloseConn(raw)
 	case <-l.doneCh:
 		resetAndCloseConn(raw)
 	}
@@ -151,6 +155,7 @@ func (l *proxyV2Listener) Accept() (net.Conn, error) {
 func (l *proxyV2Listener) Close() error {
 	var err error
 	l.closeOnce.Do(func() {
+		close(l.closedCh)
 		err = l.rawLn.Close()
 	})
 	return err
