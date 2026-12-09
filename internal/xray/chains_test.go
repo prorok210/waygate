@@ -772,7 +772,7 @@ func TestGraphFailClosedValidationErrors(t *testing.T) {
 	})
 
 	t.Run("port collisions rejected", func(t *testing.T) {
-		for _, badPort := range []int{DefaultAPIPort, DefaultTransitPort, 9443, 443} {
+		for _, badPort := range []int{DefaultAPIPort, DefaultTransitPort, 9443} {
 			s := baseState()
 			s.Chains = append(s.Chains, ChainConfig{
 				ID: 2, Name: "c2", EntryPort: badPort, EgressMode: ChainModeDirect, Enabled: true,
@@ -2680,5 +2680,309 @@ func TestSNIMuxEntryPortEquivalenceDeduplicationAndValidation(t *testing.T) {
 		cfgNoMux, err := BuildNodeConfig(stateNoMux, "no-mux")
 		require.NoError(t, err)
 		assert.Contains(t, inboundMap(cfgNoMux), "client-p8443-v4")
+	})
+}
+
+func TestRegularNodeEntryPort0And443Normalization(t *testing.T) {
+	collectClientTags := func(cfg *Config) []string {
+		var tags []string
+		for _, inb := range cfg.Inbounds {
+			if inb.Tag == "client" || strings.HasPrefix(inb.Tag, "client-") {
+				tags = append(tags, inb.Tag)
+			}
+		}
+		return tags
+	}
+
+	t.Run("entry_port 0 and 443 on non-sni_mux nodes produce identical config across dual-stack, ipv4-only, and ipv6-only", func(t *testing.T) {
+		cases := []struct {
+			name        string
+			v4          string
+			v6          string
+			expectedTag string
+			expectedIP  string
+			expectV6    bool
+		}{
+			{name: "dual-stack", v4: "192.0.2.10", v6: "2001:db8::10", expectedTag: "client", expectedIP: "::", expectV6: false},
+			{name: "ipv4-only", v4: "192.0.2.11", v6: "", expectedTag: "client-v4", expectedIP: "0.0.0.0", expectV6: false},
+			{name: "ipv6-only", v4: "", v6: "2001:db8::12", expectedTag: "client-v6", expectedIP: "::", expectV6: true},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				n := makeUniversalNode(t, 1, "plain-"+tc.name, tc.v4, tc.v6)
+				n.ExitSNIMux = false
+				u1 := genUUID(t)
+
+				makeState := func(port int) ClusterState {
+					return ClusterState{
+						Nodes: []NodeConfig{n},
+						Chains: []ChainConfig{
+							{ID: 1, Name: "c-entry", EntryPort: port, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+						},
+						Bindings: []SubscriptionBinding{{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: UserStatusActive}},
+					}
+				}
+
+				cfg0, err := BuildNodeConfig(makeState(0), n.Name)
+				require.NoError(t, err)
+				cfg443, err := BuildNodeConfig(makeState(443), n.Name)
+				require.NoError(t, err)
+
+				raw0, err := json.Marshal(cfg0)
+				require.NoError(t, err)
+				raw443, err := json.Marshal(cfg443)
+				require.NoError(t, err)
+				assert.JSONEq(t, string(raw0), string(raw443))
+
+				inbs := inboundMap(cfg443)
+				assert.NotContains(t, inbs, "client-p443")
+				assert.NotContains(t, inbs, "client-p443-v4")
+				assert.NotContains(t, inbs, "client-p443-v6")
+				require.Contains(t, inbs, tc.expectedTag)
+				assert.Equal(t, tc.expectedIP, inbs[tc.expectedTag].Listen)
+				assert.Equal(t, 443, inbs[tc.expectedTag].Port)
+				if tc.expectV6 {
+					require.NotNil(t, inbs[tc.expectedTag].StreamSettings.Sockopt)
+					assert.True(t, inbs[tc.expectedTag].StreamSettings.Sockopt.V6Only)
+				} else {
+					assert.Nil(t, inbs[tc.expectedTag].StreamSettings.Sockopt)
+				}
+
+				iu, err := BuildInboundUsers(makeState(443), n.Name)
+				require.NoError(t, err)
+				require.Len(t, iu, 1)
+				assert.Equal(t, tc.expectedTag, iu[0].Tag)
+			})
+		}
+	})
+
+	t.Run("two chains (entry_port 0 and 443) on non-sni_mux node deduplicate across dual-stack, ipv4-only, and ipv6-only", func(t *testing.T) {
+		cases := []struct {
+			name          string
+			v4            string
+			v6            string
+			transitFamily string
+			expectedTag   string
+			expectedIP    string
+			expectV6Only  bool
+		}{
+			{name: "dual-stack", v4: "192.0.2.20", v6: "2001:db8::20", transitFamily: TransitFamilyIPv4, expectedTag: "client", expectedIP: "::", expectV6Only: false},
+			{name: "ipv4-only", v4: "192.0.2.21", v6: "", transitFamily: TransitFamilyIPv4, expectedTag: "client-v4", expectedIP: "0.0.0.0", expectV6Only: false},
+			{name: "ipv6-only", v4: "", v6: "2001:db8::22", transitFamily: TransitFamilyIPv6, expectedTag: "client-v6", expectedIP: "::", expectV6Only: true},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				nEntry := makeUniversalNode(t, 1, "relay-"+tc.name, tc.v4, tc.v6)
+				nEntry.ExitSNIMux = false
+				nExit := makeUniversalNode(t, 2, "exit-hop", "198.51.100.20", "2001:db8::99")
+
+				u1 := genUUID(t)
+				u2 := genUUID(t)
+				state := ClusterState{
+					Nodes: []NodeConfig{nEntry, nExit},
+					Chains: []ChainConfig{
+						{ID: 1, Name: "c-auto", Label: "Auto 0", EntryPort: 0, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+						{
+							ID: 2, Name: "c-443", Label: "Explicit 443", EntryPort: 443, EgressMode: ChainModeDirect, Enabled: true,
+							Hops: []ChainHopConfig{
+								{HopOrder: 0, NodeID: 1},
+								{HopOrder: 1, NodeID: 2, TransitFamily: tc.transitFamily, TransitUUID: genUUID(t)},
+							},
+						},
+					},
+					Bindings: []SubscriptionBinding{
+						{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: UserStatusActive},
+						{XrayEmail: "bob", ChainID: 2, ClientUUID: u2, Status: UserStatusActive},
+					},
+				}
+
+				cfg, err := BuildNodeConfig(state, nEntry.Name)
+				require.NoError(t, err)
+				assert.Equal(t, []string{tc.expectedTag}, collectClientTags(cfg))
+
+				inbs := inboundMap(cfg)
+				inb := inbs[tc.expectedTag]
+				assert.Equal(t, tc.expectedIP, inb.Listen)
+				assert.Equal(t, 443, inb.Port)
+				if tc.expectV6Only {
+					require.NotNil(t, inb.StreamSettings.Sockopt)
+					assert.True(t, inb.StreamSettings.Sockopt.V6Only)
+				} else {
+					assert.Nil(t, inb.StreamSettings.Sockopt)
+				}
+
+				clients := requireVLESSClients(t, inb)
+				require.Len(t, clients, 2)
+				assert.Equal(t, FormatChainUserEmail("alice", 1), clients[0].Email)
+				assert.Equal(t, FormatChainUserEmail("bob", 2), clients[1].Email)
+
+				foundSecondary := false
+				foundPrimary := false
+				for _, r := range cfg.Routing.Rules {
+					if len(r.InboundTag) == 1 && r.InboundTag[0] == tc.expectedTag {
+						if len(r.User) == 1 && r.User[0] == FormatChainUserEmail("bob", 2) && r.OutboundTag == "hop-c2-h1" {
+							foundSecondary = true
+							assert.False(t, foundPrimary, "secondary chain per-user rule must precede primary catch-all rule")
+						}
+						if len(r.User) == 0 && r.OutboundTag == "egress-c1" {
+							foundPrimary = true
+						}
+					}
+				}
+				assert.True(t, foundSecondary, "expected per-user routing rule for chain 2 (entry_port 443)")
+				assert.True(t, foundPrimary, "expected primary catch-all rule for chain 1 (entry_port 0)")
+
+				iu, err := BuildInboundUsers(state, nEntry.Name)
+				require.NoError(t, err)
+				require.Len(t, iu, 1)
+				assert.Equal(t, tc.expectedTag, iu[0].Tag)
+				require.Len(t, iu[0].Users, 2)
+
+				sig := ComputeNodeChainRoutingSig(state, nEntry.Name)
+				assert.Contains(t, sig, FormatChainUserEmail("bob", 2))
+
+				eps := BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, SubscriptionOptions{})
+				require.Len(t, eps, 2)
+				assert.Equal(t, 443, eps[0].Port)
+				assert.Equal(t, 443, eps[1].Port)
+
+				// Duplicate client_uuid across entry_port 0 and entry_port 443 fails closed.
+				dupState := state
+				dupState.Bindings = []SubscriptionBinding{
+					{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: UserStatusActive},
+					{XrayEmail: "bob", ChainID: 2, ClientUUID: u1, Status: UserStatusActive},
+				}
+				_, err = BuildNodeConfig(dupState, nEntry.Name)
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), "duplicate client_uuid")
+			})
+		}
+	})
+
+	t.Run("two direct chains (entry_port 0 and 443) coexist with wg0 L4 on port 443 on non-sni_mux node", func(t *testing.T) {
+		for _, tc := range []struct {
+			name        string
+			wgIP        string
+			wantV4      string
+			wantV6      string
+			wantWGV6Opt bool
+		}{
+			{
+				name:        "ipv4 wg_ip",
+				wgIP:        "10.250.0.2",
+				wantV4:      "198.51.100.20",
+				wantV6:      "::",
+				wantWGV6Opt: false,
+			},
+			{
+				name:        "ipv6 wg_ip",
+				wgIP:        "fd00:db8::2",
+				wantV4:      "0.0.0.0",
+				wantV6:      "2001:db8::20",
+				wantWGV6Opt: true,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				ha := makeHAProxyTestNode(1, "ha-front", "192.0.2.10", "2001:db8::10", "10.250.0.1", `{"send_proxy_v2":true}`)
+				xr := makeUniversalNode(t, 2, "xr-term", "198.51.100.20", "2001:db8::20")
+				xr.ExitSNIMux = false
+				xr.WGIP = tc.wgIP
+				exit := makeUniversalNode(t, 3, "xr-exit", "203.0.113.30", "2001:db8::30")
+
+				state := ClusterState{
+					Nodes: []NodeConfig{ha, xr, exit},
+					Chains: []ChainConfig{
+						{
+							ID: 1, Name: "direct-0", EntryPort: 0, EgressMode: ChainModeDirect, Enabled: true,
+							Hops: []ChainHopConfig{{HopOrder: 0, NodeID: xr.ID}},
+						},
+						{
+							ID: 2, Name: "direct-443", EntryPort: 443, EgressMode: ChainModeDirect, Enabled: true,
+							Hops: []ChainHopConfig{
+								{HopOrder: 0, NodeID: xr.ID},
+								{HopOrder: 1, NodeID: exit.ID, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)},
+							},
+						},
+						{
+							ID: 3, Name: "l4-wg-443", EntryPort: 443, EgressMode: ChainModeDirect, Enabled: true,
+							Hops: []ChainHopConfig{
+								{HopOrder: 0, NodeID: ha.ID},
+								{HopOrder: 1, NodeID: xr.ID, TransitFamily: TransitFamilyWG0},
+							},
+						},
+					},
+					Bindings: []SubscriptionBinding{
+						{XrayEmail: "alice", ChainID: 1, ClientUUID: genUUID(t), Status: UserStatusActive},
+						{XrayEmail: "bob", ChainID: 2, ClientUUID: genUUID(t), Status: UserStatusActive},
+						{XrayEmail: "carol", ChainID: 3, ClientUUID: genUUID(t), Status: UserStatusActive},
+					},
+				}
+
+				cfg, err := BuildNodeConfig(state, xr.Name)
+				require.NoError(t, err)
+				assert.Equal(t, []string{"client-v4", "client-v6", "client-l4-wg"}, collectClientTags(cfg))
+
+				inbs := inboundMap(cfg)
+				assert.Equal(t, tc.wantV4, inbs["client-v4"].Listen)
+				assert.Equal(t, 443, inbs["client-v4"].Port)
+				assert.Equal(t, tc.wantV6, inbs["client-v6"].Listen)
+				assert.Equal(t, 443, inbs["client-v6"].Port)
+				require.NotNil(t, inbs["client-v6"].StreamSettings.Sockopt)
+				assert.True(t, inbs["client-v6"].StreamSettings.Sockopt.V6Only)
+				assert.Equal(t, tc.wgIP, inbs["client-l4-wg"].Listen)
+				assert.Equal(t, 443, inbs["client-l4-wg"].Port)
+				require.NotNil(t, inbs["client-l4-wg"].StreamSettings.Sockopt)
+				assert.True(t, inbs["client-l4-wg"].StreamSettings.Sockopt.AcceptProxyProtocol)
+				assert.Equal(t, tc.wantWGV6Opt, inbs["client-l4-wg"].StreamSettings.Sockopt.V6Only)
+
+				directClients := requireVLESSClients(t, inbs["client-v4"])
+				require.Len(t, directClients, 2)
+				assert.Equal(t, FormatChainUserEmail("alice", 1), directClients[0].Email)
+				assert.Equal(t, FormatChainUserEmail("bob", 2), directClients[1].Email)
+
+				wgClients := requireVLESSClients(t, inbs["client-l4-wg"])
+				require.Len(t, wgClients, 1)
+				assert.Equal(t, FormatChainUserEmail("carol", 3), wgClients[0].Email)
+			})
+		}
+	})
+
+	t.Run("listener bind collision reports listener port instead of misleading transit port", func(t *testing.T) {
+		ha := makeHAProxyTestNode(1, "ha-front", "192.0.2.10", "", "", `{"send_proxy_v2":true}`)
+		xr := makeUniversalNode(t, 2, "relay-1", "198.51.100.20", "2001:db8::20")
+		xr.ExitSNIMux = false
+
+		state := ClusterState{
+			Nodes: []NodeConfig{ha, xr},
+			Chains: []ChainConfig{
+				{
+					ID: 1, Name: "direct-0", EntryPort: 0, EgressMode: ChainModeDirect, Enabled: true,
+					Hops: []ChainHopConfig{{HopOrder: 0, NodeID: xr.ID}},
+				},
+				{
+					ID: 2, Name: "l4-v4-443", EntryPort: 443, EgressMode: ChainModeDirect, Enabled: true,
+					Hops: []ChainHopConfig{
+						{HopOrder: 0, NodeID: ha.ID},
+						{HopOrder: 1, NodeID: xr.ID, TransitFamily: TransitFamilyIPv4},
+					},
+				},
+			},
+		}
+
+		_, err := BuildNodeConfig(state, xr.Name)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), `listener port 443`)
+		assert.Contains(t, err.Error(), `collision`)
+		assert.NotContains(t, err.Error(), `transit port`)
+
+		// Transit listener validation retains "transit port" context.
+		transitErr := validateTransitListenersNoCollision("exit", []transitListenerSpec{
+			{tag: "transit", listen: "::", port: 8444},
+			{tag: "transit-wg", listen: "10.250.0.2", port: 8444, isWG0: true},
+		})
+		require.Error(t, transitErr)
+		assert.Contains(t, transitErr.Error(), `transit port 8444`)
 	})
 }
