@@ -1,0 +1,66 @@
+import{n as e}from"./rolldown-runtime-Dxh6kD9_.js";import{n as t,t as n}from"./preview-DgyndrWm.js";import{n as r,t as i}from"./CoreInstallProgressBanner-B_jMKQNf.js";var a,o,s,c,l,u,d,f;function p(){return(p=e((()=>{n(),r(),a=t.meta({title:`Nodes/CoreInstallProgressBanner`,component:i,args:{status:{job_id:`inst-story-01`,core_type:`xray`,state:`verifying`,version:`v25.5.1`,previous_version:`v25.4.0`,progress_pct:55}}}),o=a.story({}),s=a.story({args:{status:{job_id:`inst-story-02`,core_type:`xray`,state:`restarting`,version:`v25.5.1`,previous_version:`v25.5.1`,reinstall:!0,progress_pct:92}}}),c=a.story({args:{status:{job_id:`inst-story-03`,core_type:`xray`,state:`succeeded`,version:`v25.5.1`,previous_version:`v25.4.0`,progress_pct:100},onDismiss:()=>{}}}),l=a.story({args:{status:{job_id:`inst-story-04`,core_type:`xray`,state:`rolled_back`,version:`v25.5.1`,previous_version:`v25.4.0`,progress_pct:100,error:`candidate xray -test validation failed: exit status 23`},onDismiss:()=>{}}}),u=a.story({args:{status:{job_id:`inst-story-05`,core_type:`xray`,state:`failed`,version:`v25.5.1`,progress_pct:35,error:`download failed: unexpected HTTP 404 from release asset URL`},onDismiss:()=>{}}}),d=a.story({globals:{lang:`ru`},args:{status:{job_id:`inst-story-06`,core_type:`xray`,state:`rolled_back`,version:`v25.5.1`,previous_version:`v25.4.0`,progress_pct:100,error:`candidate xray -test validation failed: exit status 23`},onDismiss:()=>{}}}),f=[`ActiveVerifying`,`ActiveRestartingReinstall`,`SucceededUpgrade`,`RolledBack`,`Failed`,`RussianRolledBack`],o.input.parameters={...o.input.parameters,docs:{...o.input.parameters?.docs,source:{originalSource:`meta.story({})`,...o.input.parameters?.docs?.source}}},s.input.parameters={...s.input.parameters,docs:{...s.input.parameters?.docs,source:{originalSource:`meta.story({
+  args: {
+    status: {
+      job_id: 'inst-story-02',
+      core_type: 'xray',
+      state: 'restarting',
+      version: 'v25.5.1',
+      previous_version: 'v25.5.1',
+      reinstall: true,
+      progress_pct: 92,
+    },
+  },
+})`,...s.input.parameters?.docs?.source}}},c.input.parameters={...c.input.parameters,docs:{...c.input.parameters?.docs,source:{originalSource:`meta.story({
+  args: {
+    status: {
+      job_id: 'inst-story-03',
+      core_type: 'xray',
+      state: 'succeeded',
+      version: 'v25.5.1',
+      previous_version: 'v25.4.0',
+      progress_pct: 100,
+    },
+    onDismiss: () => {},
+  },
+})`,...c.input.parameters?.docs?.source}}},l.input.parameters={...l.input.parameters,docs:{...l.input.parameters?.docs,source:{originalSource:`meta.story({
+  args: {
+    status: {
+      job_id: 'inst-story-04',
+      core_type: 'xray',
+      state: 'rolled_back',
+      version: 'v25.5.1',
+      previous_version: 'v25.4.0',
+      progress_pct: 100,
+      error: 'candidate xray -test validation failed: exit status 23',
+    },
+    onDismiss: () => {},
+  },
+})`,...l.input.parameters?.docs?.source}}},u.input.parameters={...u.input.parameters,docs:{...u.input.parameters?.docs,source:{originalSource:`meta.story({
+  args: {
+    status: {
+      job_id: 'inst-story-05',
+      core_type: 'xray',
+      state: 'failed',
+      version: 'v25.5.1',
+      progress_pct: 35,
+      error: 'download failed: unexpected HTTP 404 from release asset URL',
+    },
+    onDismiss: () => {},
+  },
+})`,...u.input.parameters?.docs?.source}}},d.input.parameters={...d.input.parameters,docs:{...d.input.parameters?.docs,source:{originalSource:`meta.story({
+  globals: {
+    lang: 'ru',
+  },
+  args: {
+    status: {
+      job_id: 'inst-story-06',
+      core_type: 'xray',
+      state: 'rolled_back',
+      version: 'v25.5.1',
+      previous_version: 'v25.4.0',
+      progress_pct: 100,
+      error: 'candidate xray -test validation failed: exit status 23',
+    },
+    onDismiss: () => {},
+  },
+})`,...d.input.parameters?.docs?.source}}}})))()}p();export{s as ActiveRestartingReinstall,o as ActiveVerifying,u as Failed,l as RolledBack,d as RussianRolledBack,c as SucceededUpgrade,f as __namedExportsOrder};

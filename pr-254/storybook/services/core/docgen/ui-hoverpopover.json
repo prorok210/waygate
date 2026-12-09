@@ -1,0 +1,509 @@
+{
+  "components": {
+    "ui-hoverpopover": {
+      "id": "ui-hoverpopover",
+      "path": "./src/common/ui/HoverPopover.stories.tsx",
+      "name": "HoverPopover",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "HoverPopover",
+        "exportName": "HoverPopover",
+        "filePath": "src/common/ui/index.ts",
+        "props": {
+          "trigger": {
+            "name": "trigger",
+            "required": true,
+            "type": {
+              "name": "ReactNode"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "HoverPopoverProps",
+              "fileName": "src/common/ui/HoverPopover.tsx"
+            },
+            "declarations": [
+              {
+                "name": "HoverPopoverProps",
+                "fileName": "src/common/ui/HoverPopover.tsx"
+              }
+            ]
+          },
+          "children": {
+            "name": "children",
+            "required": true,
+            "type": {
+              "name": "ReactNode"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "HoverPopoverProps",
+              "fileName": "src/common/ui/HoverPopover.tsx"
+            },
+            "declarations": [
+              {
+                "name": "HoverPopoverProps",
+                "fileName": "src/common/ui/HoverPopover.tsx"
+              }
+            ]
+          },
+          "open": {
+            "name": "open",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "HoverPopoverProps",
+              "fileName": "src/common/ui/HoverPopover.tsx"
+            },
+            "declarations": [
+              {
+                "name": "HoverPopoverProps",
+                "fileName": "src/common/ui/HoverPopover.tsx"
+              }
+            ]
+          },
+          "onOpenChange": {
+            "name": "onOpenChange",
+            "required": false,
+            "type": {
+              "name": "(open: boolean) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "HoverPopoverProps",
+              "fileName": "src/common/ui/HoverPopover.tsx"
+            },
+            "declarations": [
+              {
+                "name": "HoverPopoverProps",
+                "fileName": "src/common/ui/HoverPopover.tsx"
+              }
+            ]
+          },
+          "openDelay": {
+            "name": "openDelay",
+            "required": false,
+            "type": {
+              "name": "number"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "120"
+            },
+            "parent": {
+              "name": "HoverPopoverProps",
+              "fileName": "src/common/ui/HoverPopover.tsx"
+            },
+            "declarations": [
+              {
+                "name": "HoverPopoverProps",
+                "fileName": "src/common/ui/HoverPopover.tsx"
+              }
+            ]
+          },
+          "closeDelay": {
+            "name": "closeDelay",
+            "required": false,
+            "type": {
+              "name": "number"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "150"
+            },
+            "parent": {
+              "name": "HoverPopoverProps",
+              "fileName": "src/common/ui/HoverPopover.tsx"
+            },
+            "declarations": [
+              {
+                "name": "HoverPopoverProps",
+                "fileName": "src/common/ui/HoverPopover.tsx"
+              }
+            ]
+          },
+          "side": {
+            "name": "side",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"top\" | \"right\" | \"bottom\" | \"left\"",
+              "value": [
+                {
+                  "value": "\"top\""
+                },
+                {
+                  "value": "\"right\""
+                },
+                {
+                  "value": "\"bottom\""
+                },
+                {
+                  "value": "\"left\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "'bottom'"
+            },
+            "parent": {
+              "name": "HoverPopoverProps",
+              "fileName": "src/common/ui/HoverPopover.tsx"
+            },
+            "declarations": [
+              {
+                "name": "HoverPopoverProps",
+                "fileName": "src/common/ui/HoverPopover.tsx"
+              }
+            ]
+          },
+          "align": {
+            "name": "align",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"start\" | \"center\" | \"end\"",
+              "value": [
+                {
+                  "value": "\"start\""
+                },
+                {
+                  "value": "\"center\""
+                },
+                {
+                  "value": "\"end\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "'start'"
+            },
+            "parent": {
+              "name": "HoverPopoverProps",
+              "fileName": "src/common/ui/HoverPopover.tsx"
+            },
+            "declarations": [
+              {
+                "name": "HoverPopoverProps",
+                "fileName": "src/common/ui/HoverPopover.tsx"
+              }
+            ]
+          },
+          "sideOffset": {
+            "name": "sideOffset",
+            "required": false,
+            "type": {
+              "name": "number"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "6"
+            },
+            "parent": {
+              "name": "HoverPopoverProps",
+              "fileName": "src/common/ui/HoverPopover.tsx"
+            },
+            "declarations": [
+              {
+                "name": "HoverPopoverProps",
+                "fileName": "src/common/ui/HoverPopover.tsx"
+              }
+            ]
+          },
+          "collisionPadding": {
+            "name": "collisionPadding",
+            "required": false,
+            "type": {
+              "name": "number"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "12"
+            },
+            "parent": {
+              "name": "HoverPopoverProps",
+              "fileName": "src/common/ui/HoverPopover.tsx"
+            },
+            "declarations": [
+              {
+                "name": "HoverPopoverProps",
+                "fileName": "src/common/ui/HoverPopover.tsx"
+              }
+            ]
+          },
+          "contentClassName": {
+            "name": "contentClassName",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "HoverPopoverProps",
+              "fileName": "src/common/ui/HoverPopover.tsx"
+            },
+            "declarations": [
+              {
+                "name": "HoverPopoverProps",
+                "fileName": "src/common/ui/HoverPopover.tsx"
+              }
+            ]
+          },
+          "contentTestId": {
+            "name": "contentTestId",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "HoverPopoverProps",
+              "fileName": "src/common/ui/HoverPopover.tsx"
+            },
+            "declarations": [
+              {
+                "name": "HoverPopoverProps",
+                "fileName": "src/common/ui/HoverPopover.tsx"
+              }
+            ]
+          },
+          "onContentClick": {
+            "name": "onContentClick",
+            "required": false,
+            "type": {
+              "name": "(event: MouseEvent<HTMLDivElement, MouseEvent>) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "HoverPopoverProps",
+              "fileName": "src/common/ui/HoverPopover.tsx"
+            },
+            "declarations": [
+              {
+                "name": "HoverPopoverProps",
+                "fileName": "src/common/ui/HoverPopover.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "trigger": {
+          "name": "trigger",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "ReactNode"
+          },
+          "table": {
+            "type": {
+              "summary": "ReactNode"
+            }
+          }
+        },
+        "children": {
+          "name": "children",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "ReactNode"
+          },
+          "table": {
+            "type": {
+              "summary": "ReactNode"
+            }
+          }
+        },
+        "open": {
+          "name": "open",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "onOpenChange": {
+          "name": "onOpenChange",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(open: boolean) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(open: boolean) => void"
+            }
+          }
+        },
+        "openDelay": {
+          "name": "openDelay",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "number"
+          },
+          "table": {
+            "type": {
+              "summary": "number"
+            },
+            "defaultValue": {
+              "summary": "120"
+            }
+          }
+        },
+        "closeDelay": {
+          "name": "closeDelay",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "number"
+          },
+          "table": {
+            "type": {
+              "summary": "number"
+            },
+            "defaultValue": {
+              "summary": "150"
+            }
+          }
+        },
+        "side": {
+          "name": "side",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"top\" | \"right\" | \"bottom\" | \"left\"",
+            "name": "enum",
+            "value": [
+              "top",
+              "right",
+              "bottom",
+              "left"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"top\" | \"right\" | \"bottom\" | \"left\""
+            },
+            "defaultValue": {
+              "summary": "'bottom'"
+            }
+          }
+        },
+        "align": {
+          "name": "align",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"start\" | \"center\" | \"end\"",
+            "name": "enum",
+            "value": [
+              "start",
+              "center",
+              "end"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"start\" | \"center\" | \"end\""
+            },
+            "defaultValue": {
+              "summary": "'start'"
+            }
+          }
+        },
+        "sideOffset": {
+          "name": "sideOffset",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "number"
+          },
+          "table": {
+            "type": {
+              "summary": "number"
+            },
+            "defaultValue": {
+              "summary": "6"
+            }
+          }
+        },
+        "collisionPadding": {
+          "name": "collisionPadding",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "number"
+          },
+          "table": {
+            "type": {
+              "summary": "number"
+            },
+            "defaultValue": {
+              "summary": "12"
+            }
+          }
+        },
+        "contentClassName": {
+          "name": "contentClassName",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "contentTestId": {
+          "name": "contentTestId",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "onContentClick": {
+          "name": "onContentClick",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(event: MouseEvent<HTMLDivElement, MouseEvent>) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(event: MouseEvent<HTMLDivElement, MouseEvent>) => void"
+            }
+          }
+        }
+      }
+    }
+  }
+}

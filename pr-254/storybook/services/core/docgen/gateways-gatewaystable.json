@@ -1,0 +1,587 @@
+{
+  "components": {
+    "gateways-gatewaystable": {
+      "id": "gateways-gatewaystable",
+      "path": "./src/modules/gateways/ui/GatewaysTable.stories.tsx",
+      "name": "GatewaysTable",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "GatewaysTable",
+        "exportName": "GatewaysTable",
+        "filePath": "src/modules/gateways/ui/GatewaysTable.tsx",
+        "props": {
+          "gateways": {
+            "name": "gateways",
+            "required": true,
+            "type": {
+              "name": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }[]",
+              "element": {
+                "name": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "GatewaysTableProps",
+              "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "GatewaysTableProps",
+                "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+              }
+            ]
+          },
+          "totalCount": {
+            "name": "totalCount",
+            "required": true,
+            "type": {
+              "name": "number"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "GatewaysTableProps",
+              "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "GatewaysTableProps",
+                "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+              }
+            ]
+          },
+          "loading": {
+            "name": "loading",
+            "required": true,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "GatewaysTableProps",
+              "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "GatewaysTableProps",
+                "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+              }
+            ]
+          },
+          "error": {
+            "name": "error",
+            "required": true,
+            "type": {
+              "name": "string | null"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "GatewaysTableProps",
+              "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "GatewaysTableProps",
+                "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+              }
+            ]
+          },
+          "onRetry": {
+            "name": "onRetry",
+            "required": true,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "GatewaysTableProps",
+              "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "GatewaysTableProps",
+                "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+              }
+            ]
+          },
+          "protocolFilter": {
+            "name": "protocolFilter",
+            "required": true,
+            "type": {
+              "name": "enum",
+              "raw": "\"all\" | \"http\" | \"shadowsocks\" | \"socks\" | \"trojan\" | \"vless\" | \"vmess\" | \"wireguard\"",
+              "value": [
+                {
+                  "value": "\"all\""
+                },
+                {
+                  "value": "\"http\""
+                },
+                {
+                  "value": "\"shadowsocks\""
+                },
+                {
+                  "value": "\"socks\""
+                },
+                {
+                  "value": "\"trojan\""
+                },
+                {
+                  "value": "\"vless\""
+                },
+                {
+                  "value": "\"vmess\""
+                },
+                {
+                  "value": "\"wireguard\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "GatewaysTableProps",
+              "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "GatewaysTableProps",
+                "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+              }
+            ]
+          },
+          "onProtocolFilterChange": {
+            "name": "onProtocolFilterChange",
+            "required": true,
+            "type": {
+              "name": "(next: \"all\" | \"vless\" | \"vmess\" | \"trojan\" | \"shadowsocks\" | \"socks\" | \"http\" | \"wireguard\") => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "GatewaysTableProps",
+              "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "GatewaysTableProps",
+                "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+              }
+            ]
+          },
+          "search": {
+            "name": "search",
+            "required": true,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "GatewaysTableProps",
+              "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "GatewaysTableProps",
+                "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+              }
+            ]
+          },
+          "onSearchChange": {
+            "name": "onSearchChange",
+            "required": true,
+            "type": {
+              "name": "(next: string) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "GatewaysTableProps",
+              "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "GatewaysTableProps",
+                "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+              }
+            ]
+          },
+          "probingIds": {
+            "name": "probingIds",
+            "required": false,
+            "type": {
+              "name": "ReadonlySet<number>"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "GatewaysTableProps",
+              "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "GatewaysTableProps",
+                "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+              }
+            ]
+          },
+          "probeErrorsById": {
+            "name": "probeErrorsById",
+            "required": false,
+            "type": {
+              "name": "Readonly<Record<number, string>>"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "GatewaysTableProps",
+              "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "GatewaysTableProps",
+                "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+              }
+            ]
+          },
+          "probeNodeLabel": {
+            "name": "probeNodeLabel",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "GatewaysTableProps",
+              "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "GatewaysTableProps",
+                "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+              }
+            ]
+          },
+          "onAdd": {
+            "name": "onAdd",
+            "required": true,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "GatewaysTableProps",
+              "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "GatewaysTableProps",
+                "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+              }
+            ]
+          },
+          "onProbe": {
+            "name": "onProbe",
+            "required": true,
+            "type": {
+              "name": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "GatewaysTableProps",
+              "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "GatewaysTableProps",
+                "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+              }
+            ]
+          },
+          "onEdit": {
+            "name": "onEdit",
+            "required": true,
+            "type": {
+              "name": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "GatewaysTableProps",
+              "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "GatewaysTableProps",
+                "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+              }
+            ]
+          },
+          "onDelete": {
+            "name": "onDelete",
+            "required": true,
+            "type": {
+              "name": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "GatewaysTableProps",
+              "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "GatewaysTableProps",
+                "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "gateways": {
+          "name": "gateways",
+          "description": "",
+          "type": {
+            "required": true,
+            "raw": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }[]"
+            }
+          }
+        },
+        "totalCount": {
+          "name": "totalCount",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "number"
+          },
+          "table": {
+            "type": {
+              "summary": "number"
+            }
+          }
+        },
+        "loading": {
+          "name": "loading",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "error": {
+          "name": "error",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "string | null"
+          },
+          "table": {
+            "type": {
+              "summary": "string | null"
+            }
+          }
+        },
+        "onRetry": {
+          "name": "onRetry",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "protocolFilter": {
+          "name": "protocolFilter",
+          "description": "",
+          "type": {
+            "required": true,
+            "raw": "\"all\" | \"http\" | \"shadowsocks\" | \"socks\" | \"trojan\" | \"vless\" | \"vmess\" | \"wireguard\"",
+            "name": "enum",
+            "value": [
+              "all",
+              "http",
+              "shadowsocks",
+              "socks",
+              "trojan",
+              "vless",
+              "vmess",
+              "wireguard"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"all\" | \"http\" | \"shadowsocks\" | \"socks\" | \"trojan\" | \"vless\" | \"vmess\" | \"wireguard\""
+            }
+          }
+        },
+        "onProtocolFilterChange": {
+          "name": "onProtocolFilterChange",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(next: \"all\" | \"vless\" | \"vmess\" | \"trojan\" | \"shadowsocks\" | \"socks\" | \"http\" | \"wireguard\") => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(next: \"all\" | \"vless\" | \"vmess\" | \"trojan\" | \"shadowsocks\" | \"socks\" | \"http\" | \"wireguard\") => void"
+            }
+          }
+        },
+        "search": {
+          "name": "search",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "onSearchChange": {
+          "name": "onSearchChange",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(next: string) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(next: string) => void"
+            }
+          }
+        },
+        "probingIds": {
+          "name": "probingIds",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "ReadonlySet<number>"
+          },
+          "table": {
+            "type": {
+              "summary": "ReadonlySet<number>"
+            }
+          }
+        },
+        "probeErrorsById": {
+          "name": "probeErrorsById",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "Readonly<Record<number, string>>"
+          },
+          "table": {
+            "type": {
+              "summary": "Readonly<Record<number, string>>"
+            }
+          }
+        },
+        "probeNodeLabel": {
+          "name": "probeNodeLabel",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "onAdd": {
+          "name": "onAdd",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "onProbe": {
+          "name": "onProbe",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
+            }
+          }
+        },
+        "onEdit": {
+          "name": "onEdit",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
+            }
+          }
+        },
+        "onDelete": {
+          "name": "onDelete",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
+            }
+          }
+        }
+      }
+    }
+  }
+}
