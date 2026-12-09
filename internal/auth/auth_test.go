@@ -2253,3 +2253,175 @@ func TestSanitizeAuditMetaURLUserinfoBoundaries(t *testing.T) {
 	assert.Equal(t, "https://example.com/users/admin@example.com", out["path_email"])
 	assert.Equal(t, "https://example.com/lookup?email=admin@example.com", out["query_email"])
 }
+
+type auditPtrStringer struct {
+	text string
+}
+
+func (s *auditPtrStringer) String() string {
+	return s.text
+}
+
+type cyclicAuditPtr *cyclicAuditPtr
+
+func TestSanitizeAuditMetaPointers(t *testing.T) {
+	t.Parallel()
+
+	bVal := true
+	iVal := -12
+	i8Val := int8(-8)
+	i16Val := int16(-16)
+	i32Val := int32(-32)
+	i64Val := int64(42)
+	uVal := uint(12)
+	u8Val := uint8(8)
+	u16Val := uint16(16)
+	u32Val := uint32(32)
+	u64Val := uint64(64)
+	f32Val := float32(1.5)
+	f64Val := float64(3.25)
+
+	safeStr := "  hello\nworld  "
+	secretURI := "vless://11111111-2222-4333-8444-555555555555@198.51.100.5:443#test"
+	secretBearer := "bearer supersecrettoken"
+	secretURL := "https://user:pass@example.com/api"
+
+	i64Ptr := &i64Val
+	var nilInt64 *int64
+	var nilInt *int
+	var nilStr *string
+	var nilBool *bool
+	var nilTime *time.Time
+	var nilPtrStringer *auditPtrStringer
+	ptrToNilInt64 := &nilInt64
+	now := time.Date(2026, 4, 1, 12, 30, 0, 0, time.UTC)
+
+	var cycle cyclicAuditPtr
+	cycle = &cycle
+	var anyCycle any
+	anyCycle = &anyCycle
+	emptyAnyPtr := new(any)
+
+	nestedMap := map[string]any{
+		"provider_id": &i64Val,
+		"api_key":     &safeStr,
+	}
+	strSlice := []string{"ok", secretURI}
+
+	out := SanitizeAuditMeta(map[string]any{
+		"bool_ptr":            &bVal,
+		"int_ptr":             &iVal,
+		"int8_ptr":            &i8Val,
+		"int16_ptr":           &i16Val,
+		"int32_ptr":           &i32Val,
+		"int64_ptr":           &i64Val,
+		"uint_ptr":            &uVal,
+		"uint8_ptr":           &u8Val,
+		"uint16_ptr":          &u16Val,
+		"uint32_ptr":          &u32Val,
+		"uint64_ptr":          &u64Val,
+		"float32_ptr":         &f32Val,
+		"float64_ptr":         &f64Val,
+		"double_int64_ptr":    &i64Ptr,
+		"safe_str_ptr":        &safeStr,
+		"secret_uri_ptr":      &secretURI,
+		"secret_bearer_ptr":   &secretBearer,
+		"secret_url_ptr":      &secretURL,
+		"password":            &safeStr,
+		"nil_int64_ptr":       nilInt64,
+		"nil_int_ptr":         nilInt,
+		"nil_str_ptr":         nilStr,
+		"nil_bool_ptr":        nilBool,
+		"nil_time_ptr":        nilTime,
+		"nil_ptr_stringer":    nilPtrStringer,
+		"ptr_to_nil_int64":    ptrToNilInt64,
+		"empty_any_ptr":       emptyAnyPtr,
+		"time_ptr":            &now,
+		"ptr_stringer_safe":   &auditPtrStringer{text: "mirror-1"},
+		"ptr_stringer_secret": &auditPtrStringer{text: secretURI},
+		"cyclic_typed_ptr":    cycle,
+		"cyclic_any_ptr":      anyCycle,
+		"nested_map_ptr":      &nestedMap,
+		"str_slice_ptr":       &strSlice,
+	})
+
+	assert.Equal(t, true, out["bool_ptr"])
+	assert.Equal(t, -12, out["int_ptr"])
+	assert.Equal(t, int8(-8), out["int8_ptr"])
+	assert.Equal(t, int16(-16), out["int16_ptr"])
+	assert.Equal(t, int32(-32), out["int32_ptr"])
+	assert.Equal(t, int64(42), out["int64_ptr"])
+	assert.Equal(t, uint(12), out["uint_ptr"])
+	assert.Equal(t, uint8(8), out["uint8_ptr"])
+	assert.Equal(t, uint16(16), out["uint16_ptr"])
+	assert.Equal(t, uint32(32), out["uint32_ptr"])
+	assert.Equal(t, uint64(64), out["uint64_ptr"])
+	f32Out, ok := out["float32_ptr"].(float32)
+	require.True(t, ok)
+	assert.InDelta(t, float32(1.5), f32Out, 0)
+	f64Out, ok := out["float64_ptr"].(float64)
+	require.True(t, ok)
+	assert.InDelta(t, float64(3.25), f64Out, 0)
+	assert.Equal(t, int64(42), out["double_int64_ptr"])
+	assert.Equal(t, "helloworld", out["safe_str_ptr"])
+	assert.Equal(t, "[REDACTED]", out["secret_uri_ptr"])
+	assert.Equal(t, "[REDACTED]", out["secret_bearer_ptr"])
+	assert.Equal(t, "[REDACTED]", out["secret_url_ptr"])
+	assert.Equal(t, "[REDACTED]", out["password"])
+
+	for _, nilKey := range []string{
+		"nil_int64_ptr",
+		"nil_int_ptr",
+		"nil_str_ptr",
+		"nil_bool_ptr",
+		"nil_time_ptr",
+		"nil_ptr_stringer",
+		"ptr_to_nil_int64",
+		"empty_any_ptr",
+	} {
+		val, exists := out[nilKey]
+		assert.True(t, exists, "expected key %s to be present", nilKey)
+		assert.Nil(t, val, "expected key %s to be nil", nilKey)
+	}
+
+	assert.Equal(t, now.String(), out["time_ptr"])
+	assert.Equal(t, "mirror-1", out["ptr_stringer_safe"])
+	assert.Equal(t, "[REDACTED]", out["ptr_stringer_secret"])
+	assert.Equal(t, "[TRUNCATED]", out["cyclic_typed_ptr"])
+	assert.Equal(t, "[TRUNCATED]", out["cyclic_any_ptr"])
+	assert.Equal(t, map[string]any{"provider_id": int64(42), "api_key": "[REDACTED]"}, out["nested_map_ptr"])
+	assert.Equal(t, []string{"ok", "[REDACTED]"}, out["str_slice_ptr"])
+}
+
+func TestAuditLoggerRecordPointerJSONPersistence(t *testing.T) {
+	st := openTestStore(t)
+	logger := NewAuditLogger(st, nil)
+	ctx := context.Background()
+
+	providerID := int64(7)
+	var nilProviderID *int64
+	secretVal := "bearer topsecretvalue"
+
+	err := logger.Record(ctx, "admin", "test.pointers", "mirror", "1", map[string]any{
+		"dns_provider_id":     &providerID,
+		"cleared_provider_id": nilProviderID,
+		"secret_ptr":          &secretVal,
+	})
+	require.NoError(t, err)
+
+	entries, err := st.ListAuditLogs(ctx, store.AuditLogFilter{Action: "test.pointers", Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+
+	assert.NotContains(t, entries[0].MetaJSON, "0x")
+	assert.NotContains(t, entries[0].MetaJSON, secretVal)
+
+	var decoded map[string]any
+	require.NoError(t, json.Unmarshal([]byte(entries[0].MetaJSON), &decoded))
+	require.IsType(t, float64(0), decoded["dns_provider_id"])
+	assert.InDelta(t, float64(7), decoded["dns_provider_id"], 0)
+	val, hasCleared := decoded["cleared_provider_id"]
+	assert.True(t, hasCleared)
+	assert.Nil(t, val)
+	assert.Equal(t, "[REDACTED]", decoded["secret_ptr"])
+}
