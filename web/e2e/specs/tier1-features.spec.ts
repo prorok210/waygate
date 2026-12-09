@@ -773,7 +773,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/`);
-      const chip = page.getByRole('link', { name: new RegExp(`Rot #${rotation.id}`) });
+      const chip = page.getByRole('link', { name: new RegExp(`IP Rotation #${rotation.id}`) });
       await expect(chip).toBeVisible();
       await chip.click();
       await expect(page).toHaveURL(new RegExp(`/nodes/${node.id}\\?.*tab=ip`));
@@ -945,15 +945,13 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.goto(`${harness.baseURL}/nodes`);
       const row = page.locator('tr', { hasText: node.name });
-      await row.getByRole('button', { name: `More actions for ${node.name}` }).click();
-      await page.getByRole('menuitem', { name: 'Disable', exact: true }).click();
-      await expect(row.getByText('Disabled')).toBeVisible();
+      await row.getByRole('button', { name: 'Disable', exact: true }).click();
+      await expect(row.getByTestId(`node-decommissioned-${node.id}`)).toHaveText('Out of service');
+      await expect(row.getByText('mTLS')).toBeVisible();
 
-      await row.getByRole('button', { name: `More actions for ${node.name}` }).click();
-      await page.getByRole('menuitem', { name: 'Enable', exact: true }).click();
-      await row.getByRole('button', { name: `More actions for ${node.name}` }).click();
-      await expect(page.getByRole('menuitem', { name: 'Disable', exact: true })).toBeVisible();
-      await page.keyboard.press('Escape');
+      await row.getByRole('button', { name: 'Enable', exact: true }).click();
+      await expect(row.getByTestId(`node-decommissioned-${node.id}`)).toHaveCount(0);
+      await expect(row.getByRole('button', { name: 'Disable', exact: true })).toBeVisible();
       assertNoErrors();
     });
 
@@ -972,8 +970,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.goto(`${harness.baseURL}/nodes`);
       const row2 = page.locator('tr', { hasText: node2.name });
-      await row2.getByRole('button', { name: `More actions for ${node2.name}` }).click();
-      await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+      await row2.getByRole('button', { name: 'Delete', exact: true }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Delete Node' }).click();
       await expect(page.getByRole('link', { name: node2.name })).toHaveCount(0);
 
@@ -2861,7 +2858,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await resetState();
     });
 
-    test('S12.1 Nodes Run IP Checks executes probe checks and links failing showcase to node IP tab', async ({
+    test('S12.1 legacy /ip-lifecycle redirects to /nodes without IP Health banner or Run IP Checks clutter', async ({
       page,
       api,
       harness,
@@ -2876,10 +2873,10 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       // Legacy /ip-lifecycle route redirects cleanly to /nodes
       await page.goto(`${harness.baseURL}/ip-lifecycle`);
       await expect(page).toHaveURL(/\/nodes$/);
+      await expect(page.getByRole('button', { name: 'Run IP Checks' })).toHaveCount(0);
+      await expect(page.getByText(/probes reachable/)).toHaveCount(0);
 
-      await page.getByRole('button', { name: 'Run IP Checks' }).first().click();
-      await expect(page.getByText(/IP checks completed/)).toBeVisible();
-      await expect(page.getByText(/probes reachable/)).toBeVisible();
+      await api.post('/api/v1/ip/checks/run', {});
 
       await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=ip`);
       await expect(page.locator('table').getByText(RFC_NODES.alpha.public_ipv4).first()).toBeVisible();

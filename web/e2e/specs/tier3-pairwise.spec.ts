@@ -398,12 +398,12 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
 
       await injectSessionCookies(page, api);
       await page.goto('/nodes');
-      await page.getByRole('button', { name: 'Run IP Checks' }).first().click();
-
-      await expect(page.getByText('IP checks completed')).toBeVisible();
-      await expect(page.getByText(/probes reachable/)).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Run IP Checks' })).toHaveCount(0);
+      await expect(page.getByText(/probes reachable/)).toHaveCount(0);
 
       await page.goto(`/nodes/${node.id}?tab=ip`);
+      await page.getByRole('button', { name: 'Run IP Check' }).click();
+      await expect(page.getByText('IP health check completed')).toBeVisible();
       await expect(page.locator('table').getByText('198.51.100.10:8443').first()).toBeVisible();
 
       await page.goto('/');
@@ -415,13 +415,13 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
 
       await page.keyboard.press('Control+k');
       await page.getByRole('combobox').fill('Run IP Checks');
+      await expect(page.getByRole('option', { name: /Run IP Checks/i })).toHaveCount(0);
+      await page.getByRole('combobox').fill('Add Node');
       await page
-        .getByRole('option', { name: /Run IP Checks/i })
+        .getByRole('option', { name: /Add Node/i })
         .first()
         .click();
-      await expect(page).toHaveURL(/\/nodes$/);
-      await page.getByRole('button', { name: 'Run IP Checks' }).first().click();
-      await expect(page.getByText('IP checks completed')).toBeVisible();
+      await expect(page).toHaveURL(/\/nodes/);
     });
 
     test('T3-08: Staged IP Rotation -> ActiveRotationChip -> offline 409 NetProber gate & rollback guard', async ({
@@ -1250,12 +1250,12 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       // Quick Action via Command Palette
       await page.getByRole('button', { name: 'Search nodes, chains, and commands (Command K)' }).click();
       const combobox = page.locator('input[role="combobox"]');
-      await combobox.fill('Run IP Checks');
+      await combobox.fill('Create Chain');
       await page
-        .getByRole('option', { name: /Run IP Checks/i })
+        .getByRole('option', { name: /Create Chain/i })
         .first()
         .click();
-      await expect(page).toHaveURL(/\/nodes/);
+      await expect(page).toHaveURL(/\/chains\/new/);
 
       // Simulate SSE stream failure -> Polling Fallback -> unroute & Reconnect
       await page.route('**/api/v1/events/stream', async (route) => {

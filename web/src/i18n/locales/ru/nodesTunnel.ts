@@ -16,8 +16,7 @@ export const nodesAddDrawerReverseRu = {
   connectionModeAria: 'Способ подключения узла',
   modeReverseTab: 'Подключить одной командой (Reverse Tunnel)',
   modeDirectTab: 'Прямое подключение (agent_addr)',
-  reverseIntro:
-    'Агент сам подключается к waygated по зашифрованному обратному туннелю — без открытых входящих портов управления и без WireGuard.',
+  reverseIntro: 'Агент сам подключается к waygated по зашифрованному обратному туннелю.',
   reverseDisabledTitle: 'Reverse-туннель не включён на waygated',
   reverseDisabledBody:
     'Укажите agent_tunnel_listen (например, "0.0.0.0:9443") и при необходимости agent_tunnel_public_url в waygated.json, затем перезапустите waygated.',

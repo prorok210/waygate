@@ -132,20 +132,23 @@ export function FloatingIconRail({
                 const items = NAV_ITEMS.filter((i) => i.group === group.id);
                 return (
                   <Fragment key={group.id}>
-                    {visuallyExpanded ? (
-                      <span
-                        className={cn(
-                          'type-header px-2.5 pb-1 whitespace-nowrap text-fg-muted',
-                          groupIdx > 0 ? 'mt-3' : 'mt-0',
-                        )}
-                      >
-                        {t(group.labelKey)}
-                      </span>
-                    ) : groupIdx > 0 ? (
-                      <div aria-hidden="true" className="mx-auto my-2 h-px w-6 bg-line-hairline" />
-                    ) : null}
+                    <div
+                      className={cn(
+                        'flex h-5 items-center',
+                        groupIdx > 0 ? 'mt-2.5' : 'mt-0',
+                        visuallyExpanded ? 'px-2.5' : 'justify-center',
+                      )}
+                    >
+                      {visuallyExpanded ? (
+                        <span className="type-header whitespace-nowrap text-fg-muted">
+                          {t(group.labelKey)}
+                        </span>
+                      ) : groupIdx > 0 ? (
+                        <div aria-hidden="true" className="h-px w-6 bg-line-hairline" />
+                      ) : null}
+                    </div>
 
-                    <div className="flex flex-col gap-0.5">
+                    <div className="mt-0.5 flex flex-col gap-0.5">
                       {items.map((item) => {
                         const active = isNavItemActive(item, pathname);
                         const label = t(item.labelKey);
@@ -214,11 +217,11 @@ export function FloatingIconRail({
             aria-label={t('nav.systemNavigation')}
             className="flex shrink-0 flex-col gap-0.5 border-t border-line-hairline px-3 py-2.5"
           >
-            {visuallyExpanded ? (
-              <span className="type-header px-2.5 pb-1 whitespace-nowrap text-fg-muted">
-                {t('nav.system')}
-              </span>
-            ) : null}
+            <div className={cn('flex h-5 items-center', visuallyExpanded ? 'px-2.5' : 'justify-center')}>
+              {visuallyExpanded ? (
+                <span className="type-header whitespace-nowrap text-fg-muted">{t('nav.system')}</span>
+              ) : null}
+            </div>
             {systemItems.map((item) => {
               const active = isNavItemActive(item, pathname);
               const label = t(item.labelKey);

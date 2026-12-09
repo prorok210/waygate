@@ -67,7 +67,7 @@ function InstalledCoreChip({ core }: { core: InstalledCoreInfoDTO }) {
 export function AddNodeDrawer({ open, onOpenChange, onCreated }: AddNodeDrawerProps) {
   const { t } = useI18n();
   const form = useAddNodeForm({ open, onOpenChange, onCreated });
-  const join = useReverseJoinToken({ open });
+  const join = useReverseJoinToken();
   const { fields, errors, probe } = form;
   const isReverseMode = join.connectionMode === 'reverse';
 

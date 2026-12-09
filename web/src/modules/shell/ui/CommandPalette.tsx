@@ -62,12 +62,6 @@ function CommandPaletteBody({
         subtitle: t('nav.commandActionCreateChainSub'),
         onSelect: () => void navigate({ to: '/chains/new' }),
       },
-      {
-        id: 'action-run-ip-checks',
-        label: t('nav.commandActionRunIpChecks'),
-        subtitle: t('nav.commandActionRunIpChecksSub'),
-        onSelect: () => void navigate({ to: '/nodes' }),
-      },
     ];
 
     const navGroup = t('nav.commandGroupNavigation');
@@ -236,11 +230,7 @@ function CommandPaletteBody({
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
                         <span className="shrink-0 text-accent-signal" aria-hidden="true">
-                          {entry.isQuickAction && entry.id !== 'action-run-ip-checks' ? (
-                            <Plus size={14} />
-                          ) : (
-                            <Probe size={14} />
-                          )}
+                          {entry.isQuickAction ? <Plus size={14} /> : <Probe size={14} />}
                         </span>
                         <span className="type-table truncate text-fg">{entry.label}</span>
                       </div>

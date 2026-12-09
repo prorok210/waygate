@@ -16,8 +16,7 @@ export const nodesAddDrawerReverseEn = {
   connectionModeAria: 'Node connection method',
   modeReverseTab: 'One-command join (Reverse Tunnel)',
   modeDirectTab: 'Direct connection (agent_addr)',
-  reverseIntro:
-    'The agent connects out to waygated over an encrypted reverse tunnel — no open inbound management ports or WireGuard required.',
+  reverseIntro: 'The agent connects out to waygated over an encrypted reverse tunnel.',
   reverseDisabledTitle: 'Reverse tunnel listener is not enabled',
   reverseDisabledBody:
     'Set agent_tunnel_listen (e.g. "0.0.0.0:9443") and optional agent_tunnel_public_url in waygated.json, then restart waygated to enable one-command onboarding.',

@@ -265,7 +265,7 @@ test.describe('Visual, Responsive, Asset & Accessibility Verification', () => {
       await page.goto('/');
       await expect(page.getByRole('heading', { level: 1, name: 'Cluster Overview' })).toBeVisible();
       await expect(page.getByText(baseline.node.name)).toBeVisible();
-      await expect(page.getByText(baseline.node.public_ipv4)).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Live Fleet Health' })).toBeVisible();
 
       // Explicitly load every self-hosted @font-face declared in global.css so browsers
       // fetch weights not currently rendered on /login or / (e.g. JetBrains Mono 400).

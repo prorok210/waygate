@@ -305,6 +305,7 @@ export function validateProviderMetaEntry(key: string, value: string): string | 
 export {
   findBlockingChainsForNode,
   getMTLSCertBadgeSpec,
+  getNodeAgentLinkStatus,
   getNodeAgentStatus,
   getNodeAttentionMessage,
   getNodeCoreStatus,
@@ -316,6 +317,7 @@ export {
 } from './nodeStatus';
 export type {
   MTLSCertBadgeSpec,
+  NodeAgentLinkStatus,
   NodeAgentStatus,
   NodeAgentStatusDisplay,
   NodeBlockingChainRef,

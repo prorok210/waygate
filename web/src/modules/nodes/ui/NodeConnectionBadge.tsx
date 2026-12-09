@@ -1,7 +1,7 @@
 import type { NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { formatUptime } from '@/common/format';
-import { LiveDot, PillLabel, StatusBadge } from '@/common/ui';
+import { PillLabel, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { isReverseTunnelNode } from '../model/nodeValidation';
 
@@ -37,23 +37,15 @@ export function NodeConnectionBadge({ node, compact = false }: NodeConnectionBad
     return (
       <span
         data-testid={`node-conn-mode-${node.id}`}
-        className="inline-flex flex-wrap items-center gap-1.5 text-[0.75rem] leading-tight whitespace-nowrap"
+        className="type-mono-sm inline-flex flex-wrap items-center gap-1 whitespace-nowrap text-fg-muted"
       >
-        <span
-          className={cn(
-            'inline-flex items-center gap-1.5 font-medium',
-            connected ? 'text-series-teal' : 'text-fg-muted',
-          )}
-        >
-          <LiveDot tone={connected ? 'ok' : 'muted'} live={connected} size="sm" />
-          <span>
-            {connected
-              ? t('nodes.tunnel.peerLabel', { transport: transportLabel })
-              : t('nodes.tunnel.modeReverse')}
-          </span>
+        <span className={cn(connected ? 'text-fg-secondary' : 'text-fg-muted')}>
+          {connected
+            ? t('nodes.tunnel.peerLabel', { transport: transportLabel })
+            : t('nodes.tunnel.modeReverse')}
         </span>
         {uptimeLabel ? (
-          <span data-testid={`node-tunnel-uptime-${node.id}`} className="type-mono-sm text-fg-muted">
+          <span data-testid={`node-tunnel-uptime-${node.id}`} className="text-fg-muted">
             · {uptimeLabel}
           </span>
         ) : null}

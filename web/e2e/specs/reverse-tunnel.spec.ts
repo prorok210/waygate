@@ -92,8 +92,11 @@ test.describe('Reverse Tunnel Onboarding & Mixed Cluster (#196)', () => {
 
     await page.reload();
     await expect(page.getByTestId(`node-endpoints-${directNode.id}`)).toContainText(
-      `mTLS ${isolated.agentAddr}`,
+      RFC_NODES.alpha.public_ipv4,
     );
+    await expect(page.getByTestId(`node-endpoints-${directNode.id}`)).not.toContainText('mTLS');
+    await expect(page.getByTestId(`node-conn-mode-${directNode.id}`)).toContainText('mTLS');
+    await expect(page.getByTestId(`node-conn-mode-${directNode.id}`)).toContainText(isolated.agentAddr);
 
     // Open AddNodeDrawer: when agent_tunnel_listen is enabled, Reverse Tunnel mode is selected by default.
     await page.getByRole('button', { name: 'Add Node' }).click();
@@ -182,9 +185,8 @@ test.describe('Reverse Tunnel Onboarding & Mixed Cluster (#196)', () => {
       const table = page.locator('table');
       await expect(table.getByRole('link', { name: reverseNodeName })).toBeVisible();
       await expect(table.getByTestId(`node-conn-mode-${reverseNodeId}`)).toContainText('mTLS');
-      await expect(table.getByTestId(`node-endpoints-${directNode.id}`)).toContainText(
-        `mTLS ${isolated.agentAddr}`,
-      );
+      await expect(table.getByTestId(`node-conn-mode-${directNode.id}`)).toContainText('mTLS');
+      await expect(table.getByTestId(`node-conn-mode-${directNode.id}`)).toContainText(isolated.agentAddr);
 
       // Navigate to NodeDetailPage for both reverse and direct nodes and verify NodeDetailHeader badges.
       await page.goto(`${isolated.baseURL}/nodes/${reverseNodeId}`);
