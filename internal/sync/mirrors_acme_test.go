@@ -105,6 +105,7 @@ type fakeACMEIssuer struct {
 	mu       sync.Mutex
 	calls    int
 	lastReq  acme.IssueRequest
+	onIssue  func(ctx context.Context, req acme.IssueRequest) error
 	err      error
 	clockFn  func() time.Time
 	validFor time.Duration
@@ -115,10 +116,16 @@ func (f *fakeACMEIssuer) Issue(ctx context.Context, req acme.IssueRequest) (*acm
 	f.mu.Lock()
 	f.calls++
 	f.lastReq = req
+	onIssue := f.onIssue
 	err := f.err
 	validFor := f.validFor
 	f.mu.Unlock()
 
+	if onIssue != nil {
+		if hookErr := onIssue(ctx, req); hookErr != nil {
+			return nil, hookErr
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -483,4 +490,91 @@ func TestMirrorMultiZonePropagationPreflightAndCloudflareProxyOnly(t *testing.T)
 	lastCall := cfDNS.updateCalls[len(cfDNS.updateCalls)-1]
 	assert.Equal(t, "zone-edge-2", lastCall.ZoneID)
 	cfDNS.mu.Unlock()
+}
+
+func TestMirrorManager_ACMEIssueContextDeadlineAndTimeoutPersistence(t *testing.T) {
+	ctx := context.Background()
+	st, box := openAgentFirstTestStoreAndBox(t)
+	revNode := createMirrorTestNode(t, st, "rev-acme-timeout", store.NodeConnectionModeReverse)
+
+	cfProv := &store.Provider{Name: "cf-timeout", Kind: ipmgmt.ProviderKindCloudflare, Category: "dns", ConfigEnc: "enc"}
+	require.NoError(t, st.CreateProvider(ctx, cfProv))
+	cfDNS := &fakeMirrorDNSProvider{kind: ipmgmt.ProviderKindCloudflare, canTXT: true}
+
+	fakeCli := &fakeMirrorAgentClient{
+		fakeLifecycleAgentClient: &fakeLifecycleAgentClient{
+			fakeCoreAgentClient: &fakeCoreAgentClient{coreType: core.CoreTypeNone},
+			agentVersion:        "0.7.0",
+		},
+		mirrorSupported:       true,
+		canBindPrivilegedPort: true,
+	}
+	factory := &mirrorTestClientFactory{byNode: map[int64]AgentClient{revNode.ID: fakeCli}, offline: map[int64]bool{}}
+	clock := func() time.Time { return time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC) }
+
+	var (
+		gotDeadline  time.Time
+		hasDeadline  bool
+		propErr      = errors.Join(acme.ErrDNSPropagationTimeout, errors.New("for _acme-challenge.prop.example.com after 1m30s: expected TXT record not observed in DNS"))
+		fakeACME     *fakeACMEIssuer
+		shortTimeout bool
+	)
+	fakeACME = &fakeACMEIssuer{
+		t:        t,
+		clockFn:  clock,
+		validFor: 90 * 24 * time.Hour,
+		onIssue: func(issueCtx context.Context, _ acme.IssueRequest) error {
+			gotDeadline, hasDeadline = issueCtx.Deadline()
+			if shortTimeout {
+				<-issueCtx.Done()
+				return issueCtx.Err()
+			}
+			return propErr
+		},
+	}
+
+	mgr, err := NewMirrorManager(MirrorManagerConfig{
+		Store:            st,
+		Box:              box,
+		Clients:          factory,
+		Providers:        &fakeMirrorProviderResolver{byID: map[int64]ipmgmt.DNSProvider{cfProv.ID: cfDNS}},
+		ACME:             fakeACME,
+		HasTunnelSession: func(int64) bool { return true },
+		Clock:            clock,
+	})
+	require.NoError(t, err)
+	defer mgr.Close()
+
+	// 1. Default ACME issue context has generous deadline (~150s) and preserves propagation timeout message unsanitized.
+	created, err := mgr.CreateMirror(ctx, CreateMirrorInput{
+		NodeID:        revNode.ID,
+		Domain:        "prop.example.com",
+		ListenMode:    store.MirrorListenModeDedicatedPort,
+		ListenPort:    2096,
+		TLSMode:       store.MirrorTLSModeACMEDNS01,
+		DNSProviderID: &cfProv.ID,
+		AutoDNS:       true,
+	})
+	require.NoError(t, err)
+	require.True(t, hasDeadline, "ACME issuance must receive a bounded context deadline")
+	remaining := time.Until(gotDeadline)
+	assert.Greater(t, remaining, 2*time.Minute, "ACME issue timeout must exceed DNS-01 propagation window")
+	assert.LessOrEqual(t, remaining, defaultMirrorACMEIssueTimeout+time.Second)
+
+	assert.Equal(t, store.MirrorStatusError, created.Status)
+	assert.Contains(t, created.ACMELastError, "dns-01 TXT propagation timed out")
+	assert.NotEqual(t, "[redacted]", created.ACMELastError)
+	assert.Equal(t, created.ACMELastError, created.LastError)
+
+	// 2. Even when caller context expires during RenewMirror, recordACMEFailure still persists the error via detached context.
+	shortTimeout = true
+	renewCtx, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+	defer cancel()
+	_, err = mgr.RenewMirror(renewCtx, created.ID)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+
+	persisted, err := mgr.GetMirror(ctx, created.ID)
+	require.NoError(t, err)
+	assert.Equal(t, store.MirrorStatusError, persisted.Status)
+	assert.Contains(t, persisted.ACMELastError, "context deadline exceeded")
 }

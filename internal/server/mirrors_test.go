@@ -1,15 +1,18 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -21,6 +24,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/config"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/sub"
@@ -373,6 +377,115 @@ func TestMirrorAdminHandlersAuditAndValidation(t *testing.T) {
 	// Invalid ?cleanup_dns query fails closed with 400.
 	badDelRec := env.doReq(http.MethodDelete, "/api/v1/mirrors/5?cleanup_dns=notabool", nil, sess)
 	assert.Equal(t, http.StatusBadRequest, badDelRec.Code)
+}
+
+func TestMirrorProvisionRealTCPWriteTimeoutBypass(t *testing.T) {
+	mockMirrors := NewMockMirrorService(t)
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.Mirrors = mockMirrors
+	})
+	sess := env.fastLogin(t)
+
+	now := time.Now().UTC()
+	sample := store.SubscriptionMirror{
+		ID: 7, NodeID: 2, NodeName: "edge-2", NodeConnectionMode: store.NodeConnectionModeReverse,
+		Domain: "slow-dns01.example.com", ListenMode: store.MirrorListenModeDedicatedPort, ListenPort: 2096,
+		TLSMode: store.MirrorTLSModeACMEDNS01, Enabled: true, Status: store.MirrorStatusActive,
+		CreatedAt: now, UpdatedAt: now,
+	}
+
+	var createDeadlineRemaining, patchDeadlineRemaining, renewDeadlineRemaining atomic.Int64
+	mockMirrors.EXPECT().CreateMirror(mock.Anything, mock.Anything).RunAndReturn(
+		func(ctx context.Context, _ clustersync.CreateMirrorInput) (*store.SubscriptionMirror, error) {
+			if dl, ok := ctx.Deadline(); ok {
+				createDeadlineRemaining.Store(int64(time.Until(dl)))
+			}
+			// Sleep past http.Server.WriteTimeout (50ms) to verify SetWriteDeadline extended it.
+			time.Sleep(110 * time.Millisecond)
+			return &sample, nil
+		},
+	).Once()
+	mockMirrors.EXPECT().UpdateMirror(mock.Anything, int64(7), mock.Anything).RunAndReturn(
+		func(ctx context.Context, _ int64, _ clustersync.UpdateMirrorInput) (*store.SubscriptionMirror, error) {
+			if dl, ok := ctx.Deadline(); ok {
+				patchDeadlineRemaining.Store(int64(time.Until(dl)))
+			}
+			time.Sleep(110 * time.Millisecond)
+			return &sample, nil
+		},
+	).Once()
+	mockMirrors.EXPECT().RenewMirror(mock.Anything, int64(7)).RunAndReturn(
+		func(ctx context.Context, _ int64) (*store.SubscriptionMirror, error) {
+			if dl, ok := ctx.Deadline(); ok {
+				renewDeadlineRemaining.Store(int64(time.Until(dl)))
+			}
+			time.Sleep(110 * time.Millisecond)
+			return &sample, nil
+		},
+	).Once()
+
+	var lc net.ListenConfig
+	ln, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	httpSrv := &http.Server{
+		Handler:           env.srv,
+		ReadHeaderTimeout: 5 * time.Second,
+		WriteTimeout:      50 * time.Millisecond, // must be extended by mirrorProvisionContext
+	}
+	serveDone := make(chan struct{})
+	go func() {
+		defer close(serveDone)
+		_ = httpSrv.Serve(ln)
+	}()
+	t.Cleanup(func() {
+		_ = httpSrv.Close()
+		<-serveDone
+	})
+
+	baseURL := "http://" + ln.Addr().String()
+	client := &http.Client{Timeout: 5 * time.Second}
+
+	doAuthReq := func(method, path string, payload any) *http.Response {
+		var body []byte
+		if payload != nil {
+			var merr error
+			body, merr = json.Marshal(payload)
+			require.NoError(t, merr)
+		}
+		req, rerr := http.NewRequestWithContext(context.Background(), method, baseURL+path, bytes.NewReader(body))
+		require.NoError(t, rerr)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", baseURL)
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		req.Header.Set(auth.CSRFHeaderName, sess.csrf)
+		for _, c := range sess.cookies {
+			req.AddCookie(c)
+		}
+		resp, derr := client.Do(req)
+		require.NoError(t, derr)
+		return resp
+	}
+
+	dnsProvID := int64(1)
+	createResp := doAuthReq(http.MethodPost, "/api/v1/mirrors", map[string]any{
+		"node_id": 2, "domain": "slow-dns01.example.com", "listen_port": 2096,
+		"tls_mode": store.MirrorTLSModeACMEDNS01, "dns_provider_id": dnsProvID,
+	})
+	defer func() { _ = createResp.Body.Close() }()
+	require.Equal(t, http.StatusCreated, createResp.StatusCode)
+	assert.Greater(t, time.Duration(createDeadlineRemaining.Load()), 2*time.Minute)
+
+	patchResp := doAuthReq(http.MethodPatch, "/api/v1/mirrors/7", map[string]any{
+		"domain": "slow-dns01-updated.example.com",
+	})
+	defer func() { _ = patchResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, patchResp.StatusCode)
+	assert.Greater(t, time.Duration(patchDeadlineRemaining.Load()), 2*time.Minute)
+
+	renewResp := doAuthReq(http.MethodPost, "/api/v1/mirrors/7/renew", nil)
+	defer func() { _ = renewResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, renewResp.StatusCode)
+	assert.Greater(t, time.Duration(renewDeadlineRemaining.Load()), 2*time.Minute)
 }
 
 func stPtr(s *store.Store) *store.Store { return s }

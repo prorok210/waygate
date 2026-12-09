@@ -8,6 +8,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"time"
 
@@ -92,18 +93,8 @@ func (m *Manager) solveDNS01(
 		})
 	}()
 
-	if m.dnsWaitHook != nil {
-		if err := m.dnsWaitHook(ctx, txtName, digest); err != nil {
-			return fmt.Errorf("acme dns-01 propagation check: %w", err)
-		}
-	} else if m.dnsPropWait > 0 {
-		timer := time.NewTimer(m.dnsPropWait)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return ctx.Err()
-		case <-timer.C:
-		}
+	if err := m.waitDNS01Propagation(ctx, txtName, digest); err != nil {
+		return err
 	}
 
 	if _, err := client.Accept(ctx, chall); err != nil {
@@ -113,6 +104,172 @@ func (m *Manager) solveDNS01(
 		return formatACMEError("wait dns-01 authorization", err)
 	}
 	return nil
+}
+
+func defaultLookupTXT(ctx context.Context, fqdn string) ([]string, error) {
+	query := fqdn
+	if !strings.HasSuffix(query, ".") {
+		query += "."
+	}
+	return net.DefaultResolver.LookupTXT(ctx, query)
+}
+
+func (m *Manager) waitDNS01Propagation(ctx context.Context, fqdn, digest string) error {
+	if m.dnsWaitHook != nil {
+		if err := m.dnsWaitHook(ctx, fqdn, digest); err != nil {
+			return fmt.Errorf("acme dns-01 propagation check: %w", err)
+		}
+		return nil
+	}
+	if m.dnsLookupTXT != nil {
+		return m.pollDNS01Propagation(ctx, fqdn, digest)
+	}
+	if m.dnsPropWait > 0 {
+		return sleepWithContext(ctx, m.dnsPropWait)
+	}
+	return nil
+}
+
+func (m *Manager) effectiveDNSPropParams() (timeout, interval, fallbackWait time.Duration) {
+	timeout = m.dnsPropTimeout
+	if timeout <= 0 {
+		timeout = defaultDNSPropTimeout
+	}
+	interval = m.dnsPropInterval
+	if interval <= 0 {
+		interval = defaultDNSPropInterval
+	}
+	fallbackWait = m.dnsPropFallbackWait
+	if fallbackWait <= 0 || fallbackWait > timeout {
+		fallbackWait = min(defaultDNSPropFallbackWait, timeout)
+	}
+	return timeout, interval, fallbackWait
+}
+
+func (m *Manager) pollDNS01Propagation(ctx context.Context, fqdn, digest string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	timeout, interval, fallbackWait := m.effectiveDNSPropParams()
+	started := time.Now()
+	deadline := started.Add(timeout)
+
+	// Brief initial delay before the first DNS query so fast DNS providers can publish
+	// the TXT record before local stub resolvers cache a negative (NXDOMAIN) response.
+	if err := sleepWithContext(ctx, min(interval, timeout/2)); err != nil {
+		return err
+	}
+
+	resolverReachable := false
+	for {
+		found, reachable, err := m.probeDNSTXT(ctx, fqdn, digest, deadline)
+		if err != nil {
+			return err
+		}
+		if found {
+			return sleepWithContext(ctx, m.dnsPropWait)
+		}
+		resolverReachable = resolverReachable || reachable
+
+		waitFor, fallback, timedOut := nextDNSPropWait(
+			time.Now(), started, deadline, interval, fallbackWait, resolverReachable,
+		)
+		if fallback {
+			return nil
+		}
+		if timedOut {
+			return fmt.Errorf(
+				"%w for %s after %s: expected TXT record not observed in DNS",
+				ErrDNSPropagationTimeout,
+				fqdn,
+				timeout.Round(time.Millisecond),
+			)
+		}
+		if err := sleepWithContext(ctx, waitFor); err != nil {
+			return err
+		}
+	}
+}
+
+func (m *Manager) probeDNSTXT(
+	ctx context.Context,
+	fqdn, digest string,
+	deadline time.Time,
+) (found bool, reachable bool, err error) {
+	if err := ctx.Err(); err != nil {
+		return false, false, err
+	}
+	remaining := time.Until(deadline)
+	if remaining <= 0 {
+		return false, false, nil
+	}
+	lookupCtx, cancel := context.WithTimeout(ctx, min(defaultDNSLookupTimeout, remaining))
+	defer cancel()
+
+	txts, lookupErr := m.dnsLookupTXT(lookupCtx, fqdn)
+	if ctx.Err() != nil {
+		return false, false, ctx.Err()
+	}
+	if lookupErr == nil {
+		return containsTXTDigest(txts, digest), true, nil
+	}
+	if isDNSNotFound(lookupErr) {
+		return false, true, nil
+	}
+	return false, false, nil
+}
+
+func nextDNSPropWait(
+	now, started, deadline time.Time,
+	interval, fallbackWait time.Duration,
+	resolverReachable bool,
+) (waitFor time.Duration, fallback bool, timedOut bool) {
+	elapsed := now.Sub(started)
+	if !resolverReachable && elapsed >= fallbackWait {
+		return 0, true, false
+	}
+	remaining := deadline.Sub(now)
+	if remaining <= 0 {
+		if !resolverReachable {
+			return 0, true, false
+		}
+		return 0, false, true
+	}
+	waitFor = min(interval, remaining)
+	if !resolverReachable {
+		if untilFallback := fallbackWait - elapsed; untilFallback > 0 && untilFallback < waitFor {
+			waitFor = untilFallback
+		}
+	}
+	return waitFor, false, false
+}
+
+func containsTXTDigest(records []string, digest string) bool {
+	for _, rec := range records {
+		if strings.TrimSpace(rec) == digest {
+			return true
+		}
+	}
+	return false
+}
+
+func isDNSNotFound(err error) bool {
+	var dnsErr *net.DNSError
+	return errors.As(err, &dnsErr) && dnsErr.IsNotFound
+}
+
+func sleepWithContext(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 func (m *Manager) solveTLSALPN01(
