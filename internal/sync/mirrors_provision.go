@@ -515,7 +515,8 @@ func (m *MirrorManager) reconcileAndProbeForGen(
 	gen uint64,
 	probe bool,
 ) error {
-	if err := m.ReconcileNode(ctx, mir.NodeID); err != nil {
+	statuses, err := m.reconcileNodeWithStatuses(ctx, mir.NodeID, nil)
+	if err != nil {
 		return err
 	}
 	if !probe || !mir.Enabled {
@@ -531,9 +532,19 @@ func (m *MirrorManager) reconcileAndProbeForGen(
 	if err != nil {
 		return err
 	}
-	if fresh.Enabled && fresh.Status != store.MirrorStatusError {
-		m.probeAndUpdateMirrorForGen(ctx, *fresh, false, gen)
+	if !fresh.Enabled {
+		return nil
 	}
+	if st, ok := statuses[mir.ID]; ok && agentMirrorMatchesRunning(st, *fresh) {
+		m.probeAndUpdateMirrorForGen(ctx, *fresh, true, gen)
+		return nil
+	}
+	now := m.clock()
+	if failures, reason, failed := m.mirrorProbePreconditionError(*fresh, now); failed {
+		m.recordMirrorPreconditionFailureForGen(ctx, fresh.ID, gen, now, failures, reason)
+		return nil
+	}
+	m.ensureMirrorNotRunningErrorForGen(ctx, fresh.ID, gen, now, statuses[mir.ID])
 	return nil
 }
 
@@ -563,7 +574,7 @@ func (m *MirrorManager) markMirrorErrorForGen(ctx context.Context, mirrorID int6
 func (m *MirrorManager) probeAndUpdateMirrorForGen(
 	ctx context.Context,
 	mir store.SubscriptionMirror,
-	immediateFail bool,
+	agentRunning bool,
 	gen uint64,
 ) {
 	now := m.clock()
@@ -571,18 +582,12 @@ func (m *MirrorManager) probeAndUpdateMirrorForGen(
 		return
 	}
 	if failures, reason, failed := m.mirrorProbePreconditionError(mir, now); failed {
-		m.writeMirrorRuntimeForGen(ctx, mir.ID, gen, store.MirrorRuntimeUpdate{
-			Status:              store.MirrorStatusError,
-			LastCheckAt:         &now,
-			LastLatencyMs:       mir.LastLatencyMs,
-			ConsecutiveFailures: failures,
-			LastError:           reason,
-		})
+		m.recordMirrorPreconditionFailureForGen(ctx, mir.ID, gen, now, failures, reason)
 		return
 	}
 
 	latencyMs, err := m.probeHTTPS(ctx, mir)
-	if ctx.Err() != nil {
+	if errors.Is(ctx.Err(), context.Canceled) || !m.isCurrentGeneration(mir.ID, gen) {
 		return
 	}
 	if err == nil {
@@ -597,18 +602,13 @@ func (m *MirrorManager) probeAndUpdateMirrorForGen(
 	}
 
 	failures := mir.ConsecutiveFailures + 1
-	nextStatus := mir.Status
-	if failures >= mirrorFailureHysteresis {
-		nextStatus = store.MirrorStatusDegraded
-	} else if nextStatus == "" || (immediateFail && nextStatus == store.MirrorStatusProvisioning) {
-		nextStatus = store.MirrorStatusDegraded
-	}
+	nextStatus := nextMirrorFailureStatus(mir.Status, failures)
 	m.writeMirrorRuntimeForGen(ctx, mir.ID, gen, store.MirrorRuntimeUpdate{
 		Status:              nextStatus,
 		LastCheckAt:         &now,
 		LastLatencyMs:       latencyMs,
 		ConsecutiveFailures: failures,
-		LastError:           SanitizeReconcileText(err.Error()),
+		LastError:           formatMirrorProbeError(mir, err, agentRunning),
 	})
 }
 

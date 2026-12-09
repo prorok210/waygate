@@ -17,6 +17,7 @@ import (
 	"github.com/prorok210/waygate/internal/acme"
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/ipmgmt"
+	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 )
 
@@ -599,4 +600,83 @@ func TestMirrorManager_AutoDNSFailureWithValidCertTransitionsToErrorAndNotifies(
 	persistedDis, err := fix.mgr.GetMirror(ctx, createdDis.ID)
 	require.NoError(t, err)
 	assert.Equal(t, store.MirrorStatusDisabled, persistedDis.Status)
+}
+
+func TestMirrorManager_HealthHelpersSkipInFlightAndDisabledMirrors(t *testing.T) {
+	ctx := context.Background()
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+
+	fix := newAsyncMirrorTestFixture(t, []string{"guard-inflight.example.com"}, func(issueCtx context.Context, _ acme.IssueRequest) error {
+		select {
+		case entered <- struct{}{}:
+		default:
+		}
+		select {
+		case <-release:
+			return nil
+		case <-issueCtx.Done():
+			return issueCtx.Err()
+		}
+	})
+
+	created, err := fix.mgr.CreateMirror(ctx, CreateMirrorInput{
+		NodeID:        fix.revNode.ID,
+		Domain:        "guard-inflight.example.com",
+		ListenPort:    2096,
+		TLSMode:       store.MirrorTLSModeACMEDNS01,
+		ACMEEmail:     "ops@example.com",
+		DNSProviderID: &fix.cfProv.ID,
+		AutoDNS:       true,
+	})
+	require.NoError(t, err)
+	require.Equal(t, store.MirrorStatusProvisioning, created.Status)
+	<-entered
+
+	// Even if agent Health fails while provisioning is in-flight, health loop & runtime helpers must not clobber provisioning.
+	fix.fakeCli.syncMu.Lock()
+	fix.fakeCli.healthErr = errors.New("transient rpc timeout")
+	fix.fakeCli.syncMu.Unlock()
+
+	now := time.Date(2026, 12, 9, 12, 5, 0, 0, time.UTC)
+	fix.mgr.runHealthPass(ctx)
+	fix.mgr.recordMirrorPreconditionFailure(ctx, *created, now, 3, "should be ignored")
+	fix.mgr.ensureMirrorNotRunningError(ctx, *created, now, proto.MirrorRuntimeStatus{LastError: "should be ignored"})
+	fix.mgr.recordAgentVerifyFailure(ctx, *created, now, errors.New("should be ignored"))
+
+	during, err := fix.mgr.GetMirror(ctx, created.ID)
+	require.NoError(t, err)
+	assert.Equal(t, store.MirrorStatusProvisioning, during.Status)
+	assert.Empty(t, during.LastError)
+	assert.Equal(t, 0, during.ConsecutiveFailures)
+
+	// Restore agent Health and let provisioning complete to active.
+	fix.fakeCli.syncMu.Lock()
+	fix.fakeCli.healthErr = nil
+	fix.fakeCli.syncMu.Unlock()
+	close(release)
+
+	require.Eventually(t, func() bool {
+		cur, gerr := fix.mgr.GetMirror(ctx, created.ID)
+		return gerr == nil && !fix.mgr.isProvisioningInFlight(created.ID) && cur.Status == store.MirrorStatusActive
+	}, 3*time.Second, 15*time.Millisecond)
+
+	// Disable mirror and confirm runtime failure helpers cannot resurrect or flip disabled status.
+	disabled := false
+	_, err = fix.mgr.UpdateMirror(ctx, created.ID, UpdateMirrorInput{Enabled: &disabled})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		return !fix.mgr.isProvisioningInFlight(created.ID)
+	}, 3*time.Second, 15*time.Millisecond)
+
+	staleEnabled := *created
+	staleEnabled.Enabled = true
+	fix.mgr.recordMirrorPreconditionFailure(ctx, staleEnabled, now, 3, "stale precondition")
+	fix.mgr.ensureMirrorNotRunningError(ctx, staleEnabled, now, proto.MirrorRuntimeStatus{LastError: "stale not running"})
+	fix.mgr.recordAgentVerifyFailure(ctx, staleEnabled, now, errors.New("stale rpc error"))
+
+	afterDisable, err := fix.mgr.GetMirror(ctx, created.ID)
+	require.NoError(t, err)
+	assert.Equal(t, store.MirrorStatusDisabled, afterDisable.Status)
+	assert.Empty(t, afterDisable.LastError)
 }
