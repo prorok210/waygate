@@ -4,7 +4,7 @@ import { NodeCoreStatusCell } from '../ui/NodeCoreStatusCell';
 import { makeNode, renderWithProviders } from './testHelpers';
 
 describe('NodeCoreStatusCell', () => {
-  it('renders a soft core chip paired with a clean status dot + text for running state in cell layout', () => {
+  it('renders a unified core + status chip with a live dot in cell layout', () => {
     const node = makeNode({
       id: 1,
       core_type: 'xray',
@@ -16,15 +16,14 @@ describe('NodeCoreStatusCell', () => {
     const { wrapper } = renderWithProviders(<NodeCoreStatusCell node={node} layout="cell" />);
     render(wrapper);
 
+    const cell = screen.getByTestId('node-core-cell-1');
     const coreLabel = screen.getByText('Xray');
     const stateEl = screen.getByTestId('node-core-state-1');
-    const coreBadge = coreLabel.closest('.waygate-pill');
 
-    expect(coreBadge).not.toBeNull();
-    expect(coreBadge).toHaveClass('h-5', 'bg-teal-tint', 'text-series-teal');
+    expect(cell).toHaveClass('inline-flex', 'bg-capsule/80');
+    expect(coreLabel.parentElement).toHaveClass('text-series-teal');
     expect(stateEl).toHaveTextContent('Running');
     expect(stateEl).toHaveClass('text-ok');
-    expect(stateEl.closest('.waygate-pill')).toBeNull();
     expect(stateEl.querySelector('.wg-live-dot')).toHaveAttribute('data-live', 'true');
     expect(stateEl.querySelector('.wg-live-dot')).toHaveAttribute('data-tone', 'ok');
   });
@@ -44,11 +43,7 @@ describe('NodeCoreStatusCell', () => {
     );
     const { unmount } = render(downWrapper);
 
-    expect(screen.getByText('HAProxy').closest('.waygate-pill')).toHaveClass(
-      'h-5',
-      'bg-orchid-tint',
-      'text-series-orchid',
-    );
+    expect(screen.getByText('HAProxy').parentElement).toHaveClass('text-series-orchid');
     expect(screen.getByTestId('node-core-state-2')).toHaveTextContent('Down');
     expect(screen.getByTestId('node-core-state-2')).toHaveClass('text-crit');
     unmount();
@@ -65,7 +60,7 @@ describe('NodeCoreStatusCell', () => {
     );
     render(disabledWrapper);
 
-    expect(screen.getByText('HAProxy').closest('.waygate-pill')).toHaveClass('bg-orchid-tint');
+    expect(screen.getByText('HAProxy').parentElement).toHaveClass('text-series-orchid');
     expect(screen.getByTestId('node-core-state-3')).toHaveTextContent('Down');
     expect(screen.getByTestId('node-core-state-3')).toHaveClass('text-fg-secondary');
   });

@@ -375,9 +375,16 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       const directRow = nodesTable.locator('tr', { hasText: seeded.node.name });
       await expect(directRow.getByTestId('node-mirror-indicator')).toHaveCount(0);
 
-      await revRow.getByRole('button', { name: `More actions for ${reverseNodeName}` }).click();
-      await expect(page.getByRole('menuitem', { name: 'Make Subscription Mirror' })).toBeVisible();
-      await page.keyboard.press('Escape');
+      const revMirrorBtn = revRow.getByRole('button', { name: 'Make Subscription Mirror', exact: true });
+      await expect(revMirrorBtn).toBeVisible();
+      await expect(revMirrorBtn).toBeEnabled();
+      const directMirrorBtn = directRow.getByRole('button', {
+        name: 'Make Subscription Mirror',
+        exact: true,
+      });
+      await expect(directMirrorBtn).toBeVisible();
+      await expect(directMirrorBtn).toBeDisabled();
+      await expect(directMirrorBtn.locator('..')).toHaveAttribute('title', /reverse-tunnel/i);
 
       await indicator.click();
       await expect(page).toHaveURL(/\/subscriptions\?tab=mirrors/);

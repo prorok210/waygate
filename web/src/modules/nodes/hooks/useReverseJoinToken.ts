@@ -6,10 +6,6 @@ import { useI18n } from '@/i18n';
 import { nodesMutations } from '../api/nodes.mutations';
 import { nodesKeys, nodesQueries } from '../api/nodes.queries';
 
-export interface UseReverseJoinTokenOptions {
-  open: boolean;
-}
-
 export function formatCountdown(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds <= 0) return '0s';
   const hrs = Math.floor(seconds / 3600);
@@ -20,7 +16,7 @@ export function formatCountdown(seconds: number): string {
   return `${secs}s`;
 }
 
-export function useReverseJoinToken({ open }: UseReverseJoinTokenOptions) {
+export function useReverseJoinToken() {
   const queryClient = useQueryClient();
   const { t } = useI18n();
 
@@ -34,16 +30,24 @@ export function useReverseJoinToken({ open }: UseReverseJoinTokenOptions) {
 
   const tokensQuery = useQuery({
     ...nodesQueries.joinTokens(),
-    enabled: open,
+    staleTime: 60_000,
     retry: false,
   });
 
   const tunnelEnabled = tokensQuery.data?.tunnel_enabled ?? false;
 
   // Default to reverse-tunnel one-command onboarding whenever waygated has agent_tunnel_listen
-  // enabled; fall back smoothly to direct mode when the tunnel listener is disabled (or mocked off).
+  // enabled (or while still loading so the dialog never flashes Direct -> One-Command);
+  // fall back cleanly to direct mode when the tunnel listener is disabled or unavailable.
   const connectionMode: NodeConnectionMode =
-    selectedMode ?? (tokensQuery.isSuccess ? (tunnelEnabled ? 'reverse' : 'direct') : 'direct');
+    selectedMode ??
+    (tokensQuery.isSuccess
+      ? tunnelEnabled
+        ? 'reverse'
+        : 'direct'
+      : tokensQuery.isError
+        ? 'direct'
+        : 'reverse');
 
   const createMutation = useMutation(nodesMutations.createJoinToken());
   const revokeMutation = useMutation(nodesMutations.revokeJoinToken());

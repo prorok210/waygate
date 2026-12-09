@@ -14,6 +14,7 @@ export const commonRu = {
   dismiss: 'Скрыть',
   ok: 'ОК',
   copy: 'Копировать',
+  copiedShort: 'Скопировано',
   copied: 'Скопировано в буфер обмена: {{label}}.',
   copyFailed: 'Не удалось скопировать в буфер обмена.',
   open: 'Открыть',

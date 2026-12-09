@@ -1281,7 +1281,7 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     await expect(noDomainNodeCell).not.toContainText(harness.secondaryAgentAddr);
     await expect(noDomainRow.getByTestId(`node-endpoint-domain-${noDomainNode.id}`)).toHaveCount(0);
 
-    // 2. Vertically centered row cells, aligned Core/Agent stacks & compact stacked Transport
+    // 2. Vertically centered row cells, unified inline Core capsule & compact stacked Transport without template clutter
     const alignment = await fqdnRow.evaluate((row) => {
       const cells = Array.from(row.querySelectorAll('td'));
       const rowRect = row.getBoundingClientRect();
@@ -1292,11 +1292,11 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
         return (r.top + r.bottom) / 2;
       };
       const nodeContent = cells[0]?.firstElementChild;
-      const coreStack = cells[1]?.firstElementChild;
-      const coreItems = Array.from(coreStack?.children ?? []).map((el) => el.getBoundingClientRect());
+      const coreCapsule = cells[1]?.firstElementChild;
+      const coreTypePart = coreCapsule?.firstElementChild;
+      const coreStatePart = coreCapsule?.lastElementChild;
       const endpointsStack = cells[2]?.firstElementChild;
       const agentStack = cells[3]?.firstElementChild;
-      const agentPrimary = agentStack?.firstElementChild?.getBoundingClientRect();
       const transportStack = cells[4]?.firstElementChild;
       const actionsStack = cells[5]?.firstElementChild;
       const clientRow = cells[4]
@@ -1305,38 +1305,32 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
       const transitRow = cells[4]
         ?.querySelector('[data-testid="node-transport-transit"]')
         ?.getBoundingClientRect();
-      const overrideTag = cells[4]
-        ?.querySelector('[data-testid="node-config-override"]')
-        ?.getBoundingClientRect();
+      const overrideCount = cells[4]?.querySelectorAll('[data-testid="node-config-override"]').length ?? 0;
       return {
         rowCenterY,
         nodeCenterY: centerOf(nodeContent),
-        coreCenterY: centerOf(coreStack),
+        coreCenterY: centerOf(coreCapsule),
+        coreTypeCenterY: centerOf(coreTypePart),
+        coreStateCenterY: centerOf(coreStatePart),
         endpointsCenterY: centerOf(endpointsStack),
         agentCenterY: centerOf(agentStack),
         transportCenterY: centerOf(transportStack),
         actionsCenterY: centerOf(actionsStack),
-        coreTop: coreItems[0]?.top ?? 0,
-        corePillLeftDiff:
-          coreItems.length === 2 ? Math.abs(coreItems[0]!.left - coreItems[1]!.left) : Number.NaN,
-        agentTop: agentPrimary?.top ?? 0,
         clientBottom: clientRow?.bottom ?? 0,
         transitTop: transitRow?.top ?? 0,
-        transitBottom: transitRow?.bottom ?? 0,
-        overrideTop: overrideTag?.top ?? 0,
+        overrideCount,
       };
     });
 
     expect(Math.abs(alignment.nodeCenterY - alignment.rowCenterY)).toBeLessThanOrEqual(2);
     expect(Math.abs(alignment.coreCenterY - alignment.rowCenterY)).toBeLessThanOrEqual(2);
+    expect(Math.abs(alignment.coreTypeCenterY - alignment.coreStateCenterY)).toBeLessThanOrEqual(1);
     expect(Math.abs(alignment.endpointsCenterY - alignment.rowCenterY)).toBeLessThanOrEqual(2);
     expect(Math.abs(alignment.agentCenterY - alignment.rowCenterY)).toBeLessThanOrEqual(2);
     expect(Math.abs(alignment.transportCenterY - alignment.rowCenterY)).toBeLessThanOrEqual(2);
     expect(Math.abs(alignment.actionsCenterY - alignment.rowCenterY)).toBeLessThanOrEqual(2);
-    expect(Math.abs(alignment.coreTop - alignment.agentTop)).toBeLessThanOrEqual(2);
-    expect(alignment.corePillLeftDiff).toBeLessThanOrEqual(1);
     expect(alignment.transitTop).toBeGreaterThanOrEqual(alignment.clientBottom - 1);
-    expect(alignment.overrideTop).toBeGreaterThanOrEqual(alignment.transitBottom - 1);
+    expect(alignment.overrideCount).toBe(0);
 
     // 3. Actions header & row buttons strictly right-aligned at 1440px and narrow 900px desktop
     const assertActionsRightAligned = async () => {

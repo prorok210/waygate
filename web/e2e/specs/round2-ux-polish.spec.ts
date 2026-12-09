@@ -170,12 +170,25 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
     expect(mainBoxCollapsed).not.toBeNull();
     expect(collapsedBox!.x + collapsedBox!.width).toBeLessThanOrEqual(mainBoxCollapsed!.x + 1);
 
-    // Hovering collapsed rail auto-expands to 232px floating overlay strictly below header/Search without shifting main content
+    // Capture nav icon Y positions while collapsed so hover-expand is verified pixel-locked (zero vertical jump)
+    const captureNavIconYs = () =>
+      rail.evaluate((el) =>
+        Array.from(el.querySelectorAll('a svg')).map((svg) => Math.round(svg.getBoundingClientRect().top)),
+      );
+    const collapsedIconYs = await captureNavIconYs();
+    expect(collapsedIconYs.length).toBeGreaterThan(0);
+
+    // Hovering collapsed rail auto-expands to 232px floating overlay strictly below header/Search without shifting main content or icons
     await rail.hover();
     await expect(rail).toHaveAttribute('data-expanded', 'true');
     await expect(rail).toHaveAttribute('data-pinned', 'false');
     await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(232);
     await expect(rail.getByText('Subscriptions', { exact: true })).toBeVisible();
+    const expandedIconYs = await captureNavIconYs();
+    expect(expandedIconYs.length).toBe(collapsedIconYs.length);
+    for (let i = 0; i < collapsedIconYs.length; i++) {
+      expect(Math.abs(expandedIconYs[i]! - collapsedIconYs[i]!)).toBeLessThanOrEqual(1);
+    }
     const hoverBox = await rail.boundingBox();
     const searchBoxDuringHover = await searchTrigger.boundingBox();
     const mainBoxDuringHover = await page.locator('main#main-content').boundingBox();
@@ -186,6 +199,7 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
     expect(hoverBox!.y).toBeGreaterThanOrEqual(searchBoxDuringHover!.y + searchBoxDuringHover!.height - 1);
     expect(Math.round(searchBoxDuringHover!.x)).toBe(Math.round(searchBoxBefore!.x));
     expect(Math.round(mainBoxDuringHover!.x)).toBe(Math.round(mainBoxCollapsed!.x));
+    expect(mainBoxCollapsed!.width).toBeGreaterThanOrEqual(1360);
 
     // Moving pointer outside collapses cleanly back to 64px
     await page.mouse.move(700, 400);

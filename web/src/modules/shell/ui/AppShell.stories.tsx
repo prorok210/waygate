@@ -65,13 +65,19 @@ export const DesktopCollapsedHover = meta.story({
   play: async ({ canvas }) => {
     const rail = canvas.getByTestId('sidebar-rail');
     const header = canvas.getByRole('banner');
+    const nodesLink = canvas.getByRole('link', { name: 'Nodes' });
+    const alertsLink = canvas.getByRole('link', { name: 'Alerts' });
     await expect(rail).toHaveAttribute('data-expanded', 'false');
+    const nodesTopBefore = nodesLink.getBoundingClientRect().top;
+    const alertsTopBefore = alertsLink.getBoundingClientRect().top;
     await userEvent.hover(rail);
     await expect(rail).toHaveAttribute('data-expanded', 'true');
     await expect(rail).toHaveAttribute('data-pinned', 'false');
     const headerRect = header.getBoundingClientRect();
     const railRect = rail.getBoundingClientRect();
     await expect(railRect.top).toBeGreaterThanOrEqual(headerRect.bottom - 1);
+    await expect(Math.abs(nodesLink.getBoundingClientRect().top - nodesTopBefore)).toBeLessThanOrEqual(1);
+    await expect(Math.abs(alertsLink.getBoundingClientRect().top - alertsTopBefore)).toBeLessThanOrEqual(1);
   },
 });
 

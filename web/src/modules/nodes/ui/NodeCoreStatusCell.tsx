@@ -27,10 +27,9 @@ export function NodeCoreStatusCell({ node, layout = 'cell' }: NodeCoreStatusCell
     return (
       <span
         data-testid={`node-core-cell-${node.id}`}
-        className="inline-flex items-center gap-1.5 text-[0.75rem] font-medium whitespace-nowrap text-fg-muted"
+        className="inline-flex items-center text-[0.75rem] font-medium whitespace-nowrap text-fg-muted"
       >
-        <LiveDot tone="muted" live={false} size="sm" />
-        <span>{t('nodes.coreStatus.notConfigured')}</span>
+        {t('nodes.coreStatus.notConfigured')}
       </span>
     );
   }
@@ -61,20 +60,36 @@ export function NodeCoreStatusCell({ node, layout = 'cell' }: NodeCoreStatusCell
     return <StatusBadge tone={coreStatus.tone} icon={icon} label={label} size="sm" />;
   }
 
-  const coreTone =
-    coreStatus.coreType === 'haproxy' ? 'orchid' : coreStatus.coreType === 'xray' ? 'teal' : 'info';
+  const coreTextClass =
+    coreStatus.coreType === 'haproxy'
+      ? 'text-series-orchid'
+      : coreStatus.coreType === 'xray'
+        ? 'text-series-teal'
+        : 'text-info';
   const stateTone = coreStatus.running ? 'ok' : coreStatus.tone;
   const stateDotTone = stateTone === 'ok' ? 'ok' : stateTone === 'crit' ? 'crit' : 'muted';
   const stateTextClass =
     stateTone === 'ok' ? 'text-ok' : stateTone === 'crit' ? 'text-crit' : 'text-fg-secondary';
 
   return (
-    <div data-testid={`node-core-cell-${node.id}`} className="flex flex-col items-start gap-1">
-      <StatusBadge tone={coreTone} icon={icon} label={coreShortName} size="sm" />
+    <div
+      data-testid={`node-core-cell-${node.id}`}
+      className="inline-flex h-6 items-center gap-2 rounded-sm bg-capsule/80 px-2 whitespace-nowrap"
+    >
+      <span
+        className={cn(
+          'inline-flex items-center gap-1.5 text-[0.75rem] leading-none font-medium',
+          coreTextClass,
+        )}
+      >
+        {icon}
+        <span>{coreShortName}</span>
+      </span>
+      <span aria-hidden="true" className="h-3 w-px bg-line-hairline" />
       <span
         data-testid={`node-core-state-${node.id}`}
         className={cn(
-          'inline-flex items-center gap-1.5 pl-0.5 text-[0.75rem] leading-tight font-medium whitespace-nowrap',
+          'inline-flex items-center gap-1.5 text-[0.75rem] leading-none font-medium whitespace-nowrap',
           stateTextClass,
         )}
       >

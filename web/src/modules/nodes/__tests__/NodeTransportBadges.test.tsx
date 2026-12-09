@@ -33,7 +33,7 @@ describe('NodeTransportBadges', () => {
     expect(transitRow).toHaveTextContent('transit');
     expect(transitRow).toHaveTextContent('xhttp');
     expect(transitValue).toHaveTextContent('xhttp');
-    expect(transitValue).toHaveClass('bg-capsule', 'text-fg-secondary');
+    expect(transitValue).toHaveClass('bg-accent-tint', 'text-accent-signal');
     expect(screen.getByText('transit').className).not.toContain('opacity-75');
 
     expect(screen.queryByTestId('node-transport-l4')).not.toBeInTheDocument();
@@ -41,7 +41,7 @@ describe('NodeTransportBadges', () => {
     expect(screen.queryByText(/managed/i)).not.toBeInTheDocument();
   });
 
-  it('applies info tint for vision client, orchid tint for vision transit, and teal tint for extended transports', () => {
+  it('uses unified color per protocol across client and transit rows', () => {
     const visionNode = makeNode({
       core_type: 'xray',
       client_transport: 'vision',
@@ -53,10 +53,7 @@ describe('NodeTransportBadges', () => {
     const { unmount } = render(visionWrapper);
 
     expect(screen.getByTestId('node-transport-client-value')).toHaveClass('bg-info-tint', 'text-info');
-    expect(screen.getByTestId('node-transport-transit-value')).toHaveClass(
-      'bg-orchid-tint',
-      'text-series-orchid',
-    );
+    expect(screen.getByTestId('node-transport-transit-value')).toHaveClass('bg-info-tint', 'text-info');
     expect(screen.queryByText(/managed/i)).not.toBeInTheDocument();
     unmount();
 
@@ -69,7 +66,14 @@ describe('NodeTransportBadges', () => {
     const { wrapper: wsWrapper } = renderWithProviders(<NodeTransportBadges node={wsNode} />);
     render(wsWrapper);
 
-    expect(screen.getByTestId('node-transport-client-value')).toHaveClass('bg-teal-tint', 'text-series-teal');
+    expect(screen.getByTestId('node-transport-client-value')).toHaveClass(
+      'bg-violet-tint',
+      'text-series-violet',
+    );
+    expect(screen.getByTestId('node-transport-transit-value')).toHaveClass(
+      'bg-accent-tint',
+      'text-accent-signal',
+    );
   });
 
   it('renders L4 · passthrough tag for HAProxy nodes and hides managed config_mode', () => {
@@ -89,7 +93,7 @@ describe('NodeTransportBadges', () => {
     expect(screen.queryByText(/managed/i)).not.toBeInTheDocument();
   });
 
-  it('renders config override tag for template and raw modes on configured nodes only', () => {
+  it('omits template and raw config_mode clutter badges across configured and unconfigured nodes', () => {
     const templateNode = makeNode({
       core_type: 'xray',
       config_mode: 'template',
@@ -97,8 +101,8 @@ describe('NodeTransportBadges', () => {
     const { wrapper: templateWrapper } = renderWithProviders(<NodeTransportBadges node={templateNode} />);
     const { unmount } = render(templateWrapper);
 
-    expect(screen.getByTestId('node-config-override')).toHaveTextContent('template');
-    expect(screen.getByTestId('node-config-override')).toHaveClass('h-5', 'rounded-sm', 'text-warn');
+    expect(screen.queryByTestId('node-config-override')).not.toBeInTheDocument();
+    expect(screen.queryByText('template')).not.toBeInTheDocument();
     unmount();
 
     const rawHaproxyNode = makeNode({
@@ -109,7 +113,7 @@ describe('NodeTransportBadges', () => {
     const { unmount: unmountRaw } = render(rawWrapper);
 
     expect(screen.getByTestId('node-transport-l4')).toHaveTextContent('L4 · passthrough');
-    expect(screen.getByTestId('node-config-override')).toHaveTextContent('raw');
+    expect(screen.queryByTestId('node-config-override')).not.toBeInTheDocument();
     unmountRaw();
 
     const unconfiguredNode = makeNode({
@@ -120,11 +124,11 @@ describe('NodeTransportBadges', () => {
     const { wrapper: noneWrapper } = renderWithProviders(<NodeTransportBadges node={unconfiguredNode} />);
     render(noneWrapper);
 
-    expect(screen.getByTestId('node-transport-unconfigured')).toHaveTextContent('Agent only');
+    expect(screen.getByTestId('node-transport-unconfigured')).toHaveTextContent('—Agent only');
     expect(screen.queryByTestId('node-config-override')).not.toBeInTheDocument();
   });
 
-  it('localizes transport labels and agent-only tag in Russian', () => {
+  it('localizes transport labels and agent-only sr-only text in Russian', () => {
     const xrayNode = makeNode({
       core_type: 'xray',
       client_transport: 'vision',
@@ -150,6 +154,6 @@ describe('NodeTransportBadges', () => {
     });
     render(noneWrapper);
 
-    expect(screen.getByTestId('node-transport-unconfigured')).toHaveTextContent('Только агент');
+    expect(screen.getByTestId('node-transport-unconfigured')).toHaveTextContent('—Только агент');
   });
 });
