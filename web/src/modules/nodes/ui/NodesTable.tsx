@@ -2,35 +2,37 @@ import type { ReactNode } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import type { NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
-import { formatUtcTimestamp } from '@/common/format';
 import {
   Button,
   DataTable,
-  DropdownMenu,
   EmptyState,
-  LiveDot,
-  MoreVertical,
+  Mirror,
   NavNodes,
+  PauseIcon,
   PillLabel,
+  PlayIcon,
   Plus,
   Refresh,
+  Rollback,
   Select,
   StatusBadge,
   TextInput,
+  Trash,
 } from '@/common/ui';
-import type { DataTableColumn, LiveDotTone } from '@/common/ui';
+import type { DataTableColumn } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
 import type { NodeCoreFilter, NodeEnabledFilter } from '../hooks/useNodesInventory';
 import {
-  type NodeAgentStatus,
-  getNodeAgentStatus,
   getNodeAttentionMessage,
   isNodeCoreConfigured,
   isReverseTunnelNode,
   nodeNeedsAttention,
 } from '../model/nodeValidation';
+import { NodeAgentStatusCell } from './NodeAgentStatusCell';
 import { NodeCoreStatusCell } from './NodeCoreStatusCell';
 import { NodeEndpointsCell } from './NodeEndpointsCell';
+import { type NodeErrorEntry, NodeErrorPopover } from './NodeErrorPopover';
+import { NodeMobileCard } from './NodeMobileCard';
 import { NodeTransportBadges } from './NodeTransportBadges';
 
 export interface NodesTableProps {
@@ -62,6 +64,7 @@ export interface NodesTableProps {
   onMakeMirror?: (node: NodeDTO) => void;
   renderMirrorBadge?: (node: NodeDTO) => ReactNode;
   renderIpBadges?: (node: NodeDTO) => ReactNode;
+  getExtraErrors?: (node: NodeDTO) => readonly NodeErrorEntry[];
 }
 
 export function NodesTable({
@@ -87,47 +90,11 @@ export function NodesTable({
   onMakeMirror,
   renderMirrorBadge,
   renderIpBadges,
+  getExtraErrors,
 }: NodesTableProps) {
   const { t } = useI18n();
   const tableLabels = useDataTableLabels();
   const navigate = useNavigate();
-
-  const resolveAgentDisplay = (node: NodeDTO) => {
-    const agent = getNodeAgentStatus(node);
-    const labelMap: Record<NodeAgentStatus, string> = {
-      disabled: t('nodes.agentStatus.disabled'),
-      pending: t('nodes.agentStatus.pending'),
-      offline: t('nodes.agentStatus.offline'),
-      online: t('nodes.agentStatus.online'),
-    };
-    return { tone: agent.tone, label: labelMap[agent.status], status: agent.status };
-  };
-
-  const resolveAgentDot = (status: NodeAgentStatus): { tone: LiveDotTone; live: boolean } => {
-    switch (status) {
-      case 'online':
-        return { tone: 'ok', live: true };
-      case 'pending':
-        return { tone: 'info', live: true };
-      case 'offline':
-        return { tone: 'crit', live: false };
-      case 'disabled':
-        return { tone: 'muted', live: false };
-    }
-  };
-
-  const resolveAgentTextClass = (status: NodeAgentStatus): string => {
-    switch (status) {
-      case 'online':
-        return 'text-ok';
-      case 'pending':
-        return 'text-info';
-      case 'offline':
-        return 'text-crit';
-      case 'disabled':
-        return 'text-fg-secondary';
-    }
-  };
 
   const columns: DataTableColumn<NodeDTO>[] = [
     {
@@ -135,39 +102,50 @@ export function NodesTable({
       header: t('nodes.colNode'),
       stickyFirst: true,
       renderCell: (node) => {
-        const agent = resolveAgentDisplay(node);
-        const dotSpec = resolveAgentDot(agent.status);
         const attentionMessage = getNodeAttentionMessage(node, t('nodes.tunnel.disconnected'));
         const mirrorBadge = renderMirrorBadge?.(node);
         const ipBadges = renderIpBadges?.(node);
+        const errorEntries: NodeErrorEntry[] = [
+          ...(nodeNeedsAttention(node)
+            ? [
+                {
+                  id: 'agent',
+                  title: t('nodes.nodeErrorPopoverTitle'),
+                  message: attentionMessage,
+                },
+              ]
+            : []),
+          ...(getExtraErrors?.(node) ?? []),
+        ];
         return (
           <div className="flex min-w-0 flex-col items-start gap-1">
-            <div className="flex min-h-5 max-w-[195px] min-w-0 items-center gap-2 xl:max-w-[210px]">
-              <LiveDot tone={dotSpec.tone} live={dotSpec.live} size="sm" />
+            <div className="flex min-h-5 flex-wrap items-center gap-1.5">
               <Link
                 to="/nodes/$id"
                 params={{ id: String(node.id) }}
                 translate="no"
                 title={node.name}
-                className="type-table truncate font-medium text-fg hover:text-accent-signal hover:underline"
+                className="type-table max-w-[195px] truncate font-medium text-fg hover:text-accent-signal hover:underline xl:max-w-[210px]"
               >
                 {node.name}
               </Link>
+              {errorEntries.length > 0 ? <NodeErrorPopover nodeId={node.id} entries={errorEntries} /> : null}
+              {!node.enabled ? (
+                <span
+                  data-testid={`node-decommissioned-${node.id}`}
+                  title={t('nodes.decommissionedHint')}
+                  className="inline-flex"
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <StatusBadge variant="disabled" label={t('nodes.decommissionedBadge')} size="sm" />
+                </span>
+              ) : null}
             </div>
             {mirrorBadge || ipBadges ? (
               <div className="flex flex-wrap items-center gap-1" onClick={(event) => event.stopPropagation()}>
                 {mirrorBadge}
                 {ipBadges}
               </div>
-            ) : null}
-            {nodeNeedsAttention(node) ? (
-              <span
-                translate="no"
-                title={attentionMessage}
-                className="type-mono-sm max-w-[195px] truncate rounded-sm bg-crit-tint px-1.5 py-0.5 text-crit xl:max-w-[210px]"
-              >
-                {attentionMessage}
-              </span>
             ) : null}
           </div>
         );
@@ -176,46 +154,25 @@ export function NodesTable({
     {
       key: 'core',
       header: t('nodes.colCore'),
+      className: 'px-2 xl:px-2',
       renderCell: (node) => <NodeCoreStatusCell node={node} layout="cell" />,
     },
     {
       key: 'endpoints',
       header: t('nodes.colEndpoints'),
+      className: 'px-2 xl:px-2',
       renderCell: (node) => <NodeEndpointsCell node={node} variant="table" />,
     },
     {
       key: 'health',
       header: t('nodes.colHealth'),
-      renderCell: (node) => {
-        const agent = resolveAgentDisplay(node);
-        const dotSpec = resolveAgentDot(agent.status);
-        return (
-          <div className="flex flex-col items-start gap-1">
-            <span
-              className={cn(
-                'inline-flex min-h-5 items-center gap-1.5 text-[0.8125rem] leading-tight font-medium whitespace-nowrap',
-                resolveAgentTextClass(agent.status),
-              )}
-            >
-              <LiveDot tone={dotSpec.tone} live={dotSpec.live} size="sm" />
-              <span>{agent.label}</span>
-            </span>
-            {node.last_seen_at ? (
-              <span className="type-mono-sm inline-flex min-h-4 items-center whitespace-nowrap text-fg-muted">
-                {formatUtcTimestamp(node.last_seen_at)}
-              </span>
-            ) : agent.status === 'pending' ? (
-              <span className="type-meta inline-flex min-h-4 items-center whitespace-nowrap text-fg-muted">
-                {t('nodes.health.pendingFirstPoll')}
-              </span>
-            ) : null}
-          </div>
-        );
-      },
+      className: 'px-2 xl:px-2',
+      renderCell: (node) => <NodeAgentStatusCell node={node} />,
     },
     {
       key: 'transport',
       header: t('nodes.colMode'),
+      className: 'px-2 xl:px-2',
       renderCell: (node) => <NodeTransportBadges node={node} />,
     },
     {
@@ -223,78 +180,89 @@ export function NodesTable({
       header: t('nodes.colActions'),
       align: 'right',
       stickyLast: true,
+      className: 'pl-2 xl:pl-2',
       renderCell: (node) => {
         const isBusy = pendingActionNodeId === node.id;
         const coreConfigured = isNodeCoreConfigured(node);
-        const coreActionTitle = !coreConfigured ? t('nodes.coreNotConfiguredActionHint') : undefined;
+        const reverse = isReverseTunnelNode(node);
+        const coreActionTitle = !coreConfigured
+          ? t('nodes.coreNotConfiguredActionHint')
+          : !node.enabled
+            ? t('nodes.decommissionedHint')
+            : undefined;
+        const mirrorDisabled = !reverse || !node.enabled || isBusy || !onMakeMirror;
+        const mirrorTitle = !reverse
+          ? t('nodes.mirrorRequiresReverseHint')
+          : !node.enabled
+            ? t('nodes.mirrorRequiresEnabledHint')
+            : t('nodes.makeSubscriptionMirror');
+        const toggleLabel = node.enabled ? t('nodes.disable') : t('nodes.enable');
         return (
           <div
             data-testid={`node-actions-${node.id}`}
-            className="flex w-full flex-nowrap items-center justify-end gap-1"
+            className="flex w-full flex-nowrap items-center justify-end gap-0.5"
             onClick={(event) => event.stopPropagation()}
           >
-            <Button
-              variant="ghost"
-              size="sm"
-              className="whitespace-nowrap"
-              leftIcon={<Refresh size={13} />}
-              disabled={!node.enabled || !coreConfigured || isBusy}
-              title={coreActionTitle}
-              onClick={() => onSync(node.id)}
-            >
-              {t('nodes.sync')}
-            </Button>
-            <DropdownMenu
-              trigger={
-                <Button
-                  variant="icon-only"
-                  size="sm"
-                  aria-label={t('nodes.rowMoreActionsAria', { name: node.name })}
-                >
-                  <MoreVertical size={14} />
-                </Button>
-              }
-              items={[
-                {
-                  id: `node-restart-${node.id}`,
-                  label: t('nodes.restart'),
-                  disabled: !node.enabled || !coreConfigured || isBusy,
-                  onSelect: () => onRestart(node),
-                },
-                {
-                  id: `node-change-ip-${node.id}`,
-                  label: t('nodes.changeIpAction'),
-                  onSelect: () =>
-                    void navigate({
-                      to: `/nodes/${node.id}`,
-                      search: { tab: 'ip', action: 'change-ip' },
-                    }),
-                },
-                {
-                  id: `node-toggle-${node.id}`,
-                  label: node.enabled ? t('nodes.disable') : t('nodes.enable'),
-                  disabled: isBusy,
-                  onSelect: () => onToggleEnabled(node, !node.enabled),
-                },
-                ...(isReverseTunnelNode(node) && onMakeMirror
-                  ? [
-                      {
-                        id: `node-make-mirror-${node.id}`,
-                        label: t('nodes.makeSubscriptionMirror'),
-                        disabled: !node.enabled || isBusy,
-                        onSelect: () => onMakeMirror(node),
-                      },
-                    ]
-                  : []),
-                {
-                  id: `node-delete-${node.id}`,
-                  label: t('nodes.delete'),
-                  tone: 'danger',
-                  separatorBefore: true,
-                  onSelect: () => onDelete(node),
-                },
-              ]}
-            />
+            <span title={coreActionTitle ?? t('nodes.sync')} className="inline-flex">
+              <Button
+                variant="icon-only"
+                size="sm"
+                className="h-7 w-7 p-0"
+                aria-label={t('nodes.sync')}
+                disabled={!node.enabled || !coreConfigured || isBusy}
+                onClick={() => onSync(node.id)}
+              >
+                <Refresh size={14} />
+              </Button>
+            </span>
+            <span title={coreActionTitle ?? t('nodes.restart')} className="inline-flex">
+              <Button
+                variant="icon-only"
+                size="sm"
+                className="h-7 w-7 p-0"
+                aria-label={t('nodes.restart')}
+                disabled={!node.enabled || !coreConfigured || isBusy}
+                onClick={() => onRestart(node)}
+              >
+                <Rollback size={14} />
+              </Button>
+            </span>
+            <span title={toggleLabel} className="inline-flex">
+              <Button
+                variant="icon-only"
+                size="sm"
+                className="h-7 w-7 p-0"
+                aria-label={toggleLabel}
+                disabled={isBusy}
+                onClick={() => onToggleEnabled(node, !node.enabled)}
+              >
+                {node.enabled ? <PauseIcon size={14} /> : <PlayIcon size={14} />}
+              </Button>
+            </span>
+            <span title={mirrorTitle} className="inline-flex">
+              <Button
+                variant="icon-only"
+                size="sm"
+                className="h-7 w-7 p-0"
+                aria-label={t('nodes.makeSubscriptionMirror')}
+                disabled={mirrorDisabled}
+                onClick={() => onMakeMirror?.(node)}
+              >
+                <Mirror size={14} />
+              </Button>
+            </span>
+            <span title={t('nodes.delete')} className="inline-flex">
+              <Button
+                variant="danger-ghost"
+                size="sm"
+                className="h-7 w-7 p-0"
+                aria-label={t('nodes.delete')}
+                disabled={isBusy}
+                onClick={() => onDelete(node)}
+              >
+                <Trash size={14} />
+              </Button>
+            </span>
           </div>
         );
       },
@@ -320,54 +288,14 @@ export function NodesTable({
       onRetry={onRetry}
       isFiltered={isFiltered}
       onRowClick={(node) => void navigate({ to: '/nodes/$id', params: { id: String(node.id) } })}
-      renderMobileCard={(node) => {
-        const agent = resolveAgentDisplay(node);
-        const dotSpec = resolveAgentDot(agent.status);
-        const hasError = nodeNeedsAttention(node);
-        const mirrorBadge = renderMirrorBadge?.(node);
-        const ipBadges = renderIpBadges?.(node);
-        return (
-          <div
-            data-testid={`mobile-node-card-${node.id}`}
-            className={cn(
-              'flex min-h-11 flex-col justify-center gap-2.5',
-              hasError ? '-m-1 rounded-md bg-crit-tint/40 p-2.5' : '',
-            )}
-          >
-            <div className="flex min-w-0 flex-col gap-1.5">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <LiveDot tone={dotSpec.tone} live={dotSpec.live} size="sm" />
-                <Link
-                  to="/nodes/$id"
-                  params={{ id: String(node.id) }}
-                  className="type-table truncate font-semibold text-fg hover:text-accent-signal hover:underline"
-                >
-                  {node.name}
-                </Link>
-                <NodeCoreStatusCell node={node} layout="inline" />
-                <StatusBadge tone={agent.tone} label={agent.label} size="sm" />
-              </div>
-              <NodeEndpointsCell node={node} variant="mobile" />
-              <NodeTransportBadges node={node} />
-              {mirrorBadge || ipBadges ? (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {mirrorBadge}
-                  {ipBadges}
-                </div>
-              ) : null}
-            </div>
-
-            {hasError ? (
-              <div
-                role="status"
-                className="type-mono-sm rounded-sm bg-crit-tint px-2.5 py-1.5 break-words text-crit"
-              >
-                {getNodeAttentionMessage(node, t('nodes.tunnel.disconnected'))}
-              </div>
-            ) : null}
-          </div>
-        );
-      }}
+      renderMobileCard={(node) => (
+        <NodeMobileCard
+          node={node}
+          mirrorBadge={renderMirrorBadge?.(node)}
+          ipBadges={renderIpBadges?.(node)}
+          extraErrors={getExtraErrors?.(node)}
+        />
+      )}
       toolbar={
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
           <TextInput

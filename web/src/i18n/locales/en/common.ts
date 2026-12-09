@@ -11,6 +11,7 @@ export const commonEn = {
   dismiss: 'Dismiss',
   ok: 'OK',
   copy: 'Copy',
+  copiedShort: 'Copied',
   copied: '{{label}} copied to clipboard.',
   copyFailed: 'Failed to copy to clipboard.',
   open: 'Open',

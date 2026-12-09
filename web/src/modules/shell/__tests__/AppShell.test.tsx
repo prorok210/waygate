@@ -100,7 +100,10 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     expect(headerBrand).toHaveAttribute('href', '/');
     expect(headerBrand.className).not.toContain('lg:hidden');
 
-    // Docked and expanded by default (232px) strictly below the 56px header
+    // Docked and expanded by default (232px) strictly below the 56px header; main fills full fluid width
+    const main = screen.getByRole('main');
+    expect(main.className).not.toContain('max-w-[1440px]');
+    expect(main.className).not.toContain('mx-auto');
     expect(sidebar).toHaveAttribute('data-expanded', 'true');
     expect(sidebar).toHaveAttribute('data-pinned', 'true');
     expect(sidebar.className).toContain('w-[232px]');
@@ -196,7 +199,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
 
     // TopPillNavBar omits the duplicate active-section pill while keeping Logo, Search, Rotation chip, SSE, Lang, Bell, Admin
     expect(screen.queryByText('Overview · Cluster Overview')).not.toBeInTheDocument();
-    expect(screen.getByText('Rot #14 · Verifying')).toBeInTheDocument();
+    expect(screen.getByText('IP Rotation #14 · Verifying')).toBeInTheDocument();
     expect(screen.getByText('Live')).toBeInTheDocument();
     const bellBtn = screen.getByRole('button', { name: 'Notifications: 1 active' });
     expect(bellBtn).toBeInTheDocument();

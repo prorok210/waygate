@@ -12,6 +12,8 @@ export interface NodeHealthDisplay {
 
 export type NodeAgentStatus = 'disabled' | 'pending' | 'offline' | 'online';
 
+export type NodeAgentLinkStatus = 'pending' | 'offline' | 'online';
+
 export interface NodeAgentStatusDisplay {
   status: NodeAgentStatus;
   tone: NodeStatusTone;
@@ -73,30 +75,41 @@ export function isReverseTunnelNode(node: Pick<NodeDTO, 'connection_mode'>): boo
   return (node.connection_mode ?? 'direct').trim().toLowerCase() === 'reverse';
 }
 
-export function getNodeAgentStatus(node: NodeDTO): NodeAgentStatusDisplay {
-  if (!node.enabled) {
-    return { status: 'disabled', tone: 'muted', label: 'Disabled' };
-  }
+export function getNodeAgentLinkStatus(node: NodeDTO): NodeAgentLinkStatus {
   if (isReverseTunnelNode(node)) {
     if (node.tunnel?.connected) {
-      return { status: 'online', tone: 'ok', label: 'Online' };
+      return 'online';
     }
     if (node.last_seen_at === null) {
-      return { status: 'pending', tone: 'info', label: 'Pending' };
+      return 'pending';
     }
-    return { status: 'offline', tone: 'crit', label: 'Offline' };
+    return 'offline';
   }
   if (node.last_seen_at === null) {
-    return { status: 'pending', tone: 'info', label: 'Pending' };
+    return 'pending';
   }
   const trimmedErr = (node.last_error ?? '').trim();
   if (trimmedErr) {
     const lower = trimmedErr.toLowerCase();
     if (OFFLINE_ERROR_FRAGMENTS.some((frag) => lower.includes(frag))) {
-      return { status: 'offline', tone: 'crit', label: 'Offline' };
+      return 'offline';
     }
   }
-  return { status: 'online', tone: 'ok', label: 'Online' };
+  return 'online';
+}
+
+export function getNodeAgentStatus(node: NodeDTO): NodeAgentStatusDisplay {
+  if (!node.enabled) {
+    return { status: 'disabled', tone: 'muted', label: 'Disabled' };
+  }
+  const link = getNodeAgentLinkStatus(node);
+  if (link === 'online') {
+    return { status: 'online', tone: 'ok', label: 'Online' };
+  }
+  if (link === 'pending') {
+    return { status: 'pending', tone: 'info', label: 'Pending' };
+  }
+  return { status: 'offline', tone: 'crit', label: 'Offline' };
 }
 
 export function getNodeCoreStatus(node: NodeDTO, coreRunningOverride?: boolean): NodeCoreStatusDisplay {

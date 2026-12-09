@@ -87,7 +87,7 @@ export function ReverseTunnelJoinSection({
             placeholder="edge-eu-01"
             monospace
             value={nodeName}
-            disabled={!tunnelEnabled || isGenerating}
+            disabled={(!loadingStatus && !tunnelEnabled) || isGenerating}
             onChange={(e) => onNodeNameChange(e.target.value)}
           />
         </FormField>
@@ -97,7 +97,7 @@ export function ReverseTunnelJoinSection({
             id="reverse-join-ttl"
             value={ttlMinutes}
             options={ttlOptions}
-            disabled={!tunnelEnabled || isGenerating}
+            disabled={(!loadingStatus && !tunnelEnabled) || isGenerating}
             onValueChange={onTtlMinutesChange}
           />
         </FormField>
@@ -165,12 +165,15 @@ export function ReverseTunnelJoinSection({
             <code>{generated.join_command}</code>
           </pre>
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="type-meta text-fg-secondary">{t('nodes.addDrawer.reverseOneTimeNote')}</span>
+          <div className="flex items-center justify-between gap-3">
+            <span className="type-meta min-w-0 flex-1 text-fg-secondary">
+              {t('nodes.addDrawer.reverseOneTimeNote')}
+            </span>
             <Button
               type="button"
               variant="secondary"
               size="sm"
+              className="shrink-0 whitespace-nowrap"
               data-testid="copy-join-command-btn"
               leftIcon={copied ? <Check size={14} /> : <Copy size={14} />}
               onClick={onCopy}

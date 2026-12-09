@@ -1,9 +1,26 @@
 import type { NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
-import { PillLabel, Terminal } from '@/common/ui';
+import { PillLabel } from '@/common/ui';
 import { useI18n } from '@/i18n';
 
 import { isNodeCoreConfigured } from '../model/nodeValidation';
+
+function getProtocolToneClass(protocol: string): string {
+  switch (protocol) {
+    case 'xhttp':
+      return 'bg-accent-tint text-accent-signal';
+    case 'vision':
+      return 'bg-info-tint text-info';
+    case 'ws':
+      return 'bg-violet-tint text-series-violet';
+    case 'grpc':
+      return 'bg-orchid-tint text-series-orchid';
+    case 'httpupgrade':
+      return 'bg-teal-tint text-series-teal';
+    default:
+      return 'bg-capsule text-fg-secondary';
+  }
+}
 
 export interface NodeTransportBadgesProps {
   node: Pick<
@@ -83,31 +100,25 @@ export function NodeTransportBadges({ node, className }: NodeTransportBadgesProp
   const isHaproxy = node.core_type === 'haproxy';
   const client = node.client_transport || 'xhttp';
   const transit = node.transit_transport || 'xhttp';
-  const hasConfigOverride = coreConfigured && Boolean(node.config_mode && node.config_mode !== 'managed');
 
   if (!coreConfigured) {
     const unconfiguredLabel = t('nodes.transport.unconfigured');
     return (
-      <div data-testid="node-transport-badges" className={cn('flex flex-col items-start gap-1', className)}>
+      <div data-testid="node-transport-badges" className={cn('flex flex-col items-start', className)}>
         <span
           data-testid="node-transport-unconfigured"
-          className="inline-flex h-5 items-center rounded-sm bg-capsule px-2 text-[0.75rem] leading-none font-medium whitespace-nowrap text-fg-muted"
+          title={unconfiguredLabel}
+          className="type-mono-sm text-fg-muted"
         >
-          <PillLabel>{unconfiguredLabel}</PillLabel>
+          <span aria-hidden="true">—</span>
+          <span className="sr-only">{unconfiguredLabel}</span>
         </span>
       </div>
     );
   }
 
-  const clientToneClass =
-    client === 'vision'
-      ? 'bg-info-tint text-info'
-      : client === 'xhttp'
-        ? 'bg-accent-tint text-accent-signal'
-        : 'bg-teal-tint text-series-teal';
-
-  const transitToneClass =
-    transit === 'vision' ? 'bg-orchid-tint text-series-orchid' : 'bg-capsule text-fg-secondary';
+  const clientToneClass = getProtocolToneClass(client);
+  const transitToneClass = getProtocolToneClass(transit);
 
   const xrayRows = [
     {
@@ -169,17 +180,6 @@ export function NodeTransportBadges({ node, className }: NodeTransportBadgesProp
           </span>
         ))
       )}
-
-      {hasConfigOverride && node.config_mode ? (
-        <span
-          data-testid="node-config-override"
-          title={`${t('nodes.configModes.ariaLabel')}: ${node.config_mode}`}
-          className="mono inline-flex h-5 items-center gap-1.5 rounded-sm bg-warn-tint px-2 text-[0.75rem] leading-none font-medium whitespace-nowrap text-warn"
-        >
-          <Terminal size={11} className="shrink-0" aria-hidden="true" />
-          <PillLabel translate="no">{node.config_mode}</PillLabel>
-        </span>
-      ) : null}
     </div>
   );
 }

@@ -165,7 +165,7 @@ describe('AppShell live wiring', () => {
 
     const bellBtn = await screen.findByRole('button', { name: 'Notifications: 2 active' });
     expect(bellBtn).toBeInTheDocument();
-    const rotLink = await screen.findByRole('link', { name: /Rot #14 · Verifying/ });
+    const rotLink = await screen.findByRole('link', { name: /IP Rotation #14 · Verifying/ });
     expect(rotLink).toHaveAttribute('href', '/nodes/9?tab=ip&rotation=14');
 
     expect(fetchSpy.mock.calls.some(([u]) => String(u) === '/api/v1/nodes')).toBe(false);

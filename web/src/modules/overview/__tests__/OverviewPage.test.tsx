@@ -1466,7 +1466,9 @@ describe('OverviewPage (S03)', () => {
 
     const standbyRow = await screen.findByTestId('fleet-node-row-4');
     expect(standbyRow).not.toHaveAttribute('data-attention', 'true');
-    expect(within(standbyRow).getByText(/agent only/i)).toBeInTheDocument();
+    expect(within(standbyRow).queryByText(/^Up$/i)).not.toBeInTheDocument();
+    expect(within(standbyRow).queryByTitle('Xray')).not.toBeInTheDocument();
+    expect(within(standbyRow).queryByTitle('HAProxy')).not.toBeInTheDocument();
     expect(within(standbyRow).getByText('Not configured')).toBeInTheDocument();
     expect(within(standbyRow).getByRole('button', { name: 'Configure Core' })).toBeInTheDocument();
     expect(within(standbyRow).queryByRole('button', { name: /Sync standby-fi-04/i })).not.toBeInTheDocument();

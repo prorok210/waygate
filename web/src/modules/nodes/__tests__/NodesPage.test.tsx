@@ -177,8 +177,9 @@ describe('NodesPage (S04)', () => {
     render(wrapper);
 
     await screen.findAllByText('edge-eu-01');
-    await user.click(screen.getByRole('button', { name: 'More actions for edge-eu-01' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    const table = await screen.findByRole('table');
+    const row = within(table).getByText('edge-eu-01').closest('tr') as HTMLElement;
+    await user.click(within(row).getByRole('button', { name: 'Delete' }));
 
     const dialog = await screen.findByRole('alertdialog');
     await user.click(within(dialog).getByRole('button', { name: 'Delete Node' }));
@@ -364,8 +365,9 @@ describe('NodesPage (S04)', () => {
     render(wrapper);
 
     await screen.findAllByText('edge-confirm-01');
-    await user.click(screen.getByRole('button', { name: 'More actions for edge-confirm-01' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Restart' }));
+    const table = await screen.findByRole('table');
+    const row = within(table).getByText('edge-confirm-01').closest('tr') as HTMLElement;
+    await user.click(within(row).getByRole('button', { name: 'Restart' }));
 
     expect(restartSpy).not.toHaveBeenCalled();
     const dialog = await screen.findByRole('alertdialog');
@@ -443,16 +445,18 @@ describe('NodesPage (S04)', () => {
     const table = await screen.findByRole('table');
     const noneRow = within(table).getByText('agent-only-10').closest('tr') as HTMLElement;
     expect(within(noneRow).getByText('Not configured')).toBeInTheDocument();
-    expect(within(noneRow).getByText('Online')).toBeInTheDocument();
-    expect(within(noneRow).getByText('Agent only')).toBeInTheDocument();
+    expect(within(noneRow).getByTestId('node-conn-mode-10')).toHaveTextContent('Online · mTLS');
+    expect(within(noneRow).getByTestId('node-transport-unconfigured')).toHaveTextContent('—');
     expect(within(noneRow).getByRole('button', { name: 'Sync' })).toBeDisabled();
+    expect(within(noneRow).getByRole('button', { name: 'Restart' })).toBeDisabled();
 
     const xrayRow = within(table).getByText('xray-up-11').closest('tr') as HTMLElement;
     expect(within(xrayRow).getByText('Xray')).toBeInTheDocument();
     expect(within(xrayRow).getByText('Running')).toBeInTheDocument();
-    expect(within(xrayRow).getByText('Online')).toBeInTheDocument();
+    expect(within(xrayRow).getByTestId('node-conn-mode-11')).toHaveTextContent('Online · mTLS');
     expect(within(xrayRow).getByTestId('node-endpoint-ipv6-11')).toHaveTextContent('2001:db8::11');
     expect(within(xrayRow).getByRole('button', { name: 'Sync' })).toBeEnabled();
+    expect(within(xrayRow).getByRole('button', { name: 'Restart' })).toBeEnabled();
 
     const mobileXrayCard = screen.getByTestId('mobile-node-card-11');
     expect(within(mobileXrayCard).getByTestId('mobile-node-endpoint-ipv6-11')).toHaveTextContent(
@@ -510,7 +514,9 @@ describe('NodesPage (S04)', () => {
     );
     expect(within(endpoints21).getByText('198.51.100.21')).toBeInTheDocument();
     expect(within(endpoints21).getByTestId('node-endpoint-ipv6-21')).toHaveTextContent('2001:db8::21');
-    expect(within(endpoints21).getByText('mTLS 10.250.0.21:9223')).toBeInTheDocument();
+    expect(within(endpoints21).queryByText(/mTLS/)).not.toBeInTheDocument();
+    expect(within(row21).getByTestId('node-conn-mode-21')).toHaveTextContent('mTLS');
+    expect(within(row21).getByTestId('node-conn-mode-21')).toHaveTextContent('10.250.0.21:9223');
 
     const actions21 = within(row21).getByTestId('node-actions-21');
     expect(actions21).toHaveClass('flex', 'w-full', 'flex-nowrap', 'items-center', 'justify-end');
@@ -524,7 +530,8 @@ describe('NodesPage (S04)', () => {
     expect(within(endpoints22).queryByTestId('node-endpoint-domain-22')).not.toBeInTheDocument();
     expect(within(endpoints22).queryByTestId('node-endpoint-ipv6-22')).not.toBeInTheDocument();
     expect(within(endpoints22).getByText('203.0.113.22')).toBeInTheDocument();
-    expect(within(endpoints22).getByText('mTLS 10.250.0.22:9223')).toBeInTheDocument();
+    expect(within(endpoints22).queryByText(/mTLS/)).not.toBeInTheDocument();
+    expect(within(row22).getByTestId('node-conn-mode-22')).toHaveTextContent('10.250.0.22:9223');
 
     const mobileCard21 = screen.getByTestId('mobile-node-card-21');
     expect(within(mobileCard21).getByTestId('mobile-node-endpoint-domain-21')).toHaveTextContent(
@@ -534,8 +541,7 @@ describe('NodesPage (S04)', () => {
     expect(within(mobileCard22).queryByTestId('mobile-node-endpoint-domain-22')).not.toBeInTheDocument();
   });
 
-  it('renders IP Health showcase, Run IP Checks button, row IP status chips linking to ?tab=ip, and Change IP dropdown action', async () => {
-    const user = userEvent.setup();
+  it('omits IP Health banner, Run IP Checks button, and Change IP row action while keeping row IP status chips linking to ?tab=ip and direct row actions', async () => {
     vi.spyOn(nodesApi, 'list').mockResolvedValue({
       items: [
         makeNode({ id: 1, name: 'core-de-02' }),
@@ -590,7 +596,6 @@ describe('NodesPage (S04)', () => {
         },
       ],
     });
-    const runChecksSpy = vi.spyOn(ipApi, 'runChecks').mockResolvedValue({ items: [] });
 
     const { wrapper } = renderWithProviders(
       <>
@@ -601,21 +606,26 @@ describe('NodesPage (S04)', () => {
     );
     render(wrapper);
 
-    expect(await screen.findByText('1/2 probes reachable')).toBeInTheDocument();
     const table = await screen.findByRole('table');
+    expect(screen.queryByText('1/2 probes reachable')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Run IP Checks' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /More actions/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Change IP' })).not.toBeInTheDocument();
+
     const row3 = within(table).getByText('exit-us-03').closest('tr') as HTMLElement;
-    expect(within(row3).getByRole('link', { name: /Rot #801/i })).toHaveAttribute(
+    expect(await within(row3).findByRole('link', { name: /IP Rotation #801/i })).toHaveAttribute(
       'href',
       '/nodes/3?tab=ip&rotation=801',
     );
-    expect(within(row3).getByRole('link', { name: 'IP Failed' })).toHaveAttribute('href', '/nodes/3?tab=ip');
-
-    await user.click(screen.getByRole('button', { name: 'Run IP Checks' }));
-    await waitFor(() => expect(runChecksSpy).toHaveBeenCalledWith({}));
-
-    await user.click(screen.getByRole('button', { name: 'More actions for core-de-02' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Change IP' }));
-    expect(screen.getByTestId('location-probe')).toHaveTextContent('/nodes/1?tab=ip&action=change-ip');
+    expect(within(row3).getByTestId('node-error-trigger-3')).toHaveAttribute(
+      'aria-label',
+      expect.stringContaining('IP probe failed (IPV4)'),
+    );
+    expect(within(row3).getByRole('button', { name: 'Sync' })).toBeInTheDocument();
+    expect(within(row3).getByRole('button', { name: 'Restart' })).toBeInTheDocument();
+    expect(within(row3).getByRole('button', { name: 'Disable' })).toBeInTheDocument();
+    expect(within(row3).getByRole('button', { name: 'Make Subscription Mirror' })).toBeDisabled();
+    expect(within(row3).getByRole('button', { name: 'Delete' })).toBeInTheDocument();
   });
 
   it('supports provider server discovery, IP auto-match, metadata prefill, and empty-IP offer inside AddNodeDrawer', async () => {

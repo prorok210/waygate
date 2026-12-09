@@ -1,0 +1,107 @@
+import type { NodeDTO } from '@/api/types';
+import { cn } from '@/common/cn';
+import { formatUptime, formatUtcTimestamp } from '@/common/format';
+import { LiveDot } from '@/common/ui';
+import type { LiveDotTone } from '@/common/ui';
+import { useI18n } from '@/i18n';
+import {
+  type NodeAgentLinkStatus,
+  getNodeAgentLinkStatus,
+  isReverseTunnelNode,
+} from '../model/nodeValidation';
+
+export interface NodeAgentStatusCellProps {
+  node: NodeDTO;
+}
+
+function resolveLinkDot(status: NodeAgentLinkStatus): { tone: LiveDotTone; live: boolean } {
+  switch (status) {
+    case 'online':
+      return { tone: 'ok', live: true };
+    case 'pending':
+      return { tone: 'info', live: true };
+    case 'offline':
+      return { tone: 'crit', live: false };
+  }
+}
+
+function resolveLinkLabelClass(status: NodeAgentLinkStatus): string {
+  switch (status) {
+    case 'online':
+      return 'text-series-teal';
+    case 'pending':
+      return 'text-info';
+    case 'offline':
+      return 'text-crit';
+  }
+}
+
+export function NodeAgentStatusCell({ node }: NodeAgentStatusCellProps) {
+  const { t } = useI18n();
+  const linkStatus = getNodeAgentLinkStatus(node);
+  const dotSpec = resolveLinkDot(linkStatus);
+  const reverse = isReverseTunnelNode(node);
+  const tunnelConnected = Boolean(node.tunnel?.connected);
+  const tunnelTransportLabel =
+    node.tunnel?.transport === 'wss' ? t('nodes.tunnel.transportWss') : t('nodes.tunnel.transportMtls');
+
+  const modeLabel = reverse
+    ? tunnelConnected
+      ? t('nodes.tunnel.peerLabel', { transport: tunnelTransportLabel })
+      : t('nodes.tunnel.modeReverse')
+    : t('nodes.tunnel.transportMtls');
+
+  const statusLabel =
+    linkStatus === 'online'
+      ? t('nodes.agentStatus.online')
+      : linkStatus === 'offline'
+        ? t('nodes.agentStatus.offline')
+        : t('nodes.agentStatus.pending');
+
+  const uptimeLabel =
+    reverse && tunnelConnected && typeof node.tunnel?.uptime_sec === 'number'
+      ? t('nodes.tunnel.uptime', { duration: formatUptime(node.tunnel.uptime_sec) })
+      : null;
+
+  const metaSuffix = reverse ? uptimeLabel : node.agent_addr || null;
+
+  return (
+    <div className="flex flex-col items-start gap-0.5">
+      <div
+        data-testid={`node-conn-mode-${node.id}`}
+        className="flex min-h-5 flex-wrap items-center gap-1.5 text-[0.75rem] leading-tight whitespace-nowrap"
+      >
+        <span
+          className={cn('inline-flex items-center gap-1.5 font-medium', resolveLinkLabelClass(linkStatus))}
+        >
+          <LiveDot tone={dotSpec.tone} live={dotSpec.live} size="sm" />
+          <span className="sr-only">{statusLabel} · </span>
+          <span translate="no">{modeLabel}</span>
+        </span>
+        {metaSuffix ? (
+          <span
+            data-testid={reverse ? `node-tunnel-uptime-${node.id}` : undefined}
+            translate="no"
+            className="type-mono-sm text-fg-muted"
+          >
+            · {metaSuffix}
+          </span>
+        ) : null}
+      </div>
+
+      {node.last_seen_at ? (
+        <span className="inline-flex min-h-4 items-center gap-1 text-[0.6875rem] leading-tight whitespace-nowrap text-fg-muted tabular-nums">
+          <span>
+            {t('nodes.agentStatus.lastSeen', {
+              time: formatUtcTimestamp(node.last_seen_at),
+            })}
+          </span>
+        </span>
+      ) : linkStatus === 'pending' ? (
+        <span className="type-meta inline-flex min-h-4 items-center whitespace-nowrap text-fg-muted">
+          {t('nodes.health.pendingFirstPoll')}
+        </span>
+      ) : null}
+    </div>
+  );
+}

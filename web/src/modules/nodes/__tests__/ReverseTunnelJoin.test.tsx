@@ -223,15 +223,21 @@ describe('Reverse tunnel UI & onboarding', () => {
     );
     const { unmount } = render(tableWrapper);
 
-    // Desktop row: renders localized fallback when last_error is empty, and preserves explicit last_error.
+    // Desktop row: renders compact Error trigger with full localized message accessible and copyable in popover.
     const table = screen.getByRole('table');
     const blankRow = within(table).getByText('rev-offline-blank').closest('tr');
     expect(blankRow).not.toBeNull();
-    expect(within(blankRow!).getByText('Tunnel Disconnected')).toBeInTheDocument();
+    expect(within(blankRow!).getByTestId('node-error-trigger-31')).toHaveAttribute(
+      'aria-label',
+      'Error: Node error: Tunnel Disconnected',
+    );
 
     const errRow = within(table).getByText('rev-offline-err').closest('tr');
     expect(errRow).not.toBeNull();
-    expect(within(errRow!).getByText('yamux keepalive timeout')).toBeInTheDocument();
+    expect(within(errRow!).getByTestId('node-error-trigger-32')).toHaveAttribute(
+      'aria-label',
+      'Error: Node error: yamux keepalive timeout',
+    );
 
     // Mobile card: renders non-empty localized fallback in status pill when last_error is empty.
     const mobileBlankCard = screen.getByTestId('mobile-node-card-31');

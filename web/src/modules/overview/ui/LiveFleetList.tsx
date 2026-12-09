@@ -6,13 +6,12 @@ import {
   CoreHaproxy,
   CoreXray,
   InlineAlertBanner,
+  LiveDot,
   LiveMeterBar,
   Refresh,
   SegmentedControl,
   StatusBadge,
   StatusCrit,
-  StatusMuted,
-  TwoLineEntityCell,
 } from '@/common/ui';
 import type { LiveDotTone } from '@/common/ui';
 import { useI18n, useStatusLabel } from '@/i18n';
@@ -120,22 +119,7 @@ export function LiveFleetList({
             const diskPct = metric && node.enabled ? metric.disk_used_pct : null;
             const dotSpec = resolveFleetDot(healthState);
             const isAgentOnly = coreType === 'none';
-            const coreSubtitle = isAgentOnly ? t('overview.liveFleetAgentOnlyTag') : coreType;
-            const displayIp =
-              node.public_ipv4 ||
-              node.public_ipv6 ||
-              node.wg_ip ||
-              node.agent_addr ||
-              node.tunnel?.remote_addr ||
-              '';
-            const privateOverlayLabel = node.wg_ip ? `${t('nodes.header.wg0Label')} ${node.wg_ip}` : '';
-            const subtitle = [
-              displayIp && displayIp !== node.wg_ip ? displayIp : '',
-              privateOverlayLabel,
-              coreSubtitle,
-            ]
-              .filter(Boolean)
-              .join(' · ');
+            const coreIconTitle = coreType === 'haproxy' ? 'HAProxy' : 'Xray';
             const busyKind = busyActions[node.id] ?? null;
             const isBusy = busyKind !== null;
             const isSyncing = busyKind === 'sync';
@@ -143,6 +127,8 @@ export function LiveFleetList({
             const actionError = rowErrors[node.id];
             const configModeOverride =
               !isAgentOnly && node.config_mode && node.config_mode !== 'managed' ? node.config_mode : null;
+            const hasStatusBadges =
+              Boolean(effectiveError) || isAgentOnly || Boolean(configModeOverride) || healthState !== 'up';
             const openNode = () => void navigate({ to: '/nodes/$id', params: { id: String(node.id) } });
 
             return (
@@ -166,23 +152,29 @@ export function LiveFleetList({
                     className="pointer-events-none absolute inset-y-0 left-0 w-0.5 bg-crit"
                   />
                 ) : null}
-                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
-                  <TwoLineEntityCell
-                    className="min-w-0 sm:min-w-[12rem] sm:flex-1"
-                    title={node.name}
-                    subtitle={subtitle}
-                    leadingDot={dotSpec}
-                    icon={
-                      coreType === 'haproxy' ? (
-                        <CoreHaproxy size={14} className="text-series-orchid" />
-                      ) : isAgentOnly ? (
-                        <StatusMuted size={14} className="text-fg-muted" />
-                      ) : (
-                        <CoreXray size={14} className="text-series-teal" />
-                      )
-                    }
-                    to={`/nodes/${node.id}`}
-                  />
+                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                  <div className="flex min-w-0 items-center gap-2 sm:min-w-[12rem] sm:flex-1">
+                    <LiveDot tone={dotSpec.tone} live={dotSpec.live} size="sm" />
+                    <Link
+                      to="/nodes/$id"
+                      params={{ id: String(node.id) }}
+                      translate="no"
+                      title={node.name}
+                      onClick={(event) => event.stopPropagation()}
+                      className="type-table min-w-0 truncate font-semibold text-fg transition-colors hover:text-accent-signal hover:underline"
+                    >
+                      {node.name}
+                    </Link>
+                    {!isAgentOnly ? (
+                      <span className="inline-flex shrink-0 items-center" title={coreIconTitle}>
+                        {coreType === 'haproxy' ? (
+                          <CoreHaproxy size={14} className="text-series-orchid" title={coreIconTitle} />
+                        ) : (
+                          <CoreXray size={14} className="text-series-teal" title={coreIconTitle} />
+                        )}
+                      </span>
+                    ) : null}
+                  </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
                     {effectiveError ? (
@@ -195,14 +187,16 @@ export function LiveFleetList({
 
                     {healthState === 'pending' ? (
                       <StatusBadge tone="info" label={t('overview.liveFleetPendingPoll')} size="sm" />
-                    ) : (
+                    ) : healthState !== 'up' ? (
                       <StatusBadge variant={healthState} label={statusLabel(healthState)} size="sm" />
-                    )}
+                    ) : null}
 
-                    <span
-                      className="mx-0.5 hidden h-4 w-px bg-line-divider sm:inline-block"
-                      aria-hidden="true"
-                    />
+                    {hasStatusBadges ? (
+                      <span
+                        className="mx-0.5 hidden h-4 w-px bg-line-divider sm:inline-block"
+                        aria-hidden="true"
+                      />
+                    ) : null}
 
                     {isAgentOnly ? (
                       <Button

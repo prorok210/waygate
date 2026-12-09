@@ -1,4 +1,4 @@
-import { expect, fn, within } from 'storybook/test';
+import { expect, fn, userEvent, within } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
 import type { NodeDTO } from '@/api/types';
 import { MOCK_NODES } from '@/app/mocks/fixtures';
@@ -272,17 +272,37 @@ export const WithIpShowcaseBadges = meta.story({
     renderIpBadges: (node) =>
       node.id === 3 ? (
         <div className="flex flex-wrap items-center gap-1">
-          <StatusBadge variant="verifying" label="Rot #801 · Verifying" size="sm" />
-          <StatusBadge variant="failed" label="IP Failed" size="sm" />
+          <StatusBadge variant="verifying" label="IP Rotation #801 · Verifying" size="sm" />
         </div>
       ) : null,
+    getExtraErrors: (node) =>
+      node.id === 3
+        ? [
+            {
+              id: 'ip-probe',
+              title: 'IP probe failed (IPV4)',
+              message: 'IPV4 203.0.113.77:8443 — tcp dial timeout',
+              actionLink: {
+                label: 'IP tab',
+                to: '/nodes/3',
+                search: { tab: 'ip' },
+              },
+            },
+          ]
+        : [],
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const table = canvas.getByRole('table');
-    await expect(within(table).getByText('Rot #801 · Verifying')).toBeVisible();
-    await expect(within(table).getByText('IP Failed')).toBeVisible();
+    await expect(within(table).getByText('IP Rotation #801 · Verifying')).toBeVisible();
     await assertTableAlignmentAndCleanColumns(canvasElement);
+
+    const errorTrigger = within(table).getByTestId('node-error-trigger-3');
+    await expect(errorTrigger).toHaveTextContent('2 errors');
+    await userEvent.click(errorTrigger);
+    const popover = await within(document.body).findByTestId('node-error-popover-3');
+    await expect(popover).toHaveTextContent('IP probe failed (IPV4)');
+    await expect(popover).toHaveTextContent('IPV4 203.0.113.77:8443 — tcp dial timeout');
   },
 });
 
