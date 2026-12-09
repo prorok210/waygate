@@ -900,7 +900,7 @@ func TestGraphTransitOKWithGatewayHops(t *testing.T) {
 		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == nA.ID })).Return(rec, nil).Once()
 		base.EXPECT().Health(mock.Anything).Return(&proto.HealthResponse{
 			XrayRunning:    true,
-			ActiveInbounds: []string{"client-v4", "client-p443-v4", "client-p8445-v4"},
+			ActiveInbounds: []string{"client-v4", "client-p8445-v4"},
 		}, nil).Once()
 		base.EXPECT().Metrics(mock.Anything).Return(&proto.MetricsResponse{Timestamp: 1700000000}, nil).Once()
 		return factory, rec
@@ -1089,14 +1089,14 @@ func TestHasEntryAndTransitInboundHelpers(t *testing.T) {
 	assert.True(t, hasEntryInboundForPort([]string{"client-p4443-v6"}, 4443))
 	assert.False(t, hasEntryInboundForPort([]string{"client", "client-p8445"}, 4443))
 
-	// Behind sni_mux, entry_port 443 maps to client-v4/client-v6 (same as entry_port 0), while non-mux 443 expects client-p443*.
-	muxNode := store.Node{ExitSNIMux: true, DirectPort: 8443}
-	plainNode := store.Node{ExitSNIMux: false}
-	assert.True(t, hasEntryInboundForNodePort([]string{"client-v4", "client-v6"}, muxNode, 443))
-	assert.False(t, hasEntryInboundForNodePort([]string{"client-p443"}, muxNode, 443))
-	assert.True(t, hasEntryInboundForNodePort([]string{"client-p4443"}, muxNode, 4443))
-	assert.True(t, hasEntryInboundForNodePort([]string{"client-p443"}, plainNode, 443))
-	assert.False(t, hasEntryInboundForNodePort([]string{"client-v4"}, plainNode, 443))
+	// Explicit entry_port 443 maps to client/client-v4/client-v6 (same as entry_port 0) on both sni_mux and regular nodes.
+	assert.True(t, hasEntryInboundForPort([]string{"client"}, 443))
+	assert.True(t, hasEntryInboundForPort([]string{"client-v4", "client-v6"}, 443))
+	assert.True(t, hasEntryInboundForPort([]string{"client-v4"}, 443))
+	assert.True(t, hasEntryInboundForPort([]string{"client-v6"}, 443))
+	assert.False(t, hasEntryInboundForPort([]string{"client-p443"}, 443))
+	assert.False(t, hasEntryInboundForPort([]string{"client-p443-v4"}, 443))
+	assert.True(t, hasEntryInboundForPort([]string{"client-p4443"}, 4443))
 
 	// Transit family matching accepts unified "transit" for ipv4/""/ipv6, and preserves transit-v4/v6/wg.
 	assert.True(t, hasTransitInboundForFamily([]string{"transit"}, ""))
@@ -1230,7 +1230,7 @@ func TestReconcileClusterSkipsUnchangedAndUserOnlyDrift(t *testing.T) {
 	assert.Equal(t, relayARestarts, relayAAgent.runner.restartCount(), "user-only drift must use NoRestart=true and cause 0 restarts on relay-a")
 	assert.Equal(t, relayBRestarts, relayBAgent.runner.restartCount())
 	assert.Contains(t, string(relayAAgent.runner.lastConfig()), xray.FormatChainUserEmail("bob/default", chainA.ID))
-	assert.Contains(t, relayAAgent.syncer.Snapshot()["client-p443-v4"], xray.FormatChainUserEmail("bob/default", chainA.ID))
+	assert.Contains(t, relayAAgent.syncer.Snapshot()["client-v4"], xray.FormatChainUserEmail("bob/default", chainA.ID))
 
 	// 4. Cold-boot syncer (empty in-memory appliedNodes, persisted LastConfigHash in SQLite)
 	// must skip all config pushes and restarts when all running cores match LastConfigHash.
@@ -1260,4 +1260,181 @@ func TestReconcileClusterSkipsUnchangedAndUserOnlyDrift(t *testing.T) {
 	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
 	assert.Equal(t, relayARestarts+1, relayAAgent.runner.restartCount(), "stopped core on relay-a must be restarted")
 	assert.Equal(t, relayBRestarts, relayBAgent.runner.restartCount())
+}
+
+func TestReconcileAndLiveSyncMixedEntryPort0And443NonMux(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+
+	ca, factory := newTestPKIFactory(t)
+	var orderMu sync.Mutex
+	var applyOrder []string
+
+	exitAgent := startRealMTLSAgent(t, ca, "exit-1", &orderMu, &applyOrder, "", clock)
+	relayDualAgent := startRealMTLSAgent(t, ca, "relay-dual", &orderMu, &applyOrder, "", clock)
+	relayV4Agent := startRealMTLSAgent(t, ca, "relay-v4", &orderMu, &applyOrder, "", clock)
+	relayV6Agent := startRealMTLSAgent(t, ca, "relay-v6", &orderMu, &applyOrder, "", clock)
+
+	exitNode := seedChainNode(t, st, box, "exit-1", exitAgent.addr, "198.51.100.60", "2001:db8::60", "10.250.0.60", false)
+	relayDual := seedChainNode(t, st, box, "relay-dual", relayDualAgent.addr, "192.0.2.61", "2001:db8::61", "10.250.0.61", false)
+	relayV4 := seedChainNode(t, st, box, "relay-v4", relayV4Agent.addr, "192.0.2.62", "", "10.250.0.62", false)
+	relayV6 := seedChainNode(t, st, box, "relay-v6", relayV6Agent.addr, "", "2001:db8::63", "10.250.0.63", false)
+
+	// Dual-stack non-sni_mux node with entry_port 0 (primary) and entry_port 443 (secondary).
+	cDual0 := &store.Chain{
+		Name:       "dual-port-0",
+		EntryPort:  0,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, NodeID: &relayDual.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &exitNode.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+		},
+	}
+	cDual443 := &store.Chain{
+		Name:       "dual-port-443",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &relayDual.ID, TransitFamily: xray.TransitFamilyIPv4}},
+	}
+	// IPv4-only non-sni_mux node with entry_port 0 and entry_port 443.
+	cV40 := &store.Chain{
+		Name:       "v4-port-0",
+		EntryPort:  0,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &relayV4.ID, TransitFamily: xray.TransitFamilyIPv4}},
+	}
+	cV4443 := &store.Chain{
+		Name:       "v4-port-443",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, NodeID: &relayV4.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &exitNode.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+		},
+	}
+	// IPv6-only non-sni_mux node with entry_port 0 and entry_port 443.
+	cV60 := &store.Chain{
+		Name:       "v6-port-0",
+		EntryPort:  0,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &relayV6.ID, TransitFamily: xray.TransitFamilyIPv6}},
+	}
+	cV6443 := &store.Chain{
+		Name:       "v6-port-443",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, NodeID: &relayV6.ID, TransitFamily: xray.TransitFamilyIPv6},
+			{HopOrder: 1, NodeID: &exitNode.ID, TransitFamily: xray.TransitFamilyIPv6, TransitUUID: testUUID(t)},
+		},
+	}
+	for _, ch := range []*store.Chain{cDual0, cDual443, cV40, cV4443, cV60, cV6443} {
+		require.NoError(t, st.CreateChain(ctx, ch))
+	}
+
+	alice := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail: "alice",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    "active",
+		CreatedAt: now,
+	})
+	bob := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail: "bob",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    "active",
+		CreatedAt: now,
+	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, alice.ID, []store.SubscriptionChain{
+		{ChainID: cDual0.ID, ClientUUID: alice.VLESSUUID},
+		{ChainID: cV40.ID, ClientUUID: alice.VLESSUUID},
+		{ChainID: cV60.ID, ClientUUID: alice.VLESSUUID},
+	}))
+	require.NoError(t, st.SetSubscriptionChains(ctx, bob.ID, []store.SubscriptionChain{
+		{ChainID: cDual443.ID, ClientUUID: bob.VLESSUUID},
+		{ChainID: cV4443.ID, ClientUUID: bob.VLESSUUID},
+		{ChainID: cV6443.ID, ClientUUID: bob.VLESSUUID},
+	}))
+
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+		Clock:         clock,
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+
+	// 1. ReconcileCluster converges all nodes with zero port 443 collisions.
+	require.NoError(t, syncer.ReconcileCluster(ctx))
+
+	dualRaw := string(relayDualAgent.runner.lastConfig())
+	assert.Contains(t, dualRaw, `"tag":"client"`)
+	assert.NotContains(t, dualRaw, `"client-p443`)
+	assert.Contains(t, relayDualAgent.syncer.Snapshot()["client"], xray.FormatChainUserEmail("alice", cDual0.ID))
+	assert.Contains(t, relayDualAgent.syncer.Snapshot()["client"], xray.FormatChainUserEmail("bob", cDual443.ID))
+
+	v4Raw := string(relayV4Agent.runner.lastConfig())
+	assert.Contains(t, v4Raw, `"tag":"client-v4"`)
+	assert.NotContains(t, v4Raw, `"client-p443`)
+	assert.Contains(t, relayV4Agent.syncer.Snapshot()["client-v4"], xray.FormatChainUserEmail("alice", cV40.ID))
+	assert.Contains(t, relayV4Agent.syncer.Snapshot()["client-v4"], xray.FormatChainUserEmail("bob", cV4443.ID))
+
+	v6Raw := string(relayV6Agent.runner.lastConfig())
+	assert.Contains(t, v6Raw, `"tag":"client-v6"`)
+	assert.NotContains(t, v6Raw, `"client-p443`)
+	assert.Contains(t, relayV6Agent.syncer.Snapshot()["client-v6"], xray.FormatChainUserEmail("alice", cV60.ID))
+	assert.Contains(t, relayV6Agent.syncer.Snapshot()["client-v6"], xray.FormatChainUserEmail("bob", cV6443.ID))
+
+	// 2. Active inbound checks accept client / client-v4 / client-v6 for both entry_port 0 and 443.
+	chains, err := st.ListChains(ctx)
+	require.NoError(t, err)
+	allNodes, err := st.ListNodes(ctx, store.NodeFilter{})
+	require.NoError(t, err)
+	assert.True(t, checkGraphNodeInboundsForCore(relayDual, chains, allNodes, []string{"api", "client"}))
+	assert.False(t, checkGraphNodeInboundsForCore(relayDual, chains, allNodes, []string{"api", "client-p443"}))
+	assert.True(t, checkGraphNodeInboundsForCore(relayV4, chains, allNodes, []string{"api", "client-v4"}))
+	assert.True(t, checkGraphNodeInboundsForCore(relayV6, chains, allNodes, []string{"api", "client-v6"}))
+
+	// 3. Live user sync on primary chain (entry_port 0) stays restart-free on shared "client" inbound.
+	dualRestarts := relayDualAgent.runner.restartCount()
+	carol := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail: "carol",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    "active",
+		CreatedAt: now,
+	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, carol.ID, []store.SubscriptionChain{
+		{ChainID: cDual0.ID, ClientUUID: carol.VLESSUUID},
+	}))
+	require.NoError(t, syncer.SyncUsersLive(ctx))
+	assert.Equal(t, dualRestarts, relayDualAgent.runner.restartCount(), "primary chain user add must stay restart-free")
+	assert.Contains(t, relayDualAgent.syncer.Snapshot()["client"], xray.FormatChainUserEmail("carol", cDual0.ID))
+
+	// 4. Adding a user on secondary chain (entry_port 443) triggers full config sync to update per-user routing rules on "client".
+	dave := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail: "dave",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    "active",
+		CreatedAt: now,
+	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, dave.ID, []store.SubscriptionChain{
+		{ChainID: cDual443.ID, ClientUUID: dave.VLESSUUID},
+	}))
+	require.NoError(t, syncer.SyncUsersLive(ctx))
+	assert.Equal(t, dualRestarts+1, relayDualAgent.runner.restartCount(), "secondary chain (entry_port 443) user add must refresh routing rules")
+	assert.Contains(t, string(relayDualAgent.runner.lastConfig()), xray.FormatChainUserEmail("dave", cDual443.ID))
+	assert.Contains(t, relayDualAgent.syncer.Snapshot()["client"], xray.FormatChainUserEmail("dave", cDual443.ID))
 }
