@@ -38,6 +38,15 @@ function mustItem<T>(items: readonly T[], index: number, label: string): T {
 }
 
 test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', () => {
+  // Allow Playwright --shard to distribute independent serial boundary blocks across CI runners
+  // while preserving serial execution for local unsharded runs and intra-block order.
+  if (
+    process.env.WAYGATE_E2E_SHARDED === '1' ||
+    process.argv.some((arg) => arg === '--shard' || arg.startsWith('--shard='))
+  ) {
+    test.describe.configure({ mode: 'parallel' });
+  }
+
   test.describe.serial('Core apiClient & SSEClient Boundaries', () => {
     test.beforeEach(async ({ resetState }) => {
       await resetState();

@@ -15,10 +15,56 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  check:
-    name: Check (Web UI, Go, gitleaks)
+  check-web:
+    name: Check Web UI
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      web_lines: ${{ steps.coverage.outputs.lines }}
+      web_statements: ${{ steps.coverage.outputs.statements }}
+      web_branches: ${{ steps.coverage.outputs.branches }}
+      web_functions: ${{ steps.coverage.outputs.functions }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install Web UI dependencies
+        run: make web-install
+
+      - name: Run Web UI checks, unit tests with coverage, and build
+        run: make web-check WEB_TEST_SCRIPT=test:coverage
+
+      - name: Record Web UI coverage summary
+        id: coverage
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs");
+            const summary = JSON.parse(fs.readFileSync("web/coverage/coverage-summary.json", "utf8"));
+            const t = summary.total;
+            const fmt = (m) => `${Number(m.pct).toFixed(2)}% (${m.covered}/${m.total})`;
+            const out = process.env.GITHUB_OUTPUT;
+            fs.appendFileSync(out, `lines=${fmt(t.lines)}\n`);
+            fs.appendFileSync(out, `statements=${fmt(t.statements)}\n`);
+            fs.appendFileSync(out, `branches=${fmt(t.branches)}\n`);
+            fs.appendFileSync(out, `functions=${fmt(t.functions)}\n`);
+          '
+
+  check-go:
+    name: Check Go & gitleaks
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      go_statements: ${{ steps.coverage.outputs.statements }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,11 +91,16 @@ jobs:
       - name: Install gitleaks (pinned v8.30.1)
         uses: ./.github/actions/install-gitleaks
 
-      - name: Install Web UI dependencies
-        run: make web-install
+      - name: Build Web UI assets for embedweb checks
+        run: |
+          make web-install
+          make web-build
 
-      - name: Run full verification gate
-        run: make check
+      - name: Run Go linters
+        run: make lint
+
+      - name: Run Go tests with race detector and coverage
+        run: make test GO_COVERPROFILE=coverage.out
 
       - name: Verify mockery mocks have zero drift
         run: make generate-check
@@ -67,33 +118,59 @@ jobs:
             exit 1
           fi
 
-      - name: Run coverage and write step summary
+      - name: Run gitleaks secret scan
+        run: make gitleaks
+
+      - name: Record Go coverage summary
+        id: coverage
         run: |
           set -euo pipefail
-          make coverage
           go_total="$(go tool cover -func=coverage.out | awk '/^total:/ {print $NF}')"
-          web_rows="$(node -e '
-            const fs = require("node:fs");
-            const summary = JSON.parse(fs.readFileSync("web/coverage/coverage-summary.json", "utf8"));
-            const t = summary.total;
-            const fmt = (m) => `${Number(m.pct).toFixed(2)}% (${m.covered}/${m.total})`;
-            console.log(`| Web UI (Lines) | ${fmt(t.lines)} |`);
-            console.log(`| Web UI (Statements) | ${fmt(t.statements)} |`);
-            console.log(`| Web UI (Branches) | ${fmt(t.branches)} |`);
-            console.log(`| Web UI (Functions) | ${fmt(t.functions)} |`);
-          ')"
+          echo "statements=${go_total}" >> "${GITHUB_OUTPUT}"
+
+  check:
+    name: Check (Web UI, Go, gitleaks)
+    needs: [check-web, check-go]
+    # Keep always() so cancelled runs fail closed instead of concluding skipped (which branch protection treats as passing).
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Write combined coverage summary
+        if: needs.check-web.result == 'success' && needs.check-go.result == 'success'
+        env:
+          GO_STATEMENTS: ${{ needs.check-go.outputs.go_statements }}
+          WEB_LINES: ${{ needs.check-web.outputs.web_lines }}
+          WEB_STATEMENTS: ${{ needs.check-web.outputs.web_statements }}
+          WEB_BRANCHES: ${{ needs.check-web.outputs.web_branches }}
+          WEB_FUNCTIONS: ${{ needs.check-web.outputs.web_functions }}
+        run: |
+          set -euo pipefail
           {
             echo "## Test Coverage Summary"
             echo ""
             echo "| Suite | Coverage |"
             echo "| --- | --- |"
-            echo "| Go (Statements) | ${go_total} |"
-            echo "${web_rows}"
+            echo "| Go (Statements) | ${GO_STATEMENTS} |"
+            echo "| Web UI (Lines) | ${WEB_LINES} |"
+            echo "| Web UI (Statements) | ${WEB_STATEMENTS} |"
+            echo "| Web UI (Branches) | ${WEB_BRANCHES} |"
+            echo "| Web UI (Functions) | ${WEB_FUNCTIONS} |"
           } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Verify check jobs succeeded
+        env:
+          CHECK_WEB_RESULT: ${{ needs.check-web.result }}
+          CHECK_GO_RESULT: ${{ needs.check-go.result }}
+        run: |
+          set -euo pipefail
+          if [ "${CHECK_WEB_RESULT}" != "success" ] || [ "${CHECK_GO_RESULT}" != "success" ]; then
+            echo "Check gate failed: check-web=${CHECK_WEB_RESULT}, check-go=${CHECK_GO_RESULT}" >&2
+            exit 1
+          fi
 
   web-storybook:
     name: Web UI Storybook & A11y
-    needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -121,16 +198,18 @@ jobs:
       - name: Build static Storybook bundle
         run: npm --prefix web run build-storybook
 
-  web-e2e:
-    name: Web UI E2E (Playwright Chromium)
-    needs: check
+  web-e2e-shard:
+    name: Web UI E2E (Shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - name: Set up Go
@@ -149,29 +228,52 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      - name: Install Web UI dependencies
-        run: make web-install
+      - name: Install Web UI dependencies and build SPA
+        run: |
+          make web-install
+          make web-build
 
       - name: Install Playwright Chromium
         run: npx --prefix web playwright install --with-deps chromium
 
-      - name: Run Playwright E2E suite
-        run: make web-e2e
+      - name: Run Playwright E2E shard
+        env:
+          E2E_SHARD: ${{ matrix.shard }}
+          E2E_SHARD_TOTAL: "4"
+          WAYGATE_E2E_SHARDED: "1"
+        run: npm --prefix web run test:e2e -- --shard="${E2E_SHARD}/${E2E_SHARD_TOTAL}"
 
       - name: Upload Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: waygate-playwright-report
+          name: waygate-playwright-report-shard-${{ matrix.shard }}
           path: |
             web/playwright-report/
             web/test-results/
           if-no-files-found: ignore
           retention-days: 7
 
+  web-e2e:
+    name: Web UI E2E (Playwright Chromium)
+    needs: [web-e2e-shard]
+    # Keep always() so cancelled runs fail closed instead of concluding skipped (which branch protection treats as passing).
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify all E2E shards succeeded
+        env:
+          E2E_SHARD_RESULT: ${{ needs.web-e2e-shard.result }}
+        run: |
+          set -euo pipefail
+          if [ "${E2E_SHARD_RESULT}" != "success" ]; then
+            echo "E2E gate failed: web-e2e-shard=${E2E_SHARD_RESULT}" >&2
+            exit 1
+          fi
+
   build-packages:
     name: Build Linux Binaries, Packages & Containers
-    needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -237,6 +339,8 @@ jobs:
           file: deploy/docker/Dockerfile.waygated
           platforms: linux/amd64
           push: false
+          cache-from: type=gha,scope=ci-waygated
+          cache-to: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'type=gha,mode=max,scope=ci-waygated,ignore-error=true' || '' }}
           build-args: |
             VERSION=ci-snapshot
             COMMIT=${{ github.sha }}
@@ -248,6 +352,8 @@ jobs:
           file: deploy/docker/Dockerfile.waygate-agent
           platforms: linux/amd64
           push: false
+          cache-from: type=gha,scope=ci-waygate-agent
+          cache-to: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'type=gha,mode=max,scope=ci-waygate-agent,ignore-error=true' || '' }}
           build-args: |
             VERSION=ci-snapshot
             COMMIT=${{ github.sha }}

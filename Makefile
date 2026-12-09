@@ -3,6 +3,8 @@
 GO ?= go
 NPM ?= npm
 GOARCH ?= amd64
+WEB_TEST_SCRIPT ?= test
+GO_COVERPROFILE ?=
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT ?= $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo none)
 BUILD_DATE ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -27,7 +29,7 @@ web-check: ## Run Web UI lint, format check, design-token check, OpenAPI drift c
 	$(NPM) --prefix web run tokens:check
 	$(NPM) --prefix web run api:check
 	$(NPM) --prefix web run typecheck
-	$(NPM) --prefix web run test
+	$(NPM) --prefix web run $(WEB_TEST_SCRIPT)
 	$(NPM) --prefix web run build
 
 web-e2e: build ## Run Playwright Chromium UI/UX E2E tests against live waygated
@@ -42,16 +44,29 @@ test: ## Run gofmt check, go vet, and go test -race (plus embedweb on affected p
 		exit 1; \
 	fi
 	$(GO) vet ./...
-	$(GO) test -race ./...
+	$(GO) test -race $(if $(strip $(GO_COVERPROFILE)),-coverprofile=$(GO_COVERPROFILE) -covermode=atomic) ./...
 	@if [ -f web/dist/index.html ]; then \
+		set -e; \
+		run_embed_test() { \
+			pkg="$$1"; pattern="$$2"; \
+			out="$$($(GO) test -tags embedweb -race -count=1 -run "$$pattern" "$$pkg" 2>&1)" || { printf '%s\n' "$$out"; exit 1; }; \
+			printf '%s\n' "$$out"; \
+			if printf '%s\n' "$$out" | grep -q 'no tests to run'; then \
+				echo "embedweb filter $$pattern matched 0 tests in $$pkg" >&2; \
+				exit 1; \
+			fi; \
+		}; \
 		$(GO) vet -tags embedweb $(EMBEDWEB_PKGS); \
-		$(GO) test -tags embedweb -race $(EMBEDWEB_PKGS); \
+		$(GO) test -tags embedweb -race ./web; \
+		run_embed_test ./internal/server '^TestSPAFallbackVsAPI404$$'; \
+		run_embed_test ./cmd/waygated '^TestVersionSubcommand$$'; \
+		run_embed_test ./cmd/waygated '^TestWaygatedEndToEndJourney$$'; \
 	fi
 
 lint: ## Run golangci-lint across Go packages (plus embedweb when web/dist exists)
 	$(GO) tool -modfile=tools/go.mod golangci-lint run ./...
 	@if [ -f web/dist/index.html ]; then \
-		$(GO) tool -modfile=tools/go.mod golangci-lint run --build-tags embedweb ./...; \
+		$(GO) tool -modfile=tools/go.mod golangci-lint run --build-tags embedweb $(EMBEDWEB_PKGS); \
 	fi
 
 generate: ## Generate test mocks with mockery
