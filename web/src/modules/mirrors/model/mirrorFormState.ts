@@ -167,13 +167,12 @@ export function applyMirrorFieldUpdate<K extends keyof MirrorFormValues>(
     const targetCore = (targetNode?.core_type ?? '').trim().toLowerCase();
     if (!context.listenModeTouched) {
       next.listen_mode = recommended.listen_mode;
-      next.listen_port = prev.tls_mode === 'acme_alpn01' ? '443' : recommended.listen_port;
-    } else if (targetCore === 'haproxy' && prev.listen_mode === 'agent_sni_mux') {
-      next.listen_mode = 'haproxy_sni';
-      next.listen_port = '443';
+      next.listen_port =
+        prev.tls_mode === 'acme_alpn01' && targetCore !== 'xray' ? '443' : recommended.listen_port;
     } else if (targetCore !== 'haproxy' && prev.listen_mode === 'haproxy_sni') {
       next.listen_mode = recommended.listen_mode;
-      next.listen_port = prev.tls_mode === 'acme_alpn01' ? '443' : recommended.listen_port;
+      next.listen_port =
+        prev.tls_mode === 'acme_alpn01' && targetCore !== 'xray' ? '443' : recommended.listen_port;
     }
   }
   if (field === 'listen_mode') {

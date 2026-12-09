@@ -1125,7 +1125,6 @@ func (m *MirrorManager) buildNodeSyncRequest(node *store.Node, mirrors []store.S
 	items := make([]proto.MirrorSyncItem, 0, len(mirrors))
 	req := &proto.SyncMirrorsRequest{
 		Mirrors:           items,
-		SNIMux:            buildNodeSNIMuxTarget(*node),
 		HAProxyMirrorPort: m.effectiveHAProxyMirrorPort(),
 	}
 	if !node.Enabled {

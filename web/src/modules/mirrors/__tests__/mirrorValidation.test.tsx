@@ -279,8 +279,7 @@ describe('Mirror status badges and table indicator', () => {
     expect(screen.getByTestId('node-mirror-indicator').className).toContain('text-warn');
   });
 
-  it('recommends Stage 3 listen modes by node core_type and exit_sni_mux', () => {
-    expect(isShared443Mode('agent_sni_mux')).toBe(true);
+  it('recommends listen modes and ports by node core_type and exit_sni_mux', () => {
     expect(isShared443Mode('haproxy_sni')).toBe(true);
     expect(isShared443Mode('dedicated_port')).toBe(false);
 
@@ -297,8 +296,8 @@ describe('Mirror status badges and table indicator', () => {
     expect(nodeHasExitSniMux(xrayMux)).toBe(true);
     expect(nodeHasExitSniMux(xrayDirect)).toBe(false);
     expect(recommendedListenModeForNode(xrayMux)).toEqual({
-      listen_mode: 'agent_sni_mux',
-      listen_port: '443',
+      listen_mode: 'dedicated_port',
+      listen_port: '2096',
     });
     expect(recommendedListenModeForNode(xrayDirect)).toEqual({
       listen_mode: 'dedicated_port',
@@ -306,12 +305,12 @@ describe('Mirror status badges and table indicator', () => {
     });
     expect(recommendedListenModeForNode(haproxy)).toEqual({ listen_mode: 'haproxy_sni', listen_port: '443' });
     expect(recommendedListenModeForNode(none)).toEqual({
-      listen_mode: 'agent_sni_mux',
+      listen_mode: 'dedicated_port',
       listen_port: '443',
     });
 
     expect(
-      validateMirrorForm(makeValues({ listen_mode: 'agent_sni_mux', listen_port: '2096' }), false, {
+      validateMirrorForm(makeValues({ listen_mode: 'haproxy_sni', listen_port: '2096' }), false, {
         ...MESSAGES,
         sharedModePort443: 'Must be 443',
       }),

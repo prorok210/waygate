@@ -29,8 +29,10 @@
 #     CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 #     AmbientCapabilities=CAP_NET_BIND_SERVICE
 #     NoNewPrivileges=yes
-#   waygate-agent.service runs strictly non-root with NoNewPrivileges=yes and only CAP_NET_BIND_SERVICE
-#   so managed HTTPS mirrors and agent_sni_mux can bind :443 out of the box.
+#   waygate-agent.service runs strictly non-root with NoNewPrivileges=yes and zero Linux capabilities
+#   by default (Xray/HAProxy nodes serve mirrors on unprivileged dedicated_port or HAProxy loopback).
+#   Only core_type=none mirror-only nodes binding dedicated_port < 1024 (e.g. :443) need a systemd
+#   drop-in granting CAP_NET_BIND_SERVICE.
 #
 # Non-root core lifecycle authorization (Xray & HAProxy, agent-first dynamic switching):
 #   Because NoNewPrivileges=yes and RestrictSUIDSGID=yes block SUID privilege
@@ -97,10 +99,10 @@ RestrictSUIDSGID=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
-# Grant only CAP_NET_BIND_SERVICE so non-root waygate-agent can bind :443 for
-# managed subscription mirrors and agent_sni_mux without root privileges.
-CapabilityBoundingSet=CAP_NET_BIND_SERVICE
-AmbientCapabilities=CAP_NET_BIND_SERVICE
+# Zero capabilities by default; grant CAP_NET_BIND_SERVICE via a systemd drop-in
+# only on core_type=none nodes serving managed mirrors on dedicated_port < 1024 (e.g. :443).
+CapabilityBoundingSet=
+AmbientCapabilities=
 # Headroom for concurrent temporary xray probe subprocesses and xray run -test
 MemoryMax=256M
 ReadWritePaths=/etc/xray /var/lib/waygate-agent

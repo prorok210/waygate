@@ -185,7 +185,7 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 
 	ver, err := s1.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 11, ver)
+	require.Equal(t, 12, ver)
 
 	expectedTables := []string{
 		"schema_migrations",
@@ -289,7 +289,7 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 	require.NoError(t, err)
 	gotVer, err := s2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 11, gotVer)
+	require.Equal(t, 12, gotVer)
 	gotAdmin, err := s2.GetAdminByUsername(ctx, "operator")
 	require.NoError(t, err)
 	require.Equal(t, admin.ID, gotAdmin.ID)
@@ -1935,6 +1935,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 		{9, "0009_mirrors_sni_mux_modes.sql"},
 		{10, "0010_provider_connection_status.sql"},
 		{11, "0011_mirrors_dns_zone.sql"},
+		{12, "0012_remove_agent_sni_mux.sql"},
 	}
 	require.Len(t, migs, len(wantFiles))
 	for i, want := range wantFiles {
@@ -1949,7 +1950,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 	require.NoError(t, err)
 	latest := migs[len(migs)-1].version
 	require.Equal(t, latest, ver)
-	require.Equal(t, 11, ver)
+	require.Equal(t, 12, ver)
 
 	// Verify deterministic sorting on synthetic FS.
 	validFS := fstest.MapFS{
@@ -2073,7 +2074,7 @@ func TestMigration0002UpgradeFromV1(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 11, ver)
+	require.Equal(t, 12, ver)
 
 	legacy, err := st.GetNodeByName(ctx, "legacy-node")
 	require.NoError(t, err)
@@ -2097,7 +2098,7 @@ func TestMigration0002UpgradeFromV1(t *testing.T) {
 	defer func() { _ = st2.Close() }()
 	ver2, err := st2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 11, ver2)
+	require.Equal(t, 12, ver2)
 	reloaded, err := st2.GetNodeByName(ctx, "legacy-node")
 	require.NoError(t, err)
 	require.Equal(t, "vision", reloaded.TransitTransport)
@@ -2143,7 +2144,7 @@ func TestMigration0003UpgradeFromV2(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 11, ver)
+	require.Equal(t, 12, ver)
 
 	withVer, err := st.GetNodeByName(ctx, "v2-with-ver")
 	require.NoError(t, err)
@@ -2185,7 +2186,7 @@ func TestMigration0003UpgradeFromV2(t *testing.T) {
 	defer func() { _ = st2.Close() }()
 	ver2, err := st2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 11, ver2)
+	require.Equal(t, 12, ver2)
 
 	reloaded, err := st2.GetNodeByName(ctx, "v2-with-ver")
 	require.NoError(t, err)
@@ -2251,7 +2252,7 @@ func TestMigration0004UpgradeFromV3(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 11, ver)
+	require.Equal(t, 12, ver)
 
 	existing, err := st.GetChainByID(ctx, 1)
 	require.NoError(t, err)
@@ -2334,7 +2335,7 @@ func TestMigration0005UpgradeFromV4(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 11, ver)
+	require.Equal(t, 12, ver)
 
 	existing, err := st.GetNodeByName(ctx, "v4-node")
 	require.NoError(t, err)
@@ -2411,7 +2412,7 @@ func (s *StoreSuite) TestApplyMigrationTransactionAtomicity() {
 	// SchemaVersion must remain at 11.
 	ver, err := s.store.SchemaVersion(s.ctx)
 	s.Require().NoError(err)
-	s.Equal(11, ver)
+	s.Equal(12, ver)
 }
 
 func (s *StoreSuite) TestProviderConnectionStatusPersistence() {

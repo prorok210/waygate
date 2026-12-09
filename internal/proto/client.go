@@ -441,13 +441,8 @@ func (c *AgentClient) SyncMirrors(ctx context.Context, req *SyncMirrorsRequest) 
 	if req.HAProxyMirrorPort < 0 || req.HAProxyMirrorPort > 65535 {
 		return nil, fmt.Errorf("%w: haproxy_mirror_port must be in 0..65535", ErrInvalidRequest)
 	}
-	sniMux, err := normalizeSNIMuxXrayTarget(req.SNIMux)
-	if err != nil {
-		return nil, err
-	}
 	payload := SyncMirrorsRequest{
 		Mirrors:           make([]MirrorSyncItem, len(req.Mirrors)),
-		SNIMux:            sniMux,
 		HAProxyMirrorPort: req.HAProxyMirrorPort,
 	}
 	for i, item := range req.Mirrors {
@@ -484,7 +479,7 @@ func (c *AgentClient) SetMirrorACMEChallenge(
 func normalizeACMEChallengeListenMode(raw string) (string, error) {
 	listenMode := strings.TrimSpace(raw)
 	switch listenMode {
-	case "", MirrorListenModeDedicatedPort, MirrorListenModeAgentSNIMux, MirrorListenModeHAProxySNI:
+	case "", MirrorListenModeDedicatedPort, MirrorListenModeHAProxySNI:
 		return listenMode, nil
 	default:
 		return "", fmt.Errorf("%w: unsupported mirror listen_mode", ErrInvalidRequest)
@@ -536,16 +531,11 @@ func validateMirrorACMEChallengeRequest(req *MirrorACMEChallengeRequest) (*Mirro
 	if req.ListenPort < 0 || req.ListenPort > 65535 {
 		return nil, fmt.Errorf("%w: listen_port must be in 1..65535", ErrInvalidRequest)
 	}
-	sniMux, err := normalizeSNIMuxXrayTarget(req.SNIMux)
-	if err != nil {
-		return nil, err
-	}
 	out := &MirrorACMEChallengeRequest{
 		Domain:            domain,
 		Action:            strings.ToLower(strings.TrimSpace(req.Action)),
 		ListenMode:        listenMode,
 		ListenPort:        req.ListenPort,
-		SNIMux:            sniMux,
 		HAProxyMirrorPort: req.HAProxyMirrorPort,
 	}
 	switch out.Action {
@@ -568,14 +558,14 @@ func validateMirrorSyncItem(item MirrorSyncItem) (MirrorSyncItem, error) {
 		item.ListenMode = MirrorListenModeDedicatedPort
 	}
 	switch item.ListenMode {
-	case MirrorListenModeDedicatedPort, MirrorListenModeAgentSNIMux, MirrorListenModeHAProxySNI:
+	case MirrorListenModeDedicatedPort, MirrorListenModeHAProxySNI:
 	default:
 		return MirrorSyncItem{}, fmt.Errorf("%w: unsupported mirror listen_mode", ErrInvalidRequest)
 	}
 	if item.ListenPort < 1 || item.ListenPort > 65535 {
 		return MirrorSyncItem{}, fmt.Errorf("%w: listen_port must be in 1..65535", ErrInvalidRequest)
 	}
-	if (item.ListenMode == MirrorListenModeAgentSNIMux || item.ListenMode == MirrorListenModeHAProxySNI) && item.ListenPort != 443 {
+	if item.ListenMode == MirrorListenModeHAProxySNI && item.ListenPort != 443 {
 		return MirrorSyncItem{}, fmt.Errorf("%w: listen_port must be 443 for %s", ErrInvalidRequest, item.ListenMode)
 	}
 	if strings.TrimSpace(item.CertPEM) == "" || strings.TrimSpace(item.KeyPEM) == "" {
@@ -585,29 +575,6 @@ func validateMirrorSyncItem(item MirrorSyncItem) (MirrorSyncItem, error) {
 		return MirrorSyncItem{}, fmt.Errorf("%w: sub_prefix is required", ErrInvalidRequest)
 	}
 	return item, nil
-}
-
-func normalizeSNIMuxXrayTarget(src *SNIMuxXrayTarget) (*SNIMuxXrayTarget, error) {
-	if src == nil {
-		return nil, nil
-	}
-	out := &SNIMuxXrayTarget{
-		Enabled:    src.Enabled,
-		TargetAddr: strings.TrimSpace(src.TargetAddr),
-	}
-	if len(src.ServerNames) > 0 {
-		out.ServerNames = make([]string, 0, len(src.ServerNames))
-		for _, sni := range src.ServerNames {
-			trimmed := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(sni), "."))
-			if trimmed != "" {
-				out.ServerNames = append(out.ServerNames, trimmed)
-			}
-		}
-	}
-	if out.Enabled && out.TargetAddr == "" {
-		return nil, fmt.Errorf("%w: sni_mux target_addr is required when enabled", ErrInvalidRequest)
-	}
-	return out, nil
 }
 
 // InstallCore calls POST /agent/v1/core/install to start an asynchronous

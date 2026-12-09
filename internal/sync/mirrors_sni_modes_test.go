@@ -17,12 +17,12 @@ import (
 	"github.com/prorok210/waygate/internal/store"
 )
 
-type fakeACMEForSNIMux struct {
+type fakeACMEForMirrorModes struct {
 	t       *testing.T
 	onIssue func(ctx context.Context, req acme.IssueRequest)
 }
 
-func (f *fakeACMEForSNIMux) Issue(ctx context.Context, req acme.IssueRequest) (*acme.IssuedCert, error) {
+func (f *fakeACMEForMirrorModes) Issue(ctx context.Context, req acme.IssueRequest) (*acme.IssuedCert, error) {
 	if f.onIssue != nil {
 		f.onIssue(ctx, req)
 	}
@@ -44,7 +44,7 @@ func (f *fakeACMEForSNIMux) Issue(ctx context.Context, req acme.IssueRequest) (*
 	}, nil
 }
 
-func TestPreflightAndValidationForAgentSNIMuxAndHAProxySNI(t *testing.T) {
+func TestPreflightAndValidationModeMatrixAndPortCollisions(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	st, box := openAgentFirstTestStoreAndBox(t)
@@ -53,15 +53,30 @@ func TestPreflightAndValidationForAgentSNIMuxAndHAProxySNI(t *testing.T) {
 	xrayNoMux := createMirrorTestNode(t, st, "xray-no-mux", store.NodeConnectionModeReverse)
 	xrayNoMux.CoreType = core.CoreTypeXray
 	xrayNoMux.ExitSNIMux = false
-	xrayNoMux.DirectPort = 443
+	xrayNoMux.DirectPort = 8443
+	xrayNoMux.TransitPort = 8444
+	xrayNoMux.CoverTLSPort = 9443
 	xrayNoMux.RealitySNI = "www.example.com"
 	require.NoError(t, st.UpdateNode(ctx, xrayNoMux))
 
-	// 2. Xray node with exit_sni_mux=true.
+	// Add an enabled chain with custom client entry_port=8446 on xrayNoMux.
+	chainCustom := &store.Chain{
+		Name:       "c-custom-entry",
+		Label:      "Custom Entry",
+		EntryPort:  8446,
+		EgressMode: "direct",
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &xrayNoMux.ID, TransitFamily: "ipv4"}},
+	}
+	require.NoError(t, st.CreateChain(ctx, chainCustom))
+
+	// 2. Xray node with exit_sni_mux=true (external SNI proxy like nginx on :443 -> Xray on direct_port=8443).
 	xrayWithMux := createMirrorTestNode(t, st, "xray-with-mux", store.NodeConnectionModeReverse)
 	xrayWithMux.CoreType = core.CoreTypeXray
 	xrayWithMux.ExitSNIMux = true
 	xrayWithMux.DirectPort = 8443
+	xrayWithMux.TransitPort = 8444
+	xrayWithMux.CoverTLSPort = 9443
 	xrayWithMux.RealitySNI = "www.example.com"
 	require.NoError(t, st.UpdateNode(ctx, xrayWithMux))
 
@@ -77,8 +92,8 @@ func TestPreflightAndValidationForAgentSNIMuxAndHAProxySNI(t *testing.T) {
 	haNode.CoreConfigJSON = `{"sni_routing_mode":"auto"}`
 	require.NoError(t, st.UpdateNode(ctx, haNode))
 
-	// Unprivileged CAP_NET_BIND_SERVICE=false on xrayNoMux, xrayWithMux initially.
-	noCapClient := &fakeMirrorAgentClient{
+	// Unprivileged agents on Xray and HAProxy nodes (no CAP_NET_BIND_SERVICE required).
+	xrayClient := &fakeMirrorAgentClient{
 		fakeLifecycleAgentClient: &fakeLifecycleAgentClient{
 			fakeCoreAgentClient: &fakeCoreAgentClient{coreType: core.CoreTypeXray},
 			installedCores:      []proto.InstalledCoreInfo{{Type: core.CoreTypeXray, Available: true}},
@@ -86,22 +101,20 @@ func TestPreflightAndValidationForAgentSNIMuxAndHAProxySNI(t *testing.T) {
 		mirrorSupported:       true,
 		canBindPrivilegedPort: false,
 	}
-	privXrayClient := &fakeMirrorAgentClient{
+	noneUnprivClient := &fakeMirrorAgentClient{
 		fakeLifecycleAgentClient: &fakeLifecycleAgentClient{
-			fakeCoreAgentClient: &fakeCoreAgentClient{coreType: core.CoreTypeXray},
-			installedCores:      []proto.InstalledCoreInfo{{Type: core.CoreTypeXray, Available: true}},
+			fakeCoreAgentClient: &fakeCoreAgentClient{coreType: core.CoreTypeNone},
 		},
 		mirrorSupported:       true,
-		canBindPrivilegedPort: true,
+		canBindPrivilegedPort: false,
 	}
-	noneClient := &fakeMirrorAgentClient{
+	nonePrivClient := &fakeMirrorAgentClient{
 		fakeLifecycleAgentClient: &fakeLifecycleAgentClient{
 			fakeCoreAgentClient: &fakeCoreAgentClient{coreType: core.CoreTypeNone},
 		},
 		mirrorSupported:       true,
 		canBindPrivilegedPort: true,
 	}
-	// HAProxy node agent intentionally reports CanBindPrivilegedPort=false because HAProxy owns :443.
 	haClient := &fakeMirrorAgentClient{
 		fakeLifecycleAgentClient: &fakeLifecycleAgentClient{
 			fakeCoreAgentClient: &fakeCoreAgentClient{coreType: core.CoreTypeHAProxy},
@@ -113,9 +126,9 @@ func TestPreflightAndValidationForAgentSNIMuxAndHAProxySNI(t *testing.T) {
 
 	factory := &mirrorTestClientFactory{
 		byNode: map[int64]AgentClient{
-			xrayNoMux.ID:   noCapClient,
-			xrayWithMux.ID: noCapClient,
-			noneNode.ID:    noneClient,
+			xrayNoMux.ID:   xrayClient,
+			xrayWithMux.ID: xrayClient,
+			noneNode.ID:    noneUnprivClient,
 			haNode.ID:      haClient,
 		},
 	}
@@ -124,7 +137,7 @@ func TestPreflightAndValidationForAgentSNIMuxAndHAProxySNI(t *testing.T) {
 		Store:   st,
 		Box:     box,
 		Clients: factory,
-		ACME:    &fakeACMEForSNIMux{t: t},
+		ACME:    &fakeACMEForMirrorModes{t: t},
 		ResolveIPs: func(_ context.Context, _ string) ([]netip.Addr, error) {
 			return []netip.Addr{netip.MustParseAddr("198.51.100.10")}, nil
 		},
@@ -132,52 +145,23 @@ func TestPreflightAndValidationForAgentSNIMuxAndHAProxySNI(t *testing.T) {
 	require.NoError(t, err)
 	defer mgr.Close()
 
-	// A. Preflight agent_sni_mux on xray-no-mux returns BOTH xray_exit_sni_mux_disabled AND missing_cap_net_bind_service + snippet.
-	pfNoMux, err := mgr.PreflightMirror(ctx, MirrorPreflightInput{
-		NodeID:     xrayNoMux.ID,
+	certPEM, keyPEM, _, _ := generateSyncTestCertPEM(t, "sub.example.com", time.Now().Add(-time.Hour), time.Now().Add(24*time.Hour))
+
+	// A. Removed agent_sni_mux mode is rejected fail-closed in both preflight and CreateMirror.
+	pfMux, err := mgr.PreflightMirror(ctx, MirrorPreflightInput{
+		NodeID:     xrayWithMux.ID,
 		Domain:     "sub.example.com",
-		ListenMode: store.MirrorListenModeAgentSNIMux,
+		ListenMode: "agent_sni_mux",
 		ListenPort: 443,
-		TLSMode:    store.MirrorTLSModeACMEALPN01,
 	})
 	require.NoError(t, err)
-	assert.False(t, pfNoMux.OK)
-	assert.Equal(t, core.CoreTypeXray, pfNoMux.NodeCoreType)
-	require.NotNil(t, pfNoMux.ExitSNIMux)
-	assert.False(t, *pfNoMux.ExitSNIMux)
-	require.Len(t, pfNoMux.Hints, 2)
-	assert.Equal(t, "xray_exit_sni_mux_disabled", pfNoMux.Hints[0].Code)
-	assert.Equal(t, "missing_cap_net_bind_service", pfNoMux.Hints[1].Code)
-	assert.Contains(t, pfNoMux.Hints[1].Snippet, "CAP_NET_BIND_SERVICE")
+	assert.False(t, pfMux.OK)
+	assert.NotEmpty(t, pfMux.Errors)
 
-	// B. Switch xrayWithMux client to CAP_NET_BIND_SERVICE=true -> OK, and rejects collision with reality_sni.
-	factory.byNode[xrayWithMux.ID] = privXrayClient
-	pfOK, err := mgr.PreflightMirror(ctx, MirrorPreflightInput{
-		NodeID:     xrayWithMux.ID,
-		Domain:     "sub-mux.example.com",
-		ListenMode: store.MirrorListenModeAgentSNIMux,
-		TLSMode:    store.MirrorTLSModeACMEALPN01,
-	})
-	require.NoError(t, err)
-	assert.True(t, pfOK.OK)
-	require.NotNil(t, pfOK.ExitSNIMux)
-	assert.True(t, *pfOK.ExitSNIMux)
-
-	pfCollision, err := mgr.PreflightMirror(ctx, MirrorPreflightInput{
-		NodeID:     xrayWithMux.ID,
-		Domain:     "www.example.com",
-		ListenMode: store.MirrorListenModeAgentSNIMux,
-	})
-	require.NoError(t, err)
-	assert.False(t, pfCollision.OK)
-	assert.Equal(t, "domain_conflicts_reality_sni", pfCollision.Hints[0].Code)
-
-	// C. CreateMirror with agent_sni_mux on xray-no-mux fails validation fail-closed.
-	certPEM, keyPEM, _, _ := generateSyncTestCertPEM(t, "sub-mux.example.com", time.Now().Add(-time.Hour), time.Now().Add(24*time.Hour))
 	_, err = mgr.CreateMirror(ctx, CreateMirrorInput{
-		NodeID:     xrayNoMux.ID,
-		Domain:     "sub-mux.example.com",
-		ListenMode: store.MirrorListenModeAgentSNIMux,
+		NodeID:     noneNode.ID,
+		Domain:     "sub.example.com",
+		ListenMode: "agent_sni_mux",
 		ListenPort: 443,
 		TLSMode:    store.MirrorTLSModeCustomPEM,
 		CertPEM:    certPEM,
@@ -185,43 +169,158 @@ func TestPreflightAndValidationForAgentSNIMuxAndHAProxySNI(t *testing.T) {
 	})
 	require.ErrorIs(t, err, ErrMirrorInvalid)
 
-	// D. Two agent_sni_mux mirrors on xrayWithMux share :443 cleanly and pass SNIMux target to agent.
-	_, err = mgr.CreateMirror(ctx, CreateMirrorInput{
+	// B. Xray node (exit_sni_mux=false):
+	//    - :443 forbidden (no CAP_NET_BIND_SERVICE snippet emitted for Xray)
+	//    - :8443 allowed (direct_port not bound when exit_sni_mux=false)
+	//    - :8444 (transit_port), :9443 (cover_tls_port), :8446 (chain entry_port) forbidden!
+	pfXray443, err := mgr.PreflightMirror(ctx, MirrorPreflightInput{
+		NodeID:     xrayNoMux.ID,
+		Domain:     "sub.example.com",
+		ListenMode: store.MirrorListenModeDedicatedPort,
+		ListenPort: 443,
+	})
+	require.NoError(t, err)
+	assert.False(t, pfXray443.OK)
+	assert.True(t, pfXray443.PortConflict)
+	require.Len(t, pfXray443.Hints, 1)
+	assert.Equal(t, "port_conflicts_xray_443", pfXray443.Hints[0].Code)
+
+	pfXray8443OK, err := mgr.PreflightMirror(ctx, MirrorPreflightInput{
+		NodeID:     xrayNoMux.ID,
+		Domain:     "sub.example.com",
+		ListenMode: store.MirrorListenModeDedicatedPort,
+		ListenPort: 8443,
+	})
+	require.NoError(t, err)
+	assert.True(t, pfXray8443OK.OK)
+	assert.False(t, pfXray8443OK.PortConflict)
+
+	for _, tc := range []struct {
+		name string
+		port int
+		code string
+	}{
+		{"transit_port", 8444, "port_conflicts_xray_transit_port"},
+		{"cover_tls_port", 9443, "port_conflicts_xray_cover_tls_port"},
+		{"chain_entry_port", 8446, "port_conflicts_chain_entry_port"},
+	} {
+		pf, perr := mgr.PreflightMirror(ctx, MirrorPreflightInput{
+			NodeID:     xrayNoMux.ID,
+			Domain:     "sub.example.com",
+			ListenMode: store.MirrorListenModeDedicatedPort,
+			ListenPort: tc.port,
+		})
+		require.NoError(t, perr, tc.name)
+		assert.False(t, pf.OK, tc.name)
+		assert.True(t, pf.PortConflict, tc.name)
+		require.NotEmpty(t, pf.Hints, tc.name)
+		assert.Equal(t, tc.code, pf.Hints[0].Code, tc.name)
+
+		_, cerr := mgr.CreateMirror(ctx, CreateMirrorInput{
+			NodeID:     xrayNoMux.ID,
+			Domain:     "sub.example.com",
+			ListenMode: store.MirrorListenModeDedicatedPort,
+			ListenPort: tc.port,
+			TLSMode:    store.MirrorTLSModeCustomPEM,
+			CertPEM:    certPEM,
+			KeyPEM:     keyPEM,
+		})
+		require.ErrorIs(t, cerr, ErrMirrorConflict, tc.name)
+	}
+
+	// C. Xray node (exit_sni_mux=true): BOTH :443 AND direct_port (:8443) are forbidden; :2096 succeeds.
+	for _, tc := range []struct {
+		port int
+		code string
+	}{
+		{443, "port_conflicts_xray_443"},
+		{8443, "port_conflicts_xray_direct_port"},
+	} {
+		pf, perr := mgr.PreflightMirror(ctx, MirrorPreflightInput{
+			NodeID:     xrayWithMux.ID,
+			Domain:     "sub.example.com",
+			ListenMode: store.MirrorListenModeDedicatedPort,
+			ListenPort: tc.port,
+		})
+		require.NoError(t, perr)
+		assert.False(t, pf.OK)
+		assert.True(t, pf.PortConflict)
+		require.NotEmpty(t, pf.Hints)
+		assert.Equal(t, tc.code, pf.Hints[0].Code)
+
+		_, cerr := mgr.CreateMirror(ctx, CreateMirrorInput{
+			NodeID:     xrayWithMux.ID,
+			Domain:     "sub.example.com",
+			ListenMode: store.MirrorListenModeDedicatedPort,
+			ListenPort: tc.port,
+			TLSMode:    store.MirrorTLSModeCustomPEM,
+			CertPEM:    certPEM,
+			KeyPEM:     keyPEM,
+		})
+		require.ErrorIs(t, cerr, ErrMirrorConflict)
+	}
+
+	pfXray2096, err := mgr.PreflightMirror(ctx, MirrorPreflightInput{
 		NodeID:     xrayWithMux.ID,
-		Domain:     "sub-mux.example.com",
-		ListenMode: store.MirrorListenModeAgentSNIMux,
+		Domain:     "sub.example.com",
+		ListenMode: store.MirrorListenModeDedicatedPort,
+		ListenPort: 2096,
+	})
+	require.NoError(t, err)
+	assert.True(t, pfXray2096.OK)
+
+	// D. core_type=none node: dedicated_port:443 requires CAP_NET_BIND_SERVICE (shows drop-in snippet when missing),
+	//    and succeeds once privileged bind is available (serving multiple domains on :443 via SNI).
+	pfNoneUnpriv, err := mgr.PreflightMirror(ctx, MirrorPreflightInput{
+		NodeID:     noneNode.ID,
+		Domain:     "none-1.example.com",
+		ListenMode: store.MirrorListenModeDedicatedPort,
+		ListenPort: 443,
+		TLSMode:    store.MirrorTLSModeACMEALPN01,
+	})
+	require.NoError(t, err)
+	assert.False(t, pfNoneUnpriv.OK)
+	assert.False(t, pfNoneUnpriv.PortConflict)
+	require.Len(t, pfNoneUnpriv.Hints, 1)
+	assert.Equal(t, "missing_cap_net_bind_service", pfNoneUnpriv.Hints[0].Code)
+	assert.Contains(t, pfNoneUnpriv.Hints[0].Snippet, "CAP_NET_BIND_SERVICE")
+
+	factory.byNode[noneNode.ID] = nonePrivClient
+	pfNonePriv, err := mgr.PreflightMirror(ctx, MirrorPreflightInput{
+		NodeID:     noneNode.ID,
+		Domain:     "none-1.example.com",
+		ListenMode: store.MirrorListenModeDedicatedPort,
+		ListenPort: 443,
+		TLSMode:    store.MirrorTLSModeACMEALPN01,
+	})
+	require.NoError(t, err)
+	assert.True(t, pfNonePriv.OK)
+
+	noneCert1, noneKey1, _, _ := generateSyncTestCertPEM(t, "none-1.example.com", time.Now().Add(-time.Hour), time.Now().Add(24*time.Hour))
+	_, err = mgr.CreateMirror(ctx, CreateMirrorInput{
+		NodeID:     noneNode.ID,
+		Domain:     "none-1.example.com",
+		ListenMode: store.MirrorListenModeDedicatedPort,
 		ListenPort: 443,
 		TLSMode:    store.MirrorTLSModeCustomPEM,
-		CertPEM:    certPEM,
-		KeyPEM:     keyPEM,
+		CertPEM:    noneCert1,
+		KeyPEM:     noneKey1,
 	})
 	require.NoError(t, err)
 
-	pfSecondMux, err := mgr.PreflightMirror(ctx, MirrorPreflightInput{
-		NodeID:     xrayWithMux.ID,
-		Domain:     "sub-mux2.example.com",
-		ListenMode: store.MirrorListenModeAgentSNIMux,
+	// Second distinct domain on same core_type=none node on :443 shares the listener via TLS SNI.
+	pfNoneSecond, err := mgr.PreflightMirror(ctx, MirrorPreflightInput{
+		NodeID:     noneNode.ID,
+		Domain:     "none-2.example.com",
+		ListenMode: store.MirrorListenModeDedicatedPort,
 		ListenPort: 443,
 	})
 	require.NoError(t, err)
-	assert.True(t, pfSecondMux.OK)
-	assert.False(t, pfSecondMux.PortConflict)
+	assert.True(t, pfNoneSecond.OK)
+	assert.False(t, pfNoneSecond.PortConflict)
 
-	var lastXraySync proto.SyncMirrorsRequest
-	require.Eventually(t, func() bool {
-		req, ok := privXrayClient.lastSyncRequest()
-		if !ok {
-			return false
-		}
-		lastXraySync = req
-		return true
-	}, 3*time.Second, 15*time.Millisecond)
-	require.NotNil(t, lastXraySync.SNIMux)
-	assert.True(t, lastXraySync.SNIMux.Enabled)
-	assert.Equal(t, "127.0.0.1:8443", lastXraySync.SNIMux.TargetAddr)
-	assert.Equal(t, []string{"www.example.com"}, lastXraySync.SNIMux.ServerNames)
-
-	// E. haproxy_sni preflight fails on non-haproxy node and succeeds on haproxy node even without CAP_NET_BIND_SERVICE.
+	// E. haproxy_sni preflight fails on non-haproxy node and succeeds on haproxy node without CAP_NET_BIND_SERVICE;
+	//    dedicated_port:443 on haproxy node is rejected because HAProxy owns :443.
 	pfHABadNode, err := mgr.PreflightMirror(ctx, MirrorPreflightInput{
 		NodeID:     noneNode.ID,
 		Domain:     "ha.example.com",
@@ -231,6 +330,17 @@ func TestPreflightAndValidationForAgentSNIMuxAndHAProxySNI(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, pfHABadNode.OK)
 	assert.Equal(t, "haproxy_required", pfHABadNode.Hints[0].Code)
+
+	pfHADed443, err := mgr.PreflightMirror(ctx, MirrorPreflightInput{
+		NodeID:     haNode.ID,
+		Domain:     "ha.example.com",
+		ListenMode: store.MirrorListenModeDedicatedPort,
+		ListenPort: 443,
+	})
+	require.NoError(t, err)
+	assert.False(t, pfHADed443.OK)
+	assert.True(t, pfHADed443.PortConflict)
+	assert.Equal(t, "port_conflicts_haproxy_port", pfHADed443.Hints[0].Code)
 
 	pfHAOK, err := mgr.PreflightMirror(ctx, MirrorPreflightInput{
 		NodeID:     haNode.ID,
@@ -243,7 +353,7 @@ func TestPreflightAndValidationForAgentSNIMuxAndHAProxySNI(t *testing.T) {
 	assert.True(t, pfHAOK.OK)
 	assert.False(t, pfHAOK.CanBindPrivilegedPort)
 
-	// F. Cannot bind haproxy_sni mirror on dedicated port != 443.
+	// F. Cannot bind haproxy_sni mirror on port != 443.
 	_, err = mgr.CreateMirror(ctx, CreateMirrorInput{
 		NodeID:     haNode.ID,
 		Domain:     "ha.example.com",
@@ -252,29 +362,6 @@ func TestPreflightAndValidationForAgentSNIMuxAndHAProxySNI(t *testing.T) {
 		TLSMode:    store.MirrorTLSModeACMEALPN01,
 	})
 	require.ErrorIs(t, err, ErrMirrorInvalid)
-
-	// G. None node serves agent_sni_mux without SNIMux target.
-	noneCert, noneKey, _, _ := generateSyncTestCertPEM(t, "none-mux.example.com", time.Now().Add(-time.Hour), time.Now().Add(24*time.Hour))
-	_, err = mgr.CreateMirror(ctx, CreateMirrorInput{
-		NodeID:     noneNode.ID,
-		Domain:     "none-mux.example.com",
-		ListenMode: store.MirrorListenModeAgentSNIMux,
-		ListenPort: 443,
-		TLSMode:    store.MirrorTLSModeCustomPEM,
-		CertPEM:    noneCert,
-		KeyPEM:     noneKey,
-	})
-	require.NoError(t, err)
-	var lastNoneSync proto.SyncMirrorsRequest
-	require.Eventually(t, func() bool {
-		req, ok := noneClient.lastSyncRequest()
-		if !ok {
-			return false
-		}
-		lastNoneSync = req
-		return true
-	}, 3*time.Second, 15*time.Millisecond)
-	assert.Nil(t, lastNoneSync.SNIMux)
 }
 
 func TestHAProxySNICoordinatedSyncACMEAndCoreSwitchGuard(t *testing.T) {
@@ -287,6 +374,11 @@ func TestHAProxySNICoordinatedSyncACMEAndCoreSwitchGuard(t *testing.T) {
 	haNode.CoreConfigJSON = `{"sni_routing_mode":"auto","bind_ipv4":true,"bind_ipv6":false}`
 	require.NoError(t, st.UpdateNode(ctx, haNode))
 
+	noneNode := createMirrorTestNode(t, st, "none-443", store.NodeConnectionModeReverse)
+	noneNode.CoreType = core.CoreTypeNone
+	noneNode.CoreConfigJSON = "{}"
+	require.NoError(t, st.UpdateNode(ctx, noneNode))
+
 	haAgent := &fakeMirrorAgentClient{
 		fakeLifecycleAgentClient: &fakeLifecycleAgentClient{
 			fakeCoreAgentClient: &fakeCoreAgentClient{coreType: core.CoreTypeHAProxy},
@@ -295,7 +387,15 @@ func TestHAProxySNICoordinatedSyncACMEAndCoreSwitchGuard(t *testing.T) {
 		mirrorSupported:       true,
 		canBindPrivilegedPort: false,
 	}
-	// Make ApplyCoreConfig echo the hash back so SyncNode succeeds deterministically.
+	noneAgent := &fakeMirrorAgentClient{
+		fakeLifecycleAgentClient: &fakeLifecycleAgentClient{
+			fakeCoreAgentClient: &fakeCoreAgentClient{coreType: core.CoreTypeNone},
+			installedCores:      []proto.InstalledCoreInfo{{Type: core.CoreTypeXray, Available: true, Version: "25.3.0"}},
+		},
+		mirrorSupported:       true,
+		canBindPrivilegedPort: true,
+	}
+
 	var (
 		mu             sync.Mutex
 		appliedConfigs []string
@@ -309,7 +409,7 @@ func TestHAProxySNICoordinatedSyncACMEAndCoreSwitchGuard(t *testing.T) {
 		},
 	}
 
-	factory := &mirrorTestClientFactory{byNode: map[int64]AgentClient{haNode.ID: syncCli}}
+	factory := &mirrorTestClientFactory{byNode: map[int64]AgentClient{haNode.ID: syncCli, noneNode.ID: noneAgent}}
 	syncer, err := NewClusterSyncer(SyncerConfig{
 		Store:             st,
 		Box:               box,
@@ -319,7 +419,7 @@ func TestHAProxySNICoordinatedSyncACMEAndCoreSwitchGuard(t *testing.T) {
 	require.NoError(t, err)
 
 	var order []string
-	acmeHook := &fakeACMEForSNIMux{
+	acmeHook := &fakeACMEForMirrorModes{
 		t: t,
 		onIssue: func(_ context.Context, _ acme.IssueRequest) {
 			mu.Lock()
@@ -364,7 +464,6 @@ func TestHAProxySNICoordinatedSyncACMEAndCoreSwitchGuard(t *testing.T) {
 		haAgent.syncMu.Unlock()
 		return nChall > 0 && !mgr.isProvisioningInFlight(created.ID)
 	}, 3*time.Second, 15*time.Millisecond)
-
 	mu.Lock()
 	require.GreaterOrEqual(t, len(appliedConfigs), 1)
 	assert.Equal(t, []string{"acme_issue_configs=1"}, order)
@@ -374,15 +473,29 @@ func TestHAProxySNICoordinatedSyncACMEAndCoreSwitchGuard(t *testing.T) {
 	assert.Contains(t, cfgAfterCreate, "use_backend waygate_sub_mirror if waygate_sub_mirror_sni")
 	assert.Contains(t, cfgAfterCreate, "server srv_waygate_sub_mirror 127.0.0.1:19555 send-proxy-v2")
 
-	// SetMirrorACMEChallenge must pass ListenMode=haproxy_sni & HAProxyMirrorPort=19555.
 	haAgent.syncMu.Lock()
 	require.NotEmpty(t, haAgent.challengeCalls)
 	assert.Equal(t, store.MirrorListenModeHAProxySNI, haAgent.challengeCalls[0].ListenMode)
 	assert.Equal(t, 19555, haAgent.challengeCalls[0].HAProxyMirrorPort)
 	haAgent.syncMu.Unlock()
 
-	// SwitchNodeCore away from haproxy must fail closed while enabled haproxy_sni mirror exists.
+	// SwitchNodeCore away from haproxy fails closed while enabled haproxy_sni mirror exists.
 	_, err = syncer.SwitchNodeCore(ctx, haNode.ID, core.CoreTypeXray)
+	require.ErrorIs(t, err, ErrConfigConflict)
+
+	// SwitchNodeCore from none -> xray fails closed while enabled dedicated_port:443 mirror exists.
+	noneCert, noneKey, _, _ := generateSyncTestCertPEM(t, "none443.example.com", time.Now().Add(-time.Hour), time.Now().Add(24*time.Hour))
+	_, err = mgr.CreateMirror(ctx, CreateMirrorInput{
+		NodeID:     noneNode.ID,
+		Domain:     "none443.example.com",
+		ListenMode: store.MirrorListenModeDedicatedPort,
+		ListenPort: 443,
+		TLSMode:    store.MirrorTLSModeCustomPEM,
+		CertPEM:    noneCert,
+		KeyPEM:     noneKey,
+	})
+	require.NoError(t, err)
+	_, err = syncer.SwitchNodeCore(ctx, noneNode.ID, core.CoreTypeXray)
 	require.ErrorIs(t, err, ErrConfigConflict)
 
 	// DeleteMirror removes the ACL & backend from haproxy.cfg cleanly.

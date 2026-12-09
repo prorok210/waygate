@@ -14,7 +14,6 @@ import { providersQueries } from '@/modules/providers';
 import { type MirrorRecordDTO, mirrorsQueries } from '../api/mirrors.queries';
 import { useMirrorForm } from '../hooks/useMirrorForm';
 import { DEFAULT_MIRROR_SETTINGS, type MirrorSettingsDTO } from '../model/mirrorSettings';
-import { nodeHasExitSniMux } from '../model/mirrorValidation';
 import { MirrorDomainField } from './MirrorDomainField';
 import type { DnsProviderChoice } from './MirrorFormACMESection';
 import { MirrorFormAdvancedSection } from './MirrorFormAdvancedSection';
@@ -155,7 +154,6 @@ function MirrorFormDrawerBody({
 
   const selectedNode = reverseNodes.find((n) => String(n.id) === form.values.node_id);
   const selectedCoreType = (selectedNode?.core_type ?? '').trim().toLowerCase();
-  const selectedHasExitMux = nodeHasExitSniMux(selectedNode);
 
   const selectedDnsProvider = dnsProviders.find(
     (entry) => String(entry.provider.id) === form.values.dns_provider_id,
@@ -240,10 +238,6 @@ function MirrorFormDrawerBody({
           onRegenerate={form.regenerateSubdomain}
           onSwitchMode={form.switchDomainMode}
         />
-
-        {form.values.listen_mode === 'agent_sni_mux' && selectedCoreType === 'xray' && !selectedHasExitMux ? (
-          <InlineAlertBanner severity="warning" message={t('mirrors.form.xrayExitSniMuxOffNotice')} />
-        ) : null}
 
         {form.preflightError ? <InlineAlertBanner severity="error" message={form.preflightError} /> : null}
 

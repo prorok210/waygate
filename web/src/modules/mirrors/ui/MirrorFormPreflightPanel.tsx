@@ -26,7 +26,6 @@ export function MirrorFormPreflightPanel({
   const [copiedSnippet, setCopiedSnippet] = useState(false);
 
   const hints = result.hints ?? [];
-  const hasCapHint = hints.some((h) => h.code === 'missing_cap_net_bind_service');
   const isCleanPass =
     result.ok && result.errors.length === 0 && result.warnings.length === 0 && hints.length === 0;
 
@@ -66,17 +65,6 @@ export function MirrorFormPreflightPanel({
               label={t('mirrors.form.preflightNodeCore', { core: result.node_core_type })}
             />
           ) : null}
-          {result.exit_sni_mux !== undefined ? (
-            <StatusBadge
-              tone={result.exit_sni_mux ? 'ok' : 'warn'}
-              size="sm"
-              label={
-                result.exit_sni_mux
-                  ? t('mirrors.form.preflightExitSniMuxOn')
-                  : t('mirrors.form.preflightExitSniMuxOff')
-              }
-            />
-          ) : null}
           <StatusBadge
             tone={result.node_online ? 'ok' : 'crit'}
             label={
@@ -105,9 +93,11 @@ export function MirrorFormPreflightPanel({
       <span className="type-meta text-fg-secondary">
         {listenMode === 'haproxy_sni'
           ? t('mirrors.form.preflightHaproxyNoPrivNeeded')
-          : result.can_bind_privileged_port
-            ? t('mirrors.form.preflightPrivOk')
-            : t('mirrors.form.preflightPrivNo')}
+          : result.node_core_type === 'xray'
+            ? t('mirrors.form.preflightXrayNoPrivNeeded')
+            : result.can_bind_privileged_port
+              ? t('mirrors.form.preflightPrivOk')
+              : t('mirrors.form.preflightPrivNo')}
       </span>
 
       {autoDns ? (
@@ -145,19 +135,6 @@ export function MirrorFormPreflightPanel({
           }}
         />
       ))}
-
-      {!hasCapHint &&
-      listenMode === 'agent_sni_mux' &&
-      result.node_online &&
-      !result.can_bind_privileged_port ? (
-        <PreflightDropInBox
-          snippet={SYSTEMD_CAP_NET_BIND_DROPIN_SNIPPET}
-          copied={copiedSnippet}
-          onCopy={() => {
-            void copySnippet(SYSTEMD_CAP_NET_BIND_DROPIN_SNIPPET);
-          }}
-        />
-      ) : null}
     </div>
   );
 }
@@ -171,23 +148,9 @@ function PreflightHintCard({
   copied: boolean;
   onCopy: (snippet: string) => void;
 }) {
-  const { t } = useI18n();
-
   if (hint.code === 'missing_cap_net_bind_service') {
     const snippet = hint.snippet || SYSTEMD_CAP_NET_BIND_DROPIN_SNIPPET;
     return <PreflightDropInBox snippet={snippet} copied={copied} onCopy={() => onCopy(snippet)} />;
-  }
-
-  if (hint.code === 'xray_exit_sni_mux_disabled') {
-    return (
-      <div data-testid="mirror-preflight-hint-exit-sni-mux">
-        <InlineAlertBanner
-          severity="warning"
-          title={t('mirrors.form.preflightExitSniMuxHintTitle')}
-          message={t('mirrors.form.preflightExitSniMuxHintBody')}
-        />
-      </div>
-    );
   }
 
   return (

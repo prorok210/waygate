@@ -71,7 +71,6 @@ func (f *fakeMirrorAgentClient) SyncMirrors(_ context.Context, req *proto.SyncMi
 	defer f.syncMu.Unlock()
 	cp := proto.SyncMirrorsRequest{
 		Mirrors:           append([]proto.MirrorSyncItem(nil), req.Mirrors...),
-		SNIMux:            req.SNIMux,
 		HAProxyMirrorPort: req.HAProxyMirrorPort,
 	}
 	f.syncCalls = append(f.syncCalls, cp)
@@ -628,7 +627,7 @@ func TestMirrorManagerBindFailureNotOverwrittenByHealthLoopAndCheck(t *testing.T
 	certPEM, keyPEM, pair, _ := generateSyncTestCertPEM(t, "bind.example.com", now.Add(-time.Hour), now.Add(48*time.Hour))
 	healthSrvAddr := startFakeMirrorHealthServer(t, pair, func() int { return http.StatusOK })
 
-	const bindErrMsg = "HTTP 422 mirror_bind_failed: listen tcp :443: bind: address already in use"
+	const bindErrMsg = "HTTP 422 mirror_bind_failed: listen tcp :2096: bind: address already in use"
 	fakeCli := &fakeMirrorAgentClient{
 		fakeLifecycleAgentClient: &fakeLifecycleAgentClient{
 			fakeCoreAgentClient: &fakeCoreAgentClient{coreType: core.CoreTypeXray},
@@ -664,7 +663,7 @@ func TestMirrorManagerBindFailureNotOverwrittenByHealthLoopAndCheck(t *testing.T
 	defer mgr.Close()
 
 	created, err := mgr.CreateMirror(ctx, CreateMirrorInput{
-		NodeID: revNode.ID, Domain: "bind.example.com", ListenPort: 443, CertPEM: certPEM, KeyPEM: keyPEM,
+		NodeID: revNode.ID, Domain: "bind.example.com", ListenPort: 2096, CertPEM: certPEM, KeyPEM: keyPEM,
 	})
 	require.NoError(t, err)
 	assert.Equal(t, store.MirrorStatusProvisioning, created.Status)
@@ -774,13 +773,13 @@ func TestMirrorManagerPartialRollbackProbesRunningMirrorAndPreservesFailedBind(t
 		return gerr == nil && !mgr.isProvisioningInFlight(mirrorA.ID) && cur.Status == store.MirrorStatusActive
 	}, 3*time.Second, 15*time.Millisecond)
 
-	// Adding mirror B fails bind on :443, leaving mirror A running on agent (partial rollback).
+	// Adding mirror B fails bind on :2096, leaving mirror A running on agent (partial rollback).
 	fakeCli.syncMu.Lock()
-	fakeCli.syncErr = errors.New("HTTP 422 mirror_bind_failed: listen tcp :443: bind: address already in use")
+	fakeCli.syncErr = errors.New("HTTP 422 mirror_bind_failed: listen tcp :2096: bind: address already in use")
 	fakeCli.syncMu.Unlock()
 
 	mirrorB, err := mgr.CreateMirror(ctx, CreateMirrorInput{
-		NodeID: revNode.ID, Domain: "conflict.example.com", ListenPort: 443, CertPEM: certB, KeyPEM: keyB,
+		NodeID: revNode.ID, Domain: "conflict.example.com", ListenPort: 2096, CertPEM: certB, KeyPEM: keyB,
 	})
 	require.NoError(t, err)
 	assert.Equal(t, store.MirrorStatusProvisioning, mirrorB.Status)

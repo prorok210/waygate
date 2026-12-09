@@ -85,12 +85,10 @@ func testOpenAPIMirrors(t *testing.T, h *contractHarness) {
 	mockMirrors.EXPECT().ListMirrors(mock.Anything, store.MirrorFilter{}).Return([]store.SubscriptionMirror{sample}, nil).Once()
 	h.do(env, http.MethodGet, "/api/v1/mirrors", nil, sess, http.StatusOK)
 
-	exitMUX := true
 	mockMirrors.EXPECT().PreflightMirror(mock.Anything, mock.Anything).Return(&clustersync.MirrorPreflightResult{
 		OK:                    false,
 		NodeOnline:            true,
-		NodeCoreType:          "xray",
-		ExitSNIMux:            &exitMUX,
+		NodeCoreType:          "none",
 		MirrorSupported:       true,
 		CanBindPrivilegedPort: false,
 		ResolvedIPs:           []string{"198.51.100.10"},
@@ -110,7 +108,7 @@ func testOpenAPIMirrors(t *testing.T, h *contractHarness) {
 	h.do(env, http.MethodPost, "/api/v1/mirrors/preflight", map[string]any{
 		"node_id":     10,
 		"domain":      "m1.example.com",
-		"listen_mode": "agent_sni_mux",
+		"listen_mode": "dedicated_port",
 		"listen_port": 443,
 	}, sess, http.StatusOK)
 

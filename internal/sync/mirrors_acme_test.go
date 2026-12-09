@@ -294,9 +294,15 @@ func TestMirrorManager_ACMEDNS01ALPN01AutoDNSAndRenewalBackoff(t *testing.T) {
 	assert.Empty(t, cfDNS.txtRecords)
 	cfDNS.mu.Unlock()
 
-	// 2. Create acme_alpn01 mirror on :443 without DNS provider.
+	// 2. Create acme_alpn01 mirror on :443 on a core_type=none node without DNS provider.
+	noneNode := createMirrorTestNode(t, st, "rev-acme-none", store.NodeConnectionModeReverse)
+	noneNode.CoreType = core.CoreTypeNone
+	noneNode.CoreConfigJSON = "{}"
+	require.NoError(t, st.UpdateNode(ctx, noneNode))
+	factory.byNode[noneNode.ID] = fakeCli
+
 	alpnMir, err := mgr.CreateMirror(ctx, CreateMirrorInput{
-		NodeID:       revNode.ID,
+		NodeID:       noneNode.ID,
 		Domain:       "alpn01.example.com",
 		ListenPort:   443,
 		TLSMode:      store.MirrorTLSModeACMEALPN01,
@@ -425,7 +431,7 @@ func TestMirrorMultiZonePropagationPreflightAndCloudflareProxyOnly(t *testing.T)
 	_, err = mgr.CreateMirror(ctx, CreateMirrorInput{
 		NodeID:        revNode.ID,
 		Domain:        "amber-brook.other.example.net",
-		ListenMode:    store.MirrorListenModeAgentSNIMux,
+		ListenMode:    store.MirrorListenModeDedicatedPort,
 		ListenPort:    443,
 		TLSMode:       store.MirrorTLSModeACMEDNS01,
 		DNSProviderID: &cfProv.ID,
@@ -439,7 +445,7 @@ func TestMirrorMultiZonePropagationPreflightAndCloudflareProxyOnly(t *testing.T)
 	pfCreate, err := mgr.PreflightMirror(ctx, MirrorPreflightInput{
 		NodeID:        revNode.ID,
 		Domain:        "amber-brook.edge.example.com",
-		ListenMode:    store.MirrorListenModeAgentSNIMux,
+		ListenMode:    store.MirrorListenModeDedicatedPort,
 		ListenPort:    443,
 		TLSMode:       store.MirrorTLSModeACMEDNS01,
 		DNSProviderID: &cfProv.ID,
@@ -456,7 +462,7 @@ func TestMirrorMultiZonePropagationPreflightAndCloudflareProxyOnly(t *testing.T)
 	created, err := mgr.CreateMirror(ctx, CreateMirrorInput{
 		NodeID:        revNode.ID,
 		Domain:        "amber-brook.edge.example.com",
-		ListenMode:    store.MirrorListenModeAgentSNIMux,
+		ListenMode:    store.MirrorListenModeDedicatedPort,
 		ListenPort:    443,
 		TLSMode:       store.MirrorTLSModeACMEDNS01,
 		DNSProviderID: &cfProv.ID,
@@ -494,7 +500,7 @@ func TestMirrorMultiZonePropagationPreflightAndCloudflareProxyOnly(t *testing.T)
 	pfEditSelf, err := mgr.PreflightMirror(ctx, MirrorPreflightInput{
 		NodeID:          revNode.ID,
 		Domain:          "amber-brook.edge.example.com",
-		ListenMode:      store.MirrorListenModeAgentSNIMux,
+		ListenMode:      store.MirrorListenModeDedicatedPort,
 		ListenPort:      443,
 		TLSMode:         store.MirrorTLSModeACMEDNS01,
 		ExcludeMirrorID: created.ID,
@@ -511,7 +517,7 @@ func TestMirrorMultiZonePropagationPreflightAndCloudflareProxyOnly(t *testing.T)
 	nonCfMir, err := mgr.CreateMirror(ctx, CreateMirrorInput{
 		NodeID:        revNode.ID,
 		Domain:        "pine-cove.alt.example.com",
-		ListenMode:    store.MirrorListenModeAgentSNIMux,
+		ListenMode:    store.MirrorListenModeDedicatedPort,
 		ListenPort:    443,
 		TLSMode:       store.MirrorTLSModeACMEDNS01,
 		DNSProviderID: &otherProv.ID,
@@ -641,6 +647,7 @@ func TestMirrorManager_ACMEIssueContextDeadlineAndTimeoutPersistence(t *testing.
 		propErr      = errors.Join(acme.ErrDNSPropagationTimeout, errors.New("for _acme-challenge.prop.example.com after 1m30s: expected TXT record not observed in DNS"))
 		fakeACME     *fakeACMEIssuer
 		shortTimeout bool
+		shortEntered bool
 	)
 	fakeACME = &fakeACMEIssuer{
 		t:        t,
@@ -651,6 +658,9 @@ func TestMirrorManager_ACMEIssueContextDeadlineAndTimeoutPersistence(t *testing.
 			issueMu.Lock()
 			gotDeadline, hasDeadline = dl, ok
 			useShort := shortTimeout
+			if useShort {
+				shortEntered = true
+			}
 			issueMu.Unlock()
 			if useShort {
 				<-issueCtx.Done()
@@ -711,10 +721,14 @@ func TestMirrorManager_ACMEIssueContextDeadlineAndTimeoutPersistence(t *testing.
 	issueMu.Lock()
 	shortTimeout = true
 	issueMu.Unlock()
-	renewCtx, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+	renewCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
 	defer cancel()
 	_, err = mgr.RenewMirror(renewCtx, created.ID)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
+	issueMu.Lock()
+	entered := shortEntered
+	issueMu.Unlock()
+	require.True(t, entered, "RenewMirror must reach ACME Issue before renewCtx deadline expires")
 
 	persisted, err := mgr.GetMirror(ctx, created.ID)
 	require.NoError(t, err)

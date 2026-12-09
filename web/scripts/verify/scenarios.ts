@@ -292,13 +292,11 @@ export const scenarios: Scenario[] = [
         await preflightPanel.scrollIntoViewIfNeeded();
         return;
       }
-      await page.locator('#mirror-domain').fill('sni-mux.example.com');
-      await page.locator('#mirror-listen-mode').click();
-      await page.getByRole('option', { name: /Agent SNI Mux/i }).click();
-      await page.getByTestId('mirror-preflight-button').click();
-      const dropIn = page.getByTestId('mirror-preflight-cap-dropin');
-      await dropIn.waitFor({ state: 'visible' });
-      await dropIn.scrollIntoViewIfNeeded();
+      await page.locator('#mirror-domain').fill('sub-fi.example.com');
+      await page.locator('#mirror-listen-port').fill('443');
+      const preflightPanel = page.getByTestId('mirror-preflight-result');
+      await preflightPanel.waitFor({ state: 'visible' });
+      await preflightPanel.scrollIntoViewIfNeeded();
     },
   },
   { name: 'node-detail-reverse', path: '/nodes/4', viewports: ['desktop'] },

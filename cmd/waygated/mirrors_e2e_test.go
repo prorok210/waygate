@@ -952,7 +952,7 @@ func (p *mirrorE2EPassingProber) Probe(_ context.Context, target ipmgmt.ProbeTar
 	}
 }
 
-func TestManagedMirrorsStage3AgentSNIMuxAndPreflightE2E(t *testing.T) {
+func TestManagedMirrorsDedicated443AndPortCollisionPreflightE2E(t *testing.T) {
 	rootDir := filepath.Join(t.TempDir(), "wgdata")
 	pkiDir := filepath.Join(rootDir, "pki")
 	require.NoError(t, pki.EnsureDir(pkiDir))
@@ -1100,7 +1100,7 @@ func TestManagedMirrorsStage3AgentSNIMuxAndPreflightE2E(t *testing.T) {
 		return ok && info.Connected
 	}, 5*time.Second, 20*time.Millisecond)
 
-	// Switch enrolled node to Xray with exit_sni_mux=false and check preflight returns xray_exit_sni_mux_disabled.
+	// Switch enrolled node to Xray with exit_sni_mux=false and verify preflight forbids :443.
 	node, err := app.store.GetNodeByID(context.Background(), enrolled.NodeID)
 	require.NoError(t, err)
 	node.CoreType = "xray"
@@ -1112,7 +1112,7 @@ func TestManagedMirrorsStage3AgentSNIMuxAndPreflightE2E(t *testing.T) {
 	pfResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/mirrors/preflight", map[string]any{
 		"node_id":     enrolled.NodeID,
 		"domain":      "sni-e2e.example.com",
-		"listen_mode": "agent_sni_mux",
+		"listen_mode": "dedicated_port",
 		"listen_port": 443,
 	})
 	defer func() { _ = pfResp.Body.Close() }()
@@ -1120,7 +1120,7 @@ func TestManagedMirrorsStage3AgentSNIMuxAndPreflightE2E(t *testing.T) {
 	var pfDTO struct {
 		OK           bool   `json:"ok"`
 		NodeCoreType string `json:"node_core_type"`
-		ExitSNIMux   *bool  `json:"exit_sni_mux"`
+		PortConflict bool   `json:"port_conflict"`
 		Hints        []struct {
 			Code string `json:"code"`
 		} `json:"hints"`
@@ -1128,12 +1128,11 @@ func TestManagedMirrorsStage3AgentSNIMuxAndPreflightE2E(t *testing.T) {
 	require.NoError(t, json.NewDecoder(pfResp.Body).Decode(&pfDTO))
 	assert.False(t, pfDTO.OK)
 	assert.Equal(t, "xray", pfDTO.NodeCoreType)
-	require.NotNil(t, pfDTO.ExitSNIMux)
-	assert.False(t, *pfDTO.ExitSNIMux)
+	assert.True(t, pfDTO.PortConflict)
 	require.NotEmpty(t, pfDTO.Hints)
-	assert.Equal(t, "xray_exit_sni_mux_disabled", pfDTO.Hints[0].Code)
+	assert.Equal(t, "port_conflicts_xray_443", pfDTO.Hints[0].Code)
 
-	// Switch node back to core_type=none (or enable exit_sni_mux) and create agent_sni_mux mirror on :443.
+	// Switch node back to core_type=none and create dedicated_port mirror on :443.
 	node.CoreType = "none"
 	require.NoError(t, app.store.UpdateNode(context.Background(), node))
 
@@ -1174,7 +1173,7 @@ func TestManagedMirrorsStage3AgentSNIMuxAndPreflightE2E(t *testing.T) {
 	createResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/mirrors", map[string]any{
 		"node_id":     enrolled.NodeID,
 		"domain":      "sni-e2e.example.com",
-		"listen_mode": "agent_sni_mux",
+		"listen_mode": "dedicated_port",
 		"listen_port": 443,
 		"tls_mode":    "custom_pem",
 		"cert_pem":    certPEM,
@@ -1186,11 +1185,11 @@ func TestManagedMirrorsStage3AgentSNIMuxAndPreflightE2E(t *testing.T) {
 	var mirDTO server.MirrorDTO
 	require.NoError(t, json.NewDecoder(createResp.Body).Decode(&mirDTO))
 	assert.Equal(t, store.MirrorStatusProvisioning, mirDTO.Status)
-	assert.Equal(t, "agent_sni_mux", mirDTO.ListenMode)
+	assert.Equal(t, "dedicated_port", mirDTO.ListenMode)
 	assert.Equal(t, 443, mirDTO.ListenPort)
 	assert.Equal(t, "https://sni-e2e.example.com", mirDTO.URL)
 
-	// Wait for async agent reconciliation to bind the SNI-mux listener and reach active status.
+	// Wait for async agent reconciliation to bind the dedicated_port :443 listener and reach active status.
 	var muxAddr string
 	require.Eventually(t, func() bool {
 		addr, _ := muxExtAddr.Load().(string)
