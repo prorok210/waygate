@@ -16,9 +16,11 @@ import (
 )
 
 const (
-	defaultMirrorRenewBefore     = 30 * 24 * time.Hour
-	defaultMirrorRenewMinBackoff = 5 * time.Minute
-	defaultMirrorRenewMaxBackoff = 6 * time.Hour
+	defaultMirrorRenewBefore      = 30 * 24 * time.Hour
+	defaultMirrorRenewMinBackoff  = 5 * time.Minute
+	defaultMirrorRenewMaxBackoff  = 6 * time.Hour
+	defaultMirrorACMEIssueTimeout = 150 * time.Second
+	defaultMirrorFailureWriteWait = 5 * time.Second
 )
 
 type renewBackoffState struct {
@@ -191,7 +193,10 @@ func (m *MirrorManager) issueAndPersistCert(ctx context.Context, node store.Node
 		return err
 	}
 
-	issued, err := m.acme.Issue(ctx, req)
+	issueCtx, cancelIssue := context.WithTimeout(ctx, m.acmeIssueTimeout)
+	defer cancelIssue()
+
+	issued, err := m.acme.Issue(issueCtx, req)
 	if err != nil {
 		errText := SanitizeReconcileText(err.Error())
 		m.recordACMEFailure(ctx, &mir, errText)
@@ -287,7 +292,9 @@ func (m *MirrorManager) buildACMEIssueRequest(ctx context.Context, node store.No
 }
 
 func (m *MirrorManager) recordACMEFailure(ctx context.Context, mir *store.SubscriptionMirror, reason string) {
-	fresh, err := m.store.GetMirror(ctx, mir.ID)
+	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultMirrorFailureWriteWait)
+	defer cancel()
+	fresh, err := m.store.GetMirror(writeCtx, mir.ID)
 	if err != nil {
 		return
 	}
@@ -300,7 +307,7 @@ func (m *MirrorManager) recordACMEFailure(ctx context.Context, mir *store.Subscr
 		fresh.Status = store.MirrorStatusError
 		fresh.LastError = reason
 	}
-	_, _ = m.store.UpdateMirror(ctx, fresh)
+	_, _ = m.store.UpdateMirror(writeCtx, fresh)
 }
 
 func (m *MirrorManager) resolveMirrorClient(node store.Node) (MirrorAgentClient, error) {

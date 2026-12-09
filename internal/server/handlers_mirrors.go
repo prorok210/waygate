@@ -1,15 +1,25 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 )
+
+const mirrorProvisionWriteDeadline = 3 * time.Minute
+
+func (s *Server) mirrorProvisionContext(reqCtx context.Context, w http.ResponseWriter) (context.Context, context.CancelFunc) {
+	rc := http.NewResponseController(w)
+	_ = rc.SetWriteDeadline(time.Now().Add(mirrorProvisionWriteDeadline))
+	return context.WithTimeout(reqCtx, mirrorProvisionWriteDeadline)
+}
 
 func (s *Server) routeMirrors(w http.ResponseWriter, r *http.Request) {
 	ac, ok := s.requireAuth(w, r)
@@ -136,7 +146,9 @@ func (s *Server) routeMirrorRenew(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid mirror id")
 		return
 	}
-	updated, err := s.mirrors.RenewMirror(r.Context(), id)
+	provCtx, cancelProv := s.mirrorProvisionContext(r.Context(), w)
+	defer cancelProv()
+	updated, err := s.mirrors.RenewMirror(provCtx, id)
 	if err != nil {
 		s.writeMirrorError(w, err)
 		return
@@ -213,7 +225,9 @@ func (s *Server) handleCreateMirror(w http.ResponseWriter, r *http.Request, ac *
 		handleDecodeError(w, err)
 		return
 	}
-	created, err := s.mirrors.CreateMirror(r.Context(), clustersync.CreateMirrorInput{
+	provCtx, cancelProv := s.mirrorProvisionContext(r.Context(), w)
+	defer cancelProv()
+	created, err := s.mirrors.CreateMirror(provCtx, clustersync.CreateMirrorInput{
 		NodeID:        req.NodeID,
 		Domain:        req.Domain,
 		ListenMode:    req.ListenMode,
@@ -263,7 +277,9 @@ func (s *Server) handlePatchMirror(w http.ResponseWriter, r *http.Request, ac *a
 	certReplaced := (req.CertPEM != nil && strings.TrimSpace(*req.CertPEM) != "") ||
 		(req.KeyPEM != nil && strings.TrimSpace(*req.KeyPEM) != "")
 
-	updated, err := s.mirrors.UpdateMirror(r.Context(), id, clustersync.UpdateMirrorInput{
+	provCtx, cancelProv := s.mirrorProvisionContext(r.Context(), w)
+	defer cancelProv()
+	updated, err := s.mirrors.UpdateMirror(provCtx, id, clustersync.UpdateMirrorInput{
 		NodeID:           req.NodeID,
 		Domain:           req.Domain,
 		ListenMode:       req.ListenMode,

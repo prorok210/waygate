@@ -46,6 +46,7 @@ type MirrorManagerConfig struct {
 	RenewBefore               time.Duration
 	RenewBackoffMin           time.Duration
 	RenewBackoffMax           time.Duration
+	ACMEIssueTimeout          time.Duration
 	AllowPrivateHealthcheck   bool
 	ResolveIPs                func(ctx context.Context, host string) ([]netip.Addr, error)
 	ProbeDialFn               func(ctx context.Context, network, addr string) (net.Conn, error)
@@ -144,6 +145,7 @@ type MirrorManager struct {
 	renewBefore             time.Duration
 	renewBackoffMin         time.Duration
 	renewBackoffMax         time.Duration
+	acmeIssueTimeout        time.Duration
 	allowPrivateHealthcheck bool
 	resolveIPs              func(ctx context.Context, host string) ([]netip.Addr, error)
 	probeDialFn             func(ctx context.Context, network, addr string) (net.Conn, error)
@@ -192,6 +194,10 @@ func NewMirrorManager(cfg MirrorManagerConfig) (*MirrorManager, error) {
 	if renewBackoffMax < renewBackoffMin {
 		renewBackoffMax = renewBackoffMin
 	}
+	acmeIssueTimeout := cfg.ACMEIssueTimeout
+	if acmeIssueTimeout <= 0 {
+		acmeIssueTimeout = defaultMirrorACMEIssueTimeout
+	}
 	clock := cfg.Clock
 	if clock == nil {
 		clock = func() time.Time { return time.Now().UTC() }
@@ -225,6 +231,7 @@ func NewMirrorManager(cfg MirrorManagerConfig) (*MirrorManager, error) {
 		renewBefore:             renewBefore,
 		renewBackoffMin:         renewBackoffMin,
 		renewBackoffMax:         renewBackoffMax,
+		acmeIssueTimeout:        acmeIssueTimeout,
 		allowPrivateHealthcheck: cfg.AllowPrivateHealthcheck,
 		resolveIPs:              cfg.ResolveIPs,
 		probeDialFn:             cfg.ProbeDialFn,

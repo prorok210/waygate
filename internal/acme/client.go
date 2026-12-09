@@ -49,16 +49,22 @@ const (
 	// DefaultChallengeTTLSec caps how long an ephemeral TLS-ALPN-01 cert remains active on an agent.
 	DefaultChallengeTTLSec = 300
 
-	acmeAccountKeyAAD      = "acme_accounts.account_key"
-	defaultACMEUserAgent   = "waygated-acme/1.0"
-	defaultDNSPropWait     = 2 * time.Second
-	defaultCleanupTimeout  = 15 * time.Second
-	defaultACMEHTTPTimeout = 30 * time.Second
+	acmeAccountKeyAAD          = "acme_accounts.account_key"
+	defaultACMEUserAgent       = "waygated-acme/1.0"
+	defaultDNSPropSettle       = 5 * time.Second
+	defaultDNSPropTimeout      = 90 * time.Second
+	defaultDNSPropInterval     = 3 * time.Second
+	defaultDNSPropFallbackWait = 15 * time.Second
+	defaultDNSLookupTimeout    = 5 * time.Second
+	defaultCleanupTimeout      = 15 * time.Second
+	defaultACMEHTTPTimeout     = 30 * time.Second
 )
 
 var (
 	// ErrInvalidConfig indicates invalid ACME issuance inputs or manager configuration.
 	ErrInvalidConfig = errors.New("acme: invalid configuration")
+	// ErrDNSPropagationTimeout indicates a DNS-01 TXT challenge record did not appear in DNS before timeout.
+	ErrDNSPropagationTimeout = errors.New("acme: dns-01 TXT propagation timed out")
 )
 
 // AccountStore persists ACME account URLs and encrypted account private keys.
@@ -76,17 +82,23 @@ type ALPNChallengeRemover func(ctx context.Context, domain string) error
 // DNSWaitFunc waits or polls for DNS TXT propagation prior to challenging ACME validation.
 type DNSWaitFunc func(ctx context.Context, fqdn, digest string) error
 
+// DNSLookupTXTFunc resolves DNS TXT records for fqdn during DNS-01 propagation checks.
+type DNSLookupTXTFunc func(ctx context.Context, fqdn string) ([]string, error)
+
 // Config configures the centralized ACME Manager.
 type Config struct {
-	Store              AccountStore
-	Box                *crypto.Box
-	DirectoryURL       string // optional explicit directory override (e.g. local test ACME server)
-	HTTPClient         *http.Client
-	DNSPropagationWait time.Duration
-	DNSWaitHook        DNSWaitFunc
-	ChallengeTTLSec    int
-	UserAgent          string
-	Clock              func() time.Time
+	Store                  AccountStore
+	Box                    *crypto.Box
+	DirectoryURL           string // optional explicit directory override (e.g. local test ACME server)
+	HTTPClient             *http.Client
+	DNSPropagationWait     time.Duration    // post-appearance settle pause (or fixed wait when TXT polling is disabled in local tests)
+	DNSPropagationTimeout  time.Duration    // max time to poll DNS for TXT record propagation before failing
+	DNSPropagationInterval time.Duration    // polling interval between DNS TXT lookups
+	DNSLookupTXT           DNSLookupTXTFunc // optional injectable TXT lookup function for propagation checks
+	DNSWaitHook            DNSWaitFunc
+	ChallengeTTLSec        int
+	UserAgent              string
+	Clock                  func() time.Time
 }
 
 // IssueRequest describes a single certificate issuance or renewal operation.
@@ -113,17 +125,62 @@ type IssuedCert struct {
 
 // Manager coordinates ACME account persistence and DNS-01 / TLS-ALPN-01 issuance.
 type Manager struct {
-	store           AccountStore
-	box             *crypto.Box
-	directoryURL    string
-	httpClient      *http.Client
-	dnsPropWait     time.Duration
-	dnsWaitHook     DNSWaitFunc
-	challengeTTLSec int
-	userAgent       string
-	clock           func() time.Time
+	store               AccountStore
+	box                 *crypto.Box
+	directoryURL        string
+	httpClient          *http.Client
+	dnsPropWait         time.Duration
+	dnsPropTimeout      time.Duration
+	dnsPropInterval     time.Duration
+	dnsPropFallbackWait time.Duration
+	dnsLookupTXT        DNSLookupTXTFunc
+	dnsWaitHook         DNSWaitFunc
+	challengeTTLSec     int
+	userAgent           string
+	clock               func() time.Time
 
 	acctMu sync.Mutex
+}
+
+type dnsPropConfig struct {
+	settleWait   time.Duration
+	timeout      time.Duration
+	interval     time.Duration
+	fallbackWait time.Duration
+	lookupTXT    DNSLookupTXTFunc
+}
+
+func normalizeDNSPropagationConfig(cfg Config) dnsPropConfig {
+	dirURL := strings.TrimSpace(cfg.DirectoryURL)
+	lookup := cfg.DNSLookupTXT
+	if lookup == nil && cfg.DNSWaitHook == nil && dirURL == "" {
+		lookup = defaultLookupTXT
+	}
+
+	settle := cfg.DNSPropagationWait
+	if settle < 0 {
+		settle = 0
+	} else if settle == 0 && cfg.DNSWaitHook == nil && dirURL == "" {
+		settle = defaultDNSPropSettle
+	}
+
+	timeout := cfg.DNSPropagationTimeout
+	if timeout <= 0 {
+		timeout = defaultDNSPropTimeout
+	}
+
+	interval := cfg.DNSPropagationInterval
+	if interval <= 0 {
+		interval = defaultDNSPropInterval
+	}
+
+	return dnsPropConfig{
+		settleWait:   settle,
+		timeout:      timeout,
+		interval:     interval,
+		fallbackWait: min(defaultDNSPropFallbackWait, timeout),
+		lookupTXT:    lookup,
+	}
 }
 
 // NewManager validates cfg and constructs a centralized ACME Manager.
@@ -141,12 +198,7 @@ func NewManager(cfg Config) (*Manager, error) {
 	if ttl > DefaultChallengeTTLSec {
 		ttl = DefaultChallengeTTLSec
 	}
-	dnsWait := cfg.DNSPropagationWait
-	if dnsWait < 0 {
-		dnsWait = 0
-	} else if dnsWait == 0 && cfg.DNSWaitHook == nil && cfg.DirectoryURL == "" {
-		dnsWait = defaultDNSPropWait
-	}
+	dnsCfg := normalizeDNSPropagationConfig(cfg)
 	httpClient := cfg.HTTPClient
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: defaultACMEHTTPTimeout}
@@ -160,15 +212,19 @@ func NewManager(cfg Config) (*Manager, error) {
 		clock = func() time.Time { return time.Now().UTC() }
 	}
 	return &Manager{
-		store:           cfg.Store,
-		box:             cfg.Box,
-		directoryURL:    strings.TrimSpace(cfg.DirectoryURL),
-		httpClient:      httpClient,
-		dnsPropWait:     dnsWait,
-		dnsWaitHook:     cfg.DNSWaitHook,
-		challengeTTLSec: ttl,
-		userAgent:       ua,
-		clock:           clock,
+		store:               cfg.Store,
+		box:                 cfg.Box,
+		directoryURL:        strings.TrimSpace(cfg.DirectoryURL),
+		httpClient:          httpClient,
+		dnsPropWait:         dnsCfg.settleWait,
+		dnsPropTimeout:      dnsCfg.timeout,
+		dnsPropInterval:     dnsCfg.interval,
+		dnsPropFallbackWait: dnsCfg.fallbackWait,
+		dnsLookupTXT:        dnsCfg.lookupTXT,
+		dnsWaitHook:         cfg.DNSWaitHook,
+		challengeTTLSec:     ttl,
+		userAgent:           ua,
+		clock:               clock,
 	}, nil
 }
 
