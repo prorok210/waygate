@@ -948,19 +948,27 @@ func (m *MirrorManager) CheckMirror(ctx context.Context, id int64) (*store.Subsc
 
 	healthStatuses, _ := m.queryNodeMirrorStatuses(ctx, mir.NodeID)
 	syncedStatuses, syncErr := m.reconcileNodeWithStatuses(ctx, mir.NodeID, healthStatuses)
-	agentStatuses := syncedStatuses
-	if syncErr != nil {
-		agentStatuses = healthStatuses
-	}
 
 	mir, err = m.store.GetMirror(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	if st, ok := agentStatuses[mir.ID]; ok && agentMirrorMatchesRunning(st, *mir) {
-		m.probeAndUpdateMirror(ctx, *mir, true)
+	if syncErr != nil && healthStatuses == nil {
+		// Both Health and SyncMirrors failed while tunnel is up: preserve hysteresis for
+		// active/degraded mirrors and keep the real error; error mirrors were already updated.
+		if mir.Status != store.MirrorStatusError {
+			m.recordAgentVerifyFailure(ctx, *mir, now, syncErr)
+		}
 	} else {
-		m.ensureMirrorNotRunningError(ctx, *mir, now, st)
+		agentStatuses := syncedStatuses
+		if syncErr != nil {
+			agentStatuses = healthStatuses
+		}
+		if st, ok := agentStatuses[mir.ID]; ok && agentMirrorMatchesRunning(st, *mir) {
+			m.probeAndUpdateMirror(ctx, *mir, true)
+		} else {
+			m.ensureMirrorNotRunningError(ctx, *mir, now, st)
+		}
 	}
 
 	updated, err := m.store.GetMirror(ctx, id)
@@ -1219,7 +1227,7 @@ func isMirrorPreservedOnPartialSyncFailure(mir store.SubscriptionMirror, running
 }
 
 func indexMirrorRuntimeStatuses(resp *proto.SyncMirrorsResponse) map[int64]proto.MirrorRuntimeStatus {
-	if resp == nil || len(resp.Mirrors) == 0 {
+	if resp == nil {
 		return nil
 	}
 	byID := make(map[int64]proto.MirrorRuntimeStatus, len(resp.Mirrors))
@@ -1276,6 +1284,11 @@ func (m *MirrorManager) applySyncResponseStatuses(
 	}
 }
 
+type precheckedNodeAgentState struct {
+	statuses map[int64]proto.MirrorRuntimeStatus
+	err      error
+}
+
 func (m *MirrorManager) runHealthPass(ctx context.Context) {
 	enabled := true
 	mirrors, err := m.store.ListMirrors(ctx, store.MirrorFilter{Enabled: &enabled})
@@ -1289,29 +1302,27 @@ func (m *MirrorManager) runHealthPass(ctx context.Context) {
 func (m *MirrorManager) reconcileAndRunHealthPassForNode(ctx context.Context, nodeID int64) {
 	healthStatuses, _ := m.queryNodeMirrorStatuses(ctx, nodeID)
 	syncedStatuses, syncErr := m.reconcileNodeWithStatuses(ctx, nodeID, healthStatuses)
-	known := syncedStatuses
-	if syncErr != nil {
-		known = healthStatuses
-	}
 	enabled := true
 	mirrors, err := m.store.ListMirrors(ctx, store.MirrorFilter{NodeID: &nodeID, Enabled: &enabled})
 	if err != nil {
 		return
 	}
-	var knownByNode map[int64]map[int64]proto.MirrorRuntimeStatus
-	if known != nil {
-		knownByNode = map[int64]map[int64]proto.MirrorRuntimeStatus{nodeID: known}
-	} else if syncErr != nil {
-		knownByNode = map[int64]map[int64]proto.MirrorRuntimeStatus{nodeID: {}}
+	state := precheckedNodeAgentState{statuses: syncedStatuses}
+	if syncErr != nil {
+		if healthStatuses != nil {
+			state = precheckedNodeAgentState{statuses: healthStatuses}
+		} else {
+			state = precheckedNodeAgentState{err: syncErr}
+		}
 	}
-	m.runHealthPassForMirrors(ctx, mirrors, knownByNode)
+	m.runHealthPassForMirrors(ctx, mirrors, map[int64]precheckedNodeAgentState{nodeID: state})
 	m.notifyAll(ctx)
 }
 
 func (m *MirrorManager) runHealthPassForMirrors(
 	ctx context.Context,
 	mirrors []store.SubscriptionMirror,
-	knownByNode map[int64]map[int64]proto.MirrorRuntimeStatus,
+	precheckedByNode map[int64]precheckedNodeAgentState,
 ) {
 	nodeOrder := make([]int64, 0)
 	byNode := make(map[int64][]store.SubscriptionMirror)
@@ -1328,11 +1339,13 @@ func (m *MirrorManager) runHealthPassForMirrors(
 		if ctx.Err() != nil {
 			return
 		}
-		var known map[int64]proto.MirrorRuntimeStatus
-		if knownByNode != nil {
-			known = knownByNode[nodeID]
+		var prechecked *precheckedNodeAgentState
+		if precheckedByNode != nil {
+			if st, ok := precheckedByNode[nodeID]; ok {
+				prechecked = &st
+			}
 		}
-		m.runHealthPassForNodeGroup(ctx, nodeID, byNode[nodeID], known)
+		m.runHealthPassForNodeGroup(ctx, nodeID, byNode[nodeID], prechecked)
 	}
 }
 
@@ -1340,7 +1353,7 @@ func (m *MirrorManager) runHealthPassForNodeGroup(
 	ctx context.Context,
 	nodeID int64,
 	nodeMirrors []store.SubscriptionMirror,
-	knownStatuses map[int64]proto.MirrorRuntimeStatus,
+	prechecked *precheckedNodeAgentState,
 ) {
 	now := m.clock()
 	eligible := make([]store.SubscriptionMirror, 0, len(nodeMirrors))
@@ -1355,11 +1368,16 @@ func (m *MirrorManager) runHealthPassForNodeGroup(
 		return
 	}
 
-	agentStatuses, err := m.ensureAgentMirrorsRunning(ctx, nodeID, eligible, knownStatuses)
+	agentStatuses, err := m.ensureAgentMirrorsRunning(ctx, nodeID, eligible, prechecked)
 	if err != nil {
 		for _, mir := range eligible {
 			if ctx.Err() != nil {
 				return
+			}
+			// When prechecked.err came from reconcileNodeWithStatuses, non-running/error mirrors
+			// were already updated by markNodeMirrorsOnSyncFailure; avoid double-incrementing them.
+			if prechecked != nil && mir.Status == store.MirrorStatusError {
+				continue
 			}
 			m.recordAgentVerifyFailure(ctx, mir, now, err)
 		}
@@ -1418,10 +1436,15 @@ func (m *MirrorManager) ensureAgentMirrorsRunning(
 	ctx context.Context,
 	nodeID int64,
 	eligible []store.SubscriptionMirror,
-	knownStatuses map[int64]proto.MirrorRuntimeStatus,
+	prechecked *precheckedNodeAgentState,
 ) (map[int64]proto.MirrorRuntimeStatus, error) {
-	if knownStatuses != nil {
-		return knownStatuses, nil
+	if prechecked != nil {
+		if prechecked.err != nil {
+			return nil, prechecked.err
+		}
+		if prechecked.statuses != nil {
+			return prechecked.statuses, nil
+		}
 	}
 	healthStatuses, err := m.queryNodeMirrorStatuses(ctx, nodeID)
 	if err != nil {

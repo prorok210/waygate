@@ -980,3 +980,110 @@ func TestPopulateMirrorSnapshotMetricsAndEffectiveMirrorURLsSync(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"https://act.example.com:2087", "https://deg.example.com:2083"}, urls)
 }
+
+func TestMirrorManagerTransientAgentRPCFailurePreservesHysteresisAndRealError(t *testing.T) {
+	ctx := context.Background()
+	st, box := openAgentFirstTestStoreAndBox(t)
+	revNode := createMirrorTestNode(t, st, "rev-rpc-glitch", store.NodeConnectionModeReverse)
+
+	now := time.Now().UTC()
+	certPEM, keyPEM, pair, _ := generateSyncTestCertPEM(t, "rpc.example.com", now.Add(-time.Hour), now.Add(48*time.Hour))
+	healthSrvAddr := startFakeMirrorHealthServer(t, pair, func() int { return http.StatusOK })
+
+	fakeCli := &fakeMirrorAgentClient{
+		fakeLifecycleAgentClient: &fakeLifecycleAgentClient{
+			fakeCoreAgentClient: &fakeCoreAgentClient{coreType: core.CoreTypeXray},
+			agentVersion:        "0.7.0",
+		},
+		mirrorSupported:       true,
+		canBindPrivilegedPort: true,
+	}
+	factory := &mirrorTestClientFactory{
+		byNode:  map[int64]AgentClient{revNode.ID: fakeCli},
+		offline: map[int64]bool{},
+	}
+
+	var probeCalls atomic.Int32
+	mgr, err := NewMirrorManager(MirrorManagerConfig{
+		Store:            st,
+		Box:              box,
+		Clients:          factory,
+		HasTunnelSession: func(int64) bool { return true },
+		ProbeDialFn: func(dCtx context.Context, network, _ string) (net.Conn, error) {
+			probeCalls.Add(1)
+			var d net.Dialer
+			return d.DialContext(dCtx, network, healthSrvAddr)
+		},
+	})
+	require.NoError(t, err)
+	defer mgr.Close()
+
+	created, err := mgr.CreateMirror(ctx, CreateMirrorInput{
+		NodeID: revNode.ID, Domain: "rpc.example.com", ListenPort: 8443, CertPEM: certPEM, KeyPEM: keyPEM,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, store.MirrorStatusActive, created.Status)
+	probesBefore := probeCalls.Load()
+
+	// Simulate transient RPC failure on both Health and SyncMirrors while tunnel session is still up.
+	rpcErr := errors.New("agent rpc timeout")
+	fakeCli.syncMu.Lock()
+	fakeCli.healthErr = rpcErr
+	fakeCli.syncErr = rpcErr
+	fakeCli.syncMu.Unlock()
+
+	// 1st failure via CheckMirror -> degraded (hysteresis preserved) with real RPC error, no external probe.
+	m1, err := mgr.CheckMirror(ctx, created.ID)
+	require.NoError(t, err)
+	assert.Equal(t, store.MirrorStatusDegraded, m1.Status)
+	assert.Equal(t, 1, m1.ConsecutiveFailures)
+	assert.Contains(t, m1.LastError, "agent rpc timeout")
+	assert.NotContains(t, m1.LastError, "agent mirror listener is not running")
+	assert.Equal(t, probesBefore, probeCalls.Load())
+
+	// 2nd failure via OnNodeChanged (reconcileAndRunHealthPassForNode) -> stays degraded with real RPC error.
+	mgr.OnNodeChanged(ctx, revNode.ID)
+	m2, err := mgr.GetMirror(ctx, created.ID)
+	require.NoError(t, err)
+	assert.Equal(t, store.MirrorStatusDegraded, m2.Status)
+	assert.Equal(t, 2, m2.ConsecutiveFailures)
+	assert.Contains(t, m2.LastError, "agent rpc timeout")
+	assert.NotContains(t, m2.LastError, "agent mirror listener is not running")
+	assert.Equal(t, probesBefore, probeCalls.Load())
+
+	// 3rd failure via CheckMirror -> crosses hysteresis threshold into error with real RPC error.
+	m3, err := mgr.CheckMirror(ctx, created.ID)
+	require.NoError(t, err)
+	assert.Equal(t, store.MirrorStatusError, m3.Status)
+	assert.Equal(t, 3, m3.ConsecutiveFailures)
+	assert.Contains(t, m3.LastError, "agent rpc timeout")
+	assert.Equal(t, probesBefore, probeCalls.Load())
+
+	// 4th failure via CheckMirror & 5th via OnNodeChanged -> stay error without double-incrementing failures.
+	m4, err := mgr.CheckMirror(ctx, created.ID)
+	require.NoError(t, err)
+	assert.Equal(t, store.MirrorStatusError, m4.Status)
+	assert.Equal(t, 4, m4.ConsecutiveFailures)
+	assert.Contains(t, m4.LastError, "agent rpc timeout")
+
+	mgr.OnNodeChanged(ctx, revNode.ID)
+	m5, err := mgr.GetMirror(ctx, created.ID)
+	require.NoError(t, err)
+	assert.Equal(t, store.MirrorStatusError, m5.Status)
+	assert.Equal(t, 5, m5.ConsecutiveFailures)
+	assert.Contains(t, m5.LastError, "agent rpc timeout")
+	assert.Equal(t, probesBefore, probeCalls.Load())
+
+	// Recovery once agent RPC succeeds again.
+	fakeCli.syncMu.Lock()
+	fakeCli.healthErr = nil
+	fakeCli.syncErr = nil
+	fakeCli.syncMu.Unlock()
+
+	recovered, err := mgr.CheckMirror(ctx, created.ID)
+	require.NoError(t, err)
+	assert.Equal(t, store.MirrorStatusActive, recovered.Status)
+	assert.Equal(t, 0, recovered.ConsecutiveFailures)
+	assert.Empty(t, recovered.LastError)
+	assert.Greater(t, probeCalls.Load(), probesBefore)
+}
