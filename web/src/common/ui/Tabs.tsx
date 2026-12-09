@@ -58,7 +58,7 @@ export const TabsList = forwardRef<HTMLDivElement, TabsListProps>(
       ref={ref}
       className={cn(
         variant === 'pill'
-          ? 'inline-flex flex-wrap items-center gap-1 rounded-full border border-line-hairline bg-input p-1'
+          ? 'inline-flex flex-wrap items-center gap-1 rounded-md border border-line-hairline bg-input p-1'
           : 'flex flex-wrap items-center gap-1 border-b border-line-hairline',
         className,
       )}
@@ -88,7 +88,7 @@ export const TabsTrigger = forwardRef<HTMLButtonElement, TabsTriggerProps>(
         'transition-[background-color,color,border-color] duration-150 ease-out',
         'disabled:cursor-not-allowed disabled:opacity-45 data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45',
         variant === 'pill'
-          ? 'waygate-pill h-8 rounded-full border border-transparent px-3 text-fg-secondary hover:text-fg data-[selected]:waygate-pill-active data-[selected]:border-accent-signal/35 data-[selected]:text-fg'
+          ? 'waygate-pill h-8 rounded-sm border border-transparent px-3 text-fg-secondary hover:text-fg data-[selected]:waygate-pill-active data-[selected]:border-accent-signal/35 data-[selected]:text-fg'
           : 'h-10 border-b-2 border-transparent px-3.5 text-fg-secondary hover:text-fg data-[selected]:border-accent-signal data-[selected]:text-fg',
         className,
       )}
@@ -125,7 +125,7 @@ export const TabsContent = forwardRef<HTMLDivElement, TabsContentProps>(
       ref={ref}
       value={value}
       keepMounted={keepMounted}
-      className={cn('focus-visible:outline-none', className)}
+      className={cn('focus-visible:outline-none focus-visible:shadow-none', className)}
       {...rest}
     />
   ),

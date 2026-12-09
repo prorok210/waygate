@@ -390,9 +390,13 @@ describe('GatewaysPage (S07)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await user.click(within(dialog).getByRole('button', { name: 'Discard Changes' }));
 
-    // 2. Edit mode: Probe with blank replacement config probes saved gateway ID
+    // 2. Edit mode: clicking gateway row opens edit dialog (no Edit button in actions), and blank replacement config probes saved gateway ID
     const table = await screen.findByRole('table');
-    await user.click(within(table).getByRole('button', { name: 'Edit' }));
+    const gwRow = within(table).getByText('gw-vless-5').closest('tr')!;
+    expect(within(gwRow).queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(within(gwRow).getByRole('button', { name: 'Probe' })).toBeInTheDocument();
+    expect(within(gwRow).getByRole('button', { name: 'Delete' })).toBeInTheDocument();
+    await user.click(within(gwRow).getByText('gw-vless-5'));
     const editDialog = await screen.findByRole('dialog');
     await user.click(within(editDialog).getByRole('button', { name: 'Probe' }));
 

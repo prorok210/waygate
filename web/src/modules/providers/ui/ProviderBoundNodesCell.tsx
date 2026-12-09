@@ -52,11 +52,11 @@ export function ProviderBoundNodesCell({ nodes, onSelectNode, className }: Provi
             data-testid="provider-bound-nodes-trigger"
             aria-label={t('providers.boundNodesCount', { count: nodes.length })}
             onClick={(e) => e.stopPropagation()}
-            className="group/bound waygate-touch-target inline-flex cursor-pointer items-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+            className="group/bound waygate-touch-target inline-flex cursor-pointer items-center rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
           >
             <Pill
-              size="md"
-              className="mono border-line-hairline bg-input px-2.5 text-fg transition-[border-color,background-color] duration-150 ease-out group-hover/bound:border-line-control group-hover/bound:bg-elevated"
+              size="sm"
+              className="mono bg-capsule px-2.5 text-fg transition-colors duration-150 ease-out group-hover/bound:bg-elevated"
             >
               <PillLabel translate="no">{nodes.length}</PillLabel>
             </Pill>

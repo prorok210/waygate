@@ -116,9 +116,17 @@ describe('NodeDetailPage (S05)', () => {
     // 4-column summary strip shows Agent, read-only Core + Running + version, Endpoints (IPv4 + IPv6 + Private + mTLS once), Transport
     expect(screen.getByTestId('node-agent-status')).toHaveTextContent('Online');
     expect(screen.getByTestId('node-agent-status')).toHaveTextContent('v0.5.0');
+    const agentDot = screen.getByTestId('node-agent-status').querySelector('.wg-live-dot');
+    expect(agentDot).toHaveAttribute('data-tone', 'ok');
+    expect(agentDot).toHaveAttribute('data-live', 'true');
+    expect(agentDot).toHaveClass('wg-live-dot-pulse');
     expect(screen.getByTestId('node-core-status')).toHaveTextContent('Xray (VLESS)');
     expect(screen.getByTestId('node-core-status')).toHaveTextContent('Running');
     expect(screen.getByTestId('node-core-status')).toHaveTextContent('v25.1.1');
+    const coreDot = screen.getByTestId('node-core-status').querySelector('.wg-live-dot');
+    expect(coreDot).toHaveAttribute('data-tone', 'ok');
+    expect(coreDot).toHaveAttribute('data-live', 'true');
+    expect(coreDot).toHaveClass('wg-live-dot-pulse');
     expect(screen.getByTestId('header-endpoint-ipv6')).toHaveTextContent('2001:db8::11');
     expect(screen.getByTestId('header-endpoint-ipv6-mode')).toHaveTextContent('published');
     expect(screen.getByTestId('node-header-endpoints')).toHaveTextContent('Private');

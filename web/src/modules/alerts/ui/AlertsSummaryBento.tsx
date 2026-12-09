@@ -28,7 +28,7 @@ export function AlertsSummaryBento({
   return (
     <section
       aria-label={t('alerts.summary.ariaLabel')}
-      className="waygate-card relative flex flex-col gap-4 rounded-lg border border-line-hairline bg-surface p-4"
+      className="waygate-card relative flex flex-col gap-4 rounded-lg border border-line-hairline bg-surface px-5 py-4"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">

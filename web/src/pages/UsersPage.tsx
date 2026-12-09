@@ -25,60 +25,12 @@ import {
   UserExpandedSubscriptions,
   UserFormDrawer,
   UserIpActivityCell,
+  UserRowActions,
   buildUserIpActivity,
   formatUserSubtitle,
   useUsersPage,
 } from '@/modules/users';
 import type { UserStatusFilter } from '@/modules/users';
-
-interface UserRowActionsProps {
-  user: UserDTO;
-  layout: 'desktop' | 'mobile';
-  onAddSubscription: (userId: number) => void;
-  onEdit: (user: UserDTO) => void;
-  onDelete: (user: UserDTO) => void;
-}
-
-function UserRowActions({ user, layout, onAddSubscription, onEdit, onDelete }: UserRowActionsProps) {
-  const { t } = useI18n();
-  const isMobile = layout === 'mobile';
-  return (
-    <div
-      className={
-        isMobile
-          ? 'flex flex-wrap items-center gap-2 pt-1'
-          : 'flex flex-nowrap items-center justify-end gap-1.5'
-      }
-      onClick={(e) => e.stopPropagation()}
-    >
-      <Button
-        variant="secondary"
-        size="sm"
-        className={isMobile ? 'min-h-11 flex-1' : 'whitespace-nowrap'}
-        leftIcon={<Plus size={12} />}
-        onClick={() => onAddSubscription(user.id)}
-      >
-        {t('users.addSubscriptionRow')}
-      </Button>
-      <Button
-        variant="secondary"
-        size="sm"
-        className={isMobile ? 'min-h-11' : 'whitespace-nowrap'}
-        onClick={() => onEdit(user)}
-      >
-        {t('common.edit')}
-      </Button>
-      <Button
-        variant="danger-outline"
-        size="sm"
-        className={isMobile ? 'min-h-11' : 'whitespace-nowrap'}
-        onClick={() => onDelete(user)}
-      >
-        {t('common.delete')}
-      </Button>
-    </div>
-  );
-}
 
 export function UsersPage() {
   const { t } = useI18n();
@@ -107,13 +59,18 @@ export function UsersPage() {
         return (
           <div className="min-w-0">
             {subtitle ? (
-              <TwoLineEntityCell title={user.username} subtitle={subtitle} to={`/users/${user.id}`} />
+              <TwoLineEntityCell
+                title={user.username}
+                subtitle={subtitle}
+                subtitleMono={false}
+                to={`/users/${user.id}`}
+              />
             ) : (
               <Link
                 to="/users/$id"
                 params={{ id: String(user.id) }}
                 translate="no"
-                className="type-table truncate text-fg hover:text-accent-signal hover:underline"
+                className="type-table truncate font-medium text-fg hover:text-accent-signal hover:underline"
               >
                 {user.username}
               </Link>
@@ -196,7 +153,7 @@ export function UsersPage() {
         <div
           role="group"
           aria-label={t('users.statusFilterLabel')}
-          className="flex flex-wrap items-center gap-1.5"
+          className="inline-flex flex-wrap items-center gap-1 rounded-md border border-line-hairline bg-input p-1"
         >
           {statusTabs.map((tab) => {
             const active = page.statusFilter === tab.value;
@@ -207,10 +164,10 @@ export function UsersPage() {
                 aria-pressed={active}
                 onClick={() => page.setStatusFilter(tab.value)}
                 className={cn(
-                  'waygate-touch-target waygate-pill inline-flex h-8 items-center justify-center rounded-full border px-3 text-[0.75rem] leading-none font-medium whitespace-nowrap transition-[background-color,border-color,color] duration-150 ease-out',
+                  'waygate-touch-target waygate-pill inline-flex h-7 items-center justify-center rounded-sm border px-2.5 text-[0.75rem] leading-none font-medium whitespace-nowrap transition-[background-color,border-color,color] duration-150 ease-out',
                   active
-                    ? 'waygate-pill-active border-accent-signal/40 text-fg'
-                    : 'border-line-hairline bg-input text-fg-secondary hover:text-fg',
+                    ? 'waygate-pill-active border-accent-signal/35 text-fg'
+                    : 'border-transparent text-fg-secondary hover:text-fg',
                 )}
               >
                 <PillLabel>{`${tab.label} (${tab.count})`}</PillLabel>

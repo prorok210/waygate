@@ -67,8 +67,12 @@ export function NodeDetailPage() {
   if (state.detailQuery.isLoading) {
     return (
       <div className="flex flex-col gap-4">
-        <Skeleton variant="card" />
-        <Skeleton variant="chart" />
+        <Skeleton variant="card" className="h-24" />
+        <Skeleton variant="card" className="h-52" />
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <Skeleton variant="chart" />
+          <Skeleton variant="chart" />
+        </div>
       </div>
     );
   }

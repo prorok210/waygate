@@ -29,6 +29,27 @@ const PROTOCOLS: ReadonlyArray<UpstreamProtocol> = [
   'http',
 ];
 
+function DeleteGatewayIcon() {
+  return (
+    <svg
+      width={14}
+      height={14}
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <path d="M2.5 4h11" />
+      <path d="M6 4V2.75A.75.75 0 0 1 6.75 2h2.5a.75.75 0 0 1 .75.75V4" />
+      <path d="M4 4l.667 9.25A.75.75 0 0 0 5.415 14h5.17a.75.75 0 0 0 .748-.75L12 4" />
+    </svg>
+  );
+}
+
 export interface GatewaysTableProps {
   gateways: GatewayDTO[];
   totalCount: number;
@@ -110,9 +131,9 @@ export function GatewaysTable({
         const probeErr = gw.last_probe_error || probeErrorsById?.[gw.id] || '';
         if (gw.last_probe_at === null && !probeErr) {
           return (
-            <div className="flex flex-col items-start gap-1">
+            <div className="flex flex-col items-start gap-0.5">
               <StatusBadge tone="muted" label={t('gateways.notProbed')} size="sm" />
-              <span className="type-mono-sm text-fg-muted">{t('gateways.notProbedMeta')}</span>
+              <span className="type-meta text-fg-muted">{t('gateways.notProbedMeta')}</span>
             </div>
           );
         }
@@ -145,27 +166,30 @@ export function GatewaysTable({
       align: 'right',
       stickyLast: true,
       renderCell: (gw) => (
-        <div className="inline-flex flex-nowrap items-center justify-end gap-1.5">
+        <div
+          className="inline-flex flex-nowrap items-center justify-end gap-1"
+          onClick={(e) => e.stopPropagation()}
+        >
           <Button
-            variant="secondary"
+            variant="ghost"
             size="sm"
             className="whitespace-nowrap"
-            leftIcon={<Probe size={12} />}
+            leftIcon={<Probe size={13} />}
             loading={Boolean(probingIds?.has(gw.id))}
+            title={t('gateways.probe')}
             onClick={() => onProbe(gw)}
           >
             {t('gateways.probe')}
           </Button>
-          <Button variant="ghost" size="sm" className="whitespace-nowrap" onClick={() => onEdit(gw)}>
-            {t('gateways.edit')}
-          </Button>
           <Button
-            variant="danger-outline"
+            variant="danger-ghost"
             size="sm"
-            className="whitespace-nowrap"
+            className="size-8 p-0"
+            aria-label={t('gateways.delete')}
+            title={t('gateways.delete')}
             onClick={() => onDelete(gw)}
           >
-            {t('gateways.delete')}
+            <DeleteGatewayIcon />
           </Button>
         </div>
       ),
@@ -210,22 +234,30 @@ export function GatewaysTable({
           </p>
         ) : null}
 
-        <div className="flex flex-wrap items-center gap-2 border-t border-line-divider pt-2">
+        <div
+          className="flex flex-wrap items-center justify-end gap-1.5 border-t border-line-divider pt-2"
+          onClick={(e) => e.stopPropagation()}
+        >
           <Button
-            variant="secondary"
+            variant="ghost"
             size="sm"
-            className="min-h-11 flex-1"
+            className="min-h-11 whitespace-nowrap"
             leftIcon={<Probe size={13} />}
             loading={Boolean(probingIds?.has(gw.id))}
+            title={t('gateways.probe')}
             onClick={() => onProbe(gw)}
           >
             {t('gateways.probe')}
           </Button>
-          <Button variant="ghost" size="sm" className="min-h-11" onClick={() => onEdit(gw)}>
-            {t('gateways.edit')}
-          </Button>
-          <Button variant="danger-outline" size="sm" className="min-h-11" onClick={() => onDelete(gw)}>
-            {t('gateways.delete')}
+          <Button
+            variant="danger-ghost"
+            size="sm"
+            className="min-h-11 min-w-11 p-0"
+            aria-label={t('gateways.delete')}
+            title={t('gateways.delete')}
+            onClick={() => onDelete(gw)}
+          >
+            <DeleteGatewayIcon />
           </Button>
         </div>
       </div>
@@ -248,6 +280,7 @@ export function GatewaysTable({
       columns={columns}
       rows={gateways}
       getRowKey={(gw) => gw.id}
+      onRowClick={onEdit}
       labels={tableLabels}
       loading={loading}
       error={error}
@@ -282,7 +315,7 @@ export function GatewaysTable({
               node: probeNodeLabel ?? t('gateways.probeSettingsAutoShort'),
             })} — ${t('gateways.probeSettingsConfigureAria')}`}
             title={t('gateways.probeSettingsConfigureAria')}
-            className="waygate-touch-target waygate-pill inline-flex h-8 items-center gap-1.5 rounded-full border border-line-hairline bg-elevated px-3 text-[0.75rem] leading-none font-medium text-fg-secondary transition-[border-color,color] duration-150 ease-out hover:border-accent-signal hover:text-fg"
+            className="waygate-touch-target waygate-pill inline-flex h-8 items-center gap-1.5 rounded-md border border-line-hairline bg-capsule px-3 text-[0.75rem] leading-none font-medium text-fg-secondary transition-[border-color,color,background-color] duration-150 ease-out hover:border-line-control hover:bg-elevated hover:text-fg"
           >
             <NavSettings size={13} className="shrink-0 text-fg-muted" />
             <PillLabel>

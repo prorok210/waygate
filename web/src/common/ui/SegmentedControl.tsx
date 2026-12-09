@@ -65,7 +65,7 @@ export function SegmentedControl<T extends string = string>({
       loop
       aria-label={ariaLabel}
       className={cn(
-        'inline-flex items-center gap-0.5 rounded-full border border-line-hairline bg-input p-0.5',
+        'inline-flex items-center gap-0.5 rounded-md border border-line-hairline bg-input p-0.5',
         className,
       )}
     >
@@ -80,7 +80,7 @@ export function SegmentedControl<T extends string = string>({
           aria-label={opt['aria-label']}
           onKeyDown={handleBoundaryKeyDown}
           className={cn(
-            'waygate-touch-target waygate-pill inline-flex items-center justify-center rounded-full border font-medium whitespace-nowrap select-none',
+            'waygate-touch-target waygate-pill inline-flex items-center justify-center rounded-sm border font-medium whitespace-nowrap select-none',
             'transition-[background-color,color,border-color] duration-150 ease-out',
             'disabled:cursor-not-allowed disabled:opacity-45 data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45',
             size === 'sm' ? 'h-7 px-2.5 text-[0.75rem]' : 'h-8 px-3 text-[0.8125rem]',

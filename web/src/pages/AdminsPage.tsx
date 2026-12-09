@@ -42,7 +42,7 @@ export function AdminsPage() {
               {row.username}
             </span>
             {isSelf ? (
-              <Pill size="sm" className="border-accent-signal/40 bg-violet-tint text-accent-signal">
+              <Pill size="sm" className="bg-accent-tint text-accent-signal">
                 {t('admins.youBadge')}
               </Pill>
             ) : null}
@@ -94,9 +94,9 @@ export function AdminsPage() {
             : undefined;
 
         return (
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-1">
             <Button
-              variant="secondary"
+              variant="ghost"
               size="sm"
               aria-label={t('admins.resetPasswordAria', { username: row.username })}
               onClick={() => page.setResetTarget(row)}
@@ -104,7 +104,7 @@ export function AdminsPage() {
               {t('admins.resetPassword')}
             </Button>
             <Button
-              variant="danger-outline"
+              variant="danger-ghost"
               size="sm"
               disabled={deleteDisabled}
               title={disabledReason}
@@ -129,14 +129,14 @@ export function AdminsPage() {
         : undefined;
 
     return (
-      <div className="flex flex-col gap-3 rounded-lg border border-line-hairline bg-surface p-3.5">
+      <div className="flex flex-col gap-2.5">
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <span translate="no" className="type-table truncate text-fg">
               {row.username}
             </span>
             {isSelf ? (
-              <Pill size="sm" className="border-accent-signal/40 bg-violet-tint text-accent-signal">
+              <Pill size="sm" className="bg-accent-tint text-accent-signal">
                 {t('admins.youBadge')}
               </Pill>
             ) : null}
@@ -158,9 +158,9 @@ export function AdminsPage() {
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line-hairline pt-2.5">
+        <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-line-divider pt-2.5">
           <Button
-            variant="secondary"
+            variant="ghost"
             size="sm"
             className="waygate-touch-target"
             aria-label={t('admins.resetPasswordAria', { username: row.username })}
@@ -169,7 +169,7 @@ export function AdminsPage() {
             {t('admins.resetPassword')}
           </Button>
           <Button
-            variant="danger-outline"
+            variant="danger-ghost"
             size="sm"
             className="waygate-touch-target"
             disabled={deleteDisabled}

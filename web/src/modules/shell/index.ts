@@ -1,6 +1,7 @@
 export { useCommandPaletteShortcut } from './hooks/useCommandPaletteShortcut';
 export { useRouteCloseDrawer } from './hooks/useRouteCloseDrawer';
 export { useShellLiveData } from './hooks/useShellLiveData';
+export { useSidebarExpanded } from './hooks/useSidebarExpanded';
 export type { ShellLiveDataResult, UseShellLiveDataOptions } from './hooks/useShellLiveData';
 export {
   MAIN_NAV_GROUPS,

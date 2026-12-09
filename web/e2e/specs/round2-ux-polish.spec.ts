@@ -113,47 +113,31 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
     const rail = page.locator('aside[aria-label="Sidebar rail"]');
     await expect(rail).toBeVisible();
 
-    // No redundant sidebar toggle button in topbar or rail; collapsed by default (64px)
-    await expect(page.locator('header').getByTestId('sidebar-toggle')).toHaveCount(0);
-    await expect(page.locator('header').getByRole('button', { name: /sidebar/i })).toHaveCount(0);
-    await expect(rail.getByRole('button', { name: /sidebar/i })).toHaveCount(0);
-    await expect(rail).toHaveAttribute('data-expanded', 'false');
-    const collapsedBox = await rail.boundingBox();
-    const headerBoxBefore = await page.locator('header').boundingBox();
+    // Docked expanded by default (232px) with explicit sidebar toggle and zero overlap on header/main
+    await expect(rail).toHaveAttribute('data-expanded', 'true');
+    const toggleBtn = rail.getByTestId('sidebar-toggle');
+    await expect(toggleBtn).toBeVisible();
+    await expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
+    await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(232);
+
+    const expandedBox = await rail.boundingBox();
+    const headerBoxExpanded = await page.locator('header').boundingBox();
     const searchTrigger = page
       .locator('header')
       .getByRole('button', { name: 'Search nodes, chains, and commands (Command K)' });
     const searchBoxBefore = await searchTrigger.boundingBox();
-    expect(collapsedBox).not.toBeNull();
-    expect(headerBoxBefore).not.toBeNull();
+    const mainBoxExpanded = await page.locator('main#main-content').boundingBox();
+    expect(expandedBox).not.toBeNull();
+    expect(headerBoxExpanded).not.toBeNull();
     expect(searchBoxBefore).not.toBeNull();
-    expect(Math.round(collapsedBox!.width)).toBe(64);
-    expect(collapsedBox!.y).toBeGreaterThanOrEqual(headerBoxBefore!.y + headerBoxBefore!.height);
-
-    // Main content anchor x before hover so we can verify overlay expansion does not shift content
-    const mainXBefore = await page
-      .locator('main#main-content')
-      .evaluate((el) => el.getBoundingClientRect().x);
+    expect(mainBoxExpanded).not.toBeNull();
+    expect(expandedBox!.y).toBeGreaterThanOrEqual(headerBoxExpanded!.y + headerBoxExpanded!.height - 1);
+    expect(expandedBox!.x + expandedBox!.width).toBeLessThanOrEqual(mainBoxExpanded!.x + 1);
 
     // Subscriptions exposed directly in rail; no standalone /cores item
     await expect(rail.locator('a[href="/subscriptions"]')).toBeVisible();
-    await expect(rail.locator('a[href="/cores"]')).toHaveCount(0);
-
-    // Hover expands sidebar to 220px overlay strictly below header without shifting Search or main content
-    await rail.hover();
-    await expect(rail).toHaveAttribute('data-expanded', 'true');
-    await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(220);
     await expect(rail.getByText('Subscriptions', { exact: true })).toBeVisible();
-    const expandedBox = await rail.boundingBox();
-    const searchBoxAfter = await searchTrigger.boundingBox();
-    expect(expandedBox).not.toBeNull();
-    expect(searchBoxAfter).not.toBeNull();
-    expect(expandedBox!.y).toBeGreaterThanOrEqual(searchBoxAfter!.y + searchBoxAfter!.height);
-    expect(Math.round(searchBoxAfter!.x)).toBe(Math.round(searchBoxBefore!.x));
-    const mainXDuringHover = await page
-      .locator('main#main-content')
-      .evaluate((el) => el.getBoundingClientRect().x);
-    expect(Math.round(mainXDuringHover)).toBe(Math.round(mainXBefore));
+    await expect(rail.locator('a[href="/cores"]')).toHaveCount(0);
 
     // Every primary nav item (including Audit Log) fits cleanly above the System tray at 1440x900
     const auditLinkBox = await rail.getByRole('link', { name: 'Audit Log', exact: true }).boundingBox();
@@ -164,20 +148,61 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
       (systemTrayBox?.y ?? 0) + 1,
     );
 
-    // Capture expanded 220px sidebar QA screenshot
+    // Capture expanded 232px sidebar QA screenshot
     await maybeCaptureR2Screenshot(page, 'sidebar-expanded-1440.png');
 
-    // Navigate to Subscriptions via expanded rail, then click Brand waygate home link in header -> returns to /
+    // Navigate to Subscriptions via docked sidebar, then click Brand waygate home link in header -> returns to /
     await rail.getByRole('link', { name: 'Subscriptions', exact: true }).click();
     await expect(page).toHaveURL(/\/subscriptions$/);
+    await expect(rail).toHaveAttribute('data-expanded', 'true');
     await page.locator('header a[href="/"]').first().click();
     await expect(page).toHaveURL(/\/$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Cluster Overview' })).toBeVisible();
+
+    // Explicit collapse toggle collapses sidebar cleanly to 64px, widens content column, supports zero-jump hover auto-expand, and persists across reload
+    await rail.getByTestId('sidebar-toggle').click();
+    await expect(rail).toHaveAttribute('data-expanded', 'false');
+    await expect(rail).toHaveAttribute('data-pinned', 'false');
+    await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(64);
+    const collapsedBox = await rail.boundingBox();
+    const mainBoxCollapsed = await page.locator('main#main-content').boundingBox();
+    expect(collapsedBox).not.toBeNull();
+    expect(mainBoxCollapsed).not.toBeNull();
+    expect(collapsedBox!.x + collapsedBox!.width).toBeLessThanOrEqual(mainBoxCollapsed!.x + 1);
+
+    // Hovering collapsed rail auto-expands to 232px floating overlay strictly below header/Search without shifting main content
+    await rail.hover();
+    await expect(rail).toHaveAttribute('data-expanded', 'true');
+    await expect(rail).toHaveAttribute('data-pinned', 'false');
+    await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(232);
+    await expect(rail.getByText('Subscriptions', { exact: true })).toBeVisible();
+    const hoverBox = await rail.boundingBox();
+    const searchBoxDuringHover = await searchTrigger.boundingBox();
+    const mainBoxDuringHover = await page.locator('main#main-content').boundingBox();
+    expect(hoverBox).not.toBeNull();
+    expect(searchBoxDuringHover).not.toBeNull();
+    expect(mainBoxDuringHover).not.toBeNull();
+    expect(hoverBox!.y).toBeGreaterThanOrEqual(headerBoxExpanded!.y + headerBoxExpanded!.height - 1);
+    expect(hoverBox!.y).toBeGreaterThanOrEqual(searchBoxDuringHover!.y + searchBoxDuringHover!.height - 1);
+    expect(Math.round(searchBoxDuringHover!.x)).toBe(Math.round(searchBoxBefore!.x));
+    expect(Math.round(mainBoxDuringHover!.x)).toBe(Math.round(mainBoxCollapsed!.x));
 
     // Moving pointer outside collapses cleanly back to 64px
     await page.mouse.move(700, 400);
     await expect(rail).toHaveAttribute('data-expanded', 'false');
     await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(64);
+
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1, name: 'Cluster Overview' })).toBeVisible();
+    await expect(rail).toHaveAttribute('data-expanded', 'false');
+    await expect(rail).toHaveAttribute('data-pinned', 'false');
+    await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(64);
+
+    // Re-pin via toggle and verify docked 232px
+    await rail.getByTestId('sidebar-toggle').click();
+    await expect(rail).toHaveAttribute('data-expanded', 'true');
+    await expect(rail).toHaveAttribute('data-pinned', 'true');
+    await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(232);
     assertNoErrors();
   });
 

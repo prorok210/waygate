@@ -74,7 +74,7 @@ export function SessionsTab() {
           </Button>
         ) : (
           <Button
-            variant="danger-outline"
+            variant="danger-ghost"
             size="sm"
             aria-label={t('account.sessions.revokeAria', { id: row.id })}
             onClick={() => state.setSessionToRevoke(row)}
@@ -86,7 +86,7 @@ export function SessionsTab() {
   ];
 
   const renderMobileCard = (row: SessionInfoDTO) => (
-    <div className="flex flex-col gap-3 rounded-lg border border-line-hairline bg-surface p-3.5">
+    <div className="flex flex-col gap-2.5">
       <div className="flex items-start justify-between gap-2">
         <span
           className="type-table min-w-0 flex-1 truncate text-fg"
@@ -110,7 +110,7 @@ export function SessionsTab() {
         </span>
       </div>
 
-      <div className="flex items-center justify-end border-t border-line-hairline pt-2.5">
+      <div className="flex items-center justify-end border-t border-line-divider pt-2.5">
         {row.current ? (
           <Button
             variant="ghost"
@@ -124,7 +124,7 @@ export function SessionsTab() {
           </Button>
         ) : (
           <Button
-            variant="danger-outline"
+            variant="danger-ghost"
             size="sm"
             className="waygate-touch-target"
             aria-label={t('account.sessions.revokeAria', { id: row.id })}

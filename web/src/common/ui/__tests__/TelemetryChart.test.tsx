@@ -367,4 +367,31 @@ describe('TelemetryChart & telemetryMath', () => {
     const ticks = screen.getAllByTestId('telemetry-chart-ytick').map((el) => el.textContent);
     expect(ticks).toEqual(['4.0 GiB', '2.0 GiB', '0']);
   });
+
+  it('supports teal primaryColor and compact layout down to 130px height with borderless average label', () => {
+    const { container } = render(
+      <TestMemoryRouter>
+        <TelemetryChart
+          title="Disk I/O"
+          points={POINTS_1H}
+          range="1h"
+          primaryLabel="Read"
+          primaryColor="teal"
+          compact
+          height={130}
+        />
+      </TestMemoryRouter>,
+    );
+
+    const surface = screen.getByTestId('telemetry-plot-surface');
+    expect(surface).toHaveStyle({ height: '130px' });
+
+    const avgRect = screen.getByTestId('telemetry-chart-average').querySelector('rect');
+    expect(avgRect).toHaveAttribute('rx', '4');
+    expect(avgRect).toHaveAttribute('stroke', 'none');
+
+    const tooltip = screen.getByTestId('telemetry-chart-tooltip');
+    expect(tooltip.className).not.toContain('shadow-overlay');
+    expect(container.querySelector('section')?.className).toContain('p-3.5');
+  });
 });

@@ -40,3 +40,48 @@ export const InteractiveSliceClick = meta.story({
     );
   },
 });
+
+export const InstrumentDialTrio = meta.story({
+  render: () => (
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="waygate-card flex justify-center rounded-lg border border-line-hairline bg-surface p-4">
+        <RingGauge
+          percent={42}
+          centerValue="42%"
+          centerLabel="CPU"
+          subtitle="4 cores · 1.24 load"
+          tone="teal"
+          autoEscalate
+          sizeVariant="lg"
+        />
+      </div>
+      <div className="waygate-card flex justify-center rounded-lg border border-line-hairline bg-surface p-4">
+        <RingGauge
+          percent={78}
+          centerValue="78%"
+          centerLabel="RAM"
+          subtitle="12.5 / 16 GiB"
+          tone="info"
+          autoEscalate
+          sizeVariant="lg"
+        />
+      </div>
+      <div className="waygate-card flex justify-center rounded-lg border border-line-hairline bg-surface p-4">
+        <RingGauge
+          percent={93}
+          centerValue="93%"
+          centerLabel="Disk"
+          subtitle="148 / 160 GiB"
+          tone="teal"
+          autoEscalate
+          sizeVariant="lg"
+        />
+      </div>
+    </div>
+  ),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('42%')).toBeVisible();
+    await expect(canvas.getByText('78%')).toBeVisible();
+    await expect(canvas.getByText('93%')).toBeVisible();
+  },
+});

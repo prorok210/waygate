@@ -63,7 +63,7 @@ export function ChainLastProbeCell({
       <span
         data-testid={`chain-last-probe-${chainId}`}
         data-probe-status="probing"
-        className="type-mono-sm whitespace-nowrap text-series-teal"
+        className="type-meta font-medium whitespace-nowrap text-series-teal"
       >
         {t('chains.probingStatus')}
       </span>
@@ -95,7 +95,7 @@ export function ChainLastProbeCell({
         data-testid={`chain-last-probe-${chainId}`}
         data-probe-status="fail"
         title={failure.error || undefined}
-        className="type-mono-sm whitespace-nowrap text-crit"
+        className="type-meta font-medium whitespace-nowrap text-crit"
       >
         {label}
       </span>
@@ -106,7 +106,7 @@ export function ChainLastProbeCell({
     <span
       data-testid={`chain-last-probe-${chainId}`}
       data-probe-status="idle"
-      className="type-mono-sm whitespace-nowrap text-fg-muted"
+      className="type-meta whitespace-nowrap text-fg-muted"
     >
       {t('chains.notProbed')}
     </span>

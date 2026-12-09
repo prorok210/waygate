@@ -634,7 +634,7 @@ async function startServer(cwd: string, logPath: string) {
 
   const child = spawn(
     'npm',
-    ['run', 'dev', '--', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
+    ['run', 'dev', '--', '--host', '127.0.0.1', '--port', String(port), '--strictPort', '--bypass-lock'],
     {
       cwd,
       detached: true,

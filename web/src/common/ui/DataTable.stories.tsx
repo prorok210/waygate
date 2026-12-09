@@ -70,6 +70,19 @@ export const Dense = meta.story({
     const table = canvas.getByRole('table');
     await expect(within(table).getByText('core-de-02')).toBeVisible();
     await expect(within(table).getByText('edge-eu-01')).toBeVisible();
+
+    const heading = canvas.getByRole('heading', { name: 'Cluster Nodes' });
+    const firstHeader = within(table).getByRole('columnheader', { name: 'Node' });
+    const firstCell = within(table).getByText('core-de-02');
+    const headingLeft = heading.getBoundingClientRect().left;
+    const headerBtnLeft = within(firstHeader).getByRole('button').getBoundingClientRect().left;
+    const firstCellLeft = firstCell.getBoundingClientRect().left;
+    await expect(Math.abs(headingLeft - headerBtnLeft)).toBeLessThanOrEqual(1);
+    await expect(Math.abs(headingLeft - firstCellLeft)).toBeLessThanOrEqual(1);
+
+    const lastHeader = within(table).getByRole('columnheader', { name: 'Status' });
+    await expect(getComputedStyle(firstHeader).paddingLeft).toBe('20px');
+    await expect(getComputedStyle(lastHeader).paddingRight).toBe('20px');
   },
 });
 

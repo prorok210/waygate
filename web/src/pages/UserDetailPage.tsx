@@ -230,7 +230,7 @@ export function UserDetailPage() {
                 {t('users.detail.enableUser')}
               </Button>
             )}
-            <Button variant="danger-outline" size="sm" onClick={() => detail.setDeleteUserConfirmOpen(true)}>
+            <Button variant="danger-ghost" size="sm" onClick={() => detail.setDeleteUserConfirmOpen(true)}>
               {t('users.detail.deleteUser')}
             </Button>
           </div>
@@ -300,7 +300,7 @@ export function UserDetailPage() {
                 {t('subscriptions.delivery')}
               </Button>
               <Button
-                variant="secondary"
+                variant="ghost"
                 size="sm"
                 className="min-h-11"
                 onClick={() => detail.setSubFormState({ open: true, mode: 'edit', subscription: sub })}
@@ -308,7 +308,7 @@ export function UserDetailPage() {
                 {t('common.edit')}
               </Button>
               <Button
-                variant="secondary"
+                variant="ghost"
                 size="sm"
                 className="min-h-11"
                 onClick={() => detail.setRotateSubTarget(sub)}
@@ -316,7 +316,7 @@ export function UserDetailPage() {
                 {t('subscriptions.rotateToken')}
               </Button>
               <Button
-                variant="secondary"
+                variant="ghost"
                 size="sm"
                 className="min-h-11"
                 loading={detail.resettingSubId === sub.id && detail.resettingTraffic}
@@ -325,7 +325,7 @@ export function UserDetailPage() {
                 {t('subscriptions.resetTraffic')}
               </Button>
               <Button
-                variant="danger-outline"
+                variant="danger-ghost"
                 size="sm"
                 className="min-h-11"
                 onClick={() => detail.setDeleteSubTarget(sub)}

@@ -2,7 +2,7 @@ export const gatewaysEn = {
   title: 'External Gateways',
   subtitle: 'Manage external upstream endpoints used as chain exit or relay hops',
   tableTitle: 'Upstream Gateways',
-  freshness: '{{count}} configured',
+  freshness: '{{count}} configured · Click a gateway to edit',
   add: 'Add Gateway',
   probe: 'Probe',
   edit: 'Edit',

@@ -27,7 +27,7 @@ export function UserOverviewCard({ user }: UserOverviewCardProps) {
     >
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3">
         {/* 1. Profile & Metadata */}
-        <div className="flex min-w-0 flex-col gap-2.5 border-b border-line-divider px-4 py-3.5 md:border-r lg:border-b-0">
+        <div className="flex min-w-0 flex-col gap-2.5 border-b border-line-divider px-5 py-4 md:border-r lg:border-b-0">
           <span className="type-header text-fg-muted">{t('users.detail.profileSummary')}</span>
 
           <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5">
@@ -69,10 +69,10 @@ export function UserOverviewCard({ user }: UserOverviewCardProps) {
         </div>
 
         {/* 2. Aggregate Traffic & Subscriptions */}
-        <div className="flex min-w-0 flex-col gap-2.5 border-b border-line-divider px-4 py-3.5 lg:border-r lg:border-b-0">
+        <div className="flex min-w-0 flex-col gap-3 border-b border-line-divider px-5 py-4 lg:border-r lg:border-b-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="type-header text-fg-muted">{t('users.detail.aggregateHeading')}</span>
-            <Pill size="sm" className="mono border-line-hairline bg-input px-2 text-fg">
+            <Pill size="sm" className="mono bg-capsule px-2 text-fg-secondary">
               {t('users.activeSubsRatio', {
                 active: user.active_subscriptions_count,
                 total: user.subscriptions_count,
@@ -80,7 +80,7 @@ export function UserOverviewCard({ user }: UserOverviewCardProps) {
             </Pill>
           </div>
 
-          <div className="flex flex-col gap-1.5 rounded-md border border-line-divider bg-input px-3 py-2.5">
+          <div className="flex flex-col gap-1.5">
             <span className="type-meta text-fg-muted">{t('users.detail.totalTrafficUsed')}</span>
             <QuotaDisplay usedBytes={usedBytes} limitBytes={limitBytes} />
           </div>
@@ -90,7 +90,7 @@ export function UserOverviewCard({ user }: UserOverviewCardProps) {
         <div
           aria-label={t('users.detail.ipActivityAria')}
           data-testid="user-ip-activity-log"
-          className="flex min-w-0 flex-col gap-2.5 px-4 py-3.5 md:col-span-2 lg:col-span-1"
+          className="flex min-w-0 flex-col gap-2.5 px-5 py-4 md:col-span-2 lg:col-span-1"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="type-header text-fg-muted">{t('users.columns.ipActivity')}</span>

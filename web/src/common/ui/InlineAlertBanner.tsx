@@ -23,23 +23,23 @@ export interface InlineAlertBannerProps {
 const SEVERITY_STYLES: Record<InlineAlertSeverity, { container: string; codePill: string; icon: ReactNode }> =
   {
     success: {
-      container: 'bg-ok-tint border-ok/35 border-l-ok text-fg',
-      codePill: 'border-ok/30 bg-input/70 text-fg-secondary',
+      container: 'bg-ok-tint border-line-hairline border-l-ok text-fg',
+      codePill: 'border-transparent bg-input/80 text-fg-secondary',
       icon: <StatusOk size={16} className="text-ok" />,
     },
     info: {
-      container: 'bg-info-tint border-info/35 border-l-info text-fg',
-      codePill: 'border-info/30 bg-input/70 text-fg-secondary',
+      container: 'bg-info-tint border-line-hairline border-l-info text-fg',
+      codePill: 'border-transparent bg-input/80 text-fg-secondary',
       icon: <StatusInfo size={16} className="text-info" />,
     },
     warning: {
-      container: 'bg-warn-tint border-warn/35 border-l-warn text-fg',
-      codePill: 'border-warn/30 bg-input/70 text-fg-secondary',
+      container: 'bg-warn-tint border-line-hairline border-l-warn text-fg',
+      codePill: 'border-transparent bg-input/80 text-fg-secondary',
       icon: <StatusWarn size={16} className="text-warn" />,
     },
     error: {
-      container: 'bg-crit-tint border-crit/35 border-l-crit text-fg',
-      codePill: 'border-crit/30 bg-input/70 text-fg-secondary',
+      container: 'bg-crit-tint border-line-hairline border-l-crit text-fg',
+      codePill: 'border-transparent bg-input/80 text-fg-secondary',
       icon: <StatusCrit size={16} className="text-crit" />,
     },
   };

@@ -193,7 +193,7 @@ export function Dialog({
         className={cn(
           'fixed top-1/2 left-1/2 z-50 m-0 flex max-h-[calc(100vh-32px)] w-[calc(100vw-24px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden',
           'rounded-xl border border-line-rim bg-elevated p-0 shadow-overlay',
-          'overscroll-contain focus-visible:outline-none',
+          'overscroll-contain focus-visible:outline-none focus-visible:shadow-overlay',
           SIZE_CLASSES[size],
           className,
         )}

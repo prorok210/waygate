@@ -2,7 +2,16 @@ import { useMemo, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { NodeDTO } from '@/api/types';
-import { Button, ConfirmDialog, Plus, Probe, StatusBadge, SubHeaderStrip, useToast } from '@/common/ui';
+import {
+  Button,
+  ConfirmDialog,
+  LiveDot,
+  Plus,
+  Probe,
+  StatusBadge,
+  SubHeaderStrip,
+  useToast,
+} from '@/common/ui';
 import { useI18n, useStatusLabel } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
 import { extractIpApiError, ipApi, ipKeys, ipQueries, summarizeClusterIPStatus } from '@/modules/ip';
@@ -114,29 +123,40 @@ export function NodesPage() {
       {ipSummary.totalLatestChecks > 0 || ipSummary.activeRotations.length > 0 ? (
         <section
           aria-label={t('nodes.ipShowcase.ariaLabel')}
-          className="waygate-card flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line-hairline bg-surface px-4 py-2.5"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line-hairline bg-capsule/60 px-5 py-2.5"
         >
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-3">
             <span className="type-header text-fg-secondary">{t('nodes.ipShowcase.title')}</span>
             {ipSummary.totalLatestChecks > 0 ? (
-              <StatusBadge
-                variant={ipSummary.failingLatestChecks > 0 ? 'failed' : 'up'}
-                label={t('nodes.ipShowcase.healthCount', {
-                  ok: ipSummary.passingLatestChecks,
-                  total: ipSummary.totalLatestChecks,
-                })}
-                size="sm"
-              />
+              <span
+                className={
+                  ipSummary.failingLatestChecks > 0
+                    ? 'inline-flex items-center gap-1.5 text-[0.75rem] font-medium text-crit'
+                    : 'inline-flex items-center gap-1.5 text-[0.75rem] font-medium text-ok'
+                }
+              >
+                <LiveDot
+                  tone={ipSummary.failingLatestChecks > 0 ? 'crit' : 'ok'}
+                  live={ipSummary.failingLatestChecks === 0}
+                  size="sm"
+                />
+                <span>
+                  {t('nodes.ipShowcase.healthCount', {
+                    ok: ipSummary.passingLatestChecks,
+                    total: ipSummary.totalLatestChecks,
+                  })}
+                </span>
+              </span>
             ) : null}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             {ipSummary.activeRotations.map((rot) => (
               <Link
                 key={`rot-${rot.id}`}
                 to={`/nodes/${rot.node_id}`}
                 search={{ tab: 'ip', rotation: String(rot.id) }}
-                className="inline-flex rounded-full hover:opacity-85"
+                className="inline-flex rounded-sm hover:opacity-85"
               >
                 <StatusBadge
                   variant={rot.state}
@@ -151,7 +171,7 @@ export function NodesPage() {
                 key={`fail-${failing.nodeId}`}
                 to={`/nodes/${failing.nodeId}`}
                 search={{ tab: 'ip' }}
-                className="inline-flex rounded-full hover:opacity-85"
+                className="inline-flex rounded-sm hover:opacity-85"
               >
                 <StatusBadge
                   variant="failed"
@@ -193,7 +213,7 @@ export function NodesPage() {
               to="/subscriptions"
               search={{ tab: 'mirrors' }}
               onClick={(event) => event.stopPropagation()}
-              className="inline-flex rounded-full hover:opacity-85"
+              className="inline-flex rounded-sm hover:opacity-85"
             >
               <NodeMirrorIndicator summary={summary} />
             </Link>
@@ -209,7 +229,7 @@ export function NodesPage() {
                   to={`/nodes/${node.id}`}
                   search={{ tab: 'ip', rotation: String(summary.activeRotation.id) }}
                   onClick={(event) => event.stopPropagation()}
-                  className="inline-flex rounded-full hover:opacity-85"
+                  className="inline-flex rounded-sm hover:opacity-85"
                 >
                   <StatusBadge
                     variant={summary.activeRotation.state}
@@ -229,7 +249,7 @@ export function NodesPage() {
                     families: summary.failingChecks.map((c) => c.family.toUpperCase()).join(', '),
                   })}
                   onClick={(event) => event.stopPropagation()}
-                  className="inline-flex rounded-full hover:opacity-85"
+                  className="inline-flex rounded-sm hover:opacity-85"
                 >
                   <StatusBadge variant="failed" label={t('nodes.ipBadges.failingChip')} size="sm" />
                 </Link>

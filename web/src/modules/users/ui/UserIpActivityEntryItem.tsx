@@ -43,7 +43,7 @@ export function UserIpActivityEntryItem({ entry, layout, testId }: UserIpActivit
   return (
     <li
       data-testid={testId}
-      className="flex items-center justify-between gap-2 rounded-sm border border-line-divider bg-input px-2.5 py-1.5"
+      className="flex items-center justify-between gap-2 rounded-sm bg-capsule/60 px-2.5 py-1.5"
     >
       <div className="flex min-w-0 flex-1 items-center gap-2">
         {dot}

@@ -127,15 +127,11 @@ function CatalogNodeItem({ node, inUse, onInsert }: CatalogNodeItemProps) {
       </div>
 
       {unconfigured ? (
-        <Pill size="xs" className="border-line-hairline bg-surface text-fg-muted">
+        <Pill size="xs" className="bg-capsule text-fg-muted">
           {t('chains.catalogCoreNotConfigured')}
         </Pill>
       ) : inUse ? (
-        <Pill
-          size="xs"
-          icon={<StatusOk size={11} />}
-          className="gap-1 border-accent-signal/35 bg-violet-tint text-accent-signal"
-        >
+        <Pill size="xs" icon={<StatusOk size={11} />} className="gap-1 bg-accent-tint text-accent-signal">
           {t('chains.catalogAdded')}
         </Pill>
       ) : (

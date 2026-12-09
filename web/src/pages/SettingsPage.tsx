@@ -52,9 +52,9 @@ export function SettingsPage() {
       <Tabs
         value={activeTab}
         onValueChange={handleTabSelect}
-        variant="pill"
+        variant="underline"
         aria-label={t('settings.tabsAria')}
-        listClassName="w-full md:w-fit"
+        listClassName="w-full"
         items={[
           {
             id: 'settings-tab-general',

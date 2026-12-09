@@ -24,13 +24,13 @@ export function SubHeaderStrip({
   className,
 }: SubHeaderStripProps) {
   return (
-    <div className={cn('mt-4 flex flex-col gap-3', className)}>
+    <div className={cn('mt-1 flex flex-col gap-2', className)}>
       {breadcrumbs.length > 0 ? (
         <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-[0.75rem]">
           {breadcrumbs.map((crumb, idx) => (
             <span key={`${crumb.label}-${idx}`} className="inline-flex items-center gap-1.5">
               {idx > 0 ? (
-                <span aria-hidden="true" className="text-line-control">
+                <span aria-hidden="true" className="text-fg-muted/60">
                   /
                 </span>
               ) : null}

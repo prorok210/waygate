@@ -50,13 +50,13 @@ function TemplateEditorCard({
   const counterColor = tone === 'over' ? 'text-crit' : tone === 'warn' ? 'text-warn' : 'text-fg-muted';
 
   return (
-    <section className="waygate-card flex flex-col gap-3 rounded-lg border border-line-hairline bg-surface p-5">
-      <div className="flex flex-wrap items-start justify-between gap-2">
+    <section className="waygate-card flex flex-col gap-4 rounded-lg border border-line-hairline bg-surface p-5 sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-line-divider pb-3.5">
         <div className="flex flex-col gap-0.5">
           <h3 className="type-heading text-fg">{title}</h3>
           <p className="type-meta text-fg-secondary">{description}</p>
         </div>
-        <Pill size="md" translate="no" className={cn('mono border-line-hairline bg-input', counterColor)}>
+        <Pill size="sm" translate="no" className={cn('mono bg-capsule', counterColor)}>
           {t('settings.core.templateBudget', { used: formatKiB(bytes) })}
         </Pill>
       </div>
@@ -130,8 +130,8 @@ export function CoreSettingsTab({ onDirtyChange }: CoreSettingsTabProps) {
         />
       ) : null}
 
-      <section className="waygate-card flex flex-col gap-4 rounded-lg border border-line-hairline bg-surface p-5">
-        <div className="flex flex-col gap-1">
+      <section className="waygate-card flex flex-col gap-5 rounded-lg border border-line-hairline bg-surface p-5 sm:p-6">
+        <div className="flex flex-col gap-1 border-b border-line-divider pb-4">
           <h2 className="type-heading-display text-fg">{t('settings.core.heading')}</h2>
           <p className="type-body text-fg-secondary">{t('settings.core.description')}</p>
         </div>

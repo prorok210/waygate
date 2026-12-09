@@ -2,7 +2,7 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import type { AlertEventDTO, AlertMuteDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { formatRelativeTime, formatUtcTime } from '@/common/format';
-import { Button, PillLabel, StatusBadge, StatusCrit, StatusOk } from '@/common/ui';
+import { Button, StatusBadge, StatusCrit, StatusOk } from '@/common/ui';
 import { useI18n, useStatusLabel } from '@/i18n';
 import { findMatchingMute, formatMuteUntilShort } from '@/modules/alerts';
 import { handleCardSurfaceClick } from './cardInteraction';
@@ -54,12 +54,12 @@ export function RecentAlertsCard({
         handleCardSurfaceClick(event, () => void navigate({ to: '/alerts', search: { tab: 'events' } }))
       }
       className={cn(
-        'waygate-card flex cursor-pointer flex-col justify-between gap-3 rounded-lg border border-line-hairline bg-surface p-4 transition-[border-color,background-color] duration-150 ease-out hover:border-accent-signal/55 hover:bg-elevated/40',
+        'waygate-card flex cursor-pointer flex-col justify-between overflow-hidden rounded-lg border border-line-hairline bg-surface transition-[border-color,box-shadow] duration-150 ease-out hover:border-accent-signal/45 hover:shadow-card-hover',
         className,
       )}
     >
-      <div className="flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-col">
+        <div className="flex items-center justify-between gap-2 border-b border-line-divider px-5 py-3.5">
           <h2 className="type-heading text-fg">
             <Link
               to="/alerts"
@@ -73,8 +73,8 @@ export function RecentAlertsCard({
 
         {orderedEvents.length === 0 ? (
           needsAttentionCount > 0 ? (
-            <div className="flex min-h-[140px] flex-col items-center justify-center gap-2 rounded-md border border-crit/35 bg-crit-tint p-5 text-center">
-              <StatusCrit size={20} className="text-crit" />
+            <div className="mx-5 my-4 flex min-h-[120px] flex-col items-center justify-center gap-2 rounded-md border-l-2 border-l-crit bg-crit-tint/40 p-4 text-center">
+              <StatusCrit size={18} className="text-crit" />
               <p className="type-table text-fg">
                 {t('overview.recentAlerts.emptyWithAttention', {
                   count: needsAttentionCount,
@@ -86,8 +86,8 @@ export function RecentAlertsCard({
               </p>
             </div>
           ) : (
-            <div className="flex min-h-[140px] flex-col items-center justify-center gap-2 rounded-md border border-ok/30 bg-ok-tint p-5 text-center">
-              <StatusOk size={20} className="text-ok" />
+            <div className="mx-5 my-4 flex min-h-[120px] flex-col items-center justify-center gap-2 rounded-md bg-input/60 p-4 text-center">
+              <StatusOk size={18} className="text-ok" />
               <p className="type-table text-fg">{t('overview.recentAlerts.emptyAllClear')}</p>
               <p className="type-meta text-fg-secondary">
                 {t('overview.recentAlerts.emptyAllClearSub', {
@@ -98,7 +98,7 @@ export function RecentAlertsCard({
             </div>
           )
         ) : (
-          <div className="flex flex-col gap-2">
+          <div className="divide-y divide-line-divider">
             {orderedEvents.map((ev) => {
               const isFiring = ev.state === 'firing';
               const canMute = ev.rule_id !== null || ev.node_id !== null;
@@ -127,11 +127,19 @@ export function RecentAlertsCard({
                   data-testid={`alert-row-${ev.id}`}
                   data-state={ev.state}
                   className={cn(
-                    'flex flex-wrap items-center justify-between gap-2.5 rounded-md border bg-elevated px-3 py-2.5',
-                    isFiring && !isMuted ? 'border-crit/30' : 'border-line-divider',
+                    'relative flex flex-wrap items-center justify-between gap-2.5 px-5 py-2.5 transition-colors duration-150 hover:bg-elevated/40',
                     !reducedMotion && washedAlertIds.has(ev.id) && 'animate-row-wash',
                   )}
                 >
+                  {isFiring && !isMuted ? (
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        'pointer-events-none absolute inset-y-0 left-0 w-0.5',
+                        ev.severity === 'critical' ? 'bg-crit/75' : 'bg-warn/75',
+                      )}
+                    />
+                  ) : null}
                   <div className="flex min-w-0 flex-1 items-center gap-2.5">
                     {isFiring ? (
                       <StatusBadge
@@ -160,7 +168,7 @@ export function RecentAlertsCard({
                       </span>
                       <span
                         title={subtitleParts.join(' · ')}
-                        className="type-mono-sm truncate text-fg-secondary"
+                        className="type-meta truncate text-fg-secondary tabular-nums"
                       >
                         {subtitleParts.join(' · ')}
                       </span>
@@ -172,7 +180,7 @@ export function RecentAlertsCard({
                       <StatusBadge variant="muted" size="sm" label={mutedLabel} />
                     ) : (
                       <Button
-                        variant="secondary"
+                        variant="ghost"
                         size="sm"
                         loading={mutingAlertId === ev.id}
                         disabled={!canMute || mutingAlertId === ev.id}
@@ -194,9 +202,9 @@ export function RecentAlertsCard({
                       to="/alerts"
                       search={{ tab: 'events', event: String(ev.id) }}
                       onClick={(event) => event.stopPropagation()}
-                      className="waygate-touch-target waygate-pill inline-flex h-7 items-center rounded-full border border-line-control bg-input px-2.5 text-[0.75rem] leading-none font-medium text-fg-secondary transition-[border-color,color] duration-150 ease-out hover:border-accent-signal hover:text-fg"
+                      className="waygate-touch-target inline-flex h-7 items-center rounded-sm px-2.5 text-[0.75rem] leading-none font-medium text-fg-secondary transition-colors duration-150 ease-out hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                     >
-                      <PillLabel>{t('overview.recentAlerts.inspect')}</PillLabel>
+                      {t('overview.recentAlerts.inspect')}
                     </Link>
                   )}
                 </div>
@@ -206,7 +214,7 @@ export function RecentAlertsCard({
         )}
       </div>
 
-      <p className="type-mono-sm border-t border-line-divider pt-2 text-fg-muted">
+      <p className="type-meta border-t border-line-divider bg-capsule/40 px-5 py-2.5 text-fg-muted tabular-nums">
         {t('overview.recentAlerts.footerSummary', {
           firing: unmutedFiringCount,
           resolved: resolvedEvents.length,

@@ -114,10 +114,10 @@ export function NotificationsDrawer({
 
     if (isEmpty) {
       return (
-        <div className="flex flex-col items-center justify-center gap-2 rounded-md border border-line-divider bg-input px-4 py-10 text-center">
+        <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-line-hairline bg-surface px-4 py-10 text-center">
           <span
             aria-hidden="true"
-            className="grid size-10 place-items-center rounded-full border border-ok/35 bg-ok-tint text-ok"
+            className="grid size-10 place-items-center rounded-full bg-ok-tint text-ok"
           >
             <StatusOk size={18} />
           </span>
@@ -148,8 +148,8 @@ export function NotificationsDrawer({
             <article
               key={`alert-${alert.id}`}
               className={cn(
-                'flex flex-col gap-2 rounded-md border bg-input p-3',
-                isMuted ? 'border-line-hairline' : 'border-crit/25',
+                'flex flex-col gap-2 rounded-lg border bg-surface p-3',
+                isMuted ? 'border-line-hairline' : 'border-crit/30',
               )}
             >
               <div className="flex items-center justify-between gap-2">
@@ -164,7 +164,7 @@ export function NotificationsDrawer({
                 </span>
               </div>
 
-              <p translate="no" className="type-mono-sm truncate text-fg-secondary">
+              <p translate="no" className="type-meta truncate text-fg-secondary">
                 {alert.node_name ? `${alert.node_name} · ` : ''}
                 {alert.message}
               </p>
@@ -201,7 +201,7 @@ export function NotificationsDrawer({
                     to="/alerts"
                     search={{ tab: 'events', event: String(alert.id) }}
                     onClick={onClose}
-                    className="waygate-touch-target waygate-pill inline-flex h-8 items-center rounded-full border border-accent-signal/35 bg-violet-tint px-3 text-[0.75rem] leading-none font-medium text-accent-signal hover:border-accent-signal"
+                    className="waygate-touch-target waygate-pill inline-flex h-8 items-center rounded-md bg-accent-tint px-3 text-[0.75rem] leading-none font-medium text-accent-signal transition-[background-color] duration-150 ease-out hover:bg-teal-tint"
                   >
                     <PillLabel>{t('nav.notificationsInspect')}</PillLabel>
                   </Link>
@@ -214,7 +214,7 @@ export function NotificationsDrawer({
         {visibleRotations.map((rot) => (
           <article
             key={`rot-${rot.id}`}
-            className="flex flex-col gap-2 rounded-md border border-line-hairline bg-input p-3"
+            className="flex flex-col gap-2 rounded-lg border border-line-hairline bg-surface p-3"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
@@ -243,7 +243,7 @@ export function NotificationsDrawer({
                 to={`/nodes/${rot.node_id}`}
                 search={{ tab: 'ip', rotation: String(rot.id) }}
                 onClick={onClose}
-                className="waygate-touch-target waygate-pill inline-flex h-8 items-center rounded-full border border-line-control bg-elevated px-3 text-[0.75rem] leading-none font-medium text-fg hover:border-accent-signal"
+                className="waygate-touch-target waygate-pill inline-flex h-8 items-center rounded-md border border-btn-secondary-border bg-btn-secondary-bg px-3 text-[0.75rem] leading-none font-medium text-btn-secondary-text transition-[background-color,border-color] duration-150 ease-out hover:border-line-control-hover hover:bg-elevated-hover"
               >
                 <PillLabel>{t('nav.notificationsOpenRotation')}</PillLabel>
               </Link>
@@ -293,9 +293,8 @@ export function NotificationsDrawer({
           <Pill
             size="md"
             className={cn(
-              activeCount > 0
-                ? 'border-crit/35 bg-crit-tint text-crit'
-                : 'border-fg-secondary/30 bg-muted-tint text-fg-secondary',
+              'border-transparent',
+              activeCount > 0 ? 'bg-crit-tint text-crit' : 'bg-muted-tint text-fg-secondary',
             )}
           >
             {t('nav.notificationsActiveCount', { count: activeCount })}
@@ -304,11 +303,12 @@ export function NotificationsDrawer({
             size="md"
             icon={<span className="size-1.5 rounded-full bg-current" />}
             className={cn(
+              'border-transparent',
               effectiveState === 'live'
-                ? 'border-ok/35 bg-ok-tint text-ok'
+                ? 'bg-ok-tint text-ok'
                 : effectiveState === 'paused'
-                  ? 'border-line-rim bg-muted-tint text-fg-secondary'
-                  : 'border-warn/35 bg-warn-tint text-warn',
+                  ? 'bg-muted-tint text-fg-secondary'
+                  : 'bg-warn-tint text-warn',
             )}
           >
             {sseLabel}

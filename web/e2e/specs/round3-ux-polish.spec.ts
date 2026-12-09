@@ -320,29 +320,42 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
           })),
       );
 
-    // Desktop collapsed: single visible brand link in header with wordmark, zero logo in aside
-    const collapsedLogos = await getVisibleBrandLogos();
-    expect(collapsedLogos).toEqual([{ container: 'header', text: 'waygate' }]);
-
-    const rail = page.locator('aside[aria-label="Sidebar rail"]');
-    await expect(page.locator('header').getByTestId('sidebar-toggle')).toHaveCount(0);
-    await expect(page.locator('header').getByRole('button', { name: /sidebar/i })).toHaveCount(0);
-    await expect(rail.getByRole('button', { name: /sidebar/i })).toHaveCount(0);
-    await expect(rail).toHaveAttribute('data-expanded', 'false');
-
-    // Hover over rail -> expands to 220px overlay below header, still 1 logo total in header
-    await rail.hover();
-    await expect(rail).toHaveAttribute('data-expanded', 'true');
-    await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(220);
+    // Desktop expanded by default: single visible brand link in full-width header with wordmark, zero logo in aside
     const expandedLogos = await getVisibleBrandLogos();
     expect(expandedLogos).toEqual([{ container: 'header', text: 'waygate' }]);
 
-    // Move mouse away -> collapses cleanly back to 64px
+    const rail = page.locator('aside[aria-label="Sidebar rail"]');
+    await expect(rail).toHaveAttribute('data-expanded', 'true');
+    await expect(rail.getByTestId('sidebar-toggle')).toBeVisible();
+    await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(232);
+
+    // Collapse via explicit toggle -> 64px rail, still 1 logo total in header
+    await rail.getByTestId('sidebar-toggle').click();
+    await expect(rail).toHaveAttribute('data-expanded', 'false');
+    await expect(rail).toHaveAttribute('data-pinned', 'false');
+    await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(64);
+    const collapsedLogos = await getVisibleBrandLogos();
+    expect(collapsedLogos).toEqual([{ container: 'header', text: 'waygate' }]);
+
+    // Hover collapsed rail -> auto-expands to 232px overlay below header, still 1 logo total in header
+    await rail.hover();
+    await expect(rail).toHaveAttribute('data-expanded', 'true');
+    await expect(rail).toHaveAttribute('data-pinned', 'false');
+    await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(232);
+    expect(await getVisibleBrandLogos()).toEqual([{ container: 'header', text: 'waygate' }]);
+
     await page.mouse.move(700, 400);
     await expect(rail).toHaveAttribute('data-expanded', 'false');
     await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(64);
 
-    // Mobile 390x844: top bar shows visible brand link and responsive layout has zero overflow
+    // Pin back via explicit toggle -> 232px docked sidebar, single brand remains in header
+    await rail.getByTestId('sidebar-toggle').click();
+    await expect(rail).toHaveAttribute('data-expanded', 'true');
+    await expect(rail).toHaveAttribute('data-pinned', 'true');
+    await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(232);
+    expect(await getVisibleBrandLogos()).toEqual([{ container: 'header', text: 'waygate' }]);
+
+    // Mobile 390x844: top bar shows single visible brand link and responsive layout has zero overflow
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.getByRole('heading', { level: 1, name: 'Cluster Overview' })).toBeVisible();
     const mobileLogos = await getVisibleBrandLogos();
@@ -1192,8 +1205,9 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
       ['/gateways', 1],
       ['/users', 2],
       ['/subscriptions', 2],
-      ['/alerts', 4],
-      ['/settings', 4],
+      ['/alerts', 2],
+      ['/settings', 0],
+      ['/settings?tab=core', 3],
       ['/', 2],
     ] as const) {
       await page.goto(routePath);
@@ -1279,12 +1293,10 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
       };
       const nodeContent = cells[0]?.firstElementChild;
       const coreStack = cells[1]?.firstElementChild;
-      const corePills = Array.from(cells[1]?.querySelectorAll('.waygate-pill') ?? []).map((el) =>
-        el.getBoundingClientRect(),
-      );
+      const coreItems = Array.from(coreStack?.children ?? []).map((el) => el.getBoundingClientRect());
       const endpointsStack = cells[2]?.firstElementChild;
       const agentStack = cells[3]?.firstElementChild;
-      const agentPill = cells[3]?.querySelector('.waygate-pill')?.getBoundingClientRect();
+      const agentPrimary = agentStack?.firstElementChild?.getBoundingClientRect();
       const transportStack = cells[4]?.firstElementChild;
       const actionsStack = cells[5]?.firstElementChild;
       const clientRow = cells[4]
@@ -1304,10 +1316,10 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
         agentCenterY: centerOf(agentStack),
         transportCenterY: centerOf(transportStack),
         actionsCenterY: centerOf(actionsStack),
-        coreTop: corePills[0]?.top ?? 0,
+        coreTop: coreItems[0]?.top ?? 0,
         corePillLeftDiff:
-          corePills.length === 2 ? Math.abs(corePills[0]!.left - corePills[1]!.left) : Number.NaN,
-        agentTop: agentPill?.top ?? 0,
+          coreItems.length === 2 ? Math.abs(coreItems[0]!.left - coreItems[1]!.left) : Number.NaN,
+        agentTop: agentPrimary?.top ?? 0,
         clientBottom: clientRow?.bottom ?? 0,
         transitTop: transitRow?.top ?? 0,
         transitBottom: transitRow?.bottom ?? 0,

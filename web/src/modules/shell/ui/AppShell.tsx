@@ -8,6 +8,7 @@ import { useI18n } from '@/i18n';
 import { countUnmutedFiringAlerts } from '@/modules/alerts';
 import { SSEContext } from '@/modules/live';
 import { useShellLiveData } from '../hooks/useShellLiveData';
+import { useSidebarExpanded } from '../hooks/useSidebarExpanded';
 import type { CommandPaletteAction, CommandPaletteEntity } from '../model/shellTypes';
 import { CommandPalette } from './CommandPalette';
 import { FloatingIconRail } from './FloatingIconRail';
@@ -29,6 +30,7 @@ export interface AppShellProps {
   onSignOut: () => void;
   commandEntities?: CommandPaletteEntity[];
   commandActions?: CommandPaletteAction[];
+  defaultSidebarExpanded?: boolean;
   liveSync?: boolean;
   onToast?: (input: ToastInput) => void;
   children: ReactNode;
@@ -61,6 +63,7 @@ function AppShellLayout({
   onSignOut,
   commandEntities = [],
   commandActions,
+  defaultSidebarExpanded = true,
   notificationsOpen,
   onNotificationsOpenChange,
   commandOpen,
@@ -74,6 +77,7 @@ function AppShellLayout({
 }: AppShellInternalProps) {
   const { t } = useI18n();
   const sseCtx = useContext(SSEContext);
+  const sidebar = useSidebarExpanded(defaultSidebarExpanded);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const bellButtonRef = useRef<HTMLButtonElement | null>(null);
   const mobileMenuButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -87,7 +91,7 @@ function AppShellLayout({
   const activeAlertsCount = countUnmutedFiringAlerts(firingAlerts, activeMutes, mutedAlertIds);
 
   return (
-    <div id="app-shell" className="flex min-h-screen flex-col bg-transparent text-fg">
+    <div id="app-shell" className="flex min-h-screen flex-col bg-canvas text-fg">
       <a href="#main-content" className="skip-link">
         {t('nav.skipToContent')}
       </a>
@@ -110,22 +114,24 @@ function AppShellLayout({
         onSignOut={onSignOut}
       />
 
-      <FloatingIconRail
-        mobileDrawerOpen={mobileDrawerOpen}
-        onMobileDrawerOpenChange={setMobileDrawerOpen}
-        mobileMenuButtonRef={mobileMenuButtonRef}
-        activeAlertsCount={activeAlertsCount}
-        sseState={effectiveSseState}
-        ssePaused={effectivePaused}
-        onTogglePauseSSE={effectiveTogglePause}
-        onReconnectSSE={effectiveReconnect}
-      />
+      <div className="flex min-w-0 flex-1">
+        <FloatingIconRail
+          expanded={sidebar.expanded}
+          onExpandedChange={sidebar.setExpanded}
+          mobileDrawerOpen={mobileDrawerOpen}
+          onMobileDrawerOpenChange={setMobileDrawerOpen}
+          mobileMenuButtonRef={mobileMenuButtonRef}
+          activeAlertsCount={activeAlertsCount}
+          sseState={effectiveSseState}
+          ssePaused={effectivePaused}
+          onTogglePauseSSE={effectiveTogglePause}
+          onReconnectSSE={effectiveReconnect}
+        />
 
-      <div className="flex flex-1 flex-col md:pl-[5.5rem]">
         <main
           id="main-content"
           tabIndex={-1}
-          className="mx-auto w-full max-w-[1440px] flex-1 px-3 pb-24 focus-visible:outline-none md:px-6 md:pb-8"
+          className="mx-auto w-full min-w-0 max-w-[1440px] flex-1 px-4 pt-5 pb-24 focus-visible:outline-none sm:px-6 lg:px-8 lg:pb-10"
         >
           {children}
         </main>

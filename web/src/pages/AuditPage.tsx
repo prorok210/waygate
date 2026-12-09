@@ -199,7 +199,7 @@ export function AuditPage() {
       align: 'right',
       renderCell: (row) => (
         <Button
-          variant="secondary"
+          variant="ghost"
           size="sm"
           onClick={(e) => {
             e.stopPropagation();
@@ -272,7 +272,7 @@ export function AuditPage() {
             </div>
             <div className="flex justify-end pt-1">
               <Button
-                variant="secondary"
+                variant="ghost"
                 size="sm"
                 onClick={(e) => {
                   e.stopPropagation();

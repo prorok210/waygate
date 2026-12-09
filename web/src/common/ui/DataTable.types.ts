@@ -149,6 +149,7 @@ export function getDataCellClassParts<T>({
       : 'bg-surface';
   return [
     'type-table px-2 py-2.5 text-fg xl:px-3',
+    !isPillList && 'first:pl-5 last:pr-5',
     col.align === 'right' ? 'text-right' : 'text-left',
     isPillList && cellIdx === 0 && 'rounded-l-md',
     isPillList && cellIdx === cellCount - 1 && 'rounded-r-md',
@@ -178,20 +179,21 @@ export function getRowClassParts(isPillList: boolean, _isSelected: boolean, hasR
   ];
 }
 
-export function getHeaderClassParts<T>(col: DataTableColumn<T>) {
+export function getHeaderClassParts<T>(col: DataTableColumn<T>, isPillList = false) {
   return [
     'type-header px-2 whitespace-nowrap text-fg-secondary xl:px-3',
+    !isPillList && 'first:pl-5 last:pr-5',
     col.align === 'right' ? 'text-right' : 'text-left',
-    col.stickyFirst && 'sticky left-0 z-10 bg-elevated',
-    col.stickyLast && 'sticky right-0 z-10 bg-elevated',
+    col.stickyFirst && 'sticky left-0 z-10 bg-capsule',
+    col.stickyLast && 'sticky right-0 z-10 bg-capsule',
     col.className,
   ];
 }
 
 export function getMobileCardClassParts(isSelected: boolean, hasRowClick: boolean) {
   return [
-    'flex flex-col gap-2.5 rounded-md border p-3.5 transition-[background-color,border-color] duration-150 ease-out',
-    isSelected ? 'border-accent-signal/40 bg-accent-tint' : 'border-line-hairline bg-elevated',
+    'flex flex-col gap-2.5 rounded-lg border p-3.5 transition-[background-color,border-color] duration-150 ease-out',
+    isSelected ? 'border-accent-signal/40 bg-accent-tint' : 'border-line-hairline bg-capsule',
     hasRowClick && 'cursor-pointer hover:bg-elevated-hover',
   ];
 }

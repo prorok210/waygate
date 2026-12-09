@@ -49,11 +49,7 @@ export function AlertRulesTab({
             {rule.name}
           </span>
           {rule.is_builtin ? (
-            <Pill
-              size="xs"
-              icon={<Lock size={11} />}
-              className="border-accent-signal/35 bg-violet-tint text-accent-signal"
-            >
+            <Pill size="xs" icon={<Lock size={11} />} className="bg-accent-tint text-accent-signal">
               {t('alerts.rules.builtinBadge')}
             </Pill>
           ) : null}
@@ -107,12 +103,12 @@ export function AlertRulesTab({
       header: t('alerts.rules.colActions'),
       align: 'right',
       renderCell: (rule) => (
-        <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
-          <Button variant="secondary" size="sm" onClick={() => onEditRule(rule)}>
+        <div className="inline-flex flex-wrap items-center justify-end gap-1">
+          <Button variant="ghost" size="sm" onClick={() => onEditRule(rule)}>
             {t('alerts.rules.actionEdit')}
           </Button>
           <Button
-            variant="secondary"
+            variant="ghost"
             size="sm"
             loading={togglingRuleId === rule.id}
             onClick={() => onToggleRule(rule)}
@@ -121,7 +117,7 @@ export function AlertRulesTab({
           </Button>
           {rule.muted_until ? (
             <Button
-              variant="secondary"
+              variant="ghost"
               size="sm"
               loading={clearingMuteRuleId === rule.id}
               onClick={() => onClearRuleMute(rule)}
@@ -130,7 +126,7 @@ export function AlertRulesTab({
             </Button>
           ) : null}
           <Button
-            variant="danger-outline"
+            variant="danger-ghost"
             size="sm"
             disabled={rule.is_builtin}
             title={
@@ -179,21 +175,17 @@ export function AlertRulesTab({
               size="sm"
             />
             {rule.is_builtin ? (
-              <Pill
-                size="xs"
-                icon={<Lock size={11} />}
-                className="border-accent-signal/35 bg-violet-tint text-accent-signal"
-              >
+              <Pill size="xs" icon={<Lock size={11} />} className="bg-accent-tint text-accent-signal">
                 {t('alerts.rules.builtinBadge')}
               </Pill>
             ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-1.5 pt-1">
-            <Button variant="secondary" size="sm" onClick={() => onEditRule(rule)}>
+            <Button variant="ghost" size="sm" onClick={() => onEditRule(rule)}>
               {t('alerts.rules.actionEdit')}
             </Button>
             <Button
-              variant="secondary"
+              variant="ghost"
               size="sm"
               loading={togglingRuleId === rule.id}
               onClick={() => onToggleRule(rule)}
@@ -201,7 +193,7 @@ export function AlertRulesTab({
               {rule.enabled ? t('alerts.rules.actionDisable') : t('alerts.rules.actionEnable')}
             </Button>
             {!rule.is_builtin ? (
-              <Button variant="danger-outline" size="sm" onClick={() => onDeleteRule(rule)}>
+              <Button variant="danger-ghost" size="sm" onClick={() => onDeleteRule(rule)}>
                 {t('alerts.rules.actionDelete')}
               </Button>
             ) : null}

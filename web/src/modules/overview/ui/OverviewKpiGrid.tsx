@@ -102,7 +102,7 @@ export function OverviewKpiGrid({ aggregates, traffic, subscriptions, alerts }: 
   return (
     <div
       data-testid="overview-kpi-grid"
-      className="col-span-1 grid grid-cols-[repeat(auto-fit,minmax(min(100%,13.25rem),1fr))] gap-4 md:col-span-8 xl:col-span-12"
+      className="col-span-1 grid grid-cols-1 gap-4 sm:grid-cols-2 md:col-span-8 lg:grid-cols-3 xl:col-span-12 xl:grid-cols-5"
     >
       <KPICard
         title={t('overview.kpiActiveNodes')}
@@ -112,7 +112,7 @@ export function OverviewKpiGrid({ aggregates, traffic, subscriptions, alerts }: 
           aggregates.needsAttentionCount > 0
             ? { tone: 'crit', live: false }
             : aggregates.onlineCount > 0
-              ? { tone: 'ok', live: false }
+              ? { tone: 'ok', live: true }
               : { tone: 'muted', live: false }
         }
         delta={nodesDelta}
@@ -124,8 +124,8 @@ export function OverviewKpiGrid({ aggregates, traffic, subscriptions, alerts }: 
               centerValue={aggregates.totalNodes}
               centerLabel={t('overview.fleetNodesLabel')}
               slices={healthSlices}
-              size={58}
-              strokeWidth={7}
+              size={56}
+              strokeWidth={6}
             />
           ) : undefined
         }

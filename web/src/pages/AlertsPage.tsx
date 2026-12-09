@@ -201,25 +201,42 @@ export function AlertsPage() {
         onValueChange={(next) => updateSearchParam({ tab: next as AlertsTab })}
         className="flex flex-col gap-4"
       >
-        <TabsList aria-label={t('alerts.tabsAriaLabel')} className="w-full md:w-fit">
-          <TabsTrigger value="events" id="alerts-tab-events" aria-controls="alerts-panel-events">
+        <TabsList variant="underline" aria-label={t('alerts.tabsAriaLabel')} className="w-full">
+          <TabsTrigger
+            variant="underline"
+            value="events"
+            id="alerts-tab-events"
+            aria-controls="alerts-panel-events"
+          >
             <PillLabel>{t('alerts.tabs.events')}</PillLabel>
             {unmutedFiringCount > 0 ? (
-              <Pill
-                size="sm"
-                className="mono min-w-5 justify-center border-crit/40 bg-crit-tint px-1.5 text-crit"
-              >
+              <Pill size="xs" className="mono min-w-5 justify-center bg-crit-tint px-1.5 text-crit">
                 {unmutedFiringCount}
               </Pill>
             ) : null}
           </TabsTrigger>
-          <TabsTrigger value="rules" id="alerts-tab-rules" aria-controls="alerts-panel-rules">
+          <TabsTrigger
+            variant="underline"
+            value="rules"
+            id="alerts-tab-rules"
+            aria-controls="alerts-panel-rules"
+          >
             {t('alerts.tabs.rules')}
           </TabsTrigger>
-          <TabsTrigger value="mutes" id="alerts-tab-mutes" aria-controls="alerts-panel-mutes">
+          <TabsTrigger
+            variant="underline"
+            value="mutes"
+            id="alerts-tab-mutes"
+            aria-controls="alerts-panel-mutes"
+          >
             {t('alerts.tabs.mutes')}
           </TabsTrigger>
-          <TabsTrigger value="webhook" id="alerts-tab-webhook" aria-controls="alerts-panel-webhook">
+          <TabsTrigger
+            variant="underline"
+            value="webhook"
+            id="alerts-tab-webhook"
+            aria-controls="alerts-panel-webhook"
+          >
             {t('alerts.tabs.webhook')}
           </TabsTrigger>
         </TabsList>

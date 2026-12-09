@@ -580,8 +580,8 @@ test.describe('Visual, Responsive, Asset & Accessibility Verification', () => {
       }));
 
       expect(theme.colorScheme).toBe('dark');
-      expect(theme.bodyBg).toBe('rgb(10, 11, 13)');
-      expect(theme.themeColor).toBe('#0A0B0D');
+      expect(theme.bodyBg).toBe('rgb(11, 17, 30)');
+      expect(theme.themeColor).toBe('#0B111E');
       expect(theme.reducedMotionMatch).toBe(true);
       expect(Number.parseFloat(theme.skipTransition)).toBeLessThanOrEqual(0.001);
 
@@ -674,7 +674,7 @@ test.describe('Visual, Responsive, Asset & Accessibility Verification', () => {
       expect(skipFocused?.className).toContain('skip-link');
       expect(skipFocused?.text).toBe('Skip to main content');
       expect(skipFocused?.outlineStyle).not.toBe('none');
-      expect(skipFocused?.outlineColor).toBe('rgb(124, 134, 232)');
+      expect(skipFocused?.outlineColor).toBe('rgb(45, 212, 191)');
       await page.keyboard.press('Enter');
       await expect(page).toHaveURL(/#main-content$/);
 

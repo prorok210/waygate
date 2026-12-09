@@ -55,21 +55,17 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
           data-testid="overview-skeleton"
           className="grid grid-cols-1 gap-4 md:grid-cols-8 xl:grid-cols-12"
         >
-          <div className="col-span-1 grid grid-cols-1 gap-4 sm:grid-cols-2 md:col-span-8 lg:grid-cols-6 xl:col-span-12 xl:grid-cols-5">
-            {[
-              'lg:col-span-3 xl:col-span-1',
-              'lg:col-span-3 xl:col-span-1',
-              'lg:col-span-2 xl:col-span-1',
-              'lg:col-span-2 xl:col-span-1',
-              'sm:col-span-2 lg:col-span-2 xl:col-span-1',
-            ].map((span, idx) => (
-              <Skeleton key={idx} variant="card" className={span} />
+          <div className="col-span-1 grid grid-cols-1 gap-4 sm:grid-cols-2 md:col-span-8 lg:grid-cols-3 xl:col-span-12 xl:grid-cols-5">
+            {Array.from({ length: 5 }, (_, idx) => (
+              <Skeleton key={idx} variant="card" />
             ))}
           </div>
           <Skeleton variant="chart" className="col-span-1 md:col-span-8 xl:col-span-12" />
-          {['xl:col-span-5', 'xl:col-span-4', 'xl:col-span-3'].map((span) => (
-            <Skeleton key={span} variant="row" className={`col-span-1 h-44 md:col-span-4 ${span}`} />
-          ))}
+          <Skeleton variant="row" className="col-span-1 h-64 md:col-span-8 xl:col-span-7" />
+          <div className="col-span-1 grid grid-cols-1 gap-4 md:col-span-8 md:grid-cols-2 xl:col-span-5 xl:flex xl:flex-col">
+            <Skeleton variant="row" className="h-44" />
+            <Skeleton variant="row" className="h-44" />
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-8 xl:grid-cols-12">
@@ -117,7 +113,7 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
           />
 
           <LiveFleetList
-            className="col-span-1 md:col-span-8 xl:col-span-5"
+            className="col-span-1 self-start md:col-span-8 xl:col-span-7"
             rows={state.visibleFleetRows}
             totalNodesCount={state.nodes.length}
             enabledNodesCount={state.fleetAggregates.enabledCount}
@@ -131,28 +127,30 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
             onRequestRestart={state.setRestartTarget}
           />
 
-          <RecentAlertsCard
-            className="col-span-1 md:col-span-4 xl:col-span-4"
-            firingEvents={state.alertSummary.firing}
-            resolvedEvents={state.alertSummary.resolved}
-            activeMutes={state.activeMutes}
-            mutedAlertIds={state.mutedAlertIds}
-            mutingAlertId={state.mutingAlertId}
-            washedAlertIds={state.washedAlertIds}
-            reducedMotion={state.reducedMotion}
-            totalNodesCount={state.nodes.length}
-            needsAttentionCount={state.fleetAggregates.needsAttentionCount}
-            unmutedFiringCount={state.alertSummary.unmutedFiringCount}
-            onMuteAlert1h={state.muteAlert1h}
-          />
+          <div className="col-span-1 grid grid-cols-1 items-start gap-4 md:col-span-8 md:grid-cols-2 xl:col-span-5 xl:flex xl:flex-col">
+            <RecentAlertsCard
+              className="w-full"
+              firingEvents={state.alertSummary.firing}
+              resolvedEvents={state.alertSummary.resolved}
+              activeMutes={state.activeMutes}
+              mutedAlertIds={state.mutedAlertIds}
+              mutingAlertId={state.mutingAlertId}
+              washedAlertIds={state.washedAlertIds}
+              reducedMotion={state.reducedMotion}
+              totalNodesCount={state.nodes.length}
+              needsAttentionCount={state.fleetAggregates.needsAttentionCount}
+              unmutedFiringCount={state.alertSummary.unmutedFiringCount}
+              onMuteAlert1h={state.muteAlert1h}
+            />
 
-          <RecentAuditCard
-            className="col-span-1 md:col-span-4 xl:col-span-3"
-            entries={state.recentAudit}
-            loading={state.auditLoading}
-            error={state.auditError}
-            onRetry={state.refetchAudit}
-          />
+            <RecentAuditCard
+              className="w-full"
+              entries={state.recentAudit}
+              loading={state.auditLoading}
+              error={state.auditError}
+              onRetry={state.refetchAudit}
+            />
+          </div>
         </div>
       )}
 

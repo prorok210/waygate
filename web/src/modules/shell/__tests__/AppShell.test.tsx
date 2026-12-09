@@ -74,7 +74,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     window.localStorage.clear();
   });
 
-  it('renders single waygate brand in full-width TopPillNavBar, positions hover-expand FloatingIconRail below header without shifting header, and links Brand W to /', async () => {
+  it('renders docked expanded desktop sidebar by default, supports explicit collapse/pin toggle, and auto-expands on hover/focus when collapsed', async () => {
     const user = userEvent.setup();
     render(
       <I18nProvider initialLang="en">
@@ -94,40 +94,64 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     const sidebar = screen.getByRole('complementary', { name: 'Sidebar rail' });
     expect(within(sidebar).queryByRole('link', { name: 'waygate' })).not.toBeInTheDocument();
 
+    // Single waygate brand link lives in the full-width top header across desktop & mobile
     const header = screen.getByRole('banner');
-    expect(within(header).queryByTestId('sidebar-toggle')).not.toBeInTheDocument();
-    expect(within(header).queryByRole('button', { name: /sidebar/i })).not.toBeInTheDocument();
-    expect(within(sidebar).queryByRole('button', { name: /sidebar/i })).not.toBeInTheDocument();
-
     const headerBrand = within(header).getByRole('link', { name: 'waygate' });
     expect(headerBrand).toHaveAttribute('href', '/');
-    expect(headerBrand.className).not.toContain('md:hidden');
+    expect(headerBrand.className).not.toContain('lg:hidden');
 
-    // Collapsed by default and mounted below the static full-width header
-    expect(sidebar).toHaveAttribute('data-expanded', 'false');
-    expect(sidebar.className).toContain('top-[84px]');
-    expect(sidebar.className).toContain('w-16');
-    expect(header.className).not.toContain('md:pl-[160px]');
-
-    // Hover expands sidebar to 220px overlay below header without shifting header
-    await user.hover(sidebar);
+    // Docked and expanded by default (232px) strictly below the 56px header
     expect(sidebar).toHaveAttribute('data-expanded', 'true');
-    expect(sidebar.className).toContain('w-[220px]');
-    expect(header.className).not.toContain('md:pl-[160px]');
+    expect(sidebar).toHaveAttribute('data-pinned', 'true');
+    expect(sidebar.className).toContain('w-[232px]');
+    expect(sidebar.className).toContain('top-14');
     expect(within(sidebar).getByText('Subscriptions')).toBeInTheDocument();
 
-    // Unhover collapses cleanly
+    // Explicit collapse toggle unpins sidebar cleanly to 64px icon rail with tooltips
+    const collapseBtn = within(sidebar).getByTestId('sidebar-toggle');
+    expect(collapseBtn).toHaveAttribute('aria-expanded', 'true');
+    await user.click(collapseBtn);
+
+    expect(sidebar).toHaveAttribute('data-expanded', 'false');
+    expect(sidebar).toHaveAttribute('data-pinned', 'false');
+    expect(sidebar.className).toContain('w-16');
+    expect(sidebar.className).toContain('top-14');
+    expect(within(sidebar).getByRole('link', { name: 'Overview' })).toHaveAttribute('title', 'Overview');
+    expect(window.localStorage.getItem('waygate.sidebar.expanded')).toBe('false');
+
+    // Hovering collapsed rail auto-expands to 232px floating overlay below header (z-30 < header z-40)
+    await user.hover(sidebar);
+    expect(sidebar).toHaveAttribute('data-expanded', 'true');
+    expect(sidebar).toHaveAttribute('data-pinned', 'false');
+    expect(sidebar.className).toContain('w-[232px]');
+    expect(sidebar.className).toContain('top-14');
+    expect(sidebar.className).toContain('z-30');
+    expect(sidebar.className).toContain('shadow-overlay');
+    expect(within(sidebar).getByText('Subscriptions')).toBeInTheDocument();
+
+    // Unhovering collapses back to 64px rail
     await user.unhover(sidebar);
     expect(sidebar).toHaveAttribute('data-expanded', 'false');
     expect(sidebar.className).toContain('w-16');
 
-    // Keyboard focus inside sidebar also expands, Escape collapses
+    // Keyboard focus inside collapsed rail auto-expands; Escape collapses back
     within(sidebar).getByRole('link', { name: 'Overview' }).focus();
     await waitFor(() => {
       expect(sidebar).toHaveAttribute('data-expanded', 'true');
     });
     await user.keyboard('{Escape}');
     expect(sidebar).toHaveAttribute('data-expanded', 'false');
+
+    // Explicit expand toggle pins sidebar back to docked 232px
+    const expandBtn = within(sidebar).getByTestId('sidebar-toggle');
+    expect(expandBtn).toHaveAttribute('aria-expanded', 'false');
+    await user.click(expandBtn);
+
+    expect(sidebar).toHaveAttribute('data-expanded', 'true');
+    expect(sidebar).toHaveAttribute('data-pinned', 'true');
+    expect(sidebar.className).toContain('w-[232px]');
+    expect(within(sidebar).getByText('Subscriptions')).toBeInTheDocument();
+    expect(window.localStorage.getItem('waygate.sidebar.expanded')).toBe('true');
   });
   it('renders FloatingIconRail (without /cores, with Users & Subscriptions), TopPillNavBar with LiveStatusPill & LangSwitcher, and 5-slot mobile quick nav', async () => {
     const user = userEvent.setup();
@@ -178,12 +202,17 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     expect(bellBtn).toBeInTheDocument();
     expect(within(bellBtn).getByTestId('topbar-alerts-count')).toHaveTextContent('1');
 
-    // Collapsed sidebar shows subtle alerts dot, expanded sidebar shows numeric counter badge
+    // Expanded sidebar shows numeric counter badge; collapsed shows dot and hover-expand shows numeric badge
     const sidebar = screen.getByRole('complementary', { name: 'Sidebar rail' });
+    expect(within(sidebar).getByTestId('rail-alerts-dot')).toHaveTextContent('1');
+    await user.click(within(sidebar).getByTestId('sidebar-toggle'));
     expect(within(sidebar).getByTestId('rail-alerts-dot')).toHaveTextContent('');
     await user.hover(sidebar);
     expect(within(sidebar).getByTestId('rail-alerts-dot')).toHaveTextContent('1');
     await user.unhover(sidebar);
+    expect(within(sidebar).getByTestId('rail-alerts-dot')).toHaveTextContent('');
+    await user.click(within(sidebar).getByTestId('sidebar-toggle'));
+    expect(within(sidebar).getByTestId('rail-alerts-dot')).toHaveTextContent('1');
 
     // LangSwitcher toggles EN -> RU live
     const ruRadio = screen.getByRole('radio', { name: 'Русский' });
@@ -455,9 +484,9 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     expect(document.activeElement).toBe(moreBtn);
   });
 
-  it('collapses hover-expanded sidebar rail on pointer click so it does not obstruct navigated content', async () => {
+  it('keeps pinned sidebar open on nav clicks, restores collapsed state on remount, and dismisses floating hover overlay on nav click', async () => {
     const user = userEvent.setup();
-    render(
+    const { unmount } = render(
       <I18nProvider initialLang="en">
         <TestMemoryRouter initialEntries={['/']}>
           <AppShell
@@ -473,12 +502,43 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     );
 
     const sidebar = screen.getByRole('complementary', { name: 'Sidebar rail' });
-    await user.hover(sidebar);
     expect(sidebar).toHaveAttribute('data-expanded', 'true');
+    expect(sidebar).toHaveAttribute('data-pinned', 'true');
 
     await user.click(within(sidebar).getByRole('link', { name: 'Nodes' }));
+    expect(sidebar).toHaveAttribute('data-expanded', 'true');
+
+    await user.click(within(sidebar).getByTestId('sidebar-toggle'));
     expect(sidebar).toHaveAttribute('data-expanded', 'false');
-    expect(sidebar.className).toContain('w-16');
+    expect(sidebar).toHaveAttribute('data-pinned', 'false');
+    unmount();
+
+    render(
+      <I18nProvider initialLang="en">
+        <TestMemoryRouter initialEntries={['/nodes']}>
+          <AppShell
+            admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
+            sseState="live"
+            onReconnectSSE={vi.fn()}
+            onSignOut={vi.fn()}
+          >
+            <div>Nodes Content</div>
+          </AppShell>
+        </TestMemoryRouter>
+      </I18nProvider>,
+    );
+
+    const remountedSidebar = screen.getByRole('complementary', { name: 'Sidebar rail' });
+    expect(remountedSidebar).toHaveAttribute('data-expanded', 'false');
+    expect(remountedSidebar).toHaveAttribute('data-pinned', 'false');
+    expect(remountedSidebar.className).toContain('w-16');
+
+    // Hover expands floating overlay; clicking a nav link dismisses overlay back to 64px
+    await user.hover(remountedSidebar);
+    expect(remountedSidebar).toHaveAttribute('data-expanded', 'true');
+    await user.click(within(remountedSidebar).getByRole('link', { name: 'Chains' }));
+    expect(remountedSidebar).toHaveAttribute('data-expanded', 'false');
+    expect(remountedSidebar.className).toContain('w-16');
   });
 
   it('renders NotFoundPage cleanly with localized copy and back link', () => {

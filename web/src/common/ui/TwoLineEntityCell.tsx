@@ -10,6 +10,7 @@ import type { LiveMeterTone } from './LiveMeterBar';
 export interface TwoLineEntityCellProps {
   title: string;
   subtitle: string;
+  subtitleMono?: boolean;
   icon?: ReactNode;
   leadingDot?: {
     tone: LiveDotTone;
@@ -41,6 +42,7 @@ const LEGACY_METER_TONE_MAP: Record<string, LiveMeterTone> = {
 export function TwoLineEntityCell({
   title,
   subtitle,
+  subtitleMono = true,
   icon,
   leadingDot,
   to,
@@ -80,7 +82,11 @@ export function TwoLineEntityCell({
               {icon}
             </span>
           ) : null}
-          <span translate="no" title={subtitle} className="type-mono-sm truncate text-fg-secondary">
+          <span
+            translate={subtitleMono ? 'no' : undefined}
+            title={subtitle}
+            className={cn('truncate text-fg-secondary', subtitleMono ? 'type-mono-sm' : 'type-meta')}
+          >
             {subtitle}
           </span>
         </div>

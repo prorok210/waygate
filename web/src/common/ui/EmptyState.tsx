@@ -38,7 +38,7 @@ export function EmptyState({
       {icon ? (
         <div
           aria-hidden="true"
-          className="grid size-11 place-items-center rounded-full border border-line-hairline bg-elevated text-accent-signal"
+          className="grid size-11 place-items-center rounded-lg border border-line-hairline bg-elevated text-accent-signal"
         >
           {icon}
         </div>

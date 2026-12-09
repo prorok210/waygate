@@ -199,7 +199,7 @@ export function Drawer({
           'relative z-50 m-0 flex h-full w-screen max-w-[100vw] flex-col p-0',
           'border-line-rim bg-elevated shadow-overlay',
           'md:max-w-[calc(100vw-80px)]',
-          'overscroll-contain focus-visible:outline-none',
+          'overscroll-contain focus-visible:outline-none focus-visible:shadow-overlay',
           sideClasses,
           WIDTH_CLASSES[width],
           className,

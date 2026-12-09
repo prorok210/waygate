@@ -13,11 +13,11 @@ function renderIpChip(ip: string) {
   return (
     <Pill
       key={ip}
-      size="md"
+      size="sm"
       truncate
       data-testid="online-ip-chip"
       icon={<span className="size-1.5 rounded-full bg-series-teal" />}
-      className="border-series-teal/30 bg-teal-tint px-2 text-series-teal"
+      className="bg-teal-tint px-2 text-series-teal"
     >
       <PillLabel translate="no" truncate className="mono max-w-[180px]">
         {ip}
@@ -70,9 +70,9 @@ export function OnlineIpsList({ ips, maxVisible = 3, offlineLabel, className }: 
             <span className="sr-only">{t('subscriptions.columns.onlineIps')}: </span>
             {visible.map(renderIpChip)}
             <Pill
-              size="md"
+              size="sm"
               data-testid="online-ips-overflow"
-              className="mono border-line-hairline bg-input px-2 text-fg-secondary transition-[border-color,color] duration-150 ease-out group-hover/online-ips:border-line-control group-hover/online-ips:text-fg"
+              className="mono bg-capsule px-2 text-fg-secondary transition-colors duration-150 ease-out group-hover/online-ips:bg-elevated group-hover/online-ips:text-fg"
             >
               {`+${hidden.length}`}
             </Pill>

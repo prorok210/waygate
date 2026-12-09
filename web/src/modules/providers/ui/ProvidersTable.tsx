@@ -111,6 +111,7 @@ export function ProvidersTable({
             <TwoLineEntityCell
               title={prov.name}
               subtitle={desc?.display_name ?? prov.kind}
+              subtitleMono={false}
               className="min-w-0 flex-1"
             />
           </div>
@@ -146,9 +147,9 @@ export function ProvidersTable({
       renderCell: (prov) => {
         const testable = isTestSupported(prov);
         return (
-          <div className="inline-flex flex-nowrap items-center justify-end gap-1.5">
+          <div className="inline-flex flex-nowrap items-center justify-end gap-1">
             <Button
-              variant="secondary"
+              variant="ghost"
               size="sm"
               className="whitespace-nowrap"
               leftIcon={<Probe size={12} />}
@@ -160,7 +161,7 @@ export function ProvidersTable({
               {t('providers.testConnection')}
             </Button>
             <Button
-              variant="danger-outline"
+              variant="danger-ghost"
               size="sm"
               className="whitespace-nowrap"
               onClick={() => onDelete(prov)}
@@ -188,7 +189,7 @@ export function ProvidersTable({
                 {prov.name}
               </span>
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="type-mono-sm text-fg-muted">{desc?.display_name ?? prov.kind}</span>
+                <span className="type-meta text-fg-muted">{desc?.display_name ?? prov.kind}</span>
                 {testState ? (
                   <StatusBadge
                     variant={testState.ok ? 'up' : 'failed'}
@@ -225,7 +226,7 @@ export function ProvidersTable({
           >
             {t('providers.testConnection')}
           </Button>
-          <Button variant="danger-outline" size="sm" className="min-h-11" onClick={() => onDelete(prov)}>
+          <Button variant="danger-ghost" size="sm" className="min-h-11" onClick={() => onDelete(prov)}>
             {t('providers.delete')}
           </Button>
         </div>

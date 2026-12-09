@@ -80,7 +80,7 @@ export function HoverPopover({
         onPointerEnter={handlePointerEnter}
         onPointerLeave={handlePointerLeave}
         className={cn(
-          'z-[60] m-0 min-w-[220px] max-w-[320px] rounded-lg border border-line-rim bg-elevated p-2.5 shadow-overlay focus-visible:outline-none',
+          'z-[60] m-0 min-w-[220px] max-w-[320px] rounded-lg border border-line-rim bg-elevated p-2.5 shadow-overlay focus-visible:outline-none focus-visible:shadow-overlay',
           contentClassName,
         )}
       >

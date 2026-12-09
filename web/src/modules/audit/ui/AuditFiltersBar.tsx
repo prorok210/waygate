@@ -51,7 +51,7 @@ export function AuditFiltersBar({
     <form
       onSubmit={onApply}
       aria-label={t('audit.filtersAriaLabel')}
-      className="waygate-card flex flex-wrap items-center gap-2 rounded-lg border border-line-hairline bg-surface p-3"
+      className="waygate-card flex flex-wrap items-center gap-2 rounded-lg border border-line-hairline bg-surface px-5 py-3"
     >
       <div className="min-w-[140px] flex-1">
         <label htmlFor="audit-filter-actor" className="sr-only">

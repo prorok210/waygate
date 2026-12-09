@@ -130,6 +130,7 @@ describe('Icons & UI Primitives', () => {
         <Button variant="secondary">Sync</Button>
         <Button variant="ghost">Cancel</Button>
         <Button variant="danger">Delete</Button>
+        <Button variant="danger-ghost">Remove</Button>
       </div>,
     );
 
@@ -137,6 +138,7 @@ describe('Icons & UI Primitives', () => {
     const secondary = screen.getByRole('button', { name: 'Sync' });
     const ghost = screen.getByRole('button', { name: 'Cancel' });
     const danger = screen.getByRole('button', { name: 'Delete' });
+    const dangerGhost = screen.getByRole('button', { name: 'Remove' });
 
     expect(primary).toHaveAttribute('data-variant', 'primary');
     expect(primary.className).toContain('waygate-cta-primary');
@@ -144,7 +146,9 @@ describe('Icons & UI Primitives', () => {
     expect(secondary.className).toContain('border-btn-secondary-border');
     expect(ghost.className).toContain('text-btn-ghost-text');
     expect(danger.className).toContain('bg-btn-danger-bg');
-    for (const btn of [primary, secondary, ghost, danger]) {
+    expect(dangerGhost).toHaveAttribute('data-variant', 'danger-ghost');
+    expect(dangerGhost.className).toContain('hover:bg-crit-tint');
+    for (const btn of [primary, secondary, ghost, danger, dangerGhost]) {
       expect(btn.className).toContain('waygate-touch-target');
     }
   });

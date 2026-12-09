@@ -174,7 +174,7 @@
   left: 12px;
   z-index: 100;
   padding: 8px 16px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-md);
   background: var(--accent-cta-gradient);
   color: var(--btn-primary-text);
   font-family: var(--font-sans);
@@ -305,6 +305,10 @@
 }
 
 /* Interactive surfaces & explicit transitions (no transition: all) */
+.waygate-card {
+  box-shadow: var(--shadow-card);
+}
+
 .waygate-cta-primary {
   background: var(--accent-cta-gradient);
   color: var(--btn-primary-text);
@@ -321,7 +325,7 @@
 .waygate-kpi-active {
   background: var(--bg-kpi-active-gradient);
   border-color: var(--border-kpi-active);
-  box-shadow: var(--shadow-glow-cta);
+  box-shadow: var(--shadow-card-hover);
 }
 
 .waygate-pill-active {
@@ -409,6 +413,24 @@
 }
 
 @layer components {
+  /* Inner borderless inputs inside composite rounded wrappers (e.g. SecretInput) never draw a second square ring */
+  .waygate-input-inner:focus,
+  .waygate-input-inner:focus-visible {
+    outline: none;
+    box-shadow: none;
+  }
+
+  .waygate-composite-input:has(input:focus) {
+    border-color: var(--focus-ring);
+  }
+
+  .waygate-composite-input:has(input:focus-visible) {
+    border-color: var(--focus-ring);
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 0;
+    box-shadow: var(--shadow-focus-halo);
+  }
+
   .waygate-touch-target {
     position: relative;
   }
@@ -638,9 +660,20 @@
   .waygate-pill,
   .waygate-capsule {
     border: 1px solid ButtonText !important;
+    box-shadow: none !important;
   }
 
   :focus-visible {
+    outline: 2px solid Highlight !important;
+    box-shadow: none !important;
+  }
+
+  .waygate-input-inner:focus-visible {
+    outline: none !important;
+    box-shadow: none !important;
+  }
+
+  .waygate-composite-input:has(input:focus-visible) {
     outline: 2px solid Highlight !important;
     box-shadow: none !important;
   }

@@ -619,6 +619,9 @@ describe('common/ui Overlays & Controls', () => {
     const input = screen.getByLabelText('API Secret');
     expect(input).toHaveAttribute('type', 'password');
     expect(input).toHaveAttribute('aria-describedby', 'api-secret-helper');
+    expect(input.className).toContain('waygate-input-inner');
+    expect(input.className).toContain('focus-visible:outline-none');
+    expect(input.closest('.waygate-composite-input')).not.toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Reveal secret' }));
     expect(input).toHaveAttribute('type', 'text');

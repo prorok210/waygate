@@ -3,12 +3,11 @@ import { cn } from '@/common/cn';
 import {
   Button,
   DataTable,
-  DropdownMenu,
   EmptyState,
-  MoreVertical,
   NavChains,
   PillLabel,
   Plus,
+  Probe,
   Search,
   StatusBadge,
   TextInput,
@@ -21,6 +20,27 @@ import { formatLocalizedEgressLabel } from '../model/chainDraft';
 import { ChainCoreBadges, ChainLastProbeCell } from './ChainStatusCells';
 
 export type ChainStatusFilter = 'all' | 'enabled' | 'disabled';
+
+function DeleteChainIcon() {
+  return (
+    <svg
+      width={14}
+      height={14}
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <path d="M2.5 4h11" />
+      <path d="M6 4V2.75A.75.75 0 0 1 6.75 2h2.5a.75.75 0 0 1 .75.75V4" />
+      <path d="M4 4l.667 9.25A.75.75 0 0 0 5.415 14h5.17a.75.75 0 0 0 .748-.75L12 4" />
+    </svg>
+  );
+}
 
 export interface ChainsTableProps {
   chains: ChainDTO[];
@@ -78,26 +98,6 @@ export function ChainsTable({
     onSearchQueryChange('');
   };
 
-  const buildMenuItems = (chain: ChainDTO, prefix: string) => [
-    {
-      id: `${prefix}-edit-${chain.id}`,
-      label: t('common.edit'),
-      onSelect: () => onOpenChain(chain.id),
-    },
-    {
-      id: `${prefix}-probe-${chain.id}`,
-      label: t('chains.rowActionProbe'),
-      disabled: probingChainIds.has(chain.id),
-      onSelect: () => onProbeChain(chain.id),
-    },
-    {
-      id: `${prefix}-delete-${chain.id}`,
-      label: t('common.delete'),
-      tone: 'danger' as const,
-      onSelect: () => onDeleteChain(chain),
-    },
-  ];
-
   const columns: DataTableColumn<ChainDTO>[] = [
     {
       key: 'name',
@@ -106,6 +106,7 @@ export function ChainsTable({
         <TwoLineEntityCell
           title={chain.name}
           subtitle={chain.label || t('chains.noDisplayLabel')}
+          subtitleMono={false}
           className="max-w-[170px] xl:max-w-none"
         />
       ),
@@ -125,7 +126,7 @@ export function ChainsTable({
       key: 'hops',
       header: t('chains.colHops'),
       renderCell: (chain) => (
-        <span className="type-mono-sm text-fg xl:whitespace-nowrap">
+        <span className="type-table tabular-nums text-fg-secondary xl:whitespace-nowrap">
           {chain.hops.length === 1
             ? t('chains.hopCountSingle')
             : t('chains.hopCountPlural', { count: chain.hops.length })}
@@ -178,22 +179,37 @@ export function ChainsTable({
       key: 'actions',
       header: t('chains.colActions'),
       align: 'right',
-      renderCell: (chain) => (
-        <div className="flex flex-nowrap items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-          <DropdownMenu
-            trigger={
-              <Button
-                variant="icon-only"
-                size="sm"
-                aria-label={t('chains.rowMoreActionsAria', { name: chain.name })}
-              >
-                <MoreVertical size={14} />
-              </Button>
-            }
-            items={buildMenuItems(chain, 'row')}
-          />
-        </div>
-      ),
+      renderCell: (chain) => {
+        const isProbing = probingChainIds.has(chain.id);
+        return (
+          <div
+            className="flex flex-nowrap items-center justify-end gap-1"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <Button
+              variant="ghost"
+              size="sm"
+              className="whitespace-nowrap"
+              leftIcon={<Probe size={13} />}
+              loading={isProbing}
+              title={t('chains.rowActionProbe')}
+              onClick={() => onProbeChain(chain.id)}
+            >
+              {t('chains.rowActionProbe')}
+            </Button>
+            <Button
+              variant="danger-ghost"
+              size="sm"
+              className="size-8 p-0"
+              aria-label={t('common.delete')}
+              title={t('common.delete')}
+              onClick={() => onDeleteChain(chain)}
+            >
+              <DeleteChainIcon />
+            </Button>
+          </div>
+        );
+      },
     },
   ];
 
@@ -202,6 +218,7 @@ export function ChainsTable({
       chain.hops.length === 1
         ? t('chains.hopCountSingle')
         : t('chains.hopCountPlural', { count: chain.hops.length });
+    const isProbing = probingChainIds.has(chain.id);
 
     return (
       <div className="flex flex-col gap-2" data-testid={`chain-mobile-card-${chain.id}`}>
@@ -216,39 +233,51 @@ export function ChainsTable({
                 label={chain.enabled ? t('common.enabled') : t('common.disabled')}
                 size="sm"
               />
-              <span className="type-mono-sm text-fg-secondary">{hopCountLabel}</span>
+              <span className="type-meta tabular-nums text-fg-secondary">{hopCountLabel}</span>
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
             <ChainLastProbeCell
               chainId={chain.id}
-              probing={probingChainIds.has(chain.id)}
+              probing={isProbing}
               result={probeResultsByChainId[chain.id]}
               requestError={probeErrorByChainId[chain.id]}
             />
-            <div onClick={(e) => e.stopPropagation()}>
-              <DropdownMenu
-                trigger={
-                  <Button
-                    variant="icon-only"
-                    size="sm"
-                    className="min-h-11 min-w-11"
-                    aria-label={t('chains.rowMoreActionsAria', { name: chain.name })}
-                  >
-                    <MoreVertical size={16} />
-                  </Button>
-                }
-                items={buildMenuItems(chain, 'mobile')}
-              />
-            </div>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <ChainCoreBadges chain={chain} nodesById={nodesById} />
-          <span className="type-mono-sm text-fg-muted">
+          <span className="type-meta text-fg-muted">
             {formatLocalizedEgressLabel(chain, gatewaysById, t)}
           </span>
+        </div>
+
+        <div
+          className="flex items-center justify-end gap-1.5 border-t border-line-divider pt-2"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <Button
+            variant="ghost"
+            size="sm"
+            className="min-h-11 whitespace-nowrap"
+            leftIcon={<Probe size={13} />}
+            loading={isProbing}
+            title={t('chains.rowActionProbe')}
+            onClick={() => onProbeChain(chain.id)}
+          >
+            {t('chains.rowActionProbe')}
+          </Button>
+          <Button
+            variant="danger-ghost"
+            size="sm"
+            className="min-h-11 min-w-11 p-0"
+            aria-label={t('common.delete')}
+            title={t('common.delete')}
+            onClick={() => onDeleteChain(chain)}
+          >
+            <DeleteChainIcon />
+          </Button>
         </div>
       </div>
     );
@@ -256,7 +285,7 @@ export function ChainsTable({
 
   const inventoryToolbar = (
     <div className="flex w-full flex-wrap items-center justify-between gap-2 md:w-auto">
-      <div className="relative w-full sm:w-56">
+      <div className="relative w-full sm:w-72">
         <span
           aria-hidden="true"
           className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-fg-muted"
@@ -275,7 +304,7 @@ export function ChainsTable({
       <div
         role="group"
         aria-label={t('chains.filterStatusAria')}
-        className="inline-flex flex-wrap items-center gap-1 rounded-full border border-line-hairline bg-rail p-1"
+        className="inline-flex flex-wrap items-center gap-1 rounded-md border border-line-hairline bg-input p-1"
       >
         {(
           [
@@ -292,7 +321,7 @@ export function ChainsTable({
               aria-pressed={active}
               onClick={() => onStatusFilterChange(pill.key)}
               className={cn(
-                'waygate-touch-target waygate-pill inline-flex h-7 items-center justify-center rounded-full border px-3 text-[0.75rem] leading-none font-medium whitespace-nowrap transition-[background-color,color,border-color] duration-150 ease-out',
+                'waygate-touch-target waygate-pill inline-flex h-7 items-center justify-center rounded-sm border px-2.5 text-[0.75rem] leading-none font-medium whitespace-nowrap transition-[background-color,color,border-color] duration-150 ease-out',
                 active
                   ? 'waygate-pill-active border-accent-signal/35 text-fg'
                   : 'border-transparent text-fg-secondary hover:text-fg',

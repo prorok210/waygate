@@ -316,7 +316,8 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await expect(gwRow.getByText('Probe Failed')).toBeVisible();
 
       await mockAgent.setOptions({ failProbe: false });
-      await gwRow.getByRole('button', { name: 'Edit' }).click();
+      await expect(gwRow.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+      await gwRow.getByText(seed.gateway.name, { exact: true }).click();
       await page.locator('#gw-raw-config').fill(buildGatewayRawConfig('socks', '203.0.113.55'));
       await page.getByRole('button', { name: 'Save Gateway' }).click();
       await expect(page.getByText(`Gateway ${seed.gateway.name} updated`)).toBeVisible();
@@ -1214,22 +1215,37 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await expect(page).toHaveURL(/\/alerts/);
     });
 
-    test('T3-22: FloatingIconRail hover expand/collapse + ⌘K Quick Action + SSE Polling Fallback & Reconnect', async ({
+    test('T3-22: Docked sidebar toggle + ⌘K Quick Action + SSE Polling Fallback & Reconnect', async ({
       api,
       page,
     }) => {
       await injectSessionCookies(page, api);
       await page.goto('/');
 
-      await expect(page.locator('header').getByTestId('sidebar-toggle')).toHaveCount(0);
       const rail = page.getByTestId('sidebar-rail');
+      await expect(rail).toHaveAttribute('data-expanded', 'true');
+      await expect(rail).toHaveAttribute('data-pinned', 'true');
+      await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(232);
+      await rail.getByTestId('sidebar-toggle').click();
       await expect(rail).toHaveAttribute('data-expanded', 'false');
+      await expect(rail).toHaveAttribute('data-pinned', 'false');
+      await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(64);
       await rail.hover();
       await expect(rail).toHaveAttribute('data-expanded', 'true');
-      await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(220);
+      await expect(rail).toHaveAttribute('data-pinned', 'false');
+      await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(232);
+      const hoverRailBox = await rail.boundingBox();
+      const headerBox = await page.locator('header').boundingBox();
+      expect(hoverRailBox).not.toBeNull();
+      expect(headerBox).not.toBeNull();
+      expect(hoverRailBox!.y).toBeGreaterThanOrEqual(headerBox!.y + headerBox!.height - 1);
       await page.mouse.move(700, 400);
       await expect(rail).toHaveAttribute('data-expanded', 'false');
       await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(64);
+      await rail.getByTestId('sidebar-toggle').click();
+      await expect(rail).toHaveAttribute('data-expanded', 'true');
+      await expect(rail).toHaveAttribute('data-pinned', 'true');
+      await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(232);
 
       // Quick Action via Command Palette
       await page.getByRole('button', { name: 'Search nodes, chains, and commands (Command K)' }).click();

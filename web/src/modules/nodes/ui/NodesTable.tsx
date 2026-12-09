@@ -116,6 +116,19 @@ export function NodesTable({
     }
   };
 
+  const resolveAgentTextClass = (status: NodeAgentStatus): string => {
+    switch (status) {
+      case 'online':
+        return 'text-ok';
+      case 'pending':
+        return 'text-info';
+      case 'offline':
+        return 'text-crit';
+      case 'disabled':
+        return 'text-fg-secondary';
+    }
+  };
+
   const columns: DataTableColumn<NodeDTO>[] = [
     {
       key: 'name',
@@ -129,21 +142,21 @@ export function NodesTable({
         const ipBadges = renderIpBadges?.(node);
         return (
           <div className="flex min-w-0 flex-col items-start gap-1">
-            <div className="flex min-h-5 max-w-[220px] min-w-0 items-center gap-2 xl:max-w-[260px]">
+            <div className="flex min-h-5 max-w-[195px] min-w-0 items-center gap-2 xl:max-w-[210px]">
               <LiveDot tone={dotSpec.tone} live={dotSpec.live} size="sm" />
               <Link
                 to="/nodes/$id"
                 params={{ id: String(node.id) }}
                 translate="no"
                 title={node.name}
-                className="type-table truncate text-fg hover:text-accent-signal hover:underline"
+                className="type-table truncate font-medium text-fg hover:text-accent-signal hover:underline"
               >
                 {node.name}
               </Link>
             </div>
-            {mirrorBadge ? <div onClick={(event) => event.stopPropagation()}>{mirrorBadge}</div> : null}
-            {ipBadges ? (
+            {mirrorBadge || ipBadges ? (
               <div className="flex flex-wrap items-center gap-1" onClick={(event) => event.stopPropagation()}>
+                {mirrorBadge}
                 {ipBadges}
               </div>
             ) : null}
@@ -151,7 +164,7 @@ export function NodesTable({
               <span
                 translate="no"
                 title={attentionMessage}
-                className="type-mono-sm max-w-[240px] truncate rounded-sm border border-crit/30 bg-crit-tint px-1.5 py-0.5 text-crit"
+                className="type-mono-sm max-w-[195px] truncate rounded-sm bg-crit-tint px-1.5 py-0.5 text-crit xl:max-w-[210px]"
               >
                 {attentionMessage}
               </span>
@@ -175,15 +188,24 @@ export function NodesTable({
       header: t('nodes.colHealth'),
       renderCell: (node) => {
         const agent = resolveAgentDisplay(node);
+        const dotSpec = resolveAgentDot(agent.status);
         return (
           <div className="flex flex-col items-start gap-1">
-            <StatusBadge tone={agent.tone} label={agent.label} size="sm" />
+            <span
+              className={cn(
+                'inline-flex min-h-5 items-center gap-1.5 text-[0.8125rem] leading-tight font-medium whitespace-nowrap',
+                resolveAgentTextClass(agent.status),
+              )}
+            >
+              <LiveDot tone={dotSpec.tone} live={dotSpec.live} size="sm" />
+              <span>{agent.label}</span>
+            </span>
             {node.last_seen_at ? (
-              <span className="type-mono-sm inline-flex min-h-5 items-center whitespace-nowrap text-fg-muted">
+              <span className="type-mono-sm inline-flex min-h-4 items-center whitespace-nowrap text-fg-muted">
                 {formatUtcTimestamp(node.last_seen_at)}
               </span>
             ) : agent.status === 'pending' ? (
-              <span className="type-mono-sm inline-flex min-h-5 items-center whitespace-nowrap text-fg-muted">
+              <span className="type-meta inline-flex min-h-4 items-center whitespace-nowrap text-fg-muted">
                 {t('nodes.health.pendingFirstPoll')}
               </span>
             ) : null}
@@ -208,14 +230,14 @@ export function NodesTable({
         return (
           <div
             data-testid={`node-actions-${node.id}`}
-            className="flex w-full flex-nowrap items-center justify-end gap-1.5"
+            className="flex w-full flex-nowrap items-center justify-end gap-1"
             onClick={(event) => event.stopPropagation()}
           >
             <Button
-              variant="secondary"
+              variant="ghost"
               size="sm"
               className="whitespace-nowrap"
-              leftIcon={<Refresh size={12} />}
+              leftIcon={<Refresh size={13} />}
               disabled={!node.enabled || !coreConfigured || isBusy}
               title={coreActionTitle}
               onClick={() => onSync(node.id)}
@@ -309,7 +331,7 @@ export function NodesTable({
             data-testid={`mobile-node-card-${node.id}`}
             className={cn(
               'flex min-h-11 flex-col justify-center gap-2.5',
-              hasError ? '-m-1 rounded-sm border border-crit/35 bg-crit-tint/40 p-2.5' : '',
+              hasError ? '-m-1 rounded-md bg-crit-tint/40 p-2.5' : '',
             )}
           >
             <div className="flex min-w-0 flex-col gap-1.5">
@@ -338,7 +360,7 @@ export function NodesTable({
             {hasError ? (
               <div
                 role="status"
-                className="type-mono-sm rounded-sm border border-crit/35 bg-crit-tint px-2.5 py-1.5 break-words text-crit"
+                className="type-mono-sm rounded-sm bg-crit-tint px-2.5 py-1.5 break-words text-crit"
               >
                 {getNodeAttentionMessage(node, t('nodes.tunnel.disconnected'))}
               </div>
@@ -359,7 +381,7 @@ export function NodesTable({
           <div
             role="group"
             aria-label={t('nodes.filterStatusGroup')}
-            className="inline-flex flex-wrap items-center gap-1 rounded-full border border-line-hairline bg-input p-1"
+            className="inline-flex flex-wrap items-center gap-1 rounded-md border border-line-hairline bg-input p-1"
           >
             {statusPills.map((pill) => (
               <button
@@ -368,7 +390,7 @@ export function NodesTable({
                 aria-pressed={filter === pill.id}
                 onClick={() => onFilterChange(pill.id)}
                 className={cn(
-                  'waygate-touch-target waygate-pill inline-flex h-8 items-center justify-center rounded-full border px-3 text-[0.75rem] leading-none font-medium whitespace-nowrap transition-[background-color,color,border-color] duration-150',
+                  'waygate-touch-target waygate-pill inline-flex h-7 items-center justify-center rounded-sm border px-2.5 text-[0.75rem] leading-none font-medium whitespace-nowrap transition-[background-color,color,border-color] duration-150',
                   filter === pill.id
                     ? 'waygate-pill-active border-accent-signal/35 text-fg'
                     : pill.id === 'attention' && counts.attention > 0

@@ -577,6 +577,15 @@ describe('OverviewPage (S03)', () => {
     expect(within(screen.getByTestId('fleet-node-row-1')).getByText('template')).toBeInTheDocument();
     expect(within(screen.getByTestId('fleet-node-row-3')).getByText('Apply Error')).toBeInTheDocument();
     expect(screen.queryByText(/\bmanaged\b/i)).not.toBeInTheDocument();
+    // Healthy/up node green LiveDot pulses while degraded node dot does not pulse
+    const upNodeDot = screen.getByTestId('fleet-node-row-2').querySelector('.wg-live-dot');
+    expect(upNodeDot).toHaveAttribute('data-tone', 'ok');
+    expect(upNodeDot).toHaveAttribute('data-live', 'true');
+    expect(upNodeDot).toHaveClass('wg-live-dot-pulse');
+    const degradedNodeDot = screen.getByTestId('fleet-node-row-3').querySelector('.wg-live-dot');
+    expect(degradedNodeDot).toHaveAttribute('data-tone', 'warn');
+    expect(degradedNodeDot).not.toHaveAttribute('data-live');
+    expect(degradedNodeDot).not.toHaveClass('wg-live-dot-pulse');
     // C1: "All monitored services operating normally" is suppressed
     expect(screen.queryByText('All monitored services operating normally')).not.toBeInTheDocument();
 

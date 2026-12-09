@@ -50,10 +50,10 @@ export const SizesAndTypography = meta.story({
         </Pill>
       </div>
       <div className="flex items-center gap-2">
-        <span className="waygate-pill inline-flex h-6 items-center rounded-full border border-line-hairline bg-input px-2.5 text-[0.75rem] leading-none text-fg">
+        <span className="waygate-pill inline-flex h-6 items-center rounded-sm border border-line-hairline bg-input px-2.5 text-[0.75rem] leading-none text-fg">
           <PillLabel>http</PillLabel>
         </span>
-        <span className="waygate-pill inline-flex h-6 items-center rounded-full border border-line-hairline bg-input px-2.5 text-[0.75rem] leading-none text-fg">
+        <span className="waygate-pill inline-flex h-6 items-center rounded-sm border border-line-hairline bg-input px-2.5 text-[0.75rem] leading-none text-fg">
           <PillLabel>Mixed Case 443</PillLabel>
         </span>
       </div>

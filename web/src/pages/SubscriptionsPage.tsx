@@ -232,7 +232,7 @@ export function SubscriptionsPage() {
         <div
           role="group"
           aria-label={t('subscriptions.statusFilterLabel')}
-          className="flex flex-wrap items-center gap-1.5"
+          className="inline-flex flex-wrap items-center gap-1 rounded-md border border-line-hairline bg-input p-1"
         >
           {statusFilters.map((f) => {
             const active = page.validStatus === f.value;
@@ -243,10 +243,10 @@ export function SubscriptionsPage() {
                 aria-pressed={active}
                 onClick={() => page.setStatusFilter(f.value)}
                 className={cn(
-                  'waygate-touch-target waygate-pill inline-flex h-8 items-center justify-center rounded-full border px-3 text-[0.75rem] leading-none font-medium whitespace-nowrap transition-[background-color,border-color,color] duration-150 ease-out',
+                  'waygate-touch-target waygate-pill inline-flex h-7 items-center justify-center rounded-sm border px-2.5 text-[0.75rem] leading-none font-medium whitespace-nowrap transition-[background-color,border-color,color] duration-150 ease-out',
                   active
-                    ? 'waygate-pill-active border-accent-signal/40 text-fg'
-                    : 'border-line-hairline bg-input text-fg-secondary hover:text-fg',
+                    ? 'waygate-pill-active border-accent-signal/35 text-fg'
+                    : 'border-transparent text-fg-secondary hover:text-fg',
                 )}
               >
                 <PillLabel>{f.label}</PillLabel>
@@ -300,9 +300,9 @@ export function SubscriptionsPage() {
       <Tabs<SubscriptionsTab>
         value={page.activeTab}
         onValueChange={handleTabSelect}
-        variant="pill"
+        variant="underline"
         aria-label={t('mirrors.tabsAria')}
-        listClassName="w-full md:w-fit"
+        listClassName="w-full"
         items={[
           {
             id: 'subscriptions-tab-list',

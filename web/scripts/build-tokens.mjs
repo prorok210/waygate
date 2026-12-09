@@ -80,6 +80,32 @@ function formatGradientDecl(prop, value) {
   return [`  ${prop}: ${value};`];
 }
 
+function formatShadowDecl(prop, value) {
+  const single = `  ${prop}: ${value};`;
+  if (single.length <= 110) {
+    return [single];
+  }
+  const parts = splitTopLevelCommas(value);
+  const lines = [`  ${prop}:`];
+  let current = '    ';
+  for (let i = 0; i < parts.length; i += 1) {
+    const isLast = i === parts.length - 1;
+    const token = `${parts[i]}${isLast ? ';' : ','}`;
+    if (current === '    ') {
+      current += token;
+    } else if (`${current} ${token}`.length <= 110) {
+      current += ` ${token}`;
+    } else {
+      lines.push(current);
+      current = `    ${token}`;
+    }
+  }
+  if (current !== '    ') {
+    lines.push(current);
+  }
+  return lines;
+}
+
 function formatHatchDecl(prop, strokeColor) {
   return [
     `  ${prop}: repeating-linear-gradient(`,
@@ -202,7 +228,7 @@ export function renderTokensCss(tokens) {
     `  --font-sans: ${f('sans')};`,
     `  --font-mono: ${f('mono')};`,
     '',
-    '  /* Strict Radius Scale (0 / 8 / 12 / 16 / 20 / pill ONLY) */',
+    '  /* Strict Radius Scale (0 / 6 / 8 / 12 / 14 / pill ONLY) */',
     `  --radius-none: ${r('none')};`,
     `  --radius-sm: ${r('sm')};`,
     `  --radius-md: ${r('md')};`,
@@ -211,10 +237,12 @@ export function renderTokensCss(tokens) {
     `  --radius-full: ${r('pill')};`,
     '',
     '  /* Elevation Shadows */',
-    `  --shadow-none: ${sh('none')};`,
-    `  --shadow-glow-cta: ${sh('glowCta')};`,
-    `  --shadow-overlay: ${sh('overlay')};`,
-    `  --shadow-focus-halo: ${sh('focusHalo')};`,
+    ...formatShadowDecl('--shadow-none', sh('none')),
+    ...formatShadowDecl('--shadow-card', sh('card')),
+    ...formatShadowDecl('--shadow-card-hover', sh('cardHover')),
+    ...formatShadowDecl('--shadow-glow-cta', sh('glowCta')),
+    ...formatShadowDecl('--shadow-overlay', sh('overlay')),
+    ...formatShadowDecl('--shadow-focus-halo', sh('focusHalo')),
   ];
 
   const rootLines = [
