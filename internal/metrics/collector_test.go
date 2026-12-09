@@ -651,3 +651,18 @@ func TestCollectorCollectOnceSanitizesNaNInfAndSecretErrors(t *testing.T) {
 	}
 	assert.Empty(t, notifier.Events(), "NaN/Inf metrics must not trigger threshold alerts")
 }
+
+func TestSanitizeSnapshotErrorURLUserinfoBoundaries(t *testing.T) {
+	t.Parallel()
+
+	// Real URL credentials must be redacted.
+	assert.Equal(t, "[redacted]", sanitizeSnapshotError("dial https://user:pass@example.com/path failed"))
+	assert.Equal(t, "[redacted]", sanitizeSnapshotError("dial https://user@example.com failed"))
+	assert.Equal(t, "[redacted]", sanitizeSnapshotError("dial https://user:pass@[2001:db8::1]:8443/path failed"))
+
+	// Separate URL and email address or '@' outside authority must be preserved.
+	acmeMsg := "acme register account: invalid contact admin@example.com for https://acme-v02.api.letsencrypt.org/acme/new-acct"
+	assert.Equal(t, acmeMsg, sanitizeSnapshotError(acmeMsg))
+	pathEmail := "GET https://example.com/users/admin@example.com returned 404"
+	assert.Equal(t, pathEmail, sanitizeSnapshotError(pathEmail))
+}

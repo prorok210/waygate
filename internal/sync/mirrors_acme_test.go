@@ -484,3 +484,76 @@ func TestMirrorMultiZonePropagationPreflightAndCloudflareProxyOnly(t *testing.T)
 	assert.Equal(t, "zone-edge-2", lastCall.ZoneID)
 	cfDNS.mu.Unlock()
 }
+
+func TestMirrorManager_PreservesReadableACMEAuthorizationAndEmailURLErrors(t *testing.T) {
+	ctx := context.Background()
+	st, box := openAgentFirstTestStoreAndBox(t)
+	revNode := createMirrorTestNode(t, st, "rev-acme-err-1", store.NodeConnectionModeReverse)
+
+	cfProvRow := &store.Provider{Name: "cf-dns-err", Kind: ipmgmt.ProviderKindCloudflare, Category: "dns", ConfigEnc: "v1:cipher"}
+	require.NoError(t, st.CreateProvider(ctx, cfProvRow))
+	cfDNS := &fakeMirrorDNSProvider{kind: ipmgmt.ProviderKindCloudflare, canTXT: true}
+
+	clock := func() time.Time { return time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC) }
+	fakeACME := &fakeACMEIssuer{
+		t:        t,
+		clockFn:  clock,
+		validFor: 90 * 24 * time.Hour,
+		err:      errors.New("acme wait dns-01 authorization: status 400: DNS problem: NXDOMAIN looking up TXT for _acme-challenge.sub.example.com"),
+	}
+	fakeCli := &fakeMirrorAgentClient{
+		fakeLifecycleAgentClient: &fakeLifecycleAgentClient{
+			fakeCoreAgentClient: &fakeCoreAgentClient{coreType: core.CoreTypeXray},
+			agentVersion:        "0.7.0",
+		},
+		mirrorSupported:       true,
+		canBindPrivilegedPort: true,
+	}
+	mgr, err := NewMirrorManager(MirrorManagerConfig{
+		Store:            st,
+		Box:              box,
+		Clients:          &mirrorTestClientFactory{byNode: map[int64]AgentClient{revNode.ID: fakeCli}, offline: map[int64]bool{}},
+		Providers:        &fakeMirrorProviderResolver{byID: map[int64]ipmgmt.DNSProvider{cfProvRow.ID: cfDNS}},
+		ACME:             fakeACME,
+		HasTunnelSession: func(int64) bool { return true },
+		Clock:            clock,
+	})
+	require.NoError(t, err)
+	defer mgr.Close()
+
+	// Initial create fails ACME DNS-01 authorization wait: readable error must be stored, never [redacted].
+	created, err := mgr.CreateMirror(ctx, CreateMirrorInput{
+		NodeID:        revNode.ID,
+		Domain:        "sub.example.com",
+		ListenPort:    2096,
+		TLSMode:       store.MirrorTLSModeACMEDNS01,
+		ACMEProvider:  acme.ProviderLetsEncrypt,
+		ACMEEmail:     "admin@example.com",
+		DNSProviderID: &cfProvRow.ID,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, store.MirrorStatusError, created.Status)
+	assert.Equal(t, "acme wait dns-01 authorization: status 400: DNS problem: NXDOMAIN looking up TXT for _acme-challenge.sub.example.com", created.ACMELastError)
+	assert.Equal(t, created.ACMELastError, created.LastError)
+
+	// Register account error containing both Let's Encrypt URL and admin email remains readable.
+	fakeACME.mu.Lock()
+	fakeACME.err = errors.New("acme register account: status 400: invalid contact mailto:admin@example.com for https://acme-v02.api.letsencrypt.org/acme/new-acct")
+	fakeACME.mu.Unlock()
+	_, err = mgr.RenewMirror(ctx, created.ID)
+	require.Error(t, err)
+	afterEmailErr, err := mgr.GetMirror(ctx, created.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "acme register account: status 400: invalid contact mailto:admin@example.com for https://acme-v02.api.letsencrypt.org/acme/new-acct", afterEmailErr.ACMELastError)
+
+	// Real Authorization header secret in error must still be strictly redacted.
+	fakeACME.mu.Lock()
+	fakeACME.err = errors.New("Authorization: my-secret-header-token")
+	fakeACME.mu.Unlock()
+	_, err = mgr.RenewMirror(ctx, created.ID)
+	require.Error(t, err)
+	afterSecretErr, err := mgr.GetMirror(ctx, created.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "[redacted]", afterSecretErr.ACMELastError)
+	assert.Equal(t, "[redacted]", afterSecretErr.LastError)
+}
