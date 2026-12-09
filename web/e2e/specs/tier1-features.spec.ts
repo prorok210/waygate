@@ -94,6 +94,15 @@ function mustItem<T>(items: readonly T[], index: number, label: string): T {
 }
 
 test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
+  // Allow Playwright --shard to distribute independent serial feature blocks across CI runners
+  // while preserving serial execution for local unsharded runs and intra-block order.
+  if (
+    process.env.WAYGATE_E2E_SHARDED === '1' ||
+    process.argv.some((arg) => arg === '--shard' || arg.startsWith('--shard='))
+  ) {
+    test.describe.configure({ mode: 'parallel' });
+  }
+
   test.describe.serial('S00 — Boot & Health Gate', () => {
     test('S00.1 unauthenticated boot probes /api/v1/health and lands on /login', async ({
       page,
