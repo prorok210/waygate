@@ -1377,7 +1377,7 @@
         "nodes-nodestable--with-ip-showcase-badges": {
           "id": "nodes-nodestable--with-ip-showcase-badges",
           "name": "With Ip Showcase Badges",
-          "snippet": "const WithIpShowcaseBadges = () => (\n  <NodesTable\n    nodes={[{\n      ...MOCK_NODES[0]!,\n      core_running: true,\n    }, {\n      ...MOCK_NODES[1]!,\n      public_domain: '',\n      public_ipv6: '',\n      core_running: true,\n    }, {\n      ...MOCK_NODES[2]!,\n      core_running: false,\n    }, {\n      ...MOCK_NODES[3]!,\n      public_domain: '',\n      last_seen_at: null,\n    }]}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    counts={computeCounts(MIXED_CLUSTER_NODES)}\n    filter=\"all\"\n    onFilterChange={fn()}\n    coreFilter=\"all\"\n    onCoreFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    isFiltered={false}\n    onClearFilters={fn()}\n    onAddNode={fn()}\n    pendingActionNodeId={null}\n    onSync={fn()}\n    onRestart={fn()}\n    onToggleEnabled={fn()}\n    onDelete={fn()}\n    renderIpBadges={(node) =>\n      node.id === 3 ? (\n        <div className=\"flex flex-wrap items-center gap-1\">\n          <StatusBadge variant=\"verifying\" label=\"Rot #801 · Verifying\" size=\"sm\" />\n          <StatusBadge variant=\"failed\" label=\"IP Failed\" size=\"sm\" />\n        </div>\n      ) : null}\n  />\n);",
+          "snippet": "const WithIpShowcaseBadges = () => (\n  <NodesTable\n    nodes={[{\n      ...MOCK_NODES[0]!,\n      core_running: true,\n    }, {\n      ...MOCK_NODES[1]!,\n      public_domain: '',\n      public_ipv6: '',\n      core_running: true,\n    }, {\n      ...MOCK_NODES[2]!,\n      core_running: false,\n    }, {\n      ...MOCK_NODES[3]!,\n      public_domain: '',\n      last_seen_at: null,\n    }]}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    counts={computeCounts(MIXED_CLUSTER_NODES)}\n    filter=\"all\"\n    onFilterChange={fn()}\n    coreFilter=\"all\"\n    onCoreFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    isFiltered={false}\n    onClearFilters={fn()}\n    onAddNode={fn()}\n    pendingActionNodeId={null}\n    onSync={fn()}\n    onRestart={fn()}\n    onToggleEnabled={fn()}\n    onDelete={fn()}\n    renderIpBadges={(node) =>\n      node.id === 3 ? (\n        <div className=\"flex flex-wrap items-center gap-1\">\n          <StatusBadge variant=\"verifying\" label=\"IP Rotation #801 · Verifying\" size=\"sm\" />\n        </div>\n      ) : null}\n    getExtraErrors={(node) =>\n      node.id === 3\n        ? [\n            {\n              id: 'ip-probe',\n              title: 'IP probe failed (IPV4)',\n              message: 'IPV4 203.0.113.77:8443 — tcp dial timeout',\n              actionLink: {\n                label: 'IP tab',\n                to: '/nodes/3',\n                search: { tab: 'ip' },\n              },\n            },\n          ]\n        : []}\n  />\n);",
           "template": [
             "const WithIpShowcaseBadges = () => (\n  <NodesTable",
             {
@@ -1497,7 +1497,13 @@
             {
               "kind": "attr",
               "arg": "renderIpBadges",
-              "text": "\n    renderIpBadges={(node) =>\n      node.id === 3 ? (\n        <div className=\"flex flex-wrap items-center gap-1\">\n          <StatusBadge variant=\"verifying\" label=\"Rot #801 · Verifying\" size=\"sm\" />\n          <StatusBadge variant=\"failed\" label=\"IP Failed\" size=\"sm\" />\n        </div>\n      ) : null}",
+              "text": "\n    renderIpBadges={(node) =>\n      node.id === 3 ? (\n        <div className=\"flex flex-wrap items-center gap-1\">\n          <StatusBadge variant=\"verifying\" label=\"IP Rotation #801 · Verifying\" size=\"sm\" />\n        </div>\n      ) : null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "getExtraErrors",
+              "text": "\n    getExtraErrors={(node) =>\n      node.id === 3\n        ? [\n            {\n              id: 'ip-probe',\n              title: 'IP probe failed (IPV4)',\n              message: 'IPV4 203.0.113.77:8443 — tcp dial timeout',\n              actionLink: {\n                label: 'IP tab',\n                to: '/nodes/3',\n                search: { tab: 'ip' },\n              },\n            },\n          ]\n        : []}",
               "space": "\n    "
             },
             {
@@ -1523,7 +1529,8 @@
                 "onRestart",
                 "onToggleEnabled",
                 "onDelete",
-                "renderIpBadges"
+                "renderIpBadges",
+                "getExtraErrors"
               ],
               "separator": "\n    ",
               "text": "",

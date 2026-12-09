@@ -7590,7 +7590,7 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> NodesTable</h2>
       <div class="badges">
-        <label for="c-33-nodes-nodestable-props" class="badge ok as-toggle">22 prop types</label>
+        <label for="c-33-nodes-nodestable-props" class="badge ok as-toggle">23 prop types</label>
         <label for="c-33-nodes-nodestable-info" class="badge info as-toggle">1 info</label>
         <label for="c-33-nodes-nodestable-stories" class="badge ok as-toggle">11 stories · 11 incomplete</label>
         
@@ -7626,7 +7626,7 @@ import { fn } from 'storybook/test';</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">22 prop types</span>
+              <span class="badge ok">23 prop types</span>
             </div>
             <pre><code>Component: src/modules/nodes/ui/NodesTable.tsx::NodesTable</code></pre>
             <pre><code>Props:</code></pre>
@@ -7637,6 +7637,8 @@ counts: { total: number; online: number; enabled: number; disabled: number; atte
 error: string | null
 
 filter: &quot;all&quot; | &quot;up&quot; | &quot;attention&quot; | &quot;disabled&quot;
+
+getExtraErrors?: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: &quot;xhttp&quot; | &quot;vision&quot; | &quot;ws&quot; | &quot;grpc&quot; | &quot;httpupgrade&quot;; ... 37 more ...; wg_ip: string; }) =&gt; readonly NodeErrorEntry[]
 
 isFiltered: boolean
 
@@ -8119,10 +8121,24 @@ import { fn } from 'storybook/test';</code></pre>
     renderIpBadges={(node) =&gt;
       node.id === 3 ? (
         &lt;div className=&quot;flex flex-wrap items-center gap-1&quot;&gt;
-          &lt;StatusBadge variant=&quot;verifying&quot; label=&quot;Rot #801 · Verifying&quot; size=&quot;sm&quot; /&gt;
-          &lt;StatusBadge variant=&quot;failed&quot; label=&quot;IP Failed&quot; size=&quot;sm&quot; /&gt;
+          &lt;StatusBadge variant=&quot;verifying&quot; label=&quot;IP Rotation #801 · Verifying&quot; size=&quot;sm&quot; /&gt;
         &lt;/div&gt;
       ) : null}
+    getExtraErrors={(node) =&gt;
+      node.id === 3
+        ? [
+            {
+              id: &#39;ip-probe&#39;,
+              title: &#39;IP probe failed (IPV4)&#39;,
+              message: &#39;IPV4 203.0.113.77:8443 — tcp dial timeout&#39;,
+              actionLink: {
+                label: &#39;IP tab&#39;,
+                to: &#39;/nodes/3&#39;,
+                search: { tab: &#39;ip&#39; },
+              },
+            },
+          ]
+        : []}
   /&gt;
 );</code></pre>
               <div class="snippet-warning">Incomplete snippet: `...MOCK_NODES[0]!`, `...MOCK_NODES[1]!`, `...MOCK_NODES[2]!`, `...MOCK_NODES[3]!`, `computeCounts`, `MIXED_CLUSTER_NODES` could not be resolved statically.</div>
