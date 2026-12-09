@@ -460,6 +460,25 @@
                 "fileName": "src/modules/nodes/ui/NodesTable.tsx"
               }
             ]
+          },
+          "getExtraErrors": {
+            "name": "getExtraErrors",
+            "required": false,
+            "type": {
+              "name": "(node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }) => readonly NodeErrorEntry[]"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodesTableProps",
+              "fileName": "src/modules/nodes/ui/NodesTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodesTableProps",
+                "fileName": "src/modules/nodes/ui/NodesTable.tsx"
+              }
+            ]
           }
         }
       },
@@ -782,6 +801,20 @@
           "table": {
             "type": {
               "summary": "(node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }) => ReactNode"
+            }
+          }
+        },
+        "getExtraErrors": {
+          "name": "getExtraErrors",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }) => readonly NodeErrorEntry[]"
+          },
+          "table": {
+            "type": {
+              "summary": "(node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }) => readonly NodeErrorEntry[]"
             }
           }
         }
