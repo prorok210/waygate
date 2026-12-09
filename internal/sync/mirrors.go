@@ -158,11 +158,15 @@ type MirrorManager struct {
 
 	renewMu      sync.Mutex
 	renewBackoff map[int64]renewBackoffState
-	issueLocks   map[int64]*sync.Mutex
+
+	provMu    sync.Mutex
+	provSlots map[int64]*mirrorProvisionSlot
+	provJobs  map[int64]*mirrorJobState
 
 	bgMu   sync.Mutex
 	bgCtx  context.Context
 	cancel context.CancelFunc
+	closed bool
 	wg     sync.WaitGroup
 }
 
@@ -240,18 +244,20 @@ func NewMirrorManager(cfg MirrorManagerConfig) (*MirrorManager, error) {
 		logger:                  logger,
 		nodeLocks:               make(map[int64]*sync.Mutex),
 		renewBackoff:            make(map[int64]renewBackoffState),
-		issueLocks:              make(map[int64]*sync.Mutex),
+		provSlots:               make(map[int64]*mirrorProvisionSlot),
+		provJobs:                make(map[int64]*mirrorJobState),
 		bgCtx:                   bgCtx,
 		cancel:                  cancel,
 	}, nil
 }
 
-// Close cancels background tasks spawned by OnNodeTunnelChange and waits for completion.
+// Close cancels background provisioning and tunnel-sync tasks and waits for completion.
 func (m *MirrorManager) Close() {
 	if m == nil {
 		return
 	}
 	m.bgMu.Lock()
+	m.closed = true
 	cancel := m.cancel
 	m.bgMu.Unlock()
 	if cancel != nil {
@@ -492,11 +498,10 @@ func (m *MirrorManager) CreateMirror(ctx context.Context, in CreateMirrorInput) 
 		return nil, err
 	}
 
-	m.provisionAfterCreate(ctx, node, &created)
-	if updated, getErr := m.store.GetMirror(ctx, created.ID); getErr == nil {
-		created = updated
-	}
 	m.notifyAll(ctx)
+	if spec, ok := m.planMirrorCreateProvision(*created); ok {
+		m.scheduleMirrorProvision(created.ID, spec)
+	}
 	return created, nil
 }
 
@@ -575,70 +580,51 @@ func (m *MirrorManager) prepareNewMirrorModel(
 	return model, nil
 }
 
-func (m *MirrorManager) provisionAfterCreate(ctx context.Context, node *store.Node, created **store.SubscriptionMirror) {
-	cur := *created
-	if cur.AutoDNS && cur.DNSProviderID != nil {
-		if dnsErr := m.syncMirrorAutoDNS(ctx, node, *cur); dnsErr != nil {
-			errText := SanitizeReconcileText(dnsErr.Error())
-			m.recordACMEFailure(ctx, cur, errText)
-			m.logger.Warn("mirror auto_dns after create failed", "mirror_id", cur.ID, "err", errText)
-			return
-		}
-	}
-	if cur.Enabled && cur.ListenMode == store.MirrorListenModeHAProxySNI {
-		if haErr := m.syncHAProxyIfNeeded(ctx, *node, []store.SubscriptionMirror{*cur}); haErr != nil {
-			errText := SanitizeReconcileText(haErr.Error())
-			m.recordACMEFailure(ctx, cur, errText)
-			m.markNodeMirrorsError(ctx, []store.SubscriptionMirror{*cur}, errText)
-			m.logger.Warn("mirror haproxy_sni sync after create failed", "mirror_id", cur.ID, "err", errText)
-			return
-		}
-	}
-	if cur.Enabled && IsACMETLSMode(cur.TLSMode) {
-		if acmeErr := m.issueAndPersistCert(ctx, *node, *cur); acmeErr != nil {
-			m.logger.Warn("mirror ACME issuance after create failed", "mirror_id", cur.ID, "err", SanitizeReconcileText(acmeErr.Error()))
-			return
-		}
-		if refreshed, gerr := m.store.GetMirror(ctx, cur.ID); gerr == nil {
-			cur = refreshed
-		}
-	}
-	if syncErr := m.reconcileAndProbeAfterWrite(ctx, cur); syncErr != nil {
-		m.logger.Warn("mirror sync after create failed", "mirror_id", cur.ID, "err", SanitizeReconcileText(syncErr.Error()))
-	}
-}
-
-// UpdateMirror updates mirror attributes/credentials, reconciles affected node(s), and refreshes mirror feeds.
+// UpdateMirror updates mirror attributes/credentials, schedules asynchronous provisioning/reconciliation
+// when required, cancels any superseded in-flight provisioning, and refreshes mirror feeds.
 func (m *MirrorManager) UpdateMirror(ctx context.Context, id int64, in UpdateMirrorInput) (*store.SubscriptionMirror, error) {
+	slot := m.mirrorSlot(id)
+	slot.writeMu.Lock()
+
 	existing, err := m.store.GetMirror(ctx, id)
 	if err != nil {
+		slot.writeMu.Unlock()
 		return nil, err
 	}
 	prev := *existing
 
 	if err := m.applyMirrorPatch(ctx, existing, in); err != nil {
+		slot.writeMu.Unlock()
 		return nil, err
+	}
+
+	wasInFlight, inheritedAutoDNS, inheritedOldNodes := m.peekActiveMirrorJob(id)
+	plan := m.planMirrorUpdate(prev, *existing, in, wasInFlight, inheritedAutoDNS, inheritedOldNodes)
+	if plan.setProvision {
+		existing.Status = store.MirrorStatusProvisioning
+		existing.ConsecutiveFailures = 0
+		existing.LastError = ""
+		if plan.clearACMEErr {
+			existing.ACMELastError = ""
+		}
 	}
 
 	updated, err := m.store.UpdateMirror(ctx, existing)
 	if err != nil {
+		slot.writeMu.Unlock()
 		if errors.Is(err, store.ErrConflict) {
 			return nil, fmt.Errorf("%w: %w", ErrMirrorConflict, err)
 		}
 		return nil, err
 	}
 
-	m.syncUpdatedMirrorPostSave(ctx, updated, prev, in)
-	if prev.NodeID != updated.NodeID {
-		if prev.ListenMode == store.MirrorListenModeHAProxySNI && m.syncNodeCore != nil {
-			_ = m.syncNodeCore(ctx, prev.NodeID)
-		}
-		_ = m.ReconcileNode(ctx, prev.NodeID)
+	if plan.needsAsync {
+		m.scheduleMirrorProvision(updated.ID, plan.spec)
+	} else {
+		_, _ = m.supersedeMirrorJob(updated.ID)
 	}
-	_ = m.reconcileAndProbeAfterWrite(ctx, updated)
-	if refreshed, getErr := m.store.GetMirror(ctx, updated.ID); getErr == nil {
-		updated = refreshed
-	}
+	slot.writeMu.Unlock()
+
 	m.notifyAll(ctx)
 	return updated, nil
 }
@@ -663,33 +649,6 @@ func mirrorNeedsACMEReissue(prev, updated store.SubscriptionMirror) bool {
 		len(updated.KeyPEMEnc) == 0 ||
 		prev.Domain != updated.Domain ||
 		prev.TLSMode != updated.TLSMode
-}
-
-func (m *MirrorManager) syncUpdatedMirrorPostSave(
-	ctx context.Context,
-	updated *store.SubscriptionMirror,
-	prev store.SubscriptionMirror,
-	in UpdateMirrorInput,
-) {
-	node, _ := m.store.GetNodeByID(ctx, updated.NodeID)
-	if node == nil {
-		return
-	}
-	if mirrorNeedsAutoDNSSync(prev, *updated, in) {
-		if dnsErr := m.syncMirrorAutoDNS(ctx, node, *updated); dnsErr != nil {
-			m.recordACMEFailure(ctx, updated, SanitizeReconcileText(dnsErr.Error()))
-			return
-		}
-	}
-	if prev.ListenMode == store.MirrorListenModeHAProxySNI || updated.ListenMode == store.MirrorListenModeHAProxySNI {
-		if haErr := m.syncHAProxyIfNeeded(ctx, *node, []store.SubscriptionMirror{prev, *updated}); haErr != nil {
-			m.markNodeMirrorsError(ctx, []store.SubscriptionMirror{*updated}, SanitizeReconcileText(haErr.Error()))
-			return
-		}
-	}
-	if mirrorNeedsACMEReissue(prev, *updated) {
-		_ = m.issueAndPersistCert(ctx, *node, *updated)
-	}
 }
 
 func (m *MirrorManager) applyMirrorTargetAndMode(
@@ -883,9 +842,29 @@ func (m *MirrorManager) preserveExistingMirrorCert(
 	return nil
 }
 
-// DeleteMirror optionally cleans up Auto-DNS A/AAAA records, removes the mirror from SQLite,
-// pushes updated config to the node agent, and updates mirror feeds.
+// DeleteMirror cancels any in-flight provisioning for id, optionally cleans up Auto-DNS A/AAAA records,
+// removes the mirror from SQLite, pushes updated config to the node agent, and updates mirror feeds.
 func (m *MirrorManager) DeleteMirror(ctx context.Context, id int64, cleanupDNS bool) error {
+	slot := m.mirrorSlot(id)
+	slot.writeMu.Lock()
+	if _, err := m.store.GetMirror(ctx, id); err != nil {
+		slot.writeMu.Unlock()
+		return err
+	}
+	_, prevDone := m.supersedeMirrorJob(id)
+	slot.writeMu.Unlock()
+
+	if prevDone != nil {
+		select {
+		case <-prevDone:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+
+	slot.execMu.Lock()
+	defer slot.execMu.Unlock()
+
 	existing, err := m.store.GetMirror(ctx, id)
 	if err != nil {
 		return err
@@ -895,9 +874,15 @@ func (m *MirrorManager) DeleteMirror(ctx context.Context, id int64, cleanupDNS b
 			return fmt.Errorf("cleanup mirror auto_dns records: %w", err)
 		}
 	}
-	if err := m.store.DeleteMirror(ctx, id); err != nil {
+
+	slot.writeMu.Lock()
+	_, _ = m.supersedeMirrorJob(id)
+	err = m.store.DeleteMirror(ctx, id)
+	slot.writeMu.Unlock()
+	if err != nil {
 		return err
 	}
+	m.resetRenewBackoff(id)
 	if existing.ListenMode == store.MirrorListenModeHAProxySNI && m.syncNodeCore != nil {
 		_ = m.syncNodeCore(ctx, existing.NodeID)
 	}
@@ -915,12 +900,16 @@ func (m *MirrorManager) CheckMirror(ctx context.Context, id int64) (*store.Subsc
 	if !mir.Enabled {
 		return mir, fmt.Errorf("%w: mirror is disabled", ErrMirrorInvalid)
 	}
+	if m.isProvisioningInFlight(id) {
+		return mir, nil
+	}
 	_ = m.ReconcileNode(ctx, mir.NodeID)
 	mir, err = m.store.GetMirror(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	if mir.Status != store.MirrorStatusError || (m.hasTunnelSession == nil || m.hasTunnelSession(mir.NodeID)) {
+	if !m.isProvisioningInFlight(id) &&
+		(mir.Status != store.MirrorStatusError || (m.hasTunnelSession == nil || m.hasTunnelSession(mir.NodeID))) {
 		m.probeAndUpdateMirror(ctx, *mir, true)
 	}
 	updated, err := m.store.GetMirror(ctx, id)
@@ -1000,8 +989,14 @@ func (m *MirrorManager) ReconcileNode(ctx context.Context, nodeID int64) error {
 	defer cancel()
 	resp, syncErr := mirrorCli.SyncMirrors(syncCtx, req)
 	if syncErr != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		m.markNodeMirrorsOnSyncFailure(ctx, mirrors, SanitizeReconcileText(syncErr.Error()))
 		return syncErr
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
 	m.applySyncResponseStatuses(ctx, mirrors, resp)
 	return nil
@@ -1012,16 +1007,7 @@ func (m *MirrorManager) OnNodeTunnelChange(nodeID int64, connected bool) {
 	if m == nil || nodeID <= 0 {
 		return
 	}
-	m.bgMu.Lock()
-	ctx := m.bgCtx
-	m.bgMu.Unlock()
-	if ctx == nil || ctx.Err() != nil {
-		return
-	}
-
-	m.wg.Add(1)
-	go func() {
-		defer m.wg.Done()
+	m.spawnBackground(func(ctx context.Context) {
 		runCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
 
@@ -1036,7 +1022,7 @@ func (m *MirrorManager) OnNodeTunnelChange(nodeID int64, connected bool) {
 		}
 		_ = m.ReconcileNode(runCtx, nodeID)
 		m.runHealthPassForNode(runCtx, nodeID)
-	}()
+	})
 }
 
 // OnSubPrefixChanged reconciles all reverse nodes that host mirrors after sub_path_prefix changes.
@@ -1053,23 +1039,6 @@ func (m *MirrorManager) OnSubPrefixChanged(ctx context.Context) {
 		nodesSeen[mir.NodeID] = struct{}{}
 		_ = m.ReconcileNode(ctx, mir.NodeID)
 	}
-}
-
-func (m *MirrorManager) reconcileAndProbeAfterWrite(ctx context.Context, mir *store.SubscriptionMirror) error {
-	if err := m.ReconcileNode(ctx, mir.NodeID); err != nil {
-		return err
-	}
-	if !mir.Enabled {
-		return nil
-	}
-	fresh, err := m.store.GetMirror(ctx, mir.ID)
-	if err != nil {
-		return err
-	}
-	if fresh.Status != store.MirrorStatusError {
-		m.probeAndUpdateMirror(ctx, *fresh, false)
-	}
-	return nil
 }
 
 func (m *MirrorManager) buildNodeSyncRequest(node *store.Node, mirrors []store.SubscriptionMirror) (*proto.SyncMirrorsRequest, error) {
@@ -1134,17 +1103,21 @@ func (m *MirrorManager) markNodeMirrorsOnSyncFailure(ctx context.Context, mirror
 		if !mir.Enabled {
 			continue
 		}
-		if !offline && mir.Status == store.MirrorStatusActive {
-			// Preserve currently running active mirrors on partial rollback; non-active mirrors surface the error.
+		slot := m.mirrorSlot(mir.ID)
+		slot.writeMu.Lock()
+		fresh, err := m.store.GetMirror(ctx, mir.ID)
+		if err != nil || !fresh.Enabled || (!offline && fresh.Status == store.MirrorStatusActive) {
+			slot.writeMu.Unlock()
 			continue
 		}
 		_ = m.store.UpdateMirrorRuntime(ctx, mir.ID, store.MirrorRuntimeUpdate{
 			Status:              store.MirrorStatusError,
 			LastCheckAt:         &now,
-			LastLatencyMs:       mir.LastLatencyMs,
-			ConsecutiveFailures: mir.ConsecutiveFailures,
+			LastLatencyMs:       fresh.LastLatencyMs,
+			ConsecutiveFailures: fresh.ConsecutiveFailures,
 			LastError:           reason,
 		})
+		slot.writeMu.Unlock()
 	}
 }
 
@@ -1165,25 +1138,34 @@ func (m *MirrorManager) applySyncResponseStatuses(ctx context.Context, mirrors [
 		if !ok {
 			continue
 		}
+		slot := m.mirrorSlot(mir.ID)
+		slot.writeMu.Lock()
+		fresh, err := m.store.GetMirror(ctx, mir.ID)
+		if err != nil || !fresh.Enabled {
+			slot.writeMu.Unlock()
+			continue
+		}
 		if !st.Running {
 			_ = m.store.UpdateMirrorRuntime(ctx, mir.ID, store.MirrorRuntimeUpdate{
 				Status:              store.MirrorStatusError,
 				LastCheckAt:         &now,
-				LastLatencyMs:       mir.LastLatencyMs,
-				ConsecutiveFailures: mir.ConsecutiveFailures,
+				LastLatencyMs:       fresh.LastLatencyMs,
+				ConsecutiveFailures: fresh.ConsecutiveFailures,
 				LastError:           SanitizeReconcileText(st.LastError),
 			})
+			slot.writeMu.Unlock()
 			continue
 		}
-		if mir.Status == store.MirrorStatusError {
+		if fresh.Status == store.MirrorStatusError {
 			_ = m.store.UpdateMirrorRuntime(ctx, mir.ID, store.MirrorRuntimeUpdate{
 				Status:              store.MirrorStatusProvisioning,
-				LastCheckAt:         mir.LastCheckAt,
-				LastLatencyMs:       mir.LastLatencyMs,
+				LastCheckAt:         fresh.LastCheckAt,
+				LastLatencyMs:       fresh.LastLatencyMs,
 				ConsecutiveFailures: 0,
 				LastError:           "",
 			})
 		}
+		slot.writeMu.Unlock()
 	}
 }
 
@@ -1238,47 +1220,11 @@ func (m *MirrorManager) mirrorProbePreconditionError(mir store.SubscriptionMirro
 }
 
 func (m *MirrorManager) probeAndUpdateMirror(ctx context.Context, mir store.SubscriptionMirror, immediateFail bool) {
-	now := m.clock()
-	if !mir.Enabled {
+	if !mir.Enabled || m.isProvisioningInFlight(mir.ID) {
 		return
 	}
-	if failures, reason, failed := m.mirrorProbePreconditionError(mir, now); failed {
-		_ = m.store.UpdateMirrorRuntime(ctx, mir.ID, store.MirrorRuntimeUpdate{
-			Status:              store.MirrorStatusError,
-			LastCheckAt:         &now,
-			LastLatencyMs:       mir.LastLatencyMs,
-			ConsecutiveFailures: failures,
-			LastError:           reason,
-		})
-		return
-	}
-
-	latencyMs, err := m.probeHTTPS(ctx, mir)
-	if err == nil {
-		_ = m.store.UpdateMirrorRuntime(ctx, mir.ID, store.MirrorRuntimeUpdate{
-			Status:              store.MirrorStatusActive,
-			LastCheckAt:         &now,
-			LastLatencyMs:       latencyMs,
-			ConsecutiveFailures: 0,
-			LastError:           "",
-		})
-		return
-	}
-
-	failures := mir.ConsecutiveFailures + 1
-	nextStatus := mir.Status
-	if failures >= mirrorFailureHysteresis {
-		nextStatus = store.MirrorStatusDegraded
-	} else if nextStatus == "" || (immediateFail && nextStatus == store.MirrorStatusProvisioning) {
-		nextStatus = store.MirrorStatusDegraded
-	}
-	_ = m.store.UpdateMirrorRuntime(ctx, mir.ID, store.MirrorRuntimeUpdate{
-		Status:              nextStatus,
-		LastCheckAt:         &now,
-		LastLatencyMs:       latencyMs,
-		ConsecutiveFailures: failures,
-		LastError:           SanitizeReconcileText(err.Error()),
-	})
+	gen := m.currentGeneration(mir.ID)
+	m.probeAndUpdateMirrorForGen(ctx, mir, immediateFail, gen)
 }
 
 func (m *MirrorManager) probeHTTPS(ctx context.Context, mir store.SubscriptionMirror) (int, error) {

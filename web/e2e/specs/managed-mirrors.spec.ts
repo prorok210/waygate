@@ -316,10 +316,12 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       await page.locator('#mirror-listen-port').fill(String(mirrorPort));
       await page.locator('#mirror-cert-pem').fill(certPEM);
       await page.locator('#mirror-key-pem').fill(keyPEM);
+      const createStartedAt = Date.now();
       await page.getByTestId('mirror-submit-button').click();
 
       const expectedOrigin = `https://${mirrorDomain}:${mirrorPort}`;
-      await expect(page.getByText(/Mirror created and synced/i)).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByText(/Mirror created/i)).toBeVisible({ timeout: 15_000 });
+      expect(Date.now() - createStartedAt).toBeLessThan(5_000);
 
       // Verify real HTTPS SNI listener on waygate-agent serves healthz + subscription formats over reverse yamux
       await expect

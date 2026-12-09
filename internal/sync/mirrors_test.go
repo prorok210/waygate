@@ -403,21 +403,29 @@ func TestMirrorManagerHealthHysteresisFailoverAndTunnelRecovery(t *testing.T) {
 	require.NoError(t, err)
 	defer mgr.Close()
 
-	// Create -> reconciles node with decrypted key & current subPrefix -> probes -> active.
+	// Create returns immediately in provisioning, then async job reconciles node with decrypted key & current subPrefix -> probes -> active.
 	created, err := mgr.CreateMirror(ctx, CreateMirrorInput{
 		NodeID: revNode.ID, Domain: "ha.example.com", ListenPort: 2096, CertPEM: certPEM, KeyPEM: keyPEM,
 	})
 	require.NoError(t, err)
-	assert.Equal(t, store.MirrorStatusActive, created.Status)
+	assert.Equal(t, store.MirrorStatusProvisioning, created.Status)
+
+	require.Eventually(t, func() bool {
+		cur, gerr := mgr.GetMirror(ctx, created.ID)
+		if gerr != nil || cur.Status != store.MirrorStatusActive {
+			return false
+		}
+		effMu.Lock()
+		okEff := len(lastEffective) == 1 && lastEffective[0] == "https://ha.example.com:2096"
+		effMu.Unlock()
+		return okEff
+	}, 3*time.Second, 15*time.Millisecond)
+
 	syncReq, ok := fakeCli.lastSyncRequest()
 	require.True(t, ok)
 	require.Len(t, syncReq.Mirrors, 1)
 	assert.Equal(t, "subv2", syncReq.Mirrors[0].SubPrefix)
 	assert.Contains(t, syncReq.Mirrors[0].KeyPEM, "EC PRIVATE KEY")
-
-	effMu.Lock()
-	assert.Equal(t, []string{"https://ha.example.com:2096"}, lastEffective)
-	effMu.Unlock()
 
 	// Hysteresis: 1st and 2nd failure keep mirror active (no premature flapping).
 	probeStatus.Store(http.StatusServiceUnavailable)
@@ -535,7 +543,12 @@ func TestMirrorManagerTLSPinningSystemRootsAndSSRFGuard(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Equal(t, store.MirrorStatusProvisioning, mir.Status)
-	assert.Contains(t, mir.LastError, "matches neither system CAs nor pinned")
+	require.Eventually(t, func() bool {
+		cur, gerr := mgrPinned.GetMirror(ctx, mir.ID)
+		return gerr == nil &&
+			cur.Status == store.MirrorStatusProvisioning &&
+			strings.Contains(cur.LastError, "matches neither system CAs nor pinned")
+	}, 3*time.Second, 15*time.Millisecond)
 
 	// 2. When SystemRoots trusts the presented edge certificate (Cloudflare proxy scenario), probe succeeds.
 	mgrSystem, err := NewMirrorManager(MirrorManagerConfig{
