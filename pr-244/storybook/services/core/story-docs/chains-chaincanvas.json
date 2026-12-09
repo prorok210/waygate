@@ -1,0 +1,45 @@
+{
+  "components": {
+    "chains-chaincanvas": {
+      "id": "chains-chaincanvas",
+      "name": "ChainCanvas",
+      "path": "./src/modules/chains/ui/ChainCanvas.stories.tsx",
+      "import": "import { ChainCanvas } from './ChainCanvas';\nimport { DndContext } from '@dnd-kit/core';",
+      "stories": {
+        "chains-chaincanvas--haproxy-custom-default-entry-zero": {
+          "id": "chains-chaincanvas--haproxy-custom-default-entry-zero",
+          "name": "Haproxy Custom Default Entry Zero",
+          "snippet": "const HaproxyCustomDefaultEntryZero = () => renderCanvasWithDraft(HAPROXY_AUTO_DRAFT);",
+          "template": [
+            "const HaproxyCustomDefaultEntryZero = () => renderCanvasWithDraft(HAPROXY_AUTO_DRAFT);"
+          ]
+        },
+        "chains-chaincanvas--explicit-custom-port": {
+          "id": "chains-chaincanvas--explicit-custom-port",
+          "name": "Explicit Custom Port",
+          "snippet": "const ExplicitCustomPort = () =>\n  renderCanvasWithDraft({\n    ...draftFromChain(MOCK_CHAINS[1]!),\n    entryPort: 10443,\n  });",
+          "template": [
+            "const ExplicitCustomPort = () =>\n  renderCanvasWithDraft({\n    ...draftFromChain(MOCK_CHAINS[1]!),\n    entryPort: 10443,\n  });"
+          ]
+        },
+        "chains-chaincanvas--validation-error-no-termination": {
+          "id": "chains-chaincanvas--validation-error-no-termination",
+          "name": "Validation Error No Termination",
+          "snippet": "const ValidationErrorNoTermination = () => renderCanvasWithDraft(INVALID_DRAFT);",
+          "template": [
+            "const ValidationErrorNoTermination = () => renderCanvasWithDraft(INVALID_DRAFT);"
+          ]
+        },
+        "chains-chaincanvas--russian-locale": {
+          "id": "chains-chaincanvas--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => renderCanvasWithDraft(HAPROXY_AUTO_DRAFT);",
+          "template": [
+            "const RussianLocale = () => renderCanvasWithDraft(HAPROXY_AUTO_DRAFT);"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
