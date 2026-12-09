@@ -108,13 +108,19 @@ func coalesceDualL4Groups(byKey map[clientGroupKey]*clientListenerGroup, keys *[
 	*keys = kept
 }
 
+// normalizeDirectClientPortKey folds explicit DefaultPublicPort (443) into 0 so
+// entry_port 0 (auto) and entry_port 443 share one direct client listener group
+// and inbound tag ("client" / "client-v4" / "client-v6") on all Xray nodes.
+func normalizeDirectClientPortKey(port int) int {
+	if port == DefaultPublicPort {
+		return 0
+	}
+	return port
+}
+
 func buildClientGroupKey(vn validatedNode, c validatedChain, nodesByID map[int64]validatedNode, wg0Ports map[int]netip.Addr) (clientGroupKey, error) {
 	if c.terminatingIdx == 0 {
-		portKey := c.cfg.EntryPort
-		if isSNIMuxClientPort(vn.cfg, portKey) {
-			portKey = 0
-		}
-		return clientGroupKey{isL4: false, port: portKey}, nil
+		return clientGroupKey{isL4: false, port: normalizeDirectClientPortKey(c.cfg.EntryPort)}, nil
 	}
 	upstreamVN := nodesByID[c.hops[c.terminatingIdx-1].NodeID]
 	edgeFamily := c.hops[c.terminatingIdx].TransitFamily
@@ -186,6 +192,7 @@ func resolveDirectGroupSpecs(vn validatedNode, portKey int, wg0Ports map[int]net
 }
 
 func narrowDirectSpecsForWG0(vn validatedNode, port, portKey int, wgAddr netip.Addr) ([]inboundListenerSpec, error) {
+	portKey = normalizeDirectClientPortKey(portKey)
 	baseTag := fmt.Sprintf("client-p%d", portKey)
 	if portKey == 0 {
 		baseTag = "client"

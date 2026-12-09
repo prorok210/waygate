@@ -44,7 +44,7 @@ func TestPreferTransitHonestDegradedAndAlerts(t *testing.T) {
 		XrayRunning:    true,
 		CoreRunning:    true,
 		CoreType:       core.CoreTypeXray,
-		ActiveInbounds: []string{"client-p443"},
+		ActiveInbounds: []string{"client"},
 	}, nil).Maybe()
 	mockAgent.EXPECT().Metrics(mock.Anything).Return(&proto.MetricsResponse{
 		Timestamp: time.Now().Unix(),
