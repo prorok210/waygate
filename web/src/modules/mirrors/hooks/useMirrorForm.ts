@@ -281,7 +281,13 @@ export function useMirrorForm({
       void queryClient.invalidateQueries({ queryKey: ['subscriptions'] });
       toast({
         severity: 'success',
-        title: isEdit ? t('mirrors.toasts.updated') : t('mirrors.toasts.created'),
+        title: isEdit
+          ? saved.status === 'provisioning'
+            ? t('mirrors.toasts.updatedProvisioning')
+            : t('mirrors.toasts.updated')
+          : saved.status === 'provisioning'
+            ? t('mirrors.toasts.createdProvisioning')
+            : t('mirrors.toasts.created'),
       });
       onSaved(saved);
     },

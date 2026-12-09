@@ -130,6 +130,7 @@ func TestPreflightAndValidationForAgentSNIMuxAndHAProxySNI(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
+	defer mgr.Close()
 
 	// A. Preflight agent_sni_mux on xray-no-mux returns BOTH xray_exit_sni_mux_disabled AND missing_cap_net_bind_service + snippet.
 	pfNoMux, err := mgr.PreflightMirror(ctx, MirrorPreflightInput{
@@ -206,8 +207,15 @@ func TestPreflightAndValidationForAgentSNIMuxAndHAProxySNI(t *testing.T) {
 	assert.True(t, pfSecondMux.OK)
 	assert.False(t, pfSecondMux.PortConflict)
 
-	lastXraySync, ok := privXrayClient.lastSyncRequest()
-	require.True(t, ok)
+	var lastXraySync proto.SyncMirrorsRequest
+	require.Eventually(t, func() bool {
+		req, ok := privXrayClient.lastSyncRequest()
+		if !ok {
+			return false
+		}
+		lastXraySync = req
+		return true
+	}, 3*time.Second, 15*time.Millisecond)
 	require.NotNil(t, lastXraySync.SNIMux)
 	assert.True(t, lastXraySync.SNIMux.Enabled)
 	assert.Equal(t, "127.0.0.1:8443", lastXraySync.SNIMux.TargetAddr)
@@ -257,8 +265,15 @@ func TestPreflightAndValidationForAgentSNIMuxAndHAProxySNI(t *testing.T) {
 		KeyPEM:     noneKey,
 	})
 	require.NoError(t, err)
-	lastNoneSync, ok := noneClient.lastSyncRequest()
-	require.True(t, ok)
+	var lastNoneSync proto.SyncMirrorsRequest
+	require.Eventually(t, func() bool {
+		req, ok := noneClient.lastSyncRequest()
+		if !ok {
+			return false
+		}
+		lastNoneSync = req
+		return true
+	}, 3*time.Second, 15*time.Millisecond)
 	assert.Nil(t, lastNoneSync.SNIMux)
 }
 
@@ -327,6 +342,7 @@ func TestHAProxySNICoordinatedSyncACMEAndCoreSwitchGuard(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
+	defer mgr.Close()
 
 	created, err := mgr.CreateMirror(ctx, CreateMirrorInput{
 		NodeID:       haNode.ID,
@@ -338,9 +354,17 @@ func TestHAProxySNICoordinatedSyncACMEAndCoreSwitchGuard(t *testing.T) {
 		ACMEEmail:    "ops@example.com",
 	})
 	require.NoError(t, err)
+	assert.Equal(t, store.MirrorStatusProvisioning, created.Status)
 	assert.Equal(t, "https://ha-sub.example.com", MirrorOriginURL(created.Domain, created.ListenPort))
 
 	// HAProxy config MUST have been synced BEFORE ACME TLS-ALPN-01 issued, and must contain ACL + backend.
+	require.Eventually(t, func() bool {
+		haAgent.syncMu.Lock()
+		nChall := len(haAgent.challengeCalls)
+		haAgent.syncMu.Unlock()
+		return nChall > 0 && !mgr.isProvisioningInFlight(created.ID)
+	}, 3*time.Second, 15*time.Millisecond)
+
 	mu.Lock()
 	require.GreaterOrEqual(t, len(appliedConfigs), 1)
 	assert.Equal(t, []string{"acme_issue_configs=1"}, order)
