@@ -248,17 +248,7 @@ func (s *Server) handleCreateMirror(w http.ResponseWriter, r *http.Request, ac *
 	}
 	postCtx, cancelPost := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
 	defer cancelPost()
-	_ = s.auth.Audit().Record(postCtx, ac.Admin.Username, "mirror.create", "mirror", strconv.FormatInt(created.ID, 10), map[string]any{
-		"node_id":         created.NodeID,
-		"domain":          created.Domain,
-		"listen_mode":     created.ListenMode,
-		"listen_port":     created.ListenPort,
-		"tls_mode":        created.TLSMode,
-		"dns_provider_id": created.DNSProviderID,
-		"auto_dns":        created.AutoDNS,
-		"dns_proxied":     created.DNSProxied,
-		"enabled":         created.Enabled,
-	})
+	_ = s.auth.Audit().Record(postCtx, ac.Admin.Username, "mirror.create", "mirror", strconv.FormatInt(created.ID, 10), mirrorAuditMeta(created))
 	writeJSON(w, http.StatusCreated, mirrorToDTO(*created))
 }
 
@@ -299,19 +289,28 @@ func (s *Server) handlePatchMirror(w http.ResponseWriter, r *http.Request, ac *a
 	}
 	postCtx, cancelPost := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
 	defer cancelPost()
-	_ = s.auth.Audit().Record(postCtx, ac.Admin.Username, "mirror.update", "mirror", strconv.FormatInt(updated.ID, 10), map[string]any{
-		"node_id":         updated.NodeID,
-		"domain":          updated.Domain,
-		"listen_mode":     updated.ListenMode,
-		"listen_port":     updated.ListenPort,
-		"tls_mode":        updated.TLSMode,
-		"dns_provider_id": updated.DNSProviderID,
-		"auto_dns":        updated.AutoDNS,
-		"dns_proxied":     updated.DNSProxied,
-		"enabled":         updated.Enabled,
-		"cert_replaced":   certReplaced,
-	})
+	auditMeta := mirrorAuditMeta(updated)
+	auditMeta["cert_replaced"] = certReplaced
+	_ = s.auth.Audit().Record(postCtx, ac.Admin.Username, "mirror.update", "mirror", strconv.FormatInt(updated.ID, 10), auditMeta)
 	writeJSON(w, http.StatusOK, mirrorToDTO(*updated))
+}
+
+func mirrorAuditMeta(m *store.SubscriptionMirror) map[string]any {
+	var dnsProviderID any
+	if m.DNSProviderID != nil {
+		dnsProviderID = *m.DNSProviderID
+	}
+	return map[string]any{
+		"node_id":         m.NodeID,
+		"domain":          m.Domain,
+		"listen_mode":     m.ListenMode,
+		"listen_port":     m.ListenPort,
+		"tls_mode":        m.TLSMode,
+		"dns_provider_id": dnsProviderID,
+		"auto_dns":        m.AutoDNS,
+		"dns_proxied":     m.DNSProxied,
+		"enabled":         m.Enabled,
+	}
 }
 
 func (s *Server) handleDeleteMirror(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {

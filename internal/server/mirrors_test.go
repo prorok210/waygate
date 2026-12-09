@@ -369,6 +369,12 @@ func TestMirrorAdminHandlersAuditAndValidation(t *testing.T) {
 	assert.Equal(t, "mirror.create", logs[0].Action)
 	assert.NotContains(t, logs[0].MetaJSON, "PRIVATE KEY")
 	assert.NotContains(t, logs[0].MetaJSON, "CERT")
+	assert.NotContains(t, logs[0].MetaJSON, "0x")
+	var createMeta map[string]any
+	require.NoError(t, json.Unmarshal([]byte(logs[0].MetaJSON), &createMeta))
+	dnsVal, hasDNSKey := createMeta["dns_provider_id"]
+	assert.True(t, hasDNSKey)
+	assert.Nil(t, dnsVal)
 
 	// Invalid ?node_id query fails with 400.
 	badQueryRec := env.doReq(http.MethodGet, "/api/v1/mirrors?node_id=bad", nil, sess)
@@ -377,6 +383,86 @@ func TestMirrorAdminHandlersAuditAndValidation(t *testing.T) {
 	// Invalid ?cleanup_dns query fails closed with 400.
 	badDelRec := env.doReq(http.MethodDelete, "/api/v1/mirrors/5?cleanup_dns=notabool", nil, sess)
 	assert.Equal(t, http.StatusBadRequest, badDelRec.Code)
+}
+
+func TestMirrorAuditLogDNSProviderIDValue(t *testing.T) {
+	ctx := context.Background()
+	mockMirrors := NewMockMirrorService(t)
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.Mirrors = mockMirrors
+	})
+	sess := env.fastLogin(t)
+
+	now := time.Now().UTC()
+	dnsIDCreate := int64(7)
+	created := store.SubscriptionMirror{
+		ID: 11, NodeID: 2, NodeName: "edge-2", NodeConnectionMode: store.NodeConnectionModeReverse,
+		Domain: "dns-audit.example.com", ListenMode: store.MirrorListenModeDedicatedPort, ListenPort: 2096,
+		TLSMode: store.MirrorTLSModeACMEDNS01, DNSProviderID: &dnsIDCreate, AutoDNS: true,
+		Enabled: true, Status: store.MirrorStatusActive, CreatedAt: now, UpdatedAt: now,
+	}
+	mockMirrors.EXPECT().CreateMirror(mock.Anything, mock.Anything).Return(&created, nil).Once()
+
+	rec := env.doReq(http.MethodPost, "/api/v1/mirrors", map[string]any{
+		"node_id": 2, "domain": "dns-audit.example.com", "listen_port": 2096,
+		"tls_mode": store.MirrorTLSModeACMEDNS01, "dns_provider_id": dnsIDCreate, "auto_dns": true,
+	}, sess)
+	require.Equal(t, http.StatusCreated, rec.Code)
+
+	dnsIDUpdate := int64(9)
+	updatedWithDNS := created
+	updatedWithDNS.DNSProviderID = &dnsIDUpdate
+	mockMirrors.EXPECT().UpdateMirror(mock.Anything, int64(11), mock.Anything).Return(&updatedWithDNS, nil).Once()
+
+	patchRec := env.doReq(http.MethodPatch, "/api/v1/mirrors/11", map[string]any{
+		"dns_provider_id": dnsIDUpdate,
+	}, sess)
+	require.Equal(t, http.StatusOK, patchRec.Code)
+
+	updatedCleared := created
+	updatedCleared.DNSProviderID = nil
+	updatedCleared.AutoDNS = false
+	mockMirrors.EXPECT().UpdateMirror(mock.Anything, int64(11), mock.Anything).Return(&updatedCleared, nil).Once()
+
+	clearRec := env.doReq(http.MethodPatch, "/api/v1/mirrors/11", map[string]any{
+		"clear_dns_provider": true,
+		"auto_dns":           false,
+	}, sess)
+	require.Equal(t, http.StatusOK, clearRec.Code)
+
+	createLogs, err := env.st.ListAuditLogs(ctx, store.AuditLogFilter{Action: "mirror.create", TargetKind: "mirror", Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, createLogs, 1)
+	assert.NotContains(t, createLogs[0].MetaJSON, "0x")
+	var createMeta map[string]any
+	require.NoError(t, json.Unmarshal([]byte(createLogs[0].MetaJSON), &createMeta))
+	require.IsType(t, float64(0), createMeta["dns_provider_id"])
+	assert.InDelta(t, float64(7), createMeta["dns_provider_id"], 0)
+
+	updateLogs, err := env.st.ListAuditLogs(ctx, store.AuditLogFilter{Action: "mirror.update", TargetKind: "mirror", Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, updateLogs, 2)
+
+	var seenID9, seenNil bool
+	for _, entry := range updateLogs {
+		assert.NotContains(t, entry.MetaJSON, "0x")
+		var meta map[string]any
+		require.NoError(t, json.Unmarshal([]byte(entry.MetaJSON), &meta))
+		val, ok := meta["dns_provider_id"]
+		require.True(t, ok, "expected dns_provider_id key in mirror.update audit meta")
+		switch v := val.(type) {
+		case float64:
+			if v == 9 {
+				seenID9 = true
+			}
+		case nil:
+			seenNil = true
+		default:
+			t.Fatalf("unexpected dns_provider_id type %T (%v) in mirror.update audit meta", val, val)
+		}
+	}
+	assert.True(t, seenID9, "expected mirror.update audit entry with dns_provider_id=9")
+	assert.True(t, seenNil, "expected mirror.update audit entry with dns_provider_id=null")
 }
 
 func TestMirrorProvisionRealTCPWriteTimeoutBypass(t *testing.T) {
