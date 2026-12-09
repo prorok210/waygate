@@ -154,6 +154,7 @@ var reconcileSecretPrefixes = []string{
 	"ss://",
 	"socks://",
 	"socks5://",
+	"socks5h://",
 	"wireguard://",
 	"wg://",
 }
@@ -181,6 +182,7 @@ var reconcileSecretSubstrings = []string{
 	"ss://",
 	"socks://",
 	"socks5://",
+	"socks5h://",
 	"wireguard://",
 	"wg://",
 	"api_key=",

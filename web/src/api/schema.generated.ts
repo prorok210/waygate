@@ -2351,7 +2351,7 @@ export type components = {
         CreateGatewayRequest: {
             /** @description Optional display name (derived from URI fragment or protocol/host when omitted). */
             name?: string;
-            /** @description Proxy URI (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `socks://`, `http://`, `https://`) or WireGuard INI configuration. */
+            /** @description Proxy URI (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `socks5h://`, `socks://`, `http://`, `https://`) or WireGuard INI configuration. */
             raw_config: string;
         };
         CreateMirrorRequest: {
@@ -3954,7 +3954,7 @@ export type components = {
              */
             node_id?: number;
             probe_url?: string;
-            /** @description Proxy URI (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `socks://`, `http://`, `https://`) or WireGuard INI configuration to probe without persisting. */
+            /** @description Proxy URI (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `socks5h://`, `socks://`, `http://`, `https://`) or WireGuard INI configuration to probe without persisting. */
             raw_config: string;
         };
         ProbeResultDTO: {

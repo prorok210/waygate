@@ -382,6 +382,7 @@ export function parseIngressConfig(rawConfig: string): ParsedIngressResult {
     case 'vmess':
       return parseVmessUri(rest);
     case 'socks5':
+    case 'socks5h':
     case 'socks':
       return parseProxyUri('socks', scheme, rest);
     case 'http':

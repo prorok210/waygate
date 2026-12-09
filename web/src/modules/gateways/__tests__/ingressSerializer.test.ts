@@ -279,7 +279,7 @@ describe('ingressSerializer', () => {
       wgMtu: '1420',
     });
 
-    // 6. SOCKS5
+    // 6. SOCKS5 & SOCKS5H
     const socks = validBase('socks', '1080');
     socks.username = 'op';
     socks.password = 'pw';
@@ -291,6 +291,27 @@ describe('ingressSerializer', () => {
       port: '1080',
       username: 'op',
       password: 'pw',
+    });
+
+    const parsedSocks5h = parseIngressConfig('socks5h://op:pw@proxy.example.com:1080#Socks5hGW');
+    expect(parsedSocks5h.ok).toBe(true);
+    expect(parsedSocks5h.fragmentName).toBe('Socks5hGW');
+    expect(parsedSocks5h.state).toMatchObject({
+      protocol: 'socks',
+      host: 'proxy.example.com',
+      port: '1080',
+      username: 'op',
+      password: 'pw',
+    });
+
+    const parsedSocks5hAnon = parseIngressConfig('SOCKS5H://198.51.100.40:1080');
+    expect(parsedSocks5hAnon.ok).toBe(true);
+    expect(parsedSocks5hAnon.state).toMatchObject({
+      protocol: 'socks',
+      host: '198.51.100.40',
+      port: '1080',
+      username: '',
+      password: '',
     });
 
     // 7. HTTPS proxy
@@ -312,6 +333,10 @@ describe('ingressSerializer', () => {
     expect(parseIngressConfig('   ')).toEqual({ ok: false, error: 'empty' });
     expect(parseIngressConfig('not-a-valid-uri')).toEqual({ ok: false, error: 'unsupportedFormat' });
     expect(parseIngressConfig('ftp://example.com:21')).toEqual({ ok: false, error: 'unsupportedFormat' });
+    expect(parseIngressConfig('socks5h://onlyuser@proxy.example.com:1080')).toEqual({
+      ok: false,
+      error: 'invalidConfig',
+    });
 
     const withExtra = parseIngressConfig(
       'vless://11111111-2222-4333-8444-555555555555@198.51.100.40:443?type=xhttp&security=tls&sni=up.example.com&mode=packet-up',
