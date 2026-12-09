@@ -2236,3 +2236,20 @@ func TestTrustedProxiesCIDRClientIPAndSecureRequest(t *testing.T) {
 		TrustedProxies: []netip.Prefix{},
 	}))
 }
+
+func TestSanitizeAuditMetaURLUserinfoBoundaries(t *testing.T) {
+	t.Parallel()
+
+	out := SanitizeAuditMeta(map[string]any{
+		"cred_url":       "https://user:pass@example.com/path",
+		"user_only_url":  "https://user@example.com",
+		"acme_url_email": "acme register account: admin@example.com at https://acme-v02.api.letsencrypt.org/acme/new-acct",
+		"path_email":     "https://example.com/users/admin@example.com",
+		"query_email":    "https://example.com/lookup?email=admin@example.com",
+	})
+	assert.Equal(t, "[REDACTED]", out["cred_url"])
+	assert.Equal(t, "[REDACTED]", out["user_only_url"])
+	assert.Equal(t, "acme register account: admin@example.com at https://acme-v02.api.letsencrypt.org/acme/new-acct", out["acme_url_email"])
+	assert.Equal(t, "https://example.com/users/admin@example.com", out["path_email"])
+	assert.Equal(t, "https://example.com/lookup?email=admin@example.com", out["query_email"])
+}

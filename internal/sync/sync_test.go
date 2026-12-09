@@ -859,9 +859,10 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	assert.NotContains(t, string(exitCfgRaw), `"client-p443-v6"`)
 	assert.Contains(t, string(exitCfgRaw), `"transit-v4"`)
 
-	// Verify rendered relay-1 config has client-p443-v4 (:443), and NO client-p8446 (blackhole).
+	// Verify rendered relay-1 config has client-v4 (:443), and NO client-p443-v4 or client-p8446 (blackhole).
 	relayCfgRaw := relayAgent.runner.lastConfig()
-	assert.Contains(t, string(relayCfgRaw), `"client-p443-v4"`)
+	assert.Contains(t, string(relayCfgRaw), `"client-v4"`)
+	assert.NotContains(t, string(relayCfgRaw), `"client-p443`)
 	assert.NotContains(t, string(relayCfgRaw), `"client-p8446`)
 
 	// Verify persisted SQLite node status fields.
@@ -924,11 +925,11 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 
 	addedOnRelayV4 := false
 	for _, c := range relayCalls {
-		if c.op == "add" && c.email == frankRelayEmail && c.tag == "client-p443-v4" {
+		if c.op == "add" && c.email == frankRelayEmail && c.tag == "client-v4" {
 			addedOnRelayV4 = true
 		}
 	}
-	require.True(t, addedOnRelayV4, "expected frank added on relay-1 client-p443-v4")
+	require.True(t, addedOnRelayV4, "expected frank added on relay-1 client-v4")
 
 	// === 4. RestartNode ===
 	beforeRestarts := exitAgent.runner.restartCount()
@@ -977,10 +978,10 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(1100), aliceAfterLimit.TrafficUsedBytes)
 	assert.Equal(t, "limited", aliceAfterLimit.Status)
-	// Verify alice was live-removed from BOTH exit-1 (client-v4/client-v6) and relay-1 (client-p443-v4).
+	// Verify alice was live-removed from BOTH exit-1 (client-v4/client-v6) and relay-1 (client-v4).
 	assert.NotContains(t, exitAgent.syncer.Snapshot()["client-v4"], aliceExitEmail)
 	assert.NotContains(t, exitAgent.syncer.Snapshot()["client-v6"], aliceExitEmail)
-	assert.NotContains(t, relayAgent.syncer.Snapshot()["client-p443-v4"], aliceRelayEmail)
+	assert.NotContains(t, relayAgent.syncer.Snapshot()["client-v4"], aliceRelayEmail)
 
 	// Advance clock past eve's expiry -> eve auto-marked expired & live-removed.
 	setClock(eveExpire.Add(time.Minute))
@@ -988,7 +989,7 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	eveExpired, err := st.GetSubscriptionByID(ctx, eve.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "expired", eveExpired.Status)
-	assert.NotContains(t, relayAgent.syncer.Snapshot()["client-p443-v4"], eveRelayEmail)
+	assert.NotContains(t, relayAgent.syncer.Snapshot()["client-v4"], eveRelayEmail)
 
 	// Advance clock to next UTC day -> alice's daily quota resets to 0 & restores active status + live-re-added!
 	// Manually disabled dave and expired eve MUST remain disabled/expired.
@@ -1002,7 +1003,7 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	assert.NotNil(t, aliceReset.LastResetAt)
 	assert.Contains(t, exitAgent.syncer.Snapshot()["client-v4"], aliceExitEmail)
 	assert.Contains(t, exitAgent.syncer.Snapshot()["client-v6"], aliceExitEmail)
-	assert.Contains(t, relayAgent.syncer.Snapshot()["client-p443-v4"], aliceRelayEmail)
+	assert.Contains(t, relayAgent.syncer.Snapshot()["client-v4"], aliceRelayEmail)
 
 	daveAfterReset, err := st.GetSubscriptionByID(ctx, dave.ID)
 	require.NoError(t, err)
@@ -2134,7 +2135,7 @@ func TestReconcileDriftDetectsConfigHashAndRuntimeDrift(t *testing.T) {
 	require.NoError(t, syncer.ReconcileDrift(ctx))
 	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
 	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
-	assert.Contains(t, relayAgent.syncer.Snapshot()["client-p443-v4"], xray.FormatChainUserEmail("alice", chainDirect.ID))
+	assert.Contains(t, relayAgent.syncer.Snapshot()["client-v4"], xray.FormatChainUserEmail("alice", chainDirect.ID))
 
 	// 2. Config hash drift (new user added in DB): must push updated config to exit BEFORE relay.
 	orderMu.Lock()
@@ -3908,7 +3909,7 @@ func TestSyncUsersLive_MultiChainRoutingAndRestartFreePrimary(t *testing.T) {
 	require.NoError(t, syncer.SyncUsersLive(ctx))
 	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
 	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
-	assert.Contains(t, relayAgent.syncer.Snapshot()["client-p443-v4"], xray.FormatChainUserEmail("bob", cPrimary.ID))
+	assert.Contains(t, relayAgent.syncer.Snapshot()["client-v4"], xray.FormatChainUserEmail("bob", cPrimary.ID))
 
 	// 2. Adding a user on secondary chain sharing port 443 MUST push full config on relay-1
 	//    while keeping exit-1 restart-free!
@@ -3942,7 +3943,7 @@ func TestSyncUsersLive_MultiChainRoutingAndRestartFreePrimary(t *testing.T) {
 	require.NoError(t, syncer.SyncUsersLive(ctx))
 	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
 	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
-	assert.Contains(t, relayAgent.syncer.Snapshot()["client-p443-v4"], xray.FormatChainUserEmail("dave", cPrimary.ID))
+	assert.Contains(t, relayAgent.syncer.Snapshot()["client-v4"], xray.FormatChainUserEmail("dave", cPrimary.ID))
 
 	// 4. Moving carol from cSecondary -> dedicated port cOtherPort removes the secondary routing rule -> triggers relay restart!
 	require.NoError(t, st.SetSubscriptionChains(ctx, carol.ID, []store.SubscriptionChain{
@@ -4751,8 +4752,8 @@ func TestThreeEntityModelAndDynamicSubProvider(t *testing.T) {
 
 	phoneEmail := xray.FormatChainUserEmail("alice/phone", ch.ID)
 	laptopEmail := xray.FormatChainUserEmail("alice/laptop", ch.ID)
-	assert.Contains(t, exitAgent.syncer.Snapshot()["client-p443-v4"], phoneEmail)
-	assert.Contains(t, exitAgent.syncer.Snapshot()["client-p443-v4"], laptopEmail)
+	assert.Contains(t, exitAgent.syncer.Snapshot()["client-v4"], phoneEmail)
+	assert.Contains(t, exitAgent.syncer.Snapshot()["client-v4"], laptopEmail)
 
 	// Per-subscription traffic only hits alice/phone, leaving alice/laptop untouched.
 	require.NoError(t, syncer.ApplyTrafficAndQuotas(ctx, []metrics.TrafficDelta{
@@ -4764,8 +4765,8 @@ func TestThreeEntityModelAndDynamicSubProvider(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "limited", gotPhone.Status)
 	assert.Equal(t, "active", gotLaptop.Status)
-	assert.NotContains(t, exitAgent.syncer.Snapshot()["client-p443-v4"], phoneEmail)
-	assert.Contains(t, exitAgent.syncer.Snapshot()["client-p443-v4"], laptopEmail)
+	assert.NotContains(t, exitAgent.syncer.Snapshot()["client-v4"], phoneEmail)
+	assert.Contains(t, exitAgent.syncer.Snapshot()["client-v4"], laptopEmail)
 
 	// SubProvider exposes dynamic GeneralSettingsFunc + PageConfigFunc + parent fields.
 	subProv, err := NewSubProvider(SubProviderConfig{
@@ -4820,7 +4821,7 @@ func TestThreeEntityModelAndDynamicSubProvider(t *testing.T) {
 	owner.Status = "disabled"
 	require.NoError(t, st.UpdateUser(ctx, owner))
 	require.NoError(t, syncer.SyncUsersLive(ctx))
-	assert.NotContains(t, exitAgent.syncer.Snapshot()["client-p443-v4"], laptopEmail)
+	assert.NotContains(t, exitAgent.syncer.Snapshot()["client-v4"], laptopEmail)
 
 	profDisabled, err := subProv.GetProfileByToken(ctx, subLaptop.SubToken)
 	require.NoError(t, err)

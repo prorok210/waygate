@@ -50,6 +50,21 @@ func TestSanitizeReconcileText(t *testing.T) {
 		{name: "bearer_token", raw: "auth header rejected: Bearer synthetic-token-12345"},
 		{name: "basic_auth", raw: "upstream rejected Basic dXNlcjpwYXNz"},
 		{name: "authorization_header", raw: "Authorization: secret-header-val"},
+		{name: "authorization_header_bearer", raw: "Authorization: Bearer tok"},
+		{name: "authorization_header_basic", raw: "Authorization: Basic dXNlcjpwYXNz"},
+		{name: "authorization_header_leading_space", raw: "  authorization: my-secret"},
+		{name: "authorization_header_newline", raw: "HTTP/1.1 401\r\nAuthorization: my-secret"},
+		{name: "authorization_header_indented_line", raw: "request failed\n  Authorization: my-secret"},
+		{name: "authorization_header_after_colon", raw: "proto: agent request PUT /agent/v1/xray/config failed: Authorization: raw-secret-token"},
+		{name: "authorization_header_after_semicolon", raw: "header rejected; Authorization: secret123"},
+		{name: "authorization_header_after_comma", raw: "headers, Authorization: secret123"},
+		{name: "authorization_header_in_go_map", raw: "map[Accept:[*/*] Authorization:[secret123]]"},
+		{name: "proxy_authorization_header", raw: "Proxy-Authorization: secret123"},
+		{name: "x_authorization_header", raw: "X-Authorization: secret123"},
+		{name: "word_header_authorization", raw: "http header Authorization: secret123"},
+		{name: "json_authorization_key", raw: `{"Authorization":"secret123"}`},
+		{name: "urlencoded_authorization_header", raw: "Authorization%3A%20my-secret"},
+		{name: "acme_phrase_plus_leaked_auth_header", raw: "acme wait dns-01 authorization: Authorization: leaked-secret"},
 		{name: "cookie_header", raw: "Cookie: session=abc123"},
 		{name: "argon2_hash", raw: "$argon2id$v=19$m=65536,t=3,p=4$salt$hash"},
 		{name: "encrypted_v1_blob", raw: "decrypt v1:YWJjZGVm failed"},
@@ -59,6 +74,13 @@ func TestSanitizeReconcileText(t *testing.T) {
 		{name: "socks5h_uri_embedded", raw: "dial failed for socks5h://proxy.example.com:1080"},
 		{name: "socks5h_uri_credentials", raw: "socks5h://user:supersecret@proxy.example.com:1080"},
 		{name: "url_credentials", raw: "dial https://admin:supersecret@proxy.example.com:8443 failed"},
+		{name: "url_user_only", raw: "https://user@example.com"},
+		{name: "url_empty_user_with_pass", raw: "https://:pass@example.com/path"},
+		{name: "url_at_inside_password", raw: "https://user:p@ss@example.com/path"},
+		{name: "url_ipv6_userinfo", raw: "https://user:pass@[2001:db8::1]:8443/path"},
+		{name: "url_second_url_has_userinfo", raw: "https://acme-v02.api.letsencrypt.org/directory via https://user:secret@proxy.example.com:8443"},
+		{name: "url_encoded_userinfo", raw: "https://user%3Apass%40example.com/path"},
+		{name: "url_truncated_userinfo", raw: "dial https://user:secret@"},
 		{name: "query_token", raw: "request https://api.example.com/?token=secret123 failed"},
 		{name: "url_encoded_secret", raw: "error: token%3Dsecret123"},
 		{name: "raw_xray_clients_json", raw: `{"inbounds":[{"settings":{"clients":[{"id":"11111111-2222-4333-8444-555555555555"}]}}]}`},
@@ -68,6 +90,58 @@ func TestSanitizeReconcileText(t *testing.T) {
 	for _, tc := range secretCases {
 		t.Run("redacts_"+tc.name, func(t *testing.T) {
 			assert.Equal(t, "[redacted]", SanitizeReconcileText(tc.raw))
+		})
+	}
+
+	benignCases := []struct {
+		name string
+		raw  string
+	}{
+		{
+			name: "acme_wait_dns01_authorization_nxdomain",
+			raw:  "acme wait dns-01 authorization: status 400: DNS problem: NXDOMAIN looking up TXT for _acme-challenge.sub.example.com",
+		},
+		{
+			name: "acme_wait_dns01_authorization_error",
+			raw:  "acme wait dns-01 authorization: acme: authorization error for sub.example.com: 400 urn:ietf:params:acme:error:dns: DNS problem: NXDOMAIN looking up TXT for _acme-challenge.sub.example.com",
+		},
+		{
+			name: "acme_wait_tls_alpn01_authorization",
+			raw:  "acme wait tls-alpn-01 authorization: status 400: Connection refused",
+		},
+		{
+			name: "acme_get_authorization",
+			raw:  "acme get authorization: status 403: forbidden",
+		},
+		{
+			name: "acme_get_authorization_token_word",
+			raw:  "acme get authorization: token mismatch",
+		},
+		{
+			name: "acme_register_account_url_and_email",
+			raw:  "acme register account: status 400: invalid contact mailto:admin@example.com for https://acme-v02.api.letsencrypt.org/acme/new-acct",
+		},
+		{
+			name: "acme_register_account_quoted_url_then_email",
+			raw:  `acme register account: Post "https://acme-v02.api.letsencrypt.org/acme/new-acct": account admin@example.com rejected`,
+		},
+		{
+			name: "url_with_email_in_path",
+			raw:  "request https://example.com/users/admin@example.com failed",
+		},
+		{
+			name: "url_with_email_in_query",
+			raw:  "request https://example.com/lookup?email=admin@example.com failed",
+		},
+		{
+			name: "url_with_at_in_fragment",
+			raw:  "request https://example.com/docs#section@2 failed",
+		},
+	}
+
+	for _, tc := range benignCases {
+		t.Run("preserves_"+tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.raw, SanitizeReconcileText(tc.raw))
 		})
 	}
 }

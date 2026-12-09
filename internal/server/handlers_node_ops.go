@@ -15,6 +15,7 @@ import (
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/store"
+	clustersync "github.com/prorok210/waygate/internal/sync"
 )
 
 const (
@@ -166,7 +167,7 @@ func matchesForbiddenMetaValue(val string) bool {
 			return true
 		}
 	}
-	return strings.Contains(lower, "://") && strings.Contains(lower, "@")
+	return clustersync.ContainsAuthorizationHeader(lower) || clustersync.ContainsURLUserinfo(lower)
 }
 
 func (s *Server) validateNodeProviderBindings(ctx context.Context, n *store.Node) error {

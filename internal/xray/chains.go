@@ -986,6 +986,7 @@ type inboundListenerSpec struct {
 }
 
 func resolveClientPortListeners(vn validatedNode, portKey int) ([]inboundListenerSpec, int, error) {
+	portKey = normalizeDirectClientPortKey(portKey)
 	if isSNIMuxClientPort(vn.cfg, portKey) {
 		p, err := effectiveDirectPort(vn.cfg)
 		if err != nil {
@@ -1215,7 +1216,7 @@ func buildGraphNodeConfig(state ClusterState, nodeName string) (*Config, error) 
 		clientGroups:     clientGroups,
 		transitEdges:     transitEdges,
 		usedPorts:        map[int]string{compiled.defaults.apiPort: "api"},
-		bindRegistry:     map[int]*transitPortBindState{},
+		bindRegistry:     map[int]*portBindState{},
 		inbounds:         []InboundConfig{buildAPIInbound(compiled.defaults.apiPort)},
 		rules:            baseRoutingRules(blockPrivateIPs),
 		seenOutTags:      make(map[string]struct{}),
@@ -1252,7 +1253,7 @@ type graphNodeBuilder struct {
 	clientGroups        []clientListenerGroup
 	transitEdges        []transitEdge
 	usedPorts           map[int]string
-	bindRegistry        map[int]*transitPortBindState
+	bindRegistry        map[int]*portBindState
 	inbounds            []InboundConfig
 	outbounds           []json.RawMessage
 	balancers           []BalancerConfig
@@ -1274,10 +1275,10 @@ func (b *graphNodeBuilder) registerPortBind(tag, listen string, port int, v6Only
 	addr = addr.Unmap()
 	state := b.bindRegistry[port]
 	if state == nil {
-		state = &transitPortBindState{}
+		state = &portBindState{scope: "listener"}
 		b.bindRegistry[port] = state
 	}
-	return recordTransitBind(state, b.vn.cfg.Name, transitListenerSpec{
+	return recordPortBind(state, b.vn.cfg.Name, transitListenerSpec{
 		tag:     tag,
 		listen:  listen,
 		port:    port,
@@ -1888,7 +1889,8 @@ func resolveMixedTransitListeners(node NodeConfig, transitPort int, needV4, need
 	return specs, nil
 }
 
-type transitPortBindState struct {
+type portBindState struct {
+	scope           string
 	wildcardV4Tag   string
 	wildcardV6Tag   string
 	firstSpecV4Tag  string
@@ -1899,23 +1901,30 @@ type transitPortBindState struct {
 	specificV6      map[netip.Addr]string
 }
 
-func (s *transitPortBindState) bindV4Wildcard(nodeName string, port int, tag string) error {
+func (s *portBindState) portLabel() string {
+	if s.scope != "" {
+		return s.scope + " port"
+	}
+	return "listener port"
+}
+
+func (s *portBindState) bindV4Wildcard(nodeName string, port int, tag string) error {
 	if s.wildcardV4Tag != "" {
-		return fmt.Errorf("xray: node %q transit port %d IPv4 wildcard collision between %s and %s", nodeName, port, s.wildcardV4Tag, tag)
+		return fmt.Errorf("xray: node %q %s %d IPv4 wildcard collision between %s and %s", nodeName, s.portLabel(), port, s.wildcardV4Tag, tag)
 	}
 	if s.firstSpecV4Tag != "" {
-		return fmt.Errorf("xray: node %q transit port %d IPv4 collision between %s (%s) and wildcard %s", nodeName, port, s.firstSpecV4Tag, s.firstSpecV4Addr, tag)
+		return fmt.Errorf("xray: node %q %s %d IPv4 collision between %s (%s) and wildcard %s", nodeName, s.portLabel(), port, s.firstSpecV4Tag, s.firstSpecV4Addr, tag)
 	}
 	s.wildcardV4Tag = tag
 	return nil
 }
 
-func (s *transitPortBindState) bindV4Specific(nodeName string, port int, addr netip.Addr, tag string) error {
+func (s *portBindState) bindV4Specific(nodeName string, port int, addr netip.Addr, tag string) error {
 	if s.wildcardV4Tag != "" {
-		return fmt.Errorf("xray: node %q transit port %d IPv4 collision between wildcard %s and %s (%s)", nodeName, port, s.wildcardV4Tag, tag, addr)
+		return fmt.Errorf("xray: node %q %s %d IPv4 collision between wildcard %s and %s (%s)", nodeName, s.portLabel(), port, s.wildcardV4Tag, tag, addr)
 	}
 	if existingTag, dup := s.specificV4[addr]; dup {
-		return fmt.Errorf("xray: node %q transit port %d duplicate IPv4 listen address %s between %s and %s", nodeName, port, addr, existingTag, tag)
+		return fmt.Errorf("xray: node %q %s %d duplicate IPv4 listen address %s between %s and %s", nodeName, s.portLabel(), port, addr, existingTag, tag)
 	}
 	if s.specificV4 == nil {
 		s.specificV4 = make(map[netip.Addr]string)
@@ -1928,23 +1937,23 @@ func (s *transitPortBindState) bindV4Specific(nodeName string, port int, addr ne
 	return nil
 }
 
-func (s *transitPortBindState) bindV6Wildcard(nodeName string, port int, tag string) error {
+func (s *portBindState) bindV6Wildcard(nodeName string, port int, tag string) error {
 	if s.wildcardV6Tag != "" {
-		return fmt.Errorf("xray: node %q transit port %d IPv6 wildcard collision between %s and %s", nodeName, port, s.wildcardV6Tag, tag)
+		return fmt.Errorf("xray: node %q %s %d IPv6 wildcard collision between %s and %s", nodeName, s.portLabel(), port, s.wildcardV6Tag, tag)
 	}
 	if s.firstSpecV6Tag != "" {
-		return fmt.Errorf("xray: node %q transit port %d IPv6 collision between %s (%s) and wildcard %s", nodeName, port, s.firstSpecV6Tag, s.firstSpecV6Addr, tag)
+		return fmt.Errorf("xray: node %q %s %d IPv6 collision between %s (%s) and wildcard %s", nodeName, s.portLabel(), port, s.firstSpecV6Tag, s.firstSpecV6Addr, tag)
 	}
 	s.wildcardV6Tag = tag
 	return nil
 }
 
-func (s *transitPortBindState) bindV6Specific(nodeName string, port int, addr netip.Addr, tag string) error {
+func (s *portBindState) bindV6Specific(nodeName string, port int, addr netip.Addr, tag string) error {
 	if s.wildcardV6Tag != "" {
-		return fmt.Errorf("xray: node %q transit port %d IPv6 collision between wildcard %s and %s (%s)", nodeName, port, s.wildcardV6Tag, tag, addr)
+		return fmt.Errorf("xray: node %q %s %d IPv6 collision between wildcard %s and %s (%s)", nodeName, s.portLabel(), port, s.wildcardV6Tag, tag, addr)
 	}
 	if existingTag, dup := s.specificV6[addr]; dup {
-		return fmt.Errorf("xray: node %q transit port %d duplicate IPv6 listen address %s between %s and %s", nodeName, port, addr, existingTag, tag)
+		return fmt.Errorf("xray: node %q %s %d duplicate IPv6 listen address %s between %s and %s", nodeName, s.portLabel(), port, addr, existingTag, tag)
 	}
 	if s.specificV6 == nil {
 		s.specificV6 = make(map[netip.Addr]string)
@@ -1958,7 +1967,7 @@ func (s *transitPortBindState) bindV6Specific(nodeName string, port int, addr ne
 }
 
 func validateTransitListenersNoCollision(nodeName string, specs []transitListenerSpec) error {
-	byPort := make(map[int]*transitPortBindState)
+	byPort := make(map[int]*portBindState)
 	for _, spec := range specs {
 		addr, err := netip.ParseAddr(strings.TrimSpace(spec.listen))
 		if err != nil || !addr.IsValid() {
@@ -1967,17 +1976,17 @@ func validateTransitListenersNoCollision(nodeName string, specs []transitListene
 		addr = addr.Unmap()
 		state := byPort[spec.port]
 		if state == nil {
-			state = &transitPortBindState{}
+			state = &portBindState{scope: "transit"}
 			byPort[spec.port] = state
 		}
-		if err := recordTransitBind(state, nodeName, spec, addr); err != nil {
+		if err := recordPortBind(state, nodeName, spec, addr); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func recordTransitBind(state *transitPortBindState, nodeName string, spec transitListenerSpec, addr netip.Addr) error {
+func recordPortBind(state *portBindState, nodeName string, spec transitListenerSpec, addr netip.Addr) error {
 	v6Only := spec.sockopt != nil && spec.sockopt.V6Only
 	if addr.Is4() {
 		if addr.IsUnspecified() {
