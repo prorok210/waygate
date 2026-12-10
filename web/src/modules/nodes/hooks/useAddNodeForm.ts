@@ -112,6 +112,7 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
       },
     },
     onSubmit: ({ value }) => {
+      if (createMutation.isPending) return;
       setApiError(null);
       createMutation.mutate(value);
     },
@@ -257,7 +258,9 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
     : values.publicIpv6;
 
   const matchedZoneForManualDomain =
-    isDnsLockedByProvider && !(values.dnsProviderMeta.record_name ?? '').trim()
+    isDnsLockedByProvider &&
+    !(values.dnsProviderMeta.zone_id ?? '').trim() &&
+    !(values.dnsProviderMeta.record_name ?? '').trim()
       ? findMatchingZoneForDomain(values.publicDomain, bindings.dnsZones.zones)
       : null;
   const effectivePublicDomain = isDnsLockedByProvider
@@ -426,6 +429,7 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
     isSubmitting: createMutation.isPending,
     resetForm,
     handleSubmit: () => {
+      if (createMutation.isPending) return;
       setApiError(null);
       if (isIpLockedByProvider) {
         form.setFieldValue('publicIpv4', effectiveValues.publicIpv4);

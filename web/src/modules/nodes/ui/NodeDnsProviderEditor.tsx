@@ -154,6 +154,7 @@ export function NodeDnsProviderEditor({
       nextZoneId,
       zones,
       currentSubdomain: subdomainValue,
+      effectiveRecordName,
     });
     onChange(res.entries, { fqdn: res.fqdn });
   };
@@ -167,12 +168,15 @@ export function NodeDnsProviderEditor({
     onChange(res.entries, { fqdn: res.fqdn });
   };
 
+  const withEffectiveZone = (base: Record<string, string>) =>
+    effectiveZoneId && !base.zone_id ? { ...base, zone_id: effectiveZoneId } : base;
+
   const handleProxiedChange = (nextChecked: boolean) => {
-    onChange(setOrDeleteMetaKey(entries, 'proxied', nextChecked ? 'true' : ''));
+    onChange(setOrDeleteMetaKey(withEffectiveZone(entries), 'proxied', nextChecked ? 'true' : ''));
   };
 
   const handleTtlChange = (nextTtl: string) => {
-    onChange(setOrDeleteMetaKey(entries, 'ttl', nextTtl));
+    onChange(setOrDeleteMetaKey(withEffectiveZone(entries), 'ttl', nextTtl));
   };
 
   const handleManualZoneIdChange = (rawZoneId: string) => {
@@ -238,7 +242,7 @@ export function NodeDnsProviderEditor({
           autoComplete="off"
           disabled={!showManualFallback && !hasZoneSelected}
           placeholder="edge-eu-01.example.com"
-          value={entries.record_name ?? ''}
+          value={effectiveRecordName}
           onChange={(e) => handleSubdomainChange(e.target.value)}
         />
       )}

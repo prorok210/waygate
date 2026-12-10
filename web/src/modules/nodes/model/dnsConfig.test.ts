@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ProviderDTO, ProviderDescriptorDTO, ProviderZoneDTO } from '@/api/types';
 import {
+  applyDnsZoneSelection,
   composeFqdnForZone,
   findMatchingZoneForDomain,
   parseProxiedFlag,
@@ -140,5 +141,19 @@ describe('dnsConfig', () => {
       }),
     ).toBe(true);
     expect(providerSupportsDnsProxy({ ...provider, kind: 'cloudflare' }, undefined)).toBe(true);
+  });
+
+  it('updates apex record_name and fqdn when switching DNS zones with inherited effectiveRecordName', () => {
+    const res = applyDnsZoneSelection({
+      entries: {},
+      nextZoneId: 'z-vpn',
+      zones: ZONES,
+      currentSubdomain: '',
+      effectiveRecordName: 'example.com',
+    });
+    expect(res).toEqual({
+      entries: { zone_id: 'z-vpn', record_name: 'vpn.example.com' },
+      fqdn: 'vpn.example.com',
+    });
   });
 });

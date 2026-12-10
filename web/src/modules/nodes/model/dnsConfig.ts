@@ -147,8 +147,9 @@ export function applyDnsZoneSelection(params: {
   nextZoneId: string;
   zones: readonly ProviderZoneDTO[];
   currentSubdomain: string;
+  effectiveRecordName?: string;
 }): { entries: Record<string, string>; fqdn?: string } {
-  const { entries, nextZoneId, zones, currentSubdomain } = params;
+  const { entries, nextZoneId, zones, currentSubdomain, effectiveRecordName } = params;
   const nextZone = zones.find((z) => z.id === nextZoneId) ?? null;
   const nextEntries = setOrDeleteMetaKey(entries, 'zone_id', nextZoneId);
 
@@ -157,7 +158,7 @@ export function applyDnsZoneSelection(params: {
     if (currentSubdomain) {
       fqdn = composeFqdnForZone(currentSubdomain, nextZone.name);
       nextEntries.record_name = fqdn;
-    } else if ((entries.record_name ?? '').trim()) {
+    } else if ((effectiveRecordName ?? entries.record_name ?? '').trim()) {
       fqdn = nextZone.name;
       nextEntries.record_name = fqdn;
     }

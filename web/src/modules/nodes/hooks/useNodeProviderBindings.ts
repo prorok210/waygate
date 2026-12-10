@@ -153,12 +153,9 @@ export function useNodeProviderBindings({
 
   const refreshServers = useCallback(() => {
     if (serverDiscoveryProviderId === null) return;
-    if (!serversRequested) {
-      setServersRequestedForId(serverDiscoveryProviderId);
-      return;
-    }
+    setServersRequestedForId(serverDiscoveryProviderId);
     providerServers.refresh();
-  }, [providerServers, serverDiscoveryProviderId, serversRequested]);
+  }, [providerServers, serverDiscoveryProviderId]);
 
   const boundServers = useMemo(
     () =>
@@ -189,12 +186,9 @@ export function useNodeProviderBindings({
 
   const refreshZones = useCallback(() => {
     if (selectedDnsProviderId === null) return;
-    if (!zonesRequested) {
-      setZonesRequestedForId(selectedDnsProviderId);
-      return;
-    }
+    setZonesRequestedForId(selectedDnsProviderId);
     dnsZones.refresh();
-  }, [selectedDnsProviderId, dnsZones, zonesRequested]);
+  }, [selectedDnsProviderId, dnsZones]);
 
   return {
     allProviders,

@@ -7,6 +7,7 @@ import { useI18n } from '@/i18n';
 import { findActiveRotation, ipApi, ipKeys, ipQueries, summarizeClusterIPStatus } from '@/modules/ip';
 import { providersKeys } from '@/modules/providers';
 import { nodesApi, nodesKeys } from '../api/nodes.queries';
+import { resolveEffectiveDnsZoneId } from '../model/dnsConfig';
 import { validateProviderMetaEntry } from '../model/nodeValidation';
 import { applyCloudServerToMeta, clearCloudServerFromMeta } from '../model/serverDiscovery';
 import { useNodeCloudProviderInfo } from './useNodeCloudProviderInfo';
@@ -192,6 +193,17 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO, options: UseNodeIPA
       };
       const cleanedIpMeta = ipProviderId ? cleanMeta(ipMeta) : {};
       const cleanedDnsMeta = dnsProviderId ? cleanMeta(dnsMeta) : {};
+      if (dnsProviderId && bindings.dnsZones.supported && !cleanedDnsMeta.zone_id) {
+        const resolvedZoneId = resolveEffectiveDnsZoneId({
+          metaZoneId: cleanedDnsMeta.zone_id,
+          providerDefaultZoneId: bindings.selectedDnsProvider?.public_config?.zone_id,
+          publicDomain: node.public_domain,
+          zones: bindings.dnsZones.zones,
+        });
+        if (resolvedZoneId) {
+          cleanedDnsMeta.zone_id = resolvedZoneId;
+        }
+      }
       for (const [k, v] of Object.entries(cleanedIpMeta)) {
         const err = validateProviderMetaEntry(k, v);
         if (err) throw new Error(err);

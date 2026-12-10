@@ -1,9 +1,9 @@
 import { useCallback, useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { ApiError } from '@/api/client';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ProviderDTO, ProviderDescriptorDTO, ProviderZoneDTO } from '@/api/types';
 import { providersApi, providersKeys } from '@/modules/providers';
 import { providerSupportsZoneListing } from '../model/dnsConfig';
+import { formatProviderQueryError } from './useProviderServers';
 
 export interface UseProviderZonesResult {
   supported: boolean;
@@ -14,19 +14,12 @@ export interface UseProviderZonesResult {
   refresh: () => void;
 }
 
-function formatError(err: unknown): string | null {
-  if (!err) return null;
-  if (err instanceof ApiError) {
-    return `${err.code}: ${err.error}`;
-  }
-  return err instanceof Error ? err.message : String(err);
-}
-
 export function useProviderZones(
   provider: ProviderDTO | undefined,
   enabled: boolean,
   descriptor?: ProviderDescriptorDTO,
 ): UseProviderZonesResult {
+  const queryClient = useQueryClient();
   const supported = providerSupportsZoneListing(provider, descriptor);
   const providerId = provider?.id ?? 0;
   const kind = provider?.kind ?? '';
@@ -51,18 +44,31 @@ export function useProviderZones(
     staleTime: 30_000,
   });
 
-  const { refetch } = query;
   const refresh = useCallback(() => {
-    if (!active) return;
-    void refetch();
-  }, [active, refetch]);
+    if (!supported || providerId <= 0) return;
+    void queryClient
+      .fetchQuery({
+        queryKey,
+        queryFn: ({ signal }) =>
+          providersApi.listZones(
+            {
+              kind,
+              provider_id: providerId,
+            },
+            { signal },
+          ),
+        staleTime: 0,
+        retry: false,
+      })
+      .catch(() => {});
+  }, [kind, providerId, queryClient, queryKey, supported]);
 
   return {
     supported,
     zones: query.data?.items ?? [],
     isLoading: active && query.isLoading,
     isFetching: active && query.isFetching,
-    error: active ? formatError(query.error) : null,
+    error: active ? formatProviderQueryError(query.error) : null,
     refresh,
   };
 }

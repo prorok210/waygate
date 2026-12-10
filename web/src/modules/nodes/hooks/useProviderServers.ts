@@ -13,7 +13,7 @@ export interface UseProviderServersResult {
   refresh: () => void;
 }
 
-function formatError(err: unknown): string | null {
+export function formatProviderQueryError(err: unknown): string | null {
   if (!err) return null;
   if (err instanceof ApiError) {
     return `${err.code}: ${err.error}`;
@@ -45,7 +45,7 @@ export function useProviderServers(
   }, [queryClient, validId]);
 
   const refresh = useCallback(() => {
-    if (validId === null || !enabled) return;
+    if (validId === null) return;
     void queryClient
       .fetchQuery({
         queryKey: providersKeys.servers(validId),
@@ -54,13 +54,13 @@ export function useProviderServers(
         retry: false,
       })
       .catch(() => {});
-  }, [enabled, queryClient, validId]);
+  }, [queryClient, validId]);
 
   return {
     servers: query.data?.items ?? [],
     isLoading: active && query.isLoading,
     isFetching: active && query.isFetching,
-    error: active ? formatError(query.error) : null,
+    error: active ? formatProviderQueryError(query.error) : null,
     load,
     refresh,
   };

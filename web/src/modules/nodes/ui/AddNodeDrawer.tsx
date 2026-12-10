@@ -74,6 +74,8 @@ export function AddNodeDrawer({ open, onOpenChange, onCreated }: AddNodeDrawerPr
   const join = useReverseJoinToken();
   const { fields, errors, probe } = form;
   const isReverseMode = join.connectionMode === 'reverse';
+  const reverseControlsDisabled =
+    isReverseMode && ((!join.loadingStatus && !join.tunnelEnabled) || join.isGenerating);
 
   const autoFilledFieldLabels: Record<ProbeAutoFilledField, string> = {
     publicIpv4: t('nodes.addDrawer.publicIpv4'),
@@ -132,72 +134,63 @@ export function AddNodeDrawer({ open, onOpenChange, onCreated }: AddNodeDrawerPr
         keepEditingLabel={t('common.keepEditing')}
         discardLabel={t('common.discardChanges')}
         closeLabel={t('common.dialog.closeAria')}
-        footer={({ requestClose }) => {
-          const reverseControlsDisabled =
-            isReverseMode && ((!join.loadingStatus && !join.tunnelEnabled) || join.isGenerating);
-          return (
-            <div className="flex w-full flex-wrap items-center justify-between gap-3">
-              <div
-                className={cn('flex items-center gap-2 select-none', reverseControlsDisabled && 'opacity-50')}
-              >
-                <Switch
-                  id="add-node-enabled"
-                  checked={fields.enabled}
-                  disabled={reverseControlsDisabled}
-                  onCheckedChange={fields.setEnabled}
-                  aria-label={t('nodes.addDrawer.enabledOnCreation')}
-                />
-                <label
-                  htmlFor="add-node-enabled"
-                  className={cn(
-                    'text-[0.8125rem] text-fg',
-                    reverseControlsDisabled ? 'cursor-not-allowed' : 'cursor-pointer',
-                  )}
-                >
-                  {t('nodes.addDrawer.enabledOnCreation')}
-                </label>
-              </div>
-
-              <div className="flex items-center gap-2">
-                {isReverseMode ? (
-                  <>
-                    <Button variant="secondary" size="md" onClick={requestClose}>
-                      {t('nodes.dialogs.cancel')}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="primary"
-                      size="md"
-                      data-testid="generate-join-command-btn"
-                      leftIcon={<Terminal size={15} />}
-                      loading={join.isGenerating}
-                      disabled={!join.tunnelEnabled}
-                      onClick={handleGenerateJoin}
-                    >
-                      {join.isGenerating
-                        ? t('nodes.addDrawer.reverseGenerating')
-                        : t('nodes.addDrawer.reverseGenerateBtn')}
-                    </Button>
-                  </>
-                ) : (
-                  <>
-                    <Button variant="secondary" size="md" onClick={requestClose}>
-                      {t('nodes.dialogs.cancel')}
-                    </Button>
-                    <Button
-                      variant="primary"
-                      size="md"
-                      loading={form.isSubmitting}
-                      onClick={form.handleSubmit}
-                    >
-                      {t('nodes.addDrawer.createNode')}
-                    </Button>
-                  </>
+        footer={({ requestClose }) => (
+          <div className="flex w-full flex-wrap items-center justify-between gap-3">
+            <div
+              className={cn('flex items-center gap-2 select-none', reverseControlsDisabled && 'opacity-50')}
+            >
+              <Switch
+                id="add-node-enabled"
+                checked={fields.enabled}
+                disabled={reverseControlsDisabled}
+                onCheckedChange={fields.setEnabled}
+                aria-label={t('nodes.addDrawer.enabledOnCreation')}
+              />
+              <label
+                htmlFor="add-node-enabled"
+                className={cn(
+                  'text-[0.8125rem] text-fg',
+                  reverseControlsDisabled ? 'cursor-not-allowed' : 'cursor-pointer',
                 )}
-              </div>
+              >
+                {t('nodes.addDrawer.enabledOnCreation')}
+              </label>
             </div>
-          );
-        }}
+
+            <div className="flex items-center gap-2">
+              {isReverseMode ? (
+                <>
+                  <Button variant="secondary" size="md" onClick={requestClose}>
+                    {t('nodes.dialogs.cancel')}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="md"
+                    data-testid="generate-join-command-btn"
+                    leftIcon={<Terminal size={15} />}
+                    loading={join.isGenerating}
+                    disabled={!join.tunnelEnabled}
+                    onClick={handleGenerateJoin}
+                  >
+                    {join.isGenerating
+                      ? t('nodes.addDrawer.reverseGenerating')
+                      : t('nodes.addDrawer.reverseGenerateBtn')}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button variant="secondary" size="md" onClick={requestClose}>
+                    {t('nodes.dialogs.cancel')}
+                  </Button>
+                  <Button variant="primary" size="md" loading={form.isSubmitting} onClick={form.handleSubmit}>
+                    {t('nodes.addDrawer.createNode')}
+                  </Button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
       >
         <div className="shrink-0 border-b border-line-hairline px-6 py-3">
           <SegmentedControl
@@ -365,7 +358,7 @@ export function AddNodeDrawer({ open, onOpenChange, onCreated }: AddNodeDrawerPr
 
             <AddNodeProvidersSection
               idPrefix="add-node"
-              disabled={isReverseMode && ((!join.loadingStatus && !join.tunnelEnabled) || join.isGenerating)}
+              disabled={reverseControlsDisabled}
               allProviders={form.allProviders}
               descriptorByKind={form.descriptorByKind}
               ipProviderId={fields.ipProviderId}
@@ -391,7 +384,7 @@ export function AddNodeDrawer({ open, onOpenChange, onCreated }: AddNodeDrawerPr
             <NodeOptionalSettingsSection
               open={form.settingsOpen}
               onToggle={form.toggleSettingsOpen}
-              disabled={isReverseMode && ((!join.loadingStatus && !join.tunnelEnabled) || join.isGenerating)}
+              disabled={reverseControlsDisabled}
               configuredCount={isReverseMode ? form.manualReverseCount : form.manualDirectCount}
               showPrivateIp={!isReverseMode}
               hostLabelBase={fields.hostLabelBase}
