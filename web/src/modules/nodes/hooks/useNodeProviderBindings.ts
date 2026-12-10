@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { CloudServerDTO, NodeBoundProviderDTO, ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
 import { providersQueries } from '@/modules/providers';
@@ -117,6 +117,13 @@ export function useNodeProviderBindings({
 
   const serverDiscoveryProvider = canDiscoverServers ? selectedIpProvider : undefined;
   const serverDiscoveryProviderId = serverDiscoveryProvider?.id ?? null;
+  const activeServerProviderRef = useRef<number | null>(null);
+  useEffect(() => {
+    activeServerProviderRef.current = serverDiscoveryProviderId;
+    return () => {
+      activeServerProviderRef.current = null;
+    };
+  }, [serverDiscoveryProviderId]);
 
   const serversRequested =
     autoLoadServers ||
@@ -134,17 +141,16 @@ export function useNodeProviderBindings({
 
   const loadServers = useCallback(async (): Promise<LoadedProviderServersResult | null> => {
     if (serverDiscoveryProviderId === null) return null;
-    setServersRequestedForId(serverDiscoveryProviderId);
+    const requestedId = serverDiscoveryProviderId;
+    setServersRequestedForId(requestedId);
     try {
       const servers = await providerServers.load();
+      if (activeServerProviderRef.current !== requestedId) {
+        return null;
+      }
       return {
         servers,
-        boundServers: buildBoundServerMap(
-          nodesQuery.data?.items ?? [],
-          serverDiscoveryProviderId,
-          excludeNodeId,
-          servers,
-        ),
+        boundServers: buildBoundServerMap(nodesQuery.data?.items ?? [], requestedId, excludeNodeId, servers),
       };
     } catch {
       return null;

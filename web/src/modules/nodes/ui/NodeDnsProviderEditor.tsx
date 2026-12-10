@@ -2,21 +2,10 @@ import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { ProviderDTO, ProviderDescriptorDTO, ProviderZoneDTO } from '@/api/types';
 import { cn } from '@/common/cn';
-import {
-  Button,
-  Chevron,
-  FormField,
-  InlineAlertBanner,
-  Pill,
-  PillLabel,
-  Refresh,
-  Select,
-  Skeleton,
-  Switch,
-  TextInput,
-} from '@/common/ui';
+import { Button, FormField, InlineAlertBanner, Refresh, Select, Skeleton, TextInput } from '@/common/ui';
 import type { SelectOption } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { DnsAdvancedOptionsSection } from './DnsAdvancedOptionsSection';
 import {
   applyDnsSubdomainInput,
   applyDnsZoneSelection,
@@ -154,7 +143,7 @@ export function NodeDnsProviderEditor({
       nextZoneId,
       zones,
       currentSubdomain: subdomainValue,
-      effectiveRecordName,
+      effectiveRecordName: split.matchesZone ? effectiveRecordName : '',
     });
     onChange(res.entries, { fqdn: res.fqdn });
   };
@@ -168,15 +157,31 @@ export function NodeDnsProviderEditor({
     onChange(res.entries, { fqdn: res.fqdn });
   };
 
-  const withEffectiveZone = (base: Record<string, string>) =>
-    effectiveZoneId && !base.zone_id ? { ...base, zone_id: effectiveZoneId } : base;
+  const withEffectiveZoneAndRecord = (base: Record<string, string>) => {
+    let next = base;
+    if (effectiveZoneId && !next.zone_id) {
+      next = { ...next, zone_id: effectiveZoneId };
+    }
+    if (split.matchesZone && effectiveRecordName && !next.record_name) {
+      next = { ...next, record_name: effectiveRecordName };
+    }
+    return next;
+  };
 
   const handleProxiedChange = (nextChecked: boolean) => {
-    onChange(setOrDeleteMetaKey(withEffectiveZone(entries), 'proxied', nextChecked ? 'true' : ''));
+    const base = withEffectiveZoneAndRecord(entries);
+    onChange(
+      setOrDeleteMetaKey(base, 'proxied', nextChecked ? 'true' : ''),
+      base.record_name && !entries.record_name ? { fqdn: base.record_name } : undefined,
+    );
   };
 
   const handleTtlChange = (nextTtl: string) => {
-    onChange(setOrDeleteMetaKey(withEffectiveZone(entries), 'ttl', nextTtl));
+    const base = withEffectiveZoneAndRecord(entries);
+    onChange(
+      setOrDeleteMetaKey(base, 'ttl', nextTtl),
+      base.record_name && !entries.record_name ? { fqdn: base.record_name } : undefined,
+    );
   };
 
   const handleManualZoneIdChange = (rawZoneId: string) => {
@@ -191,8 +196,6 @@ export function NodeDnsProviderEditor({
 
   const zoneSelectId = `${idPrefix}-dns-zone`;
   const subdomainId = `${idPrefix}-dns-subdomain`;
-  const proxiedId = `${idPrefix}-dns-proxied`;
-  const ttlId = `${idPrefix}-dns-ttl`;
   const isLazyZones = Boolean(onOpenZones);
   const showManualFallback =
     Boolean(zonesError) || (hasRequestedZones && !loadingZones && zones.length === 0);
@@ -247,82 +250,6 @@ export function NodeDnsProviderEditor({
         />
       )}
     </FormField>
-  );
-
-  const advancedSection = (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          aria-expanded={advancedOpen}
-          onClick={() => setAdvancedOpen((prev) => !prev)}
-          className="inline-flex w-fit items-center gap-1.5 rounded-sm py-0.5 text-[0.75rem] font-medium text-fg-secondary transition-colors hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-        >
-          <Chevron
-            size={14}
-            className={cn('transition-transform duration-150 ease-out', advancedOpen && 'rotate-180')}
-          />
-          <span>{t('nodes.addDrawer.dnsAdvancedToggle')}</span>
-        </button>
-
-        {!advancedOpen && proxied ? (
-          <Pill size="sm" className="border-warn/35 bg-warn-tint text-warn">
-            <PillLabel>{t('nodes.addDrawer.dnsProxiedActiveBadge')}</PillLabel>
-          </Pill>
-        ) : null}
-      </div>
-
-      {advancedOpen ? (
-        <div className="flex flex-col gap-3 rounded-md bg-surface/75 p-3">
-          {supportsProxied ? (
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <label htmlFor={proxiedId} className="cursor-pointer text-[0.8125rem] font-medium text-fg">
-                  {t('nodes.addDrawer.dnsProxiedLabel')}
-                </label>
-                <span className="type-meta text-fg-secondary">{t('nodes.addDrawer.dnsProxiedHelper')}</span>
-              </div>
-              <Switch
-                id={proxiedId}
-                checked={proxied}
-                onCheckedChange={handleProxiedChange}
-                aria-label={t('nodes.addDrawer.dnsProxiedLabel')}
-                className="mt-0.5"
-              />
-            </div>
-          ) : null}
-
-          <div
-            className={cn(
-              'grid grid-cols-1 gap-3 sm:grid-cols-2',
-              supportsProxied && 'border-t border-line-hairline pt-3',
-            )}
-          >
-            <FormField id={ttlId} label={t('nodes.addDrawer.dnsTtlLabel')}>
-              <Select
-                id={ttlId}
-                ariaLabel={t('nodes.addDrawer.dnsTtlLabel')}
-                value={ttlValue}
-                options={ttlOptions}
-                onValueChange={handleTtlChange}
-              />
-            </FormField>
-
-            {showManualFallback ? (
-              <FormField id={`${idPrefix}-manual-zone`} label={t('nodes.addDrawer.dnsManualZoneIdLabel')}>
-                <TextInput
-                  id={`${idPrefix}-manual-zone`}
-                  monospace
-                  placeholder="zone-example-001"
-                  value={entries.zone_id ?? ''}
-                  onChange={(e) => handleManualZoneIdChange(e.target.value)}
-                />
-              </FormField>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
-    </div>
   );
 
   const zonesErrorBanner = zonesError ? (
@@ -440,7 +367,20 @@ export function NodeDnsProviderEditor({
         {subdomainField}
       </div>
 
-      {advancedSection}
+      <DnsAdvancedOptionsSection
+        idPrefix={idPrefix}
+        open={advancedOpen}
+        onToggleOpen={() => setAdvancedOpen((prev) => !prev)}
+        supportsProxied={supportsProxied}
+        proxied={proxied}
+        onProxiedChange={handleProxiedChange}
+        ttlValue={ttlValue}
+        ttlOptions={ttlOptions}
+        onTtlChange={handleTtlChange}
+        showManualZoneId={showManualFallback}
+        manualZoneId={entries.zone_id ?? ''}
+        onManualZoneIdChange={handleManualZoneIdChange}
+      />
     </div>
   );
 }

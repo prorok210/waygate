@@ -106,7 +106,7 @@ describe('NodeDnsProviderEditor', () => {
     await user.tab();
 
     expect(input).toHaveValue('');
-    expect(screen.getByTestId('record-name-out')).toHaveTextContent('');
+    expect(screen.getByTestId('record-name-out')).toHaveTextContent(/^$/);
   });
 
   it('hides Cloudflare Proxied toggle for non-Cloudflare DNS providers without proxied field', async () => {
@@ -130,5 +130,25 @@ describe('NodeDnsProviderEditor', () => {
     await user.click(screen.getByRole('button', { name: /Advanced DNS options/i }));
     expect(screen.getByLabelText('TTL')).toBeInTheDocument();
     expect(screen.queryByRole('switch', { name: /Cloudflare Proxied/i })).not.toBeInTheDocument();
+  });
+
+  it('preserves inherited publicDomain record_name when toggling Proxied and avoids fabricating apex for unrelated publicDomain', async () => {
+    const user = userEvent.setup();
+    const { wrapper } = renderWithProviders(<Harness publicDomain="edge.example.com" />);
+    const { unmount } = render(wrapper);
+
+    await user.click(screen.getByRole('button', { name: /Advanced DNS options/i }));
+    await user.click(screen.getByRole('switch', { name: /Cloudflare Proxied/i }));
+
+    expect(screen.getByLabelText('Subdomain')).toHaveValue('edge');
+    expect(screen.getByTestId('record-name-out')).toHaveTextContent('edge.example.com');
+    unmount();
+
+    const { wrapper: unrelatedWrapper } = renderWithProviders(<Harness publicDomain="other.example.org" />);
+    render(unrelatedWrapper);
+
+    await user.click(screen.getByLabelText('DNS Zone'));
+    await user.click(await screen.findByRole('option', { name: /example\.net/i }));
+    expect(screen.getByTestId('record-name-out')).toHaveTextContent(/^$/);
   });
 });
