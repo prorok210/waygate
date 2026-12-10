@@ -105,6 +105,25 @@
               }
             ]
           },
+          "onOpenChange": {
+            "name": "onOpenChange",
+            "required": false,
+            "type": {
+              "name": "(open: boolean) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "SelectProps",
+              "fileName": "src/common/ui/Select.tsx"
+            },
+            "declarations": [
+              {
+                "name": "SelectProps",
+                "fileName": "src/common/ui/Select.tsx"
+              }
+            ]
+          },
           "onChange": {
             "name": "onChange",
             "required": false,
@@ -532,6 +551,20 @@
           "table": {
             "type": {
               "summary": "(value: string) => void"
+            }
+          }
+        },
+        "onOpenChange": {
+          "name": "onOpenChange",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(open: boolean) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(open: boolean) => void"
             }
           }
         },

@@ -105,6 +105,81 @@
               }
             ]
           },
+          "hideDerivedServerFields": {
+            "name": "hideDerivedServerFields",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "ProviderMetaFieldsEditorProps",
+              "fileName": "src/modules/nodes/ui/ProviderMetaFieldsEditor.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderMetaFieldsEditorProps",
+                "fileName": "src/modules/nodes/ui/ProviderMetaFieldsEditor.tsx"
+              }
+            ]
+          },
+          "embedded": {
+            "name": "embedded",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "ProviderMetaFieldsEditorProps",
+              "fileName": "src/modules/nodes/ui/ProviderMetaFieldsEditor.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderMetaFieldsEditorProps",
+                "fileName": "src/modules/nodes/ui/ProviderMetaFieldsEditor.tsx"
+              }
+            ]
+          },
+          "section": {
+            "name": "section",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"all\" | \"primary\" | \"override\"",
+              "value": [
+                {
+                  "value": "\"all\""
+                },
+                {
+                  "value": "\"primary\""
+                },
+                {
+                  "value": "\"override\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "'all'"
+            },
+            "parent": {
+              "name": "ProviderMetaFieldsEditorProps",
+              "fileName": "src/modules/nodes/ui/ProviderMetaFieldsEditor.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderMetaFieldsEditorProps",
+                "fileName": "src/modules/nodes/ui/ProviderMetaFieldsEditor.tsx"
+              }
+            ]
+          },
           "onChange": {
             "name": "onChange",
             "required": true,
@@ -192,6 +267,60 @@
           "table": {
             "type": {
               "summary": "Record<string, string>"
+            }
+          }
+        },
+        "hideDerivedServerFields": {
+          "name": "hideDerivedServerFields",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "embedded": {
+          "name": "embedded",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "section": {
+          "name": "section",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"all\" | \"primary\" | \"override\"",
+            "name": "enum",
+            "value": [
+              "all",
+              "primary",
+              "override"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"all\" | \"primary\" | \"override\""
+            },
+            "defaultValue": {
+              "summary": "'all'"
             }
           }
         },

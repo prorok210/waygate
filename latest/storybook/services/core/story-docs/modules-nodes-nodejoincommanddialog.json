@@ -1,0 +1,589 @@
+{
+  "components": {
+    "modules-nodes-nodejoincommanddialog": {
+      "id": "modules-nodes-nodejoincommanddialog",
+      "name": "NodeJoinCommandDialog",
+      "path": "./src/modules/nodes/ui/NodeJoinCommandDialog.stories.tsx",
+      "import": "import { NodeJoinCommandDialog } from './NodeJoinCommandDialog';",
+      "stories": {
+        "modules-nodes-nodejoincommanddialog--with-presets": {
+          "id": "modules-nodes-nodejoincommanddialog--with-presets",
+          "name": "With Presets",
+          "snippet": "const WithPresets = () => (\n  <NodeJoinCommandDialog\n    open\n    onOpenChange={() => {}}\n    generated={{\n      id: 42,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}\n    appliedPresetTags={['Label: FI Edge', 'VM: hetzner-de (edge-fi-05-vm)', 'DNS: edge-fi-05.example.com']}\n    remainingSec={874}\n    isExpired={false}\n    copied={false}\n    error={null}\n    isRevoking={false}\n    onCopy={() => {}}\n    onRevoke={() => {}}\n  />\n);",
+          "template": [
+            "const WithPresets = () => (\n  <NodeJoinCommandDialog",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "generated",
+              "text": "\n    generated={{\n      id: 42,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "appliedPresetTags",
+              "text": "\n    appliedPresetTags={['Label: FI Edge', 'VM: hetzner-de (edge-fi-05-vm)', 'DNS: edge-fi-05.example.com']}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "remainingSec",
+              "text": "\n    remainingSec={874}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isExpired",
+              "text": "\n    isExpired={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "copied",
+              "text": "\n    copied={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isRevoking",
+              "text": "\n    isRevoking={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCopy",
+              "text": "\n    onCopy={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRevoke",
+              "text": "\n    onRevoke={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "generated",
+                "appliedPresetTags",
+                "remainingSec",
+                "isExpired",
+                "copied",
+                "error",
+                "isRevoking",
+                "onCopy",
+                "onRevoke"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD` could not be resolved statically."
+        },
+        "modules-nodes-nodejoincommanddialog--copied-state": {
+          "id": "modules-nodes-nodejoincommanddialog--copied-state",
+          "name": "Copied State",
+          "snippet": "const CopiedState = () => (\n  <NodeJoinCommandDialog\n    open\n    onOpenChange={() => {}}\n    generated={{\n      id: 42,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}\n    appliedPresetTags={[]}\n    remainingSec={874}\n    isExpired={false}\n    copied\n    error={null}\n    isRevoking={false}\n    onCopy={() => {}}\n    onRevoke={() => {}}\n  />\n);",
+          "template": [
+            "const CopiedState = () => (\n  <NodeJoinCommandDialog",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "generated",
+              "text": "\n    generated={{\n      id: 42,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "appliedPresetTags",
+              "text": "\n    appliedPresetTags={[]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "remainingSec",
+              "text": "\n    remainingSec={874}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isExpired",
+              "text": "\n    isExpired={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "copied",
+              "text": "\n    copied",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isRevoking",
+              "text": "\n    isRevoking={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCopy",
+              "text": "\n    onCopy={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRevoke",
+              "text": "\n    onRevoke={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "generated",
+                "appliedPresetTags",
+                "remainingSec",
+                "isExpired",
+                "copied",
+                "error",
+                "isRevoking",
+                "onCopy",
+                "onRevoke"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD` could not be resolved statically."
+        },
+        "modules-nodes-nodejoincommanddialog--expired-token": {
+          "id": "modules-nodes-nodejoincommanddialog--expired-token",
+          "name": "Expired Token",
+          "snippet": "const ExpiredToken = () => (\n  <NodeJoinCommandDialog\n    open\n    onOpenChange={() => {}}\n    generated={{\n      id: 42,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}\n    appliedPresetTags={['Label: FI Edge', 'VM: hetzner-de (edge-fi-05-vm)', 'DNS: edge-fi-05.example.com']}\n    remainingSec={0}\n    isExpired\n    copied={false}\n    error={null}\n    isRevoking={false}\n    onCopy={() => {}}\n    onRevoke={() => {}}\n  />\n);",
+          "template": [
+            "const ExpiredToken = () => (\n  <NodeJoinCommandDialog",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "generated",
+              "text": "\n    generated={{\n      id: 42,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "appliedPresetTags",
+              "text": "\n    appliedPresetTags={['Label: FI Edge', 'VM: hetzner-de (edge-fi-05-vm)', 'DNS: edge-fi-05.example.com']}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "remainingSec",
+              "text": "\n    remainingSec={0}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isExpired",
+              "text": "\n    isExpired",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "copied",
+              "text": "\n    copied={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isRevoking",
+              "text": "\n    isRevoking={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCopy",
+              "text": "\n    onCopy={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRevoke",
+              "text": "\n    onRevoke={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "generated",
+                "appliedPresetTags",
+                "remainingSec",
+                "isExpired",
+                "copied",
+                "error",
+                "isRevoking",
+                "onCopy",
+                "onRevoke"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD` could not be resolved statically."
+        },
+        "modules-nodes-nodejoincommanddialog--revoke-error": {
+          "id": "modules-nodes-nodejoincommanddialog--revoke-error",
+          "name": "Revoke Error",
+          "snippet": "const RevokeError = () => (\n  <NodeJoinCommandDialog\n    open\n    onOpenChange={() => {}}\n    generated={{\n      id: 42,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}\n    appliedPresetTags={['Label: FI Edge', 'VM: hetzner-de (edge-fi-05-vm)', 'DNS: edge-fi-05.example.com']}\n    remainingSec={874}\n    isExpired={false}\n    copied={false}\n    error=\"Failed to revoke join token: conflict\"\n    isRevoking={false}\n    onCopy={() => {}}\n    onRevoke={() => {}}\n  />\n);",
+          "template": [
+            "const RevokeError = () => (\n  <NodeJoinCommandDialog",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "generated",
+              "text": "\n    generated={{\n      id: 42,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "appliedPresetTags",
+              "text": "\n    appliedPresetTags={['Label: FI Edge', 'VM: hetzner-de (edge-fi-05-vm)', 'DNS: edge-fi-05.example.com']}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "remainingSec",
+              "text": "\n    remainingSec={874}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isExpired",
+              "text": "\n    isExpired={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "copied",
+              "text": "\n    copied={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error=\"Failed to revoke join token: conflict\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isRevoking",
+              "text": "\n    isRevoking={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCopy",
+              "text": "\n    onCopy={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRevoke",
+              "text": "\n    onRevoke={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "generated",
+                "appliedPresetTags",
+                "remainingSec",
+                "isExpired",
+                "copied",
+                "error",
+                "isRevoking",
+                "onCopy",
+                "onRevoke"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD` could not be resolved statically."
+        },
+        "modules-nodes-nodejoincommanddialog--mobile-viewport": {
+          "id": "modules-nodes-nodejoincommanddialog--mobile-viewport",
+          "name": "Mobile Viewport",
+          "snippet": "const MobileViewport = () => (\n  <NodeJoinCommandDialog\n    open\n    onOpenChange={() => {}}\n    generated={{\n      id: 42,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}\n    appliedPresetTags={['Label: FI Edge', 'VM: hetzner-de (edge-fi-05-vm)', 'DNS: edge-fi-05.example.com']}\n    remainingSec={874}\n    isExpired={false}\n    copied={false}\n    error={null}\n    isRevoking={false}\n    onCopy={() => {}}\n    onRevoke={() => {}}\n  />\n);",
+          "template": [
+            "const MobileViewport = () => (\n  <NodeJoinCommandDialog",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "generated",
+              "text": "\n    generated={{\n      id: 42,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "appliedPresetTags",
+              "text": "\n    appliedPresetTags={['Label: FI Edge', 'VM: hetzner-de (edge-fi-05-vm)', 'DNS: edge-fi-05.example.com']}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "remainingSec",
+              "text": "\n    remainingSec={874}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isExpired",
+              "text": "\n    isExpired={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "copied",
+              "text": "\n    copied={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isRevoking",
+              "text": "\n    isRevoking={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCopy",
+              "text": "\n    onCopy={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRevoke",
+              "text": "\n    onRevoke={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "generated",
+                "appliedPresetTags",
+                "remainingSec",
+                "isExpired",
+                "copied",
+                "error",
+                "isRevoking",
+                "onCopy",
+                "onRevoke"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD` could not be resolved statically."
+        },
+        "modules-nodes-nodejoincommanddialog--russian-locale": {
+          "id": "modules-nodes-nodejoincommanddialog--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <NodeJoinCommandDialog\n    open\n    onOpenChange={() => {}}\n    generated={{\n      id: 42,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}\n    appliedPresetTags={['Label: FI Edge', 'VM: hetzner-de (edge-fi-05-vm)', 'DNS: edge-fi-05.example.com']}\n    remainingSec={874}\n    isExpired={false}\n    copied={false}\n    error={null}\n    isRevoking={false}\n    onCopy={() => {}}\n    onRevoke={() => {}}\n  />\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <NodeJoinCommandDialog",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "generated",
+              "text": "\n    generated={{\n      id: 42,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "appliedPresetTags",
+              "text": "\n    appliedPresetTags={['Label: FI Edge', 'VM: hetzner-de (edge-fi-05-vm)', 'DNS: edge-fi-05.example.com']}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "remainingSec",
+              "text": "\n    remainingSec={874}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isExpired",
+              "text": "\n    isExpired={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "copied",
+              "text": "\n    copied={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isRevoking",
+              "text": "\n    isRevoking={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCopy",
+              "text": "\n    onCopy={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRevoke",
+              "text": "\n    onRevoke={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "generated",
+                "appliedPresetTags",
+                "remainingSec",
+                "isExpired",
+                "copied",
+                "error",
+                "isRevoking",
+                "onCopy",
+                "onRevoke"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD` could not be resolved statically."
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

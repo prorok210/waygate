@@ -174,7 +174,7 @@
             "name": "onSyncIp",
             "required": true,
             "type": {
-              "name": "(server: { datacenter?: string | undefined; id: string; location?: string | undefined; name: string; primary_ipv4_id?: string | undefined; primary_ipv6_id?: string | undefined; public_ipv4?: string | undefined; public_ipv6?: string | undefined; server_type?: string | undefined; status: string; }) => void"
+              "name": "(server: { bound_node_id?: number | undefined; bound_node_name?: string | undefined; datacenter?: string | undefined; id: string; location?: string | undefined; name: string; primary_ipv4_id?: string | undefined; ... 4 more ...; status: string; }) => void"
             },
             "description": "",
             "defaultValue": null,
@@ -314,11 +314,11 @@
           "type": {
             "required": true,
             "name": "function",
-            "value": "(server: { datacenter?: string | undefined; id: string; location?: string | undefined; name: string; primary_ipv4_id?: string | undefined; primary_ipv6_id?: string | undefined; public_ipv4?: string | undefined; public_ipv6?: string | undefined; server_type?: string | undefined; status: string; }) => void"
+            "value": "(server: { bound_node_id?: number | undefined; bound_node_name?: string | undefined; datacenter?: string | undefined; id: string; location?: string | undefined; name: string; primary_ipv4_id?: string | undefined; ... 4 more ...; status: string; }) => void"
           },
           "table": {
             "type": {
-              "summary": "(server: { datacenter?: string | undefined; id: string; location?: string | undefined; name: string; primary_ipv4_id?: string | undefined; primary_ipv6_id?: string | undefined; public_ipv4?: string | undefined; public_ipv6?: string | undefined; server_type?: string | undefined; status: string; }) => void"
+              "summary": "(server: { bound_node_id?: number | undefined; bound_node_name?: string | undefined; datacenter?: string | undefined; id: string; location?: string | undefined; name: string; primary_ipv4_id?: string | undefined; ... 4 more ...; status: string; }) => void"
             }
           }
         }

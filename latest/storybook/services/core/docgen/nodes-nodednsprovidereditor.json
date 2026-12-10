@@ -1,0 +1,604 @@
+{
+  "components": {
+    "nodes-nodednsprovidereditor": {
+      "id": "nodes-nodednsprovidereditor",
+      "path": "./src/modules/nodes/ui/NodeDnsProviderEditor.stories.tsx",
+      "name": "NodeDnsProviderEditor",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "NodeDnsProviderEditor",
+        "exportName": "NodeDnsProviderEditor",
+        "filePath": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx",
+        "props": {
+          "idPrefix": {
+            "name": "idPrefix",
+            "required": true,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeDnsProviderEditorProps",
+              "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeDnsProviderEditorProps",
+                "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+              }
+            ]
+          },
+          "variant": {
+            "name": "variant",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"card\" | \"embedded\"",
+              "value": [
+                {
+                  "value": "\"card\""
+                },
+                {
+                  "value": "\"embedded\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "'card'"
+            },
+            "parent": {
+              "name": "NodeDnsProviderEditorProps",
+              "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeDnsProviderEditorProps",
+                "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+              }
+            ]
+          },
+          "headerLeft": {
+            "name": "headerLeft",
+            "required": false,
+            "type": {
+              "name": "ReactNode"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeDnsProviderEditorProps",
+              "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeDnsProviderEditorProps",
+                "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+              }
+            ]
+          },
+          "headerTrailingAction": {
+            "name": "headerTrailingAction",
+            "required": false,
+            "type": {
+              "name": "ReactNode"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeDnsProviderEditorProps",
+              "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeDnsProviderEditorProps",
+                "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+              }
+            ]
+          },
+          "provider": {
+            "name": "provider",
+            "required": false,
+            "type": {
+              "name": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeDnsProviderEditorProps",
+              "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeDnsProviderEditorProps",
+                "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+              }
+            ]
+          },
+          "descriptor": {
+            "name": "descriptor",
+            "required": false,
+            "type": {
+              "name": "{ capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeDnsProviderEditorProps",
+              "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeDnsProviderEditorProps",
+                "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+              }
+            ]
+          },
+          "zones": {
+            "name": "zones",
+            "required": true,
+            "type": {
+              "name": "readonly { id: string; name: string; status?: string | undefined; }[]",
+              "element": {
+                "name": "{ id: string; name: string; status?: string | undefined; }"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeDnsProviderEditorProps",
+              "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeDnsProviderEditorProps",
+                "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+              }
+            ]
+          },
+          "hasRequestedZones": {
+            "name": "hasRequestedZones",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "true"
+            },
+            "parent": {
+              "name": "NodeDnsProviderEditorProps",
+              "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeDnsProviderEditorProps",
+                "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+              }
+            ]
+          },
+          "loadingZones": {
+            "name": "loadingZones",
+            "required": true,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeDnsProviderEditorProps",
+              "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeDnsProviderEditorProps",
+                "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+              }
+            ]
+          },
+          "refreshingZones": {
+            "name": "refreshingZones",
+            "required": true,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeDnsProviderEditorProps",
+              "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeDnsProviderEditorProps",
+                "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+              }
+            ]
+          },
+          "zonesError": {
+            "name": "zonesError",
+            "required": true,
+            "type": {
+              "name": "string | null"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeDnsProviderEditorProps",
+              "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeDnsProviderEditorProps",
+                "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+              }
+            ]
+          },
+          "entries": {
+            "name": "entries",
+            "required": true,
+            "type": {
+              "name": "Record<string, string>"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeDnsProviderEditorProps",
+              "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeDnsProviderEditorProps",
+                "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+              }
+            ]
+          },
+          "publicDomain": {
+            "name": "publicDomain",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeDnsProviderEditorProps",
+              "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeDnsProviderEditorProps",
+                "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+              }
+            ]
+          },
+          "nodeNameHint": {
+            "name": "nodeNameHint",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeDnsProviderEditorProps",
+              "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeDnsProviderEditorProps",
+                "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+              }
+            ]
+          },
+          "onOpenZones": {
+            "name": "onOpenZones",
+            "required": false,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeDnsProviderEditorProps",
+              "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeDnsProviderEditorProps",
+                "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+              }
+            ]
+          },
+          "onRefreshZones": {
+            "name": "onRefreshZones",
+            "required": true,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeDnsProviderEditorProps",
+              "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeDnsProviderEditorProps",
+                "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+              }
+            ]
+          },
+          "onChange": {
+            "name": "onChange",
+            "required": true,
+            "type": {
+              "name": "(nextEntries: Record<string, string>, meta?: { fqdn?: string | undefined; } | undefined) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeDnsProviderEditorProps",
+              "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeDnsProviderEditorProps",
+                "fileName": "src/modules/nodes/ui/NodeDnsProviderEditor.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "idPrefix": {
+          "name": "idPrefix",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "variant": {
+          "name": "variant",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"card\" | \"embedded\"",
+            "name": "enum",
+            "value": [
+              "card",
+              "embedded"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"card\" | \"embedded\""
+            },
+            "defaultValue": {
+              "summary": "'card'"
+            }
+          }
+        },
+        "headerLeft": {
+          "name": "headerLeft",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "ReactNode"
+          },
+          "table": {
+            "type": {
+              "summary": "ReactNode"
+            }
+          }
+        },
+        "headerTrailingAction": {
+          "name": "headerTrailingAction",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "ReactNode"
+          },
+          "table": {
+            "type": {
+              "summary": "ReactNode"
+            }
+          }
+        },
+        "provider": {
+          "name": "provider",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }"
+          },
+          "table": {
+            "type": {
+              "summary": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }"
+            }
+          }
+        },
+        "descriptor": {
+          "name": "descriptor",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "{ capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }"
+          },
+          "table": {
+            "type": {
+              "summary": "{ capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }"
+            }
+          }
+        },
+        "zones": {
+          "name": "zones",
+          "description": "",
+          "type": {
+            "required": true,
+            "raw": "readonly { id: string; name: string; status?: string | undefined; }[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "{ id: string; name: string; status?: string | undefined; }"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly { id: string; name: string; status?: string | undefined; }[]"
+            }
+          }
+        },
+        "hasRequestedZones": {
+          "name": "hasRequestedZones",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "true"
+            }
+          }
+        },
+        "loadingZones": {
+          "name": "loadingZones",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "refreshingZones": {
+          "name": "refreshingZones",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "zonesError": {
+          "name": "zonesError",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "string | null"
+          },
+          "table": {
+            "type": {
+              "summary": "string | null"
+            }
+          }
+        },
+        "entries": {
+          "name": "entries",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "Record<string, string>"
+          },
+          "table": {
+            "type": {
+              "summary": "Record<string, string>"
+            }
+          }
+        },
+        "publicDomain": {
+          "name": "publicDomain",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "nodeNameHint": {
+          "name": "nodeNameHint",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "onOpenZones": {
+          "name": "onOpenZones",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "onRefreshZones": {
+          "name": "onRefreshZones",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "onChange": {
+          "name": "onChange",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(nextEntries: Record<string, string>, meta?: { fqdn?: string | undefined; } | undefined) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(nextEntries: Record<string, string>, meta?: { fqdn?: string | undefined; } | undefined) => void"
+            }
+          }
+        }
+      }
+    }
+  }
+}

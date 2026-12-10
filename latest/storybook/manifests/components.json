@@ -11,6 +11,16 @@
         "$ref": "../services/core/story-docs/ui-button.json#/components/ui-button"
       }
     },
+    "ui-combobox": {
+      "id": "ui-combobox",
+      "name": "Combobox",
+      "docgen": {
+        "$ref": "../services/core/docgen/ui-combobox.json#/components/ui-combobox"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/ui-combobox.json#/components/ui-combobox"
+      }
+    },
     "ui-confirmdialog": {
       "id": "ui-confirmdialog",
       "name": "ConfirmDialog",
@@ -171,6 +181,16 @@
       },
       "stories": {
         "$ref": "../services/core/story-docs/ui-statusbadge.json#/components/ui-statusbadge"
+      }
+    },
+    "ui-switch": {
+      "id": "ui-switch",
+      "name": "Switch",
+      "docgen": {
+        "$ref": "../services/core/docgen/ui-switch.json#/components/ui-switch"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/ui-switch.json#/components/ui-switch"
       }
     },
     "ui-tabs": {
@@ -373,6 +393,16 @@
         "$ref": "../services/core/story-docs/nodes-nodedetailheader.json#/components/nodes-nodedetailheader"
       }
     },
+    "nodes-nodednsprovidereditor": {
+      "id": "nodes-nodednsprovidereditor",
+      "name": "NodeDnsProviderEditor",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-nodednsprovidereditor.json#/components/nodes-nodednsprovidereditor"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-nodednsprovidereditor.json#/components/nodes-nodednsprovidereditor"
+      }
+    },
     "nodes-nodeipandproviderstab": {
       "id": "nodes-nodeipandproviderstab",
       "name": "NodeIPAndProvidersTab",
@@ -381,6 +411,16 @@
       },
       "stories": {
         "$ref": "../services/core/story-docs/nodes-nodeipandproviderstab.json#/components/nodes-nodeipandproviderstab"
+      }
+    },
+    "modules-nodes-nodejoincommanddialog": {
+      "id": "modules-nodes-nodejoincommanddialog",
+      "name": "NodeJoinCommandDialog",
+      "docgen": {
+        "$ref": "../services/core/docgen/modules-nodes-nodejoincommanddialog.json#/components/modules-nodes-nodejoincommanddialog"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/modules-nodes-nodejoincommanddialog.json#/components/modules-nodes-nodejoincommanddialog"
       }
     },
     "nodes-nodeoverviewtab": {

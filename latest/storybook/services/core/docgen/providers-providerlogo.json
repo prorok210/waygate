@@ -90,8 +90,11 @@
             "required": false,
             "type": {
               "name": "enum",
-              "raw": "\"sm\" | \"md\" | \"lg\"",
+              "raw": "\"xs\" | \"sm\" | \"md\" | \"lg\"",
               "value": [
+                {
+                  "value": "\"xs\""
+                },
                 {
                   "value": "\"sm\""
                 },
@@ -224,9 +227,10 @@
           "description": "",
           "type": {
             "required": false,
-            "raw": "\"sm\" | \"md\" | \"lg\"",
+            "raw": "\"xs\" | \"sm\" | \"md\" | \"lg\"",
             "name": "enum",
             "value": [
+              "xs",
               "sm",
               "md",
               "lg"
@@ -234,7 +238,7 @@
           },
           "table": {
             "type": {
-              "summary": "\"sm\" | \"md\" | \"lg\""
+              "summary": "\"xs\" | \"sm\" | \"md\" | \"lg\""
             },
             "defaultValue": {
               "summary": "'md'"

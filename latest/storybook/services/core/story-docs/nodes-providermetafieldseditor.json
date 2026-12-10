@@ -6,12 +6,12 @@
       "path": "./src/modules/nodes/ui/ProviderMetaFieldsEditor.stories.tsx",
       "import": "import { ProviderMetaFieldsEditor } from './ProviderMetaFieldsEditor';\nimport { MOCK_PROVIDERS, MOCK_PROVIDER_CATALOG } from '@/app/mocks/fixtures';\nimport { fn } from 'storybook/test';",
       "stories": {
-        "nodes-providermetafieldseditor--hetzner-typed-fields": {
-          "id": "nodes-providermetafieldseditor--hetzner-typed-fields",
-          "name": "Hetzner Typed Fields",
-          "snippet": "const HetznerTypedFields = () => (\n  <ProviderMetaFieldsEditor\n    idPrefix=\"story-meta\"\n    label=\"IP Provider Metadata\"\n    provider={MOCK_PROVIDERS[0]}\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'hetzner')}\n    entries={{ server_id: '123456', ip_type: 'primary' }}\n    onChange={fn()}\n  />\n);",
+        "nodes-providermetafieldseditor--hetzner-with-server-picker": {
+          "id": "nodes-providermetafieldseditor--hetzner-with-server-picker",
+          "name": "Hetzner With Server Picker",
+          "snippet": "const HetznerWithServerPicker = () => (\n  <ProviderMetaFieldsEditor\n    idPrefix=\"story-meta\"\n    label=\"IP Provider Metadata\"\n    provider={MOCK_PROVIDERS[0]}\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'hetzner')}\n    entries={{ server_id: '123456', ip_type: 'primary' }}\n    hideDerivedServerFields\n    onChange={fn()}\n  />\n);",
           "template": [
-            "const HetznerTypedFields = () => (\n  <ProviderMetaFieldsEditor",
+            "const HetznerWithServerPicker = () => (\n  <ProviderMetaFieldsEditor",
             {
               "kind": "attr",
               "arg": "idPrefix",
@@ -44,6 +44,12 @@
             },
             {
               "kind": "attr",
+              "arg": "hideDerivedServerFields",
+              "text": "\n    hideDerivedServerFields",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
               "arg": "onChange",
               "text": "\n    onChange={fn()}",
               "space": "\n    "
@@ -57,6 +63,7 @@
                 "provider",
                 "descriptor",
                 "entries",
+                "hideDerivedServerFields",
                 "onChange"
               ],
               "separator": "\n    ",
@@ -66,12 +73,79 @@
             "\n  />\n);"
           ]
         },
-        "nodes-providermetafieldseditor--hetzner-floating-and-advanced-open": {
-          "id": "nodes-providermetafieldseditor--hetzner-floating-and-advanced-open",
-          "name": "Hetzner Floating And Advanced Open",
-          "snippet": "const HetznerFloatingAndAdvancedOpen = () => (\n  <ProviderMetaFieldsEditor\n    idPrefix=\"story-meta\"\n    label=\"IP Provider Metadata\"\n    provider={MOCK_PROVIDERS[0]}\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'hetzner')}\n    entries={{\n      server_id: '987654',\n      ip_type: 'floating',\n      datacenter: 'fsn1-dc14',\n      region_tag: 'legacy-custom',\n    }}\n    onChange={fn()}\n  />\n);",
+        "nodes-providermetafieldseditor--sprintbox-manual-override-only": {
+          "id": "nodes-providermetafieldseditor--sprintbox-manual-override-only",
+          "name": "Sprintbox Manual Override Only",
+          "snippet": "const SprintboxManualOverrideOnly = () => (\n  <ProviderMetaFieldsEditor\n    idPrefix=\"story-meta\"\n    label=\"IP Provider Metadata\"\n    provider={MOCK_PROVIDERS[0]}\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'sprintbox')}\n    entries={{ server_id: 'box-4869' }}\n    hideDerivedServerFields\n    onChange={fn()}\n  />\n);",
           "template": [
-            "const HetznerFloatingAndAdvancedOpen = () => (\n  <ProviderMetaFieldsEditor",
+            "const SprintboxManualOverrideOnly = () => (\n  <ProviderMetaFieldsEditor",
+            {
+              "kind": "attr",
+              "arg": "idPrefix",
+              "text": "\n    idPrefix=\"story-meta\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "label",
+              "text": "\n    label=\"IP Provider Metadata\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "provider",
+              "text": "\n    provider={MOCK_PROVIDERS[0]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "descriptor",
+              "text": "\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'sprintbox')}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "entries",
+              "text": "\n    entries={{ server_id: 'box-4869' }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "hideDerivedServerFields",
+              "text": "\n    hideDerivedServerFields",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onChange",
+              "text": "\n    onChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "idPrefix",
+                "label",
+                "provider",
+                "descriptor",
+                "entries",
+                "hideDerivedServerFields",
+                "onChange"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "nodes-providermetafieldseditor--hetzner-manual-mode-all-fields": {
+          "id": "nodes-providermetafieldseditor--hetzner-manual-mode-all-fields",
+          "name": "Hetzner Manual Mode All Fields",
+          "snippet": "const HetznerManualModeAllFields = () => (\n  <ProviderMetaFieldsEditor\n    idPrefix=\"story-meta\"\n    label=\"IP Provider Metadata\"\n    provider={MOCK_PROVIDERS[0]}\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'hetzner')}\n    entries={{\n      server_id: '987654',\n      ip_type: 'floating',\n      datacenter: 'fsn1-dc14',\n      region_tag: 'legacy-custom',\n    }}\n    hideDerivedServerFields={false}\n    onChange={fn()}\n  />\n);",
+          "template": [
+            "const HetznerManualModeAllFields = () => (\n  <ProviderMetaFieldsEditor",
             {
               "kind": "attr",
               "arg": "idPrefix",
@@ -104,6 +178,12 @@
             },
             {
               "kind": "attr",
+              "arg": "hideDerivedServerFields",
+              "text": "\n    hideDerivedServerFields={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
               "arg": "onChange",
               "text": "\n    onChange={fn()}",
               "space": "\n    "
@@ -117,6 +197,7 @@
                 "provider",
                 "descriptor",
                 "entries",
+                "hideDerivedServerFields",
                 "onChange"
               ],
               "separator": "\n    ",
@@ -129,7 +210,7 @@
         "nodes-providermetafieldseditor--cloudflare-dns-node-fields": {
           "id": "nodes-providermetafieldseditor--cloudflare-dns-node-fields",
           "name": "Cloudflare Dns Node Fields",
-          "snippet": "const CloudflareDnsNodeFields = () => (\n  <ProviderMetaFieldsEditor\n    idPrefix=\"story-dns-meta\"\n    label=\"DNS Provider Metadata\"\n    provider={MOCK_PROVIDERS[1]}\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}\n    entries={{ record_name: 'edge-1.example.com', zone_id: 'zone-example-001', ttl: '120' }}\n    onChange={fn()}\n  />\n);",
+          "snippet": "const CloudflareDnsNodeFields = () => (\n  <ProviderMetaFieldsEditor\n    idPrefix=\"story-dns-meta\"\n    label=\"DNS Provider Metadata\"\n    provider={MOCK_PROVIDERS[1]}\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}\n    entries={{ record_name: 'edge-1.example.com', zone_id: 'zone-example-001', ttl: '120' }}\n    hideDerivedServerFields={false}\n    onChange={fn()}\n  />\n);",
           "template": [
             "const CloudflareDnsNodeFields = () => (\n  <ProviderMetaFieldsEditor",
             {
@@ -164,6 +245,12 @@
             },
             {
               "kind": "attr",
+              "arg": "hideDerivedServerFields",
+              "text": "\n    hideDerivedServerFields={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
               "arg": "onChange",
               "text": "\n    onChange={fn()}",
               "space": "\n    "
@@ -177,6 +264,7 @@
                 "provider",
                 "descriptor",
                 "entries",
+                "hideDerivedServerFields",
                 "onChange"
               ],
               "separator": "\n    ",
@@ -186,12 +274,12 @@
             "\n  />\n);"
           ]
         },
-        "nodes-providermetafieldseditor--legacy-key-value-fallback": {
-          "id": "nodes-providermetafieldseditor--legacy-key-value-fallback",
-          "name": "Legacy Key Value Fallback",
-          "snippet": "const LegacyKeyValueFallback = () => (\n  <ProviderMetaFieldsEditor\n    idPrefix=\"story-meta\"\n    label=\"IP Provider Metadata\"\n    provider={{\n      ...MOCK_PROVIDERS[0]!,\n      name: 'legacy-manual',\n      kind: 'manual',\n    }}\n    descriptor={undefined}\n    entries={{ note: 'static-vps' }}\n    onChange={fn()}\n  />\n);",
+        "nodes-providermetafieldseditor--external-plugin-fallback": {
+          "id": "nodes-providermetafieldseditor--external-plugin-fallback",
+          "name": "External Plugin Fallback",
+          "snippet": "const ExternalPluginFallback = () => (\n  <ProviderMetaFieldsEditor\n    idPrefix=\"story-meta\"\n    label=\"IP Provider Metadata\"\n    provider={{\n      ...MOCK_PROVIDERS[0]!,\n      name: 'custom-vps-plugin',\n      kind: 'custom-vps',\n    }}\n    descriptor={undefined}\n    entries={{ project_id: 'proj-01' }}\n    hideDerivedServerFields={false}\n    onChange={fn()}\n  />\n);",
           "template": [
-            "const LegacyKeyValueFallback = () => (\n  <ProviderMetaFieldsEditor",
+            "const ExternalPluginFallback = () => (\n  <ProviderMetaFieldsEditor",
             {
               "kind": "attr",
               "arg": "idPrefix",
@@ -207,7 +295,7 @@
             {
               "kind": "attr",
               "arg": "provider",
-              "text": "\n    provider={{\n      ...MOCK_PROVIDERS[0]!,\n      name: 'legacy-manual',\n      kind: 'manual',\n    }}",
+              "text": "\n    provider={{\n      ...MOCK_PROVIDERS[0]!,\n      name: 'custom-vps-plugin',\n      kind: 'custom-vps',\n    }}",
               "space": "\n    "
             },
             {
@@ -219,7 +307,13 @@
             {
               "kind": "attr",
               "arg": "entries",
-              "text": "\n    entries={{ note: 'static-vps' }}",
+              "text": "\n    entries={{ project_id: 'proj-01' }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "hideDerivedServerFields",
+              "text": "\n    hideDerivedServerFields={false}",
               "space": "\n    "
             },
             {
@@ -237,6 +331,7 @@
                 "provider",
                 "descriptor",
                 "entries",
+                "hideDerivedServerFields",
                 "onChange"
               ],
               "separator": "\n    ",

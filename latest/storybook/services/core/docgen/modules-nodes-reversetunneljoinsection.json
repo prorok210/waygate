@@ -124,6 +124,51 @@
               }
             ]
           },
+          "appliedPresetTags": {
+            "name": "appliedPresetTags",
+            "required": false,
+            "type": {
+              "name": "readonly string[]",
+              "element": {
+                "name": "string"
+              }
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "[]"
+            },
+            "parent": {
+              "name": "ReverseTunnelJoinSectionProps",
+              "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ReverseTunnelJoinSectionProps",
+                "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+              }
+            ]
+          },
+          "hideActions": {
+            "name": "hideActions",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "ReverseTunnelJoinSectionProps",
+              "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ReverseTunnelJoinSectionProps",
+                "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+              }
+            ]
+          },
           "generated": {
             "name": "generated",
             "required": true,
@@ -394,6 +439,42 @@
           "table": {
             "type": {
               "summary": "(val: string) => void"
+            }
+          }
+        },
+        "appliedPresetTags": {
+          "name": "appliedPresetTags",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "readonly string[]",
+            "name": "array",
+            "value": {
+              "name": "string"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly string[]"
+            },
+            "defaultValue": {
+              "summary": "[]"
+            }
+          }
+        },
+        "hideActions": {
+          "name": "hideActions",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
             }
           }
         },
