@@ -1,0 +1,81 @@
+{
+  "components": {
+    "pages-overviewpage": {
+      "id": "pages-overviewpage",
+      "name": "OverviewPage",
+      "path": "./src/pages/OverviewPage.stories.tsx",
+      "import": "import { OverviewPage } from './OverviewPage';\nimport { SSEProvider } from '@/modules/live';",
+      "stories": {
+        "pages-overviewpage--default-cluster": {
+          "id": "pages-overviewpage--default-cluster",
+          "name": "Default Cluster",
+          "snippet": "const DefaultCluster = () => <OverviewPage />;",
+          "template": [
+            "const DefaultCluster = () => <OverviewPage",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "pages-overviewpage--empty-cluster": {
+          "id": "pages-overviewpage--empty-cluster",
+          "name": "Empty Cluster",
+          "snippet": "const EmptyCluster = () => <OverviewPage />;",
+          "template": [
+            "const EmptyCluster = () => <OverviewPage",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "pages-overviewpage--fetch-error": {
+          "id": "pages-overviewpage--fetch-error",
+          "name": "Fetch Error",
+          "snippet": "const FetchError = () => <OverviewPage />;",
+          "template": [
+            "const FetchError = () => <OverviewPage",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "pages-overviewpage--russian-locale": {
+          "id": "pages-overviewpage--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => <OverviewPage />;",
+          "template": [
+            "const RussianLocale = () => <OverviewPage",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

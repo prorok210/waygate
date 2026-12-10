@@ -1,0 +1,133 @@
+{
+  "components": {
+    "ui-combobox": {
+      "id": "ui-combobox",
+      "name": "Combobox",
+      "path": "./src/common/ui/Combobox.stories.tsx",
+      "import": "import { Combobox } from './Combobox';\nimport { fn } from 'storybook/test';",
+      "stories": {
+        "ui-combobox--default": {
+          "id": "ui-combobox--default",
+          "name": "Default",
+          "snippet": "const Default = () => <InteractiveCombobox\n  id=\"story-combobox\"\n  ariaLabel=\"Select server from provider\"\n  placeholder=\"Search or choose cloud VM...\"\n  options={[\n    {\n      value: '100201',\n      label: 'core-de-02-vm — 192.0.2.10',\n      description: 'Bound to core-de-02 · fsn1 · cpx21 · running',\n      disabled: true,\n    },\n    {\n      value: '100401',\n      label: 'edge-fi-05-vm — 198.51.100.105',\n      description: 'hel1 · cpx11 · running',\n      keywords: 'hel1-dc2 100401',\n    },\n    {\n      value: '100501',\n      label: 'edge-nl-06-vm — 203.0.113.106',\n      description: 'nbg1 · cx22 · running',\n      keywords: 'nbg1-dc3 100501',\n    },\n  ]}\n  value=\"\"\n  onValueChange={fn()}\n/>;",
+          "template": [
+            "const Default = () => <InteractiveCombobox",
+            {
+              "kind": "attr",
+              "arg": "id",
+              "text": "\n  id=\"story-combobox\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "ariaLabel",
+              "text": "\n  ariaLabel=\"Select server from provider\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "placeholder",
+              "text": "\n  placeholder=\"Search or choose cloud VM...\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "options",
+              "text": "\n  options={[\n    {\n      value: '100201',\n      label: 'core-de-02-vm — 192.0.2.10',\n      description: 'Bound to core-de-02 · fsn1 · cpx21 · running',\n      disabled: true,\n    },\n    {\n      value: '100401',\n      label: 'edge-fi-05-vm — 198.51.100.105',\n      description: 'hel1 · cpx11 · running',\n      keywords: 'hel1-dc2 100401',\n    },\n    {\n      value: '100501',\n      label: 'edge-nl-06-vm — 203.0.113.106',\n      description: 'nbg1 · cx22 · running',\n      keywords: 'nbg1-dc3 100501',\n    },\n  ]}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "value",
+              "text": "\n  value=\"\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onValueChange",
+              "text": "\n  onValueChange={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "id",
+                "ariaLabel",
+                "placeholder",
+                "options",
+                "value",
+                "onValueChange"
+              ],
+              "separator": "\n  ",
+              "text": "",
+              "space": "\n  "
+            },
+            "\n/>;"
+          ]
+        },
+        "ui-combobox--with-selected-value": {
+          "id": "ui-combobox--with-selected-value",
+          "name": "With Selected Value",
+          "snippet": "const WithSelectedValue = () => <InteractiveCombobox\n  id=\"story-combobox\"\n  ariaLabel=\"Select server from provider\"\n  placeholder=\"Search or choose cloud VM...\"\n  options={[\n    {\n      value: '100201',\n      label: 'core-de-02-vm — 192.0.2.10',\n      description: 'Bound to core-de-02 · fsn1 · cpx21 · running',\n      disabled: true,\n    },\n    {\n      value: '100401',\n      label: 'edge-fi-05-vm — 198.51.100.105',\n      description: 'hel1 · cpx11 · running',\n      keywords: 'hel1-dc2 100401',\n    },\n    {\n      value: '100501',\n      label: 'edge-nl-06-vm — 203.0.113.106',\n      description: 'nbg1 · cx22 · running',\n      keywords: 'nbg1-dc3 100501',\n    },\n  ]}\n  value=\"100401\"\n  onValueChange={fn()}\n/>;",
+          "template": [
+            "const WithSelectedValue = () => <InteractiveCombobox",
+            {
+              "kind": "attr",
+              "arg": "id",
+              "text": "\n  id=\"story-combobox\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "ariaLabel",
+              "text": "\n  ariaLabel=\"Select server from provider\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "placeholder",
+              "text": "\n  placeholder=\"Search or choose cloud VM...\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "options",
+              "text": "\n  options={[\n    {\n      value: '100201',\n      label: 'core-de-02-vm — 192.0.2.10',\n      description: 'Bound to core-de-02 · fsn1 · cpx21 · running',\n      disabled: true,\n    },\n    {\n      value: '100401',\n      label: 'edge-fi-05-vm — 198.51.100.105',\n      description: 'hel1 · cpx11 · running',\n      keywords: 'hel1-dc2 100401',\n    },\n    {\n      value: '100501',\n      label: 'edge-nl-06-vm — 203.0.113.106',\n      description: 'nbg1 · cx22 · running',\n      keywords: 'nbg1-dc3 100501',\n    },\n  ]}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "value",
+              "text": "\n  value=\"100401\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onValueChange",
+              "text": "\n  onValueChange={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "id",
+                "ariaLabel",
+                "placeholder",
+                "options",
+                "value",
+                "onValueChange"
+              ],
+              "separator": "\n  ",
+              "text": "",
+              "space": "\n  "
+            },
+            "\n/>;"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

@@ -1,0 +1,285 @@
+{
+  "components": {
+    "providers-providerlogo": {
+      "id": "providers-providerlogo",
+      "path": "./src/modules/providers/ui/ProviderLogo.stories.tsx",
+      "name": "ProviderLogo",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "ProviderLogo",
+        "exportName": "ProviderLogo",
+        "filePath": "src/modules/providers/ui/ProviderLogo.tsx",
+        "props": {
+          "kind": {
+            "name": "kind",
+            "required": true,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProviderLogoProps",
+              "fileName": "src/modules/providers/ui/ProviderLogo.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderLogoProps",
+                "fileName": "src/modules/providers/ui/ProviderLogo.tsx"
+              }
+            ]
+          },
+          "category": {
+            "name": "category",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"dns\" | \"vm\"",
+              "value": [
+                {
+                  "value": "\"dns\""
+                },
+                {
+                  "value": "\"vm\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProviderLogoProps",
+              "fileName": "src/modules/providers/ui/ProviderLogo.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderLogoProps",
+                "fileName": "src/modules/providers/ui/ProviderLogo.tsx"
+              }
+            ]
+          },
+          "source": {
+            "name": "source",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"builtin\" | \"plugin\"",
+              "value": [
+                {
+                  "value": "\"builtin\""
+                },
+                {
+                  "value": "\"plugin\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProviderLogoProps",
+              "fileName": "src/modules/providers/ui/ProviderLogo.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderLogoProps",
+                "fileName": "src/modules/providers/ui/ProviderLogo.tsx"
+              }
+            ]
+          },
+          "size": {
+            "name": "size",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"xs\" | \"sm\" | \"md\" | \"lg\"",
+              "value": [
+                {
+                  "value": "\"xs\""
+                },
+                {
+                  "value": "\"sm\""
+                },
+                {
+                  "value": "\"md\""
+                },
+                {
+                  "value": "\"lg\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "'md'"
+            },
+            "parent": {
+              "name": "ProviderLogoProps",
+              "fileName": "src/modules/providers/ui/ProviderLogo.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderLogoProps",
+                "fileName": "src/modules/providers/ui/ProviderLogo.tsx"
+              }
+            ]
+          },
+          "variant": {
+            "name": "variant",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"brand\" | \"mono\"",
+              "value": [
+                {
+                  "value": "\"brand\""
+                },
+                {
+                  "value": "\"mono\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "'brand'"
+            },
+            "parent": {
+              "name": "ProviderLogoProps",
+              "fileName": "src/modules/providers/ui/ProviderLogo.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderLogoProps",
+                "fileName": "src/modules/providers/ui/ProviderLogo.tsx"
+              }
+            ]
+          },
+          "className": {
+            "name": "className",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProviderLogoProps",
+              "fileName": "src/modules/providers/ui/ProviderLogo.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderLogoProps",
+                "fileName": "src/modules/providers/ui/ProviderLogo.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "kind": {
+          "name": "kind",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "category": {
+          "name": "category",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"dns\" | \"vm\"",
+            "name": "enum",
+            "value": [
+              "dns",
+              "vm"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"dns\" | \"vm\""
+            }
+          }
+        },
+        "source": {
+          "name": "source",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"builtin\" | \"plugin\"",
+            "name": "enum",
+            "value": [
+              "builtin",
+              "plugin"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"builtin\" | \"plugin\""
+            }
+          }
+        },
+        "size": {
+          "name": "size",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"xs\" | \"sm\" | \"md\" | \"lg\"",
+            "name": "enum",
+            "value": [
+              "xs",
+              "sm",
+              "md",
+              "lg"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"xs\" | \"sm\" | \"md\" | \"lg\""
+            },
+            "defaultValue": {
+              "summary": "'md'"
+            }
+          }
+        },
+        "variant": {
+          "name": "variant",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"brand\" | \"mono\"",
+            "name": "enum",
+            "value": [
+              "brand",
+              "mono"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"brand\" | \"mono\""
+            },
+            "defaultValue": {
+              "summary": "'brand'"
+            }
+          }
+        },
+        "className": {
+          "name": "className",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

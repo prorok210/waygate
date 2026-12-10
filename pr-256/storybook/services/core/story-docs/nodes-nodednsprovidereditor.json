@@ -1,0 +1,625 @@
+{
+  "components": {
+    "nodes-nodednsprovidereditor": {
+      "id": "nodes-nodednsprovidereditor",
+      "name": "NodeDnsProviderEditor",
+      "path": "./src/modules/nodes/ui/NodeDnsProviderEditor.stories.tsx",
+      "import": "import { NodeDnsProviderEditor } from './NodeDnsProviderEditor';\nimport { MOCK_PROVIDERS, MOCK_PROVIDER_CATALOG, MOCK_CLOUDFLARE_ZONES } from '@/app/mocks/fixturesProviders';\nimport { fn } from 'storybook/test';",
+      "stories": {
+        "nodes-nodednsprovidereditor--default": {
+          "id": "nodes-nodednsprovidereditor--default",
+          "name": "Default",
+          "snippet": "const Default = () => <InteractiveDnsEditor\n  idPrefix=\"story-dns\"\n  provider={MOCK_PROVIDERS[1]}\n  descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}\n  zones={MOCK_CLOUDFLARE_ZONES}\n  loadingZones={false}\n  refreshingZones={false}\n  zonesError={null}\n  entries={{ zone_id: 'zone-example-001', record_name: 'edge-eu-01.example.com' }}\n  publicDomain=\"edge-eu-01.example.com\"\n  nodeNameHint=\"edge-eu-01\"\n  onRefreshZones={fn()}\n  onChange={fn()}\n/>;",
+          "template": [
+            "const Default = () => <InteractiveDnsEditor",
+            {
+              "kind": "attr",
+              "arg": "idPrefix",
+              "text": "\n  idPrefix=\"story-dns\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "provider",
+              "text": "\n  provider={MOCK_PROVIDERS[1]}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "descriptor",
+              "text": "\n  descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "zones",
+              "text": "\n  zones={MOCK_CLOUDFLARE_ZONES}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "loadingZones",
+              "text": "\n  loadingZones={false}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "refreshingZones",
+              "text": "\n  refreshingZones={false}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "zonesError",
+              "text": "\n  zonesError={null}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "entries",
+              "text": "\n  entries={{ zone_id: 'zone-example-001', record_name: 'edge-eu-01.example.com' }}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "publicDomain",
+              "text": "\n  publicDomain=\"edge-eu-01.example.com\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodeNameHint",
+              "text": "\n  nodeNameHint=\"edge-eu-01\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRefreshZones",
+              "text": "\n  onRefreshZones={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onChange",
+              "text": "\n  onChange={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "idPrefix",
+                "provider",
+                "descriptor",
+                "zones",
+                "loadingZones",
+                "refreshingZones",
+                "zonesError",
+                "entries",
+                "publicDomain",
+                "nodeNameHint",
+                "onRefreshZones",
+                "onChange"
+              ],
+              "separator": "\n  ",
+              "text": "",
+              "space": "\n  "
+            },
+            "\n/>;"
+          ]
+        },
+        "nodes-nodednsprovidereditor--proxied-with-custom-ttl": {
+          "id": "nodes-nodednsprovidereditor--proxied-with-custom-ttl",
+          "name": "Proxied With Custom Ttl",
+          "snippet": "const ProxiedWithCustomTtl = () => <InteractiveDnsEditor\n  idPrefix=\"story-dns\"\n  provider={MOCK_PROVIDERS[1]}\n  descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}\n  zones={MOCK_CLOUDFLARE_ZONES}\n  loadingZones={false}\n  refreshingZones={false}\n  zonesError={null}\n  entries={{\n    zone_id: 'zone-example-002',\n    record_name: 'de-01.edge.example.com',\n    proxied: 'true',\n    ttl: '300',\n  }}\n  publicDomain=\"de-01.edge.example.com\"\n  nodeNameHint=\"edge-eu-01\"\n  onRefreshZones={fn()}\n  onChange={fn()}\n/>;",
+          "template": [
+            "const ProxiedWithCustomTtl = () => <InteractiveDnsEditor",
+            {
+              "kind": "attr",
+              "arg": "idPrefix",
+              "text": "\n  idPrefix=\"story-dns\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "provider",
+              "text": "\n  provider={MOCK_PROVIDERS[1]}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "descriptor",
+              "text": "\n  descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "zones",
+              "text": "\n  zones={MOCK_CLOUDFLARE_ZONES}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "loadingZones",
+              "text": "\n  loadingZones={false}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "refreshingZones",
+              "text": "\n  refreshingZones={false}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "zonesError",
+              "text": "\n  zonesError={null}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "entries",
+              "text": "\n  entries={{\n    zone_id: 'zone-example-002',\n    record_name: 'de-01.edge.example.com',\n    proxied: 'true',\n    ttl: '300',\n  }}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "publicDomain",
+              "text": "\n  publicDomain=\"de-01.edge.example.com\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodeNameHint",
+              "text": "\n  nodeNameHint=\"edge-eu-01\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRefreshZones",
+              "text": "\n  onRefreshZones={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onChange",
+              "text": "\n  onChange={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "idPrefix",
+                "provider",
+                "descriptor",
+                "zones",
+                "loadingZones",
+                "refreshingZones",
+                "zonesError",
+                "entries",
+                "publicDomain",
+                "nodeNameHint",
+                "onRefreshZones",
+                "onChange"
+              ],
+              "separator": "\n  ",
+              "text": "",
+              "space": "\n  "
+            },
+            "\n/>;"
+          ]
+        },
+        "nodes-nodednsprovidereditor--loading-zones": {
+          "id": "nodes-nodednsprovidereditor--loading-zones",
+          "name": "Loading Zones",
+          "snippet": "const LoadingZones = () => (\n  <NodeDnsProviderEditor\n    idPrefix=\"story-dns\"\n    provider={MOCK_PROVIDERS[1]}\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}\n    zones={[]}\n    loadingZones\n    refreshingZones={false}\n    zonesError={null}\n    entries={{}}\n    publicDomain=\"\"\n    nodeNameHint=\"edge-eu-01\"\n    onRefreshZones={fn()}\n    onChange={fn()}\n  />\n);",
+          "template": [
+            "const LoadingZones = () => (\n  <NodeDnsProviderEditor",
+            {
+              "kind": "attr",
+              "arg": "idPrefix",
+              "text": "\n    idPrefix=\"story-dns\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "provider",
+              "text": "\n    provider={MOCK_PROVIDERS[1]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "descriptor",
+              "text": "\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "zones",
+              "text": "\n    zones={[]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loadingZones",
+              "text": "\n    loadingZones",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "refreshingZones",
+              "text": "\n    refreshingZones={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "zonesError",
+              "text": "\n    zonesError={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "entries",
+              "text": "\n    entries={{}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "publicDomain",
+              "text": "\n    publicDomain=\"\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodeNameHint",
+              "text": "\n    nodeNameHint=\"edge-eu-01\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRefreshZones",
+              "text": "\n    onRefreshZones={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onChange",
+              "text": "\n    onChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "idPrefix",
+                "provider",
+                "descriptor",
+                "zones",
+                "loadingZones",
+                "refreshingZones",
+                "zonesError",
+                "entries",
+                "publicDomain",
+                "nodeNameHint",
+                "onRefreshZones",
+                "onChange"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "nodes-nodednsprovidereditor--zones-error-fallback": {
+          "id": "nodes-nodednsprovidereditor--zones-error-fallback",
+          "name": "Zones Error Fallback",
+          "snippet": "const ZonesErrorFallback = () => <InteractiveDnsEditor\n  idPrefix=\"story-dns\"\n  provider={MOCK_PROVIDERS[1]}\n  descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}\n  zones={[]}\n  loadingZones={false}\n  refreshingZones={false}\n  zonesError=\"bad_gateway: cloudflare API error HTTP 401: invalid credentials\"\n  entries={{}}\n  publicDomain=\"\"\n  nodeNameHint=\"edge-eu-01\"\n  onRefreshZones={fn()}\n  onChange={fn()}\n/>;",
+          "template": [
+            "const ZonesErrorFallback = () => <InteractiveDnsEditor",
+            {
+              "kind": "attr",
+              "arg": "idPrefix",
+              "text": "\n  idPrefix=\"story-dns\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "provider",
+              "text": "\n  provider={MOCK_PROVIDERS[1]}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "descriptor",
+              "text": "\n  descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "zones",
+              "text": "\n  zones={[]}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "loadingZones",
+              "text": "\n  loadingZones={false}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "refreshingZones",
+              "text": "\n  refreshingZones={false}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "zonesError",
+              "text": "\n  zonesError=\"bad_gateway: cloudflare API error HTTP 401: invalid credentials\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "entries",
+              "text": "\n  entries={{}}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "publicDomain",
+              "text": "\n  publicDomain=\"\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodeNameHint",
+              "text": "\n  nodeNameHint=\"edge-eu-01\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRefreshZones",
+              "text": "\n  onRefreshZones={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onChange",
+              "text": "\n  onChange={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "idPrefix",
+                "provider",
+                "descriptor",
+                "zones",
+                "loadingZones",
+                "refreshingZones",
+                "zonesError",
+                "entries",
+                "publicDomain",
+                "nodeNameHint",
+                "onRefreshZones",
+                "onChange"
+              ],
+              "separator": "\n  ",
+              "text": "",
+              "space": "\n  "
+            },
+            "\n/>;"
+          ]
+        },
+        "nodes-nodednsprovidereditor--mobile-narrow": {
+          "id": "nodes-nodednsprovidereditor--mobile-narrow",
+          "name": "Mobile Narrow",
+          "snippet": "const MobileNarrow = () => <div className=\"max-w-[345px]\">\n  <InteractiveDnsEditor\n    idPrefix=\"story-dns\"\n    provider={MOCK_PROVIDERS[1]}\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}\n    zones={MOCK_CLOUDFLARE_ZONES}\n    loadingZones={false}\n    refreshingZones={false}\n    zonesError={null}\n    entries={{ zone_id: 'zone-example-001', record_name: 'edge-eu-01.example.com' }}\n    publicDomain=\"edge-eu-01.example.com\"\n    nodeNameHint=\"edge-eu-01\"\n    onRefreshZones={fn()}\n    onChange={fn()}\n  />\n</div>;",
+          "template": [
+            "const MobileNarrow = () => <div className=\"max-w-[345px]\">\n  <InteractiveDnsEditor",
+            {
+              "kind": "attr",
+              "arg": "idPrefix",
+              "text": "\n    idPrefix=\"story-dns\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "provider",
+              "text": "\n    provider={MOCK_PROVIDERS[1]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "descriptor",
+              "text": "\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "zones",
+              "text": "\n    zones={MOCK_CLOUDFLARE_ZONES}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loadingZones",
+              "text": "\n    loadingZones={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "refreshingZones",
+              "text": "\n    refreshingZones={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "zonesError",
+              "text": "\n    zonesError={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "entries",
+              "text": "\n    entries={{ zone_id: 'zone-example-001', record_name: 'edge-eu-01.example.com' }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "publicDomain",
+              "text": "\n    publicDomain=\"edge-eu-01.example.com\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodeNameHint",
+              "text": "\n    nodeNameHint=\"edge-eu-01\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRefreshZones",
+              "text": "\n    onRefreshZones={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onChange",
+              "text": "\n    onChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "idPrefix",
+                "provider",
+                "descriptor",
+                "zones",
+                "loadingZones",
+                "refreshingZones",
+                "zonesError",
+                "entries",
+                "publicDomain",
+                "nodeNameHint",
+                "onRefreshZones",
+                "onChange"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n</div>;"
+          ]
+        },
+        "nodes-nodednsprovidereditor--russian-locale": {
+          "id": "nodes-nodednsprovidereditor--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => <InteractiveDnsEditor\n  idPrefix=\"story-dns\"\n  provider={MOCK_PROVIDERS[1]}\n  descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}\n  zones={MOCK_CLOUDFLARE_ZONES}\n  loadingZones={false}\n  refreshingZones={false}\n  zonesError={null}\n  entries={{ zone_id: 'zone-example-001', record_name: 'edge-eu-01.example.com' }}\n  publicDomain=\"edge-eu-01.example.com\"\n  nodeNameHint=\"edge-eu-01\"\n  onRefreshZones={fn()}\n  onChange={fn()}\n/>;",
+          "template": [
+            "const RussianLocale = () => <InteractiveDnsEditor",
+            {
+              "kind": "attr",
+              "arg": "idPrefix",
+              "text": "\n  idPrefix=\"story-dns\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "provider",
+              "text": "\n  provider={MOCK_PROVIDERS[1]}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "descriptor",
+              "text": "\n  descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "zones",
+              "text": "\n  zones={MOCK_CLOUDFLARE_ZONES}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "loadingZones",
+              "text": "\n  loadingZones={false}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "refreshingZones",
+              "text": "\n  refreshingZones={false}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "zonesError",
+              "text": "\n  zonesError={null}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "entries",
+              "text": "\n  entries={{ zone_id: 'zone-example-001', record_name: 'edge-eu-01.example.com' }}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "publicDomain",
+              "text": "\n  publicDomain=\"edge-eu-01.example.com\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodeNameHint",
+              "text": "\n  nodeNameHint=\"edge-eu-01\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRefreshZones",
+              "text": "\n  onRefreshZones={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onChange",
+              "text": "\n  onChange={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "idPrefix",
+                "provider",
+                "descriptor",
+                "zones",
+                "loadingZones",
+                "refreshingZones",
+                "zonesError",
+                "entries",
+                "publicDomain",
+                "nodeNameHint",
+                "onRefreshZones",
+                "onChange"
+              ],
+              "separator": "\n  ",
+              "text": "",
+              "space": "\n  "
+            },
+            "\n/>;"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
