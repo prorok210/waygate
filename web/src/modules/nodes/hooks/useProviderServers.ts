@@ -46,11 +46,14 @@ export function useProviderServers(
 
   const refresh = useCallback(() => {
     if (validId === null || !enabled) return;
-    void queryClient.fetchQuery({
-      queryKey: providersKeys.servers(validId),
-      queryFn: ({ signal }) => providersApi.servers(validId, true, { signal }),
-      staleTime: 0,
-    });
+    void queryClient
+      .fetchQuery({
+        queryKey: providersKeys.servers(validId),
+        queryFn: ({ signal }) => providersApi.servers(validId, true, { signal }),
+        staleTime: 0,
+        retry: false,
+      })
+      .catch(() => {});
   }, [enabled, queryClient, validId]);
 
   return {

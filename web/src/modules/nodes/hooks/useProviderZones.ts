@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
 import type { ProviderDTO, ProviderDescriptorDTO, ProviderZoneDTO } from '@/api/types';
 import { providersApi, providersKeys } from '@/modules/providers';
@@ -27,7 +27,6 @@ export function useProviderZones(
   enabled: boolean,
   descriptor?: ProviderDescriptorDTO,
 ): UseProviderZonesResult {
-  const queryClient = useQueryClient();
   const supported = providerSupportsZoneListing(provider, descriptor);
   const providerId = provider?.id ?? 0;
   const kind = provider?.kind ?? '';
@@ -52,21 +51,11 @@ export function useProviderZones(
     staleTime: 30_000,
   });
 
+  const { refetch } = query;
   const refresh = useCallback(() => {
     if (!active) return;
-    void queryClient.fetchQuery({
-      queryKey,
-      queryFn: ({ signal }) =>
-        providersApi.listZones(
-          {
-            kind,
-            provider_id: providerId,
-          },
-          { signal },
-        ),
-      staleTime: 0,
-    });
-  }, [active, kind, providerId, queryClient, queryKey]);
+    void refetch();
+  }, [active, refetch]);
 
   return {
     supported,

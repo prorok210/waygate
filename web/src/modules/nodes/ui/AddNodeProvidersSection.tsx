@@ -65,6 +65,64 @@ export interface AddNodeProvidersSectionProps {
   onDnsMetaChange: (meta: Record<string, string>, opts?: { fqdn?: string }) => void;
 }
 
+function BoundProviderHeader({
+  provider,
+  descriptor,
+  fallbackId,
+}: {
+  provider?: ProviderDTO;
+  descriptor?: ProviderDescriptorDTO;
+  fallbackId: string;
+}) {
+  const name = provider?.name ?? `#${fallbackId}`;
+  const kindLabel = descriptor?.display_name ?? provider?.kind ?? '';
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-2">
+      <ProviderLogo
+        kind={provider?.kind ?? descriptor?.kind ?? ''}
+        category={provider?.category}
+        source={descriptor?.source}
+        size="xs"
+        className="shrink-0"
+      />
+      <span translate="no" className="truncate text-[0.8125rem] font-medium text-fg">
+        {name}
+      </span>
+      {kindLabel ? (
+        <span translate="no" className="type-mono-sm truncate text-fg-muted">
+          {kindLabel}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+function UnbindProviderButton({
+  testId,
+  label,
+  disabled,
+  onClick,
+}: {
+  testId: string;
+  label: string;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      data-testid={testId}
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      className="inline-flex items-center justify-center rounded-sm p-1 text-fg-secondary transition-colors hover:bg-crit-tint hover:text-crit focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:opacity-45"
+    >
+      <CloseIcon size={13} />
+    </button>
+  );
+}
+
 export function AddNodeProvidersSection({
   idPrefix = 'add-node',
   disabled = false,
@@ -116,76 +174,40 @@ export function AddNodeProvidersSection({
   };
 
   const vmProviderName = selectedIpProvider?.name ?? `#${ipProviderId}`;
-  const vmProviderKind = selectedIpDescriptor?.display_name ?? selectedIpProvider?.kind ?? '';
   const dnsProviderName = selectedDnsProvider?.name ?? `#${dnsProviderId}`;
-  const dnsProviderKind = selectedDnsDescriptor?.display_name ?? selectedDnsProvider?.kind ?? '';
 
   const vmHeaderLeft = (
-    <div className="flex min-w-0 flex-1 items-center gap-2">
-      <ProviderLogo
-        kind={selectedIpProvider?.kind ?? selectedIpDescriptor?.kind ?? ''}
-        category={selectedIpProvider?.category}
-        source={selectedIpDescriptor?.source}
-        size="xs"
-        className="shrink-0"
-      />
-      <span translate="no" className="truncate text-[0.8125rem] font-medium text-fg">
-        {vmProviderName}
-      </span>
-      {vmProviderKind ? (
-        <span translate="no" className="type-mono-sm truncate text-fg-muted">
-          {vmProviderKind}
-        </span>
-      ) : null}
-    </div>
+    <BoundProviderHeader
+      provider={selectedIpProvider}
+      descriptor={selectedIpDescriptor}
+      fallbackId={ipProviderId}
+    />
   );
 
   const vmUnbindButton = (
-    <button
-      type="button"
+    <UnbindProviderButton
+      testId={`${idPrefix}-unbind-vm-provider`}
+      label={t('nodes.addDrawer.unbindProvider', { name: vmProviderName })}
       disabled={disabled}
-      data-testid={`${idPrefix}-unbind-vm-provider`}
-      aria-label={t('nodes.addDrawer.unbindProvider', { name: vmProviderName })}
-      title={t('nodes.addDrawer.unbindProvider', { name: vmProviderName })}
       onClick={() => onIpProviderChange('')}
-      className="inline-flex items-center justify-center rounded-sm p-1 text-fg-secondary transition-colors hover:bg-crit-tint hover:text-crit focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:opacity-45"
-    >
-      <CloseIcon size={13} />
-    </button>
+    />
   );
 
   const dnsHeaderLeft = (
-    <div className="flex min-w-0 flex-1 items-center gap-2">
-      <ProviderLogo
-        kind={selectedDnsProvider?.kind ?? selectedDnsDescriptor?.kind ?? ''}
-        category={selectedDnsProvider?.category}
-        source={selectedDnsDescriptor?.source}
-        size="xs"
-        className="shrink-0"
-      />
-      <span translate="no" className="truncate text-[0.8125rem] font-medium text-fg">
-        {dnsProviderName}
-      </span>
-      {dnsProviderKind ? (
-        <span translate="no" className="type-mono-sm truncate text-fg-muted">
-          {dnsProviderKind}
-        </span>
-      ) : null}
-    </div>
+    <BoundProviderHeader
+      provider={selectedDnsProvider}
+      descriptor={selectedDnsDescriptor}
+      fallbackId={dnsProviderId}
+    />
   );
 
   const dnsUnbindButton = (
-    <button
-      type="button"
+    <UnbindProviderButton
+      testId={`${idPrefix}-unbind-dns-provider`}
+      label={t('nodes.addDrawer.unbindProvider', { name: dnsProviderName })}
       disabled={disabled}
-      data-testid={`${idPrefix}-unbind-dns-provider`}
-      aria-label={t('nodes.addDrawer.unbindProvider', { name: dnsProviderName })}
-      title={t('nodes.addDrawer.unbindProvider', { name: dnsProviderName })}
       onClick={() => onDnsProviderChange('')}
-      className="inline-flex items-center justify-center rounded-sm p-1 text-fg-secondary transition-colors hover:bg-crit-tint hover:text-crit focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:opacity-45"
-    >
-      <CloseIcon size={13} />
-    </button>
+    />
   );
 
   const bindDisabledHint = !hasAnyConfigured
@@ -274,6 +296,7 @@ export function AddNodeProvidersSection({
             <div data-testid={`${idPrefix}-bound-vm-provider`}>
               {serverDiscovery.supported ? (
                 <ProviderServerPicker
+                  key={`add-ip-picker-${ipProviderId}`}
                   idPrefix={idPrefix}
                   variant="embedded"
                   showIpMatchActions={false}
@@ -300,7 +323,7 @@ export function AddNodeProvidersSection({
                     {vmUnbindButton}
                   </div>
                   <ProviderMetaFieldsEditor
-                    key={`ip-${selectedIpProvider?.kind ?? ipProviderId}`}
+                    key={`ip-${ipProviderId}`}
                     idPrefix={`${idPrefix}-ip-meta`}
                     label={t('nodes.addDrawer.ipProviderMeta')}
                     provider={selectedIpProvider}
@@ -318,7 +341,7 @@ export function AddNodeProvidersSection({
             <div data-testid={`${idPrefix}-bound-dns-provider`}>
               {dnsZones.supported ? (
                 <NodeDnsProviderEditor
-                  key={`dns-${selectedDnsProvider?.kind ?? dnsProviderId}`}
+                  key={`dns-${dnsProviderId}`}
                   idPrefix={`${idPrefix}-dns`}
                   variant="embedded"
                   headerLeft={dnsHeaderLeft}
@@ -342,7 +365,7 @@ export function AddNodeProvidersSection({
                     {dnsUnbindButton}
                   </div>
                   <ProviderMetaFieldsEditor
-                    key={`dns-${selectedDnsProvider?.kind ?? dnsProviderId}`}
+                    key={`dns-${dnsProviderId}`}
                     idPrefix={`${idPrefix}-dns-meta`}
                     label={t('nodes.addDrawer.dnsProviderMeta')}
                     provider={selectedDnsProvider}

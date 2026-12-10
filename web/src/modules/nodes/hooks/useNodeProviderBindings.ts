@@ -196,17 +196,12 @@ export function useNodeProviderBindings({
     dnsZones.refresh();
   }, [selectedDnsProviderId, dnsZones, zonesRequested]);
 
-  const capableDnsProviders = useMemo(
-    () => dnsProviders.filter((p) => descriptorByKind.get(p.kind)?.capabilities.can_manage_dns !== false),
-    [dnsProviders, descriptorByKind],
-  );
-
   return {
     allProviders,
     descriptorByKind,
     vmProviders,
     dnsProviders,
-    capableDnsProviders,
+    capableDnsProviders: dnsProviders,
     selectedIpProvider,
     selectedDnsProvider,
     selectedIpDescriptor,

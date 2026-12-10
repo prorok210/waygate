@@ -5,6 +5,7 @@ import { ApiError } from '@/api/client';
 import type { AgentProbeResponse, CloudServerDTO, NodeDTO } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { providersKeys } from '@/modules/providers';
 import { nodesApi, nodesKeys } from '../api/nodes.queries';
 import {
   ADD_NODE_DEFAULT_VALUES,
@@ -56,6 +57,7 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
     },
     onSuccess: (node) => {
       void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
+      void queryClient.invalidateQueries({ queryKey: providersKeys.serversAll() });
       toast({
         severity: 'success',
         title: t('nodes.toasts.createdTitle', { name: node.name }),
@@ -263,30 +265,46 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
       (matchedZoneForManualDomain ? normalizeDnsName(values.publicDomain) : '')
     : values.publicDomain;
 
+  const effectiveValues = useMemo<AddNodeFormValues>(
+    () => ({
+      ...values,
+      publicIpv4: effectivePublicIpv4,
+      publicIpv6: effectivePublicIpv6,
+      publicDomain: effectivePublicDomain,
+      dnsProviderMeta:
+        isDnsLockedByProvider &&
+        matchedZoneForManualDomain &&
+        !(values.dnsProviderMeta.record_name ?? '').trim()
+          ? {
+              ...values.dnsProviderMeta,
+              zone_id: matchedZoneForManualDomain.id,
+              record_name: effectivePublicDomain,
+            }
+          : values.dnsProviderMeta,
+    }),
+    [
+      effectivePublicDomain,
+      effectivePublicIpv4,
+      effectivePublicIpv6,
+      isDnsLockedByProvider,
+      matchedZoneForManualDomain,
+      values,
+    ],
+  );
+
   const presetSummaryTags = useMemo(() => {
-    const entries = buildNodePresetSummaryEntries(
-      {
-        ...values,
-        publicIpv4: effectivePublicIpv4,
-        publicIpv6: effectivePublicIpv6,
-        publicDomain: effectivePublicDomain,
-      },
-      {
-        ipProviderName: bindings.selectedIpProvider?.name,
-        matchedServerName: selectedCloudServer?.name,
-        dnsProviderName: bindings.selectedDnsProvider?.name,
-      },
-    );
+    const entries = buildNodePresetSummaryEntries(effectiveValues, {
+      ipProviderName: bindings.selectedIpProvider?.name,
+      matchedServerName: selectedCloudServer?.name,
+      dnsProviderName: bindings.selectedDnsProvider?.name,
+    });
     return entries.map((entry) => formatNodePresetSummaryEntry(entry, t));
   }, [
     bindings.selectedDnsProvider?.name,
     bindings.selectedIpProvider?.name,
-    effectivePublicDomain,
-    effectivePublicIpv4,
-    effectivePublicIpv6,
+    effectiveValues,
     selectedCloudServer?.name,
     t,
-    values,
   ]);
 
   const manualReverseCount =
@@ -322,29 +340,12 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
       afterFieldChange(key);
     };
 
-  const buildEffectiveValues = (): AddNodeFormValues => ({
-    ...values,
-    publicIpv4: effectivePublicIpv4,
-    publicIpv6: effectivePublicIpv6,
-    publicDomain: effectivePublicDomain,
-    dnsProviderMeta:
-      isDnsLockedByProvider &&
-      matchedZoneForManualDomain &&
-      !(values.dnsProviderMeta.record_name ?? '').trim()
-        ? {
-            ...values.dnsProviderMeta,
-            zone_id: matchedZoneForManualDomain.id,
-            record_name: effectivePublicDomain,
-          }
-        : values.dnsProviderMeta,
-  });
-
   return {
     form,
     settingsOpen,
     toggleSettingsOpen: () => setSettingsOpen((prev) => !prev),
     presetSummaryTags,
-    buildJoinTokenPayload: () => buildCreateJoinTokenPayload(buildEffectiveValues()),
+    buildJoinTokenPayload: () => buildCreateJoinTokenPayload(effectiveValues),
     manualReverseCount,
     manualDirectCount,
     allProviders: bindings.allProviders,
@@ -426,15 +427,14 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
     resetForm,
     handleSubmit: () => {
       setApiError(null);
-      const effective = buildEffectiveValues();
       if (isIpLockedByProvider) {
-        form.setFieldValue('publicIpv4', effective.publicIpv4);
-        form.setFieldValue('publicIpv6', effective.publicIpv6);
+        form.setFieldValue('publicIpv4', effectiveValues.publicIpv4);
+        form.setFieldValue('publicIpv6', effectiveValues.publicIpv6);
       }
       if (isDnsLockedByProvider) {
-        form.setFieldValue('publicDomain', effective.publicDomain);
-        if (effective.dnsProviderMeta !== values.dnsProviderMeta) {
-          form.setFieldValue('dnsProviderMeta', effective.dnsProviderMeta);
+        form.setFieldValue('publicDomain', effectiveValues.publicDomain);
+        if (effectiveValues.dnsProviderMeta !== values.dnsProviderMeta) {
+          form.setFieldValue('dnsProviderMeta', effectiveValues.dnsProviderMeta);
         }
       }
       void form.handleSubmit();

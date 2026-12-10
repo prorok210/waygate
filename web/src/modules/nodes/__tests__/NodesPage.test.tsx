@@ -945,7 +945,7 @@ describe('NodesPage (S04)', () => {
 
     // Typing a hostname outside Cloudflare zones BEFORE binding DNS must not diverge after binding DNS
     const publicHostnameInput = within(dialog).getByLabelText(/Public Hostname/i);
-    await user.type(publicHostnameInput, 'stale.other.org');
+    await user.type(publicHostnameInput, 'stale.example.org');
 
     // DNS provider: bind via menu, Public Hostname locks to DNS provider so it can never diverge
     await user.click(within(dialog).getByTestId('add-node-bind-provider-btn'));

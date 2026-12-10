@@ -2403,7 +2403,7 @@ export type components = {
             /** @description Non-secret per-node DNS provider metadata (e.g. `zone_id`, `record_name`, `proxied`, `ttl`). */
             dns_provider_meta?: {
                 [key: string]: string;
-            } | null;
+            };
             /**
              * @description Initial enabled state of the enrolled node (defaults to true).
              * @default true
@@ -2422,7 +2422,7 @@ export type components = {
             /** @description Non-secret per-node IP/VM provider metadata (e.g. `server_id`, `datacenter`). */
             ip_provider_meta?: {
                 [key: string]: string;
-            } | null;
+            };
             /**
              * @description Optional fixed node name assigned during enrollment.
              * @example eu-edge-01

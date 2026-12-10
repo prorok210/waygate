@@ -236,7 +236,7 @@ export function NodeDnsProviderEditor({
           id={subdomainId}
           monospace
           autoComplete="off"
-          disabled={hasRequestedZones && !showManualFallback && !hasZoneSelected}
+          disabled={!showManualFallback && !hasZoneSelected}
           placeholder="edge-eu-01.example.com"
           value={entries.record_name ?? ''}
           onChange={(e) => handleSubdomainChange(e.target.value)}

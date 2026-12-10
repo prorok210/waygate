@@ -96,6 +96,7 @@ export function NodeOptionalSettingsSection({
               <TextInput
                 id="add-node-label-base"
                 placeholder="DE Edge"
+                disabled={disabled}
                 value={hostLabelBase}
                 onChange={(e) => onHostLabelBaseChange(e.target.value)}
               />
@@ -115,7 +116,7 @@ export function NodeOptionalSettingsSection({
                     : 'edge-eu-01.example.com'
                 }
                 monospace
-                disabled={isDnsLockedByProvider}
+                disabled={disabled || isDnsLockedByProvider}
                 value={publicDomain}
                 onChange={(e) => onPublicDomainChange(e.target.value)}
               />
@@ -134,6 +135,7 @@ export function NodeOptionalSettingsSection({
                   id="add-node-wg-ip"
                   placeholder="10.250.0.11"
                   monospace
+                  disabled={disabled}
                   value={wgIp}
                   onChange={(e) => onWgIpChange?.(e.target.value)}
                 />
@@ -155,7 +157,7 @@ export function NodeOptionalSettingsSection({
                     : '198.51.100.11'
                 }
                 monospace
-                disabled={isIpLockedByProvider}
+                disabled={disabled || isIpLockedByProvider}
                 value={publicIpv4}
                 onChange={(e) => onPublicIpv4Change?.(e.target.value)}
               />
@@ -176,7 +178,7 @@ export function NodeOptionalSettingsSection({
                     : '2001:db8::11'
                 }
                 monospace
-                disabled={isIpLockedByProvider}
+                disabled={disabled || isIpLockedByProvider}
                 value={publicIpv6}
                 onChange={(e) => onPublicIpv6Change?.(e.target.value)}
               />

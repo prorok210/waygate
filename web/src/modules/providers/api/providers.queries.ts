@@ -25,6 +25,7 @@ export const providersKeys = {
   catalog: (category?: ProviderCategory) => keys.of('catalog', category ?? 'all'),
   lists: () => keys.of('list'),
   list: (category?: ProviderCategory) => keys.of('list', category ?? 'all'),
+  serversAll: () => keys.of('servers'),
   servers: (id: number) => keys.of('servers', id),
 };
 

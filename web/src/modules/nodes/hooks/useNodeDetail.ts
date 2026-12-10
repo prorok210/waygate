@@ -7,6 +7,7 @@ import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import { useToast } from '@/common/ui';
 import type { BlockingItemLink } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { providersKeys } from '@/modules/providers';
 import { nodesApi, nodesKeys, nodesQueries } from '../api/nodes.queries';
 
 export type NodeDetailTab = 'overview' | 'core' | 'host' | 'chains' | 'ip';
@@ -134,6 +135,7 @@ export function useNodeDetail(rawId: string | undefined) {
     onSuccess: () => {
       setDeleteOpen(false);
       void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
+      void queryClient.invalidateQueries({ queryKey: providersKeys.serversAll() });
       toast({ severity: 'success', title: t('nodes.toasts.nodeDeletedGeneric') });
       void navigate({ to: '/nodes' });
     },

@@ -26,7 +26,7 @@ describe('dnsConfig', () => {
       subdomain: '',
       matchesZone: true,
     });
-    expect(splitRecordNameForZone('eu-01.other.org', 'example.com')).toEqual({
+    expect(splitRecordNameForZone('eu-01.example.org', 'example.com')).toEqual({
       subdomain: '',
       matchesZone: false,
     });
@@ -44,7 +44,7 @@ describe('dnsConfig', () => {
     expect(findMatchingZoneForDomain('de-1.edge.example.com', ZONES)?.id).toBe('z-edge');
     expect(findMatchingZoneForDomain('de-1.example.com', ZONES)?.id).toBe('z-root');
     expect(findMatchingZoneForDomain('vpn.example.com', ZONES)?.id).toBe('z-vpn');
-    expect(findMatchingZoneForDomain('unrelated.net', ZONES)).toBeNull();
+    expect(findMatchingZoneForDomain('unrelated.example.net', ZONES)).toBeNull();
   });
 
   it('resolves effective DNS zone ID by priority: explicit -> domain match -> provider default -> sole zone', () => {

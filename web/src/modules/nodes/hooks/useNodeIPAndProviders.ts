@@ -5,6 +5,7 @@ import type { CloudServerDTO, IPCheckDTO, IPRotationDTO, NodeDetailDTO } from '@
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { findActiveRotation, ipApi, ipKeys, ipQueries, summarizeClusterIPStatus } from '@/modules/ip';
+import { providersKeys } from '@/modules/providers';
 import { nodesApi, nodesKeys } from '../api/nodes.queries';
 import { validateProviderMetaEntry } from '../model/nodeValidation';
 import { applyCloudServerToMeta, clearCloudServerFromMeta } from '../model/serverDiscovery';
@@ -211,6 +212,7 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO, options: UseNodeIPA
       void queryClient.invalidateQueries({ queryKey: nodesKeys.detail(node.id) });
       void queryClient.invalidateQueries({ queryKey: nodesKeys.providerInfo(node.id) });
       void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
+      void queryClient.invalidateQueries({ queryKey: providersKeys.serversAll() });
       toast({ severity: 'success', title: t('nodes.ipTab.bindingsUpdated') });
     },
     onError: (err) => {

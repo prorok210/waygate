@@ -196,6 +196,7 @@ export function NodeIPAndProvidersTab({
             {state.ipProviderId ? (
               state.serverDiscovery.supported ? (
                 <ProviderServerPicker
+                  key={`node-ip-picker-${state.ipProviderId}`}
                   idPrefix="node-ip-tab"
                   providerCaption={
                     state.selectedIpDescriptor
@@ -226,7 +227,7 @@ export function NodeIPAndProvidersTab({
                       (f) => !DERIVED_VM_META_KEY_SET.has(f.key),
                     ) ? (
                       <ProviderMetaFieldsEditor
-                        key={`node-ip-primary-${state.selectedIpProvider?.kind ?? detail.ip_provider?.kind ?? state.ipProviderId}`}
+                        key={`node-ip-primary-${state.ipProviderId}`}
                         idPrefix="node-ip-meta"
                         label={t('nodes.addDrawer.ipProviderMeta')}
                         provider={state.selectedIpProvider}
@@ -241,7 +242,7 @@ export function NodeIPAndProvidersTab({
                   }
                 >
                   <ProviderMetaFieldsEditor
-                    key={`node-ip-override-${state.selectedIpProvider?.kind ?? detail.ip_provider?.kind ?? state.ipProviderId}`}
+                    key={`node-ip-override-${state.ipProviderId}`}
                     idPrefix="node-ip-meta"
                     label={t('nodes.addDrawer.ipProviderMeta')}
                     provider={state.selectedIpProvider}
@@ -255,7 +256,7 @@ export function NodeIPAndProvidersTab({
                 </ProviderServerPicker>
               ) : (
                 <ProviderMetaFieldsEditor
-                  key={`node-ip-${state.selectedIpProvider?.kind ?? detail.ip_provider?.kind ?? state.ipProviderId}`}
+                  key={`node-ip-${state.ipProviderId}`}
                   idPrefix="node-ip-meta"
                   label={t('nodes.addDrawer.ipProviderMeta')}
                   provider={state.selectedIpProvider}
@@ -286,7 +287,7 @@ export function NodeIPAndProvidersTab({
             {state.dnsProviderId ? (
               state.dnsZones.supported ? (
                 <NodeDnsProviderEditor
-                  key={`node-dns-${state.selectedDnsProvider?.kind ?? detail.dns_provider?.kind ?? state.dnsProviderId}`}
+                  key={`node-dns-${state.dnsProviderId}`}
                   idPrefix="node-dns"
                   provider={state.selectedDnsProvider}
                   descriptor={state.selectedDnsDescriptor}
@@ -304,7 +305,7 @@ export function NodeIPAndProvidersTab({
                 />
               ) : (
                 <ProviderMetaFieldsEditor
-                  key={`node-dns-${state.selectedDnsProvider?.kind ?? detail.dns_provider?.kind ?? state.dnsProviderId}`}
+                  key={`node-dns-${state.dnsProviderId}`}
                   idPrefix="node-dns-meta"
                   label={t('nodes.addDrawer.dnsProviderMeta')}
                   provider={state.selectedDnsProvider}

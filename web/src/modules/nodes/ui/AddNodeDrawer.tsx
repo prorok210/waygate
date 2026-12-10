@@ -105,6 +105,7 @@ export function AddNodeDrawer({ open, onOpenChange, onCreated }: AddNodeDrawerPr
     : '';
 
   const handleGenerateJoin = () => {
+    if (!join.tunnelEnabled || join.isGenerating) return;
     join.handleGenerate(form.buildJoinTokenPayload(), form.presetSummaryTags, () => {
       form.resetForm();
       onOpenChange(false);

@@ -4981,7 +4981,6 @@ components:
         ip_provider_meta:
           type: object
           maxProperties: 32
-          nullable: true
           description: Non-secret per-node IP/VM provider metadata (e.g. `server_id`, `datacenter`).
           additionalProperties:
             type: string
@@ -4994,7 +4993,6 @@ components:
         dns_provider_meta:
           type: object
           maxProperties: 32
-          nullable: true
           description: Non-secret per-node DNS provider metadata (e.g. `zone_id`, `record_name`, `proxied`, `ttl`).
           additionalProperties:
             type: string
