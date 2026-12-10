@@ -6,7 +6,9 @@ import { useDataTableLabels, useI18n } from '@/i18n';
 import { ChangeNodeIPDrawer, RotationStepper } from '@/modules/ip';
 import { nodesApi } from '../api/nodes.queries';
 import { useNodeIPAndProviders } from '../hooks/useNodeIPAndProviders';
+import { DERIVED_VM_META_KEY_SET } from '../model/serverDiscovery';
 import { NodeCloudStatusCard } from './NodeCloudStatusCard';
+import { NodeDnsProviderEditor } from './NodeDnsProviderEditor';
 import { NodeIPRotationsSection } from './NodeIPRotationsSection';
 import { NodeIPStatusCard } from './NodeIPStatusCard';
 import { ProviderMetaFieldsEditor } from './ProviderMetaFieldsEditor';
@@ -174,81 +176,145 @@ export function NodeIPAndProvidersTab({
 
         {state.bindingError ? <InlineAlertBanner severity="error" message={state.bindingError} /> : null}
 
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <FormField id="node-ip-provider" label={t('nodes.addDrawer.vmIpProvider')}>
-            <Select
-              id="node-ip-provider"
-              value={state.ipProviderId}
-              onChange={(e) => state.setIpProviderId(e.target.value)}
-            >
-              <option value="">{t('nodes.ipTab.unboundNull')}</option>
-              {state.vmProviders.map((p) => (
-                <option key={p.id} value={String(p.id)}>
-                  {p.name} ({p.kind})
-                </option>
-              ))}
-            </Select>
-          </FormField>
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 lg:items-start">
+          <div className="flex flex-col gap-3">
+            <FormField id="node-ip-provider" label={t('nodes.addDrawer.vmIpProvider')}>
+              <Select
+                id="node-ip-provider"
+                value={state.ipProviderId}
+                onChange={(e) => state.setIpProviderId(e.target.value)}
+              >
+                <option value="">{t('nodes.ipTab.unboundNull')}</option>
+                {state.vmProviders.map((p) => (
+                  <option key={p.id} value={String(p.id)}>
+                    {p.name} ({p.kind})
+                  </option>
+                ))}
+              </Select>
+            </FormField>
 
-          <FormField id="node-dns-provider" label={t('nodes.addDrawer.dnsProvider')}>
-            <Select
-              id="node-dns-provider"
-              value={state.dnsProviderId}
-              onChange={(e) => state.setDnsProviderId(e.target.value)}
-            >
-              <option value="">{t('nodes.ipTab.unboundNull')}</option>
-              {state.dnsProviders.map((p) => (
-                <option key={p.id} value={String(p.id)}>
-                  {p.name} ({p.kind})
-                </option>
-              ))}
-            </Select>
-          </FormField>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {state.ipProviderId ? (
-            <div className="flex flex-col gap-3">
-              {state.serverDiscovery.supported ? (
+            {state.ipProviderId ? (
+              state.serverDiscovery.supported ? (
                 <ProviderServerPicker
                   idPrefix="node-ip-tab"
-                  expanded={state.serverDiscovery.expanded}
+                  providerCaption={
+                    state.selectedIpDescriptor
+                      ? `${state.selectedIpDescriptor.display_name} (${state.selectedIpDescriptor.kind})`
+                      : state.selectedIpProvider
+                        ? `${state.selectedIpProvider.name} (${state.selectedIpProvider.kind})`
+                        : undefined
+                  }
                   servers={state.serverDiscovery.servers}
+                  boundServers={state.serverDiscovery.boundServers}
                   selectedServerId={state.ipMeta.server_id ?? ''}
+                  selectedServerFallback={state.serverDiscovery.selectedServerFallback}
+                  hasRequested={state.serverDiscovery.hasRequested}
                   nodePublicIpv4={node.public_ipv4}
                   nodePublicIpv6={node.public_ipv6}
                   loading={state.serverDiscovery.isLoading}
                   refreshing={state.serverDiscovery.isFetching}
                   error={state.serverDiscovery.error}
                   fillingIps={state.serverDiscovery.fillingIps}
-                  onExpand={state.serverDiscovery.onExpand}
+                  onRequestLoad={state.serverDiscovery.requestLoad}
+                  onLoadServers={state.serverDiscovery.loadServers}
                   onRefresh={state.serverDiscovery.refresh}
                   onSelectServer={state.serverDiscovery.onSelectServer}
+                  onClearServer={state.serverDiscovery.onClearServer}
                   onFillNodeIps={state.serverDiscovery.onFillNodeIps}
+                  inlineOption={
+                    state.selectedIpDescriptor?.node_fields?.some(
+                      (f) => !DERIVED_VM_META_KEY_SET.has(f.key),
+                    ) ? (
+                      <ProviderMetaFieldsEditor
+                        key={`node-ip-primary-${state.selectedIpProvider?.kind ?? detail.ip_provider?.kind ?? state.ipProviderId}`}
+                        idPrefix="node-ip-meta"
+                        label={t('nodes.addDrawer.ipProviderMeta')}
+                        provider={state.selectedIpProvider}
+                        descriptor={state.selectedIpDescriptor}
+                        entries={state.ipMeta}
+                        hideDerivedServerFields
+                        embedded
+                        section="primary"
+                        onChange={state.setIpMeta}
+                      />
+                    ) : undefined
+                  }
+                >
+                  <ProviderMetaFieldsEditor
+                    key={`node-ip-override-${state.selectedIpProvider?.kind ?? detail.ip_provider?.kind ?? state.ipProviderId}`}
+                    idPrefix="node-ip-meta"
+                    label={t('nodes.addDrawer.ipProviderMeta')}
+                    provider={state.selectedIpProvider}
+                    descriptor={state.selectedIpDescriptor}
+                    entries={state.ipMeta}
+                    hideDerivedServerFields
+                    embedded
+                    section="override"
+                    onChange={state.setIpMeta}
+                  />
+                </ProviderServerPicker>
+              ) : (
+                <ProviderMetaFieldsEditor
+                  key={`node-ip-${state.selectedIpProvider?.kind ?? detail.ip_provider?.kind ?? state.ipProviderId}`}
+                  idPrefix="node-ip-meta"
+                  label={t('nodes.addDrawer.ipProviderMeta')}
+                  provider={state.selectedIpProvider}
+                  descriptor={state.selectedIpDescriptor}
+                  entries={state.ipMeta}
+                  onChange={state.setIpMeta}
                 />
-              ) : null}
-              <ProviderMetaFieldsEditor
-                key={`node-ip-${state.selectedIpProvider?.kind ?? detail.ip_provider?.kind ?? state.ipProviderId}`}
-                idPrefix="node-ip-meta"
-                label={t('nodes.addDrawer.ipProviderMeta')}
-                provider={state.selectedIpProvider}
-                descriptor={state.selectedIpDescriptor}
-                entries={state.ipMeta}
-                onChange={state.setIpMeta}
-              />
-            </div>
-          ) : null}
-          {state.dnsProviderId ? (
-            <ProviderMetaFieldsEditor
-              key={`node-dns-${state.selectedDnsProvider?.kind ?? detail.dns_provider?.kind ?? state.dnsProviderId}`}
-              idPrefix="node-dns-meta"
-              label={t('nodes.addDrawer.dnsProviderMeta')}
-              provider={state.selectedDnsProvider}
-              descriptor={state.selectedDnsDescriptor}
-              entries={state.dnsMeta}
-              onChange={state.setDnsMeta}
-            />
-          ) : null}
+              )
+            ) : null}
+          </div>
+
+          <div className="flex flex-col gap-3">
+            <FormField id="node-dns-provider" label={t('nodes.addDrawer.dnsProvider')}>
+              <Select
+                id="node-dns-provider"
+                value={state.dnsProviderId}
+                onChange={(e) => state.setDnsProviderId(e.target.value)}
+              >
+                <option value="">{t('nodes.ipTab.unboundNull')}</option>
+                {state.dnsProviders.map((p) => (
+                  <option key={p.id} value={String(p.id)}>
+                    {p.name} ({p.kind})
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+
+            {state.dnsProviderId ? (
+              state.dnsZones.supported ? (
+                <NodeDnsProviderEditor
+                  key={`node-dns-${state.selectedDnsProvider?.kind ?? detail.dns_provider?.kind ?? state.dnsProviderId}`}
+                  idPrefix="node-dns"
+                  provider={state.selectedDnsProvider}
+                  descriptor={state.selectedDnsDescriptor}
+                  zones={state.dnsZones.zones}
+                  hasRequestedZones={state.dnsZones.hasRequested}
+                  loadingZones={state.dnsZones.isLoading}
+                  refreshingZones={state.dnsZones.isFetching}
+                  zonesError={state.dnsZones.error}
+                  entries={state.dnsMeta}
+                  publicDomain={node.public_domain}
+                  nodeNameHint={node.name}
+                  onOpenZones={state.dnsZones.requestLoad}
+                  onRefreshZones={state.dnsZones.refresh}
+                  onChange={(next) => state.setDnsMeta(next)}
+                />
+              ) : (
+                <ProviderMetaFieldsEditor
+                  key={`node-dns-${state.selectedDnsProvider?.kind ?? detail.dns_provider?.kind ?? state.dnsProviderId}`}
+                  idPrefix="node-dns-meta"
+                  label={t('nodes.addDrawer.dnsProviderMeta')}
+                  provider={state.selectedDnsProvider}
+                  descriptor={state.selectedDnsDescriptor}
+                  entries={state.dnsMeta}
+                  onChange={state.setDnsMeta}
+                />
+              )
+            ) : null}
+          </div>
         </div>
       </form>
 

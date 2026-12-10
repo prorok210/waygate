@@ -939,7 +939,11 @@ export type paths = {
          * Generate a short-lived one-time join token for reverse-tunnel node onboarding
          * @description Generates a single-use enrollment token (persisted only as SHA-256 hash) and returns the
          *     ready-to-run `waygate-agent join` command including the control-plane CA SHA-256 fingerprint.
-         *     The plaintext token is returned once and cannot be retrieved again.
+         *     Optional onboarding presets (`host_label_base`, `public_domain`, `public_ipv4`, `public_ipv6`,
+         *     `enabled`, `ip_provider_id`/`ip_provider_meta`, `dns_provider_id`/`dns_provider_meta`) are
+         *     validated fail-closed and applied atomically when the agent enrolls. Returns `409 Conflict`
+         *     (`server_already_bound`) if `(ip_provider_id, ip_provider_meta.server_id)` is already bound
+         *     to an existing node. The plaintext token is returned once and cannot be retrieved again.
          */
         post: operations["createNodeJoinToken"];
         delete?: never;
@@ -2187,6 +2191,17 @@ export type components = {
         /** @enum {string} */
         ClientTransport: "xhttp" | "vision" | "ws" | "grpc" | "httpupgrade";
         CloudServerDTO: {
+            /**
+             * Format: int64
+             * @description ID of the cluster node currently bound to this cloud server (omitted when unbound).
+             * @example 1
+             */
+            bound_node_id?: number;
+            /**
+             * @description Name of the cluster node currently bound to this cloud server (omitted when unbound).
+             * @example edge-eu-01
+             */
+            bound_node_name?: string;
             /** @example eu-central-dc1 */
             datacenter?: string;
             /** @example ex-srv-1 */
@@ -2381,10 +2396,53 @@ export type components = {
         };
         CreateNodeJoinTokenRequest: {
             /**
+             * Format: int64
+             * @description Optional DNS provider ID to bind on enrollment.
+             */
+            dns_provider_id?: number | null;
+            /** @description Non-secret per-node DNS provider metadata (e.g. `zone_id`, `record_name`, `proxied`, `ttl`). */
+            dns_provider_meta?: {
+                [key: string]: string;
+            } | null;
+            /**
+             * @description Initial enabled state of the enrolled node (defaults to true).
+             * @default true
+             */
+            enabled: boolean;
+            /**
+             * @description Optional subscription host label preset applied on enrollment.
+             * @example Europe
+             */
+            host_label_base?: string;
+            /**
+             * Format: int64
+             * @description Optional VM/IP provider ID to bind on enrollment.
+             */
+            ip_provider_id?: number | null;
+            /** @description Non-secret per-node IP/VM provider metadata (e.g. `server_id`, `datacenter`). */
+            ip_provider_meta?: {
+                [key: string]: string;
+            } | null;
+            /**
              * @description Optional fixed node name assigned during enrollment.
              * @example eu-edge-01
              */
             node_name?: string;
+            /**
+             * @description Optional public DNS hostname preset applied on enrollment.
+             * @example edge1.example.com
+             */
+            public_domain?: string;
+            /**
+             * @description Optional public IPv4 preset applied on enrollment.
+             * @example 198.51.100.10
+             */
+            public_ipv4?: string;
+            /**
+             * @description Optional public IPv6 preset applied on enrollment.
+             * @example 2001:db8::10
+             */
+            public_ipv6?: string;
             /**
              * @description Token validity period in minutes (default 15, max 1440).
              * @default 15
@@ -3514,12 +3572,47 @@ export type components = {
             created_at: string;
             /** @example admin */
             created_by: string;
+            /**
+             * Format: int64
+             * @description Optional DNS provider ID bound when the agent enrolls.
+             */
+            dns_provider_id?: number | null;
+            /**
+             * @description Initial enabled state applied to the enrolled node (defaults to true).
+             * @example true
+             */
+            enabled?: boolean;
             /** Format: date-time */
             expires_at: string;
+            /**
+             * @description Optional preset subscription host label applied when the agent enrolls.
+             * @example Europe
+             */
+            host_label_base?: string;
             /** Format: int64 */
             id: number;
+            /**
+             * Format: int64
+             * @description Optional VM/IP provider ID bound when the agent enrolls.
+             */
+            ip_provider_id?: number | null;
             /** @example eu-edge-01 */
             node_name: string;
+            /**
+             * @description Optional preset public DNS hostname applied when the agent enrolls.
+             * @example edge1.example.com
+             */
+            public_domain?: string;
+            /**
+             * @description Optional preset public IPv4 applied when the agent enrolls.
+             * @example 198.51.100.10
+             */
+            public_ipv4?: string;
+            /**
+             * @description Optional preset public IPv6 applied when the agent enrolls.
+             * @example 2001:db8::10
+             */
+            public_ipv6?: string;
             /** Format: date-time */
             revoked_at: string | null;
             /** @enum {string} */
@@ -6803,6 +6896,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["ServiceUnavailable"];
         };

@@ -12,12 +12,13 @@ export interface ProviderLogoProps {
   kind: string;
   category?: ProviderCategory;
   source?: ProviderSource;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'xs' | 'sm' | 'md' | 'lg';
   variant?: 'brand' | 'mono';
   className?: string;
 }
 
 const TILE_SIZES = {
+  xs: { container: 'size-6 rounded-sm', icon: 14 },
   sm: { container: 'size-8 rounded-md', icon: 18 },
   md: { container: 'size-10 rounded-lg', icon: 22 },
   lg: { container: 'size-12 rounded-lg', icon: 26 },

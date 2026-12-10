@@ -547,6 +547,25 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 	var dnsProv ProviderDTO
 	require.NoError(t, json.Unmarshal(dnsProvRec.Body.Bytes(), &dnsProv))
 
+	// POST /api/v1/node-join-tokens with full onboarding presets
+	jtPresetRec := h.do(env, http.MethodPost, "/api/v1/node-join-tokens", map[string]any{
+		"node_name":         "contract-rev-preset",
+		"ttl_minutes":       30,
+		"host_label_base":   "Contract",
+		"public_domain":     "preset.example.com",
+		"public_ipv4":       "198.51.100.70",
+		"public_ipv6":       "2001:db8::70",
+		"enabled":           false,
+		"ip_provider_id":    vmProv.ID,
+		"ip_provider_meta":  map[string]any{"server_id": "srv-preset-1"},
+		"dns_provider_id":   dnsProv.ID,
+		"dns_provider_meta": map[string]any{"record_name": "preset.example.com"},
+	}, sess, http.StatusCreated)
+	var jtPresetResp CreateNodeJoinTokenResponse
+	require.NoError(t, json.Unmarshal(jtPresetRec.Body.Bytes(), &jtPresetResp))
+	h.do(env, http.MethodGet, "/api/v1/node-join-tokens", nil, sess, http.StatusOK)
+	h.do(env, http.MethodDelete, "/api/v1/node-join-tokens/"+strconv.FormatInt(jtPresetResp.ID, 10), nil, sess, http.StatusOK)
+
 	// POST /api/v1/nodes/probe-agent
 	nc.EXPECT().ProbeAgent(mock.Anything, "10.250.0.10:9223").Return(&clustersync.AgentProbeResult{
 		AgentAddr:      "10.250.0.10:9223",
@@ -1208,6 +1227,15 @@ func testOpenAPIIPProvidersAndRotations(t *testing.T, h *contractHarness) {
 		Enabled:            true,
 	}
 	require.NoError(t, env.st.CreateNode(ctx, node))
+
+	// GET /api/v1/providers/{id}/servers returns live bound_node_id & bound_node_name
+	boundServersRec := h.do(env, http.MethodGet, "/api/v1/providers/"+strconv.FormatInt(pluginProv.ID, 10)+"/servers", nil, sess, http.StatusOK)
+	var boundServersResp ProviderServersResponse
+	require.NoError(t, json.Unmarshal(boundServersRec.Body.Bytes(), &boundServersResp))
+	require.NotEmpty(t, boundServersResp.Items)
+	require.NotNil(t, boundServersResp.Items[0].BoundNodeID)
+	assert.Equal(t, node.ID, *boundServersResp.Items[0].BoundNodeID)
+	assert.Equal(t, node.Name, boundServersResp.Items[0].BoundNodeName)
 
 	// GET /api/v1/nodes/{id}/provider-info
 	pInfoRec := h.do(env, http.MethodGet, "/api/v1/nodes/"+strconv.FormatInt(node.ID, 10)+"/provider-info", nil, sess, http.StatusOK)

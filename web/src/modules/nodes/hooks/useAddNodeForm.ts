@@ -1,23 +1,24 @@
 import { useMemo, useState } from 'react';
 import { useForm, useStore } from '@tanstack/react-form';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type {
-  AgentProbeResponse,
-  CloudServerDTO,
-  NodeDTO,
-  ProviderDTO,
-  ProviderDescriptorDTO,
-} from '@/api/types';
+import type { AgentProbeResponse, CloudServerDTO, NodeDTO } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import { providersQueries } from '@/modules/providers';
 import { nodesApi, nodesKeys } from '../api/nodes.queries';
-import { ADD_NODE_DEFAULT_VALUES, addNodeFormSchema, buildCreateNodePayload } from '../model/addNode.schema';
+import {
+  ADD_NODE_DEFAULT_VALUES,
+  addNodeFormSchema,
+  buildCreateJoinTokenPayload,
+  buildCreateNodePayload,
+  buildNodePresetSummaryEntries,
+  formatNodePresetSummaryEntry,
+} from '../model/addNode.schema';
 import type { AddNodeFormValues } from '../model/addNode.schema';
+import { findMatchingZoneForDomain, normalizeDnsName } from '../model/dnsConfig';
 import { validateAgentAddr } from '../model/nodeValidation';
-import { applyCloudServerToMeta } from '../model/serverDiscovery';
-import { useProviderServers } from './useProviderServers';
+import { applyCloudServerToMeta, clearCloudServerFromMeta } from '../model/serverDiscovery';
+import { useNodeProviderBindings } from './useNodeProviderBindings';
 
 export interface UseAddNodeFormOptions {
   open: boolean;
@@ -42,29 +43,11 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
   const { t } = useI18n();
 
   const [apiError, setApiError] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [probeResult, setProbeResult] = useState<AgentProbeResponse | null>(null);
   const [probeError, setProbeError] = useState<string | null>(null);
   const [autoFilledFields, setAutoFilledFields] = useState<ProbeAutoFilledField[]>([]);
   const [preservedUserFields, setPreservedUserFields] = useState(false);
-
-  const providersQuery = useQuery({ ...providersQueries.list(), enabled: open });
-  const catalogQuery = useQuery({ ...providersQueries.catalog(), enabled: open });
-
-  const vmProviders = useMemo<ProviderDTO[]>(
-    () => (providersQuery.data?.items ?? []).filter((p) => p.category === 'vm'),
-    [providersQuery.data],
-  );
-  const dnsProviders = useMemo<ProviderDTO[]>(
-    () => (providersQuery.data?.items ?? []).filter((p) => p.category === 'dns'),
-    [providersQuery.data],
-  );
-  const descriptorByKind = useMemo(() => {
-    const map = new Map<string, ProviderDescriptorDTO>();
-    for (const d of catalogQuery.data?.items ?? []) {
-      map.set(d.kind, d);
-    }
-    return map;
-  }, [catalogQuery.data]);
 
   const createMutation = useMutation({
     mutationFn: async (values: AddNodeFormValues) => {
@@ -139,6 +122,12 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
     return typeof first === 'string' && first.length > 0 ? first : null;
   });
 
+  const bindings = useNodeProviderBindings({
+    enabled: open,
+    ipProviderId: values.ipProviderId,
+    dnsProviderId: values.dnsProviderId,
+  });
+
   const probeMutation = useMutation({
     mutationFn: (agentAddr: string) => nodesApi.probeAgent(agentAddr),
     onSuccess: (res) => {
@@ -198,8 +187,8 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
 
   const resetForm = () => {
     form.reset();
+    setSettingsOpen(false);
     setApiError(null);
-    setPickerOpen(false);
     clearProbeState();
   };
 
@@ -249,63 +238,131 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
     Object.keys(values.dnsProviderMeta).length > 0,
   );
 
-  const selectedIpProvider = useMemo(
-    () => vmProviders.find((p) => String(p.id) === values.ipProviderId),
-    [vmProviders, values.ipProviderId],
-  );
-  const selectedDnsProvider = useMemo(
-    () => dnsProviders.find((p) => String(p.id) === values.dnsProviderId),
-    [dnsProviders, values.dnsProviderId],
-  );
-  const selectedIpDescriptor = selectedIpProvider ? descriptorByKind.get(selectedIpProvider.kind) : undefined;
-  const selectedDnsDescriptor = selectedDnsProvider
-    ? descriptorByKind.get(selectedDnsProvider.kind)
-    : undefined;
+  const isIpLockedByProvider = Boolean(bindings.canDiscoverServers);
+  const isDnsLockedByProvider = Boolean(bindings.canManageDns);
+  const selectedServerId = (values.ipProviderMeta.server_id ?? '').trim();
+  const selectedCloudServer = selectedServerId
+    ? (bindings.providerServers.servers.find((s) => s.id === selectedServerId) ?? null)
+    : null;
+  const effectivePublicIpv4 = isIpLockedByProvider
+    ? (selectedCloudServer?.public_ipv4 ?? '').trim()
+    : values.publicIpv4;
+  const effectivePublicIpv6 = isIpLockedByProvider
+    ? (selectedCloudServer?.public_ipv6 ?? '').trim()
+    : values.publicIpv6;
 
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const canDiscoverServers = Boolean(open && selectedIpDescriptor?.capabilities.can_discover_servers);
-  const providerServers = useProviderServers(selectedIpProvider?.id, canDiscoverServers && pickerOpen);
+  const matchedZoneForManualDomain =
+    isDnsLockedByProvider && !(values.dnsProviderMeta.record_name ?? '').trim()
+      ? findMatchingZoneForDomain(values.publicDomain, bindings.dnsZones.zones)
+      : null;
+  const effectivePublicDomain = isDnsLockedByProvider
+    ? (values.dnsProviderMeta.record_name ?? '').trim() ||
+      (matchedZoneForManualDomain ? normalizeDnsName(values.publicDomain) : '')
+    : values.publicDomain;
+
+  const presetSummaryTags = useMemo(() => {
+    const entries = buildNodePresetSummaryEntries(
+      { ...values, publicDomain: effectivePublicDomain },
+      {
+        ipProviderName: bindings.selectedIpProvider?.name,
+        matchedServerName: selectedCloudServer?.name,
+        dnsProviderName: bindings.selectedDnsProvider?.name,
+      },
+    );
+    return entries.map((entry) => formatNodePresetSummaryEntry(entry, t));
+  }, [
+    bindings.selectedDnsProvider?.name,
+    bindings.selectedIpProvider?.name,
+    effectivePublicDomain,
+    selectedCloudServer?.name,
+    t,
+    values,
+  ]);
+
+  const manualReverseCount =
+    (values.hostLabelBase.trim() ? 1 : 0) + (!isDnsLockedByProvider && effectivePublicDomain.trim() ? 1 : 0);
+
+  const manualDirectCount =
+    manualReverseCount +
+    (values.wgIp.trim() ? 1 : 0) +
+    (!isIpLockedByProvider && effectivePublicIpv4.trim() ? 1 : 0) +
+    (!isIpLockedByProvider && effectivePublicIpv6.trim() ? 1 : 0);
+
+  const handleSelectServer = (srv: CloudServerDTO) => {
+    form.setFieldValue('ipProviderMeta', applyCloudServerToMeta(values.ipProviderMeta, srv));
+    form.setFieldValue('publicIpv4', (srv.public_ipv4 ?? '').trim());
+    form.setFieldValue('publicIpv6', (srv.public_ipv6 ?? '').trim());
+    afterFieldChange('ipProviderMeta');
+  };
+
+  const handleDnsMetaChange = (val: Record<string, string>, opts?: { fqdn?: string }) => {
+    form.setFieldValue('dnsProviderMeta', val);
+    afterFieldChange('dnsProviderMeta');
+
+    if (opts && opts.fqdn !== undefined) {
+      form.setFieldValue('publicDomain', opts.fqdn);
+      afterFieldChange('publicDomain');
+    }
+  };
+
+  const makeFieldSetter =
+    <K extends keyof AddNodeFormValues>(key: K, locked = false) =>
+    (val: AddNodeFormValues[K]) => {
+      if (locked) return;
+      form.setFieldValue(key, val as never);
+      afterFieldChange(key);
+    };
+
+  const buildEffectiveValues = (): AddNodeFormValues => ({
+    ...values,
+    publicIpv4: effectivePublicIpv4,
+    publicIpv6: effectivePublicIpv6,
+    publicDomain: effectivePublicDomain,
+    dnsProviderMeta:
+      isDnsLockedByProvider &&
+      matchedZoneForManualDomain &&
+      !(values.dnsProviderMeta.record_name ?? '').trim()
+        ? {
+            ...values.dnsProviderMeta,
+            zone_id: matchedZoneForManualDomain.id,
+            record_name: effectivePublicDomain,
+          }
+        : values.dnsProviderMeta,
+  });
 
   return {
     form,
-    vmProviders,
-    dnsProviders,
-    selectedIpProvider,
-    selectedDnsProvider,
-    selectedIpDescriptor,
-    selectedDnsDescriptor,
+    settingsOpen,
+    toggleSettingsOpen: () => setSettingsOpen((prev) => !prev),
+    presetSummaryTags,
+    buildJoinTokenPayload: () => buildCreateJoinTokenPayload(buildEffectiveValues()),
+    manualReverseCount,
+    manualDirectCount,
+    allProviders: bindings.allProviders,
+    descriptorByKind: bindings.descriptorByKind,
+    selectedIpProvider: bindings.selectedIpProvider,
+    selectedDnsProvider: bindings.selectedDnsProvider,
+    selectedIpDescriptor: bindings.selectedIpDescriptor,
+    selectedDnsDescriptor: bindings.selectedDnsDescriptor,
     serverDiscovery: {
-      supported: canDiscoverServers,
-      expanded: pickerOpen,
-      servers: providerServers.servers,
-      isLoading: providerServers.isLoading,
-      isFetching: providerServers.isFetching,
-      error: providerServers.error,
-      onExpand: () => setPickerOpen(true),
-      refresh: providerServers.refresh,
-      onSelectServer: (srv: CloudServerDTO) => {
-        const nextMeta = applyCloudServerToMeta(values.ipProviderMeta, srv);
-        form.setFieldValue('ipProviderMeta', nextMeta);
+      supported: bindings.canDiscoverServers,
+      servers: bindings.providerServers.servers,
+      boundServers: bindings.boundServers,
+      isLoading: bindings.providerServers.isLoading,
+      isFetching: bindings.providerServers.isFetching,
+      error: bindings.providerServers.error,
+      refresh: bindings.providerServers.refresh,
+      onSelectServer: handleSelectServer,
+      onClearServer: () => {
+        form.setFieldValue('ipProviderMeta', clearCloudServerFromMeta(values.ipProviderMeta));
         afterFieldChange('ipProviderMeta');
-      },
-      onFillNodeIps: (ips: { public_ipv4?: string; public_ipv6?: string }) => {
-        if (ips.public_ipv4 && !values.publicIpv4.trim()) {
-          form.setFieldValue('publicIpv4', ips.public_ipv4);
-          afterFieldChange('publicIpv4');
+        if (isIpLockedByProvider) {
+          form.setFieldValue('publicIpv4', '');
+          form.setFieldValue('publicIpv6', '');
         }
-        if (ips.public_ipv6 && !values.publicIpv6.trim()) {
-          form.setFieldValue('publicIpv6', ips.public_ipv6);
-          afterFieldChange('publicIpv6');
-        }
-        const matched = providerServers.servers.find((s) => s.id === values.ipProviderMeta.server_id);
-        toast({
-          severity: 'success',
-          title: t('nodes.serverDiscovery.prefilledNotice', {
-            name: matched?.name ?? values.ipProviderMeta.server_id ?? '',
-          }),
-        });
       },
     },
+    dnsZones: bindings.dnsZones,
     probe: {
       result: probeResult,
       error: probeError,
@@ -316,65 +373,39 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
     },
     fields: {
       ...values,
-      setName: (val: string) => {
-        form.setFieldValue('name', val);
-        afterFieldChange('name');
-      },
-      setHostLabelBase: (val: string) => {
-        form.setFieldValue('hostLabelBase', val);
-        afterFieldChange('hostLabelBase');
-      },
-      setAgentAddr: (val: string) => {
-        form.setFieldValue('agentAddr', val);
-        afterFieldChange('agentAddr');
-      },
-      setWgIp: (val: string) => {
-        form.setFieldValue('wgIp', val);
-        afterFieldChange('wgIp');
-      },
-      setPublicIpv4: (val: string) => {
-        form.setFieldValue('publicIpv4', val);
-        afterFieldChange('publicIpv4');
-      },
-      setPublicIpv6: (val: string) => {
-        form.setFieldValue('publicIpv6', val);
-        afterFieldChange('publicIpv6');
-      },
-      setPublishIpv6: (val: boolean) => {
-        form.setFieldValue('publishIpv6', val);
-        afterFieldChange('publishIpv6');
-      },
-      setPublicDomain: (val: string) => {
-        form.setFieldValue('publicDomain', val);
-        afterFieldChange('publicDomain');
-      },
-      setEnabled: (val: boolean) => {
-        form.setFieldValue('enabled', val);
-        afterFieldChange('enabled');
-      },
+      publicIpv4: effectivePublicIpv4,
+      publicIpv6: effectivePublicIpv6,
+      publicDomain: effectivePublicDomain,
+      isIpLockedByProvider,
+      hasSelectedVmServer: Boolean(selectedCloudServer),
+      isDnsLockedByProvider,
+      setName: makeFieldSetter('name'),
+      setHostLabelBase: makeFieldSetter('hostLabelBase'),
+      setAgentAddr: makeFieldSetter('agentAddr'),
+      setWgIp: makeFieldSetter('wgIp'),
+      setPublicIpv4: makeFieldSetter('publicIpv4', isIpLockedByProvider),
+      setPublicIpv6: makeFieldSetter('publicIpv6', isIpLockedByProvider),
+      setPublicDomain: makeFieldSetter('publicDomain', isDnsLockedByProvider),
+      setEnabled: makeFieldSetter('enabled'),
       setIpProviderId: (val: string) => {
-        form.setFieldValue('ipProviderId', val);
-        setPickerOpen(false);
-        if (!val) {
-          form.setFieldValue('ipProviderMeta', {});
+        if (!val && isIpLockedByProvider) {
+          form.setFieldValue('publicIpv4', effectivePublicIpv4);
+          form.setFieldValue('publicIpv6', effectivePublicIpv6);
         }
+        form.setFieldValue('ipProviderId', val);
+        form.setFieldValue('ipProviderMeta', {});
         afterFieldChange('ipProviderId');
       },
       setDnsProviderId: (val: string) => {
-        form.setFieldValue('dnsProviderId', val);
-        if (!val) {
-          form.setFieldValue('dnsProviderMeta', {});
+        if (!val && isDnsLockedByProvider) {
+          form.setFieldValue('publicDomain', effectivePublicDomain);
         }
+        form.setFieldValue('dnsProviderId', val);
+        form.setFieldValue('dnsProviderMeta', {});
         afterFieldChange('dnsProviderId');
       },
-      setIpProviderMeta: (val: Record<string, string>) => {
-        form.setFieldValue('ipProviderMeta', val);
-        afterFieldChange('ipProviderMeta');
-      },
-      setDnsProviderMeta: (val: Record<string, string>) => {
-        form.setFieldValue('dnsProviderMeta', val);
-        afterFieldChange('dnsProviderMeta');
-      },
+      setIpProviderMeta: makeFieldSetter('ipProviderMeta'),
+      setDnsProviderMeta: handleDnsMetaChange,
     },
     errors: {
       submitError: apiError ?? formValidationError,
@@ -386,6 +417,17 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
     resetForm,
     handleSubmit: () => {
       setApiError(null);
+      const effective = buildEffectiveValues();
+      if (isIpLockedByProvider) {
+        form.setFieldValue('publicIpv4', effective.publicIpv4);
+        form.setFieldValue('publicIpv6', effective.publicIpv6);
+      }
+      if (isDnsLockedByProvider) {
+        form.setFieldValue('publicDomain', effective.publicDomain);
+        if (effective.dnsProviderMeta !== values.dnsProviderMeta) {
+          form.setFieldValue('dnsProviderMeta', effective.dnsProviderMeta);
+        }
+      }
       void form.handleSubmit();
     },
   };

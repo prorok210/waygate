@@ -3,6 +3,7 @@ import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 import {
   Menu as SdkMenu,
   MenuContent as SdkMenuContent,
+  MenuGroup as SdkMenuGroup,
   MenuGroupLabel as SdkMenuGroupLabel,
   MenuItem as SdkMenuItem,
   MenuSeparator as SdkMenuSeparator,
@@ -129,6 +130,10 @@ DropdownMenuItem.displayName = 'DropdownMenuItem';
 
 export function DropdownMenuSeparator({ className }: { className?: string }) {
   return <SdkMenuSeparator className={cn('my-1 h-px bg-line-hairline', className)} />;
+}
+
+export function DropdownMenuGroup({ children, className }: { children: ReactNode; className?: string }) {
+  return <SdkMenuGroup className={className}>{children}</SdkMenuGroup>;
 }
 
 export function DropdownMenuLabel({ children, className }: { children: ReactNode; className?: string }) {

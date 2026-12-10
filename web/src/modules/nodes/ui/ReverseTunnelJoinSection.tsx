@@ -5,6 +5,8 @@ import {
   Copy,
   FormField,
   InlineAlertBanner,
+  Pill,
+  PillLabel,
   Select,
   StatusBadge,
   Terminal,
@@ -20,6 +22,8 @@ export interface ReverseTunnelJoinSectionProps {
   onNodeNameChange: (val: string) => void;
   ttlMinutes: string;
   onTtlMinutesChange: (val: string) => void;
+  appliedPresetTags?: readonly string[];
+  hideActions?: boolean;
   generated: CreateNodeJoinTokenResponse | null;
   remainingSec: number;
   isExpired: boolean;
@@ -39,6 +43,8 @@ export function ReverseTunnelJoinSection({
   onNodeNameChange,
   ttlMinutes,
   onTtlMinutesChange,
+  appliedPresetTags = [],
+  hideActions = false,
   generated,
   remainingSec,
   isExpired,
@@ -61,9 +67,9 @@ export function ReverseTunnelJoinSection({
 
   return (
     <div data-testid="reverse-tunnel-join-section" className="flex flex-col gap-4">
-      <div className="rounded-md border border-line-hairline bg-elevated px-3.5 py-2.5 text-[0.8125rem] text-fg-secondary">
+      <p className="text-[0.8125rem] leading-relaxed text-fg-secondary">
         {t('nodes.addDrawer.reverseIntro')}
-      </div>
+      </p>
 
       {!loadingStatus && !tunnelEnabled ? (
         <InlineAlertBanner
@@ -103,38 +109,6 @@ export function ReverseTunnelJoinSection({
         </FormField>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          variant="primary"
-          size="md"
-          data-testid="generate-join-command-btn"
-          leftIcon={<Terminal size={15} />}
-          loading={isGenerating}
-          disabled={!tunnelEnabled}
-          onClick={onGenerate}
-        >
-          {isGenerating
-            ? t('nodes.addDrawer.reverseGenerating')
-            : generated
-              ? t('nodes.addDrawer.reverseRegenerateBtn')
-              : t('nodes.addDrawer.reverseGenerateBtn')}
-        </Button>
-
-        {generated ? (
-          <Button
-            type="button"
-            variant="danger-outline"
-            size="md"
-            data-testid="revoke-join-token-btn"
-            loading={isRevoking}
-            onClick={onRevoke}
-          >
-            {t('nodes.addDrawer.reverseRevokeBtn')}
-          </Button>
-        ) : null}
-      </div>
-
       {generated ? (
         <div
           data-testid="reverse-join-command-box"
@@ -165,6 +139,24 @@ export function ReverseTunnelJoinSection({
             <code>{generated.join_command}</code>
           </pre>
 
+          {appliedPresetTags.length > 0 ? (
+            <div
+              data-testid="reverse-join-preset-summary"
+              className="flex flex-col gap-1.5 rounded-md border border-line-hairline bg-elevated/45 px-3 py-2"
+            >
+              <span className="type-meta text-fg-secondary">
+                {t('nodes.addDrawer.reversePresetAppliedNote')}
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {appliedPresetTags.map((tag) => (
+                  <Pill key={tag} size="sm" className="border-line-rim bg-surface text-fg">
+                    <PillLabel>{tag}</PillLabel>
+                  </Pill>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
           <div className="flex items-center justify-between gap-3">
             <span className="type-meta min-w-0 flex-1 text-fg-secondary">
               {t('nodes.addDrawer.reverseOneTimeNote')}
@@ -181,6 +173,40 @@ export function ReverseTunnelJoinSection({
               {copied ? t('nodes.addDrawer.reverseCopiedBtn') : t('nodes.addDrawer.reverseCopyBtn')}
             </Button>
           </div>
+        </div>
+      ) : null}
+
+      {!hideActions ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="primary"
+            size="md"
+            data-testid="generate-join-command-btn"
+            leftIcon={<Terminal size={15} />}
+            loading={isGenerating}
+            disabled={!tunnelEnabled}
+            onClick={onGenerate}
+          >
+            {isGenerating
+              ? t('nodes.addDrawer.reverseGenerating')
+              : generated
+                ? t('nodes.addDrawer.reverseRegenerateBtn')
+                : t('nodes.addDrawer.reverseGenerateBtn')}
+          </Button>
+
+          {generated ? (
+            <Button
+              type="button"
+              variant="danger-outline"
+              size="md"
+              data-testid="revoke-join-token-btn"
+              loading={isRevoking}
+              onClick={onRevoke}
+            >
+              {t('nodes.addDrawer.reverseRevokeBtn')}
+            </Button>
+          ) : null}
         </div>
       ) : null}
     </div>

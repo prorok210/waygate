@@ -315,6 +315,28 @@ export const MOCK_CLOUD_SERVERS: Record<number, CloudServerDTO[]> = {
       primary_ipv4_id: '9005',
       primary_ipv6_id: '9006',
     },
+    {
+      id: '100401',
+      name: 'edge-fi-05-vm',
+      status: 'running',
+      datacenter: 'hel1-dc2',
+      location: 'hel1',
+      server_type: 'cpx11',
+      public_ipv4: '198.51.100.105',
+      public_ipv6: '2001:db8::105',
+      primary_ipv4_id: '9007',
+      primary_ipv6_id: '9008',
+    },
+    {
+      id: '100501',
+      name: 'edge-nl-06-vm',
+      status: 'running',
+      datacenter: 'nbg1-dc3',
+      location: 'nbg1',
+      server_type: 'cx22',
+      public_ipv6: '2001:db8::106',
+      primary_ipv6_id: '9010',
+    },
   ],
 };
 

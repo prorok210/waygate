@@ -1665,7 +1665,12 @@ func (s *Server) routeProviderServers(w http.ResponseWriter, r *http.Request) {
 	}
 	if !refresh {
 		if cached, ok := s.getCachedProviderServers(id, p.UpdatedAt); ok {
-			writeJSON(w, http.StatusOK, ProviderServersResponse{Items: cached})
+			enriched, bindErr := s.attachServerBindings(r.Context(), id, cached)
+			if bindErr != nil {
+				writeStoreError(w, bindErr, "", "")
+				return
+			}
+			writeJSON(w, http.StatusOK, ProviderServersResponse{Items: enriched})
 			return
 		}
 	}
@@ -1684,7 +1689,45 @@ func (s *Server) routeProviderServers(w http.ResponseWriter, r *http.Request) {
 	}
 	items := cloudServersToDTO(servers)
 	s.setCachedProviderServers(id, p.UpdatedAt, items)
-	writeJSON(w, http.StatusOK, ProviderServersResponse{Items: items})
+	enriched, err := s.attachServerBindings(r.Context(), id, items)
+	if err != nil {
+		writeStoreError(w, err, "", "")
+		return
+	}
+	writeJSON(w, http.StatusOK, ProviderServersResponse{Items: enriched})
+}
+
+func (s *Server) attachServerBindings(ctx context.Context, providerID int64, items []CloudServerDTO) ([]CloudServerDTO, error) {
+	out := slices.Clone(items)
+	if len(out) == 0 {
+		return out, nil
+	}
+	nodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
+	if err != nil {
+		return nil, err
+	}
+	boundByServerID := make(map[string]store.Node)
+	for _, n := range nodes {
+		if n.IPProviderID == nil || *n.IPProviderID != providerID {
+			continue
+		}
+		meta := parseProviderMetaOrEmpty(n.IPProviderMetaJSON)
+		sid := strings.TrimSpace(meta["server_id"])
+		if sid == "" {
+			continue
+		}
+		if _, exists := boundByServerID[sid]; !exists {
+			boundByServerID[sid] = n
+		}
+	}
+	for i := range out {
+		if bound, ok := boundByServerID[strings.TrimSpace(out[i].ID)]; ok {
+			nodeID := bound.ID
+			out[i].BoundNodeID = &nodeID
+			out[i].BoundNodeName = bound.Name
+		}
+	}
+	return out, nil
 }
 
 var errResolverUnavailable = errors.New("provider resolver is not configured")

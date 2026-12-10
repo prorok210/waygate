@@ -46,7 +46,8 @@ describe('Reverse tunnel UI & onboarding', () => {
     });
     const revokeSpy = vi.spyOn(nodesApi, 'revokeJoinToken').mockResolvedValue({ ok: true });
 
-    const { wrapper } = renderWithProviders(<AddNodeDrawer open onOpenChange={() => {}} />);
+    const onOpenChange = vi.fn();
+    const { wrapper } = renderWithProviders(<AddNodeDrawer open onOpenChange={onOpenChange} />);
     render(wrapper);
 
     expect(await screen.findByTestId('reverse-tunnel-join-section')).toBeInTheDocument();
@@ -54,9 +55,17 @@ describe('Reverse tunnel UI & onboarding', () => {
     await user.type(screen.getByLabelText(/Node Name/i), 'edge-rev-01');
     await user.click(screen.getByTestId('generate-join-command-btn'));
 
-    expect(createSpy).toHaveBeenCalledWith({ node_name: 'edge-rev-01', ttl_minutes: 15 });
-    expect(await screen.findByTestId('reverse-join-command-box')).toBeInTheDocument();
+    expect(createSpy).toHaveBeenCalledWith({
+      node_name: 'edge-rev-01',
+      ttl_minutes: 15,
+      enabled: true,
+    });
+    // Generating closes the creation dialog and opens the dedicated Node Join Command modal
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(await screen.findByRole('heading', { name: 'Node Join Command' })).toBeInTheDocument();
+    expect(screen.getByTestId('reverse-join-command-box')).toBeInTheDocument();
     expect(screen.getByTestId('reverse-join-command-text')).toHaveTextContent('waygate-agent join');
+    expect(screen.queryByTestId('reverse-tunnel-join-section')).not.toBeInTheDocument();
 
     await user.click(screen.getByTestId('revoke-join-token-btn'));
     expect(revokeSpy).toHaveBeenCalledWith(42);
@@ -65,6 +74,63 @@ describe('Reverse tunnel UI & onboarding', () => {
     // Switching to Direct connection reveals legacy agent_addr form.
     await user.click(screen.getByRole('radio', { name: /Direct connection/i }));
     expect(screen.getByLabelText(/mTLS Agent Address/i)).toBeInTheDocument();
+  });
+
+  it('keeps One-Command node settings & providers collapsed by default and surfaces configured presets on generate', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
+    vi.spyOn(nodesApi, 'listJoinTokens').mockResolvedValue({
+      items: [],
+      total: 0,
+      tunnel_enabled: true,
+      server_url: 'tls://tunnel.example.com:9443',
+      ca_sha256: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+    });
+    const createSpy = vi.spyOn(nodesApi, 'createJoinToken').mockResolvedValue({
+      id: 43,
+      token: 'wgj_preset_token',
+      node_name: 'edge-rev-02',
+      server_url: 'tls://tunnel.example.com:9443',
+      ca_sha256: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+      join_command: 'waygate-agent join --server tls://tunnel.example.com:9443 --token wgj_preset_token',
+      tunnel_enabled: true,
+      expires_at: new Date(Date.now() + 15 * 60_000).toISOString(),
+      created_at: new Date().toISOString(),
+    });
+
+    const { wrapper } = renderWithProviders(<AddNodeDrawer open onOpenChange={() => {}} />);
+    render(wrapper);
+
+    const toggle = await screen.findByTestId('node-settings-toggle');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByLabelText(/^Host Label/i)).not.toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/Node Name/i), 'edge-rev-02');
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await user.type(screen.getByLabelText(/^Host Label/i), 'DE Reverse');
+    await user.type(screen.getByLabelText(/Public Hostname/i), 'rev-de.example.com');
+
+    expect(toggle).toHaveTextContent('2 configured');
+
+    // Switching One-command -> Direct -> One-command preserves shared fields and expanded state.
+    await user.click(screen.getByRole('radio', { name: /Direct connection/i }));
+    expect(screen.getByLabelText(/Node Name/i)).toHaveValue('edge-rev-02');
+    expect(screen.getByLabelText(/^Host Label/i)).toHaveValue('DE Reverse');
+    expect(screen.getByLabelText(/Public Hostname/i)).toHaveValue('rev-de.example.com');
+    await user.click(screen.getByRole('radio', { name: /One-command join/i }));
+
+    await user.click(screen.getByTestId('generate-join-command-btn'));
+    expect(createSpy).toHaveBeenCalledWith({
+      node_name: 'edge-rev-02',
+      ttl_minutes: 15,
+      host_label_base: 'DE Reverse',
+      public_domain: 'rev-de.example.com',
+      enabled: true,
+    });
+    const summary = await screen.findByTestId('reverse-join-preset-summary');
+    expect(summary).toHaveTextContent('Label: DE Reverse');
+    expect(summary).toHaveTextContent('Domain: rev-de.example.com');
   });
 
   it('computes agent status and renders NodeConnectionBadge for reverse connected/disconnected and direct nodes', () => {

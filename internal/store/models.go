@@ -416,15 +416,32 @@ type SubscriptionChain struct {
 // NodeJoinToken represents a row in the node_join_tokens table.
 // Only the SHA-256 hex digest of the join token is persisted.
 type NodeJoinToken struct {
-	ID         int64
-	TokenHash  string
-	NodeName   string
-	CreatedBy  string
-	ExpiresAt  time.Time
-	UsedAt     *time.Time
-	UsedNodeID *int64
-	RevokedAt  *time.Time
-	CreatedAt  time.Time
+	ID                  int64
+	TokenHash           string
+	NodeName            string
+	HostLabelBase       string
+	PublicDomain        string
+	PublicIPv4          string
+	PublicIPv6          string
+	Enabled             *bool // nil defaults to true on create
+	IPProviderID        *int64
+	IPProviderMetaJSON  string
+	DNSProviderID       *int64
+	DNSProviderMetaJSON string
+	CreatedBy           string
+	ExpiresAt           time.Time
+	UsedAt              *time.Time
+	UsedNodeID          *int64
+	RevokedAt           *time.Time
+	CreatedAt           time.Time
+}
+
+// EffectiveEnabled returns the initial enabled state for the enrolled node (default true).
+func (t NodeJoinToken) EffectiveEnabled() bool {
+	if t.Enabled == nil {
+		return true
+	}
+	return *t.Enabled
 }
 
 // Status derives the lifecycle state ("active", "used", "revoked", or "expired") at now.

@@ -342,6 +342,46 @@ func (s *Server) encryptRealityPrivateKey(w http.ResponseWriter, privKey string)
 	return enc, true
 }
 
+func writeNodeMutationStoreError(w http.ResponseWriter, err error, notFoundMsg, conflictMsg string) {
+	var boundErr *store.ProviderServerBoundError
+	if errors.As(err, &boundErr) {
+		writeError(w, http.StatusConflict, "server_already_bound",
+			fmt.Sprintf("cloud server %s is already bound to node %q", boundErr.ServerID, boundErr.NodeName))
+		return
+	}
+	writeStoreError(w, err, notFoundMsg, conflictMsg)
+}
+
+func (s *Server) findBoundServerConflict(ctx context.Context, ipProviderID *int64, ipProviderMetaJSON string, excludeNodeID int64) (*store.ProviderServerBoundError, error) {
+	if ipProviderID == nil || *ipProviderID <= 0 {
+		return nil, nil
+	}
+	meta := parseProviderMetaOrEmpty(ipProviderMetaJSON)
+	serverID := strings.TrimSpace(meta["server_id"])
+	if serverID == "" {
+		return nil, nil
+	}
+	nodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range nodes {
+		if n.ID == excludeNodeID || n.IPProviderID == nil || *n.IPProviderID != *ipProviderID {
+			continue
+		}
+		otherMeta := parseProviderMetaOrEmpty(n.IPProviderMetaJSON)
+		if strings.TrimSpace(otherMeta["server_id"]) == serverID {
+			return &store.ProviderServerBoundError{
+				ProviderID: *ipProviderID,
+				ServerID:   serverID,
+				NodeID:     n.ID,
+				NodeName:   n.Name,
+			}, nil
+		}
+	}
+	return nil, nil
+}
+
 func (s *Server) handleCreateNode(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext) {
 	var req createNodeRequest
 	if err := decodeStrictJSON(w, r, &req, false); err != nil {
@@ -371,7 +411,7 @@ func (s *Server) handleCreateNode(w http.ResponseWriter, r *http.Request, ac *au
 	}
 
 	if err := s.store.CreateNode(r.Context(), node); err != nil {
-		writeStoreError(w, err, "", "node with this name already exists")
+		writeNodeMutationStoreError(w, err, "", "node with this name already exists")
 		return
 	}
 
@@ -670,7 +710,7 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *aut
 	}
 
 	if err := s.store.UpdateNode(r.Context(), node); err != nil {
-		writeStoreError(w, err, "node not found", "node with this name already exists")
+		writeNodeMutationStoreError(w, err, "node not found", "node with this name already exists")
 		return
 	}
 	s.notifyNodePostUpdate(prevNode.ConnectionMode, prevAgentAddr, prevIPv4, prevIPv6, node)
@@ -706,6 +746,13 @@ func (s *Server) coordinatePatchCoreSwitch(w http.ResponseWriter, r *http.Reques
 			writeError(w, http.StatusConflict, "conflict", "node with this name already exists")
 			return false
 		}
+	}
+	if boundConflict, err := s.findBoundServerConflict(r.Context(), node.IPProviderID, node.IPProviderMetaJSON, node.ID); err != nil {
+		writeStoreError(w, err, "", "")
+		return false
+	} else if boundConflict != nil {
+		writeNodeMutationStoreError(w, boundConflict, "", "")
+		return false
 	}
 	node.ConfigTemplateEnc = ""
 	if !explicitConfigMode {

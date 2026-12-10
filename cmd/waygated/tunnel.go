@@ -237,30 +237,13 @@ func (a *App) handleAgentEnroll(ctx context.Context, req tunnel.EnrollRequest, r
 		nodeCertPEM = signedPEM
 
 		nodeName := resolveEnrolledNodeName(tok.NodeName, reqName, agentID)
-		return &store.Node{
-			Name:               nodeName,
-			ConnectionMode:     store.NodeConnectionModeReverse,
-			AgentID:            agentID,
-			AgentAddr:          "",
-			CoreType:           core.CoreTypeNone,
-			CoreConfigJSON:     "{}",
-			ConfigMode:         core.ConfigModeManaged,
-			AgentVersion:       agentVer,
-			InstalledCoresJSON: "[]",
-			CoreRunning:        false,
-			Enabled:            true,
-		}, nil
+		return buildEnrolledNodeFromToken(tok, nodeName, agentID, agentVer), nil
 	})
 	if err != nil {
 		return mapEnrollError(err)
 	}
 
-	_ = a.authMgr.Audit().Record(ctx, "agent-enroll", "node.enroll", "node", strconv.FormatInt(node.ID, 10), map[string]any{
-		"name":            node.Name,
-		"agent_id":        node.AgentID,
-		"connection_mode": node.ConnectionMode,
-		"remote_ip":       remoteIP,
-	})
+	_ = a.authMgr.Audit().Record(ctx, "agent-enroll", "node.enroll", "node", strconv.FormatInt(node.ID, 10), enrolledNodeAuditMeta(node, remoteIP))
 	a.publishEnrolledNodeEvent(node, now)
 
 	return &tunnel.EnrollResponse{
@@ -270,6 +253,55 @@ func (a *App) handleAgentEnroll(ctx context.Context, req tunnel.EnrollRequest, r
 		CACertPEM:   string(caCertPEM),
 		NodeCertPEM: string(nodeCertPEM),
 	}, http.StatusCreated, "", nil
+}
+
+func buildEnrolledNodeFromToken(tok store.NodeJoinToken, nodeName, agentID, agentVer string) *store.Node {
+	ipMetaJSON := "{}"
+	if tok.IPProviderID != nil {
+		ipMetaJSON = tok.IPProviderMetaJSON
+	}
+	dnsMetaJSON := "{}"
+	if tok.DNSProviderID != nil {
+		dnsMetaJSON = tok.DNSProviderMetaJSON
+	}
+	return &store.Node{
+		Name:                nodeName,
+		ConnectionMode:      store.NodeConnectionModeReverse,
+		AgentID:             agentID,
+		AgentAddr:           "",
+		PublicIPv4:          tok.PublicIPv4,
+		PublicIPv6:          tok.PublicIPv6,
+		PublicDomain:        tok.PublicDomain,
+		HostLabelBase:       tok.HostLabelBase,
+		IPProviderID:        cloneOptionalInt64(tok.IPProviderID),
+		IPProviderMetaJSON:  ipMetaJSON,
+		DNSProviderID:       cloneOptionalInt64(tok.DNSProviderID),
+		DNSProviderMetaJSON: dnsMetaJSON,
+		CoreType:            core.CoreTypeNone,
+		CoreConfigJSON:      "{}",
+		ConfigMode:          core.ConfigModeManaged,
+		AgentVersion:        agentVer,
+		InstalledCoresJSON:  "[]",
+		CoreRunning:         false,
+		Enabled:             tok.EffectiveEnabled(),
+	}
+}
+
+func enrolledNodeAuditMeta(node *store.Node, remoteIP string) map[string]any {
+	meta := map[string]any{
+		"name":            node.Name,
+		"agent_id":        node.AgentID,
+		"connection_mode": node.ConnectionMode,
+		"enabled":         node.Enabled,
+		"remote_ip":       remoteIP,
+	}
+	if node.IPProviderID != nil {
+		meta["ip_provider_id"] = *node.IPProviderID
+	}
+	if node.DNSProviderID != nil {
+		meta["dns_provider_id"] = *node.DNSProviderID
+	}
+	return meta
 }
 
 func (a *App) publishEnrolledNodeEvent(node *store.Node, now time.Time) {
@@ -286,10 +318,21 @@ func (a *App) publishEnrolledNodeEvent(node *store.Node, now time.Time) {
 	})
 }
 
+func cloneOptionalInt64(p *int64) *int64 {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
 func mapEnrollError(err error) (*tunnel.EnrollResponse, int, string, error) {
+	var boundErr *store.ProviderServerBoundError
 	switch {
 	case errors.Is(err, store.ErrInvalidJoinToken):
 		return nil, http.StatusUnauthorized, "invalid_token", errors.New("invalid or expired join token")
+	case errors.As(err, &boundErr):
+		return nil, http.StatusConflict, "server_already_bound", errors.New("cloud server is already bound to another node")
 	case errors.Is(err, store.ErrConflict):
 		return nil, http.StatusConflict, "conflict", errors.New("a node with this name already exists")
 	case errors.Is(err, errEnrollPKIUnavailable):

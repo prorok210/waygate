@@ -9,6 +9,7 @@ export interface UseProviderServersResult {
   isLoading: boolean;
   isFetching: boolean;
   error: string | null;
+  load: () => Promise<CloudServerDTO[]>;
   refresh: () => void;
 }
 
@@ -34,6 +35,15 @@ export function useProviderServers(
     retry: false,
   });
 
+  const load = useCallback(async (): Promise<CloudServerDTO[]> => {
+    if (validId === null) return [];
+    const data = await queryClient.fetchQuery({
+      ...providersQueries.servers(validId),
+      retry: false,
+    });
+    return data.items ?? [];
+  }, [queryClient, validId]);
+
   const refresh = useCallback(() => {
     if (validId === null || !enabled) return;
     void queryClient.fetchQuery({
@@ -48,6 +58,7 @@ export function useProviderServers(
     isLoading: active && query.isLoading,
     isFetching: active && query.isFetching,
     error: active ? formatError(query.error) : null,
+    load,
     refresh,
   };
 }

@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { CreateNodeJoinTokenResponse, NodeConnectionMode } from '@/api/types';
+import type {
+  CreateNodeJoinTokenRequest,
+  CreateNodeJoinTokenResponse,
+  NodeConnectionMode,
+} from '@/api/types';
 import { ApiError } from '@/api/client';
+import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { nodesMutations } from '../api/nodes.mutations';
 import { nodesKeys, nodesQueries } from '../api/nodes.queries';
@@ -18,12 +23,13 @@ export function formatCountdown(seconds: number): string {
 
 export function useReverseJoinToken() {
   const queryClient = useQueryClient();
+  const { toast } = useToast();
   const { t } = useI18n();
 
   const [selectedMode, setSelectedMode] = useState<NodeConnectionMode | null>(null);
-  const [nodeName, setNodeName] = useState('');
   const [ttlMinutes, setTtlMinutes] = useState('15');
   const [generated, setGenerated] = useState<CreateNodeJoinTokenResponse | null>(null);
+  const [appliedPresetTags, setAppliedPresetTags] = useState<string[]>([]);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -73,14 +79,20 @@ export function useReverseJoinToken() {
     return () => window.clearTimeout(id);
   }, [copied]);
 
-  const handleGenerate = () => {
+  const handleGenerate = (
+    request: Omit<CreateNodeJoinTokenRequest, 'ttl_minutes'>,
+    presetTags: readonly string[] = [],
+    onSuccess?: () => void,
+  ) => {
     setError(null);
     const parsedTtl = Number.parseInt(ttlMinutes, 10);
     const ttl = Number.isFinite(parsedTtl) && parsedTtl >= 1 && parsedTtl <= 1440 ? parsedTtl : 15;
-    const trimmedName = nodeName.trim();
+    const trimmedName = (request.node_name ?? '').trim();
+    const snapshotTags = [...presetTags];
 
     createMutation.mutate(
       {
+        ...request,
         node_name: trimmedName || undefined,
         ttl_minutes: ttl,
       },
@@ -88,8 +100,10 @@ export function useReverseJoinToken() {
         onSuccess: (res) => {
           setNowMs(Date.now());
           setGenerated(res);
+          setAppliedPresetTags(snapshotTags);
           setCopied(false);
           void queryClient.invalidateQueries({ queryKey: nodesKeys.joinTokens() });
+          onSuccess?.();
         },
         onError: (err) => {
           if (err instanceof ApiError) {
@@ -110,7 +124,12 @@ export function useReverseJoinToken() {
     revokeMutation.mutate(generated.id, {
       onSuccess: () => {
         setGenerated(null);
+        setAppliedPresetTags([]);
         setCopied(false);
+        toast({
+          severity: 'success',
+          title: t('nodes.addDrawer.reverseRevokedToast'),
+        });
         void queryClient.invalidateQueries({ queryKey: nodesKeys.joinTokens() });
       },
       onError: (err) => {
@@ -138,11 +157,18 @@ export function useReverseJoinToken() {
     );
   };
 
+  const clearGenerated = () => {
+    setGenerated(null);
+    setAppliedPresetTags([]);
+    setCopied(false);
+    setError(null);
+  };
+
   const reset = () => {
     setSelectedMode(null);
-    setNodeName('');
     setTtlMinutes('15');
     setGenerated(null);
+    setAppliedPresetTags([]);
     setCopied(false);
     setError(null);
   };
@@ -153,11 +179,10 @@ export function useReverseJoinToken() {
     tunnelEnabled,
     loadingStatus: tokensQuery.isLoading,
     serverUrl: tokensQuery.data?.server_url ?? '',
-    nodeName,
-    setNodeName,
     ttlMinutes,
     setTtlMinutes,
     generated,
+    appliedPresetTags,
     remainingSec,
     isExpired: Boolean(generated) && remainingSec <= 0,
     copied,
@@ -167,6 +192,7 @@ export function useReverseJoinToken() {
     handleGenerate,
     handleRevoke,
     handleCopyCommand,
+    clearGenerated,
     reset,
   };
 }

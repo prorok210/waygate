@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { selectRadixOption, selectRadixOptionByLabel } from '../fixtures/radix-select';
+import { selectRadixOption } from '../fixtures/radix-select';
 import { RFC_NODES, uniqueSuffix } from '../fixtures/test-data';
 import { ApiTestClient, expect, loginViaAPI, test } from '../fixtures/waygated-harness';
 
@@ -73,7 +73,8 @@ test.describe('Server Discovery & Cloud VM Status (#223)', () => {
       await expect(page).toHaveURL(/\/providers$/);
       await expect(page.getByRole('table').getByText(exampleProvName)).toBeVisible();
 
-      // 2. Open AddNodeDrawer, enter RFC public IP matching ex-srv-1 (198.51.100.10), pick provider, and Find by IP.
+      // 2. Open AddNodeDrawer, bind provider via Bind Provider menu, select ex-srv-1 in searchable Combobox,
+      //    verify IPv4/IPv6 are auto-filled and locked by the provider, and create the node.
       await page.goto(`${isolated.baseURL}/nodes`);
       await page.getByRole('button', { name: 'Add Node' }).first().click();
       const nodeDialog = page.getByRole('dialog');
@@ -86,29 +87,26 @@ test.describe('Server Discovery & Cloud VM Status (#223)', () => {
       const nodeName = uniqueSuffix('disc-node');
       await nodeDialog.locator('#add-node-name').fill(nodeName);
       await nodeDialog.locator('#add-node-agent-addr').fill(isolated.agentAddr);
-      await nodeDialog.locator('#add-node-wg-ip').fill(RFC_NODES.alpha.wg_ip);
-      await nodeDialog.locator('#add-node-domain').fill(`${nodeName}.example.com`);
-      await nodeDialog.locator('#add-node-ipv4').fill('198.51.100.10');
-      await nodeDialog.locator('#add-node-ipv6').fill('2001:db8::10');
 
-      const ipProviderSelect = nodeDialog.locator('#add-node-ip-provider');
-      await ipProviderSelect.scrollIntoViewIfNeeded();
-      await selectRadixOptionByLabel(page, ipProviderSelect, exampleProvName);
+      await nodeDialog.getByTestId('add-node-bind-provider-btn').click();
+      await page.getByRole('menuitem', { name: new RegExp(exampleProvName) }).click();
 
       const picker = nodeDialog.getByTestId('add-node-server-discovery');
       await expect(picker).toBeVisible();
-      await picker.getByRole('button', { name: 'Select server from provider' }).click();
-      await expect(picker.getByText('Matches node IP')).toBeVisible();
+      const serverInput = picker.locator('#add-node-server-picker');
+      await serverInput.click();
+      await page.locator('[role="option"][data-option-value="ex-srv-1"]').click();
+      await expect(picker).toContainText('example-eu-edge-1');
+      await expect(picker).toContainText('198.51.100.10');
 
-      await picker.getByRole('button', { name: 'Find by IP' }).click();
-      await expect(nodeDialog.locator('#add-ip-meta-server_id')).toHaveValue('ex-srv-1');
-
-      // Expand Advanced options inside AddNodeDrawer and verify datacenter/location/primary_ip_id_* autofilled.
-      await nodeDialog.getByRole('button', { name: /Advanced options/i }).click();
-      await expect(nodeDialog.locator('#add-ip-meta-datacenter')).toHaveValue('eu-central-dc1');
-      await expect(nodeDialog.locator('#add-ip-meta-home_location')).toHaveValue('eu-central');
-      await expect(nodeDialog.locator('#add-ip-meta-primary_ip_id_ipv4')).toHaveValue('ex-ipv4-100');
-      await expect(nodeDialog.locator('#add-ip-meta-primary_ip_id_ipv6')).toHaveValue('ex-ipv6-100');
+      // Expand Manual settings and verify public IPv4/IPv6 are filled and locked by the VM provider.
+      await nodeDialog.getByTestId('node-settings-toggle').click();
+      await expect(nodeDialog.locator('#add-node-ipv4')).toHaveValue('198.51.100.10');
+      await expect(nodeDialog.locator('#add-node-ipv4')).toBeDisabled();
+      await expect(nodeDialog.locator('#add-node-ipv6')).toHaveValue('2001:db8::10');
+      await expect(nodeDialog.locator('#add-node-ipv6')).toBeDisabled();
+      await nodeDialog.locator('#add-node-wg-ip').fill(RFC_NODES.alpha.wg_ip);
+      await nodeDialog.locator('#add-node-domain').fill(`${nodeName}.example.com`);
 
       const createResponsePromise = page.waitForResponse(
         (res) => res.url().includes('/api/v1/nodes') && res.request().method() === 'POST',
@@ -116,8 +114,44 @@ test.describe('Server Discovery & Cloud VM Status (#223)', () => {
       await nodeDialog.getByRole('button', { name: 'Create Node' }).click();
       const createResp = await createResponsePromise;
       expect(createResp.status()).toBe(201);
-      const createdNode = (await createResp.json()) as { id: number };
+      const createdNode = (await createResp.json()) as {
+        id: number;
+        ip_provider_id?: number;
+        ip_provider_meta?: Record<string, string>;
+      };
+      expect(createdNode.ip_provider_meta?.server_id).toBe('ex-srv-1');
+      expect(createdNode.ip_provider_meta?.datacenter).toBe('eu-central-dc1');
+      expect(createdNode.ip_provider_meta?.home_location).toBe('eu-central');
+      expect(createdNode.ip_provider_meta?.primary_ip_id_ipv4).toBe('ex-ipv4-100');
+      expect(createdNode.ip_provider_meta?.primary_ip_id_ipv6).toBe('ex-ipv6-100');
       await expect(nodeDialog).toBeHidden();
+
+      // 2b. Verify bound server ex-srv-1 is disabled in Add Node Combobox and rejected with 409 via API.
+      await page.getByRole('button', { name: 'Add Node' }).first().click();
+      await expect(nodeDialog).toBeVisible();
+      await nodeDialog.getByTestId('add-node-bind-provider-btn').click();
+      await page.getByRole('menuitem', { name: new RegExp(exampleProvName) }).click();
+      await nodeDialog.locator('#add-node-server-picker').click();
+      const boundOption = page.locator('[role="option"][data-option-value="ex-srv-1"]');
+      await expect(boundOption).toBeVisible();
+      await expect(boundOption).toHaveAttribute('aria-disabled', 'true');
+      await expect(boundOption).toContainText(nodeName);
+      await page.keyboard.press('Escape');
+      await nodeDialog.getByRole('button', { name: 'Cancel' }).click();
+      const discardBtn = page.getByRole('button', { name: 'Discard Changes' });
+      if (await discardBtn.isVisible().catch(() => false)) {
+        await discardBtn.click();
+      }
+      await expect(nodeDialog).toBeHidden();
+
+      const dupResp = await api.requestRaw('POST', '/api/v1/nodes', {
+        name: uniqueSuffix('dup-srv-node'),
+        agent_addr: isolated.secondaryAgentAddr,
+        core_type: 'none',
+        ip_provider_id: createdNode.ip_provider_id,
+        ip_provider_meta: { server_id: 'ex-srv-1' },
+      });
+      expect(dupResp.status).toBe(409);
 
       // 3. Open NodeDetailPage IP & Providers tab -> live Cloud VM card shows Running and synced IPs.
       await page.goto(`${isolated.baseURL}/nodes/${createdNode.id}?tab=ip`);
@@ -130,8 +164,10 @@ test.describe('Server Discovery & Cloud VM Status (#223)', () => {
       // 4. Switch bound server to ex-srv-2 (off, 203.0.113.200) -> save -> drift banner appears -> Sync IP clears drift.
       const tabPicker = page.getByTestId('node-ip-tab-server-discovery');
       await expect(tabPicker).toBeVisible();
-      await tabPicker.getByRole('button', { name: 'Select server from provider' }).click();
-      await selectRadixOption(page, tabPicker.locator('#node-ip-tab-server-picker'), 'ex-srv-2');
+      await tabPicker.locator('#node-ip-tab-server-picker').click();
+      await page.locator('[role="option"][data-option-value="ex-srv-2"]').click();
+      await expect(tabPicker.getByTestId('node-ip-tab-selected-server-summary')).toContainText('#ex-srv-2');
+      await tabPicker.getByRole('button', { name: /Manual server parameters/i }).click();
       await expect(page.locator('#node-ip-meta-server_id')).toHaveValue('ex-srv-2');
       await page.getByRole('button', { name: 'Save Bindings' }).click();
 
@@ -237,7 +273,8 @@ test.describe('Server Discovery & Cloud VM Status (#223)', () => {
         });
       });
 
-      // 2. Open AddNodeDrawer, enter IPv4 matching box-4869, select Sprintbox, and Find by IP.
+      // 2. Open AddNodeDrawer, bind Sprintbox provider + select box-4869 from searchable Combobox,
+      //    verify IPv4/IPv6 auto-fill & lock, and create the node.
       await page.goto(`${isolated.baseURL}/nodes`);
       await page.getByRole('button', { name: 'Add Node' }).first().click();
       const nodeDialog = page.getByRole('dialog');
@@ -250,21 +287,23 @@ test.describe('Server Discovery & Cloud VM Status (#223)', () => {
       const nodeName = uniqueSuffix('sb-node');
       await nodeDialog.locator('#add-node-name').fill(nodeName);
       await nodeDialog.locator('#add-node-agent-addr').fill(isolated.agentAddr);
-      await nodeDialog.locator('#add-node-wg-ip').fill(RFC_NODES.beta.wg_ip);
-      await nodeDialog.locator('#add-node-domain').fill(`${nodeName}.example.com`);
-      await nodeDialog.locator('#add-node-ipv4').fill('198.51.100.117');
-      await nodeDialog.locator('#add-node-ipv6').fill('2001:db8::4:30');
 
-      const ipProviderSelect = nodeDialog.locator('#add-node-ip-provider');
-      await ipProviderSelect.scrollIntoViewIfNeeded();
-      await selectRadixOptionByLabel(page, ipProviderSelect, sbProvName);
+      await nodeDialog.getByTestId('add-node-bind-provider-btn').click();
+      await page.getByRole('menuitem', { name: new RegExp(sbProvName) }).click();
 
       const picker = nodeDialog.getByTestId('add-node-server-discovery');
       await expect(picker).toBeVisible();
-      await picker.getByRole('button', { name: 'Select server from provider' }).click();
-      await expect(picker.getByText('Matches node IP')).toBeVisible();
-      await picker.getByRole('button', { name: 'Find by IP' }).click();
-      await expect(nodeDialog.locator('#add-ip-meta-server_id')).toHaveValue('box-4869');
+      await picker.locator('#add-node-server-picker').click();
+      await page.locator('[role="option"][data-option-value="box-4869"]').click();
+      await expect(picker).toContainText('debian12-32gb-2gb-1core');
+
+      await nodeDialog.getByTestId('node-settings-toggle').click();
+      await expect(nodeDialog.locator('#add-node-ipv4')).toHaveValue('198.51.100.117');
+      await expect(nodeDialog.locator('#add-node-ipv4')).toBeDisabled();
+      await expect(nodeDialog.locator('#add-node-ipv6')).toHaveValue('2001:db8::4:30');
+      await expect(nodeDialog.locator('#add-node-ipv6')).toBeDisabled();
+      await nodeDialog.locator('#add-node-wg-ip').fill(RFC_NODES.beta.wg_ip);
+      await nodeDialog.locator('#add-node-domain').fill(`${nodeName}.example.com`);
 
       const createNodePromise = page.waitForResponse(
         (res) => res.url().endsWith('/api/v1/nodes') && res.request().method() === 'POST',
@@ -331,6 +370,112 @@ test.describe('Server Discovery & Cloud VM Status (#223)', () => {
       const changeIpDialog = page.getByRole('dialog');
       await expect(changeIpDialog.locator('#change-ip-new-ipv4')).toBeVisible();
       await expect(changeIpDialog.getByRole('radio', { name: 'Via Provider (Auto)' })).toHaveCount(0);
+    } finally {
+      verifyClean();
+      await isolated.stop();
+    }
+  });
+
+  test('binds DNS & VM providers by capability in AddNodeDrawer, locks Public Hostname, toggles Proxied & footer Enabled switch', async ({
+    startIsolated,
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const isolated = await startIsolated({ withExamplePlugins: true });
+    const verifyClean = await attachErrorGuards(page);
+
+    try {
+      const api = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
+      await page.context().addCookies(api.toPlaywrightCookies());
+
+      const vmProvName = uniqueSuffix('cap-vm');
+      const dnsProvName = uniqueSuffix('cap-cf');
+      await api.post('/api/v1/providers', {
+        name: vmProvName,
+        kind: 'example-vm',
+        config: { api_token: 'example-e2e-token' },
+      });
+      await api.post('/api/v1/providers', {
+        name: dnsProvName,
+        kind: 'cloudflare',
+        config: { api_token: 'cf-e2e-placeholder-token', zone_id: 'zone-e2e-1' },
+      });
+
+      await page.route('**/api/v1/providers/zones', async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            items: [
+              { id: 'zone-e2e-1', name: 'example.com', status: 'active' },
+              { id: 'zone-e2e-2', name: 'example.net', status: 'active' },
+            ],
+          }),
+        });
+      });
+
+      await page.goto(`${isolated.baseURL}/nodes`);
+      await page.getByRole('button', { name: 'Add Node' }).first().click();
+      const nodeDialog = page.getByRole('dialog');
+      await expect(nodeDialog).toBeVisible();
+      const directMode = nodeDialog.getByText(/Direct connection/i);
+      if (await directMode.isVisible().catch(() => false)) {
+        await directMode.click();
+      }
+
+      const nodeName = uniqueSuffix('dns-cap-node');
+      await nodeDialog.locator('#add-node-name').fill(nodeName);
+      await nodeDialog.locator('#add-node-agent-addr').fill(isolated.agentAddr);
+
+      // Bind VM provider + DNS provider via + Bind provider menu; button remains visible & disabled once full.
+      const bindBtn = nodeDialog.getByTestId('add-node-bind-provider-btn');
+      await bindBtn.click();
+      await page.getByRole('menuitem', { name: new RegExp(vmProvName) }).click();
+      await expect(bindBtn).toBeEnabled();
+
+      await bindBtn.click();
+      await page.getByRole('menuitem', { name: new RegExp(dnsProvName) }).click();
+      await expect(bindBtn).toBeVisible();
+      await expect(bindBtn).toBeDisabled();
+
+      // Configure server in VM picker and subdomain + Cloudflare Proxied switch in DNS editor.
+      await nodeDialog.locator('#add-node-server-picker').click();
+      await page.locator('[role="option"][data-option-value="ex-srv-1"]').click();
+
+      await expect(nodeDialog.locator('#add-node-dns-dns-subdomain')).toBeEnabled();
+      await nodeDialog.locator('#add-node-dns-dns-subdomain').fill('fi-edge');
+      await nodeDialog.getByRole('button', { name: /Advanced DNS options/i }).click();
+      await nodeDialog.locator('#add-node-dns-dns-proxied').click();
+
+      // Expand Manual settings -> verify Public Hostname, IPv4, IPv6 are synced and locked by providers.
+      await nodeDialog.getByTestId('node-settings-toggle').click();
+      await expect(nodeDialog.locator('#add-node-domain')).toHaveValue('fi-edge.example.com');
+      await expect(nodeDialog.locator('#add-node-domain')).toBeDisabled();
+      await expect(nodeDialog.locator('#add-node-ipv4')).toHaveValue('198.51.100.10');
+      await expect(nodeDialog.locator('#add-node-ipv4')).toBeDisabled();
+
+      // Toggle footer "Enabled on creation" switch OFF and create the node.
+      await nodeDialog.locator('#add-node-enabled').click();
+
+      const createRespPromise = page.waitForResponse(
+        (res) => res.url().endsWith('/api/v1/nodes') && res.request().method() === 'POST',
+      );
+      await nodeDialog.getByRole('button', { name: 'Create Node' }).click();
+      const createResp = await createRespPromise;
+      expect(createResp.status()).toBe(201);
+      const created = (await createResp.json()) as {
+        enabled: boolean;
+        public_domain: string;
+        public_ipv4: string;
+        dns_provider_meta?: Record<string, string>;
+      };
+      expect(created.enabled).toBe(false);
+      expect(created.public_domain).toBe('fi-edge.example.com');
+      expect(created.public_ipv4).toBe('198.51.100.10');
+      expect(created.dns_provider_meta?.zone_id).toBe('zone-e2e-1');
+      expect(created.dns_provider_meta?.record_name).toBe('fi-edge.example.com');
+      expect(created.dns_provider_meta?.proxied).toBe('true');
     } finally {
       verifyClean();
       await isolated.stop();

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ADD_NODE_DEFAULT_VALUES, addNodeFormSchema, buildCreateNodePayload } from './addNode.schema';
+import {
+  ADD_NODE_DEFAULT_VALUES,
+  addNodeFormSchema,
+  buildCreateJoinTokenPayload,
+  buildCreateNodePayload,
+  buildNodePresetSummaryEntries,
+} from './addNode.schema';
 
 describe('addNode.schema (agent-first)', () => {
   it('validates node name, agent_addr, and secret-free provider metadata', () => {
@@ -81,5 +87,46 @@ describe('addNode.schema (agent-first)', () => {
         dns_provider_meta: { zone_id: 'z-1' },
       });
     }
+  });
+
+  it('builds reverse join-token preset payload cleanly and deduplicates DNS-managed domain summary chips', () => {
+    const values = {
+      ...ADD_NODE_DEFAULT_VALUES,
+      name: '  rev-fi-01  ',
+      hostLabelBase: 'Finland',
+      publicDomain: 'fi1.example.com',
+      publicIpv4: '198.51.100.51',
+      publicIpv6: '2001:db8::51',
+      enabled: false,
+      ipProviderId: '1',
+      ipProviderMeta: { server_id: '100401', empty: '   ' },
+      dnsProviderId: '3',
+      dnsProviderMeta: { zone_id: 'z-1', record_name: 'fi1.example.com', proxied: 'true' },
+    };
+
+    expect(buildCreateJoinTokenPayload(values)).toEqual({
+      node_name: 'rev-fi-01',
+      host_label_base: 'Finland',
+      public_domain: 'fi1.example.com',
+      public_ipv4: '198.51.100.51',
+      public_ipv6: '2001:db8::51',
+      enabled: false,
+      ip_provider_id: 1,
+      ip_provider_meta: { server_id: '100401' },
+      dns_provider_id: 3,
+      dns_provider_meta: { zone_id: 'z-1', record_name: 'fi1.example.com', proxied: 'true' },
+    });
+
+    const summary = buildNodePresetSummaryEntries(values, {
+      ipProviderName: 'hetzner-prod',
+      matchedServerName: 'edge-fi-05-vm',
+      dnsProviderName: 'cf-dns',
+    });
+    expect(summary).toEqual([
+      { kind: 'label', value: 'Finland' },
+      { kind: 'vmServer', value: 'hetzner-prod', secondary: 'edge-fi-05-vm' },
+      { kind: 'dnsRecord', value: 'fi1.example.com' },
+      { kind: 'disabled' },
+    ]);
   });
 });

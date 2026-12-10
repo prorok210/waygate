@@ -426,3 +426,109 @@ func createJoinTokenHelper(t *testing.T, hc *http.Client, csrf, baseURL, nodeNam
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&out))
 	return out
 }
+
+func TestReverseTunnelEnrollmentAppliesPresetsAndEnforcesServerUniquenessE2E(t *testing.T) {
+	app, _, hc, csrf := setupE2EAppWithTunnel(t)
+	baseURL := "http://" + app.AdminAddr()
+
+	// 1. Create VM and DNS providers.
+	vmResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/providers", map[string]any{
+		"name":   "e2e-hetzner",
+		"kind":   "hetzner",
+		"config": map[string]string{"api_token": "e2e-hetzner-placeholder-token"},
+	})
+	defer func() { _ = vmResp.Body.Close() }()
+	require.Equal(t, http.StatusCreated, vmResp.StatusCode)
+	var vmProv server.ProviderDTO
+	require.NoError(t, json.NewDecoder(vmResp.Body).Decode(&vmProv))
+
+	dnsResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/providers", map[string]any{
+		"name":   "e2e-cloudflare",
+		"kind":   "cloudflare",
+		"config": map[string]string{"api_token": "e2e-cf-placeholder-token", "zone_id": "zone-e2e-1"},
+	})
+	defer func() { _ = dnsResp.Body.Close() }()
+	require.Equal(t, http.StatusCreated, dnsResp.StatusCode)
+	var dnsProv server.ProviderDTO
+	require.NoError(t, json.NewDecoder(dnsResp.Body).Decode(&dnsProv))
+
+	// 2. Create two join tokens before enrollment targeting the SAME cloud server_id.
+	presetPayload := map[string]any{
+		"node_name":         "rev-preset-01",
+		"ttl_minutes":       15,
+		"host_label_base":   "Helsinki",
+		"public_domain":     "hel1.example.com",
+		"public_ipv4":       "198.51.100.77",
+		"public_ipv6":       "2001:db8::77",
+		"enabled":           false,
+		"ip_provider_id":    vmProv.ID,
+		"ip_provider_meta":  map[string]string{"server_id": "srv-77", "datacenter": "hel1-dc2"},
+		"dns_provider_id":   dnsProv.ID,
+		"dns_provider_meta": map[string]string{"zone_id": "zone-e2e-1", "record_name": "hel1.example.com", "proxied": "true"},
+	}
+	tok1Resp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/node-join-tokens", presetPayload)
+	defer func() { _ = tok1Resp.Body.Close() }()
+	require.Equal(t, http.StatusCreated, tok1Resp.StatusCode)
+	var tok1 server.CreateNodeJoinTokenResponse
+	require.NoError(t, json.NewDecoder(tok1Resp.Body).Decode(&tok1))
+
+	tok2Resp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/node-join-tokens", map[string]any{
+		"node_name":        "rev-preset-02",
+		"ttl_minutes":      15,
+		"ip_provider_id":   vmProv.ID,
+		"ip_provider_meta": map[string]string{"server_id": "srv-77"},
+	})
+	defer func() { _ = tok2Resp.Body.Close() }()
+	require.Equal(t, http.StatusCreated, tok2Resp.StatusCode)
+	var tok2 server.CreateNodeJoinTokenResponse
+	require.NoError(t, json.NewDecoder(tok2Resp.Body).Decode(&tok2))
+
+	// 3. First enrollment applies all presets atomically onto the newly created node.
+	enrolled, err := tunnel.Enroll(context.Background(), tunnel.EnrollClientConfig{
+		ServerAddr:   "tls://" + app.TunnelAddr(),
+		Token:        tok1.Token,
+		CASHA256:     tok1.CASHA256,
+		AgentVersion: "1.2.0-e2e",
+	})
+	require.NoError(t, err)
+
+	detailResp := doAdminJSON(t, hc, "", http.MethodGet, baseURL+"/api/v1/nodes/"+strconv.FormatInt(enrolled.NodeID, 10)+"/detail", nil)
+	defer func() { _ = detailResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, detailResp.StatusCode)
+	var detail server.NodeDetailDTO
+	require.NoError(t, json.NewDecoder(detailResp.Body).Decode(&detail))
+	assert.Equal(t, "rev-preset-01", detail.Node.Name)
+	assert.Equal(t, "Helsinki", detail.Node.HostLabelBase)
+	assert.Equal(t, "hel1.example.com", detail.Node.PublicDomain)
+	assert.Equal(t, "198.51.100.77", detail.Node.PublicIPv4)
+	assert.Equal(t, "2001:db8::77", detail.Node.PublicIPv6)
+	assert.False(t, detail.Node.Enabled)
+	require.NotNil(t, detail.Node.IPProviderID)
+	assert.Equal(t, vmProv.ID, *detail.Node.IPProviderID)
+	assert.Equal(t, map[string]string{"server_id": "srv-77", "datacenter": "hel1-dc2"}, detail.Node.IPProviderMeta)
+	require.NotNil(t, detail.Node.DNSProviderID)
+	assert.Equal(t, dnsProv.ID, *detail.Node.DNSProviderID)
+	assert.Equal(t, map[string]string{"zone_id": "zone-e2e-1", "record_name": "hel1.example.com", "proxied": "true"}, detail.Node.DNSProviderMeta)
+
+	// 4. Second token targeting the same server_id fails closed with 409 and remains revocable.
+	_, err = tunnel.Enroll(context.Background(), tunnel.EnrollClientConfig{
+		ServerAddr: "tls://" + app.TunnelAddr(),
+		Token:      tok2.Token,
+		CASHA256:   tok2.CASHA256,
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "409")
+
+	revoke2 := doAdminJSON(t, hc, csrf, http.MethodDelete, baseURL+"/api/v1/node-join-tokens/"+strconv.FormatInt(tok2.ID, 10), nil)
+	defer func() { _ = revoke2.Body.Close() }()
+	require.Equal(t, http.StatusOK, revoke2.StatusCode)
+
+	// 5. Creating another join token for the now-bound server_id returns 409 immediately.
+	tok3Resp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/node-join-tokens", map[string]any{
+		"node_name":        "rev-preset-03",
+		"ip_provider_id":   vmProv.ID,
+		"ip_provider_meta": map[string]string{"server_id": "srv-77"},
+	})
+	defer func() { _ = tok3Resp.Body.Close() }()
+	require.Equal(t, http.StatusConflict, tok3Resp.StatusCode)
+}

@@ -3,25 +3,33 @@ import { fn } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
 import type { CloudServerDTO } from '@/api/types';
 import { MOCK_CLOUD_SERVERS } from '@/app/mocks/fixturesProviders';
+import type { BoundServerInfo } from '../model/serverDiscovery';
 import { ProviderServerPicker, type ProviderServerPickerProps } from './ProviderServerPicker';
 
 const SAMPLE_SERVERS: CloudServerDTO[] = MOCK_CLOUD_SERVERS[1] ?? [];
 
+const BOUND_SERVERS = new Map<string, BoundServerInfo>([
+  ['100201', { nodeId: 1, nodeName: 'core-de-02' }],
+  ['100101', { nodeId: 2, nodeName: 'edge-eu-01' }],
+]);
+
+const ALL_BOUND_SERVERS = new Map<string, BoundServerInfo>(
+  SAMPLE_SERVERS.map((srv, idx) => [srv.id, { nodeId: idx + 1, nodeName: `node-0${idx + 1}` }]),
+);
+
 function InteractivePicker(props: ProviderServerPickerProps) {
   const [selectedId, setSelectedId] = useState(props.selectedServerId);
-  const [expanded, setExpanded] = useState(props.expanded);
   return (
     <ProviderServerPicker
       {...props}
-      expanded={expanded}
       selectedServerId={selectedId}
-      onExpand={() => {
-        setExpanded(true);
-        props.onExpand();
-      }}
       onSelectServer={(srv) => {
         setSelectedId(srv.id);
         props.onSelectServer(srv);
+      }}
+      onClearServer={() => {
+        setSelectedId('');
+        props.onClearServer?.();
       }}
     />
   );
@@ -32,37 +40,40 @@ const meta = preview.meta({
   component: ProviderServerPicker,
   args: {
     idPrefix: 'story-picker',
-    expanded: true,
     servers: SAMPLE_SERVERS,
-    selectedServerId: '100201',
-    nodePublicIpv4: '192.0.2.10',
-    nodePublicIpv6: '2001:db8::10',
+    boundServers: BOUND_SERVERS,
+    selectedServerId: '100401',
+    nodePublicIpv4: '198.51.100.105',
+    nodePublicIpv6: '2001:db8::105',
     loading: false,
     refreshing: false,
     error: null,
     fillingIps: false,
-    onExpand: fn(),
     onRefresh: fn(),
     onSelectServer: fn(),
+    onClearServer: fn(),
     onFillNodeIps: fn(),
   },
 });
 
-export const CollapsedTrigger = meta.story({
+export const WithBoundAndFreeServers = meta.story({
   render: (args) => <InteractivePicker {...args} />,
-  args: {
-    expanded: false,
-  },
 });
 
-export const MatchedByNodeIP = meta.story({
+export const AllServersBound = meta.story({
   render: (args) => <InteractivePicker {...args} />,
+  args: {
+    boundServers: ALL_BOUND_SERVERS,
+    selectedServerId: '',
+    nodePublicIpv4: '',
+    nodePublicIpv6: '',
+  },
 });
 
 export const EmptyNodeIPsBehindNAT = meta.story({
   render: (args) => <InteractivePicker {...args} />,
   args: {
-    selectedServerId: '100101',
+    selectedServerId: '100401',
     nodePublicIpv4: '',
     nodePublicIpv6: '',
   },
@@ -100,7 +111,7 @@ export const MobileNarrow = meta.story({
   args: {
     nodePublicIpv4: '',
     nodePublicIpv6: '',
-    selectedServerId: '100301',
+    selectedServerId: '100401',
   },
 });
 
@@ -110,7 +121,7 @@ export const RussianLocale = meta.story({
   },
   render: (args) => <InteractivePicker {...args} />,
   args: {
-    selectedServerId: '100201',
+    selectedServerId: '100401',
     nodePublicIpv4: '',
     nodePublicIpv6: '',
   },

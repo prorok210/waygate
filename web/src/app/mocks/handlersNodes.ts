@@ -27,6 +27,22 @@ const MOCK_CA_SHA256 = '0123456789abcdef0123456789abcdef0123456789abcdef01234567
 const MOCK_TUNNEL_URL = 'tls://tunnel.example.com:9443';
 let mockJoinTokenNextId = 100;
 
+function findMockBoundServerConflict(
+  ipProviderId: number | null | undefined,
+  ipProviderMeta: Record<string, string> | null | undefined,
+  excludeNodeId?: number,
+): NodeDTO | undefined {
+  if (typeof ipProviderId !== 'number' || ipProviderId <= 0) return undefined;
+  const serverId = (ipProviderMeta?.server_id ?? '').trim();
+  if (!serverId) return undefined;
+  return listMockNodes().find(
+    (n) =>
+      n.id !== excludeNodeId &&
+      n.ip_provider_id === ipProviderId &&
+      (n.ip_provider_meta?.server_id ?? '').trim() === serverId,
+  );
+}
+
 export const nodeHandlers = [
   http.get('/api/v1/cores', () => HttpResponse.json({ items: MOCK_CORES })),
   http.get('/api/v1/node-join-tokens', () =>
@@ -40,6 +56,16 @@ export const nodeHandlers = [
   ),
   http.post('/api/v1/node-join-tokens', async ({ request }) => {
     const body = (await request.json().catch(() => ({}))) as Partial<CreateNodeJoinTokenRequest>;
+    const conflict = findMockBoundServerConflict(body.ip_provider_id, body.ip_provider_meta);
+    if (conflict) {
+      return HttpResponse.json(
+        {
+          code: 'server_already_bound',
+          error: `cloud server ${body.ip_provider_meta?.server_id} is already bound to node "${conflict.name}"`,
+        },
+        { status: 409 },
+      );
+    }
     const id = mockJoinTokenNextId++;
     const ttlMin = typeof body.ttl_minutes === 'number' && body.ttl_minutes > 0 ? body.ttl_minutes : 15;
     const nodeName = (body.node_name ?? '').trim();
@@ -77,11 +103,36 @@ export const nodeHandlers = [
   ),
   http.post('/api/v1/nodes', async ({ request }) => {
     const body = (await request.json().catch(() => ({}))) as Partial<CreateNodeRequest>;
+    const conflict = findMockBoundServerConflict(body.ip_provider_id, body.ip_provider_meta);
+    if (conflict) {
+      return HttpResponse.json(
+        {
+          code: 'server_already_bound',
+          error: `cloud server ${body.ip_provider_meta?.server_id} is already bound to node "${conflict.name}"`,
+        },
+        { status: 409 },
+      );
+    }
     return HttpResponse.json(createMockNode(body), { status: 201 });
   }),
   http.patch('/api/v1/nodes/:id', async ({ params, request }) => {
+    const id = parseId(params.id);
+    const existing = getMockNode(id);
+    if (!existing) return notFound('node');
     const patch = (await request.json().catch(() => ({}))) as Partial<NodeDTO>;
-    const updated = patchMockNode(parseId(params.id), patch);
+    const nextProviderId = 'ip_provider_id' in patch ? patch.ip_provider_id : existing.ip_provider_id;
+    const nextMeta = 'ip_provider_meta' in patch ? patch.ip_provider_meta : existing.ip_provider_meta;
+    const conflict = findMockBoundServerConflict(nextProviderId, nextMeta, id);
+    if (conflict) {
+      return HttpResponse.json(
+        {
+          code: 'server_already_bound',
+          error: `cloud server ${nextMeta?.server_id} is already bound to node "${conflict.name}"`,
+        },
+        { status: 409 },
+      );
+    }
+    const updated = patchMockNode(id, patch);
     return updated ? HttpResponse.json(updated) : notFound('node');
   }),
   http.delete('/api/v1/nodes/:id', ({ params }) => {

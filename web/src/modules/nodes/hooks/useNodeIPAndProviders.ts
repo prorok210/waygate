@@ -1,22 +1,15 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type {
-  CloudServerDTO,
-  IPCheckDTO,
-  IPRotationDTO,
-  NodeDetailDTO,
-  ProviderDescriptorDTO,
-} from '@/api/types';
+import type { CloudServerDTO, IPCheckDTO, IPRotationDTO, NodeDetailDTO } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { findActiveRotation, ipApi, ipKeys, ipQueries, summarizeClusterIPStatus } from '@/modules/ip';
-import { providersQueries } from '@/modules/providers';
 import { nodesApi, nodesKeys } from '../api/nodes.queries';
 import { validateProviderMetaEntry } from '../model/nodeValidation';
-import { applyCloudServerToMeta } from '../model/serverDiscovery';
+import { applyCloudServerToMeta, clearCloudServerFromMeta } from '../model/serverDiscovery';
 import { useNodeCloudProviderInfo } from './useNodeCloudProviderInfo';
-import { useProviderServers } from './useProviderServers';
+import { useNodeProviderBindings } from './useNodeProviderBindings';
 
 export interface UseNodeIPAndProvidersOptions {
   initialRotationId?: number;
@@ -61,49 +54,19 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO, options: UseNodeIPA
     }
   }
 
-  const providersQuery = useQuery(providersQueries.list());
-  const catalogQuery = useQuery(providersQueries.catalog());
+  const bindings = useNodeProviderBindings({
+    enabled: true,
+    ipProviderId,
+    dnsProviderId,
+    excludeNodeId: node.id,
+    fallbackIpProvider: detail.ip_provider,
+    fallbackDnsProvider: detail.dns_provider,
+    autoLoadServers: false,
+    autoLoadZones: false,
+  });
+
   const checksQuery = useQuery(ipQueries.checks({ node_id: node.id, limit: 50 }));
   const rotationsQuery = useQuery(ipQueries.rotations({ node_id: node.id, limit: 50 }));
-
-  const vmProviders = useMemo(
-    () => (providersQuery.data?.items ?? []).filter((p) => p.category === 'vm'),
-    [providersQuery.data],
-  );
-  const dnsProviders = useMemo(
-    () => (providersQuery.data?.items ?? []).filter((p) => p.category === 'dns'),
-    [providersQuery.data],
-  );
-  const descriptorByKind = useMemo(() => {
-    const map = new Map<string, ProviderDescriptorDTO>();
-    for (const d of catalogQuery.data?.items ?? []) {
-      map.set(d.kind, d);
-    }
-    return map;
-  }, [catalogQuery.data]);
-  const capableDnsProviders = useMemo(
-    () => dnsProviders.filter((p) => descriptorByKind.get(p.kind)?.capabilities.can_manage_dns !== false),
-    [dnsProviders, descriptorByKind],
-  );
-
-  const selectedIpProvider = useMemo(
-    () => vmProviders.find((p) => String(p.id) === ipProviderId),
-    [vmProviders, ipProviderId],
-  );
-  const selectedDnsProvider = useMemo(
-    () => dnsProviders.find((p) => String(p.id) === dnsProviderId),
-    [dnsProviders, dnsProviderId],
-  );
-  const selectedIpDescriptor = selectedIpProvider
-    ? descriptorByKind.get(selectedIpProvider.kind)
-    : detail.ip_provider
-      ? descriptorByKind.get(detail.ip_provider.kind)
-      : undefined;
-  const selectedDnsDescriptor = selectedDnsProvider
-    ? descriptorByKind.get(selectedDnsProvider.kind)
-    : detail.dns_provider
-      ? descriptorByKind.get(detail.dns_provider.kind)
-      : undefined;
 
   const checks: IPCheckDTO[] = useMemo(() => {
     const fetched = checksQuery.data?.items;
@@ -114,7 +77,6 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO, options: UseNodeIPA
   }, [checksQuery.data, detail.latest_ip_checks]);
 
   const rotations: IPRotationDTO[] = useMemo(() => rotationsQuery.data?.items ?? [], [rotationsQuery.data]);
-
   const activeRotation = useMemo(() => findActiveRotation(rotations), [rotations]);
 
   const ipStatusSummary = useMemo(() => summarizeClusterIPStatus(checks, rotations), [checks, rotations]);
@@ -154,9 +116,6 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO, options: UseNodeIPA
     }
   };
 
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const canDiscoverServers = Boolean(selectedIpDescriptor?.capabilities.can_discover_servers);
-  const providerServers = useProviderServers(selectedIpProvider?.id, canDiscoverServers && pickerOpen);
   const cloudInfo = useNodeCloudProviderInfo(detail);
 
   const fillMissingIpsMutation = useMutation({
@@ -264,23 +223,22 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO, options: UseNodeIPA
   });
 
   return {
-    vmProviders,
-    dnsProviders,
-    capableDnsProviders,
-    selectedIpProvider,
-    selectedDnsProvider,
-    selectedIpDescriptor,
-    selectedDnsDescriptor,
+    vmProviders: bindings.vmProviders,
+    dnsProviders: bindings.dnsProviders,
+    capableDnsProviders: bindings.capableDnsProviders,
+    selectedIpProvider: bindings.selectedIpProvider,
+    selectedDnsProvider: bindings.selectedDnsProvider,
+    selectedIpDescriptor: bindings.selectedIpDescriptor,
+    selectedDnsDescriptor: bindings.selectedDnsDescriptor,
     ipProviderId,
     setIpProviderId: (nextId: string) => {
       setIpProviderId(nextId);
-      setPickerOpen(false);
-      if (!nextId) setIpMeta({});
+      setIpMeta({});
     },
     dnsProviderId,
     setDnsProviderId: (nextId: string) => {
       setDnsProviderId(nextId);
-      if (!nextId) setDnsMeta({});
+      setDnsMeta({});
     },
     ipMeta,
     setIpMeta,
@@ -303,18 +261,29 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO, options: UseNodeIPA
     runCheckMutation,
     saveBindingsMutation,
     cloudInfo,
+    dnsZones: {
+      ...bindings.dnsZones,
+      hasRequested: bindings.zonesRequested,
+      requestLoad: bindings.requestLoadZones,
+    },
     serverDiscovery: {
-      supported: canDiscoverServers,
-      expanded: pickerOpen,
-      servers: providerServers.servers,
-      isLoading: providerServers.isLoading,
-      isFetching: providerServers.isFetching,
-      error: providerServers.error,
+      supported: bindings.canDiscoverServers,
+      hasRequested: bindings.serversRequested,
+      selectedServerFallback: cloudInfo.data?.server ?? null,
+      servers: bindings.providerServers.servers,
+      boundServers: bindings.boundServers,
+      isLoading: bindings.providerServers.isLoading,
+      isFetching: bindings.providerServers.isFetching,
+      error: bindings.providerServers.error,
       fillingIps: fillMissingIpsMutation.isPending,
-      onExpand: () => setPickerOpen(true),
-      refresh: providerServers.refresh,
+      requestLoad: bindings.requestLoadServers,
+      loadServers: bindings.loadServers,
+      refresh: bindings.providerServers.refresh,
       onSelectServer: (srv: CloudServerDTO) => {
         setIpMeta((prev) => applyCloudServerToMeta(prev, srv));
+      },
+      onClearServer: () => {
+        setIpMeta((prev) => clearCloudServerFromMeta(prev));
       },
       onFillNodeIps: (ips: { public_ipv4?: string; public_ipv6?: string }) => {
         fillMissingIpsMutation.mutate(ips);

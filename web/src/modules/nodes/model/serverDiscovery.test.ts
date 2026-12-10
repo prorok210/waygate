@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CloudServerDTO } from '@/api/types';
 import {
   applyCloudServerToMeta,
+  buildBoundServerMap,
   filterCloudServers,
   findMatchingCloudServerByIP,
   getCloudVmStatusTone,
@@ -88,5 +89,20 @@ describe('serverDiscovery model helpers', () => {
     expect(getCloudVmStatusTone('starting')).toBe('info');
     expect(getCloudVmStatusTone('stopping')).toBe('warn');
     expect(getCloudVmStatusTone('unknown')).toBe('muted');
+  });
+
+  it('merges backend CloudServerDTO bound_node_id metadata and respects excludeNodeId', () => {
+    const serversWithBinding: CloudServerDTO[] = [
+      { ...SAMPLE_SERVERS[0]!, bound_node_id: 7, bound_node_name: 'edge-eu-07' },
+      { ...SAMPLE_SERVERS[1]!, bound_node_id: 9, bound_node_name: 'relay-nl-09' },
+    ];
+
+    const allBound = buildBoundServerMap([], 1, undefined, serversWithBinding);
+    expect(allBound.get('1001')).toEqual({ nodeId: 7, nodeName: 'edge-eu-07' });
+    expect(allBound.get('1002')).toEqual({ nodeId: 9, nodeName: 'relay-nl-09' });
+
+    const excludingSelf = buildBoundServerMap([], 1, 7, serversWithBinding);
+    expect(excludingSelf.has('1001')).toBe(false);
+    expect(excludingSelf.get('1002')).toEqual({ nodeId: 9, nodeName: 'relay-nl-09' });
   });
 });

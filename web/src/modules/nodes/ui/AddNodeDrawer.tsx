@@ -11,12 +11,16 @@ import {
   PillLabel,
   SegmentedControl,
   StatusBadge,
+  Switch,
+  Terminal,
   TextInput,
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { type ProbeAutoFilledField, useAddNodeForm } from '../hooks/useAddNodeForm';
 import { useReverseJoinToken } from '../hooks/useReverseJoinToken';
 import { AddNodeProvidersSection } from './AddNodeProvidersSection';
+import { NodeJoinCommandDialog } from './NodeJoinCommandDialog';
+import { NodeOptionalSettingsSection } from './NodeOptionalSettingsSection';
 import { ReverseTunnelJoinSection } from './ReverseTunnelJoinSection';
 
 export interface AddNodeDrawerProps {
@@ -100,293 +104,330 @@ export function AddNodeDrawer({ open, onOpenChange, onCreated }: AddNodeDrawerPr
         .join(' · ')
     : '';
 
+  const handleGenerateJoin = () => {
+    join.handleGenerate(form.buildJoinTokenPayload(), form.presetSummaryTags, () => {
+      form.resetForm();
+      onOpenChange(false);
+    });
+  };
+
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) {
-          form.resetForm();
-          join.reset();
-        }
-        onOpenChange(next);
-      }}
-      size="lg"
-      title={t('nodes.addDrawer.title')}
-      description={t('nodes.addDrawer.subtitle')}
-      dirty={!isReverseMode && form.isDirty}
-      dirtyMessage={t('common.unsavedChanges')}
-      keepEditingLabel={t('common.keepEditing')}
-      discardLabel={t('common.discardChanges')}
-      closeLabel={t('common.dialog.closeAria')}
-      footer={({ requestClose }) =>
-        isReverseMode ? (
-          <Button variant="secondary" size="md" onClick={requestClose}>
-            {t('nodes.addDrawer.done')}
-          </Button>
-        ) : (
-          <>
-            <Button variant="secondary" size="md" onClick={requestClose}>
-              {t('nodes.dialogs.cancel')}
-            </Button>
-            <Button variant="primary" size="md" loading={form.isSubmitting} onClick={form.handleSubmit}>
-              {t('nodes.addDrawer.createNode')}
-            </Button>
-          </>
-        )
-      }
-    >
-      <div className="mb-4">
-        <SegmentedControl
-          value={join.connectionMode}
-          onValueChange={join.setConnectionMode}
-          aria-label={t('nodes.addDrawer.connectionModeAria')}
-          size="md"
-          options={[
-            { value: 'reverse', label: t('nodes.addDrawer.modeReverseTab') },
-            { value: 'direct', label: t('nodes.addDrawer.modeDirectTab') },
-          ]}
-        />
-      </div>
-
-      {isReverseMode ? (
-        <ReverseTunnelJoinSection
-          tunnelEnabled={join.tunnelEnabled}
-          loadingStatus={join.loadingStatus}
-          nodeName={join.nodeName}
-          onNodeNameChange={join.setNodeName}
-          ttlMinutes={join.ttlMinutes}
-          onTtlMinutesChange={join.setTtlMinutes}
-          generated={join.generated}
-          remainingSec={join.remainingSec}
-          isExpired={join.isExpired}
-          copied={join.copied}
-          error={join.error}
-          isGenerating={join.isGenerating}
-          isRevoking={join.isRevoking}
-          onGenerate={join.handleGenerate}
-          onRevoke={join.handleRevoke}
-          onCopy={join.handleCopyCommand}
-        />
-      ) : (
-        <form
-          className="flex flex-col gap-5"
-          noValidate
-          onSubmit={(e) => {
-            e.preventDefault();
-            form.handleSubmit();
-          }}
-        >
-          {errors.submitError ? <InlineAlertBanner severity="error" message={errors.submitError} /> : null}
-
-          <div className="rounded-md border border-line-hairline bg-elevated px-3.5 py-2.5 text-[0.8125rem] text-fg-secondary">
-            {t('nodes.addDrawer.agentFirstNotice')}
-          </div>
-
-          <div className="flex flex-col gap-3">
-            <span className="type-header text-fg-muted">{t('nodes.addDrawer.sectionIdentity')}</span>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <FormField
-                id="add-node-name"
-                label={t('nodes.addDrawer.nodeName')}
-                required
-                error={errors.nameError ?? undefined}
-              >
-                <TextInput
-                  id="add-node-name"
-                  placeholder="edge-eu-01"
-                  monospace
-                  value={fields.name}
-                  hasError={Boolean(errors.nameError)}
-                  onChange={(e) => fields.setName(e.target.value)}
-                />
-              </FormField>
-
-              <FormField id="add-node-label-base" label={t('nodes.addDrawer.hostLabelBase')} optional>
-                <TextInput
-                  id="add-node-label-base"
-                  placeholder="DE Edge"
-                  value={fields.hostLabelBase}
-                  onChange={(e) => fields.setHostLabelBase(e.target.value)}
-                />
-              </FormField>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-3">
-            <span className="type-header text-fg-muted">{t('nodes.addDrawer.sectionNetwork')}</span>
-            <FormField
-              id="add-node-agent-addr"
-              label={t('nodes.addDrawer.agentAddr')}
-              required
-              helperText={t('nodes.addDrawer.agentAddrHelper')}
-              error={errors.agentAddrError ?? undefined}
-            >
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                <div className="min-w-0 flex-1">
-                  <TextInput
-                    id="add-node-agent-addr"
-                    placeholder="10.250.0.11:9223"
-                    monospace
-                    value={fields.agentAddr}
-                    hasError={Boolean(errors.agentAddrError)}
-                    onChange={(e) => fields.setAgentAddr(e.target.value)}
-                  />
-                </div>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="md"
-                  loading={probe.isPending}
-                  onClick={probe.checkAgent}
-                  className="shrink-0 whitespace-nowrap"
-                >
-                  {probe.isPending ? t('nodes.addDrawer.checkingAgent') : t('nodes.addDrawer.checkAgent')}
-                </Button>
-              </div>
-            </FormField>
-
-            {probe.error ? <InlineAlertBanner severity="error" message={probe.error} /> : null}
-
-            {probe.result ? (
+    <>
+      <Dialog
+        open={open && !join.generated}
+        onOpenChange={(next) => {
+          if (!next) {
+            form.resetForm();
+            join.reset();
+          }
+          onOpenChange(next);
+        }}
+        size="lg"
+        title={t('nodes.addDrawer.title')}
+        description={t('nodes.addDrawer.subtitle')}
+        bodyClassName="flex flex-col overflow-hidden p-0"
+        dirty={!isReverseMode && form.isDirty}
+        dirtyMessage={t('common.unsavedChanges')}
+        keepEditingLabel={t('common.keepEditing')}
+        discardLabel={t('common.discardChanges')}
+        closeLabel={t('common.dialog.closeAria')}
+        footer={({ requestClose }) => {
+          const reverseControlsDisabled =
+            isReverseMode && ((!join.loadingStatus && !join.tunnelEnabled) || join.isGenerating);
+          return (
+            <div className="flex w-full flex-wrap items-center justify-between gap-3">
               <div
-                data-testid="agent-probe-result"
-                role="status"
-                className="flex flex-col gap-2.5 rounded-md border border-ok/35 bg-ok-tint/35 px-3.5 py-3"
+                className={cn('flex items-center gap-2 select-none', reverseControlsDisabled && 'opacity-50')}
               >
-                <div className="flex flex-wrap items-center gap-2">
-                  <StatusBadge tone="ok" label={t('nodes.addDrawer.probeReachable')} size="sm" />
-                  {probe.result.agent_version ? (
-                    <span translate="no" className="type-mono-sm text-fg">
-                      {t('nodes.addDrawer.probeVersion', { version: probe.result.agent_version })}
-                    </span>
-                  ) : null}
-                  <span className="type-mono-sm text-fg-secondary">
-                    {t('nodes.addDrawer.probeActiveCore', { core: probeActiveCoreLabel })}
-                  </span>
-                </div>
-
-                {probe.result.hostname || probeHostSummary ? (
-                  <p translate="no" className="type-mono-sm text-fg-secondary">
-                    {probe.result.hostname && probeHostSummary
-                      ? t('nodes.addDrawer.probeHostLine', {
-                          hostname: probe.result.hostname,
-                          os: probeHostSummary,
-                        })
-                      : probe.result.hostname || probeHostSummary}
-                  </p>
-                ) : null}
-
-                <div data-testid="probe-installed-cores" className="flex flex-wrap items-center gap-1.5">
-                  {probe.result.installed_cores.length > 0 ? (
-                    probe.result.installed_cores.map((core) => (
-                      <InstalledCoreChip key={core.type} core={core} />
-                    ))
-                  ) : (
-                    <span className="type-meta text-fg-muted">{t('nodes.installedCores.noneDetected')}</span>
+                <Switch
+                  id="add-node-enabled"
+                  checked={fields.enabled}
+                  disabled={reverseControlsDisabled}
+                  onCheckedChange={fields.setEnabled}
+                  aria-label={t('nodes.addDrawer.enabledOnCreation')}
+                />
+                <label
+                  htmlFor="add-node-enabled"
+                  className={cn(
+                    'text-[0.8125rem] text-fg',
+                    reverseControlsDisabled ? 'cursor-not-allowed' : 'cursor-pointer',
                   )}
-                </div>
+                >
+                  {t('nodes.addDrawer.enabledOnCreation')}
+                </label>
+              </div>
 
-                {probe.autoFilledFields.length > 0 ? (
-                  <p className="type-meta text-ok">
-                    {t('nodes.addDrawer.probeAutoFilled', {
-                      fields: probe.autoFilledFields.map((key) => autoFilledFieldLabels[key]).join(', '),
-                    })}
-                  </p>
+              <div className="flex items-center gap-2">
+                {isReverseMode ? (
+                  <>
+                    <Button variant="secondary" size="md" onClick={requestClose}>
+                      {t('nodes.dialogs.cancel')}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="md"
+                      data-testid="generate-join-command-btn"
+                      leftIcon={<Terminal size={15} />}
+                      loading={join.isGenerating}
+                      disabled={!join.tunnelEnabled}
+                      onClick={handleGenerateJoin}
+                    >
+                      {join.isGenerating
+                        ? t('nodes.addDrawer.reverseGenerating')
+                        : t('nodes.addDrawer.reverseGenerateBtn')}
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Button variant="secondary" size="md" onClick={requestClose}>
+                      {t('nodes.dialogs.cancel')}
+                    </Button>
+                    <Button
+                      variant="primary"
+                      size="md"
+                      loading={form.isSubmitting}
+                      onClick={form.handleSubmit}
+                    >
+                      {t('nodes.addDrawer.createNode')}
+                    </Button>
+                  </>
+                )}
+              </div>
+            </div>
+          );
+        }}
+      >
+        <div className="shrink-0 border-b border-line-hairline px-6 py-3">
+          <SegmentedControl
+            value={join.connectionMode}
+            onValueChange={join.setConnectionMode}
+            aria-label={t('nodes.addDrawer.connectionModeAria')}
+            size="md"
+            options={[
+              { value: 'reverse', label: t('nodes.addDrawer.modeReverseTab') },
+              { value: 'direct', label: t('nodes.addDrawer.modeDirectTab') },
+            ]}
+          />
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+          <form
+            className="flex flex-col gap-4"
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (isReverseMode) {
+                handleGenerateJoin();
+              } else {
+                form.handleSubmit();
+              }
+            }}
+          >
+            {isReverseMode ? (
+              <ReverseTunnelJoinSection
+                tunnelEnabled={join.tunnelEnabled}
+                loadingStatus={join.loadingStatus}
+                nodeName={fields.name}
+                onNodeNameChange={fields.setName}
+                ttlMinutes={join.ttlMinutes}
+                onTtlMinutesChange={join.setTtlMinutes}
+                hideActions
+                generated={null}
+                remainingSec={0}
+                isExpired={false}
+                copied={false}
+                error={join.error}
+                isGenerating={join.isGenerating}
+                isRevoking={false}
+                onGenerate={handleGenerateJoin}
+                onRevoke={join.handleRevoke}
+                onCopy={join.handleCopyCommand}
+              />
+            ) : (
+              <div className="flex flex-col gap-4">
+                {errors.submitError ? (
+                  <InlineAlertBanner severity="error" message={errors.submitError} />
                 ) : null}
 
-                {probe.preservedUserFields ? (
-                  <p className="type-meta text-fg-secondary">{t('nodes.addDrawer.probeAutoFillPreserved')}</p>
+                <p className="text-[0.8125rem] leading-relaxed text-fg-secondary">
+                  {t('nodes.addDrawer.agentFirstNotice')}
+                </p>
+
+                <FormField
+                  id="add-node-name"
+                  label={t('nodes.addDrawer.nodeName')}
+                  required
+                  error={errors.nameError ?? undefined}
+                >
+                  <TextInput
+                    id="add-node-name"
+                    placeholder="edge-eu-01"
+                    monospace
+                    value={fields.name}
+                    hasError={Boolean(errors.nameError)}
+                    onChange={(e) => fields.setName(e.target.value)}
+                  />
+                </FormField>
+
+                <FormField
+                  id="add-node-agent-addr"
+                  label={t('nodes.addDrawer.agentAddr')}
+                  required
+                  helperText={t('nodes.addDrawer.agentAddrHelper')}
+                  error={errors.agentAddrError ?? undefined}
+                >
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <div className="min-w-0 flex-1">
+                      <TextInput
+                        id="add-node-agent-addr"
+                        placeholder="10.250.0.11:9223"
+                        monospace
+                        value={fields.agentAddr}
+                        hasError={Boolean(errors.agentAddrError)}
+                        onChange={(e) => fields.setAgentAddr(e.target.value)}
+                      />
+                    </div>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="md"
+                      loading={probe.isPending}
+                      onClick={probe.checkAgent}
+                      className="shrink-0 whitespace-nowrap"
+                    >
+                      {probe.isPending ? t('nodes.addDrawer.checkingAgent') : t('nodes.addDrawer.checkAgent')}
+                    </Button>
+                  </div>
+                </FormField>
+
+                {probe.error ? <InlineAlertBanner severity="error" message={probe.error} /> : null}
+
+                {probe.result ? (
+                  <div
+                    data-testid="agent-probe-result"
+                    role="status"
+                    className="flex flex-col gap-2.5 rounded-md border border-ok/35 bg-ok-tint/35 px-3.5 py-3"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusBadge tone="ok" label={t('nodes.addDrawer.probeReachable')} size="sm" />
+                      {probe.result.agent_version ? (
+                        <span translate="no" className="type-mono-sm text-fg">
+                          {t('nodes.addDrawer.probeVersion', { version: probe.result.agent_version })}
+                        </span>
+                      ) : null}
+                      <span className="type-mono-sm text-fg-secondary">
+                        {t('nodes.addDrawer.probeActiveCore', { core: probeActiveCoreLabel })}
+                      </span>
+                    </div>
+
+                    {probe.result.hostname || probeHostSummary ? (
+                      <p translate="no" className="type-mono-sm text-fg-secondary">
+                        {probe.result.hostname && probeHostSummary
+                          ? t('nodes.addDrawer.probeHostLine', {
+                              hostname: probe.result.hostname,
+                              os: probeHostSummary,
+                            })
+                          : probe.result.hostname || probeHostSummary}
+                      </p>
+                    ) : null}
+
+                    <div data-testid="probe-installed-cores" className="flex flex-wrap items-center gap-1.5">
+                      {probe.result.installed_cores.length > 0 ? (
+                        probe.result.installed_cores.map((core) => (
+                          <InstalledCoreChip key={core.type} core={core} />
+                        ))
+                      ) : (
+                        <span className="type-meta text-fg-muted">
+                          {t('nodes.installedCores.noneDetected')}
+                        </span>
+                      )}
+                    </div>
+
+                    {probe.autoFilledFields.length > 0 ? (
+                      <p className="type-meta text-ok">
+                        {t('nodes.addDrawer.probeAutoFilled', {
+                          fields: probe.autoFilledFields.map((key) => autoFilledFieldLabels[key]).join(', '),
+                        })}
+                      </p>
+                    ) : null}
+
+                    {probe.preservedUserFields ? (
+                      <p className="type-meta text-fg-secondary">
+                        {t('nodes.addDrawer.probeAutoFillPreserved')}
+                      </p>
+                    ) : null}
+                  </div>
                 ) : null}
               </div>
-            ) : null}
+            )}
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <FormField
-                id="add-node-wg-ip"
-                label={t('nodes.addDrawer.wgIp')}
-                helperText={t('nodes.addDrawer.wgIpHelper')}
-                optional
-              >
-                <TextInput
-                  id="add-node-wg-ip"
-                  placeholder="10.250.0.11"
-                  monospace
-                  value={fields.wgIp}
-                  onChange={(e) => fields.setWgIp(e.target.value)}
-                />
-              </FormField>
-              <FormField id="add-node-domain" label={t('nodes.addDrawer.publicHostname')} optional>
-                <TextInput
-                  id="add-node-domain"
-                  placeholder="edge-eu-01.example.com"
-                  monospace
-                  value={fields.publicDomain}
-                  onChange={(e) => fields.setPublicDomain(e.target.value)}
-                />
-              </FormField>
-              <FormField id="add-node-ipv4" label={t('nodes.addDrawer.publicIpv4')} optional>
-                <TextInput
-                  id="add-node-ipv4"
-                  placeholder="198.51.100.11"
-                  monospace
-                  value={fields.publicIpv4}
-                  onChange={(e) => fields.setPublicIpv4(e.target.value)}
-                />
-              </FormField>
-              <FormField id="add-node-ipv6" label={t('nodes.addDrawer.publicIpv6')} optional>
-                <TextInput
-                  id="add-node-ipv6"
-                  placeholder="2001:db8::11"
-                  monospace
-                  value={fields.publicIpv6}
-                  onChange={(e) => fields.setPublicIpv6(e.target.value)}
-                />
-              </FormField>
-            </div>
+            <AddNodeProvidersSection
+              idPrefix="add-node"
+              disabled={isReverseMode && ((!join.loadingStatus && !join.tunnelEnabled) || join.isGenerating)}
+              allProviders={form.allProviders}
+              descriptorByKind={form.descriptorByKind}
+              ipProviderId={fields.ipProviderId}
+              dnsProviderId={fields.dnsProviderId}
+              ipProviderMeta={fields.ipProviderMeta}
+              dnsProviderMeta={fields.dnsProviderMeta}
+              selectedIpProvider={form.selectedIpProvider}
+              selectedDnsProvider={form.selectedDnsProvider}
+              selectedIpDescriptor={form.selectedIpDescriptor}
+              selectedDnsDescriptor={form.selectedDnsDescriptor}
+              nodeNameHint={fields.name}
+              nodePublicDomain={fields.publicDomain}
+              nodePublicIpv4={!isReverseMode ? fields.publicIpv4 : undefined}
+              nodePublicIpv6={!isReverseMode ? fields.publicIpv6 : undefined}
+              serverDiscovery={form.serverDiscovery}
+              dnsZones={form.dnsZones}
+              onIpProviderChange={fields.setIpProviderId}
+              onDnsProviderChange={fields.setDnsProviderId}
+              onIpMetaChange={fields.setIpProviderMeta}
+              onDnsMetaChange={fields.setDnsProviderMeta}
+            />
 
-            <div className="flex flex-wrap gap-4 pt-1">
-              <label className="flex cursor-pointer items-center gap-2 text-[0.8125rem] text-fg">
-                <input
-                  type="checkbox"
-                  checked={fields.enabled}
-                  onChange={(e) => fields.setEnabled(e.target.checked)}
-                  className="size-4 accent-accent"
-                />
-                <span>{t('nodes.addDrawer.enabledOnCreation')}</span>
-              </label>
-              <label className="flex cursor-pointer items-center gap-2 text-[0.8125rem] text-fg">
-                <input
-                  type="checkbox"
-                  checked={fields.publishIpv6}
-                  onChange={(e) => fields.setPublishIpv6(e.target.checked)}
-                  className="size-4 accent-accent"
-                />
-                <span>{t('nodes.addDrawer.publishIpv6')}</span>
-              </label>
-            </div>
-          </div>
+            <NodeOptionalSettingsSection
+              open={form.settingsOpen}
+              onToggle={form.toggleSettingsOpen}
+              disabled={isReverseMode && ((!join.loadingStatus && !join.tunnelEnabled) || join.isGenerating)}
+              configuredCount={isReverseMode ? form.manualReverseCount : form.manualDirectCount}
+              showNetworkAddresses={!isReverseMode}
+              hostLabelBase={fields.hostLabelBase}
+              publicDomain={fields.publicDomain}
+              isIpLockedByProvider={fields.isIpLockedByProvider}
+              hasSelectedVmServer={fields.hasSelectedVmServer}
+              isDnsLockedByProvider={fields.isDnsLockedByProvider}
+              wgIp={fields.wgIp}
+              publicIpv4={fields.publicIpv4}
+              publicIpv6={fields.publicIpv6}
+              onHostLabelBaseChange={fields.setHostLabelBase}
+              onPublicDomainChange={fields.setPublicDomain}
+              onWgIpChange={fields.setWgIp}
+              onPublicIpv4Change={fields.setPublicIpv4}
+              onPublicIpv6Change={fields.setPublicIpv6}
+            />
+          </form>
+        </div>
+      </Dialog>
 
-          <AddNodeProvidersSection
-            vmProviders={form.vmProviders}
-            dnsProviders={form.dnsProviders}
-            ipProviderId={fields.ipProviderId}
-            dnsProviderId={fields.dnsProviderId}
-            ipProviderMeta={fields.ipProviderMeta}
-            dnsProviderMeta={fields.dnsProviderMeta}
-            selectedIpProvider={form.selectedIpProvider}
-            selectedDnsProvider={form.selectedDnsProvider}
-            selectedIpDescriptor={form.selectedIpDescriptor}
-            selectedDnsDescriptor={form.selectedDnsDescriptor}
-            nodePublicIpv4={fields.publicIpv4}
-            nodePublicIpv6={fields.publicIpv6}
-            serverDiscovery={form.serverDiscovery}
-            onIpProviderChange={fields.setIpProviderId}
-            onDnsProviderChange={fields.setDnsProviderId}
-            onIpMetaChange={fields.setIpProviderMeta}
-            onDnsMetaChange={fields.setDnsProviderMeta}
-          />
-        </form>
-      )}
-    </Dialog>
+      <NodeJoinCommandDialog
+        open={Boolean(join.generated)}
+        onOpenChange={(next) => {
+          if (!next) {
+            join.clearGenerated();
+          }
+        }}
+        generated={join.generated}
+        appliedPresetTags={join.appliedPresetTags}
+        remainingSec={join.remainingSec}
+        isExpired={join.isExpired}
+        copied={join.copied}
+        error={join.error}
+        isRevoking={join.isRevoking}
+        onCopy={join.handleCopyCommand}
+        onRevoke={join.handleRevoke}
+      />
+    </>
   );
 }

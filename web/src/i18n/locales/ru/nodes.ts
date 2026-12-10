@@ -2,7 +2,7 @@ import type { DeepStringify } from '../../types';
 import type { nodesEn } from '../en/nodes';
 import { nodesCoreRu } from './nodesCore';
 import { nodesCoreInstallRu } from './nodesCoreInstall';
-import { nodesDiscoveryRu } from './nodesDiscovery';
+import { nodesAddDrawerProvidersRu, nodesDiscoveryRu } from './nodesDiscovery';
 import { nodesAddDrawerReverseRu, nodesTunnelRu } from './nodesTunnel';
 import { nodesWorkbenchRu } from './nodesWorkbench';
 
@@ -190,7 +190,7 @@ export const nodesRu = {
     xrayDescription: 'Клиентская терминация и транзит',
     haproxyDescription: 'Транзитный релей (passthrough)',
     nodeName: 'Имя узла',
-    hostLabelBase: 'Базовая метка хоста',
+    hostLabelBase: 'Метка хоста',
     sectionNetwork: 'Агент и сетевые адреса',
     agentAddr: 'mTLS-адрес агента (host:port)',
     agentAddrHelper:
@@ -236,6 +236,7 @@ export const nodesRu = {
     unbound: 'Не привязан',
     ipProviderMeta: 'Метаданные IP-провайдера',
     dnsProviderMeta: 'Метаданные DNS-провайдера',
+    ...nodesAddDrawerProvidersRu,
     metaSchemaEmptyHelper:
       'Этот провайдер не задаёт отдельных полей узла; при необходимости добавьте несекретные пары ключ/значение.',
     metaCustomToggle: 'Дополнительные ключи ({{count}})',

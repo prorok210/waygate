@@ -515,13 +515,13 @@ describe('NodeDetailPage (S05)', () => {
       </QueryClientProvider>,
     );
 
-    expect(await screen.findByLabelText(/Host Label Base/i)).toHaveValue('DE Edge');
+    expect(await screen.findByLabelText(/Host Label/i)).toHaveValue('DE Edge');
     expect(screen.getByLabelText(/Public IPv4/i)).toHaveValue('198.51.100.11');
 
     await user.click(screen.getByRole('link', { name: 'Switch to Node 2' }));
 
     expect(await screen.findByRole('heading', { name: 'edge-us-02' })).toBeInTheDocument();
-    expect(screen.getByLabelText(/Host Label Base/i)).toHaveValue('US Edge');
+    expect(screen.getByLabelText(/Host Label/i)).toHaveValue('US Edge');
     expect(screen.getByLabelText(/Public IPv4/i)).toHaveValue('198.51.100.22');
   });
 

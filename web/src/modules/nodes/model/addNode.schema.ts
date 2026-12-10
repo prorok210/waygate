@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import type { CreateNodeRequest } from '@/api/types';
+import type { CreateNodeJoinTokenRequest, CreateNodeRequest } from '@/api/types';
+import type { TranslateFn } from '@/i18n';
 import { validateAgentAddr, validateProviderMetaEntry, validateSafeName } from './nodeValidation';
 
 export interface AddNodeFormValues {
@@ -119,4 +120,110 @@ export function buildCreateNodePayload(values: AddNodeFormValues): CreateNodeReq
   }
 
   return payload;
+}
+
+export function buildCreateJoinTokenPayload(
+  values: AddNodeFormValues,
+): Omit<CreateNodeJoinTokenRequest, 'ttl_minutes'> {
+  const payload: Omit<CreateNodeJoinTokenRequest, 'ttl_minutes'> = {
+    enabled: values.enabled,
+  };
+
+  if (values.name.trim()) payload.node_name = values.name.trim();
+  if (values.hostLabelBase.trim()) payload.host_label_base = values.hostLabelBase.trim();
+  if (values.publicDomain.trim()) payload.public_domain = values.publicDomain.trim();
+  if (values.publicIpv4.trim()) payload.public_ipv4 = values.publicIpv4.trim();
+  if (values.publicIpv6.trim()) payload.public_ipv6 = values.publicIpv6.trim();
+
+  if (/^\d+$/.test(values.ipProviderId.trim())) {
+    payload.ip_provider_id = Number(values.ipProviderId.trim());
+  }
+  if (/^\d+$/.test(values.dnsProviderId.trim())) {
+    payload.dns_provider_id = Number(values.dnsProviderId.trim());
+  }
+  const cleanIpMeta = cleanMetaRecord(values.ipProviderMeta);
+  if (Object.keys(cleanIpMeta).length > 0) {
+    payload.ip_provider_meta = cleanIpMeta;
+  }
+  const cleanDnsMeta = cleanMetaRecord(values.dnsProviderMeta);
+  if (Object.keys(cleanDnsMeta).length > 0) {
+    payload.dns_provider_meta = cleanDnsMeta;
+  }
+
+  return payload;
+}
+
+export interface NodePresetSummaryEntry {
+  kind: 'label' | 'domain' | 'vm' | 'vmServer' | 'dns' | 'dnsRecord' | 'disabled' | 'ipv6';
+  value?: string;
+  secondary?: string;
+}
+
+export function buildNodePresetSummaryEntries(
+  values: AddNodeFormValues,
+  ctx: {
+    ipProviderName?: string;
+    matchedServerName?: string;
+    dnsProviderName?: string;
+  },
+): NodePresetSummaryEntry[] {
+  const entries: NodePresetSummaryEntry[] = [];
+  if (values.hostLabelBase.trim()) {
+    entries.push({ kind: 'label', value: values.hostLabelBase.trim() });
+  }
+  const dnsRecord = ctx.dnsProviderName ? (values.dnsProviderMeta.record_name ?? '').trim() : '';
+  const publicDomain = values.publicDomain.trim();
+  if (publicDomain && publicDomain.toLowerCase() !== dnsRecord.toLowerCase()) {
+    entries.push({ kind: 'domain', value: publicDomain });
+  }
+  if (ctx.ipProviderName) {
+    const srvId = (values.ipProviderMeta.server_id ?? '').trim();
+    if (srvId) {
+      entries.push({
+        kind: 'vmServer',
+        value: ctx.ipProviderName,
+        secondary: ctx.matchedServerName ?? srvId,
+      });
+    } else {
+      entries.push({ kind: 'vm', value: ctx.ipProviderName });
+    }
+  }
+  if (ctx.dnsProviderName) {
+    if (dnsRecord) {
+      entries.push({ kind: 'dnsRecord', value: dnsRecord });
+    } else {
+      entries.push({ kind: 'dns', value: ctx.dnsProviderName });
+    }
+  }
+  if (!values.enabled) {
+    entries.push({ kind: 'disabled' });
+  }
+  if (values.publishIpv6) {
+    entries.push({ kind: 'ipv6' });
+  }
+  return entries;
+}
+
+export function formatNodePresetSummaryEntry(entry: NodePresetSummaryEntry, t: TranslateFn): string {
+  switch (entry.kind) {
+    case 'label':
+      return t('nodes.addDrawer.reversePresetHostLabel', { label: entry.value ?? '' });
+    case 'domain':
+      return t('nodes.addDrawer.reversePresetDomain', { domain: entry.value ?? '' });
+    case 'vmServer':
+      return t('nodes.addDrawer.reversePresetVmWithServer', {
+        provider: entry.value ?? '',
+        server: entry.secondary ?? '',
+      });
+    case 'vm':
+      return t('nodes.addDrawer.reversePresetVm', { provider: entry.value ?? '' });
+    case 'dnsRecord':
+      return t('nodes.addDrawer.reversePresetDnsWithRecord', { record: entry.value ?? '' });
+    case 'dns':
+      return t('nodes.addDrawer.reversePresetDns', { provider: entry.value ?? '' });
+    case 'disabled':
+      return t('nodes.addDrawer.reversePresetDisabled');
+    case 'ipv6':
+      return t('nodes.addDrawer.reversePresetIpv6');
+  }
 }

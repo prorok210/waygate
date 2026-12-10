@@ -144,7 +144,11 @@ export function NodeChainsAndTopologyTab({ node, chains, onOpenCoreTab }: NodeCh
               onChange={(e) => fields.setName(e.target.value)}
             />
           </FormField>
-          <FormField id="topo-label" label={t('nodes.addDrawer.hostLabelBase')}>
+          <FormField
+            id="topo-label"
+            label={t('nodes.addDrawer.hostLabelBase')}
+            helperText={t('nodes.addDrawer.hostLabelHelper')}
+          >
             <TextInput
               id="topo-label"
               value={fields.hostLabelBase}

@@ -1032,3 +1032,199 @@ func TestSprintboxHTTPServersProviderInfoTestAndReboot(t *testing.T) {
 	assert.Equal(t, taskID, rebootResp.ActionID)
 	assert.Equal(t, "finished", rebootResp.Status)
 }
+
+func TestProviderServersLiveBindingsAndDuplicateServerConflict(t *testing.T) {
+	discProv := &fakeDiscoverableProvider{
+		kind: ipmgmt.ProviderKindHetzner,
+		caps: ipmgmt.Capabilities{
+			CanAllocateIP:      true,
+			CanRotateIP:        true,
+			CanRebootServer:    true,
+			CanDiscoverServers: true,
+		},
+		listFn: func(_ context.Context) ([]ipmgmt.CloudServer, error) {
+			return []ipmgmt.CloudServer{
+				{ID: "101", Name: "eu-vm-1", Status: "running", PublicIPv4: "198.51.100.10", PublicIPv6: "2001:db8::10"},
+				{ID: "102", Name: "eu-vm-2", Status: "running", PublicIPv4: "198.51.100.11"},
+			}, nil
+		},
+	}
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.ProviderResolver = &fakeDiscoveryResolver{provider: discProv}
+	})
+	sess := env.fastLogin(t)
+	ctx := t.Context()
+
+	hzProv := &store.Provider{Name: "hz-live", Kind: ipmgmt.ProviderKindHetzner, Category: "vm"}
+	require.NoError(t, env.st.CreateProvider(ctx, hzProv))
+	serversPath := "/api/v1/providers/" + strconv.FormatInt(hzProv.ID, 10) + "/servers"
+
+	// 1. Prime cache before any node is bound: neither server has bound_node_id.
+	rec0 := env.doReq(http.MethodGet, serversPath, nil, sess)
+	require.Equal(t, http.StatusOK, rec0.Code)
+	var resp0 ProviderServersResponse
+	require.NoError(t, json.Unmarshal(rec0.Body.Bytes(), &resp0))
+	require.Len(t, resp0.Items, 2)
+	assert.Nil(t, resp0.Items[0].BoundNodeID)
+	assert.Empty(t, resp0.Items[0].BoundNodeName)
+	assert.Equal(t, int64(1), discProv.listCalls.Load())
+
+	// 2. Create node bound to server 101 via POST /api/v1/nodes.
+	createRec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":             "edge-101",
+		"agent_addr":       "10.250.0.81:9223",
+		"core_type":        "none",
+		"ip_provider_id":   hzProv.ID,
+		"ip_provider_meta": map[string]string{"server_id": "101"},
+	}, sess)
+	require.Equal(t, http.StatusCreated, createRec.Code)
+	var node1 NodeDTO
+	require.NoError(t, json.Unmarshal(createRec.Body.Bytes(), &node1))
+
+	// 3. Cached GET /servers reflects live bound_node_id/bound_node_name without extra provider call.
+	rec1 := env.doReq(http.MethodGet, serversPath, nil, sess)
+	require.Equal(t, http.StatusOK, rec1.Code)
+	var resp1 ProviderServersResponse
+	require.NoError(t, json.Unmarshal(rec1.Body.Bytes(), &resp1))
+	assert.Equal(t, int64(1), discProv.listCalls.Load(), "should serve server list from cache while overlaying live bindings")
+	require.NotNil(t, resp1.Items[0].BoundNodeID)
+	assert.Equal(t, node1.ID, *resp1.Items[0].BoundNodeID)
+	assert.Equal(t, "edge-101", resp1.Items[0].BoundNodeName)
+	assert.Nil(t, resp1.Items[1].BoundNodeID)
+
+	// 4. POST /api/v1/nodes with duplicate (ip_provider_id, server_id) fails with 409 server_already_bound.
+	dupRec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":             "edge-dup",
+		"agent_addr":       "10.250.0.82:9223",
+		"core_type":        "none",
+		"ip_provider_id":   hzProv.ID,
+		"ip_provider_meta": map[string]string{"server_id": "101"},
+	}, sess)
+	require.Equal(t, http.StatusConflict, dupRec.Code)
+	assert.Contains(t, dupRec.Body.String(), "server_already_bound")
+
+	// 5. Self-PATCH on node1 succeeds; another node PATCHing to claim server 101 fails with 409.
+	selfPatch := env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(node1.ID, 10), map[string]any{
+		"host_label_base":  "EU",
+		"ip_provider_id":   hzProv.ID,
+		"ip_provider_meta": map[string]string{"server_id": "101"},
+	}, sess)
+	require.Equal(t, http.StatusOK, selfPatch.Code)
+
+	node2Rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":             "edge-102",
+		"agent_addr":       "10.250.0.83:9223",
+		"core_type":        "none",
+		"ip_provider_id":   hzProv.ID,
+		"ip_provider_meta": map[string]string{"server_id": "102"},
+	}, sess)
+	require.Equal(t, http.StatusCreated, node2Rec.Code)
+	var node2 NodeDTO
+	require.NoError(t, json.Unmarshal(node2Rec.Body.Bytes(), &node2))
+
+	conflictPatch := env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(node2.ID, 10), map[string]any{
+		"ip_provider_id":   hzProv.ID,
+		"ip_provider_meta": map[string]string{"server_id": "101"},
+	}, sess)
+	require.Equal(t, http.StatusConflict, conflictPatch.Code)
+	assert.Contains(t, conflictPatch.Body.String(), "server_already_bound")
+
+	// 6. Deleting node1 clears cached server 101 binding immediately on next GET /servers.
+	delRec := env.doReq(http.MethodDelete, "/api/v1/nodes/"+strconv.FormatInt(node1.ID, 10), nil, sess)
+	require.Equal(t, http.StatusOK, delRec.Code)
+
+	rec2 := env.doReq(http.MethodGet, serversPath, nil, sess)
+	require.Equal(t, http.StatusOK, rec2.Code)
+	var resp2 ProviderServersResponse
+	require.NoError(t, json.Unmarshal(rec2.Body.Bytes(), &resp2))
+	assert.Equal(t, int64(1), discProv.listCalls.Load())
+	assert.Nil(t, resp2.Items[0].BoundNodeID)
+	assert.Empty(t, resp2.Items[0].BoundNodeName)
+	require.NotNil(t, resp2.Items[1].BoundNodeID)
+	assert.Equal(t, node2.ID, *resp2.Items[1].BoundNodeID)
+}
+
+func TestCreateNodeJoinTokenPresetsValidationAndConflict(t *testing.T) {
+	pkiDir := filepath.Join(t.TempDir(), "pki")
+	require.NoError(t, pki.EnsureDir(pkiDir))
+	ca, err := pki.InitCA()
+	require.NoError(t, err)
+	require.NoError(t, pki.SaveCA(filepath.Join(pkiDir, "ca.crt"), filepath.Join(pkiDir, "ca.key"), ca))
+
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.PKIDir = pkiDir
+		cfg.AgentTunnelEnabled = true
+		cfg.AgentTunnelPublicURL = "tls://tunnel.example.com:9443"
+	})
+	sess := env.fastLogin(t)
+	ctx := t.Context()
+
+	vmProv := &store.Provider{Name: "hz-join", Kind: ipmgmt.ProviderKindHetzner, Category: "vm"}
+	dnsProv := &store.Provider{Name: "cf-join", Kind: ipmgmt.ProviderKindCloudflare, Category: "dns"}
+	require.NoError(t, env.st.CreateProvider(ctx, vmProv))
+	require.NoError(t, env.st.CreateProvider(ctx, dnsProv))
+
+	// Valid join token with full presets succeeds and surfaces metadata in GET /api/v1/node-join-tokens.
+	rec := env.doReq(http.MethodPost, "/api/v1/node-join-tokens", map[string]any{
+		"node_name":         "edge-preset-1",
+		"ttl_minutes":       30,
+		"host_label_base":   "Finland",
+		"public_domain":     "fi1.example.com",
+		"public_ipv4":       "198.51.100.55",
+		"public_ipv6":       "2001:db8::55",
+		"enabled":           false,
+		"ip_provider_id":    vmProv.ID,
+		"ip_provider_meta":  map[string]string{"server_id": "2001", "datacenter": "hel1-dc2"},
+		"dns_provider_id":   dnsProv.ID,
+		"dns_provider_meta": map[string]string{"zone_id": "z-9", "record_name": "fi1.example.com"},
+	}, sess)
+	require.Equal(t, http.StatusCreated, rec.Code)
+
+	listRec := env.doReq(http.MethodGet, "/api/v1/node-join-tokens", nil, sess)
+	require.Equal(t, http.StatusOK, listRec.Code)
+	var listResp ListNodeJoinTokensResponse
+	require.NoError(t, json.Unmarshal(listRec.Body.Bytes(), &listResp))
+	require.Len(t, listResp.Items, 1)
+	assert.Equal(t, "Finland", listResp.Items[0].HostLabelBase)
+	assert.Equal(t, "fi1.example.com", listResp.Items[0].PublicDomain)
+	assert.Equal(t, "198.51.100.55", listResp.Items[0].PublicIPv4)
+	assert.Equal(t, "2001:db8::55", listResp.Items[0].PublicIPv6)
+	assert.False(t, listResp.Items[0].Enabled)
+	require.NotNil(t, listResp.Items[0].IPProviderID)
+	assert.Equal(t, vmProv.ID, *listResp.Items[0].IPProviderID)
+	require.NotNil(t, listResp.Items[0].DNSProviderID)
+	assert.Equal(t, dnsProv.ID, *listResp.Items[0].DNSProviderID)
+
+	// Invalid presets fail closed with 400.
+	badBodies := []map[string]any{
+		{"public_ipv4": "not-an-ip"},
+		{"public_ipv6": "198.51.100.55"},
+		{"public_domain": "https://bad.example.com"},
+		{"host_label_base": "bad\x00label"},
+		{"ip_provider_id": dnsProv.ID},  // wrong category
+		{"dns_provider_id": vmProv.ID},  // wrong category
+		{"ip_provider_id": int64(9999)}, // unknown provider
+		{"ip_provider_meta": map[string]string{"api_token": "secret"}},
+		{"dns_provider_meta": map[string]string{"note": "Bearer leaked"}},
+	}
+	for _, body := range badBodies {
+		badRec := env.doReq(http.MethodPost, "/api/v1/node-join-tokens", body, sess)
+		assert.Equal(t, http.StatusBadRequest, badRec.Code, "expected 400 for body %+v", body)
+	}
+
+	// Once a node binds (vmProv, 2001), creating another join token for it returns 409 server_already_bound.
+	require.NoError(t, env.st.CreateNode(ctx, &store.Node{
+		Name:               "existing-2001",
+		AgentAddr:          "10.250.0.88:9223",
+		IPProviderID:       &vmProv.ID,
+		IPProviderMetaJSON: `{"server_id":"2001"}`,
+		Enabled:            true,
+	}))
+	conflictRec := env.doReq(http.MethodPost, "/api/v1/node-join-tokens", map[string]any{
+		"node_name":        "edge-conflict",
+		"ip_provider_id":   vmProv.ID,
+		"ip_provider_meta": map[string]string{"server_id": "2001"},
+	}, sess)
+	require.Equal(t, http.StatusConflict, conflictRec.Code)
+	assert.Contains(t, conflictRec.Body.String(), "server_already_bound")
+}
