@@ -352,32 +352,46 @@ func writeNodeMutationStoreError(w http.ResponseWriter, err error, notFoundMsg, 
 	writeStoreError(w, err, notFoundMsg, conflictMsg)
 }
 
-func (s *Server) findBoundServerConflict(ctx context.Context, ipProviderID *int64, ipProviderMetaJSON string, excludeNodeID int64) (*store.ProviderServerBoundError, error) {
-	if ipProviderID == nil || *ipProviderID <= 0 {
-		return nil, nil
-	}
-	meta := parseProviderMetaOrEmpty(ipProviderMetaJSON)
-	serverID := strings.TrimSpace(meta["server_id"])
-	if serverID == "" {
-		return nil, nil
-	}
+func (s *Server) boundServersByProvider(ctx context.Context, providerID int64, excludeNodeID int64) (map[string]store.Node, error) {
 	nodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
 	if err != nil {
 		return nil, err
 	}
+	bound := make(map[string]store.Node)
 	for _, n := range nodes {
-		if n.ID == excludeNodeID || n.IPProviderID == nil || *n.IPProviderID != *ipProviderID {
+		if n.ID == excludeNodeID || n.IPProviderID == nil || *n.IPProviderID != providerID {
 			continue
 		}
-		otherMeta := parseProviderMetaOrEmpty(n.IPProviderMetaJSON)
-		if strings.TrimSpace(otherMeta["server_id"]) == serverID {
-			return &store.ProviderServerBoundError{
-				ProviderID: *ipProviderID,
-				ServerID:   serverID,
-				NodeID:     n.ID,
-				NodeName:   n.Name,
-			}, nil
+		sid := store.ExtractProviderServerID(n.IPProviderMetaJSON)
+		if sid == "" {
+			continue
 		}
+		if _, exists := bound[sid]; !exists {
+			bound[sid] = n
+		}
+	}
+	return bound, nil
+}
+
+func (s *Server) findBoundServerConflict(ctx context.Context, ipProviderID *int64, ipProviderMetaJSON string, excludeNodeID int64) (*store.ProviderServerBoundError, error) {
+	if ipProviderID == nil || *ipProviderID <= 0 {
+		return nil, nil
+	}
+	serverID := store.ExtractProviderServerID(ipProviderMetaJSON)
+	if serverID == "" {
+		return nil, nil
+	}
+	bound, err := s.boundServersByProvider(ctx, *ipProviderID, excludeNodeID)
+	if err != nil {
+		return nil, err
+	}
+	if other, exists := bound[serverID]; exists {
+		return &store.ProviderServerBoundError{
+			ProviderID: *ipProviderID,
+			ServerID:   serverID,
+			NodeID:     other.ID,
+			NodeName:   other.Name,
+		}, nil
 	}
 	return nil, nil
 }
@@ -2008,28 +2022,39 @@ func validateNodeXrayTransports(n *store.Node) error {
 	return nil
 }
 
+func validateOptionalPublicEndpoints(rawIPv4, rawIPv6, rawDomain string) (ipv4, ipv6, domain string, err error) {
+	if rawIPv4 != "" {
+		ip, ipErr := ipmgmt.ValidatePublicIPFamily(rawIPv4, ipmgmt.FamilyIPv4)
+		if ipErr != nil {
+			return "", "", "", errors.New("invalid public_ipv4")
+		}
+		ipv4 = ip.String()
+	}
+	if rawIPv6 != "" {
+		ip, ipErr := ipmgmt.ValidatePublicIPFamily(rawIPv6, ipmgmt.FamilyIPv6)
+		if ipErr != nil {
+			return "", "", "", errors.New("invalid public_ipv6")
+		}
+		ipv6 = ip.String()
+	}
+	if rawDomain != "" {
+		normDomain, domErr := xray.ValidatePublicDomain(rawDomain)
+		if domErr != nil {
+			return "", "", "", errors.New("invalid public_domain")
+		}
+		domain = normDomain
+	}
+	return ipv4, ipv6, domain, nil
+}
+
 func validateNodePublicIPs(n *store.Node) error {
-	if n.PublicIPv4 != "" {
-		ip, err := ipmgmt.ValidatePublicIPFamily(n.PublicIPv4, ipmgmt.FamilyIPv4)
-		if err != nil {
-			return errors.New("invalid public_ipv4")
-		}
-		n.PublicIPv4 = ip.String()
+	ipv4, ipv6, domain, err := validateOptionalPublicEndpoints(n.PublicIPv4, n.PublicIPv6, n.PublicDomain)
+	if err != nil {
+		return err
 	}
-	if n.PublicIPv6 != "" {
-		ip, err := ipmgmt.ValidatePublicIPFamily(n.PublicIPv6, ipmgmt.FamilyIPv6)
-		if err != nil {
-			return errors.New("invalid public_ipv6")
-		}
-		n.PublicIPv6 = ip.String()
-	}
-	if n.PublicDomain != "" {
-		domain, err := xray.ValidatePublicDomain(n.PublicDomain)
-		if err != nil {
-			return errors.New("invalid public_domain")
-		}
-		n.PublicDomain = domain
-	}
+	n.PublicIPv4 = ipv4
+	n.PublicIPv6 = ipv6
+	n.PublicDomain = domain
 	if err := xray.ValidateWGIP(n.WGIP); err != nil {
 		return errors.New("invalid wg_ip")
 	}

@@ -42,7 +42,6 @@ describe('addNode.schema (agent-first)', () => {
         core_type: 'none',
         agent_addr: '[fd00:db8::1]:9223',
         enabled: true,
-        publish_ipv6: false,
       });
       expect(payload.direct_port).toBeUndefined();
       expect(payload.client_transport).toBeUndefined();
@@ -60,7 +59,6 @@ describe('addNode.schema (agent-first)', () => {
       publicDomain: 'edge-eu-01.example.com',
       publicIpv4: '198.51.100.11',
       publicIpv6: '2001:db8::11',
-      publishIpv6: true,
       enabled: false,
       ipProviderId: '5',
       dnsProviderId: '9',
@@ -79,7 +77,6 @@ describe('addNode.schema (agent-first)', () => {
         public_domain: 'edge-eu-01.example.com',
         public_ipv4: '198.51.100.11',
         public_ipv6: '2001:db8::11',
-        publish_ipv6: true,
         enabled: false,
         ip_provider_id: 5,
         dns_provider_id: 9,
@@ -127,6 +124,19 @@ describe('addNode.schema (agent-first)', () => {
       { kind: 'vmServer', value: 'hetzner-prod', secondary: 'edge-fi-05-vm' },
       { kind: 'dnsRecord', value: 'fi1.example.com' },
       { kind: 'disabled' },
+    ]);
+
+    const manualSummary = buildNodePresetSummaryEntries(
+      {
+        ...ADD_NODE_DEFAULT_VALUES,
+        publicIpv4: '198.51.100.51',
+        publicIpv6: '2001:db8::51',
+      },
+      {},
+    );
+    expect(manualSummary).toEqual([
+      { kind: 'ipv4', value: '198.51.100.51' },
+      { kind: 'ipv6', value: '2001:db8::51' },
     ]);
   });
 });

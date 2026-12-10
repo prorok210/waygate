@@ -4,6 +4,7 @@ import {
   composeFqdnForZone,
   findMatchingZoneForDomain,
   parseProxiedFlag,
+  providerSupportsDnsProxy,
   providerSupportsZoneListing,
   resolveEffectiveDnsZoneId,
   splitRecordNameForZone,
@@ -87,29 +88,29 @@ describe('dnsConfig', () => {
     expect(parseProxiedFlag(undefined)).toBe(false);
   });
 
-  it('determines DNS zone listing support strictly by descriptor capabilities rather than provider category', () => {
+  it('determines DNS zone listing and proxy support from provider descriptor capabilities/fields', () => {
     const provider: ProviderDTO = {
       id: 9,
-      name: 'multi-cloud',
-      kind: 'custom-multi',
-      category: 'vm',
+      name: 'custom-dns-prod',
+      kind: 'custom-dns',
+      category: 'dns',
       configured_keys: [],
       public_config: {},
       created_at: '2026-12-01T00:00:00Z',
       updated_at: '2026-12-01T00:00:00Z',
     };
     const withDnsCap: ProviderDescriptorDTO = {
-      kind: 'custom-multi',
-      display_name: 'Multi Cloud',
-      category: 'vm',
+      kind: 'custom-dns',
+      display_name: 'Custom DNS',
+      category: 'dns',
       source: 'plugin',
-      description: 'Supports both VM and DNS',
+      description: 'Custom DNS plugin',
       capabilities: {
-        can_allocate_ip: true,
+        can_allocate_ip: false,
         can_manage_dns: true,
-        can_reboot_server: true,
+        can_reboot_server: false,
         can_rotate_ip: false,
-        can_discover_servers: true,
+        can_discover_servers: false,
         requires_manual_ip: false,
       },
       fields: [],
@@ -122,5 +123,22 @@ describe('dnsConfig', () => {
         capabilities: { ...withDnsCap.capabilities, can_manage_dns: false },
       }),
     ).toBe(false);
+    expect(providerSupportsDnsProxy(provider, withDnsCap)).toBe(false);
+    expect(
+      providerSupportsDnsProxy(provider, {
+        ...withDnsCap,
+        node_fields: [
+          {
+            key: 'proxied',
+            label: 'Proxied',
+            type: 'select',
+            required: false,
+            secret: false,
+            options: ['false', 'true'],
+          },
+        ],
+      }),
+    ).toBe(true);
+    expect(providerSupportsDnsProxy({ ...provider, kind: 'cloudflare' }, undefined)).toBe(true);
   });
 });

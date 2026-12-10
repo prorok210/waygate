@@ -24,12 +24,7 @@ const meta = {
     open: true,
     onOpenChange: () => {},
     generated: SAMPLE_GENERATED,
-    appliedPresetTags: [
-      'Label: FI Edge',
-      'Domain: edge-fi-05.example.com',
-      'VM: hetzner-de (edge-fi-05-vm)',
-      'DNS: edge-fi-05.example.com',
-    ],
+    appliedPresetTags: ['Label: FI Edge', 'VM: hetzner-de (edge-fi-05-vm)', 'DNS: edge-fi-05.example.com'],
     remainingSec: 874,
     isExpired: false,
     copied: false,
@@ -67,6 +62,20 @@ export const ExpiredToken: Story = {
     remainingSec: 0,
     isExpired: true,
   },
+};
+
+export const RevokeError: Story = {
+  args: {
+    error: 'Failed to revoke join token: conflict',
+  },
+  play: async () => {
+    const dialog = await screen.findByRole('dialog');
+    await expect(within(dialog).getByRole('alert')).toHaveTextContent('Failed to revoke join token');
+  },
+};
+
+export const MobileViewport: Story = {
+  globals: { viewport: { value: 'mobile' } },
 };
 
 export const RussianLocale: Story = {

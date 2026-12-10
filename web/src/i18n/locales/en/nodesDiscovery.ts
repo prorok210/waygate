@@ -3,6 +3,7 @@ export const nodesDiscoveryEn = {
     sectionTitle: 'Cloud VM',
     pickerLabel: 'Server',
     pickerPlaceholder: 'Type to search or choose a server...',
+    toggleOptions: 'Toggle server options',
     searchPlaceholder: 'Search by name, ID, IP, or location...',
     searchAriaLabel: 'Filter provider servers',
     emptySearchGeneric: 'No matching servers found.',

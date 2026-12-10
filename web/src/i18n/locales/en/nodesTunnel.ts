@@ -57,6 +57,7 @@ export const nodesAddDrawerReverseEn = {
   reversePresetDns: 'DNS: {{provider}}',
   reversePresetDnsWithRecord: 'DNS: {{record}}',
   reversePresetDisabled: 'Disabled on creation',
-  reversePresetIpv6: 'Publish IPv6',
+  reversePresetIpv4: 'IPv4: {{ip}}',
+  reversePresetIpv6: 'IPv6: {{ip}}',
   done: 'Done',
 } as const;

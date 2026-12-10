@@ -1702,23 +1702,9 @@ func (s *Server) attachServerBindings(ctx context.Context, providerID int64, ite
 	if len(out) == 0 {
 		return out, nil
 	}
-	nodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
+	boundByServerID, err := s.boundServersByProvider(ctx, providerID, 0)
 	if err != nil {
 		return nil, err
-	}
-	boundByServerID := make(map[string]store.Node)
-	for _, n := range nodes {
-		if n.IPProviderID == nil || *n.IPProviderID != providerID {
-			continue
-		}
-		meta := parseProviderMetaOrEmpty(n.IPProviderMetaJSON)
-		sid := strings.TrimSpace(meta["server_id"])
-		if sid == "" {
-			continue
-		}
-		if _, exists := boundByServerID[sid]; !exists {
-			boundByServerID[sid] = n
-		}
 	}
 	for i := range out {
 		if bound, ok := boundByServerID[strings.TrimSpace(out[i].ID)]; ok {

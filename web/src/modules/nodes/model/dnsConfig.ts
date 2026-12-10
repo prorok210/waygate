@@ -19,6 +19,19 @@ export function providerSupportsZoneListing(
   return provider.kind.trim().toLowerCase() === 'cloudflare';
 }
 
+export function providerSupportsDnsProxy(
+  provider?: ProviderDTO | null,
+  descriptor?: ProviderDescriptorDTO | null,
+): boolean {
+  if (descriptor?.node_fields?.some((f) => f.key === 'proxied')) {
+    return true;
+  }
+  if (descriptor) {
+    return descriptor.kind.trim().toLowerCase() === 'cloudflare';
+  }
+  return (provider?.kind ?? '').trim().toLowerCase() === 'cloudflare';
+}
+
 export function splitRecordNameForZone(
   recordName: string,
   zoneName: string,

@@ -1,7 +1,7 @@
 import type { CloudServerDTO, NodeProviderInfoDTO } from '@/api/types';
 import { Button, InlineAlertBanner, InsetMiniTile, Pill, Refresh, Skeleton, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import { getCloudVmStatusTone } from '../model/serverDiscovery';
+import { formatCloudVmStatusLabel, getCloudVmStatusTone } from '../model/serverDiscovery';
 
 export interface NodeCloudStatusCardProps {
   providerName: string;
@@ -14,19 +14,6 @@ export interface NodeCloudStatusCardProps {
   onRefresh: () => void;
   onSyncIp: (server: CloudServerDTO) => void;
 }
-
-const KNOWN_STATUS_KEYS = new Set([
-  'running',
-  'off',
-  'stopped',
-  'starting',
-  'stopping',
-  'rebuilding',
-  'initializing',
-  'migrating',
-  'deleting',
-  'unknown',
-]);
 
 export function NodeCloudStatusCard({
   providerName,
@@ -41,12 +28,7 @@ export function NodeCloudStatusCard({
 }: NodeCloudStatusCardProps) {
   const { t } = useI18n();
   const server = data?.server ?? null;
-  const rawStatus = (server?.status ?? 'unknown').trim().toLowerCase();
-  const statusKey = KNOWN_STATUS_KEYS.has(rawStatus) ? rawStatus : 'unknown';
-  const statusLabel =
-    statusKey === 'unknown' && server?.status
-      ? server.status
-      : t(`nodes.cloudStatus.statusLabels.${statusKey}` as 'nodes.cloudStatus.statusLabels.running');
+  const statusLabel = formatCloudVmStatusLabel(server?.status, t);
   const hasDrift = Boolean(data?.ipv4_drift || data?.ipv6_drift);
 
   return (

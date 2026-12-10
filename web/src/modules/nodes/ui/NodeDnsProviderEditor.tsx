@@ -22,7 +22,9 @@ import {
   applyDnsZoneSelection,
   buildDnsTtlSelectOptions,
   buildDnsZoneSelectOptions,
+  composeFqdnForZone,
   parseProxiedFlag,
+  providerSupportsDnsProxy,
   resolveEffectiveDnsZoneId,
   setOrDeleteMetaKey,
   splitRecordNameForZone,
@@ -68,9 +70,11 @@ export function NodeDnsProviderEditor({
   onChange,
 }: NodeDnsProviderEditorProps) {
   const { t } = useI18n();
-  const proxied = parseProxiedFlag(entries.proxied);
+  const supportsProxied = providerSupportsDnsProxy(provider, descriptor);
+  const proxied = supportsProxied && parseProxiedFlag(entries.proxied);
   const ttlValue = (entries.ttl ?? '').trim();
   const [advancedOpen, setAdvancedOpen] = useState(() => Boolean(ttlValue) || proxied);
+  const [recordNameTouched, setRecordNameTouched] = useState(false);
 
   const defaultZoneId = (provider?.public_config?.zone_id ?? '').trim();
   const effectiveZoneId = useMemo(
@@ -89,7 +93,8 @@ export function NodeDnsProviderEditor({
     [zones, effectiveZoneId],
   );
 
-  const effectiveRecordName = (entries.record_name ?? '').trim() || (publicDomain ?? '').trim();
+  const effectiveRecordName =
+    (entries.record_name ?? '').trim() || (!recordNameTouched ? (publicDomain ?? '').trim() : '');
   const split = useMemo(
     () =>
       selectedZone
@@ -98,7 +103,23 @@ export function NodeDnsProviderEditor({
     [effectiveRecordName, selectedZone],
   );
 
-  const subdomainValue = selectedZone && split.matchesZone ? split.subdomain : '';
+  const derivedSubdomain = selectedZone && split.matchesZone ? split.subdomain : '';
+  const [subdomainDraft, setSubdomainDraft] = useState<string | null>(null);
+  const syncKey = `${selectedZone?.id ?? ''}::${effectiveRecordName}`;
+  const [prevSyncKey, setPrevSyncKey] = useState(syncKey);
+  if (syncKey !== prevSyncKey) {
+    setPrevSyncKey(syncKey);
+    const draftComposed =
+      subdomainDraft !== null && selectedZone
+        ? subdomainDraft.trim()
+          ? composeFqdnForZone(subdomainDraft, selectedZone.name)
+          : ''
+        : null;
+    if (draftComposed === null || draftComposed !== effectiveRecordName) {
+      setSubdomainDraft(null);
+    }
+  }
+  const subdomainValue = subdomainDraft ?? derivedSubdomain;
 
   const zoneOptions = useMemo<SelectOption[]>(
     () =>
@@ -127,6 +148,7 @@ export function NodeDnsProviderEditor({
   );
 
   const handleZoneChange = (nextZoneId: string) => {
+    setSubdomainDraft(null);
     const res = applyDnsZoneSelection({
       entries,
       nextZoneId,
@@ -137,6 +159,10 @@ export function NodeDnsProviderEditor({
   };
 
   const handleSubdomainChange = (rawSubdomain: string) => {
+    setRecordNameTouched(true);
+    if (selectedZone) {
+      setSubdomainDraft(rawSubdomain);
+    }
     const res = applyDnsSubdomainInput({ entries, rawSubdomain, effectiveZoneId, selectedZone });
     onChange(res.entries, { fqdn: res.fqdn });
   };
@@ -195,6 +221,7 @@ export function NodeDnsProviderEditor({
             placeholder={nodeNameHint?.trim() || t('nodes.addDrawer.dnsSubdomainPlaceholder')}
             value={subdomainValue}
             onChange={(e) => handleSubdomainChange(e.target.value)}
+            onBlur={() => setSubdomainDraft(null)}
             className="h-full min-w-0 flex-1 bg-transparent px-3 py-0 font-mono text-[1rem] text-fg placeholder:text-fg-muted focus:outline-none md:text-[0.875rem]"
           />
           <span
@@ -243,23 +270,30 @@ export function NodeDnsProviderEditor({
 
       {advancedOpen ? (
         <div className="flex flex-col gap-3 rounded-md bg-surface/75 p-3">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <label htmlFor={proxiedId} className="cursor-pointer text-[0.8125rem] font-medium text-fg">
-                {t('nodes.addDrawer.dnsProxiedLabel')}
-              </label>
-              <span className="type-meta text-fg-secondary">{t('nodes.addDrawer.dnsProxiedHelper')}</span>
+          {supportsProxied ? (
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <label htmlFor={proxiedId} className="cursor-pointer text-[0.8125rem] font-medium text-fg">
+                  {t('nodes.addDrawer.dnsProxiedLabel')}
+                </label>
+                <span className="type-meta text-fg-secondary">{t('nodes.addDrawer.dnsProxiedHelper')}</span>
+              </div>
+              <Switch
+                id={proxiedId}
+                checked={proxied}
+                onCheckedChange={handleProxiedChange}
+                aria-label={t('nodes.addDrawer.dnsProxiedLabel')}
+                className="mt-0.5"
+              />
             </div>
-            <Switch
-              id={proxiedId}
-              checked={proxied}
-              onCheckedChange={handleProxiedChange}
-              aria-label={t('nodes.addDrawer.dnsProxiedLabel')}
-              className="mt-0.5"
-            />
-          </div>
+          ) : null}
 
-          <div className="grid grid-cols-1 gap-3 border-t border-line-hairline pt-3 sm:grid-cols-2">
+          <div
+            className={cn(
+              'grid grid-cols-1 gap-3 sm:grid-cols-2',
+              supportsProxied && 'border-t border-line-hairline pt-3',
+            )}
+          >
             <FormField id={ttlId} label={t('nodes.addDrawer.dnsTtlLabel')}>
               <Select
                 id={ttlId}

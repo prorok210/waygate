@@ -126,7 +126,7 @@ export function AddNodeDrawer({ open, onOpenChange, onCreated }: AddNodeDrawerPr
         title={t('nodes.addDrawer.title')}
         description={t('nodes.addDrawer.subtitle')}
         bodyClassName="flex flex-col overflow-hidden p-0"
-        dirty={!isReverseMode && form.isDirty}
+        dirty={form.isDirty}
         dirtyMessage={t('common.unsavedChanges')}
         keepEditingLabel={t('common.keepEditing')}
         discardLabel={t('common.discardChanges')}
@@ -377,8 +377,8 @@ export function AddNodeDrawer({ open, onOpenChange, onCreated }: AddNodeDrawerPr
               selectedDnsDescriptor={form.selectedDnsDescriptor}
               nodeNameHint={fields.name}
               nodePublicDomain={fields.publicDomain}
-              nodePublicIpv4={!isReverseMode ? fields.publicIpv4 : undefined}
-              nodePublicIpv6={!isReverseMode ? fields.publicIpv6 : undefined}
+              nodePublicIpv4={fields.publicIpv4}
+              nodePublicIpv6={fields.publicIpv6}
               serverDiscovery={form.serverDiscovery}
               dnsZones={form.dnsZones}
               onIpProviderChange={fields.setIpProviderId}
@@ -392,7 +392,7 @@ export function AddNodeDrawer({ open, onOpenChange, onCreated }: AddNodeDrawerPr
               onToggle={form.toggleSettingsOpen}
               disabled={isReverseMode && ((!join.loadingStatus && !join.tunnelEnabled) || join.isGenerating)}
               configuredCount={isReverseMode ? form.manualReverseCount : form.manualDirectCount}
-              showNetworkAddresses={!isReverseMode}
+              showPrivateIp={!isReverseMode}
               hostLabelBase={fields.hostLabelBase}
               publicDomain={fields.publicDomain}
               isIpLockedByProvider={fields.isIpLockedByProvider}

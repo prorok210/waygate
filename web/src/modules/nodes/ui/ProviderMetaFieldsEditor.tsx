@@ -15,7 +15,6 @@ export interface ProviderMetaFieldsEditorProps {
   descriptor?: ProviderDescriptorDTO;
   entries: Record<string, string>;
   hideDerivedServerFields?: boolean;
-  collapseAllFields?: boolean;
   embedded?: boolean;
   section?: 'all' | 'primary' | 'override';
   onChange: (next: Record<string, string>) => void;
@@ -48,7 +47,6 @@ export function ProviderMetaFieldsEditor({
   descriptor,
   entries,
   hideDerivedServerFields = false,
-  collapseAllFields = false,
   embedded = false,
   section = 'all',
   onChange,
@@ -111,16 +109,12 @@ export function ProviderMetaFieldsEditor({
     });
   };
 
-  const visibleFields = collapseAllFields
-    ? []
-    : hideDerivedServerFields
-      ? nodeFields.filter((f) => !DERIVED_VM_META_KEY_SET.has(f.key))
-      : nodeFields;
-  const derivedFields = collapseAllFields
-    ? nodeFields
-    : hideDerivedServerFields
-      ? nodeFields.filter((f) => DERIVED_VM_META_KEY_SET.has(f.key))
-      : [];
+  const visibleFields = hideDerivedServerFields
+    ? nodeFields.filter((f) => !DERIVED_VM_META_KEY_SET.has(f.key))
+    : nodeFields;
+  const derivedFields = hideDerivedServerFields
+    ? nodeFields.filter((f) => DERIVED_VM_META_KEY_SET.has(f.key))
+    : [];
   const hasDerivedError = derivedFields.some((f) => Boolean(fieldErrors[f.key]));
   const isManualOverrideExpanded = manualOverrideOpen || hasDerivedError;
 

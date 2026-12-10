@@ -128,6 +128,8 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
     dnsProviderId: values.dnsProviderId,
   });
 
+  const isIpLockedByProvider = Boolean(bindings.canDiscoverServers);
+
   const probeMutation = useMutation({
     mutationFn: (agentAddr: string) => nodesApi.probeAgent(agentAddr),
     onSuccess: (res) => {
@@ -135,10 +137,11 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
       setProbeError(null);
 
       const current = form.state.values;
+      const ipLocked = isIpLockedByProvider;
       const filled: ProbeAutoFilledField[] = [];
       let preserved = false;
 
-      if (res.detected_ipv4) {
+      if (!ipLocked && res.detected_ipv4) {
         if (!current.publicIpv4.trim()) {
           form.setFieldValue('publicIpv4', res.detected_ipv4);
           filled.push('publicIpv4');
@@ -146,7 +149,7 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
           preserved = true;
         }
       }
-      if (res.detected_ipv6) {
+      if (!ipLocked && res.detected_ipv6) {
         if (!current.publicIpv6.trim()) {
           form.setFieldValue('publicIpv6', res.detected_ipv6);
           filled.push('publicIpv6');
@@ -232,13 +235,13 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
     values.publicIpv4 ||
     values.publicIpv6 ||
     values.publicDomain ||
+    values.enabled !== ADD_NODE_DEFAULT_VALUES.enabled ||
     values.ipProviderId ||
     values.dnsProviderId ||
     Object.keys(values.ipProviderMeta).length > 0 ||
     Object.keys(values.dnsProviderMeta).length > 0,
   );
 
-  const isIpLockedByProvider = Boolean(bindings.canDiscoverServers);
   const isDnsLockedByProvider = Boolean(bindings.canManageDns);
   const selectedServerId = (values.ipProviderMeta.server_id ?? '').trim();
   const selectedCloudServer = selectedServerId
@@ -262,7 +265,12 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
 
   const presetSummaryTags = useMemo(() => {
     const entries = buildNodePresetSummaryEntries(
-      { ...values, publicDomain: effectivePublicDomain },
+      {
+        ...values,
+        publicIpv4: effectivePublicIpv4,
+        publicIpv6: effectivePublicIpv6,
+        publicDomain: effectivePublicDomain,
+      },
       {
         ipProviderName: bindings.selectedIpProvider?.name,
         matchedServerName: selectedCloudServer?.name,
@@ -274,19 +282,20 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
     bindings.selectedDnsProvider?.name,
     bindings.selectedIpProvider?.name,
     effectivePublicDomain,
+    effectivePublicIpv4,
+    effectivePublicIpv6,
     selectedCloudServer?.name,
     t,
     values,
   ]);
 
   const manualReverseCount =
-    (values.hostLabelBase.trim() ? 1 : 0) + (!isDnsLockedByProvider && effectivePublicDomain.trim() ? 1 : 0);
-
-  const manualDirectCount =
-    manualReverseCount +
-    (values.wgIp.trim() ? 1 : 0) +
+    (values.hostLabelBase.trim() ? 1 : 0) +
+    (!isDnsLockedByProvider && effectivePublicDomain.trim() ? 1 : 0) +
     (!isIpLockedByProvider && effectivePublicIpv4.trim() ? 1 : 0) +
     (!isIpLockedByProvider && effectivePublicIpv6.trim() ? 1 : 0);
+
+  const manualDirectCount = manualReverseCount + (values.wgIp.trim() ? 1 : 0);
 
   const handleSelectServer = (srv: CloudServerDTO) => {
     form.setFieldValue('ipProviderMeta', applyCloudServerToMeta(values.ipProviderMeta, srv));

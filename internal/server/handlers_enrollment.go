@@ -18,10 +18,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/prorok210/waygate/internal/auth"
-	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/store"
-	"github.com/prorok210/waygate/internal/xray"
 )
 
 const (
@@ -213,26 +211,9 @@ func validateJoinTokenPublicFields(req createNodeJoinTokenRequest) (hostLabel, p
 	if utf8.RuneCountInString(hostLabel) > 64 || hasControlChars(hostLabel) {
 		return "", "", "", "", errors.New("invalid host_label_base")
 	}
-	if v4 := strings.TrimSpace(req.PublicIPv4); v4 != "" {
-		ip, ipErr := ipmgmt.ValidatePublicIPFamily(v4, ipmgmt.FamilyIPv4)
-		if ipErr != nil {
-			return "", "", "", "", errors.New("invalid public_ipv4")
-		}
-		publicIPv4 = ip.String()
-	}
-	if v6 := strings.TrimSpace(req.PublicIPv6); v6 != "" {
-		ip, ipErr := ipmgmt.ValidatePublicIPFamily(v6, ipmgmt.FamilyIPv6)
-		if ipErr != nil {
-			return "", "", "", "", errors.New("invalid public_ipv6")
-		}
-		publicIPv6 = ip.String()
-	}
-	if rawDomain := strings.TrimSpace(req.PublicDomain); rawDomain != "" {
-		dom, domErr := xray.ValidatePublicDomain(rawDomain)
-		if domErr != nil {
-			return "", "", "", "", errors.New("invalid public_domain")
-		}
-		publicDomain = dom
+	publicIPv4, publicIPv6, publicDomain, err = validateOptionalPublicEndpoints(req.PublicIPv4, req.PublicIPv6, req.PublicDomain)
+	if err != nil {
+		return "", "", "", "", err
 	}
 	return hostLabel, publicDomain, publicIPv4, publicIPv6, nil
 }

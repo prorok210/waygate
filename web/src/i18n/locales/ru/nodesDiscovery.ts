@@ -6,6 +6,7 @@ export const nodesDiscoveryRu = {
     sectionTitle: 'Облачная VM',
     pickerLabel: 'Сервер',
     pickerPlaceholder: 'Начните вводить или выберите сервер...',
+    toggleOptions: 'Показать список серверов',
     searchPlaceholder: 'Поиск по имени, ID, IP или локации...',
     searchAriaLabel: 'Фильтр серверов провайдера',
     emptySearchGeneric: 'Подходящих серверов не найдено.',

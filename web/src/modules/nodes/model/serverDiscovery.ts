@@ -1,4 +1,5 @@
 import type { CloudServerDTO, NodeDTO } from '@/api/types';
+import type { TranslateFn } from '@/i18n';
 import type { NodeStatusTone } from './nodeValidation';
 
 export interface BoundServerInfo {
@@ -124,6 +125,28 @@ export function getMissingServerIpsPatch(
     patch.public_ipv6 = server.public_ipv6.trim();
   }
   return Object.keys(patch).length > 0 ? patch : null;
+}
+
+const KNOWN_VM_STATUS_KEYS = new Set([
+  'running',
+  'off',
+  'stopped',
+  'starting',
+  'stopping',
+  'rebuilding',
+  'initializing',
+  'migrating',
+  'deleting',
+  'unknown',
+]);
+
+export function formatCloudVmStatusLabel(status: string | undefined, t: TranslateFn): string {
+  const raw = (status ?? 'unknown').trim().toLowerCase();
+  const key = KNOWN_VM_STATUS_KEYS.has(raw) ? raw : 'unknown';
+  if (key === 'unknown' && status?.trim()) {
+    return status.trim();
+  }
+  return t(`nodes.cloudStatus.statusLabels.${key}` as 'nodes.cloudStatus.statusLabels.running');
 }
 
 export function getCloudVmStatusTone(status: string | undefined): NodeStatusTone {

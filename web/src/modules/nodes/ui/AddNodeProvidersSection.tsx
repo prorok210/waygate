@@ -140,8 +140,6 @@ export function AddNodeProvidersSection({
     </div>
   );
 
-  const sameBoundProvider = Boolean(ipProviderId && dnsProviderId && ipProviderId === dnsProviderId);
-
   const vmUnbindButton = (
     <button
       type="button"
@@ -149,12 +147,7 @@ export function AddNodeProvidersSection({
       data-testid={`${idPrefix}-unbind-vm-provider`}
       aria-label={t('nodes.addDrawer.unbindProvider', { name: vmProviderName })}
       title={t('nodes.addDrawer.unbindProvider', { name: vmProviderName })}
-      onClick={() => {
-        onIpProviderChange('');
-        if (sameBoundProvider) {
-          onDnsProviderChange('');
-        }
-      }}
+      onClick={() => onIpProviderChange('')}
       className="inline-flex items-center justify-center rounded-sm p-1 text-fg-secondary transition-colors hover:bg-crit-tint hover:text-crit focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:opacity-45"
     >
       <CloseIcon size={13} />

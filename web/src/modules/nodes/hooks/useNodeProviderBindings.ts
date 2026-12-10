@@ -4,8 +4,14 @@ import type { CloudServerDTO, NodeBoundProviderDTO, ProviderDTO, ProviderDescrip
 import { providersQueries } from '@/modules/providers';
 import { nodesQueries } from '../api/nodes.queries';
 import { buildBoundServerMap } from '../model/serverDiscovery';
+import type { BoundServerInfo } from '../model/serverDiscovery';
 import { useProviderServers } from './useProviderServers';
 import { useProviderZones } from './useProviderZones';
+
+export interface LoadedProviderServersResult {
+  servers: CloudServerDTO[];
+  boundServers: ReadonlyMap<string, BoundServerInfo>;
+}
 
 export interface UseNodeProviderBindingsOptions {
   enabled: boolean;
@@ -22,23 +28,33 @@ export function providerHasServerCapabilities(
   provider: ProviderDTO,
   descriptor?: ProviderDescriptorDTO,
 ): boolean {
+  if (provider.category !== 'vm') {
+    return false;
+  }
   if (descriptor) {
     const caps = descriptor.capabilities;
     return Boolean(
-      caps.can_discover_servers || caps.can_allocate_ip || caps.can_rotate_ip || caps.can_reboot_server,
+      caps.can_discover_servers ||
+      caps.can_allocate_ip ||
+      caps.can_rotate_ip ||
+      caps.can_reboot_server ||
+      caps.requires_manual_ip,
     );
   }
-  return provider.category === 'vm';
+  return true;
 }
 
 export function providerHasDnsCapabilities(
   provider: ProviderDTO,
   descriptor?: ProviderDescriptorDTO,
 ): boolean {
+  if (provider.category !== 'dns') {
+    return false;
+  }
   if (descriptor) {
     return Boolean(descriptor.capabilities.can_manage_dns);
   }
-  return provider.category === 'dns';
+  return true;
 }
 
 export function useNodeProviderBindings({
@@ -96,101 +112,89 @@ export function useNodeProviderBindings({
       ? descriptorByKind.get(fallbackDnsProvider.kind)
       : undefined;
 
-  const canDiscoverServers = Boolean(
-    enabled &&
-    (selectedIpDescriptor?.capabilities.can_discover_servers ||
-      selectedDnsDescriptor?.capabilities.can_discover_servers),
-  );
-  const canManageDns = Boolean(
-    enabled &&
-    (selectedDnsDescriptor?.capabilities.can_manage_dns || selectedIpDescriptor?.capabilities.can_manage_dns),
-  );
+  const canDiscoverServers = Boolean(enabled && selectedIpDescriptor?.capabilities.can_discover_servers);
+  const canManageDns = Boolean(enabled && selectedDnsDescriptor?.capabilities.can_manage_dns);
 
-  const serverDiscoveryProvider = selectedIpDescriptor?.capabilities.can_discover_servers
-    ? selectedIpProvider
-    : selectedDnsDescriptor?.capabilities.can_discover_servers
-      ? selectedDnsProvider
-      : undefined;
+  const serverDiscoveryProvider = canDiscoverServers ? selectedIpProvider : undefined;
+  const serverDiscoveryProviderId = serverDiscoveryProvider?.id ?? null;
 
   const serversRequested =
     autoLoadServers ||
-    (serverDiscoveryProvider !== undefined && serversRequestedForId === serverDiscoveryProvider.id);
+    (serverDiscoveryProviderId !== null && serversRequestedForId === serverDiscoveryProviderId);
 
   const providerServers = useProviderServers(
-    serverDiscoveryProvider?.id,
+    serverDiscoveryProviderId,
     canDiscoverServers && serversRequested,
   );
   const requestLoadServers = useCallback(() => {
-    if (serverDiscoveryProvider?.id) {
-      setServersRequestedForId(serverDiscoveryProvider.id);
+    if (serverDiscoveryProviderId !== null) {
+      setServersRequestedForId(serverDiscoveryProviderId);
     }
-  }, [serverDiscoveryProvider?.id]);
+  }, [serverDiscoveryProviderId]);
 
-  const loadServers = useCallback(async (): Promise<CloudServerDTO[] | null> => {
-    if (!serverDiscoveryProvider?.id) return null;
-    setServersRequestedForId(serverDiscoveryProvider.id);
+  const loadServers = useCallback(async (): Promise<LoadedProviderServersResult | null> => {
+    if (serverDiscoveryProviderId === null) return null;
+    setServersRequestedForId(serverDiscoveryProviderId);
     try {
-      return await providerServers.load();
+      const servers = await providerServers.load();
+      return {
+        servers,
+        boundServers: buildBoundServerMap(
+          nodesQuery.data?.items ?? [],
+          serverDiscoveryProviderId,
+          excludeNodeId,
+          servers,
+        ),
+      };
     } catch {
       return null;
     }
-  }, [providerServers, serverDiscoveryProvider?.id]);
+  }, [excludeNodeId, nodesQuery.data, providerServers, serverDiscoveryProviderId]);
 
   const refreshServers = useCallback(() => {
-    if (!serverDiscoveryProvider?.id) return;
+    if (serverDiscoveryProviderId === null) return;
     if (!serversRequested) {
-      setServersRequestedForId(serverDiscoveryProvider.id);
+      setServersRequestedForId(serverDiscoveryProviderId);
       return;
     }
     providerServers.refresh();
-  }, [providerServers, serverDiscoveryProvider?.id, serversRequested]);
+  }, [providerServers, serverDiscoveryProviderId, serversRequested]);
 
   const boundServers = useMemo(
     () =>
       buildBoundServerMap(
         nodesQuery.data?.items ?? [],
-        serverDiscoveryProvider?.id,
+        serverDiscoveryProviderId,
         excludeNodeId,
         providerServers.servers,
       ),
-    [excludeNodeId, nodesQuery.data?.items, providerServers.servers, serverDiscoveryProvider?.id],
+    [excludeNodeId, nodesQuery.data, providerServers.servers, serverDiscoveryProviderId],
   );
 
-  const dnsCapableBoundProvider = selectedDnsDescriptor?.capabilities.can_manage_dns
-    ? selectedDnsProvider
-    : selectedIpDescriptor?.capabilities.can_manage_dns
-      ? selectedIpProvider
-      : selectedDnsProvider;
-  const dnsCapableBoundDescriptor = selectedDnsDescriptor?.capabilities.can_manage_dns
-    ? selectedDnsDescriptor
-    : selectedIpDescriptor?.capabilities.can_manage_dns
-      ? selectedIpDescriptor
-      : selectedDnsDescriptor;
-
+  const selectedDnsProviderId = selectedDnsProvider?.id ?? null;
   const zonesRequested =
-    autoLoadZones ||
-    (dnsCapableBoundProvider !== undefined && zonesRequestedForId === dnsCapableBoundProvider.id);
+    autoLoadZones || (selectedDnsProviderId !== null && zonesRequestedForId === selectedDnsProviderId);
 
   const dnsZones = useProviderZones(
-    dnsCapableBoundProvider,
-    enabled && Boolean(dnsCapableBoundProvider) && zonesRequested,
-    dnsCapableBoundDescriptor,
+    selectedDnsProvider,
+    enabled && Boolean(selectedDnsProvider) && zonesRequested,
+    selectedDnsDescriptor,
   );
 
   const requestLoadZones = useCallback(() => {
-    if (dnsCapableBoundProvider?.id) {
-      setZonesRequestedForId(dnsCapableBoundProvider.id);
+    if (selectedDnsProviderId !== null) {
+      setZonesRequestedForId(selectedDnsProviderId);
     }
-  }, [dnsCapableBoundProvider?.id]);
+  }, [selectedDnsProviderId]);
 
   const refreshZones = useCallback(() => {
-    if (!dnsCapableBoundProvider?.id) return;
+    if (selectedDnsProviderId === null) return;
     if (!zonesRequested) {
-      setZonesRequestedForId(dnsCapableBoundProvider.id);
+      setZonesRequestedForId(selectedDnsProviderId);
       return;
     }
     dnsZones.refresh();
-  }, [dnsCapableBoundProvider?.id, dnsZones, zonesRequested]);
+  }, [selectedDnsProviderId, dnsZones, zonesRequested]);
 
   const capableDnsProviders = useMemo(
     () => dnsProviders.filter((p) => descriptorByKind.get(p.kind)?.capabilities.can_manage_dns !== false),

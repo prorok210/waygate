@@ -7,7 +7,7 @@ export interface NodeOptionalSettingsSectionProps {
   onToggle: () => void;
   disabled?: boolean;
   configuredCount: number;
-  showNetworkAddresses?: boolean;
+  showPrivateIp?: boolean;
   hostLabelBase: string;
   publicDomain: string;
   isIpLockedByProvider?: boolean;
@@ -28,7 +28,7 @@ export function NodeOptionalSettingsSection({
   onToggle,
   disabled = false,
   configuredCount,
-  showNetworkAddresses = false,
+  showPrivateIp = false,
   hostLabelBase,
   publicDomain,
   isIpLockedByProvider = false,
@@ -122,8 +122,8 @@ export function NodeOptionalSettingsSection({
             </FormField>
           </div>
 
-          {showNetworkAddresses ? (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className={cn('grid grid-cols-1 gap-3', showPrivateIp ? 'sm:grid-cols-3' : 'sm:grid-cols-2')}>
+            {showPrivateIp ? (
               <FormField
                 id="add-node-wg-ip"
                 label={t('nodes.addDrawer.wgIp')}
@@ -138,50 +138,50 @@ export function NodeOptionalSettingsSection({
                   onChange={(e) => onWgIpChange?.(e.target.value)}
                 />
               </FormField>
-              <FormField
+            ) : null}
+            <FormField
+              id="add-node-ipv4"
+              label={t('nodes.addDrawer.publicIpv4')}
+              helperText={isIpLockedByProvider ? t('nodes.addDrawer.publicIpManagedHelper') : undefined}
+              optional
+            >
+              <TextInput
                 id="add-node-ipv4"
-                label={t('nodes.addDrawer.publicIpv4')}
-                helperText={isIpLockedByProvider ? t('nodes.addDrawer.publicIpManagedHelper') : undefined}
-                optional
-              >
-                <TextInput
-                  id="add-node-ipv4"
-                  placeholder={
-                    isIpLockedByProvider
-                      ? hasSelectedVmServer
-                        ? t('nodes.addDrawer.publicIpNotAssignedPlaceholder')
-                        : t('nodes.addDrawer.publicIpManagedPlaceholder')
-                      : '198.51.100.11'
-                  }
-                  monospace
-                  disabled={isIpLockedByProvider}
-                  value={publicIpv4}
-                  onChange={(e) => onPublicIpv4Change?.(e.target.value)}
-                />
-              </FormField>
-              <FormField
+                placeholder={
+                  isIpLockedByProvider
+                    ? hasSelectedVmServer
+                      ? t('nodes.addDrawer.publicIpNotAssignedPlaceholder')
+                      : t('nodes.addDrawer.publicIpManagedPlaceholder')
+                    : '198.51.100.11'
+                }
+                monospace
+                disabled={isIpLockedByProvider}
+                value={publicIpv4}
+                onChange={(e) => onPublicIpv4Change?.(e.target.value)}
+              />
+            </FormField>
+            <FormField
+              id="add-node-ipv6"
+              label={t('nodes.addDrawer.publicIpv6')}
+              helperText={isIpLockedByProvider ? t('nodes.addDrawer.publicIpManagedHelper') : undefined}
+              optional
+            >
+              <TextInput
                 id="add-node-ipv6"
-                label={t('nodes.addDrawer.publicIpv6')}
-                helperText={isIpLockedByProvider ? t('nodes.addDrawer.publicIpManagedHelper') : undefined}
-                optional
-              >
-                <TextInput
-                  id="add-node-ipv6"
-                  placeholder={
-                    isIpLockedByProvider
-                      ? hasSelectedVmServer
-                        ? t('nodes.addDrawer.publicIpNotAssignedPlaceholder')
-                        : t('nodes.addDrawer.publicIpManagedPlaceholder')
-                      : '2001:db8::11'
-                  }
-                  monospace
-                  disabled={isIpLockedByProvider}
-                  value={publicIpv6}
-                  onChange={(e) => onPublicIpv6Change?.(e.target.value)}
-                />
-              </FormField>
-            </div>
-          ) : null}
+                placeholder={
+                  isIpLockedByProvider
+                    ? hasSelectedVmServer
+                      ? t('nodes.addDrawer.publicIpNotAssignedPlaceholder')
+                      : t('nodes.addDrawer.publicIpManagedPlaceholder')
+                    : '2001:db8::11'
+                }
+                monospace
+                disabled={isIpLockedByProvider}
+                value={publicIpv6}
+                onChange={(e) => onPublicIpv6Change?.(e.target.value)}
+              />
+            </FormField>
+          </div>
         </div>
       ) : null}
     </div>

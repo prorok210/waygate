@@ -8,9 +8,10 @@ import { useI18n } from '@/i18n';
 import {
   type BoundServerInfo,
   findMatchingCloudServerByIP,
-  getCloudVmStatusTone,
   getMissingServerIpsPatch,
 } from '../model/serverDiscovery';
+import type { LoadedProviderServersResult } from '../hooks/useNodeProviderBindings';
+import { SelectedServerSummaryCard } from './SelectedServerSummaryCard';
 
 export interface ProviderServerPickerProps {
   idPrefix: string;
@@ -31,7 +32,7 @@ export interface ProviderServerPickerProps {
   error?: string | null;
   fillingIps?: boolean;
   onRequestLoad?: () => void;
-  onLoadServers?: () => Promise<CloudServerDTO[] | null>;
+  onLoadServers?: () => Promise<LoadedProviderServersResult | null>;
   onRefresh: () => void;
   onSelectServer: (server: CloudServerDTO) => void;
   onClearServer?: () => void;
@@ -149,12 +150,14 @@ export function ProviderServerPicker({
 
   const handleFindByIp = async () => {
     let candidates = servers;
+    let effectiveBound = boundServers;
     if (!hasRequested && onLoadServers) {
       const loaded = await onLoadServers();
       if (!loaded) return;
-      candidates = loaded;
+      candidates = loaded.servers;
+      effectiveBound = loaded.boundServers;
     }
-    const match = findMatchingCloudServerByIP(candidates, nodePublicIpv4, nodePublicIpv6, boundServers);
+    const match = findMatchingCloudServerByIP(candidates, nodePublicIpv4, nodePublicIpv6, effectiveBound);
     if (match) {
       setNotMatchedIpNotice(null);
       onSelectServer(match);
@@ -191,6 +194,7 @@ export function ProviderServerPicker({
       placeholder={t('nodes.serverDiscovery.pickerPlaceholder')}
       emptyText={loading ? t('nodes.serverDiscovery.loading') : t('nodes.serverDiscovery.emptySearchGeneric')}
       clearLabel={t('nodes.serverDiscovery.selectedServerClear')}
+      toggleLabel={t('nodes.serverDiscovery.toggleOptions')}
       options={options}
       onOpenChange={
         onRequestLoad
@@ -370,68 +374,7 @@ export function ProviderServerPicker({
           </div>
 
           {displayedSelectedServer ? (
-            <div
-              data-testid={`${idPrefix}-selected-server-summary`}
-              className="flex flex-col gap-2 rounded-md border border-line-hairline bg-elevated/45 px-3 py-2"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-                <div className="flex min-w-0 items-center gap-2">
-                  <StatusBadge
-                    tone={getCloudVmStatusTone(displayedSelectedServer.status)}
-                    size="sm"
-                    label={displayedSelectedServer.status || 'unknown'}
-                    className="shrink-0"
-                  />
-                  <span translate="no" className="type-mono-sm truncate font-medium text-fg">
-                    {displayedSelectedServer.name}
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {displayedSelectedServer.datacenter || displayedSelectedServer.location ? (
-                    <span
-                      translate="no"
-                      className="type-mono-sm rounded-sm bg-surface/80 px-1.5 py-0.5 text-fg-secondary"
-                    >
-                      {displayedSelectedServer.datacenter || displayedSelectedServer.location}
-                    </span>
-                  ) : null}
-                  {displayedSelectedServer.server_type ? (
-                    <span
-                      translate="no"
-                      className="type-mono-sm rounded-sm bg-surface/80 px-1.5 py-0.5 text-fg-secondary"
-                    >
-                      {displayedSelectedServer.server_type}
-                    </span>
-                  ) : null}
-                  <span
-                    translate="no"
-                    className="type-mono-sm rounded-sm bg-surface/80 px-1.5 py-0.5 text-fg-muted"
-                  >
-                    #{displayedSelectedServer.id}
-                  </span>
-                </div>
-              </div>
-              {displayedSelectedServer.public_ipv4 || displayedSelectedServer.public_ipv6 ? (
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line-hairline pt-1.5">
-                  {displayedSelectedServer.public_ipv4 ? (
-                    <span className="inline-flex items-center gap-1.5 text-[0.75rem]">
-                      <span className="font-medium text-fg-muted">IPv4</span>
-                      <span translate="no" className="type-mono-sm text-fg-secondary">
-                        {displayedSelectedServer.public_ipv4}
-                      </span>
-                    </span>
-                  ) : null}
-                  {displayedSelectedServer.public_ipv6 ? (
-                    <span className="inline-flex items-center gap-1.5 text-[0.75rem]">
-                      <span className="font-medium text-fg-muted">IPv6</span>
-                      <span translate="no" className="type-mono-sm text-fg-secondary">
-                        {displayedSelectedServer.public_ipv6}
-                      </span>
-                    </span>
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
+            <SelectedServerSummaryCard idPrefix={idPrefix} server={displayedSelectedServer} />
           ) : null}
         </div>
       ) : inlineOption ? (

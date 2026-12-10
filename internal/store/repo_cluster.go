@@ -183,7 +183,9 @@ func (e *ProviderServerBoundError) Unwrap() error {
 	return ErrConflict
 }
 
-func extractMetaServerID(rawJSON string) string {
+// ExtractProviderServerID parses a provider metadata JSON object and returns
+// its trimmed server_id value, or empty string when absent or malformed.
+func ExtractProviderServerID(rawJSON string) string {
 	trimmed := strings.TrimSpace(rawJSON)
 	if trimmed == "" || trimmed == "{}" {
 		return ""
@@ -199,7 +201,7 @@ func validateNodeServerBindingUniqueTx(ctx context.Context, tx *sql.Tx, ipProvid
 	if ipProviderID == nil || *ipProviderID <= 0 {
 		return nil
 	}
-	serverID := extractMetaServerID(ipProviderMetaJSON)
+	serverID := ExtractProviderServerID(ipProviderMetaJSON)
 	if serverID == "" {
 		return nil
 	}
@@ -223,7 +225,7 @@ func validateNodeServerBindingUniqueTx(ctx context.Context, tx *sql.Tx, ipProvid
 		if err := rows.Scan(&otherID, &otherName, &otherMeta); err != nil {
 			return fmt.Errorf("store: scan provider server binding check: %w", err)
 		}
-		if extractMetaServerID(otherMeta) == serverID {
+		if ExtractProviderServerID(otherMeta) == serverID {
 			return &ProviderServerBoundError{
 				ProviderID: *ipProviderID,
 				ServerID:   serverID,

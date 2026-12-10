@@ -499,4 +499,45 @@ describe('NodeIPAndProvidersTab', () => {
     expect(screen.queryByTestId('node-cloud-status-card')).not.toBeInTheDocument();
     expect(providerInfoSpy).not.toHaveBeenCalled();
   });
+
+  it('respects fresh backend bound_node_id during lazy Find by IP so occupied VMs are never matched', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
+    vi.spyOn(providersApi, 'servers').mockResolvedValue({
+      items: [
+        {
+          id: '100202',
+          name: 'already-taken-vm',
+          status: 'running',
+          datacenter: 'hel1-dc2',
+          location: 'hel1',
+          server_type: 'cpx11',
+          public_ipv4: '198.51.100.11',
+          bound_node_id: 99,
+          bound_node_name: 'other-node-99',
+        },
+      ],
+    });
+
+    const { wrapper } = renderWithProviders(
+      <NodeIPAndProvidersTab
+        detail={makeNodeDetail({
+          node: makeNode({
+            id: 1,
+            public_ipv4: '198.51.100.11',
+            ip_provider_id: 5,
+            ip_provider_meta: {},
+          }),
+          ip_provider: { ...BOUND_IP_PROVIDER, meta: {} },
+        })}
+      />,
+    );
+    render(wrapper);
+
+    const picker = await screen.findByTestId('node-ip-tab-server-discovery');
+    await user.click(within(picker).getByRole('button', { name: 'Find by IP' }));
+
+    expect(await within(picker).findByText(/No cloud VM matched IP 198\.51\.100\.11/i)).toBeInTheDocument();
+    expect(within(picker).queryByTestId('node-ip-tab-selected-server-summary')).not.toBeInTheDocument();
+  });
 });
