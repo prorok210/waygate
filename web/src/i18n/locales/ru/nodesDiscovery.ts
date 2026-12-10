@@ -1,12 +1,15 @@
 import type { DeepStringify } from '../../types';
-import type { nodesDiscoveryEn } from '../en/nodesDiscovery';
+import type { nodesAddDrawerProvidersEn, nodesDiscoveryEn } from '../en/nodesDiscovery';
 
 export const nodesDiscoveryRu = {
   serverDiscovery: {
-    pickerLabel: 'Выбрать сервер из провайдера',
-    pickerPlaceholder: 'Выберите облачную VM...',
+    sectionTitle: 'Облачная VM',
+    pickerLabel: 'Сервер',
+    pickerPlaceholder: 'Начните вводить или выберите сервер...',
+    toggleOptions: 'Показать список серверов',
     searchPlaceholder: 'Поиск по имени, ID, IP или локации...',
     searchAriaLabel: 'Фильтр серверов провайдера',
+    emptySearchGeneric: 'Подходящих серверов не найдено.',
     refresh: 'Обновить список',
     findByIp: 'Найти по IP',
     matchedTag: 'Совпадает с IP ноды',
@@ -19,6 +22,11 @@ export const nodesDiscoveryRu = {
     prefillIpsPrompt: 'У VM «{{name}}» есть публичный адрес {{ips}}, но IP ноды не заполнен.',
     prefillIpsButton: 'Заполнить IP из провайдера',
     prefilledNotice: 'Пустые IP ноды заполнены из VM «{{name}}».',
+    boundToNodeTag: 'Занят узлом {{node}}',
+    allServersBoundNotice: 'Все серверы этого провайдера уже привязаны к другим узлам.',
+    selectedServerClear: 'Сбросить',
+    selectedServerLabel: 'Выбранный сервер',
+    autoFilledIpsNote: 'Пустые IP-поля узла заполнены из {{name}}.',
   },
   cloudStatus: {
     title: 'Облачный статус VM',
@@ -51,3 +59,45 @@ export const nodesDiscoveryRu = {
     },
   },
 } as const satisfies DeepStringify<typeof nodesDiscoveryEn>;
+
+export const nodesAddDrawerProvidersRu = {
+  providersHeading: 'Провайдеры',
+  providersSubtitle: 'Привяжите провайдер для автозаполнения IP-адресов и настройки DNS.',
+  bindProviderButton: 'Привязать провайдера',
+  bindProviderEmpty: 'Провайдеры ещё не настроены.',
+  bindProviderAllBoundHint: 'Все доступные провайдеры уже привязаны.',
+  unbindProvider: 'Отвязать {{name}}',
+  hostLabelHelper: 'Отображаемое имя узла в подписках (если пусто — используется имя узла).',
+  publicHostnameSyncedHelper: 'Задаётся через привязанный провайдер выше.',
+  publicHostnameManagedPlaceholder: 'Укажите зону и поддомен выше',
+  publicIpManagedHelper: 'Задаётся через привязанный провайдер выше.',
+  publicIpManagedPlaceholder: 'Выберите сервер выше',
+  publicIpNotAssignedPlaceholder: 'Не назначен на VM',
+  manualServerOverrideToggle: 'Ручной ввод параметров сервера',
+  manualServerOverrideHelper:
+    'Заполняются автоматически при выборе сервера выше. Изменяйте вручную только при необходимости.',
+  dnsConfigTitle: 'Настройка DNS',
+  dnsZoneLabel: 'DNS-зона',
+  dnsZonePlaceholder: 'Выберите DNS-зону...',
+  dnsZoneDefaultTag: 'по умолчанию',
+  dnsZoneLoading: 'Загрузка DNS-зон провайдера...',
+  dnsZoneEmpty: 'Для этого провайдера не найдено доступных зон.',
+  dnsZoneErrorPrefix: 'Не удалось загрузить DNS-зоны',
+  dnsZoneRefresh: 'Обновить зоны',
+  dnsSubdomainLabel: 'Поддомен',
+  dnsSubdomainPlaceholder: 'edge-eu-01',
+  dnsSubdomainNeedZone: 'Сначала выберите DNS-зону, чтобы задать поддомен.',
+  dnsRecordPreview: 'DNS-запись: {{fqdn}}',
+  dnsProxiedLabel: 'Проксирование Cloudflare',
+  dnsProxiedActiveBadge: 'Проксируется',
+  dnsProxiedHelper:
+    'Оставьте выключенным (DNS-only) для узлов VLESS / REALITY, чтобы TLS-соединения шли напрямую.',
+  dnsAdvancedToggle: 'Дополнительные параметры DNS',
+  dnsTtlLabel: 'TTL',
+  dnsTtlDefault: 'По умолчанию (120 с)',
+  dnsTtlAuto: 'Авто',
+  dnsTtlSeconds: '{{seconds}} с',
+  dnsTtlMinutes: '{{minutes}} мин',
+  dnsTtlHours: '{{hours}} ч',
+  dnsManualZoneIdLabel: 'ID зоны (ручной ввод)',
+} as const satisfies DeepStringify<typeof nodesAddDrawerProvidersEn>;

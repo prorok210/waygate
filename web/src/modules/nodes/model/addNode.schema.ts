@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import type { CreateNodeRequest } from '@/api/types';
+import type { CreateNodeJoinTokenRequest, CreateNodeRequest } from '@/api/types';
+import type { TranslateFn } from '@/i18n';
 import { validateAgentAddr, validateProviderMetaEntry, validateSafeName } from './nodeValidation';
 
 export interface AddNodeFormValues {
@@ -9,7 +10,6 @@ export interface AddNodeFormValues {
   wgIp: string;
   publicIpv4: string;
   publicIpv6: string;
-  publishIpv6: boolean;
   publicDomain: string;
   enabled: boolean;
   ipProviderId: string;
@@ -25,7 +25,6 @@ export const ADD_NODE_DEFAULT_VALUES: AddNodeFormValues = {
   wgIp: '',
   publicIpv4: '',
   publicIpv6: '',
-  publishIpv6: false,
   publicDomain: '',
   enabled: true,
   ipProviderId: '',
@@ -42,7 +41,6 @@ export const addNodeFormSchema = z
     wgIp: z.string(),
     publicIpv4: z.string(),
     publicIpv6: z.string(),
-    publishIpv6: z.boolean(),
     publicDomain: z.string(),
     enabled: z.boolean(),
     ipProviderId: z.string(),
@@ -88,35 +86,144 @@ function cleanMetaRecord(raw: Record<string, string>): Record<string, string> {
   return out;
 }
 
+interface ProviderBindingPayloadFields {
+  host_label_base?: string;
+  public_domain?: string;
+  public_ipv4?: string;
+  public_ipv6?: string;
+  ip_provider_id?: number | null;
+  dns_provider_id?: number | null;
+  ip_provider_meta?: Record<string, string> | null;
+  dns_provider_meta?: Record<string, string> | null;
+}
+
+function applySharedNodePresetsToPayload(
+  values: AddNodeFormValues,
+  target: ProviderBindingPayloadFields,
+): void {
+  if (values.hostLabelBase.trim()) target.host_label_base = values.hostLabelBase.trim();
+  if (values.publicDomain.trim()) target.public_domain = values.publicDomain.trim();
+  if (values.publicIpv4.trim()) target.public_ipv4 = values.publicIpv4.trim();
+  if (values.publicIpv6.trim()) target.public_ipv6 = values.publicIpv6.trim();
+
+  if (/^\d+$/.test(values.ipProviderId.trim())) {
+    target.ip_provider_id = Number(values.ipProviderId.trim());
+  }
+  if (/^\d+$/.test(values.dnsProviderId.trim())) {
+    target.dns_provider_id = Number(values.dnsProviderId.trim());
+  }
+  const cleanIpMeta = cleanMetaRecord(values.ipProviderMeta);
+  if (Object.keys(cleanIpMeta).length > 0) {
+    target.ip_provider_meta = cleanIpMeta;
+  }
+  const cleanDnsMeta = cleanMetaRecord(values.dnsProviderMeta);
+  if (Object.keys(cleanDnsMeta).length > 0) {
+    target.dns_provider_meta = cleanDnsMeta;
+  }
+}
+
 export function buildCreateNodePayload(values: AddNodeFormValues): CreateNodeRequest {
   const payload: CreateNodeRequest = {
     name: values.name.trim(),
     core_type: 'none',
     agent_addr: values.agentAddr.trim(),
     enabled: values.enabled,
-    publish_ipv6: values.publishIpv6,
   };
 
-  if (values.hostLabelBase.trim()) payload.host_label_base = values.hostLabelBase.trim();
   if (values.wgIp.trim()) payload.wg_ip = values.wgIp.trim();
-  if (values.publicIpv4.trim()) payload.public_ipv4 = values.publicIpv4.trim();
-  if (values.publicIpv6.trim()) payload.public_ipv6 = values.publicIpv6.trim();
-  if (values.publicDomain.trim()) payload.public_domain = values.publicDomain.trim();
-
-  if (/^\d+$/.test(values.ipProviderId.trim())) {
-    payload.ip_provider_id = Number(values.ipProviderId.trim());
-  }
-  if (/^\d+$/.test(values.dnsProviderId.trim())) {
-    payload.dns_provider_id = Number(values.dnsProviderId.trim());
-  }
-  const cleanIpMeta = cleanMetaRecord(values.ipProviderMeta);
-  if (Object.keys(cleanIpMeta).length > 0) {
-    payload.ip_provider_meta = cleanIpMeta;
-  }
-  const cleanDnsMeta = cleanMetaRecord(values.dnsProviderMeta);
-  if (Object.keys(cleanDnsMeta).length > 0) {
-    payload.dns_provider_meta = cleanDnsMeta;
-  }
-
+  applySharedNodePresetsToPayload(values, payload);
   return payload;
+}
+
+export function buildCreateJoinTokenPayload(
+  values: AddNodeFormValues,
+): Omit<CreateNodeJoinTokenRequest, 'ttl_minutes'> {
+  const payload: Omit<CreateNodeJoinTokenRequest, 'ttl_minutes'> = {
+    enabled: values.enabled,
+  };
+
+  if (values.name.trim()) payload.node_name = values.name.trim();
+  applySharedNodePresetsToPayload(values, payload);
+  return payload;
+}
+
+export interface NodePresetSummaryEntry {
+  kind: 'label' | 'domain' | 'ipv4' | 'ipv6' | 'vm' | 'vmServer' | 'dns' | 'dnsRecord' | 'disabled';
+  value?: string;
+  secondary?: string;
+}
+
+export function buildNodePresetSummaryEntries(
+  values: AddNodeFormValues,
+  ctx: {
+    ipProviderName?: string;
+    matchedServerName?: string;
+    dnsProviderName?: string;
+  },
+): NodePresetSummaryEntry[] {
+  const entries: NodePresetSummaryEntry[] = [];
+  if (values.hostLabelBase.trim()) {
+    entries.push({ kind: 'label', value: values.hostLabelBase.trim() });
+  }
+  const dnsRecord = ctx.dnsProviderName ? (values.dnsProviderMeta.record_name ?? '').trim() : '';
+  const publicDomain = values.publicDomain.trim();
+  if (publicDomain && publicDomain.toLowerCase() !== dnsRecord.toLowerCase()) {
+    entries.push({ kind: 'domain', value: publicDomain });
+  }
+  const hasSelectedVm = Boolean(ctx.ipProviderName && (values.ipProviderMeta.server_id ?? '').trim());
+  if (!hasSelectedVm && values.publicIpv4.trim()) {
+    entries.push({ kind: 'ipv4', value: values.publicIpv4.trim() });
+  }
+  if (!hasSelectedVm && values.publicIpv6.trim()) {
+    entries.push({ kind: 'ipv6', value: values.publicIpv6.trim() });
+  }
+  if (ctx.ipProviderName) {
+    const srvId = (values.ipProviderMeta.server_id ?? '').trim();
+    if (srvId) {
+      entries.push({
+        kind: 'vmServer',
+        value: ctx.ipProviderName,
+        secondary: ctx.matchedServerName ?? srvId,
+      });
+    } else {
+      entries.push({ kind: 'vm', value: ctx.ipProviderName });
+    }
+  }
+  if (ctx.dnsProviderName) {
+    if (dnsRecord) {
+      entries.push({ kind: 'dnsRecord', value: dnsRecord });
+    } else {
+      entries.push({ kind: 'dns', value: ctx.dnsProviderName });
+    }
+  }
+  if (!values.enabled) {
+    entries.push({ kind: 'disabled' });
+  }
+  return entries;
+}
+
+export function formatNodePresetSummaryEntry(entry: NodePresetSummaryEntry, t: TranslateFn): string {
+  switch (entry.kind) {
+    case 'label':
+      return t('nodes.addDrawer.reversePresetHostLabel', { label: entry.value ?? '' });
+    case 'domain':
+      return t('nodes.addDrawer.reversePresetDomain', { domain: entry.value ?? '' });
+    case 'ipv4':
+      return t('nodes.addDrawer.reversePresetIpv4', { ip: entry.value ?? '' });
+    case 'ipv6':
+      return t('nodes.addDrawer.reversePresetIpv6', { ip: entry.value ?? '' });
+    case 'vmServer':
+      return t('nodes.addDrawer.reversePresetVmWithServer', {
+        provider: entry.value ?? '',
+        server: entry.secondary ?? '',
+      });
+    case 'vm':
+      return t('nodes.addDrawer.reversePresetVm', { provider: entry.value ?? '' });
+    case 'dnsRecord':
+      return t('nodes.addDrawer.reversePresetDnsWithRecord', { record: entry.value ?? '' });
+    case 'dns':
+      return t('nodes.addDrawer.reversePresetDns', { provider: entry.value ?? '' });
+    case 'disabled':
+      return t('nodes.addDrawer.reversePresetDisabled');
+  }
 }

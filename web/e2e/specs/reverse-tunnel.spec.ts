@@ -109,20 +109,33 @@ test.describe('Reverse Tunnel Onboarding & Mixed Cluster (#196)', () => {
     await page.locator('#reverse-join-node-name').fill(reverseNodeName);
     await page.getByTestId('generate-join-command-btn').click();
 
+    // Generating closes the creation dialog and opens the dedicated Node Join Command modal.
     const commandBox = page.getByTestId('reverse-join-command-box');
     await expect(commandBox).toBeVisible();
+    await expect(joinSection).toBeHidden();
     await expect(page.getByTestId('reverse-join-command-text')).toContainText('waygate-agent join');
     await expect(page.getByTestId('reverse-join-command-text')).toContainText('--ca-sha256');
     await expect(commandBox).toContainText('Single-use token. The node generates its key locally');
     await expect(commandBox).not.toContainText(/SHA-256|\bCSR\b/);
 
-    // Revoke first token and verify command box clears cleanly.
+    // Revoke first token and verify Node Join Command dialog closes cleanly.
     await page.getByTestId('revoke-join-token-btn').click();
     await expect(commandBox).toBeHidden();
 
-    // Generate a fresh token and enroll a real waygate-agent process via `join` + `serve`.
+    // Re-open Add Node, configure onboarding presets (Host Label & Public Hostname), generate a fresh token,
+    // and enroll a real waygate-agent process via `join` + `serve`.
+    await page.getByRole('button', { name: 'Add Node' }).click();
+    await expect(joinSection).toBeVisible();
+    await page.locator('#reverse-join-node-name').fill(reverseNodeName);
+    await page.getByTestId('node-settings-toggle').click();
+    await page.locator('#add-node-label-base').fill('EU Reverse');
+    await page.locator('#add-node-domain').fill(`${reverseNodeName}.example.com`);
     await page.getByTestId('generate-join-command-btn').click();
     await expect(commandBox).toBeVisible();
+    await expect(page.getByTestId('reverse-join-preset-summary')).toContainText('EU Reverse');
+    await expect(page.getByTestId('reverse-join-preset-summary')).toContainText(
+      `${reverseNodeName}.example.com`,
+    );
 
     const joinCmdText = (await page.getByTestId('reverse-join-command-text').textContent()) ?? '';
     const flags = parseJoinCommandFlags(joinCmdText);
@@ -158,10 +171,12 @@ test.describe('Reverse Tunnel Onboarding & Mixed Cluster (#196)', () => {
         stdio: ['ignore', 'pipe', 'pipe'],
       });
 
-      // Close drawer and wait for the enrolled reverse-tunnel node to show as Connected in NodesTable.
+      // Close Node Join Command dialog and wait for the enrolled reverse-tunnel node to show as Connected.
       await page.getByRole('button', { name: 'Done' }).click();
 
       let reverseNodeId = 0;
+      let enrolledHostLabel = '';
+      let enrolledPublicDomain = '';
       await expect
         .poll(
           async () => {
@@ -169,17 +184,27 @@ test.describe('Reverse Tunnel Onboarding & Mixed Cluster (#196)', () => {
               items: Array<{
                 id: number;
                 name: string;
+                host_label_base?: string;
+                public_domain?: string;
                 connection_mode?: string;
                 tunnel?: { connected?: boolean; transport?: string };
               }>;
             }>('/api/v1/nodes');
             const found = listRes.items.find((n) => n.name === reverseNodeName);
-            if (found) reverseNodeId = found.id;
+            if (found) {
+              reverseNodeId = found.id;
+              enrolledHostLabel = found.host_label_base ?? '';
+              enrolledPublicDomain = found.public_domain ?? '';
+            }
             return Boolean(found && found.connection_mode === 'reverse' && found.tunnel?.connected === true);
           },
           { timeout: 15_000, intervals: [250, 500, 500] },
         )
         .toBe(true);
+
+      // Verify One-Command onboarding presets were persisted atomically during agent enrollment.
+      expect(enrolledHostLabel).toBe('EU Reverse');
+      expect(enrolledPublicDomain).toBe(`${reverseNodeName}.example.com`);
 
       await page.reload();
       const table = page.locator('table');

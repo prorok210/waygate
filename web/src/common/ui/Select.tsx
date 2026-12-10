@@ -32,6 +32,7 @@ export interface SelectProps {
   value?: string | number | readonly string[];
   defaultValue?: string;
   onValueChange?: (value: string) => void;
+  onOpenChange?: (open: boolean) => void;
   onChange?: ChangeEventHandler<HTMLSelectElement>;
   options?: readonly SelectOption[];
   placeholder?: string;
@@ -213,6 +214,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
       value,
       defaultValue,
       onValueChange,
+      onOpenChange,
       onChange,
       options,
       placeholder,
@@ -287,6 +289,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
         value={encodedValue}
         defaultValue={encodedDefaultValue}
         onValueChange={handleValueChange}
+        onOpenChange={onOpenChange ? (nextOpen) => onOpenChange(nextOpen) : undefined}
         placeholder={placeholder}
         disabled={disabled}
         required={required}

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ADD_NODE_DEFAULT_VALUES, addNodeFormSchema, buildCreateNodePayload } from './addNode.schema';
+import {
+  ADD_NODE_DEFAULT_VALUES,
+  addNodeFormSchema,
+  buildCreateJoinTokenPayload,
+  buildCreateNodePayload,
+  buildNodePresetSummaryEntries,
+} from './addNode.schema';
 
 describe('addNode.schema (agent-first)', () => {
   it('validates node name, agent_addr, and secret-free provider metadata', () => {
@@ -36,7 +42,6 @@ describe('addNode.schema (agent-first)', () => {
         core_type: 'none',
         agent_addr: '[fd00:db8::1]:9223',
         enabled: true,
-        publish_ipv6: false,
       });
       expect(payload.direct_port).toBeUndefined();
       expect(payload.client_transport).toBeUndefined();
@@ -54,7 +59,6 @@ describe('addNode.schema (agent-first)', () => {
       publicDomain: 'edge-eu-01.example.com',
       publicIpv4: '198.51.100.11',
       publicIpv6: '2001:db8::11',
-      publishIpv6: true,
       enabled: false,
       ipProviderId: '5',
       dnsProviderId: '9',
@@ -73,7 +77,6 @@ describe('addNode.schema (agent-first)', () => {
         public_domain: 'edge-eu-01.example.com',
         public_ipv4: '198.51.100.11',
         public_ipv6: '2001:db8::11',
-        publish_ipv6: true,
         enabled: false,
         ip_provider_id: 5,
         dns_provider_id: 9,
@@ -81,5 +84,59 @@ describe('addNode.schema (agent-first)', () => {
         dns_provider_meta: { zone_id: 'z-1' },
       });
     }
+  });
+
+  it('builds reverse join-token preset payload cleanly and deduplicates DNS-managed domain summary chips', () => {
+    const values = {
+      ...ADD_NODE_DEFAULT_VALUES,
+      name: '  rev-fi-01  ',
+      hostLabelBase: 'Finland',
+      publicDomain: 'fi1.example.com',
+      publicIpv4: '198.51.100.51',
+      publicIpv6: '2001:db8::51',
+      enabled: false,
+      ipProviderId: '1',
+      ipProviderMeta: { server_id: '100401', empty: '   ' },
+      dnsProviderId: '3',
+      dnsProviderMeta: { zone_id: 'z-1', record_name: 'fi1.example.com', proxied: 'true' },
+    };
+
+    expect(buildCreateJoinTokenPayload(values)).toEqual({
+      node_name: 'rev-fi-01',
+      host_label_base: 'Finland',
+      public_domain: 'fi1.example.com',
+      public_ipv4: '198.51.100.51',
+      public_ipv6: '2001:db8::51',
+      enabled: false,
+      ip_provider_id: 1,
+      ip_provider_meta: { server_id: '100401' },
+      dns_provider_id: 3,
+      dns_provider_meta: { zone_id: 'z-1', record_name: 'fi1.example.com', proxied: 'true' },
+    });
+
+    const summary = buildNodePresetSummaryEntries(values, {
+      ipProviderName: 'hetzner-prod',
+      matchedServerName: 'edge-fi-05-vm',
+      dnsProviderName: 'cf-dns',
+    });
+    expect(summary).toEqual([
+      { kind: 'label', value: 'Finland' },
+      { kind: 'vmServer', value: 'hetzner-prod', secondary: 'edge-fi-05-vm' },
+      { kind: 'dnsRecord', value: 'fi1.example.com' },
+      { kind: 'disabled' },
+    ]);
+
+    const manualSummary = buildNodePresetSummaryEntries(
+      {
+        ...ADD_NODE_DEFAULT_VALUES,
+        publicIpv4: '198.51.100.51',
+        publicIpv6: '2001:db8::51',
+      },
+      {},
+    );
+    expect(manualSummary).toEqual([
+      { kind: 'ipv4', value: '198.51.100.51' },
+      { kind: 'ipv6', value: '2001:db8::51' },
+    ]);
   });
 });

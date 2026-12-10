@@ -1,6 +1,6 @@
 import { nodesCoreEn } from './nodesCore';
 import { nodesCoreInstallEn } from './nodesCoreInstall';
-import { nodesDiscoveryEn } from './nodesDiscovery';
+import { nodesAddDrawerProvidersEn, nodesDiscoveryEn } from './nodesDiscovery';
 import { nodesAddDrawerReverseEn, nodesTunnelEn } from './nodesTunnel';
 import { nodesWorkbenchEn } from './nodesWorkbench';
 
@@ -189,7 +189,7 @@ export const nodesEn = {
     xrayDescription: 'Client termination & transit',
     haproxyDescription: 'Transit relay passthrough',
     nodeName: 'Node Name',
-    hostLabelBase: 'Host Label Base',
+    hostLabelBase: 'Host Label',
     sectionNetwork: 'Agent & Network Endpoints',
     agentAddr: 'mTLS Agent Address (host:port)',
     agentAddrHelper: 'Raw IPv4, [IPv6], or DNS host:port without https:// scheme (verified by mTLS SAN).',
@@ -235,6 +235,7 @@ export const nodesEn = {
     unbound: 'Unbound',
     ipProviderMeta: 'IP Provider Metadata',
     dnsProviderMeta: 'DNS Provider Metadata',
+    ...nodesAddDrawerProvidersEn,
     metaSchemaEmptyHelper:
       'This provider does not define typed per-node fields; add optional custom non-secret pairs if needed.',
     metaCustomToggle: 'Custom metadata ({{count}})',

@@ -9,10 +9,11 @@ export interface UseProviderServersResult {
   isLoading: boolean;
   isFetching: boolean;
   error: string | null;
+  load: () => Promise<CloudServerDTO[]>;
   refresh: () => void;
 }
 
-function formatError(err: unknown): string | null {
+export function formatProviderQueryError(err: unknown): string | null {
   if (!err) return null;
   if (err instanceof ApiError) {
     return `${err.code}: ${err.error}`;
@@ -34,20 +35,33 @@ export function useProviderServers(
     retry: false,
   });
 
-  const refresh = useCallback(() => {
-    if (validId === null || !enabled) return;
-    void queryClient.fetchQuery({
-      queryKey: providersKeys.servers(validId),
-      queryFn: ({ signal }) => providersApi.servers(validId, true, { signal }),
-      staleTime: 0,
+  const load = useCallback(async (): Promise<CloudServerDTO[]> => {
+    if (validId === null) return [];
+    const data = await queryClient.fetchQuery({
+      ...providersQueries.servers(validId),
+      retry: false,
     });
-  }, [enabled, queryClient, validId]);
+    return data.items ?? [];
+  }, [queryClient, validId]);
+
+  const refresh = useCallback(() => {
+    if (validId === null) return;
+    void queryClient
+      .fetchQuery({
+        queryKey: providersKeys.servers(validId),
+        queryFn: ({ signal }) => providersApi.servers(validId, true, { signal }),
+        staleTime: 0,
+        retry: false,
+      })
+      .catch(() => {});
+  }, [queryClient, validId]);
 
   return {
     servers: query.data?.items ?? [],
     isLoading: active && query.isLoading,
     isFetching: active && query.isFetching,
-    error: active ? formatError(query.error) : null,
+    error: active ? formatProviderQueryError(query.error) : null,
+    load,
     refresh,
   };
 }

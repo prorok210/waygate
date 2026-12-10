@@ -50,6 +50,18 @@ export const GeneratedCommandActive: Story = {
   },
 };
 
+export const GeneratedWithAppliedPresets: Story = {
+  args: {
+    ...GeneratedCommandActive.args,
+    appliedPresetTags: [
+      'Label: FI Edge',
+      'Domain: edge-fi-05.example.com',
+      'VM: hetzner-de (edge-fi-05-vm)',
+      'DNS: edge-fi-05.example.com',
+    ],
+  },
+};
+
 export const GeneratedCommandCopied: Story = {
   args: {
     ...GeneratedCommandActive.args,

@@ -48,7 +48,7 @@ import {
 } from './handlersOps';
 import { listMockMirrors, resetMockMirrorStore } from './mirrorStore';
 import { resetMockIpStore } from './ipStore';
-import { resetMockNodeStore } from './nodeStore';
+import { listMockNodes, resetMockNodeStore } from './nodeStore';
 import {
   createMockProvider,
   deleteMockProvider,
@@ -251,8 +251,20 @@ const coreHandlers = [
         { status: 400 },
       );
     }
+    const rawServers = MOCK_CLOUD_SERVERS[id] ?? MOCK_CLOUD_SERVERS_BY_KIND[prov.kind] ?? [];
+    const boundByServerId = new Map<string, { id: number; name: string }>();
+    for (const node of listMockNodes()) {
+      if (node.ip_provider_id !== id) continue;
+      const sid = (node.ip_provider_meta?.server_id ?? '').trim();
+      if (sid && !boundByServerId.has(sid)) {
+        boundByServerId.set(sid, { id: node.id, name: node.name });
+      }
+    }
     return HttpResponse.json({
-      items: MOCK_CLOUD_SERVERS[id] ?? MOCK_CLOUD_SERVERS_BY_KIND[prov.kind] ?? [],
+      items: rawServers.map((srv) => {
+        const bound = boundByServerId.get(srv.id);
+        return bound ? { ...srv, bound_node_id: bound.id, bound_node_name: bound.name } : { ...srv };
+      }),
     });
   }),
   http.delete('/api/v1/providers/:id', ({ params }) =>

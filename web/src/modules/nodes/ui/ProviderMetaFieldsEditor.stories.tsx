@@ -4,6 +4,7 @@ import preview from '../../../../.storybook/preview';
 import { ProviderMetaFieldsEditor } from './ProviderMetaFieldsEditor';
 
 const HETZNER_DESC = MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'hetzner')!;
+const SPRINTBOX_DESC = MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'sprintbox')!;
 const CLOUDFLARE_DESC = MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')!;
 
 const meta = preview.meta({
@@ -15,14 +16,24 @@ const meta = preview.meta({
     provider: MOCK_PROVIDERS[0],
     descriptor: HETZNER_DESC,
     entries: { server_id: '123456', ip_type: 'primary' },
+    hideDerivedServerFields: true,
     onChange: fn(),
   },
 });
 
-export const HetznerTypedFields = meta.story({});
+export const HetznerWithServerPicker = meta.story({});
 
-export const HetznerFloatingAndAdvancedOpen = meta.story({
+export const SprintboxManualOverrideOnly = meta.story({
   args: {
+    descriptor: SPRINTBOX_DESC,
+    entries: { server_id: 'box-4869' },
+    hideDerivedServerFields: true,
+  },
+});
+
+export const HetznerManualModeAllFields = meta.story({
+  args: {
+    hideDerivedServerFields: false,
     entries: {
       server_id: '987654',
       ip_type: 'floating',
@@ -38,18 +49,20 @@ export const CloudflareDnsNodeFields = meta.story({
     label: 'DNS Provider Metadata',
     provider: MOCK_PROVIDERS[1],
     descriptor: CLOUDFLARE_DESC,
+    hideDerivedServerFields: false,
     entries: { record_name: 'edge-1.example.com', zone_id: 'zone-example-001', ttl: '120' },
   },
 });
 
-export const LegacyKeyValueFallback = meta.story({
+export const ExternalPluginFallback = meta.story({
   args: {
     descriptor: undefined,
+    hideDerivedServerFields: false,
     provider: {
       ...MOCK_PROVIDERS[0]!,
-      name: 'legacy-manual',
-      kind: 'manual',
+      name: 'custom-vps-plugin',
+      kind: 'custom-vps',
     },
-    entries: { note: 'static-vps' },
+    entries: { project_id: 'proj-01' },
   },
 });

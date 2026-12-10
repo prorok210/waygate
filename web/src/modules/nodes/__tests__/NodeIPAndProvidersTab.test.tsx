@@ -368,13 +368,16 @@ describe('NodeIPAndProvidersTab', () => {
 
     await selectRadixOption(user, screen.getByLabelText('VM / IP Provider'), '5');
 
-    expect(await screen.findByLabelText(/Server ID/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/IP Type/i)).toBeInTheDocument();
+    // Primary configurable field (IP Type) is visible; derived server fields are tucked under Manual server parameters
+    // and Custom metadata is hidden for built-in providers.
+    expect(await screen.findByLabelText(/IP Type/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Server ID/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Datacenter/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Custom metadata/i })).not.toBeInTheDocument();
 
-    await user.type(screen.getByLabelText(/Server ID/i), '555');
     await selectRadixOption(user, screen.getByLabelText(/IP Type/i), 'floating');
-    await user.click(screen.getByRole('button', { name: /Advanced options \(1\)/i }));
+    await user.click(screen.getByRole('button', { name: /Manual server parameters/i }));
+    await user.type(screen.getByLabelText(/Server ID/i), '555');
     await user.type(screen.getByLabelText(/Datacenter/i), 'fsn1-dc14');
 
     await user.click(screen.getByRole('button', { name: 'Save Bindings' }));
@@ -394,7 +397,7 @@ describe('NodeIPAndProvidersTab', () => {
 
   it('renders live Cloud VM status card with IP drift warning and one-click IP sync, plus Find by IP server picker', async () => {
     const user = userEvent.setup();
-    vi.spyOn(providersApi, 'servers').mockResolvedValue({
+    const serversSpy = vi.spyOn(providersApi, 'servers').mockResolvedValue({
       items: [
         {
           id: '100201',
@@ -475,11 +478,16 @@ describe('NodeIPAndProvidersTab', () => {
       }),
     );
 
-    // Expand picker on demand, then Find by IP in bindings editor selects matching cloud VM (198.51.100.11 -> 100202).
+    // Server picker does not eagerly hit /servers on page mount; Find by IP lazy-loads and selects 100202.
+    expect(serversSpy).not.toHaveBeenCalled();
     const picker = await screen.findByTestId('node-ip-tab-server-discovery');
-    await user.click(within(picker).getByRole('button', { name: 'Select server from provider' }));
     const findBtn = await within(picker).findByRole('button', { name: 'Find by IP' });
     await user.click(findBtn);
+    await waitFor(() => expect(serversSpy).toHaveBeenCalledWith(5, false, expect.anything()));
+    expect(await within(picker).findByTestId('node-ip-tab-selected-server-summary')).toHaveTextContent(
+      'match-edge-202',
+    );
+    await user.click(screen.getByRole('button', { name: /Manual server parameters/i }));
     expect(screen.getByLabelText(/Server ID/i)).toHaveValue('100202');
   });
 
@@ -490,5 +498,46 @@ describe('NodeIPAndProvidersTab', () => {
 
     expect(screen.queryByTestId('node-cloud-status-card')).not.toBeInTheDocument();
     expect(providerInfoSpy).not.toHaveBeenCalled();
+  });
+
+  it('respects fresh backend bound_node_id during lazy Find by IP so occupied VMs are never matched', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
+    vi.spyOn(providersApi, 'servers').mockResolvedValue({
+      items: [
+        {
+          id: '100202',
+          name: 'already-taken-vm',
+          status: 'running',
+          datacenter: 'hel1-dc2',
+          location: 'hel1',
+          server_type: 'cpx11',
+          public_ipv4: '198.51.100.11',
+          bound_node_id: 99,
+          bound_node_name: 'other-node-99',
+        },
+      ],
+    });
+
+    const { wrapper } = renderWithProviders(
+      <NodeIPAndProvidersTab
+        detail={makeNodeDetail({
+          node: makeNode({
+            id: 1,
+            public_ipv4: '198.51.100.11',
+            ip_provider_id: 5,
+            ip_provider_meta: {},
+          }),
+          ip_provider: { ...BOUND_IP_PROVIDER, meta: {} },
+        })}
+      />,
+    );
+    render(wrapper);
+
+    const picker = await screen.findByTestId('node-ip-tab-server-discovery');
+    await user.click(within(picker).getByRole('button', { name: 'Find by IP' }));
+
+    expect(await within(picker).findByText(/No cloud VM matched IP 198\.51\.100\.11/i)).toBeInTheDocument();
+    expect(within(picker).queryByTestId('node-ip-tab-selected-server-summary')).not.toBeInTheDocument();
   });
 });

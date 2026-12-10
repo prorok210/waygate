@@ -94,7 +94,7 @@ describe('NodeChainsAndTopologyTab', () => {
     await user.clear(agentInput);
     await user.type(agentInput, '10.250.0.11:9223');
 
-    const labelInput = screen.getByLabelText(/Host Label Base/i);
+    const labelInput = screen.getByLabelText(/Host Label/i);
     await user.clear(labelInput);
     await user.type(labelInput, 'DE Edge Updated');
 

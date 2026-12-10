@@ -573,7 +573,11 @@ paths:
       description: |
         Generates a single-use enrollment token (persisted only as SHA-256 hash) and returns the
         ready-to-run `waygate-agent join` command including the control-plane CA SHA-256 fingerprint.
-        The plaintext token is returned once and cannot be retrieved again.
+        Optional onboarding presets (`host_label_base`, `public_domain`, `public_ipv4`, `public_ipv6`,
+        `enabled`, `ip_provider_id`/`ip_provider_meta`, `dns_provider_id`/`dns_provider_meta`) are
+        validated fail-closed and applied atomically when the agent enrolls. Returns `409 Conflict`
+        (`server_already_bound`) if `(ip_provider_id, ip_provider_meta.server_id)` is already bound
+        to an existing node. The plaintext token is returned once and cannot be retrieved again.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -596,6 +600,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalError"
         "503":
@@ -4875,6 +4881,36 @@ components:
         node_name:
           type: string
           example: eu-edge-01
+        host_label_base:
+          type: string
+          description: Optional preset subscription host label applied when the agent enrolls.
+          example: Europe
+        public_domain:
+          type: string
+          description: Optional preset public DNS hostname applied when the agent enrolls.
+          example: edge1.example.com
+        public_ipv4:
+          type: string
+          description: Optional preset public IPv4 applied when the agent enrolls.
+          example: 198.51.100.10
+        public_ipv6:
+          type: string
+          description: Optional preset public IPv6 applied when the agent enrolls.
+          example: "2001:db8::10"
+        enabled:
+          type: boolean
+          description: Initial enabled state applied to the enrolled node (defaults to true).
+          example: true
+        ip_provider_id:
+          type: integer
+          format: int64
+          nullable: true
+          description: Optional VM/IP provider ID bound when the agent enrolls.
+        dns_provider_id:
+          type: integer
+          format: int64
+          nullable: true
+          description: Optional DNS provider ID bound when the agent enrolls.
         created_by:
           type: string
           example: admin
@@ -4915,6 +4951,52 @@ components:
           maximum: 1440
           default: 15
           description: Token validity period in minutes (default 15, max 1440).
+        host_label_base:
+          type: string
+          maxLength: 64
+          description: Optional subscription host label preset applied on enrollment.
+          example: Europe
+        public_domain:
+          type: string
+          maxLength: 253
+          description: Optional public DNS hostname preset applied on enrollment.
+          example: edge1.example.com
+        public_ipv4:
+          type: string
+          description: Optional public IPv4 preset applied on enrollment.
+          example: 198.51.100.10
+        public_ipv6:
+          type: string
+          description: Optional public IPv6 preset applied on enrollment.
+          example: "2001:db8::10"
+        enabled:
+          type: boolean
+          default: true
+          description: Initial enabled state of the enrolled node (defaults to true).
+        ip_provider_id:
+          type: integer
+          format: int64
+          nullable: true
+          description: Optional VM/IP provider ID to bind on enrollment.
+        ip_provider_meta:
+          type: object
+          maxProperties: 32
+          description: Non-secret per-node IP/VM provider metadata (e.g. `server_id`, `datacenter`).
+          additionalProperties:
+            type: string
+            maxLength: 512
+        dns_provider_id:
+          type: integer
+          format: int64
+          nullable: true
+          description: Optional DNS provider ID to bind on enrollment.
+        dns_provider_meta:
+          type: object
+          maxProperties: 32
+          description: Non-secret per-node DNS provider metadata (e.g. `zone_id`, `record_name`, `proxied`, `ttl`).
+          additionalProperties:
+            type: string
+            maxLength: 512
 
     CreateNodeJoinTokenResponse:
       type: object
@@ -7493,6 +7575,15 @@ components:
         primary_ipv6_id:
           type: string
           example: ex-ipv6-100
+        bound_node_id:
+          type: integer
+          format: int64
+          description: ID of the cluster node currently bound to this cloud server (omitted when unbound).
+          example: 1
+        bound_node_name:
+          type: string
+          description: Name of the cluster node currently bound to this cloud server (omitted when unbound).
+          example: edge-eu-01
 
     ProviderServersResponse:
       type: object

@@ -100,6 +100,7 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     await page.getByRole('button', { name: 'Add Node' }).first().click();
     await page.locator('#add-node-name').fill(relayName);
     await page.locator('#add-node-agent-addr').fill(isolated.secondaryAgentAddr);
+    await page.getByTestId('node-settings-toggle').click();
     await page.locator('#add-node-wg-ip').fill(RFC_NODES.beta.wg_ip);
     await page.locator('#add-node-ipv4').fill(RFC_NODES.beta.public_ipv4);
     await page.getByRole('button', { name: 'Create Node' }).click();
@@ -108,6 +109,7 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     await page.getByRole('button', { name: 'Add Node' }).click();
     await page.locator('#add-node-name').fill(exitName);
     await page.locator('#add-node-agent-addr').fill(isolated.agentAddr);
+    await page.getByTestId('node-settings-toggle').click();
     await page.locator('#add-node-wg-ip').fill(RFC_NODES.alpha.wg_ip);
     await page.locator('#add-node-domain').fill('alpha.example.com');
     await page.locator('#add-node-ipv4').fill(RFC_NODES.alpha.public_ipv4);

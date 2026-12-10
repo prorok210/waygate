@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -14,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/pki"
@@ -28,8 +30,17 @@ const (
 )
 
 type createNodeJoinTokenRequest struct {
-	NodeName   string `json:"node_name"`
-	TTLMinutes *int   `json:"ttl_minutes"`
+	NodeName        string            `json:"node_name"`
+	TTLMinutes      *int              `json:"ttl_minutes"`
+	HostLabelBase   string            `json:"host_label_base"`
+	PublicDomain    string            `json:"public_domain"`
+	PublicIPv4      string            `json:"public_ipv4"`
+	PublicIPv6      string            `json:"public_ipv6"`
+	Enabled         *bool             `json:"enabled"`
+	IPProviderID    *int64            `json:"ip_provider_id"`
+	IPProviderMeta  OptionalStringMap `json:"ip_provider_meta"`
+	DNSProviderID   *int64            `json:"dns_provider_id"`
+	DNSProviderMeta OptionalStringMap `json:"dns_provider_meta"`
 }
 
 func (s *Server) routeNodeJoinTokens(w http.ResponseWriter, r *http.Request) {
@@ -103,7 +114,8 @@ func (s *Server) handleCreateNodeJoinToken(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	nodeName, ttlMinutes, err := validateCreateJoinTokenRequest(req)
+	now := s.now().UTC()
+	rec, ttlMinutes, err := s.buildNodeJoinTokenRecord(r.Context(), req, ac.Admin.Username, now)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
@@ -120,44 +132,109 @@ func (s *Server) handleCreateNodeJoinToken(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to generate join token")
 		return
 	}
+	rec.TokenHash = tokenHash
 
-	now := s.now().UTC()
-	expiresAt := now.Add(time.Duration(ttlMinutes) * time.Minute)
-	rec := &store.NodeJoinToken{
-		TokenHash: tokenHash,
-		NodeName:  nodeName,
-		CreatedBy: ac.Admin.Username,
-		ExpiresAt: expiresAt,
-		CreatedAt: now,
-	}
 	if err := s.store.CreateNodeJoinToken(r.Context(), rec); err != nil {
-		writeStoreError(w, err, "", "join token conflict")
+		writeNodeMutationStoreError(w, err, "", "join token conflict")
 		return
 	}
 
 	serverURL := s.effectiveTunnelServerURL()
-	joinCmd := formatJoinCommand(serverURL, rawToken, caFP, nodeName)
+	joinCmd := formatJoinCommand(serverURL, rawToken, caFP, rec.NodeName)
 
 	auditCtx, cancel := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
 	defer cancel()
-	_ = s.auth.Audit().Record(auditCtx, ac.Admin.Username, "node.join_token.create", "node_join_token", strconv.FormatInt(rec.ID, 10), map[string]any{
-		"node_name":   nodeName,
-		"ttl_minutes": ttlMinutes,
-		"expires_at":  expiresAt.Format(time.RFC3339),
-	})
+	_ = s.auth.Audit().Record(auditCtx, ac.Admin.Username, "node.join_token.create", "node_join_token", strconv.FormatInt(rec.ID, 10), joinTokenAuditMeta(rec, ttlMinutes))
 
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusCreated, CreateNodeJoinTokenResponse{
 		ID:            rec.ID,
 		Token:         rawToken,
-		NodeName:      nodeName,
+		NodeName:      rec.NodeName,
 		ServerURL:     serverURL,
 		CASHA256:      caFP,
 		JoinCommand:   joinCmd,
 		TunnelEnabled: true,
-		ExpiresAt:     expiresAt,
+		ExpiresAt:     rec.ExpiresAt,
 		CreatedAt:     now,
 	})
+}
+
+func (s *Server) buildNodeJoinTokenRecord(
+	ctx context.Context,
+	req createNodeJoinTokenRequest,
+	actor string,
+	now time.Time,
+) (*store.NodeJoinToken, int, error) {
+	nodeName, ttlMinutes, err := validateCreateJoinTokenRequest(req)
+	if err != nil {
+		return nil, 0, err
+	}
+	hostLabel, publicDomain, publicIPv4, publicIPv6, err := validateJoinTokenPublicFields(req)
+	if err != nil {
+		return nil, 0, err
+	}
+	ipMetaJSON, err := validateAndMarshalProviderMeta(req.IPProviderMeta.Value, "ip_provider_meta")
+	if err != nil {
+		return nil, 0, err
+	}
+	dnsMetaJSON, err := validateAndMarshalProviderMeta(req.DNSProviderMeta.Value, "dns_provider_meta")
+	if err != nil {
+		return nil, 0, err
+	}
+	if err := s.validateSingleNodeProviderBinding(ctx, req.IPProviderID, "ip_provider_id", "vm"); err != nil {
+		return nil, 0, err
+	}
+	if err := s.validateSingleNodeProviderBinding(ctx, req.DNSProviderID, "dns_provider_id", "dns"); err != nil {
+		return nil, 0, err
+	}
+	enabledVal := defaultBoolPtr(req.Enabled, true)
+	return &store.NodeJoinToken{
+		NodeName:            nodeName,
+		HostLabelBase:       hostLabel,
+		PublicDomain:        publicDomain,
+		PublicIPv4:          publicIPv4,
+		PublicIPv6:          publicIPv6,
+		Enabled:             &enabledVal,
+		IPProviderID:        cloneInt64Ptr(req.IPProviderID),
+		IPProviderMetaJSON:  ipMetaJSON,
+		DNSProviderID:       cloneInt64Ptr(req.DNSProviderID),
+		DNSProviderMetaJSON: dnsMetaJSON,
+		CreatedBy:           actor,
+		ExpiresAt:           now.Add(time.Duration(ttlMinutes) * time.Minute),
+		CreatedAt:           now,
+	}, ttlMinutes, nil
+}
+
+func validateJoinTokenPublicFields(req createNodeJoinTokenRequest) (hostLabel, publicDomain, publicIPv4, publicIPv6 string, err error) {
+	hostLabel = strings.TrimSpace(req.HostLabelBase)
+	if utf8.RuneCountInString(hostLabel) > 64 || hasControlChars(hostLabel) {
+		return "", "", "", "", errors.New("invalid host_label_base")
+	}
+	publicIPv4, publicIPv6, publicDomain, err = validateOptionalPublicEndpoints(req.PublicIPv4, req.PublicIPv6, req.PublicDomain)
+	if err != nil {
+		return "", "", "", "", err
+	}
+	return hostLabel, publicDomain, publicIPv4, publicIPv6, nil
+}
+
+func joinTokenAuditMeta(rec *store.NodeJoinToken, ttlMinutes int) map[string]any {
+	meta := map[string]any{
+		"node_name":   rec.NodeName,
+		"ttl_minutes": ttlMinutes,
+		"expires_at":  rec.ExpiresAt.Format(time.RFC3339),
+		"enabled":     rec.EffectiveEnabled(),
+	}
+	if rec.PublicDomain != "" {
+		meta["public_domain"] = rec.PublicDomain
+	}
+	if rec.IPProviderID != nil {
+		meta["ip_provider_id"] = *rec.IPProviderID
+	}
+	if rec.DNSProviderID != nil {
+		meta["dns_provider_id"] = *rec.DNSProviderID
+	}
+	return meta
 }
 
 func validateCreateJoinTokenRequest(req createNodeJoinTokenRequest) (string, int, error) {
@@ -260,14 +337,21 @@ func isShellSafeByte(c byte) bool {
 
 func joinTokenToDTO(tok store.NodeJoinToken, now time.Time) NodeJoinTokenDTO {
 	return NodeJoinTokenDTO{
-		ID:         tok.ID,
-		NodeName:   tok.NodeName,
-		CreatedBy:  tok.CreatedBy,
-		Status:     tok.Status(now),
-		ExpiresAt:  tok.ExpiresAt,
-		UsedAt:     tok.UsedAt,
-		UsedNodeID: tok.UsedNodeID,
-		RevokedAt:  tok.RevokedAt,
-		CreatedAt:  tok.CreatedAt,
+		ID:            tok.ID,
+		NodeName:      tok.NodeName,
+		HostLabelBase: tok.HostLabelBase,
+		PublicDomain:  tok.PublicDomain,
+		PublicIPv4:    tok.PublicIPv4,
+		PublicIPv6:    tok.PublicIPv6,
+		Enabled:       tok.EffectiveEnabled(),
+		IPProviderID:  cloneInt64Ptr(tok.IPProviderID),
+		DNSProviderID: cloneInt64Ptr(tok.DNSProviderID),
+		CreatedBy:     tok.CreatedBy,
+		Status:        tok.Status(now),
+		ExpiresAt:     tok.ExpiresAt,
+		UsedAt:        tok.UsedAt,
+		UsedNodeID:    tok.UsedNodeID,
+		RevokedAt:     tok.RevokedAt,
+		CreatedAt:     tok.CreatedAt,
 	}
 }

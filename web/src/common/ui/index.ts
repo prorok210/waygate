@@ -1,5 +1,6 @@
 export * from './BentoDrillButton';
 export * from './Button';
+export * from './Combobox';
 export * from './ConfirmDialog';
 export * from './DataTable';
 export * from './Dialog';
@@ -25,6 +26,7 @@ export * from './SegmentedQuotaBar';
 export * from './Skeleton';
 export * from './StatusBadge';
 export * from './SubHeaderStrip';
+export * from './Switch';
 export * from './Tabs';
 export * from './TelemetryChart';
 export * from './ToastProvider';

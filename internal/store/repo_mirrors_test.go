@@ -326,7 +326,7 @@ func TestMigration0008UpgradeFromV7PreservesMirrors(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 12, ver)
+	require.Equal(t, 13, ver)
 
 	existing, err := st.GetMirror(ctx, 1)
 	require.NoError(t, err)
@@ -421,7 +421,7 @@ func TestMigration0009UpgradeFromV8PreservesAutoDNSFields(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 12, ver)
+	require.Equal(t, 13, ver)
 
 	preserved, err := st.GetMirror(ctx, 1)
 	require.NoError(t, err)
@@ -490,7 +490,7 @@ func TestMigration0012RemoveAgentSNIMuxUpgradeFromV11(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 12, ver)
+	require.Equal(t, 13, ver)
 
 	// 1. core_type=none agent_sni_mux -> dedicated_port:443, remains enabled/active with zone preserved.
 	noneMir, err := st.GetMirror(ctx, 1)

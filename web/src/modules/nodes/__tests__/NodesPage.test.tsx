@@ -246,6 +246,17 @@ describe('NodesPage (S04)', () => {
       ],
     });
 
+    vi.spyOn(providersApi, 'servers').mockResolvedValue({
+      items: [
+        {
+          id: '123456',
+          name: 'eu-agent-11-vm',
+          status: 'running',
+          public_ipv4: '203.0.113.99',
+          public_ipv6: '2001:db8::11',
+        },
+      ],
+    });
     const probeSpy = vi.spyOn(nodesApi, 'probeAgent').mockResolvedValue({
       agent_addr: '10.250.0.11:9223',
       reachable: true,
@@ -286,7 +297,6 @@ describe('NodesPage (S04)', () => {
       within(addDialog).getByText(/Connect a waygate-agent host via reverse tunnel or direct mTLS/i),
     ).toBeInTheDocument();
     expect(screen.queryByText(/WireGuard mTLS/i)).not.toBeInTheDocument();
-    expect(within(addDialog).getByText(/WireGuard, AmneziaWG, Tailscale, cloud VPC/i)).toBeInTheDocument();
 
     await user.type(screen.getByLabelText(/Node Name/i), 'agent-eu-11');
 
@@ -306,7 +316,9 @@ describe('NodesPage (S04)', () => {
     await user.type(agentInput, '10.250.0.11:9223');
     expect(screen.queryByText(/cannot be wildcard/i)).not.toBeInTheDocument();
 
-    // Pre-fill Public IPv4 manually so we verify probe never overwrites user-typed values
+    // Expand shared optional settings & providers section to pre-fill Public IPv4 manually
+    await user.click(within(addDialog).getByTestId('node-settings-toggle'));
+    expect(within(addDialog).getByText(/WireGuard, AmneziaWG, Tailscale, cloud VPC/i)).toBeInTheDocument();
     await user.type(screen.getByLabelText(/Public IPv4/i), '203.0.113.99');
 
     await user.click(screen.getByRole('button', { name: 'Check Agent' }));
@@ -327,13 +339,13 @@ describe('NodesPage (S04)', () => {
     expect(screen.getByLabelText(/Public IPv6/i)).toHaveValue('2001:db8::11');
     expect(screen.getByLabelText(/Private \/ Overlay IP/i)).toHaveValue('10.250.0.11');
 
-    await selectRadixOption(user, screen.getByLabelText(/VM \/ IP Provider/i), '5');
-    await user.type(await screen.findByLabelText(/Server ID/i), '123456');
-    await user.click(screen.getByRole('button', { name: /Custom metadata \(0\)/i }));
-    await user.type(screen.getByLabelText('Additional Metadata Entries key'), 'api_token');
-    await user.type(screen.getByLabelText('Additional Metadata Entries value'), 'example-val');
-    await user.click(screen.getByRole('button', { name: 'Add' }));
-    expect(screen.getByText(/appears secret-bearing/i)).toBeInTheDocument();
+    await user.click(screen.getByTestId('add-node-bind-provider-btn'));
+    await user.click(await screen.findByRole('menuitem', { name: /hetzner-main/i }));
+    // Discovery-backed built-in providers never show Custom metadata or Manual server parameters
+    expect(screen.queryByRole('button', { name: /Custom metadata/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Manual server parameters/i })).not.toBeInTheDocument();
+    const serverCombo = await screen.findByLabelText(/^Server$/i);
+    await selectRadixOption(user, serverCombo, '123456');
 
     await user.click(screen.getByRole('button', { name: 'Create Node' }));
 
@@ -729,6 +741,12 @@ describe('NodesPage (S04)', () => {
       ],
     });
 
+    const createSpy = vi
+      .spyOn(nodesApi, 'create')
+      .mockResolvedValue(
+        makeNode({ id: 88, name: 'discovered-node', core_type: 'none', core_configured: false }),
+      );
+
     const { wrapper } = renderWithProviders(<NodesPage />);
     render(wrapper);
 
@@ -737,33 +755,235 @@ describe('NodesPage (S04)', () => {
 
     await user.type(within(dialog).getByLabelText(/Node Name/i), 'discovered-node');
     await user.type(within(dialog).getByLabelText(/Agent Address/i), '10.250.0.77:9223');
+    await user.click(within(dialog).getByTestId('node-settings-toggle'));
 
-    await selectRadixOption(user, within(dialog).getByLabelText(/VM \/ IP Provider/i), '11');
+    await user.click(within(dialog).getByTestId('add-node-bind-provider-btn'));
+    await user.click(await screen.findByRole('menuitem', { name: /hetzner-prod/i }));
     const pickerSection = await within(dialog).findByTestId('add-node-server-discovery');
-    await user.click(within(pickerSection).getByRole('button', { name: 'Select server from provider' }));
 
-    // Empty public IP + selecting srv-102 offers prefill prompt and populates IPs on click.
-    const pickerCombo = await within(pickerSection).findByLabelText(/Select server from provider/i);
+    // No noisy Find by IP / Matches node IP / Manual server parameters for discovery-enabled VM providers
+    expect(within(pickerSection).queryByRole('button', { name: 'Find by IP' })).not.toBeInTheDocument();
+    expect(
+      within(pickerSection).queryByRole('button', { name: /Manual server parameters/i }),
+    ).not.toBeInTheDocument();
+    // Public IPv4 & IPv6 lock to VM provider so they can never diverge from the selected cloud server
+    expect(within(dialog).getByLabelText(/Public IPv4/i)).toBeDisabled();
+    expect(within(dialog).getByLabelText(/Public IPv6/i)).toBeDisabled();
+    expect(within(dialog).queryByLabelText(/Advertise IPv6/i)).not.toBeInTheDocument();
+
+    // Server picker opens immediately; selecting srv-102 populates locked IPv4 & IPv6 and displays both cleanly.
+    const pickerCombo = await within(pickerSection).findByLabelText(/^Server$/i);
     await selectRadixOption(user, pickerCombo, 'srv-102');
-    expect(within(dialog).getByLabelText(/Server ID/i)).toHaveValue('srv-102');
-
-    const fillBtn = await within(pickerSection).findByRole('button', { name: 'Fill IP from provider' });
-    await user.click(fillBtn);
+    const summary = within(pickerSection).getByTestId('add-node-selected-server-summary');
+    expect(summary).toHaveTextContent('fi-nat-102');
+    expect(summary).toHaveTextContent('203.0.113.88');
+    expect(summary).toHaveTextContent('2001:db8:2::88');
     expect(within(dialog).getByLabelText(/Public IPv4/i)).toHaveValue('203.0.113.88');
     expect(within(dialog).getByLabelText(/Public IPv6/i)).toHaveValue('2001:db8:2::88');
 
-    // Changing Public IPv4 to srv-101 and clicking Find by IP switches selection & fills metadata.
-    const ipv4Input = within(dialog).getByLabelText(/Public IPv4/i);
-    await user.clear(ipv4Input);
-    await user.type(ipv4Input, '198.51.100.77');
-    await user.click(within(pickerSection).getByRole('button', { name: 'Find by IP' }));
-    expect(within(dialog).getByLabelText(/Server ID/i)).toHaveValue('srv-101');
+    // Switching to srv-101 immediately updates locked Public IPv4 & IPv6 and derived metadata unconditionally.
+    await selectRadixOption(user, pickerCombo, 'srv-101');
+    expect(within(pickerSection).getByTestId('add-node-selected-server-summary')).toHaveTextContent(
+      'de-edge-101',
+    );
+    expect(within(dialog).getByLabelText(/Public IPv4/i)).toHaveValue('198.51.100.77');
+    expect(within(dialog).getByLabelText(/Public IPv6/i)).toHaveValue('2001:db8::77');
 
-    // Advanced fields received datacenter, home_location, and primary_ip_id_* automatically.
-    await user.click(within(dialog).getByRole('button', { name: /Advanced options \(4\)/i }));
-    expect(within(dialog).getByLabelText(/Datacenter/i)).toHaveValue('fsn1-dc14');
-    expect(within(dialog).getByLabelText(/Home Location/i)).toHaveValue('fsn1');
-    expect(within(dialog).getByLabelText(/Primary IPv4 ID/i)).toHaveValue('pid4-101');
-    expect(within(dialog).getByLabelText(/Primary IPv6 ID/i)).toHaveValue('pid6-101');
+    await user.click(within(dialog).getByRole('button', { name: 'Create Node' }));
+    await waitFor(() => expect(createSpy).toHaveBeenCalledTimes(1));
+    expect(createSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        public_ipv4: '198.51.100.77',
+        public_ipv6: '2001:db8::77',
+        ip_provider_id: 11,
+        ip_provider_meta: expect.objectContaining({
+          server_id: 'srv-101',
+          datacenter: 'fsn1-dc14',
+          home_location: 'fsn1',
+          primary_ip_id_ipv4: 'pid4-101',
+          primary_ip_id_ipv6: 'pid6-101',
+        }),
+      }),
+    );
+  });
+
+  it('disables already-bound provider servers and configures DNS zone, subdomain, synced Public Hostname, and Proxied switch', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(nodesApi, 'list').mockResolvedValue({
+      items: [
+        makeNode({
+          id: 1,
+          name: 'existing-edge-01',
+          ip_provider_id: 11,
+          ip_provider_meta: { server_id: 'srv-busy' },
+        }),
+      ],
+    });
+    vi.spyOn(providersApi, 'list').mockResolvedValue({
+      items: [
+        {
+          id: 11,
+          name: 'hetzner-eu',
+          kind: 'hetzner',
+          category: 'vm',
+          configured_keys: ['api_token'],
+          public_config: {},
+          created_at: '2026-12-01T00:00:00Z',
+          updated_at: '2026-12-01T00:00:00Z',
+        },
+        {
+          id: 12,
+          name: 'cf-main',
+          kind: 'cloudflare',
+          category: 'dns',
+          configured_keys: ['api_token', 'zone_id'],
+          public_config: { zone_id: 'zone-example-001' },
+          created_at: '2026-12-01T00:00:00Z',
+          updated_at: '2026-12-01T00:00:00Z',
+        },
+      ],
+    });
+    vi.spyOn(providersApi, 'catalog').mockResolvedValue({
+      items: [
+        {
+          kind: 'hetzner',
+          display_name: 'Hetzner Cloud',
+          category: 'vm',
+          source: 'builtin',
+          description: 'Hetzner',
+          capabilities: {
+            can_allocate_ip: true,
+            can_manage_dns: false,
+            can_reboot_server: true,
+            can_rotate_ip: true,
+            can_discover_servers: true,
+            requires_manual_ip: false,
+          },
+          fields: [],
+          node_fields: [
+            { key: 'server_id', label: 'Server ID', type: 'text', required: true, secret: false },
+          ],
+        },
+        {
+          kind: 'cloudflare',
+          display_name: 'Cloudflare DNS',
+          category: 'dns',
+          source: 'builtin',
+          description: 'Cloudflare',
+          capabilities: {
+            can_allocate_ip: false,
+            can_manage_dns: true,
+            can_reboot_server: false,
+            can_rotate_ip: false,
+            can_discover_servers: false,
+            requires_manual_ip: false,
+          },
+          fields: [],
+          node_fields: [
+            { key: 'record_name', label: 'Record Name', type: 'text', required: false, secret: false },
+            { key: 'zone_id', label: 'Zone ID', type: 'text', required: false, secret: false },
+          ],
+        },
+      ],
+    });
+    vi.spyOn(providersApi, 'servers').mockResolvedValue({
+      items: [
+        {
+          id: 'srv-busy',
+          name: 'busy-vm-01',
+          status: 'running',
+          location: 'fsn1',
+          public_ipv4: '192.0.2.10',
+        },
+        {
+          id: 'srv-free',
+          name: 'free-vm-02',
+          status: 'running',
+          location: 'hel1',
+          public_ipv4: '198.51.100.55',
+        },
+      ],
+    });
+    vi.spyOn(providersApi, 'listZones').mockResolvedValue({
+      items: [
+        { id: 'zone-example-001', name: 'example.com', status: 'active' },
+        { id: 'zone-example-002', name: 'vpn.example.com', status: 'active' },
+      ],
+    });
+    const createSpy = vi
+      .spyOn(nodesApi, 'create')
+      .mockResolvedValue(makeNode({ id: 99, name: 'edge-fi-02', core_type: 'none', core_configured: false }));
+
+    const { wrapper } = renderWithProviders(<NodesPage />);
+    render(wrapper);
+
+    await user.click(screen.getByRole('button', { name: 'Add Node' }));
+    const dialog = await screen.findByRole('dialog');
+
+    await user.type(within(dialog).getByLabelText(/Node Name/i), 'edge-fi-02');
+    await user.type(within(dialog).getByLabelText(/mTLS Agent Address/i), '10.250.0.55:9223');
+
+    // Expand unified optional settings & providers section
+    await user.click(within(dialog).getByTestId('node-settings-toggle'));
+    expect(within(dialog).getByLabelText(/^Host Label/i)).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText(/Host Label Base/i)).not.toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText(/^Host Label/i), 'FI Edge');
+
+    // VM provider: bind via menu, searchable combobox opens on click/type; busy server is disabled and labeled with owning node; free server is selectable.
+    await user.click(within(dialog).getByTestId('add-node-bind-provider-btn'));
+    await user.click(await screen.findByRole('menuitem', { name: /hetzner-eu/i }));
+    const pickerCombo = await within(dialog).findByLabelText(/^Server$/i);
+    await user.click(pickerCombo);
+    const busyOption = await screen.findByRole('option', { name: /busy-vm-01/i });
+    expect(busyOption).toHaveAttribute('aria-disabled', 'true');
+    expect(busyOption).toHaveTextContent(/Bound to existing-edge-01/i);
+    // Type directly into the combobox selector to filter down to the free server
+    await user.type(pickerCombo, 'hel1');
+    const freeOption = await screen.findByRole('option', { name: /free-vm-02/i });
+    expect(freeOption).not.toHaveAttribute('aria-disabled', 'true');
+    await user.click(freeOption);
+
+    // Typing a hostname outside Cloudflare zones BEFORE binding DNS must not diverge after binding DNS
+    const publicHostnameInput = within(dialog).getByLabelText(/Public Hostname/i);
+    await user.type(publicHostnameInput, 'stale.example.org');
+
+    // DNS provider: bind via menu, Public Hostname locks to DNS provider so it can never diverge
+    await user.click(within(dialog).getByTestId('add-node-bind-provider-btn'));
+    await user.click(await screen.findByRole('menuitem', { name: /cf-main/i }));
+    const dnsEditor = await within(dialog).findByTestId('add-node-dns-dns-editor');
+    expect(within(dialog).getByLabelText(/Public Hostname/i)).toBeDisabled();
+    expect(within(dialog).getByLabelText(/Public Hostname/i)).toHaveValue('');
+    // Bind provider button stays visible but disabled once all available provider categories are bound
+    expect(within(dialog).getByTestId('add-node-bind-provider-btn')).toBeDisabled();
+
+    await selectRadixOption(user, await within(dnsEditor).findByLabelText(/DNS Zone/i), 'zone-example-002');
+    await user.type(within(dnsEditor).getByLabelText(/Subdomain/i), 'fi-02');
+
+    expect(within(dialog).getByLabelText(/Public Hostname/i)).toHaveValue('fi-02.vpn.example.com');
+    expect(within(dnsEditor).queryByRole('switch', { name: /Cloudflare Proxied/i })).not.toBeInTheDocument();
+    await user.click(within(dnsEditor).getByRole('button', { name: /Advanced DNS options/i }));
+    const proxiedSwitch = within(dnsEditor).getByRole('switch', { name: /Cloudflare Proxied/i });
+    expect(proxiedSwitch).toHaveAttribute('aria-checked', 'false');
+    await user.click(proxiedSwitch);
+    expect(proxiedSwitch).toHaveAttribute('aria-checked', 'true');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Create Node' }));
+    await waitFor(() => expect(createSpy).toHaveBeenCalledTimes(1));
+    expect(createSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'edge-fi-02',
+        host_label_base: 'FI Edge',
+        public_domain: 'fi-02.vpn.example.com',
+        public_ipv4: '198.51.100.55',
+        ip_provider_id: 11,
+        ip_provider_meta: expect.objectContaining({ server_id: 'srv-free', home_location: 'hel1' }),
+        dns_provider_id: 12,
+        dns_provider_meta: expect.objectContaining({
+          zone_id: 'zone-example-002',
+          record_name: 'fi-02.vpn.example.com',
+          proxied: 'true',
+        }),
+      }),
+    );
   });
 });

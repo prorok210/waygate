@@ -258,19 +258,17 @@ describe('Unified centered resource form dialogs', () => {
     // Make the dialog dirty
     await user.type(within(dialog).getByLabelText(/Node Name/i), 'edge-dirty-select');
 
-    // Open a Select inside the dirty Dialog and verify z-index stacking & clean option selection
-    const providerTrigger = within(dialog).getByLabelText(/VM \/ IP Provider/i);
-    await user.click(providerTrigger);
+    // Open Bind provider menu inside the dirty Dialog and verify z-index stacking & clean item selection
+    await user.click(within(dialog).getByTestId('node-settings-toggle'));
+    await user.click(within(dialog).getByTestId('add-node-bind-provider-btn'));
 
-    const listbox = await screen.findByRole('listbox');
-    const selectContent = listbox.closest('[role="listbox"]');
-    expect(selectContent).not.toBeNull();
-    expect(selectContent!.className).toContain('z-[60]');
+    const menu = await screen.findByRole('menu');
+    expect(menu.className).toContain('z-[60]');
 
-    await user.click(within(listbox).getByRole('option', { name: /hetzner-main/i }));
+    await user.click(within(menu).getByRole('menuitem', { name: /hetzner-main/i }));
 
-    // Selecting an option in the portaled Select MUST NOT trigger the dirty-discard alert or close Dialog
-    expect(providerTrigger).toHaveAttribute('data-value', String(SAMPLE_PROVIDER.id));
+    // Selecting an item in the portaled menu MUST NOT trigger the dirty-discard alert or close Dialog
+    expect(within(dialog).getByTestId('add-node-bound-vm-provider')).toHaveTextContent('hetzner-main');
     expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
     expect(onOpenChange).not.toHaveBeenCalled();
 

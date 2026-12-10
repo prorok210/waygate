@@ -14,23 +14,36 @@ var ErrInvalidJoinToken = errors.New("store: invalid or expired join token")
 
 //nolint:gosec // G101: SQL column list for node_join_tokens, not a credential.
 const nodeJoinTokenColumns = `
-	id, token_hash, node_name, created_by, expires_at, used_at, used_node_id, revoked_at, created_at`
+	id, token_hash, node_name,
+	host_label_base, public_domain, public_ipv4, public_ipv6, enabled,
+	ip_provider_id, ip_provider_meta_json, dns_provider_id, dns_provider_meta_json,
+	created_by, expires_at, used_at, used_node_id, revoked_at, created_at`
 
 func scanNodeJoinToken(scanner interface{ Scan(...any) error }) (*NodeJoinToken, error) {
 	var (
-		t          NodeJoinToken
-		expiresRaw string
-		usedNS     sql.NullString
-		usedNodeID sql.NullInt64
-		revokedNS  sql.NullString
-		createdRaw string
+		t             NodeJoinToken
+		enabledInt    int
+		ipProviderID  sql.NullInt64
+		dnsProviderID sql.NullInt64
+		expiresRaw    string
+		usedNS        sql.NullString
+		usedNodeID    sql.NullInt64
+		revokedNS     sql.NullString
+		createdRaw    string
 	)
 	if err := scanner.Scan(
-		&t.ID, &t.TokenHash, &t.NodeName, &t.CreatedBy, &expiresRaw,
+		&t.ID, &t.TokenHash, &t.NodeName,
+		&t.HostLabelBase, &t.PublicDomain, &t.PublicIPv4, &t.PublicIPv6, &enabledInt,
+		&ipProviderID, &t.IPProviderMetaJSON, &dnsProviderID, &t.DNSProviderMetaJSON,
+		&t.CreatedBy, &expiresRaw,
 		&usedNS, &usedNodeID, &revokedNS, &createdRaw,
 	); err != nil {
 		return nil, err
 	}
+	enabledVal := intToBool(enabledInt)
+	t.Enabled = &enabledVal
+	t.IPProviderID = ptrInt64(ipProviderID)
+	t.DNSProviderID = ptrInt64(dnsProviderID)
 	var err error
 	if t.ExpiresAt, err = parseTime(expiresRaw); err != nil {
 		return nil, err
@@ -48,23 +61,73 @@ func scanNodeJoinToken(scanner interface{ Scan(...any) error }) (*NodeJoinToken,
 	return &t, nil
 }
 
-// CreateNodeJoinToken stores a hashed one-time enrollment token.
-func (s *Store) CreateNodeJoinToken(ctx context.Context, tok *NodeJoinToken) error {
+func prepareNodeJoinToken(tok *NodeJoinToken) (ipMeta, dnsMeta string, enabledVal bool, err error) {
 	if tok == nil || strings.TrimSpace(tok.TokenHash) == "" {
-		return fmt.Errorf("%w: token_hash is required", ErrInvalidInput)
+		return "", "", false, fmt.Errorf("%w: token_hash is required", ErrInvalidInput)
 	}
 	if tok.ExpiresAt.IsZero() {
-		return fmt.Errorf("%w: expires_at is required", ErrInvalidInput)
+		return "", "", false, fmt.Errorf("%w: expires_at is required", ErrInvalidInput)
+	}
+	ipMeta, err = normalizeNodeJSONObject("ip_provider_meta_json", tok.IPProviderMetaJSON)
+	if err != nil {
+		return "", "", false, err
+	}
+	dnsMeta, err = normalizeNodeJSONObject("dns_provider_meta_json", tok.DNSProviderMetaJSON)
+	if err != nil {
+		return "", "", false, err
 	}
 	if tok.CreatedAt.IsZero() {
 		tok.CreatedAt = nowUTC()
 	}
-	res, err := s.db.ExecContext(ctx, `
+	return ipMeta, dnsMeta, tok.EffectiveEnabled(), nil
+}
+
+// CreateNodeJoinToken stores a hashed one-time enrollment token and optional node onboarding presets.
+func (s *Store) CreateNodeJoinToken(ctx context.Context, tok *NodeJoinToken) error {
+	ipMeta, dnsMeta, enabledVal, err := prepareNodeJoinToken(tok)
+	if err != nil {
+		return err
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: begin create node join token: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+
+	if err := validateNodeProviderBindingTx(ctx, tx, "ip_provider_id", tok.IPProviderID, "vm"); err != nil {
+		return err
+	}
+	if err := validateNodeProviderBindingTx(ctx, tx, "dns_provider_id", tok.DNSProviderID, "dns"); err != nil {
+		return err
+	}
+	if err := validateNodeServerBindingUniqueTx(ctx, tx, tok.IPProviderID, ipMeta, 0); err != nil {
+		return err
+	}
+
+	res, err := tx.ExecContext(ctx, `
 		INSERT INTO node_join_tokens(
-			token_hash, node_name, created_by, expires_at, used_at, used_node_id, revoked_at, created_at
-		) VALUES(?, ?, ?, ?, NULL, NULL, NULL, ?)`,
+			token_hash, node_name,
+			host_label_base, public_domain, public_ipv4, public_ipv6, enabled,
+			ip_provider_id, ip_provider_meta_json, dns_provider_id, dns_provider_meta_json,
+			created_by, expires_at, used_at, used_node_id, revoked_at, created_at
+		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?)`,
 		strings.TrimSpace(tok.TokenHash),
 		strings.TrimSpace(tok.NodeName),
+		strings.TrimSpace(tok.HostLabelBase),
+		strings.TrimSpace(tok.PublicDomain),
+		strings.TrimSpace(tok.PublicIPv4),
+		strings.TrimSpace(tok.PublicIPv6),
+		boolToInt(enabledVal),
+		nullInt64(tok.IPProviderID),
+		ipMeta,
+		nullInt64(tok.DNSProviderID),
+		dnsMeta,
 		strings.TrimSpace(tok.CreatedBy),
 		formatTime(tok.ExpiresAt.UTC()),
 		formatTime(tok.CreatedAt.UTC()),
@@ -76,7 +139,14 @@ func (s *Store) CreateNodeJoinToken(ctx context.Context, tok *NodeJoinToken) err
 	if err != nil {
 		return fmt.Errorf("store: create node join token last insert id: %w", err)
 	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: commit create node join token: %w", err)
+	}
+	committed = true
 	tok.ID = id
+	tok.Enabled = &enabledVal
+	tok.IPProviderMetaJSON = ipMeta
+	tok.DNSProviderMetaJSON = dnsMeta
 	return nil
 }
 
@@ -146,6 +216,34 @@ func (s *Store) RevokeNodeJoinToken(ctx context.Context, id int64, now time.Time
 	return fmt.Errorf("store: join token already used or revoked: %w", ErrConflict)
 }
 
+func claimJoinTokenTx(ctx context.Context, tx *sql.Tx, trimmedHash, nowFormatted string) (*NodeJoinToken, error) {
+	// Atomic single-statement consume prevents TOCTOU double-use under concurrency.
+	res, err := tx.ExecContext(ctx, `
+		UPDATE node_join_tokens
+		SET used_at = ?
+		WHERE token_hash = ?
+		  AND used_at IS NULL
+		  AND revoked_at IS NULL
+		  AND expires_at > ?`,
+		nowFormatted, trimmedHash, nowFormatted)
+	if err != nil {
+		return nil, mapDBError("store: consume join token", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return nil, fmt.Errorf("store: consume join token affected rows: %w", err)
+	}
+	if affected != 1 {
+		return nil, ErrInvalidJoinToken
+	}
+	row := tx.QueryRowContext(ctx, `SELECT `+nodeJoinTokenColumns+` FROM node_join_tokens WHERE token_hash = ?`, trimmedHash)
+	tok, err := scanNodeJoinToken(row)
+	if err != nil {
+		return nil, mapDBError("store: reload consumed join token", err)
+	}
+	return tok, nil
+}
+
 // ConsumeNodeJoinTokenAndCreateNode atomically validates and burns a single-use join token
 // and inserts the newly enrolled reverse-tunnel node inside a single SQLite write transaction.
 // resolveNode builds the node to insert from the locked token's metadata (e.g. bound node_name).
@@ -174,31 +272,9 @@ func (s *Store) ConsumeNodeJoinTokenAndCreateNode(
 		}
 	}()
 
-	nowFormatted := formatTime(now.UTC())
-	// Atomic single-statement consume prevents TOCTOU double-use under concurrency.
-	res, err := tx.ExecContext(ctx, `
-		UPDATE node_join_tokens
-		SET used_at = ?
-		WHERE token_hash = ?
-		  AND used_at IS NULL
-		  AND revoked_at IS NULL
-		  AND expires_at > ?`,
-		nowFormatted, trimmedHash, nowFormatted)
+	tok, err := claimJoinTokenTx(ctx, tx, trimmedHash, formatTime(now.UTC()))
 	if err != nil {
-		return nil, mapDBError("store: consume join token", err)
-	}
-	affected, err := res.RowsAffected()
-	if err != nil {
-		return nil, fmt.Errorf("store: consume join token affected rows: %w", err)
-	}
-	if affected != 1 {
-		return nil, ErrInvalidJoinToken
-	}
-
-	row := tx.QueryRowContext(ctx, `SELECT `+nodeJoinTokenColumns+` FROM node_join_tokens WHERE token_hash = ?`, trimmedHash)
-	tok, err := scanNodeJoinToken(row)
-	if err != nil {
-		return nil, mapDBError("store: reload consumed join token", err)
+		return nil, err
 	}
 
 	node, err := buildNode(*tok)
@@ -206,6 +282,12 @@ func (s *Store) ConsumeNodeJoinTokenAndCreateNode(
 		return nil, err
 	}
 	if err := prepareNewNode(node); err != nil {
+		return nil, err
+	}
+	if err := validateNodeProviderBindingsTx(ctx, tx, node); err != nil {
+		return nil, err
+	}
+	if err := validateNodeServerBindingUniqueTx(ctx, tx, node.IPProviderID, node.IPProviderMetaJSON, 0); err != nil {
 		return nil, err
 	}
 	nodeID, err := insertNodeTx(ctx, tx, node)

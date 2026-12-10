@@ -91,15 +91,22 @@ type NodeTunnelStatusDTO struct {
 
 // NodeJoinTokenDTO describes a persisted one-time enrollment token without exposing the secret.
 type NodeJoinTokenDTO struct {
-	ID         int64      `json:"id"`
-	NodeName   string     `json:"node_name"`
-	CreatedBy  string     `json:"created_by"`
-	Status     string     `json:"status"`
-	ExpiresAt  time.Time  `json:"expires_at"`
-	UsedAt     *time.Time `json:"used_at"`
-	UsedNodeID *int64     `json:"used_node_id"`
-	RevokedAt  *time.Time `json:"revoked_at"`
-	CreatedAt  time.Time  `json:"created_at"`
+	ID            int64      `json:"id"`
+	NodeName      string     `json:"node_name"`
+	HostLabelBase string     `json:"host_label_base,omitempty"`
+	PublicDomain  string     `json:"public_domain,omitempty"`
+	PublicIPv4    string     `json:"public_ipv4,omitempty"`
+	PublicIPv6    string     `json:"public_ipv6,omitempty"`
+	Enabled       bool       `json:"enabled"`
+	IPProviderID  *int64     `json:"ip_provider_id,omitempty"`
+	DNSProviderID *int64     `json:"dns_provider_id,omitempty"`
+	CreatedBy     string     `json:"created_by"`
+	Status        string     `json:"status"`
+	ExpiresAt     time.Time  `json:"expires_at"`
+	UsedAt        *time.Time `json:"used_at"`
+	UsedNodeID    *int64     `json:"used_node_id"`
+	RevokedAt     *time.Time `json:"revoked_at"`
+	CreatedAt     time.Time  `json:"created_at"`
 }
 
 // CreateNodeJoinTokenResponse is returned (201 Created) by POST /api/v1/node-join-tokens.
@@ -748,6 +755,8 @@ type CloudServerDTO struct {
 	PublicIPv6    string `json:"public_ipv6,omitempty"`
 	PrimaryIPv4ID string `json:"primary_ipv4_id,omitempty"`
 	PrimaryIPv6ID string `json:"primary_ipv6_id,omitempty"`
+	BoundNodeID   *int64 `json:"bound_node_id,omitempty"`
+	BoundNodeName string `json:"bound_node_name,omitempty"`
 }
 
 // ProviderServersResponse wraps cloud VMs discovered from a provider account.

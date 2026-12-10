@@ -109,6 +109,19 @@ export const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'add-node-join-command',
+    path: '/nodes?action=new',
+    viewports: ['desktop', 'mobile'],
+    steps: async (page) => {
+      const dialog = page.getByRole('dialog');
+      await dialog.waitFor({ state: 'visible' });
+      const generateBtn = dialog.getByTestId('generate-join-command-btn');
+      await generateBtn.waitFor({ state: 'visible' });
+      await generateBtn.click();
+      await page.getByTestId('reverse-join-command-box').waitFor({ state: 'visible' });
+    },
+  },
+  {
     name: 'add-node-server-picker',
     path: '/nodes?action=new',
     viewports: ['desktop', 'mobile'],
@@ -119,15 +132,25 @@ export const scenarios: Scenario[] = [
       if (await directMode.isVisible().catch(() => false)) {
         await directMode.click();
       }
-      const ipProvTrigger = dialog.locator('#add-node-ip-provider');
-      await ipProvTrigger.waitFor({ state: 'visible' });
-      await ipProvTrigger.scrollIntoViewIfNeeded();
-      await ipProvTrigger.click();
-      await page.locator('[data-option-value="1"]').click();
+      const bindProviderBtn = dialog.getByTestId('add-node-bind-provider-btn');
+      const legacyProviderSelect = dialog.locator('#add-node-ip-provider');
+      await bindProviderBtn.or(legacyProviderSelect).first().waitFor({ state: 'visible' });
+      if (await bindProviderBtn.isVisible().catch(() => false)) {
+        await bindProviderBtn.scrollIntoViewIfNeeded();
+        await bindProviderBtn.click();
+        await page.locator('[data-provider-id="1"]').click();
+      } else {
+        await legacyProviderSelect.scrollIntoViewIfNeeded();
+        await legacyProviderSelect.click();
+        await page.locator('[data-option-value="1"]').click();
+      }
       const serverPicker = dialog.getByTestId('add-node-server-discovery');
       await serverPicker.waitFor({ state: 'visible' });
       await serverPicker.scrollIntoViewIfNeeded();
-      await serverPicker.getByRole('button', { name: /Select server from provider/i }).click();
+      const legacyLoadBtn = serverPicker.getByRole('button', { name: /Select server from provider/i });
+      if (await legacyLoadBtn.isVisible().catch(() => false)) {
+        await legacyLoadBtn.click();
+      }
       await dialog.locator('#add-node-server-picker').waitFor({ state: 'visible' });
       await serverPicker.scrollIntoViewIfNeeded();
     },

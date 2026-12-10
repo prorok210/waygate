@@ -166,6 +166,80 @@ func validateNodeProviderBindingTx(ctx context.Context, tx *sql.Tx, field string
 	return nil
 }
 
+// ProviderServerBoundError indicates that a cloud provider server_id is already bound to another node.
+type ProviderServerBoundError struct {
+	ProviderID int64
+	ServerID   string
+	NodeID     int64
+	NodeName   string
+}
+
+func (e *ProviderServerBoundError) Error() string {
+	return fmt.Sprintf("store: provider %d server %q is already bound to node %q (%d)", e.ProviderID, e.ServerID, e.NodeName, e.NodeID)
+}
+
+// Unwrap allows errors.Is(err, ErrConflict) checks to match server binding conflicts.
+func (e *ProviderServerBoundError) Unwrap() error {
+	return ErrConflict
+}
+
+// ExtractProviderServerID parses a provider metadata JSON object and returns
+// its trimmed server_id value, or empty string when absent or malformed.
+func ExtractProviderServerID(rawJSON string) string {
+	trimmed := strings.TrimSpace(rawJSON)
+	if trimmed == "" || trimmed == "{}" {
+		return ""
+	}
+	var meta map[string]string
+	if err := json.Unmarshal([]byte(trimmed), &meta); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(meta["server_id"])
+}
+
+func validateNodeServerBindingUniqueTx(ctx context.Context, tx *sql.Tx, ipProviderID *int64, ipProviderMetaJSON string, excludeNodeID int64) error {
+	if ipProviderID == nil || *ipProviderID <= 0 {
+		return nil
+	}
+	serverID := ExtractProviderServerID(ipProviderMetaJSON)
+	if serverID == "" {
+		return nil
+	}
+	rows, err := tx.QueryContext(ctx, `
+		SELECT id, name, ip_provider_meta_json
+		FROM nodes
+		WHERE ip_provider_id = ? AND id != ?
+		ORDER BY id ASC`,
+		*ipProviderID, excludeNodeID)
+	if err != nil {
+		return mapDBError("store: check provider server binding uniqueness", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		var (
+			otherID   int64
+			otherName string
+			otherMeta string
+		)
+		if err := rows.Scan(&otherID, &otherName, &otherMeta); err != nil {
+			return fmt.Errorf("store: scan provider server binding check: %w", err)
+		}
+		if ExtractProviderServerID(otherMeta) == serverID {
+			return &ProviderServerBoundError{
+				ProviderID: *ipProviderID,
+				ServerID:   serverID,
+				NodeID:     otherID,
+				NodeName:   otherName,
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("store: iterate provider server binding check: %w", err)
+	}
+	return nil
+}
+
 func validateNodeProviderBindingsTx(ctx context.Context, tx *sql.Tx, n *Node) error {
 	if err := validateNodeProviderBindingTx(ctx, tx, "ip_provider_id", n.IPProviderID, "vm"); err != nil {
 		return err
@@ -261,6 +335,9 @@ func (s *Store) CreateNode(ctx context.Context, n *Node) error {
 	}()
 
 	if err := validateNodeProviderBindingsTx(ctx, tx, n); err != nil {
+		return err
+	}
+	if err := validateNodeServerBindingUniqueTx(ctx, tx, n.IPProviderID, n.IPProviderMetaJSON, 0); err != nil {
 		return err
 	}
 
@@ -436,6 +513,9 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 	}()
 
 	if err := validateNodeProviderBindingsTx(ctx, tx, n); err != nil {
+		return err
+	}
+	if err := validateNodeServerBindingUniqueTx(ctx, tx, n.IPProviderID, n.IPProviderMetaJSON, n.ID); err != nil {
 		return err
 	}
 

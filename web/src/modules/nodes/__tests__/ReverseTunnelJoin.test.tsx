@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   AddNodeDrawer,
@@ -46,7 +46,8 @@ describe('Reverse tunnel UI & onboarding', () => {
     });
     const revokeSpy = vi.spyOn(nodesApi, 'revokeJoinToken').mockResolvedValue({ ok: true });
 
-    const { wrapper } = renderWithProviders(<AddNodeDrawer open onOpenChange={() => {}} />);
+    const onOpenChange = vi.fn();
+    const { wrapper } = renderWithProviders(<AddNodeDrawer open onOpenChange={onOpenChange} />);
     render(wrapper);
 
     expect(await screen.findByTestId('reverse-tunnel-join-section')).toBeInTheDocument();
@@ -54,9 +55,17 @@ describe('Reverse tunnel UI & onboarding', () => {
     await user.type(screen.getByLabelText(/Node Name/i), 'edge-rev-01');
     await user.click(screen.getByTestId('generate-join-command-btn'));
 
-    expect(createSpy).toHaveBeenCalledWith({ node_name: 'edge-rev-01', ttl_minutes: 15 });
-    expect(await screen.findByTestId('reverse-join-command-box')).toBeInTheDocument();
+    expect(createSpy).toHaveBeenCalledWith({
+      node_name: 'edge-rev-01',
+      ttl_minutes: 15,
+      enabled: true,
+    });
+    // Generating closes the creation dialog and opens the dedicated Node Join Command modal
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(await screen.findByRole('heading', { name: 'Node Join Command' })).toBeInTheDocument();
+    expect(screen.getByTestId('reverse-join-command-box')).toBeInTheDocument();
     expect(screen.getByTestId('reverse-join-command-text')).toHaveTextContent('waygate-agent join');
+    expect(screen.queryByTestId('reverse-tunnel-join-section')).not.toBeInTheDocument();
 
     await user.click(screen.getByTestId('revoke-join-token-btn'));
     expect(revokeSpy).toHaveBeenCalledWith(42);
@@ -65,6 +74,155 @@ describe('Reverse tunnel UI & onboarding', () => {
     // Switching to Direct connection reveals legacy agent_addr form.
     await user.click(screen.getByRole('radio', { name: /Direct connection/i }));
     expect(screen.getByLabelText(/mTLS Agent Address/i)).toBeInTheDocument();
+  });
+
+  it('keeps One-Command node settings & providers collapsed by default and surfaces configured presets on generate', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
+    vi.spyOn(nodesApi, 'listJoinTokens').mockResolvedValue({
+      items: [],
+      total: 0,
+      tunnel_enabled: true,
+      server_url: 'tls://tunnel.example.com:9443',
+      ca_sha256: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+    });
+    const createSpy = vi.spyOn(nodesApi, 'createJoinToken').mockResolvedValue({
+      id: 43,
+      token: 'wgj_preset_token',
+      node_name: 'edge-rev-02',
+      server_url: 'tls://tunnel.example.com:9443',
+      ca_sha256: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+      join_command: 'waygate-agent join --server tls://tunnel.example.com:9443 --token wgj_preset_token',
+      tunnel_enabled: true,
+      expires_at: new Date(Date.now() + 15 * 60_000).toISOString(),
+      created_at: new Date().toISOString(),
+    });
+
+    const { wrapper } = renderWithProviders(<AddNodeDrawer open onOpenChange={() => {}} />);
+    render(wrapper);
+
+    const toggle = await screen.findByTestId('node-settings-toggle');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByLabelText(/^Host Label/i)).not.toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/Node Name/i), 'edge-rev-02');
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await user.type(screen.getByLabelText(/^Host Label/i), 'DE Reverse');
+    await user.type(screen.getByLabelText(/Public Hostname/i), 'rev-de.example.com');
+    await user.type(screen.getByLabelText(/Public IPv4/i), '198.51.100.44');
+    await user.type(screen.getByLabelText(/Public IPv6/i), '2001:db8::44');
+
+    expect(toggle).toHaveTextContent('4 configured');
+
+    // Switching One-command -> Direct -> One-command preserves shared fields and expanded state.
+    await user.click(screen.getByRole('radio', { name: /Direct connection/i }));
+    expect(screen.getByLabelText(/Node Name/i)).toHaveValue('edge-rev-02');
+    expect(screen.getByLabelText(/^Host Label/i)).toHaveValue('DE Reverse');
+    expect(screen.getByLabelText(/Public Hostname/i)).toHaveValue('rev-de.example.com');
+    expect(screen.getByLabelText(/Public IPv4/i)).toHaveValue('198.51.100.44');
+    expect(screen.getByLabelText(/Public IPv6/i)).toHaveValue('2001:db8::44');
+    await user.click(screen.getByRole('radio', { name: /One-command join/i }));
+
+    // Dirty guard protects filled One-command presets on Cancel until user confirms or keeps editing.
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(/unsaved changes/i);
+    await user.click(screen.getByRole('button', { name: 'Keep Editing' }));
+
+    await user.click(screen.getByTestId('generate-join-command-btn'));
+    expect(createSpy).toHaveBeenCalledWith({
+      node_name: 'edge-rev-02',
+      ttl_minutes: 15,
+      host_label_base: 'DE Reverse',
+      public_domain: 'rev-de.example.com',
+      public_ipv4: '198.51.100.44',
+      public_ipv6: '2001:db8::44',
+      enabled: true,
+    });
+    const summary = await screen.findByTestId('reverse-join-preset-summary');
+    expect(summary).toHaveTextContent('Label: DE Reverse');
+    expect(summary).toHaveTextContent('Domain: rev-de.example.com');
+    expect(summary).toHaveTextContent('IPv4: 198.51.100.44');
+    expect(summary).toHaveTextContent('IPv6: 2001:db8::44');
+  });
+
+  it('does not auto-fill locked Public IPv4/IPv6 from Check Agent when Server Discovery provider is bound', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
+    vi.spyOn(nodesApi, 'listJoinTokens').mockResolvedValue({
+      items: [],
+      total: 0,
+      tunnel_enabled: false,
+      server_url: '',
+      ca_sha256: '',
+    });
+    vi.spyOn(providersApi, 'list').mockResolvedValue({
+      items: [
+        {
+          id: 5,
+          name: 'hetzner-eu',
+          kind: 'hetzner',
+          category: 'vm',
+          configured_keys: ['api_token'],
+          public_config: {},
+          created_at: '2026-12-01T00:00:00Z',
+          updated_at: '2026-12-01T00:00:00Z',
+        },
+      ],
+    });
+    vi.spyOn(providersApi, 'catalog').mockResolvedValue({
+      items: [
+        {
+          kind: 'hetzner',
+          display_name: 'Hetzner Cloud',
+          category: 'vm',
+          source: 'builtin',
+          description: 'Hetzner Cloud',
+          capabilities: {
+            can_allocate_ip: true,
+            can_manage_dns: false,
+            can_reboot_server: true,
+            can_rotate_ip: true,
+            can_discover_servers: true,
+            requires_manual_ip: false,
+          },
+          fields: [],
+          node_fields: [],
+        },
+      ],
+    });
+    vi.spyOn(providersApi, 'servers').mockResolvedValue({ items: [] });
+    vi.spyOn(nodesApi, 'probeAgent').mockResolvedValue({
+      agent_addr: '10.250.0.77:9223',
+      reachable: true,
+      agent_version: '0.3.2',
+      hostname: 'edge-host',
+      os: 'linux',
+      arch: 'amd64',
+      distro: 'Ubuntu 24.04',
+      core_type: 'none',
+      core_configured: false,
+      core_running: false,
+      installed_cores: [],
+      detected_ipv4: '198.51.100.77',
+      detected_ipv6: '2001:db8::77',
+      detected_wg_ip: '10.250.0.77',
+    });
+
+    const { wrapper } = renderWithProviders(<AddNodeDrawer open onOpenChange={() => {}} />);
+    render(wrapper);
+
+    await waitFor(() => expect(screen.getByTestId('add-node-bind-provider-btn')).toBeEnabled());
+    await user.click(screen.getByTestId('add-node-bind-provider-btn'));
+    await user.click(await screen.findByRole('menuitem', { name: /hetzner-eu/i }));
+
+    await user.type(screen.getByLabelText(/mTLS Agent Address/i), '10.250.0.77:9223');
+    await user.click(screen.getByRole('button', { name: 'Check Agent' }));
+
+    const probeBox = await screen.findByTestId('agent-probe-result');
+    expect(probeBox).toHaveTextContent('Auto-filled empty fields: Private / Overlay IP');
+    expect(probeBox).not.toHaveTextContent('Public IPv4');
+    expect(probeBox).not.toHaveTextContent('Public IPv6');
   });
 
   it('computes agent status and renders NodeConnectionBadge for reverse connected/disconnected and direct nodes', () => {

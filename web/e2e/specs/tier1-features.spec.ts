@@ -864,10 +864,11 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.locator('#add-node-name').fill(nodeName);
       await page.locator('#add-node-agent-addr').fill(harness.agentAddr);
 
-      // Check Agent probes mTLS agent and auto-fills empty IPv4/IPv6/wg0 fields
+      // Check Agent probes mTLS agent and auto-fills empty IPv4/IPv6/wg0 fields inside Manual settings
       await page.getByRole('button', { name: 'Check Agent' }).click();
       await expect(page.getByTestId('agent-probe-result')).toBeVisible();
       await expect(page.getByTestId('agent-probe-result')).toContainText('Agent reachable');
+      await page.getByTestId('node-settings-toggle').click();
       await expect(page.locator('#add-node-ipv4')).toHaveValue('192.0.2.10');
       await expect(page.locator('#add-node-ipv6')).toHaveValue('2001:db8::10');
       await expect(page.locator('#add-node-wg-ip')).toHaveValue('10.250.0.10');
@@ -918,6 +919,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       const nodeName = uniqueSuffix('agent-haproxy');
       await page.locator('#add-node-name').fill(nodeName);
       await page.locator('#add-node-agent-addr').fill(harness.secondaryAgentAddr);
+      await page.getByTestId('node-settings-toggle').click();
       await page.locator('#add-node-ipv4').fill(RFC_NODES.beta.public_ipv4);
       await page.locator('#add-node-wg-ip').fill(RFC_NODES.beta.wg_ip);
 
@@ -1844,6 +1846,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=ip`);
       await selectRadixOption(page, page.locator('#node-ip-provider'), String(hz.id));
+      await page.getByRole('button', { name: /Manual server parameters/i }).click();
       await page.locator('#node-ip-meta-server_id').waitFor({ state: 'visible' });
       await page.locator('#node-ip-meta-server_id').fill('123456');
       await selectRadixOption(page, page.locator('#node-ip-meta-ip_type'), 'floating');
