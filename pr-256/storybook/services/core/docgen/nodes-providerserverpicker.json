@@ -382,7 +382,7 @@
             "name": "onLoadServers",
             "required": false,
             "type": {
-              "name": "() => Promise<{ bound_node_id?: number | undefined; bound_node_name?: string | undefined; datacenter?: string | undefined; id: string; location?: string | undefined; name: string; primary_ipv4_id?: string | undefined; ... 4 more ...; status: string; }[] | null>"
+              "name": "() => Promise<LoadedProviderServersResult | null>"
             },
             "description": "",
             "defaultValue": null,
@@ -785,11 +785,11 @@
           "type": {
             "required": false,
             "name": "function",
-            "value": "() => Promise<{ bound_node_id?: number | undefined; bound_node_name?: string | undefined; datacenter?: string | undefined; id: string; location?: string | undefined; name: string; primary_ipv4_id?: string | undefined; ... 4 more ...; status: string; }[] | null>"
+            "value": "() => Promise<LoadedProviderServersResult | null>"
           },
           "table": {
             "type": {
-              "summary": "() => Promise<{ bound_node_id?: number | undefined; bound_node_name?: string | undefined; datacenter?: string | undefined; id: string; location?: string | undefined; name: string; primary_ipv4_id?: string | undefined; ... 4 more ...; status: string; }[] | null>"
+              "summary": "() => Promise<LoadedProviderServersResult | null>"
             }
           }
         },

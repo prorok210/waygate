@@ -126,27 +126,6 @@
               }
             ]
           },
-          "collapseAllFields": {
-            "name": "collapseAllFields",
-            "required": false,
-            "type": {
-              "name": "boolean"
-            },
-            "description": "",
-            "defaultValue": {
-              "value": "false"
-            },
-            "parent": {
-              "name": "ProviderMetaFieldsEditorProps",
-              "fileName": "src/modules/nodes/ui/ProviderMetaFieldsEditor.tsx"
-            },
-            "declarations": [
-              {
-                "name": "ProviderMetaFieldsEditorProps",
-                "fileName": "src/modules/nodes/ui/ProviderMetaFieldsEditor.tsx"
-              }
-            ]
-          },
           "embedded": {
             "name": "embedded",
             "required": false,
@@ -293,22 +272,6 @@
         },
         "hideDerivedServerFields": {
           "name": "hideDerivedServerFields",
-          "description": "",
-          "type": {
-            "required": false,
-            "name": "boolean"
-          },
-          "table": {
-            "type": {
-              "summary": "boolean"
-            },
-            "defaultValue": {
-              "summary": "false"
-            }
-          }
-        },
-        "collapseAllFields": {
-          "name": "collapseAllFields",
           "description": "",
           "type": {
             "required": false,

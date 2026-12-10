@@ -620,7 +620,7 @@
 <header>
   <div class="wrap">
     <h1>Manifest Debugger</h1>
-    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/70 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">68/70 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">1/70 without API description</a><span class="filter-pill ok" aria-disabled="true">353 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">136/353 incomplete snippets</a></div>
+    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/70 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">68/70 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">1/70 without API description</a><span class="filter-pill ok" aria-disabled="true">360 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">138/360 incomplete snippets</a></div>
   </div>
 </header>
 <main>
@@ -2013,7 +2013,7 @@ import { fn } from 'storybook/test';</code></pre>
       <div class="badges">
         <label for="c-5-ui-combobox-props" class="badge ok as-toggle">18 prop types</label>
         <label for="c-5-ui-combobox-info" class="badge info as-toggle">1 info</label>
-        <label for="c-5-ui-combobox-stories" class="badge ok as-toggle">2 stories</label>
+        <label for="c-5-ui-combobox-stories" class="badge ok as-toggle">7 stories</label>
         
         
       </div>
@@ -2171,6 +2171,173 @@ import { fn } from 'storybook/test';</code></pre>
   ]}
   value=&quot;100401&quot;
   onValueChange={fn()}
+/&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Empty No Matches</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const EmptyNoMatches = () =&gt; &lt;InteractiveCombobox
+  id=&quot;story-combobox&quot;
+  ariaLabel=&quot;Select server from provider&quot;
+  placeholder=&quot;Search or choose cloud VM...&quot;
+  options={[]}
+  value=&quot;&quot;
+  onValueChange={fn()}
+  emptyText=&quot;No matching servers found.&quot;
+/&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Error State</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const ErrorState = () =&gt; &lt;InteractiveCombobox
+  id=&quot;story-combobox&quot;
+  ariaLabel=&quot;Select server from provider&quot;
+  placeholder=&quot;Search or choose cloud VM...&quot;
+  options={[
+    {
+      value: &#39;100201&#39;,
+      label: &#39;core-de-02-vm — 192.0.2.10&#39;,
+      description: &#39;Bound to core-de-02 · fsn1 · cpx21 · running&#39;,
+      disabled: true,
+    },
+    {
+      value: &#39;100401&#39;,
+      label: &#39;edge-fi-05-vm — 198.51.100.105&#39;,
+      description: &#39;hel1 · cpx11 · running&#39;,
+      keywords: &#39;hel1-dc2 100401&#39;,
+    },
+    {
+      value: &#39;100501&#39;,
+      label: &#39;edge-nl-06-vm — 203.0.113.106&#39;,
+      description: &#39;nbg1 · cx22 · running&#39;,
+      keywords: &#39;nbg1-dc3 100501&#39;,
+    },
+  ]}
+  value=&quot;&quot;
+  onValueChange={fn()}
+  hasError
+/&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Disabled</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const Disabled = () =&gt; &lt;InteractiveCombobox
+  id=&quot;story-combobox&quot;
+  ariaLabel=&quot;Select server from provider&quot;
+  placeholder=&quot;Search or choose cloud VM...&quot;
+  options={[
+    {
+      value: &#39;100201&#39;,
+      label: &#39;core-de-02-vm — 192.0.2.10&#39;,
+      description: &#39;Bound to core-de-02 · fsn1 · cpx21 · running&#39;,
+      disabled: true,
+    },
+    {
+      value: &#39;100401&#39;,
+      label: &#39;edge-fi-05-vm — 198.51.100.105&#39;,
+      description: &#39;hel1 · cpx11 · running&#39;,
+      keywords: &#39;hel1-dc2 100401&#39;,
+    },
+    {
+      value: &#39;100501&#39;,
+      label: &#39;edge-nl-06-vm — 203.0.113.106&#39;,
+      description: &#39;nbg1 · cx22 · running&#39;,
+      keywords: &#39;nbg1-dc3 100501&#39;,
+    },
+  ]}
+  value=&quot;100401&quot;
+  onValueChange={fn()}
+  disabled
+/&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Mobile Viewport</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const MobileViewport = () =&gt; &lt;InteractiveCombobox
+  id=&quot;story-combobox&quot;
+  ariaLabel=&quot;Select server from provider&quot;
+  placeholder=&quot;Search or choose cloud VM...&quot;
+  options={[
+    {
+      value: &#39;100201&#39;,
+      label: &#39;core-de-02-vm — 192.0.2.10&#39;,
+      description: &#39;Bound to core-de-02 · fsn1 · cpx21 · running&#39;,
+      disabled: true,
+    },
+    {
+      value: &#39;100401&#39;,
+      label: &#39;edge-fi-05-vm — 198.51.100.105&#39;,
+      description: &#39;hel1 · cpx11 · running&#39;,
+      keywords: &#39;hel1-dc2 100401&#39;,
+    },
+    {
+      value: &#39;100501&#39;,
+      label: &#39;edge-nl-06-vm — 203.0.113.106&#39;,
+      description: &#39;nbg1 · cx22 · running&#39;,
+      keywords: &#39;nbg1-dc3 100501&#39;,
+    },
+  ]}
+  value=&quot;100401&quot;
+  onValueChange={fn()}
+/&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Russian Locale</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const RussianLocale = () =&gt; &lt;InteractiveCombobox
+  id=&quot;story-combobox&quot;
+  ariaLabel=&quot;Выбрать сервер у провайдера&quot;
+  placeholder=&quot;Начните вводить или выберите сервер...&quot;
+  options={[
+    {
+      value: &#39;100201&#39;,
+      label: &#39;core-de-02-vm — 192.0.2.10&#39;,
+      description: &#39;Bound to core-de-02 · fsn1 · cpx21 · running&#39;,
+      disabled: true,
+    },
+    {
+      value: &#39;100401&#39;,
+      label: &#39;edge-fi-05-vm — 198.51.100.105&#39;,
+      description: &#39;hel1 · cpx11 · running&#39;,
+      keywords: &#39;hel1-dc2 100401&#39;,
+    },
+    {
+      value: &#39;100501&#39;,
+      label: &#39;edge-nl-06-vm — 203.0.113.106&#39;,
+      description: &#39;nbg1 · cx22 · running&#39;,
+      keywords: &#39;nbg1-dc3 100501&#39;,
+    },
+  ]}
+  value=&quot;100401&quot;
+  onValueChange={fn()}
+  emptyText=&quot;Подходящих серверов не найдено.&quot;
+  clearLabel=&quot;Сбросить&quot;
+  toggleLabel=&quot;Показать список серверов&quot;
 /&gt;;</code></pre>
               
             </div>
@@ -7715,7 +7882,7 @@ import { buildMockNodeDetail } from '@/app/mocks/fixturesNodeDetail';</code></pr
       <div class="badges">
         <label for="c-34-modules-nodes-nodejoincommanddialog-props" class="badge ok as-toggle">11 prop types</label>
         <label for="c-34-modules-nodes-nodejoincommanddialog-info" class="badge info as-toggle">1 info</label>
-        <label for="c-34-modules-nodes-nodejoincommanddialog-stories" class="badge ok as-toggle">4 stories · 4 incomplete</label>
+        <label for="c-34-modules-nodes-nodejoincommanddialog-stories" class="badge ok as-toggle">6 stories · 6 incomplete</label>
         
         
       </div>
@@ -7811,12 +7978,7 @@ remainingSec: number</code></pre>
       expires_at: &#39;2026-12-05T13:00:00Z&#39;,
       created_at: &#39;2026-12-05T12:45:00Z&#39;,
     }}
-    appliedPresetTags={[
-      &#39;Label: FI Edge&#39;,
-      &#39;Domain: edge-fi-05.example.com&#39;,
-      &#39;VM: hetzner-de (edge-fi-05-vm)&#39;,
-      &#39;DNS: edge-fi-05.example.com&#39;,
-    ]}
+    appliedPresetTags={[&#39;Label: FI Edge&#39;, &#39;VM: hetzner-de (edge-fi-05-vm)&#39;, &#39;DNS: edge-fi-05.example.com&#39;]}
     remainingSec={874}
     isExpired={false}
     copied={false}
@@ -7884,14 +8046,77 @@ remainingSec: number</code></pre>
       expires_at: &#39;2026-12-05T13:00:00Z&#39;,
       created_at: &#39;2026-12-05T12:45:00Z&#39;,
     }}
-    appliedPresetTags={[
-      &#39;Label: FI Edge&#39;,
-      &#39;Domain: edge-fi-05.example.com&#39;,
-      &#39;VM: hetzner-de (edge-fi-05-vm)&#39;,
-      &#39;DNS: edge-fi-05.example.com&#39;,
-    ]}
+    appliedPresetTags={[&#39;Label: FI Edge&#39;, &#39;VM: hetzner-de (edge-fi-05-vm)&#39;, &#39;DNS: edge-fi-05.example.com&#39;]}
     remainingSec={0}
     isExpired
+    copied={false}
+    error={null}
+    isRevoking={false}
+    onCopy={() =&gt; {}}
+    onRevoke={() =&gt; {}}
+  /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Revoke Error</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const RevokeError = () =&gt; (
+  &lt;NodeJoinCommandDialog
+    open
+    onOpenChange={() =&gt; {}}
+    generated={{
+      id: 42,
+      token: &#39;wgj_example_token_placeholder&#39;,
+      node_name: &#39;edge-eu-01&#39;,
+      server_url: &#39;tls://tunnel.example.com:9443&#39;,
+      ca_sha256: SAMPLE_CA,
+      join_command: SAMPLE_CMD,
+      tunnel_enabled: true,
+      expires_at: &#39;2026-12-05T13:00:00Z&#39;,
+      created_at: &#39;2026-12-05T12:45:00Z&#39;,
+    }}
+    appliedPresetTags={[&#39;Label: FI Edge&#39;, &#39;VM: hetzner-de (edge-fi-05-vm)&#39;, &#39;DNS: edge-fi-05.example.com&#39;]}
+    remainingSec={874}
+    isExpired={false}
+    copied={false}
+    error=&quot;Failed to revoke join token: conflict&quot;
+    isRevoking={false}
+    onCopy={() =&gt; {}}
+    onRevoke={() =&gt; {}}
+  /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Mobile Viewport</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const MobileViewport = () =&gt; (
+  &lt;NodeJoinCommandDialog
+    open
+    onOpenChange={() =&gt; {}}
+    generated={{
+      id: 42,
+      token: &#39;wgj_example_token_placeholder&#39;,
+      node_name: &#39;edge-eu-01&#39;,
+      server_url: &#39;tls://tunnel.example.com:9443&#39;,
+      ca_sha256: SAMPLE_CA,
+      join_command: SAMPLE_CMD,
+      tunnel_enabled: true,
+      expires_at: &#39;2026-12-05T13:00:00Z&#39;,
+      created_at: &#39;2026-12-05T12:45:00Z&#39;,
+    }}
+    appliedPresetTags={[&#39;Label: FI Edge&#39;, &#39;VM: hetzner-de (edge-fi-05-vm)&#39;, &#39;DNS: edge-fi-05.example.com&#39;]}
+    remainingSec={874}
+    isExpired={false}
     copied={false}
     error={null}
     isRevoking={false}
@@ -7923,12 +8148,7 @@ remainingSec: number</code></pre>
       expires_at: &#39;2026-12-05T13:00:00Z&#39;,
       created_at: &#39;2026-12-05T12:45:00Z&#39;,
     }}
-    appliedPresetTags={[
-      &#39;Label: FI Edge&#39;,
-      &#39;Domain: edge-fi-05.example.com&#39;,
-      &#39;VM: hetzner-de (edge-fi-05-vm)&#39;,
-      &#39;DNS: edge-fi-05.example.com&#39;,
-    ]}
+    appliedPresetTags={[&#39;Label: FI Edge&#39;, &#39;VM: hetzner-de (edge-fi-05-vm)&#39;, &#39;DNS: edge-fi-05.example.com&#39;]}
     remainingSec={874}
     isExpired={false}
     copied={false}
@@ -11055,7 +11275,7 @@ variant?: &quot;brand&quot; | &quot;mono&quot; = &#39;brand&#39;</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> ProviderMetaFieldsEditor</h2>
       <div class="badges">
-        <label for="c-47-nodes-providermetafieldseditor-props" class="badge ok as-toggle">10 prop types</label>
+        <label for="c-47-nodes-providermetafieldseditor-props" class="badge ok as-toggle">9 prop types</label>
         <label for="c-47-nodes-providermetafieldseditor-info" class="badge info as-toggle">1 info</label>
         <label for="c-47-nodes-providermetafieldseditor-stories" class="badge ok as-toggle">5 stories · 1 incomplete</label>
         
@@ -11091,13 +11311,11 @@ variant?: &quot;brand&quot; | &quot;mono&quot; = &#39;brand&#39;</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">10 prop types</span>
+              <span class="badge ok">9 prop types</span>
             </div>
             <pre><code>Component: src/modules/nodes/ui/ProviderMetaFieldsEditor.tsx::ProviderMetaFieldsEditor</code></pre>
             <pre><code>Props:</code></pre>
-            <pre><code>collapseAllFields?: boolean = false
-
-descriptor?: { capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: &quot;builtin&quot; | &quot;plugin&quot;; }
+            <pre><code>descriptor?: { capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: &quot;builtin&quot; | &quot;plugin&quot;; }
 
 embedded?: boolean = false
 
@@ -11328,7 +11546,7 @@ onClearServer?: () =&gt; void
 
 onFillNodeIps?: (ips: { public_ipv4?: string | undefined; public_ipv6?: string | undefined; }) =&gt; void
 
-onLoadServers?: () =&gt; Promise&lt;{ bound_node_id?: number | undefined; bound_node_name?: string | undefined; datacenter?: string | undefined; id: string; location?: string | undefined; name: string; primary_ipv4_id?: string | undefined; ... 4 more ...; status: string; }[] | null&gt;
+onLoadServers?: () =&gt; Promise&lt;LoadedProviderServersResult | null&gt;
 
 onRefresh: () =&gt; void
 
