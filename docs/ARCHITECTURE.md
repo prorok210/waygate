@@ -121,7 +121,7 @@ All requests run over mTLS HTTPS (`/agent/v1/...`), JSON with `DisallowUnknownFi
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /agent/v1/health` | Agent version, `core_type` (`none` \| `xray` \| `haproxy`), `core_version`, `core_running`, `capabilities` (`CoreCapabilities`), `installed_cores`, `config_hash`, uptime, role, `cert_expiry_days`, active inbound/frontend tags; also populates `xray_version` and `xray_running` for rolling-upgrade compatibility |
-| `GET /agent/v1/metrics` | `/proc` snapshot (CPU %, RAM, Net Rx/Tx counters & rates, Disk, LoadAvg) + user traffic delta (`TrafficCollector`; Xray uses `StatsService` with `reset=false`; HAProxy/`none` returns `user_traffic: []`) |
+| `GET /agent/v1/metrics` | `/proc` snapshot (CPU %, RAM, Net Rx/Tx counters & rates, Disk, LoadAvg) + Xray user traffic & online IPs (`X-Waygate-Traffic-Mode: cumulative` returns stateless `core_instance_id` + `user_traffic_totals` reconciled in `waygated` SQLite; legacy callers without the header receive incremental `user_traffic` deltas; HAProxy/`none` returns `user_traffic: []`) |
 | `GET /agent/v1/hostinfo` | Detailed host telemetry (OS, kernel, arch, CPU, RAM/swap, disks, network interfaces, TCP congestion, socket counts) |
 | `GET /agent/v1/core/config` | Safe read of active core config (refusing symlinks) + SHA-256, `last_good_hash`, `active_inbounds`, and status |
 | `PUT /agent/v1/core/config` | Core-agnostic atomic apply (`xray` or `haproxy`) + `expected_hash`, dry-run validation (`xray run -test` or `haproxy -c -f <tmp>`), graceful reload (HAProxy) or restart, readiness check, and rollback |

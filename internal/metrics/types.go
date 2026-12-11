@@ -75,11 +75,32 @@ type NodeTarget struct {
 	CoreUnconfigured bool   `json:"core_unconfigured,omitempty"`
 }
 
+// TrafficAccountingMode identifies whether a NodeTrafficSnapshot carries stateless
+// cumulative Xray counters or legacy incremental deltas.
+type TrafficAccountingMode string
+
+const (
+	// TrafficAccountingModeLegacy carries incremental deltas computed by a legacy agent.
+	TrafficAccountingModeLegacy TrafficAccountingMode = "legacy"
+	// TrafficAccountingModeCumulative carries raw cumulative Xray counters reconciled on waygated.
+	TrafficAccountingModeCumulative TrafficAccountingMode = "cumulative"
+)
+
 // TrafficDelta represents incremental per-user Xray traffic counters collected since the last poll.
 type TrafficDelta struct {
 	Username      string `json:"username"`
 	UploadBytes   int64  `json:"upload_bytes"`
 	DownloadBytes int64  `json:"download_bytes"`
+}
+
+// NodeTrafficSnapshot carries per-node traffic counters (cumulative or legacy) from a
+// single polling cycle for atomic reconciliation by a NodeTrafficHandler.
+type NodeTrafficSnapshot struct {
+	NodeID               int64                 `json:"node_id"`
+	Mode                 TrafficAccountingMode `json:"mode"`
+	CoreInstanceID       string                `json:"core_instance_id,omitempty"`
+	Counters             []TrafficDelta        `json:"counters,omitempty"`
+	MarkBaselineSeedNeed bool                  `json:"mark_baseline_seed_need,omitempty"`
 }
 
 // UserOnlineIP represents the latest active client IP observed for an Xray user email on a node.
@@ -117,6 +138,7 @@ type NodeSnapshot struct {
 	MirrorDown           *bool                     `json:"mirror_down,omitempty"`
 	MirrorCertExpiryDays *float64                  `json:"mirror_cert_expiry_days,omitempty"`
 	UserTraffic          []TrafficDelta            `json:"user_traffic,omitempty"`
+	TrafficSnapshot      *NodeTrafficSnapshot      `json:"-"`
 	UserOnlineIPs        []UserOnlineIP            `json:"user_online_ips,omitempty"`
 	Error                string                    `json:"error,omitempty"`
 }
@@ -304,6 +326,12 @@ type AlertMuteStore interface {
 // TrafficHandler consumes incremental per-user traffic counters from node snapshots.
 type TrafficHandler interface {
 	ApplyTrafficDeltas(ctx context.Context, nodeID int64, ts int64, deltas []TrafficDelta) error
+}
+
+// NodeTrafficHandler is an optional TrafficHandler extension that consumes per-node
+// cumulative or legacy traffic snapshots for atomic baseline and quota reconciliation.
+type NodeTrafficHandler interface {
+	ApplyNodeTraffic(ctx context.Context, ts int64, nodes []NodeTrafficSnapshot) error
 }
 
 // Notifier delivers alert state transitions (firing / resolved) to external channels.

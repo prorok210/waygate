@@ -240,10 +240,11 @@ type XrayManager struct {
 }
 
 var (
-	_ CoreManager      = (*XrayManager)(nil)
-	_ LiveUserSyncer   = (*XrayManager)(nil)
-	_ TrafficCollector = (*XrayManager)(nil)
-	_ CoreSwapHooks    = (*XrayManager)(nil)
+	_ CoreManager                = (*XrayManager)(nil)
+	_ LiveUserSyncer             = (*XrayManager)(nil)
+	_ TrafficCollector           = (*XrayManager)(nil)
+	_ CumulativeTrafficCollector = (*XrayManager)(nil)
+	_ CoreSwapHooks              = (*XrayManager)(nil)
 )
 
 // NewXrayManager validates cfg, ensures the config directory exists with mode 0700
@@ -929,6 +930,89 @@ func (m *XrayManager) CollectTraffic(ctx context.Context) (TrafficMetrics, error
 			tracker.Commit(snap)
 		},
 	}, nil
+}
+
+// CollectCumulativeTraffic implements CumulativeTrafficCollector via a stateless
+// QueryStats(reset=false) read bracketed by InstanceID checks under RLockLifecycle.
+// It never mutates TrafficDeltaTracker or requires two-phase Commit.
+func (m *XrayManager) CollectCumulativeTraffic(ctx context.Context) (CumulativeTrafficMetrics, error) {
+	m.telemetryMu.Lock()
+	grpcClient := m.grpcClient
+	syncer := m.userSyncer
+	m.telemetryMu.Unlock()
+
+	if grpcClient == nil {
+		return CumulativeTrafficMetrics{}, nil
+	}
+
+	unlock := m.RLockLifecycle()
+	defer unlock()
+
+	if !m.isRunningOnce(ctx) {
+		return CumulativeTrafficMetrics{}, nil
+	}
+
+	idBefore, errBefore := m.InstanceID(ctx)
+
+	totals, terr := grpcClient.QueryUserTraffic(ctx, false)
+	if terr != nil {
+		if !m.isRunningOnce(ctx) {
+			return CumulativeTrafficMetrics{}, nil
+		}
+		return CumulativeTrafficMetrics{}, fmt.Errorf("%w: %w", ErrTrafficQueryFailed, terr)
+	}
+
+	idAfter, errAfter := m.InstanceID(ctx)
+	instanceID, ok, err := reconcileBracketedInstanceID(idBefore, errBefore, idAfter, errAfter)
+	if err != nil {
+		return CumulativeTrafficMetrics{}, err
+	}
+	if !ok {
+		return CumulativeTrafficMetrics{}, nil
+	}
+
+	onlineIPs := collectXrayOnlineIPs(ctx, grpcClient, syncer, totals)
+	return CumulativeTrafficMetrics{
+		Supported:         true,
+		CoreInstanceID:    instanceID,
+		UserTrafficTotals: totals,
+		UserOnlineIPs:     onlineIPs,
+	}, nil
+}
+
+func reconcileBracketedInstanceID(idBefore string, errBefore error, idAfter string, errAfter error) (string, bool, error) {
+	idBefore = strings.TrimSpace(idBefore)
+	idAfter = strings.TrimSpace(idAfter)
+
+	if idBefore != "" && idAfter != "" {
+		if idBefore != idAfter {
+			return "", false, fmt.Errorf("%w: %w", ErrTrafficQueryFailed, ErrTrafficInstanceChanged)
+		}
+		return idAfter, true, nil
+	}
+	if idBefore == "" && idAfter != "" {
+		// Cannot guarantee totals came from idAfter rather than a prior instance before restart.
+		return "", false, fmt.Errorf("%w: %w", ErrTrafficQueryFailed, ErrTrafficInstanceChanged)
+	}
+	if idBefore != "" && idAfter == "" {
+		if errAfter == nil {
+			// Systemd inspect succeeded and reported MainPID=0: Xray stopped mid-query.
+			return "", false, nil
+		}
+		// Transient inspect failure after query prevents verifying the same instance served totals.
+		return "", false, fmt.Errorf("%w: %w", ErrTrafficQueryFailed, ErrTrafficInstanceChanged)
+	}
+	// Both IDs are empty.
+	if errBefore != nil && errAfter == nil {
+		// Pre-query inspect failed transiently, then post-query succeeded with MainPID=0 (Xray stopped).
+		return "", false, nil
+	}
+	if errBefore == nil && errAfter != nil {
+		// Cannot verify post-query state after an asymmetric inspect failure.
+		return "", false, fmt.Errorf("%w: %w", ErrTrafficQueryFailed, ErrTrafficInstanceChanged)
+	}
+	// Both succeeded with "" (non-systemd runner) or both errored consistently (sustained systemctl outage).
+	return "", true, nil
 }
 
 func (m *XrayManager) isRunningOnce(ctx context.Context) bool {
