@@ -591,6 +591,179 @@ func TestRollingUpgradeLegacyToCumulativeAndMixedClusterWithShutdownFlush(t *tes
 	assert.Equal(t, int64(51450), gotSub.TrafficUsedBytes, "post-shutdown restart must not duplicate flushed traffic")
 }
 
+func TestCumulativeTrafficNetworkFailureRetryAndFreshNodeStopRace(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+
+	now := time.Date(2026, 12, 11, 16, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+
+	ca, err := pki.InitCA()
+	require.NoError(t, err)
+	cliCert, err := pki.IssueClientCert(ca)
+	require.NoError(t, err)
+	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
+	require.NoError(t, err)
+
+	var (
+		mu             sync.Mutex
+		failMetrics    bool
+		stopBeforePoll bool
+		totals         = []proto.UserTrafficDelta{{Email: "alice/main#c1", UplinkBytes: 1000, DownlinkBytes: 2000}}
+	)
+
+	srvCert, err := pki.IssueNodeCert(ca, "node-net-race", []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil)
+	require.NoError(t, err)
+	srvTLS, err := pki.ServerTLSConfig(ca.CertPEM, srvCert.CertPEM, srvCert.KeyPEM, pki.DefaultClientCN)
+	require.NoError(t, err)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc(proto.PathHealth, func(w http.ResponseWriter, _ *http.Request) {
+		proto.WriteJSON(w, http.StatusOK, proto.HealthResponse{
+			AgentVersion:   "0.4.0",
+			CoreType:       "xray",
+			CoreRunning:    true,
+			XrayRunning:    true,
+			CoreConfigured: true,
+			ActiveInbounds: []string{"client-v4"},
+		})
+	})
+	mux.HandleFunc(proto.PathMetrics, func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		drop := failMetrics
+		stopped := stopBeforePoll
+		curTotals := append([]proto.UserTrafficDelta(nil), totals...)
+		mu.Unlock()
+
+		if drop {
+			hj, ok := w.(http.Hijacker)
+			if ok {
+				if conn, _, herr := hj.Hijack(); herr == nil {
+					_ = conn.Close()
+					return
+				}
+			}
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		if stopped {
+			// Xray stopped between /health and /metrics on a fresh node: omits cumulative mode & error.
+			proto.WriteJSON(w, http.StatusOK, proto.MetricsResponse{
+				Timestamp:   clock().Unix(),
+				UserTraffic: []proto.UserTrafficDelta{},
+			})
+			return
+		}
+		proto.WriteJSON(w, http.StatusOK, proto.MetricsResponse{
+			Timestamp:             clock().Unix(),
+			UserTraffic:           []proto.UserTrafficDelta{},
+			TrafficAccountingMode: proto.TrafficAccountingModeCumulative,
+			CoreInstanceID:        "inv-net:55:1",
+			UserTrafficTotals:     curTotals,
+		})
+	})
+
+	ts := httptest.NewUnstartedServer(mux)
+	ts.TLS = srvTLS.Clone()
+	ts.TLS.MinVersion = tls.VersionTLS13
+	ts.StartTLS()
+	t.Cleanup(ts.Close)
+
+	priv, pub, sid := testRealityKeyPair(t)
+	privEnc, err := box.EncryptString(priv)
+	require.NoError(t, err)
+	node := &store.Node{
+		Name:                 "node-net-race",
+		AgentAddr:            ts.Listener.Addr().String(),
+		PublicIPv4:           "198.51.100.31",
+		CoreType:             "xray",
+		RealityMode:          "self_steal",
+		RealitySNI:           "example.com",
+		RealityPrivateKeyEnc: privEnc,
+		RealityPublicKey:     pub,
+		RealityShortID:       sid,
+		DirectPort:           8443,
+		Enabled:              true,
+	}
+	require.NoError(t, st.CreateNode(ctx, node))
+
+	sub := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:            "alice/main",
+		VLESSUUID:            testUUID(t),
+		SubToken:             testSubToken(t),
+		Status:               xray.UserStatusActive,
+		TrafficResetStrategy: "none",
+		CreatedAt:            now,
+	})
+
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+		Clock:         clock,
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+
+	collector, err := metrics.NewCollector(
+		metrics.CollectorConfig{Clock: clock},
+		syncer,
+		&storeSampleAdapter{st: st},
+		syncer,
+		nil,
+	)
+	require.NoError(t, err)
+
+	// 1. Fresh-node race: /health saw CoreRunning=true, then Xray stopped before /metrics.
+	//    Must NOT mark needs_baseline_seed=1, so initial traffic on the next cycle is billed normally.
+	mu.Lock()
+	stopBeforePoll = true
+	mu.Unlock()
+	_, err = collector.CollectOnce(ctx)
+	require.NoError(t, err)
+
+	_, hasState, err := st.GetNodeTrafficState(ctx, node.ID)
+	require.NoError(t, err)
+	assert.False(t, hasState, "empty stop-race poll on a fresh node must not set needs_baseline_seed")
+
+	// 2. Xray comes up and sends 3000 bytes -> billed in full (not swallowed as seed).
+	mu.Lock()
+	stopBeforePoll = false
+	mu.Unlock()
+	now = now.Add(15 * time.Second)
+	_, err = collector.CollectOnce(ctx)
+	require.NoError(t, err)
+	gotSub, err := st.GetSubscriptionByID(ctx, sub.ID)
+	require.NoError(t, err)
+	assert.Equal(t, int64(3000), gotSub.TrafficUsedBytes)
+
+	// 3. Network drop mid-/agent/v1/metrics while traffic increases by +700 -> error returned, zero partial update.
+	mu.Lock()
+	failMetrics = true
+	totals = []proto.UserTrafficDelta{{Email: "alice/main#c1", UplinkBytes: 1200, DownlinkBytes: 2500}}
+	mu.Unlock()
+	now = now.Add(15 * time.Second)
+	_, err = collector.CollectOnce(ctx)
+	require.Error(t, err)
+
+	gotSub, err = st.GetSubscriptionByID(ctx, sub.ID)
+	require.NoError(t, err)
+	assert.Equal(t, int64(3000), gotSub.TrafficUsedBytes)
+
+	// 4. Network recovers -> next poll bills the exact missed +700 once (= 3700), with zero loss or duplication.
+	mu.Lock()
+	failMetrics = false
+	mu.Unlock()
+	now = now.Add(15 * time.Second)
+	_, err = collector.CollectOnce(ctx)
+	require.NoError(t, err)
+
+	gotSub, err = st.GetSubscriptionByID(ctx, sub.ID)
+	require.NoError(t, err)
+	assert.Equal(t, int64(3700), gotSub.TrafficUsedBytes)
+}
+
 type cancelAfterFetchWrapper struct {
 	inner  metrics.SnapshotFetcher
 	cancel context.CancelFunc

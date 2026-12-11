@@ -512,19 +512,17 @@ func applyLegacyNodeTx(
 	deltaByEmail map[string]int64,
 ) error {
 	hasPositiveDelta := accumulateResolvedDeltas(entry.Counters, resolveEmail, deltaByEmail)
-	if !entry.MarkBaselineSeedNeed {
+	if !entry.MarkBaselineSeedNeed || !hasPositiveDelta {
 		return nil
 	}
 	state, hasState, err := queryNodeTrafficState(ctx, tx, entry.NodeID)
 	if err != nil {
 		return err
 	}
-	// Mark seed needed on legacy agents that have not transitioned to cumulative yet,
-	// or whenever a legacy agent actively emits positive deltas (e.g. after downgrade).
+	// Mark seed needed only when a legacy agent actually billed positive deltas (pre-existing
+	// upgraded nodes are already seeded by migration 0014; empty responses during a Health/Metrics
+	// stop race on a fresh cumulative node must never flip needs_baseline_seed).
 	if hasState && state.NeedsBaselineSeed {
-		return nil
-	}
-	if hasState && !hasPositiveDelta {
 		return nil
 	}
 	return upsertNodeTrafficStateTx(ctx, tx, NodeTrafficState{
@@ -595,7 +593,7 @@ func updateOneSubscriptionQuotaTx(
 	nowStr string,
 ) (bool, error) {
 	prevStatus := sub.Status
-	resetApplied := shouldResetSubscriptionTraffic(sub, now)
+	resetApplied := ShouldResetSubscriptionTraffic(sub, now)
 	if resetApplied {
 		sub.TrafficUsedBytes = 0
 		resetCopy := now
@@ -608,7 +606,7 @@ func updateOneSubscriptionQuotaTx(
 		sub.TrafficUsedBytes += safeDelta
 	}
 
-	targetStatus := evaluateSubscriptionQuotaStatus(sub, now, resetApplied)
+	targetStatus := EvaluateSubscriptionQuotaStatus(sub, now, resetApplied)
 	statusChanged := targetStatus != prevStatus
 	if !resetApplied && safeDelta == 0 && !statusChanged {
 		return false, nil
@@ -631,7 +629,9 @@ func updateOneSubscriptionQuotaTx(
 	return prevEffectiveActive != newEffectiveActive, nil
 }
 
-func evaluateSubscriptionQuotaStatus(sub Subscription, now time.Time, resetApplied bool) string {
+// EvaluateSubscriptionQuotaStatus computes the automatic subscription status
+// ("active", "limited", "expired") at now without ever overriding "disabled".
+func EvaluateSubscriptionQuotaStatus(sub Subscription, now time.Time, resetApplied bool) string {
 	if sub.Status == subStatusDisabled {
 		return subStatusDisabled
 	}
@@ -650,7 +650,9 @@ func evaluateSubscriptionQuotaStatus(sub Subscription, now time.Time, resetAppli
 	return sub.Status
 }
 
-func shouldResetSubscriptionTraffic(sub Subscription, now time.Time) bool {
+// ShouldResetSubscriptionTraffic reports whether a subscription's UTC quota period
+// ("day", "week", or "month") has rolled over between its reference timestamp and now.
+func ShouldResetSubscriptionTraffic(sub Subscription, now time.Time) bool {
 	if sub.TrafficResetStrategy == "" || sub.TrafficResetStrategy == "none" {
 		return false
 	}

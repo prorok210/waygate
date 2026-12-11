@@ -266,6 +266,37 @@ func TestXrayManagerCollectCumulativeTrafficEdgeCases(t *testing.T) {
 		require.ErrorIs(t, err, ErrTrafficInstanceChanged)
 	})
 
+	t.Run("post-query instance inspect error rejects unverified bracket", func(t *testing.T) {
+		runner := &bracketTestRunner{
+			running:      true,
+			instanceIDs:  []string{"inv-1:100:1", ""},
+			instanceErrs: []error{nil, errors.New("systemctl timeout")},
+		}
+		grpcClient := &cumulativeMockGRPC{
+			totals: []proto.UserTrafficDelta{{Email: "alice/main#c1", DownlinkBytes: 50000}},
+		}
+		mgr := newTestCumulativeXrayManager(t, runner, grpcClient)
+
+		_, err := mgr.CollectCumulativeTraffic(ctx)
+		require.ErrorIs(t, err, ErrTrafficInstanceChanged)
+	})
+
+	t.Run("pre-query inspect error followed by stopped MainPID=0 omits cumulative mode", func(t *testing.T) {
+		runner := &bracketTestRunner{
+			running:      true,
+			instanceIDs:  []string{"", ""},
+			instanceErrs: []error{errors.New("systemctl transient"), nil},
+		}
+		grpcClient := &cumulativeMockGRPC{
+			totals: []proto.UserTrafficDelta{{Email: "alice/main#c1", DownlinkBytes: 50000}},
+		}
+		mgr := newTestCumulativeXrayManager(t, runner, grpcClient)
+
+		cm, err := mgr.CollectCumulativeTraffic(ctx)
+		require.NoError(t, err)
+		assert.False(t, cm.Supported)
+	})
+
 	t.Run("stopped xray or grpc error omits cumulative mode", func(t *testing.T) {
 		runner := &bracketTestRunner{
 			running:     false,

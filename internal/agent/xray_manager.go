@@ -952,7 +952,7 @@ func (m *XrayManager) CollectCumulativeTraffic(ctx context.Context) (CumulativeT
 		return CumulativeTrafficMetrics{}, nil
 	}
 
-	idBefore, _ := m.InstanceID(ctx)
+	idBefore, errBefore := m.InstanceID(ctx)
 
 	totals, terr := grpcClient.QueryUserTraffic(ctx, false)
 	if terr != nil {
@@ -963,7 +963,7 @@ func (m *XrayManager) CollectCumulativeTraffic(ctx context.Context) (CumulativeT
 	}
 
 	idAfter, errAfter := m.InstanceID(ctx)
-	instanceID, ok, err := reconcileBracketedInstanceID(idBefore, idAfter, errAfter)
+	instanceID, ok, err := reconcileBracketedInstanceID(idBefore, errBefore, idAfter, errAfter)
 	if err != nil {
 		return CumulativeTrafficMetrics{}, err
 	}
@@ -980,7 +980,7 @@ func (m *XrayManager) CollectCumulativeTraffic(ctx context.Context) (CumulativeT
 	}, nil
 }
 
-func reconcileBracketedInstanceID(idBefore, idAfter string, errAfter error) (string, bool, error) {
+func reconcileBracketedInstanceID(idBefore string, errBefore error, idAfter string, errAfter error) (string, bool, error) {
 	idBefore = strings.TrimSpace(idBefore)
 	idAfter = strings.TrimSpace(idAfter)
 
@@ -999,9 +999,19 @@ func reconcileBracketedInstanceID(idBefore, idAfter string, errAfter error) (str
 			// Systemd inspect succeeded and reported MainPID=0: Xray stopped mid-query.
 			return "", false, nil
 		}
-		// Transient inspect failure after query: omit instance_id so waygated preserves prior epoch.
-		return "", true, nil
+		// Transient inspect failure after query prevents verifying the same instance served totals.
+		return "", false, fmt.Errorf("%w: %w", ErrTrafficQueryFailed, ErrTrafficInstanceChanged)
 	}
+	// Both IDs are empty.
+	if errBefore != nil && errAfter == nil {
+		// Pre-query inspect failed transiently, then post-query succeeded with MainPID=0 (Xray stopped).
+		return "", false, nil
+	}
+	if errBefore == nil && errAfter != nil {
+		// Cannot verify post-query state after an asymmetric inspect failure.
+		return "", false, fmt.Errorf("%w: %w", ErrTrafficQueryFailed, ErrTrafficInstanceChanged)
+	}
+	// Both succeeded with "" (non-systemd runner) or both errored consistently (sustained systemctl outage).
 	return "", true, nil
 }
 

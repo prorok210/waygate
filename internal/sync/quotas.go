@@ -37,13 +37,7 @@ func (s *ClusterSyncer) ApplyNodeTraffic(ctx context.Context, ts int64, nodes []
 
 	entries, legacyDeltas := convertNodeTrafficSnapshots(nodes)
 
-	s.quotaMu.Lock()
-	res, err := s.store.ApplyNodeTrafficBatch(ctx, entries, store.ApplyNodeTrafficBatchOptions{
-		Now:                      now,
-		ResolveSubscriptionEmail: resolveSubscriptionTrafficEmail,
-		LegacyDeltas:             legacyDeltas,
-	})
-	s.quotaMu.Unlock()
+	res, err := s.applyNodeTrafficBatchLocked(ctx, entries, legacyDeltas, now)
 	if err != nil {
 		return fmt.Errorf("sync: apply node traffic batch: %w", err)
 	}
@@ -51,6 +45,21 @@ func (s *ClusterSyncer) ApplyNodeTraffic(ctx context.Context, ts int64, nodes []
 		return s.SyncUsersLive(ctx)
 	}
 	return nil
+}
+
+func (s *ClusterSyncer) applyNodeTrafficBatchLocked(
+	ctx context.Context,
+	entries []store.NodeTrafficBatchEntry,
+	legacyDeltas []store.TrafficCounterEntry,
+	now time.Time,
+) (store.ApplyNodeTrafficBatchResult, error) {
+	s.quotaMu.Lock()
+	defer s.quotaMu.Unlock()
+	return s.store.ApplyNodeTrafficBatch(ctx, entries, store.ApplyNodeTrafficBatchOptions{
+		Now:                      now,
+		ResolveSubscriptionEmail: resolveSubscriptionTrafficEmail,
+		LegacyDeltas:             legacyDeltas,
+	})
 }
 
 func convertNodeTrafficSnapshots(
@@ -130,14 +139,8 @@ func (s *ClusterSyncer) ApplyTrafficAndQuotas(ctx context.Context, deltas []metr
 
 	deltaByEmail := make(map[string]int64, len(deltas))
 	for _, d := range deltas {
-		email := strings.TrimSpace(d.Username)
-		if email == "" || isProtectedTransitUser(email) {
-			continue
-		}
-		if baseEmail, _, ok := xray.ParseChainUserEmail(email); ok {
-			email = baseEmail
-		}
-		if isProtectedTransitUser(email) {
+		email, ok := resolveSubscriptionTrafficEmail(d.Username)
+		if !ok {
 			continue
 		}
 		var total int64
@@ -200,14 +203,14 @@ func (s *ClusterSyncer) processSubscriptionQuotaLocked(ctx context.Context, sub 
 	}
 
 	// 3. Evaluate automatic status transitions (never auto-enable manually disabled subscriptions).
-	if evaluateSubscriptionQuotaStatus(sub, now, resetApplied) == prevStatus {
+	if store.EvaluateSubscriptionQuotaStatus(sub, now, resetApplied) == prevStatus {
 		return false, nil
 	}
 	return s.reconcileSubscriptionStatusLocked(ctx, sub, now, resetApplied)
 }
 
 func (s *ClusterSyncer) applyScheduledResetLocked(ctx context.Context, sub *store.Subscription, now time.Time) (resetApplied bool, exists bool, err error) {
-	if !shouldResetTraffic(*sub, now) {
+	if !store.ShouldResetSubscriptionTraffic(*sub, now) {
 		return false, true, nil
 	}
 	if err := s.store.ResetSubscriptionTraffic(ctx, sub.ID, now); err != nil {
@@ -259,7 +262,7 @@ func (s *ClusterSyncer) reconcileSubscriptionStatusLocked(ctx context.Context, s
 		return false, nil
 	}
 	// Re-evaluate against the freshly reloaded record in case limits/expiry/status changed concurrently.
-	freshTarget := evaluateSubscriptionQuotaStatus(*fresh, now, resetApplied)
+	freshTarget := store.EvaluateSubscriptionQuotaStatus(*fresh, now, resetApplied)
 	if freshTarget == fresh.Status {
 		return false, nil
 	}
@@ -274,68 +277,6 @@ func (s *ClusterSyncer) reconcileSubscriptionStatusLocked(ctx context.Context, s
 	prevEffectiveActive := fresh.UserStatus == xray.UserStatusActive && prevFreshStatus == xray.UserStatusActive
 	newEffectiveActive := fresh.UserStatus == xray.UserStatusActive && freshTarget == xray.UserStatusActive
 	return prevEffectiveActive != newEffectiveActive, nil
-}
-
-func evaluateSubscriptionQuotaStatus(sub store.Subscription, now time.Time, resetApplied bool) string {
-	if sub.Status == xray.UserStatusDisabled {
-		return xray.UserStatusDisabled
-	}
-	if sub.ExpireAt != nil && !sub.ExpireAt.IsZero() && !now.Before(sub.ExpireAt.UTC()) {
-		return xray.UserStatusExpired
-	}
-	if sub.Status == xray.UserStatusExpired {
-		return xray.UserStatusExpired
-	}
-	if sub.TrafficLimitBytes > 0 && sub.TrafficUsedBytes >= sub.TrafficLimitBytes {
-		return xray.UserStatusLimited
-	}
-	if resetApplied && sub.Status == xray.UserStatusLimited {
-		return xray.UserStatusActive
-	}
-	return sub.Status
-}
-
-func shouldResetTraffic(sub store.Subscription, now time.Time) bool {
-	if sub.TrafficResetStrategy == "" || sub.TrafficResetStrategy == "none" {
-		return false
-	}
-	var ref time.Time
-	if sub.LastResetAt != nil && !sub.LastResetAt.IsZero() {
-		ref = sub.LastResetAt.UTC()
-	} else {
-		ref = sub.CreatedAt.UTC()
-	}
-	if ref.IsZero() || now.Before(ref) {
-		return false
-	}
-
-	switch sub.TrafficResetStrategy {
-	case "day":
-		return startOfUTCDay(now).After(startOfUTCDay(ref))
-	case "week":
-		return startOfUTCWeek(now).After(startOfUTCWeek(ref))
-	case "month":
-		return startOfUTCMonth(now).After(startOfUTCMonth(ref))
-	default:
-		return false
-	}
-}
-
-func startOfUTCDay(t time.Time) time.Time {
-	u := t.UTC()
-	return time.Date(u.Year(), u.Month(), u.Day(), 0, 0, 0, 0, time.UTC)
-}
-
-func startOfUTCWeek(t time.Time) time.Time {
-	day := startOfUTCDay(t)
-	// ISO week starts on Monday.
-	offset := (int(day.Weekday()) + 6) % 7
-	return day.AddDate(0, 0, -offset)
-}
-
-func startOfUTCMonth(t time.Time) time.Time {
-	u := t.UTC()
-	return time.Date(u.Year(), u.Month(), 1, 0, 0, 0, 0, time.UTC)
 }
 
 func saturatingAddInt64(a, b int64) int64 {

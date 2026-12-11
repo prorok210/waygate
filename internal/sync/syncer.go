@@ -1578,7 +1578,11 @@ func (s *ClusterSyncer) buildAndPersistNodeSnapshot(
 	var trafficSnap *metrics.NodeTrafficSnapshot
 	var onlineIPs []metrics.UserOnlineIP
 	if !coreUnconfigured && spec.Capabilities.SupportsTrafficStats && strings.TrimSpace(mresp.TrafficError) == "" {
-		traffic, activeUsers, trafficSnap = s.extractNodeTrafficSnapshot(ctx, node.ID, coreRunning, mresp, now)
+		var trafficErr error
+		traffic, activeUsers, trafficSnap, trafficErr = s.extractNodeTrafficSnapshot(ctx, node.ID, coreRunning, mresp, now)
+		if trafficErr != nil {
+			return metrics.NodeSnapshot{}, trafficErr
+		}
 		onlineIPs = extractUserOnlineIPs(mresp.UserOnlineIPs, ts)
 	}
 
@@ -1704,20 +1708,20 @@ func (s *ClusterSyncer) extractNodeTrafficSnapshot(
 	coreRunning bool,
 	mresp *proto.MetricsResponse,
 	now time.Time,
-) ([]metrics.TrafficDelta, int, *metrics.NodeTrafficSnapshot) {
+) ([]metrics.TrafficDelta, int, *metrics.NodeTrafficSnapshot, error) {
 	if strings.EqualFold(strings.TrimSpace(mresp.TrafficAccountingMode), proto.TrafficAccountingModeCumulative) {
 		return s.extractCumulativeTrafficSnapshot(ctx, nodeID, mresp, now)
 	}
 	traffic, activeUsers := extractUserTrafficDeltas(mresp.UserTraffic)
 	if !coreRunning && len(traffic) == 0 {
-		return traffic, activeUsers, nil
+		return traffic, activeUsers, nil, nil
 	}
 	return traffic, activeUsers, &metrics.NodeTrafficSnapshot{
 		NodeID:               nodeID,
 		Mode:                 metrics.TrafficAccountingModeLegacy,
 		Counters:             traffic,
 		MarkBaselineSeedNeed: coreRunning,
-	}
+	}, nil
 }
 
 func (s *ClusterSyncer) extractCumulativeTrafficSnapshot(
@@ -1725,7 +1729,7 @@ func (s *ClusterSyncer) extractCumulativeTrafficSnapshot(
 	nodeID int64,
 	mresp *proto.MetricsResponse,
 	now time.Time,
-) ([]metrics.TrafficDelta, int, *metrics.NodeTrafficSnapshot) {
+) ([]metrics.TrafficDelta, int, *metrics.NodeTrafficSnapshot, error) {
 	rawTotals := make([]store.TrafficCounterEntry, 0, len(mresp.UserTrafficTotals))
 	metricTotals := make([]metrics.TrafficDelta, 0, len(mresp.UserTrafficTotals))
 	for _, ut := range mresp.UserTrafficTotals {
@@ -1756,7 +1760,7 @@ func (s *ClusterSyncer) extractCumulativeTrafficSnapshot(
 
 	state, hasState, baselines, err := s.store.LoadNodeTrafficBaselineState(ctx, nodeID)
 	if err != nil {
-		return []metrics.TrafficDelta{}, 0, snap
+		return nil, 0, nil, fmt.Errorf("sync: load traffic baselines for node %d: %w", nodeID, err)
 	}
 	rec := store.ReconcileNodeCumulativeCounters(
 		nodeID,
@@ -1769,7 +1773,7 @@ func (s *ClusterSyncer) extractCumulativeTrafficSnapshot(
 		isAllowedTrafficEmail,
 	)
 	traffic, activeUsers := convertReconciledDeltas(rec.Deltas)
-	return traffic, activeUsers, snap
+	return traffic, activeUsers, snap, nil
 }
 
 func convertReconciledDeltas(entries []store.TrafficCounterEntry) ([]metrics.TrafficDelta, int) {
