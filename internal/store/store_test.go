@@ -185,7 +185,7 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 
 	ver, err := s1.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 13, ver)
+	require.Equal(t, 14, ver)
 
 	expectedTables := []string{
 		"schema_migrations",
@@ -193,6 +193,8 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 		"sessions",
 		"nodes",
 		"node_join_tokens",
+		"node_traffic_state",
+		"node_traffic_baselines",
 		"users",
 		"subscriptions",
 		"app_settings",
@@ -289,7 +291,7 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 	require.NoError(t, err)
 	gotVer, err := s2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 13, gotVer)
+	require.Equal(t, 14, gotVer)
 	gotAdmin, err := s2.GetAdminByUsername(ctx, "operator")
 	require.NoError(t, err)
 	require.Equal(t, admin.ID, gotAdmin.ID)
@@ -1937,6 +1939,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 		{11, "0011_mirrors_dns_zone.sql"},
 		{12, "0012_remove_agent_sni_mux.sql"},
 		{13, "0013_join_token_presets.sql"},
+		{14, "0014_node_traffic_baselines.sql"},
 	}
 	require.Len(t, migs, len(wantFiles))
 	for i, want := range wantFiles {
@@ -1951,7 +1954,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 	require.NoError(t, err)
 	latest := migs[len(migs)-1].version
 	require.Equal(t, latest, ver)
-	require.Equal(t, 13, ver)
+	require.Equal(t, 14, ver)
 
 	// Verify deterministic sorting on synthetic FS.
 	validFS := fstest.MapFS{
@@ -2075,7 +2078,7 @@ func TestMigration0002UpgradeFromV1(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 13, ver)
+	require.Equal(t, 14, ver)
 
 	legacy, err := st.GetNodeByName(ctx, "legacy-node")
 	require.NoError(t, err)
@@ -2099,7 +2102,7 @@ func TestMigration0002UpgradeFromV1(t *testing.T) {
 	defer func() { _ = st2.Close() }()
 	ver2, err := st2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 13, ver2)
+	require.Equal(t, 14, ver2)
 	reloaded, err := st2.GetNodeByName(ctx, "legacy-node")
 	require.NoError(t, err)
 	require.Equal(t, "vision", reloaded.TransitTransport)
@@ -2145,7 +2148,7 @@ func TestMigration0003UpgradeFromV2(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 13, ver)
+	require.Equal(t, 14, ver)
 
 	withVer, err := st.GetNodeByName(ctx, "v2-with-ver")
 	require.NoError(t, err)
@@ -2187,7 +2190,7 @@ func TestMigration0003UpgradeFromV2(t *testing.T) {
 	defer func() { _ = st2.Close() }()
 	ver2, err := st2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 13, ver2)
+	require.Equal(t, 14, ver2)
 
 	reloaded, err := st2.GetNodeByName(ctx, "v2-with-ver")
 	require.NoError(t, err)
@@ -2253,7 +2256,7 @@ func TestMigration0004UpgradeFromV3(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 13, ver)
+	require.Equal(t, 14, ver)
 
 	existing, err := st.GetChainByID(ctx, 1)
 	require.NoError(t, err)
@@ -2336,7 +2339,7 @@ func TestMigration0005UpgradeFromV4(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 13, ver)
+	require.Equal(t, 14, ver)
 
 	existing, err := st.GetNodeByName(ctx, "v4-node")
 	require.NoError(t, err)
@@ -2399,8 +2402,8 @@ func TestMigration0005UpgradeFromV4(t *testing.T) {
 
 func (s *StoreSuite) TestApplyMigrationTransactionAtomicity() {
 	badMig := migration{
-		version: 14,
-		name:    "0014_broken.sql",
+		version: 15,
+		name:    "0015_broken.sql",
 		sql:     "CREATE TABLE tmp_atomic_rollback (id INTEGER PRIMARY KEY);\nNOT VALID SQLITE SYNTAX;",
 	}
 	s.Require().Error(s.store.applyMigration(badMig))
@@ -2410,10 +2413,10 @@ func (s *StoreSuite) TestApplyMigrationTransactionAtomicity() {
 	s.Require().NoError(s.store.db.QueryRowContext(s.ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'tmp_atomic_rollback'`).Scan(&tblCount))
 	s.Zero(tblCount)
 
-	// SchemaVersion must remain at 13.
+	// SchemaVersion must remain at 14.
 	ver, err := s.store.SchemaVersion(s.ctx)
 	s.Require().NoError(err)
-	s.Equal(13, ver)
+	s.Equal(14, ver)
 }
 
 func (s *StoreSuite) TestProviderConnectionStatusPersistence() {

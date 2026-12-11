@@ -56,8 +56,9 @@ var (
 )
 
 var (
-	_ metrics.SnapshotFetcher = (*ClusterSyncer)(nil)
-	_ metrics.TrafficHandler  = (*ClusterSyncer)(nil)
+	_ metrics.SnapshotFetcher    = (*ClusterSyncer)(nil)
+	_ metrics.TrafficHandler     = (*ClusterSyncer)(nil)
+	_ metrics.NodeTrafficHandler = (*ClusterSyncer)(nil)
 )
 
 const (
@@ -1574,9 +1575,10 @@ func (s *ClusterSyncer) buildAndPersistNodeSnapshot(
 
 	var traffic []metrics.TrafficDelta
 	var activeUsers int
+	var trafficSnap *metrics.NodeTrafficSnapshot
 	var onlineIPs []metrics.UserOnlineIP
 	if !coreUnconfigured && spec.Capabilities.SupportsTrafficStats && strings.TrimSpace(mresp.TrafficError) == "" {
-		traffic, activeUsers = extractUserTrafficDeltas(mresp.UserTraffic)
+		traffic, activeUsers, trafficSnap = s.extractNodeTrafficSnapshot(ctx, node.ID, coreRunning, mresp, now)
 		onlineIPs = extractUserOnlineIPs(mresp.UserOnlineIPs, ts)
 	}
 
@@ -1613,6 +1615,7 @@ func (s *ClusterSyncer) buildAndPersistNodeSnapshot(
 		Load1:            mresp.System.Load1,
 		CertExpiryDays:   resolveCertExpiryDays(health, s.clientFactory, now),
 		UserTraffic:      traffic,
+		TrafficSnapshot:  trafficSnap,
 		UserOnlineIPs:    onlineIPs,
 	}
 	PopulateMirrorSnapshotMetrics(ctx, s.store, now, &snap)
@@ -1695,25 +1698,122 @@ func (s *ClusterSyncer) fetchAgentHealthAndMetrics(ctx context.Context, node *st
 	return health, mresp, nil
 }
 
+func (s *ClusterSyncer) extractNodeTrafficSnapshot(
+	ctx context.Context,
+	nodeID int64,
+	coreRunning bool,
+	mresp *proto.MetricsResponse,
+	now time.Time,
+) ([]metrics.TrafficDelta, int, *metrics.NodeTrafficSnapshot) {
+	if strings.EqualFold(strings.TrimSpace(mresp.TrafficAccountingMode), proto.TrafficAccountingModeCumulative) {
+		return s.extractCumulativeTrafficSnapshot(ctx, nodeID, mresp, now)
+	}
+	traffic, activeUsers := extractUserTrafficDeltas(mresp.UserTraffic)
+	if !coreRunning && len(traffic) == 0 {
+		return traffic, activeUsers, nil
+	}
+	return traffic, activeUsers, &metrics.NodeTrafficSnapshot{
+		NodeID:               nodeID,
+		Mode:                 metrics.TrafficAccountingModeLegacy,
+		Counters:             traffic,
+		MarkBaselineSeedNeed: coreRunning,
+	}
+}
+
+func (s *ClusterSyncer) extractCumulativeTrafficSnapshot(
+	ctx context.Context,
+	nodeID int64,
+	mresp *proto.MetricsResponse,
+	now time.Time,
+) ([]metrics.TrafficDelta, int, *metrics.NodeTrafficSnapshot) {
+	rawTotals := make([]store.TrafficCounterEntry, 0, len(mresp.UserTrafficTotals))
+	metricTotals := make([]metrics.TrafficDelta, 0, len(mresp.UserTrafficTotals))
+	for _, ut := range mresp.UserTrafficTotals {
+		email := strings.TrimSpace(ut.Email)
+		if !isAllowedTrafficEmail(email) {
+			continue
+		}
+		up := max(ut.UplinkBytes, 0)
+		down := max(ut.DownlinkBytes, 0)
+		rawTotals = append(rawTotals, store.TrafficCounterEntry{
+			Email:         email,
+			UplinkBytes:   up,
+			DownlinkBytes: down,
+		})
+		metricTotals = append(metricTotals, metrics.TrafficDelta{
+			Username:      email,
+			UploadBytes:   up,
+			DownloadBytes: down,
+		})
+	}
+
+	snap := &metrics.NodeTrafficSnapshot{
+		NodeID:         nodeID,
+		Mode:           metrics.TrafficAccountingModeCumulative,
+		CoreInstanceID: strings.TrimSpace(mresp.CoreInstanceID),
+		Counters:       metricTotals,
+	}
+
+	state, hasState, baselines, err := s.store.LoadNodeTrafficBaselineState(ctx, nodeID)
+	if err != nil {
+		return []metrics.TrafficDelta{}, 0, snap
+	}
+	rec := store.ReconcileNodeCumulativeCounters(
+		nodeID,
+		state,
+		hasState,
+		baselines,
+		snap.CoreInstanceID,
+		rawTotals,
+		now,
+		isAllowedTrafficEmail,
+	)
+	traffic, activeUsers := convertReconciledDeltas(rec.Deltas)
+	return traffic, activeUsers, snap
+}
+
+func convertReconciledDeltas(entries []store.TrafficCounterEntry) ([]metrics.TrafficDelta, int) {
+	traffic := make([]metrics.TrafficDelta, 0, len(entries))
+	activeSet := make(map[string]struct{}, len(entries))
+	for _, d := range entries {
+		up := max(d.UplinkBytes, 0)
+		down := max(d.DownlinkBytes, 0)
+		if up == 0 && down == 0 {
+			continue
+		}
+		traffic = append(traffic, metrics.TrafficDelta{
+			Username:      d.Email,
+			UploadBytes:   up,
+			DownloadBytes: down,
+		})
+		if baseEmail, ok := resolveSubscriptionTrafficEmail(d.Email); ok {
+			activeSet[baseEmail] = struct{}{}
+		}
+	}
+	return traffic, len(activeSet)
+}
+
 func extractUserTrafficDeltas(entries []proto.UserTrafficDelta) ([]metrics.TrafficDelta, int) {
 	traffic := make([]metrics.TrafficDelta, 0, len(entries))
-	activeUsers := 0
+	activeSet := make(map[string]struct{}, len(entries))
 	for _, ut := range entries {
-		if strings.TrimSpace(ut.Email) == "" || isProtectedTransitUser(ut.Email) {
+		email := strings.TrimSpace(ut.Email)
+		baseEmail, ok := resolveSubscriptionTrafficEmail(email)
+		if !ok {
 			continue
 		}
 		up := max(ut.UplinkBytes, 0)
 		down := max(ut.DownlinkBytes, 0)
 		if up > 0 || down > 0 {
-			activeUsers++
+			activeSet[baseEmail] = struct{}{}
 		}
 		traffic = append(traffic, metrics.TrafficDelta{
-			Username:      ut.Email,
+			Username:      email,
 			UploadBytes:   up,
 			DownloadBytes: down,
 		})
 	}
-	return traffic, activeUsers
+	return traffic, len(activeSet)
 }
 
 func extractUserOnlineIPs(entries []proto.UserOnlineIP, fallbackTS int64) []metrics.UserOnlineIP {

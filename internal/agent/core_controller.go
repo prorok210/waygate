@@ -87,12 +87,13 @@ type CoreController struct {
 }
 
 var (
-	_ CoreManager             = (*CoreController)(nil)
-	_ LiveUserSyncer          = (*CoreController)(nil)
-	_ TrafficCollector        = (*CoreController)(nil)
-	_ CoreLifecycleController = (*CoreController)(nil)
-	_ TargetedCoreRestarter   = (*CoreController)(nil)
-	_ CoreSwapHooks           = (*CoreController)(nil)
+	_ CoreManager                = (*CoreController)(nil)
+	_ LiveUserSyncer             = (*CoreController)(nil)
+	_ TrafficCollector           = (*CoreController)(nil)
+	_ CumulativeTrafficCollector = (*CoreController)(nil)
+	_ CoreLifecycleController    = (*CoreController)(nil)
+	_ TargetedCoreRestarter      = (*CoreController)(nil)
+	_ CoreSwapHooks              = (*CoreController)(nil)
 )
 
 // NewCoreController validates cfg, loads persisted state.json if present, and
@@ -302,6 +303,19 @@ func (c *CoreController) CollectTraffic(ctx context.Context) (TrafficMetrics, er
 		return TrafficMetrics{UserTraffic: []proto.UserTrafficDelta{}}, nil
 	}
 	return collector.CollectTraffic(ctx)
+}
+
+// CollectCumulativeTraffic delegates stateless cumulative per-user traffic collection
+// to the active core if supported (returning Supported=false for non-Xray cores).
+func (c *CoreController) CollectCumulativeTraffic(ctx context.Context) (CumulativeTrafficMetrics, error) {
+	c.opMu.RLock()
+	defer c.opMu.RUnlock()
+
+	collector, ok := c.activeMgr.(CumulativeTrafficCollector)
+	if !ok {
+		return CumulativeTrafficMetrics{}, nil
+	}
+	return collector.CollectCumulativeTraffic(ctx)
 }
 
 // InstalledCores probes the host for supported cores (xray, haproxy) without mutating state.

@@ -51,6 +51,9 @@ var (
 
 	// ErrTrafficQueryFailed indicates querying live per-user traffic stats failed while the core is running.
 	ErrTrafficQueryFailed = errors.New("agent: failed to query live user traffic stats")
+
+	// ErrTrafficInstanceChanged indicates the proxy core process restarted while querying cumulative traffic stats.
+	ErrTrafficInstanceChanged = errors.New("agent: core instance changed during traffic query")
 )
 
 // CoreManager abstracts config validation, atomic apply/rollback, lifecycle control,
@@ -84,6 +87,21 @@ type TrafficMetrics struct {
 // implementations that expose per-user traffic deltas and active client IPs.
 type TrafficCollector interface {
 	CollectTraffic(ctx context.Context) (TrafficMetrics, error)
+}
+
+// CumulativeTrafficMetrics holds a stateless raw cumulative counter snapshot together
+// with the running core's process instance ID and currently observed active client IPs.
+type CumulativeTrafficMetrics struct {
+	Supported         bool
+	CoreInstanceID    string
+	UserTrafficTotals []proto.UserTrafficDelta
+	UserOnlineIPs     []proto.UserOnlineIP
+}
+
+// CumulativeTrafficCollector is an optional capability interface implemented by CoreManager
+// implementations that expose stateless raw cumulative per-user traffic totals.
+type CumulativeTrafficCollector interface {
+	CollectCumulativeTraffic(ctx context.Context) (CumulativeTrafficMetrics, error)
 }
 
 // InstanceInspector is an optional runner interface exposing a unique systemd/process

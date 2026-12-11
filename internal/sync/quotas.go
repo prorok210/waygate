@@ -22,6 +22,91 @@ func (s *ClusterSyncer) ApplyTrafficDeltas(ctx context.Context, _ int64, ts int6
 	return s.ApplyTrafficAndQuotas(ctx, deltas, now)
 }
 
+// ApplyNodeTraffic implements metrics.NodeTrafficHandler by atomically reconciling
+// per-node cumulative baselines (and any legacy deltas), scheduled UTC quota resets,
+// subscription traffic increments, and status transitions in one SQLite RW transaction,
+// then triggering live user sync if any subscription's active status changed.
+func (s *ClusterSyncer) ApplyNodeTraffic(ctx context.Context, ts int64, nodes []metrics.NodeTrafficSnapshot) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	now := s.now().UTC()
+	if ts > 0 {
+		now = time.Unix(ts, 0).UTC()
+	}
+
+	entries, legacyDeltas := convertNodeTrafficSnapshots(nodes)
+
+	s.quotaMu.Lock()
+	res, err := s.store.ApplyNodeTrafficBatch(ctx, entries, store.ApplyNodeTrafficBatchOptions{
+		Now:                      now,
+		ResolveSubscriptionEmail: resolveSubscriptionTrafficEmail,
+		LegacyDeltas:             legacyDeltas,
+	})
+	s.quotaMu.Unlock()
+	if err != nil {
+		return fmt.Errorf("sync: apply node traffic batch: %w", err)
+	}
+	if res.ActiveStatusChanged {
+		return s.SyncUsersLive(ctx)
+	}
+	return nil
+}
+
+func convertNodeTrafficSnapshots(
+	nodes []metrics.NodeTrafficSnapshot,
+) ([]store.NodeTrafficBatchEntry, []store.TrafficCounterEntry) {
+	entries := make([]store.NodeTrafficBatchEntry, 0, len(nodes))
+	var legacyDeltas []store.TrafficCounterEntry
+	for _, n := range nodes {
+		counters := make([]store.TrafficCounterEntry, 0, len(n.Counters))
+		for _, c := range n.Counters {
+			counters = append(counters, store.TrafficCounterEntry{
+				Email:         c.Username,
+				UplinkBytes:   c.UploadBytes,
+				DownlinkBytes: c.DownloadBytes,
+			})
+		}
+		if n.NodeID <= 0 {
+			if n.Mode != metrics.TrafficAccountingModeCumulative {
+				legacyDeltas = append(legacyDeltas, counters...)
+			}
+			continue
+		}
+		mode := store.NodeTrafficModeLegacy
+		if n.Mode == metrics.TrafficAccountingModeCumulative {
+			mode = store.NodeTrafficModeCumulative
+		}
+		entries = append(entries, store.NodeTrafficBatchEntry{
+			NodeID:               n.NodeID,
+			Mode:                 mode,
+			InstanceID:           strings.TrimSpace(n.CoreInstanceID),
+			Counters:             counters,
+			MarkBaselineSeedNeed: n.MarkBaselineSeedNeed,
+		})
+	}
+	return entries, legacyDeltas
+}
+
+func resolveSubscriptionTrafficEmail(raw string) (string, bool) {
+	email := strings.TrimSpace(raw)
+	if email == "" || isProtectedTransitUser(email) {
+		return "", false
+	}
+	if baseEmail, _, ok := xray.ParseChainUserEmail(email); ok {
+		email = baseEmail
+	}
+	if email == "" || isProtectedTransitUser(email) {
+		return "", false
+	}
+	return email, true
+}
+
+func isAllowedTrafficEmail(raw string) bool {
+	_, ok := resolveSubscriptionTrafficEmail(raw)
+	return ok
+}
+
 // ApplyTrafficAndQuotas processes scheduled UTC period quota resets (day/week/month),
 // adds uplink + downlink traffic deltas per user in SQLite, automatically transitions
 // users to "limited" (traffic_limit_bytes > 0 && used >= limit) or "expired"
