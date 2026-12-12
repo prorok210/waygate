@@ -1,0 +1,17 @@
+{
+  "components": {
+    "settings-systemtab": {
+      "id": "settings-systemtab",
+      "path": "./src/modules/settings/ui/SystemTab.stories.tsx",
+      "name": "SystemTab",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "SystemTab",
+        "exportName": "SystemTab",
+        "filePath": "src/modules/settings/ui/SystemTab.tsx",
+        "props": {}
+      },
+      "argTypes": {}
+    }
+  }
+}
