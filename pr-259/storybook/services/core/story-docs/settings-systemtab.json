@@ -73,6 +73,40 @@
             },
             " />;"
           ]
+        },
+        "settings-systemtab--loading": {
+          "id": "settings-systemtab--loading",
+          "name": "Loading",
+          "snippet": "const Loading = () => <SystemTab />;",
+          "template": [
+            "const Loading = () => <SystemTab",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "settings-systemtab--mobile-viewport": {
+          "id": "settings-systemtab--mobile-viewport",
+          "name": "Mobile Viewport",
+          "snippet": "const MobileViewport = () => <SystemTab />;",
+          "template": [
+            "const MobileViewport = () => <SystemTab",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
         }
       }
     }
