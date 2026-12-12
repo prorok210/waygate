@@ -825,7 +825,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
 
       await page.getByRole('tab', { name: 'Overview' }).click();
       await page.getByRole('button', { name: 'Discard & Switch' }).click();
-      await expect(page.getByText('CPU Utilization')).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'CPU Utilization' })).toBeVisible();
     });
 
     test('S05.B8 saving masked template/raw config is blocked until Reveal Secrets and preserves real secrets in DB', async ({

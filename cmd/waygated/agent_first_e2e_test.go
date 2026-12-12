@@ -240,12 +240,8 @@ func setupLiveAgentFirstHarness(t *testing.T) *liveAgentFirstHarness {
 		assert.NoError(t, serveErr)
 	})
 
-	// 3. Wire SQLite store, crypto.Box, real mTLS ClusterSyncer, Metrics Collector + AlertEngine, and Admin Server.
-	dbDir := filepath.Join(tmp, "db")
-	require.NoError(t, os.MkdirAll(dbDir, 0o700))
-	st, err := store.Open(filepath.Join(dbDir, "waygate.db"))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = st.Close() })
+	// 3. Wire PostgreSQL store, crypto.Box, real mTLS ClusterSyncer, Metrics Collector + AlertEngine, and Admin Server.
+	st := openTestStore(t)
 
 	key := make([]byte, 32)
 	for i := range key {

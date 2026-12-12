@@ -2,15 +2,16 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 const externalGatewaySelectColumns = `
-	id, name, protocol, config_enc, summary_json,
+	id, name, protocol, config_enc, summary_json::text,
 	last_probe_ok, last_probe_rtt_ms, last_probe_egress_ip,
 	last_probe_at, last_probe_error, created_at, updated_at`
 
@@ -24,39 +25,32 @@ func prepareNewExternalGateway(gw *ExternalGateway) error {
 	now := nowUTC()
 	if gw.CreatedAt.IsZero() {
 		gw.CreatedAt = now
+	} else {
+		gw.CreatedAt = utcTime(gw.CreatedAt)
 	}
 	if gw.UpdatedAt.IsZero() {
 		gw.UpdatedAt = gw.CreatedAt
+	} else {
+		gw.UpdatedAt = utcTime(gw.UpdatedAt)
 	}
+	gw.SummaryJSON = compactJSON(gw.SummaryJSON)
+	gw.LastProbeAt = utcPtrTime(gw.LastProbeAt)
 	return nil
 }
 
-func scanExternalGateway(scanner interface{ Scan(...any) error }) (*ExternalGateway, error) {
-	var (
-		gw         ExternalGateway
-		probeOK    sql.NullInt64
-		probeAtNS  sql.NullString
-		createdRaw string
-		updatedRaw string
-	)
+func scanExternalGateway(scanner pgx.Row) (*ExternalGateway, error) {
+	var gw ExternalGateway
 	if err := scanner.Scan(
 		&gw.ID, &gw.Name, &gw.Protocol, &gw.ConfigEnc, &gw.SummaryJSON,
-		&probeOK, &gw.LastProbeRTTMs, &gw.LastProbeEgressIP,
-		&probeAtNS, &gw.LastProbeError, &createdRaw, &updatedRaw,
+		&gw.LastProbeOK, &gw.LastProbeRTTMs, &gw.LastProbeEgressIP,
+		&gw.LastProbeAt, &gw.LastProbeError, &gw.CreatedAt, &gw.UpdatedAt,
 	); err != nil {
 		return nil, err
 	}
-	var err error
-	gw.LastProbeOK = ptrBoolFromNullInt(probeOK)
-	if gw.LastProbeAt, err = parseNullTime(probeAtNS); err != nil {
-		return nil, err
-	}
-	if gw.CreatedAt, err = parseTime(createdRaw); err != nil {
-		return nil, err
-	}
-	if gw.UpdatedAt, err = parseTime(updatedRaw); err != nil {
-		return nil, err
-	}
+	gw.SummaryJSON = compactJSON(gw.SummaryJSON)
+	gw.LastProbeAt = utcPtrTime(gw.LastProbeAt)
+	gw.CreatedAt = utcTime(gw.CreatedAt)
+	gw.UpdatedAt = utcTime(gw.UpdatedAt)
 	return &gw, nil
 }
 
@@ -65,22 +59,20 @@ func (s *Store) CreateExternalGateway(ctx context.Context, gw *ExternalGateway) 
 	if err := prepareNewExternalGateway(gw); err != nil {
 		return err
 	}
-	res, err := s.db.ExecContext(ctx, `
+	var id int64
+	err := s.pool.QueryRow(ctx, `
 		INSERT INTO external_gateways(
 			name, protocol, config_enc, summary_json,
 			last_probe_ok, last_probe_rtt_ms, last_probe_egress_ip,
 			last_probe_at, last_probe_error, created_at, updated_at
-		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		) VALUES($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9, $10, $11)
+		RETURNING id`,
 		gw.Name, gw.Protocol, gw.ConfigEnc, gw.SummaryJSON,
-		nullBoolToInt(gw.LastProbeOK), gw.LastProbeRTTMs, gw.LastProbeEgressIP,
-		formatNullTime(gw.LastProbeAt), gw.LastProbeError, formatTime(gw.CreatedAt), formatTime(gw.UpdatedAt),
-	)
+		gw.LastProbeOK, gw.LastProbeRTTMs, gw.LastProbeEgressIP,
+		gw.LastProbeAt, gw.LastProbeError, gw.CreatedAt, gw.UpdatedAt,
+	).Scan(&id)
 	if err != nil {
 		return mapDBError("store: create external gateway", err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return fmt.Errorf("store: create external gateway last insert id: %w", err)
 	}
 	gw.ID = id
 	return nil
@@ -88,8 +80,8 @@ func (s *Store) CreateExternalGateway(ctx context.Context, gw *ExternalGateway) 
 
 // GetExternalGatewayByID fetches an external gateway by ID.
 func (s *Store) GetExternalGatewayByID(ctx context.Context, id int64) (*ExternalGateway, error) {
-	row := s.db.QueryRowContext(ctx,
-		`SELECT `+externalGatewaySelectColumns+` FROM external_gateways WHERE id = ?`, id)
+	row := s.pool.QueryRow(ctx,
+		`SELECT `+externalGatewaySelectColumns+` FROM external_gateways WHERE id = $1`, id)
 	gw, err := scanExternalGateway(row)
 	if err != nil {
 		return nil, mapDBError("store: get external gateway by id", err)
@@ -99,8 +91,8 @@ func (s *Store) GetExternalGatewayByID(ctx context.Context, id int64) (*External
 
 // GetExternalGatewayByName fetches an external gateway by unique name.
 func (s *Store) GetExternalGatewayByName(ctx context.Context, name string) (*ExternalGateway, error) {
-	row := s.db.QueryRowContext(ctx,
-		`SELECT `+externalGatewaySelectColumns+` FROM external_gateways WHERE name = ?`, name)
+	row := s.pool.QueryRow(ctx,
+		`SELECT `+externalGatewaySelectColumns+` FROM external_gateways WHERE name = $1`, name)
 	gw, err := scanExternalGateway(row)
 	if err != nil {
 		return nil, mapDBError("store: get external gateway by name", err)
@@ -110,12 +102,12 @@ func (s *Store) GetExternalGatewayByName(ctx context.Context, name string) (*Ext
 
 // ListExternalGateways returns all external gateways ordered deterministically by name ASC, id ASC.
 func (s *Store) ListExternalGateways(ctx context.Context) ([]ExternalGateway, error) {
-	rows, err := s.reader().QueryContext(ctx,
+	rows, err := s.pool.Query(ctx,
 		`SELECT `+externalGatewaySelectColumns+` FROM external_gateways ORDER BY name ASC, id ASC`)
 	if err != nil {
 		return nil, mapDBError("store: list external gateways", err)
 	}
-	defer func() { _ = rows.Close() }()
+	defer rows.Close()
 
 	var out []ExternalGateway
 	for rows.Next() {
@@ -141,16 +133,16 @@ func (s *Store) UpdateExternalGateway(ctx context.Context, gw *ExternalGateway) 
 	}
 	gw.UpdatedAt = nowUTC()
 
-	res, err := s.db.ExecContext(ctx, `
+	tag, err := s.pool.Exec(ctx, `
 		UPDATE external_gateways
-		SET name = ?, protocol = ?, config_enc = ?, summary_json = ?, updated_at = ?
-		WHERE id = ?`,
-		gw.Name, gw.Protocol, gw.ConfigEnc, gw.SummaryJSON, formatTime(gw.UpdatedAt), gw.ID,
+		SET name = $1, protocol = $2, config_enc = $3, summary_json = $4::jsonb, updated_at = $5
+		WHERE id = $6`,
+		gw.Name, gw.Protocol, gw.ConfigEnc, gw.SummaryJSON, gw.UpdatedAt, gw.ID,
 	)
 	if err != nil {
 		return mapDBError("store: update external gateway", err)
 	}
-	return requireAffected(res)
+	return requireAffected(tag)
 }
 
 // UpdateExternalGatewayProbe records the latest probe result for an external gateway.
@@ -165,40 +157,42 @@ func (s *Store) UpdateExternalGatewayProbe(
 ) error {
 	if probedAt.IsZero() {
 		probedAt = nowUTC()
+	} else {
+		probedAt = utcTime(probedAt)
 	}
-	res, err := s.db.ExecContext(ctx, `
+	tag, err := s.pool.Exec(ctx, `
 		UPDATE external_gateways
-		SET last_probe_ok = ?, last_probe_rtt_ms = ?, last_probe_egress_ip = ?,
-		    last_probe_at = ?, last_probe_error = ?, updated_at = ?
-		WHERE id = ?`,
-		boolToInt(ok), rttMs, egressIP, formatTime(probedAt), probeErr, formatTime(nowUTC()), id,
+		SET last_probe_ok = $1, last_probe_rtt_ms = $2, last_probe_egress_ip = $3,
+		    last_probe_at = $4, last_probe_error = $5, updated_at = $6
+		WHERE id = $7`,
+		ok, rttMs, egressIP, probedAt, probeErr, nowUTC(), id,
 	)
 	if err != nil {
 		return mapDBError("store: update external gateway probe", err)
 	}
-	return requireAffected(res)
+	return requireAffected(tag)
 }
 
 // DeleteExternalGateway deletes an external gateway by ID, returning ErrConflict if used by any chain.
 func (s *Store) DeleteExternalGateway(ctx context.Context, id int64) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("store: begin delete external gateway: %w", err)
 	}
 	committed := false
 	defer func() {
 		if !committed {
-			_ = tx.Rollback()
+			_ = tx.Rollback(ctx)
 		}
 	}()
 
 	var refCount int
-	if err := tx.QueryRowContext(ctx, `
+	if err := tx.QueryRow(ctx, `
 		SELECT COUNT(*)
 		FROM chains c
-		WHERE c.gateway_id = ?
-		   OR EXISTS (SELECT 1 FROM chain_hops ch WHERE ch.chain_id = c.id AND ch.gateway_id = ?)`,
-		id, id,
+		WHERE c.gateway_id = $1
+		   OR EXISTS (SELECT 1 FROM chain_hops ch WHERE ch.chain_id = c.id AND ch.gateway_id = $1)`,
+		id,
 	).Scan(&refCount); err != nil {
 		return mapDBError("store: check external gateway references", err)
 	}
@@ -206,14 +200,14 @@ func (s *Store) DeleteExternalGateway(ctx context.Context, id int64) error {
 		return fmt.Errorf("store: delete external gateway: %w: gateway is referenced by %d chain(s)", ErrConflict, refCount)
 	}
 
-	res, err := tx.ExecContext(ctx, `DELETE FROM external_gateways WHERE id = ?`, id)
+	tag, err := tx.Exec(ctx, `DELETE FROM external_gateways WHERE id = $1`, id)
 	if err != nil {
 		return mapDBError("store: delete external gateway", err)
 	}
-	if err := requireAffected(res); err != nil {
+	if err := requireAffected(tag); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("store: commit delete external gateway: %w", err)
 	}
 	committed = true
@@ -367,20 +361,18 @@ func validateAndPrepareChain(c *Chain, requireID bool) error {
 	return validateAndNormalizeChainHops(c.Hops, c.EgressMode, c.GatewayID)
 }
 
-func insertChainHopsTx(ctx context.Context, tx *sql.Tx, chainID int64, hops []ChainHop) error {
+func insertChainHopsTx(ctx context.Context, tx pgx.Tx, chainID int64, hops []ChainHop) error {
 	for i := range hops {
-		res, err := tx.ExecContext(ctx, `
+		var hopID int64
+		err := tx.QueryRow(ctx, `
 			INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid)
-			VALUES(?, ?, ?, ?, ?, ?, ?)`,
-			chainID, hops[i].HopOrder, hops[i].Kind, nullInt64(hops[i].NodeID), nullInt64(hops[i].GatewayID),
+			VALUES($1, $2, $3, $4, $5, $6, $7)
+			RETURNING id`,
+			chainID, hops[i].HopOrder, hops[i].Kind, hops[i].NodeID, hops[i].GatewayID,
 			hops[i].TransitFamily, hops[i].TransitUUID,
-		)
+		).Scan(&hopID)
 		if err != nil {
 			return mapDBError("store: insert chain hop", err)
-		}
-		hopID, err := res.LastInsertId()
-		if err != nil {
-			return fmt.Errorf("store: insert chain hop last insert id: %w", err)
 		}
 		hops[i].ID = hopID
 		hops[i].ChainID = chainID
@@ -396,39 +388,40 @@ func (s *Store) CreateChain(ctx context.Context, c *Chain) error {
 	now := nowUTC()
 	if c.CreatedAt.IsZero() {
 		c.CreatedAt = now
+	} else {
+		c.CreatedAt = utcTime(c.CreatedAt)
 	}
 	if c.UpdatedAt.IsZero() {
 		c.UpdatedAt = c.CreatedAt
+	} else {
+		c.UpdatedAt = utcTime(c.UpdatedAt)
 	}
 
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("store: begin create chain: %w", err)
 	}
 	committed := false
 	defer func() {
 		if !committed {
-			_ = tx.Rollback()
+			_ = tx.Rollback(ctx)
 		}
 	}()
 
-	res, err := tx.ExecContext(ctx, `
+	var chainID int64
+	if err := tx.QueryRow(ctx, `
 		INSERT INTO chains(name, label, entry_port, egress_mode, gateway_id, enabled, created_at, updated_at)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?)`,
-		c.Name, c.Label, c.EntryPort, c.EgressMode, nullInt64(c.GatewayID),
-		boolToInt(c.Enabled), formatTime(c.CreatedAt), formatTime(c.UpdatedAt),
-	)
-	if err != nil {
+		VALUES($1, $2, $3, $4, $5, $6, $7, $8)
+		RETURNING id`,
+		c.Name, c.Label, c.EntryPort, c.EgressMode, c.GatewayID,
+		c.Enabled, c.CreatedAt, c.UpdatedAt,
+	).Scan(&chainID); err != nil {
 		return mapDBError("store: create chain", err)
-	}
-	chainID, err := res.LastInsertId()
-	if err != nil {
-		return fmt.Errorf("store: create chain last insert id: %w", err)
 	}
 	if err := insertChainHopsTx(ctx, tx, chainID, c.Hops); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("store: commit create chain: %w", err)
 	}
 	committed = true
@@ -436,63 +429,39 @@ func (s *Store) CreateChain(ctx context.Context, c *Chain) error {
 	return nil
 }
 
-func scanChain(scanner interface{ Scan(...any) error }) (*Chain, error) {
-	var (
-		c          Chain
-		gwID       sql.NullInt64
-		enabledInt int
-		createdRaw string
-		updatedRaw string
-	)
+func scanChain(scanner pgx.Row) (*Chain, error) {
+	var c Chain
 	if err := scanner.Scan(
-		&c.ID, &c.Name, &c.Label, &c.EntryPort, &c.EgressMode, &gwID,
-		&enabledInt, &createdRaw, &updatedRaw,
+		&c.ID, &c.Name, &c.Label, &c.EntryPort, &c.EgressMode, &c.GatewayID,
+		&c.Enabled, &c.CreatedAt, &c.UpdatedAt,
 	); err != nil {
 		return nil, err
 	}
-	var err error
-	c.GatewayID = ptrInt64(gwID)
-	c.Enabled = intToBool(enabledInt)
-	if c.CreatedAt, err = parseTime(createdRaw); err != nil {
-		return nil, err
-	}
-	if c.UpdatedAt, err = parseTime(updatedRaw); err != nil {
-		return nil, err
-	}
+	c.CreatedAt = utcTime(c.CreatedAt)
+	c.UpdatedAt = utcTime(c.UpdatedAt)
 	return &c, nil
 }
 
-type queryable interface {
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}
-
-func scanChainHop(scanner interface{ Scan(...any) error }) (ChainHop, error) {
-	var (
-		h         ChainHop
-		nodeID    sql.NullInt64
-		gatewayID sql.NullInt64
-	)
+func scanChainHop(scanner pgx.Row) (ChainHop, error) {
+	var h ChainHop
 	if err := scanner.Scan(
-		&h.ID, &h.ChainID, &h.HopOrder, &h.Kind, &nodeID, &gatewayID, &h.TransitFamily, &h.TransitUUID,
+		&h.ID, &h.ChainID, &h.HopOrder, &h.Kind, &h.NodeID, &h.GatewayID, &h.TransitFamily, &h.TransitUUID,
 	); err != nil {
 		return ChainHop{}, err
 	}
-	h.NodeID = ptrInt64(nodeID)
-	h.GatewayID = ptrInt64(gatewayID)
 	return h, nil
 }
 
-func fetchChainHops(ctx context.Context, q queryable, chainID int64) ([]ChainHop, error) {
-	rows, err := q.QueryContext(ctx, `
+func fetchChainHops(ctx context.Context, q pgQuerier, chainID int64) ([]ChainHop, error) {
+	rows, err := q.Query(ctx, `
 		SELECT id, chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid
 		FROM chain_hops
-		WHERE chain_id = ?
+		WHERE chain_id = $1
 		ORDER BY hop_order ASC`, chainID)
 	if err != nil {
 		return nil, mapDBError("store: list chain hops", err)
 	}
-	defer func() { _ = rows.Close() }()
+	defer rows.Close()
 
 	var hops []ChainHop
 	for rows.Next() {
@@ -509,13 +478,13 @@ func fetchChainHops(ctx context.Context, q queryable, chainID int64) ([]ChainHop
 }
 
 func (s *Store) getChainByQuery(ctx context.Context, op, query string, arg any) (*Chain, error) {
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly, IsoLevel: pgx.RepeatableRead})
 	if err != nil {
 		return nil, fmt.Errorf("%s: begin read tx: %w", op, err)
 	}
-	defer func() { _ = tx.Rollback() }()
+	defer func() { _ = tx.Rollback(ctx) }()
 
-	row := tx.QueryRowContext(ctx, query, arg)
+	row := tx.QueryRow(ctx, query, arg)
 	c, err := scanChain(row)
 	if err != nil {
 		return nil, mapDBError(op, err)
@@ -531,16 +500,16 @@ func (s *Store) getChainByQuery(ctx context.Context, op, query string, arg any) 
 // GetChainByID fetches a chain and its ordered hops by ID.
 func (s *Store) GetChainByID(ctx context.Context, id int64) (*Chain, error) {
 	return s.getChainByQuery(ctx, "store: get chain by id",
-		`SELECT `+chainSelectColumns+` FROM chains c WHERE c.id = ?`, id)
+		`SELECT `+chainSelectColumns+` FROM chains c WHERE c.id = $1`, id)
 }
 
 // GetChainByName fetches a chain and its ordered hops by unique name.
 func (s *Store) GetChainByName(ctx context.Context, name string) (*Chain, error) {
 	return s.getChainByQuery(ctx, "store: get chain by name",
-		`SELECT `+chainSelectColumns+` FROM chains c WHERE c.name = ?`, name)
+		`SELECT `+chainSelectColumns+` FROM chains c WHERE c.name = $1`, name)
 }
 
-func hydrateChainsHops(ctx context.Context, q queryable, chains []Chain) error {
+func hydrateChainsHops(ctx context.Context, q pgQuerier, chains []Chain) error {
 	if len(chains) == 0 {
 		return nil
 	}
@@ -548,14 +517,14 @@ func hydrateChainsHops(ctx context.Context, q queryable, chains []Chain) error {
 	for i := range chains {
 		idxByID[chains[i].ID] = i
 	}
-	rows, err := q.QueryContext(ctx, `
+	rows, err := q.Query(ctx, `
 		SELECT id, chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid
 		FROM chain_hops
 		ORDER BY chain_id ASC, hop_order ASC`)
 	if err != nil {
 		return mapDBError("store: list all chain hops", err)
 	}
-	defer func() { _ = rows.Close() }()
+	defer rows.Close()
 
 	for rows.Next() {
 		h, err := scanChainHop(rows)
@@ -588,7 +557,7 @@ func buildChainListQuery(filter chainListFilter) (string, []any) {
 	b.WriteString(chainSelectColumns)
 	b.WriteString(` FROM chains c`)
 
-	addClause := func(clause string, clauseArgs ...any) {
+	addClause := func(clause string) {
 		if hasWhere {
 			b.WriteString(` AND `)
 		} else {
@@ -596,34 +565,33 @@ func buildChainListQuery(filter chainListFilter) (string, []any) {
 			hasWhere = true
 		}
 		b.WriteString(clause)
-		args = append(args, clauseArgs...)
 	}
 
 	if filter.nodeID != nil {
-		addClause(`EXISTS (SELECT 1 FROM chain_hops ch WHERE ch.chain_id = c.id AND ch.node_id = ?)`, *filter.nodeID)
+		args = append(args, *filter.nodeID)
+		addClause(fmt.Sprintf(`EXISTS (SELECT 1 FROM chain_hops ch WHERE ch.chain_id = c.id AND ch.node_id = $%d)`, len(args)))
 	}
 	if filter.gatewayID != nil {
-		addClause(
-			`(c.gateway_id = ? OR EXISTS (SELECT 1 FROM chain_hops ch WHERE ch.chain_id = c.id AND ch.gateway_id = ?))`,
-			*filter.gatewayID, *filter.gatewayID,
-		)
+		args = append(args, *filter.gatewayID)
+		p := len(args)
+		addClause(fmt.Sprintf(`(c.gateway_id = $%d OR EXISTS (SELECT 1 FROM chain_hops ch WHERE ch.chain_id = c.id AND ch.gateway_id = $%d))`, p, p))
 	}
 	if filter.enabledOnly {
-		addClause(`c.enabled = 1`)
+		addClause(`c.enabled = TRUE`)
 	}
 	b.WriteString(` ORDER BY c.name ASC, c.id ASC`)
 	return b.String(), args
 }
 
 func (s *Store) listChainsWithFilter(ctx context.Context, op string, filter chainListFilter) ([]Chain, error) {
-	tx, err := s.reader().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly, IsoLevel: pgx.RepeatableRead})
 	if err != nil {
 		return nil, fmt.Errorf("%s: begin read tx: %w", op, err)
 	}
-	defer func() { _ = tx.Rollback() }()
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	query, args := buildChainListQuery(filter)
-	rows, err := tx.QueryContext(ctx, query, args...)
+	rows, err := tx.Query(ctx, query, args...)
 	if err != nil {
 		return nil, mapDBError(op, err)
 	}
@@ -631,17 +599,14 @@ func (s *Store) listChainsWithFilter(ctx context.Context, op string, filter chai
 	for rows.Next() {
 		c, scanErr := scanChain(rows)
 		if scanErr != nil {
-			_ = rows.Close()
+			rows.Close()
 			return nil, fmt.Errorf("%s: scan chain: %w", op, scanErr)
 		}
 		out = append(out, *c)
 	}
+	rows.Close()
 	if err := rows.Err(); err != nil {
-		_ = rows.Close()
 		return nil, fmt.Errorf("%s: iterate chains: %w", op, err)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, fmt.Errorf("%s: close chains rows: %w", op, err)
 	}
 
 	if err := hydrateChainsHops(ctx, tx, out); err != nil {
@@ -678,38 +643,38 @@ func (s *Store) UpdateChain(ctx context.Context, c *Chain) error {
 	}
 	c.UpdatedAt = nowUTC()
 
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("store: begin update chain: %w", err)
 	}
 	committed := false
 	defer func() {
 		if !committed {
-			_ = tx.Rollback()
+			_ = tx.Rollback(ctx)
 		}
 	}()
 
-	res, err := tx.ExecContext(ctx, `
+	tag, err := tx.Exec(ctx, `
 		UPDATE chains
-		SET name = ?, label = ?, entry_port = ?, egress_mode = ?, gateway_id = ?,
-		    enabled = ?, updated_at = ?
-		WHERE id = ?`,
-		c.Name, c.Label, c.EntryPort, c.EgressMode, nullInt64(c.GatewayID),
-		boolToInt(c.Enabled), formatTime(c.UpdatedAt), c.ID,
+		SET name = $1, label = $2, entry_port = $3, egress_mode = $4, gateway_id = $5,
+		    enabled = $6, updated_at = $7
+		WHERE id = $8`,
+		c.Name, c.Label, c.EntryPort, c.EgressMode, c.GatewayID,
+		c.Enabled, c.UpdatedAt, c.ID,
 	)
 	if err != nil {
 		return mapDBError("store: update chain", err)
 	}
-	if err := requireAffected(res); err != nil {
+	if err := requireAffected(tag); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM chain_hops WHERE chain_id = ?`, c.ID); err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM chain_hops WHERE chain_id = $1`, c.ID); err != nil {
 		return mapDBError("store: clear chain hops", err)
 	}
 	if err := insertChainHopsTx(ctx, tx, c.ID, c.Hops); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("store: commit update chain: %w", err)
 	}
 	committed = true
@@ -718,11 +683,11 @@ func (s *Store) UpdateChain(ctx context.Context, c *Chain) error {
 
 // DeleteChain deletes a chain by ID (cascading to chain_hops and subscription_chains).
 func (s *Store) DeleteChain(ctx context.Context, id int64) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM chains WHERE id = ?`, id)
+	tag, err := s.pool.Exec(ctx, `DELETE FROM chains WHERE id = $1`, id)
 	if err != nil {
 		return mapDBError("store: delete chain", err)
 	}
-	return requireAffected(res)
+	return requireAffected(tag)
 }
 
 // RestoreChainWithBindings atomically re-inserts a previously deleted Chain with its
@@ -731,24 +696,30 @@ func (s *Store) RestoreChainWithBindings(ctx context.Context, c *Chain, bindings
 	if err := validateAndPrepareChain(c, true); err != nil {
 		return err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("store: begin restore chain: %w", err)
 	}
 	committed := false
 	defer func() {
 		if !committed {
-			_ = tx.Rollback()
+			_ = tx.Rollback(ctx)
 		}
 	}()
 
-	if _, err := tx.ExecContext(ctx, `
+	if _, err := tx.Exec(ctx, `
 		INSERT INTO chains(id, name, label, entry_port, egress_mode, gateway_id, enabled, created_at, updated_at)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		c.ID, c.Name, c.Label, c.EntryPort, c.EgressMode, nullInt64(c.GatewayID),
-		boolToInt(c.Enabled), formatTime(c.CreatedAt), formatTime(c.UpdatedAt),
+		VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+		c.ID, c.Name, c.Label, c.EntryPort, c.EgressMode, c.GatewayID,
+		c.Enabled, utcTime(c.CreatedAt), utcTime(c.UpdatedAt),
 	); err != nil {
 		return mapDBError("store: restore chain", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		SELECT setval(pg_get_serial_sequence('chains', 'id'), GREATEST((SELECT COALESCE(MAX(id), 1) FROM chains), $1), true)`,
+		c.ID,
+	); err != nil {
+		return mapDBError("store: sync chains identity sequence", err)
 	}
 	if err := insertChainHopsTx(ctx, tx, c.ID, c.Hops); err != nil {
 		return err
@@ -757,16 +728,19 @@ func (s *Store) RestoreChainWithBindings(ctx context.Context, c *Chain, bindings
 		created := bindings[i].CreatedAt
 		if created.IsZero() {
 			created = nowUTC()
+		} else {
+			created = utcTime(created)
 		}
-		if _, err := tx.ExecContext(ctx, `
-			INSERT OR IGNORE INTO subscription_chains(subscription_id, chain_id, client_uuid, created_at)
-			VALUES(?, ?, ?, ?)`,
-			bindings[i].SubscriptionID, c.ID, bindings[i].ClientUUID, formatTime(created),
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO subscription_chains(subscription_id, chain_id, client_uuid, created_at)
+			VALUES($1, $2, $3, $4)
+			ON CONFLICT DO NOTHING`,
+			bindings[i].SubscriptionID, c.ID, bindings[i].ClientUUID, created,
 		); err != nil {
 			return mapDBError("store: restore subscription chain binding", err)
 		}
 	}
-	if err := tx.Commit(); err != nil {
+	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("store: commit restore chain: %w", err)
 	}
 	committed = true
@@ -799,77 +773,74 @@ func (s *Store) SetSubscriptionChains(ctx context.Context, subID int64, bindings
 		return err
 	}
 
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("store: begin set subscription chains: %w", err)
 	}
 	committed := false
 	defer func() {
 		if !committed {
-			_ = tx.Rollback()
+			_ = tx.Rollback(ctx)
 		}
 	}()
 
 	var exists int
-	if err := tx.QueryRowContext(ctx, `SELECT 1 FROM subscriptions WHERE id = ?`, subID).Scan(&exists); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+	if err := tx.QueryRow(ctx, `SELECT 1 FROM subscriptions WHERE id = $1 FOR UPDATE`, subID).Scan(&exists); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
 		return mapDBError("store: lookup subscription", err)
 	}
 
-	if _, err := tx.ExecContext(ctx, `DELETE FROM subscription_chains WHERE subscription_id = ?`, subID); err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM subscription_chains WHERE subscription_id = $1`, subID); err != nil {
 		return mapDBError("store: clear subscription chains", err)
 	}
 
 	now := nowUTC()
 	for i := range bindings {
-		bindings[i].SubscriptionID = subID
-		if bindings[i].CreatedAt.IsZero() {
-			bindings[i].CreatedAt = now
+		b := &bindings[i]
+		b.SubscriptionID = subID
+		if b.CreatedAt.IsZero() {
+			b.CreatedAt = now
+		} else {
+			b.CreatedAt = utcTime(b.CreatedAt)
 		}
-		if _, err := tx.ExecContext(ctx, `
+		if _, err := tx.Exec(ctx, `
 			INSERT INTO subscription_chains(subscription_id, chain_id, client_uuid, created_at)
-			VALUES(?, ?, ?, ?)`,
-			subID, bindings[i].ChainID, bindings[i].ClientUUID, formatTime(bindings[i].CreatedAt),
+			VALUES($1, $2, $3, $4)`,
+			subID, b.ChainID, b.ClientUUID, b.CreatedAt,
 		); err != nil {
 			return mapDBError("store: insert subscription chain", err)
 		}
 	}
 
-	if err := tx.Commit(); err != nil {
+	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("store: commit set subscription chains: %w", err)
 	}
 	committed = true
 	return nil
 }
 
-func listSubscriptionChainsQuery(ctx context.Context, q queryable, where string, args ...any) ([]SubscriptionChain, error) {
+func listSubscriptionChainsQuery(ctx context.Context, q pgQuerier, where string, args ...any) ([]SubscriptionChain, error) {
 	query := `SELECT subscription_id, chain_id, client_uuid, created_at FROM subscription_chains`
 	if where != "" {
 		query += ` WHERE ` + where
 	}
 	query += ` ORDER BY subscription_id ASC, chain_id ASC`
 
-	rows, err := q.QueryContext(ctx, query, args...)
+	rows, err := q.Query(ctx, query, args...)
 	if err != nil {
 		return nil, mapDBError("store: list subscription chains", err)
 	}
-	defer func() { _ = rows.Close() }()
+	defer rows.Close()
 
 	var out []SubscriptionChain
 	for rows.Next() {
-		var (
-			sc         SubscriptionChain
-			createdRaw string
-		)
-		if err := rows.Scan(&sc.SubscriptionID, &sc.ChainID, &sc.ClientUUID, &createdRaw); err != nil {
+		var sc SubscriptionChain
+		if err := rows.Scan(&sc.SubscriptionID, &sc.ChainID, &sc.ClientUUID, &sc.CreatedAt); err != nil {
 			return nil, fmt.Errorf("store: scan subscription chain: %w", err)
 		}
-		var parseErr error
-		if sc.CreatedAt, parseErr = parseTime(createdRaw); parseErr != nil {
-			return nil, parseErr
-		}
+		sc.CreatedAt = utcTime(sc.CreatedAt)
 		out = append(out, sc)
 	}
 	if err := rows.Err(); err != nil {
@@ -880,10 +851,10 @@ func listSubscriptionChainsQuery(ctx context.Context, q queryable, where string,
 
 // ListSubscriptionChains returns all chain bindings for a subscription ordered by chain_id ASC.
 func (s *Store) ListSubscriptionChains(ctx context.Context, subID int64) ([]SubscriptionChain, error) {
-	return listSubscriptionChainsQuery(ctx, s.reader(), "subscription_id = ?", subID)
+	return listSubscriptionChainsQuery(ctx, s.pool, "subscription_id = $1", subID)
 }
 
 // ListAllSubscriptionChains returns all subscription-to-chain bindings ordered by subscription_id ASC, chain_id ASC.
 func (s *Store) ListAllSubscriptionChains(ctx context.Context) ([]SubscriptionChain, error) {
-	return listSubscriptionChainsQuery(ctx, s.reader(), "")
+	return listSubscriptionChainsQuery(ctx, s.pool, "")
 }

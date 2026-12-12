@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -21,9 +20,7 @@ import (
 
 func TestChainServicePreferTransitValidationAndHonestDegradedProbe(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(filepath.Join(t.TempDir(), "data", "prefer.db"))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = st.Close() })
+	st := openTestStore(t)
 
 	key := make([]byte, 32)
 	for i := range key {
@@ -236,9 +233,7 @@ func TestChainServicePreferTransitValidationAndHonestDegradedProbe(t *testing.T)
 
 func TestLiveCollectorSnapshotSurfacesTransitDegradedInTelegramProviders(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(filepath.Join(t.TempDir(), "data", "tg-prefer.db"))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = st.Close() })
+	st := openTestStore(t)
 
 	key := make([]byte, 32)
 	for i := range key {
@@ -396,9 +391,7 @@ func (c *preferCoreAgentClient) RestartCore(ctx context.Context, _ *proto.Restar
 
 func TestChainServiceRejectsHop0TransitFamilyOnCreateAndUpdate(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(filepath.Join(t.TempDir(), "data", "hop0.db"))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = st.Close() })
+	st := openTestStore(t)
 
 	key := make([]byte, 32)
 	for i := range key {

@@ -2,13 +2,14 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"math"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // NodeTrafficMode identifies how a node's traffic counters are reconciled in ApplyNodeTrafficBatch.
@@ -98,7 +99,7 @@ type trafficPair struct {
 }
 
 // ReconcileNodeCumulativeCounters computes incremental per-email deltas and minimal
-// SQLite baseline mutations from raw cumulative Xray counters without mutating inputs.
+// PostgreSQL baseline mutations from raw cumulative Xray counters without mutating inputs.
 // When emailFilter is non-nil, entries where emailFilter(trimmedEmail) is false are ignored.
 func ReconcileNodeCumulativeCounters(
 	nodeID int64,
@@ -113,7 +114,7 @@ func ReconcileNodeCumulativeCounters(
 	if now.IsZero() {
 		now = nowUTC()
 	} else {
-		now = now.UTC()
+		now = utcTime(now)
 	}
 
 	curID := strings.TrimSpace(instanceID)
@@ -314,26 +315,25 @@ func shouldPersistBaselineRow(existed bool, prev NodeTrafficBaseline, cur traffi
 	return cur.up != prev.UplinkBytes || cur.down != prev.DownlinkBytes
 }
 
-// GetNodeTrafficState fetches the persisted cumulative traffic epoch metadata for nodeID
-// via the read-only WAL pool.
+// GetNodeTrafficState fetches the persisted cumulative traffic epoch metadata for nodeID.
 func (s *Store) GetNodeTrafficState(ctx context.Context, nodeID int64) (NodeTrafficState, bool, error) {
 	if nodeID <= 0 {
 		return NodeTrafficState{}, false, fmt.Errorf("%w: node_id must be > 0", ErrInvalidInput)
 	}
-	return queryNodeTrafficState(ctx, s.reader(), nodeID)
+	return queryNodeTrafficState(ctx, s.pool, nodeID)
 }
 
 // ListNodeTrafficBaselines fetches all stored cumulative baseline rows for nodeID
-// ordered by xray_email ASC via the read-only WAL pool.
+// ordered by xray_email ASC.
 func (s *Store) ListNodeTrafficBaselines(ctx context.Context, nodeID int64) ([]NodeTrafficBaseline, error) {
 	if nodeID <= 0 {
 		return nil, fmt.Errorf("%w: node_id must be > 0", ErrInvalidInput)
 	}
-	return queryNodeTrafficBaselinesSlice(ctx, s.reader(), nodeID)
+	return queryNodeTrafficBaselinesSlice(ctx, s.pool, nodeID)
 }
 
 // LoadNodeTrafficBaselineState loads a node's traffic epoch state and all per-email
-// baselines from a single consistent read-only WAL snapshot.
+// baselines from a single consistent read-only REPEATABLE READ snapshot.
 func (s *Store) LoadNodeTrafficBaselineState(
 	ctx context.Context,
 	nodeID int64,
@@ -341,11 +341,14 @@ func (s *Store) LoadNodeTrafficBaselineState(
 	if nodeID <= 0 {
 		return NodeTrafficState{}, false, nil, fmt.Errorf("%w: node_id must be > 0", ErrInvalidInput)
 	}
-	tx, err := s.reader().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{
+		AccessMode: pgx.ReadOnly,
+		IsoLevel:   pgx.RepeatableRead,
+	})
 	if err != nil {
 		return NodeTrafficState{}, false, nil, mapDBError("store: begin ro traffic baseline snapshot", err)
 	}
-	defer func() { _ = tx.Rollback() }()
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	state, hasState, err := queryNodeTrafficState(ctx, tx, nodeID)
 	if err != nil {
@@ -360,7 +363,7 @@ func (s *Store) LoadNodeTrafficBaselineState(
 
 // ApplyNodeTrafficBatch atomically reconciles cumulative node baselines (and legacy deltas),
 // executes scheduled UTC subscription quota resets, increments subscriptions.traffic_used_bytes,
-// and applies automatic quota/expiry status transitions in one SQLite RW transaction.
+// and applies automatic quota/expiry status transitions in one PostgreSQL transaction.
 // Concurrently deleted nodes are skipped cleanly without rolling back other nodes in the batch.
 func (s *Store) ApplyNodeTrafficBatch(
 	ctx context.Context,
@@ -371,7 +374,7 @@ func (s *Store) ApplyNodeTrafficBatch(
 	if now.IsZero() {
 		now = nowUTC()
 	} else {
-		now = now.UTC()
+		now = utcTime(now)
 	}
 	resolveEmail := opts.ResolveSubscriptionEmail
 	if resolveEmail == nil {
@@ -382,16 +385,22 @@ func (s *Store) ApplyNodeTrafficBatch(
 		return ok
 	}
 
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return ApplyNodeTrafficBatchResult{}, mapDBError("store: begin apply node traffic batch", err)
 	}
 	committed := false
 	defer func() {
 		if !committed {
-			_ = tx.Rollback()
+			_ = tx.Rollback(ctx)
 		}
 	}()
+
+	// Serialize concurrent traffic accounting batches per schema to prevent
+	// lost baseline deltas or lock-order deadlocks across nodes and subscriptions.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('waygate:traffic_batch'), hashtext(current_schema()))`); err != nil {
+		return ApplyNodeTrafficBatchResult{}, mapDBError("store: lock apply node traffic batch", err)
+	}
 
 	var res ApplyNodeTrafficBatchResult
 	deltaByEmail := make(map[string]int64)
@@ -409,7 +418,7 @@ func (s *Store) ApplyNodeTrafficBatch(
 	}
 	res.ActiveStatusChanged = statusChanged
 
-	if err := tx.Commit(); err != nil {
+	if err := tx.Commit(ctx); err != nil {
 		return ApplyNodeTrafficBatchResult{}, mapDBError("store: commit apply node traffic batch", err)
 	}
 	committed = true
@@ -418,7 +427,7 @@ func (s *Store) ApplyNodeTrafficBatch(
 
 func applySingleNodeTrafficTx(
 	ctx context.Context,
-	tx *sql.Tx,
+	tx pgx.Tx,
 	entry NodeTrafficBatchEntry,
 	now time.Time,
 	resolveEmail func(string) (string, bool),
@@ -429,7 +438,7 @@ func applySingleNodeTrafficTx(
 	if entry.NodeID <= 0 {
 		return nil
 	}
-	exists, err := nodeExistsTx(ctx, tx, entry.NodeID)
+	exists, err := lockNodeExistsTx(ctx, tx, entry.NodeID)
 	if err != nil {
 		return err
 	}
@@ -457,7 +466,7 @@ func applySingleNodeTrafficTx(
 
 func applyCumulativeNodeTx(
 	ctx context.Context,
-	tx *sql.Tx,
+	tx pgx.Tx,
 	entry NodeTrafficBatchEntry,
 	now time.Time,
 	resolveEmail func(string) (string, bool),
@@ -485,7 +494,7 @@ func applyCumulativeNodeTx(
 	)
 
 	if rec.ResetBaselines {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM node_traffic_baselines WHERE node_id = ?`, entry.NodeID); err != nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM node_traffic_baselines WHERE node_id = $1`, entry.NodeID); err != nil {
 			return mapDBError("store: reset node traffic baselines", err)
 		}
 	}
@@ -505,7 +514,7 @@ func applyCumulativeNodeTx(
 
 func applyLegacyNodeTx(
 	ctx context.Context,
-	tx *sql.Tx,
+	tx pgx.Tx,
 	entry NodeTrafficBatchEntry,
 	now time.Time,
 	resolveEmail func(string) (string, bool),
@@ -519,9 +528,6 @@ func applyLegacyNodeTx(
 	if err != nil {
 		return err
 	}
-	// Mark seed needed only when a legacy agent actually billed positive deltas (pre-existing
-	// upgraded nodes are already seeded by migration 0014; empty responses during a Health/Metrics
-	// stop race on a fresh cumulative node must never flip needs_baseline_seed).
 	if hasState && state.NeedsBaselineSeed {
 		return nil
 	}
@@ -561,19 +567,18 @@ func accumulateResolvedDeltas(
 
 func applySubscriptionQuotasTx(
 	ctx context.Context,
-	tx *sql.Tx,
+	tx pgx.Tx,
 	deltaByEmail map[string]int64,
 	now time.Time,
 ) (bool, error) {
-	subs, err := listSubscriptionsQuery(ctx, tx)
+	subs, err := listSubscriptionsForUpdateTx(ctx, tx)
 	if err != nil {
 		return false, err
 	}
 	activeStatusChanged := false
-	nowStr := formatTime(now)
 	for i := range subs {
 		sub := subs[i]
-		changed, err := updateOneSubscriptionQuotaTx(ctx, tx, sub, deltaByEmail[sub.XrayEmail], now, nowStr)
+		changed, err := updateOneSubscriptionQuotaTx(ctx, tx, sub, deltaByEmail[sub.XrayEmail], now)
 		if err != nil {
 			return false, err
 		}
@@ -586,11 +591,10 @@ func applySubscriptionQuotasTx(
 
 func updateOneSubscriptionQuotaTx(
 	ctx context.Context,
-	tx *sql.Tx,
+	tx pgx.Tx,
 	sub Subscription,
 	delta int64,
 	now time.Time,
-	nowStr string,
 ) (bool, error) {
 	prevStatus := sub.Status
 	resetApplied := ShouldResetSubscriptionTraffic(sub, now)
@@ -612,11 +616,11 @@ func updateOneSubscriptionQuotaTx(
 		return false, nil
 	}
 
-	if _, err := tx.ExecContext(ctx, `
+	if _, err := tx.Exec(ctx, `
 		UPDATE subscriptions
-		SET traffic_used_bytes = ?, last_reset_at = ?, status = ?, updated_at = ?
-		WHERE id = ?`,
-		sub.TrafficUsedBytes, formatNullTime(sub.LastResetAt), targetStatus, nowStr, sub.ID,
+		SET traffic_used_bytes = $1, last_reset_at = $2, status = $3, updated_at = $4
+		WHERE id = $5`,
+		sub.TrafficUsedBytes, utcPtrTime(sub.LastResetAt), targetStatus, now, sub.ID,
 	); err != nil {
 		return false, mapDBError("store: update subscription traffic and quota", err)
 	}
@@ -691,15 +695,15 @@ func startOfUTCMonth(t time.Time) time.Time {
 	return time.Date(u.Year(), u.Month(), 1, 0, 0, 0, 0, time.UTC)
 }
 
-type sqlQuerier interface {
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+type pgQuerier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-func nodeExistsTx(ctx context.Context, q sqlQuerier, nodeID int64) (bool, error) {
+func lockNodeExistsTx(ctx context.Context, q pgQuerier, nodeID int64) (bool, error) {
 	var exists int
-	err := q.QueryRowContext(ctx, `SELECT 1 FROM nodes WHERE id = ?`, nodeID).Scan(&exists)
-	if errors.Is(err, sql.ErrNoRows) {
+	err := q.QueryRow(ctx, `SELECT 1 FROM nodes WHERE id = $1 FOR UPDATE`, nodeID).Scan(&exists)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
@@ -708,53 +712,41 @@ func nodeExistsTx(ctx context.Context, q sqlQuerier, nodeID int64) (bool, error)
 	return true, nil
 }
 
-func queryNodeTrafficState(ctx context.Context, q sqlQuerier, nodeID int64) (NodeTrafficState, bool, error) {
-	var (
-		st         NodeTrafficState
-		needsSeed  int
-		updatedRaw string
-	)
-	err := q.QueryRowContext(ctx, `
+func queryNodeTrafficState(ctx context.Context, q pgQuerier, nodeID int64) (NodeTrafficState, bool, error) {
+	var st NodeTrafficState
+	err := q.QueryRow(ctx, `
 		SELECT node_id, instance_id, needs_baseline_seed, updated_at
 		FROM node_traffic_state
-		WHERE node_id = ?`, nodeID,
-	).Scan(&st.NodeID, &st.InstanceID, &needsSeed, &updatedRaw)
-	if errors.Is(err, sql.ErrNoRows) {
+		WHERE node_id = $1`, nodeID,
+	).Scan(&st.NodeID, &st.InstanceID, &st.NeedsBaselineSeed, &st.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return NodeTrafficState{NodeID: nodeID}, false, nil
 	}
 	if err != nil {
 		return NodeTrafficState{}, false, mapDBError("store: get node traffic state", err)
 	}
-	st.NeedsBaselineSeed = intToBool(needsSeed)
-	if st.UpdatedAt, err = parseTime(updatedRaw); err != nil {
-		return NodeTrafficState{}, false, err
-	}
+	st.UpdatedAt = utcTime(st.UpdatedAt)
 	return st, true, nil
 }
 
-func queryNodeTrafficBaselinesSlice(ctx context.Context, q sqlQuerier, nodeID int64) ([]NodeTrafficBaseline, error) {
-	rows, err := q.QueryContext(ctx, `
+func queryNodeTrafficBaselinesSlice(ctx context.Context, q pgQuerier, nodeID int64) ([]NodeTrafficBaseline, error) {
+	rows, err := q.Query(ctx, `
 		SELECT node_id, xray_email, uplink_bytes, downlink_bytes, updated_at
 		FROM node_traffic_baselines
-		WHERE node_id = ?
+		WHERE node_id = $1
 		ORDER BY xray_email ASC`, nodeID)
 	if err != nil {
 		return nil, mapDBError("store: list node traffic baselines", err)
 	}
-	defer func() { _ = rows.Close() }()
+	defer rows.Close()
 
 	var out []NodeTrafficBaseline
 	for rows.Next() {
-		var (
-			b          NodeTrafficBaseline
-			updatedRaw string
-		)
-		if err := rows.Scan(&b.NodeID, &b.XrayEmail, &b.UplinkBytes, &b.DownlinkBytes, &updatedRaw); err != nil {
+		var b NodeTrafficBaseline
+		if err := rows.Scan(&b.NodeID, &b.XrayEmail, &b.UplinkBytes, &b.DownlinkBytes, &b.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("store: scan node traffic baseline: %w", err)
 		}
-		if b.UpdatedAt, err = parseTime(updatedRaw); err != nil {
-			return nil, err
-		}
+		b.UpdatedAt = utcTime(b.UpdatedAt)
 		out = append(out, b)
 	}
 	if err := rows.Err(); err != nil {
@@ -763,7 +755,7 @@ func queryNodeTrafficBaselinesSlice(ctx context.Context, q sqlQuerier, nodeID in
 	return out, nil
 }
 
-func queryNodeTrafficBaselinesMap(ctx context.Context, q sqlQuerier, nodeID int64) (map[string]NodeTrafficBaseline, error) {
+func queryNodeTrafficBaselinesMap(ctx context.Context, q pgQuerier, nodeID int64) (map[string]NodeTrafficBaseline, error) {
 	slice, err := queryNodeTrafficBaselinesSlice(ctx, q, nodeID)
 	if err != nil {
 		return nil, err
@@ -775,13 +767,13 @@ func queryNodeTrafficBaselinesMap(ctx context.Context, q sqlQuerier, nodeID int6
 	return out, nil
 }
 
-func listSubscriptionsQuery(ctx context.Context, q sqlQuerier) ([]Subscription, error) {
-	rows, err := q.QueryContext(ctx,
-		`SELECT `+subscriptionSelectColumns+subscriptionFromJoin+` ORDER BY u.username ASC, s.name ASC, s.id ASC`)
+func listSubscriptionsForUpdateTx(ctx context.Context, tx pgx.Tx) ([]Subscription, error) {
+	rows, err := tx.Query(ctx,
+		`SELECT `+subscriptionSelectColumns+subscriptionFromJoin+` ORDER BY u.username ASC, s.name ASC, s.id ASC FOR UPDATE OF s`)
 	if err != nil {
 		return nil, mapDBError("store: list subscriptions in tx", err)
 	}
-	defer func() { _ = rows.Close() }()
+	defer rows.Close()
 
 	var out []Subscription
 	for rows.Next() {
@@ -797,19 +789,21 @@ func listSubscriptionsQuery(ctx context.Context, q sqlQuerier) ([]Subscription, 
 	return out, nil
 }
 
-func upsertNodeTrafficStateTx(ctx context.Context, tx *sql.Tx, st NodeTrafficState) error {
+func upsertNodeTrafficStateTx(ctx context.Context, tx pgx.Tx, st NodeTrafficState) error {
 	updatedAt := st.UpdatedAt
 	if updatedAt.IsZero() {
 		updatedAt = nowUTC()
+	} else {
+		updatedAt = utcTime(updatedAt)
 	}
-	_, err := tx.ExecContext(ctx, `
+	_, err := tx.Exec(ctx, `
 		INSERT INTO node_traffic_state(node_id, instance_id, needs_baseline_seed, updated_at)
-		VALUES(?, ?, ?, ?)
+		VALUES($1, $2, $3, $4)
 		ON CONFLICT(node_id) DO UPDATE SET
 			instance_id = excluded.instance_id,
 			needs_baseline_seed = excluded.needs_baseline_seed,
 			updated_at = excluded.updated_at`,
-		st.NodeID, st.InstanceID, boolToInt(st.NeedsBaselineSeed), formatTime(updatedAt),
+		st.NodeID, st.InstanceID, st.NeedsBaselineSeed, updatedAt,
 	)
 	if err != nil {
 		return mapDBError("store: upsert node traffic state", err)
@@ -817,19 +811,21 @@ func upsertNodeTrafficStateTx(ctx context.Context, tx *sql.Tx, st NodeTrafficSta
 	return nil
 }
 
-func upsertNodeTrafficBaselineTx(ctx context.Context, tx *sql.Tx, b NodeTrafficBaseline) error {
+func upsertNodeTrafficBaselineTx(ctx context.Context, tx pgx.Tx, b NodeTrafficBaseline) error {
 	updatedAt := b.UpdatedAt
 	if updatedAt.IsZero() {
 		updatedAt = nowUTC()
+	} else {
+		updatedAt = utcTime(updatedAt)
 	}
-	_, err := tx.ExecContext(ctx, `
+	_, err := tx.Exec(ctx, `
 		INSERT INTO node_traffic_baselines(node_id, xray_email, uplink_bytes, downlink_bytes, updated_at)
-		VALUES(?, ?, ?, ?, ?)
+		VALUES($1, $2, $3, $4, $5)
 		ON CONFLICT(node_id, xray_email) DO UPDATE SET
 			uplink_bytes = excluded.uplink_bytes,
 			downlink_bytes = excluded.downlink_bytes,
 			updated_at = excluded.updated_at`,
-		b.NodeID, b.XrayEmail, b.UplinkBytes, b.DownlinkBytes, formatTime(updatedAt),
+		b.NodeID, b.XrayEmail, b.UplinkBytes, b.DownlinkBytes, updatedAt,
 	)
 	if err != nil {
 		return mapDBError("store: upsert node traffic baseline", err)

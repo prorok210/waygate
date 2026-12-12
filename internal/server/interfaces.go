@@ -320,10 +320,6 @@ type Config struct {
 	// AgentTunnelPublicURL is the configured public tls:// or wss:// URL advertised in join commands.
 	AgentTunnelPublicURL string
 
-	// BackupDir is an optional base directory for atomic 0700 SQLite backup staging.
-	// When empty, os.TempDir() is used via os.MkdirTemp with 0700 permissions and cleanup.
-	BackupDir string
-
 	SubBaseURL          string
 	SubMirrorURLs       []string
 	SubPrefix           string

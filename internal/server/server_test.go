@@ -35,6 +35,7 @@ import (
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/store"
+	"github.com/prorok210/waygate/internal/store/storetest"
 	"github.com/prorok210/waygate/internal/sub"
 	"github.com/prorok210/waygate/internal/upstream"
 	"github.com/prorok210/waygate/internal/xray"
@@ -125,11 +126,7 @@ type testEnv struct {
 
 func openTestStore(t *testing.T) *store.Store {
 	t.Helper()
-	dbPath := filepath.Join(t.TempDir(), "data", "test.db")
-	st, err := store.Open(dbPath)
-	require.NoError(t, err, "open store")
-	t.Cleanup(func() { _ = st.Close() })
-	return st
+	return storetest.Open(t)
 }
 
 func newTestEnv(t *testing.T, opts ...func(*Config)) *testEnv {
@@ -3287,201 +3284,76 @@ func TestNotifyTestEndpoint(t *testing.T) {
 	assert.Contains(t, auditBody, `"notify.test.failed"`)
 }
 
-func TestSystemBackupEndpoint(t *testing.T) {
-	// Open a file-backed SQLite store in a 0700 subdirectory.
-	dbDir := filepath.Join(t.TempDir(), "db")
-	dbPath := filepath.Join(dbDir, "waygate.db")
-	st, err := store.Open(dbPath)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = st.Close() })
+func TestReadyEndpoint(t *testing.T) {
+	env := newTestEnv(t)
 
-	backupBaseDir := filepath.Join(t.TempDir(), "backups")
-	now := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
-	nowFn := func() time.Time { return now }
-
-	key := make([]byte, crypto.KeySize)
-	_, err = rand.Read(key)
-	require.NoError(t, err)
-	box, err := crypto.NewBox(key)
-	require.NoError(t, err)
-
-	srv, err := New(Config{
-		Store:     st,
-		Cipher:    box,
-		BackupDir: backupBaseDir,
-		RateLimiter: auth.NewRateLimiter(auth.RateLimiterConfig{
-			Limit:      2, // 2 backup calls; 3rd hits 429
-			Window:     time.Minute,
-			MaxEntries: 64,
-			Now:        nowFn,
-		}),
-		Now: nowFn,
-	})
-	require.NoError(t, err)
-	adminPwd, adminHash := getCachedTestAdminCreds(t)
-	admin := &store.Admin{
-		Username:           "admin",
-		PasswordHash:       adminHash,
-		RecoveryHashesJSON: "[]",
-		CreatedAt:          now,
-		UpdatedAt:          now,
-	}
-	require.NoError(t, st.CreateAdmin(context.Background(), admin))
-	env := &testEnv{srv: srv, st: st, box: box, now: now, adminID: admin.ID, adminPwd: adminPwd}
-	sess := env.fastLogin(t)
-
-	// Security & protocol checks.
-	require.Equal(t, http.StatusUnauthorized, env.doReq(http.MethodPost, "/api/v1/system/backup", nil, nil).Code)
-	require.Equal(t, http.StatusForbidden, env.doReq(http.MethodPost, "/api/v1/system/backup", nil, &clientSession{cookies: sess.cookies}).Code)
-	require.Equal(t, http.StatusMethodNotAllowed, env.doReq(http.MethodGet, "/api/v1/system/backup", nil, sess).Code)
-
-	// Successful download with empty body and NO Content-Type (matching web/src/api/client.ts).
-	rec := env.doReqWithHeaders(http.MethodPost, "/api/v1/system/backup", nil, sess, map[string]string{
-		"Accept": "application/octet-stream, application/json",
-	})
-	require.Equal(t, http.StatusOK, rec.Code, "POST /system/backup failed: %s", rec.Body.String())
-	assert.Equal(t, "application/octet-stream", rec.Header().Get("Content-Type"))
-	assert.Equal(t, `attachment; filename="waygate-backup.db"`, rec.Header().Get("Content-Disposition"))
+	// Public readiness probe requires no session cookie and returns 200 ready when PostgreSQL is reachable.
+	rec := env.doReq(http.MethodGet, "/api/v1/ready", nil, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
 	assert.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
-	bodyBytes := rec.Body.Bytes()
-	assert.Equal(t, strconv.Itoa(len(bodyBytes)), rec.Header().Get("Content-Length"))
-	const sqliteMagic = "SQLite format 3\x00"
-	require.True(t, bytes.HasPrefix(bodyBytes, []byte(sqliteMagic)), "backup payload does not start with SQLite magic header (len=%d)", len(bodyBytes))
+	var readyResp ReadyResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &readyResp))
+	assert.Equal(t, "ready", readyResp.Status)
 
-	// Verify downloaded snapshot opens cleanly as a valid SQLite Waygate DB with data intact.
-	verifyDir := filepath.Join(t.TempDir(), "verify")
-	require.NoError(t, os.MkdirAll(verifyDir, 0o700))
-	verifyPath := filepath.Join(verifyDir, "restored.db")
-	require.NoError(t, os.WriteFile(verifyPath, bodyBytes, 0o600))
-	restoredStore, err := store.Open(verifyPath)
-	require.NoError(t, err)
-	restoredAdmin, err := restoredStore.GetAdminByUsername(context.Background(), "admin")
-	_ = restoredStore.Close()
-	require.NoError(t, err)
-	assert.Equal(t, "admin", restoredAdmin.Username)
+	// Unsupported HTTP methods return 405 Method Not Allowed.
+	recPost := env.doReq(http.MethodPost, "/api/v1/ready", nil, nil)
+	require.Equal(t, http.StatusMethodNotAllowed, recPost.Code)
+	assert.Equal(t, http.MethodGet, recPost.Header().Get("Allow"))
 
-	// Verify temporary staging directory inside backupBaseDir was cleaned up.
-	entries, err := os.ReadDir(backupBaseDir)
-	require.NoError(t, err)
-	assert.Empty(t, entries)
-
-	// Verify audit entry was recorded with bytes.
-	auditRec := env.doReq(http.MethodGet, "/api/v1/audit?action=system.backup", nil, sess)
-	require.Equal(t, http.StatusOK, auditRec.Code)
-	var auditResp ListEnvelope[AuditDTO]
-	require.NoError(t, json.Unmarshal(auditRec.Body.Bytes(), &auditResp))
-	require.Len(t, auditResp.Items, 1)
-	assert.Contains(t, string(auditResp.Items[0].Meta), strconv.Itoa(len(bodyBytes)))
-
-	// Second call with empty JSON object `{}` succeeds; third call hits rate limit (429).
-	require.Equal(t, http.StatusOK, env.doReq(http.MethodPost, "/api/v1/system/backup", map[string]any{}, sess).Code)
-	r3 := env.doReq(http.MethodPost, "/api/v1/system/backup", nil, sess)
-	require.Equal(t, http.StatusTooManyRequests, r3.Code)
-	assert.NotEmpty(t, r3.Header().Get("Retry-After"))
-
-	// Default BackupDir ("") uses os.TempDir() cleanly as well.
-	envDefaultDir := newTestEnv(t)
-	sessDefault := envDefaultDir.fastLogin(t)
-	recDef := envDefaultDir.doReq(http.MethodPost, "/api/v1/system/backup", nil, sessDefault)
-	require.Equal(t, http.StatusOK, recDef.Code)
-	assert.True(t, bytes.HasPrefix(recDef.Body.Bytes(), []byte(sqliteMagic)))
-
-	// Symlink BackupDir must fail closed.
-	realTarget := filepath.Join(t.TempDir(), "real")
-	require.NoError(t, os.MkdirAll(realTarget, 0o700))
-	symLinkDir := filepath.Join(t.TempDir(), "sym-backup")
-	require.NoError(t, os.Symlink(realTarget, symLinkDir))
-	envSym := newTestEnv(t, func(cfg *Config) {
-		cfg.BackupDir = symLinkDir
-	})
-	sessSym := envSym.fastLogin(t)
-	require.Equal(t, http.StatusInternalServerError, envSym.doReq(http.MethodPost, "/api/v1/system/backup", nil, sessSym).Code)
-
-	// Loose-permission BackupDir (0755) must fail closed.
-	looseDir := filepath.Join(t.TempDir(), "loose-backup")
-	require.NoError(t, os.MkdirAll(looseDir, 0o755))
-	require.NoError(t, os.Chmod(looseDir, 0o755))
-	envLoose := newTestEnv(t, func(cfg *Config) {
-		cfg.BackupDir = looseDir
-	})
-	sessLoose := envLoose.fastLogin(t)
-	require.Equal(t, http.StatusInternalServerError, envLoose.doReq(http.MethodPost, "/api/v1/system/backup", nil, sessLoose).Code)
+	// When PostgreSQL pool is closed / unreachable, returns 503 unavailable without leaking internal errors.
+	require.NoError(t, env.st.Close())
+	recDown := env.doReq(http.MethodGet, "/api/v1/ready", nil, nil)
+	require.Equal(t, http.StatusServiceUnavailable, recDown.Code)
+	bodyStr := recDown.Body.String()
+	assert.NotContains(t, bodyStr, "postgres")
+	assert.NotContains(t, bodyStr, "closed")
+	assert.NotContains(t, bodyStr, "waygate_test")
+	var unavailResp ReadyResponse
+	require.NoError(t, json.Unmarshal(recDown.Body.Bytes(), &unavailResp))
+	assert.Equal(t, "unavailable", unavailResp.Status)
 }
 
-func TestSystemBackupTCPStreamingNoLeftoverStagingFiles(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "db", "waygate.db")
-	st, err := store.Open(dbPath)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = st.Close() })
-
-	backupBaseDir := filepath.Join(t.TempDir(), "backups")
-	now := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
-	nowFn := func() time.Time { return now }
-
-	key := make([]byte, crypto.KeySize)
-	_, err = rand.Read(key)
-	require.NoError(t, err)
-	box, err := crypto.NewBox(key)
-	require.NoError(t, err)
-
-	srv, err := New(Config{
-		Store:     st,
-		Cipher:    box,
-		BackupDir: backupBaseDir,
-		RateLimiter: auth.NewRateLimiter(auth.RateLimiterConfig{
-			Limit:      20,
-			Window:     time.Minute,
-			MaxEntries: 64,
-			Now:        nowFn,
-		}),
-		Now: nowFn,
-	})
-	require.NoError(t, err)
-
-	adminPwd, adminHash := getCachedTestAdminCreds(t)
-	admin := &store.Admin{
-		Username:           "admin",
-		PasswordHash:       adminHash,
-		RecoveryHashesJSON: "[]",
-		CreatedAt:          now,
-		UpdatedAt:          now,
-	}
-	require.NoError(t, st.CreateAdmin(context.Background(), admin))
-	env := &testEnv{srv: srv, st: st, box: box, now: now, adminID: admin.ID, adminPwd: adminPwd}
+func TestSystemDatabaseEndpoint(t *testing.T) {
+	env := newTestEnv(t)
 	sess := env.fastLogin(t)
 
-	ts := httptest.NewServer(srv)
-	t.Cleanup(ts.Close)
+	// Requires authentication and GET method only; old backup route is 404.
+	require.Equal(t, http.StatusUnauthorized, env.doReq(http.MethodGet, "/api/v1/system/database", nil, nil).Code)
+	require.Equal(t, http.StatusMethodNotAllowed, env.doReq(http.MethodPost, "/api/v1/system/database", nil, sess).Code)
+	require.Equal(t, http.StatusNotFound, env.doReq(http.MethodPost, "/api/v1/system/backup", nil, sess).Code)
 
-	client := ts.Client()
-	const sqliteMagic = "SQLite format 3\x00"
+	rec := env.doReq(http.MethodGet, "/api/v1/system/database", nil, sess)
+	require.Equal(t, http.StatusOK, rec.Code, "GET /system/database failed: %s", rec.Body.String())
+	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+	assert.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
 
-	for i := range 10 {
-		req, reqErr := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/system/backup", strings.NewReader("{}"))
-		require.NoError(t, reqErr)
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Accept", "application/octet-stream, application/json")
-		req.Header.Set("Origin", ts.URL)
-		req.Header.Set("Sec-Fetch-Site", "same-origin")
-		req.Header.Set(auth.CSRFHeaderName, sess.csrf)
-		for _, c := range sess.cookies {
-			req.AddCookie(c)
-		}
-
-		resp, doErr := client.Do(req)
-		require.NoError(t, doErr, "attempt %d", i)
-		bodyBytes, readErr := io.ReadAll(resp.Body)
-		_ = resp.Body.Close()
-		require.NoError(t, readErr, "attempt %d", i)
-		require.Equal(t, http.StatusOK, resp.StatusCode, "attempt %d: body=%s", i, string(bodyBytes))
-		assert.Equal(t, strconv.Itoa(len(bodyBytes)), resp.Header.Get("Content-Length"), "attempt %d", i)
-		require.True(t, bytes.HasPrefix(bodyBytes, []byte(sqliteMagic)), "attempt %d: invalid sqlite magic", i)
-
-		entries, dirErr := os.ReadDir(backupBaseDir)
-		require.NoError(t, dirErr, "attempt %d", i)
-		assert.Empty(t, entries, "attempt %d: expected zero leftover staging files", i)
+	rawBody := rec.Body.String()
+	for _, forbidden := range []string{"postgres://", "postgresql://", "password", "waygate_test", "127.0.0.1", "55432"} {
+		assert.NotContains(t, rawBody, forbidden, "GET /system/database must never leak DSN or connection details")
 	}
+
+	var dbResp SystemDatabaseResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &dbResp))
+	assert.Equal(t, "postgresql", dbResp.Engine)
+	assert.Equal(t, "ok", dbResp.Status)
+	assert.NotEmpty(t, dbResp.ServerVersion)
+	assert.GreaterOrEqual(t, dbResp.SchemaVersion, 1)
+	assert.Positive(t, dbResp.Pool.MaxConns)
+	assert.GreaterOrEqual(t, dbResp.Pool.TotalConns, int32(0))
+	assert.GreaterOrEqual(t, dbResp.Pool.IdleConns, int32(0))
+	assert.GreaterOrEqual(t, dbResp.Pool.AcquiredConns, int32(0))
+
+	// Canceled request context degrades gracefully to status="degraded" without leaking driver details.
+	degradedInfo := env.st.DatabaseInfo(func() context.Context {
+		c, cancel := context.WithCancel(context.Background())
+		cancel()
+		return c
+	}())
+	assert.Equal(t, "postgresql", degradedInfo.Engine)
+	assert.Equal(t, "degraded", degradedInfo.Status)
+	assert.Empty(t, degradedInfo.ServerVersion)
+	assert.Zero(t, degradedInfo.SchemaVersion)
 }
 
 func TestNodeRealityKeyValidation(t *testing.T) {

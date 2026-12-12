@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
+	"github.com/prorok210/waygate/internal/store/storetest"
 	"github.com/prorok210/waygate/internal/xray"
 )
 
@@ -255,9 +255,7 @@ func TestReconcileError_RedactsInErrorAndLogValue(t *testing.T) {
 
 func TestReconcileCluster_StructuredLoggingAndErrorDiagnostics(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(filepath.Join(t.TempDir(), "data", "reconcile_diag.db"))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = st.Close() })
+	st := storetest.Open(t)
 
 	box := testCryptoBox(t)
 	priv, pub, sid := testRealityKeyPair(t)
@@ -418,9 +416,7 @@ func TestReconcileCluster_StructuredLoggingAndErrorDiagnostics(t *testing.T) {
 
 func TestReconcileCluster_PrePushValidationErrorPreservesNodeAndSentinel(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(filepath.Join(t.TempDir(), "data", "reconcile_prepush.db"))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = st.Close() })
+	st := storetest.Open(t)
 
 	box := testCryptoBox(t)
 	priv, pub, sid := testRealityKeyPair(t)
@@ -477,9 +473,8 @@ func TestReconcileCluster_PrePushValidationErrorPreservesNodeAndSentinel(t *test
 func TestReconcileCluster_DBAndDecryptErrorsUseStaticReasonAndLogDetails(t *testing.T) {
 	ctx := context.Background()
 
-	t.Run("sqlite read failure uses static reason and logs server-side detail", func(t *testing.T) {
-		st, err := store.Open(filepath.Join(t.TempDir(), "data", "reconcile_closed.db"))
-		require.NoError(t, err)
+	t.Run("database read failure uses static reason and logs server-side detail", func(t *testing.T) {
+		st := storetest.Open(t)
 		require.NoError(t, st.Close())
 
 		var logBuf bytes.Buffer
@@ -509,9 +504,7 @@ func TestReconcileCluster_DBAndDecryptErrorsUseStaticReasonAndLogDetails(t *test
 	})
 
 	t.Run("gateway decrypt failure uses static reason and logs server-side detail", func(t *testing.T) {
-		st, err := store.Open(filepath.Join(t.TempDir(), "data", "reconcile_gw_decrypt.db"))
-		require.NoError(t, err)
-		t.Cleanup(func() { _ = st.Close() })
+		st := storetest.Open(t)
 
 		box := testCryptoBox(t)
 		otherBox := testCryptoBox(t)

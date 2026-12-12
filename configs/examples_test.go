@@ -62,7 +62,14 @@ func TestWaygatedExampleConfig(t *testing.T) {
 	require.NoError(t, err, "config.LoadWithEnv(waygated.example.json)")
 
 	assert.Equal(t, "/var/lib/waygate", cfg.DataDir)
-	assert.Equal(t, filepath.Join("/var/lib/waygate", "waygate.db"), cfg.DBPath)
+	assert.Equal(t, "/etc/waygate/database.url", cfg.Database.URLFile)
+	assert.Empty(t, cfg.Database.URL())
+	assert.Equal(t, 25, cfg.Database.MaxConns)
+	assert.Equal(t, 2, cfg.Database.MinConns)
+	assert.Equal(t, 1800, cfg.Database.MaxConnLifetimeSec)
+	assert.Equal(t, 300, cfg.Database.MaxConnIdleSec)
+	assert.Equal(t, 10, cfg.Database.ConnectTimeoutSec)
+	assert.True(t, cfg.Database.AutoMigrate)
 	assert.Equal(t, filepath.Join("/var/lib/waygate", "master.key"), cfg.MasterKeyPath)
 	assert.Equal(t, filepath.Join("/var/lib/waygate", "pki"), cfg.PKIDir)
 	assert.Equal(t, "127.0.0.1:8090", cfg.AdminListen)
@@ -205,6 +212,7 @@ func TestSystemdUnitTemplates(t *testing.T) {
 	tests := []struct {
 		name             string
 		unitPath         string
+		wantAfter        string
 		wantUser         string
 		wantGroup        string
 		wantExecStart    string
@@ -218,6 +226,7 @@ func TestSystemdUnitTemplates(t *testing.T) {
 		{
 			name:             "waygated.service",
 			unitPath:         filepath.Join("..", "deploy", "systemd", "waygated.service"),
+			wantAfter:        "network-online.target postgresql.service",
 			wantUser:         "waygate",
 			wantGroup:        "waygate",
 			wantExecStart:    "/usr/local/bin/waygated serve --config /etc/waygate/waygated.json",
@@ -230,6 +239,7 @@ func TestSystemdUnitTemplates(t *testing.T) {
 			},
 			mustContainRO: []string{
 				"/etc/waygate/waygated.json",
+				waygatedCfg.Database.URLFile,
 				waygatedCfg.Telegram.BotTokenFile,
 				waygatedCfg.SecurityWebhook.SecretFile,
 			},
@@ -237,6 +247,7 @@ func TestSystemdUnitTemplates(t *testing.T) {
 		{
 			name:             "waygate-agent.service",
 			unitPath:         filepath.Join("..", "deploy", "systemd", "waygate-agent.service"),
+			wantAfter:        "network-online.target",
 			wantUser:         "waygate-agent",
 			wantGroup:        "xray",
 			wantExecStart:    "/usr/local/bin/waygate-agent serve --config /etc/waygate-agent/agent.json",
@@ -269,7 +280,7 @@ func TestSystemdUnitTemplates(t *testing.T) {
 
 			assert.NotEmpty(t, strings.TrimSpace(unit["Unit"]["Description"]), "[Unit] Description must be non-empty")
 			assert.NotEmpty(t, strings.TrimSpace(unit["Unit"]["Documentation"]), "[Unit] Documentation must be non-empty")
-			assert.Equal(t, "network-online.target", unit["Unit"]["After"], "[Unit] After")
+			assert.Equal(t, tc.wantAfter, unit["Unit"]["After"], "[Unit] After")
 			assert.Equal(t, "network-online.target", unit["Unit"]["Wants"], "[Unit] Wants")
 			assert.Equal(t, "multi-user.target", unit["Install"]["WantedBy"], "[Install] WantedBy")
 

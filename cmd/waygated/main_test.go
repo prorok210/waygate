@@ -39,6 +39,7 @@ import (
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
+	"github.com/prorok210/waygate/internal/store/storetest"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/xray"
 	"github.com/prorok210/waygate/web"
@@ -127,7 +128,18 @@ func randomTestPassword(t *testing.T) string {
 
 func writeTestConfigFile(t *testing.T, dir string, cfg map[string]any) string {
 	t.Helper()
-	raw, err := json.Marshal(cfg)
+	merged := make(map[string]any, len(cfg)+1)
+	for k, v := range cfg {
+		merged[k] = v
+	}
+	if _, hasDB := merged["database"]; !hasDB {
+		merged["database"] = map[string]any{
+			"url":       storetest.NewSchemaDSN(t),
+			"max_conns": 4,
+			"min_conns": 0,
+		}
+	}
+	raw, err := json.Marshal(merged)
 	require.NoError(t, err, "marshal config")
 	p := filepath.Join(dir, "waygated.json")
 	require.NoError(t, os.WriteFile(p, raw, 0o600), "write config")
@@ -148,8 +160,9 @@ func TestVersionSubcommand(t *testing.T) {
 	var out, errBuf bytes.Buffer
 	require.Equal(t, 2, run([]string{"version", "extra"}, nil, &out, &errBuf, noEnv))
 	require.Equal(t, 2, run(nil, nil, &out, &errBuf, noEnv))
-	assert.Contains(t, errBuf.String(), "usage: waygated <version|pki|reality|admin|backup|serve>")
+	assert.Contains(t, errBuf.String(), "usage: waygated <version|pki|reality|admin|migrate|serve>")
 	require.Equal(t, 2, run([]string{"unknown-cmd"}, nil, &out, &errBuf, noEnv))
+	require.Equal(t, 2, run([]string{"backup"}, nil, &out, &errBuf, noEnv))
 }
 
 func TestPKIInitAndIssueNodeCLI(t *testing.T) {
@@ -243,8 +256,14 @@ func TestPKIInitAndIssueNodeCLI(t *testing.T) {
 func TestAdminInitAndResetPasswordCLI(t *testing.T) {
 	dir := t.TempDir()
 	dataDir := filepath.Join(dir, "data")
+	dsn := storetest.NewSchemaDSN(t)
 	cfgPath := writeTestConfigFile(t, dir, map[string]any{
 		"data_dir": dataDir,
+		"database": map[string]any{
+			"url":       dsn,
+			"max_conns": 4,
+			"min_conns": 0,
+		},
 	})
 
 	pwd1 := randomTestPassword(t)
@@ -289,9 +308,9 @@ func TestAdminInitAndResetPasswordCLI(t *testing.T) {
 	assert.Equal(t, os.FileMode(0o600), keyInfo.Mode().Perm(), "master.key mode")
 
 	// Verify Argon2id hash stored and create a live session to verify reset-password revokes it.
-	st, err := store.Open(filepath.Join(dataDir, "waygate.db"))
-	require.NoError(t, err, "store.Open")
 	ctx := context.Background()
+	st, err := store.Open(ctx, store.OpenOptions{DSN: dsn, MaxConns: 4, MinConns: 0, AutoMigrate: true})
+	require.NoError(t, err, "store.Open")
 	adm, err := st.GetAdminByUsername(ctx, "admin")
 	require.NoError(t, err, "GetAdminByUsername")
 	assert.True(t, strings.HasPrefix(adm.PasswordHash, "$argon2id$v=19$m=65536,t=3,p=2$"), "unexpected hash format: %q", adm.PasswordHash)
@@ -316,7 +335,7 @@ func TestAdminInitAndResetPasswordCLI(t *testing.T) {
 	require.Equal(t, 0, code, "admin reset-password stderr=%s", errBuf.String())
 	assert.NotContains(t, out.String(), pwd2, "admin reset-password leaked password")
 
-	st, err = store.Open(filepath.Join(dataDir, "waygate.db"))
+	st, err = store.Open(ctx, store.OpenOptions{DSN: dsn, MaxConns: 4, MinConns: 0, AutoMigrate: true})
 	require.NoError(t, err, "reopen store")
 	defer func() { _ = st.Close() }()
 
@@ -382,7 +401,7 @@ func TestServeFailClosedBadConfigAndPartialPKI(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(partialPKI, "ca.crt"), []byte("not-a-cert"), 0o600), "write partial ca.crt")
 	cfgPartial := config.Default()
 	cfgPartial.DataDir = partialDataDir
-	cfgPartial.DBPath = filepath.Join(partialDataDir, "waygate.db")
+	setTestDatabase(t, &cfgPartial)
 	cfgPartial.MasterKeyPath = filepath.Join(partialDataDir, "master.key")
 	cfgPartial.PKIDir = partialPKI
 	_, err := NewApp(&cfgPartial)
@@ -395,7 +414,7 @@ func TestServeFailClosedBadConfigAndPartialPKI(t *testing.T) {
 	require.NoError(t, os.Symlink(emptyTarget, symPKIDir), "symlink pki dir")
 	cfgSymPKI := config.Default()
 	cfgSymPKI.DataDir = filepath.Join(dir, "sym-pki-data")
-	cfgSymPKI.DBPath = filepath.Join(cfgSymPKI.DataDir, "waygate.db")
+	setTestDatabase(t, &cfgSymPKI)
 	cfgSymPKI.MasterKeyPath = filepath.Join(cfgSymPKI.DataDir, "master.key")
 	cfgSymPKI.PKIDir = symPKIDir
 	_, err = NewApp(&cfgSymPKI)
@@ -405,7 +424,7 @@ func TestServeFailClosedBadConfigAndPartialPKI(t *testing.T) {
 	freshDataDir := filepath.Join(dir, "fresh-no-pki")
 	cfgFresh := config.Default()
 	cfgFresh.DataDir = freshDataDir
-	cfgFresh.DBPath = filepath.Join(freshDataDir, "waygate.db")
+	setTestDatabase(t, &cfgFresh)
 	cfgFresh.MasterKeyPath = filepath.Join(freshDataDir, "master.key")
 	cfgFresh.PKIDir = filepath.Join(freshDataDir, "pki")
 
@@ -455,7 +474,7 @@ func TestSecureCookiesAndAdapters(t *testing.T) {
 				dataDir := filepath.Join(t.TempDir(), "data")
 				cfg := config.Default()
 				cfg.DataDir = dataDir
-				cfg.DBPath = filepath.Join(dataDir, "waygate.db")
+				setTestDatabase(t, &cfg)
 				cfg.MasterKeyPath = filepath.Join(dataDir, "master.key")
 				cfg.PKIDir = filepath.Join(dataDir, "pki")
 				cfg.SecureCookies = tc.policy
@@ -493,7 +512,7 @@ func TestSecureCookiesAndAdapters(t *testing.T) {
 		dataDir := filepath.Join(t.TempDir(), "data")
 		cfg := config.Default()
 		cfg.DataDir = dataDir
-		cfg.DBPath = filepath.Join(dataDir, "waygate.db")
+		setTestDatabase(t, &cfg)
 		cfg.MasterKeyPath = filepath.Join(dataDir, "master.key")
 		cfg.PKIDir = filepath.Join(dataDir, "pki")
 
@@ -578,122 +597,86 @@ func (r *stubClusterReconciler) ReconcileCluster(_ context.Context) error {
 	return nil
 }
 
-func TestBackupCLI(t *testing.T) {
+func TestMigrateCLI(t *testing.T) {
 	dir := t.TempDir()
 	dataDir := filepath.Join(dir, "data")
+	dsn := storetest.NewSchemaDSN(t)
 	cfgPath := writeTestConfigFile(t, dir, map[string]any{
 		"data_dir": dataDir,
+		"database": map[string]any{
+			"url":          dsn,
+			"max_conns":    4,
+			"min_conns":    0,
+			"auto_migrate": false,
+		},
 	})
 
-	// Seed database with admin (using cached genuine Argon2id hash) and user.
-	dbPath := filepath.Join(dataDir, "waygate.db")
-	st, err := store.Open(dbPath)
-	require.NoError(t, err, "store.Open")
-	ctx := context.Background()
-	_, adminPwd := seedCachedTestAdmin(t, st, time.Now().UTC())
-	require.NoError(t, st.CreateUserWithSubscription(ctx, &store.User{
-		Username: "backup-alice",
-		Status:   "active",
-	}, &store.Subscription{
-		Name:                 "default",
-		XrayEmail:            "backup-alice/default",
-		VLESSUUID:            "11111111-2222-4333-8444-555555555555",
-		SubToken:             "subtok_backup_alice_0001",
-		Status:               "active",
-		TrafficResetStrategy: "none",
-	}), "CreateUserWithSubscription")
-	require.NoError(t, st.Close(), "Close seeded store")
-
-	// 1. Help flag exits 0; missing --out or extra positional args exit 2.
+	// 1. Help flag exits 0; unexpected positional args exit 2.
 	var out, errBuf bytes.Buffer
-	require.Equal(t, 0, run([]string{"backup", "--help"}, nil, &out, &errBuf, noEnv))
-	for _, badArgs := range [][]string{
-		{"backup", "--config", cfgPath},
-		{"backup", "--config", cfgPath, "--out", filepath.Join(dir, "x.db"), "extra"},
-		{"backup", "--db", "", "--out", filepath.Join(dir, "x.db")},
-		{"backup", "--config", cfgPath, "--out", ":memory:"},
-		{"backup", "--db", ":memory:", "--out", filepath.Join(dir, "x.db")},
-	} {
-		out.Reset()
-		errBuf.Reset()
-		require.Equal(t, 2, run(badArgs, nil, &out, &errBuf, noEnv), "backup %v stderr=%q", badArgs, errBuf.String())
-	}
-
-	// 2. Backup via --config creates 0700 parent dir + 0600 valid SQLite snapshot containing persisted data.
-	backupDir := filepath.Join(dir, "backups")
-	backupPath := filepath.Join(backupDir, "waygate-snap.db")
+	require.Equal(t, 0, run([]string{"migrate", "--help"}, nil, &out, &errBuf, noEnv))
 	out.Reset()
 	errBuf.Reset()
-	code := run([]string{"backup", "--config", cfgPath, "--out", backupPath}, nil, &out, &errBuf, noEnv)
-	require.Equal(t, 0, code, "backup via --config stderr=%s", errBuf.String())
-	assert.Contains(t, out.String(), backupPath)
-	assert.Contains(t, out.String(), "bytes")
-	assert.NotContains(t, out.String(), adminPwd, "backup stdout leaked password")
-	assert.NotContains(t, out.String(), "argon2id", "backup stdout leaked hash")
+	require.Equal(t, 2, run([]string{"migrate", "--config", cfgPath, "extra"}, nil, &out, &errBuf, noEnv))
 
-	bDirInfo, err := os.Stat(backupDir)
-	require.NoError(t, err, "stat backupDir")
-	assert.Equal(t, os.FileMode(0o700), bDirInfo.Mode().Perm(), "backupDir mode")
-
-	bFileInfo, err := os.Lstat(backupPath)
-	require.NoError(t, err, "lstat backupPath")
-	assert.Zero(t, bFileInfo.Mode()&os.ModeSymlink, "backup file must not be symlink")
-	assert.True(t, bFileInfo.Mode().IsRegular(), "backup file must be regular")
-	assert.Equal(t, os.FileMode(0o600), bFileInfo.Mode().Perm(), "backup file mode")
-	assert.Positive(t, bFileInfo.Size(), "backup file must be non-empty")
-
-	restored, err := store.Open(backupPath)
-	require.NoError(t, err, "store.Open(backupPath)")
-	adm, err := restored.GetAdminByUsername(ctx, "admin")
-	require.NoError(t, err, "restored admin lookup")
-	assert.Equal(t, "admin", adm.Username)
-	usr, err := restored.GetSubscriptionBySubToken(ctx, "subtok_backup_alice_0001")
-	require.NoError(t, err, "restored subscription lookup")
-	assert.Equal(t, "backup-alice", usr.Username)
-	require.NoError(t, restored.Close())
-
-	// 3. Backup via --db works cleanly without --config.
-	backupPath2 := filepath.Join(backupDir, "waygate-db-flag.db")
-	out.Reset()
-	errBuf.Reset()
-	code = run([]string{"backup", "--db", dbPath, "--out", backupPath2}, nil, &out, &errBuf, noEnv)
-	require.Equal(t, 0, code, "backup via --db stderr=%s", errBuf.String())
-	fi2, err := os.Lstat(backupPath2)
-	require.NoError(t, err, "lstat backupPath2")
-	assert.Equal(t, os.FileMode(0o600), fi2.Mode().Perm())
-	assert.Positive(t, fi2.Size())
-
-	// 4. Reject symlink destination (both existing target and dangling) and symlink ancestor dir.
-	realTarget := filepath.Join(dir, "keep-untouched.txt")
-	require.NoError(t, os.WriteFile(realTarget, []byte("sentinel-data"), 0o600), "write realTarget")
-	symDest := filepath.Join(backupDir, "sym-dest.db")
-	require.NoError(t, os.Symlink(realTarget, symDest), "symlink symDest")
-	out.Reset()
-	errBuf.Reset()
-	require.NotEqual(t, 0, run([]string{"backup", "--config", cfgPath, "--out", symDest}, nil, &out, &errBuf, noEnv))
-	gotSentinel, err := os.ReadFile(realTarget)
+	// 2. With auto_migrate=false on an unmigrated schema, NewApp fails closed with ErrSchemaOutOfDate.
+	cfgNoAuto, err := config.LoadWithEnv(cfgPath, noEnv)
 	require.NoError(t, err)
-	assert.Equal(t, "sentinel-data", string(gotSentinel), "symlink destination target was modified")
+	_, err = NewApp(cfgNoAuto)
+	require.ErrorIs(t, err, store.ErrSchemaOutOfDate)
 
-	danglingDest := filepath.Join(backupDir, "dangling-dest.db")
-	require.NoError(t, os.Symlink(filepath.Join(dir, "does-not-exist.db"), danglingDest), "symlink danglingDest")
-	require.NotEqual(t, 0, run([]string{"backup", "--config", cfgPath, "--out", danglingDest}, nil, &out, &errBuf, noEnv))
+	// 3. Running `waygated migrate --config` applies migrations, seeds built-in alert rules,
+	// prints schema_version without leaking DSN, and allows subsequent auto_migrate=false startup.
+	out.Reset()
+	errBuf.Reset()
+	code := run([]string{"migrate", "--config", cfgPath}, nil, &out, &errBuf, noEnv)
+	require.Equal(t, 0, code, "migrate stderr=%s", errBuf.String())
+	assert.Contains(t, out.String(), "schema_version=1")
+	assert.NotContains(t, out.String(), dsn, "migrate stdout must not leak DSN")
+	assert.NotContains(t, out.String(), "waygate:waygate", "migrate stdout must not leak credentials")
 
-	symDir := filepath.Join(dir, "sym-backup-dir")
-	require.NoError(t, os.Symlink(backupDir, symDir), "symlink symDir")
-	require.NotEqual(t, 0, run([]string{"backup", "--config", cfgPath, "--out", filepath.Join(symDir, "snap.db")}, nil, &out, &errBuf, noEnv))
+	// Re-running migrate is idempotent.
+	out.Reset()
+	errBuf.Reset()
+	require.Equal(t, 0, run([]string{"migrate", "--config", cfgPath}, nil, &out, &errBuf, noEnv), "idempotent migrate stderr=%s", errBuf.String())
+	assert.Contains(t, out.String(), "schema_version=1")
 
-	// 5. Reject destination equal to live DB, missing source DB (without creating it!), and symlink source DB.
-	require.NotEqual(t, 0, run([]string{"backup", "--config", cfgPath, "--out", dbPath}, nil, &out, &errBuf, noEnv))
+	ctx := context.Background()
+	st, err := store.Open(ctx, store.OpenOptions{DSN: dsn, MaxConns: 4, MinConns: 0, AutoMigrate: false})
+	require.NoError(t, err, "store.Open(AutoMigrate=false) after waygated migrate")
+	rules, err := st.ListAlertRules(ctx, false)
+	require.NoError(t, err)
+	assert.GreaterOrEqual(t, len(rules), 9, "expected built-in alert rules seeded by migrate")
+	require.NoError(t, st.Close())
 
-	missingDB := filepath.Join(dir, "missing", "nonexistent.db")
-	require.NotEqual(t, 0, run([]string{"backup", "--db", missingDB, "--out", filepath.Join(backupDir, "from-missing.db")}, nil, &out, &errBuf, noEnv))
-	_, statErr := os.Lstat(missingDB)
-	require.ErrorIs(t, statErr, os.ErrNotExist, "backup unexpectedly created missing source DB")
+	// 4. `waygated migrate` works via WAYGATE_DATABASE_URL env without --config.
+	envLookup, envDSN := testDBEnv(t, nil)
+	out.Reset()
+	errBuf.Reset()
+	require.Equal(t, 0, run([]string{"migrate"}, nil, &out, &errBuf, envLookup), "migrate via env stderr=%s", errBuf.String())
+	assert.Contains(t, out.String(), "schema_version=1")
+	assert.NotContains(t, out.String(), envDSN)
 
-	symDB := filepath.Join(dir, "sym-source.db")
-	require.NoError(t, os.Symlink(dbPath, symDB), "symlink symDB")
-	require.NotEqual(t, 0, run([]string{"backup", "--db", symDB, "--out", filepath.Join(backupDir, "from-sym.db")}, nil, &out, &errBuf, noEnv))
+	// 5. `waygated migrate` via database.url_file honors 0600 and rejects 0644/symlink fail-closed.
+	fileDSN := storetest.NewSchemaDSN(t)
+	urlFile := filepath.Join(dir, "db.url")
+	require.NoError(t, os.WriteFile(urlFile, []byte(fileDSN+"\n"), 0o600))
+	fileCfgPath := writeTestConfigFile(t, t.TempDir(), map[string]any{
+		"data_dir": filepath.Join(dir, "filedata"),
+		"database": map[string]any{
+			"url_file":  urlFile,
+			"max_conns": 4,
+			"min_conns": 0,
+		},
+	})
+	out.Reset()
+	errBuf.Reset()
+	require.Equal(t, 0, run([]string{"migrate", "--config", fileCfgPath}, nil, &out, &errBuf, noEnv), "migrate via url_file stderr=%s", errBuf.String())
+	assert.Contains(t, out.String(), "schema_version=1")
+
+	require.NoError(t, os.Chmod(urlFile, 0o644))
+	out.Reset()
+	errBuf.Reset()
+	require.NotEqual(t, 0, run([]string{"migrate", "--config", fileCfgPath}, nil, &out, &errBuf, noEnv), "expected 0644 url_file to fail closed")
 }
 
 type fakeEvictingFactory struct {
@@ -771,9 +754,7 @@ func (failingStubProber) Probe(_ context.Context, target ipmgmt.ProbeTarget) ipm
 func TestWaveBAdaptersAndRetentionLoops(t *testing.T) {
 	t.Run("evict_node_client_adapter", func(t *testing.T) {
 		dataDir := filepath.Join(t.TempDir(), "data")
-		st, err := store.Open(filepath.Join(dataDir, "waygate.db"))
-		require.NoError(t, err, "store.Open")
-		t.Cleanup(func() { _ = st.Close() })
+		st := openTestStore(t)
 
 		key, err := crypto.LoadOrCreateKey(filepath.Join(dataDir, "master.key"))
 		require.NoError(t, err, "LoadOrCreateKey")
@@ -799,10 +780,7 @@ func TestWaveBAdaptersAndRetentionLoops(t *testing.T) {
 
 	t.Run("rotation_lister_and_monitor_reset_target", func(t *testing.T) {
 		ctx := context.Background()
-		dataDir := filepath.Join(t.TempDir(), "data")
-		st, err := store.Open(filepath.Join(dataDir, "waygate.db"))
-		require.NoError(t, err, "store.Open")
-		t.Cleanup(func() { _ = st.Close() })
+		st := openTestStore(t)
 
 		node := &store.Node{
 			Name:        "exit-rot",
@@ -880,7 +858,7 @@ func TestWaveBAdaptersAndRetentionLoops(t *testing.T) {
 		dataDir := filepath.Join(t.TempDir(), "data")
 		cfg := config.Default()
 		cfg.DataDir = dataDir
-		cfg.DBPath = filepath.Join(dataDir, "waygate.db")
+		setTestDatabase(t, &cfg)
 		cfg.MasterKeyPath = filepath.Join(dataDir, "master.key")
 		cfg.PKIDir = filepath.Join(dataDir, "pki")
 		cfg.MetricsRetentionDays = 7
@@ -1406,7 +1384,7 @@ func TestAppReloadPKILiveHotReload(t *testing.T) {
 	// Boot real App backed by pki.ClientTLSReloader.
 	cfg := config.Default()
 	cfg.DataDir = dataDir
-	cfg.DBPath = filepath.Join(dataDir, "waygate.db")
+	setTestDatabase(t, &cfg)
 	cfg.MasterKeyPath = filepath.Join(dataDir, "master.key")
 	cfg.PKIDir = pkiDir
 	adminLn, err := net.Listen("tcp", "127.0.0.1:0")
@@ -1475,7 +1453,7 @@ func TestAppReloadPKILiveHotReload(t *testing.T) {
 	uninitPKI := filepath.Join(uninitData, "pki")
 	uninitCfg := config.Default()
 	uninitCfg.DataDir = uninitData
-	uninitCfg.DBPath = filepath.Join(uninitData, "waygate.db")
+	setTestDatabase(t, &uninitCfg)
 	uninitCfg.MasterKeyPath = filepath.Join(uninitData, "master.key")
 	uninitCfg.PKIDir = uninitPKI
 	uninitApp, err := NewApp(&uninitCfg)
@@ -1511,7 +1489,7 @@ func TestAppLoadsProvidersDirAndResolvesPlugins(t *testing.T) {
 
 	cfg := config.Default()
 	cfg.DataDir = dataDir
-	cfg.DBPath = filepath.Join(dataDir, "waygate.db")
+	setTestDatabase(t, &cfg)
 	cfg.MasterKeyPath = filepath.Join(dataDir, "master.key")
 	cfg.PKIDir = pkiDir
 	cfg.ProvidersDir = pluginDir
@@ -1538,7 +1516,7 @@ func TestAppLoadsProvidersDirAndResolvesPlugins(t *testing.T) {
 	require.NoError(t, os.Symlink(pluginDir, symDir))
 	badCfg := cfg
 	badCfg.DataDir = filepath.Join(baseDir, "data2")
-	badCfg.DBPath = filepath.Join(badCfg.DataDir, "waygate.db")
+	setTestDatabase(t, &badCfg)
 	badCfg.MasterKeyPath = filepath.Join(badCfg.DataDir, "master.key")
 	badCfg.ProvidersDir = symDir
 	badAdminLn, err := net.Listen("tcp", "127.0.0.1:0")
@@ -1915,7 +1893,7 @@ func TestAppProviderPatchAndConnectionTestFlow(t *testing.T) {
 	dataDir := filepath.Join(t.TempDir(), "data")
 	cfg := config.Default()
 	cfg.DataDir = dataDir
-	cfg.DBPath = filepath.Join(dataDir, "waygate.db")
+	setTestDatabase(t, &cfg)
 	cfg.MasterKeyPath = filepath.Join(dataDir, "master.key")
 	cfg.PKIDir = filepath.Join(dataDir, "pki")
 

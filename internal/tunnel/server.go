@@ -22,9 +22,9 @@ import (
 	"github.com/coder/websocket"
 	"github.com/hashicorp/yamux"
 
-	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/pki"
+	"github.com/prorok210/waygate/internal/ratelimit"
 )
 
 const (
@@ -84,7 +84,7 @@ type Server struct {
 	handshakeTimeout          time.Duration
 	maxStreamsPerNode         int
 	maxSubProxyStreamsPerNode int
-	enrollLimiter             *auth.RateLimiter
+	enrollLimiter             *ratelimit.Limiter
 	logger                    *slog.Logger
 	handshakeSem              chan struct{}
 
@@ -146,7 +146,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		handshakeTimeout:          handshakeTimeout,
 		maxStreamsPerNode:         maxStreams,
 		maxSubProxyStreamsPerNode: maxSubProxyStreams,
-		enrollLimiter: auth.NewRateLimiter(auth.RateLimiterConfig{
+		enrollLimiter: ratelimit.New(ratelimit.Config{
 			Limit:  rateLimit,
 			Window: time.Minute,
 			Now:    clock,

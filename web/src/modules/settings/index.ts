@@ -5,7 +5,6 @@ export {
   MAX_JSON_BODY_BYTES,
   MAX_TEMPLATE_BYTES,
   XHTTP_MODES,
-  formatBackupSize,
   formatKiB,
   getBudgetTone,
   getUtf8ByteLength,
@@ -36,6 +35,6 @@ export { SubPagePreviewPane } from './ui/SubPagePreviewPane';
 export type { SubPagePreviewPaneProps } from './ui/SubPagePreviewPane';
 export { SubPageSettingsTab } from './ui/SubPageSettingsTab';
 export type { SubPageSettingsTabProps } from './ui/SubPageSettingsTab';
-export { SystemBackupTab } from './ui/SystemBackupTab';
+export { SystemTab } from './ui/SystemTab';
 export { TelegramSettingsTab } from './ui/TelegramSettingsTab';
 export type { TelegramSettingsTabProps } from './ui/TelegramSettingsTab';

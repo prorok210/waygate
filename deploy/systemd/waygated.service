@@ -5,15 +5,16 @@
 #   - Binary:  /usr/local/bin/waygated (0755 root:root)
 #   - Config:  /etc/waygate/ (0750 root:waygate),
 #              /etc/waygate/waygated.json (0640 root:waygate or 0600 waygate:waygate)
-#   - Secrets: /etc/waygate/telegram.token (strictly 0600 waygate:waygate when Telegram is enabled)
-#   - State:   /var/lib/waygate (0700 waygate:waygate; stores SQLite WAL DB, master.key, and PKI)
+#   - Secrets: /etc/waygate/database.url (strictly 0600 waygate:waygate; PostgreSQL DSN)
+#              /etc/waygate/telegram.token (strictly 0600 waygate:waygate when Telegram is enabled)
+#   - State:   /var/lib/waygate (0700 waygate:waygate; stores master.key and PKI)
 #
 # SIGHUP (ExecReload) triggers a hot-reload of mTLS PKI certificates without dropping listeners.
 
 [Unit]
 Description=Waygate Control Plane (waygated)
 Documentation=https://github.com/prorok210/waygate
-After=network-online.target
+After=network-online.target postgresql.service
 Wants=network-online.target
 
 [Service]

@@ -25,22 +25,17 @@ func (s *Store) GetACMEAccount(ctx context.Context, provider, email string) (*AC
 	if provider == "" {
 		return nil, fmt.Errorf("%w: acme provider is required", ErrInvalidInput)
 	}
-	var (
-		out        ACMEAccount
-		createdRaw string
-	)
-	err := s.reader().QueryRowContext(ctx, `
+	var out ACMEAccount
+	err := s.pool.QueryRow(ctx, `
 		SELECT id, provider, email, account_url, account_key_enc, created_at
 		FROM acme_accounts
-		WHERE provider = ? AND email = ?`,
+		WHERE provider = $1 AND email = $2`,
 		provider, email,
-	).Scan(&out.ID, &out.Provider, &out.Email, &out.AccountURL, &out.AccountKeyEnc, &createdRaw)
+	).Scan(&out.ID, &out.Provider, &out.Email, &out.AccountURL, &out.AccountKeyEnc, &out.CreatedAt)
 	if err != nil {
 		return nil, mapDBError("get acme account", err)
 	}
-	if out.CreatedAt, err = parseTime(createdRaw); err != nil {
-		return nil, err
-	}
+	out.CreatedAt = utcTime(out.CreatedAt)
 	return &out, nil
 }
 
@@ -58,17 +53,19 @@ func (s *Store) UpsertACMEAccount(ctx context.Context, acct *ACMEAccount) (*ACME
 		return nil, fmt.Errorf("%w: account_key_enc is required", ErrInvalidInput)
 	}
 
-	now := formatTime(nowUTC())
-	_, err := s.db.ExecContext(ctx, `
+	var out ACMEAccount
+	err := s.pool.QueryRow(ctx, `
 		INSERT INTO acme_accounts (provider, email, account_url, account_key_enc, created_at)
-		VALUES (?, ?, ?, ?, ?)
+		VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT(provider, email) DO UPDATE SET
 			account_url = excluded.account_url,
-			account_key_enc = excluded.account_key_enc`,
-		provider, email, strings.TrimSpace(acct.AccountURL), acct.AccountKeyEnc, now,
-	)
+			account_key_enc = excluded.account_key_enc
+		RETURNING id, provider, email, account_url, account_key_enc, created_at`,
+		provider, email, strings.TrimSpace(acct.AccountURL), acct.AccountKeyEnc, nowUTC(),
+	).Scan(&out.ID, &out.Provider, &out.Email, &out.AccountURL, &out.AccountKeyEnc, &out.CreatedAt)
 	if err != nil {
 		return nil, mapDBError("upsert acme account", err)
 	}
-	return s.GetACMEAccount(ctx, provider, email)
+	out.CreatedAt = utcTime(out.CreatedAt)
+	return &out, nil
 }

@@ -422,6 +422,26 @@ func resolveAppDefaults(cfgCopy config.Config, o *appOptions) appDefaults {
 	}
 }
 
+func openStoreFromConfig(ctx context.Context, cfg *config.Config, autoMigrate bool) (*store.Store, error) {
+	dsn := cfg.Database.URL()
+	if dsn == "" && strings.TrimSpace(cfg.Database.URLFile) != "" {
+		var err error
+		dsn, err = cfg.Database.LoadURL()
+		if err != nil {
+			return nil, err
+		}
+	}
+	return store.Open(ctx, store.OpenOptions{
+		DSN:             dsn,
+		MaxConns:        int32(cfg.Database.MaxConns), //nolint:gosec // G115: validated within [1..500]
+		MinConns:        int32(cfg.Database.MinConns), //nolint:gosec // G115: validated within [0..MaxConns]
+		MaxConnLifetime: cfg.Database.MaxConnLifetime(),
+		MaxConnIdleTime: cfg.Database.MaxConnIdleTime(),
+		ConnectTimeout:  cfg.Database.ConnectTimeout(),
+		AutoMigrate:     autoMigrate,
+	})
+}
+
 func (a *App) initCoreStorage() error {
 	masterKey, err := crypto.LoadOrCreateKey(a.cfg.MasterKeyPath)
 	if err != nil {
@@ -433,7 +453,7 @@ func (a *App) initCoreStorage() error {
 		return fmt.Errorf("waygated: initialize crypto box: %w", err)
 	}
 
-	st, err := store.Open(a.cfg.DBPath)
+	st, err := openStoreFromConfig(context.Background(), &a.cfg, a.cfg.Database.AutoMigrate)
 	if err != nil {
 		return fmt.Errorf("waygated: open store: %w", err)
 	}
@@ -773,7 +793,6 @@ func (a *App) buildAdminServerConfig(subPrefix string, trustedProxies []netip.Pr
 		Notify:               a.telegramMgr,
 		AlertNotifier:        a.telegramMgr,
 		SecurityWebhook:      a.cfg.SecurityWebhook,
-		BackupDir:            filepath.Join(a.cfg.DataDir, "backups"),
 		SubPreviewer:         a.settingsMgr,
 		Settings:             a.settingsMgr,
 		ProviderCatalog:      a.providerRegistry,

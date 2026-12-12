@@ -1477,6 +1477,26 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Control-plane readiness check
+         * @description Public readiness probe that verifies PostgreSQL connectivity within a 2-second timeout. Requires no session cookie.
+         */
+        get: operations["getReady"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings": {
         parameters: {
             query?: never;
@@ -1683,22 +1703,22 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/system/backup": {
+    "/api/v1/system/database": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        put?: never;
         /**
-         * Download a consistent SQLite database backup
-         * @description Creates an atomic SQLite snapshot via `VACUUM INTO` inside a `0700` temporary staging
-         *     directory (`0600` regular file, symlinks refused, cleaned up after streaming) and returns
-         *     the raw SQLite 3 database binary. Rate-limited.
+         * Inspect PostgreSQL database status and pool statistics
+         * @description Returns live PostgreSQL health status (`ok` or `degraded`), server version, applied schema
+         *     version, and `pgxpool` connection statistics. Never returns DSNs, hostnames, usernames,
+         *     or credentials.
          */
-        post: operations["downloadSystemBackup"];
+        get: operations["getSystemDatabase"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1717,7 +1737,7 @@ export type paths = {
         put?: never;
         /**
          * Create a VPN user account (optionally with an initial subscription)
-         * @description Creates a new VPN user account and optionally creates its initial device subscription atomically in one SQLite transaction.
+         * @description Creates a new VPN user account and optionally creates its initial device subscription atomically in one database transaction.
          */
         post: operations["createUser"];
         delete?: never;
@@ -4234,6 +4254,13 @@ export type components = {
         ProviderZonesResponse: {
             items: components["schemas"]["ProviderZoneDTO"][];
         };
+        ReadyResponse: {
+            /**
+             * @example ready
+             * @enum {string}
+             */
+            status: "ready" | "unavailable";
+        };
         RealityKeypairDTO: {
             /**
              * @description 43-character raw base64url X25519 private key.
@@ -4569,6 +4596,45 @@ export type components = {
              * @example xray
              */
             core_type: string;
+        };
+        SystemDatabasePool: {
+            /**
+             * Format: int32
+             * @example 1
+             */
+            acquired_conns: number;
+            /**
+             * Format: int32
+             * @example 2
+             */
+            idle_conns: number;
+            /**
+             * Format: int32
+             * @example 25
+             */
+            max_conns: number;
+            /**
+             * Format: int32
+             * @example 3
+             */
+            total_conns: number;
+        };
+        SystemDatabaseResponse: {
+            /**
+             * @example postgresql
+             * @enum {string}
+             */
+            engine: "postgresql";
+            pool: components["schemas"]["SystemDatabasePool"];
+            /** @example 1 */
+            schema_version: number;
+            /** @example 17.4 */
+            server_version: string;
+            /**
+             * @example ok
+             * @enum {string}
+             */
+            status: "ok" | "degraded";
         };
         TelegramSettingsDTO: {
             allowed_chat_ids: number[];
@@ -7912,6 +7978,35 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    getReady: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Control-plane is ready and PostgreSQL is reachable. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadyResponse"];
+                };
+            };
+            /** @description Control-plane is not ready because PostgreSQL is unreachable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadyResponse"];
+                };
+            };
+        };
+    };
     getCoreSettings: {
         parameters: {
             query?: never;
@@ -8444,37 +8539,25 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
-    downloadSystemBackup: {
+    getSystemDatabase: {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["EmptyObject"];
-            };
-        };
+        requestBody?: never;
         responses: {
-            /** @description Raw SQLite 3 database backup stream. */
+            /** @description Current PostgreSQL status and connection pool statistics. */
             200: {
                 headers: {
-                    /** @description Attachment download filename (`attachment; filename="waygate-backup.db"`). */
-                    "Content-Disposition"?: string;
-                    /** @description Exact backup size in bytes. */
-                    "Content-Length"?: number;
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/octet-stream": string;
+                    "application/json": components["schemas"]["SystemDatabaseResponse"];
                 };
             };
-            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            413: components["responses"]["PayloadTooLarge"];
-            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalError"];
         };
     };

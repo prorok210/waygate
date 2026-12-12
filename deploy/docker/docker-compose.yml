@@ -1,0 +1,36 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-waygate}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-waygate}
+    volumes:
+      - waygate_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-waygate} -d ${POSTGRES_DB:-waygate}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  waygated:
+    image: ghcr.io/prorok210/waygated:latest
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      WAYGATE_DATABASE_URL: postgres://${POSTGRES_USER:-waygate}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-waygate}?sslmode=disable
+      WAYGATE_ADMIN_LISTEN: 0.0.0.0:8090
+      WAYGATE_SUB_LISTEN: 0.0.0.0:8091
+    ports:
+      - "127.0.0.1:8090:8090"
+      - "127.0.0.1:8091:8091"
+    volumes:
+      - waygate_state:/var/lib/waygate
+      - ./waygated.json:/etc/waygate/waygated.json:ro
+
+volumes:
+  waygate_pgdata:
+  waygate_state:

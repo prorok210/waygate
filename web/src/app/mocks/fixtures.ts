@@ -1,4 +1,11 @@
-import type { CoreSpecDTO, HealthResponse, MeResponse, NodeDTO, SessionInfoDTO } from '@/api/types';
+import type {
+  CoreSpecDTO,
+  HealthResponse,
+  MeResponse,
+  NodeDTO,
+  SessionInfoDTO,
+  SystemDatabaseResponse,
+} from '@/api/types';
 
 export const STORY_NOW = '2026-12-02T15:00:00Z';
 export const STORY_NOW_MS = Date.parse(STORY_NOW);
@@ -9,6 +16,19 @@ export const MOCK_HEALTH: HealthResponse = {
   version: '2.0.0-mock',
   commit: 'mock000',
   web_embedded: true,
+};
+
+export const MOCK_SYSTEM_DATABASE: SystemDatabaseResponse = {
+  engine: 'postgresql',
+  status: 'ok',
+  server_version: '17.4',
+  schema_version: 1,
+  pool: {
+    acquired_conns: 2,
+    idle_conns: 4,
+    total_conns: 6,
+    max_conns: 25,
+  },
 };
 
 export const MOCK_ME: MeResponse = {

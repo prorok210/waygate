@@ -5,190 +5,25 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
-	"sync"
-	"time"
+
+	"github.com/prorok210/waygate/internal/ratelimit"
 )
 
 const (
-	DefaultRateLimitMax        = 10
-	DefaultRateLimitWindow     = time.Minute
-	DefaultRateLimitMaxEntries = 4096
+	DefaultRateLimitMax        = ratelimit.DefaultMax
+	DefaultRateLimitWindow     = ratelimit.DefaultWindow
+	DefaultRateLimitMaxEntries = ratelimit.DefaultMaxEntries
 )
 
-type rateWindowEntry struct {
-	timestamps []time.Time
-	lastSeen   time.Time
-}
-
 // RateLimiter is a bounded in-memory sliding-window rate limiter keyed by client IP.
-// Memory usage is strictly capped at maxEntries via stale pruning and oldest-entry eviction.
-type RateLimiter struct {
-	mu         sync.Mutex
-	limit      int
-	window     time.Duration
-	maxEntries int
-	now        func() time.Time
-	entries    map[string]*rateWindowEntry
-}
+type RateLimiter = ratelimit.Limiter
 
 // RateLimiterConfig configures a RateLimiter.
-type RateLimiterConfig struct {
-	Limit      int
-	Window     time.Duration
-	MaxEntries int
-	Now        func() time.Time
-}
+type RateLimiterConfig = ratelimit.Config
 
 // NewRateLimiter creates a bounded sliding-window RateLimiter with safe defaults.
 func NewRateLimiter(cfg RateLimiterConfig) *RateLimiter {
-	limit := cfg.Limit
-	if limit <= 0 {
-		limit = DefaultRateLimitMax
-	}
-	window := cfg.Window
-	if window <= 0 {
-		window = DefaultRateLimitWindow
-	}
-	maxEntries := cfg.MaxEntries
-	if maxEntries <= 0 {
-		maxEntries = DefaultRateLimitMaxEntries
-	}
-	nowFn := cfg.Now
-	if nowFn == nil {
-		nowFn = func() time.Time { return time.Now().UTC() }
-	}
-	return &RateLimiter{
-		limit:      limit,
-		window:     window,
-		maxEntries: maxEntries,
-		now:        nowFn,
-		entries:    make(map[string]*rateWindowEntry),
-	}
-}
-
-// Allow checks whether key is allowed to make a request at the current time.
-// IPv6 address keys are normalized to their /64 prefix so /64 address rotation cannot bypass limits.
-// When denied, retryAfter indicates how long the caller must wait.
-func (rl *RateLimiter) Allow(key string) (allowed bool, retryAfter time.Duration) {
-	if rl == nil {
-		return true, 0
-	}
-	key = normalizeRateLimitKey(key)
-
-	now := rl.now()
-	cutoff := now.Add(-rl.window)
-
-	rl.mu.Lock()
-	defer rl.mu.Unlock()
-
-	entry, exists := rl.entries[key]
-	if !exists {
-		if len(rl.entries) >= rl.maxEntries {
-			rl.evictLocked(cutoff)
-		}
-		entry = &rateWindowEntry{
-			timestamps: make([]time.Time, 0, rl.limit),
-		}
-		rl.entries[key] = entry
-	}
-
-	// Compact expired timestamps within this key's sliding window.
-	kept := entry.timestamps[:0]
-	for _, ts := range entry.timestamps {
-		if ts.After(cutoff) {
-			kept = append(kept, ts)
-		}
-	}
-	entry.timestamps = kept
-	entry.lastSeen = now
-
-	if len(entry.timestamps) >= rl.limit {
-		wait := entry.timestamps[0].Add(rl.window).Sub(now)
-		if wait < time.Second {
-			wait = time.Second
-		}
-		return false, wait
-	}
-
-	entry.timestamps = append(entry.timestamps, now)
-	return true, 0
-}
-
-// Len returns the current number of tracked client keys (primarily for tests/metrics).
-func (rl *RateLimiter) Len() int {
-	if rl == nil {
-		return 0
-	}
-	rl.mu.Lock()
-	defer rl.mu.Unlock()
-	return len(rl.entries)
-}
-
-func activeTimestampCount(e *rateWindowEntry, cutoff time.Time) int {
-	n := 0
-	for _, ts := range e.timestamps {
-		if ts.After(cutoff) {
-			n++
-		}
-	}
-	return n
-}
-
-type evictionCandidate struct {
-	key       string
-	throttled bool
-	count     int
-	lastSeen  time.Time
-}
-
-func (c evictionCandidate) evictBefore(other evictionCandidate) bool {
-	if c.throttled != other.throttled {
-		return !c.throttled
-	}
-	if c.count != other.count {
-		return c.count < other.count
-	}
-	if !c.lastSeen.Equal(other.lastSeen) {
-		return c.lastSeen.Before(other.lastSeen)
-	}
-	return c.key < other.key
-}
-
-func (rl *RateLimiter) findEvictionVictimLocked(cutoff time.Time) (string, bool) {
-	var victim evictionCandidate
-	found := false
-	for k, e := range rl.entries {
-		cnt := activeTimestampCount(e, cutoff)
-		cand := evictionCandidate{
-			key:       k,
-			throttled: cnt >= rl.limit,
-			count:     cnt,
-			lastSeen:  e.lastSeen,
-		}
-		if !found || cand.evictBefore(victim) {
-			victim = cand
-			found = true
-		}
-	}
-	return victim.key, found
-}
-
-func (rl *RateLimiter) evictLocked(cutoff time.Time) {
-	// First pass: remove all entries whose active timestamps have expired.
-	for k, e := range rl.entries {
-		if !e.lastSeen.After(cutoff) || activeTimestampCount(e, cutoff) == 0 {
-			delete(rl.entries, k)
-		}
-	}
-	// Second pass: if still at capacity, prefer evicting non-throttled lowest-count
-	// buckets before evicting actively rate-limited buckets (breaking ties by oldest lastSeen).
-	for len(rl.entries) >= rl.maxEntries {
-		victimKey, found := rl.findEvictionVictimLocked(cutoff)
-		if !found {
-			break
-		}
-		delete(rl.entries, victimKey)
-	}
+	return ratelimit.New(cfg)
 }
 
 var defaultTrustedProxyPrefixes = []netip.Prefix{
@@ -281,27 +116,7 @@ func extractClientXFF(h http.Header, trustedProxies []netip.Prefix) (netip.Addr,
 	return netip.Addr{}, false
 }
 func formatClientIPKey(ip netip.Addr) string {
-	ip = ip.Unmap()
-	if !ip.IsValid() {
-		return "unknown"
-	}
-	if ip.Is6() {
-		if p, err := ip.Prefix(64); err == nil {
-			return p.Masked().String()
-		}
-	}
-	return ip.String()
-}
-
-func normalizeRateLimitKey(key string) string {
-	trimmed := strings.TrimSpace(key)
-	if trimmed == "" {
-		return "unknown"
-	}
-	if ip, err := netip.ParseAddr(trimmed); err == nil && ip.IsValid() && ip.Zone() == "" {
-		return formatClientIPKey(ip)
-	}
-	return trimmed
+	return ratelimit.FormatClientIPKey(ip)
 }
 
 func isTrustedProxyRemote(remoteAddr string, trustedProxies []netip.Prefix) bool {

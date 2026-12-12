@@ -117,7 +117,7 @@ func TestManagedMirrorsEndToEndSubscriptionDeliveryFailoverAndIsolation(t *testi
 
 	cfg := config.Default()
 	cfg.DataDir = rootDir
-	cfg.DBPath = filepath.Join(rootDir, "waygate.db")
+	setTestDatabase(t, &cfg)
 	cfg.MasterKeyPath = filepath.Join(rootDir, "master.key")
 	cfg.PKIDir = pkiDir
 	cfg.SecureCookies = "never"
@@ -677,7 +677,7 @@ func TestManagedMirrorsStage2ACMEAutoDNSIPRotationAndTelegram(t *testing.T) {
 
 	cfg := config.Default()
 	cfg.DataDir = rootDir
-	cfg.DBPath = filepath.Join(rootDir, "waygate.db")
+	setTestDatabase(t, &cfg)
 	cfg.MasterKeyPath = filepath.Join(rootDir, "master.key")
 	cfg.PKIDir = pkiDir
 	cfg.SecureCookies = "never"
@@ -984,7 +984,7 @@ func TestManagedMirrorsDedicated443AndPortCollisionPreflightE2E(t *testing.T) {
 
 	cfg := config.Default()
 	cfg.DataDir = rootDir
-	cfg.DBPath = filepath.Join(rootDir, "waygate.db")
+	setTestDatabase(t, &cfg)
 	cfg.MasterKeyPath = filepath.Join(rootDir, "master.key")
 	cfg.PKIDir = pkiDir
 	cfg.SecureCookies = "never"
@@ -1291,7 +1291,7 @@ func TestManagedMirrorsBindConflictPreservedAcrossHealthLoopE2E(t *testing.T) {
 
 	cfg := config.Default()
 	cfg.DataDir = rootDir
-	cfg.DBPath = filepath.Join(rootDir, "waygate.db")
+	setTestDatabase(t, &cfg)
 	cfg.MasterKeyPath = filepath.Join(rootDir, "master.key")
 	cfg.PKIDir = pkiDir
 	cfg.SecureCookies = "never"

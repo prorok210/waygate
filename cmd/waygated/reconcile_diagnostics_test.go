@@ -100,7 +100,7 @@ func TestAppEndToEnd_ChainReconcileFailureLogsAndReturnsDiagnostics(t *testing.T
 	dataDir := filepath.Join(dir, "data")
 	cfg := config.Default()
 	cfg.DataDir = dataDir
-	cfg.DBPath = filepath.Join(dataDir, "waygate.db")
+	setTestDatabase(t, &cfg)
 	cfg.MasterKeyPath = filepath.Join(dataDir, "master.key")
 	cfg.PKIDir = filepath.Join(dataDir, "pki")
 

@@ -20,7 +20,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -34,6 +33,7 @@ import (
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/store"
+	"github.com/prorok210/waygate/internal/store/storetest"
 )
 
 type memTXTProvider struct {
@@ -379,13 +379,10 @@ func challPath(isDNS bool) string {
 
 func openTestBoxAndStore(t *testing.T) (*store.Store, *crypto.Box) {
 	t.Helper()
-	dir := filepath.Join(t.TempDir(), "db")
-	st, err := store.Open(filepath.Join(dir, "acme.db"))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = st.Close() })
+	st := storetest.Open(t)
 
 	keyBytes := make([]byte, crypto.KeySize)
-	_, err = rand.Read(keyBytes)
+	_, err := rand.Read(keyBytes)
 	require.NoError(t, err)
 	box, err := crypto.NewBox(keyBytes)
 	require.NoError(t, err)

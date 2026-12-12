@@ -280,6 +280,7 @@ export const scenarios: Scenario[] = [
   { name: 'audit', path: '/audit', viewports: ['desktop'] },
   { name: 'settings', path: '/settings', viewports: ['desktop'] },
   { name: 'settings-mirrors', path: '/settings?tab=mirrors', viewports: ['desktop', 'mobile'] },
+  { name: 'settings-system', path: '/settings?tab=system', viewports: ['desktop', 'mobile'] },
   { name: 'subscriptions-mirrors', path: '/subscriptions?tab=mirrors', viewports: ['desktop', 'mobile'] },
   {
     name: 'mirrors-acme-drawer',

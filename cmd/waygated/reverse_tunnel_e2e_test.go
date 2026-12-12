@@ -49,7 +49,7 @@ func setupE2EAppWithTunnel(t *testing.T) (*App, *pki.CA, *http.Client, string) {
 
 	cfg := config.Default()
 	cfg.DataDir = rootDir
-	cfg.DBPath = filepath.Join(rootDir, "waygate.db")
+	setTestDatabase(t, &cfg)
 	cfg.MasterKeyPath = filepath.Join(rootDir, "master.key")
 	cfg.PKIDir = pkiDir
 	cfg.SecureCookies = "never"

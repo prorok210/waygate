@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -13,9 +12,7 @@ import (
 )
 
 func TestReverseNodeCRUDAndAgentIDLookup(t *testing.T) {
-	st, err := Open(filepath.Join(t.TempDir(), "data", "test.db"))
-	require.NoError(t, err)
-	defer func() { _ = st.Close() }()
+	st := openTestStore(t)
 
 	ctx := context.Background()
 
@@ -58,9 +55,7 @@ func TestReverseNodeCRUDAndAgentIDLookup(t *testing.T) {
 }
 
 func TestNodeJoinTokenLifecycleAndConcurrentAtomicConsume(t *testing.T) {
-	st, err := Open(filepath.Join(t.TempDir(), "data", "test.db"))
-	require.NoError(t, err)
-	defer func() { _ = st.Close() }()
+	st := openTestStore(t)
 
 	ctx := context.Background()
 	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
@@ -151,9 +146,7 @@ func TestNodeJoinTokenLifecycleAndConcurrentAtomicConsume(t *testing.T) {
 }
 
 func TestNodeJoinTokenPresetsAndServerBindingUniqueness(t *testing.T) {
-	st, err := Open(filepath.Join(t.TempDir(), "data", "test.db"))
-	require.NoError(t, err)
-	defer func() { _ = st.Close() }()
+	st := openTestStore(t)
 
 	ctx := context.Background()
 	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
